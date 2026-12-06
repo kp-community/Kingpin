@@ -353,7 +353,7 @@ There are three ways to read the version, and none of them needs the renderer to
 
 - **`GetRefVersion` export.** `int GetRefVersion (const char **text);` (declared in `ref_ex.h` as `GetRefVersion_t`).
   It returns `(major << 16) | (minor << 8) | patch`, and when `text` is not NULL it sets `*text` to a static string
-  such as `"kp-refgl 1.1.0"`. The retail `ref_gl.dll` has no such export, so `GetProcAddress (dll, "GetRefVersion")`
+  such as `"kp-refgl 1.1.1"`. The retail `ref_gl.dll` has no such export, so `GetProcAddress (dll, "GetRefVersion")`
   returning NULL means "not this renderer". It needs no import table and can be called before `GetRefAPI` or
   `GetRefAPIEx`, which makes it the simplest test for a loader such as a community patch.
 - **Version resource.** The DLL carries a standard Windows version resource: product name `kp-refgl`, file and

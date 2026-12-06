@@ -183,7 +183,7 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
 
 /*
  * GetRefVersion (export of this renderer family; absent from the retail ref_gl.dll): returns
- * (major << 16) | (minor << 8) | patch, and when text is not NULL sets *text to a static string ("kp-refgl 1.1.0").
+ * (major << 16) | (minor << 8) | patch, and when text is not NULL sets *text to a static string ("kp-refgl 1.1.1").
  * Detect it with GetProcAddress (dll, "GetRefVersion").
  */
 typedef int	(*GetRefVersion_t) (const char **text);
