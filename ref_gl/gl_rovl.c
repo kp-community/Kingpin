@@ -1952,7 +1952,7 @@ static int OVL_FogKey (const char *val)
 		else if (!strcmp (key, "density"))
 		{
 			if (!J_Num (v, &d) || d < 0 || d > 1)
-				return OVL_Refuse ("asset.extras.kingpin.fog.density must be a number 0..1 (per unit of distance; pv_h's own is 0.001)");
+				return OVL_Refuse ("asset.extras.kingpin.fog.density must be a number 0..1 (per unit of distance; 0.001 is a light haze)");
 			ovl.fogdensity = (float)d;
 			have_d = 1;
 		}

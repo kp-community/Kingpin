@@ -1,6 +1,6 @@
 # kp-refgl: an OpenGL renderer for Kingpin: Life of Crime
 
-A replacement `ref_gl.dll` for *Kingpin: Life of Crime* (Xatrix, 1999; Quake II engine), GPL v2 (`gnu.txt`), based on
+A replacement `ref_gl.dll` for *Kingpin: Life of Crime* (Xatrix, 1999; Quake II engine), GNU GPL version 2 or later (`LICENSE`), based on
 id Software's Quake II 3.19 renderer.
 
 - **Drop-in for the retail game:** loads in the retail `kingpin.exe` 1.21 through the original interface (`GetRefAPI`).

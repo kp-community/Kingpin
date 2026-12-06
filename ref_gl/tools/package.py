@@ -48,7 +48,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     zpath = os.path.join(a.out, "kp-refgl-%s.zip" % ver)
     source_txt = ("kp-refgl %s: a replacement ref_gl.dll for Kingpin: Life of Crime.\n"
-                  "Licensed under the GNU General Public License, version 2 (see LICENSE).\n\n"
+                  "Licensed under the GNU General Public License, version 2 or later (see LICENSE).\n\n"
                   "The complete corresponding source code of this release is available at:\n%s\n" % (ver, a.source_url.strip()))
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in files:

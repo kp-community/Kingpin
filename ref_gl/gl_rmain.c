@@ -1287,7 +1287,7 @@ static const struct
 	{ &gl_skymip,					"gl_skymip",				"0",		0 },
 	{ &gl_showtris,					"gl_showtris",				"0",		0 },
 	{ &gl_ztrick,					"gl_ztrick",				"0",		0 },
-	{ &r_gunnear,					"r_gunnear",				"1",		CVAR_ARCHIVE },	// the view weapon's near plane (4: as in 1999)
+	{ &r_gunnear,					"r_gunnear",				"4",		CVAR_ARCHIVE },	// the view weapon's near plane (4: as in 1999)
 	{ &gl_finish,					"gl_finish",				"1",		CVAR_ARCHIVE },
 	{ &gl_clear,					"gl_clear",					"0",		0 },
 	{ &gl_cull,						"gl_cull",					"1",		0 },
@@ -1330,7 +1330,7 @@ static const struct
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded
 	{ &r_debug_lighting,			"r_debug_lighting",			"0",		0 },
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
-	{ &gl_maxtexsize,				"gl_maxtexsize",			"4096",		CVAR_ARCHIVE },
+	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		CVAR_ARCHIVE },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
 	{ &gl_pow2,						"gl_pow2",					"1",		CVAR_ARCHIVE },	// 1: every image rescaled to a power of two (vid_restart)
 

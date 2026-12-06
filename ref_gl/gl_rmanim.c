@@ -385,7 +385,7 @@ static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *l
 		if (!_stricmp (P->layers[i].name, tok[1]))
 			return Anim_Fail (P, label, lineno, "layer '%s' is declared twice", tok[1]);
 	if (!_stricmp (tok[2], "add"))
-		return Anim_Fail (P, label, lineno, "additive clip layers are not supported in this build (stage A3)");
+		return Anim_Fail (P, label, lineno, "additive clip layers are not supported");
 	if (_stricmp (tok[2], "rigid"))
 		return Anim_Fail (P, label, lineno, "layer '%s': expected 'rigid', not '%s'", tok[1], tok[2]);
 
@@ -465,7 +465,7 @@ static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *l
 				return Anim_Fail (P, label, lineno, "layer '%s': frame needs at least one number", tok[1]);
 		}
 		else if (!_stricmp (tok[k + 1], "muzzleflash"))
-			return Anim_Fail (P, label, lineno, "layer '%s': the muzzleflash trigger is not supported in this build (stage A3)", tok[1]);
+			return Anim_Fail (P, label, lineno, "layer '%s': the muzzleflash trigger is not supported", tok[1]);
 		else
 			return Anim_Fail (P, label, lineno, "layer '%s': unknown trigger '%s'", tok[1], tok[k + 1]);
 	}
