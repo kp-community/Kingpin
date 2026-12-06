@@ -1,9 +1,10 @@
 # kp-refgl user guide
 
 kp-refgl is a replacement `ref_gl.dll` for *Kingpin: Life of Crime*. It is an OpenGL renderer based on the Quake II 3.19
-renderer, released under the GPL v2. It loads in the retail `kingpin.exe` 1.21 like the renderer that ships with the
-game, and adds optional modern features: PNG/JPEG and hi-res texture replacements, glTF model replacements, map
-overlays, texture clarity, bloom and multisample anti-aliasing. This guide covers installing it, what your graphics
+renderer, released under the GNU General Public License, version 2 or later. It loads in the retail `kingpin.exe` 1.21
+like the renderer that ships with the game, and adds optional modern features: PNG/JPEG and hi-res texture
+replacements, glTF and MD3 model replacements, map overlays, texture clarity, per-pixel world lighting, bloom and
+multisample anti-aliasing. This guide covers installing it, what your graphics
 driver needs, every setting it adds, how to turn the modern features on, and where to look when something goes wrong.
 
 ## Install
@@ -51,7 +52,7 @@ what was found at startup (lines beginning with `...`).
 | Vertical sync control (`gl_swapinterval`) | `WGL_EXT_swap_control` | The driver's own setting applies. |
 | PBR materials on replacement models (`r_pbr`) | At least 6 texture image units, 268 fragment uniform components, 14 varying floats and 15 vertex attributes | Those models are drawn with the classic shading. |
 | Faster buffer uploads | OpenGL 3.0 or `GL_ARB_map_buffer_range` | Uploads use `glBufferSubData`; the picture is the same. |
-| Multitexturing (`gl_ext_multitexture`) | `GL_ARB_multitexture` | Map overlays are not drawn. |
+| Multitexturing (`gl_ext_multitexture`) | `GL_ARB_multitexture` | The world is drawn with a separate lightmap pass. Map overlays, per-pixel world lighting (`r_worldshader`) and bloom are not available, and replacement models lose their metallic-roughness, emissive and custom environment images. The same happens with `gl_ext_multitexture 0`. |
 | Point parameters (`gl_ext_pointparameters`) | `GL_EXT_point_parameters` | The `gl_particle_*` point-size settings are not applied. |
 | Compiled vertex arrays | `GL_EXT_compiled_vertex_array` | Not needed. |
 
@@ -64,8 +65,12 @@ Images can be uploaded at their own size (not rescaled to a power of two) becaus
 
 ## Community wsock32.dll patch
 
-The community wsock32.dll patch currently refuses renderers other than the original; that will change when its author
-adds support for this one.
+- **What you see:** with the community patch's `wsock32.dll` in the game folder, the game reports an unrecognised
+  `ref_gl.dll` and closes.
+- **Why:** the patch only accepts the original renderer.
+- **What to do:** to use this renderer, remove or rename the patch's `wsock32.dll` (you lose the patch's own features
+  while it is out). To keep the patch, keep the original renderer (see Uninstall). Whether the patch will accept this
+  renderer is up to the patch's author.
 
 ## Settings
 
@@ -85,7 +90,7 @@ the renderer restart the video system by itself at the next frame.
 |---|---|---|---|
 | `vid_fullscreen` | `0` | saved | 1 = fullscreen, 0 = a window. If fullscreen is not possible in the chosen mode, the renderer falls back to a window. |
 | `gl_mode` | `3` | saved | The video mode number from the game's mode list. An invalid mode is refused and the previous one is kept. |
-| `vid_size` | (empty) | saved | A size written as `WxH`. It is read by the engine, not by the renderer. With `vid_nativefs 1` the renderer writes the window's size here when you resize the window. |
+| `vid_size` | (empty) | saved | A window size written as `WxH`, in place of the `gl_mode` size. Only an engine with the extended interface reads it; the retail `kingpin.exe` 1.21 ignores it. With `vid_nativefs 1` the renderer writes the window's size here when you resize the window. |
 | `vid_borderless` | `0` | saved | With `vid_fullscreen 1`: instead of changing the display mode, draw into a borderless window the size of the desktop. Alt-Tab and other windows keep working. The picture is always at the desktop resolution. 0 = a real fullscreen mode change. |
 | `vid_nativefs` | `0` | saved | With `vid_fullscreen 1` (and `vid_borderless 0`): fullscreen at the desktop's own resolution instead of the `gl_mode` size. In a window: the window gets a normal frame and can be resized by dragging; the picture follows the window size (at least 320x240). |
 | `vid_xpos`, `vid_ypos` | `0`, `0` | no | The window's position on the desktop, in windowed mode. |
@@ -108,7 +113,7 @@ the renderer restart the video system by itself at the next frame.
 | `gl_anisotropy` | `1` | saved | Anisotropic filtering level for world and model textures. 1 = off; higher values (up to what the driver allows, often 16) keep textures sharp at grazing angles. Applies at once. |
 | `r_hires` | `1` | saved | 1 = use images from the `hires/` folder when they exist; 0 = skip it. **vid_restart** |
 | `gl_pow2` | `1` | saved | 0 = upload replacement and hi-res images at their own size. 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
-| `gl_maxtexsize` | `4096` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. |
+| `gl_maxtexsize` | `256` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. 256 is what the original game used. Larger values (512 up to 4096) let large original textures load at more of their own size. PNG/JPEG replacements and `hires/` images are not limited by it. **vid_restart** |
 | `gl_picmip` | `0` | no | Halve texture sizes this many times (saves memory, looks blurrier). |
 | `gl_round_down` | `1` | no | When an image must be rescaled to a power of two, round its size down (1) or up (0). |
 | `intensity` | `2` | no | Multiplies texture colours as they load. The minimum is 1. Higher is brighter. **vid_restart** |
@@ -123,7 +128,8 @@ The four clarity settings refuse values outside their range: the console prints 
 **Where replacement images come from.** When the game asks for `X.tga` or `X.pcx`, the renderer looks, in this order,
 for `X.png` and `X.jpg` beside it, then `hires/X.tga`, `hires/X.png`, `hires/X.jpg`, then the original. A replacement
 is only used when it comes from the same or a higher-priority game directory than the original, so a mod's own
-texture wins over a replacement in `main`. A JPEG never replaces an original that has transparency. A replacement
+texture wins over a replacement in `main`. This directory check needs an engine with the extended interface; the
+retail `kingpin.exe` 1.21 gives every existing file the same rank, so there a replacement is used wherever it is. A JPEG never replaces an original that has transparency. A replacement
 keeps the original's logical size, so texture alignment and HUD layout do not change.
 
 ### Lighting
@@ -175,7 +181,7 @@ map. If one is broken it is refused as a whole with one console line, and the ma
 | `r_painskins` | `1` | saved | Damage skins on characters: 0 = never, 1 = only the heavier one, 2 = both. |
 | `r_lerpmodels` | `1` | no | 1 = smooth animation between model frames. |
 | `hand` | `0` | saved | Weapon hand: 0 = right, 1 = left, 2 = hide the view weapon. Also sent to the server. |
-| `r_gunnear` | `1` | saved | Near clipping distance of the view weapon, from 0.1 to 4 units (4 is what the 1999 renderer used). Other values are refused. |
+| `r_gunnear` | `4` | saved | Near clipping distance of the view weapon, from 0.1 to 4 units. 4 is what the original game used. Lower values (for example 1) keep parts of the weapon that come close to the eye from being cut off. Other values are refused. |
 
 ### Post-processing
 
@@ -254,7 +260,8 @@ These are for finding problems and comparing builds. They can change the picture
 These are registered so that existing configs load cleanly, but this renderer does not use them: `gl_vertex_arrays`,
 `gl_ext_swapinterval`, `gl_ext_compiled_vertex_array`, `gl_nosubimage`, `gl_playermip`, `gl_skymip`,
 `gl_particle_size`, `r_detail_scale`, `r_detail_dist`. `r_detail_alpha` (default `0.2`) only gates the `r_speeds`
-output. `gl_ext_multitexture` (default `1`, saved) should stay at 1.
+output. `gl_ext_multitexture` (default `1`, saved) should stay at 1: at 0, map overlays, per-pixel world lighting,
+bloom and some replacement-model images are not available (see What is optional).
 
 ### Console commands
 
@@ -273,7 +280,7 @@ output. `gl_ext_multitexture` (default `1`, saved) should stay at 1.
 ## The classic look and the modern features
 
 The defaults give the look of the original renderer: every option that changes the picture or the window starts off.
-Features that only act on content files you add (PNG/JPEG and hi-res textures, glTF models, `.props` files, map
+Features that only act on content files you add (PNG/JPEG and hi-res textures, glTF and MD3 models, `.props` files, map
 overlays) stay on, because without those files they do nothing.
 
 To use a modern feature, set its cvar, for example in the console or in `autoexec.cfg` in the game's `main` folder:
@@ -282,6 +289,8 @@ To use a modern feature, set its cvar, for example in the console or in `autoexe
 |---|---|
 | Per-pixel world lighting | `r_worldshader 1` |
 | Images at their own size instead of powers of two | `gl_pow2 0`, then `vid_restart` |
+| Large original textures above 256 pixels | `gl_maxtexsize 4096` (or 512, 1024, 2048), then `vid_restart` |
+| Less of the view weapon cut off close to the eye | `r_gunnear 1` (any value from 0.1 to 4) |
 | Sharper textures at a distance | `gl_anisotropy 16` (or the highest value your card supports) |
 | Smoothed edges | `gl_multisample 4` (or 2, 8, 16), then `vid_restart` |
 | Texture clarity | `gl_tex_clarity 1` (see the texture settings above), then `vid_restart` |
@@ -289,13 +298,16 @@ To use a modern feature, set its cvar, for example in the console or in `autoexe
 | A borderless fullscreen window | `vid_fullscreen 1` and `vid_borderless 1`, then `vid_restart` |
 
 **A config saved by an older version keeps its values.** Kingpin saves most of these settings in `main/config.cfg`. If
-an earlier build of this renderer saved, for example, `gl_anisotropy 16` or `vid_borderless 1` there, those values
-stay in force. To go back to the original look in that case, paste this into the console:
+an older version of this renderer saved, for example, `gl_anisotropy 16`, `vid_borderless 1`, `r_gunnear 1` or
+`gl_maxtexsize 4096` there (older versions used those last two as defaults), those values stay in force. To go
+back to the original look in that case, paste this into the console:
 
 ```
 set vid_borderless 0
 set vid_nativefs 0
 set gl_pow2 1
+set gl_maxtexsize 256
+set r_gunnear 4
 set r_post 0
 set r_bloom 0
 set r_worldshader 0
@@ -353,11 +365,16 @@ sure `gl_ztrick` is 0 and the diagnostics settings are at their defaults.
 textures as they load, so type `vid_restart` after changing them. `gl_modulate` changes the brightness of lighting.
 
 **Hi-res textures do not show.** Check that `r_hires` is `1`, that the files are in `hires/` with the same path and name
-as the original (for example `hires/textures/.../name.png`), then `vid_restart`. A replacement in `main` does not
-override an original that a mod ships in its own directory, and a JPEG cannot replace an image with transparency. With
+as the original (for example `hires/textures/.../name.png`), then `vid_restart`. With an engine that has the extended
+interface, a replacement in `main` does not override an original that a mod ships in its own directory. A JPEG cannot replace an image with transparency. With
 `developer 1` the console says why a replacement was skipped.
 
-**Replacement models or PBR materials do not show.** Check `r_gltf 1` and `r_pbr 1`, then load the map again. If the
-driver lacks what PBR needs, those models are drawn with classic shading; `developer 1` shows the reason.
+**Replacement models or PBR materials do not show.** Check `r_gltf 1` (glTF models), `r_md3 1` (MD3 models) and
+`r_pbr 1`, then load the map again. A rejected replacement prints one console line with the reason, and the original
+model is drawn. If the driver lacks what PBR needs, those models are drawn with classic shading; `developer 1` shows the
+reason.
 
-**The game refuses to start with the community wsock32.dll patch installed.** See Community wsock32.dll patch above.
+**The game says `ref_gl.dll` is unrecognised and closes.** The community patch's `wsock32.dll` is in the game folder,
+and it only accepts the original renderer. Remove or rename the patch's `wsock32.dll` to use this renderer (the patch's
+own features are then gone), or keep the patch and put the original `ref_gl.dll` back (see Uninstall). Support for
+this renderer in the patch depends on the patch's author. See [Community wsock32.dll patch](#community-wsock32dll-patch).

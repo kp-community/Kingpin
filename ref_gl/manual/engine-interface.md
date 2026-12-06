@@ -23,7 +23,8 @@ The DLL is 32-bit x86. All functions use the default C calling convention (`__cd
 
 ## The two entry points
 
-`ref_gl.def` exports exactly two names: `GetRefAPI` and `GetRefAPIEx`.
+`ref_gl.def` exports three names: the two entry points `GetRefAPI` and `GetRefAPIEx`, and `GetRefVersion` (see
+[Version](#version)), which needs no import table.
 
 ### GetRefAPI (retail)
 
@@ -287,7 +288,9 @@ The animation layer. Its types are in `ref_gl/ranim.h`, which has no engine type
 - `const ranim_def_t *ModelAnimDef (struct model_s *model)`: the animation declaration of a model, read from its
   `X.frames` sidecar file when the model loads. It returns NULL for a model without one, and for a model that is not an
   alias model. The pointer is valid until the model is freed. The declaration lists states, blends, layers, sound and
-  eject events, and mutes.
+  eject events, and mutes. For eject events it also names the game-relative `X.eject` file they use (`ranim_def_t.eject`,
+  empty when there are none). The renderer checks that this file exists but does not read it: the engine reads it and
+  spawns the casings, and defines its format.
 - `void SetEntityAnims (const ranim_req_t *reqs, int count)`: this frame's animation requests. The renderer copies
   them. Call it before every `RenderFrame`. At most `RANIM_MAX_REQS` (256) requests are kept; a negative count means 0.
   An entity refers to request `i` by setting `entity_t.anim = 1 + i`.
@@ -335,9 +338,14 @@ Call it when writing the one event of a startup, a video restart or a map load.
    `api_version == REF_API_VERSION_RETAIL`, and use no extension. If the DLL had no `GetRefAPIEx`, treat slot 32
    (`AddFogBrush`) as absent.
 
-`tools/test/refabi.c` exercises these rules from the outside: it calls `GetRefAPI` exactly as the retail engine does,
-with guard pages and canaries around both tables, and calls `GetRefAPIEx` as a same-size, an older, and a newer engine
-and with a wrong `abi`.
+An engine that wants to test its loader against these rules can check, for example:
+
+- `GetRefAPI` called exactly as the retail engine calls it returns `api_version` 3 and writes no byte outside the
+  33-dword return buffer;
+- `GetRefAPIEx` with tables of this version's size fills both and returns `REFEX_ABI`;
+- with smaller tables (an older engine) it writes nothing at or past `re.size` and leaves `re.size` unchanged;
+- with bigger tables (a newer engine) it sets `re.size` to its own size, and `RefEx_Clip` leaves the unknown slots NULL;
+- with a wrong `abi`, or tables smaller than the retail slots, it returns 0 and writes nothing.
 
 ## Version
 

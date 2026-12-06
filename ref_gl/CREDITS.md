@@ -5,8 +5,15 @@ Copyright (C) 2026 The kp-refgl contributors.
 
 ## Based on
 
-- **Quake II 3.19** by id Software. The renderer is built on the Quake II OpenGL renderer (`ref_gl`), released by
-  id Software under the GNU General Public License, version 2. Copyright (C) 1997-2001 Id Software, Inc.
+- **Quake II 3.19** by id Software. kp-refgl is based on id Software's Quake II 3.19 OpenGL renderer (`ref_gl`); the
+  Kingpin-specific rendering is written to match the original game's behaviour. The Quake II source was released by
+  id Software under the GNU General Public License, version 2 or (at your option) any later version. Copyright (C)
+  1997-2001 Id Software, Inc.
+
+## Thanks
+
+- **The Kingpin community patch**, for the `hires/` folder convention for high-resolution textures and models, which
+  this renderer follows.
 
 ## Third-party code
 

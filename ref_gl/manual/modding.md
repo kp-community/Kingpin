@@ -1,7 +1,7 @@
 # kp-refgl modding guide
 
 This guide is for modders and artists who want to give *Kingpin: Life of Crime* new art through kp-refgl, the replacement
-`ref_gl.dll`. It covers model replacements in glTF 2.0 (`.glb` / `.gltf`) and in the hires/ folder, the `.props` text files
+`ref_gl.dll`. It covers model replacements in glTF 2.0 (`.glb` / `.gltf`), in Quake III MD3 and in the hires/ folder, the `.props` text files
 that tune how models, textures and effects are drawn, the `.frames` files that map animation clips to game frames and
 declare the animation layer, map overlays (`maps/NAME.overlay.glb`), PNG/JPEG and hires/ texture replacements, and texture
 clarity. Every file name, key, range and limit below is the one the renderer checks. All files are read through the game's
@@ -18,8 +18,8 @@ engine with the extended interface (`GetRefAPIEx`) and which work with the retai
 - **Fail early.** A file the renderer cannot honour is rejected with one console line that names the file and the
   problem. A rejected replacement falls back to the original art. Lines that start with `note:` are printed only with
   `developer 1`; `warning:`, `deprecated:` and `ignored:` lines and errors always print.
-- **Most settings take effect at load.** `r_gltf` and `r_pbr` are read when a model is loaded; `r_hires`, `gl_pow2` and the
-  `gl_tex_clarity*` cvars apply to images loaded afterwards, so use `vid_restart` after changing them.
+- **Most settings take effect at load.** `r_gltf`, `r_md3` and `r_pbr` are read when a model is loaded; `r_hires`, `gl_pow2`,
+  `gl_maxtexsize` and the `gl_tex_clarity*` cvars apply to images loaded afterwards, so use `vid_restart` after changing them.
 
 ## Model replacements
 
@@ -87,7 +87,8 @@ when there is no such file, the string `extras.kingpin.frames` on the mesh node 
 ### Axes, units and winding
 
 - glTF (x, y, z) is game (x, -z, y): glTF +Y is game up. One glTF unit is one game unit.
-- The mesh node's world transform is applied.
+- A mesh node's world transform is applied, except on a skinned mesh: a skinned mesh follows its skeleton, and the
+  transform of its own node is ignored, as glTF requires.
 - glTF front faces are counter-clockwise. Triangles are flipped to the game's order, unless the node's
   `extras.kingpin.winding_reversed` is `false`.
 - A position beyond 1e7 units, or one that is not finite, rejects the file.
@@ -110,7 +111,7 @@ key in `extras.kingpin`, or a value of the wrong type, rejects the file.
 | `winding_reversed` | mesh node | `true` / `false` | `false` keeps the file's triangle order. |
 | `shading` | material | `"retail"` / `"pbr"` | The material's shading (see [Materials and PBR](#materials-and-pbr)). On anything but a material it is an error. |
 
-The flat keys of the earlier format (`kingpin_model`, `kingpin_subobject`, `kingpin_emitter`, `kingpin_frames`, and
+The old flat keys (`kingpin_model`, `kingpin_subobject`, `kingpin_emitter`, `kingpin_frames`, and
 `winding_reversed` at the top level of `extras`) are still read for one release, with a `deprecated:` line.
 `extras.kingpin_skin` and `extras.kingpin.skin` were removed: use `skin = embedded` (or `skin = PATH`) in the model's
 `.props`.
@@ -122,6 +123,7 @@ than one sub-object, every primitive must have a number.
 **Effect emitters.** An original's effect entries are kept (types, timing). Each is attached to the replacement vertex
 nearest, in frame 0, to the original's attachment point, or to an empty node named `emitter_<n>` (or with
 `extras.kingpin.emitter = n`), where n is the entry number. An entry with no vertex to attach to is dropped with a warning.
+An MD3 replacement uses its tags instead: see [Tags as emitter points](#tags-as-emitter-points).
 
 ### What is supported
 
@@ -129,7 +131,9 @@ nearest, in frame 0, to the original's attachment point, or to an empty node nam
   all textures of one material must use the same set.
 - **Materials:** up to 64 per file. `pbrMetallicRoughness` (base colour factor and texture, metallic, roughness,
   metallicRoughness texture), `normalTexture`, `occlusionTexture`, `emissiveFactor` / `emissiveTexture`, `alphaMode`
-  (OPAQUE, MASK with `alphaCutoff`, BLEND). Factors must be 0 to 1; `occlusionTexture.strength` 0 to 1.
+  (OPAQUE, MASK with `alphaCutoff`, BLEND). `baseColorFactor`, `emissiveFactor` and `occlusionTexture.strength` must be
+  0 to 1, or the file is rejected. A `metallicFactor` or `roughnessFactor` outside 0 to 1 is not reported: it is read
+  as 0 (metallic) or 1 (roughness).
 - **Images:** PNG or JPEG only (WebP, KTX2 and others are rejected), embedded in the `.glb`, a base64 `data:` URI, or a file
   beside the model. Images above 8192 pixels on a side do not decode.
 - **External files** of a `.gltf` (buffers, images) must be relative paths with `/` separators: no drive, no scheme, no
@@ -284,6 +288,38 @@ clamped or fixed silently.
 Files beyond Quake III's own limits (32 surfaces, 16 tags, 4096 vertices and 8192 triangles per surface) load here with a console
 note, since other engines will not load them.
 
+### What rejects an MD3 file
+
+Each of these rejects the file with one line naming the cause (`Mod_ForName: replacement for X rejected: ...`; the original is
+drawn, and an MD3-only model stops the map load):
+
+- not an MD3 (bad magic), a version other than 15, a file or a surface that is cut short, or a header, frame, tag, surface or
+  shader name without its terminating zero byte;
+- a count outside the limits above (frames, tags, surfaces, shaders, vertices, triangles, materials), a surface whose frame count
+  differs from the header's, or no triangles at all;
+- a triangle index outside its surface, a texture coordinate or tag value that is not a finite number;
+- two tags with one name, or a tag whose name differs between frames;
+- a shader name with an extension other than `.tga`, `.png` or `.jpg`, or one that is not a game-relative path under 64 characters
+  (no drive, no leading `/`, no `..`, no backslash);
+- a frame count that differs from the original's without `range` lines, or a bad `range` line (see above);
+- a `.sub<N>` number outside 0 to 31, or a surface without the suffix when the original has more than one sub-object;
+- a tag naming an effect entry the original does not have, or two tags for one entry.
+
+### Notes and image problems
+
+With `developer 1` the console also prints notes that do not stop the load: bytes after the end of the file's data, a file beyond
+Quake III's limits, surfaces that list more than one shader (only the first is used), a surface without triangles (skipped), tags
+that attach nothing, and frame bounds in the file that do not match the vertices.
+
+These lines about a surface's shader image always print, and the model still loads:
+
+- `shader image ... is stored top-down (TGA image descriptor bit 5): the engine reads it bottom-up, so it is drawn upside down`.
+  The game reads every TGA bottom-up. Many image editors and converters save TGA top-down by default: save the image bottom-up
+  (or use PNG).
+- `shader image ... is a TGA the engine does not read (true colour, 24 or 32 bit, only)`: a paletted or greyscale TGA. The
+  game's skin is drawn instead.
+- `shader ...: no such image`: the game's skin is drawn instead.
+
 ## `.props` files
 
 A `.props` file is a small text file that sets how something is drawn. With no `.props` file, everything is drawn as the
@@ -303,7 +339,7 @@ The file is named after the full name of what it describes, extension included:
 | All effects | `sprites/effects.props` | Effect keys and `alpha`, `effect` blocks |
 
 - Two files describing one image (for example `b.tga.props` and `b.png.props`) are an error: neither is read.
-- The bare `X.props` of the earlier format is still read when only one thing could own it, with a `deprecated:` line. If
+- An old-style bare `X.props` (without the extension of what it describes) is still read when only one thing could own it, with a `deprecated:` line. If
   both a model and an image of that base name exist, it is not read and the message says how to rename it. If the
   full-name file also exists, the bare one is ignored with a warning.
 - A model's or image's `.props` follows the game-directory rule. `sprites/effects.props` describes no single file, so it
@@ -329,8 +365,10 @@ reflection = none
 - `material NAME:` or `material N:` (N 0 to 999) starts a block that runs to the next block or the end of the file.
   `material *:` selects every material. Lines before the first block apply to every material. Blocks exist only in a
   model's `.props`.
-- For a glTF replacement, NAME is the glTF material name and N its index in the file. For an original MD2 / MDX, each part
-  (sub-object) is one material, named by its number (`material 0:`, `material 1:`, ...).
+- For a glTF replacement, NAME is the glTF material name and N its index in the file. For an MD3 replacement, there is one
+  material per shader image, and NAME is the image's file name without folder or extension (`models/x/y_color.tga` is
+  `material y_color:`). For an original MD2 / MDX, each part (sub-object) is one material, named by its number
+  (`material 0:`, `material 1:`, ...).
 - Model keys are not allowed inside a block.
 - At most 256 lines with keys; files above 64 KB are ignored.
 
@@ -414,6 +452,13 @@ Image paths in `.props` are game-relative, under 64 characters, with no `..`, dr
 A map texture takes these keys from its image's `.props`. Model-only keys (metallic, skin, ...) do nothing on a world
 surface.
 
+On ordinary lightmapped surfaces, `lighting rgb`, `specular`, `roughness`, `env`, `env strength` and `alpha = mask` are
+drawn only by the per-pixel world shader. That shader is off by default (`r_worldshader 0`); it is on when the player sets
+`r_worldshader 1`, and on any map that has a [map overlay](#map-overlays). It also needs `gl_dynamic 1`, `gl_lightmap 0`,
+`gl_saturatelighting 0`, `gl_monolightmap 0` and multitexturing. Without it these keys show no effect on those surfaces.
+On water and translucent surfaces, `lighting rgb` and `alpha` work either way; `reflection strength`, `flow speed`,
+`dlight` and `alpha = blend` do not need the shader.
+
 | Key | Value (range) | Default on a world surface |
 |---|---|---|
 | `specular` | `0` or `1` | from the surface flags |
@@ -464,8 +509,8 @@ An effect image's own `.props` (for example `sprites/fire.tga.props`) applies to
 `X.frames` sits beside the model (`models/weapons/tomgun.mdx` -> `models/weapons/tomgun.frames`) and is at most 65536
 bytes. It does two jobs:
 
-- **Frame mapping** (`range` lines): which glTF clip time each game frame stands for. The renderer uses it by itself, so
-  it works with any engine.
+- **Frame mapping** (`range` lines): which glTF or MD3 clip time each game frame stands for. The renderer uses it by
+  itself, so it works with any engine.
 - **The animation layer** (`state`, `states`, `blend`, `blendmode`, `layer`, `event`, `mute`, `use`): blending
   between animations, rigid offsets and sounds on frames. The renderer parses these lines and hands them to the engine
   through `refexport_t.ModelAnimDef`; the engine sends the per-frame poses back through `SetEntityAnims`. This part needs
@@ -492,7 +537,9 @@ START + (COUNT - 1) / 10 (the game's 10 frames per second); `-` also means the d
 - FIRST 0 to 1024, COUNT 1 to 1024, at most 1024 `range` lines.
 - The clip must exist in the file; END must not be past the clip's length; the frames must lie within the original's
   frame count; a frame may be in only one range.
-- Used by skeletal replacements and by morph replacements whose weights animation is sampled.
+- For a glTF file, CLIP is the name of one of its animation clips. An MD3 file has a single clip named `md3` (MD3 frame
+  *i* at *i* / 10 seconds); any other name rejects the MD3. See [Frame mapping with `range`](#frame-mapping-with-range).
+- Used by skeletal replacements, by morph replacements whose weights animation is sampled, and by MD3 replacements.
 
 ### Animation layer lines
 
@@ -506,14 +553,16 @@ START + (COUNT - 1) / 10 (the game's 10 frames per second); `-` also means the d
 | `layer NAME rigid [offset X Y Z] [angles P Y R] shot TRIGGER [in S] [out S] [jitter J] [max N] [while STATES] [linear\|smooth]` | The same offset as a one-shot kick. TRIGGER is `enter STATE` or `frame N [N ...]` (at most 8 frame numbers). `in` defaults to 0.02 s, `out` to 0.1 s (each 0 to 10; together above 0); `jitter` 0 to 1; `max` instances alive at once 1 to 8 (default 4); `while` limits the states in which a trigger counts. |
 | `event frame POS sound NAME [volume DB]` | Play sound NAME at position POS of the frame line (decimals allowed). DB -60 to 6. |
 | `event clip CLIP SECONDS sound NAME [volume DB]` | The same, at a time in a clip; converted to a frame position through the `range` lines (skeletal replacements only). |
-| `event frame POS eject` / `event clip CLIP SECONDS eject` | A casing leaves the view weapon's ejection port. Needs `X.eject` beside the `.frames` file the line is written in. |
+| `event frame POS eject` / `event clip CLIP SECONDS eject` | A casing leaves the view weapon's ejection port. Needs `X.eject` beside the `.frames` file the line is written in (for a line in a file read with `use`, beside that file); all eject events of one model must use the same `X.eject`. The renderer only checks that the file exists and passes its name to the engine (see below). |
 | `mute sound NAME` | While this model is the view weapon, the server's own sound NAME from the player is not played. Needs at least one sound `event` in the same declaration. At most 8. |
 | `use PATH` | Read another `.frames` file here (relative to this file's folder unless PATH contains `/`). Nested at most 4 deep. |
 
 - At most 16 layers and 64 events.
 - Sound names are below `sound/`, end in `.wav` or `.ogg`, are under 64 characters, relative, without `..`, a drive,
   `*` or `#`, and must exist (`sound/NAME`, or the `.ogg` beside a `.wav` name).
-- `layer NAME add` (additive clips) and the `shot muzzleflash` trigger are not supported in this build.
+- `layer NAME add` (additive clips) and the `shot muzzleflash` trigger are not supported.
+- **`X.eject`.** The renderer does not read this file. An engine with the extended interface reads it and spawns the
+  casings; its format is documented with that engine. With the retail engine eject events do nothing.
 - On a skeletal replacement, a `loop` state must lie in one `range`, and its clip must run on to the loop point.
 - A vertex model blends up to 3 poses at once, a skeletal one up to 4.
 - `r_animdebug 1` logs every draw of an entity that has an animation request.
@@ -550,7 +599,7 @@ Every mesh node is a piece. Its triangles become world surfaces, lit and drawn l
 | `lightmap_styles` | array of up to 4 `{"style": 0..254, "path": "..."}` | Light-style slots; the first `path` must be the `lightmap`. No style twice. |
 | `free` | `true` / `false` | Accepted. |
 
-`bmodel` (pieces on doors and lifts) is refused in this version.
+`bmodel` (pieces on doors and lifts) is not supported: an overlay that uses it is refused.
 
 Every primitive needs a material, POSITION and TEXCOORD_0, and must be a triangle list. A lit piece needs TEXCOORD_1 and
 `lightmap` on every primitive whose material is not unlit; TEXCOORD_1 without `lightmap` is refused. Skins, morph targets,
@@ -622,8 +671,9 @@ An overlay may hold only drip emitters.
 
 For a requested `X.tga` or `X.pcx`, the renderer first looks for `X.png`, then `X.jpg`, in the same folder.
 
-- The replacement reports the original's size to the game, so texture coordinates and HUD layout stay aligned; it is
-  uploaded at its own size.
+- The replacement reports the original's size to the game, so texture coordinates and HUD layout stay aligned. With
+  `gl_pow2 0` (OpenGL 2.0 or later) it is uploaded at its own size; at the default `gl_pow2 1` it is rescaled to a
+  power of two first, as every image is. Either way it is not limited by `gl_maxtexsize` (see [Sizes](#sizes)).
 - A JPEG never replaces an original that has alpha.
 - It follows the game-directory rule.
 - With `developer 1` the console reports each replacement, and warns when the replacement's alpha differs from the
@@ -643,7 +693,7 @@ for images loaded afterwards (`vid_restart`).
 | Decoded PNG / JPEG | at most 8192 pixels per side; 16-bit PNG is reduced to 8 bits, gamma chunks and colour profiles are ignored |
 | Upload cap for replacements, hires/ and most images | the driver's maximum texture size, but at most 4096 |
 | The game's own 2D pictures (at their original names) | rescaled to a power of two and capped at 256, as the game did |
-| `gl_maxtexsize` (default `4096`, archived) | limits mipmapped images loaded from TGA / PCX originals, keeping the aspect ratio; it does not apply to PNG / JPEG replacements or hires/ images |
+| `gl_maxtexsize` (default `256`, as in the original game; archived) | limits mipmapped images loaded from TGA / PCX originals, keeping the aspect ratio; it does not apply to PNG / JPEG replacements or hires/ images. A player can raise it (up to 4096) to load large originals at more of their size |
 | `gl_pow2` (default `1`, archived) | `1` rescales every image to a power of two, as the original renderer did; with `0`, images are uploaded at their own size on OpenGL 2.0 or later (`vid_restart`) |
 | `gl_picmip` (default `0`) | halves mipmapped images this many times |
 | `texture max size` in the image's `.props` | 16 to 16384: that image's own cap |
@@ -686,10 +736,12 @@ retail shading) and `gl_tex_clarity 0` (no clarity). Use `vid_restart` after cha
 | PNG / JPEG and hires/ texture replacements | yes | yes |
 | Texture clarity | yes | yes |
 | Map overlays (`maps/NAME.overlay.glb`), including fog, bloom and drips | yes | yes |
-| `.frames` `range` lines (glTF frame mapping) | yes | yes |
+| `.frames` `range` lines (glTF and MD3 frame mapping) | yes | yes |
 | Game-directory priority (a mod's own file beats `main`'s replacement) | no: every file has the same rank | yes (`FS_FileGamedir`) |
+| `vid_size` (a window size in place of the `gl_mode` size) | no: the retail engine ignores it | yes (read by the engine) |
+| A separate field of view for the view weapon | no: the weapon uses the view's field of view | yes, when the engine passes one (`refdef_t.gun_fov_y`) |
 | Animation layer: `state`, `blend`, `layer` lines (`ModelAnimDef`, `SetEntityAnims`, `entity_t.anim`) | no: parsed, no effect | yes, when the engine declares `REFEX_HOST_ENTITY_ANIM` |
-| Animation events, `mute sound`, eject events | no | yes (played by the engine from `ModelAnimDef`) |
+| Animation events, `mute sound`, eject events | no | yes (played by the engine from `ModelAnimDef`; the engine reads `X.eject`) |
 | Scaled 2D drawing (`Set2DScale`) | no | yes |
 | Coloured console text (`DrawCharColor`) | no | yes |
 | Structured logging (`Log_Event`, `LogFields`) | no: plain console lines | yes |
