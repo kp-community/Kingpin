@@ -24,8 +24,7 @@ The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU 
 Run `build.cmd`; the result is `build\ref_gl\ref_gl.dll`. `build.cmd clean` deletes the `build` folder. `build.cmd`
 runs `nmake` on `refgl.mak` through `tools\vc14env.cmd`, which puts the x86 compiler and the SDK on the path.
 
-The makefile does not track header files: after changing a `.h` file, run `build.cmd clean` and then `build.cmd`, or
-some objects keep the old header.
+Every object is rebuilt when any header (`.h`) changes, so a plain `build.cmd` is enough after editing a header.
 
 For another installation, set these before running `build.cmd`:
 

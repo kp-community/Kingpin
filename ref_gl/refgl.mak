@@ -33,6 +33,10 @@ $(OUT)\ref_gl.dll: $(OBJS) $(OBJ)\ref_gl.res $(SRC)\ref_gl.def
 $(OBJ)\ref_gl.res: $(SRC)\ref_gl.rc $(SRC)\ref_version.h
 	rc /nologo /i $(SRC) /fo $@ $(SRC)\ref_gl.rc
 
+# every object is rebuilt when any header changes (the sources share most headers and the build is small)
+HEADERS = $(SRC)\*.h ..\qcommon\*.h
+$(OBJS): $(HEADERS)
+
 {$(SRC)}.c{$(OBJ)}.obj::
 	cl $(CFLAGS) /Fo$(OBJ)\ /c $<
 
