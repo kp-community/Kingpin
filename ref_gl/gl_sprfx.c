@@ -243,7 +243,9 @@ void SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float
 		}
 		else
 		{
-			AngleVectors (dir, NULL, sprite->right, sprite->up);
+			// dir is a set of angles: the quad lies in the plane of
+			// their forward and right directions
+			AngleVectors (dir, sprite->right, sprite->up, NULL);
 			VectorClear (sprite->dir);
 		}
 	}

@@ -306,6 +306,77 @@ static void FT_TypeCases (int type)
 	}
 }
 
+/*
+ * Surface sprites made by SPR_Spawn itself (the cases above set their axes by hand): the surface-normal path, then dir as
+ * angles. With angles the quad lies in the plane of their forward and right directions, so angles equal to the view's draw it
+ * edge-on (a thin line at most). Each spawned sprite is drawn alone, its axes are checked against AngleVectors, and it goes
+ * back to the pool. Returns the number of sprites with wrong axes.
+ */
+extern void		(*rm_sprite_hook) (int type, int flags, vec3_t origin, vec3_t dir, int a5, float life, float size0, float size1, float a9, float size, float a11, float a12, float a13);
+extern void		SPR_Free (spr_t *sprite);
+
+static int FT_SpawnedSurface (int type)
+{
+	static const struct { int angles; float d[3]; } v[] =
+	{
+		{ 0, { 0, 0, 0 } },				// normal: towards the view, slanted (set below)
+		{ 1, { 10, 30, 0 } },			// the view's own angles: edge-on
+		{ 1, { -60, 30, 0 } },			// pitched up
+		{ 1, { 60, 120, 0 } },			// pitched down, turned a quarter
+	};
+	int		k, wrong = 0;
+
+	for (k = 0; k < (int)(sizeof (v) / sizeof (v[0])); k++)
+	{
+		vec3_t		o, d, f, r, u;
+		int			flags = 4 | SFX_FLAG_SURFACE_EFFECT;
+		spr_t	*sp;
+
+		FT_Begin (k & 1);
+		VectorMA (r_origin, 48, vpn, o);
+		if (v[k].angles)
+		{
+			flags |= SFX_FLAG_VEL_IS_ANGLES;
+			VectorCopy (v[k].d, d);
+		}
+		else
+		{
+			VectorSet (d, -vpn[0] + 0.6f, -vpn[1] - 0.4f, -vpn[2] + 0.3f);
+			VectorNormalize (d);
+		}
+		SPR_Spawn (type, flags, o, d, 0, 10, 0.8f, 0.8f, 0, 36, 36, 36, 36);
+		sp = spr_lists[type];
+		if (!sp)
+		{
+			wrong++;
+			FT_End ();
+			continue;
+		}
+		if (v[k].angles)
+		{
+			AngleVectors (d, f, r, NULL);
+			if (!VectorCompare (sp->right, f) || !VectorCompare (sp->up, r) || sp->dir[0] || sp->dir[1] || sp->dir[2])
+				wrong++;
+		}
+		else
+		{
+			vec3_t	a;
+
+			vectoangles (d, a);
+			AngleVectors (a, NULL, r, u);
+			if (!VectorCompare (sp->right, r) || !VectorCompare (sp->up, u) || !VectorCompare (sp->dir, d))
+				wrong++;
+		}
+		SPR_DrawAll ();
+		if (spr_lists[type] != sp)
+			ft_broken++;
+		else
+			SPR_Free (sp);
+		FT_End ();
+	}
+	return wrong;
+}
+
 static void FT_Ages (int type, int n, float life, int frameflag)
 {
 	int		k;
@@ -595,6 +666,16 @@ static void FxTest_f (void)
 			for (t = 0; t < 3; t++)
 				for (a = 0; a < 3; a++)
 					FT_Particles (wt[t], 1, wa[a], a & 1);
+		}
+		FT_Group ("spawned surface sprites 0x7a / 0x01, normal then 3 angles");
+		{
+			void	(*saved_hook) (int, int, vec3_t, vec3_t, int, float, float, float, float, float, float, float, float) = rm_sprite_hook;
+			int		wrong;
+
+			rm_sprite_hook = NULL;
+			wrong = FT_SpawnedSurface (0x7a) + FT_SpawnedSurface (0x01);
+			rm_sprite_hook = saved_hook;
+			ri.Con_Printf (PRINT_ALL, "r_fxtest: spawned surface sprite axes: %s\n", wrong ? "WRONG" : "ok");
 		}
 		FT_Group ("beams (alpha, width, colour, inherited blend); sprite models (plain, translucent, facing, facingup); muzzle (4 types, left hand)");
 		FT_Beam (1, 4, 0xd0, 0);
