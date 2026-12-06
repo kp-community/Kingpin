@@ -21,9 +21,9 @@ See the GNU General Public License for more details.
 
 #define REF_PRODUCT_NAME		"kp-refgl"
 #define REF_VERSION_MAJOR		1
-#define REF_VERSION_MINOR		0
+#define REF_VERSION_MINOR		1
 #define REF_VERSION_PATCH		0
-#define REF_VERSION_STRING		"1.0.0"
+#define REF_VERSION_STRING		"1.1.0"
 
 // (major << 16) | (minor << 8) | patch, as returned by GetRefVersion
 #define REF_VERSION_NUMBER		((REF_VERSION_MAJOR << 16) | (REF_VERSION_MINOR << 8) | REF_VERSION_PATCH)
