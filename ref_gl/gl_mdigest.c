@@ -208,9 +208,44 @@ static void Mdl_DigestModel (FILE *log, const char *name, const unsigned char *f
 	// unchanged mdx2gltf conversion the verdict is IDENTICAL: same triangles in draw order (layout hash: object, s, t), texcoords,
 	// normal indices, shadow offsets, and positions within 1e-4 units of the original's decode (float rounding, ~2e-6 in practice)
 	{
-		int		glblen = 0;
-		byte	*glb = RM_FindGltf (name, &glblen);
+		int		glblen = 0, kind = 0;
+		byte	*glb = RM_FindReplacement (name, &glblen, &kind);
 
+		if (glb && kind == RM_REP_MD3)
+		{
+			// an X.md3 replacement: its counts, layout hash and emitters beside the original's;
+			// with tags as emitter points: verts = the original's / the replacement's surface vertices, markers = its tag marker vertices
+			rm_arena_t			marena;
+			rmodel_t			*g;
+			rm_gltfcmp_t		c;
+			rm_error_t			gerr;
+			unsigned __int64	mfile = FNV_BASIS;
+
+			Dig_Bytes (&mfile, glb, glblen);
+			RM_ArenaInit (&marena, 0);
+			g = RM_LoadMd3 (&marena, name, rm, glb, glblen, 0, &gerr);
+			if (!g)
+				fprintf (log, "%s | md3 | file=%i md3file=%016I64x | %s\n", name, glblen, mfile, gerr.digest_msg);
+			else
+			{
+				int			e;
+				float		attach = 0;
+				rm_md3cmp_t	mc;
+
+				RM_GltfCompare (rm, g, &c);			// (for the layout hashes only)
+				RM_Md3Compare (rm, g, &mc);			// the round-trip comparison, per triangle corner in draw order: the verdict NEAR / DIFFERS
+				for (e = 0; e < g->num_emitters; e++)
+					if (g->emitters[e].attach_dist > attach)
+						attach = g->emitters[e].attach_dist;
+				fprintf (log, "%s | md3 | file=%i md3file=%016I64x | frames=%i verts=%i/%i markers=%i tris=%i/%i meshes=%i/%i materials=%i emit=%i/%i | layout=%016I64x/%016I64x | smooth=%i attach=%.4f | maxpos=%.5f normals=%ld/%ld marker=%.5f | %s\n",
+					name, glblen, mfile, g->num_frames, rm->num_verts, g->num_verts - g->num_markers, g->num_markers, rm->num_indexes / 3, g->num_indexes / 3, rm->num_meshes, g->num_meshes,
+					g->num_materials, rm->num_emitters, g->num_emitters, c.layout_o, c.layout_g, g->smooth, attach, mc.max_pos, mc.norm_same, mc.norm_n, mc.max_marker,
+					mc.is_near ? "NEAR" : "DIFFERS");
+			}
+			RM_ArenaFree (&marena);
+			ri.FS_FreeFile (glb);
+			glb = NULL;
+		}
 		if (glb)
 		{
 			rm_arena_t		garena;

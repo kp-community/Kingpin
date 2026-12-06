@@ -361,6 +361,7 @@ typedef struct rmodel_s
 										// NULL for the original art. The frame's scale is 1 and translate 0 then.
 	int				gltf;				// 1: geometry and frames come from a .glb (source is still the original's format, which decides
 										// the draw rules: sub-object hiding, part skins, emitters, shadow z); 0: the original art
+	int				md3;				// 1: the replacement is an X.md3 (gl_rmmd3.c); gltf is 1 as well (the same consumers); also 1 on RM_Md3Origin's synthetic original
 	int				num_gltf_frames;	// frames the .glb carries (== num_frames; kept for the digest line)
 
 	unsigned		*vertinfo;			// [num_poseverts], MDX ofs_vertexinfo verbatim (NULL for MD2)
@@ -400,6 +401,9 @@ typedef struct rmodel_s
 	int				tan_generated;		// some tangent was generated with MikkTSpace (the file had no TANGENT for it)
 	int				tan_split;			// render vertices added where the generated tangents of one vertex differ
 	int				tan_nodelta;		// morph: some target moves the normals (NORMAL deltas) and no target has TANGENT deltas
+	// kept last: with this field after 'md3' every r_modeltest record that followed an r_modeldigest in the same session changed
+	// (not without the digest first), a pre-existing dependence on heap contents not found yet (estimated: an uninitialised read)
+	int				num_markers;		// MD3 replacement: tag marker vertices, the last num_markers pose / render vertices; never indexed
 } rmodel_t;
 
 // allocation of everything one rmodel_t owns: the model's hunk (Mod_ForName) or malloc'd blocks (r_modeldigest)
@@ -461,6 +465,41 @@ byte		*RM_FindGltf (const char *name, int *len);
 // original of a glTF-only model (MDX rules, the frame count and sub-object count of the file, no skins, no emitters), or NULL with err
 byte		*RM_FindGltfOnly (const char *name, int *len);
 rmodel_t	*RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, int len, rm_error_t *err);
+
+// MD3 replacements (gl_rmmd3.c). RM_FindReplacement: the replacement of the model `name` among X.glb, X.gltf, X.md3 (r_gltf,
+// r_md3, the game-directory rule; two in one directory: none), *kind RM_REP_*; RM_FindGltf is the same restricted to glTF.
+// RM_LoadMd3: the contract of RM_LoadGltf. RM_Md3Name: "models/x/y.mdx" -> "models/x/y.md3" (0 for other names).
+enum { RM_REP_GLB = 1, RM_REP_GLTF, RM_REP_MD3 };
+#define IDMD3HEADER		(('3'<<24)+('P'<<16)+('D'<<8)+'I')		// "IDP3": a Quake III MD3 file
+byte		*RM_FindReplacement (const char *name, int *len, int *kind);
+rmodel_t	*RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig, const byte *buf, int len, int verbose, rm_error_t *err);
+int			RM_Md3Name (const char *name, char *out, int outsize);
+// RM_FindReplacementOnly: the model file for a missing X.mdx / X.md2 among X.glb, X.gltf, X.md3 (the rules of
+// RM_FindReplacement without an original to rank against), *kind RM_REP_*. RM_Md3Origin: the synthetic original of an
+// MD3-only model (as RM_GltfOrigin).
+byte		*RM_FindReplacementOnly (const char *name, int *len, int *kind);
+rmodel_t	*RM_Md3Origin (rm_arena_t *arena, const char *name, const byte *buf, int len, rm_error_t *err);
+const char	*RM_RepFormat (int kind);
+// an MD3 replacement against its original, per triangle corner in draw order (the round trip of a converted model).
+// is_near = 1 when the layout (draw-order triangles: object, s, t) is the original's, every corner position of every frame is within
+// MD3_NEAR_POS of the original's decode (one MD3 rounding, 1/128 unit per axis, plus float rounding), every corner's normal index is the
+// original's, no normal is smooth, the emitters carry the original's entries, defines, kinds, hidemasks and frame masks, and every emitter
+// point is within MD3_NEAR_POS (distance) of the original's in every frame
+#define MD3_NEAR_POS	(1.0 / 128.0 + 1e-4)
+typedef struct
+{
+	unsigned __int64	layout_o, layout_g;
+	int					corners_o, corners_g;		// triangle corners drawn
+	int					objects_same;				// 1: every triangle has the original's sub-object
+	double				max_pos;					// largest per-axis position difference, all corners, all frames
+	long				pos_over;					// corner-frames over MD3_NEAR_POS
+	long				norm_same, norm_n;			// corner-frames with the original's normal index / all
+	double				max_marker;					// largest emitter point distance, all frames
+	int					emit_same;					// 1: the emitter fields agree
+	int					is_near;
+} rm_md3cmp_t;
+int			RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c);
+extern cvar_t	*r_md3;
 
 // the hide test of the MDX draw: object numbers 0..7 are maskable, 8..31 never hidden, 32 and up alias modulo 32 as the
 // x86 shift does

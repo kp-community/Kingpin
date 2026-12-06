@@ -170,6 +170,7 @@ map. If one is broken it is refused as a whole with one console line, and the ma
 | Setting | Default | Saved | What it does |
 |---|---|---|---|
 | `r_gltf` | `1` | no | 1 = when the game loads `X.mdx` or `X.md2`, use `X.glb` (or `X.gltf`) instead if it exists. **next map** |
+| `r_md3` | `1` | no | 1 = when the game loads `X.mdx` or `X.md2`, use `X.md3` (a Quake III model) instead if it exists. **next map** |
 | `r_pbr` | `1` | saved | 1 = PBR materials on replacement models, when the driver can do them. 0 = draw them with the classic shading. **next map** |
 | `r_painskins` | `1` | saved | Damage skins on characters: 0 = never, 1 = only the heavier one, 2 = both. |
 | `r_lerpmodels` | `1` | no | 1 = smooth animation between model frames. |

@@ -34,6 +34,13 @@ See the GNU General Public License for more details.
  * adds, for every model that has a replacement X.glb (gl_rmgltf.c), the same draws with the replacement and a comparison of the two
  * records per configuration: IDENTICAL, NEAR (float words within 1e-4 + 1e-6 * magnitude; the replacement's positions differ from the
  * Q8 decode by float rounding) or DIFFERENT (first differing word). The ordinary lines are written as before.
+ *
+ *     r_modeltest <listfile> <logfile> gltf dump
+ *
+ * also writes <logfile>.rec: every replacement record in full (comparing two replacements of one original word by
+ * word). Per record: "RREC", the model name (64 bytes), the configuration name (16 bytes), the word count n (int), the n words, the n kinds
+ * (1 = float) and the n segments (0 = draw: triangles, binds, state, the GPU path's draw records; 1 = an sfx sprite (R_SFX_Sprites_New
+ * arguments); 2 = the rand () state and the muzzle flash record after the draw). Little-endian, as written by the engine.
  */
 #include "gl_local.h"
 #include "gl_imgenc.h"
@@ -66,6 +73,8 @@ static unsigned		*tlog;
 static unsigned char	*tkind;			// per word: 1 = float, 0 = integer / code (the glTF comparison allows a tolerance on floats only)
 static int			tlen, tcap;
 static int			tactive;
+static unsigned char	*tseg;			// per word: its segment (r_modeltest ... gltf dump): 0 draw, 1 sprite, 2 rand () state and muzzle record
+static unsigned char	tseg_cur;
 
 static void Lk (unsigned w, int kind)
 {
@@ -76,9 +85,11 @@ static void Lk (unsigned w, int kind)
 		tcap = tcap ? tcap * 2 : 1 << 16;
 		tlog = (unsigned *)realloc (tlog, tcap * sizeof(unsigned));
 		tkind = (unsigned char *)realloc (tkind, tcap);
+		tseg = (unsigned char *)realloc (tseg, tcap);
 	}
 	tlog[tlen] = w;
 	tkind[tlen] = (unsigned char)kind;
+	tseg[tlen] = tseg_cur;
 	tlen++;
 }
 
@@ -324,10 +335,12 @@ static void Hook (int on)
 
 static void SpriteHook (int type, int flags, vec3_t origin, vec3_t dir, int a5, float life, float size0, float size1, float a9, float size, float a11, float a12, float a13)
 {
+	tseg_cur = 1;
 	L (T_SPRITE); L (type); L (flags);
 	LF (origin[0]); LF (origin[1]); LF (origin[2]);
 	LF (dir[0]); LF (dir[1]); LF (dir[2]);
 	L (a5); LF (life); LF (size0); LF (size1); LF (a9); LF (size); LF (a11); LF (a12); LF (a13);
+	tseg_cur = 0;
 }
 
 //=============================================================================
@@ -564,8 +577,10 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 			R_DrawMeshModel (&te, 1);
 		R_DrawMeshModel (&te, 0);
 	}
+	tseg_cur = 2;
 	L (T_RAND); L ((unsigned)rand ());
 	FnvMuzzle (NULL);
+	tseg_cur = 0;
 	tactive = 0;
 	return tlen;
 }
@@ -898,7 +913,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		rm_error_t	err;
 		rmodel_t	*rm, *pxorig = NULL;
 		model_t		tm;
-		int			garena_used, gonly;
+		int			garena_used, gonly, gkind = 0;
 		byte		*pxglb;
 
 		e = s;
@@ -922,8 +937,8 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		gonly = 0;
 		if ((len <= 0 || !buf) && use_gltf)
 		{
-			// no original, a glTF-only model: its synthetic original, then the file as its replacement (Mod_LoadAliasModelEx)
-			buf = RM_FindGltfOnly (name, &len);
+			// no original, a glTF-only (or MD3-only) model: its synthetic original, then the file as its replacement (Mod_LoadAliasModelEx)
+			buf = RM_FindReplacementOnly (name, &len, &gkind);
 			gonly = buf != NULL;
 			if (gonly)
 			{
@@ -931,7 +946,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 				extern model_t	*Mod_ForName (char *name, qboolean crash);
 				model_t			*mm = Mod_ForName (name, false);
 
-				ri.Con_Printf (PRINT_ALL, "r_modeltest px: %s: Mod_ForName loaded it from its glTF file: %s (%i frames, %i vertices, %i triangles)\n", name,
+				ri.Con_Printf (PRINT_ALL, "r_modeltest px: %s: Mod_ForName loaded it from its %s file: %s (%i frames, %i vertices, %i triangles)\n", name, RM_RepFormat (gkind),
 					mm && mm->type == mod_alias && mm->rm && mm->rm->gltf ? "yes" : "NO", mm && mm->rm ? mm->rm->num_frames : 0, mm && mm->rm ? mm->rm->num_verts : 0,
 					mm && mm->rm ? mm->rm->num_tris : 0);
 			}
@@ -939,11 +954,12 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		if (len <= 0 || !buf)
 			continue;
 		RM_ArenaInit (&arena, 0);
-		rm = gonly ? RM_GltfOrigin (&arena, name, (const byte *)buf, len, &err) : RM_Load (&arena, name, (const byte *)buf, len, 0, &err);
+		rm = !gonly ? RM_Load (&arena, name, (const byte *)buf, len, 0, &err)
+			: gkind == RM_REP_MD3 ? RM_Md3Origin (&arena, name, (const byte *)buf, len, &err) : RM_GltfOrigin (&arena, name, (const byte *)buf, len, &err);
 		if (!rm)
 		{
 			if (gonly)
-				ri.Con_Printf (PRINT_ALL, "r_modeltest px: %s: glTF-only model rejected: %s\n", name, err.drop_msg);
+				ri.Con_Printf (PRINT_ALL, "r_modeltest px: %s: %s-only model rejected: %s\n", name, RM_RepFormat (gkind), err.drop_msg);
 			ri.FS_FreeFile (buf);
 			continue;
 		}
@@ -955,9 +971,9 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		pxglb = NULL;
 		if (use_gltf)
 		{
-			// px gltf: the model's replacement X.glb (skeletal or morph targets) instead of the original, where there is one
-			int		glblen = 0;
-			byte	*glb = RM_FindGltf (name, &glblen);
+			// px gltf: the model's replacement X.glb (skeletal or morph targets) or X.md3 instead of the original, where there is one
+			int		glblen = 0, kind = 0;
+			byte	*glb = RM_FindReplacement (name, &glblen, &kind);
 
 			if (glb)
 			{
@@ -965,7 +981,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 				rmodel_t	*g;
 
 				RM_ArenaInit (&garena, 0);
-				g = RM_LoadGltf (&garena, name, rm, glb, glblen, 0, &gerr);
+				g = kind == RM_REP_MD3 ? RM_LoadMd3 (&garena, name, rm, glb, glblen, 0, &gerr) : RM_LoadGltf (&garena, name, rm, glb, glblen, 0, &gerr);
 				if (g)
 				{
 					pxorig = rm;
@@ -1108,7 +1124,7 @@ static void RecFixView (int on)
 static void Test_f (void)
 {
 	char			path[MAX_OSPATH], *text, *s, *e, name[MAX_QPATH];
-	FILE			*f, *log;
+	FILE			*f, *log, *rec = NULL;
 	long			flen;
 	int				i, ncase = 0, nmodels = 0, nskip = 0;
 	int				gltf_mode = 0, gl_cases[3] = {0, 0, 0};
@@ -1150,6 +1166,15 @@ static void Test_f (void)
 	text[flen] = 0;
 	Com_sprintf (path, sizeof(path), "%s", ri.Cmd_Argc () > 2 ? ri.Cmd_Argv (2) : "kpmodeltest.txt");
 	gltf_mode = ri.Cmd_Argc () > 3 && !strcmp (ri.Cmd_Argv (3), "gltf");
+	if (gltf_mode && ri.Cmd_Argc () > 4 && !strcmp (ri.Cmd_Argv (4), "dump"))
+	{
+		char	rp[MAX_OSPATH + 8];
+
+		Com_sprintf (rp, sizeof(rp), "%s.rec", path);
+		rec = fopen (rp, "wb");
+		if (!rec)
+			ri.Con_Printf (PRINT_ALL, "r_modeltest: can't write %s\n", rp);
+	}
 	log = fopen (path, "wb");
 	if (!log)
 	{
@@ -1243,8 +1268,8 @@ static void Test_f (void)
 		// DIFFERENT (first differing word). Models without a replacement are not listed.
 		if (gltf_mode)
 		{
-			int		glblen = 0;
-			byte	*glb = RM_FindGltf (name, &glblen);
+			int		glblen = 0, kind = 0;
+			byte	*glb = RM_FindReplacement (name, &glblen, &kind);		// an X.md3 too (its records under "md3")
 
 			if (glb)
 			{
@@ -1253,9 +1278,9 @@ static void Test_f (void)
 				rmodel_t		*g;
 
 				RM_ArenaInit (&garena, 0);
-				g = RM_LoadGltf (&garena, name, rm, glb, glblen, 0, &gerr);
+				g = kind == RM_REP_MD3 ? RM_LoadMd3 (&garena, name, rm, glb, glblen, 0, &gerr) : RM_LoadGltf (&garena, name, rm, glb, glblen, 0, &gerr);
 				if (!g)
-					fprintf (log, "%s | gltf | REJECTED %s\n", name, gerr.digest_msg);
+					fprintf (log, "%s | %s | REJECTED %s\n", name, kind == RM_REP_MD3 ? "md3" : "gltf", gerr.digest_msg);
 				else
 				{
 					model_t		tg = tm;
@@ -1275,6 +1300,22 @@ static void Test_f (void)
 						memcpy (a, tlog, n1 * sizeof(unsigned));
 						memcpy (ka, tkind, n1);
 						n2 = RunOne (&cfgs[k], &tg, rm->num_frames, testdl);
+						if (rec)
+						{
+							char	nm[64], cn[16];
+
+							memset (nm, 0, sizeof(nm));
+							memset (cn, 0, sizeof(cn));
+							strncpy (nm, name, sizeof(nm) - 1);
+							strncpy (cn, cfgs[k].name, sizeof(cn) - 1);
+							fwrite ("RREC", 1, 4, rec);
+							fwrite (nm, 1, sizeof(nm), rec);
+							fwrite (cn, 1, sizeof(cn), rec);
+							fwrite (&n2, 4, 1, rec);
+							fwrite (tlog, 4, n2, rec);
+							fwrite (tkind, 1, n2, rec);
+							fwrite (tseg, 1, n2, rec);
+						}
 						r = CompareRecords (a, ka, n1, tlog, n2, &maxd, &at);
 						if (r == 0)
 							fprintf (log, "%s | %s | gltf IDENTICAL %i\n", name, cfgs[k].name, n1);
@@ -1313,6 +1354,8 @@ static void Test_f (void)
 	if (gltf_mode)
 		fprintf (log, "# gltf replacements: %i identical, %i near, %i different\n", gl_cases[0], gl_cases[1], gl_cases[2]);
 	fclose (log);
+	if (rec)
+		fclose (rec);
 	free (text);
 	ri.Con_Printf (PRINT_ALL, "r_modeltest: %i models, %i cases (%i skipped), log %s\n", nmodels, ncase, nskip, path);
 }

@@ -6,7 +6,7 @@ id Software's Quake II 3.19 renderer.
 - **Drop-in for the retail game:** loads in the retail `kingpin.exe` 1.21 through the original interface (`GetRefAPI`).
 - **Extras with a newer engine:** an engine that knows the extended interface (`GetRefAPIEx`, `ref_gl/ref_ex.h`)
   enables more (scaled 2D, an animation layer, coloured console text, structured logging).
-- Modern features, all optional: glTF model replacements, map overlays, hi-res and PNG/JPEG textures, texture clarity,
+- Modern features, all optional: glTF and MD3 model replacements, map overlays, hi-res and PNG/JPEG textures, texture clarity,
   per-pixel world lighting, bloom. The defaults keep the look of the original renderer (see `manual/user-guide.md`).
 
 ## Build

@@ -46,6 +46,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_rmodel.h"
+#include "gl_rmshare.h"
 
 #pragma warning (push, 0)
 #include "cgltf.h"
@@ -185,7 +186,7 @@ static const char *Gltf_ResultName (cgltf_result r)
 	}
 }
 
-static rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
+rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
 {
 	char		msg[240];
 	va_list		ap;
@@ -558,7 +559,7 @@ static void Gltf_ToQuake (const float *g, float *q)
 	q[2] = g[1];
 }
 
-static int Gltf_NormalIndex (const float *n)
+int Gltf_NormalIndex (const float *n)
 {
 	int		i, best = 0;
 	float	bd = -1e30f;
@@ -605,8 +606,8 @@ static float *Gltf_Unpack (const cgltf_accessor *a, int comps)
 	return f;
 }
 
-// "emitter_<k>..." with k not followed by another digit
-static int Gltf_EmitterNodeNumber (const char *name)
+// "emitter_<k>..." with k not followed by another digit (also the MD3 tag names, gl_rmmd3.c)
+int Gltf_EmitterNodeNumber (const char *name)
 {
 	int		k = 0, n = 0;
 
@@ -646,7 +647,7 @@ typedef struct
 	int		detneg;						// the linear part has a negative determinant (a mirrored node: tangent w flips)
 } gmorph_t;
 
-static void *Gltf_Alloc (rm_arena_t *a, size_t size)
+void *Gltf_Alloc (rm_arena_t *a, size_t size)
 {
 	void	*p;
 
@@ -816,7 +817,7 @@ static const cgltf_node *Gltf_FindEmitterNode (const cgltf_data *data, const cgl
 	return NULL;
 }
 
-static void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig, const cgltf_data *data, const cgltf_node *mesh_node, const char *name, int verbose)
+void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig, const cgltf_data *data, const cgltf_node *mesh_node, const char *name, int verbose)
 {
 	int		i, j;
 
@@ -847,7 +848,7 @@ static void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t
 		if (oe->kind == 1 && rm->num_poseverts < 3)
 			ok = 0;
 
-		if (ok && (enode = Gltf_FindEmitterNode (data, mesh_node, oe->entry, node_pos, &node)) != NULL)
+		if (ok && data && (enode = Gltf_FindEmitterNode (data, mesh_node, oe->entry, node_pos, &node)) != NULL)
 		{
 			// explicit node: its frame-0 position is the attachment point; the vertex(es) nearest to it carry the effect through the frames
 			float	d2;
@@ -933,7 +934,7 @@ static int Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p)
 // the sub-object number of a primitive (the MDX part number that hides, skins and bounds work by): extras.kingpin.subobject on the primitive, else
 // on its material, else the material's name ending in ".sub<N>" (a name Blender authors can set; Blender's own ".001" duplicate suffix may follow).
 // Returns 1 with *obj set; 0 when the file says nothing (*obj = 0).
-static int Gltf_NameSubobject (const char *name, int *obj)
+int Gltf_NameSubobject (const char *name, int *obj)
 {
 	const char	*p, *last = NULL;
 	char		*end;
@@ -1812,7 +1813,7 @@ static void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *d
 // vertex in frame 0, so a replacement that keeps the original's shape keeps its shadow exactly (any value would do otherwise).
 // A replacement that keeps the original's render-vertex list (same count, same texcoords vertex by vertex: an unchanged
 // conversion) simply keeps the original's numbers (returns 1 then). Needs rm->fpos.
-static int Gltf_FitShadowZ (rmodel_t *rm, const rmodel_t *orig, int nv, int sizing)
+int Gltf_FitShadowZ (rmodel_t *rm, const rmodel_t *orig, int nv, int sizing)
 {
 	int		i, same_list = 0;
 
@@ -1895,18 +1896,11 @@ static int Skel_JointIndex (const cgltf_skin *skin, const cgltf_node *n)
 	return -1;
 }
 
-typedef struct
-{
-	int		first, count;
-	char	clip[32];
-	float	t0, t1;
-}	skel_mapline_t;
-
-#define SKEL_MAX_MAPLINES	1024
+// skel_mapline_t, SKEL_MAX_MAPLINES: gl_rmshare.h (the MD3 loader reads the same lines)
 
 // the text of the mapping: lines (or ';'-separated items) "range FIRST COUNT CLIP START [END]", '#' starts a comment. Times in seconds;
 // END defaults to START + (COUNT - 1) / 10 (the game's frame rate); "-" also means the default.
-static int Skel_ParseMapping (const char *text, skel_mapline_t *lines, int *nlines, char *msg, int msgsize)
+int Skel_ParseMapping (const char *text, skel_mapline_t *lines, int *nlines, char *msg, int msgsize)
 {
 	const char	*p = text;
 	int			lineno = 0;
@@ -3501,7 +3495,7 @@ fail:
 // the targets at 10 Hz) the two agree and "frames" is used; when the file has as many targets as the original has frames but the animation is
 // not one target per frame, the file is ambiguous and rejected; otherwise "animation".
 
-#define MORPH_MAX_TEXT	65536
+// MORPH_MAX_TEXT: gl_rmshare.h
 
 static void Gltf_FreeDeltas (float ***tdp, float ***tdn, int n)
 {
@@ -3519,8 +3513,9 @@ static void Gltf_FreeDeltas (float ***tdp, float ***tdn, int n)
 	*tdp = *tdn = NULL;
 }
 
-// the frame mapping text of a model: X.frames beside the original, else extras.kingpin.frames of the node. 1 found, 0 none, -1 error (msg)
-static int Gltf_MappingText (const char *name, const cgltf_node *node, char *text, int size, char *msg, int msgsize)
+// the frame mapping text of a model: X.frames beside the original, else extras.kingpin.frames of the node (node NULL: X.frames only, as for an
+// MD3). 1 found, 0 none, -1 error (msg)
+int Gltf_MappingText (const char *name, const cgltf_node *node, char *text, int size, char *msg, int msgsize)
 {
 	char	side[MAX_QPATH + 8];
 	void	*buf = NULL;
@@ -3548,7 +3543,7 @@ static int Gltf_MappingText (const char *name, const cgltf_node *node, char *tex
 		if (buf)
 			ri.FS_FreeFile (buf);
 	}
-	return Gltf_KpString (&node->extras, GK_FRAMES, text, size) > 0;
+	return node ? Gltf_KpString (&node->extras, GK_FRAMES, text, size) > 0 : 0;
 }
 
 // the animation's channel for the node's weights (NULL: none)
@@ -4887,51 +4882,103 @@ int RM_GltfName (const char *name, char *out, int outsize)
 	return 1;
 }
 
-byte *RM_FindGltf (const char *name, int *len)
+/*
+=================
+RM_FindReplacement
+
+The replacement of a model among X.glb, X.gltf (r_gltf 1) and X.md3 (r_md3 1): the candidate from the highest-priority game
+directory is used; two or more in that one directory are an error and none is used. *kind is RM_REP_*. With only set there is
+no original (RM_FindReplacementOnly), so there is no rank to compare with.
+=================
+*/
+static byte *RM_FindRep (const char *name, int *len, int *kind, int only)
 {
-	char	alt[MAX_QPATH + 8], alt2[MAX_QPATH + 8];
+	char	cand[3][MAX_QPATH + 8];
 	void	*buf = NULL;
-	int		orank, rrank, n, has1, has2;
+	int		orank, rrank, n, has[3], rank[3], c, best = -1, nbest = 0;
 
 	if (!r_gltf)
 		r_gltf = ri.Cvar_Get ("r_gltf", "1", 0);
-	if (!r_gltf->value)
+	if (!r_md3)
+		r_md3 = ri.Cvar_Get ("r_md3", "1", 0);
+	if (!RM_GltfName (name, cand[0], sizeof(cand[0])))
 		return NULL;
-	if (!RM_GltfName (name, alt, sizeof(alt)))
-		return NULL;
-	// X.glb or X.gltf; with both, the one from the higher-priority game directory, and both from one directory is an error
-	strcpy (alt2, alt);
-	strcpy (alt2 + strlen (alt2) - 4, ".gltf");
-	has1 = ri.FS_LoadFile (alt, NULL) > 0;
-	has2 = ri.FS_LoadFile (alt2, NULL) > 0;
-	if (!has1 && !has2)
-		return NULL;
-	if (has1 && has2)
+	strcpy (cand[1], cand[0]);
+	strcpy (cand[1] + strlen (cand[1]) - 4, ".gltf");
+	RM_Md3Name (name, cand[2], sizeof(cand[2]));
+	for (c = 0; c < 3; c++)
 	{
-		int		r1 = ri.FS_FileGamedir (alt), r2 = ri.FS_FileGamedir (alt2);
-
-		if (r1 == r2)
-		{
-			R_Printf (PRINT_ALL, "Mod_ForName: both %s and %s exist in one game directory: neither is used (remove one)\n", alt, alt2);
-			return NULL;
-		}
-		if (r2 > r1)
-			strcpy (alt, alt2);
+		has[c] = (c < 2 ? r_gltf->value != 0 : r_md3->value != 0) && ri.FS_LoadFile (cand[c], NULL) > 0;
+		rank[c] = has[c] ? ri.FS_FileGamedir (cand[c]) : -1;
+		if (has[c] && (best < 0 || rank[c] > rank[best]))
+			best = c;
 	}
-	else if (has2)
-		strcpy (alt, alt2);
-	orank = ri.FS_FileGamedir ((char *)name);
-	rrank = ri.FS_FileGamedir (alt);
+	if (best < 0)
+		return NULL;
+	for (c = 0; c < 3; c++)
+		if (has[c] && rank[c] == rank[best])
+			nbest++;
+	if (nbest == 3)
+	{
+		R_Printf (PRINT_ALL, "Mod_ForName: %s, %s and %s exist in one game directory: none is used (remove two)\n", cand[0], cand[1], cand[2]);
+		return NULL;
+	}
+	if (nbest == 2)
+	{
+		int		a = -1, b = -1;
+
+		for (c = 0; c < 3; c++)
+			if (has[c] && rank[c] == rank[best])
+			{
+				if (a < 0)
+					a = c;
+				else
+					b = c;
+			}
+		R_Printf (PRINT_ALL, "Mod_ForName: both %s and %s exist in one game directory: neither is used (remove one)\n", cand[a], cand[b]);
+		return NULL;
+	}
+	orank = only ? -1 : ri.FS_FileGamedir ((char *)name);
+	rrank = rank[best];
 	if (orank >= 0 && rrank < orank)
 	{
-		R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s ignored, %s comes from a higher-priority game directory\n", alt, name);
+		R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s ignored, %s comes from a higher-priority game directory\n", cand[best], name);
 		return NULL;
 	}
-	n = ri.FS_LoadFile (alt, &buf);
+	n = ri.FS_LoadFile (cand[best], &buf);
 	if (n <= 0 || !buf)
 		return NULL;
 	*len = n;
+	*kind = best == 0 ? RM_REP_GLB : best == 1 ? RM_REP_GLTF : RM_REP_MD3;
 	return (byte *)buf;
+}
+
+byte *RM_FindReplacement (const char *name, int *len, int *kind)
+{
+	return RM_FindRep (name, len, kind, 0);
+}
+
+// no X.mdx / X.md2 (the caller found no file): X.glb, X.gltf or X.md3 beside the name is the model (the same candidates,
+// cvars and one-directory rule; the highest-priority game directory wins)
+byte *RM_FindReplacementOnly (const char *name, int *len, int *kind)
+{
+	return RM_FindRep (name, len, kind, 1);
+}
+
+// the glTF replacement of the model (RM_FindReplacement; NULL when there is none, or the replacement in use is an X.md3)
+byte *RM_FindGltf (const char *name, int *len)
+{
+	int		kind = 0, n = 0;
+	byte	*buf = RM_FindReplacement (name, &n, &kind);
+
+	if (buf && kind == RM_REP_MD3)
+	{
+		ri.FS_FreeFile (buf);
+		return NULL;
+	}
+	if (buf)
+		*len = n;
+	return buf;
 }
 
 
@@ -4939,45 +4986,23 @@ byte *RM_FindGltf (const char *name, int *len)
 =================
 glTF-only models
 
-RM_FindGltfOnly: the requested X.mdx / X.md2 does not exist (the caller found no file); X.glb or X.gltf beside the name is the model. The rank rule
-of RM_FindGltf has no original to compare with; both files in one directory are an error as there.
+RM_FindGltfOnly: the requested X.mdx / X.md2 does not exist (the caller found no file); X.glb or X.gltf beside the name is the model
+(RM_FindReplacementOnly restricted to glTF: NULL when the file in use would be an X.md3).
 =================
 */
 byte *RM_FindGltfOnly (const char *name, int *len)
 {
-	char	alt[MAX_QPATH + 8], alt2[MAX_QPATH + 8];
-	void	*buf = NULL;
-	int		has1, has2, n;
+	int		kind = 0, n = 0;
+	byte	*buf = RM_FindReplacementOnly (name, &n, &kind);
 
-	if (!r_gltf)
-		r_gltf = ri.Cvar_Get ("r_gltf", "1", 0);
-	if (!r_gltf->value || !RM_GltfName (name, alt, sizeof(alt)))
-		return NULL;
-	strcpy (alt2, alt);
-	strcpy (alt2 + strlen (alt2) - 4, ".gltf");
-	has1 = ri.FS_LoadFile (alt, NULL) > 0;
-	has2 = ri.FS_LoadFile (alt2, NULL) > 0;
-	if (!has1 && !has2)
-		return NULL;
-	if (has1 && has2)
+	if (buf && kind == RM_REP_MD3)
 	{
-		int		r1 = ri.FS_FileGamedir (alt), r2 = ri.FS_FileGamedir (alt2);
-
-		if (r1 == r2)
-		{
-			R_Printf (PRINT_ALL, "Mod_ForName: both %s and %s exist in one game directory: neither is used (remove one)\n", alt, alt2);
-			return NULL;
-		}
-		if (r2 > r1)
-			strcpy (alt, alt2);
-	}
-	else if (has2)
-		strcpy (alt, alt2);
-	n = ri.FS_LoadFile (alt, &buf);
-	if (n <= 0 || !buf)
+		ri.FS_FreeFile (buf);
 		return NULL;
-	*len = n;
-	return (byte *)buf;
+	}
+	if (buf)
+		*len = n;
+	return buf;
 }
 
 // the duration of an animation (its last key time, all channels; with node: only the node's weights channels)

@@ -29,13 +29,15 @@ When the game asks for a model `X.mdx` or `X.md2`, the renderer looks for its ar
 
 | Step | File | Condition |
 |---|---|---|
-| 1 | `X.glb` or `X.gltf` beside the name | `r_gltf 1` (the default). The original must also load: it supplies the frame count, the effect emitters and the sub-object (part) numbers. |
-| 2 | `hires/X.mdx` or `hires/X.md2` (the same path below `hires/`) | Only when no glTF file was accepted, and `r_hires 1` (the default). It must have exactly the original's frame count. |
+| 1 | `X.glb` or `X.gltf` (`r_gltf 1`), or `X.md3` (`r_md3 1`), beside the name | Both cvars default to 1. The original must also load: it supplies the frame count, the effect emitters and the sub-object (part) numbers. |
+| 2 | `hires/X.mdx` or `hires/X.md2` (the same path below `hires/`) | Only when no glTF or MD3 file was accepted, and `r_hires 1` (the default). It must have exactly the original's frame count. |
 | 3 | `X.mdx` / `X.md2` itself | Always, as the fallback. |
 
-- If both `X.glb` and `X.gltf` exist, the one from the higher-priority game directory is used. If both are in one game
-  directory, neither is used and the console says `both ... exist in one game directory: neither is used (remove one)`.
-- A glTF file from a lower-priority game directory than the original is ignored (developer message).
+- If more than one of `X.glb`, `X.gltf` and `X.md3` exist, the one from the highest-priority game directory is used. If two
+  or three of them are in that one game directory, none is used and the console says so
+  (`both ... exist in one game directory: neither is used (remove one)`). With the retail engine every file has the same rank,
+  so two of them anywhere means none is used.
+- A replacement from a lower-priority game directory than the original is ignored (developer message).
 - A rejected replacement prints `Mod_ForName: replacement for X rejected: REASON (using the original)`. A rejected hires/
   model prints `Mod_ForName: hires/X rejected: ...`.
 
@@ -48,13 +50,15 @@ With `r_gltf 0` a glTF-only model is not found.
 
 A model can also be named directly with its `.glb` / `.gltf` extension; it is then loaded as a glTF-only model.
 
-This build has no MD3 loader: the model formats are MD2, MDX, sprites (`.sp2`), glTF 2.0, and MD2/MDX in hires/.
+**MD3-only models.** The same holds for `X.md3` with no `X.mdx` / `X.md2`: see [MD3 models](#md3-models). A model can also be
+named directly with its `.md3` extension.
 
 ### Cvars
 
 | Cvar | Default | Archived | Meaning |
 |---|---|---|---|
 | `r_gltf` | `1` | no | Use `X.glb` / `X.gltf` replacements and glTF-only models (read when a model is loaded). |
+| `r_md3` | `1` | no | Use `X.md3` replacements and MD3-only models (read when a model is loaded). |
 | `r_pbr` | `1` | yes | Draw materials with `shading = pbr` using the PBR program. With `0`, or when the driver lacks what the program needs, they are drawn with the retail shading, as if the key were absent. |
 | `r_hires` | `1` | yes | Use the hires/ folder for models and textures (images loaded afterwards: `vid_restart`). |
 
@@ -185,6 +189,100 @@ and the console says so (developer message).
 
 `hires/X.mdx` / `hires/X.md2` is the same format as the original, with exactly the original's frame count. It is used only
 when no glTF replacement was accepted, and only with `r_hires 1`. It follows the game-directory rule.
+
+## MD3 models
+
+Quake III `.md3` files work as model replacements, exactly like `.glb` files: `models/x/y.md3` beside `models/x/y.mdx` (or
+`y.md2`) is drawn in its place, and the original still supplies the frame count, the effect emitters (such as the muzzle flash),
+the sub-object numbers and the skin names. If the file is rejected, the console says why and the original is drawn. `r_md3 0`
+ignores all `.md3` files. Servers and the original renderer never read them.
+
+### What is drawn
+
+- **Frames.** MD3 frame *k* is game frame *k*, so the file must have exactly the original's frame count, unless `range` lines in
+  `y.frames` map the game frames onto it (below). Otherwise the load is rejected with
+  `the replacement has N frames, the original M (give range lines in X.frames, or one frame per game frame)`.
+- **Surfaces** are drawn in file order. A surface whose name ends in `.sub<N>` (for example `arm.sub1`; a `.001` suffix after it is
+  allowed) belongs to sub-object *N* (0 to 31), so part hiding and part skins work by that number. When the original has more than
+  one sub-object, every surface must carry the suffix.
+- **Shaders.** The first shader name of a surface is read as a game image path (`models/x/y_color.tga`); a name without an
+  extension gets `.tga`, and the usual replacement by name applies (a `y_color.png` beside it is used). Quake III shader scripts
+  are not read. One material is made per image, named after the file without its extension, so `.props` blocks address it as
+  `material y_color:`.
+- **Which skin is shown.** When the original names a skin, the game's skin is drawn on the MD3's texture coordinates, and the
+  console says once that the MD3's own image is not drawn. Put `skin = embedded` in `y.mdx.props` to draw the MD3's image instead.
+  The other material keys (`skin = PATH`, `skin N = PATH`, `alpha`, ...) work as for glTF. `shading = pbr` is not available for MD3
+  (the `.props` file is rejected with a message).
+- **Normals.** The file's normals light the model (`normals = file`); `normals = table` gives the original table lighting.
+- **Emitters.** The original's effect entries are used. An entry with a tag (below) sits on that tag; any other entry is attached
+  to the MD3 vertex nearest to the original's attachment point.
+
+### Tags as emitter points
+
+A Quake III tag is a point with axes, stored per frame, so it follows the animation exactly. Two kinds of tag name attach the
+original's effect entries:
+
+| Tag name | Attaches |
+|---|---|
+| `emitter_<n>` or `emitter_<n>_type_<t>` | effect entry *n* (`_type_<t>` is only informative) |
+| `tag_flash` | entry 0, when no tag is named `emitter_0` (so a Quake III gun's muzzle tag works without renaming) |
+| any other name (`tag_weapon`, `tag_barrel`, ...) | nothing; one console note lists them |
+
+The effect sits on the tag's origin in every frame, and an entry that moves along its normal moves along the tag's first (forward)
+axis. Type, size, timing, frames and part hiding stay the original's. A tag is not part of the mesh, the cull box or the shadow.
+The file is rejected (the original is drawn) for a tag naming an entry the original does not have, or two tags for one entry.
+
+### Frame mapping with `range`
+
+An MD3 file has no named clips: its frames form one clip named `md3`, at 10 frames a second (MD3 frame *i* is at *i* / 10 s).
+`range` lines in `y.frames` map game frames onto it, with the same syntax as for a glTF clip:
+
+```text
+# models/weapons/v_tomgun/tomgun.frames, for a 16-frame MD3 (0 to 1.5 s)
+range 0  4  md3 0.0 0.3     # game frames 0-3 = MD3 frames 0-3
+range 4  2  md3 0.4 0.5     # fire: MD3 frames 4 and 5
+range 6  24 md3 0.6 1.5     # reload: 24 game frames over MD3 frames 6 to 15, interpolated in between
+```
+
+The model is baked when it loads: each game frame's positions and normals are interpolated between the two MD3 frames around its
+time (normals made unit length again). A game frame in no range shows MD3 frame 0. The MD3 is rejected for a clip name other than
+`md3`, a time beyond the clip, overlapping ranges, frames beyond the original's count, or a malformed line.
+
+### MD3-only models
+
+`models/x/y.md3` with no `y.mdx` or `y.md2` in any game folder is the model itself; the game still asks for `models/x/y.mdx`,
+and a configstring may also name `models/x/y.md3` directly. It is drawn with the MDX rules (part hiding and part skins by number,
+the 12-light directional lighting, MDX shadows). Its frame count is the file's, or the end of the last `range` line; its
+sub-objects run from 0 to the highest `.sub<N>` of its surface names (a surface without the suffix is sub-object 0). It has no skin
+names, so the MD3's own shader images are drawn, and no effect entries, so a muzzle flash needs an `.mdx` beside it (which makes the
+MD3 a replacement instead).
+
+An MD3-only model has nothing to fall back to: a rejected file stops the map load with
+`Mod_ForName: MD3-only model models/x/y.mdx rejected: REASON`. Servers and the original renderer need an `.mdx`. With the stock game
+code, a new gun is a replacement of an existing weapon's parts (`models/weapons/v_tomgun/tomgun.md3`, `lhand.md3`, `rhand.md3`
+beside the originals).
+
+### The file and its limits
+
+Little-endian Quake III MD3 (version 15). Positions are in Quake units at 1/64 (so at most 511.98 units from the origin), with Quake
+axes (+X forward, +Y left, +Z up): no conversion. Triangles have the winding of the original models. Texture coordinates are per
+vertex, as stored. Normals are the latitude / longitude bytes of the format. The frame bounds, local origin and radius in the file
+are not used: the boxes are computed from the positions. The whole file is checked before anything is loaded, and nothing is
+clamped or fixed silently.
+
+| Limit | Value |
+|---|---|
+| Frames | 1 to 1024 |
+| Vertices per model | 32768 |
+| Surfaces | 256 |
+| Tags per frame | 64 |
+| Shaders per surface | 256 (only the first is used) |
+| Materials (distinct images) | 64 |
+| Triangles | 1 000 000 |
+| File size | 256 MB |
+
+Files beyond Quake III's own limits (32 surfaces, 16 tags, 4096 vertices and 8192 triangles per surface) load here with a console
+note, since other engines will not load them.
 
 ## `.props` files
 
@@ -574,7 +672,7 @@ opts it out. A `.props` that sets only the radius or the sharpen while `gl_tex_c
 ## Turning the extras off
 
 To check your work against the stock look, these cvars switch the replacement features off: `r_gltf 0` (no glTF models;
-glTF-only models then fail to load), `r_hires 0` (no hires/ textures or models), `r_pbr 0` (PBR materials drawn with the
+glTF-only models then fail to load), `r_md3 0` (no MD3 models), `r_hires 0` (no hires/ textures or models), `r_pbr 0` (PBR materials drawn with the
 retail shading) and `gl_tex_clarity 0` (no clarity). Use `vid_restart` after changing `r_hires` and the clarity cvars.
 
 ## Retail engine or extended engine
@@ -582,6 +680,7 @@ retail shading) and `gl_tex_clarity 0` (no clarity). Use `vid_restart` after cha
 | Feature | Retail `kingpin.exe` 1.21 (`GetRefAPI`) | Engine with `GetRefAPIEx` |
 |---|---|---|
 | glTF replacements and glTF-only models | yes | yes |
+| MD3 replacements and MD3-only models | yes | yes |
 | hires/ models | yes | yes |
 | `.props` for models, textures, world surfaces and effects | yes | yes |
 | PNG / JPEG and hires/ texture replacements | yes | yes |

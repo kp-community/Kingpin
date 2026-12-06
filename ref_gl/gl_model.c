@@ -33,7 +33,7 @@ int		modfilelen;
 void Mod_LoadSpriteModel (model_t *mod, void *buffer);
 void Mod_LoadBrushModel (model_t *mod, void *buffer);
 void Mod_LoadAliasModel (model_t *mod, void *buffer);
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen);
+void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
 model_t *Mod_LoadModel (model_t *mod, qboolean crash);
 
 byte	mod_novis[MAX_MAP_LEAFS/8];
@@ -252,14 +252,15 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	modfilelen = ri.FS_LoadFile (model->name, (void **)&fileData);
 	if (!fileData)
 	{
-		// a model that exists only as X.glb / X.gltf
-		byte	*gltfData = RM_FindGltfOnly (model->name, &gltfLen);
+		// a model that exists only as X.glb, X.gltf or X.md3
+		int		repKind = 0;
+		byte	*gltfData = RM_FindReplacementOnly (model->name, &gltfLen, &repKind);
 
 		if (gltfData)
 		{
 			loadmodel = model;
 			modfilelen = gltfLen;
-			Mod_LoadAliasModelEx (model, NULL, gltfData, gltfLen);		// frees gltfData
+			Mod_LoadAliasModelEx (model, NULL, gltfData, gltfLen, repKind);		// frees gltfData
 			loadmodel->extradatasize = Hunk_End ();
 			return model;
 		}
@@ -276,7 +277,16 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	if ((nameLen > 4 && !Q_stricmp (model->name + nameLen - 4, ".glb"))
 		|| (nameLen > 5 && !Q_stricmp (model->name + nameLen - 5, ".gltf")))
 	{
-		Mod_LoadAliasModelEx (model, NULL, (byte *)fileData, modfilelen);		// frees fileData
+		Mod_LoadAliasModelEx (model, NULL, (byte *)fileData, modfilelen,
+			!Q_stricmp (model->name + nameLen - 4, ".glb") ? RM_REP_GLB : RM_REP_GLTF);		// frees fileData
+		loadmodel->extradatasize = Hunk_End ();
+		return model;
+	}
+
+	// a Quake III MD3 file named directly (or found by its magic number): an MD3-only model
+	if (modfilelen >= 4 && LittleLong (*(unsigned *)fileData) == IDMD3HEADER)
+	{
+		Mod_LoadAliasModelEx (model, NULL, (byte *)fileData, modfilelen, RM_REP_MD3);		// frees fileData
 		loadmodel->extradatasize = Hunk_End ();
 		return model;
 	}
@@ -1398,13 +1408,50 @@ int Mod_PbrErrors (rmodel_t *rm, const char *name)
 	return bad;
 }
 
+// the image an MD3 replacement's shader names, a game file read with the engine's image rules (GL_FindImage: TGA, replacement by
+// name, the texture's .props). A TGA the 1999 reader does not take (LoadTGA would drop the client: only true colour, 24 or 32 bit) counts as
+// missing. NULL, with one console line, when it is missing.
+static image_t *Mod_Md3Image (model_t *mod, const char *path, imagetype_t stype)
+{
+	int		n = (int)strlen (path);
+	image_t	*img;
+
+	if (n > 4 && !Q_stricmp ((char *)path + n - 4, ".tga"))
+	{
+		byte	*b = NULL;
+		int		len = ri.FS_LoadFile ((char *)path, (void **)&b);
+
+		if (len > 0 && b)
+		{
+			int		ok = len >= 18 && (b[2] == 2 || b[2] == 10) && (b[16] == 24 || b[16] == 32);
+			int		topdown = len >= 18 && (b[17] & 0x20);
+
+			ri.FS_FreeFile (b);
+			if (ok && topdown)		// (LoadTGA reads every TGA bottom-up, as in 1999; installed community images rely on it, so that is not changed)
+				R_Printf (PRINT_ALL, "Mod_ForName: %s: shader image %s is stored top-down (TGA image descriptor bit 5): the engine reads it bottom-up, so it is drawn upside down (save it bottom-up)\n", mod->name, path);
+			if (!ok)
+			{
+				R_Printf (PRINT_ALL, "Mod_ForName: %s: shader image %s is a TGA the engine does not read (true colour, 24 or 32 bit, only): the engine's skin is drawn\n", mod->name, path);
+				return NULL;
+			}
+		}
+	}
+	img = GL_FindImage ((char *)path, stype);
+	if (!img || img == r_notexture)
+	{
+		R_Printf (PRINT_ALL, "Mod_ForName: %s: shader %s: no such image (the engine's skin is drawn)\n", mod->name, path);
+		return NULL;
+	}
+	return img;
+}
+
 void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 {
 	imagetype_t	stype = rm->props.skin_scale == RMP_TEXSCALE_INTENSITY ? it_skin : it_sprite;
 	gl_embed_t	opt;
 	char		imgname[MAX_QPATH], skinname[MAX_SKINNAME + 1];
 	static int	imgcount, mrcount;
-	int			i, m, asked = 0, found = 0;
+	int			i, m, asked = 0, found = 0, md3_said = 0;
 
 	mod_pbr_errors = 0;
 	if (rm->gltf && rm->num_materials > 0 && glb)
@@ -1417,12 +1464,28 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 			if (!rm->meshes[m].material)
 				continue;
 			if (rm->num_skinnames != 0 && mp->skin == RMP_SKIN_ENGINE)
+			{
+				// the engine's skin wins; an existing shader image that is not drawn is said once
+				const char	*sp = rm->materials[rm->meshes[m].material - 1].src_path[RM_TEX_BASE];
+
+				if (rm->md3 && !md3_said && sp[0] && ri.FS_LoadFile ((char *)sp, NULL) > 0)
+				{
+					R_Printf (PRINT_ALL, "Mod_ForName: %s: its MD3 shader image %s is not drawn: the original names a skin, which is (write `skin = embedded` in %s.props to draw the MD3's own)\n",
+						mod->name, sp, mod->name);
+					md3_said = 1;
+				}
 				continue;
+			}
 			if (mp->shading == RMP_SHADING_PBR)
 				continue;			// handled by Mod_PbrImages
 			mat = &rm->materials[rm->meshes[m].material - 1];
 			if (mat->image)
 				continue;
+			if (rm->md3)
+			{
+				mat->image = Mod_Md3Image (mod, mat->src_path[RM_TEX_BASE], stype);
+				continue;
+			}
 			// the material's own base colour: baseColorTexture x baseColorFactor, or the factor alone (glTF 2.0 3.9.2); the
 			// factor is linear and the engine works in display space, so it is encoded with the sRGB transfer function first (alpha stays linear)
 			Mod_EmbedOptions (&opt, mat, RM_TEX_BASE, 0);
@@ -1645,25 +1708,26 @@ static byte *Mod_FindHires (const char *name, int *len)
 
 void Mod_LoadAliasModel (model_t *mod, void *buffer)
 {
-	Mod_LoadAliasModelEx (mod, buffer, NULL, 0);
+	Mod_LoadAliasModelEx (mod, buffer, NULL, 0, 0);
 }
 
-// buffer: the original's file (X.mdx / X.md2), loaded and replaced as before; or NULL with gonly: a glTF-only model, whose
-// synthetic original (RM_GltfOrigin) supplies what an original would; gonly is freed here (FS_FreeFile)
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen)
+// buffer: the original's file (X.mdx / X.md2), loaded and replaced as before; or NULL with gonly: a glTF-only model or, with
+// gkind RM_REP_MD3, an MD3-only model, whose synthetic original (RM_GltfOrigin / RM_Md3Origin) supplies what an original
+// would; gonly is freed here (FS_FreeFile)
+void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
 {
 	rm_arena_t	arena, orig_arena, garena;
 	rm_error_t	err;
 	rmodel_t	*rm, *rm0;
 	size_t		total;
-	int			glblen = 0, use_gltf = 0;
+	int			glblen = 0, use_gltf = 0, kind = RM_REP_GLB;
 	byte		*glb;
 	int			hireslen = 0, use_hires = 0;
 	byte		*hires = NULL;
 
 	RM_ArenaInit (&orig_arena, 0);
 	if (gonly)
-		rm0 = RM_GltfOrigin (&orig_arena, mod->name, gonly, gonlylen, &err);
+		rm0 = gkind == RM_REP_MD3 ? RM_Md3Origin (&orig_arena, mod->name, gonly, gonlylen, &err) : RM_GltfOrigin (&orig_arena, mod->name, gonly, gonlylen, &err);
 	else
 		rm0 = RM_Load (&orig_arena, mod->name, (const byte *)buffer, modfilelen, 0, &err);
 	if (!rm0)
@@ -1671,6 +1735,8 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 		RM_ArenaFree (&orig_arena);
 		if (gonly)
 			ri.FS_FreeFile (gonly);
+		if (gonly && gkind == RM_REP_MD3)
+			ri.Sys_Error (ERR_DROP, "Mod_ForName: MD3-only model %s rejected: %s", mod->name, err.drop_msg);		// (the synthetic original checks the file)
 		ri.Sys_Error (ERR_DROP, "%s", err.drop_msg);
 	}
 	total = orig_arena.total;
@@ -1681,14 +1747,15 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	{
 		glb = gonly;
 		glblen = gonlylen;
+		kind = gkind == RM_REP_MD3 ? RM_REP_MD3 : RM_REP_GLB;
 	}
 	else
-		glb = RM_FindGltf (mod->name, &glblen);
+		glb = RM_FindReplacement (mod->name, &glblen, &kind);		// X.glb, X.gltf or X.md3
 	if (glb)
 	{
 		RM_ArenaInit (&garena, 0);
 		garena.sizing = 1;
-		rm = RM_LoadGltf (&garena, mod->name, rm0, glb, glblen, 0, &err);
+		rm = kind == RM_REP_MD3 ? RM_LoadMd3 (&garena, mod->name, rm0, glb, glblen, 0, &err) : RM_LoadGltf (&garena, mod->name, rm0, glb, glblen, 0, &err);
 		if (rm)
 		{
 			use_gltf = 1;
@@ -1696,11 +1763,11 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 		}
 		else if (gonly)
 		{
-			// a glTF-only model has nothing to fall back to
+			// a glTF-only or MD3-only model has nothing to fall back to
 			RM_ArenaFree (&garena);
 			RM_ArenaFree (&orig_arena);
 			ri.FS_FreeFile (gonly);
-			ri.Sys_Error (ERR_DROP, "Mod_ForName: glTF-only model %s rejected: %s", mod->name, err.drop_msg);
+			ri.Sys_Error (ERR_DROP, "Mod_ForName: %s-only model %s rejected: %s", RM_RepFormat (kind), mod->name, err.drop_msg);
 		}
 		else
 			R_Printf (PRINT_ALL, "Mod_ForName: replacement for %s rejected: %s (using the original)\n", mod->name, err.drop_msg);
@@ -1728,13 +1795,13 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	rm = NULL;
 	if (use_gltf)
 	{
-		rm = RM_LoadGltf (&arena, mod->name, rm0, glb, glblen, 1, &err);
+		rm = kind == RM_REP_MD3 ? RM_LoadMd3 (&arena, mod->name, rm0, glb, glblen, 1, &err) : RM_LoadGltf (&arena, mod->name, rm0, glb, glblen, 1, &err);
 		if (!rm)
 			R_Printf (PRINT_ALL, "Mod_ForName: replacement for %s rejected: %s (using the original)\n", mod->name, err.drop_msg);
 		else if (gonly)
-			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s loaded from its glTF file (no MD2/MDX file)\n", mod->name);
+			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s loaded from its %s file (no MD2/MDX file)\n", mod->name, RM_RepFormat (kind));
 		else
-			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s replaced by its glTF file\n", mod->name);
+			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s replaced by its %s file\n", mod->name, kind == RM_REP_MD3 ? "MD3" : "glTF");
 	}
 	if (!rm && use_hires)
 	{
@@ -1778,7 +1845,7 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 			{
 				RM_ArenaFree (&orig_arena);
 				ri.FS_FreeFile (gonly);
-				ri.Sys_Error (ERR_DROP, "Mod_ForName: glTF-only model %s rejected: %i error(s) of its materials (above)", mod->name, bad);
+				ri.Sys_Error (ERR_DROP, "Mod_ForName: %s-only model %s rejected: %i error(s) of its materials (above)", RM_RepFormat (kind), mod->name, bad);
 			}
 			R_Printf (PRINT_ALL, "Mod_ForName: replacement for %s rejected: %i error(s) of its materials (above) (using the original)\n", mod->name, bad);
 			rm = RM_Load (&arena, mod->name, (const byte *)buffer, modfilelen, 1, &err);

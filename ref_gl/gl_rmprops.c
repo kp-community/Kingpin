@@ -1120,9 +1120,10 @@ int RM_PropsCheckBlocks (const rmodel_t *rm, const rm_propset_t *set, rmp_report
 
 		if (pl->key < RMK_MODEL_LAST)
 			continue;
-		if (pl->key == RMK_SHADING && pl->ival == RMP_SHADING_PBR && !rm->gltf)
+		if (pl->key == RMK_SHADING && pl->ival == RMP_SHADING_PBR && (!rm->gltf || rm->md3))
 		{
-			Props_Report (report, "%s line %i: shading = pbr needs a glTF model (X.glb / X.gltf); this model is the original MD2 / MDX art", label, pl->line);
+			Props_Report (report, rm->md3 ? "%s line %i: shading = pbr needs a glTF model (X.glb / X.gltf); this model is an MD3 replacement (no pbr for MD3 yet)"
+				: "%s line %i: shading = pbr needs a glTF model (X.glb / X.gltf); this model is the original MD2 / MDX art", label, pl->line);
 			bad++;
 			continue;
 		}
@@ -1528,12 +1529,16 @@ int RM_PropsApplyTexture (rmodel_t *rm, int mat, const rm_propset_t *set)
 
 	if (mat < 0 || mat >= rm->num_mats)
 		return 0;
-	if (!rm->gltf)
+	if (!rm->gltf || rm->md3)
 		for (i = 0; i < set->num; i++)
 			if (set->lines[i].key == RMK_SHADING && set->lines[i].ival == RMP_SHADING_PBR)
 			{
-				// an original has no pbr; the image's file is not applied to it (one line; the image's other users are unaffected)
-				Props_Report (rmp_report, "the .props of this model's image line %i: shading = pbr needs a glTF model; the file is not applied to the original MD2 / MDX art", set->lines[i].line);
+				// an original has no pbr, nor has an MD3 replacement: the image's file is not applied to it (one line; the
+				// image's other users are unaffected)
+				if (rm->md3)
+					Props_Report (rmp_report, "the .props of this model's image line %i: shading = pbr needs a glTF model (X.glb / X.gltf); this model is an MD3 replacement (no pbr for MD3 yet); the file is not applied", set->lines[i].line);
+				else
+					Props_Report (rmp_report, "the .props of this model's image line %i: shading = pbr needs a glTF model; the file is not applied to the original MD2 / MDX art", set->lines[i].line);
 				return 0;
 			}
 	for (i = 0; i < set->num; i++)
