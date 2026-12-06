@@ -1,5 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
+Copyright (C) 2026 The kp-refgl contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -22,10 +23,128 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 
-image_t		*draw_chars;
+// fonts
+image_t		*draw_chars;		// pics/conchars.tga: console text
+image_t		*font_alt;		// pics/conchars2.tga: capitals only (Draw_AltChar)
+image_t		*font_note;		// pics/conchars3.tga: notes (Draw_NoteChar)
+image_t		*font_score;		// pics/conchars_high_11x11.tga: scoreboard (Draw_ScoreChar)
 
+// picture scrap (gl_image.c)
 extern	qboolean	scrap_dirty;
 void Scrap_Upload (void);
+
+// blended drawing state, defined below
+void Draw_BeginFade (float opacity);
+void Draw_EndFade (void);
+
+
+/*
+** Small drawing helpers
+*/
+
+// true on drivers (MCD, Rendition) that get the alpha test wrong
+static qboolean Draw_BrokenAlphaTest (void)
+{
+	return ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION );
+}
+
+// whether drawing this picture needs the alpha test switched off first
+static qboolean Draw_NoAlphaTest (image_t *image)
+{
+	if (image->has_alpha)
+		return false;
+	return Draw_BrokenAlphaTest ();
+}
+
+// binds a font texture; sharp fonts are switched to nearest sampling
+static void Draw_LoadFont (image_t *font, qboolean sharp)
+{
+	GL_Bind (font->texnum);
+	if (sharp)
+	{
+		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	}
+}
+
+// draws glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top)
+static void Draw_FontCell (image_t *font, int left, int top, int glyph)
+{
+	const float	cellSize = 0.0625f;
+	float		cellTop, cellLeft;
+
+	cellTop = (glyph >> 4) * 0.0625f;
+	cellLeft = (glyph & 15) * 0.0625f;
+
+	GL_Bind (font->texnum);
+
+	qglBegin (GL_QUADS);
+	qglTexCoord2f (cellLeft, cellTop);
+	qglVertex2f (left, top);
+	qglTexCoord2f (cellLeft + cellSize, cellTop);
+	qglVertex2f (left+8, top);
+	qglTexCoord2f (cellLeft + cellSize, cellTop + cellSize);
+	qglVertex2f (left+8, top+8);
+	qglTexCoord2f (cellLeft, cellTop + cellSize);
+	qglVertex2f (left, top+8);
+	qglEnd ();
+}
+
+// draws a whole picture stretched over a width x height rectangle at (left, top)
+static void Draw_PicQuad (image_t *image, int left, int top, int width, int height)
+{
+	GL_Bind (image->texnum);
+	qglBegin (GL_QUADS);
+	qglTexCoord2f (image->sl, image->tl);
+	qglVertex2f (left, top);
+	qglTexCoord2f (image->sh, image->tl);
+	qglVertex2f (left+width, top);
+	qglTexCoord2f (image->sh, image->th);
+	qglVertex2f (left+width, top+height);
+	qglTexCoord2f (image->sl, image->th);
+	qglVertex2f (left, top+height);
+	qglEnd ();
+}
+
+// draws an untextured rectangle in the current colour
+static void Draw_SolidQuad (int left, int top, int width, int height)
+{
+	qglBegin (GL_QUADS);
+	qglVertex2f (left, top);
+	qglVertex2f (left+width, top);
+	qglVertex2f (left+width, top+height);
+	qglVertex2f (left, top+height);
+	qglEnd ();
+}
+
+// draws an opaque-blended picture, working around drivers with a broken alpha test
+static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
+{
+	qboolean	skipAlphaTest;
+
+	if (scrap_dirty)
+		Scrap_Upload ();
+
+	skipAlphaTest = Draw_NoAlphaTest (image);
+	if (skipAlphaTest)
+		qglDisable (GL_ALPHA_TEST);
+
+	Draw_PicQuad (image, left, top, width, height);
+
+	if (skipAlphaTest)
+		qglEnable (GL_ALPHA_TEST);
+}
+
+// draws a picture blended at the given opacity
+static void Draw_FadedPic (image_t *image, int left, int top, int width, int height, float opacity)
+{
+	if (scrap_dirty)
+		Scrap_Upload ();
+
+	Draw_BeginFade (opacity);
+	Draw_PicQuad (image, left, top, width, height);
+	Draw_EndFade ();
+}
 
 
 /*
@@ -35,11 +154,27 @@ Draw_InitLocal
 */
 void Draw_InitLocal (void)
 {
-	// load console characters (don't bilerp characters)
-	draw_chars = GL_FindImage ("pics/conchars.pcx", it_pic);
-	GL_Bind( draw_chars->texnum );
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	// console and HUD fonts; the small ones are not filtered so they stay sharp
+	draw_chars = GL_FindImage ("pics/conchars.tga", it_pic);
+	if (!draw_chars)
+		draw_chars = r_notexture;
+	Draw_LoadFont (draw_chars, true);
+
+	font_alt = GL_FindImage ("pics/conchars2.tga", it_pic);
+	if (!font_alt)
+		font_alt = draw_chars;
+	Draw_LoadFont (font_alt, true);
+
+	font_note = GL_FindImage ("pics/conchars3.tga", it_pic);
+	if (!font_note)
+		font_note = draw_chars;
+	Draw_LoadFont (font_note, true);
+
+	// the large scoreboard font keeps the default (smoothed) filtering
+	font_score = GL_FindImage ("pics/conchars_high_11x11.tga", it_pic);
+	if (!font_score)
+		font_score = draw_chars;
+	Draw_LoadFont (font_score, false);
 }
 
 
@@ -53,38 +188,37 @@ It can be clipped to the top of the screen to allow the console to be
 smoothly scrolled off.
 ================
 */
-void Draw_Char (int x, int y, int num)
+void Draw_Char (int x, int y, int ch)
 {
-	int				row, col;
-	float			frow, fcol, size;
+	ch &= 255;
 
-	num &= 255;
-	
-	if ( (num&127) == 32 )
+	if ( (ch&127) == 32 )
 		return;		// space
 
 	if (y <= -8)
 		return;			// totally off screen
 
-	row = num>>4;
-	col = num&15;
+	Draw_FontCell (draw_chars, x, y, ch);
+}
 
-	frow = row*0.0625;
-	fcol = col*0.0625;
-	size = 0.0625;
+/*
+================
+Draw_CharColor
 
-	GL_Bind (draw_chars->texnum);
+Refexport slot 36: Draw_Char tinted by rgb (0..1), the way Draw_ScoreChar colours its font.
+The console draws its warnings and errors with it.
+================
+*/
+void Draw_CharColor (int x, int y, int ch, const float *tint)
+{
+	if ( (ch&127) == 32 || y <= -8 )
+		return;
 
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (fcol, frow);
-	qglVertex2f (x, y);
-	qglTexCoord2f (fcol + size, frow);
-	qglVertex2f (x+8, y);
-	qglTexCoord2f (fcol + size, frow + size);
-	qglVertex2f (x+8, y+8);
-	qglTexCoord2f (fcol, frow + size);
-	qglVertex2f (x, y+8);
-	qglEnd ();
+	GL_TexEnv (GL_MODULATE);
+	qglColor3f (tint[0], tint[1], tint[2]);
+	Draw_Char (x, y, ch);
+	GL_TexEnv (GL_REPLACE);
+	qglColor3f (1, 1, 1);
 }
 
 /*
@@ -127,42 +261,140 @@ void Draw_GetPicSize (int *w, int *h, char *pic)
 	*h = gl->height;
 }
 
-/*
-=============
-Draw_StretchPic
-=============
-*/
-void Draw_StretchPic (int x, int y, int w, int h, char *pic)
+// switches to blended, colour-modulated drawing at the given opacity
+void Draw_BeginFade (float opacity)
 {
-	image_t *gl;
+	qglDisable (GL_ALPHA_TEST);
+	qglEnable (GL_BLEND);
+	GL_TexEnv (GL_MODULATE);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qglColor4f (1, 1, 1, opacity);
+}
 
-	gl = Draw_FindPic (pic);
-	if (!gl)
+// back to alpha-tested, unblended drawing with a full-intensity colour
+void Draw_EndFade (void)
+{
+	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_BLEND);
+	qglColor4f (1, 1, 1, 1);
+}
+
+void Draw_StretchPicFaded (int x, int y, int width, int height, char *name, float opacity)
+{
+	image_t *image;
+
+	image = Draw_FindPic (name);
+	if (!image)
 	{
-		ri.Con_Printf (PRINT_ALL, "Can't find pic: %s\n", pic);
+		ri.Con_Printf (PRINT_ALL, "Can't find pic: %s\n", name);
 		return;
 	}
 
-	if (scrap_dirty)
-		Scrap_Upload ();
+	Draw_FadedPic (image, x, y, width, height, opacity);
+}
 
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) ) && !gl->has_alpha)
-		qglDisable (GL_ALPHA_TEST);
+void Draw_AltChar (int x, int y, int ch)
+{
+	// this font only has capitals
+	if ( (ch >= 'a' && ch <= 'z') || (ch >= 0xe1 && ch <= 0xfa) )
+		ch -= 32;
 
-	GL_Bind (gl->texnum);
+	ch &= 255;
+
+	if ( (ch&127) == 32 )
+		return;
+
+	if (y <= -8)
+		return;
+
+	Draw_BeginFade (1);
+	Draw_FontCell (font_alt, x, y, ch);
+	Draw_EndFade ();
+}
+
+void Draw_NoteChar (int x, int y, int ch)
+{
+	ch &= 255;
+
+	if ( (ch&127) == 32 )
+		return;
+
+	if (y <= -8)
+		return;
+
+	Draw_FontCell (font_note, x, y, ch);
+}
+
+void Draw_ScoreChar (int x, int y, int ch, float *color, float scale, float opacity)
+{
+	int		cell, cellRow, cellColumn;
+	float	texTop, texLeft, texSize, quadSize;
+
+	// the font starts at the space character, 11 cells per row
+	cell = (ch & 127) - 32;
+	if (cell <= 0)
+		return;
+
+	if (y <= -11)
+		return;
+
+	cellRow = cell / 11;
+	cellColumn = cell % 11;
+	texTop = cellRow * 0.08984375;		// 23/256 cell pitch
+	texLeft = cellColumn * 0.08984375;
+	texSize = 0.08695652;				// 2/23 of a cell's texture extent
+
+	quadSize = scale * 22;
+
+	GL_TexEnv (GL_MODULATE);
+	if (opacity != 1.0f)
+	{
+		Draw_BeginFade (opacity);
+		qglColor4f (color[0], color[1], color[2], opacity);
+	}
+	else
+		qglColor3f (color[0], color[1], color[2]);
+
+	GL_Bind (font_score->texnum);
+
 	qglBegin (GL_QUADS);
-	qglTexCoord2f (gl->sl, gl->tl);
+	qglTexCoord2f (texLeft, texTop);
 	qglVertex2f (x, y);
-	qglTexCoord2f (gl->sh, gl->tl);
-	qglVertex2f (x+w, y);
-	qglTexCoord2f (gl->sh, gl->th);
-	qglVertex2f (x+w, y+h);
-	qglTexCoord2f (gl->sl, gl->th);
-	qglVertex2f (x, y+h);
+	qglTexCoord2f (texLeft + texSize, texTop);
+	qglVertex2f (x+quadSize, y);
+	qglTexCoord2f (texLeft + texSize, texTop + texSize);
+	qglVertex2f (x+quadSize, y+quadSize);
+	qglTexCoord2f (texLeft, texTop + texSize);
+	qglVertex2f (x, y+quadSize);
 	qglEnd ();
 
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) ) && !gl->has_alpha)
-		qglEnable (GL_ALPHA_TEST);
+	GL_TexEnv (GL_REPLACE);
+	qglColor3f (1, 1, 1);
+}
+
+void Draw_PicFaded (int x, int y, char *name, float opacity)
+{
+	image_t *image;
+
+	image = Draw_FindPic (name);
+	if (!image)
+		return;
+
+	Draw_FadedPic (image, x, y, image->width, image->height, opacity);
+}
+
+void Draw_StretchPic (int x, int y, int width, int height, char *name)
+{
+	image_t *image;
+
+	image = Draw_FindPic (name);
+	if (!image)
+	{
+		ri.Con_Printf (PRINT_ALL, "Can't find pic: %s\n", name);
+		return;
+	}
+
+	Draw_PlainPic (image, x, y, width, height);
 }
 
 
@@ -171,36 +403,18 @@ void Draw_StretchPic (int x, int y, int w, int h, char *pic)
 Draw_Pic
 =============
 */
-void Draw_Pic (int x, int y, char *pic)
+void Draw_Pic (int x, int y, char *name)
 {
-	image_t *gl;
+	image_t *image;
 
-	gl = Draw_FindPic (pic);
-	if (!gl)
+	image = Draw_FindPic (name);
+	if (!image)
 	{
-		ri.Con_Printf (PRINT_ALL, "Can't find pic: %s\n", pic);
+		ri.Con_Printf (PRINT_ALL, "Can't find pic: %s\n", name);
 		return;
 	}
-	if (scrap_dirty)
-		Scrap_Upload ();
 
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) ) && !gl->has_alpha)
-		qglDisable (GL_ALPHA_TEST);
-
-	GL_Bind (gl->texnum);
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (gl->sl, gl->tl);
-	qglVertex2f (x, y);
-	qglTexCoord2f (gl->sh, gl->tl);
-	qglVertex2f (x+gl->width, y);
-	qglTexCoord2f (gl->sh, gl->th);
-	qglVertex2f (x+gl->width, y+gl->height);
-	qglTexCoord2f (gl->sl, gl->th);
-	qglVertex2f (x, y+gl->height);
-	qglEnd ();
-
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) )  && !gl->has_alpha)
-		qglEnable (GL_ALPHA_TEST);
+	Draw_PlainPic (image, x, y, image->width, image->height);
 }
 
 /*
@@ -249,58 +463,51 @@ Draw_Fill
 Fills a box of pixels with a single color
 =============
 */
-void Draw_Fill (int x, int y, int w, int h, int c)
+void Draw_Fill (int x, int y, int width, int height, int paletteIndex)
 {
-	union
-	{
-		unsigned	c;
-		byte		v[4];
-	} color;
+	byte	*color;
 
-	if ( (unsigned)c > 255)
+	if ( (unsigned)paletteIndex > 255)
 		ri.Sys_Error (ERR_FATAL, "Draw_Fill: bad color");
 
 	qglDisable (GL_TEXTURE_2D);
 
-	color.c = d_8to24table[c];
-	qglColor3f (color.v[0]/255.0,
-		color.v[1]/255.0,
-		color.v[2]/255.0);
+	color = (byte *)&d_8to24table[paletteIndex];
+	qglColor3f (color[0]/255.0f, color[1]/255.0f, color[2]/255.0f);
+	Draw_SolidQuad (x, y, width, height);
+	qglColor3f (1, 1, 1);
 
-	qglBegin (GL_QUADS);
-
-	qglVertex2f (x,y);
-	qglVertex2f (x+w, y);
-	qglVertex2f (x+w, y+h);
-	qglVertex2f (x, y+h);
-
-	qglEnd ();
-	qglColor3f (1,1,1);
 	qglEnable (GL_TEXTURE_2D);
 }
 
 //=============================================================================
 
-/*
-================
-Draw_FadeScreen
+void Draw_FillColor (int x, int y, int width, int height, float red, float green, float blue, float opacity)
+{
+	qglDisable (GL_TEXTURE_2D);
+	qglDisable (GL_ALPHA_TEST);
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	GL_TexEnv (GL_MODULATE);
+	qglColor4f (red, green, blue, opacity);
 
-================
-*/
+	Draw_SolidQuad (x, y, width, height);
+
+	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_BLEND);
+	qglColor4f (1, 1, 1, 1);
+	qglEnable (GL_TEXTURE_2D);
+}
+
+
+
 void Draw_FadeScreen (void)
 {
 	qglEnable (GL_BLEND);
 	qglDisable (GL_TEXTURE_2D);
-	qglColor4f (0, 0, 0, 0.8);
-	qglBegin (GL_QUADS);
-
-	qglVertex2f (0,0);
-	qglVertex2f (vid.width, 0);
-	qglVertex2f (vid.width, vid.height);
-	qglVertex2f (0, vid.height);
-
-	qglEnd ();
-	qglColor4f (1,1,1,1);
+	qglColor4f (0, 0, 0, 0.8f);
+	Draw_SolidQuad (0, 0, vid.width, vid.height);
+	qglColor4f (1, 1, 1, 1);
 	qglEnable (GL_TEXTURE_2D);
 	qglDisable (GL_BLEND);
 }
@@ -316,100 +523,89 @@ Draw_StretchRaw
 */
 extern unsigned	r_rawpalette[256];
 
-void Draw_StretchRaw (int x, int y, int w, int h, int cols, int rows, byte *data)
+void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, byte *data)
 {
-	unsigned	image32[256*256];
-	unsigned char image8[256*256];
-	int			i, j, trows;
-	byte		*source;
-	int			frac, fracstep;
-	float		hscale;
-	int			row;
-	float		t;
+	static unsigned			rgbaFrame[256*256];
+	static unsigned char	indexedFrame[256*256];
+	int			texRow, texColumn, texRows, sourceRow;
+	int			sourceColumn, columnStep;
+	float		rowScale, texBottom;
+	byte		*sourceLine;
+	qboolean	skipAlphaTest;
 
 	GL_Bind (0);
 
-	if (rows<=256)
+	// taller frames are squashed into 256 texture rows; columns always map to 256
+	if (rows <= 256)
 	{
-		hscale = 1;
-		trows = rows;
+		rowScale = 1;
+		texRows = rows;
 	}
 	else
 	{
-		hscale = rows/256.0;
-		trows = 256;
+		rowScale = rows / 256.0f;
+		texRows = 256;
 	}
-	t = rows*hscale / 256;
+	texBottom = rows * rowScale / 256;
+	columnStep = cols * 0x10000 / 256;		// 16.16 fixed point
 
-	if ( !qglColorTableEXT )
+	if (!qglColorTableEXT)
 	{
-		unsigned *dest;
-
-		for (i=0 ; i<trows ; i++)
+		for (texRow = 0; texRow < texRows; texRow++)
 		{
-			row = (int)(i*hscale);
-			if (row > rows)
-				break;
-			source = data + cols*row;
-			dest = &image32[i*256];
-			fracstep = cols*0x10000/256;
-			frac = fracstep >> 1;
-			for (j=0 ; j<256 ; j++)
-			{
-				dest[j] = r_rawpalette[source[frac>>16]];
-				frac += fracstep;
-			}
-		}
+			unsigned	*texLine = &rgbaFrame[texRow*256];
 
-		qglTexImage2D (GL_TEXTURE_2D, 0, gl_tex_solid_format, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, image32);
+			sourceRow = (int)(texRow * rowScale);
+			if (sourceRow > rows)
+				break;
+			sourceLine = data + cols * sourceRow;
+			sourceColumn = columnStep >> 1;
+			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
+				texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
+		}
+		qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
 	}
 	else
 	{
-		unsigned char *dest;
-
-		for (i=0 ; i<trows ; i++)
+		for (texRow = 0; texRow < texRows; texRow++)
 		{
-			row = (int)(i*hscale);
-			if (row > rows)
+			unsigned char	*texLine = &indexedFrame[texRow*256];
+
+			sourceRow = (int)(texRow * rowScale);
+			if (sourceRow > rows)
 				break;
-			source = data + cols*row;
-			dest = &image8[i*256];
-			fracstep = cols*0x10000/256;
-			frac = fracstep >> 1;
-			for (j=0 ; j<256 ; j++)
-			{
-				dest[j] = source[frac>>16];
-				frac += fracstep;
-			}
+			sourceLine = data + cols * sourceRow;
+			sourceColumn = columnStep >> 1;
+			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
+				texLine[texColumn] = sourceLine[sourceColumn >> 16];
 		}
-
-		qglTexImage2D( GL_TEXTURE_2D, 
-			           0, 
-					   GL_COLOR_INDEX8_EXT, 
-					   256, 256, 
-					   0, 
-					   GL_COLOR_INDEX, 
-					   GL_UNSIGNED_BYTE, 
-					   image8 );
+		qglTexImage2D (GL_TEXTURE_2D, 0, GL_COLOR_INDEX8_EXT, 256, 256, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, indexedFrame);
 	}
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-	if ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) ) 
+	// unfiltered, so video frames stay crisp
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+	skipAlphaTest = Draw_BrokenAlphaTest ();
+	if (skipAlphaTest)
 		qglDisable (GL_ALPHA_TEST);
 
 	qglBegin (GL_QUADS);
 	qglTexCoord2f (0, 0);
 	qglVertex2f (x, y);
 	qglTexCoord2f (1, 0);
-	qglVertex2f (x+w, y);
-	qglTexCoord2f (1, t);
-	qglVertex2f (x+w, y+h);
-	qglTexCoord2f (0, t);
-	qglVertex2f (x, y+h);
+	qglVertex2f (x+width, y);
+	qglTexCoord2f (1, texBottom);
+	qglVertex2f (x+width, y+height);
+	qglTexCoord2f (0, texBottom);
+	qglVertex2f (x, y+height);
 	qglEnd ();
 
-	if ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) ) 
+	if (skipAlphaTest)
 		qglEnable (GL_ALPHA_TEST);
 }
 
+
+// multitexture unit enums (qgl.h), set when multitexture is initialised
+int		gl_texture0;
+int		gl_texture1;

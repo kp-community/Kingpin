@@ -1,5 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
+Copyright (C) 2026 The kp-refgl contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -64,6 +65,14 @@ typedef struct
 #define SURF_DRAWTURB		0x10
 #define SURF_DRAWBACKGROUND	0x40
 #define SURF_UNDERWATER		0x80
+// faces a map overlay draws instead. Hidden faces are skipped by the world, inline-model and
+// reflection loops only; R_LightPoint, dynamic-light marking, lightpaint, the world vertex buffer and the lightmap pages keep them.
+#define SURF_HIDDEN_OVL		0x200		// hidden by the map's overlay (set at load)
+#define SURF_HIDDEN_DIAG	0x400		// hidden by the r_hidefaces diagnostic
+#define SURF_HIDDEN			(SURF_HIDDEN_OVL|SURF_HIDDEN_DIAG)
+// surfaces of the map overlay (gl_rovl.c), stored after the BSP faces in the world's surface array
+#define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
+#define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
@@ -72,6 +81,37 @@ typedef struct
 	unsigned int	cachededgeoffset;
 } medge_t;
 
+// the world's material properties of one texinfo: the values derived from the BSP surface flags and
+// the legacy rules, then the texture's own .props (image_t.props). The world draw reads these; differs says which a .props changed.
+enum { RMW_ALPHA_OPAQUE, RMW_ALPHA_MASK, RMW_ALPHA_BLEND };
+enum { RMW_DLIGHT_AUTO, RMW_DLIGHT_ON, RMW_DLIGHT_OFF };
+#define RMW_D_SPEC		0x0001		// specular, roughness
+#define RMW_D_ENV		0x0002		// env, env strength
+#define RMW_D_RGB		0x0004		// lighting rgb
+#define RMW_D_ALPHA		0x0008
+#define RMW_D_REFL		0x0010		// reflection strength (window reflections)
+#define RMW_D_FLOW		0x0020
+#define RMW_D_DLIGHT	0x0040
+#define RMW_D_SHADER	(RMW_D_SPEC | RMW_D_ENV | RMW_D_RGB)	// a lightmapped surface with one of these takes the world shader's PROPS program
+
+typedef struct rm_wmat_s
+{
+	int			spec;				// specular: flag 0x400 (the BSP's, or gl_test_specular's name rules at load)
+	float		roughness;			// 1
+	int			env;				// 0 none, 1 engine (textures/reflmap.tga), 2 PATH
+	char		env_path[64];
+	struct image_s	*env_image;
+	float		env_strength;		// 0.4
+	float		refl_strength;		// window reflection: 0.1 (flag 0x4000), 0.3 (0x8000), 0 none (doubled on the hardware renderers at draw)
+	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
+	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.666), TRANS33 / TRANS66 -> blend
+	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
+	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0
+	int			dlight;				// RMW_DLIGHT_*: auto = no dynamic lights on a specular surface while gl_specular is on
+	float		rgb[3];				// lighting rgb (1, 1, 1)
+	int			differs;			// RMW_D_*: keys a texture's .props set to another value than the derived one
+} rm_wmat_t;
+
 typedef struct mtexinfo_s
 {
 	float		vecs[2][4];
@@ -79,6 +119,7 @@ typedef struct mtexinfo_s
 	int			numframes;
 	struct mtexinfo_s	*next;		// animation chain
 	image_t		*image;
+	rm_wmat_t	*wmat;				// the material properties (always set at load)
 } mtexinfo_t;
 
 #define	VERTEXSIZE	7
@@ -101,19 +142,18 @@ typedef struct msurface_s
 
 	int			firstedge;	// look up in model->surfedges[], negative numbers
 	int			numedges;	// are backwards edges
-	
+
 	short		texturemins[2];
 	short		extents[2];
 
 	int			light_s, light_t;	// gl lightmap coordinates
 	int			dlight_s, dlight_t; // gl lightmap coordinates for dynamic lightmaps
-
 	glpoly_t	*polys;				// multiple if warped
 	struct	msurface_s	*texturechain;
 	struct  msurface_s	*lightmapchain;
 
 	mtexinfo_t	*texinfo;
-	
+
 // lighting info
 	int			dlightframe;
 	int			dlightbits;
@@ -122,6 +162,10 @@ typedef struct msurface_s
 	byte		styles[MAXLIGHTMAPS];
 	float		cached_light[MAXLIGHTMAPS];	// values currently used in lightmap
 	byte		*samples;		// [numstyles*surfsize]
+
+	// world vertex buffer: the polygon's first vertex and count (vbo_n 0 = not in the buffer)
+	int			vbo_first;
+	int			vbo_n;
 } msurface_t;
 
 typedef struct mnode_s
@@ -224,6 +268,7 @@ typedef struct model_s
 
 	int			numsurfaces;
 	msurface_t	*surfaces;
+	int			numovlsurfaces;	// map overlay surfaces at surfaces[numsurfaces ..], 0 without an overlay
 
 	int			numsurfedges;
 	int			*surfedges;
@@ -240,6 +285,9 @@ typedef struct model_s
 
 	int			extradatasize;
 	void		*extradata;
+
+	void			*fxprops;	// sprite models: their .props resolved (an fx_props_t in the hunk), NULL when none
+	struct rmodel_s	*rm;		// MD2 / MDX: the render model (gl_rmodel.h), allocated in the model's hunk
 } model_t;
 
 //============================================================================
@@ -247,6 +295,7 @@ typedef struct model_s
 void	Mod_Init (void);
 void	Mod_ClearAll (void);
 model_t *Mod_ForName (char *name, qboolean crash);
+void	LP_LoadMapFile (model_t *map);		// the map's light paint file (maps/NAME.pnt)
 mleaf_t *Mod_PointInLeaf (float *p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);
 

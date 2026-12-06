@@ -1,5 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
+Copyright (C) 2026 The kp-refgl contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_misc.c
 
 #include "gl_local.h"
+#include "gl_imgenc.h"
 
 /*
 ==================
@@ -40,38 +42,34 @@ byte	dottexture[8][8] =
 
 void R_InitParticleTexture (void)
 {
-	int		x,y;
-	byte	data[8][8][4];
+	int		column, row;
+	byte	pixels[8][8][4];
 
-	//
-	// particle texture
-	//
-	for (x=0 ; x<8 ; x++)
+	// particle texture: a plain dot, its shape carried by the alpha
+	for (column = 0; column < 8; column++)
 	{
-		for (y=0 ; y<8 ; y++)
+		for (row = 0; row < 8; row++)
 		{
-			data[y][x][0] = 255;
-			data[y][x][1] = 255;
-			data[y][x][2] = 255;
-			data[y][x][3] = dottexture[x][y]*255;
+			pixels[row][column][0] = 255;
+			pixels[row][column][1] = 255;
+			pixels[row][column][2] = 255;
+			pixels[row][column][3] = dottexture[column][row] * 255;
 		}
 	}
-	r_particletexture = GL_LoadPic ("***particle***", (byte *)data, 8, 8, it_sprite, 32);
+	r_particletexture = GL_LoadPic ("***particle***", (byte *)pixels, 8, 8, it_kp_1, 32);
 
-	//
-	// also use this for bad textures, but without alpha
-	//
-	for (x=0 ; x<8 ; x++)
+	// stand-in for missing textures: an opaque red dot pattern
+	for (column = 0; column < 8; column++)
 	{
-		for (y=0 ; y<8 ; y++)
+		for (row = 0; row < 8; row++)
 		{
-			data[y][x][0] = dottexture[x&3][y&3]*255;
-			data[y][x][1] = 0; // dottexture[x&3][y&3]*255;
-			data[y][x][2] = 0; //dottexture[x&3][y&3]*255;
-			data[y][x][3] = 255;
+			pixels[row][column][0] = dottexture[column&3][row&3] * 255;
+			pixels[row][column][1] = 0;
+			pixels[row][column][2] = 0;
+			pixels[row][column][3] = 255;
 		}
 	}
-	r_notexture = GL_LoadPic ("***r_notexture***", (byte *)data, 8, 8, it_wall, 32);
+	r_notexture = GL_LoadPic ("***r_notexture***", (byte *)pixels, 8, 8, it_wall, 32);
 }
 
 
@@ -97,67 +95,111 @@ typedef struct _TargaHeader {
 GL_ScreenShot_f
 ================== 
 */  
-void GL_ScreenShot_f (void) 
+// true if a screenshot with this name and number exists in any of the formats
+static qboolean GL_ScreenShotTaken (const char *baseName, int number)
 {
-	byte		*buffer;
-	char		picname[80]; 
-	char		checkname[MAX_OSPATH];
-	int			i, c, temp;
-	FILE		*f;
+	static const char	*extensions[3] = { "tga", "png", "jpg" };
+	char		path[MAX_OSPATH];
+	FILE		*file;
+	int			index;
 
-	// create the scrnshots directory if it doesn't exist
-	Com_sprintf (checkname, sizeof(checkname), "%s/scrnshot", ri.FS_Gamedir());
-	Sys_Mkdir (checkname);
-
-// 
-// find a file name to save it to 
-// 
-	strcpy(picname,"quake00.tga");
-
-	for (i=0 ; i<=99 ; i++) 
-	{ 
-		picname[5] = i/10 + '0'; 
-		picname[6] = i%10 + '0'; 
-		Com_sprintf (checkname, sizeof(checkname), "%s/scrnshot/%s", ri.FS_Gamedir(), picname);
-		f = fopen (checkname, "rb");
-		if (!f)
-			break;	// file doesn't exist
-		fclose (f);
-	} 
-	if (i==100) 
+	for (index = 0; index < 3; index++)
 	{
-		ri.Con_Printf (PRINT_ALL, "SCR_ScreenShot_f: Couldn't create a file\n"); 
-		return;
- 	}
+		Com_sprintf (path, sizeof(path), "%s/scrnshot/%s%03i.%s", ri.FS_Gamedir (), baseName, number, extensions[index]);
+		file = fopen (path, "rb");
+		if (file)
+		{
+			fclose (file);
+			return true;
+		}
+	}
+	return false;
+}
 
+void GL_ScreenShot_f (void)
+{
+	static cvar_t	*qualityCvar;
+	static cvar_t	*nameCvar;
+	static cvar_t	*formatCvar;
+	char		baseName[64];
+	char		fileName[80];
+	char		path[MAX_OSPATH];
+	const char	*extension;
+	byte		*pixels;
+	int			quality, format, number;
 
-	buffer = malloc(vid.width*vid.height*3 + 18);
-	memset (buffer, 0, 18);
-	buffer[2] = 2;		// uncompressed type
-	buffer[12] = vid.width&255;
-	buffer[13] = vid.width>>8;
-	buffer[14] = vid.height&255;
-	buffer[15] = vid.height>>8;
-	buffer[16] = 24;	// pixel size
-
-	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, buffer+18 ); 
-
-	// swap rgb to bgr
-	c = 18+vid.width*vid.height*3;
-	for (i=18 ; i<c ; i+=3)
+	if (!qualityCvar)
 	{
-		temp = buffer[i];
-		buffer[i] = buffer[i+2];
-		buffer[i+2] = temp;
+		qualityCvar = ri.Cvar_Get ("screenshot_quality", "0", CVAR_ARCHIVE);
+		nameCvar = ri.Cvar_Get ("screenshot_name", "0", CVAR_ARCHIVE);
+		formatCvar = ri.Cvar_Get ("screenshot_format", "png", CVAR_ARCHIVE);
 	}
 
-	f = fopen (checkname, "wb");
-	fwrite (buffer, 1, c, f);
-	fclose (f);
+	// output format: a quality above 0 asks for JPEG
+	quality = (int)qualityCvar->value;
+	if (quality > 0)
+	{
+		format = GL_IMG_JPG;
+		extension = "jpg";
+	}
+	else if (!Q_stricmp (formatCvar->string, "tga"))
+	{
+		format = GL_IMG_TGA;
+		extension = "tga";
+	}
+	else
+	{
+		format = GL_IMG_PNG;
+		extension = "png";
+	}
 
-	free (buffer);
-	ri.Con_Printf (PRINT_ALL, "Wrote %s\n", picname);
-} 
+	// base name: "kingpin", or the map name when asked for
+	strcpy (baseName, "kingpin");
+	if (nameCvar->value && r_worldmodel && r_worldmodel->name[0])
+	{
+		char	*mapName, *suffix;
+
+		mapName = strrchr (r_worldmodel->name, '/');
+		mapName = mapName ? mapName + 1 : r_worldmodel->name;
+		strncpy (baseName, mapName, sizeof(baseName) - 1);
+		baseName[sizeof(baseName) - 1] = 0;
+		suffix = strrchr (baseName, '.');
+		if (suffix)
+			*suffix = 0;
+	}
+
+	// create the scrnshot directory if it doesn't exist
+	Com_sprintf (path, sizeof(path), "%s/scrnshot", ri.FS_Gamedir ());
+	Sys_Mkdir (path);
+
+	// find the first number not taken in any of the formats
+	for (number = 0; number < 1000; number++)
+	{
+		if (!GL_ScreenShotTaken (baseName, number))
+			break;
+	}
+	if (number == 1000)
+	{
+		ri.Con_Printf (PRINT_ALL, "SCR_ScreenShot_f: Couldn't create a file\n");
+		return;
+	}
+
+	Com_sprintf (fileName, sizeof(fileName), "%s%03i.%s", baseName, number, extension);
+	Com_sprintf (path, sizeof(path), "%s/scrnshot/%s", ri.FS_Gamedir (), fileName);
+
+	pixels = malloc (vid.width * vid.height * 3);
+	if (!pixels)
+		return;
+
+	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
+	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+
+	// a successful screenshot is silent; only a failure is reported
+	if (!GL_WriteImage (path, pixels, vid.width, vid.height, 1, format, quality))
+		ri.Con_Printf (PRINT_ALL, "SCR_ScreenShot_f: Couldn't write %s\n", fileName);
+
+	free (pixels);
+}
 
 /*
 ** GL_Strings_f
@@ -173,60 +215,57 @@ void GL_Strings_f( void )
 /*
 ** GL_SetDefaultState
 */
-void GL_SetDefaultState( void )
+void GL_SetDefaultState (void)
 {
-	qglClearColor (1,0, 0.5 , 0.5);
-	qglCullFace(GL_FRONT);
-	qglEnable(GL_TEXTURE_2D);
+	qglClearColor (1, 0, 0.5, 0.5);
+	qglCullFace (GL_FRONT);
+	qglEnable (GL_TEXTURE_2D);
 
-	qglEnable(GL_ALPHA_TEST);
-	qglAlphaFunc(GL_GREATER, 0.666);
+	qglEnable (GL_ALPHA_TEST);
+	qglAlphaFunc (GL_GREATER, 0.666f);
 
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
 
-	qglColor4f (1,1,1,1);
+	qglColor4f (1, 1, 1, 1);
 
 	qglPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
 	qglShadeModel (GL_FLAT);
 
-	GL_TextureMode( gl_texturemode->string );
-	GL_TextureAlphaMode( gl_texturealphamode->string );
-	GL_TextureSolidMode( gl_texturesolidmode->string );
+	GL_TextureMode (gl_texturemode->string);
 
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
 
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-	GL_TexEnv( GL_REPLACE );
+	GL_TexEnv (GL_REPLACE);
 
-	if ( qglPointParameterfEXT )
+	if (qglPointParameterfEXT)
 	{
-		float attenuations[3];
+		float	attenuations[3];
 
 		attenuations[0] = gl_particle_att_a->value;
 		attenuations[1] = gl_particle_att_b->value;
 		attenuations[2] = gl_particle_att_c->value;
 
-		qglEnable( GL_POINT_SMOOTH );
-		qglPointParameterfEXT( GL_POINT_SIZE_MIN_EXT, gl_particle_min_size->value );
-		qglPointParameterfEXT( GL_POINT_SIZE_MAX_EXT, gl_particle_max_size->value );
-		qglPointParameterfvEXT( GL_DISTANCE_ATTENUATION_EXT, attenuations );
+		qglEnable (GL_POINT_SMOOTH);
+		qglPointParameterfEXT (GL_POINT_SIZE_MIN_EXT, gl_particle_min_size->value);
+		qglPointParameterfEXT (GL_POINT_SIZE_MAX_EXT, gl_particle_max_size->value);
+		qglPointParameterfvEXT (GL_DISTANCE_ATTENUATION_EXT, attenuations);
 	}
 
-	if ( qglColorTableEXT && gl_ext_palettedtexture->value )
+	if (qglColorTableEXT && gl_ext_palettedtexture->value)
 	{
-		qglEnable( GL_SHARED_TEXTURE_PALETTE_EXT );
-
-		GL_SetTexturePalette( d_8to24table );
+		qglEnable (GL_SHARED_TEXTURE_PALETTE_EXT);
+		GL_SetTexturePalette (d_8to24table);
 	}
 
-	GL_UpdateSwapInterval();
+	GL_UpdateSwapInterval ();
 }
 
 void GL_UpdateSwapInterval( void )
@@ -243,4 +282,54 @@ void GL_UpdateSwapInterval( void )
 #endif
 		}
 	}
+}
+
+
+/*
+=================
+R_LogQ
+
+s quoted for a logfmt value (kplog.h) when it holds a space, quote, '=', backslash or control character
+(as the exe's KPLog_Q); 8 rotating buffers
+=================
+*/
+const char *R_LogQ (const char *s)
+{
+	static char		bufs[8][1024];
+	static int		which;
+	char			*o, *b;
+	const unsigned char	*p;
+	int				need;
+
+	b = bufs[which++ & 7];
+	if (!s)
+		s = "";
+	need = !*s;
+	for (p = (const unsigned char *)s ; *p && !need ; p++)
+		if (*p <= ' ' || *p == '"' || *p == '=' || *p == '\\' || *p >= 127)
+			need = 1;
+	if (!need)
+	{
+		Com_sprintf (b, sizeof(bufs[0]), "%s", (char *)s);
+		return b;
+	}
+	o = b;
+	*o++ = '"';
+	for (p = (const unsigned char *)s ; *p && o < b + sizeof(bufs[0]) - 6 ; p++)
+	{
+		unsigned c = *p & 0x7f;
+
+		if (c == '"' || c == '\\')
+		{
+			*o++ = '\\';
+			*o++ = (char)c;
+		}
+		else if (c < ' ' || c == 127)
+			o += sprintf (o, "\\x%02x", c);
+		else
+			*o++ = (char)c;
+	}
+	*o++ = '"';
+	*o = 0;
+	return b;
 }

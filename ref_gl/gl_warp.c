@@ -1,5 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
+Copyright (C) 2026 The kp-refgl contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -20,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // gl_warp.c -- sky and water polygons
 
 #include "gl_local.h"
+#include "gl_prof.h"
 
 extern	model_t	*loadmodel;
 
@@ -53,103 +55,88 @@ void BoundPoly (int numverts, float *verts, vec3_t mins, vec3_t maxs)
 
 void SubdividePolygon (int numverts, float *verts)
 {
-	int		i, j, k;
-	vec3_t	mins, maxs;
-	float	m;
-	float	*v;
-	vec3_t	front[64], back[64];
-	int		f, b;
-	float	dist[64];
-	float	frac;
+	int			axis, vertnum, c, nfront, nback;
+	vec3_t		mins, maxs, front[64], back[64], centre;
+	float		dist[64], split, frac, s, t, sum_s, sum_t;
+	float		*vert;
 	glpoly_t	*poly;
-	float	s, t;
-	vec3_t	total;
-	float	total_s, total_t;
 
 	if (numverts > 60)
 		ri.Sys_Error (ERR_DROP, "numverts = %i", numverts);
 
 	BoundPoly (numverts, verts, mins, maxs);
 
-	for (i=0 ; i<3 ; i++)
+	for (axis = 0; axis < 3; axis++)
 	{
-		m = (mins[i] + maxs[i]) * 0.5;
-		m = SUBDIVIDE_SIZE * floor (m/SUBDIVIDE_SIZE + 0.5);
-		if (maxs[i] - m < 8)
+		// the grid line nearest the middle of the polygon on this axis
+		split = (mins[axis] + maxs[axis]) * 0.5;
+		split = SUBDIVIDE_SIZE * floor (split / SUBDIVIDE_SIZE + 0.5);
+		if (maxs[axis] - split < 8 || split - mins[axis] < 8)
 			continue;
-		if (m - mins[i] < 8)
-			continue;
 
-		// cut it
-		v = verts + i;
-		for (j=0 ; j<numverts ; j++, v+= 3)
-			dist[j] = *v - m;
+		for (vertnum = 0, vert = verts + axis; vertnum < numverts; vertnum++, vert += 3)
+			dist[vertnum] = *vert - split;
 
-		// wrap cases
-		dist[j] = dist[0];
-		v-=i;
-		VectorCopy (verts, v);
+		// close the loop: the first vertex again after the last
+		dist[vertnum] = dist[0];
+		VectorCopy (verts, (verts + numverts * 3));
 
-		f = b = 0;
-		v = verts;
-		for (j=0 ; j<numverts ; j++, v+= 3)
+		nfront = nback = 0;
+		for (vertnum = 0, vert = verts; vertnum < numverts; vertnum++, vert += 3)
 		{
-			if (dist[j] >= 0)
+			if (dist[vertnum] >= 0)
 			{
-				VectorCopy (v, front[f]);
-				f++;
+				VectorCopy (vert, front[nfront]);
+				nfront++;
 			}
-			if (dist[j] <= 0)
+			if (dist[vertnum] <= 0)
 			{
-				VectorCopy (v, back[b]);
-				b++;
+				VectorCopy (vert, back[nback]);
+				nback++;
 			}
-			if (dist[j] == 0 || dist[j+1] == 0)
+			if (dist[vertnum] == 0 || dist[vertnum + 1] == 0)
 				continue;
-			if ( (dist[j] > 0) != (dist[j+1] > 0) )
+			if ((dist[vertnum] > 0) != (dist[vertnum + 1] > 0))
 			{
-				// clip point
-				frac = dist[j] / (dist[j] - dist[j+1]);
-				for (k=0 ; k<3 ; k++)
-					front[f][k] = back[b][k] = v[k] + frac*(v[3+k] - v[k]);
-				f++;
-				b++;
+				// the edge crosses the line: both halves get the crossing point
+				frac = dist[vertnum] / (dist[vertnum] - dist[vertnum + 1]);
+				for (c = 0; c < 3; c++)
+					front[nfront][c] = back[nback][c] = vert[c] + frac * (vert[3 + c] - vert[c]);
+				nfront++;
+				nback++;
 			}
 		}
 
-		SubdividePolygon (f, front[0]);
-		SubdividePolygon (b, back[0]);
+		SubdividePolygon (nfront, front[0]);
+		SubdividePolygon (nback, back[0]);
 		return;
 	}
 
-	// add a point in the center to help keep warp valid
-	poly = Hunk_Alloc (sizeof(glpoly_t) + ((numverts-4)+2) * VERTEXSIZE*sizeof(float));
+	// small enough: store it as a fan around an added centre vertex, closed by repeating the first rim vertex
+	poly = Hunk_Alloc (sizeof (glpoly_t) + ((numverts - 4) + 2) * VERTEXSIZE * sizeof (float));
 	poly->next = warpface->polys;
 	warpface->polys = poly;
-	poly->numverts = numverts+2;
-	VectorClear (total);
-	total_s = 0;
-	total_t = 0;
-	for (i=0 ; i<numverts ; i++, verts+= 3)
+	poly->numverts = numverts + 2;
+
+	VectorClear (centre);
+	sum_s = sum_t = 0;
+	for (vertnum = 0; vertnum < numverts; vertnum++, verts += 3)
 	{
-		VectorCopy (verts, poly->verts[i+1]);
+		VectorCopy (verts, poly->verts[vertnum + 1]);
 		s = DotProduct (verts, warpface->texinfo->vecs[0]);
 		t = DotProduct (verts, warpface->texinfo->vecs[1]);
-
-		total_s += s;
-		total_t += t;
-		VectorAdd (total, verts, total);
-
-		poly->verts[i+1][3] = s;
-		poly->verts[i+1][4] = t;
+		sum_s += s;
+		sum_t += t;
+		VectorAdd (centre, verts, centre);
+		poly->verts[vertnum + 1][3] = s;
+		poly->verts[vertnum + 1][4] = t;
 	}
 
-	VectorScale (total, (1.0/numverts), poly->verts[0]);
-	poly->verts[0][3] = total_s/numverts;
-	poly->verts[0][4] = total_t/numverts;
+	VectorScale (centre, (1.0 / numverts), poly->verts[0]);
+	poly->verts[0][3] = sum_s / numverts;
+	poly->verts[0][4] = sum_t / numverts;
 
-	// copy first vertex to last
-	memcpy (poly->verts[i+1], poly->verts[1], sizeof(poly->verts[0]));
+	memcpy (poly->verts[numverts + 1], poly->verts[1], sizeof (poly->verts[0]));
 }
 
 /*
@@ -208,7 +195,18 @@ EmitWaterPolys
 Does a water warp on the pre-fragmented glpoly_t chain
 =============
 */
+static void EmitWaterPolys_ (msurface_t *fa);
 void EmitWaterPolys (msurface_t *fa)
+{
+	int		flow = (fa->texinfo->flags & SURF_FLOWING) != 0;
+
+	PROF_COUNT (flow ? PROFC_FLOW_POLYS : PROFC_WATER_POLYS, 1);
+	PROF_BEGIN (flow ? PROF_FLOWING : PROF_WATER);
+	EmitWaterPolys_ (fa);
+	PROF_END (flow ? PROF_FLOWING : PROF_WATER);
+}
+
+static void EmitWaterPolys_ (msurface_t *fa)
 {
 	glpoly_t	*p, *bp;
 	float		*v;
@@ -217,7 +215,14 @@ void EmitWaterPolys (msurface_t *fa)
 	float		scroll;
 	float		rdt = r_newrefdef.time;
 
-	if (fa->texinfo->flags & SURF_FLOWING)
+	// flow speed: SURF_FLOWING scrolls 64 units every 2 s (32 units per second, the derived value); a texture's .props sets another
+	if (fa->texinfo->wmat->differs & RMW_D_FLOW)
+	{
+		float	cyc = r_newrefdef.time * fa->texinfo->wmat->flow / 64.0f;
+
+		scroll = -64 * (cyc - (int)cyc);
+	}
+	else if (fa->texinfo->wmat->flow != 0)
 		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
 	else
 		scroll = 0;
@@ -302,85 +307,52 @@ int	vec_to_st[6][3] =
 float	skymins[2][6], skymaxs[2][6];
 float	sky_min, sky_max;
 
+// the component of vec named by a vec_to_st code (1-based axis, negative = negated)
+static float SkyComponent (const float *vec, int code)
+{
+	return code < 0 ? -vec[-code - 1] : vec[code - 1];
+}
+
 void DrawSkyPolygon (int nump, vec3_t vecs)
 {
-	int		i,j;
-	vec3_t	v, av;
-	float	s, t, dv;
-	int		axis;
-	float	*vp;
+	int		vertnum, face;
+	vec3_t	dir, absdir;
+	float	s, t, depth;
+	float	*vert;
 
 	c_sky++;
-#if 0
-glBegin (GL_POLYGON);
-for (i=0 ; i<nump ; i++, vecs+=3)
-{
-	VectorAdd(vecs, r_origin, v);
-	qglVertex3fv (v);
-}
-glEnd();
-return;
-#endif
-	// decide which face it maps to
-	VectorCopy (vec3_origin, v);
-	for (i=0, vp=vecs ; i<nump ; i++, vp+=3)
-	{
-		VectorAdd (vp, v, v);
-	}
-	av[0] = fabs(v[0]);
-	av[1] = fabs(v[1]);
-	av[2] = fabs(v[2]);
-	if (av[0] > av[1] && av[0] > av[2])
-	{
-		if (v[0] < 0)
-			axis = 1;
-		else
-			axis = 0;
-	}
-	else if (av[1] > av[2] && av[1] > av[0])
-	{
-		if (v[1] < 0)
-			axis = 3;
-		else
-			axis = 2;
-	}
+
+	// the cube face is the one the polygon's summed direction points at most
+	VectorClear (dir);
+	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
+		VectorAdd (vert, dir, dir);
+	absdir[0] = fabs (dir[0]);
+	absdir[1] = fabs (dir[1]);
+	absdir[2] = fabs (dir[2]);
+	if (absdir[0] > absdir[1] && absdir[0] > absdir[2])
+		face = dir[0] < 0 ? 1 : 0;
+	else if (absdir[1] > absdir[2] && absdir[1] > absdir[0])
+		face = dir[1] < 0 ? 3 : 2;
 	else
-	{
-		if (v[2] < 0)
-			axis = 5;
-		else
-			axis = 4;
-	}
+		face = dir[2] < 0 ? 5 : 4;
 
-	// project new texture coords
-	for (i=0 ; i<nump ; i++, vecs+=3)
+	// project onto the face and widen its bounds
+	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
 	{
-		j = vec_to_st[axis][2];
-		if (j > 0)
-			dv = vecs[j - 1];
-		else
-			dv = -vecs[-j - 1];
-		if (dv < 0.001)
-			continue;	// don't divide by zero
-		j = vec_to_st[axis][0];
-		if (j < 0)
-			s = -vecs[-j -1] / dv;
-		else
-			s = vecs[j-1] / dv;
-		j = vec_to_st[axis][1];
-		if (j < 0)
-			t = -vecs[-j -1] / dv;
-		else
-			t = vecs[j-1] / dv;
+		depth = SkyComponent (vert, vec_to_st[face][2]);
+		if (depth < 0.001)
+			continue;
+		s = SkyComponent (vert, vec_to_st[face][0]) / depth;
+		t = SkyComponent (vert, vec_to_st[face][1]) / depth;
 
-		if (s < skymins[0][axis])
-			skymins[0][axis] = s;
-		if (t < skymins[1][axis])
-			skymins[1][axis] = t;
-		if (s > skymaxs[0][axis])
-			skymaxs[0][axis] = s;
-		if (t > skymaxs[1][axis])
-			skymaxs[1][axis] = t;
+		if (s < skymins[0][face])
+			skymins[0][face] = s;
+		if (t < skymins[1][face])
+			skymins[1][face] = t;
+		if (s > skymaxs[0][face])
+			skymaxs[0][face] = s;
+		if (t > skymaxs[1][face])
+			skymaxs[1][face] = t;
 	}
 }
 
@@ -388,93 +360,87 @@ return;
 #define	MAX_CLIP_VERTS	64
 void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 {
-	float	*norm;
-	float	*v;
-	qboolean	front, back;
-	float	d, e;
-	float	dists[MAX_CLIP_VERTS];
-	int		sides[MAX_CLIP_VERTS];
-	vec3_t	newv[2][MAX_CLIP_VERTS];
-	int		newc[2];
-	int		i, j;
+	float		*plane, *vert;
+	qboolean	any_front, any_back;
+	float		dist, frac, coord;
+	float		dists[MAX_CLIP_VERTS];
+	int			sides[MAX_CLIP_VERTS];
+	vec3_t		halves[2][MAX_CLIP_VERTS];
+	int			half_count[2];
+	int			vertnum, c;
 
-	if (nump > MAX_CLIP_VERTS-2)
+	if (nump > MAX_CLIP_VERTS - 2)
 		ri.Sys_Error (ERR_DROP, "ClipSkyPolygon: MAX_CLIP_VERTS");
 	if (stage == 6)
-	{	// fully clipped, so draw it
+	{
+		// inside one cube face
 		DrawSkyPolygon (nump, vecs);
 		return;
 	}
 
-	front = back = false;
-	norm = skyclip[stage];
-	for (i=0, v = vecs ; i<nump ; i++, v+=3)
+	any_front = any_back = false;
+	plane = skyclip[stage];
+	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
 	{
-		d = DotProduct (v, norm);
-		if (d > ON_EPSILON)
+		dist = DotProduct (vert, plane);
+		if (dist > ON_EPSILON)
 		{
-			front = true;
-			sides[i] = SIDE_FRONT;
+			any_front = true;
+			sides[vertnum] = SIDE_FRONT;
 		}
-		else if (d < -ON_EPSILON)
+		else if (dist < -ON_EPSILON)
 		{
-			back = true;
-			sides[i] = SIDE_BACK;
+			any_back = true;
+			sides[vertnum] = SIDE_BACK;
 		}
 		else
-			sides[i] = SIDE_ON;
-		dists[i] = d;
+			sides[vertnum] = SIDE_ON;
+		dists[vertnum] = dist;
 	}
 
-	if (!front || !back)
-	{	// not clipped
-		ClipSkyPolygon (nump, vecs, stage+1);
+	if (!any_front || !any_back)
+	{
+		// entirely on one side of this plane
+		ClipSkyPolygon (nump, vecs, stage + 1);
 		return;
 	}
 
-	// clip it
-	sides[i] = sides[0];
-	dists[i] = dists[0];
-	VectorCopy (vecs, (vecs+(i*3)) );
-	newc[0] = newc[1] = 0;
+	// split it; the first vertex is repeated after the last to close the loop
+	sides[vertnum] = sides[0];
+	dists[vertnum] = dists[0];
+	VectorCopy (vecs, (vecs + (vertnum * 3)));
+	half_count[0] = half_count[1] = 0;
 
-	for (i=0, v = vecs ; i<nump ; i++, v+=3)
+	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
 	{
-		switch (sides[i])
+		if (sides[vertnum] != SIDE_BACK)
 		{
-		case SIDE_FRONT:
-			VectorCopy (v, newv[0][newc[0]]);
-			newc[0]++;
-			break;
-		case SIDE_BACK:
-			VectorCopy (v, newv[1][newc[1]]);
-			newc[1]++;
-			break;
-		case SIDE_ON:
-			VectorCopy (v, newv[0][newc[0]]);
-			newc[0]++;
-			VectorCopy (v, newv[1][newc[1]]);
-			newc[1]++;
-			break;
+			VectorCopy (vert, halves[0][half_count[0]]);
+			half_count[0]++;
+		}
+		if (sides[vertnum] != SIDE_FRONT)
+		{
+			VectorCopy (vert, halves[1][half_count[1]]);
+			half_count[1]++;
 		}
 
-		if (sides[i] == SIDE_ON || sides[i+1] == SIDE_ON || sides[i+1] == sides[i])
+		if (sides[vertnum] == SIDE_ON || sides[vertnum + 1] == SIDE_ON || sides[vertnum + 1] == sides[vertnum])
 			continue;
 
-		d = dists[i] / (dists[i] - dists[i+1]);
-		for (j=0 ; j<3 ; j++)
+		// the edge crosses the plane: both halves get the crossing point
+		frac = dists[vertnum] / (dists[vertnum] - dists[vertnum + 1]);
+		for (c = 0; c < 3; c++)
 		{
-			e = v[j] + d*(v[j+3] - v[j]);
-			newv[0][newc[0]][j] = e;
-			newv[1][newc[1]][j] = e;
+			coord = vert[c] + frac * (vert[c + 3] - vert[c]);
+			halves[0][half_count[0]][c] = coord;
+			halves[1][half_count[1]][c] = coord;
 		}
-		newc[0]++;
-		newc[1]++;
+		half_count[0]++;
+		half_count[1]++;
 	}
 
-	// continue
-	ClipSkyPolygon (newc[0], newv[0][0], stage+1);
-	ClipSkyPolygon (newc[1], newv[1][0], stage+1);
+	ClipSkyPolygon (half_count[0], halves[0][0], stage + 1);
+	ClipSkyPolygon (half_count[1], halves[1][0], stage + 1);
 }
 
 /*
@@ -561,58 +527,28 @@ R_DrawSkyBox
 int	skytexorder[6] = {0,2,1,3,4,5};
 void R_DrawSkyBox (void)
 {
-	int		i;
+	int		face;
 
-#if 0
-qglEnable (GL_BLEND);
-GL_TexEnv( GL_MODULATE );
-qglColor4f (1,1,1,0.5);
-qglDisable (GL_DEPTH_TEST);
-#endif
-	if (skyrotate)
-	{	// check for no sky at all
-		for (i=0 ; i<6 ; i++)
-			if (skymins[0][i] < skymaxs[0][i]
-			&& skymins[1][i] < skymaxs[1][i])
-				break;
-		if (i == 6)
-			return;		// nothing visible
-	}
+	qglPushMatrix ();
+	qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
 
-qglPushMatrix ();
-qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
-qglRotatef (r_newrefdef.time * skyrotate, skyaxis[0], skyaxis[1], skyaxis[2]);
-
-	for (i=0 ; i<6 ; i++)
+	for (face = 0; face < 6; face++)
 	{
-		if (skyrotate)
-		{	// hack, forces full sky to draw when rotating
-			skymins[0][i] = -1;
-			skymins[1][i] = -1;
-			skymaxs[0][i] = 1;
-			skymaxs[1][i] = 1;
-		}
-
-		if (skymins[0][i] >= skymaxs[0][i]
-		|| skymins[1][i] >= skymaxs[1][i])
+		// no sky polygon touched this face
+		if (skymins[0][face] >= skymaxs[0][face] || skymins[1][face] >= skymaxs[1][face])
 			continue;
 
-		GL_Bind (sky_images[skytexorder[i]]->texnum);
+		GL_Bind (sky_images[skytexorder[face]]->texnum);
 
 		qglBegin (GL_QUADS);
-		MakeSkyVec (skymins[0][i], skymins[1][i], i);
-		MakeSkyVec (skymins[0][i], skymaxs[1][i], i);
-		MakeSkyVec (skymaxs[0][i], skymaxs[1][i], i);
-		MakeSkyVec (skymaxs[0][i], skymins[1][i], i);
+		MakeSkyVec (skymins[0][face], skymins[1][face], face);
+		MakeSkyVec (skymins[0][face], skymaxs[1][face], face);
+		MakeSkyVec (skymaxs[0][face], skymaxs[1][face], face);
+		MakeSkyVec (skymaxs[0][face], skymins[1][face], face);
 		qglEnd ();
 	}
-qglPopMatrix ();
-#if 0
-glDisable (GL_BLEND);
-glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-glColor4f (1,1,1,0.5);
-glEnable (GL_DEPTH_TEST);
-#endif
+
+	qglPopMatrix ();
 }
 
 
@@ -623,40 +559,47 @@ R_SetSky
 */
 // 3dstudio environment map names
 char	*suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
+
 void R_SetSky (char *name, float rotate, vec3_t axis)
 {
-	int		i;
-	char	pathname[MAX_QPATH];
+	int		i, face;
+	char	path[MAX_QPATH];
+	char	renderer[1000];
 
-	strncpy (skyname, name, sizeof(skyname)-1);
-	skyrotate = rotate;
-	VectorCopy (axis, skyaxis);
+	strncpy (skyname, name, sizeof (skyname) - 1);
 
-	for (i=0 ; i<6 ; i++)
+	for (face = 0; face < 6; face++)
 	{
-		// chop down rotating skies for less memory
-		if (gl_skymip->value || skyrotate)
-			gl_picmip->value++;
-
-		if ( qglColorTableEXT && gl_ext_palettedtexture->value )
-			Com_sprintf (pathname, sizeof(pathname), "env/%s%s.pcx", skyname, suf[i]);
-		else
-			Com_sprintf (pathname, sizeof(pathname), "env/%s%s.tga", skyname, suf[i]);
-
-		sky_images[i] = GL_FindImage (pathname, it_sky);
-		if (!sky_images[i])
-			sky_images[i] = r_notexture;
-
-		if (gl_skymip->value || skyrotate)
-		{	// take less memory
-			gl_picmip->value--;
-			sky_min = 1.0/256;
-			sky_max = 255.0/256;
-		}
-		else	
+		if (qglColorTableEXT && gl_ext_palettedtexture->value)
 		{
-			sky_min = 1.0/512;
-			sky_max = 511.0/512;
+			Com_sprintf (path, sizeof (path), "env/%s%s.pcx", skyname, suf[face]);
+			sky_images[face] = GL_FindImage (path, (imagetype_t)IT_SKY_PCX);
 		}
+		else
+		{
+			Com_sprintf (path, sizeof (path), "env/%s%s.tga", skyname, suf[face]);
+			sky_images[face] = GL_FindImage (path, it_sky);
+		}
+		if (!sky_images[face])
+			sky_images[face] = r_notexture;
 	}
+
+	sky_min = 1.0 / 512;
+	sky_max = 511.0 / 512;
+
+	// the window reflections of this sky; a Riva 128 draws none (the renderer string is compared in lower case)
+	strncpy (renderer, gl_config.renderer_string ? gl_config.renderer_string : "", sizeof (renderer) - 1);
+	renderer[sizeof (renderer) - 1] = 0;
+	for (i = 0; renderer[i]; i++)
+		renderer[i] = tolower ((unsigned char)renderer[i]);
+
+	if (!strstr (renderer, "riva 128"))
+	{
+		Com_sprintf (path, sizeof (path), "env/%swinrefl.tga", skyname);
+		refl_window_image = GL_FindImage (path, it_sky);
+		if (!refl_window_image)
+			refl_window_image = r_notexture;
+	}
+	else
+		refl_window_image = NULL;
 }

@@ -1,0 +1,5 @@
+# Build output
+/build/
+
+# Release packages (tools/package.py)
+/dist/

@@ -1,0 +1,362 @@
+# kp-refgl user guide
+
+kp-refgl is a replacement `ref_gl.dll` for *Kingpin: Life of Crime*. It is an OpenGL renderer based on the Quake II 3.19
+renderer, released under the GPL v2. It loads in the retail `kingpin.exe` 1.21 like the renderer that ships with the
+game, and adds optional modern features: PNG/JPEG and hi-res texture replacements, glTF model replacements, map
+overlays, texture clarity, bloom and multisample anti-aliasing. This guide covers installing it, what your graphics
+driver needs, every setting it adds, how to turn the modern features on, and where to look when something goes wrong.
+
+## Install
+
+1. Find your Kingpin folder: the one that holds `kingpin.exe`.
+2. Back up the game's own renderer: rename `ref_gl.dll` to `ref_gl.dll.orig`.
+3. Copy the new `ref_gl.dll` into that folder, next to `kingpin.exe`.
+4. Start the game as usual. The renderer is chosen by `vid_ref`, whose default is `gl`, so nothing else needs to change.
+
+### Uninstall
+
+1. Delete (or rename) our `ref_gl.dll`.
+2. Rename `ref_gl.dll.orig` back to `ref_gl.dll`.
+
+## Requirements
+
+- **Windows.** The renderer is a 32-bit Windows DLL.
+- **Kingpin: Life of Crime 1.21.** It plugs into the retail `kingpin.exe` 1.21. You need your own copy of the game.
+- **An OpenGL 2.1 driver with GLSL 1.20.** This is the one hard requirement.
+
+### What is required
+
+At startup the renderer reads the driver's OpenGL and GLSL versions and loads the OpenGL 2.1 buffer, shader and
+vertex-attribute functions by their core names. If the driver reports less than OpenGL 2.1, less than GLSL 1.20, or
+one of those functions is missing, the game stops with:
+
+```
+OpenGL 2.1 with GLSL 1.20 is required; driver reports OpenGL X.Y, GLSL X.YY
+```
+
+Windows' own fallback OpenGL ("GDI Generic", OpenGL 1.1) does not meet this: install the graphics card maker's driver.
+
+### What is optional
+
+Everything else is detected and used when present. Without it, the renderer falls back as listed. The console shows
+what was found at startup (lines beginning with `...`).
+
+| Feature | Needs | Without it |
+|---|---|---|
+| Bloom and the post-processing frame (`r_post`, `r_bloom`) | OpenGL 3.0 or `GL_ARB_framebuffer_object` | Bloom is off, the frame is drawn as before. Console: `post effects: no framebuffer objects ...` |
+| Smooth bloom levels | OpenGL 3.0 or `GL_ARB_texture_float` | Bloom uses 8-bit levels; faint glow may band. |
+| Soft edges on effects | OpenGL 3.0 or `GL_ARB_framebuffer_object` | Soft effects are drawn with hard edges. Console: `soft effects: no framebuffer objects ...` |
+| Anisotropic filtering (`gl_anisotropy`) | `GL_EXT_texture_filter_anisotropic` | The setting has no effect. |
+| Multisample anti-aliasing (`gl_multisample`) | `WGL_ARB_multisample` | The ordinary pixel format is used; a warning is printed. |
+| Vertical sync control (`gl_swapinterval`) | `WGL_EXT_swap_control` | The driver's own setting applies. |
+| PBR materials on replacement models (`r_pbr`) | At least 6 texture image units, 268 fragment uniform components, 14 varying floats and 15 vertex attributes | Those models are drawn with the classic shading. |
+| Faster buffer uploads | OpenGL 3.0 or `GL_ARB_map_buffer_range` | Uploads use `glBufferSubData`; the picture is the same. |
+| Multitexturing (`gl_ext_multitexture`) | `GL_ARB_multitexture` | Map overlays are not drawn. |
+| Point parameters (`gl_ext_pointparameters`) | `GL_EXT_point_parameters` | The `gl_particle_*` point-size settings are not applied. |
+| Compiled vertex arrays | `GL_EXT_compiled_vertex_array` | Not needed. |
+
+The renderer also checks for `GL_ARB_vertex_array_object`, `GL_ARB_draw_elements_base_vertex` and
+`GL_ARB_instanced_arrays` (or the OpenGL version that includes them) and reports them, but the picture does not depend
+on them.
+
+Images can be uploaded at their own size (not rescaled to a power of two) because OpenGL 2.x supports that; see
+`gl_pow2`. Replacement images are uploaded up to the driver's maximum texture size, but never above 4096 pixels on a side.
+
+## Community wsock32.dll patch
+
+The community wsock32.dll patch currently refuses renderers other than the original; that will change when its author
+adds support for this one.
+
+## Settings
+
+Type a setting's name in the console to see its value, or `name value` to change it. Settings marked **saved** have the
+`CVAR_ARCHIVE` flag: the game writes them to your config and they survive a restart. The others go back to their
+default each time unless you set them in `autoexec.cfg`.
+
+Some settings only apply to things loaded after the change. Where the table says **vid_restart**, type `vid_restart`
+in the console (or restart the game) to see the change. Where it says **next map**, load a map again.
+
+### Video mode
+
+Changing any of `gl_mode`, `vid_fullscreen`, `vid_size`, `vid_nativefs`, `vid_borderless` or `gl_multisample` makes
+the renderer restart the video system by itself at the next frame.
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `vid_fullscreen` | `0` | saved | 1 = fullscreen, 0 = a window. If fullscreen is not possible in the chosen mode, the renderer falls back to a window. |
+| `gl_mode` | `3` | saved | The video mode number from the game's mode list. An invalid mode is refused and the previous one is kept. |
+| `vid_size` | (empty) | saved | A size written as `WxH`. It is read by the engine, not by the renderer. With `vid_nativefs 1` the renderer writes the window's size here when you resize the window. |
+| `vid_borderless` | `0` | saved | With `vid_fullscreen 1`: instead of changing the display mode, draw into a borderless window the size of the desktop. Alt-Tab and other windows keep working. The picture is always at the desktop resolution. 0 = a real fullscreen mode change. |
+| `vid_nativefs` | `0` | saved | With `vid_fullscreen 1` (and `vid_borderless 0`): fullscreen at the desktop's own resolution instead of the `gl_mode` size. In a window: the window gets a normal frame and can be resized by dragging; the picture follows the window size (at least 320x240). |
+| `vid_xpos`, `vid_ypos` | `0`, `0` | no | The window's position on the desktop, in windowed mode. |
+| `gl_bitdepth` | `0` | no | Colour depth for a fullscreen mode change; 0 = the desktop's. |
+| `gl_multisample` | `0` | saved | Multisample anti-aliasing: 0 = off, 2 or more = that many samples (at most 16), if the driver offers them. |
+| `gl_swapinterval` | `1` | saved | Vertical sync: 1 = wait for the display's refresh, 0 = do not. Applies at once. |
+| `vid_gamma` | `1.0` | saved | Brightness curve applied to textures as they load. Lower values are brighter. **vid_restart** |
+| `vid_ref` | `gl` | saved | Which renderer the game loads. Leave it at `gl`. |
+| `gl_driver` | `opengl32` | saved | The OpenGL library to load. Leave it at `opengl32`. |
+| `gl_drawbuffer` | `GL_BACK` | no | Draw into `GL_BACK` (normal) or `GL_FRONT`. |
+| `gl_allow_software` | `0` | no | 1 = accept a pixel format the driver does not accelerate. |
+| `gl_3dlabs_broken` | `1` | saved | On 3Dlabs cards: 1 = do not change the display mode. Has no effect on other cards. |
+| `cl_stereo` | `0` | no | Stereo rendering, on drivers with a stereo pixel format. Turned off if the driver has none. |
+
+### Textures
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `gl_texturemode` | `GL_LINEAR_MIPMAP_NEAREST` | saved | Texture filtering. One of `GL_NEAREST`, `GL_LINEAR`, `GL_NEAREST_MIPMAP_NEAREST`, `GL_LINEAR_MIPMAP_NEAREST`, `GL_NEAREST_MIPMAP_LINEAR`, `GL_LINEAR_MIPMAP_LINEAR`. Applies at once. |
+| `gl_anisotropy` | `1` | saved | Anisotropic filtering level for world and model textures. 1 = off; higher values (up to what the driver allows, often 16) keep textures sharp at grazing angles. Applies at once. |
+| `r_hires` | `1` | saved | 1 = use images from the `hires/` folder when they exist; 0 = skip it. **vid_restart** |
+| `gl_pow2` | `1` | saved | 0 = upload replacement and hi-res images at their own size. 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
+| `gl_maxtexsize` | `4096` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. |
+| `gl_picmip` | `0` | no | Halve texture sizes this many times (saves memory, looks blurrier). |
+| `gl_round_down` | `1` | no | When an image must be rescaled to a power of two, round its size down (1) or up (0). |
+| `intensity` | `2` | no | Multiplies texture colours as they load. The minimum is 1. Higher is brighter. **vid_restart** |
+| `gl_tex_clarity` | `0` | saved | Texture clarity: stronger local contrast (stains, mortar, grime) and a light sharpen on the original world textures, applied once when they load. 0 = off, up to 4. A texture's own `.props` file can also ask for it. **vid_restart** |
+| `gl_tex_clarity_radius` | `2` | saved | Clarity blur radius, in 1/32 of the texture size (0.5 to 8). **vid_restart** |
+| `gl_tex_sharpen` | `0.5` | saved | Strength of the light sharpen that comes with clarity (0 to 4). **vid_restart** |
+| `gl_tex_clarity_limit` | `0.06` | saved | Local contrast above which the clarity boost is reduced (0.01 to 1). **vid_restart** |
+| `gl_ext_palettedtexture` | `0` | saved | Use 8-bit paletted textures, on old drivers that have `GL_EXT_shared_texture_palette`. |
+
+The four clarity settings refuse values outside their range: the console prints a line and keeps the last good value.
+
+**Where replacement images come from.** When the game asks for `X.tga` or `X.pcx`, the renderer looks, in this order,
+for `X.png` and `X.jpg` beside it, then `hires/X.tga`, `hires/X.png`, `hires/X.jpg`, then the original. A replacement
+is only used when it comes from the same or a higher-priority game directory than the original, so a mod's own
+texture wins over a replacement in `main`. A JPEG never replaces an original that has transparency. A replacement
+keeps the original's logical size, so texture alignment and HUD layout do not change.
+
+### Lighting
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `gl_modulate` | `1` | saved | Scales lightmap brightness on the world and on models. |
+| `gl_dynamic` | `1` | no | 1 = dynamic lights (muzzle flashes, explosions) light the world. |
+| `gl_flashblend` | `0` | no | 1 = draw dynamic lights as glowing balls instead of lighting surfaces. |
+| `r_worldshader` | `0` | saved | 1 = light the world per pixel in a shader (light styles and dynamic lights computed per pixel instead of in the lightmap): smoother dynamic lights, a different look from the original. A map with its own overlay uses the shader whatever this says, because the overlay is drawn only there. Needs `gl_dynamic 1`, `gl_lightmap 0`, `gl_saturatelighting 0`, `gl_monolightmap 0`. |
+| `r_directional_lighting` | `1` | saved | Directional lighting on models that ask for it: lit from the side the light comes from, rather than evenly. |
+| `gl_shadows` | `2` | saved | Model shadows on the ground. 0 = off, 1 = always, 2 = only while the frame rate allows (they switch on above 40 fps and off at 20 fps or below). |
+| `gl_specular` | `1` | no | 1 = dynamic lights do not light surfaces flagged as shiny (unless the texture's `.props` file says otherwise). |
+| `gl_saturatelighting` | `0` | no | 1 = draw lightmaps fully bright. Switches the world to the older drawing path. |
+| `gl_monolightmap` | `0` | no | Grey lightmaps for very old cards. Anything other than `0` switches the world to the older drawing path. Set automatically on Permedia 2 cards. |
+| `r_fullbright` | `0` | no | 1 = no lightmaps: the world is drawn fully bright. |
+| `gl_lightmap` | `0` | no | 1 = draw only the lightmaps (no textures). |
+
+When the world is drawn through the older path (`gl_lightmap`, `gl_saturatelighting`, `gl_monolightmap` or
+`gl_dynamic 0`), map overlays are not drawn and the map looks as it did in 1999.
+
+### World and effects
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `gl_fog` | `1` | saved | Map fog. A map overlay can also turn fog off for its map. |
+| `gl_reflections` | `1` | no | Surfaces flagged as reflective get their extra reflection pass. |
+| `gl_polyblend` | `1` | no | Full-screen colour tints (damage flash, underwater). |
+| `gl_ext_pointparameters` | `1` | saved | Size particles by distance using `GL_EXT_point_parameters`. |
+| `gl_particle_min_size` | `2` | no | Smallest particle size, in pixels, with point parameters. |
+| `gl_particle_max_size` | `40` | no | Largest particle size, in pixels, with point parameters. |
+| `gl_particle_att_a`, `gl_particle_att_b`, `gl_particle_att_c` | `0.01`, `0.0`, `0.01` | no | Particle distance attenuation (constant, linear, quadratic terms). |
+| `r_sfx_pause` | `0` | no | 1 = freeze sprite effects and model emitters (smoke, sparks). |
+| `r_sfx_gametime` | `0` | no | Clock for effects: 0 = the wall clock, 1 = the game's time (useful for timedemos). |
+| `r_overlay_relief` | `1` | no | Map overlays: 0 = do not draw the relief (surface detail lighting). |
+| `r_overlay_detail` | `1` | no | Map overlays: 0 = do not draw the detail tiles (relief stays). |
+| `r_overlay_reliefmax` | `2048` | no | Map overlays: largest side of a relief normal map when it loads. **next map** |
+
+**Map overlays** are optional files named `maps/NAME.overlay.glb` that add or replace geometry and lighting for a
+map. If one is broken it is refused as a whole with one console line, and the map draws as in 1999.
+
+### Models
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `r_gltf` | `1` | no | 1 = when the game loads `X.mdx` or `X.md2`, use `X.glb` (or `X.gltf`) instead if it exists. **next map** |
+| `r_pbr` | `1` | saved | 1 = PBR materials on replacement models, when the driver can do them. 0 = draw them with the classic shading. **next map** |
+| `r_painskins` | `1` | saved | Damage skins on characters: 0 = never, 1 = only the heavier one, 2 = both. |
+| `r_lerpmodels` | `1` | no | 1 = smooth animation between model frames. |
+| `hand` | `0` | saved | Weapon hand: 0 = right, 1 = left, 2 = hide the view weapon. Also sent to the server. |
+| `r_gunnear` | `1` | saved | Near clipping distance of the view weapon, from 0.1 to 4 units (4 is what the 1999 renderer used). Other values are refused. |
+
+### Post-processing
+
+These settings check their values: a value outside the range is refused with a console line and the last good value
+is kept. They apply at once.
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `r_post` | `0` | no | 0 = never use the post-processing frame; 1 = only when an effect needs it; 2 = always (a test: the picture should not change). |
+| `r_post_frame` | `0` | no | 0 = draw the view into the window and add the bloom onto it; 1 = draw it into an offscreen frame and composite it. |
+| `r_post_resolve` | `1` | no | With multisampling: 0 = average the samples as stored; 1 = average them in linear light (gamma-correct). |
+| `r_bloom` | `0` | saved | 0 = off; 1 = only on maps whose overlay asks for bloom (with the overlay's values); 2 = on every map, with the `r_bloom_*` values below. |
+| `r_bloom_strength` | `1` | saved | Share of the bright light spread as glow (0 to 4). |
+| `r_bloom_threshold` | `0.65` | saved | Brightness above which a pixel glows (0 to 1). |
+| `r_bloom_radius` | `4` | saved | Reach of the glow, in percent of the view height (0.5 to 25). |
+| `r_bloom_emissive` | `1` | saved | Glow of a map overlay's emissive surfaces (lamps, bulbs) per unit of emission (0 to 16). |
+
+Post-processing is off while `gl_ztrick` is set and in stereo mode.
+
+### Kingpin colour picker
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `burn_enabled` | `0` | no | 1 = draw a colour swatch in the top-left corner, in the colour `burn_r`, `burn_g`, `burn_b`. |
+| `burn_r`, `burn_g`, `burn_b` | `1.0` | no | The swatch colour (0 to 1). Set by the `burn_pickcolor` command. |
+
+### Screenshots
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `screenshot_format` | `png` | saved | `png` or `tga`. |
+| `screenshot_quality` | `0` | saved | Above 0: save JPEG at this quality (1 to 100) instead, whatever `screenshot_format` says. |
+| `screenshot_name` | `0` | saved | 0 = files are named `kingpinNNN`; 1 = named after the current map. |
+
+### Diagnostics (for testing; leave at their defaults)
+
+These are for finding problems and comparing builds. They can change the picture, slow the game down or write files.
+
+| Setting | Default | Saved | What it does |
+|---|---|---|---|
+| `r_speeds` | `0` | no | 1 = print polygon, texture, lightmap and fps counts every frame (only while `r_detail_alpha` is above 0). |
+| `r_norefresh` | `0` | no | 1 = do not draw the 3D view. |
+| `r_drawworld` | `1` | no | 0 = do not draw the world. |
+| `r_drawentities` | `1` | no | 0 = do not draw entities. |
+| `r_novis` | `0` | no | 1 = ignore the map's visibility data. |
+| `r_nocull` | `0` | no | 1 = do not cull hidden surfaces. |
+| `gl_lockpvs` | `0` | no | 1 = freeze the visible set where you are. |
+| `gl_cull` | `1` | no | 0 = do not cull back faces. |
+| `gl_showtris` | `0` | no | 1 = draw polygon outlines. |
+| `gl_clear` | `0` | no | 1 = clear the screen every frame. |
+| `gl_ztrick` | `0` | no | Old depth-buffer trick that avoids clearing it. Turns post-processing off. |
+| `gl_finish` | `1` | saved | Wait for the card to finish each frame. Only acts with a 3dfx driver. |
+| `gl_nobind` | `0` | no | 1 = do not bind textures (performance test). |
+| `gl_log` | `0` | no | 1 = log every OpenGL call to `gl.log` in the game directory. Very slow. |
+| `r_showbbox` | `0` | no | 1 = draw model bounding boxes. |
+| `r_debug_lighting` | `0` | no | 1 = draw models without textures, to show their lighting. |
+| `gl_test_specular` | `0` | no | Marks textures as shiny for testing (1, 2 or 3 pick different sets). |
+| `r_hidefaces` | (empty) | no | A list of world face numbers to hide. |
+| `r_overlay_diag` | `0` | no | Map overlay checks (1, 2 or 5). |
+| `r_profile` | `0` | no | 1 = time the renderer's stages; `r_profreport` prints the report. |
+| `r_sample` | `0` | no | 1 = sampling profiler; writes `kpsample.txt` in the game directory with each `r_profile` report. |
+| `r_frametrace` | `0` | no | N = record N frames of timings and write `kplag_ref.csv` and `kplag_ref_events.csv` in the game directory; clears itself. |
+| `r_shot` | (empty) | no | Frame numbers (e.g. `100,200,300-310`) counted from the map load; writes `kpshot_N.tga` in the game directory for each. |
+| `r_framecap` | `0` | no | N = capture the next N frames into `framecap/` in the game directory; clears itself. |
+| `r_framecap_pics`, `r_framecap_gap`, `r_framecap_from` | `1`, `0`, `0` | no | Options of `r_framecap` (pictures or log only; start time). |
+| `r_fxdigest`, `r_fxdigest_range` | (empty) | no | A file name: write a per-frame digest of the effect draws to it. |
+| `r_dripstats` | `0` | no | Count drip effects drawn and culled. |
+| `r_animdebug` | `0` | no | 1 = log animation requests of entities. |
+| `r_pbrlightalt` | `0` | no | Alternative PBR light sum, for comparison. |
+| `r_lightlevel_log` | (empty) | no | A file name: append the view weapon's light level on each draw. |
+| `r_testdl`, `r_testdl2`, `r_testlp` | (empty) | no | Place test lights in front of the view. |
+| `r_lightlevel` | `0` | no | Not a setting: the renderer writes the light level at the view here for the game. |
+
+### Kept for old configs
+
+These are registered so that existing configs load cleanly, but this renderer does not use them: `gl_vertex_arrays`,
+`gl_ext_swapinterval`, `gl_ext_compiled_vertex_array`, `gl_nosubimage`, `gl_playermip`, `gl_skymip`,
+`gl_particle_size`, `r_detail_scale`, `r_detail_dist`. `r_detail_alpha` (default `0.2`) only gates the `r_speeds`
+output. `gl_ext_multitexture` (default `1`, saved) should stay at 1.
+
+### Console commands
+
+| Command | What it does |
+|---|---|
+| `screenshot` | Save a screenshot (see Logs and troubleshooting). |
+| `gl_strings` | Print the driver's vendor, renderer, version and extension list. |
+| `imagelist` | List the loaded textures. |
+| `modellist` | List the loaded models. |
+| `burn_pickcolor` | Take the light colour of the surface you are looking at into `burn_r`, `burn_g`, `burn_b`. |
+| `gl_selftest` | Run a quick check of the OpenGL buffer and shader layer and print PASS / FAIL per step. |
+| `r_profreport` | Print the `r_profile` report. |
+| `r_lagdump` | Write the `r_frametrace` recording now. |
+| `r_fxtest`, `r_modeltest`, `r_pbrtest`, `r_modeldigest` | Development tests that draw or hash effects and models and write files for comparing builds. |
+
+## The classic look and the modern features
+
+The defaults give the look of the original renderer: every option that changes the picture or the window starts off.
+Features that only act on content files you add (PNG/JPEG and hi-res textures, glTF models, `.props` files, map
+overlays) stay on, because without those files they do nothing.
+
+To use a modern feature, set its cvar, for example in the console or in `autoexec.cfg` in the game's `main` folder:
+
+| To get | Set |
+|---|---|
+| Per-pixel world lighting | `r_worldshader 1` |
+| Images at their own size instead of powers of two | `gl_pow2 0`, then `vid_restart` |
+| Sharper textures at a distance | `gl_anisotropy 16` (or the highest value your card supports) |
+| Smoothed edges | `gl_multisample 4` (or 2, 8, 16), then `vid_restart` |
+| Texture clarity | `gl_tex_clarity 1` (see the texture settings above), then `vid_restart` |
+| Bloom on every map | `r_bloom 2` |
+| A borderless fullscreen window | `vid_fullscreen 1` and `vid_borderless 1`, then `vid_restart` |
+
+**A config saved by an older version keeps its values.** Kingpin saves most of these settings in `main/config.cfg`. If
+an earlier build of this renderer saved, for example, `gl_anisotropy 16` or `vid_borderless 1` there, those values
+stay in force. To go back to the original look in that case, paste this into the console:
+
+```
+set vid_borderless 0
+set vid_nativefs 0
+set gl_pow2 1
+set r_post 0
+set r_bloom 0
+set r_worldshader 0
+set gl_tex_clarity 0
+set gl_anisotropy 1
+set gl_multisample 0
+vid_restart
+```
+
+## Logs and troubleshooting
+
+### Logs
+
+- **Console log.** Set `logfile 1` in the console (or in `autoexec.cfg`) and the game writes everything the console
+  shows to `qconsole.log` in the game directory. The renderer's startup lines are there: the window size, which OpenGL
+  extensions were found (`...using`, `...not found`), the limits line, and any warning.
+- **Driver details.** `gl_strings` prints the driver's name, version and extensions. Lines printed only with
+  `developer 1` include the OpenGL and GLSL versions and whether PBR materials are available (and, if not, why).
+- **OpenGL call log.** `gl_log 1` writes every OpenGL call to `gl.log` in the game directory. Use it only for a few
+  frames.
+- **Structured log (newer engines only).** An engine that uses the extended interface collects the renderer's messages
+  in log areas (`video`, `render`, `model`, `map`, `perf`) with levels (error, warn, info, debug, trace). That engine's
+  `log_file`, `log_level` and `con_loglevel` settings choose what goes to a file and to the console. The retail
+  `kingpin.exe` does not have this; there, everything goes to the console.
+
+### Screenshots
+
+`screenshot` saves the whole window to `scrnshot/` in the game directory (for example `main/scrnshot/`). Files are
+named `kingpin000.png`, `kingpin001.png`, ... (or after the map with `screenshot_name 1`), up to 999. The format is PNG by
+default, TGA with `screenshot_format tga`, or JPEG when `screenshot_quality` is above 0. A screenshot that succeeds
+prints nothing; only a failure is reported.
+
+### Common problems
+
+**The game quits at startup with "OpenGL 2.1 with GLSL 1.20 is required".** The driver is too old or is the Windows
+fallback driver. Install your graphics card maker's driver. If you cannot, put the original `ref_gl.dll` back (see
+Uninstall).
+
+**The game starts in a window.** `vid_fullscreen` defaults to `0`. Set `vid_fullscreen 1`.
+
+**Fullscreen covers the whole desktop at desktop resolution, ignoring the video mode.** That is borderless fullscreen
+(`vid_borderless 1`). For a real mode change at the menu's resolution (the default), set `vid_borderless 0` and
+`vid_nativefs 0`. For a real mode change at the desktop's resolution, set `vid_borderless 0` and `vid_nativefs 1`.
+
+**Alt-Tab is awkward or another window cannot go on top.** Use `vid_borderless 1`: the borderless window is not kept
+on top.
+
+**"fullscreen unavailable in this mode" or "invalid mode".** The renderer fell back to a window or to the previous
+mode. Pick another `gl_mode`, or use `vid_borderless 1`.
+
+**Black or wrong picture after changing settings.** Try `vid_restart`. If bloom is the cause, set `r_post 0`. Make
+sure `gl_ztrick` is 0 and the diagnostics settings are at their defaults.
+
+**Too dark or too bright.** `vid_gamma` (lower is brighter) and `intensity` (higher is brighter, at least 1) change the
+textures as they load, so type `vid_restart` after changing them. `gl_modulate` changes the brightness of lighting.
+
+**Hi-res textures do not show.** Check that `r_hires` is `1`, that the files are in `hires/` with the same path and name
+as the original (for example `hires/textures/.../name.png`), then `vid_restart`. A replacement in `main` does not
+override an original that a mod ships in its own directory, and a JPEG cannot replace an image with transparency. With
+`developer 1` the console says why a replacement was skipped.
+
+**Replacement models or PBR materials do not show.** Check `r_gltf 1` and `r_pbr 1`, then load the map again. If the
+driver lacks what PBR needs, those models are drawn with classic shading; `developer 1` shows the reason.
+
+**The game refuses to start with the community wsock32.dll patch installed.** See Community wsock32.dll patch above.

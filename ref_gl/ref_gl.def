@@ -1,2 +1,4 @@
 EXPORTS
 	GetRefAPI
+	GetRefAPIEx
+	GetRefVersion
