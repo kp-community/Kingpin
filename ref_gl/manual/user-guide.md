@@ -287,10 +287,24 @@ bloom and some replacement-model images are not available (see What is optional)
 
 ## The classic look and the modern features
 
-The defaults give the look of the original renderer: every option that changes the picture or the window starts off.
-Features that only act on content files you add (PNG/JPEG and hi-res textures, glTF and MD3 models, `.props` files, map
-overlays) stay on, because without those files they do nothing. Images are also uploaded at their own size by default
-(`gl_pow2 0`), as with the 1.2 community patch; `gl_pow2 1` gives the original rescaling.
+The defaults stay close to the look of the original renderer: the larger modern features (per-pixel world lighting,
+bloom, texture clarity, multisampling, large original textures) start off. Features that only act on content files you
+add (PNG/JPEG and hi-res textures, glTF and MD3 models, `.props` files, map overlays) stay on, because without those
+files they do nothing. These settings that change the picture are on by default; each one's original value is given:
+
+| Setting | Default | Original | What the default changes |
+|---|---|---|---|
+| `gl_anisotropy` | `16` | `1` | Textures stay sharp at grazing angles. |
+| `gl_pow2` | `0` | `1` | Images are uploaded at their own size, as with the 1.2 community patch. |
+| `gl_round_down` | `0` | `1` | An image rescaled to a power of two is rounded up, as with the 1.2 community patch. |
+| `r_directional_lighting` | `2` | `1` | Models that ask for directional lighting get an ambient floor. |
+| `r_gunflashlight` | `1` | `0` | A dynamic light at a model's own position lights the whole model. |
+| `r_lightkeephue` | `1` | `0` | A model lit brighter than full keeps the colour of its light. |
+| `r_glowpulse` | `1` | `0` | Glowing items pulse under directional lighting. |
+| `r_alphalightmaps` | `1` | `0` | Masked and translucent brush entities get the lightmap pass. |
+| `r_picblend` | `1` | `0` | Pictures (HUD, menus) have smooth see-through edges. |
+
+The block at the end of this section sets all of them, and the rest, back to the original look.
 
 To use a modern feature, set its cvar, for example in the console or in `autoexec.cfg` in the game's `main` folder:
 
@@ -299,21 +313,20 @@ To use a modern feature, set its cvar, for example in the console or in `autoexe
 | Per-pixel world lighting | `r_worldshader 1` |
 | Large original textures above 256 pixels | `gl_maxtexsize 4096` (or 512, 1024, 2048), then `vid_restart` |
 | Less of the view weapon cut off close to the eye | `r_gunnear 1` (any value from 0.1 to 4) |
-| Sharper textures at a distance | `gl_anisotropy 16` (or the highest value your card supports) |
 | Smoothed edges | `gl_multisample 4` (or 2, 8, 16), then `vid_restart` |
 | Texture clarity | `gl_tex_clarity 1` (see the texture settings above), then `vid_restart` |
 | Bloom on every map | `r_bloom 2` |
 
 **A config saved by an older version keeps its values.** Kingpin saves most of these settings in `main/config.cfg`. If
-an older version of this renderer saved, for example, `gl_anisotropy 16`, `r_gunnear 1` or
-`gl_maxtexsize 4096` there (older versions used those last two as defaults), those values stay in force. In the same
+an older version of this renderer saved, for example, `r_gunnear 1` or `gl_maxtexsize 4096` there (older versions
+used those as defaults), those values stay in force. In the same
 way a config saved by a version before 1.2.0 holds `gl_pow2 1` (the default then); `set gl_pow2 0` and `vid_restart`
-give images at their own size. To go
-back to the original look in that case, paste this into the console:
+give images at their own size. To get the original look, whatever the config holds, paste this into the console:
 
 ```
 set vid_nativefs 0
 set gl_pow2 1
+set gl_round_down 1
 set gl_maxtexsize 256
 set r_gunnear 4
 set r_post 0
@@ -321,6 +334,12 @@ set r_bloom 0
 set r_worldshader 0
 set gl_tex_clarity 0
 set gl_anisotropy 1
+set r_directional_lighting 1
+set r_gunflashlight 0
+set r_lightkeephue 0
+set r_glowpulse 0
+set r_alphalightmaps 0
+set r_picblend 0
 set gl_multisample 0
 vid_restart
 ```

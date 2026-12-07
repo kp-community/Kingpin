@@ -1019,7 +1019,10 @@ static void GL_UploadLevel (int level, unsigned *texels, int width, int height, 
 	{
 		uploaded_paletted = true;
 		GL_BuildPalettedTexture (paletted, (unsigned char *)texels, width, height);
+		// one byte per texel: rows are packed, so a width that is not a multiple of 4 reads correctly
+		qglPixelStorei (GL_UNPACK_ALIGNMENT, 1);
 		qglTexImage2D (GL_TEXTURE_2D, level, GL_COLOR_INDEX8_EXT, width, height, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, paletted);
+		qglPixelStorei (GL_UNPACK_ALIGNMENT, 4);
 	}
 	else
 		qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
