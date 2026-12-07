@@ -55,7 +55,7 @@ float	part_fire_ramps[3][10] =
 **
 ** The plain particles (type 0) and the colour-ramp fire particles (types 50 and up) as small triangles.
 */
-void PART_Draw (int num_particles, const particle_t particles[], const unsigned colortable[768])
+void PART_Draw (int num_particles, const particle_t particles[], const unsigned colortable[256])
 {
 	const particle_t	*part;
 	const fx_props_t	*props;
@@ -265,7 +265,7 @@ void PART_DrawSprites (int num_particles, const particle_t particles[])
 **
 ** Rain and snow drops (type 0) as small grey triangles.
 */
-void PART_DrawWeather (int num_particles, const particle_t particles[], const unsigned colortable[768])
+void PART_DrawWeather (int num_particles, const particle_t particles[], const unsigned colortable[256])
 {
 	const particle_t	*part;
 	const fx_props_t	*props = &fx_props[FXE_WEATHER];

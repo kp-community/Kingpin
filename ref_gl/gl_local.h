@@ -502,9 +502,9 @@ void GL_TextureSolidMode( char *string );
 /*
 ** GL extension emulation functions
 */
-void PART_Draw( int n, const particle_t particles[], const unsigned colortable[768] );
+void PART_Draw( int n, const particle_t particles[], const unsigned colortable[256] );
 void PART_DrawSprites (int n, const particle_t particles[]);
-void PART_DrawWeather (int n, const particle_t particles[], const unsigned colortable[768]);
+void PART_DrawWeather (int n, const particle_t particles[], const unsigned colortable[256]);
 void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 
 // marking the surfaces a dynamic light or a light paint reaches
