@@ -538,7 +538,12 @@ static void Sample_Start (void)
 		THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0))
 		return;
 	sample_running = 1;
-	CloseHandle (CreateThread (NULL, 0, Sample_Thread, NULL, 0, &id));
+	{
+		HANDLE	th = CreateThread (NULL, 0, Sample_Thread, NULL, 0, &id);
+
+		if (th)
+			CloseHandle (th);
+	}
 }
 
 static void Sample_Dump (void)

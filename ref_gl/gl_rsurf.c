@@ -1610,7 +1610,7 @@ GL_BeginBuildingLightmaps
 void GL_BeginBuildingLightmaps (model_t *model)
 {
 	static lightstyle_t		neutral_styles[MAX_LIGHTSTYLES];
-	static const unsigned	blank_page[BLOCK_WIDTH * BLOCK_HEIGHT];		// all zero
+	static const unsigned	blank_page[BLOCK_WIDTH * BLOCK_HEIGHT] = { 0 };		// all zero
 	int						i;
 
 	memset (gl_lms.allocated, 0, sizeof (gl_lms.allocated));
