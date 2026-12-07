@@ -333,3 +333,42 @@ const char *R_LogQ (const char *s)
 	*o = 0;
 	return b;
 }
+
+/*
+==================
+R_Malloc / R_Calloc / R_Realloc
+
+Allocation that is checked once: the renderer has no way to go on without the block, so a failure is fatal and says what was asked for.
+==================
+*/
+static __declspec(noreturn) void R_AllocFailed (const char *tag, size_t size)
+{
+	ri.Sys_Error (ERR_FATAL, "%s: out of memory (%u bytes)", tag, (unsigned)size);
+}
+
+void *R_Malloc (size_t size, const char *tag)
+{
+	void	*p = malloc (size ? size : 1);
+
+	if (!p)
+		R_AllocFailed (tag, size);
+	return p;
+}
+
+void *R_Calloc (size_t count, size_t size, const char *tag)
+{
+	void	*p = (count && size) ? calloc (count, size) : calloc (1, 1);
+
+	if (!p)
+		R_AllocFailed (tag, count * size);
+	return p;
+}
+
+void *R_Realloc (void *old, size_t size, const char *tag)
+{
+	void	*p = realloc (old, size ? size : 1);
+
+	if (!p)
+		R_AllocFailed (tag, size);
+	return p;
+}

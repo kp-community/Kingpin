@@ -319,6 +319,11 @@ float GL_GammaCurve (float x);										// the vid_gamma curve of the upload tab
 byte *GL_DecodePath (const char *path, int *w, int *h, const char **reason);	// a PNG, JPEG or TGA file -> malloc'd RGBA (skin = PATH under pbr)
 void GL_EnableMultitexture( qboolean enable );
 
+// allocation that cannot fail: out of memory stops the game (ERR_FATAL) naming the size and the caller's tag; a size of 0 gives a valid 1-byte block
+void *R_Malloc (size_t size, const char *tag);
+void *R_Calloc (size_t count, size_t size, const char *tag);			// zeroed
+void *R_Realloc (void *p, size_t size, const char *tag);				// p stays valid until the call succeeds; NULL p allocates
+
 // gl_rworld.c: the world vertex buffer and the batched draw of lightmapped surfaces
 void RW_Build (model_t *m);
 void RW_Free (void);
