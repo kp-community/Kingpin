@@ -88,11 +88,11 @@ the renderer restart the video system by itself at the next frame.
 
 | Setting | Default | Saved | What it does |
 |---|---|---|---|
-| `vid_fullscreen` | `0` | saved | 1 = fullscreen, 0 = a window. If fullscreen is not possible in the chosen mode, the renderer falls back to a window. |
+| `vid_fullscreen` | `0` | saved | 1 = fullscreen, 0 = a window. Fullscreen is a topmost window at the top left corner, the size of the chosen mode. When it loses focus (Alt-Tab) it minimises, and it comes back to the front when you return. If fullscreen is not possible in the chosen mode, the renderer falls back to a window. |
 | `gl_mode` | `3` | saved | The video mode number from the game's mode list. An invalid mode is refused and the previous one is kept. |
 | `vid_size` | (empty) | saved | A window size written as `WxH`, in place of the `gl_mode` size. Only an engine with the extended interface reads it; the retail `kingpin.exe` 1.21 ignores it. With `vid_nativefs 1` the renderer writes the window's size here when you resize the window. |
-| `vid_borderless` | `0` | saved | With `vid_fullscreen 1`: instead of changing the display mode, draw into a borderless window the size of the desktop. Alt-Tab and other windows keep working. The picture is always at the desktop resolution. 0 = a real fullscreen mode change. |
-| `vid_nativefs` | `0` | saved | With `vid_fullscreen 1` (and `vid_borderless 0`): fullscreen at the desktop's own resolution instead of the `gl_mode` size. In a window: the window gets a normal frame and can be resized by dragging; the picture follows the window size (at least 320x240). |
+| `vid_borderless` | `0` | saved | Optional, off by default. With `vid_fullscreen 1`: draw into a borderless desktop-sized window that is not topmost and does not minimise, so other windows keep working. No display mode change; the picture is always at the desktop resolution. 0 = the fullscreen window described under `vid_fullscreen`. |
+| `vid_nativefs` | `0` | saved | With `vid_fullscreen 1`: `1` ("desktop") = fullscreen at the desktop's own resolution; the Windows display mode is never changed or touched. `0` ("same") = the `vid_size` / `gl_mode` size, with a display mode change; this is the only case where the Windows resolution changes, and it is restored when the game exits or loses focus. In a window: with `1` the window gets a normal frame and can be resized by dragging; the picture follows the window size (at least 320x240). |
 | `vid_xpos`, `vid_ypos` | `0`, `0` | no | The window's position on the desktop, in windowed mode. |
 | `gl_bitdepth` | `0` | no | Colour depth for a fullscreen mode change; 0 = the desktop's. |
 | `gl_multisample` | `0` | saved | Multisample anti-aliasing: 0 = off, 2 or more = that many samples (at most 16), if the driver offers them. |
@@ -353,12 +353,11 @@ Uninstall).
 
 **The game starts in a window.** `vid_fullscreen` defaults to `0`. Set `vid_fullscreen 1`.
 
-**Fullscreen covers the whole desktop at desktop resolution, ignoring the video mode.** That is borderless fullscreen
-(`vid_borderless 1`). For a real mode change at the menu's resolution (the default), set `vid_borderless 0` and
-`vid_nativefs 0`. For a real mode change at the desktop's resolution, set `vid_borderless 0` and `vid_nativefs 1`.
+**Fullscreen covers the whole desktop at desktop resolution, ignoring the video mode.** That is `vid_nativefs 1` (or
+`vid_borderless 1`). For a display mode change at the menu's resolution, set `vid_borderless 0` and `vid_nativefs 0`.
 
-**Alt-Tab is awkward or another window cannot go on top.** Use `vid_borderless 1`: the borderless window is not kept
-on top.
+**Alt-Tab is awkward or another window cannot go on top.** Fullscreen minimises when it loses focus. If you prefer a
+window that stays put, use `vid_borderless 1`: it is not kept on top and does not minimise.
 
 **"fullscreen unavailable in this mode" or "invalid mode".** The renderer fell back to a window or to the previous
 mode. Pick another `gl_mode`, or use `vid_borderless 1`.

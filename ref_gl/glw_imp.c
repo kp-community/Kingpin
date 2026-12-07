@@ -39,6 +39,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "winquake.h"
 
 static qboolean GLimp_SwitchFullscreen( int width, int height );
+static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
 static qboolean s_borderless;	// the window is a vid_borderless fullscreen window
 qboolean GLimp_InitGL (void);
 
@@ -81,7 +82,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 
 	if ( fullscreen )
 	{
-		// a borderless fullscreen window is not topmost, so alt-tab and other windows still work
+		// a borderless fullscreen window is not topmost; every other fullscreen window is
 		exStyle = vid_borderless->value ? 0 : WS_EX_TOPMOST;
 		style = WS_POPUP | WS_VISIBLE;
 	}
@@ -194,19 +195,31 @@ static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean 
 		GLimp_Shutdown ();
 	}
 
-	// vid_nativefs: fullscreen takes the desktop's own resolution; the mode only applies to the window
+	// vid_nativefs: fullscreen takes the desktop's own resolution and the display mode is never touched
 	if ( fullscreen && vid_nativefs->value )
 	{
 		DEVMODE ddm;
 
 		memset( &ddm, 0, sizeof( ddm ) );
 		ddm.dmSize = sizeof( ddm );
-		if ( EnumDisplaySettings( NULL, ENUM_REGISTRY_SETTINGS, &ddm ) && ddm.dmPelsWidth && ddm.dmPelsHeight )
+		if ( EnumDisplaySettings( NULL, ENUM_CURRENT_SETTINGS, &ddm ) && ddm.dmPelsWidth && ddm.dmPelsHeight )
 		{
 			width = ddm.dmPelsWidth;
 			height = ddm.dmPelsHeight;
-			R_Printf ( PRINT_ALL, "...native fullscreen %d %d\n", width, height );
 		}
+		else
+		{
+			width = GetSystemMetrics( SM_CXSCREEN );
+			height = GetSystemMetrics( SM_CYSCREEN );
+		}
+		R_Printf ( PRINT_ALL, "...desktop fullscreen %d %d\n", width, height );
+
+		*pwidth = width;
+		*pheight = height;
+		gl_state.fullscreen = true;
+		if ( !VID_CreateWindow( width, height, true ) )
+			return rserr_invalid_mode;
+		return rserr_ok;
 	}
 
 	// vid_borderless: no display mode change; a borderless window the size of the desktop. The render size is
@@ -218,7 +231,7 @@ static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean 
 
 		memset( &bdm, 0, sizeof( bdm ) );
 		bdm.dmSize = sizeof( bdm );
-		if ( EnumDisplaySettings( NULL, ENUM_REGISTRY_SETTINGS, &bdm ) && bdm.dmPelsWidth && bdm.dmPelsHeight )
+		if ( EnumDisplaySettings( NULL, ENUM_CURRENT_SETTINGS, &bdm ) && bdm.dmPelsWidth && bdm.dmPelsHeight )
 		{
 			width = bdm.dmPelsWidth;
 			height = bdm.dmPelsHeight;
@@ -273,6 +286,7 @@ static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean 
 		R_Printf ( PRINT_ALL, "...calling CDS: " );
 		if ( ChangeDisplaySettings( &dm, CDS_FULLSCREEN ) == DISP_CHANGE_SUCCESSFUL )
 		{
+			s_modeChanged = true;
 			*pwidth = width;
 			*pheight = height;
 
@@ -315,6 +329,7 @@ static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean 
 				R_Printf ( PRINT_ALL, "...setting windowed mode\n" );
 
 				ChangeDisplaySettings( 0, 0 );
+				s_modeChanged = false;
 
 				*pwidth = width;
 				*pheight = height;
@@ -421,11 +436,12 @@ void GLimp_Shutdown( void )
 
 	UnregisterClass (WINDOW_CLASS_NAME, glw_state.hInstance);
 
-	if ( gl_state.fullscreen )
+	if ( s_modeChanged )
 	{
 		ChangeDisplaySettings( 0, 0 );
-		gl_state.fullscreen = false;
+		s_modeChanged = false;
 	}
+	gl_state.fullscreen = false;
 }
 
 
@@ -835,15 +851,20 @@ void GLimp_EndFrame (void)
 */
 void GLimp_AppActivate( qboolean active )
 {
+	if ( !glw_state.hWnd )
+		return;
+
 	if ( active )
 	{
-		SetForegroundWindow( glw_state.hWnd );
-		if ( !s_borderless || IsIconic( glw_state.hWnd ) )
+		if ( IsIconic( glw_state.hWnd ) )
 			ShowWindow( glw_state.hWnd, SW_RESTORE );
+		SetForegroundWindow( glw_state.hWnd );
+		if ( vid_fullscreen->value && !s_borderless )
+			SetWindowPos( glw_state.hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE );
 	}
 	else
 	{
-		// exclusive fullscreen minimises itself; a borderless window just stays where it is
+		// a fullscreen window minimises itself; a borderless one just stays where it is
 		if ( vid_fullscreen->value && !s_borderless )
 			ShowWindow( glw_state.hWnd, SW_MINIMIZE );
 	}
