@@ -4885,7 +4885,7 @@ void RM_GltfColourCheck (const rmodel_t *rm, const char *name)
 		if (own && (mat->image_ofs >= 0 || !white) && !said_note)
 		{
 			said_note = 1;
-			RM_Diag (RMD_NOTE, label, 0, "material '%s': its glTF base colour is drawn in the 1999 colour path (sRGB values as display values, brightened like a skin by gamma and gl_intensity, 1999 lighting): see the guide, Models, Colour",
+			RM_Diag (RMD_NOTE, label, 0, "material '%s': its glTF base colour is drawn in the 1999 colour path (sRGB values as display values, brightened like a skin by gamma and intensity, 1999 lighting): see the guide, Models, Colour",
 				mat->name[0] ? mat->name : "(unnamed)");
 		}
 	}

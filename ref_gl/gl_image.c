@@ -1602,7 +1602,7 @@ static byte *GL_FindReplacement (char *name, int len, int *w, int *h, int *logw,
 				}
 			if (alpha != oalpha)
 				R_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
-					alt, alpha ? "has" : "has no", name, oalpha ? "has" : "has none");
+					alt, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
 		}
 
 		*logw = have_orig ? ow : *w;
@@ -1695,7 +1695,7 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 				}
 			if (alpha != oalpha)
 				R_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
-					alt, alpha ? "has" : "has no", name, oalpha ? "has" : "has none");
+					alt, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
 		}
 
 		gl_upload_hires = 1;
