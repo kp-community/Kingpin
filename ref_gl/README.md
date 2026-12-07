@@ -8,7 +8,10 @@ written to match the original game's behaviour.
 - **Extras with a newer engine:** an engine that knows the extended interface (`GetRefAPIEx`, `ref_gl/ref_ex.h`)
   enables more (scaled 2D, an animation layer, coloured console text, structured logging).
 - Modern features, all optional: glTF and MD3 model replacements, map overlays, hi-res and PNG/JPEG textures, texture clarity,
-  per-pixel world lighting, bloom. The defaults keep the look of the original renderer (see `manual/user-guide.md`).
+  per-pixel world lighting, bloom. The defaults keep the look of the original renderer, except that images are uploaded at
+  their own size as with the 1.2 community patch (`gl_pow2 1` restores the original rescaling; see `manual/user-guide.md`).
+- **Problem reports:** a crash, a fatal error or an unexpected exit leaves a report folder (`report.txt`, a minidump) on the
+  player's computer, and `r_bugreport` makes one on demand. Nothing is sent anywhere.
 
 ## Build
 

@@ -674,8 +674,8 @@ An overlay may hold only drip emitters.
 For a requested `X.tga` or `X.pcx`, the renderer first looks for `X.png`, then `X.jpg`, in the same folder.
 
 - The replacement reports the original's size to the game, so texture coordinates and HUD layout stay aligned. With
-  `gl_pow2 0` (OpenGL 2.0 or later) it is uploaded at its own size; at the default `gl_pow2 1` it is rescaled to a
-  power of two first, as every image is. Either way it is not limited by `gl_maxtexsize` (see [Sizes](#sizes)).
+  the default `gl_pow2 0` it is uploaded at its own size; with `gl_pow2 1` it is rescaled to a power of two first, as
+  every image is. Either way it is not limited by `gl_maxtexsize` (see [Sizes](#sizes)).
 - A JPEG never replaces an original that has alpha.
 - It follows the game-directory rule.
 - With `developer 1` the console reports each replacement, and warns when the replacement's alpha differs from the
@@ -696,7 +696,7 @@ for images loaded afterwards (`vid_restart`).
 | Upload cap for replacements, hires/ and most images | the driver's maximum texture size, but at most 4096 |
 | The game's own 2D pictures (at their original names) | rescaled to a power of two and capped at 256, as the game did |
 | `gl_maxtexsize` (default `256`, as in the original game; archived) | limits mipmapped images loaded from TGA / PCX originals, keeping the aspect ratio; it does not apply to PNG / JPEG replacements or hires/ images. A player can raise it (up to 4096) to load large originals at more of their size |
-| `gl_pow2` (default `1`, archived) | `1` rescales every image to a power of two, as the original renderer did; with `0`, images are uploaded at their own size on OpenGL 2.0 or later (`vid_restart`) |
+| `gl_pow2` (default `0`, archived) | `0`: images are uploaded at their own size (the game's own 2D pictures excepted, above); `1` rescales every image to a power of two, as the original renderer did (`vid_restart`) |
 | `gl_picmip` (default `0`) | halves mipmapped images this many times |
 | `texture max size` in the image's `.props` | 16 to 16384: that image's own cap |
 

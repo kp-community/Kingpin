@@ -11,12 +11,13 @@ driver needs, every setting it adds, how to turn the modern features on, and whe
 
 1. Find your Kingpin folder: the one that holds `kingpin.exe`.
 2. Back up the game's own renderer: rename `ref_gl.dll` to `ref_gl.dll.orig`.
-3. Copy the new `ref_gl.dll` into that folder, next to `kingpin.exe`.
+3. Copy the new `ref_gl.dll` and `ref_gl.pdb` into that folder, next to `kingpin.exe`. The `.pdb` file is optional, but
+   with it a problem report names the renderer's functions (see Reporting a problem).
 4. Start the game as usual. The renderer is chosen by `vid_ref`, whose default is `gl`, so nothing else needs to change.
 
 ### Uninstall
 
-1. Delete (or rename) our `ref_gl.dll`.
+1. Delete (or rename) our `ref_gl.dll` and `ref_gl.pdb`.
 2. Rename `ref_gl.dll.orig` back to `ref_gl.dll`.
 
 ## Requirements
@@ -60,8 +61,9 @@ The renderer also checks for `GL_ARB_vertex_array_object`, `GL_ARB_draw_elements
 `GL_ARB_instanced_arrays` (or the OpenGL version that includes them) and reports them, but the picture does not depend
 on them.
 
-Images can be uploaded at their own size (not rescaled to a power of two) because OpenGL 2.x supports that; see
-`gl_pow2`. Replacement images are uploaded up to the driver's maximum texture size, but never above 4096 pixels on a side.
+Images are uploaded at their own size (not rescaled to a power of two), which OpenGL 2.x supports; `gl_pow2 1`
+rescales them as the original renderer did. Replacement images are uploaded up to the driver's maximum texture size,
+but never above 4096 pixels on a side.
 
 ## Community wsock32.dll patch
 
@@ -111,7 +113,7 @@ the renderer restart the video system by itself at the next frame.
 | `gl_texturemode` | `GL_LINEAR_MIPMAP_NEAREST` | saved | Texture filtering. One of `GL_NEAREST`, `GL_LINEAR`, `GL_NEAREST_MIPMAP_NEAREST`, `GL_LINEAR_MIPMAP_NEAREST`, `GL_NEAREST_MIPMAP_LINEAR`, `GL_LINEAR_MIPMAP_LINEAR`. Applies at once. |
 | `gl_anisotropy` | `16` | saved | Anisotropic filtering level for world and model textures. 1 = off; higher values (a value above what the driver allows is lowered to that maximum) keep textures sharp at grazing angles. Applies at once. |
 | `r_hires` | `1` | saved | 1 = use images from the `hires/` folder when they exist; 0 = skip it. **vid_restart** |
-| `gl_pow2` | `1` | saved | 0 = upload replacement and hi-res images at their own size. 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
+| `gl_pow2` | `0` | saved | 0 = upload images at their own size, as the 1.2 community patch does (the game's own 2D pictures are still rescaled to a power of two, as in the original). 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
 | `gl_maxtexsize` | `256` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. 256 is what the original game used. Larger values (512 up to 4096) let large original textures load at more of their own size. PNG/JPEG replacements and `hires/` images are not limited by it. **vid_restart** |
 | `gl_picmip` | `0` | no | Halve texture sizes this many times (saves memory, looks blurrier). |
 | `gl_round_down` | `0` | no | When an image must be rescaled to a power of two, round its size down (1) or up (0). The original game used 1; this default matches the 1.2 community patch. |
@@ -272,6 +274,8 @@ bloom and some replacement-model images are not available (see What is optional)
 | Command | What it does |
 |---|---|
 | `screenshot` | Save a screenshot (see Logs and troubleshooting). |
+| `r_bugreport` | Write a problem report folder now, with an optional note (see Reporting a problem). |
+| `r_crashtest` | End the game on purpose to check that problem reports work (see Reporting a problem). |
 | `gl_strings` | Print the driver's vendor, renderer, version and extension list. |
 | `imagelist` | List the loaded textures. |
 | `modellist` | List the loaded models. |
@@ -285,14 +289,14 @@ bloom and some replacement-model images are not available (see What is optional)
 
 The defaults give the look of the original renderer: every option that changes the picture or the window starts off.
 Features that only act on content files you add (PNG/JPEG and hi-res textures, glTF and MD3 models, `.props` files, map
-overlays) stay on, because without those files they do nothing.
+overlays) stay on, because without those files they do nothing. Images are also uploaded at their own size by default
+(`gl_pow2 0`), as with the 1.2 community patch; `gl_pow2 1` gives the original rescaling.
 
 To use a modern feature, set its cvar, for example in the console or in `autoexec.cfg` in the game's `main` folder:
 
 | To get | Set |
 |---|---|
 | Per-pixel world lighting | `r_worldshader 1` |
-| Images at their own size instead of powers of two | `gl_pow2 0`, then `vid_restart` |
 | Large original textures above 256 pixels | `gl_maxtexsize 4096` (or 512, 1024, 2048), then `vid_restart` |
 | Less of the view weapon cut off close to the eye | `r_gunnear 1` (any value from 0.1 to 4) |
 | Sharper textures at a distance | `gl_anisotropy 16` (or the highest value your card supports) |
@@ -302,7 +306,9 @@ To use a modern feature, set its cvar, for example in the console or in `autoexe
 
 **A config saved by an older version keeps its values.** Kingpin saves most of these settings in `main/config.cfg`. If
 an older version of this renderer saved, for example, `gl_anisotropy 16`, `r_gunnear 1` or
-`gl_maxtexsize 4096` there (older versions used those last two as defaults), those values stay in force. To go
+`gl_maxtexsize 4096` there (older versions used those last two as defaults), those values stay in force. In the same
+way a config saved by a version before 1.2.0 holds `gl_pow2 1` (the default then); `set gl_pow2 0` and `vid_restart`
+give images at their own size. To go
 back to the original look in that case, paste this into the console:
 
 ```
@@ -354,7 +360,7 @@ renderer; the folder stays on your computer until you delete it.
 `r_crashtest null|driver|stack|exit|kill|error` ends the game on purpose in each of the ways above, to check that
 reports work on your computer.
 
-The renderer's version line at startup (`ref_gl: kp-refgl 1.1.2 (abcdef123456, ...)`) names the exact build; the
+The renderer's version line at startup (`ref_gl: kp-refgl 1.2.0 (abcdef123456, ...)`) names the exact build; the
 `ref_gl.pdb` file beside `ref_gl.dll` is what lets the report name functions. Keep it with the DLL.
 
 ### Logs

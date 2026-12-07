@@ -1342,7 +1342,7 @@ static const struct
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
 	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		CVAR_ARCHIVE },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
-	{ &gl_pow2,						"gl_pow2",					"1",		CVAR_ARCHIVE },	// 1: every image rescaled to a power of two (vid_restart)
+	{ &gl_pow2,						"gl_pow2",					"0",		CVAR_ARCHIVE },	// 0: images at their own size (GL 2.0); 1: every image rescaled to a power of two (vid_restart)
 
 	// Kingpin: burn_pickcolor swatch
 	{ &burn_enabled,				"burn_enabled",				"0",		0 },
