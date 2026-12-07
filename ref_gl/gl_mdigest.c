@@ -330,7 +330,7 @@ static void Mdl_Digest_f (void)
 	fseek (f, 0, SEEK_END);
 	flen = ftell (f);
 	fseek (f, 0, SEEK_SET);
-	text = (char *)malloc (flen + 1);
+	text = flen < 0 ? NULL : (char *)malloc (flen + 1);
 	if (!text || (long)fread (text, 1, flen, f) != flen)
 	{
 		fclose (f);
@@ -345,7 +345,7 @@ static void Mdl_Digest_f (void)
 	for (s = text; *s; s++)
 		if (*s == '\n')
 			count++;
-	names = (char **)malloc (count * sizeof(char *));
+	names = (char **)R_Malloc (count * sizeof(char *), "Mdl_Digest_f");
 	for (s = text; *s; )
 	{
 		e = s;

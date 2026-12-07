@@ -592,7 +592,7 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	if (height)
 		*height = rows;
 
-	pixels = malloc (columns * rows * 4);
+	pixels = R_Malloc (columns * rows * 4, "LoadTGA");
 	*pic = pixels;
 
 	src += header.id_length;		// image id field

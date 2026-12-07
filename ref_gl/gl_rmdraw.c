@@ -365,9 +365,7 @@ static const float *RM_ShellNormalsU6 (const rmodel_t *rm, int frame)
 	{
 		free (rm_shellnormals);
 		rm_shellcap = rm->num_verts < 4096 ? 4096 : rm->num_verts;
-		rm_shellnormals = (float *)malloc ((size_t)rm_shellcap * 3 * sizeof(float));
-		if (!rm_shellnormals)
-			ri.Sys_Error (ERR_FATAL, "RM_ShellNormalsU6: out of memory");
+		rm_shellnormals = (float *)R_Malloc ((size_t)rm_shellcap * 3 * sizeof(float), "RM_ShellNormalsU6");
 	}
 	for (rv = 0; rv < rm->num_verts; rv++)
 	{

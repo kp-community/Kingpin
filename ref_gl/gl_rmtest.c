@@ -83,9 +83,9 @@ static void Lk (unsigned w, int kind)
 	if (tlen == tcap)
 	{
 		tcap = tcap ? tcap * 2 : 1 << 16;
-		tlog = (unsigned *)realloc (tlog, tcap * sizeof(unsigned));
-		tkind = (unsigned char *)realloc (tkind, tcap);
-		tseg = (unsigned char *)realloc (tseg, tcap);
+		tlog = (unsigned *)R_Realloc (tlog, tcap * sizeof(unsigned), "Lk");
+		tkind = (unsigned char *)R_Realloc (tkind, tcap, "Lk");
+		tseg = (unsigned char *)R_Realloc (tseg, tcap, "Lk");
 	}
 	tlog[tlen] = w;
 	tkind[tlen] = (unsigned char)kind;
@@ -214,7 +214,7 @@ static void APIENTRY w_Vertex3f (GLfloat x, GLfloat y, GLfloat z)
 	if (imm_n == imm_cap)
 	{
 		imm_cap = imm_cap ? imm_cap * 2 : 4096;
-		imm = (rvert_t *)realloc (imm, imm_cap * sizeof(rvert_t));
+		imm = (rvert_t *)R_Realloc (imm, imm_cap * sizeof(rvert_t), "w_Vertex3f");
 	}
 	v = &imm[imm_n++];
 	v->xyz[0] = x; v->xyz[1] = y; v->xyz[2] = z;
@@ -274,7 +274,7 @@ static void APIENTRY w_DrawElements (GLenum mode, GLsizei count, GLenum type, co
 	if (count > cap)
 	{
 		cap = count + 1024;
-		v = (rvert_t *)realloc (v, cap * sizeof(rvert_t));
+		v = (rvert_t *)R_Realloc (v, cap * sizeof(rvert_t), "w_DrawElements");
 	}
 	for (k = 0; k < count; k++)
 	{
@@ -872,7 +872,13 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		return;
 	}
 	fseek (f, 0, SEEK_END); flen = ftell (f); fseek (f, 0, SEEK_SET);
-	text = (char *)malloc (flen + 1);
+	if (flen < 0)
+	{
+		fclose (f);
+		ri.Con_Printf (PRINT_ALL, "r_modeltest: can't read %s\n", listfile);
+		return;
+	}
+	text = (char *)R_Malloc (flen + 1, "Test_f");
 	fread (text, 1, flen, f);
 	fclose (f);
 	text[flen] = 0;
@@ -885,8 +891,8 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		return;
 	}
 	mh = ((ncfg + PX_COLS - 1) / PX_COLS) * PX_H;
-	mosaic = (byte *)calloc (1, mw * mh * 3);
-	tile = (byte *)malloc (PX_W * PX_H * 3);
+	mosaic = (byte *)R_Calloc (1, mw * mh * 3, "Px_f");
+	tile = (byte *)R_Malloc (PX_W * PX_H * 3, "Px_f");
 
 	PxMakeSkins ();
 	memset (testdl, 0, sizeof(testdl));
@@ -1160,7 +1166,13 @@ static void Test_f (void)
 		return;
 	}
 	fseek (f, 0, SEEK_END); flen = ftell (f); fseek (f, 0, SEEK_SET);
-	text = (char *)malloc (flen + 1);
+	if (flen < 0)
+	{
+		fclose (f);
+		ri.Con_Printf (PRINT_ALL, "r_modeltest: can't read %s\n", ri.Cmd_Argv (1));
+		return;
+	}
+	text = (char *)R_Malloc (flen + 1, "Test_f");
 	fread (text, 1, flen, f);
 	fclose (f);
 	text[flen] = 0;
@@ -1295,8 +1307,8 @@ static void Test_f (void)
 						unsigned char	*ka;
 
 						n1 = RunOne (&cfgs[k], &tm, rm->num_frames, testdl);
-						a = (unsigned *)malloc ((n1 + 1) * sizeof(unsigned));
-						ka = (unsigned char *)malloc (n1 + 1);
+						a = (unsigned *)R_Malloc ((n1 + 1) * sizeof(unsigned), "Test_f");
+						ka = (unsigned char *)R_Malloc (n1 + 1, "Test_f");
 						memcpy (a, tlog, n1 * sizeof(unsigned));
 						memcpy (ka, tkind, n1);
 						n2 = RunOne (&cfgs[k], &tg, rm->num_frames, testdl);
@@ -1540,8 +1552,8 @@ static void PtModel (const char *name, ptile_t *tiles, int ntiles, int size, flo
 		ri.Con_Printf (PRINT_ALL, "r_pbrtest: %s: not loaded or no tiles\n", name);
 		return;
 	}
-	tile = (byte *)malloc ((size_t)size * size * 3);
-	mosaic = (byte *)malloc ((size_t)size * size * 3 * ntiles);
+	tile = (byte *)R_Malloc ((size_t)size * size * 3, "PtModel");
+	mosaic = (byte *)R_Malloc ((size_t)size * size * 3 * ntiles, "PtModel");
 	for (t = 0; t < ntiles; t++)
 	{
 		PtTile (mod, &tiles[t], size, dist, fov, tile);
