@@ -282,7 +282,6 @@ extern  cvar_t  *gl_lockpvs;
 extern	cvar_t	*vid_fullscreen;
 extern	cvar_t	*vid_size;
 extern	cvar_t	*vid_nativefs;
-extern	cvar_t	*vid_borderless;
 extern	cvar_t	*vid_gamma;
 
 extern	cvar_t		*intensity;

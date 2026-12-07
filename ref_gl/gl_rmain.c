@@ -149,7 +149,6 @@ cvar_t	*gl_3dlabs_broken;
 cvar_t	*vid_fullscreen;
 cvar_t	*vid_size;		// engine-owned: "WxH" overrides gl_mode
 cvar_t	*vid_nativefs;	// engine-owned: fullscreen at the desktop resolution, resizable window
-cvar_t	*vid_borderless;	// engine-owned: fullscreen as a borderless desktop-sized window (no mode switch, alt-tab works)
 cvar_t	*vid_gamma;
 cvar_t	*vid_ref;
 
@@ -1354,7 +1353,6 @@ static const struct
 	{ &vid_fullscreen,				"vid_fullscreen",			"0",		CVAR_ARCHIVE },
 	{ &vid_size,					"vid_size",					"",			CVAR_ARCHIVE },
 	{ &vid_nativefs,				"vid_nativefs",				"0",		CVAR_ARCHIVE },
-	{ &vid_borderless,				"vid_borderless",			"0",		CVAR_ARCHIVE },
 	{ &vid_gamma,					"vid_gamma",				"1.0",		CVAR_ARCHIVE },
 	{ &vid_ref,						"vid_ref",					"gl",		CVAR_ARCHIVE },
 };
@@ -1402,7 +1400,6 @@ qboolean R_SetMode (void)
 	gl_mode->modified = false;
 	vid_size->modified = false;
 	vid_nativefs->modified = false;
-	vid_borderless->modified = false;
 	gl_multisample->modified = false;
 
 	if ( ( err = GLimp_SetMode( &vid.width, &vid.height, gl_mode->value, fullscreen ) ) == rserr_ok )
@@ -1816,8 +1813,7 @@ void R_BeginFrame (float camera_separation)
 	/*
 	** change modes if necessary
 	*/
-	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified
-		|| vid_borderless->modified || gl_multisample->modified )
+	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified || gl_multisample->modified )
 	{	// FIXME: only restart if CDS is required
 		cvar_t	*vidref;
 

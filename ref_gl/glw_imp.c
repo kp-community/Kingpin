@@ -40,7 +40,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static qboolean GLimp_SwitchFullscreen( int width, int height );
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
-static qboolean s_borderless;	// the window is a vid_borderless fullscreen window
 qboolean GLimp_InitGL (void);
 
 glwstate_t glw_state;
@@ -82,8 +81,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 
 	if ( fullscreen )
 	{
-		// a borderless fullscreen window is not topmost; every other fullscreen window is
-		exStyle = vid_borderless->value ? 0 : WS_EX_TOPMOST;
+		exStyle = WS_EX_TOPMOST;
 		style = WS_POPUP | WS_VISIBLE;
 	}
 	else
@@ -217,36 +215,6 @@ static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean 
 		*pwidth = width;
 		*pheight = height;
 		gl_state.fullscreen = true;
-		if ( !VID_CreateWindow( width, height, true ) )
-			return rserr_invalid_mode;
-		return rserr_ok;
-	}
-
-	// vid_borderless: no display mode change; a borderless window the size of the desktop. The render size is
-	// always the desktop size here (vid_size and the mode only apply to windowed mode).
-	s_borderless = false;
-	if ( fullscreen && vid_borderless->value )
-	{
-		DEVMODE bdm;
-
-		memset( &bdm, 0, sizeof( bdm ) );
-		bdm.dmSize = sizeof( bdm );
-		if ( EnumDisplaySettings( NULL, ENUM_CURRENT_SETTINGS, &bdm ) && bdm.dmPelsWidth && bdm.dmPelsHeight )
-		{
-			width = bdm.dmPelsWidth;
-			height = bdm.dmPelsHeight;
-		}
-		else
-		{
-			width = GetSystemMetrics( SM_CXSCREEN );
-			height = GetSystemMetrics( SM_CYSCREEN );
-		}
-		R_Printf ( PRINT_ALL, "...borderless fullscreen %d %d\n", width, height );
-
-		*pwidth = width;
-		*pheight = height;
-		gl_state.fullscreen = true;
-		s_borderless = true;
 		if ( !VID_CreateWindow( width, height, true ) )
 			return rserr_invalid_mode;
 		return rserr_ok;
@@ -859,13 +827,13 @@ void GLimp_AppActivate( qboolean active )
 		if ( IsIconic( glw_state.hWnd ) )
 			ShowWindow( glw_state.hWnd, SW_RESTORE );
 		SetForegroundWindow( glw_state.hWnd );
-		if ( vid_fullscreen->value && !s_borderless )
+		if ( vid_fullscreen->value )
 			SetWindowPos( glw_state.hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE );
 	}
 	else
 	{
-		// a fullscreen window minimises itself; a borderless one just stays where it is
-		if ( vid_fullscreen->value && !s_borderless )
+		// a fullscreen window minimises itself
+		if ( vid_fullscreen->value )
 			ShowWindow( glw_state.hWnd, SW_MINIMIZE );
 	}
 }
