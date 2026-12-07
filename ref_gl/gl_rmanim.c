@@ -29,6 +29,7 @@ See the GNU General Public License for more details.
 #define ANIM_MAX_TEXT		65536
 #define ANIM_MAX_TOKENS		64
 #define ANIM_MAX_USE_DEPTH	4
+#define ANIM_MIN_PERIOD		0.001f		// a free state's period, seconds: event times are stepped by it
 
 typedef struct
 {
@@ -735,6 +736,8 @@ static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label,
 				{
 					if (k + 1 >= ntok || !Anim_Seconds (tok[k + 1], 60, &s->period) || s->period <= 0)
 						return Anim_Fail (P, label, lineno, "state '%s': free needs seconds above 0", tok[1]);
+					if (s->period < ANIM_MIN_PERIOD)
+						return Anim_Fail (P, label, lineno, "state '%s': free period %s is below the minimum of %g seconds", tok[1], tok[k + 1], (double)ANIM_MIN_PERIOD);
 					s->flags |= RANIM_FREE;
 					k++;
 				}
