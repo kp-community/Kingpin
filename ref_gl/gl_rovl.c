@@ -886,7 +886,7 @@ static int OVL_LoadLightmap (const char *path)
 		return OVL_Refuse ("lightmap %s is %d x %d (at most %d x %d)", path, w, h, OVL_LM_MAXDIM, OVL_LM_MAXDIM), -1;
 	}
 	f = &ovl.lm[ovl.nlm];
-	f->rgb = (byte *)malloc ((size_t)w * h * 3);
+	f->rgb = (byte *)R_Malloc ((size_t)w * h * 3, "OVL_LoadLightmap");
 	for (i = 0; i < w * h * 3; i++)
 	{
 		const float	*c = px + i / 3 * 3;
@@ -899,7 +899,7 @@ static int OVL_LoadLightmap (const char *path)
 		{
 			int		e;
 
-			frexp (mx, &e);
+			(void)frexp (mx, &e);
 			half = 0.5f * (float)ldexp (1.0, e - 8);
 			v -= half;
 		}
@@ -1018,7 +1018,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const byte *b
 					if (ovl.nhide == *hidecap)
 					{
 						*hidecap = *hidecap ? *hidecap * 2 : 1024;
-						ovl.hide = (int *)realloc (ovl.hide, *hidecap * sizeof(int));
+						ovl.hide = (int *)R_Realloc (ovl.hide, *hidecap * sizeof(int), "OVL_PieceKeys");
 					}
 					ovl.hide[ovl.nhide++] = id;
 				}
@@ -1119,7 +1119,7 @@ static int OVL_Materials (void)
 	cgltf_size	i;
 
 	ovl.nmats = (int)d->materials_count;
-	ovl.mats = (ovl_mat_t *)calloc (d->materials_count + 1, sizeof(ovl_mat_t));
+	ovl.mats = (ovl_mat_t *)R_Calloc (d->materials_count + 1, sizeof(ovl_mat_t), "OVL_Materials");
 	for (i = 0; i < d->materials_count; i++)
 	{
 		const cgltf_material	*m = &d->materials[i];
@@ -1515,7 +1515,7 @@ static void OVL_AddTri (const float *p[3], const float *st[3], const float *lm[3
 	if (ovl.ntris == *cap)
 	{
 		*cap = *cap ? *cap * 2 : 4096;
-		ovl.tris = (ovl_tri_t *)realloc (ovl.tris, (size_t)*cap * sizeof(ovl_tri_t));
+		ovl.tris = (ovl_tri_t *)R_Realloc (ovl.tris, (size_t)*cap * sizeof(ovl_tri_t), "OVL_AddTri");
 	}
 	t = &ovl.tris[ovl.ntris++];
 	for (v = 0; v < 3; v++)
@@ -1763,7 +1763,7 @@ static int OVL_Pieces (const byte *bsp)
 		return OVL_Refuse ("no mesh nodes (and no drip emitters)");
 	if (!ovl.npieces)
 		return 1;			// an overlay of drip emitters only
-	ovl.pieces = (ovl_piece_t *)calloc (ovl.npieces, sizeof(ovl_piece_t));
+	ovl.pieces = (ovl_piece_t *)R_Calloc (ovl.npieces, sizeof(ovl_piece_t), "OVL_Pieces");
 	ovl.npieces = 0;
 	for (ni = 0; ni < d->nodes_count; ni++)
 	{
@@ -2331,7 +2331,7 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 	}
 
 	// the union of the hide lists
-	ovl.hideset = (int *)malloc ((ovl.nhide + 1) * sizeof(int));
+	ovl.hideset = (int *)R_Malloc ((ovl.nhide + 1) * sizeof(int), "OVL_Begin");
 	memcpy (ovl.hideset, ovl.hide, ovl.nhide * sizeof(int));
 	qsort (ovl.hideset, ovl.nhide, sizeof(int), OVL_IntCmp);
 	for (i = 0; i < ovl.nhide; i++)
@@ -2356,7 +2356,7 @@ static void OVL_Lights (void)
 			n++;
 	if (!n)
 		return;
-	ovl.wl = (ovl_wlight_t *)calloc (n, sizeof(ovl_wlight_t));
+	ovl.wl = (ovl_wlight_t *)R_Calloc (n, sizeof(ovl_wlight_t), "OVL_Lights");
 	for (i = 0; i < ovl.data->nodes_count; i++)
 	{
 		const cgltf_node	*nd = &ovl.data->nodes[i];
@@ -2478,7 +2478,7 @@ static int OVL_RMap (int img, float scale, const char *mname, const char *what)
 	{
 		// the flat map (4 x 4 of (128, 128, 255)) of a material in the pass for its detail only: n = n_bar, D = 0 exactly
 		w = h = 4;
-		px = (byte *)malloc (w * h * 4);
+		px = (byte *)R_Malloc (w * h * 4, "OVL_RMap");
 		for (i = 0; i < w * h; i++)
 		{
 			px[i * 4] = px[i * 4 + 1] = 128;
@@ -2561,7 +2561,7 @@ upload:
 			sum[k] += (double)((float)(px[i * 4 + k] / 255.0f) * 2.0f - 1.0f);
 		px[i * 4 + 3] = 255;
 	}
-	ovl.rmaps = (ovl_rmap_t *)realloc (ovl.rmaps, (ovl.nrmaps + 1) * sizeof(ovl_rmap_t));
+	ovl.rmaps = (ovl_rmap_t *)R_Realloc (ovl.rmaps, (ovl.nrmaps + 1) * sizeof(ovl_rmap_t), "OVL_RMap");
 	rm = &ovl.rmaps[ovl.nrmaps];
 	memset (rm, 0, sizeof(*rm));
 	rm->img = img;
@@ -2655,7 +2655,7 @@ static int OVL_DetailColour (int img, const char *mname)
 			return -1;
 		}
 	}
-	ovl.dcols = (ovl_dcol_t *)realloc (ovl.dcols, (ovl.ndcols + 1) * sizeof(ovl_dcol_t));
+	ovl.dcols = (ovl_dcol_t *)R_Realloc (ovl.dcols, (ovl.ndcols + 1) * sizeof(ovl_dcol_t), "OVL_DetailColour");
 	dc = &ovl.dcols[ovl.ndcols];
 	memset (dc, 0, sizeof(*dc));
 	dc->img = img;
@@ -2688,7 +2688,7 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 	if (ovl.nrefs == ovl.refcap)
 	{
 		ovl.refcap = ovl.refcap ? ovl.refcap * 2 : 64;
-		ovl.refs = (ovl_matref_t *)realloc (ovl.refs, ovl.refcap * sizeof(ovl_matref_t));
+		ovl.refs = (ovl_matref_t *)R_Realloc (ovl.refs, ovl.refcap * sizeof(ovl_matref_t), "OVL_MatRef");
 	}
 	r = &ovl.refs[ovl.nrefs];
 	memset (r, 0, sizeof(*r));
@@ -2745,7 +2745,7 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 			if (!im)
 			{
 				w = h = 4;
-				px = (byte *)malloc (w * h * 4);
+				px = (byte *)R_Malloc (w * h * 4, "OVL_MatRef");
 				memset (px, 255, w * h * 4);
 				Com_sprintf (name, sizeof(name), "%s#c%d", ovl.file, mat);
 			}
@@ -3246,17 +3246,17 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 	}
 
 	// polygons: copies of hidden faces, else single triangles
-	idx = (int *)malloc (ovl.ntris * sizeof(int));
+	idx = (int *)R_Malloc (ovl.ntris * sizeof(int), "OVL_BuildSurfaces");
 	for (i = j = 0; i < ovl.ntris; i++)
 		if (!ovl.tris[i].degenerate)
 			idx[j++] = i;
 	qsort (idx, j, sizeof(int), OVL_TriCmp);
-	polys = (ovl_poly_t *)calloc (j, sizeof(ovl_poly_t));
-	dv = (float *)malloc ((size_t)j * 3 * 7 * sizeof(float) + 64 * 7 * sizeof(float));
+	polys = (ovl_poly_t *)R_Calloc (j, sizeof(ovl_poly_t), "OVL_BuildSurfaces");
+	dv = (float *)R_Malloc ((size_t)j * 3 * 7 * sizeof(float) + 64 * 7 * sizeof(float), "OVL_BuildSurfaces");
 	for (i = 0; i < ovl.nmats; i++)
 		if (ovl.mats[i].relief)
 		{
-			dfr = (float *)calloc ((size_t)j * 3 * 7 + 64 * 7, sizeof(float));
+			dfr = (float *)R_Calloc ((size_t)j * 3 * 7 + 64 * 7, sizeof(float), "OVL_BuildSurfaces");
 			break;
 		}
 	for (i = 0; i < j; )
@@ -3322,15 +3322,15 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 	wcap = ovl.nmats * ovl.npieces * 2 + 2;
 	if (wcap > 2 * ovl.ntris + 2)
 		wcap = 2 * ovl.ntris + 2;
-	ovl.wmats = (rm_wmat_t *)calloc (wcap, sizeof(rm_wmat_t));
-	ovl.texinfos = (mtexinfo_t *)calloc (npolys, sizeof(mtexinfo_t));
-	ovl.planes = (cplane_t *)calloc (npolys, sizeof(cplane_t));
-	ovl.info = (ovl_sinfo_t *)calloc (npolys, sizeof(ovl_sinfo_t));
+	ovl.wmats = (rm_wmat_t *)R_Calloc (wcap, sizeof(rm_wmat_t), "OVL_BuildSurfaces");
+	ovl.texinfos = (mtexinfo_t *)R_Calloc (npolys, sizeof(mtexinfo_t), "OVL_BuildSurfaces");
+	ovl.planes = (cplane_t *)R_Calloc (npolys, sizeof(cplane_t), "OVL_BuildSurfaces");
+	ovl.info = (ovl_sinfo_t *)R_Calloc (npolys, sizeof(ovl_sinfo_t), "OVL_BuildSurfaces");
 	for (i = 0; i < npolys; i++)
 		polybytes += (int)sizeof(glpoly_t) + (polys[i].nv > 4 ? (polys[i].nv - 4) * VERTEXSIZE * (int)sizeof(float) : 0);
-	ovl.polys = (byte *)calloc (polybytes, 1);
-	ovl.facehost = (int *)malloc (mod->numsurfaces * sizeof(int));
-	ovl.hostnext = (int *)malloc (npolys * sizeof(int));
+	ovl.polys = (byte *)R_Calloc (polybytes, 1, "OVL_BuildSurfaces");
+	ovl.facehost = (int *)R_Malloc (mod->numsurfaces * sizeof(int), "OVL_BuildSurfaces");
+	ovl.hostnext = (int *)R_Malloc (npolys * sizeof(int), "OVL_BuildSurfaces");
 	if (dfr)
 	{
 		// the relief surfaces' vertices (their light indices come in OVL_Finish)
@@ -3339,8 +3339,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		for (i = 0; i < npolys; i++)
 			if (ovl.mats[polys[i].mat].relief && (polys[i].copy || ovl.tris[polys[i].tri].fr[0][6] != 0))
 				nrv += polys[i].nv;
-		ovl.rvert = (byte *)malloc ((size_t)nrv * OVL_RSTRIDE + 1);
-		ovl.rfirst = (int *)malloc ((size_t)npolys * sizeof(int));
+		ovl.rvert = (byte *)R_Malloc ((size_t)nrv * OVL_RSTRIDE + 1, "OVL_BuildSurfaces");
+		ovl.rfirst = (int *)R_Malloc ((size_t)npolys * sizeof(int), "OVL_BuildSurfaces");
 		memset (ovl.rfirst, 255, (size_t)npolys * sizeof(int));
 	}
 	memset (ovl.facehost, 255, mod->numsurfaces * sizeof(int));
@@ -3348,8 +3348,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		if (ovl.mats[i].ripple)
 		{
 			// the tangent frames and light lists of rippled water
-			ovl.wframe = (float *)calloc ((size_t)npolys * 9, sizeof(float));
-			ovl.wlist = (short *)malloc ((size_t)npolys * OVL_WLIGHTS * sizeof(short));
+			ovl.wframe = (float *)R_Calloc ((size_t)npolys * 9, sizeof(float), "OVL_BuildSurfaces");
+			ovl.wlist = (short *)R_Malloc ((size_t)npolys * OVL_WLIGHTS * sizeof(short), "OVL_BuildSurfaces");
 			memset (ovl.wlist, 255, (size_t)npolys * OVL_WLIGHTS * sizeof(short));
 			break;
 		}
@@ -3411,7 +3411,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		s->extents[1] = (short)((tmax - 1) * 16);
 		nsamp += smax * tmax * 3 * pc->nstyles;
 	}
-	ovl.samples = (byte *)malloc ((size_t)nsamp + 1);
+	ovl.samples = (byte *)R_Malloc ((size_t)nsamp + 1, "OVL_BuildSurfaces");
 	nsamp = 0;
 
 	for (i = 0; i < npolys; i++)
@@ -3796,7 +3796,7 @@ void OVL_BuildPages (model_t *mod)
 	for (p = 0; p < ovl.npages; p++)
 	{
 		ovl_page_t	*pg = &ovl.pages[p];
-		byte		*buf = (byte *)calloc ((size_t)pg->w * pg->h, 4);
+		byte		*buf = (byte *)R_Calloc ((size_t)pg->w * pg->h, 4, "OVL_BuildPages");
 
 		for (i = 0; i < ovl.nsurfs; i++)
 			if (ovl.surfs[i].lightmaptexturenum == ovl.firstpage + p)
@@ -3824,13 +3824,13 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	{
 		if (k)
 			return NULL;
-		out = (byte *)malloc (4);
+		out = (byte *)R_Malloc (4, "OVL_SlotImage");
 		out[0] = out[1] = out[2] = out[3] = 255;
 		return out;
 	}
 	if (pg->file[k] < 0)
 		return NULL;
-	out = (byte *)malloc ((size_t)pg->w * pg->h * 4);
+	out = (byte *)R_Malloc ((size_t)pg->w * pg->h * 4, "OVL_SlotImage");
 	for (i = 0; i < pg->w * pg->h; i++)
 	{
 		out[i * 4 + 0] = ovl.lm[pg->file[k]].rgb[i * 3 + 0];
@@ -3863,7 +3863,7 @@ static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const 
 	if (ovl.nleafs == *cap)
 	{
 		*cap = *cap ? *cap * 2 : 8192;
-		ovl.leafs = (int *)realloc (ovl.leafs, *cap * sizeof(int));
+		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_BoxLeafs");
 	}
 	ovl.leafs[ovl.nleafs++] = (int)((mleaf_t *)node - mod->leafs);
 }
@@ -3879,7 +3879,7 @@ static void OVL_AddLeaf (int leaf, int first, int *cap)
 	if (ovl.nleafs == *cap)
 	{
 		*cap = *cap ? *cap * 2 : 8192;
-		ovl.leafs = (int *)realloc (ovl.leafs, *cap * sizeof(int));
+		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_AddLeaf");
 	}
 	ovl.leafs[ovl.nleafs++] = leaf;
 }
@@ -5363,7 +5363,7 @@ void OVL_Finish (model_t *mod)
 	OVL_FreeParse ();
 
 	// the hidden faces: their leaves (the non-solid leaves of model 0 that list them) and their boxes. fleaf: nhideset + 1 offsets, then the leaves
-	hidx = (int *)malloc (mod->numsurfaces * sizeof(int));
+	hidx = (int *)R_Malloc (mod->numsurfaces * sizeof(int), "OVL_Finish");
 	memset (hidx, 255, mod->numsurfaces * sizeof(int));
 	for (i = 0; i < ovl.nhideset; i++)
 		hidx[ovl.hideset[i]] = i;
@@ -5382,7 +5382,7 @@ void OVL_Finish (model_t *mod)
 				nfl++;
 		}
 	}
-	fleaf = (int *)calloc (ovl.nhideset + 1 + nfl + 1, sizeof(int));
+	fleaf = (int *)R_Calloc (ovl.nhideset + 1 + nfl + 1, sizeof(int), "OVL_Finish");
 	for (i = 0; i < mod->numleafs; i++)
 	{
 		mleaf_t	*l = &mod->leafs[i];
@@ -5401,7 +5401,7 @@ void OVL_Finish (model_t *mod)
 	for (i = 0; i < ovl.nhideset; i++)
 		fleaf[i + 1] += fleaf[i];
 	{
-		int		*fill = (int *)malloc ((ovl.nhideset + 1) * sizeof(int));
+		int		*fill = (int *)R_Malloc ((ovl.nhideset + 1) * sizeof(int), "OVL_Finish");
 
 		memcpy (fill, fleaf, (ovl.nhideset + 1) * sizeof(int));
 		for (i = 0; i < mod->numleafs; i++)
@@ -5421,7 +5421,7 @@ void OVL_Finish (model_t *mod)
 		}
 		free (fill);
 	}
-	fbox = (float *)malloc ((ovl.nhideset + 1) * 6 * sizeof(float));
+	fbox = (float *)R_Malloc ((ovl.nhideset + 1) * 6 * sizeof(float), "OVL_Finish");
 	for (i = 0; i < ovl.nhideset; i++)
 	{
 		const msurface_t	*f = &mod->surfaces[ovl.hideset[i]];
@@ -5487,8 +5487,8 @@ void OVL_Finish (model_t *mod)
 	free (hidx);
 	free (fleaf);
 	free (fbox);
-	ovl.leafframe = (int *)calloc (mod->numleafs + 1, sizeof(int));
-	ovl.leafbits = (int *)calloc (mod->numleafs + 1, sizeof(int));
+	ovl.leafframe = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
+	ovl.leafbits = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
 	ovl.usable = RW_WorldShaderReady ();
 	if (ovl.usable && ovl.nwater && !OVL_WaterProgram ())
 		ovl.usable = 0;		// the water's lit translucent pass cannot be drawn: the whole map draws as 1999 (never half an overlay)
@@ -5498,12 +5498,12 @@ void OVL_Finish (model_t *mod)
 		if (ovl.mats[ovl.info[i].mat].emissive)
 			ovl.maxeq++;
 	if (ovl.maxeq)
-		ovl.eq = (int *)malloc ((size_t)ovl.maxeq * sizeof(int));
+		ovl.eq = (int *)R_Malloc ((size_t)ovl.maxeq * sizeof(int), "OVL_Finish");
 	if (ovl.nrelief)
 	{
 		OVL_PickReliefLights (mod);
-		ovl.rq = (int *)malloc ((size_t)ovl.nsurfs * sizeof(int));
-		ovl.rkeys = (ovl_rkey_t *)malloc ((size_t)ovl.nsurfs * sizeof(ovl_rkey_t));
+		ovl.rq = (int *)R_Malloc ((size_t)ovl.nsurfs * sizeof(int), "OVL_Finish");
+		ovl.rkeys = (ovl_rkey_t *)R_Malloc ((size_t)ovl.nsurfs * sizeof(ovl_rkey_t), "OVL_Finish");
 		for (i = 0; i < ovl.nsurfs; i++)
 			if (ovl.rfirst[i] >= 0 && ovl.mats[ovl.info[i].mat].has_rspec)
 				ovl.nrspec++;
