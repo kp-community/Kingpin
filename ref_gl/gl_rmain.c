@@ -1319,8 +1319,8 @@ static const struct
 
 	// buffers and filtering
 	{ &gl_drawbuffer,				"gl_drawbuffer",			"GL_BACK",	0 },
-	{ &gl_swapinterval,				"gl_swapinterval",			"1",		CVAR_ARCHIVE },
-	{ &gl_anisotropy,				"gl_anisotropy",			"1",		CVAR_ARCHIVE },
+	{ &gl_swapinterval,				"gl_swapinterval",			"0",		CVAR_ARCHIVE },
+	{ &gl_anisotropy,				"gl_anisotropy",			"16",		CVAR_ARCHIVE },
 	{ &gl_multisample,				"gl_multisample",			"0",		CVAR_ARCHIVE },
 
 	{ &gl_saturatelighting,			"gl_saturatelighting",		"0",		0 },
@@ -2194,6 +2194,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->SetEntityAnims = R_SetEntityAnims;
 	exports->DrawCharColor = Draw_CharColor;
 	exports->LogFields = R_LogFields;
+	exports->DrawPicColor = Draw_PicColor;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

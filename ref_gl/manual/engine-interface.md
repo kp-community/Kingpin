@@ -268,6 +268,7 @@ slots 1 to 32 follow the three header fields (`size`, `abi`, `caps`), and slots 
 | 35 | `SetEntityAnims` | `void (const ranim_req_t *reqs, int count)` | extended | See below. |
 | 36 | `DrawCharColor` | `void (int x, int y, int num, const float *rgb)` | extended | See below. |
 | 37 | `LogFields` | `int (int what, char *buf, int size)` | extended | See below. |
+| 38 | `DrawPicColor` | `void (int x, int y, char *name, const float *rgba)` | extended | See below. |
 
 `refexport_t.caps` holds renderer behaviours that are not a slot. None are defined yet; the renderer sets it to 0.
 
@@ -301,6 +302,12 @@ The animation layer. Its types are in `ref_gl/ranim.h`, which has no engine type
 
 `void DrawCharColor (int x, int y, int num, const float *rgb)`. Like `DrawChar`, tinted by `rgb` (three floats, 0 to
 1). For example, a console can draw warnings and errors in colour.
+
+### DrawPicColor (export 38)
+
+`void DrawPicColor (int x, int y, char *name, const float *rgba)`. Like `DrawPicAlpha`, with a colour: `rgba[0]` to
+`rgba[2]` (0 to 1) multiply the picture's colour and `rgba[3]` (0 to 1) is its opacity. For example, a HUD can draw its
+crosshair in a chosen colour.
 
 ### LogFields (export 37)
 

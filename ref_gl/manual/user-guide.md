@@ -95,7 +95,7 @@ the renderer restart the video system by itself at the next frame.
 | `vid_xpos`, `vid_ypos` | `0`, `0` | no | The window's position on the desktop, in windowed mode. |
 | `gl_bitdepth` | `0` | no | Colour depth for a fullscreen mode change; 0 = the desktop's. |
 | `gl_multisample` | `0` | saved | Multisample anti-aliasing: 0 = off, 2 or more = that many samples (at most 16), if the driver offers them. |
-| `gl_swapinterval` | `1` | saved | Vertical sync: 1 = wait for the display's refresh, 0 = do not. Applies at once. |
+| `gl_swapinterval` | `0` | saved | Vertical sync: 1 = wait for the display's refresh, 0 = do not. Applies at once. |
 | `vid_gamma` | `1.0` | saved | Brightness curve applied to textures as they load. Lower values are brighter. **vid_restart** |
 | `vid_ref` | `gl` | saved | Which renderer the game loads. Leave it at `gl`. |
 | `gl_driver` | `opengl32` | saved | The OpenGL library to load. Leave it at `opengl32`. |
@@ -109,7 +109,7 @@ the renderer restart the video system by itself at the next frame.
 | Setting | Default | Saved | What it does |
 |---|---|---|---|
 | `gl_texturemode` | `GL_LINEAR_MIPMAP_NEAREST` | saved | Texture filtering. One of `GL_NEAREST`, `GL_LINEAR`, `GL_NEAREST_MIPMAP_NEAREST`, `GL_LINEAR_MIPMAP_NEAREST`, `GL_NEAREST_MIPMAP_LINEAR`, `GL_LINEAR_MIPMAP_LINEAR`. Applies at once. |
-| `gl_anisotropy` | `1` | saved | Anisotropic filtering level for world and model textures. 1 = off; higher values (up to what the driver allows, often 16) keep textures sharp at grazing angles. Applies at once. |
+| `gl_anisotropy` | `16` | saved | Anisotropic filtering level for world and model textures. 1 = off; higher values (a value above what the driver allows is lowered to that maximum) keep textures sharp at grazing angles. Applies at once. |
 | `r_hires` | `1` | saved | 1 = use images from the `hires/` folder when they exist; 0 = skip it. **vid_restart** |
 | `gl_pow2` | `1` | saved | 0 = upload replacement and hi-res images at their own size. 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
 | `gl_maxtexsize` | `256` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. 256 is what the original game used. Larger values (512 up to 4096) let large original textures load at more of their own size. PNG/JPEG replacements and `hires/` images are not limited by it. **vid_restart** |
@@ -217,7 +217,7 @@ Post-processing is off while `gl_ztrick` is set and in stereo mode.
 | Setting | Default | Saved | What it does |
 |---|---|---|---|
 | `screenshot_format` | `png` | saved | `png` or `tga`. |
-| `screenshot_quality` | `0` | saved | Above 0: save JPEG at this quality (1 to 100) instead, whatever `screenshot_format` says. |
+| `screenshot_quality` | `95` | saved | Above 0: save JPEG at this quality (1 to 100), whatever `screenshot_format` says. 0 = no JPEG: PNG, or TGA with `screenshot_format tga`. |
 | `screenshot_name` | `0` | saved | 0 = files are named `kingpinNNN`; 1 = named after the current map. |
 
 ### Diagnostics (for testing; leave at their defaults)
@@ -338,8 +338,8 @@ vid_restart
 ### Screenshots
 
 `screenshot` saves the whole window to `scrnshot/` in the game directory (for example `main/scrnshot/`). Files are
-named `kingpin000.png`, `kingpin001.png`, ... (or after the map with `screenshot_name 1`), up to 999. The format is PNG by
-default, TGA with `screenshot_format tga`, or JPEG when `screenshot_quality` is above 0. A screenshot that succeeds
+named `kingpin000.jpg`, `kingpin001.jpg`, ... (or after the map with `screenshot_name 1`), up to 999. The format is JPEG at quality 95 by
+default (`screenshot_quality`); with `screenshot_quality 0` it is PNG, or TGA with `screenshot_format tga`. A screenshot that succeeds
 prints nothing; only a failure is reported.
 
 ### Common problems

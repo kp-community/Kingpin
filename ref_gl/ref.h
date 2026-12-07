@@ -37,7 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define SHELL_WHITE_COLOR	0xD7
 // API_VERSION is gone (ref_ex.h: REF_API_VERSION_RETAIL for GetRefAPI, sizes for GetRefAPIEx); it was 10:
-//		// refexport_t.api_version: retail ref_gl.dll 1.21 stores 3; this branch adds refimport_t slot 17 (FS_FileGamedir), so 4; refexport slots 34, 35 (animation layer), so 5; ranim_def_t gains events and mutes, so 6; ranim_event_t gains a kind (the eject event), ranim_def_t the X.eject name, so 7; refexport slot 36 (DrawCharColor) and refimport slots 18-20 (the log, kplog.h), so 8; refexport slot 37 (LogFields), so 9; refimport slot 21 (Con_PrintfArea), so 10
+//		// refexport_t.api_version: retail ref_gl.dll 1.21 stores 3; this branch adds refimport_t slot 17 (FS_FileGamedir), so 4; refexport slots 34, 35 (animation layer), so 5; ranim_def_t gains events and mutes, so 6; ranim_event_t gains a kind (the eject event), ranim_def_t the X.eject name, so 7; refexport slot 36 (DrawCharColor) and refimport slots 18-20 (the log, kplog.h), so 8; refexport slot 37 (LogFields), so 9; refimport slot 21 (Con_PrintfArea), so 10; refexport slot 38 (DrawPicColor), so 11
 typedef struct entity_s
 {
 	struct model_s		*model;			// opaque type outside refresh

@@ -383,6 +383,30 @@ void Draw_PicFaded (int x, int y, char *name, float opacity)
 	Draw_FadedPic (image, x, y, image->width, image->height, opacity);
 }
 
+/*
+================
+Draw_PicColor
+
+Refexport slot 38: Draw_PicFaded tinted by rgba (0..1); rgba[3] is the opacity.
+================
+*/
+void Draw_PicColor (int x, int y, char *name, const float *rgba)
+{
+	image_t *image;
+
+	image = Draw_FindPic (name);
+	if (!image)
+		return;
+
+	if (scrap_dirty)
+		Scrap_Upload ();
+
+	Draw_BeginFade (rgba[3]);
+	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
+	Draw_PicQuad (image, x, y, image->width, image->height);
+	Draw_EndFade ();
+}
+
 void Draw_StretchPic (int x, int y, int width, int height, char *name)
 {
 	image_t *image;

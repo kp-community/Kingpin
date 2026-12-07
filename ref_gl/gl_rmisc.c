@@ -130,7 +130,7 @@ void GL_ScreenShot_f (void)
 
 	if (!qualityCvar)
 	{
-		qualityCvar = ri.Cvar_Get ("screenshot_quality", "0", CVAR_ARCHIVE);
+		qualityCvar = ri.Cvar_Get ("screenshot_quality", "95", CVAR_ARCHIVE);
 		nameCvar = ri.Cvar_Get ("screenshot_name", "0", CVAR_ARCHIVE);
 		formatCvar = ri.Cvar_Get ("screenshot_format", "png", CVAR_ARCHIVE);
 	}

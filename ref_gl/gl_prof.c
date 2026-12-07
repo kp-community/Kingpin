@@ -1278,6 +1278,7 @@ static void P_DrawNewChar (int x, int y, int c)	{ PROF_CALL (PROF_API_2D, prof_r
 static void P_DrawCharNote (int x, int y, int c)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharNote (x, y, c)); }
 static void P_DrawCharScoreboard (int x, int y, int c, int a4, float a5, float a6)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharScoreboard (x, y, c, a4, a5, a6)); }
 static void P_DrawCharColor (int x, int y, int c, const float *rgb)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharColor (x, y, c, rgb)); }
+static void P_DrawPicColor (int x, int y, char *name, const float *rgba)	{ PROF_CALL (PROF_API_2D, prof_re.DrawPicColor (x, y, name, rgba)); }
 static void P_DrawTileClear (int x, int y, int w, int h, char *name)	{ PROF_CALL (PROF_API_2D, prof_re.DrawTileClear (x, y, w, h, name)); }
 static void P_DrawFill (int x, int y, int w, int h, int c)	{ PROF_CALL (PROF_API_2D, prof_re.DrawFill (x, y, w, h, c)); }
 static void P_DrawFillRGBAlpha (int x, int y, int w, int h, float r, float g, float b, float a)	{ PROF_CALL (PROF_API_2D, prof_re.DrawFillRGBAlpha (x, y, w, h, r, g, b, a)); }
@@ -1302,6 +1303,7 @@ void Prof_Wrap (refexport_t *re)
 	re->DrawCharNote = P_DrawCharNote;
 	re->DrawCharScoreboard = P_DrawCharScoreboard;
 	re->DrawCharColor = P_DrawCharColor;
+	re->DrawPicColor = P_DrawPicColor;
 	re->DrawTileClear = P_DrawTileClear;
 	re->DrawFill = P_DrawFill;
 	re->DrawFillRGBAlpha = P_DrawFillRGBAlpha;

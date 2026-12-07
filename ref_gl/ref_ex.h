@@ -144,6 +144,8 @@ typedef struct refexport_s
 	void	(*DrawCharColor) (int x, int y, int num, const float *rgb);
 	// the renderer's logfmt fields for the engine's wide log events: what 0 = video/GL, 1 = the last map load
 	int		(*LogFields) (int what, char *buf, int size);
+	// DrawPicAlpha in a colour: rgba[0..2] multiply the picture's colour (0..1), rgba[3] is its opacity
+	void	(*DrawPicColor) (int x, int y, char *name, const float *rgba);
 } refexport_t;
 
 typedef struct refimport_s
