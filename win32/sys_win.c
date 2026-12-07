@@ -76,6 +76,9 @@ void Sys_Error (char *error, ...)
 	vsprintf (text, error, argptr);
 	va_end (argptr);
 
+	KPLOG (LA_CORE, LL_ERROR, "sys.error", "msg=%s", KPLog_Q (text));	// into the log file before the box
+	KPLog_Shutdown ();
+
 	MessageBox(NULL, text, "Error", 0 /* MB_OK */ );
 
 	if (qwclsemaphore)
@@ -570,9 +573,16 @@ void *Sys_GetGameAPI (void *parms)
 		Com_Error (ERR_FATAL, "Sys_GetGameAPI without Sys_UnloadingGame");
 
 	// check the current debug directory first for development purposes
-	_getcwd (cwd, sizeof(cwd));
-	Com_sprintf (name, sizeof(name), "%s/%s/%s", cwd, debugdir, gamename);
-	game_library = LoadLibrary ( name );
+	// (_getcwd fails when the folder name does not fit: cwd was then left uninitialised, a stack garbage path, a likely cause of the dedicated-server crash from a deep folder). The two development lookups are skipped then; the search paths below do not use it.)
+	if (!_getcwd (cwd, sizeof(cwd)))
+		cwd[0] = 0;
+	name[0] = 0;
+	game_library = NULL;
+	if (cwd[0] && strlen (cwd) + strlen (debugdir) + strlen (gamename) + 3 < sizeof(name))
+	{
+		Com_sprintf (name, sizeof(name), "%s/%s/%s", cwd, debugdir, gamename);
+		game_library = LoadLibrary ( name );
+	}
 	if (game_library)
 	{
 		Com_DPrintf ("LoadLibrary (%s)\n", name);
@@ -580,8 +590,11 @@ void *Sys_GetGameAPI (void *parms)
 	else
 	{
 		// check the current directory for other development purposes
-		Com_sprintf (name, sizeof(name), "%s/%s", cwd, gamename);
-		game_library = LoadLibrary ( name );
+		if (cwd[0] && strlen (cwd) + strlen (gamename) + 2 < sizeof(name))
+		{
+			Com_sprintf (name, sizeof(name), "%s/%s", cwd, gamename);
+			game_library = LoadLibrary ( name );
+		}
 		if (game_library)
 		{
 			Com_DPrintf ("LoadLibrary (%s)\n", name);
@@ -595,6 +608,8 @@ void *Sys_GetGameAPI (void *parms)
 				path = FS_NextPath (path);
 				if (!path)
 					return NULL;		// couldn't find one anywhere
+				if (strlen (path) + strlen (gamename) + 2 >= sizeof(name))
+					Sys_Error ("game directory path is too long to load %s from: \"%s\" (the limit is %i characters)", gamename, path, (int)sizeof(name) - (int)strlen (gamename) - 2);
 				Com_sprintf (name, sizeof(name), "%s/%s", path, gamename);
 				game_library = LoadLibrary (name);
 				if (game_library)
@@ -700,6 +715,35 @@ WinMain
 
 ==================
 */
+#ifdef KP_TIMEDEMO_UNCAPPED
+static cvar_t	*timedemo_var;		// optimised branch: see the frame loop
+#endif
+static cvar_t	*sys_precise;		// 1: pace the frame loop with the performance counter (see the frame loop)
+static cvar_t	*cpusleep;			// 1: the frame loop waits asleep, never spinning (lower CPU use; frames may start ~1 ms late)
+extern cvar_t	*cl_maxfps;
+double			cl_lag_msg_ms, cl_lag_late_ms;	// wip-lag frame trace inputs (cl_main.c)
+int				cl_lag_waited;
+extern qboolean	CL_DownloadActive (void);	// cl_parse.c: a download is running (the frame loop is then not paced)
+int				Sys_FramePaced;		// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+
+/*
+================
+Sys_MicroSeconds
+
+Performance counter time in microseconds.
+================
+*/
+double Sys_MicroSeconds (void)
+{
+	static LARGE_INTEGER	freq;
+	LARGE_INTEGER			t;
+
+	if (!freq.QuadPart)
+		QueryPerformanceFrequency (&freq);
+	QueryPerformanceCounter (&t);
+	return (double)t.QuadPart * 1000000.0 / (double)freq.QuadPart;
+}
+
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
 	int				unusedn;
@@ -721,6 +765,7 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 
 	global_hInstance = hInstance;
 
+	Sys_InstallCrashHandler ();		// crash reports (sys_crash.c)
 	ParseCommandLine (lpCmdLine);
 
 	{
@@ -760,6 +805,12 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		Sys_LaunchIntro ("kpintro.exe");
 
 	Qcommon_Init (argc, argv);
+#ifdef KP_TIMEDEMO_UNCAPPED
+	timedemo_var = Cvar_Get ("timedemo", "0", 0);
+#endif
+	sys_precise = Cvar_Get ("sys_precisetiming", "1", CVAR_ARCHIVE);
+	cpusleep = Cvar_Get ("cpusleep", "0", CVAR_ARCHIVE);		// as the community patch's "lower cpu usage"
+	timeBeginPeriod (1);
 	oldtime = Sys_Milliseconds ();
 
     /* main window message loop */
@@ -771,20 +822,89 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			Sleep (1);
 		}
 
-		while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
 		{
-			if (!GetMessage (&msg, NULL, 0, 0))
-				Com_Quit ();
-			sys_msg_time = msg.time;
-			TranslateMessage (&msg);
-   			DispatchMessage (&msg);
+			double lag_t0 = Sys_MicroSeconds ();
+
+			while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
+			{
+				if (!GetMessage (&msg, NULL, 0, 0))
+					Com_Quit ();
+				sys_msg_time = msg.time;
+				TranslateMessage (&msg);
+   				DispatchMessage (&msg);
+			}
+			cl_lag_msg_ms = (Sys_MicroSeconds () - lag_t0) * 0.001;		// wip-lag: message pump time (read by the frame trace)
 		}
 
-		do
+#ifdef KP_TIMEDEMO_UNCAPPED
+		// optimised branch: during a timedemo, do not wait for the millisecond clock to tick (that caps the frame rate
+		// at 1000 fps and makes the benchmark measure the wait); the engine still gets at least 1 ms per frame
+		if (timedemo_var && timedemo_var->value)
 		{
 			newtime = Sys_Milliseconds ();
 			time = newtime - oldtime;
-		} while (time < 1);
+			if (time < 1)
+				time = 1;
+		}
+		else
+#endif
+		if (!(dedicated && dedicated->value) && CL_DownloadActive ())
+		{
+			// (patch readme "Faster downloading": not limited by cl_maxfps or vsync): while a download runs the loop is not
+			// paced to the frame rate; CL_Frame (CL_DownloadPump) reads packets and asks for chunks on every pass, and renders only now and then
+			Sys_FramePaced = 0;
+			Sleep (1);
+			newtime = Sys_Milliseconds ();
+			time = newtime - oldtime;
+			if (time < 1)
+				time = 1;
+		}
+		else
+		if (sys_precise && sys_precise->value && !(dedicated && dedicated->value) && !Minimized)
+		{
+			// precise pacing : wait on the performance counter until the next frame is due (cl_maxfps,
+			// 0 = no limit), sleeping for the long part and spinning only for the last ~2 ms. The engine's own time stays
+			// whole milliseconds (timeGetTime), so a frame may see 0 ms pass at more than 1000 fps; on average it is exact.
+			static double	next_due;
+			double			now, interval = 0;
+
+			{
+				extern float	CL_FrameRateLimit (void);
+				float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async (N6)
+
+				if (fps > 0)
+					interval = 1000000.0 / fps;
+			}
+			now = Sys_MicroSeconds ();
+			if (interval > 0)
+			{
+				cl_lag_waited = now < next_due;
+				while (now < next_due)
+				{
+					if (next_due - now > 2000 || cpusleep->value)		// cpusleep 1: sleep to the end too (no spin; a frame may start up to ~1 ms late)
+						Sleep (1);
+					now = Sys_MicroSeconds ();
+				}
+				cl_lag_late_ms = cl_lag_waited ? (now - next_due) * 0.001 : 0;		// wip-lag: how late the pacing wait woke up
+				next_due += interval;
+				if (now > next_due)			// fell behind (a hitch, a load): do not try to catch up
+					next_due = now + interval;
+			}
+			Sys_FramePaced = 1;
+			newtime = Sys_Milliseconds ();
+			time = newtime - oldtime;
+		}
+		else
+		{
+			Sys_FramePaced = 0;
+			do
+			{
+				newtime = Sys_Milliseconds ();
+				time = newtime - oldtime;
+				if (time < 1 && cpusleep && cpusleep->value)
+					Sleep (1);		// cpusleep 1: wait for the next millisecond asleep, not spinning
+			} while (time < 1);
+		}
 //			Con_Printf ("time:%5.2f - %5.2f = %5.2f\n", newtime, oldtime, time);
 
 		//	_controlfp( ~( _EM_ZERODIVIDE /*| _EM_INVALID*/ ), _MCW_EM );

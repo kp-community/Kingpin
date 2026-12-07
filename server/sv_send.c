@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // sv_main.c -- server main program
 
+#define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
 
 // As in Quake II 3.19 sv_outputbuf is defined here; voice_test is read here (SV_StartSound).

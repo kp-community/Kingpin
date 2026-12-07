@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // Main windowed and fullscreen graphics interface module. This module
 // is used for both the software and OpenGL rendering versions of the
 // Quake refresh engine.
+#define KPLOG_AREA	LA_VIDEO		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <assert.h>
 #include <float.h>
 
@@ -28,7 +29,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //#include "zmouse.h"
 
 // Structure containing functions exported from refresh DLL
-refexport_t	re;
+refexport_t	re;		// ref-ex: the extended table (ref_ex.h); a renderer with only the original interface fills only those slots, the rest stay NULL
+qboolean	re_retail;	// the renderer was loaded through the original GetRefAPI (no GetRefAPIEx export)
 
 cvar_t *win_allowalttab;
 
@@ -44,6 +46,8 @@ cvar_t		*vid_ref;			// Name of Refresh DLL loaded
 cvar_t		*vid_xpos;			// X coordinate of window position
 cvar_t		*vid_ypos;			// Y coordinate of window position
 cvar_t		*vid_fullscreen;
+cvar_t		*vid_size;			// "WxH": custom resolution; when valid it overrides gl_mode 
+cvar_t		*vid_nativefs;		// 1: fullscreen always uses the desktop resolution, and the window is resizable 
 
 // Global variables used internally by this module
 viddef_t	viddef;				// global video state; used by other modules
@@ -65,45 +69,55 @@ extern	unsigned	sys_msg_time;
 */
 extern qboolean s_win95;
 
+/*
+** Keyboard hook, as the community patch: a low-level keyboard hook that acts only while our window has the focus.
+** - the Windows keys do nothing in fullscreen or while playing (they would drop out to the Start menu);
+** - Alt+Tab and Alt+Enter are swallowed only while win_allowalttab is 0 (WIN_DisableAltTab).
+** The original registered Alt+Tab / Alt+Enter as hot keys (or the Win95 screen-saver trick) instead.
+*/
+static HHOOK	s_kbhook;
+
+static LRESULT CALLBACK WIN_KeyboardHook( int code, WPARAM wParam, LPARAM lParam )
+{
+	if ( code == HC_ACTION && cl_hwnd && GetForegroundWindow() == cl_hwnd
+		&& ( wParam == WM_KEYDOWN || wParam == WM_KEYUP || wParam == WM_SYSKEYDOWN || wParam == WM_SYSKEYUP ) )
+	{
+		KBDLLHOOKSTRUCT	*k = (KBDLLHOOKSTRUCT *)lParam;
+
+		if ( k->vkCode == VK_LWIN || k->vkCode == VK_RWIN )
+		{
+			if ( ( vid_fullscreen && vid_fullscreen->value ) || ( cls.state == ca_active && cls.key_dest == key_game ) )
+				return 1;
+		}
+		else if ( ( k->vkCode == VK_TAB || k->vkCode == VK_RETURN ) && ( k->flags & LLKHF_ALTDOWN ) && s_alttab_disabled )
+			return 1;
+	}
+	return CallNextHookEx( s_kbhook, code, wParam, lParam );
+}
+
+static void WIN_InstallKeyboardHook( void )
+{
+	if ( !s_kbhook )
+		s_kbhook = SetWindowsHookEx( WH_KEYBOARD_LL, WIN_KeyboardHook, GetModuleHandle( NULL ), 0 );
+}
+
+static void WIN_RemoveKeyboardHook( void )
+{
+	if ( s_kbhook )
+	{
+		UnhookWindowsHookEx( s_kbhook );
+		s_kbhook = NULL;
+	}
+}
+
 static void WIN_DisableAltTab( void )
 {
-	if ( s_alttab_disabled )
-		return;
-
-	if ( s_win95 )
-	{
-		BOOL old;
-
-		SystemParametersInfo( SPI_SCREENSAVERRUNNING, 1, &old, 0 );
-	}
-	else
-	{
-		// community patch v1.21p8, "alt-tab does not work even when enabled": the patch skips
-		// these hot keys (and their UnregisterHotKey in WIN_EnableAltTab) on NT
-		RegisterHotKey( 0, 0, MOD_ALT, VK_TAB );
-		RegisterHotKey( 0, 1, MOD_ALT, VK_RETURN );
-	}
 	s_alttab_disabled = true;
 }
 
 void WIN_EnableAltTab( void )
 {
-	if ( s_alttab_disabled )
-	{
-		if ( s_win95 )
-		{
-			BOOL old;
-
-			SystemParametersInfo( SPI_SCREENSAVERRUNNING, 0, &old, 0 );
-		}
-		else
-		{
-			UnregisterHotKey( 0, 0 );
-			UnregisterHotKey( 0, 1 );
-		}
-
-		s_alttab_disabled = false;
-	}
+	s_alttab_disabled = false;
 }
 
 /*
@@ -115,28 +129,72 @@ DLL GLUE
 */
 
 #define	MAXPRINTMSG	4096
-void VID_Printf (int print_level, char *fmt, ...)
+
+// a renderer print in a log area (kplog.h): VID_Printf is the render area, VID_PrintfArea (refimport slot 21)
+// the area ref_gl's file gives (R_Printf: model, map, video)
+static void VID_PrintArea (int area, int print_level, char *fmt, va_list argptr)
 {
-	va_list		argptr;
 	char		msg[MAXPRINTMSG];
-	
-	va_start (argptr,fmt);
-	vsprintf (msg,fmt,argptr);
-	va_end (argptr);
+
+	if ((unsigned)area >= LA_NUM)
+		area = LA_RENDER;
+	if (print_level == PRINT_DEVELOPER && !KPLOG_ON (area, LL_DEBUG))
+		return;		// nobody wants it, so don't format it
+
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	msg[sizeof(msg) - 1] = 0;
 
 	if (print_level == PRINT_ALL)
 	{
-		Com_Printf ("%s", msg);
+		Com_PrintText (area, Com_PrintLevel (msg), 0, msg);
 	}
 	else if ( print_level == PRINT_DEVELOPER )
 	{
-		Com_DPrintf ("%s", msg);
+		Com_PrintText (area, LL_DEBUG, 0, msg);
 	}
 	else if ( print_level == PRINT_ALERT )
 	{
+		Com_PrintText (area, LL_WARN, 0, msg);
+		KPLog_Flush ();
 		MessageBox( 0, msg, "PRINT_ALERT", MB_ICONWARNING );
 		OutputDebugString( msg );
 	}
+}
+
+void VID_Printf (int print_level, char *fmt, ...)
+{
+	va_list		argptr;
+
+	va_start (argptr,fmt);
+	VID_PrintArea (LA_RENDER, print_level, fmt, argptr);
+	va_end (argptr);
+}
+
+// refimport slot 19: a renderer print at a log level, through Com_PrintText like every other print (redirect, the dedicated
+// console, qconsole.log), not straight into the log
+static void VID_LogPrintf (int area, int level, const char *fmt, ...)
+{
+	va_list		argptr;
+	char		msg[MAXPRINTMSG];
+
+	if ((unsigned)area >= LA_NUM)
+		area = LA_RENDER;
+	if (!KPLOG_ON (area, level))
+		return;
+	va_start (argptr, fmt);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
+	Com_PrintText (area, level, 0, msg);
+}
+
+void VID_PrintfArea (int area, int print_level, char *fmt, ...)
+{
+	va_list		argptr;
+
+	va_start (argptr,fmt);
+	VID_PrintArea (area, print_level, fmt, argptr);
+	va_end (argptr);
 }
 
 void VID_Error (int err_level, char *fmt, ...)
@@ -242,6 +300,7 @@ int MapKey (int key)
 void AppActivate(BOOL fActive, BOOL minimize)
 {
 	Minimized = minimize;
+	Com_DPrintf ("AppActivate: active %d minimize %d\n", fActive, minimize);
 
 	Key_ClearStates();
 
@@ -255,6 +314,7 @@ void AppActivate(BOOL fActive, BOOL minimize)
 	if (!ActiveApp)
 	{
 		IN_Activate (false);
+		IN_DeactivateMouse ();		// release the mouse now, not at the next frame (ClipCursor, capture, cursor)
 		CDAudio_Activate (false);
 		S_Activate (false);
 
@@ -324,8 +384,26 @@ LONG WINAPI MainWndProc (
 		}
 		break;
 
+	case 0x020E:	// WM_MOUSEHWHEEL (Vista): MWHEEL_R / MWHEEL_L as the community patch
+		if ( ( short ) HIWORD( wParam ) > 0 )
+		{
+			Key_Event( K_MWHEELRIGHT, true, sys_msg_time );
+			Key_Event( K_MWHEELRIGHT, false, sys_msg_time );
+		}
+		else
+		{
+			Key_Event( K_MWHEELLEFT, true, sys_msg_time );
+			Key_Event( K_MWHEELLEFT, false, sys_msg_time );
+		}
+		return 0;
+
 	case WM_HOTKEY:
 		return 0;
+
+	case WM_INPUT:
+		// raw mouse movement (only registered while the game has the mouse); the system needs DefWindowProc to clean up
+		IN_RawInput ((HRAWINPUT)lParam);
+		return DefWindowProc (hWnd, uMsg, wParam, lParam);
 
 	case WM_CREATE:
 		cl_hwnd = hWnd;
@@ -339,6 +417,7 @@ LONG WINAPI MainWndProc (
 
 	case WM_DESTROY:
 		// let sound and input know about this?
+		IN_RawShutdown ();		// the raw mouse registration belongs to this window
 		cl_hwnd = NULL;
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 
@@ -355,6 +434,12 @@ LONG WINAPI MainWndProc (
 			if ( reflib_active )
 				re.AppActivate( !( fActive == WA_INACTIVE ) );
 		}
+        return DefWindowProc (hWnd, uMsg, wParam, lParam);
+
+	case WM_SIZE:
+		// the renderer follows the window's client size itself (GLimp_CheckResize); the mouse clip needs to follow too
+		if ( wParam != SIZE_MINIMIZED && !vid_fullscreen->value && ActiveApp )
+			IN_Activate (true);
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 
 	case WM_MOVE:
@@ -394,6 +479,8 @@ LONG WINAPI MainWndProc (
 	case WM_RBUTTONUP:
 	case WM_MBUTTONDOWN:
 	case WM_MBUTTONUP:
+	case 0x020B:	// WM_XBUTTONDOWN
+	case 0x020C:	// WM_XBUTTONUP
 	case WM_MOUSEMOVE:
 		{
 			int	temp;
@@ -409,8 +496,16 @@ LONG WINAPI MainWndProc (
 			if (wParam & MK_MBUTTON)
 				temp |= 4;
 
+			if (wParam & 0x0020)	// MK_XBUTTON1
+				temp |= 8;
+
+			if (wParam & 0x0040)	// MK_XBUTTON2
+				temp |= 16;
+
 			IN_MouseEvent (temp);
 		}
+		if (uMsg == 0x020B || uMsg == 0x020C)
+			return TRUE;		// WM_XBUTTON*: an application that handles them returns TRUE
 		break;
 
 	case WM_SYSCOMMAND:
@@ -465,6 +560,13 @@ void VID_Restart_f (void)
 	vid_ref->modified = true;
 }
 
+/* minimize: minimise the game window (as the community patch) */
+static void VID_Minimize_f( void )
+{
+	if ( cl_hwnd )
+		ShowWindow( cl_hwnd, SW_MINIMIZE );
+}
+
 void VID_Front_f( void )
 {
 	SetWindowLong( cl_hwnd, GWL_EXSTYLE, WS_EX_TOPMOST );
@@ -492,14 +594,132 @@ vidmode_t vid_modes[] =
 	{ "Mode 9: 1600x1200", 1600, 1200, 9 }
 };	/* 7 entries: the table starts at 640x480 and the mode field reads 3..9 */
 
+/*
+** VID_ParseSize
+**
+** "WxH" (also "W H" or "WxH" with spaces) to a size; false if it is not a usable one.
+*/
+qboolean VID_ParseSize( const char *s, int *width, int *height )
+{
+	int w = 0, h = 0;
+
+	if ( !s || !*s )
+		return false;
+	if ( sscanf( s, "%d%*[xX ]%d", &w, &h ) != 2 )
+		return false;
+	if ( w < 320 || h < 240 || w > 16384 || h > 16384 )
+		return false;
+
+	*width = w;
+	*height = h;
+	return true;
+}
+
+/*
+** VID_GetModeInfo
+**
+** vid_size, when it holds a valid size, overrides the mode number. The classic modes 0-6 keep their meaning.
+*/
 qboolean VID_GetModeInfo( int *width, int *height, int mode )
 {
+	if ( vid_size && VID_ParseSize( vid_size->string, width, height ) )
+		return true;
+
 	if ( mode < 0 || mode >= VID_NUM_MODES )
 		return false;
 
 	*width  = vid_modes[mode].width;
 	*height = vid_modes[mode].height;
 
+	return true;
+}
+
+/*
+** The list of sizes the video menu offers: the classic modes plus every size the display
+** supports (EnumDisplaySettings) from 640x480 up, plus the size currently in use. Ascending.
+*/
+#define VID_MAX_LIST 128
+
+static vidlistmode_t vid_list[VID_MAX_LIST];
+static int vid_list_count;
+
+static void VID_ListAdd( int w, int h, int classic )
+{
+	int i, j;
+
+	for ( i = 0; i < vid_list_count; i++ )
+	{
+		if ( vid_list[i].width == w && vid_list[i].height == h )
+		{
+			if ( classic >= 0 )
+				vid_list[i].classic = classic;
+			return;
+		}
+	}
+	if ( vid_list_count >= VID_MAX_LIST )
+		return;
+
+	// keep the list sorted by width, then height
+	for ( i = 0; i < vid_list_count; i++ )
+	{
+		if ( vid_list[i].width > w || ( vid_list[i].width == w && vid_list[i].height > h ) )
+			break;
+	}
+	for ( j = vid_list_count; j > i; j-- )
+		vid_list[j] = vid_list[j - 1];
+	vid_list[i].width = w;
+	vid_list[i].height = h;
+	vid_list[i].classic = classic;
+	vid_list_count++;
+}
+
+int VID_BuildModeList( void )
+{
+	DEVMODE dm;
+	int i, w, h;
+
+	vid_list_count = 0;
+
+	for ( i = 0; i < VID_NUM_MODES; i++ )
+		VID_ListAdd( vid_modes[i].width, vid_modes[i].height, i );
+
+	memset( &dm, 0, sizeof( dm ) );
+	dm.dmSize = sizeof( dm );
+	for ( i = 0; EnumDisplaySettings( NULL, i, &dm ); i++ )
+	{
+		if ( dm.dmBitsPerPel < 16 )
+			continue;
+		if ( dm.dmPelsWidth < 640 || dm.dmPelsHeight < 480 )
+			continue;
+		VID_ListAdd( dm.dmPelsWidth, dm.dmPelsHeight, -1 );
+	}
+
+	if ( vid_size && VID_ParseSize( vid_size->string, &w, &h ) )
+		VID_ListAdd( w, h, -1 );
+
+	return vid_list_count;
+}
+
+const vidlistmode_t *VID_ListMode( int i )
+{
+	if ( i < 0 || i >= vid_list_count )
+		return NULL;
+	return &vid_list[i];
+}
+
+/*
+** VID_DesktopSize: the desktop's own resolution (the registry setting, not a temporary fullscreen mode).
+*/
+qboolean VID_DesktopSize( int *width, int *height )
+{
+	DEVMODE dm;
+
+	memset( &dm, 0, sizeof( dm ) );
+	dm.dmSize = sizeof( dm );
+	if ( !EnumDisplaySettings( NULL, ENUM_REGISTRY_SETTINGS, &dm ) || dm.dmPelsWidth == 0 )
+		return false;
+	*width = dm.dmPelsWidth;
+	*height = dm.dmPelsHeight;
 	return true;
 }
 
@@ -553,9 +773,11 @@ VID_LoadRefresh
 */
 qboolean VID_LoadRefresh( char *name )
 {
-	refimport_t	ri;
-	GetRefAPI_t	GetRefAPI;
-	
+	refimport_t		ri;
+	GetRefAPI_t		GetRefAPI;
+	GetRefAPIEx_t	GetRefAPIEx;
+	double		vid_t0 = KPLog_Time ();		// the video.init event's ms
+
 	if ( reflib_active )
 	{
 		re.Shutdown();
@@ -571,6 +793,11 @@ qboolean VID_LoadRefresh( char *name )
 		return false;
 	}
 
+	memset (&ri, 0, sizeof(ri));
+	ri.size = sizeof(ri);					// ref-ex: the extended import table (ref_ex.h)
+	ri.abi = REFEX_ABI;
+	ri.caps = REFEX_HOST_ENTITY_ANIM;
+	ri.refdef_size = sizeof(refdef_t);
 	ri.Cmd_AddCommand = Cmd_AddCommand;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
 	ri.Cmd_Argc = Cmd_Argc;
@@ -588,17 +815,52 @@ qboolean VID_LoadRefresh( char *name )
 	ri.Vid_MenuInit = VID_MenuInit;
 	ri.Vid_NewWindow = VID_NewWindow;
 	ri.Com_ServerState = Com_ServerState;
+	ri.FS_FileGamedir = FS_FileGamedir;
+	ri.Log_Event = KPLog_Event;			// slots 18-20: the log (kplog.h)
+	ri.Log_Printf = VID_LogPrintf;
+	ri.log_max = kplog_max;
+	ri.Con_PrintfArea = VID_PrintfArea;	// slot 21
 
-	if ( ( GetRefAPI = (void *) GetProcAddress( reflib_library, "GetRefAPI" ) ) == 0 )
-		Com_Error( ERR_FATAL, "GetProcAddress failed on %s", name );
+	KPLog_Module (name, reflib_library);	// which renderer this is (path, SHA-256)
 
-	re = GetRefAPI( ri );
-
-	if (re.api_version != API_VERSION)
+	// ref-ex: the extended interface when the renderer has it, else the original one with every extension off
+	memset (&re, 0, sizeof(re));
+	re_retail = false;
+	GetRefAPIEx = (GetRefAPIEx_t)GetProcAddress (reflib_library, "GetRefAPIEx");
+	if (GetRefAPIEx)
 	{
-		VID_FreeReflib ();
-		Com_Error (ERR_FATAL, "%s has incompatible api_version", name);
+		re.size = sizeof(re);
+		if (GetRefAPIEx (&ri, &re) != REFEX_ABI || (size_t)re.size < REFEXPORT_SIZE_RETAIL || (size_t)re.size > sizeof(re))
+		{
+			Com_Printf ("%s declined the extended interface (abi %d, size %d); using the retail one\n", name, re.abi, re.size);
+			memset (&re, 0, sizeof(re));
+			GetRefAPIEx = NULL;
+		}
+		else
+			RefEx_Clip (&re, (size_t)re.size);
 	}
+	if (!GetRefAPIEx)
+	{
+		refimport_retail_t	ri3;
+		refexport_retail_t	re3;
+
+		if ( ( GetRefAPI = (GetRefAPI_t) GetProcAddress( reflib_library, "GetRefAPI" ) ) == 0 )
+			Com_Error( ERR_FATAL, "GetProcAddress failed on %s", name );
+
+		memcpy (&ri3, &ri.Sys_Error, sizeof(ri3));		// the original slots, same order (REF_IMPORTS_RETAIL)
+		re3 = GetRefAPI (ri3);
+
+		if (re3.api_version != REF_API_VERSION_RETAIL)
+		{
+			VID_FreeReflib ();
+			Com_Error (ERR_FATAL, "%s has incompatible api_version", name);
+		}
+		memcpy (&re.Init, &re3.Init, sizeof(re3) - offsetof (refexport_retail_t, Init));
+		re.AddFogBrush = NULL;			// slot 32: the original ref_gl leaves it uninitialised
+		re.size = (int)REFEXPORT_SIZE_RETAIL;
+		re_retail = true;
+	}
+	Com_Printf ("%s: %s interface (%d-byte export table)\n", name, re_retail ? "retail" : "extended", re.size);
 
 	if ( re.Init( global_hInstance, MainWndProc ) == -1 )
 	{
@@ -607,10 +869,25 @@ qboolean VID_LoadRefresh( char *name )
 		return false;
 	}
 
+	Sys_InstallCrashHandler ();		// again, in case the GL driver installed its own filter (sys_crash.c)
+
 	Com_Printf( "------------------------------------\n");
 	reflib_active = true;
 //PGM
 //======
+
+	// a renderer loaded again (vid_restart, a driver change) is one wide event; the first load is part of
+	// the startup event (common.c)
+	{
+		static int	loads;
+		char		fields[1024];
+
+		if (loads++ && re.LogFields && KPLOG_ON (LA_VIDEO, LL_INFO))
+		{
+			re.LogFields (0, fields, sizeof(fields));
+			KPLOG (LA_VIDEO, LL_INFO, "video.init", "ref=%s ms=%d %s", KPLog_Q (name), (int)((KPLog_Time () - vid_t0) * 1000.0 + 0.5), fields);
+		}
+	}
 
 	return true;
 }
@@ -630,6 +907,7 @@ void VID_CheckChanges (void)
 	char name[100];
 	qboolean tried3dfx = false;
 	qboolean triedogl = false;
+	qboolean gamma_auto = false;	/* vid_gamma had no value: its default follows the driver being tried */
 
 	if ( win_allowalttab->modified )
 	{
@@ -642,6 +920,16 @@ void VID_CheckChanges (void)
 			WIN_EnableAltTab();
 		}
 		win_allowalttab->modified = false;
+	}
+
+	/*
+	** a changed gl_mode (with vid_size left alone) selects that classic mode again
+	*/
+	{
+		cvar_t *glm = Cvar_FindVar( "gl_mode" );
+
+		if ( glm && glm->modified && vid_size && !vid_size->modified && vid_size->string[0] )
+			Cvar_Set( "vid_size", "" );
 	}
 
 	if ( vid_ref->modified )
@@ -661,6 +949,20 @@ void VID_CheckChanges (void)
 
 		Cvar_Set( "vid_ref", "gl" );
 		Com_sprintf( name, sizeof(name), "ref_%s.dll", vid_ref->string );
+
+		/* vid_gamma -1 (no saved value yet): pick the driver's default before loading, so the renderer loads once.
+		   The original loaded, then set the default and loaded the whole renderer again. */
+		if ( vid_gamma->value < 0 )
+			gamma_auto = true;
+		if ( gamma_auto )
+		{
+			char *drv = Cvar_Get( "gl_driver", "opengl32", 0 )->string;
+			if ( strcmp( drv, "3dfxgl" ) == 0 )
+				Cvar_Set( "vid_gamma", "1.2" );
+			else
+				Cvar_Set( "vid_gamma", "0.5" );	/* the 1.2 community patch's default (the original game: 0.6; see retail.cfg) */
+		}
+
 		if ( !VID_LoadRefresh( name ) )
 		{
 			Cvar_Get( "gl_mode", "0", CVAR_ARCHIVE );
@@ -690,15 +992,8 @@ void VID_CheckChanges (void)
 				Con_ToggleConsole_f();
 			}
 		}
-		else if ( vid_gamma->value < 0 )
-		{
-			char *drv = Cvar_Get( "gl_driver", "opengl32", 0 )->string;
-			if ( strcmp( drv, "3dfxgl" ) == 0 )
-				Cvar_Set( "vid_gamma", "1.2" );
-			else
-				Cvar_Set( "vid_gamma", "0.6" );
-			VID_LoadRefresh( name );
-		}
+		else
+			gamma_auto = false;		/* loaded: the default chosen for this driver stays */
 		cls.disable_screen = false;
 	}
 
@@ -727,12 +1022,16 @@ void VID_Init (void)
 	vid_xpos = Cvar_Get ("vid_xpos", "3", CVAR_ARCHIVE);
 	vid_ypos = Cvar_Get ("vid_ypos", "22", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);
+	vid_size = Cvar_Get ("vid_size", "", CVAR_ARCHIVE);
+	vid_nativefs = Cvar_Get ("vid_nativefs", "1", CVAR_ARCHIVE);	/* 1 as the community patch: fullscreen at the desktop resolution (no display mode change) */
 	vid_gamma = Cvar_Get( "vid_gamma", "-1", CVAR_ARCHIVE );
-	win_allowalttab = Cvar_Get( "win_allowalttab", "0", CVAR_ARCHIVE );
+	win_allowalttab = Cvar_Get( "win_allowalttab", "1", CVAR_ARCHIVE );	/* 1 as the community patch (the original: 0) */
 
 	/* Add some console commands that we want to handle */
 	Cmd_AddCommand ("vid_restart", VID_Restart_f);
 	Cmd_AddCommand ("vid_front", VID_Front_f);
+	Cmd_AddCommand ("minimize", VID_Minimize_f);	/* as the community patch */
+	WIN_InstallKeyboardHook ();
 
 	/*
 	** this is a gross hack but necessary to clamp the mode for 3Dfx
@@ -751,6 +1050,15 @@ void VID_Init (void)
 	}
 #endif
 
+	/* real pixels on scaled displays (the window and the desktop mode are then the same size) */
+	{
+		typedef BOOL (WINAPI *setdpiaware_t)( void );
+		setdpiaware_t pSetProcessDPIAware = (setdpiaware_t) GetProcAddress( GetModuleHandle( "user32.dll" ), "SetProcessDPIAware" );
+
+		if ( pSetProcessDPIAware )
+			pSetProcessDPIAware();
+	}
+
 	/* Disable the 3Dfx splash screen */
 	putenv("FX_GLIDE_NO_SPLASH=0");
 		
@@ -765,6 +1073,7 @@ VID_Shutdown
 */
 void VID_Shutdown (void)
 {
+	WIN_RemoveKeyboardHook ();
 	if ( reflib_active )
 	{
 		re.Shutdown ();

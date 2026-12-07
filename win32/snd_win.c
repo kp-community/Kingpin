@@ -17,6 +17,7 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <float.h>
 
 #include "../client/client.h"
@@ -36,6 +37,7 @@ HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS
 typedef enum {SIS_SUCCESS, SIS_FAILURE, SIS_NOTAVAIL} sndinitstat;
 
 cvar_t	*s_wavonly;
+cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (the original game) = silent while the window is not active
 
 static qboolean	dsound_init;
 static qboolean	wav_init;
@@ -113,7 +115,7 @@ static qboolean DS_CreateBuffers( void )
     format.cbSize = 0;
     format.nAvgBytesPerSec = format.nSamplesPerSec*format.nBlockAlign; 
 
-	Com_Printf( "Creating DS buffers\n" );
+	Com_DPrintf( "Creating DS buffers\n" );
 
 	Com_DPrintf("...setting EXCLUSIVE coop level: " );
 	if ( DS_OK != pDS->lpVtbl->SetCooperativeLevel( pDS, cl_hwnd, DSSCL_EXCLUSIVE ) )
@@ -163,7 +165,7 @@ static qboolean DS_CreateBuffers( void )
 	// create the secondary buffer we'll actually work with
 		memset (&dsbuf, 0, sizeof(dsbuf));
 		dsbuf.dwSize = sizeof(DSBUFFERDESC);
-		dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_LOCSOFTWARE;
+		dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS;	// s_focus 0 keeps it playing in the background; s_focus 1 releases it (S_Activate)
 		dsbuf.dwBufferBytes = SECONDARY_BUFFER_SIZE;
 		dsbuf.lpwfxFormat = &format;
 
@@ -218,7 +220,7 @@ static qboolean DS_CreateBuffers( void )
 	pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
 
 	if (snd_firsttime)
-		Com_Printf("   %d channel(s)\n"
+		Com_DPrintf("   %d channel(s)\n"
 		               "   %d bits/sample\n"
 					   "   %d bytes/sec\n",
 					   dma.channels, dma.samplebits, dma.speed);
@@ -357,14 +359,18 @@ sndinitstat SNDDMA_InitDirect (void)
 	dma.channels = 2;
 	dma.samplebits = 16;
 
-	if (s_khz->value == 44)
+	// 1999 set 44100 for s_khz 44 and then overwrote it with 11025 (an "if" where an "else if"
+	// belonged); 48 is new. Kingpin's reverb (CL_UpdateReverb) stays a 22 kHz-only effect, as in 1999.
+	if (s_khz->value == 48)
+		dma.speed = 48000;
+	else if (s_khz->value == 44)
 		dma.speed = 44100;
-	if (s_khz->value == 22)
+	else if (s_khz->value == 22)
 		dma.speed = 22050;
 	else
 		dma.speed = 11025;
 
-	Com_Printf( "Initializing DirectSound\n");
+	Com_DPrintf( "Initializing DirectSound\n");
 
 	if ( !hInstDS )
 	{
@@ -455,9 +461,13 @@ qboolean SNDDMA_InitWav (void)
 	dma.channels = 2;
 	dma.samplebits = 16;
 
-	if (s_khz->value == 44)
+	// 1999 set 44100 for s_khz 44 and then overwrote it with 11025 (an "if" where an "else if"
+	// belonged); 48 is new. Kingpin's reverb (CL_UpdateReverb) stays a 22 kHz-only effect, as in 1999.
+	if (s_khz->value == 48)
+		dma.speed = 48000;
+	else if (s_khz->value == 44)
 		dma.speed = 44100;
-	if (s_khz->value == 22)
+	else if (s_khz->value == 22)
 		dma.speed = 22050;
 	else
 		dma.speed = 11025;
@@ -597,6 +607,7 @@ int SNDDMA_Init(void)
 	memset ((void *)&dma, 0, sizeof (dma));
 
 	s_wavonly = Cvar_Get ("s_wavonly", "0", 0);
+	s_focus = Cvar_Get ("s_focus", "1", CVAR_ARCHIVE);
 
 	dsound_init = wav_init = 0;
 
@@ -614,7 +625,7 @@ int SNDDMA_Init(void)
 				snd_isdirect = true;
 
 				if (snd_firsttime)
-					Com_Printf ("dsound init succeeded\n" );
+					Com_DPrintf ("dsound init succeeded\n" );
 			}
 			else
 			{
@@ -845,13 +856,16 @@ void S_Activate (qboolean active)
 {
 	if ( active )
 	{
-		if ( pDS && cl_hwnd && snd_isdirect )
+		if ( pDS && cl_hwnd && snd_isdirect && !pDSBuf )		// s_focus 0 kept the buffers: nothing to do
 		{
 			DS_CreateBuffers();
 		}
 	}
 	else
 	{
+		// s_focus 0: the secondary buffer (DSBCAPS_GLOBALFOCUS) keeps playing; the primary buffer (s_primary 1) cannot, so it goes as before
+		if ( s_focus && !s_focus->value && pDSBuf && pDSBuf != pDSPBuf )
+			return;
 		if ( pDS && cl_hwnd && snd_isdirect )
 		{
 			DS_DestroyBuffers();

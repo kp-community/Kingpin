@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // sv_game.c -- interface to the game dll
 
+#define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
 
 game_export_t	*ge;
@@ -85,7 +86,12 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 	strcpy (sv.objectbounds_names[sv.num_objectbounds_cached], mdx_filename);
 	memset (sv.objectbounds_index[sv.num_objectbounds_cached], 0, 0x20);
-	for (i8 = 0; i8 < hdrn[12]; i8++)
+	// the original game loops over every sub-object, but objectbounds_index and model_part->object_bounds hold
+	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array 0x800; models/props/truck/1st.mdx and last.mdx
+	// have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can address).
+	if (hdrn[12] > MAX_MODELPART_OBJECTS)
+		Com_DPrintf ("MDX_GetObjectBounds: %s has %i sub-objects, using the first %i\n", mdx_filename, hdrn[12], MAX_MODELPART_OBJECTS);
+	for (i8 = 0; i8 < hdrn[12] && i8 < MAX_MODELPART_OBJECTS && *numbounds < 0x800; i8++)
 	{
 		memj = Z_TagMalloc (hdrn[9] * 0x18, 0x2fe);
 		srck = datak + hdrn[20] + i8 * 0x18 * hdrn[9];
@@ -164,7 +170,15 @@ void PF_dprintf (char *fmt, ...)
 	vsprintf (msg, fmt, argptr);
 	va_end (argptr);
 
-	Com_Printf ("%s", msg);
+	// the game's debug prints are the server's area. On a dedicated server they are what the admin reads
+	// (info); in a game the player hosts ("0 entities inhibited", "X connected") they are debug detail. Warnings stay warnings.
+	{
+		int	level = Com_PrintLevel (msg);
+
+		if (level == LL_INFO && !(dedicated && dedicated->value))
+			level = LL_DEBUG;
+		Com_PrintText (LA_SERVER, level, 0, msg);
+	}
 }
 
 
@@ -195,7 +209,7 @@ void PF_cprintf (edict_t *ent, int level, char *fmt, ...)
 	if (ent)
 		SV_ClientPrintf (svs.clients+(n-1), level, "%s", msg);
 	else
-		Com_Printf ("%s", msg);
+		Com_PrintText (LA_SERVER, Com_PrintLevel (msg), 0, msg);
 }
 
 

@@ -17,12 +17,39 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
+#define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <ctype.h>
 #ifdef _WIN32
 #include <io.h>
 #endif
 #include "client.h"
 #include "../client/qmenu.h"
+#include "cl_srvlist.h"
+
+/*
+Menu scale (menusize, 0 = automatic): the menus are laid out and drawn in a virtual screen of
+width/s x height/s (re.Set2DScale, as for the HUD), so M_VW/M_VH are the menu's screen size. The Kingpin menus have
+no mouse cursor (keyboard only), so there is nothing to hit-test. 3D viewports (player setup) are in real pixels.
+*/
+extern float SCR_MenuScale (void);
+extern float SCR_Active2DScale (void);
+int M_VW (void)
+{
+	float	s = SCR_MenuScale ();
+
+	if (s <= 1.0f)
+		return viddef.width;
+	return (int)(viddef.width / s);
+}
+
+int M_VH (void)
+{
+	float	s = SCR_MenuScale ();
+
+	if (s <= 1.0f)
+		return viddef.height;
+	return (int)(viddef.height / s);
+}
 
 
 static int	m_main_cursor;
@@ -96,31 +123,6 @@ static void Keys_MenuDraw (void);
 static const char *Keys_MenuKey( int key );
 static void M_UnbindCommand (char *command);
 static void KeyBindingFunc( void *self );
-void CaptionsFunc( void );
-void BloodTimeFunc( void );
-void DirectionalLightingFunc( void );
-void OldChatFunc( void );
-void FireworksFunc( void );
-static void CrosshairFunc( void *unused );
-static void JoystickFunc( void *unused );
-static void CustomizeControlsFunc( void *unused );
-static void AlwaysRunFunc( void *unused );
-static void FreeLookFunc( void *unused );
-static void MouseSpeedFunc( void *unused );
-void AllowAltTabFunc( void );
-void HudTalkFunc( void );
-void HudGuysFunc( void );
-void PropsFunc( void );
-static void ControlsSetMenuItemValues( void );
-static float ClampCvar( float min, float max, float value );
-static void ControlsResetDefaultsFunc( void *unused );
-static void InvertMouseFunc( void *unused );
-static void LookspringFunc( void *unused );
-static void LookstrafeFunc( void *unused );
-static void UpdateVolumeFunc( void *unused );
-static void UpdateCDVolumeFunc( void *unused );
-static void ConsoleFunc( void *unused );
-static void UpdateSoundQualityFunc( void *unused );
 void NoviceGameFunc( void *data );
 static void StartGame( void );
 void EasyGameFunc( void *data );
@@ -330,7 +332,7 @@ higher res screens.
 */
 void M_DrawCharacter (int cx, int cy, int num)
 {
-	re.DrawChar ( cx + ((viddef.width - 320)>>1), cy + ((viddef.height - 240)>>1), num);
+	re.DrawChar ( cx + ((M_VW() - 320)>>1), cy + ((M_VH() - 240)>>1), num);
 }
 
 void M_Print (int cx, int cy, char *str)
@@ -399,8 +401,8 @@ void M_Main_Draw (void)
 	int		tick = 0;
 	char	*suffix[12] = { "", "", "", "", "", "2", "2", "2", "2", "2", "3", "3" };
 
-	sx = viddef.width * 0.0015625f;
-	sy = viddef.height * 0.0020833334f;
+	sx = M_VW() * 0.0015625f;
+	sy = M_VH() * 0.0020833334f;
 	m_mainmenu_active = 1;
 	now = Sys_Milliseconds ();
 
@@ -417,7 +419,7 @@ void M_Main_Draw (void)
 	if ((rand () & 31) == 22)
 		jitter = 1;
 
-	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/backround.tga");
+	re.DrawStretchPic (0, 0, M_VW(), M_VH(), "/pics/backround.tga");
 
 	re.DrawGetPicSize( &w, &h, "/pics/main.tga");
 	re.DrawStretchPic (0, 0, (int)(w * sx), (int)(h * sy), "/pics/main.tga");
@@ -548,7 +550,7 @@ void Multiplayer_MenuInit( void )
 	int		y;
 
 	sublang = (unsigned short)GetSystemDefaultLangID() >> 10;
-	s_multiplayer_menu.x = viddef.width * 0.50 - 64;
+	s_multiplayer_menu.x = M_VW() * 0.50 - 64;
 	s_multiplayer_menu.nitems = 0;
 	s_multiplayer_menu.xoffset = 0;
 	s_multiplayer_menu.yoffset = 15;
@@ -670,10 +672,13 @@ KEYS MENU
 
 =======================================================================
 */
+/* the actions and their order follow the community patch (p12): "chat" and "team chat" after the
+orders, then the weapons (next / previous and the eight slots). "next weapon" was the second row in the original. An empty
+command is an empty line.
+*/
 char *bindnames[][2] =
 {
 {"+attack", "attack"},
-{"weapnext", "next weapon"},
 {"+forward", "walk forward"},
 {"+back", "backpedal"},
 {"+left", "turn left"},
@@ -700,352 +705,68 @@ char *bindnames[][2] =
 {"flashlight", "flashlight"},
 {"hud", "hud"},
 {"reload", "reload"},
+{"", ""},
 {"key1", "Positive / Follow"},
 {"key2", "Give Special Orders"},
 {"key3", "Negative /   Hold"},
+{"messagemode", "chat"},
+{"messagemode2", "team chat"},
+{"", ""},
+{"weapnext", "next weapon"},
+{"weapprev", "previous weapon"},
+{"use pipe", "pipe"},
+{"use pistol", "pistol"},
+{"use shotgun", "shotgun"},
+{"use tommygun", "tommygun"},
+{"use heavy machinegun", "heavy machinegun"},
+{"use grenade launcher", "grenade launcher"},
+{"use bazooka", "bazooka"},
+{"use flamethrower", "flamethrower"},
 { 0, 0 }
 };
 
+#define NUM_BINDNAMES	( sizeof( bindnames ) / sizeof( bindnames[0] ) - 1 )
+
 int				keys_cursor;
 static int		bind_grab;
+static int		keys_pitch = 10;		// line pitch: 10 as the community patch, 9 (the original) when the screen is too low for 10
 
 static menuframework_s	s_keys_menu;
-static menuaction_s		s_keys_attack_action;
-static menuaction_s		s_keys_change_weapon_action;
-static menuaction_s		s_keys_walk_forward_action;
-static menuaction_s		s_keys_backpedal_action;
-static menuaction_s		s_keys_turn_left_action;
-static menuaction_s		s_keys_turn_right_action;
-static menuaction_s		s_keys_run_action;
-static menuaction_s		s_keys_step_left_action;
-static menuaction_s		s_keys_step_right_action;
-static menuaction_s		s_keys_sidestep_action;
-static menuaction_s		s_keys_look_up_action;
-static menuaction_s		s_keys_look_down_action;
-static menuaction_s		s_keys_center_view_action;
-static menuaction_s		s_keys_mouse_look_action;
-static menuaction_s		s_keys_keyboard_look_action;
-static menuaction_s		s_keys_move_up_action;
-static menuaction_s		s_keys_move_down_action;
-static menuaction_s		s_keys_inventory_action;
-static menuaction_s		s_keys_inv_use_action;
-static menuaction_s		s_keys_inv_drop_action;
-static menuaction_s		s_keys_inv_prev_action;
-static menuaction_s		s_keys_inv_next_action;
-
-static menuaction_s		s_keys_help_computer_action;
-static menuaction_s		s_keys_activate_action;
-static menuaction_s		s_keys_holster_action;
-static menuaction_s		s_keys_flashlight_action;
-static menuaction_s		s_keys_hud_action;
-static menuaction_s		s_keys_reload_action;
-static menuseparator_s	s_keys_blankline;
-static menuaction_s		s_keys_positive_action;
-static menuaction_s		s_keys_neutral_action;
-static menuaction_s		s_keys_negative_action;
-
-
-
-
-
+static menuaction_s		s_keys_actions[NUM_BINDNAMES];
+static menuseparator_s	s_keys_blanklines[NUM_BINDNAMES];
 
 static void Keys_MenuInit( void )
 {
-	int y = 0;
-	int i = 0;
+	int i;
 
-	s_keys_menu.x = viddef.width * 0.50;
+	keys_pitch = M_VH() >= 560 ? 10 : 9;
+
+	s_keys_menu.x = M_VW() * 0.50;
 	s_keys_menu.nitems = 0;
 	s_keys_menu.cursordraw = KeyCursorDrawFunc;
 	s_keys_menu.xoffset = 10;
 	s_keys_menu.yoffset = -30;
 
-	s_keys_attack_action.generic.type	= MTYPE_ACTION;
-	s_keys_attack_action.generic.flags  = QMF_GRAYED;
-	s_keys_attack_action.generic.x		= 0;
-	s_keys_attack_action.generic.y		= y;
-	s_keys_attack_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_attack_action.generic.localdata[0] = i;
-	s_keys_attack_action.generic.name	= bindnames[s_keys_attack_action.generic.localdata[0]][1];
+	for ( i = 0; i < (int)NUM_BINDNAMES; i++ )
+	{
+		if ( !bindnames[i][0][0] )
+		{
+			memset( &s_keys_blanklines[i], 0, sizeof( s_keys_blanklines[i] ) );
+			s_keys_blanklines[i].generic.type = MTYPE_SEPARATOR;
+			s_keys_blanklines[i].generic.y = i * keys_pitch;
+			Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_blanklines[i] );
+			continue;
+		}
+		s_keys_actions[i].generic.type	= MTYPE_ACTION;
+		s_keys_actions[i].generic.flags	= QMF_GRAYED;
+		s_keys_actions[i].generic.x		= 0;
+		s_keys_actions[i].generic.y		= i * keys_pitch;
+		s_keys_actions[i].generic.ownerdraw = DrawKeyBindingFunc;
+		s_keys_actions[i].generic.localdata[0] = i;
+		s_keys_actions[i].generic.name	= bindnames[i][1];
+		Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_actions[i] );
+	}
 
-	s_keys_change_weapon_action.generic.type	= MTYPE_ACTION;
-	s_keys_change_weapon_action.generic.flags  = QMF_GRAYED;
-	s_keys_change_weapon_action.generic.x		= 0;
-	s_keys_change_weapon_action.generic.y		= y += 9;
-	s_keys_change_weapon_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_change_weapon_action.generic.localdata[0] = ++i;
-	s_keys_change_weapon_action.generic.name	= bindnames[s_keys_change_weapon_action.generic.localdata[0]][1];
-
-	s_keys_walk_forward_action.generic.type	= MTYPE_ACTION;
-	s_keys_walk_forward_action.generic.flags  = QMF_GRAYED;
-	s_keys_walk_forward_action.generic.x		= 0;
-	s_keys_walk_forward_action.generic.y		= y += 9;
-	s_keys_walk_forward_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_walk_forward_action.generic.localdata[0] = ++i;
-	s_keys_walk_forward_action.generic.name	= bindnames[s_keys_walk_forward_action.generic.localdata[0]][1];
-
-	s_keys_backpedal_action.generic.type	= MTYPE_ACTION;
-	s_keys_backpedal_action.generic.flags  = QMF_GRAYED;
-	s_keys_backpedal_action.generic.x		= 0;
-	s_keys_backpedal_action.generic.y		= y += 9;
-	s_keys_backpedal_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_backpedal_action.generic.localdata[0] = ++i;
-	s_keys_backpedal_action.generic.name	= bindnames[s_keys_backpedal_action.generic.localdata[0]][1];
-
-	s_keys_turn_left_action.generic.type	= MTYPE_ACTION;
-	s_keys_turn_left_action.generic.flags  = QMF_GRAYED;
-	s_keys_turn_left_action.generic.x		= 0;
-	s_keys_turn_left_action.generic.y		= y += 9;
-	s_keys_turn_left_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_turn_left_action.generic.localdata[0] = ++i;
-	s_keys_turn_left_action.generic.name	= bindnames[s_keys_turn_left_action.generic.localdata[0]][1];
-
-	s_keys_turn_right_action.generic.type	= MTYPE_ACTION;
-	s_keys_turn_right_action.generic.flags  = QMF_GRAYED;
-	s_keys_turn_right_action.generic.x		= 0;
-	s_keys_turn_right_action.generic.y		= y += 9;
-	s_keys_turn_right_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_turn_right_action.generic.localdata[0] = ++i;
-	s_keys_turn_right_action.generic.name	= bindnames[s_keys_turn_right_action.generic.localdata[0]][1];
-
-	s_keys_run_action.generic.type	= MTYPE_ACTION;
-	s_keys_run_action.generic.flags  = QMF_GRAYED;
-	s_keys_run_action.generic.x		= 0;
-	s_keys_run_action.generic.y		= y += 9;
-	s_keys_run_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_run_action.generic.localdata[0] = ++i;
-	s_keys_run_action.generic.name	= bindnames[s_keys_run_action.generic.localdata[0]][1];
-
-	s_keys_step_left_action.generic.type	= MTYPE_ACTION;
-	s_keys_step_left_action.generic.flags  = QMF_GRAYED;
-	s_keys_step_left_action.generic.x		= 0;
-	s_keys_step_left_action.generic.y		= y += 9;
-	s_keys_step_left_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_step_left_action.generic.localdata[0] = ++i;
-	s_keys_step_left_action.generic.name	= bindnames[s_keys_step_left_action.generic.localdata[0]][1];
-
-	s_keys_step_right_action.generic.type	= MTYPE_ACTION;
-	s_keys_step_right_action.generic.flags  = QMF_GRAYED;
-	s_keys_step_right_action.generic.x		= 0;
-	s_keys_step_right_action.generic.y		= y += 9;
-	s_keys_step_right_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_step_right_action.generic.localdata[0] = ++i;
-	s_keys_step_right_action.generic.name	= bindnames[s_keys_step_right_action.generic.localdata[0]][1];
-
-	s_keys_sidestep_action.generic.type	= MTYPE_ACTION;
-	s_keys_sidestep_action.generic.flags  = QMF_GRAYED;
-	s_keys_sidestep_action.generic.x		= 0;
-	s_keys_sidestep_action.generic.y		= y += 9;
-	s_keys_sidestep_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_sidestep_action.generic.localdata[0] = ++i;
-	s_keys_sidestep_action.generic.name	= bindnames[s_keys_sidestep_action.generic.localdata[0]][1];
-
-	s_keys_look_up_action.generic.type	= MTYPE_ACTION;
-	s_keys_look_up_action.generic.flags  = QMF_GRAYED;
-	s_keys_look_up_action.generic.x		= 0;
-	s_keys_look_up_action.generic.y		= y += 9;
-	s_keys_look_up_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_look_up_action.generic.localdata[0] = ++i;
-	s_keys_look_up_action.generic.name	= bindnames[s_keys_look_up_action.generic.localdata[0]][1];
-
-	s_keys_look_down_action.generic.type	= MTYPE_ACTION;
-	s_keys_look_down_action.generic.flags  = QMF_GRAYED;
-	s_keys_look_down_action.generic.x		= 0;
-	s_keys_look_down_action.generic.y		= y += 9;
-	s_keys_look_down_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_look_down_action.generic.localdata[0] = ++i;
-	s_keys_look_down_action.generic.name	= bindnames[s_keys_look_down_action.generic.localdata[0]][1];
-
-	s_keys_center_view_action.generic.type	= MTYPE_ACTION;
-	s_keys_center_view_action.generic.flags  = QMF_GRAYED;
-	s_keys_center_view_action.generic.x		= 0;
-	s_keys_center_view_action.generic.y		= y += 9;
-	s_keys_center_view_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_center_view_action.generic.localdata[0] = ++i;
-	s_keys_center_view_action.generic.name	= bindnames[s_keys_center_view_action.generic.localdata[0]][1];
-
-	s_keys_mouse_look_action.generic.type	= MTYPE_ACTION;
-	s_keys_mouse_look_action.generic.flags  = QMF_GRAYED;
-	s_keys_mouse_look_action.generic.x		= 0;
-	s_keys_mouse_look_action.generic.y		= y += 9;
-	s_keys_mouse_look_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_mouse_look_action.generic.localdata[0] = ++i;
-	s_keys_mouse_look_action.generic.name	= bindnames[s_keys_mouse_look_action.generic.localdata[0]][1];
-
-	s_keys_keyboard_look_action.generic.type	= MTYPE_ACTION;
-	s_keys_keyboard_look_action.generic.flags  = QMF_GRAYED;
-	s_keys_keyboard_look_action.generic.x		= 0;
-	s_keys_keyboard_look_action.generic.y		= y += 9;
-	s_keys_keyboard_look_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_keyboard_look_action.generic.localdata[0] = ++i;
-	s_keys_keyboard_look_action.generic.name	= bindnames[s_keys_keyboard_look_action.generic.localdata[0]][1];
-
-	s_keys_move_up_action.generic.type	= MTYPE_ACTION;
-	s_keys_move_up_action.generic.flags  = QMF_GRAYED;
-	s_keys_move_up_action.generic.x		= 0;
-	s_keys_move_up_action.generic.y		= y += 9;
-	s_keys_move_up_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_move_up_action.generic.localdata[0] = ++i;
-	s_keys_move_up_action.generic.name	= bindnames[s_keys_move_up_action.generic.localdata[0]][1];
-
-	s_keys_move_down_action.generic.type	= MTYPE_ACTION;
-	s_keys_move_down_action.generic.flags  = QMF_GRAYED;
-	s_keys_move_down_action.generic.x		= 0;
-	s_keys_move_down_action.generic.y		= y += 9;
-	s_keys_move_down_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_move_down_action.generic.localdata[0] = ++i;
-	s_keys_move_down_action.generic.name	= bindnames[s_keys_move_down_action.generic.localdata[0]][1];
-
-	s_keys_inventory_action.generic.type	= MTYPE_ACTION;
-	s_keys_inventory_action.generic.flags  = QMF_GRAYED;
-	s_keys_inventory_action.generic.x		= 0;
-	s_keys_inventory_action.generic.y		= y += 9;
-	s_keys_inventory_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_inventory_action.generic.localdata[0] = ++i;
-	s_keys_inventory_action.generic.name	= bindnames[s_keys_inventory_action.generic.localdata[0]][1];
-
-	s_keys_inv_use_action.generic.type	= MTYPE_ACTION;
-	s_keys_inv_use_action.generic.flags  = QMF_GRAYED;
-	s_keys_inv_use_action.generic.x		= 0;
-	s_keys_inv_use_action.generic.y		= y += 9;
-	s_keys_inv_use_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_inv_use_action.generic.localdata[0] = ++i;
-	s_keys_inv_use_action.generic.name	= bindnames[s_keys_inv_use_action.generic.localdata[0]][1];
-
-	s_keys_inv_drop_action.generic.type	= MTYPE_ACTION;
-	s_keys_inv_drop_action.generic.flags  = QMF_GRAYED;
-	s_keys_inv_drop_action.generic.x		= 0;
-	s_keys_inv_drop_action.generic.y		= y += 9;
-	s_keys_inv_drop_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_inv_drop_action.generic.localdata[0] = ++i;
-	s_keys_inv_drop_action.generic.name	= bindnames[s_keys_inv_drop_action.generic.localdata[0]][1];
-
-	s_keys_inv_prev_action.generic.type	= MTYPE_ACTION;
-	s_keys_inv_prev_action.generic.flags  = QMF_GRAYED;
-	s_keys_inv_prev_action.generic.x		= 0;
-	s_keys_inv_prev_action.generic.y		= y += 9;
-	s_keys_inv_prev_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_inv_prev_action.generic.localdata[0] = ++i;
-	s_keys_inv_prev_action.generic.name	= bindnames[s_keys_inv_prev_action.generic.localdata[0]][1];
-
-	s_keys_inv_next_action.generic.type	= MTYPE_ACTION;
-	s_keys_inv_next_action.generic.flags  = QMF_GRAYED;
-	s_keys_inv_next_action.generic.x		= 0;
-	s_keys_inv_next_action.generic.y		= y += 9;
-	s_keys_inv_next_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_inv_next_action.generic.localdata[0] = ++i;
-	s_keys_inv_next_action.generic.name	= bindnames[s_keys_inv_next_action.generic.localdata[0]][1];
-
-	s_keys_help_computer_action.generic.type	= MTYPE_ACTION;
-	s_keys_help_computer_action.generic.flags  = QMF_GRAYED;
-	s_keys_help_computer_action.generic.x		= 0;
-	s_keys_help_computer_action.generic.y		= y += 9;
-	s_keys_help_computer_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_help_computer_action.generic.localdata[0] = ++i;
-	s_keys_help_computer_action.generic.name	= bindnames[s_keys_help_computer_action.generic.localdata[0]][1];
-
-	s_keys_activate_action.generic.type	= MTYPE_ACTION;
-	s_keys_activate_action.generic.flags  = QMF_GRAYED;
-	s_keys_activate_action.generic.x		= 0;
-	s_keys_activate_action.generic.y		= y += 9;
-	s_keys_activate_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_activate_action.generic.localdata[0] = ++i;
-	s_keys_activate_action.generic.name	= bindnames[s_keys_activate_action.generic.localdata[0]][1];
-
-	s_keys_holster_action.generic.type	= MTYPE_ACTION;
-	s_keys_holster_action.generic.flags  = QMF_GRAYED;
-	s_keys_holster_action.generic.x		= 0;
-	s_keys_holster_action.generic.y		= y += 9;
-	s_keys_holster_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_holster_action.generic.localdata[0] = ++i;
-	s_keys_holster_action.generic.name	= bindnames[s_keys_holster_action.generic.localdata[0]][1];
-
-	s_keys_flashlight_action.generic.type	= MTYPE_ACTION;
-	s_keys_flashlight_action.generic.flags  = QMF_GRAYED;
-	s_keys_flashlight_action.generic.x		= 0;
-	s_keys_flashlight_action.generic.y		= y += 9;
-	s_keys_flashlight_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_flashlight_action.generic.localdata[0] = ++i;
-	s_keys_flashlight_action.generic.name	= bindnames[s_keys_flashlight_action.generic.localdata[0]][1];
-
-	s_keys_hud_action.generic.type	= MTYPE_ACTION;
-	s_keys_hud_action.generic.flags  = QMF_GRAYED;
-	s_keys_hud_action.generic.x		= 0;
-	s_keys_hud_action.generic.y		= y += 9;
-	s_keys_hud_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_hud_action.generic.localdata[0] = ++i;
-	s_keys_hud_action.generic.name	= bindnames[s_keys_hud_action.generic.localdata[0]][1];
-
-	s_keys_reload_action.generic.type	= MTYPE_ACTION;
-	s_keys_reload_action.generic.flags  = QMF_GRAYED;
-	s_keys_reload_action.generic.x		= 0;
-	s_keys_reload_action.generic.y		= y += 9;
-	s_keys_reload_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_reload_action.generic.localdata[0] = ++i;
-	s_keys_reload_action.generic.name	= bindnames[s_keys_reload_action.generic.localdata[0]][1];
-
-	s_keys_blankline.generic.type	= MTYPE_SEPARATOR;
-	y += 9;
-
-	s_keys_positive_action.generic.type	= MTYPE_ACTION;
-	s_keys_positive_action.generic.flags  = QMF_GRAYED;
-	s_keys_positive_action.generic.x		= 0;
-	s_keys_positive_action.generic.y		= y += 9;
-	s_keys_positive_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_positive_action.generic.localdata[0] = ++i;
-	s_keys_positive_action.generic.name	= bindnames[s_keys_positive_action.generic.localdata[0]][1];
-
-	s_keys_neutral_action.generic.type	= MTYPE_ACTION;
-	s_keys_neutral_action.generic.flags  = QMF_GRAYED;
-	s_keys_neutral_action.generic.x		= 0;
-	s_keys_neutral_action.generic.y		= y += 9;
-	s_keys_neutral_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_neutral_action.generic.localdata[0] = ++i;
-	s_keys_neutral_action.generic.name	= bindnames[s_keys_neutral_action.generic.localdata[0]][1];
-
-	s_keys_negative_action.generic.type	= MTYPE_ACTION;
-	s_keys_negative_action.generic.flags  = QMF_GRAYED;
-	s_keys_negative_action.generic.x		= 0;
-	s_keys_negative_action.generic.y		= y += 9;
-	s_keys_negative_action.generic.ownerdraw = DrawKeyBindingFunc;
-	s_keys_negative_action.generic.localdata[0] = ++i;
-	s_keys_negative_action.generic.name	= bindnames[s_keys_negative_action.generic.localdata[0]][1];
-
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_attack_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_change_weapon_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_walk_forward_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_backpedal_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_turn_left_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_turn_right_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_run_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_step_left_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_step_right_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_sidestep_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_look_up_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_look_down_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_center_view_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_mouse_look_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_keyboard_look_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_move_up_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_move_down_action );
-
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inventory_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inv_use_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inv_drop_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inv_prev_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inv_next_action );
-
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_help_computer_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_activate_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_holster_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_flashlight_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_hud_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_reload_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_blankline );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_positive_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_neutral_action );
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_negative_action );
-	
 	Menu_SetStatusBar( &s_keys_menu, "enter to change, backspace to clear" );
 	Menu_Center( &s_keys_menu );
 }
@@ -1053,9 +774,9 @@ static void Keys_MenuInit( void )
 static void KeyCursorDrawFunc( menuframework_s *menu )
 {
 	if ( bind_grab )
-		re.DrawChar( viddef.width / 5 + menu->x, menu->y + menu->cursor * 9, '=' );
+		re.DrawChar( M_VW() / 5 + menu->x, menu->y + menu->cursor * keys_pitch, '=' );
 	else
-		re.DrawChar( viddef.width / 5 + menu->x, menu->y + menu->cursor * 9, 12 + ( ( int ) ( Sys_Milliseconds() / 250 ) & 1 ) );
+		re.DrawChar( M_VW() / 5 + menu->x, menu->y + menu->cursor * keys_pitch, 12 + ( ( int ) ( Sys_Milliseconds() / 250 ) & 1 ) );
 }
 
 static void DrawKeyBindingFunc( void *self )
@@ -1092,11 +813,9 @@ static void M_FindKeysForCommand (char *command, int *twokeys)
 {
 	int		count;
 	int		j;
-	int		l;
 	char	*b;
 
 	twokeys[0] = twokeys[1] = -1;
-	l = strlen(command);
 	count = 0;
 
 	for (j=0 ; j<256 ; j++)
@@ -1104,7 +823,7 @@ static void M_FindKeysForCommand (char *command, int *twokeys)
 		b = keybindings[j];
 		if (!b)
 			continue;
-		if (!strncmp (b, command, l) )
+		if (!Q_stricmp (b, command) )		// the whole command (the original compared a prefix, so "messagemode" found "messagemode2")
 		{
 			twokeys[count] = j;
 			count++;
@@ -1158,17 +877,14 @@ static const char *Keys_MenuKey( int key )
 static void M_UnbindCommand (char *command)
 {
 	int		j;
-	int		l;
 	char	*b;
-
-	l = strlen(command);
 
 	for (j=0 ; j<256 ; j++)
 	{
 		b = keybindings[j];
 		if (!b)
 			continue;
-		if (!strncmp (b, command, l) )
+		if (!Q_stricmp (b, command) )		// the whole command, as M_FindKeysForCommand
 			Key_SetBinding (j, "");
 	}
 }
@@ -1189,507 +905,102 @@ static void KeyBindingFunc( void *self )
 }
 
 
-// Kingpin option items
-static menulist_s	s_options_old_chat_box;
-static int m_popup_state;	/* unused */
-static menulist_s	s_alt_tab_list;
-static menulist_s	s_options_hudtalk_box;
-static menulist_s	s_options_hudguys_box;
-static menulist_s	s_options_props_box;
-static menuslider_s	s_firework_scale;
-static menuslider_s	s_options_decaltime_bar;
-
-
-
 /*
 =======================================================================
 
-CONTROLS MENU
+OPTIONS MENU (the controls menu of Quake II)
 
+the items and their order follow the community patch (p12, v1.21p12.0.3), from its screenshots.
+The original items p12 dropped (sound quality, sound compatibility, props,
+reset defaults) are gone from the menu; their cvars stay (console). Fireworks, blood time and directional lighting moved
+to the video menu, as in p12. Every item writes its cvar only when it is changed, so opening the menu never rounds a
+value that has no entry (a value from the console shows as the nearest entry).
+Not built yet (a later batch): reverb, buffer / delay, raw mouse input, auto-redownload, the crosshair colour "custom".
 =======================================================================
 */
-static cvar_t *win_allowalttab;		// (the menu's own copy; vid_dll.c has a global of the same name)
 extern cvar_t *in_joystick;
 
 static menuframework_s	s_options_menu;
-static menuaction_s		s_options_defaults_action;
 static menuaction_s		s_options_customize_options_action;
+static menuaction_s		s_options_console_action;
+static menuslider_s		s_options_sfxvolume_slider;
+static menulist_s		s_options_cdvolume_box;
+static menulist_s		s_options_focus_box;			// s_focus
+static menulist_s		s_options_models_box;			// s_models
 static menuslider_s		s_options_sensitivity_slider;
-static menulist_s		s_options_freelook_box;
-static menulist_s		s_options_alwaysrun_box;
 static menulist_s		s_options_invertmouse_box;
+static menulist_s		s_options_freelook_box;
 static menulist_s		s_options_lookspring_box;
 static menulist_s		s_options_lookstrafe_box;
-static menulist_s		s_options_crosshair_box;
-static menuslider_s		s_options_sfxvolume_slider;
+static menulist_s		s_options_alwaysrun_box;
 static menulist_s		s_options_joystick_box;
-static menulist_s		s_options_cdvolume_box;
-static menulist_s		s_options_quality_list;
-static menulist_s		s_options_compatibility_list;
-static menulist_s		s_options_console_action;
-static menulist_s		s_options_cl_captions_box;		// "captions"
-static menulist_s		s_options_directional_lighting_box;	// "directional lighting"
+static menulist_s		s_options_crosshair_box;
+static menulist_s		s_options_chsize_box;			// crosshairsize
+static menulist_s		s_options_chcolor_box;			// crosshaircolor
+static menulist_s		s_options_chnames_box;			// crosshairnames
+static menulist_s		s_options_hudtalk_box;
+static menulist_s		s_options_hudguys_box;
+static menulist_s		s_options_cl_captions_box;
+static menuslider_s		s_options_conbright_slider;		// con_brightness
+static menuslider_s		s_options_conalpha_slider;		// con_alpha
+static menulist_s		s_options_conscale_box;			// con_scale
+static menulist_s		s_options_conwidth_box;			// con_maxwidth
+static menulist_s		s_options_notify_box;			// con_notifylines
+static menulist_s		s_options_chatlines_box;		// cl_chatlines
+static menulist_s		s_options_old_chat_box;
+static menulist_s		s_options_shotfmt_box;			// screenshot_quality / screenshot_format
+static menulist_s		s_options_shotname_box;			// screenshot_name
+static menulist_s		s_options_cpusleep_box;			// cpusleep
+static menulist_s		s_alt_tab_list;					// win_allowalttab
+static menulist_s		s_options_f12quit_box;			// win_f12quit
 
+static int				s_options_y;
 
+static const float	s_chsize_values[] = { 1, 1.5f, 2, 2.5f, 3, 4 };
+static const float	s_conscale_values[] = { 0, 1, 1.25f, 1.5f, 1.75f, 2 };
+static const float	s_conwidth_values[] = { 0, 40, 60, 80, 100, 120, 160 };
+static const float	s_chatlines_values[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16 };
+static const int	s_shot_quality[] = { 0, 0, 100, 95, 90, 85 };		// png, targa, then JPEG qualities
 
-
-
-
-
-
-
-
-
-static void NoAltTabFunc( void *unused )
-{ }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-void Options_MenuInit( void )
+// the entry of v[0..n-1] nearest x (display only: the cvar is not changed)
+static int M_NearestIndex (const float *v, int n, float x)
 {
-	extern cvar_t *cl_parental_lock, *cl_physical_memory, *win_allowalttab;
-	int y;
+	int i, best = 0;
 
-	static const char *cd_music_items[] =
-	{
-		"disabled",
-		"enabled",
-		0
-	};
-	static const char *quality_items[] =
-	{
-		"low", "high", 0
-	};
-
-	static const char *compatibility_items[] =
-	{
-		"max compatibility", "max performance", 0
-	};
-
-	static const char *yesno_names[] =
-	{
-		"no",
-		"yes",
-		0
-	};
-
-	static const char *crosshair_names[] =
-	{
-		"none",
-		"cross",
-		"dot",
-		"angle",
-		0
-	};
-
-	win_allowalttab = Cvar_Get( "win_allowalttab", "0", CVAR_ARCHIVE );
-
-	/*
-	** configure controls menu and menu items
-	*/
-	s_options_menu.x = viddef.width / 2;
-	y = 0;
-	s_options_menu.y = viddef.height / 2 - 58;
-	s_options_menu.nitems = 0;
-	s_options_menu.xoffset = 30;
-	s_options_menu.yoffset = -15;
-
-	s_options_sfxvolume_slider.generic.type	= MTYPE_SLIDER;
-	s_options_sfxvolume_slider.generic.x	= 0;
-	s_options_sfxvolume_slider.generic.y	= 0;
-	s_options_sfxvolume_slider.generic.name	= "effects volume";
-	s_options_sfxvolume_slider.generic.callback	= UpdateVolumeFunc;
-	s_options_sfxvolume_slider.minvalue		= 0;
-	s_options_sfxvolume_slider.maxvalue		= 10;
-	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
-
-	// the CD music item is hidden by the parental lock
-	if ( !cl_parental_lock->value )
-	{
-		y += 10;
-		s_options_cdvolume_box.generic.type	= MTYPE_SPINCONTROL;
-	s_options_cdvolume_box.generic.x		= 0;
-	s_options_cdvolume_box.generic.y		= y;
-	s_options_cdvolume_box.generic.name	= "CD music";
-	s_options_cdvolume_box.generic.callback	= UpdateCDVolumeFunc;
-	s_options_cdvolume_box.itemnames		= cd_music_items;
-	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
-	}
-
-	// the sound quality item needs more than 64 MB of physical memory
-	if ( cl_physical_memory->value > 64 )
-	{
-		y += 10;
-		s_options_quality_list.generic.type	= MTYPE_SPINCONTROL;
-	s_options_quality_list.generic.x		= 0;
-	s_options_quality_list.generic.y		= y;
-	s_options_quality_list.generic.name		= "sound quality";
-	s_options_quality_list.generic.callback = UpdateSoundQualityFunc;
-	s_options_quality_list.itemnames		= quality_items;
-	s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
-	}
-
-	y += 10;
-	s_options_compatibility_list.generic.type	= MTYPE_SPINCONTROL;
-	s_options_compatibility_list.generic.x		= 0;
-	s_options_compatibility_list.generic.y		= y;
-	s_options_compatibility_list.generic.name	= "sound compatibility";
-	s_options_compatibility_list.generic.callback = UpdateSoundQualityFunc;
-	s_options_compatibility_list.itemnames		= compatibility_items;
-	s_options_compatibility_list.curvalue		= Cvar_VariableValue( "s_primary" );
-
-	y += 20;
-	s_options_sensitivity_slider.generic.y		= y;
-	y += 10;
-	s_options_alwaysrun_box.generic.y	= y;
-	y += 10;
-	s_options_invertmouse_box.generic.y	= y;
-	y += 10;
-	s_options_lookspring_box.generic.y	= y;
-	y += 10;
-	s_options_lookstrafe_box.generic.y	= y;
-	y += 10;
-	s_options_freelook_box.generic.y	= y;
-	y += 10;
-	s_options_joystick_box.generic.y	= y;
-	y += 20;
-	s_options_crosshair_box.generic.y	= y;
-	y += 10;
-	s_options_hudtalk_box.generic.y		= y;
-	y += 10;
-
-	s_options_sensitivity_slider.generic.type	= MTYPE_SLIDER;
-	s_options_sensitivity_slider.generic.x		= 0;
-	s_options_sensitivity_slider.generic.name	= "mouse speed";
-	s_options_sensitivity_slider.generic.callback = MouseSpeedFunc;
-	s_options_sensitivity_slider.minvalue		= 2;
-	s_options_sensitivity_slider.maxvalue		= 22;
-
-	s_options_alwaysrun_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_alwaysrun_box.generic.x	= 0;
-	s_options_alwaysrun_box.generic.name	= "always run";
-	s_options_alwaysrun_box.generic.callback = AlwaysRunFunc;
-	s_options_alwaysrun_box.itemnames = yesno_names;
-
-	s_options_invertmouse_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_invertmouse_box.generic.x	= 0;
-	s_options_invertmouse_box.generic.name	= "invert mouse";
-	s_options_invertmouse_box.generic.callback = InvertMouseFunc;
-	s_options_invertmouse_box.itemnames = yesno_names;
-
-	s_options_lookspring_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_lookspring_box.generic.x	= 0;
-	s_options_lookspring_box.generic.name	= "lookspring";
-	s_options_lookspring_box.generic.callback = LookspringFunc;
-	s_options_lookspring_box.itemnames = yesno_names;
-
-	s_options_lookstrafe_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_lookstrafe_box.generic.x	= 0;
-	s_options_lookstrafe_box.generic.name	= "lookstrafe";
-	s_options_lookstrafe_box.generic.callback = LookstrafeFunc;
-	s_options_lookstrafe_box.itemnames = yesno_names;
-
-	s_options_freelook_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_freelook_box.generic.x	= 0;
-	s_options_freelook_box.generic.name	= "free look";
-	s_options_freelook_box.generic.callback = FreeLookFunc;
-	s_options_freelook_box.itemnames = yesno_names;
-
-	s_options_joystick_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_joystick_box.generic.x	= 0;
-	s_options_joystick_box.generic.name	= "use joystick";
-	s_options_joystick_box.generic.callback = JoystickFunc;
-	s_options_joystick_box.itemnames = yesno_names;
-
-	s_options_crosshair_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_crosshair_box.generic.x	= 0;
-	s_options_crosshair_box.generic.name	= "crosshair";
-	s_options_crosshair_box.generic.callback = CrosshairFunc;
-	s_options_crosshair_box.itemnames = crosshair_names;
-
-	s_options_hudtalk_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_hudtalk_box.generic.x	= 0;
-	s_options_hudtalk_box.generic.name	= "talk icons";
-	s_options_hudtalk_box.generic.callback = HudTalkFunc;
-	s_options_hudtalk_box.itemnames = yesno_names;
-
-	s_options_hudguys_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_hudguys_box.generic.x	= 0;
-	s_options_hudguys_box.generic.y		= y;
-	s_options_hudguys_box.generic.name	= "hire icons";
-	y += 10;
-	s_options_cl_captions_box.generic.y	= y;
-	y += 20;
-	s_firework_scale.generic.y	= y;
-	y += 10;
-	s_options_directional_lighting_box.generic.y	= y;
-	y += 10;
-	s_options_old_chat_box.generic.y		= y;
-	y += 10;
-	s_options_hudguys_box.generic.callback = HudGuysFunc;
-	s_options_hudguys_box.itemnames = yesno_names;
-
-	s_options_cl_captions_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_cl_captions_box.generic.x	= 0;
-	s_options_cl_captions_box.generic.name	= "captions";
-	s_options_cl_captions_box.generic.callback = CaptionsFunc;
-	s_options_cl_captions_box.itemnames = yesno_names;
-
-	s_firework_scale.generic.type	= MTYPE_SLIDER;
-	s_firework_scale.generic.x	= 0;
-	s_firework_scale.generic.name	= "fireworks";
-	s_firework_scale.generic.callback = FireworksFunc;
-	s_firework_scale.minvalue		= 0;
-	s_firework_scale.maxvalue		= 3;
-
-	s_options_directional_lighting_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_directional_lighting_box.generic.x	= 0;
-	s_options_directional_lighting_box.generic.name	= "directional lighting";
-	s_options_directional_lighting_box.generic.callback = DirectionalLightingFunc;
-	s_options_directional_lighting_box.itemnames = yesno_names;
-
-	s_options_old_chat_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_old_chat_box.generic.x	= 0;
-	s_options_old_chat_box.generic.name	= "old chat display";
-	s_options_old_chat_box.generic.callback = OldChatFunc;
-	s_options_old_chat_box.itemnames = yesno_names;
-
-	s_options_decaltime_bar.generic.type	= MTYPE_SLIDER;
-	s_options_decaltime_bar.generic.x	= 0;
-	s_options_decaltime_bar.generic.y	= y;
-	s_options_decaltime_bar.generic.name	= "blood time";
-	s_options_decaltime_bar.generic.callback = BloodTimeFunc;
-	s_options_decaltime_bar.minvalue		= 0;
-	s_options_decaltime_bar.maxvalue		= 10;
-	s_options_decaltime_bar.curvalue		= Cvar_VariableValue( "cl_bloodtime" );
-
-	y += 10;
-	s_options_props_box.generic.y		= y;
-	y += 20;
-	s_alt_tab_list.generic.y	= y;
-	y += 20;
-	s_options_customize_options_action.generic.y = y;
-
-	s_options_props_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_props_box.generic.x	= 0;
-	s_options_props_box.generic.name	= "props";
-	s_options_props_box.generic.callback = PropsFunc;
-	s_options_props_box.itemnames = yesno_names;
-
-	s_alt_tab_list.generic.type = MTYPE_SPINCONTROL;
-	s_alt_tab_list.generic.x	= 0;
-	s_alt_tab_list.generic.name	= "allow alt-tab";
-	s_alt_tab_list.generic.callback = AllowAltTabFunc;
-	s_alt_tab_list.itemnames = yesno_names;
-
-	s_options_customize_options_action.generic.type	= MTYPE_ACTION;
-	s_options_customize_options_action.generic.x		= 0;
-	s_options_customize_options_action.generic.name	= "customize controls";
-	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
-
-	s_options_defaults_action.generic.type	= MTYPE_ACTION;
-	s_options_defaults_action.generic.x		= 0;
-	y += 10;
-	s_options_defaults_action.generic.y		= y;
-	s_options_defaults_action.generic.name	= "reset defaults";
-	s_options_defaults_action.generic.callback = ControlsResetDefaultsFunc;
-
-	// the console is only offered with developer set
-	if ( developer->value )
-	{
-		y += 10;
-
-	s_options_console_action.generic.type	= MTYPE_ACTION;
-	s_options_console_action.generic.x		= 0;
-	s_options_console_action.generic.y		= y;
-	s_options_console_action.generic.name	= "go to console";
-	s_options_console_action.generic.callback = ConsoleFunc;
-	}
-
-	ControlsSetMenuItemValues();
-
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sfxvolume_slider );
-	if ( !cl_parental_lock->value )
-		Menu_AddItem( &s_options_menu, ( void * ) &s_options_cdvolume_box );
-	if ( cl_physical_memory->value > 64 )
-		Menu_AddItem( &s_options_menu, ( void * ) &s_options_quality_list );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_compatibility_list );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sensitivity_slider );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_alwaysrun_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_invertmouse_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookspring_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookstrafe_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_freelook_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_joystick_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_crosshair_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_hudtalk_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_hudguys_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_cl_captions_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_firework_scale );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_directional_lighting_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_old_chat_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_decaltime_bar );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_props_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_alt_tab_list );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_customize_options_action );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_defaults_action );
-	if ( developer->value )
-		Menu_AddItem( &s_options_menu, ( void * ) &s_options_console_action );
-
-	Menu_Center( &s_options_menu );
+	for ( i = 1; i < n; i++ )
+		if ( fabs( v[i] - x ) < fabs( v[best] - x ) )
+			best = i;
+	return best;
 }
 
-/* the "captions" option callback */
-void CaptionsFunc( void )
+// places the next item s_options_y below the previous one (gap: an empty line first) and adds it
+static void Options_Add( void *item, qboolean gap )
 {
-	Cvar_SetValue( "cl_captions", s_options_cl_captions_box.curvalue );
+	menucommon_s *c = ( menucommon_s * ) item;
+
+	if ( gap && s_options_menu.nitems )
+		s_options_y += 10;
+	c->x = 0;
+	c->y = s_options_y;
+	s_options_y += 10;
+	Menu_AddItem( &s_options_menu, item );
 }
 
-/* the "blood time" slider callback */
-void BloodTimeFunc( void )
+static void Options_List( menulist_s *l, const char *name, const char **names, void (*callback)( void * ) )
 {
-	Cvar_SetValue( "cl_bloodtime", s_options_decaltime_bar.curvalue );
+	l->generic.type = MTYPE_SPINCONTROL;
+	l->generic.name = name;
+	l->generic.callback = callback;
+	l->itemnames = names;
 }
 
-/* the "directional lighting" option callback */
-void DirectionalLightingFunc( void )
+static void Options_Slider( menuslider_s *s, const char *name, float min, float max, void (*callback)( void * ) )
 {
-	Cvar_SetValue( "r_directional_lighting", s_options_directional_lighting_box.curvalue );
-}
-
-void OldChatFunc( void )
-{
-	Cvar_SetValue( "cl_oldchat", s_options_old_chat_box.curvalue );
-}
-
-/* the "fireworks" option callback; reads its menu item's curvalue. */
-void FireworksFunc( void )
-{
-	Cvar_SetValue( "cl_fireworks", s_firework_scale.curvalue );
-}
-
-static void CrosshairFunc( void *unused )
-{
-	Cvar_SetValue( "crosshair", s_options_crosshair_box.curvalue );
-}
-
-static void JoystickFunc( void *unused )
-{
-	Cvar_SetValue( "in_joystick", s_options_joystick_box.curvalue );
-}
-
-static void CustomizeControlsFunc( void *unused )
-{
-	M_Menu_Keys_f();
-}
-
-static void AlwaysRunFunc( void *unused )
-{
-	Cvar_SetValue( "cl_run", s_options_alwaysrun_box.curvalue );
-}
-
-static void FreeLookFunc( void *unused )
-{
-	Cvar_SetValue( "freelook", s_options_freelook_box.curvalue );
-}
-
-static void MouseSpeedFunc( void *unused )
-{
-	Cvar_SetValue( "sensitivity", s_options_sensitivity_slider.curvalue / 2.0F );
-}
-
-void AllowAltTabFunc( void )
-{
-	Cvar_SetValue( "win_allowalttab", s_alt_tab_list.curvalue );
-}
-
-void HudTalkFunc( void )
-{
-	Cvar_SetValue( "hudtalk", s_options_hudtalk_box.curvalue );
-}
-
-void HudGuysFunc( void )
-{
-	Cvar_SetValue( "hudguys", s_options_hudguys_box.curvalue );
-}
-
-void PropsFunc( void )
-{
-	Cvar_SetValue( "props", s_options_props_box.curvalue );
-	if ( s_options_props_box.curvalue )
-		Cbuf_AddText( "cmd hideprops\n" );
-	else
-		Cbuf_AddText( "cmd showprops\n" );
-}
-
-static void ControlsSetMenuItemValues( void )
-{
-	extern cvar_t *cl_physical_memory, *cl_bloodtime, *cl_captions, *cl_oldchat, *hudtalk, *hudguys, *props;
-	extern cvar_t *directional_lighting, *win_allowalttab;
-
-	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
-	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
-	if ( cl_physical_memory->value > 64 )
-		s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
-	s_options_sensitivity_slider.curvalue	= ( sensitivity->value ) * 2;
-
-	s_firework_scale.curvalue = Cvar_VariableValue( "cl_fireworks" );
-	if ( s_firework_scale.curvalue > 3 )
-		s_firework_scale.curvalue = 3;
-
-	Cvar_SetValue( "cl_run", ClampCvar( 0, 1, cl_run->value ) );
-	s_options_alwaysrun_box.curvalue		= cl_run->value;
-
-	s_options_invertmouse_box.curvalue		= m_pitch->value < 0;
-
-	Cvar_SetValue( "lookspring", ClampCvar( 0, 1, lookspring->value ) );
-	s_options_lookspring_box.curvalue		= lookspring->value;
-
-	Cvar_SetValue( "lookstrafe", ClampCvar( 0, 1, lookstrafe->value ) );
-	s_options_lookstrafe_box.curvalue		= lookstrafe->value;
-
-	Cvar_SetValue( "freelook", ClampCvar( 0, 1, freelook->value ) );
-	s_options_freelook_box.curvalue			= freelook->value;
-
-	Cvar_SetValue( "crosshair", ClampCvar( 0, 3, crosshair->value ) );
-	s_options_crosshair_box.curvalue		= crosshair->value;
-
-	Cvar_SetValue( "hudtalk", ClampCvar( 0, 1, hudtalk->value ) );
-	s_options_hudtalk_box.curvalue = hudtalk->value;
-
-	Cvar_SetValue( "hudguys", ClampCvar( 0, 1, hudguys->value ) );
-	s_options_hudguys_box.curvalue = hudguys->value;
-
-	Cvar_SetValue( "props", ClampCvar( 0, 1, props->value ) );
-	s_options_props_box.curvalue = props->value;
-
-	Cvar_SetValue( "r_directional_lighting", ClampCvar( 0, 1, directional_lighting->value ) );
-	s_options_directional_lighting_box.curvalue = directional_lighting->value;
-
-	Cvar_SetValue( "cl_oldchat", ClampCvar( 0, 1, cl_oldchat->value ) );
-	s_options_old_chat_box.curvalue = cl_oldchat->value;
-
-	s_options_decaltime_bar.curvalue = cl_bloodtime->value;
-
-	Cvar_SetValue( "cl_captions", ClampCvar( 0, 1, cl_captions->value ) );
-	s_options_cl_captions_box.curvalue = cl_captions->value;
-
-	Cvar_SetValue( "in_joystick", ClampCvar( 0, 1, in_joystick->value ) );
-	s_options_joystick_box.curvalue		= in_joystick->value;
-
-	s_alt_tab_list.curvalue = win_allowalttab->value;
+	s->generic.type = MTYPE_SLIDER;
+	s->generic.name = name;
+	s->generic.callback = callback;
+	s->minvalue = min;
+	s->maxvalue = max;
 }
 
 static float ClampCvar( float min, float max, float value )
@@ -1699,17 +1010,39 @@ static float ClampCvar( float min, float max, float value )
 	return value;
 }
 
-static void ControlsResetDefaultsFunc( void *unused )
+static void UpdateVolumeFunc( void *unused )
 {
-	Cbuf_AddText ("exec default.cfg\n");
-	Cbuf_Execute();
+	Cvar_SetValue( "s_volume", s_options_sfxvolume_slider.curvalue * 0.1f );
+}
 
-	ControlsSetMenuItemValues();
+static void UpdateCDVolumeFunc( void *unused )
+{
+	Cvar_SetValue( "cd_nocd", !s_options_cdvolume_box.curvalue );
+}
+
+static void FocusFunc( void *unused )
+{
+	Cvar_SetValue( "s_focus", s_options_focus_box.curvalue );
+}
+
+static void ModelSoundsFunc( void *unused )
+{
+	Cvar_SetValue( "s_models", s_options_models_box.curvalue );
+}
+
+static void MouseSpeedFunc( void *unused )
+{
+	Cvar_SetValue( "sensitivity", s_options_sensitivity_slider.curvalue / 2.0F );
 }
 
 static void InvertMouseFunc( void *unused )
 {
 	Cvar_SetValue( "m_pitch", -m_pitch->value );
+}
+
+static void FreeLookFunc( void *unused )
+{
+	Cvar_SetValue( "freelook", s_options_freelook_box.curvalue );
 }
 
 /* LookspringFunc / LookstrafeFunc: Kingpin stores the cvar's own truth value (nonzero -> 1), not the list's curvalue */
@@ -1723,16 +1056,125 @@ static void LookstrafeFunc( void *unused )
 	Cvar_SetValue( "lookstrafe", lookstrafe->value == 0 );
 }
 
-static void UpdateVolumeFunc( void *unused )
+static void AlwaysRunFunc( void *unused )
 {
-	Cvar_SetValue( "s_volume", s_options_sfxvolume_slider.curvalue * 0.1f );
+	Cvar_SetValue( "cl_run", s_options_alwaysrun_box.curvalue );
 }
 
-static void UpdateCDVolumeFunc( void *unused )
+static void JoystickFunc( void *unused )
 {
-	Cvar_SetValue( "cd_nocd", !s_options_cdvolume_box.curvalue );
+	Cvar_SetValue( "in_joystick", s_options_joystick_box.curvalue );
 }
 
+static void CrosshairFunc( void *unused )
+{
+	Cvar_SetValue( "crosshair", s_options_crosshair_box.curvalue );
+}
+
+static void CrosshairSizeFunc( void *unused )
+{
+	Cvar_SetValue( "crosshairsize", s_chsize_values[s_options_chsize_box.curvalue] );
+}
+
+static void CrosshairColorFunc( void *unused )
+{
+	Cvar_SetValue( "crosshaircolor", s_options_chcolor_box.curvalue );
+}
+
+static void CrosshairNamesFunc( void *unused )
+{
+	Cvar_SetValue( "crosshairnames", s_options_chnames_box.curvalue );
+}
+
+static void HudTalkFunc( void *unused )
+{
+	Cvar_SetValue( "hudtalk", s_options_hudtalk_box.curvalue );
+}
+
+static void HudGuysFunc( void *unused )
+{
+	Cvar_SetValue( "hudguys", s_options_hudguys_box.curvalue );
+}
+
+/* the "captions" option callback */
+static void CaptionsFunc( void *unused )
+{
+	Cvar_SetValue( "cl_captions", s_options_cl_captions_box.curvalue );
+}
+
+static void ConBrightnessFunc( void *unused )
+{
+	Cvar_SetValue( "con_brightness", s_options_conbright_slider.curvalue * 0.1f );
+}
+
+static void ConAlphaFunc( void *unused )
+{
+	Cvar_SetValue( "con_alpha", s_options_conalpha_slider.curvalue * 0.1f );
+}
+
+static void ConScaleFunc( void *unused )
+{
+	Cvar_SetValue( "con_scale", s_conscale_values[s_options_conscale_box.curvalue] );
+}
+
+static void ConWidthFunc( void *unused )
+{
+	Cvar_SetValue( "con_maxwidth", s_conwidth_values[s_options_conwidth_box.curvalue] );
+}
+
+static void NotifyLinesFunc( void *unused )
+{
+	Cvar_SetValue( "con_notifylines", s_options_notify_box.curvalue );
+}
+
+static void ChatLinesFunc( void *unused )
+{
+	Cvar_SetValue( "cl_chatlines", s_chatlines_values[s_options_chatlines_box.curvalue] );
+}
+
+static void OldChatFunc( void *unused )
+{
+	Cvar_SetValue( "cl_oldchat", s_options_old_chat_box.curvalue );
+}
+
+// png (our default, quality 0 and screenshot_format png), targa (quality 0, format tga), JPEG at 100 / 95 / 90 / 85
+static void ScreenshotFormatFunc( void *unused )
+{
+	int i = s_options_shotfmt_box.curvalue;
+
+	Cvar_SetValue( "screenshot_quality", s_shot_quality[i] );
+	if ( i == 0 )
+		Cvar_Set( "screenshot_format", "png" );
+	else if ( i == 1 )
+		Cvar_Set( "screenshot_format", "tga" );
+}
+
+static void ScreenshotNameFunc( void *unused )
+{
+	Cvar_SetValue( "screenshot_name", s_options_shotname_box.curvalue );
+}
+
+static void CpuSleepFunc( void *unused )
+{
+	Cvar_SetValue( "cpusleep", s_options_cpusleep_box.curvalue );
+}
+
+static void AllowAltTabFunc( void *unused )
+{
+	Cvar_SetValue( "win_allowalttab", s_alt_tab_list.curvalue );
+}
+
+static void F12QuitFunc( void *unused )
+{
+	Cvar_SetValue( "win_f12quit", s_options_f12quit_box.curvalue );
+}
+
+static void CustomizeControlsFunc( void *unused )
+{
+	M_Menu_Keys_f();
+}
+
+/* "go to console" (as the community patch: always offered; the original showed it only with developer set) */
 static void ConsoleFunc( void *unused )
 {
 	/*
@@ -1753,29 +1195,200 @@ static void ConsoleFunc( void *unused )
 	cls.key_dest = key_console;
 }
 
-static void UpdateSoundQualityFunc( void *unused )
+static void ControlsSetMenuItemValues( void )
 {
-	if ( s_options_quality_list.curvalue )
+	extern cvar_t *cl_captions, *cl_oldchat, *hudtalk, *hudguys, *win_allowalttab;
+	int i;
+
+	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
+	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
+	s_options_focus_box.curvalue			= Cvar_Get( "s_focus", "1", CVAR_ARCHIVE )->value != 0;
+	s_options_models_box.curvalue			= Cvar_Get( "s_models", "1", CVAR_ARCHIVE )->value != 0;
+	s_options_sensitivity_slider.curvalue	= ( sensitivity->value ) * 2;
+
+	s_options_invertmouse_box.curvalue		= m_pitch->value < 0;
+
+	Cvar_SetValue( "freelook", ClampCvar( 0, 1, freelook->value ) );
+	s_options_freelook_box.curvalue			= freelook->value;
+
+	Cvar_SetValue( "lookspring", ClampCvar( 0, 1, lookspring->value ) );
+	s_options_lookspring_box.curvalue		= lookspring->value;
+
+	Cvar_SetValue( "lookstrafe", ClampCvar( 0, 1, lookstrafe->value ) );
+	s_options_lookstrafe_box.curvalue		= lookstrafe->value;
+
+	Cvar_SetValue( "cl_run", ClampCvar( 0, 1, cl_run->value ) );
+	s_options_alwaysrun_box.curvalue		= cl_run->value;
+
+	Cvar_SetValue( "in_joystick", ClampCvar( 0, 1, in_joystick->value ) );
+	s_options_joystick_box.curvalue		= in_joystick->value;
+
+	Cvar_SetValue( "crosshair", ClampCvar( 0, 3, crosshair->value ) );
+	s_options_crosshair_box.curvalue		= crosshair->value;
+	s_options_chsize_box.curvalue = M_NearestIndex( s_chsize_values, sizeof( s_chsize_values ) / sizeof( s_chsize_values[0] ),
+		Cvar_Get( "crosshairsize", "1", CVAR_ARCHIVE )->value );
+	i = (int)Cvar_Get( "crosshaircolor", "0", CVAR_ARCHIVE )->value;
+	s_options_chcolor_box.curvalue = ( i < 0 || i > 6 ) ? 0 : i;
+	i = (int)Cvar_Get( "crosshairnames", "1", CVAR_ARCHIVE )->value;
+	s_options_chnames_box.curvalue = ( i < 0 || i > 2 ) ? 2 : i;
+
+	Cvar_SetValue( "hudtalk", ClampCvar( 0, 1, hudtalk->value ) );
+	s_options_hudtalk_box.curvalue = hudtalk->value;
+
+	Cvar_SetValue( "hudguys", ClampCvar( 0, 1, hudguys->value ) );
+	s_options_hudguys_box.curvalue = hudguys->value;
+
+	Cvar_SetValue( "cl_captions", ClampCvar( 0, 1, cl_captions->value ) );
+	s_options_cl_captions_box.curvalue = cl_captions->value;
+
+	s_options_conbright_slider.curvalue = Cvar_Get( "con_brightness", "1", CVAR_ARCHIVE )->value * 10;
+	s_options_conalpha_slider.curvalue = Cvar_Get( "con_alpha", "1", CVAR_ARCHIVE )->value * 10;
+	s_options_conscale_box.curvalue = M_NearestIndex( s_conscale_values, sizeof( s_conscale_values ) / sizeof( s_conscale_values[0] ),
+		Cvar_Get( "con_scale", "0", CVAR_ARCHIVE )->value );
+	s_options_conwidth_box.curvalue = M_NearestIndex( s_conwidth_values, sizeof( s_conwidth_values ) / sizeof( s_conwidth_values[0] ),
+		Cvar_Get( "con_maxwidth", "0", CVAR_ARCHIVE )->value );
+	i = (int)Cvar_Get( "con_notifylines", "4", CVAR_ARCHIVE )->value;
+	s_options_notify_box.curvalue = i < 0 ? 0 : i > 10 ? 10 : i;
+	s_options_chatlines_box.curvalue = M_NearestIndex( s_chatlines_values, sizeof( s_chatlines_values ) / sizeof( s_chatlines_values[0] ),
+		Cvar_Get( "cl_chatlines", "8", CVAR_ARCHIVE )->value );
+
+	Cvar_SetValue( "cl_oldchat", ClampCvar( 0, 1, cl_oldchat->value ) );
+	s_options_old_chat_box.curvalue = cl_oldchat->value;
+
 	{
-		Cvar_SetValue( "s_khz", 22 );
-		Cvar_SetValue( "s_loadas8bit", false );
+		// the renderer registers these at the first screenshot (gl_rmisc.c); the same defaults
+		int		q = (int)Cvar_Get( "screenshot_quality", "95", CVAR_ARCHIVE )->value;
+		cvar_t	*fmt = Cvar_Get( "screenshot_format", "png", CVAR_ARCHIVE );
+
+		if ( q > 0 )
+		{
+			float jpeg[4] = { 100, 95, 90, 85 };
+
+			s_options_shotfmt_box.curvalue = 2 + M_NearestIndex( jpeg, 4, (float)q );
+		}
+		else
+			s_options_shotfmt_box.curvalue = !Q_stricmp( fmt->string, "tga" ) ? 1 : 0;
+		s_options_shotname_box.curvalue = Cvar_Get( "screenshot_name", "0", CVAR_ARCHIVE )->value != 0;
 	}
-	else
-	{
-		Cvar_SetValue( "s_khz", 11 );
-		Cvar_SetValue( "s_loadas8bit", true );
-	}
-	
-	Cvar_SetValue( "s_primary", s_options_compatibility_list.curvalue );
 
-	M_Print( 180, 192,  "Restarting the sound system. This" );
-	M_Print( 180, 200, "could take up to a minute, so" );
-	M_Print( 180, 208, "please be patient." );
+	s_options_cpusleep_box.curvalue = Cvar_Get( "cpusleep", "0", CVAR_ARCHIVE )->value != 0;
+	s_alt_tab_list.curvalue = win_allowalttab->value != 0;
+	s_options_f12quit_box.curvalue = Cvar_Get( "win_f12quit", "0", CVAR_ARCHIVE )->value != 0;
+}
 
-	// the text box won't show up unless we do a buffer swap
-	re.EndFrame();
+void Options_MenuInit( void )
+{
+	extern cvar_t *cl_parental_lock;
 
-	CL_Snd_Restart_f();
+	static const char *cd_music_items[] = { "disabled", "enabled", 0 };
+	static const char *yesno_names[] = { "no", "yes", 0 };
+	static const char *crosshair_names[] = { "none", "cross", "dot", "angle", 0 };
+	static const char *chsize_names[] = { "1x", "1.5x", "2x", "2.5x", "3x", "4x", 0 };
+	static const char *chcolor_names[] = { "original", "white", "green", "blue", "yellow", "magenta", "cyan", 0 };
+	static const char *chnames_names[] = { "above", "below", "bottom", 0 };
+	static const char *conscale_names[] = { "auto", "100%", "125%", "150%", "175%", "200%", 0 };
+	static const char *conwidth_names[] = { "full", "40", "60", "80", "100", "120", "160", 0 };
+	static const char *notify_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", 0 };
+	static const char *chatlines_names[] = { "1", "2", "3", "4", "5", "6", "8", "10", "12", "16", 0 };
+	static const char *shotfmt_names[] = { "png", "targa", "jpeg (100% qual)", "jpeg (95% qual)", "jpeg (90% qual)", "jpeg (85% qual)", 0 };
+	static const char *shotname_names[] = { "default", "map name", 0 };
+
+	Cvar_Get( "win_allowalttab", "1", CVAR_ARCHIVE );
+
+	s_options_menu.x = M_VW() / 2;
+	s_options_menu.y = M_VH() / 2 - 58;
+	s_options_menu.nitems = 0;
+	s_options_menu.xoffset = 30;
+	s_options_menu.yoffset = -15;
+	s_options_y = 0;
+
+	Options_Slider( &s_options_sfxvolume_slider, "effects volume", 0, 10, UpdateVolumeFunc );
+	Options_List( &s_options_cdvolume_box, "CD music", cd_music_items, UpdateCDVolumeFunc );
+	Options_List( &s_options_focus_box, "mute when inactive", yesno_names, FocusFunc );
+	Options_List( &s_options_models_box, "custom model sounds", yesno_names, ModelSoundsFunc );
+
+	Options_Slider( &s_options_sensitivity_slider, "mouse speed", 2, 22, MouseSpeedFunc );
+	Options_List( &s_options_invertmouse_box, "invert mouse", yesno_names, InvertMouseFunc );
+	Options_List( &s_options_freelook_box, "free look", yesno_names, FreeLookFunc );
+	Options_List( &s_options_lookspring_box, "lookspring", yesno_names, LookspringFunc );
+	Options_List( &s_options_lookstrafe_box, "lookstrafe", yesno_names, LookstrafeFunc );
+	Options_List( &s_options_alwaysrun_box, "always run", yesno_names, AlwaysRunFunc );
+	Options_List( &s_options_joystick_box, "use joystick", yesno_names, JoystickFunc );
+
+	Options_List( &s_options_crosshair_box, "crosshair", crosshair_names, CrosshairFunc );
+	Options_List( &s_options_chsize_box, "crosshair size", chsize_names, CrosshairSizeFunc );
+	Options_List( &s_options_chcolor_box, "crosshair color", chcolor_names, CrosshairColorFunc );
+	Options_List( &s_options_chnames_box, "crosshair names", chnames_names, CrosshairNamesFunc );
+
+	Options_List( &s_options_hudtalk_box, "talk icons", yesno_names, HudTalkFunc );
+	Options_List( &s_options_hudguys_box, "hire icons", yesno_names, HudGuysFunc );
+	Options_List( &s_options_cl_captions_box, "captions", yesno_names, CaptionsFunc );
+
+	Options_Slider( &s_options_conbright_slider, "console brightness", 0, 10, ConBrightnessFunc );
+	Options_Slider( &s_options_conalpha_slider, "console opacity", 1, 10, ConAlphaFunc );
+	Options_List( &s_options_conscale_box, "console font size", conscale_names, ConScaleFunc );
+	Options_List( &s_options_conwidth_box, "console line width", conwidth_names, ConWidthFunc );
+	Options_List( &s_options_notify_box, "notification lines", notify_names, NotifyLinesFunc );
+	Options_List( &s_options_chatlines_box, "chat display lines", chatlines_names, ChatLinesFunc );
+	Options_List( &s_options_old_chat_box, "old chat display", yesno_names, OldChatFunc );
+
+	Options_List( &s_options_shotfmt_box, "screenshot format", shotfmt_names, ScreenshotFormatFunc );
+	Options_List( &s_options_shotname_box, "screenshot naming", shotname_names, ScreenshotNameFunc );
+	Options_List( &s_options_cpusleep_box, "lower cpu usage", yesno_names, CpuSleepFunc );
+	Options_List( &s_alt_tab_list, "allow alt-tab/enter", yesno_names, AllowAltTabFunc );
+	Options_List( &s_options_f12quit_box, "allow f12 to quit", yesno_names, F12QuitFunc );
+
+	s_options_customize_options_action.generic.type	= MTYPE_ACTION;
+	s_options_customize_options_action.generic.name	= "customize controls";
+	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
+
+	s_options_console_action.generic.type	= MTYPE_ACTION;
+	s_options_console_action.generic.name	= "go to console";
+	s_options_console_action.generic.callback = ConsoleFunc;
+
+	ControlsSetMenuItemValues();
+
+	Options_Add( &s_options_sfxvolume_slider, false );
+	if ( !cl_parental_lock->value )		// the CD music item is hidden by the parental lock (as the original)
+		Options_Add( &s_options_cdvolume_box, false );
+	Options_Add( &s_options_focus_box, false );
+	Options_Add( &s_options_models_box, false );
+
+	Options_Add( &s_options_sensitivity_slider, true );
+	Options_Add( &s_options_invertmouse_box, false );
+	Options_Add( &s_options_freelook_box, false );
+	Options_Add( &s_options_lookspring_box, false );
+	Options_Add( &s_options_lookstrafe_box, false );
+	Options_Add( &s_options_alwaysrun_box, false );
+	Options_Add( &s_options_joystick_box, false );
+
+	Options_Add( &s_options_crosshair_box, true );
+	Options_Add( &s_options_chsize_box, false );
+	Options_Add( &s_options_chcolor_box, false );
+	Options_Add( &s_options_chnames_box, false );
+
+	Options_Add( &s_options_hudtalk_box, true );
+	Options_Add( &s_options_hudguys_box, false );
+	Options_Add( &s_options_cl_captions_box, false );
+
+	Options_Add( &s_options_conbright_slider, true );
+	Options_Add( &s_options_conalpha_slider, false );
+	Options_Add( &s_options_conscale_box, false );
+	Options_Add( &s_options_conwidth_box, false );
+	Options_Add( &s_options_notify_box, false );
+	Options_Add( &s_options_chatlines_box, false );
+	Options_Add( &s_options_old_chat_box, false );
+
+	Options_Add( &s_options_shotfmt_box, true );
+	Options_Add( &s_options_shotname_box, false );
+	Options_Add( &s_options_cpusleep_box, false );
+	Options_Add( &s_alt_tab_list, false );
+	Options_Add( &s_options_f12quit_box, false );
+
+	Options_Add( &s_options_customize_options_action, true );
+	Options_Add( &s_options_console_action, false );
+
+	Menu_Center( &s_options_menu );
 }
 
 void Options_MenuDraw (void)
@@ -2286,12 +1899,12 @@ void M_Credits_MenuDraw( void )
 {
 	int i, y;
 
-	re.DrawStretchPic( 0, 0, viddef.width, viddef.height, "/pics/credits.tga" );
+	re.DrawStretchPic( 0, 0, M_VW(), M_VH(), "/pics/credits.tga" );
 
 	/*
 	** draw the credits
 	*/
-	for ( i = 0, y = viddef.height - ( ( cls.realtime - credits_start_time ) / 40.0F ); credits[i] && y < viddef.height; y += 10, i++ )
+	for ( i = 0, y = M_VH() - ( ( cls.realtime - credits_start_time ) / 40.0F ); credits[i] && y < M_VH(); y += 10, i++ )
 	{
 		int j, stringoffset = 0;
 		int bold = false;
@@ -2314,7 +1927,7 @@ void M_Credits_MenuDraw( void )
 		{
 			int x;
 
-			x = ( viddef.width - strlen( credits[i] ) * 8 - stringoffset * 8 ) / 2 + ( j + stringoffset ) * 8;
+			x = ( M_VW() - strlen( credits[i] ) * 8 - stringoffset * 8 ) / 2 + ( j + stringoffset ) * 8;
 
 			if ( bold )
 				re.DrawChar( x, y, credits[i][j+stringoffset] + 128 );
@@ -2391,7 +2004,7 @@ void Game_MenuInit( void )
 	/* The five skill level names, NULL terminated. Unused: the code below uses the same literals directly. */
 	static const char *skill_names[] = {"novice", "easy", "medium", "hard", "real", 0};
 
-	s_game_menu.x = viddef.width * 0.50;
+	s_game_menu.x = M_VW() * 0.50;
 	s_game_menu.nitems = 0;
 	s_game_menu.xoffset = -50;
 	s_game_menu.yoffset = 0;
@@ -2602,8 +2215,8 @@ void LoadGame_MenuInit( void )
 	int i;
 	int y;
 
-	s_loadgame_menu.x = viddef.width / 2 - 120;
-	s_loadgame_menu.y = viddef.height / 2 - 58;
+	s_loadgame_menu.x = M_VW() / 2 - 120;
+	s_loadgame_menu.y = M_VH() / 2 - 58;
 	s_loadgame_menu.nitems = 0;
 	s_loadgame_menu.xoffset = 90;
 	s_loadgame_menu.yoffset = -10;
@@ -2695,8 +2308,8 @@ void SaveGame_MenuInit( void )
 	int y;
 	menuaction_s *a;
 
-	s_savegame_menu.x = viddef.width / 2 - 120;
-	s_savegame_menu.y = viddef.height / 2 - 58;
+	s_savegame_menu.x = M_VW() / 2 - 120;
+	s_savegame_menu.y = M_VH() / 2 - 58;
 	i = 0;
 	s_savegame_menu.nitems = 0;
 	s_savegame_menu.xoffset = 80;
@@ -2759,40 +2372,176 @@ JOIN SERVER MENU
 
 =============================================================================
 */
-#define MAX_LOCAL_SERVERS 8
+#define MAX_LOCAL_SERVERS	128		// servers kept (broadcast answers, the address book and servers.txt)
+#define JS_MAX_ROWS			40		// rows on screen at most (the menu holds 64 items, 3 are fixed)
+#define JS_COLS				SRVL_MAX_COLS	// the most characters of one row; the row width follows the screen (js_layout, see JoinServer_MenuInit)
+#define JS_FIRST_ROW		3		// the menu items before the rows: address book, title, refresh
 
 static menuframework_s	s_joinserver_menu;
 static menuseparator_s	s_joinserver_server_title;
 static menuaction_s		s_joinserver_search_action;
 static menuaction_s		s_joinserver_address_book_action;
-static menuaction_s		s_joinserver_server_actions[MAX_LOCAL_SERVERS];
+static menuaction_s		s_joinserver_server_actions[JS_MAX_ROWS];
 
 int		m_num_servers;
 #define	NO_SERVER_STRING	"<no server>"
 
-// user readable information
-static char local_server_names[MAX_LOCAL_SERVERS][80];
+// the servers heard from, kept sorted by ping (unknown last, then arrival order)
+typedef struct
+{
+	netadr_t	adr;
+	char		info[96];		// "name map n/m": the server's info string, or built from a GameSpy reply
+	char		gametype[24];	// from a GameSpy reply, else empty
+	int			ping;			// ms, -1 unknown
+	int			seq;			// arrival order
+} joinserver_t;
 
-// network address
-static netadr_t local_server_netadr[MAX_LOCAL_SERVERS];
+static joinserver_t	js_servers[MAX_LOCAL_SERVERS];
+static int			js_seq;
+static int			js_full_said;
+static char			js_rowtext[JS_MAX_ROWS][SRVL_ROW_SIZE + 24];
+static srvl_layout_t	js_layout;		// the row layout: width and columns that fit between the plaque and the screen edge
+static int			js_nrows;		// rows that fit on this screen
+static int			js_first;		// the server shown in the first row
+static int			js_inited;
+static qboolean		js_scrolling;
 
-void M_AddToServerList (netadr_t adr, char *info)
+static int JS_Compare (const void *pa, const void *pb)
+{
+	const joinserver_t	*a = pa, *b = pb;
+
+	if ((a->ping < 0) != (b->ping < 0))
+		return a->ping < 0 ? 1 : -1;
+	if (a->ping != b->ping)
+		return a->ping - b->ping;
+	return a->seq - b->seq;
+}
+
+// One row from the server's info text ("name map n/m", as Quake II's info reply or built from a GameSpy reply). J1, as the community patch:
+// the players first, then (ours) the ping, then the whole name to the end of the row; the map and game type columns are gone so the name has
+// the room. A name longer than the row (rare: 50 and more characters at 1600x1200) still ends with "...".
+static void JS_FormatRow (char *out, size_t outsize, const joinserver_t *s)
+{
+	char	name[96], map[SRVL_MAP_W * 4 + 8], n[SRVL_MAX_COLS + 1], pl[16], pg[16];
+	int		num, max, namew = js_layout.cols - 11;
+
+	SRVL_SplitInfo (s->info, name, sizeof(name), map, sizeof(map), &num, &max);
+	if (namew > SRVL_MAX_COLS)
+		namew = SRVL_MAX_COLS;
+	SRVL_FitText (n, sizeof(n), name, namew, "...");
+	if (num >= 0 && max >= 0)
+		Com_sprintf (pl, sizeof(pl), "%2d/%-2d", num > 99 ? 99 : num, max > 99 ? 99 : max);
+	else
+		strcpy (pl, "  -  ");
+	if (s->ping >= 0)
+		Com_sprintf (pg, sizeof(pg), "%4i", s->ping > 9999 ? 9999 : s->ping);
+	else
+		strcpy (pg, "  --");
+	Com_sprintf (out, (int)outsize, "%s %s %s", pl, pg, n);
+}
+
+// Rebuilds the menu items from the list: sorts, clamps the scroll position, writes the row texts.
+// follow: keep the cursor on the server it was on (the list may have been re-sorted); else the cursor stays on its screen row.
+static void JS_Rebuild (qboolean follow)
+{
+	netadr_t	seladr;
+	qboolean	hadsel = false;
+	int			i, nvis, cur, count = m_num_servers;
+
+	if (!js_inited)
+		return;
+
+	cur = s_joinserver_menu.cursor;
+	if (follow && count > 0 && cur >= JS_FIRST_ROW && js_first + cur - JS_FIRST_ROW < count)
+	{
+		seladr = js_servers[js_first + cur - JS_FIRST_ROW].adr;
+		hadsel = true;
+	}
+
+	qsort (js_servers, count, sizeof(js_servers[0]), JS_Compare);
+
+	if (hadsel)
+	{
+		for (i = 0; i < count; i++)
+			if (NET_CompareAdr (js_servers[i].adr, seladr))
+				break;
+		if (i < count)
+		{
+			if (i < js_first)
+				js_first = i;
+			else if (i >= js_first + js_nrows)
+				js_first = i - js_nrows + 1;
+			cur = JS_FIRST_ROW + i - js_first;
+		}
+	}
+	if (js_first > count - js_nrows)
+		js_first = count - js_nrows;
+	if (js_first < 0)
+		js_first = 0;
+
+	nvis = count - js_first;
+	if (nvis > js_nrows)
+		nvis = js_nrows;
+
+	s_joinserver_menu.nitems = 0;
+	Menu_AddItem (&s_joinserver_menu, &s_joinserver_address_book_action);
+	Menu_AddItem (&s_joinserver_menu, &s_joinserver_server_title);
+	Menu_AddItem (&s_joinserver_menu, &s_joinserver_search_action);
+
+	if (count == 0)
+	{
+		strcpy (js_rowtext[0], NO_SERVER_STRING);
+		Menu_AddItem (&s_joinserver_menu, &s_joinserver_server_actions[0]);
+		nvis = 1;
+	}
+	else
+		for (i = 0; i < nvis; i++)
+		{
+			JS_FormatRow (js_rowtext[i], sizeof(js_rowtext[i]), &js_servers[js_first + i]);
+			Menu_AddItem (&s_joinserver_menu, &s_joinserver_server_actions[i]);
+		}
+
+	if (cur >= s_joinserver_menu.nitems)
+		cur = s_joinserver_menu.nitems - 1;
+	if (cur < 0)
+		cur = 0;
+	s_joinserver_menu.cursor = cur;
+}
+
+void M_AddToServerList (netadr_t adr, char *info, int ping, const char *gametype)
 {
 	int		i;
 
-	if (m_num_servers == MAX_LOCAL_SERVERS)
-		return;
 	while ( *info == ' ' )
 		info++;
 
-	// ignore if duplicated
+	// one entry per address: a second answer (a refresh, or broadcast and list both reaching it) replaces the first
 	for (i=0 ; i<m_num_servers ; i++)
-		if (!strcmp(info, local_server_names[i]))
-			return;
+		if (NET_CompareAdr (js_servers[i].adr, adr))
+			break;
 
-	local_server_netadr[m_num_servers] = adr;
-	strncpy (local_server_names[m_num_servers], info, sizeof(local_server_names[0])-1);
-	m_num_servers++;
+	if (i == m_num_servers)
+	{
+		if (m_num_servers == MAX_LOCAL_SERVERS)
+		{
+			if (!js_full_said)
+			{
+				Com_Printf ("server list full (%i servers); the others are not shown\n", MAX_LOCAL_SERVERS);
+				js_full_said = 1;
+			}
+			return;
+		}
+		js_servers[i].seq = js_seq++;
+		m_num_servers++;
+	}
+	js_servers[i].adr = adr;
+	strncpy (js_servers[i].info, info, sizeof(js_servers[i].info) - 1);
+	js_servers[i].info[sizeof(js_servers[i].info) - 1] = 0;
+	js_servers[i].ping = ping;
+	strncpy (js_servers[i].gametype, gametype ? gametype : "", sizeof(js_servers[i].gametype) - 1);
+	js_servers[i].gametype[sizeof(js_servers[i].gametype) - 1] = 0;
+
+	JS_Rebuild (true);
 }
 
 
@@ -2801,15 +2550,12 @@ void JoinServerFunc( void *self )
 	char	buffer[128];
 	int		index;
 
-	index = ( menuaction_s * ) self - s_joinserver_server_actions;
+	index = js_first + (int)(( menuaction_s * ) self - s_joinserver_server_actions);
 
-	if ( Q_stricmp( local_server_names[index], NO_SERVER_STRING ) == 0 )
+	if (index < 0 || index >= m_num_servers)
 		return;
 
-	if (index >= m_num_servers)
-		return;
-
-	Com_sprintf (buffer, sizeof(buffer), "connect %s\n", NET_AdrToString (local_server_netadr[index]));
+	Com_sprintf (buffer, sizeof(buffer), "connect %s\n", NET_AdrToString (js_servers[index].adr));
 	Cbuf_AddText (buffer);
 	M_ForceMenuOff ();
 }
@@ -2821,15 +2567,19 @@ void AddressBookFunc( void *self )
 
 void SearchLocalGames( void )
 {
-	int		i;
-
 	m_num_servers = 0;
-	for (i=0 ; i<MAX_LOCAL_SERVERS ; i++)
-		strcpy (local_server_names[i], NO_SERVER_STRING);
+	js_seq = 0;
+	js_first = 0;
+	js_full_said = 0;
+	JS_Rebuild (false);
 
-	M_Print( 180, 192,  "Searching for local servers, this" );
-	M_Print( 180, 200, "could take up to a minute, so" );
-	M_Print( 180, 208, "please be patient." );
+	{
+		// right of the plaque, where the list is (M_DrawCharacter centres x on a 320x240 area)
+		int		px = s_joinserver_menu.x + M_VW() / 5 - 16 - ((M_VW() - 320) >> 1);
+
+		M_Print( px, 192, "Searching for servers..." );
+		M_Print( px, 200, "please be patient." );
+	}
 
 	// the text box won't show up unless we do a buffer swap
 	re.EndFrame();
@@ -2845,11 +2595,36 @@ void SearchLocalGamesFunc( void *self )
 
 void JoinServer_MenuInit( void )
 {
-	int i;
+	int i, top, rowsw, w = 0, h = 0, plaque_right, left, strip;
 
-	s_joinserver_menu.x = viddef.width * 0.50 - 120;
+	// the list: as many rows as fit between the top of the list and the status line (at 640x480 virtual: 35, at most JS_MAX_ROWS)
+	top = 50;
+	js_nrows = (M_VH() - 24 - top - 40 - 14) / 10;
+	if (js_nrows > JS_MAX_ROWS)
+		js_nrows = JS_MAX_ROWS;
+	if (js_nrows < 8)
+		js_nrows = 8;
+
+	// The main menu's plaque (pics/main.tga, 347 of 640 virtual pixels wide, stretched with the screen as M_Main_Draw does) stays on the left behind
+	// this menu, so the list lives in the strip to the right of it: its left edge is the plaque's right edge plus room for the cursor, its right
+	// edge the screen edge less a margin. The columns that fit decide the row layout (the game type only when there is room, long names cut with "...").
+	re.DrawGetPicSize (&w, &h, "/pics/main.tga");
+	if (w <= 0)
+		w = 347;
+	plaque_right = (int)(w * (M_VW() * 0.0015625f));
+	left = plaque_right + 8;		// J1: the rows start at the plaque's edge and run to the screen edge, as the community patch's list
+	strip = M_VW() - 8 - left;
+	SRVL_Layout (&js_layout, strip / 8);	// only js_layout.cols is used (JS_FormatRow)
+	rowsw = js_layout.cols * 8;
+	if (left + rowsw > M_VW() - 8)
+		left = M_VW() - 8 - rowsw;		// the minimum width does not fit the strip: it moves left, onto the plaque, rather than off the screen
+
+	// Menu_DrawChar adds M_VW()/5, the left justified items sit 16 left of their x
+	s_joinserver_menu.x = left - M_VW() / 5 + 16;
+	s_joinserver_menu.y = top;
 	s_joinserver_menu.nitems = 0;
-	s_joinserver_menu.xoffset = 70;
+	s_joinserver_menu.cursor = 0;
+	s_joinserver_menu.xoffset = 0;
 	s_joinserver_menu.yoffset = 0;
 
 	s_joinserver_address_book_action.generic.type	= MTYPE_ACTION;
@@ -2868,43 +2643,114 @@ void JoinServer_MenuInit( void )
 	s_joinserver_search_action.generic.statusbar = "search for servers";
 
 	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
-	s_joinserver_server_title.generic.name = "connect to...";
-	s_joinserver_server_title.generic.x    = 80;
+	s_joinserver_server_title.generic.name = "connect to... (players, ping)";
+	s_joinserver_server_title.generic.x    = (int)strlen (s_joinserver_server_title.generic.name) * 8 - 24;	// the text starts where the rows do (it is drawn right to left)
 	s_joinserver_server_title.generic.y	   = 30;
 
-	for ( i = 0; i < MAX_LOCAL_SERVERS; i++ )
+	for ( i = 0; i < JS_MAX_ROWS; i++ )
 	{
 		s_joinserver_server_actions[i].generic.type	= MTYPE_ACTION;
-		strcpy (local_server_names[i], NO_SERVER_STRING);
-		s_joinserver_server_actions[i].generic.name	= local_server_names[i];
+		s_joinserver_server_actions[i].generic.name	= js_rowtext[i];
 		s_joinserver_server_actions[i].generic.flags	= QMF_LEFT_JUSTIFY;
 		s_joinserver_server_actions[i].generic.x		= 0;
 		s_joinserver_server_actions[i].generic.y		= 40 + i*10;
 		s_joinserver_server_actions[i].generic.callback = JoinServerFunc;
 		s_joinserver_server_actions[i].generic.statusbar = "press ENTER to connect";
 	}
+	strcpy (js_rowtext[0], NO_SERVER_STRING);
 
-	Menu_AddItem( &s_joinserver_menu, &s_joinserver_address_book_action );
-	Menu_AddItem( &s_joinserver_menu, &s_joinserver_server_title );
-	Menu_AddItem( &s_joinserver_menu, &s_joinserver_search_action );
-
-	for ( i = 0; i < 8; i++ )
-		Menu_AddItem( &s_joinserver_menu, &s_joinserver_server_actions[i] );
-
-	Menu_Center( &s_joinserver_menu );
-
+	js_inited = 1;
 	SearchLocalGames();
 }
 
 void JoinServer_MenuDraw(void)
 {
+	char	line[80];
+	int		y, nvis;
+
 	M_Banner( "m_banner_join_server" );
 	Menu_Draw( &s_joinserver_menu );
+
+	// below the list: which servers are shown, when there are more than rows
+	nvis = m_num_servers - js_first;
+	if (nvis > js_nrows)
+		nvis = js_nrows;
+	if (m_num_servers > js_nrows)
+	{
+		y = s_joinserver_menu.y + 40 + nvis * 10 + 4;
+		Com_sprintf (line, sizeof(line), "%s%i-%i of %i servers  %s",
+			js_first > 0 ? "^ " : "  ", js_first + 1, js_first + nvis, m_num_servers, js_first + nvis < m_num_servers ? "v" : "");
+		Menu_DrawString( s_joinserver_menu.x - 16, y, line );
+	}
+	else if (m_num_servers > 1)
+	{
+		y = s_joinserver_menu.y + 40 + nvis * 10 + 4;
+		Com_sprintf (line, sizeof(line), "%i servers, by ping", m_num_servers);
+		Menu_DrawString( s_joinserver_menu.x - 16, y, line );
+	}
 }
 
 
 const char *JoinServer_MenuKey( int key )
 {
+	int		row, count = m_num_servers, nvis, scroll = 0;
+	qboolean	onrow;
+
+	nvis = count - js_first;
+	if (nvis > js_nrows)
+		nvis = js_nrows;
+	row = s_joinserver_menu.cursor - JS_FIRST_ROW;
+	onrow = count > 0 && row >= 0 && row < nvis;
+
+	switch ( key )
+	{
+	case K_KP_UPARROW:
+	case K_UPARROW:
+		if (onrow && row == 0 && js_first > 0)
+			scroll = -1;
+		break;
+	case K_KP_DOWNARROW:
+	case K_DOWNARROW:
+	case K_TAB:
+		if (onrow && row == nvis - 1 && js_first + nvis < count)
+			scroll = 1;
+		break;
+	case K_KP_PGUP:
+	case K_PGUP:
+		if (count > js_nrows && js_first > 0)
+			scroll = -(js_nrows - 1);
+		break;
+	case K_KP_PGDN:
+	case K_PGDN:
+		if (count > js_nrows && js_first + nvis < count)
+			scroll = js_nrows - 1;
+		break;
+	case K_MWHEELUP:
+		if (js_first > 0)
+			scroll = -3;
+		break;
+	case K_MWHEELDOWN:
+		if (js_first + nvis < count)
+			scroll = 3;
+		break;
+	}
+
+	if (scroll)
+	{
+		int		old = js_first;
+
+		js_first += scroll;
+		if (js_first > count - js_nrows)
+			js_first = count - js_nrows;
+		if (js_first < 0)
+			js_first = 0;
+		if (js_first != old)
+		{
+			JS_Rebuild (false);
+			return menu_move_sound;
+		}
+		return NULL;
+	}
 	return Default_MenuKey( &s_joinserver_menu, key );
 }
 
@@ -3103,7 +2949,7 @@ void StartServer_MenuInit( void )
 	/*
 	** initialize the menu stuff
 	*/
-	s_startserver_menu.x = viddef.width * 0.50;
+	s_startserver_menu.x = M_VW() * 0.50;
 	s_startserver_menu.nitems = 0;
 
 	s_startmap_list.generic.type = MTYPE_SPINCONTROL;
@@ -3286,7 +3132,7 @@ void DMOptions_MenuInit( void )
 	};
 	int dmflags = Cvar_VariableValue( "dmflags" );
 
-	s_dmoptions_menu.x = viddef.width * 0.50;
+	s_dmoptions_menu.x = M_VW() * 0.50;
 	s_dmoptions_menu.nitems = 0;
 
 	s_falls_box.generic.type = MTYPE_SPINCONTROL;
@@ -3533,8 +3379,8 @@ void AddressBook_MenuInit( void )
 {
 	int i;
 
-	s_addressbook_menu.x = viddef.width / 2 - 142;
-	s_addressbook_menu.y = viddef.height / 2 - 58;
+	s_addressbook_menu.x = M_VW() / 2 - 142;
+	s_addressbook_menu.y = M_VH() / 2 - 58;
 	s_addressbook_menu.nitems = 0;
 
 	for ( i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++ )
@@ -4140,7 +3986,6 @@ static int pmicmpfnc( const void *_a, const void *_b )
 int PlayerConfig_ScanAndSelect( void );
 /* Forward declarations of the callbacks defined after PlayerConfig_MenuInit. */
 void ModelCallback( void * );
-void RateCallback( void * );
 void PlayerConfig_DownloadCallback( void * );
 void PlayerConfig_FillExtrasLists( void );
 
@@ -4156,8 +4001,8 @@ qboolean PlayerConfig_MenuInit( void )
 	if ( !PlayerConfig_ScanAndSelect() )
 		return false;
 
-	s_player_config_menu.x = viddef.width / 2; 
-	s_player_config_menu.y = viddef.height / 2;
+	s_player_config_menu.x = M_VW() / 2; 
+	s_player_config_menu.y = M_VH() / 2;
 	s_player_config_menu.nitems = 0;
 	s_player_config_menu.xoffset = -70;
 	s_player_config_menu.yoffset = -20;
@@ -4244,30 +4089,14 @@ qboolean PlayerConfig_MenuInit( void )
 		s_extra_box_control[j].itemnames = rate_names;
 	}
 
-	for (s_rate_i = 0; s_rate_i < sizeof(rate_tbl) / sizeof(*rate_tbl) - 1; s_rate_i++)
-		if (Cvar_VariableValue("rate") == rate_tbl[s_rate_i])
-			break;
-
-	s_player_rate_title.generic.type = MTYPE_SEPARATOR;
-	s_player_rate_title.generic.name = "connect speed";
-	s_player_rate_title.generic.x    = -16;
-
-	s_player_rate_title.generic.y	 = 275;
-	s_player_rate_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_rate_box.generic.x	= -86;
-	s_player_rate_box.generic.y	= 285;
-	s_player_rate_box.generic.name	= 0;
-	s_player_rate_box.generic.cursor_offset = -8;
-	s_player_rate_box.generic.callback = RateCallback;
-	s_player_rate_box.curvalue = s_rate_i;
-	s_player_rate_box.itemnames = rate_names;
+	// J2: "connect speed" (rate) is not in the menu any more, as the community patch (the cvar stays, console only)
 	s_download_skins_title.generic.type = MTYPE_SEPARATOR;
 	s_download_skins_title.generic.name	= "download skins";
 	s_download_skins_title.generic.x	= -16;
-	s_download_skins_title.generic.y	 = 300;
+	s_download_skins_title.generic.y	 = 275;
 	s_player_download_box.generic.type = MTYPE_SPINCONTROL;
 	s_player_download_box.generic.x	= -86;
-	s_player_download_box.generic.y	= 310;
+	s_player_download_box.generic.y	= 285;
 	s_player_download_box.generic.name	= NULL;
 	s_player_download_box.generic.cursor_offset = -8;
 	s_player_download_box.generic.callback = PlayerConfig_DownloadCallback;
@@ -4297,8 +4126,6 @@ qboolean PlayerConfig_MenuInit( void )
 		Menu_AddItem( &s_player_config_menu, &s_player_extras_titles[j] );
 		Menu_AddItem( &s_player_config_menu, &s_extra_box_control[j] );
 	}
-	Menu_AddItem( &s_player_config_menu, &s_player_rate_title );
-	Menu_AddItem( &s_player_config_menu, &s_player_rate_box );
 	Menu_AddItem( &s_player_config_menu, &s_download_skins_title );
 	Menu_AddItem( &s_player_config_menu, &s_player_download_box );
 
@@ -4311,12 +4138,6 @@ qboolean PlayerConfig_MenuInit( void )
 void PlayerConfig_MenuDraw( void );
 
 const char *PlayerConfig_MenuKey (int key);
-
-static void RateCallback( void *unused )
-{
-	if (s_player_rate_box.curvalue != sizeof(rate_tbl) / sizeof(*rate_tbl) - 1)
-		Cvar_SetValue( "rate", rate_tbl[s_player_rate_box.curvalue] );
-}
 
 void PlayerConfig_DownloadCallback( void *self )
 {
@@ -4390,12 +4211,14 @@ void PlayerConfig_MenuDraw( void )
 	s_skin_selected_table[s_player_model_box.curvalue * 3] = s_legs_box.curvalue;
 
 	memset( &refdef, 0, sizeof( refdef ) );
-	sx = viddef.width * 0.0015625f;
-	sy = viddef.height * 0.0020833334f;
-	refdef.x = viddef.width / 8 + viddef.width / 2;
-	refdef.y = viddef.height / 5;
-	refdef.width = (int)( sx * 220 );
-	refdef.height = (int)( sy * 350 );
+	sx = M_VW() * 0.0015625f;
+	sy = M_VH() * 0.0020833334f;
+	// the viewport is in real pixels, the layout in menu (virtual) units
+	// width from sy too (keeps the 220:350 aspect, so the model is not cropped on a wide screen), same centre
+	refdef.x = (int)( ( M_VW() / 8 + M_VW() / 2 + ( sx - sy ) * 110 ) * SCR_MenuScale() );
+	refdef.y = (int)( ( M_VH() / 5 ) * SCR_MenuScale() );
+	refdef.width = (int)( sy * 220 * SCR_MenuScale() );
+	refdef.height = (int)( sy * 350 * SCR_MenuScale() );
 	refdef.fov_x = 40;
 	refdef.fov_y = CalcFov( refdef.fov_x, (float)refdef.width, (float)refdef.height );
 	refdef.time = cls.realtime*0.001;
@@ -4619,8 +4442,8 @@ void CL_DrawInventoryPlayerModel( void )
 	memset( &refdef, 0, sizeof( refdef ) );
 	refdef.x = 0;
 	refdef.y = 0;
-	refdef.width = (int)( sx * 320 );
-	refdef.height = (int)( sy * 470 );
+	refdef.width = (int)( sy * 320 * SCR_Active2DScale() );	// real pixels (viddef is the HUD's virtual screen here)
+	refdef.height = (int)( sy * 470 * SCR_Active2DScale() );
 	refdef.fov_x = 40;
 	refdef.fov_y = CalcFov( refdef.fov_x, (float)refdef.width, (float)refdef.height );
 	refdef.time = cls.realtime * 0.001;
@@ -4871,9 +4694,9 @@ void M_Quit_Draw (void)
 {
 	int		w, h;
 
-	re.DrawFillRGBAlpha (0, 0, viddef.width, viddef.height, 0, 0, 0, 1.0f);
+	re.DrawFillRGBAlpha (0, 0, M_VW(), M_VH(), 0, 0, 0, 1.0f);
 	re.DrawGetPicSize (&w, &h, "/pics/quit.tga");
-	re.DrawPic ( (viddef.width-w)/2, (viddef.height-h)/2, "/pics/quit.tga");
+	re.DrawPic ( (M_VW()-w)/2, (M_VH()-h)/2, "/pics/quit.tga");
 }
 
 
@@ -4915,9 +4738,31 @@ void M_Init (void)
 
 /*
 =================
+M_DrawVersion
+
+As the community patch, which prints its own version there: the build's release at the bottom left of every menu
+screen, in the console font: "v" and KP_RELEASE (qcommon.h), e.g. "v1.22.0-rc.1". The version cvar stays "1.21 ..."
+(servers and server browsers read it).
+=================
+*/
+static void M_DrawVersion (void)
+{
+	char	text[32];
+	int		i;
+
+	Com_sprintf (text, sizeof(text), "v%s", KP_RELEASE);
+
+	for (i = 0; text[i]; i++)
+		re.DrawChar (2 + i * 8, M_VH () - 10, text[i]);
+}
+
+/*
+=================
 M_Draw
 =================
 */
+float menu_scale_drawn = 1;
+
 void M_Draw (void)
 {
 	if (cls.key_dest != key_menu)
@@ -4926,13 +4771,21 @@ void M_Draw (void)
 	// repaint everything next frame
 	SCR_DirtyScreen ();
 
-	// dim everything behind it down
+	// dim everything behind it down (real screen)
 	if (cl.cinematictime > 0)
 		re.DrawFill (0,0,viddef.width, viddef.height, 0);
 	else
 		re.DrawFadeScreen ();
 
+	menu_scale_drawn = SCR_MenuScale ();
+	if (menu_scale_drawn > 1.0f)
+		re.Set2DScale (menu_scale_drawn);
 	m_drawfunc ();
+	if (menu_scale_drawn > 1.0f)
+		re.Set2DScale (menu_scale_drawn);	// a menu that draws a model (player setup) ran re.RenderFrame, which sets the 2D scale back to 1
+	M_DrawVersion ();
+	if (menu_scale_drawn > 1.0f)
+		re.Set2DScale (1);
 
 	// delay playing the enter sound until after the
 	// menu has been drawn, to avoid delay while

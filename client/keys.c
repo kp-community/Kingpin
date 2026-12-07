@@ -88,6 +88,8 @@ keyname_t keynames[] =
 	{"MOUSE1", K_MOUSE1},
 	{"MOUSE2", K_MOUSE2},
 	{"MOUSE3", K_MOUSE3},
+	{"MOUSE4", K_MOUSE4},
+	{"MOUSE5", K_MOUSE5},
 
 	{"JOY1", K_JOY1},
 	{"JOY2", K_JOY2},
@@ -145,6 +147,8 @@ keyname_t keynames[] =
 
 	{"MWHEEL_U", K_MWHEELUP },
 	{"MWHEEL_D", K_MWHEELDOWN },
+	{"MWHEEL_L", K_MWHEELLEFT },
+	{"MWHEEL_R", K_MWHEELRIGHT },
 
 	{"PAUSE", K_PAUSE},
 
@@ -783,6 +787,20 @@ void Key_Event (int key, qboolean down, unsigned time)
 		return;
 	}
 
+	// win_f12quit (as the community patch's "allow f12 to quit"; the patch's cvar name is not known): F12 quits whatever it is bound to
+	if (key == K_F12 && down)
+	{
+		static cvar_t	*win_f12quit;
+
+		if (!win_f12quit)
+			win_f12quit = Cvar_Get ("win_f12quit", "0", CVAR_ARCHIVE);
+		if (win_f12quit->value)
+		{
+			Cbuf_AddText ("quit\n");
+			return;
+		}
+	}
+
 	if (key == K_LEFTARROW)
 	{
 		if (down && key_repeats[key] == 1)
@@ -893,6 +911,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 			{	// button commands add keynum and time as a parm
 				Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
 				Cbuf_AddText (cmd);
+				if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
+					CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
 			}
 			else
 			{

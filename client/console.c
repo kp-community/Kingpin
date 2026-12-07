@@ -25,14 +25,26 @@ float	con_notify_color[3] = {1, 1, 1};
 float	con_mul;
 
 
-#define CON_TIME(line)	con.times[line]
+#define CON_TIME(line)	con.times[(line) % con.totallines]	// modulo (the original indexed past the array)
+#define CON_LEVEL(line)	con.level[(line) % con.totallines]
 
 console_t	con;
+
+static unsigned	con_clear_seq;		// records before this one stay cleared when the text is rebuilt
+static char		con_status[128];	// the status line (Con_SetStatus)
+static void		Con_Rebuild (void);
+static void		Con_LogSink (int area, int level, int flags, const char *fragment, unsigned seq);
 
 cvar_t		*con_notifytime;
 cvar_t		*con_autosize;
 cvar_t		*con_scale;
 cvar_t		*con_highres;
+// as the community patch's options (names and meanings as its menu; defaults: the original game)
+cvar_t		*con_brightness;	// console background brightness, 0..1 (1)
+cvar_t		*con_alpha;			// console background opacity in a running game, 0..1 (1)
+cvar_t		*con_maxwidth;		// console line width in characters, 0 = full width (0)
+cvar_t		*con_notifylines;	// notify lines at the top of the screen (4, Quake II's)
+cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, kingpin.exe's)
 
 
 #define		MAXCMDLINE	256
@@ -156,7 +168,8 @@ Con_Clear_f
 */
 void Con_Clear_f (void)
 {
-	memset (con.text, ' ', CON_TEXTSIZE);
+	con_clear_seq = KPLog_Next ();		// a rebuild leaves the cleared records out
+	Con_Rebuild ();
 }
 
 						
@@ -261,65 +274,51 @@ void Con_MessageMode2_f (void)
 }
 
 /*
+Console scale (con_scale: 0 = automatic from the screen height, 1 = original, larger = that factor).
+The text is laid out and drawn in a virtual screen of width/s x height/s (re.Set2DScale, as the HUD); the background
+picture is drawn first on the real screen so it still fills it.
+*/
+extern float SCR_ConScale (void);
+static float con_s = 1;		// scale in effect for this frame's console drawing
+static int ConVW (void)
+{
+	return (int)(viddef.width / SCR_ConScale ());
+}
+
+static int ConVH (void)
+{
+	return (int)(viddef.height / SCR_ConScale ());
+}
+
+/*
 ================
 Con_CheckResize
 
 If the line width has changed, reformat the buffer.
+the text is laid out again from the log ring at the new width (the original copied the old grid and cut lines).
 ================
 */
 void Con_CheckResize (void)
 {
-	int		i, j, width, oldwidth, oldtotallines, numlines, numchars;
-	char	tbuf[CON_TEXTSIZE];
+	int		width;
 
 	con_mul = 1.0f;
 
-	width = (viddef.width >> 3) - 2;
+	width = (ConVW () >> 3) - 2;
+	if (con_maxwidth && con_maxwidth->value >= CON_MINWIDTH && width > (int)con_maxwidth->value)
+		width = (int)con_maxwidth->value;		// con_maxwidth (as the community patch's "console line width"): 0 = the full width
 
 	if (width == con.linewidth)
 		return;
 
-	if (width < 1)			// video hasn't been initialized yet
-	{
-		width = 38;
-		con.linewidth = width;
-		con.totallines = CON_TEXTSIZE / con.linewidth;
-		memset (con.text, ' ', CON_TEXTSIZE);
-	}
-	else
-	{
-		oldwidth = con.linewidth;
-		con.linewidth = width;
-		oldtotallines = con.totallines;
-		con.totallines = CON_TEXTSIZE / con.linewidth;
-		numlines = oldtotallines;
+	if (width < CON_MINWIDTH)			// video hasn't been initialized yet (or a tiny window)
+		width = CON_MINWIDTH;
+	if (width == con.linewidth)
+		return;
 
-		if (con.totallines < numlines)
-			numlines = con.totallines;
-
-		numchars = oldwidth;
-	
-		if (con.linewidth < numchars)
-			numchars = con.linewidth;
-
-		memcpy (tbuf, con.text, CON_TEXTSIZE);
-		memset (con.text, ' ', CON_TEXTSIZE);
-
-		for (i=0 ; i<numlines ; i++)
-		{
-			for (j=0 ; j<numchars ; j++)
-			{
-				con.text[(con.totallines - 1 - i) * con.linewidth + j] =
-						tbuf[((con.current - i + oldtotallines) %
-							  oldtotallines) * oldwidth + j];
-			}
-		}
-
-		Con_ClearNotify ();
-	}
-
-	con.current = con.totallines - 1;
-	con.display = con.current;
+	con.linewidth = width;
+	con.totallines = CON_TEXTSIZE / con.linewidth;
+	Con_Rebuild ();
 }
 
 
@@ -334,17 +333,24 @@ void Con_Init (void)
 
 	con.linewidth = -1;
 
-	Con_CheckResize ();
-	
-	Com_Printf ("Console initialized.\n");
+	con.initialized = true;
+	Con_CheckResize ();						// lays out what was printed before the console existed
+	KPLog_SetConsoleSink (Con_LogSink);		// the console is a sink of the log (kplog.h)
+
+	Com_DPrintf ("Console initialized.\n");
 
 //
 // register our commands
 //
 	con_notifytime = Cvar_Get ("con_notifytime", "8", 0);
 	gl_driver = Cvar_Get ("gl_driver", "", 0);
-	con_scale = Cvar_Get ("con_scale", "1", 0);
+	con_scale = Cvar_Get ("con_scale", "0", CVAR_ARCHIVE);
 	con_highres = Cvar_Get ("con_highres", "0", 0);
+	con_brightness = Cvar_Get ("con_brightness", "1", CVAR_ARCHIVE);
+	con_alpha = Cvar_Get ("con_alpha", "1", CVAR_ARCHIVE);
+	con_maxwidth = Cvar_Get ("con_maxwidth", "0", CVAR_ARCHIVE);
+	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
+	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
 	if (gl_driver->string[0] == '3')
 		con_autosize = Cvar_Get ("con_autosize", "0", 0);
 	else
@@ -385,19 +391,14 @@ All console printing must go through this in order to be logged to disk
 If no console is visible, the text will appear at the top of the game window
 ================
 */
-/*
-==============================================================================
+/* Quake II's Con_Print, given the mask, the log level of the line (its colour) and whether a new line
+   shows in the notify area. The log's console sink (Con_LogSink) and Con_Rebuild call it. */
+static int	con_cr;
 
-DRAWING
-
-==============================================================================
-*/
-void Con_Print (char *txt)
+static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 {
 	int		y;
 	int		c, l;
-	static int	cr;
-	int		mask;
 
 	if (!con.initialized)
 		return;
@@ -407,15 +408,12 @@ void Con_Print (char *txt)
 		mask = 128;		// go to colored text
 		txt++;
 	}
-	else
-		mask = 0;
 
-
-	while ( (c = *txt) )
+	while ( (c = (unsigned char)*txt) )
 	{
 	// count word length
 		for (l=0 ; l< con.linewidth ; l++)
-			if ( txt[l] <= ' ')
+			if ( (unsigned char)txt[l] <= ' ')
 				break;
 
 	// word wrap
@@ -424,19 +422,22 @@ void Con_Print (char *txt)
 
 		txt++;
 
-		if (cr)
+		if (con_cr)
 		{
 			con.current--;
-			cr = false;
+			con_cr = false;
 		}
 
-		
+
 		if (!con.x)
 		{
 			Con_Linefeed ();
 		// mark time for transparent overlay
 			if (con.current >= 0)
-				CON_TIME(con.current) = cls.realtime;
+			{
+				CON_TIME(con.current) = notify ? cls.realtime : 0;
+				CON_LEVEL(con.current) = (unsigned char)level;
+			}
 		}
 
 		switch (c)
@@ -447,19 +448,133 @@ void Con_Print (char *txt)
 
 		case '\r':
 			con.x = 0;
-			cr = 1;
+			con_cr = 1;
 			break;
 
 		default:	// display character and advance
 			y = con.current % con.totallines;
-			con.text[y*con.linewidth+con.x] = c | mask | con.ormask;
+			con.text[y*con.linewidth+con.x] = c | mask;
 			con.x++;
 			if (con.x >= con.linewidth)
 				con.x = 0;
 			break;
 		}
-		
+
 	}
+}
+
+// which new lines flash in the notify area: problems, and what the game says (chat has its own overlay there)
+static qboolean Con_Notifies (int area, int level, int flags)
+{
+	return level <= LL_WARN || area == LA_GAME || (flags & LF_CHAT);
+}
+
+// the colour of a line of the given log level; NULL for info (drawn as before)
+static const float *Con_LevelColor (int level)
+{
+	static const float	err[3] = { 1.0f, 0.38f, 0.32f }, warn[3] = { 1.0f, 0.78f, 0.30f }, dbg[3] = { 0.62f, 0.62f, 0.62f }, trace[3] = { 0.48f, 0.48f, 0.48f };
+
+	switch (level)
+	{
+	case LL_ERROR:	return err;
+	case LL_WARN:	return warn;
+	case LL_DEBUG:	return dbg;
+	case LL_TRACE:	return trace;
+	}
+	return NULL;
+}
+
+// the start of a structured event's line: "[area] " (the event text follows)
+static void Con_EventPrefix (int area)
+{
+	char	pre[24];
+
+	Com_sprintf (pre, sizeof(pre), "[%s] ", kplog_area_names[area]);
+	Con_PrintRaw (pre, 0, LL_INFO, false);
+}
+
+static void Con_LogSink (int area, int level, int flags, const char *fragment, unsigned seq)
+{
+	qboolean	notify;
+
+	if (!KPLog_ConsoleWants (area, level, flags))
+		return;
+	notify = Con_Notifies (area, level, flags);
+	if ((flags & LF_EVENT) && con.x == 0)
+	{
+		Con_EventPrefix (area);
+		CON_LEVEL(con.current) = (unsigned char)level;
+		if (notify)
+			CON_TIME(con.current) = cls.realtime;
+	}
+	Con_PrintRaw (fragment, (flags & (LF_CHAT | LF_ALT)) ? 128 : 0, level, notify);
+}
+
+/*
+================
+Con_Rebuild
+
+Lays the console text out again from the log ring: after a width change, a con_loglevel change or "clear".
+Lines laid out again do not flash in the notify area.
+================
+*/
+static void Con_Rebuild (void)
+{
+	static char	text[4096 + 2];
+	logrecord_t	r;
+	unsigned	seq, first, next;
+	int			mask;
+
+	if (!con.initialized || con.linewidth < 1)
+		return;
+	memset (con.text, ' ', CON_TEXTSIZE);
+	memset (con.times, 0, sizeof(con.times));
+	memset (con.level, LL_INFO, sizeof(con.level));
+	con.current = con.totallines - 1;
+	con.display = con.current;
+	con.x = 0;
+	con_cr = 0;
+
+	first = KPLog_First ();
+	if (first < con_clear_seq)
+		first = con_clear_seq;
+	next = KPLog_Next ();
+	for (seq = first ; seq != next ; seq++)
+	{
+		if (!KPLog_Record (seq, &r, text, sizeof(text) - 2))
+			continue;
+		if (!KPLog_ConsoleWants (r.area, r.level, r.flags))
+			continue;
+		r.text[r.len] = '\n';
+		r.text[r.len + 1] = 0;
+		if ((r.flags & LF_EVENT) && con.x == 0)
+			Con_EventPrefix (r.area);
+		mask = (r.flags & (LF_CHAT | LF_ALT)) ? 128 : 0;
+		Con_PrintRaw (r.text, mask, r.level, false);
+	}
+}
+
+void Con_LogLevelsChanged (void)
+{
+	Con_Rebuild ();
+}
+
+void Con_SetStatus (const char *text)
+{
+	Com_sprintf (con_status, sizeof(con_status), "%s", text ? (char *)text : "");
+}
+
+/*
+================
+Con_Print
+
+Handles cursor positioning, line wrapping, etc
+prints go through the log (Com_Printf); this is kept for callers that print straight to the console.
+================
+*/
+void Con_Print (char *txt)
+{
+	Con_PrintRaw (txt, 0, LL_INFO, true);
 }
 
 /*
@@ -538,11 +653,30 @@ void Con_DrawNotify (void)
 	int		lim1, lim2;
 	int		lines, first, cnt, y;
 
-	scale = viddef.width * (1.0f/640);
+	{
+		extern qboolean SCR_HudClassic (void);
+
+		if (SCR_HudClassic ())
+			scale = viddef.width * (1.0f/640);		// as kingpin.exe
+		else
+			scale = viddef.height * (1.0f/480);	// by height the chat sits in the same place at every aspect ratio
+	}
 	lines = 0;
 
 	v = 0;
-	for (i= con.current-3 ; i<=con.current ; i++)
+	con_s = SCR_ConScale ();
+	if (con_s > 1.0f)
+		re.Set2DScale (con_s);
+	{
+		int		n = con_notifylines ? (int)con_notifylines->value : 4;		// Quake II: the last 4 lines
+
+		if (n > 32)
+			n = 32;
+		first = con.current - n + 1;
+		if (first <= con.current - con.totallines)
+			first = con.current - con.totallines + 1;		// not past the scrollback
+	}
+	for (i= first ; i<=con.current ; i++)
 	{
 		if (i < 0)
 			continue;
@@ -561,6 +695,8 @@ void Con_DrawNotify (void)
 
 		v += 8;
 	}
+	if (con_s > 1.0f)
+		re.Set2DScale (1);
 
 
 	if (cl_oldchat->value == 0)
@@ -569,7 +705,11 @@ void Con_DrawNotify (void)
 		lim2 = (int)(scale * 30.0);
 
 		// count the wrapped lines of the chat lines that are still visible
-		for (j = con.current ; j >= 0 && lines < 8 ; j--)
+		int		maxlines = cl_chatlines ? (int)cl_chatlines->value : 8;		// kingpin.exe: 8
+
+		if (maxlines < 1)
+			maxlines = 1;
+		for (j = con.current ; j >= 0 && j > con.current - con.totallines && lines < maxlines ; j--)	// stops at the scrollback (the original walked to line 0)
 		{
 			if (j < 0)
 				continue;
@@ -658,6 +798,8 @@ void Con_DrawNotify (void)
 
 	if (cls.key_dest == key_message)
 	{
+		if (con_s > 1.0f)
+			re.Set2DScale (con_s);
 		con_notify_color[0] = 1;
 		con_notify_color[1] = 1;
 		con_notify_color[2] = 1;
@@ -672,8 +814,8 @@ void Con_DrawNotify (void)
 			skip = 5;
 		}
 		s = chat_buffer;
-		if (chat_bufferlen > (viddef.width/12)-(skip+1))
-			s += chat_bufferlen - ((viddef.width/12)-(skip+1));
+		if (chat_bufferlen > (ConVW()/12)-(skip+1))
+			s += chat_bufferlen - ((ConVW()/12)-(skip+1));
 		x = 0;
 		while (s[x])
 		{
@@ -682,12 +824,14 @@ void Con_DrawNotify (void)
 		}
 		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));
 		v += 18;
+		if (con_s > 1.0f)
+			re.Set2DScale (1);
 	}
 	
 	if (v)
 	{
 		SCR_AddDirtyPoint (0,0);
-		SCR_AddDirtyPoint (viddef.width-1, v);
+		SCR_AddDirtyPoint (viddef.width-1, (int)(v * con_s));
 	}
 }
 
@@ -715,14 +859,47 @@ void Con_DrawConsole (float frac)
 	if (lines > viddef.height)
 		lines = viddef.height;
 
-// draw the background
-	re.DrawStretchPic (0, -viddef.height+lines, viddef.width, viddef.height, "/pics/conback.tga");
+// draw the background (real screen)
+	{
+		// con_brightness and con_alpha (as the community patch): the picture is drawn at opacity a * b over black of an opacity chosen
+		// so the game behind shows through by 1 - a, i.e. picture * a * b + game * (1 - a). The opacity applies in a running game only
+		// (elsewhere nothing is behind the console).
+		float	b = con_brightness ? con_brightness->value : 1;
+		float	a = (con_alpha && cls.state == ca_active) ? con_alpha->value : 1;
+
+		if (b < 0) b = 0;
+		if (b > 1) b = 1;
+		if (a < 0) a = 0;
+		if (a > 1) a = 1;
+		if (a * b >= 1)
+			re.DrawStretchPic (0, -viddef.height+lines, viddef.width, viddef.height, "/pics/conback.tga");
+		else
+		{
+			float	under = 1 - (1 - a) / (1 - a * b);	// the black under the picture
+
+			if (under > 0)
+				re.DrawFillRGBAlpha (0, 0, viddef.width, lines, 0, 0, 0, under);
+			if (a * b > 0)
+				re.DrawStretchPicAlpha (0, -viddef.height+lines, viddef.width, viddef.height, "/pics/conback.tga", a * b);
+		}
+	}
 	SCR_AddDirtyPoint (0,0);
 	SCR_AddDirtyPoint (viddef.width-1,lines-1);
 
-	Com_sprintf (version, sizeof(version), "v%4.2f", 1.21);
+// the text is drawn in the virtual screen (con_scale); lines and the width are in its units from here on
+	con_s = SCR_ConScale ();
+	if (con_s > 1.0f)
+	{
+		re.Set2DScale (con_s);
+		lines = (int)(ConVH () * frac);
+		if (lines > ConVH ())
+			lines = ConVH ();
+	}
+
+	// the release (qcommon.h KP_RELEASE), right-aligned where the original's five-character "v1.21" ended
+	Com_sprintf (version, sizeof(version), "v%s", KP_RELEASE);
 	for (x=0 ; x<strlen(version) ; x++)
-		re.DrawChar ((int)(viddef.width*(1.0/con_mul) - con_mul*20 - 24 - 8 +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), 128 + version[x] );
+		re.DrawChar ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), 128 + version[x] );
 
 // draw the text
 	con.vislines = (int)((1.0/con_mul)*lines);
@@ -743,23 +920,46 @@ void Con_DrawConsole (float frac)
 	// draw arrows to show the buffer is backscrolled
 		for (x=0 ; x<con.linewidth ; x+=4)
 			re.DrawChar ( (x+1)<<3, y, '^');
-	
+
 		y -= 8;
 		rows--;
 	}
-	
+	else if (con_status[0] && !cl.refresh_prepped)		// (a load that failed leaves it set; the next load replaces it)
+	{
+	// the status line (loading progress) sits under the newest text
+		for (x=0 ; con_status[x] && x<con.linewidth ; x++)
+			re.DrawChar ( (x+1)<<3, y, con_status[x]);
+		y -= 8;
+		rows--;
+	}
+
 	row = con.display;
 	for (i=0 ; i<rows ; i++, y-=8, row--)
 	{
+		const float	*color;
+
 		if (row < 0)
 			break;
 		if (con.current - row >= con.totallines)
 			break;		// past scrollback wrap point
-			
+
 		text = con.text + (row % con.totallines)*con.linewidth;
 
-		for (x=0 ; x<con.linewidth ; x++)
-			re.DrawChar ( (x+1)<<3, y, text[x]);
+		// the line's log level picks its colour (info and the coloured characters as before)
+		color = re.DrawCharColor ? Con_LevelColor (CON_LEVEL(row)) : NULL;
+		if (color)
+		{
+			for (x=0 ; x<con.linewidth ; x++)
+			{
+				if ((unsigned char)text[x] & 128)
+					re.DrawChar ( (x+1)<<3, y, text[x]);
+				else
+					re.DrawCharColor ( (x+1)<<3, y, text[x], color);
+			}
+		}
+		else
+			for (x=0 ; x<con.linewidth ; x++)
+				re.DrawChar ( (x+1)<<3, y, text[x]);
 	}
 
 //ZOID
@@ -798,7 +998,12 @@ void Con_DrawConsole (float frac)
 		dlbar[i++] = '\x82';
 		dlbar[i] = 0;
 
-		sprintf(dlbar + strlen(dlbar), " %dk / %dk", cls.dl_recvd, cls.dl_nblocks);
+		{
+			int		have, total;
+
+			CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
+			sprintf(dlbar + strlen(dlbar), " %dk / %dk", have, total);
+		}
 
 		// draw it
 		y = con.vislines-12;
@@ -809,6 +1014,9 @@ void Con_DrawConsole (float frac)
 
 // draw the input prompt, user text, and cursor if desired
 	Con_DrawInput ();
+
+	if (con_s > 1.0f)
+		re.Set2DScale (1);
 }
 
 

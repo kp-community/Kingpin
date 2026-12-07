@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // snd_mix.c -- portable code to mix sounds for snd_dma.c
 
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "snd_loc.h"
 
@@ -220,8 +221,14 @@ CHANNEL MIXING
 
 void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int endtime, int offset);
 void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int endtime, int offset);
+void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int offset);
+
+// a stereo sound is never on the reverb path (it is mixed as an ordinary channel)
+#define CH_STEREO(ch)	((ch)->sfx && (ch)->sfx->cache && (ch)->sfx->cache->stereo)
 
 
+extern qboolean	s_capturing;
+void S_CaptureWrite (portable_samplepair_t *pb, int count);
 extern cvar_t	*s_reverb_test;
 extern cvar_t	*s_reverb_delay;
 extern cvar_t	*s_reverb_count;
@@ -262,6 +269,7 @@ void S_PaintChannels(int endtime)
 				end = ps->begin;		// stop here
 			break;
 		}
+		end = S_SetBlockStart (end);	// set starts due now; a later one that cuts a stock channel ends the block there
 
 	// clear the paint buffer
 		if (s_rawend < paintedtime)
@@ -308,7 +316,7 @@ void S_PaintChannels(int endtime)
 				count = end - ltime;
 
 				// might be stopped by running out of data
-				if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+				if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1 && !CH_STEREO(ch))
 				{
 					if ((int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end < count)
 						count = (int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end;
@@ -322,7 +330,9 @@ void S_PaintChannels(int endtime)
 
 				if (count > 0 && ch->sfx)
 				{	
-					if (sc->width == 1)// FIXME; 8 bit asm is wrong now
+					if (sc->stereo)
+						S_PaintChannelFromStereo16 (ch, sc, count, ltime - paintedtime);
+					else if (sc->width == 1)// FIXME; 8 bit asm is wrong now
 						S_PaintChannelFrom8(ch, sc, count,  ltime - paintedtime);
 					else
 						S_PaintChannelFrom16(ch, sc, count, ltime - paintedtime);
@@ -345,7 +355,7 @@ void S_PaintChannels(int endtime)
 					}
 					else				
 					{	// channel just stopped
-						if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+						if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1 && !CH_STEREO(ch))
 						{
 							if (ltime >= (int)s_reverb_delay->value * (int)s_reverb_count->value + ch->end)
 							{
@@ -372,7 +382,11 @@ void S_PaintChannels(int endtime)
 															  
 		}
 
+		S_SetPaint (end);		// the set voices (their own pool, after the stock channels)
+
 	// transfer out according to DMA format
+		if (s_capturing)
+			S_CaptureWrite (paintbuffer, end - paintedtime);
 		S_TransferPaintBuffer(end);
 		paintedtime = end;
 	}
@@ -409,8 +423,11 @@ void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	if (ch->rightvol > 255)
 		ch->rightvol = 255;
 		
-	lscale = snd_scaletable[ ch->leftvol >> 11];
-	rscale = snd_scaletable[ ch->rightvol >> 11];
+	// the row is leftvol >> 3. Kingpin 1.21 runs the x86 version below (and 0F8h, shl 7 =
+	// row (vol >> 3) * 1024 bytes), and so does this build on x86 (id386); Quake II 3.19's C text had >> 11 (row 0 for every volume: 8-bit
+	// sounds silent), a slip of the C path only. snd_setplay.c's set paint function copies this line.
+	lscale = snd_scaletable[ ch->leftvol >> 3];
+	rscale = snd_scaletable[ ch->rightvol >> 3];
 	sfx = (signed char *)sc->data + ch->pos;
 
 	samp = &paintbuffer[offset];
@@ -556,3 +573,37 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	ch->pos += count;
 }
 
+/*
+a stereo 16-bit sound. The listener's own sounds (full volume, S_Spatialize) and unattenuated ones
+(ATTN_NONE: dist_mult 0, not an entity loop sound) keep their two channels; a positional sound is mixed down to mono, (L + R) / 2, and
+spatialized like any other.
+*/
+void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
+{
+	int		leftvol, rightvol, i, data;
+	short	*sfx;
+	portable_samplepair_t	*samp;
+
+	leftvol = ch->leftvol*snd_vol;
+	rightvol = ch->rightvol*snd_vol;
+	sfx = (short *)sc->data + ch->pos * 2;
+	samp = &paintbuffer[offset];
+	if (ch->entnum == cl.playernum+1 || (!ch->autosound && ch->dist_mult == 0))
+	{
+		for (i=0 ; i<count ; i++, samp++, sfx += 2)
+		{
+			samp->left += (sfx[0] * leftvol)>>8;
+			samp->right += (sfx[1] * rightvol)>>8;
+		}
+	}
+	else
+	{
+		for (i=0 ; i<count ; i++, samp++, sfx += 2)
+		{
+			data = (sfx[0] + sfx[1]) >> 1;
+			samp->left += (data * leftvol)>>8;
+			samp->right += (data * rightvol)>>8;
+		}
+	}
+	ch->pos += count;
+}

@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#define KPLOG_AREA	LA_NET		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
 
 /*
@@ -259,7 +260,9 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 	if (send_reliable)
 	{
 		SZ_Write (&send, chan->reliable_buf, chan->reliable_length);
-		chan->last_reliable_sequence = chan->outgoing_sequence;
+		// fast-downloads: the sequence of the packet that carries it (outgoing_sequence was counted up above), so a lost reliable message
+		// is sent again as soon as a later packet is acknowledged without it, not one packet later. As the community patch's client.
+		chan->last_reliable_sequence = chan->outgoing_sequence - 1;
 	}
 	
 // add the unreliable part if space is available
@@ -338,6 +341,17 @@ qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg)
 //
 	if (sequence <= chan->incoming_sequence)
 	{
+		// fast-downloads: a late or repeated unreliable packet of the client whose first message is a download chunk is still used (the
+		// chunk code drops duplicates); the original game threw it away and the chunk was asked for again. As the community
+		// patch's client. The sequence state is not touched.
+		if (chan->sock == NS_CLIENT && !reliable_message && msg->readcount < msg->cursize
+			&& (msg->data[msg->readcount] == svc_pushdownload || msg->data[msg->readcount] == svc_xdownload))
+		{
+			if (showdrop->value)
+				Com_Printf ("Recovered out of order download packet\n");
+			chan->dropped = 0;
+			return true;
+		}
 		if (showdrop->value)
 			Com_Printf ("%s:Out of order packet %i at %i\n"
 				, NET_AdrToString (chan->remote_address)

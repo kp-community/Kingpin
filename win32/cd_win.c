@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // Quake is a trademark of Id Software, Inc., (c) 1996 Id Software, Inc. All
 // rights reserved.
 
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <windows.h>
 #include "../client/client.h"
 
@@ -47,6 +48,7 @@ int		loopcounter;
 
 
 void CDAudio_Pause(void);
+static void CDAudio_StopDevice (void);	// the CD only (CDAudio_Stop also stops the Ogg music)
 
 static void CDAudio_Eject(void)
 {
@@ -128,7 +130,7 @@ void CDAudio_Play2(int track, qboolean looping)
 
 	if (track < 1 || track > maxTrack)
 	{
-		CDAudio_Stop();
+		CDAudio_StopDevice ();
 		return;
 	}
 
@@ -161,7 +163,7 @@ void CDAudio_Play2(int track, qboolean looping)
 	{
 		if (playTrack == track)
 			return;
-		CDAudio_Stop();
+		CDAudio_StopDevice ();
 	}
 
     mciPlayParms.dwFrom = MCI_MAKE_TMSF(track, 0, 0, 0);
@@ -188,10 +190,22 @@ void CDAudio_Play(int track, qboolean looping)
 	// set a loop counter so that this track will change to the
 	// looptrack later
 	loopcounter = 0;
+	// music/TrackNN.ogg or music/NN.ogg first; the CD only when neither exists
+	if (S_MusicPlay (track, looping))
+	{
+		CDAudio_StopDevice ();
+		return;
+	}
 	CDAudio_Play2(track, looping);
 }
 
 void CDAudio_Stop(void)
+{
+	S_MusicStop ();
+	CDAudio_StopDevice ();
+}
+
+static void CDAudio_StopDevice (void)
 {
 	DWORD	dwReturn;
 
@@ -267,6 +281,10 @@ static void CD_f (void)
 
 	command = Cmd_Argv (1);
 
+	// play / loop of a track that has an Ogg file, and stop / pause / resume / info while one plays, act on the music
+	if (S_MusicCommand (command, Cmd_Argv (2)))
+		return;
+
 	if (Q_strcasecmp(command, "on") == 0)
 	{
 		enabled = true;
@@ -276,7 +294,7 @@ static void CD_f (void)
 	if (Q_strcasecmp(command, "off") == 0)
 	{
 		if (playing)
-			CDAudio_Stop();
+			CDAudio_StopDevice ();
 		enabled = false;
 		return;
 	}
@@ -285,7 +303,7 @@ static void CD_f (void)
 	{
 		enabled = true;
 		if (playing)
-			CDAudio_Stop();
+			CDAudio_StopDevice ();
 		for (n = 0; n < 100; n++)
 			remap[n] = n;
 		CDAudio_GetAudioDiskInfo();
@@ -356,7 +374,7 @@ static void CD_f (void)
 	if (Q_strcasecmp(command, "eject") == 0)
 	{
 		if (playing)
-			CDAudio_Stop();
+			CDAudio_StopDevice ();
 		CDAudio_Eject();
 		cdValid = false;
 		return;
@@ -403,7 +421,7 @@ LONG CDAudio_MessageHandler(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 		case MCI_NOTIFY_FAILURE:
 			Com_DPrintf("MCI_NOTIFY_FAILURE\n");
-			CDAudio_Stop ();
+			CDAudio_StopDevice ();
 			cdValid = false;
 			break;
 
@@ -422,7 +440,7 @@ void CDAudio_Update(void)
 	{
 		if ( cd_nocd->value )
 		{
-			CDAudio_Stop();
+			CDAudio_StopDevice ();
 			enabled = false;
 		}
 		else
@@ -450,7 +468,7 @@ int CDAudio_Init(void)
 	mciOpenParms.lpstrDeviceType = "cdaudio";
 	if (dwReturn = mciSendCommand(0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_SHAREABLE, (DWORD) (LPVOID) &mciOpenParms))
 	{
-		Com_Printf("CDAudio_Init: MCI_OPEN failed (%i)\n", dwReturn);
+		Com_DPrintf("CDAudio_Init: MCI_OPEN failed (%i)\n", dwReturn);
 		return -1;
 	}
 	wDeviceID = mciOpenParms.wDeviceID;

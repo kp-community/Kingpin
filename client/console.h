@@ -22,11 +22,16 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // console
 //
 
-#define		CON_TEXTSIZE	32768
+// the text grid is a view of the log ring (kplog.h), rebuilt from it when the width or the console's log
+// levels change, so it can be larger than the original's 32 KB (which held about 300 lines at 4K) and resizing loses nothing.
+#define		CON_TEXTSIZE	262144
+#define		CON_MINWIDTH	38
+#define		CON_MAXLINES	(CON_TEXTSIZE / CON_MINWIDTH + 1)
 
 // Kingpin: one notify time per text character slot, indexed by con.current directly (Con_Print stores the time
-// at times[current] with no modulo; Con_ClearNotify clears 0x8000 entries)
-#define	NUM_CON_TIMES CON_TEXTSIZE
+// at times[current] with no modulo; Con_ClearNotify clears 0x8000 entries).
+// one per line, indexed modulo totallines (the original's index ran past the array after 32768 lines)
+#define	NUM_CON_TIMES CON_MAXLINES
 typedef struct
 {
 	qboolean	initialized;
@@ -36,7 +41,7 @@ typedef struct
 	int		x;				// offset in current line for next print
 	int		display;		// bottom of console displays this line
 
-	int		ormask;			// high bit mask for colored characters
+	int		ormask;			// high bit mask for colored characters (unused, chat is a record flag)
 
 	int 	linewidth;		// characters across screen
 	int		totallines;		// total lines in console scrollback
@@ -46,7 +51,8 @@ typedef struct
 	int		vislines;
 
 	float	times[NUM_CON_TIMES];	// cls.realtime time the line was generated
-								// for transparent notify lines
+								// for transparent notify lines (0: the line does not show in the notify area)
+	unsigned char	level[CON_MAXLINES];	// log level of the record the line belongs to (its colour)
 } console_t;
 
 extern	console_t	con;
@@ -62,3 +68,5 @@ void Con_Clear_f (void);
 void Con_DrawNotify (void);
 void Con_ClearNotify (void);
 void Con_ToggleConsole_f (void);
+void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
+void Con_SetStatus (const char *text);		// a transient status line (loading progress); NULL or "" clears it

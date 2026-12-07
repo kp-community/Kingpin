@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cl_tent.c -- client side temporary entities
 
+#define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
 /* Data of this file */
@@ -479,7 +480,8 @@ void CL_ParseTEnt (void)
 			MSG_ReadPos (&net_message, tmp);
 			MSG_ReadPos (&net_message, ang);
 			// the density goes through a double on its way to the renderer
-			re.AddFogBrush (tmp, (d = ang[0]));
+			if (re.AddFogBrush)		// ref-ex: NULL for the 1.21 renderer (its slot 32 is stack garbage)
+				re.AddFogBrush (tmp, (d = ang[0]));
 		}
 		break;
 

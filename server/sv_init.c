@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
 
 // As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
@@ -206,11 +207,64 @@ clients along with it.
 
 ================
 */
+/*
+================
+SV_CheckGamePaths 
+
+The game DLL (its NavLib and MapCycleNext, the original and SDK builds alike) builds file names as basedir + "/" + game directory + "/navdata/" + map + ".nav"
+and basedir + "/" + game directory + "/teammaps.lst" (or g_mapcycle_file) with strcpy / strcat into 64-byte stack buffers. A longer basedir
+overwrote the stack and crashed the server at map load (reproduced: a dedicated server with a 109-character basedir, an access violation in the
+game DLL's strcat called from its navigation file code). The engine cannot change the game DLL, so it refuses the map with one message instead.
+================
+*/
+static void SV_CheckGamePaths (const char *map)
+{
+	static char		*vars[2] = { "basedir", "cddir" };
+	const char		*game = Cvar_VariableString ("game"), *cycle = Cvar_VariableString ("g_mapcycle_file");
+	int				i, g = game[0] ? (int)strlen (game) : 4, m = (int)strlen (map), tail;
+
+	// the longest name built under basedir "/" gamedir: "/navdata/" MAP ".nav" (13 + map), "/teammaps.lst" (13), "/" g_mapcycle_file
+	tail = m + 13;
+	if (tail < 13)
+		tail = 13;
+	if (cycle[0] && (int)strlen (cycle) + 1 > tail)
+		tail = (int)strlen (cycle) + 1;
+	for (i = 0; i < 2; i++)
+	{
+		const char	*b = Cvar_VariableString (vars[i]);
+
+		if (!b[0])
+			continue;
+		if ((int)strlen (b) + 1 + g + tail > 63)
+			Com_Error (ERR_DROP, "%s is too long for the game DLL: \"%s\" has %i characters. The game builds %s/%s/navdata/%s.nav (and other file names) "
+				"in 64-character buffers, so with this game directory and map %s may have at most %i characters. Start the server from the game folder "
+				"without +set %s, or move the game to a shorter folder.", vars[i], b, (int)strlen (b), vars[i], game[0] ? game : "main", map, vars[i],
+				63 - 1 - g - tail, vars[i]);
+	}
+}
+
+sv_loadinfo_t	sv_loadinfo;		// the server half of a map load (qcommon.h)
+
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
 	unsigned	checksum;
 	int			airaccel;
+	double		t1;
+	static const char	*kinds[] = { "dead", "loading", "game", "cinematic", "demo", "pic" };
 
+	// the server half of the map load, for the client's one map.load event (sv_loadinfo, qcommon.h); the
+	// phases are debug progress markers (the crash report's ring shows how far a load got)
+	memset (&sv_loadinfo, 0, sizeof(sv_loadinfo));
+	Com_sprintf (sv_loadinfo.map, sizeof(sv_loadinfo.map), "%s", server);
+	sv_loadinfo.kind = (unsigned)serverstate < 6 ? kinds[serverstate] : "?";
+	sv_loadinfo.savegame = loadgame ? 1 : 0;
+	sv_loadinfo.t_begin = KPLog_Time ();
+	sv_loadinfo.warn0 = KPLog_Count (LL_WARN);
+	sv_loadinfo.err0 = KPLog_Count (LL_ERROR);
+	KPLOG (LA_MAP, LL_DEBUG, "map.begin", "map=%s kind=%s", KPLog_Q (server), sv_loadinfo.kind);
+
+	if (serverstate == ss_game)
+		SV_CheckGamePaths (server);
 	if (attractloop)
 		Cvar_Set ("paused", "0");
 
@@ -285,6 +339,10 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 		sv.models[i+1] = CM_InlineModel (sv.configstrings[CS_MODELS+1+i]);
 	}
 	}
+	t1 = KPLog_Time ();
+	sv_loadinfo.collision_ms = (int)((t1 - sv_loadinfo.t_begin) * 1000.0 + 0.5);
+	sv_loadinfo.brush_models = CM_NumInlineModels ();
+	KPLOG (LA_MAP, LL_DEBUG, "map.collision", "ms=%d", sv_loadinfo.collision_ms);
 
 	//
 	// spawn the rest of the entities on the map
@@ -314,6 +372,12 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// set serverinfo variable
 	Cvar_FullSet ("mapname", sv.name, CVAR_SERVERINFO | CVAR_NOSET);
+
+	sv_loadinfo.t_end = KPLog_Time ();
+	sv_loadinfo.entities_ms = (int)((sv_loadinfo.t_end - t1) * 1000.0 + 0.5);
+	sv_loadinfo.edicts = ge->num_edicts;
+	sv_loadinfo.valid = 1;
+	KPLOG (LA_MAP, LL_DEBUG, "map.entities", "ms=%d", sv_loadinfo.entities_ms);
 
 	Com_Printf ("-------------------------------------\n");
 }

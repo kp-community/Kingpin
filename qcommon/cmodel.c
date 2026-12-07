@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cmodel.c -- model loading
 
+#define KPLOG_AREA	LA_MAP		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
 
 typedef struct
@@ -643,8 +644,8 @@ cmodel_t	*CM_InlineModel (char *name)
 	if (!name || name[0] != '*')
 		Com_Error (ERR_DROP, "CM_InlineModel: bad name");
 	num = atoi (name+1);
-	if (num < 1 || num >= numcmodels)
-		Com_Error (ERR_DROP, "CM_InlineModel: bad number");
+	if (num < 1 || num >= numcmodels)		// the message says which and what the loaded map has
+		Com_Error (ERR_DROP, "CM_InlineModel: bad number: %s, map \"%s\" has %d brush models", name, map_name, numcmodels);
 
 	return &map_cmodels[num];
 }

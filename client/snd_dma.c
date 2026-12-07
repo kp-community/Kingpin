@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // snd_dma.c -- main control for any streaming sound output device
 
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "snd_loc.h"
 
@@ -60,8 +61,7 @@ int   		paintedtime; 	// sample PAIRS
 // than could actually be referenced during gameplay,
 // because we don't want to free anything until we are
 // sure we won't need it.
-#define		MAX_SFX		(MAX_SOUNDS*2)
-sfx_t		known_sfx[MAX_SFX];
+sfx_t		known_sfx[MAX_SFX];		// MAX_SFX: snd_loc.h (raised for the layer files of sound sets)
 int			num_sfx;
 
 #define		MAX_PLAYSOUNDS	128
@@ -86,6 +86,148 @@ cvar_t		*s_reverb_test;
 
 int		s_rawend;
 portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];
+
+
+/*
+===============================================================================
+
+s_capture: the mixer's output into a WAV file
+
+While `s_capture FILE` is set, every sample pair the mixer paints is appended to FILE (in the game directory) as 16-bit stereo PCM
+at the mixer rate, clamped exactly as S_TransferPaintBuffer clamps it for the device, and FILE.log gets one line per sound that
+starts (painted time, volume, attenuation, entity, channel, name). The mixer's clock then comes from the client's frame time
+(cls.frametime, which `fixedtime` makes exact) instead of the device's play position, so a timedemo with fixedtime paints the
+same samples at the same times on every run and on every build: two captures are compared byte for byte. The device still
+plays what is painted (out of step with real time, which is expected). Setting the cvar to "" closes the file. The header
+is rewritten after every block, so a capture whose game is killed is still a valid WAV file.
+===============================================================================
+*/
+cvar_t		*s_capture;
+cvar_t		*s_models;		// custom model sounds (S_RegisterSexedSound)
+static FILE	*s_capfile;
+static FILE	*s_caplog;
+static unsigned	s_capbytes;
+static double	s_capclock;		// the virtual device position (sample pairs) while capturing
+qboolean	s_capturing;
+
+static void S_CapPut32 (byte *p, unsigned v)
+{
+	p[0] = v & 255; p[1] = (v >> 8) & 255; p[2] = (v >> 16) & 255; p[3] = v >> 24;
+}
+
+static void S_CaptureHeader (void)
+{
+	byte	h[44];
+
+	memcpy (h, "RIFF", 4);
+	S_CapPut32 (h + 4, 36 + s_capbytes);
+	memcpy (h + 8, "WAVEfmt ", 8);
+	S_CapPut32 (h + 16, 16);
+	h[20] = 1; h[21] = 0;		// PCM
+	h[22] = 2; h[23] = 0;		// stereo
+	S_CapPut32 (h + 24, dma.speed);
+	S_CapPut32 (h + 28, dma.speed * 4);
+	h[32] = 4; h[33] = 0;
+	h[34] = 16; h[35] = 0;
+	memcpy (h + 36, "data", 4);
+	S_CapPut32 (h + 40, s_capbytes);
+	fseek (s_capfile, 0, SEEK_SET);
+	fwrite (h, 1, 44, s_capfile);
+	fseek (s_capfile, 0, SEEK_END);
+}
+
+static void S_CaptureClose (void)
+{
+	if (s_capfile)
+	{
+		S_CaptureHeader ();
+		fclose (s_capfile);
+		Com_Printf ("s_capture: closed, %u sample pairs\n", s_capbytes / 4);
+	}
+	if (s_caplog)
+		fclose (s_caplog);
+	s_capfile = NULL;
+	s_caplog = NULL;
+	s_capturing = false;
+}
+
+// once a frame: opens or closes the capture when the cvar changed, and advances the virtual clock
+static void S_CaptureFrame (void)
+{
+	char	path[MAX_OSPATH];
+
+	if (s_capture->modified)
+	{
+		s_capture->modified = false;
+		S_CaptureClose ();
+		if (s_capture->string[0])
+		{
+			Com_sprintf (path, sizeof(path), "%s/%s", FS_Gamedir (), s_capture->string);
+			s_capfile = fopen (path, "wb");
+			if (!s_capfile)
+			{
+				Com_Printf ("s_capture: cannot write %s\n", path);
+				return;
+			}
+			Com_sprintf (path, sizeof(path), "%s/%s.log", FS_Gamedir (), s_capture->string);
+			s_caplog = fopen (path, "w");
+			s_capbytes = 0;
+			S_CaptureHeader ();
+			s_capclock = soundtime;
+			s_capturing = true;
+			Com_Printf ("s_capture: writing %s/%s (%i Hz, the mixer clock follows the frame time)\n", FS_Gamedir (), s_capture->string, dma.speed);
+		}
+	}
+	if (s_capturing)
+		s_capclock += cls.frametime * dma.speed;
+}
+
+// S_PaintChannels: the block about to be transferred
+void S_CaptureWrite (portable_samplepair_t *pb, int count)
+{
+	short	out[2 * 512];
+	int		i, n, k, val;
+
+	if (!s_capfile)
+		return;
+	if (!s_capbytes)
+		Com_Printf ("s_capture: the first sample is painted time %i\n", paintedtime);	// log times -> sample numbers of the file
+	while (count > 0)
+	{
+		n = count > 512 ? 512 : count;
+		for (i = 0; i < n; i++)
+			for (k = 0; k < 2; k++)
+			{
+				val = (k ? pb[i].right : pb[i].left) >> 8;
+				if (val > 0x7fff)
+					val = 0x7fff;
+				else if (val < (short)0x8000)
+					val = (short)0x8000;
+				out[i * 2 + k] = val;
+			}
+		fwrite (out, 4, n, s_capfile);
+		s_capbytes += n * 4;
+		pb += n;
+		count -= n;
+	}
+	S_CaptureHeader ();
+	if (s_caplog)
+		fflush (s_caplog);	// the harness kills the game at the end of a timedemo
+}
+
+static void S_CaptureLog (playsound_t *ps)
+{
+	if (s_caplog)
+		fprintf (s_caplog, "%i vol %g attn %g ent %i chan %i %s\n", paintedtime, ps->volume, ps->attenuation, ps->entnum, ps->entchannel,
+			ps->sfx ? ps->sfx->name : "?");
+}
+
+// a set voice's start (the stock line's fields, then the set's: snd_setplay.c)
+void S_CaptureLogLine (const char *line)
+{
+	if (s_caplog)
+		fprintf (s_caplog, "%s\n", line);
+}
 
 
 // ====================================================================
@@ -151,6 +293,10 @@ void S_Init (void)
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
+		s_capture = Cvar_Get ("s_capture", "", 0);
+		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
+		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
+		S_SetInit ();					// sound sets (s_sets, the set voice pool)
 
 		Cmd_AddCommand("play", S_Play);
 		Cmd_AddCommand("stopsound", S_StopAllSounds);
@@ -169,7 +315,9 @@ void S_Init (void)
 		soundtime = 0;
 		paintedtime = 0;
 
-		Com_Printf ("sound sampling rate: %i\n", dma.speed);
+		Com_DPrintf ("sound sampling rate: %i\n", dma.speed);
+		// the device in one structured event (the init steps are debug)
+		KPLOG (LA_SOUND, LL_DEBUG, "sound.init", "rate=%d bits=%d channels=%d", dma.speed, dma.samplebits, dma.channels);
 
 		S_StopAllSounds ();
 	}
@@ -190,6 +338,7 @@ void S_Shutdown(void)
 	if (!sound_started)
 		return;
 
+	S_CaptureClose ();
 	SNDDMA_Shutdown();
 
 	sound_started = 0;
@@ -198,8 +347,12 @@ void S_Shutdown(void)
 	Cmd_RemoveCommand("stopsound");
 	Cmd_RemoveCommand("soundlist");
 	Cmd_RemoveCommand("soundinfo");
+	Cmd_RemoveCommand("soundlistout");	// S_Init adds it; without this snd_restart warned "already defined" (seen in the log, 2026-12-05)
+	Cmd_RemoveCommand("s_setlist");
+	Cmd_RemoveCommand("s_setplay");
 
 	// free all sounds
+	S_SetRegistration ();		// the sets first (they point at sounds)
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
 	{
 		if (!sfx->name[0])
@@ -263,8 +416,27 @@ sfx_t *S_FindName (char *name, qboolean create)
 	memset (sfx, 0, sizeof(*sfx));
 	strcpy (sfx->name, name);
 	sfx->registration_sequence = s_registration_sequence;
-	
+
 	return sfx;
+}
+
+/*
+S_FindName for a set's layer and `use` names, NULL when the table is full (the set is then rejected;
+never ERR_FATAL). The name is checked by the set parser (under MAX_QPATH, not empty).
+*/
+sfx_t *S_FindNameTry (char *name)
+{
+	int		i;
+
+	for (i=0 ; i < num_sfx ; i++)
+		if (!strcmp(known_sfx[i].name, name))
+			return &known_sfx[i];
+	for (i=0 ; i < num_sfx ; i++)
+		if (!known_sfx[i].name[0])
+			break;
+	if (i == num_sfx && num_sfx == MAX_SFX)
+		return NULL;
+	return S_FindName (name, true);
 }
 
 
@@ -274,8 +446,11 @@ S_BeginRegistration
 
 =====================
 */
+static void S_ModelSoundsClear (void);
+
 void S_BeginRegistration (void)
 {
+	S_ModelSoundsClear ();		// a map (or game directory) change may bring other files
 	s_registration_sequence++;
 	s_registering = true;
 }
@@ -314,6 +489,8 @@ void S_EndRegistration (void)
 	int		i;
 	sfx_t	*sfx;
 	int		size;
+
+	S_SetRegistration ();	// every set is read again (the load loop below attaches them)
 
 	// free any sounds not from this registration sequence
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
@@ -512,6 +689,7 @@ playsound_t *S_AllocPlaysound (void)
 	// unlink from freelist
 	ps->prev->next = ps->next;
 	ps->next->prev = ps->prev;
+	ps->evtag = 0;			// not an event unless S_StartEventAt says so
 	
 	return ps;
 }
@@ -560,6 +738,7 @@ void S_IssuePlaysound (playsound_t *ps)
 		S_FreePlaysound (ps);
 		return;
 	}
+	S_SetStockStart (ps->entnum, ps->entchannel);	// a set voice on this slot ends (an empty pool without sets)
 
 	// spatialize
 	if (ps->attenuation == ATTN_STATIC)
@@ -575,12 +754,58 @@ void S_IssuePlaysound (playsound_t *ps)
 
 	S_Spatialize(ch);
 
+	if (s_capturing)
+		S_CaptureLog (ps);
+
 	ch->pos = 0;
 	sc = S_LoadSound (ch->sfx);
     ch->end = paintedtime + sc->length;
 
 	// free the playsound
 	S_FreePlaysound (ps);
+}
+
+/*
+s_models (custom model sounds, as the community patch): whether sound/actors/player/<model>/<sound> exists, cached per
+path so the file system is asked once per model and sound (the cache is cleared at each map's registration). A full
+cache asks the file system every time (no wrong answer).
+*/
+#define MODELSND_HASH	512
+
+typedef struct
+{
+	char	path[MAX_QPATH];		// "" = free
+	int		exists;
+} modelsnd_t;
+
+static modelsnd_t	modelsnd[MODELSND_HASH];
+
+static void S_ModelSoundsClear (void)
+{
+	memset (modelsnd, 0, sizeof(modelsnd));
+}
+
+static qboolean S_ModelSoundExists (char *path)
+{
+	unsigned	h = 0;
+	int			i, slot;
+	char		*c;
+
+	for (c = path; *c; c++)
+		h = h * 31 + (unsigned char)*c;
+	for (i = 0; i < MODELSND_HASH; i++)
+	{
+		slot = (h + i) & (MODELSND_HASH - 1);
+		if (!modelsnd[slot].path[0])
+		{
+			strncpy (modelsnd[slot].path, path, sizeof(modelsnd[slot].path) - 1);
+			modelsnd[slot].exists = FS_LoadFile (va ("sound/%s", path), NULL) != -1;
+			return modelsnd[slot].exists;
+		}
+		if (!strcmp (modelsnd[slot].path, path))
+			return modelsnd[slot].exists;
+	}
+	return FS_LoadFile (va ("sound/%s", path), NULL) != -1;
 }
 
 // Start a sound effect
@@ -600,12 +825,22 @@ struct sfx_s *S_RegisterSexedSound (entity_state_t *ent, char *base)
 		if (p)
 		{
 			p += 1;
-			strcpy(model, p);
+			strncpy(model, p, sizeof(model) - 1);
+			model[sizeof(model) - 1] = 0;
 			p = strchr(model, '/');
 			if (p)
 				*p = 0;
 		}
 	}
+
+	// s_models: the model's own sound when it has one
+	if (s_models && s_models->value && model[0] && !strchr (model, '.') && !strchr (model, ':'))
+	{
+		Com_sprintf (sexedFilename, sizeof(sexedFilename), "actors/player/%s/%s", model, base+1);
+		if (S_ModelSoundExists (sexedFilename))
+			return S_FindName (sexedFilename, true);
+	}
+
 	// if we can't figure it out, they're male
 	if (strstr (model, "female"))
 
@@ -647,10 +882,22 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (sfx->name[0] == '*')
 		sfx = S_RegisterSexedSound(&cl_entities[entnum].current, sfx->name);
 
+	// while the view weapon's model declares animation events, a sound it lists with `mute sound` is not played
+	// for the listener's own entity (the events replace it). No declaration: nothing is muted.
+	if (entnum == cl.playernum+1 && CL_AnimMuted (sfx->name))
+		return;
+
 	// make sure the sound is loaded
 	sc = S_LoadSound (sfx);
 	if (!sc)
 		return;		// couldn't load the sound's data
+
+	// a sound with a set plays its layers (snd_setplay.c); every other sound takes the code below
+	if (sfx->kp_set)
+	{
+		S_SetTrigger (origin, entnum, entchannel, sfx, fvol, attenuation, timeofs);
+		return;
+	}
 
 	vol = fvol*255;
 
@@ -795,6 +1042,7 @@ void S_StopAllSounds(void)
 
 	// clear all the channels
 	memset(channels, 0, sizeof(channels));
+	S_SetStopAll ();		// the set voices and their pending starts
 
 	S_ClearBuffer ();
 }
@@ -848,6 +1096,8 @@ void S_AddLoopSounds (void)
 		sc = sfx->cache;
 		if (!sc)
 			continue;
+		if (sfx->kp_set)
+			S_SetLoopNote (sfx);	// an entity loop sound plays its plain file
 
 		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
 		ent = &cl_parse_entities[num];
@@ -1009,6 +1259,8 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	if (!sound_started)
 		return;
 
+	S_CaptureFrame ();
+
 	// if the laoding plaque is up, clear everything
 	// out to make sure we aren't looping a dirty
 	// dma buffer while loading
@@ -1048,6 +1300,8 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 		}
 	}
 
+	S_SetUpdate ();		// the set voices
+
 	// add loopsounds
 	S_AddLoopSounds ();
 
@@ -1070,6 +1324,7 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 
 // mix some sound
 	S_Update_();
+	S_EventClockSample ();		// soundtime and cl.time of this frame, for the view weapon's events
 }
 
 void GetSoundtime(void)
@@ -1079,6 +1334,12 @@ void GetSoundtime(void)
 	static	int		oldsamplepos;
 	int		fullsamples;
 	
+	if (s_capturing)
+	{	// s_capture: the clock follows the frame time, not the device
+		soundtime = (int)s_capclock;
+		return;
+	}
+
 	fullsamples = dma.samples / dma.channels;
 
 // it is possible to miscount buffers if it has wrapped twice between
@@ -1135,6 +1396,8 @@ void S_Update_(void)
 	samps = dma.samples >> (dma.channels-1);
 	if (endtime - soundtime > samps)
 		endtime = soundtime + samps;
+
+	S_MusicFill (endtime);		// Ogg music into the raw-sample stream (snd_music.c)
 
 	S_PaintChannels (endtime);
 
@@ -1230,4 +1493,20 @@ void S_SoundListOut_f (void)
 		}
 		fclose (f);
 	}
+}
+
+/*
+================
+S_LogFields
+
+the sound device as logfmt fields for the engine's startup event
+================
+*/
+int S_LogFields (char *buf, int size)
+{
+	if (!sound_started)
+		Com_sprintf (buf, size, "sound=off");
+	else
+		Com_sprintf (buf, size, "sound_rate=%d sound_bits=%d sound_channels=%d", dma.speed, dma.samplebits, dma.channels);
+	return (int)strlen (buf);
 }

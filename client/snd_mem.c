@@ -19,8 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // snd_mem.c: sound caching
 
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "snd_loc.h"
+#include "snd_codec.h"
 
 int			cache_full_cycle;
 
@@ -108,11 +110,159 @@ int 	iff_chunk_len;
 //=============================================================================
 
 /*
+===============================================================================
+
+modern sound files
+
+A requested sound/X.wav is played from sound/X.ogg when that exists in the same or a higher-priority game directory (the image rule,
+17.3), else from X.wav. Every WAV is checked whole first (SND_WavInfo); a file the 1999 loader plays as it is (mono, 8 or 16 bit PCM)
+then takes the 1999 path unchanged (GetWavinfo + ResampleSfx), so every stock sound is mixed bit for bit as before. Anything else
+(stereo, 24 / 32 bit, float, WAVE_FORMAT_EXTENSIBLE, Ogg Vorbis) is decoded to floats, resampled to the mixer rate with the band-limited
+resampler and kept as 16-bit (stereo stays stereo: the mixer plays it as stereo for the listener's own and unattenuated sounds and mixes
+it down to mono for positional ones). A file that fails its check is refused with one console line; a refused replacement falls back to
+the original.
+===============================================================================
+*/
+
+static qboolean S_EndsWith (const char *s, const char *e)
+{
+	int		a = strlen (s), b = strlen (e);
+
+	return a >= b && !Q_strcasecmp ((char *)s + a - b, (char *)e);
+}
+
+// the decoded samples -> the cache (resampled to dma.speed, 16 bit, mono or stereo)
+static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int frames, int channels, int rate, int loopstart)
+{
+	float		*rs = NULL;
+	int			n, i, v;
+	sfxcache_t	*sc;
+	short		*out;
+
+	if (rate != dma.speed)
+	{
+		n = SND_Resample (pcm, frames, channels, rate, dma.speed, &rs);
+		if (!rs)
+			return NULL;
+		if (loopstart >= 0)
+		{
+			loopstart = (int)((double)loopstart * dma.speed / rate);
+			if (loopstart >= n)
+				loopstart = n - 1;
+		}
+		pcm = rs;
+		frames = n;
+	}
+	sc = s->cache = Z_Malloc (frames * channels * 2 + sizeof(sfxcache_t));
+	sc->length = frames;
+	sc->loopstart = loopstart;
+	sc->speed = dma.speed;
+	sc->width = 2;
+	sc->stereo = channels - 1;
+	out = (short *)sc->data;
+	for (i = 0; i < frames * channels; i++)
+	{
+		v = (int)floor (pcm[i] * 32768.0f + 0.5f);
+		out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+	}
+	if (rs)
+		free (rs);
+	if (channels == 2)
+		Com_DPrintf ("%s: stereo; positional playback mixes it down to mono\n", file);
+	return sc;
+}
+
+// the loop point an Ogg replacement takes from its original WAV (converted by time), -1 when the original has none
+static int S_OriginalLoop (char *wavname, int rate)
+{
+	byte			*data;
+	int				len, loop = -1;
+	snd_wavinfo_t	w;
+
+	len = FS_LoadFile (wavname, (void **)&data);
+	if (!data)
+		return -1;
+	if (!SND_WavInfo (data, len, &w) && w.loopstart >= 0)
+		loop = (int)((double)w.loopstart * rate / w.rate);
+	FS_FreeFile (data);
+	return loop;
+}
+
+/*
+The X.ogg beside a requested X.wav. NULL: none, or refused (one console line; the caller loads the original).
+*/
+static sfxcache_t *S_LoadReplacement (sfx_t *s, char *wavname)
+{
+	char		alt[MAX_QPATH];
+	int			orank, rrank, len;
+	byte		*data;
+	float		*pcm;
+	int			frames, channels, rate, loop;
+	const char	*why;
+	sfxcache_t	*sc;
+
+	len = strlen (wavname);
+	if (len + 1 > (int)sizeof(alt) || !S_EndsWith (wavname, ".wav"))
+		return NULL;
+	memcpy (alt, wavname, len - 4);
+	strcpy (alt + len - 4, ".ogg");
+	rrank = FS_FileGamedir (alt);
+	if (rrank < 0)
+		return NULL;
+	orank = FS_FileGamedir (wavname);
+	if (orank >= 0 && rrank < orank)
+	{
+		Com_DPrintf ("S_LoadSound: %s ignored, %s comes from a higher-priority game directory\n", alt, wavname);
+		return NULL;
+	}
+	len = FS_LoadFile (alt, (void **)&data);
+	if (!data)
+		return NULL;
+	why = SND_OggDecode (data, len, &pcm, &frames, &channels, &rate);
+	FS_FreeFile (data);
+	if (why)
+	{
+		Com_Printf ("%s: rejected: %s; %s is used\n", alt, why, orank >= 0 ? wavname : "no sound");
+		return NULL;
+	}
+	loop = S_OriginalLoop (wavname, rate);
+	sc = S_CacheFloats (s, alt, pcm, frames, channels, rate, loop < frames ? loop : -1);
+	free (pcm);
+	if (sc)
+		Com_DPrintf ("S_LoadSound: %s replaces %s\n", alt, wavname);
+	return sc;
+}
+
+//=============================================================================
+
+/*
 ==============
 S_LoadSound
 ==============
 */
+static sfxcache_t *S_LoadSound_ (sfx_t *s);
 sfxcache_t *S_LoadSound (sfx_t *s)
+{
+	extern int cl_lag_on;
+	extern double CL_LagMs (void);
+	extern void CL_LagEvent (const char *kind, const char *name, double ms);
+	sfxcache_t	*r;
+	double		t0;
+
+	if (!cl_lag_on || s->cache || s->name[0] == '*')
+		r = S_LoadSound_ (s);
+	else
+	{
+		t0 = CL_LagMs ();
+		r = S_LoadSound_ (s);
+		CL_LagEvent ("sound", s->name, CL_LagMs () - t0);
+	}
+	if (r && !s->kp_setdone)
+		S_SetAttach (s);		// sound/X.wav.props, once per registration
+	return r;
+}
+
+static sfxcache_t *S_LoadSound_ (sfx_t *s)
 {
     char	namebuffer[MAX_QPATH];
 	byte	*data;
@@ -122,6 +272,9 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	sfxcache_t	*sc;
 	int		size;
 	char	*name;
+	snd_wavinfo_t	w;
+	const char		*why;
+	float			*pcm;
 
 	if (s->name[0] == '*')
 		return NULL;
@@ -130,6 +283,10 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	sc = s->cache;
 	if (sc)
 		return sc;
+
+	// refused once (the console said why), not tried again until the sound is registered anew
+	if (s->kp_refused)
+		return NULL;
 
 //Com_Printf ("S_LoadSound: %x\n", (int)stackbuf);
 // load it in
@@ -142,11 +299,54 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 
 //	Com_Printf ("loading %s\n",namebuffer);
 
+	// X.ogg beside X.wav
+	sc = S_LoadReplacement (s, namebuffer);
+	if (sc)
+		return sc;
+
 	size = FS_LoadFile (namebuffer, (void **)&data);
 
 	if (!data)
 		return NULL;
 
+	// a requested .ogg, and the whole-file check of a WAV
+	if (S_EndsWith (namebuffer, ".ogg"))
+	{
+		sc = NULL;
+		why = SND_OggDecode (data, size, &pcm, &w.frames, &w.channels, &w.rate);
+		if (!why)
+		{
+			sc = S_CacheFloats (s, namebuffer, pcm, w.frames, w.channels, w.rate, -1);
+			free (pcm);
+		}
+		else
+			Com_Printf ("%s: rejected: %s\n", namebuffer, why);
+		FS_FreeFile (data);
+		s->kp_refused = !sc;
+		return sc;
+	}
+	why = SND_WavInfo (data, size, &w);
+	if (why)
+	{
+		Com_Printf ("%s: rejected: %s\n", namebuffer, why);
+		FS_FreeFile (data);
+		s->kp_refused = true;
+		return NULL;
+	}
+	if (!w.retail)
+	{
+		sc = NULL;
+		pcm = SND_WavFloats (data, &w);
+		if (pcm)
+		{
+			sc = S_CacheFloats (s, namebuffer, pcm, w.frames, w.channels, w.rate, w.loopstart);
+			free (pcm);
+		}
+		FS_FreeFile (data);
+		return sc;
+	}
+
+	// the 1999 path, unchanged, for the files it plays (mono 8 / 16 bit PCM)
 	info = GetWavinfo (s->name, data, size);
 	if (info.channels != 1)
 	{
@@ -155,7 +355,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 		return NULL;
 	}
 
-	stepscale = (float)info.rate / dma.speed;	
+	stepscale = (float)info.rate / dma.speed;
 	len = info.samples / stepscale;
 
 	len = len * info.width * info.channels;
@@ -166,7 +366,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 		FS_FreeFile (data);
 		return NULL;
 	}
-	
+
 	sc->length = info.samples;
 	sc->loopstart = info.loopstart;
 	sc->speed = info.rate;
@@ -181,6 +381,46 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 }
 
 /*
+the pitch-scaled copy of a stereo sound (the 1999 copy below is mono only). Band-limited,
+as the stereo sound itself was made.
+*/
+static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
+{
+	sfx_t		*copy;
+	sfxcache_t	*sc = sfx->cache, *nsc;
+	float		*pcm, *rs = NULL;
+	short		*in = (short *)sc->data, *out;
+	int			i, n, v;
+
+	pcm = malloc (sizeof(float) * sc->length * 2);
+	for (i = 0; i < sc->length * 2; i++)
+		pcm[i] = in[i] / 32768.0f;
+	n = SND_Resample (pcm, sc->length, 2, (int)(sc->speed * scale + 0.5f), dma.speed, &rs);
+	free (pcm);
+	copy = Z_Malloc (sizeof(sfx_t));
+	nsc = Z_Malloc (n * 4 + sizeof(sfxcache_t));
+	copy->cache = nsc;
+	nsc->length = n;
+	nsc->loopstart = sc->loopstart < 0 ? -1 : (int)(sc->loopstart / scale);
+	if (nsc->loopstart >= n)
+		nsc->loopstart = n - 1;
+	nsc->speed = dma.speed;
+	nsc->width = 2;
+	nsc->stereo = 1;
+	out = (short *)nsc->data;
+	for (i = 0; i < n * 2; i++)
+	{
+		v = rs ? (int)floor (rs[i] * 32768.0f + 0.5f) : 0;
+		out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+	}
+	free (rs);
+	strcpy (copy->name, sfx->name);
+	copy->registration_sequence = sfx->registration_sequence;
+	copy->kp_scale = scale;
+	return copy;
+}
+
+/*
 ==============
 S_ScaleSfx
 
@@ -192,6 +432,9 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 	sfx_t		*copy;
 	sfxcache_t	*nsc;
 	int			len;
+
+	if (sfx->cache->stereo)
+		return S_ScaleSfxStereo (sfx, scale);
 
 	copy = Z_Malloc (sizeof(sfx_t));
 	len = sfx->cache->length / scale * sfx->cache->width;

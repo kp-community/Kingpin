@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // net_wins.c
 
+#define KPLOG_AREA	LA_NET		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "winsock.h"
 #include "wsipx.h"
 #include "../qcommon/qcommon.h"
@@ -441,21 +442,9 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 		if ((err == WSAEADDRNOTAVAIL) && ((to.type == NA_BROADCAST) || (to.type == NA_BROADCAST_IPX)))
 			return;
 
-		if (dedicated->value)	// let dedicated servers continue after errors
-		{
-			Com_Printf ("NET_SendPacket ERROR: %s\n", NET_ErrorString());
-		}
-		else
-		{
-			if (err == WSAEADDRNOTAVAIL)
-			{
-				Com_DPrintf ("NET_SendPacket Warning: %s : %s\n", NET_ErrorString(), NET_AdrToString (to));
-			}
-			else
-			{
-				Com_Error (ERR_DROP, "NET_SendPacket ERROR: %s\n", NET_ErrorString());
-			}
-		}
+		// fast-downloads: the client continues after a send error too (said on the console), as dedicated servers did; an error such as
+		// WSAENOBUFS while many packets go out used to drop the connection. As the community patch's client.
+		Com_Printf ("NET_SendPacket ERROR: %s\n", NET_ErrorString());
 	}
 }
 
@@ -496,6 +485,13 @@ int NET_IPSocket (char *net_interface, int port)
 	{
 		Com_Printf ("WARNING: UDP_OpenSocket: setsockopt SO_BROADCAST: %s\n", NET_ErrorString());
 		return 0;
+	}
+
+	// a 256 KB receive buffer, so a download at several MB/s survives a slow frame (the default is 8 to 64 KB); not fatal if refused
+	{
+		int		rcvbuf = 256 * 1024;
+
+		setsockopt (newsocket, SOL_SOCKET, SO_RCVBUF, (char *)&rcvbuf, sizeof(rcvbuf));
 	}
 
 	if (!net_interface || !net_interface[0] || !stricmp(net_interface, "localhost"))
@@ -754,7 +750,7 @@ void NET_Init (void)
 	if (r)
 		Com_Error (ERR_FATAL,"Winsock initialization failed.");
 
-	Com_Printf("Winsock Initialized\n");
+	Com_DPrintf("Winsock Initialized\n");
 
 	noudp = Cvar_Get ("noudp", "0", CVAR_NOSET);
 	noipx = Cvar_Get ("noipx", "0", CVAR_NOSET);

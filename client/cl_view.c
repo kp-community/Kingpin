@@ -19,7 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cl_view.c -- player rendering positioning
 
+#define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);		// sv_game.c (used by the flares below; declared here so the call is not an implicit int function)
 
 /* Kingpin's view globals */
 cvar_t	*cl_rearviewmirror;
@@ -72,6 +75,9 @@ Specifies the model that will be used as the world
 */
 void V_ClearScene (void)
 {
+	extern void CL_AnimBeginScene (void);	/* cl_anim.c: the animation requests of the last scene go with its entities */
+
+	CL_AnimBeginScene ();
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numparticles = 0;
@@ -283,11 +289,77 @@ void V_TestLights (void)
 
 /*
 =================
+CL_PrefetchViewParts
+
+A view weapon's parts besides the gun (Kingpin's hands, lhand.mdx and rhand.mdx) are named by the game only when the weapon is
+first selected, so they were loaded at that moment, in the middle of play. That cost nothing for the 1999 models; a glTF
+replacement with its 4096 x 4096 maps took over a second (the pickup of the Tommy). So for every view weapon folder of the map's
+models (models/weapons/v_NAME/) that holds glTF replacements (X.glb) or MD3 ones (X.md3), the X.mdx of each is
+registered here, at map load. Folders without a .glb or .md3 (stock content) are left alone.
+=================
+*/
+static void CL_PrefetchViewParts (void)
+{
+	char	dirs[16][MAX_QPATH], findname[MAX_OSPATH], name[MAX_QPATH], *path, *slash, *base, **list;
+	int		ndirs = 0, i, j, k, nfiles, e;
+	static const char *const exts[2] = { "glb", "md3" };
+	extern char **FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
+
+	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
+	{
+		const char	*m = cl.configstrings[CS_MODELS+i];
+
+		if (Q_strncasecmp ((char *)m, "models/weapons/v_", 17) || strlen (m) >= MAX_QPATH)
+			continue;
+		strcpy (name, m);
+		slash = strrchr (name, '/');
+		*slash = 0;
+		for (j = 0; j < ndirs; j++)
+			if (!Q_strcasecmp (dirs[j], name))
+				break;
+		if (j == ndirs && ndirs < 16)
+			strcpy (dirs[ndirs++], name);
+	}
+
+	for (j = 0; j < ndirs; j++)
+	{
+		path = NULL;
+		while ((path = FS_NextPath (path)) != NULL)
+		for (e = 0; e < 2; e++)
+		{
+			Com_sprintf (findname, sizeof(findname), "%s/%s/*.%s", path, dirs[j], exts[e]);
+			list = FS_ListFiles (findname, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM);
+			if (!list)
+				continue;
+			for (k = 0; k < nfiles - 1; k++)
+			{
+				if (!list[k])
+					continue;
+				base = strrchr (list[k], '/');
+				base = base ? base + 1 : list[k];
+				if (strlen (dirs[j]) + 1 + strlen (base) < MAX_QPATH)
+				{
+					Com_sprintf (name, sizeof(name), "%s/%s", dirs[j], base);
+					strcpy (name + strlen (name) - 4, ".mdx");
+					Com_DPrintf ("CL_PrefetchViewParts: %s\n", name);
+					re.RegisterModel (name);
+				}
+				free (list[k]);
+			}
+			free (list);
+		}
+	}
+}
+
+/*
+=================
 CL_PrepRefresh
 
 Call before entering a new level, or after changing dlls
 =================
 */
+#define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
+
 void CL_PrepRefresh (void)
 {
 	char		mapname[32];
@@ -297,6 +369,10 @@ void CL_PrepRefresh (void)
 	int			n, j;
 	vec3_t		fogval, fogval2;
 	float		density, density2;
+	double		t0, tp;
+	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
+	unsigned	warn0, err0;
+	int			nmodels, nimages, nclients;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
@@ -309,16 +385,25 @@ void CL_PrepRefresh (void)
 	mapname[strlen(mapname)-4] = 0;		// cut off ".bsp"
 
 	// register models, pics, and skins
-	Com_Printf ("Map: %s\r", mapname); 
+	// the progress is a console status line (it was printed with \r over the last console line, which
+	// made a log of it one long line); one record at the end says what was loaded
+	t0 = tp = KPLog_Time ();
+	warn0 = KPLog_Count (LL_WARN);
+	err0 = KPLog_Count (LL_ERROR);
+	nmodels = nimages = nclients = 0;
+	Con_SetStatus (va ("Map: %s", mapname));
 	SCR_UpdateScreen ();
 	re.BeginRegistration (mapname);
-	Com_Printf ("                                     \r");
+	// the load is one wide info event at its end (map.load, below). Each phase is a debug progress marker
+	// when it ends: the ring (and so a crash report) shows how far a load that hung or crashed got
+	world_ms = LOAD_MS (tp);
+	KPLOG (LA_MAP, LL_DEBUG, "map.world", "map=%s ms=%d", mapname, world_ms);
+	tp = KPLog_Time ();
 
 	// precache status bar pics
-	Com_Printf ("pics\r"); 
+	Con_SetStatus ("pics");
 	SCR_UpdateScreen ();
 	SCR_TouchPics ();
-	Com_Printf ("                                     \r");
 
 	CL_RegisterTEntModels ();
 
@@ -330,7 +415,10 @@ void CL_PrepRefresh (void)
 		strcpy (name, cl.configstrings[CS_MODELS+i]);
 		name[37] = 0;	// never go beyond one line
 		if (name[0] != '*')
-			Com_Printf ("%s\r", name); 
+		{
+			Con_SetStatus (name);
+			nmodels++;
+		}
 		if (developer->value)
 			SCR_UpdateScreen ();
 		Sys_SendKeyEvents ();	// pump message loop
@@ -352,28 +440,34 @@ void CL_PrepRefresh (void)
 			else
 				cl.model_clip[i] = NULL;
 		}
-		if (developer->value && name[0] != '*')
-			Com_Printf ("                                     \r");
 	}
 
-	Com_Printf ("images\r", i); 
+	CL_PrefetchViewParts ();		// the parts of the view weapons, now rather than at their first use
+	models_ms = LOAD_MS (tp);
+	KPLOG (LA_MAP, LL_DEBUG, "map.models", "count=%d ms=%d", nmodels, models_ms);
+	tp = KPLog_Time ();
+
+	Con_SetStatus ("images");
 	SCR_UpdateScreen ();
 	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
 	{
 		cl.image_precache[i] = re.RegisterPic (cl.configstrings[CS_IMAGES+i]);
 		Sys_SendKeyEvents ();	// pump message loop
+		nimages++;
 	}
-	
-	Com_Printf ("                                     \r");
+	images_ms = LOAD_MS (tp);
+	KPLOG (LA_MAP, LL_DEBUG, "map.images", "count=%d ms=%d", nimages, images_ms);
+	tp = KPLog_Time ();
+
 	for (i=0 ; i<MAX_CLIENTS ; i++)
 	{
 		if (!cl.configstrings[CS_PLAYERSKINS+i][0])
 			continue;
-		Com_Printf ("client %i\r", i); 
+		Con_SetStatus (va ("client %i", i));
 		SCR_UpdateScreen ();
 		Sys_SendKeyEvents ();	// pump message loop
 		CL_ParseClientinfo (i);
-		Com_Printf ("                                     \r");
+		nclients++;
 	}
 
 	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
@@ -396,13 +490,16 @@ void CL_PrepRefresh (void)
 		}
 	}
 
+	clients_ms = LOAD_MS (tp);		// players and their skins
+	KPLOG (LA_MAP, LL_DEBUG, "map.clients", "count=%d ms=%d", nclients, clients_ms);
+	tp = KPLog_Time ();
+
 	CL_LoadClientinfo (&cl.baseclientinfo, "unnamed\\male_thug/001 001 001");
 
 	// set sky textures and speed
-	Com_Printf ("sky\r", i); 
+	Con_SetStatus ("sky");
 	SCR_UpdateScreen ();
 	re.SetSky (cl.configstrings[CS_SKY]);
-	Com_Printf ("                                     \r");
 
 	sscanf (cl.configstrings[CS_FOGVAL], "%f %f %f",
 		&fogval[0], &fogval[1], &fogval[2]);
@@ -411,10 +508,64 @@ void CL_PrepRefresh (void)
 		&fogval2[0], &fogval2[1], &fogval2[2]);
 	density2 = atof (cl.configstrings[CS_DENSITY2]);
 	re.SetEnvironmentMap (density, fogval, density2, fogval2);
-	Com_Printf ("                                     \r");
+
+	{
+		extern void CL_CasingsLoad (void);		/* cl_casings.c: the X.eject files of the map's weapons, with the map */
+
+		CL_CasingsLoad ();
+	}
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
+
+	Con_SetStatus (NULL);
+	finish_ms = LOAD_MS (tp);		// sky, fog, casing files, freeing what the map does not use
+	if (KPLOG_ON (LA_MAP, LL_INFO))
+	{
+		char		server[256], sounds[128], render[1024];
+		qboolean	spawned = sv_loadinfo.valid && Com_ServerState () && !Q_stricmp (sv_loadinfo.map, mapname);
+		qboolean	snd = cl_soundload.valid && cl_soundload.t0 <= t0;
+		qboolean	hs = snd && cl_soundload.t_serverdata > 0 && cl_soundload.t_serverdata <= cl_soundload.t0;
+		double		start = spawned ? sv_loadinfo.t_begin : hs ? cl_soundload.t_serverdata : snd ? cl_soundload.t0 : t0;
+
+		// the server half, when this process's server spawned this map for this load (not a vid_restart's reload);
+		// connect_ms: from the server being ready to its server data reaching the client (to the sound registration when the
+		// handshake was not seen)
+		server[0] = 0;
+		if (spawned)
+		{
+			Com_sprintf (server, sizeof(server), " kind=%s%s server_ms=%d collision_ms=%d entities_ms=%d brush_models=%d edicts=%d connect_ms=%d",
+				sv_loadinfo.kind, sv_loadinfo.savegame ? " savegame=1" : "", (int)((sv_loadinfo.t_end - sv_loadinfo.t_begin) * 1000.0 + 0.5),
+				sv_loadinfo.collision_ms, sv_loadinfo.entities_ms, sv_loadinfo.brush_models, sv_loadinfo.edicts,
+				(int)(((hs ? cl_soundload.t_serverdata : snd ? cl_soundload.t0 : t0) - sv_loadinfo.t_end) * 1000.0 + 0.5));
+			warn0 = sv_loadinfo.warn0;
+			err0 = sv_loadinfo.err0;
+		}
+		// the handshake (server data, then the configstrings and baselines: one round trip of a server frame per batch) and the
+		// client's sound registration just before this load
+		sounds[0] = 0;
+		if (hs)
+			Com_sprintf (sounds, sizeof(sounds), " handshake_ms=%d handshake_trips=%d sounds=%d sounds_ms=%d",
+				(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), cl_soundload.trips, cl_soundload.count, cl_soundload.ms);
+		else if (snd)
+			Com_sprintf (sounds, sizeof(sounds), " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+		// the renderer's own numbers (refexport slot 37)
+		render[0] = 0;
+		if (re.LogFields)
+		{
+			render[0] = ' ';
+			re.LogFields (1, render + 1, sizeof(render) - 1);
+		}
+		KPLOG (LA_MAP, LL_INFO, "map.load", "map=%s spawned=%d ms=%d%s%s client_ms=%d world_ms=%d models=%d models_ms=%d images=%d images_ms=%d"
+			" clients=%d clients_ms=%d finish_ms=%d warnings=%u errors=%u%s",
+			mapname, spawned ? 1 : 0, LOAD_MS (start), server, sounds, LOAD_MS (t0), world_ms, nmodels, models_ms, nimages, images_ms,
+			nclients, clients_ms, finish_ms, KPLog_Count (LL_WARN) - warn0, KPLog_Count (LL_ERROR) - err0, render);
+	}
+	sv_loadinfo.valid = 0;		// each half is used by one load only (a vid_restart reloads without a server spawn)
+	cl_soundload.valid = 0;
+	cl_soundload.t_serverdata = 0;
+	Perf_Reset ();
+	CL_NetStats_Reset ();		// net.window starts after the load too (cl_netstats.c)		// the perf window starts after the load (its frames would be one long hitch; kpperf.c)
 
 	// clear any lines of console text
 	Con_ClearNotify ();
@@ -447,6 +598,103 @@ float CalcFov (float fov_x, float width, float height)
 	a = a*360/M_PI;
 
 	return a;
+}
+
+/*
+====================
+V_AdjustFov
+
+"fov" is the horizontal fov of a 4:3 screen. At any other aspect ratio the vertical fov
+stays what it is at 4:3 and the horizontal fov follows (Hor+), so a widescreen shows more to the sides instead
+of less above and below. With cl_gunanyfov the view weapon gets its own fixed projection: the vertical fov of
+cl_gunfov (default 90) at 4:3, whatever the player's fov, so it looks as approved at fov 90 (73.74 deg vertical)
+at any fov and aspect (the viewmodel_fov idea). cl_gunanyfov 0 draws it with the world's projection as in 1999.
+====================
+*/
+static cvar_t	*fov_auto;
+cvar_t			*cl_gunanyfov;
+static cvar_t	*cl_gunfov;
+static cvar_t	*cl_demofov;
+static cvar_t	*cl_demofov_base;
+
+static void V_CheckFovCvar (cvar_t *var, qboolean zero_ok, float *good)
+{
+	char	*end;
+	double	v;
+	char	buf[32];
+
+	if (!var->modified)
+		return;
+	var->modified = false;
+	v = strtod (var->string, &end);
+	if (end == var->string || *end || !((zero_ok && v == 0) || (v >= 1 && v <= 179)))
+	{
+		Com_Printf ("%s \"%s\" rejected: %s; keeping %g\n", var->name, var->string,
+			zero_ok ? "0 (play demos at the recorded fov) or a fov from 1 to 179" : "a fov from 1 to 179", *good);
+		Com_sprintf (buf, sizeof(buf), "%g", *good);
+		Cvar_Set (var->name, buf);
+		var->modified = false;
+		return;
+	}
+	*good = (float)v;
+}
+
+
+static void V_AdjustFov (void)
+{
+	float	aspect, fov43, fovy43;
+	qboolean is43;
+
+	cl.refdef.gun_fov_y = 0;
+	if (cl.refdef.width < 1 || cl.refdef.height < 1)
+		return;
+
+	aspect = (float)cl.refdef.width / cl.refdef.height;
+	is43 = fabs (aspect - 4.0f/3.0f) < 0.002f;
+	fov43 = cl.refdef.fov_x;
+
+	if (fov_auto->value && !is43)
+	{
+		// vertical fov of fov_x at 4:3, then the horizontal fov that gives it at this aspect
+		fovy43 = CalcFov (fov43, 4, 3);
+		cl.refdef.fov_y = fovy43;
+		cl.refdef.fov_x = 2 * atan (tan (fovy43 * M_PI / 360) * aspect) * 180 / M_PI;
+	}
+
+	if (cl_gunanyfov->value)
+	{
+		static float	gunfov = 90;
+
+		V_CheckFovCvar (cl_gunfov, false, &gunfov);
+		cl.refdef.gun_fov_y = CalcFov (gunfov, 4, 3);	// the weapon's own projection, whatever the player's fov (cl_gunfov)
+	}
+}
+
+/*
+====================
+V_DemoFov
+
+cl_demofov renders demo playback at another fov. A demo carries the recorded player's fov in
+every player state (cl_ents.c CL_CalcViewValues), so a recording made at fov 90 always plays at 90. With
+cl_demofov > 0 the recorded fov is mapped in tangent space: a recorded fov equal to cl_demofov_base (the
+recording player's own fov, 90 by default as in 1999) becomes cl_demofov, and any other recorded fov (zoom,
+vehicle, cut-scene camera) keeps its ratio to it:  tan (out/2) = tan (rec/2) * tan (demofov/2) / tan (base/2).
+The result is still the 4:3 angle, so Hor+ (V_AdjustFov) applies after it. Live play and the server never see it.
+Values outside 0 and 1..179 (cl_demofov) or 1..179 (cl_demofov_base) are refused with a console line, and the
+last accepted value is kept.
+====================
+*/
+float V_DemoFov (float recorded)
+{
+	static float	demofov = 0, base = 90;
+	double			t;
+
+	V_CheckFovCvar (cl_demofov, true, &demofov);
+	V_CheckFovCvar (cl_demofov_base, false, &base);
+	if (!cl.attractloop || demofov <= 0 || recorded < 1 || recorded > 179)
+		return recorded;
+	t = tan (recorded * M_PI / 360) * tan (demofov * M_PI / 360) / tan (base * M_PI / 360);
+	return (float)(atan (t) * 360 / M_PI);
 }
 
 //============================================================================
@@ -501,8 +749,93 @@ void SCR_DrawCrosshair (void)
 	if (!crosshair_pic[0])
 		return;
 
-	re.DrawPic (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
-	, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic);
+	{
+		float	s = SCR_CrosshairSize ();
+		int		w, h;
+		const float	*tint = SCR_CrosshairColor ();
+
+		// crosshaircolor: tinted with the renderer's DrawPicColor (refexport slot 38; NULL with the original or an older renderer:
+		// untinted, as below). Its picture is drawn at its own size, so a size above 1 scales the 2D projection for it (as
+		// the HUD does); below 1 the 2D scale cannot shrink and the crosshair stays untinted.
+		if (tint && re.DrawPicColor && (s == 1.0f || (s > 1.0f && re.Set2DScale)))
+		{
+			if (s == 1.0f)
+				re.DrawPicColor (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
+				, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic, tint);
+			else
+			{
+				re.Set2DScale (s);
+				re.DrawPicColor ((int)((scr_vrect.x + scr_vrect.width * 0.5f) / s - crosshair_width * 0.5f)
+					, (int)((scr_vrect.y + scr_vrect.height * 0.5f) / s - crosshair_height * 0.5f), crosshair_pic, tint);
+				re.Set2DScale (1);
+			}
+			return;
+		}
+
+		if (s == 1.0f)
+		{
+			re.DrawPic (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
+			, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic);
+			return;
+		}
+		w = (int)(crosshair_width * s);
+		h = (int)(crosshair_height * s);
+		re.DrawStretchPic (scr_vrect.x + ((scr_vrect.width - w)>>1), scr_vrect.y + ((scr_vrect.height - h)>>1), w, h, crosshair_pic);
+	}
+}
+
+/*
+=================
+SCR_CrosshairColor
+
+crosshaircolor (as the community patch's "crosshair color"): 0 = original (untinted, the default), 1 white, 2 green,
+3 blue, 4 yellow, 5 magenta, 6 cyan. The colour multiplies the picture's own (rgba for re.DrawPicColor); NULL = untinted
+=================
+*/
+static cvar_t	*crosshaircolor;
+const float *SCR_CrosshairColor (void)
+{
+	static const float	colors[7][4] =
+	{
+		{ 1, 1, 1, 1 },		// original (not used)
+		{ 1, 1, 1, 1 },		// white
+		{ 0, 1, 0, 1 },		// green
+		{ 0, 0, 1, 1 },		// blue
+		{ 1, 1, 0, 1 },		// yellow
+		{ 1, 0, 1, 1 },		// magenta
+		{ 0, 1, 1, 1 },		// cyan
+	};
+	int		i;
+
+	if (!crosshaircolor)
+		crosshaircolor = Cvar_Get ("crosshaircolor", "0", CVAR_ARCHIVE);
+	i = (int)crosshaircolor->value;
+	if (i <= 0 || i > 6)
+		return NULL;
+	return colors[i];
+}
+
+/*
+=================
+SCR_CrosshairSize
+
+crosshairsize (as the community patch's "crosshair size"): the crosshair picture is drawn at this many times its own size
+(1 = the original game, the default; 0.5 to 8)
+=================
+*/
+static cvar_t	*crosshairsize;
+float SCR_CrosshairSize (void)
+{
+	float	s;
+
+	if (!crosshairsize)
+		crosshairsize = Cvar_Get ("crosshairsize", "1", CVAR_ARCHIVE);
+	s = crosshairsize->value;
+	if (s < 0.5f)
+		s = 0.5f;
+	if (s > 8)
+		s = 8;
+	return s;
 }
 
 /* Kingpin light flares: 0x14-byte entries (lightflare_t: lightstyle byte, type byte, pos, size).
@@ -846,6 +1179,12 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.width = scr_vrect.width;
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
+		V_AdjustFov ();
+		{
+			extern void CL_AddCasings (void);		/* cl_casings.c: after the fovs are known, last in the entity list */
+
+			CL_AddCasings ();
+		}
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
 
@@ -883,6 +1222,11 @@ void V_RenderView( float stereo_separation )
         qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
 	}
 
+	{
+		extern void CL_AnimSend (void);		/* cl_anim.c: the animation requests that go with the entities (also when the last refdef is re-rendered) */
+
+		CL_AnimSend ();
+	}
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		Com_Printf ("ent:%i  lt:%i  part:%i\n", r_numentities, r_numdlights, r_numparticles);
@@ -933,6 +1277,13 @@ void V_Init (void)
 	Cmd_AddCommand ("cam_pos", cam_pos_f);
 
 	crosshair = Cvar_Get ("crosshair", "0", CVAR_ARCHIVE);
+	SCR_CrosshairSize ();		// registers crosshairsize
+	SCR_CrosshairColor ();		// registers crosshaircolor
+	fov_auto = Cvar_Get ("cl_adjustfov", "1", CVAR_ARCHIVE);	// Hor+; community-patch name (was fov_auto; the patch's default is not published, ours stays 1)
+	cl_gunanyfov = Cvar_Get ("cl_gunanyfov", "1", CVAR_ARCHIVE);
+	cl_gunfov = Cvar_Get ("cl_gunfov", "90", CVAR_ARCHIVE);				// the view weapon's own fov (4:3 basis) with cl_gunanyfov
+	cl_demofov = Cvar_Get ("cl_demofov", "0", CVAR_ARCHIVE);			// demo playback fov, 0 = as recorded (V_DemoFov)
+	cl_demofov_base = Cvar_Get ("cl_demofov_base", "90", 0);		// the recording player's own fov
 
 	cl_testblend = Cvar_Get ("cl_testblend", "0", 0);
 	cl_testparticles = Cvar_Get ("cl_testparticles", "0", 0);

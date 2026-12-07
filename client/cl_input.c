@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cl.input.c  -- builds an intended movement command to send to the server
 
+#define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
 /* Data of this file */
@@ -179,7 +180,7 @@ void IN_SpeedUp(void) {KeyUp(&in_speed);}
 void IN_StrafeDown(void) {KeyDown(&in_strafe);}
 void IN_StrafeUp(void) {KeyUp(&in_strafe);}
 
-void IN_AttackDown(void) {KeyDown(&in_attack);}
+void IN_AttackDown(void) {KeyDown(&in_attack); CL_NetStats_FirePressed (false);}	// net.shot (cl_netstats.c)
 void IN_AttackUp(void) {KeyUp(&in_attack);}
 
 void IN_UseDown (void) {KeyDown(&in_use);}
@@ -554,6 +555,40 @@ void CL_FinishMove (usercmd_t *cmd)
 }
 
 /*
+As the community patch: with cl_async the render frames read the mouse (view angles at the render rate); the
+movement part of it is kept here until the next command is built
+*/
+usercmd_t	cl_async_move;
+
+void CL_AsyncInput (void)
+{
+	IN_Move (&cl_async_move);
+	CL_ClampPitch ();
+}
+
+// the fire button went down since the last command was built (the patch's "instant shots")
+qboolean CL_AsyncFirePressed (void)
+{
+	return (in_attack.state & 2) != 0;
+}
+
+// nothing to tell the server: no movement, turning, button or impulse (the patch's "reduced idle bandwidth usage")
+qboolean CL_InputIdle (void)
+{
+	int		i;
+
+	if ((in_left.state | in_right.state | in_forward.state | in_back.state | in_lookup.state | in_lookdown.state
+		| in_moveleft.state | in_moveright.state | in_use.state | in_attack.state | in_up.state | in_down.state | in_activate.state) & 3)
+		return false;
+	if (in_impulse || cl_async_move.forwardmove || cl_async_move.sidemove || cl_async_move.upmove)
+		return false;
+	for (i = 0; i < 3; i++)
+		if (cl.cmd.angles[i] != ANGLE2SHORT(cl.viewangles[i]))
+			return false;
+	return true;
+}
+
+/*
 =================
 CL_CreateCmd
 =================
@@ -573,6 +608,12 @@ usercmd_t CL_CreateCmd (void)
 
 	// allow mice or other external controllers to add to the move
 	IN_Move (&cmd);
+
+	// N6 (cl_async): the mouse movement gathered by the render frames since the last command
+	cmd.forwardmove += cl_async_move.forwardmove;
+	cmd.sidemove += cl_async_move.sidemove;
+	cmd.upmove += cl_async_move.upmove;
+	memset (&cl_async_move, 0, sizeof(cl_async_move));
 
 	CL_FinishMove (&cmd);
 
@@ -665,38 +706,14 @@ void CL_SendCmd (void)
 
 	if ( cls.state == ca_connected)
 	{
-		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000
-			|| (cls.download && cls.dl_got))
-		{
-			if (cls.download && cls.dl_got)
-			{
-				int		n;
-				char	msg[33];
-				char	tmp[32];
+		// fast-downloads: while a download runs, CL_DownloadPump sends every packet (the chunk requests, the queued message and the
+		// keep-alive) so the client's packet rate stays under download_pps; otherwise the usual keep-alive / queued message
+		static byte	nodata[4];
 
-				n = CL_FindFreeDownloadSlot ();
-				if (n >= 0)
-				{
-					msg[0] = clc_stringcmd;
-					strcpy (tmp, va ("nextdl2 %i", n));
-					strcpy (msg+1, tmp);
-					msg[strlen(tmp)+1] = -1;
-					Netchan_Transmit (&cls.netchan, strlen(tmp)+2, msg);
-					((int *)cls.dl_reqtime)[n] = cls.realtime;
-					return;
-				}
-				if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000 )
-				{
-					Netchan_Transmit (&cls.netchan, 0, buf.data);	
-					return;
-				}
-			}
-			else if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000 )
-			{
-				Netchan_Transmit (&cls.netchan, 0, buf.data);	
-				return;
-			}
-		}
+		if (CL_DownloadActive ())
+			return;
+		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000)
+			Netchan_Transmit (&cls.netchan, 0, nodata);
 		return;
 	}
 
@@ -757,6 +774,9 @@ void CL_SendCmd (void)
 	// deliver the message
 	//
 	Netchan_Transmit (&cls.netchan, buf.cursize, buf.data);	
+	// net.window / net.shot (cl_netstats.c)
+	CL_NetStats_Sent ((cl_nodelta->value || !cl.frame.valid || cls.demowaiting) ? -1 : cl.frame.serverframe, cmd->buttons);
+	cl_netstats_early = 0;
 }
 
 

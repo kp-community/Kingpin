@@ -34,6 +34,8 @@ void	SCR_DebugGraph (float value, int color);
 void	SCR_TouchPics (void);
 
 void SCR_DrawField (int x, int y, int color, int width, int value, int *offsets);	// 6th parameter = x,y offset pairs per digit (NULL = none)
+float SCR_CrosshairSize (void);		// crosshairsize (cl_view.c): the crosshair picture's scale
+const float *SCR_CrosshairColor (void);	// crosshaircolor (cl_view.c): the crosshair's tint (rgba), NULL = untinted
 void SCR_DrawCrosshairName (void);	// name of the player under the crosshair, team coloured
 extern	int			scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
 

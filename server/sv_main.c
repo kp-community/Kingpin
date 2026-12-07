@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
 
 /* data defined in this file */
@@ -732,7 +733,18 @@ void SV_RunGameFrame (void)
 	// don't run if paused
 	if (!sv_paused->value || maxclients->value > 1)
 	{
-		ge->RunFrame ();
+		{
+			extern int cl_lag_on;
+			extern double cl_lag_game_ms, CL_LagMs (void);
+			double lag_t0 = cl_lag_on ? CL_LagMs () : 0;
+			double perf_t = perf_on ? KPLog_Time () : 0;	// the perf window's game share (kpperf.c)
+
+			ge->RunFrame ();
+			if (cl_lag_on)
+				cl_lag_game_ms += CL_LagMs () - lag_t0;
+			if (perf_on)
+				perf_game_s += KPLog_Time () - perf_t;
+		}
 
 		// never get more than one tic behind
 		if (sv.time < svs.realtime)

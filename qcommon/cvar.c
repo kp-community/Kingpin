@@ -44,7 +44,7 @@ static qboolean Cvar_InfoValidate (char *s)
 Cvar_FindVar
 ============
 */
-static cvar_t *Cvar_FindVar (char *var_name)
+cvar_t *Cvar_FindVar (char *var_name)
 {
 	cvar_t	*var;
 	
@@ -373,6 +373,8 @@ qboolean Cvar_Command (void)
 	if (Cmd_Argc() == 1)
 	{
 		Com_Printf ("\"%s\" is \"%s\"\n", v->name, v->string);
+		if (!Q_stricmp (v->name, "version"))
+			Com_Printf ("release %s\n", KP_RELEASE);	// the build's own release (qcommon.h); the cvar stays the protocol's 1.21
 		return true;
 	}
 

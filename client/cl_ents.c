@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // cl_ents.c -- entity parsing and management
 
+#define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
 /* Data of this file */
@@ -902,7 +903,13 @@ void CL_ParseFrame (void)
 	
 		// fire entity events
 		CL_FireEntityEvents (&cl.frame);
+		{
+			extern void CL_AnimObserveFrame (void);	/* cl_anim.c: the animation tracker watches the frame stream (design section 13) */
+
+			CL_AnimObserveFrame ();
+		}
 		CL_CheckPredictionError ();
+		CL_NetStats_ServerFrame (cl.frame.serverframe);	// net.window ack delay (cl_netstats.c)
 	}
 }
 
@@ -1711,6 +1718,9 @@ extern float		wobble_target[3];		/* vehicle wobble: target (random) offsets */
 extern int			wobble_kick_time;			/* vehicle wobble: time of the last random kick (initialised to -999) */
 extern int			bfg_lightramp[6];		/* bfg_lightramp */
 
+/* a model of an animated entity (design section 13): the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
+#define CL_ADD_ANIM_ENT()	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent); } while (0)
+
 /*
 ===============
 CL_AddPacketEntities
@@ -1719,6 +1729,9 @@ Kingpin: custom player models are lists of MDX model parts, the weapon is a mode
 flame junctions, hovercar / bike wobble of the local player, parental lock and the alpha-in-effects trick.
 ===============
 */
+extern int	ej_hide_active;			/* cl_casings.c: a model index to skip (0: none) */
+extern int	CL_CasingHidden (int modelindex);
+
 void CL_AddPacketEntities (frame_t *frame)
 {
 	entity_t			ent;
@@ -1734,6 +1747,15 @@ void CL_AddPacketEntities (frame_t *frame)
 	float				amp, sp, lim, acc, diff, nv, r;
 	vec3_t				vel, tmp, f, u, rt, v;
 	int pt1;
+	int					anim_handle;
+	extern int CL_AnimEntityHandle (const entity_state_t *s1);	/* cl_anim.c */
+	extern int CL_AnimPartHandle (int handle, struct model_s *model);	/* cl_anim.c */
+
+	{
+		extern void CL_CasingsHideBegin (void);			/* cl_casings.c */
+
+		CL_CasingsHideBegin ();
+	}
 
 	// bonus items rotate at a fixed rate
 	autorotate = anglemod(cl.time/10);
@@ -1757,6 +1779,10 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		// entities that only parentally locked clients see
 		if ((renderfx2 & RF2_ONLY_PARENTAL_LOCKED) && !(cl_parental_lock->value && !cl_parental_override->value))
+			continue;
+
+		// the game's own shell, while the view weapon's ejector says `hide model`
+		if (ej_hide_active && CL_CasingHidden (s1->modelindex))
 			continue;
 
 		// alpha is carried in the effects word (RF2_PASSALPHA)
@@ -2078,6 +2104,10 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
+		// the animation layer (design section 13): this entity's request, if its first model declares a table; every model it submits below shares it
+		ent.anim = 0;
+		anim_handle = (!(renderfx & RF_BEAM) && re.SetEntityAnims) ? CL_AnimEntityHandle (s1) : 0;
+
 		// create a new entity
 
 		// tweak the color of beams
@@ -2110,7 +2140,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						ent.invisible_objects = s1->model_parts[j].invisible_objects;
 					else
 						ent.invisible_objects = 0;
-					V_AddEntity (&ent);
+					CL_ADD_ANIM_ENT ();
 					j++;
 					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
 						break;
@@ -2134,7 +2164,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						if (!ent.model)
 							ent.model = cl.baseclientinfo.weaponmodel[0];
 					}
-					V_AddEntity (&ent);
+					CL_ADD_ANIM_ENT ();
 				}
 
 				// RAFAEL: the money bag some players carry on their back
@@ -2151,6 +2181,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					VectorAdd (ent.origin, v, ent.origin);
 					VectorAdd (ent.oldorigin, v, ent.oldorigin);
 					ent.angles[0] += 30;
+					ent.anim = 0;
 					V_AddEntity (&ent);
 					ent.angles[0] -= 30;
 					VectorSubtract (ent.origin, v, ent.origin);
@@ -2189,7 +2220,7 @@ void CL_AddPacketEntities (frame_t *frame)
 //pmm
 
 		// add to refresh list
-		V_AddEntity (&ent);
+		CL_ADD_ANIM_ENT ();
 			if (s1->num_parts && s1->modelindex != 255)
 			{
 				for (j=0 ; j<MAX_MODEL_PARTS ; j++)
@@ -2200,7 +2231,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						CL_SetEntityModel (&ent, s1->model_parts[j].modelindex);
 						memcpy (ent.skinnum_parts, s1->model_parts[j].skinnum, 8);
 						ent.has_parts = 1;
-						V_AddEntity (&ent);
+						CL_ADD_ANIM_ENT ();
 					}
 				}
 			}
@@ -2226,6 +2257,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.frame = 0;
 			ent.flags |= (RF_TRANSLUCENT | RF_SHELL_GREEN);
 			ent.alpha = 0.30;
+			ent.anim = 0;
 			V_AddEntity (&ent);
 		}
 
@@ -2331,17 +2363,19 @@ void CL_AddPacketEntities (frame_t *frame)
 CL_AddViewWeapon
 ==============
 */
+extern cvar_t *cl_gunanyfov;
+
 void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 {
 	entity_t	gun;		// view model
-	int			i;
+	int			i, anim_handle;
 
 	// allow the gun to be completely removed
 	if (!cl_gun->value)
 		return;
 
-	// don't draw gun if in wide angle view
-	if (ps->fov > 90)
+	// don't draw gun if in wide angle view (the gun has its own projection, cl_gunanyfov)
+	if (ps->fov > 90 && !cl_gunanyfov->value)
 		return;
 
 	memset (&gun, 0, sizeof(gun));
@@ -2385,12 +2419,29 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 
+	{
+		extern int CL_AnimViewWeaponHandle (void);	/* cl_anim.c: the animation layer's request of the view weapon (design section 13) */
+
+		anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
+	}
+
+	{
+		extern void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);	/* cl_casings.c */
+
+		CL_CasingsGun (gun.origin, gun.angles, anim_handle, ps, ops);
+	}
+
 	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 	{
 		if (ps->model_parts[i].modelindex)
 		{
 			gun.invisible_objects = ps->model_parts[i].invisible_objects;
 			CL_SetEntityModel (&gun, ps->model_parts[i].modelindex);
+			{
+				extern int CL_AnimPartHandle (int handle, struct model_s *model);	/* cl_anim.c */
+
+				gun.anim = (unsigned short)CL_AnimPartHandle (anim_handle, gun.model);
+			}
 			memcpy (gun.skinnum_parts, ps->model_parts[i].skinnum, MAX_MODELPART_OBJECTS);
 			gun.has_parts = 1;
 			V_AddEntity (&gun);
@@ -2569,6 +2620,7 @@ void CL_CalcViewValues (void)
 
 	// interpolate field of view
 	cl.refdef.fov_x = ops->fov + lerp * (ps->fov - ops->fov);
+	cl.refdef.fov_x = V_DemoFov (cl.refdef.fov_x);	// cl_demofov (demo playback only)
 
 	// don't interpolate blend color
 	for (i=0 ; i<4 ; i++)

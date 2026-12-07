@@ -21,9 +21,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // qcommon.h -- definitions common between client and server, but not game.dll
 
 #include "../game/q_shared.h"
+#include "kplog.h"
 
 
 #define	VERSION		1.21	// Kingpin 1.21 (Quake II: 3.19); the version cvar string is "%4.2f" of it
+
+// this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
+// and in the start-up log. VERSION and the version cvar stay 1.21: servers and server browsers read them (protocol).
+#define	KP_RELEASE	"1.22.0-rc.1"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
@@ -233,7 +238,9 @@ enum svc_ops_e
 	svc_deltapacketentities = 21,	// [...]
 	svc_frame = 22,
 	svc_configstring_pointer = 23,	// Kingpin addition
-	svc_pushdownload = 24			// Kingpin addition
+	svc_pushdownload = 24,			// Kingpin addition
+	svc_cpacket = 25,				// fast-downloads: kpded2 to "cmp=1" clients, compressed messages (client/cl_xdl.h; community patch name)
+	svc_xdownload = 26				// fast-downloads: kpded2 to "cmp=1" clients, chunked / compressed download (client/cl_xdl.h)
 };
 
 //==============================================
@@ -478,6 +485,7 @@ interface from being ambiguous.
 extern	cvar_t	*cvar_vars;
 
 cvar_t *Cvar_Get (char *var_name, char *value, int flags);
+cvar_t *Cvar_FindVar (char *var_name);	// was file-static
 // creates the variable if it doesn't exist, or returns the existing one
 // if it exists, the value will not be changed, but flags will be ORed in
 // that allows variables to be unarchived without needing bitflags
@@ -716,6 +724,8 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
+int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
+qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 
@@ -759,7 +769,43 @@ void		Com_BeginRedirect (int target, char *buffer, int buffersize, void (*flush)
 void		Com_EndRedirect (void);
 void 		Com_Printf (char *fmt, ...);
 void 		Com_DPrintf (char *fmt, ...);
+void		Com_PrintfEx (int area, int level, int flags, char *fmt, ...);	// a print with its log area and level (kplog.h)
+void		Com_PrintText (int area, int level, int flags, char *msg);
+int			Com_PrintLevel (const char *msg);		// a plain print's level, guessed from its text
+// what the server half of a map load did (sv_init.c fills it); the client's one map.load event carries it
+// when it loads the map this process's server spawned (cl_view.c): one wide event per thing that happened.
+typedef struct
+{
+	char		map[64];
+	const char	*kind;					// game, cinematic, demo, pic
+	int			savegame;
+	double		t_begin, t_end;			// KPLog_Time
+	int			collision_ms, entities_ms, brush_models, edicts;
+	unsigned	warn0, err0;			// KPLog_Count at the start
+	int			valid;
+} sv_loadinfo_t;
+extern sv_loadinfo_t	sv_loadinfo;
+
+// the perf area's window events (kpperf.c)
+extern int		perf_on;					// perf windows are being collected this frame
+extern double	perf_game_s, perf_ref_s;	// this frame's game / renderer seconds, added by sv_main.c / cl_main.c while perf_on
+void		Perf_Init (void);
+void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
+void		Perf_FrameStart (void);
+void		Perf_FrameParts (double sv, double cl);
+
+void		Com_PrintfArea (int area, char *fmt, ...);		// Com_Printf in an area (level from the text)
+void		Com_DPrintfArea (int area, char *fmt, ...);		// Com_DPrintf in an area
+
+// a source file that defines KPLOG_AREA (before its first #include) prints in that log area: its plain
+// Com_Printf / Com_DPrintf calls become the ...Area versions. common.c does not define it (it defines the functions).
+#ifdef KPLOG_AREA
+#define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
+#define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
+#endif
 void 		Com_Error (int code, char *fmt, ...);
+extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
+extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
 
 int			Com_ServerState (void);		// this should have just been a cvar...
@@ -823,6 +869,8 @@ char	*Sys_ConsoleInput (void);
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
 void	Sys_Error (char *error, ...);
+void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.c): log ring (+ minidump) to crash/
+void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 void	Sys_CopyProtect (void);

@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
 
@@ -55,6 +56,8 @@ void CL_CheckPredictionError (void)
 			Com_Printf ("prediction miss on %i: %i\n", cl.frame.serverframe, 
 			delta[0] + delta[1] + delta[2]);
 
+		if (len)
+			CL_NetStats_PredictionMiss (len);		// net.window (cl_netstats.c)
 		VectorCopy (cl.frame.playerstate.pmove.origin, cl.predicted_origins[frame]);
 
 		// save for error itnerpolation
@@ -213,6 +216,7 @@ void CL_PredictMovement (void)
 	int			i;
 	int			step;
 	int			oldz;
+	int			frame_ran = 0;		// a command was predicted (see the end)
 
 	if (cls.state != ca_active)
 		return;
@@ -259,6 +263,7 @@ void CL_PredictMovement (void)
 
 		pm.cmd = *cmd;
 		Pmove (&pm);
+		frame_ran = 1;
 
 		// save for debug checking
 		VectorCopy (pm.s.origin, cl.predicted_origins[frame]);
@@ -286,5 +291,30 @@ void CL_PredictMovement (void)
 	cl.predicted_origin[1] = pm.s.origin[1]*0.125;
 	cl.predicted_origin[2] = pm.s.origin[2]*0.125;
 
-	VectorCopy (pm.viewangles, cl.predicted_angles);
+	if (frame_ran)
+		VectorCopy (pm.viewangles, cl.predicted_angles);
+	else
+	{
+		// every command sent has been acknowledged, so no Pmove ran and pm.viewangles is the memset's
+		// (0, 0, 0). Quake II sent a command every frame before this call, so one was always outstanding; with cl_async (N6) commands go
+		// out at cl_maxfps and frames are drawn in between, and those frames looked north (yaw 0) until the next command: the view
+		// alternated between two directions at a high frame rate. The angles are those of the last command sent, as PM_ClampAngles
+		// makes them (the origin above is the server's, which has run that command).
+		cmd = &cl.cmds[(current - 1) & (CMD_BACKUP-1)];
+		if (pm.s.pm_flags & PMF_TIME_TELEPORT)
+		{
+			cl.predicted_angles[YAW] = SHORT2ANGLE(cmd->angles[YAW] + pm.s.delta_angles[YAW]);
+			cl.predicted_angles[PITCH] = 0;
+			cl.predicted_angles[ROLL] = 0;
+		}
+		else
+		{
+			for (i=0 ; i<3 ; i++)
+				cl.predicted_angles[i] = SHORT2ANGLE((short)(cmd->angles[i] + pm.s.delta_angles[i]));
+			if (cl.predicted_angles[PITCH] > 89 && cl.predicted_angles[PITCH] < 180)
+				cl.predicted_angles[PITCH] = 89;
+			else if (cl.predicted_angles[PITCH] < 271 && cl.predicted_angles[PITCH] >= 180)
+				cl.predicted_angles[PITCH] = 271;
+		}
+	}
 }

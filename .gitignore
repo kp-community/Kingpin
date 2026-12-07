@@ -1,0 +1,6 @@
+# Build output
+/build/
+
+
+# Release zips (tools/package.cmd)
+/dist/

@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
 
 /* data defined in this file */
@@ -83,11 +84,14 @@ typedef struct searchpath_s
 {
 	char	filename[MAX_OSPATH];
 	pack_t	*pack;		// only one of filename / pack will be used
+	int		gamedir_rank;	// which game directory added this entry (higher = later = higher priority)
 	struct searchpath_s *next;
 } searchpath_t;
 
 searchpath_t	*fs_searchpaths;
 searchpath_t	*fs_base_searchpaths;	// without gamedirs
+int				fs_gamedir_rank;		// rank handed to the last FS_AddGameDirectory
+int				fs_base_gamedir_rank;	// fs_gamedir_rank at the end of FS_InitFilesystem (what FS_SetGamedir returns to)
 
 
 /*
@@ -456,7 +460,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	pack->numfiles = numpackfiles;
 	pack->files = newfiles;
 	
-	Com_Printf ("Added packfile %s (%i files)\n", packfile, numpackfiles);
+	Com_DPrintf ("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
 }
 
@@ -469,6 +473,66 @@ Sets fs_gamedir, adds the directory to the head of the path,
 then loads and adds pak1.pak pak2.pak ... 
 ================
 */
+/*
+================
+FS_CheckPathLength
+
+Every game directory path is kept in a MAX_OSPATH (128) buffer (fs_gamedir, searchpath_t.filename, the pak file names pakN.pak under it). A longer
+basedir / cddir used to overflow those buffers by strcpy (heap corruption, a crash at start-up, typically of a dedicated server started from a deep
+folder). Fail early, with the name of the setting, instead.
+================
+*/
+void FS_CheckPathLength (const char *what, const char *path, int suffix)
+{
+	// the longest name built under a game directory is dir "/pak9.pak" (9 characters) and the terminator; suffix: what is appended to path first ("/main")
+	if (strlen (path) + suffix + 10 >= MAX_OSPATH)
+		Sys_Error ("%s is too long: \"%s\" has %i characters, the limit is %i. Move the game to a shorter folder or give a shorter %s.",
+			what, path, (int)strlen (path), MAX_OSPATH - 11 - suffix, what);
+}
+
+/*
+("redownload" of a PAK, community patch readme "PAK update downloading"): a PAK that was downloaded while the old one was in use
+is saved as pakN.pak.new. Before the PAKs are opened, the old one is moved to pakN.pak.bak (.bak1 ... when taken: never deleted) and the new
+one takes its name. Said on the console.
+*/
+static int FS_FileThere (const char *name)
+{
+	FILE	*f = fopen (name, "rb");
+
+	if (!f)
+		return 0;
+	fclose (f);
+	return 1;
+}
+
+static void FS_ApplyPendingPak (const char *pakfile)
+{
+	char	newname[MAX_OSPATH + 8], bak[MAX_OSPATH + 8];
+	int		i;
+
+	if (strlen (pakfile) + 8 >= sizeof(newname))
+		return;
+	sprintf (newname, "%s.new", pakfile);
+	if (!FS_FileThere (newname))
+		return;
+	if (FS_FileThere (pakfile))
+	{
+		sprintf (bak, "%s.bak", pakfile);
+		for (i = 1; FS_FileThere (bak) && i < 100; i++)
+			sprintf (bak, "%s.bak%i", pakfile, i);
+		if (FS_FileThere (bak) || rename (pakfile, bak))
+		{
+			Com_Printf ("WARNING: %s was downloaded but %s cannot be moved aside; the old PAK stays in use\n", newname, pakfile);
+			return;
+		}
+		Com_Printf ("%s kept as %s\n", pakfile, bak);
+	}
+	if (rename (newname, pakfile))
+		Com_Printf ("WARNING: cannot rename %s to %s\n", newname, pakfile);
+	else
+		Com_Printf ("%s is now in use (downloaded earlier)\n", pakfile);
+}
+
 void FS_AddGameDirectory (char *dir)
 {
 	int				i;
@@ -476,13 +540,16 @@ void FS_AddGameDirectory (char *dir)
 	pack_t			*pak;
 	char			pakfile[MAX_OSPATH];
 
+	FS_CheckPathLength ("game directory path", dir, 0);
 	strcpy (fs_gamedir, dir);
 
 	//
 	// add the directory to the search path
 	//
+	fs_gamedir_rank++;
 	search = Z_Malloc (sizeof(searchpath_t));
 	strcpy (search->filename, dir);
+	search->gamedir_rank = fs_gamedir_rank;
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
 
@@ -492,16 +559,112 @@ void FS_AddGameDirectory (char *dir)
 	for (i=0; i<10; i++)
 	{
 		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", dir, i);
+		FS_ApplyPendingPak (pakfile);
 		pak = FS_LoadPackFile (pakfile);
 		if (!pak)
 			continue;
 		search = Z_Malloc (sizeof(searchpath_t));
 		search->pack = pak;
+		search->gamedir_rank = fs_gamedir_rank;
 		search->next = fs_searchpaths;
 		fs_searchpaths = search;		
 	}
 
 
+}
+
+/*
+===========
+FS_FileGamedir
+
+(refimport_t.FS_FileGamedir): which game directory FS_FOpenFile would take the file from, as a rank:
+higher = the directory was added later = higher priority (a mod over main). The loose files and the .pak files of one
+game directory share one rank, although the .paks are searched first. -1 when the file does not exist.
+===========
+*/
+int FS_FileGamedir (char *filename)
+{
+	searchpath_t	*search;
+	char			netpath[MAX_OSPATH];
+	pack_t			*pak;
+	filelink_t		*link;
+	FILE			*f;
+	int				i;
+
+	for (link = fs_links ; link ; link=link->next)
+	{
+		if (!strncmp (filename, link->from, link->fromlength))
+		{
+			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			f = fopen (netpath, "rb");
+			if (!f)
+				return -1;
+			fclose (f);
+			return 0;
+		}
+	}
+
+	for (search = fs_searchpaths ; search ; search = search->next)
+	{
+		if (search->pack)
+		{
+			pak = search->pack;
+			for (i=0 ; i<pak->numfiles ; i++)
+				if (!Q_strcasecmp (pak->files[i].name, filename))
+					return search->gamedir_rank;
+		}
+		else
+		{
+			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
+			f = fopen (netpath, "rb");
+			if (!f)
+				continue;
+			fclose (f);
+			return search->gamedir_rank;
+		}
+	}
+	return -1;
+}
+
+/*
+===========
+FS_HasFiles
+
+Whether any game directory on the search path has a file below DIR ("music/") ending in EXT
+(".ogg"), loose or in a .pak. The music code asks it to tell "no music installed" (stay silent, as the 1999 engine) from "this track
+is missing" (one line).
+===========
+*/
+qboolean FS_HasFiles (char *dir, char *ext)
+{
+	searchpath_t	*search;
+	pack_t			*pak;
+	char			pattern[MAX_OSPATH];
+	int				i, dl = strlen (dir), el = strlen (ext), nl;
+	qboolean		found;
+
+	for (search = fs_searchpaths ; search ; search = search->next)
+	{
+		if (search->pack)
+		{
+			pak = search->pack;
+			for (i=0 ; i<pak->numfiles ; i++)
+			{
+				nl = strlen (pak->files[i].name);
+				if (nl > dl + el && !Q_strncasecmp (pak->files[i].name, dir, dl) && !Q_strcasecmp (pak->files[i].name + nl - el, ext))
+					return true;
+			}
+		}
+		else
+		{
+			Com_sprintf (pattern, sizeof(pattern), "%s/%s*%s", search->filename, dir, ext);
+			found = Sys_FindFirst (pattern, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM) != NULL;
+			Sys_FindClose ();
+			if (found)
+				return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -571,6 +734,8 @@ void FS_SetGamedir (char *dir)
 		fs_searchpaths = next;
 	}
 
+	fs_gamedir_rank = fs_base_gamedir_rank;
+
 	//
 	// flush all data, so it will be forced to reload
 	//
@@ -579,6 +744,7 @@ void FS_SetGamedir (char *dir)
 	if (dedicated && !dedicated->value)
 		Cbuf_AddText ("vid_restart\nsnd_restart\n");
 
+	FS_CheckPathLength ("basedir", fs_basedir->string, 1 + (int)strlen (dir));
 	Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s/%s", fs_basedir->string, dir);
 
 	if (!strcmp(dir,BASEDIRNAME) || (*dir == 0))
@@ -815,6 +981,7 @@ void FS_InitFilesystem (void)
 	// allows the game to run from outside the data tree
 	//
 	fs_basedir = Cvar_Get ("basedir", ".", CVAR_NOSET);
+	FS_CheckPathLength ("basedir", fs_basedir->string, 5);
 
 	//
 	// cddir <path>
@@ -822,6 +989,8 @@ void FS_InitFilesystem (void)
 	// allows the game to run from outside the data tree
 	//
 	fs_cddir = Cvar_Get ("cddir", "", CVAR_NOSET);
+	if (fs_cddir->string[0])
+		FS_CheckPathLength ("cddir", fs_cddir->string, 5);
 	if (fs_cddir->string[0])
 		FS_AddGameDirectory (va("%s/main", fs_cddir->string) );
 
@@ -832,6 +1001,7 @@ void FS_InitFilesystem (void)
 
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;
+	fs_base_gamedir_rank = fs_gamedir_rank;
 
 	// check for game override
 	fs_gamedirvar = Cvar_Get ("game", "", CVAR_LATCH|CVAR_SERVERINFO);

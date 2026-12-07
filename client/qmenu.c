@@ -41,8 +41,8 @@ static void	 SpinControl_DoSlide( menulist_s *s, int dir );
 extern refexport_t re;
 extern viddef_t viddef;
 
-#define VID_WIDTH viddef.width
-#define VID_HEIGHT viddef.height
+#define VID_WIDTH M_VW()
+#define VID_HEIGHT M_VH()
 
 #define Draw_Char Menu_DrawChar
 #define Draw_Fill re.DrawFill
@@ -75,7 +75,7 @@ void Action_Draw( menuaction_s *a )
 
 void Menu_DrawChar( int x, int y, int c )
 {
-	re.DrawNewChar( viddef.width / 5 + x, y, c );
+	re.DrawNewChar( M_VW() / 5 + x, y, c );
 }
 
 qboolean Field_DoEnter( menufield_s *f )
@@ -90,27 +90,22 @@ qboolean Field_DoEnter( menufield_s *f )
 
 void Field_Draw( menufield_s *f )
 {
-	int i;
 	char tempbuffer[128]="";
+	int textx = 24;		// where the text starts, from the item's x
 
 	if ( f->generic.name )
 		Menu_DrawStringR2LDark( f->generic.x + f->generic.parent->x + LCOLUMN_OFFSET, f->generic.y + f->generic.parent->y, f->generic.name );
 
 	strncpy( tempbuffer, f->buffer + f->visible_offset, f->visible_length );
 
-	Draw_Char( f->generic.x + f->generic.parent->x + 16, f->generic.y + f->generic.parent->y - 4, 18 );
-	Draw_Char( f->generic.x + f->generic.parent->x + 16, f->generic.y + f->generic.parent->y + 4, 24 );
+	// (as the community patch): no drawn box. A field with a name (start server, player name) shows its text plainly in
+	// the value column of the other items; a field without one (address book) has a plain ">" prompt before the text
+	if ( f->generic.name )
+		textx = RCOLUMN_OFFSET;
+	else
+		Draw_Char( f->generic.x + f->generic.parent->x + 12, f->generic.y + f->generic.parent->y, '>' );
 
-	Draw_Char( f->generic.x + f->generic.parent->x + 24 + f->visible_length * 8, f->generic.y + f->generic.parent->y - 4, 20 );
-	Draw_Char( f->generic.x + f->generic.parent->x + 24 + f->visible_length * 8, f->generic.y + f->generic.parent->y + 4, 26 );
-
-	for ( i = 0; i < f->visible_length; i++ )
-	{
-		Draw_Char( f->generic.x + f->generic.parent->x + 24 + i * 8, f->generic.y + f->generic.parent->y - 4, 19 );
-		Draw_Char( f->generic.x + f->generic.parent->x + 24 + i * 8, f->generic.y + f->generic.parent->y + 4, 25 );
-	}
-
-	Menu_DrawString( f->generic.x + f->generic.parent->x + 24, f->generic.y + f->generic.parent->y, tempbuffer );
+	Menu_DrawString( f->generic.x + f->generic.parent->x + textx, f->generic.y + f->generic.parent->y, tempbuffer );
 
 	if ( Menu_ItemAtCursor( f->generic.parent ) == f )
 	{
@@ -123,13 +118,13 @@ void Field_Draw( menufield_s *f )
 
 		if ( ( ( int ) ( Sys_Milliseconds() / 250 ) ) & 1 )
 		{
-			Draw_Char( f->generic.x + f->generic.parent->x + ( offset + 2 ) * 8 + 8,
+			Draw_Char( f->generic.x + f->generic.parent->x + offset * 8 + textx,
 					   f->generic.y + f->generic.parent->y,
 					   11 );
 		}
 		else
 		{
-			Draw_Char( f->generic.x + f->generic.parent->x + ( offset + 2 ) * 8 + 8,
+			Draw_Char( f->generic.x + f->generic.parent->x + offset * 8 + textx,
 					   f->generic.y + f->generic.parent->y,
 					   ' ' );
 		}
@@ -346,6 +341,13 @@ void Menu_Center( menuframework_s *menu )
 
 	menu->y = ( VID_HEIGHT - height ) / 16 + ( VID_HEIGHT - height ) / 4 + menu->yoffset;
 	menu->x += menu->xoffset;
+
+	// a tall menu moves up so its last line stays above the KINGPIN logo (drawn from 349/480 of the height by M_Main_Draw;
+	// its letters start lower, at about 0.8): the text ends by 3/4 of the height, as the community patch's long menus do
+	if ( menu->y + height > VID_HEIGHT * 3 / 4 )
+		menu->y = VID_HEIGHT * 3 / 4 - height;
+	if ( menu->y < 4 )
+		menu->y = 4;
 }
 
 void Menu_Draw( menuframework_s *menu )
@@ -353,10 +355,11 @@ void Menu_Draw( menuframework_s *menu )
 	extern void M_Main_Draw( void );	// menu.c: the animated menu backdrop, drawn under every menu
 	int i;
 	menucommon_s *item;
-	char scratch[64];
-	unsigned j;
 
 	M_Main_Draw();
+
+	// (as the community patch): behind a submenu the backdrop and the main sign are darkened to 25% brightness
+	re.DrawFillRGBAlpha( 0, 0, VID_WIDTH, VID_HEIGHT, 0, 0, 0, 0.75f );
 
 	/*
 	** draw contents
@@ -423,10 +426,7 @@ void Menu_Draw( menuframework_s *menu )
 		Menu_DrawStatusBar( menu->statusbar );
 	}
 
-	// Kingpin: the version number in the bottom right corner (1.21), in the dark character set
-	Com_sprintf( scratch, sizeof( scratch ), "v%4.2f", 1.21 );
-	for ( j = 0; j < strlen( scratch ); j++ )
-		re.DrawChar( viddef.width - 52 + j * 8, viddef.height - 12, scratch[j] + 128 );
+	// the version text is drawn by M_Draw (bottom left, on every menu screen); 1.21 drew "v1.21" here, bottom right
 }
 
 void Menu_DrawStatusBar( const char *string )
@@ -437,8 +437,11 @@ void Menu_DrawStatusBar( const char *string )
 		int maxcol = VID_WIDTH / 8;
 		int col = maxcol / 2 - l / 2;
 
-		Draw_Fill( 0, VID_HEIGHT-8, VID_WIDTH, 8, 2 );
-		Menu_DrawString( col*8, VID_HEIGHT - 8, string );
+		extern float SCR_MenuScale (void);
+		int lift = SCR_MenuScale () > 1 ? 4 : 0;		/* scaled menus: the original line sits on the last 8 rows and touches the screen edge */
+
+		Draw_Fill( 0, VID_HEIGHT-8-lift, VID_WIDTH, 8+lift, 2 );
+		Menu_DrawString( col*8, VID_HEIGHT - 8 - lift, string );
 	}
 }
 

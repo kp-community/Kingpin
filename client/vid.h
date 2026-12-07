@@ -37,6 +37,18 @@ void	VID_Init (void);
 void	VID_Shutdown (void);
 void	VID_CheckChanges (void);
 
+// the video modes the menu offers (classic modes + the display's modes + the current size)
+typedef struct
+{
+	int		width, height;
+	int		classic;		// classic gl_mode number (0-6), or -1
+} vidlistmode_t;
+
+int		VID_BuildModeList( void );
+const vidlistmode_t *VID_ListMode( int i );
+qboolean VID_ParseSize( const char *s, int *width, int *height );
+qboolean VID_DesktopSize( int *width, int *height );
+
 void	VID_MenuInit( void );
 void	VID_MenuDraw( void );
 const char *VID_MenuKey( int );

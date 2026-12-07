@@ -19,6 +19,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // common.c -- misc functions used in client and server
 #include "qcommon.h"
+#include "kptimescale.h"
+#include "kp_build.h"	// build\gen (engine.mak): the commit this build comes from
 #include <setjmp.h>
 
 /* data defined in this file */
@@ -95,22 +97,35 @@ void Com_EndRedirect (void)
 }
 
 /*
-=============
-Com_Printf
+The level of a plain Com_Printf, guessed from its text (the old prints have no level of their own):
+"WARNING..." or "...: warning: ..." is a warning, "ERROR..." or "...: error: ..." an error. Quake II's own conventions mark
+detail: a line starting with "..." is a sub-step of an init ("...setting mode", "...enabling GL_EXT_x") and one starting with
+"-------" a section ruler ("------- sound initialization -------"); both are debug. Anything else is info.
+*/
+int Com_PrintLevel (const char *msg)
+{
+	const char	*s = msg;
 
-Both client and server can use this, and it will output
-to the apropriate place.
+	while (*s == 1 || *s == 2 || *s == ' ' || *s == '*' || *s == '\n')
+		s++;
+	if (!Q_strncasecmp ((char *)s, "WARNING", 7) || strstr (msg, ": warning:"))
+		return LL_WARN;
+	if (!Q_strncasecmp ((char *)s, "ERROR", 5) || strstr (msg, ": error:"))
+		return LL_ERROR;
+	if (!strncmp (s, "...", 3) || !strncmp (s, "-------", 7))
+		return LL_DEBUG;
+	return LL_INFO;
+}
+
+/*
+=============
+Com_PrintText
+
+Every print ends here. The console and the log file are sinks of the log (kplog.c, console.c).
 =============
 */
-void Com_Printf (char *fmt, ...)
+void Com_PrintText (int area, int level, int flags, char *msg)
 {
-	va_list		argptr;
-	char		msg[MAXPRINTMSG];
-
-	va_start (argptr,fmt);
-	vsprintf (msg,fmt,argptr);
-	va_end (argptr);
-
 	if (rd_target)
 	{
 		if ((strlen (msg) + strlen(rd_buffer)) > (rd_buffersize - 1))
@@ -122,13 +137,14 @@ void Com_Printf (char *fmt, ...)
 		return;
 	}
 
-	Con_Print (msg);
+	KPLog_Print (area, level, flags, msg);
 		
 	// also echo to debugging console
-	Sys_ConsoleOutput (msg);
+	if (level <= LL_INFO)
+		Sys_ConsoleOutput (msg);
 
-	// logfile
-	if (logfile_active && logfile_active->value)
+	// logfile (Quake II's qconsole.log, kept for old scripts; log_file is the structured log)
+	if (logfile_active && logfile_active->value && level <= LL_INFO)
 	{
 		char	name[MAX_QPATH];
 		
@@ -144,6 +160,42 @@ void Com_Printf (char *fmt, ...)
 	}
 }
 
+/*
+=============
+Com_Printf
+
+Both client and server can use this, and it will output
+to the apropriate place.
+=============
+*/
+void Com_Printf (char *fmt, ...)
+{
+	va_list		argptr;
+	char		msg[MAXPRINTMSG];
+
+	va_start (argptr,fmt);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
+
+	Com_PrintText (LA_CORE, Com_PrintLevel (msg), 0, msg);
+}
+
+void Com_PrintfEx (int area, int level, int flags, char *fmt, ...)
+{
+	va_list		argptr;
+	char		msg[MAXPRINTMSG];
+
+	if ((unsigned)area < LA_NUM && !KPLOG_ON (area, level) && !rd_target)
+		return;
+	va_start (argptr,fmt);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
+
+	Com_PrintText (area, level, flags, msg);
+}
+
 
 /*
 ================
@@ -152,21 +204,65 @@ Com_DPrintf
 A Com_Printf that only shows up if the "developer" cvar is set
 ================
 */
+/* a debug record. The console shows it with developer and verbose set (as before) or con_loglevel debug;
+   log_keep (default debug) keeps it in memory, so lowering con_loglevel later shows it too. */
 void Com_DPrintf (char *fmt, ...)
 {
 	va_list		argptr;
 	char		msg[MAXPRINTMSG];
 		
-	if (!developer || !developer->value || !verbose || !verbose->value)
-		return;			// don't confuse non-developers with techie stuff...
+	if (!KPLOG_ON (LA_CORE, LL_DEBUG))
+		return;
+	if (rd_target && (!developer || !developer->value || !verbose || !verbose->value))
+		return;			// a remote console gets them only when they used to show
 
 	va_start (argptr,fmt);
-	vsprintf (msg,fmt,argptr);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
 	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
 	
-	Com_Printf ("%s", msg);
+	Com_PrintText (LA_CORE, LL_DEBUG, 0, msg);
 }
 
+// Com_Printf / Com_DPrintf of a file that defines KPLOG_AREA (qcommon.h)
+void Com_PrintfArea (int area, char *fmt, ...)
+{
+	va_list		argptr;
+	char		msg[MAXPRINTMSG];
+
+	va_start (argptr,fmt);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
+
+	Com_PrintText (area, Com_PrintLevel (msg), 0, msg);
+}
+
+void Com_DPrintfArea (int area, char *fmt, ...)
+{
+	va_list		argptr;
+	char		msg[MAXPRINTMSG];
+
+	if ((unsigned)area >= LA_NUM)
+		area = LA_CORE;
+	if (!KPLOG_ON (area, LL_DEBUG))
+		return;
+	if (rd_target && (!developer || !developer->value || !verbose || !verbose->value))
+		return;
+
+	va_start (argptr,fmt);
+	_vsnprintf (msg, sizeof(msg) - 1, fmt, argptr);
+	va_end (argptr);
+	msg[sizeof(msg) - 1] = 0;
+
+	Com_PrintText (area, LL_DEBUG, 0, msg);
+}
+
+
+// why the client is being dropped, for its client.disconnect event (cl_main.c): set by the caller before
+// Com_Error ("user", "reconnect", ...) or here ("server" for ERR_DISCONNECT, "error" for any other ERR_DROP); NULL after
+const char	*com_drop_reason;
+char		com_drop_msg[256];
 
 /*
 =============
@@ -187,7 +283,7 @@ void Com_Error (int code, char *fmt, ...)
 		Sys_Error ("recursive error after: %s", msg);
 	recursive = true;
 
-	win_allowalttab = Cvar_Get ("win_allowalttab", "0", 0);
+	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
 	if (!win_allowalttab->value)
 		WIN_EnableAltTab ();
 
@@ -195,17 +291,39 @@ void Com_Error (int code, char *fmt, ...)
 	vsprintf (msg,fmt,argptr1);
 	va_end (argptr1);
 	
+	// no record here of its own: ERR_DROP's banner below is an error record (its text starts with ERROR after
+	// the stars), ERR_FATAL's is the crash report line (Sys_CrashReport), and a disconnect is not a problem.
+	// The client's disconnect event (client.disconnect, cl_main.c) reads why from com_drop_reason / com_drop_msg.
+	Com_sprintf (com_drop_msg, sizeof(com_drop_msg), "%s", msg);
+	{
+		int	n = (int)strlen (com_drop_msg);
+
+		while (n > 0 && (com_drop_msg[n - 1] == '\n' || com_drop_msg[n - 1] == ' '))
+			com_drop_msg[--n] = 0;		// "Server disconnected\n"
+	}
+
 	if (code == ERR_DISCONNECT)
 	{
+		if (!com_drop_reason)
+			com_drop_reason = "server";
 		CL_Drop ();
+		com_drop_reason = NULL;
 		recursive = false;
 		longjmp (abortframe, -1);
 	}
 	else if (code == ERR_DROP)
 	{
-		Com_Printf ("********************\nERROR: %s\n********************\n", msg);
+		// a drop the user asked for (the disconnect command unwinds through here) is not an error
+		if (com_drop_reason)
+			Com_DPrintf ("********************\nERROR: %s\n********************\n", msg);
+		else
+		{
+			com_drop_reason = "error";
+			Com_Printf ("********************\nERROR: %s\n********************\n", msg);
+		}
 		SV_Shutdown (va("Server crashed: %s\n", msg), false);
 		CL_Drop ();
+		com_drop_reason = NULL;
 		recursive = false;
 		longjmp (abortframe, -1);
 	}
@@ -221,6 +339,9 @@ void Com_Error (int code, char *fmt, ...)
 		logfile = NULL;
 	}
 
+	Sys_CrashReport (msg, NULL);	// the log ring to crash/ (sys_crash.c)
+	KPLog_Shutdown ();
+
 	Sys_Error ("%s", msg);
 }
 
@@ -233,8 +354,10 @@ Both client and server can use this, and it will
 do the apropriate things.
 =============
 */
+extern void CL_LagFrameBegin (int msec), CL_LagMarkSv (void), CL_LagFrameEnd (void), CL_LagDump (const char *why);
 void Com_Quit (void)
 {
+	CL_LagDump ("quit");
 	SV_Shutdown ("Server quit\n", false);
 	CL_Shutdown ();
 
@@ -243,6 +366,9 @@ void Com_Quit (void)
 		fclose (logfile);
 		logfile = NULL;
 	}
+
+	KPLOG (LA_CORE, LL_INFO, "quit", "frames=%d seconds=%.1f", KPLog_FrameCount (), KPLog_Time ());
+	KPLog_Shutdown ();
 
 	Sys_Quit ();
 }
@@ -1116,8 +1242,12 @@ void COM_InitArgv (int argc, char **argv)
 	com_argc = argc;
 	for (i=0 ; i<argc ; i++)
 	{
-		if (!argv[i] || strlen(argv[i]) >= MAX_TOKEN_CHARS )
+		if (!argv[i])
 			com_argv[i] = "";
+		else if (strlen(argv[i]) >= MAX_TOKEN_CHARS)
+			// the original game (and Quake II) replaced it by "" silently, so a long basedir or cddir was dropped without a word
+			Sys_Error ("command line argument %i is too long (%i characters, the limit is %i): %.40s... Shorten it (a long folder name for basedir or cddir, a long path in +exec).",
+				i, (int)strlen (argv[i]), MAX_TOKEN_CHARS - 1, argv[i]);
 		else
 			com_argv[i] = argv[i];
 	}
@@ -1417,6 +1547,8 @@ void Qcommon_Init (int argc, char **argv)
 
 	z_chain.next = z_chain.prev = &z_chain;
 
+	KPLog_Init ();		// the log ring and clock, before anything prints
+
 	// prepare enough of the subsystems to handle
 	// cvar and command buffer management
 	COM_InitArgv (argc, argv);
@@ -1457,6 +1589,8 @@ void Qcommon_Init (int argc, char **argv)
 	timescale = Cvar_Get ("timescale", "1", 0);
 	fixedtime = Cvar_Get ("fixedtime", "0", 0);
 	logfile_active = Cvar_Get ("logfile", "0", 0);
+	KPLog_InitCvars ();	// log_file / log_level / log_keep / con_loglevel (the configs and +set have run)
+	Perf_Init ();		// perf_window / perf_hitch_ms (kpperf.c)
 	showtrace = Cvar_Get ("showtrace", "0", 0);
 #ifdef DEDICATED_ONLY
 	dedicated = Cvar_Get ("dedicated", "1", CVAR_NOSET);
@@ -1467,6 +1601,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	s = va("%4.2f %s %s %s", VERSION, CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
+	Com_Printf ("Kingpin release %s+%s (version %s)\n", KP_RELEASE, KP_BUILD_REVISION, s);
 
 
 	if (dedicated->value)
@@ -1495,7 +1630,18 @@ void Qcommon_Init (int argc, char **argv)
 		SCR_EndLoadingPlaque ();
 	}
 
-	Com_Printf ("====== Kingpin Initialized ======\n\n");	
+	// startup is one wide event: how long it took and what it came up with
+	Com_DPrintf ("====== Kingpin Initialized ======\n\n");
+	if (KPLOG_ON (LA_CORE, LL_INFO))
+	{
+		extern int	CL_LogFields (char *buf, int size);
+		char		fields[2048];
+
+		CL_LogFields (fields, sizeof(fields));
+		KPLOG (LA_CORE, LL_INFO, "startup", "release=%s build=%s ms=%d game=%s dedicated=%d %s warnings=%u errors=%u", KP_RELEASE, KP_BUILD_REVISION, (int)(KPLog_Time () * 1000.0 + 0.5),
+			KPLog_Q (fs_gamedirvar && fs_gamedirvar->string[0] ? fs_gamedirvar->string : "main"), dedicated->value ? 1 : 0, fields,
+			KPLog_Count (LL_WARN), KPLog_Count (LL_ERROR));
+	}
 }
 
 /*
@@ -1507,9 +1653,15 @@ void Qcommon_Frame (int msec)
 {
 	char	*s;
 	int		time_before, time_between, time_after;
+	static double	perf_t0, perf_t1;	// (kpperf.c); static: set after the setjmp
+	static ts_clock_t	ts_clock;			// the timescale clock (kptimescale.c)
+	int		ts_skip = 0;
 
 	if (setjmp (abortframe) )
 		return;			// an ERR_DROP was thrown
+
+	Perf_FrameStart ();		// the last frame's time into the perf window (kpperf.c)
+	CL_LagFrameBegin (msec);
 
 	if ( log_stats->modified )
 	{
@@ -1536,12 +1688,26 @@ void Qcommon_Frame (int msec)
 	}
 
 	if (fixedtime->value)
-		msec = fixedtime->value;
-	else if (timescale->value)
 	{
-		msec *= timescale->value;
-		if (msec < 1)
-			msec = 1;
+		msec = fixedtime->value;
+		TS_Reset (&ts_clock);
+	}
+	else if (timescale->value && timescale->value != 1)
+	{
+		// the fraction is carried (kptimescale.c), so slow motion runs at exactly timescale whatever the frame rate;
+		// Quake II's msec *= timescale (at least 1) ran any timescale below 0.12 at 0.12 at 120 fps. 0: this frame is held back.
+		msec = TS_Scale (&ts_clock, msec, timescale->value);
+		ts_skip = !msec;
+	}
+	else
+	{
+		TS_Reset (&ts_clock);
+		if (timescale->value)
+		{
+			msec *= timescale->value;
+			if (msec < 1)
+				msec = 1;
+		}
 	}
 
 	if (showtrace->value)
@@ -1563,15 +1729,26 @@ void Qcommon_Frame (int msec)
 	} while (s);
 	Cbuf_Execute ();
 
+	if (ts_skip)
+		return;			// timescale: less than one game millisecond so far (kptimescale.c)
+
 	if (host_speeds->value)
 		time_before = Sys_Milliseconds ();
+	if (perf_on)
+		perf_t0 = KPLog_Time ();		// the perf window's parts (kpperf.c)
 
 	SV_Frame (msec);
+	CL_LagMarkSv ();
 
 	if (host_speeds->value)
-		time_between = Sys_Milliseconds ();		
+		time_between = Sys_Milliseconds ();
+	if (perf_on)
+		perf_t1 = KPLog_Time ();
 
 	CL_Frame (msec);
+	CL_LagFrameEnd ();
+	if (perf_on)
+		Perf_FrameParts (perf_t1 - perf_t0, KPLog_Time () - perf_t1);
 
 	if (host_speeds->value)
 		time_after = Sys_Milliseconds ();		
@@ -1591,7 +1768,9 @@ void Qcommon_Frame (int msec)
 		Com_Printf ("FPS=%3.f, all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n",
 			(float)(1000.0 / (all ? all : -1)),
 			all, sv, gm, cl, rf);
-	}	
+	}
+
+	KPLog_Frame ();		// log cvar changes, the log file buffer to disk
 }
 
 /*

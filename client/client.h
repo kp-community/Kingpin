@@ -341,7 +341,7 @@ extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
 // the cl_parse_entities must be large enough to hold UPDATE_BACKUP frames of
 // entities, so that when a delta compressed message arives from the server
 // it can be un-deltad from the original 
-#define	MAX_PARSE_ENTITIES	1024
+#define	MAX_PARSE_ENTITIES	2048		// 1024 in the original game; 2048 as the community patch (v11): busy servers overran 1024 ("Delta parse_entities too old")
 extern	entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
 
 //=============================================================================
@@ -497,6 +497,20 @@ void CL_AddLightStyles (void);
 void CL_PrepRefresh (void);
 void CL_RegisterSounds (void);
 
+// the client's steps of a map load before CL_PrepRefresh, for the map.load event (cl_parse.c fills, cl_view.c
+// uses once): the handshake (server data, then the configstrings and baselines, one round trip per batch) and the sound
+// registration
+typedef struct
+{
+	double	t_serverdata;	// KPLog_Time when the server data arrived (the handshake's start)
+	int		trips;			// configstring / baseline batches since then
+	double	t0;				// KPLog_Time at the sound registration's start
+	int		count, ms;
+	int		valid;
+} cl_soundload_t;
+extern cl_soundload_t	cl_soundload;
+extern int				cl_log_reconnect;	// cl_main.c: a map change's reconnect is under way (its events are debug)
+
 void CL_Quit_f (void);
 
 void IN_Accumulate (void);
@@ -510,6 +524,7 @@ void CL_ParseLayout (void);
 extern	refexport_t	re;		// interface to refresh .dll
 
 void CL_Init (void);
+void CL_WriteConfiguration (void);
 
 void CL_FixUpGender(void);
 void CL_Disconnect (void);
@@ -539,9 +554,23 @@ extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
 extern	cvar_t	*rate;	// cl_main.c
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
+float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
 void DrawStringScoreboard (int x, int y, char *s, int arg4);	// console.c
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
+/* the download loop (cl_parse.c), see cl_dlsched.h */
+qboolean CL_DownloadActive (void);
+qboolean CL_DownloadPump (void);
+void CL_DownloadSetPending (qboolean on);
+void CL_DownloadClearRefreshed (void);
+/* fast-downloads (cl_parse.c, protocol in cl_xdl.h): a new connection; the download's progress in KB for the console bar */
+void CL_DownloadNewConnection (void);
+void CL_DownloadProgressKB (int *have, int *total);
+extern	cvar_t	*max_download_rate;
+extern	cvar_t	*download_pps;
+extern	cvar_t	*net_compress;
+extern	int		cl_redownload;
+extern	char	cl_redl_map[];
 extern	float	con_mul;	// console scale factor, Con_CheckResize sets 1.0f, Con_DrawConsole divides by it
 
 void CL_InitInput (void);
@@ -650,6 +679,19 @@ void CL_PredictMove (void);
 void CL_CheckPredictionError (void);
 
 //
+// cl_netstats.c (net.window / net.shot)
+//
+extern int cl_netstats_early;
+void CL_NetStats_Reset (void);
+void CL_NetStats_Frame (void);
+void CL_NetStats_Received (void);
+void CL_NetStats_ServerFrame (int serverframe);
+void CL_NetStats_Sent (int lastframe, int buttons);
+void CL_NetStats_FirePressed (qboolean from_key);
+void CL_NetStats_PredictionMiss (int len);
+void CL_NetStats_Idle (int ms);
+
+//
 // cl_fx.c
 //
 cdlight_t *CL_AllocDlight (int key);
@@ -669,12 +711,14 @@ void CL_TrapParticles (entity_t *ent);
 void M_Init (void);
 void M_Keydown (int key);
 void M_Draw (void);
+int M_VW (void);	// menu screen size (virtual, see menusize)
+int M_VH (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 // non-zero while the Kingpin main menu is drawn (M_Main_Draw sets 1; M_ForceMenuOff / M_PopMenu clear it; V_RenderView
 // skips the game view while it is set)
 extern int m_mainmenu_active;
-void M_AddToServerList (netadr_t adr, char *info);
+void M_AddToServerList (netadr_t adr, char *info, int ping, const char *gametype);	// ping in ms, -1 unknown
 
 //
 // cl_inv.c

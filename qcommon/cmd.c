@@ -385,7 +385,7 @@ void Cmd_Exec_f (void)
 		Com_Printf ("couldn't exec %s\n",Cmd_Argv(1));
 		return;
 	}
-	Com_Printf ("execing %s\n",Cmd_Argv(1));
+	Com_DPrintf ("execing %s\n",Cmd_Argv(1));
 	
 	// the file doesn't have a trailing 0, so we need to copy it off
 	f2 = Z_Malloc(len+1);
@@ -695,7 +695,7 @@ void	Cmd_AddCommand (char *cmd_name, xcommand_t function)
 // fail if the command is a variable name
 	if (Cvar_VariableString(cmd_name)[0])
 	{
-		Com_Printf ("Cmd_AddCommand: %s already defined as a var\n", cmd_name);
+		Com_Printf ("WARNING: Cmd_AddCommand: %s already defined as a var\n", cmd_name);
 		return;
 	}
 	
@@ -704,7 +704,7 @@ void	Cmd_AddCommand (char *cmd_name, xcommand_t function)
 	{
 		if (!strcmp (cmd_name, cmd->name))
 		{
-			Com_Printf ("Cmd_AddCommand: %s already defined\n", cmd_name);
+			Com_Printf ("WARNING: Cmd_AddCommand: %s already defined\n", cmd_name);
 			return;
 		}
 	}
