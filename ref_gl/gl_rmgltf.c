@@ -662,7 +662,7 @@ void *Gltf_Alloc (rm_arena_t *a, size_t size)
 	if (a->nblocks == a->cap)
 	{
 		a->cap = a->cap ? a->cap * 2 : 16;
-		a->blocks = (void **)realloc (a->blocks, a->cap * sizeof(void *));
+		a->blocks = (void **)R_Realloc (a->blocks, a->cap * sizeof(void *), "Gltf_Alloc");
 	}
 	a->blocks[a->nblocks++] = p;
 	return p;
@@ -2323,10 +2323,18 @@ static int Gltf_NodeTangents (const float *pos, const float *nrm, const float *u
 						if (n + nx == cap)
 						{
 							cap *= 2;
-							out = (float *)realloc (out, (size_t)cap * 4 * sizeof(float));
-							srcv = (int *)realloc (srcv, (size_t)cap * sizeof(int));
-							next = (int *)realloc (next, (size_t)cap * sizeof(int));
-							if (!out || !srcv || !next)
+							float	*o2 = (float *)realloc (out, (size_t)cap * 4 * sizeof(float));
+							int		*s2, *n2;
+
+							if (o2)
+								out = o2;
+							s2 = (int *)realloc (srcv, (size_t)cap * sizeof(int));
+							if (s2)
+								srcv = s2;
+							n2 = (int *)realloc (next, (size_t)cap * sizeof(int));
+							if (n2)
+								next = n2;
+							if (!o2 || !s2 || !n2)
 								goto nomem;
 						}
 						u = n + nx++;
@@ -2617,6 +2625,8 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	for (d = 0; d < ndn; d++)
 		if (dnl[d]->skin && !node)
 			node = dnl[d];
+	if (!node)
+		SK_FAIL ("no skinned node");
 	skin = node->skin;
 	nskin = (int)skin->joints_count;
 	pjoint = (int *)calloc (ndn, sizeof(int));
@@ -2820,9 +2830,11 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 			goto fail;
 		if (ngv > RM_MAX_POSEVERTS || ngv > 65535)
 			SK_FAIL ("%i vertices after the tangent split (%i added where the tangents of one vertex differ): the limit is %i", ngv, ngv - ngv0, RM_MAX_POSEVERTS < 65535 ? RM_MAX_POSEVERTS : 65535);
-		vmap = (int *)realloc (vmap, ((size_t)ngv + 1) * sizeof(int));
-		if (!vmap)
+		int	*vm = (int *)realloc (vmap, ((size_t)ngv + 1) * sizeof(int));
+
+		if (!vm)
 			SK_FAIL ("out of memory");
+		vmap = vm;
 	}
 
 	// triangles in file order; a new palette (and a new mesh) whenever the joints a triangle needs do not fit the current one
@@ -2884,9 +2896,14 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 					if (npal == palcap)
 					{
 						palcap = palcap ? palcap * 2 : 8;
-						palfirst = (int *)realloc (palfirst, palcap * sizeof(int));
-						palcount = (int *)realloc (palcount, palcap * sizeof(int));
-						if (!palfirst || !palcount)
+						int	*pf = (int *)realloc (palfirst, palcap * sizeof(int)), *pc;
+
+						if (pf)
+							palfirst = pf;
+						pc = (int *)realloc (palcount, palcap * sizeof(int));
+						if (pc)
+							palcount = pc;
+						if (!pf || !pc)
 							SK_FAIL ("out of memory");
 					}
 					curpal = npal++;
@@ -2900,9 +2917,11 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 				for (a = 0; a < nu; a++)
 					if (slot[uj[a]] < 0)
 					{
-						palj = (unsigned char *)realloc (palj, (size_t)pjn + 1);
-						if (!palj)
+						unsigned char	*pj = (unsigned char *)realloc (palj, (size_t)pjn + 1);
+
+						if (!pj)
 							SK_FAIL ("out of memory");
+						palj = pj;
 						palj[pjn++] = uj[a];
 						slot[uj[a]] = curcount++;
 					}
@@ -2929,9 +2948,15 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 						if (nfv == nfvcap)
 						{
 							nfvcap *= 2;
-							fv = (rm_skinvert_t *)realloc (fv, (size_t)nfvcap * sizeof(rm_skinvert_t));
-							fsrc = (int *)realloc (fsrc, (size_t)nfvcap * sizeof(int));
-							if (!fv || !fsrc)
+							rm_skinvert_t	*f2 = (rm_skinvert_t *)realloc (fv, (size_t)nfvcap * sizeof(rm_skinvert_t));
+							int			*s2;
+
+							if (f2)
+								fv = f2;
+							s2 = (int *)realloc (fsrc, (size_t)nfvcap * sizeof(int));
+							if (s2)
+								fsrc = s2;
+							if (!f2 || !s2)
 								SK_FAIL ("out of memory");
 						}
 						o = &fv[nfv];
@@ -4156,7 +4181,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 		return Gltf_Fail (err, name, "file size %i not acceptable", len);
 
 	memset (&opt, 0, sizeof(opt));
-	opt.type = (len >= 4 && !memcmp (glb, "glTF", 4)) ? cgltf_file_type_glb : cgltf_file_type_gltf;		// a .gltf is JSON
+	opt.type = (!memcmp (glb, "glTF", 4)) ? cgltf_file_type_glb : cgltf_file_type_gltf;		// a .gltf is JSON
 	opt.file.read = Gltf_FsRead;
 	opt.file.release = Gltf_FsRelease;
 	gl_io_msg[0] = 0;
@@ -5043,7 +5068,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 	if (len < 20 || len > GLTF_MAX_FILE)
 		return Gltf_Fail (err, name, "file size %i not acceptable", len);
 	memset (&opt, 0, sizeof(opt));
-	opt.type = (len >= 4 && !memcmp (glb, "glTF", 4)) ? cgltf_file_type_glb : cgltf_file_type_gltf;
+	opt.type = (!memcmp (glb, "glTF", 4)) ? cgltf_file_type_glb : cgltf_file_type_gltf;
 	opt.file.read = Gltf_FsRead;
 	opt.file.release = Gltf_FsRelease;
 	gl_io_msg[0] = 0;
