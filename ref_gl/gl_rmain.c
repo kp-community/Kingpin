@@ -2222,7 +2222,7 @@ GetRefVersion
 
 Exported by name so a host or a loader can identify this renderer without filling in an import table: returns
 REF_VERSION_NUMBER ((major << 16) | (minor << 8) | patch) and, when text is not NULL, points it at a string such as
-"kp-refgl 1.1.1". The retail ref_gl.dll has no such export.
+"kp-refgl 1.1.2". The retail ref_gl.dll has no such export.
 @@@@@@@@@@@@@@@@@@@@@
 */
 int GetRefVersion (const char **text)
