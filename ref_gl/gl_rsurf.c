@@ -795,12 +795,17 @@ void R_DrawInlineBModel (void)
 
 	RW_Flush ();
 
-	if (!unlit && !(currententity->flags & RF_TRANSLUCENT))
+	// with r_alphalightmaps the lightmap pass also covers masked and translucent entities
+	if (r_alphalightmaps->value)
 	{
-		if (!qglMTexCoord2fSGIS)
-			R_BlendLightmaps ();
+		// the separate pass takes the second texture unit off first
+		GL_EnableMultitexture (false);
+		R_BlendLightmaps ();
 	}
-	else
+	else if (!unlit && !(currententity->flags & RF_TRANSLUCENT) && !qglMTexCoord2fSGIS)
+		R_BlendLightmaps ();
+
+	if (unlit || (currententity->flags & RF_TRANSLUCENT))
 	{
 		qglDisable (GL_BLEND);
 		qglColor4f (1, 1, 1, 1);

@@ -144,6 +144,8 @@ keeps the original's logical size, so texture alignment and HUD layout do not ch
 | `r_gunflashlight` | `1` | saved | 1 = dynamic lights at a model's own position (and the player's muzzle flash close to the view weapon) light the whole model. Set to `0` for the original look. |
 | `r_lightkeephue` | `1` | saved | 1 = a model lit brighter than full keeps the colour of its light (all channels scaled down together). 0 = each channel is cut off at full separately, as in the original game; set to `0` for the original look. |
 | `r_glowpulse` | `1` | saved | 1 = items that glow (bonus items) pulse in brightness under directional lighting. Set to `0` for the original look. |
+| `r_alphalightmaps` | `1` | saved | 1 = the map's lightmap pass runs after every brush entity (doors, bars, grates), also those marked masked or translucent, which the original game skipped. 0 = the original behaviour. Set to `0` for the original look. |
+| `r_picblend` | `1` | saved | 1 = pictures (HUD, menus) are drawn blended, so see-through edges are smooth. 0 = hard alpha-tested edges, as in the original game. Set to `0` for the original look. |
 | `gl_shadows` | `2` | saved | Model shadows on the ground. 0 = off, 1 = always, 2 = only while the frame rate allows (they switch on above 40 fps and off at 20 fps or below). |
 | `gl_specular` | `1` | no | 1 = dynamic lights do not light surfaces flagged as shiny (unless the texture's `.props` file says otherwise). |
 | `gl_saturatelighting` | `0` | no | 1 = draw lightmaps fully bright. Switches the world to the older drawing path. |

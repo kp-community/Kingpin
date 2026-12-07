@@ -414,7 +414,10 @@ void Draw_Pic (int x, int y, char *name)
 		return;
 	}
 
-	Draw_PlainPic (image, x, y, image->width, image->height);
+	if (r_picblend->value)
+		Draw_FadedPic (image, x, y, image->width, image->height, 1.0f);
+	else
+		Draw_PlainPic (image, x, y, image->width, image->height);
 }
 
 /*

@@ -213,6 +213,8 @@ extern cvar_t	*r_directional_lighting;
 extern cvar_t	*r_gunflashlight;
 extern cvar_t	*r_lightkeephue;
 extern cvar_t	*r_glowpulse;
+extern cvar_t	*r_alphalightmaps;
+extern cvar_t	*r_picblend;
 extern cvar_t	*r_debug_lighting;
 extern cvar_t	*r_showbbox;
 extern cvar_t	*r_sfx_pause;

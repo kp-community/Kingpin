@@ -164,6 +164,8 @@ cvar_t	*r_directional_lighting;
 cvar_t	*r_gunflashlight;
 cvar_t	*r_lightkeephue;
 cvar_t	*r_glowpulse;
+cvar_t	*r_alphalightmaps;
+cvar_t	*r_picblend;
 cvar_t	*r_painskins;
 
 // Kingpin cvars: world detail texture (r_speeds prints only while r_detail_alpha is above 0)
@@ -1255,6 +1257,8 @@ static const struct
 	{ &r_gunflashlight,				"r_gunflashlight",			"1",		CVAR_ARCHIVE },
 	{ &r_lightkeephue,				"r_lightkeephue",			"1",		CVAR_ARCHIVE },
 	{ &r_glowpulse,					"r_glowpulse",				"1",		CVAR_ARCHIVE },
+	{ &r_alphalightmaps,			"r_alphalightmaps",			"1",		CVAR_ARCHIVE },
+	{ &r_picblend,					"r_picblend",				"1",		CVAR_ARCHIVE },
 
 	// view and world
 	{ &r_lefthand,					"hand",						"0",		CVAR_USERINFO | CVAR_ARCHIVE },
