@@ -217,7 +217,9 @@ ignores all `.md3` files. Servers and the original renderer never read them.
   console says once that the MD3's own image is not drawn. Put `skin = embedded` in `y.mdx.props` to draw the MD3's image instead.
   The other material keys (`skin = PATH`, `skin N = PATH`, `alpha`, ...) work as for glTF. `shading = pbr` is not available for MD3
   (the `.props` file is rejected with a message).
-- **Normals.** The file's normals light the model (`normals = file`); `normals = table` gives the original table lighting.
+- **Normals.** As for glTF: when every normal of the file is one of the game's table normals (within a small tolerance), the
+  model gets the original table lighting (`normals = table`); otherwise the file's normals light it (`normals = file`). A
+  `normals` line in the `.props` file chooses either.
 - **Emitters.** The original's effect entries are used. An entry with a tag (below) sits on that tag; any other entry is attached
   to the MD3 vertex nearest to the original's attachment point.
 
@@ -398,7 +400,7 @@ sprite model's `.props`).
 
 | Key | Value (range) | Default | Meaning |
 |---|---|---|---|
-| `lighting` | `table`, `directional`, `flat` | `table` | The lighting method. With `table` the entity can still ask for directional lighting, as in the game. |
+| `lighting` | `table`, `directional`, `flat` | `table` | The lighting method. When the key is not written, the entity can still ask for directional lighting, as in the game; a written `lighting = table` always uses the shading table. |
 | `lighting directional` | `lights`, `vertex3`, `retail` | MD2 `vertex3`, MDX `lights` | How directional lighting is evaluated. `retail` = what the game did for this format. |
 | `lighting rgb` | 3 numbers, 0 to 1024 (255 = unchanged) | 255 255 255 | Scales the final light. |
 | `lighting ambient` | 0 to 1 | 0.05 | Directional ambient. |
@@ -409,7 +411,7 @@ sprite model's `.props`).
 | `lighting dim` | 0 to 4 | 0.8 | The RF_DIMLIGHT level. |
 | `glow` | 3 numbers 0 to 100: amplitude, speed, floor | 0.02, 7, 0.2 | The RF_GLOW pulse. |
 | `dlight response` | `origin [linear] [N]` (N 1 to 65536), `vertex`, `world` | `origin`, N = 256 | How dynamic lights reach the model. With `origin`, the light is (intensity - distance) / N. |
-| `normals` | `table`, `file`, `smooth` | `table` (`file` for skeletal models and glTF models with non-table normals) | The normals used for lighting. `smooth` computes them at load from the triangles of every frame. A skeletal model always uses `file`. |
+| `normals` | `table`, `file`, `smooth` | `table` (`file` for skeletal models and glTF or MD3 models with non-table normals) | The normals used for lighting. `smooth` computes them at load from the triangles of every frame. A skeletal model always uses `file`. |
 | `shadow` | `none`, `md2`, `mdx`, `retail` | by format | The shadow style; `retail` = the format's own. |
 | `shell normals` | `retail`, `own` | `retail` for originals, `own` for glTF | Which normals the shell effect uses. |
 | `shell offset` | 0 to 64 | 4 | Shell distance along the normal, in units. |
