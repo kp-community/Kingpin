@@ -5150,8 +5150,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 				else if (!skinned && wclip >= 0)
 					dur = Gltf_ClipDuration (&data->animations[wclip], wnode);
 				nf = (int)floor (dur * 10 + 1e-4) + 1;
-				if (!skinned && maxt == nf)
-					;		// (20.2 decides between one target per frame and the animation: they agree on a one-hot animation)
+				// (20.2 decides between one target per frame and the animation: they agree on a one-hot animation)
 			}
 		}
 	}
