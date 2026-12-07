@@ -741,6 +741,7 @@ Allocation that is checked once: the renderer has no way to go on without the bl
 static __declspec(noreturn) void R_AllocFailed (const char *tag, size_t size)
 {
 	ri.Sys_Error (ERR_FATAL, "%s: out of memory (%u bytes)", tag, (unsigned)size);
+	abort ();		// an ri.Sys_Error that returns must not return into the caller
 }
 
 void *R_Malloc (size_t size, const char *tag)
