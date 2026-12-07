@@ -42,7 +42,7 @@ static void Reg_Add (const glbuf_t *b, int stream)
 	if (reg_count == reg_max)
 	{
 		reg_max = reg_max ? reg_max * 2 : 64;
-		reg = (bufreg_t *) realloc (reg, reg_max * sizeof (bufreg_t));
+		reg = (bufreg_t *) R_Realloc (reg, reg_max * sizeof (bufreg_t), "Reg_Add");
 	}
 	reg[reg_count].id = b->id;
 	reg[reg_count].shadow = b->shadow;
@@ -97,7 +97,7 @@ void GLB_CreateStream (glbuf_t *b, GLenum target, int size)
 	b->target = target;
 	b->usage = GLC_STREAM_DRAW;
 	b->size = size;
-	b->shadow = (byte *) malloc (size);
+	b->shadow = (byte *) R_Malloc (size, "GLB_CreateStream");
 	qglGenBuffers (1, &b->id);
 	GLV_BindBuffer (target, b->id);
 	qglBufferData (target, size, NULL, GLC_STREAM_DRAW);

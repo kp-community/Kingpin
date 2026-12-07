@@ -56,7 +56,7 @@ static void Prog_Register (unsigned id)
 	if (preg_count == preg_max)
 	{
 		preg_max = preg_max ? preg_max * 2 : 16;
-		preg = (unsigned *) realloc (preg, preg_max * sizeof (unsigned));
+		preg = (unsigned *) R_Realloc (preg, preg_max * sizeof (unsigned), "Prog_Register");
 	}
 	preg[preg_count++] = id;
 }
@@ -84,7 +84,7 @@ static void Prog_PrintLog (const char *name, const char *what, unsigned obj, int
 		qglGetProgramiv (obj, GLC_INFO_LOG_LENGTH, &len);
 	if (len <= 1)
 		return;
-	log = (char *) malloc (len + 1);
+	log = (char *) R_Malloc (len + 1, "Prog_PrintLog");
 	log[0] = 0;
 	if (is_shader)
 		qglGetShaderInfoLog (obj, len, NULL, log);

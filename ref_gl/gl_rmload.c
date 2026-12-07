@@ -52,7 +52,7 @@ static void *RM_Alloc (rm_arena_t *a, size_t size)
 	if (a->nblocks == a->cap)
 	{
 		a->cap = a->cap ? a->cap * 2 : 16;
-		a->blocks = (void **)realloc (a->blocks, a->cap * sizeof(void *));
+		a->blocks = (void **)R_Realloc (a->blocks, a->cap * sizeof(void *), "RM_Alloc");
 	}
 	a->blocks[a->nblocks++] = p;
 	return p;
@@ -202,7 +202,7 @@ static int Ld_WalkGroups (const ldimage_t *im, int mdx, int ofs_glcmds, int num_
 		if (ng == cap)
 		{
 			cap = cap ? cap * 2 : 256;
-			g = (ldgroup_t *)realloc (g, cap * sizeof(ldgroup_t));
+			g = (ldgroup_t *)R_Realloc (g, cap * sizeof(ldgroup_t), "Ld_WalkGroups");
 		}
 		g[ng].fan = fan;
 		g[ng].object = obj;
@@ -501,19 +501,19 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		hashsize = 1;
 		while (hashsize < tv * 2 + 2)
 			hashsize <<= 1;
-		hash = (int *)malloc (hashsize * sizeof(int));
+		hash = (int *)R_Malloc (hashsize * sizeof(int), "RM_Load");
 		memset (hash, 0xff, hashsize * sizeof(int));		// -1 = empty
-		tverts = (rm_vert_t *)malloc ((tv + 1) * sizeof(rm_vert_t));
-		cmdidx = (unsigned short *)malloc ((tv + 1) * sizeof(unsigned short));
-		cmds = (ldcmd_t *)malloc ((ng + 1) * sizeof(ldcmd_t));
-		meshes = (rm_mesh_t *)calloc (ng + 1, sizeof(rm_mesh_t));		// material / palette stay 0 (they were uninitialised: RM_SubmitRuns split runs at random)
+		tverts = (rm_vert_t *)R_Malloc ((tv + 1) * sizeof(rm_vert_t), "RM_Load");
+		cmdidx = (unsigned short *)R_Malloc ((tv + 1) * sizeof(unsigned short), "RM_Load");
+		cmds = (ldcmd_t *)R_Malloc ((ng + 1) * sizeof(ldcmd_t), "RM_Load");
+		meshes = (rm_mesh_t *)R_Calloc (ng + 1, sizeof(rm_mesh_t), "RM_Load");		// material / palette stay 0 (they were uninitialised: RM_SubmitRuns split runs at random)
 		{
 			int		tri_cap = 0;
 
 			for (i = 0; i < ng; i++)
 				if (groups[i].count >= 3)
 					tri_cap += (groups[i].count - 2) * 3;
-			indexes = (unsigned short *)malloc ((tri_cap + 1) * sizeof(unsigned short));
+			indexes = (unsigned short *)R_Malloc ((tri_cap + 1) * sizeof(unsigned short), "RM_Load");
 		}
 		nhashed = 0;
 

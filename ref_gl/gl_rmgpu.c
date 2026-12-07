@@ -486,7 +486,7 @@ static rmg_prog_t *RMG_Program (int key)
 	static const char *shadowname[] = { NULL, "SHADOW_MD2", "SHADOW_MDX", "SHADOW_MDX_DIR" };
 
 	if (!p)
-		p = rmg_progs[key] = (rmg_prog_t *)calloc (1, sizeof (*p));
+		p = rmg_progs[key] = (rmg_prog_t *)R_Calloc (1, sizeof (*p), "RMG_Program");
 	if (p->built)
 		return p;
 	if (p->failed)
@@ -495,8 +495,8 @@ static rmg_prog_t *RMG_Program (int key)
 	{
 		size_t	nv = strlen (glp_snip_fog_vs) + strlen (rmg_vs_body) + 1, nf = strlen (glp_snip_fog_fs) + strlen (rmg_fs_body) + 1;
 
-		rmg_vs = (char *)malloc (nv);
-		rmg_fs = (char *)malloc (nf);
+		rmg_vs = (char *)R_Malloc (nv, "RMG_Program");
+		rmg_fs = (char *)R_Malloc (nf, "RMG_Program");
 		sprintf (rmg_vs, "%s%s", glp_snip_fog_vs, rmg_vs_body);
 		sprintf (rmg_fs, "%s%s", glp_snip_fog_fs, rmg_fs_body);
 	}
@@ -647,13 +647,13 @@ void RMG_Upload (rmodel_t *rm)
 		R_Printf (PRINT_ALL, "RMG_Upload: model too large for the GPU path (%u MB), not drawn\n", (unsigned)(bytes >> 20));
 		return;
 	}
-	g = (rm_gpu_t *)calloc (1, sizeof (*g));
+	g = (rm_gpu_t *)R_Calloc (1, sizeof (*g), "RMG_Upload");
 	g->pos_stride = rm->skel ? 28 : (int)stride;
 	g->skin = rm->skel != NULL;
 	g->frames = nf;
 	g->verts = nv;
 
-	sv = (rmg_svert_t *)malloc ((size_t)nv * sizeof (*sv));
+	sv = (rmg_svert_t *)R_Malloc ((size_t)nv * sizeof (*sv), "RMG_Upload");
 	for (v = 0; v < nv; v++)
 	{
 		sv[v].s = rm->verts[v].st[0];
@@ -663,7 +663,7 @@ void RMG_Upload (rmodel_t *rm)
 	GLB_CreateStatic (&g->stat, GLC_ARRAY_BUFFER, sv, nv * (int)sizeof (*sv));
 	free (sv);
 
-	buf = (byte *)malloc (bytes);
+	buf = (byte *)R_Malloc (bytes, "RMG_Upload");
 	if (rm->skel)
 	{
 		// the bind pose, normal, palette-local joints and weights of every vertex; the pose is in the joint matrices of each draw
@@ -772,7 +772,7 @@ static void RMG_EnsureNormals_ (rmodel_t *rm)
 	if (g->nrm.id)
 		return;
 	RMG_Late ("buffer", "normal stream");
-	buf = (short *)malloc (bytes);
+	buf = (short *)R_Malloc (bytes, "RMG_EnsureNormals_");
 	for (f = 0; f < nf; f++)
 	{
 		const dtrivertx_t	*fr = rm->vframes + (size_t)f * np;
@@ -1265,8 +1265,8 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 	{
 		size_t	nv = strlen (glp_snip_fog_vs) + strlen (rmg_pbr_vs_body) + 1, nf = strlen (glp_snip_fog_fs) + strlen (rmg_pbr_fs_body) + 1;
 
-		rmg_pbr_vs = (char *)malloc (nv);
-		rmg_pbr_fs = (char *)malloc (nf);
+		rmg_pbr_vs = (char *)R_Malloc (nv, "RMG_PbrProgram");
+		rmg_pbr_fs = (char *)R_Malloc (nf, "RMG_PbrProgram");
 		sprintf (rmg_pbr_vs, "%s%s", glp_snip_fog_vs, rmg_pbr_vs_body);
 		sprintf (rmg_pbr_fs, "%s%s", glp_snip_fog_fs, rmg_pbr_fs_body);
 	}
@@ -1386,7 +1386,7 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	GLP_Set3fvN (&p->prog, p->lr, RMG_NUM_LIGHTS, &d->pbr_lr[0][0]);
 	{
 		// the dynamic lights (RM_PropsDraw: model space, w the intensity / the formula); none: zero intensity
-		static const float	zero[8][4];
+		static const float	zero[8][4] = { { 0 } };
 
 		GLP_Set4fvN (&p->prog, p->dlpos, 8, d->dlights ? &d->dlpos[0][0] : &zero[0][0]);
 		GLP_Set4fvN (&p->prog, p->dlcol, 8, d->dlights ? &d->dlcol[0][0] : &zero[0][0]);

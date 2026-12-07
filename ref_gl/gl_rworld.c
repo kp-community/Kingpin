@@ -425,7 +425,7 @@ static void WL_Prepare (model_t *m)
 		wl_u_fogon = GLP_Uniform (&wl_prog, "u_fogon");
 	}
 	// vertices: the 7 floats, the style bytes, the two texinfo vectors
-	vb = (byte *)malloc ((size_t)rw_nverts * WL_STRIDE);
+	vb = (byte *)R_Malloc ((size_t)rw_nverts * WL_STRIDE, "WL_Prepare");
 	o = vb;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)
 	{
@@ -450,7 +450,7 @@ static void WL_Prepare (model_t *m)
 	}
 	GLB_CreateStatic (&wl_vbo, GLC_ARRAY_BUFFER, vb, rw_nverts * WL_STRIDE);
 	free (vb);
-	wl_dshadow = (byte *)malloc ((size_t)rw_nverts * 4);
+	wl_dshadow = (byte *)R_Malloc ((size_t)rw_nverts * 4, "WL_Prepare");
 	memset (wl_dshadow, 255, (size_t)rw_nverts * 4);
 	qglGenBuffers (1, &wl_dvbo);
 	qglBindBuffer (GLC_ARRAY_BUFFER, wl_dvbo);
@@ -464,10 +464,10 @@ static void WL_Prepare (model_t *m)
 		wl_npages = wl_nbsppages = WL_MAXPAGES;
 	if (wl_npages + OVL_NumPages (m) <= WL_MAXPAGES)
 		wl_npages += OVL_NumPages (m);
-	pages = (byte **)calloc ((size_t)wl_nbsppages * 4, sizeof (byte *));
+	pages = (byte **)R_Calloc ((size_t)wl_nbsppages * 4, sizeof (byte *), "WL_Prepare");
 	for (p = 1; p < wl_nbsppages; p++)
 		for (k = 0; k < 4; k++)
-			pages[p * 4 + k] = (byte *)calloc (128 * 128, 4);
+			pages[p * 4 + k] = (byte *)R_Calloc (128 * 128, 4, "WL_Prepare");
 	for (i = 0; i < m->numsurfaces; i++)
 	{
 		msurface_t	*s = &m->surfaces[i];
@@ -528,7 +528,7 @@ void RW_Build (model_t *m)
 			total += m->surfaces[i].polys->numverts;
 	if (!total || (double)total * 28 > 1.5e9)
 		return;
-	buf = (float *)malloc ((size_t)total * 28);
+	buf = (float *)R_Malloc ((size_t)total * 28, "RW_Build");
 	o = buf;
 	total = 0;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)
@@ -601,7 +601,7 @@ static qboolean WL_Lights (msurface_t *surf, byte idx[4])
 		return true;		// R_AddDynamicLights skips these
 	for (i = 0; i < r_newrefdef.num_dlights && i < 32; i++)
 	{
-		if (!(surf->dlightbits & (1 << i)))
+		if (!(surf->dlightbits & (1u << i)))
 			continue;
 		if (n == WL_MAXLIGHTS)
 			return false;
@@ -648,7 +648,7 @@ static void WL_LightsAny (msurface_t *surf, byte idx[4])
 	if (surf->dlightframe != r_framecount || !r_newrefdef.num_dlights || RW_NoDlights (surf->texinfo))
 		return;
 	for (i = 0; i < r_newrefdef.num_dlights && i < 32 && n < WL_MAXLIGHTS; i++)
-		if (surf->dlightbits & (1 << i))
+		if (surf->dlightbits & (1u << i))
 			idx[n++] = (byte)i;
 }
 
@@ -762,7 +762,7 @@ qboolean WL_Queue (msurface_t *surf, image_t *image)
 	if (set->nitems == set->itemcap)
 	{
 		set->itemcap = set->itemcap ? set->itemcap * 2 : 4096;
-		set->items = (rw_item_t *)realloc (set->items, set->itemcap * sizeof (rw_item_t));
+		set->items = (rw_item_t *)R_Realloc (set->items, set->itemcap * sizeof (rw_item_t), "WL_Queue");
 	}
 	set->items[set->nitems].surf = surf;
 	set->items[set->nitems].next = -1;
@@ -870,7 +870,7 @@ qboolean RW_Add (msurface_t *surf, image_t *image, int lmtex)
 	if (S->nitems == S->itemcap)
 	{
 		S->itemcap = S->itemcap ? S->itemcap * 2 : 4096;
-		S->items = (rw_item_t *)realloc (S->items, S->itemcap * sizeof (rw_item_t));
+		S->items = (rw_item_t *)R_Realloc (S->items, S->itemcap * sizeof (rw_item_t), "RW_Add");
 	}
 	S->items[S->nitems].surf = surf;
 	S->items[S->nitems].next = -1;
