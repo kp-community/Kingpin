@@ -5,6 +5,7 @@
 
 #include <winver.h>
 #include "ref_version.h"
+#include "ref_build.h"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION		REF_VERSION_MAJOR, REF_VERSION_MINOR, REF_VERSION_PATCH, 0
@@ -20,7 +21,7 @@ BEGIN
 		BLOCK "040904B0"
 		BEGIN
 			VALUE "ProductName",		REF_PRODUCT_NAME
-			VALUE "ProductVersion",		REF_VERSION_STRING
+			VALUE "ProductVersion",		REF_VERSION_STRING "+" REF_BUILD_REVISION
 			VALUE "FileVersion",		REF_VERSION_STRING
 			VALUE "FileDescription",	"OpenGL renderer for Kingpin: Life of Crime"
 			VALUE "InternalName",		"ref_gl"

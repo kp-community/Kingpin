@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmodel.h"
 #include "gl_core.h"
 #include "gl_rmgpu.h"
+#include "gl_crash.h"
 
 model_t	*loadmodel;
 int		modfilelen;
@@ -249,6 +250,7 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	strncpy (model->name, name, sizeof(model->name) - 1);
 	model->name[sizeof(model->name) - 1] = 0;
 
+	CR_Asset (model->name);
 	modfilelen = ri.FS_LoadFile (model->name, (void **)&fileData);
 	if (!fileData)
 	{

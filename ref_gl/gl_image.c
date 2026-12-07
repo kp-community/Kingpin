@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_core.h"
 #include "gl_rmodel.h"
 #include "gl_prof.h"
+#include "gl_crash.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
@@ -2237,6 +2238,7 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 		}
 	}
 
+	CR_Asset (name);
 	if (type == it_sprite)
 		gl_load_scaled = 0;
 

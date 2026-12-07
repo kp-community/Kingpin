@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_core.h"
 #include "gl_rmodel.h"
 #include "gl_rmgpu.h"
+#include "gl_crash.h"
 #if defined(_MSC_VER) && _MSC_VER >= 1300
 #include <xmmintrin.h>	// _mm_prefetch
 #endif
@@ -1451,7 +1452,9 @@ int R_Init (void *hinstance, void *hWnd)
 		r_turbsin[index] *= 0.5;
 	}
 
-	ri.Con_Printf (PRINT_ALL, "ref_gl: "REF_PRODUCT_NAME" "REF_VERSION_STRING"\n");
+	// the problem reports first, so a failure further on is recorded
+	CR_Start ();
+	ri.Con_Printf (PRINT_ALL, "ref_gl: %s\n", CR_BuildString ());
 
 	Draw_GetPalette ();
 
@@ -1498,6 +1501,7 @@ int R_Init (void *hinstance, void *hWnd)
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_RENDERER: %s\n", gl_config.renderer_string );
 	gl_config.version_string = (const char *)qglGetString (GL_VERSION);
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_VERSION: %s\n", gl_config.version_string );
+	CR_SetGLStrings (gl_config.vendor_string, gl_config.renderer_string, gl_config.version_string);
 	gl_config.extensions_string = (const char *)qglGetString (GL_EXTENSIONS);
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
 	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
@@ -1794,6 +1798,8 @@ void R_Shutdown (void)
 	** shutdown our QGL subsystem
 	*/
 	QGL_Shutdown();
+
+	CR_Stop ();
 }
 
 
@@ -2213,9 +2219,11 @@ refexport_retail_t GetRefAPI (refimport_retail_t imports )
 	ri.size = REFIMPORT_SIZE_RETAIL;
 	ri.refdef_size = REFDEF_SIZE_RETAIL;
 	RefEx_FillImports ();
+	CR_HookImports ();
 
 	memset (&table, 0, sizeof(table));
 	R_FillExports (&table);
+	CR_WrapExports (&table);
 
 	exports.api_version = REF_API_VERSION_RETAIL;
 	memcpy (&exports.Init, &table.Init, sizeof(exports) - offsetof (refexport_retail_t, Init));	// the retail slots (REF_EXPORTS_RETAIL)
@@ -2255,9 +2263,11 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 	memcpy (&ri, imports, copy_size);
 	RefEx_Clip (&ri, copy_size);
 	RefEx_FillImports ();
+	CR_HookImports ();
 
 	memset (&table, 0, sizeof(table));
 	R_FillExports (&table);
+	CR_WrapExports (&table);
 	table.abi = REFEX_ABI;
 	table.caps = 0;
 

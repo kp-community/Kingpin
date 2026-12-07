@@ -26,6 +26,24 @@ runs `nmake` on `refgl.mak` through `tools\vc14env.cmd`, which puts the x86 comp
 
 Every object is rebuilt when any header (`.h`) changes, so a plain `build.cmd` is enough after editing a header.
 
+Each build also writes `ref_gl.pdb` (symbols) and `ref_gl.map` beside the DLL, and records the git commit it was built
+from (`build\ref_gl\gen\ref_build.h`, with `+` after the commit when tracked files had uncommitted changes). The commit,
+the compiler version and the PDB's id appear in the renderer's start-up line and in every problem report. Builds are
+reproducible: the same commit with the same compiler gives the same DLL and a matching PDB, so a report from any clean
+build can be read by rebuilding its commit.
+
+## Releases and problem reports
+
+`python tools/package.py --source-url URL` makes `dist\kp-refgl-<version>.zip` with the DLL, `ref_gl.pdb` (so crash
+reports name functions on the player's computer) and the documents. It refuses a working tree with uncommitted changes, a
+DLL built from another commit or with uncommitted changes, and a PDB that does not belong to the DLL.
+
+Players send the report folders listed in `manual/user-guide.md` ("Reporting a problem"). The `build` line of
+`report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`
+already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the release zip,
+or `build\ref_gl` after building that commit) and open `crash.dmp` in WinDbg or `cdb -z crash.dmp` with that folder on the
+symbol path (`.ecxr`, `kv`, `!analyze -v`); an address `ref_gl.dll+0xOFFSET` from `report.txt` is `ref_gl+0xOFFSET` there.
+
 For another installation, set these before running `build.cmd`:
 
 | Variable | Meaning | Default |
