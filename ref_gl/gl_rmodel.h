@@ -249,7 +249,7 @@ enum { RMP_TEXSCALE_AUTO, RMP_TEXSCALE_INTENSITY, RMP_TEXSCALE_GAMMA, RMP_TEXSCA
 #define RMP_D_DIM			0x0100
 #define RMP_D_GLOW			0x0200
 #define RMP_D_DLIGHT		0x0400
-#define RMP_D_LIGHTING		0x0800		// lighting = directional / flat (not the table default)
+#define RMP_D_LIGHTING		0x0800		// lighting is directional / flat, or a .props wrote it (even table): the entity's flag is ignored
 
 #define RMP_MD_ENVGAIN		0x0001
 #define RMP_MD_ENVSTR		0x0002
@@ -264,7 +264,7 @@ enum { RMP_TEXSCALE_AUTO, RMP_TEXSCALE_INTENSITY, RMP_TEXSCALE_GAMMA, RMP_TEXSCA
 
 typedef struct
 {
-	int		lighting;				// RMP_LIGHT_*; table: the entity's RF2_DIR_LIGHTS still selects directional lighting (as 1999)
+	int		lighting;				// RMP_LIGHT_*; table not written: the entity's RF2_DIR_LIGHTS still selects directional lighting (as 1999)
 	int		lighting_set;			// a .props wrote `lighting = ...`: then it holds whatever the entity asks (table means table)
 	int		directional;			// RMP_DIR_*: how directional lighting is evaluated
 	float	rgb[3];					// lighting rgb (0..255 in the file, 0..1 here): scales the final light
