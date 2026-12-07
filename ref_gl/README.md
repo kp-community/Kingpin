@@ -34,9 +34,10 @@ build can be read by rebuilding its commit.
 
 ## Releases and problem reports
 
-`python tools/package.py --source-url URL` makes `dist\kp-refgl-<version>.zip` with the DLL, `ref_gl.pdb` (so crash
-reports name functions on the player's computer) and the documents. It refuses a working tree with uncommitted changes, a
-DLL built from another commit or with uncommitted changes, and a PDB that does not belong to the DLL.
+`tools\package.cmd URL` (URL: where the release's source is published) makes `dist\kp-refgl-<version>.zip` with the
+DLL, `ref_gl.pdb` (so crash reports name functions on the player's computer) and the documents. It needs nothing beyond
+Windows (the script runs in the PowerShell that comes with it). It refuses a working tree with uncommitted changes, a DLL
+built from another commit or with uncommitted changes, and a PDB that does not belong to the DLL.
 
 Players send the report folders listed in `manual/user-guide.md` ("Reporting a problem"). The `build` line of
 `report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`

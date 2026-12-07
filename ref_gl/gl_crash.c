@@ -33,17 +33,19 @@ See the GNU General Public License for more details.
  *  - r_bugreport writes the same kind of folder on demand (record, cvars, models, images, a screenshot);
  *    r_crashtest makes each kind of failure on purpose, to check the reports.
  *
- * r_crashreport (read at start-up): 0 off, 1 on (small minidump), 2 on with a larger minidump (referenced memory).
+ * Always on: nothing leaves the player's computer unless they attach a folder to a report themselves.
  */
 #include "gl_local.h"
 #include "gl_imgenc.h"
 #include "gl_crash.h"
 #include "ref_build.h"
 
-#define CR_MAGIC		"KPRSES3"
+#define CR_MAGIC		"KPRSES4"
 #define CR_RING			16384
 #define CR_FRAMES		80			// code addresses listed from a stack
 #define CR_SCAN			16384		// stack slots looked at
+#define CR_NOTED_EXCEPTIONS	8		// serious exceptions that are not ours: the first ones are noted in the record
+#define CR_MAXROOT		200			// longest reports folder path (report paths must fit MAX_PATH)
 
 enum { CR_NONE, CR_RUNNING, CR_CLEAN };
 
@@ -70,6 +72,9 @@ typedef struct
 	char			exitnote[160];
 	char			exitstack[4096];
 	char			report[64];			// folder of the crash report written in this session
+	unsigned		exceptions;			// serious exceptions seen that were not the renderer's own crash
+	char			lastexc[192];		// the last of them: code, address, thread
+	char			lastexcstack[3072];
 	unsigned		ringpos;			// bytes ever written to the ring
 	char			ring[CR_RING];
 } crsession_t;
@@ -79,7 +84,6 @@ static crsession_t	*cr = &cr_local;
 static HANDLE		cr_file = INVALID_HANDLE_VALUE, cr_mapping;
 static char			cr_sessionpath[MAX_PATH];
 static char			cr_root[MAX_PATH];		// the reports folder
-static int			cr_mode;				// r_crashreport at start-up
 static int			cr_started;
 
 static HMODULE		cr_module;				// this DLL
@@ -206,7 +210,7 @@ static int CR_AfterCall (DWORD addr)
 	const BYTE	*p = (const BYTE *)addr;
 	int			k;
 
-	if (!CR_IsExecutable (addr - 7))
+	if (!CR_IsExecutable (addr - 7) || !CR_IsExecutable (addr - 1))
 		return 0;
 	if (p[-5] == 0xE8)
 		return 1;
@@ -221,6 +225,15 @@ static int CR_Ours (DWORD addr)
 	return cr_base && addr - cr_base < cr_size;
 }
 
+// a scan starts at esp (aligned) only when it lies inside this thread's stack [StackLimit, StackBase); top is StackBase
+static const DWORD *CR_ScanStart (DWORD esp, const DWORD *top)
+{
+	const DWORD	*low = (const DWORD *)((NT_TIB *)NtCurrentTeb ())->StackLimit;
+	const DWORD	*p = (const DWORD *)(esp & ~3u);
+
+	return (p >= low && p < top) ? p : top;
+}
+
 // the code addresses on a stack, as "module+offset" lines; returns how many were renderer addresses
 static int CR_StackList (DWORD eip, const DWORD *esp, const DWORD *top, char *out, int size)
 {
@@ -229,6 +242,7 @@ static int CR_StackList (DWORD eip, const DWORD *esp, const DWORD *top, char *ou
 	int			n = 0, ours = 0, slots = 0, len = 0;
 
 	out[0] = 0;
+	esp = (const DWORD *)((DWORD)esp & ~3u);
 	if (eip && CR_ModuleOf (eip, &base, name, sizeof (name)))
 	{
 		len += wsprintfA (out + len, "  eip      %s+0x%08lX\r\n", name, eip - base);
@@ -351,7 +365,8 @@ static void CR_Now (char *out, int dashed)
 static void CR_OsVersion (char *out)
 {
 	typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
-	rtlgetversion_t	fn = (rtlgetversion_t)GetProcAddress (GetModuleHandleA ("ntdll.dll"), "RtlGetVersion");
+	HMODULE			ntdll = GetModuleHandleA ("ntdll.dll");
+	rtlgetversion_t	fn = ntdll ? (rtlgetversion_t)GetProcAddress (ntdll, "RtlGetVersion") : NULL;
 	OSVERSIONINFOW	v;
 
 	memset (&v, 0, sizeof (v));
@@ -419,6 +434,13 @@ static void CR_TextRecord (const crsession_t *s)
 	CR_Text ("last error %s\r\n", s->error);
 	if (s->exitnote[0])
 		CR_Text ("exit       %s\r\n", s->exitnote);
+	if (s->lastexc[0])
+	{
+		CR_Text ("exceptions %lu not reported as a renderer crash; the last of the first %d: %s\r\n", (DWORD)s->exceptions,
+			CR_NOTED_EXCEPTIONS, s->lastexc);
+		CR_Text ("\r\nits stack (code addresses, newest first; * = renderer):\r\n");
+		CR_TextRaw (s->lastexcstack, lstrlenA (s->lastexcstack));
+	}
 	if (s->exitstack[0])
 	{
 		CR_Text ("\r\nstack at exit (code addresses, newest first; * = renderer):\r\n");
@@ -491,9 +513,16 @@ THE CRASH HANDLER
 ==============================================================================
 */
 
-static EXCEPTION_POINTERS	*cr_ep;
+// copies of the exception (the faulting frame is gone once the handler returns, and a late helper thread must not read
+// it), the faulting thread and its stack, and who writes the report: the helper thread or, if it does not run, the handler
+static EXCEPTION_RECORD		cr_er;
+static CONTEXT				cr_ctx;
+static EXCEPTION_POINTERS	cr_eps = { &cr_er, &cr_ctx };
+static EXCEPTION_POINTERS	*cr_ep = &cr_eps;
 static DWORD				cr_thread;
-static const DWORD			*cr_stacktop;
+static const DWORD			*cr_stacktop, *cr_stackstart;
+static volatile LONG		cr_writer;
+static volatile DWORD		cr_scanning;			// the thread scanning in the handler: a fault while scanning is not looked at
 static char					cr_stack[6000];
 
 static const char *CR_CodeName (DWORD code)
@@ -519,6 +548,8 @@ static void CR_WriteCrash (int inline_write)
 	char					folder[64], path[MAX_PATH], file[MAX_PATH], name[64];
 	DWORD					base;
 
+	if (InterlockedCompareExchange (&cr_writer, 1, 0) != 0)
+		return;			// the other path writes it
 	if (!CR_NewFolder ("crash", folder, path))
 		return;
 
@@ -538,7 +569,7 @@ static void CR_WriteCrash (int inline_write)
 		c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi);
 	CR_Text ("           esp %08lX ebp %08lX eip %08lX efl %08lX\r\n", c->Esp, c->Ebp, c->Eip, c->EFlags);
 	CR_Text ("\r\nstack (code addresses, newest first; * = renderer):\r\n");
-	CR_StackList (c->Eip, (const DWORD *)c->Esp, cr_stacktop, cr_stack, sizeof (cr_stack));
+	CR_StackList (c->Eip, cr_stackstart, cr_stacktop, cr_stack, sizeof (cr_stack));
 	CR_TextRaw (cr_stack, lstrlenA (cr_stack));
 	CR_Text ("\r\n");
 	CR_TextRecord (cr);
@@ -554,8 +585,6 @@ static void CR_WriteCrash (int inline_write)
 		HANDLE	f;
 		int		type = 0x00000080 | 0x00000020;		// MiniDumpFilterModulePaths | MiniDumpWithUnloadedModules
 
-		if (cr_mode >= 2)
-			type |= 0x00000040 | 0x00000001;		// MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithDataSegs
 		wsprintfA (file, "%s\\crash.dmp", path);
 		f = CreateFileA (file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		if (f != INVALID_HANDLE_VALUE)
@@ -573,34 +602,68 @@ static void CR_WriteCrash (int inline_write)
 
 static DWORD WINAPI CR_CrashThread (void *unused)
 {
+	(void)unused;
 	CR_WriteCrash (0);
 	return 0;
 }
 
 static LONG CALLBACK CR_Vectored (EXCEPTION_POINTERS *ep)
 {
-	DWORD	code = ep->ExceptionRecord->ExceptionCode;
+	DWORD	code = ep->ExceptionRecord->ExceptionCode, self = GetCurrentThreadId ();
 	HANDLE	t;
-	const DWORD	*top;
+	const DWORD	*top, *start;
+	int		ours;
 
-	if (!CR_CodeName (code) || cr_fired || IsDebuggerPresent ())
-		return EXCEPTION_CONTINUE_SEARCH;
+	if ((code >> 30) != 3 || code == 0xE06D7363 || InterlockedCompareExchange (&cr_fired, 0, 0) || IsDebuggerPresent ())
+		return EXCEPTION_CONTINUE_SEARCH;		// not an error (or a C++ exception, which its own code handles)
+	if (cr_scanning == self)
+		return EXCEPTION_CONTINUE_SEARCH;		// a read of the scan below faulted: its own __except handles it
 	top = (const DWORD *)((NT_TIB *)NtCurrentTeb ())->StackBase;
-	if (!CR_Involved (ep->ContextRecord->Eip, (const DWORD *)ep->ContextRecord->Esp, top)
-		&& !(cr_icd_base && ep->ContextRecord->Eip - cr_icd_base < cr_icd_size))
+	start = CR_ScanStart (ep->ContextRecord->Esp, top);
+
+	cr_scanning = self;
+	ours = CR_CodeName (code) && (CR_Involved (ep->ContextRecord->Eip, start, top)
+		|| (cr_icd_base && ep->ContextRecord->Eip - cr_icd_base < cr_icd_size));
+	if (!ours)
+	{
+		// not a crash of the renderer or the driver: keep a note in case the host stops the game over it
+		char	name[64];
+		DWORD	base, eip = (DWORD)ep->ExceptionRecord->ExceptionAddress;
+
+		if (++cr->exceptions <= CR_NOTED_EXCEPTIONS)
+		{
+			if (CR_ModuleOf (eip, &base, name, sizeof (name)))
+				wsprintfA (cr->lastexc, "%08lX %s at %s+0x%08lX, thread %lu", code, CR_CodeName (code) ? CR_CodeName (code) : "",
+					name, eip - base, self);
+			else
+				wsprintfA (cr->lastexc, "%08lX %s at %08lX, thread %lu", code, CR_CodeName (code) ? CR_CodeName (code) : "",
+					eip, self);
+			cr->lastexcstack[0] = 0;
+			if (code != EXCEPTION_STACK_OVERFLOW)
+				CR_StackList (ep->ContextRecord->Eip, start, top, cr->lastexcstack, sizeof (cr->lastexcstack));
+		}
+		cr_scanning = 0;
 		return EXCEPTION_CONTINUE_SEARCH;
+	}
+	cr_scanning = 0;
 	if (InterlockedExchange (&cr_fired, 1))
 		return EXCEPTION_CONTINUE_SEARCH;
 
-	cr_ep = ep;
-	cr_thread = GetCurrentThreadId ();
+	cr_er = *ep->ExceptionRecord;
+	cr_er.ExceptionRecord = NULL;
+	cr_ctx = *ep->ContextRecord;
+	cr_thread = self;
 	cr_stacktop = top;
+	cr_stackstart = start;
 	// a helper thread has a whole stack of its own (a stack overflow leaves this one almost none); if it cannot start
-	// or does not finish (the loader lock held by this thread, say), write here
-	t = CreateThread (NULL, 256 * 1024, CR_CrashThread, NULL, 0, NULL);
+	// or has not begun writing after 20 seconds (the loader lock held by this thread, say), write here; whichever
+	// comes first writes, the other does nothing
+	t = CreateThread (NULL, 256 * 1024, CR_CrashThread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
 	if (!t || WaitForSingleObject (t, 20000) != WAIT_OBJECT_0)
 	{
-		if (!cr->report[0])
+		if (t && InterlockedCompareExchange (&cr_writer, 0, 0))
+			WaitForSingleObject (t, 60000);		// it is writing: let it finish
+		else
 			CR_WriteCrash (1);
 	}
 	if (t)
@@ -657,7 +720,7 @@ static void CR_Symbolise (const char *folder)
 	fseek (f, 0, SEEK_END);
 	len = ftell (f);
 	fseek (f, 0, SEEK_SET);
-	data = (char *)malloc (len + 1);
+	data = (len > 0 && len < 16 * 1024 * 1024) ? (char *)malloc (len + 1) : NULL;
 	if (!data)
 	{
 		fclose (f);
@@ -678,6 +741,13 @@ static void CR_Symbolise (const char *folder)
 	slash = strrchr (dir, '\\');
 	if (slash)
 		*slash = 0;
+	// without ref_gl.pdb dbghelp would fall back to the export names, which name the wrong functions
+	Com_sprintf (path, sizeof (path), "%s\\ref_gl.pdb", dir);
+	if (GetFileAttributesA (path) == INVALID_FILE_ATTRIBUTES)
+	{
+		free (data);
+		return;
+	}
 	sym_opt (0x00000002 | 0x00000010 | 0x00000200);		// SYMOPT_UNDNAME | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS
 	if (!sym_init (h, dir, FALSE))
 	{
@@ -711,7 +781,12 @@ static void CR_Symbolise (const char *folder)
 			if (!sym_from (h, cr_base + off, &disp, &sym))
 				CR_Text ("ref_gl.dll+0x%08lX  ?\r\n", off);
 			else if (sym_line (h, cr_base + off, &ldisp, &line))
-				CR_Text ("ref_gl.dll+0x%08lX  %s+0x%lX  %s:%lu\r\n", off, sym.name, (DWORD)disp, line.file, line.line);
+			{
+				// the file name only: the folders are those of the computer that built the DLL
+				const char	*file = strrchr (line.file, '\\') ? strrchr (line.file, '\\') + 1 : line.file;
+
+				CR_Text ("ref_gl.dll+0x%08lX  %s+0x%lX  %s:%lu\r\n", off, sym.name, (DWORD)disp, file, line.line);
+			}
 			else
 				CR_Text ("ref_gl.dll+0x%08lX  %s+0x%lX\r\n", off, sym.name, (DWORD)disp);
 			if (++n >= 64)
@@ -738,17 +813,25 @@ static void CR_Previous (const char *file)
 	if (f == INVALID_HANDLE_VALUE)
 		return;			// still in use: another copy of the game is running
 	memset (&old, 0, sizeof (old));
-	ReadFile (f, &old, sizeof (old), &got, NULL);
+	if (!ReadFile (f, &old, sizeof (old), &got, NULL))
+		got = 0;
 	CloseHandle (f);
 	DeleteFileA (path);
 	if (got != sizeof (old) || memcmp (old.magic, CR_MAGIC, 8) || old.state != CR_RUNNING)
 		return;
 
-	old.build[sizeof (old.build) - 1] = 0;
+	// the process may have died in the middle of a write: every text field ends inside its array
+#define CR_END(field)	old.field[sizeof (old.field) - 1] = 0
+	CR_END (build); CR_END (started); CR_END (host); CR_END (os); CR_END (gl_vendor); CR_END (gl_renderer);
+	CR_END (gl_version); CR_END (stage); CR_END (command); CR_END (map); CR_END (asset); CR_END (error);
+	CR_END (exitnote); CR_END (exitstack); CR_END (report); CR_END (lastexc); CR_END (lastexcstack);
+#undef CR_END
+	// the report folder name becomes part of a path: one name, nothing else
+	if (strchr (old.report, '\\') || strchr (old.report, '/') || strstr (old.report, ".."))
+		old.report[0] = 0;
 	if (old.report[0])
 	{
 		// the crash report is there already; the session did not survive it
-		old.report[sizeof (old.report) - 1] = 0;
 		Com_sprintf (path, sizeof (path), "%s\\%s\\report.txt", cr_root, old.report);
 		CR_AppendFile (path, "outcome    the game ended without shutting the renderer down after this exception\r\n");
 		ri.Con_Printf (PRINT_ALL, "^1The previous session crashed. A report was written to %s\\%s\n", cr_root, old.report);
@@ -787,7 +870,6 @@ static const char cr_readme[] =
 	"  crash.dmp    a minidump: the state of the game's threads and the memory of their stacks at the crash. It does\r\n"
 	"               not hold your files or the whole memory of the game, and folder names (which can contain your user\r\n"
 	"               name) are left out of its module list; a stack can still hold any text the game was handling.\r\n"
-	"               r_crashreport 2 makes a larger dump when we ask for one; r_crashreport 0 turns all of this off.\r\n"
 	"  screenshot.tga, cvars.txt, models.txt, images.txt  (r_bugreport only) the screen and the renderer's settings\r\n"
 	"               and loaded content.\r\n\r\n"
 	"session.dat is the record of the session that is running now; it is removed when the game closes normally.\r\n";
@@ -796,9 +878,13 @@ static int CR_TryRoot (const char *root)
 {
 	char	path[MAX_PATH];
 
+	// report paths add up to about 50 characters to the folder and must fit MAX_PATH
+	if (strlen (root) > CR_MAXROOT)
+		return 0;
 	CreateDirectoryA (root, NULL);
+	// writing the README each start also tests that the folder can be written to
 	Com_sprintf (path, sizeof (path), "%s\\README.txt", root);
-	if (GetFileAttributesA (path) == INVALID_FILE_ATTRIBUTES && !CR_WriteFile (path, cr_readme, sizeof (cr_readme) - 1))
+	if (!CR_WriteFile (path, cr_readme, sizeof (cr_readme) - 1))
 		return 0;
 	Com_sprintf (cr_root, sizeof (cr_root), "%s", root);
 	return 1;
@@ -908,7 +994,7 @@ static void CR_SysError (int err_level, char *fmt, ...)
 	if (err_level == ERR_FATAL && cr_started && cr_root[0])
 	{
 		char	folder[64], dir[MAX_PATH], path[MAX_PATH];
-		DWORD	here;
+		DWORD	here = 0;		// its address: where this thread's stack is now
 
 		if (CR_NewFolder ("error", folder, dir))
 		{
@@ -1062,7 +1148,7 @@ static qboolean W_Init (void *hinstance, void *wndproc)
 
 	CR_Stage ("start-up");
 	ok = cr_re.Init (hinstance, wndproc);
-	CR_Stage (ok ? "menu or console" : "start-up failed");
+	CR_Stage (ok == true ? "menu or console" : "start-up failed");		// R_Init returns true or -1
 	return ok;
 }
 
@@ -1294,19 +1380,17 @@ static void CR_LoadDbghelp (void)
 
 void CR_Start (void)
 {
-	cvar_t	*mode = ri.Cvar_Get ("r_crashreport", "1", CVAR_ARCHIVE);
 	char	root[MAX_PATH], *gamedir;
 
 	ri.Cmd_AddCommand ("r_bugreport", CR_BugReport_f);
 	ri.Cmd_AddCommand ("r_crashtest", CR_CrashTest_f);
 
-	cr_mode = (int)mode->value;
 	Cpy (cr->build, CR_BuildString (), sizeof (cr->build));
 	CR_OsVersion (cr->os);
 	if (!cr->started[0])
 		CR_Now (cr->started, 0);
 	cr->pid = GetCurrentProcessId ();
-	if (cr_mode <= 0 || cr_started)
+	if (cr_started)
 		return;
 
 	gamedir = ri.FS_Gamedir ();
@@ -1337,6 +1421,7 @@ void CR_Start (void)
 	cr->exitnote[0] = 0;
 	cr->exitstack[0] = 0;
 	cr_fired = 0;
+	cr_writer = 0;
 	cr_veh = AddVectoredExceptionHandler (1, CR_Vectored);
 	cr_started = 1;
 }
@@ -1365,6 +1450,22 @@ void CR_Stop (void)
 		Com_sprintf (path, sizeof (path), "%s\\%s\\report.txt", cr_root, cr->report);
 		CR_AppendFile (path, "outcome    the game carried on after this exception and later shut the renderer down normally\r\n");
 	}
+	else if (cr->lastexc[0])
+	{
+		char	folder[64], dir[MAX_PATH], path[MAX_PATH];
+
+		// a serious exception that was not the renderer's own crash, then a shutdown: the host may have stopped the game
+		// over it (or carried on and quit later)
+		if (CR_NewFolder ("exception", folder, dir))
+		{
+			cr_textlen = 0;
+			cr_text[0] = 0;
+			CR_Text ("kp-refgl report: the game shut down after an exception the renderer did not count as its own crash\r\n\r\n");
+			CR_TextRecord (cr);
+			Com_sprintf (path, sizeof (path), "%s\\report.txt", dir);
+			CR_WriteFile (path, cr_text, cr_textlen);
+		}
+	}
 	cr->state = CR_CLEAN;
 	if (cr != &cr_local)
 	{
@@ -1377,6 +1478,13 @@ void CR_Stop (void)
 		cr_file = INVALID_HANDLE_VALUE;
 		DeleteFileA (cr_sessionpath);
 	}
+	// the handler is gone: dbghelp is loaded again by the next start
+	if (cr_dbghelp)
+	{
+		cr_minidump = NULL;
+		FreeLibrary (cr_dbghelp);
+		cr_dbghelp = NULL;
+	}
 }
 
 // DllMain: process exit or unload without R_Shutdown
@@ -1388,7 +1496,7 @@ static void CR_Detach (int process_exit)
 	if (process_exit)
 	{
 		NT_TIB	*tib = (NT_TIB *)NtCurrentTeb ();
-		DWORD	here;
+		DWORD	here = 0;		// its address: where this thread's stack is now
 
 		// this thread is the one that called ExitProcess: its stack shows who did
 		Cpy (cr->exitnote, "the process called ExitProcess without shutting the renderer down", sizeof (cr->exitnote));

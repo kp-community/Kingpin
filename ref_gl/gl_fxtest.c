@@ -473,7 +473,7 @@ static void FT_SpriteModel (int flags, float alpha)
 	ft_model.type = mod_sprite;
 	ft_model.numframes = 1;
 	ft_model.extradata = &ft_spr;
-	ft_model.skins[0] = spr_images[9];
+	ft_model.skins[0] = spr_images[9] ? spr_images[9] : r_notexture;		// the sprite images exist only once a map is loaded
 	VectorCopy (ft_center, ft_ent.origin);
 	VectorSet (ft_ent.angles, 20, 60, 10);
 	ft_ent.flags = flags;

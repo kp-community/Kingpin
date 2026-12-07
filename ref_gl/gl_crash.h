@@ -19,7 +19,8 @@ See the GNU General Public License for more details.
 #ifndef GL_CRASH_H
 #define GL_CRASH_H
 
-// "kp-refgl 1.1.2 (abcdef123456, MSVC 194435207, pdb {GUID}/1)": the build line of the start-up text and of every report
+// "kp-refgl 1.1.2 (abcdef123456, MSVC 194435207, pdb <32 hex digits>/<age>)": the build line of the start-up text and of
+// every report ("+" after the commit: built with uncommitted changes)
 const char	*CR_BuildString (void);
 
 // after the import table is filled in: wraps the console print, error, cvar and command imports to keep a record

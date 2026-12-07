@@ -351,10 +351,6 @@ your files or the game's whole memory, and folder names (which can contain your 
 loaded files, but a stack can hold any text the game was working with at that moment. Nothing is sent anywhere by the
 renderer; the folder stays on your computer until you delete it.
 
-| Setting | Default | What it does |
-|---|---|---|
-| `r_crashreport` | `1` | `1`: reports as above. `2`: a larger `crash.dmp` (also the memory the stacks point to), when a developer asks for one. `0`: no reports. Read when the renderer starts (`vid_restart`). |
-
 `r_crashtest null|driver|stack|exit|kill|error` ends the game on purpose in each of the ways above, to check that
 reports work on your computer.
 
