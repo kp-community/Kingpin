@@ -145,14 +145,20 @@ void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end,
 CL_PMTrace
 ================
 */
+extern int pm_trace_mask_extra;	/* set around some callers' traces; times 0x38 is OR-ed into the player trace mask */
+extern int pm_trace_clip_ents;	/* nonzero enables CL_ClipMoveToEntities in CL_PMTrace */
+
 trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	trace_t	t;
 
 	// check against world
-	t = CM_BoxTrace (start, end, mins, maxs, 0, MASK_PLAYERSOLID);
+	t = CM_BoxTrace (start, end, mins, maxs, 0, MASK_PLAYERSOLID | (pm_trace_mask_extra * 0x38));
 	if (t.fraction < 1.0)
 		t.ent = (struct edict_s *)1;
+
+	// check all other solid models
+	if (pm_trace_clip_ents)
 
 	// check all other solid models
 	CL_ClipMoveToEntities (start, mins, maxs, end, &t);
@@ -198,6 +204,7 @@ Sets cl.predicted_origin and cl.predicted_angles
 */
 void CL_PredictMovement (void)
 {
+	extern vec3_t pm_vehicle_vec;	/* pmove-owned vec3 copied to cl.kp_vehicle_vec */
 	int			ack, current;
 	int			frame;
 	int			oldframe;
@@ -238,8 +245,6 @@ void CL_PredictMovement (void)
 	pm.trace = CL_PMTrace;
 	pm.pointcontents = CL_PMpointcontents;
 
-	pm_airaccelerate = atof(cl.configstrings[CS_AIRACCEL]);
-
 	pm.s = cl.frame.playerstate.pmove;
 
 //	SCR_DebugGraph (current - ack - 1, 0);
@@ -257,6 +262,13 @@ void CL_PredictMovement (void)
 
 		// save for debug checking
 		VectorCopy (pm.s.origin, cl.predicted_origins[frame]);
+
+		if (pm.s.pm_type == PM_HOVERCAR_GROUND || pm.s.pm_type == PM_BIKE)
+		{
+			cl.kp_vehicle_vec[0] = pm_vehicle_vec[0];
+			cl.kp_vehicle_vec[1] = pm_vehicle_vec[1];
+			cl.kp_vehicle_vec[2] = pm_vehicle_vec[2];
+		}
 	}
 
 	oldframe = (ack-2) & (CMD_BACKUP-1);

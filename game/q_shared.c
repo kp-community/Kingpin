@@ -23,6 +23,40 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 vec3_t vec3_origin = {0,0,0};
 
+/*
+=================
+vectoangles
+
+Kingpin: the pitch and yaw (in degrees, 0 to 360) of a direction; unlike the game library's version the angles are
+not rounded to whole degrees
+=================
+*/
+void vectoangles (vec3_t value1, vec3_t angles)
+{
+	float	yaw, pitch, flat;
+
+	if (value1[0] == 0 && value1[1] == 0)
+	{
+		// straight up or down
+		yaw = 0;
+		pitch = (value1[2] > 0) ? 90 : 270;
+	}
+	else
+	{
+		yaw = atan2 (value1[1], value1[0]) * 180 / M_PI;
+		if (yaw < 0)
+			yaw += 360;
+		flat = sqrt (value1[0]*value1[0] + value1[1]*value1[1]);
+		pitch = atan2 (value1[2], flat) * 180 / M_PI;
+		if (pitch < 0)
+			pitch += 360;
+	}
+
+	angles[PITCH] = -pitch;
+	angles[YAW] = yaw;
+	angles[ROLL] = 0;
+}
+
 //============================================================================
 
 #ifdef _WIN32
@@ -290,6 +324,26 @@ float LerpAngle (float a2, float a1, float frac)
 }
 
 
+/*
+=================
+AngleDiff
+
+Kingpin: a1 - a2, taken the short way round (-180 to 180)
+=================
+*/
+float AngleDiff (float a2, float a1)
+{
+	float	d;
+
+	d = a1 - a2;
+	if (d > 180)
+		d -= 360;
+	if (d < -180)
+		d += 360;
+	return d;
+}
+
+
 float	anglemod(float a)
 {
 #if 0
@@ -301,9 +355,6 @@ float	anglemod(float a)
 	a = (360.0/65536) * ((int)(a*(65536/360.0)) & 65535);
 	return a;
 }
-
-	int		i;
-	vec3_t	corners[2];
 
 
 // this is the slow, general version
@@ -772,6 +823,22 @@ vec_t VectorLength(vec3_t v)
 	return length;
 }
 
+/*
+=================
+VectorDistance
+
+Kingpin: the distance between two points
+=================
+*/
+float VectorDistance (vec3_t vec1, vec3_t vec2)
+{
+	vec3_t	delta;
+
+	VectorSubtract (vec1, vec2, delta);
+	return VectorLength (delta);
+}
+
+
 void VectorInverse (vec3_t v)
 {
 	v[0] = -v[0];
@@ -1168,6 +1235,85 @@ void Com_PageInMemory (byte *buffer, int size)
 
 
 
+
+/*
+==============
+COM_Parse256
+
+Kingpin: as COM_Parse, for tokens of up to 256 characters (the notepad text of the status bar). A word longer than
+that comes back empty; a quoted string is cut to 256 characters. The token is in a buffer of its own.
+==============
+*/
+char *COM_Parse256 (char **data_p)
+{
+	static char	token[256 + 1];
+	char		*p;
+	int			n;
+
+	p = *data_p;
+	token[0] = 0;
+	if (!p)
+		return token;
+
+	while (1)
+	{
+		while (*p && *p <= ' ')			// white space
+			p++;
+		if (!*p)
+		{
+			*data_p = NULL;
+			return token;
+		}
+		if (p[0] == '/' && p[1] == '/')	// a comment runs to the end of the line
+		{
+			while (*p && *p != '\n')
+				p++;
+			continue;
+		}
+		break;
+	}
+
+	n = 0;
+	if (*p == '\"')
+	{
+		for (p++ ; *p && *p != '\"' ; p++)
+			if (n < 256)
+				token[n++] = *p;
+		if (*p)
+			p++;					// the closing quote
+		token[n] = 0;
+		*data_p = p;
+		return token;
+	}
+
+	for ( ; *p > ' ' ; p++)
+		if (n < 256)
+			token[n++] = *p;
+	if (n == 256)
+		n = 0;
+	token[n] = 0;
+	*data_p = p;
+	return token;
+}
+
+
+/*
+============
+kp_strlwr
+
+Kingpin: lower-cases the letters A to Z of name in place and returns it
+============
+*/
+char *kp_strlwr (char *name)
+{
+	char	*c;
+
+	for (c = name ; *c ; c++)
+		if (*c >= 'A' && *c <= 'Z')
+			*c += 'a' - 'A';
+	return name;
+}
+
 /*
 ============================================================================
 
@@ -1352,9 +1498,19 @@ can mess up the server's parsing
 */
 qboolean Info_Validate (char *s)
 {
+	char	*skin, *last;
+
 	if (strstr (s, "\""))
 		return false;
 	if (strstr (s, ";"))
+		return false;
+
+	// Kingpin: "skin" must be a folder name, a slash and eleven characters (the parts' skin numbers)
+	skin = Info_ValueForKey (s, "skin");
+	last = strrchr (skin, '/');
+	if (!last || strlen (last) != 12)
+		return false;
+	if (strchr (skin, '/') == skin)
 		return false;
 	return true;
 }

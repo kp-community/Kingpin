@@ -58,7 +58,11 @@ typedef struct _tag_menuframework
 	const char *statusbar;
 
 	void (*cursordraw)( struct _tag_menuframework *m );
-	
+
+	// Kingpin: Menu_Center adds these to x and y (y = (viddef.height - height) * 5 / 16 + yoffset);
+	// LoadGame_MenuInit sets 90 / -10, Game_MenuInit -50 / 0
+	int xoffset;			// +0x11c
+	int yoffset;			// +0x120
 } menuframework_s;
 
 typedef struct

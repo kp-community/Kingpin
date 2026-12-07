@@ -33,6 +33,10 @@ void	SCR_DebugGraph (float value, int color);
 
 void	SCR_TouchPics (void);
 
+void SCR_DrawField (int x, int y, int color, int width, int value, int *offsets);	// 6th parameter = x,y offset pairs per digit (NULL = none)
+void SCR_DrawCrosshairName (void);	// name of the player under the crosshair, team coloured
+extern	int			scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
+
 void	SCR_RunConsole (void);
 
 extern	float		scr_con_current;
@@ -41,6 +45,7 @@ extern	float		scr_conlines;		// lines of console to display
 extern	int			sb_lines;
 
 extern	cvar_t		*scr_viewsize;
+extern	cvar_t		*scr_hud;		// Kingpin: Cvar_Get("scr_hud", "2"), cycled by svc_hud
 extern	cvar_t		*crosshair;
 
 extern	vrect_t		scr_vrect;		// position of render window
@@ -54,6 +59,8 @@ void SCR_DirtyScreen (void);
 //
 // scr_cin.c
 //
+extern	int			cin_video_playing;	// SCR_PlayCinematic sets 1 for a .cin video, 0 for a still image
+int SCR_DrawCinematicImage (void);	// still image from SCR_PlayCinematic (fade, then the main menu for credits.tga); returns 0 (credits.tga / fade finished: main menu drawn) or 1 (image drawn with fade)
 void SCR_PlayCinematic (char *name);
 qboolean SCR_DrawCinematic (void);
 void SCR_RunCinematic (void);

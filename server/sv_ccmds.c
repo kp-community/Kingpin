@@ -114,7 +114,7 @@ qboolean SV_SetPlayer (void)
 		sv_player = sv_client->edict;
 		if (!sv_client->state)
 		{
-			Com_Printf ("Client %i is not active\n", idnum);
+			Com_Printf ("Clinet %i is not active\n", idnum);
 			return false;
 		}
 		return true;
@@ -453,6 +453,17 @@ void SV_ReadServerFile (void)
 //=========================================================
 
 
+void PF_SaveCurrentGame (void)
+{
+  SV_WriteLevelFile ();
+  SV_WriteServerFile (1);
+  SV_CopySaveGame ("current", "save0");
+}
+
+
+//=========================================================
+
+
 
 
 /*
@@ -729,6 +740,42 @@ void SV_Kick_f (void)
 }
 
 
+void SV_KickBan_f (void)
+{
+	char	*ip;
+
+	if (!svs.initialized)
+	{
+		Com_Printf ("No server running.\n");
+		return;
+	}
+
+	if (Cmd_Argc() != 2)
+	{
+		Com_Printf ("Usage: kickban <userid>\n");
+		return;
+	}
+
+	if (!SV_SetPlayer ())
+		return;
+
+	ip = Info_ValueForKey (sv_client->userinfo, "ip");
+	if (!ip || !*ip)
+	{
+		Com_Printf ("Unkown ip for %s, kicking instead\n", sv_client->name);
+		SV_Kick_f ();
+		return;
+	}
+
+	SV_BroadcastPrintf (PRINT_HIGH, "%s was kicked, and banned from returning\n", sv_client->name);
+	SV_ClientPrintf (sv_client, PRINT_HIGH, "You were kicked from the game\n");
+	SV_DropClient (sv_client);
+	Cbuf_AddText (va("sv addip %s\n", ip));
+	Cbuf_AddText (va("sv writeip\n"));
+	sv_client->lastmessage = svs.realtime;
+}
+
+
 /*
 ================
 SV_Status_f
@@ -736,10 +783,10 @@ SV_Status_f
 */
 void SV_Status_f (void)
 {
+	int			ping;
+	char		*s;
 	int			i, j, l;
 	client_t	*cl;
-	char		*s;
-	int			ping;
 	if (!svs.clients)
 	{
 		Com_Printf ("No server running.\n");
@@ -747,8 +794,8 @@ void SV_Status_f (void)
 	}
 	Com_Printf ("map              : %s\n", sv.name);
 
-	Com_Printf ("num score ping name            lastmsg address               qport \n");
-	Com_Printf ("--- ----- ---- --------------- ------- --------------------- ------\n");
+	Com_Printf ("num score ping name            lastmsg address               qport ver \n");
+	Com_Printf ("--- ----- ---- --------------- ------- --------------------- ----- ----\n");
 	for (i=0,cl=svs.clients ; i<maxclients->value; i++,cl++)
 	{
 		if (!cl->state)
@@ -779,7 +826,8 @@ void SV_Status_f (void)
 		for (j=0 ; j<l ; j++)
 			Com_Printf (" ");
 		
-		Com_Printf ("%5i", cl->netchan.qport);
+		Com_Printf ("%5i ", cl->netchan.qport);
+		Com_Printf ("%1.2f", (float)(cl->client_version * 0.01));
 
 		Com_Printf ("\n");
 	}
@@ -927,21 +975,6 @@ void SV_ServerRecord_f (void)
 	//
 	SZ_Init (&buf, buf_data, sizeof(buf_data));
 
-	//
-	// serverdata needs to go over for all types of servers
-	// to make sure the protocol is right, and to set the gamedir
-	//
-	// send the serverdata
-	MSG_WriteByte (&buf, svc_serverdata);
-	MSG_WriteLong (&buf, PROTOCOL_VERSION);
-	MSG_WriteLong (&buf, svs.spawncount);
-	// 2 means server demo
-	MSG_WriteByte (&buf, 2);	// demos are always attract loops
-	MSG_WriteString (&buf, Cvar_VariableString ("gamedir"));
-	MSG_WriteShort (&buf, -1);
-	// send full levelname
-	MSG_WriteString (&buf, sv.configstrings[CS_NAME]);
-
 	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)
 		if (sv.configstrings[i][0])
 		{
@@ -1025,6 +1058,7 @@ void SV_InitOperatorCommands (void)
 {
 	Cmd_AddCommand ("heartbeat", SV_Heartbeat_f);
 	Cmd_AddCommand ("kick", SV_Kick_f);
+	Cmd_AddCommand ("kickban", SV_KickBan_f);
 	Cmd_AddCommand ("status", SV_Status_f);
 	Cmd_AddCommand ("serverinfo", SV_Serverinfo_f);
 	Cmd_AddCommand ("dumpuser", SV_DumpUser_f);

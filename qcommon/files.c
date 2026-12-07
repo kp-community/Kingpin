@@ -20,6 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "qcommon.h"
 
+/* data defined in this file */
+
+char	fs_last_file[64];
+char	fs_lastfile_set = 0;
+cvar_t	*patch_snapshotfile;
+
 // define this to dissalow any data but the demo pak file
 //#define	NO_ADDONS
 
@@ -158,24 +164,22 @@ void FS_FCloseFile (FILE *f)
 */
 int	Developer_searchpath (int who)
 {
-	
-	int		ch;
-	// PMM - warning removal
-//	char	*start;
 	searchpath_t	*search;
+	int		ch;
+	char	*start;
 	
 	if (who == 1) // xatrix
 		ch = 'x';
-	else if (who == 2)
-		ch = 'r';
 
 	for (search = fs_searchpaths ; search ; search = search->next)
 	{
-		if (strstr (search->filename, "xatrix"))
-			return 1;
+		start = strchr (search->filename, ch);
 
-		if (strstr (search->filename, "rogue"))
-			return 2;
+		if (start == NULL)
+			continue;
+
+		if (strcmp (start ,"xatrix") == 0)
+			return (1);
 /*
 		start = strchr (search->filename, ch);
 
@@ -202,14 +206,21 @@ a seperate file.
 ===========
 */
 int file_from_pak = 0;
-#ifndef NO_ADDONS
-int FS_FOpenFile (char *filename, FILE **file)
+extern char fs_lastfile_set;	/* set to 1 on entry; FS_Read's zero-byte error checks it */
+extern char fs_last_file[64];	/* copy of the last filename opened */
+
+int FS_FOpenFile (char *filename, FILE **file, int warn)
 {
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
 	pack_t			*pak;
 	int				i;
 	filelink_t		*link;
+
+	fs_lastfile_set = 1;
+	strncpy (fs_last_file, filename, 64);
+	if (strlen (filename) > 64)
+		fs_last_file[63] = 0;
 
 	file_from_pak = 0;
 
@@ -268,70 +279,13 @@ int FS_FOpenFile (char *filename, FILE **file)
 		}
 		
 	}
-	
-	Com_DPrintf ("FindFile: can't find %s\n", filename);
-	
-	*file = NULL;
-	return -1;
-}
 
-#else
-
-// this is just for demos to prevent add on hacking
-
-int FS_FOpenFile (char *filename, FILE **file)
-{
-	searchpath_t	*search;
-	char			netpath[MAX_OSPATH];
-	pack_t			*pak;
-	int				i;
-
-	file_from_pak = 0;
-
-	// get config from directory, everything else from pak
-	if (!strcmp(filename, "config.cfg") || !strncmp(filename, "players/", 8))
-	{
-		Com_sprintf (netpath, sizeof(netpath), "%s/%s",FS_Gamedir(), filename);
-		
-		*file = fopen (netpath, "rb");
-		if (!*file)
-			return -1;
-		
-		Com_DPrintf ("FindFile: %s\n",netpath);
-
-		return FS_filelength (*file);
-	}
-
-	for (search = fs_searchpaths ; search ; search = search->next)
-		if (search->pack)
-			break;
-	if (!search)
-	{
-		*file = NULL;
-		return -1;
-	}
-
-	pak = search->pack;
-	for (i=0 ; i<pak->numfiles ; i++)
-		if (!Q_strcasecmp (pak->files[i].name, filename))
-		{	// found it!
-			file_from_pak = 1;
-			Com_DPrintf ("PackFile: %s : %s\n",pak->filename, filename);
-		// open a new file on the pakfile
-			*file = fopen (pak->filename, "rb");
-			if (!*file)
-				Com_Error (ERR_FATAL, "Couldn't reopen %s", pak->filename);	
-			fseek (*file, pak->files[i].filepos, SEEK_SET);
-			return pak->files[i].filelen;
-		}
-	
-	Com_DPrintf ("FindFile: can't find %s\n", filename);
+	if (warn)
+		Com_DPrintf ("FindFile: can't find %s\n", filename);
 	
 	*file = NULL;
 	return -1;
 }
-
-#endif
 
 
 /*
@@ -370,7 +324,12 @@ void FS_Read (void *buffer, int len, FILE *f)
 				CDAudio_Stop();
 			}
 			else
-				Com_Error (ERR_FATAL, "FS_Read: 0 bytes read");
+			{
+				if (fs_lastfile_set)
+					Com_Error (ERR_FATAL, "FS_Read: 0 bytes read ('%s', remaining: %i)", fs_last_file, remaining);
+				else
+					Com_Error (ERR_FATAL, "FS_Read: 0 bytes read");
+			}
 		}
 
 		if (read == -1)
@@ -393,14 +352,14 @@ a null buffer will just return the file length without loading
 */
 int FS_LoadFile (char *path, void **buffer)
 {
-	FILE	*h;
 	byte	*buf;
+	FILE	*h;
 	int		len;
 
 	buf = NULL;	// quiet compiler warning
 
 // look for it in the filesystem or pack files
-	len = FS_FOpenFile (path, &h);
+	len = FS_FOpenFile (path, &h, 1);
 	if (!h)
 	{
 		if (buffer)
@@ -615,6 +574,8 @@ void FS_SetGamedir (char *dir)
 	//
 	// flush all data, so it will be forced to reload
 	//
+	// community patch v1.21p8, "when changing mod, the Kingpin window is unnecessarily
+	// recreated/reinitialized": the patch drops this restart
 	if (dedicated && !dedicated->value)
 		Cbuf_AddText ("vid_restart\nsnd_restart\n");
 
@@ -833,6 +794,11 @@ char *FS_NextPath (char *prevpath)
 }
 
 
+void patch_snapshot_f (void);
+void patch_create_f (void);
+extern cvar_t *patch_snapshotfile;
+
+
 /*
 ================
 FS_InitFilesystem
@@ -857,12 +823,12 @@ void FS_InitFilesystem (void)
 	//
 	fs_cddir = Cvar_Get ("cddir", "", CVAR_NOSET);
 	if (fs_cddir->string[0])
-		FS_AddGameDirectory (va("%s/"BASEDIRNAME, fs_cddir->string) );
+		FS_AddGameDirectory (va("%s/main", fs_cddir->string) );
 
 	//
 	// start up with baseq2 by default
 	//
-	FS_AddGameDirectory (va("%s/"BASEDIRNAME, fs_basedir->string) );
+	FS_AddGameDirectory (va("%s/main", fs_basedir->string) );
 
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;
@@ -871,7 +837,286 @@ void FS_InitFilesystem (void)
 	fs_gamedirvar = Cvar_Get ("game", "", CVAR_LATCH|CVAR_SERVERINFO);
 	if (fs_gamedirvar->string[0])
 		FS_SetGamedir (fs_gamedirvar->string);
+
+	Cmd_AddCommand ("patch_snapshot", patch_snapshot_f);
+	patch_snapshotfile = Cvar_Get ("patch_snapshotfile", "..\\snapshot.txt", 0);
+	Cmd_AddCommand ("patch_create", patch_create_f);
 }
 
 
+#include <io.h>
+void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
+/* patch_snapshot_walk: walks a directory tree below `dir` and writes one line per file:
+   "name" time size checksum (the checksum stays unset when the file cannot be loaded) */
+void patch_snapshot_walk (FILE **f, char *dir)
+{
+	char		path7[256];
+	char		path29[256];
+	int			unusedn = 0;
+	char		**list8;
+	int			numfilesj;
+	char		namek[256];
+	int			checksum;
+	int			i;
+	int			len;
+	void		*bufj;
+	struct _finddata_t	fileinfo;
+
+	strcpy (path7, dir);
+	strcat (path7, "/*.*");
+	list8 = FS_ListFiles (path7, &numfilesj, 0, 0);
+	if (!list8)
+		return;
+
+	for (i = 0; i < numfilesj - 1; i++)
+	{
+		if (list8[i][strlen (list8[i]) - 4] == '.')
+			continue;
+		strcpy (path29, dir);
+		strcat (path29, "/");
+		if (strrchr (list8[i], '/'))
+			strcat (path29, strrchr (list8[i], '/') + 1);
+		else
+			strcat (path29, list8[i]);
+		patch_snapshot_walk (f, path29);
+	}
+
+	for (i = 0; i < numfilesj - 1; i++)
+	{
+		if (list8[i][strlen (list8[i]) - 4] != '.')
+		{
+			free (list8[i]);
+			continue;
+		}
+		{
+			strcpy (namek, ".");
+			strcat (namek, strstr (list8[i], "./"));
+			len = FS_LoadFile (namek, &bufj);
+			if (len > -1)
+			{
+				checksum = Com_BlockChecksum (bufj, len);
+				FS_FreeFile (bufj);
+			}
+			strcpy (namek, strstr (list8[i], "./") + 2);
+			_findfirst (list8[i], &fileinfo);
+			fprintf (*f, "\"%s\" %ld %i %i\n", namek, fileinfo.time_write, fileinfo.size, checksum);
+			free (list8[i]);
+		}
+	}
+
+	Com_Printf (".");
+	SCR_UpdateScreen ();
+}
+
+void patch_snapshot_f (void)
+{
+	char	dir[256];
+
+	{
+	FILE	*f;
+
+	f = fopen (patch_snapshotfile->string, "w");
+	if (!f)
+	{
+		Com_Printf ("Unable to open %s for writing\n", patch_snapshotfile->string);
+	}
+	else
+	{
+		Com_Printf ("Taking snapshot of current files to: %s\n\nThis may take a few minutes.\n\n", patch_snapshotfile->string);
+		strcpy (dir, "./main");
+		patch_snapshot_walk (&f, dir);
+		Com_Printf ("\ndone.\n");
+		fclose (f);
+	}
+	}
+}
+
+/* patch_create_walk: walks the tree below `dir` like patch_snapshot_walk; a file that is in the snapshot
+   list (files[0..numfiles-1], matched by name) is dropped from it, every other file is listed in the patch file and announced */
+void patch_create_walk (FILE **f, char *dir, char **files, int numfiles)
+{
+	int			unusedo = 0;
+	char		**list9;
+	int			listcountm;
+	char		namel[1024];
+	char		path27[1024];
+	char		path[1024];
+	int			unused2;
+	int			i;
+	int			j;
+	struct _finddata_t	fileinfom;
+
+	strcpy (path, dir);
+	strcat (path, "/*.*");
+	list9 = FS_ListFiles (path, &listcountm, 0, 0);
+	if (!list9)
+		return;
+
+	for (i = 0; i < listcountm - 1; i++)
+	{
+		if (list9[i][strlen (list9[i]) - 4] == '.')
+			continue;
+		strcpy (path27, dir);
+		strcat (path27, "/");
+		if (strrchr (list9[i], '/'))
+			strcat (path27, strrchr (list9[i], '/') + 1);
+		else
+			strcat (path27, list9[i]);
+		patch_create_walk (f, path27, files, numfiles);
+	}
+
+	for (i = 0; i < listcountm - 1; i++)
+	{
+		if (list9[i][strlen (list9[i]) - 4] != '.')
+		{
+			free (list9[i]);
+			continue;
+		}
+		strcpy (namel, strstr (list9[i], "./") + 2);
+		_findfirst (list9[i], &fileinfom);
+		unused2 = 0;
+		for (j = 0; j < numfiles; j++)
+		{
+			if (files[j] && strcmp (namel, files[j]) == 0)
+			{
+				free (files[j]);
+				files[j] = 0;
+				goto next;
+			}
+		}
+		fprintf (*f, "%s\n", strstr (list9[i], "./") + 2);
+		Com_Printf ("\nAdding %s.", strstr (list9[i], "./") + 2);
+		SCR_UpdateScreen ();
+next:
+		free (list9[i]);
+	}
+
+	Com_Printf (".");
+	SCR_UpdateScreen ();
+}
+
+/* one line of the snapshot file, as patch_create_f reads it (1036 bytes each) */
+typedef struct
+{
+	char	name[1024];
+	long	time;
+	int		size;
+	int		checksum;
+} patchentry_t;
+
+/* patch_create_f: reads the snapshot written by patch_snapshot, drops the entries whose file is unchanged, lists every
+   new / changed file in ..\patch.txt (patch_create_walk) and the files that are gone in ..\deleted.bat */
+void patch_create_f (void)
+{
+	int			numfiles8;
+	char		**files;
+	char		skip;
+	int			il;
+	FILE		*f;
+	char		path[1024];
+	void		*buf8;
+	int			len;
+	int			checksum8;
+	float		timediff;
+	char		fullname8[1024];
+	patchentry_t	*entry;
+	struct _finddata_t	fileinfo0;
+
+	numfiles8 = 0;
+	f = fopen (patch_snapshotfile->string, "r");
+	if (!f)
+	{
+		Com_Printf ("Unable to open %s for reading\n", patch_snapshotfile->string);
+		return;
+	}
+	Com_Printf ("Creating patch file listing..\n");
+	Com_Printf ("Reading snapshot..");
+	files = malloc (80000);
+
+	while (!feof (f))
+	{
+		files[numfiles8] = malloc (sizeof(patchentry_t));
+		entry = (patchentry_t *)files[numfiles8];
+		fread (&skip, 1, 1, f);
+		il = 0;
+		while (1)
+		{
+			fread (entry->name + il, 1, 1, f);
+			if (entry->name[il] == '"')
+			{
+				entry->name[il] = 0;
+				break;
+			}
+			il++;
+		}
+		fscanf (f, "%ld %i %i\n", &entry->time, &entry->size, &entry->checksum);
+		if (numfiles8 % 100 == 0)
+		{
+			Com_Printf (".");
+			SCR_UpdateScreen ();
+		}
+		if (_findfirst (entry->name, &fileinfo0) != -1)
+		{
+			timediff = 0;
+			if (entry->size != fileinfo0.size || timediff != 0)
+			{
+				Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+				free (files[numfiles8]);
+				continue;
+			}
+			strcpy (fullname8, "../");
+			strcat (fullname8, files[numfiles8]);
+			len = FS_LoadFile (fullname8, &buf8);
+			if (len > -1)
+			{
+				checksum8 = Com_BlockChecksum (buf8, len);
+				FS_FreeFile (buf8);
+				if (checksum8 != entry->checksum)
+				{
+					Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+					free (files[numfiles8]);
+					continue;
+				}
+			}
+		}
+		numfiles8++;
+	}
+	Com_Printf ("\n\ndone.\n\n");
+	fclose (f);
+
+	sprintf (path, "..\\patch.txt");
+	f = fopen (path, "w");
+	if (!f)
+	{
+		Com_Printf ("Unable to open %s for reading\n", path);
+		return;
+	}
+	fprintf (f, "leave_this_line\n");
+	Com_Printf ("Looking for new/changed files..");
+	patch_create_walk (&f, "./main", files, numfiles8);
+	Com_Printf ("\n\ndone.\n\n");
+	fclose (f);
+
+	Com_Printf ("Recording deleted files..");
+	sprintf (path, "..\\deleted.bat");
+	f = fopen (path, "w");
+	if (!f)
+	{
+		Com_Printf ("Unable to open %s for reading\n", path);
+		return;
+	}
+	for (il = 0; il < numfiles8; il++)
+	{
+		if (files[il])
+		{
+			fprintf (f, "del %s\n", files[il]);
+			free (files[il]);
+			files[il] = 0;
+		}
+	}
+	Com_Printf (" done.\n");
+	free (files);
+	fclose (f);
+	Com_Printf ("\nPatch complete.\n\n");
+}

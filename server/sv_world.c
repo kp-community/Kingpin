@@ -21,6 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
+/* data defined in this file */
+int		pm_trace_clip_ents = 1;
+
 /*
 ===============================================================================
 
@@ -394,6 +397,10 @@ void SV_AreaEdicts_r (areanode_t *node)
 		return;		// terminal node
 
 	// recurse down both sides
+	if (!node->children)
+		return;
+
+	// recurse down both sides
 	if ( area_maxs[node->axis] > node->dist )
 		SV_AreaEdicts_r ( node->children[0] );
 	if ( area_mins[node->axis] < node->dist )
@@ -421,8 +428,20 @@ int SV_AreaEdicts (vec3_t mins, vec3_t maxs, edict_t **list,
 }
 
 
-//===========================================================================
 
+typedef struct
+{
+	vec3_t		boxmins, boxmaxs;// enclose the test object along entire move
+	float		*mins, *maxs;	// size of the moving object
+	vec3_t		mins2, maxs2;	// size when clipping against mosnters
+	float		*start, *end;
+	trace_t		trace;
+	edict_t		*passedict;
+	int			contentmask;
+} moveclip_t;
+
+
+extern int pm_trace_clip_ents;	/* pmove.c */
 /*
 =============
 SV_PointContents
@@ -450,7 +469,11 @@ int SV_PointContents (vec3_t p)
 		headnode = SV_HullForEntity (hit);
 		angles = hit->s.angles;
 		if (hit->solid != SOLID_BSP)
+		{
+			if (!pm_trace_clip_ents)
+				continue;
 			angles = vec3_origin;	// boxes don't rotate
+		}
 
 		c2 = CM_TransformedPointContents (p, headnode, hit->s.origin, hit->s.angles);
 
@@ -459,19 +482,6 @@ int SV_PointContents (vec3_t p)
 
 	return contents;
 }
-
-
-
-typedef struct
-{
-	vec3_t		boxmins, boxmaxs;// enclose the test object along entire move
-	float		*mins, *maxs;	// size of the moving object
-	vec3_t		mins2, maxs2;	// size when clipping against mosnters
-	float		*start, *end;
-	trace_t		trace;
-	edict_t		*passedict;
-	int			contentmask;
-} moveclip_t;
 
 
 
@@ -555,6 +565,10 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 			angles = vec3_origin;	// boxes don't rotate
 
 		if (touch->svflags & SVF_MONSTER)
+			trace = CM_TransformedBoxTrace (clip->start, clip->end,
+				clip->mins2, clip->maxs2, headnode, clip->contentmask,
+				touch->s.origin, angles);
+		else if (touch->svflags & 8)	// Kingpin: SVF_PROP also clips with the monster box
 			trace = CM_TransformedBoxTrace (clip->start, clip->end,
 				clip->mins2, clip->maxs2, headnode, clip->contentmask,
 				touch->s.origin, angles);

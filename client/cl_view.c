@@ -21,6 +21,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+/* Kingpin's view globals */
+cvar_t	*cl_rearviewmirror;
+dlight_t	lightflare_dl[64];
+lightpaint_t	r_lightpaints[32];
+int	num_lightflares;
+particle_t	r_weather_particles[6000];
+
 //=============
 //
 // development tools for weapons
@@ -48,6 +55,9 @@ entity_t	r_entities[MAX_ENTITIES];
 int			r_numparticles;
 particle_t	r_particles[MAX_PARTICLES];
 
+int			r_numlightpaints;			/* V_AddLightPaint's count (cap 32, r_lightpaints) */
+int			r_numweatherparticles;	/* V_AddParticle2's count (cap 6000, r_weather_particles) */
+
 lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];
 
 char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
@@ -65,6 +75,8 @@ void V_ClearScene (void)
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numparticles = 0;
+	r_numlightpaints = 0;
+	r_numweatherparticles = 0;
 }
 
 
@@ -88,7 +100,7 @@ V_AddParticle
 
 =====================
 */
-void V_AddParticle (vec3_t org, int color, float alpha)
+void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5)
 {
 	particle_t	*p;
 
@@ -98,6 +110,31 @@ void V_AddParticle (vec3_t org, int color, float alpha)
 	VectorCopy (org, p->origin);
 	p->color = color;
 	p->alpha = alpha;
+	p->kp_type = type;
+	p->kp_extra = param5;
+}
+
+/*
+=====================
+V_AddParticle2
+
+Kingpin: second (weather) particle list
+=====================
+*/
+extern particle_t	r_weather_particles[6000];	/* weather particle list */
+
+void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5)
+{
+	particle_t	*p;
+
+	if (r_numweatherparticles >= 6000)
+		return;
+	p = &r_weather_particles[r_numweatherparticles++];
+	VectorCopy (org, p->origin);
+	p->color = color;
+	p->alpha = alpha;
+	p->kp_type = type;
+	p->kp_extra = param5;
 }
 
 /*
@@ -106,6 +143,7 @@ V_AddLight
 
 =====================
 */
+/* declared in client.h (5 arguments in Kingpin) */
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b)
 {
 	dlight_t	*dl;
@@ -118,6 +156,31 @@ void V_AddLight (vec3_t org, float intensity, float r, float g, float b)
 	dl->color[0] = r;
 	dl->color[1] = g;
 	dl->color[2] = b;
+	dl->kp_ext[0] = 0;
+}
+
+/*
+=====================
+V_AddLightPaint
+
+Kingpin: lightpaint sources for ref_gl
+=====================
+*/
+extern lightpaint_t	r_lightpaints[32];	/* lightpaint list */
+
+void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6)
+{
+	lightpaint_t	*lp;
+
+	if (r_numlightpaints >= 32)
+		return;
+	lp = &r_lightpaints[r_numlightpaints++];
+	VectorCopy (org, lp->origin);
+	lp->kp_param[0] = p3;
+	lp->radius = radius;
+	lp->kp_param[1] = p4;
+	lp->kp_param[2] = p5;
+	lp->kp_param[3] = p6;
 }
 
 
@@ -178,29 +241,9 @@ V_TestEntities
 If cl_testentities is set, create 32 player models
 ================
 */
+/* Kingpin gutted V_TestEntities: it does nothing */
 void V_TestEntities (void)
 {
-	int			i, j;
-	float		f, r;
-	entity_t	*ent;
-
-	r_numentities = 32;
-	memset (r_entities, 0, sizeof(r_entities));
-
-	for (i=0 ; i<r_numentities ; i++)
-	{
-		ent = &r_entities[i];
-
-		r = 64 * ( (i%4) - 1.5 );
-		f = 64 * (i/4) + 128;
-
-		for (j=0 ; j<3 ; j++)
-			ent->origin[j] = cl.refdef.vieworg[j] + cl.v_forward[j]*f +
-			cl.v_right[j]*r;
-
-		ent->model = cl.baseclientinfo.model;
-		ent->skin = cl.baseclientinfo.skin;
-	}
 }
 
 /*
@@ -250,8 +293,10 @@ void CL_PrepRefresh (void)
 	char		mapname[32];
 	int			i;
 	char		name[MAX_QPATH];
-	float		rotate;
-	vec3_t		axis;
+	char		skin[32];
+	int			n, j;
+	vec3_t		fogval, fogval2;
+	float		density, density2;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
@@ -278,7 +323,7 @@ void CL_PrepRefresh (void)
 	CL_RegisterTEntModels ();
 
 	num_cl_weaponmodels = 1;
-	strcpy(cl_weaponmodels[0], "weapon.md2");
+	strcpy(cl_weaponmodels[0], "w_tommygun.mdx");
 
 	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
 	{
@@ -286,7 +331,8 @@ void CL_PrepRefresh (void)
 		name[37] = 0;	// never go beyond one line
 		if (name[0] != '*')
 			Com_Printf ("%s\r", name); 
-		SCR_UpdateScreen ();
+		if (developer->value)
+			SCR_UpdateScreen ();
 		Sys_SendKeyEvents ();	// pump message loop
 		if (name[0] == '#')
 		{
@@ -306,7 +352,7 @@ void CL_PrepRefresh (void)
 			else
 				cl.model_clip[i] = NULL;
 		}
-		if (name[0] != '*')
+		if (developer->value && name[0] != '*')
 			Com_Printf ("                                     \r");
 	}
 
@@ -330,15 +376,41 @@ void CL_PrepRefresh (void)
 		Com_Printf ("                                     \r");
 	}
 
-	CL_LoadClientinfo (&cl.baseclientinfo, "unnamed\\male/grunt");
+	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
+	{
+		if (!cl.configstrings[CS_MODELSKINS+i][0])
+			continue;
+		n = strlen (cl.configstrings[CS_MODELSKINS+i]);
+		if (!cl.model_draw[i])
+			cl.model_draw[i] = re.RegisterModel (cl.configstrings[CS_MODELS+i]);
+		for (j=0 ; j<n/3 ; j++)
+		{
+			strncpy (skin, &cl.configstrings[CS_MODELSKINS+i][j*3], 3);
+			skin[3] = 0;
+			re.RegisterModelSkin (cl.model_draw[i], skin);
+			strcat (skin, "p1");
+			re.RegisterModelSkin (cl.model_draw[i], skin);
+			skin[3] = 0;
+			strcat (skin, "p2");
+			re.RegisterModelSkin (cl.model_draw[i], skin);
+		}
+	}
+
+	CL_LoadClientinfo (&cl.baseclientinfo, "unnamed\\male_thug/001 001 001");
 
 	// set sky textures and speed
 	Com_Printf ("sky\r", i); 
 	SCR_UpdateScreen ();
-	rotate = atof (cl.configstrings[CS_SKYROTATE]);
-	sscanf (cl.configstrings[CS_SKYAXIS], "%f %f %f", 
-		&axis[0], &axis[1], &axis[2]);
-	re.SetSky (cl.configstrings[CS_SKY], rotate, axis);
+	re.SetSky (cl.configstrings[CS_SKY]);
+	Com_Printf ("                                     \r");
+
+	sscanf (cl.configstrings[CS_FOGVAL], "%f %f %f",
+		&fogval[0], &fogval[1], &fogval[2]);
+	density = atof (cl.configstrings[CS_DENSITY]);
+	sscanf (cl.configstrings[CS_FOGVAL2], "%f %f %f",
+		&fogval2[0], &fogval2[1], &fogval2[2]);
+	density2 = atof (cl.configstrings[CS_DENSITY2]);
+	re.SetEnvironmentMap (density, fogval, density2, fogval2);
 	Com_Printf ("                                     \r");
 
 	// the renderer can now free unneeded stuff
@@ -417,7 +489,7 @@ SCR_DrawCrosshair
 */
 void SCR_DrawCrosshair (void)
 {
-	if (!crosshair->value)
+	if (!crosshair->value || cl.frame.playerstate.stats[STAT_HIDE_HUD])
 		return;
 
 	if (crosshair->modified)
@@ -433,6 +505,31 @@ void SCR_DrawCrosshair (void)
 	, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic);
 }
 
+/* Kingpin light flares: 0x14-byte entries (lightflare_t: lightstyle byte, type byte, pos, size).
+   Byte 0 is used by V_RenderView as visibility state (bit 0 = occluded last frame, bit 1 = fixed size). */
+typedef struct
+{
+	byte	flags;
+	char	type;		// signed
+	vec3_t	pos;
+	float	size;
+} kp_lightflare_t;
+
+#define	FLARE_NORMAL	0
+#define	FLARE_SUN		1		// pos is actually the direction vector
+#define	FLARE_AMBER		2
+#define	FLARE_RED		3
+#define	FLARE_BLUE		4
+#define	FLARE_GREEN		5
+
+extern kp_lightflare_t	cl_lightflare_pool[];		/* cl_cin.c */
+extern dlight_t			lightflare_dl[64];	/* refdef flare_dlights */
+extern int				num_lightflares;
+extern cvar_t			*r_sfx_pause;			/* cl_main.c */
+extern cvar_t			*r_lightflares;			/* cl_main.c */
+static vec3_t			flare_mins = {-8, -8, -8};
+static vec3_t			flare_maxs = {8, 8, 8};
+
 /*
 ==================
 V_RenderView
@@ -442,6 +539,9 @@ V_RenderView
 void V_RenderView( float stereo_separation )
 {
 	extern int entitycmpfnc( const entity_t *, const entity_t * );
+	int			i;
+	kp_lightflare_t	*fl;
+	vec3_t p;
 
 	if (cls.state != ca_active)
 		return;
@@ -449,11 +549,255 @@ void V_RenderView( float stereo_separation )
 	if (!cl.refresh_prepped)
 		return;			// still loading
 
+	if (m_mainmenu_active)	// Kingpin: no refdef while the main menu covers the screen
+		return;			// still loading
+
 	if (cl_timedemo->value)
 	{
 		if (!cl.timedemo_start)
 			cl.timedemo_start = Sys_Milliseconds ();
 		cl.timedemo_frames++;
+	}
+
+	// Kingpin: light flares.  Visible ones become flare dlights (specular lighting in ref_gl) and
+	// get glare sprites through re.SFXSpritesNew.
+	num_lightflares = 0;
+
+	if (!r_sfx_pause->value && !cl_paused->value && r_lightflares->value)
+	{
+		for (i=0, fl=cl_lightflare_pool ; i < cl_num_lightflares ; i++, fl++)
+		{
+			vec3_t		dir, dir2, org, fwd;
+			float		dist, dot, alpha, size;
+			int			occluded;
+			int			spritetype;
+			trace_t		tr;
+
+			occluded = 0;
+
+			if (fl->type == FLARE_SUN)
+			{
+				// pos is the direction vector
+				VectorCopy (fl->pos, dir);
+				dist = 9999;
+				VectorMA (cl.refdef.vieworg, 9999, fl->pos, org);
+			}
+			else
+			{
+				VectorCopy (fl->pos, org);
+				VectorSubtract (org, cl.refdef.vieworg, dir);
+				dist = VectorNormalize (dir);
+				if (dist < 0.1)
+					dist = 0.1;
+				else if (dist > 2000)
+				{
+					fl->flags = 1;
+					continue;
+				}
+
+				// add a flare dlight for the renderer
+				if (num_lightflares < 64)
+				{
+					if (PF_inPVS (cl.refdef.vieworg, org))
+					{
+						VectorCopy (org, lightflare_dl[num_lightflares].origin);
+						lightflare_dl[num_lightflares].color[0] = 1;
+						lightflare_dl[num_lightflares].color[1] = 1;
+						lightflare_dl[num_lightflares].color[2] = 1;
+						lightflare_dl[num_lightflares].intensity = 64;
+						num_lightflares++;
+					}
+				}
+			}
+
+			AngleVectors (cl.refdef.viewangles, fwd, NULL, NULL);
+			dot = DotProduct (fwd, dir);	// the x87 DotProduct of game/q_shared.h
+
+			if (fl->type == FLARE_SUN)
+			{
+				if (dot < -0.2)
+					continue;
+			}
+			else
+			{
+				if (dot < 0.1)
+				{
+					fl->flags = 1;
+					continue;
+				}
+				if (!PF_inPVS (cl.refdef.vieworg, org))
+				{
+					fl->flags = 1;
+					continue;
+				}
+			}
+
+			VectorSubtract (org, cl.refdef.vieworg, dir2);
+			VectorNormalize (dir2);
+
+			if (fl->type == FLARE_SUN)
+			{
+				int		total = 0, hits = 0;
+				vec3_t	c, d, right, up, tmp;
+				vec3_t	fwd2;
+				float	len;
+				float	a, b;
+
+				// is the sun behind glass / sky?
+				tr = CL_PMTrace (cl.refdef.vieworg, flare_mins, flare_maxs, org);
+				while (tr.contents & 0x80)
+				{
+					VectorMA (tr.endpos, 12, dir2, tmp);
+					tr = CL_PMTrace (tmp, flare_mins, flare_maxs, org);
+				}
+
+				AngleVectors (cl.refdef.viewangles, fwd2, right, up);
+
+				if (tr.fraction < 1 && !(tr.surface->flags & SURF_SKY))
+				{
+					// partially covered: sample a grid across the sun
+					for (a = -8 ; a <= 8.0 ; a += 4.0)
+					{
+						for (b = -8 ; b <= 8.0 ; b += 4.0)
+						{
+							vec3_t	s, e;
+
+							VectorMA (cl.refdef.vieworg, a, right, s);
+							VectorMA (org, b, up, e);
+							tr = CL_PMTrace (s, vec3_origin, vec3_origin, e);
+							if (tr.fraction != 1 && (tr.surface->flags & SURF_SKY))
+								hits++;
+							total++;
+						}
+					}
+				}
+
+				alpha = ((0.7 - dot) - 0.5) + 1.0;
+				if (alpha > 1.0f)
+					alpha = 1.0;
+				if (total)
+					alpha = (float)hits / ((float)total * 1.0) * alpha;
+
+				size = (float)((((1.0 - dot) + 1.0) * 0.5) * fl->size) * 10;
+
+				VectorMA (cl.refdef.vieworg, 640, fl->pos, org);
+				VectorMA (cl.refdef.vieworg, 320, fwd2, c);
+				VectorSubtract (org, c, d);
+				len = VectorNormalize (d);
+
+				{
+					float	s1;
+					float	col[3];
+					float	al;
+
+					// the lens flare chain along the line from screen centre to the sun
+					VectorMA (c, len * 0.5, d, p);
+					col[0] = 0.3; col[1] = 1; col[2] = 0.6;
+					s1 = size * 0.2;
+					al = alpha * 0.3;
+					re.SFXSpritesNew (15, 12, p, col, 0, 0.01, al, al, 0, s1, s1, s1, s1);
+
+					VectorMA (c, len * 0.25, d, p);
+					s1 = size * 0.2;
+					col[0] = 0.6; col[1] = 0.8; col[2] = 1;
+					al = alpha * 0.2;
+					re.SFXSpritesNew (14, 12, p, col, 0, 0.01, al, al, 0, s1, s1, s1, s1);
+
+					VectorMA (c, len * -0.25, d, p);
+					col[0] = 0.8; col[1] = 1; col[2] = 0.5;
+					s1 = size * 0.4;
+					al = alpha * 0.1;
+					re.SFXSpritesNew (13, 12, p, col, 0, 0.01, al, al, 0, s1, s1, s1, s1);
+
+					VectorMA (c, len * -0.75, d, p);
+					col[0] = 1; col[1] = 1; col[2] = 1;
+					al = alpha + alpha;
+					re.SFXSpritesNew (11, 12, p, col, 0, 0.01, al, al, 0, size, size, size, size);
+				}
+
+				if (dot < 0.3)
+				{
+					float	t = (0.3 - dot) * 3.3333333333333335;
+
+					size = (t * t * alpha * 5.0 + 1.0) * size;
+				}
+			}
+			else
+			{
+				vec3_t	tmp;
+
+				// ordinary flare: hidden behind world / windows / solid entities?
+				tr = CL_PMTrace (cl.refdef.vieworg, vec3_origin, vec3_origin, org);
+				do
+				{
+					if (!(tr.contents & CONTENTS_ALPHA) && !(tr.contents & (CONTENTS_LADDER | CONTENTS_PLAYERCLIP)))
+						break;
+					VectorMA (tr.endpos, 6, dir2, tmp);
+					tr = CL_PMTrace (tmp, vec3_origin, vec3_origin, org);
+				} while (!(tr.contents & CONTENTS_SOLID));
+
+				if (tr.fraction < 1 || tr.startsolid)
+				{
+					occluded = 1;
+					if (fl->flags & 1)
+						continue;
+					fl->flags |= 1;
+				}
+				else
+					fl->flags &= 0xfe;
+
+				if (dist > 256.0)
+					alpha = 1;
+				else
+					alpha = dist * (1.0/256);
+				if (alpha > 0.0)
+					alpha = alpha * alpha;
+				if (alpha < 0)
+					alpha = 0;
+				else if (alpha > 0.8f)
+					alpha = 0.8f;
+
+				if (fl->flags & 2)
+					size = fl->size;
+				else
+				{
+					size = (((1.0 - dot) + 1.0) * 0.5) * fl->size;
+					if (dist > 64.0)
+						size = (dist * (1.0/384)) * size;
+				}
+			}
+
+			switch (fl->type)
+			{
+			case FLARE_NORMAL:
+			case FLARE_SUN:
+				spritetype = 10;
+				break;
+			case FLARE_AMBER:
+				spritetype = 0x11;
+				break;
+			case FLARE_RED:
+				spritetype = 0x12;
+				break;
+			case FLARE_BLUE:
+				spritetype = 0x14;
+				break;
+			case FLARE_GREEN:
+				spritetype = 0x13;
+				break;
+			}
+
+			if (occluded)
+			{
+				fl->flags |= 1;
+				re.SFXSpritesNew (spritetype, 12, org, vec3_origin, 0, 0.1, alpha, 0, 0, size, size, size, size);
+			}
+			else
+			{
+				fl->flags &= 0xfe;
+				re.SFXSpritesNew (spritetype, 12, org, vec3_origin, 0, 0.01, alpha, alpha, 0, size, size, size, size);
+			}
+		}
 	}
 
 	// an invalid frame will just use the exact previous refdef
@@ -486,10 +830,8 @@ void V_RenderView( float stereo_separation )
 		// offset vieworg appropriately if we're doing stereo separation
 		if ( stereo_separation != 0 )
 		{
-			vec3_t tmp;
-
-			VectorScale( cl.v_right, stereo_separation, tmp );
-			VectorAdd( cl.refdef.vieworg, tmp, cl.refdef.vieworg );
+			VectorScale( cl.v_right, stereo_separation, p );
+			VectorAdd( cl.refdef.vieworg, p, cl.refdef.vieworg );
 		}
 
 		// never let it sit exactly on a node line, because a water plane can
@@ -504,9 +846,8 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.width = scr_vrect.width;
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
-		cl.refdef.time = cl.time*0.001;
-
 		cl.refdef.areabits = cl.frame.areabits;
+		cl.refdef.time = cl.time*0.001;
 
 		if (!cl_add_entities->value)
 			r_numentities = 0;
@@ -519,15 +860,24 @@ void V_RenderView( float stereo_separation )
 			VectorClear (cl.refdef.blend);
 		}
 
+		cl.refdef.num_weather_particles = r_numweatherparticles;
+		cl.refdef.num_particles = r_numparticles;
+		cl.refdef.num_dlights = r_numdlights;
+		cl.refdef.num_flare_dlights = num_lightflares;
+		cl.refdef.num_lightpaints = r_numlightpaints;
 		cl.refdef.num_entities = r_numentities;
 		cl.refdef.entities = r_entities;
-		cl.refdef.num_particles = r_numparticles;
+		cl.refdef.weather_particles = r_weather_particles;
 		cl.refdef.particles = r_particles;
-		cl.refdef.num_dlights = r_numdlights;
 		cl.refdef.dlights = r_dlights;
 		cl.refdef.lightstyles = r_lightstyles;
 
+		cl.refdef.flare_dlights = lightflare_dl;
+		cl.refdef.lightpaints = r_lightpaints;
+
 		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
+		if (cl_paused->value)
+			cl.refdef.rdflags |= 4;	// paused-frame flag (Q2 RDF_IRGOGGLES value)
 
 		// sort entities for better cache locality
         qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
@@ -560,6 +910,14 @@ void V_Viewpos_f (void)
 		(int)cl.refdef.viewangles[YAW]);
 }
 
+void cam_pos_f (void)
+{
+	Com_Printf ("pos : (%i %i %i) : ang : (%i %i %i)\n", (int)cl.refdef.vieworg[0],
+		(int)cl.refdef.vieworg[1], (int)cl.refdef.vieworg[2],
+		(int)cl.refdef.viewangles[0], (int)cl.refdef.viewangles[1],
+		(int)cl.refdef.viewangles[2]);
+}
+
 /*
 =============
 V_Init
@@ -572,6 +930,7 @@ void V_Init (void)
 	Cmd_AddCommand ("gun_model", V_Gun_Model_f);
 
 	Cmd_AddCommand ("viewpos", V_Viewpos_f);
+	Cmd_AddCommand ("cam_pos", cam_pos_f);
 
 	crosshair = Cvar_Get ("crosshair", "0", CVAR_ARCHIVE);
 
@@ -581,4 +940,5 @@ void V_Init (void)
 	cl_testlights = Cvar_Get ("cl_testlights", "0", 0);
 
 	cl_stats = Cvar_Get ("cl_stats", "0", 0);
+	cl_rearviewmirror = Cvar_Get ("cl_rearviewmirror", "0", 0);
 }

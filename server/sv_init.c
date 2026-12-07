@@ -20,8 +20,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
+// As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
 server_static_t	svs;				// persistant server info
 server_t		sv;					// local server
+char	index_name[MAX_QPATH];		// 64 bytes (written by the *Index functions)
+
 
 /*
 ================
@@ -44,7 +47,7 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 		return 0;
 
 	if (i == max)
-		Com_Error (ERR_DROP, "*Index: overflow");
+		Com_Error (ERR_DROP, "*Index: overflow [%i]", start);
 
 	strncpy (sv.configstrings[start+i], name, sizeof(sv.configstrings[i]));
 
@@ -63,17 +66,64 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 
 int SV_ModelIndex (char *name)
 {
-	return SV_FindIndex (name, CS_MODELS, MAX_MODELS, true);
+	strcpy (index_name, name);
+	kp_strlwr (index_name);
+	return SV_FindIndex (index_name, CS_MODELS, MAX_MODELS, true);
 }
 
 int SV_SoundIndex (char *name)
 {
-	return SV_FindIndex (name, CS_SOUNDS, MAX_SOUNDS, true);
+	strcpy (index_name, name);
+	kp_strlwr (index_name);
+	return SV_FindIndex (index_name, CS_SOUNDS, MAX_SOUNDS, true);
 }
 
 int SV_ImageIndex (char *name)
 {
-	return SV_FindIndex (name, CS_IMAGES, MAX_IMAGES, true);
+	strcpy (index_name, name);
+	kp_strlwr (index_name);
+	return SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true);
+}
+
+int SV_SkinIndex (int modelindex, char *name)
+{
+	char	tmp[64];
+	int		len;
+
+	strcpy (index_name, name);
+	kp_strlwr (name);
+	len = strlen (name);
+	memset (tmp, 0, sizeof(tmp));
+	{
+	int		slen;
+	slen = strlen (sv.configstrings[CS_MODELSKINS+modelindex]);
+
+	{
+	int		i;
+	for (i=0 ; i<slen ; i+=len)
+	{
+		int		j;
+		for (j=0 ; j<len ; j++)
+			tmp[j] = sv.configstrings[CS_MODELSKINS+modelindex][i+j];
+		if (!strcmp (tmp, name))
+			return i;
+	}
+
+	strcat (sv.configstrings[CS_MODELSKINS+modelindex], name);
+
+	if (sv.state != ss_loading)
+	{	// send the update to everyone
+		SZ_Clear (&sv.multicast);
+		MSG_WriteChar (&sv.multicast, svc_configstring);
+		MSG_WriteShort (&sv.multicast, CS_MODELSKINS+modelindex);
+		MSG_WriteString (&sv.multicast, sv.configstrings[CS_MODELSKINS+modelindex]);
+		MSG_WriteByte (&sv.multicast, strlen (name));
+		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+	}
+
+	return i;
+	}
+	}
 }
 
 
@@ -141,18 +191,8 @@ void SV_CheckForSavegame (void)
 	if (!sv.loadgame)
 	{	// coming back to a level after being in a different
 		// level, so run it for ten seconds
-
-		// rlava2 was sending too many lightstyles, and overflowing the
-		// reliable data. temporarily changing the server state to loading
-		// prevents these from being passed down.
-		server_state_t		previousState;		// PGM
-
-		previousState = sv.state;				// PGM
-		sv.state = ss_loading;					// PGM
 		for (i=0 ; i<100 ; i++)
 			ge->RunFrame ();
-
-		sv.state = previousState;				// PGM
 	}
 }
 
@@ -168,8 +208,8 @@ clients along with it.
 */
 void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
 {
-	int			i;
 	unsigned	checksum;
+	int			airaccel;
 
 	if (attractloop)
 		Cvar_Set ("paused", "0");
@@ -193,20 +233,13 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// save name for levels that don't set message
 	strcpy (sv.configstrings[CS_NAME], server);
-	if (Cvar_VariableValue ("deathmatch"))
-	{
-		sprintf(sv.configstrings[CS_AIRACCEL], "%g", sv_airaccelerate->value);
-		pm_airaccelerate = sv_airaccelerate->value;
-	}
-	else
-	{
-		strcpy(sv.configstrings[CS_AIRACCEL], "0");
-		pm_airaccelerate = 0;
-	}
-
 	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
 
 	strcpy (sv.name, server);
+
+	// leave slots at start for clients only
+	{
+	int i;
 
 	// leave slots at start for clients only
 	for (i=0 ; i<maxclients->value ; i++)
@@ -235,6 +268,11 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_sprintf (sv.configstrings[CS_MAPCHECKSUM],sizeof(sv.configstrings[CS_MAPCHECKSUM]),
 		"%i", checksum);
 
+	airaccel = 121;
+
+	Com_sprintf (sv.configstrings[29], sizeof(sv.configstrings[29]),
+		"%i", airaccel);
+
 	//
 	// clear physics interaction links
 	//
@@ -245,6 +283,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 		Com_sprintf (sv.configstrings[CS_MODELS+1+i], sizeof(sv.configstrings[CS_MODELS+1+i]),
 			"*%i", i);
 		sv.models[i+1] = CM_InlineModel (sv.configstrings[CS_MODELS+1+i]);
+	}
 	}
 
 	//
@@ -288,9 +327,11 @@ A brand new game has been started
 */
 void SV_InitGame (void)
 {
-	int		i;
 	edict_t	*ent;
+	int		i;
+	cvar_t	*ip;
 	char	idmaster[32];
+	cvar_t	*port;
 
 	if (svs.initialized)
 	{
@@ -335,18 +376,14 @@ void SV_InitGame (void)
 	{
 		if (maxclients->value <= 1 || maxclients->value > 4)
 			Cvar_FullSet ("maxclients", "4", CVAR_SERVERINFO | CVAR_LATCH);
-#ifdef COPYPROTECT
 		if (!sv.attractloop && !dedicated->value)
 			Sys_CopyProtect ();
-#endif
 	}
 	else	// non-deathmatch, non-coop is one player
 	{
 		Cvar_FullSet ("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
-#ifdef COPYPROTECT
 		if (!sv.attractloop)
 			Sys_CopyProtect ();
-#endif
 	}
 
 	svs.spawncount = rand();
@@ -357,10 +394,22 @@ void SV_InitGame (void)
 	// init network stuff
 	NET_Config ( (maxclients->value > 1) );
 
+	if (maxclients->value > 1)
+	{
+		ip = Cvar_Get ("ip", "localhost", CVAR_NOSET);
+		port = Cvar_Get ("port", va("%i", 31510), CVAR_NOSET);
+		if (public_server->value)
+		{
+			if (SV_GameSpyInit ((int)port->value - 10, ip->string))
+			{
+
 	// heartbeats will always be sent to the id master
 	svs.last_heartbeat = -99999;		// send immediately
-	Com_sprintf(idmaster, sizeof(idmaster), "192.246.40.37:%i", PORT_MASTER);
+	Com_sprintf(idmaster, sizeof(idmaster), "master.gamespy.com:%i", PORT_MASTER);
 	NET_StringToAdr (idmaster, &master_adr[0]);
+			}
+		}
+	}
 
 	// init game
 	SV_InitGameProgs ();
@@ -415,10 +464,6 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	else
 		Cvar_Set ("nextserver", "");
 
-	//ZOID special hack for end game screen in coop mode
-	if (Cvar_VariableValue ("coop") && !Q_stricmp(level, "victory.pcx"))
-		Cvar_Set ("nextserver", "gamemap \"*base1\"");
-
 	// if there is a $, use the remainder as a spawnpoint
 	ch = strstr(level, "$");
 	if (ch)
@@ -447,6 +492,12 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 		SV_SpawnServer (level, spawnpoint, ss_demo, attractloop, loadgame);
 	}
 	else if (l > 4 && !strcmp (level+l-4, ".pcx") )
+	{
+		SCR_BeginLoadingPlaque ();			// for local system
+		SV_BroadcastCommand ("changing\n");
+		SV_SpawnServer (level, spawnpoint, ss_pic, attractloop, loadgame);
+	}
+	else if (l > 4 && !strcmp (level+l-4, ".tga") )
 	{
 		SCR_BeginLoadingPlaque ();			// for local system
 		SV_BroadcastCommand ("changing\n");

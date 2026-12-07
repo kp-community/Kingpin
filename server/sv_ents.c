@@ -122,20 +122,18 @@ SV_EmitPacketEntities
 Writes a delta update of an entity_state_t list to the message.
 =============
 */
-void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t *msg)
+// Kingpin passes client->client_version as a 4th argument (the caller, SV_WriteFrameToClient, supplies it).
+void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t *msg, int version)
 {
-	entity_state_t	*oldent, *newent;
-	int		oldindex, newindex;
-	int		oldnum, newnum;
+	entity_state_t	*oldent;
 	int		from_num_entities;
+	int		newindex;
+	int		newnum;
 	int		bits;
-
-#if 0
-	if (numprojs)
-		MSG_WriteByte (msg, svc_packetentities2);
-	else
-#endif
-		MSG_WriteByte (msg, svc_packetentities);
+	entity_state_t	*newent;
+	int		oldnum;
+	int		oldindex;
+	MSG_WriteByte (msg, svc_packetentities);
 
 	if (!from)
 		from_num_entities = 0;
@@ -163,12 +161,18 @@ void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t 
 		}
 
 		if (newnum == oldnum)
-		{	// delta update from old position
+		{
+			// Kingpin: closeorigin is set unless net_origin_offset is off or this is a periodic full update
+			int		closeorigin;
+			if (net_origin_offset->value != 0 && (sv.framenum + newnum) % 20 != 0)
+				closeorigin = 1;
+			else
+				closeorigin = 0;	// delta update from old position
 			// because the force parm is false, this will not result
 			// in any bytes being emited if the entity has not changed at all
 			// note that players are always 'newentities', this updates their oldorigin always
 			// and prevents warping
-			MSG_WriteDeltaEntity (oldent, newent, msg, false, newent->number <= maxclients->value);
+			MSG_WriteDeltaEntity (oldent, newent, msg, false, false, closeorigin, version);
 			oldindex++;
 			newindex++;
 			continue;
@@ -176,7 +180,7 @@ void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t 
 
 		if (newnum < oldnum)
 		{	// this is a new entity, send it from the baseline
-			MSG_WriteDeltaEntity (&sv.baselines[newnum], newent, msg, true, true);
+			MSG_WriteDeltaEntity (&sv.baselines[newnum], newent, msg, true, true, 0, version);
 			newindex++;
 			continue;
 		}
@@ -202,11 +206,6 @@ void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t 
 	}
 
 	MSG_WriteShort (msg, 0);	// end of packetentities
-
-#if 0
-	if (numprojs)
-		SV_EmitProjectileUpdate(msg);
-#endif
 }
 
 
@@ -219,191 +218,250 @@ SV_WritePlayerstateToClient
 */
 void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, sizebuf_t *msg)
 {
+	int				skinmask1;
+	int				j;
 	int				i;
-	int				pflags;
-	player_state_t	*ps, *ops;
-	player_state_t	dummy;
+	int				partmask;
+	int				b;
+	player_state_t	*ops5;
+	player_state_t	*ps7;
+	int				k0;
+	player_state_t	dummyn6;
+	int				pflags0;
 	int				statbits;
 
-	ps = &to->ps;
+	ps7 = &to->ps;
 	if (!from)
 	{
-		memset (&dummy, 0, sizeof(dummy));
-		ops = &dummy;
+		memset (&dummyn6, 0, sizeof(dummyn6));
+		ops5 = &dummyn6;
 	}
 	else
-		ops = &from->ps;
+		ops5 = &from->ps;
 
 	//
 	// determine what needs to be sent
 	//
-	pflags = 0;
+	pflags0 = 0;
 
-	if (ps->pmove.pm_type != ops->pmove.pm_type)
-		pflags |= PS_M_TYPE;
+	if (ps7->pmove.pm_type != ops5->pmove.pm_type)
+		pflags0 |= PS_M_TYPE;
 
-	if (ps->pmove.origin[0] != ops->pmove.origin[0]
-		|| ps->pmove.origin[1] != ops->pmove.origin[1]
-		|| ps->pmove.origin[2] != ops->pmove.origin[2] )
-		pflags |= PS_M_ORIGIN;
+	if (ps7->pmove.origin[0] != ops5->pmove.origin[0]
+		|| ps7->pmove.origin[1] != ops5->pmove.origin[1]
+		|| ps7->pmove.origin[2] != ops5->pmove.origin[2] )
+		pflags0 |= PS_M_ORIGIN;
 
-	if (ps->pmove.velocity[0] != ops->pmove.velocity[0]
-		|| ps->pmove.velocity[1] != ops->pmove.velocity[1]
-		|| ps->pmove.velocity[2] != ops->pmove.velocity[2] )
-		pflags |= PS_M_VELOCITY;
+	if (ps7->pmove.velocity[0] != ops5->pmove.velocity[0]
+		|| ps7->pmove.velocity[1] != ops5->pmove.velocity[1]
+		|| ps7->pmove.velocity[2] != ops5->pmove.velocity[2] )
+		pflags0 |= PS_M_VELOCITY;
 
-	if (ps->pmove.pm_time != ops->pmove.pm_time)
-		pflags |= PS_M_TIME;
+	if (ps7->pmove.pm_time != ops5->pmove.pm_time)
+		pflags0 |= PS_M_TIME;
 
-	if (ps->pmove.pm_flags != ops->pmove.pm_flags)
-		pflags |= PS_M_FLAGS;
+	if (ps7->pmove.pm_flags != ops5->pmove.pm_flags)
+		pflags0 |= PS_M_FLAGS;
 
-	if (ps->pmove.gravity != ops->pmove.gravity)
-		pflags |= PS_M_GRAVITY;
+	if (ps7->pmove.gravity != ops5->pmove.gravity)
+		pflags0 |= PS_M_GRAVITY;
 
-	if (ps->pmove.delta_angles[0] != ops->pmove.delta_angles[0]
-		|| ps->pmove.delta_angles[1] != ops->pmove.delta_angles[1]
-		|| ps->pmove.delta_angles[2] != ops->pmove.delta_angles[2] )
-		pflags |= PS_M_DELTA_ANGLES;
+	if (ps7->pmove.delta_angles[0] != ops5->pmove.delta_angles[0]
+		|| ps7->pmove.delta_angles[1] != ops5->pmove.delta_angles[1]
+		|| ps7->pmove.delta_angles[2] != ops5->pmove.delta_angles[2] )
+		pflags0 |= PS_M_DELTA_ANGLES;
 
 
-	if (ps->viewoffset[0] != ops->viewoffset[0]
-		|| ps->viewoffset[1] != ops->viewoffset[1]
-		|| ps->viewoffset[2] != ops->viewoffset[2] )
-		pflags |= PS_VIEWOFFSET;
+	if (ps7->viewoffset[0] != ops5->viewoffset[0]
+		|| ps7->viewoffset[1] != ops5->viewoffset[1]
+		|| ps7->viewoffset[2] != ops5->viewoffset[2] )
+		pflags0 |= PS_VIEWOFFSET;
 
-	if (ps->viewangles[0] != ops->viewangles[0]
-		|| ps->viewangles[1] != ops->viewangles[1]
-		|| ps->viewangles[2] != ops->viewangles[2] )
-		pflags |= PS_VIEWANGLES;
+	if (ps7->viewangles[0] != ops5->viewangles[0]
+		|| ps7->viewangles[1] != ops5->viewangles[1]
+		|| ps7->viewangles[2] != ops5->viewangles[2] )
+		pflags0 |= PS_VIEWANGLES;
 
-	if (ps->kick_angles[0] != ops->kick_angles[0]
-		|| ps->kick_angles[1] != ops->kick_angles[1]
-		|| ps->kick_angles[2] != ops->kick_angles[2] )
-		pflags |= PS_KICKANGLES;
+	if (ps7->kick_angles[0] != ops5->kick_angles[0]
+		|| ps7->kick_angles[1] != ops5->kick_angles[1]
+		|| ps7->kick_angles[2] != ops5->kick_angles[2] )
+		pflags0 |= PS_KICKANGLES;
 
-	if (ps->blend[0] != ops->blend[0]
-		|| ps->blend[1] != ops->blend[1]
-		|| ps->blend[2] != ops->blend[2]
-		|| ps->blend[3] != ops->blend[3] )
-		pflags |= PS_BLEND;
+	if (ps7->blend[0] != ops5->blend[0]
+		|| ps7->blend[1] != ops5->blend[1]
+		|| ps7->blend[2] != ops5->blend[2]
+		|| ps7->blend[3] != ops5->blend[3] )
+		pflags0 |= PS_BLEND;
 
-	if (ps->fov != ops->fov)
-		pflags |= PS_FOV;
+	if (ps7->fov != ops5->fov)
+		pflags0 |= PS_FOV;
 
-	if (ps->rdflags != ops->rdflags)
-		pflags |= PS_RDFLAGS;
+	if (ps7->rdflags != ops5->rdflags)
+		pflags0 |= PS_RDFLAGS;
 
-	if (ps->gunframe != ops->gunframe)
-		pflags |= PS_WEAPONFRAME;
+	if (ps7->gunframe != ops5->gunframe)
+		pflags0 |= PS_WEAPONFRAME;
 
-	pflags |= PS_WEAPONINDEX;
+	// Kingpin: the gun index and the weapon model parts are sent with every player state
+	pflags0 |= PS_WEAPONINDEX;
 
 	//
 	// write it
 	//
 	MSG_WriteByte (msg, svc_playerinfo);
-	MSG_WriteShort (msg, pflags);
+	MSG_WriteShort (msg, pflags0);
 
 	//
 	// write the pmove_state_t
 	//
-	if (pflags & PS_M_TYPE)
-		MSG_WriteByte (msg, ps->pmove.pm_type);
+	if (pflags0 & PS_M_TYPE)
+		MSG_WriteByte (msg, ps7->pmove.pm_type);
 
-	if (pflags & PS_M_ORIGIN)
+	if (pflags0 & PS_M_ORIGIN)
 	{
-		MSG_WriteShort (msg, ps->pmove.origin[0]);
-		MSG_WriteShort (msg, ps->pmove.origin[1]);
-		MSG_WriteShort (msg, ps->pmove.origin[2]);
+		MSG_WriteShort (msg, ps7->pmove.origin[0]);
+		MSG_WriteShort (msg, ps7->pmove.origin[1]);
+		MSG_WriteShort (msg, ps7->pmove.origin[2]);
 	}
 
-	if (pflags & PS_M_VELOCITY)
+	if (pflags0 & PS_M_VELOCITY)
 	{
-		MSG_WriteShort (msg, ps->pmove.velocity[0]);
-		MSG_WriteShort (msg, ps->pmove.velocity[1]);
-		MSG_WriteShort (msg, ps->pmove.velocity[2]);
+		MSG_WriteShort (msg, ps7->pmove.velocity[0]);
+		MSG_WriteShort (msg, ps7->pmove.velocity[1]);
+		MSG_WriteShort (msg, ps7->pmove.velocity[2]);
 	}
 
-	if (pflags & PS_M_TIME)
-		MSG_WriteByte (msg, ps->pmove.pm_time);
+	if (pflags0 & PS_M_TIME)
+		MSG_WriteByte (msg, ps7->pmove.pm_time);
 
-	if (pflags & PS_M_FLAGS)
-		MSG_WriteByte (msg, ps->pmove.pm_flags);
+	if (pflags0 & PS_M_FLAGS)
+		MSG_WriteByte (msg, ps7->pmove.pm_flags);
 
-	if (pflags & PS_M_GRAVITY)
-		MSG_WriteShort (msg, ps->pmove.gravity);
+	if (pflags0 & PS_M_GRAVITY)
+		MSG_WriteShort (msg, ps7->pmove.gravity);
 
-	if (pflags & PS_M_DELTA_ANGLES)
+	if (pflags0 & PS_M_DELTA_ANGLES)
 	{
-		MSG_WriteShort (msg, ps->pmove.delta_angles[0]);
-		MSG_WriteShort (msg, ps->pmove.delta_angles[1]);
-		MSG_WriteShort (msg, ps->pmove.delta_angles[2]);
+		MSG_WriteShort (msg, ps7->pmove.delta_angles[0]);
+		MSG_WriteShort (msg, ps7->pmove.delta_angles[1]);
+		MSG_WriteShort (msg, ps7->pmove.delta_angles[2]);
 	}
 
 	//
 	// write the rest of the player_state_t
 	//
-	if (pflags & PS_VIEWOFFSET)
+	if (pflags0 & PS_VIEWOFFSET)
 	{
-		MSG_WriteChar (msg, ps->viewoffset[0]*4);
-		MSG_WriteChar (msg, ps->viewoffset[1]*4);
-		MSG_WriteChar (msg, ps->viewoffset[2]*4);
+		MSG_WriteChar (msg, ps7->viewoffset[0]*4);
+		MSG_WriteChar (msg, ps7->viewoffset[1]*4);
+		MSG_WriteAngle16 (msg, ps7->viewoffset[2]);	// Kingpin: the third component is a 16 bit angle
 	}
 
-	if (pflags & PS_VIEWANGLES)
+	if (pflags0 & PS_VIEWANGLES)
 	{
-		MSG_WriteAngle16 (msg, ps->viewangles[0]);
-		MSG_WriteAngle16 (msg, ps->viewangles[1]);
-		MSG_WriteAngle16 (msg, ps->viewangles[2]);
+		MSG_WriteAngle16 (msg, ps7->viewangles[0]);
+		MSG_WriteAngle16 (msg, ps7->viewangles[1]);
+		MSG_WriteAngle16 (msg, ps7->viewangles[2]);
 	}
 
-	if (pflags & PS_KICKANGLES)
+	if (pflags0 & PS_KICKANGLES)
 	{
-		MSG_WriteChar (msg, ps->kick_angles[0]*4);
-		MSG_WriteChar (msg, ps->kick_angles[1]*4);
-		MSG_WriteChar (msg, ps->kick_angles[2]*4);
+		MSG_WriteChar (msg, ps7->kick_angles[0]*4);
+		MSG_WriteChar (msg, ps7->kick_angles[1]*4);
+		MSG_WriteChar (msg, ps7->kick_angles[2]*4);
 	}
 
-	if (pflags & PS_WEAPONINDEX)
+	if (pflags0 & PS_WEAPONINDEX)
 	{
-		MSG_WriteByte (msg, ps->gunindex);
+		MSG_WriteByte (msg, ps7->gunindex);
+
+		// the weapon model parts: a mask of the parts that changed, then per part what changed
+		partmask = 0;
+		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+		{
+			if (memcmp (&ps7->model_parts[i], &ops5->model_parts[i], sizeof(model_part_t)))
+				partmask |= 1<<i;
+		}
+		MSG_WriteByte (msg, partmask);
+
+		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+		{
+			if (!(partmask & (1<<i))) continue;
+			b = 0;
+			if (ps7->model_parts[i].modelindex != ops5->model_parts[i].modelindex)
+				b |= 1;
+				if (ps7->model_parts[i].invisible_objects != ops5->model_parts[i].invisible_objects)
+					b |= 2;
+				if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
+					b |= 4;
+				MSG_WriteByte (msg, b);
+
+				if (b & 1)
+					MSG_WriteByte (msg, ps7->model_parts[i].modelindex);
+				if (b & 2)
+					MSG_WriteByte (msg, ps7->model_parts[i].invisible_objects);
+				if (b & 4)
+				{
+					skinmask1 = 0;
+					for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+					{
+						if (ps7->model_parts[i].skinnum[j] != ops5->model_parts[i].skinnum[j])
+							skinmask1 |= 1<<j;
+					}
+					MSG_WriteByte (msg, skinmask1);
+					for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+					{
+						if (skinmask1 & (1<<j))
+							MSG_WriteByte (msg, ps7->model_parts[i].skinnum[j]);
+					}
+				}
+		}
 	}
 
-	if (pflags & PS_WEAPONFRAME)
+	if (pflags0 & PS_WEAPONFRAME)
 	{
-		MSG_WriteByte (msg, ps->gunframe);
-		MSG_WriteChar (msg, ps->gunoffset[0]*4);
-		MSG_WriteChar (msg, ps->gunoffset[1]*4);
-		MSG_WriteChar (msg, ps->gunoffset[2]*4);
-		MSG_WriteChar (msg, ps->gunangles[0]*4);
-		MSG_WriteChar (msg, ps->gunangles[1]*4);
-		MSG_WriteChar (msg, ps->gunangles[2]*4);
+		MSG_WriteByte (msg, ps7->gunframe);
+		MSG_WriteChar (msg, ps7->gunoffset[0]*4);
+		MSG_WriteChar (msg, ps7->gunoffset[1]*4);
+		MSG_WriteChar (msg, ps7->gunoffset[2]*4);
+		MSG_WriteChar (msg, ps7->gunangles[0]*4);
+		MSG_WriteChar (msg, ps7->gunangles[1]*4);
+		MSG_WriteChar (msg, ps7->gunangles[2]*4);
 	}
 
-	if (pflags & PS_BLEND)
+	if (pflags0 & PS_BLEND)
 	{
-		MSG_WriteByte (msg, ps->blend[0]*255);
-		MSG_WriteByte (msg, ps->blend[1]*255);
-		MSG_WriteByte (msg, ps->blend[2]*255);
-		MSG_WriteByte (msg, ps->blend[3]*255);
+		MSG_WriteByte (msg, ps7->blend[0]*255);
+		MSG_WriteByte (msg, ps7->blend[1]*255);
+		MSG_WriteByte (msg, ps7->blend[2]*255);
+		MSG_WriteByte (msg, ps7->blend[3]*255);
 	}
-	if (pflags & PS_FOV)
-		MSG_WriteByte (msg, ps->fov);
-	if (pflags & PS_RDFLAGS)
-		MSG_WriteByte (msg, ps->rdflags);
+	if (pflags0 & PS_FOV)
+		MSG_WriteByte (msg, ps7->fov);
+	if (pflags0 & PS_RDFLAGS)
+		MSG_WriteByte (msg, ps7->rdflags);
 
 	// send stats
 	statbits = 0;
-	for (i=0 ; i<MAX_STATS ; i++)
-		if (ps->stats[i] != ops->stats[i])
-			statbits |= 1<<i;
+	for (k0=0 ; k0<MAX_STATS ; k0++)
+		if (ps7->stats[k0] != ops5->stats[k0])
+			statbits |= 1<<k0;
 	MSG_WriteLong (msg, statbits);
-	for (i=0 ; i<MAX_STATS ; i++)
-		if (statbits & (1<<i) )
-			MSG_WriteShort (msg, ps->stats[i]);
+	for (k0=0 ; k0<MAX_STATS ; k0++)
+		if (statbits & (1<<k0) )
+			MSG_WriteShort (msg, ps7->stats[k0]);
 }
 
+
+/*
+=============================================================================
+
+Build a client frame structure
+
+=============================================================================
+*/
+
+byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
 
 /*
 ==================
@@ -450,19 +508,8 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
 
 	// delta encode the entities
-	SV_EmitPacketEntities (oldframe, frame, msg);
-}
-
-
-/*
-=============================================================================
-
-Build a client frame structure
-
-=============================================================================
-*/
-
-byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
+	SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
+}	// 32767 is MAX_MAP_LEAFS
 
 /*
 ============
@@ -580,7 +627,7 @@ void SV_BuildClientFrame (client_t *client)
 			continue;
 
 		// ignore ents without visible models unless they have an effect
-		if (!ent->s.modelindex && !ent->s.effects && !ent->s.sound
+		if (!ent->s.num_parts && !ent->s.modelindex && !ent->s.effects && !ent->s.sound
 			&& !ent->s.event)
 			continue;
 
@@ -632,7 +679,7 @@ void SV_BuildClientFrame (client_t *client)
 						continue;		// not visible
 				}
 
-				if (!ent->s.modelindex)
+				if (!ent->s.modelindex && !ent->s.num_parts)
 				{	// don't send sounds if they will be attenuated away
 					vec3_t	delta;
 					float	len;
@@ -705,9 +752,9 @@ void SV_RecordDemoMessage (void)
 		// ignore ents without visible models unless they have an effect
 		if (ent->inuse &&
 			ent->s.number && 
-			(ent->s.modelindex || ent->s.effects || ent->s.sound || ent->s.event) && 
+			(ent->client || ent->s.num_parts || ent->s.modelindex || ent->s.effects || ent->s.sound || ent->s.event) && 
 			!(ent->svflags & SVF_NOCLIENT))
-			MSG_WriteDeltaEntity (&nostate, &ent->s, &buf, false, true);
+			MSG_WriteDeltaEntity (&nostate, &ent->s, &buf, false, true, 0, 100);
 
 		e++;
 		ent = EDICT_NUM(e);

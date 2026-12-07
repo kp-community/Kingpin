@@ -121,6 +121,8 @@ qboolean	NET_CompareAdr (netadr_t a, netadr_t b)
 			return true;
 		return false;
 	}
+
+	return false;
 }
 
 /*
@@ -151,6 +153,8 @@ qboolean	NET_CompareBaseAdr (netadr_t a, netadr_t b)
 			return true;
 		return false;
 	}
+
+	return false;
 }
 
 char	*NET_AdrToString (netadr_t a)
@@ -662,7 +666,7 @@ void NET_OpenIPX (void)
 				port = PORT_ANY;
 		}
 		ipx_sockets[NS_CLIENT] = NET_IPXSocket (port);
-		if (!ipx_sockets[NS_CLIENT])
+		if (ipx_sockets[NS_CLIENT] == 0)
 			ipx_sockets[NS_CLIENT] = NET_IPXSocket (PORT_ANY);
 	}
 }
@@ -710,37 +714,28 @@ void	NET_Config (qboolean multiplayer)
 	}
 }
 
+//===================================================================
+
+
+// sleeps msec or until net socket is ready
+static WSADATA		winsockdata;
+
 // sleeps msec or until net socket is ready
 void NET_Sleep(int msec)
 {
     struct timeval timeout;
 	fd_set	fdset;
 	extern cvar_t *dedicated;
-	int i;
 
-	if (!dedicated || !dedicated->value)
+	if (!ip_sockets[NS_SERVER] || (dedicated && !dedicated->value))
 		return; // we're not a server, just run full speed
 
 	FD_ZERO(&fdset);
-	i = 0;
-	if (ip_sockets[NS_SERVER]) {
-		FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
-		i = ip_sockets[NS_SERVER];
-	}
-	if (ipx_sockets[NS_SERVER]) {
-		FD_SET(ipx_sockets[NS_SERVER], &fdset); // network socket
-		if (ipx_sockets[NS_SERVER] > i)
-			i = ipx_sockets[NS_SERVER];
-	}
+	FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
 	timeout.tv_sec = msec/1000;
 	timeout.tv_usec = (msec%1000)*1000;
-	select(i+1, &fdset, NULL, NULL, &timeout);
+	select(ip_sockets[NS_SERVER]+1, &fdset, NULL, NULL, &timeout);
 }
-
-//===================================================================
-
-
-static WSADATA		winsockdata;
 
 /*
 ====================

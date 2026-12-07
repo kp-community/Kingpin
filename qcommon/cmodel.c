@@ -69,10 +69,10 @@ int			numtexinfo;
 mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];
 
 int			numplanes;
-cplane_t	map_planes[MAX_MAP_PLANES+6];		// extra for box hull
+cplane_t	map_planes[MAX_MAP_PLANES+12];		// extra for box hull (CM_InitBoxHull needs 12 planes)
 
 int			numnodes;
-cnode_t		map_nodes[MAX_MAP_NODES+6];		// extra for box hull
+cnode_t		map_nodes[MAX_MAP_NODES+12];		// extra for box hull
 
 int			numleafs = 1;	// allow leaf funcs to be called without a map
 cleaf_t		map_leafs[MAX_MAP_LEAFS];
@@ -662,13 +662,6 @@ int		CM_NumInlineModels (void)
 char	*CM_EntityString (void)
 {
 	return map_entitystring;
-}
-
-int		CM_LeafContents (int leafnum)
-{
-	if (leafnum < 0 || leafnum >= numleafs)
-		Com_Error (ERR_DROP, "CM_LeafContents: bad number");
-	return map_leafs[leafnum].contents;
 }
 
 int		CM_LeafCluster (int leafnum)

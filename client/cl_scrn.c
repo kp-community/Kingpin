@@ -34,6 +34,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+static int	leader_anim_oldframe;
+static int	leader_anim_frame;
+int	leader_anim_time = 0;
+int	scr_stoprender = 0;
+int	leader_anim_first = 0;
+cvar_t	*scr_hud;
+
 float		scr_con_current;	// aproaches scr_conlines at scr_conspeed
 float		scr_conlines;		// 0.0 to 1.0 lines of console to display
 
@@ -121,6 +128,12 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
+static int scr_lastframe;	/* unused */
+static int scr_plaque;	/* unused */
+static int scr_pause_alpha;	/* unused */
+static int scr_cursor_cur;	/* unused */
+static int scr_oldframe;	/* unused */
+static int scr_lastframe_alpha;	/* unused */
 static	int			current;
 static	graphsamp_t	values[1024];
 
@@ -370,32 +383,13 @@ Set a specific sky and rotation speed
 */
 void SCR_Sky_f (void)
 {
-	float	rotate;
-	vec3_t	axis;
-
 	if (Cmd_Argc() < 2)
 	{
-		Com_Printf ("Usage: sky <basename> <rotate> <axis x y z>\n");
+		Com_Printf ("Usage: sky <basename>\n");
 		return;
 	}
-	if (Cmd_Argc() > 2)
-		rotate = atof(Cmd_Argv(2));
-	else
-		rotate = 0;
-	if (Cmd_Argc() == 6)
-	{
-		axis[0] = atof(Cmd_Argv(3));
-		axis[1] = atof(Cmd_Argv(4));
-		axis[2] = atof(Cmd_Argv(5));
-	}
-	else
-	{
-		axis[0] = 0;
-		axis[1] = 0;
-		axis[2] = 1;
-	}
 
-	re.SetSky (Cmd_Argv(1), rotate, axis);
+	re.SetSky (Cmd_Argv(1));
 }
 
 //============================================================================
@@ -420,6 +414,7 @@ void SCR_Init (void)
 	scr_graphscale = Cvar_Get ("graphscale", "1", 0);
 	scr_graphshift = Cvar_Get ("graphshift", "0", 0);
 	scr_drawall = Cvar_Get ("scr_drawall", "0", 0);
+	scr_hud = Cvar_Get ("scr_hud", "2", 0);
 
 //
 // register our commands
@@ -445,7 +440,7 @@ void SCR_DrawNet (void)
 		< CMD_BACKUP-1)
 		return;
 
-	re.DrawPic (scr_vrect.x+64, scr_vrect.y, "net");
+	re.DrawPic (scr_vrect.x+64, scr_vrect.y, "/pics/net.tga");
 }
 
 /*
@@ -463,8 +458,8 @@ void SCR_DrawPause (void)
 	if (!cl_paused->value)
 		return;
 
-	re.DrawGetPicSize (&w, &h, "pause");
-	re.DrawPic ((viddef.width-w)/2, viddef.height/2 + 8, "pause");
+	re.DrawGetPicSize (&w, &h, "/pics/pause.tga");
+	re.DrawPic ((viddef.width-w)/2, viddef.height/2 + 8, "/pics/pause.tga");
 }
 
 /*
@@ -480,8 +475,9 @@ void SCR_DrawLoading (void)
 		return;
 
 	scr_draw_loading = false;
-	re.DrawGetPicSize (&w, &h, "loading");
-	re.DrawPic ((viddef.width-w)/2, (viddef.height-h)/2, "loading");
+	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/conback.tga");
+	re.DrawGetPicSize (&w, &h, "/pics/processing.tga");
+	re.DrawPic ((viddef.width-w)/2, (viddef.height-h)/2, "/pics/processing.tga");
 }
 
 //=============================================================================
@@ -587,6 +583,7 @@ SCR_EndLoadingPlaque
 void SCR_EndLoadingPlaque (void)
 {
 	cls.disable_screen = 0;
+	scr_stoprender = 0;
 	Con_ClearNotify ();
 }
 
@@ -744,28 +741,28 @@ void SCR_TileClear (void)
 	{	// clear above view screen
 		i = clear.y2 < top-1 ? clear.y2 : top-1;
 		re.DrawTileClear (clear.x1 , clear.y1,
-			clear.x2 - clear.x1 + 1, i - clear.y1+1, "backtile");
+			clear.x2 - clear.x1 + 1, i - clear.y1+1, "/pics/backtile.tga");
 		clear.y1 = top;
 	}
 	if (clear.y2 > bottom)
 	{	// clear below view screen
 		i = clear.y1 > bottom+1 ? clear.y1 : bottom+1;
 		re.DrawTileClear (clear.x1, i,
-			clear.x2-clear.x1+1, clear.y2-i+1, "backtile");
+			clear.x2-clear.x1+1, clear.y2-i+1, "/pics/backtile.tga");
 		clear.y2 = bottom;
 	}
 	if (clear.x1 < left)
 	{	// clear left of view screen
 		i = clear.x2 < left-1 ? clear.x2 : left-1;
 		re.DrawTileClear (clear.x1, clear.y1,
-			i-clear.x1+1, clear.y2 - clear.y1 + 1, "backtile");
+			i-clear.x1+1, clear.y2 - clear.y1 + 1, "/pics/backtile.tga");
 		clear.x1 = left;
 	}
 	if (clear.x2 > right)
 	{	// clear left of view screen
 		i = clear.x1 > right+1 ? clear.x1 : right+1;
 		re.DrawTileClear (i, clear.y1,
-			clear.x2-i+1, clear.y2 - clear.y1 + 1, "backtile");
+			clear.x2-i+1, clear.y2 - clear.y1 + 1, "/pics/backtile.tga");
 		clear.x2 = right;
 	}
 
@@ -776,55 +773,22 @@ void SCR_TileClear (void)
 
 
 #define STAT_MINUS		10	// num frame for '-' stats digit
-char		*sb_nums[2][11] = 
+/* Five rows, the last one all NULL; the row stride (11 pointers) is what the code reads. */
+char		*sb_nums[5][11] = 
 {
-	{"num_0", "num_1", "num_2", "num_3", "num_4", "num_5",
-	"num_6", "num_7", "num_8", "num_9", "num_minus"},
-	{"anum_0", "anum_1", "anum_2", "anum_3", "anum_4", "anum_5",
-	"anum_6", "anum_7", "anum_8", "anum_9", "anum_minus"}
+	{"/pics/hud_0.tga", "/pics/hud_1.tga", "/pics/hud_2.tga", "/pics/hud_3.tga", "/pics/hud_4.tga", "/pics/hud_5.tga", "/pics/hud_6.tga", "/pics/hud_7.tga", "/pics/hud_8.tga", "/pics/hud_9.tga", "/pics/hud_-.tga"},
+	{"/pics/ghud_0.tga", "/pics/ghud_1.tga", "/pics/ghud_2.tga", "/pics/ghud_3.tga", "/pics/ghud_4.tga", "/pics/ghud_5.tga", "/pics/ghud_6.tga", "/pics/ghud_7.tga", "/pics/ghud_8.tga", "/pics/ghud_9.tga", "/pics/ghud_-.tga"},
+	{"/pics/rhud_0.tga", "/pics/rhud_1.tga", "/pics/rhud_2.tga", "/pics/rhud_3.tga", "/pics/rhud_4.tga", "/pics/rhud_5.tga", "/pics/rhud_6.tga", "/pics/rhud_7.tga", "/pics/rhud_8.tga", "/pics/rhud_9.tga", "/pics/rhud_-.tga"},
+	{"/pics/rrhud_0.tga", "/pics/rrhud_1.tga", "/pics/rrhud_2.tga", "/pics/rrhud_3.tga", "/pics/rrhud_4.tga", "/pics/rrhud_5.tga", "/pics/rrhud_6.tga", "/pics/rrhud_7.tga", "/pics/rrhud_8.tga", "/pics/rrhud_9.tga", "/pics/rrhud_-.tga"}
 };
+int		leader_anim_last = 31;
+int		leader_anim_seqs[8] = {0, 31, 37, 46, 47, 62, 63, 77};
 
 #define	ICON_WIDTH	24
 #define	ICON_HEIGHT	24
 #define	CHAR_WIDTH	16
 #define	ICON_SPACE	8
 
-
-
-/*
-================
-SizeHUDString
-
-Allow embedded \n in the string
-================
-*/
-void SizeHUDString (char *string, int *w, int *h)
-{
-	int		lines, width, current;
-
-	lines = 1;
-	width = 0;
-
-	current = 0;
-	while (*string)
-	{
-		if (*string == '\n')
-		{
-			lines++;
-			current = 0;
-		}
-		else
-		{
-			current++;
-			if (current > width)
-				width = current;
-		}
-		string++;
-	}
-
-	*w = width * 8;
-	*h = lines * 8;
-}
 
 void DrawHUDString (char *string, int x, int y, int centerwidth, int xor)
 {
@@ -862,14 +826,47 @@ void DrawHUDString (char *string, int x, int y, int centerwidth, int xor)
 }
 
 
+/* draws a multi-line string, optionally centred in width, each character xor-ed with color (called by SCR_ExecuteLayoutString) */
+void SCR_DrawStringLines (char *s, int x, int y, int width, int color)
+{
+	int		margin;
+	int		n, i;
+	char	line[1024];
+
+	margin = x;
+	while (*s)
+	{
+		n = 0;
+		while (*s && *s != '\n')
+			line[n++] = *s++;
+		line[n] = 0;
+		if (width)
+			x = margin + (width - n*8) / 2;
+		else
+			x = margin;
+		for (i=0 ; i<n ; i++)
+		{
+			re.DrawCharNote (x, y, line[i] ^ color);
+			x += 8;
+		}
+		if (*s)
+		{
+			s++;
+			y += 12;
+		}
+	}
+}
+
+
 /*
 ==============
 SCR_DrawField
 ==============
 */
-void SCR_DrawField (int x, int y, int color, int width, int value)
+void SCR_DrawField (int x, int y, int color, int width, int value, int *offsets)
 {
 	char	num[16], *ptr;
+	int		i;
 	int		l;
 	int		frame;
 
@@ -880,14 +877,63 @@ void SCR_DrawField (int x, int y, int color, int width, int value)
 	if (width > 5)
 		width = 5;
 
-	SCR_AddDirtyPoint (x, y);
-	SCR_AddDirtyPoint (x+width*CHAR_WIDTH+2, y+23);
+	if (offsets)
+	{
+		SCR_AddDirtyPoint (x-10, y-10);
+		SCR_AddDirtyPoint (x+width*CHAR_WIDTH+12, y+33);
+	}
+	else
+	{
+		SCR_AddDirtyPoint (x, y);
+		SCR_AddDirtyPoint (x+width*CHAR_WIDTH+2, y+23);
+	}
 
 	Com_sprintf (num, sizeof(num), "%i", value);
 	l = strlen(num);
 	if (l > width)
 		l = width;
 	x += 2 + CHAR_WIDTH*(width - l);
+
+	ptr = num;
+	i = 0;
+	while (*ptr && l)
+	{
+		if (*ptr == '-')
+			frame = STAT_MINUS;
+		else
+			frame = *ptr -'0';
+
+		// per-digit offsets come in x,y pairs
+		if (offsets)
+			re.DrawPicAlpha (x+offsets[i*2],offsets[i*2+1]+y,sb_nums[color][frame],0.75);
+		else
+			re.DrawPicAlpha (x,y,sb_nums[color][frame],0.75);
+		x += CHAR_WIDTH;
+		ptr++;
+		l--;
+		i++;
+	}
+}
+
+/* SCR_DrawFieldScaled -- SCR_DrawField with a float scale and DrawStretchPicAlpha */
+void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float scale)
+{
+	char	num[16], *ptr;
+	int		l;
+	int		frame;
+	int		w, h;
+
+	if (width < 1)
+		return;
+
+	if (width > 5)
+		width = 5;
+
+	Com_sprintf (num, sizeof(num), "%i", value);
+	l = strlen(num);
+	if (l > width)
+		l = width;
+	x += (int)((2 + 16*(width - l)) * scale);
 
 	ptr = num;
 	while (*ptr && l)
@@ -897,8 +943,9 @@ void SCR_DrawField (int x, int y, int color, int width, int value)
 		else
 			frame = *ptr -'0';
 
-		re.DrawPic (x,y,sb_nums[color][frame]);
-		x += CHAR_WIDTH;
+		re.DrawGetPicSize (&w, &h, sb_nums[color][frame]);
+		re.DrawStretchPicAlpha (x, y, (int)(w*scale), (int)(h*scale), sb_nums[color][frame], 0.75);
+		x += (int)(scale*16);
 		ptr++;
 		l--;
 	}
@@ -932,20 +979,278 @@ void SCR_TouchPics (void)
 	}
 }
 
+/* local declaration: SCR_DrawClientModel (below) draws the model of a client into a rectangle;
+   called by the "leader" layout command with (0, 0, clientinfo, width*2/3, height) */
+void SCR_DrawClientModel (int x, int y, clientinfo_t *ci, int w, int h);
+
+/* one of the three armor bars of "hnum": a base overlay (0x400 flag = heavy, else light), then a colour by amount
+   (blinks when low); returns the amount with the heavy flag removed */
+static __inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv, char *green, char *yellow, char *red, char *red2, float flagalpha)
+{
+	if (value > 0x400)
+	{
+		re.DrawPicAlpha (x, y, hv, flagalpha);
+		value -= 0x400;
+	}
+	else if (value)
+		re.DrawPicAlpha (x, y, lt, flagalpha);
+	if (value >= 0x4b)
+		re.DrawPicAlpha (x, y, green, 1.0f);
+	else if (value >= 0x32)
+		re.DrawPicAlpha (x, y, yellow, 1.0f);
+	else if (value >= 0x19)
+		re.DrawPicAlpha (x, y, red, 1.0f);
+	else if (value)
+	{
+		if ((cl.time / 0xff) & 1)
+			re.DrawPicAlpha (x, y, red2, 1.0f);
+		else
+			re.DrawPicAlpha (x, y, red, 1.0f);
+	}
+	return value;
+}
+
+
+/*
+================
+SCR_DrawLayout
+
+================
+*/
+#define	STAT_LAYOUTS		13
+
+//=======================================================
+
+/* draws a rotating model into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
+void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
+{
+	refdef_t	refdef;
+	entity_t	ent;
+	vec3_t		forward;
+
+	memset (&refdef, 0, sizeof(refdef));
+	refdef.x = x;
+	refdef.y = y;
+	refdef.width = width;
+	refdef.height = height;
+	refdef.fov_x = 40;
+	refdef.fov_y = CalcFov (refdef.fov_x, (float)width, (float)height);
+
+	memset (&ent, 0, sizeof(ent));
+	refdef.time = cls.realtime*0.001;
+	AngleVectors (cl.viewangles, forward, NULL, NULL);
+
+	ent.model = re.RegisterModel (name);
+	ent.flags = 0x10010;
+	ent.origin[0] = 61;
+	ent.origin[1] = 10;
+	ent.origin[2] = 5;
+	ent.oldorigin[0] = 61;
+	ent.oldorigin[1] = 10;
+	ent.oldorigin[2] = 5;
+	ent.renderfx2 |= 0xa41f;
+	ent.angles[1] = (cls.realtime*0.001) * 22.5;
+	ent.model_lighting.num_dir_lights = 2;
+	ent.model_lighting.light_colors[0][0] = 1;
+	ent.model_lighting.light_colors[0][1] = 1;
+	ent.model_lighting.light_colors[0][2] = 1;
+	ent.model_lighting.light_orgs[0][0] = 100;
+	ent.model_lighting.light_orgs[0][1] = 100;
+	ent.model_lighting.light_orgs[0][2] = 0;
+	ent.model_lighting.light_intensities[0] = 512;
+	ent.model_lighting.light_colors[1][0] = 0.2f;
+	ent.model_lighting.light_colors[1][1] = 0.2f;
+	ent.model_lighting.light_colors[1][2] = 0.2f;
+	ent.model_lighting.light_orgs[1][0] = 0;
+	ent.model_lighting.light_orgs[1][1] = 0;
+	ent.model_lighting.light_orgs[1][2] = 0;
+	ent.model_lighting.light_intensities[1] = 1024;
+
+	refdef.areabits = 0;
+	refdef.num_entities = 1;
+	refdef.entities = &ent;
+	refdef.lightstyles = 0;
+	refdef.rdflags = 0x40;
+	re.RenderFrame (&refdef);
+}
+
+/*
+==================
+SCR_DrawClientModel
+
+Kingpin addition: draws the model of a clientinfo (all its MDX parts plus the first
+weapon model) rotated into a rectangle, with a small idle animation sequencer (a 100 ms frame clock that now and then
+switches to one of three alternative sequences).  Called by the "leader" layout command.
+==================
+*/
+void SCR_DrawClientModel (int x, int y, clientinfo_t *ci, int w, int h)
+{
+	extern int	leader_anim_time;		/* realtime of the last call */
+	extern int	leader_anim_first;		/* first frame of the running sequence */
+	extern int	leader_anim_last;		/* last frame of the running sequence (initially 31) */
+	extern int	leader_anim_seqs[8];	/* sequences {first, last}: 0..31 idle, then 37..46, 47..62, 63..77 */
+	extern int	leader_anim_oldframe;		/* old frame */
+	extern int	leader_anim_frame;		/* frame */
+	refdef_t	refdef;
+	entity_t	ents[9];
+	vec3_t		forward;
+	float		backlerp;
+	int			i, n;
+	int pt0;
+	int			idx;
+
+	memset (&refdef, 0, sizeof(refdef));
+	refdef.x = x;
+	refdef.y = y;
+	refdef.width = w;
+	refdef.height = h;
+	refdef.fov_x = 40;
+	refdef.fov_y = CalcFov (refdef.fov_x, (float)w, (float)h);
+	n = 0;
+	refdef.time = cls.realtime*0.001;
+
+	memset (ents, 0, sizeof(ents));
+	if (leader_anim_time == 0)
+	{
+		leader_anim_frame = leader_anim_first + 1;
+		leader_anim_oldframe = leader_anim_first;
+	}
+	else if (cls.realtime / 200 != leader_anim_time / 200)
+	{
+		leader_anim_oldframe = leader_anim_frame;
+		leader_anim_frame++;
+		if (leader_anim_frame > leader_anim_last)
+		{
+			if (leader_anim_first == 0 && 20 > rand() % 100)
+			{
+				idx = rand() % 3;
+				pt0 = 1 + idx;
+				leader_anim_first = leader_anim_seqs[(pt0) * 2];
+				leader_anim_last = leader_anim_seqs[(pt0) * 2 + 1];
+			}
+			else
+			{
+				leader_anim_first = leader_anim_seqs[0];
+				leader_anim_last = leader_anim_seqs[1];
+			}
+			leader_anim_frame = leader_anim_first;
+		}
+	}
+	leader_anim_time = cls.realtime;
+
+	backlerp = 1.0 - (cls.realtime * 0.005 - (float)(cls.realtime / 200));
+	AngleVectors (cl.viewangles, forward, NULL, NULL);
+
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)	// the original game indexes model/skin by n, not i: same parts only while the filled parts are contiguous from 0
+	{
+		if (ci->model[i]) {
+			ents[n].model = ci->model[n];
+			ents[n].skinnum = 0;
+			ents[n].skin = ci->skin[n];
+			ents[n].flags = 0x10010;
+			ents[n].origin[0] = 61;
+			ents[n].origin[1] = 10;
+			ents[n].origin[2] = -26;
+			VectorCopy (ents[n].origin, ents[n].oldorigin);
+			ents[n].frame = 32;
+			ents[n].oldframe = 0;
+			ents[n].backlerp = 0;
+			ents[n].angles[1] = 200;
+			ents[n].renderfx2 |= 0x2400;
+			ents[n].origin[0] = 120;
+			ents[n].origin[1] = 8;
+			ents[n].origin[2] = -10;
+			VectorCopy (ents[n].origin, ents[n].oldorigin);
+			ents[n].frame = leader_anim_frame;
+			ents[n].oldframe = leader_anim_oldframe;
+			ents[n].backlerp = backlerp;
+			n++;
+		}
+	}
+
+	/* the weapon */
+	ents[n].model = ci->weaponmodel[0];
+	ents[n].skinnum = 0;
+	ents[n].flags = 0x10010;
+	ents[n].origin[0] = 61;
+	ents[n].origin[1] = 10;
+	ents[n].origin[2] = -26;
+	VectorCopy (ents[n].origin, ents[n].oldorigin);
+	ents[n].frame = 32;
+	ents[n].oldframe = 0;
+	ents[n].backlerp = 0;
+	ents[n].angles[1] = 200;
+	ents[n].renderfx2 |= 0x2400;
+	ents[n].origin[0] = 120;
+	ents[n].origin[1] = 8;
+	ents[n].origin[2] = -10;
+	VectorCopy (ents[n].origin, ents[n].oldorigin);
+	ents[n].frame = leader_anim_frame;
+	ents[n].oldframe = leader_anim_oldframe;
+	ents[n].backlerp = backlerp;
+	n++;
+
+	for (i=0 ; i<n ; i++) {
+		ents[i].renderfx2 |= 0x400;
+		ents[i].model_lighting.num_dir_lights = 2;
+		ents[i].model_lighting.light_colors[0][0] = 1;
+		ents[i].model_lighting.light_colors[0][1] = 1;
+		ents[i].model_lighting.light_colors[0][2] = 1;
+		VectorScale (forward, 128, ents[i].model_lighting.light_orgs[0]);
+		ents[i].model_lighting.light_intensities[0] = 384;
+		ents[i].model_lighting.light_colors[1][0] = 0.15f;
+		ents[i].model_lighting.light_colors[1][1] = 0.15f;
+		ents[i].model_lighting.light_colors[1][2] = 0.15f;
+		ents[i].model_lighting.light_orgs[1][0] = 0;
+		ents[i].model_lighting.light_orgs[1][1] = 0;
+		ents[i].model_lighting.light_orgs[1][2] = 0;
+		ents[i].model_lighting.light_intensities[1] = 1024;
+	}
+
+	refdef.height += 4;
+	refdef.areabits = 0;
+	refdef.num_entities = n;
+	refdef.entities = ents;
+	refdef.lightstyles = 0;
+	refdef.rdflags = 0x40;
+	re.RenderFrame (&refdef);
+}
+
 /*
 ================
 SCR_ExecuteLayoutString 
 
 ================
 */
-void SCR_ExecuteLayoutString (char *s)
+/*
+Kingpin's layout interpreter (second argument is (int)scr_hud->value).
+Quake II's command set minus pic/pnum/rnum/anum-as-icon, plus Kingpin's own HUD commands: xm/ym, leader, ds, dmstr, teampic,
+teams, tscore, bagcash, client, ctf, picn, picnote, num, hnum, frags, cnum, hire, talk, anum, wanum, stat_string (reused as the
+weapon icon + clip count), cstring/string/cstring2/string2, if/endif.  Positions are authored for 640x480 and scaled by
+sx = width/640, sy = height/480.  A few coordinates are approximate (marked).
+*/
+void SCR_ExecuteLayoutString (char *s, int hud)
 {
+	extern cvar_t	*hudguys, *hudtalk;
+	static int		hud_skip = 0;
+	static cvar_t	*maxclients = 0;
+	static int		zero_offsets[6] = {0};
 	int		x, y;
 	int		value;
 	char	*token;
-	int		width;
 	int		index;
 	clientinfo_t	*ci;
+	float	sx, sy;
+	char	*p;
+	int		a, b, c, n, i;
+	int		w, h, ix, iy, step;
+	int		pw, ph, gx, gy;
+	float	alpha, fy;
+	int		idx;
+	int		bits;
+
+	sx = (float)viddef.width * 0.0015625f;
+	sy = (float)viddef.height * 0.0020833334f;
 
 	if (cls.state != ca_active || !cl.refresh_prepped)
 		return;
@@ -953,9 +1258,25 @@ void SCR_ExecuteLayoutString (char *s)
 	if (!s[0])
 		return;
 
+	if (!maxclients && Com_ServerState ())
+		maxclients = Cvar_Get ("maxclients", "0", 0);
+
+	if (cl.frame.playerstate.stats[STAT_HIDE_HUD] && !cl.frame.playerstate.stats[STAT_ENDPIC])
+	{
+		hud_skip = 8;
+		return;
+	}
+	if (hud_skip)
+	{
+		hud_skip--;
+		return;
+	}
+
 	x = 0;
 	y = 0;
-	width = 3;
+
+	if (cl.frame.playerstate.stats[STAT_FORCE_HUD])
+		hud = 2;
 
 	while (s)
 	{
@@ -969,13 +1290,13 @@ void SCR_ExecuteLayoutString (char *s)
 		if (!strcmp(token, "xr"))
 		{
 			token = COM_Parse (&s);
-			x = viddef.width + atoi(token);
+			x = atoi(token) + viddef.width;
 			continue;
 		}
 		if (!strcmp(token, "xv"))
 		{
 			token = COM_Parse (&s);
-			x = viddef.width/2 - 160 + atoi(token);
+			x = atoi (token) - 160 + viddef.width/2;
 			continue;
 		}
 
@@ -988,98 +1309,245 @@ void SCR_ExecuteLayoutString (char *s)
 		if (!strcmp(token, "yb"))
 		{
 			token = COM_Parse (&s);
-			y = viddef.height + atoi(token);
+			y = atoi(token) + viddef.height;
 			continue;
 		}
 		if (!strcmp(token, "yv"))
 		{
 			token = COM_Parse (&s);
-			y = viddef.height/2 - 120 + atoi(token);
+			y = atoi (token) - 120 + viddef.height/2;
+			continue;
+		}
+		if (!strcmp (token, "xm"))
+		{
+			token = COM_Parse (&s);
+			x = atoi(token) + viddef.width / 2;
+			continue;
+		}
+		if (!strcmp (token, "ym"))
+		{
+			// the original game stores this into x (not y); kept as it is
+			token = COM_Parse (&s);
+			x = atoi (token) + viddef.height / 2;
 			continue;
 		}
 
 		if (!strcmp(token, "pic"))
-		{	// draw a pic from a stat number
+		{	// recognised and ignored (no argument consumed)
+			continue;
+		}
+
+		if (!strcmp (token, "leader"))
+		{
+			float	col[3];
+			char	buf[256];
+			char	name[128];
+
 			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi(token)];
-			if (value >= MAX_IMAGES)
-				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
-			if (cl.configstrings[CS_IMAGES+value])
+			index = atoi (token);
+			if (index >= MAX_CLIENTS || index < 0)
+				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
+			ci = &cl.clientinfo[index];
+			if (!ci->model[0])
+				ci = &cl.baseclientinfo;
+			SCR_DrawClientModel (0, 0, ci, (viddef.width * 2) / 3, viddef.height);
+			sprintf (buf, "Current Kingpin");
+			col[0] = 0.4f;
+			col[1] = 0.4f;
+			col[2] = 0.2f;
+			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, 30, buf, (int)col);
+			sprintf (buf, "%s", ci->name);
+			col[0] = 1.0f;
+			col[1] = 1.0f;
+			col[2] = 1.0f;
+			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, viddef.height - 0x50, buf, (int)col);
+			continue;
+		}
+
+		if (!strcmp (token, "ds"))
+		{	// scoreboard line: colour digits, client index, then three numbers
+			float	col[3];
+			char	name[64];
+			char	tmp[64];
+
+			token = COM_Parse (&s);
+			p = token;
+			col[0] = (p[0] - '0') * 0.1;
+			col[1] = (p[1] - '0') * 0.1;
+			col[2] = (p[2] - '0') * 0.1;
+			token = COM_Parse (&s);
+			index = atoi (token);
+			name[0] = 0;
+			if (index != 999)
 			{
-				SCR_AddDirtyPoint (x, y);
-				SCR_AddDirtyPoint (x+23, y+23);
-				re.DrawPic (x, y, cl.configstrings[CS_IMAGES+value]);
+				strcpy (name, cl.configstrings[CS_PLAYERSKINS + index]);
+				p = strstr (name, "\\");
+				if (p)
+					*p = 0;
+				else
+					strcpy (name, "(unknown)");
+				n = strlen (name);
+				if (n > 13)
+					name[13] = 0;
+				else if (n < 13)
+				{
+					for (i=13-n ; i>0 ; i--)
+						strcat (name, " ");
+				}
 			}
+			token = COM_Parse (&s);
+			a = atoi (token);
+			token = COM_Parse (&s);
+			b = atoi (token);
+			token = COM_Parse (&s);
+			c = atoi (token);
+			Com_sprintf (tmp, sizeof(tmp), "%4i %4i %5i", a, b, c);
+			strcat (name, tmp);
+			DrawStringScoreboard (x, y, name, (int)col);
+			continue;
+		}
+
+		if (!strcmp (token, "dmstr"))
+		{	// coloured string
+			float	col[3];
+
+			token = COM_Parse (&s);
+			p = token;
+			col[0] = (p[0] - '1') * 0.1;
+			col[1] = (p[1] - '1') * 0.1;
+			col[2] = (p[2] - '1') * 0.1;
+			token = COM_Parse (&s);
+			p = token;
+			DrawStringScoreboard (x, y, p, (int)col);
+			continue;
+		}
+
+		if (!strcmp (token, "teampic"))
+		{
+			char	buf[256];
+
+			token = COM_Parse (&s);
+			n = atoi (token);
+			sprintf (buf, "/pics/team%i_icon.tga", n);
+			if (n == 1)
+				re.DrawStretchPicAlpha (x, y + 20, 256, 512, buf, 0.2f);
+			else
+				re.DrawStretchPicAlpha (x, y + 20, 256, 256, buf, 0.2f);
+		}
+
+		if (!strcmp (token, "teams"))
+		{
+			fy = (float)(int)(sy * 260.0f);
+			fy = fy + (viddef.height - 480) * 0.25;
+			re.DrawPicAlpha (viddef.width - 0x25, (int)fy, "/pics/team1_icon.tga", 0.75f);
+			value = cl.frame.playerstate.stats[STAT_TEAM1_SCORE];
+			n = 0;
+			if (cl.frame.playerstate.stats[STAT_TEAM1_FLASH] == 2)
+				n = (cl.time / 0xff) & 1;
+			else if (cl.frame.playerstate.stats[STAT_TEAM1_FLASH] == 0)
+				n = 1;
+			if (!(cl.frame.playerstate.stats[STAT_TEAM1_FLASH] == 1 && ((cl.time / 0xff) & 1) == 0))
+				SCR_DrawField (viddef.width - 0x75, (int)(fy + 36.0f), cl.frame.playerstate.stats[STAT_TEAM1_FLASH] + n, 5, value, 0);
+			fy = fy + 68.0f;
+			re.DrawPicAlpha (viddef.width - 0x25, (int)fy, "/pics/team2_icon.tga", 0.75f);
+			value = cl.frame.playerstate.stats[STAT_TEAM2_SCORE];
+			n = 0;
+			if (cl.frame.playerstate.stats[STAT_TEAM2_FLASH] == 2)
+				n = (cl.time / 0xff) & 1;
+			else if (cl.frame.playerstate.stats[STAT_TEAM2_FLASH] == 0)
+				n = 1;
+			if (!(cl.frame.playerstate.stats[STAT_TEAM2_FLASH] == 1 && ((cl.time / 0xff) & 1) == 0))
+				SCR_DrawField (viddef.width - 0x75, (int)(fy + 12.0f), cl.frame.playerstate.stats[STAT_TEAM2_FLASH] + n, 5, value, 0);
+			continue;
+		}
+
+		if (!strcmp (token, "tscore"))
+		{
+			short	t;
+			token = COM_Parse (&s);
+			index = atoi (token);
+			n = 0;
+			t = cl.frame.playerstate.stats[index + 0x1b];
+			if (t == 2)
+				n = (cl.time / 0xff) & 1;
+			else if (t == 0)
+				n = 1;
+			SCR_DrawField (x, y, t + n, 5, cl.frame.playerstate.stats[index + 0x19], 0);
+			continue;
+		}
+
+		if (!strcmp (token, "bagcash"))
+		{
+			value = cl.frame.playerstate.stats[STAT_BAGCASH];
+			iy = (int)(sy * 32.0f);
+			SCR_DrawField ((int)(sx * 570.0f), iy, 1, 4, value, 0);
+			x = 0x21c;
+			if (value <= 9)
+				x = 0x249;
+			else if (value <= 99)
+				x = 0x23a;
+			else if (value <= 999)
+				x = 0x22b;
+			SCR_DrawLayoutModel ((int)(x * sx), iy, "models/pu_icon/money/money_lg.md2", 32, 32);
 			continue;
 		}
 
 		if (!strcmp(token, "client"))
-		{	// draw a deathmatch client block
-			int		score, ping, time;
-
+		{
 			token = COM_Parse (&s);
-			x = viddef.width/2 - 160 + atoi(token);
+			x = atoi (token) - 160 + viddef.width/2;
 			token = COM_Parse (&s);
-			y = viddef.height/2 - 120 + atoi(token);
+			y = atoi (token) - 120 + viddef.height/2;
 			SCR_AddDirtyPoint (x, y);
 			SCR_AddDirtyPoint (x+159, y+31);
-
 			token = COM_Parse (&s);
-			value = atoi(token);
-			if (value >= MAX_CLIENTS || value < 0)
+			atoi (token);		// skin / unused
+			token = COM_Parse (&s);
+			index = atoi (token);
+			if (index >= MAX_CLIENTS || index < 0)
 				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
-			ci = &cl.clientinfo[value];
-
+			ci = &cl.clientinfo[index];
+			if (!ci->model[0])
+				ci = &cl.baseclientinfo;
 			token = COM_Parse (&s);
-			score = atoi(token);
-
+			a = atoi (token);	// score
 			token = COM_Parse (&s);
-			ping = atoi(token);
-
+			b = atoi (token);	// ping
 			token = COM_Parse (&s);
-			time = atoi(token);
-
+			c = atoi (token);	// time
 			DrawAltString (x+32, y, ci->name);
 			DrawString (x+32, y+8,  "Score: ");
-			DrawAltString (x+32+7*8, y+8,  va("%i", score));
-			DrawString (x+32, y+16, va("Ping:  %i", ping));
-			DrawString (x+32, y+24, va("Time:  %i", time));
-
-			if (!ci->icon)
-				ci = &cl.baseclientinfo;
-			re.DrawPic (x, y, ci->iconname);
+			DrawAltString (x+ 88, y+8,  va("%i", a));
+			DrawString (x+32, y+16, va("Ping:  %i", b));
+			DrawString (x+32, y+24, va("Time:  %i", c));
 			continue;
 		}
 
 		if (!strcmp(token, "ctf"))
-		{	// draw a ctf client block
-			int		score, ping;
+		{
 			char	block[80];
 
 			token = COM_Parse (&s);
-			x = viddef.width/2 - 160 + atoi(token);
+			x = atoi (token) - 160 + viddef.width/2;
 			token = COM_Parse (&s);
-			y = viddef.height/2 - 120 + atoi(token);
+			y = atoi (token) - 120 + viddef.height/2;
 			SCR_AddDirtyPoint (x, y);
 			SCR_AddDirtyPoint (x+159, y+31);
-
 			token = COM_Parse (&s);
-			value = atoi(token);
-			if (value >= MAX_CLIENTS || value < 0)
+			index = atoi (token);
+			if (index >= MAX_CLIENTS || index < 0)
 				Com_Error (ERR_DROP, "client >= MAX_CLIENTS");
-			ci = &cl.clientinfo[value];
-
+			ci = &cl.clientinfo[index];
 			token = COM_Parse (&s);
-			score = atoi(token);
-
+			a = atoi (token);	// score
 			token = COM_Parse (&s);
-			ping = atoi(token);
-			if (ping > 999)
-				ping = 999;
+			b = atoi (token);	// ping
+			if (b > 999)
+				b = 999;
 
-			sprintf(block, "%3d %3d %-12.12s", score, ping, ci->name);
+			sprintf(block, "%3d %3d %-12.12s", a, b, ci->name);
 
-			if (value == cl.playernum)
+			if (index == cl.playernum)
 				DrawAltString (x, y, block);
 			else
 				DrawString (x, y, block);
@@ -1091,81 +1559,526 @@ void SCR_ExecuteLayoutString (char *s)
 			token = COM_Parse (&s);
 			SCR_AddDirtyPoint (x, y);
 			SCR_AddDirtyPoint (x+23, y+23);
-			re.DrawPic (x, y, token);
+			re.DrawPicAlpha (x, y, token, 0.75f);
+			continue;
+		}
+
+		if (!strcmp (token, "picnote"))
+		{
+			x = -0x78 - (int)(sx * -325.0f);
+			y = -0xa0 - (int)(sy * -300.0f);
+			re.DrawPicAlpha (x, y, "/pics/note.tga", 0.5f);
+			token = COM_Parse (&s);
+			SCR_DrawStringLines (token, x + 0x10, y + 0x1b, 0, 0x80);
+			token = COM_Parse256 (&s);
+			SCR_DrawStringLines (token, x + 0x10, y + 0x4b, 0, 0x80);
 			continue;
 		}
 
 		if (!strcmp(token, "num"))
 		{	// draw a number
 			token = COM_Parse (&s);
-			width = atoi(token);
+			a = atoi (token);
 			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi(token)];
-			SCR_DrawField (x, y, 0, width, value);
+			value = cl.frame.playerstate.stats[atoi (token)];
+			SCR_DrawField (x, y, 0, a, value, 0);
 			continue;
 		}
 
 		if (!strcmp(token, "hnum"))
 		{	// health number
-			int		color;
+			int		offs[6] = {0, 0, 0, 3, 0, 6};
 
-			width = 3;
+			value = cl.frame.playerstate.stats[STAT_ENDPIC];
+			if (value == 100)
+			{
+				re.DrawStretchPicAlpha (0, 0, viddef.width, viddef.height, "/pics/end.tga", 0.0f);
+				return;
+			}
+			if (value)
+			{
+				re.DrawStretchPicAlpha (0, 0, viddef.width, viddef.height, "/pics/end.tga", value * 0.1);
+				return;
+			}
+			ix = (int)(sx * 63.0f);
+			iy = (int)(sy * 448.0f);
 			value = cl.frame.playerstate.stats[STAT_HEALTH];
 			if (value > 25)
-				color = 0;	// green
-			else if (value > 0)
-				color = (cl.frame.serverframe>>2) & 1;		// flash
+				SCR_DrawField (ix, iy, 0, 3, value, offs);	// green
+			else if ((cl.time / 0xff) & 1)
+				SCR_DrawField (ix, iy, 2, 3, value, offs);
 			else
-				color = 1;
+				SCR_DrawField (ix, iy, 3, 3, value, offs);
 
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 1)
-				re.DrawPic (x, y, "field_3");
-
-			SCR_DrawField (x, y, color, width, value);
+			value = cl.frame.playerstate.stats[STAT_ARMOR3];
+			gx = (int)(sx * 20.0f);
+			gy = (int)(sy * 384.0f);
+			re.DrawPicAlpha (gx, gy, "/pics/armor.tga", 0.75f);
+			if (value > 0x400)
+			{
+				re.DrawPicAlpha (gx, gy, "/pics/armor_hv_l.tga", 0.75f);
+				value -= 0x400;
+			}
+			else if (value)
+				re.DrawPicAlpha (gx, gy, "/pics/armor_lt_l.tga", 0.75f);
+			if (value >= 0x4b)
+				re.DrawPicAlpha (gx, gy, "/pics/armor_lg.tga", 1.0f);
+			else if (value >= 0x32)
+				re.DrawPicAlpha (gx, gy, "/pics/armor_ly.tga", 1.0f);
+			else if (value >= 0x19)
+				re.DrawPicAlpha (gx, gy, "/pics/armor_lr.tga", 1.0f);
+			else if (value)
+			{
+				if ((cl.time / 0xff) & 1)
+					re.DrawPicAlpha (gx, gy, "/pics/armor_lr2.tga", 1.0f);
+				else
+					re.DrawPicAlpha (gx, gy, "/pics/armor_lr.tga", 1.0f);
+			}
+			SCR_DrawFieldScaled ((int)sx, 0x37 - (int)(sy * -384.0f), 0, 3, value, 0.5f);
+			value = SCR_DrawArmorBar (gx, gy, cl.frame.playerstate.stats[STAT_ARMOR2], "/pics/armor_lt_b.tga", "/pics/armor_hv_b.tga",
+				"/pics/armor_bg.tga", "/pics/armor_by.tga", "/pics/armor_br.tga", "/pics/armor_br2.tga", 1.0f);
+			SCR_DrawFieldScaled ((int)sx, 0x23 - (int)(sy * -384.0f), 0, 3, value, 0.5f);
+			value = SCR_DrawArmorBar (gx, gy, cl.frame.playerstate.stats[STAT_ARMOR1], "/pics/armor_lt_h.tga", "/pics/armor_hv_h.tga",
+				"/pics/armor_hg.tga", "/pics/armor_hy.tga", "/pics/armor_hr.tga", "/pics/armor_hr2.tga", 1.0f);
+			x = (int)sx;
+			y = 15 - (int)(sy * -384.0f);
+			SCR_DrawFieldScaled (x, y, 0, 3, value, 0.5f);
 			continue;
+		}
+
+		if (!strcmp (token, "frags"))
+		{
+			int		offs[8] = {0, 0, 0, 3, 0, 6, 0, 9};
+
+			value = cl.frame.playerstate.stats[STAT_CASH];
+			if (value >= 0)
+				SCR_DrawField ((int)(sx * 570.0f), (int)(sy * 6.0f), 1, 4, value, offs);
+			else if ((cl.time / 0xff) & 1)
+				SCR_DrawField ((int)(sx * 570.0f), (int)(sy * 6.0f), 2, 4, value, offs);
+			else
+				SCR_DrawField ((int)(sx * 570.0f), (int)(sy * 6.0f), 3, 4, value, offs);
+		}
+
+		if (!strcmp (token, "cnum") && hud >= 2)
+		{	// cash, notepad and inventory icons
+			int		offs[8];
+
+			step = (int)(sy * 35.0f);
+			offs[0] = 0; offs[1] = 0; offs[2] = 0; offs[3] = 3; offs[4] = 0; offs[5] = 6; offs[6] = 0; offs[7] = 9;
+
+			if (cl.frame.playerstate.stats[0xb])
+				re.DrawPicAlpha ((int)(sx * 630.0f - 40.0f), (int)(sy * 375.0f), "/pics/h_notepad3.tga",
+					cl.frame.playerstate.stats[0xb] * 0.0025);
+			value = cl.frame.playerstate.stats[STAT_CASH];
+			if (value <= 9999 && value >= 0)
+			{
+				SCR_DrawField ((int)(sx * 570.0f), (int)(sy * 6.0f), 1, 4, value, offs);
+				x = 0x21c;
+				if (value <= 9)
+					x = 0x249;
+				else if (value <= 99)
+					x = 0x23a;
+				else if (value <= 999)
+					x = 0x22b;
+				re.DrawPicAlpha ((int)(x * sx), (int)(sy * 3.0f), "/pics/h_money.tga", 0.25f);
+			}
+			else
+			{
+				// cash overflow: money pic with two flickering flames (flame y approximate)
+				re.DrawPicAlpha ((int)(sx * 540.0f), (int)(sy * 3.0f), "/pics/h_money.tga", 1.0f);
+				re.DrawPicAlpha ((int)(((rand () & 7) - 4) * sx + 625.0f), (int)(((rand () & 15) - 64) * sy), "/sprites/fire.tga", 0.5f);
+				re.DrawPicAlpha ((int)(((rand () & 7) - 4) * sx + 625.0f), (int)(((rand () & 15) - 64) * sy), "/sprites/fire.tga", 0.5f);
+			}
+			bits = cl.frame.playerstate.stats[STAT_HUD_INV];
+			x = (int)(sx * 600.0f);
+			y = (int)(sy * 10.0f);
+			if (bits & 1)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_bat.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_bat.tga", 0.75f);
+			}
+			if (bits & 2)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_coil.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_coil.tga", 0.75f);
+			}
+			if (bits & 4)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_watch.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_watch.tga", 0.75f);
+			}
+			if (bits & 8)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_safedocs.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_safedocs.tga", 0.75f);
+			}
+			if (bits & 0x10)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_fuse.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_fuse.tga", 0.75f);
+			}
+			if (bits & 0x20)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_valve.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_valve.tga", 0.75f);
+			}
+			if (bits & 0x40)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_lizzyhead.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_lizzyhead.tga", 0.75f);
+			}
+			if (bits & 0x80)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_bottle.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_bottle.tga", 0.75f);
+			}
+			if (bits & 0x100)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_oilcan.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_oilcan.tga", 0.75f);
+			}
+			if (bits & 0x200)
+			{
+				y += step;
+				re.DrawGetPicSize (&pw, &ph, "/pics/h_ticket.tga");
+				re.DrawStretchPicAlpha (x, y, (int)(pw * 0.6), (int)(ph * 0.6), "/pics/h_ticket.tga", 0.75f);
+			}
+			continue;
+		}
+
+		if (!strcmp (token, "hire") && hudguys->value)
+		{	// the two "hired guys" health pictures with their status overlays
+			int		ix, iy;
+
+			value = cl.frame.playerstate.stats[STAT_HUD_HIRE1];
+			if (value)
+			{
+				if (value == 100)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man100.tga", 0.8f);
+				}
+				else if (value >= 90)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man90.tga", 0.8f);
+				}
+				else if (value >= 80)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man80.tga", 0.8f);
+				}
+				else if (value >= 70)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man70.tga", 0.8f);
+				}
+				else if (value >= 60)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man60.tga", 0.8f);
+				}
+				else if (value >= 50)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man50.tga", 0.8f);
+				}
+				else if (value >= 40)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man40.tga", 0.8f);
+				}
+				else if (value >= 30)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man30.tga", 0.8f);
+				}
+				else if (value >= 20)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man20.tga", 0.8f);
+				}
+				else if (value >= 10)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man10.tga", 0.8f);
+				}
+				else
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 482.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man00.tga", 0.8f);
+				}
+				switch (cl.frame.playerstate.stats[STAT_HUD_HIRE1_CMD])
+				{
+				case 1:
+					re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
+					break;
+				case 2:
+					re.DrawPicAlpha (ix, iy, "/pics/h_man_hold.tga", 0.8f);
+					break;
+				case 3:
+					if (cl.frame.serverframe & 2)
+						re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
+					break;
+				}
+			}
+			x = 0x202;
+			y = 0x1a1;
+			value = cl.frame.playerstate.stats[STAT_HUD_HIRE2];
+			if (value)
+			{
+				if (value == 100)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man100.tga", 0.8f);
+				}
+				else if (value >= 90)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man90.tga", 0.8f);
+				}
+				else if (value >= 80)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man80.tga", 0.8f);
+				}
+				else if (value >= 70)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man70.tga", 0.8f);
+				}
+				else if (value >= 60)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man60.tga", 0.8f);
+				}
+				else if (value >= 50)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man50.tga", 0.8f);
+				}
+				else if (value >= 40)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man40.tga", 0.8f);
+				}
+				else if (value >= 30)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man30.tga", 0.8f);
+				}
+				else if (value >= 20)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man20.tga", 0.8f);
+				}
+				else if (value >= 10)
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man10.tga", 0.8f);
+				}
+				else
+				{
+					iy = (int)(sy * 417.0f);
+					ix = (int)(sx * 514.0f);
+					re.DrawPicAlpha (ix, iy, "/pics/h_man00.tga", 0.8f);
+				}
+				switch (cl.frame.playerstate.stats[STAT_HUD_HIRE2_CMD])
+				{
+				case 1:
+					re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
+					break;
+				case 2:
+					re.DrawPicAlpha (ix, iy, "/pics/h_man_hold.tga", 0.8f);
+					break;
+				case 3:
+					if (cl.frame.serverframe & 2)
+						re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
+					break;
+				}
+			}
+		}
+
+		if (!strcmp (token, "talk") && hudtalk->value && (!Com_ServerState () || (int)maxclients->value == 1))
+		{	// talking heads (single player conversations)
+			value = cl.frame.playerstate.stats[STAT_HUD_ENEMY_TALK];
+			if (value)
+				alpha = (cl.frame.playerstate.stats[STAT_HUD_ENEMY_TALK_TIME] * 0.00392156862745098) * 0.6;
+			idx = (cl.frame.serverframe >> 1) % 6 + 1;
+			switch (value)
+			{
+			case 1:
+				if (idx == 1)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos.tga", alpha);
+				else if (idx == 2)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos1.tga", alpha);
+				else if (idx == 3)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos2.tga", alpha);
+				else if (idx == 4)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos3.tga", alpha);
+				else if (idx == 5)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos2.tga", alpha);
+				else
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_pos1.tga", alpha);
+				break;
+			case 2:
+				if (idx == 1)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx.tga", alpha);
+				else if (idx == 2)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx1.tga", alpha);
+				else if (idx == 3)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx2.tga", alpha);
+				else if (idx == 4)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx3.tga", alpha);
+				else if (idx == 5)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx2.tga", alpha);
+				else
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_negx1.tga", alpha);
+				break;
+			case 3:
+				if (idx == 1)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg.tga", alpha);
+				else if (idx == 2)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg1.tga", alpha);
+				else if (idx == 3)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg2.tga", alpha);
+				else if (idx == 4)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg3.tga", alpha);
+				else if (idx == 5)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg2.tga", alpha);
+				else
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_neg1.tga", alpha);
+				break;
+			case 4:
+				if (idx == 1)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq.tga", alpha);
+				else if (idx == 2)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq1.tga", alpha);
+				else if (idx == 3)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq2.tga", alpha);
+				else if (idx == 4)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq3.tga", alpha);
+				else if (idx == 5)
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq2.tga", alpha);
+				else
+					re.DrawPicAlpha ((int)(sx * 168.0f), (int)(sy * 438.0f), "/pics/head_posq1.tga", alpha);
+				break;
+			}
+
+			value = cl.frame.playerstate.stats[STAT_HUD_SELF_TALK];
+			if (value)
+				alpha = cl.frame.playerstate.stats[STAT_HUD_SELF_TALK_TIME] * 0.00392156862745098;
+			x = 0x76;
+			y = 0x1b6;
+			switch (value)
+			{
+			case 1:
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/pos.tga", alpha);
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/head.tga", alpha * 0.5f);
+				break;
+			case 5:
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/neutral.tga", alpha);
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/head.tga", alpha * 0.5f);
+				break;
+			case 8:
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/pos.tga", alpha);
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/head.tga", alpha * 0.5f);
+				break;
+			case 3:
+			case 7:
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 436.0f), "/pics/neg.tga", alpha);
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/head.tga", alpha * 0.5f);
+				break;
+			case 9:
+				re.DrawPicAlpha ((int)(sx * 118.0f), (int)(sy * 438.0f), "/pics/head.tga", alpha * 0.5f);
+				break;
+			}
 		}
 
 		if (!strcmp(token, "anum"))
-		{	// ammo number
-			int		color;
-
-			width = 3;
+		{	// ammo count and its icon
+			int		offs[6] = {0, 0, 0, -3, 0, -6};
+			int		w, h;
 			value = cl.frame.playerstate.stats[STAT_AMMO];
+			if (value <= 5 && value < 0)	// the original game tests both
+				continue;
+			x = (int)(sx * 562.0f);
+			y = (int)(sy * 453.0f);
 			if (value > 5)
-				color = 0;	// green
-			else if (value >= 0)
-				color = (cl.frame.serverframe>>2) & 1;		// flash
+				SCR_DrawField (x, y, 0, 3, value, offs);	// green
+			else if ((cl.time / 0xff) & 1)
+				SCR_DrawField (x, y, 2, 3, value, offs);
 			else
-				continue;	// negative number = don't show
-
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 4)
-				re.DrawPic (x, y, "field_3");
-
-			SCR_DrawField (x, y, color, width, value);
+				SCR_DrawField (x, y, 3, 3, value, offs);
+			token = COM_Parse (&s);
+			index = cl.frame.playerstate.stats[atoi (token)];
+			if (index >= MAX_IMAGES)
+				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
+			if (cl.configstrings[CS_IMAGES+index])
+			{
+				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
+				re.DrawStretchPicAlpha ((int)(sx * 606.0f), (int)(sy * 438.0f), (int)(w * 0.75), (int)(h * 0.75), cl.configstrings[CS_IMAGES+index], 0.75f);
+			}
 			continue;
 		}
 
-		if (!strcmp(token, "rnum"))
-		{	// armor number
-			int		color;
-
-			width = 3;
-			value = cl.frame.playerstate.stats[STAT_ARMOR];
-			if (value < 1)
+		if (!strcmp(token, "wanum"))
+		{	// weapon clip count
+			int		offs[4] = {0, 0, 0, -3};
+			value = cl.frame.playerstate.stats[STAT_CLIP];
+			if (value <= 5 && value < 0)	// the original game tests both
 				continue;
-
-			color = 0;	// green
-
-			if (cl.frame.playerstate.stats[STAT_FLASHES] & 2)
-				re.DrawPic (x, y, "field_3");
-
-			SCR_DrawField (x, y, color, width, value);
+			if (value > 1)
+			{
+				SCR_DrawField ((int)(sx * 598.0f), (int)(sy * 414.0f), 0, 2, value, offs);
 			continue;
+			}
+			else if ((cl.time / 0xff) & 1)
+			{
+				SCR_DrawField ((int)(sx * 598.0f), (int)(sy * 414.0f), 2, 2, value, offs);
+				continue;
+			}
+			else
+			{
+				SCR_DrawField ((int)(sx * 598.0f), (int)(sy * 414.0f), 3, 2, value, offs);
+				continue;
+			}
 		}
 
 
 		if (!strcmp(token, "stat_string"))
-		{
+		{	// the original game reuses it for the weapon icon (+ clip fade) and the stat 0 number
+			int		w, h;
 			token = COM_Parse (&s);
 			index = atoi(token);
 			if (index < 0 || index >= MAX_CONFIGSTRINGS)
@@ -1173,7 +2086,19 @@ void SCR_ExecuteLayoutString (char *s)
 			index = cl.frame.playerstate.stats[index];
 			if (index < 0 || index >= MAX_CONFIGSTRINGS)
 				Com_Error (ERR_DROP, "Bad stat_string index");
-			DrawString (x, y, cl.configstrings[index]);
+			token = COM_Parse (&s);
+			index = cl.frame.playerstate.stats[atoi (token)];
+			if (index >= MAX_IMAGES)
+				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
+			if (cl.configstrings[CS_IMAGES+index])
+			{
+				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
+				re.DrawStretchPicAlpha ((int)(sx * 302.0f), (int)(sy * 438.0f), (int)(w * 0.8), (int)(h * 0.8), cl.configstrings[CS_IMAGES+index],
+					cl.frame.playerstate.stats[0x11] * 0.00392156862745098);
+			}
+			value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
+			if (value)
+				SCR_DrawField ((int)(sx * 335.0f), (int)(sy * 445.0f), 1, 3, value, zero_offsets);
 			continue;
 		}
 
@@ -1206,10 +2131,9 @@ void SCR_ExecuteLayoutString (char *s)
 		}
 
 		if (!strcmp(token, "if"))
-		{	// draw a number
+		{	// draw a string if the stat is non-zero; otherwise skip to endif
 			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi(token)];
-			if (!value)
+			if (!cl.frame.playerstate.stats[atoi(token)])
 			{	// skip to endif
 				while (s && strcmp(token, "endif") )
 				{
@@ -1233,25 +2157,125 @@ The status bar is a small layout program that
 is based on the stats array
 ================
 */
+/* Q2 SCR_DrawStats; Kingpin passes the status bar layout and scr_hud */
 void SCR_DrawStats (void)
 {
-	SCR_ExecuteLayoutString (cl.configstrings[CS_STATUSBAR]);
+	if (scr_hud->value)
+		SCR_ExecuteLayoutString (cl.configstrings[CS_STATUSBAR], (int)scr_hud->value);
 }
-
-
-/*
-================
-SCR_DrawLayout
-
-================
-*/
-#define	STAT_LAYOUTS		13
 
 void SCR_DrawLayout (void)
 {
 	if (!cl.frame.playerstate.stats[STAT_LAYOUTS])
 		return;
-	SCR_ExecuteLayoutString (cl.layout);
+	SCR_ExecuteLayoutString (cl.layout, (int)scr_hud->value);
+}
+
+/*
+==================
+SCR_DrawCrosshairName
+
+Kingpin addition: finds the player entity nearest the crosshair
+(within 2048 units, in the view cone, not hidden behind a wall) and prints its
+name as "( name )" at the bottom centre, in red for an enemy, green for a team
+mate (team compared by the skin string), grey when teams are not in use.
+==================
+*/
+void SCR_DrawCrosshairName (void)
+{
+	char		buf[128];
+	trace_t		tr;
+	vec3_t		fwd;
+	vec3_t		dir;
+	entity_state_t	*ent;
+	double		d;
+	float		dist;
+	float		best_dist;
+	float		dot;
+	int			best;
+	int			i;
+	char		*p, *mine, *other;
+
+	fwd[0] = cl.v_forward[0];
+	fwd[1] = cl.v_forward[1];
+	best = -1;
+	best_dist = 2048;
+	fwd[2] = cl.v_forward[2];
+
+	for (i = 0; i < cl.frame.num_entities; i++)
+	{
+		ent = &cl_parse_entities[(cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES-1)];
+
+		if (ent->number > MAX_CLIENTS || !ent->solid)
+			continue;
+		if (ent->number == cl.playernum + 1)
+			continue;
+		if (!cl.configstrings[CS_PLAYERSKINS + ent->number - 1][0])
+			continue;
+
+		VectorSubtract (ent->origin, cl.predicted_origin, dir);
+		dist = VectorNormalize (dir);
+		if (dist > best_dist)
+			continue;
+
+		if (dist > 512.0)
+			d = 512.0;
+		else
+			d = dist;
+		dot = DotProduct (dir, fwd);
+		if (!(dot > d * 0.0001171875 + 0.9))
+			continue;
+
+		tr = CL_PMTrace (cl.predicted_origin, vec3_origin, vec3_origin, ent->origin);
+		if (!(tr.fraction * dist > dist - 64))
+			continue;
+
+		best_dist = dist;
+		best = ent->number;
+	}
+
+	if (best <= 0)
+		return;
+
+	strcpy (buf, "( ");
+	strcat (buf, cl.configstrings[CS_PLAYERSKINS + best - 1]);
+	p = strstr (buf, "\\");
+	if (!p)
+		return;
+	*p = 0;
+	strcat (buf, " )");
+
+	if (!strstr (cl.configstrings[CS_STATUSBAR], "teams "))
+	{
+		dir[0] = 0.5f; dir[1] = 0.5f; dir[2] = 0.5f;
+	}
+	else
+	{
+		p = strstr (cl.configstrings[CS_PLAYERSKINS + cl.playernum], "\\") + 1;
+		mine = strstr (p, "/");
+		if (!mine)
+		{
+			dir[0] = 0.5f; dir[1] = 0.5f; dir[2] = 0.5f;
+		}
+		else
+		{
+			p = strstr (cl.configstrings[CS_PLAYERSKINS + best - 1], "\\") + 1;
+			other = strstr (p, "/");
+			if (other[10] != mine[10])
+			{
+				dir[0] = 0.8f;
+				dir[1] = 0.3f;
+			}
+			else
+			{
+				dir[0] = 0.3f;
+				dir[1] = 0.8f;
+			}
+			dir[2] = 0.3f;
+		}
+	}
+
+	DrawStringScoreboard (viddef.width / 2 - (int)(strlen (buf) / 2), viddef.height - 32, buf, (int)dir);
 }
 
 //=======================================================
@@ -1264,6 +2288,7 @@ This is called every frame, and can also be called explicitly to flush
 text to the screen.
 ==================
 */
+/* Quake II 3.19 code, kept as it is. */
 void SCR_UpdateScreen (void)
 {
 	int numframes;
@@ -1281,6 +2306,9 @@ void SCR_UpdateScreen (void)
 		}
 		return;
 	}
+
+	if (scr_stoprender)
+		scr_draw_loading = 2;
 
 	if (!scr_initialized || !con.initialized)
 		return;				// not initialized yet
@@ -1316,9 +2344,10 @@ void SCR_UpdateScreen (void)
 			int		w, h;
 
 			re.CinematicSetPalette(NULL);
-			scr_draw_loading = false;
-			re.DrawGetPicSize (&w, &h, "loading");
-			re.DrawPic ((viddef.width-w)/2, (viddef.height-h)/2, "loading");
+			scr_draw_loading = 1;
+			re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/conback.tga");
+			re.DrawGetPicSize (&w, &h, "/pics/processing.tga");
+			re.DrawPic ((viddef.width-w)/2, (viddef.height-h)/2, "/pics/processing.tga");
 //			re.EndFrame();
 //			return;
 		} 
@@ -1348,9 +2377,13 @@ void SCR_UpdateScreen (void)
 //				re.EndFrame();
 //				return;
 			}
-			else
+			else if (cin_video_playing)
 			{
 				SCR_DrawCinematic();
+			}
+			else
+			{
+				SCR_DrawCinematicImage ();
 //				re.EndFrame();
 //				return;
 			}
@@ -1381,6 +2414,9 @@ void SCR_UpdateScreen (void)
 
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
+
+			if (!Com_ServerState() || deathmatch->value)
+				SCR_DrawCrosshairName ();
 
 			if (scr_timegraph->value)
 				SCR_DebugGraph (cls.frametime*300, 0);

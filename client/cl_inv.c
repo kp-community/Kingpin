@@ -44,7 +44,7 @@ void Inv_DrawString (int x, int y, char *string)
 {
 	while (*string)
 	{
-		re.DrawChar (x, y, *string);
+		re.DrawNewChar (x, y, *string);
 		x+=8;
 		string++;
 	}
@@ -61,7 +61,9 @@ void SetStringHighBit (char *s)
 CL_DrawInventory
 ================
 */
-#define	DISPLAY_ITEMS	17
+#define	DISPLAY_ITEMS	40
+
+void CL_DrawInventoryPlayerModel (void);	/* player-model preview, called last by CL_DrawInventory */
 
 void CL_DrawInventory (void)
 {
@@ -97,16 +99,13 @@ void CL_DrawInventory (void)
 	if (top < 0)
 		top = 0;
 
-	x = (viddef.width-256)/2;
-	y = (viddef.height-240)/2;
+	x = (viddef.width-256)/2*2;
+	y = (viddef.height-240)/4;
 
 	// repaint everything next frame
 	SCR_DirtyScreen ();
 
-	re.DrawPic (x, y+8, "inventory");
-
-	y += 24;
-	x += 24;
+	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/backround.tga");
 	Inv_DrawString (x, y, "hotkey ### item");
 	Inv_DrawString (x, y+8, "------ --- ----");
 	y += 16;
@@ -117,7 +116,7 @@ void CL_DrawInventory (void)
 		Com_sprintf (binding, sizeof(binding), "use %s", cl.configstrings[CS_ITEMS+item]);
 		bind = "";
 		for (j=0 ; j<256 ; j++)
-			if (keybindings[j] && !Q_stricmp (keybindings[j], binding))
+			if (keybindings[j] && !stricmp (keybindings[j], binding))
 			{
 				bind = Key_KeynumToString(j);
 				break;
@@ -127,16 +126,11 @@ void CL_DrawInventory (void)
 			cl.configstrings[CS_ITEMS+item] );
 		if (item != selected)
 			SetStringHighBit (string);
-		else	// draw a blinky cursor by the selected item
-		{
-			if ( (int)(cls.realtime*10) & 1)
-				re.DrawChar (x-8, y, 15);
-		}
 		Inv_DrawString (x, y, string);
 		y += 8;
 	}
 
-
+	CL_DrawInventoryPlayerModel ();
 }
 
 

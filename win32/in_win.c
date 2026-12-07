@@ -104,7 +104,7 @@ void IN_JoyMove (usercmd_t *cmd);
 */
 
 // mouse variables
-cvar_t	*m_filter;
+cvar_t	*m_interpolate;		// IN_Init: Cvar_Get ("m_interpolate")
 
 qboolean	mlooking;
 
@@ -288,7 +288,7 @@ void IN_MouseMove (usercmd_t *cmd)
 		return;
 #endif
 
-	if (m_filter->value)
+	if (m_interpolate->value)
 	{
 		mouse_x = (mx + old_mouse_x) * 0.5;
 		mouse_y = (my + old_mouse_y) * 0.5;
@@ -346,7 +346,7 @@ IN_Init
 void IN_Init (void)
 {
 	// mouse variables
-	m_filter				= Cvar_Get ("m_filter",					"0",		0);
+	m_interpolate				= Cvar_Get ("m_interpolate",				"1",		0);
     in_mouse				= Cvar_Get ("in_mouse",					"1",		CVAR_ARCHIVE);
 
 	// joystick variables

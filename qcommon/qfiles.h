@@ -337,10 +337,10 @@ typedef struct
 #define	CONTENTS_SLIME			16
 #define	CONTENTS_WATER			32
 #define	CONTENTS_MIST			64
-#define	LAST_VISIBLE_CONTENTS	64
 
 // remaining contents are non-visible, and don't eat brushes
 
+// LAST_VISIBLE_CONTENTS is q_shared.h's (Kingpin: 128, CONTENTS_ALPHA is visible); Quake II had 64 here
 #define	CONTENTS_AREAPORTAL		0x8000
 
 #define	CONTENTS_PLAYERCLIP		0x10000

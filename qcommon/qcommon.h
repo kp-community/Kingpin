@@ -23,9 +23,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../game/q_shared.h"
 
 
-#define	VERSION		3.19
+#define	VERSION		1.21	// Kingpin 1.21 (Quake II: 3.19); the version cvar string is "%4.2f" of it
 
-#define	BASEDIRNAME	"baseq2"
+#define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
 #ifdef WIN32
 
@@ -104,7 +104,7 @@ void MSG_WritePos (sizebuf_t *sb, vec3_t pos);
 void MSG_WriteAngle (sizebuf_t *sb, float f);
 void MSG_WriteAngle16 (sizebuf_t *sb, float f);
 void MSG_WriteDeltaUsercmd (sizebuf_t *sb, struct usercmd_s *from, struct usercmd_s *cmd);
-void MSG_WriteDeltaEntity (struct entity_state_s *from, struct entity_state_s *to, sizebuf_t *msg, qboolean force, qboolean newentity);
+void MSG_WriteDeltaEntity (struct entity_state_s *from, struct entity_state_s *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version);
 void MSG_WriteDir (sizebuf_t *sb, vec3_t vector);
 
 
@@ -177,13 +177,15 @@ PROTOCOL
 
 // protocol.h -- communications protocols
 
-#define	PROTOCOL_VERSION	34
+#define	PROTOCOL_VERSION	32	// Kingpin 1.21: CL_SendConnectPacket sends 32 in "connect %i %i %i \"%s\"";
 
 //=========================================
 
+// CL_ParseServerData compares the serverdata long with 32 ("Server returned version %i, not %i").
+// CL_ParseFrame also special-cases an older protocol 26 (no suppress-count byte).
 #define	PORT_MASTER	27900
-#define	PORT_CLIENT	27901
-#define	PORT_SERVER	27910
+#define	PORT_CLIENT	31501
+#define	PORT_SERVER	31510
 
 //=========================================
 
@@ -200,33 +202,38 @@ PROTOCOL
 //
 // server to client
 //
+// Kingpin 1.21 server to client opcodes 0-24
 enum svc_ops_e
 {
-	svc_bad,
+	svc_bad = 0,
 
 	// these ops are known to the game dll
-	svc_muzzleflash,
-	svc_muzzleflash2,
-	svc_temp_entity,
-	svc_layout,
-	svc_inventory,
+	svc_muzzleflash = 1,
+	svc_muzzleflash2 = 2,
+	svc_muzzleflash3 = 3,		// Kingpin addition
+	svc_temp_entity = 4,
+	svc_layout = 5,
+	svc_inventory = 6,
+	svc_hud = 7,				// Kingpin addition
 
 	// the rest are private to the client and server
-	svc_nop,
-	svc_disconnect,
-	svc_reconnect,
-	svc_sound,					// <see code>
-	svc_print,					// [byte] id [string] null terminated string
-	svc_stufftext,				// [string] stuffed into client's console buffer, should be \n terminated
-	svc_serverdata,				// [long] protocol ...
-	svc_configstring,			// [short] [string]
-	svc_spawnbaseline,		
-	svc_centerprint,			// [string] to put in center of the screen
-	svc_download,				// [short] size [size bytes]
-	svc_playerinfo,				// variable
-	svc_packetentities,			// [...]
-	svc_deltapacketentities,	// [...]
-	svc_frame
+	svc_nop = 8,
+	svc_disconnect = 9,
+	svc_reconnect = 10,
+	svc_sound = 11,				// <see code>
+	svc_print = 12,				// [byte] id [string] null terminated string
+	svc_stufftext = 13,			// [string] stuffed into client's console buffer, should be \n terminated
+	svc_serverdata = 14,		// [long] protocol ...
+	svc_configstring = 15,		// [short] [string]
+	svc_spawnbaseline = 16,
+	svc_centerprint = 17,		// [string] to put in center of the screen
+	svc_download = 18,			// [short] size [size bytes]
+	svc_playerinfo = 19,		// variable
+	svc_packetentities = 20,	// [...]
+	svc_deltapacketentities = 21,	// [...]
+	svc_frame = 22,
+	svc_configstring_pointer = 23,	// Kingpin addition
+	svc_pushdownload = 24			// Kingpin addition
 };
 
 //==============================================
@@ -255,14 +262,17 @@ enum clc_ops_e
 #define	PS_M_GRAVITY		(1<<5)
 #define	PS_M_DELTA_ANGLES	(1<<6)
 
-#define	PS_VIEWOFFSET		(1<<7)
-#define	PS_VIEWANGLES		(1<<8)
-#define	PS_KICKANGLES		(1<<9)
-#define	PS_BLEND			(1<<10)
-#define	PS_FOV				(1<<11)
-#define	PS_WEAPONINDEX		(1<<12)
-#define	PS_WEAPONFRAME		(1<<13)
-#define	PS_RDFLAGS			(1<<14)
+// Kingpin 1.21 (CL_ParsePlayerstate): bit 7 is unused and every later flag sits one bit higher than in Q2.
+// PS_WEAPONINDEX also carries the weapon model_part_t list (gunindex byte, part mask, per-part sub-masks); the stats mask is
+// always sent as a long (no flag).  M_* offsets are the pmove_state_t fields, see pmove_state_t.
+#define	PS_VIEWOFFSET		(1<<8)
+#define	PS_VIEWANGLES		(1<<9)
+#define	PS_KICKANGLES		(1<<10)
+#define	PS_BLEND			(1<<11)
+#define	PS_FOV				(1<<12)
+#define	PS_WEAPONINDEX		(1<<13)
+#define	PS_WEAPONFRAME		(1<<14)
+#define	PS_RDFLAGS			(1<<15)
 
 //==============================================
 
@@ -285,7 +295,8 @@ enum clc_ops_e
 #define	SND_ATTENUATION	(1<<1)		// a byte
 #define	SND_POS			(1<<2)		// three coordinates
 #define	SND_ENT			(1<<3)		// a short 0-2: channel, 3-12: entity
-#define	SND_OFFSET		(1<<4)		// a byte, msec offset from frame start
+#define	SND_OFFSET		(1<<4)		// a byte, msec offset from frame start (value * 0.001, CL_ParseStartSoundPacket)
+#define	SND_OFFSET_NEG	(1<<5)		// Kingpin addition: a byte, negative offset, value * 0.015625
 
 #define DEFAULT_SOUND_PACKET_VOLUME	1.0
 #define DEFAULT_SOUND_PACKET_ATTENUATION 1.0
@@ -300,34 +311,38 @@ enum clc_ops_e
 #define	U_ANGLE2	(1<<2)
 #define	U_ANGLE3	(1<<3)
 #define	U_FRAME8	(1<<4)		// frame is a byte
-#define	U_EVENT		(1<<5)
+#define	U_ORIGIN_BYTE	(1<<5)	// Kingpin (CL_ParseDelta): origin1/2/3 are bytes, (b-128)*0.25 added to the old origin;
+							// without it they are full coordinates.  This bit was Q2's U_EVENT.
 #define	U_REMOVE	(1<<6)		// REMOVE this entity, don't add it
 #define	U_MOREBITS1	(1<<7)		// read one additional byte
-
 // second byte
 #define	U_NUMBER16	(1<<8)		// NUMBER8 is implicit if not set
 #define	U_ORIGIN3	(1<<9)
 #define	U_ANGLE1	(1<<10)
 #define	U_MODEL		(1<<11)
-#define U_RENDERFX8	(1<<12)		// fullbright, etc
+#define U_RENDERFX8	(1<<12)		// fullbright, etc (reads BOTH renderfx and renderfx2 with the same bits)
+#define	U_EVENT		(1<<13)		// Kingpin: event byte; Q2 had this at bit 5.  Cleared when not set.
 #define	U_EFFECTS8	(1<<14)		// autorotate, trails, etc
 #define	U_MOREBITS2	(1<<15)		// read one additional byte
-
 // third byte
 #define	U_SKIN8		(1<<16)
 #define	U_FRAME16	(1<<17)		// frame is a short
 #define	U_RENDERFX16 (1<<18)	// 8 + 16 = 32
 #define	U_EFFECTS16	(1<<19)		// 8 + 16 = 32
-#define	U_MODEL2	(1<<20)		// weapons, flags, etc
-#define	U_MODEL3	(1<<21)
-#define	U_MODEL4	(1<<22)
+#define	U_SOUND16	(1<<20)		// Kingpin: sound index as a short (Q2's U_MODEL2 slot)
+#define	U_MODEL3	(1<<21)		// Kingpin: a byte stored in model_parts[3].modelindex, meaning odd
+							// (bit 22, Q2's U_MODEL4, is not used by CL_ParseDelta)
 #define	U_MOREBITS3	(1<<23)		// read one additional byte
-
 // fourth byte
 #define	U_OLDORIGIN	(1<<24)		// FIXME: get rid of this
 #define	U_SKIN16	(1<<25)
 #define	U_SOUND		(1<<26)
 #define	U_SOLID		(1<<27)
+// Kingpin additions in the fourth byte (CL_ParseDelta)
+#define	U_NUMPARTS		(1<<28)	// num_parts (byte)
+#define	U_MODELPARTS	(1<<29)	// part mask byte; per part: sub-mask 1 modelindex (byte), 2 invisible_objects (byte), 4 skinnum mask + bytes
+#define	U_MODELLIGHTING	(1<<30)	// long with up to three 10-bit (index+1) fields -> model_lighting_t light_indexes/vecs/colors/...
+#define	U_SCALE			(1<<31)	// byte b -> scale = b*0.007874016 - 1.0
 
 
 /*
@@ -562,6 +577,7 @@ void		NET_Sleep(int msec);
 
 #define	MAX_LATENT	32
 
+/* Quake II 3.19's netchan_t; Kingpin appends a second sizebuf */
 typedef struct
 {
 	qboolean	fatal_error;
@@ -594,6 +610,11 @@ typedef struct
 // message is copied to this buffer when it is first transfered
 	int			reliable_length;
 	byte		reliable_buf[MAX_MSGLEN-16];	// unacked reliable message
+
+	// Kingpin addition: Netchan_Setup clears it and runs SZ_Init on message2 with message2_buf, allowoverflow = 1.
+	// Nothing else uses it.
+	sizebuf_t	message2;
+	byte		message2_buf[MAX_MSGLEN-16];
 } netchan_t;
 
 extern	netadr_t	net_from;
@@ -698,7 +719,7 @@ char	*FS_Gamedir (void);
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 
-int		FS_FOpenFile (char *filename, FILE **file);
+int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
 // note: this can't be called from another DLL, due to MS libc issues
 
@@ -745,13 +766,16 @@ int			Com_ServerState (void);		// this should have just been a cvar...
 void		Com_SetServerState (int state);
 
 unsigned	Com_BlockChecksum (void *buffer, int length);
-byte		COM_BlockSequenceCRCByte (byte *base, int length, int sequence);
+byte		COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challenge);
 
 float	frand(void);	// 0 ti 1
 float	crand(void);	// -1 to 1
 
 extern	cvar_t	*developer;
+extern	cvar_t	*verbose;		// Kingpin: with developer, enables Com_Dprintf output
 extern	cvar_t	*dedicated;
+extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
+extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
 extern	cvar_t	*host_speeds;
 extern	cvar_t	*log_stats;
 
@@ -802,6 +826,7 @@ void	Sys_Error (char *error, ...);
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 void	Sys_CopyProtect (void);
+void	WIN_EnableAltTab (void);	// win32/vid_dll.c; Com_Error calls it unless win_allowalttab is set
 
 /*
 ==============================================================
@@ -821,6 +846,4 @@ void SCR_BeginLoadingPlaque (void);
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
-
-
 

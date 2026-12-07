@@ -161,6 +161,8 @@ void Netchan_Setup (netsrc_t sock, netchan_t *chan, netadr_t adr, int qport)
 	chan->outgoing_sequence = 1;
 
 	SZ_Init (&chan->message, chan->message_buf, sizeof(chan->message_buf));
+	SZ_Init (&chan->message2, chan->message2_buf, sizeof(chan->message2_buf));
+	chan->message2.allowoverflow = true;
 	chan->message.allowoverflow = true;
 }
 
@@ -263,8 +265,6 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 // add the unreliable part if space is available
 	if (send.maxsize - send.cursize >= length)
 		SZ_Write (&send, data, length);
-	else
-		Com_Printf ("Netchan_Transmit: dumped unreliable\n");
 
 // send the datagram
 	NET_SendPacket (chan->sock, send.cursize, send.data, chan->remote_address);

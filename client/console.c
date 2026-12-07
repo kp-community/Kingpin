@@ -21,9 +21,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+float	con_notify_color[3] = {1, 1, 1};
+float	con_mul;
+
+
+#define CON_TIME(line)	con.times[line]
+
 console_t	con;
 
 cvar_t		*con_notifytime;
+cvar_t		*con_autosize;
+cvar_t		*con_scale;
+cvar_t		*con_highres;
 
 
 #define		MAXCMDLINE	256
@@ -52,6 +61,16 @@ void DrawAltString (int x, int y, char *s)
 	}
 }
 
+void DrawStringScoreboard (int x, int y, char *s, int arg4)
+{
+	while (*s)
+	{
+		re.DrawCharScoreboard (x, y, *s, arg4, 1.0f, 1.0f);
+		x+=10;
+		s++;
+	}
+}
+
 
 void Key_ClearTyping (void)
 {
@@ -66,6 +85,14 @@ Con_ToggleConsole_f
 */
 void Con_ToggleConsole_f (void)
 {
+	if (developer->value == 0)
+	{	// the console is only available in a running game (or a non-deathmatch server) unless developer is set
+		if (cls.state != ca_active)
+			return;
+		if (Com_ServerState () && deathmatch->value == 0)
+			return;
+	}
+
 	SCR_EndLoadingPlaque ();	// get rid of loading plaque
 
 	if (cl.attractloop)
@@ -189,8 +216,6 @@ void Con_Dump_f (void)
 			else
 				break;
 		}
-		for (x=0; buffer[x]; x++)
-			buffer[x] &= 0x7f;
 
 		fprintf (f, "%s\n", buffer);
 	}
@@ -246,6 +271,8 @@ void Con_CheckResize (void)
 {
 	int		i, j, width, oldwidth, oldtotallines, numlines, numchars;
 	char	tbuf[CON_TEXTSIZE];
+
+	con_mul = 1.0f;
 
 	width = (viddef.width >> 3) - 2;
 
@@ -303,6 +330,8 @@ Con_Init
 */
 void Con_Init (void)
 {
+	cvar_t	*gl_driver;
+
 	con.linewidth = -1;
 
 	Con_CheckResize ();
@@ -312,7 +341,14 @@ void Con_Init (void)
 //
 // register our commands
 //
-	con_notifytime = Cvar_Get ("con_notifytime", "3", 0);
+	con_notifytime = Cvar_Get ("con_notifytime", "8", 0);
+	gl_driver = Cvar_Get ("gl_driver", "", 0);
+	con_scale = Cvar_Get ("con_scale", "1", 0);
+	con_highres = Cvar_Get ("con_highres", "0", 0);
+	if (gl_driver->string[0] == '3')
+		con_autosize = Cvar_Get ("con_autosize", "0", 0);
+	else
+		con_autosize = Cvar_Get ("con_autosize", "1", 0);
 
 	Cmd_AddCommand ("toggleconsole", Con_ToggleConsole_f);
 	Cmd_AddCommand ("togglechat", Con_ToggleChat_f);
@@ -339,6 +375,7 @@ void Con_Linefeed (void)
 	, ' ', con.linewidth);
 }
 
+
 /*
 ================
 Con_Print
@@ -347,6 +384,13 @@ Handles cursor positioning, line wrapping, etc
 All console printing must go through this in order to be logged to disk
 If no console is visible, the text will appear at the top of the game window
 ================
+*/
+/*
+==============================================================================
+
+DRAWING
+
+==============================================================================
 */
 void Con_Print (char *txt)
 {
@@ -392,7 +436,7 @@ void Con_Print (char *txt)
 			Con_Linefeed ();
 		// mark time for transparent overlay
 			if (con.current >= 0)
-				con.times[con.current % NUM_CON_TIMES] = cls.realtime;
+				CON_TIME(con.current) = cls.realtime;
 		}
 
 		switch (c)
@@ -416,27 +460,6 @@ void Con_Print (char *txt)
 		}
 		
 	}
-}
-
-
-/*
-==============
-Con_CenteredPrint
-==============
-*/
-void Con_CenteredPrint (char *text)
-{
-	int		l;
-	char	buffer[1024];
-
-	l = strlen(text);
-	l = (con.linewidth-l)/2;
-	if (l < 0)
-		l = 0;
-	memset (buffer, ' ', l);
-	strcpy (buffer+l, text);
-	strcat (buffer, "\n");
-	Con_Print (buffer);
 }
 
 /*
@@ -497,27 +520,41 @@ Con_DrawNotify
 Draws the last few lines of output transparently over the game top
 ================
 */
+/* Kingpin: the notify area is scaled by width/640 and, unless cl_oldchat is set, chat lines (first character has the high bit
+   set, marked by the server) are drawn separately in the scoreboard font: word-wrapped, bottom anchored, fading out over
+   2 * con_notifytime.  The say: prompt is also drawn in that font (6 pixel columns). */
 void Con_DrawNotify (void)
 {
+	extern float	con_notify_color[3];	/* text colour handed to DrawCharScoreboard */
+	extern cvar_t	*cl_oldchat;
 	int		x, v;
 	char	*text;
-	int		i;
+	int		i, j;
 	int		time;
 	char	*s;
 	int		skip;
+	float	scale;
+	float	age, alpha1;
+	int		lim1, lim2;
+	int		lines, first, cnt, y;
+
+	scale = viddef.width * (1.0f/640);
+	lines = 0;
 
 	v = 0;
-	for (i= con.current-NUM_CON_TIMES+1 ; i<=con.current ; i++)
+	for (i= con.current-3 ; i<=con.current ; i++)
 	{
 		if (i < 0)
 			continue;
-		time = con.times[i % NUM_CON_TIMES];
+		time = (int)CON_TIME(i);
 		if (time == 0)
 			continue;
+		text = con.text + (i % con.totallines)*con.linewidth;
 		time = cls.realtime - time;
 		if (time > con_notifytime->value*1000)
 			continue;
-		text = con.text + (i % con.totallines)*con.linewidth;
+		if (cl_oldchat->value == 0 && (unsigned char)text[0] >= 0x80)
+			continue;
 		
 		for (x = 0 ; x < con.linewidth ; x++)
 			re.DrawChar ( (x+1)<<3, v, text[x]);
@@ -526,30 +563,125 @@ void Con_DrawNotify (void)
 	}
 
 
+	if (cl_oldchat->value == 0)
+	{
+		lim1 = (int)(scale * 24.0);
+		lim2 = (int)(scale * 30.0);
+
+		// count the wrapped lines of the chat lines that are still visible
+		for (j = con.current ; j >= 0 && lines < 8 ; j--)
+		{
+			if (j < 0)
+				continue;
+			time = (int)CON_TIME(j);
+			if (time == 0)
+				continue;
+			text = con.text + (j % con.totallines)*con.linewidth;
+			if (cls.realtime - time > 1000 * (((unsigned char)text[0] < 0x80 ? 1 : 2) * con_notifytime->value))
+				continue;
+			if ((unsigned char)text[0] < 0x80)
+				continue;
+			first = j;
+			lines++;
+			cnt = 0;
+			for (x = 0 ; x < con.linewidth ; x++)
+			{
+				cnt++;
+				if (x < con.linewidth-1)
+				{
+					if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
+						|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
+					{
+						lines++;
+						cnt = 1;
+					}
+				}
+			}
+		}
+
+		y = (int)(scale * 360.0f) - (int)(scale * 9.0) * lines;
+		if (lines > 0)
+		{
+			for (i = first ; i <= con.current ; i++)
+			{
+				if (i < 0)
+					continue;
+				time = (int)CON_TIME(i);
+				if (time == 0)
+					continue;
+				time = cls.realtime - time;
+				age = time;
+				text = con.text + (i % con.totallines)*con.linewidth;
+				if (age > con_notifytime->value * 2000)
+					continue;
+				if ((unsigned char)text[0] < 0x80)
+					continue;
+
+				con_notify_color[0] = 1;
+				con_notify_color[1] = 1;
+				con_notify_color[2] = 1;
+				cnt = 0;
+				alpha1 = 0.5f;
+				if ((text[0] & 0x7f) == '>')
+				{
+					con_notify_color[0] = 1;
+					con_notify_color[1] = 1;
+					con_notify_color[2] = 0.5f;
+					alpha1 = 1.0f;
+				}
+
+				for (x = 0 ; x < con.linewidth ; x++)
+				{
+					cnt++;
+					if (x < con.linewidth-1)
+					{
+						if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
+							|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
+						{
+							y += (int)(scale * 9.0);
+							cnt = 1;
+						}
+					}
+					if ((text[x] & 0x7f) == ':' && x == 0)
+					{
+						cnt--;
+						continue;
+					}
+					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], (int)con_notify_color, scale * 0.5,
+						(con_notifytime->value * 1000 > age) ? alpha1 : (1.0 - (time / (con_notifytime->value * 2000.0) - 0.5) * 2) * alpha1);
+				}
+				y += (int)(scale * 9.0);
+			}
+		}
+	}
+
+
 	if (cls.key_dest == key_message)
 	{
+		con_notify_color[0] = 1;
+		con_notify_color[1] = 1;
+		con_notify_color[2] = 1;
 		if (chat_team)
 		{
-			DrawString (8, v, "say_team:");
-			skip = 11;
+			DrawStringScoreboard (8, v, "say_team:", (int)con_notify_color);
+			skip = 9;
 		}
 		else
 		{
-			DrawString (8, v, "say:");
+			DrawStringScoreboard (8, v, "say:", (int)con_notify_color);
 			skip = 5;
 		}
-
 		s = chat_buffer;
-		if (chat_bufferlen > (viddef.width>>3)-(skip+1))
-			s += chat_bufferlen - ((viddef.width>>3)-(skip+1));
+		if (chat_bufferlen > (viddef.width/12)-(skip+1))
+			s += chat_bufferlen - ((viddef.width/12)-(skip+1));
 		x = 0;
-		while(s[x])
+		while (s[x])
 		{
-			re.DrawChar ( (x+skip)<<3, v, s[x]);
+			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], (int)con_notify_color, 1.0f, 1.0f);
 			x++;
 		}
-		re.DrawChar ( (x+skip)<<3, v, 10+((cls.realtime>>8)&1));
-		v += 8;
+		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));
+		v += 18;
 	}
 	
 	if (v)
@@ -568,11 +700,11 @@ Draws the console with the solid background
 */
 void Con_DrawConsole (float frac)
 {
+	int				lines;
 	int				i, j, x, y, n;
 	int				rows;
 	char			*text;
 	int				row;
-	int				lines;
 	char			version[64];
 	char			dlbar[1024];
 
@@ -584,25 +716,25 @@ void Con_DrawConsole (float frac)
 		lines = viddef.height;
 
 // draw the background
-	re.DrawStretchPic (0, -viddef.height+lines, viddef.width, viddef.height, "conback");
+	re.DrawStretchPic (0, -viddef.height+lines, viddef.width, viddef.height, "/pics/conback.tga");
 	SCR_AddDirtyPoint (0,0);
 	SCR_AddDirtyPoint (viddef.width-1,lines-1);
 
-	Com_sprintf (version, sizeof(version), "v%4.2f", VERSION);
-	for (x=0 ; x<5 ; x++)
-		re.DrawChar (viddef.width-44+x*8, lines-12, 128 + version[x] );
+	Com_sprintf (version, sizeof(version), "v%4.2f", 1.21);
+	for (x=0 ; x<strlen(version) ; x++)
+		re.DrawChar ((int)(viddef.width*(1.0/con_mul) - con_mul*20 - 24 - 8 +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), 128 + version[x] );
 
 // draw the text
-	con.vislines = lines;
+	con.vislines = (int)((1.0/con_mul)*lines);
 	
 #if 0
 	rows = (lines-8)>>3;		// rows of text to draw
 
 	y = lines - 24;
 #else
-	rows = (lines-22)>>3;		// rows of text to draw
+	rows = (con.vislines-22)>>3;		// rows of text to draw
 
-	y = lines - 30;
+	y = con.vislines - 30;
 #endif
 
 // draw from the bottom up
@@ -666,7 +798,7 @@ void Con_DrawConsole (float frac)
 		dlbar[i++] = '\x82';
 		dlbar[i] = 0;
 
-		sprintf(dlbar + strlen(dlbar), " %02d%%", cls.downloadpercent);
+		sprintf(dlbar + strlen(dlbar), " %dk / %dk", cls.dl_recvd, cls.dl_nblocks);
 
 		// draw it
 		y = con.vislines-12;

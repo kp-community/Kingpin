@@ -21,6 +21,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
+// As in Quake II 3.19 sv_outputbuf is defined here; voice_test is read here (SV_StartSound).
+char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
+cvar_t	*voice_test;
+
 /*
 =============================================================================
 
@@ -29,7 +33,6 @@ Com_Printf redirection
 =============================================================================
 */
 
-char sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
 void SV_FlushRedirect (int sv_redirected, char *outputbuf)
 {
@@ -269,6 +272,13 @@ If origin is NULL, the origin is determined from the entity origin
 or the midpoint of the entity box for bmodels.
 ==================
 */  
+/*
+===============================================================================
+
+FRAME UPDATES
+
+===============================================================================
+*/
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs)
@@ -289,8 +299,14 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 //	if (channel < 0 || channel > 15)
 //		Com_Error (ERR_FATAL, "SV_StartSound: channel = %i", channel);
 
-	if (timeofs < 0 || timeofs > 0.255)
+	if (timeofs < -3.5 || timeofs > 0.255)
 		Com_Error (ERR_FATAL, "SV_StartSound: timeofs = %f", timeofs);
+
+	// Kingpin: voices are pitched by a negative time offset
+	if ((channel & 7) == 2 && entity->voice_pitch && entity->voice_pitch != 1.0)
+		timeofs = -entity->voice_pitch;
+	if ((channel & 7) == 2 && voice_test->value != 1.0)
+		timeofs = -voice_test->value;
 
 	ent = NUM_FOR_EDICT(entity);
 
@@ -320,8 +336,10 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	// always send the entity number for channel overrides
 	flags |= SND_ENT;
 
-	if (timeofs)
-		flags |= SND_OFFSET;
+	if (timeofs > 0)
+		flags |= 0x10;		// SND_OFFSET
+	else if (timeofs < 0)
+		flags |= 0x20;		// negative offset
 
 	// use the entity origin unless it is a bmodel or explicitly specified
 	if (!origin)
@@ -348,6 +366,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		MSG_WriteByte (&sv.multicast, attenuation*64);
 	if (flags & SND_OFFSET)
 		MSG_WriteByte (&sv.multicast, timeofs*1000);
+
+	if (flags & 0x20)
+		MSG_WriteByte (&sv.multicast, -timeofs*64);
 
 	if (flags & SND_ENT)
 		MSG_WriteShort (&sv.multicast, sendchan);
@@ -559,9 +580,11 @@ void SV_SendClientMessages (void)
 		else
 		{
 	// just update reliable	if needed
-			if (c->netchan.message.cursize	|| curtime - c->netchan.last_sent > 1000 )
-				Netchan_Transmit (&c->netchan, 0, NULL);
+			if (c->netchan.message2.cursize || c->netchan.message.cursize	|| curtime - c->netchan.last_sent > 1000 )
+			{
+				Netchan_Transmit (&c->netchan, c->netchan.message2.cursize, c->netchan.message2_buf);
+				SZ_Clear (&c->netchan.message2);
 		}
 	}
 }
-
+}

@@ -42,7 +42,7 @@ void SV_BeginDemoserver (void)
 	char		name[MAX_OSPATH];
 
 	Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
-	FS_FOpenFile (name, &sv.demofile);
+	FS_FOpenFile (name, &sv.demofile, 1);
 	if (!sv.demofile)
 		Com_Error (ERR_DROP, "Couldn't open %s\n", name);
 }
@@ -140,6 +140,16 @@ void SV_Configstrings_f (void)
 		SV_New_f ();
 		return;
 	}
+
+	// Kingpin: single player hands the client the configstring table by pointer
+	if (!deathmatch->value && !dedicated->value)
+	{
+		MSG_WriteByte (&sv_client->netchan.message, svc_configstring_pointer);
+		MSG_WriteLong (&sv_client->netchan.message, (int)sv.configstrings);
+		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+		MSG_WriteString (&sv_client->netchan.message, va("cmd baselines %i 0\n",svs.spawncount) );
+		return;
+	}
 	
 	start = atoi(Cmd_Argv(2));
 
@@ -211,7 +221,7 @@ void SV_Baselines_f (void)
 		if (base->modelindex || base->sound || base->effects)
 		{
 			MSG_WriteByte (&sv_client->netchan.message, svc_spawnbaseline);
-			MSG_WriteDeltaEntity (&nullstate, base, &sv_client->netchan.message, true, true);
+			MSG_WriteDeltaEntity (&nullstate, base, &sv_client->netchan.message, true, true, 0, 100);
 		}
 		start++;
 	}
@@ -253,6 +263,137 @@ void SV_Begin_f (void)
 	ge->ClientBegin (sv_player);
 
 	Cbuf_InsertFromDefer ();
+}
+
+//=============================================================================
+
+// Kingpin chunked download (1K blocks, optional reliable "nextdl2" path)
+void SV_NextDownloadChunk_f (void)
+{
+	int		size;
+	int		r;
+	char	*s;
+	int		chunk;
+	sizebuf_t	*msgm;
+	int		unreliable;
+
+	if (!sv_client->download)
+		return;
+
+	if (!strcmp (Cmd_Argv(0), "nextdl2"))
+	{
+		s = Cmd_Argv(1);
+		if (!s || !*s)
+			return;
+		chunk = atoi (s);
+		unreliable = 0;
+		msgm = &sv_client->netchan.message2;
+	}
+	else
+	{
+		chunk = sv_client->downloadcount / 1024;
+		unreliable = 1;
+		msgm = &sv_client->netchan.message;
+	}
+
+	sv_client->downloadcount = chunk * 1024;
+
+	r = sv_client->downloadsize - sv_client->downloadcount;
+	if (r > 1024)
+		r = 1024;
+
+	MSG_WriteByte (msgm, svc_pushdownload);
+	MSG_WriteShort (msgm, r);
+	MSG_WriteLong (msgm, sv_client->downloadsize);
+	MSG_WriteLong (msgm, sv_client->downloadid);
+	MSG_WriteLong (msgm, chunk);
+
+	sv_client->downloadcount += r;
+	size = sv_client->downloadsize;
+	if (!size)
+		size = 1;
+	SZ_Write (msgm, sv_client->download + sv_client->downloadcount - r, r);
+
+	if (!unreliable)
+	{
+		Netchan_Transmit (&sv_client->netchan, sv_client->netchan.message2.cursize, sv_client->netchan.message2_buf);
+		SZ_Clear (&sv_client->netchan.message2);
+	}
+
+	if (sv_client->downloadcount != sv_client->downloadsize)
+		return;
+
+	FS_FreeFile (sv_client->download);
+	sv_client->download = NULL;
+}
+
+/*
+==================
+SV_BeginDownload5_f
+
+Kingpin "download" variant with a third (resume offset in KB) argument; the
+second argument is stored in the Kingpin client_t member.
+==================
+*/
+void SV_BeginDownload5_f (void)
+{
+	char	*name;
+	extern	cvar_t *allow_download;
+	extern	cvar_t *allow_download_players;
+	extern	cvar_t *allow_download_models;
+	extern	cvar_t *allow_download_sounds;
+	extern	cvar_t *allow_download_maps;
+	extern	int		file_from_pak;
+	int		offset = 0;
+	int		kpval;
+
+	name = Cmd_Argv(1);
+	kpval = atoi(Cmd_Argv(2));
+
+	if (Cmd_Argc() > 3)
+		offset = atoi(Cmd_Argv(3)) << 10;
+
+	if (strstr (name, "..") || !allow_download->value
+		|| *name == '.'
+		|| *name == '/'
+		|| name[strlen(name)-1] == '/'
+		|| (strncmp(name, "players/", 6) == 0 && !allow_download_players->value)
+		|| (strncmp(name, "models/", 6) == 0 && !allow_download_models->value)
+		|| (strncmp(name, "sound/", 6) == 0 && !allow_download_sounds->value)
+		|| (strncmp(name, "maps/", 6) == 0 && !allow_download_maps->value)
+		|| !strstr (name, "/") )
+	{
+		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
+		MSG_WriteShort (&sv_client->netchan.message, -1);
+		MSG_WriteByte (&sv_client->netchan.message, 0);
+		return;
+	}
+
+	if (sv_client->download)
+		FS_FreeFile (sv_client->download);
+
+	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
+	sv_client->downloadcount = offset;
+	sv_client->downloadid = kpval;
+
+	if (!sv_client->download
+		|| !sv_client->downloadsize
+		|| (strncmp(name, "maps/", 5) == 0 && file_from_pak))
+	{
+		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
+		if (sv_client->download) {
+			FS_FreeFile (sv_client->download);
+			sv_client->download = NULL;
+		}
+
+		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
+		MSG_WriteShort (&sv_client->netchan.message, -1);
+		MSG_WriteByte (&sv_client->netchan.message, 0);
+		return;
+	}
+
+	SV_NextDownloadChunk_f ();
+	Com_DPrintf ("Downloading %s to %s\n", name, sv_client->name);
 }
 
 //=============================================================================
@@ -322,6 +463,7 @@ void SV_BeginDownload_f(void)
 		|| *name == '.' 
 		// leading slash bad as well, must be in subdir
 		|| *name == '/'
+		|| name[strlen(name)-1] == '/'
 		// next up, skin check
 		|| (strncmp(name, "players/", 6) == 0 && !allow_download_players->value)
 		// now models
@@ -345,9 +487,6 @@ void SV_BeginDownload_f(void)
 
 	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	sv_client->downloadcount = offset;
-
-	if (offset > sv_client->downloadsize)
-		sv_client->downloadcount = sv_client->downloadsize;
 
 	if (!sv_client->download
 		// special check for maps, if it came from a pak file, don't allow
@@ -407,7 +546,7 @@ void SV_Nextserver (void)
 	char	*v;
 
 	//ZOID, ss_pic can be nextserver'd in coop mode
-	if (sv.state == ss_game || (sv.state == ss_pic && !Cvar_VariableValue("coop")))
+	if (sv.state == ss_game || sv.state == ss_pic)
 		return;		// can't nextserver while playing a normal game
 
 	svs.spawncount++;	// make sure another doesn't sneak in
@@ -422,6 +561,16 @@ void SV_Nextserver (void)
 	Cvar_Set ("nextserver","");
 }
 
+// Kingpin addition: tells the client to upgrade, then refuses the (pushed) download
+void SV_UpgradeRequired (void)
+{
+	MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+	MSG_WriteString (&sv_client->netchan.message, va("echo You must upgrade before you can download from this server.\n") );
+	MSG_WriteByte (&sv_client->netchan.message, svc_pushdownload);
+	MSG_WriteShort (&sv_client->netchan.message, -1);
+	MSG_WriteByte (&sv_client->netchan.message, 0);
+}
+
 /*
 ==================
 SV_Nextserver_f
@@ -433,11 +582,8 @@ to the next server,
 void SV_Nextserver_f (void)
 {
 	if ( atoi(Cmd_Argv(1)) != svs.spawncount ) {
-		Com_DPrintf ("Nextserver() from wrong level, from %s\n", sv_client->name);
 		return;		// leftover from last server
 	}
-
-	Com_DPrintf ("Nextserver() from %s\n", sv_client->name);
 
 	SV_Nextserver ();
 }
@@ -463,6 +609,12 @@ ucmd_t ucmds[] =
 	// issued by hand at client consoles	
 	{"info", SV_ShowServerinfo_f},
 
+	// Kingpin chunked-download commands first, then the Quake II pair
+	{"download5", SV_BeginDownload5_f},
+	{"nextdl2", SV_NextDownloadChunk_f},
+	{"download2", SV_UpgradeRequired},
+	{"download3", SV_UpgradeRequired},
+	{"download4", SV_UpgradeRequired},
 	{"download", SV_BeginDownload_f},
 	{"nextdl", SV_NextDownload_f},
 
@@ -474,6 +626,9 @@ ucmd_t ucmds[] =
 SV_ExecuteUserCommand
 ==================
 */
+void KeyDown (void *b);
+void KeyUp (void *b);
+extern char in_activate[];	// kbutton_t (cl_input.c, "+activate" / "-activate")
 void SV_ExecuteUserCommand (char *s)
 {
 	ucmd_t	*u;
@@ -489,6 +644,14 @@ void SV_ExecuteUserCommand (char *s)
 			u->func ();
 			break;
 		}
+
+	if (!strcmp (Cmd_Argv(0), "+activate"))
+		KeyDown (in_activate);
+	else if (!strcmp (Cmd_Argv(0), "-activate"))
+	{
+		KeyUp (in_activate);
+		return;
+	}
 
 	if (!u->name && sv.state == ss_game)
 		ge->ClientCommand (sv_player);
@@ -610,13 +773,12 @@ void SV_ExecuteClientMessage (client_t *cl)
 			calculatedChecksum = COM_BlockSequenceCRCByte (
 				net_message.data + checksumIndex + 1,
 				net_message.readcount - checksumIndex - 1,
-				cl->netchan.incoming_sequence);
+				cl->netchan.incoming_sequence, cl->challenge);
 
 			if (calculatedChecksum != checksum)
 			{
-				Com_DPrintf ("Failed command checksum for %s (%d != %d)/%d\n", 
-					cl->name, calculatedChecksum, checksum, 
-					cl->netchan.incoming_sequence);
+				Com_DPrintf ("Failed command checksum for %s\n", 
+					cl->name);
 				return;
 			}
 

@@ -21,6 +21,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qcommon.h"
 #include <setjmp.h>
 
+/* data defined in this file */
+cvar_t	*deathmatch;
+cvar_t	*verbose;
+
 #define	MAXPRINTMSG	4096
 
 #define MAX_NUM_ARGVS	50
@@ -153,7 +157,7 @@ void Com_DPrintf (char *fmt, ...)
 	va_list		argptr;
 	char		msg[MAXPRINTMSG];
 		
-	if (!developer || !developer->value)
+	if (!developer || !developer->value || !verbose || !verbose->value)
 		return;			// don't confuse non-developers with techie stuff...
 
 	va_start (argptr,fmt);
@@ -174,7 +178,8 @@ do the apropriate things.
 */
 void Com_Error (int code, char *fmt, ...)
 {
-	va_list		argptr;
+	cvar_t	*win_allowalttab;
+	va_list		argptr1;
 	static char		msg[MAXPRINTMSG];
 	static	qboolean	recursive;
 
@@ -182,9 +187,13 @@ void Com_Error (int code, char *fmt, ...)
 		Sys_Error ("recursive error after: %s", msg);
 	recursive = true;
 
-	va_start (argptr,fmt);
-	vsprintf (msg,fmt,argptr);
-	va_end (argptr);
+	win_allowalttab = Cvar_Get ("win_allowalttab", "0", 0);
+	if (!win_allowalttab->value)
+		WIN_EnableAltTab ();
+
+	va_start (argptr1,fmt);
+	vsprintf (msg,fmt,argptr1);
+	va_end (argptr1);
 	
 	if (code == ERR_DISCONNECT)
 	{
@@ -471,9 +480,12 @@ Writes part of a packetentities message.
 Can delta from either a baseline or a previous packet_entity
 ==================
 */
-void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity)
+void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
-	int		bits;
+	int				partmasko1, im, j, skinmask5o, n, lightbitsj;
+	int				b, partstart1;
+			/* partstart1: msg->cursize before the model parts; the original game stores it and never reads it back */
+	int	bits1;
 
 	if (!to->number)
 		Com_Error (ERR_FATAL, "Unset entity number");
@@ -481,188 +493,302 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 		Com_Error (ERR_FATAL, "Entity number >= MAX_EDICTS");
 
 // send an update
-	bits = 0;
+	bits1 = 0;
 
 	if (to->number >= 256)
-		bits |= U_NUMBER16;		// number8 is implicit otherwise
+		bits1 |= U_NUMBER16;		// number8 is implicit otherwise
 
 	if (to->origin[0] != from->origin[0])
-		bits |= U_ORIGIN1;
+		bits1 |= U_ORIGIN1;
 	if (to->origin[1] != from->origin[1])
-		bits |= U_ORIGIN2;
+		bits1 |= U_ORIGIN2;
 	if (to->origin[2] != from->origin[2])
-		bits |= U_ORIGIN3;
+		bits1 |= U_ORIGIN3;
+
+	// Kingpin: a small step is sent as three bytes (see U_ORIGIN_BYTE)
+	if (closeorigin && (bits1 & (U_ORIGIN1|U_ORIGIN2|U_ORIGIN3)) && VectorDistance (to->origin, from->origin) < 32)
+		bits1 |= U_ORIGIN_BYTE;
 
 	if ( to->angles[0] != from->angles[0] )
-		bits |= U_ANGLE1;		
+		bits1 |= U_ANGLE1;		
 	if ( to->angles[1] != from->angles[1] )
-		bits |= U_ANGLE2;
+		bits1 |= U_ANGLE2;
 	if ( to->angles[2] != from->angles[2] )
-		bits |= U_ANGLE3;
+		bits1 |= U_ANGLE3;
 		
 	if ( to->skinnum != from->skinnum )
 	{
 		if ((unsigned)to->skinnum < 256)
-			bits |= U_SKIN8;
+			bits1 |= U_SKIN8;
 		else if ((unsigned)to->skinnum < 0x10000)
-			bits |= U_SKIN16;
+			bits1 |= U_SKIN16;
 		else
-			bits |= (U_SKIN8|U_SKIN16);
+			bits1 |= (U_SKIN8|U_SKIN16);
 	}
 		
 	if ( to->frame != from->frame )
 	{
 		if (to->frame < 256)
-			bits |= U_FRAME8;
+			bits1 |= U_FRAME8;
 		else
-			bits |= U_FRAME16;
+			bits1 |= U_FRAME16;
 	}
 
 	if ( to->effects != from->effects )
 	{
 		if (to->effects < 256)
-			bits |= U_EFFECTS8;
+			bits1 |= U_EFFECTS8;
 		else if (to->effects < 0x8000)
-			bits |= U_EFFECTS16;
+			bits1 |= U_EFFECTS16;
 		else
-			bits |= U_EFFECTS8|U_EFFECTS16;
+			bits1 |= U_EFFECTS16|U_EFFECTS8;
 	}
-	
+
 	if ( to->renderfx != from->renderfx )
 	{
 		if (to->renderfx < 256)
-			bits |= U_RENDERFX8;
-		else if (to->renderfx < 0x8000)
-			bits |= U_RENDERFX16;
+			bits1 |= U_RENDERFX8;
+		else if (0x8000 > to->renderfx)
+			bits1 |= U_RENDERFX16;
 		else
-			bits |= U_RENDERFX8|U_RENDERFX16;
+			bits1 |= U_RENDERFX8|U_RENDERFX16;
 	}
 	
+	// renderfx2 travels with renderfx (the reader fills both from the same bits)
+	if ( to->renderfx2 != from->renderfx2 )
+	{
+		if (to->renderfx2 < 256)
+			bits1 |= U_RENDERFX8;
+		else if (to->renderfx2 < 0x8000)
+			bits1 |= U_RENDERFX16;
+		else
+			bits1 |= U_RENDERFX8|U_RENDERFX16;
+	}
+
 	if ( to->solid != from->solid )
-		bits |= U_SOLID;
+		bits1 |= U_SOLID;
 
 	// event is not delta compressed, just 0 compressed
 	if ( to->event  )
-		bits |= U_EVENT;
+		bits1 |= U_EVENT;
 	
 	if ( to->modelindex != from->modelindex )
-		bits |= U_MODEL;
-	if ( to->modelindex2 != from->modelindex2 )
-		bits |= U_MODEL2;
-	if ( to->modelindex3 != from->modelindex3 )
-		bits |= U_MODEL3;
-	if ( to->modelindex4 != from->modelindex4 )
-		bits |= U_MODEL4;
+		bits1 |= U_MODEL;
+	if (!(to->modelindex == 255 && version >= 0x72))
+	{
+		if ( to->num_parts != from->num_parts)
+			bits1 |= U_NUMPARTS;
+		if (memcmp (to->model_parts, from->model_parts, sizeof(to->model_parts)))
+			bits1 |= U_MODELPARTS;
+	}
+	else
+	{
+		// the custom player model: the weapon part (model_parts[3]) is sent as a single byte
+		if ( to->model_parts[3].modelindex == 255 ||
+			(from->model_parts[3].modelindex == 255 && to->model_parts[3].modelindex != from->model_parts[3].modelindex))
+			bits1 |= U_MODEL3;
+	}
 
 	if ( to->sound != from->sound )
-		bits |= U_SOUND;
+	{
+		if (to->sound > 255)
+			bits1 |= U_SOUND16;
+		else
+			bits1 |= U_SOUND;
+	}
 
 	if (newentity || (to->renderfx & RF_BEAM))
-		bits |= U_OLDORIGIN;
+		bits1 |= U_OLDORIGIN;
 
 	//
 	// write the message
 	//
-	if (!bits && !force)
-		return;		// nothing to send!
+	if (memcmp (&to->model_lighting, &from->model_lighting, sizeof(to->model_lighting)))
+		bits1 |= U_MODELLIGHTING;
+
+	if (to->scale != from->scale)
+		bits1 |= U_SCALE;
+
+	//
+	// write the message
+	//
+	if (!bits1 && !force)
+		return;
+	{
+		if (bits1 & 0xff000000)
+			bits1 |= U_MOREBITS3 | U_MOREBITS2 | U_MOREBITS1;
+	else if (bits1 & 0x00ff0000)
+			bits1 |= U_MOREBITS2 | U_MOREBITS1;
+	else if (bits1 & 0x0000ff00)
+			bits1 |= U_MOREBITS1;
+
+	MSG_WriteByte (msg,	bits1&255 );
+
+	if (bits1 & 0xff000000)
+	{
+		MSG_WriteByte (msg,	(bits1>>8)&255 );
+		MSG_WriteByte (msg,	(bits1>>16)&255 );
+		MSG_WriteByte (msg,	(bits1>>24)&255 );
+	}
+	else if (bits1 & 0x00ff0000)
+	{
+		MSG_WriteByte (msg,	(bits1>>8)&255 );
+		MSG_WriteByte (msg,	(bits1>>16)&255 );
+	}
+	else if (bits1 & 0x0000ff00)
+	{
+		MSG_WriteByte (msg,	(bits1>>8)&255 );
+	}
 
 	//----------
 
-	if (bits & 0xff000000)
-		bits |= U_MOREBITS3 | U_MOREBITS2 | U_MOREBITS1;
-	else if (bits & 0x00ff0000)
-		bits |= U_MOREBITS2 | U_MOREBITS1;
-	else if (bits & 0x0000ff00)
-		bits |= U_MOREBITS1;
-
-	MSG_WriteByte (msg,	bits&255 );
-
-	if (bits & 0xff000000)
-	{
-		MSG_WriteByte (msg,	(bits>>8)&255 );
-		MSG_WriteByte (msg,	(bits>>16)&255 );
-		MSG_WriteByte (msg,	(bits>>24)&255 );
-	}
-	else if (bits & 0x00ff0000)
-	{
-		MSG_WriteByte (msg,	(bits>>8)&255 );
-		MSG_WriteByte (msg,	(bits>>16)&255 );
-	}
-	else if (bits & 0x0000ff00)
-	{
-		MSG_WriteByte (msg,	(bits>>8)&255 );
-	}
-
-	//----------
-
-	if (bits & U_NUMBER16)
+	if (bits1 & U_NUMBER16)
 		MSG_WriteShort (msg, to->number);
 	else
 		MSG_WriteByte (msg,	to->number);
 
-	if (bits & U_MODEL)
+	if (bits1 & U_MODEL)
 		MSG_WriteByte (msg,	to->modelindex);
-	if (bits & U_MODEL2)
-		MSG_WriteByte (msg,	to->modelindex2);
-	if (bits & U_MODEL3)
-		MSG_WriteByte (msg,	to->modelindex3);
-	if (bits & U_MODEL4)
-		MSG_WriteByte (msg,	to->modelindex4);
-
-	if (bits & U_FRAME8)
+	if (bits1 & U_NUMPARTS)
+		MSG_WriteByte (msg,	to->num_parts);
+	if (bits1 & U_MODELPARTS)
+		{
+			// one mask byte of the parts that changed, then per part a mask of what changed
+			partstart1 = msg->cursize;
+			partmasko1 = 0;
+			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
+			{
+				if (memcmp (&to->model_parts[im], &from->model_parts[im], sizeof(model_part_t)))
+					partmasko1 |= 1<<im;
+			}
+			MSG_WriteByte (msg, partmasko1);
+	
+			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
+			{
+				if (!(partmasko1 & (1<<im))) continue;
+				b = 0;
+					if (to->model_parts[im].modelindex != from->model_parts[im].modelindex)
+						b |= 1;
+					if (to->model_parts[im].invisible_objects != from->model_parts[im].invisible_objects)
+						b |= 2;
+					if (memcmp (to->model_parts[im].skinnum, from->model_parts[im].skinnum, MAX_MODELPART_OBJECTS))
+						b |= 4;
+					MSG_WriteByte (msg, b);
+	
+					if (b & 1)
+						MSG_WriteByte (msg, to->model_parts[im].modelindex);
+					if (b & 2)
+						MSG_WriteByte (msg, to->model_parts[im].invisible_objects);
+					if (b & 4)
+					{
+						skinmask5o = 0;
+						for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+						{
+							if (to->model_parts[im].skinnum[j] != from->model_parts[im].skinnum[j])
+								skinmask5o |= 1<<j;
+						}
+						MSG_WriteByte (msg, skinmask5o);
+						for (j=0 ; MAX_MODELPART_OBJECTS>j ; j++)
+						{
+							if ((skinmask5o & (1<<j)))
+								MSG_WriteByte (msg, to->model_parts[im].skinnum[j]);
+						}
+					}
+			}
+		}
+	
+		if (bits1 & U_MODEL3)
+		MSG_WriteByte (msg,	to->model_parts[3].modelindex);
+	if (bits1 & U_FRAME8)
 		MSG_WriteByte (msg, to->frame);
-	if (bits & U_FRAME16)
+	if (bits1 & U_FRAME16)
 		MSG_WriteShort (msg, to->frame);
 
-	if ((bits & U_SKIN8) && (bits & U_SKIN16))		//used for laser colors
+	if ((bits1 & U_SKIN8) && (bits1 & U_SKIN16))		//used for laser colors
 		MSG_WriteLong (msg, to->skinnum);
-	else if (bits & U_SKIN8)
+	else if (bits1 & U_SKIN8)
 		MSG_WriteByte (msg, to->skinnum);
-	else if (bits & U_SKIN16)
+	else if (U_SKIN16 & bits1)
 		MSG_WriteShort (msg, to->skinnum);
 
 
-	if ( (bits & (U_EFFECTS8|U_EFFECTS16)) == (U_EFFECTS8|U_EFFECTS16) )
+	if ( (bits1 & (U_EFFECTS8|U_EFFECTS16)) == (U_EFFECTS8|U_EFFECTS16) )
 		MSG_WriteLong (msg, to->effects);
-	else if (bits & U_EFFECTS8)
+	else if (bits1 & U_EFFECTS8)
 		MSG_WriteByte (msg, to->effects);
-	else if (bits & U_EFFECTS16)
+	else if (bits1 & U_EFFECTS16)
 		MSG_WriteShort (msg, to->effects);
 
-	if ( (bits & (U_RENDERFX8|U_RENDERFX16)) == (U_RENDERFX8|U_RENDERFX16) )
+	if ( (bits1 & (U_RENDERFX8|U_RENDERFX16)) == (U_RENDERFX8|U_RENDERFX16) )
 		MSG_WriteLong (msg, to->renderfx);
-	else if (bits & U_RENDERFX8)
+	else if (bits1 & U_RENDERFX8)
 		MSG_WriteByte (msg, to->renderfx);
-	else if (bits & U_RENDERFX16)
+	else if (bits1 & U_RENDERFX16)
 		MSG_WriteShort (msg, to->renderfx);
 
-	if (bits & U_ORIGIN1)
+	if ( (U_RENDERFX8|U_RENDERFX16) == (bits1 & (U_RENDERFX8|U_RENDERFX16)) )
+			MSG_WriteLong (msg, to->renderfx2);
+		else if (bits1 & U_RENDERFX8)
+			MSG_WriteByte (msg, to->renderfx2);
+		else if (bits1 & U_RENDERFX16)
+			MSG_WriteShort (msg, to->renderfx2);
+	
+		if (bits1 & U_ORIGIN_BYTE)
+		{
+			// the difference to the old origin in quarter units, biased by 128
+			if (U_ORIGIN1 & bits1)
+				MSG_WriteByte (msg, (int)((to->origin[0] - from->origin[0]) * 4.0 + 128.0f));
+			if (bits1 & U_ORIGIN2)
+				MSG_WriteByte (msg, (int)((to->origin[1] - from->origin[1]) * 4.0 + 128.0f));
+			if (bits1 & U_ORIGIN3)
+				MSG_WriteByte (msg, (int)((to->origin[2] - from->origin[2]) * 4.0 + 128.0));
+		}
+		else
+		{
+			if (bits1 & U_ORIGIN1)
 		MSG_WriteCoord (msg, to->origin[0]);		
-	if (bits & U_ORIGIN2)
+	if (bits1 & U_ORIGIN2)
 		MSG_WriteCoord (msg, to->origin[1]);
-	if (bits & U_ORIGIN3)
+	if (bits1 & U_ORIGIN3)
 		MSG_WriteCoord (msg, to->origin[2]);
-
-	if (bits & U_ANGLE1)
+		}
+	
+		if (bits1 & U_ANGLE1)
 		MSG_WriteAngle(msg, to->angles[0]);
-	if (bits & U_ANGLE2)
+	if (bits1 & U_ANGLE2)
 		MSG_WriteAngle(msg, to->angles[1]);
-	if (bits & U_ANGLE3)
+	if (bits1 & U_ANGLE3)
 		MSG_WriteAngle(msg, to->angles[2]);
 
-	if (bits & U_OLDORIGIN)
+	if (bits1 & U_OLDORIGIN)
 	{
 		MSG_WriteCoord (msg, to->old_origin[0]);
 		MSG_WriteCoord (msg, to->old_origin[1]);
 		MSG_WriteCoord (msg, to->old_origin[2]);
 	}
 
-	if (bits & U_SOUND)
+	if (bits1 & U_SOUND)
 		MSG_WriteByte (msg, to->sound);
-	if (bits & U_EVENT)
+	if (bits1 & U_SOUND16)
+			MSG_WriteShort (msg, to->sound);
+	
+		if (bits1 & U_EVENT)
 		MSG_WriteByte (msg, to->event);
-	if (bits & U_SOLID)
+	if (bits1 & U_SOLID)
 		MSG_WriteShort (msg, to->solid);
+	
+		if (bits1 & U_SCALE)
+			MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
+	
+		if (bits1 & U_MODELLIGHTING)
+		{
+			// up to three light indexes (+1) in 10 bit fields
+			lightbitsj = 0;
+			for (n=0 ; n<to->model_lighting.num_dir_lights ; n++)
+				lightbitsj += (to->model_lighting.light_indexes[n] + 1) << (n*10);
+			MSG_WriteLong (msg, lightbitsj);
+		}
+	}
 }
 
 
@@ -893,7 +1019,7 @@ void *SZ_GetSpace (sizebuf_t *buf, int length)
 	if (buf->cursize + length > buf->maxsize)
 	{
 		if (!buf->allowoverflow)
-			Com_Error (ERR_FATAL, "SZ_GetSpace: overflow without allowoverflow set");
+			Com_Error (ERR_FATAL, "SZ_GetSpace: overflow without allowoverflow set\n(Cursize = %i, Requested = %i, Max = %i)", buf->cursize, length, buf->maxsize);
 		
 		if (length > buf->maxsize)
 			Com_Error (ERR_FATAL, "SZ_GetSpace: %i is > full buffer size", length);
@@ -1193,13 +1319,15 @@ void *Z_Malloc (int size)
 	return Z_TagMalloc (size, 0);
 }
 
+/* Quake II 3.19 has a 1024-byte chktbl[] here for COM_BlockSequenceCRCByte; Kingpin's COM_BlockSequenceCRCByte below uses
+   bytedirs instead, so it is gone. */
 
 //============================================================================
 
 
 /*
 ====================
-COM_BlockSequenceCheckByte
+COM_BlockSequenceCRCByte
 
 For proxy protecting
 
@@ -1208,16 +1336,12 @@ For proxy protecting
 
 ====================
 */
-byte	COM_BlockSequenceCheckByte (byte *base, int length, int sequence, int challenge)
+byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challenge)
 {
-	Sys_Error("COM_BlockSequenceCheckByte called\n");
-
-#if 0
 	int		checksum;
 	byte	buf[68];
 	byte	*p;
 	float temp;
-	byte c;
 
 	temp = bytedirs[(sequence/3) % NUMVERTEXNORMALS][sequence % 3];
 	temp = LittleFloat(temp);
@@ -1248,117 +1372,6 @@ byte	COM_BlockSequenceCheckByte (byte *base, int length, int sequence, int chall
 	checksum &= 0xff;
 
 	return checksum;
-#endif
-	return 0;
-}
-
-static byte chktbl[1024] = {
-0x84, 0x47, 0x51, 0xc1, 0x93, 0x22, 0x21, 0x24, 0x2f, 0x66, 0x60, 0x4d, 0xb0, 0x7c, 0xda,
-0x88, 0x54, 0x15, 0x2b, 0xc6, 0x6c, 0x89, 0xc5, 0x9d, 0x48, 0xee, 0xe6, 0x8a, 0xb5, 0xf4,
-0xcb, 0xfb, 0xf1, 0x0c, 0x2e, 0xa0, 0xd7, 0xc9, 0x1f, 0xd6, 0x06, 0x9a, 0x09, 0x41, 0x54,
-0x67, 0x46, 0xc7, 0x74, 0xe3, 0xc8, 0xb6, 0x5d, 0xa6, 0x36, 0xc4, 0xab, 0x2c, 0x7e, 0x85,
-0xa8, 0xa4, 0xa6, 0x4d, 0x96, 0x19, 0x19, 0x9a, 0xcc, 0xd8, 0xac, 0x39, 0x5e, 0x3c, 0xf2,
-0xf5, 0x5a, 0x72, 0xe5, 0xa9, 0xd1, 0xb3, 0x23, 0x82, 0x6f, 0x29, 0xcb, 0xd1, 0xcc, 0x71,
-0xfb, 0xea, 0x92, 0xeb, 0x1c, 0xca, 0x4c, 0x70, 0xfe, 0x4d, 0xc9, 0x67, 0x43, 0x47, 0x94,
-0xb9, 0x47, 0xbc, 0x3f, 0x01, 0xab, 0x7b, 0xa6, 0xe2, 0x76, 0xef, 0x5a, 0x7a, 0x29, 0x0b,
-0x51, 0x54, 0x67, 0xd8, 0x1c, 0x14, 0x3e, 0x29, 0xec, 0xe9, 0x2d, 0x48, 0x67, 0xff, 0xed,
-0x54, 0x4f, 0x48, 0xc0, 0xaa, 0x61, 0xf7, 0x78, 0x12, 0x03, 0x7a, 0x9e, 0x8b, 0xcf, 0x83,
-0x7b, 0xae, 0xca, 0x7b, 0xd9, 0xe9, 0x53, 0x2a, 0xeb, 0xd2, 0xd8, 0xcd, 0xa3, 0x10, 0x25,
-0x78, 0x5a, 0xb5, 0x23, 0x06, 0x93, 0xb7, 0x84, 0xd2, 0xbd, 0x96, 0x75, 0xa5, 0x5e, 0xcf,
-0x4e, 0xe9, 0x50, 0xa1, 0xe6, 0x9d, 0xb1, 0xe3, 0x85, 0x66, 0x28, 0x4e, 0x43, 0xdc, 0x6e,
-0xbb, 0x33, 0x9e, 0xf3, 0x0d, 0x00, 0xc1, 0xcf, 0x67, 0x34, 0x06, 0x7c, 0x71, 0xe3, 0x63,
-0xb7, 0xb7, 0xdf, 0x92, 0xc4, 0xc2, 0x25, 0x5c, 0xff, 0xc3, 0x6e, 0xfc, 0xaa, 0x1e, 0x2a,
-0x48, 0x11, 0x1c, 0x36, 0x68, 0x78, 0x86, 0x79, 0x30, 0xc3, 0xd6, 0xde, 0xbc, 0x3a, 0x2a,
-0x6d, 0x1e, 0x46, 0xdd, 0xe0, 0x80, 0x1e, 0x44, 0x3b, 0x6f, 0xaf, 0x31, 0xda, 0xa2, 0xbd,
-0x77, 0x06, 0x56, 0xc0, 0xb7, 0x92, 0x4b, 0x37, 0xc0, 0xfc, 0xc2, 0xd5, 0xfb, 0xa8, 0xda,
-0xf5, 0x57, 0xa8, 0x18, 0xc0, 0xdf, 0xe7, 0xaa, 0x2a, 0xe0, 0x7c, 0x6f, 0x77, 0xb1, 0x26,
-0xba, 0xf9, 0x2e, 0x1d, 0x16, 0xcb, 0xb8, 0xa2, 0x44, 0xd5, 0x2f, 0x1a, 0x79, 0x74, 0x87,
-0x4b, 0x00, 0xc9, 0x4a, 0x3a, 0x65, 0x8f, 0xe6, 0x5d, 0xe5, 0x0a, 0x77, 0xd8, 0x1a, 0x14,
-0x41, 0x75, 0xb1, 0xe2, 0x50, 0x2c, 0x93, 0x38, 0x2b, 0x6d, 0xf3, 0xf6, 0xdb, 0x1f, 0xcd,
-0xff, 0x14, 0x70, 0xe7, 0x16, 0xe8, 0x3d, 0xf0, 0xe3, 0xbc, 0x5e, 0xb6, 0x3f, 0xcc, 0x81,
-0x24, 0x67, 0xf3, 0x97, 0x3b, 0xfe, 0x3a, 0x96, 0x85, 0xdf, 0xe4, 0x6e, 0x3c, 0x85, 0x05,
-0x0e, 0xa3, 0x2b, 0x07, 0xc8, 0xbf, 0xe5, 0x13, 0x82, 0x62, 0x08, 0x61, 0x69, 0x4b, 0x47,
-0x62, 0x73, 0x44, 0x64, 0x8e, 0xe2, 0x91, 0xa6, 0x9a, 0xb7, 0xe9, 0x04, 0xb6, 0x54, 0x0c,
-0xc5, 0xa9, 0x47, 0xa6, 0xc9, 0x08, 0xfe, 0x4e, 0xa6, 0xcc, 0x8a, 0x5b, 0x90, 0x6f, 0x2b,
-0x3f, 0xb6, 0x0a, 0x96, 0xc0, 0x78, 0x58, 0x3c, 0x76, 0x6d, 0x94, 0x1a, 0xe4, 0x4e, 0xb8,
-0x38, 0xbb, 0xf5, 0xeb, 0x29, 0xd8, 0xb0, 0xf3, 0x15, 0x1e, 0x99, 0x96, 0x3c, 0x5d, 0x63,
-0xd5, 0xb1, 0xad, 0x52, 0xb8, 0x55, 0x70, 0x75, 0x3e, 0x1a, 0xd5, 0xda, 0xf6, 0x7a, 0x48,
-0x7d, 0x44, 0x41, 0xf9, 0x11, 0xce, 0xd7, 0xca, 0xa5, 0x3d, 0x7a, 0x79, 0x7e, 0x7d, 0x25,
-0x1b, 0x77, 0xbc, 0xf7, 0xc7, 0x0f, 0x84, 0x95, 0x10, 0x92, 0x67, 0x15, 0x11, 0x5a, 0x5e,
-0x41, 0x66, 0x0f, 0x38, 0x03, 0xb2, 0xf1, 0x5d, 0xf8, 0xab, 0xc0, 0x02, 0x76, 0x84, 0x28,
-0xf4, 0x9d, 0x56, 0x46, 0x60, 0x20, 0xdb, 0x68, 0xa7, 0xbb, 0xee, 0xac, 0x15, 0x01, 0x2f,
-0x20, 0x09, 0xdb, 0xc0, 0x16, 0xa1, 0x89, 0xf9, 0x94, 0x59, 0x00, 0xc1, 0x76, 0xbf, 0xc1,
-0x4d, 0x5d, 0x2d, 0xa9, 0x85, 0x2c, 0xd6, 0xd3, 0x14, 0xcc, 0x02, 0xc3, 0xc2, 0xfa, 0x6b,
-0xb7, 0xa6, 0xef, 0xdd, 0x12, 0x26, 0xa4, 0x63, 0xe3, 0x62, 0xbd, 0x56, 0x8a, 0x52, 0x2b,
-0xb9, 0xdf, 0x09, 0xbc, 0x0e, 0x97, 0xa9, 0xb0, 0x82, 0x46, 0x08, 0xd5, 0x1a, 0x8e, 0x1b,
-0xa7, 0x90, 0x98, 0xb9, 0xbb, 0x3c, 0x17, 0x9a, 0xf2, 0x82, 0xba, 0x64, 0x0a, 0x7f, 0xca,
-0x5a, 0x8c, 0x7c, 0xd3, 0x79, 0x09, 0x5b, 0x26, 0xbb, 0xbd, 0x25, 0xdf, 0x3d, 0x6f, 0x9a,
-0x8f, 0xee, 0x21, 0x66, 0xb0, 0x8d, 0x84, 0x4c, 0x91, 0x45, 0xd4, 0x77, 0x4f, 0xb3, 0x8c,
-0xbc, 0xa8, 0x99, 0xaa, 0x19, 0x53, 0x7c, 0x02, 0x87, 0xbb, 0x0b, 0x7c, 0x1a, 0x2d, 0xdf,
-0x48, 0x44, 0x06, 0xd6, 0x7d, 0x0c, 0x2d, 0x35, 0x76, 0xae, 0xc4, 0x5f, 0x71, 0x85, 0x97,
-0xc4, 0x3d, 0xef, 0x52, 0xbe, 0x00, 0xe4, 0xcd, 0x49, 0xd1, 0xd1, 0x1c, 0x3c, 0xd0, 0x1c,
-0x42, 0xaf, 0xd4, 0xbd, 0x58, 0x34, 0x07, 0x32, 0xee, 0xb9, 0xb5, 0xea, 0xff, 0xd7, 0x8c,
-0x0d, 0x2e, 0x2f, 0xaf, 0x87, 0xbb, 0xe6, 0x52, 0x71, 0x22, 0xf5, 0x25, 0x17, 0xa1, 0x82,
-0x04, 0xc2, 0x4a, 0xbd, 0x57, 0xc6, 0xab, 0xc8, 0x35, 0x0c, 0x3c, 0xd9, 0xc2, 0x43, 0xdb,
-0x27, 0x92, 0xcf, 0xb8, 0x25, 0x60, 0xfa, 0x21, 0x3b, 0x04, 0x52, 0xc8, 0x96, 0xba, 0x74,
-0xe3, 0x67, 0x3e, 0x8e, 0x8d, 0x61, 0x90, 0x92, 0x59, 0xb6, 0x1a, 0x1c, 0x5e, 0x21, 0xc1,
-0x65, 0xe5, 0xa6, 0x34, 0x05, 0x6f, 0xc5, 0x60, 0xb1, 0x83, 0xc1, 0xd5, 0xd5, 0xed, 0xd9,
-0xc7, 0x11, 0x7b, 0x49, 0x7a, 0xf9, 0xf9, 0x84, 0x47, 0x9b, 0xe2, 0xa5, 0x82, 0xe0, 0xc2,
-0x88, 0xd0, 0xb2, 0x58, 0x88, 0x7f, 0x45, 0x09, 0x67, 0x74, 0x61, 0xbf, 0xe6, 0x40, 0xe2,
-0x9d, 0xc2, 0x47, 0x05, 0x89, 0xed, 0xcb, 0xbb, 0xb7, 0x27, 0xe7, 0xdc, 0x7a, 0xfd, 0xbf,
-0xa8, 0xd0, 0xaa, 0x10, 0x39, 0x3c, 0x20, 0xf0, 0xd3, 0x6e, 0xb1, 0x72, 0xf8, 0xe6, 0x0f,
-0xef, 0x37, 0xe5, 0x09, 0x33, 0x5a, 0x83, 0x43, 0x80, 0x4f, 0x65, 0x2f, 0x7c, 0x8c, 0x6a,
-0xa0, 0x82, 0x0c, 0xd4, 0xd4, 0xfa, 0x81, 0x60, 0x3d, 0xdf, 0x06, 0xf1, 0x5f, 0x08, 0x0d,
-0x6d, 0x43, 0xf2, 0xe3, 0x11, 0x7d, 0x80, 0x32, 0xc5, 0xfb, 0xc5, 0xd9, 0x27, 0xec, 0xc6,
-0x4e, 0x65, 0x27, 0x76, 0x87, 0xa6, 0xee, 0xee, 0xd7, 0x8b, 0xd1, 0xa0, 0x5c, 0xb0, 0x42,
-0x13, 0x0e, 0x95, 0x4a, 0xf2, 0x06, 0xc6, 0x43, 0x33, 0xf4, 0xc7, 0xf8, 0xe7, 0x1f, 0xdd,
-0xe4, 0x46, 0x4a, 0x70, 0x39, 0x6c, 0xd0, 0xed, 0xca, 0xbe, 0x60, 0x3b, 0xd1, 0x7b, 0x57,
-0x48, 0xe5, 0x3a, 0x79, 0xc1, 0x69, 0x33, 0x53, 0x1b, 0x80, 0xb8, 0x91, 0x7d, 0xb4, 0xf6,
-0x17, 0x1a, 0x1d, 0x5a, 0x32, 0xd6, 0xcc, 0x71, 0x29, 0x3f, 0x28, 0xbb, 0xf3, 0x5e, 0x71,
-0xb8, 0x43, 0xaf, 0xf8, 0xb9, 0x64, 0xef, 0xc4, 0xa5, 0x6c, 0x08, 0x53, 0xc7, 0x00, 0x10,
-0x39, 0x4f, 0xdd, 0xe4, 0xb6, 0x19, 0x27, 0xfb, 0xb8, 0xf5, 0x32, 0x73, 0xe5, 0xcb, 0x32
-};
-
-/*
-====================
-COM_BlockSequenceCRCByte
-
-For proxy protecting
-====================
-*/
-byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence)
-{
-	int		n;
-	byte	*p;
-	int		x;
-	byte chkb[60 + 4];
-	unsigned short crc;
-
-
-	if (sequence < 0)
-		Sys_Error("sequence < 0, this shouldn't happen\n");
-
-	p = chktbl + (sequence % (sizeof(chktbl) - 4));
-
-	if (length > 60)
-		length = 60;
-	memcpy (chkb, base, length);
-
-	chkb[length] = p[0];
-	chkb[length+1] = p[1];
-	chkb[length+2] = p[2];
-	chkb[length+3] = p[3];
-
-	length += 4;
-
-	crc = CRC_Block(chkb, length);
-
-	for (x=0, n=0; n<length; n++)
-		x += chkb[n];
-
-	crc = (crc ^ x) & 0xff;
-
-	return crc;
 }
 
 //========================================================
@@ -1440,6 +1453,7 @@ void Qcommon_Init (int argc, char **argv)
 	host_speeds = Cvar_Get ("host_speeds", "0", 0);
 	log_stats = Cvar_Get ("log_stats", "0", 0);
 	developer = Cvar_Get ("developer", "0", 0);
+	verbose = Cvar_Get ("verbose", "0", 0);
 	timescale = Cvar_Get ("timescale", "1", 0);
 	fixedtime = Cvar_Get ("fixedtime", "0", 0);
 	logfile_active = Cvar_Get ("logfile", "0", 0);
@@ -1449,8 +1463,9 @@ void Qcommon_Init (int argc, char **argv)
 #else
 	dedicated = Cvar_Get ("dedicated", "0", CVAR_NOSET);
 #endif
+	deathmatch = Cvar_Get ("deathmatch", "0", CVAR_LATCH);
 
-	s = va("%4.2f %s %s %s", VERSION, CPUSTRING, __DATE__, BUILDSTRING);
+	s = va("%4.2f %s %s %s", VERSION, CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
 
 
@@ -1480,7 +1495,7 @@ void Qcommon_Init (int argc, char **argv)
 		SCR_EndLoadingPlaque ();
 	}
 
-	Com_Printf ("====== Quake2 Initialized ======\n\n");	
+	Com_Printf ("====== Kingpin Initialized ======\n\n");	
 }
 
 /*
@@ -1564,7 +1579,7 @@ void Qcommon_Frame (int msec)
 
 	if (host_speeds->value)
 	{
-		int			all, sv, gm, cl, rf;
+		int			all, rf, sv, cl, gm;
 
 		all = time_after - time_before;
 		sv = time_between - time_before;
@@ -1573,7 +1588,8 @@ void Qcommon_Frame (int msec)
 		rf = time_after_ref - time_before_ref;
 		sv -= gm;
 		cl -= rf;
-		Com_Printf ("all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n",
+		Com_Printf ("FPS=%3.f, all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n",
+			(float)(1000.0 / (all ? all : -1)),
 			all, sv, gm, cl, rf);
 	}	
 }
@@ -1586,3 +1602,4 @@ Qcommon_Shutdown
 void Qcommon_Shutdown (void)
 {
 }
+

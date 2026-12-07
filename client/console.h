@@ -22,9 +22,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // console
 //
 
-#define	NUM_CON_TIMES 4
-
 #define		CON_TEXTSIZE	32768
+
+// Kingpin: one notify time per text character slot, indexed by con.current directly (Con_Print stores the time
+// at times[current] with no modulo; Con_ClearNotify clears 0x8000 entries)
+#define	NUM_CON_TIMES CON_TEXTSIZE
 typedef struct
 {
 	qboolean	initialized;

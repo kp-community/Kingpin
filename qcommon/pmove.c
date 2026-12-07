@@ -54,11 +54,18 @@ float	pm_stopspeed = 100;
 float	pm_maxspeed = 300;
 float	pm_duckspeed = 100;
 float	pm_accelerate = 10;
-float	pm_airaccelerate = 0;
+float	pm_airaccelerate = 1;	/* 1.0 in Kingpin (Quake II: 0) */
 float	pm_wateraccelerate = 10;
 float	pm_friction = 6;
 float	pm_waterfriction = 1;
 float	pm_waterspeed = 400;
+
+/* Kingpin additions (used by PM_AirMove) */
+float	pm_hovercar_accel = 3;				/* hovercar acceleration */
+vec3_t	pm_vehicle_mins = {-4, -4, 0};		/* hull mins of the vehicle ground probes */
+vec3_t	pm_vehicle_maxs = {4, 4, 4};		/* hull maxs of the vehicle ground probes */
+
+vec3_t	pm_vehicle_vec;					/* vehicle pitch (0) and roll (2) from the ground probes, read by cl_pred.c */
 
 /*
 
@@ -113,15 +120,15 @@ Does not modify any world state?
 void PM_StepSlideMove_ (void)
 {
 	int			bumpcount, numbumps;
+	int			i, jn;
+	vec3_t		primal_velocity;
+	float		time_left;
+	float		speed;
+	vec3_t		end;
 	vec3_t		dir;
-	float		d;
 	int			numplanes;
 	vec3_t		planes[MAX_CLIP_PLANES];
-	vec3_t		primal_velocity;
-	int			i, j;
 	trace_t	trace;
-	vec3_t		end;
-	float		time_left;
 	
 	numbumps = 4;
 	
@@ -171,68 +178,29 @@ void PM_StepSlideMove_ (void)
 		VectorCopy (trace.plane.normal, planes[numplanes]);
 		numplanes++;
 
-#if 0
-	float		rub;
-
-		//
-		// modify velocity so it parallels all of the clip planes
-		//
-		if (numplanes == 1)
-		{	// go along this plane
-			VectorCopy (pml.velocity, dir);
-			VectorNormalize (dir);
-			rub = 1.0 + 0.5 * DotProduct (dir, planes[0]);
-
-			// slide along the plane
-			PM_ClipVelocity (pml.velocity, planes[0], pml.velocity, 1.01);
-			// rub some extra speed off on xy axis
-			// not on Z, or you can scrub down walls
-			pml.velocity[0] *= rub;
-			pml.velocity[1] *= rub;
-			pml.velocity[2] *= rub;
-		}
-		else if (numplanes == 2)
-		{	// go along the crease
-			VectorCopy (pml.velocity, dir);
-			VectorNormalize (dir);
-			rub = 1.0 + 0.5 * DotProduct (dir, planes[0]);
-
-			// slide along the plane
-			CrossProduct (planes[0], planes[1], dir);
-			d = DotProduct (dir, pml.velocity);
-			VectorScale (dir, d, pml.velocity);
-
-			// rub some extra speed off
-			VectorScale (pml.velocity, rub, pml.velocity);
-		}
-		else
-		{
-//			Con_Printf ("clip velocity, numplanes == %i\n",numplanes);
-			VectorCopy (vec3_origin, pml.velocity);
-			break;
-		}
-
-#else
+		// Kingpin: hit a steep plane, flag a wall collision (bike)
+		if (fabs (trace.plane.normal[2]) < 0.6)
+			pm->wall_collision = 1;
 //
 // modify original_velocity so it parallels all of the clip planes
 //
 		for (i=0 ; i<numplanes ; i++)
 		{
-			PM_ClipVelocity (pml.velocity, planes[i], pml.velocity, 1.01);
-			for (j=0 ; j<numplanes ; j++)
-				if (j != i)
+			PM_ClipVelocity (pml.velocity, planes[i], pml.velocity, 1.01f);
+			jn=0;
+			do {
+	if (jn != i)
 				{
-					if (DotProduct (pml.velocity, planes[j]) < 0)
+					if (DotProduct (pml.velocity, planes[jn]) < 0)
 						break;	// not ok
 				}
-			if (j == numplanes)
+				jn++;
+			} while (jn<numplanes);
+			if (jn == numplanes)
 				break;
 		}
 		
-		if (i != numplanes)
-		{	// go along this plane
-		}
-		else
+		if (!(i != numplanes))
 		{	// go along the crease
 			if (numplanes != 2)
 			{
@@ -241,10 +209,12 @@ void PM_StepSlideMove_ (void)
 				break;
 			}
 			CrossProduct (planes[0], planes[1], dir);
-			d = DotProduct (dir, pml.velocity);
-			VectorScale (dir, d, pml.velocity);
+			VectorScale (dir, DotProduct (dir, pml.velocity), pml.velocity);
 		}
-#endif
+		else
+		{	// go along this plane
+		}
+
 		//
 		// if velocity is against the original velocity, stop dead
 		// to avoid tiny occilations in sloping corners
@@ -259,6 +229,45 @@ void PM_StepSlideMove_ (void)
 	if (pm->s.pm_time)
 	{
 		VectorCopy (primal_velocity, pml.velocity);
+	}
+
+	// Kingpin: keep the player stuck to the ground when moving down
+	if (pm->groundentity && pml.velocity[2] <= 0)
+	{
+		vec3_t	v;
+		v[0] = pml.origin[0];
+		v[1] = pml.origin[1];
+		v[2] = pml.origin[2];
+		v[2] -= pml.frametime * 400;
+		trace = pm->trace (pml.origin, pm->mins, pm->maxs, v);
+		if (trace.fraction < 1 && !trace.startsolid)
+		{
+			VectorCopy (trace.endpos, pml.origin);
+		}
+	}
+
+	// Kingpin: bike / car glance off steep walls instead of stopping dead
+	if (pm->s.pm_type == PM_BIKE || pm->s.pm_type == PM_CAR)
+	{
+		if ((speed = VectorLength (primal_velocity)) - VectorLength (pml.velocity) > 10)
+		{
+			for (i=0 ; i<3 ; i++)
+				end[i] = pml.origin[i] + primal_velocity[i];
+			trace = pm->trace (pml.origin, pm->mins, pm->maxs, end);
+			if (trace.fraction < 1 && trace.plane.normal[2] < 0.5 && trace.plane.normal[2] > -0.8)
+			{
+				vec3_t		ndir, v;
+				VectorNormalize2 (primal_velocity, ndir);
+				v[0] = ndir[0] + trace.plane.normal[0];
+				v[1] = ndir[1] + trace.plane.normal[1];
+				v[2] = ndir[2] + trace.plane.normal[2];
+				VectorNormalize (v);
+				VectorScale (v, speed, pml.velocity);
+				if (trace.plane.normal[2] > -0.3)
+					pml.velocity[2] += 180;
+				pm->groundentity = NULL;
+			}
+		}
 	}
 }
 
@@ -335,6 +344,21 @@ void PM_StepSlideMove (void)
 }
 
 
+
+
+/*
+==============
+PM_Accelerate
+
+Handles user intended acceleration
+==============
+*/
+/* Kingpin vehicle steering scratch */
+float	pm_steer_blend = 0;		/* steering blend factor */
+vec3_t	pm_steer_dir = {0, 0, 0};		/* blended steering direction */
+vec3_t	pm_steer_vel = {0, 0, 0};		/* normalised current velocity */
+
+
 /*
 ==================
 PM_Friction
@@ -348,6 +372,9 @@ void PM_Friction (void)
 	float	speed, newspeed, control;
 	float	friction;
 	float	drop;
+	
+	if (pm->s.pm_type == PM_CAR)
+		return;
 	
 	vel = pml.velocity;
 	
@@ -365,13 +392,19 @@ void PM_Friction (void)
 	if ((pm->groundentity && pml.groundsurface && !(pml.groundsurface->flags & SURF_SLICK) ) || (pml.ladder) )
 	{
 		friction = pm_friction;
+		if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
+			friction = friction * 0.1;
+		if (pm->s.pm_type == PM_BIKE && VectorLength (pml.velocity) > 1000)
+			friction = friction * 0.3;
 		control = speed < pm_stopspeed ? pm_stopspeed : speed;
-		drop += control*friction*pml.frametime;
+		drop += control*pml.frametime*friction;
 	}
 
 // apply water friction
-	if (pm->waterlevel && !pml.ladder)
-		drop += speed*pm_waterfriction*pm->waterlevel*pml.frametime;
+	if (pm->waterlevel >= 2 && !pml.ladder)
+		drop += pm->waterlevel*pm_waterfriction*pml.frametime*speed;
+	else if (pm->s.pm_type == PM_NORMAL_WITH_JETPACK)
+		drop += pm_waterfriction*pml.frametime*speed*2;
 
 // scale the velocity
 	newspeed = speed - drop;
@@ -386,29 +419,90 @@ void PM_Friction (void)
 	vel[2] = vel[2] * newspeed;
 }
 
-
-/*
-==============
-PM_Accelerate
-
-Handles user intended acceleration
-==============
-*/
 void PM_Accelerate (vec3_t wishdir, float wishspeed, float accel)
 {
 	int			i;
 	float		addspeed, accelspeed, currentspeed;
+	float		speed;
+	vec3_t		veldir;
 
-	currentspeed = DotProduct (pml.velocity, wishdir);
-	addspeed = wishspeed - currentspeed;
-	if (addspeed <= 0)
+	if (pm->s.pm_type == PM_CAR)
 		return;
-	accelspeed = accel*pml.frametime*wishspeed;
-	if (accelspeed > addspeed)
-		accelspeed = addspeed;
+
+	// Kingpin: hovercar / bike get speed dependent acceleration
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || (pm->s.pm_type == PM_BIKE && pm->cmd.forwardmove >= 0))
+	{
+		wishspeed = wishspeed + wishspeed;
+		accel = (VectorLength (pml.velocity) / (pm_maxspeed + pm_maxspeed) * 0.08 + 0.02) * accel;
+		if (pm->s.pm_type == PM_BIKE)
+			accel = accel * 0.75;
+		if (VectorNormalize2 (pml.velocity, veldir) > 0)
+		{
+			currentspeed = DotProduct (wishdir, veldir);
+			if (currentspeed < 0)
+			{
+				wishspeed = 0;
+				VectorCopy (pml.forward, wishdir);
+			}
+		}
+	}
+
+	if ((pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type != PM_BIKE) || pm->groundentity)
+	{
+		currentspeed = DotProduct (pml.velocity, wishdir);
+	addspeed = wishspeed - currentspeed;
+	if (addspeed > 0)
+		{
+			wishspeed = pml.frametime*wishspeed * accel;
+			if (wishspeed > addspeed)
+				wishspeed = addspeed;
 	
 	for (i=0 ; i<3 ; i++)
-		pml.velocity[i] += accelspeed*wishdir[i];	
+		pml.velocity[i] += wishspeed*wishdir[i];	
+}
+	}
+
+	// Kingpin: vehicle steering, turn the velocity towards the wish direction
+	if (!((pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR) && pm->cmd.forwardmove > 0))
+	{
+		if (pm->s.pm_type != PM_BIKE)
+			return;
+		if (VectorLength (pml.velocity) <= 0)
+			return;
+	}
+
+	speed = VectorNormalize2 (pml.velocity, pm_steer_vel);
+	pm_steer_blend = pml.frametime + pml.frametime;
+	if (pm->s.pm_type == PM_BIKE && pm->groundentity)
+		pm_steer_blend = 1.0;
+
+	if (wishdir[0] == 0 && wishdir[1] == 0)
+	{
+		if (DotProduct (pm_steer_vel, pml.forward) > 0)
+			VectorScale (pml.forward, pm_steer_blend, pm_steer_dir);
+		else
+			VectorScale (pml.forward, -pm_steer_blend, pm_steer_dir);
+	}
+	else
+	{
+		if (DotProduct (pm_steer_vel, pml.forward) > 0)
+		{
+			if (pm->cmd.forwardmove >= 0)
+				VectorScale (wishdir, pm_steer_blend, pm_steer_dir);
+			else
+				VectorScale (pml.forward, pm_steer_blend, pm_steer_dir);
+		}
+		else
+		{
+			if (pm->cmd.forwardmove <= 0)
+				return;
+			VectorMA (pml.velocity, wishspeed + wishspeed, wishdir, pml.velocity);
+		}
+	}
+
+	VectorMA (pm_steer_dir, 1.0f - pm_steer_blend, pm_steer_vel, pm_steer_dir);
+	VectorNormalize (pm_steer_dir);
+	VectorScale (pm_steer_dir, speed, pml.velocity);
 }
 
 void PM_AirAccelerate (vec3_t wishdir, float wishspeed, float accel)
@@ -425,6 +519,9 @@ void PM_AirAccelerate (vec3_t wishdir, float wishspeed, float accel)
 	accelspeed = accel * wishspeed * pml.frametime;
 	if (accelspeed > addspeed)
 		accelspeed = addspeed;
+
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
+		accelspeed *= 0.6;
 	
 	for (i=0 ; i<3 ; i++)
 		pml.velocity[i] += accelspeed*wishdir[i];	
@@ -572,6 +669,8 @@ PM_AirMove
 
 ===================
 */
+// Function shape contributed by a Kingpin community member (FREDZ) on 2026-11-25; the acceleration variables
+// follow the original game (hovercar pm_hovercar_accel, everything else pm_accelerate).
 void PM_AirMove (void)
 {
 	int			i;
@@ -584,15 +683,33 @@ void PM_AirMove (void)
 	fmove = pm->cmd.forwardmove;
 	smove = pm->cmd.sidemove;
 	
-//!!!!! pitch should be 1/3 so this isn't needed??!
-#if 0
-	pml.forward[2] = 0;
-	pml.right[2] = 0;
+	//FREDZ Kingpin: bikes reverse very slowly
+	if (pm->s.pm_type == PM_BIKE && fmove < 0)
+		fmove *= 0.1;
+
+	if (pm->s.pm_type == PM_HOVERCAR)
+	{
+		// full 3D movement
+		pml.right[2] = 0;
 	VectorNormalize (pml.forward);
 	VectorNormalize (pml.right);
-#endif
 
-	for (i=0 ; i<2 ; i++)
+		for (i = 0; i < 3; i++)
+			wishvel[i] = pml.forward[i]*fmove + pml.right[i]*smove;
+
+		wishvel[2] += pm->cmd.upmove;
+		PM_AddCurrents (wishvel);
+
+		VectorCopy (wishvel, wishdir);
+		wishspeed = VectorNormalize(wishdir);
+	}
+	else
+	{
+		if (pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type == PM_BIKE)//FREDZ Kingpin
+			smove = 0;
+
+		// normal (Quake II)
+		for (i=0 ; i<2 ; i++)
 		wishvel[i] = pml.forward[i]*fmove + pml.right[i]*smove;
 	wishvel[2] = 0;
 
@@ -600,16 +717,47 @@ void PM_AirMove (void)
 
 	VectorCopy (wishvel, wishdir);
 	wishspeed = VectorNormalize(wishdir);
+	}
+
 
 //
 // clamp to server defined max speed
 //
 	maxspeed = (pm->s.pm_flags & PMF_DUCKED) ? pm_duckspeed : pm_maxspeed;
 
+	//FREDZ Kingpin: vehicles go faster
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
+	{
+		maxspeed *= 2.0f;
+	}
+
 	if (wishspeed > maxspeed)
 	{
 		VectorScale (wishvel, maxspeed/wishspeed, wishvel);
 		wishspeed = maxspeed;
+	}
+	
+	//FREDZ Kingpin
+	if (pm->s.pm_type == PM_HOVERCAR)
+	{
+		PM_Accelerate(wishdir, wishspeed, pm_hovercar_accel);
+
+		if (pml.velocity[0] || pml.velocity[1] || pml.velocity[2])
+			PM_StepSlideMove();
+
+		return;
+	}
+
+	//FREDZ Kingpin Jetpack
+	if (pm->s.pm_type == PM_NORMAL_WITH_JETPACK && !pm->groundentity)
+	{
+		// as the original game: pm_accelerate / 6
+		PM_Accelerate(wishdir, wishspeed, pm_accelerate * 0.16666667f);
+
+		if (pml.velocity[0] || pml.velocity[1] || pml.velocity[2])
+			PM_StepSlideMove();
+
+		return;
 	}
 	
 	if ( pml.ladder )
@@ -631,33 +779,102 @@ void PM_AirMove (void)
 			}
 		}
 		PM_StepSlideMove ();
-	}
-	else if ( pm->groundentity )
-	{	// walking on ground
-		pml.velocity[2] = 0; //!!! this is before the accel
-		PM_Accelerate (wishdir, wishspeed, pm_accelerate);
-
-// PGM	-- fix for negative trigger_gravity fields
-//		pml.velocity[2] = 0;
-		if(pm->s.gravity > 0)
-			pml.velocity[2] = 0;
-		else
-			pml.velocity[2] -= pm->s.gravity * pml.frametime;
-// PGM
-
-		if (!pml.velocity[0] && !pml.velocity[1])
-			return;
-		PM_StepSlideMove ();
+		return;
 	}
 	else
-	{	// not on ground, so little effect on velocity
-		if (pm_airaccelerate)
-			PM_AirAccelerate (wishdir, wishspeed, pm_accelerate);
-		else
-			PM_Accelerate (wishdir, wishspeed, 1);
+	{
+		if ( !pm->groundentity )
+	{
+			if (pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type != PM_BIKE)
+			{
+				PM_AirAccelerate(wishdir, wishspeed, pm_accelerate);
+				pml.velocity[2] = pml.velocity[2] - pm->s.gravity * pml.frametime;
+				PM_StepSlideMove ();
+				return;
+			}
+		}
+
+		if (pm->groundentity)
+			pml.velocity[2] = 0;
+	}
+
+	PM_Accelerate (wishdir, wishspeed, pm_accelerate);
 		// add gravity
 		pml.velocity[2] -= pm->s.gravity * pml.frametime;
+
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND ||
+		pm->s.pm_type == PM_BIKE ||
+		pml.velocity[0] != 0 ||
+		pml.velocity[1] != 0)
+	{
 		PM_StepSlideMove ();
+	}
+
+	if ( pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_BIKE )
+	{
+		vec3_t start;
+		vec3_t end;
+		vec3_t right;
+		vec3_t ground_pos;
+		vec3_t ground_angles;
+		trace_t trace;
+
+		if ( pm->s.pm_type != PM_BIKE )
+		{
+			VectorMA(pml.origin, 10.0, pml.right, start);
+			start[2] = pml.origin[2];
+			VectorCopy(start, end);
+			end[2] -= 128;
+			trace = pm->trace(start, pm_vehicle_mins, pm_vehicle_maxs, end);
+			VectorCopy(trace.endpos, right);
+			VectorMA(pml.origin, -10.0, pml.right, start);
+			start[2] = pml.origin[2];
+			VectorCopy(start, end);
+			end[2] -= 128;
+			trace = pm->trace(start, pm_vehicle_mins, pm_vehicle_maxs, end);
+			VectorSubtract(trace.endpos, right, ground_pos);
+			VectorNormalize(ground_pos);
+			vectoangles(ground_pos, ground_angles);
+			pm_vehicle_vec[2] = ground_angles[0];
+
+			if ( ground_angles[0] > 180.0 )
+			{
+				pm_vehicle_vec[2] = ground_angles[0] - 360.0;
+			}
+
+			if ( pm_vehicle_vec[2] < -180.0 )
+			{
+				pm_vehicle_vec[2] = pm_vehicle_vec[2] + 360.0;
+			}
+		}
+		else
+		{
+			pm_vehicle_vec[2] = 0;
+		}
+		VectorMA(pml.origin, 10, pml.forward, start);
+		start[2] = pml.origin[2];
+		VectorCopy(start, end);
+		end[2] -= 128;
+		trace = pm->trace(start, pm_vehicle_mins, pm_vehicle_maxs, end);
+		VectorCopy(trace.endpos, right);
+		VectorMA(pml.origin, -10, pml.forward, start);
+		start[2] = pml.origin[2];
+		VectorCopy(start, end);
+		end[2] -= 128;
+		trace = pm->trace(start, pm_vehicle_mins, pm_vehicle_maxs, end);
+		VectorSubtract(trace.endpos, right, ground_pos);
+		VectorNormalize(ground_pos);
+		vectoangles(ground_pos, ground_angles);
+		pm_vehicle_vec[0] = -ground_angles[0];
+		if ( pm_vehicle_vec[0] > 180.0 )
+		{
+			pm_vehicle_vec[0] = pm_vehicle_vec[0] - 360.0;
+		}
+		if ( pm_vehicle_vec[0] < -180.0 )
+		{
+			pm_vehicle_vec[0] = pm_vehicle_vec[0] + 360.0;
+		}
+		pm_vehicle_vec[1] = 0;
 	}
 }
 
@@ -675,6 +892,7 @@ void PM_CatagorizePosition (void)
 	trace_t		trace;
 	int			sample1;
 	int			sample2;
+	int			vehicle;
 
 // if the player hull point one unit down is solid, the player
 // is on ground
@@ -683,7 +901,13 @@ void PM_CatagorizePosition (void)
 	point[0] = pml.origin[0];
 	point[1] = pml.origin[1];
 	point[2] = pml.origin[2] - 0.25;
-	if (pml.velocity[2] > 180) //!!ZOID changed from 100 to 180 (ramp accel)
+	// Kingpin: vehicles may rise faster before they leave the ground
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_BIKE)
+		vehicle = 1;
+	else
+		vehicle = 0;
+
+	if (pml.velocity[2] > (vehicle * 5 + 5) * 36) //!!ZOID changed from 100 to 180 (ramp accel)
 	{
 		pm->s.pm_flags &= ~PMF_ON_GROUND;
 		pm->groundentity = NULL;
@@ -694,6 +918,28 @@ void PM_CatagorizePosition (void)
 		pml.groundplane = trace.plane;
 		pml.groundsurface = trace.surface;
 		pml.groundcontents = trace.contents;
+
+		// Kingpin: footstep type from the surface flags
+		if (trace.surface->flags & SURF_CONCRETE)
+			pm->footsteptype = 0;
+		else if (trace.surface->flags & SURF_FABRIC)
+			pm->footsteptype = 1;
+		else if (trace.surface->flags & SURF_GRAVEL)
+			pm->footsteptype = 2;
+		else if (trace.surface->flags & SURF_METAL)
+			pm->footsteptype = 3;
+		else if (trace.surface->flags & SURF_METAL_L)
+			pm->footsteptype = 4;
+		else if (trace.surface->flags & SURF_SNOW)
+			pm->footsteptype = 5;
+		else if (trace.surface->flags & SURF_TILE)
+			pm->footsteptype = 6;
+		else if (trace.surface->flags & SURF_WOOD)
+			pm->footsteptype = 7;
+		else if (trace.surface->flags & SURF_WATER)
+			pm->footsteptype = 8;
+		else
+			pm->footsteptype = 0;
 
 		if (!trace.ent || (trace.plane.normal[2] < 0.7 && !trace.startsolid) )
 		{
@@ -725,12 +971,23 @@ void PM_CatagorizePosition (void)
 						pm->s.pm_time = 18;
 				}
 			}
-		}
 
-#if 0
-		if (trace.fraction < 1.0 && trace.ent && pml.velocity[2] < 0)
-			pml.velocity[2] = 0;
-#endif
+			// Kingpin repeats the landing test (a no-op the second time)
+			if (! (pm->s.pm_flags & PMF_ON_GROUND) )
+			{	// just hit the ground
+				pm->s.pm_flags |= PMF_ON_GROUND;
+				// don't do landing time if we were just going down a slope
+				if (pml.velocity[2] < -200)
+				{
+					pm->s.pm_flags |= PMF_TIME_LAND;
+					// don't allow another jump for a little while
+					if (pml.velocity[2] < -400)
+						pm->s.pm_time = 25;
+					else
+						pm->s.pm_time = 18;
+				}
+			}
+		}
 
 		if (pm->numtouch < MAXTOUCH && trace.ent)
 		{
@@ -755,18 +1012,21 @@ void PM_CatagorizePosition (void)
 	{
 		pm->watertype = cont;
 		pm->waterlevel = 1;
-		point[2] = pml.origin[2] + pm->mins[2] + sample1;
+		point[2] = sample1 + pm->mins[2] + pml.origin[2];
 		cont = pm->pointcontents (point);
 		if (cont & MASK_WATER)
 		{
 			pm->waterlevel = 2;
-			point[2] = pml.origin[2] + pm->mins[2] + sample2;
+			point[2] = sample2 + pm->mins[2] + pml.origin[2];
 			cont = pm->pointcontents (point);
 			if (cont & MASK_WATER)
 				pm->waterlevel = 3;
 		}
 	}
 
+	// Kingpin: wading in shallow water uses the water footstep
+	if (pm->waterlevel == 1)
+		pm->footsteptype = 8;
 }
 
 
@@ -777,10 +1037,34 @@ PM_CheckJump
 */
 void PM_CheckJump (void)
 {
+	trace_t	trace;
+	vec3_t	end;
+
+	if (pm->s.pm_type == PM_NORMAL_WITH_JETPACK)
+	{	// jetpack: up / down thrust instead of jumping
+		if (pm->cmd.upmove != 0)
+		{
+			pml.velocity[2] += (float)(pm->cmd.upmove > 0 ? 3 : 0) * pm->cmd.upmove * pml.frametime;
+			if (pm->cmd.upmove > 0)
+			{
+				if (pml.velocity[2] > 500)
+					pml.velocity[2] = 500;
+			}
+			if (pm->cmd.upmove < 0 && pml.velocity[2] < 300)
+				pml.velocity[2] = -300;
+			pm->groundentity = NULL;
+			return;
+		}
+		return;
+	}
+
 	if (pm->s.pm_flags & PMF_TIME_LAND)
 	{	// hasn't been long enough since landing to jump again
 		return;
 	}
+
+	if (pm->s.pm_type == PM_BIKE)
+		return;
 
 	if (pm->cmd.upmove < 10)
 	{	// not holding jump
@@ -808,6 +1092,25 @@ void PM_CheckJump (void)
 			pml.velocity[2] = 80;
 		else
 			pml.velocity[2] = 50;
+		return;
+	}
+
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR)
+	{	// hovercar: lift off while close to the ground
+		VectorCopy (pml.origin, end);
+		end[2] -= 48.0;
+		trace = pm->trace (pml.origin, pm->mins, pm->maxs, end);
+		if (trace.fraction < 1)
+		{
+			pml.velocity[2] += pml.frametime * 500.0;
+			if (pml.velocity[2] > 300.0)
+			{
+				pml.velocity[2] = 300;
+				return;
+			}
+			if (pml.velocity[2] > 0.0)
+				pm->groundentity = NULL;
+		}
 		return;
 	}
 
@@ -881,6 +1184,7 @@ PM_FlyMove
 */
 void PM_FlyMove (qboolean doclip)
 {
+	float	maxspeed;
 	float	speed, drop, friction, control, newspeed;
 	float	currentspeed, addspeed, accelspeed;
 	int			i;
@@ -891,7 +1195,7 @@ void PM_FlyMove (qboolean doclip)
 	vec3_t		end;
 	trace_t	trace;
 
-	pm->viewheight = 22;
+	pm->viewheight = 40;
 
 	// friction
 
@@ -924,6 +1228,14 @@ void PM_FlyMove (qboolean doclip)
 	VectorNormalize (pml.forward);
 	VectorNormalize (pml.right);
 
+	maxspeed = pm_maxspeed;
+
+	if (pm->s.pm_type == PM_SPECTATOR)
+	{
+		fmove = fmove * 3;
+		maxspeed = maxspeed * 3;
+	}
+
 	for (i=0 ; i<3 ; i++)
 		wishvel[i] = pml.forward[i]*fmove + pml.right[i]*smove;
 	wishvel[2] += pm->cmd.upmove;
@@ -934,10 +1246,10 @@ void PM_FlyMove (qboolean doclip)
 	//
 	// clamp to server defined max speed
 	//
-	if (wishspeed > pm_maxspeed)
+	if (wishspeed > maxspeed)
 	{
-		VectorScale (wishvel, pm_maxspeed/wishspeed, wishvel);
-		wishspeed = pm_maxspeed;
+		VectorScale (wishvel, maxspeed/wishspeed, wishvel);
+		wishspeed = maxspeed;
 	}
 
 
@@ -993,7 +1305,11 @@ void PM_CheckDuck (void)
 
 	pm->mins[2] = -24;
 
-	if (pm->s.pm_type == PM_DEAD)
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
+	{
+		pm->mins[2] = -2;
+	}
+	else if (pm->s.pm_type == PM_DEAD)
 	{
 		pm->s.pm_flags |= PMF_DUCKED;
 	}
@@ -1006,7 +1322,7 @@ void PM_CheckDuck (void)
 		if (pm->s.pm_flags & PMF_DUCKED)
 		{
 			// try to stand up
-			pm->maxs[2] = 32;
+			pm->maxs[2] = 48;
 			trace = pm->trace (pml.origin, pm->mins, pm->maxs, pml.origin);
 			if (!trace.allsolid)
 				pm->s.pm_flags &= ~PMF_DUCKED;
@@ -1015,13 +1331,19 @@ void PM_CheckDuck (void)
 
 	if (pm->s.pm_flags & PMF_DUCKED)
 	{
-		pm->maxs[2] = 4;
-		pm->viewheight = -2;
+		pm->maxs[2] = 24;
+		pm->viewheight = 18;
 	}
 	else
 	{
-		pm->maxs[2] = 32;
-		pm->viewheight = 22;
+		pm->maxs[2] = 48;
+		pm->viewheight = 36;
+	}
+
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND || pm->s.pm_type == PM_HOVERCAR || pm->s.pm_type == PM_BIKE)
+	{
+		pm->mins[0] = pm->mins[1] = -32;
+		pm->maxs[0] = pm->maxs[1] = 32;
 	}
 }
 
@@ -1159,6 +1481,8 @@ void PM_InitialSnapPosition (void)
 	Com_DPrintf ("Bad InitialSnapPosition\n");
 }
 #else
+
+#endif
 /*
 ================
 PM_InitialSnapPosition
@@ -1169,16 +1493,15 @@ void PM_InitialSnapPosition(void)
 {
 	int        x, y, z;
 	short      base[3];
-	static int offset[3] = { 0, -1, 1 };
 
 	VectorCopy (pm->s.origin, base);
 
-	for ( z = 0; z < 3; z++ ) {
-		pm->s.origin[2] = base[2] + offset[ z ];
-		for ( y = 0; y < 3; y++ ) {
-			pm->s.origin[1] = base[1] + offset[ y ];
-			for ( x = 0; x < 3; x++ ) {
-				pm->s.origin[0] = base[0] + offset[ x ];
+	for ( z =1 ; z>=-1 ; z--) {
+		pm->s.origin[2] = base[2] + z;
+		for ( y =1 ; y>=-1 ; y--) {
+			pm->s.origin[1] = base[1] + y;
+			for ( x =1 ; x>=-1 ; x--) {
+				pm->s.origin[0] = base[0] + x;
 				if (PM_GoodPosition ()) {
 					pml.origin[0] = pm->s.origin[0]*0.125;
 					pml.origin[1] = pm->s.origin[1]*0.125;
@@ -1192,8 +1515,6 @@ void PM_InitialSnapPosition(void)
 
 	Com_DPrintf ("Bad InitialSnapPosition\n");
 }
-
-#endif
 
 /*
 ================
@@ -1248,6 +1569,7 @@ void Pmove (pmove_t *pmove)
 	pm->groundentity = 0;
 	pm->watertype = 0;
 	pm->waterlevel = 0;
+	pm->footsteptype = pm->wall_collision = 0;
 
 	// clear all pmove local vars
 	memset (&pml, 0, sizeof(pml));
@@ -1265,6 +1587,9 @@ void Pmove (pmove_t *pmove)
 	VectorCopy (pm->s.origin, pml.previous_origin);
 
 	pml.frametime = pm->cmd.msec * 0.001;
+
+	if (pm->s.pm_type == PM_HOVERCAR_GROUND)
+		pm->s.gravity = pm->s.gravity * 0.4;
 
 	PM_ClampAngles ();
 

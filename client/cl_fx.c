@@ -21,6 +21,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+/* Data of this file */
+cparticle2_t	weather_particles[6000];				// cl_numparticles2 entries
+char	weather_particles2[4096];	/* unused */
+cparticle2_t	*active_weather_particles;
+cparticle2_t	*free_weather_particles;
+
 void CL_LogoutEffect (vec3_t org, int type);
 void CL_ItemRespawnParticles (vec3_t org);
 
@@ -186,24 +192,6 @@ cdlight_t *CL_AllocDlight (int key)
 
 /*
 ===============
-CL_NewDlight
-===============
-*/
-void CL_NewDlight (int key, float x, float y, float z, float radius, float time)
-{
-	cdlight_t	*dl;
-
-	dl = CL_AllocDlight (key);
-	dl->origin[0] = x;
-	dl->origin[1] = y;
-	dl->origin[2] = z;
-	dl->radius = radius;
-	dl->die = cl.time + time;
-}
-
-
-/*
-===============
 CL_RunDLights
 
 ===============
@@ -228,627 +216,6 @@ void CL_RunDLights (void)
 		if (dl->radius < 0)
 			dl->radius = 0;
 	}
-}
-
-/*
-==============
-CL_ParseMuzzleFlash
-==============
-*/
-void CL_ParseMuzzleFlash (void)
-{
-	vec3_t		fv, rv;
-	cdlight_t	*dl;
-	int			i, weapon;
-	centity_t	*pl;
-	int			silenced;
-	float		volume;
-	char		soundname[64];
-
-	i = MSG_ReadShort (&net_message);
-	if (i < 1 || i >= MAX_EDICTS)
-		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash: bad entity");
-
-	weapon = MSG_ReadByte (&net_message);
-	silenced = weapon & MZ_SILENCED;
-	weapon &= ~MZ_SILENCED;
-
-	pl = &cl_entities[i];
-
-	dl = CL_AllocDlight (i);
-	VectorCopy (pl->current.origin,  dl->origin);
-	AngleVectors (pl->current.angles, fv, rv, NULL);
-	VectorMA (dl->origin, 18, fv, dl->origin);
-	VectorMA (dl->origin, 16, rv, dl->origin);
-	if (silenced)
-		dl->radius = 100 + (rand()&31);
-	else
-		dl->radius = 200 + (rand()&31);
-	dl->minlight = 32;
-	dl->die = cl.time; // + 0.1;
-
-	if (silenced)
-		volume = 0.2;
-	else
-		volume = 1;
-
-	switch (weapon)
-	{
-	case MZ_BLASTER:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/blastf1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_BLUEHYPERBLASTER:
-		dl->color[0] = 0;dl->color[1] = 0;dl->color[2] = 1;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hyprbf1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_HYPERBLASTER:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hyprbf1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_MACHINEGUN:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		break;
-	case MZ_SHOTGUN:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/shotgf1b.wav"), volume, ATTN_NORM, 0);
-		S_StartSound (NULL, i, CHAN_AUTO,   S_RegisterSound("weapons/shotgr1b.wav"), volume, ATTN_NORM, 0.1);
-		break;
-	case MZ_SSHOTGUN:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/sshotf1b.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_CHAINGUN1:
-		dl->radius = 200 + (rand()&31);
-		dl->color[0] = 1;dl->color[1] = 0.25;dl->color[2] = 0;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		break;
-	case MZ_CHAINGUN2:
-		dl->radius = 225 + (rand()&31);
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
-		dl->die = cl.time  + 0.1;	// long delay
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.05);
-		break;
-	case MZ_CHAINGUN3:
-		dl->radius = 250 + (rand()&31);
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		dl->die = cl.time  + 0.1;	// long delay
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.033);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machgf%ib.wav", (rand() % 5) + 1);
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.066);
-		break;
-	case MZ_RAILGUN:
-		dl->color[0] = 0.5;dl->color[1] = 0.5;dl->color[2] = 1.0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/railgf1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_ROCKET:
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0.2;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/rocklf1a.wav"), volume, ATTN_NORM, 0);
-		S_StartSound (NULL, i, CHAN_AUTO,   S_RegisterSound("weapons/rocklr1b.wav"), volume, ATTN_NORM, 0.1);
-		break;
-	case MZ_GRENADE:
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/grenlf1a.wav"), volume, ATTN_NORM, 0);
-		S_StartSound (NULL, i, CHAN_AUTO,   S_RegisterSound("weapons/grenlr1b.wav"), volume, ATTN_NORM, 0.1);
-		break;
-	case MZ_BFG:
-		dl->color[0] = 0;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/bfg__f1y.wav"), volume, ATTN_NORM, 0);
-		break;
-
-	case MZ_LOGIN:
-		dl->color[0] = 0;dl->color[1] = 1; dl->color[2] = 0;
-		dl->die = cl.time + 1.0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
-		CL_LogoutEffect (pl->current.origin, weapon);
-		break;
-	case MZ_LOGOUT:
-		dl->color[0] = 1;dl->color[1] = 0; dl->color[2] = 0;
-		dl->die = cl.time + 1.0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
-		CL_LogoutEffect (pl->current.origin, weapon);
-		break;
-	case MZ_RESPAWN:
-		dl->color[0] = 1;dl->color[1] = 1; dl->color[2] = 0;
-		dl->die = cl.time + 1.0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/grenlf1a.wav"), 1, ATTN_NORM, 0);
-		CL_LogoutEffect (pl->current.origin, weapon);
-		break;
-	// RAFAEL
-	case MZ_PHALANX:
-		dl->color[0] = 1;dl->color[1] = 0.5; dl->color[2] = 0.5;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/plasshot.wav"), volume, ATTN_NORM, 0);
-		break;
-	// RAFAEL
-	case MZ_IONRIPPER:	
-		dl->color[0] = 1;dl->color[1] = 0.5; dl->color[2] = 0.5;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/rippfire.wav"), volume, ATTN_NORM, 0);
-		break;
-
-// ======================
-// PGM
-	case MZ_ETF_RIFLE:
-		dl->color[0] = 0.9;dl->color[1] = 0.7;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/nail1.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_SHOTGUN2:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/shotg2.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_HEATBEAM:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		dl->die = cl.time + 100;
-//		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/bfg__l1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_BLASTER2:
-		dl->color[0] = 0;dl->color[1] = 1;dl->color[2] = 0;
-		// FIXME - different sound for blaster2 ??
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/blastf1a.wav"), volume, ATTN_NORM, 0);
-		break;
-	case MZ_TRACKER:
-		// negative flashes handled the same in gl/soft until CL_AddDLights
-		dl->color[0] = -1;dl->color[1] = -1;dl->color[2] = -1;
-		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/disint2.wav"), volume, ATTN_NORM, 0);
-		break;		
-	case MZ_NUKE1:
-		dl->color[0] = 1;dl->color[1] = 0;dl->color[2] = 0;
-		dl->die = cl.time + 100;
-		break;
-	case MZ_NUKE2:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		dl->die = cl.time + 100;
-		break;
-	case MZ_NUKE4:
-		dl->color[0] = 0;dl->color[1] = 0;dl->color[2] = 1;
-		dl->die = cl.time + 100;
-		break;
-	case MZ_NUKE8:
-		dl->color[0] = 0;dl->color[1] = 1;dl->color[2] = 1;
-		dl->die = cl.time + 100;
-		break;
-// PGM
-// ======================
-	}
-}
-
-
-/*
-==============
-CL_ParseMuzzleFlash2
-==============
-*/
-void CL_ParseMuzzleFlash2 (void) 
-{
-	int			ent;
-	vec3_t		origin;
-	int			flash_number;
-	cdlight_t	*dl;
-	vec3_t		forward, right;
-	char		soundname[64];
-
-	ent = MSG_ReadShort (&net_message);
-	if (ent < 1 || ent >= MAX_EDICTS)
-		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash2: bad entity");
-
-	flash_number = MSG_ReadByte (&net_message);
-
-	// locate the origin
-	AngleVectors (cl_entities[ent].current.angles, forward, right, NULL);
-	origin[0] = cl_entities[ent].current.origin[0] + forward[0] * monster_flash_offset[flash_number][0] + right[0] * monster_flash_offset[flash_number][1];
-	origin[1] = cl_entities[ent].current.origin[1] + forward[1] * monster_flash_offset[flash_number][0] + right[1] * monster_flash_offset[flash_number][1];
-	origin[2] = cl_entities[ent].current.origin[2] + forward[2] * monster_flash_offset[flash_number][0] + right[2] * monster_flash_offset[flash_number][1] + monster_flash_offset[flash_number][2];
-
-	dl = CL_AllocDlight (ent);
-	VectorCopy (origin,  dl->origin);
-	dl->radius = 200 + (rand()&31);
-	dl->minlight = 32;
-	dl->die = cl.time;	// + 0.1;
-
-	switch (flash_number)
-	{
-	case MZ2_INFANTRY_MACHINEGUN_1:
-	case MZ2_INFANTRY_MACHINEGUN_2:
-	case MZ2_INFANTRY_MACHINEGUN_3:
-	case MZ2_INFANTRY_MACHINEGUN_4:
-	case MZ2_INFANTRY_MACHINEGUN_5:
-	case MZ2_INFANTRY_MACHINEGUN_6:
-	case MZ2_INFANTRY_MACHINEGUN_7:
-	case MZ2_INFANTRY_MACHINEGUN_8:
-	case MZ2_INFANTRY_MACHINEGUN_9:
-	case MZ2_INFANTRY_MACHINEGUN_10:
-	case MZ2_INFANTRY_MACHINEGUN_11:
-	case MZ2_INFANTRY_MACHINEGUN_12:
-	case MZ2_INFANTRY_MACHINEGUN_13:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("infantry/infatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_SOLDIER_MACHINEGUN_1:
-	case MZ2_SOLDIER_MACHINEGUN_2:
-	case MZ2_SOLDIER_MACHINEGUN_3:
-	case MZ2_SOLDIER_MACHINEGUN_4:
-	case MZ2_SOLDIER_MACHINEGUN_5:
-	case MZ2_SOLDIER_MACHINEGUN_6:
-	case MZ2_SOLDIER_MACHINEGUN_7:
-	case MZ2_SOLDIER_MACHINEGUN_8:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("soldier/solatck3.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_GUNNER_MACHINEGUN_1:
-	case MZ2_GUNNER_MACHINEGUN_2:
-	case MZ2_GUNNER_MACHINEGUN_3:
-	case MZ2_GUNNER_MACHINEGUN_4:
-	case MZ2_GUNNER_MACHINEGUN_5:
-	case MZ2_GUNNER_MACHINEGUN_6:
-	case MZ2_GUNNER_MACHINEGUN_7:
-	case MZ2_GUNNER_MACHINEGUN_8:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("gunner/gunatck2.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_ACTOR_MACHINEGUN_1:
-	case MZ2_SUPERTANK_MACHINEGUN_1:
-	case MZ2_SUPERTANK_MACHINEGUN_2:
-	case MZ2_SUPERTANK_MACHINEGUN_3:
-	case MZ2_SUPERTANK_MACHINEGUN_4:
-	case MZ2_SUPERTANK_MACHINEGUN_5:
-	case MZ2_SUPERTANK_MACHINEGUN_6:
-	case MZ2_TURRET_MACHINEGUN:			// PGM
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("infantry/infatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_BOSS2_MACHINEGUN_L1:
-	case MZ2_BOSS2_MACHINEGUN_L2:
-	case MZ2_BOSS2_MACHINEGUN_L3:
-	case MZ2_BOSS2_MACHINEGUN_L4:
-	case MZ2_BOSS2_MACHINEGUN_L5:
-	case MZ2_CARRIER_MACHINEGUN_L1:		// PMM
-	case MZ2_CARRIER_MACHINEGUN_L2:		// PMM
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("infantry/infatck1.wav"), 1, ATTN_NONE, 0);
-		break;
-
-	case MZ2_SOLDIER_BLASTER_1:
-	case MZ2_SOLDIER_BLASTER_2:
-	case MZ2_SOLDIER_BLASTER_3:
-	case MZ2_SOLDIER_BLASTER_4:
-	case MZ2_SOLDIER_BLASTER_5:
-	case MZ2_SOLDIER_BLASTER_6:
-	case MZ2_SOLDIER_BLASTER_7:
-	case MZ2_SOLDIER_BLASTER_8:
-	case MZ2_TURRET_BLASTER:			// PGM
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("soldier/solatck2.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_FLYER_BLASTER_1:
-	case MZ2_FLYER_BLASTER_2:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("flyer/flyatck3.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_MEDIC_BLASTER_1:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("medic/medatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_HOVER_BLASTER_1:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("hover/hovatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_FLOAT_BLASTER_1:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("floater/fltatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_SOLDIER_SHOTGUN_1:
-	case MZ2_SOLDIER_SHOTGUN_2:
-	case MZ2_SOLDIER_SHOTGUN_3:
-	case MZ2_SOLDIER_SHOTGUN_4:
-	case MZ2_SOLDIER_SHOTGUN_5:
-	case MZ2_SOLDIER_SHOTGUN_6:
-	case MZ2_SOLDIER_SHOTGUN_7:
-	case MZ2_SOLDIER_SHOTGUN_8:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("soldier/solatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_TANK_BLASTER_1:
-	case MZ2_TANK_BLASTER_2:
-	case MZ2_TANK_BLASTER_3:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("tank/tnkatck3.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_TANK_MACHINEGUN_1:
-	case MZ2_TANK_MACHINEGUN_2:
-	case MZ2_TANK_MACHINEGUN_3:
-	case MZ2_TANK_MACHINEGUN_4:
-	case MZ2_TANK_MACHINEGUN_5:
-	case MZ2_TANK_MACHINEGUN_6:
-	case MZ2_TANK_MACHINEGUN_7:
-	case MZ2_TANK_MACHINEGUN_8:
-	case MZ2_TANK_MACHINEGUN_9:
-	case MZ2_TANK_MACHINEGUN_10:
-	case MZ2_TANK_MACHINEGUN_11:
-	case MZ2_TANK_MACHINEGUN_12:
-	case MZ2_TANK_MACHINEGUN_13:
-	case MZ2_TANK_MACHINEGUN_14:
-	case MZ2_TANK_MACHINEGUN_15:
-	case MZ2_TANK_MACHINEGUN_16:
-	case MZ2_TANK_MACHINEGUN_17:
-	case MZ2_TANK_MACHINEGUN_18:
-	case MZ2_TANK_MACHINEGUN_19:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		Com_sprintf(soundname, sizeof(soundname), "tank/tnkatk2%c.wav", 'a' + rand() % 5);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound(soundname), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_CHICK_ROCKET_1:
-	case MZ2_TURRET_ROCKET:			// PGM
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0.2;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("chick/chkatck2.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_TANK_ROCKET_1:
-	case MZ2_TANK_ROCKET_2:
-	case MZ2_TANK_ROCKET_3:
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0.2;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("tank/tnkatck1.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_SUPERTANK_ROCKET_1:
-	case MZ2_SUPERTANK_ROCKET_2:
-	case MZ2_SUPERTANK_ROCKET_3:
-	case MZ2_BOSS2_ROCKET_1:
-	case MZ2_BOSS2_ROCKET_2:
-	case MZ2_BOSS2_ROCKET_3:
-	case MZ2_BOSS2_ROCKET_4:
-	case MZ2_CARRIER_ROCKET_1:
-//	case MZ2_CARRIER_ROCKET_2:
-//	case MZ2_CARRIER_ROCKET_3:
-//	case MZ2_CARRIER_ROCKET_4:
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0.2;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("tank/rocket.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_GUNNER_GRENADE_1:
-	case MZ2_GUNNER_GRENADE_2:
-	case MZ2_GUNNER_GRENADE_3:
-	case MZ2_GUNNER_GRENADE_4:
-		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("gunner/gunatck3.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_GLADIATOR_RAILGUN_1:
-	// PMM
-	case MZ2_CARRIER_RAILGUN:
-	case MZ2_WIDOW_RAIL:
-	// pmm
-		dl->color[0] = 0.5;dl->color[1] = 0.5;dl->color[2] = 1.0;
-		break;
-
-// --- Xian's shit starts ---
-	case MZ2_MAKRON_BFG:
-		dl->color[0] = 0.5;dl->color[1] = 1 ;dl->color[2] = 0.5;
-		//S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("makron/bfg_fire.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_MAKRON_BLASTER_1:
-	case MZ2_MAKRON_BLASTER_2:
-	case MZ2_MAKRON_BLASTER_3:
-	case MZ2_MAKRON_BLASTER_4:
-	case MZ2_MAKRON_BLASTER_5:
-	case MZ2_MAKRON_BLASTER_6:
-	case MZ2_MAKRON_BLASTER_7:
-	case MZ2_MAKRON_BLASTER_8:
-	case MZ2_MAKRON_BLASTER_9:
-	case MZ2_MAKRON_BLASTER_10:
-	case MZ2_MAKRON_BLASTER_11:
-	case MZ2_MAKRON_BLASTER_12:
-	case MZ2_MAKRON_BLASTER_13:
-	case MZ2_MAKRON_BLASTER_14:
-	case MZ2_MAKRON_BLASTER_15:
-	case MZ2_MAKRON_BLASTER_16:
-	case MZ2_MAKRON_BLASTER_17:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("makron/blaster.wav"), 1, ATTN_NORM, 0);
-		break;
-	
-	case MZ2_JORG_MACHINEGUN_L1:
-	case MZ2_JORG_MACHINEGUN_L2:
-	case MZ2_JORG_MACHINEGUN_L3:
-	case MZ2_JORG_MACHINEGUN_L4:
-	case MZ2_JORG_MACHINEGUN_L5:
-	case MZ2_JORG_MACHINEGUN_L6:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("boss3/xfire.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_JORG_MACHINEGUN_R1:
-	case MZ2_JORG_MACHINEGUN_R2:
-	case MZ2_JORG_MACHINEGUN_R3:
-	case MZ2_JORG_MACHINEGUN_R4:
-	case MZ2_JORG_MACHINEGUN_R5:
-	case MZ2_JORG_MACHINEGUN_R6:
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		break;
-
-	case MZ2_JORG_BFG_1:
-		dl->color[0] = 0.5;dl->color[1] = 1 ;dl->color[2] = 0.5;
-		break;
-
-	case MZ2_BOSS2_MACHINEGUN_R1:
-	case MZ2_BOSS2_MACHINEGUN_R2:
-	case MZ2_BOSS2_MACHINEGUN_R3:
-	case MZ2_BOSS2_MACHINEGUN_R4:
-	case MZ2_BOSS2_MACHINEGUN_R5:
-	case MZ2_CARRIER_MACHINEGUN_R1:			// PMM
-	case MZ2_CARRIER_MACHINEGUN_R2:			// PMM
-
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-
-		CL_ParticleEffect (origin, vec3_origin, 0, 40);
-		CL_SmokeAndFlash(origin);
-		break;
-
-// ======
-// ROGUE
-	case MZ2_STALKER_BLASTER:
-	case MZ2_DAEDALUS_BLASTER:
-	case MZ2_MEDIC_BLASTER_2:
-	case MZ2_WIDOW_BLASTER:
-	case MZ2_WIDOW_BLASTER_SWEEP1:
-	case MZ2_WIDOW_BLASTER_SWEEP2:
-	case MZ2_WIDOW_BLASTER_SWEEP3:
-	case MZ2_WIDOW_BLASTER_SWEEP4:
-	case MZ2_WIDOW_BLASTER_SWEEP5:
-	case MZ2_WIDOW_BLASTER_SWEEP6:
-	case MZ2_WIDOW_BLASTER_SWEEP7:
-	case MZ2_WIDOW_BLASTER_SWEEP8:
-	case MZ2_WIDOW_BLASTER_SWEEP9:
-	case MZ2_WIDOW_BLASTER_100:
-	case MZ2_WIDOW_BLASTER_90:
-	case MZ2_WIDOW_BLASTER_80:
-	case MZ2_WIDOW_BLASTER_70:
-	case MZ2_WIDOW_BLASTER_60:
-	case MZ2_WIDOW_BLASTER_50:
-	case MZ2_WIDOW_BLASTER_40:
-	case MZ2_WIDOW_BLASTER_30:
-	case MZ2_WIDOW_BLASTER_20:
-	case MZ2_WIDOW_BLASTER_10:
-	case MZ2_WIDOW_BLASTER_0:
-	case MZ2_WIDOW_BLASTER_10L:
-	case MZ2_WIDOW_BLASTER_20L:
-	case MZ2_WIDOW_BLASTER_30L:
-	case MZ2_WIDOW_BLASTER_40L:
-	case MZ2_WIDOW_BLASTER_50L:
-	case MZ2_WIDOW_BLASTER_60L:
-	case MZ2_WIDOW_BLASTER_70L:
-	case MZ2_WIDOW_RUN_1:
-	case MZ2_WIDOW_RUN_2:
-	case MZ2_WIDOW_RUN_3:
-	case MZ2_WIDOW_RUN_4:
-	case MZ2_WIDOW_RUN_5:
-	case MZ2_WIDOW_RUN_6:
-	case MZ2_WIDOW_RUN_7:
-	case MZ2_WIDOW_RUN_8:
-		dl->color[0] = 0;dl->color[1] = 1;dl->color[2] = 0;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("tank/tnkatck3.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_WIDOW_DISRUPTOR:
-		dl->color[0] = -1;dl->color[1] = -1;dl->color[2] = -1;
-		S_StartSound (NULL, ent, CHAN_WEAPON, S_RegisterSound("weapons/disint2.wav"), 1, ATTN_NORM, 0);
-		break;
-
-	case MZ2_WIDOW_PLASMABEAM:
-	case MZ2_WIDOW2_BEAMER_1:
-	case MZ2_WIDOW2_BEAMER_2:
-	case MZ2_WIDOW2_BEAMER_3:
-	case MZ2_WIDOW2_BEAMER_4:
-	case MZ2_WIDOW2_BEAMER_5:
-	case MZ2_WIDOW2_BEAM_SWEEP_1:
-	case MZ2_WIDOW2_BEAM_SWEEP_2:
-	case MZ2_WIDOW2_BEAM_SWEEP_3:
-	case MZ2_WIDOW2_BEAM_SWEEP_4:
-	case MZ2_WIDOW2_BEAM_SWEEP_5:
-	case MZ2_WIDOW2_BEAM_SWEEP_6:
-	case MZ2_WIDOW2_BEAM_SWEEP_7:
-	case MZ2_WIDOW2_BEAM_SWEEP_8:
-	case MZ2_WIDOW2_BEAM_SWEEP_9:
-	case MZ2_WIDOW2_BEAM_SWEEP_10:
-	case MZ2_WIDOW2_BEAM_SWEEP_11:
-		dl->radius = 300 + (rand()&100);
-		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
-		dl->die = cl.time + 200;
-		break;
-// ROGUE
-// ======
-
-// --- Xian's shit ends ---
-
-	}
-}
-
-
-/*
-===============
-CL_AddDLights
-
-===============
-*/
-void CL_AddDLights (void)
-{
-	int			i;
-	cdlight_t	*dl;
-
-	dl = cl_dlights;
-
-//=====
-//PGM
-	if(vidref_val == VIDREF_GL)
-	{
-		for (i=0 ; i<MAX_DLIGHTS ; i++, dl++)
-		{
-			if (!dl->radius)
-				continue;
-			V_AddLight (dl->origin, dl->radius,
-				dl->color[0], dl->color[1], dl->color[2]);
-		}
-	}
-	else
-	{
-		for (i=0 ; i<MAX_DLIGHTS ; i++, dl++)
-		{
-			if (!dl->radius)
-				continue;
-
-			// negative light in software. only black allowed
-			if ((dl->color[0] < 0) || (dl->color[1] < 0) || (dl->color[2] < 0))
-			{
-				dl->radius = -(dl->radius);
-				dl->color[0] = 1;
-				dl->color[1] = 1;
-				dl->color[2] = 1;
-			}
-			V_AddLight (dl->origin, dl->radius,
-				dl->color[0], dl->color[1], dl->color[2]);
-		}
-	}
-//PGM
-//=====
 }
 
 
@@ -886,6 +253,269 @@ cparticle_t	*active_particles, *free_particles;
 
 cparticle_t	particles[MAX_PARTICLES];
 int			cl_numparticles = MAX_PARTICLES;
+int		cl_numparticles2 = 6000;
+
+
+/*
+===============
+CL_ClearParticles
+===============
+*/
+void CL_ClearParticles (void);
+
+/*
+==============
+CL_ParseMuzzleFlash
+==============
+*/
+void CL_ParseMuzzleFlash (void)
+{
+	vec3_t		fv, rv;
+	cdlight_t	*dl;
+	int			i, weapon;
+	centity_t	*pl;
+	int			silenced;
+	float		volume;
+	char		soundname[64];
+
+	i = MSG_ReadShort (&net_message);
+	if (i < 1 || i >= MAX_EDICTS)
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash: bad entity");
+
+	weapon = MSG_ReadByte (&net_message);
+	silenced = weapon & MZ_SILENCED;
+	weapon &= ~MZ_SILENCED;
+
+	pl = &cl_entities[i];
+
+	dl = CL_AllocDlight (i);
+	VectorCopy (pl->current.origin,  dl->origin);
+	AngleVectors (pl->current.angles, fv, rv, NULL);
+	VectorMA (dl->origin, 18, fv, dl->origin);
+	VectorMA (dl->origin, 16, rv, dl->origin);
+	if (silenced)
+		dl->radius = 300 + (rand()&31);
+	else
+		dl->radius = 500 + (rand()&31);
+	dl->minlight = 32;
+	dl->die = cl.time;
+
+	// Kingpin: a slightly random default colour (a flash with no colour of its own keeps it)
+	dl->color[0] = 1.0 - rand() * (0.1 / 32767.0);
+	dl->color[1] = 0.4 + rand() * (0.2 / 32767.0);
+	dl->color[2] = 0;
+
+	if (silenced)
+		volume = 0.2;
+	else
+		volume = 1;
+
+	switch (weapon)
+	{
+	case MZ_BLACKJACK_SWING:
+		dl->radius = 1;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/melee/swing.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_CROWBAR_SWING:
+		dl->radius = 1;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/melee/swing.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_BLACKJACK_HIT:
+	case MZ_CROWBAR_HIT:
+		dl->radius = 1;
+		break;
+	case MZ_SPISTOL:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/pistol/silencer.wav"), volume, ATTN_STATIC, 0);
+		break;
+	case MZ_PISTOL:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistola%i.wav", (rand() % 4) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		break;
+	case MZ_PISTOL_DAMAGE_MOD:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistolf%i.wav", (rand() % 4) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		break;
+	case MZ_BLASTER:
+		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/blastf1a.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_BLUEHYPERBLASTER:
+		dl->color[0] = 0;dl->color[1] = 0;dl->color[2] = 1;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hyprbf1a.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_HYPERBLASTER:
+		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hyprbf1a.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_MACHINEGUN:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		break;
+	case MZ_SHOTGUN:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/shotgun/shotgf1b.wav"), volume, ATTN_NORM, 0);
+		S_StartSound (NULL, i, CHAN_AUTO,   S_RegisterSound("weapons/shotgun/shotgr1b.wav"), volume, ATTN_NORM, 0.1);
+		break;
+	case MZ_SSHOTGUN:
+		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/shotgun/sshotf1b.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_CHAINGUN1:
+		dl->radius = 200 + (rand()&31);
+		dl->color[0] = 1;dl->color[1] = 0.25;dl->color[2] = 0;
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		break;
+	case MZ_CHAINGUN2:
+		dl->radius = 225 + (rand()&31);
+		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
+		dl->die = cl.time  + 0.1;	// long delay
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.05);
+		break;
+	case MZ_CHAINGUN3:
+		dl->radius = 250 + (rand()&31);
+		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
+		dl->die = cl.time  + 0.1;	// long delay
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.033);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.066);
+		break;
+	case MZ_BARMACHINEGUN:
+	case MZ_BARMACHINEGUN2:
+		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
+		if (weapon == MZ_BARMACHINEGUN)
+			S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hmg/hmg.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_RAILGUN:
+		dl->color[0] = 0.5;dl->color[1] = 0.5;dl->color[2] = 1.0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/railgf1a.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_ROCKET:
+		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0.2;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/rocket_launcher/rl_fire.wav"), volume, ATTN_NORM, 0);
+		break;
+	case MZ_GRENADE:
+		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/grenade_launcher/gl_fire.wav"), volume, ATTN_NORM, 0);
+		break;
+
+	case MZ_LOGIN:
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("misc/tele1.wav"), 1, ATTN_NORM, 0);
+		break;
+	case MZ_LOGOUT:
+		dl->color[0] = 1;dl->color[1] = 0; dl->color[2] = 0;
+		dl->die = cl.time + 1.0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("misc/tele1.wav"), 1, ATTN_NORM, 0);
+		CL_LogoutEffect (pl->current.origin, weapon);
+		break;
+	case MZ_RESPAWN:
+		dl->color[0] = 1;dl->color[1] = 1; dl->color[2] = 0;
+		dl->die = cl.time + 1.0;
+		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("misc/tele1.wav"), 1, ATTN_NORM, 0);
+		CL_LogoutEffect (pl->current.origin, weapon);
+		break;
+	}
+
+	if (!Com_ServerState ())
+		dl->radius *= 0.3;
+}
+
+
+/*
+==============
+CL_ParseMuzzleFlash2
+==============
+*/
+void CL_ParseMuzzleFlash2 (void) 
+{
+	int			ent;
+	vec3_t		origin;
+	cdlight_t	*dl;
+	vec3_t		forward, right;
+
+	ent = MSG_ReadShort (&net_message);
+	if (ent < 1 || ent >= MAX_EDICTS)
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash2: bad entity");
+
+	MSG_ReadByte (&net_message);
+
+	// locate the origin
+	AngleVectors (cl_entities[ent].current.angles, forward, right, NULL);
+	VectorCopy (cl_entities[ent].current.origin, origin);
+
+	dl = CL_AllocDlight (ent);
+	VectorCopy (origin,  dl->origin);
+	dl->radius = 200 + (rand()&31);
+	dl->minlight = 32;
+	dl->die = cl.time;
+
+	dl->color[0] = 1.0 - rand() * 3.0518509475997192e-06;dl->color[1] = rand() * 6.1037018951994385e-06 + 0.4;dl->color[2] = 0;
+}
+
+void CL_ParseMuzzleFlash3 (void)
+{
+	int		i;
+	char	name[128];
+
+	i = MSG_ReadShort (&net_message);
+	if (i < 1 || i >= MAX_EDICTS)
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash3: bad entity");
+
+	switch (MSG_ReadByte (&net_message))
+	{
+	case 1:
+		switch (rand() % 4)
+		{
+		case 0:
+			S_StartSound (NULL, i, 0, S_RegisterSound ("weapons/bullethit_tin.wav"), 1, 1, 0.1f);
+			break;
+		case 1:
+			S_StartSound (NULL, i, 0, S_RegisterSound ("weapons/bullethit_tin2.wav"), 1, 1, 0.1f);
+			break;
+		case 2:
+			S_StartSound (NULL, i, 0, S_RegisterSound ("weapons/bullethit_tin3.wav"), 1, 1, 0.1f);
+			break;
+		case 3:
+			Com_sprintf (name, sizeof(name), "weapons/ric%d.wav", rand() % 3 + 1);
+			S_StartSound (NULL, i, 0, S_RegisterSound (name), 1, 1, 0.1f);
+			break;
+		}
+		break;
+	}
+}
+
+
+/*
+===============
+CL_AddDLights
+
+===============
+*/
+void CL_AddDLights (void)
+{
+	int			i;
+	cdlight_t	*dl;
+
+	dl = cl_dlights;
+
+	for (i=0 ; i<MAX_DLIGHTS ; i++, dl++)
+		{
+			if (!dl->radius)
+				continue;
+			V_AddLight (dl->origin, dl->radius,
+				dl->color[0], dl->color[1], dl->color[2]);
+		}
+	}
 
 
 /*
@@ -895,14 +525,32 @@ CL_ClearParticles
 */
 void CL_ClearParticles (void)
 {
+	extern cspark_t cl_sparks[256];	/* 256 x 0x90 element pool (0x9000 bytes) cleared with the particle lists; filled by CL_SpawnSpark, walked by CL_UpdateSparks */
+	extern cparticle2_t weather_particles[];	/* weather particle pool (snow/rain; stride 0x48) */
+	extern int cl_numparticles2;		/* its size */
+	extern cparticle2_t *free_weather_particles;	/* its free list head */
 	int		i;
+
+	memset (cl_sparks, 0, sizeof(cl_sparks));
 	
 	free_particles = &particles[0];
 	active_particles = NULL;
 
 	for (i=0 ;i<cl_numparticles ; i++)
+	{
 		particles[i].next = &particles[i+1];
+	particles[i].type = 0;
+	}
 	particles[cl_numparticles-1].next = NULL;
+
+	active_weather_particles = NULL;
+	free_weather_particles = &weather_particles[0];
+	for (i=0 ; i<cl_numparticles2 ; i++)
+	{
+		weather_particles[i].next = &weather_particles[i+1];
+		weather_particles[i].type = 0;
+	}
+	weather_particles[cl_numparticles2-1].next = NULL;
 }
 
 
@@ -931,12 +579,12 @@ void CL_ParticleEffect (vec3_t org, vec3_t dir, int color, int count)
 		p->time = cl.time;
 		p->color = color + (rand()&7);
 
-		d = rand()&31;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
-			p->vel[j] = crand()*20;
+			p->org[j] = org[j];
+			p->vel[j] = crand()*10;
 		}
+		p->vel[2] *= 0.5;
 
 		p->accel[0] = p->accel[1] = 0;
 		p->accel[2] = -PARTICLE_GRAVITY;
@@ -1025,6 +673,522 @@ void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count)
 	}
 }
 
+cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b)
+{
+	extern cspark_t	cl_sparks[256];
+	extern void MakeNormalVectors (vec3_t forward, vec3_t right, vec3_t up);
+	cspark_t	*p;
+	int			i;
+
+	i=0;
+	for (;;) {
+		if (!(i<256)) break;
+		if (cl_sparks[i].active == 0)
+		{
+		p = &cl_sparks[i];
+		if (!p)
+			return NULL;
+		VectorCopy (vel, p->vel);
+		VectorNormalize2 (p->vel, p->dir);
+		p->org[0] = p->dir[0] + pos[0];
+		p->org[1] = p->dir[1] + pos[1];
+		p->org[2] = p->dir[2] + pos[2];
+		VectorCopy (p->org, p->oldorg);
+		p->life = a;
+		p->fade = b;
+		p->age = 0;
+		p->time = cl.time;
+		p->active = 1;
+		p->alpha_start = 1;
+		p->alpha_end = 0;
+		MakeNormalVectors (p->dir, p->right, p->up);
+		p->spin[0] = 0;
+		p->spin[1] = 0;
+		p->spin[2] = 0;
+		p->spinspeed = 1;
+		p->spinflags = 1;
+		p->gravity = 400;
+		p->ptype = 0x32;
+		p->size = 1;
+		p->bounce = 1.9;
+		p->light = 0;
+		p->spritegrow = 0;
+		return p;
+		}
+	
+		i++;
+	
+	}
+	return NULL;
+}
+
+void CL_UpdateSparks (void)
+{
+	/* Kingpin: walks the 256 cl_sparks elements (0x90 bytes each), moves them with a bounce trace,
+	   adds a dlight for the bright ones and emits trail particles / sprites along the path (spinflags: 1 = spin
+	   around right/up, 2 = spin the velocity too; ptype 0x34 = sprite trail). */
+	extern cspark_t	cl_sparks[256];
+	static float	lasttime;
+	extern cparticle_t	*free_particles;
+	extern cparticle_t	*active_particles;
+	float			t, frametime;
+	vec3_t			viewpos, pos;
+	cspark_t		*s;
+	trace_t			tr;
+	float			speed, speed2, dot, v;
+	float backoff, change;
+	float			movedist, step, d, d2, scale, sz, frac, tt, f;
+	cparticle_t		*p;
+	int				j;
+	int				ii;
+
+	t = cl.time * 0.001;
+	if (t < lasttime)
+	{
+		lasttime = t;
+		return;
+	}
+	if (t == lasttime)
+		return;
+
+	VectorCopy (cl.refdef.vieworg, viewpos);
+	if ((frametime = t - lasttime) > 0.05)
+		frametime = 0.05f;
+	lasttime = t;
+
+	for (ii = 0 ; ii < 256 ; ii++)
+	{
+		s = &cl_sparks[ii];
+		if (!s->active)
+			continue;
+
+		if (s->light > 0 && s->spin[0] == 0 && s->life > 0.2)
+		{
+			if (s->alpha_start * ((s->life - *(float *)&s->age) / s->life) * 32 > 8)
+				V_AddLight (s->org, s->alpha_start * ((s->life - *(float *)&s->age) / s->life * s->light), 1.0f, 0.954f, 0.66f);
+		}
+
+		if (s->gravity != 0)
+			s->vel[2] = s->vel[2] - frametime * s->gravity;	/* gravity = gravity */
+
+		speed = VectorNormalize2 (s->vel, s->dir);
+		VectorMA (s->org, frametime, s->vel, s->org);
+		tr = CL_PMTrace (s->oldorg, vec3_origin, vec3_origin, s->org);
+
+		if (s->bounce != 0 && tr.fraction < 1)
+		{
+			// bounce
+			backoff = DotProduct (s->vel, tr.plane.normal) * s->bounce;
+			for (j=0 ; j<3 ; j++)
+			{
+				change = tr.plane.normal[j]*backoff;
+				s->vel[j] = s->vel[j] - change;
+				if (s->vel[j] > -0.1 && s->vel[j] < 0.1)
+					s->vel[j] = 0;
+			}
+			speed2 = VectorNormalize2 (s->vel, s->dir);
+			if (speed2 < 1)
+			{
+				s->active = 0;
+				continue;
+			}
+			if (speed2 > speed)
+				VectorScale (s->dir, speed, s->vel);
+			s->org[0] = tr.endpos[0] + tr.plane.normal[0];
+			s->org[1] = tr.endpos[1] + tr.plane.normal[1];
+			s->org[2] = tr.endpos[2] + tr.plane.normal[2];
+		}
+		else if (tr.startsolid || tr.allsolid || tr.fraction < 1)
+		{
+			s->active = 0;
+			continue;
+		}
+
+		if (s->spin[1] != 0)
+			s->spin[0] = frametime * s->spin[1] + s->spin[0];
+
+		movedist = VectorDistance (s->org, s->oldorg);
+		d = VectorDistance (viewpos, s->org);
+		if (d > 128)
+		{
+			if (d > 1024)
+				f = 4.5f;
+			else
+				f = (d - 128) * 0.00052083336f * 4.5 + 0.3;
+		}
+		else
+			f = 0.3f;
+		step = f * s->size;
+		{
+			double	tmp = movedist / (600.0 / (1.0 / frametime));
+			if (tmp > step)
+				step = tmp;
+		}
+		if (movedist * 0.05f > step)
+			step = movedist * 0.05f;
+
+		VectorCopy (s->oldorg, pos);
+		d2 = VectorDistance (s->org, viewpos);
+		if (d2 < 512)
+			scale = 1.0f;
+		else
+		{
+			scale = (d2 - 512) * 0.0009765625f + 1.0f;
+			if (scale > 10)
+				scale = 10;
+		}
+
+		if (step > movedist)
+			step = movedist;
+		if (step == 0)
+			step = 1.0f;
+
+		tt = step;
+		while (tt <= movedist)
+		{
+			{
+				VectorMA (pos, step, s->dir, pos);
+				p = free_particles;
+				if (!p)
+				{
+					tt = movedist;
+					break;
+				}
+
+				if (s->ptype == 0x34)
+				{
+					// sprite trail
+					frac = (s->life - (tt / movedist * frametime + *(float *)&s->age)) / s->life;
+					sz = (s->size * 0.5f) * scale;
+					if (sz < 0.5)
+						sz = 0.5f;
+					else if (sz > 2.0f)
+						sz = 2.0f;
+					if (d2 >= 128)
+					{
+						if (s->spritegrow == 0)
+							re.SFXSpritesNew (0x6E, 0x400, pos, vec3_origin, 0, ((frand () + 1.0) * 0.5) * (frac * s->fade), 1.0f, 1.0f, 0, sz + sz, (frac * 20.0f + 2.0f) * sz, sz * 2.4, (frac * 24.0 + 2.4) * sz);
+						else
+							re.SFXSpritesNew (0x6E, 0x400, pos, vec3_origin, 0, ((frand () + 1.0) * 0.5) * (frac * s->fade), 1.0f, 1.0f, 0, sz, (frac * s->spritegrow * 2 + 1.0f) * sz, sz * 1.2, ((double)frac * s->spritegrow * 2.4 + 1.2) * sz);
+					}
+				}
+				else
+				{
+					free_particles = p->next;
+					p->next = active_particles;
+					active_particles = p;
+					p->type = s->ptype;
+					p->time = (float)(s->time - (int)((tt / movedist * frametime + *(float *)&s->age) * -1000.0));
+					p->color = 0;
+					p->alpha = (s->life - (tt / movedist * frametime + *(float *)&s->age)) / s->life * (s->alpha_start - s->alpha_end) + s->alpha_end;
+					p->accel[0] = p->accel[1] = 0;
+					p->accel[2] = 0;
+					p->alphavel = -1.0 / s->fade;
+					VectorCopy (pos, p->org);
+					VectorCopy (vec3_origin, p->vel);
+					if (s->spin[0] != 0)
+					{
+						float	c, sn;
+
+						s->spin[2] = s->spinspeed * s->size * 0.3 + s->spin[2];
+						c = cos (s->spin[2]);
+						sn = sin (s->spin[2]);
+						if (s->spinflags & 1)
+						{
+							VectorMA (p->org, c * s->spin[0], s->right, p->org);
+							VectorMA (p->org, sn * s->spin[0], s->up, p->org);
+						}
+						if (s->spinflags & 2)
+						{
+							VectorMA (p->vel, c * s->spin[0] * (1.0 / s->fade), s->right, p->vel);
+							VectorMA (p->vel, sn * s->spin[0] * (1.0 / s->fade), s->up, p->vel);
+						}
+					}
+					p->life = 0;
+				}
+
+				tt = tt + step;
+			}
+		}
+
+		VectorMA (s->oldorg, tt - step, s->dir, s->org);
+		*(float *)&s->age = frametime + *(float *)&s->age;
+		VectorCopy (s->org, s->oldorg);
+		if (s->life < *(float *)&s->age)
+			s->active = 0;
+	}
+}
+
+/* TE_METAL_SPARKS: 1..6 sparks along dir. */
+void CL_MetalSparks (vec3_t org, vec3_t dir, int count)
+{
+	vec3_t	vel;
+	vec3_t	pos;
+	int		i, j;
+	cspark_t	*p;
+
+	for (i=0 ; i<count ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			vel[j] = (frand()*300 + 200) * dir[j] * 0.5;
+		for (j=0 ; j<3 ; j++)
+			pos[j] = org[j] + dir[j];
+
+		p = CL_SpawnSpark (pos, vel, frand()*0.6400000000000001, 0.1f);
+		if (p)
+		{
+			p->light = 32;
+			CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
+			CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
+		}
+	}
+}
+
+void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2)
+{
+	vec3_t	vel, dir, pos, v16, v32;
+	int		i, j, n;
+	cspark_t	*p;
+
+	VectorSubtract (end, start, dir);
+	VectorNormalize (dir);
+	VectorScale (dir, 16, v16);
+	VectorScale (dir, 32, v32);
+	VectorCopy (start, pos);
+
+	n = rand()%3 + 2;
+	for (i=0 ; i<n ; i++)
+	{
+		VectorCopy (dir, vel);
+		for (j=0 ; j<2 ; j++)
+			vel[j] += ((rand()%20) - 10) * 0.03;
+		VectorScale (vel, 200, vel);
+		p = CL_SpawnSpark (pos, vel, frand() + 0.5, 0.5f);
+		if (!p)
+			return;
+		p->spin[0] = 0.4f;
+		p->gravity = 200;
+		p->size = 1;
+		p->ptype = 0x33;
+		p->spinspeed = 0.5f;
+		p->spinflags = 3;
+		p->spin[1] = (1.0 / p->life) * -0.4;
+	}
+
+	n = rand()%4 + 3;
+	for (i=0 ; i<n ; i++)
+	{
+		VectorCopy (dir2, vel);
+		for (j=0 ; j<2 ; j++)
+			vel[j] += ((rand()%20) - 10) * 0.03;
+		VectorScale (vel, 300, vel);
+		p = CL_SpawnSpark (end, vel, frand() + 0.5, 0.1f);
+		if (!p)
+			return;
+		p->spin[0] = 0.4f;
+		p->gravity = 200;
+		p->size = 1;
+		p->ptype = 0x33;
+		p->spinspeed = 0.5f;
+		p->spinflags = 3;
+		p->spin[1] = (1.0 / p->life) * -0.4;
+	}
+}
+
+/* Spark spray: count sparks from org, scattered around dir, each with a random life scale. */
+void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow)
+{
+	vec3_t		vel;
+	int			i, j;
+	float		scale;
+	cspark_t	*p;
+
+	for (i=0 ; i<count ; i++)
+	{
+		scale = (frand() + 1.0) * 0.5;
+		VectorCopy (dir, vel);
+		for (j=0 ; j<3 ; j++)
+			vel[j] += ((rand()%20) - 10) * 0.1;
+		if (dir[2] == 1.0)
+			vel[2] = (dir[2] - 0.5) + (rand()%20) * 0.05;
+		VectorScale (vel, speed, vel);
+		rand ();
+		p = CL_SpawnSpark (org, vel, scale*lifea, scale*lifeb);
+		if (!p)
+			return;
+		p->spin[0] = 0;
+		p->gravity = gravity;
+		p->size = 2;
+		p->ptype = 0x34;
+		p->spritegrow = spritegrow;
+		p->bounce = 1.1f;
+	}
+}
+
+/* TE_SNOW: takes a node from the weather pool; slow fall (-50), alpha 0.4. */
+void CL_AddSnowParticle (vec3_t org, float top, float floorz)
+{
+	extern cparticle2_t *free_weather_particles;	/* free list head of the weather particle pool */
+	cparticle2_t	*p;
+
+	if (!free_weather_particles)
+		return;
+	p = free_weather_particles;
+	free_weather_particles = p->next;
+	p->next = active_weather_particles;
+	active_weather_particles = p;
+
+	p->time = cl.time;
+	p->color = (rand()&7) + 10;
+	VectorCopy (org, p->org);
+	p->vel[0] = p->vel[1] = 0;
+	p->vel[2] = -50;
+	VectorClear (p->accel);
+	p->alpha = 0.4f;
+	p->alphavel = 0;
+	p->top = top;
+	p->floorz = floorz;
+}
+
+/* TE_RAIN: fast fall (-225, accel -20), alpha 0.25.  Callers pass a 4th argument (the TE_RAIN message's 5th short); it is ignored. */
+void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused)
+{
+	extern cparticle2_t *free_weather_particles;	/* free list head of the weather particle pool */
+	cparticle2_t	*p;
+
+	if (!free_weather_particles)
+		return;
+	p = free_weather_particles;
+	free_weather_particles = p->next;
+	p->next = active_weather_particles;
+	active_weather_particles = p;
+
+	p->time = cl.time;
+	p->color = (rand()&7) + 10;
+	VectorCopy (org, p->org);
+	p->vel[0] = p->vel[1] = 0;
+	p->vel[2] = -225;
+	p->accel[0] = p->accel[1] = 0;
+	p->accel[2] = -20;
+	p->alpha = 0.25f;
+	p->alphavel = 0;
+	p->top = top;
+	p->floorz = floorz;
+	p->type = 0;
+}
+
+void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count)
+{
+	extern cvar_t	*cl_parental_lock;
+	extern cvar_t	*cl_parental_override;
+	int			i, j;
+	int			color;
+	cparticle_t	*p;
+	float		d, scale, v;
+	vec3_t		vel;
+
+	if (cl_parental_lock->value && !cl_parental_override->value)
+		return;
+
+	if (type >= 5)
+	{
+		if (type > 7)
+			goto spawn;
+		color = 0x80;
+	}
+
+	if (type == 7)
+	{
+		scale = 1;
+		d = VectorDistance (org, cl.refdef.vieworg);
+		if (d > 128)
+			scale = (d - 128.0) * (1.0/128) + 1.0;
+		if (scale > 10.0)
+			scale = 10;
+
+		for (i=0 ; i<count ; i++)
+		{
+			d = (rand()%15) * 0.2 + 0.5;
+			vel[0] = rand()%150 - 75;
+			vel[1] = rand()%150 - 75;
+			vel[2] = rand()%150 - 50;
+			if (vel[2] > 100)
+				vel[2] = 100;
+			VectorScale (vel, 0.5, vel);
+			if (count == 1)
+			{
+				VectorScale (vel, 0.02f, vel);
+				vel[2] = -20;
+			}
+			re.SFXSpritesNew (rand()%9 + 0x47, count != 1, org, vel, 0, 1, 1, 0, -1, d*scale, d*scale, d*scale, d*scale);
+		}
+		return;
+	}
+
+spawn:
+	for (i=0 ; i<count ; i++)
+	{
+		if (!free_particles)
+			return;
+		p = free_particles;
+		free_particles = p->next;
+		p->next = active_particles;
+		active_particles = p;
+
+		p->time = cl.time;
+		p->color = (rand()&7) + color;
+		p->type = type;
+
+		d = rand()&9;
+		for (j=0 ; j<3 ; j++)
+		{
+			p->org[j] = (rand()&7) - 4 + d*dir[j] + org[j];
+			v = crand()*20;
+			p->vel[j] = v;
+		}
+		p->accel[2] = -40;
+		p->accel[0] = p->accel[1] = 0;
+		p->alpha = 1.0;
+		p->vel[2] *= 0.5;
+
+		p->alphavel = -1.0 / (0.5 + frand()*0.3);
+	}
+
+	if (type == 5)
+	{
+		VectorCopy (org, p->org);
+		VectorClear (p->vel);
+		VectorClear (p->accel);
+		p->time = cl.time + 1000000;
+	}
+}
+
+/* Puffs of SFX sprites (type 110) around org, at most one burst per entity frame unless the entity moved 12+ units. */
+void CL_FlameThrowerTrail (centity_t *cent, vec3_t org)
+{
+	vec3_t	pos;
+	int		i, size;
+	float	a;
+
+	if (VectorDistance (org, cent->kp_last_effect_pos) < 12.0f)
+	{
+		if (cent->kp_last_effect_frame == cent->serverframe)
+			return;
+		cent->kp_last_effect_frame = cent->serverframe;
+	}
+	VectorCopy (org, cent->kp_last_effect_pos);
+
+	for (i=8 ; i>0 ; i--)
+	{
+		pos[0] = crand()*4 + org[0];
+		pos[1] = crand()*4 + org[1];
+		pos[2] = crand()*20 + org[2] + 16;
+		size = rand()%10 + 20;
+		a = size;
+		re.SFXSpritesNew (110, 0, pos, vec3_origin, 0, 0.6f, 1.0f, 1.0f, 0.15f, a, (float)(rand()%20) + ((size>>2) + size), (float)(size>>1) + a, (float)(rand()%25) + size*2);
+	}
+}
+
 /*
 ===============
 CL_TeleporterParticles
@@ -1103,46 +1267,6 @@ void CL_LogoutEffect (vec3_t org, int type)
 
 		p->accel[0] = p->accel[1] = 0;
 		p->accel[2] = -PARTICLE_GRAVITY;
-		p->alpha = 1.0;
-
-		p->alphavel = -1.0 / (1.0 + frand()*0.3);
-	}
-}
-
-
-/*
-===============
-CL_ItemRespawnParticles
-
-===============
-*/
-void CL_ItemRespawnParticles (vec3_t org)
-{
-	int			i, j;
-	cparticle_t	*p;
-
-	for (i=0 ; i<64 ; i++)
-	{
-		if (!free_particles)
-			return;
-		p = free_particles;
-		free_particles = p->next;
-		p->next = active_particles;
-		active_particles = p;
-
-		p->time = cl.time;
-
-		p->color = 0xd4 + (rand()&3);	// green
-
-		p->org[0] = org[0] + crand()*8;
-		p->org[1] = org[1] + crand()*8;
-		p->org[2] = org[2] + crand()*8;
-
-		for (j=0 ; j<3 ; j++)
-			p->vel[j] = crand()*8;
-
-		p->accel[0] = p->accel[1] = 0;
-		p->accel[2] = -PARTICLE_GRAVITY*0.2;
 		p->alpha = 1.0;
 
 		p->alphavel = -1.0 / (1.0 + frand()*0.3);
@@ -1328,56 +1452,6 @@ void CL_BlasterTrail (vec3_t start, vec3_t end)
 
 /*
 ===============
-CL_QuadTrail
-
-===============
-*/
-void CL_QuadTrail (vec3_t start, vec3_t end)
-{
-	vec3_t		move;
-	vec3_t		vec;
-	float		len;
-	int			j;
-	cparticle_t	*p;
-	int			dec;
-
-	VectorCopy (start, move);
-	VectorSubtract (end, start, vec);
-	len = VectorNormalize (vec);
-
-	dec = 5;
-	VectorScale (vec, 5, vec);
-
-	while (len > 0)
-	{
-		len -= dec;
-
-		if (!free_particles)
-			return;
-		p = free_particles;
-		free_particles = p->next;
-		p->next = active_particles;
-		active_particles = p;
-		VectorClear (p->accel);
-		
-		p->time = cl.time;
-
-		p->alpha = 1.0;
-		p->alphavel = -1.0 / (0.8+frand()*0.2);
-		p->color = 115;
-		for (j=0 ; j<3 ; j++)
-		{
-			p->org[j] = move[j] + crand()*16;
-			p->vel[j] = crand()*5;
-			p->accel[j] = 0;
-		}
-
-		VectorAdd (move, vec, move);
-	}
-}
-
-/*
-===============
 CL_FlagTrail
 
 ===============
@@ -1426,6 +1500,15 @@ void CL_FlagTrail (vec3_t start, vec3_t end, float color)
 	}
 }
 
+
+/* The EF_GRENADE (0x20) branch of CL_AddPacketEntities calls it (then V_AddLight): half the frames one SFX sprite (type 8) at the entity origin. */
+void CL_GrenadeTrailSprite (vec3_t org)
+{
+	if (rand() & 1)
+		return;
+	re.SFXSpritesNew (8, 0, org, vec3_origin, 0, 0.4f, 0.5f, 0.0f, 0.2f, 1.0f, 96.0f, 1.0f, 96.0f);
+}
+
 /*
 ===============
 CL_DiminishingTrail
@@ -1437,96 +1520,23 @@ void CL_DiminishingTrail (vec3_t start, vec3_t end, centity_t *old, int flags)
 	vec3_t		move;
 	vec3_t		vec;
 	float		len;
-	int			j;
-	cparticle_t	*p;
-	float		dec;
-	float		orgscale;
-	float		velscale;
+	extern void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
 
 	VectorCopy (start, move);
 	VectorSubtract (end, start, vec);
 	len = VectorNormalize (vec);
 
-	dec = 0.5;
-	VectorScale (vec, dec, vec);
-
-	if (old->trailcount > 900)
-	{
-		orgscale = 4;
-		velscale = 15;
-	}
-	else if (old->trailcount > 800)
-	{
-		orgscale = 2;
-		velscale = 10;
-	}
-	else
-	{
-		orgscale = 1;
-		velscale = 5;
-	}
+	VectorScale (vec, 16, vec);
 
 	while (len > 0)
 	{
-		len -= dec;
+		len -= 16;
 
-		if (!free_particles)
-			return;
+		CL_BloodImpact (move, vec3_origin, 7, 1);
 
-		// drop less particles as it flies
-		if ((rand()&1023) < old->trailcount)
-		{
-			p = free_particles;
-			free_particles = p->next;
-			p->next = active_particles;
-			active_particles = p;
-			VectorClear (p->accel);
-		
-			p->time = cl.time;
-
-			if (flags & EF_GIB)
-			{
-				p->alpha = 1.0;
-				p->alphavel = -1.0 / (1+frand()*0.4);
-				p->color = 0xe8 + (rand()&7);
-				for (j=0 ; j<3 ; j++)
-				{
-					p->org[j] = move[j] + crand()*orgscale;
-					p->vel[j] = crand()*velscale;
-					p->accel[j] = 0;
-				}
-				p->vel[2] -= PARTICLE_GRAVITY;
-			}
-			else if (flags & EF_GREENGIB)
-			{
-				p->alpha = 1.0;
-				p->alphavel = -1.0 / (1+frand()*0.4);
-				p->color = 0xdb + (rand()&7);
-				for (j=0; j< 3; j++)
-				{
-					p->org[j] = move[j] + crand()*orgscale;
-					p->vel[j] = crand()*velscale;
-					p->accel[j] = 0;
-				}
-				p->vel[2] -= PARTICLE_GRAVITY;
-			}
-			else
-			{
-				p->alpha = 1.0;
-				p->alphavel = -1.0 / (1+frand()*0.2);
-				p->color = 4 + (rand()&7);
-				for (j=0 ; j<3 ; j++)
-				{
-					p->org[j] = move[j] + crand()*orgscale;
-					p->vel[j] = crand()*velscale;
-				}
-				p->accel[2] = 20;
-			}
-		}
-
-		old->trailcount -= 5;
-		if (old->trailcount < 100)
-			old->trailcount = 100;
+		/* a Kingpin field at +0x9F4 of the third argument (not a Quake II centity_t member) is raised to 100 */
+		if (*(int *)((char *)old + 0x9F4) < 100)
+			*(int *)((char *)old + 0x9F4) = 100;
 		VectorAdd (move, vec, move);
 	}
 }
@@ -1553,146 +1563,53 @@ CL_RocketTrail
 
 ===============
 */
+/* The EF_ROCKET (0x10) trail of CL_AddPacketEntities: spawns SFX sprites (re.SFXSpritesNew) along the line prev origin -> current origin and a
+   final one if the view has a clear line.  Takes the place of Quake II's CL_RocketTrail; the body is Kingpin's.  Third argument unused. */
 void CL_RocketTrail (vec3_t start, vec3_t end, centity_t *old)
 {
-	vec3_t		move;
-	vec3_t		vec;
-	float		len;
-	int			j;
-	cparticle_t	*p;
-	float		dec;
+	double pt0;
+	double pt1;
+	double pt2;
 
-	// smoke
-	CL_DiminishingTrail (start, end, old, EF_ROCKET);
-
-	// fire
-	VectorCopy (start, move);
-	VectorSubtract (end, start, vec);
-	len = VectorNormalize (vec);
-
-	dec = 1;
-	VectorScale (vec, dec, vec);
-
-	while (len > 0)
-	{
-		len -= dec;
-
-		if (!free_particles)
-			return;
-
-		if ( (rand()&7) == 0)
-		{
-			p = free_particles;
-			free_particles = p->next;
-			p->next = active_particles;
-			active_particles = p;
-			
-			VectorClear (p->accel);
-			p->time = cl.time;
-
-			p->alpha = 1.0;
-			p->alphavel = -1.0 / (1+frand()*0.2);
-			p->color = 0xdc + (rand()&3);
-			for (j=0 ; j<3 ; j++)
-			{
-				p->org[j] = move[j] + crand()*5;
-				p->vel[j] = crand()*20;
-			}
-			p->accel[2] = -PARTICLE_GRAVITY;
-		}
-		VectorAdd (move, vec, move);
-	}
-}
-
-/*
-===============
-CL_RailTrail
-
-===============
-*/
-void CL_RailTrail (vec3_t start, vec3_t end)
-{
-	vec3_t		move;
-	vec3_t		vec;
-	float		len;
-	int			j;
-	cparticle_t	*p;
-	float		dec;
-	vec3_t		right, up;
-	int			i;
-	float		d, c, s;
+	vec3_t		pos;
 	vec3_t		dir;
-	byte		clr = 0x74;
+	float		len;
+	float		a, b, f, x;
+	trace_t		trace;
 
-	VectorCopy (start, move);
-	VectorSubtract (end, start, vec);
-	len = VectorNormalize (vec);
+	if (VectorDistance (end, cl.refdef.vieworg) < 64)
+		return;
 
-	MakeNormalVectors (vec, right, up);
+	VectorCopy (end, pos);
+	VectorSubtract (start, end, dir);
+	len = VectorNormalize (dir);
+	a = 8.0;
+	b = 1.0;
+	VectorScale (dir, a, dir);
+			for (; len > 0; VectorAdd (pos, dir, pos)) {
+		vec3_t		vel;
+		pt2 = b - a * 0.0013333333333333333;
+		pt0 = pt2;
+		b = pt0;
+		if (b < 0)
+			break;
 
-	for (i=0 ; i<len ; i++)
-	{
-		if (!free_particles)
-			return;
-
-		p = free_particles;
-		free_particles = p->next;
-		p->next = active_particles;
-		active_particles = p;
-		
-		p->time = cl.time;
-		VectorClear (p->accel);
-
-		d = i * 0.1;
-		c = cos(d);
-		s = sin(d);
-
-		VectorScale (right, c, dir);
-		VectorMA (dir, s, up, dir);
-
-		p->alpha = 1.0;
-		p->alphavel = -1.0 / (1+frand()*0.2);
-		p->color = clr + (rand()&7);
-		for (j=0 ; j<3 ; j++)
-		{
-			p->org[j] = move[j] + dir[j]*3;
-			p->vel[j] = dir[j]*6;
-		}
-
-		VectorAdd (move, vec, move);
+		f = (frand()*0.3 - 0.15 + 1.0) * b;
+		pt1 = 8.0 + (1.0 - f) * 24.0;
+		a = (pt1);
+		vel[0] = frand()*10 - 5;
+		vel[1] = frand()*10 - 5;
+		vel[2] = frand()*10 - 5;
+		VectorScale (vel, 1.0, vel);
+		x = ((f + 0.5)) * 32.0;
+		re.SFXSpritesNew (110, 0x500, pos, vel, 0, f, 1.0 - f, 1.0, 0, (1.0 - f) * 24.0 + 8.0, x, (1.0 - f) * 24.0 + 8.0, x);
+		len = len - a;
 	}
 
-	dec = 0.75;
-	VectorScale (vec, dec, vec);
-	VectorCopy (start, move);
-
-	while (len > 0)
-	{
-		len -= dec;
-
-		if (!free_particles)
-			return;
-		p = free_particles;
-		free_particles = p->next;
-		p->next = active_particles;
-		active_particles = p;
-
-		p->time = cl.time;
-		VectorClear (p->accel);
-
-		p->alpha = 1.0;
-		p->alphavel = -1.0 / (0.6+frand()*0.2);
-		p->color = 0x0 + rand()&15;
-
-		for (j=0 ; j<3 ; j++)
-		{
-			p->org[j] = move[j] + crand()*3;
-			p->vel[j] = crand()*3;
-			p->accel[j] = 0;
-		}
-
-		VectorAdd (move, vec, move);
-	}
+	trace = CL_PMTrace (cl.refdef.vieworg, vec3_origin, vec3_origin, end);
+	if (trace.startsolid || trace.allsolid || trace.fraction != 1.0f)
+		return;
+	re.SFXSpritesNew (20, 0x8c, end, vec3_origin, 0, 0.01f, 1.0, 1.0, 0, 50.0, 50.0, 50.0, 50.0);
 }
 
 // RAFAEL
@@ -2127,51 +2044,17 @@ void CL_BFGExplosionParticles (vec3_t org)
 
 
 /*
-===============
-CL_TeleportParticles
+==============
+CL_EntityEvent
 
-===============
+An entity has just been parsed that has an event value
+
+the female events are there for backwards compatability
+==============
 */
-void CL_TeleportParticles (vec3_t org)
-{
-	int			i, j, k;
-	cparticle_t	*p;
-	float		vel;
-	vec3_t		dir;
-
-	for (i=-16 ; i<=16 ; i+=4)
-		for (j=-16 ; j<=16 ; j+=4)
-			for (k=-16 ; k<=32 ; k+=4)
-			{
-				if (!free_particles)
-					return;
-				p = free_particles;
-				free_particles = p->next;
-				p->next = active_particles;
-				active_particles = p;
-
-				p->time = cl.time;
-				p->color = 7 + (rand()&7);
-
-				p->alpha = 1.0;
-				p->alphavel = -1.0 / (0.3 + (rand()&7) * 0.02);
-				
-				p->org[0] = org[0] + i + (rand()&3);
-				p->org[1] = org[1] + j + (rand()&3);
-				p->org[2] = org[2] + k + (rand()&3);
-	
-				dir[0] = j*8;
-				dir[1] = i*8;
-				dir[2] = k*8;
-	
-				VectorNormalize (dir);						
-				vel = 50 + (rand()&63);
-				VectorScale (dir, vel, p->vel);
-
-				p->accel[0] = p->accel[1] = 0;
-				p->accel[2] = -PARTICLE_GRAVITY;
-			}
-}
+// (cl_sfx_footsteps is the [9][4] array below)
+extern struct sfx_s	*cl_sfx_falls[9];
+extern struct sfx_s	*cl_sfx_footsteps[9][4];
 
 
 /*
@@ -2186,7 +2069,10 @@ void CL_AddParticles (void)
 	float			time, time2;
 	vec3_t			org;
 	int				color;
+	int				skip;
 	cparticle_t		*active, *tail;
+
+	CL_UpdateSparks ();
 
 	active = NULL;
 	tail = NULL;
@@ -2195,21 +2081,26 @@ void CL_AddParticles (void)
 	{
 		next = p->next;
 
-		// PMM - added INSTANT_PARTICLE handling for heat beam
-		if (p->alphavel != INSTANT_PARTICLE)
+		skip = 0;
+		time = (cl.time - p->time)*0.001;
+		if (p->type >= 50 && p->life)
 		{
-			time = (cl.time - p->time)*0.001;
-			alpha = p->alpha + time*p->alphavel;
+			if (time < p->life)
+			{
+				skip = 1;
+				p->life -= time;
+				p->time = cl.time;
+			}
+			else
+				time -= p->life;
+		}
+		alpha = p->alpha + time*p->alphavel;
 			if (alpha <= 0)
 			{	// faded out
 				p->next = free_particles;
 				free_particles = p;
-				continue;
-			}
-		}
-		else
-		{
-			alpha = p->alpha;
+			p->type = 0;
+			continue;
 		}
 
 		p->next = NULL;
@@ -2221,9 +2112,12 @@ void CL_AddParticles (void)
 			tail = p;
 		}
 
+		if (skip)
+			continue;
+
 		if (alpha > 1.0)
 			alpha = 1;
-		color = p->color;
+		color = (int)p->color;
 
 		time2 = time*time;
 
@@ -2231,48 +2125,108 @@ void CL_AddParticles (void)
 		org[1] = p->org[1] + p->vel[1]*time + p->accel[1]*time2;
 		org[2] = p->org[2] + p->vel[2]*time + p->accel[2]*time2;
 
-		V_AddParticle (org, color, alpha);
-		// PMM
-		if (p->alphavel == INSTANT_PARTICLE)
-		{
-			p->alphavel = 0.0;
-			p->alpha = 0.0;
-		}
+		V_AddParticle (org, color, alpha, p->type, (int)(p->time - 1000000.0f));
 	}
 
 	active_particles = active;
 }
 
+void CL_AddParticles2 (void)
+{
+	cparticle2_t	*p, *next;
+	float			alpha;
+	float			time, time2;
+	vec3_t			org;
+	int				color;
+	int				r;
+	cparticle2_t	*active, *tail;
 
-/*
-==============
-CL_EntityEvent
+	active = NULL;
+	tail = NULL;
 
-An entity has just been parsed that has an event value
+	for (p=active_weather_particles ; p ; p=next)
+	{
+		next = p->next;
 
-the female events are there for backwards compatability
-==============
-*/
-extern struct sfx_s	*cl_sfx_footsteps[4];
+		time = (cl.time - p->time)*0.001;
+		if (time > 2.0)
+		{
+			p->time = cl.time;
+			time = 0;
+			r = abs ((int)(p->floorz - p->top));
+			if (!r)
+				r = 1;
+			p->org[2] = p->top - (rand() % r + 1) + 1.0f;
+		}
+		alpha = p->alpha;
+
+		p->next = NULL;
+		if (!tail)
+			active = tail = p;
+		else
+		{
+			tail->next = p;
+			tail = p;
+		}
+
+		color = (int)p->color;
+
+		time2 = time*time;
+
+		org[0] = p->org[0] + p->vel[0]*time + p->accel[0]*time2;
+		org[1] = p->org[1] + p->vel[1]*time + p->accel[1]*time2;
+		org[2] = p->org[2] + p->vel[2]*time + p->accel[2]*time2;
+
+		if (org[2] < p->floorz)
+		{
+			p->time = cl.time;
+			if (p->type == 0)
+				p->org[2] = p->top - abs ((int)(p->floorz - org[2]));
+			else
+			{
+				int		a = abs ((int)(p->floorz - p->top));
+				r = 1;
+				if (a)
+					r = a;
+				p->org[2] = p->top - (rand() % r) + 1.0f;
+			}
+		}
+
+		V_AddParticle2 (org, color, alpha, p->type, (int)(p->time - 1000000.0f));
+	}
+
+	active_weather_particles = active;
+}
 
 void CL_EntityEvent (entity_state_t *ent)
 {
 	switch (ent->event)
 	{
-	case EV_ITEM_RESPAWN:
-		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound("items/respawn1.wav"), 1, ATTN_IDLE, 0);
-		CL_ItemRespawnParticles (ent->origin);
-		break;
 	case EV_PLAYER_TELEPORT:
 		S_StartSound (NULL, ent->number, CHAN_WEAPON, S_RegisterSound("misc/tele1.wav"), 1, ATTN_IDLE, 0);
-		CL_TeleportParticles (ent->origin);
 		break;
-	case EV_FOOTSTEP:
+	case EV_FOOTSTEP0:
+	case EV_FOOTSTEP1:
+	case EV_FOOTSTEP2:
+	case EV_FOOTSTEP3:
+	case EV_FOOTSTEP4:
+	case EV_FOOTSTEP5:
+	case EV_FOOTSTEP6:
+	case EV_FOOTSTEP7:
+	case EV_FOOTSTEP8:
 		if (cl_footsteps->value)
-			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[rand()&3], 1, ATTN_NORM, 0);
+			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[ent->event - EV_FOOTSTEP0][rand()&3], 1, ATTN_IDLE, 0);
 		break;
-	case EV_FALLSHORT:
-		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound ("player/land1.wav"), 1, ATTN_NORM, 0);
+	case EV_FALLSHORT0:
+	case EV_FALLSHORT1:
+	case EV_FALLSHORT2:
+	case EV_FALLSHORT3:
+	case EV_FALLSHORT4:
+	case EV_FALLSHORT5:
+	case EV_FALLSHORT6:
+	case EV_FALLSHORT7:
+	case EV_FALLSHORT8:
+		S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_falls[ent->event - EV_FALLSHORT0], 1, ATTN_NORM, 0);
 		break;
 	case EV_FALL:
 		S_StartSound (NULL, ent->number, CHAN_AUTO, S_RegisterSound ("*fall2.wav"), 1, ATTN_NORM, 0);

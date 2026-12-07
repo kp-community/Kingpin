@@ -40,6 +40,7 @@ typedef enum {
 // some qc commands are only valid before the server has finished
 // initializing (precache commands, static sounds / objects, etc)
 
+/* Quake II 3.19's server_t, with Kingpin's object-bounds cache at the end */
 typedef struct
 {
 	server_state_t	state;			// precache commands are only valid during load
@@ -64,6 +65,12 @@ typedef struct
 	// demo server information
 	FILE		*demofile;
 	qboolean	timedemo;		// don't time sync
+
+	// Kingpin addition: PF_GetObjectBounds keeps its MDX object-bounds cache here (256 names, 256 x 8 indexes, a count);
+	// SV_SpawnServer clears it with the rest of sv.
+	char		objectbounds_names[256][MAX_QPATH];
+	int			objectbounds_index[256][8];
+	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
 } server_t;
 
 #define EDICT_NUM(n) ((edict_t *)((byte *)ge->edicts + ge->edict_size*(n)))
@@ -77,8 +84,9 @@ typedef enum
 					// connection for a couple seconds
 	cs_connected,	// has been assigned to a client_t, but not in game yet
 	cs_spawned		// client is fully in game
-} client_state_t;
+} sv_clientstate_t;
 
+/* as Quake II 3.19 */
 typedef struct
 {
 	int					areabytes;
@@ -92,9 +100,10 @@ typedef struct
 #define	LATENCY_COUNTS	16
 #define	RATE_MESSAGES	10
 
+/* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */
 typedef struct client_s
 {
-	client_state_t	state;
+	sv_clientstate_t	state;
 
 	char			userinfo[MAX_INFO_STRING];		// name, etc
 
@@ -109,8 +118,10 @@ typedef struct client_s
 
 	int				message_size[RATE_MESSAGES];	// used to rate drop packets
 	int				rate;
-	int				surpressCount;		// number of messages rate supressed
+	int				client_version;		// userinfo "ver" (Kingpin addition), at least 100; SV_UserinfoChanged
 
+	int				surpressCount;		// number of messages rate suppressed (SV_RateDrop increments it when over rate;
+										// SV_WriteFrameToClient writes it as a byte and clears it)
 	edict_t			*edict;				// EDICT_NUM(clientnum+1)
 	char			name[32];			// extracted from userinfo, high bits masked
 	int				messagelevel;		// for filtering printed messages
@@ -126,6 +137,7 @@ typedef struct client_s
 	int				downloadsize;		// total bytes (can't use EOF because of paks)
 	int				downloadcount;		// bytes sent
 
+	int				downloadid;	// Kingpin: the id the client gave this download, sent back with every chunk
 	int				lastmessage;		// sv.framenum when packet was last received
 	int				lastconnect;
 
@@ -155,6 +167,7 @@ typedef struct
 } challenge_t;
 
 
+/* as Quake II 3.19 */
 typedef struct
 {
 	qboolean	initialized;				// sv_init has completed
@@ -197,6 +210,11 @@ extern	cvar_t		*sv_airaccelerate;		// don't reload level state when reentering
 											// development tool
 extern	cvar_t		*sv_enforcetime;
 
+// Kingpin additions (created in SV_Init)
+extern	cvar_t		*g_vehicle_test;
+extern	cvar_t		*net_origin_offset;
+extern	cvar_t		*voice_test;
+
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;
 
@@ -208,7 +226,21 @@ extern	edict_t		*sv_player;
 void SV_FinalMessage (char *message, qboolean reconnect);
 void SV_DropClient (client_t *drop);
 
+// sv_gamespy.c: GameSpy reporting (public dedicated servers)
+qboolean SV_GameSpyInit (int queryport, char *ip);
+void SV_GameSpyFrame (void);
+void SV_GameSpyShutdown (void);
+void SV_GameSpyBasic (char *out);		// sv_main.c: the key/value text of the GameSpy query sections
+void SV_GameSpyInfo (char *out);
+void SV_GameSpyRules (char *out);
+void SV_GameSpyPlayers (char *out);
+extern	cvar_t	*public_server;			// sv_main.c
+
+extern char	index_name[MAX_QPATH];	// scratch copy of the name SV_ModelIndex/SoundIndex/ImageIndex lower-case
+int SV_FindIndex (char *name, int start, int max, qboolean create);
 int SV_ModelIndex (char *name);
+int SV_SkinIndex (int modelindex, char *name);	// Kingpin addition: sv.configstrings[CS_MODELSKINS+modelindex] holds the model's skin names
+void SV_CreateBaseline (void);
 int SV_SoundIndex (char *name);
 int SV_ImageIndex (char *name);
 
@@ -268,6 +300,7 @@ void SV_ExecuteClientMessage (client_t *cl);
 //
 void SV_ReadLevelFile (void);
 void SV_Status_f (void);
+void SV_KickBan_f (void);	// "kickban"
 
 //
 // sv_ents.c
@@ -286,6 +319,11 @@ extern	game_export_t	*ge;
 
 void SV_InitGameProgs (void);
 void SV_ShutdownGameProgs (void);
+// game_import_t slots Kingpin added (filled in SV_InitGameProgs)
+void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
+void PF_ClearObjectBoundsCached (void);
+void PF_StopRender (void);
+void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);
 
 

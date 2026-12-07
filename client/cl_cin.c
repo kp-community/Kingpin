@@ -46,6 +46,13 @@ typedef struct
 } cinematics_t;
 
 cinematics_t	cin;
+float	cl_lightflare_pool[MAX_LIGHTFLARES * 5];	// MAX_LIGHTFLARES entries of 0x14 bytes
+float	cl_junior_pool[MAX_JUNIOR_STRINGS * 8];		// MAX_JUNIOR_STRINGS entries of 0x20 bytes
+char	cin_still_name[128];
+int	cin_video_playing;
+int	cl_num_juniors;
+char	cl_num_lightflares;
+cspark_t	cl_sparks[256];
 
 /*
 =================================================================
@@ -427,9 +434,9 @@ SCR_ReadNextFrame
 byte *SCR_ReadNextFrame (void)
 {
 	int		r;
-	int		command;
 	byte	samples[22050/14*4];
 	byte	compressed[0x20000];
+	int		command;
 	int		size;
 	byte	*pic;
 	cblock_t	in, huf1;
@@ -454,7 +461,6 @@ byte *SCR_ReadNextFrame (void)
 
 	// decompress the next frame
 	FS_Read (&size, 4, cl.cinematic_file);
-	size = LittleLong(size);
 	if (size > sizeof(compressed) || size < 1)
 		Com_Error (ERR_DROP, "Bad compressed frame size");
 	FS_Read (compressed, size, cl.cinematic_file);
@@ -567,6 +573,41 @@ qboolean SCR_DrawCinematic (void)
 	return true;
 }
 
+
+int SCR_DrawCinematicImage (void)
+{
+	extern char cin_still_name[128];	/* name of the still image */
+	float	fade;
+	void M_Menu_Credits_f (void);
+
+	if (!strcmp (cin_still_name, "/pics/credits.tga"))
+	{
+		re.DrawFillRGBAlpha (0, 0, viddef.width, viddef.height, 0, 0, 0, 1.0);
+		M_Menu_Main_f ();
+		M_Menu_Credits_f ();
+		return 0;
+	}
+
+	if (cl.cinematictime < cls.realtime)
+	{
+		re.DrawFillRGBAlpha (0, 0, viddef.width, viddef.height, 0, 0, 0, 1.0);
+		M_Menu_Main_f ();
+		return 0;
+	}
+
+	fade = cl.cinematictime - cls.realtime;
+	if (fade > 6000)
+		fade = (fade - 6000) * 0.000333;
+	else if (fade < 3000)
+		fade = 1.0 - fade * 0.000333;
+	else
+		fade = 0;
+
+	re.DrawStretchPic (0, 0, viddef.width, viddef.height, cin_still_name);
+	re.DrawFillRGBAlpha (0, 0, viddef.width, viddef.height, 0, 0, 0, fade);
+	return 1;
+}
+
 /*
 ==================
 SCR_PlayCinematic
@@ -579,6 +620,9 @@ void SCR_PlayCinematic (char *arg)
 	byte	*palette;
 	char	name[MAX_OSPATH], *dot;
 	int		old_khz;
+	extern char cin_still_name[128];	/* name of the still image shown for 9 s */
+
+	cin_video_playing = 0;
 
 	// make sure CD isn't playing music
 	CDAudio_Stop();
@@ -592,7 +636,6 @@ void SCR_PlayCinematic (char *arg)
 		cl.cinematicframe = -1;
 		cl.cinematictime = 1;
 		SCR_EndLoadingPlaque ();
-		cls.state = ca_active;
 		if (!cin.pic)
 		{
 			Com_Printf ("%s not found.\n", name);
@@ -605,9 +648,18 @@ void SCR_PlayCinematic (char *arg)
 		}
 		return;
 	}
+	if (dot && !strcmp (dot, ".tga"))
+	{	// timed still image
+		cl.cinematicframe = -1;
+		cl.cinematictime = cls.realtime + 9000;
+		Com_sprintf (name, sizeof(name), "/pics/%s", arg);
+		strcpy (cin_still_name, name);
+		SCR_EndLoadingPlaque ();
+		return;
+	}
 
 	Com_sprintf (name, sizeof(name), "video/%s", arg);
-	FS_FOpenFile (name, &cl.cinematic_file);
+	FS_FOpenFile (name, &cl.cinematic_file, 1);
 	if (!cl.cinematic_file)
 	{
 //		Com_Error (ERR_DROP, "Cinematic %s not found.\n", name);
@@ -616,6 +668,7 @@ void SCR_PlayCinematic (char *arg)
 		return;
 	}
 
+	cin_video_playing = 1;
 	SCR_EndLoadingPlaque ();
 
 	cls.state = ca_active;

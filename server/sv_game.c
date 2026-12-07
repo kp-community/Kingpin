@@ -24,6 +24,92 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 game_export_t	*ge;
 
 
+void PF_ClearObjectBoundsCached (void)
+{
+  sv.num_objectbounds_cached = 0;
+}
+
+void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
+{
+	byte	*srck;
+	void	*buf;
+	int		i8;
+	int		len;
+	byte	*datak;
+	void	**bounds;
+	int		*numbounds;
+	int		*hdrn;
+	void	*memj;
+
+	for (i8 = 0; i8 < sv.num_objectbounds_cached; i8++)
+	{
+		if (!sv.objectbounds_names[i8])
+			break;
+		if (!strcmp (mdx_filename, sv.objectbounds_names[i8]))
+		{
+			memcpy (model_part->object_bounds, sv.objectbounds_index[i8], 0x20);
+			model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
+			strcpy (model_part->objectbounds_filename, mdx_filename);
+			return;
+		}
+	}
+
+	if (sv.num_objectbounds_cached >= 256)
+	{
+		Com_Printf ("MDX_GetObjectBounds: Reached MAX_MODELS limit, unable to load object-bounds\n\n");
+		return;
+	}
+
+	len = FS_LoadFile (mdx_filename, &buf);
+	if (!buf)
+	{
+		Com_Printf ("MDX_GetObjectBounds: Unable to find MDX file \"%s\"\nUsing simple collision detection.\n\n", mdx_filename);
+		return;
+	}
+
+	numbounds = ge->GetNumObjectBounds ();
+	bounds = ge->GetObjectBoundsPointer ();
+	hdrn = malloc (0x5c);
+	datak = buf;
+	for (i8 = 0; i8 < 0x17u; i8++)
+		hdrn[i8] = LittleLong (((int *)buf)[i8]);
+
+	for (i8 = 0; i8 < 8; i8++)
+		model_part->object_bounds[i8] = 0;
+
+	if (*numbounds > 0x800)
+	{
+		Com_Printf ("MDX_GetObjectBounds: Out of ObjectBounds items\n\n");
+		return;
+	}
+
+	strcpy (sv.objectbounds_names[sv.num_objectbounds_cached], mdx_filename);
+	memset (sv.objectbounds_index[sv.num_objectbounds_cached], 0, 0x20);
+	for (i8 = 0; i8 < hdrn[12]; i8++)
+	{
+		memj = Z_TagMalloc (hdrn[9] * 0x18, 0x2fe);
+		srck = datak + hdrn[20] + i8 * 0x18 * hdrn[9];
+		memcpy (memj, srck, hdrn[9] * 0x18);
+		bounds[*numbounds] = memj;
+		model_part->object_bounds[i8] = *numbounds + 1;
+		sv.objectbounds_index[sv.num_objectbounds_cached][i8] = model_part->object_bounds[i8];
+		(*numbounds)++;
+	}
+
+	model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
+	strcpy (model_part->objectbounds_filename, mdx_filename);
+	sv.num_objectbounds_cached++;
+	free (hdrn);
+	FS_FreeFile (buf);
+}
+
+void PF_StopRender (void)
+{
+	extern int scr_stoprender;
+  scr_stoprender = 1;
+}
+
+
 /*
 ===============
 PF_Unicast
@@ -44,6 +130,14 @@ void PF_Unicast (edict_t *ent, qboolean reliable)
 		return;
 
 	client = svs.clients + (p-1);
+
+	// Kingpin: a layout message that would overflow the reliable buffer is dropped
+	if (reliable && sv.multicast.data[0] == svc_layout
+		&& client->netchan.message.cursize + sv.multicast.cursize > client->netchan.message.maxsize - 100)
+	{
+		SZ_Clear (&sv.multicast);
+		return;
+	}
 
 	if (reliable)
 		SZ_Write (&client->netchan.message, sv.multicast.data, sv.multicast.cursize);
@@ -320,6 +414,13 @@ Init the game subsystem for a new map
 */
 void SCR_DebugGraph (float value, int color);
 
+/*
+===============
+SV_InitGameProgs
+
+Init the game subsystem for a new map
+===============
+*/
 void SV_InitGameProgs (void)
 {
 	game_import_t	import;
@@ -351,6 +452,7 @@ void SV_InitGameProgs (void)
 	import.modelindex = SV_ModelIndex;
 	import.soundindex = SV_SoundIndex;
 	import.imageindex = SV_ImageIndex;
+	import.skinindex = SV_SkinIndex;
 
 	import.configstring = PF_Configstring;
 	import.sound = PF_StartSound;
@@ -382,6 +484,11 @@ void SV_InitGameProgs (void)
 	import.DebugGraph = SCR_DebugGraph;
 	import.SetAreaPortalState = CM_SetAreaPortalState;
 	import.AreasConnected = CM_AreasConnected;
+
+	import.GetObjectBounds = PF_GetObjectBounds;
+	import.ClearObjectBoundsCached = PF_ClearObjectBoundsCached;
+	import.StopRender = PF_StopRender;
+	import.SaveCurrentGame = PF_SaveCurrentGame;
 
 	ge = (game_export_t *)Sys_GetGameAPI (&import);
 

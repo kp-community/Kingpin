@@ -221,6 +221,12 @@ CHANNEL MIXING
 void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int endtime, int offset);
 void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int endtime, int offset);
 
+
+extern cvar_t	*s_reverb_test;
+extern cvar_t	*s_reverb_delay;
+extern cvar_t	*s_reverb_count;
+extern cvar_t	*s_reverb_volscale;
+
 void S_PaintChannels(int endtime)
 {
 	int 	i;
@@ -302,7 +308,12 @@ void S_PaintChannels(int endtime)
 				count = end - ltime;
 
 				// might be stopped by running out of data
-				if (ch->end - ltime < count)
+				if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+				{
+					if ((int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end < count)
+						count = (int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end;
+				}
+				else if (ch->end - ltime < count)
 					count = ch->end - ltime;
 		
 				sc = S_LoadSound (ch->sfx);
@@ -334,7 +345,27 @@ void S_PaintChannels(int endtime)
 					}
 					else				
 					{	// channel just stopped
-						ch->sfx = NULL;
+						if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+						{
+							if (ltime >= (int)s_reverb_delay->value * (int)s_reverb_count->value + ch->end)
+							{
+								if (ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
+								{
+									Z_Free (ch->sfx->cache);
+									Z_Free (ch->sfx);
+								}
+								ch->sfx = NULL;
+							}
+						}
+						else
+						{
+							if (ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
+							{
+								Z_Free (ch->sfx->cache);
+								Z_Free (ch->sfx);
+							}
+							ch->sfx = NULL;
+						}
 					}
 				}
 			}
@@ -475,23 +506,53 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	int left, right;
 	int leftvol, rightvol;
 	signed short *sfx;
-	int	i;
 	portable_samplepair_t	*samp;
+	int i, j, aoff;
+	float scale;
 
-	leftvol = ch->leftvol*snd_vol;
+	if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+	{
+		scale = 1;
+		for (i=0 ; i<(int)s_reverb_count->value ; i++)
+		{
+			aoff = (int)s_reverb_delay->value * i;
+			if (ch->pos >= aoff && ch->pos < ch->end + aoff)
+			{
+				leftvol = (int)(ch->leftvol*snd_vol * scale);
+				rightvol = (int)(ch->rightvol*snd_vol * scale);
+				sfx = (signed short *)sc->data + ch->pos - aoff;
+				samp = &paintbuffer[offset];
+
+				for (j=0 ; j<count ; j++, samp++)
+				{
+					if (ch->pos + j >= (int)s_reverb_delay->value * i + sc->length)
+						break;
+					data = sfx[j];
+					left = (data * leftvol)>>8;
+					right = (data * rightvol)>>8;
+					samp->left += left;
+					samp->right += right;
+				}
+			}
+			scale *= s_reverb_volscale->value;
+		}
+	}
+	else
+	{
+		leftvol = ch->leftvol*snd_vol;
 	rightvol = ch->rightvol*snd_vol;
 	sfx = (signed short *)sc->data + ch->pos;
 
 	samp = &paintbuffer[offset];
 	for (i=0 ; i<count ; i++, samp++)
 	{
-		data = sfx[i];
+		data = *sfx++;
 		left = (data * leftvol)>>8;
 		right = (data * rightvol)>>8;
 		samp->left += left;
 		samp->right += right;
 	}
-
+	}
 	ch->pos += count;
 }
 

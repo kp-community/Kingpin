@@ -88,6 +88,23 @@ void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
 	}
 }
 
+
+
+/*
+===============================================================================
+
+WAV loading
+
+===============================================================================
+*/
+
+
+byte	*data_p;
+byte 	*iff_end;
+byte 	*last_chunk;
+byte 	*iff_data;
+int 	iff_chunk_len;
+
 //=============================================================================
 
 /*
@@ -116,10 +133,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 
 //Com_Printf ("S_LoadSound: %x\n", (int)stackbuf);
 // load it in
-	if (s->truename)
-		name = s->truename;
-	else
-		name = s->name;
+	name = s->name;
 
 	if (name[0] == '#')
 		strcpy(namebuffer, &name[1]);
@@ -131,10 +145,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	size = FS_LoadFile (namebuffer, (void **)&data);
 
 	if (!data)
-	{
-		Com_DPrintf ("Couldn't load %s\n", namebuffer);
 		return NULL;
-	}
 
 	info = GetWavinfo (s->name, data, size);
 	if (info.channels != 1)
@@ -169,22 +180,32 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	return sc;
 }
 
-
-
 /*
-===============================================================================
+==============
+S_ScaleSfx
 
-WAV loading
-
-===============================================================================
+Kingpin: a private, pitch-scaled copy of a loaded sound
+==============
 */
+sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
+{
+	sfx_t		*copy;
+	sfxcache_t	*nsc;
+	int			len;
 
-
-byte	*data_p;
-byte 	*iff_end;
-byte 	*last_chunk;
-byte 	*iff_data;
-int 	iff_chunk_len;
+	copy = Z_Malloc (sizeof(sfx_t));
+	len = sfx->cache->length / scale * sfx->cache->width;
+	nsc = Z_Malloc (len + sizeof(sfxcache_t) + 1);
+	copy->cache = nsc;
+	nsc->length = sfx->cache->length;
+	nsc->loopstart = sfx->cache->loopstart;
+	ResampleSfx (copy, sfx->cache->speed * scale, sfx->cache->width, sfx->cache->data);
+	nsc->stereo = sfx->cache->stereo;
+	strcpy (copy->name, sfx->name);
+	copy->registration_sequence = sfx->registration_sequence;
+	copy->kp_scale = scale;
+	return copy;
+}
 
 
 short GetLittleShort(void)
@@ -241,22 +262,6 @@ void FindChunk(char *name)
 	FindNextChunk (name);
 }
 
-
-void DumpChunks(void)
-{
-	char	str[5];
-	
-	str[4] = 0;
-	data_p=iff_data;
-	do
-	{
-		memcpy (str, data_p, 4);
-		data_p += 4;
-		iff_chunk_len = GetLittleLong();
-		Com_Printf ("0x%x : %s (%d)\n", (int)(data_p - 4), str, iff_chunk_len);
-		data_p += (iff_chunk_len + 1) & ~1;
-	} while (data_p < iff_end);
-}
 
 /*
 ============

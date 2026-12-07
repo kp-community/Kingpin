@@ -63,20 +63,27 @@ typedef struct
 	vec3_t		lerp_origin;		// for trails (variable hz)
 
 	int			fly_stoptime;
+
+	// Kingpin additions (0xA08..0xA23, after Quake II's fields): a "last effect" record used by an entity effect
+	// function, and 12 bytes nothing uses.
+	int			kp_last_effect_frame;	// 0xA08 compared with serverframe
+	vec3_t		kp_last_effect_pos;		// 0xA0C distance-checked against 12.0 units
+	byte		kp_ext[12];				// 0xA18..0xA23 unused
 } centity_t;
 
-#define MAX_CLIENTWEAPONMODELS		20		// PGM -- upped from 16 to fit the chainfist vwep
-
+#define MAX_CLIENTWEAPONMODELS		16		// Kingpin 1.21: 16 (Quake II 3.19: 20)
+/* Kingpin clientinfo_t (0x104 bytes): CL_LoadClientinfo fills name, icon / iconname, model[] / skin[] (CL_LoadClientModelParts /
+   CL_LoadClientSkins) and clears weaponmodel[]. There is no 'cinfo' copy in Kingpin. */
 typedef struct
 {
-	char	name[MAX_QPATH];
-	char	cinfo[MAX_QPATH];
-	struct image_s	*skin;
-	struct image_s	*icon;
-	char	iconname[MAX_QPATH];
-	struct model_s	*model;
-	struct model_s	*weaponmodel[MAX_CLIENTWEAPONMODELS];
+	char	name[MAX_QPATH];			// 0x00
+	struct image_s	*icon;				// 0x40 re.RegisterPic(iconname)
+	char	iconname[MAX_QPATH];		// 0x44
+	struct model_s	*model[MAX_MODEL_PARTS];	// 0x84
+	struct image_s	*skin[MAX_MODEL_PARTS];	// 0xA4
+	struct model_s	*weaponmodel[MAX_CLIENTWEAPONMODELS];	// 0xC4
 } clientinfo_t;
+/* the Q2 weaponmodel[] list is gone: Kingpin weapons are MDX model parts (player_state_t.model_parts) */
 
 extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
@@ -87,6 +94,7 @@ extern int num_cl_weaponmodels;
 // the client_state_t structure is wiped completely at every
 // server map change
 //
+// Kingpin: as Quake II's, but for clientinfo_t and the vec3 at the end.
 typedef struct
 {
 	int			timeoutcount;
@@ -167,6 +175,10 @@ typedef struct
 
 	clientinfo_t	clientinfo[MAX_CLIENTS];
 	clientinfo_t	baseclientinfo;
+
+	// Kingpin addition: CL_PredictMovement writes it from the pmove result when pm_type is PM_HOVERCAR_GROUND or
+	// PM_BIKE.
+	vec3_t		kp_vehicle_vec;
 } client_state_t;
 
 extern	client_state_t	cl;
@@ -198,6 +210,7 @@ typedef enum {
 
 typedef enum {key_game, key_console, key_message, key_menu} keydest_t;
 
+/* Kingpin: Quake II's client_static_t with 7 download dwords after downloadpercent */
 typedef struct
 {
 	connstate_t	state;
@@ -231,6 +244,16 @@ typedef struct
 	int			downloadnumber;
 	dltype_t	downloadtype;
 	int			downloadpercent;
+
+	// Kingpin addition: 7 dwords between downloadpercent and demorecording, used by CL_CheckOrDownloadFile,
+	// CL_Download_f, the download progress code and Con_DrawConsole -- extra download state (progress/size/timing).  Fields: dl_nblocks = number of 1 KB blocks (negative while resuming: minus the blocks already on disk), dl_got = malloc'd byte per block (non-zero once received), dl_reqtime = malloc'd int per block (realtime of the last nextdl2 request), dl_data = malloc'd whole-file buffer, dl_written = last block flushed to disk (-1 none), dl_recvd = blocks received, dl_start = realtime at the request (download5 id).
+	int			dl_nblocks;
+	int			dl_got;
+	int			dl_reqtime;
+	int			dl_data;
+	int			dl_written;
+	int			dl_recvd;
+	int			dl_start;
 
 // demo recording info must be here, so it isn't cleared on level change
 	qboolean	demorecording;
@@ -291,6 +314,8 @@ extern	cvar_t	*cl_timedemo;
 
 extern	cvar_t	*cl_vwep;
 
+extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirror")
+
 typedef struct
 {
 	int		key;				// so entities can reuse same entry
@@ -303,6 +328,14 @@ typedef struct
 } cdlight_t;
 
 extern	centity_t	cl_entities[MAX_EDICTS];
+
+// Kingpin client globals (CL_ClearState resets the first three)
+extern	char		cl_num_lightflares;	// a signed 1-byte count: lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", 0x14-byte entries in cl_lightflare_pool)
+extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i", 0x20-byte entries)
+extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
+
+extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
+extern	int			precache_spawncount;	// spawncount sent with "precache <n>"
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
 
 // the cl_parse_entities must be large enough to hold UPDATE_BACKUP frames of
@@ -366,7 +399,27 @@ typedef struct particle_s
 	float		colorvel;
 	float		alpha;
 	float		alphavel;
-} cparticle_t;
+	int			type;		// 0x3C Kingpin (CL_AddParticles tests it >= 50 and passes it to V_AddParticle)
+	float		life;		// 0x40 Kingpin (counted down in seconds when type >= 50)
+} cparticle_t;			// sizeof 0x44
+
+// Second Kingpin particle list (head active_weather_particles, walked by CL_AddParticles2): the same prefix up to
+// type (0x3C), then top z (0x40) and floor z (0x44): drops that fall from top to floorz and respawn.
+typedef struct particle2_s
+{
+	struct particle2_s	*next;
+	float		time;
+	vec3_t		org;
+	vec3_t		vel;
+	vec3_t		accel;
+	float		color;
+	float		colorvel;
+	float		alpha;
+	float		alphavel;
+	int			type;		// 0x3C
+	float		top;		// 0x40
+	float		floorz;		// 0x44
+} cparticle2_t;
 
 
 #define	PARTICLE_GRAVITY	40
@@ -420,8 +473,12 @@ void CL_ParseFrame (void);
 
 void CL_ParseTEnt (void);
 void CL_ParseConfigString (void);
+void CL_ParseConfigStringPointer (void);	// Kingpin: svc_configstring_pointer
+void CL_ParsePushDownload (void);		// Kingpin: svc_pushdownload: chunked download
 void CL_ParseMuzzleFlash (void);
 void CL_ParseMuzzleFlash2 (void);
+void CL_ParseMuzzleFlash3 (void);		// Kingpin: svc_muzzleflash3
+void CL_RegisterTEntModels (void);		// (registers models/props/gibs/gib1..5.mdx)
 void SmokeAndFlash(vec3_t origin);
 
 void CL_SetLightstyle (int i);
@@ -476,6 +533,16 @@ typedef struct
 extern	kbutton_t	in_mlook, in_klook;
 extern 	kbutton_t 	in_strafe;
 extern 	kbutton_t 	in_speed;
+extern 	kbutton_t 	in_activate;	// "+activate" / "-activate"
+
+extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
+
+extern	cvar_t	*rate;	// cl_main.c
+float CalcFov (float fov_x, float width, float height);	// cl_view.c
+void DrawStringScoreboard (int x, int y, char *s, int arg4);	// console.c
+void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
+int CL_FindFreeDownloadSlot (void);	// cl_parse.c
+extern	float	con_mul;	// console scale factor, Con_CheckResize sets 1.0f, Con_DrawConsole divides by it
 
 void CL_InitInput (void);
 void CL_SendCmd (void);
@@ -513,15 +580,57 @@ void CL_ParseClientinfo (int player);
 void CL_Download_f (void);
 
 //
+// cl_scrn.c (Kingpin additions)
+//
+void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float scale);	// SCR_DrawField with a float scale (DrawStretchPicAlpha)
+void SCR_ExecuteLayoutString (char *s, int hud);	// second arg is (int)scr_hud->value
+void SCR_DrawStats (void);		// layout = cl.configstrings[CS_STATUSBAR] when scr_hud is set
+void SCR_DrawLayout (void);		// layout = cl.layout when STAT_LAYOUTS is set
+
+//
 // cl_view.c
 //
 extern	int			gun_frame;
 extern	struct model_s	*gun_model;
 
 void V_Init (void);
+void cam_pos_f (void);			// command "cam_pos", prints view origin / angles
 void V_RenderView( float stereo_separation );
 void V_AddEntity (entity_t *ent);
-void V_AddParticle (vec3_t org, int color, float alpha);
+void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin
+void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5);	// same args, second particle array (6000 entries, r_weather_particles)
+void CL_UpdateSparks (void);			// Kingpin flame update, called first by CL_AddParticles
+/* Kingpin spark element (cl_sparks pool, 256 elements) */
+typedef struct cspark_s
+{
+	int		active;
+	int		time;
+	int		age;			// seconds since the spark started, stored as a float
+	float	life;
+	float	alpha_start, alpha_end;	// trail particle alpha at the start and the end of the life
+	vec3_t	vel;
+	vec3_t	dir;
+	vec3_t	org;
+	float	fade;			// trail fade time
+	vec3_t	spin;			// radius, radius change per second, angle
+	float	spinspeed;
+	vec3_t	right;
+	vec3_t	up;
+	float	gravity;
+	int		ptype;			// trail particle type
+	float	size, bounce;
+	int		spinflags;
+	float	light;			// dlight intensity
+	float	spritegrow;
+	vec3_t	oldorg;
+} cspark_t;
+cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b);	// fills the first free element of cl_sparks, returns it or NULL
+void CL_AddParticles2 (void);			// Kingpin second particle list pass
+void CL_SetEntityModel (entity_t *ent, int modelindex);	// lazy model + skin registration for an entity_t
+extern cparticle2_t	*active_weather_particles;	// head of the second particle list
+extern model_lighting_t	view_lighting;	// copied into the view weapon by CL_AddViewWeapon
+extern int		r_numlightpaints;		// count of that list, cleared by V_ClearScene
+extern int		r_numweatherparticles;	// count of V_AddParticle2's array (refdef num_weather_particles), cleared by V_ClearScene
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
 void V_AddLightStyle (int style, float r, float g, float b);
 
@@ -562,6 +671,9 @@ void M_Keydown (int key);
 void M_Draw (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
+// non-zero while the Kingpin main menu is drawn (M_Main_Draw sets 1; M_ForceMenuOff / M_PopMenu clear it; V_RenderView
+// skips the game view while it is set)
+extern int m_mainmenu_active;
 void M_AddToServerList (netadr_t adr, char *info);
 
 //
@@ -575,6 +687,7 @@ void CL_DrawInventory (void);
 // cl_pred.c
 //
 void CL_PredictMovement (void);
+trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
 
 #if id386
 void x86_TimerStart( void );

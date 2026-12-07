@@ -30,7 +30,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // Structure containing functions exported from refresh DLL
 refexport_t	re;
 
-cvar_t *win_noalttab;
+cvar_t *win_allowalttab;
 
 #ifndef WM_MOUSEWHEEL
 #define WM_MOUSEWHEEL (WM_MOUSELAST+1)  // message that will be supported by the OS 
@@ -52,7 +52,7 @@ qboolean	reflib_active = 0;
 
 HWND        cl_hwnd;            // Main window handle for life of program
 
-#define VID_NUM_MODES ( sizeof( vid_modes ) / sizeof( vid_modes[0] ) )
+#define VID_NUM_MODES 7U	/* Kingpin's VID_GetModeInfo accepts modes 0-6 only, and vid_modes holds exactly those 7 entries */
 
 LONG WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam );
 
@@ -78,13 +78,15 @@ static void WIN_DisableAltTab( void )
 	}
 	else
 	{
+		// community patch v1.21p8, "alt-tab does not work even when enabled": the patch skips
+		// these hot keys (and their UnregisterHotKey in WIN_EnableAltTab) on NT
 		RegisterHotKey( 0, 0, MOD_ALT, VK_TAB );
 		RegisterHotKey( 0, 1, MOD_ALT, VK_RETURN );
 	}
 	s_alttab_disabled = true;
 }
 
-static void WIN_EnableAltTab( void )
+void WIN_EnableAltTab( void )
 {
 	if ( s_alttab_disabled )
 	{
@@ -117,7 +119,6 @@ void VID_Printf (int print_level, char *fmt, ...)
 {
 	va_list		argptr;
 	char		msg[MAXPRINTMSG];
-	static qboolean	inupdate;
 	
 	va_start (argptr,fmt);
 	vsprintf (msg,fmt,argptr);
@@ -142,7 +143,6 @@ void VID_Error (int err_level, char *fmt, ...)
 {
 	va_list		argptr;
 	char		msg[MAXPRINTMSG];
-	static qboolean	inupdate;
 	
 	va_start (argptr,fmt);
 	vsprintf (msg,fmt,argptr);
@@ -258,7 +258,7 @@ void AppActivate(BOOL fActive, BOOL minimize)
 		CDAudio_Activate (false);
 		S_Activate (false);
 
-		if ( win_noalttab->value )
+		if ( !win_allowalttab->value )
 		{
 			WIN_EnableAltTab();
 		}
@@ -268,7 +268,7 @@ void AppActivate(BOOL fActive, BOOL minimize)
 		IN_Activate (true);
 		CDAudio_Activate (true);
 		S_Activate (true);
-		if ( win_noalttab->value )
+		if ( !win_allowalttab->value )
 		{
 			WIN_DisableAltTab();
 		}
@@ -483,17 +483,14 @@ typedef struct vidmode_s
 
 vidmode_t vid_modes[] =
 {
-	{ "Mode 0: 320x240",   320, 240,   0 },
-	{ "Mode 1: 400x300",   400, 300,   1 },
-	{ "Mode 2: 512x384",   512, 384,   2 },
-	{ "Mode 3: 640x480",   640, 480,   3 },
-	{ "Mode 4: 800x600",   800, 600,   4 },
-	{ "Mode 5: 960x720",   960, 720,   5 },
+	{ "Mode 3: 640x480",   640,  480,  3 },
+	{ "Mode 4: 800x600",   800,  600,  4 },
+	{ "Mode 5: 960x720",   960,  720,  5 },
 	{ "Mode 6: 1024x768",  1024, 768,  6 },
 	{ "Mode 7: 1152x864",  1152, 864,  7 },
-	{ "Mode 8: 1280x960",  1280, 960, 8 },
+	{ "Mode 8: 1280x960",  1280, 960,  8 },
 	{ "Mode 9: 1600x1200", 1600, 1200, 9 }
-};
+};	/* 7 entries: the table starts at 640x480 and the mode field reads 3..9 */
 
 qboolean VID_GetModeInfo( int *width, int *height, int mode )
 {
@@ -590,6 +587,7 @@ qboolean VID_LoadRefresh( char *name )
 	ri.Vid_GetModeInfo = VID_GetModeInfo;
 	ri.Vid_MenuInit = VID_MenuInit;
 	ri.Vid_NewWindow = VID_NewWindow;
+	ri.Com_ServerState = Com_ServerState;
 
 	if ( ( GetRefAPI = (void *) GetProcAddress( reflib_library, "GetRefAPI" ) ) == 0 )
 		Com_Error( ERR_FATAL, "GetProcAddress failed on %s", name );
@@ -611,17 +609,6 @@ qboolean VID_LoadRefresh( char *name )
 
 	Com_Printf( "------------------------------------\n");
 	reflib_active = true;
-
-//======
-//PGM
-	vidref_val = VIDREF_OTHER;
-	if(vid_ref)
-	{
-		if(!strcmp (vid_ref->string, "gl"))
-			vidref_val = VIDREF_GL;
-		else if(!strcmp(vid_ref->string, "soft"))
-			vidref_val = VIDREF_SOFT;
-	}
 //PGM
 //======
 
@@ -637,13 +624,16 @@ is to check to see if any of the video mode parameters have changed, and if they
 update the rendering DLL and/or video mode to match.
 ============
 */
+/* Quake II 3.19 code, kept as it is. */
 void VID_CheckChanges (void)
 {
 	char name[100];
+	qboolean tried3dfx = false;
+	qboolean triedogl = false;
 
-	if ( win_noalttab->modified )
+	if ( win_allowalttab->modified )
 	{
-		if ( win_noalttab->value )
+		if ( win_allowalttab->value == 0 )
 		{
 			WIN_DisableAltTab();
 		}
@@ -651,7 +641,7 @@ void VID_CheckChanges (void)
 		{
 			WIN_EnableAltTab();
 		}
-		win_noalttab->modified = false;
+		win_allowalttab->modified = false;
 	}
 
 	if ( vid_ref->modified )
@@ -669,12 +659,28 @@ void VID_CheckChanges (void)
 		cl.refresh_prepped = false;
 		cls.disable_screen = true;
 
+		Cvar_Set( "vid_ref", "gl" );
 		Com_sprintf( name, sizeof(name), "ref_%s.dll", vid_ref->string );
 		if ( !VID_LoadRefresh( name ) )
 		{
-			if ( strcmp (vid_ref->string, "soft") == 0 )
-				Com_Error (ERR_FATAL, "Couldn't fall back to software refresh!");
-			Cvar_Set( "vid_ref", "soft" );
+			Cvar_Get( "gl_mode", "0", CVAR_ARCHIVE );
+			if ( tried3dfx && triedogl )
+			{
+				Com_Error (ERR_FATAL, "Hardware Device not found.\n\nAn OpenGL supported video card is required\nto run Kingpin.\n\nPlease make sure you have an OpenGL\nsupported card installed, and the latest\ndrivers from the manufacturer.\n");
+				return;
+			}
+			Cvar_Set( "gl_mode", "0" );
+			if ( !tried3dfx )
+			{
+				Cvar_Set( "gl_driver", "3dfxgl" );
+				tried3dfx = true;
+			}
+			else if ( !triedogl )
+			{
+				Cvar_Set( "gl_driver", "opengl32" );
+				triedogl = true;
+			}
+			vid_ref->modified = true;
 
 			/*
 			** drop the console if we fail to load a refresh
@@ -683,6 +689,15 @@ void VID_CheckChanges (void)
 			{
 				Con_ToggleConsole_f();
 			}
+		}
+		else if ( vid_gamma->value < 0 )
+		{
+			char *drv = Cvar_Get( "gl_driver", "opengl32", 0 )->string;
+			if ( strcmp( drv, "3dfxgl" ) == 0 )
+				Cvar_Set( "vid_gamma", "1.2" );
+			else
+				Cvar_Set( "vid_gamma", "0.6" );
+			VID_LoadRefresh( name );
 		}
 		cls.disable_screen = false;
 	}
@@ -708,12 +723,12 @@ VID_Init
 void VID_Init (void)
 {
 	/* Create the video variables so we know how to start the graphics drivers */
-	vid_ref = Cvar_Get ("vid_ref", "soft", CVAR_ARCHIVE);
+	vid_ref = Cvar_Get ("vid_ref", "gl", CVAR_ARCHIVE);
 	vid_xpos = Cvar_Get ("vid_xpos", "3", CVAR_ARCHIVE);
 	vid_ypos = Cvar_Get ("vid_ypos", "22", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);
-	vid_gamma = Cvar_Get( "vid_gamma", "1", CVAR_ARCHIVE );
-	win_noalttab = Cvar_Get( "win_noalttab", "0", CVAR_ARCHIVE );
+	vid_gamma = Cvar_Get( "vid_gamma", "-1", CVAR_ARCHIVE );
+	win_allowalttab = Cvar_Get( "win_allowalttab", "0", CVAR_ARCHIVE );
 
 	/* Add some console commands that we want to handle */
 	Cmd_AddCommand ("vid_restart", VID_Restart_f);

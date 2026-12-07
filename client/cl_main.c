@@ -20,6 +20,28 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include <windows.h>
+
+char	parental_buf[32];
+cvar_t	*cam_dist;
+cvar_t	*cam_speed;
+cvar_t	*cam_zofs;
+cvar_t	*cl_bloodtime;
+cvar_t	*cl_captions;
+cvar_t	*cl_fireworks;
+cvar_t	*cl_oldchat;
+cvar_t	*cl_parental_lock;
+cvar_t	*cl_parental_override;
+cvar_t	*cl_parental_password;
+cvar_t	*cl_physical_memory;
+cvar_t	*extras;
+cvar_t	*hudguys;
+cvar_t	*hudtalk;
+cvar_t	*props;
+/* the cvar string is "r_directional_lighting"; menu.c says r_directional_lighting, see the #define in client.h */
+cvar_t	*directional_lighting;
+cvar_t	*r_lightflares;
+cvar_t	*r_sfx_pause;
 
 cvar_t	*freelook;
 
@@ -255,7 +277,7 @@ void CL_Record_f (void)
 		}
 
 		MSG_WriteByte (&buf, svc_spawnbaseline);		
-		MSG_WriteDeltaEntity (&nullstate, &cl_entities[i].baseline, &buf, true, true);
+		MSG_WriteDeltaEntity (&nullstate, &cl_entities[i].baseline, &buf, true, true, 0, 100);
 	}
 
 	MSG_WriteByte (&buf, svc_stufftext);
@@ -345,11 +367,8 @@ CL_ForwardToServer_f
 void CL_ForwardToServer_f (void)
 {
 	if (cls.state != ca_connected && cls.state != ca_active)
-	{
-		Com_Printf ("Can't \"%s\", not connected\n", Cmd_Argv(0));
 		return;
-	}
-	
+
 	// don't forward the first argument
 	if (Cmd_Argc() > 1)
 	{
@@ -596,11 +615,16 @@ void CL_ClearState (void)
 	CL_ClearTEnts ();
 
 // wipe the entire cl structure
+	cl_num_lightflares = 0;
+	cl_num_juniors = 0;
+
+// wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
 	memset (&cl_entities, 0, sizeof(cl_entities));
 
 	SZ_Clear (&cls.netchan.message);
 
+	cl_player_entity_ptr = NULL;
 }
 
 /*
@@ -664,58 +688,6 @@ void CL_Disconnect_f (void)
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
-
-/*
-====================
-CL_Packet_f
-
-packet <destination> <contents>
-
-Contents allows \n escape character
-====================
-*/
-void CL_Packet_f (void)
-{
-	char	send[2048];
-	int		i, l;
-	char	*in, *out;
-	netadr_t	adr;
-
-	if (Cmd_Argc() != 3)
-	{
-		Com_Printf ("packet <destination> <contents>\n");
-		return;
-	}
-
-	NET_Config (true);		// allow remote
-
-	if (!NET_StringToAdr (Cmd_Argv(1), &adr))
-	{
-		Com_Printf ("Bad address\n");
-		return;
-	}
-	if (!adr.port)
-		adr.port = BigShort (PORT_SERVER);
-
-	in = Cmd_Argv(2);
-	out = send+4;
-	send[0] = send[1] = send[2] = send[3] = (char)0xff;
-
-	l = strlen (in);
-	for (i=0 ; i<l ; i++)
-	{
-		if (in[i] == '\\' && in[i+1] == 'n')
-		{
-			*out++ = '\n';
-			i++;
-		}
-		else
-			*out++ = in[i];
-	}
-	*out = 0;
-
-	NET_SendPacket (NS_CLIENT, out-send, send, adr);
-}
 
 /*
 =================
@@ -870,6 +842,8 @@ void CL_Skins_f (void)
 }
 
 
+
+
 /*
 =================
 CL_ConnectionlessPacket
@@ -933,7 +907,7 @@ void CL_ConnectionlessPacket (void)
 	if (!strcmp(c, "print"))
 	{
 		s = MSG_ReadString (&net_message);
-		Com_Printf ("%s", s);
+		Com_Printf (s);
 		return;
 	}
 
@@ -960,23 +934,6 @@ void CL_ConnectionlessPacket (void)
 	}
 
 	Com_Printf ("Unknown command.\n");
-}
-
-
-/*
-=================
-CL_DumpPackets
-
-A vain attempt to help bad TCP stacks that cause problems
-when they overflow
-=================
-*/
-void CL_DumpPackets (void)
-{
-	while (NET_GetPacket (NS_CLIENT, &net_from, &net_message))
-	{
-		Com_Printf ("dumnping a packet\n");
-	}
 }
 
 /*
@@ -1044,33 +1001,13 @@ void CL_ReadPackets (void)
 
 /*
 ==============
-CL_FixUpGender_f
+CL_FixUpGender
+
+Kingpin has no gender fix-up: the userinfo goes out as it is
 ==============
 */
-void CL_FixUpGender(void)
+void CL_FixUpGender (void)
 {
-	char *p;
-	char sk[80];
-
-	if (gender_auto->value) {
-
-		if (gender->modified) {
-			// was set directly, don't override the user
-			gender->modified = false;
-			return;
-		}
-
-		strncpy(sk, skin->string, sizeof(sk) - 1);
-		if ((p = strchr(sk, '/')) != NULL)
-			*p = 0;
-		if (Q_stricmp(sk, "male") == 0 || Q_stricmp(sk, "cyborg") == 0)
-			Cvar_Set ("gender", "male");
-		else if (Q_stricmp(sk, "female") == 0 || Q_stricmp(sk, "crackhor") == 0)
-			Cvar_Set ("gender", "female");
-		else
-			Cvar_Set ("gender", "none");
-		gender->modified = false;
-	}
 }
 
 /*
@@ -1106,35 +1043,37 @@ int precache_model_skin;
 
 byte *precache_model; // used for skin checking in alias models
 
-#define PLAYER_MULT 5
+#define PLAYER_MULT 14	// Kingpin: 3 mdx parts + 8 weapon mdx + 3 skins
 
 // ENV_CNT is map load, ENV_CNT+1 is first env map
 #define ENV_CNT (CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT)
 #define TEXTURE_CNT (ENV_CNT+13)
 
-static const char *env_suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
+/* Quake II's static env_suf[6] (the skybox download suffixes) is not here: Kingpin's CL_RequestNextDownload has no skybox step. */
+
+
+
+
+extern int			precache_tex;
+extern int			numtexinfo;
+extern mapsurface_t	map_surfaces[];
+extern void CL_GetSkinFolders (char *dir, char **parts);	/* cl_parse.c: reads <dir>skinfolder.txt, parts[0..2] = body / head / legs folder names */
 
 void CL_RequestNextDownload (void)
 {
 	unsigned	map_checksum;		// for detecting cheater maps
 	char fn[MAX_OSPATH];
-	dmdl_t *pheader;
-
-	if (cls.state != ca_connected)
-		return;
-
-	if (!allow_download->value && precache_check < ENV_CNT)
-		precache_check = ENV_CNT;
+	char *parts[3];
+	int		n;
 
 //ZOID
+	// Kingpin: the allow_download* cvars are gone, everything is checked
 	if (precache_check == CS_MODELS) { // confirm map
 		precache_check = CS_MODELS+2; // 0 isn't used
-		if (allow_download_maps->value)
-			if (!CL_CheckOrDownloadFile(cl.configstrings[CS_MODELS+1]))
+		if (!CL_CheckOrDownloadFile(cl.configstrings[CS_MODELS+1]))
 				return; // started a download
 	}
 	if (precache_check >= CS_MODELS && precache_check < CS_MODELS+MAX_MODELS) {
-		if (allow_download_models->value) {
 			while (precache_check < CS_MODELS+MAX_MODELS &&
 				cl.configstrings[precache_check][0]) {
 				if (cl.configstrings[precache_check][0] == '*' ||
@@ -1142,84 +1081,23 @@ void CL_RequestNextDownload (void)
 					precache_check++;
 					continue;
 				}
-				if (precache_model_skin == 0) {
-					if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check])) {
-						precache_model_skin = 1;
-						return; // started a download
-					}
-					precache_model_skin = 1;
-				}
-
-				// checking for skins in the model
-				if (!precache_model) {
-
-					FS_LoadFile (cl.configstrings[precache_check], (void **)&precache_model);
-					if (!precache_model) {
-						precache_model_skin = 0;
-						precache_check++;
-						continue; // couldn't load it
-					}
-					if (LittleLong(*(unsigned *)precache_model) != IDALIASHEADER) {
-						// not an alias model
-						FS_FreeFile(precache_model);
-						precache_model = 0;
-						precache_model_skin = 0;
-						precache_check++;
-						continue;
-					}
-					pheader = (dmdl_t *)precache_model;
-					if (LittleLong (pheader->version) != ALIAS_VERSION) {
-						precache_check++;
-						precache_model_skin = 0;
-						continue; // couldn't load it
-					}
-				}
-
-				pheader = (dmdl_t *)precache_model;
-
-				while (precache_model_skin - 1 < LittleLong(pheader->num_skins)) {
-					if (!CL_CheckOrDownloadFile((char *)precache_model +
-						LittleLong(pheader->ofs_skins) + 
-						(precache_model_skin - 1)*MAX_SKINNAME)) {
-						precache_model_skin++;
-						return; // started a download
-					}
-					precache_model_skin++;
-				}
-				if (precache_model) { 
-					FS_FreeFile(precache_model);
-					precache_model = 0;
-				}
-				precache_model_skin = 0;
-				precache_check++;
-			}
+				if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
+				return; // started a download
 		}
 		precache_check = CS_SOUNDS;
 	}
-	if (precache_check >= CS_SOUNDS && precache_check < CS_SOUNDS+MAX_SOUNDS) { 
-		if (allow_download_sounds->value) {
-			if (precache_check == CS_SOUNDS)
-				precache_check++; // zero is blank
-			while (precache_check < CS_SOUNDS+MAX_SOUNDS &&
+	if (precache_check >= CS_SOUNDS && precache_check < CS_SOUNDS+MAX_SOUNDS) {
+		while (precache_check < CS_SOUNDS+MAX_SOUNDS &&
 				cl.configstrings[precache_check][0]) {
-				if (cl.configstrings[precache_check][0] == '*') {
-					precache_check++;
-					continue;
-				}
-				Com_sprintf(fn, sizeof(fn), "sound/%s", cl.configstrings[precache_check++]);
-				if (!CL_CheckOrDownloadFile(fn))
-					return; // started a download
-			}
+				if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
+				return; // started a download
 		}
 		precache_check = CS_IMAGES;
 	}
 	if (precache_check >= CS_IMAGES && precache_check < CS_IMAGES+MAX_IMAGES) {
-		if (precache_check == CS_IMAGES)
-			precache_check++; // zero is blank
 		while (precache_check < CS_IMAGES+MAX_IMAGES &&
 			cl.configstrings[precache_check][0]) {
-			Com_sprintf(fn, sizeof(fn), "pics/%s.pcx", cl.configstrings[precache_check++]);
-			if (!CL_CheckOrDownloadFile(fn))
+			if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
 				return; // started a download
 		}
 		precache_check = CS_PLAYERSKINS;
@@ -1227,10 +1105,10 @@ void CL_RequestNextDownload (void)
 	// skins are special, since a player has three things to download:
 	// model, weapon model and skin
 	// so precache_check is now *3
+	// player files: a player has PLAYER_MULT things to download (the three .mdx parts, eight weapon .mdx and three skins)
 	if (precache_check >= CS_PLAYERSKINS && precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
-		if (allow_download_players->value) {
-			while (precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
-				int i, n;
+		while (precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
+				int i;
 				char model[MAX_QPATH], skin[MAX_QPATH], *p;
 
 				i = (precache_check - CS_PLAYERSKINS)/PLAYER_MULT;
@@ -1254,53 +1132,106 @@ void CL_RequestNextDownload (void)
 					strcpy(skin, p);
 				} else
 					*skin = 0;
+			strcat (model, "/");
 
-				switch (n) {
+			switch (n) {
 				case 0: // model
-					Com_sprintf(fn, sizeof(fn), "players/%s/tris.md2", model);
+					Com_sprintf(fn, sizeof(fn), "players/%shead.mdx", model);
 					if (!CL_CheckOrDownloadFile(fn)) {
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 1;
 						return; // started a download
 					}
-					n++;
 					/*FALL THROUGH*/
 
 				case 1: // weapon model
-					Com_sprintf(fn, sizeof(fn), "players/%s/weapon.md2", model);
+					Com_sprintf(fn, sizeof(fn), "players/%slegs.mdx", model);
 					if (!CL_CheckOrDownloadFile(fn)) {
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 2;
 						return; // started a download
 					}
-					n++;
 					/*FALL THROUGH*/
 
 				case 2: // weapon skin
-					Com_sprintf(fn, sizeof(fn), "players/%s/weapon.pcx", model);
+					Com_sprintf(fn, sizeof(fn), "players/%sbody.mdx", model);
 					if (!CL_CheckOrDownloadFile(fn)) {
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 3;
 						return; // started a download
 					}
-					n++;
 					/*FALL THROUGH*/
 
 				case 3: // skin
-					Com_sprintf(fn, sizeof(fn), "players/%s/%s.pcx", model, skin);
+					Com_sprintf(fn, sizeof(fn), "players/%sw_bazooka.mdx", model);
 					if (!CL_CheckOrDownloadFile(fn)) {
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 4;
 						return; // started a download
 					}
-					n++;
 					/*FALL THROUGH*/
 
 				case 4: // skin_i
-					Com_sprintf(fn, sizeof(fn), "players/%s/%s_i.pcx", model, skin);
+					Com_sprintf(fn, sizeof(fn), "players/%sw_flamethrower.mdx", model);
 					if (!CL_CheckOrDownloadFile(fn)) {
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 5;
 						return; // started a download
 					}
-					// move on to next model
-					precache_check = CS_PLAYERSKINS + (i + 1) * PLAYER_MULT;
+			case 5:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_grenade launcher.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 6;
+					return; // started a download
 				}
+			case 6:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_heavy machinegun.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 7;
+					return; // started a download
+				}
+			case 7:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_pipe.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 8;
+					return; // started a download
+				}
+			case 8:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_pistol.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 9;
+					return; // started a download
+				}
+			case 9:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_shotgun.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 10;
+					return; // started a download
+				}
+			case 10:
+				Com_sprintf(fn, sizeof(fn), "players/%sw_tommygun.mdx", model);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 11;
+					return; // started a download
+				}
+			case 11:
+				CL_GetSkinFolders (va ("players/%s", model), parts);
+				Com_sprintf(fn, sizeof(fn), "%shead_%c%c%c.tga", parts[1], skin[0], skin[1], skin[2]);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 12;
+					return; // started a download
+				}
+			case 12:
+				CL_GetSkinFolders (va ("players/%s", model), parts);
+				Com_sprintf(fn, sizeof(fn), "%sbody_%c%c%c.tga", parts[0], skin[4], skin[5], skin[6]);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 13;
+					return; // started a download
+				}
+			case 13:
+				CL_GetSkinFolders (va ("players/%s", model), parts);
+				Com_sprintf(fn, sizeof(fn), "%slegs_%c%c%c.tga", parts[2], skin[8], skin[9], skin[10]);
+				if (!CL_CheckOrDownloadFile(fn)) {
+					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 14;
+					return; // started a download
+				}
+				// move on to next model
+				precache_check = CS_PLAYERSKINS + (i + 1) * PLAYER_MULT;
 			}
 		}
 		// precache phase completed
@@ -1309,55 +1240,24 @@ void CL_RequestNextDownload (void)
 
 	if (precache_check == ENV_CNT) {
 		precache_check = ENV_CNT + 1;
+		precache_tex = 0;
 
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
 
 		if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM])) {
 			Com_Error (ERR_DROP, "Local map version differs from server: %i != '%s'\n",
 				map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
-			return;
 		}
 	}
 
-	if (precache_check > ENV_CNT && precache_check < TEXTURE_CNT) {
-		if (allow_download->value && allow_download_maps->value) {
-			while (precache_check < TEXTURE_CNT) {
-				int n = precache_check++ - ENV_CNT - 1;
-
-				if (n & 1)
-					Com_sprintf(fn, sizeof(fn), "env/%s%s.pcx", 
-						cl.configstrings[CS_SKY], env_suf[n/2]);
-				else
-					Com_sprintf(fn, sizeof(fn), "env/%s%s.tga", 
-						cl.configstrings[CS_SKY], env_suf[n/2]);
-				if (!CL_CheckOrDownloadFile(fn))
-					return; // started a download
-			}
-		}
-		precache_check = TEXTURE_CNT;
-	}
-
-	if (precache_check == TEXTURE_CNT) {
-		precache_check = TEXTURE_CNT+1;
-		precache_tex = 0;
-	}
-
-	// confirm existance of textures, download any that don't exist
-	if (precache_check == TEXTURE_CNT+1) {
-		// from qcommon/cmodel.c
-		extern int			numtexinfo;
-		extern mapsurface_t	map_surfaces[];
-
-		if (allow_download->value && allow_download_maps->value) {
+	if (precache_check == ENV_CNT+1) {
+			// pick up the textures of the map
 			while (precache_tex < numtexinfo) {
-				char fn[MAX_OSPATH];
-
-				sprintf(fn, "textures/%s.wal", map_surfaces[precache_tex++].rname);
+			sprintf(fn, "textures/%s.tga", map_surfaces[precache_tex++].rname);
 				if (!CL_CheckOrDownloadFile(fn))
 					return; // started a download
 			}
-		}
-		precache_check = TEXTURE_CNT+999;
+		precache_check = ENV_CNT+999;
 	}
 
 //ZOID
@@ -1391,10 +1291,67 @@ void CL_Precache_f (void)
 
 	precache_check = CS_MODELS;
 	precache_spawncount = atoi(Cmd_Argv(1));
-	precache_model = 0;
-	precache_model_skin = 0;
 
 	CL_RequestNextDownload();
+}
+
+extern char		parental_buf[];	// char[32]
+void CL_ReadParentalLock (void)	/* reads the parental lock password from the registry (called by CL_InitLocal) */
+{
+	HKEY	hKey;
+	DWORD	size;
+	DWORD	type;
+	LONG	status;
+	BYTE	buf[256];
+
+	size = 0x100;
+	if (RegOpenKeyEx (HKEY_LOCAL_MACHINE, "Software\\Xatrix\\Kingpin\\1.00.000", 0, KEY_QUERY_VALUE, &hKey) == 0)
+	{
+		status = RegQueryValueEx (hKey, "ParentalLock", NULL, &type, buf, &size);
+		size = 0x100;
+		if (status == 0 && buf[0] != 0)
+		{
+			if (RegQueryValueEx (hKey, "Password", NULL, &type, buf, &size) == 0)
+			{
+				strcpy (parental_buf, buf);
+				Cvar_ForceSet ("cl_parental_lock", "1");
+			}
+		}
+		RegCloseKey (hKey);
+	}
+}
+
+void CL_CheckSystem (void)
+{
+	MEMORYSTATUS	ms;
+	char			mem[256];
+	int				megs;
+
+	Com_Printf ("\n------- Checking System ------------\n");
+	GlobalMemoryStatus (&ms);
+	megs = (int)ceil ((int)ms.dwTotalPhys * (1.0 / 1048576.0));
+	_itoa (megs, mem, 10);
+	cl_physical_memory = Cvar_Get ("cl_physical_memory", "0", CVAR_NOSET);
+	Cvar_ForceSet ("cl_physical_memory", mem);
+	if (cl_physical_memory->value < 128)
+	{
+		Cvar_Get ("gl_maxtexsize", "128", CVAR_ARCHIVE);
+		Cvar_ForceSet ("gl_maxtexsize", "128");
+	}
+	else
+		Cvar_Get ("gl_maxtexsize", "256", CVAR_ARCHIVE);
+	Com_Printf ("%smb Physical Memory detected.\n", mem);
+	Com_Printf ("------------------------------------\n\n ");
+}
+
+/* prints the local time; no caller (a debug leftover) */
+void CL_PrintTime (void)
+{
+	char	timebuf[128];
+
+	_tzset ();
+	_strtime (timebuf);
+	Com_Printf ("The current time is: %s\n", timebuf);
 }
 
 
@@ -1405,6 +1362,14 @@ CL_InitLocal
 */
 void CL_InitLocal (void)
 {
+	/* Kingpin cvars defined elsewhere (data map); listed locally, not in a shared header */
+	extern cvar_t	*hudtalk, *hudguys, *props;
+	extern cvar_t	*cam_zofs, *cam_speed, *cam_dist;
+	extern cvar_t	*r_sfx_pause, *r_lightflares, *cl_fireworks, *cl_bloodtime, *cl_captions;
+	extern cvar_t	*directional_lighting, *cl_parental_lock, *cl_parental_password;
+	extern cvar_t	*cl_parental_override, *cl_oldchat, *extras;
+	extern void		PlayerConfig_ClearSkinSelection ();	/* menu.c: clears the per-model skin selection (called without arguments) */
+
 	cls.state = ca_disconnected;
 	cls.realtime = Sys_Milliseconds ();
 
@@ -1439,14 +1404,17 @@ void CL_InitLocal (void)
 	cl_maxfps = Cvar_Get ("cl_maxfps", "90", 0);
 
 	cl_upspeed = Cvar_Get ("cl_upspeed", "200", 0);
-	cl_forwardspeed = Cvar_Get ("cl_forwardspeed", "200", 0);
-	cl_sidespeed = Cvar_Get ("cl_sidespeed", "200", 0);
+	cl_forwardspeed = Cvar_Get ("cl_forwardspeed", "160", 0);
+	cl_sidespeed = Cvar_Get ("cl_sidespeed", "160", 0);
 	cl_yawspeed = Cvar_Get ("cl_yawspeed", "140", 0);
 	cl_pitchspeed = Cvar_Get ("cl_pitchspeed", "150", 0);
 	cl_anglespeedkey = Cvar_Get ("cl_anglespeedkey", "1.5", 0);
 
 	cl_run = Cvar_Get ("cl_run", "0", CVAR_ARCHIVE);
 	freelook = Cvar_Get( "freelook", "0", CVAR_ARCHIVE );
+	hudtalk = Cvar_Get( "hudtalk", "1", CVAR_ARCHIVE );
+	hudguys = Cvar_Get( "hudguys", "1", CVAR_ARCHIVE );
+	props = Cvar_Get( "props", "1", CVAR_ARCHIVE );
 	lookspring = Cvar_Get ("lookspring", "0", CVAR_ARCHIVE);
 	lookstrafe = Cvar_Get ("lookstrafe", "0", CVAR_ARCHIVE);
 	sensitivity = Cvar_Get ("sensitivity", "3", CVAR_ARCHIVE);
@@ -1468,20 +1436,36 @@ void CL_InitLocal (void)
 
 	cl_lightlevel = Cvar_Get ("r_lightlevel", "0", 0);
 
+	// Kingpin: third person camera, light flares, blood, captions, parental lock
+	cam_zofs = Cvar_Get ("cam_zofs", "30", CVAR_ARCHIVE);
+	cam_speed = Cvar_Get ("cam_speed", "4", CVAR_ARCHIVE);
+	cam_dist = Cvar_Get ("cam_dist", "45", CVAR_ARCHIVE);
+	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
+	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
+	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);
+	cl_bloodtime = Cvar_Get ("cl_bloodtime", "1", CVAR_ARCHIVE);
+	cl_captions = Cvar_Get ("cl_captions", "0", CVAR_ARCHIVE);
+	directional_lighting = Cvar_Get ("r_directional_lighting", "1", CVAR_ARCHIVE);
+
+	cl_parental_lock = Cvar_Get ("cl_parental_lock", "0", CVAR_NOSET);
+	CL_ReadParentalLock ();
+	cl_parental_password = Cvar_Get ("parental_password", "", 0);
+	cl_parental_password->modified = (strlen (cl_parental_password->string) > 0);
+	cl_parental_override = Cvar_Get ("cl_parental_override", "0", CVAR_NOSET);
+	cl_oldchat = Cvar_Get ("cl_oldchat", "0", CVAR_ARCHIVE);
+
 	//
 	// userinfo
 	//
 	info_password = Cvar_Get ("password", "", CVAR_USERINFO);
-	info_spectator = Cvar_Get ("spectator", "0", CVAR_USERINFO);
 	name = Cvar_Get ("name", "unnamed", CVAR_USERINFO | CVAR_ARCHIVE);
-	skin = Cvar_Get ("skin", "male/grunt", CVAR_USERINFO | CVAR_ARCHIVE);
-	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// FIXME
+	skin = Cvar_Get ("skin", "male_thug/001 001 001", CVAR_USERINFO | CVAR_ARCHIVE);
+	extras = Cvar_Get ("extras", "0", CVAR_USERINFO | CVAR_ARCHIVE);
+	rate = Cvar_Get ("rate", "4000", CVAR_USERINFO | CVAR_ARCHIVE);	// FIXME
 	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);
-	gender = Cvar_Get ("gender", "male", CVAR_USERINFO | CVAR_ARCHIVE);
-	gender_auto = Cvar_Get ("gender_auto", "1", CVAR_ARCHIVE);
-	gender->modified = false; // clear this so we know when user sets it manually
+	Cvar_Get ("ver", va("%i", 121), CVAR_USERINFO); // clear this so we know when user sets it manually
 
 	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
 
@@ -1523,6 +1507,14 @@ void CL_InitLocal (void)
 	// the only thing this does is allow command completion
 	// to work -- all unknown commands are automatically
 	// forwarded to the server
+	Cmd_AddCommand ("time", CL_PrintTime);
+
+	//
+	// forward to server commands
+	//
+	// the only thing this does is allow command completion
+	// to work -- all unknown commands are automatically
+	// forwarded to the server
 	Cmd_AddCommand ("wave", NULL);
 	Cmd_AddCommand ("inven", NULL);
 	Cmd_AddCommand ("kill", NULL);
@@ -1533,7 +1525,7 @@ void CL_InitLocal (void)
 	Cmd_AddCommand ("info", NULL);
 	Cmd_AddCommand ("prog", NULL);
 	Cmd_AddCommand ("give", NULL);
-	Cmd_AddCommand ("god", NULL);
+	Cmd_AddCommand ("immortal", NULL);
 	Cmd_AddCommand ("notarget", NULL);
 	Cmd_AddCommand ("noclip", NULL);
 	Cmd_AddCommand ("invuse", NULL);
@@ -1542,6 +1534,12 @@ void CL_InitLocal (void)
 	Cmd_AddCommand ("invdrop", NULL);
 	Cmd_AddCommand ("weapnext", NULL);
 	Cmd_AddCommand ("weapprev", NULL);
+	Cmd_AddCommand ("hud", NULL);
+	Cmd_AddCommand ("+activate", NULL);
+	Cmd_AddCommand ("-activate", NULL);
+	Cmd_AddCommand ("extracrispy", NULL);
+
+	PlayerConfig_ClearSkinSelection ();
 }
 
 
@@ -1569,7 +1567,7 @@ void CL_WriteConfiguration (void)
 		return;
 	}
 
-	fprintf (f, "// generated by quake, do not modify\n");
+	fprintf (f, "// generated by kingpin, do not modify\n");
 	Key_WriteBindings (f);
 	fclose (f);
 
@@ -1602,6 +1600,7 @@ cheatvar_t	cheatvars[] = {
 	{"fixedtime", "0"},
 	{"sw_draworder", "0"},
 	{"gl_lightmap", "0"},
+	{"gl_modulate", "1"},
 	{"gl_saturatelighting", "0"},
 	{NULL, NULL}
 };
@@ -1668,6 +1667,89 @@ void CL_SendCommand (void)
 }
 
 
+
+
+//============================================================================
+
+
+
+extern cvar_t	*s_reverb_test;			// snd_dma's cvar "s_reverb_test"
+extern cvar_t	*cl_parental_password;	// CL_Frame compares its string with parental_buf
+extern char		parental_buf[];	// char[32]
+extern cvar_t	*s_khz;
+extern cvar_t	*s_reverb_delay;
+extern cvar_t	*s_reverb_count;
+extern cvar_t	*s_reverb_volscale;
+int		CL_UpdateReverb_count = 0;
+
+// traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume
+void CL_UpdateReverb (void)
+{
+	vec3_t	end;
+	trace_t	tr;
+	float	h;
+	double	f;
+	static vec3_t	last_loc;
+
+	if (s_khz->value != 22)
+	{
+		s_reverb_test->value = 0;
+		return;
+	}
+
+	if (VectorDistance (cl.refdef.vieworg, last_loc) > 8)
+	{
+		VectorCopy (cl.refdef.vieworg, last_loc);
+		VectorCopy (cl.refdef.vieworg, end);
+		end[2] += 2048;
+		tr = CL_PMTrace (cl.refdef.vieworg, vec3_origin, vec3_origin, end);
+		if (tr.fraction >= 1 || (h = tr.endpos[2] - cl.refdef.vieworg[2]) <= 64 || (tr.surface->flags & 4))
+		{
+			CL_UpdateReverb_count -= 2;
+			if (CL_UpdateReverb_count <= 0)
+			{
+				if (s_reverb_test->value != 0)
+					s_reverb_test->value = 0;
+				CL_UpdateReverb_count = 0;
+			}
+		}
+		else
+		{
+			if (s_reverb_test->value == 0 && ++CL_UpdateReverb_count >= 10)
+				s_reverb_test->value = 1;
+			if (s_reverb_test->value != 0)
+			{
+				if (h < 256)
+					s_reverb_delay->value = 1000;
+				else if (h > 512)
+					s_reverb_delay->value = 1500;
+				else
+				{
+					f = (h - 256.0) * 0.00390625;
+					s_reverb_delay->value = f * 500.0 + 1000.0;
+				}
+				if (h < 512)
+				{
+					f = (h - 64) * 0.002232142857142857;
+					s_reverb_count->value = 4.0 - ceil (f * 3.0);
+					s_reverb_volscale->value = 0.55 - f * 0.3;
+					return;
+				}
+				if (h > 800)
+				{
+					s_reverb_count->value = 1;
+					s_reverb_volscale->value = 0.7;
+					s_reverb_delay->value = 2000;
+					return;
+				}
+				s_reverb_count->value = 1;
+				s_reverb_volscale->value = 0.25;
+			}
+		}
+	}
+}
+
+
 /*
 ==================
 CL_Frame
@@ -1686,9 +1768,16 @@ void CL_Frame (int msec)
 
 	if (!cl_timedemo->value)
 	{
-		if (cls.state == ca_connected && extratime < 100)
+		if (!cls.download || !cls.dl_got)
+		{
+			if (cls.state == ca_connected && extratime < 100)
 			return;			// don't flood packets out while connecting
+		}
+		else if (cls.state == ca_connected && extratime < (int)(1000.0 / (rate->value * 0.005)))
+			return;
 		if (extratime < 1000/cl_maxfps->value)
+			return;			// framerate is too high
+		if (!Com_ServerState() && rate->value < 15000 && extratime < (int)(1000.0 / (rate->value * 0.004 + 20.0)))
 			return;			// framerate is too high
 	}
 
@@ -1721,6 +1810,9 @@ void CL_Frame (int msec)
 
 	// predict all unacknowledged movements
 	CL_PredictMovement ();
+
+	if (s_reverb_test)
+		CL_UpdateReverb ();
 
 	// allow rendering DLL change
 	VID_CheckChanges ();
@@ -1767,6 +1859,19 @@ void CL_Frame (int msec)
 			}
 		}
 	}
+
+	// parental lock password check
+	if (cl_parental_password->modified)
+	{
+		cl_parental_password->modified = false;
+		if (!strcmp (parental_buf, cl_parental_password->string))
+		{
+			Com_Printf ("Password Matched, parental lock TEMPORARILY disabled.\n");
+			Cvar_ForceSet ("cl_parental_override", "1");
+		}
+		else
+			Com_Printf ("Password incorrect, parental lock un-changed.\n");
+	}
 }
 
 
@@ -1785,6 +1890,7 @@ void CL_Init (void)
 	// all archived variables will now be loaded
 
 	Con_Init ();	
+	CL_CheckSystem ();	
 #if defined __linux__ || defined __sgi
 	S_Init ();	
 	VID_Init ();

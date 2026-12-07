@@ -24,13 +24,17 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../client/qmenu.h"
 
+
 static int	m_main_cursor;
 
 #define NUM_CURSOR_FRAMES 15
 
 static char *menu_in_sound		= "misc/menu1.wav";
-static char *menu_move_sound	= "misc/menu2.wav";
-static char *menu_out_sound		= "misc/menu3.wav";
+static char *menu_move_sound	= "misc/menu1.wav";
+static char *menu_out_sound		= "misc/menu1.wav";
+// in, move, out (all "misc/menu1.wav" in the original game), then this one, played when the last menu closes
+static char *menu_exit_sound	= "misc/menu3.wav";
+char	*main_menu_amb_sound = "misc/menuamb.wav";
 
 void M_Menu_Main_f (void);
 	void M_Menu_Game_f (void);
@@ -39,11 +43,14 @@ void M_Menu_Main_f (void);
 		void M_Menu_PlayerConfig_f (void);
 			void M_Menu_DownloadOptions_f (void);
 		void M_Menu_Credits_f( void );
+/* Quake II's download-options menu is gone in Kingpin; its M_Menu_DownloadOptions_f
+   prototype in this block survived. */
 	void M_Menu_Multiplayer_f( void );
 		void M_Menu_JoinServer_f (void);
 			void M_Menu_AddressBook_f( void );
 		void M_Menu_StartServer_f (void);
 			void M_Menu_DMOptions_f (void);
+			void DMOptionsFunc( void *self );
 	void M_Menu_Video_f (void);
 	void M_Menu_Options_f (void);
 		void M_Menu_Keys_f (void);
@@ -72,13 +79,61 @@ typedef struct
 menulayer_t	m_layers[MAX_MENU_DEPTH];
 int		m_menudepth;
 
-static void M_Banner( char *name )
-{
-	int w, h;
+void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, defined after Multiplayer_MenuDraw) */
 
-	re.DrawGetPicSize (&w, &h, name );
-	re.DrawPic( viddef.width / 2 - w / 2, viddef.height / 2 - 110, name );
-}
+/* prototypes for functions defined after their first use */
+static void PlayerSetupFunc( void *unused );
+void GotoHeatFunc( void );
+void WestsideFunc( void );
+void JoinNetworkServerFunc( void *unused );
+void StartNetworkServerFunc( void *unused );
+void Multiplayer_MenuDraw (void);
+static void Keys_MenuInit( void );
+static void KeyCursorDrawFunc( menuframework_s *menu );
+static void DrawKeyBindingFunc( void *self );
+static void M_FindKeysForCommand (char *command, int *twokeys);
+static void Keys_MenuDraw (void);
+static const char *Keys_MenuKey( int key );
+static void M_UnbindCommand (char *command);
+static void KeyBindingFunc( void *self );
+void CaptionsFunc( void );
+void BloodTimeFunc( void );
+void DirectionalLightingFunc( void );
+void OldChatFunc( void );
+void FireworksFunc( void );
+static void CrosshairFunc( void *unused );
+static void JoystickFunc( void *unused );
+static void CustomizeControlsFunc( void *unused );
+static void AlwaysRunFunc( void *unused );
+static void FreeLookFunc( void *unused );
+static void MouseSpeedFunc( void *unused );
+void AllowAltTabFunc( void );
+void HudTalkFunc( void );
+void HudGuysFunc( void );
+void PropsFunc( void );
+static void ControlsSetMenuItemValues( void );
+static float ClampCvar( float min, float max, float value );
+static void ControlsResetDefaultsFunc( void *unused );
+static void InvertMouseFunc( void *unused );
+static void LookspringFunc( void *unused );
+static void LookstrafeFunc( void *unused );
+static void UpdateVolumeFunc( void *unused );
+static void UpdateCDVolumeFunc( void *unused );
+static void ConsoleFunc( void *unused );
+static void UpdateSoundQualityFunc( void *unused );
+void NoviceGameFunc( void *data );
+static void StartGame( void );
+void EasyGameFunc( void *data );
+void MediumGameFunc( void *data );
+void HardGameFunc( void *data );
+void RealGameFunc( void *data );
+void LoadGameFunc( void *unused );
+void SaveGameFunc( void *unused );
+void CreditsFunc( void *unused );
+static void DMFlagCallback( void *self );
+static qboolean PlayerConfig_ScanDirectories( void );
+static void FreeFileList( char **list, int n );
+static int pmicmpfnc( const void *_a, const void *_b );
 
 void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
@@ -114,8 +169,11 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	cls.key_dest = key_menu;
 }
 
+/* Quake II 3.19 code, kept as it is. */
 void M_ForceMenuOff (void)
 {
+
+	m_mainmenu_active = 0;
 	m_drawfunc = 0;
 	m_keyfunc = 0;
 	cls.key_dest = key_game;
@@ -135,7 +193,11 @@ void M_PopMenu (void)
 	m_keyfunc = m_layers[m_menudepth].key;
 
 	if (!m_menudepth)
+	{
 		M_ForceMenuOff ();
+		m_mainmenu_active = 0;
+		S_StartLocalSound( menu_exit_sound );
+	}
 }
 
 
@@ -281,95 +343,18 @@ void M_Print (int cx, int cy, char *str)
 	}
 }
 
-void M_PrintWhite (int cx, int cy, char *str)
-{
-	while (*str)
-	{
-		M_DrawCharacter (cx, cy, *str);
-		str++;
-		cx += 8;
-	}
-}
+/* Kingpin 1.21 has no M_PrintWhite (Quake II defines it here). The declaration is kept. */
+void M_PrintWhite (int cx, int cy, char *str);
 
-void M_DrawPic (int x, int y, char *pic)
-{
-	re.DrawPic (x + ((viddef.width - 320)>>1), y + ((viddef.height - 240)>>1), pic);
-}
+/* Kingpin 1.21 has no M_DrawPic (Quake II defines it here). The declaration is kept. */
+void M_DrawPic (int x, int y, char *pic);
 
 
-/*
-=============
-M_DrawCursor
+/* Kingpin 1.21 has no M_DrawCursor (Quake II defines it here). The declaration is kept. */
+void M_DrawCursor( int x, int y, int f );
 
-Draws an animating cursor with the point at
-x,y.  The pic will extend to the left of x,
-and both above and below y.
-=============
-*/
-void M_DrawCursor( int x, int y, int f )
-{
-	char	cursorname[80];
-	static qboolean cached;
-
-	if ( !cached )
-	{
-		int i;
-
-		for ( i = 0; i < NUM_CURSOR_FRAMES; i++ )
-		{
-			Com_sprintf( cursorname, sizeof( cursorname ), "m_cursor%d", i );
-
-			re.RegisterPic( cursorname );
-		}
-		cached = true;
-	}
-
-	Com_sprintf( cursorname, sizeof(cursorname), "m_cursor%d", f );
-	re.DrawPic( x, y, cursorname );
-}
-
-void M_DrawTextBox (int x, int y, int width, int lines)
-{
-	int		cx, cy;
-	int		n;
-
-	// draw left side
-	cx = x;
-	cy = y;
-	M_DrawCharacter (cx, cy, 1);
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter (cx, cy, 4);
-	}
-	M_DrawCharacter (cx, cy+8, 7);
-
-	// draw middle
-	cx += 8;
-	while (width > 0)
-	{
-		cy = y;
-		M_DrawCharacter (cx, cy, 2);
-		for (n = 0; n < lines; n++)
-		{
-			cy += 8;
-			M_DrawCharacter (cx, cy, 5);
-		}
-		M_DrawCharacter (cx, cy+8, 8);
-		width -= 1;
-		cx += 8;
-	}
-
-	// draw right side
-	cy = y;
-	M_DrawCharacter (cx, cy, 3);
-	for (n = 0; n < lines; n++)
-	{
-		cy += 8;
-		M_DrawCharacter (cx, cy, 6);
-	}
-	M_DrawCharacter (cx, cy+8, 9);
-}
+/* Kingpin 1.21 has no M_DrawTextBox (Quake II defines it here). The declaration is kept. */
+void M_DrawTextBox (int x, int y, int width, int lines);
 
 		
 /*
@@ -382,52 +367,88 @@ MAIN MENU
 #define	MAIN_ITEMS	5
 
 
+/* the main menu items (name, x, y at 640x480, animation frame), 0-terminated; frames 0..11 map to a pic suffix */
+typedef struct
+{
+	char	*name;
+	int		x, y;
+	char	frame;
+} main_item_t;
+main_item_t	main_menu_items[] = {
+	{"m_game", 108, 65, 0},
+	{"m_gang", 64, 105, 0},
+	{"m_option", 56, 155, 0},
+	{"m_visuals", 100, 201, 0},
+	{"m_exit", 98, 237, 0},
+	{NULL, 0, 0, 0}
+};
+static int main_menu_snd_time = 0;
+static int main_menu_anim_time = 0;
+static int main_menu_hover_time = 0;	/* unused */
+static int main_menu_fade_time = 0;	/* unused */
+static int main_menu_last_item = 0;	/* unused */
+extern char *main_menu_amb_sound;	/* "misc/menuamb.wav" */
+
 void M_Main_Draw (void)
 {
-	int i;
-	int w, h;
-	int ystart;
-	int	xoffset;
-	int widest = -1;
-	int totalheight = 0;
-	char litname[80];
-	char *names[] =
-	{
-		"m_main_game",
-		"m_main_multiplayer",
-		"m_main_options",
-		"m_main_video",
-		"m_main_quit",
-		0
-	};
+	int		w, h;
+	float	sx, sy;
+	int		i, now;
+	char	buf[80];
+	int		jitter = 0;
+	int		tick = 0;
+	char	*suffix[12] = { "", "", "", "", "", "2", "2", "2", "2", "2", "3", "3" };
 
-	for ( i = 0; names[i] != 0; i++ )
-	{
-		re.DrawGetPicSize( &w, &h, names[i] );
+	sx = viddef.width * 0.0015625f;
+	sy = viddef.height * 0.0020833334f;
+	m_mainmenu_active = 1;
+	now = Sys_Milliseconds ();
 
-		if ( w > widest )
-			widest = w;
-		totalheight += ( h + 12 );
+		if (!main_menu_snd_time || now >= main_menu_snd_time)
+	{
+		S_StartLocalSound (main_menu_amb_sound);
+		main_menu_snd_time = now + 500;
+	}
+	if (!main_menu_anim_time || now >= main_menu_anim_time)
+	{
+		tick = 1;
+		main_menu_anim_time = now + 25;
+	}
+	if ((rand () & 31) == 22)
+		jitter = 1;
+
+	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/backround.tga");
+
+	re.DrawGetPicSize( &w, &h, "/pics/main.tga");
+	re.DrawStretchPic (0, 0, (int)(w * sx), (int)(h * sy), "/pics/main.tga");
+
+	re.DrawGetPicSize (&w, &h, "/pics/kingpin.tga");
+	re.DrawStretchPicAlpha ((int)(sx * 373), (int)(sy * 349), (int)(w * sx), (int)(h * sy), "/pics/kingpin.tga", 1);
+
+	for (i = 0; main_menu_items[i].name; i++)
+	{
+		if (i != m_main_cursor && main_menu_items[i].frame)
+		{
+			strcpy (buf, "/pics/");
+			strcat (buf, main_menu_items[i].name);
+			strcat (buf, suffix[main_menu_items[i].frame]);
+			strcat (buf, ".tga");
+			re.DrawGetPicSize (&w, &h, buf);
+			re.DrawStretchPicAlpha ((int)(main_menu_items[i].x * sx), (int)(main_menu_items[i].y * sy), (int)(w * sx), (int)(h * sy), buf, 1);
+			if (tick && main_menu_items[i].frame)
+				main_menu_items[i].frame--;
+		}
 	}
 
-	ystart = ( viddef.height / 2 - 110 );
-	xoffset = ( viddef.width - widest + 70 ) / 2;
+	if (tick && main_menu_items[m_main_cursor].frame < 11)
+		main_menu_items[m_main_cursor].frame++;
 
-	for ( i = 0; names[i] != 0; i++ )
-	{
-		if ( i != m_main_cursor )
-			re.DrawPic( xoffset, ystart + i * 40 + 13, names[i] );
-	}
-	strcpy( litname, names[m_main_cursor] );
-	strcat( litname, "_sel" );
-	re.DrawPic( xoffset, ystart + m_main_cursor * 40 + 13, litname );
-
-	M_DrawCursor( xoffset - 25, ystart + m_main_cursor * 40 + 11, (int)(cls.realtime / 100)%NUM_CURSOR_FRAMES );
-
-	re.DrawGetPicSize( &w, &h, "m_main_plaque" );
-	re.DrawPic( xoffset - 30 - w, ystart, "m_main_plaque" );
-
-	re.DrawPic( xoffset - 30 - w, ystart + h + 5, "m_main_logo" );
+	strcpy (buf, "/pics/");
+	strcat (buf, main_menu_items[m_main_cursor].name);
+	strcat (buf, suffix[main_menu_items[m_main_cursor].frame]);
+	strcat (buf, ".tga");
+	re.DrawGetPicSize (&w, &h, buf);
+	re.DrawStretchPicAlpha ((int)(main_menu_items[m_main_cursor].x * sx) + jitter*2, (int)(main_menu_items[m_main_cursor].y * sy) + jitter*2, (int)(w * sx), (int)(h * sy), buf, 1);
 }
 
 
@@ -502,33 +523,35 @@ static menuaction_s		s_join_network_server_action;
 static menuaction_s		s_start_network_server_action;
 static menuaction_s		s_player_setup_action;
 
-static void Multiplayer_MenuDraw (void)
-{
-	M_Banner( "m_banner_multiplayer" );
 
-	Menu_AdjustCursor( &s_multiplayer_menu, 1 );
-	Menu_Draw( &s_multiplayer_menu );
-}
 
-static void PlayerSetupFunc( void *unused )
-{
-	M_Menu_PlayerConfig_f();
-}
 
-static void JoinNetworkServerFunc( void *unused )
-{
-	M_Menu_JoinServer_f();
-}
+__declspec(dllimport) unsigned int __stdcall WinExec( const char *cmd, unsigned int show );
 
-static void StartNetworkServerFunc( void *unused )
-{
-	M_Menu_StartServer_f ();
-}
 
+
+
+
+__declspec(dllimport) unsigned int __stdcall WinExec( const char *cmd, unsigned int show );
+
+
+__declspec(dllimport) unsigned short __stdcall GetSystemDefaultLangID( void );
+
+static menuaction_s		s_net_heat_action_btn;
+static menuaction_s		s_get_skins_action;
+
+/* Multiplayer_MenuInit: Kingpin adds "play on heat.net" (only when the system language's sub-language is the default
+   one, SUBLANGID == 1) and an "get new skins" action (WestsideFunc) that is set up but never added to the menu. */
 void Multiplayer_MenuInit( void )
 {
+	int		sublang;
+	int		y;
+
+	sublang = (unsigned short)GetSystemDefaultLangID() >> 10;
 	s_multiplayer_menu.x = viddef.width * 0.50 - 64;
 	s_multiplayer_menu.nitems = 0;
+	s_multiplayer_menu.xoffset = 0;
+	s_multiplayer_menu.yoffset = 15;
 
 	s_join_network_server_action.generic.type	= MTYPE_ACTION;
 	s_join_network_server_action.generic.flags  = QMF_LEFT_JUSTIFY;
@@ -551,13 +574,63 @@ void Multiplayer_MenuInit( void )
 	s_player_setup_action.generic.name	= " player setup";
 	s_player_setup_action.generic.callback = PlayerSetupFunc;
 
+	y = 30;
+	if ( sublang == 1 )
+	{
+		y = 40;
+		s_net_heat_action_btn.generic.type	= MTYPE_ACTION;
+		s_net_heat_action_btn.generic.flags  = QMF_LEFT_JUSTIFY;
+		s_net_heat_action_btn.generic.x		= 0;
+		s_net_heat_action_btn.generic.y		= y;
+		s_net_heat_action_btn.generic.name	= " play on heat.net";
+		s_net_heat_action_btn.generic.callback = GotoHeatFunc;
+	}
+
+	y += 15;
+	s_get_skins_action.generic.type	= MTYPE_ACTION;
+	s_get_skins_action.generic.flags  = QMF_LEFT_JUSTIFY;
+	s_get_skins_action.generic.x		= 0;
+	s_get_skins_action.generic.y		= y;
+	s_get_skins_action.generic.name	= " get new skins";
+	s_get_skins_action.generic.callback = WestsideFunc;
+
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_join_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_start_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_player_setup_action );
+	if ( sublang == 1 )
+		Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_net_heat_action_btn );
 
 	Menu_SetStatusBar( &s_multiplayer_menu, NULL );
 
 	Menu_Center( &s_multiplayer_menu );
+}
+
+/* PlayerSetupFunc: opens the player setup menu. */
+static void PlayerSetupFunc( void *unused )
+{
+	M_Menu_PlayerConfig_f();
+}
+
+void GotoHeatFunc( void )
+{
+	WinExec( ".\\heat\\gotoheat.exe 5185", 1 );
+	CL_Quit_f();
+}
+
+void WestsideFunc( void )
+{
+	WinExec( "explorer.exe http://www.planetkingpin.com/westside", 1 );
+	CL_Quit_f();
+}
+
+void JoinNetworkServerFunc( void *unused )
+{
+	M_Menu_JoinServer_f();
+}
+
+void StartNetworkServerFunc( void *unused )
+{
+	M_Menu_StartServer_f ();
 }
 
 const char *Multiplayer_MenuKey( int key )
@@ -571,6 +644,25 @@ void M_Menu_Multiplayer_f( void )
 	M_PushMenu( Multiplayer_MenuDraw, Multiplayer_MenuKey );
 }
 
+void Multiplayer_MenuDraw (void)
+{
+	M_Banner( "m_banner_multiplayer" );
+
+	Menu_AdjustCursor( &s_multiplayer_menu, 1 );
+	Menu_Draw( &s_multiplayer_menu );
+}
+
+void M_Banner( char *name )
+{
+}
+
+/* Quake II 3.19 code, kept as it is. */
+void M_Menu_Keys_f (void)
+{
+	Keys_MenuInit();
+	M_PushMenu( Keys_MenuDraw, Keys_MenuKey );
+}
+
 /*
 =======================================================================
 
@@ -580,31 +672,37 @@ KEYS MENU
 */
 char *bindnames[][2] =
 {
-{"+attack", 		"attack"},
-{"weapnext", 		"next weapon"},
-{"+forward", 		"walk forward"},
-{"+back", 			"backpedal"},
-{"+left", 			"turn left"},
-{"+right", 			"turn right"},
-{"+speed", 			"run"},
-{"+moveleft", 		"step left"},
-{"+moveright", 		"step right"},
-{"+strafe", 		"sidestep"},
-{"+lookup", 		"look up"},
-{"+lookdown", 		"look down"},
-{"centerview", 		"center view"},
-{"+mlook", 			"mouse look"},
-{"+klook", 			"keyboard look"},
-{"+moveup",			"up / jump"},
-{"+movedown",		"down / crouch"},
-
-{"inven",			"inventory"},
-{"invuse",			"use item"},
-{"invdrop",			"drop item"},
-{"invprev",			"prev item"},
-{"invnext",			"next item"},
-
-{"cmd help", 		"help computer" }, 
+{"+attack", "attack"},
+{"weapnext", "next weapon"},
+{"+forward", "walk forward"},
+{"+back", "backpedal"},
+{"+left", "turn left"},
+{"+right", "turn right"},
+{"+speed", "sneak"},
+{"+moveleft", "step left"},
+{"+moveright", "step right"},
+{"+strafe", "sidestep"},
+{"+lookup", "look up"},
+{"+lookdown", "look down"},
+{"centerview", "center view"},
+{"+mlook", "mouse look"},
+{"+klook", "keyboard look"},
+{"+moveup", "up / jump"},
+{"+movedown", "down / crouch"},
+{"inven", "inventory"},
+{"invuse", "use item"},
+{"invdrop", "drop item"},
+{"invprev", "prev notebook page"},
+{"invnext", "next notebook page"},
+{"cmd help", "notebook"},
+{"+activate", "activate"},
+{"holster", "holster"},
+{"flashlight", "flashlight"},
+{"hud", "hud"},
+{"reload", "reload"},
+{"key1", "Positive / Follow"},
+{"key2", "Give Special Orders"},
+{"key3", "Negative /   Hold"},
 { 0, 0 }
 };
 
@@ -636,103 +734,20 @@ static menuaction_s		s_keys_inv_prev_action;
 static menuaction_s		s_keys_inv_next_action;
 
 static menuaction_s		s_keys_help_computer_action;
+static menuaction_s		s_keys_activate_action;
+static menuaction_s		s_keys_holster_action;
+static menuaction_s		s_keys_flashlight_action;
+static menuaction_s		s_keys_hud_action;
+static menuaction_s		s_keys_reload_action;
+static menuseparator_s	s_keys_blankline;
+static menuaction_s		s_keys_positive_action;
+static menuaction_s		s_keys_neutral_action;
+static menuaction_s		s_keys_negative_action;
 
-static void M_UnbindCommand (char *command)
-{
-	int		j;
-	int		l;
-	char	*b;
 
-	l = strlen(command);
 
-	for (j=0 ; j<256 ; j++)
-	{
-		b = keybindings[j];
-		if (!b)
-			continue;
-		if (!strncmp (b, command, l) )
-			Key_SetBinding (j, "");
-	}
-}
 
-static void M_FindKeysForCommand (char *command, int *twokeys)
-{
-	int		count;
-	int		j;
-	int		l;
-	char	*b;
 
-	twokeys[0] = twokeys[1] = -1;
-	l = strlen(command);
-	count = 0;
-
-	for (j=0 ; j<256 ; j++)
-	{
-		b = keybindings[j];
-		if (!b)
-			continue;
-		if (!strncmp (b, command, l) )
-		{
-			twokeys[count] = j;
-			count++;
-			if (count == 2)
-				break;
-		}
-	}
-}
-
-static void KeyCursorDrawFunc( menuframework_s *menu )
-{
-	if ( bind_grab )
-		re.DrawChar( menu->x, menu->y + menu->cursor * 9, '=' );
-	else
-		re.DrawChar( menu->x, menu->y + menu->cursor * 9, 12 + ( ( int ) ( Sys_Milliseconds() / 250 ) & 1 ) );
-}
-
-static void DrawKeyBindingFunc( void *self )
-{
-	int keys[2];
-	menuaction_s *a = ( menuaction_s * ) self;
-
-	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys);
-		
-	if (keys[0] == -1)
-	{
-		Menu_DrawString( a->generic.x + a->generic.parent->x + 16, a->generic.y + a->generic.parent->y, "???" );
-	}
-	else
-	{
-		int x;
-		const char *name;
-
-		name = Key_KeynumToString (keys[0]);
-
-		Menu_DrawString( a->generic.x + a->generic.parent->x + 16, a->generic.y + a->generic.parent->y, name );
-
-		x = strlen(name) * 8;
-
-		if (keys[1] != -1)
-		{
-			Menu_DrawString( a->generic.x + a->generic.parent->x + 24 + x, a->generic.y + a->generic.parent->y, "or" );
-			Menu_DrawString( a->generic.x + a->generic.parent->x + 48 + x, a->generic.y + a->generic.parent->y, Key_KeynumToString (keys[1]) );
-		}
-	}
-}
-
-static void KeyBindingFunc( void *self )
-{
-	menuaction_s *a = ( menuaction_s * ) self;
-	int keys[2];
-
-	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys );
-
-	if (keys[1] != -1)
-		M_UnbindCommand( bindnames[a->generic.localdata[0]][0]);
-
-	bind_grab = true;
-
-	Menu_SetStatusBar( &s_keys_menu, "press a key or button for this action" );
-}
 
 static void Keys_MenuInit( void )
 {
@@ -742,6 +757,8 @@ static void Keys_MenuInit( void )
 	s_keys_menu.x = viddef.width * 0.50;
 	s_keys_menu.nitems = 0;
 	s_keys_menu.cursordraw = KeyCursorDrawFunc;
+	s_keys_menu.xoffset = 10;
+	s_keys_menu.yoffset = -30;
 
 	s_keys_attack_action.generic.type	= MTYPE_ACTION;
 	s_keys_attack_action.generic.flags  = QMF_GRAYED;
@@ -927,6 +944,73 @@ static void Keys_MenuInit( void )
 	s_keys_help_computer_action.generic.localdata[0] = ++i;
 	s_keys_help_computer_action.generic.name	= bindnames[s_keys_help_computer_action.generic.localdata[0]][1];
 
+	s_keys_activate_action.generic.type	= MTYPE_ACTION;
+	s_keys_activate_action.generic.flags  = QMF_GRAYED;
+	s_keys_activate_action.generic.x		= 0;
+	s_keys_activate_action.generic.y		= y += 9;
+	s_keys_activate_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_activate_action.generic.localdata[0] = ++i;
+	s_keys_activate_action.generic.name	= bindnames[s_keys_activate_action.generic.localdata[0]][1];
+
+	s_keys_holster_action.generic.type	= MTYPE_ACTION;
+	s_keys_holster_action.generic.flags  = QMF_GRAYED;
+	s_keys_holster_action.generic.x		= 0;
+	s_keys_holster_action.generic.y		= y += 9;
+	s_keys_holster_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_holster_action.generic.localdata[0] = ++i;
+	s_keys_holster_action.generic.name	= bindnames[s_keys_holster_action.generic.localdata[0]][1];
+
+	s_keys_flashlight_action.generic.type	= MTYPE_ACTION;
+	s_keys_flashlight_action.generic.flags  = QMF_GRAYED;
+	s_keys_flashlight_action.generic.x		= 0;
+	s_keys_flashlight_action.generic.y		= y += 9;
+	s_keys_flashlight_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_flashlight_action.generic.localdata[0] = ++i;
+	s_keys_flashlight_action.generic.name	= bindnames[s_keys_flashlight_action.generic.localdata[0]][1];
+
+	s_keys_hud_action.generic.type	= MTYPE_ACTION;
+	s_keys_hud_action.generic.flags  = QMF_GRAYED;
+	s_keys_hud_action.generic.x		= 0;
+	s_keys_hud_action.generic.y		= y += 9;
+	s_keys_hud_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_hud_action.generic.localdata[0] = ++i;
+	s_keys_hud_action.generic.name	= bindnames[s_keys_hud_action.generic.localdata[0]][1];
+
+	s_keys_reload_action.generic.type	= MTYPE_ACTION;
+	s_keys_reload_action.generic.flags  = QMF_GRAYED;
+	s_keys_reload_action.generic.x		= 0;
+	s_keys_reload_action.generic.y		= y += 9;
+	s_keys_reload_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_reload_action.generic.localdata[0] = ++i;
+	s_keys_reload_action.generic.name	= bindnames[s_keys_reload_action.generic.localdata[0]][1];
+
+	s_keys_blankline.generic.type	= MTYPE_SEPARATOR;
+	y += 9;
+
+	s_keys_positive_action.generic.type	= MTYPE_ACTION;
+	s_keys_positive_action.generic.flags  = QMF_GRAYED;
+	s_keys_positive_action.generic.x		= 0;
+	s_keys_positive_action.generic.y		= y += 9;
+	s_keys_positive_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_positive_action.generic.localdata[0] = ++i;
+	s_keys_positive_action.generic.name	= bindnames[s_keys_positive_action.generic.localdata[0]][1];
+
+	s_keys_neutral_action.generic.type	= MTYPE_ACTION;
+	s_keys_neutral_action.generic.flags  = QMF_GRAYED;
+	s_keys_neutral_action.generic.x		= 0;
+	s_keys_neutral_action.generic.y		= y += 9;
+	s_keys_neutral_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_neutral_action.generic.localdata[0] = ++i;
+	s_keys_neutral_action.generic.name	= bindnames[s_keys_neutral_action.generic.localdata[0]][1];
+
+	s_keys_negative_action.generic.type	= MTYPE_ACTION;
+	s_keys_negative_action.generic.flags  = QMF_GRAYED;
+	s_keys_negative_action.generic.x		= 0;
+	s_keys_negative_action.generic.y		= y += 9;
+	s_keys_negative_action.generic.ownerdraw = DrawKeyBindingFunc;
+	s_keys_negative_action.generic.localdata[0] = ++i;
+	s_keys_negative_action.generic.name	= bindnames[s_keys_negative_action.generic.localdata[0]][1];
+
 	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_attack_action );
 	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_change_weapon_action );
 	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_walk_forward_action );
@@ -952,9 +1036,82 @@ static void Keys_MenuInit( void )
 	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_inv_next_action );
 
 	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_help_computer_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_activate_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_holster_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_flashlight_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_hud_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_reload_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_blankline );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_positive_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_neutral_action );
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_negative_action );
 	
 	Menu_SetStatusBar( &s_keys_menu, "enter to change, backspace to clear" );
 	Menu_Center( &s_keys_menu );
+}
+
+static void KeyCursorDrawFunc( menuframework_s *menu )
+{
+	if ( bind_grab )
+		re.DrawChar( viddef.width / 5 + menu->x, menu->y + menu->cursor * 9, '=' );
+	else
+		re.DrawChar( viddef.width / 5 + menu->x, menu->y + menu->cursor * 9, 12 + ( ( int ) ( Sys_Milliseconds() / 250 ) & 1 ) );
+}
+
+static void DrawKeyBindingFunc( void *self )
+{
+	int keys[2];
+	menuaction_s *a = ( menuaction_s * ) self;
+
+	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys);
+		
+	if (keys[0] == -1)
+	{
+		Menu_DrawString( a->generic.x + a->generic.parent->x + 16, a->generic.y + a->generic.parent->y, "???" );
+	}
+	else
+	{
+		int x;
+		const char *name;
+
+		name = Key_KeynumToString (keys[0]);
+
+		Menu_DrawString( a->generic.x + a->generic.parent->x + 16, a->generic.y + a->generic.parent->y, name );
+
+		x = strlen(name) * 8;
+
+		if (keys[1] != -1)
+		{
+			Menu_DrawString( a->generic.x + a->generic.parent->x + 24 + x, a->generic.y + a->generic.parent->y, "or" );
+			Menu_DrawString( a->generic.x + a->generic.parent->x + 48 + x, a->generic.y + a->generic.parent->y, Key_KeynumToString (keys[1]) );
+		}
+	}
+}
+
+static void M_FindKeysForCommand (char *command, int *twokeys)
+{
+	int		count;
+	int		j;
+	int		l;
+	char	*b;
+
+	twokeys[0] = twokeys[1] = -1;
+	l = strlen(command);
+	count = 0;
+
+	for (j=0 ; j<256 ; j++)
+	{
+		b = keybindings[j];
+		if (!b)
+			continue;
+		if (!strncmp (b, command, l) )
+		{
+			twokeys[count] = j;
+			count++;
+			if (count == 2)
+				break;
+		}
+	}
 }
 
 static void Keys_MenuDraw (void)
@@ -998,11 +1155,50 @@ static const char *Keys_MenuKey( int key )
 	}
 }
 
-void M_Menu_Keys_f (void)
+static void M_UnbindCommand (char *command)
 {
-	Keys_MenuInit();
-	M_PushMenu( Keys_MenuDraw, Keys_MenuKey );
+	int		j;
+	int		l;
+	char	*b;
+
+	l = strlen(command);
+
+	for (j=0 ; j<256 ; j++)
+	{
+		b = keybindings[j];
+		if (!b)
+			continue;
+		if (!strncmp (b, command, l) )
+			Key_SetBinding (j, "");
+	}
 }
+
+static void KeyBindingFunc( void *self )
+{
+	menuaction_s *a = ( menuaction_s * ) self;
+	int keys[2];
+
+	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys );
+
+	if (keys[1] != -1)
+		M_UnbindCommand( bindnames[a->generic.localdata[0]][0]);
+
+	bind_grab = true;
+
+	Menu_SetStatusBar( &s_keys_menu, "press a key or button for this action" );
+}
+
+
+// Kingpin option items
+static menulist_s	s_options_old_chat_box;
+static int m_popup_state;	/* unused */
+static menulist_s	s_alt_tab_list;
+static menulist_s	s_options_hudtalk_box;
+static menulist_s	s_options_hudguys_box;
+static menulist_s	s_options_props_box;
+static menuslider_s	s_firework_scale;
+static menuslider_s	s_options_decaltime_bar;
+
 
 
 /*
@@ -1012,7 +1208,7 @@ CONTROLS MENU
 
 =======================================================================
 */
-static cvar_t *win_noalttab;
+static cvar_t *win_allowalttab;		// (the menu's own copy; vid_dll.c has a global of the same name)
 extern cvar_t *in_joystick;
 
 static menuframework_s	s_options_menu;
@@ -1020,7 +1216,6 @@ static menuaction_s		s_options_defaults_action;
 static menuaction_s		s_options_customize_options_action;
 static menuslider_s		s_options_sensitivity_slider;
 static menulist_s		s_options_freelook_box;
-static menulist_s		s_options_noalttab_box;
 static menulist_s		s_options_alwaysrun_box;
 static menulist_s		s_options_invertmouse_box;
 static menulist_s		s_options_lookspring_box;
@@ -1032,6 +1227,358 @@ static menulist_s		s_options_cdvolume_box;
 static menulist_s		s_options_quality_list;
 static menulist_s		s_options_compatibility_list;
 static menulist_s		s_options_console_action;
+static menulist_s		s_options_cl_captions_box;		// "captions"
+static menulist_s		s_options_directional_lighting_box;	// "directional lighting"
+
+
+
+
+
+
+
+
+
+
+
+static void NoAltTabFunc( void *unused )
+{ }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void Options_MenuInit( void )
+{
+	extern cvar_t *cl_parental_lock, *cl_physical_memory, *win_allowalttab;
+	int y;
+
+	static const char *cd_music_items[] =
+	{
+		"disabled",
+		"enabled",
+		0
+	};
+	static const char *quality_items[] =
+	{
+		"low", "high", 0
+	};
+
+	static const char *compatibility_items[] =
+	{
+		"max compatibility", "max performance", 0
+	};
+
+	static const char *yesno_names[] =
+	{
+		"no",
+		"yes",
+		0
+	};
+
+	static const char *crosshair_names[] =
+	{
+		"none",
+		"cross",
+		"dot",
+		"angle",
+		0
+	};
+
+	win_allowalttab = Cvar_Get( "win_allowalttab", "0", CVAR_ARCHIVE );
+
+	/*
+	** configure controls menu and menu items
+	*/
+	s_options_menu.x = viddef.width / 2;
+	y = 0;
+	s_options_menu.y = viddef.height / 2 - 58;
+	s_options_menu.nitems = 0;
+	s_options_menu.xoffset = 30;
+	s_options_menu.yoffset = -15;
+
+	s_options_sfxvolume_slider.generic.type	= MTYPE_SLIDER;
+	s_options_sfxvolume_slider.generic.x	= 0;
+	s_options_sfxvolume_slider.generic.y	= 0;
+	s_options_sfxvolume_slider.generic.name	= "effects volume";
+	s_options_sfxvolume_slider.generic.callback	= UpdateVolumeFunc;
+	s_options_sfxvolume_slider.minvalue		= 0;
+	s_options_sfxvolume_slider.maxvalue		= 10;
+	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
+
+	// the CD music item is hidden by the parental lock
+	if ( !cl_parental_lock->value )
+	{
+		y += 10;
+		s_options_cdvolume_box.generic.type	= MTYPE_SPINCONTROL;
+	s_options_cdvolume_box.generic.x		= 0;
+	s_options_cdvolume_box.generic.y		= y;
+	s_options_cdvolume_box.generic.name	= "CD music";
+	s_options_cdvolume_box.generic.callback	= UpdateCDVolumeFunc;
+	s_options_cdvolume_box.itemnames		= cd_music_items;
+	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
+	}
+
+	// the sound quality item needs more than 64 MB of physical memory
+	if ( cl_physical_memory->value > 64 )
+	{
+		y += 10;
+		s_options_quality_list.generic.type	= MTYPE_SPINCONTROL;
+	s_options_quality_list.generic.x		= 0;
+	s_options_quality_list.generic.y		= y;
+	s_options_quality_list.generic.name		= "sound quality";
+	s_options_quality_list.generic.callback = UpdateSoundQualityFunc;
+	s_options_quality_list.itemnames		= quality_items;
+	s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
+	}
+
+	y += 10;
+	s_options_compatibility_list.generic.type	= MTYPE_SPINCONTROL;
+	s_options_compatibility_list.generic.x		= 0;
+	s_options_compatibility_list.generic.y		= y;
+	s_options_compatibility_list.generic.name	= "sound compatibility";
+	s_options_compatibility_list.generic.callback = UpdateSoundQualityFunc;
+	s_options_compatibility_list.itemnames		= compatibility_items;
+	s_options_compatibility_list.curvalue		= Cvar_VariableValue( "s_primary" );
+
+	y += 20;
+	s_options_sensitivity_slider.generic.y		= y;
+	y += 10;
+	s_options_alwaysrun_box.generic.y	= y;
+	y += 10;
+	s_options_invertmouse_box.generic.y	= y;
+	y += 10;
+	s_options_lookspring_box.generic.y	= y;
+	y += 10;
+	s_options_lookstrafe_box.generic.y	= y;
+	y += 10;
+	s_options_freelook_box.generic.y	= y;
+	y += 10;
+	s_options_joystick_box.generic.y	= y;
+	y += 20;
+	s_options_crosshair_box.generic.y	= y;
+	y += 10;
+	s_options_hudtalk_box.generic.y		= y;
+	y += 10;
+
+	s_options_sensitivity_slider.generic.type	= MTYPE_SLIDER;
+	s_options_sensitivity_slider.generic.x		= 0;
+	s_options_sensitivity_slider.generic.name	= "mouse speed";
+	s_options_sensitivity_slider.generic.callback = MouseSpeedFunc;
+	s_options_sensitivity_slider.minvalue		= 2;
+	s_options_sensitivity_slider.maxvalue		= 22;
+
+	s_options_alwaysrun_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_alwaysrun_box.generic.x	= 0;
+	s_options_alwaysrun_box.generic.name	= "always run";
+	s_options_alwaysrun_box.generic.callback = AlwaysRunFunc;
+	s_options_alwaysrun_box.itemnames = yesno_names;
+
+	s_options_invertmouse_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_invertmouse_box.generic.x	= 0;
+	s_options_invertmouse_box.generic.name	= "invert mouse";
+	s_options_invertmouse_box.generic.callback = InvertMouseFunc;
+	s_options_invertmouse_box.itemnames = yesno_names;
+
+	s_options_lookspring_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_lookspring_box.generic.x	= 0;
+	s_options_lookspring_box.generic.name	= "lookspring";
+	s_options_lookspring_box.generic.callback = LookspringFunc;
+	s_options_lookspring_box.itemnames = yesno_names;
+
+	s_options_lookstrafe_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_lookstrafe_box.generic.x	= 0;
+	s_options_lookstrafe_box.generic.name	= "lookstrafe";
+	s_options_lookstrafe_box.generic.callback = LookstrafeFunc;
+	s_options_lookstrafe_box.itemnames = yesno_names;
+
+	s_options_freelook_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_freelook_box.generic.x	= 0;
+	s_options_freelook_box.generic.name	= "free look";
+	s_options_freelook_box.generic.callback = FreeLookFunc;
+	s_options_freelook_box.itemnames = yesno_names;
+
+	s_options_joystick_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_joystick_box.generic.x	= 0;
+	s_options_joystick_box.generic.name	= "use joystick";
+	s_options_joystick_box.generic.callback = JoystickFunc;
+	s_options_joystick_box.itemnames = yesno_names;
+
+	s_options_crosshair_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_crosshair_box.generic.x	= 0;
+	s_options_crosshair_box.generic.name	= "crosshair";
+	s_options_crosshair_box.generic.callback = CrosshairFunc;
+	s_options_crosshair_box.itemnames = crosshair_names;
+
+	s_options_hudtalk_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_hudtalk_box.generic.x	= 0;
+	s_options_hudtalk_box.generic.name	= "talk icons";
+	s_options_hudtalk_box.generic.callback = HudTalkFunc;
+	s_options_hudtalk_box.itemnames = yesno_names;
+
+	s_options_hudguys_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_hudguys_box.generic.x	= 0;
+	s_options_hudguys_box.generic.y		= y;
+	s_options_hudguys_box.generic.name	= "hire icons";
+	y += 10;
+	s_options_cl_captions_box.generic.y	= y;
+	y += 20;
+	s_firework_scale.generic.y	= y;
+	y += 10;
+	s_options_directional_lighting_box.generic.y	= y;
+	y += 10;
+	s_options_old_chat_box.generic.y		= y;
+	y += 10;
+	s_options_hudguys_box.generic.callback = HudGuysFunc;
+	s_options_hudguys_box.itemnames = yesno_names;
+
+	s_options_cl_captions_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_cl_captions_box.generic.x	= 0;
+	s_options_cl_captions_box.generic.name	= "captions";
+	s_options_cl_captions_box.generic.callback = CaptionsFunc;
+	s_options_cl_captions_box.itemnames = yesno_names;
+
+	s_firework_scale.generic.type	= MTYPE_SLIDER;
+	s_firework_scale.generic.x	= 0;
+	s_firework_scale.generic.name	= "fireworks";
+	s_firework_scale.generic.callback = FireworksFunc;
+	s_firework_scale.minvalue		= 0;
+	s_firework_scale.maxvalue		= 3;
+
+	s_options_directional_lighting_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_directional_lighting_box.generic.x	= 0;
+	s_options_directional_lighting_box.generic.name	= "directional lighting";
+	s_options_directional_lighting_box.generic.callback = DirectionalLightingFunc;
+	s_options_directional_lighting_box.itemnames = yesno_names;
+
+	s_options_old_chat_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_old_chat_box.generic.x	= 0;
+	s_options_old_chat_box.generic.name	= "old chat display";
+	s_options_old_chat_box.generic.callback = OldChatFunc;
+	s_options_old_chat_box.itemnames = yesno_names;
+
+	s_options_decaltime_bar.generic.type	= MTYPE_SLIDER;
+	s_options_decaltime_bar.generic.x	= 0;
+	s_options_decaltime_bar.generic.y	= y;
+	s_options_decaltime_bar.generic.name	= "blood time";
+	s_options_decaltime_bar.generic.callback = BloodTimeFunc;
+	s_options_decaltime_bar.minvalue		= 0;
+	s_options_decaltime_bar.maxvalue		= 10;
+	s_options_decaltime_bar.curvalue		= Cvar_VariableValue( "cl_bloodtime" );
+
+	y += 10;
+	s_options_props_box.generic.y		= y;
+	y += 20;
+	s_alt_tab_list.generic.y	= y;
+	y += 20;
+	s_options_customize_options_action.generic.y = y;
+
+	s_options_props_box.generic.type = MTYPE_SPINCONTROL;
+	s_options_props_box.generic.x	= 0;
+	s_options_props_box.generic.name	= "props";
+	s_options_props_box.generic.callback = PropsFunc;
+	s_options_props_box.itemnames = yesno_names;
+
+	s_alt_tab_list.generic.type = MTYPE_SPINCONTROL;
+	s_alt_tab_list.generic.x	= 0;
+	s_alt_tab_list.generic.name	= "allow alt-tab";
+	s_alt_tab_list.generic.callback = AllowAltTabFunc;
+	s_alt_tab_list.itemnames = yesno_names;
+
+	s_options_customize_options_action.generic.type	= MTYPE_ACTION;
+	s_options_customize_options_action.generic.x		= 0;
+	s_options_customize_options_action.generic.name	= "customize controls";
+	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
+
+	s_options_defaults_action.generic.type	= MTYPE_ACTION;
+	s_options_defaults_action.generic.x		= 0;
+	y += 10;
+	s_options_defaults_action.generic.y		= y;
+	s_options_defaults_action.generic.name	= "reset defaults";
+	s_options_defaults_action.generic.callback = ControlsResetDefaultsFunc;
+
+	// the console is only offered with developer set
+	if ( developer->value )
+	{
+		y += 10;
+
+	s_options_console_action.generic.type	= MTYPE_ACTION;
+	s_options_console_action.generic.x		= 0;
+	s_options_console_action.generic.y		= y;
+	s_options_console_action.generic.name	= "go to console";
+	s_options_console_action.generic.callback = ConsoleFunc;
+	}
+
+	ControlsSetMenuItemValues();
+
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sfxvolume_slider );
+	if ( !cl_parental_lock->value )
+		Menu_AddItem( &s_options_menu, ( void * ) &s_options_cdvolume_box );
+	if ( cl_physical_memory->value > 64 )
+		Menu_AddItem( &s_options_menu, ( void * ) &s_options_quality_list );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_compatibility_list );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sensitivity_slider );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_alwaysrun_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_invertmouse_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookspring_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookstrafe_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_freelook_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_joystick_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_crosshair_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_hudtalk_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_hudguys_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_cl_captions_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_firework_scale );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_directional_lighting_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_old_chat_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_decaltime_bar );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_props_box );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_alt_tab_list );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_customize_options_action );
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_defaults_action );
+	if ( developer->value )
+		Menu_AddItem( &s_options_menu, ( void * ) &s_options_console_action );
+
+	Menu_Center( &s_options_menu );
+}
+
+/* the "captions" option callback */
+void CaptionsFunc( void )
+{
+	Cvar_SetValue( "cl_captions", s_options_cl_captions_box.curvalue );
+}
+
+/* the "blood time" slider callback */
+void BloodTimeFunc( void )
+{
+	Cvar_SetValue( "cl_bloodtime", s_options_decaltime_bar.curvalue );
+}
+
+/* the "directional lighting" option callback */
+void DirectionalLightingFunc( void )
+{
+	Cvar_SetValue( "r_directional_lighting", s_options_directional_lighting_box.curvalue );
+}
+
+void OldChatFunc( void )
+{
+	Cvar_SetValue( "cl_oldchat", s_options_old_chat_box.curvalue );
+}
+
+/* the "fireworks" option callback; reads its menu item's curvalue. */
+void FireworksFunc( void )
+{
+	Cvar_SetValue( "cl_fireworks", s_firework_scale.curvalue );
+}
 
 static void CrosshairFunc( void *unused )
 {
@@ -1063,24 +1610,44 @@ static void MouseSpeedFunc( void *unused )
 	Cvar_SetValue( "sensitivity", s_options_sensitivity_slider.curvalue / 2.0F );
 }
 
-static void NoAltTabFunc( void *unused )
+void AllowAltTabFunc( void )
 {
-	Cvar_SetValue( "win_noalttab", s_options_noalttab_box.curvalue );
+	Cvar_SetValue( "win_allowalttab", s_alt_tab_list.curvalue );
 }
 
-static float ClampCvar( float min, float max, float value )
+void HudTalkFunc( void )
 {
-	if ( value < min ) return min;
-	if ( value > max ) return max;
-	return value;
+	Cvar_SetValue( "hudtalk", s_options_hudtalk_box.curvalue );
+}
+
+void HudGuysFunc( void )
+{
+	Cvar_SetValue( "hudguys", s_options_hudguys_box.curvalue );
+}
+
+void PropsFunc( void )
+{
+	Cvar_SetValue( "props", s_options_props_box.curvalue );
+	if ( s_options_props_box.curvalue )
+		Cbuf_AddText( "cmd hideprops\n" );
+	else
+		Cbuf_AddText( "cmd showprops\n" );
 }
 
 static void ControlsSetMenuItemValues( void )
 {
+	extern cvar_t *cl_physical_memory, *cl_bloodtime, *cl_captions, *cl_oldchat, *hudtalk, *hudguys, *props;
+	extern cvar_t *directional_lighting, *win_allowalttab;
+
 	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
 	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
-	s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
+	if ( cl_physical_memory->value > 64 )
+		s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
 	s_options_sensitivity_slider.curvalue	= ( sensitivity->value ) * 2;
+
+	s_firework_scale.curvalue = Cvar_VariableValue( "cl_fireworks" );
+	if ( s_firework_scale.curvalue > 3 )
+		s_firework_scale.curvalue = 3;
 
 	Cvar_SetValue( "cl_run", ClampCvar( 0, 1, cl_run->value ) );
 	s_options_alwaysrun_box.curvalue		= cl_run->value;
@@ -1099,10 +1666,37 @@ static void ControlsSetMenuItemValues( void )
 	Cvar_SetValue( "crosshair", ClampCvar( 0, 3, crosshair->value ) );
 	s_options_crosshair_box.curvalue		= crosshair->value;
 
+	Cvar_SetValue( "hudtalk", ClampCvar( 0, 1, hudtalk->value ) );
+	s_options_hudtalk_box.curvalue = hudtalk->value;
+
+	Cvar_SetValue( "hudguys", ClampCvar( 0, 1, hudguys->value ) );
+	s_options_hudguys_box.curvalue = hudguys->value;
+
+	Cvar_SetValue( "props", ClampCvar( 0, 1, props->value ) );
+	s_options_props_box.curvalue = props->value;
+
+	Cvar_SetValue( "r_directional_lighting", ClampCvar( 0, 1, directional_lighting->value ) );
+	s_options_directional_lighting_box.curvalue = directional_lighting->value;
+
+	Cvar_SetValue( "cl_oldchat", ClampCvar( 0, 1, cl_oldchat->value ) );
+	s_options_old_chat_box.curvalue = cl_oldchat->value;
+
+	s_options_decaltime_bar.curvalue = cl_bloodtime->value;
+
+	Cvar_SetValue( "cl_captions", ClampCvar( 0, 1, cl_captions->value ) );
+	s_options_cl_captions_box.curvalue = cl_captions->value;
+
 	Cvar_SetValue( "in_joystick", ClampCvar( 0, 1, in_joystick->value ) );
 	s_options_joystick_box.curvalue		= in_joystick->value;
 
-	s_options_noalttab_box.curvalue			= win_noalttab->value;
+	s_alt_tab_list.curvalue = win_allowalttab->value;
+}
+
+static float ClampCvar( float min, float max, float value )
+{
+	if ( value < min ) return min;
+	if ( value > max ) return max;
+	return value;
 }
 
 static void ControlsResetDefaultsFunc( void *unused )
@@ -1115,29 +1709,23 @@ static void ControlsResetDefaultsFunc( void *unused )
 
 static void InvertMouseFunc( void *unused )
 {
-	if ( s_options_invertmouse_box.curvalue == 0 )
-	{
-		Cvar_SetValue( "m_pitch", fabs( m_pitch->value ) );
-	}
-	else
-	{
-		Cvar_SetValue( "m_pitch", -fabs( m_pitch->value ) );
-	}
+	Cvar_SetValue( "m_pitch", -m_pitch->value );
 }
 
+/* LookspringFunc / LookstrafeFunc: Kingpin stores the cvar's own truth value (nonzero -> 1), not the list's curvalue */
 static void LookspringFunc( void *unused )
 {
-	Cvar_SetValue( "lookspring", s_options_lookspring_box.curvalue );
+	Cvar_SetValue( "lookspring", lookspring->value == 0 );
 }
 
 static void LookstrafeFunc( void *unused )
 {
-	Cvar_SetValue( "lookstrafe", s_options_lookstrafe_box.curvalue );
+	Cvar_SetValue( "lookstrafe", lookstrafe->value == 0 );
 }
 
 static void UpdateVolumeFunc( void *unused )
 {
-	Cvar_SetValue( "s_volume", s_options_sfxvolume_slider.curvalue / 10 );
+	Cvar_SetValue( "s_volume", s_options_sfxvolume_slider.curvalue * 0.1f );
 }
 
 static void UpdateCDVolumeFunc( void *unused )
@@ -1180,192 +1768,14 @@ static void UpdateSoundQualityFunc( void *unused )
 	
 	Cvar_SetValue( "s_primary", s_options_compatibility_list.curvalue );
 
-	M_DrawTextBox( 8, 120 - 48, 36, 3 );
-	M_Print( 16 + 16, 120 - 48 + 8,  "Restarting the sound system. This" );
-	M_Print( 16 + 16, 120 - 48 + 16, "could take up to a minute, so" );
-	M_Print( 16 + 16, 120 - 48 + 24, "please be patient." );
+	M_Print( 180, 192,  "Restarting the sound system. This" );
+	M_Print( 180, 200, "could take up to a minute, so" );
+	M_Print( 180, 208, "please be patient." );
 
 	// the text box won't show up unless we do a buffer swap
 	re.EndFrame();
 
 	CL_Snd_Restart_f();
-}
-
-void Options_MenuInit( void )
-{
-	static const char *cd_music_items[] =
-	{
-		"disabled",
-		"enabled",
-		0
-	};
-	static const char *quality_items[] =
-	{
-		"low", "high", 0
-	};
-
-	static const char *compatibility_items[] =
-	{
-		"max compatibility", "max performance", 0
-	};
-
-	static const char *yesno_names[] =
-	{
-		"no",
-		"yes",
-		0
-	};
-
-	static const char *crosshair_names[] =
-	{
-		"none",
-		"cross",
-		"dot",
-		"angle",
-		0
-	};
-
-	win_noalttab = Cvar_Get( "win_noalttab", "0", CVAR_ARCHIVE );
-
-	/*
-	** configure controls menu and menu items
-	*/
-	s_options_menu.x = viddef.width / 2;
-	s_options_menu.y = viddef.height / 2 - 58;
-	s_options_menu.nitems = 0;
-
-	s_options_sfxvolume_slider.generic.type	= MTYPE_SLIDER;
-	s_options_sfxvolume_slider.generic.x	= 0;
-	s_options_sfxvolume_slider.generic.y	= 0;
-	s_options_sfxvolume_slider.generic.name	= "effects volume";
-	s_options_sfxvolume_slider.generic.callback	= UpdateVolumeFunc;
-	s_options_sfxvolume_slider.minvalue		= 0;
-	s_options_sfxvolume_slider.maxvalue		= 10;
-	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
-
-	s_options_cdvolume_box.generic.type	= MTYPE_SPINCONTROL;
-	s_options_cdvolume_box.generic.x		= 0;
-	s_options_cdvolume_box.generic.y		= 10;
-	s_options_cdvolume_box.generic.name	= "CD music";
-	s_options_cdvolume_box.generic.callback	= UpdateCDVolumeFunc;
-	s_options_cdvolume_box.itemnames		= cd_music_items;
-	s_options_cdvolume_box.curvalue 		= !Cvar_VariableValue("cd_nocd");
-
-	s_options_quality_list.generic.type	= MTYPE_SPINCONTROL;
-	s_options_quality_list.generic.x		= 0;
-	s_options_quality_list.generic.y		= 20;;
-	s_options_quality_list.generic.name		= "sound quality";
-	s_options_quality_list.generic.callback = UpdateSoundQualityFunc;
-	s_options_quality_list.itemnames		= quality_items;
-	s_options_quality_list.curvalue			= !Cvar_VariableValue( "s_loadas8bit" );
-
-	s_options_compatibility_list.generic.type	= MTYPE_SPINCONTROL;
-	s_options_compatibility_list.generic.x		= 0;
-	s_options_compatibility_list.generic.y		= 30;
-	s_options_compatibility_list.generic.name	= "sound compatibility";
-	s_options_compatibility_list.generic.callback = UpdateSoundQualityFunc;
-	s_options_compatibility_list.itemnames		= compatibility_items;
-	s_options_compatibility_list.curvalue		= Cvar_VariableValue( "s_primary" );
-
-	s_options_sensitivity_slider.generic.type	= MTYPE_SLIDER;
-	s_options_sensitivity_slider.generic.x		= 0;
-	s_options_sensitivity_slider.generic.y		= 50;
-	s_options_sensitivity_slider.generic.name	= "mouse speed";
-	s_options_sensitivity_slider.generic.callback = MouseSpeedFunc;
-	s_options_sensitivity_slider.minvalue		= 2;
-	s_options_sensitivity_slider.maxvalue		= 22;
-
-	s_options_alwaysrun_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_alwaysrun_box.generic.x	= 0;
-	s_options_alwaysrun_box.generic.y	= 60;
-	s_options_alwaysrun_box.generic.name	= "always run";
-	s_options_alwaysrun_box.generic.callback = AlwaysRunFunc;
-	s_options_alwaysrun_box.itemnames = yesno_names;
-
-	s_options_invertmouse_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_invertmouse_box.generic.x	= 0;
-	s_options_invertmouse_box.generic.y	= 70;
-	s_options_invertmouse_box.generic.name	= "invert mouse";
-	s_options_invertmouse_box.generic.callback = InvertMouseFunc;
-	s_options_invertmouse_box.itemnames = yesno_names;
-
-	s_options_lookspring_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_lookspring_box.generic.x	= 0;
-	s_options_lookspring_box.generic.y	= 80;
-	s_options_lookspring_box.generic.name	= "lookspring";
-	s_options_lookspring_box.generic.callback = LookspringFunc;
-	s_options_lookspring_box.itemnames = yesno_names;
-
-	s_options_lookstrafe_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_lookstrafe_box.generic.x	= 0;
-	s_options_lookstrafe_box.generic.y	= 90;
-	s_options_lookstrafe_box.generic.name	= "lookstrafe";
-	s_options_lookstrafe_box.generic.callback = LookstrafeFunc;
-	s_options_lookstrafe_box.itemnames = yesno_names;
-
-	s_options_freelook_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_freelook_box.generic.x	= 0;
-	s_options_freelook_box.generic.y	= 100;
-	s_options_freelook_box.generic.name	= "free look";
-	s_options_freelook_box.generic.callback = FreeLookFunc;
-	s_options_freelook_box.itemnames = yesno_names;
-
-	s_options_crosshair_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_crosshair_box.generic.x	= 0;
-	s_options_crosshair_box.generic.y	= 110;
-	s_options_crosshair_box.generic.name	= "crosshair";
-	s_options_crosshair_box.generic.callback = CrosshairFunc;
-	s_options_crosshair_box.itemnames = crosshair_names;
-/*
-	s_options_noalttab_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_noalttab_box.generic.x	= 0;
-	s_options_noalttab_box.generic.y	= 110;
-	s_options_noalttab_box.generic.name	= "disable alt-tab";
-	s_options_noalttab_box.generic.callback = NoAltTabFunc;
-	s_options_noalttab_box.itemnames = yesno_names;
-*/
-	s_options_joystick_box.generic.type = MTYPE_SPINCONTROL;
-	s_options_joystick_box.generic.x	= 0;
-	s_options_joystick_box.generic.y	= 120;
-	s_options_joystick_box.generic.name	= "use joystick";
-	s_options_joystick_box.generic.callback = JoystickFunc;
-	s_options_joystick_box.itemnames = yesno_names;
-
-	s_options_customize_options_action.generic.type	= MTYPE_ACTION;
-	s_options_customize_options_action.generic.x		= 0;
-	s_options_customize_options_action.generic.y		= 140;
-	s_options_customize_options_action.generic.name	= "customize controls";
-	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
-
-	s_options_defaults_action.generic.type	= MTYPE_ACTION;
-	s_options_defaults_action.generic.x		= 0;
-	s_options_defaults_action.generic.y		= 150;
-	s_options_defaults_action.generic.name	= "reset defaults";
-	s_options_defaults_action.generic.callback = ControlsResetDefaultsFunc;
-
-	s_options_console_action.generic.type	= MTYPE_ACTION;
-	s_options_console_action.generic.x		= 0;
-	s_options_console_action.generic.y		= 160;
-	s_options_console_action.generic.name	= "go to console";
-	s_options_console_action.generic.callback = ConsoleFunc;
-
-	ControlsSetMenuItemValues();
-
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sfxvolume_slider );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_cdvolume_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_quality_list );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_compatibility_list );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_sensitivity_slider );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_alwaysrun_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_invertmouse_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookspring_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_lookstrafe_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_freelook_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_crosshair_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_joystick_box );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_customize_options_action );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_defaults_action );
-	Menu_AddItem( &s_options_menu, ( void * ) &s_options_console_action );
 }
 
 void Options_MenuDraw (void)
@@ -1377,6 +1787,8 @@ void Options_MenuDraw (void)
 
 const char *Options_MenuKey( int key )
 {
+	if ( key == K_ESCAPE )
+		CL_WriteConfiguration();
 	return Default_MenuKey( &s_options_menu, key );
 }
 
@@ -1413,284 +1825,186 @@ static char *creditsIndex[256];
 static char *creditsBuffer;
 static const char *idcredits[] =
 {
-	"+QUAKE II BY ID SOFTWARE",
+	"+KINGPIN",
+	"+LIFE OF CRIME",
 	"",
-	"+PROGRAMMING",
-	"John Carmack",
-	"John Cash",
-	"Brian Hook",
-	"",
-	"+ART",
-	"Adrian Carmack",
-	"Kevin Cloud",
-	"Paul Steed",
-	"",
-	"+LEVEL DESIGN",
-	"Tim Willits",
-	"American McGee",
-	"Christian Antkow",
-	"Paul Jaquays",
-	"Brandon James",
-	"",
-	"+BIZ",
-	"Todd Hollenshead",
-	"Barrett (Bear) Alexander",
-	"Donna Jackson",
-	"",
-	"",
-	"+SPECIAL THANKS",
-	"Ben Donges for beta testing",
-	"",
-	"",
-	"",
-	"",
-	"",
-	"",
-	"+ADDITIONAL SUPPORT",
-	"",
-	"+LINUX PORT AND CTF",
-	"Dave \"Zoid\" Kirsch",
-	"",
-	"+CINEMATIC SEQUENCES",
-	"Ending Cinematic by Blur Studio - ",
-	"Venice, CA",
-	"",
-	"Environment models for Introduction",
-	"Cinematic by Karl Dolgener",
-	"",
-	"Assistance with environment design",
-	"by Cliff Iwai",
-	"",
-	"+SOUND EFFECTS AND MUSIC",
-	"Sound Design by Soundelux Media Labs.",
-	"Music Composed and Produced by",
-	"Soundelux Media Labs.  Special thanks",
-	"to Bill Brown, Tom Ozanich, Brian",
-	"Celano, Jeff Eisner, and The Soundelux",
-	"Players.",
-	"",
-	"\"Level Music\" by Sonic Mayhem",
-	"www.sonicmayhem.com",
-	"",
-	"\"Quake II Theme Song\"",
-	"(C) 1997 Rob Zombie. All Rights",
-	"Reserved.",
-	"",
-	"Track 10 (\"Climb\") by Jer Sypult",
-	"",
-	"Voice of computers by",
-	"Carly Staehlin-Taylor",
-	"",
-	"+THANKS TO ACTIVISION",
-	"+IN PARTICULAR:",
-	"",
-	"John Tam",
-	"Steve Rosenthal",
-	"Marty Stratton",
-	"Henk Hartong",
-	"",
-	"Quake II(tm) (C)1997 Id Software, Inc.",
-	"All Rights Reserved.  Distributed by",
-	"Activision, Inc. under license.",
-	"Quake II(tm), the Id Software name,",
-	"the \"Q II\"(tm) logo and id(tm)",
-	"logo are trademarks of Id Software,",
-	"Inc. Activision(R) is a registered",
-	"trademark of Activision, Inc. All",
-	"other trademarks and trade names are",
-	"properties of their respective owners.",
-	0
-};
-
-static const char *xatcredits[] =
-{
-	"+QUAKE II MISSION PACK: THE RECKONING",
 	"+BY",
+	"",
 	"+XATRIX ENTERTAINMENT, INC.",
 	"",
-	"+DESIGN AND DIRECTION",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+ORIGINAL CONCEPT, DESIGN AND DIRECTION",
 	"Drew Markham",
 	"",
-	"+PRODUCED BY",
-	"Greg Goodrich",
 	"",
-	"+PROGRAMMING",
+	"+LEAD PROGRAMMER",
 	"Rafael Paiz",
 	"",
-	"+LEVEL DESIGN / ADDITIONAL GAME DESIGN",
-	"Alex Mayberry",
 	"",
-	"+LEVEL DESIGN",
-	"Mal Blackwell",
-	"Dan Koppel",
+	"+CG SUPERVISOR AND ANIMATION DIRECTION",
+	"Barry Dempsey",
+	"",
 	"",
 	"+ART DIRECTION",
 	"Michael \"Maxx\" Kaufman",
 	"",
-	"+COMPUTER GRAPHICS SUPERVISOR AND",
-	"+CHARACTER ANIMATION DIRECTION",
-	"Barry Dempsey",
+	"",
+	"+TECHNICAL LEAD AND SENIOR LEVEL DESIGN",
+	"Dan Koppel",
+	"",
+	"",
+	"+SENIOR LEVEL DESIGN",
+	"Mal Blackwell",
+	"",
+	"",
+	"+A.I. AND EFFECTS PROGRAMMING",
+	"Ryan Feltrin",
+	"",
+	"",
+	"+CHARACTER ART AND DESIGN",
+	"Corky Lehmkuhl",
+	"",
 	"",
 	"+SENIOR ANIMATOR AND MODELER",
 	"Jason Hoover",
 	"",
-	"+CHARACTER ANIMATION AND",
-	"+MOTION CAPTURE SPECIALIST",
-	"Amit Doron",
 	"",
-	"+ART",
+	"+SENIOR GAME PROGRAMMER",
+	"Joseph Aurili",
+	"",
+	"",
+	"+ARTISTS",
 	"Claire Praderie-Markham",
 	"Viktor Antonov",
-	"Corky Lehmkuhl",
 	"",
-	"+INTRODUCTION ANIMATION",
-	"Dominique Drozdz",
-	"",
-	"+ADDITIONAL LEVEL DESIGN",
-	"Aaron Barber",
-	"Rhett Baldwin",
-	"",
-	"+3D CHARACTER ANIMATION TOOLS",
-	"Gerry Tyra, SA Technology",
-	"",
-	"+ADDITIONAL EDITOR TOOL PROGRAMMING",
-	"Robert Duffy",
-	"",
-	"+ADDITIONAL PROGRAMMING",
-	"Ryan Feltrin",
-	"",
-	"+PRODUCTION COORDINATOR",
-	"Victoria Sylvester",
-	"",
-	"+SOUND DESIGN",
-	"Gary Bradfield",
-	"",
-	"+MUSIC BY",
-	"Sonic Mayhem",
-	"",
-	"",
-	"",
-	"+SPECIAL THANKS",
-	"+TO",
-	"+OUR FRIENDS AT ID SOFTWARE",
-	"",
-	"John Carmack",
-	"John Cash",
-	"Brian Hook",
-	"Adrian Carmack",
-	"Kevin Cloud",
-	"Paul Steed",
-	"Tim Willits",
-	"Christian Antkow",
-	"Paul Jaquays",
-	"Brandon James",
-	"Todd Hollenshead",
-	"Barrett (Bear) Alexander",
-	"Dave \"Zoid\" Kirsch",
-	"Donna Jackson",
-	"",
-	"",
-	"",
-	"+THANKS TO ACTIVISION",
-	"+IN PARTICULAR:",
-	"",
-	"Marty Stratton",
-	"Henk \"The Original Ripper\" Hartong",
-	"Kevin Kraff",
-	"Jamey Gottlieb",
-	"Chris Hepburn",
-	"",
-	"+AND THE GAME TESTERS",
-	"",
-	"Tim Vanlaw",
-	"Doug Jacobs",
-	"Steven Rosenthal",
-	"David Baker",
-	"Chris Campbell",
-	"Aaron Casillas",
-	"Steve Elwell",
-	"Derek Johnstone",
-	"Igor Krinitskiy",
-	"Samantha Lee",
-	"Michael Spann",
-	"Chris Toft",
-	"Juan Valdes",
-	"",
-	"+THANKS TO INTERGRAPH COMPUTER SYTEMS",
-	"+IN PARTICULAR:",
-	"",
-	"Michael T. Nicolaou",
-	"",
-	"",
-	"Quake II Mission Pack: The Reckoning",
-	"(tm) (C)1998 Id Software, Inc. All",
-	"Rights Reserved. Developed by Xatrix",
-	"Entertainment, Inc. for Id Software,",
-	"Inc. Distributed by Activision Inc.",
-	"under license. Quake(R) is a",
-	"registered trademark of Id Software,",
-	"Inc. Quake II Mission Pack: The",
-	"Reckoning(tm), Quake II(tm), the Id",
-	"Software name, the \"Q II\"(tm) logo",
-	"and id(tm) logo are trademarks of Id",
-	"Software, Inc. Activision(R) is a",
-	"registered trademark of Activision,",
-	"Inc. Xatrix(R) is a registered",
-	"trademark of Xatrix Entertainment,",
-	"Inc. All other trademarks and trade",
-	"names are properties of their",
-	"respective owners.",
-	0
-};
-
-static const char *roguecredits[] =
-{
-	"+QUAKE II MISSION PACK 2: GROUND ZERO",
-	"+BY",
-	"+ROGUE ENTERTAINMENT, INC.",
-	"",
-	"+PRODUCED BY",
-	"Jim Molinets",
-	"",
-	"+PROGRAMMING",
-	"Peter Mack",
-	"Patrick Magruder",
 	"",
 	"+LEVEL DESIGN",
-	"Jim Molinets",
-	"Cameron Lamprecht",
-	"Berenger Fish",
-	"Robert Selitto",
-	"Steve Tietze",
-	"Steve Thoms",
+	"Aaron Barber",
+	"Richard Farrelly",
+	"Alex Mayberry",
 	"",
-	"+ART DIRECTION",
-	"Rich Fleider",
 	"",
-	"+ART",
-	"Rich Fleider",
-	"Steve Maines",
-	"Won Choi",
+	"+LEAD CHARACTER ANIMATOR",
+	"+AND MOTION CAPTURE",
+	"Amit Doron",
 	"",
-	"+ANIMATION SEQUENCES",
-	"Creat Studios",
-	"Steve Maines",
 	"",
-	"+ADDITIONAL LEVEL DESIGN",
-	"Rich Fleider",
-	"Steve Maines",
-	"Peter Mack",
+	"+ANIMATOR",
+	"Dominique Drozdz",
 	"",
-	"+SOUND",
-	"James Grunke",
 	"",
-	"+GROUND ZERO THEME",
-	"+AND",
-	"+MUSIC BY",
-	"Sonic Mayhem",
+	"+GAME PROGRAMMING AND AUDIO ENGINEERING",
+	"Sherman Archibald",
 	"",
-	"+VWEP MODELS",
-	"Brent \"Hentai\" Dill",
+	"",
+	"+ADDITIONAL TOOLS PROGRAMMING",
+	"Robert Duffy",
+	"Tim Wright",
+	"Alexander Malmberg",
+	"",
+	"",
+	"+3D CHARACTER ANIMATION TOOLS PROGRAMMING",
+	"Gerry Tyra, SA Technology",
+	"Mark Rubin",
+	"",
+	"",
+	"+SOUND DESIGN AND FOLEY ARTIST",
+	"Gary Bradfield",
+	"",
+	"",
+	"+PRODUCTION COORDINATOR",
+	"Vicki Sylvester",
+	"",
+	"",
+	"+PRODUCTION ASSISTANT",
+	"Joey Geiger",
+	"",
+	"",
+	"+NETWORK ADMINISTRATION",
+	"+AND ADDITIONAL DIALOG",
+	"Steve Goldberg",
+	"",
+	"",
+	"+ADMINISTRATION",
+	"Max Yoshikawa",
+	"Minnie Mayberry",
+	"",
+	"",
+	"+ADDITIONAL BAG MAN MAPS",
+	"Brandon Fish",
+	"Dave \"KungFu\" Ward",
+	"",
+	"",
+	"+GAME TESTERS",
+	"Dan \"The Humongous\" Levin",
+	"Edward \"Agent Smith\" Kang",
+	"Chris Bokitch",
+	"Mike Weber",
+	"Steve Rosenthal",
+	"",
+	"",
+	"+PRODUCTION BABIES",
+	"Mark Benjamin Paiz",
+	"Jake Harrison Kaufman",
+	"Pauline Marie Markham",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+MUSIC WRITTEN AND PERFORMED",
+	"+BY",
+	"+CYPRESS HILL",
+	"B-Real",
+	"DJ Muggs",
+	"Sen Dog",
+	"Bobo",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+EXECUTIVE PRODUCERS",
+	"Drew Markham",
+	"Greg Goodrich",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+CHARACTER VOICES WRITTEN AND PERFORMED",
+	"+BY",
+	"Drew Markham",
+	"",
+	"",
+	"+FEMALE VOICES",
+	"Tasia Valenza",
+	"Zeena Wild",
+	"",
+	"",
+	"+ADDITIONAL VOICES",
+	"B-Real",
+	"DJ Muggs",
+	"Sen Dog",
+	"Bobo",
+	"",
+	"",
+	"+MOTION CAPTURE ACTOR AND STUNTMAN",
+	"Brian Simpson",
+	"",
+	"",
+	"+MOTION CAPTURE ACTRESS",
+	"Shawn Wolfe",
+	"",
+	"",
+	"",
 	"",
 	"",
 	"",
@@ -1700,60 +2014,270 @@ static const char *roguecredits[] =
 	"",
 	"John Carmack",
 	"John Cash",
-	"Brian Hook",
 	"Adrian Carmack",
 	"Kevin Cloud",
+	"Kenneth Scott",
 	"Paul Steed",
+	"Graeme Devine",
 	"Tim Willits",
 	"Christian Antkow",
 	"Paul Jaquays",
 	"Brandon James",
 	"Todd Hollenshead",
-	"Barrett (Bear) Alexander",
-	"Katherine Anna Kang",
-	"Donna Jackson",
-	"Dave \"Zoid\" Kirsch",
+	"Anna Kang",
+	"Miss Donna Jackson",
 	"",
 	"",
 	"",
-	"+THANKS TO ACTIVISION",
-	"+IN PARTICULAR:",
+	"",
+	"",
+	"",
+	"+SPECIAL THANKS",
+	"+TO",
+	"+INTERPLAY PRODUCTIONS",
+	"",
+	"",
+	"+INTERPLAY KINGPIN",
+	"Brian Fargo",
+	"",
+	"",
+	"+VICE PRESIDENT OF MARKETING",
+	"Cal Morrell",
+	"",
+	"",
+	"+MARKETING MANAGER",
+	"Alison Quirion",
+	"",
+	"",
+	"+PUBLIC RELATIONS",
+	"Erin Courtney",
+	"Lisa Fleury",
+	"",
+	"",
+	"+CONSIGLIERE",
+	"Phil Terzian",
+	"",
+	"",
+	"+INTERNATIONAL AFFAIRS",
+	"Aileen McKeagney",
+	"Richard Barker",
+	"Sue Ganz-Schmitt",
+	"Kellee McKeever",
+	"",
+	"",
+	"+INTERPLAY PRODUCER",
+	"Alan Barasch",
+	"",
+	"",
+	"+ADDITIONAL PROGRAMMING",
+	"Darren Monahan",
+	"",
+	"",
+	"+VIDEO COMPRESSION",
+	"Bill Stoudt",
+	"",
+	"",
+	"+DIRECTOR OF QUALITY ASSURANCE",
+	"Jeremy Barnes",
+	"",
+	"",
+	"+QUALITY ASSURANCE MANAGERS",
+	"Greg Baumeister",
+	"Mike Motoda",
+	"",
+	"",
+	"+PROJECT SUPERVISOR",
+	"Jeremy Ray",
+	"",
+	"",
+	"+COMPATIBILITY TECHNICIANS",
+	"Josh Walters",
+	"Derek Gibbs",
+	"John Parker",
+	"Dave Parkyn",
+	"",
+	"",
+	"+IS TECHNICIANS",
+	"Bill Delk",
+	"Tom Quast",
+	"",
+	"",
+	"+QUALITY ASSURANCE TESTERS",
+	"Dany Martinez",
+	"Ismael Quijano",
+	"Richard Avalos",
+	"Ed Hyland",
+	"Henry Lee",
+	"Rob Lark",
+	"Shanna Takayama",
+	"Kevin Osburn",
+	"Jay Nielson",
+	"Sean Johnson",
+	"Rob Giampa",
+	"Mark Holtzclaw",
+	"Monica Vallejo",
+	"Stephen Hearst",
+	"Erik Hernandez",
+	"Harold Kim",
+	"Cory Nelson",
+	"Don Pierce",
+	"Gabriel Dibble",
+	"Jason Holmes",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+SPECIAL THANKS",
+	"+TO",
+	"+ACTIVISION",
 	"",
 	"Marty Stratton",
-	"Henk Hartong",
+	"Marc Bennett",
+	"Steve Stringer",
+	"Sean Dunn",
 	"Mitch Lasky",
-	"Steve Rosenthal",
-	"Steve Elwell",
-	"",
-	"+AND THE GAME TESTERS",
-	"",
-	"The Ranger Clan",
-	"Dave \"Zoid\" Kirsch",
-	"Nihilistic Software",
-	"Robert Duffy",
-	"",
-	"And Countless Others",
+	"Brian Kelly",
 	"",
 	"",
+	"+ACTIVISION QUALITY ASSURANCE",
+	"Daniel Whittier",
+	"Jeff Nachbaur",
+	"Glenn Ige",
+	"Michael Spann",
+	"Gary Bolduc",
+	"Eric Baudoin",
+	"Mark Robertshaw",
+	"Tim Vanlaw",
+	"Jason Wong",
+	"Neil Barizo",
 	"",
-	"Quake II Mission Pack 2: Ground Zero",
-	"(tm) (C)1998 Id Software, Inc. All",
-	"Rights Reserved. Developed by Rogue",
-	"Entertainment, Inc. for Id Software,",
-	"Inc. Distributed by Activision Inc.",
-	"under license. Quake(R) is a",
-	"registered trademark of Id Software,",
-	"Inc. Quake II Mission Pack 2: Ground",
-	"Zero(tm), Quake II(tm), the Id",
-	"Software name, the \"Q II\"(tm) logo",
-	"and id(tm) logo are trademarks of Id",
-	"Software, Inc. Activision(R) is a",
-	"registered trademark of Activision,",
-	"Inc. Rogue(R) is a registered",
-	"trademark of Rogue Entertainment,",
-	"Inc. All other trademarks and trade",
-	"names are properties of their",
-	"respective owners.",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+THE PRODUCERS WISH TO THANK FOR",
+	"+ALL THEIR HELP AND SUPPORT",
+	"",
+	"Don Maggi",
+	"Wes Stevens",
+	"Tricia Eherman",
+	"Jermaine Rogers",
+	"Paul Vais",
+	"Henk \"The Original Ripper\" Hartong",
+	"Bill \"Weez\" Dugan",
+	"Mary Jane",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+\"16 MEN TIL THERE'S NO MEN LEFT\"",
+	"Written by: Louis Freese/ Lawrence Muggerud",
+	"",
+	"(C)1998 BMG SONGS, INC. (ASCAP)/",
+	"HITS FROM DA BONG MUSIC (ASCAP)/",
+	"SOUL ASSASSINS MUSIC/",
+	"MCA MUSIC PUBLISHING.",
+	"All Rights On Behalf Of Hits From Da Bong Music.",
+	"Administered By BMG Songs, Inc.",
+	"",
+	"Performed by Cypress Hill",
+	"Courtesy of Ruffhouse/Columbia Records",
+	"by arrangement with Sony Music New Media Licensing",
+	"",
+	"",
+	"",
+	"",
+	"+\"LIGHTNING STRIKES\"",
+	"Written by: Louis Freese/ Senen Reyes/",
+	"Lawrence Muggerud",
+	"",
+	"(C)1998 BMG SONGS, INC.(ASCAP)/",
+	"HITS FROM DA BONG MUSIC (ASCAP)/",
+	"PHREAKAS ADA PHUNK MUSIC (ASCAP)/",
+	"SOUL ASSASSINS MUSIC/",
+	"MCA MUSIC PUBLISHING.",
+	"All Rights On Behalf Of Hits From Da Bong Music",
+	"And Phreakas Ada Phunk Music.",
+	"Administered By BMG Songs, Inc.",
+	"",
+	"Performed by Cypress Hill",
+	"Courtesy of Ruffhouse/Columbia Records",
+	"by arrangement with Sony Music New Media Licensing",
+	"",
+	"",
+	"",
+	"",
+	"+\"CHECKMATE\"",
+	"Written by: Louis Freese/ Senen Reyes/",
+	"Lawrence Muggerud",
+	"",
+	"(C)1998 BMG SONGS, INC.(ASCAP)/",
+	"HITS FROM DA BONG MUSIC (ASCAP)/",
+	"PHREAKAS ADA PHUNK MUSIC (ASCAP)/",
+	"SOUL ASSASSINS MUSIC/",
+	"MCA MUSIC PUBLISHING.",
+	"All Rights On Behalf Of Hits From Da Bong Music",
+	"And Phreakas Ada Phunk Music.",
+	"Administered By BMG Songs, Inc.",
+	"",
+	"Performed by Cypress Hill",
+	"Courtesy of Ruffhouse/Columbia Records",
+	"by arrangement with Sony Music New Media Licensing",
+	"",
+	"",
+	"",
+	"",
+	"For more information contact us at",
+	"",
+	"+WWW.CYPRESSONLINE.COM",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"The characters and incidents portrayed and",
+	"the names herein are fictitious, and any",
+	"similarity to the name, character or history",
+	"of any person living or dead is entirely",
+	"coincidental and unintentional.",
+	"",
+	"Celebrity voices are impersonated",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"KINGPIN: Life of Crime: (c)1999 Xatrix",
+	"Entertainment, Inc. All rights reserved.",
+	"This product contains software technology",
+	"licensed from ID Software, Inc. (\"ID Technology\").",
+	"ID Technology (c)1996, 1997, 1998, 1999",
+	"ID Software, Inc. All rights reserved",
+	"Kingpin, Kingpin: Life of Crime, Interplay,",
+	"the Interplay logo, and \"By Gamers. For Gamers.\"",
+	"are trademarks of Interplay Productions.",
+	"Xatrix and the Xatrix logo are trademarks of",
+	"Xatrix Entertainment, Inc. All rights reserved.",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"+www.xatrix.com",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"",
 	0
 };
 
@@ -1761,6 +2285,8 @@ static const char *roguecredits[] =
 void M_Credits_MenuDraw( void )
 {
 	int i, y;
+
+	re.DrawStretchPic( 0, 0, viddef.width, viddef.height, "/pics/credits.tga" );
 
 	/*
 	** draw the credits
@@ -1818,58 +2344,7 @@ const char *M_Credits_Key( int key )
 
 extern int Developer_searchpath (int who);
 
-void M_Menu_Credits_f( void )
-{
-	int		n;
-	int		count;
-	char	*p;
-	int		isdeveloper = 0;
-
-	creditsBuffer = NULL;
-	count = FS_LoadFile ("credits", &creditsBuffer);
-	if (count != -1)
-	{
-		p = creditsBuffer;
-		for (n = 0; n < 255; n++)
-		{
-			creditsIndex[n] = p;
-			while (*p != '\r' && *p != '\n')
-			{
-				p++;
-				if (--count == 0)
-					break;
-			}
-			if (*p == '\r')
-			{
-				*p++ = 0;
-				if (--count == 0)
-					break;
-			}
-			*p++ = 0;
-			if (--count == 0)
-				break;
-		}
-		creditsIndex[++n] = 0;
-		credits = creditsIndex;
-	}
-	else
-	{
-		isdeveloper = Developer_searchpath (1);
-		
-		if (isdeveloper == 1)			// xatrix
-			credits = xatcredits;
-		else if (isdeveloper == 2)		// ROGUE
-			credits = roguecredits;
-		else
-		{
-			credits = idcredits;	
-		}
-
-	}
-
-	credits_start_time = cls.realtime;
-	M_PushMenu( M_Credits_MenuDraw, M_Credits_Key);
-}
+void M_Menu_Credits_f( void );
 
 /*
 =============================================================================
@@ -1882,121 +2357,109 @@ GAME MENU
 static int		m_game_cursor;
 
 static menuframework_s	s_game_menu;
+static menuaction_s		s_novice_game_action;
+static int m_saved_last;	/* unused */
 static menuaction_s		s_easy_game_action;
 static menuaction_s		s_medium_game_action;
 static menuaction_s		s_hard_game_action;
+static menuaction_s		s_real_game_action;
 static menuaction_s		s_load_game_action;
+static int m_mode_old;	/* unused */
 static menuaction_s		s_save_game_action;
 static menuaction_s		s_credits_action;
 static menuseparator_s	s_blankline;
 
-static void StartGame( void )
+
+void M_Menu_Credits_f( void )
 {
-	// disable updates and start the cinematic going
-	cl.servercount = -1;
-	M_ForceMenuOff ();
-	Cvar_SetValue( "deathmatch", 0 );
-	Cvar_SetValue( "coop", 0 );
-
-	Cvar_SetValue( "gamerules", 0 );		//PGM
-
-	Cbuf_AddText ("loading ; killserver ; wait ; newgame\n");
-	cls.key_dest = key_game;
+	creditsBuffer = NULL;
+	credits = idcredits;
+	credits_start_time = cls.realtime;
+	M_PushMenu( M_Credits_MenuDraw, M_Credits_Key);
 }
 
-static void EasyGameFunc( void *data )
-{
-	Cvar_ForceSet( "skill", "0" );
-	StartGame();
-}
 
-static void MediumGameFunc( void *data )
-{
-	Cvar_ForceSet( "skill", "1" );
-	StartGame();
-}
 
-static void HardGameFunc( void *data )
-{
-	Cvar_ForceSet( "skill", "2" );
-	StartGame();
-}
 
-static void LoadGameFunc( void *unused )
-{
-	M_Menu_LoadGame_f ();
-}
 
-static void SaveGameFunc( void *unused )
-{
-	M_Menu_SaveGame_f();
-}
 
-static void CreditsFunc( void *unused )
-{
-	M_Menu_Credits_f();
-}
+
+
 
 void Game_MenuInit( void )
 {
-	static const char *difficulty_names[] =
-	{
-		"easy",
-		"medium",
-		"hard",
-		0
-	};
+	/* The five skill level names, NULL terminated. Unused: the code below uses the same literals directly. */
+	static const char *skill_names[] = {"novice", "easy", "medium", "hard", "real", 0};
 
 	s_game_menu.x = viddef.width * 0.50;
 	s_game_menu.nitems = 0;
+	s_game_menu.xoffset = -50;
+	s_game_menu.yoffset = 0;
+
+	s_novice_game_action.generic.type	= MTYPE_ACTION;
+	s_novice_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
+	s_novice_game_action.generic.x		= 0;
+	s_novice_game_action.generic.y		= 0;
+	s_novice_game_action.generic.name	= "novice";
+	s_novice_game_action.generic.callback = NoviceGameFunc;
 
 	s_easy_game_action.generic.type	= MTYPE_ACTION;
 	s_easy_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_easy_game_action.generic.x		= 0;
-	s_easy_game_action.generic.y		= 0;
+	s_easy_game_action.generic.y		= 10;
 	s_easy_game_action.generic.name	= "easy";
 	s_easy_game_action.generic.callback = EasyGameFunc;
 
 	s_medium_game_action.generic.type	= MTYPE_ACTION;
 	s_medium_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_medium_game_action.generic.x		= 0;
-	s_medium_game_action.generic.y		= 10;
+	s_medium_game_action.generic.y		= 20;
 	s_medium_game_action.generic.name	= "medium";
 	s_medium_game_action.generic.callback = MediumGameFunc;
 
 	s_hard_game_action.generic.type	= MTYPE_ACTION;
 	s_hard_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_hard_game_action.generic.x		= 0;
-	s_hard_game_action.generic.y		= 20;
+	s_hard_game_action.generic.y		= 30;
 	s_hard_game_action.generic.name	= "hard";
 	s_hard_game_action.generic.callback = HardGameFunc;
+
+	s_real_game_action.generic.type	= MTYPE_ACTION;
+	s_real_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
+	s_real_game_action.generic.x		= 0;
+	s_real_game_action.generic.y		= 41;
+	s_real_game_action.generic.name	= "real";
+	s_real_game_action.generic.callback = RealGameFunc;
 
 	s_blankline.generic.type = MTYPE_SEPARATOR;
 
 	s_load_game_action.generic.type	= MTYPE_ACTION;
 	s_load_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_load_game_action.generic.x		= 0;
-	s_load_game_action.generic.y		= 40;
+	s_load_game_action.generic.y		= 70;
 	s_load_game_action.generic.name	= "load game";
 	s_load_game_action.generic.callback = LoadGameFunc;
 
 	s_save_game_action.generic.type	= MTYPE_ACTION;
 	s_save_game_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_save_game_action.generic.x		= 0;
-	s_save_game_action.generic.y		= 50;
+	s_save_game_action.generic.y		= 80;
 	s_save_game_action.generic.name	= "save game";
 	s_save_game_action.generic.callback = SaveGameFunc;
 
 	s_credits_action.generic.type	= MTYPE_ACTION;
 	s_credits_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_credits_action.generic.x		= 0;
-	s_credits_action.generic.y		= 60;
+	s_credits_action.generic.y		= 95;
 	s_credits_action.generic.name	= "credits";
 	s_credits_action.generic.callback = CreditsFunc;
+
+	Menu_AddItem( &s_game_menu, ( void * ) &s_novice_game_action );
 
 	Menu_AddItem( &s_game_menu, ( void * ) &s_easy_game_action );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_medium_game_action );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_hard_game_action );
+	Menu_AddItem( &s_game_menu, ( void * ) &s_real_game_action );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_blankline );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_load_game_action );
 	Menu_AddItem( &s_game_menu, ( void * ) &s_save_game_action );
@@ -2004,6 +2467,63 @@ void Game_MenuInit( void )
 	Menu_AddItem( &s_game_menu, ( void * ) &s_credits_action );
 
 	Menu_Center( &s_game_menu );
+	s_game_menu.cursor = 2;
+}
+
+// Kingpin has five skill levels (novice, easy, medium, hard, real); each sets "skill" to its number and enters StartGame
+void NoviceGameFunc( void *data )
+{
+	Cvar_ForceSet( "skill", "0" );
+	StartGame();
+}
+
+static void StartGame( void )
+{
+	// disable updates and start the cinematic going
+	cl.servercount = -1;
+	M_ForceMenuOff ();
+	Cvar_SetValue( "deathmatch", 0 );
+	Cbuf_AddText ("loading ; killserver ; wait ; newgame\n");
+	cls.key_dest = key_game;
+}
+
+void EasyGameFunc( void *data )
+{
+	Cvar_ForceSet( "skill", "1" );
+	StartGame();
+}
+
+void MediumGameFunc( void *data )
+{
+	Cvar_ForceSet( "skill", "2" );
+	StartGame();
+}
+
+void HardGameFunc( void *data )
+{
+	Cvar_ForceSet( "skill", "3" );
+	StartGame();
+}
+
+void RealGameFunc( void *data )
+{
+	Cvar_ForceSet( "skill", "4" );
+	StartGame();
+}
+
+void LoadGameFunc( void *unused )
+{
+	M_Menu_LoadGame_f ();
+}
+
+void SaveGameFunc( void *unused )
+{
+	M_Menu_SaveGame_f();
+}
+
+void CreditsFunc( void *unused )
+{
+	M_Menu_Credits_f();
 }
 
 void Game_MenuDraw( void )
@@ -2039,6 +2559,7 @@ static menuframework_s	s_savegame_menu;
 
 static menuframework_s	s_loadgame_menu;
 static menuaction_s		s_loadgame_actions[MAX_SAVEGAMES];
+static menuseparator_s	s_loadgame_title;		// Kingpin: the "Load Game" heading
 
 char		m_savestrings[MAX_SAVEGAMES][32];
 qboolean	m_savevalid[MAX_SAVEGAMES];
@@ -2079,14 +2600,23 @@ void LoadGameCallback( void *self )
 void LoadGame_MenuInit( void )
 {
 	int i;
+	int y;
 
 	s_loadgame_menu.x = viddef.width / 2 - 120;
 	s_loadgame_menu.y = viddef.height / 2 - 58;
 	s_loadgame_menu.nitems = 0;
+	s_loadgame_menu.xoffset = 90;
+	s_loadgame_menu.yoffset = -10;
+
+	s_loadgame_title.generic.type = MTYPE_SEPARATOR;
+	s_loadgame_title.generic.name = "Load Game";
+	s_loadgame_title.generic.x = 20;
+	s_loadgame_title.generic.y = 0;
+	Menu_AddItem( &s_loadgame_menu, &s_loadgame_title );
 
 	Create_Savestrings();
 
-	for ( i = 0; i < MAX_SAVEGAMES; i++ )
+	for ( i = 0, y = 30; y < 180; i++, y += 10 )
 	{
 		s_loadgame_actions[i].generic.name			= m_savestrings[i];
 		s_loadgame_actions[i].generic.flags			= QMF_LEFT_JUSTIFY;
@@ -2094,14 +2624,17 @@ void LoadGame_MenuInit( void )
 		s_loadgame_actions[i].generic.callback		= LoadGameCallback;
 
 		s_loadgame_actions[i].generic.x = 0;
-		s_loadgame_actions[i].generic.y = ( i ) * 10;
-		if (i>0)	// separate from autosave
+		s_loadgame_actions[i].generic.y = y;
+		if (y > 30)	// separate from autosave
 			s_loadgame_actions[i].generic.y += 10;
 
 		s_loadgame_actions[i].generic.type = MTYPE_ACTION;
 
 		Menu_AddItem( &s_loadgame_menu, &s_loadgame_actions[i] );
 	}
+
+	Menu_Center( &s_loadgame_menu );
+	s_loadgame_menu.cursor = 1;
 }
 
 void LoadGame_MenuDraw( void )
@@ -2154,18 +2687,31 @@ void SaveGame_MenuDraw( void )
 	Menu_Draw( &s_savegame_menu );
 }
 
+static menuseparator_s	s_savegame_title;
+
 void SaveGame_MenuInit( void )
 {
 	int i;
+	int y;
+	menuaction_s *a;
 
 	s_savegame_menu.x = viddef.width / 2 - 120;
 	s_savegame_menu.y = viddef.height / 2 - 58;
+	i = 0;
 	s_savegame_menu.nitems = 0;
+	s_savegame_menu.xoffset = 80;
+	s_savegame_menu.yoffset = -10;
+
+	s_savegame_title.generic.type = MTYPE_SEPARATOR;
+	s_savegame_title.generic.name = "Save Game";
+	s_savegame_title.generic.x = 20;
+	s_savegame_title.generic.y = 0;
+	Menu_AddItem( &s_savegame_menu, &s_savegame_title );
 
 	Create_Savestrings();
 
 	// don't include the autosave slot
-	for ( i = 0; i < MAX_SAVEGAMES-1; i++ )
+	for ( i = 0; i < 14; i++ )
 	{
 		s_savegame_actions[i].generic.name = m_savestrings[i+1];
 		s_savegame_actions[i].generic.localdata[0] = i+1;
@@ -2173,12 +2719,15 @@ void SaveGame_MenuInit( void )
 		s_savegame_actions[i].generic.callback = SaveGameCallback;
 
 		s_savegame_actions[i].generic.x = 0;
-		s_savegame_actions[i].generic.y = ( i ) * 10;
+		s_savegame_actions[i].generic.y = ( i ) * 10 + 30;
 
 		s_savegame_actions[i].generic.type = MTYPE_ACTION;
 
 		Menu_AddItem( &s_savegame_menu, &s_savegame_actions[i] );
 	}
+
+	Menu_Center( &s_savegame_menu );
+	s_savegame_menu.cursor = 1;
 }
 
 const char *SaveGame_MenuKey( int key )
@@ -2270,10 +2819,6 @@ void AddressBookFunc( void *self )
 	M_Menu_AddressBook_f();
 }
 
-void NullCursorDraw( void *self )
-{
-}
-
 void SearchLocalGames( void )
 {
 	int		i;
@@ -2282,10 +2827,9 @@ void SearchLocalGames( void )
 	for (i=0 ; i<MAX_LOCAL_SERVERS ; i++)
 		strcpy (local_server_names[i], NO_SERVER_STRING);
 
-	M_DrawTextBox( 8, 120 - 48, 36, 3 );
-	M_Print( 16 + 16, 120 - 48 + 8,  "Searching for local servers, this" );
-	M_Print( 16 + 16, 120 - 48 + 16, "could take up to a minute, so" );
-	M_Print( 16 + 16, 120 - 48 + 24, "please be patient." );
+	M_Print( 180, 192,  "Searching for local servers, this" );
+	M_Print( 180, 200, "could take up to a minute, so" );
+	M_Print( 180, 208, "please be patient." );
 
 	// the text box won't show up unless we do a buffer swap
 	re.EndFrame();
@@ -2305,6 +2849,8 @@ void JoinServer_MenuInit( void )
 
 	s_joinserver_menu.x = viddef.width * 0.50 - 120;
 	s_joinserver_menu.nitems = 0;
+	s_joinserver_menu.xoffset = 70;
+	s_joinserver_menu.yoffset = 0;
 
 	s_joinserver_address_book_action.generic.type	= MTYPE_ACTION;
 	s_joinserver_address_book_action.generic.name	= "address book";
@@ -2368,6 +2914,11 @@ void M_Menu_JoinServer_f (void)
 	M_PushMenu( JoinServer_MenuDraw, JoinServer_MenuKey );
 }
 
+void DMOptionsFunc( void *self )
+{
+	M_Menu_DMOptions_f();
+}
+
 
 /*
 =============================================================================
@@ -2377,7 +2928,7 @@ START SERVER MENU
 =============================================================================
 */
 static menuframework_s s_startserver_menu;
-static char **mapnames;
+static char **mapnames = 0;
 static int	  nummaps;
 
 static menuaction_s	s_startserver_start_action;
@@ -2386,185 +2937,71 @@ static menufield_s	s_timelimit_field;
 static menufield_s	s_fraglimit_field;
 static menufield_s	s_maxclients_field;
 static menufield_s	s_hostname_field;
+static menufield_s	s_cashlimit_field;
+static menulist_s	s_realgame_box;
 static menulist_s	s_startmap_list;
 static menulist_s	s_rules_box;
 
-void DMOptionsFunc( void *self )
+void StartServer_LoadMapList( void );
+
+
+
+/* StartServer_LoadMapList: the maps.lst loader that Quake II has inline at the top of StartServer_MenuInit; Kingpin
+   moved it out, frees the previous list and reads maps.lst or (rules box = 1) teammaps.lst. */
+void StartServer_LoadMapList( void )
 {
-	if (s_rules_box.curvalue == 1)
-		return;
-	M_Menu_DMOptions_f();
-}
-
-void RulesChangeFunc ( void *self )
-{
-	// DM
-	if (s_rules_box.curvalue == 0)
-	{
-		s_maxclients_field.generic.statusbar = NULL;
-		s_startserver_dmoptions_action.generic.statusbar = NULL;
-	}
-	else if(s_rules_box.curvalue == 1)		// coop				// PGM
-	{
-		s_maxclients_field.generic.statusbar = "4 maximum for cooperative";
-		if (atoi(s_maxclients_field.buffer) > 4)
-			strcpy( s_maxclients_field.buffer, "4" );
-		s_startserver_dmoptions_action.generic.statusbar = "N/A for cooperative";
-	}
-//=====
-//PGM
-	// ROGUE GAMES
-	else if(Developer_searchpath(2) == 2)
-	{
-		if (s_rules_box.curvalue == 2)			// tag	
-		{
-			s_maxclients_field.generic.statusbar = NULL;
-			s_startserver_dmoptions_action.generic.statusbar = NULL;
-		}
-/*
-		else if(s_rules_box.curvalue == 3)		// deathball
-		{
-			s_maxclients_field.generic.statusbar = NULL;
-			s_startserver_dmoptions_action.generic.statusbar = NULL;
-		}
-*/
-	}
-//PGM
-//=====
-}
-
-void StartServerActionFunc( void *self )
-{
-	char	startmap[1024];
-	int		timelimit;
-	int		fraglimit;
-	int		maxclients;
-	char	*spot;
-
-	strcpy( startmap, strchr( mapnames[s_startmap_list.curvalue], '\n' ) + 1 );
-
-	maxclients  = atoi( s_maxclients_field.buffer );
-	timelimit	= atoi( s_timelimit_field.buffer );
-	fraglimit	= atoi( s_fraglimit_field.buffer );
-
-	Cvar_SetValue( "maxclients", ClampCvar( 0, maxclients, maxclients ) );
-	Cvar_SetValue ("timelimit", ClampCvar( 0, timelimit, timelimit ) );
-	Cvar_SetValue ("fraglimit", ClampCvar( 0, fraglimit, fraglimit ) );
-	Cvar_Set("hostname", s_hostname_field.buffer );
-//	Cvar_SetValue ("deathmatch", !s_rules_box.curvalue );
-//	Cvar_SetValue ("coop", s_rules_box.curvalue );
-
-//PGM
-	if((s_rules_box.curvalue < 2) || (Developer_searchpath(2) != 2))
-	{
-		Cvar_SetValue ("deathmatch", !s_rules_box.curvalue );
-		Cvar_SetValue ("coop", s_rules_box.curvalue );
-		Cvar_SetValue ("gamerules", 0 );
-	}
-	else
-	{
-		Cvar_SetValue ("deathmatch", 1 );	// deathmatch is always true for rogue games, right?
-		Cvar_SetValue ("coop", 0 );			// FIXME - this might need to depend on which game we're running
-		Cvar_SetValue ("gamerules", s_rules_box.curvalue );
-	}
-//PGM
-
-	spot = NULL;
-	if (s_rules_box.curvalue == 1)		// PGM
-	{
- 		if(Q_stricmp(startmap, "bunk1") == 0)
-  			spot = "start";
- 		else if(Q_stricmp(startmap, "mintro") == 0)
-  			spot = "start";
- 		else if(Q_stricmp(startmap, "fact1") == 0)
-  			spot = "start";
- 		else if(Q_stricmp(startmap, "power1") == 0)
-  			spot = "pstart";
- 		else if(Q_stricmp(startmap, "biggun") == 0)
-  			spot = "bstart";
- 		else if(Q_stricmp(startmap, "hangar1") == 0)
-  			spot = "unitstart";
- 		else if(Q_stricmp(startmap, "city1") == 0)
-  			spot = "unitstart";
- 		else if(Q_stricmp(startmap, "boss1") == 0)
-			spot = "bosstart";
-	}
-
-	if (spot)
-	{
-		if (Com_ServerState())
-			Cbuf_AddText ("disconnect\n");
-		Cbuf_AddText (va("gamemap \"*%s$%s\"\n", startmap, spot));
-	}
-	else
-	{
-		Cbuf_AddText (va("map %s\n", startmap));
-	}
-
-	M_ForceMenuOff ();
-}
-
-void StartServer_MenuInit( void )
-{
-	static const char *dm_coop_names[] =
-	{
-		"deathmatch",
-		"cooperative",
-		0
-	};
-//=======
-//PGM
-	static const char *dm_coop_names_rogue[] =
-	{
-		"deathmatch",
-		"cooperative",
-		"tag",
-//		"deathball",
-		0
-	};
-//PGM
-//=======
+	char *listnames[2] = { "maps", "teammaps" };
+	char mapsname[1024];
 	char *buffer;
-	char  mapsname[1024];
 	char *s;
 	int length;
 	int i;
+	int k;		/* the scan loop's counter */
+	int found;
 	FILE *fp;
 
-	/*
-	** load the list of map names
-	*/
-	Com_sprintf( mapsname, sizeof( mapsname ), "%s/maps.lst", FS_Gamedir() );
+	if ( mapnames )
+	{
+		for ( i = 0; i < nummaps; i++ )
+			free( mapnames[i] );
+		free( mapnames );
+	}
+	mapnames = 0;
+	nummaps = 0;
+
+	Com_sprintf( mapsname, sizeof( mapsname ), "%s/%s.lst", FS_Gamedir(), listnames[s_rules_box.curvalue] );
 	if ( ( fp = fopen( mapsname, "rb" ) ) == 0 )
 	{
-		if ( ( length = FS_LoadFile( "maps.lst", ( void ** ) &buffer ) ) == -1 )
-			Com_Error( ERR_DROP, "couldn't find maps.lst\n" );
+		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
+			Com_Error( ERR_DROP, va( "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] ) );
 	}
 	else
 	{
-#ifdef _WIN32
 		length = filelength( fileno( fp  ) );
-#else
-		fseek(fp, 0, SEEK_END);
-		length = ftell(fp);
-		fseek(fp, 0, SEEK_SET);
-#endif
 		buffer = malloc( length );
 		fread( buffer, length, 1, fp );
 	}
 
 	s = buffer;
 
-	i = 0;
-	while ( i < length )
+	k = 0;
+	found = 0;
+	while ( k < length )
 	{
-		if ( s[i] == '\r' )
+		if ( s[k] >= 'a' && s[k] <= 'z' )
+			found = 1;
+		if ( s[k] >= 'A' && s[k] <= 'A' )
+			found = 1;
+		if ( ( s[k] == '\r' || k == length - 1 ) && found )
+		{
 			nummaps++;
-		i++;
+			found = 0;
+		}
+		k++;
 	}
 
 	if ( nummaps == 0 )
-		Com_Error( ERR_DROP, "no maps in maps.lst\n" );
+		Com_Error( ERR_DROP, va( "no maps in %s.lst\n", listnames[s_rules_box.curvalue] ) );
 
 	mapnames = malloc( sizeof( char * ) * ( nummaps + 1 ) );
 	memset( mapnames, 0, sizeof( char * ) * ( nummaps + 1 ) );
@@ -2573,8 +3010,8 @@ void StartServer_MenuInit( void )
 
 	for ( i = 0; i < nummaps; i++ )
 	{
-    char  shortname[MAX_TOKEN_CHARS];
-    char  longname[MAX_TOKEN_CHARS];
+		char  shortname[MAX_TOKEN_CHARS];
+		char  longname[MAX_TOKEN_CHARS];
 		char  scratch[200];
 		int		j, l;
 
@@ -2599,6 +3036,69 @@ void StartServer_MenuInit( void )
 	{
 		FS_FreeFile( buffer );
 	}
+}
+
+/* RulesChangeFunc: Kingpin's rules box only reloads the map list (maps.lst / teammaps.lst) and restarts the map spinner,
+   and sets the statusbars of the maxclients field and the dmoptions action. */
+void RulesChangeFunc ( void *self )
+	{
+		s_maxclients_field.generic.statusbar = NULL;
+		s_startserver_dmoptions_action.generic.statusbar = NULL;
+	StartServer_LoadMapList();
+	s_startmap_list.curvalue = NULL;
+	s_startmap_list.itemnames = mapnames;
+}
+
+/* Quake II 3.19 code, kept as it is. */
+void StartServerActionFunc( void *self )
+{
+	char	startmap[1024];
+	int		timelimit;
+	int		fraglimit;
+	int		maxclients;
+	int		cashlimit;
+
+	strcpy( startmap, strchr( mapnames[s_startmap_list.curvalue], '\n' ) + 1 );
+
+	maxclients  = atoi( s_maxclients_field.buffer );
+	timelimit	= atoi( s_timelimit_field.buffer );
+	fraglimit	= atoi( s_fraglimit_field.buffer );
+	cashlimit	= atoi( s_cashlimit_field.buffer );
+
+	Cvar_SetValue( "maxclients", ClampCvar( 0, maxclients, maxclients ) );
+	Cvar_SetValue ("timelimit", ClampCvar( 0, timelimit, timelimit ) );
+	Cvar_SetValue ("fraglimit", ClampCvar( 0, fraglimit, fraglimit ) );
+	Cvar_SetValue ("cashlimit", ClampCvar( 0, cashlimit, cashlimit ) );
+	Cvar_Set("hostname", s_hostname_field.buffer );
+	Cvar_SetValue ("deathmatch", 1 );
+	Cvar_SetValue ("teamplay", s_rules_box.curvalue );	// deathmatch is always true for rogue games, right?
+		Cvar_SetValue ("coop", 0 );			// FIXME - this might need to depend on which game we're running
+		Cvar_SetValue ("dm_realmode", s_realgame_box.curvalue );
+
+	Cbuf_AddText (va("map %s\n", startmap));
+
+	M_ForceMenuOff ();
+}
+
+void StartServer_MenuInit( void )
+{
+	static const char *dm_coop_names[] =
+	{
+		"deathmatch",
+		"bagman / teamplay",
+		0
+	};
+//=======
+//PGM
+	static const char *yesno_names[] =
+	{
+		"no",
+		"yes",
+//		"deathball",
+		0
+	};
+
+	StartServer_LoadMapList();
 
 	/*
 	** initialize the menu stuff
@@ -2616,18 +3116,9 @@ void StartServer_MenuInit( void )
 	s_rules_box.generic.x	= 0;
 	s_rules_box.generic.y	= 20;
 	s_rules_box.generic.name	= "rules";
-	
-//PGM - rogue games only available with rogue DLL.
-	if(Developer_searchpath(2) == 2)
-		s_rules_box.itemnames = dm_coop_names_rogue;
-	else
-		s_rules_box.itemnames = dm_coop_names;
-//PGM
+	s_rules_box.itemnames = dm_coop_names;
 
-	if (Cvar_VariableValue("coop"))
-		s_rules_box.curvalue = 1;
-	else
-		s_rules_box.curvalue = 0;
+	s_rules_box.curvalue = Cvar_VariableValue( "teamplay" ) != 0;
 	s_rules_box.generic.callback = RulesChangeFunc;
 
 	s_timelimit_field.generic.type = MTYPE_FIELD;
@@ -2650,6 +3141,16 @@ void StartServer_MenuInit( void )
 	s_fraglimit_field.visible_length = 3;
 	strcpy( s_fraglimit_field.buffer, Cvar_VariableString("fraglimit") );
 
+	s_cashlimit_field.generic.type = MTYPE_FIELD;
+	s_cashlimit_field.generic.name = "cash limit";
+	s_cashlimit_field.generic.flags = QMF_NUMBERSONLY;
+	s_cashlimit_field.generic.x	= 0;
+	s_cashlimit_field.generic.y	= 72;
+	s_cashlimit_field.generic.statusbar = "0 = no limit";
+	s_cashlimit_field.length = 5;
+	s_cashlimit_field.visible_length = 5;
+	strcpy( s_cashlimit_field.buffer, Cvar_VariableString( "cashlimit" ) );
+
 	/*
 	** maxclients determines the maximum number of players that can join
 	** the game.  If maxclients is only "1" then we should default the menu
@@ -2660,7 +3161,7 @@ void StartServer_MenuInit( void )
 	s_maxclients_field.generic.name = "max players";
 	s_maxclients_field.generic.flags = QMF_NUMBERSONLY;
 	s_maxclients_field.generic.x	= 0;
-	s_maxclients_field.generic.y	= 72;
+	s_maxclients_field.generic.y	= 90;
 	s_maxclients_field.generic.statusbar = NULL;
 	s_maxclients_field.length = 3;
 	s_maxclients_field.visible_length = 3;
@@ -2673,33 +3174,42 @@ void StartServer_MenuInit( void )
 	s_hostname_field.generic.name = "hostname";
 	s_hostname_field.generic.flags = 0;
 	s_hostname_field.generic.x	= 0;
-	s_hostname_field.generic.y	= 90;
-	s_hostname_field.generic.statusbar = NULL;
+	s_hostname_field.generic.y	= 108;
+	s_hostname_field.generic.statusbar = 0;
 	s_hostname_field.length = 12;
 	s_hostname_field.visible_length = 12;
 	strcpy( s_hostname_field.buffer, Cvar_VariableString("hostname") );
+
+	s_realgame_box.generic.type = MTYPE_SPINCONTROL;
+	s_realgame_box.generic.name = "real-mode";
+	s_realgame_box.generic.x	= 0;
+	s_realgame_box.generic.y	= 126;
+	s_realgame_box.itemnames = yesno_names;
+	s_realgame_box.curvalue = Cvar_VariableValue( "dm_realmode" );
 
 	s_startserver_dmoptions_action.generic.type = MTYPE_ACTION;
 	s_startserver_dmoptions_action.generic.name	= " deathmatch flags";
 	s_startserver_dmoptions_action.generic.flags= QMF_LEFT_JUSTIFY;
 	s_startserver_dmoptions_action.generic.x	= 24;
-	s_startserver_dmoptions_action.generic.y	= 108;
-	s_startserver_dmoptions_action.generic.statusbar = NULL;
+	s_startserver_dmoptions_action.generic.y	= 153;
+	s_startserver_dmoptions_action.generic.statusbar = 0;
 	s_startserver_dmoptions_action.generic.callback = DMOptionsFunc;
 
 	s_startserver_start_action.generic.type = MTYPE_ACTION;
 	s_startserver_start_action.generic.name	= " begin";
 	s_startserver_start_action.generic.flags= QMF_LEFT_JUSTIFY;
 	s_startserver_start_action.generic.x	= 24;
-	s_startserver_start_action.generic.y	= 128;
+	s_startserver_start_action.generic.y	= 183;
 	s_startserver_start_action.generic.callback = StartServerActionFunc;
 
 	Menu_AddItem( &s_startserver_menu, &s_startmap_list );
 	Menu_AddItem( &s_startserver_menu, &s_rules_box );
 	Menu_AddItem( &s_startserver_menu, &s_timelimit_field );
 	Menu_AddItem( &s_startserver_menu, &s_fraglimit_field );
+	Menu_AddItem( &s_startserver_menu, &s_cashlimit_field );
 	Menu_AddItem( &s_startserver_menu, &s_maxclients_field );
 	Menu_AddItem( &s_startserver_menu, &s_hostname_field );
+	Menu_AddItem( &s_startserver_menu, &s_realgame_box );
 	Menu_AddItem( &s_startserver_menu, &s_startserver_dmoptions_action );
 	Menu_AddItem( &s_startserver_menu, &s_startserver_start_action );
 
@@ -2753,8 +3263,6 @@ static menuframework_s s_dmoptions_menu;
 static menulist_s	s_friendlyfire_box;
 static menulist_s	s_falls_box;
 static menulist_s	s_weapons_stay_box;
-static menulist_s	s_instant_powerups_box;
-static menulist_s	s_powerups_box;
 static menulist_s	s_health_box;
 static menulist_s	s_spawn_farthest_box;
 static menulist_s	s_teamplay_box;
@@ -2764,15 +3272,154 @@ static menulist_s	s_armor_box;
 static menulist_s	s_allow_exit_box;
 static menulist_s	s_infinite_ammo_box;
 static menulist_s	s_fixed_fov_box;
-static menulist_s	s_quad_drop_box;
+static menulist_s	s_autoteams_box;
 
 //ROGUE
-static menulist_s	s_no_mines_box;
-static menulist_s	s_no_nukes_box;
-static menulist_s	s_stack_double_box;
-static menulist_s	s_no_spheres_box;
 //ROGUE
 
+
+void DMOptions_MenuInit( void )
+{
+	static const char *yes_no_names[] =
+	{
+		"no", "yes", 0
+	};
+	int dmflags = Cvar_VariableValue( "dmflags" );
+
+	s_dmoptions_menu.x = viddef.width * 0.50;
+	s_dmoptions_menu.nitems = 0;
+
+	s_falls_box.generic.type = MTYPE_SPINCONTROL;
+	s_falls_box.generic.x	= 0;
+	s_falls_box.generic.y	= 0;
+	s_falls_box.generic.name	= "falling damage";
+	s_falls_box.generic.callback = DMFlagCallback;
+	s_falls_box.itemnames = yes_no_names;
+	s_falls_box.curvalue = ( dmflags & DF_NO_FALLING ) == 0;
+
+	s_weapons_stay_box.generic.type = MTYPE_SPINCONTROL;
+	s_weapons_stay_box.generic.x	= 0;
+	s_weapons_stay_box.generic.y	= 10;
+	s_weapons_stay_box.generic.name	= "weapons stay";
+	s_weapons_stay_box.generic.callback = DMFlagCallback;
+	s_weapons_stay_box.itemnames = yes_no_names;
+	s_weapons_stay_box.curvalue = ( dmflags & DF_WEAPONS_STAY ) != 0;
+
+	s_health_box.generic.type = MTYPE_SPINCONTROL;
+	s_health_box.generic.x	= 0;
+	s_health_box.generic.y	= 20;
+	s_health_box.generic.callback = DMFlagCallback;
+	s_health_box.generic.name	= "allow health";
+	s_health_box.itemnames = yes_no_names;
+	s_health_box.curvalue = ( dmflags & DF_NO_HEALTH ) == 0;
+
+	s_armor_box.generic.type = MTYPE_SPINCONTROL;
+	s_armor_box.generic.x	= 0;
+	s_armor_box.generic.y	= 30;
+	s_armor_box.generic.name	= "allow armor";
+	s_armor_box.generic.callback = DMFlagCallback;
+	s_armor_box.itemnames = yes_no_names;
+	s_armor_box.curvalue = ( dmflags & DF_NO_ARMOR ) == 0;
+
+	s_spawn_farthest_box.generic.type = MTYPE_SPINCONTROL;
+	s_spawn_farthest_box.generic.x	= 0;
+	s_spawn_farthest_box.generic.y	= 40;
+	s_spawn_farthest_box.generic.name	= "spawn farthest";
+	s_spawn_farthest_box.generic.callback = DMFlagCallback;
+	s_spawn_farthest_box.itemnames = yes_no_names;
+	s_spawn_farthest_box.curvalue = ( dmflags & DF_SPAWN_FARTHEST ) != 0;
+
+	s_samelevel_box.generic.type = MTYPE_SPINCONTROL;
+	s_samelevel_box.generic.x	= 0;
+	s_samelevel_box.generic.y	= 50;
+	s_samelevel_box.generic.name	= "same map";
+	s_samelevel_box.generic.callback = DMFlagCallback;
+	s_samelevel_box.itemnames = yes_no_names;
+	s_samelevel_box.curvalue = ( dmflags & DF_SAME_LEVEL ) != 0;
+
+	s_force_respawn_box.generic.type = MTYPE_SPINCONTROL;
+	s_force_respawn_box.generic.x	= 0;
+	s_force_respawn_box.generic.y	= 60;
+	s_force_respawn_box.generic.name	= "force respawn";
+	s_force_respawn_box.generic.callback = DMFlagCallback;
+	s_force_respawn_box.itemnames = yes_no_names;
+	s_force_respawn_box.curvalue = ( dmflags & 128 ) != 0;
+
+	s_teamplay_box.generic.type = MTYPE_SPINCONTROL;
+	s_teamplay_box.generic.x	= 0;
+	s_teamplay_box.generic.y	= 70;
+	s_teamplay_box.generic.name	= "teamplay by model & skin";
+	s_teamplay_box.generic.callback = DMFlagCallback;
+	s_teamplay_box.itemnames = yes_no_names;
+
+	s_allow_exit_box.generic.type = MTYPE_SPINCONTROL;
+	s_allow_exit_box.generic.x	= 0;
+	s_allow_exit_box.generic.y	= 80;
+	s_allow_exit_box.generic.name	= "allow exit";
+	s_allow_exit_box.generic.callback = DMFlagCallback;
+	s_allow_exit_box.itemnames = yes_no_names;
+	s_allow_exit_box.curvalue = ( dmflags & DF_ALLOW_EXIT ) != 0;
+
+	s_infinite_ammo_box.generic.type = MTYPE_SPINCONTROL;
+	s_infinite_ammo_box.generic.x	= 0;
+	s_infinite_ammo_box.generic.y	= 90;
+	s_infinite_ammo_box.generic.name	= "infinite ammo";
+	s_infinite_ammo_box.generic.callback = DMFlagCallback;
+	s_infinite_ammo_box.itemnames = yes_no_names;
+	s_infinite_ammo_box.curvalue = ( dmflags & DF_INFINITE_AMMO ) != 0;
+
+	s_fixed_fov_box.generic.type = MTYPE_SPINCONTROL;
+	s_fixed_fov_box.generic.x	= 0;
+	s_fixed_fov_box.generic.y	= 100;
+	s_fixed_fov_box.generic.name	= "fixed FOV";
+	s_fixed_fov_box.generic.callback = DMFlagCallback;
+	s_fixed_fov_box.itemnames = yes_no_names;
+	s_fixed_fov_box.curvalue = ( dmflags & 32768 ) != 0;
+
+	s_friendlyfire_box.generic.type = MTYPE_SPINCONTROL;
+	s_friendlyfire_box.generic.x	= 0;
+	s_friendlyfire_box.generic.y	= 110;
+	s_friendlyfire_box.generic.name	= "Friendly Damage";
+	s_friendlyfire_box.generic.callback = DMFlagCallback;
+	s_friendlyfire_box.itemnames = yes_no_names;
+	s_friendlyfire_box.curvalue = ( dmflags & DF_NO_FRIENDLY_FIRE ) == 0;
+
+	s_autoteams_box.generic.type = MTYPE_SPINCONTROL;
+	s_autoteams_box.generic.x	= 0;
+	s_autoteams_box.generic.y	= 120;
+	s_autoteams_box.generic.name	= "Auto Assign Teams";
+	s_autoteams_box.generic.callback = DMFlagCallback;
+	s_autoteams_box.itemnames = yes_no_names;
+	s_autoteams_box.curvalue = ( dmflags & 2 ) != 0;
+//ROGUE
+//============
+
+	Menu_AddItem( &s_dmoptions_menu, &s_falls_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_weapons_stay_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_health_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_armor_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_spawn_farthest_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_samelevel_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_force_respawn_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_teamplay_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_allow_exit_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_infinite_ammo_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_fixed_fov_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_friendlyfire_box );
+	Menu_AddItem( &s_dmoptions_menu, &s_autoteams_box );
+//ROGUE
+//=======
+
+	Menu_Center( &s_dmoptions_menu );
+
+	// set the original dmflags statusbar
+	DMFlagCallback( 0 );
+	Menu_SetStatusBar( &s_dmoptions_menu, dmoptions_statusbar );
+}
+
+/* DMFlagCallback: Kingpin's box set; the bit values are the Quake II DF_ ones (friendly fire 256, falling 8, weapons stay 4,
+   exit 4096, health 1, spawn farthest 512, model teams 128, same level 32, force respawn 1024, armor 2048, infinite ammo 8192, fixed FOV 32768)
+   plus the auto assign teams box, which toggles bit 2 */
 static void DMFlagCallback( void *self )
 {
 	menulist_s *f = ( menulist_s * ) self;
@@ -2797,26 +3444,10 @@ static void DMFlagCallback( void *self )
 			flags |= DF_NO_FALLING;
 		goto setvalue;
 	}
-	else if ( f == &s_weapons_stay_box ) 
-	{
+	else if ( f == &s_weapons_stay_box )
 		bit = DF_WEAPONS_STAY;
-	}
-	else if ( f == &s_instant_powerups_box )
-	{
-		bit = DF_INSTANT_ITEMS;
-	}
 	else if ( f == &s_allow_exit_box )
-	{
 		bit = DF_ALLOW_EXIT;
-	}
-	else if ( f == &s_powerups_box )
-	{
-		if ( f->curvalue )
-			flags &= ~DF_NO_ITEMS;
-		else
-			flags |= DF_NO_ITEMS;
-		goto setvalue;
-	}
 	else if ( f == &s_health_box )
 	{
 		if ( f->curvalue )
@@ -2826,36 +3457,19 @@ static void DMFlagCallback( void *self )
 		goto setvalue;
 	}
 	else if ( f == &s_spawn_farthest_box )
-	{
 		bit = DF_SPAWN_FARTHEST;
-	}
 	else if ( f == &s_teamplay_box )
 	{
-		if ( f->curvalue == 1 )
-		{
-			flags |=  DF_SKINTEAMS;
-			flags &= ~DF_MODELTEAMS;
-		}
-		else if ( f->curvalue == 2 )
-		{
-			flags |=  DF_MODELTEAMS;
-			flags &= ~DF_SKINTEAMS;
-		}
+		if ( f->curvalue )
+			flags |= 128;
 		else
-		{
-			flags &= ~( DF_MODELTEAMS | DF_SKINTEAMS );
-		}
-
+			flags &= ~DF_MODELTEAMS;
 		goto setvalue;
 	}
 	else if ( f == &s_samelevel_box )
-	{
 		bit = DF_SAME_LEVEL;
-	}
 	else if ( f == &s_force_respawn_box )
-	{
 		bit = DF_FORCE_RESPAWN;
-	}
 	else if ( f == &s_armor_box )
 	{
 		if ( f->curvalue )
@@ -2865,39 +3479,11 @@ static void DMFlagCallback( void *self )
 		goto setvalue;
 	}
 	else if ( f == &s_infinite_ammo_box )
-	{
 		bit = DF_INFINITE_AMMO;
-	}
 	else if ( f == &s_fixed_fov_box )
-	{
 		bit = DF_FIXED_FOV;
-	}
-	else if ( f == &s_quad_drop_box )
-	{
-		bit = DF_QUAD_DROP;
-	}
-
-//=======
-//ROGUE
-	else if (Developer_searchpath(2) == 2)
-	{
-		if ( f == &s_no_mines_box)
-		{
-			bit = DF_NO_MINES;
-		}
-		else if ( f == &s_no_nukes_box)
-		{
-			bit = DF_NO_NUKES;
-		}
-		else if ( f == &s_stack_double_box)
-		{
-			bit = DF_NO_STACK_DOUBLE;
-		}
-		else if ( f == &s_no_spheres_box)
-		{
-			bit = DF_NO_SPHERES;
-		}
-	}
+	else if ( f == &s_autoteams_box )
+		bit = 2;
 //ROGUE
 //=======
 
@@ -2916,216 +3502,6 @@ setvalue:
 
 }
 
-void DMOptions_MenuInit( void )
-{
-	static const char *yes_no_names[] =
-	{
-		"no", "yes", 0
-	};
-	static const char *teamplay_names[] = 
-	{
-		"disabled", "by skin", "by model", 0
-	};
-	int dmflags = Cvar_VariableValue( "dmflags" );
-	int y = 0;
-
-	s_dmoptions_menu.x = viddef.width * 0.50;
-	s_dmoptions_menu.nitems = 0;
-
-	s_falls_box.generic.type = MTYPE_SPINCONTROL;
-	s_falls_box.generic.x	= 0;
-	s_falls_box.generic.y	= y;
-	s_falls_box.generic.name	= "falling damage";
-	s_falls_box.generic.callback = DMFlagCallback;
-	s_falls_box.itemnames = yes_no_names;
-	s_falls_box.curvalue = ( dmflags & DF_NO_FALLING ) == 0;
-
-	s_weapons_stay_box.generic.type = MTYPE_SPINCONTROL;
-	s_weapons_stay_box.generic.x	= 0;
-	s_weapons_stay_box.generic.y	= y += 10;
-	s_weapons_stay_box.generic.name	= "weapons stay";
-	s_weapons_stay_box.generic.callback = DMFlagCallback;
-	s_weapons_stay_box.itemnames = yes_no_names;
-	s_weapons_stay_box.curvalue = ( dmflags & DF_WEAPONS_STAY ) != 0;
-
-	s_instant_powerups_box.generic.type = MTYPE_SPINCONTROL;
-	s_instant_powerups_box.generic.x	= 0;
-	s_instant_powerups_box.generic.y	= y += 10;
-	s_instant_powerups_box.generic.name	= "instant powerups";
-	s_instant_powerups_box.generic.callback = DMFlagCallback;
-	s_instant_powerups_box.itemnames = yes_no_names;
-	s_instant_powerups_box.curvalue = ( dmflags & DF_INSTANT_ITEMS ) != 0;
-
-	s_powerups_box.generic.type = MTYPE_SPINCONTROL;
-	s_powerups_box.generic.x	= 0;
-	s_powerups_box.generic.y	= y += 10;
-	s_powerups_box.generic.name	= "allow powerups";
-	s_powerups_box.generic.callback = DMFlagCallback;
-	s_powerups_box.itemnames = yes_no_names;
-	s_powerups_box.curvalue = ( dmflags & DF_NO_ITEMS ) == 0;
-
-	s_health_box.generic.type = MTYPE_SPINCONTROL;
-	s_health_box.generic.x	= 0;
-	s_health_box.generic.y	= y += 10;
-	s_health_box.generic.callback = DMFlagCallback;
-	s_health_box.generic.name	= "allow health";
-	s_health_box.itemnames = yes_no_names;
-	s_health_box.curvalue = ( dmflags & DF_NO_HEALTH ) == 0;
-
-	s_armor_box.generic.type = MTYPE_SPINCONTROL;
-	s_armor_box.generic.x	= 0;
-	s_armor_box.generic.y	= y += 10;
-	s_armor_box.generic.name	= "allow armor";
-	s_armor_box.generic.callback = DMFlagCallback;
-	s_armor_box.itemnames = yes_no_names;
-	s_armor_box.curvalue = ( dmflags & DF_NO_ARMOR ) == 0;
-
-	s_spawn_farthest_box.generic.type = MTYPE_SPINCONTROL;
-	s_spawn_farthest_box.generic.x	= 0;
-	s_spawn_farthest_box.generic.y	= y += 10;
-	s_spawn_farthest_box.generic.name	= "spawn farthest";
-	s_spawn_farthest_box.generic.callback = DMFlagCallback;
-	s_spawn_farthest_box.itemnames = yes_no_names;
-	s_spawn_farthest_box.curvalue = ( dmflags & DF_SPAWN_FARTHEST ) != 0;
-
-	s_samelevel_box.generic.type = MTYPE_SPINCONTROL;
-	s_samelevel_box.generic.x	= 0;
-	s_samelevel_box.generic.y	= y += 10;
-	s_samelevel_box.generic.name	= "same map";
-	s_samelevel_box.generic.callback = DMFlagCallback;
-	s_samelevel_box.itemnames = yes_no_names;
-	s_samelevel_box.curvalue = ( dmflags & DF_SAME_LEVEL ) != 0;
-
-	s_force_respawn_box.generic.type = MTYPE_SPINCONTROL;
-	s_force_respawn_box.generic.x	= 0;
-	s_force_respawn_box.generic.y	= y += 10;
-	s_force_respawn_box.generic.name	= "force respawn";
-	s_force_respawn_box.generic.callback = DMFlagCallback;
-	s_force_respawn_box.itemnames = yes_no_names;
-	s_force_respawn_box.curvalue = ( dmflags & DF_FORCE_RESPAWN ) != 0;
-
-	s_teamplay_box.generic.type = MTYPE_SPINCONTROL;
-	s_teamplay_box.generic.x	= 0;
-	s_teamplay_box.generic.y	= y += 10;
-	s_teamplay_box.generic.name	= "teamplay";
-	s_teamplay_box.generic.callback = DMFlagCallback;
-	s_teamplay_box.itemnames = teamplay_names;
-
-	s_allow_exit_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_exit_box.generic.x	= 0;
-	s_allow_exit_box.generic.y	= y += 10;
-	s_allow_exit_box.generic.name	= "allow exit";
-	s_allow_exit_box.generic.callback = DMFlagCallback;
-	s_allow_exit_box.itemnames = yes_no_names;
-	s_allow_exit_box.curvalue = ( dmflags & DF_ALLOW_EXIT ) != 0;
-
-	s_infinite_ammo_box.generic.type = MTYPE_SPINCONTROL;
-	s_infinite_ammo_box.generic.x	= 0;
-	s_infinite_ammo_box.generic.y	= y += 10;
-	s_infinite_ammo_box.generic.name	= "infinite ammo";
-	s_infinite_ammo_box.generic.callback = DMFlagCallback;
-	s_infinite_ammo_box.itemnames = yes_no_names;
-	s_infinite_ammo_box.curvalue = ( dmflags & DF_INFINITE_AMMO ) != 0;
-
-	s_fixed_fov_box.generic.type = MTYPE_SPINCONTROL;
-	s_fixed_fov_box.generic.x	= 0;
-	s_fixed_fov_box.generic.y	= y += 10;
-	s_fixed_fov_box.generic.name	= "fixed FOV";
-	s_fixed_fov_box.generic.callback = DMFlagCallback;
-	s_fixed_fov_box.itemnames = yes_no_names;
-	s_fixed_fov_box.curvalue = ( dmflags & DF_FIXED_FOV ) != 0;
-
-	s_quad_drop_box.generic.type = MTYPE_SPINCONTROL;
-	s_quad_drop_box.generic.x	= 0;
-	s_quad_drop_box.generic.y	= y += 10;
-	s_quad_drop_box.generic.name	= "quad drop";
-	s_quad_drop_box.generic.callback = DMFlagCallback;
-	s_quad_drop_box.itemnames = yes_no_names;
-	s_quad_drop_box.curvalue = ( dmflags & DF_QUAD_DROP ) != 0;
-
-	s_friendlyfire_box.generic.type = MTYPE_SPINCONTROL;
-	s_friendlyfire_box.generic.x	= 0;
-	s_friendlyfire_box.generic.y	= y += 10;
-	s_friendlyfire_box.generic.name	= "friendly fire";
-	s_friendlyfire_box.generic.callback = DMFlagCallback;
-	s_friendlyfire_box.itemnames = yes_no_names;
-	s_friendlyfire_box.curvalue = ( dmflags & DF_NO_FRIENDLY_FIRE ) == 0;
-
-//============
-//ROGUE
-	if(Developer_searchpath(2) == 2)
-	{
-		s_no_mines_box.generic.type = MTYPE_SPINCONTROL;
-		s_no_mines_box.generic.x	= 0;
-		s_no_mines_box.generic.y	= y += 10;
-		s_no_mines_box.generic.name	= "remove mines";
-		s_no_mines_box.generic.callback = DMFlagCallback;
-		s_no_mines_box.itemnames = yes_no_names;
-		s_no_mines_box.curvalue = ( dmflags & DF_NO_MINES ) != 0;
-
-		s_no_nukes_box.generic.type = MTYPE_SPINCONTROL;
-		s_no_nukes_box.generic.x	= 0;
-		s_no_nukes_box.generic.y	= y += 10;
-		s_no_nukes_box.generic.name	= "remove nukes";
-		s_no_nukes_box.generic.callback = DMFlagCallback;
-		s_no_nukes_box.itemnames = yes_no_names;
-		s_no_nukes_box.curvalue = ( dmflags & DF_NO_NUKES ) != 0;
-
-		s_stack_double_box.generic.type = MTYPE_SPINCONTROL;
-		s_stack_double_box.generic.x	= 0;
-		s_stack_double_box.generic.y	= y += 10;
-		s_stack_double_box.generic.name	= "2x/4x stacking off";
-		s_stack_double_box.generic.callback = DMFlagCallback;
-		s_stack_double_box.itemnames = yes_no_names;
-		s_stack_double_box.curvalue = ( dmflags & DF_NO_STACK_DOUBLE ) != 0;
-
-		s_no_spheres_box.generic.type = MTYPE_SPINCONTROL;
-		s_no_spheres_box.generic.x	= 0;
-		s_no_spheres_box.generic.y	= y += 10;
-		s_no_spheres_box.generic.name	= "remove spheres";
-		s_no_spheres_box.generic.callback = DMFlagCallback;
-		s_no_spheres_box.itemnames = yes_no_names;
-		s_no_spheres_box.curvalue = ( dmflags & DF_NO_SPHERES ) != 0;
-
-	}
-//ROGUE
-//============
-
-	Menu_AddItem( &s_dmoptions_menu, &s_falls_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_weapons_stay_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_instant_powerups_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_powerups_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_health_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_armor_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_spawn_farthest_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_samelevel_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_force_respawn_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_teamplay_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_allow_exit_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_infinite_ammo_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_fixed_fov_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_quad_drop_box );
-	Menu_AddItem( &s_dmoptions_menu, &s_friendlyfire_box );
-
-//=======
-//ROGUE
-	if(Developer_searchpath(2) == 2)
-	{
-		Menu_AddItem( &s_dmoptions_menu, &s_no_mines_box );
-		Menu_AddItem( &s_dmoptions_menu, &s_no_nukes_box );
-		Menu_AddItem( &s_dmoptions_menu, &s_stack_double_box );
-		Menu_AddItem( &s_dmoptions_menu, &s_no_spheres_box );
-	}
-//ROGUE
-//=======
-
-	Menu_Center( &s_dmoptions_menu );
-
-	// set the original dmflags statusbar
-	DMFlagCallback( 0 );
-	Menu_SetStatusBar( &s_dmoptions_menu, dmoptions_statusbar );
-}
-
 void DMOptions_MenuDraw(void)
 {
 	Menu_Draw( &s_dmoptions_menu );
@@ -3140,138 +3516,6 @@ void M_Menu_DMOptions_f (void)
 {
 	DMOptions_MenuInit();
 	M_PushMenu( DMOptions_MenuDraw, DMOptions_MenuKey );
-}
-
-/*
-=============================================================================
-
-DOWNLOADOPTIONS BOOK MENU
-
-=============================================================================
-*/
-static menuframework_s s_downloadoptions_menu;
-
-static menuseparator_s	s_download_title;
-static menulist_s	s_allow_download_box;
-static menulist_s	s_allow_download_maps_box;
-static menulist_s	s_allow_download_models_box;
-static menulist_s	s_allow_download_players_box;
-static menulist_s	s_allow_download_sounds_box;
-
-static void DownloadCallback( void *self )
-{
-	menulist_s *f = ( menulist_s * ) self;
-
-	if (f == &s_allow_download_box)
-	{
-		Cvar_SetValue("allow_download", f->curvalue);
-	}
-
-	else if (f == &s_allow_download_maps_box)
-	{
-		Cvar_SetValue("allow_download_maps", f->curvalue);
-	}
-
-	else if (f == &s_allow_download_models_box)
-	{
-		Cvar_SetValue("allow_download_models", f->curvalue);
-	}
-
-	else if (f == &s_allow_download_players_box)
-	{
-		Cvar_SetValue("allow_download_players", f->curvalue);
-	}
-
-	else if (f == &s_allow_download_sounds_box)
-	{
-		Cvar_SetValue("allow_download_sounds", f->curvalue);
-	}
-}
-
-void DownloadOptions_MenuInit( void )
-{
-	static const char *yes_no_names[] =
-	{
-		"no", "yes", 0
-	};
-	int y = 0;
-
-	s_downloadoptions_menu.x = viddef.width * 0.50;
-	s_downloadoptions_menu.nitems = 0;
-
-	s_download_title.generic.type = MTYPE_SEPARATOR;
-	s_download_title.generic.name = "Download Options";
-	s_download_title.generic.x    = 48;
-	s_download_title.generic.y	 = y;
-
-	s_allow_download_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_download_box.generic.x	= 0;
-	s_allow_download_box.generic.y	= y += 20;
-	s_allow_download_box.generic.name	= "allow downloading";
-	s_allow_download_box.generic.callback = DownloadCallback;
-	s_allow_download_box.itemnames = yes_no_names;
-	s_allow_download_box.curvalue = (Cvar_VariableValue("allow_download") != 0);
-
-	s_allow_download_maps_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_download_maps_box.generic.x	= 0;
-	s_allow_download_maps_box.generic.y	= y += 20;
-	s_allow_download_maps_box.generic.name	= "maps";
-	s_allow_download_maps_box.generic.callback = DownloadCallback;
-	s_allow_download_maps_box.itemnames = yes_no_names;
-	s_allow_download_maps_box.curvalue = (Cvar_VariableValue("allow_download_maps") != 0);
-
-	s_allow_download_players_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_download_players_box.generic.x	= 0;
-	s_allow_download_players_box.generic.y	= y += 10;
-	s_allow_download_players_box.generic.name	= "player models/skins";
-	s_allow_download_players_box.generic.callback = DownloadCallback;
-	s_allow_download_players_box.itemnames = yes_no_names;
-	s_allow_download_players_box.curvalue = (Cvar_VariableValue("allow_download_players") != 0);
-
-	s_allow_download_models_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_download_models_box.generic.x	= 0;
-	s_allow_download_models_box.generic.y	= y += 10;
-	s_allow_download_models_box.generic.name	= "models";
-	s_allow_download_models_box.generic.callback = DownloadCallback;
-	s_allow_download_models_box.itemnames = yes_no_names;
-	s_allow_download_models_box.curvalue = (Cvar_VariableValue("allow_download_models") != 0);
-
-	s_allow_download_sounds_box.generic.type = MTYPE_SPINCONTROL;
-	s_allow_download_sounds_box.generic.x	= 0;
-	s_allow_download_sounds_box.generic.y	= y += 10;
-	s_allow_download_sounds_box.generic.name	= "sounds";
-	s_allow_download_sounds_box.generic.callback = DownloadCallback;
-	s_allow_download_sounds_box.itemnames = yes_no_names;
-	s_allow_download_sounds_box.curvalue = (Cvar_VariableValue("allow_download_sounds") != 0);
-
-	Menu_AddItem( &s_downloadoptions_menu, &s_download_title );
-	Menu_AddItem( &s_downloadoptions_menu, &s_allow_download_box );
-	Menu_AddItem( &s_downloadoptions_menu, &s_allow_download_maps_box );
-	Menu_AddItem( &s_downloadoptions_menu, &s_allow_download_players_box );
-	Menu_AddItem( &s_downloadoptions_menu, &s_allow_download_models_box );
-	Menu_AddItem( &s_downloadoptions_menu, &s_allow_download_sounds_box );
-
-	Menu_Center( &s_downloadoptions_menu );
-
-	// skip over title
-	if (s_downloadoptions_menu.cursor == 0)
-		s_downloadoptions_menu.cursor = 1;
-}
-
-void DownloadOptions_MenuDraw(void)
-{
-	Menu_Draw( &s_downloadoptions_menu );
-}
-
-const char *DownloadOptions_MenuKey( int key )
-{
-	return Default_MenuKey( &s_downloadoptions_menu, key );
-}
-
-void M_Menu_DownloadOptions_f (void)
-{
-	DownloadOptions_MenuInit();
-	M_PushMenu( DownloadOptions_MenuDraw, DownloadOptions_MenuKey );
 }
 /*
 =============================================================================
@@ -3356,97 +3600,193 @@ PLAYER CONFIG MENU
 static menuframework_s	s_player_config_menu;
 static menufield_s		s_player_name_field;
 static menulist_s		s_player_model_box;
-static menulist_s		s_player_skin_box;
-static menulist_s		s_player_handedness_box;
 static menulist_s		s_player_rate_box;
-static menuseparator_s	s_player_skin_title;
+static menulist_s		s_player_handedness_box;	// unreferenced, as in Quake II 3.19
+static menuseparator_s	s_player_hand_title;	/* unused */
+static int menu_cursor_prev;	/* unused */
 static menuseparator_s	s_player_model_title;
-static menuseparator_s	s_player_hand_title;
 static menuseparator_s	s_player_rate_title;
-static menuaction_s		s_player_download_action;
 
-#define MAX_DISPLAYNAME 16
-#define MAX_PLAYERMODELS 1024
+// Kingpin: head / body / legs skin pickers, four extras pickers and the download-skins picker
+static menulist_s		s_player_head_skin_list;
+static menulist_s		s_playerconfig_body_box;
+static menulist_s		s_legs_box;
+static menulist_s		s_extra_box_control[4];
+static menulist_s		s_player_download_box;
+static menuseparator_s	s_player_head_title;
+static menuseparator_s	s_player_body_part_line;
+static menuseparator_s	s_legs_label_separator;
+static menuseparator_s	s_player_extras_titles[4];
+static menuseparator_s	s_download_skins_title;
+int s_rate_i = 0;								// the loop counter lives in memory
+static int s_player_model_sel = 0;
+char currentskin[1024];							// "hhh bbb lll" skin numbers (1024 like Quake II's PlayerConfig_MenuInit local)
+char currentdirectory[1024];					// model directory of the skin cvar
+char currentextras[32];
+int kp_extras_sel[4];
 
+#define MAX_DISPLAYNAME 32
+#define MAX_PLAYERMODELS 128
+
+// Kingpin's model info (0x368 bytes each): body / legs / head skin counts and name lists, then a 16 byte
+// display name and the directory (0x28, pmicmpfnc); the rest (0x68..0x368) is skin / attachment data
 typedef struct
 {
 	int		nskins;
+	int		nskins_legs;
+	int		nskins_head;
 	char	**skindisplaynames;
-	char	displayname[MAX_DISPLAYNAME];
+	char	**skindisplaynames_legs;
+	char	**skindisplaynames_head;
+	char	displayname[16];
 	char	directory[MAX_QPATH];
+	char	kp_rest[0x368 - 0x68];
 } playermodelinfo_s;
 
 static playermodelinfo_s s_pmi[MAX_PLAYERMODELS];
 static char *s_pmnames[MAX_PLAYERMODELS];
 static int s_numplayermodels;
 
-static int rate_tbl[] = { 2500, 3200, 5000, 10000, 25000, 0 };
-static const char *rate_names[] = { "28.8 Modem", "33.6 Modem", "Single ISDN",
-	"Dual ISDN/Cable", "T1/LAN", "User defined", 0 };
+// Kingpin: the skin chosen per player model: 128 models x { legs, head, body } skin index;
+// the player setup menu (ModelCallback loads the selection of s_player_model into the three skin pickers, PlayerConfig_MenuDraw
+// stores it back) and PlayerConfig_ClearSkinSelection (called from CL_InitLocal) clears it
+static int s_skin_selected_table[0x180];
 
-void DownloadOptionsFunc( void *self )
-{
-	M_Menu_DownloadOptions_f();
-}
+static int rate_tbl[] = { 2500, 3200, 4000, 5000, 10000, 25000, 0 };
+/* seven names and a NULL (rate_tbl above is the rate of the first six), as the original game */
+static const char *rate_names[] = { "28.8 Modem", "33.6 Modem", "56 Modem", "64k ISDN",
+	"128k ISDN/Cable", "T1/LAN", "User defined", 0 };
+static int s_head_skin = -1;
+static int s_body_skin = -1;
+static int s_legs_skin = -1;
 
-static void HandednessCallback( void *unused )
-{
-	Cvar_SetValue( "hand", s_player_handedness_box.curvalue );
-}
 
-static void RateCallback( void *unused )
-{
-	if (s_player_rate_box.curvalue != sizeof(rate_tbl) / sizeof(*rate_tbl) - 1)
-		Cvar_SetValue( "rate", rate_tbl[s_player_rate_box.curvalue] );
-}
-
-static void ModelCallback( void *unused )
-{
-	s_player_skin_box.itemnames = s_pmi[s_player_model_box.curvalue].skindisplaynames;
-	s_player_skin_box.curvalue = 0;
-}
-
-static void FreeFileList( char **list, int n )
+void PlayerConfig_ClearSkinSelection( void *unused )
 {
 	int i;
 
-	for ( i = 0; i < n; i++ )
+	for ( i = 0; i < 0x180; i++ )
+		s_skin_selected_table[i] = 0;
+}
+
+int PlayerConfig_ScanAndSelect( void )
+{
+	extern cvar_t *skin;
+	extern cvar_t *extras;
+	char *p;
+	int k;
+
+	PlayerConfig_ScanDirectories();
+
+	if ( !s_numplayermodels )
+		return 0;
+
+	Cvar_SetValue( "hand", 0 );
+
+	strcpy( currentdirectory, skin->string );
+	if ( strchr( currentdirectory, '/' ) )
 	{
-		if ( list[i] )
+		strcpy( currentskin, strchr( currentdirectory, '/' ) + 1 );
+		*strchr( currentdirectory, '/' ) = 0;
+	}
+	else if ( strchr( currentdirectory, '\\' ) )
+	{
+		strcpy( currentskin, strchr( currentdirectory, '\\' ) + 1 );
+		*strchr( currentdirectory, '\\' ) = 0;
+	}
+	else
+	{
+		strcpy( currentdirectory, "male_thug" );
+		strcpy( currentskin, "001 001 001" );
+	}
+
+	qsort( s_pmi, s_numplayermodels, sizeof( s_pmi[0] ), pmicmpfnc );
+
+	memset( s_pmnames, 0, 0x200 );
+	for ( s_rate_i = 0; s_rate_i < s_numplayermodels; s_rate_i++ )
+	{
+		s_pmnames[s_rate_i] = s_pmi[s_rate_i].displayname;
+		if ( Q_stricmp( s_pmi[s_rate_i].directory, currentdirectory ) == 0 )
 		{
-			free( list[i] );
-			list[i] = 0;
+			s_player_model_sel = s_rate_i;
+			if ( strlen( currentskin ) < 11 )
+				break;
+			{
+				currentskin[7] = 0;
+				currentskin[3] = 0;
+				for ( k = 0; k < s_pmi[s_rate_i].nskins_head; k++ )
+					if ( Q_stricmp( s_pmi[s_rate_i].skindisplaynames_head[k] + 5, currentskin ) == 0 )
+					{
+						s_head_skin = k;
+						break;
+					}
+				for ( k = 0; k < s_pmi[s_rate_i].nskins; k++ )
+					if ( Q_stricmp( s_pmi[s_rate_i].skindisplaynames[k] + 5, currentskin + 4 ) == 0 )
+					{
+						s_body_skin = k;
+						break;
+					}
+				for ( k = 0; k < s_pmi[s_rate_i].nskins_legs; k++ )
+					if ( Q_stricmp( s_pmi[s_rate_i].skindisplaynames_legs[k] + 5, currentskin + 8 ) == 0 )
+					{
+						s_legs_skin = k;
+						break;
+					}
+				currentskin[7] = ' ';
+				currentskin[3] = ' ';
+			}
 		}
 	}
-	free( list );
+	if ( s_head_skin < 0 )
+		s_head_skin = 0;
+	if ( s_body_skin < 0 )
+		s_body_skin = 0;
+	if ( s_legs_skin < 0 )
+		s_legs_skin = 0;
+
+	for ( k = 0; k < 4; k++ )
+		kp_extras_sel[k] = 0;
+	strcpy( currentextras, extras->string );
+	for ( s_rate_i = 0; s_rate_i < 4 && currentextras[s_rate_i]; s_rate_i++ )
+		kp_extras_sel[s_rate_i] = currentextras[s_rate_i] - '0';
+	return 1;
 }
 
-static qboolean IconOfSkinExists( char *skin, char **pcxfiles, int npcxfiles )
-{
-	int i;
-	char scratch[1024];
 
-	strcpy( scratch, skin );
-	*strrchr( scratch, '.' ) = 0;
-	strcat( scratch, "_i.pcx" );
-
-	for ( i = 0; i < npcxfiles; i++ )
-	{
-		if ( strcmp( pcxfiles[i], scratch ) == 0 )
-			return true;
-	}
-
-	return false;
-}
+/* PlayerConfig_ScanDirectories: Kingpin's player model scan. Per players/<model> directory:
+   skinfolder.txt names the directories of the body / head / legs skins ("body:dir" lines, else one directory for all),
+   extras.txt lists up to four extras groups ("1".."9" selects a group and its title, "+" adds an entry), then body.mdx has to exist
+   and the sorted lists of body_*.tga / head_*.tga / legs_*.tga skins (p1.tga and p2.tga skipped) are collected.
+   Struct member offsets inside playermodelinfo_s.kp_rest: body skin directory 0, head 0x40, legs 0x80, extras 0xC0 (4 x 8 x 16 chars,
+   the first entry "N/A", then "none" for a selected group), extras titles 0x2C0 (4 x 16 chars, "(unused)"). */
+#define PMI_BODYDIR( p )	( ( p )->kp_rest )
+#define PMI_HEADDIR( p )	( ( p )->kp_rest + 0x40 )
+#define PMI_LEGSDIR( p )	( ( p )->kp_rest + 0x80 )
+#define PMI_EXTRAS( p, e, n )	( ( p )->kp_rest + 0xC0 + ( e ) * 0x80 + ( n ) * 0x10 )
+#define PMI_EXTRATITLE( p, e )	( ( p )->kp_rest + 0x2C0 + ( e ) * 0x10 )
 
 static qboolean PlayerConfig_ScanDirectories( void )
 {
 	char findname[1024];
 	char scratch[1024];
-	int ndirs = 0, npms = 0;
+	char skinfolder[3][64];
+	char junk[16];
+	int ndirs = 0, npms;
+	int nfiles;
+	int nbody, nhead, nlegs;
 	char **dirnames;
+	char **filenames;
+	char **skinnames;
 	char *path = NULL;
-	int i;
+	char *body_dir, *head_dir, *legs_dir;
+	char *a, *b, *c, *src;
+	int i, k, j, m, nskins, pos;	// k is also the skinfolder loop counter and the extras group
+	char ch;
+	char *name;
+	FILE *f;
+	FILE *fp;		/* fp, m and n: the extras file, the init and '+' counters */
+	int size;
+	int n;
 
 	extern char **FS_ListFiles( char *, int *, unsigned, unsigned );
 
@@ -3476,19 +3816,78 @@ static qboolean PlayerConfig_ScanDirectories( void )
 
 	for ( i = 0; i < npms; i++ )
 	{
-		int k, s;
-		char *a, *b, *c;
-		char **pcxnames;
-		char **skinnames;
-		int npcxfiles;
-		int nskins = 0;
-
 		if ( dirnames[i] == 0 )
 			continue;
 
 		// verify the existence of tris.md2
+		// skinfolder.txt: where the body / head / legs skins of this model live
 		strcpy( scratch, dirnames[i] );
-		strcat( scratch, "/tris.md2" );
+		strcat( scratch, "/skinfolder.txt" );
+		f = fopen( scratch, "r" );
+		memset( skinfolder, 0, sizeof( skinfolder ) );
+		body_dir = head_dir = legs_dir = skinfolder[0];
+		if ( f )
+		{
+			fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] );
+			fclose( f );
+			if ( skinfolder[0][0] )
+			{
+				if ( !strstr( skinfolder[0], "body:" ) && !strstr( skinfolder[0], "legs:" ) && !strstr( skinfolder[0], "head:" ) )
+				{
+					body_dir = head_dir = legs_dir = skinfolder[0];
+				}
+				else
+				{
+					// Kingpin: this loop counter is the extras group variable below (it ends at 3),
+					// so a '+' line before any digit line adds to group 3 here and to a stale group otherwise
+					for ( k = 0; k < 3; k++ )
+					{
+						if ( strstr( skinfolder[k], "body:" ) )
+							body_dir = skinfolder[k] + 5;
+						else if ( strstr( skinfolder[k], "head:" ) )
+							head_dir = skinfolder[k] + 5;
+						else if ( strstr( skinfolder[k], "legs:" ) )
+							legs_dir = skinfolder[k] + 5;
+					}
+				}
+			}
+		}
+
+		// extras.txt
+		strcpy( scratch, dirnames[i] );
+		strcat( scratch, "/extras.txt" );
+		fp = fopen( scratch, "r" );
+		memset( PMI_EXTRAS( &s_pmi[s_numplayermodels], 0, 0 ), 0, 0x200 );
+		for ( m = 0; m < 4; m++ )
+		{
+			strcpy( PMI_EXTRATITLE( &s_pmi[s_numplayermodels], m ), "(unused)" );
+			strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], m, 0 ), "N/A" );
+		}
+		if ( fp )
+		{
+			while ( !feof( fp ) )
+			{
+				fscanf( fp, "%c", &ch );
+				if ( ch >= '1' && ch <= '9' )
+				{
+					k = ch - '1';
+					fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) );
+					strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], k, 0 ), "none" );
+				}
+				else if ( ch == '+' )
+				{
+					for ( n = 0; n < 8; n++ )
+						if ( !*PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) )
+							break;
+					fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
+				}
+			}
+			fclose( fp );
+		}
+
+		// verify the existence of body.mdx
+		strcpy( scratch, dirnames[i] );
+		strcat( scratch, "/body.mdx" );
 		if ( !Sys_FindFirst( scratch, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM ) )
 		{
 			free( dirnames[i] );
@@ -3499,45 +3898,35 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		Sys_FindClose();
 
 		// verify the existence of at least one pcx skin
+		// body skins
 		strcpy( scratch, dirnames[i] );
-		strcat( scratch, "/*.pcx" );
-		pcxnames = FS_ListFiles( scratch, &npcxfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
+		if ( *body_dir )
+		{
+			src = strstr( scratch, "players/" );
+			strcpy( src, body_dir );
+		}
+		strcat( scratch, "/body_*.tga" );
+		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
 
-		if ( !pcxnames )
+		if ( !filenames )
 		{
 			free( dirnames[i] );
 			dirnames[i] = 0;
 			continue;
 		}
-
-		// count valid skins, which consist of a skin with a matching "_i" icon
-		for ( k = 0; k < npcxfiles-1; k++ )
-		{
-			if ( !strstr( pcxnames[k], "_i.pcx" ) )
-			{
-				if ( IconOfSkinExists( pcxnames[k], pcxnames, npcxfiles - 1 ) )
-				{
-					nskins++;
-				}
-			}
-		}
-		if ( !nskins )
+		if ( !nfiles )
 			continue;
 
-		skinnames = malloc( sizeof( char * ) * ( nskins + 1 ) );
-		memset( skinnames, 0, sizeof( char * ) * ( nskins + 1 ) );
-
-		// copy the valid skins
-		for ( s = 0, k = 0; k < npcxfiles-1; k++ )
+		nskins = 0;
+		size = sizeof( char * ) * ( nfiles + 1 );
+		skinnames = malloc( size );
+		memset( skinnames, 0, size );
+		for ( k = 0; k < nfiles -1; k++ )
 		{
-			char *a, *b, *c;
-
-			if ( !strstr( pcxnames[k], "_i.pcx" ) )
-			{
-				if ( IconOfSkinExists( pcxnames[k], pcxnames, npcxfiles - 1 ) )
+			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
 				{
-					a = strrchr( pcxnames[k], '/' );
-					b = strrchr( pcxnames[k], '\\' );
+					a = strrchr( filenames[k], '/' );
+					b = strrchr( filenames[k], '\\' );
 
 					if ( a > b )
 						c = a;
@@ -3548,16 +3937,130 @@ static qboolean PlayerConfig_ScanDirectories( void )
 
 					if ( strrchr( scratch, '.' ) )
 						*strrchr( scratch, '.' ) = 0;
-
-					skinnames[s] = strdup( scratch );
-					s++;
+				name = strdup( scratch );
+				// sorted insert
+				if ( nskins > 0 )
+				{
+					for ( pos = 0; pos < nskins; pos++ )
+						if ( strcmp( skinnames[pos], name ) > 0 )
+							break;
+					for ( j = nskins; j > pos; j-- )
+						skinnames[j] = skinnames[j - 1];
+				}
+				else
+					pos = 0;
+				skinnames[pos] = name;
+				nskins++;
 				}
 			}
-		}
-
-		// at this point we have a valid player model
-		s_pmi[s_numplayermodels].nskins = nskins;
+		nbody = nskins;
+		s_pmi[s_numplayermodels].nskins = nbody;
 		s_pmi[s_numplayermodels].skindisplaynames = skinnames;
+
+		// head skins
+		strcpy( scratch, dirnames[i] );
+		if ( *head_dir )
+		{
+			src = strstr( scratch, "players/" );
+			strcpy( src, head_dir );
+		}
+		strcat( scratch, "/head_*.tga" );
+		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
+		if ( !filenames )
+		{
+			free( dirnames[i] );
+			dirnames[i] = 0;
+			continue;
+		}
+		if ( !nfiles )
+			continue;
+		nskins = 0;
+		size = sizeof( char * ) * ( nfiles + 1 );
+		skinnames = malloc( size );
+		memset( skinnames, 0, size );
+		for ( k = 0; k < nfiles - 1; k++ )
+		{
+			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
+			{
+				a = strrchr( filenames[k], '/' );
+				b = strrchr( filenames[k], '\\' );
+				if ( a > b )
+					c = a;
+				else
+					c = b;
+				strcpy( scratch, c + 1 );
+				if ( strrchr( scratch, '.' ) )
+					*strrchr( scratch, '.' ) = 0;
+				name = strdup( scratch );
+				if ( nskins > 0 )
+				{
+					for ( pos = 0; pos < nskins; pos++ )
+						if ( strcmp( skinnames[pos], name ) > 0 )
+							break;
+					for ( j = nskins; j > pos; j-- )
+						skinnames[j] = skinnames[j - 1];
+				}
+				else
+					pos = 0;
+				skinnames[pos] = name;
+				nskins++;
+			}
+		}
+		nhead = nskins;
+		s_pmi[s_numplayermodels].nskins_head = nhead;
+		s_pmi[s_numplayermodels].skindisplaynames_head = skinnames;
+
+		// legs skins
+		strcpy( scratch, dirnames[i] );
+		if ( *legs_dir )
+		{
+			src = strstr( scratch, "players/" );
+			strcpy( src, legs_dir );
+		}
+		strcat( scratch, "/legs_*.tga" );
+		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
+		if ( !filenames )
+		{
+			free( dirnames[i] );
+			dirnames[i] = 0;
+			continue;
+		}
+		if ( !nfiles )
+			continue;
+		nskins = 0;
+		size = sizeof( char * ) * ( nfiles + 1 );
+		skinnames = malloc( size );
+		memset( skinnames, 0, size );
+		for ( k = 0; k < nfiles - 1; k++ )
+		{
+			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
+			{
+				a = strrchr( filenames[k], '/' );
+				b = strrchr( filenames[k], '\\' );
+				if ( a > b )
+					c = a;
+				else
+					c = b;
+				strcpy( scratch, c + 1 );
+				if ( strrchr( scratch, '.' ) )
+					*strrchr( scratch, '.' ) = 0;
+				name = strdup( scratch );
+				pos = 0;
+				if ( nskins > 0 )
+				{
+					for ( pos = 0; pos < nskins; pos++ )
+						if ( strcmp( skinnames[pos], name ) > 0 )
+							break;
+					for ( j = nskins; j > pos; j-- )
+						skinnames[j] = skinnames[j - 1];
+				}
+				skinnames[pos] = name;
+				nskins++;
+			}
+		}
+		nlegs = nskins;
+		s_pmi[s_numplayermodels].nskins_legs = nlegs;
+		s_pmi[s_numplayermodels].skindisplaynames_legs = skinnames;
 
 		// make short name for the model
 		a = strrchr( dirnames[i], '/' );
@@ -3568,15 +4071,45 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		else
 			c = b;
 
-		strncpy( s_pmi[s_numplayermodels].displayname, c + 1, MAX_DISPLAYNAME-1 );
+		strncpy( s_pmi[s_numplayermodels].displayname, c + 1, 15 );
 		strcpy( s_pmi[s_numplayermodels].directory, c + 1 );
 
-		FreeFileList( pcxnames, npcxfiles );
+		if ( *body_dir )
+		{
+			strcpy( PMI_BODYDIR( &s_pmi[s_numplayermodels] ), body_dir );
+			strcpy( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), head_dir );
+			strcpy( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), legs_dir );
+		}
+		else
+		{
+			strcpy( PMI_BODYDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
+			strcpy( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
+			strcpy( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
+		}
+
+		FreeFileList( filenames, nfiles );
 
 		s_numplayermodels++;
+		continue;
 	}
 	if ( dirnames )
 		FreeFileList( dirnames, ndirs );
+	return true;
+}
+
+static void FreeFileList( char **list, int n )
+{
+	int i;
+
+	for ( i = 0; i < n; i++ )
+	{
+		if ( list[i] )
+		{
+			free( list[i] );
+			list[i] = 0;
+		}
+	}
+	free( list );
 }
 
 static int pmicmpfnc( const void *_a, const void *_b )
@@ -3601,74 +4134,33 @@ static int pmicmpfnc( const void *_a, const void *_b )
 }
 
 
+/* PlayerConfig_ScanAndSelect (runs the directory scan, then selects the model/skin named by the skin cvar), ModelCallback / RateCallback /
+   PlayerConfig_DownloadCallback: the box callbacks, PlayerConfig_FillExtrasLists: fills the extras name table s_accessory_items for the selected
+   model (Quake II names where the behaviour matches: RateCallback is the same code). */
+int PlayerConfig_ScanAndSelect( void );
+/* Forward declarations of the callbacks defined after PlayerConfig_MenuInit. */
+void ModelCallback( void * );
+void RateCallback( void * );
+void PlayerConfig_DownloadCallback( void * );
+void PlayerConfig_FillExtrasLists( void );
+
 qboolean PlayerConfig_MenuInit( void )
 {
 	extern cvar_t *name;
-	extern cvar_t *team;
-	extern cvar_t *skin;
-	char currentdirectory[1024];
-	char currentskin[1024];
-	int i = 0;
+	int j;
 
-	int currentdirectoryindex = 0;
-	int currentskinindex = 0;
+	static const char *yesno_names[] = {
+		"no",
+		"yes", 0 };
 
-	cvar_t *hand = Cvar_Get( "hand", "0", CVAR_USERINFO | CVAR_ARCHIVE );
-
-	static const char *handedness[] = { "right", "left", "center", 0 };
-
-	PlayerConfig_ScanDirectories();
-
-	if (s_numplayermodels == 0)
+	if ( !PlayerConfig_ScanAndSelect() )
 		return false;
 
-	if ( hand->value < 0 || hand->value > 2 )
-		Cvar_SetValue( "hand", 0 );
-
-	strcpy( currentdirectory, skin->string );
-
-	if ( strchr( currentdirectory, '/' ) )
-	{
-		strcpy( currentskin, strchr( currentdirectory, '/' ) + 1 );
-		*strchr( currentdirectory, '/' ) = 0;
-	}
-	else if ( strchr( currentdirectory, '\\' ) )
-	{
-		strcpy( currentskin, strchr( currentdirectory, '\\' ) + 1 );
-		*strchr( currentdirectory, '\\' ) = 0;
-	}
-	else
-	{
-		strcpy( currentdirectory, "male" );
-		strcpy( currentskin, "grunt" );
-	}
-
-	qsort( s_pmi, s_numplayermodels, sizeof( s_pmi[0] ), pmicmpfnc );
-
-	memset( s_pmnames, 0, sizeof( s_pmnames ) );
-	for ( i = 0; i < s_numplayermodels; i++ )
-	{
-		s_pmnames[i] = s_pmi[i].displayname;
-		if ( Q_stricmp( s_pmi[i].directory, currentdirectory ) == 0 )
-		{
-			int j;
-
-			currentdirectoryindex = i;
-
-			for ( j = 0; j < s_pmi[i].nskins; j++ )
-			{
-				if ( Q_stricmp( s_pmi[i].skindisplaynames[j], currentskin ) == 0 )
-				{
-					currentskinindex = j;
-					break;
-				}
-			}
-		}
-	}
-
-	s_player_config_menu.x = viddef.width / 2 - 95; 
-	s_player_config_menu.y = viddef.height / 2 - 97;
+	s_player_config_menu.x = viddef.width / 2; 
+	s_player_config_menu.y = viddef.height / 2;
 	s_player_config_menu.nitems = 0;
+	s_player_config_menu.xoffset = -70;
+	s_player_config_menu.yoffset = -20;
 
 	s_player_name_field.generic.type = MTYPE_FIELD;
 	s_player_name_field.generic.name = "name";
@@ -3682,148 +4174,572 @@ qboolean PlayerConfig_MenuInit( void )
 
 	s_player_model_title.generic.type = MTYPE_SEPARATOR;
 	s_player_model_title.generic.name = "model";
-	s_player_model_title.generic.x    = -8;
+	s_player_model_title.generic.x    = -16;
 	s_player_model_title.generic.y	 = 60;
 
+	s_player_model_box.generic.x	= -86;
 	s_player_model_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_model_box.generic.x	= -56;
 	s_player_model_box.generic.y	= 70;
 	s_player_model_box.generic.callback = ModelCallback;
-	s_player_model_box.generic.cursor_offset = -48;
-	s_player_model_box.curvalue = currentdirectoryindex;
+	s_player_model_box.generic.cursor_offset = -8;
+	s_player_model_box.curvalue = s_player_model_sel;
 	s_player_model_box.itemnames = s_pmnames;
 
-	s_player_skin_title.generic.type = MTYPE_SEPARATOR;
-	s_player_skin_title.generic.name = "skin";
-	s_player_skin_title.generic.x    = -16;
-	s_player_skin_title.generic.y	 = 84;
+	s_player_head_title.generic.type = MTYPE_SEPARATOR;
+	s_player_head_title.generic.name = "head skin";
+	s_player_head_title.generic.x    = -16;
+	s_player_head_title.generic.y	 = 90;
 
-	s_player_skin_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_skin_box.generic.x	= -56;
-	s_player_skin_box.generic.y	= 94;
-	s_player_skin_box.generic.name	= 0;
-	s_player_skin_box.generic.callback = 0;
-	s_player_skin_box.generic.cursor_offset = -48;
-	s_player_skin_box.curvalue = currentskinindex;
-	s_player_skin_box.itemnames = s_pmi[currentdirectoryindex].skindisplaynames;
+	s_player_head_skin_list.generic.type = MTYPE_SPINCONTROL;
+	s_player_head_skin_list.generic.x	= -86;
+	s_player_head_skin_list.generic.y	= 100;
+	s_player_head_skin_list.generic.name	= 0;
+	s_player_head_skin_list.generic.callback = 0;
+	s_player_head_skin_list.generic.cursor_offset = -8;
+	s_player_head_skin_list.curvalue = s_head_skin;
+	s_player_head_skin_list.itemnames = (const char **)s_pmi[s_player_model_sel].skindisplaynames_head;
 
-	s_player_hand_title.generic.type = MTYPE_SEPARATOR;
-	s_player_hand_title.generic.name = "handedness";
-	s_player_hand_title.generic.x    = 32;
-	s_player_hand_title.generic.y	 = 108;
+	s_player_body_part_line.generic.type = MTYPE_SEPARATOR;
+	s_player_body_part_line.generic.name = "body skin";
+	s_player_body_part_line.generic.x    = -16;
+	s_player_body_part_line.generic.y	 = 110;
 
-	s_player_handedness_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_handedness_box.generic.x	= -56;
-	s_player_handedness_box.generic.y	= 118;
-	s_player_handedness_box.generic.name	= 0;
-	s_player_handedness_box.generic.cursor_offset = -48;
-	s_player_handedness_box.generic.callback = HandednessCallback;
-	s_player_handedness_box.curvalue = Cvar_VariableValue( "hand" );
-	s_player_handedness_box.itemnames = handedness;
+	s_playerconfig_body_box.generic.type = MTYPE_SPINCONTROL;
+	s_playerconfig_body_box.generic.x	= -86;
+	s_playerconfig_body_box.generic.y	= 120;
+	s_playerconfig_body_box.generic.name	= 0;
+	s_playerconfig_body_box.generic.callback = 0;
+	s_playerconfig_body_box.generic.cursor_offset = -8;
+	s_playerconfig_body_box.curvalue = s_body_skin;
+	s_playerconfig_body_box.itemnames = (const char **)s_pmi[s_player_model_sel].skindisplaynames;
 
-	for (i = 0; i < sizeof(rate_tbl) / sizeof(*rate_tbl) - 1; i++)
-		if (Cvar_VariableValue("rate") == rate_tbl[i])
+	s_legs_label_separator.generic.type = MTYPE_SEPARATOR;
+	s_legs_label_separator.generic.name = "legs skin";
+	s_legs_label_separator.generic.x    = -16;
+	s_legs_label_separator.generic.y	 = 130;
+
+	s_legs_box.generic.type = MTYPE_SPINCONTROL;
+	s_legs_box.generic.x	= -86;
+	s_legs_box.generic.y	= 140;
+	s_legs_box.generic.name	= 0;
+	s_legs_box.generic.callback = 0;
+	s_legs_box.generic.cursor_offset = -8;
+	s_legs_box.curvalue = s_legs_skin;
+	s_legs_box.itemnames = (const char **)s_pmi[s_player_model_sel].skindisplaynames_legs;
+
+	for ( j = 0; j < 4; j++ )
+	{
+		s_player_extras_titles[j].generic.type = MTYPE_SEPARATOR;
+		s_player_extras_titles[j].generic.name = "extras";
+		s_player_extras_titles[j].generic.x    = -16;
+		s_player_extras_titles[j].generic.y	 = 165 + j * 20;
+
+		s_extra_box_control[j].generic.type = MTYPE_SPINCONTROL;
+		s_extra_box_control[j].generic.x	= -86;
+		s_extra_box_control[j].generic.y	= 175 + j * 20;
+		s_extra_box_control[j].generic.name	= 0;
+		s_extra_box_control[j].generic.callback = 0;
+		s_extra_box_control[j].generic.cursor_offset = -8;
+		s_extra_box_control[j].curvalue = kp_extras_sel[j];
+		s_extra_box_control[j].itemnames = rate_names;
+	}
+
+	for (s_rate_i = 0; s_rate_i < sizeof(rate_tbl) / sizeof(*rate_tbl) - 1; s_rate_i++)
+		if (Cvar_VariableValue("rate") == rate_tbl[s_rate_i])
 			break;
 
 	s_player_rate_title.generic.type = MTYPE_SEPARATOR;
 	s_player_rate_title.generic.name = "connect speed";
-	s_player_rate_title.generic.x    = 56;
-	s_player_rate_title.generic.y	 = 156;
+	s_player_rate_title.generic.x    = -16;
 
+	s_player_rate_title.generic.y	 = 275;
 	s_player_rate_box.generic.type = MTYPE_SPINCONTROL;
-	s_player_rate_box.generic.x	= -56;
-	s_player_rate_box.generic.y	= 166;
+	s_player_rate_box.generic.x	= -86;
+	s_player_rate_box.generic.y	= 285;
 	s_player_rate_box.generic.name	= 0;
-	s_player_rate_box.generic.cursor_offset = -48;
+	s_player_rate_box.generic.cursor_offset = -8;
 	s_player_rate_box.generic.callback = RateCallback;
-	s_player_rate_box.curvalue = i;
+	s_player_rate_box.curvalue = s_rate_i;
 	s_player_rate_box.itemnames = rate_names;
-
-	s_player_download_action.generic.type = MTYPE_ACTION;
-	s_player_download_action.generic.name	= "download options";
-	s_player_download_action.generic.flags= QMF_LEFT_JUSTIFY;
-	s_player_download_action.generic.x	= -24;
-	s_player_download_action.generic.y	= 186;
-	s_player_download_action.generic.statusbar = NULL;
-	s_player_download_action.generic.callback = DownloadOptionsFunc;
+	s_download_skins_title.generic.type = MTYPE_SEPARATOR;
+	s_download_skins_title.generic.name	= "download skins";
+	s_download_skins_title.generic.x	= -16;
+	s_download_skins_title.generic.y	 = 300;
+	s_player_download_box.generic.type = MTYPE_SPINCONTROL;
+	s_player_download_box.generic.x	= -86;
+	s_player_download_box.generic.y	= 310;
+	s_player_download_box.generic.name	= NULL;
+	s_player_download_box.generic.cursor_offset = -8;
+	s_player_download_box.generic.callback = PlayerConfig_DownloadCallback;
+	s_player_download_box.curvalue = Cvar_VariableValue( "allow_download_players" );
+	s_player_download_box.itemnames = yesno_names;
 
 	Menu_AddItem( &s_player_config_menu, &s_player_name_field );
 	Menu_AddItem( &s_player_config_menu, &s_player_model_title );
 	Menu_AddItem( &s_player_config_menu, &s_player_model_box );
-	if ( s_player_skin_box.itemnames )
+	if ( s_player_head_skin_list.itemnames )
 	{
-		Menu_AddItem( &s_player_config_menu, &s_player_skin_title );
-		Menu_AddItem( &s_player_config_menu, &s_player_skin_box );
+		Menu_AddItem( &s_player_config_menu, &s_player_head_title );
+		Menu_AddItem( &s_player_config_menu, &s_player_head_skin_list );
 	}
-	Menu_AddItem( &s_player_config_menu, &s_player_hand_title );
-	Menu_AddItem( &s_player_config_menu, &s_player_handedness_box );
+	if ( s_playerconfig_body_box.itemnames )
+	{
+		Menu_AddItem( &s_player_config_menu, &s_player_body_part_line );
+	Menu_AddItem( &s_player_config_menu, &s_playerconfig_body_box );
+	}
+	if ( s_legs_box.itemnames )
+	{
+		Menu_AddItem( &s_player_config_menu, &s_legs_label_separator );
+		Menu_AddItem( &s_player_config_menu, &s_legs_box );
+	}
+	for ( j = 0; j < 4; j++ )
+	{
+		Menu_AddItem( &s_player_config_menu, &s_player_extras_titles[j] );
+		Menu_AddItem( &s_player_config_menu, &s_extra_box_control[j] );
+	}
 	Menu_AddItem( &s_player_config_menu, &s_player_rate_title );
 	Menu_AddItem( &s_player_config_menu, &s_player_rate_box );
-	Menu_AddItem( &s_player_config_menu, &s_player_download_action );
+	Menu_AddItem( &s_player_config_menu, &s_download_skins_title );
+	Menu_AddItem( &s_player_config_menu, &s_player_download_box );
+
+	Menu_Center( &s_player_config_menu );
+	PlayerConfig_FillExtrasLists();
 
 	return true;
 }
 
-void PlayerConfig_MenuDraw( void )
+void PlayerConfig_MenuDraw( void );
+
+const char *PlayerConfig_MenuKey (int key);
+
+static void RateCallback( void *unused )
 {
-	extern float CalcFov( float fov_x, float w, float h );
-	refdef_t refdef;
-	char scratch[MAX_QPATH];
+	if (s_player_rate_box.curvalue != sizeof(rate_tbl) / sizeof(*rate_tbl) - 1)
+		Cvar_SetValue( "rate", rate_tbl[s_player_rate_box.curvalue] );
+}
 
-	memset( &refdef, 0, sizeof( refdef ) );
+void PlayerConfig_DownloadCallback( void *self )
+{
+	Cvar_SetValue( "allow_download_players", s_player_download_box.curvalue );
+}
 
-	refdef.x = viddef.width / 2;
-	refdef.y = viddef.height / 2 - 72;
-	refdef.width = 144;
-	refdef.height = 168;
-	refdef.fov_x = 40;
-	refdef.fov_y = CalcFov( refdef.fov_x, refdef.width, refdef.height );
-	refdef.time = cls.realtime*0.001;
+// Kingpin player setup preview state
+static int s_modelyaw;							// set to 180 at the end of PlayerConfig_MenuDraw
+static float xoff;							// 20.0 at the end of PlayerConfig_MenuDraw
+static int s_anim_start = 0;							// first frame of the running sequence
+static int s_anim_end = 31;							// last frame of the running sequence
+static int s_anim_table[4][2] = { { 0, 31 }, { 37, 46 }, { 47, 62 }, { 63, 77 } };	// idle loop, then three random sequences
 
-	if ( s_pmi[s_player_model_box.curvalue].skindisplaynames )
+int	m_mainmenu_active;
+static char	*s_accessory_items[32];		// 4 groups x 8
+
+void PlayerConfig_FillExtrasLists( void )
+{
+	int g, n;
+
+	for ( g = 0; g < 4; g++ )
 	{
-		static int yaw;
-		int maxframe = 29;
-		entity_t entity;
-
-		memset( &entity, 0, sizeof( entity ) );
-
-		Com_sprintf( scratch, sizeof( scratch ), "players/%s/tris.md2", s_pmi[s_player_model_box.curvalue].directory );
-		entity.model = re.RegisterModel( scratch );
-		Com_sprintf( scratch, sizeof( scratch ), "players/%s/%s.pcx", s_pmi[s_player_model_box.curvalue].directory, s_pmi[s_player_model_box.curvalue].skindisplaynames[s_player_skin_box.curvalue] );
-		entity.skin = re.RegisterSkin( scratch );
-		entity.flags = RF_FULLBRIGHT;
-		entity.origin[0] = 80;
-		entity.origin[1] = 0;
-		entity.origin[2] = 0;
-		VectorCopy( entity.origin, entity.oldorigin );
-		entity.frame = 0;
-		entity.oldframe = 0;
-		entity.backlerp = 0.0;
-		entity.angles[1] = yaw++;
-		if ( ++yaw > 360 )
-			yaw -= 360;
-
-		refdef.areabits = 0;
-		refdef.num_entities = 1;
-		refdef.entities = &entity;
-		refdef.lightstyles = 0;
-		refdef.rdflags = RDF_NOWORLDMODEL;
-
-		Menu_Draw( &s_player_config_menu );
-
-		M_DrawTextBox( ( refdef.x ) * ( 320.0F / viddef.width ) - 8, ( viddef.height / 2 ) * ( 240.0F / viddef.height) - 77, refdef.width / 8, refdef.height / 8 );
-		refdef.height += 4;
-
-		re.RenderFrame( &refdef );
-
-		Com_sprintf( scratch, sizeof( scratch ), "/players/%s/%s_i.pcx", 
-			s_pmi[s_player_model_box.curvalue].directory,
-			s_pmi[s_player_model_box.curvalue].skindisplaynames[s_player_skin_box.curvalue] );
-		re.DrawPic( s_player_config_menu.x - 40, refdef.y, scratch );
+		memset( &s_accessory_items[g * 8], 0, 8 * sizeof( char * ) );
+		for ( n = 0; n < 8; n++ )
+		{
+			if ( !*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n ) )
+				break;
+			s_accessory_items[g * 8 + n] = PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n );
+		}
+		s_extra_box_control[g].itemnames = &s_accessory_items[g * 8];
+		if ( !*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), 0, s_extra_box_control[g].curvalue + g * 8 ) )
+			s_extra_box_control[g].curvalue = 0;
+		s_player_extras_titles[g].generic.name = PMI_EXTRATITLE( (&s_pmi[s_player_model_box.curvalue]), g );
 	}
 }
 
+/* ModelCallback: loads the remembered skin choice of the selected model into the body / legs / head pickers
+   (curvalue and itemnames), then refreshes the extras lists. */
+void ModelCallback( void *unused )
+{
+	s_playerconfig_body_box.curvalue = s_skin_selected_table[s_player_model_box.curvalue * 3 + 2];
+	s_playerconfig_body_box.itemnames = (const char **)s_pmi[s_player_model_box.curvalue].skindisplaynames;
+	s_legs_box.curvalue = s_skin_selected_table[s_player_model_box.curvalue * 3];
+	s_legs_box.itemnames = (const char **)s_pmi[s_player_model_box.curvalue].skindisplaynames_legs;
+	s_player_head_skin_list.curvalue = s_skin_selected_table[s_player_model_box.curvalue * 3 + 1];
+	s_player_head_skin_list.itemnames = (const char **)s_pmi[s_player_model_box.curvalue].skindisplaynames_head;
+	PlayerConfig_FillExtrasLists();
+}
+
+/* PlayerConfig_MenuDraw: stores the three skin choices of the selected model, then draws the preview:
+   legs, body, head, shotgun and the selected extras as MDX parts (entities 0..7), looped through the sequence table
+   with three directional lights each. Name from the Quake II counterpart; the body is Kingpin's own. */
+void PlayerConfig_MenuDraw( void )
+{
+	extern char *s_accessory_items[];	// the extras names, 4 groups x 8
+	refdef_t refdef;
+	entity_t	ents[8];
+	char		buf[64];
+	float		sx, sy;
+	float		backlerp;
+	float		angles[3];
+	float		v[3];
+	int			i, j, n, t;
+	char		c;
+	static int	lasttime;	// realtime of the last animation step
+	static int	oldframe;
+	static int	frame;
+
+	s_skin_selected_table[s_player_model_box.curvalue * 3 + 1] = s_player_head_skin_list.curvalue;
+	s_skin_selected_table[s_player_model_box.curvalue * 3 + 2] = s_playerconfig_body_box.curvalue;
+	s_skin_selected_table[s_player_model_box.curvalue * 3] = s_legs_box.curvalue;
+
+	memset( &refdef, 0, sizeof( refdef ) );
+	sx = viddef.width * 0.0015625f;
+	sy = viddef.height * 0.0020833334f;
+	refdef.x = viddef.width / 8 + viddef.width / 2;
+	refdef.y = viddef.height / 5;
+	refdef.width = (int)( sx * 220 );
+	refdef.height = (int)( sy * 350 );
+	refdef.fov_x = 40;
+	refdef.fov_y = CalcFov( refdef.fov_x, (float)refdef.width, (float)refdef.height );
+	refdef.time = cls.realtime*0.001;
+
+	// step the preview animation every 200 ms
+	if ( !lasttime )
+	{
+		frame = s_anim_start + 1;
+		oldframe = s_anim_start;
+	}
+	else if ( cls.realtime / 200 != lasttime / 200 )
+	{
+		oldframe = frame;
+		frame++;
+		if ( frame > s_anim_end )
+		{
+			if ( !s_anim_start && rand() % 100 < 20 )
+			{
+				i = rand() % 3;
+				s_anim_start = s_anim_table[++i][0];
+				s_anim_end = s_anim_table[i][1];
+			}
+			else
+			{
+				s_anim_start = s_anim_table[0][0];
+				s_anim_end = s_anim_table[0][1];
+			}
+			frame = s_anim_start;
+		}
+	}
+	t = cls.realtime / 200;
+	lasttime = cls.realtime;
+	backlerp = 1.0 - ( cls.realtime * 0.005 - (float)t );
+	memset( ents, 0, sizeof( ents ) );
+
+	/* head: head<N>.mdx for a skin number above 4, else head.mdx */
+	c = s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue][5];
+	if ( c >= '5' )
+	{
+		Com_sprintf( buf, sizeof( buf ), "players/%s/head%i.mdx", s_pmi[s_player_model_box.curvalue].directory, c - '4' );
+		ents[2].model = re.RegisterModel( buf );
+	}
+	if ( !ents[2].model )
+	{
+		Com_sprintf( buf, sizeof( buf ), "players/%s/head.mdx", s_pmi[s_player_model_box.curvalue].directory );
+		ents[2].model = re.RegisterModel( buf );
+	}
+	Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", PMI_HEADDIR( &s_pmi[s_player_model_box.curvalue] ), s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue] );
+	ents[2].skin = re.RegisterSkin( buf );
+	ents[2].flags = RF_DIMLIGHT;
+	ents[2].origin[0] = 120;
+	ents[2].origin[1] = 0;
+	ents[2].origin[2] = -15;
+	VectorCopy( ents[2].origin, ents[2].oldorigin );
+	ents[2].frame = 0;
+	ents[2].oldframe = 0;
+	ents[2].backlerp = 0.0;
+	ents[2].angles[1] = s_modelyaw;
+
+	/* body */
+	Com_sprintf( buf, sizeof( buf ), "players/%s/body.mdx", s_pmi[s_player_model_box.curvalue].directory );
+	ents[1].model = re.RegisterModel( buf );
+	Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", PMI_BODYDIR( &s_pmi[s_player_model_box.curvalue] ), s_pmi[s_player_model_box.curvalue].skindisplaynames[s_playerconfig_body_box.curvalue] );
+	ents[1].skin = re.RegisterSkin( buf );
+	ents[1].flags = RF_DIMLIGHT;
+	ents[1].origin[0] = 120;
+	ents[1].origin[1] = 0;
+	ents[1].origin[2] = -15;
+	VectorCopy( ents[1].origin, ents[1].oldorigin );
+	ents[1].frame = 0;
+	ents[1].oldframe = 0;
+	ents[1].backlerp = 0.0;
+	ents[1].angles[1] = s_modelyaw;
+
+	/* legs */
+	Com_sprintf( buf, sizeof( buf ), "players/%s/legs.mdx", s_pmi[s_player_model_box.curvalue].directory );
+	ents[0].model = re.RegisterModel( buf );
+	Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", PMI_LEGSDIR( &s_pmi[s_player_model_box.curvalue] ), s_pmi[s_player_model_box.curvalue].skindisplaynames_legs[s_legs_box.curvalue] );
+	ents[0].skin = re.RegisterSkin( buf );
+	ents[0].flags = RF_DIMLIGHT;
+	ents[0].origin[0] = 120;
+	ents[0].origin[1] = 0;
+	ents[0].origin[2] = -15;
+	VectorCopy( ents[0].origin, ents[0].oldorigin );
+	ents[0].frame = 0;
+	ents[0].oldframe = 0;
+	ents[0].backlerp = 0.0;
+	ents[0].angles[1] = s_modelyaw;
+
+	/* shotgun (no skin of its own) */
+	Com_sprintf( buf, sizeof( buf ), "players/%s/w_shotgun.mdx", s_pmi[s_player_model_box.curvalue].directory );
+	ents[3].model = re.RegisterModel( buf );
+	ents[3].skinnum = 0;
+	ents[3].flags = RF_DIMLIGHT;
+	ents[3].origin[0] = 120;
+	ents[3].origin[1] = 0;
+	ents[3].origin[2] = -15;
+	VectorCopy( ents[3].origin, ents[3].oldorigin );
+	ents[3].frame = 0;
+	ents[3].oldframe = 0;
+	ents[3].backlerp = 0.0;
+	ents[3].angles[1] = s_modelyaw;
+
+	/* the selected extras */
+	n = 4;
+	for ( j = 0; j < 4; j++ )
+	{
+		if ( s_extra_box_control[j].curvalue >= 1 )
+		{
+			Com_sprintf( buf, sizeof( buf ), "players/%s/%s.mdx", s_pmi[s_player_model_box.curvalue].directory, s_accessory_items[s_extra_box_control[j].curvalue + j * 8] );
+			ents[n].model = re.RegisterModel( buf );
+			ents[n].skinnum = 0;
+			ents[n].flags = RF_DIMLIGHT;
+			ents[n].origin[0] = 120;
+			ents[n].origin[1] = 0;
+			ents[n].origin[2] = -15;
+			VectorCopy( ents[n].origin, ents[n].oldorigin );
+			ents[n].frame = 0;
+			ents[n].oldframe = 0;
+			ents[n].backlerp = 0.0;
+			ents[n].angles[1] = s_modelyaw;
+			n++;
+		}
+	}
+	s_modelyaw = 180;
+
+	for ( i = 0; i < n; i++ )
+	{
+		ents[i].origin[0] -= fabs( xoff );
+		ents[i].origin[2] -= xoff * 1.5;
+		ents[i].origin[0] -= 10;
+		ents[i].origin[2] += 10;
+		VectorCopy( ents[i].origin, ents[i].oldorigin );
+		ents[i].renderfx2 |= RF2_NOSHADOW | RF2_DIR_LIGHTS;
+		ents[i].model_lighting.num_dir_lights = 3;
+
+		angles[0] = ( cls.realtime / 50 ) % 360 - 180;
+		angles[1] = ( cls.realtime / 100 ) % 360 - 180;
+		angles[2] = 0;
+		AngleVectors( angles, v, 0, 0 );
+		v[0] = -( fabs( v[0] ) * fabs( v[0] ) ) - 0.3;
+		v[1] = -( fabs( v[1] ) * fabs( v[1] ) ) - 0.3;
+		v[2] = -( fabs( v[2] ) * fabs( v[2] ) ) - 0.3;
+		ents[i].model_lighting.light_colors[0][0] = 1.0 - v[0] * 0.8;
+		ents[i].model_lighting.light_colors[0][1] = 1.0 - v[1] * 0.8;
+		ents[i].model_lighting.light_colors[0][2] = 1.0 - v[2] * 0.8;
+
+		angles[0] = 0;
+		angles[1] = ( cls.realtime / 20 ) % 360 - 180;
+		angles[2] = 0;
+		AngleVectors( angles, v, 0, 0 );
+		v[0] = -( fabs( v[0] ) * fabs( v[0] ) ) - 0.3;
+		VectorMA( ents[i].origin, 80, v, v );
+		v[2] = -10;		// -10 into v[2] as well as into the light origin, as the original
+		VectorCopy( v, ents[i].model_lighting.light_orgs[0] );
+		ents[i].model_lighting.light_intensities[0] = 300;
+		ents[i].model_lighting.light_colors[1][0] = 1;
+		ents[i].model_lighting.light_colors[1][1] = 1;
+		ents[i].model_lighting.light_colors[1][2] = 1;
+		ents[i].model_lighting.light_orgs[1][0] = 60;
+		ents[i].model_lighting.light_orgs[1][1] = 60;
+		ents[i].model_lighting.light_orgs[1][2] = 0;
+		ents[i].model_lighting.light_intensities[1] = 200;
+		ents[i].model_lighting.light_colors[2][0] = 1;
+		ents[i].model_lighting.light_colors[2][1] = 1;
+		ents[i].model_lighting.light_colors[2][2] = 1;
+		ents[i].model_lighting.light_orgs[2][0] = -60;
+		ents[i].model_lighting.light_orgs[2][1] = 60;
+		ents[i].model_lighting.light_orgs[2][2] = 0;
+		ents[i].model_lighting.light_intensities[2] = 200;
+		ents[i].frame = frame;
+		ents[i].oldframe = oldframe;
+		ents[i].backlerp = backlerp;
+	}
+
+	xoff = 20;
+	refdef.viewangles[0] = 20;
+
+		refdef.areabits = 0;
+		refdef.num_entities = n;
+		refdef.entities = ents;
+		refdef.lightstyles = 0;
+		refdef.rdflags = RDF_NOWORLDMODELALPHA;
+
+		Menu_Draw( &s_player_config_menu );
+		refdef.height += 4;
+
+		re.RenderFrame( &refdef );
+}
+
+static int cl_player_yaw;		/* rotation angle, 0..360 */
+static int cl_lastscan_time;		/* realtime of the last player model scan */
+
+/* Draws the player model (legs, body, head: three MDX parts) of the player setup menu into the inventory screen; name as in
+   the original game. In a server game with deathmatch 0 only (single player), picks the "thug" actor when a server is
+   running locally. */
+void CL_DrawInventoryPlayerModel( void )
+{
+	refdef_t	refdef;
+	entity_t	ents[3];
+	char		buf[64];
+	float		sx, sy;
+	int			i;
+
+	sx = viddef.width * 0.0015625f;
+	sy = viddef.height * 0.0020833334f;
+
+	if ( !Com_ServerState() || deathmatch->value != 0 )
+		return;
+
+	if ( !cl_lastscan_time || cls.realtime < cl_lastscan_time || cl_lastscan_time < cls.realtime - 1000 )
+	{
+		if ( !PlayerConfig_ScanAndSelect() )
+		{
+			Com_Printf( "Unable to load player models\n" );
+			return;
+		}
+	}
+	cl_lastscan_time = cls.realtime;
+
+	memset( &refdef, 0, sizeof( refdef ) );
+	refdef.x = 0;
+	refdef.y = 0;
+	refdef.width = (int)( sx * 320 );
+	refdef.height = (int)( sy * 470 );
+	refdef.fov_x = 40;
+	refdef.fov_y = CalcFov( refdef.fov_x, (float)refdef.width, (float)refdef.height );
+	refdef.time = cls.realtime * 0.001;
+
+	memset( ents, 0, sizeof( ents ) );
+
+	/* head */
+	if ( !Com_ServerState() )
+	{
+		Com_sprintf( buf, sizeof( buf ), "players/%s/head.mdx", s_pmi[s_player_model_box.curvalue].directory );
+		ents[2].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", (char *)s_pmi[s_player_model_box.curvalue].kp_rest + 0x40, s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue] );
+	}
+	else
+	{
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/head.mdx", "thug" );
+		ents[2].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/%s.tga", "thug", "head_009" );
+	}
+	ents[2].skin = re.RegisterSkin( buf );
+	ents[2].angles[1] = cl_player_yaw;
+	ents[2].flags = RF_DIMLIGHT;
+	ents[2].origin[0] = 100;
+	ents[2].origin[1] = 0;
+	ents[2].origin[2] = -10;
+	ents[2].oldorigin[0] = 100;
+	ents[2].oldorigin[1] = 0;
+	ents[2].oldorigin[2] = -10;
+	ents[2].frame = 0;
+	ents[2].oldframe = 0;
+	ents[2].backlerp = 0;
+
+	/* body */
+	if ( !Com_ServerState() )
+	{
+		Com_sprintf( buf, sizeof( buf ), "players/%s/body.mdx", s_pmi[s_player_model_box.curvalue].directory );
+		ents[1].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", (char *)s_pmi[s_player_model_box.curvalue].kp_rest, s_pmi[s_player_model_box.curvalue].skindisplaynames[s_playerconfig_body_box.curvalue] );
+	}
+	else
+	{
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/body.mdx", "thug" );
+		ents[1].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/%s.tga", "thug", "body_019" );
+	}
+	ents[1].skin = re.RegisterSkin( buf );
+	ents[1].angles[1] = cl_player_yaw;
+	ents[1].flags = RF_DIMLIGHT;
+	ents[1].origin[0] = 100;
+	ents[1].origin[1] = 0;
+	ents[1].origin[2] = -10;
+	ents[1].oldorigin[0] = 100;
+	ents[1].oldorigin[1] = 0;
+	ents[1].oldorigin[2] = -10;
+	ents[1].frame = 0;
+	ents[1].oldframe = 0;
+	ents[1].backlerp = 0;
+
+	/* legs */
+	if ( !Com_ServerState() )
+	{
+		Com_sprintf( buf, sizeof( buf ), "players/%s/legs.mdx", s_pmi[s_player_model_box.curvalue].directory );
+		ents[0].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", (char *)s_pmi[s_player_model_box.curvalue].kp_rest + 0x80, s_pmi[s_player_model_box.curvalue].skindisplaynames_legs[s_legs_box.curvalue] );
+	}
+	else
+	{
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/legs.mdx", "thug" );
+		ents[0].model = re.RegisterModel( buf );
+		Com_sprintf( buf, sizeof( buf ), "models/actors/%s/%s.tga", "thug", "legs_017" );
+	}
+	ents[0].skin = re.RegisterSkin( buf );
+	ents[0].angles[1] = cl_player_yaw;
+	ents[0].flags = RF_DIMLIGHT;
+	ents[0].origin[0] = 100;
+	ents[0].origin[1] = 0;
+	ents[0].origin[2] = -10;
+	ents[0].oldorigin[0] = 100;
+	ents[0].oldorigin[1] = 0;
+	ents[0].oldorigin[2] = -10;
+	ents[0].frame = 0;
+	ents[0].oldframe = 0;
+	ents[0].backlerp = 0;
+
+	cl_player_yaw++;
+	if ( cl_player_yaw > 360 )
+		cl_player_yaw -= 360;
+
+	for ( i = 0; i < 3; i++ )
+	{
+		ents[i].renderfx2 |= RF2_NOSHADOW | RF2_DIR_LIGHTS;
+		ents[i].model_lighting.num_dir_lights = 2;
+		ents[i].model_lighting.light_colors[0][0] = 1;
+		ents[i].model_lighting.light_colors[0][1] = 1;
+		ents[i].model_lighting.light_colors[0][2] = 1;
+		ents[i].model_lighting.light_orgs[0][0] = 110;
+		ents[i].model_lighting.light_orgs[0][1] = 80;
+		ents[i].model_lighting.light_orgs[0][2] = -10;
+		ents[i].model_lighting.light_intensities[0] = 512;
+		ents[i].model_lighting.light_colors[1][0] = 1;
+		ents[i].model_lighting.light_colors[1][1] = 1;
+		ents[i].model_lighting.light_colors[1][2] = 1;
+		ents[i].model_lighting.light_orgs[1][0] = 0;
+		ents[i].model_lighting.light_orgs[1][1] = 80;
+		ents[i].model_lighting.light_orgs[1][2] = 0;
+		ents[i].model_lighting.light_intensities[1] = 256;
+	}
+
+	refdef.areabits = 0;
+	refdef.num_entities = 3;
+	refdef.entities = ents;
+	refdef.lightstyles = 0;
+	refdef.rdflags = RDF_NOWORLDMODELALPHA;
+	refdef.height += 4;
+	re.RenderFrame( &refdef );
+}
+
+/* PlayerConfig_MenuKey: on escape stores name, "<model>/<head> <body> <legs>" skin and the extras digits, then frees the three
+   skin name lists of every model */
 const char *PlayerConfig_MenuKey (int key)
 {
 	int i;
@@ -3834,15 +4750,35 @@ const char *PlayerConfig_MenuKey (int key)
 
 		Cvar_Set( "name", s_player_name_field.buffer );
 
-		Com_sprintf( scratch, sizeof( scratch ), "%s/%s", 
+		Com_sprintf( scratch, sizeof( scratch ), "%s/%s %s %s", 
 			s_pmi[s_player_model_box.curvalue].directory, 
-			s_pmi[s_player_model_box.curvalue].skindisplaynames[s_player_skin_box.curvalue] );
+			s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue] + 5,
+			s_pmi[s_player_model_box.curvalue].skindisplaynames[s_playerconfig_body_box.curvalue] + 5,
+			s_pmi[s_player_model_box.curvalue].skindisplaynames_legs[s_legs_box.curvalue] + 5 );
 
 		Cvar_Set( "skin", scratch );
+
+		scratch[0] = 0;
+		for ( i = 0; i < 4; i++ )
+		{
+			scratch[i] = s_extra_box_control[i].curvalue + '0';
+			scratch[i + 1] = 0;
+		}
+		Cvar_Set( "extras", scratch );
 
 		for ( i = 0; i < s_numplayermodels; i++ )
 		{
 			int j;
+
+			for ( j = 0; j < s_pmi[i].nskins_head; j++ )
+			{
+				if ( s_pmi[i].skindisplaynames_head[j] )
+					free( s_pmi[i].skindisplaynames_head[j] );
+				s_pmi[i].skindisplaynames_head[j] = 0;
+			}
+			free( s_pmi[i].skindisplaynames_head );
+			s_pmi[i].skindisplaynames_head = 0;
+			s_pmi[i].nskins_head = 0;
 
 			for ( j = 0; j < s_pmi[i].nskins; j++ )
 			{
@@ -3853,6 +4789,16 @@ const char *PlayerConfig_MenuKey (int key)
 			free( s_pmi[i].skindisplaynames );
 			s_pmi[i].skindisplaynames = 0;
 			s_pmi[i].nskins = 0;
+
+			for ( j = 0; j < s_pmi[i].nskins_legs; j++ )
+			{
+				if ( s_pmi[i].skindisplaynames_legs[j] )
+					free( s_pmi[i].skindisplaynames_legs[j] );
+				s_pmi[i].skindisplaynames_legs[j] = 0;
+			}
+			free( s_pmi[i].skindisplaynames_legs );
+			s_pmi[i].skindisplaynames_legs = 0;
+			s_pmi[i].nskins_legs = 0;
 		}
 	}
 	return Default_MenuKey( &s_player_config_menu, key );
@@ -3925,8 +4871,9 @@ void M_Quit_Draw (void)
 {
 	int		w, h;
 
-	re.DrawGetPicSize (&w, &h, "quit");
-	re.DrawPic ( (viddef.width-w)/2, (viddef.height-h)/2, "quit");
+	re.DrawFillRGBAlpha (0, 0, viddef.width, viddef.height, 0, 0, 0, 1.0f);
+	re.DrawGetPicSize (&w, &h, "/pics/quit.tga");
+	re.DrawPic ( (viddef.width-w)/2, (viddef.height-h)/2, "/pics/quit.tga");
 }
 
 
@@ -3957,8 +4904,7 @@ void M_Init (void)
 		Cmd_AddCommand ("menu_startserver", M_Menu_StartServer_f);
 			Cmd_AddCommand ("menu_dmoptions", M_Menu_DMOptions_f);
 		Cmd_AddCommand ("menu_playerconfig", M_Menu_PlayerConfig_f);
-			Cmd_AddCommand ("menu_downloadoptions", M_Menu_DownloadOptions_f);
-		Cmd_AddCommand ("menu_credits", M_Menu_Credits_f );
+			Cmd_AddCommand ("menu_credits", M_Menu_Credits_f );
 	Cmd_AddCommand ("menu_multiplayer", M_Menu_Multiplayer_f );
 	Cmd_AddCommand ("menu_video", M_Menu_Video_f);
 	Cmd_AddCommand ("menu_options", M_Menu_Options_f);

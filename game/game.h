@@ -46,6 +46,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define	SVF_NOCLIENT			0x00000001	// don't send entity to clients, even if it has effects
 #define	SVF_DEADMONSTER			0x00000002	// treat as CONTENTS_DEADMONSTER for collision
 #define	SVF_MONSTER				0x00000004	// treat as CONTENTS_MONSTER for collision
+#define	SVF_PROP				0x00000008	// Kingpin: collides as CONTENTS_PROP
 
 // edict->solid values
 
@@ -107,6 +108,8 @@ struct edict_s
 	int			clipmask;
 	edict_t		*owner;
 
+	float		voice_pitch;		// Kingpin: voice pitch, 1 = normal, 2 = an octave up
+
 	// the game dll can add anything it wants after
 	// this point in the structure
 };
@@ -140,6 +143,8 @@ typedef struct
 	int		(*modelindex) (char *name);
 	int		(*soundindex) (char *name);
 	int		(*imageindex) (char *name);
+
+	int		(*skinindex) (int modelindex, char *name);	// Kingpin
 
 	void	(*setmodel) (edict_t *ent, char *name);
 
@@ -177,6 +182,10 @@ typedef struct
 	void	(*TagFree) (void *block);
 	void	(*FreeTags) (int tag);
 
+	// Kingpin
+	void	(*ClearObjectBoundsCached) (void);
+	void	(*StopRender) (void);			// the loading plaque stays up until the next frame
+
 	// console variable interaction
 	cvar_t	*(*cvar) (char *var_name, char *value, int flags);
 	cvar_t	*(*cvar_set) (char *var_name, char *value);
@@ -192,6 +201,10 @@ typedef struct
 	void	(*AddCommandString) (char *text);
 
 	void	(*DebugGraph) (float value, int color);
+
+	// Kingpin
+	void	(*GetObjectBounds) (char *mdx_filename, model_part_t *model_part);	// collision bounds of a model's parts
+	void	(*SaveCurrentGame) (void);		// saves the game when the level changes
 } game_import_t;
 
 //
@@ -236,6 +249,11 @@ typedef struct
 	// The game can issue gi.argc() / gi.argv() commands to get the rest
 	// of the parameters
 	void		(*ServerCommand) (void);
+
+	// Kingpin
+	int			*(*GetNumObjectBounds) (void);
+	void		*(*GetObjectBoundsPointer) (void);
+	int			(*GetNumJuniors) (void);
 
 	//
 	// global variables shared between game and server

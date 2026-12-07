@@ -44,7 +44,7 @@ extern viddef_t viddef;
 #define VID_WIDTH viddef.width
 #define VID_HEIGHT viddef.height
 
-#define Draw_Char re.DrawChar
+#define Draw_Char Menu_DrawChar
 #define Draw_Fill re.DrawFill
 
 void Action_DoEnter( menuaction_s *a )
@@ -71,6 +71,11 @@ void Action_Draw( menuaction_s *a )
 	}
 	if ( a->generic.ownerdraw )
 		a->generic.ownerdraw( a );
+}
+
+void Menu_DrawChar( int x, int y, int c )
+{
+	re.DrawNewChar( viddef.width / 5 + x, y, c );
 }
 
 qboolean Field_DoEnter( menufield_s *f )
@@ -339,13 +344,19 @@ void Menu_Center( menuframework_s *menu )
 	height = ( ( menucommon_s * ) menu->items[menu->nitems-1])->y;
 	height += 10;
 
-	menu->y = ( VID_HEIGHT - height ) / 2;
+	menu->y = ( VID_HEIGHT - height ) / 16 + ( VID_HEIGHT - height ) / 4 + menu->yoffset;
+	menu->x += menu->xoffset;
 }
 
 void Menu_Draw( menuframework_s *menu )
 {
+	extern void M_Main_Draw( void );	// menu.c: the animated menu backdrop, drawn under every menu
 	int i;
 	menucommon_s *item;
+	char scratch[64];
+	unsigned j;
+
+	M_Main_Draw();
 
 	/*
 	** draw contents
@@ -411,6 +422,11 @@ void Menu_Draw( menuframework_s *menu )
 	{
 		Menu_DrawStatusBar( menu->statusbar );
 	}
+
+	// Kingpin: the version number in the bottom right corner (1.21), in the dark character set
+	Com_sprintf( scratch, sizeof( scratch ), "v%4.2f", 1.21 );
+	for ( j = 0; j < strlen( scratch ); j++ )
+		re.DrawChar( viddef.width - 52 + j * 8, viddef.height - 12, scratch[j] + 128 );
 }
 
 void Menu_DrawStatusBar( const char *string )
@@ -418,19 +434,15 @@ void Menu_DrawStatusBar( const char *string )
 	if ( string )
 	{
 		int l = strlen( string );
-		int maxrow = VID_HEIGHT / 8;
 		int maxcol = VID_WIDTH / 8;
 		int col = maxcol / 2 - l / 2;
 
-		Draw_Fill( 0, VID_HEIGHT-8, VID_WIDTH, 8, 4 );
+		Draw_Fill( 0, VID_HEIGHT-8, VID_WIDTH, 8, 2 );
 		Menu_DrawString( col*8, VID_HEIGHT - 8, string );
-	}
-	else
-	{
-		Draw_Fill( 0, VID_HEIGHT-8, VID_WIDTH, 8, 0 );
 	}
 }
 
+/* Quake II 3.19 code, kept as it is. */
 void Menu_DrawString( int x, int y, const char *string )
 {
 	unsigned i;
@@ -552,18 +564,6 @@ int Menu_TallySlots( menuframework_s *menu )
 	return total;
 }
 
-void Menulist_DoEnter( menulist_s *l )
-{
-	int start;
-
-	start = l->generic.y / 10 + 1;
-
-	l->curvalue = l->generic.parent->cursor - start;
-
-	if ( l->generic.callback )
-		l->generic.callback( l );
-}
-
 void MenuList_Draw( menulist_s *l )
 {
 	const char **n;
@@ -623,16 +623,6 @@ void Slider_Draw( menuslider_s *s )
 		Draw_Char( RCOLUMN_OFFSET + s->generic.x + i*8 + s->generic.parent->x + 8, s->generic.y + s->generic.parent->y, 129);
 	Draw_Char( RCOLUMN_OFFSET + s->generic.x + i*8 + s->generic.parent->x + 8, s->generic.y + s->generic.parent->y, 130);
 	Draw_Char( ( int ) ( 8 + RCOLUMN_OFFSET + s->generic.parent->x + s->generic.x + (SLIDER_RANGE-1)*8 * s->range ), s->generic.y + s->generic.parent->y, 131);
-}
-
-void SpinControl_DoEnter( menulist_s *s )
-{
-	s->curvalue++;
-	if ( s->itemnames[s->curvalue] == 0 )
-		s->curvalue = 0;
-
-	if ( s->generic.callback )
-		s->generic.callback( s );
 }
 
 void SpinControl_DoSlide( menulist_s *s, int dir )

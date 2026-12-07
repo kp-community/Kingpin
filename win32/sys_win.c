@@ -125,8 +125,68 @@ void WinError (void)
 	LocalFree( lpMsgBuf );
 }
 
+char cd_mci_err[256];		/* MCI error text of the CD check */
+extern int cd_check_skip;	/* set when the CD check is to be skipped */
+
+/* the copy protection's fatal error, message box "Tragic Error", then exit */
+void Sys_TragicError (char *message)
+{
+	MessageBox( NULL, message, "Tragic Error", MB_OK|MB_ICONERROR );
+	exit( 1 );
+}
+
+/* opens "<drive>:" as an MCI cdaudio device and accepts a disc of 75..99 minutes */
+int Sys_CheckCDDrive (char drive)
+{
+	char			elem2[8];
+	DWORD			seconds;
+	DWORD			frames;
+	MCI_STATUS_PARMS	mciStatus;
+	MCI_OPEN_PARMS	mciOpenm;
+	MCIERROR		dwReturn;
+	MCIDEVICEID		wDeviceID3;
+	DWORD			minutes;
+
+	if ( cd_check_skip )
+		return 1;
+
+	elem2[0] = drive;
+	elem2[1] = ':';
+	elem2[2] = 0;
+	mciOpenm.lpstrDeviceType = "cdaudio";
+	mciOpenm.lpstrElementName = elem2;
+	dwReturn = mciSendCommand( 0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_OPEN_SHAREABLE, (DWORD)(LPVOID)&mciOpenm );
+	if ( dwReturn )
+	{
+		mciGetErrorString( dwReturn, cd_mci_err, 256 );
+		Sys_TragicError( cd_mci_err );
+	}
+	wDeviceID3 = mciOpenm.wDeviceID;
+	mciStatus.dwItem = MCI_STATUS_LENGTH;
+	dwReturn = mciSendCommand( wDeviceID3, MCI_STATUS, MCI_STATUS_ITEM, (DWORD)(LPVOID)&mciStatus );
+	minutes = MCI_MSF_MINUTE( mciStatus.dwReturn );
+	seconds = MCI_MSF_SECOND( mciStatus.dwReturn );
+	frames = MCI_MSF_FRAME( mciStatus.dwReturn );
+	mciSendCommand( wDeviceID3, MCI_CLOSE, 0, 0 );
+	if ( minutes > 74 && minutes < 100 )
+		return 1;
+	return 0;
+}
+
 //================================================================
 
+
+//================================================================
+
+
+/* the original game's copy protection helpers: drive letter check, file check (file-local) */
+int Sys_CheckCDDrive (char drive);	/* true when the skip flag is set, else MCI "cdaudio" disc length 75..99 minutes */
+int Sys_CheckCDFile (LPCSTR path);	/* GetDriveTypeA(path) == DRIVE_CDROM */
+
+
+static qboolean	sys_cd_present;
+static int sys_sleep_time;	/* unused */
+static int sys_game_last;	/* unused */
 
 /*
 ================
@@ -136,15 +196,11 @@ Sys_ScanForCD
 */
 char *Sys_ScanForCD (void)
 {
-	static char	cddir[MAX_OSPATH];
 	static qboolean	done;
-#ifndef DEMO
+	static char	cddir[MAX_OSPATH];
 	char		drive[4];
 	FILE		*f;
 	char		test[MAX_QPATH];
-
-	if (done)		// don't re-check
-		return cddir;
 
 	// no abort/retry/fail errors
 	SetErrorMode (SEM_FAILCRITICALERRORS);
@@ -160,8 +216,8 @@ char *Sys_ScanForCD (void)
 	for (drive[0] = 'c' ; drive[0] <= 'z' ; drive[0]++)
 	{
 		// where activision put the stuff...
-		sprintf (cddir, "%sinstall\\data", drive);
-		sprintf (test, "%sinstall\\data\\quake2.exe", drive);
+		sprintf (cddir, "%s", drive);
+		sprintf (test, "%skingpin\\data1.cab", drive);
 		f = fopen(test, "r");
 		if (f)
 		{
@@ -170,7 +226,6 @@ char *Sys_ScanForCD (void)
 				return cddir;
 		}
 	}
-#endif
 
 	cddir[0] = 0;
 	
@@ -185,13 +240,29 @@ Sys_CopyProtect
 */
 void	Sys_CopyProtect (void)
 {
-#ifndef DEMO
 	char	*cddir;
 
-	cddir = Sys_ScanForCD();
-	if (!cddir[0])
-		Com_Error (ERR_FATAL, "You must have the Quake2 CD in the drive to play.");
+#ifdef KP_NO_CDCHECK
+	// no CD check (the build defines it)
+	return;
 #endif
+	if (sys_cd_present)
+		return;
+
+	cddir = Sys_ScanForCD();
+	if (!cddir)
+		Com_Error (ERR_FATAL, "You must have the KINGPIN CD in the drive to play.");
+	if (!Sys_CheckCDDrive (*cddir))
+		Com_Error (ERR_FATAL, "You must have the KINGPIN CD in the drive to play.");
+	if (!Sys_CheckCDFile (cddir))
+		Com_Error (ERR_FATAL, "You must have the KINGPIN CD in the drive to play.");
+
+	sys_cd_present = true;
+}
+
+int __cdecl Sys_CheckCDFile(LPCSTR lpRootPathName)
+{
+  return GetDriveTypeA(lpRootPathName) == 5;
 }
 
 
@@ -235,9 +306,9 @@ void Sys_Init (void)
 		Sys_Error ("Couldn't get OS info");
 
 	if (vinfo.dwMajorVersion < 4)
-		Sys_Error ("Quake2 requires windows version 4 or greater");
+		Sys_Error ("Kingpin requires windows version 4 or greater");
 	if (vinfo.dwPlatformId == VER_PLATFORM_WIN32s)
-		Sys_Error ("Quake2 doesn't run on Win32s");
+		Sys_Error ("Kingpin doesn't run on Win32s");
 	else if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS )
 		s_win95 = true;
 
@@ -591,37 +662,102 @@ WinMain
 */
 HINSTANCE	global_hInstance;
 
+
+/* file-local, see Sys_CheckCDDrive: runs the intro movie player and waits for it */
+int Sys_LaunchIntro (char *name)
+{
+	PROCESS_INFORMATION	pi;
+	STARTUPINFO			si;
+
+	si.cb = sizeof(si);
+	si.lpReserved = NULL;
+	si.lpDesktop = NULL;
+	si.lpTitle = "New Title";
+	si.dwX = 100;
+	si.dwY = 100;
+	si.dwXSize = 0;
+	si.dwYSize = 0;
+	si.dwXCountChars = 132;
+	si.dwYCountChars = 10;
+	si.dwFillAttribute = 0;
+	si.dwFlags = STARTF_USEPOSITION | STARTF_USECOUNTCHARS;
+	si.wShowWindow = 0;
+	si.cbReserved2 = 0;
+	si.lpReserved2 = NULL;
+	pi.hProcess = NULL;
+
+	if ( CreateProcess( name, NULL, NULL, NULL, TRUE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi ) == 1 )
+	{
+		WaitForSingleObject( pi.hProcess, INFINITE );
+		return 1;
+	}
+	return 0;
+}
+
+/*
+==================
+WinMain
+
+==================
+*/
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
-    MSG				msg;
-	int				time, oldtime, newtime;
-	char			*cddir;
+	int				unusedn;
+	int				time;
+	int				oldtime;
+	int				newtime;
+	MSG				msg;
+	HANDLE			hMutex;
+	int				skipintro;
+
+	unusedn = 0;
+	skipintro = 0;
 
     /* previous instances do not exist in Win32 */
     if (hPrevInstance)
         return 0;
 
+	hMutex = CreateMutex (NULL, TRUE, "KingpinAutorunMutex");
+
 	global_hInstance = hInstance;
 
 	ParseCommandLine (lpCmdLine);
 
-	// if we find the CD, add a +set cddir xxx command line
-	cddir = Sys_ScanForCD ();
-	if (cddir && argc < MAX_NUM_ARGVS - 3)
 	{
 		int		i;
 
 		// don't override a cddir on the command line
 		for (i=0 ; i<argc ; i++)
-			if (!strcmp(argv[i], "cddir"))
-				break;
-		if (i == argc)
+			if (!strcmp(argv[i], "dedicated"))
+				skipintro = 1;
+	}
+
+	if (!skipintro)
+	{
+		FILE	*fp;
+		fp = fopen ("kpintro.exe", "r");
+		if (!fp)
+			skipintro = 1;
+		else
 		{
-			argv[argc++] = "+set";
-			argv[argc++] = "cddir";
-			argv[argc++] = cddir;
+			fclose (fp);
+			fp = fopen ("kingpin.ini", "r");
+			if (fp)
+			{
+				skipintro = 1;
+				fclose (fp);
+			}
+			else
+			{
+				fp = fopen ("kingpin.ini", "w");
+				fprintf (fp, "skipintro=1");
+				fclose (fp);
+			}
 		}
 	}
+
+	if (!skipintro)
+		Sys_LaunchIntro ("kpintro.exe");
 
 	Qcommon_Init (argc, argv);
 	oldtime = Sys_Milliseconds ();

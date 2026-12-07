@@ -33,12 +33,15 @@ extern cvar_t *scr_viewsize;
 
 static cvar_t *gl_mode;
 static cvar_t *gl_driver;
-static cvar_t *gl_picmip;
+static cvar_t *gl_maxtexsize;	/* Kingpin: replaces gl_picmip */
+static cvar_t *gl_shadows;
+static cvar_t *gl_fog;
+static cvar_t *r_painskins;
 static cvar_t *gl_ext_palettedtexture;
 static cvar_t *gl_finish;
 
 static cvar_t *sw_mode;
-static cvar_t *sw_stipplealpha;
+static cvar_t *sw_stipplealpha;	/* unused */
 
 extern void M_ForceMenuOff( void );
 
@@ -63,11 +66,12 @@ static menuslider_s		s_tq_slider;
 static menuslider_s		s_screensize_slider[2];
 static menuslider_s		s_brightness_slider[2];
 static menulist_s  		s_fs_box[2];
-static menulist_s  		s_stipple_box;
 static menulist_s  		s_paletted_texture_box;
 static menulist_s  		s_finish_box;
-static menuaction_s		s_cancel_action[2];
+static menulist_s  		s_vsync_list;	/* unused */
+static menuaction_s		s_vid_apply_changes_action[2];	/* Kingpin: "Accept changes" replaces Quake II's cancel */
 static menuaction_s		s_defaults_action[2];
+static int				s_vid_unused_xg[4];	/* unused */
 
 static void DriverCallback( void *unused )
 {
@@ -75,16 +79,14 @@ static void DriverCallback( void *unused )
 
 	if ( s_ref_list[s_current_menu_index].curvalue == 0 )
 	{
-		s_current_menu = &s_software_menu;
-		s_current_menu_index = 0;
-	}
-	else
-	{
-		s_current_menu = &s_opengl_menu;
-		s_current_menu_index = 1;
+		// no software renderer in Kingpin: stay on the OpenGL driver
+		s_ref_list[s_current_menu_index].curvalue = 1;
+		return;
 	}
 
-}
+	s_current_menu = &s_opengl_menu;
+		s_current_menu_index = 1;
+	}
 
 static void ScreenSizeCallback( void *s )
 {
@@ -115,6 +117,10 @@ static void ResetDefaults( void *unused )
 	VID_MenuInit();
 }
 
+static menulist_s  		s_gl_shadows_box;		/* Kingpin additions (menu items not built by the Q2-text VID_MenuInit above) */
+static menulist_s  		s_gl_fog_box;
+static menuslider_s		s_r_painskins_slider;
+
 static void ApplyChanges( void *unused )
 {
 	float gamma;
@@ -132,11 +138,13 @@ static void ApplyChanges( void *unused )
 	gamma = ( 0.8 - ( s_brightness_slider[s_current_menu_index].curvalue/10.0 - 0.5 ) ) + 0.5;
 
 	Cvar_SetValue( "vid_gamma", gamma );
-	Cvar_SetValue( "sw_stipplealpha", s_stipple_box.curvalue );
-	Cvar_SetValue( "gl_picmip", 3 - s_tq_slider.curvalue );
+	Cvar_SetValue( "gl_maxtexsize", 0x100 >> ( 1 - (int)s_tq_slider.curvalue ) );
 	Cvar_SetValue( "vid_fullscreen", s_fs_box[s_current_menu_index].curvalue );
 	Cvar_SetValue( "gl_ext_palettedtexture", s_paletted_texture_box.curvalue );
 	Cvar_SetValue( "gl_finish", s_finish_box.curvalue );
+	Cvar_SetValue( "gl_shadows", s_gl_shadows_box.curvalue );
+	Cvar_SetValue( "gl_fog", s_gl_fog_box.curvalue );
+	Cvar_SetValue( "r_painskins", s_r_painskins_slider.curvalue );
 	Cvar_SetValue( "sw_mode", s_mode_list[SOFTWARE_MENU].curvalue );
 	Cvar_SetValue( "gl_mode", s_mode_list[OPENGL_MENU].curvalue );
 
@@ -152,14 +160,6 @@ static void ApplyChanges( void *unused )
 	case REF_3DFX:
 		Cvar_Set( "vid_ref", "gl" );
 		Cvar_Set( "gl_driver", "3dfxgl" );
-		break;
-	case REF_POWERVR:
-		Cvar_Set( "vid_ref", "gl" );
-		Cvar_Set( "gl_driver", "pvrgl" );
-		break;
-	case REF_VERITE:
-		Cvar_Set( "vid_ref", "gl" );
-		Cvar_Set( "gl_driver", "veritegl" );
 		break;
 	}
 
@@ -196,12 +196,7 @@ static void ApplyChanges( void *unused )
 	M_ForceMenuOff();
 }
 
-static void CancelChanges( void *unused )
-{
-	extern void M_PopMenu( void );
-
-	M_PopMenu();
-}
+static void CancelChanges( void *unused );	/* defined after VID_MenuKey */
 
 /*
 ** VID_MenuInit
@@ -210,9 +205,6 @@ void VID_MenuInit( void )
 {
 	static const char *resolutions[] = 
 	{
-		"[320 240  ]",
-		"[400 300  ]",
-		"[512 384  ]",
 		"[640 480  ]",
 		"[800 600  ]",
 		"[960 720  ]",
@@ -227,7 +219,6 @@ void VID_MenuInit( void )
 		"[software      ]",
 		"[default OpenGL]",
 		"[3Dfx OpenGL   ]",
-		"[PowerVR OpenGL]",
 //		"[Rendition OpenGL]",
 		0
 	};
@@ -237,32 +228,46 @@ void VID_MenuInit( void )
 		"yes",
 		0
 	};
+	static const char *shadow_names[] =
+	{
+		"no",
+		"yes",
+		"auto",
+		0
+	};
 	int i;
 
 	if ( !gl_driver )
 		gl_driver = Cvar_Get( "gl_driver", "opengl32", 0 );
-	if ( !gl_picmip )
-		gl_picmip = Cvar_Get( "gl_picmip", "0", 0 );
+	if ( !gl_maxtexsize )
+		gl_maxtexsize = Cvar_Get( "gl_maxtexsize", "128", 0 );
 	if ( !gl_mode )
-		gl_mode = Cvar_Get( "gl_mode", "3", 0 );
+		gl_mode = Cvar_Get( "gl_mode", "0", 3 );
+	if ( !gl_shadows )
+	{
+		gl_shadows = Cvar_Get( "gl_shadows", "2", CVAR_ARCHIVE );
+		if ( gl_shadows->value > 2 )
+			Cvar_Set( "gl_shadows", "2" );
+	}
+	if ( !gl_fog )
+		gl_fog = Cvar_Get( "gl_fog", "1", CVAR_ARCHIVE );
+	if ( !r_painskins )
+		r_painskins = Cvar_Get( "r_painskins", "1", CVAR_ARCHIVE );
 	if ( !sw_mode )
 		sw_mode = Cvar_Get( "sw_mode", "0", 0 );
 	if ( !gl_ext_palettedtexture )
-		gl_ext_palettedtexture = Cvar_Get( "gl_ext_palettedtexture", "1", CVAR_ARCHIVE );
+		gl_ext_palettedtexture = Cvar_Get( "gl_ext_palettedtexture", "0", CVAR_ARCHIVE );	/* default string "0", as the original game */
 	if ( !gl_finish )
 		gl_finish = Cvar_Get( "gl_finish", "0", CVAR_ARCHIVE );
-
-	if ( !sw_stipplealpha )
-		sw_stipplealpha = Cvar_Get( "sw_stipplealpha", "0", CVAR_ARCHIVE );
 
 	s_mode_list[SOFTWARE_MENU].curvalue = sw_mode->value;
 	s_mode_list[OPENGL_MENU].curvalue = gl_mode->value;
 
 	if ( !scr_viewsize )
-		scr_viewsize = Cvar_Get ("viewsize", "100", CVAR_ARCHIVE);
+		scr_viewsize = Cvar_Get ("viewsize", "110", CVAR_ARCHIVE);
 
-	s_screensize_slider[SOFTWARE_MENU].curvalue = scr_viewsize->value/10;
-	s_screensize_slider[OPENGL_MENU].curvalue = scr_viewsize->value/10;
+	s_screensize_slider[SOFTWARE_MENU].curvalue = scr_viewsize->value*0.1f;
+	s_screensize_slider[OPENGL_MENU].curvalue = scr_viewsize->value*0.1f;
 
 	if ( strcmp( vid_ref->string, "soft" ) == 0 )
 	{
@@ -274,8 +279,6 @@ void VID_MenuInit( void )
 		s_current_menu_index = OPENGL_MENU;
 		if ( strcmp( gl_driver->string, "3dfxgl" ) == 0 )
 			s_ref_list[s_current_menu_index].curvalue = REF_3DFX;
-		else if ( strcmp( gl_driver->string, "pvrgl" ) == 0 )
-			s_ref_list[s_current_menu_index].curvalue = REF_POWERVR;
 		else if ( strcmp( gl_driver->string, "opengl32" ) == 0 )
 			s_ref_list[s_current_menu_index].curvalue = REF_OPENGL;
 		else
@@ -283,10 +286,13 @@ void VID_MenuInit( void )
 			s_ref_list[s_current_menu_index].curvalue = REF_OPENGL;
 	}
 
-	s_software_menu.x = viddef.width * 0.50;
+	s_opengl_menu.x = s_software_menu.x = viddef.width * 0.50;
 	s_software_menu.nitems = 0;
-	s_opengl_menu.x = viddef.width * 0.50;
 	s_opengl_menu.nitems = 0;
+	s_software_menu.xoffset = 30;
+	s_software_menu.yoffset = -10;
+	s_opengl_menu.xoffset = 30;
+	s_opengl_menu.yoffset = -10;
 
 	for ( i = 0; i < 2; i++ )
 	{
@@ -330,30 +336,34 @@ void VID_MenuInit( void )
 		s_defaults_action[i].generic.type = MTYPE_ACTION;
 		s_defaults_action[i].generic.name = "reset to defaults";
 		s_defaults_action[i].generic.x    = 0;
-		s_defaults_action[i].generic.y    = 90;
+		s_defaults_action[i].generic.y    = 140;
 		s_defaults_action[i].generic.callback = ResetDefaults;
 
-		s_cancel_action[i].generic.type = MTYPE_ACTION;
-		s_cancel_action[i].generic.name = "cancel";
-		s_cancel_action[i].generic.x    = 0;
-		s_cancel_action[i].generic.y    = 100;
-		s_cancel_action[i].generic.callback = CancelChanges;
+		s_vid_apply_changes_action[i].generic.type = MTYPE_ACTION;
+		s_vid_apply_changes_action[i].generic.name = "Accept changes";
+		s_vid_apply_changes_action[i].generic.x    = 0;
+		s_vid_apply_changes_action[i].generic.y    = 150;
+		s_vid_apply_changes_action[i].generic.callback = ApplyChanges;
 	}
-
-	s_stipple_box.generic.type = MTYPE_SPINCONTROL;
-	s_stipple_box.generic.x	= 0;
-	s_stipple_box.generic.y	= 60;
-	s_stipple_box.generic.name	= "stipple alpha";
-	s_stipple_box.curvalue = sw_stipplealpha->value;
-	s_stipple_box.itemnames = yesno_names;
 
 	s_tq_slider.generic.type	= MTYPE_SLIDER;
 	s_tq_slider.generic.x		= 0;
 	s_tq_slider.generic.y		= 60;
 	s_tq_slider.generic.name	= "texture quality";
 	s_tq_slider.minvalue = 0;
-	s_tq_slider.maxvalue = 3;
-	s_tq_slider.curvalue = 3-gl_picmip->value;
+	s_tq_slider.maxvalue = 1;
+	s_tq_slider.curvalue = 1;
+	i = 256;
+	if ( (int)gl_maxtexsize->value < 256 )
+	{
+		do
+		{
+			s_tq_slider.curvalue -= 1;
+			i >>= 1;
+		} while ( i > (int)gl_maxtexsize->value );
+		if ( s_tq_slider.curvalue < 0 )
+			s_tq_slider.curvalue = 0;
+	}
 
 	s_paletted_texture_box.generic.type = MTYPE_SPINCONTROL;
 	s_paletted_texture_box.generic.x	= 0;
@@ -369,12 +379,33 @@ void VID_MenuInit( void )
 	s_finish_box.curvalue = gl_finish->value;
 	s_finish_box.itemnames = yesno_names;
 
+	s_gl_shadows_box.generic.type = MTYPE_SPINCONTROL;
+	s_gl_shadows_box.generic.x	= 0;
+	s_gl_shadows_box.generic.y	= 90;
+	s_gl_shadows_box.generic.name	= "shadows";
+	s_gl_shadows_box.curvalue = gl_shadows->value;
+	s_gl_shadows_box.itemnames = shadow_names;
+
+	s_gl_fog_box.generic.type = MTYPE_SPINCONTROL;
+	s_gl_fog_box.generic.x	= 0;
+	s_gl_fog_box.generic.y	= 110;
+	s_gl_fog_box.generic.name	= "fog";
+	s_gl_fog_box.curvalue = gl_fog->value;
+	s_gl_fog_box.itemnames = yesno_names;
+
+	s_r_painskins_slider.generic.type	= MTYPE_SLIDER;
+	s_r_painskins_slider.generic.x		= 0;
+	s_r_painskins_slider.generic.y		= 120;
+	s_r_painskins_slider.generic.name	= "pain skins";
+	s_r_painskins_slider.minvalue = 0;
+	s_r_painskins_slider.maxvalue = 2;
+	s_r_painskins_slider.curvalue = r_painskins->value;
+
 	Menu_AddItem( &s_software_menu, ( void * ) &s_ref_list[SOFTWARE_MENU] );
 	Menu_AddItem( &s_software_menu, ( void * ) &s_mode_list[SOFTWARE_MENU] );
 	Menu_AddItem( &s_software_menu, ( void * ) &s_screensize_slider[SOFTWARE_MENU] );
 	Menu_AddItem( &s_software_menu, ( void * ) &s_brightness_slider[SOFTWARE_MENU] );
 	Menu_AddItem( &s_software_menu, ( void * ) &s_fs_box[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_stipple_box );
 
 	Menu_AddItem( &s_opengl_menu, ( void * ) &s_ref_list[OPENGL_MENU] );
 	Menu_AddItem( &s_opengl_menu, ( void * ) &s_mode_list[OPENGL_MENU] );
@@ -385,10 +416,14 @@ void VID_MenuInit( void )
 	Menu_AddItem( &s_opengl_menu, ( void * ) &s_paletted_texture_box );
 	Menu_AddItem( &s_opengl_menu, ( void * ) &s_finish_box );
 
+	Menu_AddItem( &s_opengl_menu, ( void * ) &s_gl_shadows_box );
+	Menu_AddItem( &s_opengl_menu, ( void * ) &s_gl_fog_box );
+	Menu_AddItem( &s_opengl_menu, ( void * ) &s_r_painskins_slider );
+
 	Menu_AddItem( &s_software_menu, ( void * ) &s_defaults_action[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_cancel_action[SOFTWARE_MENU] );
+	Menu_AddItem( &s_software_menu, ( void * ) &s_vid_apply_changes_action[SOFTWARE_MENU] );
 	Menu_AddItem( &s_opengl_menu, ( void * ) &s_defaults_action[OPENGL_MENU] );
-	Menu_AddItem( &s_opengl_menu, ( void * ) &s_cancel_action[OPENGL_MENU] );
+	Menu_AddItem( &s_opengl_menu, ( void * ) &s_vid_apply_changes_action[OPENGL_MENU] );
 
 	Menu_Center( &s_software_menu );
 	Menu_Center( &s_opengl_menu );
@@ -403,18 +438,10 @@ VID_MenuDraw
 */
 void VID_MenuDraw (void)
 {
-	int w, h;
-
 	if ( s_current_menu_index == 0 )
 		s_current_menu = &s_software_menu;
 	else
 		s_current_menu = &s_opengl_menu;
-
-	/*
-	** draw the banner
-	*/
-	re.DrawGetPicSize( &w, &h, "m_banner_video" );
-	re.DrawPic( viddef.width / 2 - w / 2, viddef.height /2 - 110, "m_banner_video" );
 
 	/*
 	** move cursor to a reasonable starting position
@@ -440,7 +467,7 @@ const char *VID_MenuKey( int key )
 	switch ( key )
 	{
 	case K_ESCAPE:
-		ApplyChanges( 0 );
+		CancelChanges( 0 );
 		return NULL;
 	case K_KP_UPARROW:
 	case K_UPARROW:
@@ -463,11 +490,16 @@ const char *VID_MenuKey( int key )
 	case K_KP_ENTER:
 	case K_ENTER:
 		if ( !Menu_SelectItem( m ) )
-			ApplyChanges( NULL );
+			CancelChanges( NULL );
 		break;
 	}
 
 	return sound;
 }
 
+static void CancelChanges( void *unused )
+{
+	extern void M_PopMenu( void );
 
+	M_PopMenu();
+}

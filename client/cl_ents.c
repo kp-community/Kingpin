@@ -21,11 +21,47 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+/* Data of this file */
+vec3_t	flame2_muzzle_mins = {-2, -2, -4};
+vec3_t	flame2_muzzle_maxs = {2, 2, 4};
+vec3_t	flame2_junc_mins = {-16, -16, -16};
+vec3_t	flame2_junc_maxs = {16, 16, 16};
+vec3_t	flame_muzzle_mins = {-2, -2, -4};
+vec3_t	flame_muzzle_maxs = {2, 2, 4};
+vec3_t	flame_junc_mins = {-16, -16, -16};
+vec3_t	flame_junc_maxs = {16, 16, 16};
+int		wobble_kick_time = -999;
+int		bfg_lightramp[6] = {300, 400, 600, 300, 150, 75};
+vec3_t	cam_hull_mins = {-8, -8, -8};
+vec3_t	cam_hull_maxs = {8, 8, 8};
+float	cam_last_dist = 16;
+int		cam_last_time = -1;
+float	wobble_old_viewangles[3] = {0, 0, 0};
+int		last_burnmark_time = 0;
+float	cam_offset[3] = {0, 0, 0};
+int		view_flame_active = 0;
+int		pm_trace_mask_extra = 0;
+float	wobble_angles[3] = {0, 0, 0};
+float	wobble_velocity[3] = {0, 0, 0};
+float	wobble_target[3] = {0, 0, 0};
+
 
 extern	struct model_s	*cl_mod_powerscreen;
 
 //PGM
 int	vidref_val;
+entity_t	*cl_player_entity_ptr;
+flamejunc_t	*flame_heads[MAX_EDICTS];
+flamejunc_t	*flame_juncs2[MAX_EDICTS];
+char	cl_decals[4096];	/* unused */
+byte	view_flame_was_broken_flag;
+int	view_flame_last_time;
+int	view_flame_prev_last_time;
+entity_state_t	*view_flame_ent;
+float	view_dir[3];
+model_lighting_t	view_lighting;
+float	view_weapon_angles[3];
+
 //PGM
 
 /*
@@ -246,6 +282,19 @@ Can go from either a baseline or a previous packet_entity
 */
 void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bits)
 {
+	/* the client's static light table (cl_fx.c, 32 byte entries) */
+	typedef struct
+	{
+		vec3_t	org;
+		vec3_t	color;
+		float	intensity;
+		byte	style;
+	} kp_cl_light_t;
+	extern kp_cl_light_t	cl_junior_pool[];
+
+	int			i, j, shift, idx;
+	unsigned	partmask, submask, skinmask, lightbits;
+
 	// set everything to the state we are delta'ing from
 	*to = *from;
 
@@ -254,12 +303,34 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 	if (bits & U_MODEL)
 		to->modelindex = MSG_ReadByte (&net_message);
-	if (bits & U_MODEL2)
-		to->modelindex2 = MSG_ReadByte (&net_message);
+	if (bits & U_NUMPARTS)
+		to->num_parts = MSG_ReadByte (&net_message);
+	if (bits & U_MODELPARTS)
+	{
+		partmask = MSG_ReadByte (&net_message);
+		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+		{
+			if (!(partmask & (1<<i)))
+				continue;
+			submask = MSG_ReadByte (&net_message);
+	if (submask & 1)
+				to->model_parts[i].modelindex = MSG_ReadByte (&net_message);
+			if (submask & 2)
+				to->model_parts[i].invisible_objects = MSG_ReadByte (&net_message);
+			if (submask & 4)
+			{
+				skinmask = MSG_ReadByte (&net_message);
+				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+				{
+					if (skinmask & (1<<j))
+						to->model_parts[i].skinnum[j] = MSG_ReadByte (&net_message);
+				}
+			}
+		}
+	}
+
 	if (bits & U_MODEL3)
-		to->modelindex3 = MSG_ReadByte (&net_message);
-	if (bits & U_MODEL4)
-		to->modelindex4 = MSG_ReadByte (&net_message);
+		to->model_parts[3].modelindex = MSG_ReadByte (&net_message);
 		
 	if (bits & U_FRAME8)
 		to->frame = MSG_ReadByte (&net_message);
@@ -287,13 +358,33 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	else if (bits & U_RENDERFX16)
 		to->renderfx = MSG_ReadShort(&net_message);
 
-	if (bits & U_ORIGIN1)
+	// Kingpin: renderfx2 is read with the same bits as renderfx
+	if ( (bits & (U_RENDERFX8|U_RENDERFX16)) == (U_RENDERFX8|U_RENDERFX16) )
+		to->renderfx2 = MSG_ReadLong (&net_message);
+	else if (bits & U_RENDERFX8)
+		to->renderfx2 = MSG_ReadByte (&net_message);
+	else if (bits & U_RENDERFX16)
+		to->renderfx2 = MSG_ReadShort (&net_message);
+
+	if (bits & U_ORIGIN_BYTE)
+	{	// byte deltas against the old origin
+		if (bits & U_ORIGIN1)
+			to->origin[0] = from->origin[0] + ((MSG_ReadByte (&net_message) - 128) * 0.25);
+		if (bits & U_ORIGIN2)
+			to->origin[1] = from->origin[1] + ((MSG_ReadByte (&net_message) - 128) * 0.25);
+		if (bits & U_ORIGIN3)
+			to->origin[2] = from->origin[2] + ((MSG_ReadByte (&net_message) - 128) * 0.25);
+	}
+	else
+	{
+		if (bits & U_ORIGIN1)
 		to->origin[0] = MSG_ReadCoord (&net_message);
 	if (bits & U_ORIGIN2)
 		to->origin[1] = MSG_ReadCoord (&net_message);
 	if (bits & U_ORIGIN3)
 		to->origin[2] = MSG_ReadCoord (&net_message);
-		
+	}
+
 	if (bits & U_ANGLE1)
 		to->angles[0] = MSG_ReadAngle(&net_message);
 	if (bits & U_ANGLE2)
@@ -307,6 +398,9 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	if (bits & U_SOUND)
 		to->sound = MSG_ReadByte (&net_message);
 
+	if (bits & U_SOUND16)
+		to->sound = MSG_ReadShort (&net_message);
+
 	if (bits & U_EVENT)
 		to->event = MSG_ReadByte (&net_message);
 	else
@@ -314,6 +408,29 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 	if (bits & U_SOLID)
 		to->solid = MSG_ReadShort (&net_message);
+
+	if (bits & U_SCALE)
+		to->scale = MSG_ReadByte (&net_message) / 127.0 - 1.0;
+
+	if (bits & U_MODELLIGHTING)
+	{
+		lightbits = MSG_ReadLong (&net_message);
+		to->model_lighting.num_dir_lights = 0;
+		for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
+		{
+			idx = (int)((0x3ff << shift) & lightbits) >> shift;
+			if (!idx)
+				return;
+			idx--;
+
+			to->model_lighting.light_indexes[i] = idx;
+			VectorCopy (cl_junior_pool[idx].org, to->model_lighting.light_orgs[i]);
+			VectorCopy (cl_junior_pool[idx].color, to->model_lighting.light_colors[i]);
+			to->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
+			to->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
+			to->model_lighting.num_dir_lights++;
+		}
+	}
 }
 
 /*
@@ -339,9 +456,7 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 
 	// some data changes will force no lerping
 	if (state->modelindex != ent->current.modelindex
-		|| state->modelindex2 != ent->current.modelindex2
-		|| state->modelindex3 != ent->current.modelindex3
-		|| state->modelindex4 != ent->current.modelindex4
+		|| (state->num_parts > 0 && memcmp (state->model_parts, ent->current.model_parts, sizeof(state->model_parts)))
 		|| abs(state->origin[0] - ent->current.origin[0]) > 512
 		|| abs(state->origin[1] - ent->current.origin[1]) > 512
 		|| abs(state->origin[2] - ent->current.origin[2]) > 512
@@ -575,7 +690,7 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 	{
 		state->viewoffset[0] = MSG_ReadChar (&net_message) * 0.25;
 		state->viewoffset[1] = MSG_ReadChar (&net_message) * 0.25;
-		state->viewoffset[2] = MSG_ReadChar (&net_message) * 0.25;
+		state->viewoffset[2] = MSG_ReadAngle16 (&net_message);
 	}
 
 	if (flags & PS_VIEWANGLES)
@@ -594,7 +709,29 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 
 	if (flags & PS_WEAPONINDEX)
 	{
+		int		partbits, subbits, objbits, j;
+
 		state->gunindex = MSG_ReadByte (&net_message);
+
+		// Kingpin: the weapon's model_part_t list follows
+		partbits = MSG_ReadByte (&net_message);
+		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+		{
+			if (!(partbits & (1<<i)))
+				continue;
+			subbits = MSG_ReadByte (&net_message);
+			if (subbits & 1)
+				state->model_parts[i].modelindex = MSG_ReadByte (&net_message);
+			if (subbits & 2)
+				state->model_parts[i].invisible_objects = MSG_ReadByte (&net_message);
+			if (subbits & 4)
+			{
+				objbits = MSG_ReadByte (&net_message);
+				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+					if (objbits & (1<<j))
+						state->model_parts[i].skinnum[j] = MSG_ReadByte (&net_message);
+			}
+		}
 	}
 
 	if (flags & PS_WEAPONFRAME)
@@ -777,6 +914,39 @@ INTERPOLATE BETWEEN FRAMES TO GET RENDERING PARMS
 ==========================================================================
 */
 
+/* The flamethrower (client side): one flamejunc_t list per entity (the heads are in a table indexed by entity number
+   rather than in entity_state_t.flamejunc_head), grown at the muzzle while the shooter flag is set, advanced and clipped
+   against the world each frame, then drawn as SFX sprites along the chain.  Arguments: entity_t *, entity_state_t *,
+   muzzle origin. */
+extern cvar_t			*r_sfx_pause;			/* cl_main.c */
+extern int				pm_trace_mask_extra;	/* cl_pred.c */
+extern int				pm_trace_clip_ents;		/* cl_pred.c */
+extern flamejunc_t		*flame_heads[MAX_EDICTS];	/* flame list head per entity number */
+extern vec3_t			flame_muzzle_mins;			/* { -2, -2, -4 } */
+extern vec3_t			flame_muzzle_maxs;			/* {  2,  2,  4 } */
+extern vec3_t			flame_junc_mins;			/* { -16, -16, -16 } */
+extern vec3_t			flame_junc_maxs;			/* {  16,  16,  16 } */
+
+extern cvar_t			*hand;					/* cl_main.c */
+extern flamejunc_t		*flame_juncs2[MAX_EDICTS];	/* second flame list head per entity number */
+extern int				view_flame_last_time;			/* last_time of the local (view) flame */
+extern int				view_flame_prev_last_time;			/* prev_last_time of the local (view) flame */
+extern byte				view_flame_was_broken_flag;			/* broken_flag of the local (view) flame */
+extern int				last_burnmark_time;			/* cl.time of the last burn mark (V_AddLightPaint) */
+void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	/* cl_view.c; declared here, as in cl_tent.c, so the arguments go as floats */
+extern vec3_t			flame2_muzzle_mins;			/* { -2, -2, -4 } */
+extern vec3_t			flame2_muzzle_maxs;			/* {  2,  2,  4 } */
+extern vec3_t			flame2_junc_mins;			/* { -16, -16, -16 } */
+extern vec3_t			flame2_junc_maxs;			/* {  16,  16,  16 } */
+
+/*
+===============
+S_RegisterSexedModel
+
+Quake II 3.19's, unused (as in Quake II). Kingpin's version has no "weapon.md2" fallbacks: Quake II's body with only its
+fallback calls dropped. The linker drops it as uncalled.
+===============
+*/
 struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 {
 	int				n;
@@ -800,35 +970,753 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 				*p = 0;
 		}
 	}
+
 	// if we can't figure it out, they're male
 	if (!model[0])
 		strcpy(model, "male");
 
 	Com_sprintf (buffer, sizeof(buffer), "players/%s/%s", model, base+1);
 	mdl = re.RegisterModel(buffer);
-	if (!mdl) {
-		// not found, try default weapon model
-		Com_sprintf (buffer, sizeof(buffer), "players/%s/weapon.md2", model);
-		mdl = re.RegisterModel(buffer);
-		if (!mdl) {
-			// no, revert to the male model
-			Com_sprintf (buffer, sizeof(buffer), "players/%s/%s", "male", base+1);
-			mdl = re.RegisterModel(buffer);
-			if (!mdl) {
-				// last try, default male weapon.md2
-				Com_sprintf (buffer, sizeof(buffer), "players/male/weapon.md2");
-				mdl = re.RegisterModel(buffer);
-			}
-		} 
-	}
 
 	return mdl;
 }
+
+/* The second flamethrower (flamejunc_head2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
+   weapon itself: viewmodel == 0 is the third person model (muzzle from ent->origin, ent->angles), viewmodel != 0 the
+   first person gun (muzzle from the refdef, local flame state in view_flame_last_time / view_flame_prev_last_time /
+   view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). */
+
+void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
+{
+	flamejunc_t	**head;
+	flamejunc_t	*junc, *next, *p;
+	trace_t		tr;
+	vec3_t		forward, right, vup;
+	vec3_t		org, angles, start, end, dir, vec;
+	int			*last_time, *prev_last_time;
+	byte		*broken_flag;
+	float		scale, fscale, h, dt, f, dot, fx, dist, size, t, a, half, backoff, change;
+	double		gw;
+	float		bounce, frac;
+	double		range;
+	int			i;
+
+	if (!r_sfx_pause->value)
+	{
+		vec3_t	tmp;
+		if (viewmodel)
+		{
+			AngleVectors (cl.refdef.viewangles, forward, right, vup);
+			if ((int)hand->value == 1)
+				VectorInverse (right);
+			VectorCopy (cl.refdef.vieworg, org);
+			org[2] -= 32;
+			VectorCopy (cl.predicted_angles, angles);
+			head = &flame_juncs2[s1->number];
+			last_time = &view_flame_last_time;
+			prev_last_time = &view_flame_prev_last_time;
+			broken_flag = &view_flame_was_broken_flag;
+		}
+		else
+		{
+			AngleVectors (ent->angles, forward, right, vup);
+			VectorCopy (ent->origin, org);
+			VectorCopy (ent->angles, angles);
+			head = &flame_juncs2[s1->number];
+			last_time = &s1->last_time;
+			prev_last_time = &s1->prev_last_time;
+			broken_flag = &s1->broken_flag;
+		}
+
+		VectorMA (org, 24, forward, org);
+		VectorMA (org, 7, right, org);
+		org[2] += 30.5;
+		VectorMA (org, -5.5, vup, org);
+		VectorCopy (org, start);
+		VectorMA (start, 8, vup, start);
+		VectorMA (start, 720, forward, end);
+		pm_trace_mask_extra = 1;
+		tr = CL_PMTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end);
+		pm_trace_mask_extra = 0;
+
+		if (viewmodel)
+		{
+			VectorMA (org, -8, forward, org);
+			if (tr.fraction > 0.2)
+			{
+				tr.fraction += 0.12;
+				if (tr.fraction > 1.0)
+					tr.fraction = 1;
+			}
+		}
+		frac = tr.fraction;
+		tr.fraction = 1;
+
+		if (*last_time != cl.time)
+		{
+			*prev_last_time = *last_time;
+			*last_time = cl.time;
+			if (*last_time - *prev_last_time > 200)
+				*prev_last_time = *last_time - 100;
+		}
+
+		range = frac * 720.0;
+		if (range > 48.0 || !(tr.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER)))
+		{
+			if (s1->renderfx2 & RF2_FLAMETHROWER)
+			{
+				vec3_t	ang, ang2;
+				float	w;
+
+				if (*broken_flag)
+				{
+					// release the whole chain
+					junc = *head;
+					if (junc)
+					{
+						next = junc->next;
+						while (junc)
+						{
+							free (junc);
+							junc = next;
+							if (next)
+								next = next->next;
+						}
+					}
+					*head = NULL;
+					*broken_flag = 0;
+				}
+
+				fscale = tr.fraction;
+				next = *head;
+				*head = malloc (sizeof(flamejunc_t));
+				(*head)->next = next;
+
+				VectorMA (org, 0, forward, tmp);
+				VectorMA (tmp, 0, vup, tmp);
+				if (viewmodel)
+					VectorMA (tmp, 4, right, tmp);
+				VectorCopy (tmp, (*head)->org);
+				VectorScale (forward, 900, (*head)->vel);
+				VectorCopy (forward, (*head)->unitvel);
+
+				scale = 1.3 - (rand() * (1.0/32767)) * 0.6;
+				gw = (fscale + 1.0) * 0.5;
+				w = gw * 16.0;
+				(*head)->start_width = w;
+				(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
+				(*head)->end_width = (fscale * 0.7 + 0.3) * 300;
+				(*head)->end_width = scale * (*head)->end_width;
+				(*head)->start_height = w;
+				(*head)->start_height = (*head)->start_height * (scale + 1.0) * 0.5;
+				(*head)->end_height = (fscale * 0.7 + 0.3) * 223;
+				(*head)->end_height = scale * (*head)->end_height;
+				(*head)->lifetime = gw * 0.8;
+				(*head)->hit_wall = 0;
+				(*head)->fadein_time = 0.11666667f;
+				(*head)->start_alpha = 1.5f;
+				(*head)->end_alpha = 0;
+				(*head)->aged = 0;
+				(*head)->alpha = 0;
+				(*head)->width = (*head)->start_width;
+				(*head)->height = (*head)->start_height;
+
+				// a ring of fire sprites around the muzzle
+				if ((*head)->next && (*head)->next->next && range > 96.0)
+				{
+					int	flags;
+
+					flags = 0;
+					if (viewmodel)
+						flags = SFX_FLAG_DEPTHHACK;
+					VectorCopy (angles, ang);
+					ang[2] += 23 - rand() % 6;
+					fscale = fscale * 0.7 + 0.3;
+					VectorMA (org, (*head)->fadein_time * 900 * 0.4, forward, tmp);
+					tmp[2] -= -0.5;
+					VectorMA (tmp, -0.5 - fscale * 3.0, vup, tmp);
+					VectorMA (tmp, -1, right, tmp);
+					w = (*head)->fadein_time * 900 * 0.75;
+					h = (fscale * 14 + 4) * 1.25;
+					for (a = -90 ; a < 90.0 ; a += 22.5)
+					{
+						VectorCopy (ang, ang2);
+						ang2[2] += a;
+						re.SFXSpritesNew (122, flags | SFX_FLAG_ADDITIVE_BLEND | SFX_FLAG_VEL_IS_ANGLES | SFX_FLAG_NO_FLIP | SFX_FLAG_SURFACE_EFFECT, tmp, ang2, 0, 0.01f, 0.25f, 0.25f, 0, w, w, h, h);
+					}
+				}
+			}
+			else
+			{
+				if (*head)
+					*broken_flag = 1;
+			}
+		}
+		else
+			*broken_flag = 1;
+
+		// advance every junction
+		junc = *head;
+		if (junc)
+		{
+			trace_t	trace;
+			vec3_t	oldorg;
+			for (next = junc->next ; junc ; junc = next, next = junc->next)
+			{
+				dt = (*last_time - *prev_last_time) * 0.001;
+				VectorCopy (junc->org, oldorg);
+
+				if (junc->aged < junc->fadein_time)
+				{
+					junc->aged = junc->fadein_time;
+					if (!viewmodel)
+						VectorMA (junc->org, junc->fadein_time * 0.5, junc->vel, junc->org);
+					else
+						VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
+					pm_trace_clip_ents = 0;
+					pm_trace_mask_extra = 1;
+					trace = CL_PMTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org);
+					pm_trace_mask_extra = 0;
+					pm_trace_clip_ents = 1;
+					VectorCopy (trace.endpos, junc->org);
+					junc->alpha = 0;
+				}
+				else if (junc->alpha)
+				{
+					VectorMA (junc->org, dt, junc->vel, junc->org);
+					junc->aged += dt;
+					pm_trace_clip_ents = 0;
+					pm_trace_mask_extra = 1;
+					trace = CL_PMTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org);
+					pm_trace_mask_extra = 0;
+					pm_trace_clip_ents = 1;
+
+					if (trace.fraction < 1)
+					{
+						if (trace.contents & CONTENTS_ALPHA)
+						{
+							vec3_t	trailpos;
+							// passed through an alpha surface: step through it in 4 unit pieces
+							if (trace.startsolid)
+								fx = VectorLength (junc->vel) * dt;
+							else
+								fx = VectorLength (junc->vel) * (1 - trace.fraction) * dt;
+							VectorCopy (trace.endpos, trailpos);
+							f = 4;
+							VectorMA (trailpos, 4, junc->unitvel, trailpos);
+							trace.startsolid = 1;
+							while (f < fx)
+							{
+								if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
+									break;
+								pm_trace_clip_ents = 0;
+								trace = CL_PMTrace (trailpos, flame2_junc_mins, flame2_junc_maxs, junc->org);
+								f += 4;
+								pm_trace_clip_ents = 1;
+								VectorMA (trailpos, 4, junc->unitvel, trailpos);
+							}
+							if (!(f < fx) || trace.fraction == 1)
+							{
+								trace.fraction = 1;
+								goto aged;
+							}
+						}
+
+						// slide along the plane
+						bounce = 1;
+						if (trace.plane.normal[2] < -0.25)
+							bounce = 1.0 - (trace.plane.normal[2] + 0.25);
+						backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;
+						for (i=0 ; i<3 ; i++)
+						{
+							change = trace.plane.normal[i] * backoff;
+							junc->vel[i] = junc->vel[i] - change;
+							if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
+								junc->vel[i] = 0;
+						}
+						VectorCopy (trace.endpos, junc->org);
+						VectorMA (junc->org, 4, trace.plane.normal, junc->org);
+						VectorNormalize2 (junc->vel, junc->unitvel);
+						if (!junc->hit_wall)
+						{
+							if (junc->width < junc->end_width)
+								junc->end_width = junc->end_width * 0.75;
+							else
+								junc->end_width = junc->width;
+							if (junc->height < junc->end_height)
+								junc->end_height = junc->end_height * 0.75;
+							else
+								junc->end_height = junc->height;
+							VectorScale (junc->vel, 0.5, junc->vel);
+						}
+						junc->hit_wall = 1;
+					}
+				}
+aged:
+				// leave a burn mark where the first person flame hits the wall
+				if (viewmodel && (last_burnmark_time < cl.time - 100 || last_burnmark_time > cl.time))
+				{
+					vec3_t	lp;
+
+					VectorMA (tr.endpos, 8, tr.plane.normal, lp);
+					if (strstr (tr.surface->name, "wood"))
+						V_AddLightPaint (lp, 48, -0.2f, 1, 1, 1);
+					else
+						V_AddLightPaint (lp, 48, -0.05f, 1, 1, 1);
+					last_burnmark_time = cl.time;
+				}
+
+				if (junc->aged < junc->lifetime)
+					junc->alpha = (junc->end_alpha - junc->start_alpha) * (junc->aged / junc->lifetime) + junc->start_alpha;
+				else
+					junc->alpha = 0;
+
+				if (junc->aged < junc->lifetime * 0.15)
+				{
+					junc->width = junc->start_width;
+					junc->height = junc->start_height;
+				}
+				else if (junc->aged > junc->lifetime - junc->lifetime * 0.3)
+				{
+					half = junc->lifetime * 0.5f;
+					// (aged - half) is multiplied as a double
+					junc->height = junc->height - (junc->end_height - junc->start_height) * (double)(junc->aged - half) * (dt * 0.7) / half;
+					junc->width = junc->width - (junc->end_width - junc->start_width) * (double)(junc->aged - half) * (dt * 0.7) / half;
+					if (junc->width < 1.0)
+						junc->width = 1;
+				}
+				else
+				{
+					f = (junc->aged - junc->lifetime * 0.15) / (junc->lifetime - junc->lifetime * 0.3);
+					junc->width = (junc->end_width - junc->start_width) * f + junc->start_width;
+					junc->height = (junc->end_height - junc->start_height) * f + junc->start_height;
+				}
+
+				if (next)
+				{
+					if (junc->aged < junc->lifetime || next->aged < next->lifetime)
+						continue;
+
+					// everything behind the first two dead junctions is released
+					p = next->next;
+					while (p)
+					{
+						flamejunc_t	*n2 = p->next;
+						free (p);
+						p = n2;
+					}
+					next->next = NULL;
+					free (next);
+					junc->next = NULL;
+					break;
+				}
+				else
+				{
+					// the last junction has burnt out: drop the whole (single) chain
+					if (junc == *head && junc->aged > junc->lifetime)
+					{
+						free (junc);
+						*head = NULL;
+						return;
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	// draw the chain
+	junc = *head;
+	if (junc)
+	{
+		for (next = junc->next ; next ; next = next->next)
+		{
+			float	w, h;
+			if (next->alpha > 0 && next->next)
+			{
+				vec3_t	pos;
+
+				VectorSubtract (next->org, junc->org, dir);
+				dist = VectorNormalize (dir);
+				if (dist > 128 || DotProduct (next->unitvel, junc->unitvel) <= 0.2)
+					dist = 1;
+
+				VectorSubtract (junc->org, cl.refdef.vieworg, vec);
+				VectorNormalize (vec);
+				VectorAdd (vec, forward, vec);
+				VectorNormalize (vec);
+				dot = DotProduct (dir, vec);
+				if (dot < 0)
+					dot = -dot;
+
+				size = (dot * dot * dot * 0.7f + 0.3f) * ((next->width - junc->width) * (junc->aged / junc->lifetime) + junc->width) * 1.2;
+				if (viewmodel)
+				{
+					if (junc->width < 64)
+						size = ((junc->width * 0.015625f + 1.0) * 0.5) * size;
+				}
+				else
+					size = size * 0.5;
+				if (size / junc->width < 0.1)
+					size = junc->width * 0.1;
+				if (dist / size > 20.0)
+					size = dist * 0.05;
+
+				for (t = 0 ; t < dist ; t += size)
+				{
+					VectorMA (junc->org, t, dir, pos);
+					pos[2] = (junc->aged * 64) / junc->lifetime + pos[2];
+					if (!viewmodel)
+						pos[2] = pos[2] - 8;
+					w = (next->width - junc->width) * (t / dist) + junc->width;
+					h = ((next->height - junc->height) * (t / dist) + junc->height) * 1.4;
+					re.SFXSpritesNew (110, SFX_FLAG_NO_FLIP | SFX_FLAG_ALPHA_IS_FRAME, pos, vec3_origin, 0, 0.01f, junc->aged / junc->lifetime, junc->aged / junc->lifetime, 0, w, w, h, h);
+				}
+			}
+			junc = next;
+		}
+	}
+}
+
+void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
+{
+	flamejunc_t	**head;
+	flamejunc_t	*junc, *next, *p;
+	trace_t		trace;
+	vec3_t		forward, right, vup;
+	vec3_t		start, start2, end, oldorg, dir, vec, trailpos, pos;
+	float		scale, dt, f, dot, fx, len, dist, size, t, a, w, h, half;
+	float		bounce;
+	float		backoff, change;
+	int			i;
+
+	if (!r_sfx_pause->value)
+	{
+		ent->angles[0] += 10;
+		AngleVectors (ent->angles, forward, right, vup);
+
+		VectorCopy (origin, start2);
+		head = &flame_heads[s1->number];
+		VectorCopy (start2, start);
+
+		VectorMA (start, 30, forward, end);
+		pm_trace_mask_extra = 1;
+		trace = CL_PMTrace (start, flame_muzzle_mins, flame_muzzle_maxs, end);
+		pm_trace_mask_extra = 0;
+
+		if (s1->last_time != cl.time)
+		{
+			s1->prev_last_time = s1->last_time;
+			s1->last_time = cl.time;
+			if (s1->last_time - s1->prev_last_time > 200)
+				s1->prev_last_time = s1->last_time - 100;
+		}
+
+		if (trace.fraction * 30.0 > 48.0 || !(trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER)))
+		{
+			if (!(s1->renderfx2 & RF2_FLAMESHOOTER) || (s1->renderfx2 & RF2_PASSLIGHT))
+			{
+				if (*head)
+					s1->broken_flag = 1;
+			}
+			else
+			{
+				vec3_t	tmp;
+
+				if (s1->broken_flag)
+				{
+					// release the whole chain
+					junc = *head;
+					if (junc)
+					{
+						next = junc->next;
+						while (junc)
+						{
+							free (junc);
+							junc = next;
+							if (next)
+								next = next->next;
+						}
+					}
+					*head = NULL;
+					s1->broken_flag = 0;
+				}
+
+				next = *head;
+				*head = malloc (sizeof(flamejunc_t));
+				(*head)->next = next;
+
+				VectorMA (start2, 0, forward, tmp);
+				VectorCopy (tmp, (*head)->org);
+				VectorScale (forward, 900, (*head)->vel);
+				VectorCopy (forward, (*head)->unitvel);
+
+				scale = 1.3 - (rand() * (1.0/32767)) * 0.6;
+				(*head)->start_width = 32;
+				(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
+				(*head)->end_width = 150;
+				(*head)->end_width = scale * (*head)->end_width;
+				(*head)->start_height = 32;
+				(*head)->start_height = (*head)->start_height * (scale + 1.0) * 0.5;
+				(*head)->end_height = 111.5;
+				(*head)->end_height = scale * (*head)->end_height;
+				(*head)->lifetime = 0.3f;
+				(*head)->hit_wall = 0;
+				(*head)->fadein_time = 0;
+				(*head)->start_alpha = 1.5f;
+				(*head)->end_alpha = 0;
+				(*head)->aged = 0;
+				(*head)->alpha = 0;
+				(*head)->width = (*head)->start_width;
+				(*head)->height = (*head)->start_height;
+			}
+		}
+		else
+			s1->broken_flag = 1;
+
+		// advance every junction
+		junc = *head;
+		if (junc)
+		{
+			for (next = junc->next ; junc ; junc = next, next = junc->next)
+			{
+				dt = (s1->last_time - s1->prev_last_time) * 0.001;
+				VectorCopy (junc->org, oldorg);
+
+				if (junc->aged < junc->fadein_time)
+				{
+					junc->aged = junc->fadein_time;
+					VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
+					pm_trace_clip_ents = 0;
+					pm_trace_mask_extra = 1;
+					trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
+					pm_trace_mask_extra = 0;
+					pm_trace_clip_ents = 1;
+					VectorCopy (trace.endpos, junc->org);
+					junc->alpha = 0;
+				}
+				else if (junc->alpha)
+				{
+					VectorMA (junc->org, dt, junc->vel, junc->org);
+					junc->aged += dt;
+					pm_trace_clip_ents = 0;
+					pm_trace_mask_extra = 1;
+					trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
+					pm_trace_mask_extra = 0;
+					pm_trace_clip_ents = 1;
+
+					if (trace.fraction < 1)
+					{
+						if (trace.contents & CONTENTS_ALPHA)
+						{
+							// passed through an alpha surface: step through it in 4 unit pieces
+							if (trace.startsolid)
+								fx = VectorLength (junc->vel) * dt;
+							else
+								fx = VectorLength (junc->vel) * (1 - trace.fraction) * dt;
+							VectorCopy (trace.endpos, trailpos);
+							f = 4;
+							VectorMA (trailpos, 4, junc->unitvel, trailpos);
+							trace.startsolid = 1;
+							while (f < fx)
+							{
+								if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
+									break;
+								pm_trace_clip_ents = 0;
+								trace = CL_PMTrace (trailpos, flame_junc_mins, flame_junc_maxs, junc->org);
+								f += 4;
+								pm_trace_clip_ents = 1;
+								VectorMA (trailpos, 4, junc->unitvel, trailpos);
+							}
+							if (!(f < fx) || trace.fraction == 1)
+							{
+								trace.fraction = 1;
+								goto aged;
+							}
+						}
+
+						// slide along the plane
+						bounce = 1;
+						if (trace.plane.normal[2] < -0.25)
+							bounce = 1.0 - (trace.plane.normal[2] + 0.25);
+						backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;	//slide
+						for (i=0 ; i<3 ; i++)
+						{
+							change = trace.plane.normal[i]*backoff;
+							junc->vel[i] = junc->vel[i] - change;
+							if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
+								junc->vel[i] = 0;
+						}
+						VectorCopy (trace.endpos, junc->org);
+						VectorMA (junc->org, 4, trace.plane.normal, junc->org);
+						VectorNormalize2 (junc->vel, junc->unitvel);
+						if (!junc->hit_wall)
+						{
+							if (junc->width < junc->end_width)
+								junc->end_width = junc->end_width * 0.75;
+							else
+								junc->end_width = junc->width;
+							if (junc->height < junc->end_height)
+								junc->end_height = junc->end_height * 0.75;
+							else
+								junc->end_height = junc->height;
+							VectorScale (junc->vel, 0.5, junc->vel);
+						}
+						junc->hit_wall = 1;
+					}
+				}
+aged:
+				if (junc->aged < junc->lifetime)
+					junc->alpha = (junc->end_alpha - junc->start_alpha) * (junc->aged / junc->lifetime) + junc->start_alpha;
+				else
+					junc->alpha = 0;
+
+				if (junc->aged < junc->lifetime * 0.15)
+				{
+					junc->width = junc->start_width;
+					junc->height = junc->start_height;
+				}
+				else if (junc->aged > junc->lifetime - junc->lifetime * 0.3)
+				{
+					half = junc->lifetime * 0.5f;
+					junc->height = junc->height - (junc->end_height - junc->start_height) * (junc->aged - half) * (dt * 0.7) / half;
+					junc->width = junc->width - (junc->end_width - junc->start_width) * (junc->aged - half) * (dt * 0.7) / half;
+					if (junc->width < 1.0)
+						junc->width = 1;
+				}
+				else
+				{
+					f = (junc->aged - junc->lifetime * 0.15) / (junc->lifetime - junc->lifetime * 0.3);
+					junc->width = (junc->end_width - junc->start_width) * f + junc->start_width;
+					junc->height = (junc->end_height - junc->start_height) * f + junc->start_height;
+				}
+
+				if (next)
+				{
+					if (junc->aged < junc->lifetime || next->aged < next->lifetime)
+						continue;
+
+					// everything behind the first two dead junctions is released
+					p = next->next;
+					while (p)
+					{
+						flamejunc_t	*n2 = p->next;
+						free (p);
+						p = n2;
+					}
+					next->next = NULL;
+					free (next);
+					junc->next = NULL;
+					break;
+				}
+				else
+				{
+					// the last junction has burnt out: drop the whole (single) chain
+					if (junc == *head && junc->aged > junc->lifetime)
+					{
+						free (junc);
+						*head = NULL;
+						return;
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	// draw the chain
+	junc = *head;
+	if (junc)
+	{
+		for (next = junc->next ; next ; next = next->next)
+		{
+			if (next->alpha > 0 && next->next)
+			{
+				VectorSubtract (next->org, junc->org, dir);
+				dist = len = VectorNormalize (dir);
+				if (len > 128)
+					dist = 1;
+				else if (DotProduct (next->unitvel, junc->unitvel) <= 0.2)
+					dist = 1;
+
+				VectorSubtract (junc->org, cl.refdef.vieworg, vec);
+				VectorNormalize (vec);
+				VectorAdd (vec, forward, vec);
+				VectorNormalize (vec);
+				dot = DotProduct (dir, vec);
+				if (dot < 0)
+					dot = -dot;
+
+				size = (dot * dot * dot * 0.7f + 0.3f) * ((next->width - junc->width) * (junc->aged / junc->lifetime) + junc->width) * 1.2 * 0.5;
+				if (size / junc->width < 0.1)
+					size = junc->width * 0.1;
+				if (dist / size > 20.0)
+					size = dist * 0.05;
+
+				for (t = 0 ; t < dist ; t += size)
+				{
+					VectorMA (junc->org, t, dir, pos);
+					pos[2] = (junc->aged * 64) / junc->lifetime + pos[2];
+					w = (next->width - junc->width) * (t / dist) + junc->width;
+					h = ((next->height - junc->height) * (t / dist) + junc->height) * 1.4;
+					a = junc->aged / junc->lifetime;
+					re.SFXSpritesNew (110, SFX_FLAG_NO_FLIP | SFX_FLAG_ALPHA_IS_FRAME, pos, vec3_origin, 0, 0.01f, a, a, 0, w, w, h, h);
+				}
+			}
+			junc = next;
+		}
+	}
+}
+
+void CL_SetEntityModel (entity_t *ent, int modelindex)
+{
+	char	*s;
+	int		n, i;
+	char	buf[32];
+
+	if (!cl.model_draw[modelindex] && cl.configstrings[CS_MODELS+modelindex][0])
+	{
+		cl.model_draw[modelindex] = re.RegisterModel (cl.configstrings[CS_MODELS+modelindex]);
+		if (cl.model_draw[modelindex] && cl.configstrings[CS_MODELSKINS+modelindex][0])
+		{
+			s = cl.configstrings[CS_MODELSKINS+modelindex];
+			n = (int)strlen (s) / 3;
+			for (i=0 ; i<n ; i++)
+			{
+				strncpy (buf, s, 3);
+				buf[3] = 0;
+				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
+				strcat (buf, "p1");
+				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
+				buf[3] = 0;
+				strcat (buf, "p2");
+				re.RegisterModelSkin (cl.model_draw[modelindex], buf);
+				s += 3;
+			}
+		}
+	}
+	ent->model = cl.model_draw[modelindex];
+}
+extern cvar_t		*cl_parental_lock;
+extern cvar_t		*cl_parental_override;
+extern int			in_moveleft_down, in_moveright_down;	/* cl_input.c: 0/1 copies of the move left / right buttons */
+extern int			view_flame_active;			/* 1 while the local player has a flame to draw in first person (read by CL_AddViewWeapon) */
+extern entity_state_t	*view_flame_ent;		/* the local player's entity_state_t for CL_FlameThrowerEffects2 (viewmodel) */
+extern float		view_dir[3];		/* forward vector of cl.refdef.viewangles, set once per frame */
+extern float		view_weapon_angles[3];		/* the local player's ent.angles after the vehicle wobble, for the view weapon */
+extern float		wobble_old_viewangles[3];		/* previous cl.viewangles (vehicle wobble) */
+extern float		wobble_angles[3];		/* vehicle wobble: current angle offsets */
+extern float		wobble_velocity[3];		/* vehicle wobble: angular velocity */
+extern float		wobble_target[3];		/* vehicle wobble: target (random) offsets */
+extern int			wobble_kick_time;			/* vehicle wobble: time of the last random kick (initialised to -999) */
+extern int			bfg_lightramp[6];		/* bfg_lightramp */
 
 /*
 ===============
 CL_AddPacketEntities
 
+Kingpin: custom player models are lists of MDX model parts, the weapon is a model part, flamethrowers add chains of
+flame junctions, hovercar / bike wobble of the local player, parental lock and the alpha-in-effects trick.
 ===============
 */
 void CL_AddPacketEntities (frame_t *frame)
@@ -841,7 +1729,11 @@ void CL_AddPacketEntities (frame_t *frame)
 	centity_t			*cent;
 	int					autoanim;
 	clientinfo_t		*ci;
-	unsigned int		effects, renderfx;
+	unsigned int		effects, renderfx, renderfx2;
+	int					j, pm_type, ramp;
+	float				amp, sp, lim, acc, diff, nv, r;
+	vec3_t				vel, tmp, f, u, rt, v;
+	int pt1;
 
 	// bonus items rotate at a fixed rate
 	autorotate = anglemod(cl.time/10);
@@ -851,6 +1743,8 @@ void CL_AddPacketEntities (frame_t *frame)
 
 	memset (&ent, 0, sizeof(ent));
 
+	AngleVectors (cl.refdef.viewangles, view_dir, NULL, NULL);
+
 	for (pnum = 0 ; pnum<frame->num_entities ; pnum++)
 	{
 		s1 = &cl_parse_entities[(frame->parse_entities+pnum)&(MAX_PARSE_ENTITIES-1)];
@@ -859,15 +1753,40 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		effects = s1->effects;
 		renderfx = s1->renderfx;
+		renderfx2 = s1->renderfx2;
 
-			// set frame
+		// entities that only parentally locked clients see
+		if ((renderfx2 & RF2_ONLY_PARENTAL_LOCKED) && !(cl_parental_lock->value && !cl_parental_override->value))
+			continue;
+
+		// alpha is carried in the effects word (RF2_PASSALPHA)
+		if (renderfx2 & RF2_PASSALPHA)
+		{
+			if (effects)
+			{
+				pt1 = effects - 1;
+				ent.alpha = 1.0 - (float)(pt1) * (1.0/254);
+				s1->alpha = ent.alpha;
+			}
+			else
+				ent.alpha = s1->alpha;
+			effects = 0;
+			s1->effects = 0;
+		}
+		else
+			ent.alpha = 0;
+
+		memset (ent.skinnum_parts, 0, 8);
+		ent.has_parts = 0;
+
+		// set frame
 		if (effects & EF_ANIM01)
 			ent.frame = autoanim & 1;
 		else if (effects & EF_ANIM23)
 			ent.frame = 2 + (autoanim & 1);
 		else if (effects & EF_ANIM_ALL)
 			ent.frame = autoanim;
-		else if (effects & EF_ANIM_ALLFAST)
+		else if ((EF_ANIM_ALLFAST|EF_ANIM_ALLFAST_NEW) & effects)
 			ent.frame = cl.time / 100;
 		else
 			ent.frame = s1->frame;
@@ -886,25 +1805,11 @@ void CL_AddPacketEntities (frame_t *frame)
 			effects |= EF_COLOR_SHELL;
 			renderfx |= RF_SHELL_BLUE;
 		}
-//======
-// PMM
-		if (effects & EF_DOUBLE)
-		{
-			effects &= ~EF_DOUBLE;
-			effects |= EF_COLOR_SHELL;
-			renderfx |= RF_SHELL_DOUBLE;
-		}
-
-		if (effects & EF_HALF_DAMAGE)
-		{
-			effects &= ~EF_HALF_DAMAGE;
-			effects |= EF_COLOR_SHELL;
-			renderfx |= RF_SHELL_HALF_DAM;
-		}
 // pmm
 //======
 		ent.oldframe = cent->prev.frame;
 		ent.backlerp = 1.0 - cl.lerpfrac;
+		ent.scale = s1->scale;
 
 		if (renderfx & (RF_FRAMELERP|RF_BEAM))
 		{	// step origin discretely, because the frames
@@ -921,60 +1826,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
-		// create a new entity
-	
-		// tweak the color of beams
-		if ( renderfx & RF_BEAM )
-		{	// the four beam colors are encoded in 32 bits of skinnum (hack)
-			ent.alpha = 0.30;
-			ent.skinnum = (s1->skinnum >> ((rand() % 4)*8)) & 0xff;
-			ent.model = NULL;
-		}
-		else
-		{
-			// set skin
-			if (s1->modelindex == 255)
-			{	// use custom player skin
-				ent.skinnum = 0;
-				ci = &cl.clientinfo[s1->skinnum & 0xff];
-				ent.skin = ci->skin;
-				ent.model = ci->model;
-				if (!ent.skin || !ent.model)
-				{
-					ent.skin = cl.baseclientinfo.skin;
-					ent.model = cl.baseclientinfo.model;
-				}
-
-//============
-//PGM
-				if (renderfx & RF_USE_DISGUISE)
-				{
-					if(!strncmp((char *)ent.skin, "players/male", 12))
-					{
-						ent.skin = re.RegisterSkin ("players/male/disguise.pcx");
-						ent.model = re.RegisterModel ("players/male/tris.md2");
-					}
-					else if(!strncmp((char *)ent.skin, "players/female", 14))
-					{
-						ent.skin = re.RegisterSkin ("players/female/disguise.pcx");
-						ent.model = re.RegisterModel ("players/female/tris.md2");
-					}
-					else if(!strncmp((char *)ent.skin, "players/cyborg", 14))
-					{
-						ent.skin = re.RegisterSkin ("players/cyborg/disguise.pcx");
-						ent.model = re.RegisterModel ("players/cyborg/tris.md2");
-					}
-				}
-//PGM
-//============
-			}
-			else
-			{
-				ent.skinnum = s1->skinnum;
-				ent.skin = NULL;
-				ent.model = cl.model_draw[s1->modelindex];
-			}
-		}
+		ent.model_lighting = s1->model_lighting;
 
 		// only used for black hole model right now, FIXME: do better
 		if (renderfx == RF_TRANSLUCENT)
@@ -985,6 +1837,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.flags = 0;	// renderfx go on color shell entity
 		else
 			ent.flags = renderfx;
+		ent.renderfx2 = renderfx2;
 
 		// calculate angles
 		if (effects & EF_ROTATE)
@@ -1008,6 +1861,11 @@ void CL_AddPacketEntities (frame_t *frame)
 				V_AddLight (start, 100, 1, 0, 0);
 			}
 		}
+		else if (effects & EF_FLASHLIGHT)
+		{
+			V_AddLight (ent.origin, 300, 0.8, 0.6, 0.6);
+			V_AddLight (ent.origin, 100, 1, 1, 1);
+		}
 		else
 		{	// interpolate angles
 			float	a1, a2;
@@ -1022,26 +1880,298 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		if (s1->number == cl.playernum+1)
 		{
-			ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
+			if (!(s1->renderfx2 & RF2_FLAMETHROWER) && !flame_juncs2[s1->number])
+				view_flame_active = 0;
+			else
+			{
+				view_flame_ent = s1;
+				cl_player_entity_ptr = &ent;
+				view_flame_active = 1;
+			}
+			view_lighting = s1->model_lighting;
+
+			pm_type = cl.frame.playerstate.pmove.pm_type;
+			if (pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE)
+			{
+				// the vehicle wobbles the player model
+				ent.angles[0] = cl.viewangles[0];
+				if (pm_type == PM_HOVERCAR_GROUND)
+					amp = 3.5;
+				else if (pm_type == PM_BIKE)
+				{
+					vel[0] = cl.frame.playerstate.pmove.velocity[0] * 0.125;
+					vel[1] = cl.frame.playerstate.pmove.velocity[1] * 0.125;
+					vel[2] = cl.frame.playerstate.pmove.velocity[2] * 0.125;
+					r = VectorLength (vel) * (1.0/600.0);
+					if (r > 1.0)
+						r = 1.0f;
+					amp = r * 56.0;
+				}
+				else
+					amp = 7.0;
+
+				if (wobble_kick_time > -999)
+				{
+					if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+					{
+						if (!in_moveleft_down && !in_moveright_down)
+						{
+							wobble_target[2] = 0;
+							wobble_kick_time = 0;
+						}
+						else if (in_moveleft_down)
+						{
+							if (!in_moveright_down)
+							{
+								wobble_kick_time = 0;
+								wobble_target[2] = amp;
+							}
+							else
+							{
+								wobble_target[2] = 0;
+								wobble_kick_time = 0;
+							}
+						}
+						else
+						{
+							wobble_target[2] = -amp;
+							wobble_kick_time = 0;
+						}
+					}
+					else
+					{
+						diff = AngleDiff (cl.viewangles[1], wobble_old_viewangles[1]);
+						if (fabs (diff) > cls.frametime * 35.0)
+						{
+							if (diff > 0)
+							{
+								wobble_target[2] = -amp * (fabs (diff) / (cls.frametime * 90.0));
+								wobble_kick_time = 0;
+							}
+							else
+							{
+								wobble_target[2] = fabs (diff) / (cls.frametime * 90.0) * amp;
+								wobble_kick_time = 0;
+							}
+						}
+						else if (wobble_kick_time < cl.time - 500)
+						{
+							if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+							{
+								VectorClear (wobble_target);
+							}
+							else
+							{
+								for (i=0 ; i<3 ; i++)
+								{
+									j = rand();
+									wobble_target[i] = ((float)j * (1.0f/32767) * 2.0 - 1.0f) * 1.5;
+								}
+							}
+							wobble_kick_time = cl.time;
+						}
+					}
+				}
+				else
+					wobble_kick_time = cl.time;
+				pm_type = cl.frame.playerstate.pmove.pm_type;
+				ramp = wobble_kick_time;
+				for (i=0 ; i<3 ; i++)
+				{
+					nv = wobble_target[i] + cl.kp_vehicle_vec[i];
+					wobble_target[i] = nv;
+					diff = nv - wobble_angles[i];
+					if (pm_type == PM_BIKE)
+					{
+						sp = fabs (diff) * 0.5 + 1.0;
+						sp = sp + sp;
+						if (sp > 60.0f)
+							sp = 60.0f;
+						if (i == 0)
+							sp = sp + sp;
+					}
+					else if (ramp == 0 && i == 2)
+						sp = amp;
+					else
+					{
+						sp = fabs (wobble_angles[i] - cl.kp_vehicle_vec[i]);
+						if (amp * 0.25 < sp)
+							sp = (sp / amp) * 5.0;
+						else if (sp < 3.0 && fabs (wobble_angles[i]) < 1.5)
+							sp = 0.3f;
+						else
+							sp = 1.0f;
+					}
+					acc = (double)((nv < 0) + 1) * cls.frametime * sp * 7.5;
+
+					if (diff > 0)
+					{
+						if (wobble_velocity[i] + wobble_velocity[i] < diff)
+						{
+							lim = (sp == 1.0f) ? 1.0 : (sp - 1.0) * 0.5 + 1.0;
+							if ((wobble_velocity[i] = acc + wobble_velocity[i]) > lim * 10.0)
+								wobble_velocity[i] = ((sp == 1.0f) ? 1.0 : (sp - 1.0) * 0.5 + 1.0) * 10.0;
+							if (wobble_velocity[i] + wobble_velocity[i] < diff)
+								wobble_velocity[i] = diff + diff;
+						}
+						else
+							wobble_velocity[i] = diff + diff;
+					}
+					else if (diff < 0)
+					{
+						if (wobble_velocity[i] + wobble_velocity[i] > diff)
+						{
+							lim = (sp == 1.0f) ? 1.0 : (sp - 1.0) * 0.5 + 1.0;
+							if ((wobble_velocity[i] = wobble_velocity[i] - acc) < lim * -10.0)
+								wobble_velocity[i] = ((sp == 1.0f) ? 1.0 : (sp - 1.0) * 0.5 + 1.0) * -10.0;
+							if (wobble_velocity[i] + wobble_velocity[i] > diff)
+								wobble_velocity[i] = diff + diff;
+						}
+						else
+							wobble_velocity[i] = diff + diff;
+					}
+					else
+					{
+						lim = wobble_velocity[i];
+						wobble_velocity[i] = acc = wobble_velocity[i] - cls.frametime * wobble_velocity[i];
+						if (lim / fabs (lim) != acc / fabs (acc))
+							wobble_velocity[i] = 0;
+					}
+
+					if (pm_type == PM_BIKE && fabs (cls.frametime * wobble_velocity[i]) > fabs (diff))
+						wobble_angles[i] = nv;
+					else
+						wobble_angles[i] = cls.frametime * wobble_velocity[i] + wobble_angles[i];
+					ent.angles[i] = wobble_angles[i] + ent.angles[i];
+					wobble_target[i] = nv - cl.kp_vehicle_vec[i];
+				}
+				VectorCopy (cl.viewangles, wobble_old_viewangles);
+				VectorCopy (ent.angles, view_weapon_angles);
+			}
+
+			if (!(cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM))
+			{
+				ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
 			// FIXME: still pass to refresh
 
 			if (effects & EF_FLAG1)
 				V_AddLight (ent.origin, 225, 1.0, 0.1, 0.1);
 			else if (effects & EF_FLAG2)
 				V_AddLight (ent.origin, 225, 0.1, 0.1, 1.0);
-			else if (effects & EF_TAGTRAIL)						//PGM
-				V_AddLight (ent.origin, 225, 1.0, 1.0, 0.0);	//PGM
-			else if (effects & EF_TRACKERTRAIL)					//PGM
-				V_AddLight (ent.origin, 225, -1.0, -1.0, -1.0);	//PGM
-
-			continue;
+				continue;
+			}
+		}
+		else
+		{
+			if ((s1->renderfx2 & RF2_FLAMETHROWER) || s1->flamejunc_head)
+				CL_FlameThrowerEffects2 (&ent, s1, 0);
+			if (((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || s1->flamejunc_head2)
+			{
+				if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
+				{
+					VectorCopy (ent.origin, tmp);
+					tmp[2] += 20;
+					CL_FlameThrowerEffects (&ent, s1, tmp);
+				}
+				else
+					CL_FlameThrowerEffects (&ent, s1, ent.origin);
+			}
 		}
 
-		// if set to invisible, skip
-		if (!s1->modelindex)
-			continue;
+		// create a new entity
 
-		if (effects & EF_BFG)
+		// tweak the color of beams
+		if ( RF_BEAM & renderfx )
+		{	// the four beam colors are encoded in 32 bits of skinnum (hack)
+			ent.alpha = 0.30;
+			ent.skinnum = (s1->skinnum >> ((rand() % 4)*8)) & 0xff;
+			ent.model = NULL;
+		}
+		else
+		{
+			// set skin
+			if (s1->modelindex == 255)
+			{	// use custom player skin
+				ci = &cl.clientinfo[s1->skinnum & 0xff];
+				j = 0;
+				while (ci->model[j])
+				{
+					ent.skinnum = 0;
+					ent.skin = ci->skin[j];
+					ent.model = ci->model[j];
+					if (((j <= 2) && !ent.skin) || !ent.model)
+					{
+						if (j >= 3)
+							continue;
+						ent.skin = cl.baseclientinfo.skin[j];
+						ent.model = cl.baseclientinfo.model[j];
+					}
+					if (!cl_parental_lock->value)
+						ent.invisible_objects = s1->model_parts[j].invisible_objects;
+					else
+						ent.invisible_objects = 0;
+					V_AddEntity (&ent);
+					j++;
+					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
+						break;
+				}
+				ent.skin = NULL;
+				ent.invisible_objects = 0;
+
+				// the weapon is model part 3
+				if (s1->model_parts[3].modelindex == 255)
+				{
+					ci = &cl.clientinfo[s1->skinnum & 0xff];
+					i = s1->skinnum >> 8;
+					if (!cl_vwep->value)
+						i = 0;
+					else if (i > 15) i = 0;
+					ent.model = ci->weaponmodel[i];
+					if (!ent.model)
+					{
+						if (i)
+							ent.model = ci->weaponmodel[0];
+						if (!ent.model)
+							ent.model = cl.baseclientinfo.weaponmodel[0];
+					}
+					V_AddEntity (&ent);
+				}
+
+				// RAFAEL: the money bag some players carry on their back
+				if (s1->renderfx2 & RF2_MONEYBAG)
+				{
+					ent.model = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
+					ent.skinnum = 0;
+					ent.frame = 0;
+					ent.oldframe = 0;
+					AngleVectors (s1->angles, f, rt, u);
+					VectorScale (f, -18, v);
+					VectorMA (v, 14, u, v);
+					VectorMA (v, -4, rt, v);
+					VectorAdd (ent.origin, v, ent.origin);
+					VectorAdd (ent.oldorigin, v, ent.oldorigin);
+					ent.angles[0] += 30;
+					V_AddEntity (&ent);
+					ent.angles[0] -= 30;
+					VectorSubtract (ent.origin, v, ent.origin);
+					VectorSubtract (ent.oldorigin, v, ent.oldorigin);
+					ent.frame = s1->frame;
+					ent.skinnum = s1->skinnum;
+					ent.skin = NULL;
+				}
+			}
+			else
+			{
+				ent.skin = NULL;
+				ent.skinnum = s1->skinnum;
+				CL_SetEntityModel (&ent, s1->modelindex);
+			}
+		}
+
+		if (s1->modelindex || s1->num_parts)
+		{
+			// RAFAEL
+			if (effects & EF_BFG)
 		{
 			ent.flags |= RF_TRANSLUCENT;
 			ent.alpha = 0.30;
@@ -1051,25 +2181,32 @@ void CL_AddPacketEntities (frame_t *frame)
 		if (effects & EF_PLASMA)
 		{
 			ent.flags |= RF_TRANSLUCENT;
-			ent.alpha = 0.6;
+			ent.alpha = 0.60;
 		}
 
-		if (effects & EF_SPHERETRANS)
-		{
-			ent.flags |= RF_TRANSLUCENT;
-			// PMM - *sigh*  yet more EF overloading
-			if (effects & EF_TRACKERTRAIL)
-				ent.alpha = 0.6;
-			else
-				ent.alpha = 0.3;
-		}
+		// add to refresh list
+		if (s1->modelindex && s1->modelindex != 255)
 //pmm
 
 		// add to refresh list
 		V_AddEntity (&ent);
+			if (s1->num_parts && s1->modelindex != 255)
+			{
+				for (j=0 ; j<MAX_MODEL_PARTS ; j++)
+				{
+					if (s1->model_parts[j].modelindex)
+					{
+						ent.invisible_objects = s1->model_parts[j].invisible_objects;
+						CL_SetEntityModel (&ent, s1->model_parts[j].modelindex);
+						memcpy (ent.skinnum_parts, s1->model_parts[j].skinnum, 8);
+						ent.has_parts = 1;
+						V_AddEntity (&ent);
+					}
+				}
+			}
 
-		// color shells generate a seperate entity for the main model
-		if (effects & EF_COLOR_SHELL)
+			// color shells generate a seperate entity for the main model
+			if (effects & EF_COLOR_SHELL)
 		{
 			ent.flags = renderfx | RF_TRANSLUCENT;
 			ent.alpha = 0.30;
@@ -1081,53 +2218,8 @@ void CL_AddPacketEntities (frame_t *frame)
 		ent.flags = 0;
 		ent.alpha = 0;
 
-		// duplicate for linked models
-		if (s1->modelindex2)
-		{
-			if (s1->modelindex2 == 255)
-			{	// custom weapon
-				ci = &cl.clientinfo[s1->skinnum & 0xff];
-				i = (s1->skinnum >> 8); // 0 is default weapon model
-				if (!cl_vwep->value || i > MAX_CLIENTWEAPONMODELS - 1)
-					i = 0;
-				ent.model = ci->weaponmodel[i];
-				if (!ent.model) {
-					if (i != 0)
-						ent.model = ci->weaponmodel[0];
-					if (!ent.model)
-						ent.model = cl.baseclientinfo.weaponmodel[0];
-				}
-			}
-			//PGM - hack to allow translucent linked models (defender sphere's shell)
-			//		set the high bit 0x80 on modelindex2 to enable translucency
-			else if(s1->modelindex2 & 0x80)
-			{
-				ent.model = cl.model_draw[s1->modelindex2 & 0x7F];
-				ent.alpha = 0.32;
-				ent.flags = RF_TRANSLUCENT;
-			}
-			//PGM
-			else
-				ent.model = cl.model_draw[s1->modelindex2];
-			V_AddEntity (&ent);
-
-			//PGM - make sure these get reset.
-			ent.flags = 0;
-			ent.alpha = 0;
-			//PGM
-		}
-		if (s1->modelindex3)
-		{
-			ent.model = cl.model_draw[s1->modelindex3];
-			V_AddEntity (&ent);
-		}
-		if (s1->modelindex4)
-		{
-			ent.model = cl.model_draw[s1->modelindex4];
-			V_AddEntity (&ent);
-		}
-
-		if ( effects & EF_POWERSCREEN )
+			// duplicate for linked models
+			if ( effects & EF_POWERSCREEN )
 		{
 			ent.model = cl_mod_powerscreen;
 			ent.oldframe = 0;
@@ -1143,31 +2235,21 @@ void CL_AddPacketEntities (frame_t *frame)
 			if (effects & EF_ROCKET)
 			{
 				CL_RocketTrail (cent->lerp_origin, ent.origin, cent);
-				V_AddLight (ent.origin, 200, 1, 1, 0);
-			}
+				}
 			// PGM - Do not reorder EF_BLASTER and EF_HYPERBLASTER. 
 			// EF_BLASTER | EF_TRACKER is a special case for EF_BLASTER2... Cheese!
 			else if (effects & EF_BLASTER)
-			{
-//				CL_BlasterTrail (cent->lerp_origin, ent.origin);
-//PGM
-				if (effects & EF_TRACKER)	// lame... problematic?
-				{
-					CL_BlasterTrail2 (cent->lerp_origin, ent.origin);
-					V_AddLight (ent.origin, 200, 0, 1, 0);		
-				}
-				else
 				{
 					CL_BlasterTrail (cent->lerp_origin, ent.origin);
 					V_AddLight (ent.origin, 200, 1, 1, 0);
 				}
+				else if (effects & EF_FLAMETHROWER)
+				{
+					CL_FlameThrowerTrail (cent, ent.origin);
 //PGM
 			}
 			else if (effects & EF_HYPERBLASTER)
 			{
-				if (effects & EF_TRACKER)						// PGM	overloaded for blaster2.
-					V_AddLight (ent.origin, 200, 0, 1, 0);		// PGM
-				else											// PGM
 					V_AddLight (ent.origin, 200, 1, 1, 0);
 			}
 			else if (effects & EF_GIB)
@@ -1176,7 +2258,8 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 			else if (effects & EF_GRENADE)
 			{
-				CL_DiminishingTrail (cent->lerp_origin, ent.origin, cent, effects);
+					CL_GrenadeTrailSprite (ent.origin);
+					V_AddLight (ent.origin, 64, 0.9, 0.8, 0.8);
 			}
 			else if (effects & EF_FLIES)
 			{
@@ -1184,9 +2267,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 			else if (effects & EF_BFG)
 			{
-				static int bfg_lightramp[6] = {300, 400, 600, 300, 150, 75};
-
-				if (effects & EF_ANIM_ALLFAST)
+					if (effects & EF_ANIM_ALLFAST)
 				{
 					CL_BfgParticles (&ent);
 					i = 200;
@@ -1217,47 +2298,6 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 //======
 //ROGUE
-			else if (effects & EF_TAGTRAIL)
-			{
-				CL_TagTrail (cent->lerp_origin, ent.origin, 220);
-				V_AddLight (ent.origin, 225, 1.0, 1.0, 0.0);
-			}
-			else if (effects & EF_TRACKERTRAIL)
-			{
-				if (effects & EF_TRACKER)
-				{
-					float intensity;
-
-					intensity = 50 + (500 * (sin(cl.time/500.0) + 1.0));
-					// FIXME - check out this effect in rendition
-					if(vidref_val == VIDREF_GL)
-						V_AddLight (ent.origin, intensity, -1.0, -1.0, -1.0);
-					else
-						V_AddLight (ent.origin, -1.0 * intensity, 1.0, 1.0, 1.0);
-					}
-				else
-				{
-					CL_Tracker_Shell (cent->lerp_origin);
-					V_AddLight (ent.origin, 155, -1.0, -1.0, -1.0);
-				}
-			}
-			else if (effects & EF_TRACKER)
-			{
-				CL_TrackerTrail (cent->lerp_origin, ent.origin, 0);
-				// FIXME - check out this effect in rendition
-				if(vidref_val == VIDREF_GL)
-					V_AddLight (ent.origin, 200, -1, -1, -1);
-				else
-					V_AddLight (ent.origin, -200, 1, 1, 1);
-			}
-//ROGUE
-//======
-			// RAFAEL
-			else if (effects & EF_GREENGIB)
-			{
-				CL_DiminishingTrail (cent->lerp_origin, ent.origin, cent, effects);				
-			}
-			// RAFAEL
 			else if (effects & EF_IONRIPPER)
 			{
 				CL_IonripperTrail (cent->lerp_origin, ent.origin);
@@ -1266,7 +2306,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			// RAFAEL
 			else if (effects & EF_BLUEHYPERBLASTER)
 			{
-				V_AddLight (ent.origin, 200, 0, 0, 1);
+				V_AddLight (ent.origin, 255, 0.5, 0.5, 0.5f);
 			}
 			// RAFAEL
 			else if (effects & EF_PLASMA)
@@ -1281,6 +2321,7 @@ void CL_AddPacketEntities (frame_t *frame)
 
 		VectorCopy (ent.origin, cent->lerp_origin);
 	}
+}
 }
 
 
@@ -1308,9 +2349,11 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	if (gun_model)
 		gun.model = gun_model;	// development tool
 	else
-		gun.model = cl.model_draw[ps->gunindex];
+		CL_SetEntityModel (&gun, ps->gunindex);
 	if (!gun.model)
 		return;
+
+	gun.model_lighting = view_lighting;
 
 	// set up gun position
 	for (i=0 ; i<3 ; i++)
@@ -1336,9 +2379,23 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	}
 
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
+	gun.renderfx2 |= RF2_DIR_LIGHTS;
+	if (ps->rdflags & 8)
+		gun.renderfx2 |= RF2_8;
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
-	V_AddEntity (&gun);
+
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (ps->model_parts[i].modelindex)
+		{
+			gun.invisible_objects = ps->model_parts[i].invisible_objects;
+			CL_SetEntityModel (&gun, ps->model_parts[i].modelindex);
+			memcpy (gun.skinnum_parts, ps->model_parts[i].skinnum, MAX_MODELPART_OBJECTS);
+			gun.has_parts = 1;
+			V_AddEntity (&gun);
+}
+	}
 }
 
 
@@ -1351,11 +2408,19 @@ Sets cl.refdef view values
 */
 void CL_CalcViewValues (void)
 {
+	extern cvar_t	*cam_zofs, *cam_speed, *cam_dist;	/* cl_main.c */
+	extern vec3_t	cam_hull_mins, cam_hull_maxs;			/* chase camera trace hull (mins, maxs) */
+	extern float	cam_last_dist;						/* chase camera: last trace distance */
+	extern int		cam_last_time;						/* chase camera: cl.time of the last update, -1 = none */
+	extern float	cam_offset[3];					/* chase camera: smoothed offset */
+
 	int			i;
 	float		lerp, backlerp;
-	centity_t	*ent;
 	frame_t		*oldframe;
 	player_state_t	*ps, *ops;
+	int			dt;
+	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
+	trace_t		trace;
 
 	// find the previous frame to interpolate from
 	ps = &cl.frame.playerstate;
@@ -1368,14 +2433,14 @@ void CL_CalcViewValues (void)
 	// see if the player entity was teleported this frame
 	if ( fabs(ops->pmove.origin[0] - ps->pmove.origin[0]) > 256*8
 		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
-		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8)
+		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
+		|| ps->stats[STAT_SWITCH_CAMERA])
 		ops = ps;		// don't interpolate
 
-	ent = &cl_entities[cl.playernum+1];
 	lerp = cl.lerpfrac;
 
 	// calculate the origin
-	if ((cl_predict->value) && !(cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
+	if ((cl_predict->value) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
 	{	// use predicted values
 		unsigned	delta;
 
@@ -1401,7 +2466,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ( cl.frame.playerstate.pmove.pm_type < PM_DEAD )
+	if ( ps->pmove.pm_type < PM_DEAD )
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.predicted_angles[i];
@@ -1417,6 +2482,91 @@ void CL_CalcViewValues (void)
 
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
+	// Kingpin: first person flamethrower effects for the local player
+	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD)
+		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+
+	if (ps->pmove.pm_flags & PMF_CHASECAM)
+	{	// Kingpin: third person chase camera
+		float	dist = cam_dist->value;
+
+		pm_trace_clip_ents = 0;
+
+		if (ps->pmove.pm_type == PM_HOVERCAR_GROUND
+			|| ps->pmove.pm_type == PM_BIKE)
+		{
+			VectorCopy (view_weapon_angles, angs);
+			AngleVectors (angs, fwd, NULL, up);
+		}
+		else
+		{
+			VectorCopy (cl.v_forward, fwd);
+			VectorCopy (cl.v_up, up);
+		}
+
+		if (cam_last_time == -1)
+		{
+			cam_last_time = cl.time;
+			cam_offset[0] = -(fwd[0] * dist);
+			cam_offset[1] = -(fwd[1] * dist);
+			cam_offset[2] = -(fwd[2] * dist);
+			VectorScale (fwd, -1, dir);
+		}
+		else
+		{
+			if (dist > 0)
+				VectorScale (fwd, -dist, tmp);
+			else
+				VectorScale (fwd, dist, tmp);
+			VectorSubtract (tmp, cam_offset, diff);
+			if (cam_last_time > cl.time || (dt = cl.time - cam_last_time) > 1000)
+			{
+				cam_offset[0] = -(fwd[0] * dist);
+				cam_offset[1] = -(fwd[1] * dist);
+				cam_offset[2] = -(fwd[2] * dist);
+				VectorScale (fwd, -1, dir);
+			}
+			else
+			{
+				VectorMA (cam_offset, (dt * 0.001) * cam_speed->value, diff, cam_offset);
+				VectorNormalize2 (cam_offset, dir);
+			}
+		}
+
+		if (ps->pmove.pm_type == PM_BIKE)
+			cl.refdef.vieworg[2] += 8;
+
+		VectorMA (cl.refdef.vieworg, dist, dir, endpt);
+		endpt[2] += cam_zofs->value + -12.0;
+
+		pm_trace_clip_ents = 0;
+		trace = CL_PMTrace (cl.refdef.vieworg, cam_hull_mins, cam_hull_maxs, endpt);
+		pm_trace_clip_ents = 1;
+
+		VectorMA (cl.refdef.vieworg, 64, fwd, target);
+		VectorMA (target, -12, up, target);
+		VectorSubtract (target, trace.endpos, diff);
+		VectorNormalize (diff);
+		vectoangles (diff, cl.refdef.viewangles);
+
+		cam_last_dist = trace.fraction * dist;
+		VectorCopy (trace.endpos, cl.refdef.vieworg);
+		cam_last_time = cl.time;
+	}
+	else
+	{
+		if (ps->pmove.pm_type == PM_HOVERCAR_GROUND
+			|| ps->pmove.pm_type == PM_BIKE)
+		{	// vehicles tilt with the ground
+			VectorCopy (view_weapon_angles, cl.refdef.viewangles);
+			cl.refdef.viewangles[2] = -cl.refdef.viewangles[2];
+			VectorAdd (ps->kick_angles, cl.refdef.viewangles, cl.refdef.viewangles);
+			AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
+			cl.refdef.vieworg[2] -= ps->viewoffset[2];
+			VectorMA (cl.refdef.vieworg, ps->viewoffset[2], cl.v_up, cl.refdef.vieworg);
+		}
+	}
+
 	// interpolate field of view
 	cl.refdef.fov_x = ops->fov + lerp * (ps->fov - ops->fov);
 
@@ -1425,7 +2575,8 @@ void CL_CalcViewValues (void)
 		cl.refdef.blend[i] = ps->blend[i];
 
 	// add the weapon
-	CL_AddViewWeapon (ps, ops);
+	if (!(ps->pmove.pm_flags & PMF_CHASECAM))
+		CL_AddViewWeapon (ps, ops);
 }
 
 /*
@@ -1466,16 +2617,13 @@ void CL_AddEntities (void)
 //	CL_AddDLights ();
 //	CL_AddLightStyles ();
 
-	CL_CalcViewValues ();
-	// PMM - moved this here so the heat beam has the right values for the vieworg, and can lock the beam to the gun
 	CL_AddPacketEntities (&cl.frame);
-#if 0
-	CL_AddProjectiles ();
-#endif
 	CL_AddTEnts ();
 	CL_AddParticles ();
+	CL_AddParticles2 ();	/* second particle list */
 	CL_AddDLights ();
 	CL_AddLightStyles ();
+	CL_CalcViewValues ();
 }
 
 
@@ -1494,7 +2642,7 @@ void CL_GetEntitySoundOrigin (int ent, vec3_t org)
 	if (ent < 0 || ent >= MAX_EDICTS)
 		Com_Error (ERR_DROP, "CL_GetEntitySoundOrigin: bad ent");
 	old = &cl_entities[ent];
-	VectorCopy (old->lerp_origin, org);
+	VectorCopy (old->current.origin, org);
 
 	// FIXME: bmodel issues...
 }

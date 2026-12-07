@@ -20,6 +20,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
+/* data defined in this file */
+cvar_t	*g_vehicle_test;
+cvar_t	*net_origin_offset;
+
 netadr_t	master_adr[MAX_MASTERS];	// address of group servers
 
 client_t	*sv_client;			// current client
@@ -109,7 +113,7 @@ Builds the string that is sent as heartbeats and status replies
 char	*SV_StatusString (void)
 {
 	char	player[1024];
-	static char	status[MAX_MSGLEN - 16];
+	static char	status[MAX_MSGLEN];
 	int		i;
 	client_t	*cl;
 	int		statusLength;
@@ -146,12 +150,9 @@ Responds with all the info that qplug or qspy can see
 */
 void SVC_Status (void)
 {
-	Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", SV_StatusString());
-#if 0
 	Com_BeginRedirect (RD_PACKET, sv_outputbuf, SV_OUTPUTBUF_LENGTH, SV_FlushRedirect);
 	Com_Printf (SV_StatusString());
 	Com_EndRedirect ();
-#endif
 }
 
 /*
@@ -247,7 +248,7 @@ void SVC_GetChallenge (void)
 	if (i == MAX_CHALLENGES)
 	{
 		// overwrite the oldest
-		svs.challenges[oldest].challenge = rand() & 0x7fff;
+		svs.challenges[oldest].challenge = ((rand() << 16) ^ rand()) & 0x7fffffff;
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -384,11 +385,7 @@ gotnewcl:
 	// get the game a chance to reject this connection or modify the userinfo
 	if (!(ge->ClientConnect (ent, userinfo)))
 	{
-		if (*Info_ValueForKey (userinfo, "rejmsg")) 
-			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\n%s\nConnection refused.\n",  
-				Info_ValueForKey (userinfo, "rejmsg"));
-		else
-			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nConnection refused.\n" );
+		Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nConnection refused.\n" );
 		Com_DPrintf ("Game rejected a connection.\n");
 		return;
 	}
@@ -799,6 +796,8 @@ void SV_Frame (int msec)
 	// let everything in the world think and move
 	SV_RunGameFrame ();
 
+	SV_GameSpyFrame ();
+
 	// send messages back to the clients that had packets read this frame
 	SV_SendClientMessages ();
 
@@ -924,6 +923,19 @@ void SV_UserinfoChanged (client_t *cl)
 		cl->rate = 5000;
 
 	// msg command
+	// ver command (Kingpin addition; field at 0x28c, client_version)
+	val = Info_ValueForKey (cl->userinfo, "ver");
+	if (val && strlen(val))
+	{
+		i = atoi(val);
+		cl->client_version = i;
+		if (cl->client_version < 100)
+			cl->client_version = 100;
+	}
+	else
+		cl->client_version = 100;
+
+	// msg command
 	val = Info_ValueForKey (cl->userinfo, "msg");
 	if (strlen(val))
 	{
@@ -950,9 +962,10 @@ void SV_Init (void)
 	Cvar_Get ("skill", "1", 0);
 	Cvar_Get ("deathmatch", "0", CVAR_LATCH);
 	Cvar_Get ("coop", "0", CVAR_LATCH);
-	Cvar_Get ("dmflags", va("%i", DF_INSTANT_ITEMS), CVAR_SERVERINFO);
+	Cvar_Get ("dmflags", "784", CVAR_SERVERINFO|CVAR_ARCHIVE);
 	Cvar_Get ("fraglimit", "0", CVAR_SERVERINFO);
 	Cvar_Get ("timelimit", "0", CVAR_SERVERINFO);
+	Cvar_Get ("cashlimit", "0", CVAR_SERVERINFO);
 	Cvar_Get ("cheats", "0", CVAR_SERVERINFO|CVAR_LATCH);
 	Cvar_Get ("protocol", va("%i", PROTOCOL_VERSION), CVAR_SERVERINFO|CVAR_NOSET);;
 	maxclients = Cvar_Get ("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
@@ -963,17 +976,21 @@ void SV_Init (void)
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
-	allow_download = Cvar_Get ("allow_download", "0", CVAR_ARCHIVE);
-	allow_download_players  = Cvar_Get ("allow_download_players", "0", CVAR_ARCHIVE);
-	allow_download_models = Cvar_Get ("allow_download_models", "1", CVAR_ARCHIVE);
-	allow_download_sounds = Cvar_Get ("allow_download_sounds", "1", CVAR_ARCHIVE);
-	allow_download_maps	  = Cvar_Get ("allow_download_maps", "1", CVAR_ARCHIVE);
+	allow_download = Cvar_Get ("allow_download", "1", 0);
+	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);
+	allow_download_models = Cvar_Get ("allow_download_models", "1", 0);
+	allow_download_sounds = Cvar_Get ("allow_download_sounds", "1", 0);
+	allow_download_maps	  = Cvar_Get ("allow_download_maps", "1", 0);
+	g_vehicle_test = Cvar_Get ("g_vehicle_test", "0", 0);
+	net_origin_offset = Cvar_Get ("net_origin_offset", "1", 0);
+	voice_test = Cvar_Get ("voice_test", "1.0", 0);
 
 	sv_noreload = Cvar_Get ("sv_noreload", "0", 0);
 
-	sv_airaccelerate = Cvar_Get("sv_airaccelerate", "0", CVAR_LATCH);
-
-	public_server = Cvar_Get ("public", "0", 0);
+	if (!dedicated->value)
+		public_server = Cvar_Get ("public", "0", 0);
+	else
+		public_server = Cvar_Get ("public", "1", 0);
 
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 
@@ -1031,6 +1048,8 @@ before Sys_Quit or Sys_Error
 */
 void SV_Shutdown (char *finalmsg, qboolean reconnect)
 {
+	SV_GameSpyShutdown ();
+
 	if (svs.clients)
 		SV_FinalMessage (finalmsg, reconnect);
 
@@ -1053,3 +1072,83 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	memset (&svs, 0, sizeof(svs));
 }
 
+/*
+==================
+SV_GameSpyBasic, SV_GameSpyInfo, SV_GameSpyRules, SV_GameSpyPlayers
+
+The sections of a GameSpy query reply (sv_gamespy.c), as backslash-separated keys and values
+==================
+*/
+void SV_GameSpyBasic (char *out)
+{
+	cvar_t	*location;
+
+	/* The default is "0", as in the original game. */
+	location = Cvar_Get ("location", "0", 0);
+	sprintf (out, "\\gamename\\%s\\gamever\\%3.2f\\location\\%s", "kingpin", 1.21, location->string);
+}
+
+void SV_GameSpyInfo (char *out)
+{
+	int		i;
+	cvar_t	*cv;
+	int		numplayers;
+
+	{
+	client_t	*cl;
+	char	buf[200];
+
+		numplayers = 0;
+		cv = Cvar_Get ("hostname", "0", 0);
+		sprintf (buf, "\\hostname\\%s", cv->string);
+		strcat (out, buf);
+		cv = Cvar_Get ("port", "0", 0);
+		sprintf (buf, "\\hostport\\%d", atoi (cv->string));
+		strcat (out, buf);
+		cv = Cvar_Get ("mapname", "0", 0);
+		sprintf (buf, "\\mapname\\%s", cv->string);
+		strcat (out, buf);
+		cv = Cvar_Get ("gamename", "0", 0);
+		sprintf (buf, "\\gametype\\%s", cv->string);
+		strcat (out, buf);
+		for (i=0 ; i<maxclients->value ; i++)
+		{
+			cl = &svs.clients[i];
+			if (cl->state == cs_connected || cl->state == cs_spawned)
+				numplayers++;
+		}
+		sprintf (buf, "\\numplayers\\%d", numplayers);
+		strcat (out, buf);
+		sprintf (buf, "\\maxplayers\\%d", (int)maxclients->value);
+		strcat (out, buf);
+		sprintf (buf, "\\gamemode\\%s", "openplaying");
+		strcat (out, buf);
+	}
+}
+
+void SV_GameSpyRules (char *out)
+{
+	strcpy (out, Cvar_Serverinfo());
+}
+
+void SV_GameSpyPlayers (char *out)
+{
+	int			count;
+	int			i;
+
+	count = 0;
+	for (i=0 ; i<maxclients->value ; i++)
+	{
+		client_t	*cl;
+		char		player[160];
+
+		cl = &svs.clients[i];
+		if (cl->state == cs_connected || cl->state == cs_spawned)
+		{
+			Com_sprintf (player, sizeof(player), "\\player_%d\\%s\\frags_%d\\%d\\ping_%d\\%d\\deaths_%d\\%d",
+				count, cl->name, count, cl->edict->client->ps.stats[STAT_FRAGS], count, cl->ping, count, cl->edict->client->ps.stats[22]);
+			strcat (out, player);
+			count++;
+		}
+	}
+}

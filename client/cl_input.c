@@ -21,6 +21,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 
+/* Data of this file */
+float	deadcam_last_angles[3] = {-999, -999, -999};
+int	cl_basemove_cmd[4];
+float	deadcam_last_frametime = 0;
+float	deadcam_last_delta[3] = {0, 0, 0};
+float	deadcam_last_delta2[3] = {0, 0, 0};
+kbutton_t	in_activate;
+int	in_left_down;
+int	in_moveleft_down;
+int	in_moveright_down;
+int	in_right_down;
+
 cvar_t	*cl_nodelta;
 
 extern	unsigned	sys_frame_time;
@@ -242,28 +254,39 @@ void CL_AdjustAngles (void)
 {
 	float	speed;
 	float	up, down;
+	extern int in_left_down, in_right_down, in_moveleft_down, in_moveright_down;	/* 0/1 copies of the left/right/moveleft/moveright button state */
 	
 	if (in_speed.state & 1)
 		speed = cls.frametime * cl_anglespeedkey->value;
 	else
 		speed = cls.frametime;
 
+	in_left_down = in_left.state & 1;
+	in_right_down = in_right.state & 1;
+	in_moveleft_down = in_moveleft.state & 1;
+	in_moveright_down = in_moveright.state & 1;
+
 	if (!(in_strafe.state & 1))
 	{
-		cl.viewangles[YAW] -= speed*cl_yawspeed->value*CL_KeyState (&in_right);
-		cl.viewangles[YAW] += speed*cl_yawspeed->value*CL_KeyState (&in_left);
+		cl.viewangles[YAW] -= CL_KeyState (&in_right)*cl_yawspeed->value*speed;
+		cl.viewangles[YAW] += CL_KeyState (&in_left)*speed*cl_yawspeed->value;
+		if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+		{
+			cl.viewangles[YAW] -= (in_moveright.state & 1)*speed*cl_yawspeed->value;
+			cl.viewangles[YAW] += (in_moveleft.state & 1)*speed*cl_yawspeed->value;
+		}
 	}
 	if (in_klook.state & 1)
 	{
-		cl.viewangles[PITCH] -= speed*cl_pitchspeed->value * CL_KeyState (&in_forward);
-		cl.viewangles[PITCH] += speed*cl_pitchspeed->value * CL_KeyState (&in_back);
+		cl.viewangles[PITCH] -= CL_KeyState (&in_forward)*cl_pitchspeed->value*speed;
+		cl.viewangles[PITCH] += CL_KeyState (&in_back)*cl_pitchspeed->value*speed;
 	}
 	
 	up = CL_KeyState (&in_lookup);
 	down = CL_KeyState(&in_lookdown);
 	
-	cl.viewangles[PITCH] -= speed*cl_pitchspeed->value * up;
-	cl.viewangles[PITCH] += speed*cl_pitchspeed->value * down;
+	cl.viewangles[PITCH] -= speed*up*cl_pitchspeed->value;
+	cl.viewangles[PITCH] += down*speed*cl_pitchspeed->value;
 }
 
 /*
@@ -275,6 +298,8 @@ Send the intended movement message to the server
 */
 void CL_BaseMove (usercmd_t *cmd)
 {	
+	extern int cl_basemove_cmd[4];	/* copy of the first 16 bytes of the usercmd just built */
+
 	CL_AdjustAngles ();
 	
 	memset (cmd, 0, sizeof(*cmd));
@@ -303,23 +328,184 @@ void CL_BaseMove (usercmd_t *cmd)
 //
 	if ( (in_speed.state & 1) ^ (int)(cl_run->value) )
 	{
-		cmd->forwardmove *= 2;
-		cmd->sidemove *= 2;
+		cmd->forwardmove *= 2.5;
+		cmd->sidemove *= 2.5;
 		cmd->upmove *= 2;
 	}	
+
+	cl_basemove_cmd[0] = ((int *)cmd)[0];
+	cl_basemove_cmd[1] = ((int *)cmd)[1];
+	cl_basemove_cmd[2] = ((int *)cmd)[2];
+	cl_basemove_cmd[3] = ((int *)cmd)[3];
 }
 
+/*
+==============
+CL_ClampPitch
+
+Quake II clamps the view pitch to +-89 (including the server delta angle).  Kingpin does that
+for the living only; while dead, gibbed or frozen (death cam) the view is instead pulled
+along behind the player's own view with a velocity dependent rate limit.
+==============
+*/
 void CL_ClampPitch (void)
 {
+	extern float	deadcam_last_angles[3];	/* lagged view angles (initialised to -999) */
+	extern float	deadcam_last_frametime;		/* last frametime */
+	extern float	deadcam_last_delta[3];	/* last per-frame angle change */
+	extern float	deadcam_last_delta2[3];	/* change of that change */
+	extern int		cl_basemove_cmd[4];	/* the usercmd CL_BaseMove just built; +10 is its sidemove (steering of the vehicle) */
+#define DEADCAM_TURN	(((short *)cl_basemove_cmd)[5])
+	extern int		in_left_down, in_right_down;
 	float	pitch;
+	float	a, b;
+	float	f;
+	float	frametime;
+	float	vel[3];
+	float	diff;
+	int		i;
 
 	pitch = SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[PITCH]);
 	if (pitch > 180)
 		pitch -= 360;
-	if (cl.viewangles[PITCH] + pitch > 89)
+
+	if (cl.frame.playerstate.pmove.pm_type != PM_HOVERCAR
+		&& cl.frame.playerstate.pmove.pm_type != PM_HOVERCAR_GROUND
+		&& cl.frame.playerstate.pmove.pm_type != PM_BIKE)
+	{
+		if (cl.viewangles[PITCH] + pitch > 89)
 		cl.viewangles[PITCH] = 89 - pitch;
 	if (cl.viewangles[PITCH] + pitch < -89)
 		cl.viewangles[PITCH] = -89 - pitch;
+		return;
+	}
+
+	frametime = cls.frametime;
+
+	if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+	{
+		for (i=0 ; i<3 ; i++)
+			vel[i] = cl.frame.playerstate.pmove.velocity[i] * 0.125;
+		f = VectorLength (vel);
+		if (f < 50.0)
+		{
+			if (f > 10.0)
+			{
+				a = 45;
+				b = 6.75;
+			}
+			else
+			{
+				a = 0;
+				b = 6.75;
+			}
+		}
+		else if (f > 100.0)
+		{
+			a = 90;
+			b = 13.5;
+		}
+		else
+		{
+			a = (f * 0.01) * 90.0;
+			b = (f * 0.01) * 13.5;
+		}
+
+		if (fabs (deadcam_last_delta2[1] / deadcam_last_frametime) < 5.0)
+			b = (fabs (deadcam_last_delta2[1] / deadcam_last_frametime) * 0.2 + 1.0) * b * 0.5;
+
+		if (DEADCAM_TURN == 0
+			|| (AngleDiff (cl.viewangles[1], deadcam_last_angles[1]) < 0 && DEADCAM_TURN > 0)
+			|| (AngleDiff (cl.viewangles[1], deadcam_last_angles[1]) > 0 && DEADCAM_TURN < 0))
+		{
+			if (!in_left_down && !in_right_down)
+			{
+				if (f < 100.0)
+					a = ((((100.0 - f) * 0.01) * 0.6) + 0.4) * a;
+				else
+					a = a * 0.4;
+			}
+		}
+	}
+	else
+	{
+		a = 180;
+		b = 45;
+	}
+
+	if (cl.frame.playerstate.pmove.pm_type == PM_HOVERCAR_GROUND
+		|| cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+	{
+		if (cl.viewangles[PITCH] + pitch > 0.0)
+			cl.viewangles[PITCH] = -pitch;
+		if (cl.viewangles[PITCH] + pitch < 0.0)
+			cl.viewangles[PITCH] = -pitch;
+	}
+	else
+	{
+		if (cl.viewangles[PITCH] + pitch > 59.0)
+			cl.viewangles[PITCH] = 59.0 - pitch;
+		if (cl.viewangles[PITCH] + pitch < -59.0)
+			cl.viewangles[PITCH] = -59.0 - pitch;
+	}
+
+	if (deadcam_last_angles[1] > -990)
+	{
+		if (frametime > 1/30.0)
+			b = (1.0 - (1.0 - frametime * 30.0) * 0.5) * b;
+
+		diff = AngleDiff (cl.viewangles[1], deadcam_last_angles[1]);
+		if (fabs (diff) > a * frametime)
+		{
+			if (diff > 0)
+				cl.viewangles[1] = anglemod (deadcam_last_angles[1] - a * frametime);
+			else
+				cl.viewangles[1] = anglemod (deadcam_last_angles[1] + a * frametime);
+			if (cl.viewangles[1] > 180)
+				cl.viewangles[1] -= 360;
+		}
+
+		diff = AngleDiff (cl.viewangles[0], deadcam_last_angles[0]);
+		if (fabs (diff) > frametime * 90.0)
+		{
+			if (diff > 0)
+				cl.viewangles[0] = anglemod (deadcam_last_angles[0] - frametime * 90.0);
+			else
+				cl.viewangles[0] = anglemod (deadcam_last_angles[0] + frametime * 90.0);
+			if (cl.viewangles[0] > 180)
+				cl.viewangles[0] -= 360;
+		}
+
+		for (i=0 ; i<3 ; i++)
+		{
+			if (i == 0 && cl.frame.playerstate.pmove.pm_type == PM_BIKE)
+				continue;
+			diff = AngleDiff (cl.viewangles[i], deadcam_last_angles[i]) - deadcam_last_delta[i];
+			if (fabs (diff) > b * frametime)
+			{
+				if (diff > 0)
+					cl.viewangles[i] = anglemod (deadcam_last_angles[i] - deadcam_last_delta[i] - b * frametime);
+				else
+					cl.viewangles[i] = anglemod (deadcam_last_angles[i] - deadcam_last_delta[i] + b * frametime);
+				if (cl.viewangles[i] > 180)
+					cl.viewangles[i] -= 360;
+			}
+		}
+	}
+	else
+	{
+		deadcam_last_angles[0] = cl.viewangles[0];
+		deadcam_last_angles[1] = cl.viewangles[1];
+		deadcam_last_angles[2] = cl.viewangles[2];
+	}
+
+	for (i=0 ; i<3 ; i++)
+	{
+		deadcam_last_delta2[i] = AngleDiff (cl.viewangles[i], deadcam_last_angles[i]) - deadcam_last_delta[i];
+		deadcam_last_delta[i] = AngleDiff (cl.viewangles[i], deadcam_last_angles[i]);
+		deadcam_last_angles[i] = cl.viewangles[i];
+	}
+	deadcam_last_frametime = frametime;
 }
 
 /*
@@ -342,6 +528,10 @@ void CL_FinishMove (usercmd_t *cmd)
 	if (in_use.state & 3)
 		cmd->buttons |= BUTTON_USE;
 	in_use.state &= ~2;
+
+	if (in_activate.state & 3)
+		cmd->buttons |= 4;	// Kingpin: third button bit (+activate; name from the data map)
+	in_activate.state &= ~2;
 
 	if (anykeydown && cls.key_dest == key_game)
 		cmd->buttons |= BUTTON_ANY;
@@ -475,8 +665,38 @@ void CL_SendCmd (void)
 
 	if ( cls.state == ca_connected)
 	{
-		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000 )
-			Netchan_Transmit (&cls.netchan, 0, buf.data);	
+		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000
+			|| (cls.download && cls.dl_got))
+		{
+			if (cls.download && cls.dl_got)
+			{
+				int		n;
+				char	msg[33];
+				char	tmp[32];
+
+				n = CL_FindFreeDownloadSlot ();
+				if (n >= 0)
+				{
+					msg[0] = clc_stringcmd;
+					strcpy (tmp, va ("nextdl2 %i", n));
+					strcpy (msg+1, tmp);
+					msg[strlen(tmp)+1] = -1;
+					Netchan_Transmit (&cls.netchan, strlen(tmp)+2, msg);
+					((int *)cls.dl_reqtime)[n] = cls.realtime;
+					return;
+				}
+				if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000 )
+				{
+					Netchan_Transmit (&cls.netchan, 0, buf.data);	
+					return;
+				}
+			}
+			else if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000 )
+			{
+				Netchan_Transmit (&cls.netchan, 0, buf.data);	
+				return;
+			}
+		}
 		return;
 	}
 
@@ -531,7 +751,7 @@ void CL_SendCmd (void)
 	// calculate a checksum over the move commands
 	buf.data[checksumIndex] = COM_BlockSequenceCRCByte(
 		buf.data + checksumIndex + 1, buf.cursize - checksumIndex - 1,
-		cls.netchan.outgoing_sequence);
+		cls.netchan.outgoing_sequence, cls.challenge);
 
 	//
 	// deliver the message

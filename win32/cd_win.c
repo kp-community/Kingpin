@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <windows.h>
 #include "../client/client.h"
 
+
 extern	HWND	cl_hwnd;
 
 static qboolean cdValid = false;
@@ -31,6 +32,7 @@ static qboolean	wasPlaying = false;
 static qboolean	initialized = false;
 static qboolean	enabled = false;
 static qboolean playLooping = false;
+int	cd_check_skip = 0;		// after the file's zero-initialised statics; read by sys_win.c
 static byte 	remap[100];
 static byte		cdrom;
 static byte		playTrack;
@@ -441,7 +443,7 @@ int CDAudio_Init(void)
 
 	cd_nocd = Cvar_Get ("cd_nocd", "0", CVAR_ARCHIVE );
 	cd_loopcount = Cvar_Get ("cd_loopcount", "4", 0);
-	cd_looptrack = Cvar_Get ("cd_looptrack", "11", 0);
+	cd_looptrack = Cvar_Get ("cd_looptrack", "6", 0);
 	if ( cd_nocd->value)
 		return -1;
 

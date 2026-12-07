@@ -53,13 +53,13 @@ keyname_t keynames[] =
 {
 	{"TAB", K_TAB},
 	{"ENTER", K_ENTER},
-	{"ESCAPE", K_ESCAPE},
+	{"ESC", K_ESCAPE},
 	{"SPACE", K_SPACE},
-	{"BACKSPACE", K_BACKSPACE},
-	{"UPARROW", K_UPARROW},
-	{"DOWNARROW", K_DOWNARROW},
-	{"LEFTARROW", K_LEFTARROW},
-	{"RIGHTARROW", K_RIGHTARROW},
+	{"B_SPACE", K_BACKSPACE},
+	{"U_ARROW", K_UPARROW},
+	{"D_ARROW", K_DOWNARROW},
+	{"L_ARROW", K_LEFTARROW},
+	{"R_ARROW", K_RIGHTARROW},
 
 	{"ALT", K_ALT},
 	{"CTRL", K_CTRL},
@@ -143,8 +143,8 @@ keyname_t keynames[] =
 	{"KP_MINUS",		K_KP_MINUS },
 	{"KP_PLUS",			K_KP_PLUS },
 
-	{"MWHEELUP", K_MWHEELUP },
-	{"MWHEELDOWN", K_MWHEELDOWN },
+	{"MWHEEL_U", K_MWHEELUP },
+	{"MWHEEL_D", K_MWHEELDOWN },
 
 	{"PAUSE", K_PAUSE},
 
@@ -781,6 +781,28 @@ void Key_Event (int key, qboolean down, unsigned time)
 			return;
 		Con_ToggleConsole_f ();
 		return;
+	}
+
+	if (key == K_LEFTARROW)
+	{
+		if (down && key_repeats[key] == 1)
+			Cbuf_AddText ("cmd leftarrow\n");
+	}
+	else if (key == K_RIGHTARROW)
+	{
+		if (down && key_repeats[key] == 1)
+			Cbuf_AddText ("cmd rightarrow\n");
+	}
+
+	if (key == K_UPARROW)
+	{
+		if (down && key_repeats[key] == 1)
+			Cbuf_AddText ("cmd uparrow\n");
+	}
+	else if (key == K_DOWNARROW)
+	{
+		if (down && key_repeats[key] == 1)
+			Cbuf_AddText ("cmd downarrow\n");
 	}
 
 	// any key during the attract mode will bring up the menu

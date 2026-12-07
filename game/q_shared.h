@@ -76,13 +76,15 @@ typedef enum {false, true}	qboolean;
 // per-level limits
 //
 #define	MAX_CLIENTS			256		// absolute limit
-#define	MAX_EDICTS			1024	// must change protocol to increase more
+#define	MAX_EDICTS			2048	// Kingpin: 2048 (the protocol carries it)
 #define	MAX_LIGHTSTYLES		256
 #define	MAX_MODELS			256		// these are sent over the net as bytes
-#define	MAX_SOUNDS			256		// so they cannot be blindly increased
+#define	MAX_SOUNDS			384		// Kingpin: 384
 #define	MAX_IMAGES			256
 #define	MAX_ITEMS			256
 #define MAX_GENERAL			(MAX_CLIENTS*2)	// general config strings
+#define MAX_LIGHTFLARES		128		// Kingpin
+#define MAX_JUNIOR_STRINGS	512		// Kingpin
 
 
 // game print flags
@@ -151,7 +153,34 @@ extern long Q_ftol( float f );
 #define Q_ftol( f ) ( long ) (f)
 #endif
 
+void vectoangles (vec3_t value1, vec3_t angles);
+
+#ifdef _WIN32
+// Kingpin: DotProduct is an x87 function on Windows (three multiplies, two adds, the sum stored as a float)
+_inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+{
+	float	result;
+
+	_asm
+	{
+		mov		ecx, x
+		mov		eax, y
+		fld		dword ptr [eax+0]
+		fmul	dword ptr [ecx+0]
+		fld		dword ptr [eax+4]
+		fmul	dword ptr [ecx+4]
+		fld		dword ptr [eax+8]
+		fmul	dword ptr [ecx+8]
+		fxch	st(1)
+		faddp	st(2), st(0)
+		faddp	st(1), st(0)
+		fstp	dword ptr [result]
+	}
+	return result;
+}
+#else
 #define DotProduct(x,y)			(x[0]*y[0]+x[1]*y[1]+x[2]*y[2])
+#endif
 #define VectorSubtract(a,b,c)	(c[0]=a[0]-b[0],c[1]=a[1]-b[1],c[2]=a[2]-b[2])
 #define VectorAdd(a,b,c)		(c[0]=a[0]+b[0],c[1]=a[1]+b[1],c[2]=a[2]+b[2])
 #define VectorCopy(a,b)			(b[0]=a[0],b[1]=a[1],b[2]=a[2])
@@ -171,6 +200,7 @@ void ClearBounds (vec3_t mins, vec3_t maxs);
 void AddPointToBounds (vec3_t v, vec3_t mins, vec3_t maxs);
 int VectorCompare (vec3_t v1, vec3_t v2);
 vec_t VectorLength (vec3_t v);
+float VectorDistance (vec3_t vec1, vec3_t vec2);
 void CrossProduct (vec3_t v1, vec3_t v2, vec3_t cross);
 vec_t VectorNormalize (vec3_t v);		// returns vector length
 vec_t VectorNormalize2 (vec3_t v, vec3_t out);
@@ -185,6 +215,7 @@ void AngleVectors (vec3_t angles, vec3_t forward, vec3_t right, vec3_t up);
 int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *plane);
 float	anglemod(float a);
 float LerpAngle (float a1, float a2, float frac);
+float AngleDiff (float a2, float a1);
 
 #define BOX_ON_PLANE_SIDE(emins, emaxs, p)	\
 	(((p)->type < 3)?						\
@@ -216,9 +247,11 @@ void COM_FilePath (char *in, char *out);
 void COM_DefaultExtension (char *path, char *extension);
 
 char *COM_Parse (char **data_p);
+char *COM_Parse256 (char **data_p);
 // data is an in/out parm, returns a parsed out token
 
 void Com_sprintf (char *dest, int size, char *fmt, ...);
+char *kp_strlwr (char *name);
 
 void Com_PageInMemory (byte *buffer, int size);
 
@@ -342,7 +375,8 @@ COLLISION DETECTION
 #define	CONTENTS_SLIME			16
 #define	CONTENTS_WATER			32
 #define	CONTENTS_MIST			64
-#define	LAST_VISIBLE_CONTENTS	64
+#define CONTENTS_ALPHA			128		// Kingpin: see-through brushes (fences, grates)
+#define	LAST_VISIBLE_CONTENTS	128
 
 // remaining contents are non-visible, and don't eat brushes
 
@@ -380,6 +414,17 @@ COLLISION DETECTION
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
 
+// Kingpin: what a surface is made of (footsteps, impacts)
+#define SURF_WATER		0x80000
+#define SURF_CONCRETE	0x100000
+#define SURF_FABRIC		0x200000
+#define SURF_GRAVEL		0x400000
+#define SURF_METAL		0x800000
+#define SURF_METAL_L	0x1000000
+#define SURF_SNOW		0x2000000
+#define SURF_TILE		0x4000000
+#define SURF_WOOD		0x8000000
+
 
 
 // content masks
@@ -409,6 +454,10 @@ typedef struct cplane_s
 	byte	type;			// for fast side tests
 	byte	signbits;		// signx + (signy<<1) + (signz<<1)
 	byte	pad[2];
+	// Kingpin: renderer bookkeeping for specular light (kept: the game DLL shares this struct)
+	int		spec_updateframe;
+	int		spec_updateframe_backface;
+	byte	spec_render, spec_render_back;
 } cplane_t;
 
 // structure offset for asm code
@@ -462,6 +511,12 @@ typedef enum
 {
 	// can accelerate and turn
 	PM_NORMAL,
+	// Kingpin: the jetpack and the vehicles come before the spectator (the numbers are the protocol)
+	PM_NORMAL_WITH_JETPACK,
+	PM_HOVERCAR,			// hovercar in the air
+	PM_HOVERCAR_GROUND,		// hovercar on the ground
+	PM_BIKE,				// motorcycle
+	PM_CAR,
 	PM_SPECTATOR,
 	// no acceleration or turning
 	PM_DEAD,
@@ -477,6 +532,7 @@ typedef enum
 #define	PMF_TIME_LAND		16	// pm_time is time before rejump
 #define	PMF_TIME_TELEPORT	32	// pm_time is non-moving time
 #define PMF_NO_PREDICTION	64	// temporarily disables prediction (used for grappling hook)
+#define PMF_CHASECAM		128	// Kingpin: chase camera
 
 // this structure needs to be communicated bit-accurate
 // from the server to the client to guarantee that
@@ -494,6 +550,7 @@ typedef struct
 	short		gravity;
 	short		delta_angles[3];	// add to command angles to get view direction
 									// changed by spawns, rotating objects, and teleporters
+	byte		runscale;		// Kingpin: running speed scale
 } pmove_state_t;
 
 
@@ -543,6 +600,10 @@ typedef struct
 	// callbacks to test the world
 	trace_t		(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
 	int			(*pointcontents) (vec3_t point);
+
+	// Kingpin
+	int			footsteptype;	// the surface under the player (footstep sounds)
+	int			wall_collision;	// set when a vehicle hits a wall
 } pmove_t;
 
 
@@ -570,22 +631,14 @@ typedef struct
 #define	EF_TELEPORTER		0x00020000		// particle fountain
 #define EF_FLAG1			0x00040000
 #define EF_FLAG2			0x00080000
-// RAFAEL
 #define EF_IONRIPPER		0x00100000
-#define EF_GREENGIB			0x00200000
+#define EF_FLASHLIGHT		0x00200000	// Kingpin
 #define	EF_BLUEHYPERBLASTER 0x00400000
 #define EF_SPINNINGLIGHTS	0x00800000
 #define EF_PLASMA			0x01000000
 #define EF_TRAP				0x02000000
-
-//ROGUE
-#define EF_TRACKER			0x04000000
-#define	EF_DOUBLE			0x08000000
-#define	EF_SPHERETRANS		0x10000000
-#define EF_TAGTRAIL			0x20000000
-#define EF_HALF_DAMAGE		0x40000000
-#define EF_TRACKERTRAIL		0x80000000
-//ROGUE
+#define	EF_FLAMETHROWER		0x08000000	// Kingpin
+#define EF_ANIM_ALLFAST_NEW	0x10000000	// Kingpin: cycle through all frames at 10 Hz
 
 // entity_state_t->renderfx flags
 #define	RF_MINLIGHT			1		// allways have some light (viewmodel)
@@ -602,21 +655,25 @@ typedef struct
 #define	RF_SHELL_GREEN		2048
 #define RF_SHELL_BLUE		4096
 
-//ROGUE
-#define RF_IR_VISIBLE		0x00008000		// 32768
-#define	RF_SHELL_DOUBLE		0x00010000		// 65536
-#define	RF_SHELL_HALF_DAM	0x00020000
-#define RF_USE_DISGUISE		0x00040000
-//ROGUE
+#define	RF_DIMLIGHT			(1<<16)	// Kingpin: always drawn with a dim light
+
+// entity_state_t->renderfx2 flags (Kingpin)
+#define RF2_FLAMESHOOTER		1
+#define RF2_FLAMESHOOTER_MOD	2
+#define RF2_8					8
+#define RF2_ONLY_PARENTAL_LOCKED	32		// drawn only for clients with the parental lock on
+#define RF2_MONEYBAG			256		// a moneybag on the player's back (teamplay)
+#define	RF2_DIR_LIGHTS			1024	// directional model lighting
+#define	RF2_FLAMETHROWER		2048	// client-side flamethrower effect
+#define RF2_PASSALPHA			4096
+#define	RF2_NOSHADOW			8192
+#define	RF2_PASSLIGHT			32768
 
 // player_state_t->refdef flags
 #define	RDF_UNDERWATER		1		// warp the screen as apropriate
 #define RDF_NOWORLDMODEL	2		// used for player configuration screen
 
-//ROGUE
-#define	RDF_IRGOGGLES		4
-#define RDF_UVGOGGLES		8
-//ROGUE
+#define RDF_NOWORLDMODELALPHA	64	// Kingpin: inventory screen
 
 //
 // muzzle flashes / player effects
@@ -637,24 +694,21 @@ typedef struct
 #define	MZ_SSHOTGUN			13
 #define	MZ_HYPERBLASTER		14
 #define	MZ_ITEMRESPAWN		15
-// RAFAEL
 #define MZ_IONRIPPER		16
 #define MZ_BLUEHYPERBLASTER 17
 #define MZ_PHALANX			18
-#define MZ_SILENCED			128		// bit flag ORed with one of the above numbers
+// Kingpin
+#define	MZ_PISTOL			19
+#define MZ_BLACKJACK_SWING	20
+#define MZ_BLACKJACK_HIT	21
+#define MZ_SPISTOL			22
+#define MZ_PISTOL_DAMAGE_MOD 23
+#define MZ_CROWBAR_SWING	24
+#define MZ_CROWBAR_HIT		25
+#define MZ_BARMACHINEGUN	26
+#define MZ_BARMACHINEGUN2	27
 
-//ROGUE
-#define MZ_ETF_RIFLE		30
-#define MZ_UNUSED			31
-#define MZ_SHOTGUN2			32
-#define MZ_HEATBEAM			33
-#define MZ_BLASTER2			34
-#define	MZ_TRACKER			35
-#define	MZ_NUKE1			36
-#define	MZ_NUKE2			37
-#define	MZ_NUKE4			38
-#define	MZ_NUKE8			39
-//ROGUE
+#define MZ_SILENCED			128		// bit flag ORed with one of the above numbers
 
 //
 // monster muzzle flashes
@@ -812,84 +866,18 @@ typedef struct
 #define MZ2_BOSS2_MACHINEGUN_R4			136
 #define MZ2_BOSS2_MACHINEGUN_R5			137
 
-//ROGUE
-#define	MZ2_CARRIER_MACHINEGUN_L1		138
-#define	MZ2_CARRIER_MACHINEGUN_R1		139
-#define	MZ2_CARRIER_GRENADE				140
-#define MZ2_TURRET_MACHINEGUN			141
-#define MZ2_TURRET_ROCKET				142
-#define MZ2_TURRET_BLASTER				143
-#define MZ2_STALKER_BLASTER				144
-#define MZ2_DAEDALUS_BLASTER			145
-#define MZ2_MEDIC_BLASTER_2				146
-#define	MZ2_CARRIER_RAILGUN				147
-#define	MZ2_WIDOW_DISRUPTOR				148
-#define	MZ2_WIDOW_BLASTER				149
-#define	MZ2_WIDOW_RAIL					150
-#define	MZ2_WIDOW_PLASMABEAM			151		// PMM - not used
-#define	MZ2_CARRIER_MACHINEGUN_L2		152
-#define	MZ2_CARRIER_MACHINEGUN_R2		153
-#define	MZ2_WIDOW_RAIL_LEFT				154
-#define	MZ2_WIDOW_RAIL_RIGHT			155
-#define	MZ2_WIDOW_BLASTER_SWEEP1		156
-#define	MZ2_WIDOW_BLASTER_SWEEP2		157
-#define	MZ2_WIDOW_BLASTER_SWEEP3		158
-#define	MZ2_WIDOW_BLASTER_SWEEP4		159
-#define	MZ2_WIDOW_BLASTER_SWEEP5		160
-#define	MZ2_WIDOW_BLASTER_SWEEP6		161
-#define	MZ2_WIDOW_BLASTER_SWEEP7		162
-#define	MZ2_WIDOW_BLASTER_SWEEP8		163
-#define	MZ2_WIDOW_BLASTER_SWEEP9		164
-#define	MZ2_WIDOW_BLASTER_100			165
-#define	MZ2_WIDOW_BLASTER_90			166
-#define	MZ2_WIDOW_BLASTER_80			167
-#define	MZ2_WIDOW_BLASTER_70			168
-#define	MZ2_WIDOW_BLASTER_60			169
-#define	MZ2_WIDOW_BLASTER_50			170
-#define	MZ2_WIDOW_BLASTER_40			171
-#define	MZ2_WIDOW_BLASTER_30			172
-#define	MZ2_WIDOW_BLASTER_20			173
-#define	MZ2_WIDOW_BLASTER_10			174
-#define	MZ2_WIDOW_BLASTER_0				175
-#define	MZ2_WIDOW_BLASTER_10L			176
-#define	MZ2_WIDOW_BLASTER_20L			177
-#define	MZ2_WIDOW_BLASTER_30L			178
-#define	MZ2_WIDOW_BLASTER_40L			179
-#define	MZ2_WIDOW_BLASTER_50L			180
-#define	MZ2_WIDOW_BLASTER_60L			181
-#define	MZ2_WIDOW_BLASTER_70L			182
-#define	MZ2_WIDOW_RUN_1					183
-#define	MZ2_WIDOW_RUN_2					184
-#define	MZ2_WIDOW_RUN_3					185
-#define	MZ2_WIDOW_RUN_4					186
-#define	MZ2_WIDOW_RUN_5					187
-#define	MZ2_WIDOW_RUN_6					188
-#define	MZ2_WIDOW_RUN_7					189
-#define	MZ2_WIDOW_RUN_8					190
-#define	MZ2_CARRIER_ROCKET_1			191
-#define	MZ2_CARRIER_ROCKET_2			192
-#define	MZ2_CARRIER_ROCKET_3			193
-#define	MZ2_CARRIER_ROCKET_4			194
-#define	MZ2_WIDOW2_BEAMER_1				195
-#define	MZ2_WIDOW2_BEAMER_2				196
-#define	MZ2_WIDOW2_BEAMER_3				197
-#define	MZ2_WIDOW2_BEAMER_4				198
-#define	MZ2_WIDOW2_BEAMER_5				199
-#define	MZ2_WIDOW2_BEAM_SWEEP_1			200
-#define	MZ2_WIDOW2_BEAM_SWEEP_2			201
-#define	MZ2_WIDOW2_BEAM_SWEEP_3			202
-#define	MZ2_WIDOW2_BEAM_SWEEP_4			203
-#define	MZ2_WIDOW2_BEAM_SWEEP_5			204
-#define	MZ2_WIDOW2_BEAM_SWEEP_6			205
-#define	MZ2_WIDOW2_BEAM_SWEEP_7			206
-#define	MZ2_WIDOW2_BEAM_SWEEP_8			207
-#define	MZ2_WIDOW2_BEAM_SWEEP_9			208
-#define	MZ2_WIDOW2_BEAM_SWEEP_10		209
-#define	MZ2_WIDOW2_BEAM_SWEEP_11		210
-
-// ROGUE
 
 extern	vec3_t monster_flash_offset [];
+
+// Kingpin: surface sprite effect flags
+#define	SFX_FLAG_SURFACE_EFFECT	2		// velocity is the surface normal
+#define	SFX_FLAG_NO_FLIP		4		// the sprite's S coordinate is never flipped
+#define	SFX_FLAG_DEPTHHACK		16
+#define	SFX_FLAG_UPRIGHT		32
+#define SFX_FLAG_VEL_IS_ANGLES	64
+#define	SFX_FLAG_ADDITIVE_BLEND	128
+#define	SFX_FLAG_ALPHA_IS_FRAME	256
+#define	SFX_FLAG_CLOSE_CULL		1024
 
 
 // temp entity events
@@ -901,6 +889,7 @@ extern	vec3_t monster_flash_offset [];
 typedef enum
 {
 	TE_GUNSHOT,
+	TE_GUNSHOT_VISIBLE,
 	TE_BLOOD,
 	TE_BLASTER,
 	TE_RAILTRAIL,
@@ -909,6 +898,7 @@ typedef enum
 	TE_EXPLOSION2,
 	TE_ROCKET_EXPLOSION,
 	TE_GRENADE_EXPLOSION,
+	TE_METAL_SPARKS,
 	TE_SPARKS,
 	TE_SPLASH,
 	TE_BUBBLETRAIL,
@@ -930,34 +920,34 @@ typedef enum
 	TE_BLUEHYPERBLASTER,
 	TE_PLASMA_EXPLOSION,
 	TE_TUNNEL_SPARKS,
-//ROGUE
-	TE_BLASTER2,
-	TE_RAILTRAIL2,
-	TE_FLAME,
-	TE_LIGHTNING,
-	TE_DEBUGTRAIL,
-	TE_PLAIN_EXPLOSION,
-	TE_FLASHLIGHT,
-	TE_FORCEWALL,
-	TE_HEATBEAM,
-	TE_MONSTER_HEATBEAM,
-	TE_STEAM,
-	TE_BUBBLETRAIL2,
-	TE_MOREBLOOD,
-	TE_HEATBEAM_SPARKS,
-	TE_HEATBEAM_STEAM,
-	TE_CHAINFIST_SMOKE,
-	TE_ELECTRIC_SPARKS,
-	TE_TRACKER_EXPLOSION,
-	TE_TELEPORT_EFFECT,
-	TE_DBALL_GOAL,
-	TE_WIDOWBEAMOUT,
-	TE_NUKEBLAST,
-	TE_WIDOWSPLASH,
-	TE_EXPLOSION1_BIG,
-	TE_EXPLOSION1_NP,
-	TE_FLECHETTE
-//ROGUE
+	// Kingpin's own (the numbers are part of the protocol: never reorder)
+	TE_SFXFIRE,
+	TE_SFXSMOKE,
+	TE_SFXFIREGO,
+	TE_SUN_FLARE,
+	TE_GUN_FLARE,
+	TE_SNOW,
+	TE_RAIN,
+	TE_LIGHT_FLARE,
+	TE_BLOOD_DRIP,
+	TE_BLOOD_SPLAT,
+	TE_BLOOD_POOL,
+	TE_SURFACE_SPRITE_ENTITY,
+	TE_BURN_TO_A_CRISP,
+	TE_CONCUSSION_EXPLOSION,
+	TE_CONCUSSION_EXPLOSION_WATER,
+	TE_EXPLOSION1B,
+	TE_IMPACT,
+	TE_EXPLOSION1C,
+	TE_SFXSTEAM,
+	TE_SFXSMOKE2,
+	TE_IMPACT_CONCUSSION,
+	TE_ART_BURN,			// marks on surfaces placed by the map
+	TE_FOG_BRUSH,
+	TE_GIBS,
+	TE_CONCUSSION_EXPLOSION_BIG,
+	TE_BARMACHINGUN,
+	TE_SFXFIRET
 } temp_event_t;
 
 #define SPLASH_UNKNOWN		0
@@ -967,6 +957,7 @@ typedef enum
 #define SPLASH_SLIME		4
 #define	SPLASH_LAVA			5
 #define SPLASH_BLOOD		6
+#define SPLASH_SPARKS_P		7		// Kingpin
 
 
 // sound channels
@@ -990,89 +981,60 @@ typedef enum
 
 
 // player_state->stats[] indexes
-#define STAT_HEALTH_ICON		0
+#define STAT_CASH_PICKUP		0	// Kingpin's stats (the first 16 are Quake II's slots, some with a new use)
 #define	STAT_HEALTH				1
 #define	STAT_AMMO_ICON			2
 #define	STAT_AMMO				3
-#define	STAT_ARMOR_ICON			4
-#define	STAT_ARMOR				5
-#define	STAT_SELECTED_ICON		6
+#define	STAT_ARMOR1				4
+#define	STAT_ARMOR2				5
+#define	STAT_ARMOR3				6
 #define	STAT_PICKUP_ICON		7
 #define	STAT_PICKUP_STRING		8
-#define	STAT_TIMER_ICON			9
+#define	STAT_ENDPIC				9
 #define	STAT_TIMER				10
 #define	STAT_HELPICON			11
 #define	STAT_SELECTED_ITEM		12
 #define	STAT_LAYOUTS			13
 #define	STAT_FRAGS				14
 #define	STAT_FLASHES			15		// cleared each frame, 1 = health, 2 = armor
-#define STAT_CHASE				16
-#define STAT_SPECTATOR			17
+#define STAT_CASH				16
+#define STAT_CLIP				18
+#define STAT_HUD_INV			20
+#define STAT_HUD_ENEMY_TALK		21
+#define STAT_HUD_SELF_TALK		22
+#define STAT_HUD_ENEMY_TALK_TIME	23
+#define STAT_HUD_SELF_TALK_TIME	24
+#define STAT_FORCE_HUD			25
+#define STAT_HUD_HIRE1			26
+#define STAT_HUD_HIRE2			27
+#define STAT_HUD_HIRE1_CMD		28
+#define STAT_HUD_HIRE2_CMD		29
+// teamplay reuses some of the slots above
+#define STAT_BAGCASH			21
+#define STAT_TEAM1_SCORE		26
+#define STAT_TEAM2_SCORE		27
+#define STAT_TEAM1_FLASH		28		// 0 none, 1 green, 2 red
+#define STAT_TEAM2_FLASH		29		// 0 none, 1 green, 2 red
+#define STAT_HIDE_HUD			30
+#define STAT_SWITCH_CAMERA		31
 
 #define	MAX_STATS				32
 
 
 // dmflags->value flags
-#define	DF_NO_HEALTH		0x00000001	// 1
-#define	DF_NO_ITEMS			0x00000002	// 2
-#define	DF_WEAPONS_STAY		0x00000004	// 4
-#define	DF_NO_FALLING		0x00000008	// 8
-#define	DF_INSTANT_ITEMS	0x00000010	// 16
-#define	DF_SAME_LEVEL		0x00000020	// 32
-#define DF_SKINTEAMS		0x00000040	// 64
-#define DF_MODELTEAMS		0x00000080	// 128
-#define DF_NO_FRIENDLY_FIRE	0x00000100	// 256
-#define	DF_SPAWN_FARTHEST	0x00000200	// 512
-#define DF_FORCE_RESPAWN	0x00000400	// 1024
-#define DF_NO_ARMOR			0x00000800	// 2048
-#define DF_ALLOW_EXIT		0x00001000	// 4096
-#define DF_INFINITE_AMMO	0x00002000	// 8192
-#define DF_QUAD_DROP		0x00004000	// 16384
-#define DF_FIXED_FOV		0x00008000	// 32768
+#define	DF_NO_HEALTH		1		// Kingpin's deathmatch flags
+#define	DF_WEAPONS_STAY		4
+#define	DF_NO_FALLING		8
+#define	DF_SAME_LEVEL		32
+#define DF_MODELTEAMS		128
+#define DF_NO_FRIENDLY_FIRE	256
+#define	DF_SPAWN_FARTHEST	512
+#define DF_FORCE_RESPAWN	1024
+#define DF_NO_ARMOR			2048
+#define DF_ALLOW_EXIT		4096
+#define DF_INFINITE_AMMO	8192
+#define DF_FIXED_FOV		32768
 
-// RAFAEL
-#define	DF_QUADFIRE_DROP	0x00010000	// 65536
-
-//ROGUE
-#define DF_NO_MINES			0x00020000
-#define DF_NO_STACK_DOUBLE	0x00040000
-#define DF_NO_NUKES			0x00080000
-#define DF_NO_SPHERES		0x00100000
-//ROGUE
-
-/*
-ROGUE - VERSIONS
-1234	08/13/1998		Activision
-1235	08/14/1998		Id Software
-1236	08/15/1998		Steve Tietze
-1237	08/15/1998		Phil Dobranski
-1238	08/15/1998		John Sheley
-1239	08/17/1998		Barrett Alexander
-1230	08/17/1998		Brandon Fish
-1245	08/17/1998		Don MacAskill
-1246	08/17/1998		David "Zoid" Kirsch
-1247	08/17/1998		Manu Smith
-1248	08/17/1998		Geoff Scully
-1249	08/17/1998		Andy Van Fossen
-1240	08/20/1998		Activision Build 2
-1256	08/20/1998		Ranger Clan
-1257	08/20/1998		Ensemble Studios
-1258	08/21/1998		Robert Duffy
-1259	08/21/1998		Stephen Seachord
-1250	08/21/1998		Stephen Heaslip
-1267	08/21/1998		Samir Sandesara
-1268	08/21/1998		Oliver Wyman
-1269	08/21/1998		Steven Marchegiano
-1260	08/21/1998		Build #2 for Nihilistic
-1278	08/21/1998		Build #2 for Ensemble
-
-9999	08/20/1998		Internal Use
-*/
-#define ROGUE_VERSION_ID		1278
-
-#define ROGUE_VERSION_STRING	"08/21/1998 Beta 2 for Ensemble"
-
-// ROGUE
 /*
 ==========================================================
 
@@ -1092,23 +1054,42 @@ ROGUE - VERSIONS
 //
 #define	CS_NAME				0
 #define	CS_CDTRACK			1
-#define	CS_SKY				2
-#define	CS_SKYAXIS			3		// %f %f %f format
-#define	CS_SKYROTATE		4
-#define	CS_STATUSBAR		5		// display program string
+#define CS_DENSITY			2		// Kingpin: fog density and colour, two sets
+#define CS_FOGVAL			3
+#define CS_DENSITY2			4
+#define CS_FOGVAL2			5
+#define	CS_SKY				6
+#define	CS_STATUSBAR		7		// display program string
 
-#define CS_AIRACCEL			29		// air acceleration control
 #define	CS_MAXCLIENTS		30
 #define	CS_MAPCHECKSUM		31		// for catching cheater maps
 
 #define	CS_MODELS			32
 #define	CS_SOUNDS			(CS_MODELS+MAX_MODELS)
 #define	CS_IMAGES			(CS_SOUNDS+MAX_SOUNDS)
-#define	CS_LIGHTS			(CS_IMAGES+MAX_IMAGES)
+#define CS_MODELSKINS		(CS_IMAGES+MAX_IMAGES)		// Kingpin
+#define	CS_LIGHTS			(CS_MODELSKINS+MAX_MODELS)
 #define	CS_ITEMS			(CS_LIGHTS+MAX_LIGHTSTYLES)
 #define	CS_PLAYERSKINS		(CS_ITEMS+MAX_ITEMS)
-#define CS_GENERAL			(CS_PLAYERSKINS+MAX_CLIENTS)
+#define	CS_LIGHTFLARES		(CS_PLAYERSKINS+MAX_CLIENTS)	// Kingpin
+#define	CS_JUNIORS			(CS_LIGHTFLARES+MAX_LIGHTFLARES)	// Kingpin
+#define CS_GENERAL			(CS_JUNIORS+MAX_JUNIOR_STRINGS)
 #define	MAX_CONFIGSTRINGS	(CS_GENERAL+MAX_GENERAL)
+
+// Kingpin: light flare types (CS_LIGHTFLARES)
+#define	FLARE_NORMAL	0
+#define FLARE_SUN		1		// pos is a direction
+#define FLARE_AMBER		2
+#define	FLARE_RED		3
+#define FLARE_BLUE		4
+#define FLARE_GREEN		5
+
+typedef struct
+{
+	char	lightstyle, type;
+	vec3_t	pos;
+	float	size;
+} lightflare_t;
 
 
 //==============================================
@@ -1122,13 +1103,72 @@ typedef enum
 {
 	EV_NONE,
 	EV_ITEM_RESPAWN,
-	EV_FOOTSTEP,
-	EV_FALLSHORT,
+	EV_FOOTSTEP0,		// Kingpin: one footstep and one short-fall event per surface type
+	EV_FOOTSTEP1,
+	EV_FOOTSTEP2,
+	EV_FOOTSTEP3,
+	EV_FOOTSTEP4,
+	EV_FOOTSTEP5,
+	EV_FOOTSTEP6,
+	EV_FOOTSTEP7,
+	EV_FOOTSTEP8,
+	EV_FALLSHORT0,
+	EV_FALLSHORT1,
+	EV_FALLSHORT2,
+	EV_FALLSHORT3,
+	EV_FALLSHORT4,
+	EV_FALLSHORT5,
+	EV_FALLSHORT6,
+	EV_FALLSHORT7,
+	EV_FALLSHORT8,
 	EV_FALL,
 	EV_FALLFAR,
 	EV_PLAYER_TELEPORT,
 	EV_OTHER_TELEPORT
 } entity_event_t;
+
+// Kingpin: models made of parts (.mdx), and their lighting
+#define	MAX_MODEL_PARTS			8	// the network and the saved games carry this many
+#define	MAX_MODELPART_OBJECTS	8	// bound by the invisible_objects bits
+
+typedef struct model_part_s
+{
+	int		modelindex;					// 0 = no part
+	byte	invisible_objects;			// bits: sub-objects not drawn
+	byte	skinnum[MAX_MODELPART_OBJECTS];
+	int		object_bounds[MAX_MODELPART_OBJECTS];	// server side: collision bounds per sub-object
+	char	*objectbounds_filename;
+	int		baseskin;
+	byte	hitpoints[MAX_MODELPART_OBJECTS];
+	byte	hit_scale[MAX_MODELPART_OBJECTS];
+} model_part_t;
+
+#define	MAX_MODEL_DIR_LIGHTS	3
+
+typedef struct
+{
+	int		light_indexes[MAX_MODEL_DIR_LIGHTS];
+	vec3_t	light_vecs[MAX_MODEL_DIR_LIGHTS];		// directions of the static lights that reach the model
+	vec3_t	light_colors[MAX_MODEL_DIR_LIGHTS];
+	float	light_intensities[MAX_MODEL_DIR_LIGHTS];	// 0 to 1
+	byte	light_styles[MAX_MODEL_DIR_LIGHTS];
+	int		num_dir_lights;
+	vec3_t	light_orgs[MAX_MODEL_DIR_LIGHTS];		// server side only
+} model_lighting_t;
+
+// Kingpin: one segment of a flamethrower flame (client side)
+typedef struct flamejunc_s
+{
+	vec3_t	org, vel;
+	float	start_width, end_width, start_height, end_height;
+	float	lifetime, fadein_time;
+	float	start_alpha, end_alpha;
+	float	aged, alpha;
+	float	width, height;
+	vec3_t	unitvel;
+	int		hit_wall;
+	struct flamejunc_s	*next;
+} flamejunc_t;
 
 
 // entity_state_t is the information conveyed from the server
@@ -1142,10 +1182,9 @@ typedef struct entity_state_s
 	vec3_t	angles;
 	vec3_t	old_origin;		// for lerping
 	int		modelindex;
-	int		modelindex2, modelindex3, modelindex4;	// weapons, CTF flags, etc
 	int		frame;
 	int		skinnum;
-	unsigned int		effects;		// PGM - we're filling it, so it needs to be unsigned
+	int		effects;
 	int		renderfx;
 	int		solid;			// for client side prediction, 8*(bits 0-4) is x/y radius
 							// 8*(bits 5-9) is z down distance, 8(bits10-15) is z up
@@ -1154,6 +1193,19 @@ typedef struct entity_state_s
 	int		event;			// impulse events -- muzzle flashes, footsteps, etc
 							// events only go out for a single frame, they
 							// are automatically cleared each frame
+	// Kingpin (the game DLL and the client share these fields)
+	int		renderfx2;
+	int		num_parts;
+	model_part_t	model_parts[MAX_MODEL_PARTS];
+	model_lighting_t	model_lighting;
+	vec3_t	last_lighting_update_pos;
+	vec3_t	last_lighting_vec_update_pos;
+	flamejunc_t	*flamejunc_head;		// client side: the flamethrower's flames
+	flamejunc_t	*flamejunc_head2;
+	int		last_time, prev_last_time;
+	byte	broken_flag;
+	float	alpha;
+	float	scale;			// 0 to 2
 } entity_state_t;
 
 //==============================================
@@ -1186,15 +1238,11 @@ typedef struct
 	int			rdflags;		// refdef flags
 
 	short		stats[MAX_STATS];		// fast status bar updates
+
+	// Kingpin: the view weapon's parts
+	int			num_parts;
+	model_part_t	model_parts[MAX_MODEL_PARTS];
+	int			weapon_usage;
 } player_state_t;
 
 
-// ==================
-// PGM 
-#define VIDREF_GL		1
-#define VIDREF_SOFT		2
-#define VIDREF_OTHER	3
-
-extern int vidref_val;
-// PGM
-// ==================

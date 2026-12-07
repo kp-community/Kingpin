@@ -66,9 +66,9 @@ void Cmd_Wait_f (void)
 */
 
 sizebuf_t	cmd_text;
-byte		cmd_text_buf[8192];
+byte		cmd_text_buf[16384];
 
-byte		defer_text_buf[8192];
+byte		defer_text_buf[16384];
 
 /*
 ============
@@ -743,26 +743,6 @@ void	Cmd_RemoveCommand (char *cmd_name)
 		back = &cmd->next;
 	}
 }
-
-/*
-============
-Cmd_Exists
-============
-*/
-qboolean	Cmd_Exists (char *cmd_name)
-{
-	cmd_function_t	*cmd;
-
-	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
-	{
-		if (!strcmp (cmd_name,cmd->name))
-			return true;
-	}
-
-	return false;
-}
-
-
 
 /*
 ============

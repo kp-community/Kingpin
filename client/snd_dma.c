@@ -78,6 +78,10 @@ cvar_t		*s_khz;
 cvar_t		*s_show;
 cvar_t		*s_mixahead;
 cvar_t		*s_primary;
+cvar_t		*s_reverb_delay;
+cvar_t		*s_reverb_count;
+cvar_t		*s_reverb_volscale;
+cvar_t		*s_reverb_test;
 
 
 int		s_rawend;
@@ -113,6 +117,7 @@ void S_SoundInfo_f(void)
 S_Init
 ================
 */
+// Shutdown sound engine
 void S_Init (void)
 {
 	cvar_t	*cv;
@@ -125,17 +130,33 @@ void S_Init (void)
 	else
 	{
 		s_volume = Cvar_Get ("s_volume", "0.7", CVAR_ARCHIVE);
-		s_khz = Cvar_Get ("s_khz", "11", CVAR_ARCHIVE);
-		s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", CVAR_ARCHIVE);
+		if (cl_physical_memory->value < 128.0f)
+		{
+			// Kingpin: low memory machines default to 8 bit, 11 kHz sound
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", CVAR_ARCHIVE);
+			s_khz = Cvar_Get ("s_khz", "11", CVAR_ARCHIVE);
+			Cvar_ForceSet ("s_loadas8bit", "1");
+			Cvar_ForceSet ("s_khz", "11");
+		}
+		else
+		{
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "0", CVAR_ARCHIVE);
+			s_khz = Cvar_Get ("s_khz", "22", CVAR_ARCHIVE);
+		}
 		s_mixahead = Cvar_Get ("s_mixahead", "0.2", CVAR_ARCHIVE);
 		s_show = Cvar_Get ("s_show", "0", 0);
 		s_testsound = Cvar_Get ("s_testsound", "0", 0);
 		s_primary = Cvar_Get ("s_primary", "0", CVAR_ARCHIVE);	// win32 specific
+		s_reverb_delay = Cvar_Get ("s_reverb_delay", "1500", 0);
+		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
+		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
+		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
 
 		Cmd_AddCommand("play", S_Play);
 		Cmd_AddCommand("stopsound", S_StopAllSounds);
 		Cmd_AddCommand("soundlist", S_SoundList);
 		Cmd_AddCommand("soundinfo", S_SoundInfo_f);
+		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
 
 		if (!SNDDMA_Init())
 			return;
@@ -243,43 +264,6 @@ sfx_t *S_FindName (char *name, qboolean create)
 	strcpy (sfx->name, name);
 	sfx->registration_sequence = s_registration_sequence;
 	
-	return sfx;
-}
-
-
-/*
-==================
-S_AliasName
-
-==================
-*/
-sfx_t *S_AliasName (char *aliasname, char *truename)
-{
-	sfx_t	*sfx;
-	char	*s;
-	int		i;
-
-	s = Z_Malloc (MAX_QPATH);
-	strcpy (s, truename);
-
-	// find a free sfx
-	for (i=0 ; i < num_sfx ; i++)
-		if (!known_sfx[i].name[0])
-			break;
-
-	if (i == num_sfx)
-	{
-		if (num_sfx == MAX_SFX)
-			Com_Error (ERR_FATAL, "S_FindName: out of sfx_t");
-		num_sfx++;
-	}
-	
-	sfx = &known_sfx[i];
-	memset (sfx, 0, sizeof(*sfx));
-	strcpy (sfx->name, aliasname);
-	sfx->registration_sequence = s_registration_sequence;
-	sfx->truename = s;
-
 	return sfx;
 }
 
@@ -410,6 +394,13 @@ channel_t *S_PickChannel(int entnum, int entchannel)
 		return NULL;
 
 	ch = &channels[first_to_die];
+	// Kingpin: a channel whose sfx carries a pitch/scale float (sfx_t + 0x48, not 0 or 1) owns a
+	// private copy of the sound; free it with the channel
+	if (ch->sfx && ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
+	{
+		Z_Free (ch->sfx->cache);
+		Z_Free (ch->sfx);
+	}
 	memset (ch, 0, sizeof(*ch));
 
     return ch;
@@ -467,6 +458,14 @@ void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *
 	*left_vol = (int) (master_vol * scale);
 	if (*left_vol < 0)
 		*left_vol = 0;
+
+	// community patch v1.21p8, "distortion and panning of non-attenuated sounds": the patch jumps
+	// over this fold (for an unattenuated sound both scales are 1, so it doubles one side)
+	// Kingpin: sounds just off centre are folded into the near ear (dot is the cosine to the right vector)
+	if (dot > -0.3 && dot < 0.0)
+		*left_vol += *right_vol;
+	else if (dot < 0.3 && dot > 0.0)
+		*right_vol += *left_vol;
 }
 
 /*
@@ -584,15 +583,13 @@ void S_IssuePlaysound (playsound_t *ps)
 	S_FreePlaysound (ps);
 }
 
+// Start a sound effect
 struct sfx_s *S_RegisterSexedSound (entity_state_t *ent, char *base)
 {
 	int				n;
 	char			*p;
-	struct sfx_s	*sfx;
-	FILE			*f;
 	char			model[MAX_QPATH];
 	char			sexedFilename[MAX_QPATH];
-	char			maleFilename[MAX_QPATH];
 
 	// determine what model the client is using
 	model[0] = 0;
@@ -610,32 +607,14 @@ struct sfx_s *S_RegisterSexedSound (entity_state_t *ent, char *base)
 		}
 	}
 	// if we can't figure it out, they're male
-	if (!model[0])
-		strcpy(model, "male");
+	if (strstr (model, "female"))
 
 	// see if we already know of the model specific sound
-	Com_sprintf (sexedFilename, sizeof(sexedFilename), "#players/%s/%s", model, base+1);
-	sfx = S_FindName (sexedFilename, false);
+	Com_sprintf (sexedFilename, sizeof(sexedFilename), "actors/player/%s/%s", "female", base+1);
+	else
+		Com_sprintf (sexedFilename, sizeof(sexedFilename), "actors/player/%s/%s", "male", base+1);
 
-	if (!sfx)
-	{
-		// no, so see if it exists
-		FS_FOpenFile (&sexedFilename[1], &f);
-		if (f)
-		{
-			// yes, close the file and register it
-			FS_FCloseFile (f);
-			sfx = S_RegisterSound (sexedFilename);
-		}
-		else
-		{
-			// no, revert to the male sound in the pak0.pak
-			Com_sprintf (maleFilename, sizeof(maleFilename), "player/%s/%s", "male", base+1);
-			sfx = S_AliasName (sexedFilename, maleFilename);
-		}
-	}
-
-	return sfx;
+	return S_FindName (sexedFilename, true);
 }
 
 
@@ -680,6 +659,18 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (!ps)
 		return;
 
+	// Kingpin: pitch scale (a negative timeofs on a 16 bit sound asks for -timeofs)
+	if (sc->width == 2 && timeofs < 0)
+		ps->kp_scale = -timeofs;
+	else
+		ps->kp_scale = 1.0f;
+
+	if (ps->kp_scale != 0 && ps->kp_scale != 1.0f)
+		sfx = S_ScaleSfx (sfx, ps->kp_scale);
+
+	if (timeofs < 0)
+		timeofs = 0;
+
 	if (origin)
 	{
 		VectorCopy (origin, ps->origin);
@@ -695,16 +686,16 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	ps->sfx = sfx;
 
 	// drift s_beginofs
-	start = cl.frame.servertime * 0.001 * dma.speed + s_beginofs;
+	start = (double)cl.frame.servertime * dma.speed * 0.001 + s_beginofs;
 	if (start < paintedtime)
 	{
 		start = paintedtime;
-		s_beginofs = start - (cl.frame.servertime * 0.001 * dma.speed);
+		s_beginofs = start - ((double)cl.frame.servertime * dma.speed * 0.001);
 	}
 	else if (start > paintedtime + 0.3 * dma.speed)
 	{
 		start = paintedtime + 0.1 * dma.speed;
-		s_beginofs = start - (cl.frame.servertime * 0.001 * dma.speed);
+		s_beginofs = start - ((double)cl.frame.servertime * dma.speed * 0.001);
 	}
 	else
 	{
@@ -852,6 +843,8 @@ void S_AddLoopSounds (void)
 		sfx = cl.sound_precache[sounds[i]];
 		if (!sfx)
 			continue;		// bad sound effect
+		if (!sfx->cache)
+			S_LoadSound (sfx);	// Kingpin: load the loop sound on demand
 		sc = sfx->cache;
 		if (!sc)
 			continue;
@@ -930,9 +923,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 				dst = s_rawend&(MAX_RAW_SAMPLES-1);
 				s_rawend++;
 				s_rawsamples[dst].left =
-				    LittleShort(((short *)data)[i*2]) << 8;
+				    ((short *)data)[i*2] << 8;
 				s_rawsamples[dst].right =
-				    LittleShort(((short *)data)[i*2+1]) << 8;
+				    ((short *)data)[i*2+1] << 8;
 			}
 		}
 		else
@@ -945,9 +938,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 				dst = s_rawend&(MAX_RAW_SAMPLES-1);
 				s_rawend++;
 				s_rawsamples[dst].left =
-				    LittleShort(((short *)data)[src*2]) << 8;
+				    ((short *)data)[src*2] << 8;
 				s_rawsamples[dst].right =
-				    LittleShort(((short *)data)[src*2+1]) << 8;
+				    ((short *)data)[src*2+1] << 8;
 			}
 		}
 	}
@@ -961,9 +954,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 			dst = s_rawend&(MAX_RAW_SAMPLES-1);
 			s_rawend++;
 			s_rawsamples[dst].left =
-			    LittleShort(((short *)data)[src]) << 8;
+			    ((short *)data)[src] << 8;
 			s_rawsamples[dst].right =
-			    LittleShort(((short *)data)[src]) << 8;
+			    ((short *)data)[src] << 8;
 		}
 	}
 	else if (channels == 2 && width == 1)
@@ -1212,3 +1205,29 @@ void S_SoundList(void)
 	Com_Printf ("Total resident: %i\n", total);
 }
 
+/* debug dump of every registered sound as gi.soundindex ("name"); lines into sound.log; nothing calls it */
+void S_SoundListOut_f (void)
+{
+	FILE	*f;
+	int		i;
+	sfx_t	*sfx;
+
+	f = fopen ("sound.log", "w");
+	if (f)
+	{
+		for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)
+		{
+			if (sfx->registration_sequence)
+			{
+				fprintf (f, "gi.soundindex (\"");
+				if (sfx->name[0] == '*')
+					fprintf (f, sfx->name+1);
+				else
+					fprintf (f, sfx->name);
+				fprintf (f, "\");");
+				fprintf (f, "\n");
+			}
+		}
+		fclose (f);
+	}
+}
