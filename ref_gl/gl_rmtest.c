@@ -1191,6 +1191,8 @@ static void Test_f (void)
 	if (!log)
 	{
 		ri.Con_Printf (PRINT_ALL, "r_modeltest: can't write %s\n", path);
+		if (rec)
+			fclose (rec);
 		free (text);
 		return;
 	}
