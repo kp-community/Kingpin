@@ -115,7 +115,7 @@ the renderer restart the video system by itself at the next frame.
 | `gl_pow2` | `1` | saved | 0 = upload replacement and hi-res images at their own size. 1 = rescale every image to a power of two, as the original renderer did. **vid_restart** |
 | `gl_maxtexsize` | `256` | saved | Largest side, in pixels, of a mipmapped texture loaded from an original TGA or PCX file. The aspect ratio is kept. 256 is what the original game used. Larger values (512 up to 4096) let large original textures load at more of their own size. PNG/JPEG replacements and `hires/` images are not limited by it. **vid_restart** |
 | `gl_picmip` | `0` | no | Halve texture sizes this many times (saves memory, looks blurrier). |
-| `gl_round_down` | `1` | no | When an image must be rescaled to a power of two, round its size down (1) or up (0). |
+| `gl_round_down` | `0` | no | When an image must be rescaled to a power of two, round its size down (1) or up (0). The original game used 1; this default matches the 1.2 community patch. |
 | `intensity` | `2` | no | Multiplies texture colours as they load. The minimum is 1. Higher is brighter. **vid_restart** |
 | `gl_tex_clarity` | `0` | saved | Texture clarity: stronger local contrast (stains, mortar, grime) and a light sharpen on the original world textures, applied once when they load. 0 = off, up to 4. A texture's own `.props` file can also ask for it. **vid_restart** |
 | `gl_tex_clarity_radius` | `2` | saved | Clarity blur radius, in 1/32 of the texture size (0.5 to 8). **vid_restart** |
@@ -233,7 +233,7 @@ These are for finding problems and comparing builds. They can change the picture
 | `gl_showtris` | `0` | no | 1 = draw polygon outlines. |
 | `gl_clear` | `0` | no | 1 = clear the screen every frame. |
 | `gl_ztrick` | `0` | no | Old depth-buffer trick that avoids clearing it. Turns post-processing off. |
-| `gl_finish` | `1` | saved | Wait for the card to finish each frame. Only acts with a 3dfx driver. |
+| `gl_finish` | `0` | saved | Wait for the card to finish each frame. Only acts with a 3dfx driver. The original game used 1; this default matches the 1.2 community patch. |
 | `gl_nobind` | `0` | no | 1 = do not bind textures (performance test). |
 | `gl_log` | `0` | no | 1 = log every OpenGL call to `gl.log` in the game directory. Very slow. |
 | `r_showbbox` | `0` | no | 1 = draw model bounding boxes. |
