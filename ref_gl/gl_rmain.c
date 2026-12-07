@@ -161,6 +161,9 @@ cvar_t	*gl_specular;
 cvar_t	*gl_test_specular;
 cvar_t	*r_debug_lighting;
 cvar_t	*r_directional_lighting;
+cvar_t	*r_gunflashlight;
+cvar_t	*r_lightkeephue;
+cvar_t	*r_glowpulse;
 cvar_t	*r_painskins;
 
 // Kingpin cvars: world detail texture (r_speeds prints only while r_detail_alpha is above 0)
@@ -1248,7 +1251,10 @@ static const struct
 	{ &r_detail_alpha,				"r_detail_alpha",			"0.2",		0 },
 	{ &r_detail_scale,				"r_detail_scale",			"8.0",		0 },
 	{ &r_detail_dist,				"r_detail_dist",			"256",		0 },
-	{ &r_directional_lighting,		"r_directional_lighting",	"1",		CVAR_ARCHIVE },
+	{ &r_directional_lighting,		"r_directional_lighting",	"2",		CVAR_ARCHIVE },
+	{ &r_gunflashlight,				"r_gunflashlight",			"1",		CVAR_ARCHIVE },
+	{ &r_lightkeephue,				"r_lightkeephue",			"1",		CVAR_ARCHIVE },
+	{ &r_glowpulse,					"r_glowpulse",				"1",		CVAR_ARCHIVE },
 
 	// view and world
 	{ &r_lefthand,					"hand",						"0",		CVAR_USERINFO | CVAR_ARCHIVE },

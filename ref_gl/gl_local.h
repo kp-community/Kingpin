@@ -210,6 +210,9 @@ extern cvar_t	*gl_ext_palettedtexture;
 qboolean	RW_NoDlights (const struct mtexinfo_s *ti);		// gl_rworld.c: the surface takes no dynamic lights
 // model lighting, reflections and debugging
 extern cvar_t	*r_directional_lighting;
+extern cvar_t	*r_gunflashlight;
+extern cvar_t	*r_lightkeephue;
+extern cvar_t	*r_glowpulse;
 extern cvar_t	*r_debug_lighting;
 extern cvar_t	*r_showbbox;
 extern cvar_t	*r_sfx_pause;
@@ -394,6 +397,23 @@ void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
 void GL_SelectTexture( GLenum );
 
 void R_LightPoint (vec3_t p, vec3_t color);
+void R_LightPointGround (vec3_t p, float depth, vec3_t color);
+
+// extra rules of the directional model lighting, per draw (gl_mlight.c): all zero = the plain sum of the lights
+typedef struct
+{
+	vec3_t	floor_color;		// the world light under the model (rule 1), white for a full-bright entity
+	float	floor_k;			// 0 = no floor
+	vec3_t	dlight;				// dynamic light added to every vertex (rule 2)
+	int		keep_hue;			// rule 3
+	int		glow;				// rule 4
+	float	glow_pulse, glow_floor;
+} ml_post_t;
+extern ml_post_t	ml_post;
+extern int			ml_post_off;		// the model-picture tests draw with the plain 12-light sum
+void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor);
+void ML_PostFloor (float *color, float normal_z);
+void ML_PostFinish (float *color);
 void R_PushDlights (void);
 
 //====================================================================

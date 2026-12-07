@@ -104,6 +104,9 @@ static const char rmg_vs_body[] =
 "uniform vec4 u_dots[64];\n"
 "uniform vec3 u_lvec[12];\n"
 "uniform vec3 u_lcol[12];\n"
+"uniform vec4 u_pfloor;\n"
+"uniform vec3 u_pdl;\n"
+"uniform vec4 u_popt;\n"
 "uniform float u_frac;\n"
 "uniform vec3 u_rot[3];\n"
 "uniform vec3 u_trans;\n"
@@ -157,6 +160,20 @@ static const char rmg_vs_body[] =
 "#endif\n"
 "\n"
 "invariant gl_Position;\n"
+"\n"
+"vec3 postlight (vec3 c, float nz)\n"
+"{\n"
+"	if (u_pfloor.w > 0.0)\n"
+"		c = max (c, u_pfloor.xyz * (u_pfloor.w * (1.0 + max (nz, 0.0)) + 0.1));\n"
+"	c = min (c, vec3 (1.0)) + u_pdl;\n"
+"	float m = max (c.r, max (c.g, c.b));\n"
+"	if (u_popt.x > 0.0 && m > 1.0)\n"
+"		c *= 1.0 / m;\n"
+"	c = min (c, vec3 (1.0));\n"
+"	if (u_popt.y > 0.0)\n"
+"		c = max (c + u_popt.z, c * u_popt.w);\n"
+"	return c;\n"
+"}\n"
 "\n"
 "vec3 safenorm (vec3 v)\n"
 "{\n"
@@ -258,7 +275,7 @@ static const char rmg_vs_body[] =
 "		float d = dot (u_lvec[j], nlerp);\n"
 "		col += (d >= 0.0 ? min (d, 1.0) : 0.0) * u_lcol[j];\n"
 "	}\n"
-"	col = min (col, vec3 (1.0));\n"
+"	col = postlight (col, nlerp.z);\n"
 "#endif\n"
 "#ifdef MATX\n"
 "	// glTF doubleSided: the back face is lit with the normal reversed (glTF 2.0 3.9.5); the fragment shader picks the colour by facing\n"
@@ -273,7 +290,7 @@ static const char rmg_vs_body[] =
 "		float d = -dot (u_lvec[j], nlerp);\n"
 "		colb += (d >= 0.0 ? min (d, 1.0) : 0.0) * u_lcol[j];\n"
 "	}\n"
-"	colb = min (colb, vec3 (1.0));\n"
+"	colb = postlight (colb, -nlerp.z);\n"
 "#elif defined(LIGHT_CONST)\n"
 "	vec3 colb = u_shadeb;\n"
 "#else\n"
@@ -456,6 +473,7 @@ typedef struct
 	glprog_t	prog;
 	int			built, failed;
 	int			thirdv, nw;
+	int			pfloor, pdl, popt;
 	int			frontv, backv, move, shade, alpha, dots, lvec, lcol, frac, rot, trans, vieworg, los, shadevec, lheight, height;
 	int			fogon, tex, usetex;
 	int			ldir, sdir, scol, eye, mat, env, mrtex, rf, bones;
@@ -545,6 +563,9 @@ static rmg_prog_t *RMG_Program (int key)
 	p->dots = GLP_Uniform (&p->prog, "u_dots");
 	p->lvec = GLP_Uniform (&p->prog, "u_lvec");
 	p->lcol = GLP_Uniform (&p->prog, "u_lcol");
+	p->pfloor = GLP_Uniform (&p->prog, "u_pfloor");
+	p->pdl = GLP_Uniform (&p->prog, "u_pdl");
+	p->popt = GLP_Uniform (&p->prog, "u_popt");
 	p->frac = GLP_Uniform (&p->prog, "u_frac");
 	p->rot = GLP_Uniform (&p->prog, "u_rot");
 	p->trans = GLP_Uniform (&p->prog, "u_trans");
@@ -1496,6 +1517,9 @@ int RMG_Begin (const rmg_draw_t *d)
 		{
 			GLP_Set3fvN (&p->prog, p->lvec, RMG_NUM_LIGHTS, &d->lightvec[0][0]);
 			GLP_Set3fvN (&p->prog, p->lcol, RMG_NUM_LIGHTS, &d->lightcol[0][0]);
+			GLP_Set4fv (&p->prog, p->pfloor, d->post_floor);
+			GLP_Set3fv (&p->prog, p->pdl, d->post_dlight);
+			GLP_Set4fv (&p->prog, p->popt, d->post_opt);
 		}
 		if (d->light == RMG_LIGHT_SMOOTH || (p->ldir >= 0 && d->matx))
 			GLP_Set3fv (&p->prog, p->ldir, d->ldir);

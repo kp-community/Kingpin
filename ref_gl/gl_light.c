@@ -435,6 +435,37 @@ void R_LightPoint (vec3_t p, vec3_t color)
 }
 
 
+/*
+===============
+R_LightPointGround
+
+The world light colour under p: the lightmap sample (with its light styles) where a line straight down for depth units first
+meets a lit surface, without dynamic lights. White when the map has no lighting or the line hits nothing.
+===============
+*/
+void R_LightPointGround (vec3_t p, float depth, vec3_t color)
+{
+	vec3_t		end, saved_spot;
+	cplane_t	*saved_plane = lightplane;
+	int			r;
+
+	if (!r_worldmodel || !r_worldmodel->lightdata)
+	{
+		color[0] = color[1] = color[2] = 1.0f;
+		return;
+	}
+	VectorCopy (lightspot, saved_spot);
+	VectorSet (end, p[0], p[1], p[2] - depth);
+	r = RecursiveLightPoint (r_worldmodel->nodes, p, end);
+	if (r == -1)
+		color[0] = color[1] = color[2] = 1.0f;
+	else
+		VectorCopy (pointcolor, color);
+	VectorCopy (saved_spot, lightspot);		// the shadow's ground point belongs to R_LightPoint
+	lightplane = saved_plane;
+}
+
+
 //===================================================================
 
 static float s_blocklights[34*34*3];

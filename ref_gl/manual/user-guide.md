@@ -140,7 +140,10 @@ keeps the original's logical size, so texture alignment and HUD layout do not ch
 | `gl_dynamic` | `1` | no | 1 = dynamic lights (muzzle flashes, explosions) light the world. |
 | `gl_flashblend` | `0` | no | 1 = draw dynamic lights as glowing balls instead of lighting surfaces. |
 | `r_worldshader` | `0` | saved | 1 = light the world per pixel in a shader (light styles and dynamic lights computed per pixel instead of in the lightmap): smoother dynamic lights, a different look from the original. A map with its own overlay uses the shader whatever this says, because the overlay is drawn only there. Needs `gl_dynamic 1`, `gl_lightmap 0`, `gl_saturatelighting 0`, `gl_monolightmap 0`. |
-| `r_directional_lighting` | `1` | saved | Directional lighting on models that ask for it: lit from the side the light comes from, rather than evenly. |
+| `r_directional_lighting` | `2` | saved | Directional lighting on models that ask for it: lit from the side the light comes from, rather than evenly. 0 = off, 1 = directional only (the original game's look), 2 = directional plus an ambient floor: a model is never darker than a share of the world light under it (faces pointing sideways or down at least 0.6 of it, faces pointing up at least 1.1 of it). Full-bright models get a stronger floor. Set to `1` for the original look. |
+| `r_gunflashlight` | `1` | saved | 1 = dynamic lights at a model's own position (and the player's muzzle flash close to the view weapon) light the whole model. Set to `0` for the original look. |
+| `r_lightkeephue` | `1` | saved | 1 = a model lit brighter than full keeps the colour of its light (all channels scaled down together). 0 = each channel is cut off at full separately, as in the original game; set to `0` for the original look. |
+| `r_glowpulse` | `1` | saved | 1 = items that glow (bonus items) pulse in brightness under directional lighting. Set to `0` for the original look. |
 | `gl_shadows` | `2` | saved | Model shadows on the ground. 0 = off, 1 = always, 2 = only while the frame rate allows (they switch on above 40 fps and off at 20 fps or below). |
 | `gl_specular` | `1` | no | 1 = dynamic lights do not light surfaces flagged as shiny (unless the texture's `.props` file says otherwise). |
 | `gl_saturatelighting` | `0` | no | 1 = draw lightmaps fully bright. Switches the world to the older drawing path. |

@@ -1358,6 +1358,13 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 						for (c = 0; c < 3; c++)
 							draw->lightcol[i][c] *= props->rgb[c];
 				}
+				VectorCopy (ml_post.floor_color, draw->post_floor);
+				draw->post_floor[3] = ml_post.floor_k;
+				VectorCopy (ml_post.dlight, draw->post_dlight);
+				draw->post_opt[0] = ml_post.keep_hue ? 1.0f : 0.0f;
+				draw->post_opt[1] = ml_post.glow ? 1.0f : 0.0f;
+				draw->post_opt[2] = ml_post.glow_pulse;
+				draw->post_opt[3] = ml_post.glow_floor;
 			}
 			else if (num_verts > 0)
 			{
@@ -1397,13 +1404,14 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 						for (c = 0; c < 3; c++)
 							draw->shade_b[c] += facing * ml_shade[light][c];
 					}
+					ML_PostFloor (draw->shade_b, back_normal[2]);
 					for (c = 0; c < 3; c++)
-					{
 						if (draw->shade_b[c] > 1)
 							draw->shade_b[c] = 1;
+					ML_PostFinish (draw->shade_b);
+					for (c = 0; c < 3; c++)
 						if (props->differs & RMP_D_RGB)
 							draw->shade_b[c] *= props->rgb[c];
-					}
 				}
 			}
 			else
@@ -1715,6 +1723,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	image_t				*skin;
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
+	float				glow_pulse = 0, glow_floor = 0.2f;
 	int					c;
 
 	if (ent->renderfx2 & RF2_PASSALPHA)
@@ -1834,6 +1843,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			pulse = 0.02f * (float)sin (r_newrefdef.time * 7);
 			floor_fraction = 0.2f;
 		}
+		glow_pulse = pulse;
+		glow_floor = floor_fraction;
 		for (c = 0; c < 3; c++)
 		{
 			float	lowest = shadelight[c] * floor_fraction;
@@ -1938,6 +1949,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		VectorCopy (ent->origin, em_entorg);
 		memset (em_vert_done, 0, (size_t)(rm->num_poseverts < RM_MAX_POSEVERTS ? rm->num_poseverts : RM_MAX_POSEVERTS) * sizeof(int));
 		memset (em_normal_pass, 0, sizeof(em_normal_pass));
+		memset (&ml_post, 0, sizeof(ml_post));
 		if (ml_directional)
 		{
 			vec3_t	neg_angles;
@@ -1947,6 +1959,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			rm_bml_nodl = rm_dl_vertex;
 			ML_Gather (ent->origin);
 			rm_bml_nodl = 0;
+			ML_PostSetup (ent, glow_pulse, glow_floor);
+			if (rm_lightforce.on)
+				memset (&ml_post, 0, sizeof(ml_post));
 			if (rm_lightforce.on && rm_lightforce.mode == 1)
 			{
 				ml_count = rm_lightforce.nl;

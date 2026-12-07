@@ -69,6 +69,7 @@ typedef struct
 	float		emis[3];					// emission, display space (may exceed 1)
 	struct image_s	*emis_tex;				// emissiveTexture (texture unit 3) or NULL
 	int			ffront;						// 1: GL's front-facing triangles are the model's front faces (culling GL_BACK), 0: GL's back-facing ones, 2: single-sided run
+	float		post_floor[4], post_dlight[3], post_opt[4];	// DIR: the extra rules of ml_post (floor colour and k, dynamic light, keep hue / glow on, pulse, floor fraction), all zero = off
 	float		shade_b[3];					// LIGHT_CONST with a double-sided material: the back faces' colour (vertex 3 lit with the normal reversed)
 	// a run of a material with shading = pbr (lit pass-0 draws only): the pbr program and these values instead of the ones above
 	int			pbr;

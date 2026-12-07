@@ -901,6 +901,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	testdl[1].origin[0] = r_newrefdef.vieworg[0] + 100; testdl[1].origin[1] = r_newrefdef.vieworg[1] + 30; testdl[1].origin[2] = r_newrefdef.vieworg[2] - 10;
 	testdl[1].color[0] = 0.2f; testdl[1].color[1] = 0.8f; testdl[1].color[2] = 1; testdl[1].intensity = 400;
 	saved_dir = *r_directional_lighting; saved_left = *r_lefthand; saved_bbox = *r_showbbox; saved_shadows = *gl_shadows;
+	ml_post_off = 1;
 	gl_shadows->value = 1;
 	FindSpot ();
 	rm_sprite_hook = PxSink;
@@ -1057,6 +1058,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	qglDisable (GL_FOG);
 	PxFreeSkins ();
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
+	ml_post_off = 0;
 	r_newrefdef.dlights = saved_dl;
 	r_newrefdef.num_dlights = saved_ndl;
 	gldepthmin = saved_dmin;
@@ -1210,6 +1212,7 @@ static void Test_f (void)
 	testdl[1].color[0] = 0.2f; testdl[1].color[1] = 0.8f; testdl[1].color[2] = 1; testdl[1].intensity = 400;
 
 	saved_dir = *r_directional_lighting; saved_left = *r_lefthand; saved_bbox = *r_showbbox; saved_shadows = *gl_shadows;
+	ml_post_off = 1;
 	gl_shadows->value = 1;
 	FindSpot ();
 	rec_saved_time = r_newrefdef.time;
@@ -1360,6 +1363,7 @@ static void Test_f (void)
 #endif
 	Hook (0);
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
+	ml_post_off = 0;
 	r_newrefdef.dlights = saved_dl;
 	r_newrefdef.num_dlights = saved_ndl;
 	r_newrefdef.time = rec_saved_time;
@@ -1485,6 +1489,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 
 	while (qglGetError () != GL_NO_ERROR)
 		;
+	ml_post_off = 1;
 	memset (&e, 0, sizeof(e));
 	VectorCopy (spot_org, e.origin);
 	VectorCopy (e.origin, e.oldorigin);
@@ -1537,6 +1542,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	qglDisable (GL_SCISSOR_TEST);
 	r_newrefdef = saved;
 	r_directional_lighting->value = sv_dir;
+	ml_post_off = 0;
 	gl_shadows->value = sv_sh;
 	r_lerpmodels->value = sv_lerp;
 }

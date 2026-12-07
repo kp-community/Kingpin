@@ -46,6 +46,11 @@ int		rm_bml_max = 12, rm_bml_static = 3;
 int		rm_bml_nodl;				// dlight response = vertex / world: the dynamic lights are not among the 12 (the shader adds them per vertex)
 float	rm_lfv_ambient = 0.05f;		// the double literal 0.05 stored into a float is this value: the default arithmetic is unchanged
 
+// the extra rules of the directional lighting for the model being drawn (ML_PostSetup): an ambient floor from the world light under the
+// model, the dynamic lights on the model, the hue of over-bright light and the pulse of glowing items. All off: the plain 12-light sum.
+ml_post_t	ml_post;
+int			ml_post_off;
+
 // per vertex colours of the model being drawn
 byte	LightVertsDone[RM_MAX_POSEVERTS];
 vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
@@ -198,6 +203,116 @@ void ML_Gather (vec3_t sample_origin)
 
 /*
 =================
+ML_PostSetup
+
+Works out the extra lighting rules for ent once per draw. Not for the entity flags 0x42 (RF_VIEWERMODEL, RF_FRAMELERP). glow_pulse is
+the pulse of an RF_GLOW entity and glow_floor the fraction of the colour it never goes below.
+=================
+*/
+void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor)
+{
+	int		c, i;
+
+	memset (&ml_post, 0, sizeof(ml_post));
+	if (ml_post_off || (ent->flags & (RF_VIEWERMODEL | RF_FRAMELERP)))
+		return;
+
+	// 1: the floor
+	if (r_directional_lighting->value >= 2)
+	{
+		if (ent->flags & RF_FULLBRIGHT)
+		{
+			VectorSet (ml_post.floor_color, 1, 1, 1);
+			ml_post.floor_k = 0.9f;
+		}
+		else
+		{
+			R_LightPointGround (((entity_t *)ent)->origin, 1024, ml_post.floor_color);
+			ml_post.floor_k = 0.5f;
+		}
+	}
+
+	// 2: dynamic lights on the model
+	if (r_gunflashlight->value)
+	{
+		const dlight_t	*dl = r_newrefdef.dlights;
+
+		for (i = 0; i < r_newrefdef.num_dlights; i++, dl++)
+		{
+			int		on_model = dl->origin[0] == ent->origin[0] && dl->origin[1] == ent->origin[1] && dl->origin[2] == ent->origin[2];
+
+			if (!on_model && (ent->flags & RF_WEAPONMODEL) && dl->color[0] == 1.0f && dl->color[1] == 0.6f && dl->color[2] == 0.23f)
+			{
+				vec3_t	apart;
+
+				VectorSubtract (ent->origin, dl->origin, apart);
+				on_model = VectorLength (apart) <= 60;
+			}
+			if (on_model)
+				for (c = 0; c < 3; c++)
+					ml_post.dlight[c] += dl->color[c] * (dl->intensity / 256);
+		}
+	}
+
+	// 3, 4
+	ml_post.keep_hue = r_lightkeephue->value != 0;
+	if ((ent->flags & RF_GLOW) && r_glowpulse->value)
+	{
+		ml_post.glow = 1;
+		ml_post.glow_pulse = glow_pulse;
+		ml_post.glow_floor = glow_floor;
+	}
+}
+
+// rule 1, on the sum of the lights before it is limited to 1: normal_z is the vertex normal's z in the space of the light directions
+void ML_PostFloor (float *color, float normal_z)
+{
+	float	f;
+	int		c;
+
+	if (ml_post.floor_k <= 0)
+		return;
+	f = ml_post.floor_k * (1 + (normal_z > 0 ? normal_z : 0)) + 0.1f;
+	for (c = 0; c < 3; c++)
+		if (ml_post.floor_color[c] * f > color[c])
+			color[c] = ml_post.floor_color[c] * f;
+}
+
+// rules 2 to 4 and the final limit, on a colour already limited to 1
+void ML_PostFinish (float *color)
+{
+	int		c;
+
+	for (c = 0; c < 3; c++)
+		color[c] += ml_post.dlight[c];
+	if (ml_post.keep_hue)
+	{
+		float	brightest = color[0];
+
+		if (color[1] > brightest)
+			brightest = color[1];
+		if (color[2] > brightest)
+			brightest = color[2];
+		if (brightest > 1)
+			for (c = 0; c < 3; c++)
+				color[c] *= 1 / brightest;
+	}
+	for (c = 0; c < 3; c++)
+		if (color[c] > 1)
+			color[c] = 1;
+	if (ml_post.glow)
+		for (c = 0; c < 3; c++)
+		{
+			float	lowest = color[c] * ml_post.glow_floor;
+
+			color[c] += ml_post.glow_pulse;
+			if (color[c] < lowest)
+				color[c] = lowest;
+		}
+}
+
+/*
+=================
 ML_VertexLight
 
 The colour of pose vertex vert from the lights ML_Gather collected, into OutVertexColors[vert] (once per vertex per model draw).
@@ -244,9 +359,11 @@ float ML_VertexLight (int vert, int normal_a, int normal_b, float blend)
 		for (c = 0; c < 3; c++)
 			color[c] += facing * ml_shade[light][c];
 	}
+	ML_PostFloor (color, normal[2]);
 	for (c = 0; c < 3; c++)
 		if (color[c] > 1)
 			color[c] = 1;
+	ML_PostFinish (color);
 	return 1;
 }
 
