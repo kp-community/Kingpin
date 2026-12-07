@@ -112,6 +112,8 @@ typedef struct image_s
 	int			pbr;					// a pbr upload (PBR_IMG_*: 1 colour, 2 normal, 3 data, 4 environment, 5 water ripple normal)
 	int			levels;					// mip levels uploaded (pbr uploads)
 	float		lin_mean;				// environment images: the mean linear luminance (0 otherwise)
+	struct image_s	*tint;				// pictures: the cached brightness copy used by Draw_PicColor (freed with this image), or NULL
+	struct image_s	*tint_of;			// a brightness copy: the picture it was made from
 } image_t;
 
 #define	TEXNUM_LIGHTMAPS	1024
@@ -506,6 +508,7 @@ struct image_s *R_RegisterSkin (char *name);
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height);
 image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t type, int bits);
 image_t	*GL_FindImage (char *name, imagetype_t type);
+image_t	*GL_TintBase (image_t *image);	// the picture's brightness copy (grey = largest channel, same alpha), made on first use
 image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imagetype_t type, int bits, byte *palette);
 qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mipmap, image_t *image);
 void	GL_TextureMode( char *string );

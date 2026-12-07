@@ -305,9 +305,12 @@ The animation layer. Its types are in `ref_gl/ranim.h`, which has no engine type
 
 ### DrawPicColor (export 38)
 
-`void DrawPicColor (int x, int y, char *name, const float *rgba)`. Like `DrawPicAlpha`, with a colour: `rgba[0]` to
-`rgba[2]` (0 to 1) multiply the picture's colour and `rgba[3]` (0 to 1) is its opacity. For example, a HUD can draw its
-crosshair in a chosen colour.
+`void DrawPicColor (int x, int y, char *name, const float *rgba)`. Like `DrawPicAlpha`, recoloured by brightness: each
+texel is drawn as its brightness times `rgba[0]` to `rgba[2]` (0 to 1), where the brightness is the texel's largest
+channel (`max(r, g, b)`), and `rgba[3]` (0 to 1) multiplies the texel's alpha. A red picture and a white picture tinted
+green both draw green at full strength, each keeping its own shading and edges, so a HUD can draw the stock red
+crosshairs in any colour. The renderer keeps a greyscale copy of the picture, made on the first call and freed with the
+picture.
 
 ### LogFields (export 37)
 

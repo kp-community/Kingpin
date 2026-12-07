@@ -2339,6 +2339,96 @@ struct image_s *R_RegisterSkin (char *name)
 
 /*
 ================
+GL_TintBase
+
+The picture's brightness copy: grey texels equal to the largest of the original's
+red, green and blue, with the original's alpha. Drawn modulated by a colour it
+recolours the picture by brightness. Read back from the texture the picture is
+drawn from (a scrap picture is cut out of its block), so every source of picture
+works. Made on first use, freed with the picture.
+================
+*/
+image_t *GL_TintBase (image_t *image)
+{
+	image_t	*copy;
+	byte	*all, *out, *src, *dst;
+	char	name[MAX_QPATH];
+	int		texw, texh, x0, y0, w, h, row, column, m;
+
+	if (image->tint && image->tint->texnum)
+	{
+		image->tint->registration_sequence = registration_sequence;
+		return image->tint;
+	}
+	if (strlen (image->name) + 6 >= sizeof(name))
+		return NULL;
+
+	GL_Bind (image->texnum);
+	texw = texh = 0;
+	qglGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &texw);
+	qglGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &texh);
+	if (texw < 1 || texh < 1 || texw > 8192 || texh > 8192)
+		return NULL;
+
+	all = (byte *) malloc ((size_t)texw * texh * 4);
+	if (!all)
+		return NULL;
+	qglGetTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, all);
+
+	if (image->scrap)
+	{
+		x0 = (int)(image->sl * texw);
+		y0 = (int)(image->tl * texh);
+		w = (int)ceil (image->sh * texw) - x0;
+		h = (int)ceil (image->th * texh) - y0;
+	}
+	else
+	{
+		x0 = y0 = 0;
+		w = texw;
+		h = texh;
+	}
+	if (w < 1 || h < 1 || x0 + w > texw || y0 + h > texh)
+	{
+		free (all);
+		return NULL;
+	}
+
+	out = (byte *) malloc ((size_t)w * h * 4);
+	if (!out)
+	{
+		free (all);
+		return NULL;
+	}
+	for (row = 0; row < h; row++)
+	{
+		src = all + ((size_t)(y0 + row) * texw + x0) * 4;
+		dst = out + (size_t)row * w * 4;
+		for (column = 0; column < w; column++, src += 4, dst += 4)
+		{
+			m = src[0] > src[1] ? src[0] : src[1];
+			if (src[2] > m)
+				m = src[2];
+			dst[0] = dst[1] = dst[2] = (byte)m;
+			dst[3] = src[3];
+		}
+	}
+	free (all);
+
+	sprintf (name, "%s#tint", image->name);
+	copy = GL_LoadPic (name, out, w, h, it_pic, 32);
+	free (out);
+
+	copy->width = image->width;
+	copy->height = image->height;
+	copy->tint_of = image;
+	image->tint = copy;
+	return copy;
+}
+
+
+/*
+================
 GL_FreeImage
 
 Deletes the texture and clears the slot
@@ -2346,6 +2436,14 @@ Deletes the texture and clears the slot
 */
 static void GL_FreeImage (image_t *image)
 {
+	if (image->tint_of)
+		image->tint_of->tint = NULL;
+	if (image->tint)
+	{
+		image->tint->tint_of = NULL;
+		GL_FreeImage (image->tint);
+		image->tint = NULL;
+	}
 	qglDeleteTextures (1, &image->texnum);
 	if (image->props)
 		free (image->props);

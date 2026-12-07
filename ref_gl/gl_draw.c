@@ -387,12 +387,13 @@ void Draw_PicFaded (int x, int y, char *name, float opacity)
 ================
 Draw_PicColor
 
-Refexport slot 38: Draw_PicFaded tinted by rgba (0..1); rgba[3] is the opacity.
+Refexport slot 38: the picture recoloured by brightness. Each texel draws as its largest
+channel times rgba[0..2] (0..1); its alpha is multiplied by rgba[3].
 ================
 */
 void Draw_PicColor (int x, int y, char *name, const float *rgba)
 {
-	image_t *image;
+	image_t *image, *tinted;
 
 	image = Draw_FindPic (name);
 	if (!image)
@@ -401,9 +402,13 @@ void Draw_PicColor (int x, int y, char *name, const float *rgba)
 	if (scrap_dirty)
 		Scrap_Upload ();
 
+	tinted = GL_TintBase (image);
+	if (!tinted)
+		tinted = image;
+
 	Draw_BeginFade (rgba[3]);
 	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
-	Draw_PicQuad (image, x, y, image->width, image->height);
+	Draw_PicQuad (tinted, x, y, image->width, image->height);
 	Draw_EndFade ();
 }
 
