@@ -27,7 +27,6 @@ See the GNU General Public License for more details.
 #define RM_MAX_RENDERVERTS	65535		// 16-bit indices
 
 typedef enum { RM_SRC_MD2, RM_SRC_MDX } rm_source_t;
-typedef enum { RM_SUBUNIT_NONE, RM_SUBUNIT_HD, RM_SUBUNIT_DEWOBBLE } rm_subunit_t;		// rmodel_t.subunit
 
 // loader notes (digest "notes=" column): cases where retail reads or writes memory it does not own, or uses a value the
 // file does not declare. Bit values are the legacy digest's.
@@ -360,9 +359,10 @@ typedef struct rmodel_s
 										// (gltf) keeps only the normal index (nearest of the 162 anorms) here; v[] is zero
 	float			*fpos;				// [num_frames][num_poseverts][3] float positions in frame units (model = fpos * scale + translate),
 										// used instead of vframes[].v when set. Replacement (glTF / MD3) models: Quake axes, model space,
-										// with the frame's scale 1 and translate 0. MD2 / MDX: the sub-unit positions of gl_rmhd.c
-										// (subunit); NULL when the bytes are all there is.
-	int				subunit;			// RM_SUBUNIT_*: where an MD2 / MDX model's fpos came from
+										// with the frame's scale 1 and translate 0. MD2 / MDX: the sub-unit positions of gl_rmhd.c (an HD
+										// file's fractions or r_dewobble); NULL when the bytes are all there is.
+	int				dewobbled;			// 1: fpos is r_dewobble's smoothing of the bytes, not data of the file. What a replacement is
+										// matched and compared against is the file's data (bytes, an HD file's fractions): RM_FileVert
 	int				gltf;				// 1: geometry and frames come from a .glb (source is still the original's format, which decides
 										// the draw rules: sub-object hiding, part skins, emitters, shadow z); 0: the original art
 	int				md3;				// 1: the replacement is an X.md3 (gl_rmmd3.c); gltf is 1 as well (the same consumers); also 1 on RM_Md3Origin's synthetic original
@@ -435,11 +435,14 @@ rmodel_t	*RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 // gl_rmhd.c: sub-unit MD2 / MDX positions into fpos (frame units). RM_HdFrames: an HD file's frames (40 + 7 * num_xyz bytes:
 // the usual vertices, then a signed fraction / 256 per axis). RM_Dewobble: a standard file's positions smoothed in time inside
 // each sequence (when RM_DewobbleWanted: r_dewobble and more than 20 frames). RM_SeamNormals: the normals of seam vertices of a
-// player-sized model averaged (r_dewobble; changes vframes[].lightnormalindex).
+// player-sized model averaged (the caller checks r_dewobble; changes vframes[].lightnormalindex).
 void		RM_HdFrames (const byte *file, int len, int ofs_frames, int framesize, int num_frames, int num_xyz, const dtrivertx_t *vframes, float *fpos);
 int			RM_DewobbleWanted (int num_frames);
 void		RM_Dewobble (const rm_frame_t *frames, const dtrivertx_t *vframes, float *fpos, int num_frames, int np);
 void		RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int np);
+// pose vertex pv of frame f of an MD2 / MDX model as its file has it (an HD file's fractions included, r_dewobble's smoothing
+// not), in frame units: model space is this * scale + translate
+float		RM_FileVert (const rmodel_t *rm, int f, int pv, int axis);
 
 // gl_rmgltf.c: replacement models. The original art (orig, loaded by RM_Load from the same name) supplies the
 // frame count and numbering, the emitter definitions and entries, the sub-object structure, the skin names and the sub-object bounds;

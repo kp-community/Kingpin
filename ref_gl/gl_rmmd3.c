@@ -1169,11 +1169,10 @@ index. The layout hash is RM_GltfCompare's (object, s, t per corner). Returns th
 static void Md3_OrigPos (const rmodel_t *o, int f, int pv, float *out)
 {
 	const rm_frame_t	*fr = &o->frames[f];
-	const size_t		at = (size_t)f * o->num_poseverts + pv;
 	int					k;
 
 	for (k = 0; k < 3; k++)
-		out[k] = (o->fpos ? o->fpos[at * 3 + k] : o->vframes[at].v[k]) * fr->scale[k] + fr->translate[k];
+		out[k] = RM_FileVert (o, f, pv, k) * fr->scale[k] + fr->translate[k];
 }
 
 // the index (into verts) of draw-order corner n, and the triangle's object, or -1 past the end

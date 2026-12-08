@@ -74,6 +74,14 @@ void RM_HdFrames (const byte *file, int len, int ofs_frames, int framesize, int 
 	}
 }
 
+// a pose vertex as the file has it, in frame units (see gl_rmodel.h)
+float RM_FileVert (const rmodel_t *rm, int f, int pv, int axis)
+{
+	const size_t	at = (size_t)f * rm->num_poseverts + pv;
+
+	return rm->fpos && !rm->dewobbled ? rm->fpos[at * 3 + axis] : rm->vframes[at].v[axis];
+}
+
 //=============================================================================
 // de-wobble: positions
 
@@ -236,6 +244,22 @@ void RM_Dewobble (const rm_frame_t *frames, const dtrivertx_t *vframes, float *f
 
 enum { PART_OTHER, PART_HEAD, PART_BODY, PART_LEGS };
 
+// VectorNormalize's arithmetic (q_shared.c), here so the loader and its offline tests need nothing more
+static float SN_Normalize (float *v)
+{
+	float	length = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], ilength;
+
+	length = (float)sqrt (length);
+	if (length)
+	{
+		ilength = 1 / length;
+		v[0] *= ilength;
+		v[1] *= ilength;
+		v[2] *= ilength;
+	}
+	return length;
+}
+
 static byte SN_Nearest (const float *n)
 {
 	float	best = -2;
@@ -309,10 +333,9 @@ void RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int
 	int		*pair_a, *pair_b, *used;
 	static byte	nearest[NUMVERTEXNORMALS][NUMVERTEXNORMALS];		// 0xff: not worked out yet, 0xfe: the two cancel
 
-	memset (nearest, 0xff, sizeof(nearest));
-
-	if (!r_dewobble || !r_dewobble->value || num_frames <= SEAM_MIN_FRAMES || np < 2)
+	if (num_frames <= SEAM_MIN_FRAMES || np < 2)
 		return;
+	memset (nearest, 0xff, sizeof(nearest));
 	pair_a = (int *)malloc ((size_t)np * sizeof(int));
 	pair_b = (int *)malloc ((size_t)np * sizeof(int));
 	used = (int *)calloc ((size_t)np, sizeof(int));
@@ -384,7 +407,7 @@ void RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int
 				if (*m == 0xff)
 				{
 					VectorAdd (r_avertexnormals[ia], r_avertexnormals[ib], n);
-					*m = VectorNormalize (n) < 1e-6f ? 0xfe : SN_Nearest (n);
+					*m = SN_Normalize (n) < 1e-6f ? 0xfe : SN_Nearest (n);
 				}
 				if (*m == 0xfe)
 					continue;		// the two cancel: no average
