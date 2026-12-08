@@ -350,6 +350,14 @@ LONG WINAPI MainWndProc (
 {
 	LONG			lRet = 0;
 
+	// the messages by kind, for the frame trace and the perf window
+	if (uMsg == WM_INPUT)
+		perf_msgs_raw++;
+	else if (uMsg == WM_MOUSEMOVE)
+		perf_msgs_move++;
+	else if (uMsg >= WM_KEYFIRST && uMsg <= WM_KEYLAST)
+		perf_msgs_key++;
+
 	if ( uMsg == MSH_MOUSEWHEEL )
 	{
 		if ( ( ( int ) wParam ) > 0 )

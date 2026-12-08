@@ -205,18 +205,46 @@ CL_PredictMovement
 Sets cl.predicted_origin and cl.predicted_angles
 =================
 */
+extern void	CL_PendingCmd (usercmd_t *cmd, int msec);	/* cl_input.c */
+
+/*
+=================
+CL_StepSmooth
+
+A rise of step (in 1/8 units) on the ground by one command is a stair step: the view is lowered by it and brought up over
+the next frames. Returns whether it was one.
+=================
+*/
+// the vehicles' movement carries state from one Pmove to the next, so they are predicted from the commands sent only
+static qboolean CL_PmVehicle (int pm_type)
+{
+	return pm_type >= PM_HOVERCAR && pm_type <= PM_CAR;
+}
+
+static qboolean CL_StepSmooth (int step, const pmove_t *pm)
+{
+	if (step > 63 && step < 160 && (pm->s.pm_flags & PMF_ON_GROUND) )
+	{
+		cl.predicted_step = step * 0.125;
+		cl.predicted_step_time = cls.realtime - cls.frametime * 500;
+		return true;
+	}
+	return false;
+}
+
 void CL_PredictMovement (void)
 {
 	extern vec3_t pm_vehicle_vec;	/* pmove-owned vec3 copied to cl.kp_vehicle_vec */
 	int			ack, current;
 	int			frame;
-	int			oldframe;
 	usercmd_t	*cmd;
 	pmove_t		pm;
 	int			i;
-	int			step;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
+	extern int	cl_async_on, cl_pending_msec;	/* cl_main.c */
+	extern float	cl_move_frac;				/* cl_main.c */
+	static int	step_seq, pending_step_seq;	// the commands whose stair step has been taken (sent, pending)
 
 	if (cls.state != ca_active)
 		return;
@@ -276,13 +304,33 @@ void CL_PredictMovement (void)
 		}
 	}
 
-	oldframe = (ack-2) & (CMD_BACKUP-1);
-	oldz = cl.predicted_origins[oldframe][2];
-	step = pm.s.origin[2] - oldz;
-	if (step > 63 && step < 160 && (pm.s.pm_flags & PMF_ON_GROUND) )
+	// the stair step of the last command sent. With cl_async several frames are drawn per command: the step is taken once
+	// per command (it restarted the smoothing on each of those frames), and not again if it was taken while the command
+	// was pending
+	if (!cl_async_on || (step_seq != current - 1 && pending_step_seq != current - 1))
 	{
-		cl.predicted_step = step * 0.125;
-		cl.predicted_step_time = cls.realtime - cls.frametime * 500;
+		int		oldframe = (ack-2) & (CMD_BACKUP-1);
+
+		oldz = cl.predicted_origins[oldframe][2];
+		CL_StepSmooth (pm.s.origin[2] - oldz, &pm);
+	}
+	step_seq = current - 1;
+
+	// cl_async: the time since the last command, as the command that would be sent now. Without it the view only moved when
+	// a command went out (cl_maxfps, or 10 a second while idle) however many frames were drawn. Vehicles keep the commands
+	// sent: their movement carries state from one Pmove to the next.
+	if (cl_pending_msec >= 1 && !CL_PmVehicle (pm.s.pm_type))
+	{
+		usercmd_t	pending;
+
+		CL_PendingCmd (&pending, cl_pending_msec);
+		oldz = pm.s.origin[2];
+		pm.cmd = pending;
+		Pmove (&pm);
+		frame_ran = 1;
+
+		if (pending_step_seq != current && CL_StepSmooth (pm.s.origin[2] - oldz, &pm))
+			pending_step_seq = current;
 	}
 
 
@@ -290,6 +338,15 @@ void CL_PredictMovement (void)
 	cl.predicted_origin[0] = pm.s.origin[0]*0.125;
 	cl.predicted_origin[1] = pm.s.origin[1]*0.125;
 	cl.predicted_origin[2] = pm.s.origin[2]*0.125;
+
+	// the commands cover whole milliseconds; the rest of the frame's exact time (under a millisecond either way, cl_main.c)
+	// is covered by the velocity, so the view moves by the same distance in every frame of a steady run. The same movement
+	// types as the pending command (spectators too), except frozen: Pmove does not move it, but keeps the server's velocity
+	if (cl_move_frac && !CL_PmVehicle (pm.s.pm_type) && pm.s.pm_type != PM_FREEZE)
+	{
+		for (i=0 ; i<3 ; i++)
+			cl.predicted_origin[i] += pm.s.velocity[i] * 0.125 * (cl_move_frac * 0.001);
+	}
 
 	if (frame_ran)
 		VectorCopy (pm.viewangles, cl.predicted_angles);

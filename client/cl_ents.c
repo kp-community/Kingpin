@@ -31,6 +31,11 @@ vec3_t	flame_muzzle_mins = {-2, -2, -4};
 vec3_t	flame_muzzle_maxs = {2, 2, 4};
 vec3_t	flame_junc_mins = {-16, -16, -16};
 vec3_t	flame_junc_maxs = {16, 16, 16};
+// cl.lerpfrac for what moves: with cl_async it runs a little past the two snapshots, up to CL_CLOCK_EXTRAP ms either way
+// (CL_AddEntities); otherwise it is cl.lerpfrac
+#define CL_CLOCK_EXTRAP	20.0f
+float	cl_lerp_move;
+
 int		wobble_kick_time = -999;
 int		bfg_lightramp[6] = {300, 400, 600, 300, 150, 75};
 vec3_t	cam_hull_mins = {-8, -8, -8};
@@ -213,7 +218,7 @@ void CL_AddProjectiles (void)
 		// interpolate origin
 		for (j=0 ; j<3 ; j++)
 		{
-			ent.origin[j] = ent.oldorigin[j] = pr->oldorigin[j] + cl.lerpfrac * 
+			ent.origin[j] = ent.oldorigin[j] = pr->oldorigin[j] + cl_lerp_move * 
 				(pr->origin[j] - pr->oldorigin[j]);
 
 		}
@@ -800,6 +805,9 @@ CL_ParseFrame
 */
 void CL_ParseFrame (void)
 {
+	extern float	cl_time_frac;	/* cl_main.c */
+	extern int		cl_clock_smooth, cl_clock_new, cl_lag_clamp;	/* cl_main.c: the clock follows the snapshots */
+	extern float	cl_clock_err;
 	int			cmd;
 	int			len;
 	frame_t		*old;
@@ -853,10 +861,26 @@ void CL_ParseFrame (void)
 	}
 
 	// clamp time 
-	if (cl.time > cl.frame.servertime)
+	if (cl_clock_smooth && cls.state == ca_active)
+	{	// cl_async: the clock is not set to the snapshot, the distance is measured and taken out slowly (cl_main.c). The
+		// frame trace still says where the clock would have been clamped here
+		cl_clock_err = (cl.time - (cl.frame.servertime - 100)) + cl_time_frac;
+		cl_clock_new = 1;
+		if (cl_clock_err > 100)
+			cl_lag_clamp = 1;
+		else if (cl_clock_err < 0)
+			cl_lag_clamp = -1;
+	}
+	else if (cl.time > cl.frame.servertime)
+	{
 		cl.time = cl.frame.servertime;
+		cl_time_frac = 0;
+	}
 	else if (cl.time < cl.frame.servertime - 100)
+	{
 		cl.time = cl.frame.servertime - 100;
+		cl_time_frac = 0;
+	}
 
 	// read areabits
 	len = MSG_ReadByte (&net_message);
@@ -1847,7 +1871,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		{	// interpolate origin
 			for (i=0 ; i<3 ; i++)
 			{
-				ent.origin[i] = ent.oldorigin[i] = cent->prev.origin[i] + cl.lerpfrac * 
+				ent.origin[i] = ent.oldorigin[i] = cent->prev.origin[i] + cl_lerp_move * 
 					(cent->current.origin[i] - cent->prev.origin[i]);
 			}
 		}
@@ -1900,7 +1924,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			{
 				a1 = cent->current.angles[i];
 				a2 = cent->prev.angles[i];
-				ent.angles[i] = LerpAngle (a2, a1, cl.lerpfrac);
+				ent.angles[i] = LerpAngle (a2, a1, cl_lerp_move);
 			}
 		}
 
@@ -1966,8 +1990,11 @@ void CL_AddPacketEntities (frame_t *frame)
 					}
 					else
 					{
+						// the turning rate: the turn since the last frame by the frame's time. A frame in which no
+						// millisecond went by (over 1000 frames a second) has no rate; its turn is left for the next
+						// one (wobble_old_viewangles below)
 						diff = AngleDiff (cl.viewangles[1], wobble_old_viewangles[1]);
-						if (fabs (diff) > cls.frametime * 35.0)
+						if (cls.frametime > 0 && fabs (diff) > cls.frametime * 35.0)
 						{
 							if (diff > 0)
 							{
@@ -2071,7 +2098,8 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.angles[i] = wobble_angles[i] + ent.angles[i];
 					wobble_target[i] = nv - cl.kp_vehicle_vec[i];
 				}
-				VectorCopy (cl.viewangles, wobble_old_viewangles);
+				if (cls.frametime > 0)
+					VectorCopy (cl.viewangles, wobble_old_viewangles);
 				VectorCopy (ent.angles, view_weapon_angles);
 			}
 
@@ -2393,9 +2421,9 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	for (i=0 ; i<3 ; i++)
 	{
 		gun.origin[i] = cl.refdef.vieworg[i] + ops->gunoffset[i]
-			+ cl.lerpfrac * (ps->gunoffset[i] - ops->gunoffset[i]);
+			+ cl_lerp_move * (ps->gunoffset[i] - ops->gunoffset[i]);
 		gun.angles[i] = cl.refdef.viewangles[i] + LerpAngle (ops->gunangles[i],
-			ps->gunangles[i], cl.lerpfrac);
+			ps->gunangles[i], cl_lerp_move);
 	}
 
 	if (gun_frame)
@@ -2488,18 +2516,18 @@ void CL_CalcViewValues (void)
 		|| ps->stats[STAT_SWITCH_CAMERA])
 		ops = ps;		// don't interpolate
 
-	lerp = cl.lerpfrac;
+	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
 	// calculate the origin
 	if ((cl_predict->value) && !(ps->pmove.pm_flags & (PMF_NO_PREDICTION|PMF_CHASECAM)))
 	{	// use predicted values
 		unsigned	delta;
 
-		backlerp = 1.0 - lerp;
+		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
 		for (i=0 ; i<3 ; i++)
 		{
 			cl.refdef.vieworg[i] = cl.predicted_origin[i] + ops->viewoffset[i] 
-				+ cl.lerpfrac * (ps->viewoffset[i] - ops->viewoffset[i])
+				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
 				- backlerp * cl.prediction_error[i];
 		}
 
@@ -2619,7 +2647,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// interpolate field of view
-	cl.refdef.fov_x = ops->fov + lerp * (ps->fov - ops->fov);
+	cl.refdef.fov_x = ops->fov + cl.lerpfrac * (ps->fov - ops->fov);
 	cl.refdef.fov_x = V_DemoFov (cl.refdef.fov_x);	// cl_demofov (demo playback only)
 
 	// don't interpolate blend color
@@ -2640,15 +2668,48 @@ Emits all entities, particles, and lights to the refresh
 */
 void CL_AddEntities (void)
 {
+	extern int	cl_lag_clamp;		/* cl_main.c: the frame trace */
+	extern float	cl_time_frac;	/* cl_main.c */
+	extern int	cl_clock_smooth;	/* cl_main.c: the clock follows the snapshots */
+
 	if (cls.state != ca_active)
 		return;
 
-	if (cl.time > cl.frame.servertime)
+	if (cl_clock_smooth)
+	{
+		// cl_async: the clock is not clamped to the last two snapshots (cl_main.c). Where it is outside them, by the
+		// jitter of the snapshots' arrival, the movement is carried on in a straight line for up to CL_CLOCK_EXTRAP ms
+		// (cl_lerp_move) instead of standing still; the blend between animation frames and whatever else must stay
+		// between the two snapshots keeps cl.lerpfrac. The frame trace says where the clock would have been clamped
+		float	ms = (cl.time - (cl.frame.servertime - 100)) + cl_time_frac;
+
+		if (ms > 100)
+		{
+			if (cl_showclamp->value)
+				Com_Printf ("past snapshot %.1f\n", ms - 100);
+			cl_lag_clamp = 1;
+		}
+		else if (ms < 0)
+		{
+			if (cl_showclamp->value)
+				Com_Printf ("before snapshot %.1f\n", -ms);
+			cl_lag_clamp = -1;
+		}
+		if (ms > 100 + CL_CLOCK_EXTRAP)
+			ms = 100 + CL_CLOCK_EXTRAP;
+		else if (ms < -CL_CLOCK_EXTRAP)
+			ms = -CL_CLOCK_EXTRAP;
+		cl_lerp_move = ms * 0.01;
+		cl.lerpfrac = cl_lerp_move > 1 ? 1 : cl_lerp_move < 0 ? 0 : cl_lerp_move;
+	}
+	else if (cl.time > cl.frame.servertime)
 	{
 		if (cl_showclamp->value)
 			Com_Printf ("high clamp %i\n", cl.time - cl.frame.servertime);
 		cl.time = cl.frame.servertime;
 		cl.lerpfrac = 1.0;
+		cl_time_frac = 0;
+		cl_lag_clamp = 1;
 	}
 	else if (cl.time < cl.frame.servertime - 100)
 	{
@@ -2656,12 +2717,24 @@ void CL_AddEntities (void)
 			Com_Printf ("low clamp %i\n", cl.frame.servertime-100 - cl.time);
 		cl.time = cl.frame.servertime - 100;
 		cl.lerpfrac = 0;
+		cl_time_frac = 0;
+		cl_lag_clamp = -1;
+	}
+	else if (cl_time_frac)
+	{	// the exact time of the frame (cl_main.c)
+		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time - cl_time_frac) * 0.01;
+		if (cl.lerpfrac > 1)
+			cl.lerpfrac = 1;
+		else if (cl.lerpfrac < 0)
+			cl.lerpfrac = 0;
 	}
 	else
 		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time) * 0.01;
 
 	if (cl_timedemo->value)
 		cl.lerpfrac = 1.0;
+	if (!cl_clock_smooth)
+		cl_lerp_move = cl.lerpfrac;
 
 //	CL_AddPacketEntities (&cl.frame);
 //	CL_AddTEnts ();

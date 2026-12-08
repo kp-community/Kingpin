@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "cl_movecore.h"
 
 /* Data of this file */
 float	deadcam_last_angles[3] = {-999, -999, -999};
@@ -292,47 +293,59 @@ void CL_AdjustAngles (void)
 
 /*
 ================
+CL_MoveSettings
+
+Clears in and fills in what does not depend on how long the keys were held: the modifier keys and the speeds
+================
+*/
+static void CL_MoveSettings (movein_t *in)
+{
+	memset (in, 0, sizeof(*in));
+	in->strafe = (in_strafe.state & 1) != 0;
+	in->klook = (in_klook.state & 1) != 0;
+	in->run = ((in_speed.state & 1) ^ (int)(cl_run->value)) != 0;
+	in->forwardspeed = cl_forwardspeed->value;
+	in->sidespeed = cl_sidespeed->value;
+	in->upspeed = cl_upspeed->value;
+}
+
+/*
+================
 CL_BaseMove
 
 Send the intended movement message to the server
 ================
 */
 void CL_BaseMove (usercmd_t *cmd)
-{	
+{
 	extern int cl_basemove_cmd[4];	/* copy of the first 16 bytes of the usercmd just built */
+	movein_t	in;
 
 	CL_AdjustAngles ();
-	
+
 	memset (cmd, 0, sizeof(*cmd));
-	
+
 	VectorCopy (cl.viewangles, cmd->angles);
-	if (in_strafe.state & 1)
+
+	// the keys' parts of the frame. CL_KeyState takes the time it reports, so each key is read once per command, and only
+	// where it moves: left / right turn without strafe and forward / back look with klook (CL_AdjustAngles read those)
+	CL_MoveSettings (&in);
+	if (in.strafe)
 	{
-		cmd->sidemove += cl_sidespeed->value * CL_KeyState (&in_right);
-		cmd->sidemove -= cl_sidespeed->value * CL_KeyState (&in_left);
+		in.right = CL_KeyState (&in_right);
+		in.left = CL_KeyState (&in_left);
+	}
+	in.moveright = CL_KeyState (&in_moveright);
+	in.moveleft = CL_KeyState (&in_moveleft);
+	in.up = CL_KeyState (&in_up);
+	in.down = CL_KeyState (&in_down);
+	if (!in.klook)
+	{
+		in.forward = CL_KeyState (&in_forward);
+		in.back = CL_KeyState (&in_back);
 	}
 
-	cmd->sidemove += cl_sidespeed->value * CL_KeyState (&in_moveright);
-	cmd->sidemove -= cl_sidespeed->value * CL_KeyState (&in_moveleft);
-
-	cmd->upmove += cl_upspeed->value * CL_KeyState (&in_up);
-	cmd->upmove -= cl_upspeed->value * CL_KeyState (&in_down);
-
-	if (! (in_klook.state & 1) )
-	{	
-		cmd->forwardmove += cl_forwardspeed->value * CL_KeyState (&in_forward);
-		cmd->forwardmove -= cl_forwardspeed->value * CL_KeyState (&in_back);
-	}	
-
-//
-// adjust for speed key / running
-//
-	if ( (in_speed.state & 1) ^ (int)(cl_run->value) )
-	{
-		cmd->forwardmove *= 2.5;
-		cmd->sidemove *= 2.5;
-		cmd->upmove *= 2;
-	}	
+	CL_MoveFromInput (&in, cmd);
 
 	cl_basemove_cmd[0] = ((int *)cmd)[0];
 	cl_basemove_cmd[1] = ((int *)cmd)[1];
@@ -412,7 +425,8 @@ void CL_ClampPitch (void)
 			b = (f * 0.01) * 13.5;
 		}
 
-		if (fabs (deadcam_last_delta2[1] / deadcam_last_frametime) < 5.0)
+		// (no rate from a frame without time: the first one, or one in which no millisecond went by)
+		if (deadcam_last_frametime > 0 && fabs (deadcam_last_delta2[1] / deadcam_last_frametime) < 5.0)
 			b = (fabs (deadcam_last_delta2[1] / deadcam_last_frametime) * 0.2 + 1.0) * b * 0.5;
 
 		if (DEADCAM_TURN == 0
@@ -559,11 +573,13 @@ As the community patch: with cl_async the render frames read the mouse (view ang
 movement part of it is kept here until the next command is built
 */
 usercmd_t	cl_async_move;
+static int	cl_async_input_frame;		// cls.framecount + 1 of the frame CL_AsyncInput last ran in
 
 void CL_AsyncInput (void)
 {
 	IN_Move (&cl_async_move);
 	CL_ClampPitch ();
+	cl_async_input_frame = cls.framecount + 1;
 }
 
 // the fire button went down since the last command was built (the patch's "instant shots")
@@ -590,6 +606,45 @@ qboolean CL_InputIdle (void)
 
 /*
 =================
+CL_PendingCmd
+
+The command as it would be built now, covering msec milliseconds, for predicting the time since the last command was
+sent (cl_async). It only reads the input state: the keys count as held for the whole time, key turning is not applied, and
+nothing is consumed, so the command that is sent later is built exactly as before.
+=================
+*/
+void CL_PendingCmd (usercmd_t *cmd, int msec)
+{
+	movein_t	in;
+	int		i;
+
+	memset (cmd, 0, sizeof(*cmd));
+
+	// the same move as CL_BaseMove builds, with each key held all the time or not at all (CL_KeyState would take the time)
+	CL_MoveSettings (&in);
+	in.right = (float)(in_right.state & 1);
+	in.left = (float)(in_left.state & 1);
+	in.moveright = (float)(in_moveright.state & 1);
+	in.moveleft = (float)(in_moveleft.state & 1);
+	in.up = (float)(in_up.state & 1);
+	in.down = (float)(in_down.state & 1);
+	in.forward = (float)(in_forward.state & 1);
+	in.back = (float)(in_back.state & 1);
+	CL_MoveFromInput (&in, cmd);
+
+	cmd->forwardmove += cl_async_move.forwardmove;
+	cmd->sidemove += cl_async_move.sidemove;
+	cmd->upmove += cl_async_move.upmove;
+
+	if (msec > 200)
+		msec = 200;
+	cmd->msec = msec;
+	for (i=0 ; i<3 ; i++)
+		cmd->angles[i] = ANGLE2SHORT(cl.viewangles[i]);
+}
+
+/*
+=================
 CL_CreateCmd
 =================
 */
@@ -606,8 +661,11 @@ usercmd_t CL_CreateCmd (void)
 	// get basic movement from keyboard
 	CL_BaseMove (&cmd);
 
-	// allow mice or other external controllers to add to the move
-	IN_Move (&cmd);
+	// allow mice or other external controllers to add to the move. With cl_async the render frame has read them already
+	// (CL_AsyncInput): a second read in the same frame sees no mouse movement, which halves the m_interpolate average on
+	// every frame that sends a command, and applies the joystick's turn twice
+	if (cl_async_input_frame != cls.framecount + 1)
+		IN_Move (&cmd);
 
 	// N6 (cl_async): the mouse movement gathered by the render frames since the last command
 	cmd.forwardmove += cl_async_move.forwardmove;

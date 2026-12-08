@@ -76,6 +76,7 @@ cvar_t	*cl_predict;
 cvar_t	*cl_maxfps;
 cvar_t	*cl_master;			// the master server of the Join Server list, "host[:port]"; empty = none
 cvar_t	*cl_async;		// as the community patch
+cvar_t	*cl_async_smooth;	// 0 = with cl_async the view moves only when a command is sent, as before (for comparison)
 cvar_t	*r_maxfps;
 cvar_t	*cl_gun;
 
@@ -2230,6 +2231,10 @@ void CL_InitLocal (void)
 	net_compress = Cvar_Get ("net_compress", "1", 0);		// fast-downloads (community patch name and default): 0 = do not announce "cmp=1" to kpded2 servers
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", CVAR_ARCHIVE);		// community patch names: 0 = one command per frame, as the original game
+	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
+	// movement predicted between commands, a clock that follows the snapshots without jumps). 0: the view moves only
+	// when a command is sent, as before; for comparison and troubleshooting. Not saved, so a 0 cannot be left behind
+	cl_async_smooth = Cvar_Get ("cl_async_smooth", "1", 0);
 	r_maxfps = Cvar_Get ("r_maxfps", "120", CVAR_ARCHIVE);		// frame rate limit with cl_async 1; 0 = none (vertical sync still applies). 120 as the community patch (retail.cfg: 0)
 
 	cl_upspeed = Cvar_Get ("cl_upspeed", "200", 0);
@@ -2587,6 +2592,29 @@ CL_Frame
 ==================
 */
 extern int Sys_FramePaced;
+float	cl_time_frac;		// milliseconds to add to cl.time for the exact time of this frame (see CL_Frame); 0 = cl.time is all there is
+float	cl_move_frac;		// the same for the predicted movement: not reset when cl.time is clamped to a snapshot (the commands' time runs on)
+
+// The client's clock against the snapshots (cl_async live play). The snapshots are 100 ms apart, and the entities are drawn
+// between the last two: cl.time has to run from servertime - 100 to servertime while the next one is on its way. Quake II
+// held it there by force: stopped at servertime until the next snapshot came, and put forward to servertime - 100 when that
+// one came early. On a connection with jitter one or the other happened at about every snapshot, and everything on screen
+// that is not the player's own view stood still or skipped that long, ten times a second.
+// Here the clock runs on, and its distance to the snapshots is taken out slowly instead: each snapshot is measured as it
+// comes in (how far the clock is from the start of its interval; zero is the aim, the middle of the jitter), and the frames
+// after it run the clock faster or slower by a part of that, never more than CL_CLOCK_RATE of a frame's time. What is left
+// outside the two snapshots (a few milliseconds of jitter) is drawn by carrying the movement on in a straight line, up to
+// CL_CLOCK_EXTRAP ms (cl_ents.c). The clock is only set, as before, when it is far off: over CL_CLOCK_HARD ms, or over
+// CL_CLOCK_SOFT ms the same way in two snapshots running (the server's time has really moved, as after a stall).
+// cl.time stays the one client clock, in whole milliseconds: the whole milliseconds of the correction go into it.
+#define CL_CLOCK_TAU	300.0f		// ms in which about two thirds of a measured distance are taken out
+#define CL_CLOCK_RATE	0.08f		// the most the clock is made faster or slower
+#define CL_CLOCK_SOFT	50.0f
+#define CL_CLOCK_HARD	200.0f
+
+int		cl_clock_smooth;	// this frame the clock is run this way (no clamps to the snapshot)
+int		cl_clock_new;		// cl_ents.c: a snapshot came in this frame
+float	cl_clock_err;		// ms the clock is ahead of the newest snapshot's interval start, less what has been taken out since
 
 /*
  * wip-lag frame trace (cl_lagtrace N): one record per main-loop iteration with the time spent in each part of the frame, plus
@@ -2594,6 +2622,7 @@ extern int Sys_FramePaced;
  * (or map) stops being active, on cl_lagdump and at quit. Off by default; reads the performance counter only.
  */
 #define LAG_MAX_EVENTS	20000
+#define LAG_MAX_FRAMES	1000000
 typedef struct
 {
 	double	t0, t_sv, t_cl0, t_net, t_scr0, t_scr1, t_snd1, t1;
@@ -2601,11 +2630,21 @@ typedef struct
 	int		msec, ran, state, framecount, cltime, sndloads, ents;
 	float	sndload_ms, msg_ms, late_ms;
 	int		waited;
+	int		sent, pend_ms, cmd_msec, clamp;		// the command: 0 none, 1 sent, 2 sent early (instant shot); time since the last one; its msec; cl.time clamped to the snapshot (-1 low, 1 high)
+	float	time_frac, lerp;
+	float	yaw, pitch, org[3];					// the view angles drawn and the predicted origin
+	float	slew, clock_err;					// the clock: ms added to it this frame to follow the snapshots; ms it was ahead of the snapshot that came in this frame
+	int		snapshot, resync;					// a snapshot came in; the clock was set to it
+	double	t_swap0, t_present;					// before and after the renderer's end of frame (the buffer swap); 0 = none this frame
+	double	t_top, t_pump0, t_pump1, t_wait;	// the main loop before this frame: its top, the message pump's start and end, the end of the wait for the frame's time
+	float	pump2_ms;							// the message pumps inside the frame
+	int		msgs, raw_msgs, move_msgs, key_msgs;	// window messages since the frame before: dispatched by the pumps, WM_INPUT, WM_MOUSEMOVE, key and character
 } lagfrec_t;
 typedef struct { double t; int frame; float ms; char kind[8]; char name[64]; } lagfev_t;
 
 cvar_t			*cl_lagtrace;
 int				cl_lag_on;
+int				cl_lag_clamp;		// cl_ents.c: cl.time was clamped to the snapshot this frame (-1 low, 1 high)
 double			cl_lag_game_ms;
 static int		lag_max, lag_n, lag_nev, lag_active_frames, lag_inactive_run;
 static lagfrec_t	*lag_rec, lag_cur;
@@ -2613,6 +2652,8 @@ static lagfev_t	*lag_ev;
 static double	lag_prev_t0, lag_qpc_ms;
 static int		lag_sndloads;
 static float	lag_sndload_ms;
+static double	lag_pump2_us;		// perf_pump2_us at the frame's start
+static unsigned	lag_msgs[4];		// the message totals at the end of the frame before
 
 double CL_LagMs (void)
 {
@@ -2629,6 +2670,19 @@ double CL_LagMs (void)
 }
 
 #define LAG_T(x)	do { if (cl_lag_on) lag_cur.x = CL_LagMs (); } while (0)
+
+// around the renderer's end of frame, where the buffers are swapped (SCR_UpdateScreen): t0 before the call, now it is over
+void CL_LagPresent (double t0)
+{
+	double	t1 = CL_LagMs ();
+
+	if (cl_lag_on)
+	{
+		lag_cur.t_swap0 = t0;
+		lag_cur.t_present = t1;
+	}
+	Perf_Present (t1);
+}
 
 void CL_LagEvent (const char *kind, const char *name, double ms)
 {
@@ -2658,6 +2712,7 @@ void CL_LagDump (const char *why)
 	char	path[MAX_OSPATH];
 	FILE	*f;
 	int		k;
+	double	last_present = 0;
 
 	if (!lag_rec || lag_n < 1)
 	{
@@ -2669,20 +2724,62 @@ void CL_LagDump (const char *why)
 	f = fopen (path, "w");
 	if (f)
 	{
-		fprintf (f, "frame,t0_ms,t1_ms,period_ms,work_ms,msec,ran,state,framecount,cl_time,sv_ms,game_ms,net_ms,prep_ms,scr_ms,snd_ms,tail_ms,ents,snd_loads,snd_load_ms,msg_ms,late_ms,waited\n");
+		fprintf (f, "frame,t0_ms,t1_ms,period_ms,work_ms,msec,ran,state,framecount,cl_time,sv_ms,game_ms,net_ms,prep_ms,scr_ms,snd_ms,tail_ms,ents,snd_loads,snd_load_ms,msg_ms,late_ms,waited,sent,pend_ms,cmd_msec,time_frac,lerp,clamp,yaw,pitch,dyaw,org_x,org_y,org_z,dorg,slew_ms,snapshot,clock_err_ms,resync,swap_ms,t_present_ms,present_period_ms,post_ms,pump_ms,wait_ms,pre_ms,pump2_ms,msgs,raw_msgs,move_msgs,key_msgs\n");
 		for (k = 0; k < lag_n; k++)
 		{
 			lagfrec_t	*r = &lag_rec[k];
 
 			if (r->ran)
-				fprintf (f, "%i,%.4f,%.4f,%.4f,%.4f,%i,1,%i,%i,%i,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%i,%i,%.4f,%.4f,%.4f,%i\n", k, r->t0, r->t1,
+				fprintf (f, "%i,%.4f,%.4f,%.4f,%.4f,%i,1,%i,%i,%i,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%i,%i,%.4f,%.4f,%.4f,%i", k, r->t0, r->t1,
 					k ? r->t0 - lag_rec[k-1].t0 : 0.0, r->t1 - r->t0, r->msec, r->state, r->framecount, r->cltime,
 					r->t_sv - r->t0, r->game, r->t_net - r->t_cl0, r->t_scr0 - r->t_net, r->t_scr1 - r->t_scr0, r->t_snd1 - r->t_scr1,
 					r->t1 - r->t_snd1, r->ents, r->sndloads, r->sndload_ms, r->msg_ms, r->late_ms, r->waited);
 			else
-				fprintf (f, "%i,%.4f,%.4f,%.4f,%.4f,%i,0,%i,%i,%i,%.4f,%.4f,0,0,0,0,0,%i,%i,%.4f,%.4f,%.4f,%i\n", k, r->t0, r->t1,
+				fprintf (f, "%i,%.4f,%.4f,%.4f,%.4f,%i,0,%i,%i,%i,%.4f,%.4f,0,0,0,0,0,%i,%i,%.4f,%.4f,%.4f,%i", k, r->t0, r->t1,
 					k ? r->t0 - lag_rec[k-1].t0 : 0.0, r->t1 - r->t0, r->msec, r->state, r->framecount, r->cltime,
 					r->t_sv - r->t0, r->game, r->ents, r->sndloads, r->sndload_ms, r->msg_ms, r->late_ms, r->waited);
+			{
+				// the command and the view of this frame; dyaw and dorg are the change from the frame before
+				float	dyaw = 0, dorg = 0;
+
+				if (k)
+				{
+					vec3_t	d;
+
+					dyaw = r->yaw - lag_rec[k-1].yaw;
+					if (dyaw > 180)
+						dyaw -= 360;
+					else if (dyaw < -180)
+						dyaw += 360;
+					VectorSubtract (r->org, lag_rec[k-1].org, d);
+					dorg = VectorLength (d);
+				}
+				fprintf (f, ",%i,%i,%i,%.4f,%.4f,%i,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.4f", r->sent, r->pend_ms, r->cmd_msec, r->time_frac, r->lerp,
+					r->clamp, r->yaw, r->pitch, dyaw, r->org[0], r->org[1], r->org[2], dorg);
+			}
+			{
+				// the clock against the snapshots, and the buffer swap: the time spent in it, the time right after it and
+				// the time since the swap before. With vsync the swap waits for the display, so the period is close to the
+				// display's cadence; without it, it is when the frames were handed over
+				double	period = 0;
+
+				if (r->t_present)
+				{
+					if (last_present)
+						period = r->t_present - last_present;
+					last_present = r->t_present;
+				}
+				fprintf (f, ",%.4f,%i,%.4f,%i,%.4f,%.4f,%.4f", r->slew, r->snapshot, r->clock_err, r->resync,
+					r->t_present ? r->t_present - r->t_swap0 : 0.0, r->t_present, period);
+			}
+			// the time between the frames: period_ms = the work_ms of the frame before + post_ms + pump_ms + wait_ms + pre_ms.
+			// post: from the end of the frame before to the top of the main loop (the log's flush; a pass of the loop that
+			// ran no frame is in here too); pump: the main loop's message pump; wait: the wait for the frame's time (and the
+			// sleep of a minimized window); pre: from there to this frame's start (the perf window's report). pump2 is the
+			// message pumps inside this frame (part of net_ms), and the messages are those since the end of the frame before
+			fprintf (f, ",%.4f,%.4f,%.4f,%.4f,%.4f,%i,%i,%i,%i\n", k ? r->t_top - lag_rec[k-1].t1 : 0.0, r->t_pump1 - r->t_pump0,
+				(r->t_pump0 - r->t_top) + (r->t_wait - r->t_pump1), r->t0 - r->t_wait, r->pump2_ms,
+				r->msgs, r->raw_msgs, r->move_msgs, r->key_msgs);
 		}
 		fclose (f);
 	}
@@ -2720,12 +2817,26 @@ void CL_LagFrameBegin (int msec)
 	}
 	if (!cl_lag_on && cl_lagtrace->value >= 1 && !lag_rec)
 	{
-		lag_max = (int)cl_lagtrace->value;
+		lag_max = cl_lagtrace->value > LAG_MAX_FRAMES ? LAG_MAX_FRAMES : (int)cl_lagtrace->value;	// (a float above INT_MAX is no int)
 		lag_rec = (lagfrec_t *)calloc (lag_max, sizeof (lagfrec_t));
 		lag_ev = (lagfev_t *)calloc (LAG_MAX_EVENTS, sizeof (lagfev_t));
-		if (lag_rec && lag_ev)
+		if (!lag_rec || !lag_ev)
+		{
+			// out of memory: free what was got (the next frame would allocate again) and switch the trace off
+			free (lag_rec);
+			free (lag_ev);
+			lag_rec = NULL;
+			lag_ev = NULL;
+			Com_Printf ("kplag: no memory for a trace of %i frames\n", lag_max);
+			Cvar_Set ("cl_lagtrace", "0");
+		}
+		else
 		{
 			lag_n = lag_nev = lag_active_frames = lag_inactive_run = 0;
+			lag_msgs[0] = perf_msgs;
+			lag_msgs[1] = perf_msgs_raw;
+			lag_msgs[2] = perf_msgs_move;
+			lag_msgs[3] = perf_msgs_key;
 			cl_lag_on = 1;
 			Com_Printf ("kplag: engine trace of up to %i frames\n", lag_max);
 		}
@@ -2738,6 +2849,12 @@ void CL_LagFrameBegin (int msec)
 	{
 		extern double cl_lag_msg_ms, cl_lag_late_ms;
 		extern int cl_lag_waited;
+		extern double cl_lag_loop_us[4];
+		lag_cur.t_top = cl_lag_loop_us[0] * 0.001;
+		lag_cur.t_pump0 = cl_lag_loop_us[1] * 0.001;
+		lag_cur.t_pump1 = cl_lag_loop_us[2] * 0.001;
+		lag_cur.t_wait = cl_lag_loop_us[3] * 0.001;
+		lag_pump2_us = perf_pump2_us;
 		lag_cur.msg_ms = (float)cl_lag_msg_ms;
 		lag_cur.late_ms = (float)cl_lag_late_ms;
 		lag_cur.waited = cl_lag_waited;
@@ -2745,6 +2862,7 @@ void CL_LagFrameBegin (int msec)
 	lag_sndloads = 0;
 	lag_sndload_ms = 0;
 	cl_lag_game_ms = 0;
+	cl_lag_clamp = 0;
 }
 
 void CL_LagMarkSv (void)
@@ -2764,6 +2882,24 @@ void CL_LagFrameEnd (void)
 	lag_cur.ents = cls.state == ca_active ? cl.frame.num_entities : 0;
 	lag_cur.sndloads = lag_sndloads;
 	lag_cur.sndload_ms = lag_sndload_ms;
+	lag_cur.clamp = cl_lag_clamp;
+	lag_cur.pump2_ms = (float)((perf_pump2_us - lag_pump2_us) * 0.001);
+	lag_cur.msgs = (int)(perf_msgs - lag_msgs[0]);
+	lag_cur.raw_msgs = (int)(perf_msgs_raw - lag_msgs[1]);
+	lag_cur.move_msgs = (int)(perf_msgs_move - lag_msgs[2]);
+	lag_cur.key_msgs = (int)(perf_msgs_key - lag_msgs[3]);
+	lag_msgs[0] = perf_msgs;
+	lag_msgs[1] = perf_msgs_raw;
+	lag_msgs[2] = perf_msgs_move;
+	lag_msgs[3] = perf_msgs_key;
+	lag_cur.time_frac = cl_time_frac;
+	if (cls.state == ca_active)
+	{
+		lag_cur.lerp = cl.lerpfrac;
+		lag_cur.yaw = cl.refdef.viewangles[YAW];
+		lag_cur.pitch = cl.refdef.viewangles[PITCH];
+		VectorCopy (cl.predicted_origin, lag_cur.org);
+	}
 	lag_rec[lag_n++] = lag_cur;
 	if (lag_cur.ran && cls.state == ca_active)
 	{
@@ -2791,6 +2927,62 @@ static qboolean CL_AsyncActive (void)
 	return cl_async && cl_async->value && !cl_timedemo->value && cls.state == ca_active;
 }
 
+// Between two commands the view follows the input: the time since the last command is predicted as a pending command
+// (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
+extern cvar_t	*fixedtime, *timescale;
+int				cl_async_on;			// this frame took the cl_async path
+int				cl_pending_msec;		// the time the pending command covers; 0 = none
+
+static qboolean CL_SmoothActive (void)
+{
+	return CL_AsyncActive () && cl_async_smooth->value && !cl.attractloop && !fixedtime->value && (!timescale->value || timescale->value == 1);
+}
+
+/*
+==================
+CL_ClockSync
+
+After the packets of a frame are read: the newest snapshot against the clock (cl_clock_err, measured by CL_ParseFrame).
+Small distances are left to the frames (CL_Frame takes them out slowly); a clock that is far off is set to the start of
+the snapshot's interval, as Quake II did for every distance.
+==================
+*/
+static void CL_ClockSync (void)
+{
+	static int	far_side;		// the last snapshot was over CL_CLOCK_SOFT off: 1 ahead, -1 behind
+	int			side;
+
+	if (!cl_clock_smooth || cls.state != ca_active)
+	{
+		cl_clock_smooth = 0;
+		cl_clock_err = 0;
+		far_side = 0;
+		return;
+	}
+	if (!cl_clock_new)
+		return;
+
+	if (cl_lag_on)
+	{
+		lag_cur.snapshot = 1;
+		lag_cur.clock_err = cl_clock_err;
+	}
+	side = cl_clock_err > CL_CLOCK_SOFT ? 1 : cl_clock_err < -CL_CLOCK_SOFT ? -1 : 0;
+	if (cl_clock_err > CL_CLOCK_HARD || cl_clock_err < -CL_CLOCK_HARD || (side && side == far_side))
+	{
+		if (cl_showclamp->value)
+			Com_Printf ("clock set %i\n", (int)cl_clock_err);
+		cl.time = cl.frame.servertime - 100;
+		cl_time_frac = 0;
+		cl_clock_err = 0;
+		far_side = 0;
+		if (cl_lag_on)
+			lag_cur.resync = 1;
+	}
+	else
+		far_side = side;
+}
+
 // the frame rate the main loop paces at (sys_win.c); 0 = no limit
 float CL_FrameRateLimit (void)
 {
@@ -2807,12 +2999,17 @@ void CL_Frame (int msec)
 	static int  lasttimecalled;
 	static int	async_ms;		// time since the last command
 	static float	async_credit;	// how far the last command was late (the next one may go that much earlier), so the average rate is cl_maxfps
+	static double	extra_exact;	// as extratime, from the performance counter
+	double			rate_clock;		// the clock before this frame's time (the perf window's check)
+	int				rate_live, rate_pend = 0;
+	extern double	sys_frame_exact_ms;	/* sys_win.c */
 	int			frame_ms;
 
 	if (dedicated->value)
 		return;
 
 	extratime += msec;
+	extra_exact += sys_frame_exact_ms;
 
 	// a running download is served on every pass of the main loop, before any frame limit (rate, cl_maxfps, vsync); the
 	// screen is then drawn at most every CL_DL_RENDER_MS (the progress display)
@@ -2831,7 +3028,14 @@ void CL_Frame (int msec)
 		}
 		else if (cls.state == ca_connected && extratime < (int)(1000.0 / (rate->value * 0.005)))
 			return;
-		if (!Sys_FramePaced)		// with precise pacing the main loop applies cl_maxfps itself
+		if (Sys_FramePaced)
+		{
+			// over 1000 frames a second the millisecond clock has not moved in most passes. Without cl_async every
+			// frame sends a command: wait for the clock (cl_async draws these frames, at their exact time)
+			if (!CL_AsyncActive () && extratime < 1)
+				return;
+		}
+		else		// with precise pacing the main loop applies cl_maxfps itself
 		{
 		if (CL_AsyncActive ())
 		{
@@ -2861,8 +3065,83 @@ void CL_Frame (int msec)
 
 	// decide the simulation time
 	cls.frametime = extratime/1000.0;
+	rate_clock = cl.time + (double)cl_time_frac;
 	cl.time += extratime;
 	cls.realtime = curtime;
+
+	// cl.time counts whole milliseconds, so at 120 frames a second its steps are 8, 8, 9, 8... while the frames are 8.33 ms
+	// apart: everything interpolated by it moved unevenly. cl_time_frac carries the difference to the performance counter's
+	// time (within a millisecond; a slow pull to zero takes up any drift between the two clocks). cl.time itself, the
+	// commands and everything the server and the game see stay whole milliseconds.
+	if (CL_SmoothActive ())
+	{
+		cl_time_frac += (float)(extra_exact - extratime);
+		cl_time_frac -= cl_time_frac * 0.02f;
+		if (cl_time_frac > 1)
+			cl_time_frac = 1;
+		else if (cl_time_frac < -1)
+			cl_time_frac = -1;
+		cl_move_frac += (float)(extra_exact - extratime);
+		cl_move_frac -= cl_move_frac * 0.02f;
+		if (cl_move_frac > 1)
+			cl_move_frac = 1;
+		else if (cl_move_frac < -1)
+			cl_move_frac = -1;
+	}
+	else
+		cl_time_frac = cl_move_frac = 0;
+
+	// the clock follows the snapshots (see cl_clock_err above): a part of the distance measured at the last one is
+	// taken out in this frame
+	if (CL_SmoothActive () && !cl_paused->value)
+	{
+		float	ms = (float)extra_exact, slew, most;
+
+		if (ms > 200)
+			ms = 200;
+		slew = cl_clock_err * ms / CL_CLOCK_TAU;
+		most = CL_CLOCK_RATE * ms;
+		if (slew > most)
+			slew = most;
+		else if (slew < -most)
+			slew = -most;
+		cl_clock_err -= slew;
+		cl_time_frac -= slew;
+		// whole milliseconds go into cl.time (it never runs backwards for this)
+		if (cl_time_frac >= 1)
+		{
+			cl.time++;
+			cl_time_frac -= 1;
+		}
+		else if (cl_time_frac <= -1 && extratime > 0)
+		{
+			cl.time--;
+			cl_time_frac += 1;
+		}
+		cl_clock_smooth = 1;
+		if (cl_lag_on)
+			lag_cur.slew = -slew;
+	}
+	else
+	{
+		cl_clock_smooth = 0;
+		cl_clock_err = 0;
+	}
+	cl_clock_new = 0;
+
+	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
+	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
+	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
+		&& (!timescale->value || timescale->value == 1) && extra_exact <= 200;
+	if (rate_live)
+	{
+		perf_real_ms += extra_exact;
+		perf_clock_ms += cl.time + (double)cl_time_frac - rate_clock;
+		if (!cl.attractloop)
+			perf_cmd_real_ms += extra_exact;
+	}
+	rate_live = rate_live && !cl.attractloop;
+	extra_exact = 0;
 
 	frame_ms = extratime;
 	extratime = 0;
@@ -2880,6 +3159,7 @@ void CL_Frame (int msec)
 
 	// fetch results from server
 	CL_ReadPackets ();
+	CL_ClockSync ();
 
 	// send a new command message to the server
 	if (CL_AsyncActive ())
@@ -2890,6 +3170,7 @@ void CL_Frame (int msec)
 		float			interval = cl_maxfps->value > 0 ? 1000 / cl_maxfps->value : 0;
 		qboolean		send;
 
+		rate_pend = async_ms;
 		async_ms += frame_ms;
 		Sys_SendKeyEvents ();		// key events now, so a shot can go out in this frame
 		IN_Commands ();
@@ -2900,7 +3181,11 @@ void CL_Frame (int msec)
 			CL_NetStats_Idle (frame_ms);
 		}
 		send = async_ms + async_credit >= interval || CL_AsyncFirePressed ();
+		if (async_ms < 1)
+			send = false;		// no millisecond since the last command (over 1000 frames a second): a command covers at least one
 		cl_netstats_early = send && async_ms + async_credit < interval;	// net.shot: an instant shot (cl_netstats.c)
+		if (cl_lag_on)
+			lag_cur.sent = send ? 1 + cl_netstats_early : 0;
 		if (send)
 		{
 			float	ft = cls.frametime;
@@ -2915,12 +3200,31 @@ void CL_Frame (int msec)
 				async_credit = 0;
 			async_ms = 0;
 		}
+		// the perf window's check: the time the commands cover (what was sent, and what the next one has so far)
+		if (rate_live)
+			perf_cmd_ms += (send ? cl.cmd.msec : 0) + async_ms - rate_pend;
+		cl_async_on = 1;
+		cl_pending_msec = CL_SmoothActive () ? async_ms : 0;
+		if (cl_lag_on)
+		{
+			lag_cur.cmd_msec = send ? cl.cmd.msec : 0;
+			lag_cur.pend_ms = async_ms;
+		}
 	}
 	else
 	{
+		cl_async_on = 0;
+		cl_pending_msec = 0;
 		async_ms = 0;
 		async_credit = 0;
 		CL_SendCommand ();
+		if (rate_live)
+			perf_cmd_ms += cl.cmd.msec;
+		if (cl_lag_on)
+		{
+			lag_cur.sent = 1;
+			lag_cur.cmd_msec = cl.cmd.msec;
+		}
 	}
 
 	// predict all unacknowledged movements

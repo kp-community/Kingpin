@@ -1187,6 +1187,12 @@ void V_RenderView( float stereo_separation )
 		}
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
+		{
+			extern float	cl_time_frac;	/* cl_main.c: the exact time of the frame */
+
+			if (cl_time_frac)
+				cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
+		}
 
 		if (!cl_add_entities->value)
 			r_numentities = 0;

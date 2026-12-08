@@ -447,9 +447,17 @@ Sys_SendKeyEvents
 Send Key_Event calls
 ================
 */
+double Sys_MicroSeconds (void);
+
 void Sys_SendKeyEvents (void)
 {
     MSG        msg;
+	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
+	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
+	double		t0 = 0;
+
+	if (timed)
+		t0 = Sys_MicroSeconds ();
 
 	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
 	{
@@ -458,7 +466,10 @@ void Sys_SendKeyEvents (void)
 		sys_msg_time = msg.time;
       	TranslateMessage (&msg);
       	DispatchMessage (&msg);
+		perf_msgs++;
 	}
+	if (timed)
+		perf_pump2_us += Sys_MicroSeconds () - t0;
 
 	// grab frame time 
 	sys_frame_time = timeGetTime();	// FIXME: should this be at start?
@@ -723,8 +734,10 @@ static cvar_t	*cpusleep;			// 1: the frame loop waits asleep, never spinning (lo
 extern cvar_t	*cl_maxfps;
 double			cl_lag_msg_ms, cl_lag_late_ms;	// wip-lag frame trace inputs (cl_main.c)
 int				cl_lag_waited;
+double			cl_lag_loop_us[4];	// wip-lag: this pass of the frame loop, performance counter microseconds: its top, the message pump's start and end, the end of the wait for the frame's time
 extern qboolean	CL_DownloadActive (void);	// cl_parse.c: a download is running (the frame loop is then not paced)
 int				Sys_FramePaced;		// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+double			sys_frame_exact_ms;	// the time of this pass of the frame loop from the performance counter (the engine's own time is whole milliseconds)
 
 /*
 ================
@@ -816,14 +829,17 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
     /* main window message loop */
 	while (1)
 	{
+		double	loop_top = Sys_MicroSeconds ();
+		double	lag_t0 = loop_top;
+
 		// if at a full screen console, don't update unless needed
 		if (Minimized || (dedicated && dedicated->value) )
 		{
 			Sleep (1);
+			lag_t0 = Sys_MicroSeconds ();
 		}
 
 		{
-			double lag_t0 = Sys_MicroSeconds ();
 
 			while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
 			{
@@ -832,8 +848,13 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 				sys_msg_time = msg.time;
 				TranslateMessage (&msg);
    				DispatchMessage (&msg);
+				perf_msgs++;
 			}
-			cl_lag_msg_ms = (Sys_MicroSeconds () - lag_t0) * 0.001;		// wip-lag: message pump time (read by the frame trace)
+			cl_lag_loop_us[0] = loop_top;
+			cl_lag_loop_us[1] = lag_t0;
+			cl_lag_loop_us[2] = Sys_MicroSeconds ();
+			perf_pump_us += cl_lag_loop_us[2] - lag_t0;
+			cl_lag_msg_ms = (cl_lag_loop_us[2] - lag_t0) * 0.001;		// wip-lag: message pump time (read by the frame trace)
 		}
 
 #ifdef KP_TIMEDEMO_UNCAPPED
@@ -906,6 +927,15 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			} while (time < 1);
 		}
 //			Con_Printf ("time:%5.2f - %5.2f = %5.2f\n", newtime, oldtime, time);
+
+		{
+			static double	old_us;
+			double			us = Sys_MicroSeconds ();
+
+			sys_frame_exact_ms = old_us ? (us - old_us) * 0.001 : time;
+			old_us = us;
+			cl_lag_loop_us[3] = us;		// the wait for the frame's time is over
+		}
 
 		//	_controlfp( ~( _EM_ZERODIVIDE /*| _EM_INVALID*/ ), _MCW_EM );
 		_controlfp( _PC_24, _MCW_PC );

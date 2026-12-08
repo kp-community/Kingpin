@@ -1702,12 +1702,10 @@ void Qcommon_Frame (int msec)
 	else
 	{
 		TS_Reset (&ts_clock);
-		if (timescale->value)
-		{
-			msec *= timescale->value;
-			if (msec < 1)
-				msec = 1;
-		}
+		// timescale 0 or 1: the time as it is. Quake II made it at least 1 ms here, when its main loop never passed
+		// less. With precise pacing a frame may see 0 ms pass (over 1000 frames a second, sys_win.c); each of those
+		// counted as 1, and the server, the client's clock and the commands all ran that much too fast (3 times at
+		// 3000 frames a second).
 	}
 
 	if (showtrace->value)

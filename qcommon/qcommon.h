@@ -793,6 +793,13 @@ void		Perf_Init (void);
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
 void		Perf_FrameStart (void);
 void		Perf_FrameParts (double sv, double cl);
+extern double	perf_real_ms, perf_clock_ms;	// cl_main.c, frames of a running game at the real clock: their time by the performance counter, and by the client's clock
+extern double	perf_cmd_real_ms, perf_cmd_ms;	// the same for the frames that send commands, and the time the commands cover
+void		Perf_Present (double ms);		// the screen's buffer swap is over (cl_scrn.c); ms: a performance counter time
+// the message pumps' time (microseconds) and the window messages seen, as running totals since the start (sys_win.c,
+// vid_dll.c); the frame trace and the perf window take their own differences
+extern double	perf_pump_us, perf_pump2_us;	// the main loop's pump; the pumps inside a frame (Sys_SendKeyEvents), timed only while the trace or the perf window runs
+extern unsigned	perf_msgs, perf_msgs_raw, perf_msgs_move, perf_msgs_key;	// dispatched by the pumps; WM_INPUT; WM_MOUSEMOVE; key and character messages
 
 void		Com_PrintfArea (int area, char *fmt, ...);		// Com_Printf in an area (level from the text)
 void		Com_DPrintfArea (int area, char *fmt, ...);		// Com_DPrintf in an area

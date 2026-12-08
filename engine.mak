@@ -20,7 +20,7 @@ LIBS   = winmm.lib wsock32.lib kernel32.lib user32.lib gdi32.lib advapi32.lib ol
 OBJS = \
 	$(OBJ)\cl_anim.obj $(OBJ)\cl_animcore.obj $(OBJ)\cl_casingcore.obj $(OBJ)\cl_casings.obj $(OBJ)\cl_cin.obj \
 	$(OBJ)\cl_dlsched.obj $(OBJ)\cl_ents.obj $(OBJ)\cl_fx.obj $(OBJ)\cl_inflate.obj $(OBJ)\cl_input.obj \
-	$(OBJ)\cl_inv.obj $(OBJ)\cl_main.obj $(OBJ)\cl_master.obj $(OBJ)\cl_netstats.obj $(OBJ)\cl_parse.obj \
+	$(OBJ)\cl_inv.obj $(OBJ)\cl_main.obj $(OBJ)\cl_master.obj $(OBJ)\cl_movecore.obj $(OBJ)\cl_netstats.obj $(OBJ)\cl_parse.obj \
 	$(OBJ)\cl_pred.obj $(OBJ)\cl_scrn.obj $(OBJ)\cl_srvlist.obj $(OBJ)\cl_tent.obj $(OBJ)\cl_view.obj \
 	$(OBJ)\cl_xdl.obj $(OBJ)\console.obj $(OBJ)\keys.obj $(OBJ)\menu.obj $(OBJ)\qmenu.obj \
 	$(OBJ)\snd_codec.obj $(OBJ)\snd_dma.obj $(OBJ)\snd_mem.obj $(OBJ)\snd_mix.obj $(OBJ)\snd_music.obj \

@@ -2388,6 +2388,8 @@ showfps 1 (the community patch's name; was cl_showfps): frames per second over t
 ==============
 */
 extern double Sys_MicroSeconds (void);
+extern double CL_LagMs (void);			/* cl_main.c: the frame trace's clock */
+extern void CL_LagPresent (double t0);	/* cl_main.c */
 extern void DrawString (int x, int y, char *s);
 
 static void SCR_DrawFPS (void)
@@ -2732,5 +2734,11 @@ void SCR_UpdateScreen (void)
 			SCR_DrawLoading ();
 		}
 	}
-	re.EndFrame();
+	{
+		// the buffer swap, timed for the frame trace and the perf window (cl_main.c)
+		double			t0 = CL_LagMs ();
+
+		re.EndFrame();
+		CL_LagPresent (t0);
+	}
 }
