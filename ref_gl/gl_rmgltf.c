@@ -679,11 +679,11 @@ static float Gltf_Dist2 (const float *a, const float *b)
 static void Gltf_OrigPos2 (const rmodel_t *orig, int f, int posevert, float *out)
 {
 	const rm_frame_t	*fr = &orig->frames[f];
-	const dtrivertx_t	*v = &orig->vframes[(size_t)f * orig->num_poseverts + posevert];
+	const size_t		at = (size_t)f * orig->num_poseverts + posevert;
 	int					k;
 
 	for (k = 0; k < 3; k++)
-		out[k] = v->v[k] * fr->scale[k] + fr->translate[k];
+		out[k] = (orig->fpos ? orig->fpos[at * 3 + k] : orig->vframes[at].v[k]) * fr->scale[k] + fr->translate[k];
 }
 
 // squared distance, summed over all frames, between the path of original pose vertex opv and the path of replacement vertex v
@@ -761,11 +761,10 @@ static int Gltf_Nearest (const rmodel_t *rm, const float *p, const int *skip, in
 static void Gltf_OrigPos (const rmodel_t *orig, int posevert, float *out)
 {
 	const rm_frame_t	*f = &orig->frames[0];
-	const dtrivertx_t	*v = &orig->vframes[posevert];
 	int					k;
 
 	for (k = 0; k < 3; k++)
-		out[k] = v->v[k] * f->scale[k] + f->translate[k];
+		out[k] = (orig->fpos ? orig->fpos[(size_t)posevert * 3 + k] : orig->vframes[posevert].v[k]) * f->scale[k] + f->translate[k];
 }
 
 // the mesh nodes the model draws, for Gltf_BelongsTo

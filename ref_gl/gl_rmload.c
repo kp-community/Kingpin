@@ -453,6 +453,21 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		memcpy (rm->vframes + (size_t)i * num_xyz, f + 40, (size_t)num_xyz * 4);
 	}
 
+	// sub-unit positions (gl_rmhd.c): the fractions of an HD file, or the de-wobble of a standard one
+	if (framesize == 40 + 7 * num_xyz)
+	{
+		rm->fpos = (float *)RM_Alloc (arena, (size_t)num_frames * num_xyz * 3 * sizeof(float));
+		RM_HdFrames (file, len, ofs_frames, framesize, num_frames, num_xyz, rm->vframes, rm->fpos);
+		rm->subunit = RM_SUBUNIT_HD;
+	}
+	else if (framesize == 40 + 4 * num_xyz && RM_DewobbleWanted (num_frames))
+	{
+		rm->fpos = (float *)RM_Alloc (arena, (size_t)num_frames * num_xyz * 3 * sizeof(float));
+		RM_Dewobble (rm->frames, rm->vframes, rm->fpos, num_frames, num_xyz);
+		RM_SeamNormals (name, rm->vframes, num_frames, num_xyz);
+		rm->subunit = RM_SUBUNIT_DEWOBBLE;
+	}
+
 	// MDX per-vertex mask, per-object boxes, sfx definitions
 	if (mdx)
 	{

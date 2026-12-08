@@ -1255,6 +1255,7 @@ void R_RenderFrame (refdef_t *refdef)
 extern cvar_t	*gl_pow2;		// gl_image.c
 extern cvar_t	*r_gltf;		// gl_rmgltf.c
 extern cvar_t	*r_md3;			// gl_rmmd3.c
+extern cvar_t	*r_dewobble;	// gl_rmhd.c
 extern cvar_t	*r_hires;		// gl_image.c
 extern cvar_t	*r_pbr;			// gl_model.c
 cvar_t	*r_worldshader;		// 1: the world lighting shader (gl_rworld.c)
@@ -1355,7 +1356,8 @@ static const struct
 	{ &gl_specular,					"gl_specular",				"1",		0 },
 	{ &gl_test_specular,			"gl_test_specular",			"0",		0 },
 	{ &r_sfx_pause,					"r_sfx_pause",				"0",		0 },
-	{ &r_gltf,						"r_gltf",					"1",		0 },				// replacement .glb models, when a model is loaded
+	{ &r_gltf,						"r_gltf",					"1",		0 },
+	{ &r_dewobble,					"r_dewobble",				"1",		CVAR_ARCHIVE },	// smooth MD2 / MDX positions in time, when a model is loaded (gl_rmhd.c)				// replacement .glb models, when a model is loaded
 	{ &r_md3,						"r_md3",					"1",		0 },				// replacement .md3 models, when a model is loaded
 	{ &r_pbr,						"r_pbr",					"1",		CVAR_ARCHIVE },
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded

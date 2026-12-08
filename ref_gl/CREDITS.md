@@ -14,6 +14,8 @@ Copyright (C) 2026 The kp-refgl contributors.
 
 - **The Kingpin community patch**, for the `hires/` folder convention for high-resolution textures and models, which
   this renderer follows.
+- **hypov8**, for the HD MD2 / MDX frame format and the player model de-wobble (seam normals and time smoothing, with
+  sequence smoothing by **MH**), which `gl_rmhd.c` follows.
 
 ## Third-party code
 
