@@ -28,7 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log. VERSION and the version cvar stay 1.21: servers and server browsers read them (protocol).
-#define	KP_RELEASE	"1.22.0-rc.1"
+#define	KP_RELEASE	"1.22.0-rc.2"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 

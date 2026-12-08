@@ -49,7 +49,7 @@ Prerequisites (Windows):
 
 Run `build.cmd`; the result is `build\kingpin.exe` and its symbols, `build\kingpin.pdb`. `build.cmd clean` deletes the
 `build` folder. The exe's version resource and start-up log carry the release and the commit it was built from
-(`1.22.0-rc.1+<commit>`, with a trailing `+` for uncommitted changes). `build.cmd` runs
+(`1.22.0-rc.2+<commit>`, with a trailing `+` for uncommitted changes). `build.cmd` runs
 `nmake` on `engine.mak` through `tools\vc14env.cmd`, which puts the x86 compiler and the SDK on the path. Every object is
 rebuilt when a header changes. The engine is compiled with `/arch:SSE2`.
 
