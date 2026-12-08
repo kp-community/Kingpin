@@ -161,26 +161,41 @@ static BOOL IN_RawRegisterDevice (RAWINPUTDEVICE *rid)
 	typedef BOOL (WINAPI *rawreg_t) (PCRAWINPUTDEVICE devices, UINT num, UINT cbsize);
 	static rawreg_t	direct;
 	static qboolean	direct_tried;
+	const char		*route = "failed";
+	DWORD			err = 0, err_user32;
+	BOOL			ok;
 
-	if (RegisterRawInputDevices (rid, 1, sizeof (*rid)))
-		return TRUE;
-
-	if (!direct_tried)
+	ok = RegisterRawInputDevices (rid, 1, sizeof (*rid));
+	err_user32 = ok ? 0 : GetLastError ();
+	if (ok)
+		route = "user32";
+	else
 	{
-		HMODULE	m;
+		if (!direct_tried)
+		{
+			HMODULE	m;
 
-		direct_tried = true;
-		m = GetModuleHandle ("win32u.dll");
-		if (m)
-			direct = (rawreg_t)GetProcAddress (m, "NtUserRegisterRawInputDevices");
+			direct_tried = true;
+			m = GetModuleHandle ("win32u.dll");
+			if (m)
+				direct = (rawreg_t)GetProcAddress (m, "NtUserRegisterRawInputDevices");
+		}
+		if (direct)
+		{
+			SetLastError (0);
+			ok = direct (rid, 1, sizeof (*rid));
+			if (ok)
+				route = "win32u";
+			else
+				err = GetLastError ();
+		}
 	}
-	if (direct)
-	{
-		SetLastError (0);
-		if (direct (rid, 1, sizeof (*rid)))
-			return TRUE;
-	}
-	return FALSE;
+
+	// one event per registration, with everything about it (the compatibility fix shows as user32's error 87 and route win32u)
+	KPLOG (LA_INPUT, LL_DEBUG, "input.raw.register", "usage_page=%u usage=%u flags=0x%x remove=%d target=0x%p ok=%d route=%s "
+		"user32_err=%u win32u_err=%u", (unsigned)rid->usUsagePage, (unsigned)rid->usUsage, (unsigned)rid->dwFlags,
+		(rid->dwFlags & RIDEV_REMOVE) != 0, (void *)rid->hwndTarget, ok != 0, route, (unsigned)err_user32, (unsigned)err);
+	return ok;
 }
 
 /*

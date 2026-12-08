@@ -473,6 +473,16 @@ static void HeaderEvent (const char *event, const char *fmt, ...)
 	va_end (args);
 }
 
+// a header event from elsewhere in the engine (a fact about the run that must reach the log file whatever the levels)
+void KPLog_Header (const char *event, const char *fmt, ...)
+{
+	va_list	args;
+
+	va_start (args, fmt);
+	EventFlagsV (LA_CORE, LL_DEBUG, LF_HEADER, event, fmt, args);
+	va_end (args);
+}
+
 void KPLog_Event (int area, int level, const char *event, const char *fmt, ...)
 {
 	va_list	args;
@@ -616,6 +626,30 @@ static void Sha256File (const char *path, char *hex)
 	CloseHandle (f);
 }
 
+// Windows' compatibility fixes are DLLs it loads into a process it has an entry for (chosen by executable name and the
+// files beside it); which of them are loaded, comma separated, or "-"
+const char *KPLog_ShimDlls (void)
+{
+	static const char	*dlls[] = { "AcGenral", "AcSpecfc", "AcLayers", "AcXtrnal", "AcWinRT" };
+	static char			list[80];
+	char				name[32];
+	int					i;
+
+	list[0] = 0;
+	for (i = 0; i < (int)(sizeof(dlls) / sizeof(dlls[0])); i++)
+	{
+		sprintf (name, "%s.dll", dlls[i]);
+		if (!GetModuleHandleA (name))
+			continue;
+		if (list[0])
+			strcat (list, ",");
+		strcat (list, dlls[i]);
+	}
+	if (!list[0])
+		strcpy (list, "-");
+	return list;
+}
+
 void KPLog_Module (const char *what, void *module)
 {
 	char	path[MAX_PATH], hex[80];
@@ -667,6 +701,23 @@ static void SystemFacts (void)
 	GlobalMemoryStatusEx (&ms);
 	HeaderEvent ("system", "os=%u.%u.%u cpu=%s threads=%u ram_mb=%u", (unsigned)ov.dwMajorVersion, (unsigned)ov.dwMinorVersion,
 		(unsigned)ov.dwBuildNumber, KPLog_Q (brand), (unsigned)si.dwNumberOfProcessors, (unsigned)(ms.ullTotalPhys >> 20));
+
+	// Windows' compatibility fixes, which it applies by executable name (and files beside it): the original game's entry
+	// blocks Alt+Tab and changes raw input and OpenGL, so a log should say whether they are in this process
+	{
+		char	exe[MAX_PATH], layer[256], *base;
+		DWORD	n;
+
+		exe[0] = 0;
+		GetModuleFileNameA (NULL, exe, sizeof(exe));
+		exe[sizeof(exe) - 1] = 0;
+		base = strrchr (exe, '\\');
+		base = base ? base + 1 : exe;
+		n = GetEnvironmentVariableA ("__COMPAT_LAYER", layer, sizeof(layer));
+		if (!n || n >= sizeof(layer))
+			strcpy (layer, "-");
+		HeaderEvent ("compat", "exe=%s shim_dlls=%s compat_layer=%s", KPLog_Q (base), KPLog_ShimDlls (), KPLog_Q (layer));
+	}
 	KPLog_Module ("kingpin.exe", NULL);
 }
 

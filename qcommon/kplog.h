@@ -92,6 +92,8 @@ void		KPLog_EventV (int area, int level, const char *event, const char *fmt, cha
 const char	*KPLog_Q (const char *s);				// s quoted for logfmt (8 rotating buffers)
 
 void		KPLog_Module (const char *what, void *module);	// logs a loaded module's path and SHA-256 (NULL module: the exe)
+void		KPLog_Header (const char *event, const char *fmt, ...);	// always in the log file, debug on the console
+const char	*KPLog_ShimDlls (void);					// Windows compatibility fix DLLs in this process ("AcGenral,AcSpecfc" or "-")
 int			KPLog_FrameCount (void);
 unsigned	KPLog_Count (int level);				// records of that level made so far (an event's warnings=N: the difference)
 double		KPLog_Time (void);						// seconds since KPLog_Init

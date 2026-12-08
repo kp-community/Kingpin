@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <direct.h>
 #include <io.h>
 #include <conio.h>
+#include <tlhelp32.h>
 #include "../win32/conproc.h"
 
 #define MINIMUM_WIN_MEMORY	0x0a00000
@@ -274,12 +275,75 @@ int __cdecl Sys_CheckCDFile(LPCSTR lpRootPathName)
 
 /*
 ================
+Sys_StopCompatThreads
+
+Windows has a compatibility entry for the original game, chosen by the executable's name and the files beside it. One of
+its fixes runs a thread inside AcGenral.dll that keeps Alt+Tab from the game, so Alt+Tab in fullscreen did nothing. As
+the community patch does, the threads of this process that started in AcGenral.dll are ended. Called at startup and
+again when the game window exists (the fix may start its thread late); each call is logged as a header event.
+================
+*/
+void Sys_StopCompatThreads (const char *when)
+{
+	typedef LONG (WINAPI *ntqit_t) (HANDLE thread, int infoclass, void *info, ULONG size, ULONG *retsize);
+	HMODULE			acgenral = GetModuleHandleA ("AcGenral.dll");
+	ntqit_t			ntqit;
+	HANDLE			snap;
+	THREADENTRY32	te;
+	DWORD			pid = GetCurrentProcessId ();
+	int				threads = 0, found = 0, stopped = 0;
+
+	if (!acgenral)
+		return;		// no compatibility fixes in this process: nothing to do, nothing to log
+	ntqit = (ntqit_t)GetProcAddress (GetModuleHandleA ("ntdll.dll"), "NtQueryInformationThread");
+	snap = CreateToolhelp32Snapshot (TH32CS_SNAPTHREAD, 0);
+	if (ntqit && snap != INVALID_HANDLE_VALUE)
+	{
+		te.dwSize = sizeof(te);
+		if (Thread32First (snap, &te))
+		{
+			do
+			{
+				HANDLE		h;
+				void		*start = NULL;
+				HMODULE		owner = NULL;
+
+				if (te.th32OwnerProcessID != pid || te.th32ThreadID == GetCurrentThreadId ())
+					continue;
+				threads++;
+				h = OpenThread (THREAD_QUERY_INFORMATION | THREAD_TERMINATE, FALSE, te.th32ThreadID);
+				if (!h)
+					continue;
+				// 9: ThreadQuerySetWin32StartAddress, the address the thread was started at
+				if (ntqit (h, 9, &start, sizeof(start), NULL) >= 0 && start
+					&& GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+						(LPCSTR)start, &owner) && owner == acgenral)
+				{
+					found++;
+					if (TerminateThread (h, 0))
+						stopped++;
+				}
+				CloseHandle (h);
+			} while (Thread32Next (snap, &te));
+		}
+	}
+	if (snap != INVALID_HANDLE_VALUE)
+		CloseHandle (snap);
+
+	KPLog_Header ("compat.threads", "when=%s threads=%d found=%d stopped=%d shim_dlls=%s", when, threads, found, stopped,
+		KPLog_ShimDlls ());
+}
+
+/*
+================
 Sys_Init
 ================
 */
 void Sys_Init (void)
 {
 	OSVERSIONINFO	vinfo;
+
+	Sys_StopCompatThreads ("startup");
 
 #if 0
 	// allocate a named semaphore on the client so the

@@ -865,6 +865,7 @@ NON-PORTABLE SYSTEM SERVICES
 */
 
 void	Sys_Init (void);
+void	Sys_StopCompatThreads (const char *when);	// ends Windows' Alt+Tab-blocking compatibility thread (win32)
 
 void	Sys_AppActivate (void);
 

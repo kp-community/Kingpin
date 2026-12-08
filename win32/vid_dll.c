@@ -77,20 +77,251 @@ extern qboolean s_win95;
 */
 static HHOOK	s_kbhook;
 
+/*
+** Focus observation. Wide events: one "input.alttab" per Alt+Tab / Alt+Esc press, written once its outcome is known
+** (switched: the focus left the game; blocked by win_allowalttab 0; lost: passed on, Alt released, and the game still
+** has the focus ALTTAB_WAIT_MS later), and one "win.focus" per activation change; vid_winstate writes the whole window
+** state ("win.state"). The keyboard hook only records: Windows removes a low-level hook that takes too long, so the
+** events are written from the window procedure and the frame. A lost press also prints one plain warning per session.
+*/
+#define ALTTAB_WAIT_MS	500		// after Alt is released: the time Windows gets to move the focus
+
+static unsigned	s_hook_calls;			// keyboard hook calls (it stops counting when Windows has removed the hook)
+static unsigned	s_hook_swallowed;		// key presses the hook kept from Windows
+static DWORD	s_hook_last;			// tick of the last hook call (0: none yet)
+static DWORD	s_hook_err;				// SetWindowsHookEx's error when it failed
+static qboolean	s_switchkey_down[2];	// Tab, Esc held with Alt (a held key repeats; one press is one event)
+static unsigned	s_alttab_seq;			// numbers the presses; win.focus names the one that caused it
+static struct
+{
+	qboolean	pending;		// pressed, outcome not known yet
+	unsigned	seq;
+	DWORD		t;				// tick of the first press (the hook's own key time)
+	DWORD		alt_up;			// tick Alt was released (0: still held)
+	int			presses;		// Tab / Esc presses while Alt was held (cycling through the switcher)
+	const char	*key;			// "tab" | "esc"
+	qboolean	swallowed;
+} s_alttab;
+static DWORD	s_focus_t;				// tick of the last activation change
+static qboolean	s_alttab_warned;		// the plain warning for a lost press was printed
+
+extern void	CL_LagEvent (const char *kind, const char *name, double ms);	/* cl_main.c: a mark in the frame trace */
+
+// a window's class name and process, for the logs
+static const char *WIN_ClassOf( HWND w, DWORD *pid )
+{
+	static char	name[2][64];
+	static int	which;
+	char		*s = name[which++ & 1];
+
+	*pid = 0;
+	s[0] = 0;
+	if ( w )
+	{
+		GetClassNameA( w, s, sizeof( name[0] ) );
+		GetWindowThreadProcessId( w, pid );
+	}
+	if ( !s[0] )
+		strcpy( s, "-" );
+	return s;
+}
+
+// the game window's state as logfmt fields, shared by the focus events
+static void WIN_StateFields( char *buf, int size )
+{
+	RECT		r = { 0, 0, 0, 0 };
+	MONITORINFO	mi;
+	LONG		style = 0, exstyle = 0;
+	qboolean	covers = false;
+
+	memset( &mi, 0, sizeof( mi ) );
+	mi.cbSize = sizeof( mi );
+	if ( cl_hwnd )
+	{
+		style = GetWindowLong( cl_hwnd, GWL_STYLE );
+		exstyle = GetWindowLong( cl_hwnd, GWL_EXSTYLE );
+		GetWindowRect( cl_hwnd, &r );
+		if ( GetMonitorInfo( MonitorFromWindow( cl_hwnd, MONITOR_DEFAULTTONEAREST ), &mi ) )
+			covers = EqualRect( &r, &mi.rcMonitor );
+	}
+	Com_sprintf( buf, size, "fullscreen=%d nativefs=%d topmost=%d iconic=%d visible=%d covers_monitor=%d style=0x%08x "
+		"exstyle=0x%08x window_xywh=%d,%d,%d,%d monitor_xywh=%d,%d,%d,%d allowalttab=%d alttab_disabled=%d hook=%d "
+		"hook_err=%u hook_calls=%u hook_idle_ms=%d hook_swallowed=%u active_app=%d minimized=%d shim_dlls=%s",
+		vid_fullscreen ? (int)vid_fullscreen->value : -1, vid_nativefs ? (int)vid_nativefs->value : -1,
+		( exstyle & WS_EX_TOPMOST ) != 0, cl_hwnd ? IsIconic( cl_hwnd ) != 0 : 0, cl_hwnd ? IsWindowVisible( cl_hwnd ) != 0 : 0,
+		covers, (unsigned)style, (unsigned)exstyle, (int)r.left, (int)r.top, (int)( r.right - r.left ), (int)( r.bottom - r.top ),
+		(int)mi.rcMonitor.left, (int)mi.rcMonitor.top, (int)( mi.rcMonitor.right - mi.rcMonitor.left ),
+		(int)( mi.rcMonitor.bottom - mi.rcMonitor.top ), win_allowalttab ? (int)win_allowalttab->value : -1, s_alttab_disabled,
+		s_kbhook != NULL, (unsigned)s_hook_err, s_hook_calls, s_hook_last ? (int)( GetTickCount() - s_hook_last ) : -1,
+		s_hook_swallowed, ActiveApp, Minimized, KPLog_ShimDlls() );
+}
+
+// the outcome of the pending Alt+Tab / Alt+Esc press: one event with everything about it
+static void WIN_AltTabDone( const char *outcome )
+{
+	char		state[768];
+	DWORD		pid;
+	HWND		fg = GetForegroundWindow();
+	int			ms = (int)( GetTickCount() - s_alttab.t );
+	char		mark[32];
+
+	s_alttab.pending = false;
+	if ( KPLOG_ON( LA_INPUT, LL_DEBUG ) )
+	{
+		const char	*fgclass = WIN_ClassOf( fg, &pid );
+
+		WIN_StateFields( state, sizeof( state ) );
+		KPLOG( LA_INPUT, LL_DEBUG, "input.alttab", "alttab_seq=%u key=%s decision=%s outcome=%s presses=%d held_ms=%d ms=%d "
+			"fg_self=%d fg_class=%s fg_pid=%u %s", s_alttab.seq, s_alttab.key, s_alttab.swallowed ? "swallow" : "pass", outcome,
+			s_alttab.presses, s_alttab.alt_up ? (int)( s_alttab.alt_up - s_alttab.t ) : -1, ms, fg && fg == cl_hwnd,
+			KPLog_Q( fgclass ), (unsigned)pid, state );
+	}
+	Com_sprintf( mark, sizeof( mark ), "alttab_%s", outcome );
+	CL_LagEvent( "key", mark, ms );
+
+	// the player sees one plain sentence, once (the event above holds the details)
+	if ( !strcmp( outcome, "lost" ) && !s_alttab_warned )
+	{
+		s_alttab_warned = true;
+		if ( strcmp( KPLog_ShimDlls(), "-" ) )
+			Com_Printf( "WARNING: Alt+Tab did not leave the game. Windows applies its compatibility fixes for the original "
+				"game to this executable (%s), and they block Alt+Tab.\n", KPLog_ShimDlls() );
+		else
+			Com_Printf( "WARNING: Alt+Tab did not leave the game (vid_winstate shows the window's state).\n" );
+	}
+}
+
+// once per frame: a press blocked on purpose is reported at once; one passed on is judged once Alt is up (Windows
+// switches on the release) and the focus has had ALTTAB_WAIT_MS to move
+static void WIN_AltTabFrame( void )
+{
+	DWORD	now;
+
+	if ( !s_alttab.pending )
+		return;
+	if ( s_alttab.swallowed )
+	{
+		WIN_AltTabDone( "blocked" );
+		return;
+	}
+	now = GetTickCount();
+	if ( !s_alttab.alt_up && !( GetAsyncKeyState( VK_MENU ) & 0x8000 ) && now - s_alttab.t >= ALTTAB_WAIT_MS )
+		s_alttab.alt_up = now;		// the release was not seen by the hook (another window had the keyboard)
+	if ( s_alttab.alt_up && now - s_alttab.alt_up >= ALTTAB_WAIT_MS )
+		WIN_AltTabDone( GetForegroundWindow() == cl_hwnd ? "lost" : "switched" );
+}
+
+// a window activation change (WM_ACTIVATE, after AppActivate): one event; it also settles a pending Alt+Tab
+static void WIN_FocusEvent( int change, HWND other, DWORD now )
+{
+	DWORD		opid = 0;
+	qboolean	by_alttab;
+
+	if ( other )
+		GetWindowThreadProcessId( other, &opid );
+	by_alttab = s_alttab.pending && !s_alttab.swallowed && opid != GetCurrentProcessId();
+
+	if ( KPLOG_ON( LA_VIDEO, LL_DEBUG ) )
+	{
+		char		fields[768];
+		DWORD		fpid;
+		const char	*oclass = WIN_ClassOf( other, &opid );
+		const char	*fclass = WIN_ClassOf( GetForegroundWindow(), &fpid );
+
+		WIN_StateFields( fields, sizeof( fields ) );
+		KPLOG( LA_VIDEO, LL_DEBUG, "win.focus", "change=%s cause=%s alttab_seq=%u since_ms=%d other_class=%s other_pid=%u "
+			"fg_class=%s fg_pid=%u %s", change == WA_INACTIVE ? "inactive" : change == WA_CLICKACTIVE ? "click" : "active",
+			by_alttab ? "alttab" : "other", by_alttab ? s_alttab.seq : 0u, s_focus_t ? (int)( now - s_focus_t ) : -1,
+			KPLog_Q( oclass ), (unsigned)opid, KPLog_Q( fclass ), (unsigned)fpid, fields );
+	}
+	s_focus_t = now;
+	s_switchkey_down[0] = s_switchkey_down[1] = false;		// a release that went to another window
+	CL_LagEvent( "focus", change == WA_INACTIVE ? "deactivate" : "activate", 0 );
+
+	if ( change == WA_INACTIVE && by_alttab )
+		WIN_AltTabDone( "switched" );
+}
+
+/*
+** vid_winstate: the game window's state and the focus, on the console and in the log (bind it to a key when the
+** keyboard seems not to reach Windows)
+*/
+static void VID_WinState( int level )
+{
+	char		fields[768];
+	DWORD		pid;
+	HWND		fg = GetForegroundWindow();
+	const char	*fclass = WIN_ClassOf( fg, &pid );
+
+	WIN_StateFields( fields, sizeof( fields ) );
+	KPLOG( LA_VIDEO, level, "win.state", "fg_self=%d fg_class=%s fg_pid=%u focus_self=%d active_self=%d capture_self=%d "
+		"key_msgs=%u %s", fg && fg == cl_hwnd, KPLog_Q( fclass ), (unsigned)pid, cl_hwnd && GetFocus() == cl_hwnd,
+		cl_hwnd && GetActiveWindow() == cl_hwnd, cl_hwnd && GetCapture() == cl_hwnd, perf_msgs_key, fields );
+}
+
+static void VID_WinState_f( void )
+{
+	VID_WinState( LL_INFO );
+}
+
 static LRESULT CALLBACK WIN_KeyboardHook( int code, WPARAM wParam, LPARAM lParam )
 {
-	if ( code == HC_ACTION && cl_hwnd && GetForegroundWindow() == cl_hwnd
-		&& ( wParam == WM_KEYDOWN || wParam == WM_KEYUP || wParam == WM_SYSKEYDOWN || wParam == WM_SYSKEYUP ) )
+	if ( code == HC_ACTION )
 	{
 		KBDLLHOOKSTRUCT	*k = (KBDLLHOOKSTRUCT *)lParam;
+		qboolean		down = ( wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN );
+		int				sw = k->vkCode == VK_TAB ? 0 : k->vkCode == VK_ESCAPE ? 1 : -1;
 
-		if ( k->vkCode == VK_LWIN || k->vkCode == VK_RWIN )
+		// wherever the focus is (the releases may go to the window switched to): counters, key releases, Alt up
+		s_hook_calls++;
+		s_hook_last = k->time ? k->time : 1;
+		if ( sw >= 0 && !down )
+			s_switchkey_down[sw] = false;
+		if ( !down && s_alttab.pending && !s_alttab.alt_up
+			&& ( k->vkCode == VK_LMENU || k->vkCode == VK_RMENU || k->vkCode == VK_MENU ) )
+			s_alttab.alt_up = k->time ? k->time : 1;
+
+		if ( cl_hwnd && GetForegroundWindow() == cl_hwnd
+			&& ( wParam == WM_KEYDOWN || wParam == WM_KEYUP || wParam == WM_SYSKEYDOWN || wParam == WM_SYSKEYUP ) )
 		{
-			if ( ( vid_fullscreen && vid_fullscreen->value ) || ( cls.state == ca_active && cls.key_dest == key_game ) )
-				return 1;
+			if ( k->vkCode == VK_LWIN || k->vkCode == VK_RWIN )
+			{
+				if ( ( vid_fullscreen && vid_fullscreen->value ) || ( cls.state == ca_active && cls.key_dest == key_game ) )
+				{
+					if ( down )
+						s_hook_swallowed++;
+					return 1;
+				}
+			}
+			else if ( ( k->flags & LLKHF_ALTDOWN ) && ( sw >= 0 || k->vkCode == VK_RETURN ) )
+			{
+				qboolean	swallow = s_alttab_disabled && k->vkCode != VK_ESCAPE;
+
+				// record only (no logging in the hook); the outcome is written by WIN_FocusEvent / WIN_AltTabFrame
+				if ( sw >= 0 && down && !s_switchkey_down[sw] )
+				{
+					s_switchkey_down[sw] = true;
+					if ( s_alttab.pending )
+						s_alttab.presses++;
+					else
+					{
+						s_alttab.pending = true;
+						s_alttab.seq = ++s_alttab_seq;
+						s_alttab.t = k->time;
+						s_alttab.alt_up = 0;
+						s_alttab.presses = 1;
+						s_alttab.key = sw ? "esc" : "tab";
+						s_alttab.swallowed = swallow;
+					}
+				}
+				if ( swallow )
+				{
+					if ( down )
+						s_hook_swallowed++;
+					return 1;
+				}
+			}
 		}
-		else if ( ( k->vkCode == VK_TAB || k->vkCode == VK_RETURN ) && ( k->flags & LLKHF_ALTDOWN ) && s_alttab_disabled )
-			return 1;
 	}
 	return CallNextHookEx( s_kbhook, code, wParam, lParam );
 }
@@ -98,7 +329,10 @@ static LRESULT CALLBACK WIN_KeyboardHook( int code, WPARAM wParam, LPARAM lParam
 static void WIN_InstallKeyboardHook( void )
 {
 	if ( !s_kbhook )
+	{
 		s_kbhook = SetWindowsHookEx( WH_KEYBOARD_LL, WIN_KeyboardHook, GetModuleHandle( NULL ), 0 );
+		s_hook_err = s_kbhook ? 0 : GetLastError();		// in win.state (hook_err)
+	}
 }
 
 static void WIN_RemoveKeyboardHook( void )
@@ -299,8 +533,7 @@ int MapKey (int key)
 
 void AppActivate(BOOL fActive, BOOL minimize)
 {
-	Minimized = minimize;
-	Com_DPrintf ("AppActivate: active %d minimize %d\n", fActive, minimize);
+	Minimized = minimize;		// (the change itself is logged by WIN_FocusEvent, "win.focus")
 
 	Key_ClearStates();
 
@@ -431,7 +664,8 @@ LONG WINAPI MainWndProc (
 
 	case WM_ACTIVATE:
 		{
-			int	fActive, fMinimized;
+			int		fActive, fMinimized;
+			DWORD	now = GetTickCount();
 
 			// KJB: Watch this for problems in fullscreen modes with Alt-tabbing.
 			fActive = LOWORD(wParam);
@@ -441,6 +675,8 @@ LONG WINAPI MainWndProc (
 
 			if ( reflib_active )
 				re.AppActivate( !( fActive == WA_INACTIVE ) );
+
+			WIN_FocusEvent( fActive, (HWND)lParam, now );	// after: the event shows the state the change led to
 		}
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 
@@ -896,6 +1132,18 @@ qboolean VID_LoadRefresh( char *name )
 			KPLOG (LA_VIDEO, LL_INFO, "video.init", "ref=%s ms=%d %s", KPLog_Q (name), (int)((KPLog_Time () - vid_t0) * 1000.0 + 0.5), fields);
 		}
 	}
+	// the compatibility fix may start its Alt+Tab thread once there is a window (once is enough: it is not restarted)
+	{
+		static qboolean	window_checked;
+
+		if (!window_checked)
+		{
+			window_checked = true;
+			Sys_StopCompatThreads ("window");
+		}
+	}
+	if (KPLOG_ON (LA_VIDEO, LL_DEBUG))
+		VID_WinState (LL_DEBUG);		// the new window: styles, fullscreen, the monitor it covers
 
 	return true;
 }
@@ -916,6 +1164,8 @@ void VID_CheckChanges (void)
 	qboolean tried3dfx = false;
 	qboolean triedogl = false;
 	qboolean gamma_auto = false;	/* vid_gamma had no value: its default follows the driver being tried */
+
+	WIN_AltTabFrame();
 
 	if ( win_allowalttab->modified )
 	{
@@ -1038,6 +1288,7 @@ void VID_Init (void)
 	/* Add some console commands that we want to handle */
 	Cmd_AddCommand ("vid_restart", VID_Restart_f);
 	Cmd_AddCommand ("vid_front", VID_Front_f);
+	Cmd_AddCommand ("vid_winstate", VID_WinState_f);
 	Cmd_AddCommand ("minimize", VID_Minimize_f);	/* as the community patch */
 	WIN_InstallKeyboardHook ();
 
