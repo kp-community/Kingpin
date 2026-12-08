@@ -5299,7 +5299,7 @@ int RM_GltfCompare (const rmodel_t *o, const rmodel_t *g, rm_gltfcmp_t *c)
 					pos_bad = 1;
 			}
 			c->norm_n++;
-			if (o->vframes[(size_t)f * o->num_poseverts + pv].lightnormalindex == g->vframes[(size_t)f * g->num_poseverts + i].lightnormalindex)
+			if (RM_FileNormal (o, f, pv) == g->vframes[(size_t)f * g->num_poseverts + i].lightnormalindex)
 				c->norm_same++;
 			if (f == 0)
 			{

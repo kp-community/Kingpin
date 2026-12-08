@@ -34,8 +34,9 @@ See the GNU General Public License for more details.
  * filter that keeps real movement and a clamp to the byte's step instead of counting the frames above and below (which
  * moves vertices further from their true positions than the bytes are), keeps non-looping sequences from blending their
  * last frame into their first, groups seam vertices only when they coincide in every frame (not only the first), applies
- * the pair rules in every frame and to seams of three or more vertices, and picks the nearest table normal rather than
- * the first one within about 14 degrees.
+ * the pair rules in every frame and when choosing the pair of a seam of three or more vertices (one pair per seam, as the
+ * original: the others keep their normals), and picks the nearest table normal rather than the first one within about
+ * 14 degrees.
  */
 #define R_LOG_AREA	LA_MODEL
 #include "gl_local.h"
@@ -69,7 +70,9 @@ void RM_HdFrames (const byte *file, int len, int ofs_frames, int framesize, int 
 				__int64	at = hd + v * 3 + k;
 				int		frac = (at >= 0 && at < len) ? (signed char)file[at] : 0;		// beyond the file: no fraction
 
-				o[v * 3 + k] = fv[v].v[k] + frac / 256.0f;
+				float	p = fv[v].v[k] + frac / 256.0f;
+
+				o[v * 3 + k] = p < 0 ? 0 : (p > 255 ? 255 : p);		// inside the frame's box, which the cull uses
 			}
 	}
 }
@@ -82,10 +85,19 @@ float RM_FileVert (const rmodel_t *rm, int f, int pv, int axis)
 	return rm->fpos && !rm->dewobbled ? rm->fpos[at * 3 + axis] : rm->vframes[at].v[axis];
 }
 
+int RM_FileNormal (const rmodel_t *rm, int f, int pv)
+{
+	const size_t	at = (size_t)f * rm->num_poseverts + pv;
+
+	return rm->file_normals ? rm->file_normals[at] : rm->vframes[at].lightnormalindex;
+}
+
 //=============================================================================
 // de-wobble: positions
 
-// frame names of one sequence share the name up to the trailing digits ("run01", "run02"; "1pstl_rdy_01")
+// frame names of one sequence share the name up to the trailing digits ("run01", "run02"; "1pstl_rdy_01"). Names that do not
+// tell the animations apart ("frame000".."frame197", digits only) make one sequence of several: the smoothing then runs across
+// their boundaries, still within half a step of each byte
 static int DW_BaseLen (const char *name)
 {
 	int		n = 0;

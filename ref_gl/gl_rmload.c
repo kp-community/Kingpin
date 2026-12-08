@@ -461,10 +461,20 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	}
 	else if (framesize == 40 + 4 * num_xyz && RM_DewobbleWanted (num_frames))
 	{
-		rm->fpos = (float *)RM_Alloc (arena, (size_t)num_frames * num_xyz * 3 * sizeof(float));
-		RM_Dewobble (rm->frames, rm->vframes, rm->fpos, num_frames, num_xyz);
-		RM_SeamNormals (name, rm->vframes, num_frames, num_xyz);
-		rm->dewobbled = 1;
+		size_t	pos_bytes = (size_t)num_frames * num_xyz * 3 * sizeof(float), nrm_bytes = (size_t)num_frames * num_xyz;
+
+		if (arena->file_only)
+			arena->total += ((pos_bytes + 31) & ~(size_t)31) + ((nrm_bytes + 31) & ~(size_t)31);		// what the real load allocates below
+		else
+		{
+			rm->fpos = (float *)RM_Alloc (arena, pos_bytes);
+			rm->file_normals = (byte *)RM_Alloc (arena, nrm_bytes);
+			for (i = 0; i < num_frames * num_xyz; i++)
+				rm->file_normals[i] = rm->vframes[i].lightnormalindex;
+			RM_Dewobble (rm->frames, rm->vframes, rm->fpos, num_frames, num_xyz);
+			RM_SeamNormals (name, rm->vframes, num_frames, num_xyz);
+			rm->dewobbled = 1;
+		}
 	}
 
 	// MDX per-vertex mask, per-object boxes, sfx definitions

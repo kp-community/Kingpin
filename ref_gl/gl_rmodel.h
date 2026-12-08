@@ -363,6 +363,8 @@ typedef struct rmodel_s
 										// file's fractions or r_dewobble); NULL when the bytes are all there is.
 	int				dewobbled;			// 1: fpos is r_dewobble's smoothing of the bytes, not data of the file. What a replacement is
 										// matched and compared against is the file's data (bytes, an HD file's fractions): RM_FileVert
+	byte			*file_normals;		// r_dewobble: [num_frames][num_poseverts] the file's normal indices (the seam pass changes those
+										// in vframes); NULL otherwise. RM_FileNormal
 	int				gltf;				// 1: geometry and frames come from a .glb (source is still the original's format, which decides
 										// the draw rules: sub-object hiding, part skins, emitters, shadow z); 0: the original art
 	int				md3;				// 1: the replacement is an X.md3 (gl_rmmd3.c); gltf is 1 as well (the same consumers); also 1 on RM_Md3Origin's synthetic original
@@ -418,6 +420,8 @@ typedef struct
 	int		nblocks, cap;
 	size_t	total;						// bytes allocated (hunk sizing: load once into a malloc'd arena, then into the hunk)
 	int		sizing;						// set for that first load: the glTF loader skips the expensive fills (normal indices, bounds)
+	int		file_only;					// RM_Load: the file's data only, no r_dewobble (the original Mod_ForName loads to size the hunk
+										// and to stand behind a replacement); what the smoothing would allocate is still counted in total
 } rm_arena_t;
 
 void	RM_ArenaInit (rm_arena_t *a, int hunk);
@@ -443,6 +447,8 @@ void		RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, in
 // pose vertex pv of frame f of an MD2 / MDX model as its file has it (an HD file's fractions included, r_dewobble's smoothing
 // not), in frame units: model space is this * scale + translate
 float		RM_FileVert (const rmodel_t *rm, int f, int pv, int axis);
+// the normal index of pose vertex pv of frame f as the file has it (r_dewobble's seam pass not applied)
+int			RM_FileNormal (const rmodel_t *rm, int f, int pv);
 
 // gl_rmgltf.c: replacement models. The original art (orig, loaded by RM_Load from the same name) supplies the
 // frame count and numbering, the emitter definitions and entries, the sub-object structure, the skin names and the sub-object bounds;

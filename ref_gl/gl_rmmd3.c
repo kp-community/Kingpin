@@ -1070,11 +1070,14 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 						if (orig->emitters[k].entry == ne->entry)
 						{
 							const rm_frame_t	*of = &orig->frames[0];
-							const dtrivertx_t	*ov = &orig->vframes[orig->emitters[k].posevert[0]];
 							int					j;
 
 							for (j = 0; j < 3; j++)
-								d += (ov->v[j] * of->scale[j] + of->translate[j] - p[j]) * (ov->v[j] * of->scale[j] + of->translate[j] - p[j]);
+							{
+								float	q = RM_FileVert (orig, 0, orig->emitters[k].posevert[0], j) * of->scale[j] + of->translate[j] - p[j];
+
+								d += q * q;
+							}
 							break;
 						}
 					R_Printf (PRINT_DEVELOPER, "%s: sfx entry %i -> tag '%s' (marker vertex %i), %.4f units from the original attachment point in frame 0\n",
@@ -1238,7 +1241,7 @@ int RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c)
 			}
 			c->pos_over += over;
 			c->norm_n++;
-			if (o->vframes[(size_t)f * o->num_poseverts + pv].lightnormalindex == g->vframes[(size_t)f * g->num_poseverts + gv].lightnormalindex)
+			if (RM_FileNormal (o, f, pv) == g->vframes[(size_t)f * g->num_poseverts + gv].lightnormalindex)
 				c->norm_same++;
 		}
 	}

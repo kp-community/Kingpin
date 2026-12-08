@@ -186,7 +186,7 @@ map. If one is broken it is refused as a whole with one console line, and the ma
 | `r_pbr` | `1` | saved | 1 = PBR materials on replacement models, when the driver can do them. 0 = draw them with the classic shading. **next map** |
 | `r_painskins` | `1` | saved | Damage skins on characters: 0 = never, 1 = only the heavier one, 2 = both. |
 | `r_lerpmodels` | `1` | no | 1 = smooth animation between model frames. |
-| `r_dewobble` | `1` | saved | 1 = take the step-by-step jitter out of slowly moving model parts and the shading seams of player models. 0 = the models as stored. **next map** |
+| `r_dewobble` | `1` | saved | 1 = take the step-by-step jitter out of slowly moving model parts and the shading seams of player models. 0 = the models as stored. **vid_restart** |
 | `hand` | `0` | saved | Weapon hand: 0 = right, 1 = left, 2 = hide the view weapon. Also sent to the server. |
 | `r_gunnear` | `4` | saved | Near clipping distance of the view weapon, from 0.1 to 4 units. 4 is what the original game used. Lower values (for example 1) keep parts of the weapon that come close to the eye from being cut off. Other values are refused. |
 
@@ -284,7 +284,7 @@ bloom and some replacement-model images are not available (see What is optional)
 | `gl_selftest` | Run a quick check of the OpenGL buffer and shader layer and print PASS / FAIL per step. |
 | `r_profreport` | Print the `r_profile` report. |
 | `r_lagdump` | Write the `r_frametrace` recording now. |
-| `r_fxtest`, `r_modeltest`, `r_pbrtest`, `r_modeldigest` | Development tests that draw or hash effects and models and write files for comparing builds. |
+| `r_fxtest`, `r_modeltest`, `r_pbrtest`, `r_modeldigest` | Development tests that draw or hash effects and models and write files for comparing builds. Models are drawn with `r_dewobble` as it is set: use `r_dewobble 0` to compare with records made before it existed. |
 
 ## The classic look and the modern features
 
