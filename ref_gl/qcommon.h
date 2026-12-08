@@ -178,7 +178,7 @@ PROTOCOL
 
 // protocol.h -- communications protocols
 
-#define	PROTOCOL_VERSION	32	// not used by the renderer; the engine's value (qcommon/qcommon.h), verified against retail, is 32 (Quake II's was 34)
+#define	PROTOCOL_VERSION	32	// not used by the renderer; the engine's value (qcommon/qcommon.h) is 32, as in the original game (Quake II's was 34)
 
 //=========================================
 

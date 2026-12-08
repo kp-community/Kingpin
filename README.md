@@ -1,7 +1,8 @@
-# kp-engine: the Kingpin: Life of Crime engine
+# Kingpin: the engine and renderer of Kingpin: Life of Crime
 
-The Windows engine (`kingpin.exe`) of *Kingpin: Life of Crime* (Xatrix, 1999), the Quake II engine as Kingpin 1.21
-shipped it, with modern work on top. Under the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
+The Windows engine (`kingpin.exe`, kp-engine) and OpenGL renderer (`ref_gl.dll`, kp-refgl, in `ref_gl/`) of
+*Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with modern work on top. Under
+the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (protocol 32, the
   version stays 1.21 for servers and server browsers).
@@ -13,15 +14,18 @@ shipped it, with modern work on top. Under the GNU General Public License, versi
 
 ## Provenance
 
-- **First commit:** id Software's Quake II 3.19 source as released under the GPL on December 21, 2001, unchanged.
-- **Second commit:** the engine behaviour of Kingpin 1.21 on id's file layout, rebuilt for compatibility with the
-  original game's files, servers and the original renderer interface. Comparing it with the first commit shows what
-  Kingpin changed, file by file.
-- **Third and later commits:** this project's own modern work.
+- **First commit** (tag `quake2-3.19`): id Software's Quake II 3.19 source as released under the GPL on December 21,
+  2001, unchanged.
+- **Second commit** (tag `kingpin-1.21`): the engine behaviour of Kingpin 1.21 on id's file layout, rebuilt for
+  compatibility with the original game's files, servers and the original renderer interface. Comparing it with the
+  first commit shows what Kingpin changed, file by file. `ref_gl/` is still id's renderer here.
+- **The renderer's history** (tags `refgl-v1.1.1` to `refgl-v1.2.0`): kp-refgl, this project's renderer, built on id's
+  `ref_gl` and developed first in its own repository, replayed into `ref_gl/`.
+- **The engine's modern work** (tag `v1.22.0-rc.1` and later), and everything after.
 
-The software renderer, the game DLL and the non-Windows ports of Quake II are not here. The renderer,
-kp-refgl (GPL v2), is in `ref_gl/` with its own README, manual and build; the engine uses its two interface
-headers. Kingpin's game DLL (`gamex86.dll`) comes with the game.
+The software renderer, the game DLL and the non-Windows ports of Quake II are not here. The renderer has its own
+README, manual and build in `ref_gl/`; the engine uses its two interface headers (`ref_ex.h`, `ranim.h`). Kingpin's
+game DLL (`gamex86.dll`) comes with the game.
 
 ## What you need to run it
 
@@ -73,12 +77,13 @@ changes, the PDB does not belong to the exe, or the kp-refgl zip is not the publ
 Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
 platform code), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
 the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
-`ship/main/` holds files that go into the game's `main` folder.
+`ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources, `manual/`,
+`refgl.mak`, `build.cmd`).
 
 ## Licence
 
 GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id Software shipped it).
-Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the kp-engine contributors.
+Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the kp-engine and kp-refgl contributors.
 Third-party files keep their own licences, see `CREDITS.md`.
 
 Not affiliated with or endorsed by Interplay, Xatrix or id Software. Kingpin: Life of Crime is their trademark. You need
