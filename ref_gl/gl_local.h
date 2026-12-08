@@ -260,6 +260,11 @@ extern	cvar_t	*gl_ztrick;
 extern	cvar_t	*gl_clear;
 extern	cvar_t	*gl_cull;
 extern	float	reftime;		// renderer clock, seconds
+extern	double	refclock;		// the same clock at full precision: what the effects measure their frame time with
+extern	int		refclock_game;	// refclock is the game time (r_sfx_gametime), a float
+
+// seconds from an earlier refclock value to this frame's
+#define R_ClockSince(then)	(refclock_game ? (float)refclock - (float)(then) : (float)(refclock - (then)))
 extern	cvar_t	*gl_poly;
 extern	cvar_t	*gl_texsort;
 extern	cvar_t	*gl_polyblend;
@@ -575,7 +580,7 @@ typedef struct spr_s
 	int			rnd;
 	int			flip;
 	float		age;
-	float		lasttime;
+	double		lasttime;		// refclock when the sprite was last advanced
 	vec3_t		right, up;
 	struct spr_s	*next, *prev;
 	mleaf_t		*leaf;			// leaf of a fixed sprite, for the visibility cull (NULL: never culled)

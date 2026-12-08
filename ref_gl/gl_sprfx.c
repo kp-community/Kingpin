@@ -227,7 +227,7 @@ void SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float
 	VectorCopy (dir, sprite->dir);
 	sprite->fallspeed = 0;
 	sprite->starttime = reftime;
-	sprite->lasttime = reftime;
+	sprite->lasttime = refclock;
 	sprite->age = 0;
 	sprite->flip = 0;
 
@@ -305,13 +305,13 @@ void SPR_DrawOne (spr_t *sprite)
 	PROF_COUNT (PROFC_SPRITES_VISITED, 1);
 
 	// time and expiry
-	elapsed = reftime - sprite->lasttime;
+	elapsed = R_ClockSince (sprite->lasttime);
 	if (sprite->life == 0)
 	{
 		if (elapsed == 0 || (paused && !SFX_PauseExempt (type)))
 			sprite->life = SFX_HELD_LIFE;
 	}
-	sprite->lasttime = reftime;
+	sprite->lasttime = refclock;
 
 	if (!paused)
 		sprite->age += elapsed;

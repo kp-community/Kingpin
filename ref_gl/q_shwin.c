@@ -133,6 +133,36 @@ int Sys_Milliseconds (void)
 	return curtime;
 }
 
+/*
+================
+Sys_Seconds
+
+The clock of Sys_Milliseconds in seconds, read from the performance counter: it starts at the millisecond clock's value
+and then counts in the counter's own steps (well under a microsecond), so two calls never return the same time.
+================
+*/
+double Sys_Seconds (void)
+{
+	static LARGE_INTEGER	start;
+	static double			start_seconds, seconds_per_count;
+	static qboolean			initialized = false;
+	LARGE_INTEGER			now;
+
+	if (!initialized)
+	{
+		LARGE_INTEGER	frequency;
+
+		initialized = true;
+		if (QueryPerformanceFrequency (&frequency) && frequency.QuadPart > 0 && QueryPerformanceCounter (&start))
+			seconds_per_count = 1.0 / (double)frequency.QuadPart;
+		start_seconds = Sys_Milliseconds () * 0.001;
+	}
+	if (seconds_per_count == 0 || !QueryPerformanceCounter (&now))
+		return Sys_Milliseconds () * 0.001;		// no counter: the millisecond clock
+
+	return start_seconds + (double)(now.QuadPart - start.QuadPart) * seconds_per_count;
+}
+
 void Sys_Mkdir (char *path)
 {
 	_mkdir (path);

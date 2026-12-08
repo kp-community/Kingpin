@@ -200,7 +200,7 @@ static spr_t *FT_Sprite (int type, int flags, float dist, float side, float size
 	sp->type = type;
 	sp->flags = flags;
 	sp->starttime = reftime - 2;
-	sp->lasttime = reftime;			// dt = 0: the age stays what the case sets
+	sp->lasttime = refclock;		// dt = 0: the age stays what the case sets
 	sp->life = 10;
 	sp->age = 2;
 	sp->size0 = sp->size1 = alpha;
@@ -573,6 +573,7 @@ static void FxTest_f (void)
 	entity_t		*saved_ent = currententity;
 	model_t			*saved_model = currentmodel;
 	float			saved_reftime = reftime, saved_dmin = gldepthmin, saved_dmax = gldepthmax;
+	double			saved_refclock = refclock;
 	char			path[600];
 	int				i, mix = 0, k;
 
@@ -604,6 +605,7 @@ static void FxTest_f (void)
 	memcpy (saved_heads, spr_lists, sizeof (saved_heads));
 	memset (spr_lists, 0, sizeof (spr_lists));
 	reftime = 100.0f;
+	refclock = reftime;
 
 	if (!mix)
 	{
@@ -707,6 +709,7 @@ static void FxTest_f (void)
 	currententity = saved_ent;
 	currentmodel = saved_model;
 	reftime = saved_reftime;
+	refclock = saved_refclock;
 	gldepthmin = saved_dmin;
 	gldepthmax = saved_dmax;
 	qglDepthRange (gldepthmin, gldepthmax);

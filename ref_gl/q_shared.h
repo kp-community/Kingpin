@@ -295,6 +295,7 @@ SYSTEM SPECIFIC
 extern	int	curtime;		// time returned by last Sys_Milliseconds
 
 int		Sys_Milliseconds (void);
+double	Sys_Seconds (void);		// the same clock in seconds, at the performance counter's resolution
 void	Sys_Mkdir (char *path);
 
 // large block stack allocation routines

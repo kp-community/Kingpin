@@ -185,6 +185,8 @@ cvar_t	*burn_b, *burn_g, *burn_r;
 
 // renderer clock, both set by R_RenderView
 float	reftime;			// seconds
+double	refclock;			// seconds, full precision
+int		refclock_game;		// refclock is the game time
 float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
 
@@ -1005,23 +1007,42 @@ r_newrefdef must be set before the first call
 void R_RenderView (refdef_t *refdef)
 {
 	static float	last_time;
+	static double	last_clock;
 	float			elapsed;
 	int				copy_size;
 
 	if (r_norefresh->value)
 		return;
 
-	// the renderer's clock: the game time (timedemo runs faster than real time) or the wall clock
+	// the renderer's clock: the game time (timedemo runs faster than real time) or the wall clock. The wall clock is the
+	// performance counter: a millisecond clock stands still for whole frames above 1000 frames per second, and the effects
+	// take a frame without time for a pause
 	if (r_sfx_gametime->value)
+	{
 		reftime = refdef->time;
+		refclock = reftime;
+		refclock_game = 1;
+		elapsed = reftime - last_time;
+	}
 	else
-		reftime = (float)(Sys_Milliseconds () * 0.001);
-	elapsed = reftime - last_time;
+	{
+		refclock = Sys_Seconds ();
+		reftime = (float)refclock;
+		refclock_game = 0;
+		elapsed = (float)(refclock - last_clock);
+	}
 	if (fabs (elapsed) < 2.0)
-		framerate = 1.0f / elapsed;
+	{
+		if (elapsed != 0)
+			framerate = 1.0f / elapsed;
+		else if (refclock_game)
+			framerate = 1000000.0f;		// the game time stands still: faster than any rate tested for
+		// else the rate of the frame before stays
+	}
 	else
 		framerate = 99.0f;
 	last_time = reftime;
+	last_clock = refclock;
 
 	// the host's refdef may be shorter than ours: the fields it does not have are zero
 	copy_size = ri.refdef_size;
