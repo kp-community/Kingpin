@@ -96,28 +96,30 @@ static int DW_SameSequence (const rm_frame_t *a, const rm_frame_t *b)
 	return la == lb && !memcmp (a->name, b->name, la);
 }
 
-// a vertex's position on one axis in model space
-static float DW_Model (const rm_frame_t *frames, const dtrivertx_t *vframes, int np, int f, int v, int k)
-{
-	return vframes[(size_t)f * np + v].v[k] * frames[f].scale[k] + frames[f].translate[k];
-}
-
-// a sequence loops when its last frame is about as close to its first as its frames are to each other
-static int DW_Loops (const rm_frame_t *frames, const dtrivertx_t *vframes, int np, int first, int count)
+// a sequence loops when its last frame is about as close to its first as its frames are to each other.
+// model: [num_frames][np][3] the model-space positions (byte * scale + translate)
+static int DW_Loops (const rm_frame_t *frames, const float *model, int np, int first, int count)
 {
 	double	step = 0, wrap = 0, cell = 0;
-	int		f, v, k;
+	int		f, i, k;
+	const int	n3 = np * 3;
 
 	if (count < 3)
 		return 0;
 	for (f = first; f < first + count - 1; f++)
-		for (v = 0; v < np; v++)
-			for (k = 0; k < 3; k++)
-				step += fabs (DW_Model (frames, vframes, np, f + 1, v, k) - DW_Model (frames, vframes, np, f, v, k));
+	{
+		const float	*a = model + (size_t)f * n3, *b = a + n3;
+
+		for (i = 0; i < n3; i++)
+			step += fabs (b[i] - a[i]);
+	}
 	step /= count - 1;
-	for (v = 0; v < np; v++)
-		for (k = 0; k < 3; k++)
-			wrap += fabs (DW_Model (frames, vframes, np, first + count - 1, v, k) - DW_Model (frames, vframes, np, first, v, k));
+	{
+		const float	*a = model + (size_t)first * n3, *b = model + (size_t)(first + count - 1) * n3;
+
+		for (i = 0; i < n3; i++)
+			wrap += fabs (b[i] - a[i]);
+	}
 	for (k = 0; k < 3; k++)
 		cell += frames[first].scale[k] * np;
 	return wrap <= step * 1.5 + cell * 0.5;
@@ -138,39 +140,47 @@ slow drift 0.15, real movement of several steps a frame 0.23, a one-frame bob 0.
 */
 #define DW_STILL	2.5f
 
-static void DW_Sequence (const rm_frame_t *frames, const dtrivertx_t *vframes, float *fpos, int np, int first, int count)
+static void DW_Sequence (const rm_frame_t *frames, const dtrivertx_t *vframes, const float *model, float *fpos, int np, int first, int count)
 {
 	static const float	mean5[5] = { 1, 2, 3, 2, 1 }, sg5[5] = { -3, 12, 17, 12, -3 }, mean3[3] = { 1, 2, 1 };
-	int		loops = DW_Loops (frames, vframes, np, first, count);
+	int		loops = DW_Loops (frames, model, np, first, count);
 	int		radius = count / 2 < HD_RADIUS ? count / 2 : HD_RADIUS;
 	int		f, v, k, d;
+	const int	n3 = np * 3;
 
 	if (radius < 1)
 		return;
-	for (v = 0; v < np; v++)
-		for (k = 0; k < 3; k++)
-			for (f = 0; f < count; f++)
+	for (f = 0; f < count; f++)
+	{
+		const rm_frame_t	*cf = &frames[first + f];
+		const float			*tap[2 * HD_RADIUS + 1];		// the window's frames, in model space
+
+		for (d = -radius; d <= radius; d++)
+		{
+			int		j = f + d;
+
+			if (loops)
+				j = (j + count) % count;
+			else
+				j = j < 0 ? 0 : (j >= count ? count - 1 : j);
+			tap[d + radius] = model + (size_t)(first + j) * n3;
+		}
+		for (v = 0; v < np; v++)
+			for (k = 0; k < 3; k++)
 			{
-				const rm_frame_t	*cf = &frames[first + f];
 				float				c = vframes[(size_t)(first + f) * np + v].v[k], sum = 0, wsum = 0, t, lo, hi;
 				float				win[2 * HD_RADIUS + 1], wmin = 1e30f, wmax = -1e30f;
 				const float			*w;
 
 				if (!(cf->scale[k] > 1e-9f))
 					continue;		// a flat axis: the byte is all there is
-				for (d = -radius; d <= radius; d++)
+				for (d = 0; d <= 2 * radius; d++)
 				{
-					int		j = f + d;
-
-					if (loops)
-						j = (j + count) % count;
-					else
-						j = j < 0 ? 0 : (j >= count ? count - 1 : j);
-					win[d + radius] = DW_Model (frames, vframes, np, first + j, v, k);
-					if (win[d + radius] < wmin)
-						wmin = win[d + radius];
-					if (win[d + radius] > wmax)
-						wmax = win[d + radius];
+					win[d] = tap[d][v * 3 + k];
+					if (win[d] < wmin)
+						wmin = win[d];
+					if (win[d] > wmax)
+						wmax = win[d];
 				}
 				if (radius < 2)
 					w = mean3;
@@ -186,6 +196,7 @@ static void DW_Sequence (const rm_frame_t *frames, const dtrivertx_t *vframes, f
 				hi = c + 0.5f > 255 ? 255 : c + 0.5f;
 				fpos[((size_t)(first + f) * np + v) * 3 + k] = t < lo ? lo : (t > hi ? hi : t);
 			}
+	}
 }
 
 int RM_DewobbleWanted (int num_frames)
@@ -196,17 +207,28 @@ int RM_DewobbleWanted (int num_frames)
 void RM_Dewobble (const rm_frame_t *frames, const dtrivertx_t *vframes, float *fpos, int num_frames, int np)
 {
 	int		first = 0, f, v, k;
+	float	*model = (float *)malloc ((size_t)num_frames * np * 3 * sizeof(float));
 
+	// the bytes as they are, and every position in model space once (the smoothing reads each one five times)
 	for (f = 0; f < num_frames; f++)
 		for (v = 0; v < np; v++)
 			for (k = 0; k < 3; k++)
-				fpos[((size_t)f * np + v) * 3 + k] = vframes[(size_t)f * np + v].v[k];
+			{
+				float	b = vframes[(size_t)f * np + v].v[k];
+
+				fpos[((size_t)f * np + v) * 3 + k] = b;
+				if (model)
+					model[((size_t)f * np + v) * 3 + k] = b * frames[f].scale[k] + frames[f].translate[k];
+			}
+	if (!model)
+		return;		// out of memory: the bytes as they are
 	for (f = 1; f <= num_frames; f++)
 		if (f == num_frames || !DW_SameSequence (&frames[first], &frames[f]))
 		{
-			DW_Sequence (frames, vframes, fpos, np, first, f - first);
+			DW_Sequence (frames, vframes, model, fpos, np, first, f - first);
 			first = f;
 		}
+	free (model);
 }
 
 //=============================================================================
@@ -285,6 +307,9 @@ void RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int
 {
 	int		part = SN_Part (name), a, b, f, pairs = 0;
 	int		*pair_a, *pair_b, *used;
+	static byte	nearest[NUMVERTEXNORMALS][NUMVERTEXNORMALS];		// 0xff: not worked out yet, 0xfe: the two cancel
+
+	memset (nearest, 0xff, sizeof(nearest));
 
 	if (!r_dewobble || !r_dewobble->value || num_frames <= SEAM_MIN_FRAMES || np < 2)
 		return;
@@ -353,10 +378,18 @@ void RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int
 			// normals where its two sides turn apart
 			if (!SN_PairOk (fr, pair_a[p], pair_b[p], part, np))
 				continue;
-			VectorAdd (r_avertexnormals[ia], r_avertexnormals[ib], n);
-			if (VectorNormalize (n) < 1e-6f)
-				continue;
-			fr[pair_a[p]].lightnormalindex = fr[pair_b[p]].lightnormalindex = SN_Nearest (n);
+			{
+				byte	*m = &nearest[ia][ib];
+
+				if (*m == 0xff)
+				{
+					VectorAdd (r_avertexnormals[ia], r_avertexnormals[ib], n);
+					*m = VectorNormalize (n) < 1e-6f ? 0xfe : SN_Nearest (n);
+				}
+				if (*m == 0xfe)
+					continue;		// the two cancel: no average
+				fr[pair_a[p]].lightnormalindex = fr[pair_b[p]].lightnormalindex = *m;
+			}
 		}
 	}
 	R_Printf (PRINT_DEVELOPER, "%s: seam normals averaged on %i vertex pairs\n", name, pairs);
