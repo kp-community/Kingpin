@@ -12,7 +12,7 @@ the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
   documentation: https://kp-community.github.io/kp-docs
 
-## Provenance
+## History
 
 - **First commit** (tag `quake2-3.19`): id Software's Quake II 3.19 source as released under the GPL on December 21,
   2001, unchanged.
@@ -31,7 +31,7 @@ game DLL (`gamex86.dll`) comes with the game.
 
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
-- A renderer: `ref_gl.dll` from a kp-refgl release, or built from `ref_gl/` (see its README). The original
+- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
   `ref_gl.dll` 1.21 also works, without the modern features.
 
 Copy the built `kingpin.exe` (and `ref_gl.dll`) into the game folder, next to the original `kingpin.exe`; keep a backup
@@ -65,12 +65,10 @@ For another installation, set these before running `build.cmd`:
 
 ## Release
 
-`tools\package.cmd SOURCE-URL REFGL-ZIP` makes `dist\kp-engine-<release>.zip`, laid out to be extracted into the Kingpin
-folder: `kingpin.exe` and `kingpin.pdb`, the renderer from the published kp-refgl release zip of the version in
-`ref_gl/` (`REFGL-ZIP`, checked by its SHA-256), `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, kp-refgl's
-credits and `SOURCE.txt`, which names `SOURCE-URL` as the place of the complete corresponding source. It stops if the
-working tree differs from the commit, the exe was built from another commit or with uncommitted
-changes, the PDB does not belong to the exe, or the kp-refgl zip is not the published one.
+A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
+`ref_gl.pdb` built from `ref_gl/` at the same commit, `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the
+renderer's credits and `SOURCE.txt`, which names the place of the complete corresponding source. Both programs are built
+from a clean working tree at the release's commit.
 
 ## Layout
 
