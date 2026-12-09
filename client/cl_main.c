@@ -2313,7 +2313,13 @@ void CL_InitLocal (void)
 	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "75", CVAR_USERINFO | CVAR_ARCHIVE);	// 75 (1999: 90), the 4:3 angle; Hor+ makes it 91 x 60 at 16:9
-	Cvar_Get ("ver", va("%i", 121), CVAR_USERINFO); // clear this so we know when user sets it manually
+	{	// the client's version for servers: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122; the 1999 client sent 121).
+		// Servers and game DLLs read it as a number and test for at least a version (the original game 114 and 120, kpded2 120 and
+		// "above 121" for a client that needs none of its workarounds, our server's entity encoding 114)
+		const char	*dot = strchr (KP_RELEASE, '.');
+
+		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
+	}
 
 	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
 
