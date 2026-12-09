@@ -820,9 +820,7 @@ PDWORD RawValuePointer (int axis)
 	case JOY_AXIS_V:
 		return &ji.dwVpos;
 	}
-#if !KP_MSVC_X86
-	return NULL;		// not reached: axis is one of the six (the 32-bit build is compiled as it always was)
-#endif
+	return &ji.dwXpos;		// not reached: the caller passes one of the six axes; a valid pointer, as pdwRawValue is dereferenced
 }
 
 
