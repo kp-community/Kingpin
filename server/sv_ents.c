@@ -617,6 +617,10 @@ void SV_BuildClientFrame (client_t *client)
 	frame->num_entities = 0;
 	frame->first_entity = svs.next_client_entities;
 
+	// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
+	if ((svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents)
+		return;
+
 	c_fullsend = 0;
 
 	for (e=1 ; e<ge->num_edicts ; e++)
@@ -710,6 +714,15 @@ void SV_BuildClientFrame (client_t *client)
 		// don't mark players missiles as solid
 		if (ent->owner == client->edict)
 			state->solid = 0;
+
+		// kpded2's GMF_CLIENTPOV: the player this client looks through (eyecam chase) is sent without a model, so it is not in the
+		// way of the view; its sounds, effects and events stay. Not solid, so its name is not shown under the crosshair
+		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (clent)->pov + 1 && ent != clent)
+		{
+			state->modelindex = 0;
+			state->num_parts = 0;
+			state->solid = 0;
+		}
 
 		svs.next_client_entities++;
 		frame->num_entities++;

@@ -99,6 +99,15 @@ void SV_New_f (void)
 	// send full levelname
 	MSG_WriteString (&sv_client->netchan.message, sv.configstrings[CS_NAME]);
 
+	// a client that sent the connect word "snp" (kpded2) is told once that its position is rounded to the nearest eighth from now
+	// on (SV_GamePmove); no other client ever gets a "\x7Fp" line
+	if (sv_client->snapfix && !sv_client->snapfix_told)
+	{
+		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+		MSG_WriteString (&sv_client->netchan.message, "\x7fp snp\n");
+		sv_client->snapfix_told = true;
+	}
+
 	//
 	// game server
 	// 
@@ -595,6 +604,10 @@ typedef struct
 	void	(*func) (void);
 } ucmd_t;
 
+static void SV_Null_f (void)
+{
+}
+
 ucmd_t ucmds[] =
 {
 	// auto issued
@@ -618,6 +631,12 @@ ucmd_t ucmds[] =
 	{"download4", SV_UpgradeRequired},
 	{"download", SV_BeginDownload_f},
 	{"nextdl", SV_NextDownload_f},
+
+	// kpded2's client commands ("\x7Fp cmp / upd" from patched clients, "\x7Fc" / "\x7Fn" cvar answers): nothing to do here, and
+	// they are not handed to the game, which would take them for chat
+	{"\x7fp", SV_Null_f},
+	{"\x7f" "c", SV_Null_f},
+	{"\x7fn", SV_Null_f},
 
 	{NULL, NULL}
 };
@@ -681,7 +700,9 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
+	sv_pmove_snap = cl->snapfix && cl->snapfix_told;	// SV_GamePmove
 	ge->ClientThink (cl->edict, cmd);
+	sv_pmove_snap = false;
 }
 
 

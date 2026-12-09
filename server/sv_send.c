@@ -228,6 +228,9 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 
 		if (mask)
 		{
+			// kpded2's GMF_CLIENTNOENTS: a client the game sends no entities gets no positioned effects or sounds either
+			if ((svs.game_features & GMF_CLIENTNOENTS) && client->edict->client && SV_GCLIENT_EXT (client->edict)->noents)
+				continue;
 			leafnum = CM_PointLeafnum (client->edict->s.origin);
 			cluster = CM_LeafCluster (leafnum);
 			area2 = CM_LeafArea (leafnum);

@@ -71,6 +71,11 @@ typedef struct
 	char		objectbounds_names[256][MAX_QPATH];
 	int			objectbounds_index[256][8];
 	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
+
+	// kpded2's download list (SV_ImageIndex, only for a game that set g_features): files the game named with imageindex, sent to a
+	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
+	char		dlnames[MAX_IMAGES][MAX_QPATH];
+	int			num_dlnames;
 } server_t;
 
 #define EDICT_NUM(n) ((edict_t *)((byte *)ge->edicts + ge->edict_size*(n)))
@@ -144,6 +149,10 @@ typedef struct client_s
 	int				challenge;			// challenge of this user, randomly generated
 
 	netchan_t		netchan;
+
+	// kpded2's connect words (SVC_DirectConnect): "snp" = this client's prediction rounds positions to the nearest eighth once told
+	qboolean		snapfix;
+	qboolean		snapfix_told;		// "\x7Fp snp" sent in this connection (SV_New_f)
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -191,7 +200,30 @@ typedef struct
 	FILE		*demofile;
 	sizebuf_t	demo_multicast;
 	byte		demo_multicast_buf[MAX_MSGLEN];
+
+	int			game_features;			// kpded2's game-feature extensions the game DLL asked for (g_features AND SV_FEATURES)
 } server_static_t;
+
+/*
+kpded2's game-feature extensions: a game DLL reads sv_features (the bits a server has) and sets g_features (cvar_forceset, in its Init) to
+the bits it uses. The numbers are kpded2's. A game that sets a bit promises the gclient_s fields below directly after ping; game/game.h is
+the interface of the original game DLL and does not list them, so the server reads them through this view, and only under the bit.
+*/
+#define GMF_CLIENTPOV				1		// gclient_s.pov: the client index whose eyes this client looks through; that player's model is hidden from it
+#define GMF_WANT_ALL_DISCONNECTS	8		// ClientDisconnect also for clients that never entered the game (or were between levels)
+#define GMF_CLIENTTEAM				0x100	// gclient_s.team: the player's team, in the server browser's player list
+#define GMF_CLIENTNOENTS			0x200	// gclient_s.noents: send this client no entities (and no positioned sounds or effects)
+#define SV_FEATURES		(GMF_CLIENTPOV | GMF_WANT_ALL_DISCONNECTS | GMF_CLIENTTEAM | GMF_CLIENTNOENTS)
+
+typedef struct
+{
+	player_state_t	ps;
+	int				ping;
+	int				pov;				// GMF_CLIENTPOV: client index, -1 none
+	int				team;				// GMF_CLIENTTEAM
+	qboolean		noents;				// GMF_CLIENTNOENTS
+} sv_gclient_ext_t;
+#define SV_GCLIENT_EXT(ent)	((sv_gclient_ext_t *)(ent)->client)
 
 //=============================================================================
 
@@ -214,6 +246,11 @@ extern	cvar_t		*sv_enforcetime;
 extern	cvar_t		*g_vehicle_test;
 extern	cvar_t		*net_origin_offset;
 extern	cvar_t		*voice_test;
+extern	cvar_t		*sv_features;			// kpded2's game-feature extensions: what this server has (read only)
+extern	cvar_t		*g_features;			// set by the game DLL: what it uses
+extern	cvar_t		*g_idle;				// set to 1 by the game DLL: suspend the game while the server is empty
+extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser replies
+extern	qboolean	sv_pmove_snap;			// sv_game.c: the next Pmove rounds to the nearest eighth (SV_ClientThink)
 
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;
