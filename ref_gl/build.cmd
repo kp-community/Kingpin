@@ -1,18 +1,22 @@
 @echo off
-rem Builds build\ref_gl\ref_gl.dll with MSVC 14.x (VS 2022 Build Tools) through CMake (CMakeLists.txt).
-rem   build.cmd [-DNAME=VALUE...]   configure (the options go to CMake; KP_BUILDID_OVERRIDE and REF_GL_OUTPUT_DIR last for one run) and build
-rem   build.cmd clean               delete build\ (CMake's build tree build\cmake-win32 included)
-rem The build tree is build\cmake-win32; ref_gl.dll, .pdb, .map, .lib and .exp go to build\ref_gl\ and the build
-rem identity header is copied to build\ref_gl\gen\ref_build.h.
+rem Builds build\ref_gl\ref_gl.dll with MSVC 14.x (VS 2022 Build Tools): the ref_gl target of the repository's CMake
+rem build (..\CMakeLists.txt, build preset win32-release-ref_gl), in the engine's build tree ..\build\cmake-win32.
+rem   build.cmd [-DNAME=VALUE...]   configure (the options go to CMake; KP_BUILDID_OVERRIDE applies to this run only) and build
+rem   build.cmd clean               delete build\
+rem ref_gl.dll, .pdb, .map, .lib and .exp are copied to build\ref_gl\ and the build identity header to build\ref_gl\gen\.
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 if /i "%~1"=="clean" goto clean
-call tools\vc14env.cmd cmake -G Ninja -S . -B build\cmake-win32 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DKP_BUILDID_OVERRIDE= -UREF_GL_OUTPUT_DIR %*
+rem as in ..\build.cmd, the compiler environment vc14env.cmd sets up stays for the build below
+call tools\vc14env.cmd cmake --preset win32-release -DKP_BUILDID_OVERRIDE= %*
 if errorlevel 1 exit /b 1
-cmake --build build\cmake-win32
+cmake --build --preset win32-release-ref_gl
 if errorlevel 1 exit /b 1
-cmake -E copy_if_different build\cmake-win32\gen\ref_build.h build\ref_gl\gen\ref_build.h
+set "T=build\cmake-win32\ref_gl"
+set "D=ref_gl\build\ref_gl"
+for %%e in (dll pdb map lib exp) do cmake -E copy_if_different "%T%\ref_gl.%%e" "%D%\ref_gl.%%e" || exit /b 1
+cmake -E copy_if_different "%T%\gen\ref_build.h" "%D%\gen\ref_build.h"
 exit /b %errorlevel%
 :clean
-if exist build rmdir /s /q build
+if exist ref_gl\build rmdir /s /q ref_gl\build
 exit /b 0

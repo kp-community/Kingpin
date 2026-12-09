@@ -7,24 +7,21 @@
 @if "%WV%"=="" set "WV=10.0.26100.0"
 @if "%VSCMAKE%"=="" set "VSCMAKE=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
 @if "%VSNINJA%"=="" set "VSNINJA=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
-@if /i "%~1"=="x64" goto x64
-@if not exist "%VCT%\bin\Hostx64\x86\cl.exe" goto nocl
-@set "PATH=%VCT%\bin\Hostx64\x86;%VCT%\bin\Hostx64\x64;%WSDK%\bin\%WV%\x64;%PATH%"
+@set "ARCH=x86"
+@if /i "%~1"=="x64" set "ARCH=x64"
+@if not exist "%VCT%\bin\Hostx64\%ARCH%\cl.exe" goto nocl
+@set "PATH=%VCT%\bin\Hostx64\%ARCH%;%VCT%\bin\Hostx64\x64;%WSDK%\bin\%WV%\x64;%PATH%"
 @set "INCLUDE=%VCT%\include;%WSDK%\Include\%WV%\ucrt;%WSDK%\Include\%WV%\um;%WSDK%\Include\%WV%\shared"
-@set "LIB=%VCT%\lib\x86;%WSDK%\Lib\%WV%\ucrt\x86;%WSDK%\Lib\%WV%\um\x86"
+@set "LIB=%VCT%\lib\%ARCH%;%WSDK%\Lib\%WV%\ucrt\%ARCH%;%WSDK%\Lib\%WV%\um\%ARCH%"
 @if exist "%VSCMAKE%\cmake.exe" set "PATH=%VSCMAKE%;%PATH%"
 @if not exist "%VSCMAKE%\cmake.exe" echo vc14env: warning: no cmake.exe in "%VSCMAKE%"; using the one on PATH, if any 1>&2
 @if exist "%VSNINJA%\ninja.exe" set "PATH=%VSNINJA%;%PATH%"
 @if not exist "%VSNINJA%\ninja.exe" echo vc14env: warning: no ninja.exe in "%VSNINJA%"; using the one on PATH, if any 1>&2
+@rem the command: everything after "x64" when it was given
+@if /i "%~1"=="x64" goto run_x64
 @%*
 @exit /b %errorlevel%
-:x64
-@if not exist "%VCT%\bin\Hostx64\x64\cl.exe" goto nocl
-@set "PATH=%VCT%\bin\Hostx64\x64;%WSDK%\bin\%WV%\x64;%PATH%"
-@set "INCLUDE=%VCT%\include;%WSDK%\Include\%WV%\ucrt;%WSDK%\Include\%WV%\um;%WSDK%\Include\%WV%\shared"
-@set "LIB=%VCT%\lib\x64;%WSDK%\Lib\%WV%\ucrt\x64;%WSDK%\Lib\%WV%\um\x64"
-@if exist "%VSCMAKE%\cmake.exe" set "PATH=%VSCMAKE%;%PATH%"
-@if exist "%VSNINJA%\ninja.exe" set "PATH=%VSNINJA%;%PATH%"
+:run_x64
 @for /f "tokens=1,*" %%a in ("%*") do @%%b
 @exit /b %errorlevel%
 :nocl

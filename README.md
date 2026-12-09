@@ -54,7 +54,8 @@ Run `build.cmd`; the result is `build\kingpin.exe` and its symbols, `build\kingp
 the build tree is `build\cmake-win32`, and `kingpin.exe` is copied to `build\`. Options go to CMake: `build.cmd -DNAME=VALUE`.
 A header change rebuilds the objects that include it. The engine is compiled with `/arch:SSE2`.
 
-To build the renderer as well, run `ref_gl\build.cmd` (result: `ref_gl\build\ref_gl\ref_gl.dll`).
+The renderer (`ref_gl/`) builds as part of the same CMake build: `ref_gl\build.cmd` builds its target and copies the
+result to `ref_gl\build\ref_gl\ref_gl.dll`; `cmake --build --preset win32-release` builds both.
 
 For another installation, set these before running `build.cmd`:
 

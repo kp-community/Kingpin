@@ -25,9 +25,11 @@ Prerequisites (Windows):
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
 
+The renderer builds as part of the repository's CMake build (`CMakeLists.txt` here is a target of `..\CMakeLists.txt`).
 Run `build.cmd`; the result is `build\ref_gl\ref_gl.dll`. `build.cmd clean` deletes the `build` folder. `build.cmd`
-runs CMake (`CMakeLists.txt`, Ninja) through `tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake and Ninja
-on the path; the build tree is `build\cmake-win32`. Options go to CMake: `build.cmd -DNAME=VALUE`.
+runs CMake (preset `win32-release`, Ninja) through `..\tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake
+and Ninja on the path, and builds the `ref_gl` target; the build tree is the engine's, `..\build\cmake-win32`. Options
+go to CMake: `build.cmd -DNAME=VALUE`.
 
 A header (`.h`) change rebuilds the objects that include it, so a plain `build.cmd` is enough after editing one.
 
