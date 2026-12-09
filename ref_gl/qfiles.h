@@ -553,3 +553,29 @@ typedef struct
 	int		numareaportals;
 	int		firstareaportal;
 } darea_t;
+
+// the sizes the files are read with (the loaders also use these numbers directly: 0x44, 0x8c, 12 per triangle)
+KP_STATIC_ASSERT (sizeof (dpackfile_t) == 64, dpackfile_size);
+KP_STATIC_ASSERT (sizeof (dpackheader_t) == 12, dpackheader_size);
+KP_STATIC_ASSERT (sizeof (dstvert_t) == 4, dstvert_size);
+KP_STATIC_ASSERT (sizeof (dtriangle_t) == 12, dtriangle_size);
+KP_STATIC_ASSERT (sizeof (dtrivertx_t) == 4, dtrivertx_size);
+KP_STATIC_ASSERT (sizeof (daliasframe_t) == 44, daliasframe_size);
+KP_STATIC_ASSERT (sizeof (dmdl_t) == 68, dmdl_size);
+KP_STATIC_ASSERT (sizeof (dmdx_t) == 92, dmdx_size);
+KP_STATIC_ASSERT (sizeof (sfxdef_t) == 0x44, sfxdef_size);
+KP_STATIC_ASSERT (sizeof (sfxentry_t) == 0x8c, sfxentry_size);
+KP_STATIC_ASSERT (sizeof (dsprframe_t) == 80, dsprframe_size);
+KP_STATIC_ASSERT (sizeof (dheader_t) == 160, dheader_size);
+KP_STATIC_ASSERT (sizeof (dmodel_t) == 48, dmodel_size);
+KP_STATIC_ASSERT (sizeof (dvertex_t) == 12, dvertex_size);
+KP_STATIC_ASSERT (sizeof (dplane_t) == 20, dplane_size);
+KP_STATIC_ASSERT (sizeof (dnode_t) == 28, dnode_size);
+KP_STATIC_ASSERT (sizeof (texinfo_t) == 76, texinfo_size);
+KP_STATIC_ASSERT (sizeof (dedge_t) == 4, dedge_size);
+KP_STATIC_ASSERT (sizeof (dface_t) == 20, dface_size);
+KP_STATIC_ASSERT (sizeof (dleaf_t) == 28, dleaf_size);
+KP_STATIC_ASSERT (sizeof (dbrushside_t) == 4, dbrushside_size);
+KP_STATIC_ASSERT (sizeof (dbrush_t) == 12, dbrush_size);
+KP_STATIC_ASSERT (sizeof (dareaportal_t) == 8, dareaportal_size);
+KP_STATIC_ASSERT (sizeof (darea_t) == 8, darea_size);

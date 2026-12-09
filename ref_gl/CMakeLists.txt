@@ -45,3 +45,8 @@ endif()
 set_target_properties(ref_gl PROPERTIES
 	PREFIX ""
 	DEFINE_SYMBOL "")
+if(NOT MSVC)
+	# mikktspace.c is third-party code, kept as published (MSVC is silent at /W3): Clang flags two counters in it that are
+	# set and never read
+	set_source_files_properties(mikktspace.c PROPERTIES COMPILE_OPTIONS "-Wno-unused-but-set-variable")
+endif()

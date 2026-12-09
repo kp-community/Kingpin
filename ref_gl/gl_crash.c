@@ -40,6 +40,8 @@ See the GNU General Public License for more details.
 #include "gl_crash.h"
 #include "ref_build.h"
 
+#ifdef _WIN32	// the whole of the problem reports is Windows-only; other platforms get the entry points at the end, doing nothing
+
 #define CR_MAGIC		"KPRSES4"
 #define CR_RING			16384
 #define CR_FRAMES		80			// code addresses listed from a stack
@@ -1527,3 +1529,47 @@ BOOL WINAPI DllMain (HINSTANCE inst, DWORD reason, LPVOID reserved)
 		CR_Detach (reserved != NULL);
 	return TRUE;
 }
+
+#else	// !_WIN32
+
+// No problem reports outside Windows yet: no session record, crash handler or report commands. The entry points keep
+// the build line and otherwise do nothing.
+
+#if defined __clang__
+#define CR_COMPILER		"Clang " __clang_version__
+#elif defined __GNUC__
+#define CR_COMPILER		"GCC " __VERSION__
+#else
+#define CR_COMPILER		"unknown compiler"
+#endif
+
+const char *CR_BuildString (void)
+{
+	return REF_PRODUCT_NAME " " REF_VERSION_STRING " (" REF_BUILD_REVISION ", " CR_COMPILER ")";
+}
+
+void CR_HookImports (void)
+{
+}
+
+void CR_WrapExports (refexport_t *re)
+{
+}
+
+void CR_Start (void)
+{
+}
+
+void CR_Stop (void)
+{
+}
+
+void CR_SetGLStrings (const char *vendor, const char *renderer, const char *version)
+{
+}
+
+void CR_Asset (const char *name)
+{
+}
+
+#endif	// !_WIN32

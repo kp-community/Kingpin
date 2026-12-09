@@ -26,7 +26,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 	
 
-#ifdef _WIN32
+#include "../qcommon/q_platform.h"
+
+#ifdef _MSC_VER
 // unknown pragmas are SUPPOSED to be ignored, but....
 #pragma warning(disable : 4244)     // MIPS
 #pragma warning(disable : 4136)     // X86
@@ -45,7 +47,25 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <time.h>
 
-#if (defined _M_IX86 || defined __i386__) && !defined C_ONLY
+// printf formats for int64_t / uint64_t: the Microsoft runtime's spelling with MSVC, <inttypes.h>'s elsewhere
+#ifdef _MSC_VER
+#define KP_PRId64	"I64d"
+#define KP_PRIx64	"I64x"
+#else
+#include <inttypes.h>
+#define KP_PRId64	PRId64
+#define KP_PRIx64	PRIx64
+#endif
+
+// a static function or variable that nothing uses yet, kept on purpose (GCC and Clang would warn)
+#ifdef __GNUC__
+#define KP_UNUSED	__attribute__((unused))
+#else
+#define KP_UNUSED
+#endif
+
+// the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
+#if KP_MSVC_X86 && !defined C_ONLY
 #define id386	1
 #else
 #define id386	0
@@ -155,23 +175,20 @@ extern vec3_t vec3_origin;
 // microsoft's fabs seems to be ungodly slow...
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
-#if !defined C_ONLY && !defined __linux__
+// float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
+#if KP_MSVC_X86 && !defined C_ONLY
 extern long Q_ftol( float f );
 #else
-#define Q_ftol( f ) ( long ) (f)
+#define Q_ftol( f ) lrintf (f)
 #endif
 
 void vectoangles (vec3_t value1, vec3_t angles);
 
-#ifdef _WIN32
-
-static __inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+// a function on every platform: the arguments are evaluated once and the sum is grouped the same way everywhere
+static KP_INLINE vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	return (x[0] * y[0] + x[1] * y[1]) + x[2] * y[2];
 }
-#else
-#define DotProduct(x,y)			(x[0]*y[0]+x[1]*y[1]+x[2]*y[2])
-#endif
 
 #define VectorSubtract(a,b,c)	(c[0]=a[0]-b[0],c[1]=a[1]-b[1],c[2]=a[2]-b[2])
 #define VectorAdd(a,b,c)		(c[0]=a[0]+b[0],c[1]=a[1]+b[1],c[2]=a[2]+b[2])
@@ -209,8 +226,6 @@ float	anglemod(float a);
 float LerpAngle (float a1, float a2, float frac);
 float AngleDiff (float a2, float a1);
 
-#ifdef WIN32
-
 #define BOX_ON_PLANE_SIDE(emins, emaxs, p)	\
 	(((p)->type < 3)?						\
 	(										\
@@ -226,7 +241,6 @@ float AngleDiff (float a2, float a1);
 	)										\
 	:										\
 		BoxOnPlaneSide( (emins), (emaxs), (p)))
-#endif
 
 void ProjectPointOnPlane( vec3_t dst, const vec3_t p, const vec3_t normal );
 void PerpendicularVector( vec3_t dst, const vec3_t src );

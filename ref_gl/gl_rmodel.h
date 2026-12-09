@@ -462,7 +462,7 @@ void		RM_GltfColourCheck (const rmodel_t *rm, const char *name);
 // what RM_GltfCompare finds when a replacement is compared with its original (the identity proof for an unchanged conversion)
 typedef struct
 {
-	unsigned __int64	layout_o, layout_g;		// FNV-1a 64 of the draw-order triangles: object, s and t bits (no vertex numbers)
+	uint64_t	layout_o, layout_g;		// FNV-1a 64 of the draw-order triangles: object, s and t bits (no vertex numbers)
 	int					same_counts, same_layout, same_indexes;
 	int					skeletal;				// the replacement is skeletal: only frames and emitters are compared
 	long				norm_n, norm_same;		// normal index per vertex per frame
@@ -509,7 +509,7 @@ const char	*RM_RepFormat (int kind);
 #define MD3_NEAR_POS	(1.0 / 128.0 + 1e-4)
 typedef struct
 {
-	unsigned __int64	layout_o, layout_g;
+	uint64_t	layout_o, layout_g;
 	int					corners_o, corners_g;		// triangle corners drawn
 	int					objects_same;				// 1: every triangle has the original's sub-object
 	double				max_pos;					// largest per-axis position difference, all corners, all frames

@@ -32,8 +32,21 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <stdio.h>
 
+#ifdef _WIN32
 #include <GL/gl.h>
 #include <GL/glu.h>
+#else
+// SDL3's copy of the OpenGL 1.x header and glext.h: types, constants and prototypes, no library needed to compile
+#include <SDL3/SDL_opengl.h>
+// what <windows.h> brings in on Windows and the renderer uses
+#include <ctype.h>
+#ifndef max
+#define max(a, b)	(((a) > (b)) ? (a) : (b))
+#endif
+#ifndef min
+#define min(a, b)	(((a) < (b)) ? (a) : (b))
+#endif
+#endif
 #include <math.h>
 
 #ifndef GL_COLOR_INDEX8_EXT

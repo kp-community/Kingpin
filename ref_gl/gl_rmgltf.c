@@ -48,9 +48,18 @@ See the GNU General Public License for more details.
 #include "gl_rmodel.h"
 #include "gl_rmshare.h"
 
+#if defined _MSC_VER
 #pragma warning (push, 0)
+#elif defined __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "cgltf.h"
+#if defined _MSC_VER
 #pragma warning (pop)
+#elif defined __GNUC__
+#pragma GCC diagnostic pop
+#endif
 #include "mikktspace.h"
 
 #define NUMVERTEXNORMALS	162
@@ -710,7 +719,7 @@ the path of the original pose vertex opv (opv < 0: no tie-break, the lowest inde
 */
 static int Gltf_Nearest (const rmodel_t *rm, const float *p, const int *skip, int nskip, const rmodel_t *orig, int opv, float *d2)
 {
-	int		v, k, best = -1, nties = 0;
+	int		v, k, best = -1;
 	float	bd = 3.4e38f;
 	double	be = 0;
 
@@ -745,7 +754,6 @@ static int Gltf_Nearest (const rmodel_t *rm, const float *p, const int *skip, in
 				break;
 		if (k < nskip)
 			continue;
-		nties++;
 		e = Gltf_PathError (orig, opv, rm, v);
 		if (e < be)
 		{
@@ -916,7 +924,7 @@ void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig,
 	}
 }
 
-static int Gltf_NodeHasMesh (const cgltf_node *n)
+static KP_UNUSED int Gltf_NodeHasMesh (const cgltf_node *n)
 {
 	return n->mesh != NULL;
 }
@@ -1283,7 +1291,7 @@ typedef struct
 	char	names[120];
 } gwarn_t;
 
-static void Gltf_WarnAdd (gwarn_t *w, const cgltf_material *m)
+static KP_UNUSED void Gltf_WarnAdd (gwarn_t *w, const cgltf_material *m)
 {
 	w->count++;
 	if (w->count <= 3)
@@ -1295,7 +1303,7 @@ static void Gltf_WarnAdd (gwarn_t *w, const cgltf_material *m)
 	}
 }
 
-static void Gltf_WarnEmit (const gwarn_t *w, const char *feature)
+static KP_UNUSED void Gltf_WarnEmit (const gwarn_t *w, const char *feature)
 {
 	if (w->count && gl_report)
 		RM_Diag (RMD_IGNORED, gl_label, 0, "%s on %i material(s) (%s%s): not supported yet", feature, w->count, w->names, w->count > 3 ? ", ..." : "");
@@ -2700,7 +2708,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 			SK_FAIL ("a skinned mesh with morph targets is not supported");
 		if (pa->count != na->count || pa->count != ja->count || pa->count != wa->count || (ta && pa->count != ta->count))
 			SK_FAIL ("primitive %i: attribute counts differ", (int)ci);
-		if ((__int64)ngv + (__int64)pa->count > RM_MAX_POSEVERTS)
+		if ((int64_t)ngv + (int64_t)pa->count > RM_MAX_POSEVERTS)
 			SK_FAIL ("too many vertices (limit %i)", RM_MAX_POSEVERTS);
 		ngv += (int)pa->count;
 		total_idx += p->indices ? p->indices->count : pa->count;
@@ -4254,7 +4262,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	}
 
 	// per node: the morph plan and the node transform
-	pl = (gmorph_t *)calloc (ndn, sizeof(gmorph_t));
+	pl = (gmorph_t *)calloc ((unsigned)ndn, sizeof(gmorph_t));		// ndn > 0 here
 	if (!pl)
 	{
 		Gltf_Fail (err, name, "out of memory");
@@ -4384,7 +4392,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 				vsets[s].dn = d;
 				vsets[s].base = nv;
 				vsets[s].count = (int)pa->count;
-				if ((__int64)nv + (__int64)pa->count > RM_MAX_POSEVERTS)
+				if ((int64_t)nv + (int64_t)pa->count > RM_MAX_POSEVERTS)
 				{
 						Gltf_Fail (err, name, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
 					goto fail;
@@ -4704,6 +4712,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 			goto fail;
 		}
 		same_list = Gltf_FitShadowZ (rm, orig, nv, arena->sizing);
+		(void)same_list;		// not used yet
 
 		if (bad_value)
 		{
@@ -5183,21 +5192,21 @@ fail:
 //=============================================================================
 // comparison of a replacement with its original (r_modeldigest, tools/models/rmgltf_test.c)
 
-static void Gltf_HashWord (unsigned __int64 *h, unsigned v)
+static void Gltf_HashWord (uint64_t *h, unsigned v)
 {
 	int		k;
 
 	for (k = 0; k < 4; k++)
 	{
 		*h ^= (v >> (8 * k)) & 0xff;
-		*h *= 0x100000001b3ui64;
+		*h *= UINT64_C(0x100000001b3);
 	}
 }
 
 // FNV-1a 64 over the draw-order triangles: object, then s and t bits of each corner (no vertex numbers: they differ by design)
-static unsigned __int64 Gltf_LayoutHash (const rmodel_t *rm)
+static uint64_t Gltf_LayoutHash (const rmodel_t *rm)
 {
-	unsigned __int64	h = 0xcbf29ce484222325ui64;
+	uint64_t	h = UINT64_C(0xcbf29ce484222325);
 	int					i, j, k;
 
 	for (i = 0; i < rm->num_meshes; i++)
