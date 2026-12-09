@@ -11,8 +11,9 @@ exit /b %errorlevel%
 #>
 
 # dist\kp-refgl-<version>.zip holds ref_gl.dll, ref_gl.pdb (its symbols: crash reports name functions and lines when it
-# sits beside the DLL), README.md, LICENSE, CREDITS.md, the manual\ folder and SOURCE.txt, which names where the complete
-# corresponding source code is published (GNU GPL v2, section 3). The version comes from ref_gl\ref_version.h.
+# sits beside the DLL), README.md (which links to the documentation site), LICENSE, CREDITS.md and SOURCE.txt, which
+# names where the complete corresponding source code is published (GNU GPL v2, section 3). The version comes from
+# ref_gl\ref_version.h.
 #
 # It stops if a file is missing, the working tree differs from its commit, the DLL was built from another commit or with
 # uncommitted changes (build\ref_gl\gen\ref_build.h), or ref_gl.pdb does not belong to the DLL. A release is then
@@ -44,10 +45,6 @@ $files = New-Object System.Collections.ArrayList
 [void]$files.Add(@($dll, 'ref_gl.dll'))
 [void]$files.Add(@($pdb, 'ref_gl.pdb'))
 foreach ($doc in 'README.md', 'LICENSE', 'CREDITS.md') { [void]$files.Add(@((Join-Path $root $doc), $doc)) }
-$manual = Join-Path $root 'manual'
-if (Test-Path $manual) {
-	foreach ($md in Get-ChildItem $manual -Filter '*.md' | Sort-Object Name) { [void]$files.Add(@($md.FullName, "manual/$($md.Name)")) }
-}
 $missing = @($files | Where-Object { -not (Test-Path $_[0]) } | ForEach-Object { $_[0] })
 if ($missing.Count) { Stop-Package ("missing " + ($missing -join ', ')) }
 

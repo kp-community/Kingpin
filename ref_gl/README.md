@@ -9,7 +9,8 @@ written to match the original game's behaviour.
   enables more (scaled 2D, an animation layer, coloured console text, structured logging).
 - Modern features, all optional: glTF and MD3 model replacements, map overlays, hi-res and PNG/JPEG textures, texture clarity,
   per-pixel world lighting, bloom. The defaults keep the look of the original renderer, except that images are uploaded at
-  their own size as with the 1.2 community patch (`gl_pow2 1` restores the original rescaling; see `manual/user-guide.md`).
+  their own size as with the 1.2 community patch (`gl_pow2 1` restores the original rescaling; see
+  Players > Settings on the [documentation site](https://kp-community.github.io/kp-docs)).
 - **Problem reports:** a crash, a fatal error or an unexpected exit leaves a report folder (`report.txt`, a minidump) on the
   player's computer, and `r_bugreport` makes one on demand. Nothing is sent anywhere.
 
@@ -42,8 +43,8 @@ DLL, `ref_gl.pdb` (so crash reports name functions on the player's computer) and
 Windows (the script runs in the PowerShell that comes with it). It refuses a working tree with uncommitted changes, a DLL
 built from another commit or with uncommitted changes, and a PDB that does not belong to the DLL.
 
-Players send the report folders listed in `manual/user-guide.md` ("Reporting a problem"). The `build` line of
-`report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`
+Players send the report folders described in Players > Problem reports on the [documentation site](https://kp-community.github.io/kp-docs).
+The `build` line of `report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`
 already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the release zip,
 or `build\ref_gl` after building that commit) and open `crash.dmp` in WinDbg or `cdb -z crash.dmp` with that folder on the
 symbol path (`.ecxr`, `kv`, `!analyze -v`); an address `ref_gl.dll+0xOFFSET` from `report.txt` is `ref_gl+0xOFFSET` there.
@@ -58,9 +59,11 @@ For another installation, set these before running `build.cmd`:
 
 ## Documentation
 
-- `manual/user-guide.md`: install, requirements, settings, troubleshooting.
-- `manual/modding.md`: model replacements, `.props` and `.frames` files, map overlays, texture replacements.
-- `manual/engine-interface.md`: the engine interface (`GetRefAPI`, `GetRefAPIEx`, `GetRefVersion`).
+The documentation is on the kp-docs site, https://kp-community.github.io/kp-docs:
+
+- **Players**: install, requirements, settings, the original look, problem reports, troubleshooting.
+- **Modding**: models (glTF, MD3, HD frames), `.props` and `.frames` files, map overlays, textures, console variables.
+- **Engine authors**: the engine interface (`GetRefAPI`, `GetRefAPIEx`, `GetRefVersion`).
 
 ## Licence
 

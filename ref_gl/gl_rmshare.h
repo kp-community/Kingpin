@@ -31,7 +31,7 @@ int			Gltf_EmitterNodeNumber (const char *name);						// "emitter_<n>..." (n not
 // the original's sfx entries attached to the replacement's vertices: data == NULL (an MD3) uses the automatic rule only (nearest vertex)
 void		Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig, const struct cgltf_data *data, const struct cgltf_node *mesh_node, const char *name, int verbose);
 
-// the frame mapping (X.frames, manual/modding.md "Frame mapping: `range`"): one `range FIRST COUNT CLIP START [END]` line
+// the frame mapping (X.frames, kp-docs, Modding > Animation, "Mapping game frames to clips"): one `range FIRST COUNT CLIP START [END]` line
 typedef struct
 {
 	int		first, count;

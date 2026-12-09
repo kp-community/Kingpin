@@ -75,8 +75,8 @@ from a clean working tree at the release's commit.
 Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
 platform code), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
 the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
-`ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources, `manual/`,
-`refgl.mak`, `build.cmd`).
+`ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
+`refgl.mak`, `build.cmd`; its documentation is on the kp-docs site).
 
 ## Licence
 
