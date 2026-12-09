@@ -10,7 +10,7 @@
 #      cmake -DKP_BUILDID_KIND=engine|ref -DKP_BUILDID_OUT=<header> -DKP_SOURCE_DIR=<repository>
 #            [-DKP_BUILDID_OVERRIDE=<text>] -P buildid.cmake
 #
-# The content is the same as the original build wrote: the release (KP_RELEASE in qcommon/qcommon.h, engine only), the
+# The content: the release (KP_RELEASE in qcommon/qcommon.h, engine only), the
 # commit the build comes from (12 hex digits) and whether tracked files differ from it ("+"). Without git the commit is
 # "unknown". KP_BUILDID_OVERRIDE replaces the commit and clears the dirty flag, so two builds of different trees can be
 # compared file for file.

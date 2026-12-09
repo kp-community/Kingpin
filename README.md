@@ -52,7 +52,7 @@ Run `build.cmd`; the result is `build\kingpin.exe` and its symbols, `build\kingp
 (`1.22.0-rc.2+<commit>`, with a trailing `+` for uncommitted changes). `build.cmd` runs CMake (`CMakeLists.txt`, preset
 `win32-release`, Ninja) through `tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake and Ninja on the path;
 the build tree is `build\cmake-win32`, and `kingpin.exe` is copied to `build\`. Options go to CMake: `build.cmd -DNAME=VALUE`.
-Every object is rebuilt when a header changes. The engine is compiled with `/arch:SSE2`.
+A header change rebuilds the objects that include it. The engine is compiled with `/arch:SSE2`.
 
 To build the renderer as well, run `ref_gl\build.cmd` (result: `ref_gl\build\ref_gl\ref_gl.dll`).
 

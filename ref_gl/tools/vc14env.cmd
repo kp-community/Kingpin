@@ -13,7 +13,9 @@
 @set "INCLUDE=%VCT%\include;%WSDK%\Include\%WV%\ucrt;%WSDK%\Include\%WV%\um;%WSDK%\Include\%WV%\shared"
 @set "LIB=%VCT%\lib\x86;%WSDK%\Lib\%WV%\ucrt\x86;%WSDK%\Lib\%WV%\um\x86"
 @if exist "%VSCMAKE%\cmake.exe" set "PATH=%VSCMAKE%;%PATH%"
+@if not exist "%VSCMAKE%\cmake.exe" echo vc14env: warning: no cmake.exe in "%VSCMAKE%"; using the one on PATH, if any 1>&2
 @if exist "%VSNINJA%\ninja.exe" set "PATH=%VSNINJA%;%PATH%"
+@if not exist "%VSNINJA%\ninja.exe" echo vc14env: warning: no ninja.exe in "%VSNINJA%"; using the one on PATH, if any 1>&2
 @%*
 @exit /b %errorlevel%
 :x64

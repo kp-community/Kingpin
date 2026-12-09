@@ -29,7 +29,7 @@ Run `build.cmd`; the result is `build\ref_gl\ref_gl.dll`. `build.cmd clean` dele
 runs CMake (`CMakeLists.txt`, Ninja) through `tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake and Ninja
 on the path; the build tree is `build\cmake-win32`. Options go to CMake: `build.cmd -DNAME=VALUE`.
 
-Every object is rebuilt when any header (`.h`) changes, so a plain `build.cmd` is enough after editing a header.
+A header (`.h`) change rebuilds the objects that include it, so a plain `build.cmd` is enough after editing one.
 
 Each build also writes `ref_gl.pdb` (symbols) and `ref_gl.map` beside the DLL, and records the git commit it was built
 from (`build\ref_gl\gen\ref_build.h`, with `+` after the commit when tracked files had uncommitted changes). The commit,

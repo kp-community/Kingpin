@@ -7,7 +7,7 @@ rem to build\gen\kp_build.h. The renderer is built by ref_gl\build.cmd.
 setlocal
 cd /d "%~dp0"
 if /i "%~1"=="clean" goto clean
-call tools\vc14env.cmd cmake --preset win32-release -DKP_BUILDID_OVERRIDE= %*
+call tools\vc14env.cmd cmake --preset win32-release -DKP_BUILDID_OVERRIDE= -UREF_GL_OUTPUT_DIR %*
 if errorlevel 1 exit /b 1
 cmake --build --preset win32-release --target kingpin
 if errorlevel 1 exit /b 1
