@@ -10,12 +10,18 @@ Copyright (C) 2026 The kp-engine contributors.
   Copyright (C) 1997-2001 Id Software, Inc.
 - **Kingpin: Life of Crime 1.21** by Xatrix Entertainment. The second commit carries the engine behaviour of Kingpin
   1.21, so that the original game's files, game DLL, servers and renderer interface work with it.
+- **kpded2** by MonkeyHarris (MH), the Kingpin dedicated server based on **R1Q2** by R1CH. kp-engine 1.22 brings its
+  server extensions into `server/` (the download list, game-feature extensions, snap rounding, idle mode, server browser
+  information), with the client behaviour that goes with them. kpded2's source carries id Software's GPL notice
+  (version 2 or, at your option, any later version). https://github.com/MonkeyHarris/kpded2
 
 ## Thanks
 
 - **The Kingpin community patch** and its author, for the conventions and defaults this engine follows (the `hires/`
   folder, the larger network buffers, the fast-download protocol of the community servers).
 - **FREDZ** (Kingpin community), for the shape of `PM_AirMove` and its vehicle and jetpack movement in `qcommon/pmove.c`.
+- **MonkeyHarris**, for kpded2, the server whose extensions 1.22 follows.
+- **R1CH**, for R1Q2, the Quake II server that kpded2 grew from.
 - **kp-refgl**, the renderer (`ref_gl/`, with its own credits and licence notes in `ref_gl/CREDITS.md`).
 
 ## Third-party code
