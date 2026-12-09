@@ -33,7 +33,7 @@ if(WIN32)
 		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
-	set(KP_PLATFORM_SOURCES unix/cd_null.c unix/q_shunix.c client/vid_menu.c)
+	set(KP_PLATFORM_SOURCES unix/cd_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
