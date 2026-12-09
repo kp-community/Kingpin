@@ -23,10 +23,12 @@ See the GNU General Public License for more details.
  *
  * Calls are cheap when nobody listens: KPLOG tests one byte (kplog_max[area]) before formatting anything.
  *
- * This header is shared by kingpin.exe and ref_gl.dll (ref.h includes it), so it depends on nothing else.
+ * This header is shared by kingpin.exe and ref_gl.dll (ref.h includes it), so it depends on nothing else of the engine.
  */
 #ifndef KPLOG_H
 #define KPLOG_H
+
+#include <stdarg.h>
 
 // levels: lower is more severe; a sink shows records at or below its level
 typedef enum
@@ -88,10 +90,12 @@ void		KPLog_Flush (void);
 void		KPLog_Print (int area, int level, int flags, const char *text);
 void		KPLog_Printf (int area, int level, const char *fmt, ...);
 void		KPLog_Event (int area, int level, const char *event, const char *fmt, ...);
-void		KPLog_EventV (int area, int level, const char *event, const char *fmt, char *args);	// args: a va_list
+void		KPLog_EventV (int area, int level, const char *event, const char *fmt, va_list args);
 const char	*KPLog_Q (const char *s);				// s quoted for logfmt (8 rotating buffers)
 
-void		KPLog_Module (const char *what, void *module);	// logs a loaded module's path and SHA-256 (NULL module: the exe)
+// logs a loaded module's path and SHA-256 (module: an HMODULE on Windows, a dlopen handle elsewhere; NULL: the
+// executable). The SHA-256 is computed on Windows only for now ("unknown" elsewhere)
+void		KPLog_Module (const char *what, void *module);
 void		KPLog_Header (const char *event, const char *fmt, ...);	// always in the log file, debug on the console
 const char	*KPLog_ShimDlls (void);					// Windows compatibility fix DLLs in this process ("AcGenral,AcSpecfc" or "-")
 int			KPLog_FrameCount (void);
@@ -120,9 +124,12 @@ void		KPLog_SetConsoleSink (kplog_consink_t sink);
 int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 
-// the crash report (sys_crash.c): writes the whole ring to f, oldest first, in the file format
+// the crash report (sys_crash.c). Neither allocates or waits for the lock.
+// KPLog_DumpRing writes the whole ring to file (a HANDLE on Windows, a file descriptor cast to a pointer elsewhere),
+// oldest first, in the file format. KPLog_CrashLine writes an error record (text shorter than 4096 characters) and
+// flushes the log file at once.
 void		KPLog_DumpRing (void *file);
-void		KPLog_CrashLine (const char *text);		// an error record written and flushed at once, safe in a crash handler
+void		KPLog_CrashLine (const char *text);
 const char	*KPLog_FileName (void);					// the open log file's path, "" when there is none
 
 #endif	// KPLOG_REF
