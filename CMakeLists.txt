@@ -6,13 +6,9 @@
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
-if(WIN32)
-	enable_language(RC)
-endif()
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-include(compiler)
-include(buildid)
+include(cmake/compiler.cmake)
+include(cmake/buildid.cmake)
 
 set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
@@ -47,12 +43,10 @@ set(KP_ENGINE_SOURCES
 
 add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
 add_dependencies(kingpin kp_buildid)
-kp_target_flags(kingpin)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
-	set_source_files_properties(win32/kingpin.rc PROPERTIES OBJECT_DEPENDS "${KP_GEN_DIR}/kp_build.h")
 endif()
 
 # the renderer, ref_gl.dll (build tree's ref_gl folder)

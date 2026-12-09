@@ -1,6 +1,5 @@
 {
   "version": 6,
-  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
   "configurePresets": [
     {
       "name": "win32-release",
@@ -20,12 +19,6 @@
     {
       "name": "win32-release",
       "configurePreset": "win32-release"
-    },
-    {
-      "name": "win32-release-ref_gl",
-      "displayName": "Windows x86, release: the renderer only",
-      "configurePreset": "win32-release",
-      "targets": [ "ref_gl" ]
     }
   ]
 }
