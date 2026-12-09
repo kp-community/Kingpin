@@ -2212,6 +2212,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					// afterwards, or the shell drew the bag with the player's frame number ("no such frame")
 					struct model_s	*keep_model = ent.model;
 					int				keep_anim = ent.anim;
+					int				keep_oldframe = ent.oldframe;
 
 					ent.model = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
 					ent.skinnum = 0;
@@ -2234,6 +2235,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.skin = NULL;
 					ent.model = keep_model;
 					ent.anim = keep_anim;
+					ent.oldframe = keep_oldframe;
 				}
 			}
 			else

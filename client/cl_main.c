@@ -286,6 +286,11 @@ void CL_Record_f (void)
 	// a kpded2 update rate other than 10: the demo says it first, as kpded2's own demos do (cl_xdl.h "upd N 1")
 	if (cls.frame_msec != 100)
 	{
+		if (cls.sv_fps)
+		{	// the server's own rate first, so playback takes the same time step (XDL_UpdateMsec)
+			MSG_WriteByte (&buf, svc_stufftext);
+			MSG_WriteString (&buf, va ("\x7fp fps %i\n", cls.sv_fps));
+		}
 		MSG_WriteByte (&buf, svc_stufftext);
 		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", cls.update_fps));
 	}
@@ -2970,6 +2975,7 @@ the snapshot's interval, as Quake II did for every distance.
 static void CL_ClockSync (void)
 {
 	static int	far_side;		// the last snapshot was over CL_CLOCK_SOFT off: 1 ahead, -1 behind
+	float		soft, hard;
 	int			side;
 
 	if (!cl_clock_smooth || cls.state != ca_active)
@@ -2987,8 +2993,11 @@ static void CL_ClockSync (void)
 		lag_cur.snapshot = 1;
 		lag_cur.clock_err = cl_clock_err;
 	}
-	side = cl_clock_err > CL_CLOCK_SOFT ? 1 : cl_clock_err < -CL_CLOCK_SOFT ? -1 : 0;
-	if (cl_clock_err > CL_CLOCK_HARD || cl_clock_err < -CL_CLOCK_HARD || (side && side == far_side))
+	// the thresholds are shares of the snapshot interval (kpded2's update rate above 10 makes it shorter); 50 and 200 ms at 10 Hz
+	soft = cls.frame_msec == 100 ? CL_CLOCK_SOFT : CL_CLOCK_SOFT * cls.frame_msec / 100.0f;
+	hard = cls.frame_msec == 100 ? CL_CLOCK_HARD : CL_CLOCK_HARD * cls.frame_msec / 100.0f;
+	side = cl_clock_err > soft ? 1 : cl_clock_err < -soft ? -1 : 0;
+	if (cl_clock_err > hard || cl_clock_err < -hard || (side && side == far_side))
 	{
 		if (cl_showclamp->value)
 			Com_Printf ("clock set %i\n", (int)cl_clock_err);

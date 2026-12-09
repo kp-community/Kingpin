@@ -838,8 +838,8 @@ static qboolean SV_IdleFrame (void)
 	if (g_idle->value)
 	{
 		for (i = 0; i < maxclients->value; i++)
-			if (svs.clients[i].state != cs_free)
-				break;
+			if (svs.clients[i].state == cs_connected || svs.clients[i].state == cs_spawned)
+				break;		// (a client that just left stays cs_zombie for a few seconds: the server is empty)
 		if (i < maxclients->value)
 			Cvar_ForceSet ("g_idle", "0");	// only an empty server is suspended
 	}

@@ -285,6 +285,7 @@ void SV_Begin_f (void)
 	if (sv.num_dlnames && sv_client->state == cs_connected)
 	{
 		int		start = Cmd_Argc () > 2 ? atoi (Cmd_Argv (2)) : 0;
+		int		size0 = sv_client->netchan.message.cursize;
 
 		if (start < 0)
 			start = 0;
@@ -298,7 +299,8 @@ void SV_Begin_f (void)
 			}
 			start++;
 		}
-		if (start < MAX_IMAGES)
+		// another round trip also after the last batch, so that ClientBegin writes to an empty message as before
+		if (start < MAX_IMAGES || sv_client->netchan.message.cursize != size0)
 		{
 			MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
 			MSG_WriteString (&sv_client->netchan.message, va ("cmd begin %i %i\n", svs.spawncount, start));
