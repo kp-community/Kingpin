@@ -2181,11 +2181,10 @@ static void R_SetSkyName (char *name)
 	R_SetSky (name, 0, NULL);
 }
 
-// DrawCharScoreboard slot: the engine passes the colour pointer (float[3]) in the int-typed fourth argument, which holds a
-// pointer only on 32-bit builds
-static void R_DrawCharScoreboard (int x, int y, int c, int color, float scale, float alpha)
+// DrawCharScoreboard slot: the engine passes the colour pointer (float[3]) as an intptr_t (ref_ex.h)
+static void R_DrawCharScoreboard (int x, int y, int c, intptr_t color, float scale, float alpha)
 {
-	Draw_ScoreChar (x, y, c, (float *)(intptr_t)color, scale, alpha);
+	Draw_ScoreChar (x, y, c, (float *)color, scale, alpha);
 }
 
 static void R_FillExports (refexport_t *exports)

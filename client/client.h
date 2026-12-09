@@ -562,9 +562,8 @@ float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
 void DrawStringScoreboard (int x, int y, char *s, const float *color);	// console.c
 
-// The renderer's DrawCharScoreboard takes its colour (a float[3]) in an int slot (ref_ex.h), which holds a pointer only
-// on 32-bit builds: a 64-bit build needs that slot to be pointer-sized first.
-#define REF_COLOR_ARG(c)	((int)(intptr_t)(c))
+// The renderer's DrawCharScoreboard takes its colour (a float[3]) as an intptr_t (ref_ex.h, slot 21)
+#define REF_COLOR_ARG(c)	((intptr_t)(c))
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
 /* the download loop (cl_parse.c), see cl_dlsched.h */

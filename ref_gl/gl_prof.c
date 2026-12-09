@@ -1316,7 +1316,7 @@ static void P_DrawStretchPicAlpha (int x, int y, int w, int h, char *name, float
 static void P_DrawChar (int x, int y, int c)	{ PROF_CALL (PROF_API_2D, prof_re.DrawChar (x, y, c)); }
 static void P_DrawNewChar (int x, int y, int c)	{ PROF_CALL (PROF_API_2D, prof_re.DrawNewChar (x, y, c)); }
 static void P_DrawCharNote (int x, int y, int c)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharNote (x, y, c)); }
-static void P_DrawCharScoreboard (int x, int y, int c, int a4, float a5, float a6)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharScoreboard (x, y, c, a4, a5, a6)); }
+static void P_DrawCharScoreboard (int x, int y, int c, intptr_t a4, float a5, float a6)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharScoreboard (x, y, c, a4, a5, a6)); }
 static void P_DrawCharColor (int x, int y, int c, const float *rgb)	{ PROF_CALL (PROF_API_2D, prof_re.DrawCharColor (x, y, c, rgb)); }
 static void P_DrawPicColor (int x, int y, char *name, const float *rgba)	{ PROF_CALL (PROF_API_2D, prof_re.DrawPicColor (x, y, name, rgba)); }
 static void P_DrawTileClear (int x, int y, int w, int h, char *name)	{ PROF_CALL (PROF_API_2D, prof_re.DrawTileClear (x, y, w, h, name)); }

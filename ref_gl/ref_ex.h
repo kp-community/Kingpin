@@ -30,6 +30,10 @@ See the GNU General Public License for more details.
  *   - the engine sets re->size to its own sizeof before the call; the renderer writes no byte at or past re->size;
  *   - the retail slots sit in the same order and with the same types in both families (the X lists below).
  *
+ * DrawCharScoreboard (slot 21) takes its colour, a pointer to a float[3], as an integer: Kingpin 1.21 declares an int
+ * there. intptr_t is that int on a 32-bit build (the same type, offset and calling convention as retail) and wide enough
+ * for the pointer on a 64-bit one.
+ *
  * Data passed by pointer keeps its retail layout and meaning: entity_t (0xEC stride), the first REFDEF_SIZE_RETAIL
  * bytes of refdef_t, dlight_t, particle_t, lightpaint_t. Engine-side extensions of that data are read by the renderer
  * only when the host declares them in refimport_t:
@@ -41,6 +45,7 @@ See the GNU General Public License for more details.
 #define REF_EX_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define REF_API_VERSION_RETAIL	3		// refexport_retail_t.api_version that retail kingpin.exe 1.21 accepts
 #define REFEX_ABI				1		// bumped only by an incompatible change of the extended interface (ideally never)
@@ -73,7 +78,7 @@ See the GNU General Public License for more details.
 	void	(*DrawChar) (int x, int y, int c);						/* 18 */ \
 	void	(*DrawNewChar) (int x, int y, int c);					/* 19 */ \
 	void	(*DrawCharNote) (int x, int y, int c);					/* 20 */ \
-	void	(*DrawCharScoreboard) (int x, int y, int c, int arg4, float arg5, float arg6);	/* 21 */ \
+	void	(*DrawCharScoreboard) (int x, int y, int c, intptr_t color, float scale, float alpha);	/* 21 color: a float[3] */ \
 	void	(*DrawTileClear) (int x, int y, int w, int h, char *name);	/* 22 */ \
 	void	(*DrawFill) (int x, int y, int w, int h, int c);		/* 23 */ \
 	void	(*DrawFillRGBAlpha) (int x, int y, int w, int h, float r, float g, float b, float a);	/* 24 */ \
