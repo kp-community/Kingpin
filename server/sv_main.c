@@ -61,6 +61,7 @@ cvar_t	*sv_features;			// kpded2's game-feature extensions (server.h)
 cvar_t	*g_features;
 cvar_t	*g_idle;
 cvar_t	*sv_uptime;
+cvar_t	*sv_snap_nearest;
 static time_t	sv_start_time;	// SV_Init, for sv_uptime
 
 void Master_Shutdown (void);
@@ -427,8 +428,9 @@ gotnewcl:
 	newcl->challenge = challenge; // save challenge for checksumming
 
 	// kpded2's connect words after the userinfo (the 1999 client sends none): "snp" = rounds positions to the nearest eighth
+	// Rounding moves players by up to an eighth of a unit against Kingpin 1.21, so the server does it only with sv_snap_nearest 1
 	for (i = 5; i < Cmd_Argc (); i++)
-		if (!strcmp (Cmd_Argv (i), "snp"))
+		if (!strcmp (Cmd_Argv (i), "snp") && sv_snap_nearest->value)
 			newcl->snapfix = true;
 
 	// get the game a chance to reject this connection or modify the userinfo
@@ -1111,6 +1113,7 @@ void SV_Init (void)
 	g_features = Cvar_Get ("g_features", "0", CVAR_NOSET);
 	g_idle = Cvar_Get ("g_idle", "0", CVAR_NOSET);
 	sv_uptime = Cvar_Get ("sv_uptime", "0", 0);
+	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_start_time = time (NULL);
 
 	sv_noreload = Cvar_Get ("sv_noreload", "0", 0);
