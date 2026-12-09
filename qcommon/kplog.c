@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 #endif
 #include "qcommon.h"
 #include "kplog.h"
+#include <inttypes.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
@@ -32,7 +33,6 @@ See the GNU General Public License for more details.
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <inttypes.h>
 #include <limits.h>
 #include <link.h>
 #include <pthread.h>
@@ -778,8 +778,8 @@ void KPLog_Module (const char *what, void *module)
 	if (!GetModuleFileNameA ((HMODULE)module, path, sizeof(path)))
 		return;
 	Sha256File (path, hex);
-	HeaderEvent ("module", "name=%s base=0x%08x sha256=%s path=%s", what, module ? (unsigned)module : (unsigned)GetModuleHandle (NULL),
-		hex, KPLog_Q (path));
+	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=%s path=%s", what,
+		module ? (uintptr_t)module : (uintptr_t)GetModuleHandle (NULL), hex, KPLog_Q (path));
 }
 
 typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);

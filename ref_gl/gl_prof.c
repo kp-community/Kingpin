@@ -500,11 +500,11 @@ static cvar_t			*r_testdl, *r_testdl2, *r_testlp;		// development test lights, s
 #ifdef _WIN32
 static HANDLE			sample_target;		// the main thread
 static volatile LONG	sample_running;
-static DWORD			sample_addr[SAMPLE_SLOTS];
+static DWORD_PTR		sample_addr[SAMPLE_SLOTS];	// code addresses
 static DWORD			sample_hits[SAMPLE_SLOTS];
 static DWORD			sample_total, sample_lost;
 
-static void Sample_Add (DWORD addr)
+static void Sample_Add (DWORD_PTR addr)
 {
 	DWORD	h = (addr * 2654435761u) >> 16;
 	int		n;
@@ -539,7 +539,11 @@ static DWORD WINAPI Sample_Thread (LPVOID unused)
 		ctx.ContextFlags = CONTEXT_CONTROL;
 		if (GetThreadContext (sample_target, &ctx))
 		{
+#ifdef _WIN64
+			Sample_Add (ctx.Rip);
+#else
 			Sample_Add (ctx.Eip);
+#endif
 			sample_total++;
 		}
 		ResumeThread (sample_target);
@@ -588,7 +592,7 @@ static void Sample_Dump (void)
 			(LPCSTR)(size_t)sample_addr[i], &hm) && hm)
 			GetModuleFileNameA (hm, mod, sizeof(mod));
 		base = strrchr (mod, '\\');
-		fprintf (f, "%s %08lx %lu\n", base ? base + 1 : mod, sample_addr[i] - (DWORD)(size_t)hm, sample_hits[i]);
+		fprintf (f, "%s %08lx %lu\n", base ? base + 1 : mod, (DWORD)(sample_addr[i] - (DWORD_PTR)hm), sample_hits[i]);
 	}
 	fclose (f);
 }

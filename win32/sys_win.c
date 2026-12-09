@@ -160,7 +160,7 @@ int Sys_CheckCDDrive (char drive)
 	elem2[2] = 0;
 	mciOpenm.lpstrDeviceType = "cdaudio";
 	mciOpenm.lpstrElementName = elem2;
-	dwReturn = mciSendCommand( 0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_OPEN_SHAREABLE, (DWORD)(LPVOID)&mciOpenm );
+	dwReturn = mciSendCommand( 0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_OPEN_SHAREABLE, (DWORD_PTR)&mciOpenm );
 	if ( dwReturn )
 	{
 		mciGetErrorString( dwReturn, cd_mci_err, 256 );
@@ -168,7 +168,7 @@ int Sys_CheckCDDrive (char drive)
 	}
 	wDeviceID3 = mciOpenm.wDeviceID;
 	mciStatus.dwItem = MCI_STATUS_LENGTH;
-	dwReturn = mciSendCommand( wDeviceID3, MCI_STATUS, MCI_STATUS_ITEM, (DWORD)(LPVOID)&mciStatus );
+	dwReturn = mciSendCommand( wDeviceID3, MCI_STATUS, MCI_STATUS_ITEM, (DWORD_PTR)&mciStatus );
 	minutes = MCI_MSF_MINUTE( mciStatus.dwReturn );
 	seconds = MCI_MSF_SECOND( mciStatus.dwReturn );
 	frames = MCI_MSF_FRAME( mciStatus.dwReturn );
@@ -625,6 +625,15 @@ void *Sys_GetGameAPI (void *parms)
 	char	cwd[MAX_OSPATH];
 #if defined _M_IX86
 	const char *gamename = "gamex86.dll";
+
+#ifdef NDEBUG
+	const char *debugdir = "release";
+#else
+	const char *debugdir = "debug";
+#endif
+
+#elif defined _M_X64
+	const char *gamename = "gamex86_64.dll";	// as the 64-bit Linux game library is named (gamex86_64.so)
 
 #ifdef NDEBUG
 	const char *debugdir = "release";

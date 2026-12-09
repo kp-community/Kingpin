@@ -25,11 +25,23 @@ See the GNU General Public License for more details.
 #include "winquake.h"
 #include <dbghelp.h>
 
+// Addresses and stack slots are pointer-sized (DWORD_PTR, the same type as DWORD on 32-bit Windows). A full address is
+// printed with CRASH_ADDR and CRASH_A: eight hex digits on 32-bit, the pointer's width on 64-bit.
+#ifdef _WIN64
+#define CRASH_ADDR		"%p"
+#define CRASH_A(a)		((void *)(a))
+#define CRASH_SP		"rsp"
+#else
+#define CRASH_ADDR		"%08x"
+#define CRASH_A(a)		((unsigned)(a))
+#define CRASH_SP		"esp"
+#endif
+
 typedef BOOL (WINAPI *minidumpwrite_t) (HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
 	PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 
 // "ref_gl.dll+0x1a2b3" for a code address, or "0x12345678" outside every module
-static void Crash_Where (DWORD addr, char *out, int size)
+static void Crash_Where (DWORD_PTR addr, char *out, int size)
 {
 	HMODULE	mod = NULL;
 	char	path[MAX_PATH], *base;
@@ -38,10 +50,10 @@ static void Crash_Where (DWORD addr, char *out, int size)
 		&& GetModuleFileNameA (mod, path, sizeof(path)))
 	{
 		base = strrchr (path, '\\');
-		_snprintf (out, size, "%s+0x%x", base ? base + 1 : path, (unsigned)(addr - (DWORD)mod));
+		_snprintf (out, size, "%s+0x%x", base ? base + 1 : path, (unsigned)(addr - (DWORD_PTR)mod));
 	}
 	else
-		_snprintf (out, size, "0x%08x", (unsigned)addr);
+		_snprintf (out, size, "0x" CRASH_ADDR, CRASH_A (addr));
 	out[size - 1] = 0;
 }
 
@@ -70,15 +82,15 @@ static void Crash_Write (HANDLE f, const char *s)
 	WriteFile (f, s, (DWORD)strlen (s), &written, NULL);
 }
 
-// the dwords on the stack that point into a loaded module: return-address candidates, newest first
-static void Crash_StackScan (HANDLE f, DWORD esp)
+// the stack slots that point into a loaded module: return-address candidates, newest first
+static void Crash_StackScan (HANDLE f, DWORD_PTR esp)
 {
-	char	line[256], where[160];
-	DWORD	*p, v;
+	char		line[256], where[160];
+	DWORD_PTR	*p, v;
 	int		i, found = 0;
 	HMODULE	mod;
 
-	for (i = 0, p = (DWORD *)esp ; i < 2048 && found < 32 ; i++, p++)
+	for (i = 0, p = (DWORD_PTR *)esp ; i < 2048 && found < 32 ; i++, p++)
 	{
 		__try
 		{
@@ -92,7 +104,7 @@ static void Crash_StackScan (HANDLE f, DWORD esp)
 		if (v < 0x10000 || !GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)v, &mod) || !mod)
 			continue;
 		Crash_Where (v, where, sizeof(where));
-		_snprintf (line, sizeof(line), "stack esp+0x%x %s\n", i * 4, where);
+		_snprintf (line, sizeof(line), "stack " CRASH_SP "+0x%x %s\n", i * (int)sizeof (DWORD_PTR), where);
 		line[sizeof(line) - 1] = 0;
 		Crash_Write (f, line);
 		found++;
@@ -124,11 +136,11 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 	{
 		EXCEPTION_RECORD	*er = ep->ExceptionRecord;
 
-		Crash_Where ((DWORD)er->ExceptionAddress, where, sizeof(where));
+		Crash_Where ((DWORD_PTR)er->ExceptionAddress, where, sizeof(where));
 		if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
-			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s access=%s target=0x%08x report=%s", (unsigned)er->ExceptionCode,
+			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s access=%s target=0x" CRASH_ADDR " report=%s", (unsigned)er->ExceptionCode,
 				Crash_CodeName (er->ExceptionCode), where, er->ExceptionInformation[0] == 0 ? "read" : er->ExceptionInformation[0] == 8 ? "execute" : "write",
-				(unsigned)er->ExceptionInformation[1], KPLog_Q (base));
+				CRASH_A (er->ExceptionInformation[1]), KPLog_Q (base));
 		else
 			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s report=%s", (unsigned)er->ExceptionCode, Crash_CodeName (er->ExceptionCode),
 				where, KPLog_Q (base));
@@ -150,12 +162,21 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 		{
 			CONTEXT	*c = ep->ContextRecord;
 
+#ifdef _WIN64
+			_snprintf (line, sizeof(line), "registers rax=%p rbx=%p rcx=%p rdx=%p rsi=%p rdi=%p rbp=%p rsp=%p rip=%p\n",
+				CRASH_A (c->Rax), CRASH_A (c->Rbx), CRASH_A (c->Rcx), CRASH_A (c->Rdx), CRASH_A (c->Rsi), CRASH_A (c->Rdi),
+				CRASH_A (c->Rbp), CRASH_A (c->Rsp), CRASH_A (c->Rip));
+			line[sizeof(line) - 1] = 0;
+			Crash_Write (f, line);
+			Crash_StackScan (f, c->Rsp);
+#else
 			_snprintf (line, sizeof(line), "registers eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ebp=%08x esp=%08x eip=%08x\n",
 				(unsigned)c->Eax, (unsigned)c->Ebx, (unsigned)c->Ecx, (unsigned)c->Edx, (unsigned)c->Esi, (unsigned)c->Edi, (unsigned)c->Ebp,
 				(unsigned)c->Esp, (unsigned)c->Eip);
 			line[sizeof(line) - 1] = 0;
 			Crash_Write (f, line);
 			Crash_StackScan (f, c->Esp);
+#endif
 		}
 		Crash_Write (f, "--- log ring, oldest first ---\n");
 		KPLog_DumpRing (f);
