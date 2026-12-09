@@ -2794,7 +2794,7 @@ void StartServer_LoadMapList( void )
 	if ( ( fp = fopen( mapsname, "rb" ) ) == 0 )
 	{
 		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
-			Com_Error( ERR_DROP, va( "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] ) );
+			Com_Error( ERR_DROP, "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] );
 	}
 	else
 	{
@@ -2822,7 +2822,7 @@ void StartServer_LoadMapList( void )
 	}
 
 	if ( nummaps == 0 )
-		Com_Error( ERR_DROP, va( "no maps in %s.lst\n", listnames[s_rules_box.curvalue] ) );
+		Com_Error( ERR_DROP, "no maps in %s.lst\n", listnames[s_rules_box.curvalue] );
 
 	mapnames = malloc( sizeof( char * ) * ( nummaps + 1 ) );
 	memset( mapnames, 0, sizeof( char * ) * ( nummaps + 1 ) );

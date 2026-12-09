@@ -608,7 +608,7 @@ int		RM_WorldMat (rm_wmat_t *w, int flags, const rm_propset_t *set);
 #define RMD_NOTE		4		// information for the author (how a value is drawn): the engine prints it in developer mode, kpvalidate as a note (no exit code)
 typedef void	(*rm_diag_t) (int severity, const char *file, int line, const char *msg);
 extern rm_diag_t	rm_diag;
-void	RM_Diag (int severity, const char *file, int line, const char *fmt, ...);	// file may be "" ; line 0: not a line of a text file
+void	RM_Diag (int severity, const char *file, int line, const char *fmt, ...) KP_PRINTF (4, 5);	// file may be "" ; line 0: not a line of a text file
 
 extern rmp_report_t	rmp_report;						// where RM_PropsResolve reports (the console in the game)
 void	RM_PropsDefaults (rm_props_t *p);			// layer 1: the engine defaults

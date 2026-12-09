@@ -406,7 +406,7 @@ void IN_ActivateMouse (void)
 
 	IN_RawRegister ();
 
-	Com_DPrintf ("IN_ActivateMouse: cursor clipped to %d,%d-%d,%d\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
+	Com_DPrintf ("IN_ActivateMouse: cursor clipped to %ld,%ld-%ld,%ld\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
 	SetCapture ( cl_hwnd );
 	ClipCursor (&window_rect);
 	while (ShowCursor (FALSE) >= 0)

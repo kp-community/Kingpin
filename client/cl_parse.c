@@ -349,7 +349,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		if (cl.configstrings[29][0] && atoi (cl.configstrings[29]) > 119)
 		{
 			cls.dl_start = cls.realtime;
-			Com_Printf ("Resuming %s at %i\n", cls.downloadname, len);
+			Com_Printf ("Resuming %s at %i\n", cls.downloadname, (int)len);
 			MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 			MSG_WriteString (&cls.netchan.message,
 				va("download5 %s %i %i", CL_DownloadArg (cls.downloadname), cls.dl_start, (int)len / 1024));
@@ -361,7 +361,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		Com_Printf ("Resuming %s\n", cls.downloadname);
 		MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString (&cls.netchan.message,
-			va("download %s %i", CL_DownloadArg (cls.downloadname), len));
+			va("download %s %i", CL_DownloadArg (cls.downloadname), (int)len));
 	} else {
 		if (cl.configstrings[29][0] && atoi (cl.configstrings[29]) > 119)
 		{

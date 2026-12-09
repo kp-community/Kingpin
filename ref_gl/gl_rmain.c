@@ -195,7 +195,7 @@ void R_DrawBeam (entity_t *e);
 void SPR_DrawAll (void);
 void R_RenderFrame (refdef_t *refdef);
 void GL_DrawStereoPattern (void);
-void Sys_Error (char *error, ...);
+void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 
 // module entry points
 refexport_retail_t GetRefAPI (refimport_retail_t imports);

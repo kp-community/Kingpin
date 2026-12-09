@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. The only condition under which x86 inline assembly
 //   (the __asm blocks) is compiled; every other compiler and architecture takes the C path.
 // - KP_INLINE, KP_NORETURN, KP_EXPORT, KP_STATIC_ASSERT: portable spellings of compiler extensions.
+// - KP_PRINTF (f, a): a printf-like function whose format is argument f and whose values start at argument a, so
+//   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
 //   _inline, __cdecl), with the MSVC behaviour, so call sites stay as they are.
 
@@ -55,6 +57,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KP_EXPORT		__attribute__((visibility("default")))
 #endif
 #define KP_STATIC_ASSERT(cond, name)	_Static_assert (cond, #name)
+#endif
+
+#if defined __GNUC__ || defined __clang__
+#define KP_PRINTF(f, a)	__attribute__((format (printf, f, a)))
+#else
+#define KP_PRINTF(f, a)
 #endif
 
 // the file formats and the network protocol are written with these sizes

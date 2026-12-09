@@ -259,7 +259,7 @@ char *COM_Parse (char **data_p);
 char *COM_Parse256 (char **data_p);
 // data is an in/out parm, returns a parsed out token
 
-void Com_sprintf (char *dest, int size, char *fmt, ...);
+void Com_sprintf (char *dest, int size, char *fmt, ...) KP_PRINTF (3, 4);
 
 void Com_PageInMemory (byte *buffer, int size);
 
@@ -280,7 +280,7 @@ float	BigFloat (float l);
 float	LittleFloat (float l);
 
 void	Swap_Init (void);
-char	*va(char *format, ...);
+char	*va(char *format, ...) KP_PRINTF (1, 2);
 
 char *kp_strlwr (char *name);
 
@@ -334,8 +334,8 @@ void	Sys_FindClose (void);
 
 
 // this is only here so the functions in q_shared.c and q_shwin.c can link
-void Sys_Error (char *error, ...);
-void Com_Printf (char *msg, ...);
+void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+void Com_Printf (char *msg, ...) KP_PRINTF (1, 2);
 
 
 /*

@@ -496,7 +496,7 @@ short BigShort (short l);
 int	LittleLong (int l);
 float LittleFloat (float f);
 
-char	*va(char *format, ...);
+char	*va(char *format, ...) KP_PRINTF (1, 2);
 // does a varargs printf into a temp buffer
 #endif
 

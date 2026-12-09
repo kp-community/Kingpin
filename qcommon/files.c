@@ -1238,7 +1238,7 @@ void patch_create_f (void)
 			timediff = 0;
 			if (entry->size != fileinfo0.size || timediff != 0)
 			{
-				Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+				Com_Printf ("\n%s", entry->name);
 				free (files[numfiles8]);
 				continue;
 			}
@@ -1251,7 +1251,7 @@ void patch_create_f (void)
 				FS_FreeFile (buf8);
 				if (checksum8 != entry->checksum)
 				{
-					Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+					Com_Printf ("\n%s", entry->name);
 					free (files[numfiles8]);
 					continue;
 				}
