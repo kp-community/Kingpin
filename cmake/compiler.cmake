@@ -1,6 +1,6 @@
 # Compiler and linker settings for every target, the engine and the renderer. Include after project().
 #
-# MSVC (x86): the flags below are the complete set. CMake's own defaults for the build type, its default libraries and
+# MSVC: the flags below are the complete set. CMake's own defaults for the build type, its default libraries and
 # the embedded manifest are cleared. Release builds are reproducible: the same commit and compiler give the same binary
 # and a matching PDB. The PDB and the map file go beside the binary, which names its PDB without a path.
 # GCC and Clang: C11 with GNU extensions (not the compiler's default, which can be C23, where true and false are
@@ -31,15 +31,27 @@ if(MSVC)
 		"<CMAKE_COMMAND> -E rm -f <TARGET_PDB>"
 		"<CMAKE_LINKER> /nologo /dll <OBJECTS> ${CMAKE_START_TEMP_FILE}/out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB> <LINK_FLAGS> <LINK_LIBRARIES>${CMAKE_END_TEMP_FILE}")
 
+	# The x86 build is the one that ships. x64 (preset win64) is a compile and link check only: SSE2 is its baseline (no
+	# /arch:SSE2), it has no SafeSEH, and it leaves out C4267 (size_t to int), which fires on every strlen stored in an
+	# int; the pointer truncation warnings (C4311, C4312) stay on.
+	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+		set(_kp_arch_c "")
+		set(_kp_arch_wd ";/wd4267")
+		set(_kp_arch_link /machine:X64)
+	else()
+		set(_kp_arch_c ";/arch:SSE2")
+		set(_kp_arch_wd "")
+		set(_kp_arch_link /machine:X86 /safeseh:no)
+	endif()
 	# Warnings: level 3 without the four the Quake II code base trips over everywhere (implicit float / double / int
 	# narrowing, signed / unsigned compares, the CRT's "unsafe function" notices). The builds must stay free of warnings:
 	# fix the code rather than adding to this list.
 	add_compile_options(
-		"$<$<COMPILE_LANGUAGE:C>:/O2;/Oi;/GL;/GS-;/arch:SSE2;/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996>")
+		"$<$<COMPILE_LANGUAGE:C>:/O2;/Oi;/GL;/GS-${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
 	add_compile_definitions(
 		"$<$<COMPILE_LANGUAGE:C>:NDEBUG;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_DEPRECATE>")
 	# /MANIFEST:NO: no embedded manifest, which would change how Windows treats the binaries
-	add_link_options(/LTCG /OPT:REF /OPT:ICF /DEBUG /INCREMENTAL:NO /PDBALTPATH:%_PDB% /Brepro /machine:X86 /safeseh:no
+	add_link_options(/LTCG /OPT:REF /OPT:ICF /DEBUG /INCREMENTAL:NO /PDBALTPATH:%_PDB% /Brepro ${_kp_arch_link}
 		/MANIFEST:NO /map)
 else()
 	set(CMAKE_C_FLAGS_${_cfg} "")

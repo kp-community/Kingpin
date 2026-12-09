@@ -15,6 +15,13 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
+      "name": "win64",
+      "displayName": "Windows x64, build check only: never run, never shipped (MSVC, Ninja)",
+      "description": "Run inside tools/vc14env.cmd x64 so the x64 compiler is found.",
+      "inherits": "win32-release",
+      "architecture": { "value": "x64", "strategy": "external" }
+    },
+    {
       "name": "linux-base",
       "hidden": true,
       "description": "No platform layer outside Windows yet: compiles the engine's portable folders and the renderer, links nothing. Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
@@ -34,6 +41,17 @@
       "displayName": "Linux x86-64, Clang (compile check only)",
       "inherits": "linux-base",
       "cacheVariables": { "CMAKE_C_COMPILER": "clang" }
+    },
+    {
+      "name": "linux-asan",
+      "displayName": "Linux x86-64, Clang with AddressSanitizer and UBSan (compile check only)",
+      "description": "Clang, not GCC: GCC's flow warnings (format, stringop, clobbered) misfire on the checks the sanitizers add.",
+      "inherits": "linux-clang",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
     }
   ],
   "buildPresets": [
@@ -42,12 +60,20 @@
       "configurePreset": "win32-release"
     },
     {
+      "name": "win64",
+      "configurePreset": "win64"
+    },
+    {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc"
     },
     {
       "name": "linux-clang",
       "configurePreset": "linux-clang"
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
     }
   ]
 }

@@ -4,6 +4,8 @@
 #   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
+# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
+# 64-bit, never run or shipped.
 # Outside Windows (presets linux-gcc and linux-clang) the portable folders are compiled, nothing is linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
