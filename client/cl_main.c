@@ -1452,7 +1452,7 @@ void CL_ConnectionlessPacket (void)
 	if (!strcmp(c, "print"))
 	{
 		s = MSG_ReadString (&net_message);
-		Com_Printf (s);
+		Com_Printf ("%s", s);
 		return;
 	}
 

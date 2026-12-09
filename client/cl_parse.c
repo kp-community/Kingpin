@@ -1301,7 +1301,7 @@ found:
 			return;
 		if (*vp > '0')
 		{
-			Com_sprintf (path, 64, va ("%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]));
+			Com_sprintf (path, 64, "%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]);
 			ci->model[k++] = re.RegisterModel (path);
 		}
 	}
@@ -1456,7 +1456,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		if (strlen(skin_name) > 11)
 		{
 			skin_name[11] = 0;
-			Com_sprintf (variant, sizeof(variant), skin_name + 12);
+			Com_sprintf (variant, sizeof(variant), "%s", skin_name + 12);
 		}
 		else
 			Com_sprintf (variant, sizeof(variant), "0");

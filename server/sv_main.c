@@ -152,7 +152,7 @@ Responds with all the info that qplug or qspy can see
 void SVC_Status (void)
 {
 	Com_BeginRedirect (RD_PACKET, sv_outputbuf, SV_OUTPUTBUF_LENGTH, SV_FlushRedirect);
-	Com_Printf (SV_StatusString());
+	Com_Printf ("%s", SV_StatusString());
 	Com_EndRedirect ();
 }
 
