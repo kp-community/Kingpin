@@ -1349,6 +1349,11 @@ just cleared malloc with counters now...
 
 #define	Z_MAGIC		0x1d1d
 
+/* spare bytes after each block: the original game DLL's spawn command writes a
+   few bytes past the block it allocates (e.g. 'spawn cast_punk' copies 10 bytes
+   into 5); the slack keeps that inside our allocation */
+#define	Z_SLACK		32
+
 
 typedef struct zhead_s
 {
@@ -1421,10 +1426,10 @@ void *Z_TagMalloc (int size, int tag)
 	zhead_t	*z;
 	
 	size = size + sizeof(zhead_t);
-	z = malloc(size);
+	z = malloc(size + Z_SLACK);
 	if (!z)
 		Com_Error (ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes",size);
-	memset (z, 0, size);
+	memset (z, 0, size + Z_SLACK);
 	z_count++;
 	z_bytes += size;
 	z->magic = Z_MAGIC;
