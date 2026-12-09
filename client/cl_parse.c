@@ -2027,7 +2027,7 @@ static void CL_ParseMessages (void)
 			break;
 
 		case svc_print:
-			i = MSG_ReadByte (&net_message);
+			i = MSG_ReadByte (&net_message) & 3;	// the level is the low two bits; kpded2 lets game DLLs use the rest for colour
 			if (i == PRINT_CHAT)
 				S_StartLocalSound ("misc/talk.wav");
 			// what the server says to the player is the game area (always on the console); chat is a
