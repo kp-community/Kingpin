@@ -1070,11 +1070,14 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 						if (orig->emitters[k].entry == ne->entry)
 						{
 							const rm_frame_t	*of = &orig->frames[0];
-							const dtrivertx_t	*ov = &orig->vframes[orig->emitters[k].posevert[0]];
 							int					j;
 
 							for (j = 0; j < 3; j++)
-								d += (ov->v[j] * of->scale[j] + of->translate[j] - p[j]) * (ov->v[j] * of->scale[j] + of->translate[j] - p[j]);
+							{
+								float	q = RM_FileVert (orig, 0, orig->emitters[k].posevert[0], j) * of->scale[j] + of->translate[j] - p[j];
+
+								d += q * q;
+							}
 							break;
 						}
 					R_Printf (PRINT_DEVELOPER, "%s: sfx entry %i -> tag '%s' (marker vertex %i), %.4f units from the original attachment point in frame 0\n",
@@ -1169,11 +1172,10 @@ index. The layout hash is RM_GltfCompare's (object, s, t per corner). Returns th
 static void Md3_OrigPos (const rmodel_t *o, int f, int pv, float *out)
 {
 	const rm_frame_t	*fr = &o->frames[f];
-	const dtrivertx_t	*v = &o->vframes[(size_t)f * o->num_poseverts + pv];
 	int					k;
 
 	for (k = 0; k < 3; k++)
-		out[k] = v->v[k] * fr->scale[k] + fr->translate[k];
+		out[k] = RM_FileVert (o, f, pv, k) * fr->scale[k] + fr->translate[k];
 }
 
 // the index (into verts) of draw-order corner n, and the triangle's object, or -1 past the end
@@ -1239,7 +1241,7 @@ int RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c)
 			}
 			c->pos_over += over;
 			c->norm_n++;
-			if (o->vframes[(size_t)f * o->num_poseverts + pv].lightnormalindex == g->vframes[(size_t)f * g->num_poseverts + gv].lightnormalindex)
+			if (RM_FileNormal (o, f, pv) == g->vframes[(size_t)f * g->num_poseverts + gv].lightnormalindex)
 				c->norm_same++;
 		}
 	}

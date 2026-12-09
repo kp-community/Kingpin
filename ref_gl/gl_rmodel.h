@@ -356,9 +356,15 @@ typedef struct rmodel_s
 
 	rm_frame_t		*frames;			// [num_frames]
 	dtrivertx_t		*vframes;			// [num_frames][num_poseverts]: byte xyz and normal index, as the file. A replacement model
-										// (fpos != NULL) keeps only the normal index (nearest of the 162 anorms) here; v[] is zero
-	float			*fpos;				// replacement (glTF) models: [num_frames][num_poseverts][3] positions, Quake axes, model space;
-										// NULL for the original art. The frame's scale is 1 and translate 0 then.
+										// (gltf) keeps only the normal index (nearest of the 162 anorms) here; v[] is zero
+	float			*fpos;				// [num_frames][num_poseverts][3] float positions in frame units (model = fpos * scale + translate),
+										// used instead of vframes[].v when set. Replacement (glTF / MD3) models: Quake axes, model space,
+										// with the frame's scale 1 and translate 0. MD2 / MDX: the sub-unit positions of gl_rmhd.c (an HD
+										// file's fractions or r_dewobble); NULL when the bytes are all there is.
+	int				dewobbled;			// 1: fpos is r_dewobble's smoothing of the bytes, not data of the file. What a replacement is
+										// matched and compared against is the file's data (bytes, an HD file's fractions): RM_FileVert
+	byte			*file_normals;		// r_dewobble: [num_frames][num_poseverts] the file's normal indices (the seam pass changes those
+										// in vframes); NULL otherwise. RM_FileNormal
 	int				gltf;				// 1: geometry and frames come from a .glb (source is still the original's format, which decides
 										// the draw rules: sub-object hiding, part skins, emitters, shadow z); 0: the original art
 	int				md3;				// 1: the replacement is an X.md3 (gl_rmmd3.c); gltf is 1 as well (the same consumers); also 1 on RM_Md3Origin's synthetic original
@@ -414,6 +420,8 @@ typedef struct
 	int		nblocks, cap;
 	size_t	total;						// bytes allocated (hunk sizing: load once into a malloc'd arena, then into the hunk)
 	int		sizing;						// set for that first load: the glTF loader skips the expensive fills (normal indices, bounds)
+	int		file_only;					// RM_Load: the file's data only, no r_dewobble (the original Mod_ForName loads to size the hunk
+										// and to stand behind a replacement); what the smoothing would allocate is still counted in total
 } rm_arena_t;
 
 void	RM_ArenaInit (rm_arena_t *a, int hunk);
@@ -428,6 +436,19 @@ typedef struct
 // Parses an MD2 / MDX file. name: the path as the engine knows it (the MDX skin rule looks at it). On success returns the
 // model (allocated from the arena); on failure NULL and err filled. verbose: developer-mode lines for dropped groups and entries.
 rmodel_t	*RM_Load (rm_arena_t *arena, const char *name, const byte *file, int len, int verbose, rm_error_t *err);
+// gl_rmhd.c: sub-unit MD2 / MDX positions into fpos (frame units). RM_HdFrames: an HD file's frames (40 + 7 * num_xyz bytes:
+// the usual vertices, then a signed fraction / 256 per axis). RM_Dewobble: a standard file's positions smoothed in time inside
+// each sequence (when RM_DewobbleWanted: r_dewobble and more than 20 frames). RM_SeamNormals: the normals of seam vertices of a
+// player-sized model averaged (the caller checks r_dewobble; changes vframes[].lightnormalindex).
+void		RM_HdFrames (const byte *file, int len, int ofs_frames, int framesize, int num_frames, int num_xyz, const dtrivertx_t *vframes, float *fpos);
+int			RM_DewobbleWanted (int num_frames);
+void		RM_Dewobble (const rm_frame_t *frames, const dtrivertx_t *vframes, float *fpos, int num_frames, int np);
+void		RM_SeamNormals (const char *name, dtrivertx_t *vframes, int num_frames, int np);
+// pose vertex pv of frame f of an MD2 / MDX model as its file has it (an HD file's fractions included, r_dewobble's smoothing
+// not), in frame units: model space is this * scale + translate
+float		RM_FileVert (const rmodel_t *rm, int f, int pv, int axis);
+// the normal index of pose vertex pv of frame f as the file has it (r_dewobble's seam pass not applied)
+int			RM_FileNormal (const rmodel_t *rm, int f, int pv);
 
 // gl_rmgltf.c: replacement models. The original art (orig, loaded by RM_Load from the same name) supplies the
 // frame count and numbering, the emitter definitions and entries, the sub-object structure, the skin names and the sub-object bounds;

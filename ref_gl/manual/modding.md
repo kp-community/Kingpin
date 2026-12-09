@@ -18,7 +18,7 @@ engine with the extended interface (`GetRefAPIEx`) and which work with the retai
 - **Fail early.** A file the renderer cannot honour is rejected with one console line that names the file and the
   problem. A rejected replacement falls back to the original art. Lines that start with `note:` are printed only with
   `developer 1`; `warning:`, `deprecated:` and `ignored:` lines and errors always print.
-- **Most settings take effect at load.** `r_gltf`, `r_md3` and `r_pbr` are read when a model is loaded; `r_hires`, `gl_pow2`,
+- **Most settings take effect at load.** `r_gltf`, `r_md3`, `r_dewobble` and `r_pbr` are read when a model is loaded; `r_hires`, `gl_pow2`,
   `gl_maxtexsize` and the `gl_tex_clarity*` cvars apply to images loaded afterwards, so use `vid_restart` after changing them.
 
 ## Model replacements
@@ -53,12 +53,20 @@ A model can also be named directly with its `.glb` / `.gltf` extension; it is th
 **MD3-only models.** The same holds for `X.md3` with no `X.mdx` / `X.md2`: see [MD3 models](#md3-models). A model can also be
 named directly with its `.md3` extension.
 
+### HD frames
+
+An MD2 or MDX frame stores each vertex as three bytes on a 256-step grid of the frame's box. An HD file adds the fraction:
+its `framesize` is `40 + 7 * num_xyz` instead of `40 + 4 * num_xyz`, and after the usual `num_xyz * 4` vertex bytes of each
+frame come `num_xyz * 3` signed bytes, one per axis. The position is `byte + signed byte / 256` steps. The renderer reads
+them whenever the frame size says so; the original game steps over the extra bytes.
+
 ### Cvars
 
 | Cvar | Default | Archived | Meaning |
 |---|---|---|---|
 | `r_gltf` | `1` | no | Use `X.glb` / `X.gltf` replacements and glTF-only models (read when a model is loaded). |
 | `r_md3` | `1` | no | Use `X.md3` replacements and MD3-only models (read when a model is loaded). |
+| `r_dewobble` | `1` | yes | Smooth the vertex positions of standard MD2 / MDX models with more than 20 frames in time, within half a step of the stored bytes, and average the normals at seams of player-sized models (read when a model is loaded). HD models are not affected: their frames already carry the fractions. |
 | `r_pbr` | `1` | yes | Draw materials with `shading = pbr` using the PBR program. With `0`, or when the driver lacks what the program needs, they are drawn with the retail shading, as if the key were absent. |
 | `r_hires` | `1` | yes | Use the hires/ folder for models and textures (images loaded afterwards: `vid_restart`). |
 

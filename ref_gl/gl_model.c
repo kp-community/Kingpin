@@ -1728,6 +1728,7 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	byte		*hires = NULL;
 
 	RM_ArenaInit (&orig_arena, 0);
+	orig_arena.file_only = 1;		// the original as its file has it: r_dewobble runs once, in the real load below
 	if (gonly)
 		rm0 = gkind == RM_REP_MD3 ? RM_Md3Origin (&orig_arena, mod->name, gonly, gonlylen, &err) : RM_GltfOrigin (&orig_arena, mod->name, gonly, gonlylen, &err);
 	else
@@ -1780,6 +1781,7 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	if (!use_gltf && (hires = Mod_FindHires (mod->name, &hireslen)) != NULL)
 	{
 		RM_ArenaInit (&garena, 0);
+		garena.file_only = 1;
 		rm = RM_Load (&garena, mod->name, hires, hireslen, 0, &err);
 		if (rm && rm->num_frames == rm0->num_frames)
 		{

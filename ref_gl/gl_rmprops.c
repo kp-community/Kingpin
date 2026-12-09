@@ -1207,7 +1207,7 @@ static void Props_SmoothNormals (rmodel_t *rm)
 		{
 			if (rm->fpos)
 				for (k = 0; k < 3; k++)
-					pos[v * 3 + k] = rm->fpos[((size_t)f * np + v) * 3 + k];
+					pos[v * 3 + k] = rm->fpos[((size_t)f * np + v) * 3 + k] * rm->frames[f].scale[k] + rm->frames[f].translate[k];
 			else
 				for (k = 0; k < 3; k++)
 					pos[v * 3 + k] = rm->vframes[(size_t)f * np + v].v[k] * rm->frames[f].scale[k] + rm->frames[f].translate[k];
