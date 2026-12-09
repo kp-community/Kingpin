@@ -19,14 +19,15 @@ written to match the original game's behaviour.
 Prerequisites (Windows):
 
 - Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; the scripts expect 14.44.35207 by default). The
-  scripts use the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows. `nmake` comes with the
-  Build Tools; nothing else is needed.
+  scripts use the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows. The CMake and Ninja that
+  come with the Build Tools do the build; nothing else is needed.
 - Windows SDK 10.0.26100.
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
 
 Run `build.cmd`; the result is `build\ref_gl\ref_gl.dll`. `build.cmd clean` deletes the `build` folder. `build.cmd`
-runs `nmake` on `refgl.mak` through `tools\vc14env.cmd`, which puts the x86 compiler and the SDK on the path.
+runs CMake (`CMakeLists.txt`, Ninja) through `tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake and Ninja
+on the path; the build tree is `build\cmake-win32`. Options go to CMake: `build.cmd -DNAME=VALUE`.
 
 Every object is rebuilt when any header (`.h`) changes, so a plain `build.cmd` is enough after editing a header.
 

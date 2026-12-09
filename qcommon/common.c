@@ -20,7 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // common.c -- misc functions used in client and server
 #include "qcommon.h"
 #include "kptimescale.h"
-#include "kp_build.h"	// build\gen (engine.mak): the commit this build comes from
+#include "kp_build.h"	// build\gen: the commit this build comes from
 #include <setjmp.h>
 
 /* data defined in this file */

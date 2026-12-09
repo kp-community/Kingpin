@@ -7,7 +7,7 @@
 #     cmake -G Ninja -S ref_gl -B ref_gl/build/cmake-win32 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl
 #     cmake --build ref_gl/build/cmake-win32
 #   On Windows the DLL, its PDB, map file, import library and export file then go to ref_gl/build/ref_gl, where
-#   refgl.mak puts them. On its own, the build reads only this folder, ../cmake and ../qcommon/*.h.
+#   the renderer's own build puts them. On its own, the build reads only this folder, ../cmake and ../qcommon/*.h.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit (to compare two builds file for file);
 # -DREF_GL_OUTPUT_DIR=<folder> puts the DLL and its companions elsewhere.
 

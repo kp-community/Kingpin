@@ -1,8 +1,8 @@
 # Compiler and linker settings shared by the engine and the renderer. Include after project().
 #
-# MSVC (x86): the release flags of engine.mak and refgl.mak, and nothing else. CMake's own defaults (/MD, /Ob2, /RTC1,
+# MSVC (x86): the release flags of the engine and the renderer, and nothing else. CMake's own defaults (/MD, /Ob2, /RTC1,
 # /EHsc, /DWIN32 /D_WINDOWS, /machine, /INCREMENTAL, the default libraries, the embedded manifest) are cleared here, so
-# a CMake build gives the same binaries as the makefiles.
+# a CMake build gives the same binaries as the original build.
 #   kp_target_flags(<target> <output name>): compile and link flags for one exe or DLL; the PDB and the map file go
 #   beside the binary, and the binary names its PDB without a path.
 
@@ -23,14 +23,14 @@ if(MSVC)
 	endforeach()
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")        # /MT
 	set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")    # /Z7: debug information in the objects, no compile PDB
-	# link.exe run directly, with the makefiles' arguments: CMake's default wraps it in "cmake -E vs_link_exe", which
+	# link.exe run directly, with the original build's arguments: CMake's default wraps it in "cmake -E vs_link_exe", which
 	# hides the linker's warnings (link-time code generation reports some) and adds /implib and /version
 	set(CMAKE_C_LINK_EXECUTABLE
 		"<CMAKE_LINKER> /nologo <OBJECTS> ${CMAKE_START_TEMP_FILE}/out:<TARGET> /pdb:<TARGET_PDB> <LINK_FLAGS> <LINK_LIBRARIES>${CMAKE_END_TEMP_FILE}")
 	# the same for a DLL; the import library and the export file go beside it, as when link.exe names them itself
 	set(CMAKE_C_CREATE_SHARED_LIBRARY
 		"<CMAKE_LINKER> /nologo /dll <OBJECTS> ${CMAKE_START_TEMP_FILE}/out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB> <LINK_FLAGS> <LINK_LIBRARIES>${CMAKE_END_TEMP_FILE}")
-	# objects named like the makefiles' (cl_main.obj, not cl_main.c.obj), which the map file and the PDB record
+	# objects named like the original build's (cl_main.obj, not cl_main.c.obj), which the map file and the PDB record
 	foreach(_lang C CXX RC)
 		set(CMAKE_${_lang}_OUTPUT_EXTENSION_REPLACE 1)
 	endforeach()
@@ -43,7 +43,7 @@ function(kp_target_flags target name)
 		target_compile_definitions(${target} PRIVATE
 			$<$<COMPILE_LANGUAGE:C,CXX>:NDEBUG WIN32 _WINDOWS _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE>)
 		# /Brepro: a rebuild of the same commit with the same compiler gives the same binary and a matching PDB.
-		# /MANIFEST:NO: the makefile builds carry no manifest, and an embedded one changes how Windows treats them.
+		# /MANIFEST:NO: the original builds carried no manifest, and an embedded one changes how Windows treats them.
 		target_link_options(${target} PRIVATE
 			/LTCG /OPT:REF /OPT:ICF /DEBUG /INCREMENTAL:NO /PDBALTPATH:${name}.pdb /Brepro /machine:X86 /safeseh:no
 			/MANIFEST:NO /map:$<TARGET_FILE_DIR:${target}>/${name}.map)
