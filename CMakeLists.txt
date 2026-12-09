@@ -4,6 +4,7 @@
 #   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
+# Outside Windows (presets linux-gcc and linux-clang) the portable folders are compiled, nothing is linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 
@@ -47,10 +48,25 @@ set(KP_ENGINE_SOURCES
 	${KP_RESOURCE}
 	)
 
-add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
-add_dependencies(kingpin kp_buildid)
-target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
-target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
+if(WIN32)
+	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
+	set(_engine_targets kingpin)
+else()
+	# No platform layer outside Windows yet, so no executable: the portable folders are compiled as one object library
+	# each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client), which checks that they compile.
+	set(_engine_targets)
+	foreach(_dir game qcommon server client)
+		set(_src ${KP_ENGINE_SOURCES})
+		list(FILTER _src INCLUDE REGEX "^${_dir}/")
+		add_library(kp_obj_${_dir} OBJECT ${_src})
+		list(APPEND _engine_targets kp_obj_${_dir})
+	endforeach()
+endif()
+foreach(_t IN LISTS _engine_targets)
+	add_dependencies(${_t} kp_buildid)
+	target_compile_definitions(${_t} PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
+	target_include_directories(${_t} PRIVATE "${KP_GEN_DIR}")
+endforeach()
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
 endif()
@@ -58,6 +74,9 @@ endif()
 # the renderer, ref_gl.dll
 add_subdirectory(ref_gl)
 
-# what goes into the game folder (the symbols and the map files stay in the build tree)
-install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
-install(FILES ship/main/retail.cfg DESTINATION main)
+# what goes into the game folder (the symbols and the map files stay in the build tree); nothing is linked outside
+# Windows yet
+if(WIN32)
+	install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
+	install(FILES ship/main/retail.cfg DESTINATION main)
+endif()

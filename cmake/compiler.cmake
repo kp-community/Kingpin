@@ -3,9 +3,13 @@
 # MSVC (x86): the flags below are the complete set. CMake's own defaults for the build type, its default libraries and
 # the embedded manifest are cleared. Release builds are reproducible: the same commit and compiler give the same binary
 # and a matching PDB. The PDB and the map file go beside the binary, which names its PDB without a path.
+# GCC and Clang: C11 with GNU extensions (not the compiler's default, which can be C23, where true and false are
+# keywords), -O2 -g whatever CMAKE_BUILD_TYPE says, and code generation kept close to MSVC's: no type-based alias
+# analysis (the code reads floats through int pointers), no fused multiply-add (/fp:precise does not contract either),
+# signed overflow wraps, and only symbols marked KP_EXPORT (q_platform.h) are exported. No -ffast-math.
 
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _cfg)
 if(MSVC)
-	string(TOUPPER "${CMAKE_BUILD_TYPE}" _cfg)
 	foreach(_v C_FLAGS RC_FLAGS EXE_LINKER_FLAGS SHARED_LINKER_FLAGS)
 		set(CMAKE_${_v} "")
 		set(CMAKE_${_v}_${_cfg} "")
@@ -37,4 +41,21 @@ if(MSVC)
 	# /MANIFEST:NO: no embedded manifest, which would change how Windows treats the binaries
 	add_link_options(/LTCG /OPT:REF /OPT:ICF /DEBUG /INCREMENTAL:NO /PDBALTPATH:%_PDB% /Brepro /machine:X86 /safeseh:no
 		/MANIFEST:NO /map)
+else()
+	set(CMAKE_C_FLAGS_${_cfg} "")
+	set(CMAKE_C_STANDARD 11)
+	set(CMAKE_C_STANDARD_REQUIRED ON)
+	set(CMAKE_C_EXTENSIONS ON)
+
+	# Warnings: -Wall -Wextra without
+	#   -Wsign-compare                 signed / unsigned compares (MSVC's 4018, off above)
+	#   -Wunused-parameter             the function tables give every handler the same parameters
+	#   -Wmissing-field-initializers   tables written as { value, 0 } or { 0 }
+	#   -Wmissing-braces               arrays of vectors initialised as one flat list of numbers
+	# The builds must stay free of warnings: fix the code rather than adding to this list.
+	add_compile_options(
+		"$<$<COMPILE_LANGUAGE:C>:-O2;-g;-fno-strict-aliasing;-ffp-contract=off;-fwrapv;-fvisibility=hidden>"
+		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-sign-compare;-Wno-unused-parameter>"
+		"$<$<COMPILE_LANGUAGE:C>:-Wno-missing-field-initializers;-Wno-missing-braces>")
+	add_compile_definitions("$<$<COMPILE_LANGUAGE:C>:NDEBUG>")
 endif()

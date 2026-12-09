@@ -30,7 +30,12 @@ set(REF_GL_SOURCES
 	${REF_GL_RESOURCE}
 	)
 
-add_library(ref_gl SHARED ${REF_GL_SOURCES})
+if(WIN32)
+	add_library(ref_gl SHARED ${REF_GL_SOURCES})
+else()
+	# no window and GL layer outside Windows yet: the sources are compiled, nothing is linked
+	add_library(ref_gl OBJECT ${REF_GL_SOURCES})
+endif()
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
 if(WIN32)

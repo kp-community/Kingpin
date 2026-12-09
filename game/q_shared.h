@@ -20,7 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	
 // q_shared.h -- included first by ALL program modules
 
-#ifdef _WIN32
+#include "../qcommon/q_platform.h"
+
+#ifdef _MSC_VER
 // unknown pragmas are SUPPOSED to be ignored, but....
 #pragma warning(disable : 4244)     // MIPS
 #pragma warning(disable : 4136)     // X86
@@ -39,7 +41,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <time.h>
 
-#if (defined _M_IX86 || defined __i386__) && !defined C_ONLY && !defined __sun__
+// the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
+#if KP_MSVC_X86 && !defined C_ONLY
 #define id386	1
 #else
 #define id386	0
@@ -147,15 +150,16 @@ extern vec3_t vec3_origin;
 // microsoft's fabs seems to be ungodly slow...
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
-#if !defined C_ONLY && !defined __linux__ && !defined __sgi
+// float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
+#if KP_MSVC_X86 && !defined C_ONLY
 extern long Q_ftol( float f );
 #else
-#define Q_ftol( f ) ( long ) (f)
+#define Q_ftol( f ) lrintf (f)
 #endif
 
 void vectoangles (vec3_t value1, vec3_t angles);
 
-#ifdef _WIN32
+#if KP_MSVC_X86 && !defined C_ONLY
 // Kingpin: DotProduct is an x87 function on Windows (three multiplies, two adds, the sum stored as a float)
 _inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {

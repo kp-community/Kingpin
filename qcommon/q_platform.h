@@ -1,0 +1,137 @@
+/*
+Copyright (C) 2026 The kp-engine contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+
+*/
+
+// q_platform.h -- compiler and platform differences, in one place
+//
+// Included by game/q_shared.h, so every engine module sees it first. It uses no engine type, so the renderer can
+// include it too. With MSVC it adds macros only: the Windows build compiles to the same code with or without it.
+//
+// - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. The only condition under which x86 inline assembly
+//   (the __asm blocks) is compiled; every other compiler and architecture takes the C path.
+// - KP_INLINE, KP_NORETURN, KP_EXPORT, KP_STATIC_ASSERT: portable spellings of compiler extensions.
+// - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
+//   _inline, __cdecl), with the MSVC behaviour, so call sites stay as they are.
+
+#ifndef Q_PLATFORM_H
+#define Q_PLATFORM_H
+
+#include <stdint.h>
+
+#if defined _MSC_VER && defined _M_IX86
+#define KP_MSVC_X86		1
+#else
+#define KP_MSVC_X86		0
+#endif
+
+#ifdef _MSC_VER
+#define KP_INLINE		__inline
+#define KP_NORETURN		__declspec(noreturn)
+#define KP_EXPORT		__declspec(dllexport)
+// MSVC's C mode has no _Static_assert before /std:c11: a typedef of a negative-sized array fails the compile
+#define KP_STATIC_ASSERT(cond, name)	typedef char kp_static_assert_##name[(cond) ? 1 : -1]
+#else
+#define KP_INLINE		inline
+#define KP_NORETURN		__attribute__((noreturn))
+#ifdef _WIN32
+#define KP_EXPORT		__declspec(dllexport)
+#else
+#define KP_EXPORT		__attribute__((visibility("default")))
+#endif
+#define KP_STATIC_ASSERT(cond, name)	_Static_assert (cond, #name)
+#endif
+
+// the file formats and the network protocol are written with these sizes
+KP_STATIC_ASSERT (sizeof (int) == 4, int_is_32_bits);
+KP_STATIC_ASSERT (sizeof (short) == 2, short_is_16_bits);
+KP_STATIC_ASSERT (sizeof (float) == 4, float_is_32_bits);
+
+
+#ifndef _WIN32
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+/*
+The MSVC _snprintf and _vsnprintf, which the code relies on (it adds their result to an offset, or tests it for -1).
+C99's snprintf differs in both the result and the buffer, so these are not mapped to it. For an output of len
+characters and a buffer of count:
+	len < count		the output and a terminator; returns len
+	len == count	the output without a terminator; returns len
+	len > count		the first count characters without a terminator; returns -1
+*/
+
+// the character at count - 1 of a truncated output (vsnprintf stores a terminator there); out of line, as the
+// temporary buffer is only needed in that case
+static __attribute__((noinline, unused)) void kp_vsnprintf_last (char *buf, size_t count, const char *fmt, va_list ap)
+{
+	char	small[1024];
+	char	*tmp;
+
+	tmp = count < sizeof (small) ? small : (char *)malloc (count + 1);
+	if (!tmp)
+		return;		// out of memory: the output stays terminated one character early
+	vsnprintf (tmp, count + 1, fmt, ap);
+	buf[count - 1] = tmp[count - 1];
+	if (tmp != small)
+		free (tmp);
+}
+
+static inline int kp_vsnprintf (char *buf, size_t count, const char *fmt, va_list ap)
+{
+	va_list	copy;
+	int		len;
+
+	va_copy (copy, ap);
+	len = vsnprintf (buf, count, fmt, copy);
+	va_end (copy);
+	if (len < 0)
+		return -1;
+	if ((size_t)len < count)
+		return len;
+	if (count)
+		kp_vsnprintf_last (buf, count, fmt, ap);
+	return (size_t)len == count ? len : -1;
+}
+
+static inline __attribute__((format (printf, 3, 4))) int kp_snprintf (char *buf, size_t count, const char *fmt, ...)
+{
+	va_list	ap;
+	int		len;
+
+	va_start (ap, fmt);
+	len = kp_vsnprintf (buf, count, fmt, ap);
+	va_end (ap);
+	return len;
+}
+
+#define _snprintf	kp_snprintf
+#define _vsnprintf	kp_vsnprintf
+#define _stricmp	strcasecmp
+#define _strnicmp	strncasecmp
+#define stricmp		strcasecmp
+#define _inline		__inline__
+#define __cdecl		// one calling convention
+
+#endif	// !_WIN32
+
+#endif	// Q_PLATFORM_H
