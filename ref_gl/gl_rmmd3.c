@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  * art. The result fills the same rmodel_t fields the glTF morph path fills (fpos, fnorm, vframes[].lightnormalindex, verts, indexes, meshes,
  * materials, emitters, gltf = 1; md3 = 1), so every consumer of a glTF replacement serves an MD3 one unchanged.
  *
- * The format (manual/modding.md "MD3 models"): little-endian; a 108-byte header, frames (56 bytes each), tags (112 bytes, frame-major),
+ * The format (kp-docs, Modding > Models, "MD3 models"): little-endian; a 108-byte header, frames (56 bytes each), tags (112 bytes, frame-major),
  * then a chain of surfaces, each a 108-byte header followed by its shaders (68 bytes), triangles (3 x i32), st (2 x f32, one per vertex, shared
  * by all frames) and xyz-normals (4 x i16 per vertex per frame: xyz at 1/64 unit, the normal as latitude / longitude bytes). Offsets inside a
  * surface are relative to its header. Quake axes and units: no conversion.
