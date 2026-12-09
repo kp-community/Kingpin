@@ -393,6 +393,7 @@ gotnewcl:
 
 	// parse some info from the info strings
 	strncpy (newcl->userinfo, userinfo, sizeof(newcl->userinfo)-1);
+	newcl->userinfo[sizeof(newcl->userinfo)-1] = 0;		// (already 0: newcl was cleared)
 	SV_UserinfoChanged (newcl);
 
 	// send the connect packet to the client

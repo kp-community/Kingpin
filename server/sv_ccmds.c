@@ -360,7 +360,16 @@ void SV_WriteServerFile (qboolean autosave)
 		Com_sprintf (comment,sizeof(comment), "%2i:%i%i %2i/%2i  ", newtime->tm_hour
 			, newtime->tm_min/10, newtime->tm_min%10,
 			newtime->tm_mon+1, newtime->tm_mday);
-		strncat (comment, sv.configstrings[CS_NAME], sizeof(comment)-1-strlen(comment) );
+		// then as much of the level's name as fits
+		{
+			int		used = strlen (comment);
+			int		len = strlen (sv.configstrings[CS_NAME]);
+
+			if (len > (int)sizeof(comment) - 1 - used)
+				len = (int)sizeof(comment) - 1 - used;
+			memcpy (comment + used, sv.configstrings[CS_NAME], len);
+			comment[used + len] = 0;
+		}
 	}
 	else
 	{	// autosaved

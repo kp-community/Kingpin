@@ -396,10 +396,6 @@ void SV_AreaEdicts_r (areanode_t *node)
 		return;		// terminal node
 
 	// recurse down both sides
-	if (!node->children)
-		return;
-
-	// recurse down both sides
 	if ( area_maxs[node->axis] > node->dist )
 		SV_AreaEdicts_r ( node->children[0] );
 	if ( area_mins[node->axis] < node->dist )

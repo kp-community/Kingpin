@@ -126,12 +126,12 @@ Writes a delta update of an entity_state_t list to the message.
 // Kingpin passes client->client_version as a 4th argument (the caller, SV_WriteFrameToClient, supplies it).
 void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t *msg, int version)
 {
-	entity_state_t	*oldent;
+	entity_state_t	*oldent = NULL;		// set whenever oldnum is not 9999
 	int		from_num_entities;
 	int		newindex;
 	int		newnum;
 	int		bits;
-	entity_state_t	*newent;
+	entity_state_t	*newent = NULL;		// set whenever newnum is not 9999
 	int		oldnum;
 	int		oldindex;
 	MSG_WriteByte (msg, svc_packetentities);

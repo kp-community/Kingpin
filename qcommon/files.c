@@ -222,9 +222,8 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	filelink_t		*link;
 
 	fs_lastfile_set = 1;
-	strncpy (fs_last_file, filename, 64);
-	if (strlen (filename) > 64)
-		fs_last_file[63] = 0;
+	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
+	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
 	file_from_pak = 0;
 
