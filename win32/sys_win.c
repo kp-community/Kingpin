@@ -1097,7 +1097,9 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		//	_controlfp( ~( _EM_ZERODIVIDE /*| _EM_INVALID*/ ), _MCW_EM );
-		_controlfp( _PC_24, _MCW_PC );
+#if KP_MSVC_X86
+		_controlfp( _PC_24, _MCW_PC );	// x87 precision control: x86 only (the x64 CRT rejects it)
+#endif
 		Qcommon_Frame (time);
 
 		oldtime = newtime;
