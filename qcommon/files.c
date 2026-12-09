@@ -1076,13 +1076,8 @@ void patch_snapshot_walk (FILE **f, char *dir)
 			}
 			strcpy (namek, strstr (list8[i], "./") + 2);
 			_findfirst (list8[i], &fileinfo);
-#if KP_MSVC_X86
-			// the 32-bit build passes the 64-bit time_write to %ld, as it always has: the line gets the time's low and
-			// high halves and the size, not the checksum (patch_create reads it back the same way)
-			fprintf (*f, "\"%s\" %ld %i %i\n", namek, fileinfo.time_write, fileinfo.size, checksum);
-#else
-			fprintf (*f, "\"%s\" %ld %i %i\n", namek, (long)fileinfo.time_write, (int)fileinfo.size, checksum);
-#endif
+			// time_write is 64 bits on every build: written as long long, read back by patch_create with %lld
+			fprintf (*f, "\"%s\" %lld %i %i\n", namek, (long long)fileinfo.time_write, (int)fileinfo.size, checksum);
 			free (list8[i]);
 		}
 	}
@@ -1178,11 +1173,11 @@ next:
 	SCR_UpdateScreen ();
 }
 
-/* one line of the snapshot file, as patch_create_f reads it (1036 bytes each) */
+/* one line of the snapshot file, as patch_create_f reads it (1040 bytes each) */
 typedef struct
 {
 	char	name[1024];
-	long	time;
+	long long	time;
 	int		size;
 	int		checksum;
 } patchentry_t;
@@ -1232,7 +1227,7 @@ void patch_create_f (void)
 			}
 			il++;
 		}
-		fscanf (f, "%ld %i %i\n", &entry->time, &entry->size, &entry->checksum);
+		fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum);
 		if (numfiles8 % 100 == 0)
 		{
 			Com_Printf (".");
