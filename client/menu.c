@@ -3516,7 +3516,7 @@ int PlayerConfig_ScanAndSelect( void )
 
 	qsort( s_pmi, s_numplayermodels, sizeof( s_pmi[0] ), pmicmpfnc );
 
-	memset( s_pmnames, 0, 0x200 );
+	memset( s_pmnames, 0, sizeof( s_pmnames ) );
 	for ( s_rate_i = 0; s_rate_i < s_numplayermodels; s_rate_i++ )
 	{
 		s_pmnames[s_rate_i] = s_pmi[s_rate_i].displayname;
