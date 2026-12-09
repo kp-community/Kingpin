@@ -2208,6 +2208,11 @@ void CL_AddPacketEntities (frame_t *frame)
 				// RAFAEL: the money bag some players carry on their back
 				if (s1->renderfx2 & RF2_MONEYBAG)
 				{
+					// the colour shell below is drawn from ent as the player's parts left it: the bag's model is put back
+					// afterwards, or the shell drew the bag with the player's frame number ("no such frame")
+					struct model_s	*keep_model = ent.model;
+					int				keep_anim = ent.anim;
+
 					ent.model = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
 					ent.skinnum = 0;
 					ent.frame = 0;
@@ -2227,6 +2232,8 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.frame = s1->frame;
 					ent.skinnum = s1->skinnum;
 					ent.skin = NULL;
+					ent.model = keep_model;
+					ent.anim = keep_anim;
 				}
 			}
 			else
