@@ -25,7 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //
 // - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. The only condition under which x86 inline assembly
 //   (the __asm blocks) is compiled; every other compiler and architecture takes the C path.
-// - KP_INLINE, KP_NORETURN, KP_EXPORT, KP_STATIC_ASSERT: portable spellings of compiler extensions.
+// - KP_INLINE, KP_NORETURN, KP_STATIC_ASSERT: portable spellings of compiler extensions.
 // - KP_PRINTF (f, a): a printf-like function whose format is argument f and whose values start at argument a, so
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
@@ -45,17 +45,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef _MSC_VER
 #define KP_INLINE		__inline
 #define KP_NORETURN		__declspec(noreturn)
-#define KP_EXPORT		__declspec(dllexport)
 // MSVC's C mode has no _Static_assert before /std:c11: a typedef of a negative-sized array fails the compile
 #define KP_STATIC_ASSERT(cond, name)	typedef char kp_static_assert_##name[(cond) ? 1 : -1]
 #else
 #define KP_INLINE		inline
 #define KP_NORETURN		__attribute__((noreturn))
-#ifdef _WIN32
-#define KP_EXPORT		__declspec(dllexport)
-#else
-#define KP_EXPORT		__attribute__((visibility("default")))
-#endif
 #define KP_STATIC_ASSERT(cond, name)	_Static_assert (cond, #name)
 #endif
 
@@ -121,7 +115,7 @@ static inline int kp_vsnprintf (char *buf, size_t count, const char *fmt, va_lis
 	return (size_t)len == count ? len : -1;
 }
 
-static inline __attribute__((format (printf, 3, 4))) int kp_snprintf (char *buf, size_t count, const char *fmt, ...)
+static inline KP_PRINTF (3, 4) int kp_snprintf (char *buf, size_t count, const char *fmt, ...)
 {
 	va_list	ap;
 	int		len;

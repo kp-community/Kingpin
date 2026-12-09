@@ -1044,7 +1044,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			VectorCopy (cl.refdef.vieworg, org);
 			org[2] -= 32;
 			VectorCopy (cl.predicted_angles, angles);
-			head = &flame_juncs2[s1->number];
 			last_time = &view_flame_last_time;
 			prev_last_time = &view_flame_prev_last_time;
 			broken_flag = &view_flame_was_broken_flag;
@@ -1054,7 +1053,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			AngleVectors (ent->angles, forward, right, vup);
 			VectorCopy (ent->origin, org);
 			VectorCopy (ent->angles, angles);
-			head = &flame_juncs2[s1->number];
 			last_time = &s1->last_time;
 			prev_last_time = &s1->prev_last_time;
 			broken_flag = &s1->broken_flag;
@@ -1429,7 +1427,6 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 		AngleVectors (ent->angles, forward, right, vup);
 
 		VectorCopy (origin, start2);
-		head = &flame_heads[s1->number];
 		VectorCopy (start2, start);
 
 		VectorMA (start, 30, forward, end);

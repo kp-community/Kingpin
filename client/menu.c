@@ -1979,8 +1979,6 @@ void M_Menu_Credits_f( void )
 
 void Game_MenuInit( void )
 {
-	/* The five skill level names, NULL terminated. Unused: the code below uses the same literals directly. */
-
 	s_game_menu.x = M_VW() * 0.50;
 	s_game_menu.nitems = 0;
 	s_game_menu.xoffset = -50;
@@ -2763,7 +2761,6 @@ static menulist_s	s_startmap_list;
 static menulist_s	s_rules_box;
 
 void StartServer_LoadMapList( void );
-extern int FS_filelength( FILE *f );	// qcommon/files.c
 
 
 
@@ -2800,7 +2797,7 @@ void StartServer_LoadMapList( void )
 	{
 		length = FS_filelength( fp );
 		buffer = malloc( length );
-		IGNORE_RESULT( fread( buffer, length, 1, fp ) );
+		(void)!fread( buffer, length, 1, fp );
 	}
 
 	s = buffer;
@@ -3642,7 +3639,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		body_dir = head_dir = legs_dir = skinfolder[0];
 		if ( f )
 		{
-			IGNORE_RESULT( fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] ) );
+			(void)!fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] );
 			fclose( f );
 			if ( skinfolder[0][0] )
 			{
@@ -3681,11 +3678,11 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		{
 			while ( !feof( fp ) )
 			{
-				IGNORE_RESULT( fscanf( fp, "%c", &ch ) );
+				(void)!fscanf( fp, "%c", &ch );
 				if ( ch >= '1' && ch <= '9' )
 				{
 					k = ch - '1';
-					IGNORE_RESULT( fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) ) );
+					(void)!fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) );
 					strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], k, 0 ), "none" );
 				}
 				else if ( ch == '+' )
@@ -3693,7 +3690,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 					for ( n = 0; n < 8; n++ )
 						if ( !*PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) )
 							break;
-					IGNORE_RESULT( fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) ) );
+					(void)!fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
 				}
 			}
 			fclose( fp );

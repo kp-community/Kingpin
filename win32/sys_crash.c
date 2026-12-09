@@ -24,16 +24,12 @@ See the GNU General Public License for more details.
 #include "../qcommon/qcommon.h"
 #include "winquake.h"
 #include <dbghelp.h>
+#include <inttypes.h>
 
-// Addresses and stack slots are pointer-sized (DWORD_PTR, the same type as DWORD on 32-bit Windows). A full address is
-// printed with CRASH_ADDR and CRASH_A: eight hex digits on 32-bit, the pointer's width on 64-bit.
+// Addresses and stack slots are pointer-sized (DWORD_PTR, the same type as DWORD on 32-bit Windows)
 #ifdef _WIN64
-#define CRASH_ADDR		"%p"
-#define CRASH_A(a)		((void *)(a))
 #define CRASH_SP		"rsp"
 #else
-#define CRASH_ADDR		"%08x"
-#define CRASH_A(a)		((unsigned)(a))
 #define CRASH_SP		"esp"
 #endif
 
@@ -53,7 +49,7 @@ static void Crash_Where (DWORD_PTR addr, char *out, int size)
 		_snprintf (out, size, "%s+0x%x", base ? base + 1 : path, (unsigned)(addr - (DWORD_PTR)mod));
 	}
 	else
-		_snprintf (out, size, "0x" CRASH_ADDR, CRASH_A (addr));
+		_snprintf (out, size, "0x%08" PRIxPTR, (uintptr_t)addr);
 	out[size - 1] = 0;
 }
 
@@ -138,9 +134,9 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 
 		Crash_Where ((DWORD_PTR)er->ExceptionAddress, where, sizeof(where));
 		if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
-			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s access=%s target=0x" CRASH_ADDR " report=%s", (unsigned)er->ExceptionCode,
+			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s access=%s target=0x%08" PRIxPTR " report=%s", (unsigned)er->ExceptionCode,
 				Crash_CodeName (er->ExceptionCode), where, er->ExceptionInformation[0] == 0 ? "read" : er->ExceptionInformation[0] == 8 ? "execute" : "write",
-				CRASH_A (er->ExceptionInformation[1]), KPLog_Q (base));
+				(uintptr_t)er->ExceptionInformation[1], KPLog_Q (base));
 		else
 			_snprintf (line, sizeof(line), "crash code=0x%08x kind=%s at=%s report=%s", (unsigned)er->ExceptionCode, Crash_CodeName (er->ExceptionCode),
 				where, KPLog_Q (base));
@@ -164,8 +160,8 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 
 #ifdef _WIN64
 			_snprintf (line, sizeof(line), "registers rax=%p rbx=%p rcx=%p rdx=%p rsi=%p rdi=%p rbp=%p rsp=%p rip=%p\n",
-				CRASH_A (c->Rax), CRASH_A (c->Rbx), CRASH_A (c->Rcx), CRASH_A (c->Rdx), CRASH_A (c->Rsi), CRASH_A (c->Rdi),
-				CRASH_A (c->Rbp), CRASH_A (c->Rsp), CRASH_A (c->Rip));
+				(void *)c->Rax, (void *)c->Rbx, (void *)c->Rcx, (void *)c->Rdx, (void *)c->Rsi, (void *)c->Rdi,
+				(void *)c->Rbp, (void *)c->Rsp, (void *)c->Rip);
 			line[sizeof(line) - 1] = 0;
 			Crash_Write (f, line);
 			Crash_StackScan (f, c->Rsp);

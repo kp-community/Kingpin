@@ -57,13 +57,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KP_PRIx64	PRIx64
 #endif
 
-// a static function or variable that nothing uses yet, kept on purpose (GCC and Clang would warn)
-#ifdef __GNUC__
-#define KP_UNUSED	__attribute__((unused))
-#else
-#define KP_UNUSED
-#endif
-
 // the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
 #if KP_MSVC_X86 && !defined C_ONLY
 #define id386	1

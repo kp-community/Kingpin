@@ -563,8 +563,6 @@ extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
 extern	cvar_t	*rate;	// cl_main.c
 void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy (dst, src, size - 1), terminated at size - 1
-// a result ignored on purpose (glibc marks fread, fscanf and others "warn_unused_result", which a (void) cast does not silence)
-#define IGNORE_RESULT(x)	do { if (x) {} } while (0)
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
 void DrawStringScoreboard (int x, int y, char *s, const float *color);	// console.c

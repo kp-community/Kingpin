@@ -833,7 +833,8 @@ double Sys_MicroSeconds (void)
 ================
 Sys_PhysicalMemory
 
-The machine's physical memory as GlobalMemoryStatus gives it to this 32-bit program (capped on large machines).
+The machine's physical memory as GlobalMemoryStatus gives it, at most INT_MAX (the 32-bit build, which is not
+large-address aware, is given no more than that).
 ================
 */
 size_t Sys_PhysicalMemory (void)
@@ -841,7 +842,11 @@ size_t Sys_PhysicalMemory (void)
 	MEMORYSTATUS	ms;
 
 	GlobalMemoryStatus (&ms);
+#ifdef _WIN64
+	return ms.dwTotalPhys < INT_MAX ? ms.dwTotalPhys : INT_MAX;
+#else
 	return ms.dwTotalPhys;
+#endif
 }
 
 /*

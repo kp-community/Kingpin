@@ -924,11 +924,6 @@ void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig,
 	}
 }
 
-static KP_UNUSED int Gltf_NodeHasMesh (const cgltf_node *n)
-{
-	return n->mesh != NULL;
-}
-
 // 1 + the index of the primitive's material in the file, 0 for none
 static int Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p)
 {
@@ -1282,31 +1277,6 @@ static int Gltf_ImageOk (const cgltf_texture_view *tv, const char *slot, const c
 		return 0;
 	}
 	return 1;
-}
-
-// a list of the names of the first few materials in a feature's warning
-typedef struct
-{
-	int		count;
-	char	names[120];
-} gwarn_t;
-
-static KP_UNUSED void Gltf_WarnAdd (gwarn_t *w, const cgltf_material *m)
-{
-	w->count++;
-	if (w->count <= 3)
-	{
-		int		l = (int)strlen (w->names);
-
-		_snprintf (w->names + l, sizeof(w->names) - 1 - l, "%s'%s'", l ? ", " : "", m->name ? m->name : "(unnamed)");
-		w->names[sizeof(w->names) - 1] = 0;
-	}
-}
-
-static KP_UNUSED void Gltf_WarnEmit (const gwarn_t *w, const char *feature)
-{
-	if (w->count && gl_report)
-		RM_Diag (RMD_IGNORED, gl_label, 0, "%s on %i material(s) (%s%s): not supported yet", feature, w->count, w->names, w->count > 3 ? ", ..." : "");
 }
 
 // the TEXCOORD set a texture view samples: KHR_texture_transform's texCoord overrides the textureInfo's (KHR_texture_transform, "texCoord")

@@ -874,14 +874,18 @@ static int ModuleFile (void *module, char *path, int size, uintptr_t *base)
 }
 
 // no SHA-256 outside Windows yet: sha256=unknown
+static void ModuleEvent (const char *what, const char *path, uintptr_t base)
+{
+	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=unknown path=%s", what, base, KPLog_Q (path));
+}
+
 void KPLog_Module (const char *what, void *module)
 {
 	char		path[PATH_MAX];
 	uintptr_t	base;
 
-	if (!ModuleFile (module, path, sizeof(path), &base))
-		return;
-	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=unknown path=%s", what, base, KPLog_Q (path));
+	if (ModuleFile (module, path, sizeof(path), &base))
+		ModuleEvent (what, path, base);
 }
 
 // the command line, the arguments joined by spaces
@@ -953,7 +957,7 @@ static void SystemFacts (void)
 	if (!ModuleFile (NULL, exe, sizeof(exe), &base))
 		return;
 	name = strrchr (exe, '/');
-	KPLog_Module (name ? name + 1 : exe, NULL);
+	ModuleEvent (name ? name + 1 : exe, exe, base);
 }
 
 #endif	// !_WIN32

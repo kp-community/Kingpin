@@ -6,7 +6,7 @@
 # GCC and Clang: C11 with GNU extensions (not the compiler's default, which can be C23, where true and false are
 # keywords), -O2 -g whatever CMAKE_BUILD_TYPE says, and code generation kept close to MSVC's: no type-based alias
 # analysis (the code reads floats through int pointers), no fused multiply-add (/fp:precise does not contract either),
-# signed overflow wraps, and only symbols marked KP_EXPORT (q_platform.h) are exported. No -ffast-math.
+# signed overflow wraps, and symbols are hidden by default. No -ffast-math.
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _cfg)
 if(MSVC)

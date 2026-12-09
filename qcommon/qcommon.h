@@ -735,6 +735,7 @@ void	FS_ExecAutoexec (void);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
+int		FS_filelength (FILE *f);
 // note: this can't be called from another DLL, due to MS libc issues
 
 int		FS_LoadFile (char *path, void **buffer);

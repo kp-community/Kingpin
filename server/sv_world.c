@@ -461,8 +461,7 @@ int SV_PointContents (vec3_t p)
 
 		// might intersect, so do an exact clip
 		headnode = SV_HullForEntity (hit);
-		// as in Quake II, a box (not SOLID_BSP) is tested with the entity's angles: it set up none for boxes and did not
-		// pass them
+		// a box (not SOLID_BSP) is tested with the entity's angles too, as in Quake II
 		if (hit->solid != SOLID_BSP)
 		{
 			if (!pm_trace_clip_ents)
