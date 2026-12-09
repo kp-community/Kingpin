@@ -480,3 +480,32 @@ typedef struct
 	int		numareaportals;
 	int		firstareaportal;
 } darea_t;
+
+// the structures above are read from and written to files as they are: their sizes are the file formats' and must
+// not depend on the compiler or the architecture
+KP_STATIC_ASSERT (sizeof (dpackfile_t) == 64, dpackfile_t_size);
+KP_STATIC_ASSERT (sizeof (dpackheader_t) == 12, dpackheader_t_size);
+KP_STATIC_ASSERT (sizeof (pcx_t) == 130, pcx_t_size);
+KP_STATIC_ASSERT (sizeof (dstvert_t) == 4, dstvert_t_size);
+KP_STATIC_ASSERT (sizeof (dtriangle_t) == 12, dtriangle_t_size);
+KP_STATIC_ASSERT (sizeof (dtrivertx_t) == 4, dtrivertx_t_size);
+KP_STATIC_ASSERT (sizeof (daliasframe_t) == 44, daliasframe_t_size);
+KP_STATIC_ASSERT (sizeof (dmdl_t) == 68, dmdl_t_size);
+KP_STATIC_ASSERT (sizeof (dsprframe_t) == 80, dsprframe_t_size);
+KP_STATIC_ASSERT (sizeof (dsprite_t) == 92, dsprite_t_size);
+KP_STATIC_ASSERT (sizeof (miptex_t) == 100, miptex_t_size);
+KP_STATIC_ASSERT (sizeof (lump_t) == 8, lump_t_size);
+KP_STATIC_ASSERT (sizeof (dheader_t) == 160, dheader_t_size);
+KP_STATIC_ASSERT (sizeof (dmodel_t) == 48, dmodel_t_size);
+KP_STATIC_ASSERT (sizeof (dvertex_t) == 12, dvertex_t_size);
+KP_STATIC_ASSERT (sizeof (dplane_t) == 20, dplane_t_size);
+KP_STATIC_ASSERT (sizeof (dnode_t) == 28, dnode_t_size);
+KP_STATIC_ASSERT (sizeof (texinfo_t) == 76, texinfo_t_size);
+KP_STATIC_ASSERT (sizeof (dedge_t) == 4, dedge_t_size);
+KP_STATIC_ASSERT (sizeof (dface_t) == 20, dface_t_size);
+KP_STATIC_ASSERT (sizeof (dleaf_t) == 28, dleaf_t_size);
+KP_STATIC_ASSERT (sizeof (dbrushside_t) == 4, dbrushside_t_size);
+KP_STATIC_ASSERT (sizeof (dbrush_t) == 12, dbrush_t_size);
+KP_STATIC_ASSERT (sizeof (dvis_t) == 68, dvis_t_size);
+KP_STATIC_ASSERT (sizeof (dareaportal_t) == 8, dareaportal_t_size);
+KP_STATIC_ASSERT (sizeof (darea_t) == 8, darea_t_size);

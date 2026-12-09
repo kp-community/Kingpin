@@ -423,7 +423,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	if (!packhandle)
 		return NULL;
 
-	fread (&header, 1, sizeof(header), packhandle);
+	(void)!fread (&header, 1, sizeof(header), packhandle);	// a short read is not detected (as in Quake II)
 	if (LittleLong(header.ident) != IDPAKHEADER)
 		Com_Error (ERR_FATAL, "%s is not a packfile", packfile);
 	header.dirofs = LittleLong (header.dirofs);
@@ -437,10 +437,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
 
 	fseek (packhandle, header.dirofs, SEEK_SET);
-	fread (info, 1, header.dirlen, packhandle);
+	(void)!fread (info, 1, header.dirlen, packhandle);
 
 // crc the directory to check for modifications
 	checksum = Com_BlockChecksum ((void *)info, header.dirlen);
+	(void)checksum;		// tested in the NO_ADDONS build only
 
 #ifdef NO_ADDONS
 	if (checksum != PAK0_CHECKSUM)
@@ -1014,6 +1015,12 @@ void FS_InitFilesystem (void)
 }
 
 
+/*
+patch_snapshot and patch_create list the files of the main folder and compare two such lists. They use the Windows
+CRT's directory functions, so other platforms have the commands without the work.
+*/
+#ifdef _WIN32
+
 #include <io.h>
 void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
@@ -1290,3 +1297,17 @@ void patch_create_f (void)
 	fclose (f);
 	Com_Printf ("\nPatch complete.\n\n");
 }
+
+#else	// !_WIN32
+
+void patch_snapshot_f (void)
+{
+	Com_Printf ("patch_snapshot is only available on Windows\n");
+}
+
+void patch_create_f (void)
+{
+	Com_Printf ("patch_create is only available on Windows\n");
+}
+
+#endif	// _WIN32
