@@ -39,7 +39,8 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	byte	*datak;
 	void	**bounds;
 	int		*numbounds;
-	int		*hdrn;
+	int		hdrn[0x17];		// the MDX header
+	int		kept;			// sub-objects whose bounds are read
 	void	*memj;
 
 	for (i8 = 0; i8 < sv.num_objectbounds_cached; i8++)
@@ -70,17 +71,30 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 	numbounds = ge->GetNumObjectBounds ();
 	bounds = ge->GetObjectBoundsPointer ();
-	hdrn = malloc (0x5c);
 	datak = buf;
-	for (i8 = 0; i8 < 0x17u; i8++)
-		hdrn[i8] = LittleLong (((int *)buf)[i8]);
-
 	for (i8 = 0; i8 < 8; i8++)
 		model_part->object_bounds[i8] = 0;
+	// a file whose bounds cannot be read is cached with no sub-objects (simple collision), so it is read and reported once
+	memset (hdrn, 0, sizeof(hdrn));
+	if (len < (int)sizeof(hdrn))
+		Com_Printf ("MDX_GetObjectBounds: \"%s\" is shorter than an MDX header\nUsing simple collision detection.\n\n", mdx_filename);
+	else
+	{
+		for (i8 = 0; i8 < 0x17u; i8++)
+			hdrn[i8] = LittleLong (((int *)buf)[i8]);
+		// the bounds read below (each kept sub-object's hdrn[9] frames of 0x18 bytes, from offset hdrn[20]) must lie in the file
+		kept = hdrn[12] < MAX_MODELPART_OBJECTS ? hdrn[12] : MAX_MODELPART_OBJECTS;
+		if (hdrn[9] < 0 || hdrn[20] < 0 || (kept > 0 && (__int64)hdrn[20] + (__int64)kept * hdrn[9] * 0x18 > len))
+		{
+			Com_Printf ("MDX_GetObjectBounds: \"%s\" has bad object-bounds offsets\nUsing simple collision detection.\n\n", mdx_filename);
+			hdrn[12] = 0;
+		}
+	}
 
 	if (*numbounds > 0x800)
 	{
 		Com_Printf ("MDX_GetObjectBounds: Out of ObjectBounds items\n\n");
+		FS_FreeFile (buf);
 		return;
 	}
 
@@ -105,7 +119,6 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	model_part->objectbounds_filename = Z_TagMalloc (strlen (mdx_filename) + 1, 0x2fe);
 	strcpy (model_part->objectbounds_filename, mdx_filename);
 	sv.num_objectbounds_cached++;
-	free (hdrn);
 	FS_FreeFile (buf);
 }
 
