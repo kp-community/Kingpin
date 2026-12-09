@@ -22,12 +22,15 @@ set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 # the release, the commit and the dirty flag, for common.c (version string) and the version resource
 kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 
-# the platform's system layer and the version resource
+# the platform's system layer and the version resource; client/vid_menu.c keeps its place in the link order (it was
+# win32/vid_menu.c)
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
 		win32/cd_win.c win32/conproc.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
-		win32/snd_win.c win32/sys_crash.c win32/sys_win.c win32/vid_dll.c win32/vid_menu.c)
+		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
+else()
+	set(KP_PLATFORM_SOURCES client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.

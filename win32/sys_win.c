@@ -31,6 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <conio.h>
 #include <tlhelp32.h>
 #include "../win32/conproc.h"
+#include "../client/cl_sys.h"
 
 #define MINIMUM_WIN_MEMORY	0x0a00000
 #define MAXIMUM_WIN_MEMORY	0x1000000
@@ -511,8 +512,6 @@ Sys_SendKeyEvents
 Send Key_Event calls
 ================
 */
-double Sys_MicroSeconds (void);
-
 void Sys_SendKeyEvents (void)
 {
     MSG        msg;
@@ -819,6 +818,93 @@ double Sys_MicroSeconds (void)
 		QueryPerformanceFrequency (&freq);
 	QueryPerformanceCounter (&t);
 	return (double)t.QuadPart * 1000000.0 / (double)freq.QuadPart;
+}
+
+/*
+================
+Sys_PhysicalMemory
+
+The machine's physical memory as GlobalMemoryStatus gives it to this 32-bit program (capped on large machines).
+================
+*/
+size_t Sys_PhysicalMemory (void)
+{
+	MEMORYSTATUS	ms;
+
+	GlobalMemoryStatus (&ms);
+	return ms.dwTotalPhys;
+}
+
+/*
+================
+Sys_ParentalLock
+
+The original installer's parental lock: on when the registry value ParentalLock is set; its password is the value
+Password. Returns 1 with the password in password (cut to size) when both are there.
+================
+*/
+int Sys_ParentalLock (char *password, int size)
+{
+	HKEY	hKey;
+	DWORD	len;
+	DWORD	type;
+	LONG	status;
+	BYTE	buf[256];
+	int		on = 0;
+
+	len = 0x100;
+	if (RegOpenKeyEx (HKEY_LOCAL_MACHINE, "Software\\Xatrix\\Kingpin\\1.00.000", 0, KEY_QUERY_VALUE, &hKey) == 0)
+	{
+		status = RegQueryValueEx (hKey, "ParentalLock", NULL, &type, buf, &len);
+		len = 0x100;
+		if (status == 0 && buf[0] != 0)
+		{
+			if (RegQueryValueEx (hKey, "Password", NULL, &type, buf, &len) == 0)
+			{
+				buf[sizeof(buf) - 1] = 0;
+				strncpy (password, (char *)buf, size - 1);
+				password[size - 1] = 0;
+				on = 1;
+			}
+		}
+		RegCloseKey (hKey);
+	}
+	return on;
+}
+
+/*
+================
+Sys_DefaultLanguageId
+================
+*/
+int Sys_DefaultLanguageId (void)
+{
+	return GetSystemDefaultLangID ();
+}
+
+/*
+================
+Sys_LaunchHeat
+
+The original install's heat.net launcher (heat\gotoheat.exe), started without waiting for it.
+================
+*/
+void Sys_LaunchHeat (void)
+{
+	WinExec (".\\heat\\gotoheat.exe 5185", 1);
+}
+
+/*
+================
+Sys_OpenURL
+================
+*/
+void Sys_OpenURL (const char *url)
+{
+	char	cmd[1024];
+
+	Com_sprintf (cmd, sizeof(cmd), "explorer.exe %s", url);
+	WinExec (cmd, 1);
 }
 
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)

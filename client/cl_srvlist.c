@@ -19,6 +19,7 @@ See the GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "../qcommon/q_platform.h"
 #include "cl_srvlist.h"
 
 #define SRVL_MAX_LINE	256

@@ -21,7 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
-#include <windows.h>
+#include "cl_sys.h"
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
 #include "cl_xdl.h"
@@ -174,6 +174,24 @@ void CL_WriteDemoMessage (void)
 	fwrite (net_message.data+8,	len, 1, cls.demofile);
 }
 
+/*
+====================
+CL_CopyString
+
+What strncpy (dst, src, size - 1) followed by dst[size - 1] = 0 does: at most size - 1 characters, the rest of dst
+zeroed. Names longer than the buffer are cut on purpose here.
+====================
+*/
+void CL_CopyString (char *dst, const char *src, int size)
+{
+	int		i;
+
+	for (i = 0; i < size - 1 && src[i]; i++)
+		dst[i] = src[i];
+	for ( ; i < size; i++)
+		dst[i] = 0;
+}
+
 
 /*
 ====================
@@ -271,7 +289,7 @@ void CL_Record_f (void)
 	//
 	// write out messages to hold the startup information
 	//
-	SZ_Init (&buf, buf_data, sizeof(buf_data));
+	SZ_Init (&buf, (byte *)buf_data, sizeof(buf_data));
 
 	// send the serverdata
 	MSG_WriteByte (&buf, svc_serverdata);
@@ -771,9 +789,9 @@ void CL_Disconnect (void)
 	// send a disconnect message to the server
 	final[0] = clc_stringcmd;
 	strcpy ((char *)final+1, "disconnect");
-	Netchan_Transmit (&cls.netchan, strlen(final), final);
-	Netchan_Transmit (&cls.netchan, strlen(final), final);
-	Netchan_Transmit (&cls.netchan, strlen(final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
 
 	CL_ClearState ();
 
@@ -1628,8 +1646,7 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 			return true;
 	if (add && dl_numnewmodels < MAX_CLIENTS)
 	{
-		strncpy (dl_newmodels[dl_numnewmodels], model, MAX_QPATH - 1);
-		dl_newmodels[dl_numnewmodels++][MAX_QPATH - 1] = 0;
+		CL_CopyString (dl_newmodels[dl_numnewmodels++], model, MAX_QPATH);
 		return true;
 	}
 	return false;
@@ -1819,42 +1836,49 @@ void CL_RequestNextDownload (void)
 						precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 5;
 						return; // started a download
 					}
+				/* fall through */
 			case 5:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_grenade launcher.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 6;
 					return; // started a download
 				}
+				/* fall through */
 			case 6:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_heavy machinegun.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 7;
 					return; // started a download
 				}
+				/* fall through */
 			case 7:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_pipe.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 8;
 					return; // started a download
 				}
+				/* fall through */
 			case 8:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_pistol.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 9;
 					return; // started a download
 				}
+				/* fall through */
 			case 9:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_shotgun.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 10;
 					return; // started a download
 				}
+				/* fall through */
 			case 10:
 				Com_sprintf(fn, sizeof(fn), "players/%sw_tommygun.mdx", model);
 				if (!CL_CheckOrDownloadFile(fn)) {
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 11;
 					return; // started a download
 				}
+				/* fall through */
 			case 11:
 				// a model the client did not have: its skinfolder.txt (where its skins are) and extras.txt (its accessories);
 				// both are optional, so a server without them answers "not found" once
@@ -1865,6 +1889,7 @@ void CL_RequestNextDownload (void)
 						return; // started a download
 					}
 				}
+				/* fall through */
 			case 12:
 				if (dl_player_new) {
 					Com_sprintf(fn, sizeof(fn), "players/%sextras.txt", model);
@@ -1875,6 +1900,7 @@ void CL_RequestNextDownload (void)
 					}
 				}
 				dl_extra = 0;
+				/* fall through */
 			case 13:
 				// the extras models the player's variant (the characters after the three skin numbers) selects, as CL_LoadClientModelParts
 				if (strlen (skin) > 12) {
@@ -1894,6 +1920,7 @@ void CL_RequestNextDownload (void)
 						}
 					}
 				}
+				/* fall through */
 			case 14:
 				CL_GetSkinFolders (va ("players/%s", model), parts);
 				Com_sprintf(fn, sizeof(fn), "%shead_%c%c%c.tga", parts[1], skin[0], skin[1], skin[2]);
@@ -1901,6 +1928,7 @@ void CL_RequestNextDownload (void)
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 15;
 					return; // started a download
 				}
+				/* fall through */
 			case 15:
 				CL_GetSkinFolders (va ("players/%s", model), parts);
 				Com_sprintf(fn, sizeof(fn), "%sbody_%c%c%c.tga", parts[0], skin[4], skin[5], skin[6]);
@@ -1908,6 +1936,7 @@ void CL_RequestNextDownload (void)
 					precache_check = CS_PLAYERSKINS + i * PLAYER_MULT + 16;
 					return; // started a download
 				}
+				/* fall through */
 			case 16:
 				CL_GetSkinFolders (va ("players/%s", model), parts);
 				Com_sprintf(fn, sizeof(fn), "%slegs_%c%c%c.tga", parts[2], skin[8], skin[9], skin[10]);
@@ -2093,43 +2122,21 @@ void CL_Precache_f (void)
 	CL_RequestNextDownload();
 }
 
-extern char		parental_buf[];	// char[32]
-void CL_ReadParentalLock (void)	/* reads the parental lock password from the registry (called by CL_InitLocal) */
+void CL_ReadParentalLock (void)	/* the installer's parental lock and its password, from the platform layer (called by CL_InitLocal) */
 {
-	HKEY	hKey;
-	DWORD	size;
-	DWORD	type;
-	LONG	status;
-	BYTE	buf[256];
-
-	size = 0x100;
-	if (RegOpenKeyEx (HKEY_LOCAL_MACHINE, "Software\\Xatrix\\Kingpin\\1.00.000", 0, KEY_QUERY_VALUE, &hKey) == 0)
-	{
-		status = RegQueryValueEx (hKey, "ParentalLock", NULL, &type, buf, &size);
-		size = 0x100;
-		if (status == 0 && buf[0] != 0)
-		{
-			if (RegQueryValueEx (hKey, "Password", NULL, &type, buf, &size) == 0)
-			{
-				strcpy (parental_buf, buf);
-				Cvar_ForceSet ("cl_parental_lock", "1");
-			}
-		}
-		RegCloseKey (hKey);
-	}
+	if (Sys_ParentalLock (parental_buf, sizeof(parental_buf)))
+		Cvar_ForceSet ("cl_parental_lock", "1");
 }
 
 void CL_CheckSystem (void)
 {
-	MEMORYSTATUS	ms;
 	char			mem[256];
 	int				megs;
 	cvar_t			*cfgver;
 
 	Com_Printf ("\n------- Checking System ------------\n");
-	GlobalMemoryStatus (&ms);
-	megs = (int)ceil ((int)ms.dwTotalPhys * (1.0 / 1048576.0));
-	_itoa (megs, mem, 10);
+	megs = (int)ceil ((int)Sys_PhysicalMemory () * (1.0 / 1048576.0));
+	Com_sprintf (mem, sizeof(mem), "%i", megs);
 	cl_physical_memory = Cvar_Get ("cl_physical_memory", "0", CVAR_NOSET);
 	Cvar_ForceSet ("cl_physical_memory", mem);
 	if (cl_physical_memory->value < 128)
@@ -2158,13 +2165,14 @@ void CL_CheckSystem (void)
 	Com_Printf ("------------------------------------\n\n ");
 }
 
-/* prints the local time; no caller (a debug leftover) */
+/* the "time" command: prints the local time */
 void CL_PrintTime (void)
 {
 	char	timebuf[128];
+	time_t	now;
 
-	_tzset ();
-	_strtime (timebuf);
+	time (&now);
+	strftime (timebuf, sizeof(timebuf), "%H:%M:%S", localtime (&now));
 	Com_Printf ("The current time is: %s\n", timebuf);
 }
 
@@ -2649,7 +2657,6 @@ double			cl_lag_game_ms;
 static int		lag_max, lag_n, lag_nev, lag_active_frames, lag_inactive_run;
 static lagfrec_t	*lag_rec, lag_cur;
 static lagfev_t	*lag_ev;
-static double	lag_prev_t0, lag_qpc_ms;
 static int		lag_sndloads;
 static float	lag_sndload_ms;
 static double	lag_pump2_us;		// perf_pump2_us at the frame's start
@@ -2657,16 +2664,7 @@ static unsigned	lag_msgs[4];		// the message totals at the end of the frame befo
 
 double CL_LagMs (void)
 {
-	static double	freq;
-	LARGE_INTEGER	t;
-
-	if (!freq)
-	{
-		QueryPerformanceFrequency (&t);
-		freq = 1000.0 / (double)t.QuadPart;
-	}
-	QueryPerformanceCounter (&t);
-	return (double)t.QuadPart * freq;
+	return Sys_MicroSeconds () * 0.001;
 }
 
 #define LAG_T(x)	do { if (cl_lag_on) lag_cur.x = CL_LagMs (); } while (0)

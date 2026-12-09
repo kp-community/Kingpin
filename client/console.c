@@ -73,11 +73,11 @@ void DrawAltString (int x, int y, char *s)
 	}
 }
 
-void DrawStringScoreboard (int x, int y, char *s, int arg4)
+void DrawStringScoreboard (int x, int y, char *s, const float *color)
 {
 	while (*s)
 	{
-		re.DrawCharScoreboard (x, y, *s, arg4, 1.0f, 1.0f);
+		re.DrawCharScoreboard (x, y, *s, REF_COLOR_ARG (color), 1.0f, 1.0f);
 		x+=10;
 		s++;
 	}
@@ -595,7 +595,6 @@ The input line scrolls horizontally if typing goes beyond the right edge
 */
 void Con_DrawInput (void)
 {
-	int		y;
 	int		i;
 	char	*text;
 
@@ -618,8 +617,6 @@ void Con_DrawInput (void)
 		text += 1 + key_linepos - con.linewidth;
 		
 // draw it
-	y = con.vislines-16;
-
 	for (i=0 ; i<con.linewidth ; i++)
 		re.DrawChar ( (i+1)<<3, con.vislines - 22, text[i]);
 
@@ -787,7 +784,7 @@ void Con_DrawNotify (void)
 						cnt--;
 						continue;
 					}
-					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], (int)con_notify_color, scale * 0.5,
+					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], REF_COLOR_ARG (con_notify_color), scale * 0.5,
 						(con_notifytime->value * 1000 > age) ? alpha1 : (1.0 - (time / (con_notifytime->value * 2000.0) - 0.5) * 2) * alpha1);
 				}
 				y += (int)(scale * 9.0);
@@ -805,12 +802,12 @@ void Con_DrawNotify (void)
 		con_notify_color[2] = 1;
 		if (chat_team)
 		{
-			DrawStringScoreboard (8, v, "say_team:", (int)con_notify_color);
+			DrawStringScoreboard (8, v, "say_team:", con_notify_color);
 			skip = 9;
 		}
 		else
 		{
-			DrawStringScoreboard (8, v, "say:", (int)con_notify_color);
+			DrawStringScoreboard (8, v, "say:", con_notify_color);
 			skip = 5;
 		}
 		s = chat_buffer;
@@ -819,7 +816,7 @@ void Con_DrawNotify (void)
 		x = 0;
 		while (s[x])
 		{
-			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], (int)con_notify_color, 1.0f, 1.0f);
+			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], REF_COLOR_ARG (con_notify_color), 1.0f, 1.0f);
 			x++;
 		}
 		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));

@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <direct.h>
 #include <io.h>
 #include <conio.h>
+#include "../client/cl_sys.h"
 
 //===============================================================================
 
@@ -135,6 +136,11 @@ int Sys_Milliseconds (void)
 void Sys_Mkdir (char *path)
 {
 	_mkdir (path);
+}
+
+int Sys_TruncateFile (FILE *f, long length)
+{
+	return _chsize (_fileno (f), length);
 }
 
 //============================================

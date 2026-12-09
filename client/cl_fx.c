@@ -565,7 +565,6 @@ void CL_ParticleEffect (vec3_t org, vec3_t dir, int color, int count)
 {
 	int			i, j;
 	cparticle_t	*p;
-	float		d;
 
 	for (i=0 ; i<count ; i++)
 	{
@@ -735,7 +734,7 @@ void CL_UpdateSparks (void)
 	vec3_t			viewpos, pos;
 	cspark_t		*s;
 	trace_t			tr;
-	float			speed, speed2, dot, v;
+	float			speed, speed2;
 	float backoff, change;
 	float			movedist, step, d, d2, scale, sz, frac, tt, f;
 	cparticle_t		*p;
@@ -1126,6 +1125,7 @@ void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count)
 	}
 
 spawn:
+	p = NULL;
 	for (i=0 ; i<count ; i++)
 	{
 		if (!free_particles)
@@ -1154,7 +1154,7 @@ spawn:
 		p->alphavel = -1.0 / (0.5 + frand()*0.3);
 	}
 
-	if (type == 5)
+	if (type == 5 && p)		// (the last particle; none when count is 0)
 	{
 		VectorCopy (org, p->org);
 		VectorClear (p->vel);
@@ -1750,7 +1750,7 @@ void CL_FlyParticles (vec3_t origin, int count)
 	if (!avelocities[0][0])
 	{
 		for (i=0 ; i<NUMVERTEXNORMALS*3 ; i++)
-			avelocities[0][i] = (rand()&255) * 0.01;
+			((float *)avelocities)[i] = (rand()&255) * 0.01;
 	}
 
 
@@ -1766,6 +1766,7 @@ void CL_FlyParticles (vec3_t origin, int count)
 		angle = ltime * avelocities[i][2];
 		sr = sin(angle);
 		cr = cos(angle);
+		(void)sr; (void)cr;		// (the roll is not used)
 	
 		forward[0] = cp*cy;
 		forward[1] = cp*sy;
@@ -1849,7 +1850,7 @@ void CL_BfgParticles (entity_t *ent)
 	if (!avelocities[0][0])
 	{
 		for (i=0 ; i<NUMVERTEXNORMALS*3 ; i++)
-			avelocities[0][i] = (rand()&255) * 0.01;
+			((float *)avelocities)[i] = (rand()&255) * 0.01;
 	}
 
 
@@ -1865,6 +1866,7 @@ void CL_BfgParticles (entity_t *ent)
 		angle = ltime * avelocities[i][2];
 		sr = sin(angle);
 		cr = cos(angle);
+		(void)sr; (void)cr;		// (the roll is not used)
 	
 		forward[0] = cp*cy;
 		forward[1] = cp*sy;
@@ -1995,7 +1997,7 @@ void CL_TrapParticles (entity_t *ent)
 				dir[2] = k * 8;
 	
 				VectorNormalize (dir);						
-				vel = 50 + rand()&63;
+				vel = (50 + rand())&63;
 				VectorScale (dir, vel, p->vel);
 
 				p->accel[0] = p->accel[1] = 0;

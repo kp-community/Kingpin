@@ -132,12 +132,6 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
-static int scr_lastframe;	/* unused */
-static int scr_plaque;	/* unused */
-static int scr_pause_alpha;	/* unused */
-static int scr_cursor_cur;	/* unused */
-static int scr_oldframe;	/* unused */
-static int scr_lastframe_alpha;	/* unused */
 static	int			current;
 static	graphsamp_t	values[1024];
 
@@ -619,13 +613,22 @@ int entitycmpfnc( const entity_t *a, const entity_t *b )
 	/*
 	** all other models are sorted by model then skin
 	*/
+	// (a pointer difference fits an int only on 32-bit builds; elsewhere the pointers are compared)
 	if ( a->model == b->model )
 	{
+#if UINTPTR_MAX > 0xffffffffu
+		return ( a->skin > b->skin ) - ( a->skin < b->skin );
+#else
 		return ( ( int ) a->skin - ( int ) b->skin );
+#endif
 	}
 	else
 	{
+#if UINTPTR_MAX > 0xffffffffu
+		return ( a->model > b->model ) - ( a->model < b->model );
+#else
 		return ( ( int ) a->model - ( int ) b->model );
+#endif
 	}
 }
 
@@ -1450,7 +1453,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 	float	sx, sy;
 	char	*p;
 	int		a, b, c, n, i;
-	int		w, h, ix, iy, step;
+	int		ix, iy, step;
 	int		pw, ph, gx, gy;
 	float	alpha, fy;
 	int		idx;
@@ -1548,7 +1551,6 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		{
 			float	col[3];
 			char	buf[256];
-			char	name[128];
 
 			token = COM_Parse (&s);
 			index = atoi (token);
@@ -1562,12 +1564,12 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			col[0] = 0.4f;
 			col[1] = 0.4f;
 			col[2] = 0.2f;
-			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, 30, buf, (int)col);
+			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, 30, buf, col);
 			sprintf (buf, "%s", ci->name);
 			col[0] = 1.0f;
 			col[1] = 1.0f;
 			col[2] = 1.0f;
-			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, viddef.height - 0x50, buf, (int)col);
+			DrawStringScoreboard (viddef.width / 4 - (int)(strlen (buf) / 2) * 10, viddef.height - 0x50, buf, col);
 			continue;
 		}
 
@@ -1610,7 +1612,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			c = atoi (token);
 			Com_sprintf (tmp, sizeof(tmp), "%4i %4i %5i", a, b, c);
 			strcat (name, tmp);
-			DrawStringScoreboard (x, y, name, (int)col);
+			DrawStringScoreboard (x, y, name, col);
 			continue;
 		}
 
@@ -1625,7 +1627,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			col[2] = (p[2] - '1') * 0.1;
 			token = COM_Parse (&s);
 			p = token;
-			DrawStringScoreboard (x, y, p, (int)col);
+			DrawStringScoreboard (x, y, p, col);
 			continue;
 		}
 
@@ -1707,8 +1709,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			y = atoi (token) - 120 + viddef.height/2;
 			SCR_AddDirtyPoint (x, y);
 			SCR_AddDirtyPoint (x+159, y+31);
-			token = COM_Parse (&s);
-			atoi (token);		// skin / unused
+			token = COM_Parse (&s);		// skin / unused
 			token = COM_Parse (&s);
 			index = atoi (token);
 			if (index >= MAX_CLIENTS || index < 0)
@@ -2256,7 +2257,6 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			index = cl.frame.playerstate.stats[atoi (token)];
 			if (index >= MAX_IMAGES)
 				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
-			if (cl.configstrings[CS_IMAGES+index])
 			{
 				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);		// patch: ammo icon 11 left, 8 up
 				re.DrawStretchPicAlpha (HudPX(606, -11), HudPY(438, -8), (int)(w * 0.75), (int)(h * 0.75), cl.configstrings[CS_IMAGES+index], 0.75f);
@@ -2302,7 +2302,6 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			index = cl.frame.playerstate.stats[atoi (token)];
 			if (index >= MAX_IMAGES)
 				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
-			if (cl.configstrings[CS_IMAGES+index])
 			{
 				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
 				re.DrawStretchPicAlpha (HudX(302), HudY(438), (int)(w * 0.8), (int)(h * 0.8), cl.configstrings[CS_IMAGES+index],
@@ -2564,11 +2563,11 @@ void SCR_DrawCrosshairName (void)
 			if (half < 4)
 				half = 4;
 			DrawStringScoreboard (scr_vrect.x + scr_vrect.width / 2 - len * 5,
-				scr_vrect.y + scr_vrect.height / 2 + (where == 0 ? -half - 8 - 12 : half + 8), buf, (int)dir);
+				scr_vrect.y + scr_vrect.height / 2 + (where == 0 ? -half - 8 - 12 : half + 8), buf, dir);
 			return;
 		}
 	}
-	DrawStringScoreboard (viddef.width / 2 - (int)(strlen (buf) / 2), viddef.height - 32, buf, (int)dir);
+	DrawStringScoreboard (viddef.width / 2 - (int)(strlen (buf) / 2), viddef.height - 32, buf, dir);
 }
 
 //=======================================================

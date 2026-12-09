@@ -210,7 +210,7 @@ typedef enum {
 
 typedef enum {key_game, key_console, key_message, key_menu} keydest_t;
 
-/* Kingpin: Quake II's client_static_t with 7 download dwords after downloadpercent */
+/* Kingpin: Quake II's client_static_t with 7 download fields after downloadpercent */
 typedef struct
 {
 	connstate_t	state;
@@ -245,12 +245,12 @@ typedef struct
 	dltype_t	downloadtype;
 	int			downloadpercent;
 
-	// Kingpin addition: 7 dwords between downloadpercent and demorecording, used by CL_CheckOrDownloadFile,
+	// Kingpin addition: 7 fields between downloadpercent and demorecording, used by CL_CheckOrDownloadFile,
 	// CL_Download_f, the download progress code and Con_DrawConsole -- extra download state (progress/size/timing).  Fields: dl_nblocks = number of 1 KB blocks (negative while resuming: minus the blocks already on disk), dl_got = malloc'd byte per block (non-zero once received), dl_reqtime = malloc'd int per block (realtime of the last nextdl2 request), dl_data = malloc'd whole-file buffer, dl_written = last block flushed to disk (-1 none), dl_recvd = blocks received, dl_start = realtime at the request (download5 id).
 	int			dl_nblocks;
-	int			dl_got;
-	int			dl_reqtime;
-	int			dl_data;
+	char		*dl_got;
+	int			*dl_reqtime;
+	char		*dl_data;
 	int			dl_written;
 	int			dl_recvd;
 	int			dl_start;
@@ -451,6 +451,8 @@ void CL_ForceWall (vec3_t start, vec3_t end, int color);
 void CL_FlameEffects (centity_t *ent, vec3_t origin);
 void CL_GenericParticleEffect (vec3_t org, vec3_t dir, int color, int count, int numcolors, int dirspread, float alphavel);
 void CL_BubbleTrail2 (vec3_t start, vec3_t end, int dist);
+void CL_FlameThrowerTrail (centity_t *cent, vec3_t org);
+void CL_GrenadeTrailSprite (vec3_t org);
 void CL_Heatbeam (vec3_t start, vec3_t end);
 void CL_ParticleSteamEffect (vec3_t org, vec3_t dir, int color, int count, int magnitude);
 void CL_TrackerTrail (vec3_t start, vec3_t end, int particleColor);
@@ -553,9 +555,16 @@ extern 	kbutton_t 	in_activate;	// "+activate" / "-activate"
 extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
 extern	cvar_t	*rate;	// cl_main.c
+void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy (dst, src, size - 1), terminated at size - 1
+// a result ignored on purpose (glibc marks fread, fscanf and others "warn_unused_result", which a (void) cast does not silence)
+#define IGNORE_RESULT(x)	do { if (x) {} } while (0)
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
-void DrawStringScoreboard (int x, int y, char *s, int arg4);	// console.c
+void DrawStringScoreboard (int x, int y, char *s, const float *color);	// console.c
+
+// The renderer's DrawCharScoreboard takes its colour (a float[3]) in an int slot (ref_ex.h), which holds a pointer only
+// on 32-bit builds: a 64-bit build needs that slot to be pointer-sized first.
+#define REF_COLOR_ARG(c)	((int)(intptr_t)(c))
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
 /* the download loop (cl_parse.c), see cl_dlsched.h */
@@ -732,10 +741,3 @@ void CL_DrawInventory (void);
 //
 void CL_PredictMovement (void);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
-
-#if id386
-void x86_TimerStart( void );
-void x86_TimerStop( void );
-void x86_TimerInit( unsigned long smallest, unsigned longest );
-unsigned long *x86_TimerGetHistogram( void );
-#endif

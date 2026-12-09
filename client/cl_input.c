@@ -388,9 +388,9 @@ void CL_ClampPitch (void)
 		&& cl.frame.playerstate.pmove.pm_type != PM_BIKE)
 	{
 		if (cl.viewangles[PITCH] + pitch > 89)
-		cl.viewangles[PITCH] = 89 - pitch;
-	if (cl.viewangles[PITCH] + pitch < -89)
-		cl.viewangles[PITCH] = -89 - pitch;
+			cl.viewangles[PITCH] = 89 - pitch;
+		if (cl.viewangles[PITCH] + pitch < -89)
+			cl.viewangles[PITCH] = -89 - pitch;
 		return;
 	}
 

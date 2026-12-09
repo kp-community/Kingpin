@@ -453,20 +453,9 @@ void CL_ParseTEnt (void)
 	   SFXFIRE/SFXFIRET/SFXSMOKE/SFXSMOKE2. */
 	float	shf0, shf1, shf2;
 	int		shi0, shi1;
-	vec3_t	pos, pos2, dir, vel, tmp, ang, p;
+	vec3_t	pos, pos2, dir;
 	explosion_t	*ex;
-	kp_lightpaint_t	*s;
-	cspark_t	*sp;
-	trace_t	tr;
-	int		rainarg, cnt, r, i, j, k, n;
-	int		nx, ny, nz;
-	float	f, g, life, sc, len, w, h, a, b;
-	float	h1, h2, w1, w2;
-	float	t1, t2, t3, t4;
-	float	f1, f2, f3;
-	double	d;
-	int		id;
-	int		size, tt;
+	int		cnt, r;
 
 	type = MSG_ReadByte (&net_message);
 
@@ -1461,7 +1450,6 @@ void CL_AddExplosions (void)
 	int			f;
 	float		bounce, speed;
 	trace_t		tr;
-	vec3_t		pos;
 	int			j;
 
 	for (i=0, ex=cl_explosions ; i< MAX_EXPLOSIONS ; i++, ex++)
@@ -1579,6 +1567,8 @@ void CL_AddExplosions (void)
 			ent->alpha = (5.0 - (float)f)/5.0;
 			ex->ent.skinnum = 0;
 			ent->flags |= RF_TRANSLUCENT;
+			break;
+		default:
 			break;
 		}
 
