@@ -255,6 +255,23 @@ int XDL_ParsePatchCmd (const char *s, xdl_pcmd_t *p)
 	}
 	if (!strncmp (w, "cmp", 3) && (w[3] == ' ' || w[3] == 0 || w[3] == '\n'))
 		return p->kind = XDL_P_CMP;
+	if (!strncmp (w, "fps", 3) && (w[3] == ' ' || w[3] == 0 || w[3] == '\n'))
+	{
+		if (sscanf (w + 3, "%d", &p->a) < 1)
+			p->a = 0;
+		return p->kind = XDL_P_FPS;
+	}
+	if (!strncmp (w, "upd", 3) && (w[3] == ' ' || w[3] == 0 || w[3] == '\n'))
+	{
+		n = sscanf (w + 3, "%d %d", &p->a, &p->b);
+		if (n < 1)
+			p->a = 0;
+		if (n < 2)
+			p->b = 0;
+		return p->kind = XDL_P_UPD;
+	}
+	if (!strncmp (w, "snp", 3) && (w[3] == ' ' || w[3] == 0 || w[3] == '\n'))
+		return p->kind = XDL_P_SNP;
 	if (!strncmp (w, "error ", 6))
 	{
 		const char	*t = w + 6;
@@ -275,4 +292,13 @@ int XDL_ParsePatchCmd (const char *s, xdl_pcmd_t *p)
 		p->text[n] = w[n];
 	p->text[n] = 0;
 	return p->kind = XDL_P_OTHER;
+}
+
+int XDL_UpdateMsec (int sv_fps, int fps)
+{
+	if (fps < XDL_FPS_MIN || fps > XDL_FPS_MAX)
+		return 0;
+	if (sv_fps >= fps && sv_fps <= XDL_FPS_MAX && sv_fps % fps == 0)
+		return (sv_fps / fps) * (1000 / sv_fps);	// whole server frames; the server's time step is 1000 / sv_fps, an integer division
+	return 1000 / fps;
 }

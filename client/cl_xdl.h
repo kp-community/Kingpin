@@ -32,7 +32,10 @@ See the GNU General Public License for more details.
  *   the whole file's size. Later packets (blk > 0) carry chunk blk. The client asks for chunks 1.. with "nextdl2 a b c" (up to 3 per packet).
  * "\x7Fp ..." commands (svc_stufftext): "dlr <KB/s> <flags>" the server's download rate cap and, in flags bit 0, that the last chunk may be
  *   asked for while others are outstanding; "cmp" asks for the client's compression level, answered with the client command
- *   "\x7Fp cmp <net_compress>"; "error <text>" a message to show. Others ("fps", "upd", "snp") are not download features and are ignored.
+ *   "\x7Fp cmp <net_compress>"; "error <text>" a message to show; "fps <N>" the server runs N frames a second (sent only to
+ *   clients that gave the connect word "fps"); "upd <N> [x]" the snapshots a second this client gets (also at the start of demos kpded2
+ *   records above 10, with x 1); "snp" the server rounds this client's position to the nearest eighth (connect word "snp"). The client
+ *   asks for an update rate with the client command "\x7Fp upd <N>".
  */
 #ifndef CL_XDL_H
 #define CL_XDL_H
@@ -44,6 +47,10 @@ See the GNU General Public License for more details.
 #define XDL_CPACKET_MAX		65536			// output of one svc_cpacket (the patch's buffer is 8 KB; this is generous)
 #define XDL_MAX_STREAM		(1024 * 1024 * 1024)	// a transfer larger than this is refused (memory: the transfer is kept until it is written)
 #define XDL_CONNECT_CAP		" cmp=1"		// appended to the connect string
+#define XDL_CONNECT_FPS		" fps"			// connect word: this client follows "\x7Fp fps" / "upd" (an update rate other than 10)
+#define XDL_CONNECT_SNP		" snp"			// connect word: this client's prediction rounds like the server once told "\x7Fp snp"
+#define XDL_FPS_MIN			10				// update rates accepted from "fps" / "upd"
+#define XDL_FPS_MAX			250
 
 #define XDL_MORE			0
 #define XDL_DONE			1
@@ -89,16 +96,20 @@ int XDL_Percent (const xdl_t *x);
 int XDL_FormatRequest (char *out, int outsize, const int *chunks, int n);
 
 /* the "\x7Fp" server commands */
-enum { XDL_P_NONE, XDL_P_DLR, XDL_P_CMP, XDL_P_ERROR, XDL_P_OTHER };
+enum { XDL_P_NONE, XDL_P_DLR, XDL_P_CMP, XDL_P_ERROR, XDL_P_FPS, XDL_P_UPD, XDL_P_SNP, XDL_P_OTHER };
 
 typedef struct
 {
 	int		kind;
-	int		a, b;					// dlr: rate cap in KB/s, flags
+	int		a, b;					// dlr: rate cap in KB/s, flags; fps: N; upd: N, x (0 when missing)
 	char	text[256];				// error: the message; other: the command word
 } xdl_pcmd_t;
 
 /* recognises a "\x7Fp ..." command; XDL_P_NONE for any other stuffed text */
 int XDL_ParsePatchCmd (const char *s, xdl_pcmd_t *p);
+
+/* milliseconds between two snapshots at fps updates a second from a server running sv_fps frames a second (0: not known): the server's
+   own time step when fps divides sv_fps, else 1000 / fps. 100 for 10; 0 when fps is out of range */
+int XDL_UpdateMsec (int sv_fps, int fps);
 
 #endif

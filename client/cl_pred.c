@@ -283,6 +283,8 @@ void CL_PredictMovement (void)
 
 	frame = 0;
 
+	pm_snap_nearest = cls.snapfix;	// the server rounds this client's position the same way (kpded2's "snp")
+
 	// run frames
 	while (++ack < current)
 	{
@@ -332,6 +334,7 @@ void CL_PredictMovement (void)
 		if (pending_step_seq != current && CL_StepSmooth (pm.s.origin[2] - oldz, &pm))
 			pending_step_seq = current;
 	}
+	pm_snap_nearest = false;
 
 
 	// copy results out for rendering

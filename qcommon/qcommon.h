@@ -710,6 +710,7 @@ Common between server and client so prediction matches
 */
 
 extern float pm_airaccelerate;
+extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the nearest eighth instead of towards 0 (kpded2's "snp")
 
 void Pmove (pmove_t *pmove);
 
