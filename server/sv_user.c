@@ -165,9 +165,22 @@ void SV_Configstrings_f (void)
 
 	// write a packet full of data
 
-	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2 
+	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2
 		&& start < MAX_CONFIGSTRINGS)
 	{
+		if (sv.num_dlnames && start >= CS_IMAGES && start < CS_IMAGES + MAX_IMAGES)
+		{	// kpded2's download list (SV_DownloadIndex) in place of the image names, which follow at begin (SV_Begin_f)
+			if (start - CS_IMAGES >= sv.num_dlnames)
+			{
+				start = CS_IMAGES + MAX_IMAGES;
+				continue;
+			}
+			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
+			MSG_WriteShort (&sv_client->netchan.message, start);
+			MSG_WriteString (&sv_client->netchan.message, sv.dlnames[start - CS_IMAGES]);
+			start++;
+			continue;
+		}
 		if (sv.configstrings[start][0])
 		{
 			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
@@ -265,6 +278,32 @@ void SV_Begin_f (void)
 		Com_Printf ("SV_Begin_f from different level\n");
 		SV_New_f ();
 		return;
+	}
+
+	// kpded2's download list took the place of the image names (SV_Configstrings_f): the real ones go out first, a packet at a
+	// time ("cmd begin <spawncount> <next>")
+	if (sv.num_dlnames && sv_client->state == cs_connected)
+	{
+		int		start = Cmd_Argc () > 2 ? atoi (Cmd_Argv (2)) : 0;
+
+		if (start < 0)
+			start = 0;
+		while (sv_client->netchan.message.cursize < MAX_MSGLEN/2 && start < MAX_IMAGES)
+		{
+			if (sv.configstrings[CS_IMAGES + start][0] || start < sv.num_dlnames)
+			{
+				MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
+				MSG_WriteShort (&sv_client->netchan.message, CS_IMAGES + start);
+				MSG_WriteString (&sv_client->netchan.message, sv.configstrings[CS_IMAGES + start]);
+			}
+			start++;
+		}
+		if (start < MAX_IMAGES)
+		{
+			MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+			MSG_WriteString (&sv_client->netchan.message, va ("cmd begin %i %i\n", svs.spawncount, start));
+			return;
+		}
 	}
 
 	sv_client->state = cs_spawned;
