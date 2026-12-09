@@ -38,6 +38,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 qboolean QGL_Init( const char *dllname );
 void     QGL_Shutdown( void );
 
+/*
+** QGL_GetProcAddress: an OpenGL entry point of the current context by name, or NULL. Every entry point beyond
+** OpenGL 1.1 is fetched through it; the GL binding implements it (qgl_win.c with wglGetProcAddress).
+** A pointer that is not NULL does not mean the driver has the function: some drivers (Mesa) return a stub for any
+** name. Decide on the GL version or the extension list first (GLC_Version, GLC_Extension in gl_core.h), then fetch.
+*/
+void    *QGL_GetProcAddress( const char *name );
+
 #ifndef APIENTRY
 #  define APIENTRY
 #endif

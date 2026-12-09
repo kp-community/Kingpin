@@ -855,7 +855,8 @@ static void RM_SetPbr (const rmodel_t *rm, rmg_draw_t *g, int mat, int cull_mode
 	g->pbr_emis = gm ? gm->pbr_emis : NULL;
 	for (k = 0; k < 3; k++)
 		g->pbr_emisf[k] = gm ? RM_PbrColour (gm->emis[k]) : 0.0f;
-	memcpy (g->pbr_xf[0], own ? gm->xf[RM_TEX_BASE] : ident, sizeof(ident));
+	// own implies gm; the test repeats it so GCC's fortified memcpy does not see a path through a NULL gm (-Warray-bounds)
+	memcpy (g->pbr_xf[0], own && gm ? gm->xf[RM_TEX_BASE] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[1], gm && m->mr == RMP_MR_EMBEDDED ? gm->xf[RM_TEX_MR] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[2], gm ? gm->xf[RM_TEX_NORMAL] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[3], gm ? gm->xf[RM_TEX_EMIS] : ident, sizeof(ident));

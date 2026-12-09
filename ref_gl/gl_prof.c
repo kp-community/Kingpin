@@ -296,16 +296,11 @@ static void Lag_GpuInit (void)
 		lag_gpu_state = ext && strstr (ext, "GL_EXT_timer_query") ? "only GL_EXT_timer_query (not used)" : "no timer query extension";
 		return;
 	}
-#ifdef _WIN32
-	*(void **)&lq_gen = (void *)qwglGetProcAddress ("glGenQueries");
-	*(void **)&lq_counter = (void *)qwglGetProcAddress ("glQueryCounter");
-	*(void **)&lq_geti = (void *)qwglGetProcAddress ("glGetQueryObjectiv");
-	*(void **)&lq_getui64 = (void *)qwglGetProcAddress ("glGetQueryObjectui64v");
-#else
-	lag_gpu_state = "timer queries not available on this platform yet";		// no GL entry-point lookup outside Windows yet
-	return;
-#endif
-	if (!lq_gen || !lq_counter || !lq_geti || !lq_getui64 || (size_t)lq_gen <= 3 || (size_t)lq_counter <= 3)
+	*(void **)&lq_gen = QGL_GetProcAddress ("glGenQueries");
+	*(void **)&lq_counter = QGL_GetProcAddress ("glQueryCounter");
+	*(void **)&lq_geti = QGL_GetProcAddress ("glGetQueryObjectiv");
+	*(void **)&lq_getui64 = QGL_GetProcAddress ("glGetQueryObjectui64v");
+	if (!lq_gen || !lq_counter || !lq_geti || !lq_getui64)
 	{
 		lag_gpu_state = "GL_ARB_timer_query advertised but entry points missing";
 		return;
@@ -916,11 +911,10 @@ static void Fcap_Write (void)
 	byte			*cur = NULL, *prev = NULL, *row = NULL;
 	FILE			*log, *img;
 	int				i, y0s, n, px, strip = fcap_w * FCAP_STRIP * 4;
-#ifdef _WIN32
-	fcap_getsub_t	getsub = (fcap_getsub_t)qwglGetProcAddress ("glGetTextureSubImage");		// GL 4.5: strips, no 33 MB block
-#else
-	fcap_getsub_t	getsub = NULL;		// no GL entry-point lookup outside Windows yet: the whole picture at once
-#endif
+	fcap_getsub_t	getsub = NULL;		// GL 4.5: strips, no 33 MB block; without it the whole picture at once
+
+	if (GLC_Version (4, 5) || GLC_Extension ("GL_ARB_get_texture_sub_image"))
+		*(void **)&getsub = QGL_GetProcAddress ("glGetTextureSubImage");
 
 	Com_sprintf (dir, sizeof(dir), "%s/framecap", ri.FS_Gamedir ());
 	(void)PROF_MKDIR (dir);
