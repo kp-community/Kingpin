@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 
 #include "ref.h"
 
@@ -70,6 +71,12 @@ typedef struct
 	vec3_t		kp_last_effect_pos;		// 0xA0C distance-checked against 12.0 units
 	byte		kp_ext[12];				// 0xA18..0xA23 unused
 } centity_t;
+
+#if KP_MSVC_X86
+// the 32-bit layout stays as it was (trailcount at 0x9F4)
+KP_STATIC_ASSERT (offsetof (centity_t, trailcount) == 0x9F4, centity_trailcount_offset);
+KP_STATIC_ASSERT (sizeof (centity_t) == 0xA24, centity_size);
+#endif
 
 #define MAX_CLIENTWEAPONMODELS		16		// Kingpin 1.21: 16 (Quake II 3.19: 20)
 /* Kingpin clientinfo_t (0x104 bytes): CL_LoadClientinfo fills name, icon / iconname, model[] / skin[] (CL_LoadClientModelParts /

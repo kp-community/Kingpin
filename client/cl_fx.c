@@ -1534,9 +1534,9 @@ void CL_DiminishingTrail (vec3_t start, vec3_t end, centity_t *old, int flags)
 
 		CL_BloodImpact (move, vec3_origin, 7, 1);
 
-		/* a Kingpin field at +0x9F4 of the third argument (not a Quake II centity_t member) is raised to 100 */
-		if (*(int *)((char *)old + 0x9F4) < 100)
-			*(int *)((char *)old + 0x9F4) = 100;
+		// Kingpin 1.21 raises the trail count to at least 100 here
+		if (old->trailcount < 100)
+			old->trailcount = 100;
 		VectorAdd (move, vec, move);
 	}
 }
