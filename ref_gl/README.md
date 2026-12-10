@@ -18,9 +18,9 @@ written to match the original game's behaviour.
 
 Prerequisites (Windows):
 
-- Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; the scripts expect 14.44.35207 by default). The
-  scripts use the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows. The CMake and Ninja that
-  come with the Build Tools do the build; nothing else is needed.
+- Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; `tools\vc14env.cmd` expects
+  14.44.35207 by default). The build uses the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows.
+  The CMake and Ninja that come with the Build Tools do the build; nothing else is needed.
 - Windows SDK 10.0.26100.
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
@@ -45,16 +45,11 @@ changes). The commit, the compiler version and the PDB's id appear in the render
 report. Builds are reproducible: the same commit with the same compiler gives the same DLL and a matching PDB, so a
 report from any clean build can be read by rebuilding its commit.
 
-## Releases and problem reports
-
-`tools\package.cmd URL` (URL: where the release's source is published) makes `dist\kp-refgl-<version>.zip` with the
-DLL, `ref_gl.pdb` (so crash reports name functions on the player's computer) and the documents. It needs nothing beyond
-Windows (the script runs in the PowerShell that comes with it). It refuses a working tree with uncommitted changes, a DLL
-built from another commit or with uncommitted changes, and a PDB that does not belong to the DLL.
+## Problem reports
 
 Players send the report folders described in Players > Problem reports on the [documentation site](https://kp-community.github.io/kp-docs).
 The `build` line of `report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`
-already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the release zip,
+already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the kp-engine release zip,
 or `build\win32-release` after building that commit) and open `crash.dmp` in WinDbg or `cdb -z crash.dmp` with that folder on the
 symbol path (`.ecxr`, `kv`, `!analyze -v`); an address `ref_gl.dll+0xOFFSET` from `report.txt` is `ref_gl+0xOFFSET` there.
 

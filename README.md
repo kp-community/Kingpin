@@ -24,8 +24,8 @@ the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
 - **The engine's modern work** (tag `v1.22.0-rc.1` and later), and everything after.
 
 The software renderer, the game DLL and the non-Windows ports of Quake II are not here. The renderer has its own
-README, manual and build in `ref_gl/`; the engine uses its two interface headers (`ref_ex.h`, `ranim.h`). Kingpin's
-game DLL (`gamex86.dll`) comes with the game.
+README and credits in `ref_gl/` and is a target of the same build; the engine uses its two interface headers
+(`ref_ex.h`, `ranim.h`). Kingpin's game DLL (`gamex86.dll`) comes with the game.
 
 ## What you need to run it
 
@@ -42,9 +42,9 @@ engine: it patches the original executable and does not apply to this one (the f
 
 Prerequisites (Windows):
 
-- Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; the scripts expect 14.44.35207 by default). The
-  scripts use the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows. The CMake and Ninja that
-  come with the Build Tools do the build; nothing else is needed.
+- Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; `tools\vc14env.cmd` expects
+  14.44.35207 by default). The build uses the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows.
+  The CMake and Ninja that come with the Build Tools do the build; nothing else is needed.
 - Windows SDK 10.0.26100.
 
 In a Command Prompt, from the repository root:
