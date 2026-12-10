@@ -196,4 +196,18 @@ typedef int	(*GetRefVersion_t) (const char **text);
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
 
+// the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
+// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
+// q_shared.h, and both include this file, so the copies cannot drift apart.
+ASSERT_SIZE_32_64 (entity_t, 236, 248);
+ASSERT_SIZE_32_64 (refdef_t, 132, 192);
+ASSERT_SIZE_32_64 (dlight_t, 44, 44);
+ASSERT_SIZE_32_64 (particle_t, 28, 28);
+ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
+ASSERT_SIZE_32_64 (lightstyle_t, 16, 16);
+ASSERT_SIZE_32_64 (entity_state_t, 848, 928);
+ASSERT_SIZE_32_64 (player_state_t, 768, 840);
+ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
+ASSERT_SIZE_32_64 (cvar_t, 28, 48);
+
 #endif	// REF_EX_H
