@@ -1,14 +1,17 @@
 # Build identification headers: kp_build.h (engine) and ref_build.h (renderer), written into the build tree.
 # The content: the release (KP_RELEASE in qcommon/qcommon.h, engine only), the commit the build comes from (12 hex
 # digits) and whether tracked files differ from it ("+"). Without git the commit is "unknown". KP_BUILDID_OVERRIDE
-# replaces the commit and clears the dirty flag, so two builds of different trees can be compared file for file.
+# replaces the commit and clears the dirty flag, so two builds of different trees can be compared file for file; it
+# holds for the configure it is given to (-DKP_BUILDID_OVERRIDE=<text>), and the next one goes back to git.
 #   kp_buildid_target(<target> <engine|ref> <header>): a target, run on every build, that keeps <header> up to date
 #   (it runs this file as a script); make the targets that compile against <header> depend on it.
 
 cmake_minimum_required(VERSION 3.28)
 
 if(NOT CMAKE_SCRIPT_MODE_FILE)
-	set(KP_BUILDID_OVERRIDE "" CACHE STRING "Build id written instead of the git commit (empty: use git)")
+	# kept for this configure, taken out of the cache
+	set(KP_BUILDID_OVERRIDE "${KP_BUILDID_OVERRIDE}")
+	unset(KP_BUILDID_OVERRIDE CACHE)
 	function(kp_buildid_target target kind header)
 		add_custom_target(${target}
 			COMMAND "${CMAKE_COMMAND}" -DKIND=${kind} "-DOUT=${header}" "-DREV=${KP_BUILDID_OVERRIDE}"

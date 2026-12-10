@@ -16,14 +16,16 @@ exit /b %errorlevel%
 # ref_gl\ref_version.h.
 #
 # It stops if a file is missing, the working tree differs from its commit, the DLL was built from another commit or with
-# uncommitted changes (build\ref_gl\gen\ref_build.h), or ref_gl.pdb does not belong to the DLL. A release is then
-# reproducible: the same commit built with the same compiler gives the same DLL and a matching PDB.
+# uncommitted changes (ref_gl\gen\ref_build.h in the build tree), or ref_gl.pdb does not belong to the DLL. A release
+# is then reproducible: the same commit built with the same compiler gives the same DLL and a matching PDB. The DLL is
+# the one in the build tree of preset win32-release (..\build\win32-release).
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path $env:PKG_ROOT).Path
 $url = $env:PKG_URL.Trim()
-$dll = Join-Path $root 'build\ref_gl\ref_gl.dll'
-$pdb = Join-Path $root 'build\ref_gl\ref_gl.pdb'
+$bin = Join-Path $root '..\build\win32-release'
+$dll = Join-Path $bin 'ref_gl.dll'
+$pdb = Join-Path $bin 'ref_gl.pdb'
 $out = Join-Path $root 'dist'
 
 function Stop-Package ($message) {
@@ -100,9 +102,9 @@ function Get-PdbGuid ($path) {
 $problems = New-Object System.Collections.ArrayList
 if (& git -C $root status --porcelain --untracked-files=no) { [void]$problems.Add('the working tree has uncommitted changes') }
 $head = (& git -C $root rev-parse --short=12 HEAD)
-$build = Join-Path $root 'build\ref_gl\gen\ref_build.h'
+$build = Join-Path $bin 'ref_gl\gen\ref_build.h'
 if (-not (Test-Path $build)) {
-	[void]$problems.Add('no build identity beside the DLL (build\ref_gl\gen\ref_build.h): rebuild with build.cmd')
+	[void]$problems.Add("no build identity ($build): build with cmake --build --preset win32-release")
 } else {
 	$id = [IO.File]::ReadAllText($build)
 	$commit = if ($id -match 'REF_BUILD_COMMIT\s+"([^"]+)"') { $Matches[1] } else { '' }

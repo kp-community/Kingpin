@@ -1,5 +1,5 @@
 # kp-refgl: the renderer (ref_gl.dll) for Kingpin: Life of Crime. A target of the repository's top-level
-# CMakeLists.txt (add_subdirectory(ref_gl)); the DLL goes to the build tree's ref_gl folder.
+# CMakeLists.txt (add_subdirectory(ref_gl)), which puts the DLL beside kingpin.exe.
 
 set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 

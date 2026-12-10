@@ -1,5 +1,2 @@
-# Build output
-/build/
-
-# Release packages (tools/package.py)
+# Release zips (tools/package.cmd)
 /dist/
