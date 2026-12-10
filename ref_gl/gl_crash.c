@@ -35,6 +35,7 @@ See the GNU General Public License for more details.
  *
  * Always on: nothing leaves the player's computer unless they attach a folder to a report themselves.
  */
+#include <stdatomic.h>
 #include "gl_local.h"
 #include "gl_imgenc.h"
 #include "gl_crash.h"
@@ -94,7 +95,7 @@ static char			cr_exename[64];
 static char			cr_build[192];
 
 static void			*cr_veh;
-static volatile LONG	cr_fired;
+static _Atomic int		cr_fired;
 
 typedef BOOL (WINAPI *minidump_fn_t) (HANDLE, DWORD, HANDLE, int, void *, void *, void *);
 static minidump_fn_t	cr_minidump;
@@ -521,7 +522,7 @@ static EXCEPTION_POINTERS	cr_eps = { &cr_er, &cr_ctx };
 static EXCEPTION_POINTERS	*cr_ep = &cr_eps;
 static DWORD				cr_thread;
 static const DWORD			*cr_stacktop, *cr_stackstart;
-static volatile LONG		cr_writer;
+static _Atomic int			cr_writer;
 static volatile DWORD		cr_scanning;			// the thread scanning in the handler: a fault while scanning is not looked at
 static char					cr_stack[6000];
 
@@ -548,7 +549,7 @@ static void CR_WriteCrash (int inline_write)
 	char					folder[64], path[MAX_PATH], file[MAX_PATH], name[64];
 	DWORD					base;
 
-	if (InterlockedCompareExchange (&cr_writer, 1, 0) != 0)
+	if (atomic_exchange (&cr_writer, 1))
 		return;			// the other path writes it
 	if (!CR_NewFolder ("crash", folder, path))
 		return;
@@ -614,7 +615,7 @@ static LONG CALLBACK CR_Vectored (EXCEPTION_POINTERS *ep)
 	const DWORD	*top, *start;
 	int		ours;
 
-	if ((code >> 30) != 3 || code == 0xE06D7363 || InterlockedCompareExchange (&cr_fired, 0, 0) || IsDebuggerPresent ())
+	if ((code >> 30) != 3 || code == 0xE06D7363 || atomic_load (&cr_fired) || IsDebuggerPresent ())
 		return EXCEPTION_CONTINUE_SEARCH;		// not an error (or a C++ exception, which its own code handles)
 	if (cr_scanning == self)
 		return EXCEPTION_CONTINUE_SEARCH;		// a read of the scan below faulted: its own __except handles it
@@ -646,7 +647,7 @@ static LONG CALLBACK CR_Vectored (EXCEPTION_POINTERS *ep)
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 	cr_scanning = 0;
-	if (InterlockedExchange (&cr_fired, 1))
+	if (atomic_exchange (&cr_fired, 1))
 		return EXCEPTION_CONTINUE_SEARCH;
 
 	cr_er = *ep->ExceptionRecord;
@@ -661,7 +662,7 @@ static LONG CALLBACK CR_Vectored (EXCEPTION_POINTERS *ep)
 	t = CreateThread (NULL, 256 * 1024, CR_CrashThread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
 	if (!t || WaitForSingleObject (t, 20000) != WAIT_OBJECT_0)
 	{
-		if (t && InterlockedCompareExchange (&cr_writer, 0, 0))
+		if (t && atomic_load (&cr_writer))
 			WaitForSingleObject (t, 60000);		// it is writing: let it finish
 		else
 			CR_WriteCrash (1);
@@ -1420,8 +1421,8 @@ void CR_Start (void)
 	cr->report[0] = 0;
 	cr->exitnote[0] = 0;
 	cr->exitstack[0] = 0;
-	cr_fired = 0;
-	cr_writer = 0;
+	atomic_store (&cr_fired, 0);
+	atomic_store (&cr_writer, 0);
 	cr_veh = AddVectoredExceptionHandler (1, CR_Vectored);
 	cr_started = 1;
 }
