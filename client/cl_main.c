@@ -2135,7 +2135,7 @@ void CL_CheckSystem (void)
 	cvar_t			*cfgver;
 
 	Com_Printf ("\n------- Checking System ------------\n");
-	megs = (int)ceil ((int)Sys_PhysicalMemory () * (1.0 / 1048576.0));
+	megs = (int)ceil (Sys_PhysicalMemory () * (1.0 / 1048576.0));
 	Com_sprintf (mem, sizeof(mem), "%i", megs);
 	cl_physical_memory = Cvar_Get ("cl_physical_memory", "0", CVAR_NOSET);
 	Cvar_ForceSet ("cl_physical_memory", mem);

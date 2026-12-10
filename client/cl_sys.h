@@ -27,7 +27,7 @@ See the GNU General Public License for more details.
 // win32/sys_win.c
 
 double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
-size_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes, as the system reports it to this program; at most INT_MAX, as callers keep it in an int
+uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
 int		Sys_DefaultLanguageId (void);	// the system's default language (a Windows LANGID: sub-language in bits 10-15)
 void	Sys_LaunchHeat (void);			// starts the heat.net launcher of the original install
