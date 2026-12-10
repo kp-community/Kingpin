@@ -146,7 +146,7 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 	// logfile (Quake II's qconsole.log, kept for old scripts; log_file is the structured log)
 	if (logfile_active && logfile_active->value && level <= LL_INFO)
 	{
-		char	name[MAX_QPATH];
+		char	name[MAX_OSPATH + 16];
 		
 		if (!logfile)
 		{
