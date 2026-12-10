@@ -1126,9 +1126,9 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci, int w, int h)
 		leader_anim_frame++;
 		if (leader_anim_frame > leader_anim_last)
 		{
-			if (leader_anim_first == 0 && 20 > rand() % 100)
+			if (leader_anim_first == 0 && 20 > Q_rand() % 100)
 			{
-				idx = rand() % 3;
+				idx = Q_rand() % 3;
 				pt0 = 1 + idx;
 				leader_anim_first = leader_anim_seqs[(pt0) * 2];
 				leader_anim_last = leader_anim_seqs[(pt0) * 2 + 1];
@@ -1887,9 +1887,9 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 				for (i = 0; i < 2; i++)
 				{
 					if (SCR_HudClassic ())		// kingpin.exe scales the jitter, not the position
-						re.DrawPicAlpha ((int)(((rand () & 7) - 4) * sx + 625.0f), (int)(((rand () & 15) - 64) * sy), "/sprites/fire.tga", 0.5f);
+						re.DrawPicAlpha ((int)(((Q_rand () & 7) - 4) * sx + 625.0f), (int)(((Q_rand () & 15) - 64) * sy), "/sprites/fire.tga", 0.5f);
 					else
-						re.DrawPicAlpha ((((rand () & 7) - 4) + HudPX(625, -15)), (((rand () & 15) - 64)), "/sprites/fire.tga", 0.5f);
+						re.DrawPicAlpha ((((Q_rand () & 7) - 4) + HudPX(625, -15)), (((Q_rand () & 15) - 64)), "/sprites/fire.tga", 0.5f);
 				}
 			}
 			bits = cl.frame.playerstate.stats[STAT_HUD_INV];

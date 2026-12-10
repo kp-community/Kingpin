@@ -270,7 +270,7 @@ void SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float
 	sprite->a13 = height_end;
 	sprite->leaf = NULL;
 	sprite->leafseq = 0;
-	sprite->rnd = (flags & SFX_FLAG_NO_FLIP) ? 0 : (rand () & 1);
+	sprite->rnd = (flags & SFX_FLAG_NO_FLIP) ? 0 : (Q_rand () & 1);
 
 	sprite->prev = NULL;
 	sprite->next = spr_lists[type];

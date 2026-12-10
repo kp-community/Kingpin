@@ -137,7 +137,7 @@ static int64_t Prof_Now (void)
  * Frame trace (r_frametrace N): per-frame CPU stage times, GPU stage times (timer queries), counters and load events,
  * kept in memory and written as CSV (<gamedir>/kplag_ref.csv, kplag_ref_events.csv) when N frames are recorded, when the world
  * stops being drawn (demo end), on r_lagdump, or at shutdown. Off by default; reads only (no GL state change besides the timer
- * queries, no rand() calls), so the picture is identical.
+ * queries, no Q_rand() calls), so the picture is identical.
  */
 #define LAG_RING			4				// frames of timer queries in flight
 #define LAG_SLOTS			512				// timestamps per frame

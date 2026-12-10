@@ -1130,7 +1130,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 				VectorScale (forward, 900, (*head)->vel);
 				VectorCopy (forward, (*head)->unitvel);
 
-				scale = 1.3 - (rand() * (1.0/32767)) * 0.6;
+				scale = 1.3 - (Q_rand() * (1.0 / Q_RAND_MAX)) * 0.6;
 				gw = (fscale + 1.0) * 0.5;
 				w = gw * 16.0;
 				(*head)->start_width = w;
@@ -1160,7 +1160,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					if (viewmodel)
 						flags = SFX_FLAG_DEPTHHACK;
 					VectorCopy (angles, ang);
-					ang[2] += 23 - rand() % 6;
+					ang[2] += 23 - Q_rand() % 6;
 					fscale = fscale * 0.7 + 0.3;
 					VectorMA (org, (*head)->fadein_time * 900 * 0.4, forward, tmp);
 					tmp[2] -= -0.5;
@@ -1481,7 +1481,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 				VectorScale (forward, 900, (*head)->vel);
 				VectorCopy (forward, (*head)->unitvel);
 
-				scale = 1.3 - (rand() * (1.0/32767)) * 0.6;
+				scale = 1.3 - (Q_rand() * (1.0 / Q_RAND_MAX)) * 0.6;
 				(*head)->start_width = 32;
 				(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
 				(*head)->end_width = 150;
@@ -2019,8 +2019,8 @@ void CL_AddPacketEntities (frame_t *frame)
 							{
 								for (i=0 ; i<3 ; i++)
 								{
-									j = rand();
-									wobble_target[i] = ((float)j * (1.0f/32767) * 2.0 - 1.0f) * 1.5;
+									j = Q_rand();
+									wobble_target[i] = ((float)j * (1.0f / Q_RAND_MAX) * 2.0 - 1.0f) * 1.5;
 								}
 							}
 							wobble_kick_time = cl.time;
@@ -2144,7 +2144,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		if ( RF_BEAM & renderfx )
 		{	// the four beam colors are encoded in 32 bits of skinnum (hack)
 			ent.alpha = 0.30;
-			ent.skinnum = (s1->skinnum >> ((rand() % 4)*8)) & 0xff;
+			ent.skinnum = (s1->skinnum >> ((Q_rand() % 4)*8)) & 0xff;
 			ent.model = NULL;
 		}
 		else
@@ -2345,7 +2345,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			{
 				ent.origin[2] += 32;
 				CL_TrapParticles (&ent);
-				i = (rand()%100) + 100;
+				i = (Q_rand()%100) + 100;
 				V_AddLight (ent.origin, i, 1, 0.8, 0.1);
 			}
 			else if (effects & EF_FLAG1)

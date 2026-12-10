@@ -407,7 +407,7 @@ void CL_ParseLaser (int colors)
 			VectorCopy (start, l->ent.origin);
 			VectorCopy (end, l->ent.oldorigin);
 			l->ent.alpha = 0.30;
-			l->ent.skinnum = (colors >> ((rand() % 4)*8)) & 0xff;
+			l->ent.skinnum = (colors >> ((Q_rand() % 4)*8)) & 0xff;
 			l->ent.model = NULL;
 			l->ent.frame = 4;
 			l->endtime = cl.time + 100;
@@ -503,12 +503,12 @@ void CL_ParseTEnt (void)
 
 			MSG_ReadPos (&net_message, pos);
 			shf0 = MSG_ReadByte (&net_message) * 0.1;
-			shi0 = rand () % 10 + 20;
+			shi0 = Q_rand () % 10 + 20;
 			vel[0] = vel[1] = 0;
 			vel[2] = 0;
 			a = (float)shi0;
-			re.SFXSpritesNew (0x6e + rand () % 2, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)(rand () % 20) + ((shi0 >> 2) + shi0),
-				(shi0 >> 1) + a, (float)(rand () % 25) + shi0 * 2);
+			re.SFXSpritesNew (0x6e + Q_rand () % 2, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)(Q_rand () % 20) + ((shi0 >> 2) + shi0),
+				(shi0 >> 1) + a, (float)(Q_rand () % 25) + shi0 * 2);
 		}
 		break;
 
@@ -526,8 +526,8 @@ void CL_ParseTEnt (void)
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (tmp, p);
-				p[0] += rand () % nx - (nx >> 1);
-				p[1] += rand () % shi0 - (shi0 >> 1);
+				p[0] += Q_rand () % nx - (nx >> 1);
+				p[1] += Q_rand () % shi0 - (shi0 >> 1);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, ang);
 				ang[2] -= 8192.0f;
@@ -538,7 +538,7 @@ void CL_ParseTEnt (void)
 					k = abs ((int)(p[2] - tr.endpos[2]));
 					if (k == 0)
 						k = 1;
-					vel[2] -= (float)(rand () % k);
+					vel[2] -= (float)(Q_rand () % k);
 					CL_AddSnowParticle (vel, p[2], tr.endpos[2]);
 				}
 			}
@@ -560,8 +560,8 @@ void CL_ParseTEnt (void)
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (ang, p);
-				p[0] += rand () % nx - (nx >> 1);
-				p[1] += rand () % ny - (ny >> 1);
+				p[0] += Q_rand () % nx - (nx >> 1);
+				p[1] += Q_rand () % ny - (ny >> 1);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, tmp);
 				tmp[2] -= 8192.0f;
@@ -573,7 +573,7 @@ void CL_ParseTEnt (void)
 					if (k == 0)
 						vel[2] = p[2] - 1.0f;
 					else
-						vel[2] -= (float)(rand () % k + 1);
+						vel[2] -= (float)(Q_rand () % k + 1);
 					CL_AddRainParticle (vel, p[2], tr.endpos[2], rainarg);
 				}
 			}
@@ -596,12 +596,12 @@ void CL_ParseTEnt (void)
 			VectorMA (pos, 4, dir, ang);	// `dir` is used unread, as in the original game
 			vel[0] = vel[1] = 0;
 			vel[2] = 10.0f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 15.0 + shf2);
+			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -621,12 +621,12 @@ void CL_ParseTEnt (void)
 			VectorMA (pos, 4, dir, ang);	// `dir` is used unread, as in the original game
 			vel[0] = vel[1] = 0;
 			vel[2] = 10.0f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 15.0 + shf2);
+			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -643,14 +643,14 @@ void CL_ParseTEnt (void)
 				shf1 = tt * 0.1f;
 			else
 				shf1 = 0.4f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[0] = (f + f - 1.0) * (shi1 >> 3);
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[1] = (f + f - 1.0) * (shi1 >> 3);
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f + 1.0) * (shi1 >> 2);
-			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi1 - shi1 / 5, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
 		}
 		break;
 
@@ -672,19 +672,19 @@ void CL_ParseTEnt (void)
 				shf1 = 0.4f;
 			if (dir[0] == 0 && dir[1] == 0 && dir[2] == 0)
 			{
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[0] = (f + f - 1.0) * (shi1 >> 3);
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[1] = (f + f - 1.0) * (shi1 >> 3);
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[2] = (f + f) * n;
 			}
 			else
 			{
 				VectorCopy (dir, vel);
 			}
-			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi1 - shi1 / 5, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
 		}
 		break;
 
@@ -713,12 +713,12 @@ void CL_ParseTEnt (void)
 				{
 					for (j=0 ; j<k ; j++)
 					{
-						ang[0] = dir[0] * 25 + (float)((rand () & 3) - 2);
-						ang[1] = dir[1] * 25 + (float)((rand () & 3) - 2);
-						ang[2] = dir[2] * 25 + (float)((rand () & 3) - 2) + (double)i;	// i converted as a double
-						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)(rand () & 7) * 0.25 + 1.0, shf1, shf1, 0.2f,
-							(float)((rand () & 8) - 4) + i * a, (float)((rand () & 8) - 4) + i * a,
-							((float)((rand () & 8) - 4) + b) + i * a, ((float)((rand () & 8) - 4) + b) + i * a);
+						ang[0] = dir[0] * 25 + (float)((Q_rand () & 3) - 2);
+						ang[1] = dir[1] * 25 + (float)((Q_rand () & 3) - 2);
+						ang[2] = dir[2] * 25 + (float)((Q_rand () & 3) - 2) + (double)i;	// i converted as a double
+						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)(Q_rand () & 7) * 0.25 + 1.0, shf1, shf1, 0.2f,
+							(float)((Q_rand () & 8) - 4) + i * a, (float)((Q_rand () & 8) - 4) + i * a,
+							((float)((Q_rand () & 8) - 4) + b) + i * a, ((float)((Q_rand () & 8) - 4) + b) + i * a);
 					}
 					d = i * 0.1;
 					i++;
@@ -764,7 +764,7 @@ void CL_ParseTEnt (void)
 			{
 				float	c;
 
-				c = (float)rand () * 3.051851e-05f * 2.0 - 1.0;
+				c = (float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0;
 				re.SFXSpritesNew (2, 6, pos, dir, 0, 0.6f, 1.0f, 0, 0.2f, 0, (c * w) * 0.5f + w, 0, (c * h) * 0.5f + h);
 			}
 		}
@@ -785,8 +785,8 @@ void CL_ParseTEnt (void)
 	case TE_METAL_SPARKS:
 		MSG_ReadPos (&net_message, pos);
 		MSG_ReadDir (&net_message, dir);
-		CL_MetalSparks (pos, dir, rand () % 6 + 1);
-		cnt = rand () & 8;
+		CL_MetalSparks (pos, dir, Q_rand () % 6 + 1);
+		cnt = Q_rand () & 8;
 		if (cnt == 0)
 			S_StartSound (pos, 0, 0, cl_sfx_ric1, 1, ATTN_NORM, 0);
 		else if (cnt == 1)
@@ -819,13 +819,13 @@ void CL_ParseTEnt (void)
 
 		if (p[2] <= 1.0f)
 				{
-					f = (float)rand () * 3.051851e-05f;
+					f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 					g = f + f - 1.0 + 1.0;
 					p[2] += g + g;
 				}
 				if (type == TE_GUNSHOT_VISIBLE)
 				{
-					for (cnt = rand () % 6 + 3; cnt > 0; cnt--)
+					for (cnt = Q_rand () % 6 + 3; cnt > 0; cnt--)
 					{
 						for (i=0 ; i<3 ; i++)
 							ang[i] = (frand () * 300 + 200) * dir[i] * 0.5;
@@ -836,7 +836,7 @@ void CL_ParseTEnt (void)
 				VectorScale (dir, 8, p);
 				if (p[2] <= 1.0f)
 				{
-					f = (float)rand () * 3.051851e-05f;
+					f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 					p[2] += (f + f - 1.0 + 1.0) * 6.0;
 				}
 				re.SFXSpritesNew (8, 0, pos, p, 0, 0.5f, life + life, 0, 0.2f, 1.0f, 80.0f, 1.0f, 80.0f);
@@ -845,7 +845,7 @@ void CL_ParseTEnt (void)
 				break;
 			
 			// impact sound
-			cnt = rand()&15;
+			cnt = Q_rand()&15;
 			if (cnt == 1)
 				S_StartSound (pos, 0, 0, cl_sfx_ric1, 1, ATTN_NORM, 0);
 			else if (cnt == 2)
@@ -885,14 +885,14 @@ void CL_ParseTEnt (void)
 			{
 				for (i=cnt ; i>0 ; i--)
 				{
-					vel[0] = (rand() & 255) - 128;
-					vel[1] = (rand () & 255) - 128;
+					vel[0] = (Q_rand() & 255) - 128;
+					vel[1] = (Q_rand () & 255) - 128;
 					vel[2] = dir[2];
 					sp = CL_SpawnSpark (pos, vel, frand () * 0.6400000000000001, 0.1f);
 					if (sp)
 						sp->light = 32;
-					vel[0] = (rand () & 255) - 128;
-					vel[1] = (rand () & 255) - 128;
+					vel[0] = (Q_rand () & 255) - 128;
+					vel[1] = (Q_rand () & 255) - 128;
 					CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
 				}
 				if (r != SPLASH_SPARKS_P)
@@ -941,9 +941,9 @@ void CL_ParseTEnt (void)
 				if (r)
 				{
 					n = r + r;
-					ex->ent.origin[0] += (float)(rand () % n - r);
-					ex->ent.origin[1] += (float)(rand () % n - r);
-					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + (rand () % n - r);
+					ex->ent.origin[0] += (float)(Q_rand () % n - r);
+					ex->ent.origin[1] += (float)(Q_rand () % n - r);
+					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + (Q_rand () % n - r);
 				}
 				ex->velocity[0] = crand () * w;
 				ex->velocity[1] = crand () * w;
@@ -963,8 +963,8 @@ void CL_ParseTEnt (void)
 				ex->ent.renderfx2 = RF2_NOSHADOW;
 				ex->ent.flags = RF_MINLIGHT;
 				ex->start = (float)cl.time;
-				ex->ent.model = cl_mod_gib[rand () % 5];
-				ex->frames = rand () % 50 + 150;
+				ex->ent.model = cl_mod_gib[Q_rand () % 5];
+				ex->frames = Q_rand () % 50 + 150;
 				ex->lasttime = cl.time;
 			}
 		}
@@ -1036,7 +1036,7 @@ void CL_ParseTEnt (void)
 		ex->ent.model = cl_mod_explo4;
 		ex->frames = 19;
 		ex->baseframe = 30;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		CL_ExplosionParticles (pos);
 		if (type == TE_GRENADE_EXPLOSION_WATER)
 			S_StartSound (pos, 0, 0, cl_sfx_expl1b_big, 1, ATTN_NORM, 0);
@@ -1056,7 +1056,7 @@ void CL_ParseTEnt (void)
 		ex->lightcolor[0] = 1.0; 
 		ex->lightcolor[1] = 0.5;
 		ex->lightcolor[2] = 0.5;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		ex->ent.model = cl_mod_explo4;
 		if (frand() < 0.5)
 			ex->baseframe = 15;
@@ -1092,7 +1092,7 @@ void CL_ParseTEnt (void)
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 1.0;
 		ex->lightcolor[2] = 0.6f;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		ex->frames = 4;
 		ex->lightpaint_frame = 50;
 		ex->lightpaint_arg1 = 96;
@@ -1292,7 +1292,7 @@ void CL_ParseTEnt (void)
 		// we need a better no draw flag
 		ex->ent.flags = RF_BEAM;
 		ex->start = cl.frame.servertime - 0.1;
-		ex->light = 100 + (rand()%75);
+		ex->light = 100 + (Q_rand()%75);
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 1.0;
 		ex->lightcolor[2] = 0.3;
@@ -1416,7 +1416,7 @@ void CL_AddBeams (void)
 			ent.model = b->model;
 			ent.angles[0] = pitch;
 			ent.angles[1] = yaw;
-			ent.angles[2] = rand()%360;
+			ent.angles[2] = Q_rand()%360;
 			V_AddEntity (&ent);
 
 			for (j=0 ; j<3 ; j++)
