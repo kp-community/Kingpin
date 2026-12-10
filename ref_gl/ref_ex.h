@@ -193,7 +193,7 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
 typedef int	(*GetRefVersion_t) (const char **text);
 
 // the retail layouts are part of the ABI: 33 and 17 dwords on x86
-typedef char	refex_assert_retail_exports[(sizeof (refexport_retail_t) == 33 * sizeof (void *)) ? 1 : -1];
-typedef char	refex_assert_retail_imports[(sizeof (refimport_retail_t) == 17 * sizeof (void *)) ? 1 : -1];
+_Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
+_Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
 
 #endif	// REF_EX_H
