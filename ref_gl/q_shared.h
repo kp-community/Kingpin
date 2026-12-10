@@ -178,7 +178,7 @@ extern long Q_ftol( float f );
 void vectoangles (vec3_t value1, vec3_t angles);
 
 // a function on every platform: the arguments are evaluated once and the sum is grouped the same way everywhere
-static KP_INLINE vec_t DotProduct (const vec_t *x, const vec_t *y)
+static inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	return (x[0] * y[0] + x[1] * y[1]) + x[2] * y[2];
 }

@@ -47,7 +47,7 @@ if(MSVC)
 	# narrowing, signed / unsigned compares, the CRT's "unsafe function" notices). The builds must stay free of warnings:
 	# fix the code rather than adding to this list.
 	add_compile_options(
-		"$<$<COMPILE_LANGUAGE:C>:/O2;/Oi;/GL;/GS-${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
+		"$<$<COMPILE_LANGUAGE:C>:/std:c11;/experimental:c11atomics;/O2;/Oi;/GL;/GS-${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
 	add_compile_definitions(
 		"$<$<COMPILE_LANGUAGE:C>:NDEBUG;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_DEPRECATE>")
 	# /MANIFEST:NO: no embedded manifest, which would change how Windows treats the binaries

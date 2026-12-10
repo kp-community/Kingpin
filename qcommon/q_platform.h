@@ -25,7 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //
 // - KP_MSVC_X86: 1 for MSVC compiling for 32-bit x86, else 0. The only condition under which x86 inline assembly
 //   (the __asm blocks) is compiled; every other compiler and architecture takes the C path.
-// - KP_INLINE, KP_NORETURN, KP_STATIC_ASSERT: portable spellings of compiler extensions.
 // - KP_PRINTF (f, a): a printf-like function whose format is argument f and whose values start at argument a, so
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
@@ -42,17 +41,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KP_MSVC_X86		0
 #endif
 
-#ifdef _MSC_VER
-#define KP_INLINE		__inline
-#define KP_NORETURN		__declspec(noreturn)
-// MSVC's C mode has no _Static_assert before /std:c11: a typedef of a negative-sized array fails the compile
-#define KP_STATIC_ASSERT(cond, name)	typedef char kp_static_assert_##name[(cond) ? 1 : -1]
-#else
-#define KP_INLINE		inline
-#define KP_NORETURN		__attribute__((noreturn))
-#define KP_STATIC_ASSERT(cond, name)	_Static_assert (cond, #name)
-#endif
-
 #if defined __GNUC__ || defined __clang__
 #define KP_PRINTF(f, a)	__attribute__((format (printf, f, a)))
 #else
@@ -60,9 +48,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 // the file formats and the network protocol are written with these sizes
-KP_STATIC_ASSERT (sizeof (int) == 4, int_is_32_bits);
-KP_STATIC_ASSERT (sizeof (short) == 2, short_is_16_bits);
-KP_STATIC_ASSERT (sizeof (float) == 4, float_is_32_bits);
+_Static_assert (sizeof (int) == 4, "int is 32 bits");
+_Static_assert (sizeof (short) == 2, "short is 16 bits");
+_Static_assert (sizeof (float) == 4, "float is 32 bits");
 
 
 #ifndef _WIN32

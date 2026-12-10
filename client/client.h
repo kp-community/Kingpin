@@ -74,8 +74,8 @@ typedef struct
 
 #if KP_MSVC_X86
 // the 32-bit layout stays as it was (trailcount at 0x9F4)
-KP_STATIC_ASSERT (offsetof (centity_t, trailcount) == 0x9F4, centity_trailcount_offset);
-KP_STATIC_ASSERT (sizeof (centity_t) == 0xA24, centity_size);
+_Static_assert (offsetof (centity_t, trailcount) == 0x9F4, "centity_trailcount_offset");
+_Static_assert (sizeof (centity_t) == 0xA24, "centity_size");
 #endif
 
 #define MAX_CLIENTWEAPONMODELS		16		// Kingpin 1.21: 16 (Quake II 3.19: 20)
