@@ -165,14 +165,14 @@ static void S_CaptureFrame (void)
 		if (s_capture->string[0])
 		{
 			Com_sprintf (path, sizeof(path), "%s/%s", FS_Gamedir (), s_capture->string);
-			s_capfile = fopen (path, "wb");
+			s_capfile = FS_fopen (path, "wb");
 			if (!s_capfile)
 			{
 				Com_Printf ("s_capture: cannot write %s\n", path);
 				return;
 			}
 			Com_sprintf (path, sizeof(path), "%s/%s.log", FS_Gamedir (), s_capture->string);
-			s_caplog = fopen (path, "w");
+			s_caplog = FS_fopen (path, "w");
 			s_capbytes = 0;
 			S_CaptureHeader ();
 			s_capclock = soundtime;
@@ -1474,7 +1474,7 @@ void S_SoundListOut_f (void)
 	int		i;
 	sfx_t	*sfx;
 
-	f = fopen ("sound.log", "w");
+	f = FS_fopen ("sound.log", "w");
 	if (f)
 	{
 		for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)

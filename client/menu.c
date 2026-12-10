@@ -2161,7 +2161,7 @@ void Create_Savestrings (void)
 	for (i=0 ; i<MAX_SAVEGAMES ; i++)
 	{
 		Com_sprintf (name, sizeof(name), "%s/save/save%i/server.ssv", FS_Gamedir(), i);
-		f = fopen (name, "rb");
+		f = FS_fopen (name, "rb");
 		if (!f)
 		{
 			strcpy (m_savestrings[i], "<EMPTY>");
@@ -2788,7 +2788,7 @@ void StartServer_LoadMapList( void )
 	nummaps = 0;
 
 	Com_sprintf( mapsname, sizeof( mapsname ), "%s/%s.lst", FS_Gamedir(), listnames[s_rules_box.curvalue] );
-	if ( ( fp = fopen( mapsname, "rb" ) ) == 0 )
+	if ( ( fp = FS_fopen( mapsname, "rb" ) ) == 0 )
 	{
 		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
 			Com_Error( ERR_DROP, "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] );
@@ -3634,7 +3634,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		// skinfolder.txt: where the body / head / legs skins of this model live
 		strcpy( scratch, dirnames[i] );
 		strcat( scratch, "/skinfolder.txt" );
-		f = fopen( scratch, "r" );
+		f = FS_fopen( scratch, "r" );
 		memset( skinfolder, 0, sizeof( skinfolder ) );
 		body_dir = head_dir = legs_dir = skinfolder[0];
 		if ( f )
@@ -3667,7 +3667,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		// extras.txt
 		strcpy( scratch, dirnames[i] );
 		strcat( scratch, "/extras.txt" );
-		fp = fopen( scratch, "r" );
+		fp = FS_fopen( scratch, "r" );
 		memset( PMI_EXTRAS( &s_pmi[s_numplayermodels], 0, 0 ), 0, 0x200 );
 		for ( m = 0; m < 4; m++ )
 		{
@@ -3699,6 +3699,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		// verify the existence of body.mdx
 		strcpy( scratch, dirnames[i] );
 		strcat( scratch, "/body.mdx" );
+		FS_CasePath( scratch );
 		if ( !Sys_FindFirst( scratch, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM ) )
 		{
 			free( dirnames[i] );

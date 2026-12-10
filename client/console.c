@@ -190,7 +190,7 @@ void Con_Dump_f (void)
 
 	Com_Printf ("Dumped console text to %s.\n", name);
 	FS_CreatePath (name);
-	f = fopen (name, "w");
+	f = FS_fopen (name, "w");
 	if (!f)
 	{
 		Com_Printf ("ERROR: couldn't open.\n");
