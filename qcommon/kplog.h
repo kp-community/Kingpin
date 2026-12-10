@@ -124,6 +124,10 @@ int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render
 void		KPLog_DumpRing (void *file);
 void		KPLog_CrashLine (const char *text);		// an error record written and flushed at once, safe in a crash handler
 const char	*KPLog_FileName (void);					// the open log file's path, "" when there is none
+#ifdef _WIN32
+struct _OSVERSIONINFOW;
+int			KPLog_OsVersion (struct _OSVERSIONINFOW *v);
+#endif
 
 #endif	// KPLOG_REF
 

@@ -363,16 +363,22 @@ static void CR_Now (char *out, int dashed)
 		wsprintfA (out, "%04d-%02d-%02d %02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
 }
 
-static void CR_OsVersion (char *out)
+int R_OsVersion (OSVERSIONINFOW *v)
 {
 	typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
 	HMODULE			ntdll = GetModuleHandleA ("ntdll.dll");
 	rtlgetversion_t	fn = ntdll ? (rtlgetversion_t)GetProcAddress (ntdll, "RtlGetVersion") : NULL;
+
+	memset (v, 0, sizeof (*v));
+	v->dwOSVersionInfoSize = sizeof (*v);
+	return fn && fn (v) == 0;
+}
+
+static void CR_OsVersion (char *out)
+{
 	OSVERSIONINFOW	v;
 
-	memset (&v, 0, sizeof (v));
-	v.dwOSVersionInfoSize = sizeof (v);
-	if (fn && fn (&v) == 0)
+	if (R_OsVersion (&v))
 		wsprintfA (out, "Windows %lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
 	else
 		Cpy (out, "Windows (version unknown)", 48);
