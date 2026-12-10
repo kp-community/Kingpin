@@ -762,7 +762,7 @@ R_Malloc / R_Calloc / R_Realloc
 Allocation that is checked once: the renderer has no way to go on without the block, so a failure is fatal and says what was asked for.
 ==================
 */
-static __declspec(noreturn) void R_AllocFailed (const char *tag, size_t size)
+static _Noreturn void R_AllocFailed (const char *tag, size_t size)
 {
 	ri.Sys_Error (ERR_FATAL, "%s: out of memory (%u bytes)", tag, (unsigned)size);
 	abort ();		// an ri.Sys_Error that returns must not return into the caller

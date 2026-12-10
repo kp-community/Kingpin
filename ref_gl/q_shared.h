@@ -165,7 +165,7 @@ void vectoangles (vec3_t value1, vec3_t angles);
 
 #ifdef _WIN32
 
-static __inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+static inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	return (x[0] * y[0] + x[1] * y[1]) + x[2] * y[2];
 }
