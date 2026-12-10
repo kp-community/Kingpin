@@ -2166,7 +2166,16 @@ void CL_CheckSystem (void)
 			Com_Printf ("gl_maxtexsize %s from config.cfg ignored once: the default is now 4096. Set it again to keep a limit.\n", mts->string);
 			Cvar_Set ("gl_maxtexsize", "4096");
 		}
-		Cvar_Set ("cfg_version", "1");
+	}
+	// the same for an archived fov of 75, the default of 1.22.0-rc.1 and rc.2
+	if (cfgver->value < 2)
+	{
+		if (Cvar_VariableValue ("fov") == 75)
+		{
+			Com_Printf ("fov 75 from config.cfg ignored once: the default is now 90. Set it again to keep it.\n");
+			Cvar_Set ("fov", "90");
+		}
+		Cvar_Set ("cfg_version", "2");
 	}
 	Com_DPrintf ("%smb Physical Memory detected.\n", mem);
 	Com_Printf ("------------------------------------\n\n ");
@@ -2317,7 +2326,7 @@ void CL_InitLocal (void)
 	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
 	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	fov = Cvar_Get ("fov", "75", CVAR_USERINFO | CVAR_ARCHIVE);	// 75 (1999: 90), the 4:3 angle; Hor+ makes it 91 x 60 at 16:9
+	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it: below 90 the Crash Squad mod's weapons spray badly
 	{	// the client's version for servers: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122; the 1999 client sent 121).
 		// Servers and game DLLs read it as a number and test for at least a version (the original game 114 and 120, kpded2 120 and
 		// "above 121" for a client that needs none of its workarounds, our server's entity encoding 114)
