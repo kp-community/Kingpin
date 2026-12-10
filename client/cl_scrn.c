@@ -610,26 +610,16 @@ SCR_TimeRefresh_f
 */
 int entitycmpfnc( const entity_t *a, const entity_t *b )
 {
+	ptrdiff_t	d;
+
 	/*
 	** all other models are sorted by model then skin
 	*/
-	// (a pointer difference fits an int only on 32-bit builds; elsewhere the pointers are compared)
 	if ( a->model == b->model )
-	{
-#if UINTPTR_MAX > 0xffffffffu
-		return ( a->skin > b->skin ) - ( a->skin < b->skin );
-#else
-		return ( ( int ) a->skin - ( int ) b->skin );
-#endif
-	}
+		d = ( char * ) a->skin - ( char * ) b->skin;
 	else
-	{
-#if UINTPTR_MAX > 0xffffffffu
-		return ( a->model > b->model ) - ( a->model < b->model );
-#else
-		return ( ( int ) a->model - ( int ) b->model );
-#endif
-	}
+		d = ( char * ) a->model - ( char * ) b->model;
+	return d < 0 ? -1 : d > 0;
 }
 
 void SCR_TimeRefresh_f (void)
