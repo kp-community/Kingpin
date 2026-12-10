@@ -440,7 +440,8 @@ void R_LightPoint (vec3_t p, vec3_t color)
 R_LightPointGround
 
 The world light colour under p: the lightmap sample (with its light styles) where a line straight down for depth units first
-meets a lit surface, without dynamic lights. White when the map has no lighting or the line hits nothing.
+meets a lit surface, without dynamic lights. White when the map has no lighting, the line hits nothing, or the
+view draws no world (a model on the HUD or in a menu, which has no light styles).
 ===============
 */
 void R_LightPointGround (vec3_t p, float depth, vec3_t color)
@@ -449,7 +450,7 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 	cplane_t	*saved_plane = lightplane;
 	int			r;
 
-	if (!r_worldmodel || !r_worldmodel->lightdata)
+	if (!r_worldmodel || !r_worldmodel->lightdata || (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA)))
 	{
 		color[0] = color[1] = color[2] = 1.0f;
 		return;
