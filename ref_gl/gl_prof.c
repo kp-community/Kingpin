@@ -386,9 +386,7 @@ static void Lag_Dump (const char *why)
 	char	path[MAX_OSPATH];
 	FILE	*f;
 	int		i, k;
-	static const char gpuhdr[] = "";
 
-	(void)gpuhdr;
 	if (!lag_rec || lag_n < 1)
 	{
 		lag_on = 0;

@@ -493,8 +493,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	BOOL (WINAPI *pChoose)( HDC, const int *, const FLOAT *, UINT, int *, UINT * ) = NULL;
 	const char *(WINAPI *pExt)( HDC ) = NULL;
 	const char *ext;
-	HGLRC oldrc = NULL;
-	HDC olddc = NULL;
 
 	*got = 0;
 	if ( !qwglGetProcAddress || !qwglCreateContext || !qwglMakeCurrent || !qwglDeleteContext )
@@ -564,7 +562,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	ReleaseDC( hwnd, hdc );
 	DestroyWindow( hwnd );
 	UnregisterClass( wc.lpszClassName, glw_state.hInstance );
-	(void) oldrc; (void) olddc;
 	return result;
 }
 

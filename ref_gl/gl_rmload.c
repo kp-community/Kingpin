@@ -518,7 +518,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 
 	// pass 2: weld render vertices, record the cmds and expand them to triangles
 	{
-		int		tv = 0, nhashed;
+		int		tv = 0;
 
 		for (i = 0; i < ng; i++)
 			tv += groups[i].count;
@@ -539,17 +539,14 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 					tri_cap += (groups[i].count - 2) * 3;
 			indexes = (unsigned short *)R_Malloc ((tri_cap + 1) * sizeof(unsigned short), "RM_Load");
 		}
-		nhashed = 0;
 
 		for (i = 0; i < ng; i++)
 		{
 			const ldgroup_t	*g = &groups[i];
 			int				first = ncmd ? cmds[ncmd - 1].first + cmds[ncmd - 1].count : 0;
 			int				k, bad = 0;
-			int				save_nverts = nverts;
 			unsigned short	*gidx = cmdidx + first;
 
-			(void)nhashed;
 			for (k = 0; k < g->count; k++)
 			{
 				__int64		p = g->pos + 12 * (__int64)k;
@@ -607,7 +604,6 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 				// a group with a vertex index outside the model is dropped whole; vertices it welded stay
 				// unused and harmless
 				rep.dropped_groups++;
-				(void)save_nverts;
 				if (verbose)
 					R_Printf (PRINT_DEVELOPER, "%s: glcmd group %i dropped (vertex index outside 0..%i)\n", name, i, num_xyz - 1);
 				continue;
