@@ -1462,7 +1462,7 @@ qboolean R_SetMode (void)
 R_Init
 ===============
 */
-int R_Init (void *hinstance, void *hWnd)
+qboolean R_Init (void *hinstance, void *hWnd)
 {
 	char		renderer_buffer[1000];
 	const char	*extensions;
@@ -2183,7 +2183,7 @@ static void R_SetSkyName (char *name)
 
 static void R_FillExports (refexport_t *exports)
 {
-	exports->Init = (qboolean (*) (void *, void *))R_Init;
+	exports->Init = R_Init;
 	exports->Shutdown = R_Shutdown;
 	exports->BeginRegistration = R_BeginRegistration;
 	exports->RegisterModel = R_RegisterModel;
