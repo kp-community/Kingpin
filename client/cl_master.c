@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
  * The thread only does the network exchange and never touches engine state; the engine polls CL_MasterResult from its frame.
  * The thread and the socket are the platform layer's (cl_sys.h).
  */
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include "../qcommon/q_platform.h"
@@ -37,19 +38,7 @@ See the GNU General Public License for more details.
 #define MASTER_GREETING_MS	6000
 #define MASTER_TOTAL_MS		12000			// from the start of the exchange to the end of the reply
 
-// m_state is written by both threads: stores are atomic exchanges, reads are volatile (MSVC) or atomic loads
-#ifdef _MSC_VER
-#include <intrin.h>
-typedef long			mstate_t;
-#define SetState(v)		_InterlockedExchange (&m_state, (v))
-#define GetState()		(m_state)
-#else
-typedef int				mstate_t;
-#define SetState(v)		__atomic_store_n (&m_state, (v), __ATOMIC_SEQ_CST)
-#define GetState()		__atomic_load_n (&m_state, __ATOMIC_SEQ_CST)
-#endif
-
-static volatile mstate_t	m_state;			// 0 idle, 1 running, 2 finished (data), 3 failed (error)
+static _Atomic int		m_state;			// 0 idle, 1 running, 2 finished (data), 3 failed (error)
 static char				m_spec[96];
 static char				m_error[200];
 static char				m_data[SRVL_MASTER_MAXREPLY + 1];
@@ -60,7 +49,7 @@ static void Fail (const char *what)
 {
 	_snprintf (m_error, sizeof(m_error), "%s", what);
 	m_error[sizeof(m_error) - 1] = 0;
-	SetState (3);
+	atomic_store (&m_state, 3);
 }
 
 static int SendAll (sys_socket_t s, const char *data, int len)
@@ -170,12 +159,12 @@ static void MasterThread (void *arg)
 		Fail ("the master closed the connection without a list (its validation may have refused this client)");
 		return;
 	}
-	SetState (2);
+	atomic_store (&m_state, 2);
 }
 
 int CL_MasterStart (const char *spec)
 {
-	if (GetState () == 1)
+	if (atomic_load (&m_state) == 1)
 		return 0;
 	if (m_thread)
 	{
@@ -186,7 +175,7 @@ int CL_MasterStart (const char *spec)
 	m_spec[sizeof(m_spec) - 1] = 0;
 	m_error[0] = 0;
 	m_len = 0;
-	SetState (1);
+	atomic_store (&m_state, 1);
 	m_thread = Sys_ThreadStart (MasterThread, NULL);
 	if (!m_thread)
 	{
@@ -198,7 +187,7 @@ int CL_MasterStart (const char *spec)
 
 int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 {
-	mstate_t	st = GetState ();
+	int			st = atomic_load (&m_state);
 
 	if (st == 2)
 	{
@@ -210,7 +199,7 @@ int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 	{
 		_snprintf (err, errsize, "%s", m_error);
 		err[errsize - 1] = 0;
-		SetState (0);
+		atomic_store (&m_state, 0);
 		return -1;
 	}
 	return 0;
@@ -218,5 +207,5 @@ int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 
 void CL_MasterDone (void)
 {
-	SetState (0);
+	atomic_store (&m_state, 0);
 }
