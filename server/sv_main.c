@@ -292,7 +292,7 @@ void SVC_GetChallenge (void)
 	if (i == MAX_CHALLENGES)
 	{
 		// overwrite the oldest
-		svs.challenges[oldest].challenge = ((rand() << 16) ^ rand()) & 0x7fffffff;
+		svs.challenges[oldest].challenge = ((Q_rand() << 16) ^ Q_rand()) & 0x7fffffff;
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -889,7 +889,7 @@ void SV_Frame (int msec)
     svs.realtime += msec;
 
 	// keep the random time dependent
-	rand ();
+	Q_rand ();
 
 	// check timeouts
 	SV_CheckTimeouts ();

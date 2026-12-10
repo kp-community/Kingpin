@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  *   r_fxdigest FILE      every draw of the effect paths, in order, with the GL state in force and a CRC32 of its vertex bytes, one line per
  *                        run of draws with an identical state; per world frame the SFX spawn calls (count and CRC32 of their arguments).
  *                        Consecutive draws with the same state are folded into one line (vertex count and CRC continued), so a build that
- *                        merges draws gives the same lines apart from the draw count. Never calls rand ().
+ *                        merges draws gives the same lines apart from the draw count. Never calls Q_rand ().
  *   r_fxdigest_range A-B world frames to record (default: all)
  *   lag trace (r_frametrace): projected pixels of the SFX quads per frame, per-type totals written to kplag_ref_types.csv.
  */

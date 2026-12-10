@@ -143,7 +143,7 @@ extern int prof_count[PROFC_NUM];
 /*
  * Model feature coverage (r_profile report): one count per draw call of R_DrawAliasModel that got past the cull, per
  * feature. A reflective model is drawn twice (pass 1 then pass 0), so it counts twice. Counters only: the hooks make
- * no GL calls, no rand() calls and change no state.
+ * no GL calls, no Q_rand() calls and change no state.
  */
 typedef enum
 {

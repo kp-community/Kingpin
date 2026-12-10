@@ -1516,12 +1516,12 @@ byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challen
 
 float	frand(void)
 {
-	return (rand()&32767)* (1.0/32767);
+	return Q_rand() * (1.0 / Q_RAND_MAX);
 }
 
 float	crand(void)
 {
-	return (rand()&32767)* (2.0/32767) - 1;
+	return Q_rand() * (2.0 / Q_RAND_MAX) - 1;
 }
 
 void Key_Init (void);

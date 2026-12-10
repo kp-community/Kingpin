@@ -72,7 +72,7 @@ typedef enum {false, true}	qboolean;
 
 
 // random value in -1 .. 1
-#define	RANDOM	(((float)rand () / RAND_MAX) * 2.0 - 1.0)
+#define	RANDOM	(((float)Q_rand () / Q_RAND_MAX) * 2.0 - 1.0)
 
 // angle indexes
 #define	PITCH				0		// up / down
@@ -201,6 +201,10 @@ vec_t VectorNormalize2 (vec3_t v, vec3_t out);
 void VectorInverse (vec3_t v);
 void VectorScale (vec3_t in, vec_t scale, vec3_t out);
 int Q_log2(int val);
+
+#define Q_RAND_MAX	0x7fff
+int Q_rand (void);
+void Q_srand (unsigned int seed);
 
 void R_ConcatRotations (float in1[3][3], float in2[3][3], float out[3][3]);
 void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4]);

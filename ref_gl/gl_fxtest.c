@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
  * A synthetic, fixed scene drawn through the real effect paths (SPR_DrawAll, R_DrawParticles, R_DrawBeam, R_DrawSpriteModel,
  * R_DrawViewFlash) into tiles of the back buffer, read back and written as mosaics PREFIX_NNN.tga with PREFIX_index.txt. Sprites are
  * linked into the type lists directly with fixed fields (the game's own sprites are set aside and put back), reftime is fixed, the
- * view is fixed, the world is not drawn (a slanted untextured wall gives the depth test something to cut). Nothing calls rand ().
+ * view is fixed, the world is not drawn (a slanted untextured wall gives the depth test something to cut). Nothing calls Q_rand ().
  * Without "mix" every tile holds one case; "mix" interleaves types and flags in one list (the head-decides rule, the colour
  * modulation latch) and runs the paths in frame order in one tile, so the inherited blend functions of the particles and beams are
  * exercised. Two builds are compared as pictures.
