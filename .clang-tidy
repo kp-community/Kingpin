@@ -1,7 +1,8 @@
 # clang-tidy (LLVM) for the engine and the renderer: MSVC x86 code in Quake II style C.
 # Run it on each changed .c file from the file's folder, with INCLUDE set to the MSVC and Windows SDK include folders:
 #   clang-tidy FILE -- --driver-mode=cl --target=i686-pc-windows-msvc /DNDEBUG /DWIN32 /D_WINDOWS
-#     /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /I. /I.. /Ibuild/ref_gl/gen
+#     /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_DEPRECATE /I. /I.. /I../build/win32-release/gen
+#     /I../build/win32-release/ref_gl/gen
 # A change adds no finding on the lines it adds or changes; older findings are fixed separately.
 # Disabled: checks that only restate Quake II style (int bit flags, global functions, rand(), atoi, unused parameters of
 # callbacks, float maths promoted to double) and checks that duplicate the compiler's own warnings.

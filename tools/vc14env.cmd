@@ -1,6 +1,7 @@
 @rem Runs a command with the Visual Studio 2022 Build Tools x86 compiler (MSVC 14.44) and Windows SDK 10.0.26100 set up,
-@rem and the Build Tools' CMake and Ninja on PATH. build.cmd runs CMake through it.
-@rem   vc14env.cmd [x64] COMMAND...    x64: the x64 compiler and libraries instead of x86
+@rem and the Build Tools' CMake and Ninja on PATH. The settings stay in the Command Prompt it runs in, so it can be run
+@rem alone first, then the build commands (see CMakeLists.txt).
+@rem   vc14env.cmd [x64] [COMMAND...]  x64: the x64 compiler and libraries instead of x86
 @rem Override VCT / WSDK / WV / VSCMAKE / VSNINJA for another installation.
 @if "%VCT%"=="" set "VCT=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207"
 @if "%WSDK%"=="" set "WSDK=C:\Program Files (x86)\Windows Kits\10"

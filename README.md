@@ -34,9 +34,9 @@ game DLL (`gamex86.dll`) comes with the game.
 - A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
   `ref_gl.dll` 1.21 also works, without the modern features.
 
-Copy the built `kingpin.exe` (and `ref_gl.dll`) into the game folder, next to the original `kingpin.exe`; keep a backup
-of the original. Do not use the community `wsock32.dll` patch with this engine: it patches the original executable and
-does not apply to this one (the features it adds are built in).
+Copy the built `kingpin.exe` (and `ref_gl.dll`) into the game folder, next to the original `kingpin.exe` (or install
+them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch with this
+engine: it patches the original executable and does not apply to this one (the features it adds are built in).
 
 ## Build
 
@@ -47,17 +47,31 @@ Prerequisites (Windows):
   come with the Build Tools do the build; nothing else is needed.
 - Windows SDK 10.0.26100.
 
-Run `build.cmd`; the result is `build\kingpin.exe` and its symbols, `build\kingpin.pdb`. `build.cmd clean` deletes the
-`build` folder. The exe's version resource and start-up log carry the release and the commit it was built from
-(`1.22.0-rc.2+<commit>`, with a trailing `+` for uncommitted changes). `build.cmd` runs CMake (`CMakeLists.txt`, preset
-`win32-release`, Ninja) through `tools\vc14env.cmd`, which puts the x86 compiler, the SDK, CMake and Ninja on the path;
-the build tree is `build\cmake-win32`, and `kingpin.exe` is copied to `build\`. Options go to CMake: `build.cmd -DNAME=VALUE`.
-A header change rebuilds the objects that include it. The engine is compiled with `/arch:SSE2`.
+In a Command Prompt, from the repository root:
 
-The renderer (`ref_gl/`) builds as part of the same CMake build: `ref_gl\build.cmd` builds its target and copies the
-result to `ref_gl\build\ref_gl\ref_gl.dll`; `cmake --build --preset win32-release` builds both.
+```
+tools\vc14env.cmd
+cmake --preset win32-release
+cmake --build --preset win32-release
+```
 
-For another installation, set these before running `build.cmd`:
+`tools\vc14env.cmd` puts the x86 compiler, the SDK and the Build Tools' CMake and Ninja on that prompt's path. In
+PowerShell, run the three in one `cmd /c "tools\vc14env.cmd && cmake --preset ... && cmake --build --preset ..."`.
+
+The build tree is `build\win32-release`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
+build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file.
+`--target kingpin` or `--target ref_gl` builds one of them. Options go to the configure step:
+`cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
+objects that include it. Both are compiled with `/arch:SSE2`.
+
+The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.0-rc.2+<commit>`,
+with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
+only, to compare two builds file for file.
+
+`cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
+`kingpin.exe`, `ref_gl.dll` and `main\retail.cfg`. Keep a backup of the original `kingpin.exe` and `ref_gl.dll` first.
+
+For another installation, set these before running `tools\vc14env.cmd`:
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -78,7 +92,7 @@ Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` 
 platform code), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
 the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
-`CMakeLists.txt`, `build.cmd`; its documentation is on the kp-docs site).
+`CMakeLists.txt`; its documentation is on the kp-docs site).
 
 ## Licence
 

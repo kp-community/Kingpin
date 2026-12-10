@@ -1,14 +1,20 @@
 # Kingpin engine: kingpin.exe, and the renderer ref_gl.dll (ref_gl/CMakeLists.txt).
 #   cmake --preset win32-release
-#   cmake --build --preset win32-release
-# Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/cmake-win32.
-# Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit (to compare two builds file for file).
+#   cmake --build --preset win32-release                         (one of them: add --target kingpin or --target ref_gl)
+#   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
+# Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
+# kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
+# Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
+# builds file for file).
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
+
+# the programs at the top of the build tree, laid out as in the game folder
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
@@ -49,5 +55,9 @@ if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
 endif()
 
-# the renderer, ref_gl.dll (build tree's ref_gl folder)
+# the renderer, ref_gl.dll
 add_subdirectory(ref_gl)
+
+# what goes into the game folder (the symbols and the map files stay in the build tree)
+install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
+install(FILES ship/main/retail.cfg DESTINATION main)
