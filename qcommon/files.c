@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
+#include <errno.h>
 
 /* data defined in this file */
 
@@ -93,6 +94,80 @@ searchpath_t	*fs_base_searchpaths;	// without gamedirs
 int				fs_gamedir_rank;		// rank handed to the last FS_AddGameDirectory
 int				fs_base_gamedir_rank;	// fs_gamedir_rank at the end of FS_InitFilesystem (what FS_SetGamedir returns to)
 
+/*
+The home folder (Sys_HomeDir: ~/.kingpin on Linux; none on Windows). Each game directory has a folder of the same name
+below it, searched before the install's with the same rank, and FS_Gamedir is that folder: the engine's own files
+(config, saves, demos, downloads, screenshots, logs) are written there. The game library builds its own file names from
+basedir and game, so it keeps the install's game directory.
+*/
+
+/*
+The folders of the game directories (basedir, cddir, the home folder) are matched without regard to case too: the one
+path is in takes its spelling, and the names below it are looked up. Any other relative path (below the current folder,
+where the game is started) is looked up whole, any other absolute path not at all.
+*/
+qboolean FS_CasePath (char *path)
+{
+	const char	*roots[3];
+	int			i, len, keep = -1;
+
+	roots[0] = fs_basedir ? fs_basedir->string : "";
+	roots[1] = fs_cddir ? fs_cddir->string : "";
+	roots[2] = Sys_HomeDir ();
+	for (i = 0; i < 3; i++)
+	{
+		len = (int)strlen (roots[i]);
+		if (len > keep && len && !Q_strncasecmp (path, (char *)roots[i], len) && path[len] == '/')
+		{
+			memcpy (path, roots[i], len);
+			keep = len;
+		}
+	}
+	if (keep < 0 && path[0] != '/')
+		keep = 0;
+	return Sys_CasePath (path, keep);
+}
+
+#ifndef _WIN32
+// path with the names on disk, in name (MAX_OSPATH * 2 characters); path itself when it does not fit
+static const char *FS_DiskPath (char *name, const char *path)
+{
+	if (strlen (path) >= MAX_OSPATH * 2)
+		return path;
+	strcpy (name, path);
+	FS_CasePath (name);
+	return name;
+}
+
+FILE *FS_fopen (const char *path, const char *mode)
+{
+	char	name[MAX_OSPATH * 2];
+	FILE	*f;
+
+	if (mode[0] == 'r')
+	{
+		f = fopen (path, mode);
+		if (f || (errno != ENOENT && errno != ENOTDIR))
+			return f;
+	}
+	return fopen (FS_DiskPath (name, path), mode);
+}
+
+int FS_rename (const char *from, const char *to)
+{
+	char	name1[MAX_OSPATH * 2], name2[MAX_OSPATH * 2];
+
+	return rename (FS_DiskPath (name1, from), FS_DiskPath (name2, to));
+}
+
+int FS_remove (const char *path)
+{
+	char	name[MAX_OSPATH * 2];
+
+	return remove (FS_DiskPath (name, path));
+}
+#endif
+
 
 /*
 
@@ -129,13 +204,15 @@ int FS_filelength (FILE *f)
 ============
 FS_CreatePath
 
-Creates any directories needed to store the given filename
+Creates any directories needed to store the given filename. The folders that exist are given their names on disk in
+path first (FS_CasePath).
 ============
 */
 void	FS_CreatePath (char *path)
 {
 	char	*ofs;
 	
+	FS_CasePath (path);
 	for (ofs = path+1 ; *ofs ; ofs++)
 	{
 		if (*ofs == '/')
@@ -233,7 +310,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
 			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			*file = fopen (netpath, "rb");
+			*file = FS_fopen (netpath, "rb");
 			if (*file)
 			{		
 				Com_DPrintf ("link file: %s\n",netpath);
@@ -272,7 +349,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 			
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
 			
-			*file = fopen (netpath, "rb");
+			*file = FS_fopen (netpath, "rb");
 			if (!*file)
 				continue;
 			
@@ -417,7 +494,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
-	packhandle = fopen(packfile, "rb");
+	packhandle = FS_fopen(packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
@@ -493,7 +570,7 @@ one takes its name. Said on the console.
 */
 static int FS_FileThere (const char *name)
 {
-	FILE	*f = fopen (name, "rb");
+	FILE	*f = FS_fopen (name, "rb");
 
 	if (!f)
 		return 0;
@@ -516,35 +593,40 @@ static void FS_ApplyPendingPak (const char *pakfile)
 		sprintf (bak, "%s.bak", pakfile);
 		for (i = 1; FS_FileThere (bak) && i < 100; i++)
 			sprintf (bak, "%s.bak%i", pakfile, i);
-		if (FS_FileThere (bak) || rename (pakfile, bak))
+		if (FS_FileThere (bak) || FS_rename (pakfile, bak))
 		{
 			Com_Printf ("WARNING: %s was downloaded but %s cannot be moved aside; the old PAK stays in use\n", newname, pakfile);
 			return;
 		}
 		Com_Printf ("%s kept as %s\n", pakfile, bak);
 	}
-	if (rename (newname, pakfile))
+	if (FS_rename (newname, pakfile))
 		Com_Printf ("WARNING: cannot rename %s to %s\n", newname, pakfile);
 	else
 		Com_Printf ("%s is now in use (downloaded earlier)\n", pakfile);
 }
 
-void FS_AddGameDirectory (char *dir)
+/*
+Adds DIR, with the names of its folders on disk, and its pak files to the head of the search path with the rank
+fs_gamedir_rank, and makes it fs_gamedir.
+*/
+static void FS_AddSearchDirectory (char *dir)
 {
 	int				i;
 	searchpath_t	*search;
 	pack_t			*pak;
-	char			pakfile[MAX_OSPATH];
+	char			path[MAX_OSPATH], pakfile[MAX_OSPATH];
 
 	FS_CheckPathLength ("game directory path", dir, 0);
-	strcpy (fs_gamedir, dir);
+	strcpy (path, dir);
+	FS_CasePath (path);
+	strcpy (fs_gamedir, path);
 
 	//
 	// add the directory to the search path
 	//
-	fs_gamedir_rank++;
 	search = Z_Malloc (sizeof(searchpath_t));
-	strcpy (search->filename, dir);
+	strcpy (search->filename, path);
 	search->gamedir_rank = fs_gamedir_rank;
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
@@ -554,7 +636,8 @@ void FS_AddGameDirectory (char *dir)
 	//
 	for (i=0; i<10; i++)
 	{
-		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", dir, i);
+		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", path, i);
+		FS_CasePath (pakfile);
 		FS_ApplyPendingPak (pakfile);
 		pak = FS_LoadPackFile (pakfile);
 		if (!pak)
@@ -567,6 +650,34 @@ void FS_AddGameDirectory (char *dir)
 	}
 
 
+}
+
+void FS_AddGameDirectory (char *dir)
+{
+	fs_gamedir_rank++;
+	FS_AddSearchDirectory (dir);
+}
+
+/*
+================
+FS_AddHomeDirectory
+
+Adds the home folder's DIR after the install's game directory DIR, with the same rank, so it is searched first, and
+creates it: it is the game directory FS_Gamedir gives from now on.
+================
+*/
+static void FS_AddHomeDirectory (char *dir)
+{
+	const char	*home = Sys_HomeDir ();
+	char		path[MAX_OSPATH];
+
+	if (!home[0])
+		return;
+	FS_CheckPathLength ("home folder", home, 1 + (int)strlen (dir));
+	Com_sprintf (path, sizeof(path), "%s/%s/", home, dir);
+	FS_CreatePath (path);
+	path[strlen (path) - 1] = 0;
+	FS_AddSearchDirectory (path);
 }
 
 /*
@@ -592,7 +703,7 @@ int FS_FileGamedir (char *filename)
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
 			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			f = fopen (netpath, "rb");
+			f = FS_fopen (netpath, "rb");
 			if (!f)
 				return -1;
 			fclose (f);
@@ -612,7 +723,7 @@ int FS_FileGamedir (char *filename)
 		else
 		{
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
-			f = fopen (netpath, "rb");
+			f = FS_fopen (netpath, "rb");
 			if (!f)
 				continue;
 			fclose (f);
@@ -654,6 +765,7 @@ qboolean FS_HasFiles (char *dir, char *ext)
 		else
 		{
 			Com_sprintf (pattern, sizeof(pattern), "%s/%s*%s", search->filename, dir, ext);
+			FS_CasePath (pattern);
 			found = Sys_FindFirst (pattern, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM) != NULL;
 			Sys_FindClose ();
 			if (found)
@@ -676,6 +788,24 @@ char *FS_Gamedir (void)
 }
 
 /*
+============
+FS_BaseGamedir
+
+Called to find where to write a file that goes to main, whatever the game directory is
+============
+*/
+char *FS_BaseGamedir (void)
+{
+	static char	dir[MAX_OSPATH];
+	const char	*home = Sys_HomeDir ();
+
+	if (!home[0])
+		return BASEDIRNAME;
+	Com_sprintf (dir, sizeof(dir), "%s/%s", home, BASEDIRNAME);
+	return dir;
+}
+
+/*
 =============
 FS_ExecAutoexec
 =============
@@ -683,15 +813,25 @@ FS_ExecAutoexec
 void FS_ExecAutoexec (void)
 {
 	char *dir;
-	char name [MAX_QPATH];
+	const char *home = Sys_HomeDir ();
+	char name [MAX_OSPATH];
 
 	dir = Cvar_VariableString("gamedir");
 	if (*dir)
 		Com_sprintf(name, sizeof(name), "%s/%s/autoexec.cfg", fs_basedir->string, dir); 
 	else
 		Com_sprintf(name, sizeof(name), "%s/%s/autoexec.cfg", fs_basedir->string, BASEDIRNAME); 
+	FS_CasePath (name);
 	if (Sys_FindFirst(name, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM))
 		Cbuf_AddText ("exec autoexec.cfg\n");
+	else if (home[0])
+	{
+		Sys_FindClose ();
+		Com_sprintf (name, sizeof(name), "%s/%s/autoexec.cfg", home, *dir ? dir : BASEDIRNAME);
+		FS_CasePath (name);
+		if (Sys_FindFirst (name, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM))
+			Cbuf_AddText ("exec autoexec.cfg\n");
+	}
 	Sys_FindClose();
 }
 
@@ -747,6 +887,8 @@ void FS_SetGamedir (char *dir)
 	{
 		Cvar_FullSet ("gamedir", "", CVAR_SERVERINFO|CVAR_NOSET);
 		Cvar_FullSet ("game", "", CVAR_LATCH|CVAR_SERVERINFO);
+		if (Sys_HomeDir ()[0])
+			Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s", FS_BaseGamedir ());
 	}
 	else
 	{
@@ -754,6 +896,7 @@ void FS_SetGamedir (char *dir)
 		if (fs_cddir->string[0])
 			FS_AddGameDirectory (va("%s/%s", fs_cddir->string, dir) );
 		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
+		FS_AddHomeDirectory (dir);
 	}
 }
 
@@ -813,6 +956,7 @@ char **FS_ListFiles( char *findname, int *numfiles, unsigned musthave, unsigned 
 	int nfiles = 0;
 	char **list = 0;
 
+	FS_CasePath( findname );
 	s = Sys_FindFirst( findname, musthave, canthave );
 	while ( s )
 	{
@@ -838,9 +982,7 @@ char **FS_ListFiles( char *findname, int *numfiles, unsigned musthave, unsigned 
 		if ( s[strlen(s)-1] != '.' )
 		{
 			list[nfiles] = strdup( s );
-#ifdef _WIN32
-			strlwr( list[nfiles] );
-#endif
+			kp_strlwr( list[nfiles] );
 			nfiles++;
 		}
 		s = Sys_FindNext( musthave, canthave );
@@ -994,6 +1136,9 @@ void FS_InitFilesystem (void)
 	// start up with baseq2 by default
 	//
 	FS_AddGameDirectory (va("%s/main", fs_basedir->string) );
+
+	FS_CheckPathLength ("home folder", Sys_HomeDir (), 0);
+	FS_AddHomeDirectory (BASEDIRNAME);
 
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;

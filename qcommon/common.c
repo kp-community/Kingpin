@@ -151,7 +151,7 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 		if (!logfile)
 		{
 			Com_sprintf (name, sizeof(name), "%s/qconsole.log", FS_Gamedir ());
-			logfile = fopen (name, "w");
+			logfile = FS_fopen (name, "w");
 		}
 		if (logfile)
 			fprintf (logfile, "%s", msg);
@@ -1690,7 +1690,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 				fclose( log_stats_file );
 				log_stats_file = 0;
 			}
-			log_stats_file = fopen( "stats.log", "w" );
+			log_stats_file = FS_fopen( "stats.log", "w" );
 			if ( log_stats_file )
 				fprintf( log_stats_file, "entities,dlights,parts,frame time\n" );
 		}

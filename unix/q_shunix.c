@@ -13,13 +13,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * q_shunix.c: the Linux side of win32/q_shwin.c: the millisecond clock, folders, file truncation and the file search
- * (Sys_FindFirst / Sys_FindNext / Sys_FindClose).
+ * q_shunix.c: the Linux side of win32/q_shwin.c: the millisecond clock, folders, file truncation, the file search
+ * (Sys_FindFirst / Sys_FindNext / Sys_FindClose), names without regard to case (Sys_CasePath) and the home folder
+ * (Sys_HomeDir).
  */
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <ctype.h>
 #include <dirent.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
@@ -212,4 +214,215 @@ void Sys_FindClose (void)
 	findnames = NULL;
 	findcount = findnext = 0;
 	findopen = false;
+}
+
+//============================================
+
+/*
+Names without regard to case (FS_CasePath). Each folder's names are read once and kept, sorted as the file search sorts
+them; a folder is read again when its modification time or inode changes, so files the engine, the game library or
+anything else creates or removes are seen. A folder changed within the last two seconds is read again on every lookup:
+a file system with a coarse clock could change it again within the same tick.
+*/
+
+#define CASEDIR_HASH	256
+
+typedef struct casedir_s
+{
+	struct casedir_s	*next;
+	char				*path;
+	dev_t				dev;
+	ino_t				ino;
+	struct timespec		mtime;
+	qboolean			recent;		// changed shortly before it was read: read again next time
+	int					count;
+	char				**names;	// sorted by their upper-case form; one block with the strings after the pointers
+} casedir_t;
+
+static casedir_t	*casedirs[CASEDIR_HASH];
+
+static unsigned Sys_HashPath (const char *s)
+{
+	unsigned	h = 2166136261u;
+
+	while (*s)
+		h = (h ^ (unsigned char)*s++) * 16777619u;
+	return h % CASEDIR_HASH;
+}
+
+// reads the names of folder cd->path into cd (none if it cannot be read)
+static void Sys_ReadCaseDir (casedir_t *cd, const struct stat *st)
+{
+	DIR				*dir;
+	struct dirent	*d;
+	int				count = 0, bytes = 0, i;
+	char			*text;
+
+	free (cd->names);
+	cd->names = NULL;
+	cd->count = 0;
+	cd->dev = st->st_dev;
+	cd->ino = st->st_ino;
+	cd->mtime = st->st_mtim;
+	cd->recent = st->st_mtim.tv_sec >= time (NULL) - 2;
+
+	// two passes: count, then copy (a name made between them is left for the next read)
+	dir = opendir (cd->path);
+	if (!dir)
+		return;
+	while ((d = readdir (dir)) != NULL)
+	{
+		count++;
+		bytes += (int)strlen (d->d_name) + 1;
+	}
+	if (!count)
+	{
+		closedir (dir);
+		return;
+	}
+	cd->names = malloc (count * sizeof(char *) + bytes);
+	if (!cd->names)
+	{
+		closedir (dir);
+		return;
+	}
+	text = (char *)(cd->names + count);
+	rewinddir (dir);
+	for (i = 0; i < count && (d = readdir (dir)) != NULL; )
+	{
+		int		len = (int)strlen (d->d_name) + 1;
+
+		if (text + len > (char *)(cd->names + count) + bytes)
+			break;
+		memcpy (text, d->d_name, len);
+		cd->names[i++] = text;
+		text += len;
+	}
+	closedir (dir);
+	cd->count = i;
+	qsort (cd->names, cd->count, sizeof(char *), Sys_CompareNames);
+}
+
+// the names of folder path, read again if it has changed; NULL if it is not a folder
+static casedir_t *Sys_CaseDir (const char *path)
+{
+	struct stat	st;
+	casedir_t	*cd;
+	unsigned	h;
+
+	if (stat (path, &st) == -1 || !S_ISDIR (st.st_mode))
+		return NULL;
+
+	h = Sys_HashPath (path);
+	for (cd = casedirs[h]; cd; cd = cd->next)
+		if (!strcmp (cd->path, path))
+			break;
+	if (!cd)
+	{
+		cd = calloc (1, sizeof(*cd));
+		if (!cd || !(cd->path = strdup (path)))
+		{
+			free (cd);
+			return NULL;
+		}
+		cd->next = casedirs[h];
+		casedirs[h] = cd;
+		Sys_ReadCaseDir (cd, &st);
+	}
+	else if (cd->recent || cd->dev != st.st_dev || cd->ino != st.st_ino || cd->mtime.tv_sec != st.st_mtim.tv_sec
+		|| cd->mtime.tv_nsec != st.st_mtim.tv_nsec)
+		Sys_ReadCaseDir (cd, &st);
+	return cd;
+}
+
+// name (one part of a path, changed in place) in folder dir: true if it is there in this case or another
+static qboolean Sys_CaseName (const char *dir, char *name)
+{
+	casedir_t	*cd = Sys_CaseDir (dir);
+	char		**found;
+	int			first, i;
+
+	if (!cd || !cd->count)
+		return false;
+	found = bsearch (&name, cd->names, cd->count, sizeof(char *), Sys_CompareNames);
+	if (!found)
+		return false;
+	// the names equal without regard to case are next to each other: the one in this case if it is there, else the first
+	first = (int)(found - cd->names);
+	while (first > 0 && !Sys_CompareNames (&cd->names[first - 1], &name))
+		first--;
+	for (i = first; i < cd->count && !Sys_CompareNames (&cd->names[i], &name); i++)
+		if (!strcmp (cd->names[i], name))
+			return true;
+	memcpy (name, cd->names[first], strlen (name));		// same length: only ASCII letters fold
+	return true;
+}
+
+/*
+================
+Sys_CasePath
+
+A '\' in path is a '/'. The parts of path after its first keep characters (all of them when keep is 0: a relative path)
+are looked up in their folders without regard to case and replaced by the names on disk, from the first part on, as
+far as they exist; keep -1 leaves the names as they are. True: the whole path exists.
+================
+*/
+qboolean Sys_CasePath (char *path, int keep)
+{
+	char		*part, *end;
+	qboolean	found;
+
+	for (part = path; *part; part++)
+		if (*part == '\\')
+			*part = '/';
+	if (keep < 0 || keep >= (int)strlen (path))
+		return access (path, F_OK) == 0;
+
+	for (part = path + keep; ; part = end + 1)
+	{
+		while (*part == '/')
+			part++;
+		if (!*part)
+			return true;
+		end = strchr (part, '/');
+		if (end)
+			*end = 0;
+		if (part == path)
+			found = Sys_CaseName (".", part);
+		else
+		{
+			part[-1] = 0;			// the folder: path up to the part
+			found = Sys_CaseName (path[0] ? path : "/", part);
+			part[-1] = '/';
+		}
+		if (end)
+			*end = '/';
+		if (!found || !end)
+			return found;
+	}
+}
+
+//============================================
+
+#define HOMEDIRNAME		".kingpin"
+
+/*
+================
+Sys_HomeDir
+
+The folder HOMEDIRNAME in $HOME, "" when $HOME is not set
+================
+*/
+const char *Sys_HomeDir (void)
+{
+	static char	dir[PATH_MAX];
+	const char	*home;
+
+	if (!dir[0])
+	{
+		home = getenv ("HOME");
+		if (home && home[0])
+			Com_sprintf (dir, sizeof(dir), "%s/" HOMEDIRNAME, home);
+	}
+	return dir;
 }

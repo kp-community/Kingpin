@@ -178,7 +178,7 @@ void SV_CheckForSavegame (void)
 		return;
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", FS_Gamedir(), sv.name);
-	f = fopen (name, "rb");
+	f = FS_fopen (name, "rb");
 	if (!f)
 		return;		// no savegame
 

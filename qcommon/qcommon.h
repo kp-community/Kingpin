@@ -728,6 +728,7 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
+char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
 char	*FS_NextPath (char *prevpath);
@@ -748,6 +749,25 @@ void	FS_Read (void *buffer, int len, FILE *f);
 void	FS_FreeFile (void *buffer);
 
 void	FS_CreatePath (char *path);
+
+/*
+FS_fopen, FS_rename and FS_remove take paths the engine names in the file system (a game directory, the folder
+FS_Gamedir gives, a log). On Windows they are fopen, rename and remove. Elsewhere a '\' in the path is a '/', and
+below the folders the game directories are in (basedir, cddir, the home folder) and in a relative path, names are
+matched without regard to case, as Windows matches them.
+FS_CasePath changes path in place to the names on disk, as far as they exist, and says whether the whole path exists.
+On Windows it leaves the path as it is and returns true.
+*/
+#ifdef _WIN32
+#define FS_fopen	fopen
+#define FS_rename	rename
+#define FS_remove	remove
+#else
+FILE	*FS_fopen (const char *path, const char *mode);
+int		FS_rename (const char *from, const char *to);
+int		FS_remove (const char *path);
+#endif
+qboolean	FS_CasePath (char *path);
 
 
 /*
@@ -879,6 +899,8 @@ void	*Sys_GetGameAPI (void *parms);
 // loads the game dll and calls the api init function
 
 char	*Sys_ConsoleInput (void);
+qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
+const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
 void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);

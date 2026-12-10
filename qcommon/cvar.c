@@ -434,7 +434,7 @@ void Cvar_WriteVariables (char *path)
 	char	buffer[1024];
 	FILE	*f;
 
-	f = fopen (path, "a");
+	f = FS_fopen (path, "a");
 	for (var = cvar_vars ; var ; var = var->next)
 	{
 		if (var->flags & CVAR_ARCHIVE)

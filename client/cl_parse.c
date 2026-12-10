@@ -68,7 +68,7 @@ void CL_DownloadFileName(char *dest, int destlen, char *fn)
 	if (!download_main)
 		download_main = Cvar_Get ("download_main", "1", CVAR_ARCHIVE);
 	if (strncmp(fn, "players", 7) == 0 || (download_main->value && strncmp(fn, "maps/", 5) == 0))
-		Com_sprintf (dest, destlen, "%s/%s", BASEDIRNAME, fn);
+		Com_sprintf (dest, destlen, "%s/%s", FS_BaseGamedir (), fn);
 	else
 		Com_sprintf (dest, destlen, "%s/%s", FS_Gamedir(), fn);
 }
@@ -169,7 +169,7 @@ static int	dl_pak_deferred;		// the PAK being downloaded replaces one in use: it
 
 static int CL_FileExistsCtx (void *ctx, const char *name)
 {
-	FILE	*f = fopen (name, "rb");
+	FILE	*f = FS_fopen (name, "rb");
 
 	if (!f)
 		return 0;
@@ -196,7 +196,7 @@ static int CL_DownloadBackup (const char *path)
 		Com_Printf ("redownload: no free backup name for %s; it is left as it is\n", path);
 		return 0;
 	}
-	if (rename (path, bak))
+	if (FS_rename (path, bak))
 		return 0;
 	Com_Printf ("redownload: %s kept as %s\n", path, bak);
 	return 1;
@@ -245,14 +245,14 @@ static void CL_DownloadInstall (char *oldn, char *newn)
 
 		dl_pak_deferred = 0;
 		Com_sprintf (alt, sizeof(alt), "%s.new", newn);
-		remove (alt);
-		if (rename (oldn, alt))
+		FS_remove (alt);
+		if (FS_rename (oldn, alt))
 			Com_Printf ("failed to rename %s to %s.\n", oldn, alt);
 		else
 			Com_Printf ("%s downloaded; restart Kingpin to use it (the old one is kept as a .bak file then)\n", alt);
 		return;
 	}
-	if (rename (oldn, newn))
+	if (FS_rename (oldn, newn))
 		Com_Printf ("failed to rename.\n");
 }
 
@@ -329,7 +329,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 	// and the directories are made when the first data arrives (CL_ParseDownload, CL_ParsePushDownload)
 	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
-	fp = fopen (name, "r+b");
+	fp = FS_fopen (name, "r+b");
 	if (fp) {
 		fseek(fp, 0, SEEK_END);
 		len = ftell(fp);
@@ -761,7 +761,7 @@ void CL_ParsePushDownload (void)
 	{
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
 		FS_CreatePath (name);
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		if (!cls.download)
 		{
 			// fast-downloads: the data was skipped above already (the original game skipped it twice and lost its place in the packet; the community
@@ -862,7 +862,7 @@ static void CL_XDownloadFail (const char *why)
 		fclose (cls.download);
 		cls.download = NULL;
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
-		remove (name);		// what was written may be wrong: it is not resumed from
+		FS_remove (name);		// what was written may be wrong: it is not resumed from
 	}
 	cls.downloadpercent = 0;
 	cls.dl_start = -1;
@@ -881,7 +881,7 @@ static qboolean CL_XDownloadOpen (int offset)
 			return false;		// the server resumes a file this client does not have
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
 		FS_CreatePath (name);
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		return cls.download != NULL;
 	}
 	fseek (cls.download, 0, SEEK_END);
@@ -1049,7 +1049,7 @@ void CL_ParseDownload (void)
 
 		FS_CreatePath (name);
 
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		if (!cls.download)
 		{
 			net_message.readcount += size;

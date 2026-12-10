@@ -272,7 +272,7 @@ void CL_Record_f (void)
 
 	Com_Printf ("recording to %s.\n", name);		// the command's answer (the demo.record event comes when it stops)
 	FS_CreatePath (name);
-	cls.demofile = fopen (name, "wb");
+	cls.demofile = FS_fopen (name, "wb");
 	if (!cls.demofile)
 	{
 		Com_Printf ("ERROR: couldn't open.\n");
@@ -1069,7 +1069,7 @@ static void CL_PingServerList (void)
 	if (!CL_ServerListPath (path, sizeof(path)))
 		return;
 
-	f = fopen (path, "rb");
+	f = FS_fopen (path, "rb");
 	if (!f)
 	{
 		if (strcmp (cv->string, "servers.txt"))		// the default file is optional; a name the player chose must exist
@@ -1145,7 +1145,7 @@ list arrives it is saved to servers.txt and the servers not queried yet are quer
 */
 static int CL_FileSame (const char *path, const char *text, int len)
 {
-	FILE	*f = fopen (path, "rb");
+	FILE	*f = FS_fopen (path, "rb");
 	char	*buf;
 	int		same = 0;
 
@@ -1176,32 +1176,32 @@ static int CL_WriteServerListFile (const char *path, const char *text, int len)
 		return 0;
 	sprintf (tmp, "%s.tmp", path);
 	sprintf (bak, "%s.bak", path);
-	f = fopen (tmp, "wb");
+	f = FS_fopen (tmp, "wb");
 	if (!f || (int)fwrite (text, 1, len, f) != len || fflush (f) || fclose (f))
 	{
 		Com_Printf ("%s: cannot write the server list (%s); the old file is kept\n", tmp, strerror (errno));
 		if (f)
 			fclose (f);
-		remove (tmp);
+		FS_remove (tmp);
 		return -1;
 	}
-	f = fopen (path, "rb");
+	f = FS_fopen (path, "rb");
 	if (f)
 	{
 		fclose (f);
-		remove (bak);
-		if (rename (path, bak))
+		FS_remove (bak);
+		if (FS_rename (path, bak))
 		{
 			Com_Printf ("%s: cannot keep the old list as %s; the new list is not saved\n", path, bak);
-			remove (tmp);
+			FS_remove (tmp);
 			return -1;
 		}
 	}
-	if (rename (tmp, path))
+	if (FS_rename (tmp, path))
 	{
 		Com_Printf ("%s: cannot put the new list in place (%s)\n", path, strerror (errno));
-		rename (bak, path);		// put the old one back
-		remove (tmp);
+		FS_rename (bak, path);		// put the old one back
+		FS_remove (tmp);
 		return -1;
 	}
 	return 1;
@@ -2009,7 +2009,7 @@ The server's own wording of the kick is not known without a wire capture, so thi
 */
 static int CL_RedlExists (void *ctx, const char *name)
 {
-	FILE	*f = fopen (name, "rb");
+	FILE	*f = FS_fopen (name, "rb");
 
 	if (!f)
 		return 0;
@@ -2025,7 +2025,7 @@ static int CL_RedlMove (const char *relname)
 
 	for (dirs = 0; dirs < 2; dirs++)
 	{
-		Com_sprintf (path, sizeof(path), "%s/%s", dirs ? BASEDIRNAME : FS_Gamedir (), relname);
+		Com_sprintf (path, sizeof(path), "%s/%s", dirs ? FS_BaseGamedir () : FS_Gamedir (), relname);
 		if (!CL_RedlExists (NULL, path))
 			continue;
 		found = 1;
@@ -2034,7 +2034,7 @@ static int CL_RedlMove (const char *relname)
 			Com_Printf ("redownload: no free backup name for %s\n", path);
 			continue;
 		}
-		if (rename (path, bak))
+		if (FS_rename (path, bak))
 			Com_Printf ("redownload: cannot move %s (in use?)\n", path);
 		else
 			Com_Printf ("redownload: %s kept as %s\n", path, bak);
@@ -2402,7 +2402,7 @@ void CL_WriteConfiguration (void)
 		return;
 
 	Com_sprintf (path, sizeof(path),"%s/config.cfg",FS_Gamedir());
-	f = fopen (path, "w");
+	f = FS_fopen (path, "w");
 	if (!f)
 	{
 		Com_Printf ("Couldn't write config.cfg.\n");
@@ -2718,7 +2718,7 @@ void CL_LagDump (const char *why)
 	}
 	cl_lag_on = 0;
 	Com_sprintf (path, sizeof (path), "%s/kplag_eng.csv", FS_Gamedir ());
-	f = fopen (path, "w");
+	f = FS_fopen (path, "w");
 	if (f)
 	{
 		fprintf (f, "frame,t0_ms,t1_ms,period_ms,work_ms,msec,ran,state,framecount,cl_time,sv_ms,game_ms,net_ms,prep_ms,scr_ms,snd_ms,tail_ms,ents,snd_loads,snd_load_ms,msg_ms,late_ms,waited,sent,pend_ms,cmd_msec,time_frac,lerp,clamp,yaw,pitch,dyaw,org_x,org_y,org_z,dorg,slew_ms,snapshot,clock_err_ms,resync,swap_ms,t_present_ms,present_period_ms,post_ms,pump_ms,wait_ms,pre_ms,pump2_ms,msgs,raw_msgs,move_msgs,key_msgs\n");
@@ -2781,7 +2781,7 @@ void CL_LagDump (const char *why)
 		fclose (f);
 	}
 	Com_sprintf (path, sizeof (path), "%s/kplag_eng_events.csv", FS_Gamedir ());
-	f = fopen (path, "w");
+	f = FS_fopen (path, "w");
 	if (f)
 	{
 		fprintf (f, "t_ms,frame,kind,ms,name\n");

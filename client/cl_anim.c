@@ -66,7 +66,7 @@ static void CL_AnimPrint (const char *fmt, ...)
 				fclose (cl_anim_file);
 			strncpy (cl_anim_filename, cl_animlog->string, sizeof(cl_anim_filename) - 1);
 			cl_anim_filename[sizeof(cl_anim_filename) - 1] = 0;
-			cl_anim_file = fopen (cl_anim_filename, "a");
+			cl_anim_file = FS_fopen (cl_anim_filename, "a");
 		}
 		if (cl_anim_file)
 		{
