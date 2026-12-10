@@ -307,7 +307,9 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		break;
 
 	case IDBSPHEADER:
-		loadmodel->extradata = Hunk_Begin (0x1000000);
+		// 16 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
+		// takes 12 MB on x86-64)
+		loadmodel->extradata = Hunk_Begin (0x1000000 * (int)(sizeof (void *) / 4));
 		Mod_LoadBrushModel (model, fileData);
 		break;
 
