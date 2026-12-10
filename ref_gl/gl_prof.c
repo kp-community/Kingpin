@@ -172,7 +172,7 @@ static int			lag_cur;				// ring slot of the frame in progress
 static void		(APIENTRY *lq_gen) (GLsizei, GLuint *);
 static void		(APIENTRY *lq_counter) (GLuint, GLenum);
 static void		(APIENTRY *lq_geti) (GLuint, GLenum, GLint *);
-static void		(APIENTRY *lq_getui64) (GLuint, GLenum, unsigned __int64 *);
+static void		(APIENTRY *lq_getui64) (GLuint, GLenum, uint64_t *);
 static int			lag_gpu_sec[PROF_NUM];	// sections that get timestamps
 static const char	*lag_gpu_state = "not initialised";
 static int			lag_gpu_overflow_total;
@@ -343,7 +343,7 @@ static void Lag_Start (int frames)
 static void Lag_ReadGpu (void)
 {
 	int		r, i, ready;
-	unsigned __int64	t[LAG_SLOTS];
+	uint64_t	t[LAG_SLOTS];
 
 	if (!lag_gpu_ok)
 		return;

@@ -107,9 +107,9 @@ static const char	*md3_label = "";		// the file's game path (X.md3), for notes
 // the bounds-checked reader
 
 // 1 when count elements of size bytes from ofs lie inside [0, end)
-static int Md3_Span (int end, __int64 ofs, __int64 count, __int64 size)
+static int Md3_Span (int end, int64_t ofs, int64_t count, int64_t size)
 {
-	return ofs >= 0 && count >= 0 && size >= 0 && ofs + count * size <= (__int64)end;
+	return ofs >= 0 && count >= 0 && size >= 0 && ofs + count * size <= (int64_t)end;
 }
 
 static int Md3_I32 (const byte *p)
@@ -163,20 +163,20 @@ static rmodel_t *Md3_Fail (rm_error_t *err, const char *name, const char *fmt, .
 }
 
 // a section [ofs, ofs + count * size) inside the file (end = the header's ofsEnd)
-static int Md3_Section (rm_error_t *err, const char *name, const char *what, int end, __int64 ofs, __int64 count, __int64 size)
+static int Md3_Section (rm_error_t *err, const char *name, const char *what, int end, int64_t ofs, int64_t count, int64_t size)
 {
 	if (Md3_Span (end, ofs, count, size))
 		return 1;
-	Md3_Fail (err, name, "truncated: %s needs bytes %I64d..%I64d, the file ends at %i", what, ofs, ofs + count * size, end);
+	Md3_Fail (err, name, "truncated: %s needs bytes %" PRId64 "..%" PRId64 ", the file ends at %i", what, ofs, ofs + count * size, end);
 	return 0;
 }
 
 // a block of a surface [ofs, ofs + count * size) after its header and inside it (offsets relative to the surface header)
-static int Md3_Block (rm_error_t *err, const char *name, int s, const char *what, int surfsize, __int64 ofs, __int64 count, __int64 size)
+static int Md3_Block (rm_error_t *err, const char *name, int s, const char *what, int surfsize, int64_t ofs, int64_t count, int64_t size)
 {
 	if (count == 0 || (ofs >= MD3_SURF && Md3_Span (surfsize, ofs, count, size)))
 		return 1;
-	Md3_Fail (err, name, "surface %i: its %s need bytes %I64d..%I64d of the surface, which has %i (the header is the first %i)", s, what, ofs, ofs + count * size, surfsize, MD3_SURF);
+	Md3_Fail (err, name, "surface %i: its %s need bytes %" PRId64 "..%" PRId64 " of the surface, which has %i (the header is the first %i)", s, what, ofs, ofs + count * size, surfsize, MD3_SURF);
 	return 0;
 }
 
@@ -240,7 +240,7 @@ static int Md3_Parse (const char *name, const byte *buf, int len, md3view_t *v, 
 	if (end < MD3_HDR || end > len)
 		return Md3_Fail (err, name, "truncated: ofsEnd is %i, the file has %i bytes", end, len) != NULL;
 	if (!Md3_Section (err, name, "the frames", end, v->ofs_frames, v->nframes, MD3_FRAME)
-		|| !Md3_Section (err, name, "the tags", end, ofs_tags, (__int64)v->ntags * v->nframes, MD3_TAG))
+		|| !Md3_Section (err, name, "the tags", end, ofs_tags, (int64_t)v->ntags * v->nframes, MD3_TAG))
 		return 0;
 
 	// frames: the name must end in its field; bounds, local origin and radius are not used (recomputed)
@@ -260,7 +260,7 @@ static int Md3_Parse (const char *name, const byte *buf, int len, md3view_t *v, 
 				return Md3_Fail (err, name, "two tags named '%s'", (const char *)t0) != NULL;
 		for (f = 0; f < v->nframes; f++)
 		{
-			const byte	*tf = buf + ofs_tags + ((__int64)f * v->ntags + t) * MD3_TAG;
+			const byte	*tf = buf + ofs_tags + ((int64_t)f * v->ntags + t) * MD3_TAG;
 			int			k;
 
 			if (!Md3_Str (tf, 64) || strcmp ((const char *)tf, (const char *)t0))
@@ -283,7 +283,7 @@ static int Md3_Parse (const char *name, const byte *buf, int len, md3view_t *v, 
 		int			sframes, surfsize, ofs_sh;
 
 		if (!Md3_Span (end, ofs, 1, MD3_SURF))
-			return Md3_Fail (err, name, "truncated: surface %i needs bytes %i..%I64d, the file ends at %i", s, ofs, (__int64)ofs + MD3_SURF, end) != NULL;
+			return Md3_Fail (err, name, "truncated: surface %i needs bytes %i..%" PRId64 ", the file ends at %i", s, ofs, (int64_t)ofs + MD3_SURF, end) != NULL;
 		h = buf + ofs;
 		sf->ofs = ofs;
 		if (Md3_I32 (h) != MD3_IDENT)
@@ -313,12 +313,12 @@ static int Md3_Parse (const char *name, const byte *buf, int len, md3view_t *v, 
 		if (!Md3_Block (err, name, s, "shaders", surfsize, ofs_sh, sf->nshaders, MD3_SHADER)
 			|| !Md3_Block (err, name, s, "triangles", surfsize, sf->ofs_tri, sf->ntris, 12)
 			|| !Md3_Block (err, name, s, "st", surfsize, sf->ofs_st, sf->nverts, 8)
-			|| !Md3_Block (err, name, s, "xyz-normals", surfsize, sf->ofs_xyz, (__int64)sf->nverts * v->nframes, 8))
+			|| !Md3_Block (err, name, s, "xyz-normals", surfsize, sf->ofs_xyz, (int64_t)sf->nverts * v->nframes, 8))
 			return 0;
 		sf->ofs_tri += ofs;
 		sf->ofs_st += ofs;
 		sf->ofs_xyz += ofs;
-		if ((__int64)v->nverts + sf->nverts > RM_MAX_POSEVERTS)
+		if ((int64_t)v->nverts + sf->nverts > RM_MAX_POSEVERTS)
 			return Md3_Fail (err, name, "too many vertices (more than %i in the model)", RM_MAX_POSEVERTS) != NULL;
 		v->nverts += sf->nverts;
 		v->ntris += sf->ntris;
