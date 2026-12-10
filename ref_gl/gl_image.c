@@ -1884,7 +1884,7 @@ float GL_GammaCurve (float x)
 {
 	float	g = vid_gamma->value;
 
-	if (!stricmp (gl_driver->string, "3dfxgl") || g == 1)
+	if (g == 1)
 		return x;
 	x = (float)pow ((x * 255 + 0.5) / 255.5, g);
 	return x < 0 ? 0 : x > 1 ? 1 : x;
@@ -2543,10 +2543,6 @@ void	GL_InitImages (void)
 		if ( !gl_state.d_16to8table )
 			ri.Sys_Error( ERR_FATAL, "Couldn't load pics/16to8.pcx");
 	}
-
-	// the 3dfx minidriver does its own gamma
-	if ( !Q_stricmp( gl_driver->string, "3dfxgl" ) )
-		g = 1.0F;
 
 	for ( i = 0; i < 256; i++ )
 	{

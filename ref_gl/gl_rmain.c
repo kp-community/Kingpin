@@ -1072,10 +1072,6 @@ void R_RenderView (refdef_t *refdef)
 
 	POST_Begin ();
 
-	// 3dfx drivers only
-	if (gl_finish->value && gl_driver->string[0] == '3')
-		qglFinish ();
-
 	PROF_BEGIN (PROF_SETUP);
 	PROF_BEGIN (PROF_SETUP_FRAME);
 	R_SetupFrame ();
@@ -1532,14 +1528,7 @@ int R_Init (void *hinstance, void *hWnd)
 	Com_sprintf (renderer_buffer, sizeof (renderer_buffer), "%s", gl_config.renderer_string ? gl_config.renderer_string : "");
 	kp_strlwr( renderer_buffer );
 
-	if ( strstr( renderer_buffer, "voodoo" ) )
-	{
-		if ( !strstr( renderer_buffer, "rush" ) )
-			gl_config.renderer = GL_RENDERER_VOODOO;
-		else
-			gl_config.renderer = GL_RENDERER_VOODOO_RUSH;
-	}
-	else if ( strstr( renderer_buffer, "permedia" ) )
+	if ( strstr( renderer_buffer, "permedia" ) )
 		gl_config.renderer = GL_RENDERER_PERMEDIA2;
 	else if ( strstr( renderer_buffer, "glint" ) )
 		gl_config.renderer = GL_RENDERER_GLINT_MX;
@@ -1865,28 +1854,7 @@ void R_BeginFrame (float camera_separation)
 		GLimp_LogNewFrame();
 	}
 
-	/*
-	** update 3Dfx gamma -- it is expected that a user will do a vid_restart
-	** after tweaking this value
-	*/
-	if ( vid_gamma->modified )
-	{
-		vid_gamma->modified = false;
-
-#ifdef _WIN32
-		if ( !qwglSetDeviceGammaRampEXT && !Q_stricmp( gl_driver->string, "3dfxgl" ) )
-		{
-			char envbuffer[1024];
-			float gamma;
-
-			gamma = 2.00 * ( 0.8 - ( vid_gamma->value - 0.5 ) ) + 1.0F;
-			Com_sprintf( envbuffer, sizeof(envbuffer), "SSTV2_GAMMA=%f", gamma );
-			putenv( envbuffer );
-			Com_sprintf( envbuffer, sizeof(envbuffer), "SST_GAMMA=%f", gamma );
-			putenv( envbuffer );
-		}
-#endif
-	}
+	vid_gamma->modified = false;
 
 	GLimp_BeginFrame( camera_separation );
 

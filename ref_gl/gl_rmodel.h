@@ -678,7 +678,7 @@ typedef struct
 } fx_props_t;
 
 void	FX_PropsDefaults (fx_props_t *p);								// layer 1
-void	FX_PropsDerive (fx_props_t *p, int id, const char *image, int renderer8add, const float *ramp);	// layer 2 (image: the type's image path or NULL)
+void	FX_PropsDerive (fx_props_t *p, int id, const char *image, const float *ramp);	// layer 2 (image: the type's image path or NULL)
 int		FX_PropsApply (fx_props_t *p, int id, const rm_propset_t *set, int layer, rmp_report_t report, const char *label);	// layers 4 / 5; lines that applied
 void	FX_PropsDiffers (fx_props_t *p, const fx_props_t *derived);		// the differs bits against the derived record
 int		FX_PropsFormat (const fx_props_t *p, int id, char *out, int size);	// one line (r_fxdigest)
