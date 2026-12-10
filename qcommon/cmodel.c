@@ -433,7 +433,9 @@ void CMod_LoadBrushSides (lump_t *l)
 		j = LittleShort (in->texinfo);
 		if (j >= numtexinfo)
 			Com_Error (ERR_DROP, "Bad brushside texinfo");
-		out->surface = &map_surfaces[j];
+		// a side without a texinfo (-1, as the compilers write for sides nobody sees) gets the empty surface:
+		// no name, flags 0, value 0
+		out->surface = j < 0 ? &nullsurface : &map_surfaces[j];
 	}
 }
 
