@@ -688,6 +688,7 @@ const char *FX_EffectName (int id, char *buf, int size);				// "9", "particle 50
 
 // gl_rmdraw.c
 void	R_DrawMeshModel (entity_t *e, int pass);
+void	RM_DrawShutdown (void);						// R_Shutdown: frees the scratch memory of the draws
 int		RM_ModelReflects (const struct model_s *mod);	// the two-pass reflection of an entity's model (R_DrawEntitiesOnList's 0x2000)
 int		RM_ModelBlends (const struct model_s *mod);		// alpha = blend: drawn in the translucent pass
 const rm_matprops_t	*RM_FirstMat (const rmodel_t *rm);	// the material of the model's first triangles (decides reflection and alpha mode per model)
