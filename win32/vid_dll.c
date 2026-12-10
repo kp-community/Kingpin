@@ -1157,13 +1157,10 @@ is to check to see if any of the video mode parameters have changed, and if they
 update the rendering DLL and/or video mode to match.
 ============
 */
-/* Quake II 3.19 code, kept as it is. */
 void VID_CheckChanges (void)
 {
 	char name[100];
-	qboolean tried3dfx = false;
 	qboolean triedogl = false;
-	qboolean gamma_auto = false;	/* vid_gamma had no value: its default follows the driver being tried */
 
 	WIN_AltTabFrame();
 
@@ -1208,38 +1205,22 @@ void VID_CheckChanges (void)
 		Cvar_Set( "vid_ref", "gl" );
 		Com_sprintf( name, sizeof(name), "ref_%s.dll", vid_ref->string );
 
-		/* vid_gamma -1 (no saved value yet): pick the driver's default before loading, so the renderer loads once.
+		/* vid_gamma -1 (no saved value yet): set the default before loading, so the renderer loads once.
 		   The original loaded, then set the default and loaded the whole renderer again. */
 		if ( vid_gamma->value < 0 )
-			gamma_auto = true;
-		if ( gamma_auto )
-		{
-			char *drv = Cvar_Get( "gl_driver", "opengl32", 0 )->string;
-			if ( strcmp( drv, "3dfxgl" ) == 0 )
-				Cvar_Set( "vid_gamma", "1.2" );
-			else
-				Cvar_Set( "vid_gamma", "0.5" );	/* the 1.2 community patch's default (the original game: 0.6; see retail.cfg) */
-		}
+			Cvar_Set( "vid_gamma", "0.5" );	/* the 1.2 community patch's default (the original game: 0.6; see retail.cfg) */
 
 		if ( !VID_LoadRefresh( name ) )
 		{
 			Cvar_Get( "gl_mode", "0", CVAR_ARCHIVE );
-			if ( tried3dfx && triedogl )
+			if ( triedogl )
 			{
 				Com_Error (ERR_FATAL, "Hardware Device not found.\n\nAn OpenGL supported video card is required\nto run Kingpin.\n\nPlease make sure you have an OpenGL\nsupported card installed, and the latest\ndrivers from the manufacturer.\n");
 				return;
 			}
 			Cvar_Set( "gl_mode", "0" );
-			if ( !tried3dfx )
-			{
-				Cvar_Set( "gl_driver", "3dfxgl" );
-				tried3dfx = true;
-			}
-			else if ( !triedogl )
-			{
-				Cvar_Set( "gl_driver", "opengl32" );
-				triedogl = true;
-			}
+			Cvar_Set( "gl_driver", "opengl32" );
+			triedogl = true;
 			vid_ref->modified = true;
 
 			/*
@@ -1250,8 +1231,6 @@ void VID_CheckChanges (void)
 				Con_ToggleConsole_f();
 			}
 		}
-		else
-			gamma_auto = false;		/* loaded: the default chosen for this driver stays */
 		cls.disable_screen = false;
 	}
 
@@ -1292,23 +1271,6 @@ void VID_Init (void)
 	Cmd_AddCommand ("minimize", VID_Minimize_f);	/* as the community patch */
 	WIN_InstallKeyboardHook ();
 
-	/*
-	** this is a gross hack but necessary to clamp the mode for 3Dfx
-	*/
-#if 0
-	{
-		cvar_t *gl_driver = Cvar_Get( "gl_driver", "opengl32", 0 );
-		cvar_t *gl_mode = Cvar_Get( "gl_mode", "3", 0 );
-
-		if ( stricmp( gl_driver->string, "3dfxgl" ) == 0 )
-		{
-			Cvar_SetValue( "gl_mode", 3 );
-			viddef.width  = 640;
-			viddef.height = 480;
-		}
-	}
-#endif
-
 	/* real pixels on scaled displays (the window and the desktop mode are then the same size) */
 	{
 		typedef BOOL (WINAPI *setdpiaware_t)( void );
@@ -1318,9 +1280,6 @@ void VID_Init (void)
 			pSetProcessDPIAware();
 	}
 
-	/* Disable the 3Dfx splash screen */
-	putenv("FX_GLIDE_NO_SPLASH=0");
-		
 	/* Start the graphics mode and load refresh DLL */
 	VID_CheckChanges();
 }
