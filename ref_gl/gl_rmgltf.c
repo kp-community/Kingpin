@@ -4132,7 +4132,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	float			*prev_n = NULL;
 	byte			*prev_i = NULL;
 	int				*pset = NULL;
-	int				bad_value = 0, same_list = 0, smooth = 0;
+	int				bad_value = 0, smooth = 0;
 	int				manim = 0;
 	float			**tdp = NULL, **tdn = NULL;	// "animation": every target's deltas of the vertex set
 	int				badn = 0, zuv = 0;
@@ -4681,8 +4681,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 			Gltf_Fail (err, name, "out of memory (tangent frames)");
 			goto fail;
 		}
-		same_list = Gltf_FitShadowZ (rm, orig, nv, arena->sizing);
-		(void)same_list;		// not used yet
+		Gltf_FitShadowZ (rm, orig, nv, arena->sizing);
 
 		if (bad_value)
 		{
