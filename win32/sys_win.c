@@ -846,6 +846,16 @@ uint64_t Sys_PhysicalMemory (void)
 
 /*
 ================
+Sys_Setenv
+================
+*/
+void Sys_Setenv (const char *name, const char *value)
+{
+	_putenv_s (name, value);
+}
+
+/*
+================
 Sys_ParentalLock
 
 The original installer's parental lock: on when the registry value ParentalLock is set; its password is the value

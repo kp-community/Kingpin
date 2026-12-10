@@ -393,8 +393,7 @@ void CL_Setenv_f( void )
 		char buffer[1000];
 		int i;
 
-		strcpy( buffer, Cmd_Argv(1) );
-		strcat( buffer, "=" );
+		buffer[0] = 0;
 
 		for ( i = 2; i < argc; i++ )
 		{
@@ -402,7 +401,7 @@ void CL_Setenv_f( void )
 			strcat( buffer, " " );
 		}
 
-		putenv( buffer );
+		Sys_Setenv( Cmd_Argv(1), buffer );
 	}
 	else if ( argc == 2 )
 	{
