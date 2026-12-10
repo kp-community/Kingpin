@@ -40,6 +40,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 #include <assert.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -47,15 +48,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <time.h>
 
-// printf formats for int64_t / uint64_t: the Microsoft runtime's spelling with MSVC, <inttypes.h>'s elsewhere
-#ifdef _MSC_VER
-#define KP_PRId64	"I64d"
-#define KP_PRIx64	"I64x"
-#else
-#include <inttypes.h>
-#define KP_PRId64	PRId64
-#define KP_PRIx64	PRIx64
-#endif
 
 // the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
 #if KP_MSVC_X86 && !defined C_ONLY

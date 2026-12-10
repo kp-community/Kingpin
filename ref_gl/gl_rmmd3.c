@@ -167,7 +167,7 @@ static int Md3_Section (rm_error_t *err, const char *name, const char *what, int
 {
 	if (Md3_Span (end, ofs, count, size))
 		return 1;
-	Md3_Fail (err, name, "truncated: %s needs bytes %" KP_PRId64 "..%" KP_PRId64 ", the file ends at %i", what, ofs, ofs + count * size, end);
+	Md3_Fail (err, name, "truncated: %s needs bytes %" PRId64 "..%" PRId64 ", the file ends at %i", what, ofs, ofs + count * size, end);
 	return 0;
 }
 
@@ -176,7 +176,7 @@ static int Md3_Block (rm_error_t *err, const char *name, int s, const char *what
 {
 	if (count == 0 || (ofs >= MD3_SURF && Md3_Span (surfsize, ofs, count, size)))
 		return 1;
-	Md3_Fail (err, name, "surface %i: its %s need bytes %" KP_PRId64 "..%" KP_PRId64 " of the surface, which has %i (the header is the first %i)", s, what, ofs, ofs + count * size, surfsize, MD3_SURF);
+	Md3_Fail (err, name, "surface %i: its %s need bytes %" PRId64 "..%" PRId64 " of the surface, which has %i (the header is the first %i)", s, what, ofs, ofs + count * size, surfsize, MD3_SURF);
 	return 0;
 }
 
@@ -283,7 +283,7 @@ static int Md3_Parse (const char *name, const byte *buf, int len, md3view_t *v, 
 		int			sframes, surfsize, ofs_sh;
 
 		if (!Md3_Span (end, ofs, 1, MD3_SURF))
-			return Md3_Fail (err, name, "truncated: surface %i needs bytes %i..%" KP_PRId64 ", the file ends at %i", s, ofs, (int64_t)ofs + MD3_SURF, end) != NULL;
+			return Md3_Fail (err, name, "truncated: surface %i needs bytes %i..%" PRId64 ", the file ends at %i", s, ofs, (int64_t)ofs + MD3_SURF, end) != NULL;
 		h = buf + ofs;
 		sf->ofs = ofs;
 		if (Md3_I32 (h) != MD3_IDENT)
