@@ -128,10 +128,15 @@ int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 
 // the crash report (sys_crash.c). Neither allocates or waits for the lock.
-// KPLog_DumpRing writes the whole ring to file (a HANDLE on Windows, a file descriptor cast to a pointer elsewhere),
+// KPLog_DumpRing writes the whole ring to file (a HANDLE on Windows, a file descriptor elsewhere),
 // oldest first, in the file format. KPLog_CrashLine writes an error record (text shorter than 4096 characters) and
 // flushes the log file at once.
-void		KPLog_DumpRing (void *file);
+#ifdef _WIN32
+typedef void	*kplog_file_t;
+#else
+typedef int		kplog_file_t;
+#endif
+void		KPLog_DumpRing (kplog_file_t file);
 void		KPLog_CrashLine (const char *text);
 const char	*KPLog_FileName (void);					// the open log file's path, "" when there is none
 

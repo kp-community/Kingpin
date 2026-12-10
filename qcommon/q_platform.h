@@ -28,7 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // - KP_PRINTF (f, a): a printf-like function whose format is argument f and whose values start at argument a, so
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
-//   _inline, __cdecl), with the MSVC behaviour, so call sites stay as they are.
+//   __cdecl), with the MSVC behaviour, so call sites stay as they are.
 
 #ifndef Q_PLATFORM_H
 #define Q_PLATFORM_H
@@ -119,7 +119,6 @@ static inline KP_PRINTF (3, 4) int kp_snprintf (char *buf, size_t count, const c
 #define _stricmp	strcasecmp
 #define _strnicmp	strncasecmp
 #define stricmp		strcasecmp
-#define _inline		__inline__
 #define __cdecl		// one calling convention
 
 #endif	// !_WIN32

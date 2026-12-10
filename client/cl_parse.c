@@ -1315,7 +1315,7 @@ void CL_GetSkinFolders (char *dir, char **parts)
 	char	path[MAX_QPATH];
 	char	*line, *p;
 	char	*buf, *text;
-	int		len;
+	int		len, i;
 
 	// as the community patch: <dir>skinfolder.txt through the file system (any game directory, .pak files, cddir), so player
 	// models shipped in a .pak work; the original game opened basedir/main/<dir>skinfolder.txt, then cddir/main/..., with fopen
@@ -1347,9 +1347,10 @@ void CL_GetSkinFolders (char *dir, char **parts)
 		}
 		else
 		{
-			for (p = cl_skinfolders + 5; (intptr_t)p < (intptr_t)cl_skinfolders + 197; p += 64)
+			for (i = 0; i < 3; i++)
 			{
-				line = p - 5;
+				line = cl_skinfolders + i * 64;
+				p = line + 5;
 				if (strstr (line, "body:"))
 					parts[0] = p;
 				else if (strstr (line, "head:"))
@@ -1708,7 +1709,7 @@ void CL_ParseConfigStringPointer (void)
 		s += MAX_QPATH;
 		i++;
 	}
-	while ((intptr_t)s < (intptr_t)cl.configstrings[MAX_CONFIGSTRINGS]);
+	while (i < MAX_CONFIGSTRINGS);
 }
 
 

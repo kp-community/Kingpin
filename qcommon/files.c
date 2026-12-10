@@ -416,7 +416,6 @@ pack_t *FS_LoadPackFile (char *packfile)
 	pack_t			*pack;
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
-	unsigned		checksum;
 
 	packhandle = fopen(packfile, "rb");
 	if (!packhandle)
@@ -438,12 +437,9 @@ pack_t *FS_LoadPackFile (char *packfile)
 	fseek (packhandle, header.dirofs, SEEK_SET);
 	(void)!fread (info, 1, header.dirlen, packhandle);
 
-// crc the directory to check for modifications
-	checksum = Com_BlockChecksum ((void *)info, header.dirlen);
-	(void)checksum;		// tested in the NO_ADDONS build only
-
 #ifdef NO_ADDONS
-	if (checksum != PAK0_CHECKSUM)
+// crc the directory to check for modifications
+	if (Com_BlockChecksum ((void *)info, header.dirlen) != PAK0_CHECKSUM)
 		return NULL;
 #endif
 // parse the directory

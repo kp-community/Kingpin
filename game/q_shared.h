@@ -161,7 +161,7 @@ void vectoangles (vec3_t value1, vec3_t angles);
 
 #if KP_MSVC_X86 && !defined C_ONLY
 // Kingpin: DotProduct is an x87 function on Windows (three multiplies, two adds, the sum stored as a float)
-_inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	float	result;
 

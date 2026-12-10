@@ -65,7 +65,6 @@ static int		log_inited;
 
 typedef HANDLE	osfile_t;
 #define OSFILE_NONE			INVALID_HANDLE_VALUE
-#define OSFILE_FROM_PTR(p)	((HANDLE)(p))
 
 static CRITICAL_SECTION	log_cs;		// a thread that holds it can take it again
 static LARGE_INTEGER	log_t0, log_freq;
@@ -110,7 +109,6 @@ static unsigned OsLastError (void)		{ return (unsigned)GetLastError (); }
 
 typedef int		osfile_t;
 #define OSFILE_NONE			(-1)
-#define OSFILE_FROM_PTR(p)	((int)(intptr_t)(p))	// KPLog_DumpRing's file: a descriptor
 
 static pthread_mutex_t	log_mutex;	// recursive, as Windows' critical section
 static struct timespec	log_t0;
@@ -1107,7 +1105,7 @@ void KPLog_SetConsoleSink (kplog_consink_t sink)
 // ---------------------------------------------------------------------------------------------------------------------
 // crash reports (sys_crash.c). No lock waits here: the crash may have happened while the lock was held
 
-void KPLog_DumpRing (void *file)
+void KPLog_DumpRing (kplog_file_t file)
 {
 	char		line[MAX_LINE + 256], text[MAX_LINE];
 	unsigned	seq, first;
@@ -1123,7 +1121,7 @@ void KPLog_DumpRing (void *file)
 		len = r->len < MAX_LINE - 1 ? r->len : MAX_LINE - 1;
 		CopyOut (r->off, len, text);
 		n = FormatLine (r->t, r->frame, r->level, r->area, r->flags, text, line, sizeof(line));
-		OsFileWrite (OSFILE_FROM_PTR (file), line, n);
+		OsFileWrite (file, line, n);
 	}
 }
 
