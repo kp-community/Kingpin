@@ -35,16 +35,12 @@ if(WIN32)
 else()
 	# no window and GL layer outside Windows yet: the sources are compiled, nothing is linked
 	add_library(ref_gl OBJECT ${REF_GL_SOURCES})
-	# qgl.h takes the OpenGL declarations from SDL3's header outside Windows: SDL3's headers only, no library yet
-	find_package(SDL3 CONFIG QUIET COMPONENTS Headers)
-	if(NOT SDL3_FOUND)
-		message(FATAL_ERROR "SDL3 not found. Outside Windows the renderer needs the SDL3 development files (SDL3Config.cmake "
-			"and the headers). Ubuntu 26.04 and later: apt install libsdl3-dev. Systems without an SDL3 package (Ubuntu 24.04 "
-			"and older): build and install SDL3 from its source release, then configure again with "
-			"-DCMAKE_PREFIX_PATH=<SDL3 install prefix>.")
+	find_package(OpenGL)
+	if(NOT OPENGL_INCLUDE_DIR)
+		message(FATAL_ERROR "OpenGL headers (GL/gl.h) not found. Outside Windows the renderer needs the OpenGL development "
+			"files. Debian and Ubuntu: apt install libgl-dev.")
 	endif()
-	message(STATUS "SDL3 ${SDL3_VERSION} (headers): ${SDL3_DIR}")
-	target_link_libraries(ref_gl PRIVATE SDL3::Headers)
+	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
 endif()
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
