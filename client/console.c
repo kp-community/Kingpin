@@ -77,7 +77,7 @@ void DrawStringScoreboard (int x, int y, char *s, const float *color)
 {
 	while (*s)
 	{
-		re.DrawCharScoreboard (x, y, *s, REF_COLOR_ARG (color), 1.0f, 1.0f);
+		re.DrawCharScoreboard (x, y, *s, color, 1.0f, 1.0f);
 		x+=10;
 		s++;
 	}
@@ -784,7 +784,7 @@ void Con_DrawNotify (void)
 						cnt--;
 						continue;
 					}
-					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], REF_COLOR_ARG (con_notify_color), scale * 0.5,
+					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], con_notify_color, scale * 0.5,
 						(con_notifytime->value * 1000 > age) ? alpha1 : (1.0 - (time / (con_notifytime->value * 2000.0) - 0.5) * 2) * alpha1);
 				}
 				y += (int)(scale * 9.0);
@@ -816,7 +816,7 @@ void Con_DrawNotify (void)
 		x = 0;
 		while (s[x])
 		{
-			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], REF_COLOR_ARG (con_notify_color), 1.0f, 1.0f);
+			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], con_notify_color, 1.0f, 1.0f);
 			x++;
 		}
 		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));

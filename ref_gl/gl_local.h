@@ -637,7 +637,7 @@ void	Draw_StretchPicFaded (int x, int y, int w, int h, char *name, float alpha);
 void	Draw_FillColor (int x, int y, int w, int h, float r, float g, float b, float a);
 void	Draw_AltChar (int x, int y, int ch);
 void	Draw_NoteChar (int x, int y, int ch);
-void	Draw_ScoreChar (int x, int y, int num, float *color, float scale, float alpha);
+void	Draw_ScoreChar (int x, int y, int num, const float *color, float scale, float alpha);
 
 void	R_EndFrame (void);
 void	SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float life, float alpha_start, float alpha_end,

@@ -2181,12 +2181,6 @@ static void R_SetSkyName (char *name)
 	R_SetSky (name, 0, NULL);
 }
 
-// DrawCharScoreboard slot: the engine passes the colour pointer (float[3]) as an intptr_t (ref_ex.h)
-static void R_DrawCharScoreboard (int x, int y, int c, intptr_t color, float scale, float alpha)
-{
-	Draw_ScoreChar (x, y, c, (float *)color, scale, alpha);
-}
-
 static void R_FillExports (refexport_t *exports)
 {
 	exports->Init = (qboolean (*) (void *, void *))R_Init;
@@ -2210,7 +2204,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->DrawChar = Draw_Char;
 	exports->DrawNewChar = Draw_AltChar;
 	exports->DrawCharNote = Draw_NoteChar;
-	exports->DrawCharScoreboard = R_DrawCharScoreboard;
+	exports->DrawCharScoreboard = Draw_ScoreChar;
 	exports->DrawTileClear = Draw_TileClear;
 	exports->DrawFill = Draw_Fill;
 	exports->DrawFillRGBAlpha = Draw_FillColor;
