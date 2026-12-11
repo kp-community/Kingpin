@@ -158,6 +158,8 @@ wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength);
 
 void S_InitScaletable (void);
 
+int S_DeviceSpeed (void);		// the device rate s_khz asks for
+
 sfxcache_t *S_LoadSound (sfx_t *s);
 
 void S_IssuePlaysound (playsound_t *ps);
