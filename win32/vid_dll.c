@@ -1245,7 +1245,7 @@ void VID_CheckChanges (void)
 			/*
 			** drop the console if we fail to load a refresh
 			*/
-			if ( cls.key_dest != key_console )
+			if ( cls.state == ca_active && cls.key_dest != key_console )
 			{
 				Con_ToggleConsole_f();
 			}
