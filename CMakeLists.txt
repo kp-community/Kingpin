@@ -51,6 +51,10 @@ else()
 		unix/cd_null.c unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
 		unix/sys_unix.c)
 endif()
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+	# a 64-bit engine plays 32-bit game libraries in kpgamehost.exe (below)
+	list(APPEND KP_PLATFORM_SOURCES server/sv_gamehost.c server/sv_gamemsg.c win32/sys_gamehost.c)
+endif()
 
 # the SDL3 layer: the window, input and sound
 set(KP_SDL_SOURCES sdl/in_sdl.c sdl/snd_sdl.c sdl/vid_sdl.c)
@@ -66,7 +70,8 @@ set(KP_ENGINE_SOURCES
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
 	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c
 	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
-	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
+	qcommon/zone.c
+	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c server/sv_gameworld.c
 	server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_SDL_SOURCES} client/vid_menu.c
 	${KP_PLATFORM_SOURCES}
@@ -101,6 +106,15 @@ else()
 		COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_SONAME_FILE:SDL3::SDL3-shared>"
 			"$<TARGET_FILE_DIR:kingpin>/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
 		VERBATIM)
+endif()
+
+# kpgamehost.exe, the 32-bit program in which the 64-bit engine runs a 32-bit game library (server/sv_gamehost.h); it
+# goes beside the 64-bit kingpin.exe. A 32-bit program, so it is built by the 32-bit Windows presets.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+	add_executable(kpgamehost win32/gamehost.c server/sv_gamemsg.c server/sv_gameworld.c server/sv_world.c
+		qcommon/cmodel.c qcommon/md4.c qcommon/pmove.c qcommon/zone.c game/q_shared.c)
+	target_link_libraries(kpgamehost PRIVATE kernel32)
+	install(TARGETS kpgamehost RUNTIME DESTINATION . COMPONENT gamehost EXCLUDE_FROM_ALL)
 endif()
 
 # the renderer, ref_gl.dll or ref_gl.so
