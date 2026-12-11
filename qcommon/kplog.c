@@ -661,14 +661,21 @@ void KPLog_Module (const char *what, void *module)
 		hex, KPLog_Q (path));
 }
 
-typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
+int KPLog_OsVersion (OSVERSIONINFOW *v)
+{
+	typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
+	rtlgetversion_t	rgv = (rtlgetversion_t)GetProcAddress (GetModuleHandleA ("ntdll.dll"), "RtlGetVersion");
+
+	memset (v, 0, sizeof(*v));
+	v->dwOSVersionInfoSize = sizeof(*v);
+	return rgv && rgv (v) == 0;
+}
 
 static void SystemFacts (void)
 {
 	OSVERSIONINFOW		ov;
 	MEMORYSTATUSEX		ms;
 	SYSTEM_INFO			si;
-	rtlgetversion_t		rgv;
 	int					regs[4];
 	char				brand[49];
 	char				cmdline[1000];
@@ -682,11 +689,7 @@ static void SystemFacts (void)
 	HeaderEvent ("process", "date=%04d-%02d-%02dT%02d:%02d:%02d pid=%u cmdline=%s", lt.wYear, lt.wMonth, lt.wDay,
 		lt.wHour, lt.wMinute, lt.wSecond, (unsigned)GetCurrentProcessId (), KPLog_Q (cmdline));
 
-	memset (&ov, 0, sizeof(ov));
-	ov.dwOSVersionInfoSize = sizeof(ov);
-	rgv = (rtlgetversion_t)GetProcAddress (GetModuleHandleA ("ntdll.dll"), "RtlGetVersion");
-	if (rgv)
-		rgv (&ov);
+	KPLog_OsVersion (&ov);
 
 	memset (brand, 0, sizeof(brand));
 	__cpuid (regs, 0x80000000);

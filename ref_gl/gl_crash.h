@@ -36,4 +36,7 @@ void	CR_Stop (void);
 void	CR_SetGLStrings (const char *vendor, const char *renderer, const char *version);
 void	CR_Asset (const char *name);
 
+struct _OSVERSIONINFOW;
+int		R_OsVersion (struct _OSVERSIONINFOW *v);
+
 #endif	// GL_CRASH_H

@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
  */
 #include <windows.h>
 #include <winsock.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include "cl_srvlist.h"
@@ -36,7 +37,7 @@ See the GNU General Public License for more details.
 #define MASTER_GREETING_MS	6000
 #define MASTER_TOTAL_MS		12000			// from the start of the exchange to the end of the reply
 
-static volatile LONG	m_state;				// 0 idle, 1 running, 2 finished (data), 3 failed (error)
+static _Atomic int		m_state;				// 0 idle, 1 running, 2 finished (data), 3 failed (error)
 static char				m_spec[96];
 static char				m_error[200];
 static char				m_data[SRVL_MASTER_MAXREPLY + 1];
@@ -47,7 +48,7 @@ static void Fail (const char *what)
 {
 	_snprintf (m_error, sizeof(m_error), "%s", what);
 	m_error[sizeof(m_error) - 1] = 0;
-	InterlockedExchange (&m_state, 3);
+	atomic_store (&m_state, 3);
 }
 
 // waits until s is readable (1), the time is up (0) or an error happened (-1)
@@ -202,7 +203,7 @@ static DWORD WINAPI MasterThread (LPVOID arg)
 		Fail ("the master closed the connection without a list (its validation may have refused this client)");
 		return 0;
 	}
-	InterlockedExchange (&m_state, 2);
+	atomic_store (&m_state, 2);
 	return 0;
 }
 
@@ -210,7 +211,7 @@ int CL_MasterStart (const char *spec)
 {
 	DWORD	id;
 
-	if (m_state == 1)
+	if (atomic_load (&m_state) == 1)
 		return 0;
 	if (m_thread)
 	{
@@ -221,7 +222,7 @@ int CL_MasterStart (const char *spec)
 	m_spec[sizeof(m_spec) - 1] = 0;
 	m_error[0] = 0;
 	m_len = 0;
-	InterlockedExchange (&m_state, 1);
+	atomic_store (&m_state, 1);
 	m_thread = CreateThread (NULL, 0, MasterThread, NULL, 0, &id);
 	if (!m_thread)
 	{
@@ -233,7 +234,7 @@ int CL_MasterStart (const char *spec)
 
 int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 {
-	LONG	st = m_state;
+	int		st = atomic_load (&m_state);
 
 	if (st == 2)
 	{
@@ -245,7 +246,7 @@ int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 	{
 		_snprintf (err, errsize, "%s", m_error);
 		err[errsize - 1] = 0;
-		InterlockedExchange (&m_state, 0);
+		atomic_store (&m_state, 0);
 		return -1;
 	}
 	return 0;
@@ -253,5 +254,5 @@ int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 
 void CL_MasterDone (void)
 {
-	InterlockedExchange (&m_state, 0);
+	atomic_store (&m_state, 0);
 }

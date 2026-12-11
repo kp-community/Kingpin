@@ -997,7 +997,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci, int w, int h);
 
 /* one of the three armor bars of "hnum": a base overlay (0x400 flag = heavy, else light), then a colour by amount
    (blinks when low); returns the amount with the heavy flag removed */
-static __inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv, char *green, char *yellow, char *red, char *red2, float flagalpha)
+static inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv, char *green, char *yellow, char *red, char *red2, float flagalpha)
 {
 	if (value > 0x400)
 	{

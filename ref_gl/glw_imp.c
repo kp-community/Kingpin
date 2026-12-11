@@ -36,6 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <windows.h>
 #include "gl_local.h"
 #include "glw_win.h"
+#include "gl_crash.h"
 #include "winquake.h"
 
 static qboolean GLimp_SwitchFullscreen( int width, int height );
@@ -424,13 +425,11 @@ qboolean GLimp_Init( void *hinstance, void *wndproc )
 {
 #define OSR2_BUILD_NUMBER 1111
 
-	OSVERSIONINFO	vinfo;
-
-	vinfo.dwOSVersionInfoSize = sizeof(vinfo);
+	OSVERSIONINFOW	vinfo;
 
 	glw_state.allowdisplaydepthchange = false;
 
-	if ( GetVersionEx( &vinfo) )
+	if ( R_OsVersion( &vinfo) )
 	{
 		if ( vinfo.dwMajorVersion > 4 )
 		{
@@ -453,7 +452,7 @@ qboolean GLimp_Init( void *hinstance, void *wndproc )
 	}
 	else
 	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - GetVersionEx failed\n" );
+		R_Printf ( PRINT_ALL, "GLimp_Init() - RtlGetVersion failed\n" );
 		return false;
 	}
 
@@ -494,8 +493,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	BOOL (WINAPI *pChoose)( HDC, const int *, const FLOAT *, UINT, int *, UINT * ) = NULL;
 	const char *(WINAPI *pExt)( HDC ) = NULL;
 	const char *ext;
-	HGLRC oldrc = NULL;
-	HDC olddc = NULL;
 
 	*got = 0;
 	if ( !qwglGetProcAddress || !qwglCreateContext || !qwglMakeCurrent || !qwglDeleteContext )
@@ -565,7 +562,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	ReleaseDC( hwnd, hdc );
 	DestroyWindow( hwnd );
 	UnregisterClass( wc.lpszClassName, glw_state.hInstance );
-	(void) oldrc; (void) olddc;
 	return result;
 }
 
