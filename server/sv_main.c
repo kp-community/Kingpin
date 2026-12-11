@@ -880,10 +880,10 @@ void Master_Shutdown (void)
 {
 	int			i;
 
-	if (!dedicated->value)
-		return;		// only dedicated servers send heartbeats
+	if (!dedicated || !dedicated->value)
+		return;		// only dedicated servers send heartbeats (none yet when a fatal error comes before SV_Init)
 
-	if (!public_server->value)
+	if (!public_server || !public_server->value)
 		return;		// a private dedicated game
 
 	// send to group master
