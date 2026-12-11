@@ -2398,7 +2398,7 @@ Writes key bindings and archived cvars to config.cfg
 void CL_WriteConfiguration (void)
 {
 	FILE	*f;
-	char	path[MAX_QPATH];
+	char	path[MAX_OSPATH];		// a file system path: the game directory can be a long home folder
 
 	if (cls.state == ca_uninitialized)
 		return;

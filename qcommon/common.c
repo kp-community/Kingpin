@@ -146,12 +146,15 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 	// logfile (Quake II's qconsole.log, kept for old scripts; log_file is the structured log)
 	if (logfile_active && logfile_active->value && level <= LL_INFO)
 	{
-		char	name[MAX_QPATH];
-		
-		if (!logfile)
+		char			name[MAX_OSPATH];		// a file system path: the game directory can be a long home folder
+		static qboolean	opening;				// a print while opening (Com_sprintf's overflow) must not open it again
+
+		if (!logfile && !opening)
 		{
+			opening = true;
 			Com_sprintf (name, sizeof(name), "%s/qconsole.log", FS_Gamedir ());
 			logfile = FS_fopen (name, "w");
+			opening = false;
 		}
 		if (logfile)
 			fprintf (logfile, "%s", msg);
