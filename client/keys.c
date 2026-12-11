@@ -747,6 +747,9 @@ void Key_Event (int key, qboolean down, unsigned time)
 	char	*kb;
 	char	cmd[1024];
 
+	if (in_script->value)
+		return;
+
 	// hack for modal presses
 	if (key_waiting == -1)
 	{

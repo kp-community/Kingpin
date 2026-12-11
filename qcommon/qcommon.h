@@ -852,6 +852,7 @@ float	crand(void);	// -1 to 1
 extern	cvar_t	*developer;
 extern	cvar_t	*verbose;		// Kingpin: with developer, enables Com_Dprintf output
 extern	cvar_t	*dedicated;
+extern	cvar_t	*fixedtime;
 extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
 extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
 extern	cvar_t	*host_speeds;

@@ -670,7 +670,7 @@ void IN_Frame (void)
 	if (!mouseinitialized)
 		return;
 
-	if (!in_mouse || !in_appactive)
+	if (!in_mouse || !in_appactive || in_script->value)
 	{
 		IN_DeactivateMouse ();
 		return;

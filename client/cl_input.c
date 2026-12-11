@@ -41,6 +41,38 @@ extern	unsigned	sys_frame_time;
 unsigned	frame_msec;
 unsigned	old_sys_frame_time;
 
+#define SCRIPT_TIME0	10000		// above the 100 ms KeyDown backdates an untimed key
+
+static unsigned	script_time = SCRIPT_TIME0;
+
+/*
+===============
+CL_InputTime
+
+The time held keys are counted by: the frame time, or with in_script and fixedtime a clock that gains fixedtime
+milliseconds per client frame
+===============
+*/
+static unsigned CL_InputTime (void)
+{
+	if (in_script->value && fixedtime->value > 0)
+		return script_time;
+	return sys_frame_time;
+}
+
+/*
+===============
+CL_ScriptFrame
+
+A client frame starts: moves the in_script clock on one frame
+===============
+*/
+void CL_ScriptFrame (void)
+{
+	if (fixedtime->value > 0)
+		script_time += (int)fixedtime->value;
+}
+
 /*
 ===============================================================================
 
@@ -108,7 +140,7 @@ void KeyDown (kbutton_t *b)
 	c = Cmd_Argv(2);
 	b->downtime = atoi(c);
 	if (!b->downtime)
-		b->downtime = sys_frame_time - 100;
+		b->downtime = CL_InputTime () - 100;
 
 	b->state |= 1 + 2;	// down + impulse down
 }
@@ -200,6 +232,7 @@ float CL_KeyState (kbutton_t *key)
 {
 	float		val;
 	int			msec;
+	unsigned	now = CL_InputTime ();
 
 	key->state &= 1;		// clear impulses
 
@@ -208,8 +241,8 @@ float CL_KeyState (kbutton_t *key)
 
 	if (key->state)
 	{	// still down
-		msec += sys_frame_time - key->downtime;
-		key->downtime = sys_frame_time;
+		msec += now - key->downtime;
+		key->downtime = now;
 	}
 
 #if 0
@@ -577,7 +610,8 @@ static int	cl_async_input_frame;		// cls.framecount + 1 of the frame CL_AsyncInp
 
 void CL_AsyncInput (void)
 {
-	IN_Move (&cl_async_move);
+	if (!in_script->value)
+		IN_Move (&cl_async_move);
 	CL_ClampPitch ();
 	cl_async_input_frame = cls.framecount + 1;
 }
@@ -651,8 +685,9 @@ CL_CreateCmd
 usercmd_t CL_CreateCmd (void)
 {
 	usercmd_t	cmd;
+	unsigned	now = CL_InputTime ();
 
-	frame_msec = sys_frame_time - old_sys_frame_time;
+	frame_msec = now - old_sys_frame_time;
 	if (frame_msec < 1)
 		frame_msec = 1;
 	if (frame_msec > 200)
@@ -664,7 +699,7 @@ usercmd_t CL_CreateCmd (void)
 	// allow mice or other external controllers to add to the move. With cl_async the render frame has read them already
 	// (CL_AsyncInput): a second read in the same frame sees no mouse movement, which halves the m_interpolate average on
 	// every frame that sends a command, and applies the joystick's turn twice
-	if (cl_async_input_frame != cls.framecount + 1)
+	if (cl_async_input_frame != cls.framecount + 1 && !in_script->value)
 		IN_Move (&cmd);
 
 	// N6 (cl_async): the mouse movement gathered by the render frames since the last command
@@ -675,7 +710,7 @@ usercmd_t CL_CreateCmd (void)
 
 	CL_FinishMove (&cmd);
 
-	old_sys_frame_time = sys_frame_time;
+	old_sys_frame_time = now;
 
 //cmd.impulse = cls.framecount;
 
@@ -730,6 +765,9 @@ void CL_InitInput (void)
 	Cmd_AddCommand ("-klook", IN_KLookUp);
 
 	cl_nodelta = Cvar_Get ("cl_nodelta", "0", 0);
+
+	if (in_script->value)
+		Com_Printf ("in_script: input devices are ignored; held keys are timed by fixedtime\n");
 }
 
 

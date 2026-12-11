@@ -312,6 +312,8 @@ extern	cvar_t	*m_yaw;
 extern	cvar_t	*m_forward;
 extern	cvar_t	*m_side;
 
+extern	cvar_t	*in_script;
+
 extern	cvar_t	*freelook;
 
 extern	cvar_t	*cl_lightlevel;	// FIXME HACK
@@ -585,6 +587,7 @@ extern	char	cl_redl_map[];
 extern	float	con_mul;	// console scale factor, Con_CheckResize sets 1.0f, Con_DrawConsole divides by it
 
 void CL_InitInput (void);
+void CL_ScriptFrame (void);
 void CL_SendCmd (void);
 void CL_SendMove (usercmd_t *cmd);
 

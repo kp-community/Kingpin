@@ -101,6 +101,8 @@ cvar_t	*m_yaw;
 cvar_t	*m_forward;
 cvar_t	*m_side;
 
+cvar_t	*in_script;			// console scripts play without input devices, on the fixedtime clock (cl_input.c)
+
 cvar_t	*cl_lightlevel;
 
 //
@@ -2926,7 +2928,7 @@ static qboolean CL_AsyncActive (void)
 
 // Between two commands the view follows the input: the time since the last command is predicted as a pending command
 // (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
-extern cvar_t	*fixedtime, *timescale;
+extern cvar_t	*timescale;
 int				cl_async_on;			// this frame took the cl_async path
 int				cl_pending_msec;		// the time the pending command covers; 0 = none
 
@@ -3056,6 +3058,8 @@ void CL_Frame (int msec)
 	}
 
 	CL_NetStats_Frame ();		// net.window (cl_netstats.c)
+
+	CL_ScriptFrame ();
 
 	// let the mouse activate or deactivate
 	IN_Frame ();
@@ -3348,6 +3352,8 @@ void CL_Init (void)
 		return;		// nothing running on the client
 
 	// all archived variables will now be loaded
+
+	in_script = Cvar_Get ("in_script", "0", CVAR_NOSET);	// before the window, whose keys it stops
 
 	Con_Init ();	
 	CL_CheckSystem ();	
