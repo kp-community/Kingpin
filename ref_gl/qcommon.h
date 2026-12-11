@@ -803,6 +803,8 @@ void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 void	Sys_CopyProtect (void);
+qboolean	Sys_CasePath (char *path, int keep);	// path after its first keep characters: the names on disk, whatever their case
+const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 
 /*
 ==============================================================

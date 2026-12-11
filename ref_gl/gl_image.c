@@ -556,6 +556,7 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	int			filelen, columns, rows, row, column, packetcount, packetpixel;
 	byte		runcolor[4];
 	char		skinpath[256];
+	const char	*root;
 
 	*pic = NULL;
 
@@ -610,9 +611,16 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 			}
 			// remove the player skin part so that it is fetched again
 			if (!strncmp (name, "players", 7))
-				Com_sprintf (skinpath, sizeof(skinpath), "main/%s", name);
+			{
+				root = Sys_HomeDir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s%smain/%s", root, root[0] ? "/" : "", name);
+			}
 			else
-				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", ri.FS_Gamedir (), name);
+			{
+				root = ri.FS_Gamedir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", root, name);
+			}
+			Sys_CasePath (skinpath, (int)strlen (root));
 			remove (skinpath);
 			memset (pixels, 0, columns * rows * 4);
 			ri.FS_FreeFile (filedata);
