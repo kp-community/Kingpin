@@ -79,6 +79,14 @@ For another installation, set these before running `tools\vc14env.cmd`:
 | `WSDK` | Windows Kits root | `C:\Program Files (x86)\Windows Kits\10` |
 | `WV` | SDK version | `10.0.26100.0` |
 
+If the build stops:
+
+- **`cmake` is not recognized, or CMake finds no C compiler:** the prompt is not set up. Run `tools\vc14env.cmd` in it first.
+- **`vc14env: no compiler under ...`:** the MSVC folder is somewhere else. Install MSVC 14.44 x86, or set `VCT`.
+- **`cmake` or `ninja` is missing:** add "C++ CMake tools for Windows" to the Build Tools.
+- **`windows.h` or a library is not found:** install Windows SDK 10.0.26100, or set `WSDK` and `WV`.
+- **It behaves oddly after a compiler update:** delete `build\win32-release` and build again.
+
 ## Release
 
 A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
