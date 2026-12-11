@@ -1875,6 +1875,10 @@ void R_Shutdown (void)
 	*/
 	QGL_Shutdown();
 
+	// the GL strings belonged to the context that is gone: a renderer that stays loaded (a wrapper that keeps it
+	// loaded across vid_restart) must not read them in its next R_Init
+	gl_config.vendor_string = gl_config.renderer_string = gl_config.version_string = gl_config.extensions_string = NULL;
+
 	CR_Stop ();
 }
 
