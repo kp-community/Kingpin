@@ -2244,7 +2244,6 @@ void CL_InitLocal (void)
 	download_pps = Cvar_Get ("download_pps", "60", CVAR_ARCHIVE);		// fast-downloads: packets per second the client sends while downloading (kpded2's sv_maxpps kicks above its limit)
 	net_compress = Cvar_Get ("net_compress", "1", 0);		// fast-downloads (community patch name and default): 0 = do not announce "cmp=1" to kpded2 servers
 	cl_updaterate = Cvar_Get ("cl_updaterate", "0", CVAR_ARCHIVE);	// kpded2: snapshots a second to ask a server above 10 for; 0 = its rate
-	cl_updaterate->modified = false;
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
