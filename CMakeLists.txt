@@ -6,8 +6,8 @@
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
 # Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
 # 64-bit, never run or shipped.
-# Outside Windows (presets linux-gcc and linux-clang) the portable folders and unix/ are compiled, nothing is linked
-# yet.
+# Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin, with the SDL3
+# library beside it (libSDL3.so.0, found through the run path $ORIGIN); the renderer is compiled, not linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 #   -DKP_PLATFORM=win32|sdl: on Windows, the platform layer for the window, input and sound: win32 (the default), the
@@ -67,8 +67,8 @@ if(WIN32)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES
-		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c
-		${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE} client/vid_menu.c)
+		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
+		unix/sys_unix.c ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE} client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
@@ -91,24 +91,12 @@ set(KP_ENGINE_SOURCES
 
 if(WIN32)
 	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
-	set(_engine_targets kingpin)
 else()
-	# The Linux system layer (unix/) is not complete yet, so no executable: the portable folders, unix/ and sdl/ are
-	# compiled as one object library each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client, kp_obj_unix,
-	# kp_obj_sdl), which checks that they compile.
-	set(_engine_targets)
-	foreach(_dir game qcommon server client unix sdl)
-		set(_src ${KP_ENGINE_SOURCES})
-		list(FILTER _src INCLUDE REGEX "^${_dir}/")
-		add_library(kp_obj_${_dir} OBJECT ${_src})
-		list(APPEND _engine_targets kp_obj_${_dir})
-	endforeach()
+	add_executable(kingpin ${KP_ENGINE_SOURCES})
 endif()
-foreach(_t IN LISTS _engine_targets)
-	add_dependencies(${_t} kp_buildid)
-	target_compile_definitions(${_t} PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
-	target_include_directories(${_t} PRIVATE "${KP_GEN_DIR}")
-endforeach()
+add_dependencies(kingpin kp_buildid)
+target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
+target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
 	if(KP_PLATFORM STREQUAL "sdl")
@@ -119,19 +107,34 @@ if(WIN32)
 			VERBATIM)
 	endif()
 else()
-	target_link_libraries(kp_obj_sdl PRIVATE SDL3::Headers)
+	# Nothing of the engine is exported (the code is compiled with hidden symbols, and the executable is not linked with
+	# -rdynamic). libm stays a needed library even where the linker drops unused ones by default: a game library may
+	# take its maths functions from the executable's. SDL3 is loaded at start-up (never
+	# started on a dedicated server), from the binary's own folder first: the library is copied there under its soname.
+	find_package(Threads REQUIRED)
+	target_link_libraries(kingpin PRIVATE SDL3::SDL3 "-Wl,--push-state,--no-as-needed" m "-Wl,--pop-state"
+		${CMAKE_DL_LIBS} Threads::Threads)
+	set_target_properties(kingpin PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+	add_custom_command(TARGET kingpin POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_SONAME_FILE:SDL3::SDL3-shared>"
+			"$<TARGET_FILE_DIR:kingpin>/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
+		VERBATIM)
 endif()
 
 # the renderer, ref_gl.dll
 add_subdirectory(ref_gl)
 
-# what goes into the game folder (the symbols and the map files stay in the build tree), with SDL3.dll and its licence
-# in SDL builds; nothing is linked outside Windows yet
+# what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer (not
+# linked outside Windows yet), main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows;
+# SDL3.dll and its licence in SDL builds on Windows)
+install(TARGETS kingpin RUNTIME DESTINATION .)
 if(WIN32)
-	install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
-	install(FILES ship/main/retail.cfg DESTINATION main)
-	if(KP_PLATFORM STREQUAL "sdl")
-		install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
-		install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
-	endif()
+	install(TARGETS ref_gl RUNTIME DESTINATION .)
+endif()
+install(FILES ship/main/retail.cfg DESTINATION main)
+if(NOT WIN32)
+	install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)
+elseif(KP_PLATFORM STREQUAL "sdl")
+	install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
+	install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
 endif()
