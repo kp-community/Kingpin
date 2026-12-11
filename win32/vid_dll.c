@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <float.h>
 
 #include "..\client\client.h"
+#include "../client/cl_sys.h"
 #include "winquake.h"
 //#include "zmouse.h"
 
@@ -58,7 +59,7 @@ HWND        cl_hwnd;            // Main window handle for life of program
 
 LONG WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam );
 
-extern	unsigned	sys_msg_time;
+extern	unsigned	sys_msg_time, sys_frame_time;
 
 /*
 ** WIN32 helper functions
@@ -491,6 +492,103 @@ LONG WINAPI MainWndProc (
 
     /* return 0 if handled message, 1 if not */
     return DefWindowProc( hWnd, uMsg, wParam, lParam );
+}
+
+/*
+================
+VID_PumpEvents
+
+Every pending window message, for the main loop
+================
+*/
+void VID_PumpEvents (void)
+{
+	MSG		msg;
+
+	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
+	{
+		if (!GetMessage (&msg, NULL, 0, 0))
+			Com_Quit ();
+		sys_msg_time = msg.time;
+		TranslateMessage (&msg);
+		DispatchMessage (&msg);
+		perf_msgs++;
+	}
+}
+
+/*
+================
+Sys_SendKeyEvents
+
+Send Key_Event calls
+================
+*/
+void Sys_SendKeyEvents (void)
+{
+    MSG        msg;
+	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
+	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
+	double		t0 = 0;
+
+	if (timed)
+		t0 = Sys_MicroSeconds ();
+
+	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
+	{
+		if (!GetMessage (&msg, NULL, 0, 0))
+			Sys_Quit ();
+		sys_msg_time = msg.time;
+      	TranslateMessage (&msg);
+      	DispatchMessage (&msg);
+		perf_msgs++;
+	}
+	if (timed)
+		perf_pump2_us += Sys_MicroSeconds () - t0;
+
+	// grab frame time 
+	sys_frame_time = timeGetTime();	// FIXME: should this be at start?
+}
+
+
+
+/*
+================
+Sys_GetClipboardData
+
+================
+*/
+char *Sys_GetClipboardData( void )
+{
+	char *data = NULL;
+	char *cliptext;
+
+	if ( OpenClipboard( NULL ) != 0 )
+	{
+		HANDLE hClipboardData;
+
+		if ( ( hClipboardData = GetClipboardData( CF_TEXT ) ) != 0 )
+		{
+			if ( ( cliptext = GlobalLock( hClipboardData ) ) != 0 ) 
+			{
+				data = malloc( GlobalSize( hClipboardData ) + 1 );
+				strcpy( data, cliptext );
+				GlobalUnlock( hClipboardData );
+			}
+		}
+		CloseClipboard();
+	}
+	return data;
+}
+
+/*
+=================
+Sys_AppActivate
+=================
+*/
+void Sys_AppActivate (void)
+{
+	ShowWindow ( cl_hwnd, SW_RESTORE);
+	SetForegroundWindow ( cl_hwnd );
 }
 
 /*

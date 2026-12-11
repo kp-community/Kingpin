@@ -32,6 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <tlhelp32.h>
 #include "../win32/conproc.h"
 #include "../client/cl_sys.h"
+#include "../client/vid.h"
 
 #define MINIMUM_WIN_MEMORY	0x0a00000
 #define MAXIMUM_WIN_MEMORY	0x1000000
@@ -506,89 +507,6 @@ void Sys_ConsoleOutput (char *string)
 
 
 /*
-================
-Sys_SendKeyEvents
-
-Send Key_Event calls
-================
-*/
-void Sys_SendKeyEvents (void)
-{
-    MSG        msg;
-	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
-	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
-	double		t0 = 0;
-
-	if (timed)
-		t0 = Sys_MicroSeconds ();
-
-	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
-	{
-		if (!GetMessage (&msg, NULL, 0, 0))
-			Sys_Quit ();
-		sys_msg_time = msg.time;
-      	TranslateMessage (&msg);
-      	DispatchMessage (&msg);
-		perf_msgs++;
-	}
-	if (timed)
-		perf_pump2_us += Sys_MicroSeconds () - t0;
-
-	// grab frame time 
-	sys_frame_time = timeGetTime();	// FIXME: should this be at start?
-}
-
-
-
-/*
-================
-Sys_GetClipboardData
-
-================
-*/
-char *Sys_GetClipboardData( void )
-{
-	char *data = NULL;
-	char *cliptext;
-
-	if ( OpenClipboard( NULL ) != 0 )
-	{
-		HANDLE hClipboardData;
-
-		if ( ( hClipboardData = GetClipboardData( CF_TEXT ) ) != 0 )
-		{
-			if ( ( cliptext = GlobalLock( hClipboardData ) ) != 0 ) 
-			{
-				data = malloc( GlobalSize( hClipboardData ) + 1 );
-				strcpy( data, cliptext );
-				GlobalUnlock( hClipboardData );
-			}
-		}
-		CloseClipboard();
-	}
-	return data;
-}
-
-/*
-==============================================================================
-
- WINDOWS CRAP
-
-==============================================================================
-*/
-
-/*
-=================
-Sys_AppActivate
-=================
-*/
-void Sys_AppActivate (void)
-{
-	ShowWindow ( cl_hwnd, SW_RESTORE);
-	SetForegroundWindow ( cl_hwnd );
-}
-
-/*
 ========================================================================
 
 GAME DLL
@@ -932,7 +850,6 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 	int				time;
 	int				oldtime;
 	int				newtime;
-	MSG				msg;
 	HANDLE			hMutex;
 	int				skipintro;
 
@@ -1009,16 +926,7 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		{
-
-			while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
-			{
-				if (!GetMessage (&msg, NULL, 0, 0))
-					Com_Quit ();
-				sys_msg_time = msg.time;
-				TranslateMessage (&msg);
-   				DispatchMessage (&msg);
-				perf_msgs++;
-			}
+			VID_PumpEvents ();
 			cl_lag_loop_us[0] = loop_top;
 			cl_lag_loop_us[1] = lag_t0;
 			cl_lag_loop_us[2] = Sys_MicroSeconds ();
