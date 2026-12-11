@@ -1403,6 +1403,57 @@ void R_Register (void)
 
 /*
 ==================
+R_SetDisplayMode
+
+glimp->SetMode, then the mode that took effect goes into r_logstats (gl_logstats.c). The engine's startup /
+video.init event carries the first one; a later change of mode (the video menu) is its own wide event, with all the
+video fields.
+==================
+*/
+static rserr_t R_SetDisplayMode (unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen)
+{
+	static int	sets;
+	rserr_t		err;
+	char		fields[1024];
+
+	r_logstats.msaa = 0;
+	err = glimp->SetMode (pwidth, pheight, mode, fullscreen);
+	if (err == rserr_ok)
+	{
+		r_logstats.mode_w = *pwidth;
+		r_logstats.mode_h = *pheight;
+		r_logstats.fullscreen = fullscreen ? 1 : 0;
+		if (sets++ && RLOG_ON (LA_VIDEO, LL_INFO))
+		{
+			R_LogFields (0, fields, sizeof(fields));
+			RLOG (LA_VIDEO, LL_INFO, "video.mode", "vid_mode=%d %s", mode, fields);
+		}
+	}
+	else
+		RLOG (LA_VIDEO, LL_WARN, "video.mode.failed", "mode=%d fullscreen=%d err=%d", mode, fullscreen ? 1 : 0, (int)err);
+	return err;
+}
+
+// both window paths: a windowed vid_nativefs window has a new client size w x h. The render size follows it (no new
+// context) and vid_size remembers it
+void R_WindowResized (int w, int h)
+{
+	char	buf[32];
+
+	if (w < 320 || h < 240 || (w == vid.width && h == vid.height))
+		return;
+
+	vid.width = w;
+	vid.height = h;
+	ri.Vid_NewWindow (w, h);
+
+	Com_sprintf (buf, sizeof(buf), "%dx%d", w, h);
+	ri.Cvar_Set ("vid_size", buf);
+	vid_size->modified = false;
+}
+
+/*
+==================
 R_SetMode
 ==================
 */
@@ -1426,7 +1477,7 @@ qboolean R_SetMode (void)
 	vid_nativefs->modified = false;
 	gl_multisample->modified = false;
 
-	if ( ( err = GLimp_SetMode( &vid.width, &vid.height, gl_mode->value, fullscreen ) ) == rserr_ok )
+	if ( ( err = R_SetDisplayMode( &vid.width, &vid.height, gl_mode->value, fullscreen ) ) == rserr_ok )
 	{
 		gl_state.prev_mode = gl_mode->value;
 	}
@@ -1437,7 +1488,7 @@ qboolean R_SetMode (void)
 			ri.Cvar_SetValue( "vid_fullscreen", 0);
 			vid_fullscreen->modified = false;
 			ri.Con_Printf( PRINT_ALL, "ref_gl::R_SetMode() - fullscreen unavailable in this mode\n" );
-			if ( ( err = GLimp_SetMode( &vid.width, &vid.height, gl_mode->value, false ) ) == rserr_ok )
+			if ( ( err = R_SetDisplayMode( &vid.width, &vid.height, gl_mode->value, false ) ) == rserr_ok )
 				return true;
 		}
 		else if ( err == rserr_invalid_mode )
@@ -1448,7 +1499,7 @@ qboolean R_SetMode (void)
 		}
 
 		// try setting it back to something safe
-		if ( ( err = GLimp_SetMode( &vid.width, &vid.height, gl_state.prev_mode, false ) ) != rserr_ok )
+		if ( ( err = R_SetDisplayMode( &vid.width, &vid.height, gl_state.prev_mode, false ) ) != rserr_ok )
 		{
 			ri.Con_Printf( PRINT_ALL, "ref_gl::R_SetMode() - could not revert to safe mode\n" );
 			return false;
@@ -1496,7 +1547,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	GLS_Reset ();
 
 	// initialize OS-specific parts of OpenGL
-	if ( !GLimp_Init( hinstance, hWnd ) )
+	if ( !glimp->Init( hinstance, hWnd ) )
 	{
 		QGL_Shutdown();
 		return -1;
@@ -1763,7 +1814,7 @@ void GL_DrawStereoPattern (void)
 			GL_DrawColoredStereoLinePair( 0, 1, 0, 14);
 		qglEnd();
 
-		GLimp_EndFrame();
+		glimp->EndFrame();
 	}
 }
 
@@ -1815,7 +1866,7 @@ void R_Shutdown (void)
 	/*
 	** shut down OS specific OpenGL stuff like contexts, etc.
 	*/
-	GLimp_Shutdown();
+	glimp->Shutdown();
 
 	/*
 	** shutdown our QGL subsystem
@@ -1837,7 +1888,7 @@ void R_BeginFrame (float camera_separation)
 	gl_state.camera_separation = camera_separation;
 
 	GL_ClarityCheckCvars ();
-	GLimp_CheckResize ();
+	glimp->CheckResize ();
 
 	/*
 	** change modes if necessary
@@ -1884,7 +1935,15 @@ void R_BeginFrame (float camera_separation)
 #endif
 	}
 
-	GLimp_BeginFrame( camera_separation );
+	glimp->BeginFrame();
+
+	// draw into the back buffer, or one eye's with cl_stereo
+	if ( camera_separation < 0 && gl_state.stereo_enabled )
+		qglDrawBuffer( GL_BACK_LEFT );
+	else if ( camera_separation > 0 && gl_state.stereo_enabled )
+		qglDrawBuffer( GL_BACK_RIGHT );
+	else
+		qglDrawBuffer( GL_BACK );
 
 	/*
 	** go into 2D mode
@@ -2104,7 +2163,7 @@ void R_EndFrame (void)
 		qglEnable (GL_TEXTURE_2D);
 	}
 
-	GLimp_EndFrame ();
+	glimp->EndFrame ();
 }
 
 /*
@@ -2118,6 +2177,7 @@ GetRefAPIEx is the extended entry point: both tables by pointer, each with its s
 @@@@@@@@@@@@@@@@@@@@@
 */
 qboolean	ref_retail_host;		// 1 = loaded through GetRefAPI
+const glimp_t	*glimp;				// the window path, chosen by the entry point (gl_local.h)
 
 // slot 32: retail kingpin.exe calls it for TE_FOG_BRUSH, but retail ref_gl never set it (its call jumped to stack garbage).
 // Fog brushes were never implemented; a no-op makes the message harmless.
@@ -2214,7 +2274,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->CinematicSetPalette = R_SetPalette;
 	exports->BeginFrame = R_BeginFrame;
 	exports->EndFrame = R_EndFrame;
-	exports->AppActivate = GLimp_AppActivate;
+	exports->AppActivate = glimp->AppActivate;		// glimp is chosen before this runs
 	exports->SFXSpritesNew = SPR_Spawn;
 	exports->AddFogBrush = R_AddFogBrush;
 
@@ -2237,6 +2297,11 @@ refexport_retail_t GetRefAPI (refimport_retail_t imports )
 	refexport_retail_t	exports;
 
 	ref_retail_host = true;
+#ifdef _WIN32
+	glimp = &glimp_wgl;		// the original kingpin.exe gives Init its instance and window procedure
+#else
+	glimp = &glimp_sdl;
+#endif
 
 	memset (&ri, 0, sizeof(ri));
 	memcpy (&ri.Sys_Error, &imports, sizeof(imports));		// the retail slots, same order (REF_IMPORTS_RETAIL)
@@ -2275,6 +2340,7 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 {
 	refexport_t	table;
 	size_t		copy_size;
+	qboolean	sdl;
 
 	if (!imports || !exports || imports->abi != REFEX_ABI
 		|| (size_t)imports->size < REFIMPORT_SIZE_RETAIL || (size_t)exports->size < REFEXPORT_SIZE_RETAIL)
@@ -2289,11 +2355,19 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 	RefEx_FillImports ();
 	CR_HookImports ();
 
+	// an SDL3 window when the host offers it; on Windows the SDL3 calls are made only then (SDL3.dll is delay-loaded)
+	sdl = (ri.caps & REFEX_HOST_SDL) && GLimp_SDLUsable ();
+#ifdef _WIN32
+	glimp = sdl ? &glimp_sdl : &glimp_wgl;
+#else
+	glimp = &glimp_sdl;
+#endif
+
 	memset (&table, 0, sizeof(table));
 	R_FillExports (&table);
 	CR_WrapExports (&table);
 	table.abi = REFEX_ABI;
-	table.caps = 0;
+	table.caps = sdl ? REFEX_REF_SDL : 0;
 
 	copy_size = (size_t)exports->size < sizeof(table) ? (size_t)exports->size : sizeof(table);
 	table.size = (int)copy_size;

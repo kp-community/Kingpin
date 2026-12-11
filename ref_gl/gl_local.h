@@ -771,7 +771,7 @@ typedef struct
 
 typedef struct
 {
-	int			mode_w, mode_h, fullscreen, msaa;	// glw_imp.c: the mode that took effect
+	int			mode_w, mode_h, fullscreen, msaa;	// R_SetMode, glimp: the mode that took effect
 	r_logmap_t	map;
 } r_logstats_t;
 
@@ -788,13 +788,28 @@ IMPLEMENTATION SPECIFIC FUNCTIONS
 ====================================================================
 */
 
-void		GLimp_BeginFrame( float camera_separation );
-void		GLimp_EndFrame( void );
-int 		GLimp_Init( void *hinstance, void *hWnd );
-void		GLimp_Shutdown( void );
-rserr_t		GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
-void		GLimp_AppActivate( qboolean active );
-void		GLimp_CheckResize( void );
+// the window and its GL context: glw_imp.c (Win32 and wgl: the original kingpin.exe, and any host that does not offer
+// SDL3) or glw_sdl.c (SDL3: an extended host with REFEX_HOST_SDL). GetRefAPI / GetRefAPIEx choose one before
+// anything else runs.
+typedef struct
+{
+	qboolean	(*Init) (void *hinstance, void *wndproc);	// true when it can make windows; the arguments of R_Init
+	void	(*Shutdown) (void);							// destroys the window and context (SetMode calls it too)
+	rserr_t	(*SetMode) (unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen);	// a new window and context
+	void	(*CheckResize) (void);						// follows a resized window (vid_nativefs)
+	void	(*BeginFrame) (void);
+	void	(*EndFrame) (void);							// swaps the buffers
+	void	(*AppActivate) (qboolean active);			// the refexport_t slot
+} glimp_t;
+
+extern const glimp_t	*glimp;
+#ifdef _WIN32
+extern const glimp_t	glimp_wgl;
+#endif
+extern const glimp_t	glimp_sdl;
+qboolean	GLimp_SDLUsable (void);		// glw_sdl.c: SDL3 is in the process, new enough for this renderer
+void		R_WindowResized (int w, int h);	// gl_rmain.c: CheckResize found a new client size
+
 void		GLimp_EnableLogging( qboolean enable );
 void		GLimp_LogNewFrame( void );
 

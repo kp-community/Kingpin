@@ -7,11 +7,14 @@ set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 kp_buildid_target(ref_buildid ref "${REF_GEN_DIR}/ref_build.h")
 
 # the window and OpenGL binding, the platform layer, the version resource and the exports (ref_gl.def: GetRefAPI,
-# GetRefAPIEx, GetRefVersion)
+# GetRefAPIEx, GetRefVersion). On Windows both window paths: glw_imp.c (Win32 and wgl) and glw_sdl.c (SDL3, for a host
+# that offers it)
 if(WIN32)
-	set(REF_GL_WINDOW_SOURCES glw_imp.c)
+	set(REF_GL_WINDOW_SOURCES glw_imp.c glw_sdl.c)
 	set(REF_GL_PLATFORM_SOURCES q_shwin.c qgl_win.c)
 	set(REF_GL_RESOURCE ref_gl.rc ref_gl.def)
+else()
+	set(REF_GL_WINDOW_SOURCES glw_sdl.c)
 endif()
 
 # In link order.
@@ -41,11 +44,16 @@ else()
 			"files. Debian and Ubuntu: apt install libgl-dev.")
 	endif()
 	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
+	target_link_libraries(ref_gl PRIVATE SDL3::Headers)
 endif()
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
 if(WIN32)
 	target_link_libraries(ref_gl PRIVATE kernel32 user32 gdi32 winmm advapi32)
+	# SDL3.dll is delay-loaded: ref_gl.dll loads without it (the original kingpin.exe has none), and glw_sdl.c calls it
+	# only after finding the host's copy in the process
+	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 delayimp)
+	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
 endif()
 # ref_gl.dll on every platform (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def names the exports
 set_target_properties(ref_gl PROPERTIES

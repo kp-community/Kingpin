@@ -22,7 +22,9 @@ See the GNU General Public License for more details.
  *                (api_version + 32 slots) returned by value, api_version REF_API_VERSION_RETAIL. Retail kingpin.exe
  *                only knows this one, so a renderer called through it is in a retail host and uses no extension.
  *   GetRefAPIEx  the extended interface: both tables by pointer, each starting with its own size. An engine that knows it
- *                calls it first and falls back to GetRefAPI (extensions off) when the DLL does not export it.
+ *                calls it first. When the DLL does not export it or declines, this project's engine falls back to
+ *                GetRefAPI (extensions off) with its Windows window layer; with its SDL3 layer it refuses that renderer,
+ *                and one that leaves REFEX_REF_SDL clear.
  *
  * Rules for the extended tables (both directions):
  *   - read a slot only when it lies inside the peer's size and is not NULL; NULL = feature absent;
@@ -49,8 +51,13 @@ See the GNU General Public License for more details.
 
 // refimport_t.caps: what the host promises beyond the retail interface
 #define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
+#define REFEX_HOST_SDL			0x00000002	// SDL3 is loaded in the process, its video is started before Init and the host pumps
+											// its events: create the window and GL context with SDL3
 
-// refexport_t.caps: renderer behaviours that are not a slot (none yet)
+// refexport_t.caps: renderer behaviours that are not a slot
+#define REFEX_REF_SDL			0x00000001	// REFEX_HOST_SDL accepted: the window is an SDL3 window and Init's two arguments are
+											// ignored (the host passes NULL). Without it a Windows renderer makes its own Win32
+											// window from Init's arguments, as through GetRefAPI
 
 /* the 32 retail export slots (after api_version), retail order */
 #define REF_EXPORTS_RETAIL \
@@ -130,7 +137,7 @@ typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
 	int			abi;				// REFEX_ABI, set by the renderer
-	unsigned	caps;				// renderer behaviours (none yet)
+	unsigned	caps;				// REFEX_REF_*
 
 	REF_EXPORTS_RETAIL
 
@@ -170,7 +177,7 @@ typedef struct refimport_s
 	void	(*Con_PrintfArea) (int area, int print_level, char *str, ...) KP_PRINTF (3, 4);
 } refimport_t;
 
-// returns REFEX_ABI when it filled re, 0 when it declines (the engine then falls back to GetRefAPI)
+// returns REFEX_ABI when it filled re, 0 when it declines (the engine then falls back to GetRefAPI, or refuses the renderer)
 typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
 
 // the end offset of a field: a peer table of size n has the field when n >= REFEX_END (type, field). Both sides clear

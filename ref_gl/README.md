@@ -24,6 +24,8 @@ Prerequisites (Windows):
 - Windows SDK 10.0.26100.
 - SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
   releases), unpacked into `..\deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
+  `ref_gl.dll` delay-loads `SDL3.dll`: it loads without it, and calls it only in an engine that offers its own copy (the
+  original `kingpin.exe` never does), so it needs no `SDL3.dll` of its own.
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
 

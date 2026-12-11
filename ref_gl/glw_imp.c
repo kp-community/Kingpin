@@ -21,15 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /*
 ** GLW_IMP.C
 **
-** This file contains ALL Win32 specific stuff having to do with the
-** OpenGL refresh.  When a port is being made the following functions
-** must be implemented by the port:
-**
-** GLimp_EndFrame
-** GLimp_Init
-** GLimp_Shutdown
-** GLimp_SwitchFullscreen
-**
+** The window and GL context made with Win32 and wgl calls: the glimp_t table glimp_wgl (gl_local.h). It is the
+** only one through GetRefAPI (the original kingpin.exe 1.21), and through GetRefAPIEx when the host does not
+** offer SDL3 (glw_sdl.c).
 */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <assert.h>
@@ -38,7 +32,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "glw_win.h"
 #include "winquake.h"
 
-static qboolean GLimp_SwitchFullscreen( int width, int height );
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
 qboolean GLimp_InitGL (void);
 
@@ -52,7 +45,7 @@ extern cvar_t *vid_ref;
 
 // set-up and tear-down, defined below
 qboolean GLimp_InitGL (void);
-void GLimp_Shutdown( void );
+static void GLimp_Shutdown_wgl( void );
 static qboolean VerifyDriver( void );
 
 
@@ -140,37 +133,9 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 
 
 /*
-** GLimp_SetMode
+** GLimp_SetMode_wgl
 */
-static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
-
-// the mode that took effect goes into r_logstats (gl_logstats.c). The engine's startup / video.init event
-// carries the first one; a later change of mode (the video menu) is its own wide event, with all the video fields.
-rserr_t GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
-{
-	static int	sets;
-	rserr_t		err;
-	char		fields[1024];
-
-	r_logstats.msaa = 0;
-	err = GLimp_SetModeImpl( pwidth, pheight, mode, fullscreen );
-	if ( err == rserr_ok )
-	{
-		r_logstats.mode_w = *pwidth;
-		r_logstats.mode_h = *pheight;
-		r_logstats.fullscreen = fullscreen ? 1 : 0;
-		if ( sets++ && RLOG_ON (LA_VIDEO, LL_INFO) )
-		{
-			R_LogFields (0, fields, sizeof(fields));
-			RLOG (LA_VIDEO, LL_INFO, "video.mode", "vid_mode=%d %s", mode, fields);
-		}
-	}
-	else
-		RLOG (LA_VIDEO, LL_WARN, "video.mode.failed", "mode=%d fullscreen=%d err=%d", mode, fullscreen ? 1 : 0, (int)err);
-	return err;
-}
-
-static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
+static rserr_t GLimp_SetMode_wgl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
 {
 	int width, height;
 	const char *win_fs[] = { "W", "FS" };
@@ -190,7 +155,7 @@ static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode,
 	// destroy the existing window
 	if (glw_state.hWnd)
 	{
-		GLimp_Shutdown ();
+		GLimp_Shutdown_wgl ();
 	}
 
 	// vid_nativefs: fullscreen takes the desktop's own resolution and the display mode is never touched
@@ -334,16 +299,14 @@ static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode,
 }
 
 /*
-** GLimp_CheckResize
+** GLimp_CheckResize_wgl
 **
 ** Windowed mode with vid_nativefs: the window can be resized by dragging its edges; the render size follows
 ** the client area (no new context), and vid_size remembers it.
 */
-void GLimp_CheckResize( void )
+static void GLimp_CheckResize_wgl( void )
 {
 	RECT r;
-	int w, h;
-	char buf[32];
 
 	if ( !glw_state.hWnd || gl_state.fullscreen || !vid_nativefs->value )
 		return;
@@ -351,22 +314,11 @@ void GLimp_CheckResize( void )
 		return;
 
 	GetClientRect( glw_state.hWnd, &r );
-	w = r.right - r.left;
-	h = r.bottom - r.top;
-	if ( w < 320 || h < 240 || ( w == vid.width && h == vid.height ) )
-		return;
-
-	vid.width = w;
-	vid.height = h;
-	ri.Vid_NewWindow( w, h );
-
-	Com_sprintf( buf, sizeof( buf ), "%dx%d", w, h );
-	ri.Cvar_Set( "vid_size", buf );
-	vid_size->modified = false;
+	R_WindowResized( r.right - r.left, r.bottom - r.top );
 }
 
 /*
-** GLimp_Shutdown
+** GLimp_Shutdown_wgl
 **
 ** This routine does all OS specific shutdown procedures for the OpenGL
 ** subsystem.  Under OpenGL this means NULLing out the current DC and
@@ -374,7 +326,7 @@ void GLimp_CheckResize( void )
 ** for the window.  The state structure is also nulled out.
 **
 */
-void GLimp_Shutdown( void )
+static void GLimp_Shutdown_wgl( void )
 {
 	if ( qwglMakeCurrent && !qwglMakeCurrent( NULL, NULL ) )
 		R_Printf ( PRINT_ALL, "ref_gl::R_Shutdown() - wglMakeCurrent failed\n");
@@ -414,13 +366,13 @@ void GLimp_Shutdown( void )
 
 
 /*
-** GLimp_Init
+** GLimp_Init_wgl
 **
 ** This routine is responsible for initializing the OS specific portions
 ** of OpenGL.  Under Win32 this means dealing with the pixelformats and
 ** doing the wgl interface stuff.
 */
-qboolean GLimp_Init( void *hinstance, void *wndproc )
+static qboolean GLimp_Init_wgl( void *hinstance, void *wndproc )
 {
 #define OSR2_BUILD_NUMBER 1111
 
@@ -731,6 +683,8 @@ qboolean GLimp_InitGL (void)
 	** print out PFD specifics 
 	*/
 	R_Printf ( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit)\n", ( int ) pfd.cColorBits, ( int ) pfd.cDepthBits );
+	RLOG (LA_VIDEO, LL_DEBUG, "video.pixelformat", "colour=%d depth=%d stencil=%d samples=%d stereo=%d",
+		( int ) pfd.cColorBits, ( int ) pfd.cDepthBits, ( int ) pfd.cStencilBits, r_logstats.msaa, gl_state.stereo_enabled ? 1 : 0 );
 
 	return true;
 
@@ -761,9 +715,9 @@ static qboolean VerifyDriver( void )
 }
 
 /*
-** GLimp_BeginFrame
+** GLimp_BeginFrame_wgl
 */
-void GLimp_BeginFrame( float camera_separation )
+static void GLimp_BeginFrame_wgl( void )
 {
 	if ( gl_bitdepth->modified )
 	{
@@ -774,29 +728,14 @@ void GLimp_BeginFrame( float camera_separation )
 		}
 		gl_bitdepth->modified = false;
 	}
-
-	if ( camera_separation < 0 && gl_state.stereo_enabled )
-	{
-		qglDrawBuffer( GL_BACK_LEFT );
-	}
-	else if ( camera_separation > 0 && gl_state.stereo_enabled )
-	{
-		qglDrawBuffer( GL_BACK_RIGHT );
-	}
-	else
-	{
-		qglDrawBuffer( GL_BACK );
-	}
 }
 
 /*
-** GLimp_EndFrame
-** 
-** Responsible for doing a swapbuffers and possibly for other stuff
-** as yet to be determined.  Probably better not to make this a GLimp
-** function and instead do a call to GLimp_SwapBuffers.
+** GLimp_EndFrame_wgl
+**
+** Swaps the buffers.
 */
-void GLimp_EndFrame (void)
+static void GLimp_EndFrame_wgl (void)
 {
 #ifndef NDEBUG
 	int		err;
@@ -815,9 +754,9 @@ void GLimp_EndFrame (void)
 }
 
 /*
-** GLimp_AppActivate
+** GLimp_AppActivate_wgl
 */
-void GLimp_AppActivate( qboolean active )
+static void GLimp_AppActivate_wgl( qboolean active )
 {
 	if ( !glw_state.hWnd )
 		return;
@@ -837,3 +776,9 @@ void GLimp_AppActivate( qboolean active )
 			ShowWindow( glw_state.hWnd, SW_MINIMIZE );
 	}
 }
+
+const glimp_t glimp_wgl =
+{
+	GLimp_Init_wgl, GLimp_Shutdown_wgl, GLimp_SetMode_wgl, GLimp_CheckResize_wgl,
+	GLimp_BeginFrame_wgl, GLimp_EndFrame_wgl, GLimp_AppActivate_wgl
+};
