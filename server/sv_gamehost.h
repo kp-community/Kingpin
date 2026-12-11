@@ -31,8 +31,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // - Imports that return something (modelindex, cvar, argv...) are requests: the host sends the message and waits.
 // - The engine has copies of the edicts and the client structures, the fields declared in game.h. The host sends those
 //   that changed: all of them when a call into the game returns, and the clients' and the sound's own before a sound or a
-//   multicast, which are sent by where they are. The engine's own writes (s.number, s.event, s.old_origin, ping) go back
-//   with the next call.
+//   multicast, which are sent by where they are. The engine's own writes (s.number, s.event, s.old_origin, inuse,
+//   ping) go back with the next call.
 // - The host has copies of the cvars the game asked for, brought up to date with every message.
 //
 // The two sides take turns: after sending, a side waits for the other's message. A message is its kind, its length and
@@ -44,7 +44,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
-#define	GH_VERSION		1		// change it with the messages: both programs must have the same
+#define	GH_VERSION		2		// change it with the messages: both programs must have the same
 
 typedef enum
 {

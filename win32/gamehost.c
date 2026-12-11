@@ -202,6 +202,7 @@ static void Host_ReadWrites (void)
 		ent->s.event = sent->s.event = GH_GetInt (&in);
 		memcpy (ent->s.old_origin, GH_GetData (&in, sizeof(vec3_t)), sizeof(vec3_t));
 		VectorCopy (ent->s.old_origin, sent->s.old_origin);
+		ent->inuse = sent->inuse = GH_GetInt (&in);
 		sent_clients[n].ping = GH_GetInt (&in);
 		if (ent->client)
 			ent->client->ping = sent_clients[n].ping;
