@@ -39,7 +39,14 @@ void IN_DeactivateMouse (void);
 ====================================================================
 */
 
-// the joystick: its cvars and the device, once at start
+void IN_GrabMouse (qboolean grab);
+// takes the mouse for the game, or lets it go
+
+qboolean IN_ReadMouse (int *mx, int *my);
+// the mouse movement since the last call, in counts; false when it could not be read
+
+void IN_Stats_f (void);
+
 void IN_StartupJoystick (void);
 
 void IN_Commands (void);
@@ -47,5 +54,5 @@ void IN_Commands (void);
 
 void IN_JoyMove (usercmd_t *cmd);
 
-extern	qboolean	mlooking;
-extern	cvar_t		*in_joystick;
+extern	qboolean	mlooking, mouseactive, mouseinitialized;
+extern	cvar_t		*in_joystick, *m_interpolate;
