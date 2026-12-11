@@ -870,6 +870,7 @@ void Z_Free (void *ptr);
 void *Z_Malloc (int size);			// returns 0 filled memory
 void *Z_TagMalloc (int size, int tag);
 void Z_FreeTags (int tag);
+void Z_Stats_f (void);
 
 void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
@@ -898,6 +899,9 @@ void	Sys_AppActivate (void);
 void	Sys_UnloadGame (void);
 void	*Sys_GetGameAPI (void *parms);
 // loads the game dll and calls the api init function
+void	*SV_LoadHostedGame (const char *path, void *parms);	// (64-bit Windows, sv_gamehost.c) the same for a 32-bit game dll, NULL if it fails
+qboolean	SV_UnloadHostedGame (void);						// false: none is loaded
+void	SV_HostedGameFrame (void);							// a frame of the main loop starts
 
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)

@@ -523,6 +523,10 @@ Sys_UnloadGame
 */
 void Sys_UnloadGame (void)
 {
+#ifdef _WIN64
+	if (SV_UnloadHostedGame ())
+		return;
+#endif
 	if (!FreeLibrary (game_library))
 		Com_Error (ERR_FATAL, "FreeLibrary failed for game library");
 	game_library = NULL;
@@ -618,6 +622,17 @@ void *Sys_GetGameAPI (void *parms)
 					Com_DPrintf ("LoadLibrary (%s)\n",name);
 					break;
 				}
+#ifdef _WIN64
+				// a 32-bit game library runs in the game host
+				Com_sprintf (name, sizeof(name), "%s/gamex86.dll", path);
+				if (!_access (name, 0))
+				{
+					void	*hosted = SV_LoadHostedGame (name, parms);
+
+					if (hosted)
+						return hosted;
+				}
+#endif
 			}
 		}
 	}
@@ -1017,6 +1032,8 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		//	_controlfp( ~( _EM_ZERODIVIDE /*| _EM_INVALID*/ ), _MCW_EM );
 #if KP_MSVC_X86
 		_controlfp( _PC_24, _MCW_PC );	// x87 precision control: x86 only (the x64 CRT rejects it)
+#elif defined _WIN64
+		SV_HostedGameFrame ();			// the game host sets it instead
 #endif
 		Qcommon_Frame (time);
 

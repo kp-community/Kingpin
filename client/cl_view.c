@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
-qboolean PF_inPVS (vec3_t p1, vec3_t p2);		// sv_game.c (used by the flares below; declared here so the call is not an implicit int function)
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);		// sv_gameworld.c (used by the flares below; declared here so the call is not an implicit int function)
 
 /* Kingpin's view globals */
 cvar_t	*cl_rearviewmirror;

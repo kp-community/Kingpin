@@ -322,6 +322,9 @@ void SV_ShutdownGameProgs (void);
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
+void PF_setmodel (edict_t *ent, char *name);
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);
+qboolean PF_inPHS (vec3_t p1, vec3_t p2);
 void PF_StopRender (void);
 void PF_SaveCurrentGame (void);
 void SV_InitEdict (edict_t *e);
