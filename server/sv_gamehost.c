@@ -25,15 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 extern qboolean	portalopen[MAX_MAP_AREAPORTALS];	// cmodel.c
 
-// what the engine writes in an edict and its client
-typedef struct
-{
-	int		number;
-	int		event;
-	vec3_t	old_origin;
-	int		ping;
-} ghwrites_t;
-
 // a cvar the game has asked for, as the host last saw it
 typedef struct
 {
@@ -60,7 +51,8 @@ static struct
 
 	edict_t			edicts[MAX_EDICTS];
 	gclient_t		clients[MAX_EDICTS];	// the edict's client structure, where it has one
-	ghwrites_t		sent[MAX_EDICTS];		// the values the host has
+	edict_t			host_edicts[MAX_EDICTS];	// the edicts and the clients as the host has them
+	gclient_t		host_clients[MAX_EDICTS];
 
 	int				numcvars;
 	ghcvar_t		cvars[MAX_HOSTED_CVARS];
@@ -74,34 +66,68 @@ WHAT THE ENGINE CHANGED, FOR THE HOST
 ========================================================================
 */
 
-static void GH_NoteWrites (int n, ghwrites_t *writes)
-{
-	edict_t	*ent = &gh.edicts[n];
-
-	writes->number = ent->s.number;
-	writes->event = ent->s.event;
-	VectorCopy (ent->s.old_origin, writes->old_origin);
-	writes->ping = gh.clients[n].ping;
-}
-
+// what the engine writes in an edict and its client
 static void GH_PutWrites (void)
 {
-	ghwrites_t	writes;
+	edict_t		*ent, *host;
+	gclient_t	*client, *hostclient;
 	int			i;
 
 	for (i=0 ; i<gh.export.num_edicts ; i++)
 	{
-		GH_NoteWrites (i, &writes);
-		if (!memcmp (&writes, &gh.sent[i], sizeof(writes)))
+		ent = &gh.edicts[i];
+		host = &gh.host_edicts[i];
+		client = &gh.clients[i];
+		hostclient = &gh.host_clients[i];
+		if (ent->s.number == host->s.number && ent->s.event == host->s.event
+			&& VectorCompare (ent->s.old_origin, host->s.old_origin) && ent->inuse == host->inuse
+			&& client->ping == hostclient->ping)
 			continue;
-		gh.sent[i] = writes;
+		host->s.number = ent->s.number;
+		host->s.event = ent->s.event;
+		VectorCopy (ent->s.old_origin, host->s.old_origin);
+		host->inuse = ent->inuse;
+		hostclient->ping = client->ping;
+
 		GH_PutInt (&gh.out, i);
-		GH_PutInt (&gh.out, writes.number);
-		GH_PutInt (&gh.out, writes.event);
-		GH_PutData (&gh.out, writes.old_origin, sizeof(writes.old_origin));
-		GH_PutInt (&gh.out, writes.ping);
+		GH_PutInt (&gh.out, ent->s.number);
+		GH_PutInt (&gh.out, ent->s.event);
+		GH_PutData (&gh.out, ent->s.old_origin, sizeof(ent->s.old_origin));
+		GH_PutInt (&gh.out, ent->inuse);
+		GH_PutInt (&gh.out, client->ping);
 	}
 	GH_PutInt (&gh.out, -1);
+}
+
+// warns once for each word in which the engine's copy differs from the host's
+static void GH_CheckCopy (int n, const char *type, const void *engine, const void *host, int size, byte *warned)
+{
+	const byte	*e = engine, *h = host;
+	int			i;
+
+	if (!memcmp (engine, host, size))
+		return;
+	for (i=0 ; i<size ; i+=sizeof(int))
+	{
+		if (!memcmp (e + i, h + i, sizeof(int)) || warned[i])
+			continue;
+		warned[i] = true;
+		KPLOG (LA_SERVER, LL_WARN, "gamehost.unsent", "edict=%i struct=%s offset=%i", n, type, i);
+	}
+}
+
+// what the engine wrote in edicts first to last - 1 and does not send to the host
+static void GH_CheckWrites (int first, int last)
+{
+	static byte	warned_edict[sizeof(edict_t)];
+	static byte	warned_client[sizeof(gclient_t)];
+	int			i;
+
+	for (i=first ; i<last && i<gh.export.num_edicts ; i++)
+	{
+		GH_CheckCopy (i, "edict_t", &gh.edicts[i], &gh.host_edicts[i], sizeof(edict_t), warned_edict);
+		GH_CheckCopy (i, "gclient_t", &gh.clients[i], &gh.host_clients[i], sizeof(gclient_t), warned_client);
+	}
 }
 
 static qboolean GH_SameString (const char *a, const char *b)
@@ -208,7 +234,8 @@ static void GH_ReadEdict (void)
 	GH_GetEdict (&gh.in, ent);
 	if (ent->client)
 		GH_GetClient (&gh.in, ent->client);
-	GH_NoteWrites (n, &gh.sent[n]);
+	gh.host_edicts[n] = *ent;
+	gh.host_clients[n] = gh.clients[n];
 }
 
 static void GH_ReadCvar (void)
@@ -444,6 +471,10 @@ static void GH_BeginCall (ghcall_t call)
 	GH_Clear (&gh.out);
 	GH_PutCvars ();
 	GH_PutWrites ();
+	if (call == GH_SPAWNENTITIES || call == GH_WRITELEVEL || call == GH_READLEVEL)
+		GH_CheckWrites (0, gh.export.num_edicts);
+	else
+		GH_CheckWrites (1, (int)maxclients->value + 1);
 	GH_PutInt (&gh.out, gh_newframe);
 	gh_newframe = false;
 	GH_PutInt (&gh.out, sv.state);
