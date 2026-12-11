@@ -351,7 +351,7 @@ qboolean PF_inPVS (vec3_t p1, vec3_t p2)
 	leafnum = CM_PointLeafnum (p2);
 	cluster = CM_LeafCluster (leafnum);
 	area2 = CM_LeafArea (leafnum);
-	if ( mask && (!(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
+	if ( mask && (cluster == -1 || !(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
 		return false;
 	if (!CM_AreasConnected (area1, area2))
 		return false;		// a door blocks sight
@@ -381,7 +381,7 @@ qboolean PF_inPHS (vec3_t p1, vec3_t p2)
 	leafnum = CM_PointLeafnum (p2);
 	cluster = CM_LeafCluster (leafnum);
 	area2 = CM_LeafArea (leafnum);
-	if ( mask && (!(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
+	if ( mask && (cluster == -1 || !(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
 		return false;		// more than one bounce away
 	if (!CM_AreasConnected (area1, area2))
 		return false;		// a door blocks hearing
@@ -414,6 +414,9 @@ void SV_ShutdownGameProgs (void)
 	ge->Shutdown ();
 	Sys_UnloadGame ();
 	ge = NULL;
+	svs.game_features = 0;
+	Cvar_ForceSet ("g_features", "0");
+	Cvar_ForceSet ("g_idle", "0");
 }
 
 /*
@@ -509,6 +512,16 @@ void SV_InitGameProgs (void)
 		Com_Error (ERR_DROP, "game is version %i, not %i", ge->apiversion,
 		GAME_API_VERSION);
 
+	Cvar_ForceSet ("g_features", "0");
 	ge->Init ();
+
+	// kpded2's game-feature extensions (server.h): the game sets g_features in its Init to the bits it uses
+	svs.game_features = (int)g_features->value & SV_FEATURES;
+	if (svs.game_features)
+		Com_Printf ("Game features:%s%s%s%s\n",
+			svs.game_features & GMF_CLIENTPOV ? " pov" : "", svs.game_features & GMF_WANT_ALL_DISCONNECTS ? " all-disconnects" : "",
+			svs.game_features & GMF_CLIENTTEAM ? " team" : "", svs.game_features & GMF_CLIENTNOENTS ? " no-entities" : "");
+	if ((int)g_features->value & ~SV_FEATURES)
+		Com_Printf ("Game features not supported by this server: %i\n", (int)g_features->value & ~SV_FEATURES);
 }
 

@@ -230,7 +230,7 @@ enum svc_ops_e
 	svc_disconnect = 9,
 	svc_reconnect = 10,
 	svc_sound = 11,				// <see code>
-	svc_print = 12,				// [byte] id [string] null terminated string
+	svc_print = 12,				// [byte] id (PRINT_LEVEL_MASK) [string] null terminated string
 	svc_stufftext = 13,			// [string] stuffed into client's console buffer, should be \n terminated
 	svc_serverdata = 14,		// [long] protocol ...
 	svc_configstring = 15,		// [short] [string]
@@ -246,6 +246,8 @@ enum svc_ops_e
 	svc_cpacket = 25,				// fast-downloads: kpded2 to "cmp=1" clients, compressed messages (client/cl_xdl.h; community patch name)
 	svc_xdownload = 26				// fast-downloads: kpded2 to "cmp=1" clients, chunked / compressed download (client/cl_xdl.h)
 };
+
+#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put colour bits above it
 
 //==============================================
 
@@ -714,6 +716,7 @@ Common between server and client so prediction matches
 */
 
 extern float pm_airaccelerate;
+extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the nearest eighth instead of towards 0 (kpded2's "snp")
 
 void Pmove (pmove_t *pmove);
 

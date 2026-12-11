@@ -79,8 +79,59 @@ int SV_SoundIndex (char *name)
 	return SV_FindIndex (index_name, CS_SOUNDS, MAX_SOUNDS, true);
 }
 
+/*
+================
+SV_DownloadIndex
+
+kpded2's download list (server.h, sv.dlnames): a file a game written for kpded2 names with imageindex while the level loads is offered
+to connecting clients in the image configstrings, which every client downloads (SV_Configstrings_f; the image names follow at begin,
+SV_Begin_f). Not: paths with "..", programs, files outside a directory, files in a PAK.
+================
+*/
+static void SV_DownloadIndex (const char *name)
+{
+	extern int		file_from_pak;		// files.c: the last file loaded came from a PAK
+	extern cvar_t	*allow_download;	// sv_main.c
+	const char		*ext;
+	int				i;
+
+	if (sv.state != ss_loading || !allow_download->value || !name[0])
+		return;
+	ext = strrchr (name, '.');
+	if (strstr (name, "..") || !strchr (name, '/') || (ext && (!Q_stricmp ((char *)ext, ".dll") || !Q_stricmp ((char *)ext, ".so") || !Q_stricmp ((char *)ext, ".exe"))))
+	{
+		Com_Printf ("WARNING: %s will not be offered for download\n", name);
+		return;
+	}
+	if (FS_LoadFile ((char *)name, NULL) > 0 && file_from_pak)
+		return;		// every client has the PAKs it needs or downloads them first
+	for (i = 0; i < sv.num_dlnames; i++)
+		if (!strcmp (sv.dlnames[i], name))
+			return;
+	if (sv.num_dlnames == MAX_IMAGES)
+	{
+		Com_Printf ("WARNING: no room to offer %s for download\n", name);
+		return;
+	}
+	strncpy (sv.dlnames[sv.num_dlnames], name, MAX_QPATH - 1);
+	sv.num_dlnames++;
+}
+
 int SV_ImageIndex (char *name)
 {
+	int		i;
+
+	if (svs.game_features && name && name[0])
+	{	// a game written for kpded2: imageindex makes an image only of "/pics/..." (every Kingpin image) and offers any file for
+		// download
+		if (strlen (name) >= MAX_QPATH || !strchr (name + 1, '/'))
+			return 0;
+		strcpy (index_name, name);
+		kp_strlwr (index_name);
+		i = !strncmp (index_name, "/pics/", 6) ? SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true) : 0;
+		SV_DownloadIndex (index_name[0] == '/' ? index_name + 1 : index_name);
+		return i;
+	}
 	strcpy (index_name, name);
 	kp_strlwr (index_name);
 	return SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true);

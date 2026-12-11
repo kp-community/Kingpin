@@ -379,7 +379,7 @@ static void CasSpawn (ejector_t *e, int t_ms, const cas_view_t *view)
 	vec3_t		vm, pos, vel, ang0, mins, maxs;
 	trace_t		tr;
 	cas_t		c;
-	int			n, limit, i;
+	int			n, limit;
 
 	CAS_Draw (&e->rng, &e->def, &dr);			// the draws are made for every ejection, dropped or not: the n-th casing of a map is the same
 	n = ++e->nej;
@@ -439,7 +439,6 @@ static void CasSpawn (ejector_t *e, int t_ms, const cas_view_t *view)
 	st.ejected++;
 	if (CasLogging ())
 		CasPrint ("S %i t=%i pos=%.3f,%.3f,%.3f vel=%.3f,%.3f,%.3f k=%.5f hand=%i", n, t_ms, c.pos[0], c.pos[1], c.pos[2], c.vel[0], c.vel[1], c.vel[2], view->k, view->lefthand);
-	(void)i;
 }
 
 /*

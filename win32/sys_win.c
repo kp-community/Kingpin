@@ -342,7 +342,7 @@ Sys_Init
 */
 void Sys_Init (void)
 {
-	OSVERSIONINFO	vinfo;
+	OSVERSIONINFOW	vinfo;
 
 	Sys_StopCompatThreads ("startup");
 
@@ -368,9 +368,7 @@ void Sys_Init (void)
 
 	timeBeginPeriod( 1 );
 
-	vinfo.dwOSVersionInfoSize = sizeof(vinfo);
-
-	if (!GetVersionEx (&vinfo))
+	if (!KPLog_OsVersion (&vinfo))
 		Sys_Error ("Couldn't get OS info");
 
 	if (vinfo.dwMajorVersion < 4)

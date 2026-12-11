@@ -71,7 +71,7 @@ void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...)
 	va_list		argptr;
 	char		string[1024];
 	
-	if (level < cl->messagelevel)
+	if ((level & PRINT_LEVEL_MASK) < cl->messagelevel)
 		return;
 	
 	va_start (argptr,fmt);
@@ -116,7 +116,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 
 	for (i=0, cl = svs.clients ; i<maxclients->value; i++, cl++)
 	{
-		if (level < cl->messagelevel)
+		if ((level & PRINT_LEVEL_MASK) < cl->messagelevel)
 			continue;
 		if (cl->state != cs_spawned)
 			continue;
@@ -228,12 +228,15 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 
 		if (mask)
 		{
+			// kpded2's GMF_CLIENTNOENTS: a client the game sends no entities gets no positioned effects or sounds either
+			if ((svs.game_features & GMF_CLIENTNOENTS) && client->edict->client && SV_GCLIENT_EXT (client->edict)->noents)
+				continue;
 			leafnum = CM_PointLeafnum (client->edict->s.origin);
 			cluster = CM_LeafCluster (leafnum);
 			area2 = CM_LeafArea (leafnum);
 			if (!CM_AreasConnected (area1, area2))
 				continue;
-			if ( mask && (!(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
+			if ( mask && (cluster == -1 || !(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
 				continue;
 		}
 

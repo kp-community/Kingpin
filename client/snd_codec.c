@@ -624,7 +624,7 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 int SND_Resample (const float *in, int frames, int channels, int inrate, int outrate, float **out)
 {
 	snd_resampler_t	r;
-	int				n, got;
+	int				n;
 
 	n = (int)((double)frames * outrate / inrate);
 	if (n < 1)
@@ -635,8 +635,7 @@ int SND_Resample (const float *in, int frames, int channels, int inrate, int out
 	SND_RsInit (&r, channels, inrate, outrate);
 	SND_RsPush (&r, in, frames);
 	SND_RsFlush (&r);
-	got = SND_RsPull (&r, *out, n);
-	(void)got;			// a short tail (got < n) stays silent
+	SND_RsPull (&r, *out, n);			// a short tail stays silent
 	SND_RsFree (&r);
 	return n;
 }

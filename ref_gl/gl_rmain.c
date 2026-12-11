@@ -1802,7 +1802,9 @@ void R_Shutdown (void)
 
 	Mod_FreeAll ();
 	RMG_Shutdown ();
+	RM_DrawShutdown ();
 	RW_Shutdown ();
+	SPR_Shutdown ();
 
 	ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,
 		"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
@@ -1821,6 +1823,8 @@ void R_Shutdown (void)
 	** shutdown our QGL subsystem
 	*/
 	QGL_Shutdown();
+
+	gl_config.vendor_string = gl_config.renderer_string = gl_config.version_string = gl_config.extensions_string = NULL;
 
 	CR_Stop ();
 }

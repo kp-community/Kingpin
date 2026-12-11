@@ -460,6 +460,7 @@ void R_DrawNullModel (void);
 void R_DrawParticles (void);
 void REFL_DrawWindows (void);
 void SPR_Init (void);
+void SPR_Shutdown (void);
 void SPR_DrawAll (void);
 void R_DrawViewFlash (void);
 void GL_DrawStereoPattern (void);

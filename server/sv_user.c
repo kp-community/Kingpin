@@ -99,6 +99,13 @@ void SV_New_f (void)
 	// send full levelname
 	MSG_WriteString (&sv_client->netchan.message, sv.configstrings[CS_NAME]);
 
+	// a client that sent the connect word "snp" (kpded2) is told that its position is rounded to the nearest eighth
+	if (sv_client->snapfix)
+	{
+		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+		MSG_WriteString (&sv_client->netchan.message, "\x7fp snp\n");
+	}
+
 	//
 	// game server
 	// 
@@ -162,6 +169,19 @@ void SV_Configstrings_f (void)
 	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2 
 		&& start < MAX_CONFIGSTRINGS)
 	{
+		if (sv.num_dlnames && start >= CS_IMAGES && start < CS_IMAGES + MAX_IMAGES)
+		{	// kpded2's download list (SV_DownloadIndex) in place of the image names, which follow at begin (SV_Begin_f)
+			if (start - CS_IMAGES >= sv.num_dlnames)
+			{
+				start = CS_IMAGES + MAX_IMAGES;
+				continue;
+			}
+			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
+			MSG_WriteShort (&sv_client->netchan.message, start);
+			MSG_WriteString (&sv_client->netchan.message, sv.dlnames[start - CS_IMAGES]);
+			start++;
+			continue;
+		}
 		if (sv.configstrings[start][0])
 		{
 			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
@@ -259,6 +279,34 @@ void SV_Begin_f (void)
 		Com_Printf ("SV_Begin_f from different level\n");
 		SV_New_f ();
 		return;
+	}
+
+	// kpded2's download list took the place of the image names (SV_Configstrings_f): the real ones go out first, a packet at a
+	// time ("cmd begin <spawncount> <next>")
+	if (sv.num_dlnames && sv_client->state == cs_connected)
+	{
+		int		start = Cmd_Argc () > 2 ? atoi (Cmd_Argv (2)) : 0;
+		int		size0 = sv_client->netchan.message.cursize;
+
+		if (start < 0)
+			start = 0;
+		while (sv_client->netchan.message.cursize < MAX_MSGLEN/2 && start < MAX_IMAGES)
+		{
+			if (sv.configstrings[CS_IMAGES + start][0] || start < sv.num_dlnames)
+			{
+				MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
+				MSG_WriteShort (&sv_client->netchan.message, CS_IMAGES + start);
+				MSG_WriteString (&sv_client->netchan.message, sv.configstrings[CS_IMAGES + start]);
+			}
+			start++;
+		}
+		// another round trip also after the last batch, so that ClientBegin writes to an empty message
+		if (start < MAX_IMAGES || sv_client->netchan.message.cursize != size0)
+		{
+			MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
+			MSG_WriteString (&sv_client->netchan.message, va ("cmd begin %i %i\n", svs.spawncount, start));
+			return;
+		}
 	}
 
 	sv_client->state = cs_spawned;
@@ -598,6 +646,10 @@ typedef struct
 	void	(*func) (void);
 } ucmd_t;
 
+static void SV_Null_f (void)
+{
+}
+
 ucmd_t ucmds[] =
 {
 	// auto issued
@@ -621,6 +673,12 @@ ucmd_t ucmds[] =
 	{"download4", SV_UpgradeRequired},
 	{"download", SV_BeginDownload_f},
 	{"nextdl", SV_NextDownload_f},
+
+	// kpded2's client commands ("\x7Fp cmp / upd" from patched clients, "\x7Fc" / "\x7Fn" cvar answers): nothing to do here, and
+	// they are not handed to the game, which would take them for chat
+	{"\x7fp", SV_Null_f},
+	{"\x7f" "c", SV_Null_f},
+	{"\x7fn", SV_Null_f},
 
 	{NULL, NULL}
 };
@@ -684,7 +742,9 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
+	pm_snap_nearest = cl->snapfix;
 	ge->ClientThink (cl->edict, cmd);
+	pm_snap_nearest = false;
 }
 
 

@@ -433,7 +433,7 @@ void CMod_LoadBrushSides (lump_t *l)
 		j = LittleShort (in->texinfo);
 		if (j >= numtexinfo)
 			Com_Error (ERR_DROP, "Bad brushside texinfo");
-		out->surface = &map_surfaces[j];
+		out->surface = j < 0 ? &nullsurface : &map_surfaces[j];
 	}
 }
 

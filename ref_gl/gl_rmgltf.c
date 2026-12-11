@@ -1004,7 +1004,6 @@ static int Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, in
 	while (*p)
 	{
 		char		word[32], *end;
-		const char	*w = p;
 		int			n = 0;
 		long		a, b;
 
@@ -1052,7 +1051,6 @@ static int Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, in
 		any = 1;
 		continue;
 	bad:
-		(void)w;
 		_snprintf (msg, msgsize, "'%s' is not a frame number, a range FIRST-LAST or 'all'", word);
 		msg[msgsize - 1] = 0;
 		return 0;

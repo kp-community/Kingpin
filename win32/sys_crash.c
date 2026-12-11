@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
  * module+offset, which the build's .map files resolve (the optimised build has no frame pointers to walk).
  * The open log file, if any, gets the crash line too. Windows' own handling (the error dialog, a debugger) then goes on.
  */
+#include <stdatomic.h>
 #include "../qcommon/qcommon.h"
 #include "winquake.h"
 #include <dbghelp.h>
@@ -206,9 +207,9 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 
 static LONG WINAPI Sys_CrashFilter (EXCEPTION_POINTERS *ep)
 {
-	static volatile LONG	inside;
+	static _Atomic int		inside;
 
-	if (InterlockedExchange (&inside, 1))
+	if (atomic_exchange (&inside, 1))
 		return EXCEPTION_CONTINUE_SEARCH;		// a crash while reporting one
 	Sys_CrashReport ("exception", ep);
 	return EXCEPTION_CONTINUE_SEARCH;			// Windows goes on as it would have (error dialog, debugger)

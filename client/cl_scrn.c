@@ -990,7 +990,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci, int w, int h);
 
 /* one of the three armor bars of "hnum": a base overlay (0x400 flag = heavy, else light), then a colour by amount
    (blinks when low); returns the amount with the heavy flag removed */
-static __inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv, char *green, char *yellow, char *red, char *red2, float flagalpha)
+static inline int SCR_DrawArmorBar (int x, int y, int value, char *lt, char *hv, char *green, char *yellow, char *red, char *red2, float flagalpha)
 {
 	if (value > 0x400)
 	{
@@ -2040,7 +2040,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 					re.DrawPicAlpha (ix, iy, "/pics/h_man_hold.tga", 0.8f);
 					break;
 				case 3:
-					if (cl.frame.serverframe & 2)
+					if ((cl.frame.servertime / 100) & 2)
 						re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
 					break;
 				}
@@ -2125,7 +2125,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 					re.DrawPicAlpha (ix, iy, "/pics/h_man_hold.tga", 0.8f);
 					break;
 				case 3:
-					if (cl.frame.serverframe & 2)
+					if ((cl.frame.servertime / 100) & 2)
 						re.DrawPicAlpha (ix, iy, "/pics/h_man_at.tga", 0.8f);
 					break;
 				}
@@ -2137,7 +2137,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			value = cl.frame.playerstate.stats[STAT_HUD_ENEMY_TALK];
 			if (value)
 				alpha = (cl.frame.playerstate.stats[STAT_HUD_ENEMY_TALK_TIME] * 0.00392156862745098) * 0.6;
-			idx = (cl.frame.serverframe >> 1) % 6 + 1;
+			idx = ((cl.frame.servertime / 100) >> 1) % 6 + 1;	// servertime / 100: the 10 Hz frame count, at any update rate
 			switch (value)
 			{
 			case 1:

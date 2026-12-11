@@ -301,6 +301,18 @@ void CL_Record_f (void)
 
 	MSG_WriteString (&buf, cl.configstrings[CS_NAME]);
 
+	// a kpded2 update rate other than 10: the demo says it first, as kpded2's own demos do (cl_xdl.h "upd N 1")
+	if (cls.frame_msec != 100)
+	{
+		if (cls.sv_fps)
+		{	// the server's own rate first, so playback takes the same time step (XDL_UpdateMsec)
+			MSG_WriteByte (&buf, svc_stufftext);
+			MSG_WriteString (&buf, va ("\x7fp fps %i\n", cls.sv_fps));
+		}
+		MSG_WriteByte (&buf, svc_stufftext);
+		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", cls.update_fps));
+	}
+
 	// configstrings
 	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)
 	{
@@ -515,11 +527,12 @@ void CL_SendConnectPacket (void)
 	userinfo_modified = false;
 
 	CL_DownloadNewConnection ();
-	// fast-downloads: " cmp=1" after the userinfo tells a kpded2 server that this client takes svc_cpacket and svc_xdownload (cl_xdl.h).
-	// From the community patch's client; the 1999
-	// server reads only the first four arguments of connect.
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s\"%s\n",
-		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo(), net_compress && net_compress->value ? XDL_CONNECT_CAP : "" );
+	// words after the userinfo tell a kpded2 server what this client takes (cl_xdl.h): " fps" a server update rate other than 10,
+	// " snp" positions rounded to the nearest eighth, " cmp=1" (fast-downloads) svc_cpacket and svc_xdownload. From the community
+	// patch's client; the 1999 server reads only the first four arguments of connect.
+	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s\"%s%s%s\n",
+		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo(), XDL_CONNECT_FPS, XDL_CONNECT_SNP,
+		net_compress && net_compress->value ? XDL_CONNECT_CAP : "" );
 }
 
 // the connection's facts for its client.connect / client.disconnect events
@@ -794,6 +807,7 @@ void CL_Disconnect (void)
 	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
 
 	CL_ClearState ();
+	CL_ResetServerRate ();
 
 	// stop download
 	if (cls.download) {
@@ -2237,6 +2251,9 @@ void CL_InitLocal (void)
 	max_download_rate = Cvar_Get ("max_download_rate", "0", CVAR_ARCHIVE);		// bytes per second for downloads, 0 = unlimited (patch readme: "Faster downloading")
 	download_pps = Cvar_Get ("download_pps", "60", CVAR_ARCHIVE);		// fast-downloads: packets per second the client sends while downloading (kpded2's sv_maxpps kicks above its limit)
 	net_compress = Cvar_Get ("net_compress", "1", 0);		// fast-downloads (community patch name and default): 0 = do not announce "cmp=1" to kpded2 servers
+	cl_updaterate = Cvar_Get ("cl_updaterate", "0", CVAR_ARCHIVE);	// kpded2: snapshots a second to ask a server above 10 for; 0 = its rate
+	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
+	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", CVAR_ARCHIVE);		// community patch names: 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
@@ -2306,8 +2323,12 @@ void CL_InitLocal (void)
 	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
 	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	fov = Cvar_Get ("fov", "75", CVAR_USERINFO | CVAR_ARCHIVE);	// 75 (1999: 90), the 4:3 angle; Hor+ makes it 91 x 60 at 16:9
-	Cvar_Get ("ver", va("%i", 121), CVAR_USERINFO); // clear this so we know when user sets it manually
+	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
+	{	// the client's version for servers and game DLLs: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122)
+		const char	*dot = strchr (KP_RELEASE, '.');
+
+		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
+	}
 
 	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
 
@@ -2397,7 +2418,7 @@ Writes key bindings and archived cvars to config.cfg
 void CL_WriteConfiguration (void)
 {
 	FILE	*f;
-	char	path[MAX_QPATH];
+	char	path[MAX_OSPATH + 16];
 
 	if (cls.state == ca_uninitialized)
 		return;
@@ -2917,9 +2938,12 @@ void CL_LagFrameEnd (void)
 /*
 As the community patch: asynchronous render and network. With cl_async 1 (the default) and a running game, the frame
 rate is r_maxfps (0 = no limit) and commands go to the server at cl_maxfps, as the patch describes; a command is sent at once when the
-fire button goes down ("instant shots"), and only every 100 ms while nothing is pressed, moved or turned ("reduced idle bandwidth").
+fire button goes down ("instant shots"), and only about 20 times a second while nothing is pressed, moved or turned ("reduced idle
+bandwidth"): at once when a snapshot arrives, because the server takes the time to its acknowledgement as the ping, and once in between.
 cl_async 0, timedemos, and every state before the game runs take the synchronous path: one command per frame at cl_maxfps, as before.
 */
+#define CL_IDLE_MS		60		// idle: the command between two snapshots 100 ms apart; past the middle, so a late snapshot brings no third
+
 static qboolean CL_AsyncActive (void)
 {
 	return cl_async && cl_async->value && !cl_timedemo->value && cls.state == ca_active;
@@ -2948,6 +2972,7 @@ the snapshot's interval, as Quake II did for every distance.
 static void CL_ClockSync (void)
 {
 	static int	far_side;		// the last snapshot was over CL_CLOCK_SOFT off: 1 ahead, -1 behind
+	float		soft, hard;
 	int			side;
 
 	if (!cl_clock_smooth || cls.state != ca_active)
@@ -2965,12 +2990,15 @@ static void CL_ClockSync (void)
 		lag_cur.snapshot = 1;
 		lag_cur.clock_err = cl_clock_err;
 	}
-	side = cl_clock_err > CL_CLOCK_SOFT ? 1 : cl_clock_err < -CL_CLOCK_SOFT ? -1 : 0;
-	if (cl_clock_err > CL_CLOCK_HARD || cl_clock_err < -CL_CLOCK_HARD || (side && side == far_side))
+	// the thresholds are shares of the snapshot interval (kpded2's update rate above 10 makes it shorter); 50 and 200 ms at 10 Hz
+	soft = CL_CLOCK_SOFT * cls.frame_msec / 100.0f;
+	hard = CL_CLOCK_HARD * cls.frame_msec / 100.0f;
+	side = cl_clock_err > soft ? 1 : cl_clock_err < -soft ? -1 : 0;
+	if (cl_clock_err > hard || cl_clock_err < -hard || (side && side == far_side))
 	{
 		if (cl_showclamp->value)
 			Com_Printf ("clock set %i\n", (int)cl_clock_err);
-		cl.time = cl.frame.servertime - 100;
+		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl_time_frac = 0;
 		cl_clock_err = 0;
 		far_side = 0;
@@ -2996,6 +3024,7 @@ void CL_Frame (int msec)
 	static int	extratime;
 	static int  lasttimecalled;
 	static int	async_ms;		// time since the last command
+	static int	sent_frame;		// the snapshot the last command acknowledged
 	static float	async_credit;	// how far the last command was late (the next one may go that much earlier), so the average rate is cl_maxfps
 	static double	extra_exact;	// as extratime, from the performance counter
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
@@ -3157,6 +3186,7 @@ void CL_Frame (int msec)
 
 	// fetch results from server
 	CL_ReadPackets ();
+	CL_CheckUpdateRate ();
 	CL_ClockSync ();
 
 	// send a new command message to the server
@@ -3166,22 +3196,24 @@ void CL_Frame (int msec)
 		extern qboolean	CL_AsyncFirePressed (void);
 		extern qboolean	CL_InputIdle (void);
 		float			interval = cl_maxfps->value > 0 ? 1000 / cl_maxfps->value : 0;
-		qboolean		send;
+		float			idle_ms = cls.sv_fps > 10 ? 1000.0f / cls.sv_fps : CL_IDLE_MS;	// a kpded2 server above 10 wants a command a server frame
+		qboolean		send, ack = false;
 
 		rate_pend = async_ms;
 		async_ms += frame_ms;
 		Sys_SendKeyEvents ();		// key events now, so a shot can go out in this frame
 		IN_Commands ();
 		CL_AsyncInput ();			// mouse look at the render rate
-		if (CL_InputIdle () && interval < 100)
+		if (CL_InputIdle () && interval < idle_ms)
 		{
-			interval = 100;			// idle: 10 commands a second (the server's frame rate)
+			interval = idle_ms;
+			ack = cl.frame.valid && cl.frame.serverframe != sent_frame;
 			CL_NetStats_Idle (frame_ms);
 		}
-		send = async_ms + async_credit >= interval || CL_AsyncFirePressed ();
+		send = ack || async_ms + async_credit >= interval || CL_AsyncFirePressed ();
 		if (async_ms < 1)
 			send = false;		// no millisecond since the last command (over 1000 frames a second): a command covers at least one
-		cl_netstats_early = send && async_ms + async_credit < interval;	// net.shot: an instant shot (cl_netstats.c)
+		cl_netstats_early = send && !ack && async_ms + async_credit < interval;	// net.shot: an instant shot (cl_netstats.c)
 		if (cl_lag_on)
 			lag_cur.sent = send ? 1 + cl_netstats_early : 0;
 		if (send)
@@ -3192,6 +3224,7 @@ void CL_Frame (int msec)
 			if (cls.frametime > 0.2)
 				cls.frametime = 0.2;
 			CL_SendCommand ();
+			sent_frame = cl.frame.serverframe;
 			cls.frametime = ft;
 			async_credit += async_ms - interval;
 			if (async_credit < 0 || async_credit > interval)

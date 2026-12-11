@@ -139,6 +139,10 @@ typedef int		kplog_file_t;
 void		KPLog_DumpRing (kplog_file_t file);
 void		KPLog_CrashLine (const char *text);
 const char	*KPLog_FileName (void);					// the open log file's path, "" when there is none
+#ifdef _WIN32
+struct _OSVERSIONINFOW;
+int			KPLog_OsVersion (struct _OSVERSIONINFOW *v);
+#endif
 
 #endif	// KPLOG_REF
 
