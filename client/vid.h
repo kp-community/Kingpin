@@ -36,6 +36,7 @@ extern	viddef_t	viddef;				// global video state
 void	VID_Init (void);
 void	VID_Shutdown (void);
 void	VID_CheckChanges (void);
+void	VID_PumpEvents (void);
 
 // the video modes the menu offers (classic modes + the display's modes + the current size)
 typedef struct
