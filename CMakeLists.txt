@@ -17,6 +17,15 @@ project(kingpin LANGUAGES C)
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
 
+# 3.2.12 is the first SDL3 whose wheel events count whole clicks
+find_package(SDL3 3.2.12 CONFIG COMPONENTS SDL3-shared)
+if(NOT SDL3_FOUND)
+	message(FATAL_ERROR "SDL3 3.2.12 or later not found. Windows: unpack SDL3-devel-<version>-VC.zip, from the SDL "
+		"project's releases, into deps/ (the presets look there), or configure with -DSDL3_ROOT=<the unpacked folder>. "
+		"Debian and Ubuntu: apt install libsdl3-dev.")
+endif()
+message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
+
 # the programs at the top of the build tree, laid out as in the game folder
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
