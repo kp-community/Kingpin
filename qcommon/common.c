@@ -286,7 +286,7 @@ void Com_Error (int code, char *fmt, ...)
 	recursive = true;
 
 #ifdef _WIN32
-	// give Alt+Tab back while the error is shown (win32/vid_dll.c)
+	// give Alt+Tab back while the error is shown (win32/win_focus.c)
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
 	if (!win_allowalttab->value)
 		WIN_EnableAltTab ();

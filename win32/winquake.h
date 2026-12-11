@@ -42,5 +42,13 @@ void IN_MouseEvent (int mstate);
 void IN_RawInput (HRAWINPUT hri);
 void IN_RawShutdown (void);
 
+// win_focus.c: the game window's focus (keyboard hook, Alt+Tab, focus log events)
+void WIN_FocusInit (void);				// win_allowalttab, vid_front, vid_winstate, minimize; installs the keyboard hook
+void WIN_FocusShutdown (void);			// removes the keyboard hook
+void WIN_FocusFrame (void);				// once a frame: a pending Alt+Tab's outcome, a changed win_allowalttab
+void WIN_FocusActivate (qboolean active);	// after the game became active or inactive (blocks Alt+Tab while active)
+void WIN_FocusEvent (int change, HWND other, DWORD now);	// WM_ACTIVATE's "win.focus" event (change: WA_*)
+void VID_WinState (int level);			// the "win.state" event at that log level
+
 extern int		window_center_x, window_center_y;
 extern RECT		window_rect;

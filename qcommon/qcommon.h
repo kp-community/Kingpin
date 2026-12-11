@@ -909,7 +909,7 @@ void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 void	Sys_CopyProtect (void);
-void	WIN_EnableAltTab (void);	// win32/vid_dll.c; Com_Error calls it unless win_allowalttab is set
+void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
 
 /*
 ==============================================================
