@@ -1355,7 +1355,10 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 
 	*out = NULL;
 	if (!list)
-		return Gltf_Fail (err, name, "out of memory") != NULL;
+	{
+		Gltf_Fail (err, name, "out of memory");
+		return 0;
+	}
 	models[0] = 0;
 	for (ci = 0; ci < data->nodes_count; ci++)
 	{
@@ -1388,8 +1391,10 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 	{
 		free (list);
 		if (named)
-			return Gltf_Fail (err, name, "no mesh node for this model: the file's mesh nodes are for %s (extras.kingpin.model)", models[0] ? models : "other models") != NULL;
-		return Gltf_Fail (err, name, "no mesh in the file") != NULL;
+			Gltf_Fail (err, name, "no mesh node for this model: the file's mesh nodes are for %s (extras.kingpin.model)", models[0] ? models : "other models");
+		else
+			Gltf_Fail (err, name, "no mesh in the file");
+		return 0;		// no nodes: *out stays NULL
 	}
 	*out = list;
 	return n;
