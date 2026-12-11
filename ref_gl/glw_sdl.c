@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
 ** the host offers REFEX_HOST_SDL. The host loads SDL3, starts its video and pumps the window's events; nothing here
 ** calls SDL_Init or SDL_Quit. On Windows SDL3.dll is delay-loaded, so no SDL3 function is called (and the DLL is not
 ** looked for) unless GLimp_SDLUsable found the host's copy in the process. The GL entry points stay those of the
-** qgl layer (qgl_win.c on Windows): SDL is told to use the same gl_driver library, so its context is the one they
-** draw into.
+** qgl layer (qgl_win.c on Windows, qgl_sdl.c elsewhere), and SDL's context comes from the same library: on Windows it
+** is told to use the gl_driver DLL, elsewhere qgl_sdl.c has already had it load the library.
 */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -31,7 +31,9 @@ See the GNU General Public License for more details.
 
 static SDL_Window		*glw_window;
 static SDL_GLContext	glw_context;
+#ifdef _WIN32
 static qboolean			glw_libloaded;		// SDL_GL_LoadLibrary succeeded for this window
+#endif
 
 /*
 ** GLimp_SDLUsable
@@ -75,12 +77,12 @@ static void GLimp_Shutdown_sdl( void )
 		SDL_DestroyWindow( glw_window );
 		glw_window = NULL;
 	}
+#ifdef _WIN32
 	if ( glw_libloaded )
 	{
 		SDL_GL_UnloadLibrary();
 		glw_libloaded = false;
 	}
-#ifdef _WIN32
 	if ( glw_state.log_fp )
 	{
 		fclose( glw_state.log_fp );
@@ -221,13 +223,15 @@ static qboolean GLW_CreateWindow( int width, int height, qboolean fullscreen, SD
 	if ( !fullscreen && vid_nativefs->value )
 		flags |= SDL_WINDOW_RESIZABLE;
 
-	// SDL's context comes from the library the qgl entry points were loaded from
+#ifdef _WIN32
+	// SDL's context comes from the gl_driver DLL qgl_win.c loaded the qgl entry points from
 	if ( !SDL_GL_LoadLibrary( gl_driver->string ) )
 	{
 		R_Printf( PRINT_ALL, "GLimp_Init() - SDL_GL_LoadLibrary (\"%s\") failed: %s\n", gl_driver->string, SDL_GetError() );
 		return false;
 	}
 	glw_libloaded = true;
+#endif
 
 	if ( !GLW_InitGL( width, height, flags ) )
 		goto fail;

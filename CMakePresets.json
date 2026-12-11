@@ -32,7 +32,7 @@
     {
       "name": "linux-base",
       "hidden": true,
-      "description": "Links the engine (kingpin, with libSDL3.so.0 beside it) and compiles the renderer (not linked yet). Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
+      "description": "Links the engine (kingpin) and the renderer (ref_gl.so), with libSDL3.so.0 beside them. Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" },

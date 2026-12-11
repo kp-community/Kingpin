@@ -1,20 +1,22 @@
-# kp-refgl: the renderer (ref_gl.dll) for Kingpin: Life of Crime. A target of the repository's top-level
-# CMakeLists.txt (add_subdirectory(ref_gl)), which puts the DLL beside kingpin.exe.
+# kp-refgl: the renderer (ref_gl.dll; ref_gl.so outside Windows) for Kingpin: Life of Crime. A target of the
+# repository's top-level CMakeLists.txt (add_subdirectory(ref_gl)), which puts the library beside the engine.
 
 set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
 # the commit the build comes from and whether tracked files differ from it, for gl_crash.c and the version resource
 kp_buildid_target(ref_buildid ref "${REF_GEN_DIR}/ref_build.h")
 
-# the window and OpenGL binding, the platform layer, the version resource and the exports (ref_gl.def: GetRefAPI,
-# GetRefAPIEx, GetRefVersion). On Windows both window paths: glw_imp.c (Win32 and wgl) and glw_sdl.c (SDL3, for a host
-# that offers it)
+# the window and OpenGL binding, the platform layer, the version resource and the exports (GetRefAPI, GetRefAPIEx,
+# GetRefVersion: ref_gl.def on Windows, ref_gl.ver elsewhere). On Windows both window paths: glw_imp.c (Win32 and wgl)
+# and glw_sdl.c (SDL3, for a host that offers it); elsewhere SDL3 only, with the OpenGL library loaded through SDL3
+# (qgl_sdl.c), and the engine's q_shunix.c beside the renderer's own
 if(WIN32)
 	set(REF_GL_WINDOW_SOURCES glw_imp.c glw_sdl.c)
 	set(REF_GL_PLATFORM_SOURCES q_shwin.c qgl_win.c)
 	set(REF_GL_RESOURCE ref_gl.rc ref_gl.def)
 else()
 	set(REF_GL_WINDOW_SOURCES glw_sdl.c)
+	set(REF_GL_PLATFORM_SOURCES q_shunix.c ../unix/q_shunix.c qgl_sdl.c)
 endif()
 
 # In link order.
@@ -33,19 +35,7 @@ set(REF_GL_SOURCES
 	${REF_GL_RESOURCE}
 	)
 
-if(WIN32)
-	add_library(ref_gl SHARED ${REF_GL_SOURCES})
-else()
-	# no window and GL layer outside Windows yet: the sources are compiled, nothing is linked
-	add_library(ref_gl OBJECT ${REF_GL_SOURCES})
-	find_package(OpenGL)
-	if(NOT OPENGL_INCLUDE_DIR)
-		message(FATAL_ERROR "OpenGL headers (GL/gl.h) not found. Outside Windows the renderer needs the OpenGL development "
-			"files. Debian and Ubuntu: apt install libgl-dev.")
-	endif()
-	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
-	target_link_libraries(ref_gl PRIVATE SDL3::Headers)
-endif()
+add_library(ref_gl SHARED ${REF_GL_SOURCES})
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
 if(WIN32)
@@ -54,8 +44,28 @@ if(WIN32)
 	# only after finding the host's copy in the process
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 delayimp)
 	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
+else()
+	# ref_gl.so exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
+	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3 load it. SDL3 is
+	# found beside the library first (the run path $ORIGIN): the library is beside the engine, where the build copies
+	# libSDL3.so.0 for both, and the engine has already loaded it when it loads the renderer.
+	find_package(OpenGL)
+	if(NOT OPENGL_INCLUDE_DIR)
+		message(FATAL_ERROR "OpenGL headers (GL/gl.h) not found. Outside Windows the renderer needs the OpenGL development "
+			"files. Debian and Ubuntu: apt install libgl-dev.")
+	endif()
+	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
+	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m)
+	target_link_options(ref_gl PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/ref_gl.ver")
+	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
+		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)
+	endif()
+	set_target_properties(ref_gl PROPERTIES
+		LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ref_gl.ver"
+		BUILD_RPATH "$ORIGIN"
+		INSTALL_RPATH "$ORIGIN")
 endif()
-# ref_gl.dll on every platform (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def names the exports
+# ref_gl.dll / ref_gl.so (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def or ref_gl.ver names the exports
 set_target_properties(ref_gl PROPERTIES
 	PREFIX ""
 	DEFINE_SYMBOL "")

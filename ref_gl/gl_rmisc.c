@@ -276,10 +276,7 @@ void GL_UpdateSwapInterval( void )
 
 		if ( !gl_state.stereo_enabled ) 
 		{
-#ifdef _WIN32
-			if ( qwglSwapIntervalEXT )
-				qwglSwapIntervalEXT( gl_swapinterval->value );
-#endif
+			QGL_SetSwapInterval( (int) gl_swapinterval->value );
 		}
 	}
 }

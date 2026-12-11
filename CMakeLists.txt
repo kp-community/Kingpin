@@ -6,8 +6,9 @@
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
 # Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
 # 64-bit, never run or shipped.
-# Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin, with the SDL3
-# library beside it (libSDL3.so.0, found through the run path $ORIGIN); the renderer is compiled, not linked yet.
+# Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin and the renderer
+# ref_gl.so, side by side at the top of the build tree with the SDL3 library both load (libSDL3.so.0, found through
+# the run path $ORIGIN).
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 #   -DKP_PLATFORM=win32|sdl: on Windows, the platform layer for the window, input and sound: win32 (the default), the
@@ -29,8 +30,10 @@ if(NOT SDL3_FOUND)
 endif()
 message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
 
-# the programs at the top of the build tree, laid out as in the game folder
+# the programs at the top of the build tree, laid out as in the game folder (outside Windows ref_gl.so is a library
+# output, not a runtime one)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 if(WIN32)
 	set(KP_PLATFORM win32 CACHE STRING "Platform layer for the window, input and sound: win32 or sdl")
@@ -107,30 +110,27 @@ if(WIN32)
 			VERBATIM)
 	endif()
 else()
-	# Nothing of the engine is exported (the code is compiled with hidden symbols, and the executable is not linked with
-	# -rdynamic). libm stays a needed library even where the linker drops unused ones by default: a game library may
-	# take its maths functions from the executable's. SDL3 is loaded at start-up (never
-	# started on a dedicated server), from the binary's own folder first: the library is copied there under its soname.
+	# Nothing of the engine is exported (C_VISIBILITY_PRESET, and the executable is not linked with -rdynamic). libm stays
+	# a needed library even where the linker drops unused ones by default: a game library may take its maths functions
+	# from the executable's. SDL3 is loaded at start-up (never started on a dedicated server), from the binary's own
+	# folder first: the library is copied there under its soname.
 	find_package(Threads REQUIRED)
 	target_link_libraries(kingpin PRIVATE SDL3::SDL3 "-Wl,--push-state,--no-as-needed" m "-Wl,--pop-state"
 		${CMAKE_DL_LIBS} Threads::Threads)
-	set_target_properties(kingpin PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+	set_target_properties(kingpin PROPERTIES C_VISIBILITY_PRESET hidden BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
 	add_custom_command(TARGET kingpin POST_BUILD
 		COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_SONAME_FILE:SDL3::SDL3-shared>"
 			"$<TARGET_FILE_DIR:kingpin>/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
 		VERBATIM)
 endif()
 
-# the renderer, ref_gl.dll
+# the renderer, ref_gl.dll or ref_gl.so
 add_subdirectory(ref_gl)
 
-# what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer (not
-# linked outside Windows yet), main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows;
-# SDL3.dll and its licence in SDL builds on Windows)
-install(TARGETS kingpin RUNTIME DESTINATION .)
-if(WIN32)
-	install(TARGETS ref_gl RUNTIME DESTINATION .)
-endif()
+# what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
+# main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; SDL3.dll and its licence in
+# SDL builds on Windows)
+install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES ship/main/retail.cfg DESTINATION main)
 if(NOT WIN32)
 	install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)

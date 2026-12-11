@@ -6,7 +6,7 @@
 # GCC and Clang: C11 with GNU extensions (not the compiler's default, which can be C23, where true and false are
 # keywords), -O2 -g whatever CMAKE_BUILD_TYPE says, and code generation kept close to MSVC's: no type-based alias
 # analysis (the code reads floats through int pointers), no fused multiply-add (/fp:precise does not contract either),
-# signed overflow wraps, and symbols are hidden by default. No -ffast-math.
+# signed overflow wraps. No -ffast-math.
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _cfg)
 if(MSVC)
@@ -66,7 +66,7 @@ else()
 	#   -Wmissing-braces               arrays of vectors initialised as one flat list of numbers
 	# The builds must stay free of warnings: fix the code rather than adding to this list.
 	add_compile_options(
-		"$<$<COMPILE_LANGUAGE:C>:-O2;-g;-fno-strict-aliasing;-ffp-contract=off;-fwrapv;-fvisibility=hidden>"
+		"$<$<COMPILE_LANGUAGE:C>:-O2;-g;-fno-strict-aliasing;-ffp-contract=off;-fwrapv>"
 		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-sign-compare;-Wno-unused-parameter>"
 		"$<$<COMPILE_LANGUAGE:C>:-Wno-missing-field-initializers;-Wno-missing-braces>")
 	add_compile_definitions("$<$<COMPILE_LANGUAGE:C>:NDEBUG>")
