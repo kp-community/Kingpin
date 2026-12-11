@@ -2166,16 +2166,7 @@ void CL_CheckSystem (void)
 			Com_Printf ("gl_maxtexsize %s from config.cfg ignored once: the default is now 4096. Set it again to keep a limit.\n", mts->string);
 			Cvar_Set ("gl_maxtexsize", "4096");
 		}
-	}
-	// the same for an archived fov of 75, the default of 1.22.0-rc.1 and rc.2
-	if (cfgver->value < 2)
-	{
-		if (Cvar_VariableValue ("fov") == 75)
-		{
-			Com_Printf ("fov 75 from config.cfg ignored once: the default is now 90. Set it again to keep it.\n");
-			Cvar_Set ("fov", "90");
-		}
-		Cvar_Set ("cfg_version", "2");
+		Cvar_Set ("cfg_version", "1");
 	}
 	Com_DPrintf ("%smb Physical Memory detected.\n", mem);
 	Com_Printf ("------------------------------------\n\n ");
