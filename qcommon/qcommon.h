@@ -945,6 +945,7 @@ void Z_Free (void *ptr);
 void *Z_Malloc (int size);			// returns 0 filled memory
 void *Z_TagMalloc (int size, int tag);
 void Z_FreeTags (int tag);
+void Z_Stats_f (void);
 
 void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
@@ -976,6 +977,9 @@ struct game_export_s;
 void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
+struct game_export_s	*SV_LoadHostedGame (const char *path, struct game_import_s *parms);	// (64-bit Windows, sv_gamehost.c) the same for a 32-bit game dll, NULL if it fails
+qboolean	SV_UnloadHostedGame (void);						// false: none is loaded
+void	SV_HostedGameFrame (void);							// a frame of the main loop starts
 
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
@@ -1042,7 +1046,7 @@ void KeyUp (struct kbutton_s *b);
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
-qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_gameworld.c: the game's inPVS, also used by the client's light flares
 qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
