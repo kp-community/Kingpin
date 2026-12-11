@@ -11,8 +11,8 @@
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 #   -DKP_PLATFORM=win32|sdl: on Windows, the platform layer for the window, input and sound: win32 (the default), the
-#   Windows API layer of win32/, or sdl, the SDL3 layer of sdl/, the only one elsewhere. The SDL layer is being written:
-#   it does not link yet.
+#   Windows API layer of win32/, or sdl, the SDL3 layer of sdl/, the only one elsewhere (preset win32-sdl).
+#   ref_gl.dll needs SDL3 to build with either: it can make its window with the host's SDL3, which it delay-loads.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -52,6 +52,7 @@ if(KP_PLATFORM STREQUAL "win32")
 elseif(KP_PLATFORM STREQUAL "sdl")
 	set(KP_INPUT_SOURCE sdl/in_sdl.c)
 	set(KP_SOUND_SOURCE sdl/snd_sdl.c)
+	set(KP_VIDEO_SOURCE sdl/vid_sdl.c)
 else()
 	message(FATAL_ERROR "KP_PLATFORM is \"${KP_PLATFORM}\": win32 or sdl")
 endif()
@@ -110,6 +111,13 @@ foreach(_t IN LISTS _engine_targets)
 endforeach()
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
+	if(KP_PLATFORM STREQUAL "sdl")
+		# SDL3.dll is loaded at start-up, so it goes beside kingpin.exe
+		target_link_libraries(kingpin PRIVATE SDL3::SDL3)
+		add_custom_command(TARGET kingpin POST_BUILD
+			COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:kingpin>"
+			VERBATIM)
+	endif()
 else()
 	target_link_libraries(kp_obj_sdl PRIVATE SDL3::Headers)
 endif()
@@ -117,9 +125,13 @@ endif()
 # the renderer, ref_gl.dll
 add_subdirectory(ref_gl)
 
-# what goes into the game folder (the symbols and the map files stay in the build tree); nothing is linked outside
-# Windows yet
+# what goes into the game folder (the symbols and the map files stay in the build tree), with SDL3.dll and its licence
+# in SDL builds; nothing is linked outside Windows yet
 if(WIN32)
 	install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
 	install(FILES ship/main/retail.cfg DESTINATION main)
+	if(KP_PLATFORM STREQUAL "sdl")
+		install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
+		install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
+	endif()
 endif()
