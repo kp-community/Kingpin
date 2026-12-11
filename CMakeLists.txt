@@ -10,6 +10,9 @@
 # yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
+#   -DKP_PLATFORM=win32|sdl: on Windows, the platform layer for the window, input and sound: win32 (the default), the
+#   Windows API layer of win32/, or sdl, the SDL3 layer of sdl/, the only one elsewhere. The SDL layer is being written:
+#   it does not link yet.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -29,22 +32,41 @@ message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
 # the programs at the top of the build tree, laid out as in the game folder
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+if(WIN32)
+	set(KP_PLATFORM win32 CACHE STRING "Platform layer for the window, input and sound: win32 or sdl")
+	set_property(CACHE KP_PLATFORM PROPERTY STRINGS win32 sdl)
+else()
+	set(KP_PLATFORM sdl)
+endif()
+
 set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
 # the release, the commit and the dirty flag, for common.c (version string) and the version resource
 kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 
+# the platform layer's input, sound and window files
+if(KP_PLATFORM STREQUAL "win32")
+	set(KP_INPUT_SOURCE win32/in_win.c)
+	set(KP_SOUND_SOURCE win32/snd_win.c)
+	set(KP_VIDEO_SOURCE win32/vid_dll.c)
+elseif(KP_PLATFORM STREQUAL "sdl")
+	set(KP_SOUND_SOURCE sdl/snd_sdl.c)
+else()
+	message(FATAL_ERROR "KP_PLATFORM is \"${KP_PLATFORM}\": win32 or sdl")
+endif()
+
 # the platform's system layer and the version resource; client/vid_menu.c keeps its place in the link order (it was
 # win32/vid_menu.c)
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
-		win32/cd_win.c win32/conproc.c win32/in_joy.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
-		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c win32/win_focus.c
+		win32/cd_win.c win32/conproc.c win32/in_joy.c ${KP_INPUT_SOURCE} win32/net_wins.c win32/q_shwin.c
+		${KP_SOUND_SOURCE} win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c ${KP_VIDEO_SOURCE} win32/win_focus.c
 		client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES
-		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)
+		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c
+		${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE} client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
@@ -69,11 +91,11 @@ if(WIN32)
 	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
 	set(_engine_targets kingpin)
 else()
-	# The Linux system layer (unix/) is not complete yet, so no executable: the portable folders and unix/ are compiled
-	# as one object library each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client, kp_obj_unix), which checks
-	# that they compile.
+	# The Linux system layer (unix/) is not complete yet, so no executable: the portable folders, unix/ and sdl/ are
+	# compiled as one object library each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client, kp_obj_unix,
+	# kp_obj_sdl), which checks that they compile.
 	set(_engine_targets)
-	foreach(_dir game qcommon server client unix)
+	foreach(_dir game qcommon server client unix sdl)
 		set(_src ${KP_ENGINE_SOURCES})
 		list(FILTER _src INCLUDE REGEX "^${_dir}/")
 		add_library(kp_obj_${_dir} OBJECT ${_src})
@@ -87,6 +109,8 @@ foreach(_t IN LISTS _engine_targets)
 endforeach()
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
+else()
+	target_link_libraries(kp_obj_sdl PRIVATE SDL3::Headers)
 endif()
 
 # the renderer, ref_gl.dll

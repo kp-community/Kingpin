@@ -115,6 +115,9 @@ typedef struct
 ====================================================================
 */
 
+// the size in bytes of the ring the mixer paints into, a power of two
+#define	SNDDMA_BUFFER_SIZE		0x10000
+
 // initializes cycling through a DMA buffer and returns information on it
 qboolean SNDDMA_Init(void);
 
