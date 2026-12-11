@@ -2953,9 +2953,12 @@ void CL_LagFrameEnd (void)
 /*
 As the community patch: asynchronous render and network. With cl_async 1 (the default) and a running game, the frame
 rate is r_maxfps (0 = no limit) and commands go to the server at cl_maxfps, as the patch describes; a command is sent at once when the
-fire button goes down ("instant shots"), and only every 100 ms while nothing is pressed, moved or turned ("reduced idle bandwidth").
+fire button goes down ("instant shots"), and only about 20 times a second while nothing is pressed, moved or turned ("reduced idle
+bandwidth"): at once when a snapshot arrives, because the server takes the time to its acknowledgement as the ping, and once in between.
 cl_async 0, timedemos, and every state before the game runs take the synchronous path: one command per frame at cl_maxfps, as before.
 */
+#define CL_IDLE_MS		60		// idle: the command between two snapshots 100 ms apart; past the middle, so a late snapshot brings no third
+
 static qboolean CL_AsyncActive (void)
 {
 	return cl_async && cl_async->value && !cl_timedemo->value && cls.state == ca_active;
@@ -3036,6 +3039,7 @@ void CL_Frame (int msec)
 	static int	extratime;
 	static int  lasttimecalled;
 	static int	async_ms;		// time since the last command
+	static int	sent_frame;		// the snapshot the last command acknowledged
 	static float	async_credit;	// how far the last command was late (the next one may go that much earlier), so the average rate is cl_maxfps
 	static double	extra_exact;	// as extratime, from the performance counter
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
@@ -3207,8 +3211,8 @@ void CL_Frame (int msec)
 		extern qboolean	CL_AsyncFirePressed (void);
 		extern qboolean	CL_InputIdle (void);
 		float			interval = cl_maxfps->value > 0 ? 1000 / cl_maxfps->value : 0;
-		float			idle_ms = cls.sv_fps > 10 ? 1000.0f / cls.sv_fps : 100;
-		qboolean		send;
+		float			idle_ms = cls.sv_fps > 10 ? 1000.0f / cls.sv_fps : CL_IDLE_MS;	// a kpded2 server above 10 wants a command a server frame
+		qboolean		send, ack = false;
 
 		rate_pend = async_ms;
 		async_ms += frame_ms;
@@ -3217,13 +3221,14 @@ void CL_Frame (int msec)
 		CL_AsyncInput ();			// mouse look at the render rate
 		if (CL_InputIdle () && interval < idle_ms)
 		{
-			interval = idle_ms;		// idle: one command a server frame (10 a second; a kpded2 server above 10 asks for more)
+			interval = idle_ms;
+			ack = cl.frame.valid && cl.frame.serverframe != sent_frame;
 			CL_NetStats_Idle (frame_ms);
 		}
-		send = async_ms + async_credit >= interval || CL_AsyncFirePressed ();
+		send = ack || async_ms + async_credit >= interval || CL_AsyncFirePressed ();
 		if (async_ms < 1)
 			send = false;		// no millisecond since the last command (over 1000 frames a second): a command covers at least one
-		cl_netstats_early = send && async_ms + async_credit < interval;	// net.shot: an instant shot (cl_netstats.c)
+		cl_netstats_early = send && !ack && async_ms + async_credit < interval;	// net.shot: an instant shot (cl_netstats.c)
 		if (cl_lag_on)
 			lag_cur.sent = send ? 1 + cl_netstats_early : 0;
 		if (send)
@@ -3234,6 +3239,7 @@ void CL_Frame (int msec)
 			if (cls.frametime > 0.2)
 				cls.frametime = 0.2;
 			CL_SendCommand ();
+			sent_frame = cl.frame.serverframe;
 			cls.frametime = ft;
 			async_credit += async_ms - interval;
 			if (async_credit < 0 || async_credit > interval)
