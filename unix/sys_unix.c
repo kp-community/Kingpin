@@ -416,7 +416,7 @@ int main (int argc, char **argv)
 		return 1;
 	}
 
-	Sys_InstallCrashHandler ();		// crash reports (sys_signal.c)
+	Sys_InstallCrashHandler ();		// crash reports, signals (sys_signal.c)
 
 	Qcommon_Init (argc, argv);
 #ifdef KP_TIMEDEMO_UNCAPPED
@@ -430,6 +430,12 @@ int main (int argc, char **argv)
 	{
 		double	loop_top = Sys_MicroSeconds ();
 		double	lag_t0 = loop_top;
+
+		if (Sys_QuitSignal ())
+		{
+			Com_Printf ("Signal %d: quitting\n", Sys_QuitSignal ());
+			Com_Quit ();
+		}
 
 		// if at a full screen console, don't update unless needed
 		if (Minimized || (dedicated && dedicated->value))
