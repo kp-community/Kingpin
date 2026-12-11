@@ -25,16 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 extern	unsigned	sys_msg_time;
 
-cvar_t	*in_mouse;
-static cvar_t	*in_statsframes;	// developer: print in_stats every N frames (a test script cannot queue commands behind a looping alias)
-cvar_t	*in_joystick;
-
-qboolean	in_appactive;
-
-// forward-referenced functions
-static void IN_RawRegister (void);
-static void IN_RawUnregister (void);
-
 /*
 ============================================================
 
@@ -44,33 +34,14 @@ static void IN_RawUnregister (void);
 */
 
 // mouse variables
-cvar_t	*m_interpolate;		// IN_Init: Cvar_Get ("m_interpolate")
+#define	MOUSE_BUTTONS	5		// MOUSE4 / MOUSE5 (XBUTTON1 / XBUTTON2) as the community patch
 
-qboolean	mlooking;
-
-void IN_MLookDown (void) { mlooking = true; }
-void IN_MLookUp (void) {
-mlooking = false;
-if (!freelook->value && lookspring->value)
-		IN_CenterView ();
-}
-
-int			mouse_buttons;
-int			mouse_oldbuttonstate;
-POINT		current_pos;
-float		mouse_x, mouse_y, old_mouse_x, old_mouse_y;	// counts (fractions are kept: the m_interpolate average must not lose slow movement)
-int			mx_accum, my_accum;
-
-int			old_x, old_y;
-
-qboolean	mouseactive;	// false when not focus app
-
-qboolean	mouseinitialized;
+static int	mouse_oldbuttonstate;
 
 // raw input : relative counts straight from the device, no Windows pointer speed or acceleration
 static qboolean	raw_registered;		// RegisterRawInputDevices succeeded for the current window
 static qboolean	raw_failed;			// it failed: the cursor-centring path is used instead (pointer settings apply there)
-static LONG		raw_dx, raw_dy;		// counts accumulated since the last IN_MouseMove
+static LONG		raw_dx, raw_dy;		// counts accumulated since the last IN_ReadMouse
 static qboolean	raw_abs_valid;		// absolute devices (remote desktop, tablets): the last position
 static LONG		raw_abs_x, raw_abs_y;
 static unsigned	raw_total_x, raw_total_y, raw_packets;	// totals for in_stats (cast to int for the sign)
@@ -265,7 +236,7 @@ IN_Stats_f
 Developer command: raw input counters and the exact view angles, for checking sensitivity * m_yaw * counts.
 ===========
 */
-static void IN_Stats_f (void)
+void IN_Stats_f (void)
 {
 	CURSORINFO	ci;
 	int			level;
@@ -285,24 +256,24 @@ static void IN_Stats_f (void)
 
 /*
 ===========
-IN_ActivateMouse
+IN_GrabMouse
 
-Called when the window gains focus or changes in some way
+Takes the mouse, or lets it go
 ===========
 */
-void IN_ActivateMouse (void)
+void IN_GrabMouse (qboolean grab)
 {
-	if (!mouseinitialized)
-		return;
-	if (!in_mouse->value)
+	if (!grab)
 	{
-		mouseactive = false;
+		IN_RawUnregister ();
+
+		Com_DPrintf ("IN_GrabMouse: cursor released\n");
+		ClipCursor (NULL);
+		ReleaseCapture ();
+		while (ShowCursor (TRUE) < 0)
+			;
 		return;
 	}
-	if (mouseactive)
-		return;
-
-	mouseactive = true;
 
 	// the client area (the fullscreen window has no frame, so it is the whole window)
 	{
@@ -337,61 +308,13 @@ void IN_ActivateMouse (void)
 
 	SetCursorPos (window_center_x, window_center_y);
 
-	old_x = window_center_x;
-	old_y = window_center_y;
-
 	IN_RawRegister ();
 
-	Com_DPrintf ("IN_ActivateMouse: cursor clipped to %ld,%ld-%ld,%ld\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
+	Com_DPrintf ("IN_GrabMouse: cursor clipped to %ld,%ld-%ld,%ld\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
 	SetCapture ( cl_hwnd );
 	ClipCursor (&window_rect);
 	while (ShowCursor (FALSE) >= 0)
 		;
-}
-
-
-/*
-===========
-IN_DeactivateMouse
-
-Called when the window loses focus
-===========
-*/
-void IN_DeactivateMouse (void)
-{
-	if (!mouseinitialized)
-		return;
-	if (!mouseactive)
-		return;
-
-	IN_RawUnregister ();
-
-	mouseactive = false;
-
-	Com_DPrintf ("IN_DeactivateMouse: cursor released\n");
-	ClipCursor (NULL);
-	ReleaseCapture ();
-	while (ShowCursor (TRUE) < 0)
-		;
-}
-
-
-
-/*
-===========
-IN_StartupMouse
-===========
-*/
-void IN_StartupMouse (void)
-{
-	cvar_t		*cv;
-
-	cv = Cvar_Get ("in_initmouse", "1", CVAR_NOSET);
-	if ( !cv->value ) 
-		return; 
-
-	mouseinitialized = true;
-	mouse_buttons = 5;		// MOUSE4 / MOUSE5 (XBUTTON1 / XBUTTON2) as the community patch
 }
 
 /*
@@ -407,7 +330,7 @@ void IN_MouseEvent (int mstate)
 		return;
 
 // perform button actions
-	for (i=0 ; i<mouse_buttons ; i++)
+	for (i=0 ; i<MOUSE_BUTTONS ; i++)
 	{
 		int		key = i < 3 ? K_MOUSE1 + i : K_MOUSE4 + i - 3;	// K_MOUSE1 + 3 is K_JOY1
 
@@ -430,206 +353,31 @@ void IN_MouseEvent (int mstate)
 
 /*
 ===========
-IN_MouseMove
+IN_ReadMouse
 ===========
 */
-void IN_MouseMove (usercmd_t *cmd)
+qboolean IN_ReadMouse (int *mx, int *my)
 {
-	int		mx, my;
-
-	if (!mouseactive)
-		return;
+	POINT	current_pos;
 
 	if (raw_registered)
 	{
 		// raw counts since the last command; the cursor is not moved (it is clipped to the window and hidden)
-		mx = raw_dx;
-		my = raw_dy;
+		*mx = raw_dx;
+		*my = raw_dy;
 		raw_dx = raw_dy = 0;
-	}
-	else
-	{
-		// fallback: find mouse movement from the cursor's distance to the window centre
-		if (!GetCursorPos (&current_pos))
-			return;
-
-		mx = current_pos.x - window_center_x;
-		my = current_pos.y - window_center_y;
+		return true;
 	}
 
-#if 0
-	if (!mx && !my)
-		return;
-#endif
+	// fallback: find mouse movement from the cursor's distance to the window centre
+	if (!GetCursorPos (&current_pos))
+		return false;
 
-	if (m_interpolate->value)
-	{
-		mouse_x = (mx + old_mouse_x) * 0.5f;
-		mouse_y = (my + old_mouse_y) * 0.5f;
-	}
-	else
-	{
-		mouse_x = mx;
-		mouse_y = my;
-	}
+	*mx = current_pos.x - window_center_x;
+	*my = current_pos.y - window_center_y;
 
-	old_mouse_x = mx;
-	old_mouse_y = my;
-
-	mouse_x *= sensitivity->value;
-	mouse_y *= sensitivity->value;
-
-// add mouse X/Y movement to cmd
-	if ( (in_strafe.state & 1) || (lookstrafe->value && mlooking ))
-		cmd->sidemove += m_side->value * mouse_x;
-	else
-		cl.viewangles[YAW] -= m_yaw->value * mouse_x;
-
-	if ( (mlooking || freelook->value) && !(in_strafe.state & 1))
-	{
-		cl.viewangles[PITCH] += m_pitch->value * mouse_y;
-	}
-	else
-	{
-		cmd->forwardmove -= m_forward->value * mouse_y;
-	}
-
-	// fallback only: force the mouse to the center, so there's room to move
-	if (!raw_registered && (mx || my))
+	// force the mouse to the center, so there's room to move
+	if (*mx || *my)
 		SetCursorPos (window_center_x, window_center_y);
-}
-
-
-/*
-=========================================================================
-
-VIEW CENTERING
-
-=========================================================================
-*/
-
-cvar_t	*v_centermove;
-cvar_t	*v_centerspeed;
-
-
-/*
-===========
-IN_Init
-===========
-*/
-void IN_Init (void)
-{
-	// mouse variables
-	m_interpolate				= Cvar_Get ("m_interpolate",				"1",		0);
-    in_mouse				= Cvar_Get ("in_mouse",					"1",		CVAR_ARCHIVE);
-	in_statsframes			= Cvar_Get ("in_statsframes",			"0",		0);
-
-	in_joystick				= Cvar_Get ("in_joystick",				"0",		CVAR_ARCHIVE);
-
-	// centering
-	v_centermove			= Cvar_Get ("v_centermove",				"0.15",		0);
-	v_centerspeed			= Cvar_Get ("v_centerspeed",			"500",		0);
-
-	Cmd_AddCommand ("+mlook", IN_MLookDown);
-	Cmd_AddCommand ("-mlook", IN_MLookUp);
-
-	Cmd_AddCommand ("in_stats", IN_Stats_f);
-
-	IN_StartupMouse ();
-	IN_StartupJoystick ();
-}
-
-/*
-===========
-IN_Shutdown
-===========
-*/
-void IN_Shutdown (void)
-{
-	IN_DeactivateMouse ();
-}
-
-
-/*
-===========
-IN_Activate
-
-Called when the main window gains or loses focus.
-The window may have been destroyed and recreated
-between a deactivate and an activate.
-===========
-*/
-void IN_Activate (qboolean active)
-{
-	in_appactive = active;
-	mouseactive = !active;		// force a new window check or turn off
-}
-
-
-/*
-==================
-IN_Frame
-
-Called every frame, even if not generating commands
-==================
-*/
-void IN_Frame (void)
-{
-	static int	statsn;
-
-	if (in_statsframes && in_statsframes->value > 0 && ++statsn >= in_statsframes->value)
-	{
-		statsn = 0;
-		IN_Stats_f ();
-	}
-
-	if (!mouseinitialized)
-		return;
-
-	if (!in_mouse || !in_appactive || in_script->value)
-	{
-		IN_DeactivateMouse ();
-		return;
-	}
-
-	if ( !cl.refresh_prepped
-		|| cls.key_dest == key_console
-		|| cls.key_dest == key_menu)
-	{
-		// temporarily deactivate if in fullscreen
-		if (Cvar_VariableValue ("vid_fullscreen") == 0)
-		{
-			IN_DeactivateMouse ();
-			return;
-		}
-	}
-
-	IN_ActivateMouse ();
-}
-
-/*
-===========
-IN_Move
-===========
-*/
-void IN_Move (usercmd_t *cmd)
-{
-	IN_MouseMove (cmd);
-
-	if (ActiveApp)
-		IN_JoyMove (cmd);
-}
-
-
-/*
-===================
-IN_ClearStates
-===================
-*/
-void IN_ClearStates (void)
-{
-	mx_accum = 0;
-	my_accum = 0;
-	raw_dx = raw_dy = 0;
-	mouse_oldbuttonstate = 0;
+	return true;
 }
