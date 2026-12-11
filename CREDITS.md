@@ -22,6 +22,7 @@ Copyright (C) 2026 The kp-engine contributors.
 - **FREDZ** (Kingpin community), for the shape of `PM_AirMove` and its vehicle and jetpack movement in `qcommon/pmove.c`.
 - **MonkeyHarris**, for kpded2, the server whose extensions 1.22 follows.
 - **R1CH**, for R1Q2, the Quake II server that kpded2 grew from.
+- **lordrius** (https://www.moddb.com/members/lordrius), for the artwork of the icon (`win32/kingpin.ico`), used with permission.
 - **kp-refgl**, the renderer (`ref_gl/`, with its own credits and licence notes in `ref_gl/CREDITS.md`).
 
 ## Third-party code
