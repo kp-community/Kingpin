@@ -1,12 +1,13 @@
 # Kingpin: the engine and renderer of Kingpin: Life of Crime
 
-The Windows engine (`kingpin.exe`, kp-engine) and OpenGL renderer (`ref_gl.dll`, kp-refgl, in `ref_gl/`) of
-*Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with modern work on top. Under
-the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
+The engine (`kingpin.exe`, kp-engine) and OpenGL renderer (`ref_gl.dll`, kp-refgl, in `ref_gl/`) of *Kingpin: Life of
+Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with modern work on top, for Windows and Linux.
+Under the GNU General Public License, version 2 or later (`LICENSE`, `gnu.txt`).
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (protocol 32, the
   version stays 1.21 for servers and server browsers).
-- **Windows only** (32-bit x86). The non-Windows platform code of Quake II is not carried.
+- **Windows** (32-bit x86) **and Linux** (x86-64, through SDL3). The game's own game DLL runs on Windows only; Linux
+  needs a 64-bit Linux game library, which is not in this repository.
 - Modern work, all optional, with the defaults of the community patch: glTF / MD3 model replacements and an animation
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
@@ -81,6 +82,32 @@ For another installation, set these before running `tools\vc14env.cmd`:
 | `WSDK` | Windows Kits root | `C:\Program Files (x86)\Windows Kits\10` |
 | `WV` | SDK version | `10.0.26100.0` |
 
+### Linux
+
+Prerequisites: GCC or Clang, CMake 3.28 or later, Ninja, git, SDL3 3.2.12 or later and the OpenGL headers, for x86-64. On
+Debian and Ubuntu (a release that has SDL3):
+
+```
+apt install gcc cmake ninja-build git libsdl3-dev libgl-dev
+```
+
+From the repository root:
+
+```
+cmake --preset linux-gcc
+cmake --build --preset linux-gcc
+cmake --install build/linux-gcc --prefix <game folder>
+```
+
+`linux-clang` builds with Clang (package `clang`), `linux-asan` with Clang, AddressSanitizer and UBSan. The build tree
+`build/<preset>` has `kingpin`, `ref_gl.so` and the SDL3 library both load (`libSDL3.so.0`, a copy of the system's) at its
+top. The three belong side by side in the game folder; the install step copies them there, with `main/retail.cfg`.
+
+Start `./kingpin` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
+The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it is not part of this repository and is
+never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
+`~/.kingpin`. The engine does not run as root.
+
 ## Release
 
 A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
@@ -91,7 +118,8 @@ from a clean working tree at the release's commit.
 ## Layout
 
 Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
-platform code), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
+platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound through SDL3: Linux, and the Windows preset
+`win32-sdl`), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
 the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
 `CMakeLists.txt`; its documentation is on the kp-docs site).

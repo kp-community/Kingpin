@@ -49,6 +49,10 @@ changes). The commit, the compiler version and the PDB's id appear in the render
 report. Builds are reproducible: the same commit with the same compiler gives the same DLL and a matching PDB, so a
 report from any clean build can be read by rebuilding its commit.
 
+On Linux (x86-64) the renderer is `ref_gl.so`, for the engine of this repository only. Packages and commands are in the
+repository's README; `cmake --build --preset linux-gcc --target ref_gl` builds just the renderer, as
+`build/linux-gcc/ref_gl.so`. It loads the system's OpenGL library through SDL3 (`libSDL3.so.0`, beside it or the system's).
+
 ## Problem reports
 
 Players send the report folders described in Players > Problem reports on the [documentation site](https://kp-community.github.io/kp-docs).
