@@ -359,16 +359,7 @@ sndinitstat SNDDMA_InitDirect (void)
 	dma.channels = 2;
 	dma.samplebits = 16;
 
-	// 1999 set 44100 for s_khz 44 and then overwrote it with 11025 (an "if" where an "else if"
-	// belonged); 48 is new. Kingpin's reverb (CL_UpdateReverb) stays a 22 kHz-only effect, as in 1999.
-	if (s_khz->value == 48)
-		dma.speed = 48000;
-	else if (s_khz->value == 44)
-		dma.speed = 44100;
-	else if (s_khz->value == 22)
-		dma.speed = 22050;
-	else
-		dma.speed = 11025;
+	dma.speed = S_DeviceSpeed ();
 
 	Com_DPrintf( "Initializing DirectSound\n");
 
@@ -461,16 +452,7 @@ qboolean SNDDMA_InitWav (void)
 	dma.channels = 2;
 	dma.samplebits = 16;
 
-	// 1999 set 44100 for s_khz 44 and then overwrote it with 11025 (an "if" where an "else if"
-	// belonged); 48 is new. Kingpin's reverb (CL_UpdateReverb) stays a 22 kHz-only effect, as in 1999.
-	if (s_khz->value == 48)
-		dma.speed = 48000;
-	else if (s_khz->value == 44)
-		dma.speed = 44100;
-	else if (s_khz->value == 22)
-		dma.speed = 22050;
-	else
-		dma.speed = 11025;
+	dma.speed = S_DeviceSpeed ();
 
 	memset (&format, 0, sizeof(format));
 	format.wFormatTag = WAVE_FORMAT_PCM;
