@@ -97,14 +97,6 @@ Con_ToggleConsole_f
 */
 void Con_ToggleConsole_f (void)
 {
-	if (developer->value == 0)
-	{	// the console is only available in a running game (or a non-deathmatch server) unless developer is set
-		if (cls.state != ca_active)
-			return;
-		if (Com_ServerState () && deathmatch->value == 0)
-			return;
-	}
-
 	SCR_EndLoadingPlaque ();	// get rid of loading plaque
 
 	if (cl.attractloop)
@@ -113,9 +105,9 @@ void Con_ToggleConsole_f (void)
 		return;
 	}
 
-	if (cls.state == ca_disconnected)
-	{	// start the demo loop again
-		Cbuf_AddText ("d1\n");
+	if (cls.state == ca_disconnected && cls.key_dest != key_menu)
+	{
+		M_Menu_Main_f ();
 		return;
 	}
 
@@ -349,6 +341,7 @@ void Con_Init (void)
 	con_brightness = Cvar_Get ("con_brightness", "1", CVAR_ARCHIVE);
 	con_alpha = Cvar_Get ("con_alpha", "1", CVAR_ARCHIVE);
 	con_maxwidth = Cvar_Get ("con_maxwidth", "0", CVAR_ARCHIVE);
+	Cvar_Get ("con_start", "0", CVAR_ARCHIVE);
 	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
 	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
 	if (gl_driver->string[0] == '3')

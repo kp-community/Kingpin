@@ -1623,10 +1623,12 @@ void Qcommon_Init (int argc, char **argv)
 	// add + commands from command line
 	if (!Cbuf_AddLateCommands ())
 	{	// if the user didn't give any commands, run default action
-		if (!dedicated->value)
-			Cbuf_AddText ("d1\n");
-		else
+		if (dedicated->value)
 			Cbuf_AddText ("dedicated_start\n");
+		else if (Cvar_VariableValue ("con_start"))
+			SCR_EndLoadingPlaque ();
+		else
+			Cbuf_AddText ("d1\n");
 		Cbuf_Execute ();
 	}
 	else
