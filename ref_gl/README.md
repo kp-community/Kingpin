@@ -20,8 +20,10 @@ Prerequisites (Windows):
 
 - Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; `tools\vc14env.cmd` expects
   14.44.35207 by default). The build uses the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows.
-  The CMake and Ninja that come with the Build Tools do the build; nothing else is needed.
+  The CMake and Ninja that come with the Build Tools do the build.
 - Windows SDK 10.0.26100.
+- SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
+  releases), unpacked into `..\deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
 
