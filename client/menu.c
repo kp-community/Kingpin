@@ -899,7 +899,6 @@ value that has no entry (a value from the console shows as the nearest entry).
 Not built yet (a later batch): reverb, buffer / delay, raw mouse input, auto-redownload, the crosshair colour "custom".
 =======================================================================
 */
-extern cvar_t *in_joystick;
 
 static menuframework_s	s_options_menu;
 static menuaction_s		s_options_customize_options_action;
