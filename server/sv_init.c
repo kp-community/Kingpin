@@ -113,7 +113,7 @@ static void SV_DownloadIndex (const char *name)
 		Com_Printf ("WARNING: no room to offer %s for download\n", name);
 		return;
 	}
-	strncpy (sv.dlnames[sv.num_dlnames], name, MAX_QPATH - 1);
+	strcpy (sv.dlnames[sv.num_dlnames], name);
 	sv.num_dlnames++;
 }
 
