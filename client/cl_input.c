@@ -389,9 +389,8 @@ void CL_ClampPitch (void)
 	{
 		float	sum = cl.viewangles[PITCH] + pitch;
 
-		// the view pitch is not kept within a turn: after the server sets a new delta_angles (respawn, teleport) the sum can be
-		// a whole turn away from the angle it means (-360 is level), which the clamps below took for straight up or down.
-		// Brought within -180..180 first
+		// within -180..180: after the server sets a new delta_angles (respawn, teleport) the sum can be whole turns away
+		// from the angle it means
 		if (sum > 180)
 			cl.viewangles[PITCH] -= 360 * ceil ((sum - 180) / 360);
 		else if (sum < -180)
@@ -780,8 +779,7 @@ void CL_SendCmd (void)
 
 		if (CL_DownloadActive ())
 			return;
-		// a new reliable message from the server is acknowledged at once: kpded2 sends the next configstrings / baselines only
-		// after the last are acknowledged (it used to stuff a command to make a client answer; it does not for newer clients)
+		// a new reliable message is acknowledged at once: kpded2 sends the next configstrings / baselines only after that
 		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000
 			|| cls.netchan.incoming_reliable_sequence != acked_reliable)
 		{

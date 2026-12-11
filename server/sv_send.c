@@ -71,7 +71,7 @@ void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...)
 	va_list		argptr;
 	char		string[1024];
 	
-	if ((level & 3) < cl->messagelevel)	// the level is the low two bits (kpded2: game DLLs may set colour bits above)
+	if ((level & PRINT_LEVEL_MASK) < cl->messagelevel)
 		return;
 	
 	va_start (argptr,fmt);
@@ -116,7 +116,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 
 	for (i=0, cl = svs.clients ; i<maxclients->value; i++, cl++)
 	{
-		if ((level & 3) < cl->messagelevel)	// the level is the low two bits (kpded2: game DLLs may set colour bits above)
+		if ((level & PRINT_LEVEL_MASK) < cl->messagelevel)
 			continue;
 		if (cl->state != cs_spawned)
 			continue;

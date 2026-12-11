@@ -150,9 +150,7 @@ typedef struct client_s
 
 	netchan_t		netchan;
 
-	// kpded2's connect words (SVC_DirectConnect): "snp" = this client's prediction rounds positions to the nearest eighth once told
-	qboolean		snapfix;
-	qboolean		snapfix_told;		// "\x7Fp snp" sent in this connection (SV_New_f)
+	qboolean		snapfix;			// connect word "snp" (kpded2): positions are rounded to the nearest eighth, as this client predicts
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -217,8 +215,7 @@ the interface of the original game DLL and does not list them, so the server rea
 
 typedef struct
 {
-	player_state_t	ps;
-	int				ping;
+	struct gclient_s	base;
 	int				pov;				// GMF_CLIENTPOV: client index, -1 none
 	int				team;				// GMF_CLIENTTEAM
 	qboolean		noents;				// GMF_CLIENTNOENTS
@@ -251,7 +248,6 @@ extern	cvar_t		*g_features;			// set by the game DLL: what it uses
 extern	cvar_t		*g_idle;				// set to 1 by the game DLL: suspend the game while the server is empty
 extern	cvar_t		*sv_snap_nearest;		// 1: positions of clients that sent "snp" are rounded to the nearest eighth
 extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser replies
-extern	qboolean	sv_pmove_snap;			// sv_game.c: the next Pmove rounds to the nearest eighth (SV_ClientThink)
 
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;

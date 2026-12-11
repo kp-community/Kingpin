@@ -424,23 +424,6 @@ void SV_ShutdownGameProgs (void)
 
 /*
 ===============
-SV_GamePmove
-
-The game's Pmove. A client that sent the connect word "snp" and was told so (SV_New_f) has its position rounded to the nearest
-eighth, as its own prediction does (kpded2); every other Pmove truncates.
-===============
-*/
-qboolean	sv_pmove_snap;		// SV_ClientThink, around the game's ClientThink
-
-static void SV_GamePmove (pmove_t *pm)
-{
-	pm_snap_nearest = sv_pmove_snap;
-	Pmove (pm);
-	pm_snap_nearest = false;
-}
-
-/*
-===============
 SV_InitGameProgs
 
 Init the game subsystem for a new map
@@ -481,7 +464,7 @@ void SV_InitGameProgs (void)
 	import.setmodel = PF_setmodel;
 	import.inPVS = PF_inPVS;
 	import.inPHS = PF_inPHS;
-	import.Pmove = SV_GamePmove;
+	import.Pmove = Pmove;
 
 	import.modelindex = SV_ModelIndex;
 	import.soundindex = SV_SoundIndex;

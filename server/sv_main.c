@@ -115,14 +115,11 @@ CONNECTIONLESS COMMANDS
 
 /*
 ===============
-SV_StatusString
+SV_BrowserInfo
 
-Builds the string that is sent as heartbeats and status replies
-===============
-*/
-/*
 the server info for browsers (status replies, GameSpy rules): the serverinfo cvars, and with sv_uptime 1 the key "uptime" as kpded2
 writes it ("3d 4h 12m", "4h 12m", "12m", "45s")
+===============
 */
 static char *SV_BrowserInfo (void)
 {
@@ -150,6 +147,13 @@ static char *SV_BrowserInfo (void)
 	return info;
 }
 
+/*
+===============
+SV_StatusString
+
+Builds the string that is sent as heartbeats and status replies
+===============
+*/
 char	*SV_StatusString (void)
 {
 	char	player[1024];
@@ -427,8 +431,7 @@ gotnewcl:
 	newcl->edict = ent;
 	newcl->challenge = challenge; // save challenge for checksumming
 
-	// kpded2's connect words after the userinfo (the 1999 client sends none): "snp" = rounds positions to the nearest eighth
-	// Rounding moves players by up to an eighth of a unit against Kingpin 1.21, so the server does it only with sv_snap_nearest 1
+	// kpded2's connect words after the userinfo
 	for (i = 5; i < Cmd_Argc (); i++)
 		if (!strcmp (Cmd_Argv (i), "snp") && sv_snap_nearest->value)
 			newcl->snapfix = true;
@@ -819,12 +822,6 @@ void SV_RunGameFrame (void)
 
 /*
 ==================
-SV_Frame
-
-==================
-*/
-/*
-==================
 SV_IdleFrame
 
 kpded2's g_idle: a game DLL sets it to 1 on an empty server to have the game suspended (no game frames, no CPU) until a client
@@ -874,6 +871,12 @@ static qboolean SV_IdleFrame (void)
 	return false;
 }
 
+/*
+==================
+SV_Frame
+
+==================
+*/
 void SV_Frame (int msec)
 {
 	time_before_game = time_after_game = 0;

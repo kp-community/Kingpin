@@ -60,7 +60,7 @@ float	pm_friction = 6;
 float	pm_waterfriction = 1;
 float	pm_waterspeed = 400;
 
-qboolean	pm_snap_nearest;	// PM_SnapPosition rounds to the nearest eighth (kpded2's "snp"); set only around one Pmove call
+qboolean	pm_snap_nearest;	// PM_SnapPosition rounds to the nearest eighth (kpded2's "snp"); set only around the calls that ask for it
 
 /* Kingpin additions (used by PM_AirMove) */
 float	pm_hovercar_accel = 3;				/* hovercar acceleration */
@@ -1430,7 +1430,7 @@ void PM_SnapPosition (void)
 		}
 		if (pml.origin[i] >= 0)
 			sign[i] = 1;
-		else
+		else 
 			sign[i] = -1;
 		pm->s.origin[i] = (int)(pml.origin[i]*8);
 		if (pm->s.origin[i]*0.125 == pml.origin[i])

@@ -990,11 +990,7 @@ void CL_ResetServerRate (void)
 	cls.update_fps = 10;
 	cls.snapfix = false;
 	cl_upd_asked = 0;
-	if (cls.frame_msec != 100)
-	{
-		cls.frame_msec = 100;
-		cls.rate_serial++;
-	}
+	cls.frame_msec = 100;
 }
 
 void CL_SetUpdateRate (int fps)
@@ -1009,11 +1005,7 @@ void CL_SetUpdateRate (int fps)
 	if (fps != cls.update_fps)
 		Com_Printf ("kpded2: %i updates a second\n", fps);
 	cls.update_fps = fps;
-	if (msec != cls.frame_msec)
-	{
-		cls.frame_msec = msec;
-		cls.rate_serial++;
-	}
+	cls.frame_msec = msec;
 }
 
 void CL_RequestUpdateRate (void)
@@ -2027,7 +2019,7 @@ static void CL_ParseMessages (void)
 			break;
 
 		case svc_print:
-			i = MSG_ReadByte (&net_message) & 3;	// the level is the low two bits; kpded2 lets game DLLs use the rest for colour
+			i = MSG_ReadByte (&net_message) & PRINT_LEVEL_MASK;
 			if (i == PRINT_CHAT)
 				S_StartLocalSound ("misc/talk.wav");
 			// what the server says to the player is the game area (always on the console); chat is a

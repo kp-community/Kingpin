@@ -265,14 +265,12 @@ typedef struct
 	int			sv_fps;				// the server's frames a second ("\x7Fp fps"); 0 = not announced (a 10 Hz server)
 	int			update_fps;			// snapshots a second sent to this client ("\x7Fp upd"); 10 until told
 	int			frame_msec;			// milliseconds between two snapshots (XDL_UpdateMsec); 100 until told
-	int			rate_serial;		// counts changes of frame_msec: CL_ParseFrame sets the clock afresh on a change
 	qboolean	snapfix;			// "\x7Fp snp": prediction rounds the position to the nearest eighth, as the server does
 } client_static_t;
 
 extern client_static_t	cls;
 
-// 1 / cls.frame_msec, as the 0.01 of a 10 Hz server exactly (the 10 Hz paths stay bit for bit what they were)
-#define CL_FRAME_SCALE	(cls.frame_msec == 100 ? 0.01 : 1.0 / cls.frame_msec)
+#define CL_FRAME_SCALE	(1.0 / cls.frame_msec)
 
 //=============================================================================
 

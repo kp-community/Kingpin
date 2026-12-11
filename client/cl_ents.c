@@ -35,7 +35,7 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 // (CL_AddEntities); otherwise it is cl.lerpfrac
 #define CL_CLOCK_EXTRAP	20.0f
 float	cl_lerp_move;
-static int	cl_rate_serial;		// cls.rate_serial at the last frame parsed (CL_ParseFrame)
+static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
 int		bfg_lightramp[6] = {300, 400, 600, 300, 150, 75};
@@ -862,10 +862,9 @@ void CL_ParseFrame (void)
 	}
 
 	// clamp time 
-	if (cl_rate_serial != cls.rate_serial)
-	{	// the update rate changed (kpded2's "\x7Fp upd"): frame numbers count on another scale from here, so the clock is set
-		// afresh instead of measured against the old one
-		cl_rate_serial = cls.rate_serial;
+	if (cl_parsed_msec != cls.frame_msec)
+	{	// the update rate changed (kpded2's "\x7Fp upd"): frame numbers count on another scale from here
+		cl_parsed_msec = cls.frame_msec;
 		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl_time_frac = 0;
 		cl_clock_err = 0;
@@ -2208,8 +2207,7 @@ void CL_AddPacketEntities (frame_t *frame)
 				// RAFAEL: the money bag some players carry on their back
 				if (s1->renderfx2 & RF2_MONEYBAG)
 				{
-					// the colour shell below is drawn from ent as the player's parts left it: the bag's model is put back
-					// afterwards, or the shell drew the bag with the player's frame number ("no such frame")
+					// the colour shell below is drawn from ent as the player's parts left it
 					struct model_s	*keep_model = ent.model;
 					int				keep_anim = ent.anim;
 					int				keep_oldframe = ent.oldframe;
@@ -2701,7 +2699,7 @@ void CL_AddEntities (void)
 		// (cl_lerp_move) instead of standing still; the blend between animation frames and whatever else must stay
 		// between the two snapshots keeps cl.lerpfrac. The frame trace says where the clock would have been clamped
 		int		fm = cls.frame_msec;
-		float	extrap = fm == 100 ? CL_CLOCK_EXTRAP : CL_CLOCK_EXTRAP * fm / 100.0f;	// the same share of a longer or shorter interval
+		float	extrap = CL_CLOCK_EXTRAP * fm / 100.0f;		// the same share of a longer or shorter interval
 		float	ms = (cl.time - (cl.frame.servertime - fm)) + cl_time_frac;
 
 		if (ms > fm)

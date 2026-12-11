@@ -98,7 +98,7 @@ static void SV_DownloadIndex (const char *name)
 	if (sv.state != ss_loading || !allow_download->value || !name[0])
 		return;
 	ext = strrchr (name, '.');
-	if (strstr (name, "..") || !strchr (name, '/') || (ext && (!Q_stricmp ((char *)ext, ".dll") || !Q_stricmp ((char *)ext, ".exe"))))
+	if (strstr (name, "..") || !strchr (name, '/') || (ext && (!Q_stricmp ((char *)ext, ".dll") || !Q_stricmp ((char *)ext, ".so") || !Q_stricmp ((char *)ext, ".exe"))))
 	{
 		Com_Printf ("WARNING: %s will not be offered for download\n", name);
 		return;

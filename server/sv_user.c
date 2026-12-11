@@ -99,13 +99,11 @@ void SV_New_f (void)
 	// send full levelname
 	MSG_WriteString (&sv_client->netchan.message, sv.configstrings[CS_NAME]);
 
-	// a client that sent the connect word "snp" (kpded2) is told once that its position is rounded to the nearest eighth from now
-	// on (SV_GamePmove); no other client ever gets a "\x7Fp" line
-	if (sv_client->snapfix && !sv_client->snapfix_told)
+	// a client that sent the connect word "snp" (kpded2) is told that its position is rounded to the nearest eighth
+	if (sv_client->snapfix)
 	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
 		MSG_WriteString (&sv_client->netchan.message, "\x7fp snp\n");
-		sv_client->snapfix_told = true;
 	}
 
 	//
@@ -165,7 +163,7 @@ void SV_Configstrings_f (void)
 
 	// write a packet full of data
 
-	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2
+	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2 
 		&& start < MAX_CONFIGSTRINGS)
 	{
 		if (sv.num_dlnames && start >= CS_IMAGES && start < CS_IMAGES + MAX_IMAGES)
@@ -299,7 +297,7 @@ void SV_Begin_f (void)
 			}
 			start++;
 		}
-		// another round trip also after the last batch, so that ClientBegin writes to an empty message as before
+		// another round trip also after the last batch, so that ClientBegin writes to an empty message
 		if (start < MAX_IMAGES || sv_client->netchan.message.cursize != size0)
 		{
 			MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
@@ -741,9 +739,9 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 		return;
 	}
 
-	sv_pmove_snap = cl->snapfix && cl->snapfix_told;	// SV_GamePmove
+	pm_snap_nearest = cl->snapfix;
 	ge->ClientThink (cl->edict, cmd);
-	sv_pmove_snap = false;
+	pm_snap_nearest = false;
 }
 
 

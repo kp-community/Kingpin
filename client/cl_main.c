@@ -2255,7 +2255,6 @@ void CL_InitLocal (void)
 	cl_updaterate = Cvar_Get ("cl_updaterate", "0", CVAR_ARCHIVE);	// kpded2: snapshots a second to ask a server above 10 for; 0 = its rate
 	cl_updaterate->modified = false;
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
-	cls.frame_msec = 100;	// the 10 Hz interval from the start (no clock reset for it in CL_ParseFrame)
 	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", CVAR_ARCHIVE);		// community patch names: 0 = one command per frame, as the original game
@@ -2326,10 +2325,8 @@ void CL_InitLocal (void)
 	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
 	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it: below 90 the Crash Squad mod's weapons spray badly
-	{	// the client's version for servers: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122; the 1999 client sent 121).
-		// Servers and game DLLs read it as a number and test for at least a version (the original game 114 and 120, kpded2 120 and
-		// "above 121" for a client that needs none of its workarounds, our server's entity encoding 114)
+	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
+	{	// the client's version for servers and game DLLs: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122)
 		const char	*dot = strchr (KP_RELEASE, '.');
 
 		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
@@ -3006,8 +3003,8 @@ static void CL_ClockSync (void)
 		lag_cur.clock_err = cl_clock_err;
 	}
 	// the thresholds are shares of the snapshot interval (kpded2's update rate above 10 makes it shorter); 50 and 200 ms at 10 Hz
-	soft = cls.frame_msec == 100 ? CL_CLOCK_SOFT : CL_CLOCK_SOFT * cls.frame_msec / 100.0f;
-	hard = cls.frame_msec == 100 ? CL_CLOCK_HARD : CL_CLOCK_HARD * cls.frame_msec / 100.0f;
+	soft = CL_CLOCK_SOFT * cls.frame_msec / 100.0f;
+	hard = CL_CLOCK_HARD * cls.frame_msec / 100.0f;
 	side = cl_clock_err > soft ? 1 : cl_clock_err < -soft ? -1 : 0;
 	if (cl_clock_err > hard || cl_clock_err < -hard || (side && side == far_side))
 	{
