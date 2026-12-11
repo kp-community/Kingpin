@@ -1824,6 +1824,8 @@ void R_Shutdown (void)
 	*/
 	QGL_Shutdown();
 
+	gl_config.vendor_string = gl_config.renderer_string = gl_config.version_string = gl_config.extensions_string = NULL;
+
 	CR_Stop ();
 }
 
