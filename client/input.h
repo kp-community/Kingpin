@@ -23,9 +23,6 @@ void IN_Init (void);
 
 void IN_Shutdown (void);
 
-void IN_Commands (void);
-// oportunity for devices to stick commands on the script buffer
-
 void IN_Frame (void);
 
 void IN_Move (usercmd_t *cmd);
@@ -33,3 +30,22 @@ void IN_Move (usercmd_t *cmd);
 
 void IN_Activate (qboolean active);
 void IN_DeactivateMouse (void);
+
+/*
+====================================================================
+
+  SYSTEM SPECIFIC FUNCTIONS
+
+====================================================================
+*/
+
+// the joystick: its cvars and the device, once at start
+void IN_StartupJoystick (void);
+
+void IN_Commands (void);
+// oportunity for devices to stick commands on the script buffer
+
+void IN_JoyMove (usercmd_t *cmd);
+
+extern	qboolean	mlooking;
+extern	cvar_t		*in_joystick;
