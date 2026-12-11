@@ -20,10 +20,12 @@ or (at your option) any later version. See LICENSE.
 /*
  * SFX sprites come from blocks of SFX_POOL_BLOCK instead of one malloc each, through a LIFO free list,
  * so a type's list (newest first) sits in a few contiguous blocks and the per-frame walk stays in cache.
- * Blocks are never returned (bounded by the peak sprite count).
+ * Blocks are kept until SPR_Shutdown (bounded by the peak sprite count); the first sprite of each block links the
+ * blocks and is never handed out.
  */
 #define SFX_POOL_BLOCK	4096
 static spr_t	*sfx_free_list;
+static spr_t	*sfx_blocks;
 
 static spr_t *SFX_Alloc (void)
 {
@@ -36,7 +38,9 @@ static spr_t *SFX_Alloc (void)
 
 		if (!block)
 			return NULL;
-		for (i = SFX_POOL_BLOCK - 1; i >= 0; i--)
+		block[0].next = sfx_blocks;
+		sfx_blocks = block;
+		for (i = SFX_POOL_BLOCK - 1; i >= 1; i--)
 		{
 			block[i].next = sfx_free_list;
 			sfx_free_list = &block[i];
@@ -163,6 +167,22 @@ void SPR_Init (void)
 			spr_images[type] = r_notexture;
 
 	FX_ResolveEffects ();
+}
+
+// R_Shutdown: every sprite and the pool's blocks go (the renderer is unloaded on every vid_restart)
+void SPR_Shutdown (void)
+{
+	spr_t	*next;
+	int		type;
+
+	for (type = 0; type < MAX_SPR_TYPES; type++)
+		spr_lists[type] = NULL;
+	for ( ; sfx_blocks; sfx_blocks = next)
+	{
+		next = sfx_blocks->next;
+		free (sfx_blocks);
+	}
+	sfx_free_list = NULL;
 }
 
 /*

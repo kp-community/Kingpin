@@ -379,6 +379,14 @@ static const float *RM_ShellNormalsU6 (const rmodel_t *rm, int frame)
 	return rm_shellnormals;
 }
 
+// R_Shutdown: the scratch memory of the model draws
+void RM_DrawShutdown (void)
+{
+	free (rm_shellnormals);
+	rm_shellnormals = NULL;
+	rm_shellcap = 0;
+}
+
 // the skin of a sub-object of an entity with has_parts: skinnum_parts[object] for 0..7, the bytes
 // that follow it in the entity for 8 and up (what retail reads), above 63 or outside the entity: skins[0]
 // the model-space direction of the light a shadedots row was made for: (cos a, sin a, 1) / sqrt 2 with a = -row * 22.5 degrees
