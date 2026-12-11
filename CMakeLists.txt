@@ -30,7 +30,8 @@ kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
 		win32/cd_win.c win32/conproc.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
-		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
+		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c win32/win_focus.c
+		client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES unix/cd_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)

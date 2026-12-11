@@ -910,7 +910,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 void	Sys_CopyProtect (void);
-void	WIN_EnableAltTab (void);	// win32/vid_dll.c; Com_Error calls it unless win_allowalttab is set
+void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
 
 /*
 ==============================================================
