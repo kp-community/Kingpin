@@ -94,9 +94,8 @@ static void GLimp_Shutdown_sdl( void )
 ** GLW_CreateWindowGL
 **
 ** A hidden window and a current context for one pixel format: colour 24, no alpha, no stencil, double buffered, as
-** glw_imp.c asks. On Windows depth 32 without multisampling (glw_imp.c's ordinary format; where no accelerated
-** format has it, SDL falls back to ChoosePixelFormat with the same request), 24 with it (glw_imp.c's multisample
-** request). Elsewhere always 24: GLX and EGL formats have no 32-bit depth buffer (the sizes asked for are minimums).
+** glw_imp.c asks, and depth 24: no driver offers a 32-bit depth window format, and where nothing matches the request
+** SDL 3.4 on Windows falls back to pixel format 1, which is not double buffered.
 */
 static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags, int samples, int stereo )
 {
@@ -105,11 +104,7 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 	SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 8 );
 	SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 8 );
 	SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 0 );
-#ifdef _WIN32
-	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, samples ? 24 : 32 );
-#else
 	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
-#endif
 	SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, 0 );
 	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
 	SDL_GL_SetAttribute( SDL_GL_STEREO, stereo );
@@ -138,6 +133,7 @@ static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 	cvar_t		*stereo;
 	const char	*renderer;
 	int			want_samples = 0, samples, want_stereo, got_stereo = 0, colour[3] = { 0, 0, 0 }, depth = 0, stencil = 0;
+	int			doublebuffer = 0, accelerated = 0;
 	qboolean	made = false;
 
 	stereo = ri.Cvar_Get( "cl_stereo", "0", 0 );
@@ -199,9 +195,14 @@ static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 	SDL_GL_GetAttribute( SDL_GL_BLUE_SIZE, &colour[2] );
 	SDL_GL_GetAttribute( SDL_GL_DEPTH_SIZE, &depth );
 	SDL_GL_GetAttribute( SDL_GL_STENCIL_SIZE, &stencil );
+	SDL_GL_GetAttribute( SDL_GL_DOUBLEBUFFER, &doublebuffer );
+	SDL_GL_GetAttribute( SDL_GL_ACCELERATED_VISUAL, &accelerated );
 	R_Printf( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit)\n", colour[0] + colour[1] + colour[2], depth );
-	RLOG( LA_VIDEO, LL_DEBUG, "video.pixelformat", "colour=%d depth=%d stencil=%d samples=%d stereo=%d",
-		colour[0] + colour[1] + colour[2], depth, stencil, samples, got_stereo != 0 );
+	RLOG( LA_VIDEO, doublebuffer ? LL_INFO : LL_WARN, "video.pixelformat",
+		"colour=%d depth=%d stencil=%d samples=%d stereo=%d doublebuffer=%d accelerated=%d",
+		colour[0] + colour[1] + colour[2], depth, stencil, samples, got_stereo != 0, doublebuffer, accelerated );
+	if ( !doublebuffer )
+		RLOGF( LA_VIDEO, LL_WARN, "WARNING: the window's pixel format is not double buffered: the picture may not be shown\n" );
 	return true;
 }
 
