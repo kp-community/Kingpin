@@ -339,6 +339,50 @@ void Sys_StopCompatThreads (const char *when)
 
 /*
 ================
+Sys_FixRawInput
+
+Another fix of that compatibility entry makes RegisterRawInputDevices fail, and SDL3 has no relative mouse mode without it.
+The system call underneath works, so SDL3.dll's import of the function is pointed at it.
+================
+*/
+static void Sys_FixRawInput (void)
+{
+	byte						*sdl = (byte *)GetModuleHandleA ("SDL3.dll");
+	HMODULE						win32u = GetModuleHandleA ("win32u.dll");
+	FARPROC						direct = win32u ? GetProcAddress (win32u, "NtUserRegisterRawInputDevices") : NULL;
+	IMAGE_NT_HEADERS			*nt;
+	IMAGE_IMPORT_DESCRIPTOR		*import;
+	IMAGE_THUNK_DATA			*name, *func;
+	DWORD						protect;
+	int							fixed = 0;
+
+	if (!GetModuleHandleA ("AcGenral.dll") || !sdl || !direct)
+		return;
+
+	nt = (IMAGE_NT_HEADERS *)(sdl + ((IMAGE_DOS_HEADER *)sdl)->e_lfanew);
+	import = (IMAGE_IMPORT_DESCRIPTOR *)(sdl + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+	for ( ; import->Name ; import++)
+	{
+		name = (IMAGE_THUNK_DATA *)(sdl + import->OriginalFirstThunk);
+		func = (IMAGE_THUNK_DATA *)(sdl + import->FirstThunk);
+		for ( ; name->u1.AddressOfData ; name++, func++)
+		{
+			if (IMAGE_SNAP_BY_ORDINAL (name->u1.Ordinal)
+				|| strcmp ((char *)((IMAGE_IMPORT_BY_NAME *)(sdl + name->u1.AddressOfData))->Name, "RegisterRawInputDevices"))
+				continue;
+			if (!VirtualProtect (&func->u1.Function, sizeof(func->u1.Function), PAGE_READWRITE, &protect))
+				continue;
+			func->u1.Function = (ULONG_PTR)direct;
+			VirtualProtect (&func->u1.Function, sizeof(func->u1.Function), protect, &protect);
+			fixed++;
+		}
+	}
+
+	KPLog_Header ("compat.rawinput", "fixed=%d", fixed);
+}
+
+/*
+================
 Sys_Init
 ================
 */
@@ -347,6 +391,7 @@ void Sys_Init (void)
 	OSVERSIONINFOW	vinfo;
 
 	Sys_StopCompatThreads ("startup");
+	Sys_FixRawInput ();
 
 #if 0
 	// allocate a named semaphore on the client so the
