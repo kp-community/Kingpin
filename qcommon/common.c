@@ -20,7 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // common.c -- misc functions used in client and server
 #include "qcommon.h"
 #include "kptimescale.h"
-#include "kp_build.h"	// build\gen (engine.mak): the commit this build comes from
+#include "kp_build.h"	// build\gen: the commit this build comes from
 #include <setjmp.h>
 
 /* data defined in this file */
@@ -1349,6 +1349,11 @@ just cleared malloc with counters now...
 
 #define	Z_MAGIC		0x1d1d
 
+/* spare bytes after each block: the original game DLL's spawn command writes a
+   few bytes past the block it allocates (e.g. 'spawn cast_punk' copies 10 bytes
+   into 5); the slack keeps that inside our allocation */
+#define	Z_SLACK		32
+
 
 typedef struct zhead_s
 {
@@ -1420,7 +1425,7 @@ void *Z_TagMalloc (int size, int tag)
 {
 	zhead_t	*z;
 	
-	size = size + sizeof(zhead_t);
+	size = size + sizeof(zhead_t) + Z_SLACK;
 	z = malloc(size);
 	if (!z)
 		Com_Error (ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes",size);

@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 
 // ref_version.h -- the renderer's version: the one place to change it (the version resource, the start-up console
-// line, GetRefVersion and tools/package.py all read it)
+// line and GetRefVersion read it)
 
 #ifndef REF_VERSION_H
 #define REF_VERSION_H
