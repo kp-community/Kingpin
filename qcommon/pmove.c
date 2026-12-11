@@ -60,6 +60,8 @@ float	pm_friction = 6;
 float	pm_waterfriction = 1;
 float	pm_waterspeed = 400;
 
+qboolean	pm_snap_nearest;	// PM_SnapPosition rounds to the nearest eighth (kpded2's "snp"); set only around the calls that ask for it
+
 /* Kingpin additions (used by PM_AirMove) */
 float	pm_hovercar_accel = 3;				/* hovercar acceleration */
 vec3_t	pm_vehicle_mins = {-4, -4, 0};		/* hull mins of the vehicle ground probes */
@@ -1414,6 +1416,18 @@ void PM_SnapPosition (void)
 
 	for (i=0 ; i<3 ; i++)
 	{
+		if (pm_snap_nearest)
+		{
+			// kpded2's "snp": round to the nearest eighth; the jitter goes towards the exact position
+			pm->s.origin[i] = (int)(pml.origin[i] * 8 + (pml.origin[i] < 0 ? -0.5f : 0.5f));
+			if (pm->s.origin[i] * 0.125f == pml.origin[i])
+				sign[i] = 0;
+			else if (pm->s.origin[i] * 0.125f < pml.origin[i])
+				sign[i] = 1;
+			else
+				sign[i] = -1;
+			continue;
+		}
 		if (pml.origin[i] >= 0)
 			sign[i] = 1;
 		else 

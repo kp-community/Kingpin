@@ -57,6 +57,13 @@ cvar_t	*public_server;			// should heartbeats be sent
 
 cvar_t	*sv_reconnect_limit;	// minimum seconds between connect messages
 
+cvar_t	*sv_features;			// kpded2's game-feature extensions (server.h)
+cvar_t	*g_features;
+cvar_t	*g_idle;
+cvar_t	*sv_uptime;
+cvar_t	*sv_snap_nearest;
+static time_t	sv_start_time;	// SV_Init, for sv_uptime
+
 void Master_Shutdown (void);
 
 
@@ -77,10 +84,12 @@ void SV_DropClient (client_t *drop)
 	// add the disconnect
 	MSG_WriteByte (&drop->netchan.message, svc_disconnect);
 
-	if (drop->state == cs_spawned)
+	if (drop->state == cs_spawned
+		|| (drop->state == cs_connected && (svs.game_features & GMF_WANT_ALL_DISCONNECTS)))
 	{
 		// call the prog function for removing a client
-		// this will remove the body, among other things
+		// this will remove the body, among other things. A game that asked for all disconnects (kpded2's
+		// GMF_WANT_ALL_DISCONNECTS) also hears of clients that never entered the game or were between levels
 		ge->ClientDisconnect (drop->edict);
 	}
 
@@ -106,6 +115,40 @@ CONNECTIONLESS COMMANDS
 
 /*
 ===============
+SV_BrowserInfo
+
+the server info for browsers (status replies, GameSpy rules): the serverinfo cvars, and with sv_uptime 1 the key "uptime" as kpded2
+writes it ("3d 4h 12m", "4h 12m", "12m", "45s")
+===============
+*/
+static char *SV_BrowserInfo (void)
+{
+	static char	info[MAX_INFO_STRING];
+	int			secs, mins, hours, days;
+	char		up[64];
+
+	strncpy (info, Cvar_Serverinfo (), sizeof(info) - 1);
+	info[sizeof(info) - 1] = 0;
+	if (!sv_uptime || !sv_uptime->value)
+		return info;
+	secs = (int)(time (NULL) - sv_start_time);
+	mins = secs / 60;
+	hours = mins / 60;
+	days = hours / 24;
+	if (days)
+		Com_sprintf (up, sizeof(up), "%dd %dh %dm", days, hours % 24, mins % 60);
+	else if (hours)
+		Com_sprintf (up, sizeof(up), "%dh %dm", hours, mins % 60);
+	else if (mins)
+		Com_sprintf (up, sizeof(up), "%dm", mins);
+	else
+		Com_sprintf (up, sizeof(up), "%ds", secs);
+	Info_SetValueForKey (info, "uptime", up);
+	return info;
+}
+
+/*
+===============
 SV_StatusString
 
 Builds the string that is sent as heartbeats and status replies
@@ -120,7 +163,7 @@ char	*SV_StatusString (void)
 	int		statusLength;
 	int		playerLength;
 
-	strcpy (status, Cvar_Serverinfo());
+	strcpy (status, SV_BrowserInfo ());
 	strcat (status, "\n");
 	statusLength = strlen(status);
 
@@ -350,6 +393,11 @@ void SVC_DirectConnect (void)
 				return;
 			}
 			Com_Printf ("%s:reconnect\n", NET_AdrToString (adr));
+			if ((svs.game_features & GMF_WANT_ALL_DISCONNECTS) && (cl->state == cs_connected || cl->state == cs_spawned))
+			{	// kpded2: the game hears that the old connection ends, with ping -1 for "reconnecting"
+				cl->edict->client->ping = -1;
+				ge->ClientDisconnect (cl->edict);
+			}
 			newcl = cl;
 			goto gotnewcl;
 		}
@@ -383,10 +431,19 @@ gotnewcl:
 	newcl->edict = ent;
 	newcl->challenge = challenge; // save challenge for checksumming
 
+	// kpded2's connect words after the userinfo
+	for (i = 5; i < Cmd_Argc (); i++)
+		if (!strcmp (Cmd_Argv (i), "snp") && sv_snap_nearest->value)
+			newcl->snapfix = true;
+
 	// get the game a chance to reject this connection or modify the userinfo
 	if (!(ge->ClientConnect (ent, userinfo)))
 	{
-		Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nConnection refused.\n" );
+		// a game may say why in the userinfo key "rejmsg" (kpded2)
+		if (Info_ValueForKey (userinfo, "rejmsg")[0])
+			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\n%s\nConnection refused.\n", Info_ValueForKey (userinfo, "rejmsg"));
+		else
+			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nConnection refused.\n" );
 		Com_DPrintf ("Game rejected a connection.\n");
 		return;
 	}
@@ -406,6 +463,9 @@ gotnewcl:
 	newcl->datagram.allowoverflow = true;
 	newcl->lastmessage = svs.realtime;	// don't timeout
 	newcl->lastconnect = svs.realtime;
+
+	if (g_idle->value)
+		Cvar_ForceSet ("g_idle", "0");		// a client wakes a game that suspended itself (SV_IdleFrame)
 }
 
 int Rcon_Validate (void)
@@ -762,6 +822,57 @@ void SV_RunGameFrame (void)
 
 /*
 ==================
+SV_IdleFrame
+
+kpded2's g_idle: a game DLL sets it to 1 on an empty server to have the game suspended (no game frames, no CPU) until a client
+connects (SVC_DirectConnect clears it). The server keeps answering queries and sending heartbeats. Its clock runs on while the game's
+stands, so on waking the clock is put back to the game's time, and everything timed by it with it. Returns true while idle.
+==================
+*/
+static qboolean SV_IdleFrame (void)
+{
+	static qboolean	idle;
+	int				i, shift;
+
+	if (g_idle->value)
+	{
+		for (i = 0; i < maxclients->value; i++)
+			if (svs.clients[i].state == cs_connected || svs.clients[i].state == cs_spawned)
+				break;		// (a client that just left stays cs_zombie for a few seconds: the server is empty)
+		if (i < maxclients->value)
+			Cvar_ForceSet ("g_idle", "0");	// only an empty server is suspended
+	}
+	if (g_idle->value)
+	{
+		if (!idle)
+			Com_Printf ("Game suspended until a client connects (g_idle)\n");
+		idle = true;
+		SV_GameSpyFrame ();
+		Master_Heartbeat ();
+		if (dedicated->value)
+			NET_Sleep (100);
+		return true;
+	}
+	if (idle)
+	{
+		idle = false;
+		shift = svs.realtime - (int)sv.time;
+		if (shift > 0)
+		{
+			svs.realtime -= shift;
+			svs.last_heartbeat -= shift;
+			for (i = 0; i < maxclients->value; i++)
+			{
+				svs.clients[i].lastmessage -= shift;
+				svs.clients[i].lastconnect -= shift;
+			}
+		}
+	}
+	return false;
+}
+
+/*
+==================
 SV_Frame
 
 ==================
@@ -784,6 +895,9 @@ void SV_Frame (int msec)
 
 	// get packets from clients
 	SV_ReadPackets ();
+
+	if (SV_IdleFrame ())
+		return;
 
 	// move autonomous things around if enough time has passed
 	if (!sv_timedemo->value && svs.realtime < sv.time)
@@ -997,6 +1111,14 @@ void SV_Init (void)
 	net_origin_offset = Cvar_Get ("net_origin_offset", "1", 0);
 	voice_test = Cvar_Get ("voice_test", "1.0", 0);
 
+	// kpded2's game-feature extensions (server.h): what this server has, what the game DLL uses, the game's idle switch
+	sv_features = Cvar_Get ("sv_features", va ("%i", SV_FEATURES), CVAR_NOSET);
+	g_features = Cvar_Get ("g_features", "0", CVAR_NOSET);
+	g_idle = Cvar_Get ("g_idle", "0", CVAR_NOSET);
+	sv_uptime = Cvar_Get ("sv_uptime", "0", 0);
+	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
+	sv_start_time = time (NULL);
+
 	sv_noreload = Cvar_Get ("sv_noreload", "0", 0);
 
 	if (!dedicated->value)
@@ -1140,7 +1262,7 @@ void SV_GameSpyInfo (char *out)
 
 void SV_GameSpyRules (char *out)
 {
-	strcpy (out, Cvar_Serverinfo());
+	strcpy (out, SV_BrowserInfo ());
 }
 
 void SV_GameSpyPlayers (char *out)
@@ -1152,13 +1274,16 @@ void SV_GameSpyPlayers (char *out)
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		client_t	*cl;
-		char		player[160];
+		char		player[192];
 
 		cl = &svs.clients[i];
 		if (cl->state == cs_connected || cl->state == cs_spawned)
 		{
 			Com_sprintf (player, sizeof(player), "\\player_%d\\%s\\frags_%d\\%d\\ping_%d\\%d\\deaths_%d\\%d",
 				count, cl->name, count, cl->edict->client->ps.stats[STAT_FRAGS], count, cl->ping, count, cl->edict->client->ps.stats[22]);
+			if (svs.game_features & GMF_CLIENTTEAM)		// kpded2: the game keeps the player's team in gclient_s (server.h)
+				Com_sprintf (player + strlen (player), sizeof(player) - (int)strlen (player), "\\team_%d\\%d",
+					count, SV_GCLIENT_EXT (cl->edict)->team);
 			strcat (out, player);
 			count++;
 		}

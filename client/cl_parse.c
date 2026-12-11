@@ -142,6 +142,7 @@ void CL_DownloadNewConnection (void)
 	dl_lastok = 0;
 	dl_cpacket_seen = false;
 	XDL_Free (&dl_xdl);
+	CL_ResetServerRate ();
 }
 
 void CL_DownloadProgressKB (int *have, int *total)
@@ -975,11 +976,73 @@ void CL_ParseXDownload (void)
 
 /*
 =====================
+kpded2's update rate (cl_xdl.h): a server running above 10 frames a second says so with "\x7Fp fps N" (only to a client that sent the
+connect word "fps"), sends 10 snapshots a second until the client asks for more with "\x7Fp upd N", and names the rate it settled on
+with "\x7Fp upd N" (also when it lowers it: rate below 15000, or deltas that keep failing). cl_updaterate 0 asks for the server's rate.
+=====================
+*/
+cvar_t		*cl_updaterate;
+static int	cl_upd_asked;		// the rate last asked for in this connection (0 none)
+
+void CL_ResetServerRate (void)
+{
+	cls.sv_fps = 0;
+	cls.update_fps = 10;
+	cls.snapfix = false;
+	cl_upd_asked = 0;
+	cls.frame_msec = 100;
+}
+
+void CL_SetUpdateRate (int fps)
+{
+	int		msec = XDL_UpdateMsec (cls.sv_fps, fps);
+
+	if (!msec)
+	{
+		Com_DPrintf ("kpded2: update rate %i not used\n", fps);
+		return;
+	}
+	if (fps != cls.update_fps)
+		Com_Printf ("kpded2: %i updates a second\n", fps);
+	cls.update_fps = fps;
+	cls.frame_msec = msec;
+}
+
+void CL_RequestUpdateRate (void)
+{
+	int		want;
+
+	if (!cls.sv_fps || cl.attractloop || (cls.state != ca_connected && cls.state != ca_active))
+		return;		// only a server that announced its rate is asked (the 1999 server gives unknown commands to the game)
+	want = cl_updaterate ? (int)cl_updaterate->value : 0;
+	if (want <= 0 || want > cls.sv_fps)
+		want = cls.sv_fps;
+	if (want < XDL_FPS_MIN)
+		want = XDL_FPS_MIN;
+	if (want == cl_upd_asked)
+		return;
+	cl_upd_asked = want;
+	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
+	MSG_WriteString (&cls.netchan.message, va ("\x7fp upd %i", want));
+}
+
+// once a frame: cl_updaterate changed while connected
+void CL_CheckUpdateRate (void)
+{
+	if (cl_updaterate && cl_updaterate->modified)
+	{
+		cl_updaterate->modified = false;
+		CL_RequestUpdateRate ();
+	}
+}
+
+/*
+=====================
 CL_ParsePatchCmd
 
-fast-downloads: "\x7Fp ..." text a kpded2 server stuffs to a client that announced "cmp=1" (cl_xdl.h). Never put in the command buffer: an
-unknown command would go back to the server. From the community patch's client (svc_stufftext, CL_ParseServerMessage);
-only the download ones are acted on. Returns false for any other text.
+"\x7Fp ..." text a kpded2 server stuffs to a client that announced "cmp=1", "fps" or "snp" (cl_xdl.h). Never put in the command buffer:
+an unknown command would go back to the server. From the community patch's client (svc_stufftext, CL_ParseServerMessage): the download
+words, the update rate and the snap rounding. Returns false for any other text.
 =====================
 */
 static qboolean CL_ParsePatchCmd (const char *s)
@@ -1005,6 +1068,24 @@ static qboolean CL_ParsePatchCmd (const char *s)
 		break;
 	case XDL_P_ERROR:
 		Com_Printf ("\n%s\n", p.text);
+		break;
+	case XDL_P_FPS:
+		if (p.a < XDL_FPS_MIN || p.a > XDL_FPS_MAX || p.a % 10)
+		{
+			Com_DPrintf ("kpded2: server frame rate %i not used\n", p.a);
+			break;
+		}
+		cls.sv_fps = p.a;
+		Com_Printf ("kpded2: the server runs at %i frames a second\n", p.a);
+		CL_SetUpdateRate (cls.update_fps);	// the interval of the current rate in the server's own time steps
+		CL_RequestUpdateRate ();
+		break;
+	case XDL_P_UPD:
+		CL_SetUpdateRate (p.a);
+		break;
+	case XDL_P_SNP:
+		cls.snapfix = true;
+		Com_DPrintf ("kpded2: positions rounded to the nearest eighth\n");
 		break;
 	default:
 		Com_DPrintf ("kpded2 command not used: %s\n", p.text);
@@ -1938,7 +2019,7 @@ static void CL_ParseMessages (void)
 			break;
 
 		case svc_print:
-			i = MSG_ReadByte (&net_message);
+			i = MSG_ReadByte (&net_message) & PRINT_LEVEL_MASK;
 			if (i == PRINT_CHAT)
 				S_StartLocalSound ("misc/talk.wav");
 			// what the server says to the player is the game area (always on the console); chat is a

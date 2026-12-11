@@ -993,7 +993,7 @@ void CL_ParseTEnt (void)
 
 		ex->type = ex_misc;
 		ex->ent.flags = RF_FULLBRIGHT|RF_TRANSLUCENT;
-		ex->start = cl.frame.servertime - 100;
+		ex->start = cl.frame.servertime - cls.frame_msec;
 		ex->light = 150;
 		ex->lightcolor[0] = 1;
 		ex->lightcolor[1] = 1;
@@ -1039,7 +1039,7 @@ void CL_ParseTEnt (void)
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
 		ex->ent.flags = RF_FULLBRIGHT;
-		ex->start = cl.frame.servertime - 100;
+		ex->start = cl.frame.servertime - cls.frame_msec;
 		ex->light = 350;
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 0.5;
@@ -1062,7 +1062,7 @@ void CL_ParseTEnt (void)
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
 		ex->ent.flags = RF_FULLBRIGHT;
-		ex->start = cl.frame.servertime - 100;
+		ex->start = cl.frame.servertime - cls.frame_msec;
 		ex->light = 350;
 		ex->lightcolor[0] = 1.0; 
 		ex->lightcolor[1] = 0.5;
@@ -1098,7 +1098,7 @@ void CL_ParseTEnt (void)
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
 		ex->ent.flags = RF_FULLBRIGHT;
-		ex->start = cl.frame.servertime - 100;
+		ex->start = cl.frame.servertime - cls.frame_msec;
 		ex->light = 100;
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 1.0;
@@ -1147,7 +1147,7 @@ void CL_ParseTEnt (void)
 			ex = CL_AllocExplosion ();
 			VectorCopy (pos, ex->ent.origin);
 			ex->type = ex_poly;
-			ex->start = cl.frame.servertime - 100;
+			ex->start = cl.frame.servertime - cls.frame_msec;
 			ex->light = 300;
 			ex->lightcolor[0] = 1;
 			ex->lightcolor[1] = 0.8f;
@@ -1206,7 +1206,7 @@ void CL_ParseTEnt (void)
 			ex = CL_AllocExplosion ();
 			VectorCopy (pos, ex->ent.origin);
 			ex->type = ex_poly;
-			ex->start = cl.frame.servertime - 100;
+			ex->start = cl.frame.servertime - cls.frame_msec;
 			ex->light = 300;
 			ex->lightcolor[0] = 1;
 			ex->lightcolor[1] = 0.8f;
@@ -1247,7 +1247,7 @@ void CL_ParseTEnt (void)
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
 		ex->ent.flags = RF_FULLBRIGHT;
-		ex->start = cl.frame.servertime - 100;
+		ex->start = cl.frame.servertime - cls.frame_msec;
 		ex->light = 350;
 		ex->lightcolor[0] = 0.0;
 		ex->lightcolor[1] = 1.0;

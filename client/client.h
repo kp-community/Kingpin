@@ -259,9 +259,18 @@ typedef struct
 	qboolean	demorecording;
 	qboolean	demowaiting;	// don't record until a non-delta message is received
 	FILE		*demofile;
+
+	// kpded2's update rate and snap rounding ("\x7Fp fps / upd / snp", cl_xdl.h). Kept for the connection: the server's rate for this
+	// client survives map changes, cl does not. CL_ResetServerRate sets the 10 Hz values at every new connection.
+	int			sv_fps;				// the server's frames a second ("\x7Fp fps"); 0 = not announced (a 10 Hz server)
+	int			update_fps;			// snapshots a second sent to this client ("\x7Fp upd"); 10 until told
+	int			frame_msec;			// milliseconds between two snapshots (XDL_UpdateMsec); 100 until told
+	qboolean	snapfix;			// "\x7Fp snp": prediction rounds the position to the nearest eighth, as the server does
 } client_static_t;
 
 extern client_static_t	cls;
+
+#define CL_FRAME_SCALE	(1.0 / cls.frame_msec)
 
 //=============================================================================
 
@@ -569,6 +578,12 @@ void CL_DownloadProgressKB (int *have, int *total);
 extern	cvar_t	*max_download_rate;
 extern	cvar_t	*download_pps;
 extern	cvar_t	*net_compress;
+/* kpded2's update rate (cl_parse.c, cl_xdl.h) */
+extern	cvar_t	*cl_updaterate;
+void CL_ResetServerRate (void);		// a new connection or a disconnect: 10 updates a second, no snap rounding
+void CL_SetUpdateRate (int fps);	// "\x7Fp upd N"
+void CL_RequestUpdateRate (void);	// asks the server for cl_updaterate (only a server that announced its rate)
+void CL_CheckUpdateRate (void);		// once a frame: cl_updaterate changed
 extern	int		cl_redownload;
 extern	char	cl_redl_map[];
 extern	float	con_mul;	// console scale factor, Con_CheckResize sets 1.0f, Con_DrawConsole divides by it
