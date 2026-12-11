@@ -32,7 +32,7 @@
     {
       "name": "linux-base",
       "hidden": true,
-      "description": "The Linux system layer (unix/) is not complete yet: compiles the engine's portable folders, unix/ and the renderer, links nothing. Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
+      "description": "Links the engine (kingpin, with libSDL3.so.0 beside it) and compiles the renderer (not linked yet). Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" },
@@ -40,19 +40,19 @@
     },
     {
       "name": "linux-gcc",
-      "displayName": "Linux x86-64, GCC (compile check only)",
+      "displayName": "Linux x86-64, GCC",
       "inherits": "linux-base",
       "cacheVariables": { "CMAKE_C_COMPILER": "gcc" }
     },
     {
       "name": "linux-clang",
-      "displayName": "Linux x86-64, Clang (compile check only)",
+      "displayName": "Linux x86-64, Clang",
       "inherits": "linux-base",
       "cacheVariables": { "CMAKE_C_COMPILER": "clang" }
     },
     {
       "name": "linux-asan",
-      "displayName": "Linux x86-64, Clang with AddressSanitizer and UBSan (compile check only)",
+      "displayName": "Linux x86-64, Clang with AddressSanitizer and UBSan",
       "description": "Clang, not GCC: GCC's flow warnings (format, stringop, clobbered) misfire on the checks the sanitizers add.",
       "inherits": "linux-clang",
       "cacheVariables": {
