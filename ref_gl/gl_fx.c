@@ -693,7 +693,7 @@ static unsigned short	fx_quadidx[FX_MAXVERTS / 4 * 6];
 static float		fx_st[2];
 #define FX_STREAMBYTES	(4 << 20)
 static int			fx_vbo_head;		// next free byte of the vertex ring
-static glbuf_t		fx_vbo, fx_ibo;	// S2: stream vertex buffer, static quad index buffer (made on first use, forgotten at shutdown)
+static glbuf_t		fx_vbo, fx_ibo;	// S2: stream vertex buffer, static quad index buffer (made on first use, freed at shutdown)
 static float		fx_rgba[4] = { 1, 1, 1, 1 };
 static byte			fx_rgbab[4] = { 255, 255, 255, 255 };
 static int			fx_colorset;	// 0: the path has given no colour, 1: float, 2: bytes (the last one given)
@@ -1354,8 +1354,7 @@ void FX_Shutdown (void)
 	fx_soft_w = fx_soft_h = 0;
 	fx_soft_frame = -1;
 	FXT_Shutdown ();
-	// the GL layer frees every registered buffer (GLB_FreeAll) when the context goes; the copies here are only forgotten
-	memset (&fx_vbo, 0, sizeof (fx_vbo));
-	memset (&fx_ibo, 0, sizeof (fx_ibo));
+	GLB_Free (&fx_vbo);		// R_Shutdown reports the buffers still allocated after this
+	GLB_Free (&fx_ibo);
 	fx_vbo_head = 0;
 }
