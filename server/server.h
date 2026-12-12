@@ -76,6 +76,8 @@ typedef struct
 	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
 	char		dlnames[MAX_IMAGES][MAX_QPATH];
 	int			num_dlnames;
+
+	qboolean	skins_full[MAX_MODELS];			// SV_SkinIndex refused a skin of this model
 } server_t;
 
 #define EDICT_NUM(n) ((edict_t *)((byte *)ge->edicts + ge->edict_size*(n)))
