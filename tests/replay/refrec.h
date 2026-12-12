@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * refrec.h: the renderer call recording (refrec 1), a text file with one event per line, after the header and the host
- * line (host api=ex|retail caps= ...: the entry point the engine used):
+ * refrec.h: the renderer call recording, its format and field tables. A recording is a text file: the header
+ * (refrec 1), the host line (host api=ex|retail caps= ...: the entry point the engine used), then one event per line:
  *   data "<file>" sha256=              a file of the game's main folder the recording was made on (a pak or a loose file),
  *                                      right after the host line
  *   x <Export> args... [-> result]     a call from the engine to the renderer
@@ -24,10 +24,8 @@ See the GNU General Public License for more details.
  *   fpu cw= mxcsr=                     the floating-point state the engine calls the renderer with (x86)
  *   frame <n>, load                    a BeginFrame; the engine unloaded the renderer library and loaded it again
  * Model and image pointers are written as handles (m3, i12) given at their Register* line; 0 is NULL. Floats are
- * written with %.9g, or as their bits (b7fc00000) when they are not finite.
- *
- * The field tables name every field of the structures the engine passes (client/ref.h), so a reader fills its own
- * layout on any target.
+ * written with %.9g, or as their bits (b7fc00000) when they are not finite. Structures are written by field name
+ * (client/ref.h), so a reader fills its own layout on any target.
  */
 #ifndef REFREC_H
 #define REFREC_H

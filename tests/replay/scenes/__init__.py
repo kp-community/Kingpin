@@ -10,11 +10,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""the synthetic scenes: one file per scene, scenes/GROUP/NAME.py, with one @scene function NAME (common.py).
-
-This is the runner's side: the scene list, load() and build(). load() imports every file under the group folders, so a
-new scene is a new file; a file it cannot load as a scene is an error, not a scene left out.
-"""
+"""the scenes, one file each (scenes/GROUP/NAME.py, with one @scene function NAME), and the runner's side: the scene
+list, load() and build()."""
 
 import importlib
 from collections.abc import Callable, Sequence

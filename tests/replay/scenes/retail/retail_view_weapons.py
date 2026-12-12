@@ -19,9 +19,8 @@ GUN = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL
 
 @scene("picture", [1, 2, 3], game="retail")
 def retail_view_weapons(s: Scene) -> None:
-    """the original game's view weapons, as the engine sends the player's gun (the view's origin and angles,
-    RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL, one entity per part with has_parts): the tommy gun, the pistol and
-    the shotgun (held, frames 40, 30 and 5), in kpdm1's street"""
+    """the original game's view weapons as the engine sends the player's gun: the tommy gun, the pistol and the
+    shotgun, in kpdm1's street"""
     s.begin("kpdm1")
     guns = [
         ([s.model(f"models/weapons/v_tomgun/{p}.mdx") for p in ("tomgun", "lhand", "rhand")], 40, "tommy gun"),

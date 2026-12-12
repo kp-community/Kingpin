@@ -17,9 +17,8 @@ from scenes.common import KPDM1_STREET, actor, caption, map_end, person, scene
 
 @scene("picture", [2], game="retail", api="retail")
 def retail_original_interface(s: Scene) -> None:
-    """the original engine's interface on the original data: connected through GetRefAPI (tables by value on x86, at
-    retail level through GetRefAPIEx on x64), the refdef_t without gun_fov_y and the entities ending at a no-access
-    page (kpreplay --guard, their anim bytes set to 0xFFFF): kpdm1's street with a thug and a runt"""
+    """the original engine's interface on the original data (GetRefAPI, kpreplay --guard): kpdm1's street with a thug
+    and a runt"""
     s.begin("kpdm1")
     thug = actor(s, "thug")
     runt = actor(s, "runt")

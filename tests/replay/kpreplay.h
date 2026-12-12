@@ -12,17 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * kpreplay.h: what the replay host's files share. The host loads a renderer library, plays a recording (refrec.h)
- * into it as the engine would, and hashes the frames it is asked for.
- *
- *   recording.c  the recording: files and lines, the import lines of the next call, the log
- *   imports.c    the renderer's import table: cvars, files, commands, errors, the recorded clock
- *   replay.c     the entry point, the frame data and the calls, the loop over the recording
- *   readback.c   a shot: the frame read back from GL, its hash lines and its picture
- *   sys_win.c    what differs by platform (Windows)
- *   main.c       the options, the session and the output
- */
+// what the replay host's files share
 #ifndef KPREPLAY_H
 #define KPREPLAY_H
 

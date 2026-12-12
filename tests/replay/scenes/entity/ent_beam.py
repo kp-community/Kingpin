@@ -17,10 +17,8 @@ from scenes.common import EYE, RF_BEAM, RF_TRANSLUCENT, caption, room, scene
 
 @scene("picture", [2])
 def ent_beam(s: Scene) -> None:
-    """beams as the engine sends them (RF_BEAM: no model, alpha 0.3, origin to oldorigin, frame as the diameter,
-    skinnum as the palette colour): four rising beams across the room, diameters 4 and 16, two with RF_BEAM alone and
-    two with RF_TRANSLUCENT too, in red, green, blue and yellow; and two that draw nothing, one of diameter 0 and one
-    whose oldorigin is its origin"""
+    """beams as the engine sends them (RF_BEAM, alone and with RF_TRANSLUCENT) in four colours and two widths, and
+    two that draw nothing (diameter 0, oldorigin at the origin)"""
     room(s)
     beam: Entity = {"model": "0", "alpha": 0.3}
     flags = (RF_BEAM, RF_BEAM, RF_BEAM | RF_TRANSLUCENT, RF_BEAM | RF_TRANSLUCENT)

@@ -12,10 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * refrec.c: the recording's text form (a growable buffer, quoted strings, the line tokenizer, floats) and the field
- * tables with the reader that fills a structure from "name=value,value..." tokens.
- */
+// the recording's text form and the field tables, with the reader that fills a structure from name=value tokens
 #include <stdlib.h>
 #include "refrec.h"
 

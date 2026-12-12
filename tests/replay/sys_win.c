@@ -12,11 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * sys_win.c: the replay host's Windows layer: folders, the renderer library, faults, the window arguments and
- * messages, guard pages, the recorded clock fed to the renderer's own clock calls, the floating-point state, and the
- * frame read back from the OpenGL library the renderer uses.
- */
+// the replay host's Windows layer
 #include <windows.h>
 #include <direct.h>
 #include <GL/gl.h>

@@ -10,20 +10,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""bsp.py: a small IBSP 38 writer for generated test maps (no map compiler): two box rooms that share a wall with a
-doorway and a window, built straight into a BSP tree. Nothing here comes from game data. Standard library only.
-
-The map (game units; x forward, y left, z up):
-  room A  x 0..256,   y 0..256, z 0..128   area 1, cluster 0; floor lit with light styles 0 and 1, ceiling with style 2
-  room B  x 256..512, y 0..256, z 0..128   area 2, cluster 1; the ceiling is sky; a water surface at z 24 (warp,
-                                           trans33)
-  the shared wall x = 256: a doorway (y 96..160, z 0..96) and a window (y 16..64, z 48..96) with a trans33 pane
-  inline model *1: a door (x 248..264, y 96..160, z 0..96), drawn where its entity puts it
-The tree: the root splits at x = 256; each room is a chain of nodes, one per wall plane, the room's leaf at the end;
-room B's leaf is split at the water. Every plane is axial with a positive normal (types 0 to 2); a face on the plane's
-back side has side 1. Area portals: one, between areas 1 and 2 (the doorway), for the collision code; the renderer reads
-leaf areas only.
-"""
+"""bsp.py: an IBSP 38 writer for the generated maps: two box rooms that share a wall with a doorway and a window,
+built straight into a BSP tree (no map compiler)."""
 
 import math
 import struct
@@ -319,7 +307,8 @@ def two_rooms(
     water: bool = True,
     window: bool = True,
 ) -> bytes:
-    """the map described above; texset names the textures (textures/<texset>/wall, floor, ceil, door, water, glass)"""
+    """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
+    (textures/<texset>/wall, floor, ceil, door, water, glass)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -358,6 +347,6 @@ def two_rooms(
     # visibility: two clusters that see each other (rows of one byte, no zero runs)
     vis = struct.pack("<i", 2) + struct.pack("<4i", 20, 21, 22, 23) + bytes([3, 3, 3, 3])
     areas = [(0, 0), (1, 0), (1, 1)]
-    portals = [(1, 2), (1, 1)]
+    portals = [(1, 2), (1, 1)]  # the doorway, for the collision code: the renderer reads leaf areas only
     ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n'
     return b.pack(ents, vis, areas, portals)

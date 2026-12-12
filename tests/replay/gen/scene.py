@@ -10,14 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""scene.py: writes renderer call recordings (refrec 1) directly, with no engine: the synthetic scenes' builder.
-
-A scene is a function that takes a Scene and calls it in the order an engine would: start(), registration, frames. The
-result is the text kpreplay plays. Field names are the ones of refrec.c (the engine's own structures).
-
-The engine side is fixed: 640x480 (gl_mode 0), windowed, the clock from the frame times (timeGetTime and the performance
-counter fed per frame, r_sfx_gametime 1), all areas visible, all light styles at 1 unless a scene changes them.
-"""
+"""scene.py: writes renderer call recordings (refrec 1) with no engine: the synthetic scenes' builder."""
 
 from collections.abc import Mapping, Sequence
 from typing import TypedDict

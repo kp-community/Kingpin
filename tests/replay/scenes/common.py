@@ -10,19 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""common.py: what the scenes share: the @scene decorator, the room, the view, captions, flags.
-
-Expectations:
-  picture            the saved frames (SHOTS, world frame numbers) are compared with the scene's hash file
-  survive            the scene plays to the end with exit 0; the picture is not compared
-  refuse TEXT        TEXT appears in the renderer's console output (a documented refusal) and the scene goes on
-  drop TEXT          the renderer stops a call with ERR_DROP whose text holds TEXT (recorded, so the host follows it)
-
-The maps, models and pictures are the generated ones (gen/content.py), or for a scene with game="retail" the
-Kingpin 1.21 data, which the scene names: its recording lists the files of that data (retail/data.txt), and it is
-played only on them (run.py play --retail-game). A scene with api="retail" stands for the original engine: it
-connects through GetRefAPI, with no extension.
-"""
+"""common.py: what the scenes share: the @scene decorator, the room, the view, captions, flags."""
 
 import math
 from collections.abc import Callable, Sequence

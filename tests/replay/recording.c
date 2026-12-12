@@ -12,10 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * recording.c: the recording's lines, the queue of import lines recorded during the next export call (they come
- * before its x line), the log and the mismatches.
- */
+// the recording's lines, the queue of import lines for the next export call, the log and the mismatches
 #include <limits.h>
 #include <stdlib.h>
 #include "kpreplay.h"
@@ -142,8 +139,7 @@ const char *Rec_FirstCvar (const char *name, qboolean *modified)
 	return NULL;
 }
 
-// ---- the game data: data "NAME" sha256=HEX lines after the host line, one per file of DIR/main (a pak or a loose
-// file) the recording was made on ----
+// ---- the game data (data lines) ----
 
 qboolean Rec_HasData (void)
 {

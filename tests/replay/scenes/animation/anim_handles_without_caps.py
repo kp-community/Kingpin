@@ -17,9 +17,8 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [2], caps=0)
 def anim_handles_without_caps(s: Scene) -> None:
-    """a host that does not declare REFEX_HOST_ENTITY_ANIM: non-zero anim bytes must be ignored. Two pairs: in each,
-    an entity with an anim handle (1, then 7) and beside it the same entity without one; each pair must look the
-    same"""
+    """a host that does not declare REFEX_HOST_ENTITY_ANIM: the renderer ignores non-zero anim bytes, so an entity
+    with an anim handle (1, then 7) looks the same as the one beside it without"""
     (am,), _ = room(s, models=["models/gen/anim.mdx"])
     s.anim_def(am)
     pairs = [(196, 1), (151, 0), (96, 7), (51, 0)]

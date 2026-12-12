@@ -17,9 +17,8 @@ from scenes.common import KPDM1_STREET, actor, caption, map_end, person, scene
 
 @scene("picture", [2], game="retail")
 def retail_actors_skins(s: Scene) -> None:
-    """four characters of the original game in kpdm1's street, each part (head, body, legs) its own entity with
-    has_parts: a thug in skin set 001, a thug in skin set 002 (skinnum_parts 3: the second set registered on the same
-    models), a runt and a woman (bitch)"""
+    """four characters of the original game in kpdm1's street, each part its own entity with has_parts: a thug in
+    skin sets 001 and 002, a runt and a woman"""
     s.begin("kpdm1")
     thug = actor(s, "thug", ("001", "002"))
     runt = actor(s, "runt")

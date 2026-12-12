@@ -17,15 +17,14 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [1, 2])
 def limits_lists_full(s: Scene) -> None:
-    """weather particles at 6000, light flares at 64, lightpaints at 32 (the engine's caps of the Kingpin lists): a
-    frame with every light style at 2 (bright), then one with every style at 0 (the room unlit). The lightpaints are
-    coloured spots in rows on the floor (painted into its lightmap, so dark in the unlit frame); the flares stand in a
-    block in front of the far wall (the renderer does not draw the flare list)"""
+    """weather particles at 6000, light flares at 64 and lightpaints at 32 (the engine's caps of the Kingpin lists),
+    with every light style at 2, then at 0"""
     room(s)
     wp = [
         ((40 + (k % 60) * 7, 8 + ((k // 60) % 100) * 2.4, 10 + (k * 37) % 110), 15 + (k % 4) * 16, 0.6)
         for k in range(6000)
     ]
+    # the renderer does not draw the flare list
     fl = [((230, 30 + (k % 16) * 13, 60 + (k // 16) * 12), (1, 1, 1), 64.0) for k in range(64)]
     tints = ((1, 0.2, 0.2), (0.2, 1, 0.2), (0.2, 0.2, 1), (1, 1, 0.2))
     # spots on the floor's lightmap samples (16 units apart), 32 units apart in 4 rows of 8, neighbours differing

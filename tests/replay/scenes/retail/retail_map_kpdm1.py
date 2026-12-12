@@ -17,8 +17,8 @@ from scenes.common import KPDM1_STREET, caption, map_end, scene
 
 @scene("picture", [1, 2, 3, 4], game="retail")
 def retail_map_kpdm1(s: Scene) -> None:
-    """kpdm1, a map of the original game, from four places: the street at the player start, the sky above it (st), a
-    staircase and a pillared hall; the world's textures and lightmaps"""
+    """kpdm1 from four places (the street, the sky above it, a staircase, a pillared hall): the world's textures and
+    lightmaps"""
     s.begin("kpdm1")
     map_end(s, "st")
     s.frame(KPDM1_STREET, twod=caption("kpdm1 street: brick fronts, boards, lit windows"))

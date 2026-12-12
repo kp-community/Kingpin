@@ -17,8 +17,8 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [2, 3])
 def models_inline_door_missing(s: Scene) -> None:
-    """the map's inline model (*1, the door) moved and turned by its entity; a model that does not exist (registered
-    as NULL, drawn as the null-model marker)"""
+    """the map's door (inline model *1) moved and turned by its entity, and a model that does not exist (drawn as the
+    null-model marker)"""
     (door,), _ = room(s, models=["*1"])
     missing = s.missing_model("models/gen/nosuch.mdx")
     for n in range(3):

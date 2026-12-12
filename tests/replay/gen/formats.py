@@ -10,11 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""formats.py: writers for the game's file formats, from numbers: PCX (palette), TGA, PNG, MD2, MDX, MD3, glTF (.glb),
-SP2 and the IBSP 38 map (bsp.py). Nothing here comes from game data. Standard library only.
-
-Alias model winding: (p1 - p0) x (p2 - p0) points INTO the solid (the MD2 / MDX order).
-"""
+"""formats.py: writers for the game's file formats, from numbers: PCX, TGA, PNG, MD2, MDX, MD3, glTF (.glb) and SP2."""
 
 import json
 import math
@@ -193,6 +189,7 @@ def font(w: int = 128, h: int = 128, colour: RGB = (230, 230, 230)) -> list[RGBA
 
 
 # ---- alias models ----
+# winding: (p1 - p0) x (p2 - p0) points into the solid (the MD2 / MDX order)
 
 
 ANORMS_H = Path(__file__).resolve().parents[3] / "ref_gl" / "anorms.h"

@@ -11,39 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""run.py: generates the content and the synthetic scenes, plays them with kpreplay and checks each scene's
-expectation.
-
-    run.py content DIR                                   the generated game folder (DIR/main)
-    run.py scenes OUTDIR                                 the recordings (OUTDIR/NAME.refrec, .refrec.blob, .shots)
-    run.py play --kpreplay EXE --renderer LIB --game DIR --scenes OUTDIR --hashes DIR [--bless] [--only A,B]
-               [--out DIR] [--set NAME VALUE]... [--gl-driver LIB] [--pictures] [--show-window]
-               [--retail-game DIR --retail-hashes DIR [--data any]]
-    run.py list [--names]                                the scenes (--names: one "name expectation game" per line)
-
-play: picture scenes are checked against DIR/NAME.refhash, or blessed into it (--bless: the play must give every frame
-the scene asks for, none of them one colour over more than 98% of the picture, a second play
-in a fresh process must give the same frames, and a third play with gl_clear 1 must give them too, so no pixel is left
-undrawn); survive scenes must end with exit 0; refuse scenes must print their text; drop scenes must have the recorded
-ERR_DROP followed. --gl-driver: the OpenGL library the renderer loads (its folder goes on PATH, for the libraries beside
-it). --pictures: the saved frames are also written as OUT/NAME/kpshot_N.tga (a bless always writes them).
---show-window: the renderer's window is shown (it is hidden and takes no focus by default).
-
-The retail scenes (game="retail") draw the Kingpin 1.21 data of --retail-game DIR (the game's folder, with main/)
-and are checked against --retail-hashes DIR. Without --retail-game they are skipped; kpreplay skips one when the
-folder is not the data the scene lists (another pak0.pak, another pak, a loose file it reads that differs or that the
-list does not hold), and lists those files; --data any plays them anyway. A scene with api="retail" is played with
-kpreplay --guard. Exit 0 when every scene passed or was skipped, 77 when every one was skipped, 1 when one failed.
-
-A picture scene passes when it gives the hash file's frames, each with the hash file's hash. A frame that differs is
-reported with the number of 32x32 tiles that differ, and with both env lines (system, GL renderer and version, llvmpipe
-threads, vector width and CPU features) when the play's is not the hash file's. A hash file without frames fails.
-
-llvmpipe runs with LP_NUM_THREADS=4, LP_NATIVE_VECTOR_WIDTH=128 and GALLIUM_OVERRIDE_CPU_CAPS=avx (no AVX-512, so CPUs
-with and without it compile the same code) unless the environment sets them. play first prints the CPU (on Windows with
-the features that change the code llvmpipe compiles).
-Standard library only.
-"""
+"""run.py: generates the replay scenes and their game folder, plays them with kpreplay and checks each scene."""
 
 import argparse
 import os
@@ -216,9 +184,7 @@ def dominant_share(tga: Path) -> float:
 
 
 def bless(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int]) -> tuple[bool, str, str]:
-    """writes the hash file from the play in out (with its pictures) when every frame the scene asks for is there,
-    none is one colour almost everywhere, a second play gives the same frames and a third with gl_clear 1 (which
-    clears the screen before each frame) does too; returns ok, why and the report"""
+    """writes the hash file from the play in out when the play can be blessed; returns ok, why and the report"""
     shots = read_text(out / "shots.txt")
     first = read_hashes(shots)
     if sorted(first.shots) != frames:
@@ -376,30 +342,30 @@ def cmd_list(*, names: bool) -> None:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(description="The renderer replay tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("content")
+    c = sub.add_parser("content", help="write the generated game folder (DIR/main)")
     c.add_argument("dir")
-    s = sub.add_parser("scenes")
+    s = sub.add_parser("scenes", help="write the recordings")
     s.add_argument("outdir")
-    y = sub.add_parser("play")
-    y.add_argument("--kpreplay", required=True)
-    y.add_argument("--renderer", required=True)
-    y.add_argument("--game", required=True)
-    y.add_argument("--scenes", required=True)
-    y.add_argument("--hashes", required=True)
-    y.add_argument("--out", default="replay-out")
-    y.add_argument("--bless", action="store_true")
-    y.add_argument("--only")
-    y.add_argument("--set", nargs=2, action="append")
-    y.add_argument("--gl-driver")
-    y.add_argument("--pictures", action="store_true")
-    y.add_argument("--show-window", action="store_true")
-    y.add_argument("--retail-game")
-    y.add_argument("--retail-hashes", default="")
-    y.add_argument("--data", choices=["any"])
-    li = sub.add_parser("list")
-    li.add_argument("--names", action="store_true")
+    y = sub.add_parser("play", help="play the scenes and check them")
+    y.add_argument("--kpreplay", required=True, help="the kpreplay executable")
+    y.add_argument("--renderer", required=True, help="the renderer library")
+    y.add_argument("--game", required=True, help="the generated game folder")
+    y.add_argument("--scenes", required=True, help="the recordings' folder")
+    y.add_argument("--hashes", required=True, help="the hash files' folder")
+    y.add_argument("--out", default="replay-out", help="the plays' output folder")
+    y.add_argument("--bless", action="store_true", help="write the hash files")
+    y.add_argument("--only", help="the scenes to play, A,B,...")
+    y.add_argument("--set", nargs=2, action="append", metavar=("NAME", "VALUE"), help="give a cvar another value")
+    y.add_argument("--gl-driver", help="the OpenGL library the renderer loads")
+    y.add_argument("--pictures", action="store_true", help="also write the saved frames as TGA")
+    y.add_argument("--show-window", action="store_true", help="show the renderer's window")
+    y.add_argument("--retail-game", help="a Kingpin 1.21 folder, for the retail scenes")
+    y.add_argument("--retail-hashes", default="", help="the retail scenes' hash files' folder")
+    y.add_argument("--data", choices=["any"], help="play the retail scenes on any game data")
+    li = sub.add_parser("list", help="list the scenes")
+    li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()
     if a.cmd == "play" and a.retail_game and not a.retail_hashes:
         p.error("--retail-game needs --retail-hashes")

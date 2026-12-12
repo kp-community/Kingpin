@@ -37,8 +37,8 @@ ctest --test-dir build\win32-release
 
 For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
 
-- They need Python 3.10 or later, which CMake looks for only when `KP_BUILD_TESTS` is on. The option changes nothing in
-  `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
+- They need Python 3.10 or later (the standard library only), which CMake looks for only when `KP_BUILD_TESTS` is on.
+  The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
   `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x86` folder for `win32-release` and its
@@ -104,6 +104,10 @@ they show as skipped, as they do in CI, which has no game data.
 
 `kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
 
+A hash file is `refhash 1`, the header of the play that blessed it (see "kpreplay") and one line per saved frame:
+`shot <n> <w>x<h> frame=<the first 16 hex digits of the SHA-256 of its RGB rows> tiles=<4 hex digits per 32x32 tile>`
+(the tiles' 16-bit FNV-1a, rows from the bottom). A hash file without frames fails.
+
 A frame that differs is reported with the number of 32x32 tiles that differ. When the play's environment (GL renderer
 and version, llvmpipe settings) is not the hash file's, both are printed too; a play starts with a line that names the
 CPU and its features that change the code llvmpipe compiles.
@@ -118,6 +122,9 @@ CPU and its features that change the code llvmpipe compiles.
 | `scenes OUTDIR` | writes the recordings (`OUTDIR\<scene>.refrec`, `.refrec.blob`, `.shots`) |
 | `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
 | `list [--names]` | the scenes, their expectations and what each sends (`--names`: name, expectation and data, `generated` or `retail`) |
+
+`play` exits with 0 when every scene passed or was skipped, 77 (CTest's `SKIP_RETURN_CODE`) when every one was skipped
+and 1 when one failed.
 
 For example, to look at one scene of a `win32-release` build (CTest has made the game folder and the recordings):
 
@@ -137,6 +144,29 @@ renderer's imports of `CreateWindowExA` (without `WS_VISIBLE`), `ShowWindow`, `S
 its own versions, as it does for the clock, and `replay.log` lists each patch. `--show-window` shows the window as the
 engine would, to watch a scene; the frames are the same either way.
 
+## kpreplay
+
+`run.py play` runs `kpreplay` for each scene (three times for a bless); it also runs on its own:
+
+```
+kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all] [--pictures]
+         [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]
+```
+
+- `--frames` are the frames to save: world frames, counted from 1 after each `BeginRegistration`, or with
+  `--count-all` every `EndFrame` from the start. Their hash lines go to `<out>\shots.txt`, after a header that says what
+  they are valid for: the recording's SHA-256, the system, GL renderer and version and llvmpipe settings (the `env`
+  line), and the `--set` values.
+- Files come from `<game>\main` as the engine searches them: `pak9.pak` to `pak0.pak`, then loose files. Each file read
+  is checked against its recorded size and SHA-256.
+- Cvars answer with the values the engine returned; `--set` overrides one (the last `--set` of a name wins).
+  `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
+- `<out>` also gets `replay.log` (what the renderer printed, the mismatches) and `gamedir\` (the renderer's
+  `FS_Gamedir`).
+- Exit codes: 0 played as recorded, 1 a return value or a file differs from the recording's, 2 usage, 3 a fatal
+  `Sys_Error`, 4 an `ERR_DROP` the recording does not have, 5 the renderer's `Init` failed, 6 a fault, 7 skipped (the
+  game folder holds other data).
+
 ## When a picture changes
 
 A change that alters a picture on purpose comes with new hash files. `play --bless` (the command above without
@@ -151,8 +181,8 @@ A change that alters a picture on purpose comes with new hash files. `play --ble
 
 Otherwise the scene fails and its hash file stays as it was. A bless also writes the frames of its first play as
 pictures (`kpshot_<n>.tga`), to look at before committing. Each picture scene writes a short caption in its frames, at
-the top (at the bottom in the 2D scenes), saying what the picture must show. Bless on `win32-release` and on `win64`: both must write
-the same files. The pull request then shows which pictures changed.
+the top (at the bottom in the 2D scenes), saying what the picture must show. Bless on `win32-release` and on `win64`:
+both must write the same files. The pull request then shows which pictures changed.
 
 ## Adding a scene
 
@@ -161,6 +191,12 @@ Drop a file named as its function into a group folder: `replay/scenes/<group>/<s
 docstring says what it sends. The file's name is the scene's name, unique over all groups: its CTest test is
 `replay.<scene>` and its hash file `<scene>.refhash`. A new group is a new folder with an `__init__.py` (the licence
 header). The scenes run by group, then by name. A new picture scene needs a bless.
+
+A scene calls `gen/scene.py`'s `Scene` in the order an engine would: `start()`, registration, frames. The engine side is
+fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGetTime` and the performance counter fed
+per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
+maps are two box rooms (`gen/bsp.py`): room A (x 0..256) and room B (x 256..512, sky ceiling, water at z 24) share a
+wall with a doorway and a window, and the door is the inline model `*1`; y and z run 0..256 and 0..128.
 
 The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder

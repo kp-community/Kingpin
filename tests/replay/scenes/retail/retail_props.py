@@ -17,8 +17,8 @@ from scenes.common import KPDM1_STREET, caption, map_end, scene
 
 @scene("picture", [2], game="retail")
 def retail_props(s: Scene) -> None:
-    """props of the original game in kpdm1's street, in both of its model formats: crates and barrels (MDX, the
-    barrels in two parts), a hydrant and a car (MD2)"""
+    """props of the original game in both model formats (MDX crates and two-part barrels, an MD2 hydrant and car) in
+    kpdm1's street"""
     s.begin("kpdm1")
     crate = s.model("models/props/crate/stillCrate48_1.mdx")
     barrels = s.model("models/props/barl1/barrels.mdx")

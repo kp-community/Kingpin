@@ -12,16 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * replay.c: the entry point and the loop over the recording. Import lines are queued for the next call; data lines
- * fill the host's own refdef_t, entities, lights, particles and animation requests by field name; each x line makes
- * its call with the recorded arguments, in the floating-point state the engine called with, and compares the return
- * value with the recorded one.
- *
- * Entry point: a recording made through GetRefAPIEx (api=ex) connects through it with the recorded caps. A retail one
- * (api=retail) connects as the original engine does through GetRefAPI, tables by value, on a 32-bit host, and at retail
- * level through GetRefAPIEx elsewhere: caps 0, the retail slots and the retail refdef_t fields only.
- */
+// the loop over the recording: data lines fill the frame's structures, each x line makes its call and compares
+// the return value with the recorded one
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"

@@ -17,10 +17,8 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [2, 4])
 def anim_requests(s: Scene) -> None:
-    """the animation layer: ModelAnimDef gives anim.frames' declaration; each frame a two-sample request (the idle pose,
-    frame 1, and the walk pose, frame 5, whose top stands 6 units forward, blended 75:25, then 25:75) on
-    entity_t.anim = 1, between the two poses drawn as plain entities. The models are turned side on, so the top's
-    step shows"""
+    """ModelAnimDef of anim.frames and two-sample requests on entity_t.anim (the idle and walk poses blended 75:25,
+    then 25:75), between the two poses drawn as plain entities"""
     (am,), _ = room(s, models=["models/gen/anim.mdx"])
     s.anim_def(am)
     side: Entity = {"model": am, "angles": (0, 90, 0)}

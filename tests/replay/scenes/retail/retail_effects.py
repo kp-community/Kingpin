@@ -27,8 +27,8 @@ SPRITES = [
 
 @scene("picture", [2], game="retail")
 def retail_effects(s: Scene) -> None:
-    """the original game's sprite pictures through the renderer's sprite effects (fire, smoke, an explosion, a
-    corona and blood), particles in the game palette and a red dynamic light on a crate, in kpdm1's street"""
+    """the original game's sprite pictures through the renderer's sprite effects, particles and a red dynamic light
+    on a crate, in kpdm1's street"""
     s.begin("kpdm1")
     crate = s.model("models/props/crate/stillCrate48_1.mdx")
     map_end(s, "st")

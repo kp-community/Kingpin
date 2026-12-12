@@ -1,13 +1,5 @@
-# The renderer tests (KP_BUILD_TESTS): kpreplay, the replay host, plays generated recordings (tests/replay) into the
-# ref_gl of this build tree; CTest generates the content and the scenes, then checks each scene's expectation:
-#   cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=<Mesa 26.2.4 folder for x86>
-#   cmake --build --preset win32-release
-#   ctest --test-dir build/win32-release
-# Picture scenes are checked against the hash files in tests/replay/hashes/windows (the same for x86 and x64), which were
-# made on Mesa 26.2.4 llvmpipe (LLVM 23.1.2): KP_MESA_DIR is the folder with its opengl32.dll and libgallium_wgl.dll for
-# this target. Without it they show as disabled, and the other scenes run on the system's OpenGL.
-# The retail scenes draw the Kingpin 1.21 data of KP_GAME_DIR (the game's folder) and are checked against
-# tests/replay/hashes/windows-retail. Without KP_GAME_DIR they show as skipped.
+# The renderer tests (KP_BUILD_TESTS): kpreplay, the replay host, and a CTest test per replay scene
+# (tests/README.md says how to run them).
 
 if(NOT WIN32)
 	message(STATUS "KP_BUILD_TESTS: the replay host has no platform layer outside Windows yet, so no tests are built")

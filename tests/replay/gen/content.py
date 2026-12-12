@@ -10,27 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""content.py: writes the generated game folder the synthetic scenes play on (DIR/main/...), through run.py content DIR.
-Nothing comes from game data; it is made at test time and never committed. Standard library only.
-
-What it writes (names as the scenes register them):
-  pics/colormap.pcx                     the palette (the renderer refuses to start without it)
-  pics/conchars.tga, conchars2.tga, conchars3.tga, conchars_high_11x11.tga   console and HUD fonts (letters, digits
-                                        and some punctuation readable, the rest bit patterns)
-  pics/gen_*.tga, pics/gen_cross.pcx    2D pictures (one with alpha, one paletted)
-  textures/gen/*, textures/gen2/*       world textures of the two map variants
-  env/gen{rt,bk,lf,ft,up,dn}.tga, env/gen2*   two skies
-  maps/gen_rooms.bsp, maps/gen_rooms2.bsp, maps/gen_dry.bsp    two rooms (bsp.py); a variant without sky and water
-  models/gen/twobox.mdx                 two sub-objects (a base and a bobbing top), 8 frames, two skins
-  models/gen/box.md2                    one box, 4 frames
-  models/gen/cube.md2                   a small cube, 4 equal frames
-  models/gen/ball.mdx                   a low-poly sphere with shared vertices and smooth normals, 2 equal frames
-  models/gen/anim.mdx + anim.frames     a vertex model with states, blends and a rigid layer (the animation layer)
-  models/gen/md3box.mdx + md3box.md3    an MD3 replacement (same frame count) and its .frames
-  models/gen/gltfbox.mdx + gltfbox.glb + gltfbox.mdx.props   a glTF replacement with a .props file
-  models/gen/badgltf.mdx + badgltf.glb  a glTF replacement refused for a documented reason (base colour factor above 1)
-  sprites/gen_flare.sp2 + gen_flare.tga a sprite
-"""
+"""content.py: writes the generated game folder (DIR/main) the synthetic scenes play on."""
 
 from pathlib import Path
 
@@ -158,7 +138,6 @@ def _models(root: Path) -> None:
     write(root, "models/gen/badgltf.mdx", formats.mdx(one, ["models/gen/badgltf.tga"]))
     bad = formats.glb_box((-14, -14, 0), (14, 14, 28), png_a, factor=[2.0, 0.5, 0.5, 1.0])
     write(root, "models/gen/badgltf.glb", bad)
-    # sprite
     flare = [
         (255, 220, 120, max(0, 255 - 16 * int(((x - 16) ** 2 + (y - 16) ** 2) ** 0.5)))
         for y in range(32)

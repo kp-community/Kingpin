@@ -12,25 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * main.c: kpreplay, the replay host. It plays a renderer recording (refrec.h) into a renderer library and writes the
- * hash lines of the frames it is asked for to <out>/shots.txt, after a header that says what they are valid for.
- *
- *   kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all] [--pictures]
- *            [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]
- *
- * Shots are world frame numbers, counted from 1 after each BeginRegistration (--count-all: every EndFrame from the
- * start). Files come from DIR/main: its paks, then its loose files. A recording with data lines plays only on that data
- * (the paks it lists with their hashes and no other, and only the loose files it lists, with their hashes); otherwise
- * the play is skipped (exit 7) and the files that differ are listed, unless --data any. Cvars answer as the engine did,
- * --set last wins; --gl-driver is the OpenGL library the renderer loads and the shots are read from. --guard: refdef_t
- * and the entities end at a no-access page, and the entities' anim bytes are poisoned unless the session declares them.
- * The renderer's window stays hidden and takes no focus (--show-window shows it). <out> also gets replay.log (what the
- * renderer printed, the mismatches) and gamedir/ (the renderer's FS_Gamedir).
- *
- * Exit: 0 played as recorded, 1 return values or files differ from the recording's, 2 usage, 3 fatal Sys_Error,
- * 4 an ERR_DROP the recording does not have, 5 Init failed, 6 a fault, 7 skipped (the game folder holds other data).
- */
+// kpreplay, the replay host: plays a renderer recording into a renderer library and writes the hashes of the
+// frames it is asked for (tests/README.md has its options and exit codes)
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
@@ -97,7 +80,6 @@ static void ParseArgs (int argc, char **argv)
 		Usage ();
 }
 
-// creates the folder and the ones above it
 static void MakeDirs (const char *path)
 {
 	char	buf[MAX_PATH_TEXT], *s, c;

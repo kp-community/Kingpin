@@ -12,13 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * imports.c: the import table the host gives the renderer. Each import takes its recorded line from the queue of the
- * current call and answers as the engine did: cvars with the value the engine returned (--set overrides), files from
- * the game folder (DIR/main: pak9..pak0, then loose files, as the engine searches them) checked against their recorded
- * size and SHA-256 and against the recording's data, the recorded video mode, server state and clock. Errors leave the
- * call as the engine does (ERR_DROP) or end the replay.
- */
+// the import table the host gives the renderer: each import answers from its recorded line, as the engine did
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
@@ -61,8 +55,7 @@ void Imp_WriteSets (rr_buf_t *b)
 		RR_Printf (b, "set %s %s\n", sets[i].name, sets[i].value);
 }
 
-// the last --set of a name wins; --gl-driver names the OpenGL library (a property of the machine, so it is not one
-// of the sets a hash file lists)
+// --gl-driver is a property of the machine, so it is not one of the sets a hash file lists
 const char *Imp_Override (const char *name)
 {
 	int	i;

@@ -28,8 +28,7 @@ HUD = [
 
 @scene("picture", [2], game="retail")
 def retail_hud(s: Scene) -> None:
-    """the original game's HUD pictures over kpdm1's street: a weapon icon, the HUD digits in two colours, the money
-    icon, a picture at half alpha and one stretched, and the console font through DrawChar and DrawNewChar"""
+    """the original game's HUD pictures and the console font through DrawChar and DrawNewChar, over kpdm1's street"""
     s.begin("kpdm1")
     map_end(s, "st")
     twod = [*HUD, *chars(8, 24, "Kingpin 1.21 console font"), *chars(8, 40, "the new font", "DrawNewChar")]
