@@ -1567,7 +1567,6 @@ static byte *GL_FindReplacement (char *name, int len, int *w, int *h, int *logw,
 	if (!developer)
 		developer = ri.Cvar_Get ("developer", "0", 0);
 
-	orank = ri.FS_FileGamedir (name);
 	for (k=0 ; k<2 ; k++)
 	{
 		memcpy (alt, name, len - 4);
@@ -1575,6 +1574,7 @@ static byte *GL_FindReplacement (char *name, int len, int *w, int *h, int *logw,
 		if (ri.FS_LoadFile (alt, NULL) <= 0)
 			continue;
 
+		orank = ri.FS_FileGamedir (name);
 		rrank = ri.FS_FileGamedir (alt);
 		if (orank >= 0 && rrank < orank)
 		{
@@ -1655,7 +1655,6 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 	if (!developer)
 		developer = ri.Cvar_Get ("developer", "0", 0);
 
-	orank = ri.FS_FileGamedir (name);
 	for (k=0 ; k<3 ; k++)
 	{
 		strcpy (alt, "hires/");
@@ -1664,6 +1663,7 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 		if (ri.FS_LoadFile (alt, NULL) <= 0)
 			continue;
 
+		orank = ri.FS_FileGamedir (name);
 		rrank = ri.FS_FileGamedir (alt);
 		if (orank >= 0 && rrank < orank)
 		{
