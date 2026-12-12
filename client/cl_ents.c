@@ -1869,6 +1869,8 @@ void CL_AddPacketEntities (frame_t *frame)
 
 	AngleVectors (cl.refdef.viewangles, view_dir, NULL, NULL);
 
+	view_flame_active = 0;		// set below when the local player's entity is in the frame, so view_flame_ent is not stale
+
 	for (pnum = 0 ; pnum<frame->num_entities ; pnum++)
 	{
 		s1 = &cl_parse_entities[(frame->parse_entities+pnum)&(MAX_PARSE_ENTITIES-1)];
@@ -2657,8 +2659,8 @@ void CL_CalcViewValues (void)
 
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
-	// Kingpin: first person flamethrower effects for the local player
-	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD)
+	// Kingpin: first person flamethrower effects for the local player (a dying player's flame goes on)
+	if (view_flame_active && cl_player_entity_ptr)
 		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
 
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
