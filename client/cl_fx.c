@@ -270,8 +270,9 @@ CL_ParseMuzzleFlash
 */
 void CL_ParseMuzzleFlash (void)
 {
-	vec3_t		fv, rv;
+	vec3_t		fv, rv, end;
 	cdlight_t	*dl;
+	trace_t		tr;
 	int			i, weapon;
 	centity_t	*pl;
 	int			silenced;
@@ -291,14 +292,18 @@ void CL_ParseMuzzleFlash (void)
 	dl = CL_AllocDlight (i);
 	VectorCopy (pl->current.origin,  dl->origin);
 	AngleVectors (pl->current.angles, fv, rv, NULL);
-	VectorMA (dl->origin, 18, fv, dl->origin);
-	VectorMA (dl->origin, 16, rv, dl->origin);
+	// 12 up and 4 to the right of the player, then 18 forward unless the world is in the way
+	dl->origin[2] += 12;
+	VectorMA (dl->origin, 4, rv, dl->origin);
+	VectorMA (dl->origin, 18, fv, end);
+	tr = CM_BoxTrace (dl->origin, end, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
+	VectorCopy (tr.endpos, dl->origin);
 	if (silenced)
 		dl->radius = 300 + (Q_rand()&31);
 	else
 		dl->radius = 500 + (Q_rand()&31);
 	dl->minlight = 32;
-	dl->die = cl.time;
+	dl->die = cl.time + 11;		// the light lasts 11 ms
 
 	// Kingpin: a slightly random default colour (a flash with no colour of its own keeps it)
 	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);
@@ -457,7 +462,7 @@ void CL_ParseMuzzleFlash2 (void)
 	VectorCopy (origin,  dl->origin);
 	dl->radius = 200 + (Q_rand()&31);
 	dl->minlight = 32;
-	dl->die = cl.time;
+	dl->die = cl.time + 11;
 
 	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);dl->color[1] = Q_rand() * (0.2 / Q_RAND_MAX) + 0.4;dl->color[2] = 0;
 }
