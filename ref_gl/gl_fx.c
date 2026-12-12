@@ -486,7 +486,8 @@ static const char fx_fs[] =
 	"uniform float u_soft;\n"
 	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near 4, far 4096 (MYgluPerspective in R_SetupGL)
 	"{\n"
-	"\treturn 32768.0 / (4096.0 - d * 4092.0);\n"
+	"\tconst float n = 4.0, f = 4096.0;\n"
+	"\treturn n * f / (f - d * (f - n));\n"
 	"}\n"
 	"#endif\n"
 	"void main ()\n"
