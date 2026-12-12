@@ -2171,7 +2171,7 @@ static void Gtan_Set (const SMikkTSpaceContext *c, const float t[], const float 
 	o[0] = t[0]; o[1] = t[1]; o[2] = t[2]; o[3] = sign;
 }
 
-// the file's TANGENT of one primitive's vertices against the rules of the format (22.3); 1 ok, else 0 and msg
+// the file's TANGENT of one primitive's vertices against the rules of the format; 1 ok, else 0 and msg
 static int Gltf_TangentAttrOk (const cgltf_accessor *ta, const cgltf_accessor *pa, char *msg, int size)
 {
 	if (ta->type != cgltf_type_vec4 || ta->component_type != cgltf_component_type_r_32f || ta->normalized)
@@ -2383,7 +2383,7 @@ static void Gltf_TangentToQuake (const float *t, const float *M3, int detneg, fl
 	out[3] = detneg ? -t[3] : t[3];
 }
 
-// does any drawn primitive's material have a normalTexture (then the model gets tangents: 22.3)
+// does any drawn primitive's material have a normalTexture (then the model gets tangents)
 static int Gltf_NeedTangents (const cgltf_node *const *dnl, int ndn)
 {
 	int			d;
@@ -3475,9 +3475,9 @@ fail:
 //=============================================================================
 // morph targets driven by the `weights` animation. Which convention a morph file uses, and the weights of every game frame.
 //
-// "frames": game frame k = base + morph target k (what tools/models/mdx2gltf.py writes; the fast path of 11.4, unchanged arithmetic).
+// "frames": game frame k = base + morph target k (what tools/models/mdx2gltf.py writes; the fast path, unchanged arithmetic).
 // "animation": game frame k = base + sum of target i x weight i, the weights sampled from the node's `weights` channel at the frame's clip time
-//   (glTF 2.0 3.7.2.2 / 3.11), the clip time from the frame mapping (X.frames or extras.kingpin.frames, the `range` lines of 11.10; default: the
+//   (glTF 2.0 3.7.2.2 / 3.11), the clip time from the frame mapping (X.frames or extras.kingpin.frames, the `range` lines; default: the
 //   first clip with a weights channel at k / 10 s); a clip without a weights channel for the node, or a frame in no range, uses node.weights,
 //   else mesh.weights, else zeros (3.7.4).
 // Which one: extras.kingpin.morph on the mesh node says it; else a file without a weights channel is "frames"; else the weights animation is

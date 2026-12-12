@@ -986,7 +986,7 @@ void CL_ParseFrame (void)
 		// fire entity events
 		CL_FireEntityEvents (&cl.frame);
 		{
-			extern void CL_AnimObserveFrame (void);	/* cl_anim.c: the animation tracker watches the frame stream (design section 13) */
+			extern void CL_AnimObserveFrame (void);	/* cl_anim.c: the animation tracker watches the frame stream */
 
 			CL_AnimObserveFrame ();
 		}
@@ -1762,7 +1762,7 @@ extern float		wobble_target[3];		/* vehicle wobble: target (random) offsets */
 extern int			wobble_kick_time;			/* vehicle wobble: time of the last random kick (initialised to -999) */
 extern int			bfg_lightramp[6];		/* bfg_lightramp */
 
-/* a model of an animated entity (design section 13): the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
+/* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
 #define CL_ADD_ANIM_ENT()	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent); } while (0)
 
 /*
@@ -2158,7 +2158,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
-		// the animation layer (design section 13): this entity's request, if its first model declares a table; every model it submits below shares it
+		// the animation layer: this entity's request, if its first model declares a table; every model it submits below shares it
 		ent.anim = 0;
 		anim_handle = (!(renderfx & RF_BEAM) && re.SetEntityAnims) ? CL_AnimEntityHandle (s1) : 0;
 
@@ -2482,7 +2482,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 
 	{
-		extern int CL_AnimViewWeaponHandle (void);	/* cl_anim.c: the animation layer's request of the view weapon (design section 13) */
+		extern int CL_AnimViewWeaponHandle (void);	/* cl_anim.c: the animation layer's request of the view weapon */
 
 		anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
 	}

@@ -62,7 +62,7 @@ typedef struct
 	int					step;				// signed frame step of a CONTINUE / JOINED (loops: shortest way round)
 	int					step_time;			// ms: where the lerp of the last observation starts (servertime - 100)
 	int					t_enter;			// ms: where the current state was entered (the free clock's zero)
-	// the sample stack (13.3.1): [nst - 1] is the live sample (its position is computed from the state and the clock), the ones below are frozen positions fading
+	// the sample stack: [nst - 1] is the live sample (its position is computed from the state and the clock), the ones below are frozen positions fading
 	// out under the newer ones. The weight of sample k is fade_k * prod (1 - fade_j, j newer than k); the bottom one has no fade-in of its own.
 	int					nst;
 	struct

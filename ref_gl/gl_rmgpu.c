@@ -1265,7 +1265,7 @@ typedef struct rmg_pbrprog_s
 #define RMG_PBR_VARIANTS	16
 static rmg_pbrprog_t	rmg_pbr_progs[RMG_PBR_VARIANTS];
 static char				*rmg_pbr_vs, *rmg_pbr_fs;
-int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers line: 22.7)
+int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers line)
 
 static int RMG_PbrKey (const rmg_draw_t *d)
 {

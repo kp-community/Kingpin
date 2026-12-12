@@ -321,7 +321,7 @@ static void CL_AnimFireEvents (const cla_t *a, const ranim_def_t *def)
 	}
 	CL_AnimEventSounds (def);
 	if (CL_AnimFireEjects (a, def))
-		S_EventDrift ();		// the start clock of the server's sounds moves as it did with 21.5's events (sound events only, as on the casings branch)
+		S_EventDrift ();		// the start clock of the server's sounds moves as it does with the sound events (sound events only, as on the casings branch)
 	if (!cl_ev_nsound)
 	{
 		CL_AnimEventsDrop ();	// eject events only: no sound queue

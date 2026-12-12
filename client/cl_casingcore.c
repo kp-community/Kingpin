@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
  * cl_casingcore.c: the view-weapon casing ejector, the engine-independent part. See cl_casingcore.h.
  *
  * Syntax of X.eject: `key = value[, value]` per line, `#` starts a comment, keys are words separated by single spaces (case and
- * extra spaces ignored). There are no blocks. At most 256 lines and 64 KB, an optional UTF-8 byte order mark. Error policy (18.2): every error is
+ * extra spaces ignored). There are no blocks. At most 256 lines and 64 KB, an optional UTF-8 byte order mark. Every error is
  * reported once with its line, and a file with an error is rejected whole (the caller says so and the weapon ejects nothing). Nothing is clamped at
  * load; the only clamp is the 3 sd of a draw, which is the feature.
  */

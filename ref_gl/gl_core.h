@@ -82,7 +82,7 @@ typedef struct {
 	int      max_elements_vertices, max_elements_indices;
 	// optional, run-time detected, each with a defined behaviour when absent
 	qboolean map_buffer_range;					// GL 3.0 / ARB_map_buffer_range    -> else glBufferSubData
-	qboolean vertex_array_object;				// GL 3.0 / ARB_vertex_array_object -> else attribute cache (reported only, see 8.4 note in gl_vstate.c)
+	qboolean vertex_array_object;				// GL 3.0 / ARB_vertex_array_object -> else attribute cache (reported only, not used: see gl_vstate.c)
 	qboolean draw_elements_base_vertex;			// GL 3.2 / ARB_draw_elements_base_vertex -> else rebased indices
 	qboolean instanced_arrays;					// GL 3.3 / ARB_instanced_arrays    -> else one draw per instance
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent

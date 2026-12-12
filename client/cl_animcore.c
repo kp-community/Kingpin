@@ -260,7 +260,7 @@ static int FrameListed (const ranim_layer_t *L, int frame)
 
 // a transition: the old live sample freezes where it is displayed, a new live sample starts with the fade the table declares. Samples hidden by a newer one that has
 // finished its fade are dropped; when the stack is still over the model's limit the lightest goes, the rest keeps its weights and the weights sum to 1 again
-// (a pop no larger than the dropped weight, counted: this is the snap of 13.6.2 when transitions chain faster than their fades).
+// (a pop no larger than the dropped weight, counted: this is the snap when transitions chain faster than their fades).
 static void PushTransition (cla_t *a, const ranim_def_t *def, int from, int to, int disp, int snap, float pos, short first, short count, int flags)
 {
 	float	w[RANIM_MAX_SAMPLES + 1], seconds;

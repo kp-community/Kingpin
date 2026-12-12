@@ -757,7 +757,7 @@ gl_modulate, lighting rgb, minlight and glow, without dynamic lights (RM_DrawEnt
 - directional lighting (up to 12, ML_Gather): A = A_side = lin (ambient), R_j = lin (min (ambient + c_j, 1)) - lin (ambient);
 - lighting = flat: A = A_side = lin (min (s, 1)), no light.
 */
-static cvar_t	*r_pbrlightalt;			// development (22.8, the author's sheet (a) only): 1 = "decode every light and add", no ceiling
+static cvar_t	*r_pbrlightalt;			// development: 1 = "decode every light and add", no ceiling
 
 static void RM_PbrLights (const rmodel_t *rm, rmg_draw_t *g)
 {
@@ -822,7 +822,7 @@ static void RM_PbrLights (const rmodel_t *rm, rmg_draw_t *g)
 			g->pbr_lmode = 1;
 		VectorCopy (g->pbr_ldir0, g->pbr_ld[0]);
 	}
-	memcpy (g->rot, em_rot, sizeof(g->rot));		// model -> world (the reflection vector of the environment term, 22.6)
+	memcpy (g->rot, em_rot, sizeof(g->rot));		// model -> world (the reflection vector of the environment term)
 	// the eye in model space (the entity transform is orthonormal)
 	VectorSubtract (em_vieworg, em_trans, d);
 	for (i = 0; i < 3; i++)
@@ -1033,7 +1033,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 				mat = mesh->mat;
 			own_img = m->image && m->skin != RMP_SKIN_ENGINE;
 			if (m->image && (rm_skin_missing || own_img))
-				skin = m->image;				// skin = embedded / PATH (13.14): the model's own image wins over the original's skin, entity skins and part skins
+				skin = m->image;				// skin = embedded / PATH: the model's own image wins over the original's skin, entity skins and part skins
 			if (m->num_skinvars)
 			{
 				// skin N = PATH: the image for skin number N (the entity's skinnum, or the part skin of the sub-object, pain-skin slots included)
@@ -2078,7 +2078,7 @@ draws through the real draw path (RM_DrawEntity_ with rm_warm: the runs build th
 (when the model reflects), table and directional lighting, a shell, the frame lerp and the same frame, an entity near and far (the reflection's line
 of sight per vertex or per entity), the shadow styles of the model; the third frame stream (BLEND3) for a model with an animation declaration.
 Nothing is drawn, no emitter spawns (Q_rand () is untouched), the cull and the frame-rate rule of the shadows are skipped, the profile counters are not
-fed. What cannot be known at load is listed in 22.7.
+fed. A program this does not build is built the first time a draw needs it.
 =================
 */
 void RM_WarmModel (model_t *mod)

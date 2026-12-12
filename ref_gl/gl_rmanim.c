@@ -1162,7 +1162,7 @@ static void Anim_Collect (const ranim_req_t *rq, int nf, anim_frame_t *e, int *n
 
 static int	rm_anim_framedrops;
 
-// frames dropped because a request touched more of them than the model's streams carry (the snap of 13.6.2), since start-up
+// frames dropped because a request touched more of them than the model's streams carry (the snap), since start-up
 int RM_AnimFrameDrops (void)
 {
 	return rm_anim_framedrops;
@@ -1228,7 +1228,7 @@ int RM_AnimFrames (const rmodel_t *rm, const ranim_req_t *rq, int maxf, int *fra
 	return 3;
 }
 
-// every distinct frame the samples of a request touch (the cull box is the union of their boxes, 13.5); returns the count
+// every distinct frame the samples of a request touch (the cull box is the union of their boxes); returns the count
 int RM_AnimTouched (const rmodel_t *rm, const ranim_req_t *rq, int *frames, int max)
 {
 	anim_frame_t	e[2 * RANIM_MAX_SAMPLES + 2];

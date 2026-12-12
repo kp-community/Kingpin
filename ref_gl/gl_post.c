@@ -79,8 +79,8 @@ static struct
 	int		ztrick_said;
 	int		half_float;				// RGBA16F bloom levels
 	int		skip_decode;			// EXT_texture_sRGB_decode: an sRGB texture can be read as its stored bytes
-	int		srgb;					// the scene is resolved gamma-correctly (sRGB storage, resolved with FRAMEBUFFER_SRGB): 26.10
-	int		located;				// the frame's sample locations were set to the window's (ARB / NV_sample_locations): 26.10
+	int		srgb;					// the scene is resolved gamma-correctly (sRGB storage, resolved with FRAMEBUFFER_SRGB)
+	int		located;				// the frame's sample locations were set to the window's (ARB / NV_sample_locations)
 	int		max_samples, max_rb;
 	// the scene (window-sized)
 	GLuint	fbo, rb_color, rb_depth;	// rb_color only when multisampled
