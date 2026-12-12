@@ -457,5 +457,5 @@ void R_DrawParticles (void)
 // 0 to 1
 float frand (void)
 {
-	return (rand () & 0x7fff) / 32767.0f;
+	return Q_rand () / (float)Q_RAND_MAX;
 }

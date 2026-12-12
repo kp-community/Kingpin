@@ -22,7 +22,7 @@ See the GNU General Public License for more details.
  * part skins and masks, scale, weapon model, glow, ...), draws the model with R_DrawMeshModel and records what it asks
  * OpenGL for: the triangles in draw order with position, colour and texcoord bits of every vertex, the texture binds and the
  * state calls (enable/disable, blend, matrices, depth range, ...), the sfx sprites spawned (SPR_Spawn arguments), the
- * muzzle flash record and the rand () state afterwards. Nothing is drawn: the vertex-emitting calls are recorded, not
+ * muzzle flash record and the Q_rand () state afterwards. Nothing is drawn: the vertex-emitting calls are recorded, not
  * forwarded. One log line per model and configuration holds the FNV hash of that record. The log is deterministic, so two
  * builds are compared as text; earlier logs were made while the old draw code (R_DrawAliasModel) was
  * still in the tree and compared against it call by call, with 0 differences, so a later log that equals them carries the
@@ -40,7 +40,7 @@ See the GNU General Public License for more details.
  * also writes <logfile>.rec: every replacement record in full (comparing two replacements of one original word by
  * word). Per record: "RREC", the model name (64 bytes), the configuration name (16 bytes), the word count n (int), the n words, the n kinds
  * (1 = float) and the n segments (0 = draw: triangles, binds, state, the GPU path's draw records; 1 = an sfx sprite (R_SFX_Sprites_New
- * arguments); 2 = the rand () state and the muzzle flash record after the draw). Little-endian, as written by the engine.
+ * arguments); 2 = the Q_rand () state and the muzzle flash record after the draw). Little-endian, as written by the engine.
  */
 #include "gl_local.h"
 #include "gl_imgenc.h"
@@ -73,7 +73,7 @@ static unsigned		*tlog;
 static unsigned char	*tkind;			// per word: 1 = float, 0 = integer / code (the glTF comparison allows a tolerance on floats only)
 static int			tlen, tcap;
 static int			tactive;
-static unsigned char	*tseg;			// per word: its segment (r_modeltest ... gltf dump): 0 draw, 1 sprite, 2 rand () state and muzzle record
+static unsigned char	*tseg;			// per word: its segment (r_modeltest ... gltf dump): 0 draw, 1 sprite, 2 Q_rand () state and muzzle record
 static unsigned char	tseg_cur;
 
 static void Lk (unsigned w, int kind)
@@ -558,7 +558,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	spr_ticks = 0x1f;
 	memset (&view_flash, 0, sizeof(view_flash));
 	em_pass = 1000;
-	srand (4242);
+	Q_srand (4242);
 	GL_Bind (r_particletexture->texnum);
 	GL_TexEnv (GL_REPLACE);
 	cur_col[0] = cur_col[1] = cur_col[2] = cur_col[3] = 1;
@@ -578,7 +578,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 		R_DrawMeshModel (&te, 0);
 	}
 	tseg_cur = 2;
-	L (T_RAND); L ((unsigned)rand ());
+	L (T_RAND); L ((unsigned)Q_rand ());
 	FnvMuzzle (NULL);
 	tseg_cur = 0;
 	tactive = 0;
@@ -833,7 +833,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	spr_ticks = 0x1f;
 	memset (&view_flash, 0, sizeof(view_flash));
 	em_pass = 1000;
-	srand (4242);
+	Q_srand (4242);
 	qglEnable (GL_TEXTURE_2D);
 	for (k = 0; k < 1; k++)
 	{

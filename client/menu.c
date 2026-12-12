@@ -411,7 +411,7 @@ void M_Main_Draw (void)
 		tick = 1;
 		main_menu_anim_time = now + 25;
 	}
-	if ((rand () & 31) == 22)
+	if ((Q_rand () & 31) == 22)
 		jitter = 1;
 
 	re.DrawStretchPic (0, 0, M_VW(), M_VH(), "/pics/backround.tga");
@@ -4200,9 +4200,9 @@ void PlayerConfig_MenuDraw( void )
 		frame++;
 		if ( frame > s_anim_end )
 		{
-			if ( !s_anim_start && rand() % 100 < 20 )
+			if ( !s_anim_start && Q_rand() % 100 < 20 )
 			{
-				i = rand() % 3;
+				i = Q_rand() % 3;
 				s_anim_start = s_anim_table[++i][0];
 				s_anim_end = s_anim_table[i][1];
 			}

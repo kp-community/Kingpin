@@ -294,15 +294,15 @@ void CL_ParseMuzzleFlash (void)
 	VectorMA (dl->origin, 18, fv, dl->origin);
 	VectorMA (dl->origin, 16, rv, dl->origin);
 	if (silenced)
-		dl->radius = 300 + (rand()&31);
+		dl->radius = 300 + (Q_rand()&31);
 	else
-		dl->radius = 500 + (rand()&31);
+		dl->radius = 500 + (Q_rand()&31);
 	dl->minlight = 32;
 	dl->die = cl.time;
 
 	// Kingpin: a slightly random default colour (a flash with no colour of its own keeps it)
-	dl->color[0] = 1.0 - rand() * (0.1 / 32767.0);
-	dl->color[1] = 0.4 + rand() * (0.2 / 32767.0);
+	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);
+	dl->color[1] = 0.4 + Q_rand() * (0.2 / Q_RAND_MAX);
 	dl->color[2] = 0;
 
 	if (silenced)
@@ -330,12 +330,12 @@ void CL_ParseMuzzleFlash (void)
 		break;
 	case MZ_PISTOL:
 		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistola%i.wav", (rand() % 4) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistola%i.wav", (Q_rand() % 4) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
 		break;
 	case MZ_PISTOL_DAMAGE_MOD:
 		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistolf%i.wav", (rand() % 4) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/pistol/pistolf%i.wav", (Q_rand() % 4) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
 		break;
 	case MZ_BLASTER:
@@ -352,7 +352,7 @@ void CL_ParseMuzzleFlash (void)
 		break;
 	case MZ_MACHINEGUN:
 		dl->color[0] = 1;dl->color[1] = 0.6;dl->color[2] = 0.23;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
 		break;
 	case MZ_SHOTGUN:
@@ -365,29 +365,29 @@ void CL_ParseMuzzleFlash (void)
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/shotgun/sshotf1b.wav"), volume, ATTN_NORM, 0);
 		break;
 	case MZ_CHAINGUN1:
-		dl->radius = 200 + (rand()&31);
+		dl->radius = 200 + (Q_rand()&31);
 		dl->color[0] = 1;dl->color[1] = 0.25;dl->color[2] = 0;
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
 		break;
 	case MZ_CHAINGUN2:
-		dl->radius = 225 + (rand()&31);
+		dl->radius = 225 + (Q_rand()&31);
 		dl->color[0] = 1;dl->color[1] = 0.5;dl->color[2] = 0;
 		dl->die = cl.time  + 0.1;	// long delay
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.05);
 		break;
 	case MZ_CHAINGUN3:
-		dl->radius = 250 + (rand()&31);
+		dl->radius = 250 + (Q_rand()&31);
 		dl->color[0] = 1;dl->color[1] = 1;dl->color[2] = 0;
 		dl->die = cl.time  + 0.1;	// long delay
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.033);
-		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (rand() % 5) + 1);
+		Com_sprintf(soundname, sizeof(soundname), "weapons/machinegun/machgf%ib.wav", (Q_rand() % 5) + 1);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound(soundname), volume, ATTN_NORM, 0.066);
 		break;
 	case MZ_BARMACHINEGUN:
@@ -455,11 +455,11 @@ void CL_ParseMuzzleFlash2 (void)
 
 	dl = CL_AllocDlight (ent);
 	VectorCopy (origin,  dl->origin);
-	dl->radius = 200 + (rand()&31);
+	dl->radius = 200 + (Q_rand()&31);
 	dl->minlight = 32;
 	dl->die = cl.time;
 
-	dl->color[0] = 1.0 - rand() * 3.0518509475997192e-06;dl->color[1] = rand() * 6.1037018951994385e-06 + 0.4;dl->color[2] = 0;
+	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);dl->color[1] = Q_rand() * (0.2 / Q_RAND_MAX) + 0.4;dl->color[2] = 0;
 }
 
 void CL_ParseMuzzleFlash3 (void)
@@ -474,7 +474,7 @@ void CL_ParseMuzzleFlash3 (void)
 	switch (MSG_ReadByte (&net_message))
 	{
 	case 1:
-		switch (rand() % 4)
+		switch (Q_rand() % 4)
 		{
 		case 0:
 			S_StartSound (NULL, i, 0, S_RegisterSound ("weapons/bullethit_tin.wav"), 1, 1, 0.1f);
@@ -486,7 +486,7 @@ void CL_ParseMuzzleFlash3 (void)
 			S_StartSound (NULL, i, 0, S_RegisterSound ("weapons/bullethit_tin3.wav"), 1, 1, 0.1f);
 			break;
 		case 3:
-			Com_sprintf (name, sizeof(name), "weapons/ric%d.wav", rand() % 3 + 1);
+			Com_sprintf (name, sizeof(name), "weapons/ric%d.wav", Q_rand() % 3 + 1);
 			S_StartSound (NULL, i, 0, S_RegisterSound (name), 1, 1, 0.1f);
 			break;
 		}
@@ -576,7 +576,7 @@ void CL_ParticleEffect (vec3_t org, vec3_t dir, int color, int count)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = color + (rand()&7);
+		p->color = color + (Q_rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
@@ -617,10 +617,10 @@ void CL_ParticleEffect2 (vec3_t org, vec3_t dir, int color, int count)
 		p->time = cl.time;
 		p->color = color;
 
-		d = rand()&7;
+		d = Q_rand()&7;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
+			p->org[j] = org[j] + ((Q_rand()&7)-4) + d*dir[j];
 			p->vel[j] = crand()*20;
 		}
 
@@ -657,10 +657,10 @@ void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count)
 		p->time = cl.time;
 		p->color = color;
 
-		d = rand()&7;
+		d = Q_rand()&7;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
+			p->org[j] = org[j] + ((Q_rand()&7)-4) + d*dir[j];
 			p->vel[j] = crand()*20;
 		}
 
@@ -955,12 +955,12 @@ void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2)
 	VectorScale (dir, 32, v32);
 	VectorCopy (start, pos);
 
-	n = rand()%3 + 2;
+	n = Q_rand()%3 + 2;
 	for (i=0 ; i<n ; i++)
 	{
 		VectorCopy (dir, vel);
 		for (j=0 ; j<2 ; j++)
-			vel[j] += ((rand()%20) - 10) * 0.03;
+			vel[j] += ((Q_rand()%20) - 10) * 0.03;
 		VectorScale (vel, 200, vel);
 		p = CL_SpawnSpark (pos, vel, frand() + 0.5, 0.5f);
 		if (!p)
@@ -974,12 +974,12 @@ void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2)
 		p->spin[1] = (1.0 / p->life) * -0.4;
 	}
 
-	n = rand()%4 + 3;
+	n = Q_rand()%4 + 3;
 	for (i=0 ; i<n ; i++)
 	{
 		VectorCopy (dir2, vel);
 		for (j=0 ; j<2 ; j++)
-			vel[j] += ((rand()%20) - 10) * 0.03;
+			vel[j] += ((Q_rand()%20) - 10) * 0.03;
 		VectorScale (vel, 300, vel);
 		p = CL_SpawnSpark (end, vel, frand() + 0.5, 0.1f);
 		if (!p)
@@ -1007,11 +1007,11 @@ void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float l
 		scale = (frand() + 1.0) * 0.5;
 		VectorCopy (dir, vel);
 		for (j=0 ; j<3 ; j++)
-			vel[j] += ((rand()%20) - 10) * 0.1;
+			vel[j] += ((Q_rand()%20) - 10) * 0.1;
 		if (dir[2] == 1.0)
-			vel[2] = (dir[2] - 0.5) + (rand()%20) * 0.05;
+			vel[2] = (dir[2] - 0.5) + (Q_rand()%20) * 0.05;
 		VectorScale (vel, speed, vel);
-		rand ();
+		Q_rand ();
 		p = CL_SpawnSpark (org, vel, scale*lifea, scale*lifeb);
 		if (!p)
 			return;
@@ -1038,7 +1038,7 @@ void CL_AddSnowParticle (vec3_t org, float top, float floorz)
 	active_weather_particles = p;
 
 	p->time = cl.time;
-	p->color = (rand()&7) + 10;
+	p->color = (Q_rand()&7) + 10;
 	VectorCopy (org, p->org);
 	p->vel[0] = p->vel[1] = 0;
 	p->vel[2] = -50;
@@ -1063,7 +1063,7 @@ void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused)
 	active_weather_particles = p;
 
 	p->time = cl.time;
-	p->color = (rand()&7) + 10;
+	p->color = (Q_rand()&7) + 10;
 	VectorCopy (org, p->org);
 	p->vel[0] = p->vel[1] = 0;
 	p->vel[2] = -225;
@@ -1107,10 +1107,10 @@ void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count)
 
 		for (i=0 ; i<count ; i++)
 		{
-			d = (rand()%15) * 0.2 + 0.5;
-			vel[0] = rand()%150 - 75;
-			vel[1] = rand()%150 - 75;
-			vel[2] = rand()%150 - 50;
+			d = (Q_rand()%15) * 0.2 + 0.5;
+			vel[0] = Q_rand()%150 - 75;
+			vel[1] = Q_rand()%150 - 75;
+			vel[2] = Q_rand()%150 - 50;
 			if (vel[2] > 100)
 				vel[2] = 100;
 			VectorScale (vel, 0.5, vel);
@@ -1119,7 +1119,7 @@ void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count)
 				VectorScale (vel, 0.02f, vel);
 				vel[2] = -20;
 			}
-			re.SFXSpritesNew (rand()%9 + 0x47, count != 1, org, vel, 0, 1, 1, 0, -1, d*scale, d*scale, d*scale, d*scale);
+			re.SFXSpritesNew (Q_rand()%9 + 0x47, count != 1, org, vel, 0, 1, 1, 0, -1, d*scale, d*scale, d*scale, d*scale);
 		}
 		return;
 	}
@@ -1136,13 +1136,13 @@ spawn:
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = (rand()&7) + color;
+		p->color = (Q_rand()&7) + color;
 		p->type = type;
 
-		d = rand()&9;
+		d = Q_rand()&9;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = (rand()&7) - 4 + d*dir[j] + org[j];
+			p->org[j] = (Q_rand()&7) - 4 + d*dir[j] + org[j];
 			v = crand()*20;
 			p->vel[j] = v;
 		}
@@ -1183,9 +1183,9 @@ void CL_FlameThrowerTrail (centity_t *cent, vec3_t org)
 		pos[0] = crand()*4 + org[0];
 		pos[1] = crand()*4 + org[1];
 		pos[2] = crand()*20 + org[2] + 16;
-		size = rand()%10 + 20;
+		size = Q_rand()%10 + 20;
 		a = size;
-		re.SFXSpritesNew (110, 0, pos, vec3_origin, 0, 0.6f, 1.0f, 1.0f, 0.15f, a, (float)(rand()%20) + ((size>>2) + size), (float)(size>>1) + a, (float)(rand()%25) + size*2);
+		re.SFXSpritesNew (110, 0, pos, vec3_origin, 0, 0.6f, 1.0f, 1.0f, 0.15f, a, (float)(Q_rand()%20) + ((size>>2) + size), (float)(size>>1) + a, (float)(Q_rand()%25) + size*2);
 	}
 }
 
@@ -1213,12 +1213,12 @@ void CL_TeleporterParticles (entity_state_t *ent)
 
 		for (j=0 ; j<2 ; j++)
 		{
-			p->org[j] = ent->origin[j] - 16 + (rand()&31);
+			p->org[j] = ent->origin[j] - 16 + (Q_rand()&31);
 			p->vel[j] = crand()*14;
 		}
 
-		p->org[2] = ent->origin[2] - 8 + (rand()&7);
-		p->vel[2] = 80 + (rand()&7);
+		p->org[2] = ent->origin[2] - 8 + (Q_rand()&7);
+		p->vel[2] = 80 + (Q_rand()&7);
 
 		p->accel[0] = p->accel[1] = 0;
 		p->accel[2] = -PARTICLE_GRAVITY;
@@ -1252,11 +1252,11 @@ void CL_LogoutEffect (vec3_t org, int type)
 		p->time = cl.time;
 
 		if (type == MZ_LOGIN)
-			p->color = 0xd0 + (rand()&7);	// green
+			p->color = 0xd0 + (Q_rand()&7);	// green
 		else if (type == MZ_LOGOUT)
-			p->color = 0x40 + (rand()&7);	// red
+			p->color = 0x40 + (Q_rand()&7);	// red
 		else
-			p->color = 0xe0 + (rand()&7);	// yellow
+			p->color = 0xe0 + (Q_rand()&7);	// yellow
 
 		p->org[0] = org[0] - 16 + frand()*32;
 		p->org[1] = org[1] - 16 + frand()*32;
@@ -1294,12 +1294,12 @@ void CL_ExplosionParticles (vec3_t org)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = 0xe0 + (rand()&7);
+		p->color = 0xe0 + (Q_rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()%32)-16);
-			p->vel[j] = (rand()%384)-192;
+			p->org[j] = org[j] + ((Q_rand()%32)-16);
+			p->vel[j] = (Q_rand()%384)-192;
 		}
 
 		p->accel[0] = p->accel[1] = 0;
@@ -1334,20 +1334,20 @@ void CL_BigTeleportParticles (vec3_t org)
 
 		p->time = cl.time;
 
-		p->color = colortable[rand()&3];
+		p->color = colortable[Q_rand()&3];
 
-		angle = M_PI*2*(rand()&1023)/1023.0;
-		dist = rand()&31;
+		angle = M_PI*2*(Q_rand()&1023)/1023.0;
+		dist = Q_rand()&31;
 		p->org[0] = org[0] + cos(angle)*dist;
-		p->vel[0] = cos(angle)*(70+(rand()&63));
+		p->vel[0] = cos(angle)*(70+(Q_rand()&63));
 		p->accel[0] = -cos(angle)*100;
 
 		p->org[1] = org[1] + sin(angle)*dist;
-		p->vel[1] = sin(angle)*(70+(rand()&63));
+		p->vel[1] = sin(angle)*(70+(Q_rand()&63));
 		p->accel[1] = -sin(angle)*100;
 
-		p->org[2] = org[2] + 8 + (rand()%90);
-		p->vel[2] = -100 + (rand()&31);
+		p->org[2] = org[2] + 8 + (Q_rand()%90);
+		p->vel[2] = -100 + (Q_rand()&31);
 		p->accel[2] = PARTICLE_GRAVITY*4;
 		p->alpha = 1.0;
 
@@ -1381,12 +1381,12 @@ void CL_BlasterParticles (vec3_t org, vec3_t dir)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = 0xe0 + (rand()&7);
+		p->color = 0xe0 + (Q_rand()&7);
 
-		d = rand()&15;
+		d = Q_rand()&15;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
+			p->org[j] = org[j] + ((Q_rand()&7)-4) + d*dir[j];
 			p->vel[j] = dir[j] * 30 + crand()*40;
 		}
 
@@ -1504,7 +1504,7 @@ void CL_FlagTrail (vec3_t start, vec3_t end, float color)
 /* The EF_GRENADE (0x20) branch of CL_AddPacketEntities calls it (then V_AddLight): half the frames one SFX sprite (type 8) at the entity origin. */
 void CL_GrenadeTrailSprite (vec3_t org)
 {
-	if (rand() & 1)
+	if (Q_rand() & 1)
 		return;
 	re.SFXSpritesNew (8, 0, org, vec3_origin, 0, 0.4f, 0.5f, 0.0f, 0.2f, 1.0f, 96.0f, 1.0f, 96.0f);
 }
@@ -1650,7 +1650,7 @@ void CL_IonripperTrail (vec3_t start, vec3_t ent)
 		p->time = cl.time;
 		p->alpha = 0.5;
 		p->alphavel = -1.0 / (0.3 + frand() * 0.2);
-		p->color = 0xe4 + (rand()&3);
+		p->color = 0xe4 + (Q_rand()&3);
 
 		for (j=0; j<3; j++)
 		{
@@ -1713,7 +1713,7 @@ void CL_BubbleTrail (vec3_t start, vec3_t end)
 
 		p->alpha = 1.0;
 		p->alphavel = -1.0 / (1+frand()*0.2);
-		p->color = 4 + (rand()&7);
+		p->color = 4 + (Q_rand()&7);
 		for (j=0 ; j<3 ; j++)
 		{
 			p->org[j] = move[j] + crand()*2;
@@ -1750,7 +1750,7 @@ void CL_FlyParticles (vec3_t origin, int count)
 	if (!avelocities[0][0])
 	{
 		for (i=0 ; i<NUMVERTEXNORMALS*3 ; i++)
-			((float *)avelocities)[i] = (rand()&255) * 0.01;
+			((float *)avelocities)[i] = (Q_rand()&255) * 0.01;
 	}
 
 
@@ -1846,7 +1846,7 @@ void CL_BfgParticles (entity_t *ent)
 	if (!avelocities[0][0])
 	{
 		for (i=0 ; i<NUMVERTEXNORMALS*3 ; i++)
-			((float *)avelocities)[i] = (rand()&255) * 0.01;
+			((float *)avelocities)[i] = (Q_rand()&255) * 0.01;
 	}
 
 
@@ -1975,21 +1975,21 @@ void CL_TrapParticles (entity_t *ent)
 				active_particles = p;
 
 				p->time = cl.time;
-				p->color = 0xe0 + (rand()&3);
+				p->color = 0xe0 + (Q_rand()&3);
 
 				p->alpha = 1.0;
-				p->alphavel = -1.0 / (0.3 + (rand()&7) * 0.02);
+				p->alphavel = -1.0 / (0.3 + (Q_rand()&7) * 0.02);
 				
-				p->org[0] = org[0] + i + ((rand()&23) * crand());
-				p->org[1] = org[1] + j + ((rand()&23) * crand());
-				p->org[2] = org[2] + k + ((rand()&23) * crand());
+				p->org[0] = org[0] + i + ((Q_rand()&23) * crand());
+				p->org[1] = org[1] + j + ((Q_rand()&23) * crand());
+				p->org[2] = org[2] + k + ((Q_rand()&23) * crand());
 	
 				dir[0] = j * 8;
 				dir[1] = i * 8;
 				dir[2] = k * 8;
 	
 				VectorNormalize (dir);						
-				vel = (50 + rand())&63;
+				vel = (50 + Q_rand())&63;
 				VectorScale (dir, vel, p->vel);
 
 				p->accel[0] = p->accel[1] = 0;
@@ -2020,12 +2020,12 @@ void CL_BFGExplosionParticles (vec3_t org)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = 0xd0 + (rand()&7);
+		p->color = 0xd0 + (Q_rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()%32)-16);
-			p->vel[j] = (rand()%384)-192;
+			p->org[j] = org[j] + ((Q_rand()%32)-16);
+			p->vel[j] = (Q_rand()%384)-192;
 		}
 
 		p->accel[0] = p->accel[1] = 0;
@@ -2150,7 +2150,7 @@ void CL_AddParticles2 (void)
 			r = abs ((int)(p->floorz - p->top));
 			if (!r)
 				r = 1;
-			p->org[2] = p->top - (rand() % r + 1) + 1.0f;
+			p->org[2] = p->top - (Q_rand() % r + 1) + 1.0f;
 		}
 		alpha = p->alpha;
 
@@ -2182,7 +2182,7 @@ void CL_AddParticles2 (void)
 				r = 1;
 				if (a)
 					r = a;
-				p->org[2] = p->top - (rand() % r) + 1.0f;
+				p->org[2] = p->top - (Q_rand() % r) + 1.0f;
 			}
 		}
 
@@ -2209,7 +2209,7 @@ void CL_EntityEvent (entity_state_t *ent)
 	case EV_FOOTSTEP7:
 	case EV_FOOTSTEP8:
 		if (cl_footsteps->value)
-			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[ent->event - EV_FOOTSTEP0][rand()&3], 1, ATTN_IDLE, 0);
+			S_StartSound (NULL, ent->number, CHAN_BODY, cl_sfx_footsteps[ent->event - EV_FOOTSTEP0][Q_rand()&3], 1, ATTN_IDLE, 0);
 		break;
 	case EV_FALLSHORT0:
 	case EV_FALLSHORT1:

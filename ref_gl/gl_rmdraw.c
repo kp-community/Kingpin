@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
  * One function, R_DrawMeshModel, replaces R_DrawAliasModel, both frame-lerp functions, both shadow functions and both cull
  * functions of gl_mesh.c. Everything that decides the picture is carried over unchanged: the order of the steps, the
  * lighting (including retail's quirks: vertex-3 colour for directional MD2, the light vectors of the last static light, the
- * normal index of the current frame only), the posing expressions, the rand () sequence of the emitters. Submission is the
+ * normal index of the current frame only), the posing expressions, the Q_rand () sequence of the emitters. Submission is the
  * only change: strips and fans go out as glDrawElements over arrays of render vertices (same vertices in the same order as
  * the immediate-mode loops sent them).
  */
@@ -437,17 +437,17 @@ static image_t *RM_SkinForPart (entity_t *ent, int object)
 
 
 //=============================================================================
-// emitters (was R_Spawn_SFX_Sprites): logic and rand () sequence copied
+// emitters (was R_Spawn_SFX_Sprites): logic and Q_rand () sequence copied
 
-// rand () as about -1..1 and 0..1
+// Q_rand () as about -1..1 and 0..1
 static double RM_SRand (void)
 {
-	return rand () * 6.103701895199438e-05 - 1.0;
+	return Q_rand () * (2.0 / Q_RAND_MAX) - 1.0;
 }
 
 static double RM_URand (void)
 {
-	return rand () * 3.051850947599719e-05;
+	return Q_rand () * (1.0 / Q_RAND_MAX);
 }
 
 // base varied by up to the given fraction of itself, either way
@@ -509,7 +509,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 				{
 					static const int	flash_types[3] = {0x66, 0x6b, 0x6c};
 
-					def->type = flash_types[rand () % 3];
+					def->type = flash_types[Q_rand () % 3];
 				}
 				view_flash.image = spr_images[def->type];
 				memcpy (view_flash.matrix, GLS_Matrix (GL_MODELVIEW), sizeof(view_flash.matrix));
@@ -2077,7 +2077,7 @@ At the end of a model's load, every program its resolved materials can select is
 draws through the real draw path (RM_DrawEntity_ with rm_warm: the runs build their program instead of drawing): pass 0 and the reflection pass
 (when the model reflects), table and directional lighting, a shell, the frame lerp and the same frame, an entity near and far (the reflection's line
 of sight per vertex or per entity), the shadow styles of the model; the third frame stream (BLEND3) for a model with an animation declaration.
-Nothing is drawn, no emitter spawns (rand () is untouched), the cull and the frame-rate rule of the shadows are skipped, the profile counters are not
+Nothing is drawn, no emitter spawns (Q_rand () is untouched), the cull and the frame-rate rule of the shadows are skipped, the profile counters are not
 fed. What cannot be known at load is listed in 22.7.
 =================
 */

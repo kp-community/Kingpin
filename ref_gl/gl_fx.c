@@ -839,7 +839,7 @@ static void FX_ApplyColor (void)
 void FX_Flush (void)
 {
 	int			vs, vbo = 0;
-	const byte	*base;
+	const void	*xyz, *st, *rgba;
 
 	if (!fx_count)
 		return;
@@ -865,7 +865,9 @@ void FX_Flush (void)
 		GLB_CreateStream (&fx_vbo, GLC_ARRAY_BUFFER, FX_STREAMBYTES);
 		GLB_CreateStatic (&fx_ibo, GLC_ELEMENT_ARRAY_BUFFER, fx_quadidx, sizeof (fx_quadidx));
 	}
-	base = fx_verts;
+	xyz = fx_verts;
+	st = fx_verts + 12;
+	rgba = fx_verts + 20;
 	if (fx_vbo.id && fx_ibo.id)
 	{
 		// the upload: an unsynchronized mapped range of the ring (each draw's range is new since the last orphan, so the driver
@@ -888,7 +890,9 @@ void FX_Flush (void)
 			{
 				fx_vbo_head = off + bytes;
 				GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, fx_ibo.id);
-				base = (const byte *)(size_t)off;
+				xyz = (const void *)(size_t)off;
+				st = (const void *)(size_t)(off + 12);
+				rgba = (const void *)(size_t)(off + 20);
 				vbo = 1;
 			}
 			else
@@ -902,12 +906,12 @@ void FX_Flush (void)
 	qglEnableClientState (GL_TEXTURE_COORD_ARRAY);
 	qglEnableClientState (GL_COLOR_ARRAY);
 	qglDisableClientState (GL_NORMAL_ARRAY);
-	qglVertexPointer (3, GL_FLOAT, vs, base);
-	qglTexCoordPointer (2, GL_FLOAT, vs, base + 12);
+	qglVertexPointer (3, GL_FLOAT, vs, xyz);
+	qglTexCoordPointer (2, GL_FLOAT, vs, st);
 	if (fx_fmt == FXV_B)
-		qglColorPointer (4, GL_UNSIGNED_BYTE, vs, base + 20);
+		qglColorPointer (4, GL_UNSIGNED_BYTE, vs, rgba);
 	else
-		qglColorPointer (4, GL_FLOAT, vs, base + 20);
+		qglColorPointer (4, GL_FLOAT, vs, rgba);
 	PROF_COUNT (PROFC_FX_DRAWS, 1);
 	if (!strcmp (fx_path, "sfx"))
 		PROF_COUNT (PROFC_BATCH_FLUSHES, 1);

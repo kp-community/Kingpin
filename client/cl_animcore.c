@@ -65,7 +65,7 @@ static float Curve (int curve, float x)
 	return curve == RANIM_SMOOTH ? x * x * (3 - 2 * x) : x;
 }
 
-// an integer hash (murmur3 finalizer over the three numbers): the seeded variation of the shot layers. No rand (): its call order is part of the picture.
+// an integer hash (murmur3 finalizer over the three numbers): the seeded variation of the shot layers. No Q_rand (): its call order is part of the picture.
 unsigned CLA_Hash3 (unsigned a, unsigned b, unsigned c)
 {
 	unsigned	h = a * 0x9E3779B1u;
