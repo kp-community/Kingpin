@@ -471,6 +471,22 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 /*
 ==================
+CL_LiftGrenadeFromSolid
+
+A grenade that moved and is now inside solid is raised half a unit
+so that it is drawn above the floor
+==================
+*/
+void CL_LiftGrenadeFromSolid (entity_state_t *from, entity_state_t *to)
+{
+	if ((to->effects & EF_GRENADE)
+		&& !VectorCompare (to->origin, from->origin)
+		&& (CM_PointContents (to->origin, 0) & CONTENTS_SOLID))
+		to->origin[2] += 0.5f;
+}
+
+/*
+==================
 CL_ModelPartsDiffer
 
 Compares the fields of the model parts that the server sends
@@ -508,6 +524,11 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	frame->num_entities++;
 
 	CL_ParseDelta (old, state, newnum, bits);
+	CL_LiftGrenadeFromSolid (old, state);
+
+	// a delta from the previous frame's state keeps lerping when frames were dropped
+	if (old != &ent->baseline && state != &ent->baseline)
+		ent->serverframe = cl.frame.serverframe - 1;
 
 	// some data changes will force no lerping
 	if (state->modelindex != ent->current.modelindex

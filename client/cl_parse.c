@@ -1283,6 +1283,7 @@ void CL_ParseBaseline (void)
 	newnum = CL_ParseEntityBits ((unsigned *)&bits);
 	es = &cl_entities[newnum].baseline;
 	CL_ParseDelta (&nullstate, es, newnum, bits);
+	CL_LiftGrenadeFromSolid (&nullstate, es);
 }
 
 
