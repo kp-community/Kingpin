@@ -480,7 +480,7 @@ void EmitWaterPolys (msurface_t *fa);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
-void R_MarkLights (dlight_t *light, int bit, mnode_t *node);
+void R_MarkLights (dlight_t *light, unsigned bit, mnode_t *node);
 
 #if 0
 short LittleShort (short l);
@@ -542,7 +542,7 @@ void PART_DrawWeather (int n, const particle_t particles[], const unsigned color
 void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 
 // marking the surfaces a dynamic light or a light paint reaches
-void R_MarkLineLight (dlight_t *light, int bit);
+void R_MarkLineLight (dlight_t *light, unsigned bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 
 // fog

@@ -267,7 +267,8 @@ static struct
 	int				*facehost;		// per BSP face: the first overlay surface it hosts, -1 none (lightpaint)
 	int				*hostnext;		// per overlay surface: the next surface of the same host face
 	int				npaints;		// lightpaints taken over from host faces (development count)
-	int				*leafframe, *leafbits;	// dynamic lights of hostless surfaces: the leaves R_MarkLights' walk reaches, per frame
+	int				*leafframe;		// dynamic lights of hostless surfaces: the leaves R_MarkLights' walk reaches, per frame
+	unsigned		*leafbits;		// per leaf: the bits of the lights that reach it
 	int				nlights;		// KHR_lights_punctual lights in the file
 	int				whitepage;		// the 1 x 1 white page of unlit materials, -1 none yet
 	int				nunlit;			// surfaces of unlit materials
@@ -5514,7 +5515,7 @@ void OVL_Finish (model_t *mod)
 	free (fleaf);
 	free (fbox);
 	ovl.leafframe = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
-	ovl.leafbits = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
+	ovl.leafbits = (unsigned *)R_Calloc (mod->numleafs + 1, sizeof(unsigned), "OVL_Finish");
 	ovl.usable = RW_WorldShaderReady ();
 	if (ovl.usable && ovl.nwater && !OVL_WaterProgram ())
 		ovl.usable = 0;		// the water's lit translucent pass cannot be drawn: the whole map draws as 1999 (never half an overlay)
@@ -5702,7 +5703,7 @@ void OVL_Frame (void)
 }
 
 // R_MarkLights' walk (gl_light.c) for one light, recording the leaves it reaches instead of marking node surfaces
-static void OVL_LightLeafs (dlight_t *dlight, int lightBit, mnode_t *node)
+static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 {
 	int		leafIndex;
 
@@ -5741,7 +5742,7 @@ static int OVL_LightsReach (void)
 	{
 		if (*(int *)&dlight->kp_ext[0])
 			continue;		// a one-surface light
-		OVL_LightLeafs (dlight, 1 << lightNum, ovl.model->nodes);
+		OVL_LightLeafs (dlight, 1u << lightNum, ovl.model->nodes);
 		anyWalked = 1;
 	}
 	return anyWalked;
@@ -5755,7 +5756,8 @@ Dynamic lights of an overlay surface (the bits GL_RenderLightmappedPoly, WL_Ligh
 */
 static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int leavesReached)
 {
-	int		lightNum, leaf, lightBits = 0;
+	int			lightNum, leaf;
+	unsigned	lightBits = 0;
 
 	if (info->host >= 0)
 	{
@@ -5784,10 +5786,10 @@ static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int lea
 	{
 		const dlight_t	*dlight = &r_newrefdef.dlights[lightNum];
 
-		if (!(lightBits & (1 << lightNum)))
+		if (!(lightBits & (1u << lightNum)))
 			continue;
 		if (fabs (DotProduct (dlight->origin, surf->plane->normal) - surf->plane->dist) > dlight->intensity)
-			lightBits &= ~(1 << lightNum);
+			lightBits &= ~(1u << lightNum);
 	}
 
 	if (lightBits)

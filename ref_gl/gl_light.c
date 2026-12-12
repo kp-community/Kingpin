@@ -121,7 +121,7 @@ DYNAMIC LIGHTS
 R_MarkLights
 =============
 */
-void R_MarkLights (dlight_t *dlight, int lightBit, mnode_t *node)
+void R_MarkLights (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 {
 	cplane_t	*nodePlane;
 	float		planeDist;
@@ -170,7 +170,7 @@ Walks a segment through the tree and marks every lit surface on each
 node plane it crosses with the given dynamic light bit
 =============
 */
-int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, int lightBit, float lightRadius)
+int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, unsigned lightBit, float lightRadius)
 {
 	float		startDist, endDist, crossFrac;
 	int			nearSide;
@@ -227,7 +227,7 @@ A line light: marks the surfaces along the line from the start point in
 kp_ext[1..3] through the light origin, out to twice that distance
 =============
 */
-void R_MarkLineLight (dlight_t *dlight, int lightBit)
+void R_MarkLineLight (dlight_t *dlight, unsigned lightBit)
 {
 	vec3_t	lineStart, lineEnd;
 	int		axis;
@@ -263,9 +263,9 @@ void R_PushDlights (void)
 	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++, dlight++)
 	{
 		if (*(int *)&dlight->kp_ext[0])
-			R_MarkLineLight (dlight, 1<<lightNum);
+			R_MarkLineLight (dlight, 1u << lightNum);
 		else
-			R_MarkLights (dlight, 1<<lightNum, r_worldmodel->nodes);
+			R_MarkLights (dlight, 1u << lightNum, r_worldmodel->nodes);
 	}
 }
 
@@ -500,7 +500,7 @@ void R_AddDynamicLights (msurface_t *surf)
 
 	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++)
 	{
-		if (!(surf->dlightbits & (1<<lightNum)))
+		if (!(surf->dlightbits & (1u << lightNum)))
 			continue;		// this light was not marked on the surface
 
 		dlight = &r_newrefdef.dlights[lightNum];

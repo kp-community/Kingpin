@@ -741,7 +741,7 @@ void R_DrawInlineBModel (void)
 	if (!gl_flashblend->value)
 	{
 		for (lightnum = 0, light = r_newrefdef.dlights; lightnum < r_newrefdef.num_dlights; lightnum++, light++)
-			R_MarkLights (light, 1 << lightnum, currentmodel->nodes + currentmodel->firstnode);
+			R_MarkLights (light, 1u << lightnum, currentmodel->nodes + currentmodel->firstnode);
 	}
 
 	surf = &currentmodel->surfaces[currentmodel->firstmodelsurface];
@@ -868,7 +868,7 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 // how many dynamic lights touch the surface, for the profiler
 static void GL_CountDlights (const msurface_t *surf)
 {
-	unsigned	lightbits = (unsigned)surf->dlightbits;
+	unsigned	lightbits = surf->dlightbits;
 	int			count = 0;
 
 	// clear the lowest set bit until none is left
