@@ -1384,8 +1384,9 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					junc->hit_wall = 1;
 				}
 			}
-			// leave a burn mark where the first person flame hits the wall
-			if (viewmodel && (last_burnmark_time < cl.time - 100 || last_burnmark_time > cl.time))
+			// leave a burn mark where the first person flame hits the wall (only while the player's flame is on, or when
+			// the clock has gone back)
+			if (viewmodel && (((s1->renderfx2 & RF2_FLAMETHROWER) && last_burnmark_time < cl.time - 100) || last_burnmark_time > cl.time))
 			{
 				vec3_t	lp;
 
