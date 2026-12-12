@@ -4039,7 +4039,7 @@ static void Gltf_FreeCorners (int **pc, int nparts)
 
 
 // the tangent of every vertex in every tangent frame (Quake model space, unit xyz, w): the base tangent plus the frame's
-// TANGENT deltas (the weights of 20.2, as the positions), through the node transform. deltas 0: the base pose only (tframes 1); a one-frame
+// TANGENT deltas (weighted as the position deltas are), through the node transform. deltas 0: the base pose only (tframes 1); a one-frame
 // model whose target has tangent deltas has one set with them.
 static int Gltf_MorphTangentFrames (rmodel_t *rm, const gvset_t *vsets, int nvsets, const gmorph_t *pl, const float *btan, const int *xsrc,
 	int nv0, int nextra, int tframes, int deltas)
@@ -5136,7 +5136,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 					goto fail;
 				}
 				nf = (int)frames;
-				// (20.2 decides between one target per frame and the animation: they agree on a one-hot animation)
+				// (one target per frame or the animation's weights: both give the same frames for a one-hot animation)
 			}
 		}
 	}
