@@ -340,7 +340,7 @@ void CL_Record_f (void)
 	for (i=0; i<MAX_EDICTS ; i++)
 	{
 		ent = &cl_entities[i].baseline;
-		if (!ent->modelindex)
+		if (!ent->number)
 			continue;
 
 		if (buf.cursize + 64 > buf.maxsize)

@@ -737,7 +737,7 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 	}
 
 	if (cl.attractloop)
-		state->pmove.pm_type = PM_FREEZE;		// demo playback
+		state->pmove.pm_flags |= PMF_NO_PREDICTION;		// demo playback
 
 	//
 	// parse the rest of the player_state_t
@@ -1967,7 +1967,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			view_lighting = s1->model_lighting;
 
 			pm_type = cl.frame.playerstate.pmove.pm_type;
-			if (pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE)
+			if ((pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE) && !cl.attractloop)
 			{
 				// the vehicle wobbles the player model
 				ent.angles[0] = cl.viewangles[0];
@@ -2579,7 +2579,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ( ps->pmove.pm_type < PM_DEAD )
+	if ( ps->pmove.pm_type < PM_DEAD && !cl.attractloop )
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.predicted_angles[i];
@@ -2596,7 +2596,7 @@ void CL_CalcViewValues (void)
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 	// Kingpin: first person flamethrower effects for the local player
-	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD)
+	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD && !cl.attractloop)
 		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
 
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
