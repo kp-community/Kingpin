@@ -48,9 +48,18 @@ See the GNU General Public License for more details.
 #include "gl_rmodel.h"
 #include "gl_rmshare.h"
 
+#if defined _MSC_VER
 #pragma warning (push, 0)
+#elif defined __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "cgltf.h"
+#if defined _MSC_VER
 #pragma warning (pop)
+#elif defined __GNUC__
+#pragma GCC diagnostic pop
+#endif
 #include "mikktspace.h"
 
 #define NUMVERTEXNORMALS	162
@@ -710,7 +719,7 @@ the path of the original pose vertex opv (opv < 0: no tie-break, the lowest inde
 */
 static int Gltf_Nearest (const rmodel_t *rm, const float *p, const int *skip, int nskip, const rmodel_t *orig, int opv, float *d2)
 {
-	int		v, k, best = -1, nties = 0;
+	int		v, k, best = -1;
 	float	bd = 3.4e38f;
 	double	be = 0;
 
@@ -745,7 +754,6 @@ static int Gltf_Nearest (const rmodel_t *rm, const float *p, const int *skip, in
 				break;
 		if (k < nskip)
 			continue;
-		nties++;
 		e = Gltf_PathError (orig, opv, rm, v);
 		if (e < be)
 		{
@@ -914,11 +922,6 @@ void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig,
 		}
 		rm->num_emitters++;
 	}
-}
-
-static int Gltf_NodeHasMesh (const cgltf_node *n)
-{
-	return n->mesh != NULL;
 }
 
 // 1 + the index of the primitive's material in the file, 0 for none
@@ -1272,31 +1275,6 @@ static int Gltf_ImageOk (const cgltf_texture_view *tv, const char *slot, const c
 		return 0;
 	}
 	return 1;
-}
-
-// a list of the names of the first few materials in a feature's warning
-typedef struct
-{
-	int		count;
-	char	names[120];
-} gwarn_t;
-
-static void Gltf_WarnAdd (gwarn_t *w, const cgltf_material *m)
-{
-	w->count++;
-	if (w->count <= 3)
-	{
-		int		l = (int)strlen (w->names);
-
-		_snprintf (w->names + l, sizeof(w->names) - 1 - l, "%s'%s'", l ? ", " : "", m->name ? m->name : "(unnamed)");
-		w->names[sizeof(w->names) - 1] = 0;
-	}
-}
-
-static void Gltf_WarnEmit (const gwarn_t *w, const char *feature)
-{
-	if (w->count && gl_report)
-		RM_Diag (RMD_IGNORED, gl_label, 0, "%s on %i material(s) (%s%s): not supported yet", feature, w->count, w->names, w->count > 3 ? ", ..." : "");
 }
 
 // the TEXCOORD set a texture view samples: KHR_texture_transform's texCoord overrides the textureInfo's (KHR_texture_transform, "texCoord")
@@ -4152,7 +4130,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	float			*prev_n = NULL;
 	byte			*prev_i = NULL;
 	int				*pset = NULL;
-	int				bad_value = 0, same_list = 0, smooth = 0;
+	int				bad_value = 0, smooth = 0;
 	int				manim = 0;
 	float			**tdp = NULL, **tdn = NULL;	// "animation": every target's deltas of the vertex set
 	int				badn = 0, zuv = 0;
@@ -4252,7 +4230,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	}
 
 	// per node: the morph plan and the node transform
-	pl = (gmorph_t *)calloc (ndn, sizeof(gmorph_t));
+	pl = (gmorph_t *)calloc ((unsigned)ndn, sizeof(gmorph_t));		// ndn > 0 here
 	if (!pl)
 	{
 		Gltf_Fail (err, name, "out of memory");
@@ -4701,7 +4679,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 			Gltf_Fail (err, name, "out of memory (tangent frames)");
 			goto fail;
 		}
-		same_list = Gltf_FitShadowZ (rm, orig, nv, arena->sizing);
+		Gltf_FitShadowZ (rm, orig, nv, arena->sizing);
 
 		if (bad_value)
 		{

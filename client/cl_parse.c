@@ -23,7 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "cl_dlsched.h"
 #include "cl_xdl.h"
-#include <io.h>
+#include "cl_sys.h"
 
 /* CL_GetSkinFolders' buffer: three 64-byte folder names (body, head, legs) */
 char	cl_skinfolders[192];
@@ -90,8 +90,7 @@ static void CL_DownloadAddMissing (const char *name)
 {
 	if (dl_nummissing < DL_MAX_MISSING && name[0])
 	{
-		strncpy (dl_missing[dl_nummissing], name, MAX_QPATH - 1);
-		dl_missing[dl_nummissing++][MAX_QPATH - 1] = 0;
+		CL_CopyString (dl_missing[dl_nummissing++], name, MAX_QPATH);
 	}
 }
 
@@ -342,7 +341,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 			// patch starts such a file again: CL_CheckOrDownloadFile.)
 			len -= len % 1024;
 			fflush (fp);
-			if (_chsize (_fileno (fp), len))
+			if (Sys_TruncateFile (fp, len))
 				len = 0;
 			fseek (fp, len, SEEK_SET);
 		}
@@ -351,7 +350,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		if (cl.configstrings[29][0] && atoi (cl.configstrings[29]) > 119)
 		{
 			cls.dl_start = cls.realtime;
-			Com_Printf ("Resuming %s at %i\n", cls.downloadname, len);
+			Com_Printf ("Resuming %s at %i\n", cls.downloadname, (int)len);
 			MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 			MSG_WriteString (&cls.netchan.message,
 				va("download5 %s %i %i", CL_DownloadArg (cls.downloadname), cls.dl_start, (int)len / 1024));
@@ -363,7 +362,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		Com_Printf ("Resuming %s\n", cls.downloadname);
 		MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString (&cls.netchan.message,
-			va("download %s %i", CL_DownloadArg (cls.downloadname), len));
+			va("download %s %i", CL_DownloadArg (cls.downloadname), (int)len));
 	} else {
 		if (cl.configstrings[29][0] && atoi (cl.configstrings[29]) > 119)
 		{
@@ -739,12 +738,12 @@ void CL_ParsePushDownload (void)
 			have = -cls.dl_nblocks;
 		cls.dl_recvd = have;
 		cls.dl_nblocks = (int)ceil (total * 0.0009765625);
-		cls.dl_got = (int)malloc (cls.dl_nblocks);
+		cls.dl_got = malloc (cls.dl_nblocks);
 		memset ((void *)cls.dl_got, 0, cls.dl_nblocks);
-		cls.dl_reqtime = (int)malloc (cls.dl_nblocks * 4);
+		cls.dl_reqtime = malloc (cls.dl_nblocks * 4);
 		memset ((void *)cls.dl_reqtime, 0, cls.dl_nblocks * 4);
 		cls.dl_written = -1;
-		cls.dl_data = (int)malloc (total);
+		cls.dl_data = malloc (total);
 		memset ((void *)cls.dl_data, 0, total);
 		if (have)
 		{
@@ -893,7 +892,7 @@ static qboolean CL_XDownloadOpen (int offset)
 	if (have > offset)
 	{
 		fflush (cls.download);
-		if (_chsize (_fileno (cls.download), offset))
+		if (Sys_TruncateFile (cls.download, offset))
 			return false;
 	}
 	return fseek (cls.download, offset, SEEK_SET) == 0;
@@ -1266,7 +1265,7 @@ void CL_ParseBaseline (void)
 
 	memset (&nullstate, 0, sizeof(nullstate));
 
-	newnum = CL_ParseEntityBits (&bits);
+	newnum = CL_ParseEntityBits ((unsigned *)&bits);
 	es = &cl_entities[newnum].baseline;
 	CL_ParseDelta (&nullstate, es, newnum, bits);
 }
@@ -1331,8 +1330,7 @@ qboolean CL_ReadExtras (const char *dir, char names[512])
 					break;
 			if (j < 8)
 			{
-				strncpy (&names[(j + part * 8) * 16], tok, 15);
-				names[(j + part * 8) * 16 + 15] = 0;
+				CL_CopyString (&names[(j + part * 8) * 16], tok, 16);
 			}
 		}
 	}
@@ -1384,7 +1382,7 @@ found:
 			return;
 		if (*vp > '0')
 		{
-			Com_sprintf (path, 64, va ("%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]));
+			Com_sprintf (path, 64, "%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]);
 			ci->model[k++] = re.RegisterModel (path);
 		}
 	}
@@ -1398,7 +1396,7 @@ void CL_GetSkinFolders (char *dir, char **parts)
 	char	path[MAX_QPATH];
 	char	*line, *p;
 	char	*buf, *text;
-	int		len;
+	int		len, i;
 
 	// as the community patch: <dir>skinfolder.txt through the file system (any game directory, .pak files, cddir), so player
 	// models shipped in a .pak work; the original game opened basedir/main/<dir>skinfolder.txt, then cddir/main/..., with fopen
@@ -1430,9 +1428,10 @@ void CL_GetSkinFolders (char *dir, char **parts)
 		}
 		else
 		{
-			for (p = cl_skinfolders + 5; (int)p < (int)cl_skinfolders + 197; p += 64)
+			for (i = 0; i < 3; i++)
 			{
-				line = p - 5;
+				line = cl_skinfolders + i * 64;
+				p = line + 5;
 				if (strstr (line, "body:"))
 					parts[0] = p;
 				else if (strstr (line, "head:"))
@@ -1539,7 +1538,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		if (strlen(skin_name) > 11)
 		{
 			skin_name[11] = 0;
-			Com_sprintf (variant, sizeof(variant), skin_name + 12);
+			Com_sprintf (variant, sizeof(variant), "%s", skin_name + 12);
 		}
 		else
 			Com_sprintf (variant, sizeof(variant), "0");
@@ -1738,8 +1737,8 @@ void CL_UpdateConfigString (char *s, int i)
 		cl_num_lightflares = i - CS_LIGHTFLARES;
 		k = cl_num_lightflares;
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].v[0], &cl_lightflare_pool[k].v[1], &cl_lightflare_pool[k].v[2], &cl_lightflare_pool[k].v[3]);
-		cl_lightflare_pool[cl_num_lightflares].a = (byte)p;
-		cl_lightflare_pool[cl_num_lightflares].b = (byte)q;
+		cl_lightflare_pool[(int)cl_num_lightflares].a = (byte)p;
+		cl_lightflare_pool[(int)cl_num_lightflares].b = (byte)q;
 		cl_num_lightflares++;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
@@ -1780,7 +1779,7 @@ void CL_ParseConfigStringPointer (void)
 
 	typedef struct { int d[0xc200]; } csblock_t;
 	csblock_t *src;
-	src = (csblock_t *)MSG_ReadLong (&net_message);
+	src = (csblock_t *)(intptr_t)MSG_ReadLong (&net_message);
 	*(csblock_t *)cl.configstrings = *src;
 	i = 0;
 	s = cl.configstrings[0];
@@ -1791,7 +1790,7 @@ void CL_ParseConfigStringPointer (void)
 		s += MAX_QPATH;
 		i++;
 	}
-	while ((int)s < (int)cl.configstrings[MAX_CONFIGSTRINGS]);
+	while (i < MAX_CONFIGSTRINGS);
 }
 
 

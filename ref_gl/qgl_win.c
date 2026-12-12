@@ -208,6 +208,8 @@ qboolean QGL_Init( const char *dllname )
 	qwglSwapBuffers              = GPA( "wglSwapBuffers" );
 
 	qwglSwapIntervalEXT = 0;
+	qglLockArraysEXT = 0;
+	qglUnlockArraysEXT = 0;
 	qglPointParameterfEXT = 0;
 	qglPointParameterfvEXT = 0;
 	qglColorTableEXT = 0;
@@ -216,6 +218,22 @@ qboolean QGL_Init( const char *dllname )
 	qglMTexCoord2fSGIS = 0;
 
 	return true;
+}
+
+/*
+** QGL_GetProcAddress (qgl.h): wglGetProcAddress of the opengl32.dll that QGL_Init loaded. Some drivers return
+** small integers (1, 2, 3, -1) instead of NULL for a name they do not have: those are NULL here.
+*/
+void *QGL_GetProcAddress( const char *name )
+{
+	size_t p;
+
+	if ( !qwglGetProcAddress )
+		return NULL;
+	p = ( size_t ) qwglGetProcAddress( name );
+	if ( p <= 3 || p == ( size_t ) -1 )
+		return NULL;
+	return ( void * ) p;
 }
 
 void GLimp_EnableLogging( qboolean enable )

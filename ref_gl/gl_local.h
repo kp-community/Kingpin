@@ -33,7 +33,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdio.h>
 
 #include <GL/gl.h>
+#ifdef _WIN32
 #include <GL/glu.h>
+#else
+// what <windows.h> brings in on Windows and the renderer uses
+#include <ctype.h>
+#ifndef max
+#define max(a, b)	(((a) > (b)) ? (a) : (b))
+#endif
+#ifndef min
+#define min(a, b)	(((a) < (b)) ? (a) : (b))
+#endif
+#endif
 #include <math.h>
 
 #ifndef GL_COLOR_INDEX8_EXT
@@ -484,7 +495,7 @@ short BigShort (short l);
 int	LittleLong (int l);
 float LittleFloat (float f);
 
-char	*va(char *format, ...);
+char	*va(char *format, ...) KP_PRINTF (1, 2);
 // does a varargs printf into a temp buffer
 #endif
 
@@ -627,7 +638,7 @@ void	Draw_StretchPicFaded (int x, int y, int w, int h, char *name, float alpha);
 void	Draw_FillColor (int x, int y, int w, int h, float r, float g, float b, float a);
 void	Draw_AltChar (int x, int y, int ch);
 void	Draw_NoteChar (int x, int y, int ch);
-void	Draw_ScoreChar (int x, int y, int num, float *color, float scale, float alpha);
+void	Draw_ScoreChar (int x, int y, int num, const float *color, float scale, float alpha);
 
 void	R_EndFrame (void);
 void	SPR_Spawn (int type, int flags, vec3_t origin, vec3_t dir, int extra, float life, float alpha_start, float alpha_end,
@@ -782,7 +793,7 @@ void		GLimp_BeginFrame( float camera_separation );
 void		GLimp_EndFrame( void );
 int 		GLimp_Init( void *hinstance, void *hWnd );
 void		GLimp_Shutdown( void );
-int     	GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen );
+rserr_t		GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
 void		GLimp_AppActivate( qboolean active );
 void		GLimp_CheckResize( void );
 void		GLimp_EnableLogging( qboolean enable );

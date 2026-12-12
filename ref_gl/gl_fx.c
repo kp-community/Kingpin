@@ -533,12 +533,16 @@ static float	fx_soft_vp[4];
 static void FX_SoftInit (void)
 {
 	fx_soft_state = -1;
-	*(void **)&qglGenFramebuffers = (void *)qwglGetProcAddress ("glGenFramebuffers");
-	*(void **)&qglBindFramebuffer = (void *)qwglGetProcAddress ("glBindFramebuffer");
-	*(void **)&qglFramebufferTexture2D = (void *)qwglGetProcAddress ("glFramebufferTexture2D");
-	*(void **)&qglCheckFramebufferStatus = (void *)qwglGetProcAddress ("glCheckFramebufferStatus");
-	*(void **)&qglBlitFramebuffer = (void *)qwglGetProcAddress ("glBlitFramebuffer");
-	*(void **)&qglDeleteFramebuffers = (void *)qwglGetProcAddress ("glDeleteFramebuffers");
+	qglGenFramebuffers = NULL;
+	if (GLC_Version (3, 0) || GLC_Extension ("GL_ARB_framebuffer_object"))
+	{
+		*(void **)&qglGenFramebuffers = QGL_GetProcAddress ("glGenFramebuffers");
+		*(void **)&qglBindFramebuffer = QGL_GetProcAddress ("glBindFramebuffer");
+		*(void **)&qglFramebufferTexture2D = QGL_GetProcAddress ("glFramebufferTexture2D");
+		*(void **)&qglCheckFramebufferStatus = QGL_GetProcAddress ("glCheckFramebufferStatus");
+		*(void **)&qglBlitFramebuffer = QGL_GetProcAddress ("glBlitFramebuffer");
+		*(void **)&qglDeleteFramebuffers = QGL_GetProcAddress ("glDeleteFramebuffers");
+	}
 	if (!qglGenFramebuffers || !qglBindFramebuffer || !qglFramebufferTexture2D || !qglCheckFramebufferStatus || !qglBlitFramebuffer
 		|| !qglDeleteFramebuffers || !GLC_OkForGpuPath ())
 	{
@@ -1143,7 +1147,7 @@ void FX_ResolveEffects (void)
 
 		if (id < 256 && spr_images[id] && spr_images[id] != r_notexture)
 			image = spr_images[id]->name;
-		else if (id >= FXE_PARTICLE && id <= FXE_PARTICLE52 || id == FXE_WEATHER)
+		else if ((id >= FXE_PARTICLE && id <= FXE_PARTICLE52) || id == FXE_WEATHER)
 			image = r_particletexture ? r_particletexture->name : NULL;
 		FX_PropsDefaults (p);
 		FX_PropsDerive (p, id, image, (gl_config.renderer & 0xf) != 0, id >= FXE_PARTICLE50 && id <= FXE_PARTICLE52 ? part_fire_ramps[id - FXE_PARTICLE50] : NULL);

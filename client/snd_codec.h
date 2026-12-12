@@ -76,7 +76,7 @@ void	SND_RsFlush (snd_resampler_t *r);								// appends the zeros that let the 
 int		SND_RsPull (snd_resampler_t *r, float *out, int maxframes);		// produces what the input so far allows
 int		SND_RsAvail (snd_resampler_t *r);								// how many outputs SND_RsPull could make now
 
-// a whole sound: *out malloc'ed, returns its frames (floor(frames * outrate / inrate), at least 1 for a non-empty input)
+// a whole sound: *out malloc'ed, returns its frames (floor(frames * outrate / inrate), at least 1 for a non-empty input); 0 and NULL when that is more than SND_MAX_FRAMES
 int		SND_Resample (const float *in, int frames, int channels, int inrate, int outrate, float **out);
 
 #endif

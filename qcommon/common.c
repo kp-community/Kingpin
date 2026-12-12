@@ -274,7 +274,9 @@ do the apropriate things.
 */
 void Com_Error (int code, char *fmt, ...)
 {
+#ifdef _WIN32
 	cvar_t	*win_allowalttab;
+#endif
 	va_list		argptr1;
 	static char		msg[MAXPRINTMSG];
 	static	qboolean	recursive;
@@ -283,9 +285,12 @@ void Com_Error (int code, char *fmt, ...)
 		Sys_Error ("recursive error after: %s", msg);
 	recursive = true;
 
+#ifdef _WIN32
+	// give Alt+Tab back while the error is shown (win32/vid_dll.c)
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
 	if (!win_allowalttab->value)
 		WIN_EnableAltTab ();
+#endif
 
 	va_start (argptr1,fmt);
 	vsprintf (msg,fmt,argptr1);
@@ -609,8 +614,7 @@ Can delta from either a baseline or a previous packet_entity
 void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
 	int				partmasko1, im, j, skinmask5o, n, lightbitsj;
-	int				b, partstart1;
-			/* partstart1: msg->cursize before the model parts; the original game stores it and never reads it back */
+	int				b;
 	int	bits1;
 
 	if (!to->number)
@@ -780,7 +784,6 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_MODELPARTS)
 		{
 			// one mask byte of the parts that changed, then per part a mask of what changed
-			partstart1 = msg->cursize;
 			partmasko1 = 0;
 			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
 			{
@@ -896,24 +899,24 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_SOUND)
 		MSG_WriteByte (msg, to->sound);
 	if (bits1 & U_SOUND16)
-			MSG_WriteShort (msg, to->sound);
-	
-		if (bits1 & U_EVENT)
+		MSG_WriteShort (msg, to->sound);
+
+	if (bits1 & U_EVENT)
 		MSG_WriteByte (msg, to->event);
 	if (bits1 & U_SOLID)
 		MSG_WriteShort (msg, to->solid);
-	
-		if (bits1 & U_SCALE)
-			MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
-	
-		if (bits1 & U_MODELLIGHTING)
-		{
-			// up to three light indexes (+1) in 10 bit fields
-			lightbitsj = 0;
-			for (n=0 ; n<to->model_lighting.num_dir_lights ; n++)
-				lightbitsj += (to->model_lighting.light_indexes[n] + 1) << (n*10);
-			MSG_WriteLong (msg, lightbitsj);
-		}
+
+	if (bits1 & U_SCALE)
+		MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
+
+	if (bits1 & U_MODELLIGHTING)
+	{
+		// up to three light indexes (+1) in 10 bit fields
+		lightbitsj = 0;
+		for (n=0 ; n<to->model_lighting.num_dir_lights ; n++)
+			lightbitsj += (to->model_lighting.light_indexes[n] + 1) << (n*10);
+		MSG_WriteLong (msg, lightbitsj);
+	}
 	}
 }
 
@@ -1623,10 +1626,12 @@ void Qcommon_Init (int argc, char **argv)
 	// add + commands from command line
 	if (!Cbuf_AddLateCommands ())
 	{	// if the user didn't give any commands, run default action
-		if (!dedicated->value)
-			Cbuf_AddText ("d1\n");
-		else
+		if (dedicated->value)
 			Cbuf_AddText ("dedicated_start\n");
+		else if (Cvar_VariableValue ("con_start"))
+			SCR_EndLoadingPlaque ();
+		else
+			Cbuf_AddText ("d1\n");
 		Cbuf_Execute ();
 	}
 	else
@@ -1654,13 +1659,22 @@ void Qcommon_Init (int argc, char **argv)
 Qcommon_Frame
 =================
 */
-void Qcommon_Frame (int msec)
+// After a longjmp to abortframe, Qcommon_Frame returns without reading a local. GCC cannot see that and warns that
+// the ones set after the setjmp may be clobbered; for other compilers they are volatile, as C asks for such locals.
+#ifdef _MSC_VER
+#define FRAME_LOCAL
+#else
+#define FRAME_LOCAL	volatile
+#endif
+
+void Qcommon_Frame (FRAME_LOCAL int msec)
 {
 	char	*s;
-	int		time_before, time_between, time_after;
+	FRAME_LOCAL int	time_before, time_between;
+	int		time_after;
 	static double	perf_t0, perf_t1;	// (kpperf.c); static: set after the setjmp
 	static ts_clock_t	ts_clock;			// the timescale clock (kptimescale.c)
-	int		ts_skip = 0;
+	FRAME_LOCAL int	ts_skip = 0;
 
 	if (setjmp (abortframe) )
 		return;			// an ERR_DROP was thrown

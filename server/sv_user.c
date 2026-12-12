@@ -149,7 +149,9 @@ void SV_Configstrings_f (void)
 		return;
 	}
 
-	// Kingpin: single player hands the client the configstring table by pointer
+	// Kingpin: single player hands the client the configstring table by pointer. The message carries 32 bits, so
+	// where a pointer is wider the configstrings are sent one by one, as to any other client.
+#if UINTPTR_MAX == 0xffffffffu
 	if (!deathmatch->value && !dedicated->value)
 	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_configstring_pointer);
@@ -158,7 +160,8 @@ void SV_Configstrings_f (void)
 		MSG_WriteString (&sv_client->netchan.message, va("cmd baselines %i 0\n",svs.spawncount) );
 		return;
 	}
-	
+#endif
+
 	start = atoi(Cmd_Argv(2));
 
 	// write a packet full of data

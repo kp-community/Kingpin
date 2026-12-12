@@ -325,7 +325,7 @@ void Draw_NoteChar (int x, int y, int ch)
 	Draw_FontCell (font_note, x, y, ch);
 }
 
-void Draw_ScoreChar (int x, int y, int ch, float *color, float scale, float opacity)
+void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, float opacity)
 {
 	int		cell, cellRow, cellColumn;
 	float	texTop, texLeft, texSize, quadSize;

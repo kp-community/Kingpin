@@ -307,7 +307,9 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		break;
 
 	case IDBSPHEADER:
-		loadmodel->extradata = Hunk_Begin (0x1000000);
+		// 16 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
+		// takes 12 MB on x86-64)
+		loadmodel->extradata = Hunk_Begin (0x1000000 * (int)(sizeof (void *) / 4));
 		Mod_LoadBrushModel (model, fileData);
 		break;
 
@@ -575,7 +577,7 @@ int Mod_LoadTexinfo (lump_t *lump)
 	{
 		// both texture axes, each with its offset
 		for (component = 0; component < 8; component++)
-			dst->vecs[0][component] = LittleFloat (src->vecs[0][component]);
+			(&dst->vecs[0][0])[component] = LittleFloat ((&src->vecs[0][0])[component]);
 
 		dst->flags = LittleLong (src->flags);
 		nextIndex = LittleLong (src->nexttexinfo);
@@ -2062,11 +2064,19 @@ static const skindir_t	skin_dirs[] =
 static char	*skin_heads[] = {"/bald_", "/ski_", "/weld_", "/pony_"};
 
 // bounded string copy, always terminated
+// GCC sees no terminator once the copy is inlined into a caller whose source is size - 1 characters long
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-truncation"
+#endif
 static void Mod_CopyName (char *dest, const char *source, int destSize)
 {
 	strncpy (dest, source, destSize - 1);
 	dest[destSize - 1] = 0;
 }
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic pop
+#endif
 
 void R_AddModelSkin (struct model_s *model, char *name)
 {
