@@ -1,0 +1,363 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""bsp.py: a small IBSP 38 writer for generated test maps (no map compiler): two box rooms that share a wall with a
+doorway and a window, built straight into a BSP tree. Nothing here comes from game data. Standard library only.
+
+The map (game units; x forward, y left, z up):
+  room A  x 0..256,   y 0..256, z 0..128   area 1, cluster 0; floor lit with light styles 0 and 1, ceiling with style 2
+  room B  x 256..512, y 0..256, z 0..128   area 2, cluster 1; the ceiling is sky; a water surface at z 24 (warp,
+                                           trans33)
+  the shared wall x = 256: a doorway (y 96..160, z 0..96) and a window (y 16..64, z 48..96) with a trans33 pane
+  inline model *1: a door (x 248..264, y 96..160, z 0..96), drawn where its entity puts it
+The tree: the root splits at x = 256; each room is a chain of nodes, one per wall plane, the room's leaf at the end;
+room B's leaf is split at the water. Every plane is axial with a positive normal (types 0 to 2); a face on the plane's
+back side has side 1. Area portals: one, between areas 1 and 2 (the doorway), for the collision code; the renderer reads
+leaf areas only.
+"""
+
+import math
+import struct
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from gen.formats import RGB, Point, Vec
+
+SURF_LIGHT, SURF_SKY, SURF_WARP, SURF_TRANS33, SURF_TRANS66 = 1, 4, 8, 0x10, 0x20
+CONTENTS_SOLID, CONTENTS_WATER = 1, 32
+STYLE_NONE = 255
+ROOM_SIZE, ROOM_HEIGHT = 256, 128
+
+Styles = tuple[int, int, int, int]
+
+
+@dataclass
+class Node:
+    plane: int
+    children: list[int]
+    mins: Vec
+    maxs: Vec
+    faces: Sequence[int]
+
+
+class Bsp:
+    def __init__(self) -> None:
+        self.planes: list[tuple[Point, float, int]] = []
+        self.plane_index: dict[tuple[int, float], int] = {}
+        self.verts: list[Point] = []
+        self.edges: list[tuple[int, int]] = [(0, 0)]
+        self.surfedges: list[int] = []
+        self.texinfo: list[tuple[Vec, Vec, int, int, str]] = []
+        self.tex_index: dict[tuple[str, int, int, int], int] = {}
+        self.faces: list[tuple[int, int, int, int, int, Sequence[int], int]] = []
+        self.lighting = bytearray()
+        self.nodes: list[Node] = []
+        self.leafs: list[tuple[int, int, int, Vec, Vec, int, int]] = []
+        self.leaffaces: list[int] = []
+        self.models: list[tuple[Vec, Vec, Vec, int, int, int]] = []
+
+    # ---- pieces ----
+    def plane(self, axis: int, dist: float) -> int:
+        key = (axis, dist)
+        if key not in self.plane_index:
+            n = [0.0, 0.0, 0.0]
+            n[axis] = 1.0
+            self.plane_index[key] = len(self.planes)
+            self.planes.append((tuple(n), float(dist), axis))
+            # the opposite plane, as map compilers store them in pairs
+            m = [0.0, 0.0, 0.0]
+            m[axis] = -1.0
+            self.planes.append((tuple(m), -float(dist), axis))
+        return self.plane_index[key]
+
+    def tex(self, name: str, axis: int, flags: int = 0, value: int = 0) -> int:
+        """texture axes for an axial face (Quake II's base axes), one texel per unit"""
+        s, t = {2: ((1, 0, 0), (0, -1, 0)), 0: ((0, 1, 0), (0, 0, -1)), 1: ((1, 0, 0), (0, 0, -1))}[axis]
+        key = (name, axis, flags, value)
+        if key not in self.tex_index:
+            self.tex_index[key] = len(self.texinfo)
+            self.texinfo.append((s, t, flags, value, name))
+        return self.tex_index[key]
+
+    def face(
+        self,
+        axis: int,
+        dist: float,
+        side: int,
+        rect: tuple[float, float, float, float],
+        texname: str,
+        *,
+        flags: int = 0,
+        styles: Styles = (0, STYLE_NONE, STYLE_NONE, STYLE_NONE),
+        light: RGB = (160, 160, 160),
+    ) -> int:
+        """a rectangle on the plane coordinate[axis] = dist; rect = (u0, u1, v0, v1) over the two other axes in order;
+        side 0: facing +axis, 1: facing -axis. Returns the face number."""
+        a, b = [i for i in range(3) if i != axis]
+        u0, u1, v0, v1 = rect
+        corners: list[Point] = []
+        for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1)):
+            p = [0.0, 0.0, 0.0]
+            p[axis], p[a], p[b] = dist, u, v
+            corners.append(tuple(p))
+        # Quake II faces are clockwise seen from the side they face
+        normal = [0, 0, 0]
+        normal[axis] = 1 if side == 0 else -1
+        e1 = [corners[1][i] - corners[0][i] for i in range(3)]
+        e2 = [corners[2][i] - corners[0][i] for i in range(3)]
+        cross = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+        if sum(cross[i] * normal[i] for i in range(3)) > 0:
+            corners.reverse()
+        first = len(self.surfedges)
+        base = len(self.verts)
+        self.verts.extend(corners)
+        for k in range(4):
+            self.edges.append((base + k, base + (k + 1) % 4))
+            self.surfedges.append(len(self.edges) - 1)
+        ti = self.tex(texname, axis, flags)
+        lightofs = -1
+        st = list(styles)
+        if not flags & (SURF_SKY | SURF_WARP):
+            s_ax, t_ax = self.texinfo[ti][0], self.texinfo[ti][1]
+            ss = [sum(c[i] * s_ax[i] for i in range(3)) for c in corners]
+            ts = [sum(c[i] * t_ax[i] for i in range(3)) for c in corners]
+            smax = math.ceil(max(ss) / 16) - math.floor(min(ss) / 16) + 1
+            tmax = math.ceil(max(ts) / 16) - math.floor(min(ts) / 16) + 1
+            lightofs = len(self.lighting)
+            for k, style in enumerate(st):
+                if style == STYLE_NONE:
+                    break
+                for y in range(tmax):
+                    for x in range(smax):
+                        g = 0.55 + 0.45 * (x + y) / max(1, smax + tmax - 2)
+                        col = light if k == 0 else (200, 60, 40) if k == 1 else (40, 80, 220)
+                        self.lighting += bytes(min(255, int(c * g)) for c in col)
+        else:
+            st = [STYLE_NONE] * 4
+        self.faces.append((self.plane(axis, dist), side, first, 4, ti, st, lightofs))
+        return len(self.faces) - 1
+
+    def leaf(self, contents: int, cluster: int, area: int, mins: Vec, maxs: Vec, *, faces: Sequence[int]) -> int:
+        first = len(self.leaffaces)
+        self.leaffaces += faces
+        self.leafs.append((contents, cluster, area, mins, maxs, first, len(faces)))
+        return len(self.leafs) - 1
+
+    def node(self, axis: int, dist: float, mins: Vec, maxs: Vec, faces: Sequence[int]) -> int:
+        """a node; children are set later (node indices, or -(leaf + 1))"""
+        self.nodes.append(Node(self.plane(axis, dist), [0, 0], mins, maxs, faces))
+        return len(self.nodes) - 1
+
+    # ---- the file ----
+    def pack(
+        self, entities: str, visibility: bytes, areas: Sequence[tuple[int, int]], areaportals: Sequence[tuple[int, int]]
+    ) -> bytes:
+        lumps = [b""] * 19
+        lumps[0] = entities.encode() + b"\0"
+        lumps[1] = b"".join(struct.pack("<3ffi", *n, d, t) for n, d, t in self.planes)
+        lumps[2] = b"".join(struct.pack("<3f", *v) for v in self.verts)
+        lumps[3] = visibility
+        out = b""
+        for node in self.nodes:
+            fl = sorted(node.faces)
+            first = fl[0] if fl else 0
+            if fl != list(range(first, first + len(fl))):
+                msg = "a node's faces must be consecutive"
+                raise ValueError(msg)
+            out += struct.pack(
+                "<3i6h2H",
+                node.plane,
+                node.children[0],
+                node.children[1],
+                *[int(v) for v in node.mins],
+                *[int(v) for v in node.maxs],
+                first,
+                len(fl),
+            )
+        lumps[4] = out
+        lumps[5] = b"".join(
+            struct.pack("<8fii32si", *s, 0, *t, 0, f, v, n.encode(), -1) for s, t, f, v, n in self.texinfo
+        )
+        lumps[6] = b"".join(
+            struct.pack("<Hhihh4Bi", p, side, first, n, ti, *st, lo) for p, side, first, n, ti, st, lo in self.faces
+        )
+        lumps[7] = bytes(self.lighting)
+        lumps[8] = b"".join(
+            struct.pack("<ihh6hHHHH", c, cl, ar, *[int(v) for v in mn], *[int(v) for v in mx], ff, nf, 0, 0)
+            for c, cl, ar, mn, mx, ff, nf in self.leafs
+        )
+        lumps[9] = b"".join(struct.pack("<H", f) for f in self.leaffaces)
+        lumps[11] = b"".join(struct.pack("<HH", *e) for e in self.edges)
+        lumps[12] = b"".join(struct.pack("<i", s) for s in self.surfedges)
+        lumps[13] = b"".join(
+            struct.pack("<9fiii", *mn, *mx, *org, head, ff, nf) for mn, mx, org, head, ff, nf in self.models
+        )
+        lumps[17] = b"".join(struct.pack("<ii", n, f) for n, f in areas)
+        lumps[18] = b"".join(struct.pack("<ii", p, a) for p, a in areaportals)
+        ofs = 8 + 19 * 8
+        head = b"IBSP" + struct.pack("<i", 38)
+        body = b""
+        for lump in lumps:
+            head += struct.pack("<ii", ofs + len(body), len(lump))
+            body += lump + b"\0" * (-len(lump) % 4)
+        return head + body
+
+
+Wall = tuple[int, float, bool, Sequence[int]]
+
+
+def _chain(b: Bsp, walls: Sequence[Wall], leaf_of: int, box: tuple[Vec, Vec]) -> int:
+    """walls: [(axis, dist, room_on_front, face numbers)]; returns the first node"""
+    nodes = [b.node(ax, d, box[0], box[1], fs) for ax, d, _, fs in walls]
+    for k, (_, _, front, _) in enumerate(walls):
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else leaf_of
+        b.nodes[nodes[k]].children = [nxt, -1] if front else [-1, nxt]
+    return nodes[0]
+
+
+def _room_a(b: Bsp, tex: Callable[[str], str], light: RGB, styles: Styles, shared: Sequence[int]) -> int:
+    """room A's faces, its leaf and its chain of nodes; shared: the faces on the root node room A sees"""
+    w, h = ROOM_SIZE, ROOM_HEIGHT
+    fa = {
+        "floor": [b.face(2, 0, 0, (0, 256, 0, 256), tex("floor"), styles=styles, light=light)],
+        "ceil": [b.face(2, h, 1, (0, 256, 0, 256), tex("ceil"), styles=(0, 2, STYLE_NONE, STYLE_NONE), light=light)],
+        "x0": [b.face(0, 0, 0, (0, w, 0, h), tex("wall"), light=light)],
+        "y0": [b.face(1, 0, 0, (0, 256, 0, h), tex("wall"), light=light)],
+        "y1": [b.face(1, w, 1, (0, 256, 0, h), tex("wall"), light=light)],
+    }
+    a_faces = [f for fs in fa.values() for f in fs] + list(shared)
+    leaf_a = b.leaf(0, 0, 1, (0, 0, 0), (256, 256, 128), faces=sorted(set(a_faces)))
+    walls: list[Wall] = [
+        (2, 0, True, fa["floor"]),
+        (2, h, False, fa["ceil"]),
+        (0, 0, True, fa["x0"]),
+        (1, 0, True, fa["y0"]),
+        (1, w, False, fa["y1"]),
+    ]
+    return _chain(b, walls, -(leaf_a + 1), ((0, 0, 0), (256, 256, 128)))
+
+
+def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int], *, sky: bool, water: bool) -> int:
+    """room B's faces, its leaf (two, split at the water) and its chain of nodes"""
+    w, h = ROOM_SIZE, ROOM_HEIGHT
+    fb = {
+        "floor": [b.face(2, 0, 0, (256, 512, 0, 256), tex("floor"), light=light)],
+        "ceil": [
+            b.face(
+                2,
+                h,
+                1,
+                (256, 512, 0, 256),
+                tex("sky") if sky else tex("ceil"),
+                flags=SURF_SKY if sky else 0,
+                light=light,
+            )
+        ],
+        "x1": [b.face(0, 512, 1, (0, w, 0, h), tex("wall"), light=light)],
+        "y0": [b.face(1, 0, 0, (256, 512, 0, h), tex("wall"), light=light)],
+        "y1": [b.face(1, w, 1, (256, 512, 0, h), tex("wall"), light=light)],
+    }
+    b_walls = [f for fs in fb.values() for f in fs] + list(shared)
+    if water:
+        wf = [
+            b.face(2, 24, 0, (256, 512, 0, 256), tex("water"), flags=SURF_WARP | SURF_TRANS33),
+            b.face(2, 24, 1, (256, 512, 0, 256), tex("water"), flags=SURF_WARP | SURF_TRANS33),
+        ]
+        air = b.leaf(0, 1, 2, (256, 0, 24), (512, 256, 128), faces=sorted(set(b_walls + wf) - set(fb["floor"])))
+        wet = b.leaf(
+            CONTENTS_WATER, 1, 2, (256, 0, 0), (512, 256, 24), faces=sorted(set(b_walls + wf) - set(fb["ceil"]))
+        )
+        wnode = b.node(2, 24, (256, 0, 0), (512, 256, 128), wf)
+        b.nodes[wnode].children = [-(air + 1), -(wet + 1)]
+        target = wnode
+    else:
+        target = -(b.leaf(0, 1, 2, (256, 0, 0), (512, 256, 128), faces=sorted(set(b_walls))) + 1)
+    walls: list[Wall] = [
+        (2, 0, True, fb["floor"]),
+        (2, h, False, fb["ceil"]),
+        (0, 512, False, fb["x1"]),
+        (1, 0, True, fb["y0"]),
+        (1, w, False, fb["y1"]),
+    ]
+    return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
+
+
+def _door(b: Bsp, tex: Callable[[str], str], light: RGB, solid: int) -> tuple[Vec, Vec, int, int]:
+    """inline model *1: the door, its own small tree (solid inside, an empty leaf outside); returns its bounds, its
+    first node and its face count"""
+    d0, d1 = (248, 96, 0), (264, 160, 96)
+    door = []
+    for axis in range(3):
+        a_, b_ = [i for i in range(3) if i != axis]
+        r = (d0[a_], d1[a_], d0[b_], d1[b_])
+        door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
+        door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
+    outside = b.leaf(0, -1, 0, d0, d1, faces=[])
+    dn = [b.node(axis, d, d0, d1, []) for axis in range(3) for d in (d0[axis], d1[axis])]
+    for k, n in enumerate(dn):
+        inner_front = k % 2 == 0
+        nxt = dn[k + 1] if k + 1 < len(dn) else -(solid + 1)
+        b.nodes[n].children = [nxt, -(outside + 1)] if inner_front else [-(outside + 1), nxt]
+    return d0, d1, dn[0], len(door)
+
+
+def two_rooms(
+    texset: str = "gen",
+    light: RGB = (170, 160, 150),
+    styles_a: Styles = (0, 1, STYLE_NONE, STYLE_NONE),
+    *,
+    sky: bool = True,
+    water: bool = True,
+    window: bool = True,
+) -> bytes:
+    """the map described above; texset names the textures (textures/<texset>/wall, floor, ceil, door, water, glass)"""
+    b = Bsp()
+
+    def tex(n: str) -> str:
+        return f"{texset}/{n}"
+
+    # faces are grouped by the node they lie on (a node's faces are consecutive)
+    # root: the shared wall x = 256 (room A side 1, room B side 0), with the doorway and the window cut out
+    pieces = [(0, 256, 96, 128), (0, 16, 0, 96), (64, 96, 0, 96), (160, 256, 0, 96)]
+    pieces += [(16, 64, 0, 48)] if window else [(16, 64, 0, 96)]
+    root_faces = []
+    for r in pieces:
+        root_faces.append(b.face(0, 256, 1, r, tex("wall"), light=light))
+        root_faces.append(b.face(0, 256, 0, r, tex("wall"), light=light))
+    pane = []
+    if window:
+        pane = [
+            b.face(0, 256, 1, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
+            b.face(0, 256, 0, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
+        ]
+        root_faces += pane
+    root = b.node(0, 256, (0, 0, 0), (512, 256, 128), root_faces)
+
+    solid = b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])
+    if solid != 0:
+        msg = "the solid leaf must be leaf 0"
+        raise ValueError(msg)
+    node_a = _room_a(b, tex, light, styles_a, [f for f in root_faces if b.faces[f][1] == 1] + pane)
+    node_b = _room_b(b, tex, light, [f for f in root_faces if b.faces[f][1] == 0] + pane, sky=sky, water=water)
+    b.nodes[root].children = [node_b, node_a]
+    world_faces = len(b.faces)
+    d0, d1, door_node, door_faces = _door(b, tex, light, solid)
+    b.models = [
+        ((0, 0, 0), (512, 256, 128), (0, 0, 0), root, 0, world_faces),
+        (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
+    ]
+    # visibility: two clusters that see each other (rows of one byte, no zero runs)
+    vis = struct.pack("<i", 2) + struct.pack("<4i", 20, 21, 22, 23) + bytes([3, 3, 3, 3])
+    areas = [(0, 0), (1, 0), (1, 1)]
+    portals = [(1, 2), (1, 1)]
+    ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n'
+    return b.pack(ents, vis, areas, portals)

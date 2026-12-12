@@ -1,0 +1,18 @@
+[project]
+name = "kingpin-tests"
+version = "0"
+requires-python = ">=3.10"
+
+[tool.ruff]
+required-version = "==0.17.6"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["D", "COM812", "PLR0913", "T201"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/replay"
+files = ["$MYPY_CONFIG_FILE_DIR/replay"]
