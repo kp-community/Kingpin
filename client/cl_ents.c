@@ -71,6 +71,35 @@ float	view_weapon_angles[3];
 
 //PGM
 
+/* Releases a chain of flame junctions and empties its head. */
+static void CL_FlameChainFree (flamejunc_t **head)
+{
+	flamejunc_t	*junc, *next;
+
+	for (junc = *head ; junc ; junc = next)
+	{
+		next = junc->next;
+		free (junc);
+	}
+	*head = NULL;
+}
+
+/* Releases the flame chains of one entity number, so a later entity with that number does not inherit them. */
+static void CL_FlameFree (int num)
+{
+	CL_FlameChainFree (&flame_heads[num]);
+	CL_FlameChainFree (&flame_juncs2[num]);
+}
+
+/* Releases every flame chain (a new level, a disconnect). */
+void CL_FlamesClear (void)
+{
+	int		i;
+
+	for (i = 0 ; i < MAX_EDICTS ; i++)
+		CL_FlameFree (i);
+}
+
 /*
 =========================================================================
 
@@ -567,6 +596,7 @@ void CL_ParsePacketEntities (frame_t *oldframe, frame_t *newframe)
 				Com_Printf ("   remove: %i\n", newnum);
 			if (oldnum != newnum)
 				Com_Printf ("U_REMOVE: oldnum != newnum\n");
+			CL_FlameFree (newnum);
 
 			oldindex++;
 
@@ -1021,7 +1051,7 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 	return mdl;
 }
 
-/* The second flamethrower (flamejunc_head2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
+/* The second flamethrower (flame_juncs2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
    weapon itself: viewmodel == 0 is the third person model (muzzle from ent->origin, ent->angles), viewmodel != 0 the
    first person gun (muzzle from the refdef, local flame state in view_flame_last_time / view_flame_prev_last_time /
    view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). */
@@ -1029,7 +1059,7 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 {
 	flamejunc_t	**head;
-	flamejunc_t	*junc, *next, *p;
+	flamejunc_t	*junc, *next;
 	trace_t		tr;
 	vec3_t		forward, right, vup;
 	vec3_t		org, angles, start, end, dir, vec;
@@ -1114,20 +1144,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 
 				if (*broken_flag)
 				{
-					// release the whole chain
-					junc = *head;
-					if (junc)
-					{
-						next = junc->next;
-						while (junc)
-						{
-							free (junc);
-							junc = next;
-							if (next)
-								next = next->next;
-						}
-					}
-					*head = NULL;
+					CL_FlameChainFree (head);
 					*broken_flag = 0;
 				}
 
@@ -1341,23 +1358,14 @@ aged:
 					if (junc->aged < junc->lifetime || next->aged < next->lifetime)
 						continue;
 
-					// everything behind the first two dead junctions is released
-					p = next->next;
-					while (p)
-					{
-						flamejunc_t	*n2 = p->next;
-						free (p);
-						p = n2;
-					}
-					next->next = NULL;
-					free (next);
-					junc->next = NULL;
+					// everything behind the first of two dead junctions is released
+					CL_FlameChainFree (&junc->next);
 					break;
 				}
 				else
 				{
 					// the last junction has burnt out: drop the whole (single) chain
-					if (junc == *head && junc->aged > junc->lifetime)
+					if (junc == *head && junc->aged >= junc->lifetime)
 					{
 						free (junc);
 						*head = NULL;
@@ -1425,7 +1433,7 @@ aged:
 void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 {
 	flamejunc_t	**head;
-	flamejunc_t	*junc, *next, *p;
+	flamejunc_t	*junc, *next;
 	trace_t		trace;
 	vec3_t		forward, right, vup;
 	vec3_t		start, start2, end, oldorg, dir, vec, trailpos, pos;
@@ -1435,7 +1443,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	int			i;
 
 	head = &flame_heads[s1->number];		// (also while paused: the chain is drawn below)
-	ent->angles[0] += 10;
+	if ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT))
+		ent->angles[0] += 10;
 	AngleVectors (ent->angles, forward, right, vup);
 
 	if (!r_sfx_pause->value)
@@ -1469,20 +1478,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 
 				if (s1->broken_flag)
 				{
-					// release the whole chain
-					junc = *head;
-					if (junc)
-					{
-						next = junc->next;
-						while (junc)
-						{
-							free (junc);
-							junc = next;
-							if (next)
-								next = next->next;
-						}
-					}
-					*head = NULL;
+					CL_FlameChainFree (head);
 					s1->broken_flag = 0;
 				}
 
@@ -1640,23 +1636,14 @@ aged:
 					if (junc->aged < junc->lifetime || next->aged < next->lifetime)
 						continue;
 
-					// everything behind the first two dead junctions is released
-					p = next->next;
-					while (p)
-					{
-						flamejunc_t	*n2 = p->next;
-						free (p);
-						p = n2;
-					}
-					next->next = NULL;
-					free (next);
-					junc->next = NULL;
+					// everything behind the first of two dead junctions is released
+					CL_FlameChainFree (&junc->next);
 					break;
 				}
 				else
 				{
 					// the last junction has burnt out: drop the whole (single) chain
-					if (junc == *head && junc->aged > junc->lifetime)
+					if (junc == *head && junc->aged >= junc->lifetime)
 					{
 						free (junc);
 						*head = NULL;
@@ -2133,9 +2120,9 @@ void CL_AddPacketEntities (frame_t *frame)
 		}
 		else
 		{
-			if ((s1->renderfx2 & RF2_FLAMETHROWER) || s1->flamejunc_head)
+			if ((s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number])
 				CL_FlameThrowerEffects2 (&ent, s1, 0);
-			if (((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || s1->flamejunc_head2)
+			if (((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || flame_heads[s1->number])
 			{
 				if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
 				{

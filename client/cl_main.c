@@ -719,6 +719,11 @@ void CL_ClearState (void)
 		CL_AnimClear ();
 	}
 	{
+		extern void CL_FlamesClear (void);	/* cl_ents.c */
+
+		CL_FlamesClear ();
+	}
+	{
 		extern void CL_CasingsClear (void);	/* cl_casings.c */
 
 		CL_CasingsClear ();
