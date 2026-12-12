@@ -332,6 +332,8 @@ static int Skel_SamplePieces (const rm_skel_t *s, int nframes, const ranim_sampl
 
 	if (!(pos >= 0))
 		pos = 0;
+	else if (pos > nframes)
+		pos = (float)nframes;
 	f0 = (int)floor ((double)pos);
 	if (f0 > nframes - 1)
 		f0 = nframes - 1;

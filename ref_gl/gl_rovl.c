@@ -3405,14 +3405,10 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			mn[1] = min (mn[1], tv); mx[1] = max (mx[1], tv);
 		}
 		// the texels the bilinear filter reads between the vertices (centres at k + 0.5; a footprint weight below 1e-4 texel is none)
-		s->light_s = (int)floor (mn[0] - 0.5f + 1e-4f);
-		s->light_t = (int)floor (mn[1] - 0.5f + 1e-4f);
-		smax = (int)ceil (mx[0] - 0.5f - 1e-4f);
-		tmax = (int)ceil (mx[1] - 0.5f - 1e-4f);
-		if (s->light_s < 0) s->light_s = 0;
-		if (s->light_t < 0) s->light_t = 0;
-		if (smax > pg->w - 1) smax = pg->w - 1;
-		if (tmax > pg->h - 1) tmax = pg->h - 1;
+		s->light_s = (int)floor (min (max (mn[0] - 0.5f + 1e-4f, 0.0f), (float)(pg->w - 1)));
+		s->light_t = (int)floor (min (max (mn[1] - 0.5f + 1e-4f, 0.0f), (float)(pg->h - 1)));
+		smax = (int)ceil (min (max (mx[0] - 0.5f - 1e-4f, -1.0f), (float)(pg->w - 1)));
+		tmax = (int)ceil (min (max (mx[1] - 0.5f - 1e-4f, -1.0f), (float)(pg->h - 1)));
 		if (smax < s->light_s) smax = s->light_s;
 		if (tmax < s->light_t) tmax = s->light_t;
 		smax = smax - s->light_s + 1;

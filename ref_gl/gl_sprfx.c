@@ -532,11 +532,12 @@ void SPR_DrawOne (spr_t *sprite)
 		else
 			frame = sprite->age / frame_life;
 
-		cell = (int)floor (frame * cols * rows);
-		if (cell < 0)
-			cell = 0;
-		if (cell > cols * rows - 1)
-			cell = cols * rows - 1;
+		frame = frame * cols * rows;
+		if (!(frame >= 0))
+			frame = 0;
+		else if (frame > cols * rows - 1)
+			frame = (float)(cols * rows - 1);
+		cell = (int)floor (frame);
 		cell_s = (float)(cell % cols) / cols;
 		cell_t = (float)(cell / cols) / rows;
 

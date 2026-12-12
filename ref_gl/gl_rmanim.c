@@ -1146,6 +1146,8 @@ static void Anim_Collect (const ranim_req_t *rq, int nf, anim_frame_t *e, int *n
 			continue;
 		if (!(pos >= 0))
 			pos = 0;
+		else if (pos > nf)
+			pos = (float)nf;
 		f0 = (int)floor ((double)pos);
 		fr = pos - f0;
 		if (fr < 1e-6f)
