@@ -1096,6 +1096,15 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
    view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). Its traces leave the
    player out and stop at solid and liquid only (CL_FlameTrace). */
 
+/* How far above its origin the third person flame's gun is: 15 units for a player who ducks, 25 otherwise. A ducked player's
+   box is 24 units above its origin, which entity_state_t.solid holds as (24 + 32) / 8 from bit 10 up. */
+static int CL_FlameGunHeight (int solid)
+{
+	if ((solid & ~0x3ff) == (((24 + 32) / 8) << 10))
+		return 15;
+	return 25;
+}
+
 void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 {
 	flamejunc_t	**head;
@@ -1107,7 +1116,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	byte		*broken_flag;
 	float		scale, fscale, h, dt, f, dot, dist, size, t, a, half, backoff, change;
 	double		gw;
-	float		bounce, frac;
+	float		bounce, frac, gun_height;
 	double		range;
 	int			i, first_person;
 
@@ -1146,7 +1155,15 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	VectorMA (org, 24, forward, org);
 	VectorMA (org, 7, right, org);
 	org[2] += 30.5;
-	VectorMA (org, -5.5, vup, org);
+	if (viewmodel)
+		VectorMA (org, -5.5, vup, org);
+	else
+	{	// the third person gun rides lower when the player ducks, moving between the two frames' heights
+		gun_height = CL_FlameGunHeight (cl_entities[s1->number].prev.solid);
+		gun_height += (CL_FlameGunHeight (s1->solid) - gun_height) * cl.lerpfrac;
+		org[2] -= 32.5;
+		VectorMA (org, gun_height, vup, org);
+	}
 	VectorCopy (org, start);
 	VectorMA (start, 8, vup, start);
 	VectorMA (start, 500, forward, end);
