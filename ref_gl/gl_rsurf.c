@@ -1251,15 +1251,22 @@ static void R_ApplyHideFaces (void)
 
 void R_DrawWorld (void)
 {
-	entity_t	ent;
+	static entity_t	ent;
 
 	R_ApplyHideFaces ();
 	OVL_Frame ();
 
-	if (!r_drawworld->value)
+	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
-	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
+	// a world "entity" whose frame cycles the animated textures; currententity stays on it after the world, so
+	// with no entity drawn R_LightPoint adds the dynamic lights from the view origin
+	memset (&ent, 0, sizeof (ent));
+	ent.frame = (int)(r_newrefdef.time * 2);
+	VectorCopy (r_newrefdef.vieworg, ent.origin);
+	currententity = &ent;
+
+	if (!r_drawworld->value)
 		return;
 
 	if (!R_FogOn ())
@@ -1270,11 +1277,6 @@ void R_DrawWorld (void)
 	VectorCopy (r_newrefdef.vieworg, modelorg);
 	refl_count = 0;
 	AngleVectors (r_newrefdef.viewangles, forward, NULL, NULL);
-
-	// a world "entity" whose frame cycles the animated textures
-	memset (&ent, 0, sizeof (ent));
-	ent.frame = (int)(r_newrefdef.time * 2);
-	currententity = &ent;
 
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
