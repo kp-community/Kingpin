@@ -167,8 +167,6 @@ qboolean QGL_Init( const char *dllname )
 		return false;
 	}
 
-	gl_config.allow_cds = true;
-
 #define QGL_PROC( ret, name, params, args, logline )	qgl##name = dll##name = GPA( "gl" #name );
 #include "qgl_funcs.h"
 

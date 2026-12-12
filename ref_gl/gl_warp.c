@@ -555,9 +555,8 @@ char	*suf[6] = {"rt", "bk", "lf", "ft", "up", "dn"};
 
 void R_SetSky (char *name, float rotate, vec3_t axis)
 {
-	int		i, face;
+	int		face;
 	char	path[MAX_QPATH];
-	char	renderer[1000];
 
 	strncpy (skyname, name, sizeof (skyname) - 1);
 
@@ -580,19 +579,9 @@ void R_SetSky (char *name, float rotate, vec3_t axis)
 	sky_min = 1.0 / 512;
 	sky_max = 511.0 / 512;
 
-	// the window reflections of this sky; a Riva 128 draws none (the renderer string is compared in lower case)
-	strncpy (renderer, gl_config.renderer_string ? gl_config.renderer_string : "", sizeof (renderer) - 1);
-	renderer[sizeof (renderer) - 1] = 0;
-	for (i = 0; renderer[i]; i++)
-		renderer[i] = tolower ((unsigned char)renderer[i]);
-
-	if (!strstr (renderer, "riva 128"))
-	{
-		Com_sprintf (path, sizeof (path), "env/%swinrefl.tga", skyname);
-		refl_window_image = GL_FindImage (path, it_sky);
-		if (!refl_window_image)
-			refl_window_image = r_notexture;
-	}
-	else
-		refl_window_image = NULL;
+	// the window reflections of this sky
+	Com_sprintf (path, sizeof (path), "env/%swinrefl.tga", skyname);
+	refl_window_image = GL_FindImage (path, it_sky);
+	if (!refl_window_image)
+		refl_window_image = r_notexture;
 }

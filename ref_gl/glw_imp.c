@@ -55,7 +55,6 @@ extern cvar_t *vid_ref;
 // set-up and tear-down, defined below
 qboolean GLimp_InitGL (void);
 void GLimp_Shutdown( void );
-static qboolean VerifyDriver( void );
 
 
 /*
@@ -674,20 +673,6 @@ qboolean GLimp_InitGL (void)
 			return false;
 		}
 		DescribePixelFormat( glw_state.hDC, pixelformat, sizeof( pfd ), &pfd );
-
-		if ( !( pfd.dwFlags & PFD_GENERIC_ACCELERATED ) )
-		{
-			extern cvar_t *gl_allow_software;
-
-			if ( gl_allow_software->value )
-				glw_state.mcd_accelerated = true;
-			else
-				glw_state.mcd_accelerated = false;
-		}
-		else
-		{
-			glw_state.mcd_accelerated = true;
-		}
 	}
 
 	/*
@@ -718,12 +703,6 @@ qboolean GLimp_InitGL (void)
 		goto fail;
 	}
 
-	if ( !VerifyDriver() )
-	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - no hardware acceleration detected\n" );
-		goto fail;
-	}
-
 	/*
 	** print out PFD specifics 
 	*/
@@ -744,17 +723,6 @@ fail:
 		glw_state.hDC = NULL;
 	}
 	return false;
-}
-static qboolean VerifyDriver( void )
-{
-	char buffer[1024];
-
-	strcpy( buffer, qglGetString( GL_RENDERER ) );
-	strlwr( buffer );
-	if ( strcmp( buffer, "gdi generic" ) == 0 )
-		if ( !glw_state.mcd_accelerated )
-			return false;
-	return true;
 }
 
 /*

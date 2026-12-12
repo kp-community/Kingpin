@@ -144,8 +144,8 @@ cvar_t	*gl_texturemode;
 cvar_t	*gl_texturealphamode;
 cvar_t	*gl_texturesolidmode;
 cvar_t	*gl_lockpvs;
-
 cvar_t	*gl_3dlabs_broken;
+
 
 cvar_t	*vid_fullscreen;
 cvar_t	*vid_size;		// engine-owned: "WxH" overrides gl_mode
@@ -194,7 +194,6 @@ image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tg
 void R_DrawBeam (entity_t *e);
 void SPR_DrawAll (void);
 void R_RenderFrame (refdef_t *refdef);
-void GL_DrawStereoPattern (void);
 void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 
 // module entry points
@@ -1343,8 +1342,8 @@ static const struct
 	{ &gl_multisample,				"gl_multisample",			"0",		CVAR_ARCHIVE },
 
 	{ &gl_saturatelighting,			"gl_saturatelighting",		"0",		0 },
-
 	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		CVAR_ARCHIVE },
+
 
 	// Kingpin: fog, surfaces, sprites, models and images
 	{ &gl_fog,						"gl_fog",					"1",		CVAR_ARCHIVE },
@@ -1407,13 +1406,6 @@ qboolean R_SetMode (void)
 	rserr_t err;
 	qboolean fullscreen;
 
-	if ( vid_fullscreen->modified && !gl_config.allow_cds )
-	{
-		ri.Con_Printf( PRINT_ALL, "R_SetMode() - CDS not allowed with this driver\n" );
-		ri.Cvar_SetValue( "vid_fullscreen", !vid_fullscreen->value );
-		vid_fullscreen->modified = false;
-	}
-
 	fullscreen = vid_fullscreen->value;
 
 	vid_fullscreen->modified = false;
@@ -1460,7 +1452,6 @@ R_Init
 */
 int R_Init (void *hinstance, void *hWnd)
 {
-	char		renderer_buffer[1000];
 	const char	*extensions;
 	int			gl_error;
 	int			index;
@@ -1524,73 +1515,6 @@ int R_Init (void *hinstance, void *hWnd)
 	gl_config.extensions_string = (const char *)qglGetString (GL_EXTENSIONS);
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
 	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
-
-	Com_sprintf (renderer_buffer, sizeof (renderer_buffer), "%s", gl_config.renderer_string ? gl_config.renderer_string : "");
-	kp_strlwr( renderer_buffer );
-
-	if ( strstr( renderer_buffer, "permedia" ) )
-		gl_config.renderer = GL_RENDERER_PERMEDIA2;
-	else if ( strstr( renderer_buffer, "glint" ) )
-		gl_config.renderer = GL_RENDERER_GLINT_MX;
-	else if ( strstr( renderer_buffer, "glzicd" ) )
-		gl_config.renderer = GL_RENDERER_REALIZM;
-	else if ( strstr( renderer_buffer, "gdi" ) )
-		gl_config.renderer = GL_RENDERER_MCD;
-	else if ( strstr( renderer_buffer, "pcx2" ) )
-		gl_config.renderer = GL_RENDERER_PCX2;
-	else if ( strstr( renderer_buffer, "verite" ) )
-		gl_config.renderer = GL_RENDERER_RENDITION;
-	else if ( strstr( renderer_buffer, "riva" ) )
-		gl_config.renderer = 0x30000000;
-	else
-		gl_config.renderer = GL_RENDERER_OTHER;
-
-	if ( toupper( gl_monolightmap->string[1] ) != 'F' )
-	{
-		if ( gl_config.renderer == GL_RENDERER_PERMEDIA2 )
-		{
-			ri.Cvar_Set( "gl_monolightmap", "A" );
-			ri.Con_Printf( PRINT_ALL, "...using gl_monolightmap 'a'\n" );
-		}
-		else
-		{
-			ri.Cvar_Set( "gl_monolightmap", "0" );
-		}
-	}
-
-	// power vr can't have anything stay in the framebuffer, so
-	// the screen needs to redraw the tiled background every frame
-	if ( gl_config.renderer & GL_RENDERER_POWERVR )
-	{
-		ri.Cvar_Set( "scr_drawall", "1" );
-	}
-	else
-	{
-		ri.Cvar_Set( "scr_drawall", "0" );
-	}
-
-	// MCD has buffering issues
-	if ( gl_config.renderer == GL_RENDERER_MCD )
-	{
-		ri.Cvar_SetValue( "gl_finish", 1 );
-	}
-
-	if ( gl_config.renderer & GL_RENDERER_3DLABS )
-	{
-		if ( gl_3dlabs_broken->value )
-			gl_config.allow_cds = false;
-		else
-			gl_config.allow_cds = true;
-	}
-	else
-	{
-		gl_config.allow_cds = true;
-	}
-
-	if ( gl_config.allow_cds )
-		ri.Con_Printf( PRINT_ALL, "...allowing CDS\n" );
-	else
-		ri.Con_Printf( PRINT_ALL, "...disabling CDS\n" );
 
 	/*
 	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
@@ -1698,11 +1622,6 @@ int R_Init (void *hinstance, void *hWnd)
 
 	GL_SetDefaultState();
 
-	/*
-	** draw our stereo patterns
-	*/
-	GL_DrawStereoPattern();
-
 	GL_InitImages ();
 	Mod_Init ();
 	R_InitParticleTexture ();
@@ -1713,60 +1632,6 @@ int R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf (PRINT_ALL, "glGetError() = 0x%x\n", gl_error);
 
 	return true;
-}
-
-static void GL_DrawColoredStereoLinePair (float red, float green, float blue, float y)
-{
-	qglColor3f( red, green, blue );
-	qglVertex2f( 0, y );
-	qglVertex2f( vid.width, y );
-	qglColor3f( 0, 0, 0 );
-	qglVertex2f( 0, y + 1 );
-	qglVertex2f( vid.width, y + 1 );
-}
-
-void GL_DrawStereoPattern (void)
-{
-	int pass;
-
-	if ( !( gl_config.renderer & GL_RENDERER_INTERGRAPH ) )
-		return;
-
-	if ( !gl_state.stereo_enabled )
-		return;
-
-	R_SetGL2D();
-
-	qglDrawBuffer( GL_BACK_LEFT );
-
-	for ( pass = 0; pass < 20; pass++ )
-	{
-		qglBegin( GL_LINES );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 0 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 2 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 4 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 6 );
-			GL_DrawColoredStereoLinePair( 0, 1, 0, 8 );
-			GL_DrawColoredStereoLinePair( 1, 1, 0, 10);
-			GL_DrawColoredStereoLinePair( 1, 1, 0, 12);
-			GL_DrawColoredStereoLinePair( 0, 1, 0, 14);
-		qglEnd();
-
-		GLimp_EndFrame();
-	}
-}
-
-// the same line pair as GL_DrawColoredStereoLinePair, callable from outside this file
-void R_StereoLinePairCopy (float red, float green, float blue, float y)
-{
-	float	width = (float)vid.width;
-
-	qglColor3f( red, green, blue );
-	qglVertex2f( 0, y );
-	qglVertex2f( width, y );
-	qglColor3f( 0, 0, 0 );
-	qglVertex2f( 0, y + 1 );
-	qglVertex2f( width, y + 1 );
 }
 
 /*
