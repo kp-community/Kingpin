@@ -1109,9 +1109,10 @@ void CL_ParseDownload (void)
 	// read the data
 	size = MSG_ReadShort (&net_message);
 	percent = MSG_ReadByte (&net_message);
-	if (size == -1)
+	if (size < 0)
 	{
-		Com_Printf ("File not found.\n");
+		if (size == -1)
+			Com_Printf ("File not found.\n");
 		CL_DownloadAddMissing (cls.downloadname);
 		if (cls.download)
 		{
