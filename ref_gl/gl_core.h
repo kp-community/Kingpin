@@ -106,6 +106,7 @@ const char *GLC_RequirementText (void);			// "OpenGL 2.1 with GLSL 1.20 is requi
 // what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
 qboolean GLC_Version (int major, int minor);		// the context is OpenGL major.minor or later (false before GLC_Init)
 qboolean GLC_Extension (const char *name);			// the driver lists the extension (the string, or glGetStringi on GL 3.0+)
+qboolean GLC_NameInList (const char *list, const char *name);	// name is a whole word of the space-separated list (an extension string)
 void     GLC_SelfTest_Register (void);			// used by GLC_Init / GLC_Shutdown (gl_selftest.c)
 void     GLC_SelfTest_Unregister (void);
 

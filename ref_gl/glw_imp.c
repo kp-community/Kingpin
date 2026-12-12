@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <assert.h>
 #include <windows.h>
 #include "gl_local.h"
+#include "gl_core.h"
 #include "glw_win.h"
 #include "winquake.h"
 #include "../win32/resource.h"
@@ -497,7 +498,7 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 			pChoose = ( BOOL (WINAPI *)( HDC, const int *, const FLOAT *, UINT, int *, UINT * ) ) qwglGetProcAddress( "wglChoosePixelFormatARB" );
 			ext = pExt ? pExt( hdc ) : NULL;
 
-			if ( pChoose && ext && strstr( ext, "WGL_ARB_multisample" ) )
+			if ( pChoose && ext && GLC_NameInList( ext, "WGL_ARB_multisample" ) )
 			{
 				int s;
 

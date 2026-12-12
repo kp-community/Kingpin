@@ -68,20 +68,25 @@ static void *opt_bind_vertex_array, *opt_draw_elements_base_vertex, *opt_vertex_
 static const GLubyte * (APIENTRY *qglGetStringi) (GLenum, GLuint);
 #define GLC_NUM_EXTENSIONS	0x821D
 
-static int GLC_HaveExt (const char *name)
+qboolean GLC_NameInList (const char *list, const char *name)
 {
-	const char *s = gl_config.extensions_string;
+	const char *s = list;
 	size_t n = strlen (name);
 
 	if (!s)
-		return 0;
+		return false;
 	while ((s = strstr (s, name)) != NULL)
 	{
-		if ((s == gl_config.extensions_string || s[-1] == ' ') && (s[n] == ' ' || s[n] == 0))
-			return 1;
+		if ((s == list || s[-1] == ' ') && (s[n] == ' ' || s[n] == 0))
+			return true;
 		s += n;
 	}
-	return 0;
+	return false;
+}
+
+static int GLC_HaveExt (const char *name)
+{
+	return GLC_NameInList (gl_config.extensions_string, name);
 }
 
 /* GLC_Extension (gl_core.h): the extension string first, then on GL 3.0 and later the list that glGetStringi gives (a driver may

@@ -1447,7 +1447,6 @@ R_Init
 */
 qboolean R_Init (void *hinstance, void *hWnd)
 {
-	const char	*extensions;
 	int			gl_error;
 	int			index;
 	extern float r_turbsin[256];
@@ -1509,7 +1508,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	CR_SetGLStrings (gl_config.vendor_string, gl_config.renderer_string, gl_config.version_string);
 	gl_config.extensions_string = (const char *)qglGetString (GL_EXTENSIONS);
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
-	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
 
 	/*
 	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
@@ -1526,7 +1524,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	}
 #endif
 
-	if ( strstr( extensions, "GL_EXT_point_parameters" ) )
+	if ( GLC_NameInList( gl_config.extensions_string, "GL_EXT_point_parameters" ) )
 	{
 		if ( gl_ext_pointparameters->value )
 		{
@@ -1544,7 +1542,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
-	if ( strstr( extensions, "GL_ARB_multitexture" ) )
+	if ( GLC_NameInList( gl_config.extensions_string, "GL_ARB_multitexture" ) )
 	{
 		if ( gl_ext_multitexture->value )
 		{

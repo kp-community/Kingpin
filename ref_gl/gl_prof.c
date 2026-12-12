@@ -182,7 +182,7 @@ static int			lag_frame_world, lag_world_frames, lag_nonworld_run;
 static int			lag_wframe;
 
 // GPU timer queries
-static int			lag_gpu_ext, lag_gpu_core;	// extension string has GL_ARB_timer_query / context is GL 3.3+
+static int			lag_gpu_ext, lag_gpu_core;	// the driver lists GL_ARB_timer_query / context is GL 3.3+
 static int			lag_gpu_ok;				// entry points loaded, queries created
 static unsigned		lag_q[LAG_RING][LAG_SLOTS];
 static struct { int n, npair, overflow; int sec[LAG_PAIRS], b[LAG_PAIRS], e[LAG_PAIRS]; int rec; int valid; } lag_ring[LAG_RING];
@@ -286,14 +286,13 @@ void Lag_Event (const char *kind, const char *name, double ms)
 static void Lag_GpuInit (void)
 {
 	int		r, i;
-	const char	*ext = gl_config.extensions_string;
 
 	lag_gpu_ok = 0;
-	lag_gpu_ext = ext && strstr (ext, "GL_ARB_timer_query") != NULL;
+	lag_gpu_ext = GLC_Extension ("GL_ARB_timer_query");
 	lag_gpu_core = glcaps.version_major * 10 + glcaps.version_minor >= 33;	// glQueryCounter is core since GL 3.3
 	if (!lag_gpu_ext && !lag_gpu_core)
 	{
-		lag_gpu_state = ext && strstr (ext, "GL_EXT_timer_query") ? "only GL_EXT_timer_query (not used)" : "no timer query extension";
+		lag_gpu_state = GLC_Extension ("GL_EXT_timer_query") ? "only GL_EXT_timer_query (not used)" : "no timer query extension";
 		return;
 	}
 	*(void **)&lq_gen = QGL_GetProcAddress ("glGenQueries");

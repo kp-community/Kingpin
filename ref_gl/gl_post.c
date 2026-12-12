@@ -243,8 +243,8 @@ static int POST_Entry (void)
 		POST_UnitsDone ();
 		qglDeleteTextures (1, &t);
 	}
-	post.half_float = glcaps.version_major >= 3 || (strstr (gl_config.extensions_string, "GL_ARB_texture_float")
-		&& strstr (gl_config.extensions_string, "GL_ARB_half_float_pixel"));
+	post.half_float = glcaps.version_major >= 3 || (GLC_Extension ("GL_ARB_texture_float")
+		&& GLC_Extension ("GL_ARB_half_float_pixel"));
 	if (!post.half_float)
 		ri.Con_Printf (PRINT_ALL, "post effects: no half-float textures: bloom levels are 8 bit (faint glow may band)\n");
 	post.state = 1;
