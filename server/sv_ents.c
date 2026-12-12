@@ -648,9 +648,19 @@ void SV_BuildClientFrame (client_t *client)
 			// beams just check one point for PHS
 			if (ent->s.renderfx & RF_BEAM)
 			{
-				l = ent->clusternums[0];
-				if ( !(clientphs[l >> 3] & (1 << (l&7) )) )
-					continue;
+				if (ent->num_clusters == -1)
+				{	// too many leafs for individual check, go by headnode
+					if (!CM_HeadnodeVisible (ent->headnode, clientphs))
+						continue;
+				}
+				else if (ent->num_clusters == 0)
+					continue;		// in no cluster, so not visible
+				else
+				{
+					l = ent->clusternums[0];
+					if ( !(clientphs[l >> 3] & (1 << (l&7) )) )
+						continue;
+				}
 			}
 			else
 			{
