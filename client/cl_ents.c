@@ -2606,6 +2606,72 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 
 /*
 ===============
+CL_ViewEase
+
+As the community patch, the view's kick angles do not follow the snapshots in straight lines:
+when a snapshot brings a new value, the view eases from the old one to it in VIEW_EASE_MS, by the client's clock.
+Render frames in the same server frame see the same curve, so a frame rate above the server's shows no steps. A
+snapshot within VIEW_EASE_HOLD ms of the last change is not taken (servers that send faster than the easing runs),
+unless retarget is above 0 and the value has grown past the target by that much (a new kick on top of one that is
+still running). snap (the player was teleported, the last snapshot was dropped) and the first value are taken at once
+===============
+*/
+#define VIEW_EASE_MS	100		/* the easing of a change takes this long */
+#define VIEW_EASE_HOLD	96		/* a snapshot this soon after a change is not taken as a new one */
+#define VIEW_EASE_KICK	1.0f	/* degrees a kick angle must grow past its target to start again at once */
+
+typedef struct
+{
+	int		time;		// cl.frame.servertime of the last change, 0 = none yet
+	float	from, to;
+} view_ease_t;
+
+static view_ease_t	view_ease_kick[3];
+
+void CL_ViewEaseClear (void)
+{
+	memset (view_ease_kick, 0, sizeof(view_ease_kick));
+}
+
+static float CL_ViewEase (view_ease_t *e, float value, qboolean snap, float retarget)
+{
+	extern float	cl_time_frac;		/* cl_main.c */
+	int		delta;
+	float	age;
+
+	delta = (e->time && !snap) ? cl.frame.servertime - e->time : -1;
+	if (delta < 0)
+	{
+		e->from = e->to = value;
+		e->time = cl.frame.servertime;
+	}
+	else if (delta > 0 && value != e->to)
+	{
+		qboolean	take = true;
+
+		if (delta >= VIEW_EASE_HOLD)
+			e->from = e->to;
+		else if (retarget > 0 && fabs (value) >= fabs (e->to) + retarget)
+			e->from += (e->to - e->from) * delta / VIEW_EASE_MS;		// from where the view is now
+		else
+			take = false;
+		if (take)
+		{
+			e->to = value;
+			e->time = cl.frame.servertime;
+		}
+	}
+
+	age = cl.time - e->time + cls.frame_msec + cl_time_frac;
+	if (age >= VIEW_EASE_MS)
+		return e->to;
+	if (age < 0)
+		age = 0;
+	return e->from + (e->to - e->from) * age / VIEW_EASE_MS;
+}
+
+/*
+===============
 CL_CalcViewValues
 
 Sets cl.refdef view values
@@ -2618,6 +2684,7 @@ void CL_CalcViewValues (void)
 	extern float	cam_last_dist;						/* chase camera: last trace distance */
 	extern int		cam_last_time;						/* chase camera: cl.time of the last update, -1 = none */
 	extern float	cam_offset[3];					/* chase camera: smoothed offset */
+	extern int		cl_clock_smooth;				/* cl_main.c: live play with the clock following the snapshots */
 
 	int			i;
 	float		lerp, backlerp;
@@ -2669,8 +2736,16 @@ void CL_CalcViewValues (void)
 			cl.refdef.viewangles[i] = LerpAngle (ops->viewangles[i], ps->viewangles[i], lerp);
 	}
 
+	// cl_async: the kick angles ease from one snapshot's to the next (CL_ViewEase)
+	if (!cl_clock_smooth)
+		CL_ViewEaseClear ();
 	for (i=0 ; i<3 ; i++)
-		cl.refdef.viewangles[i] += LerpAngle (ops->kick_angles[i], ps->kick_angles[i], lerp);
+	{
+		if (cl_clock_smooth)
+			cl.refdef.viewangles[i] += CL_ViewEase (&view_ease_kick[i], ps->kick_angles[i], ops == ps, VIEW_EASE_KICK);
+		else
+			cl.refdef.viewangles[i] += LerpAngle (ops->kick_angles[i], ps->kick_angles[i], lerp);
+	}
 
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
