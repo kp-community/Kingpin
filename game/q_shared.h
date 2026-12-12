@@ -675,6 +675,7 @@ typedef struct
 #define RF2_8					8
 #define RF2_ONLY_PARENTAL_LOCKED	32		// drawn only for clients with the parental lock on
 #define RF2_MONEYBAG			256		// a moneybag on the player's back (teamplay)
+#define RF2_SURF_ALPHA			512		// drawn with alpha surfaces: a flame passes through it
 #define	RF2_DIR_LIGHTS			1024	// directional model lighting
 #define	RF2_FLAMETHROWER		2048	// client-side flamethrower effect
 #define RF2_PASSALPHA			4096

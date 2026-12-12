@@ -76,9 +76,10 @@ void CL_CheckPredictionError (void)
 ====================
 CL_ClipMoveToEntities
 
+Clips the trace against the solid entities, under the contents mask given and leaving out the entity numbered ignore.
 ====================
 */
-void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, trace_t *tr )
+static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, trace_t *tr, int mask, int ignore )
 {
 	int			i, x, zd, zu;
 	trace_t		trace;
@@ -97,7 +98,7 @@ void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end,
 		if (!ent->solid)
 			continue;
 
-		if (ent->number == cl.playernum+1)
+		if (ent->number == ignore)
 			continue;
 
 		if (ent->solid == 31)
@@ -127,7 +128,7 @@ void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end,
 			return;
 
 		trace = CM_TransformedBoxTrace (start, end,
-			mins, maxs, headnode,  MASK_PLAYERSOLID,
+			mins, maxs, headnode,  mask,
 			ent->origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
@@ -169,7 +170,53 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	if (pm_trace_clip_ents)
 
 	// check all other solid models
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t);
+	CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
+
+	return t;
+}
+
+/*
+================
+CL_FlameTrace
+
+A trace for the weapon's flame: the world and the solid entities, stopped by solid, window and liquid contents only
+(player clip and monsters do not stop a flame), leaving out the entity numbered ignore (the flame's owner) and passing
+through the entities that are drawn with alpha surfaces (up to 8 of them).
+================
+*/
+trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int ignore)
+{
+	const int		mask = MASK_SOLID | MASK_WATER;
+	entity_state_t	*skipped[8];
+	int				skipped_solid[8];
+	entity_state_t	*ent;
+	trace_t			world, t;
+	int				i, num;
+
+	world = CM_BoxTrace (start, end, mins, maxs, 0, mask);
+	t = world;
+	CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
+
+	num = 0;
+	while (t.ent)
+	{
+		ent = (entity_state_t *)t.ent;
+		if (ent->renderfx2 & RF2_SURF_ALPHA)
+			t.contents |= CONTENTS_ALPHA;
+		if (!(t.contents & CONTENTS_ALPHA) || num == 8)
+			break;
+
+		// leave this entity out and trace again
+		skipped[num] = ent;
+		skipped_solid[num] = ent->solid;
+		ent->solid = 0;
+		num++;
+		t = world;
+		CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
+	}
+
+	for (i = 0 ; i < num ; i++)
+		skipped[i]->solid = skipped_solid[i];
 
 	return t;
 }

@@ -25,8 +25,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /* Data of this file */
 vec3_t	flame2_muzzle_mins = {-2, -2, -4};
 vec3_t	flame2_muzzle_maxs = {2, 2, 4};
-vec3_t	flame2_junc_mins = {-16, -16, -16};
-vec3_t	flame2_junc_maxs = {16, 16, 16};
+vec3_t	flame2_junc_mins = {-2, -2, 0};
+vec3_t	flame2_junc_maxs = {2, 2, 4};
 vec3_t	flame_muzzle_mins = {-2, -2, -4};
 vec3_t	flame_muzzle_maxs = {2, 2, 4};
 vec3_t	flame_junc_mins = {-16, -16, -16};
@@ -1093,7 +1093,8 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 /* The second flamethrower (flame_juncs2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
    weapon itself: viewmodel == 0 is the third person model (muzzle from ent->origin, ent->angles), viewmodel != 0 the
    first person gun (muzzle from the refdef, local flame state in view_flame_last_time / view_flame_prev_last_time /
-   view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). */
+   view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). Its traces leave the
+   player out and stop at solid and liquid only (CL_FlameTrace). */
 
 void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 {
@@ -1104,13 +1105,17 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	vec3_t		org, angles, start, end, dir, vec, tmp;
 	int			*last_time, *prev_last_time;
 	byte		*broken_flag;
-	float		scale, fscale, h, dt, f, dot, fx, dist, size, t, a, half, backoff, change;
+	float		scale, fscale, h, dt, f, dot, dist, size, t, a, half, backoff, change;
 	double		gw;
 	float		bounce, frac;
 	double		range;
-	int			i;
+	int			i, first_person;
 
 	head = &flame_juncs2[s1->number];
+
+	// the view is the player's own eyes, not the chase camera
+	first_person = viewmodel && !(cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM);
+
 	if (viewmodel)
 	{
 		AngleVectors (cl.refdef.viewangles, forward, right, vup);
@@ -1144,10 +1149,31 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	VectorMA (org, -5.5, vup, org);
 	VectorCopy (org, start);
 	VectorMA (start, 8, vup, start);
-	VectorMA (start, 720, forward, end);
-	pm_trace_mask_extra = 1;
-	tr = CL_PMTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end);
-	pm_trace_mask_extra = 0;
+	VectorMA (start, 500, forward, end);
+
+	// the muzzle trace starts at the eye (first person) or over the player's origin, 7 units to the right, and leaves
+	// the player out
+	if (viewmodel)
+	{
+		VectorCopy (cl.refdef.vieworg, start);
+		start[2] -= 2;
+		end[2] -= 2;
+	}
+	else
+	{
+		start[0] = ent->origin[0];
+		start[1] = ent->origin[1];
+	}
+	VectorMA (start, 7, right, start);
+	tr = CL_FlameTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, s1->number);
+
+	// the flame always reaches its full length in the player's own view; otherwise it ends a little short of a wall
+	if (first_person)
+		tr.fraction = 1;
+	else if (tr.fraction > 0.025f)
+		tr.fraction -= 0.025f;
+	else
+		tr.fraction = 0;
 
 	if (viewmodel)
 	{
@@ -1271,11 +1297,29 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					VectorMA (junc->org, junc->fadein_time * 0.5, junc->vel, junc->org);
 				else
 					VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+
+				// the first stretch is traced from the eye (first person) or from over the player's origin, 7 units to the right
+				if (viewmodel)
+				{	// to a point on the way to where the muzzle trace ended, at most 70 units on and short of it, 8 units down
+					VectorCopy (cl.refdef.vieworg, oldorg);
+					VectorMA (oldorg, 7, right, oldorg);
+					VectorSubtract (tr.endpos, oldorg, dir);
+					dist = VectorNormalize (dir) - 1;
+					if (dist > 70)
+						dist = 70;
+					VectorMA (oldorg, dist, dir, oldorg);
+					VectorCopy (oldorg, tmp);
+					tmp[2] -= 8;
+				}
+				else
+				{	// to the junction, 2 units higher
+					oldorg[0] = ent->origin[0];
+					oldorg[1] = ent->origin[1];
+					VectorMA (oldorg, 7, right, oldorg);
+					junc->org[2] += 2;
+					VectorCopy (junc->org, tmp);
+				}
+				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, tmp, s1->number);
 				VectorCopy (trace.endpos, junc->org);
 				junc->alpha = 0;
 			}
@@ -1283,43 +1327,10 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			{
 				VectorMA (junc->org, dt, junc->vel, junc->org);
 				junc->aged += dt;
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, s1->number);
 
 				if (trace.fraction < 1)
 				{
-					if (trace.contents & CONTENTS_ALPHA)
-					{
-						vec3_t	trailpos;
-						// passed through an alpha surface: step through it in 4 unit pieces
-						if (trace.startsolid)
-							fx = VectorLength (junc->vel) * dt;
-						else
-							fx = VectorLength (junc->vel) * (1 - trace.fraction) * dt;
-						VectorCopy (trace.endpos, trailpos);
-						f = 4;
-						VectorMA (trailpos, 4, junc->unitvel, trailpos);
-						trace.startsolid = 1;
-						while (f < fx)
-						{
-							if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
-								break;
-							pm_trace_clip_ents = 0;
-							trace = CL_PMTrace (trailpos, flame2_junc_mins, flame2_junc_maxs, junc->org);
-							f += 4;
-							pm_trace_clip_ents = 1;
-							VectorMA (trailpos, 4, junc->unitvel, trailpos);
-						}
-						if (!(f < fx) || trace.fraction == 1)
-						{
-							trace.fraction = 1;
-							goto aged;
-						}
-					}
-
 					// slide along the plane
 					bounce = 1;
 					if (trace.plane.normal[2] < -0.25)
@@ -1358,7 +1369,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					junc->hit_wall = 1;
 				}
 			}
-aged:
 			// leave a burn mark where the first person flame hits the wall
 			if (viewmodel && (last_burnmark_time < cl.time - 100 || last_burnmark_time > cl.time))
 			{
