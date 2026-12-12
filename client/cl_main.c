@@ -1792,7 +1792,7 @@ void CL_RequestNextDownload (void)
 	if (precache_check >= CS_PLAYERSKINS && precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
 		while (precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
 				int i;
-				char model[MAX_QPATH], skin[MAX_QPATH], *p;
+				char model[MAX_QPATH], skin[MAX_QPATH] = "", *p;
 
 				i = (precache_check - CS_PLAYERSKINS)/PLAYER_MULT;
 				n = (precache_check - CS_PLAYERSKINS)%PLAYER_MULT;
@@ -1815,6 +1815,8 @@ void CL_RequestNextDownload (void)
 					strcpy(skin, p);
 				} else
 					*skin = 0;
+				if (strlen (skin) < 11)
+					strcpy (skin, DEFAULT_PLAYER_SKINS);
 			strcat (model, "/");
 
 			switch (n) {

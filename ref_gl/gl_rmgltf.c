@@ -2218,7 +2218,7 @@ static int Gltf_NodeTangents (const float *pos, const float *nrm, const float *u
 	cap = n + 16;
 	out = (float *)malloc ((size_t)cap * 4 * sizeof(float));
 	srcv = (int *)malloc ((size_t)cap * sizeof(int));
-	first = (int *)malloc ((size_t)n * sizeof(int));			// per vertex: the first copy made of it (-1), copies chained by next[]
+	first = (int *)malloc (((size_t)n + 1) * sizeof(int));			// per vertex: the first copy made of it (-1), copies chained by next[]
 	next = (int *)malloc ((size_t)cap * sizeof(int));
 	gidx = (int *)malloc (((size_t)ntri + 1) * sizeof(int));
 	gtris = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));

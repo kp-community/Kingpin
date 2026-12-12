@@ -783,11 +783,17 @@ int CLA_Predict (const cla_t *a, const ranim_def_t *def, float t0, float t1, cla
 			if (loop)
 			{
 				int		m = (int)floor ((p0 - P) / st->count) + 1;
-				float	U;
+				int		steps;
 
-				for (U = P + m * st->count; U <= p1 + 1e-5f; U += st->count)
+				for (steps = 0; steps < CLA_MAX_EVENT_STEPS; steps++)
+				{
+					float	U = P + (float)(m + steps) * st->count;
+
+					if (U > p1 + 1e-5f)
+						break;
 					if (U > p0 + 1e-5f)
 						n = Due (out, n, max, i, disp + 100.0f + (U - B) * 100.0f / r);
+				}
 			}
 			else if (P > p0 + 1e-5f && P <= p1 + 1e-5f)
 				n = Due (out, n, max, i, disp + 100.0f + (P - B) * 100.0f / r);
