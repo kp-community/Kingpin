@@ -184,12 +184,20 @@ static qboolean CompareAttributes( unsigned found, unsigned musthave, unsigned c
 char *Sys_FindFirst (char *path, unsigned musthave, unsigned canthave )
 {
 	struct _finddata_t findinfo;
+	char	*slash;
+	ptrdiff_t	len;
 
 	if (findhandle)
 		Sys_Error ("Sys_BeginFind without close");
-	findhandle = 0;
+	findhandle = -1;
 
-	COM_FilePath (path, findbase);
+	slash = strrchr (path, '/');
+	len = slash ? slash - path : 0;
+	if (len >= MAX_OSPATH)
+		return NULL;
+	memcpy (findbase, path, len);
+	findbase[len] = 0;
+
 	findhandle = _findfirst (path, &findinfo);
 	if (findhandle == -1)
 		return NULL;
