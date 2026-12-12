@@ -47,7 +47,16 @@ static char	snd_reason[256];
 
 void (*snd_fatal) (const char *msg);
 
-// the resampler's buffers: a new one is zeroed, an old one grows; out of memory stops the program (snd_fatal, else abort)
+// stops the program (snd_fatal, else abort)
+static _Noreturn void RsFatal (const char *msg)
+{
+	if (snd_fatal)
+		snd_fatal (msg);
+	fprintf (stderr, "%s\n", msg);
+	abort ();
+}
+
+// the resampler's buffers: a new one is zeroed, an old one grows; out of memory stops the program
 static float *RsAlloc (float *old, size_t count, const char *who)
 {
 	float	*p = old ? (float *)realloc (old, sizeof(float) * count) : (float *)calloc (count, sizeof(float));
@@ -56,10 +65,7 @@ static float *RsAlloc (float *old, size_t count, const char *who)
 	if (p)
 		return p;
 	snprintf (msg, sizeof(msg), "%s: out of memory (%zu bytes)", who, sizeof(float) * count);
-	if (snd_fatal)
-		snd_fatal (msg);
-	fprintf (stderr, "%s\n", msg);
-	abort ();
+	RsFatal (msg);
 }
 
 static const char *Reason (const char *fmt, ...)
@@ -170,7 +176,7 @@ const char *SND_WavInfo (const unsigned char *d, int len, snd_wavinfo_t *w)
 	else if (tag != 1 && tag != 3)
 		return Reason ("unsupported codec: format tag 0x%04x (%s); use PCM, IEEE float or Ogg Vorbis", tag, FormatName (tag));
 	w->format = tag;
-	if (w->channels < 1 || w->channels > 2)
+	if (w->channels < 1 || w->channels > SND_MAX_CHANNELS)
 		return Reason ("%i channels: only mono and stereo are supported", w->channels);
 	if (tag == 1 && w->bits != 8 && w->bits != 16 && w->bits != 24 && w->bits != 32)
 		return Reason ("unsupported sample size: %i-bit PCM (8, 16, 24 or 32 bit)", w->bits);
@@ -375,7 +381,7 @@ const char *SND_OggOpen (const unsigned char *d, int len, snd_ogg_t **ogg, int *
 	if (!v)
 		return Reason ("not a valid Ogg Vorbis file: %s", VorbisError (err));
 	info = stb_vorbis_get_info (v);
-	if (info.channels < 1 || info.channels > 2)
+	if (info.channels < 1 || info.channels > SND_MAX_CHANNELS)
 	{
 		stb_vorbis_close (v);
 		return Reason ("%i channels: only mono and stereo are supported", info.channels);
@@ -498,6 +504,8 @@ void SND_RsInit (snd_resampler_t *r, int channels, int inrate, int outrate)
 	double	s, fc, t, x, win, v;
 	int		i, n;
 
+	if (channels < 1 || channels > SND_MAX_CHANNELS)
+		RsFatal ("SND_RsInit: the resampler takes mono or stereo");
 	memset (r, 0, sizeof(*r));
 	r->channels = channels;
 	r->inrate = inrate;
@@ -607,7 +615,7 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 {
 	int		n, j, i, c, i0, ch = r->channels;
 	double	t, fpos;
-	float	acc[2];
+	float	acc[SND_MAX_CHANNELS];
 
 	if (r->passthrough)
 	{
@@ -623,7 +631,8 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 	for (j = 0; j < n; j++, r->pos += r->step)
 	{
 		i0 = (int)floor (r->pos);
-		acc[0] = acc[1] = 0;
+		for (c = 0; c < ch; c++)
+			acc[c] = 0;
 		for (i = i0 - r->half + 1; i <= i0 + r->half; i++)
 		{
 			const float	*x = r->hist + (size_t)(i - r->base) * ch;

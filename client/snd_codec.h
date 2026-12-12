@@ -20,11 +20,12 @@ same code. A function that can fail returns NULL on success and otherwise a reas
 #ifndef SND_CODEC_H
 #define SND_CODEC_H
 
-// called when the resampler runs out of memory (the engine stops with Com_Error); when NULL, the message goes to stderr and abort()
+// called when the resampler cannot go on: out of memory, or a channel count outside 1..SND_MAX_CHANNELS (the engine stops with Com_Error); when NULL, the message goes to stderr and abort()
 extern void (*snd_fatal) (const char *msg);
 
 #define SND_MIN_RATE	1000
 #define SND_MAX_RATE	192000
+#define SND_MAX_CHANNELS	2					// mono or stereo
 #define SND_MAX_FRAMES	(64 * 1024 * 1024)	// 64 M sample frames (25 minutes at 44.1 kHz): larger is refused, not truncated
 #define SND_RETAIL_MAX_RATE	44100			// a mono 8 / 16 bit PCM WAV up to this rate takes the 1999 path (every stock sound does: 8 to 44.1 kHz)
 
