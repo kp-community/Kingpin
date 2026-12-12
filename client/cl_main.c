@@ -2462,7 +2462,6 @@ cheatvar_t	cheatvars[] = {
 	{"r_drawflat", "0"},
 	{"paused", "0"},
 	{"fixedtime", "0"},
-	{"sw_draworder", "0"},
 	{"gl_lightmap", "0"},
 	{"gl_modulate", "1"},
 	{"gl_saturatelighting", "0"},
