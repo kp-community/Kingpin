@@ -97,7 +97,10 @@ jobs:
                   m = finding.match(line)
                   if not m:
                       continue
-                  rel = os.path.relpath(os.path.normpath(os.path.join(root, folder, m.group(1))), root).replace("\\", "/")
+                  try:
+                      rel = os.path.relpath(os.path.normpath(os.path.join(root, folder, m.group(1))), root).replace("\\", "/")
+                  except ValueError:
+                      continue      # a header on another drive (the Windows SDK, the compiler): not a changed file
                   num = int(m.group(2))
                   if num in changed.get(rel, ()):
                       found += 1
