@@ -13,7 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * refrec.h: the renderer call recording (refrec 1), a text file with one event per line:
+ * refrec.h: the renderer call recording (refrec 1), a text file with one event per line, after the header and the host
+ * line (host api=ex|retail caps= ...: the entry point the engine used):
+ *   data "<file>" sha256=              a file of the game's main folder the recording was made on (a pak or a loose file),
+ *                                      right after the host line
  *   x <Export> args... [-> result]     a call from the engine to the renderer
  *   i <Import> args... [-> result]     a call from the renderer to the engine, made during the next x call
  *   refdef / ent / dl / p / wp / fl / lp / ls / anim lines   data of the next RenderFrame / SetEntityAnims, by field name

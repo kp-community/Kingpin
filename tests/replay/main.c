@@ -17,16 +17,19 @@ See the GNU General Public License for more details.
  * hash lines of the frames it is asked for to <out>/shots.txt, after a header that says what they are valid for.
  *
  *   kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all] [--pictures]
- *            [--set NAME VALUE]... [--gl-driver LIB] [--show-window]
+ *            [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]
  *
  * Shots are world frame numbers, counted from 1 after each BeginRegistration (--count-all: every EndFrame from the
- * start). Files come from DIR/main. Cvars answer as the engine did, --set last wins; --gl-driver is the OpenGL library
- * the renderer loads and the shots are read from. The renderer's window stays hidden and takes no focus (--show-window
- * shows it). <out> also gets replay.log (what the renderer printed, the mismatches) and gamedir/ (the renderer's
- * FS_Gamedir).
+ * start). Files come from DIR/main: its paks, then its loose files. A recording with data lines plays only on that data
+ * (the paks it lists with their hashes and no other, and only the loose files it lists, with their hashes); otherwise
+ * the play is skipped (exit 7) and the files that differ are listed, unless --data any. Cvars answer as the engine did,
+ * --set last wins; --gl-driver is the OpenGL library the renderer loads and the shots are read from. --guard: refdef_t
+ * and the entities end at a no-access page, and the entities' anim bytes are poisoned unless the session declares them.
+ * The renderer's window stays hidden and takes no focus (--show-window shows it). <out> also gets replay.log (what the
+ * renderer printed, the mismatches) and gamedir/ (the renderer's FS_Gamedir).
  *
  * Exit: 0 played as recorded, 1 return values or files differ from the recording's, 2 usage, 3 fatal Sys_Error,
- * 4 an ERR_DROP the recording does not have, 5 Init failed, 6 a fault.
+ * 4 an ERR_DROP the recording does not have, 5 Init failed, 6 a fault, 7 skipped (the game folder holds other data).
  */
 #include <stdlib.h>
 #include "kpreplay.h"
@@ -38,7 +41,7 @@ counts_t	counts;
 static void Usage (void)
 {
 	fprintf (stderr, "usage: kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all]\n"
-		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window]\n");
+		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]\n");
 	exit (REPLAY_USAGE);
 }
 
@@ -80,6 +83,13 @@ static void ParseArgs (int argc, char **argv)
 			opt.pictures = true;
 		else if (!strcmp (argv[i], "--show-window"))
 			opt.show_window = true;
+		else if (!strcmp (argv[i], "--guard"))
+			opt.guard = true;
+		else if (!strcmp (argv[i], "--data") && i + 1 < argc && !strcmp (argv[i + 1], "any"))
+		{
+			opt.data_any = true;
+			i++;
+		}
 		else
 			Usage ();
 	}
@@ -166,6 +176,14 @@ static const char *GLDriver (void)
 	return strdup (name ? name : "opengl32");
 }
 
+static int Skipped (void)
+{
+	printf ("skipped: the game folder is not the data this recording was made on (--data any plays it anyway)\n");
+	Rec_CloseLog ();
+	fflush (NULL);
+	return REPLAY_SKIPPED;
+}
+
 int main (int argc, char **argv)
 {
 	char	path[MAX_PATH_TEXT];
@@ -181,6 +199,10 @@ int main (int argc, char **argv)
 		return REPLAY_USAGE;
 	}
 
+	Imp_OpenPaks ();
+	if (Rec_HasData () && !Imp_CheckPaks () && !opt.data_any)
+		return Skipped ();
+
 	snprintf (path, sizeof (path), "%s/gamedir", opt.out);
 	MakeDirs (path);
 	if (!Play_Connect (path))
@@ -191,6 +213,8 @@ int main (int argc, char **argv)
 		"found %d; unknown fields %d; drops %d\n", counts.calls, rec_num_lines, counts.mismatches, counts.unused_imports, counts.new_cvars, counts.missing_files,
 		counts.unknown_fields, counts.drops);
 	WriteShots ();
+	if (counts.other_data && !opt.data_any)
+		_Exit (Skipped ());
 
 	// no Shutdown unless recorded (a recording can end without one), so the process ends here
 	Rec_Log ("done\n");

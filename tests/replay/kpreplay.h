@@ -38,7 +38,8 @@ enum
 	REPLAY_FATAL,			// Sys_Error (ERR_FATAL)
 	REPLAY_DROP,			// an ERR_DROP the recording does not have
 	REPLAY_INIT_FAILED,		// the renderer's Init failed
-	REPLAY_FAULT			// a fault in the renderer or the host
+	REPLAY_FAULT,			// a fault in the renderer or the host
+	REPLAY_SKIPPED			// the game folder is not the data the recording was made on
 };
 
 #define MAX_SHOTS		512
@@ -51,11 +52,14 @@ typedef struct
 	qboolean	count_all;		// shots are counted over every EndFrame, not over world frames
 	qboolean	pictures;		// each shot is also written as <out>/kpshot_<n>.tga
 	qboolean	show_window;	// the renderer's window is shown (hidden by default)
+	qboolean	guard;			// refdef_t and the entities end at a no-access page
+	qboolean	data_any;		// played whatever game data the folder holds
 } options_t;
 
 typedef struct
 {
 	int		calls, mismatches, missing_files, new_cvars, unknown_fields, unused_imports, drops;
+	int		other_data;		// files read that are not the recording's data
 } counts_t;
 
 extern options_t	opt;
@@ -72,6 +76,8 @@ int			Rec_Flag (const char *line, const char *key);
 qboolean	Rec_Modified (const char *line);
 const char	*Rec_CvarGetValue (const char *line, rr_line_t *t, qboolean *modified);
 const char	*Rec_FirstCvar (const char *name, qboolean *modified);
+qboolean	Rec_HasData (void);
+const char	*Rec_DataHash (const char *name);
 void		Rec_QueueImport (int line);
 const char	*Rec_Expect (const char *name, const char *arg);
 void		Rec_EndCall (void);
@@ -86,6 +92,8 @@ extern jmp_buf	drop_jump;
 extern qboolean	in_call;
 extern int		vid_width, vid_height;
 
+void		Imp_OpenPaks (void);
+qboolean	Imp_CheckPaks (void);
 void		Imp_Init (refimport_t *ri, const char *scratch);
 void		Imp_AddSet (const char *name, const char *value);
 void		Imp_WriteSets (rr_buf_t *b);
@@ -116,6 +124,8 @@ void		*Host_GetProcAddress (void *library, const char *name);
 void		Host_CatchFaults (void);
 void		Host_WindowArgs (void **hinstance, void **wndproc);
 void		Host_PumpMessages (void);
+void		*Host_GuardAlloc (size_t size, void **block);
+void		Host_GuardFree (void *block);
 void		Host_HookImports (void *library);
 void		Host_KeepFloatState (void);
 void		Host_SetFloatState (unsigned short cw, unsigned mxcsr);

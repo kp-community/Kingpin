@@ -142,6 +142,26 @@ const char *Rec_FirstCvar (const char *name, qboolean *modified)
 	return NULL;
 }
 
+// ---- the game data: data "NAME" sha256=HEX lines after the host line, one per file of DIR/main (a pak or a loose
+// file) the recording was made on ----
+
+qboolean Rec_HasData (void)
+{
+	return rec_num_lines > 2 && RR_StartsWith (rec_lines[2], "data ");
+}
+
+// the recorded SHA-256 of the data file (NULL when the recording does not list it)
+const char *Rec_DataHash (const char *name)
+{
+	static rr_line_t	t;
+	int					i;
+
+	for (i = 2; i < rec_num_lines && RR_StartsWith (rec_lines[i], "data "); i++)
+		if (RR_Tokenize (rec_lines[i], &t) >= 3 && t.tok[1] && !_stricmp (t.tok[1], name))
+			return Rec_After (rec_lines[i], " sha256=");
+	return NULL;
+}
+
 // ---- the import lines of the next call ----
 
 void Rec_QueueImport (int line)
