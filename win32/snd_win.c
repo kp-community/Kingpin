@@ -860,7 +860,7 @@ void S_Activate (qboolean active)
 		if ( pDS && cl_hwnd && snd_isdirect && !pDSBuf )		// s_focus 0 kept the buffers: nothing to do
 		{
 			if ( !DS_CreateBuffers() )
-				S_Shutdown ();		// it has freed the sound device; stop the rest of sound too, as a failed write does
+				S_Shutdown ();
 		}
 	}
 	else

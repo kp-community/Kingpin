@@ -1384,7 +1384,6 @@ void GetSoundtime(void)
 		{	// time to chop things off to avoid 32 bit limits
 			buffers = 0;
 			paintedtime = fullsamples;
-			// S_Update_ has the dma buffer locked: clear it in place
 			S_StopVoices ();
 			S_ClearLockedBuffer ();
 		}
