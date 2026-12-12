@@ -1042,14 +1042,20 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	int			i;
 
 	head = &flame_juncs2[s1->number];		// (also while paused: the chain is drawn below)
+	if (viewmodel)
+	{
+		AngleVectors (cl.refdef.viewangles, forward, right, vup);
+		if ((int)hand->value == 1)
+			VectorInverse (right);
+	}
+	else
+		AngleVectors (ent->angles, forward, right, vup);
+
 	if (!r_sfx_pause->value)
 	{
 		vec3_t	tmp;
 		if (viewmodel)
 		{
-			AngleVectors (cl.refdef.viewangles, forward, right, vup);
-			if ((int)hand->value == 1)
-				VectorInverse (right);
 			VectorCopy (cl.refdef.vieworg, org);
 			org[2] -= 32;
 			VectorCopy (cl.predicted_angles, angles);
@@ -1059,7 +1065,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 		}
 		else
 		{
-			AngleVectors (ent->angles, forward, right, vup);
 			VectorCopy (ent->origin, org);
 			VectorCopy (ent->angles, angles);
 			last_time = &s1->last_time;
@@ -1430,11 +1435,11 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	int			i;
 
 	head = &flame_heads[s1->number];		// (also while paused: the chain is drawn below)
+	ent->angles[0] += 10;
+	AngleVectors (ent->angles, forward, right, vup);
+
 	if (!r_sfx_pause->value)
 	{
-		ent->angles[0] += 10;
-		AngleVectors (ent->angles, forward, right, vup);
-
 		VectorCopy (origin, start2);
 		VectorCopy (start2, start);
 
