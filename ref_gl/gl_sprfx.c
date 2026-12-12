@@ -492,18 +492,14 @@ void SPR_DrawOne (spr_t *sprite)
 	PROF_COUNT (PROFC_SPRITES_DRAWN, 1);
 
 	// depth hack: the sprite is drawn in the front part of the depth range
-	if (sprite->flags & SFX_FLAG_DEPTHHACK)
+	if (((sprite->flags & SFX_FLAG_DEPTHHACK) != 0) != spr_depthhack)
 	{
-		if (!spr_depthhack)
-		{
+		spr_depthhack = !spr_depthhack;
+		if (spr_depthhack)
 			FX_DepthRange (gldepthmin, gldepthmin + 0.3 * (gldepthmax - gldepthmin));
-			spr_depthhack = 1;
-		}
-	}
-	else if (spr_depthhack)
-	{
-		FX_DepthRange (gldepthmin, gldepthmax);
-		spr_depthhack = 0;
+		else
+			FX_DepthRange (gldepthmin, gldepthmax);
+		FX_PropsShade (props);
 	}
 
 	flip_s = sprite->rnd != 0;
