@@ -78,7 +78,6 @@ typedef struct
 	byte		*buffer;
 } dma_t;
 
-// !!! if this is changed, the asm code must change !!!
 typedef struct
 {
 	sfx_t		*sfx;			// sfx number
