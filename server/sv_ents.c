@@ -645,61 +645,40 @@ void SV_BuildClientFrame (client_t *client)
 					continue;		// blocked by a door
 			}
 
-			// beams just check one point for PHS
+			// beams check the PHS, everything else the PVS
+			// FIXME: if an ent has a model and a sound, but isn't
+			// in the PVS, only the PHS, clear the model
 			if (ent->s.renderfx & RF_BEAM)
-			{
-				if (ent->num_clusters == -1)
-				{	// too many leafs for individual check, go by headnode
-					if (!CM_HeadnodeVisible (ent->headnode, clientphs))
-						continue;
-				}
-				else if (ent->num_clusters == 0)
-					continue;		// in no cluster, so not visible
-				else
-				{
-					l = ent->clusternums[0];
-					if ( !(clientphs[l >> 3] & (1 << (l&7) )) )
-						continue;
-				}
+				bitvector = clientphs;
+			else
+				bitvector = fatpvs;
+
+			if (ent->num_clusters == -1)
+			{	// too many leafs for individual check, go by headnode
+				if (!CM_HeadnodeVisible (ent->headnode, bitvector))
+					continue;
 			}
 			else
-			{
-				// FIXME: if an ent has a model and a sound, but isn't
-				// in the PVS, only the PHS, clear the model
-				if (ent->s.sound)
+			{	// check individual leafs
+				for (i=0 ; i < ent->num_clusters ; i++)
 				{
-					bitvector = fatpvs;	//clientphs;
+					l = ent->clusternums[i];
+					if (bitvector[l >> 3] & (1 << (l&7) ))
+						break;
 				}
-				else
-					bitvector = fatpvs;
+				if (i == ent->num_clusters)
+					continue;		// not visible
+			}
 
-				if (ent->num_clusters == -1)
-				{	// too many leafs for individual check, go by headnode
-					if (!CM_HeadnodeVisible (ent->headnode, bitvector))
-						continue;
-				}
-				else
-				{	// check individual leafs
-					for (i=0 ; i < ent->num_clusters ; i++)
-					{
-						l = ent->clusternums[i];
-						if (bitvector[l >> 3] & (1 << (l&7) ))
-							break;
-					}
-					if (i == ent->num_clusters)
-						continue;		// not visible
-				}
+			if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
+			{	// don't send sounds if they will be attenuated away
+				vec3_t	delta;
+				float	len;
 
-				if (!ent->s.modelindex && !ent->s.num_parts)
-				{	// don't send sounds if they will be attenuated away
-					vec3_t	delta;
-					float	len;
-
-					VectorSubtract (org, ent->s.origin, delta);
-					len = VectorLength (delta);
-					if (len > 400)
-						continue;
-				}
+				VectorSubtract (org, ent->s.origin, delta);
+				len = VectorLength (delta);
+				if (len > 400)
+					continue;
 			}
 		}
 
