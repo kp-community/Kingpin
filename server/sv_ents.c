@@ -224,6 +224,7 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 	int				i;
 	int				partmask;
 	int				b;
+	byte			partbits[MAX_MODEL_PARTS];
 	player_state_t	*ops5;
 	player_state_t	*ps7;
 	int				k0;
@@ -376,18 +377,10 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 	{
 		MSG_WriteByte (msg, ps7->gunindex);
 
-		// the weapon model parts: a mask of the parts that changed, then per part what changed
+		// the weapon model parts: a mask of the parts with something to send, then per part what changed
 		partmask = 0;
 		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 		{
-			if (memcmp (&ps7->model_parts[i], &ops5->model_parts[i], sizeof(model_part_t)))
-				partmask |= 1<<i;
-		}
-		MSG_WriteByte (msg, partmask);
-
-		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
-		{
-			if (!(partmask & (1<<i))) continue;
 			b = 0;
 			if (ps7->model_parts[i].modelindex != ops5->model_parts[i].modelindex)
 				b |= 1;
@@ -395,6 +388,16 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 				b |= 2;
 			if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
 				b |= 4;
+			partbits[i] = b;
+			if (b)
+				partmask |= 1<<i;
+		}
+		MSG_WriteByte (msg, partmask);
+
+		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+		{
+			if (!(partmask & (1<<i))) continue;
+			b = partbits[i];
 			MSG_WriteByte (msg, b);
 
 			if (b & 1)
