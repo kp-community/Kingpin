@@ -33,6 +33,7 @@ void CL_CheckPredictionError (void)
 	int		delta[3];
 	int		i;
 	int		len;
+	frame_t	*oldframe;
 
 	if (!cl_predict->value || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
@@ -53,8 +54,8 @@ void CL_CheckPredictionError (void)
 	else
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )
-			Com_Printf ("prediction miss on %i: %i\n", cl.frame.serverframe, 
-			delta[0] + delta[1] + delta[2]);
+			Com_Printf ("prediction miss on %i: %i %i %i\n", cl.frame.serverframe,
+			delta[0], delta[1], delta[2]);
 
 		if (len)
 			CL_NetStats_PredictionMiss (len);		// net.window (cl_netstats.c)
@@ -64,6 +65,11 @@ void CL_CheckPredictionError (void)
 		for (i=0 ; i<3 ; i++)
 			cl.prediction_error[i] = delta[i]*0.125;
 	}
+
+	// the previous frame was not predicted, so the error measured against it means nothing
+	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
+	if (oldframe->serverframe == cl.frame.serverframe - 1 && (oldframe->playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
+		VectorClear (cl.prediction_error);
 }
 
 
