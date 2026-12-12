@@ -425,6 +425,7 @@ typedef struct
 } rm_arena_t;
 
 void	RM_ArenaInit (rm_arena_t *a, int hunk);
+void	*RM_Alloc (rm_arena_t *a, size_t size);		// from the arena (hunk or malloc'd), zeroed; counts a->total; NULL for size 0
 void	RM_ArenaFree (rm_arena_t *a);		// malloc'd arenas only; the hunk is freed by Mod_Free
 
 typedef struct

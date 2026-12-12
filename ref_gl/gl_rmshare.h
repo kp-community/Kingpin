@@ -22,7 +22,6 @@ See the GNU General Public License for more details.
 struct cgltf_data;
 struct cgltf_node;
 
-void		*Gltf_Alloc (rm_arena_t *a, size_t size);						// from the model's arena (hunk or malloc'd), zeroed; counts arena->total
 rmodel_t	*Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...) KP_PRINTF (3, 4);	// fills err (digest "GLTF REJECTED: ...", drop "name: ..."); returns NULL
 void		Gltf_CopyOriginal (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig);	// the original's source kind, header values, sub-object count, skin names and sub-object boxes into rm
 int			Gltf_NormalIndex (const float *n);								// the nearest of the 162 table normals

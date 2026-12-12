@@ -37,7 +37,7 @@ void RM_ArenaInit (rm_arena_t *a, int hunk)
 	a->hunk = hunk;
 }
 
-static void *RM_Alloc (rm_arena_t *a, size_t size)
+void *RM_Alloc (rm_arena_t *a, size_t size)
 {
 	void	*p;
 

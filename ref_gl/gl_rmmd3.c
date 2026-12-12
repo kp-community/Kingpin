@@ -846,7 +846,7 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 	}
 
 	// ---- the model ----
-	rm = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
+	rm = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
 	Gltf_CopyOriginal (arena, rm, orig);
 	rm->gltf = 1;
 	rm->md3 = 1;
@@ -854,11 +854,11 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 	rm->num_frames = nf;
 	rm->num_poseverts = nv;
 	rm->num_verts = nv;			// (the surface vertices; Md3_Markers appends the nm markers, for which the arrays have room)
-	rm->verts = (rm_vert_t *)Gltf_Alloc (arena, (size_t)(nv + nm) * sizeof(rm_vert_t));
-	rm->frames = (rm_frame_t *)Gltf_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
-	rm->vframes = (dtrivertx_t *)Gltf_Alloc (arena, (size_t)nf * (nv + nm) * sizeof(dtrivertx_t));
-	rm->fpos = (float *)Gltf_Alloc (arena, (size_t)nf * (nv + nm) * 3 * sizeof(float));
-	rm->fnorm = (float *)Gltf_Alloc (arena, (size_t)nf * (nv + nm) * 3 * sizeof(float));
+	rm->verts = (rm_vert_t *)RM_Alloc (arena, (size_t)(nv + nm) * sizeof(rm_vert_t));
+	rm->frames = (rm_frame_t *)RM_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
+	rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)nf * (nv + nm) * sizeof(dtrivertx_t));
+	rm->fpos = (float *)RM_Alloc (arena, (size_t)nf * (nv + nm) * 3 * sizeof(float));
+	rm->fnorm = (float *)RM_Alloc (arena, (size_t)nf * (nv + nm) * 3 * sizeof(float));
 
 	// frames: positions at 1/64 (exact in float) sampled by the plan, boxes from them, the MD3 frame names, normals
 	smooth = Md3_Bake (rm, buf, &v, &plan, report);
@@ -916,7 +916,7 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 
 	// triangles in file order, (a, b, c) as stored; one mesh per surface, consecutive surfaces with the same sub-object and material merged
 	rm->num_indexes = v.ntris * 3;
-	rm->indexes = (unsigned short *)Gltf_Alloc (arena, (size_t)rm->num_indexes * sizeof(unsigned short));
+	rm->indexes = (unsigned short *)RM_Alloc (arena, (size_t)rm->num_indexes * sizeof(unsigned short));
 	{
 		int		lobj = -1, lmat = -1;		// the last surface with triangles (surfaces without any are skipped and do not split a mesh)
 
@@ -929,7 +929,7 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 				lmat = v.surf[s].material;
 			}
 	}
-	rm->meshes = (rm_mesh_t *)Gltf_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
+	rm->meshes = (rm_mesh_t *)RM_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
 	nmesh = 0;
 	for (s = 0, base = 0; s < v.nsurf; base += v.surf[s].nverts, s++)
 	{
@@ -963,7 +963,7 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 	if (v.nmat > 0)
 	{
 		rm->num_materials = v.nmat;
-		rm->materials = (rm_material_t *)Gltf_Alloc (arena, (size_t)v.nmat * sizeof(rm_material_t));
+		rm->materials = (rm_material_t *)RM_Alloc (arena, (size_t)v.nmat * sizeof(rm_material_t));
 		for (i = 0; i < v.nmat; i++)
 		{
 			rm_material_t	*m = &rm->materials[i];
@@ -1120,7 +1120,7 @@ rmodel_t *RM_Md3Origin (rm_arena_t *arena, const char *name, const byte *buf, in
 	free (v.surf);
 	nf = plan.nf;
 	Md3_FreePlan (&plan);
-	o = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
+	o = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
 	o->source = RM_SRC_MDX;
 	o->has_objects = 1;
 	o->num_frames = nf;
