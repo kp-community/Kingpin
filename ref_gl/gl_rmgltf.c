@@ -5118,17 +5118,19 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 			if (!nf)
 			{
 				float	dur = 0;
+				double	frames;
 
 				if (skinned && data->animations_count > 0)
 					dur = Gltf_ClipDuration (&data->animations[0], NULL);
 				else if (!skinned && wclip >= 0)
 					dur = Gltf_ClipDuration (&data->animations[wclip], wnode);
-				if (!(dur * 10 + 1e-4 < RM_MAX_FRAMES))		// too long (or not a number): convert only a duration that fits
+				frames = floor (dur * 10 + 1e-4) + 1;
+				if (frames > RM_MAX_FRAMES)
 				{
 					Gltf_Fail (err, name, "the animation is %g s long: more than %i frames", dur, RM_MAX_FRAMES);
 					goto fail;
 				}
-				nf = (int)floor (dur * 10 + 1e-4) + 1;
+				nf = (int)frames;
 				// (20.2 decides between one target per frame and the animation: they agree on a one-hot animation)
 			}
 		}
