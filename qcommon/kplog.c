@@ -24,10 +24,10 @@ See the GNU General Public License for more details.
 #endif
 #include "qcommon.h"
 #include "kplog.h"
+#include "sha256.h"
 #include <inttypes.h>
 #ifdef _WIN32
 #include <windows.h>
-#include <wincrypt.h>
 #include <intrin.h>		// __cpuid
 #else
 #include <dlfcn.h>
@@ -713,37 +713,37 @@ static void ConsoleLevels (void)
 // ---------------------------------------------------------------------------------------------------------------------
 // facts about the machine (into the ring at startup, so every log and every crash report has them)
 
-#ifdef _WIN32
-
+// the SHA-256 of a file as 64 hex digits, or "unknown" when it cannot be read
 static void Sha256File (const char *path, char *hex)
 {
-	HCRYPTPROV	prov = 0;
-	HCRYPTHASH	hash = 0;
-	HANDLE		f;
-	BYTE		buf[65536], digest[32];
-	DWORD		got, dlen = sizeof(digest);
-	int			i, ok = 0;
+	sha256_t		c;
+	FILE			*f = fopen (path, "rb");
+	unsigned char	buf[65536];
+	size_t			got;
 
 	strcpy (hex, "unknown");
-	f = CreateFileA (path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-	if (f == INVALID_HANDLE_VALUE)
+	if (!f)
 		return;
-	if (CryptAcquireContextA (&prov, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) && CryptCreateHash (prov, CALG_SHA_256, 0, 0, &hash))
+	SHA256_Init (&c);
+	do
 	{
-		ok = 1;
-		while (ReadFile (f, buf, sizeof(buf), &got, NULL) && got)
-			if (!CryptHashData (hash, buf, got, 0))
-				ok = 0;
-		if (ok && CryptGetHashParam (hash, HP_HASHVAL, digest, &dlen, 0) && dlen == 32)
-			for (i = 0 ; i < 32 ; i++)
-				sprintf (hex + i * 2, "%02x", digest[i]);
-	}
-	if (hash)
-		CryptDestroyHash (hash);
-	if (prov)
-		CryptReleaseContext (prov, 0);
-	CloseHandle (f);
+		got = fread (buf, 1, sizeof(buf), f);
+		SHA256_Update (&c, buf, got);
+	} while (got == sizeof(buf));
+	if (!ferror (f))
+		SHA256_Hex (&c, hex);
+	fclose (f);
 }
+
+static void ModuleEvent (const char *what, const char *path, uintptr_t base)
+{
+	char	hex[SHA256_HEX];
+
+	Sha256File (path, hex);
+	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=%s path=%s", what, base, hex, KPLog_Q (path));
+}
+
+#ifdef _WIN32
 
 // Windows' compatibility fixes are DLLs it loads into a process it has an entry for (chosen by executable name and the
 // files beside it); which of them are loaded, comma separated, or "-"
@@ -771,13 +771,10 @@ const char *KPLog_ShimDlls (void)
 
 void KPLog_Module (const char *what, void *module)
 {
-	char	path[MAX_PATH], hex[80];
+	char	path[MAX_PATH];
 
-	if (!GetModuleFileNameA ((HMODULE)module, path, sizeof(path)))
-		return;
-	Sha256File (path, hex);
-	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=%s path=%s", what,
-		module ? (uintptr_t)module : (uintptr_t)GetModuleHandle (NULL), hex, KPLog_Q (path));
+	if (GetModuleFileNameA ((HMODULE)module, path, sizeof(path)))
+		ModuleEvent (what, path, module ? (uintptr_t)module : (uintptr_t)GetModuleHandle (NULL));
 }
 
 int KPLog_OsVersion (OSVERSIONINFOW *v)
@@ -872,12 +869,6 @@ static int ModuleFile (void *module, char *path, int size, uintptr_t *base)
 	path[n] = 0;
 	*base = dladdr ((void *)ModuleFile, &info) ? (uintptr_t)info.dli_fbase : 0;
 	return 1;
-}
-
-// no SHA-256 outside Windows yet: sha256=unknown
-static void ModuleEvent (const char *what, const char *path, uintptr_t base)
-{
-	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=unknown path=%s", what, base, KPLog_Q (path));
 }
 
 void KPLog_Module (const char *what, void *module)
