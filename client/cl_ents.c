@@ -1755,12 +1755,43 @@ extern int			view_flame_active;			/* 1 while the local player has a flame to dra
 extern entity_state_t	*view_flame_ent;		/* the local player's entity_state_t for CL_FlameThrowerEffects2 (viewmodel) */
 extern float		view_dir[3];		/* forward vector of cl.refdef.viewangles, set once per frame */
 extern float		view_weapon_angles[3];		/* the local player's ent.angles after the vehicle wobble, for the view weapon */
-extern float		wobble_old_viewangles[3];		/* previous cl.viewangles (vehicle wobble) */
+extern float		wobble_old_viewangles[3];		/* the previous frame's view angles (vehicle wobble) */
 extern float		wobble_angles[3];		/* vehicle wobble: current angle offsets */
 extern float		wobble_velocity[3];		/* vehicle wobble: angular velocity */
 extern float		wobble_target[3];		/* vehicle wobble: target (random) offsets */
 extern int			wobble_kick_time;			/* vehicle wobble: time of the last random kick (initialised to -999) */
 extern int			bfg_lightramp[6];		/* bfg_lightramp */
+
+#define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
+
+/*
+===============
+CL_OldPlayerState
+
+The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
+dropped or the player was teleported
+===============
+*/
+static player_state_t *CL_OldPlayerState (void)
+{
+	player_state_t	*ps, *ops;
+	frame_t		*oldframe;
+
+	ps = &cl.frame.playerstate;
+	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
+	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
+		oldframe = &cl.frame;		// previous frame was dropped or invalid
+	ops = &oldframe->playerstate;
+
+	// see if the player entity was teleported this frame
+	if ( fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
+		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
+		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
+		|| ps->stats[STAT_SWITCH_CAMERA])
+		ops = ps;		// don't interpolate
+
+	return ops;
+}
 
 /* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
 #define CL_ADD_ANIM_ENT()	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent); } while (0)
@@ -1970,21 +2001,22 @@ void CL_AddPacketEntities (frame_t *frame)
 			if (pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE)
 			{
 				// the vehicle wobbles the player model. The view angles and the bike's lean come from the
-				// player's own input; in a demo they come from the recorded view angles and movement
-				float		*va = cl.attractloop ? cl.frame.playerstate.viewangles : cl.viewangles;
+				// player's own input (the bike turns with the move left / right keys); in a demo they come from
+				// the recorded view angles as the view shows them, and the bike leans while they turn
+				float		*va = cl.viewangles;
+				vec3_t		demo_angles;
 				int			lean_left = in_moveleft_down, lean_right = in_moveright_down;
 
 				if (cl.attractloop)
 				{
-					vec3_t	side;
-					float	sv;
+					player_state_t	*ops = CL_OldPlayerState ();
 
-					AngleVectors (va, NULL, side, NULL);
-					sv = 0.125f * (cl.frame.playerstate.pmove.velocity[0] * side[0]
-						+ cl.frame.playerstate.pmove.velocity[1] * side[1]
-						+ cl.frame.playerstate.pmove.velocity[2] * side[2]);
-					lean_left = sv < -50;
-					lean_right = sv > 50;
+					for (i=0 ; i<3 ; i++)
+						demo_angles[i] = LerpAngle (ops->viewangles[i], cl.frame.playerstate.viewangles[i], cl_lerp_move);
+					va = demo_angles;
+					diff = AngleDiff (va[1], wobble_old_viewangles[1]);
+					lean_left = diff > cls.frametime * WOBBLE_TURN_RATE;
+					lean_right = diff < -cls.frametime * WOBBLE_TURN_RATE;
 				}
 				ent.angles[0] = va[0];
 				if (pm_type == PM_HOVERCAR_GROUND)
@@ -2036,7 +2068,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						// millisecond went by (over 1000 frames a second) has no rate; its turn is left for the next
 						// one (wobble_old_viewangles below)
 						diff = AngleDiff (va[1], wobble_old_viewangles[1]);
-						if (cls.frametime > 0 && fabs (diff) > cls.frametime * 35.0)
+						if (cls.frametime > 0 && fabs (diff) > cls.frametime * WOBBLE_TURN_RATE)
 						{
 							if (diff > 0)
 							{
@@ -2545,26 +2577,13 @@ void CL_CalcViewValues (void)
 
 	int			i;
 	float		lerp, backlerp;
-	frame_t		*oldframe;
 	player_state_t	*ps, *ops;
 	int			dt;
 	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
 	trace_t		trace;
 
-	// find the previous frame to interpolate from
 	ps = &cl.frame.playerstate;
-	i = (cl.frame.serverframe - 1) & UPDATE_MASK;
-	oldframe = &cl.frames[i];
-	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
-		oldframe = &cl.frame;		// previous frame was dropped or involid
-	ops = &oldframe->playerstate;
-
-	// see if the player entity was teleported this frame
-	if ( fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
-		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
-		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
-		|| ps->stats[STAT_SWITCH_CAMERA])
-		ops = ps;		// don't interpolate
+	ops = CL_OldPlayerState ();
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
@@ -2604,7 +2623,7 @@ void CL_CalcViewValues (void)
 	{	// just use interpolated values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = LerpAngle (ops->viewangles[i], ps->viewangles[i], lerp);
-		if (cl.attractloop)		// the view flame aims along the recorded player's view
+		if (cl.attractloop)		// the view flame's ring of fire turns with the recorded view
 			VectorCopy (cl.refdef.viewangles, cl.predicted_angles);
 	}
 
