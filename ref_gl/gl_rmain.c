@@ -1619,9 +1619,9 @@ int R_Init (void *hinstance, void *hWnd)
 	}
 
 #ifdef _WIN32
-	if ( strstr( extensions, "WGL_EXT_swap_control" ) )
+	*( void ** ) &qwglSwapIntervalEXT = QGL_GetProcAddress( "wglSwapIntervalEXT" );
+	if ( qwglSwapIntervalEXT )
 	{
-		*( void ** ) &qwglSwapIntervalEXT = QGL_GetProcAddress( "wglSwapIntervalEXT" );
 		ri.Con_Printf( PRINT_ALL, "...enabling WGL_EXT_swap_control\n" );
 	}
 	else
