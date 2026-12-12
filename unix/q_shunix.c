@@ -64,6 +64,11 @@ void Sys_Mkdir (char *path)
 	mkdir (path, 0777);
 }
 
+qboolean Sys_FileExists (const char *path)
+{
+	return access (path, F_OK) == 0;
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return ftruncate (fileno (f), (off_t)length);

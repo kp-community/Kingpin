@@ -161,6 +161,18 @@ int FS_remove (const char *path)
 	return remove (FS_DiskPath (name, path));
 }
 
+// path names a file or a folder, as given or with the names on disk
+static qboolean FS_FileExists (const char *path)
+{
+	char		name[MAX_OSPATH * 2];
+	const char	*disk;
+
+	if (Sys_FileExists (path))
+		return true;
+	disk = FS_DiskPath (name, path);
+	return strcmp (disk, path) && Sys_FileExists (disk);
+}
+
 
 /*
 
@@ -341,7 +353,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	// check a file in the directory tree
 			
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
-			if (!Sys_FileExists (netpath))
+			if (!FS_FileExists (netpath))
 				continue;
 			
 			*file = FS_fopen (netpath, "rb");
@@ -720,7 +732,7 @@ int FS_FileGamedir (char *filename)
 		else
 		{
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
-			if (!Sys_FileExists (netpath))
+			if (!FS_FileExists (netpath))
 				continue;
 			f = FS_fopen (netpath, "rb");
 			if (!f)

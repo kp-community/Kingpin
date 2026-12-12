@@ -150,7 +150,7 @@ const char *Sys_HomeDir (void)
 	return "";
 }
 
-qboolean Sys_FileExists (char *path)
+qboolean Sys_FileExists (const char *path)
 {
 	return _access (path, 0) == 0;
 }
