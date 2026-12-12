@@ -272,7 +272,15 @@ void GL_UpdateSwapInterval( void )
 		{
 #ifdef _WIN32
 			if ( qwglSwapIntervalEXT )
-				qwglSwapIntervalEXT( gl_swapinterval->value );
+			{
+				int interval = (int)gl_swapinterval->value;
+
+				if ( !qwglSwapIntervalEXT( interval ) && interval < 0 )
+				{
+					ri.Con_Printf( PRINT_ALL, "gl_swapinterval %d (adaptive) needs WGL_EXT_swap_control_tear, using 1\n", interval );
+					qwglSwapIntervalEXT( 1 );
+				}
+			}
 #endif
 		}
 	}

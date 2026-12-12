@@ -77,7 +77,7 @@ static int				s_opengl_y;
 static const float		s_hud_values[] = { -1, 0, 2, 4, 5, 6, 8, 10 };	/* hudsize: -1 classic, else the community patch's 0 to 10 */
 static const float		s_aniso_values[] = { 1, 2, 4, 8, 16 };
 static const float		s_msaa_values[] = { 0, 2, 4, 8 };
-static const float		s_vsync_values[] = { 0, 1, -1 };	/* off, on, adaptive (WGL_EXT_swap_control_tear; a driver without it keeps the last interval) */
+static const float		s_vsync_values[] = { 0, 1, -1 };	/* off, on, adaptive (WGL_EXT_swap_control_tear; the renderer uses on when the driver lacks it) */
 static const float		s_maxfps_values[] = { 0, 30, 60, 75, 90, 100, 120, 144, 165, 200, 240, 300 };
 
 /* the menu values when it was opened: an item writes its cvar only when it differs */
