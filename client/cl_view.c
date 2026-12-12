@@ -453,11 +453,12 @@ void CL_PrepRefresh (void)
 
 	Con_SetStatus ("images");
 	SCR_UpdateScreen ();
-	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
+	for (i=1 ; i<MAX_IMAGES ; i++)
 	{
 		cl.image_precache[i] = CL_RegisterConfigImage (cl.configstrings[CS_IMAGES+i]);
 		Sys_SendKeyEvents ();	// pump message loop
-		nimages++;
+		if (cl.image_precache[i])
+			nimages++;
 	}
 	images_ms = LOAD_MS (tp);
 	KPLOG (LA_MAP, LL_DEBUG, "map.images", "count=%d ms=%d", nimages, images_ms);
