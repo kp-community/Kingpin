@@ -143,7 +143,7 @@ static unsigned	raw_msgs;			// WM_INPUT messages seen, and the last GetRawInputD
 static int		raw_geterr;
 
 static int		window_center_x, window_center_y;
-static RECT	window_rect;
+static RECT		window_rect;
 
 
 /*
