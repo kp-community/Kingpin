@@ -529,7 +529,6 @@ extern unsigned	r_rawpalette[256];
 void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, byte *data)
 {
 	static unsigned			rgbaFrame[256*256];
-	static unsigned char	indexedFrame[256*256];
 	int			texRow, texColumn, texRows, sourceRow;
 	int			sourceColumn, columnStep;
 	float		rowScale, texBottom;
@@ -551,38 +550,19 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	texBottom = rows * rowScale / 256;
 	columnStep = cols * 0x10000 / 256;		// 16.16 fixed point
 
-	if (!qglColorTableEXT)
+	for (texRow = 0; texRow < texRows; texRow++)
 	{
-		for (texRow = 0; texRow < texRows; texRow++)
-		{
-			unsigned	*texLine = &rgbaFrame[texRow*256];
+		unsigned	*texLine = &rgbaFrame[texRow*256];
 
-			sourceRow = (int)(texRow * rowScale);
-			if (sourceRow > rows)
-				break;
-			sourceLine = data + cols * sourceRow;
-			sourceColumn = columnStep >> 1;
-			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
-				texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
-		}
-		qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
+		sourceRow = (int)(texRow * rowScale);
+		if (sourceRow > rows)
+			break;
+		sourceLine = data + cols * sourceRow;
+		sourceColumn = columnStep >> 1;
+		for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
+			texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
 	}
-	else
-	{
-		for (texRow = 0; texRow < texRows; texRow++)
-		{
-			unsigned char	*texLine = &indexedFrame[texRow*256];
-
-			sourceRow = (int)(texRow * rowScale);
-			if (sourceRow > rows)
-				break;
-			sourceLine = data + cols * sourceRow;
-			sourceColumn = columnStep >> 1;
-			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
-				texLine[texColumn] = sourceLine[sourceColumn >> 16];
-		}
-		qglTexImage2D (GL_TEXTURE_2D, 0, GL_COLOR_INDEX8_EXT, 256, 256, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, indexedFrame);
-	}
+	qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
 
 	// unfiltered, so video frames stay crisp
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

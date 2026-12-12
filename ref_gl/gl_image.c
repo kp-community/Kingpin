@@ -119,29 +119,6 @@ int		gl_alpha_format = 4;
 int		gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
 int		gl_filter_max = GL_LINEAR;
 
-void GL_SetTexturePalette( unsigned palette[256] )
-{
-	int i;
-	unsigned char temptable[768];
-
-	for ( i = 0; i < 256; i++ )
-	{
-		temptable[i*3+0] = ( palette[i] >> 0 ) & 0xff;
-		temptable[i*3+1] = ( palette[i] >> 8 ) & 0xff;
-		temptable[i*3+2] = ( palette[i] >> 16 ) & 0xff;
-	}
-
-	if ( qglColorTableEXT && gl_ext_palettedtexture->value )
-	{
-		qglColorTableEXT( GL_SHARED_TEXTURE_PALETTE_EXT,
-						   GL_RGB,
-						   256,
-						   GL_RGB,
-						   GL_UNSIGNED_BYTE,
-						   temptable );
-	}
-}
-
 void GL_EnableMultitexture( qboolean enable )
 {
 	if ( !qglSelectTextureSGIS )
@@ -348,8 +325,7 @@ void GL_ImageList_f (void)
 		case it_pic:	letter = "P";	break;
 		default:		letter = " ";	break;
 		}
-		R_Printf (PRINT_ALL, "%s %3i %3i %s: %s\n", letter, image->upload_width, image->upload_height,
-			image->paletted ? "PAL" : "RGB", image->name);
+		R_Printf (PRINT_ALL, "%s %3i %3i: %s\n", letter, image->upload_width, image->upload_height, image->name);
 	}
 	R_Printf (PRINT_ALL, "Total texel count (counting mipmaps aprox): %i\n", texels);
 }
@@ -889,35 +865,7 @@ void GL_MipMap (byte *in, int width, int height)
 	}
 }
 
-/*
-===============
-GL_Upload32
-
-Returns has_alpha
-===============
-*/
-void GL_BuildPalettedTexture( unsigned char *paletted_texture, unsigned char *scaled, int scaled_width, int scaled_height )
-{
-	int i;
-
-	for ( i = 0; i < scaled_width * scaled_height; i++ )
-	{
-		unsigned int r, g, b, c;
-
-		r = ( scaled[0] >> 3 ) & 31;
-		g = ( scaled[1] >> 2 ) & 63;
-		b = ( scaled[2] >> 3 ) & 31;
-
-		c = r | ( g << 5 ) | ( b << 11 );
-
-		paletted_texture[i] = gl_state.d_16to8table[c];
-
-		scaled += 4;
-	}
-}
-
 int		upload_width, upload_height;
-qboolean uploaded_paletted;
 
 
 // the size an image of width x height is uploaded at; sets upload_width / upload_height
@@ -979,24 +927,22 @@ static void GL_UploadSize (int width, int height, qboolean mipmap, int *outwidth
 	upload_height = *outheight = scaled_height;
 }
 
-// scratch for an upload of width x height: the caller's fixed buffers when they are big enough, else one heap block
-// (returned, for the caller to free) holding the RGBA texels followed by the paletted copy
-static byte *GL_UploadScratch (int width, int height, unsigned *fixed, byte *fixedpaletted, unsigned **scaled, byte **paletted)
+// scratch for an upload of width x height: the caller's fixed buffer when it is big enough, else a heap block
+// (returned, for the caller to free) holding the RGBA texels
+static byte *GL_UploadScratch (int width, int height, unsigned *fixed, unsigned **scaled)
 {
 	byte	*heap;
 
 	*scaled = fixed;
-	*paletted = fixedpaletted;
 	if (width * height <= UPLOAD_STACK_TEXELS)
 		return NULL;
 
 	if (width > gl_upload_cap || height > gl_upload_cap || gl_upload_cap <= 256)
 		ri.Sys_Error (ERR_DROP, "GL_Upload32: too big");
-	heap = malloc ((size_t)width * height * 5);
+	heap = malloc ((size_t)width * height * 4);
 	if (!heap)
 		ri.Sys_Error (ERR_DROP, "GL_Upload32: out of memory for a %ix%i texture", width, height);
 	*scaled = (unsigned *)heap;
-	*paletted = heap + (size_t)width * height * 4;
 	return heap;
 }
 
@@ -1012,20 +958,10 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
-// one mip level, through the shared palette when the extension is on and the image is opaque
-static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples, byte *paletted)
+// one mip level
+static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples)
 {
-	if (qglColorTableEXT && gl_ext_palettedtexture->value && samples == gl_solid_format)
-	{
-		uploaded_paletted = true;
-		GL_BuildPalettedTexture (paletted, (unsigned char *)texels, width, height);
-		// one byte per texel: rows are packed, so a width that is not a multiple of 4 reads correctly
-		qglPixelStorei (GL_UNPACK_ALIGNMENT, 1);
-		qglTexImage2D (GL_TEXTURE_2D, level, GL_COLOR_INDEX8_EXT, width, height, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, paletted);
-		qglPixelStorei (GL_UNPACK_ALIGNMENT, 4);
-	}
-	else
-		qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+	qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
 }
 
 /*
@@ -1039,20 +975,17 @@ level above at the smaller size, sampled with a nearest minification filter.
 qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mipmap, image_t *image)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
-	byte		fixedpaletted[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
-	byte		*paletted, *heap;
+	byte		*heap;
 	int			scaled_width, scaled_height, samples, level;
 
-	uploaded_paletted = false;
-
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
-	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, fixedpaletted, &scaled, &paletted);
+	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
 
 	if (scaled_width == width && scaled_height == height && !mipmap)
 	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples, paletted);
+		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
 		goto done;
 	}
 
@@ -1062,7 +995,7 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 		GL_ResampleTexture (data, width, height, scaled, scaled_width, scaled_height);
 
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
-	GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples, paletted);
+	GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
 
 	if (mipmap)
 	{
@@ -1074,7 +1007,7 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
 			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
 			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples, paletted);
+			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
 		}
 	}
 
@@ -1104,19 +1037,23 @@ static void GL_UploadClarity (unsigned *texels, int w, int h)
 	GL_ClarityTexture ((unsigned char *)texels, w, h, gl_upload_clarity, gl_upload_clarity_sharpen, gl_upload_clarity_radius, gl_clarity_limit);
 }
 
+/*
+===============
+GL_Upload32
+
+Returns has_alpha
+===============
+*/
 qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
-	byte		fixedpaletted[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
-	byte		*paletted, *heap, *texel;
+	byte		*heap, *texel;
 	int			scaled_width, scaled_height, samples, level, texelindex, texelcount, brightest;
 	char		driverchar;
 
-	uploaded_paletted = false;
-
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
-	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, fixedpaletted, &scaled, &paletted);
+	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
@@ -1138,7 +1075,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 
 	if (scaled_width == width && scaled_height == height && !mipmap)
 	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples, paletted);
+		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
 		goto done;
 	}
 
@@ -1154,16 +1091,14 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !gl_load_scaled || !mipmap);
 
 	driverchar = gl_driver->string[0];
-	if (qglColorTableEXT && gl_ext_palettedtexture->value && samples == gl_solid_format)
-		GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples, paletted);
-	else if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8 && (driverchar == 'O' || driverchar == 'o'))
+	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8 && (driverchar == 'O' || driverchar == 'o'))
 	{
 		// the stock opengl32 driver: alpha textures get a single level
 		qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
 		mipmap = false;
 	}
 	else
-		GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples, paletted);
+		GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
 
 	if (mipmap)
 	{
@@ -1177,7 +1112,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
 			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
 			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples, paletted);
+			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
 		}
 	}
 
@@ -1349,7 +1284,6 @@ static void GL_UploadDone (image_t *image, qboolean has_alpha)
 	image->has_alpha = has_alpha;
 	image->upload_width = upload_width;		// after power of 2 and scales
 	image->upload_height = upload_height;
-	image->paletted = uploaded_paletted;
 	image->sl = 0;
 	image->sh = 1;
 	image->tl = 0;
@@ -2536,13 +2470,6 @@ void	GL_InitImages (void)
 	gl_state.inverse_intensity = 1 / intensity->value;
 
 	Draw_GetPalette ();
-
-	if ( qglColorTableEXT )
-	{
-		ri.FS_LoadFile( "pics/16to8.dat", (void **)&gl_state.d_16to8table );
-		if ( !gl_state.d_16to8table )
-			ri.Sys_Error( ERR_FATAL, "Couldn't load pics/16to8.pcx");
-	}
 
 	for ( i = 0; i < 256; i++ )
 	{

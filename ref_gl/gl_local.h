@@ -47,10 +47,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #include <math.h>
 
-#ifndef GL_COLOR_INDEX8_EXT
-#define GL_COLOR_INDEX8_EXT GL_COLOR_INDEX
-#endif
-
 #include "ref.h"
 
 
@@ -102,7 +98,6 @@ typedef enum
 
 // passed as plain numbers by the world and sky loaders
 #define	IT_ALPHA_WALL	7		// world textures with SURF_ALPHA (always mipmapped)
-#define	IT_SKY_PCX		8		// paletted sky faces (mipmapped)
 
 typedef struct image_s
 {
@@ -117,7 +112,6 @@ typedef struct image_s
 	qboolean	scrap;
 	qboolean	has_alpha;
 
-	qboolean paletted;
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none
 	int			pbr;					// a pbr upload (PBR_IMG_*: 1 colour, 2 normal, 3 data, 4 environment, 5 water ripple normal)
@@ -530,7 +524,6 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 void	GL_TextureMode( char *string );
 void	GL_ImageList_f (void);
 
-void	GL_SetTexturePalette( unsigned palette[256] );
 
 void	GL_InitImages (void);
 void	GL_ShutdownImages (void);
@@ -664,8 +657,6 @@ typedef struct
 	qboolean fullscreen;
 
 	int     prev_mode;
-
-	unsigned char *d_16to8table;
 
 	int lightmap_textures;
 

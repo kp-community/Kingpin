@@ -562,16 +562,8 @@ void R_SetSky (char *name, float rotate, vec3_t axis)
 
 	for (face = 0; face < 6; face++)
 	{
-		if (qglColorTableEXT && gl_ext_palettedtexture->value)
-		{
-			Com_sprintf (path, sizeof (path), "env/%s%s.pcx", skyname, suf[face]);
-			sky_images[face] = GL_FindImage (path, (imagetype_t)IT_SKY_PCX);
-		}
-		else
-		{
-			Com_sprintf (path, sizeof (path), "env/%s%s.tga", skyname, suf[face]);
-			sky_images[face] = GL_FindImage (path, it_sky);
-		}
+		Com_sprintf (path, sizeof (path), "env/%s%s.tga", skyname, suf[face]);
+		sky_images[face] = GL_FindImage (path, it_sky);
 		if (!sky_images[face])
 			sky_images[face] = r_notexture;
 	}
