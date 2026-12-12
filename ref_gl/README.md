@@ -71,7 +71,7 @@ The documentation is on the kp-docs site, https://kp-community.github.io/kp-docs
 
 ## Licence
 
-GNU General Public License, version 2 or later (`LICENSE`). Copyright (C) 2026 The kp-refgl
+GNU General Public License, version 2 or later (`LICENSE`). Copyright (C) 2026 The Community Kingpin
 contributors; Quake II source (C) 1997-2001 id Software. Third-party files keep their own licences: `cgltf.h` (MIT), `stb_image.h` and
 `stb_image_write.h` (MIT or public domain), `mikktspace.c/.h` (zlib). See `CREDITS.md`.
 

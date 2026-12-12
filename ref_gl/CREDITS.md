@@ -1,11 +1,15 @@
 # Credits
 
-kp-refgl is free software under the GNU General Public License, version 2 or later (see `LICENSE`).
-Copyright (C) 2026 The kp-refgl contributors.
+The Community Kingpin renderer (`ref_gl.dll`) is free software under the GNU General Public License, version 2 or later
+(see `LICENSE`).
+Copyright (C) 2026 The Community Kingpin contributors.
+
+The Community Kingpin contributors are the people whose work is in this repository and its history. The code first
+released in the kp-engine and kp-refgl repositories is part of this work.
 
 ## Based on
 
-- **Quake II 3.19** by id Software. kp-refgl is based on id Software's Quake II 3.19 OpenGL renderer (`ref_gl`); the
+- **Quake II 3.19** by id Software. The renderer is based on id Software's Quake II 3.19 OpenGL renderer (`ref_gl`); the
   Kingpin-specific rendering is written to match the original game's behaviour. The Quake II source was released by
   id Software under the GNU General Public License, version 2 or (at your option) any later version. Copyright (C)
   1997-2001 Id Software, Inc.
