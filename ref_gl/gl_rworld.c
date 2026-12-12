@@ -216,8 +216,8 @@ static const char wl_vs[] =
 
 static const char wl_fs[] =
 	"uniform sampler2D u_tex, u_lm0, u_lm1, u_lm2, u_lm3;\n"
-	"uniform vec4 u_dl[32];\n"			// xyz origin, w intensity (radius)
-	"uniform vec4 u_dc[32];\n"			// rgb colour, w = 1 when the light is negative (any channel < 0)
+	"uniform vec4 u_dl[MAX_DLIGHTS];\n"	// xyz origin, w intensity (radius)
+	"uniform vec4 u_dc[MAX_DLIGHTS];\n"	// rgb colour, w = 1 when the light is negative (any channel < 0)
 	"varying vec2 v_st, v_lm;\n"
 	"varying vec3 v_pos, v_s0, v_s1, v_s2, v_s3, v_vec0, v_vec1;\n"
 	"varying vec4 v_dli;\n"
@@ -362,7 +362,7 @@ void WL_SurfaceChanged (msurface_t *s)
 
 extern int LM_NumPages (void);
 
-// what the shader needs: 256 vec3 in the vertex stage, 2 x 32 vec4 in the fragment stage, 5 samplers, 14 attributes, 32 varying floats
+// what the shader needs: 256 vec3 in the vertex stage, 2 x MAX_DLIGHTS vec4 in the fragment stage, 5 samplers, 14 attributes, 32 varying floats
 static const char *WL_Capability (void)
 {
 	if (!glcaps.gpu_ok)
@@ -375,7 +375,7 @@ static const char *WL_Capability (void)
 		return "fewer than 14 vertex attributes";
 	if (glcaps.max_vertex_uniform_components < 256 * 3 + 64)
 		return "vertex uniform limit too low for the lightstyle table";
-	if (glcaps.max_fragment_uniform_components < 64 * 4 + 64)
+	if (glcaps.max_fragment_uniform_components < 2 * MAX_DLIGHTS * 4 + 64)
 		return "fragment uniform limit too low for the light arrays";
 	if (glcaps.max_varying_floats < 32)
 		return "fewer than 32 varying floats";
@@ -398,7 +398,7 @@ static void WL_Prepare (model_t *m)
 	}
 	if (!wl_prog.id)
 	{
-		char	vs[8192], fs[8192];
+		char	vs[8192], fs[8192], defs[64];
 
 		memset ((void *)attribs, 0, sizeof (attribs));
 		attribs[WL_A_STYLES] = "a_styles";
@@ -407,7 +407,8 @@ static void WL_Prepare (model_t *m)
 		attribs[WL_A_VEC1] = "a_vec1";
 		sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
 		sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
-		if (!GLP_Build (&wl_prog, "world", vs, fs, "", attribs, 14))
+		sprintf (defs, "#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+		if (!GLP_Build (&wl_prog, "world", vs, fs, defs, attribs, 14))
 		{
 			r_logstats.map.lighting_cpu = 1;	// gl_logstats.c
 			Com_sprintf (r_logstats.map.lighting_reason, sizeof(r_logstats.map.lighting_reason), "shader did not build");
@@ -656,7 +657,7 @@ static void WL_LightsAny (msurface_t *surf, byte idx[4])
 static qboolean WL_PropsReady (void)
 {
 	const char	*attribs[16];
-	char		vs[8192], fs[12288];
+	char		vs[8192], fs[12288], defs[64];
 
 	if (wl_pready)
 		return true;
@@ -669,7 +670,8 @@ static qboolean WL_PropsReady (void)
 	attribs[WL_A_VEC1] = "a_vec1";
 	sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
 	sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
-	if (!GLP_Build (&wl_pprog, "world_props", vs, fs, "#define PROPS\n", attribs, 14))
+	sprintf (defs, "#define PROPS\n#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+	if (!GLP_Build (&wl_pprog, "world_props", vs, fs, defs, attribs, 14))
 	{
 		R_Printf (PRINT_ALL, "world lighting: the PROPS program did not build: texture .props are not drawn\n");
 		wl_pfailed = 1;
@@ -1030,7 +1032,7 @@ static void RW_Draw (rw_set_t *S)
 static void WL_FrameUniforms (void)
 {
 	int			i;
-	float		dl[32 * 4], dc[32 * 4];
+	float		dl[MAX_DLIGHTS * 4], dc[MAX_DLIGHTS * 4];
 	const lightstyle_t	*ls = r_newrefdef.lightstyles;
 
 	if (wl_uniform_frame == r_framecount)
@@ -1060,8 +1062,8 @@ static void WL_FrameUniforms (void)
 	}
 	GLP_Use (&wl_prog);
 	GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
-	GLP_Set4fvN (&wl_prog, wl_u_dl, 32, dl);
-	GLP_Set4fvN (&wl_prog, wl_u_dc, 32, dc);
+	GLP_Set4fvN (&wl_prog, wl_u_dl, MAX_DLIGHTS, dl);
+	GLP_Set4fvN (&wl_prog, wl_u_dc, MAX_DLIGHTS, dc);
 }
 
 // the frame's style table and lights for the PROPS program (only on frames that draw such a surface)
@@ -1073,7 +1075,7 @@ static void WL_FrameUniformsProps (void)
 	wlp_uniform_frame = r_framecount;
 	{
 		int			i;
-		float		dl[32 * 4], dc[32 * 4];
+		float		dl[MAX_DLIGHTS * 4], dc[MAX_DLIGHTS * 4];
 
 		memset (dl, 0, sizeof (dl));
 		memset (dc, 0, sizeof (dc));
@@ -1092,8 +1094,8 @@ static void WL_FrameUniformsProps (void)
 		}
 		GLP_Use (&wl_pprog);
 		GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dl, 32, dl);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dc, 32, dc);
+		GLP_Set4fvN (&wl_pprog, wlp_u_dl, MAX_DLIGHTS, dl);
+		GLP_Set4fvN (&wl_pprog, wlp_u_dc, MAX_DLIGHTS, dc);
 	}
 }
 

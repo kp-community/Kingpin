@@ -1249,15 +1249,15 @@ static int Test_Light (cvar_t *c, const refdef_t *fd, dlight_t *dl)
 static void P_RenderFrame (refdef_t *fd)
 {
 	refdef_t	rd;
-	dlight_t	dls[MAX_DLIGHTS + 2];
+	dlight_t	dls[MAX_DLIGHTS];
 	lightpaint_t	lps[34];
 	int			nd = fd->num_dlights, nl = fd->num_lightpaints;
 
 	if (!(fd->rdflags & RDF_NOWORLDMODEL) && ((r_testdl && r_testdl->string[0]) || (r_testdl2 && r_testdl2->string[0]) || (r_testlp && r_testlp->string[0])))
 	{
 		rd = *fd;
-		if (nd > MAX_DLIGHTS)
-			nd = MAX_DLIGHTS;
+		if (nd > MAX_DLIGHTS - 2)
+			nd = MAX_DLIGHTS - 2;
 		if (nd)
 			memcpy (dls, fd->dlights, nd * sizeof (dlight_t));
 		nd += Test_Light (r_testdl, fd, &dls[nd]);
