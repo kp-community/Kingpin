@@ -91,6 +91,7 @@ static void FT_Begin (int inheritfunc)
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	memset (&r_newrefdef, 0, sizeof (r_newrefdef));
+	r_newrefdef.lightstyles = GL_NeutralStyles ();
 	VectorCopy (ft_vieworg, r_newrefdef.vieworg);
 	VectorCopy (ft_viewangles, r_newrefdef.viewangles);
 	r_newrefdef.x = 0;
