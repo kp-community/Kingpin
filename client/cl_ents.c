@@ -2857,11 +2857,34 @@ Called to get the sound spatialization origin
 void CL_GetEntitySoundOrigin (int ent, vec3_t org)
 {
 	centity_t	*old;
+	cmodel_t	*cmodel;
+	int			i;
 
 	if (ent < 0 || ent >= MAX_EDICTS)
 		Com_Error (ERR_DROP, "CL_GetEntitySoundOrigin: bad ent");
 	old = &cl_entities[ent];
-	VectorCopy (old->current.origin, org);
 
-	// FIXME: bmodel issues...
+	if (old->current.number == cl.playernum+1)
+	{	// the listener's own sounds are heard at the listener
+		VectorCopy (listener_origin, org);
+		return;
+	}
+
+	VectorCopy (old->lerp_origin, org);
+
+	if (old->current.solid == 31)
+	{	// bmodel: the point of its box nearest the listener
+		cmodel = cl.model_clip[old->current.modelindex];
+		if (!cmodel)
+			return;
+		for (i=0 ; i<3 ; i++)
+		{
+			if (listener_origin[i] < org[i] + cmodel->mins[i])
+				org[i] += cmodel->mins[i];
+			else if (listener_origin[i] > org[i] + cmodel->maxs[i])
+				org[i] += cmodel->maxs[i];
+			else
+				org[i] = listener_origin[i];
+		}
+	}
 }

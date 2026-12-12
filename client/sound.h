@@ -62,4 +62,5 @@ qboolean	S_MusicCommand (char *command, char *arg);	// the music part of the cd 
 
 // the sound code makes callbacks to the client for entitiy position
 // information, so entities can be dynamically re-spatialized
+extern	vec3_t	listener_origin;
 void CL_GetEntitySoundOrigin (int ent, vec3_t org);

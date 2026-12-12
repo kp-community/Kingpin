@@ -947,7 +947,10 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (timeofs < 0)
 		timeofs = 0;
 
-	if (origin)
+	// a brush model's sound follows the entity (CL_GetEntitySoundOrigin) rather than the sent origin
+	if (origin && !(entnum >= 1 && entnum < MAX_EDICTS
+		&& cl_entities[entnum].serverframe == cl.frame.serverframe
+		&& cl_entities[entnum].current.solid == 31))
 	{
 		VectorCopy (origin, ps->origin);
 		ps->fixed_origin = true;
