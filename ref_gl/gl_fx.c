@@ -510,7 +510,8 @@ static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4],
 /*
  * S8: the scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
  * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. Needs GL 3.0 /
- * ARB_framebuffer_object; if the blit is refused (GL error), soft effects are drawn hard and the console says so once.
+ * ARB_framebuffer_object; if the blit is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick
+ * is set there is no copy and soft effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.
  */
 static void	(APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
 static void	(APIENTRY *qglBindFramebuffer) (GLenum, GLuint);
@@ -523,6 +524,7 @@ static GLuint	fx_soft_fbo, fx_soft_tex;
 static int		fx_soft_w, fx_soft_h;
 static int		fx_soft_frame = -1;		// r_framecount of the last copy
 static int		fx_soft_valid;			// this frame's copy is usable
+static int		fx_soft_ztrick_said;
 static float	fx_soft_vp[4];
 
 #define FXGL_READ_FRAMEBUFFER	0x8CA8
@@ -564,6 +566,13 @@ void FX_SoftCopy (void)
 		return;
 	fx_soft_frame = r_framecount;
 	fx_soft_valid = 0;
+	if (gl_ztrick->value)
+	{
+		if (!fx_soft_ztrick_said)
+			ri.Con_Printf (PRINT_ALL, "soft effects: drawn hard while gl_ztrick is set\n");
+		fx_soft_ztrick_said = 1;
+		return;
+	}
 	if (!fx_soft_state)
 		FX_SoftInit ();
 	if (fx_soft_state < 0)
