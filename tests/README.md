@@ -124,3 +124,10 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 ```
 
 `uvx ruff@0.17.6 format tests` rewrites the files in the formatter's layout. A change to the scripts passes all three.
+
+## CI
+
+Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
+download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
+build; a failed test prints its output, with the runner's CPU line. The `Python (tests)` job runs the three Python
+checks on Linux.
