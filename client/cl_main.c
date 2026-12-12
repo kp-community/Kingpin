@@ -1387,7 +1387,7 @@ void CL_PingServers_f (void)
 =================
 CL_Skins_f
 
-Load or download any custom player skins and models
+List the players' skins
 =================
 */
 void CL_Skins_f (void)
@@ -1398,10 +1398,7 @@ void CL_Skins_f (void)
 	{
 		if (!cl.configstrings[CS_PLAYERSKINS+i][0])
 			continue;
-		Com_Printf ("client %i: %s\n", i, cl.configstrings[CS_PLAYERSKINS+i]); 
-		SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
-		CL_ParseClientinfo (i);
+		Com_Printf ("client %i: %s\n", i, cl.configstrings[CS_PLAYERSKINS+i]);
 	}
 }
 
