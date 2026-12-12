@@ -1265,7 +1265,7 @@ void CL_LogoutEffect (vec3_t org, int type)
 
 		p->org[0] = org[0] - 16 + frand()*32;
 		p->org[1] = org[1] - 16 + frand()*32;
-		p->org[2] = org[2] - 24 + frand()*56;
+		p->org[2] = org[2] - 24 + frand()*72;
 
 		for (j=0 ; j<3 ; j++)
 			p->vel[j] = crand()*20;
