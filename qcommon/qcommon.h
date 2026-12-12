@@ -889,6 +889,7 @@ void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
+qboolean	Sys_FileExists (char *path);	// path names a file or a directory
 void	Sys_CopyProtect (void);
 void	WIN_EnableAltTab (void);	// win32/vid_dll.c; Com_Error calls it unless win_allowalttab is set
 

@@ -138,6 +138,11 @@ void Sys_Mkdir (char *path)
 	_mkdir (path);
 }
 
+qboolean Sys_FileExists (char *path)
+{
+	return _access (path, 0) == 0;
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return _chsize (_fileno (f), length);
