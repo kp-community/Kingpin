@@ -6,7 +6,8 @@
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
 # Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
 # 64-bit, never run or shipped.
-# Outside Windows (presets linux-gcc and linux-clang) the portable folders are compiled, nothing is linked yet.
+# Outside Windows (presets linux-gcc and linux-clang) the portable folders and unix/ are compiled, nothing is linked
+# yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 
@@ -32,7 +33,7 @@ if(WIN32)
 		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
-	set(KP_PLATFORM_SOURCES client/vid_menu.c)
+	set(KP_PLATFORM_SOURCES unix/cd_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
@@ -57,10 +58,11 @@ if(WIN32)
 	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
 	set(_engine_targets kingpin)
 else()
-	# No platform layer outside Windows yet, so no executable: the portable folders are compiled as one object library
-	# each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client), which checks that they compile.
+	# The Linux system layer (unix/) is not complete yet, so no executable: the portable folders and unix/ are compiled
+	# as one object library each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client, kp_obj_unix), which checks
+	# that they compile.
 	set(_engine_targets)
-	foreach(_dir game qcommon server client)
+	foreach(_dir game qcommon server client unix)
 		set(_src ${KP_ENGINE_SOURCES})
 		list(FILTER _src INCLUDE REGEX "^${_dir}/")
 		add_library(kp_obj_${_dir} OBJECT ${_src})

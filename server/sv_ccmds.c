@@ -162,23 +162,25 @@ void SV_WipeSavegame (char *savename)
 	Com_DPrintf("SV_WipeSaveGame(%s)\n", savename);
 
 	Com_sprintf (name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir (), savename);
-	remove (name);
+	FS_remove (name);
 	Com_sprintf (name, sizeof(name), "%s/save/%s/game.ssv", FS_Gamedir (), savename);
-	remove (name);
+	FS_remove (name);
 
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sav", FS_Gamedir (), savename);
+	FS_CasePath (name);
 	s = Sys_FindFirst( name, 0, 0 );
 	while (s)
 	{
-		remove (s);
+		FS_remove (s);
 		s = Sys_FindNext( 0, 0 );
 	}
 	Sys_FindClose ();
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sv2", FS_Gamedir (), savename);
+	FS_CasePath (name);
 	s = Sys_FindFirst(name, 0, 0 );
 	while (s)
 	{
-		remove (s);
+		FS_remove (s);
 		s = Sys_FindNext( 0, 0 );
 	}
 	Sys_FindClose ();
@@ -198,10 +200,10 @@ void CopyFile (char *src, char *dst)
 
 	Com_DPrintf ("CopyFile (%s, %s)\n", src, dst);
 
-	f1 = fopen (src, "rb");
+	f1 = FS_fopen (src, "rb");
 	if (!f1)
 		return;
-	f2 = fopen (dst, "wb");
+	f2 = FS_fopen (dst, "wb");
 	if (!f2)
 	{
 		fclose (f1);
@@ -249,6 +251,7 @@ void SV_CopySaveGame (char *src, char *dst)
 	Com_sprintf (name, sizeof(name), "%s/save/%s/", FS_Gamedir(), src);
 	len = strlen(name);
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sav", FS_Gamedir(), src);
+	FS_CasePath (name);
 	found = Sys_FindFirst(name, 0, 0 );
 	while (found)
 	{
@@ -284,7 +287,7 @@ void SV_WriteLevelFile (void)
 	Com_DPrintf("SV_WriteLevelFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sv2", FS_Gamedir(), sv.name);
-	f = fopen(name, "wb");
+	f = FS_fopen(name, "wb");
 	if (!f)
 	{
 		Com_Printf ("Failed to open %s\n", name);
@@ -312,7 +315,7 @@ void SV_ReadLevelFile (void)
 	Com_DPrintf("SV_ReadLevelFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sv2", FS_Gamedir(), sv.name);
-	f = fopen(name, "rb");
+	f = FS_fopen(name, "rb");
 	if (!f)
 	{
 		Com_Printf ("Failed to open %s\n", name);
@@ -344,7 +347,7 @@ void SV_WriteServerFile (qboolean autosave)
 	Com_DPrintf("SV_WriteServerFile(%s)\n", autosave ? "true" : "false");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/server.ssv", FS_Gamedir());
-	f = fopen (name, "wb");
+	f = FS_fopen (name, "wb");
 	if (!f)
 	{
 		Com_Printf ("Couldn't write %s\n", name);
@@ -424,7 +427,7 @@ void SV_ReadServerFile (void)
 	Com_DPrintf("SV_ReadServerFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/server.ssv", FS_Gamedir());
-	f = fopen (name, "rb");
+	f = FS_fopen (name, "rb");
 	if (!f)
 	{
 		Com_Printf ("Couldn't read %s\n", name);
@@ -634,7 +637,7 @@ void SV_Loadgame_f (void)
 
 	// make sure the server.ssv file exists
 	Com_sprintf (name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), Cmd_Argv(1));
-	f = fopen (name, "rb");
+	f = FS_fopen (name, "rb");
 	if (!f)
 	{
 		Com_Printf ("No such savegame: %s\n", name);
@@ -970,7 +973,7 @@ void SV_ServerRecord_f (void)
 
 	Com_Printf ("recording to %s.\n", name);
 	FS_CreatePath (name);
-	svs.demofile = fopen (name, "wb");
+	svs.demofile = FS_fopen (name, "wb");
 	if (!svs.demofile)
 	{
 		Com_Printf ("ERROR: couldn't open.\n");

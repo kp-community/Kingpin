@@ -370,6 +370,7 @@ void VID_MenuInit( void )
 	};
 	int i;
 	float v;
+	char *hires;
 
 	if ( !gl_driver )
 		gl_driver = Cvar_Get( "gl_driver", "opengl32", 0 );
@@ -538,10 +539,14 @@ void VID_MenuInit( void )
 
 	// "hires files", as the community patch, only when main/hires or the game directory's hires exists
 	s_hires_shown = false;
-	if ( Sys_FindFirst( va( "%s/main/hires", Cvar_VariableString( "basedir" ) ), SFF_SUBDIR, 0 ) )
+	hires = va( "%s/main/hires", Cvar_VariableString( "basedir" ) );
+	FS_CasePath( hires );
+	if ( Sys_FindFirst( hires, SFF_SUBDIR, 0 ) )
 		s_hires_shown = true;
 	Sys_FindClose();
-	if ( Sys_FindFirst( va( "%s/hires", FS_Gamedir() ), SFF_SUBDIR, 0 ) )
+	hires = va( "%s/hires", FS_Gamedir() );
+	FS_CasePath( hires );
+	if ( Sys_FindFirst( hires, SFF_SUBDIR, 0 ) )
 		s_hires_shown = true;
 	Sys_FindClose();
 

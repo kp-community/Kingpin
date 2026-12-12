@@ -138,6 +138,18 @@ void Sys_Mkdir (char *path)
 	_mkdir (path);
 }
 
+// Windows matches names without regard to case itself
+qboolean Sys_CasePath (char *path, int keep)
+{
+	return true;
+}
+
+// no home folder: the player's files are in the install's game directories
+const char *Sys_HomeDir (void)
+{
+	return "";
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return _chsize (_fileno (f), length);

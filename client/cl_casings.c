@@ -95,7 +95,7 @@ static void CasPrint (const char *fmt, ...)
 				fclose (log_file);
 			strncpy (log_name, cl_casinglog->string, sizeof(log_name) - 1);
 			log_name[sizeof(log_name) - 1] = 0;
-			log_file = fopen (log_name, "a");
+			log_file = FS_fopen (log_name, "a");
 		}
 		if (log_file)
 		{
