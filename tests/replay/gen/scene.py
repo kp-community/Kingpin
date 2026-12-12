@@ -33,7 +33,7 @@ ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 132, 104
 Colour = tuple[float, float, float]
 Light = tuple[Vec, Vec, float]
 Particle = tuple[Vec, int, float]
-Lightpaint = tuple[Vec, float]
+Lightpaint = tuple[Vec, float, Vec]  # origin, radius, (intensity, red, green, blue)
 Sample = tuple[float, int, int, int, float]
 
 
@@ -355,7 +355,7 @@ class Scene:
 
     def lightpaints(self, lightpaints: Sequence[Lightpaint]) -> None:
         for k, lp in enumerate(lightpaints):
-            self.line(f"lp {k} kp_unused0=0 origin={vec(lp[0])} radius={f(lp[1])} kp_param=0,0,0,0")
+            self.line(f"lp {k} kp_unused0=0 origin={vec(lp[0])} radius={f(lp[1])} kp_param={vec(lp[2])}")
 
 
 def _value(v: str) -> str:

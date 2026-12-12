@@ -15,13 +15,16 @@ Nothing comes from game data; it is made at test time and never committed. Stand
 
 What it writes (names as the scenes register them):
   pics/colormap.pcx                     the palette (the renderer refuses to start without it)
-  pics/conchars.tga, conchars2.tga, conchars3.tga, conchars_high_11x11.tga   console and HUD fonts (bit-pattern glyphs)
+  pics/conchars.tga, conchars2.tga, conchars3.tga, conchars_high_11x11.tga   console and HUD fonts (letters, digits
+                                        and some punctuation readable, the rest bit patterns)
   pics/gen_*.tga, pics/gen_cross.pcx    2D pictures (one with alpha, one paletted)
   textures/gen/*, textures/gen2/*       world textures of the two map variants
   env/gen{rt,bk,lf,ft,up,dn}.tga, env/gen2*   two skies
   maps/gen_rooms.bsp, maps/gen_rooms2.bsp, maps/gen_dry.bsp    two rooms (bsp.py); a variant without sky and water
   models/gen/twobox.mdx                 two sub-objects (a base and a bobbing top), 8 frames, two skins
   models/gen/box.md2                    one box, 4 frames
+  models/gen/cube.md2                   a small cube, 4 equal frames
+  models/gen/ball.mdx                   a low-poly sphere with shared vertices and smooth normals, 2 equal frames
   models/gen/anim.mdx + anim.frames     a vertex model with states, blends and a rigid layer (the animation layer)
   models/gen/md3box.mdx + md3box.md3    an MD3 replacement (same frame count) and its .frames
   models/gen/gltfbox.mdx + gltfbox.glb + gltfbox.mdx.props   a glTF replacement with a .props file
@@ -107,6 +110,14 @@ def _models(root: Path) -> None:
     box = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], [[(0, 0, 3 * f)] for f in range(4)])
     write(root, "models/gen/box.tga", skin_b)
     write(root, "models/gen/box.md2", formats.md2(box, ["models/gen/box.tga"]))
+    # a small cube (the 256-entity grid), 4 frames
+    cube = formats.AliasMesh.boxes([(0, (-4, -4, 0), (4, 4, 8))], [[(0, 0, 0)]] * 4)
+    write(root, "models/gen/cube.tga", texture((200, 60, 60), (240, 220, 220), cell=32))
+    write(root, "models/gen/cube.md2", formats.md2(cube, ["models/gen/cube.tga"]))
+    # a round model with shared vertices and smooth normals (the shells), two identical frames
+    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=2)
+    write(root, "models/gen/ball.tga", skin_a)
+    write(root, "models/gen/ball.mdx", formats.mdx(ball, ["models/gen/ball.tga"]))
     # the animation model: 8 frames, idle 0..3 (still), walk 4..7 (the top moves forward and back)
     aframes = [[(0, 0, 0), (0, 0, 0)] for _ in range(4)] + [
         [(0, 0, 0), (6 * (1 if f % 2 else -1), 0, 2 * f)] for f in range(4)

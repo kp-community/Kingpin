@@ -34,6 +34,8 @@ Json = dict[str, object]
 
 PCX_RUN = 0xC0
 PCX_MAX_RUN = 63
+TWO_PI = 2.0 * math.pi
+EPSILON = 1e-12
 
 # ---- images ----
 
@@ -74,13 +76,15 @@ def pcx(w: int, h: int, pixels: Sequence[int], pal: Sequence[RGB]) -> bytes:
 
 
 def tga(w: int, h: int, px: Sequence[RGBA]) -> bytes:
-    """an uncompressed 32-bit TGA, top-down: px is a list of w * h (r, g, b, a)"""
+    """an uncompressed 32-bit TGA: px is a list of w * h (r, g, b, a), the top row first. The rows are stored bottom-up,
+    the only order the renderer reads (as Quake II's loader, it ignores the descriptor's top-down bit)"""
     hdr = bytearray(18)
     hdr[2] = 2
     hdr[12], hdr[13], hdr[14], hdr[15] = w & 255, w >> 8, h & 255, h >> 8
     hdr[16] = 32
-    hdr[17] = 8 | 0x20
-    return bytes(hdr) + b"".join(bytes((b, g, r, a)) for (r, g, b, a) in px)
+    hdr[17] = 8
+    rows = (px[y * w : (y + 1) * w] for y in reversed(range(h)))
+    return bytes(hdr) + b"".join(bytes((b, g, r, a)) for row in rows for (r, g, b, a) in row)
 
 
 def png(w: int, h: int, px: Sequence[RGBA]) -> bytes:
@@ -103,13 +107,82 @@ def checker(w: int, h: int, c0: RGB, c1: RGB, *, cell: int = 8, alpha: int = 255
     return [(*(c0 if ((x // cell) + (y // cell)) & 1 else c1), alpha) for y in range(h) for x in range(w)]
 
 
+# 5 x 7 glyphs for the captions: each row a 5-bit number, the leftmost column the highest bit
+GLYPHS = {
+    "0": "0e 11 13 15 19 11 0e",
+    "1": "04 0c 04 04 04 04 0e",
+    "2": "0e 11 01 02 04 08 1f",
+    "3": "1f 02 04 02 01 11 0e",
+    "4": "02 06 0a 12 1f 02 02",
+    "5": "1f 10 1e 01 01 11 0e",
+    "6": "06 08 10 1e 11 11 0e",
+    "7": "1f 01 02 04 08 08 08",
+    "8": "0e 11 11 0e 11 11 0e",
+    "9": "0e 11 11 0f 01 02 0c",
+    "A": "0e 11 11 1f 11 11 11",
+    "B": "1e 11 11 1e 11 11 1e",
+    "C": "0e 11 10 10 10 11 0e",
+    "D": "1c 12 11 11 11 12 1c",
+    "E": "1f 10 10 1e 10 10 1f",
+    "F": "1f 10 10 1e 10 10 10",
+    "G": "0e 11 10 17 11 11 0f",
+    "H": "11 11 11 1f 11 11 11",
+    "I": "0e 04 04 04 04 04 0e",
+    "J": "07 02 02 02 02 12 0c",
+    "K": "11 12 14 18 14 12 11",
+    "L": "10 10 10 10 10 10 1f",
+    "M": "11 1b 15 15 11 11 11",
+    "N": "11 11 19 15 13 11 11",
+    "O": "0e 11 11 11 11 11 0e",
+    "P": "1e 11 11 1e 10 10 10",
+    "Q": "0e 11 11 11 15 12 0d",
+    "R": "1e 11 11 1e 14 12 11",
+    "S": "0f 10 10 0e 01 01 1e",
+    "T": "1f 04 04 04 04 04 04",
+    "U": "11 11 11 11 11 11 0e",
+    "V": "11 11 11 11 11 0a 04",
+    "W": "11 11 11 15 15 15 0a",
+    "X": "11 11 0a 04 0a 11 11",
+    "Y": "11 11 11 0a 04 04 04",
+    "Z": "1f 01 02 04 08 10 1f",
+    ".": "00 00 00 00 00 0c 0c",
+    ",": "00 00 00 00 0c 04 08",
+    ":": "00 0c 0c 00 0c 0c 00",
+    "/": "00 01 02 04 08 10 00",
+    "-": "00 00 00 1f 00 00 00",
+    "+": "00 04 04 1f 04 04 00",
+    "=": "00 00 1f 00 1f 00 00",
+    "(": "02 04 08 08 08 04 02",
+    ")": "08 04 02 02 02 04 08",
+    "'": "04 04 08 00 00 00 00",
+    "!": "04 04 04 04 04 00 04",
+    "?": "0e 11 01 02 04 00 04",
+    "%": "18 19 02 04 08 13 03",
+    "<": "02 04 08 10 08 04 02",
+    ">": "08 04 02 01 02 04 08",
+    "_": "00 00 00 00 00 00 1f",
+    "*": "00 04 15 0e 15 04 00",
+    "#": "0a 0a 1f 0a 1f 0a 0a",
+    "|": "04 04 04 04 04 04 04",
+    ";": "00 0c 0c 00 0c 04 08",
+}
+
+
 def font(w: int = 128, h: int = 128, colour: RGB = (230, 230, 230)) -> list[RGBA]:
-    """a 16 x 16 cell console font: each character is a pattern of its code's bits (unreadable, but every glyph
-    differs)"""
+    """a 16 x 16 cell console font: the letters (either case drawn as capitals), digits and the punctuation of
+    GLYPHS below code 128 are readable, for the captions; every other character is a pattern of its code's bits"""
     px = [(0, 0, 0, 0)] * (w * h)
     cw, ch = w // 16, h // 16
     for code in range(256):
         cx, cy = (code & 15) * cw, (code >> 4) * ch
+        glyph = GLYPHS.get(chr(code).upper()) if chr(code).isascii() else None
+        if glyph is not None:
+            for y, row in enumerate(glyph.split()):
+                bits = int(row, 16)
+                for x in range(5):
+                    if bits & (16 >> x):
+                        px[(cy + y) * w + cx + 1 + x] = (*colour, 255)
+            continue
         for k in range(8):
             if (code | 0x80) & (1 << k):
                 x0, y0 = cx + 1 + (k & 1) * (cw // 2 - 1), cy + 1 + (k >> 1) * (ch // 4)
@@ -159,47 +232,107 @@ def box_faces(mn: Vec, mx: Vec) -> list[Face]:
 
 
 class AliasMesh:
-    """triangles with a sub-object each; frames are lists of per-corner positions (one vertex per triangle corner)"""
+    """triangles with a sub-object each over indexed vertices; frames are lists of per-vertex positions"""
 
     def __init__(self) -> None:
-        self.tris: list[tuple[int, Vec, Sequence[UV]]] = []  # (subobject, normal, uv corners)
-        self.frames: list[list[list[Point]]] = []  # [frame][tri][corner] -> (x, y, z)
+        self.tris: list[tuple[int, tuple[int, int, int], Sequence[UV]]] = []  # (subobject, vertices, uv corners)
+        self.normals: list[Vec] = []  # per vertex
+        self.frames: list[list[Point]] = []  # [frame][vertex] -> (x, y, z)
         self.names: list[str] = []
+
+    def add_frames(self, frames: Sequence[Sequence[Point]], names: Sequence[str] | None) -> None:
+        for f, fr in enumerate(frames):
+            self.frames.append(list(fr))
+            self.names.append(names[f] if names else f"frame{f:02d}")
+
+    def vertex_objects(self) -> list[int]:
+        """the sub-object of each vertex"""
+        obj = [0] * len(self.normals)
+        for o, idx, _ in self.tris:
+            for v in idx:
+                obj[v] = o
+        return obj
 
     @staticmethod
     def boxes(
         parts: Sequence[tuple[int, Vec, Vec]], frames: Sequence[Sequence[Vec]], names: Sequence[str] | None = None
     ) -> "AliasMesh":
-        """parts: [(subobject, mins, maxs)]; frames: list of per-frame offsets [(dx, dy, dz) per part]"""
+        """parts: [(subobject, mins, maxs)]; frames: list of per-frame offsets [(dx, dy, dz) per part]. Each face has
+        its own corners with the face's normal (flat shading)"""
         m = AliasMesh()
         base = [(obj, box_faces(mn, mx)) for obj, mn, mx in parts]
         for obj, faces in base:
             for n, _, uv in faces:
-                m.tris.append((obj, n, uv))
-        for f, offs in enumerate(frames):
-            fr = []
-            for (_, faces), off in zip(base, offs, strict=True):
-                for _, pts, _ in faces:
-                    fr.append([tuple(p[i] + off[i] for i in range(3)) for p in pts])
-            m.frames.append(fr)
-            m.names.append(names[f] if names else f"frame{f:02d}")
+                v = len(m.normals)
+                m.tris.append((obj, (v, v + 1, v + 2), uv))
+                m.normals += [n, n, n]
+        m.add_frames(
+            [
+                [
+                    tuple(p[i] + off[i] for i in range(3))
+                    for (_, faces), off in zip(base, offs, strict=True)
+                    for _, pts, _ in faces
+                    for p in pts
+                ]
+                for offs in frames
+            ],
+            names,
+        )
+        return m
+
+    @staticmethod
+    def sphere(centre: Vec, radius: float, *, stacks: int, slices: int, nframes: int) -> "AliasMesh":
+        """a low-poly sphere (one sub-object, nframes identical frames): neighbouring triangles share their vertices,
+        whose normals point away from the centre (the average of the faces around them), as an exported model's do"""
+        m = AliasMesh()
+        pts: list[Point] = [(centre[0], centre[1], centre[2] + radius)]
+        for i in range(1, stacks):
+            lat = math.pi * i / stacks
+            for j in range(slices):
+                lng = TWO_PI * j / slices
+                d = (math.sin(lat) * math.cos(lng), math.sin(lat) * math.sin(lng), math.cos(lat))
+                pts.append(tuple(centre[k] + radius * d[k] for k in range(3)))
+        pts.append((centre[0], centre[1], centre[2] - radius))
+        m.normals = [tuple((p[k] - centre[k]) / radius for k in range(3)) for p in pts]
+
+        def vertex(i: int, j: int) -> int:
+            """the vertex of ring i (0 the top, stacks the bottom) at slice j"""
+            if i == 0:
+                return 0
+            return len(pts) - 1 if i == stacks else 1 + (i - 1) * slices + j % slices
+
+        def tri(*corners: tuple[int, int]) -> None:
+            idx = [vertex(i, j) for i, j in corners]
+            uvs = [(j / slices, i / stacks) for i, j in corners]
+            p0, p1, p2 = (pts[v] for v in idx)
+            e1, e2 = [p1[k] - p0[k] for k in range(3)], [p2[k] - p0[k] for k in range(3)]
+            cross = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+            if sum(cross[k] * (p0[k] - centre[k]) for k in range(3)) > 0:  # alias order winds into the solid
+                idx, uvs = [idx[0], idx[2], idx[1]], [uvs[0], uvs[2], uvs[1]]
+            m.tris.append((0, (idx[0], idx[1], idx[2]), uvs))
+
+        for j in range(slices):
+            tri((0, j), (1, j + 1), (1, j))
+            tri((stacks, j), (stacks - 1, j), (stacks - 1, j + 1))
+            for i in range(1, stacks - 1):
+                tri((i, j), (i, j + 1), (i + 1, j + 1))
+                tri((i, j), (i + 1, j + 1), (i + 1, j))
+        m.add_frames([pts] * nframes, None)
         return m
 
 
-def _quantise(frame: Sequence[Sequence[Point]]) -> tuple[list[float], list[float], list[list[tuple[int, ...]]]]:
-    pts = [p for tri in frame for p in tri]
-    mn = [min(p[i] for p in pts) for i in range(3)]
-    mx = [max(p[i] for p in pts) for i in range(3)]
+def _quantise(frame: Sequence[Point]) -> tuple[list[float], list[float], list[tuple[int, ...]]]:
+    mn = [min(p[i] for p in frame) for i in range(3)]
+    mx = [max(p[i] for p in frame) for i in range(3)]
     scale = [(mx[i] - mn[i]) / 255.0 or 1.0 for i in range(3)]
-    q = [[tuple(round((p[i] - mn[i]) / scale[i]) for i in range(3)) for p in tri] for tri in frame]
+    q = [tuple(round((p[i] - mn[i]) / scale[i]) for i in range(3)) for p in frame]
     return scale, mn, q
 
 
 def mdx(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 64)) -> bytes:
-    """an MDX (Kingpin) file: one vertex per triangle corner, one strip of three per triangle, per-object bounding
-    boxes"""
+    """an MDX (Kingpin) file: one strip of three per triangle, per-object bounding boxes"""
     ntri = len(mesh.tris)
-    nxyz = ntri * 3
+    nxyz = len(mesh.normals)
     nobj = max(t[0] for t in mesh.tris) + 1
     nf = len(mesh.frames)
     framesize = 40 + 4 * nxyz
@@ -207,8 +340,8 @@ def mdx(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
     ofs_tris = ofs_skins + 64 * len(skins)
     ofs_frames = ofs_tris + 12 * ntri
     g = b""
-    for k, (obj, _, uv) in enumerate(mesh.tris):
-        g += struct.pack("<ii", 3, obj) + b"".join(struct.pack("<ffi", uv[c][0], uv[c][1], k * 3 + c) for c in range(3))
+    for obj, idx, uv in mesh.tris:
+        g += struct.pack("<ii", 3, obj) + b"".join(struct.pack("<ffi", uv[c][0], uv[c][1], idx[c]) for c in range(3))
     g += struct.pack("<i", 0)
     ofs_glcmds = ofs_frames + framesize * nf
     ofs_vi = ofs_glcmds + len(g)
@@ -240,14 +373,15 @@ def mdx(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
         0,
         ofs_end,
     )
+    vobj = mesh.vertex_objects()
     body = b"".join(s.encode().ljust(64, b"\0") for s in skins)
-    body += b"".join(struct.pack("<6h", k * 3, k * 3 + 1, k * 3 + 2, 0, 0, 0) for k in range(ntri))
+    body += b"".join(struct.pack("<6h", *idx, 0, 0, 0) for _, idx, _ in mesh.tris)
     body += _frames(mesh)
     body += g
-    body += b"".join(struct.pack("<i", mesh.tris[v // 3][0]) for v in range(nxyz))
+    body += b"".join(struct.pack("<i", o) for o in vobj)
     for obj in range(nobj):
         for frame in mesh.frames:
-            pts = [p for k, tri in enumerate(frame) if mesh.tris[k][0] == obj for p in tri]
+            pts = [p for v, p in enumerate(frame) if vobj[v] == obj]
             mn = [min(p[i] for p in pts) for i in range(3)]
             mx = [max(p[i] for p in pts) for i in range(3)]
             body += struct.pack("<6f", *mn, *mx)
@@ -257,29 +391,29 @@ def mdx(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
 def _frames(mesh: AliasMesh) -> bytes:
     """the frames of an MD2 or MDX: per frame its scale, offset and name, then each vertex quantised with its normal
     index"""
+    ni = [normal_index(n) for n in mesh.normals]
     out = b""
     for f, frame in enumerate(mesh.frames):
         scale, mn, q = _quantise(frame)
         out += struct.pack("<3f3f", *scale, *mn) + mesh.names[f].encode()[:15].ljust(16, b"\0")
-        for k, tri in enumerate(q):
-            ni = normal_index(mesh.tris[k][1])
-            out += b"".join(bytes((v[0], v[1], v[2], ni)) for v in tri)
+        out += b"".join(bytes((v[0], v[1], v[2], ni[k])) for k, v in enumerate(q))
     return out
 
 
 def md2(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 64)) -> bytes:
-    """an MD2 file (one sub-object): one vertex and one st per triangle corner, one strip of three per triangle"""
+    """an MD2 file (one sub-object): one st per triangle corner, one strip of three per triangle"""
     ntri = len(mesh.tris)
-    nxyz = ntri * 3
+    nxyz = len(mesh.normals)
+    nst = ntri * 3
     nf = len(mesh.frames)
     framesize = 40 + 4 * nxyz
     ofs_skins = 68
     ofs_st = ofs_skins + 64 * len(skins)
-    ofs_tris = ofs_st + 4 * nxyz
+    ofs_tris = ofs_st + 4 * nst
     ofs_frames = ofs_tris + 12 * ntri
     g = b""
-    for k, (_, _, uv) in enumerate(mesh.tris):
-        g += struct.pack("<i", 3) + b"".join(struct.pack("<ffi", uv[c][0], uv[c][1], k * 3 + c) for c in range(3))
+    for _, idx, uv in mesh.tris:
+        g += struct.pack("<i", 3) + b"".join(struct.pack("<ffi", uv[c][0], uv[c][1], idx[c]) for c in range(3))
     g += struct.pack("<i", 0)
     ofs_glcmds = ofs_frames + framesize * nf
     ofs_end = ofs_glcmds + len(g)
@@ -292,7 +426,7 @@ def md2(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
         framesize,
         len(skins),
         nxyz,
-        nxyz,
+        nst,
         ntri,
         len(g) // 4,
         nf,
@@ -309,15 +443,12 @@ def md2(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
         for (_, _, uv) in mesh.tris
         for c in range(3)
     )
-    body += b"".join(struct.pack("<6h", k * 3, k * 3 + 1, k * 3 + 2, k * 3, k * 3 + 1, k * 3 + 2) for k in range(ntri))
+    body += b"".join(struct.pack("<6h", *idx, k * 3, k * 3 + 1, k * 3 + 2) for k, (_, idx, _) in enumerate(mesh.tris))
     body += _frames(mesh)
     return hdr + body + g
 
 
 # ---- MD3 ----
-
-TWO_PI = 2.0 * math.pi
-EPSILON = 1e-12
 
 
 def md3_normal(n: Vec) -> int:
@@ -331,7 +462,7 @@ def md3_normal(n: Vec) -> int:
 
 
 def md3(mesh: AliasMesh, shader: str = "", name: str = "gen") -> bytes:
-    """an MD3 file of one surface from an AliasMesh (the same corner order and winding)"""
+    """an MD3 file of one surface from an AliasMesh (one vertex per triangle corner, the same winding)"""
     nf, ntri = len(mesh.frames), len(mesh.tris)
     nv = ntri * 3
     ofs_sh, ofs_tri = 108, 108 + 68
@@ -346,10 +477,10 @@ def md3(mesh: AliasMesh, shader: str = "", name: str = "gen") -> bytes:
     surf += shader.encode().ljust(64, b"\0") + struct.pack("<i", 0)
     surf += b"".join(struct.pack("<3i", k * 3, k * 3 + 1, k * 3 + 2) for k in range(ntri))
     surf += b"".join(struct.pack("<2f", *uv[c]) for (_, _, uv) in mesh.tris for c in range(3))
+    codes = [md3_normal(n) for n in mesh.normals]
     for frame in mesh.frames:
-        for k, tri in enumerate(frame):
-            code = md3_normal(mesh.tris[k][1])
-            surf += b"".join(struct.pack("<4h", *(round(c * 64) for c in p), code) for p in tri)
+        for _, idx, _ in mesh.tris:
+            surf += b"".join(struct.pack("<4h", *(round(c * 64) for c in frame[v]), codes[v]) for v in idx)
     ofs_frames, ofs_surf = 108, 108 + 56 * nf
     out = (
         b"IDP3"
@@ -358,9 +489,8 @@ def md3(mesh: AliasMesh, shader: str = "", name: str = "gen") -> bytes:
         + struct.pack("<9i", 0, nf, 0, 1, 0, ofs_frames, ofs_surf, ofs_surf, ofs_surf + len(surf))
     )
     for f, frame in enumerate(mesh.frames):
-        pts = [p for tri in frame for p in tri]
-        mn = [min(p[i] for p in pts) for i in range(3)]
-        mx = [max(p[i] for p in pts) for i in range(3)]
+        mn = [min(p[i] for p in frame) for i in range(3)]
+        mx = [max(p[i] for p in frame) for i in range(3)]
         out += (
             struct.pack("<6f", *mn, *mx) + struct.pack("<4f", 0, 0, 0, 0) + mesh.names[f].encode()[:15].ljust(16, b"\0")
         )

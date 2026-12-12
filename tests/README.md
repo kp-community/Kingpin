@@ -105,7 +105,8 @@ A change that alters a picture on purpose comes with new hash files. `play --ble
   first.
 
 Otherwise the scene fails and its hash file stays as it was. A bless also writes the frames of its first play as
-pictures (`kpshot_<n>.tga`), to look at before committing. Bless on `win32-release` and on `win64`: both must write
+pictures (`kpshot_<n>.tga`), to look at before committing. Each picture scene writes a short caption in its frames, at
+the top (at the bottom in the 2D scenes), saying what the picture must show. Bless on `win32-release` and on `win64`: both must write
 the same files. The pull request then shows which pictures changed.
 
 A new scene is a function in `replay/scenes/catalogue.py` with the `@scene` decorator (its group, expectation and the
