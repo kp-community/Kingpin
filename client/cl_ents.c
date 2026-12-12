@@ -482,9 +482,7 @@ static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *
 
 	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 	{
-		if (a[i].modelindex != b[i].modelindex
-			|| a[i].invisible_objects != b[i].invisible_objects
-			|| memcmp (a[i].skinnum, b[i].skinnum, MAX_MODELPART_OBJECTS))
+		if (MSG_ModelPartChanges (&a[i], &b[i]))
 			return true;
 	}
 	return false;

@@ -381,13 +381,7 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 		partmask = 0;
 		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 		{
-			b = 0;
-			if (ps7->model_parts[i].modelindex != ops5->model_parts[i].modelindex)
-				b |= 1;
-			if (ps7->model_parts[i].invisible_objects != ops5->model_parts[i].invisible_objects)
-				b |= 2;
-			if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
-				b |= 4;
+			b = MSG_ModelPartChanges (&ops5->model_parts[i], &ps7->model_parts[i]);
 			partbits[i] = b;
 			if (b)
 				partmask |= 1<<i;
