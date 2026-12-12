@@ -381,7 +381,7 @@ static void CR_Now (char *out, int dashed)
 		wsprintfA (out, "%04d-%02d-%02d %02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
 }
 
-int R_OsVersion (OSVERSIONINFOW *v)
+static int R_OsVersion (OSVERSIONINFOW *v)
 {
 	typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
 	HMODULE			ntdll = GetModuleHandleA ("ntdll.dll");
