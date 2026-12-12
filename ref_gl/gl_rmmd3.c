@@ -870,9 +870,9 @@ rmodel_t *RM_LoadMd3 (rm_arena_t *arena, const char *name, const rmodel_t *orig,
 	}
 	if (orig->object_bounds && orig->num_objects > 0)
 	{
-		size_t	n = (size_t)orig->num_objects * orig->num_frames * 6 * sizeof(float);
+		size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
 
-		rm->object_bounds = (float *)Gltf_Alloc (arena, n);
+		rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
 		memcpy (rm->object_bounds, orig->object_bounds, n);
 	}
 	rm->num_verts = nv;			// (the surface vertices; Md3_Markers appends the nm markers, for which the arrays have room)

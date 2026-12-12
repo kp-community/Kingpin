@@ -34,21 +34,22 @@ void PF_ClearObjectBoundsCached (void)
 ================
 SV_MDXObjectCount
 
-Reads the MDX header (0x17 ints) of a file of len bytes into hdr and returns how many sub-objects PF_GetObjectBounds
-copies the boxes of (the first MAX_MODELPART_OBJECTS), or -1 when the file does not hold the header or those boxes.
+Reads the MDX header of a file of len bytes into hdr and returns how many sub-objects PF_GetObjectBounds copies the
+boxes of (the first MAX_MODELPART_OBJECTS), or -1 when the file does not hold the header or those boxes.
 ================
 */
-static int SV_MDXObjectCount (const byte *buf, int len, int *hdr)
+static int SV_MDXObjectCount (const byte *buf, int len, dmdx_t *hdr)
 {
 	int		i, n;
 
-	if (len < 0x17 * (int)sizeof(int))
+	if (len < (int)sizeof(dmdx_t))
 		return -1;
-	for (i = 0; i < 0x17; i++)
-		hdr[i] = LittleLong (((const int *)buf)[i]);
+	for (i = 0; i < (int)(sizeof(dmdx_t) / 4); i++)
+		((int *)hdr)[i] = LittleLong (((const int *)buf)[i]);
 
-	n = hdr[12] < MAX_MODELPART_OBJECTS ? hdr[12] : MAX_MODELPART_OBJECTS;
-	if (n < 0 || (n > 0 && (hdr[9] < 0 || hdr[20] < 0 || hdr[20] + (int64_t)n * hdr[9] * 0x18 > len)))
+	n = hdr->num_subobjects < MAX_MODELPART_OBJECTS ? hdr->num_subobjects : MAX_MODELPART_OBJECTS;
+	if (n < 0 || (n > 0 && (hdr->num_frames < 0 || hdr->ofs_bboxframes < 0
+		|| hdr->ofs_bboxframes + (int64_t)n * hdr->num_frames * (int)sizeof(dmdxbbox_t) > len)))
 		return -1;
 	return n;
 }
@@ -61,7 +62,7 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	byte	*datak;
 	void	**bounds;
 	int		*numbounds;
-	int		hdrn[0x17];
+	dmdx_t	hdr;
 	int		len, nobjects;
 	void	*memj;
 
@@ -102,7 +103,7 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	numbounds = ge->GetNumObjectBounds ();
 	bounds = ge->GetObjectBoundsPointer ();
 	datak = buf;
-	nobjects = SV_MDXObjectCount (buf, len, hdrn);
+	nobjects = SV_MDXObjectCount (buf, len, &hdr);
 	if (nobjects < 0)
 	{
 		Com_Printf ("MDX_GetObjectBounds: MDX file \"%s\" is damaged\nUsing simple collision detection.\n\n", mdx_filename);
@@ -126,13 +127,13 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	// the original game loops over every sub-object, but objectbounds_index and model_part->object_bounds hold
 	// MAX_MODELPART_OBJECTS (8) entries and the game's bounds array 0x800; models/props/truck/1st.mdx and last.mdx
 	// have 25 sub-objects, which overflowed both. Keep the first 8 (the only ones the 8-bit part masks can address).
-	if (hdrn[12] > MAX_MODELPART_OBJECTS)
-		Com_DPrintf ("MDX_GetObjectBounds: %s has %i sub-objects, using the first %i\n", mdx_filename, hdrn[12], MAX_MODELPART_OBJECTS);
+	if (hdr.num_subobjects > MAX_MODELPART_OBJECTS)
+		Com_DPrintf ("MDX_GetObjectBounds: %s has %i sub-objects, using the first %i\n", mdx_filename, hdr.num_subobjects, MAX_MODELPART_OBJECTS);
 	for (i8 = 0; i8 < nobjects && *numbounds < 0x800; i8++)
 	{
-		memj = Z_TagMalloc (hdrn[9] * 0x18, 0x2fe);
-		srck = datak + hdrn[20] + i8 * 0x18 * hdrn[9];
-		memcpy (memj, srck, hdrn[9] * 0x18);
+		memj = Z_TagMalloc (hdr.num_frames * (int)sizeof(dmdxbbox_t), 0x2fe);
+		srck = datak + hdr.ofs_bboxframes + i8 * hdr.num_frames * sizeof(dmdxbbox_t);
+		memcpy (memj, srck, hdr.num_frames * sizeof(dmdxbbox_t));
 		bounds[*numbounds] = memj;
 		model_part->object_bounds[i8] = *numbounds + 1;
 		sv.objectbounds_index[sv.num_objectbounds_cached][i8] = model_part->object_bounds[i8];

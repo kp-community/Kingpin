@@ -198,10 +198,17 @@ typedef struct
 	int			ofs_vertexinfo;	// one int per vertex: the sub-object it belongs to
 	int			ofs_sfxdefines;
 	int			ofs_sfxentries;
-	int			ofs_bboxframes;	// num_subobjects * num_frames boxes of 6 floats
+	int			ofs_bboxframes;	// num_subobjects * num_frames dmdxbbox_t
 	int			ofs_dist;
 	int			ofs_end;		// end of file
 } dmdx_t;
+
+// one sub-object's bounding box in one frame
+typedef struct
+{
+	float		mins[3];
+	float		maxs[3];
+} dmdxbbox_t;
 
 // a sprite effect a model can emit
 typedef struct
@@ -563,6 +570,7 @@ _Static_assert (sizeof (dtrivertx_t) == 4, "dtrivertx_t_size");
 _Static_assert (sizeof (daliasframe_t) == 44, "daliasframe_t_size");
 _Static_assert (sizeof (dmdl_t) == 68, "dmdl_t_size");
 _Static_assert (sizeof (dmdx_t) == 92, "dmdx_t_size");
+_Static_assert (sizeof (dmdxbbox_t) == 24, "dmdxbbox_t_size");
 _Static_assert (sizeof (sfxdef_t) == 0x44, "sfxdef_t_size");
 _Static_assert (sizeof (sfxentry_t) == 0x8c, "sfxentry_t_size");
 _Static_assert (sizeof (dsprframe_t) == 80, "dsprframe_t_size");
