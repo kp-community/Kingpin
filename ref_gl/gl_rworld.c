@@ -94,6 +94,7 @@ static int			wl_ready;			// the shader path is usable for the loaded map
 static glprog_t		wl_prog;
 static int			wl_u_tex, wl_u_lm[4], wl_u_ls, wl_u_dl, wl_u_dc, wl_u_fogon;
 static float		wl_ls[256 * 3];
+static float		wl_dl[MAX_DLIGHTS * 4], wl_dc[MAX_DLIGHTS * 4];	// the frame's lights: xyz origin and intensity; rgb colour and 1 for a negative light
 static int			wl_uniform_frame = -1;	// r_framecount the style table and the light arrays were last uploaded for
 static glprog_t		wl_pprog;			// the same program with PROPS (built when a map first has such a surface)
 static int			wl_pready, wl_pfailed;
@@ -1032,7 +1033,6 @@ static void RW_Draw (rw_set_t *S)
 static void WL_FrameUniforms (void)
 {
 	int			i;
-	float		dl[MAX_DLIGHTS * 4], dc[MAX_DLIGHTS * 4];
 	const lightstyle_t	*ls = r_newrefdef.lightstyles;
 
 	if (wl_uniform_frame == r_framecount)
@@ -1045,58 +1045,38 @@ static void WL_FrameUniforms (void)
 		wl_ls[i * 3 + 2] = ls[i].rgb[2] * gl_modulate->value;
 	}
 	wl_ls[254 * 3 + 0] = wl_ls[254 * 3 + 1] = wl_ls[254 * 3 + 2] = 1.0f;		// fullbright surface without lightmap data
-	memset (dl, 0, sizeof (dl));
-	memset (dc, 0, sizeof (dc));
+	memset (wl_dl, 0, sizeof (wl_dl));
+	memset (wl_dc, 0, sizeof (wl_dc));
 	for (i = 0; i < r_newrefdef.num_dlights; i++)
 	{
 		const dlight_t	*l = &r_newrefdef.dlights[i];
 
-		dl[i * 4 + 0] = l->origin[0];
-		dl[i * 4 + 1] = l->origin[1];
-		dl[i * 4 + 2] = l->origin[2];
-		dl[i * 4 + 3] = l->intensity;
-		dc[i * 4 + 0] = l->color[0];
-		dc[i * 4 + 1] = l->color[1];
-		dc[i * 4 + 2] = l->color[2];
-		dc[i * 4 + 3] = (l->color[0] < 0 || l->color[1] < 0 || l->color[2] < 0) ? 1.0f : 0.0f;
+		wl_dl[i * 4 + 0] = l->origin[0];
+		wl_dl[i * 4 + 1] = l->origin[1];
+		wl_dl[i * 4 + 2] = l->origin[2];
+		wl_dl[i * 4 + 3] = l->intensity;
+		wl_dc[i * 4 + 0] = l->color[0];
+		wl_dc[i * 4 + 1] = l->color[1];
+		wl_dc[i * 4 + 2] = l->color[2];
+		wl_dc[i * 4 + 3] = (l->color[0] < 0 || l->color[1] < 0 || l->color[2] < 0) ? 1.0f : 0.0f;
 	}
 	GLP_Use (&wl_prog);
 	GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
-	GLP_Set4fvN (&wl_prog, wl_u_dl, MAX_DLIGHTS, dl);
-	GLP_Set4fvN (&wl_prog, wl_u_dc, MAX_DLIGHTS, dc);
+	GLP_Set4fvN (&wl_prog, wl_u_dl, MAX_DLIGHTS, wl_dl);
+	GLP_Set4fvN (&wl_prog, wl_u_dc, MAX_DLIGHTS, wl_dc);
 }
 
 // the frame's style table and lights for the PROPS program (only on frames that draw such a surface)
 static void WL_FrameUniformsProps (void)
 {
-	WL_FrameUniforms ();			// fills wl_ls and uploads the plain program's (the arrays below are made the same way)
+	WL_FrameUniforms ();			// fills wl_ls, wl_dl and wl_dc and uploads the plain program's
 	if (wlp_uniform_frame == r_framecount)
 		return;
 	wlp_uniform_frame = r_framecount;
-	{
-		int			i;
-		float		dl[MAX_DLIGHTS * 4], dc[MAX_DLIGHTS * 4];
-
-		memset (dl, 0, sizeof (dl));
-		memset (dc, 0, sizeof (dc));
-		for (i = 0; i < r_newrefdef.num_dlights; i++)
-		{
-			const dlight_t	*l = &r_newrefdef.dlights[i];
-
-			dl[i * 4 + 0] = l->origin[0];
-			dl[i * 4 + 1] = l->origin[1];
-			dl[i * 4 + 2] = l->origin[2];
-			dl[i * 4 + 3] = l->intensity;
-			dc[i * 4 + 0] = l->color[0];
-			dc[i * 4 + 1] = l->color[1];
-			dc[i * 4 + 2] = l->color[2];
-			dc[i * 4 + 3] = (l->color[0] < 0 || l->color[1] < 0 || l->color[2] < 0) ? 1.0f : 0.0f;
-		}
-		GLP_Use (&wl_pprog);
-		GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dl, MAX_DLIGHTS, dl);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dc, MAX_DLIGHTS, dc);
-	}
+	GLP_Use (&wl_pprog);
+	GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
+	GLP_Set4fvN (&wl_pprog, wlp_u_dl, MAX_DLIGHTS, wl_dl);
+	GLP_Set4fvN (&wl_pprog, wlp_u_dc, MAX_DLIGHTS, wl_dc);
 }
 
 static void WL_Draw (int props)
