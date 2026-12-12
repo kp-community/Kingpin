@@ -49,5 +49,5 @@ Checks: >
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -clang-analyzer-security.insecureAPI.strcpy
 # this repository's own sources only: the bundled stb, cgltf and mikktspace code stays out
-HeaderFilterRegex: '.*(client|server|qcommon|win32|game|ref_gl)[/\\].*'
+HeaderFilterRegex: '.*(client|server|qcommon|win32|game|ref_gl|tests)[/\\].*'
 ExcludeHeaderFilterRegex: '.*(stb_|cgltf|mikktspace).*'
