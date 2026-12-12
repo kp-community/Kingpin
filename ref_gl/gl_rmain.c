@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -882,21 +882,12 @@ void R_SetupGL (void)
 {
 	float	screenaspect;
 //	float	yfov;
-	int		x, x2, y2, y, w, h;
 
 	//
 	// set up viewport
 	//
-	x = floor(r_newrefdef.x * vid.width / vid.width);
-	x2 = ceil((r_newrefdef.x + r_newrefdef.width) * vid.width / vid.width);
-	y = floor(vid.height - r_newrefdef.y * vid.height / vid.height);
-	y2 = ceil(vid.height - (r_newrefdef.y + r_newrefdef.height) * vid.height / vid.height);
-
-	w = x2 - x;
-	h = y - y2;
-
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
-	qglViewport (x, y2, w, h);
+	qglViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
 
 	//
 	// set up projection matrix
@@ -1054,6 +1045,10 @@ void R_RenderView (refdef_t *refdef)
 		memcpy (&r_newrefdef, refdef, copy_size);
 		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
 	}
+
+	// a host without light styles gets every style at full
+	if (!r_newrefdef.lightstyles)
+		r_newrefdef.lightstyles = GL_NeutralStyles ();
 
 	if (!r_worldmodel && !( r_newrefdef.rdflags & ( RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA ) ) )
 		ri.Sys_Error (ERR_DROP, "R_RenderView: NULL worldmodel");
@@ -1452,7 +1447,6 @@ R_Init
 */
 qboolean R_Init (void *hinstance, void *hWnd)
 {
-	const char	*extensions;
 	int			gl_error;
 	int			index;
 	extern float r_turbsin[256];
@@ -1514,7 +1508,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	CR_SetGLStrings (gl_config.vendor_string, gl_config.renderer_string, gl_config.version_string);
 	gl_config.extensions_string = (const char *)qglGetString (GL_EXTENSIONS);
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
-	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
 
 	/*
 	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
@@ -1531,7 +1524,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	}
 #endif
 
-	if ( strstr( extensions, "GL_EXT_point_parameters" ) )
+	if ( GLC_NameInList( gl_config.extensions_string, "GL_EXT_point_parameters" ) )
 	{
 		if ( gl_ext_pointparameters->value )
 		{
@@ -1549,7 +1542,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
-	if ( strstr( extensions, "GL_ARB_multitexture" ) )
+	if ( GLC_NameInList( gl_config.extensions_string, "GL_ARB_multitexture" ) )
 	{
 		if ( gl_ext_multitexture->value )
 		{

@@ -573,7 +573,12 @@ void CL_FinishMove (usercmd_t *cmd)
 	in_impulse = 0;
 
 // send the ambient light level at the player's current position
-	cmd->lightlevel = (byte)cl_lightlevel->value;
+	if (cl_lightlevel->value >= 255)
+		cmd->lightlevel = 255;
+	else if (cl_lightlevel->value > 0)
+		cmd->lightlevel = (byte)cl_lightlevel->value;
+	else
+		cmd->lightlevel = 0;
 }
 
 /*

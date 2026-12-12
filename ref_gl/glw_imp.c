@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <assert.h>
 #include <windows.h>
 #include "gl_local.h"
+#include "gl_core.h"
 #include "glw_win.h"
 #include "winquake.h"
 #include "../win32/resource.h"
@@ -142,11 +143,11 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 /*
 ** GLimp_SetMode
 */
-static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
+static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen );
 
 // the mode that took effect goes into r_logstats (gl_logstats.c). The engine's startup / video.init event
 // carries the first one; a later change of mode (the video menu) is its own wide event, with all the video fields.
-rserr_t GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
+rserr_t GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen )
 {
 	static int	sets;
 	rserr_t		err;
@@ -170,7 +171,7 @@ rserr_t GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean f
 	return err;
 }
 
-static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
+static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen )
 {
 	int width, height;
 	const char *win_fs[] = { "W", "FS" };
@@ -497,7 +498,7 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 			pChoose = ( BOOL (WINAPI *)( HDC, const int *, const FLOAT *, UINT, int *, UINT * ) ) qwglGetProcAddress( "wglChoosePixelFormatARB" );
 			ext = pExt ? pExt( hdc ) : NULL;
 
-			if ( pChoose && ext && strstr( ext, "WGL_ARB_multisample" ) )
+			if ( pChoose && ext && GLC_NameInList( ext, "WGL_ARB_multisample" ) )
 			{
 				int s;
 

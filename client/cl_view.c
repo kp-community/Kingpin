@@ -373,9 +373,13 @@ void CL_PrepRefresh (void)
 	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
 	unsigned	warn0, err0;
 	int			nmodels, nimages, nclients;
+	unsigned	map_checksum;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
+
+	if (cl.attractloop)
+		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);

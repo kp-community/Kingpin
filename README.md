@@ -105,7 +105,7 @@ the two headers are id's with Kingpin's interface added, so the original `gamex8
 ## Licence
 
 GNU General Public License, version 2 or later (`LICENSE`; `gnu.txt` is the same text as id Software shipped it).
-Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the kp-engine and kp-refgl contributors.
+Quake II source (C) 1997-2001 id Software, Inc.; Kingpin changes and later work by the Community Kingpin contributors.
 Third-party files keep their own licences, see `CREDITS.md`.
 
 Not affiliated with or endorsed by Interplay, Xatrix or id Software. Kingpin: Life of Crime is their trademark. You need

@@ -399,6 +399,8 @@ static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 	int			i, n, v;
 
 	pcm = malloc (sizeof(float) * sc->length * 2);
+	if (!pcm)
+		Com_Error (ERR_FATAL, "S_ScaleSfxStereo: out of memory (%zu bytes)", sizeof(float) * sc->length * 2);
 	for (i = 0; i < sc->length * 2; i++)
 		pcm[i] = in[i] / 32768.0f;
 	n = SND_Resample (pcm, sc->length, 2, (int)(sc->speed * scale + 0.5f), dma.speed, &rs);

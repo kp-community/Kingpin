@@ -48,7 +48,7 @@
       "description": "Clang, not GCC: GCC's flow warnings (format, stringop, clobbered) misfire on the checks the sanitizers add.",
       "inherits": "linux-clang",
       "cacheVariables": {
-        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=bounds -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }

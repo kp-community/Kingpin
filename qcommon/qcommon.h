@@ -113,6 +113,7 @@ void MSG_WritePos (sizebuf_t *sb, vec3_t pos);
 void MSG_WriteAngle (sizebuf_t *sb, float f);
 void MSG_WriteAngle16 (sizebuf_t *sb, float f);
 void MSG_WriteDeltaUsercmd (sizebuf_t *sb, struct usercmd_s *from, struct usercmd_s *cmd);
+int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to);
 void MSG_WriteDeltaEntity (struct entity_state_s *from, struct entity_state_s *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version);
 void MSG_WriteDir (sizebuf_t *sb, vec3_t vector);
 
@@ -833,7 +834,7 @@ void		Com_DPrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_DPrin
 #define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
 #define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
 #endif
-void 		Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
+_Noreturn void	Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
 extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
 extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
@@ -892,8 +893,11 @@ void	Sys_StopCompatThreads (const char *when);	// ends Windows' Alt+Tab-blocking
 
 void	Sys_AppActivate (void);
 
+struct game_import_s;
+struct game_export_s;
+
 void	Sys_UnloadGame (void);
-void	*Sys_GetGameAPI (void *parms);
+struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
 
 char	*Sys_ConsoleInput (void);
@@ -901,7 +905,7 @@ qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the fi
 const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
-void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+_Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.c): log ring (+ minidump) to crash/
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);

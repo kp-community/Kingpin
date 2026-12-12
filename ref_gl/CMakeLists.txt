@@ -28,6 +28,8 @@ set(REF_GL_SOURCES
 	gl_post.c gl_rmtest.c gl_caps.c gl_buffer.c gl_program.c gl_vstate.c
 	gl_selftest.c mikktspace.c gl_logstats.c gl_clarity.c gl_crash.c
 	${REF_GL_RESOURCE}
+	# the engine's SHA-256 (qcommon/sha256.c), for gl_rovl.c's check of the map the overlay was made for
+	../qcommon/sha256.c
 	)
 
 if(WIN32)
@@ -45,7 +47,7 @@ endif()
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
 if(WIN32)
-	target_link_libraries(ref_gl PRIVATE kernel32 user32 gdi32 winmm advapi32)
+	target_link_libraries(ref_gl PRIVATE kernel32 user32 gdi32 winmm)
 endif()
 # ref_gl.dll on every platform (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def names the exports
 set_target_properties(ref_gl PROPERTIES

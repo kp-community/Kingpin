@@ -719,6 +719,11 @@ void CL_ClearState (void)
 		CL_AnimClear ();
 	}
 	{
+		extern void CL_FlamesClear (void);	/* cl_ents.c */
+
+		CL_FlamesClear ();
+	}
+	{
 		extern void CL_CasingsClear (void);	/* cl_casings.c */
 
 		CL_CasingsClear ();
@@ -1180,6 +1185,7 @@ static int CL_WriteServerListFile (const char *path, const char *text, int len)
 {
 	char	tmp[MAX_OSPATH + 8], bak[MAX_OSPATH + 8];
 	FILE	*f;
+	int		ok, err;
 
 	if (strlen (path) + 5 >= sizeof(tmp))
 	{
@@ -1190,12 +1196,18 @@ static int CL_WriteServerListFile (const char *path, const char *text, int len)
 		return 0;
 	sprintf (tmp, "%s.tmp", path);
 	sprintf (bak, "%s.bak", path);
+	errno = 0;
 	f = FS_fopen (tmp, "wb");
-	if (!f || (int)fwrite (text, 1, len, f) != len || fflush (f) || fclose (f))
+	ok = f && (int)fwrite (text, 1, len, f) == len && !fflush (f);
+	err = errno;
+	if (f && fclose (f) && ok)
 	{
-		Com_Printf ("%s: cannot write the server list (%s); the old file is kept\n", tmp, strerror (errno));
-		if (f)
-			fclose (f);
+		ok = 0;
+		err = errno;
+	}
+	if (!ok)
+	{
+		Com_Printf ("%s: cannot write the server list (%s); the old file is kept\n", tmp, err ? strerror (err) : "write failed");
 		FS_remove (tmp);
 		return -1;
 	}
@@ -1785,7 +1797,7 @@ void CL_RequestNextDownload (void)
 	if (precache_check >= CS_PLAYERSKINS && precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
 		while (precache_check < CS_PLAYERSKINS + MAX_CLIENTS * PLAYER_MULT) {
 				int i;
-				char model[MAX_QPATH], skin[MAX_QPATH], *p;
+				char model[MAX_QPATH], skin[MAX_QPATH] = "", *p;
 
 				i = (precache_check - CS_PLAYERSKINS)/PLAYER_MULT;
 				n = (precache_check - CS_PLAYERSKINS)%PLAYER_MULT;
@@ -1808,6 +1820,8 @@ void CL_RequestNextDownload (void)
 					strcpy(skin, p);
 				} else
 					*skin = 0;
+				if (strlen (skin) < 11)
+					strcpy (skin, DEFAULT_PLAYER_SKINS);
 			strcat (model, "/");
 
 			switch (n) {

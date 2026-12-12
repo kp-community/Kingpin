@@ -544,7 +544,7 @@ void SV_InitGameProgs (void)
 	import.StopRender = PF_StopRender;
 	import.SaveCurrentGame = PF_SaveCurrentGame;
 
-	ge = (game_export_t *)Sys_GetGameAPI (&import);
+	ge = Sys_GetGameAPI (&import);
 
 	if (!ge)
 		Com_Error (ERR_DROP, "failed to load game DLL");
