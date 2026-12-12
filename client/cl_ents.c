@@ -1138,7 +1138,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	{
 		VectorCopy (cl.refdef.vieworg, org);
 		org[2] -= 32;
-		VectorCopy (cl.predicted_angles, angles);
+		VectorCopy (cl.refdef.viewangles, angles);
 		last_time = &view_flame_last_time;
 		prev_last_time = &view_flame_prev_last_time;
 		broken_flag = &view_flame_was_broken_flag;
@@ -1234,15 +1234,13 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 
 			VectorMA (org, 0, forward, tmp);
 			VectorMA (tmp, 0, vup, tmp);
-			if (viewmodel)
-				VectorMA (tmp, 4, right, tmp);
 			VectorCopy (tmp, (*head)->org);
 			VectorScale (forward, 900, (*head)->vel);
 			VectorCopy (forward, (*head)->unitvel);
 
 			scale = 1.3 - (Q_rand() * (1.0 / Q_RAND_MAX)) * 0.6;
 			gw = (fscale + 1.0) * 0.5;
-			w = gw * 16.0;
+			w = gw * 8.0;
 			(*head)->start_width = w;
 			(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
 			(*head)->end_width = (fscale * 0.7 + 0.3) * 300;
@@ -1267,7 +1265,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 				int	flags;
 
 				flags = 0;
-				if (viewmodel)
+				if (first_person)
 					flags = SFX_FLAG_DEPTHHACK;
 				VectorCopy (angles, ang);
 				ang[2] += 23 - Q_rand() % 6;
@@ -1348,8 +1346,8 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 
 				if (trace.fraction < 1)
 				{
-					// slide along the plane
-					bounce = 1;
+					// slide along the plane, bouncing a little off it
+					bounce = 1.2f;
 					if (trace.plane.normal[2] < -0.25)
 						bounce = 1.0 - (trace.plane.normal[2] + 0.25);
 					backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;
@@ -2681,8 +2679,6 @@ void CL_CalcViewValues (void)
 	{	// just use interpolated values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = LerpAngle (ops->viewangles[i], ps->viewangles[i], lerp);
-		if (cl.attractloop)		// the view flame's ring of fire turns with the recorded view
-			VectorCopy (cl.refdef.viewangles, cl.predicted_angles);
 	}
 
 	for (i=0 ; i<3 ; i++)
