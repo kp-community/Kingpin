@@ -167,14 +167,15 @@ jobs:
 
       - name: Packages
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
-
+      # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
+      # backend: the Linux jobs compile and do not open windows) and kept in the cache
       # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built and kept in the cache
       - name: SDL3 (cache)
         id: sdl3
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/sdl3
-          key: sdl3-3.4.20-ubuntu-24.04
+          key: sdl3-3.4.20-console-ubuntu-24.04
 
       - name: SDL3 (build)
         if: steps.sdl3.outputs.cache-hit != 'true'
@@ -183,7 +184,7 @@ jobs:
           echo "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f  $RUNNER_TEMP/sdl.tar.gz" | sha256sum -c
           mkdir "$RUNNER_TEMP/sdl" && tar -xzf "$RUNNER_TEMP/sdl.tar.gz" -C "$RUNNER_TEMP/sdl" --strip-components=1
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
           cmake --build "$RUNNER_TEMP/sdl/build" && cmake --install "$RUNNER_TEMP/sdl/build"
 
       - name: Build
