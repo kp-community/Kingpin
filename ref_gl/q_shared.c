@@ -943,6 +943,12 @@ void COM_FilePath (char *in, char *out)
 {
 	char *s;
 	
+	if (!*in)
+	{
+		out[0] = 0;
+		return;
+	}
+
 	s = in + strlen(in) - 1;
 	
 	while (s != in && *s != '/')
