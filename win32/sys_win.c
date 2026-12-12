@@ -976,8 +976,11 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			else
 			{
 				fp = fopen ("kingpin.ini", "w");
-				fprintf (fp, "skipintro=1");
-				fclose (fp);
+				if (fp)
+				{
+					fprintf (fp, "skipintro=1");
+					fclose (fp);
+				}
 			}
 		}
 	}
