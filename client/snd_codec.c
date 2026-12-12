@@ -47,20 +47,19 @@ static char	snd_reason[256];
 
 void (*snd_fatal) (const char *msg);
 
-// an allocation the readers cannot do without: stop with the size and the caller
-static void *Need (void *p, size_t bytes, const char *who)
+// the resampler's buffers: a new one is zeroed, an old one grows; out of memory stops the program (snd_fatal, else abort)
+static float *RsAlloc (float *old, size_t count, const char *who)
 {
+	float	*p = old ? (float *)realloc (old, sizeof(float) * count) : (float *)calloc (count, sizeof(float));
 	char	msg[128];
 
 	if (p)
 		return p;
-	_snprintf (msg, sizeof(msg), "%s: out of memory (%u bytes)", who, (unsigned)bytes);
-	msg[sizeof(msg) - 1] = 0;
+	snprintf (msg, sizeof(msg), "%s: out of memory (%zu bytes)", who, sizeof(float) * count);
 	if (snd_fatal)
 		snd_fatal (msg);
 	fprintf (stderr, "%s\n", msg);
 	abort ();
-	return NULL;
 }
 
 static const char *Reason (const char *fmt, ...)
@@ -513,7 +512,7 @@ void SND_RsInit (snd_resampler_t *r, int channels, int inrate, int outrate)
 	fc = 0.45 * s;
 	r->half = (int)ceil (SND_RS_ZEROS / s);
 	n = r->half * SND_RS_RES + 2;
-	r->table = (float *)Need (malloc (sizeof(float) * n), sizeof(float) * n, "SND_RsInit");
+	r->table = RsAlloc (NULL, n, "SND_RsInit");
 	for (i = 0; i < n; i++)
 	{
 		t = (double)i / SND_RS_RES;
@@ -529,7 +528,7 @@ void SND_RsInit (snd_resampler_t *r, int channels, int inrate, int outrate)
 	}
 	// silence before the first sample
 	r->hcap = 4096;
-	r->hist = (float *)Need (calloc ((size_t)r->hcap * channels, sizeof(float)), sizeof(float) * (size_t)r->hcap * channels, "SND_RsInit");
+	r->hist = RsAlloc (NULL, (size_t)r->hcap * channels, "SND_RsInit");
 	r->hlen = r->half;
 	r->base = -r->half;
 	r->pos = 0;
@@ -554,7 +553,7 @@ void SND_RsPush (snd_resampler_t *r, const float *in, int frames)
 		if (need > r->hcap)
 		{
 			r->hcap = need * 2;
-			r->hist = (float *)Need (realloc (r->hist, sizeof(float) * (size_t)r->hcap * r->channels), sizeof(float) * (size_t)r->hcap * r->channels, "SND_RsPush");
+			r->hist = RsAlloc (r->hist, (size_t)r->hcap * r->channels, "SND_RsPush");
 		}
 		memcpy (r->hist + (size_t)r->hlen * r->channels, in, sizeof(float) * (size_t)frames * r->channels);
 		r->hlen += frames;
@@ -574,7 +573,7 @@ void SND_RsPush (snd_resampler_t *r, const float *in, int frames)
 	if (need > r->hcap)
 	{
 		r->hcap = need * 2;
-		r->hist = (float *)Need (realloc (r->hist, sizeof(float) * (size_t)r->hcap * r->channels), sizeof(float) * (size_t)r->hcap * r->channels, "SND_RsPush");
+		r->hist = RsAlloc (r->hist, (size_t)r->hcap * r->channels, "SND_RsPush");
 	}
 	memcpy (r->hist + (size_t)r->hlen * r->channels, in, sizeof(float) * (size_t)frames * r->channels);
 	r->hlen += frames;
@@ -586,7 +585,7 @@ void SND_RsFlush (snd_resampler_t *r)
 
 	if (r->passthrough)
 		return;
-	z = (float *)Need (calloc ((size_t)(r->half + 1) * r->channels, sizeof(float)), sizeof(float) * (size_t)(r->half + 1) * r->channels, "SND_RsFlush");
+	z = RsAlloc (NULL, (size_t)(r->half + 1) * r->channels, "SND_RsFlush");
 	SND_RsPush (r, z, r->half + 1);
 	free (z);
 }

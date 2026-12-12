@@ -20,8 +20,7 @@ same code. A function that can fail returns NULL on success and otherwise a reas
 #ifndef SND_CODEC_H
 #define SND_CODEC_H
 
-// out of memory where a reader cannot return a reason (the resampler): the program's handler (the engine stops with Com_Error), or, when
-// none is set, a message on stderr and abort()
+// called when the resampler runs out of memory (the engine stops with Com_Error); when NULL, the message goes to stderr and abort()
 extern void (*snd_fatal) (const char *msg);
 
 #define SND_MIN_RATE	1000

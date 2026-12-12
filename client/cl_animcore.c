@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 #include "../qcommon/q_platform.h"
 #include "cl_animcore.h"
 
-#define CLA_MAX_EVENT_STEPS	1024		// event times stepped through per event and evaluation (a free state's period can be tiny)
+#define CLA_MAX_EVENT_STEPS	1024		// event times stepped through per event and evaluation
 
 cla_stats_t		cla_stats;
 cla_qstats_t	cla_qstats;
@@ -365,7 +365,6 @@ static void CLA_Events (cla_t *a, const ranim_def_t *def, int disp)
 				continue;
 			tc = (P - st->first) / span * st->period;
 			t = tc + (float)ceil ((s0 - tc) / st->period - 1e-6) * st->period;
-			// a tiny period would take forever (or never advance t): at most CLA_MAX_EVENT_STEPS per event and frame
 			for (; t < s1 - 1e-6f && steps < CLA_MAX_EVENT_STEPS; t += st->period, steps++)
 				if (t >= s0 - 1e-6f)
 					CLA_Fire (a, i, a->snap ? 0 : (t - s0) * 1000.0f);
@@ -748,7 +747,7 @@ int CLA_Predict (const cla_t *a, const ranim_def_t *def, float t0, float t1, cla
 		for (i = 0; i < def->num_events; i++)
 		{
 			float	P = def->events[i].pos, tc, t;
-			double	k;		// the first period after lo (a double: with a tiny period the count passes INT_MAX)
+			double	k;
 			int		steps = 0;
 
 			if (def->events[i].kind != RANIM_EV_SOUND)
@@ -759,7 +758,7 @@ int CLA_Predict (const cla_t *a, const ranim_def_t *def, float t0, float t1, cla
 			k = floor ((lo - tc) / st->period) + 1;
 			if (k < 0)
 				k = 0;
-			for (t = (float)(tc + k * st->period); t <= hi + 1e-6f && steps < CLA_MAX_EVENT_STEPS; t += st->period, steps++)
+			for (t = tc + (float)k * st->period; t <= hi + 1e-6f && steps < CLA_MAX_EVENT_STEPS; t += st->period, steps++)
 				if (t > lo + 1e-6f)
 					n = Due (out, n, max, i, a->t_enter + t * 1000.0f);
 		}

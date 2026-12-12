@@ -257,17 +257,17 @@ void S_SoundInfo_f(void)
 
 
 
-/*
-================
-S_Init
-================
-*/
-// the sound readers (snd_codec.c) stop the game this way when they run out of memory
+// the resampler (snd_codec.c) stops the game this way when it runs out of memory
 static void S_CodecFatal (const char *msg)
 {
 	Com_Error (ERR_FATAL, "%s", msg);
 }
 
+/*
+================
+S_Init
+================
+*/
 // Shutdown sound engine
 void S_Init (void)
 {

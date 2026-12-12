@@ -1181,7 +1181,7 @@ static int CL_WriteServerListFile (const char *path, const char *text, int len)
 {
 	char	tmp[MAX_OSPATH + 8], bak[MAX_OSPATH + 8];
 	FILE	*f;
-	int		err;
+	int		ok, err;
 
 	if (strlen (path) + 5 >= sizeof(tmp))
 	{
@@ -1194,21 +1194,14 @@ static int CL_WriteServerListFile (const char *path, const char *text, int len)
 	sprintf (bak, "%s.bak", path);
 	errno = 0;
 	f = fopen (tmp, "wb");
-	err = f ? 0 : errno;
-	if (f)
+	ok = f && (int)fwrite (text, 1, len, f) == len && !fflush (f);
+	err = errno;
+	if (f && fclose (f) && ok)
 	{
-		int		bad = (int)fwrite (text, 1, len, f) != len || fflush (f);
-
-		err = bad ? errno : 0;		// the cause of the first failure (fclose below can change errno)
-		if (fclose (f))		// the file is closed either way: never close it twice
-		{
-			if (!bad)
-				err = errno;
-			bad = 1;
-		}
-		f = bad ? NULL : f;
+		ok = 0;
+		err = errno;
 	}
-	if (!f)
+	if (!ok)
 	{
 		Com_Printf ("%s: cannot write the server list (%s); the old file is kept\n", tmp, err ? strerror (err) : "write failed");
 		remove (tmp);

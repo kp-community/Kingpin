@@ -1370,7 +1370,7 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 			Gltf_Fail (err, name, "no mesh node for this model: the file's mesh nodes are for %s (extras.kingpin.model)", models[0] ? models : "other models");
 		else
 			Gltf_Fail (err, name, "no mesh in the file");
-		return 0;		// no nodes: *out stays NULL
+		return 0;
 	}
 	*out = list;
 	return n;
