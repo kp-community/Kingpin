@@ -66,7 +66,6 @@ void CL_CheckPredictionError (void)
 			cl.prediction_error[i] = delta[i]*0.125;
 	}
 
-	// the previous frame was not predicted, so the error measured against it means nothing
 	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
 	if (oldframe->serverframe == cl.frame.serverframe - 1 && (oldframe->playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		VectorClear (cl.prediction_error);
