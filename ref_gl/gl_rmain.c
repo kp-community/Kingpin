@@ -195,7 +195,7 @@ void R_DrawBeam (entity_t *e);
 void SPR_DrawAll (void);
 void R_RenderFrame (refdef_t *refdef);
 void GL_DrawStereoPattern (void);
-void Sys_Error (char *error, ...);
+void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 
 // module entry points
 refexport_retail_t GetRefAPI (refimport_retail_t imports);
@@ -1530,7 +1530,7 @@ int R_Init (void *hinstance, void *hWnd)
 	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
 
 	Com_sprintf (renderer_buffer, sizeof (renderer_buffer), "%s", gl_config.renderer_string ? gl_config.renderer_string : "");
-	strlwr( renderer_buffer );
+	kp_strlwr( renderer_buffer );
 
 	if ( strstr( renderer_buffer, "voodoo" ) )
 	{
@@ -1604,37 +1604,38 @@ int R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...disabling CDS\n" );
 
 	/*
-	** grab extensions
+	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
 	*/
-#ifdef _WIN32
 	if ( strstr( extensions, "GL_EXT_compiled_vertex_array" ) ||
 		 strstr( extensions, "GL_SGI_compiled_vertex_array" ) )
 	{
 		ri.Con_Printf( PRINT_ALL, "...enabling GL_EXT_compiled_vertex_array\n" );
-		qglLockArraysEXT = ( void * ) qwglGetProcAddress( "glLockArraysEXT" );
-		qglUnlockArraysEXT = ( void * ) qwglGetProcAddress( "glUnlockArraysEXT" );
+		*( void ** ) &qglLockArraysEXT = QGL_GetProcAddress( "glLockArraysEXT" );
+		*( void ** ) &qglUnlockArraysEXT = QGL_GetProcAddress( "glUnlockArraysEXT" );
 	}
 	else
 	{
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_compiled_vertex_array not found\n" );
 	}
 
+#ifdef _WIN32
 	if ( strstr( extensions, "WGL_EXT_swap_control" ) )
 	{
-		qwglSwapIntervalEXT = ( BOOL (WINAPI *)(int)) qwglGetProcAddress( "wglSwapIntervalEXT" );
+		*( void ** ) &qwglSwapIntervalEXT = QGL_GetProcAddress( "wglSwapIntervalEXT" );
 		ri.Con_Printf( PRINT_ALL, "...enabling WGL_EXT_swap_control\n" );
 	}
 	else
 	{
 		ri.Con_Printf( PRINT_ALL, "...WGL_EXT_swap_control not found\n" );
 	}
+#endif
 
 	if ( strstr( extensions, "GL_EXT_point_parameters" ) )
 	{
 		if ( gl_ext_pointparameters->value )
 		{
-			qglPointParameterfEXT = ( void (APIENTRY *)( GLenum, GLfloat ) ) qwglGetProcAddress( "glPointParameterfEXT" );
-			qglPointParameterfvEXT = ( void (APIENTRY *)( GLenum, const GLfloat * ) ) qwglGetProcAddress( "glPointParameterfvEXT" );
+			*( void ** ) &qglPointParameterfEXT = QGL_GetProcAddress( "glPointParameterfEXT" );
+			*( void ** ) &qglPointParameterfvEXT = QGL_GetProcAddress( "glPointParameterfvEXT" );
 			ri.Con_Printf( PRINT_ALL, "...using GL_EXT_point_parameters\n" );
 		}
 		else
@@ -1653,7 +1654,7 @@ int R_Init (void *hinstance, void *hWnd)
 		if ( gl_ext_palettedtexture->value )
 		{
 			ri.Con_Printf( PRINT_ALL, "...using GL_EXT_shared_texture_palette\n" );
-			qglColorTableEXT = ( void ( APIENTRY * ) ( int, int, int, int, int, const void * ) ) qwglGetProcAddress( "glColorTableEXT" );
+			*( void ** ) &qglColorTableEXT = QGL_GetProcAddress( "glColorTableEXT" );
 		}
 		else
 		{
@@ -1670,9 +1671,9 @@ int R_Init (void *hinstance, void *hWnd)
 		if ( gl_ext_multitexture->value )
 		{
 			ri.Con_Printf( PRINT_ALL, "...using GL_ARB_multitexture\n" );
-			qglMTexCoord2fSGIS = ( void * ) qwglGetProcAddress( "glMultiTexCoord2fARB" );
-			qglSelectTextureSGIS = ( void * ) qwglGetProcAddress( "glActiveTextureARB" );
-			qglClientActiveTextureARB = ( void * ) qwglGetProcAddress( "glClientActiveTextureARB" );
+			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
+			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
+			*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
 			gl_texture0 = 0x84C0;		// GL_TEXTURE0_ARB
 			gl_texture1 = 0x84C1;		// GL_TEXTURE1_ARB
 		}
@@ -1686,8 +1687,8 @@ int R_Init (void *hinstance, void *hWnd)
 		if ( gl_ext_multitexture->value )
 		{
 			ri.Con_Printf( PRINT_ALL, "...using GL_SGIS_multitexture\n" );
-			qglMTexCoord2fSGIS = ( void * ) qwglGetProcAddress( "glMTexCoord2fSGIS" );
-			qglSelectTextureSGIS = ( void * ) qwglGetProcAddress( "glSelectTextureSGIS" );
+			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMTexCoord2fSGIS" );
+			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glSelectTextureSGIS" );
 			gl_texture0 = 0x835E;		// TEXTURE0_SGIS
 			gl_texture1 = 0x835F;		// TEXTURE1_SGIS
 		}
@@ -1700,7 +1701,6 @@ int R_Init (void *hinstance, void *hWnd)
 	{
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
 	}
-#endif
 
 	// the GL 2.1 core entry points, buffers and programs
 	GLC_Init ();
@@ -1873,6 +1873,7 @@ void R_BeginFrame (float camera_separation)
 	{
 		vid_gamma->modified = false;
 
+#ifdef _WIN32
 		if ( !qwglSetDeviceGammaRampEXT && !Q_stricmp( gl_driver->string, "3dfxgl" ) )
 		{
 			char envbuffer[1024];
@@ -1884,6 +1885,7 @@ void R_BeginFrame (float camera_separation)
 			Com_sprintf( envbuffer, sizeof(envbuffer), "SST_GAMMA=%f", gamma );
 			putenv( envbuffer );
 		}
+#endif
 	}
 
 	GLimp_BeginFrame( camera_separation );
@@ -2206,8 +2208,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->DrawChar = Draw_Char;
 	exports->DrawNewChar = Draw_AltChar;
 	exports->DrawCharNote = Draw_NoteChar;
-	// the engine passes the colour pointer in an int-typed argument
-	exports->DrawCharScoreboard = (void (*) (int, int, int, int, float, float))Draw_ScoreChar;
+	exports->DrawCharScoreboard = Draw_ScoreChar;
 	exports->DrawTileClear = Draw_TileClear;
 	exports->DrawFill = Draw_Fill;
 	exports->DrawFillRGBAlpha = Draw_FillColor;

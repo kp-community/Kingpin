@@ -26,13 +26,8 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../qcommon/q_platform.h"
 #include "snd_set.h"
-
-#ifndef _WIN32
-#define _stricmp	strcasecmp
-#define _snprintf	snprintf
-#define _vsnprintf	vsnprintf
-#endif
 
 static const struct { unsigned bit; const char *name; } ss_keys[] =
 {

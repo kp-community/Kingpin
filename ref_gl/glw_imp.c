@@ -144,11 +144,11 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 /*
 ** GLimp_SetMode
 */
-static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen );
+static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
 
 // the mode that took effect goes into r_logstats (gl_logstats.c). The engine's startup / video.init event
 // carries the first one; a later change of mode (the video menu) is its own wide event, with all the video fields.
-rserr_t GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen )
+rserr_t GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
 {
 	static int	sets;
 	rserr_t		err;
@@ -172,7 +172,7 @@ rserr_t GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen 
 	return err;
 }
 
-static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen )
+static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
 {
 	int width, height;
 	const char *win_fs[] = { "W", "FS" };

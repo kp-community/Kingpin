@@ -35,7 +35,6 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 	byte	*srck;
 	void	*buf;
 	int		i8;
-	int		len;
 	byte	*datak;
 	void	**bounds;
 	int		*numbounds;
@@ -44,8 +43,6 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 	for (i8 = 0; i8 < sv.num_objectbounds_cached; i8++)
 	{
-		if (!sv.objectbounds_names[i8])
-			break;
 		if (!strcmp (mdx_filename, sv.objectbounds_names[i8]))
 		{
 			memcpy (model_part->object_bounds, sv.objectbounds_index[i8], 0x20);
@@ -61,7 +58,7 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 		return;
 	}
 
-	len = FS_LoadFile (mdx_filename, &buf);
+	FS_LoadFile (mdx_filename, &buf);
 	if (!buf)
 	{
 		Com_Printf ("MDX_GetObjectBounds: Unable to find MDX file \"%s\"\nUsing simple collision detection.\n\n", mdx_filename);

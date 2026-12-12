@@ -4,6 +4,9 @@
 #   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
+# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
+# 64-bit, never run or shipped.
+# Outside Windows (presets linux-gcc and linux-clang) the portable folders are compiled, nothing is linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file).
 
@@ -21,12 +24,15 @@ set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 # the release, the commit and the dirty flag, for common.c (version string) and the version resource
 kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 
-# the platform's system layer and the version resource
+# the platform's system layer and the version resource; client/vid_menu.c keeps its place in the link order (it was
+# win32/vid_menu.c)
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
 		win32/cd_win.c win32/conproc.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
-		win32/snd_win.c win32/sys_crash.c win32/sys_win.c win32/vid_dll.c win32/vid_menu.c)
+		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
+else()
+	set(KP_PLATFORM_SOURCES client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
@@ -47,10 +53,25 @@ set(KP_ENGINE_SOURCES
 	${KP_RESOURCE}
 	)
 
-add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
-add_dependencies(kingpin kp_buildid)
-target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
-target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
+if(WIN32)
+	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
+	set(_engine_targets kingpin)
+else()
+	# No platform layer outside Windows yet, so no executable: the portable folders are compiled as one object library
+	# each (kp_obj_game, kp_obj_qcommon, kp_obj_server, kp_obj_client), which checks that they compile.
+	set(_engine_targets)
+	foreach(_dir game qcommon server client)
+		set(_src ${KP_ENGINE_SOURCES})
+		list(FILTER _src INCLUDE REGEX "^${_dir}/")
+		add_library(kp_obj_${_dir} OBJECT ${_src})
+		list(APPEND _engine_targets kp_obj_${_dir})
+	endforeach()
+endif()
+foreach(_t IN LISTS _engine_targets)
+	add_dependencies(${_t} kp_buildid)
+	target_compile_definitions(${_t} PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
+	target_include_directories(${_t} PRIVATE "${KP_GEN_DIR}")
+endforeach()
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
 endif()
@@ -58,6 +79,9 @@ endif()
 # the renderer, ref_gl.dll
 add_subdirectory(ref_gl)
 
-# what goes into the game folder (the symbols and the map files stay in the build tree)
-install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
-install(FILES ship/main/retail.cfg DESTINATION main)
+# what goes into the game folder (the symbols and the map files stay in the build tree); nothing is linked outside
+# Windows yet
+if(WIN32)
+	install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
+	install(FILES ship/main/retail.cfg DESTINATION main)
+endif()

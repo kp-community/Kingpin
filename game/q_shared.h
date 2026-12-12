@@ -20,7 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	
 // q_shared.h -- included first by ALL program modules
 
-#ifdef _WIN32
+#include "../qcommon/q_platform.h"
+
+#ifdef _MSC_VER
 // unknown pragmas are SUPPOSED to be ignored, but....
 #pragma warning(disable : 4244)     // MIPS
 #pragma warning(disable : 4136)     // X86
@@ -39,7 +41,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <time.h>
 
-#if (defined _M_IX86 || defined __i386__) && !defined C_ONLY && !defined __sun__
+// the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
+#if KP_MSVC_X86 && !defined C_ONLY
 #define id386	1
 #else
 #define id386	0
@@ -147,17 +150,18 @@ extern vec3_t vec3_origin;
 // microsoft's fabs seems to be ungodly slow...
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
-#if !defined C_ONLY && !defined __linux__ && !defined __sgi
+// float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
+#if KP_MSVC_X86 && !defined C_ONLY
 extern long Q_ftol( float f );
 #else
-#define Q_ftol( f ) ( long ) (f)
+#define Q_ftol( f ) lrintf (f)
 #endif
 
 void vectoangles (vec3_t value1, vec3_t angles);
 
-#ifdef _WIN32
+#if KP_MSVC_X86 && !defined C_ONLY
 // Kingpin: DotProduct is an x87 function on Windows (three multiplies, two adds, the sum stored as a float)
-_inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 {
 	float	result;
 
@@ -179,7 +183,10 @@ _inline vec_t DotProduct (const vec_t *x, const vec_t *y)
 	return result;
 }
 #else
-#define DotProduct(x,y)			(x[0]*y[0]+x[1]*y[1]+x[2]*y[2])
+static inline vec_t DotProduct (const vec_t *x, const vec_t *y)
+{
+	return (x[0] * y[0] + x[1] * y[1]) + x[2] * y[2];
+}
 #endif
 #define VectorSubtract(a,b,c)	(c[0]=a[0]-b[0],c[1]=a[1]-b[1],c[2]=a[2]-b[2])
 #define VectorAdd(a,b,c)		(c[0]=a[0]+b[0],c[1]=a[1]+b[1],c[2]=a[2]+b[2])
@@ -250,7 +257,7 @@ char *COM_Parse (char **data_p);
 char *COM_Parse256 (char **data_p);
 // data is an in/out parm, returns a parsed out token
 
-void Com_sprintf (char *dest, int size, char *fmt, ...);
+void Com_sprintf (char *dest, int size, char *fmt, ...) KP_PRINTF (3, 4);
 char *kp_strlwr (char *name);
 
 void Com_PageInMemory (byte *buffer, int size);
@@ -272,7 +279,7 @@ float	BigFloat (float l);
 float	LittleFloat (float l);
 
 void	Swap_Init (void);
-char	*va(char *format, ...);
+char	*va(char *format, ...) KP_PRINTF (1, 2);
 
 //=============================================
 
@@ -323,8 +330,8 @@ void	Sys_FindClose (void);
 
 
 // this is only here so the functions in q_shared.c and q_shwin.c can link
-void Sys_Error (char *error, ...);
-void Com_Printf (char *msg, ...);
+void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+void Com_Printf (char *msg, ...) KP_PRINTF (1, 2);
 
 
 /*

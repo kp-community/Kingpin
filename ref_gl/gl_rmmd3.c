@@ -1216,6 +1216,11 @@ int RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c)
 		return bad + 1;
 
 	c->objects_same = 1;
+	// n < corners_o, the sum of the meshes' corners: Md3_Corner always finds the corner and sets oo and go (GCC cannot see it)
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 	for (n = 0; n < c->corners_o; n++)
 	{
 		int		oo, go, ov = Md3_Corner (o, n, &oo), gv = Md3_Corner (g, n, &go);
@@ -1277,3 +1282,6 @@ int RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c)
 	c->is_near = !bad;
 	return bad;
 }
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic pop
+#endif

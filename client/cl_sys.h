@@ -1,0 +1,64 @@
+/*
+Copyright (C) 2026 The kp-engine contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * cl_sys.h: the operating system services the client asks the platform layer for (win32/ on Windows). The client calls
+ * these instead of the system's own interfaces, so it compiles on any platform that provides them. No engine types
+ * here: cl_master.c includes this without the rest of the engine, so a tool can link it on its own.
+ */
+#ifndef CL_SYS_H
+#define CL_SYS_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+// win32/sys_win.c
+
+double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
+uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
+int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
+int		Sys_DefaultLanguageId (void);	// the system's default language (a Windows LANGID: sub-language in bits 10-15)
+void	Sys_LaunchHeat (void);			// starts the heat.net launcher of the original install
+void	Sys_OpenURL (const char *url);	// opens a web page in the system's browser
+
+// win32/q_shwin.c
+
+int		Sys_TruncateFile (FILE *f, long length);	// cuts f's file to length bytes; 0 on success (flush f first)
+
+// win32/sys_tcp.c: the master server query's thread and TCP connection (cl_master.c). These may be called from any
+// thread; they touch no engine state.
+
+typedef void	(*sys_threadfunc_t) (void *arg);
+void	*Sys_ThreadStart (sys_threadfunc_t func, void *arg);	// runs func (arg) in a new thread; NULL if none started
+void	Sys_ThreadRelease (void *thread);	// lets go of a thread from Sys_ThreadStart (it may still be running)
+unsigned	Sys_TickMs (void);			// a millisecond clock (wraps; use differences only)
+
+typedef intptr_t	sys_socket_t;
+#define SYS_NO_SOCKET		((sys_socket_t)-1)
+
+// the results of Sys_TcpConnect
+#define SYS_TCP_OK			0
+#define SYS_TCP_NOHOST		1			// the name does not resolve to an IPv4 address
+#define SYS_TCP_NOSOCKET	2			// no socket could be opened
+#define SYS_TCP_FAILED		3			// the connection was refused or failed
+#define SYS_TCP_TIMEOUT		4			// no answer within the time given
+
+int		Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *s);	// a blocking socket in *s on SYS_TCP_OK
+int		Sys_TcpWaitRead (sys_socket_t s, int ms);	// 1: data (or the end) can be read, 0: the time is up, -1: error
+int		Sys_TcpSend (sys_socket_t s, const char *data, int len);	// the bytes sent; <= 0 on error
+int		Sys_TcpRecv (sys_socket_t s, char *buf, int len);	// the bytes read; 0 when the peer closed, < 0 on error
+void	Sys_TcpClose (sys_socket_t s);
+
+#endif

@@ -195,7 +195,7 @@ Responds with all the info that qplug or qspy can see
 void SVC_Status (void)
 {
 	Com_BeginRedirect (RD_PACKET, sv_outputbuf, SV_OUTPUTBUF_LENGTH, SV_FlushRedirect);
-	Com_Printf (SV_StatusString());
+	Com_Printf ("%s", SV_StatusString());
 	Com_EndRedirect ();
 }
 
@@ -230,7 +230,7 @@ void SVC_Info (void)
 	version = atoi (Cmd_Argv(1));
 
 	if (version != PROTOCOL_VERSION)
-		Com_sprintf (string, sizeof(string), "%s: wrong version\n", hostname->string, sizeof(string));
+		Com_sprintf (string, sizeof(string), "%s: wrong version\n", hostname->string);
 	else
 	{
 		count = 0;
@@ -450,6 +450,7 @@ gotnewcl:
 
 	// parse some info from the info strings
 	strncpy (newcl->userinfo, userinfo, sizeof(newcl->userinfo)-1);
+	newcl->userinfo[sizeof(newcl->userinfo)-1] = 0;		// (already 0: newcl was cleared)
 	SV_UserinfoChanged (newcl);
 
 	// send the connect packet to the client

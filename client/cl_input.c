@@ -396,9 +396,9 @@ void CL_ClampPitch (void)
 		else if (sum < -180)
 			cl.viewangles[PITCH] += 360 * ceil ((-180 - sum) / 360);
 		if (cl.viewangles[PITCH] + pitch > 89)
-		cl.viewangles[PITCH] = 89 - pitch;
-	if (cl.viewangles[PITCH] + pitch < -89)
-		cl.viewangles[PITCH] = -89 - pitch;
+			cl.viewangles[PITCH] = 89 - pitch;
+		if (cl.viewangles[PITCH] + pitch < -89)
+			cl.viewangles[PITCH] = -89 - pitch;
 		return;
 	}
 

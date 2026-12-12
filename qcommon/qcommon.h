@@ -42,6 +42,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #ifdef _M_IX86
 #define	CPUSTRING	"x86"
+#elif defined _M_X64
+#define	CPUSTRING	"x86-64"
 #elif defined _M_ALPHA
 #define	CPUSTRING	"AXP"
 #endif
@@ -52,6 +54,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #ifdef __i386__
 #define CPUSTRING "i386"
+#elif defined __x86_64__
+#define CPUSTRING "x86-64"
 #elif defined __alpha__
 #define CPUSTRING "axp"
 #else
@@ -638,7 +642,7 @@ void Netchan_Setup (netsrc_t sock, netchan_t *chan, netadr_t adr, int qport);
 qboolean Netchan_NeedReliable (netchan_t *chan);
 void Netchan_Transmit (netchan_t *chan, int length, byte *data);
 void Netchan_OutOfBand (int net_socket, netadr_t adr, int length, byte *data);
-void Netchan_OutOfBandPrint (int net_socket, netadr_t adr, char *format, ...);
+void Netchan_OutOfBandPrint (int net_socket, netadr_t adr, char *format, ...) KP_PRINTF (3, 4);
 qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg);
 
 qboolean Netchan_CanReliable (netchan_t *chan);
@@ -734,6 +738,7 @@ void	FS_ExecAutoexec (void);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
+int		FS_filelength (FILE *f);
 // note: this can't be called from another DLL, due to MS libc issues
 
 int		FS_LoadFile (char *path, void **buffer);
@@ -770,9 +775,9 @@ MISC
 
 void		Com_BeginRedirect (int target, char *buffer, int buffersize, void (*flush));
 void		Com_EndRedirect (void);
-void 		Com_Printf (char *fmt, ...);
-void 		Com_DPrintf (char *fmt, ...);
-void		Com_PrintfEx (int area, int level, int flags, char *fmt, ...);	// a print with its log area and level (kplog.h)
+void 		Com_Printf (char *fmt, ...) KP_PRINTF (1, 2);
+void 		Com_DPrintf (char *fmt, ...) KP_PRINTF (1, 2);
+void		Com_PrintfEx (int area, int level, int flags, char *fmt, ...) KP_PRINTF (4, 5);	// a print with its log area and level (kplog.h)
 void		Com_PrintText (int area, int level, int flags, char *msg);
 int			Com_PrintLevel (const char *msg);		// a plain print's level, guessed from its text
 // what the server half of a map load did (sv_init.c fills it); the client's one map.load event carries it
@@ -804,8 +809,8 @@ void		Perf_Present (double ms);		// the screen's buffer swap is over (cl_scrn.c)
 extern double	perf_pump_us, perf_pump2_us;	// the main loop's pump; the pumps inside a frame (Sys_SendKeyEvents), timed only while the trace or the perf window runs
 extern unsigned	perf_msgs, perf_msgs_raw, perf_msgs_move, perf_msgs_key;	// dispatched by the pumps; WM_INPUT; WM_MOUSEMOVE; key and character messages
 
-void		Com_PrintfArea (int area, char *fmt, ...);		// Com_Printf in an area (level from the text)
-void		Com_DPrintfArea (int area, char *fmt, ...);		// Com_DPrintf in an area
+void		Com_PrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_Printf in an area (level from the text)
+void		Com_DPrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_DPrintf in an area
 
 // a source file that defines KPLOG_AREA (before its first #include) prints in that log area: its plain
 // Com_Printf / Com_DPrintf calls become the ...Area versions. common.c does not define it (it defines the functions).
@@ -813,7 +818,7 @@ void		Com_DPrintfArea (int area, char *fmt, ...);		// Com_DPrintf in an area
 #define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
 #define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
 #endif
-void 		Com_Error (int code, char *fmt, ...);
+void 		Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
 extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
 extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
@@ -879,7 +884,7 @@ void	*Sys_GetGameAPI (void *parms);
 char	*Sys_ConsoleInput (void);
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
-void	Sys_Error (char *error, ...);
+void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.c): log ring (+ minidump) to crash/
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);

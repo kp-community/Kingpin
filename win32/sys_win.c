@@ -31,6 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <conio.h>
 #include <tlhelp32.h>
 #include "../win32/conproc.h"
+#include "../client/cl_sys.h"
 
 #define MINIMUM_WIN_MEMORY	0x0a00000
 #define MAXIMUM_WIN_MEMORY	0x1000000
@@ -159,7 +160,7 @@ int Sys_CheckCDDrive (char drive)
 	elem2[2] = 0;
 	mciOpenm.lpstrDeviceType = "cdaudio";
 	mciOpenm.lpstrElementName = elem2;
-	dwReturn = mciSendCommand( 0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_OPEN_SHAREABLE, (DWORD)(LPVOID)&mciOpenm );
+	dwReturn = mciSendCommand( 0, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_ELEMENT | MCI_OPEN_SHAREABLE, (DWORD_PTR)&mciOpenm );
 	if ( dwReturn )
 	{
 		mciGetErrorString( dwReturn, cd_mci_err, 256 );
@@ -167,7 +168,7 @@ int Sys_CheckCDDrive (char drive)
 	}
 	wDeviceID3 = mciOpenm.wDeviceID;
 	mciStatus.dwItem = MCI_STATUS_LENGTH;
-	dwReturn = mciSendCommand( wDeviceID3, MCI_STATUS, MCI_STATUS_ITEM, (DWORD)(LPVOID)&mciStatus );
+	dwReturn = mciSendCommand( wDeviceID3, MCI_STATUS, MCI_STATUS_ITEM, (DWORD_PTR)&mciStatus );
 	minutes = MCI_MSF_MINUTE( mciStatus.dwReturn );
 	seconds = MCI_MSF_SECOND( mciStatus.dwReturn );
 	frames = MCI_MSF_FRAME( mciStatus.dwReturn );
@@ -509,8 +510,6 @@ Sys_SendKeyEvents
 Send Key_Event calls
 ================
 */
-double Sys_MicroSeconds (void);
-
 void Sys_SendKeyEvents (void)
 {
     MSG        msg;
@@ -624,6 +623,15 @@ void *Sys_GetGameAPI (void *parms)
 	char	cwd[MAX_OSPATH];
 #if defined _M_IX86
 	const char *gamename = "gamex86.dll";
+
+#ifdef NDEBUG
+	const char *debugdir = "release";
+#else
+	const char *debugdir = "debug";
+#endif
+
+#elif defined _M_X64
+	const char *gamename = "gamex86_64.dll";	// as the 64-bit Linux game library is named (gamex86_64.so)
 
 #ifdef NDEBUG
 	const char *debugdir = "release";
@@ -819,6 +827,93 @@ double Sys_MicroSeconds (void)
 	return (double)t.QuadPart * 1000000.0 / (double)freq.QuadPart;
 }
 
+/*
+================
+Sys_PhysicalMemory
+================
+*/
+uint64_t Sys_PhysicalMemory (void)
+{
+	MEMORYSTATUSEX	ms;
+
+	ms.dwLength = sizeof (ms);
+	if (!GlobalMemoryStatusEx (&ms))
+		return 0;
+	return ms.ullTotalPhys;
+}
+
+/*
+================
+Sys_ParentalLock
+
+The original installer's parental lock: on when the registry value ParentalLock is set; its password is the value
+Password. Returns 1 with the password in password (cut to size) when both are there.
+================
+*/
+int Sys_ParentalLock (char *password, int size)
+{
+	HKEY	hKey;
+	DWORD	len;
+	DWORD	type;
+	LONG	status;
+	BYTE	buf[256];
+	int		on = 0;
+
+	len = 0x100;
+	if (RegOpenKeyEx (HKEY_LOCAL_MACHINE, "Software\\Xatrix\\Kingpin\\1.00.000", 0, KEY_QUERY_VALUE, &hKey) == 0)
+	{
+		status = RegQueryValueEx (hKey, "ParentalLock", NULL, &type, buf, &len);
+		len = 0x100;
+		if (status == 0 && buf[0] != 0)
+		{
+			if (RegQueryValueEx (hKey, "Password", NULL, &type, buf, &len) == 0)
+			{
+				buf[sizeof(buf) - 1] = 0;
+				strncpy (password, (char *)buf, size - 1);
+				password[size - 1] = 0;
+				on = 1;
+			}
+		}
+		RegCloseKey (hKey);
+	}
+	return on;
+}
+
+/*
+================
+Sys_DefaultLanguageId
+================
+*/
+int Sys_DefaultLanguageId (void)
+{
+	return GetSystemDefaultLangID ();
+}
+
+/*
+================
+Sys_LaunchHeat
+
+The original install's heat.net launcher (heat\gotoheat.exe), started without waiting for it.
+================
+*/
+void Sys_LaunchHeat (void)
+{
+	WinExec (".\\heat\\gotoheat.exe 5185", 1);
+}
+
+/*
+================
+Sys_OpenURL
+================
+*/
+void Sys_OpenURL (const char *url)
+{
+	char	cmd[1024];
+
+	Com_sprintf (cmd, sizeof(cmd), "explorer.exe %s", url);
+	WinExec (cmd, 1);
+}
+
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
 	int				unusedn;
@@ -1000,7 +1095,9 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		//	_controlfp( ~( _EM_ZERODIVIDE /*| _EM_INVALID*/ ), _MCW_EM );
-		_controlfp( _PC_24, _MCW_PC );
+#if KP_MSVC_X86
+		_controlfp( _PC_24, _MCW_PC );	// x87 precision control: x86 only (the x64 CRT rejects it)
+#endif
 		Qcommon_Frame (time);
 
 		oldtime = newtime;

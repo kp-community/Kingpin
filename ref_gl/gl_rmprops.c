@@ -262,7 +262,7 @@ void RM_PropsFree (rmodel_t *rm)
 enum { PK_LITERAL, PK_MODEL, PK_IMAGE };
 static int Props_LoadText (const char *name, int kind, const char *model, char **text, char *label, int labelsize);
 static void Props_SmoothNormals (rmodel_t *rm);
-static void Props_Report (rmp_report_t report, const char *fmt, ...);
+static void Props_Report (rmp_report_t report, const char *fmt, ...) KP_PRINTF (2, 3);
 
 int RM_PropsResolve (rmodel_t *rm, const char *name, int flags)
 {

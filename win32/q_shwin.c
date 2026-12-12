@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <direct.h>
 #include <io.h>
 #include <conio.h>
+#include "../client/cl_sys.h"
 
 //===============================================================================
 
@@ -68,7 +69,7 @@ void *Hunk_Alloc (int size)
 	if (!buf)
 	{
 		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
-		Sys_Error ("VirtualAlloc commit failed.\n%s", buf);
+		Sys_Error ("VirtualAlloc commit failed.\n%s", (char *)buf);
 	}
 #endif
 	cursize += size;
@@ -137,11 +138,16 @@ void Sys_Mkdir (char *path)
 	_mkdir (path);
 }
 
+int Sys_TruncateFile (FILE *f, long length)
+{
+	return _chsize (_fileno (f), length);
+}
+
 //============================================
 
 char	findbase[MAX_OSPATH];
 char	findpath[MAX_OSPATH];
-int		findhandle;
+intptr_t	findhandle;		// _findfirst returns an intptr_t
 
 static qboolean CompareAttributes( unsigned found, unsigned musthave, unsigned canthave )
 {

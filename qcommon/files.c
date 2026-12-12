@@ -222,9 +222,8 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	filelink_t		*link;
 
 	fs_lastfile_set = 1;
-	strncpy (fs_last_file, filename, 64);
-	if (strlen (filename) > 64)
-		fs_last_file[63] = 0;
+	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
+	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
 	file_from_pak = 0;
 
@@ -417,13 +416,12 @@ pack_t *FS_LoadPackFile (char *packfile)
 	pack_t			*pack;
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
-	unsigned		checksum;
 
 	packhandle = fopen(packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
-	fread (&header, 1, sizeof(header), packhandle);
+	(void)!fread (&header, 1, sizeof(header), packhandle);	// a short read is not detected (as in Quake II)
 	if (LittleLong(header.ident) != IDPAKHEADER)
 		Com_Error (ERR_FATAL, "%s is not a packfile", packfile);
 	header.dirofs = LittleLong (header.dirofs);
@@ -437,13 +435,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
 
 	fseek (packhandle, header.dirofs, SEEK_SET);
-	fread (info, 1, header.dirlen, packhandle);
-
-// crc the directory to check for modifications
-	checksum = Com_BlockChecksum ((void *)info, header.dirlen);
+	(void)!fread (info, 1, header.dirlen, packhandle);
 
 #ifdef NO_ADDONS
-	if (checksum != PAK0_CHECKSUM)
+// crc the directory to check for modifications
+	if (Com_BlockChecksum ((void *)info, header.dirlen) != PAK0_CHECKSUM)
 		return NULL;
 #endif
 // parse the directory
@@ -1014,6 +1010,12 @@ void FS_InitFilesystem (void)
 }
 
 
+/*
+patch_snapshot and patch_create list the files of the main folder and compare two such lists. They use the Windows
+CRT's directory functions, so other platforms have the commands without the work.
+*/
+#ifdef _WIN32
+
 #include <io.h>
 void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
@@ -1070,7 +1072,8 @@ void patch_snapshot_walk (FILE **f, char *dir)
 			}
 			strcpy (namek, strstr (list8[i], "./") + 2);
 			_findfirst (list8[i], &fileinfo);
-			fprintf (*f, "\"%s\" %ld %i %i\n", namek, fileinfo.time_write, fileinfo.size, checksum);
+			// time_write is 64 bits on every build: written as long long, read back by patch_create with %lld
+			fprintf (*f, "\"%s\" %lld %i %i\n", namek, (long long)fileinfo.time_write, (int)fileinfo.size, checksum);
 			free (list8[i]);
 		}
 	}
@@ -1166,11 +1169,11 @@ next:
 	SCR_UpdateScreen ();
 }
 
-/* one line of the snapshot file, as patch_create_f reads it (1036 bytes each) */
+/* one line of the snapshot file, as patch_create_f reads it (1040 bytes each) */
 typedef struct
 {
 	char	name[1024];
-	long	time;
+	long long	time;
 	int		size;
 	int		checksum;
 } patchentry_t;
@@ -1220,7 +1223,7 @@ void patch_create_f (void)
 			}
 			il++;
 		}
-		fscanf (f, "%ld %i %i\n", &entry->time, &entry->size, &entry->checksum);
+		fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum);
 		if (numfiles8 % 100 == 0)
 		{
 			Com_Printf (".");
@@ -1231,7 +1234,7 @@ void patch_create_f (void)
 			timediff = 0;
 			if (entry->size != fileinfo0.size || timediff != 0)
 			{
-				Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+				Com_Printf ("\n%s", entry->name);
 				free (files[numfiles8]);
 				continue;
 			}
@@ -1244,7 +1247,7 @@ void patch_create_f (void)
 				FS_FreeFile (buf8);
 				if (checksum8 != entry->checksum)
 				{
-					Com_Printf ("\n%s", entry->name, timediff, (double)(unsigned int)(entry->size - fileinfo0.size));
+					Com_Printf ("\n%s", entry->name);
 					free (files[numfiles8]);
 					continue;
 				}
@@ -1290,3 +1293,17 @@ void patch_create_f (void)
 	fclose (f);
 	Com_Printf ("\nPatch complete.\n\n");
 }
+
+#else	// !_WIN32
+
+void patch_snapshot_f (void)
+{
+	Com_Printf ("patch_snapshot is only available on Windows\n");
+}
+
+void patch_create_f (void)
+{
+	Com_Printf ("patch_create is only available on Windows\n");
+}
+
+#endif	// _WIN32

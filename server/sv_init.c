@@ -113,7 +113,7 @@ static void SV_DownloadIndex (const char *name)
 		Com_Printf ("WARNING: no room to offer %s for download\n", name);
 		return;
 	}
-	strncpy (sv.dlnames[sv.num_dlnames], name, MAX_QPATH - 1);
+	strcpy (sv.dlnames[sv.num_dlnames], name);
 	sv.num_dlnames++;
 }
 
@@ -591,7 +591,7 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 
 	// skip the end-of-unit flag if necessary
 	if (level[0] == '*')
-		strcpy (level, level+1);
+		memmove (level, level + 1, strlen (level + 1) + 1);	// the strings overlap
 
 	l = strlen(level);
 	if (l > 4 && !strcmp (level+l-4, ".cin") )
