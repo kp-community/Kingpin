@@ -1967,10 +1967,26 @@ void CL_AddPacketEntities (frame_t *frame)
 			view_lighting = s1->model_lighting;
 
 			pm_type = cl.frame.playerstate.pmove.pm_type;
-			if ((pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE) && !cl.attractloop)
+			if (pm_type == PM_HOVERCAR || pm_type == PM_HOVERCAR_GROUND || pm_type == PM_BIKE)
 			{
-				// the vehicle wobbles the player model
-				ent.angles[0] = cl.viewangles[0];
+				// the vehicle wobbles the player model. The view angles and the bike's lean come from the
+				// player's own input; in a demo they come from the recorded view angles and movement
+				float		*va = cl.attractloop ? cl.frame.playerstate.viewangles : cl.viewangles;
+				int			lean_left = in_moveleft_down, lean_right = in_moveright_down;
+
+				if (cl.attractloop)
+				{
+					vec3_t	side;
+					float	sv;
+
+					AngleVectors (va, NULL, side, NULL);
+					sv = 0.125f * (cl.frame.playerstate.pmove.velocity[0] * side[0]
+						+ cl.frame.playerstate.pmove.velocity[1] * side[1]
+						+ cl.frame.playerstate.pmove.velocity[2] * side[2]);
+					lean_left = sv < -50;
+					lean_right = sv > 50;
+				}
+				ent.angles[0] = va[0];
 				if (pm_type == PM_HOVERCAR_GROUND)
 					amp = 3.5;
 				else if (pm_type == PM_BIKE)
@@ -1990,14 +2006,14 @@ void CL_AddPacketEntities (frame_t *frame)
 				{
 					if (cl.frame.playerstate.pmove.pm_type == PM_BIKE)
 					{
-						if (!in_moveleft_down && !in_moveright_down)
+						if (!lean_left && !lean_right)
 						{
 							wobble_target[2] = 0;
 							wobble_kick_time = 0;
 						}
-						else if (in_moveleft_down)
+						else if (lean_left)
 						{
-							if (!in_moveright_down)
+							if (!lean_right)
 							{
 								wobble_kick_time = 0;
 								wobble_target[2] = amp;
@@ -2019,7 +2035,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						// the turning rate: the turn since the last frame by the frame's time. A frame in which no
 						// millisecond went by (over 1000 frames a second) has no rate; its turn is left for the next
 						// one (wobble_old_viewangles below)
-						diff = AngleDiff (cl.viewangles[1], wobble_old_viewangles[1]);
+						diff = AngleDiff (va[1], wobble_old_viewangles[1]);
 						if (cls.frametime > 0 && fabs (diff) > cls.frametime * 35.0)
 						{
 							if (diff > 0)
@@ -2125,7 +2141,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					wobble_target[i] = nv - cl.kp_vehicle_vec[i];
 				}
 				if (cls.frametime > 0)
-					VectorCopy (cl.viewangles, wobble_old_viewangles);
+					VectorCopy (va, wobble_old_viewangles);
 				VectorCopy (ent.angles, view_weapon_angles);
 			}
 
@@ -2588,6 +2604,8 @@ void CL_CalcViewValues (void)
 	{	// just use interpolated values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = LerpAngle (ops->viewangles[i], ps->viewangles[i], lerp);
+		if (cl.attractloop)		// the view flame aims along the recorded player's view
+			VectorCopy (cl.refdef.viewangles, cl.predicted_angles);
 	}
 
 	for (i=0 ; i<3 ; i++)
@@ -2596,7 +2614,7 @@ void CL_CalcViewValues (void)
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 	// Kingpin: first person flamethrower effects for the local player
-	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD && !cl.attractloop)
+	if (view_flame_active && cl_player_entity_ptr && ps->pmove.pm_type < PM_DEAD)
 		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
 
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
