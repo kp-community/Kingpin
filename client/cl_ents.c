@@ -60,6 +60,7 @@ int	vidref_val;
 entity_t	*cl_player_entity_ptr;
 flamejunc_t	*flame_heads[MAX_EDICTS];
 flamejunc_t	*flame_juncs2[MAX_EDICTS];
+static int	flame_call_time[MAX_EDICTS];	// cl.time of the last CL_FlameThrowerEffects2 call per entity number
 char	cl_decals[4096];	/* unused */
 byte	view_flame_was_broken_flag;
 int	view_flame_last_time;
@@ -91,6 +92,8 @@ static void CL_FlameFree (int num)
 	CL_FlameChainFree (&flame_juncs2[num]);
 }
 
+#define FLAME_STALE_MSEC	500		// a weapon flame chain not advanced for this long is released
+
 /* Releases every flame chain (a new level, a disconnect). */
 void CL_FlamesClear (void)
 {
@@ -98,6 +101,7 @@ void CL_FlamesClear (void)
 
 	for (i = 0 ; i < MAX_EDICTS ; i++)
 		CL_FlameFree (i);
+	memset (flame_call_time, 0, sizeof(flame_call_time));
 }
 
 /*
@@ -1121,6 +1125,13 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	int			i, first_person;
 
 	head = &flame_juncs2[s1->number];
+
+	// a chain not advanced for more than half a second is a stale one (its entity was out of the frame); the call time
+	// goes to last_time, so the flame advances by the time since this entity's last call
+	if ((unsigned)(cl.time - flame_call_time[s1->number]) > FLAME_STALE_MSEC && *head)
+		CL_FlameChainFree (head);
+	s1->last_time = flame_call_time[s1->number];
+	flame_call_time[s1->number] = cl.time;
 
 	// the view is the player's own eyes, not the chase camera
 	first_person = viewmodel && !(cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM);
