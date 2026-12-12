@@ -18,7 +18,7 @@ set(KP_MESA_DIR "" CACHE PATH "Mesa 26.2.4 llvmpipe for this target (opengl32.dl
 
 add_executable(kpreplay
 	replay/main.c replay/imports.c replay/readback.c replay/recording.c replay/refrec.c
-	replay/replay.c replay/sha256.c replay/sys_win.c)
+	replay/replay.c ../qcommon/sha256.c replay/sys_win.c)
 target_link_libraries(kpreplay PRIVATE kernel32 user32)
 set_target_properties(kpreplay PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 

@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  */
 #include <stdlib.h>
 #include "kpreplay.h"
-#include "sha256.h"
+#include "../../qcommon/sha256.h"
 
 #define MAX_SETS		256
 #define MAX_CVARS		2048

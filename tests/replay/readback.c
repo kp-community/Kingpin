@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  */
 #include <stdlib.h>
 #include "kpreplay.h"
-#include "sha256.h"
+#include "../../qcommon/sha256.h"
 
 #define TILE			32
 #define FNV_OFFSET		2166136261u
