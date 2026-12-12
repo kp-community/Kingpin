@@ -826,7 +826,7 @@ void POST_Begin (void)
 	post.vx = r_newrefdef.x;
 	post.vwid = r_newrefdef.width;
 	post.vhei = r_newrefdef.height;
-	post.vy = vid.height - r_newrefdef.y - r_newrefdef.height;
+	post.vy = (int)vid.height - r_newrefdef.y - r_newrefdef.height;
 	if (post.vx < 0 || post.vy < 0 || post.vx + post.vwid > post.w || post.vy + post.vhei > post.h)
 	{
 		post.bloom = 0;
