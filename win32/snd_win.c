@@ -23,10 +23,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../client/client.h"
 #include "../client/snd_loc.h"
 #include "winquake.h"
+#include <dsound.h>
 
 #define iDirectSoundCreate(a,b,c)	pDirectSoundCreate(a,b,c)
 
-HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS, IUnknown FAR *pUnkOuter);
+static HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS, IUnknown FAR *pUnkOuter);
 
 // 64K is > 1 second at 16-bit, 22050 Hz
 #define	WAV_BUFFERS				64
@@ -36,8 +37,8 @@ HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS
 
 typedef enum {SIS_SUCCESS, SIS_FAILURE, SIS_NOTAVAIL} sndinitstat;
 
-cvar_t	*s_wavonly;
-cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (the original game) = silent while the window is not active
+static cvar_t	*s_wavonly;
+static cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (the original game) = silent while the window is not active
 
 static qboolean	dsound_init;
 static qboolean	wav_init;
@@ -55,24 +56,22 @@ static int	snd_sent, snd_completed;
  */ 
 
 
-HANDLE		hData;
-HPSTR		lpData, lpData2;
+static HANDLE		hData;
+static HPSTR		lpData;
 
-HGLOBAL		hWaveHdr;
-LPWAVEHDR	lpWaveHdr;
+static HGLOBAL		hWaveHdr;
+static LPWAVEHDR	lpWaveHdr;
 
-HWAVEOUT    hWaveOut; 
+static HWAVEOUT	hWaveOut;
 
-WAVEOUTCAPS	wavecaps;
+static DWORD	gSndBufSize;
 
-DWORD	gSndBufSize;
+static MMTIME		mmstarttime;
 
-MMTIME		mmstarttime;
+static LPDIRECTSOUND pDS;
+static LPDIRECTSOUNDBUFFER pDSBuf, pDSPBuf;
 
-LPDIRECTSOUND pDS;
-LPDIRECTSOUNDBUFFER pDSBuf, pDSPBuf;
-
-HINSTANCE hInstDS;
+static HINSTANCE hInstDS;
 
 sndinitstat SNDDMA_InitDirect (void);
 qboolean SNDDMA_InitWav (void);
