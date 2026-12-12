@@ -5734,11 +5734,10 @@ static void OVL_LightLeafs (dlight_t *dlight, int lightBit, mnode_t *node)
 // first BSP surface along their segment, and a hostless surface is not a BSP surface)
 static int OVL_LightsReach (void)
 {
-	int			lightNum, numLights, anyWalked = 0;
+	int			lightNum, anyWalked = 0;
 	dlight_t	*dlight;
 
-	numLights = r_newrefdef.num_dlights < 32 ? r_newrefdef.num_dlights : 32;
-	for (lightNum = 0, dlight = r_newrefdef.dlights; lightNum < numLights; lightNum++, dlight++)
+	for (lightNum = 0, dlight = r_newrefdef.dlights; lightNum < r_newrefdef.num_dlights; lightNum++, dlight++)
 	{
 		if (*(int *)&dlight->kp_ext[0])
 			continue;		// a one-surface light
@@ -5756,7 +5755,7 @@ Dynamic lights of an overlay surface (the bits GL_RenderLightmappedPoly, WL_Ligh
 */
 static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int leavesReached)
 {
-	int		lightNum, leaf, numLights, lightBits = 0;
+	int		lightNum, leaf, lightBits = 0;
 
 	if (info->host >= 0)
 	{
@@ -5781,8 +5780,7 @@ static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int lea
 	}
 
 	// lights farther from the surface's plane than their radius do not reach it
-	numLights = r_newrefdef.num_dlights < 32 ? r_newrefdef.num_dlights : 32;
-	for (lightNum = 0; lightNum < numLights; lightNum++)
+	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++)
 	{
 		const dlight_t	*dlight = &r_newrefdef.dlights[lightNum];
 

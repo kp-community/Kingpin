@@ -599,7 +599,7 @@ static qboolean WL_Lights (msurface_t *surf, byte idx[4])
 		return true;
 	if (RW_NoDlights (surf->texinfo))
 		return true;		// R_AddDynamicLights skips these
-	for (i = 0; i < r_newrefdef.num_dlights && i < 32; i++)
+	for (i = 0; i < r_newrefdef.num_dlights; i++)
 	{
 		if (!(surf->dlightbits & (1u << i)))
 			continue;
@@ -647,7 +647,7 @@ static void WL_LightsAny (msurface_t *surf, byte idx[4])
 	idx[0] = idx[1] = idx[2] = idx[3] = 255;
 	if (surf->dlightframe != r_framecount || !r_newrefdef.num_dlights || RW_NoDlights (surf->texinfo))
 		return;
-	for (i = 0; i < r_newrefdef.num_dlights && i < 32 && n < WL_MAXLIGHTS; i++)
+	for (i = 0; i < r_newrefdef.num_dlights && n < WL_MAXLIGHTS; i++)
 		if (surf->dlightbits & (1u << i))
 			idx[n++] = (byte)i;
 }
@@ -1029,7 +1029,7 @@ static void RW_Draw (rw_set_t *S)
 // the style table and the light arrays hold for the whole frame: uploaded by the first flush of a frame only
 static void WL_FrameUniforms (void)
 {
-	int			i, n;
+	int			i;
 	float		dl[32 * 4], dc[32 * 4];
 	const lightstyle_t	*ls = r_newrefdef.lightstyles;
 
@@ -1045,8 +1045,7 @@ static void WL_FrameUniforms (void)
 	wl_ls[254 * 3 + 0] = wl_ls[254 * 3 + 1] = wl_ls[254 * 3 + 2] = 1.0f;		// fullbright surface without lightmap data
 	memset (dl, 0, sizeof (dl));
 	memset (dc, 0, sizeof (dc));
-	n = r_newrefdef.num_dlights > 32 ? 32 : r_newrefdef.num_dlights;
-	for (i = 0; i < n; i++)
+	for (i = 0; i < r_newrefdef.num_dlights; i++)
 	{
 		const dlight_t	*l = &r_newrefdef.dlights[i];
 
@@ -1073,13 +1072,12 @@ static void WL_FrameUniformsProps (void)
 		return;
 	wlp_uniform_frame = r_framecount;
 	{
-		int			i, n;
+		int			i;
 		float		dl[32 * 4], dc[32 * 4];
 
 		memset (dl, 0, sizeof (dl));
 		memset (dc, 0, sizeof (dc));
-		n = r_newrefdef.num_dlights > 32 ? 32 : r_newrefdef.num_dlights;
-		for (i = 0; i < n; i++)
+		for (i = 0; i < r_newrefdef.num_dlights; i++)
 		{
 			const dlight_t	*l = &r_newrefdef.dlights[i];
 

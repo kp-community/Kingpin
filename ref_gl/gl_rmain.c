@@ -1055,6 +1055,8 @@ void R_RenderView (refdef_t *refdef)
 		memcpy (&r_newrefdef, refdef, copy_size);
 		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
 	}
+	if (r_newrefdef.num_dlights > MAX_DLIGHTS)
+		r_newrefdef.num_dlights = MAX_DLIGHTS;
 
 	if (!r_worldmodel && !( r_newrefdef.rdflags & ( RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA ) ) )
 		ri.Sys_Error (ERR_DROP, "R_RenderView: NULL worldmodel");
