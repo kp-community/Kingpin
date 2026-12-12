@@ -11,8 +11,8 @@
 #
 # See the GNU General Public License for more details.
 
-from gen.scene import Entity, Scene
-from scenes.common import EYE, RF_DEPTHHACK, RF_MINLIGHT, RF_WEAPONMODEL, caption, room, scene
+from gen.scene import Scene
+from scenes.common import EYE, caption, room, scene, view_weapon
 
 
 @scene("picture", [2])
@@ -20,11 +20,6 @@ def ent_weapon_depthhack_gunfov(s: Scene) -> None:
     """a view weapon (weapon model, depth hack, minimum light) drawn with its own vertical fov (gun_fov_y 40 against
     73.7)"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])
-    gun: Entity = {
-        "model": two,
-        "origin": (EYE["org"][0] + 30, 120, 40),
-        "angles": (0, 200, 0),
-        "flags": RF_WEAPONMODEL | RF_DEPTHHACK | RF_MINLIGHT,
-    }
+    gun = view_weapon(two)
     s.frame(EYE, [gun], twod=caption("view weapon, gun_fov_y = fov_y"))
     s.frame(EYE, [gun], gun_fov_y=40.0, twod=caption("view weapon drawn with gun_fov_y 40"))
