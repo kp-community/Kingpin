@@ -526,8 +526,8 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	CL_ParseDelta (old, state, newnum, bits);
 	CL_LiftGrenadeFromSolid (old, state);
 
-	// a delta from the previous frame's state keeps lerping when frames were dropped
-	if (old != &ent->baseline && state != &ent->baseline)
+	// not delta'd from the baseline: lerp from the current state, even across dropped frames
+	if (old != &ent->baseline)
 		ent->serverframe = cl.frame.serverframe - 1;
 
 	// some data changes will force no lerping
