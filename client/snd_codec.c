@@ -28,15 +28,20 @@ Memory decoding only (no stdio, no push-data API): the engine hands over the buf
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include "../qcommon/q_platform.h"
 #include "snd_codec.h"
 
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
 #define STB_VORBIS_MAX_CHANNELS	8		// so a 3..8 channel file opens and is refused by name, not by a decoder error
 // stb_vorbis is third-party code: silence its warnings here only
+#ifdef _MSC_VER
 #pragma warning (push, 0)
+#endif
 #include "stb_vorbis.c"
+#ifdef _MSC_VER
 #pragma warning (pop)
+#endif
 
 static char	snd_reason[256];
 
@@ -634,7 +639,7 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 				acc[c] += x[c] * k;
 		}
 		for (c = 0; c < ch; c++)
-			out[j * ch + c] = acc[c];
+			out[(size_t)j * ch + c] = acc[c];
 	}
 	return n;
 }
@@ -642,9 +647,14 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 int SND_Resample (const float *in, int frames, int channels, int inrate, int outrate, float **out)
 {
 	snd_resampler_t	r;
-	int				n, got;
+	double			len;
+	int				n;
 
-	n = (int)((double)frames * outrate / inrate);
+	*out = NULL;
+	len = (double)frames * outrate / inrate;
+	if (len > SND_MAX_FRAMES)
+		return 0;
+	n = (int)len;
 	if (n < 1)
 		n = 1;
 	*out = (float *)calloc ((size_t)n * channels, sizeof(float));
@@ -653,8 +663,7 @@ int SND_Resample (const float *in, int frames, int channels, int inrate, int out
 	SND_RsInit (&r, channels, inrate, outrate);
 	SND_RsPush (&r, in, frames);
 	SND_RsFlush (&r);
-	got = SND_RsPull (&r, *out, n);
-	(void)got;			// a short tail (got < n) stays silent
+	SND_RsPull (&r, *out, n);			// a short tail stays silent
 	SND_RsFree (&r);
 	return n;
 }

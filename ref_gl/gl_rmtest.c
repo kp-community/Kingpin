@@ -879,7 +879,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 		return;
 	}
 	text = (char *)R_Malloc (flen + 1, "Test_f");
-	fread (text, 1, flen, f);
+	(void)!fread (text, 1, flen, f);		// a short read leaves the rest as it was (the ! keeps glibc's unused-result check quiet)
 	fclose (f);
 	text[flen] = 0;
 	Com_sprintf (path, sizeof(path), "%s_index.txt", prefix);
@@ -1175,7 +1175,7 @@ static void Test_f (void)
 		return;
 	}
 	text = (char *)R_Malloc (flen + 1, "Test_f");
-	fread (text, 1, flen, f);
+	(void)!fread (text, 1, flen, f);		// a short read leaves the rest as it was (the ! keeps glibc's unused-result check quiet)
 	fclose (f);
 	text[flen] = 0;
 	Com_sprintf (path, sizeof(path), "%s", ri.Cmd_Argc () > 2 ? ri.Cmd_Argv (2) : "kpmodeltest.txt");
@@ -1323,8 +1323,16 @@ static void Test_f (void)
 
 							memset (nm, 0, sizeof(nm));
 							memset (cn, 0, sizeof(cn));
+							// the zeroed buffers keep the terminator (GCC does not see it)
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-truncation"
+#endif
 							strncpy (nm, name, sizeof(nm) - 1);
 							strncpy (cn, cfgs[k].name, sizeof(cn) - 1);
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic pop
+#endif
 							fwrite ("RREC", 1, 4, rec);
 							fwrite (nm, 1, sizeof(nm), rec);
 							fwrite (cn, 1, sizeof(cn), rec);

@@ -23,7 +23,7 @@ struct cgltf_data;
 struct cgltf_node;
 
 void		*Gltf_Alloc (rm_arena_t *a, size_t size);						// from the model's arena (hunk or malloc'd), zeroed; counts arena->total
-rmodel_t	*Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...);	// fills err (digest "GLTF REJECTED: ...", drop "name: ..."); returns NULL
+rmodel_t	*Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...) KP_PRINTF (3, 4);	// fills err (digest "GLTF REJECTED: ...", drop "name: ..."); returns NULL
 int			Gltf_NormalIndex (const float *n);								// the nearest of the 162 table normals
 int			Gltf_FitShadowZ (rmodel_t *rm, const rmodel_t *orig, int nv, int sizing);	// shadow_z of the first nv vertices from the original (needs fpos)
 int			Gltf_NameSubobject (const char *name, int *obj);				// "x.sub<N>" (Blender's ".001" may follow): 1 and *obj, else 0

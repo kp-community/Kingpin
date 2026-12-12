@@ -34,9 +34,18 @@ Only the PNG and JPEG decoders are compiled, and only memory decoding (the buffe
 #define STBI_MAX_DIMENSIONS 8192
 
 // stb_image is third-party code: silence its warnings here only
+#if defined _MSC_VER
 #pragma warning (push, 0)
+#elif defined __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "stb_image.h"
+#if defined _MSC_VER
 #pragma warning (pop)
+#elif defined __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
 /*
 RGBA8, top row first, malloc'ed (free with free, as GL_FindImage frees LoadTGA's buffer); NULL on failure.

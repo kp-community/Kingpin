@@ -19,12 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <ctype.h>
-#ifdef _WIN32
-#include <io.h>
-#endif
 #include "client.h"
 #include "../client/qmenu.h"
 #include "cl_srvlist.h"
+#include "cl_sys.h"
 
 /*
 Menu scale (menusize, 0 = automatic): the menus are laid out and drawn in a virtual screen of
@@ -110,8 +108,8 @@ void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, de
 
 /* prototypes for functions defined after their first use */
 static void PlayerSetupFunc( void *unused );
-void GotoHeatFunc( void );
-void WestsideFunc( void );
+void GotoHeatFunc( void *unused );
+void WestsideFunc( void *unused );
 void JoinNetworkServerFunc( void *unused );
 void StartNetworkServerFunc( void *unused );
 void Multiplayer_MenuDraw (void);
@@ -386,9 +384,6 @@ main_item_t	main_menu_items[] = {
 };
 static int main_menu_snd_time = 0;
 static int main_menu_anim_time = 0;
-static int main_menu_hover_time = 0;	/* unused */
-static int main_menu_fade_time = 0;	/* unused */
-static int main_menu_last_item = 0;	/* unused */
 extern char *main_menu_amb_sound;	/* "misc/menuamb.wav" */
 
 void M_Main_Draw (void)
@@ -433,7 +428,7 @@ void M_Main_Draw (void)
 		{
 			strcpy (buf, "/pics/");
 			strcat (buf, main_menu_items[i].name);
-			strcat (buf, suffix[main_menu_items[i].frame]);
+			strcat (buf, suffix[(int)main_menu_items[i].frame]);
 			strcat (buf, ".tga");
 			re.DrawGetPicSize (&w, &h, buf);
 			re.DrawStretchPicAlpha ((int)(main_menu_items[i].x * sx), (int)(main_menu_items[i].y * sy), (int)(w * sx), (int)(h * sy), buf, 1);
@@ -447,7 +442,7 @@ void M_Main_Draw (void)
 
 	strcpy (buf, "/pics/");
 	strcat (buf, main_menu_items[m_main_cursor].name);
-	strcat (buf, suffix[main_menu_items[m_main_cursor].frame]);
+	strcat (buf, suffix[(int)main_menu_items[m_main_cursor].frame]);
 	strcat (buf, ".tga");
 	re.DrawGetPicSize (&w, &h, buf);
 	re.DrawStretchPicAlpha ((int)(main_menu_items[m_main_cursor].x * sx) + jitter*2, (int)(main_menu_items[m_main_cursor].y * sy) + jitter*2, (int)(w * sx), (int)(h * sy), buf, 1);
@@ -525,20 +520,6 @@ static menuaction_s		s_join_network_server_action;
 static menuaction_s		s_start_network_server_action;
 static menuaction_s		s_player_setup_action;
 
-
-
-
-__declspec(dllimport) unsigned int __stdcall WinExec( const char *cmd, unsigned int show );
-
-
-
-
-
-__declspec(dllimport) unsigned int __stdcall WinExec( const char *cmd, unsigned int show );
-
-
-__declspec(dllimport) unsigned short __stdcall GetSystemDefaultLangID( void );
-
 static menuaction_s		s_net_heat_action_btn;
 static menuaction_s		s_get_skins_action;
 
@@ -549,7 +530,7 @@ void Multiplayer_MenuInit( void )
 	int		sublang;
 	int		y;
 
-	sublang = (unsigned short)GetSystemDefaultLangID() >> 10;
+	sublang = (unsigned short)Sys_DefaultLanguageId() >> 10;
 	s_multiplayer_menu.x = M_VW() * 0.50 - 64;
 	s_multiplayer_menu.nitems = 0;
 	s_multiplayer_menu.xoffset = 0;
@@ -613,15 +594,15 @@ static void PlayerSetupFunc( void *unused )
 	M_Menu_PlayerConfig_f();
 }
 
-void GotoHeatFunc( void )
+void GotoHeatFunc( void *unused )
 {
-	WinExec( ".\\heat\\gotoheat.exe 5185", 1 );
+	Sys_LaunchHeat();
 	CL_Quit_f();
 }
 
-void WestsideFunc( void )
+void WestsideFunc( void *unused )
 {
-	WinExec( "explorer.exe http://www.planetkingpin.com/westside", 1 );
+	Sys_OpenURL( "http://www.planetkingpin.com/westside" );
 	CL_Quit_f();
 }
 
@@ -1434,7 +1415,6 @@ END GAME MENU
 */
 static int credits_start_time;
 static const char **credits;
-static char *creditsIndex[256];
 static char *creditsBuffer;
 static const char *idcredits[] =
 {
@@ -1971,13 +1951,11 @@ static int		m_game_cursor;
 
 static menuframework_s	s_game_menu;
 static menuaction_s		s_novice_game_action;
-static int m_saved_last;	/* unused */
 static menuaction_s		s_easy_game_action;
 static menuaction_s		s_medium_game_action;
 static menuaction_s		s_hard_game_action;
 static menuaction_s		s_real_game_action;
 static menuaction_s		s_load_game_action;
-static int m_mode_old;	/* unused */
 static menuaction_s		s_save_game_action;
 static menuaction_s		s_credits_action;
 static menuseparator_s	s_blankline;
@@ -2001,9 +1979,6 @@ void M_Menu_Credits_f( void )
 
 void Game_MenuInit( void )
 {
-	/* The five skill level names, NULL terminated. Unused: the code below uses the same literals directly. */
-	static const char *skill_names[] = {"novice", "easy", "medium", "hard", "real", 0};
-
 	s_game_menu.x = M_VW() * 0.50;
 	s_game_menu.nitems = 0;
 	s_game_menu.xoffset = -50;
@@ -2305,8 +2280,6 @@ static menuseparator_s	s_savegame_title;
 void SaveGame_MenuInit( void )
 {
 	int i;
-	int y;
-	menuaction_s *a;
 
 	s_savegame_menu.x = M_VW() / 2 - 120;
 	s_savegame_menu.y = M_VH() / 2 - 58;
@@ -2404,7 +2377,6 @@ static srvl_layout_t	js_layout;		// the row layout: width and columns that fit b
 static int			js_nrows;		// rows that fit on this screen
 static int			js_first;		// the server shown in the first row
 static int			js_inited;
-static qboolean		js_scrolling;
 
 static int JS_Compare (const void *pa, const void *pb)
 {
@@ -2819,13 +2791,13 @@ void StartServer_LoadMapList( void )
 	if ( ( fp = fopen( mapsname, "rb" ) ) == 0 )
 	{
 		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
-			Com_Error( ERR_DROP, va( "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] ) );
+			Com_Error( ERR_DROP, "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] );
 	}
 	else
 	{
-		length = filelength( fileno( fp  ) );
+		length = FS_filelength( fp );
 		buffer = malloc( length );
-		fread( buffer, length, 1, fp );
+		(void)!fread( buffer, length, 1, fp );
 	}
 
 	s = buffer;
@@ -2847,7 +2819,7 @@ void StartServer_LoadMapList( void )
 	}
 
 	if ( nummaps == 0 )
-		Com_Error( ERR_DROP, va( "no maps in %s.lst\n", listnames[s_rules_box.curvalue] ) );
+		Com_Error( ERR_DROP, "no maps in %s.lst\n", listnames[s_rules_box.curvalue] );
 
 	mapnames = malloc( sizeof( char * ) * ( nummaps + 1 ) );
 	memset( mapnames, 0, sizeof( char * ) * ( nummaps + 1 ) );
@@ -2891,8 +2863,8 @@ void RulesChangeFunc ( void *self )
 		s_maxclients_field.generic.statusbar = NULL;
 		s_startserver_dmoptions_action.generic.statusbar = NULL;
 	StartServer_LoadMapList();
-	s_startmap_list.curvalue = NULL;
-	s_startmap_list.itemnames = mapnames;
+	s_startmap_list.curvalue = 0;
+	s_startmap_list.itemnames = ( const char ** ) mapnames;
 }
 
 /* Quake II 3.19 code, kept as it is. */
@@ -2956,7 +2928,7 @@ void StartServer_MenuInit( void )
 	s_startmap_list.generic.x	= 0;
 	s_startmap_list.generic.y	= 0;
 	s_startmap_list.generic.name	= "initial map";
-	s_startmap_list.itemnames = mapnames;
+	s_startmap_list.itemnames = ( const char ** ) mapnames;
 
 	s_rules_box.generic.type = MTYPE_SPINCONTROL;
 	s_rules_box.generic.x	= 0;
@@ -3446,12 +3418,7 @@ PLAYER CONFIG MENU
 static menuframework_s	s_player_config_menu;
 static menufield_s		s_player_name_field;
 static menulist_s		s_player_model_box;
-static menulist_s		s_player_rate_box;
-static menulist_s		s_player_handedness_box;	// unreferenced, as in Quake II 3.19
-static menuseparator_s	s_player_hand_title;	/* unused */
-static int menu_cursor_prev;	/* unused */
 static menuseparator_s	s_player_model_title;
-static menuseparator_s	s_player_rate_title;
 
 // Kingpin: head / body / legs skin pickers, four extras pickers and the download-skins picker
 static menulist_s		s_player_head_skin_list;
@@ -3498,8 +3465,7 @@ static int s_numplayermodels;
 // stores it back) and PlayerConfig_ClearSkinSelection (called from CL_InitLocal) clears it
 static int s_skin_selected_table[0x180];
 
-static int rate_tbl[] = { 2500, 3200, 4000, 5000, 10000, 25000, 0 };
-/* seven names and a NULL (rate_tbl above is the rate of the first six), as the original game */
+/* seven names and a NULL, as the original game (the first six are the rates 2500, 3200, 4000, 5000, 10000, 25000) */
 static const char *rate_names[] = { "28.8 Modem", "33.6 Modem", "56 Modem", "64k ISDN",
 	"128k ISDN/Cable", "T1/LAN", "User defined", 0 };
 static int s_head_skin = -1;
@@ -3519,7 +3485,6 @@ int PlayerConfig_ScanAndSelect( void )
 {
 	extern cvar_t *skin;
 	extern cvar_t *extras;
-	char *p;
 	int k;
 
 	PlayerConfig_ScanDirectories();
@@ -3548,7 +3513,7 @@ int PlayerConfig_ScanAndSelect( void )
 
 	qsort( s_pmi, s_numplayermodels, sizeof( s_pmi[0] ), pmicmpfnc );
 
-	memset( s_pmnames, 0, 0x200 );
+	memset( s_pmnames, 0, sizeof( s_pmnames ) );
 	for ( s_rate_i = 0; s_rate_i < s_numplayermodels; s_rate_i++ )
 	{
 		s_pmnames[s_rate_i] = s_pmi[s_rate_i].displayname;
@@ -3626,7 +3591,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 	char *path = NULL;
 	char *body_dir, *head_dir, *legs_dir;
 	char *a, *b, *c, *src;
-	int i, k, j, m, nskins, pos;	// k is also the skinfolder loop counter and the extras group
+	int i, k = 0, j, m, nskins, pos;	// k is also the skinfolder loop counter and the extras group (0 before the first)
 	char ch;
 	char *name;
 	FILE *f;
@@ -3674,7 +3639,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		body_dir = head_dir = legs_dir = skinfolder[0];
 		if ( f )
 		{
-			fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] );
+			(void)!fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] );
 			fclose( f );
 			if ( skinfolder[0][0] )
 			{
@@ -3713,11 +3678,11 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		{
 			while ( !feof( fp ) )
 			{
-				fscanf( fp, "%c", &ch );
+				(void)!fscanf( fp, "%c", &ch );
 				if ( ch >= '1' && ch <= '9' )
 				{
 					k = ch - '1';
-					fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) );
+					(void)!fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) );
 					strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], k, 0 ), "none" );
 				}
 				else if ( ch == '+' )
@@ -3725,7 +3690,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 					for ( n = 0; n < 8; n++ )
 						if ( !*PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) )
 							break;
-					fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
+					(void)!fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
 				}
 			}
 			fclose( fp );
@@ -4028,7 +3993,7 @@ qboolean PlayerConfig_MenuInit( void )
 	s_player_model_box.generic.callback = ModelCallback;
 	s_player_model_box.generic.cursor_offset = -8;
 	s_player_model_box.curvalue = s_player_model_sel;
-	s_player_model_box.itemnames = s_pmnames;
+	s_player_model_box.itemnames = ( const char ** ) s_pmnames;
 
 	s_player_head_title.generic.type = MTYPE_SEPARATOR;
 	s_player_head_title.generic.name = "head skin";
@@ -4167,7 +4132,7 @@ void PlayerConfig_FillExtrasLists( void )
 				break;
 			s_accessory_items[g * 8 + n] = PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n );
 		}
-		s_extra_box_control[g].itemnames = &s_accessory_items[g * 8];
+		s_extra_box_control[g].itemnames = ( const char ** ) &s_accessory_items[g * 8];
 		if ( !*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), 0, s_extra_box_control[g].curvalue + g * 8 ) )
 			s_extra_box_control[g].curvalue = 0;
 		s_player_extras_titles[g].generic.name = PMI_EXTRATITLE( (&s_pmi[s_player_model_box.curvalue]), g );
@@ -4420,10 +4385,9 @@ void CL_DrawInventoryPlayerModel( void )
 	refdef_t	refdef;
 	entity_t	ents[3];
 	char		buf[64];
-	float		sx, sy;
+	float		sy;
 	int			i;
 
-	sx = viddef.width * 0.0015625f;
 	sy = viddef.height * 0.0020833334f;
 
 	if ( !Com_ServerState() || deathmatch->value != 0 )

@@ -64,18 +64,9 @@ void   (APIENTRY *qglGetVertexAttribiv) (GLuint, GLenum, GLint *);
 /* optional entry points: only their presence is recorded for now, no client calls them yet */
 static void *opt_bind_vertex_array, *opt_draw_elements_base_vertex, *opt_vertex_attrib_divisor, *opt_draw_elements_instanced;
 
-/* wglGetProcAddress returns small integers (1, 2, 3, -1) instead of NULL on some drivers */
-static void *GLC_Proc (const char *name)
-{
-	size_t p;
-
-	if (!qwglGetProcAddress)
-		return NULL;
-	p = (size_t) qwglGetProcAddress (name);
-	if (p <= 3 || p == (size_t) -1)
-		return NULL;
-	return (void *) p;
-}
+/* glGetStringi (GL 3.0): the extension list one name at a time, loaded by GLC_Init when the version has it */
+static const GLubyte * (APIENTRY *qglGetStringi) (GLenum, GLuint);
+#define GLC_NUM_EXTENSIONS	0x821D
 
 static int GLC_HaveExt (const char *name)
 {
@@ -91,6 +82,35 @@ static int GLC_HaveExt (const char *name)
 		s += n;
 	}
 	return 0;
+}
+
+/* GLC_Extension (gl_core.h): the extension string first, then on GL 3.0 and later the list that glGetStringi gives (a driver may
+   cut the string short for an old game; the list is complete) */
+qboolean GLC_Extension (const char *name)
+{
+	GLint	n = 0, i;
+
+	if (GLC_HaveExt (name))
+		return true;
+	if (!qglGetStringi)
+		return false;
+	qglGetIntegerv (GLC_NUM_EXTENSIONS, &n);
+	if (qglGetError () != GL_NO_ERROR)
+		return false;
+	for (i = 0; i < n; i++)
+	{
+		const char	*e = (const char *) qglGetStringi (GL_EXTENSIONS, (GLuint) i);
+
+		if (e && !strcmp (e, name))
+			return true;
+	}
+	return false;
+}
+
+/* GLC_Version (gl_core.h): the context's GL_VERSION is major.minor or later */
+qboolean GLC_Version (int major, int minor)
+{
+	return glcaps.version_major > major || (glcaps.version_major == major && glcaps.version_minor >= minor);
 }
 
 static void GLC_ParseVersion (const char *s, int *major, int *minor)
@@ -120,7 +140,7 @@ static int GLC_GetInt (GLenum pname, int fallback)
 	return v;
 }
 
-#define LOAD(var, name)	do { *(void **) &(var) = GLC_Proc (name); if (!(var)) missing++; } while (0)
+#define LOAD(var, name)	do { *(void **) &(var) = QGL_GetProcAddress (name); if (!(var)) missing++; } while (0)
 
 void GLC_Init (void)
 {
@@ -134,6 +154,7 @@ void GLC_Init (void)
 	GLC_ParseVersion (ver, &glcaps.version_major, &glcaps.version_minor);
 	ver_num = glcaps.version_major * 10 + glcaps.version_minor;
 	glcaps.gl21 = ver_num >= 21;
+	*(void **) &qglGetStringi = ver_num >= 30 ? QGL_GetProcAddress ("glGetStringi") : NULL;
 
 	if (glcaps.version_major >= 2)
 	{
@@ -209,28 +230,28 @@ void GLC_Init (void)
 	{
 		if (ver_num >= 30 || GLC_HaveExt ("GL_ARB_map_buffer_range"))
 		{
-			*(void **) &qglMapBufferRange = GLC_Proc ("glMapBufferRange");
+			*(void **) &qglMapBufferRange = QGL_GetProcAddress ("glMapBufferRange");
 			glcaps.map_buffer_range = qglMapBufferRange != NULL;
 		}
 		if (ver_num >= 30 || GLC_HaveExt ("GL_ARB_vertex_array_object"))
 		{
-			opt_bind_vertex_array = GLC_Proc ("glBindVertexArray");
-			glcaps.vertex_array_object = opt_bind_vertex_array != NULL && GLC_Proc ("glGenVertexArrays") != NULL;
+			opt_bind_vertex_array = QGL_GetProcAddress ("glBindVertexArray");
+			glcaps.vertex_array_object = opt_bind_vertex_array != NULL && QGL_GetProcAddress ("glGenVertexArrays") != NULL;
 		}
 		if (ver_num >= 32 || GLC_HaveExt ("GL_ARB_draw_elements_base_vertex"))
 		{
-			opt_draw_elements_base_vertex = GLC_Proc ("glDrawElementsBaseVertex");
+			opt_draw_elements_base_vertex = QGL_GetProcAddress ("glDrawElementsBaseVertex");
 			glcaps.draw_elements_base_vertex = opt_draw_elements_base_vertex != NULL;
 		}
 		if (ver_num >= 33 || GLC_HaveExt ("GL_ARB_instanced_arrays"))
 		{
 			// ARB names carry a suffix here, the one place where a name other than the core one is looked up
-			opt_vertex_attrib_divisor = GLC_Proc ("glVertexAttribDivisor");
+			opt_vertex_attrib_divisor = QGL_GetProcAddress ("glVertexAttribDivisor");
 			if (!opt_vertex_attrib_divisor)
-				opt_vertex_attrib_divisor = GLC_Proc ("glVertexAttribDivisorARB");
-			opt_draw_elements_instanced = GLC_Proc ("glDrawElementsInstanced");
+				opt_vertex_attrib_divisor = QGL_GetProcAddress ("glVertexAttribDivisorARB");
+			opt_draw_elements_instanced = QGL_GetProcAddress ("glDrawElementsInstanced");
 			if (!opt_draw_elements_instanced)
-				opt_draw_elements_instanced = GLC_Proc ("glDrawElementsInstancedARB");
+				opt_draw_elements_instanced = QGL_GetProcAddress ("glDrawElementsInstancedARB");
 			glcaps.instanced_arrays = opt_vertex_attrib_divisor != NULL && opt_draw_elements_instanced != NULL;
 		}
 	}
@@ -286,6 +307,7 @@ void GLC_Shutdown (void)
 	}
 	memset (&glcaps, 0, sizeof (glcaps));
 	qglGenBuffers = NULL;	// the rest is overwritten by the next GLC_Init; one NULL marks "no layer"
+	qglGetStringi = NULL;
 }
 
 qboolean GLC_OkForGpuPath (void)

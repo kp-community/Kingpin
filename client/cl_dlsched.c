@@ -17,6 +17,7 @@ See the GNU General Public License for more details.
  */
 #include <string.h>
 #include <stdio.h>
+#include "../qcommon/q_platform.h"
 #include "cl_dlsched.h"
 
 int DLS_Window (int max_rate)

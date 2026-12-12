@@ -420,7 +420,7 @@ cblock_t Huff1Decompress (cblock_t in)
 
 	if (input - in.data != in.count && input - in.data != in.count+1)
 	{
-		Com_Printf ("Decompression overread by %i", (input - in.data) - in.count);
+		Com_Printf ("Decompression overread by %i", (int)((input - in.data) - in.count));
 	}
 	out.count = out_p - out.data;
 
@@ -561,7 +561,7 @@ qboolean SCR_DrawCinematic (void)
 
 	if (!cl.cinematicpalette_active)
 	{
-		re.CinematicSetPalette(cl.cinematicpalette);
+		re.CinematicSetPalette((unsigned char *)cl.cinematicpalette);
 		cl.cinematicpalette_active = true;
 	}
 

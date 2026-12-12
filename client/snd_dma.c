@@ -20,6 +20,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // snd_dma.c -- main control for any streaming sound output device
 
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <inttypes.h>
+
 #include "client.h"
 #include "snd_loc.h"
 #include "snd_codec.h"
@@ -250,7 +252,7 @@ void S_SoundInfo_f(void)
     Com_Printf("%5d samplebits\n", dma.samplebits);
     Com_Printf("%5d submission_chunk\n", dma.submission_chunk);
     Com_Printf("%5d speed\n", dma.speed);
-    Com_Printf("0x%x dma buffer\n", dma.buffer);
+    Com_Printf("0x%" PRIxPTR " dma buffer\n", (uintptr_t)dma.buffer);
 }
 
 
@@ -806,7 +808,7 @@ static qboolean S_ModelSoundExists (char *path)
 		slot = (h + i) & (MODELSND_HASH - 1);
 		if (!modelsnd[slot].path[0])
 		{
-			strncpy (modelsnd[slot].path, path, sizeof(modelsnd[slot].path) - 1);
+			CL_CopyString (modelsnd[slot].path, path, sizeof(modelsnd[slot].path));
 			modelsnd[slot].exists = FS_LoadFile (va ("sound/%s", path), NULL) != -1;
 			return modelsnd[slot].exists;
 		}
@@ -1262,7 +1264,6 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	int			i;
 	int			total;
 	channel_t	*ch;
-	channel_t	*combine;
 
 	if (!sound_started)
 		return;
@@ -1286,8 +1287,6 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	VectorCopy(forward, listener_forward);
 	VectorCopy(right, listener_right);
 	VectorCopy(up, listener_up);
-
-	combine = NULL;
 
 	// update spatialization for dynamic sounds	
 	ch = channels;
@@ -1492,9 +1491,9 @@ void S_SoundListOut_f (void)
 			{
 				fprintf (f, "gi.soundindex (\"");
 				if (sfx->name[0] == '*')
-					fprintf (f, sfx->name+1);
+					fprintf (f, "%s", sfx->name+1);
 				else
-					fprintf (f, sfx->name);
+					fprintf (f, "%s", sfx->name);
 				fprintf (f, "\");");
 				fprintf (f, "\n");
 			}

@@ -31,7 +31,6 @@ short	*snd_out;
 
 void S_WriteLinearBlastStereo16 (void);
 
-#if !(defined __linux__ && defined __i386__)
 #if	!id386
 
 void S_WriteLinearBlastStereo16 (void)
@@ -104,9 +103,9 @@ LClampDone2:
 }
 
 #endif
-#endif
 
-void S_TransferStereo16 (unsigned long *pbuf, int endtime)
+// pbuf: the DMA buffer, 16-bit stereo (one 32-bit pair per sample frame)
+void S_TransferStereo16 (uint32_t *pbuf, int endtime)
 {
 	int		lpos;
 	int		lpaintedtime;
@@ -149,9 +148,9 @@ void S_TransferPaintBuffer(int endtime)
 	int 	*p;
 	int 	step;
 	int		val;
-	unsigned long *pbuf;
+	uint32_t	*pbuf;
 
-	pbuf = (unsigned long *)dma.buffer;
+	pbuf = (uint32_t *)dma.buffer;
 
 	if (s_testsound->value)
 	{
@@ -407,7 +406,6 @@ void S_InitScaletable (void)
 }
 
 
-#if !(defined __linux__ && defined __i386__)
 #if	!id386
 
 void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int count, int offset)
@@ -428,7 +426,7 @@ void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	// sounds silent), a slip of the C path only. snd_setplay.c's set paint function copies this line.
 	lscale = snd_scaletable[ ch->leftvol >> 3];
 	rscale = snd_scaletable[ ch->rightvol >> 3];
-	sfx = (signed char *)sc->data + ch->pos;
+	sfx = (unsigned char *)sc->data + ch->pos;
 
 	samp = &paintbuffer[offset];
 
@@ -514,7 +512,6 @@ LDone:
 	}
 }
 
-#endif
 #endif
 
 void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)

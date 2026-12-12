@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "../qcommon/q_platform.h"
 #include "cl_animcore.h"
 
 #define CLA_MAX_EVENT_STEPS	1024		// event times stepped through per event and evaluation (a free state's period can be tiny)

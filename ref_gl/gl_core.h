@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
  * gl_core.h: model-independent shared OpenGL layer.
  * Include after gl_local.h.
  *
- *   gl_caps.c     capability detection, entry points (GL 2.1 core names via qwglGetProcAddress)
+ *   gl_caps.c     capability detection, entry points (GL 2.1 core names via QGL_GetProcAddress)
  *   gl_buffer.c   static and streamed buffer objects
  *   gl_program.c  GLSL 1.20 program build, cached uniforms, fixed attribute locations
  *   gl_vstate.c   vertex set-up and bound-object cache, reset to fixed function
@@ -103,6 +103,9 @@ qboolean GLC_OkForGpuPath (void);				// glcaps.gpu_ok. The only place the "GL 2.
 void     GLC_Print (void);						// capabilities to the console
 const char *GLC_RequirementText (void);			// "OpenGL 2.1 with GLSL 1.20 is required; driver reports OpenGL a.b, GLSL c.d" (static buffer)
 #define  glc_ok_for_gpu_path()	GLC_OkForGpuPath ()
+// what gates an optional feature (never "the entry point is not NULL": some drivers return a stub for any name; qgl.h)
+qboolean GLC_Version (int major, int minor);		// the context is OpenGL major.minor or later (false before GLC_Init)
+qboolean GLC_Extension (const char *name);			// the driver lists the extension (the string, or glGetStringi on GL 3.0+)
 void     GLC_SelfTest_Register (void);			// used by GLC_Init / GLC_Shutdown (gl_selftest.c)
 void     GLC_SelfTest_Unregister (void);
 

@@ -30,9 +30,9 @@ See the GNU General Public License for more details.
  *   - the engine sets re->size to its own sizeof before the call; the renderer writes no byte at or past re->size;
  *   - the retail slots sit in the same order and with the same types in both families (the X lists below).
  *
- * Data passed by pointer keeps its retail layout and meaning: entity_t (0xEC stride), the first REFDEF_SIZE_RETAIL
- * bytes of refdef_t, dlight_t, particle_t, lightpaint_t. Engine-side extensions of that data are read by the renderer
- * only when the host declares them in refimport_t:
+ * Data passed by pointer keeps its retail layout and meaning: entity_t (0xEC stride on 32-bit), the first
+ * REFDEF_SIZE_RETAIL bytes of refdef_t, dlight_t, particle_t, lightpaint_t. Engine-side extensions of that data are
+ * read by the renderer only when the host declares them in refimport_t:
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
  *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there).
@@ -41,10 +41,11 @@ See the GNU General Public License for more details.
 #define REF_EX_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define REF_API_VERSION_RETAIL	3		// refexport_retail_t.api_version that retail kingpin.exe 1.21 accepts
 #define REFEX_ABI				1		// bumped only by an incompatible change of the extended interface (ideally never)
-#define REFDEF_SIZE_RETAIL		0x80	// the retail refdef_t ends after lightpaints (0x7C)
+#define REFDEF_SIZE_RETAIL		((int)offsetof (refdef_t, gun_fov_y))	// the first refdef_t extension field (0x80 on 32-bit)
 
 // refimport_t.caps: what the host promises beyond the retail interface
 #define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
@@ -73,7 +74,7 @@ See the GNU General Public License for more details.
 	void	(*DrawChar) (int x, int y, int c);						/* 18 */ \
 	void	(*DrawNewChar) (int x, int y, int c);					/* 19 */ \
 	void	(*DrawCharNote) (int x, int y, int c);					/* 20 */ \
-	void	(*DrawCharScoreboard) (int x, int y, int c, int arg4, float arg5, float arg6);	/* 21 */ \
+	void	(*DrawCharScoreboard) (int x, int y, int c, const float *color, float scale, float alpha);	/* 21 color: a float[3] */ \
 	void	(*DrawTileClear) (int x, int y, int w, int h, char *name);	/* 22 */ \
 	void	(*DrawFill) (int x, int y, int w, int h, int c);		/* 23 */ \
 	void	(*DrawFillRGBAlpha) (int x, int y, int w, int h, float r, float g, float b, float a);	/* 24 */ \
@@ -90,13 +91,13 @@ See the GNU General Public License for more details.
 
 /* the 17 retail import slots, retail order */
 #define REF_IMPORTS_RETAIL \
-	void	(*Sys_Error) (int err_level, char *str, ...);			/*  0 */ \
+	void	(*Sys_Error) (int err_level, char *str, ...) KP_PRINTF (2, 3);			/*  0 */ \
 	void	(*Cmd_AddCommand) (char *name, void (*cmd) (void));		/*  1 */ \
 	void	(*Cmd_RemoveCommand) (char *name);						/*  2 */ \
 	int		(*Cmd_Argc) (void);										/*  3 */ \
 	char	*(*Cmd_Argv) (int i);									/*  4 */ \
 	void	(*Cmd_ExecuteText) (int exec_when, char *text);			/*  5 */ \
-	void	(*Con_Printf) (int print_level, char *str, ...);		/*  6 */ \
+	void	(*Con_Printf) (int print_level, char *str, ...) KP_PRINTF (2, 3);		/*  6 */ \
 	int		(*FS_LoadFile) (char *name, void **buf);				/*  7 -1 = absent; buf NULL = existence test */ \
 	void	(*FS_FreeFile) (void *buf);								/*  8 */ \
 	char	*(*FS_Gamedir) (void);									/*  9 */ \
@@ -162,11 +163,11 @@ typedef struct refimport_s
 	// rank of the game directory FS_LoadFile would read the file from (higher = higher priority), -1 if absent
 	int		(*FS_FileGamedir) (char *name);
 	// the log (kplog.h). log_max[area] is the most verbose level any sink wants; test it before formatting
-	void	(*Log_Event) (int area, int level, const char *event, const char *fmt, ...);
-	void	(*Log_Printf) (int area, int level, const char *fmt, ...);
+	void	(*Log_Event) (int area, int level, const char *event, const char *fmt, ...) KP_PRINTF (4, 5);
+	void	(*Log_Printf) (int area, int level, const char *fmt, ...) KP_PRINTF (3, 4);
 	const unsigned char	*log_max;	// [LA_NUM]
 	// Con_Printf in a log area
-	void	(*Con_PrintfArea) (int area, int print_level, char *str, ...);
+	void	(*Con_PrintfArea) (int area, int print_level, char *str, ...) KP_PRINTF (3, 4);
 } refimport_t;
 
 // returns REFEX_ABI when it filled re, 0 when it declines (the engine then falls back to GetRefAPI)
@@ -191,8 +192,9 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
  */
 typedef int	(*GetRefVersion_t) (const char **text);
 
-// the retail layouts are part of the ABI: 33 and 17 dwords on x86
-typedef char	refex_assert_retail_exports[(sizeof (refexport_retail_t) == 33 * sizeof (void *)) ? 1 : -1];
-typedef char	refex_assert_retail_imports[(sizeof (refimport_retail_t) == 17 * sizeof (void *)) ? 1 : -1];
+// the retail layouts are part of the ABI: 33 and 17 dwords on x86, refdef_t's extensions from 0x80
+_Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
+_Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
+_Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
 
 #endif	// REF_EX_H

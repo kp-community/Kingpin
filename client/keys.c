@@ -17,6 +17,7 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
+#include <ctype.h>
 #include "client.h"
 
 /*
@@ -322,7 +323,7 @@ void Key_Console (int key)
 				&& !key_lines[history_line][1]);
 		if (history_line == edit_line)
 			history_line = (edit_line+1)&31;
-		strcpy(key_lines[edit_line], key_lines[history_line]);
+		memmove(key_lines[edit_line], key_lines[history_line], strlen(key_lines[history_line]) + 1);	// (two different lines)
 		key_linepos = strlen(key_lines[edit_line]);
 		return;
 	}
@@ -344,7 +345,7 @@ void Key_Console (int key)
 		}
 		else
 		{
-			strcpy(key_lines[edit_line], key_lines[history_line]);
+			memmove(key_lines[edit_line], key_lines[history_line], strlen(key_lines[history_line]) + 1);	// (two different lines)
 			key_linepos = strlen(key_lines[edit_line]);
 		}
 		return;

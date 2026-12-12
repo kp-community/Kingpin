@@ -26,13 +26,8 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../qcommon/q_platform.h"
 #include "snd_set.h"
-
-#ifndef _WIN32
-#define _stricmp	strcasecmp
-#define _snprintf	snprintf
-#define _vsnprintf	vsnprintf
-#endif
 
 static const struct { unsigned bit; const char *name; } ss_keys[] =
 {
@@ -316,7 +311,7 @@ int SS_Parse (const char *text, int len, const char *label, const char *self, ss
 	const char	*p = text, *end = text + len;
 	int			lineno = 0, block = -1, nblocks = 0, i, k;
 	ss_layer_t	defaults;
-	unsigned	def_keys = 0, block_keys = 0;
+	unsigned	def_keys = 0;
 	ss_layer_t	*blocks;
 
 	memset (set, 0, sizeof(*set));
@@ -504,11 +499,8 @@ int SS_Parse (const char *text, int len, const char *label, const char *self, ss
 			}
 			*have |= bit;
 			set->keys |= bit;
-			if (block >= 0)
-				block_keys |= bit;
 		}
 	}
-	(void)block_keys;
 
 	// the layers: the defaults, overlaid by each block's own keys
 	if (!nblocks)

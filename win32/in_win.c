@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // 02/21/97 JCB Added extended DirectInput code to support external controllers.
 
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <stdint.h>
 #include "../client/client.h"
 #include "winquake.h"
 
@@ -284,8 +285,8 @@ void IN_RawInput (HRAWINPUT hri)
 		// remote desktop, tablets and some virtual machines send absolute positions (0..65535 over the screen)
 		LONG	ax, ay;
 
-		ax = (LONG)((__int64)ri.data.mouse.lLastX * GetSystemMetrics (SM_CXSCREEN) / 65535);
-		ay = (LONG)((__int64)ri.data.mouse.lLastY * GetSystemMetrics (SM_CYSCREEN) / 65535);
+		ax = (LONG)((int64_t)ri.data.mouse.lLastX * GetSystemMetrics (SM_CXSCREEN) / 65535);
+		ay = (LONG)((int64_t)ri.data.mouse.lLastY * GetSystemMetrics (SM_CYSCREEN) / 65535);
 		if (raw_abs_valid)
 		{
 			dx = ax - raw_abs_x;
@@ -406,7 +407,7 @@ void IN_ActivateMouse (void)
 
 	IN_RawRegister ();
 
-	Com_DPrintf ("IN_ActivateMouse: cursor clipped to %d,%d-%d,%d\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
+	Com_DPrintf ("IN_ActivateMouse: cursor clipped to %ld,%ld-%ld,%ld\n", window_rect.left, window_rect.top, window_rect.right, window_rect.bottom);
 	SetCapture ( cl_hwnd );
 	ClipCursor (&window_rect);
 	while (ShowCursor (FALSE) >= 0)
@@ -820,6 +821,7 @@ PDWORD RawValuePointer (int axis)
 	case JOY_AXIS_V:
 		return &ji.dwVpos;
 	}
+	return &ji.dwXpos;		// not reached: the caller passes one of the six axes; a valid pointer, as pdwRawValue is dereferenced
 }
 
 

@@ -104,10 +104,11 @@ void CL_AnimSend (void)
 		re.SetEntityAnims (cl_anim_reqs, cl_anim_numreqs);
 }
 
-// the display clock: the game time on screen, the server time of the newest frame minus what is left of its 100 ms interval
+// the display clock: the game time on screen, the server time of the newest frame minus what is left of its interval (100 ms; a
+// kpded2 update rate above 10 makes it shorter, and the clock must not step back when a snapshot arrives)
 static float CL_AnimClock (void)
 {
-	return cl.frame.servertime - (1.0f - cl.lerpfrac) * 100.0f;
+	return cl.frame.servertime - (1.0f - cl.lerpfrac) * (float)cls.frame_msec;
 }
 
 static void CL_AnimDebugReq (int handle, const char *who, float T, const ranim_req_t *rq)
