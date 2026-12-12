@@ -36,6 +36,10 @@ See the GNU General Public License for more details.
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
  *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there).
+ *
+ * The renderer's arithmetic counts on the default masked floating-point exceptions (it tests and clamps infinite and NaN
+ * results), so a host calls it with the x87 and SSE exceptions masked, as the engine does. A refdef_t with lightstyles
+ * NULL draws every light style at full.
  */
 #ifndef REF_EX_H
 #define REF_EX_H

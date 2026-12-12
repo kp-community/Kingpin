@@ -2083,7 +2083,6 @@ fed. What cannot be known at load is listed in 22.7.
 */
 void RM_WarmModel (model_t *mod)
 {
-	static lightstyle_t	nostyles[MAX_LIGHTSTYLES];
 	entity_t	e;
 	refdef_t	saved = r_newrefdef;
 	entity_t	*sv_ent = currententity;
@@ -2094,8 +2093,6 @@ void RM_WarmModel (model_t *mod)
 	if (!mod || mod->type != mod_alias || !mod->rm || !mod->rm->gpu || !r_worldmodel)
 		return;
 	nf = mod->rm->num_frames;
-	if (!r_newrefdef.lightstyles)
-		r_newrefdef.lightstyles = nostyles;
 	r_newrefdef.num_dlights = 0;
 	gl_shadows->value = 1;
 	rm_warm = 1;

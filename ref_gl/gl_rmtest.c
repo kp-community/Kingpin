@@ -1082,7 +1082,6 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 // from it) and light styles all at 1; both are restored afterwards.
 extern vec3_t		vright, vup, r_origin;
 extern void			R_SetFrustum (void);
-static lightstyle_t	rec_styles[MAX_LIGHTSTYLES];
 static struct
 {
 	vec3_t			vieworg, viewangles, vpn, vright, vup, r_origin;
@@ -1113,12 +1112,7 @@ static void RecFixView (int on)
 		VectorCopy (r_newrefdef.vieworg, r_origin);
 		AngleVectors (r_newrefdef.viewangles, vpn, vright, vup);
 		R_SetFrustum ();
-		for (i = 0; i < MAX_LIGHTSTYLES; i++)
-		{
-			rec_styles[i].rgb[0] = rec_styles[i].rgb[1] = rec_styles[i].rgb[2] = 1;
-			rec_styles[i].white = 3;
-		}
-		r_newrefdef.lightstyles = rec_styles;
+		r_newrefdef.lightstyles = GL_NeutralStyles ();
 	}
 	else
 	{

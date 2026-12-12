@@ -1046,6 +1046,10 @@ void R_RenderView (refdef_t *refdef)
 		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
 	}
 
+	// a host without light styles gets every style at full
+	if (!r_newrefdef.lightstyles)
+		r_newrefdef.lightstyles = GL_NeutralStyles ();
+
 	if (!r_worldmodel && !( r_newrefdef.rdflags & ( RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA ) ) )
 		ri.Sys_Error (ERR_DROP, "R_RenderView: NULL worldmodel");
 

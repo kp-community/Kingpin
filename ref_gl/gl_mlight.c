@@ -140,7 +140,7 @@ void ML_Gather (vec3_t sample_origin)
 			continue;
 		slot = ml_count;
 		VectorCopy (lighting->light_colors[light], ml_raw_colors[slot]);
-		if (r_worldmodel && r_newrefdef.lightstyles)
+		if (r_worldmodel)
 		{
 			const float	*style_rgb = r_newrefdef.lightstyles[lighting->light_styles[light]].rgb;
 

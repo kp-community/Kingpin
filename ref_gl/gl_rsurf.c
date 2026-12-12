@@ -1604,6 +1604,23 @@ void GL_CreateSurfaceLightmap (msurface_t *surf)
 }
 
 
+// every light style at full
+lightstyle_t *GL_NeutralStyles (void)
+{
+	static lightstyle_t		neutral_styles[MAX_LIGHTSTYLES];
+	int						i;
+
+	if (!neutral_styles[0].white)
+		for (i = 0; i < MAX_LIGHTSTYLES; i++)
+		{
+			neutral_styles[i].rgb[0] = 1;
+			neutral_styles[i].rgb[1] = 1;
+			neutral_styles[i].rgb[2] = 1;
+			neutral_styles[i].white = 3;
+		}
+	return neutral_styles;
+}
+
 /*
 ==================
 GL_BeginBuildingLightmaps
@@ -1612,9 +1629,7 @@ GL_BeginBuildingLightmaps
 */
 void GL_BeginBuildingLightmaps (model_t *model)
 {
-	static lightstyle_t		neutral_styles[MAX_LIGHTSTYLES];
 	static const unsigned	blank_page[BLOCK_WIDTH * BLOCK_HEIGHT] = { 0 };		// all zero
-	int						i;
 
 	memset (gl_lms.allocated, 0, sizeof (gl_lms.allocated));
 
@@ -1630,14 +1645,7 @@ void GL_BeginBuildingLightmaps (model_t *model)
 	GL_SelectTexture (GL_TEXTURE1_SGIS);
 
 	// neutral styles while the lightmaps are built, so they are not rebuilt when first seen
-	for (i = 0; i < MAX_LIGHTSTYLES; i++)
-	{
-		neutral_styles[i].rgb[0] = 1;
-		neutral_styles[i].rgb[1] = 1;
-		neutral_styles[i].rgb[2] = 1;
-		neutral_styles[i].white = 3;
-	}
-	r_newrefdef.lightstyles = neutral_styles;
+	r_newrefdef.lightstyles = GL_NeutralStyles ();
 
 	if (!gl_state.lightmap_textures)
 		gl_state.lightmap_textures = TEXNUM_LIGHTMAPS;
