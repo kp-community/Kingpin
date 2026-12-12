@@ -775,7 +775,7 @@ void R_SetupFrame (void)
 	if ( r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA )
 	{
 		qglEnable( GL_SCISSOR_TEST );
-		qglScissor( r_newrefdef.x, (int)vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
+		qglScissor( r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
 		qglClear( GL_DEPTH_BUFFER_BIT );
 		qglDisable( GL_SCISSOR_TEST );
 		return;
@@ -786,7 +786,7 @@ void R_SetupFrame (void)
 	{
 		qglEnable( GL_SCISSOR_TEST );
 		qglClearColor( 0.3, 0.3, 0.3, 1 );
-		qglScissor( r_newrefdef.x, (int)vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
+		qglScissor( r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
 		qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 		qglClearColor( 1, 0, 0.5, 0.5 );
 		qglDisable( GL_SCISSOR_TEST );
@@ -887,7 +887,7 @@ void R_SetupGL (void)
 	// set up viewport
 	//
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
-	qglViewport (r_newrefdef.x, (int)vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	qglViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
 
 	//
 	// set up projection matrix

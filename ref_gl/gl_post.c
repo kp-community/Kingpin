@@ -337,7 +337,7 @@ static int POST_Scene (void)
 		&& (post.mode == 0 || post.resolve == (int)pv_resolve))
 		return 1;
 	POST_FreeScene ();
-	if ((int)vid.width > post.max_rb || (int)vid.height > post.max_rb)
+	if (vid.width > post.max_rb || vid.height > post.max_rb)
 		return POST_Fail ("the window is larger than the largest framebuffer", 0);
 	if (pv_frame == 0)
 	{
@@ -826,7 +826,7 @@ void POST_Begin (void)
 	post.vx = r_newrefdef.x;
 	post.vwid = r_newrefdef.width;
 	post.vhei = r_newrefdef.height;
-	post.vy = (int)vid.height - r_newrefdef.y - r_newrefdef.height;
+	post.vy = vid.height - r_newrefdef.y - r_newrefdef.height;
 	if (post.vx < 0 || post.vy < 0 || post.vx + post.vwid > post.w || post.vy + post.vhei > post.h)
 	{
 		post.bloom = 0;

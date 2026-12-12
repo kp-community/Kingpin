@@ -580,7 +580,7 @@ void FX_SoftCopy (void)
 	x = r_newrefdef.x;
 	w = r_newrefdef.width;
 	h = r_newrefdef.height;
-	y = (int)vid.height - r_newrefdef.y - h;
+	y = vid.height - r_newrefdef.y - h;
 	if (w <= 0 || h <= 0)
 		return;
 	PROF_BEGIN (PROF_FXDEPTH);
