@@ -1579,7 +1579,7 @@ void CL_RocketTrail (vec3_t start, vec3_t end, centity_t *old)
 	vec3_t		pos;
 	vec3_t		dir;
 	float		len;
-	float		a, b, f, x;
+	float		a, b, f, x, size, alpha;
 	trace_t		trace;
 
 	if (VectorDistance (end, cl.refdef.vieworg) < 64)
@@ -1607,7 +1607,14 @@ void CL_RocketTrail (vec3_t start, vec3_t end, centity_t *old)
 		vel[2] = frand()*10 - 5;
 		VectorScale (vel, 1.0, vel);
 		x = ((f + 0.5)) * 32.0;
-		re.SFXSpritesNew (110, 0x500, pos, vel, 0, f, 1.0 - f, 1.0, 0, (1.0 - f) * 24.0 + 8.0, x, (1.0 - f) * 24.0 + 8.0, x);
+		size = (1.0 - f) * 24.0 + 8.0;
+		alpha = f;
+		if (CM_PointContents (pos, 0) & MASK_WATER)
+		{	// the trail is thin in liquid
+			alpha *= 0.05;
+			x = size;
+		}
+		re.SFXSpritesNew (110, 0x500, pos, vel, 0, alpha, 1.0 - f, 1.0, 0, size, x, size, x);
 		len = len - a;
 	}
 
