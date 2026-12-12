@@ -916,7 +916,9 @@ static void Host_RunCall (void)
 	case GH_CLIENTTHINK:
 		ent = EDICT_NUM (GH_GetInt (&in));
 		memcpy (&cmd, GH_GetData (&in, sizeof(cmd)), sizeof(cmd));
+		pm_snap_nearest = GH_GetInt (&in);
 		ge->ClientThink (ent, &cmd);
+		pm_snap_nearest = false;
 		break;
 
 	case GH_RUNFRAME:

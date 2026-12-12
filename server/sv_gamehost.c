@@ -629,6 +629,7 @@ static void GH_ClientThink (edict_t *ent, usercmd_t *cmd)
 	GH_BeginCall (GH_CLIENTTHINK);
 	GH_PutInt (&gh.out, ent - gh.edicts);
 	GH_PutData (&gh.out, cmd, sizeof(*cmd));
+	GH_PutInt (&gh.out, pm_snap_nearest);	// the game's Pmove runs in the host
 	GH_RunCall ();
 }
 

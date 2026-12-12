@@ -44,7 +44,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 
-#define	GH_VERSION		2		// change it with the messages: both programs must have the same
+#define	GH_VERSION		3		// change it with the messages: both programs must have the same
 
 typedef enum
 {
