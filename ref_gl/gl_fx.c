@@ -1354,7 +1354,7 @@ void FX_Shutdown (void)
 	fx_soft_w = fx_soft_h = 0;
 	fx_soft_frame = -1;
 	FXT_Shutdown ();
-	GLB_Free (&fx_vbo);		// R_Shutdown reports the buffers still allocated after this
+	GLB_Free (&fx_vbo);
 	GLB_Free (&fx_ibo);
 	fx_vbo_head = 0;
 }

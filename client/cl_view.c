@@ -378,8 +378,8 @@ void CL_PrepRefresh (void)
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
 
-	// the client and a local server share one collision map; a demo's server loads none, and a video restart prepares again
-	CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// returns at once when it is loaded
+	if (cl.attractloop)
+		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);
