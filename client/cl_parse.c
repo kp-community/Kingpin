@@ -63,11 +63,25 @@ char *svc_strings[256] =
 
 cvar_t	*download_main;		// N2 (community patch name): 1 = maps are downloaded to main, not to the mod directory
 
+/*
+As the community patch: players/ and models/actors/ are always downloaded to main; with download_main also maps/, textures/, env/
+and sound/. A leading "hires/" is ignored when the file is classified (the name asked for is unchanged).
+*/
+static qboolean CL_DownloadToMain (const char *fn)
+{
+	if (!strncmp (fn, "hires/", 6))
+		fn += 6;
+	if (!strncmp (fn, "players/", 8) || !strncmp (fn, "models/actors/", 14))
+		return true;
+	return download_main->value &&
+		(!strncmp (fn, "maps/", 5) || !strncmp (fn, "textures/", 9) || !strncmp (fn, "env/", 4) || !strncmp (fn, "sound/", 6));
+}
+
 void CL_DownloadFileName(char *dest, int destlen, char *fn)
 {
 	if (!download_main)
 		download_main = Cvar_Get ("download_main", "1", CVAR_ARCHIVE);
-	if (strncmp(fn, "players", 7) == 0 || (download_main->value && strncmp(fn, "maps/", 5) == 0))
+	if (CL_DownloadToMain (fn))
 		Com_sprintf (dest, destlen, "%s/%s", FS_BaseGamedir (), fn);
 	else
 		Com_sprintf (dest, destlen, "%s/%s", FS_Gamedir(), fn);
