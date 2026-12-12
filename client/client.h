@@ -494,6 +494,7 @@ void CL_ParseFrame (void);
 
 void CL_ParseTEnt (void);
 void CL_ParseConfigString (void);
+struct image_s *CL_RegisterConfigImage (char *name);	// registers an image configstring if it starts with '/'
 void CL_ParseConfigStringPointer (void);	// Kingpin: svc_configstring_pointer
 void CL_ParsePushDownload (void);		// Kingpin: svc_pushdownload: chunked download
 void CL_ParseMuzzleFlash (void);

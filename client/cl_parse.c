@@ -1677,6 +1677,20 @@ typedef struct
 } kp_junior_t;
 extern kp_junior_t	cl_junior_pool[];
 
+/*
+As the community patch: an image configstring is registered only when it starts with '/' (a full path); any other name is
+blanked and not registered.
+*/
+struct image_s *CL_RegisterConfigImage (char *name)
+{
+	if (name[0] != '/')
+	{
+		name[0] = 0;
+		return NULL;
+	}
+	return re.RegisterPic (name);
+}
+
 void CL_UpdateConfigString (char *s, int i)
 {
 	int		n, k;
@@ -1711,7 +1725,7 @@ void CL_UpdateConfigString (char *s, int i)
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
 	{
 		if (cl.refresh_prepped)
-			cl.image_precache[i-CS_IMAGES] = re.RegisterPic (cl.configstrings[i]);
+			cl.image_precache[i-CS_IMAGES] = CL_RegisterConfigImage (cl.configstrings[i]);
 	}
 	else if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS)
 	{
