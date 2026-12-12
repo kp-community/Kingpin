@@ -27,6 +27,10 @@ from gen.scene import Scene
 Expect = str | tuple[str, str]
 Shots = Sequence[int] | Literal["marked"]
 Build = Callable[[Scene], None]
+Game = Literal["generated", "retail"]
+Api = Literal["ex", "retail"]
+
+RETAIL_DATA = Path(__file__).parent / "retail" / "data.txt"  # the Kingpin 1.21 files the retail scenes read
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,8 @@ class SceneSpec:
     expect: Expect
     shots: Shots
     caps: int
+    game: Game
+    api: Api
     build: Build
     doc: str
 
@@ -64,8 +70,15 @@ def load() -> list[SceneSpec]:
     return sorted(SCENES, key=lambda s: (s.group, s.name))
 
 
+def retail_data() -> list[tuple[str, str]]:
+    """the (file, SHA-256) pairs of retail/data.txt (sha256sum's format: the hash, two spaces, the file)"""
+    lines = RETAIL_DATA.read_text().splitlines()
+    return [(name, sha256) for sha256, name in (line.split(maxsplit=1) for line in lines)]
+
+
 def build(spec: SceneSpec) -> Scene:
-    s = Scene(spec.name, caps=spec.caps)
+    data = retail_data() if spec.game == "retail" else []
+    s = Scene(spec.name, caps=spec.caps, retail=spec.api == "retail", data=data)
     s.start()
     spec.build(s)
     return s

@@ -1,11 +1,14 @@
 # Renderer tests
 
-Tests that check `ref_gl.dll` through its interface with the engine, without the game and without game data.
+Tests that check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
+the retail scenes, which draw your own Kingpin 1.21 data.
 `kpreplay` (in `replay/`) loads the renderer as the engine does, plays a recording of an engine's calls into it (a text
 file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
 it is asked for. The recordings are written by a scene generator, on maps, models and pictures that are made when the
 tests run, so nothing generated is committed. Each scene checks one part of the interface: the list limits, entity
-flags, the animation layer, the model formats, the view, the 2D calls, map changes and a video restart.
+flags, the animation layer, the model formats, the view, the 2D calls, map changes and a video restart. The retail
+scenes name the original game's maps, models and pictures and play only when the tests are pointed at a Kingpin 1.21
+folder (see "The retail scenes").
 
 | Path | What |
 |---|---|
@@ -15,7 +18,9 @@ flags, the animation layer, the model formats, the view, the 2D calls, map chang
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
 | `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
+| `replay/scenes/retail/data.txt` | the Kingpin 1.21 files the retail scenes read, with their SHA-256 |
 | `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
+| `replay/hashes/windows-retail/` | the retail scenes' hash files |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
@@ -48,7 +53,45 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
   `ctest --test-dir build\win32-release -R replay.view_areabits --output-on-failure` runs one.
   The files of a play are in `build\<preset>\tests\replay\out\<scene>`: `replay.log` (what the renderer printed, the
   mismatches) and `shots.txt` (the hash lines of the frames).
+- `KP_GAME_DIR` is a Kingpin 1.21 folder (the one with `main\pak0.pak`) for the retail scenes; without it they show
+  as skipped.
 - The tests build on Windows only for now. Elsewhere the option builds nothing and says so.
+
+## The retail scenes
+
+The scenes in `replay/scenes/retail/` draw the original game's data: maps (kpdm1, sy1, sr1), characters with their parts
+and skins, view weapons, props, sprite effects, the HUD and the console pictures, and one scene through the original
+engine's interface. Their recordings name the files; the data itself comes from your own install when the tests run,
+and nothing of it is committed. Point CMake at the game's folder:
+
+```
+cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=C:\mesa\x86 -DKP_GAME_DIR=D:\Kingpin
+```
+
+and `ctest` plays them too (`ctest --test-dir build\win32-release -L retail` plays only them). Without `KP_GAME_DIR`
+they show as skipped, as they do in CI, which has no game data.
+
+- A Kingpin 1.21 install is one whose `main\pak0.pak` is the 1.21 one (SHA-256
+  `3624DED71D7ACF9A6B7670C38E4898D05700B03046D0EA20CC94BC860A49AC43`), with no other `pak1.pak`..`pak9.pak`. The
+  models and textures the scenes read as loose files under `main` must be the 1.21 ones too; other loose files (maps,
+  mods, community content) do not matter unless the renderer reads them.
+- Each retail recording lists that data (`data` lines, from `replay/scenes/retail/data.txt`). `kpreplay` checks the
+  paks before the scene and each loose file the renderer reads during it, and when the folder holds other data it
+  lists the files (`data: <file> differs from the recording's`, `is not in the recording's data`, `is missing`) and the
+  scene is reported as skipped, not failed: the hashes are only good for that data.
+- `run.py play --data any` plays them on whatever data the folder holds (the pictures then tell you nothing about the
+  renderer). `kpreplay --data any` does the same for one recording.
+- A scene with `api="retail"` (`retail_original_interface`) stands for the original `kingpin.exe`: `kpreplay` connects
+  through `GetRefAPI` with the tables by value on x86 and at retail level through `GetRefAPIEx` on x64 (no capability,
+  the retail table sizes, `refdef_t` without `gun_fov_y`), and plays it with `--guard`: the `refdef_t` and the entities
+  end where a no-access page starts, and the entities' `anim` bytes are set to `0xFFFF`, so a renderer that reads past
+  the original interface faults or draws wrong.
+- `run.py play` takes the folder as `--retail-game DIR` and the hash files as `--retail-hashes DIR`
+  (`tests\replay\hashes\windows-retail`).
+- A new retail scene goes in `replay/scenes/retail/` with `game="retail"` in its `@scene`. When it reads a loose file
+  the list does not hold, `kpreplay` names it (`is not in the recording's data`): add its SHA-256 and name to
+  `data.txt` (`sha256sum`'s format) once you have checked it is the 1.21 file. Its hash file is blessed as any other,
+  with `--retail-game` and `--retail-hashes`.
 
 ## What each scene expects
 
@@ -73,8 +116,8 @@ CPU and its features that change the code llvmpipe compiles.
 |---|---|
 | `content DIR` | writes the generated game folder (`DIR\main`) |
 | `scenes OUTDIR` | writes the recordings (`OUTDIR\<scene>.refrec`, `.refrec.blob`, `.shots`) |
-| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless]` | plays the scenes and checks them |
-| `list [--names]` | the scenes, their expectations and what each sends |
+| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
+| `list [--names]` | the scenes, their expectations and what each sends (`--names`: name, expectation and data, `generated` or `retail`) |
 
 For example, to look at one scene of a `win32-release` build (CTest has made the game folder and the recordings):
 
@@ -141,5 +184,5 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 
 Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
 download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
-build; a failed test prints its output, with the runner's CPU line. The `Python (tests)` job runs the three Python
-checks on Linux.
+build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes show as
+skipped there. The `Python (tests)` job runs the three Python checks on Linux.

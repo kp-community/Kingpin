@@ -6,6 +6,8 @@
 # Picture scenes are checked against the hash files in tests/replay/hashes/windows (the same for x86 and x64), which were
 # made on Mesa 26.2.4 llvmpipe (LLVM 23.1.2): KP_MESA_DIR is the folder with its opengl32.dll and libgallium_wgl.dll for
 # this target. Without it they show as disabled, and the other scenes run on the system's OpenGL.
+# The retail scenes draw the Kingpin 1.21 data of KP_GAME_DIR (the game's folder) and are checked against
+# tests/replay/hashes/windows-retail. Without KP_GAME_DIR they show as skipped.
 
 if(NOT WIN32)
 	message(STATUS "KP_BUILD_TESTS: the replay host has no platform layer outside Windows yet, so no tests are built")
@@ -15,6 +17,7 @@ endif()
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
 set(KP_MESA_DIR "" CACHE PATH "Mesa 26.2.4 llvmpipe for this target (opengl32.dll, libgallium_wgl.dll): the picture scenes run on it")
+set(KP_GAME_DIR "" CACHE PATH "A Kingpin 1.21 folder (with main/pak0.pak): the retail scenes run on its data")
 
 add_executable(kpreplay
 	replay/main.c replay/imports.c replay/readback.c replay/recording.c replay/refrec.c
@@ -34,6 +37,13 @@ if(KP_MESA_DIR)
 	file(TO_NATIVE_PATH "${_mesa}" _mesa)
 	set(_gl --gl-driver "${_mesa}")
 endif()
+set(_retail --retail-hashes "${CMAKE_CURRENT_SOURCE_DIR}/replay/hashes/windows-retail")
+if(KP_GAME_DIR)
+	if(NOT EXISTS "${KP_GAME_DIR}/main")
+		message(FATAL_ERROR "KP_GAME_DIR: no main folder in ${KP_GAME_DIR}")
+	endif()
+	list(APPEND _retail --retail-game "${KP_GAME_DIR}")
+endif()
 
 add_test(NAME replay.content COMMAND "${Python3_EXECUTABLE}" -B "${_run}" content "${_work}/game")
 add_test(NAME replay.scenes COMMAND "${Python3_EXECUTABLE}" -B "${_run}" scenes "${_work}/scenes")
@@ -51,10 +61,12 @@ foreach(_line IN LISTS _scenes)
 	string(REPLACE " " ";" _line "${_line}")
 	list(GET _line 0 _name)
 	list(GET _line 1 _kind)
+	list(GET _line 2 _game)
 	add_test(NAME replay.${_name}
 		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" play --kpreplay $<TARGET_FILE:kpreplay> --renderer $<TARGET_FILE:ref_gl>
-			--game "${_work}/game" --scenes "${_work}/scenes" --hashes "${_hashes}" --out "${_work}/out" --only ${_name} ${_gl})
-	set_tests_properties(replay.${_name} PROPERTIES FIXTURES_REQUIRED replay_data LABELS replay TIMEOUT 120)
+			--game "${_work}/game" --scenes "${_work}/scenes" --hashes "${_hashes}" --out "${_work}/out" --only ${_name} ${_gl} ${_retail})
+	set_tests_properties(replay.${_name} PROPERTIES FIXTURES_REQUIRED replay_data LABELS "replay;${_game}" TIMEOUT 120
+		SKIP_RETURN_CODE 77)
 	if(_kind STREQUAL "picture" AND NOT KP_MESA_DIR)
 		set_tests_properties(replay.${_name} PROPERTIES DISABLED TRUE)
 	endif()

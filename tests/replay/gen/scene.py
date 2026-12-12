@@ -135,11 +135,13 @@ class Scene:
         name: str,
         *,
         caps: int = 1,
+        retail: bool = False,
+        data: Sequence[tuple[str, str]] = (),
         width: int = 640,
         height: int = 480,
         cvars: Mapping[str, str] | None = None,
     ) -> None:
-        self.name, self.caps = name, caps
+        self.name, self.caps, self.retail, self.data = name, caps, retail, data
         self.width, self.height = width, height
         self.out: list[str] = []
         self.handles = 0
@@ -176,11 +178,19 @@ class Scene:
 
     # ---- the session ----
     def start(self) -> None:
+        """the header, the host line (retail: the engine connected through GetRefAPI, so with no extension; else through
+        GetRefAPIEx with the scene's caps) and the game data the scene was made on (data: (file, SHA-256) pairs)"""
         self.line("refrec 1")
-        self.line(
-            f"host api=ex arch=x86 entity_size={ENTITY_SIZE} refdef_size={REFDEF_SIZE} "
-            f"refdef_retail={REFDEF_RETAIL_SIZE} caps={self.caps} import_size={IMPORT_SIZE} generated={self.name}"
-        )
+        if self.retail:
+            host = f"api=retail arch=x86 entity_size={ENTITY_SIZE} refdef_size={REFDEF_RETAIL_SIZE} caps=0"
+        else:
+            host = (
+                f"api=ex arch=x86 entity_size={ENTITY_SIZE} refdef_size={REFDEF_SIZE} "
+                f"refdef_retail={REFDEF_RETAIL_SIZE} caps={self.caps} import_size={IMPORT_SIZE}"
+            )
+        self.line(f"host {host} generated={self.name}")
+        for name, sha256 in self.data:
+            self.line(f"data {q(name)} sha256={sha256}")
         self.line("fpu cw=007f mxcsr=00001fa0")
         self.init()
 
@@ -305,8 +315,8 @@ class Scene:
                 f"time={f(self.time)} rdflags={rdflags} num_entities={len(ents)} num_dlights={len(dlights)} "
                 f"num_particles={len(particles)} num_weather_particles={len(weather)} "
                 f"num_flare_dlights={len(flare_dlights)} num_lightpaints={len(lightpaints)}"
-                f" gun_fov_y={f(gun_fov_y if gun_fov_y is not None else v['fov_y'])}"
-                f" areabits={areabits or '0'} lightstyles=1 entities=1 dlights=1 particles=1 weather_particles=1"
+                + ("" if self.retail else f" gun_fov_y={f(gun_fov_y if gun_fov_y is not None else v['fov_y'])}")
+                + f" areabits={areabits or '0'} lightstyles=1 entities=1 dlights=1 particles=1 weather_particles=1"
                 " flare_dlights=1 lightpaints=1"
             )
             self.light_styles(styles or {})
