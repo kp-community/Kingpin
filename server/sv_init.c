@@ -139,43 +139,44 @@ int SV_ImageIndex (char *name)
 
 int SV_SkinIndex (int modelindex, char *name)
 {
-	char	tmp[64];
-	int		len;
+	char	*skins;
+	int		i, len, slen;
 
-	strcpy (index_name, name);
+	if (modelindex < 0 || modelindex >= MAX_MODELS)
+		Com_Error (ERR_DROP, "SV_SkinIndex: bad modelindex %i", modelindex);
+	if (!name || !name[0])
+		return 0;
+
 	kp_strlwr (name);
 	len = strlen (name);
-	memset (tmp, 0, sizeof(tmp));
-	{
-	int		slen;
-	slen = strlen (sv.configstrings[CS_MODELSKINS+modelindex]);
+	skins = sv.configstrings[CS_MODELSKINS+modelindex];
+	slen = strlen (skins);
 
-	{
-	int		i;
 	for (i=0 ; i<slen ; i+=len)
-	{
-		int		j;
-		for (j=0 ; j<len ; j++)
-			tmp[j] = sv.configstrings[CS_MODELSKINS+modelindex][i+j];
-		if (!strcmp (tmp, name))
+		if (!strncmp (skins+i, name, len))
 			return i;
+
+	if (slen + len >= MAX_QPATH)
+	{
+		if (!sv.skins_full[modelindex])
+			Com_Printf ("WARNING: no room for skin %s of %s\n", name, sv.configstrings[CS_MODELS+modelindex]);
+		sv.skins_full[modelindex] = true;
+		return 0;
 	}
 
-	strcat (sv.configstrings[CS_MODELSKINS+modelindex], name);
+	strcat (skins, name);
 
 	if (sv.state != ss_loading)
 	{	// send the update to everyone
 		SZ_Clear (&sv.multicast);
 		MSG_WriteChar (&sv.multicast, svc_configstring);
 		MSG_WriteShort (&sv.multicast, CS_MODELSKINS+modelindex);
-		MSG_WriteString (&sv.multicast, sv.configstrings[CS_MODELSKINS+modelindex]);
-		MSG_WriteByte (&sv.multicast, strlen (name));
+		MSG_WriteString (&sv.multicast, skins);
+		MSG_WriteByte (&sv.multicast, len);
 		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
 	}
 
 	return i;
-	}
-	}
 }
 
 

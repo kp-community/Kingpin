@@ -271,6 +271,8 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	// check a file in the directory tree
 			
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
+			if (!Sys_FileExists (netpath))
+				continue;
 			
 			*file = fopen (netpath, "rb");
 			if (!*file)
@@ -612,6 +614,8 @@ int FS_FileGamedir (char *filename)
 		else
 		{
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
+			if (!Sys_FileExists (netpath))
+				continue;
 			f = fopen (netpath, "rb");
 			if (!f)
 				continue;
