@@ -379,6 +379,14 @@ static const float *RM_ShellNormalsU6 (const rmodel_t *rm, int frame)
 	return rm_shellnormals;
 }
 
+// R_Shutdown: the scratch memory of the model draws
+void RM_DrawShutdown (void)
+{
+	free (rm_shellnormals);
+	rm_shellnormals = NULL;
+	rm_shellcap = 0;
+}
+
 // the skin of a sub-object of an entity with has_parts: skinnum_parts[object] for 0..7, the bytes
 // that follow it in the entity for 8 and up (what retail reads), above 63 or outside the entity: skins[0]
 // the model-space direction of the light a shadedots row was made for: (cos a, sin a, 1) / sqrt 2 with a = -row * 22.5 degrees
@@ -855,7 +863,8 @@ static void RM_SetPbr (const rmodel_t *rm, rmg_draw_t *g, int mat, int cull_mode
 	g->pbr_emis = gm ? gm->pbr_emis : NULL;
 	for (k = 0; k < 3; k++)
 		g->pbr_emisf[k] = gm ? RM_PbrColour (gm->emis[k]) : 0.0f;
-	memcpy (g->pbr_xf[0], own ? gm->xf[RM_TEX_BASE] : ident, sizeof(ident));
+	// own implies gm; the test repeats it so GCC's fortified memcpy does not see a path through a NULL gm (-Warray-bounds)
+	memcpy (g->pbr_xf[0], own && gm ? gm->xf[RM_TEX_BASE] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[1], gm && m->mr == RMP_MR_EMBEDDED ? gm->xf[RM_TEX_MR] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[2], gm ? gm->xf[RM_TEX_NORMAL] : ident, sizeof(ident));
 	memcpy (g->pbr_xf[3], gm ? gm->xf[RM_TEX_EMIS] : ident, sizeof(ident));
@@ -1166,8 +1175,8 @@ static void RM_DrawObjectBoxes (const rmodel_t *rm, const entity_t *ent)
 	GL_TexEnv (GL_MODULATE);
 	for (object = 0; object < rm->num_objects; object++)
 	{
-		const float	*bounds = rm->object_bounds + ((size_t)rm->num_frames * object + ent->frame) * 6;
-		float		x0 = bounds[0], y0 = bounds[1], z0 = bounds[2], x1 = bounds[3], y1 = bounds[4], z1 = bounds[5];
+		const dmdxbbox_t	*box = &rm->object_bounds[(size_t)rm->num_frames * object + ent->frame];
+		float				x0 = box->mins[0], y0 = box->mins[1], z0 = box->mins[2], x1 = box->maxs[0], y1 = box->maxs[1], z1 = box->maxs[2];
 
 		qglDisable (GL_BLEND);
 		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

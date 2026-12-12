@@ -177,23 +177,34 @@ static int POST_Entry (void)
 	if (post.state)
 		return post.state > 0;
 	post.state = -1;
-#define PLOAD(v, n)	(*(void **)&(v) = (void *)qwglGetProcAddress (n))
-	PLOAD (pglGenFramebuffers, "glGenFramebuffers");
-	PLOAD (pglDeleteFramebuffers, "glDeleteFramebuffers");
-	PLOAD (pglBindFramebuffer, "glBindFramebuffer");
-	PLOAD (pglFramebufferTexture2D, "glFramebufferTexture2D");
-	PLOAD (pglFramebufferRenderbuffer, "glFramebufferRenderbuffer");
-	PLOAD (pglCheckFramebufferStatus, "glCheckFramebufferStatus");
-	PLOAD (pglBlitFramebuffer, "glBlitFramebuffer");
-	PLOAD (pglGenRenderbuffers, "glGenRenderbuffers");
-	PLOAD (pglDeleteRenderbuffers, "glDeleteRenderbuffers");
-	PLOAD (pglBindRenderbuffer, "glBindRenderbuffer");
-	PLOAD (pglRenderbufferStorage, "glRenderbufferStorage");
-	PLOAD (pglRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
-	PLOAD (pglGetMultisamplefv, "glGetMultisamplefv");
-	PLOAD (pglFramebufferParameteri, "glFramebufferParameteri");
-	PLOAD (pglFramebufferSampleLocationsfv, "glFramebufferSampleLocationsfvARB");
-	if (!pglFramebufferSampleLocationsfv)
+#define PLOAD(v, n)	(*(void **)&(v) = QGL_GetProcAddress (n))
+	// each group is fetched only when the version or the extension has it (a stub for an unknown name is not NULL; qgl.h)
+	pglGenFramebuffers = NULL;
+	if (GLC_Version (3, 0) || GLC_Extension ("GL_ARB_framebuffer_object"))
+	{
+		PLOAD (pglGenFramebuffers, "glGenFramebuffers");
+		PLOAD (pglDeleteFramebuffers, "glDeleteFramebuffers");
+		PLOAD (pglBindFramebuffer, "glBindFramebuffer");
+		PLOAD (pglFramebufferTexture2D, "glFramebufferTexture2D");
+		PLOAD (pglFramebufferRenderbuffer, "glFramebufferRenderbuffer");
+		PLOAD (pglCheckFramebufferStatus, "glCheckFramebufferStatus");
+		PLOAD (pglBlitFramebuffer, "glBlitFramebuffer");
+		PLOAD (pglGenRenderbuffers, "glGenRenderbuffers");
+		PLOAD (pglDeleteRenderbuffers, "glDeleteRenderbuffers");
+		PLOAD (pglBindRenderbuffer, "glBindRenderbuffer");
+		PLOAD (pglRenderbufferStorage, "glRenderbufferStorage");
+		PLOAD (pglRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
+	}
+	pglGetMultisamplefv = NULL;
+	if (GLC_Version (3, 2) || GLC_Extension ("GL_ARB_texture_multisample"))
+		PLOAD (pglGetMultisamplefv, "glGetMultisamplefv");
+	pglFramebufferParameteri = NULL;
+	if (GLC_Version (4, 3) || GLC_Extension ("GL_ARB_framebuffer_no_attachments"))
+		PLOAD (pglFramebufferParameteri, "glFramebufferParameteri");
+	pglFramebufferSampleLocationsfv = NULL;
+	if (GLC_Extension ("GL_ARB_sample_locations"))
+		PLOAD (pglFramebufferSampleLocationsfv, "glFramebufferSampleLocationsfvARB");
+	if (!pglFramebufferSampleLocationsfv && GLC_Extension ("GL_NV_sample_locations"))
 		PLOAD (pglFramebufferSampleLocationsfv, "glFramebufferSampleLocationsfvNV");
 #undef PLOAD
 	if (!pglGenFramebuffers || !pglDeleteFramebuffers || !pglBindFramebuffer || !pglFramebufferTexture2D || !pglFramebufferRenderbuffer

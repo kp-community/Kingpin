@@ -35,6 +35,7 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 // (CL_AddEntities); otherwise it is cl.lerpfrac
 #define CL_CLOCK_EXTRAP	20.0f
 float	cl_lerp_move;
+static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
 int		bfg_lightramp[6] = {300, 400, 600, 300, 150, 75};
@@ -463,9 +464,9 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	// some data changes will force no lerping
 	if (state->modelindex != ent->current.modelindex
 		|| (state->num_parts > 0 && memcmp (state->model_parts, ent->current.model_parts, sizeof(state->model_parts)))
-		|| abs(state->origin[0] - ent->current.origin[0]) > 512
-		|| abs(state->origin[1] - ent->current.origin[1]) > 512
-		|| abs(state->origin[2] - ent->current.origin[2]) > 512
+		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
+		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
+		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
 		|| state->event == EV_PLAYER_TELEPORT
 		|| state->event == EV_OTHER_TELEPORT
 		)
@@ -533,7 +534,7 @@ void CL_ParsePacketEntities (frame_t *oldframe, frame_t *newframe)
 
 	while (1)
 	{
-		newnum = CL_ParseEntityBits (&bits);
+		newnum = CL_ParseEntityBits ((unsigned *)&bits);
 		if (newnum >= MAX_EDICTS)
 			Com_Error (ERR_DROP,"CL_ParsePacketEntities: bad number:%i", newnum);
 
@@ -820,7 +821,7 @@ void CL_ParseFrame (void)
 
 	cl.frame.serverframe = MSG_ReadLong (&net_message);
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
-	cl.frame.servertime = cl.frame.serverframe*100;
+	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
 
 	// BIG HACK to let old demos continue to work
 	if (cls.serverProtocol != 26)
@@ -861,12 +862,20 @@ void CL_ParseFrame (void)
 	}
 
 	// clamp time 
-	if (cl_clock_smooth && cls.state == ca_active)
+	if (cl_parsed_msec != cls.frame_msec)
+	{	// the update rate changed (kpded2's "\x7Fp upd"): frame numbers count on another scale from here
+		cl_parsed_msec = cls.frame_msec;
+		cl.time = cl.frame.servertime - cls.frame_msec;
+		cl_time_frac = 0;
+		cl_clock_err = 0;
+		cl_clock_new = 0;
+	}
+	else if (cl_clock_smooth && cls.state == ca_active)
 	{	// cl_async: the clock is not set to the snapshot, the distance is measured and taken out slowly (cl_main.c). The
 		// frame trace still says where the clock would have been clamped here
-		cl_clock_err = (cl.time - (cl.frame.servertime - 100)) + cl_time_frac;
+		cl_clock_err = (cl.time - (cl.frame.servertime - cls.frame_msec)) + cl_time_frac;
 		cl_clock_new = 1;
-		if (cl_clock_err > 100)
+		if (cl_clock_err > cls.frame_msec)
 			cl_lag_clamp = 1;
 		else if (cl_clock_err < 0)
 			cl_lag_clamp = -1;
@@ -876,9 +885,9 @@ void CL_ParseFrame (void)
 		cl.time = cl.frame.servertime;
 		cl_time_frac = 0;
 	}
-	else if (cl.time < cl.frame.servertime - 100)
+	else if (cl.time < cl.frame.servertime - cls.frame_msec)
 	{
-		cl.time = cl.frame.servertime - 100;
+		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl_time_frac = 0;
 	}
 
@@ -1032,6 +1041,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	double		range;
 	int			i;
 
+	head = &flame_juncs2[s1->number];		// (also while paused: the chain is drawn below)
 	if (!r_sfx_pause->value)
 	{
 		vec3_t	tmp;
@@ -1043,7 +1053,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			VectorCopy (cl.refdef.vieworg, org);
 			org[2] -= 32;
 			VectorCopy (cl.predicted_angles, angles);
-			head = &flame_juncs2[s1->number];
 			last_time = &view_flame_last_time;
 			prev_last_time = &view_flame_prev_last_time;
 			broken_flag = &view_flame_was_broken_flag;
@@ -1053,7 +1062,6 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			AngleVectors (ent->angles, forward, right, vup);
 			VectorCopy (ent->origin, org);
 			VectorCopy (ent->angles, angles);
-			head = &flame_juncs2[s1->number];
 			last_time = &s1->last_time;
 			prev_last_time = &s1->prev_last_time;
 			broken_flag = &s1->broken_flag;
@@ -1421,13 +1429,13 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	float		backoff, change;
 	int			i;
 
+	head = &flame_heads[s1->number];		// (also while paused: the chain is drawn below)
 	if (!r_sfx_pause->value)
 	{
 		ent->angles[0] += 10;
 		AngleVectors (ent->angles, forward, right, vup);
 
 		VectorCopy (origin, start2);
-		head = &flame_heads[s1->number];
 		VectorCopy (start2, start);
 
 		VectorMA (start, 30, forward, end);
@@ -1934,8 +1942,11 @@ void CL_AddPacketEntities (frame_t *frame)
 				view_flame_active = 0;
 			else
 			{
+				static entity_t	player_ent;		// ent is this function's local: CL_CalcViewValues reads the pointer later
+
 				view_flame_ent = s1;
-				cl_player_entity_ptr = &ent;
+				player_ent = ent;
+				cl_player_entity_ptr = &player_ent;
 				view_flame_active = 1;
 			}
 			view_lighting = s1->model_lighting;
@@ -2106,12 +2117,12 @@ void CL_AddPacketEntities (frame_t *frame)
 			if (!(cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM))
 			{
 				ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
-			// FIXME: still pass to refresh
+				// FIXME: still pass to refresh
 
-			if (effects & EF_FLAG1)
-				V_AddLight (ent.origin, 225, 1.0, 0.1, 0.1);
-			else if (effects & EF_FLAG2)
-				V_AddLight (ent.origin, 225, 0.1, 0.1, 1.0);
+				if (effects & EF_FLAG1)
+					V_AddLight (ent.origin, 225, 1.0, 0.1, 0.1);
+				else if (effects & EF_FLAG2)
+					V_AddLight (ent.origin, 225, 0.1, 0.1, 1.0);
 				continue;
 			}
 		}
@@ -2198,6 +2209,11 @@ void CL_AddPacketEntities (frame_t *frame)
 				// RAFAEL: the money bag some players carry on their back
 				if (s1->renderfx2 & RF2_MONEYBAG)
 				{
+					// the colour shell below is drawn from ent as the player's parts left it
+					struct model_s	*keep_model = ent.model;
+					int				keep_anim = ent.anim;
+					int				keep_oldframe = ent.oldframe;
+
 					ent.model = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
 					ent.skinnum = 0;
 					ent.frame = 0;
@@ -2217,6 +2233,9 @@ void CL_AddPacketEntities (frame_t *frame)
 					ent.frame = s1->frame;
 					ent.skinnum = s1->skinnum;
 					ent.skin = NULL;
+					ent.model = keep_model;
+					ent.anim = keep_anim;
+					ent.oldframe = keep_oldframe;
 				}
 			}
 			else
@@ -2510,7 +2529,7 @@ void CL_CalcViewValues (void)
 	ops = &oldframe->playerstate;
 
 	// see if the player entity was teleported this frame
-	if ( fabs(ops->pmove.origin[0] - ps->pmove.origin[0]) > 256*8
+	if ( fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
 		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
 		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
 		|| ps->stats[STAT_SWITCH_CAMERA])
@@ -2681,12 +2700,14 @@ void CL_AddEntities (void)
 		// jitter of the snapshots' arrival, the movement is carried on in a straight line for up to CL_CLOCK_EXTRAP ms
 		// (cl_lerp_move) instead of standing still; the blend between animation frames and whatever else must stay
 		// between the two snapshots keeps cl.lerpfrac. The frame trace says where the clock would have been clamped
-		float	ms = (cl.time - (cl.frame.servertime - 100)) + cl_time_frac;
+		int		fm = cls.frame_msec;
+		float	extrap = CL_CLOCK_EXTRAP * fm / 100.0f;		// the same share of a longer or shorter interval
+		float	ms = (cl.time - (cl.frame.servertime - fm)) + cl_time_frac;
 
-		if (ms > 100)
+		if (ms > fm)
 		{
 			if (cl_showclamp->value)
-				Com_Printf ("past snapshot %.1f\n", ms - 100);
+				Com_Printf ("past snapshot %.1f\n", ms - fm);
 			cl_lag_clamp = 1;
 		}
 		else if (ms < 0)
@@ -2695,11 +2716,11 @@ void CL_AddEntities (void)
 				Com_Printf ("before snapshot %.1f\n", -ms);
 			cl_lag_clamp = -1;
 		}
-		if (ms > 100 + CL_CLOCK_EXTRAP)
-			ms = 100 + CL_CLOCK_EXTRAP;
-		else if (ms < -CL_CLOCK_EXTRAP)
-			ms = -CL_CLOCK_EXTRAP;
-		cl_lerp_move = ms * 0.01;
+		if (ms > fm + extrap)
+			ms = fm + extrap;
+		else if (ms < -extrap)
+			ms = -extrap;
+		cl_lerp_move = ms * CL_FRAME_SCALE;
 		cl.lerpfrac = cl_lerp_move > 1 ? 1 : cl_lerp_move < 0 ? 0 : cl_lerp_move;
 	}
 	else if (cl.time > cl.frame.servertime)
@@ -2711,25 +2732,25 @@ void CL_AddEntities (void)
 		cl_time_frac = 0;
 		cl_lag_clamp = 1;
 	}
-	else if (cl.time < cl.frame.servertime - 100)
+	else if (cl.time < cl.frame.servertime - cls.frame_msec)
 	{
 		if (cl_showclamp->value)
-			Com_Printf ("low clamp %i\n", cl.frame.servertime-100 - cl.time);
-		cl.time = cl.frame.servertime - 100;
+			Com_Printf ("low clamp %i\n", cl.frame.servertime-cls.frame_msec - cl.time);
+		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl.lerpfrac = 0;
 		cl_time_frac = 0;
 		cl_lag_clamp = -1;
 	}
 	else if (cl_time_frac)
 	{	// the exact time of the frame (cl_main.c)
-		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time - cl_time_frac) * 0.01;
+		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time - cl_time_frac) * CL_FRAME_SCALE;
 		if (cl.lerpfrac > 1)
 			cl.lerpfrac = 1;
 		else if (cl.lerpfrac < 0)
 			cl.lerpfrac = 0;
 	}
 	else
-		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time) * 0.01;
+		cl.lerpfrac = 1.0 - (cl.frame.servertime - cl.time) * CL_FRAME_SCALE;
 
 	if (cl_timedemo->value)
 		cl.lerpfrac = 1.0;

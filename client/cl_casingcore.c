@@ -26,14 +26,8 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../qcommon/q_platform.h"
 #include "cl_casingcore.h"
-
-#ifndef _WIN32
-#define _stricmp	strcasecmp
-#define _strnicmp	strncasecmp
-#define _snprintf	snprintf
-#define _vsnprintf	vsnprintf
-#endif
 
 #define CAS_PI		3.14159265358979323846
 

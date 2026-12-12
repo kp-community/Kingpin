@@ -374,7 +374,6 @@ static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *l
 	ranim_layer_t	*L;
 	int				i, k;
 	char			bad[64];
-	int				got_while = 0;
 
 	if (ntok < 4)
 		return Anim_Fail (P, label, lineno, "layer: expected 'layer NAME rigid ... hold|shot ...'");
@@ -510,13 +509,11 @@ static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *l
 		{
 			if (k + 1 >= ntok || !Anim_StateList (P, tok[k + 1], L->statemask, bad, sizeof(bad)))
 				return Anim_Fail (P, label, lineno, "layer '%s': while needs known states%s%s", tok[1], k + 1 < ntok ? ", not " : "", k + 1 < ntok ? bad : "");
-			got_while = 1;
 			k += 2;
 		}
 		else
 			return Anim_Fail (P, label, lineno, "layer '%s': unexpected '%s'", tok[1], tok[k]);
 	}
-	(void)got_while;
 	if (L->control == RANIM_SHOT && L->in + L->out <= 0)
 		return Anim_Fail (P, label, lineno, "layer '%s': in + out must be above 0", tok[1]);
 	P->nl++;

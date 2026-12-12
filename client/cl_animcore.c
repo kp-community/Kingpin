@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "../qcommon/q_platform.h"
 #include "cl_animcore.h"
 
 cla_stats_t		cla_stats;

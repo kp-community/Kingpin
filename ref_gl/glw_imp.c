@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_local.h"
 #include "glw_win.h"
 #include "winquake.h"
+#include "../win32/resource.h"
 
 static qboolean GLimp_SwitchFullscreen( int width, int height );
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
@@ -53,7 +54,6 @@ extern cvar_t *vid_ref;
 // set-up and tear-down, defined below
 qboolean GLimp_InitGL (void);
 void GLimp_Shutdown( void );
-static qboolean VerifyDriver( void );
 
 
 /*
@@ -71,7 +71,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 	memset( &windowClass, 0, sizeof( windowClass ) );
 	windowClass.lpfnWndProc   = (WNDPROC)glw_state.wndproc;
 	windowClass.hInstance     = glw_state.hInstance;
-	windowClass.hIcon         = 0;
+	windowClass.hIcon         = LoadIcon( glw_state.hInstance, MAKEINTRESOURCE( IDI_ICON1 ) );
 	windowClass.hCursor       = LoadCursor( NULL, IDC_ARROW );
 	windowClass.hbrBackground = (HBRUSH)COLOR_GRAYTEXT;
 	windowClass.lpszClassName = WINDOW_CLASS_NAME;
@@ -142,11 +142,11 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 /*
 ** GLimp_SetMode
 */
-static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen );
+static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen );
 
 // the mode that took effect goes into r_logstats (gl_logstats.c). The engine's startup / video.init event
 // carries the first one; a later change of mode (the video menu) is its own wide event, with all the video fields.
-rserr_t GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen )
+rserr_t GLimp_SetMode( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
 {
 	static int	sets;
 	rserr_t		err;
@@ -170,7 +170,7 @@ rserr_t GLimp_SetMode( int *pwidth, int *pheight, int mode, qboolean fullscreen 
 	return err;
 }
 
-static rserr_t GLimp_SetModeImpl( int *pwidth, int *pheight, int mode, qboolean fullscreen )
+static rserr_t GLimp_SetModeImpl( unsigned *pwidth, unsigned *pheight, int mode, qboolean fullscreen )
 {
 	int width, height;
 	const char *win_fs[] = { "W", "FS" };
@@ -422,41 +422,6 @@ void GLimp_Shutdown( void )
 */
 qboolean GLimp_Init( void *hinstance, void *wndproc )
 {
-#define OSR2_BUILD_NUMBER 1111
-
-	OSVERSIONINFO	vinfo;
-
-	vinfo.dwOSVersionInfoSize = sizeof(vinfo);
-
-	glw_state.allowdisplaydepthchange = false;
-
-	if ( GetVersionEx( &vinfo) )
-	{
-		if ( vinfo.dwMajorVersion > 4 )
-		{
-			glw_state.allowdisplaydepthchange = true;
-		}
-		else if ( vinfo.dwMajorVersion == 4 )
-		{
-			if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_NT )
-			{
-				glw_state.allowdisplaydepthchange = true;
-			}
-			else if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS )
-			{
-				if ( LOWORD( vinfo.dwBuildNumber ) >= OSR2_BUILD_NUMBER )
-				{
-					glw_state.allowdisplaydepthchange = true;
-				}
-			}
-		}
-	}
-	else
-	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - GetVersionEx failed\n" );
-		return false;
-	}
-
 	glw_state.hInstance = ( HINSTANCE ) hinstance;
 	glw_state.wndproc = wndproc;
 
@@ -494,8 +459,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	BOOL (WINAPI *pChoose)( HDC, const int *, const FLOAT *, UINT, int *, UINT * ) = NULL;
 	const char *(WINAPI *pExt)( HDC ) = NULL;
 	const char *ext;
-	HGLRC oldrc = NULL;
-	HDC olddc = NULL;
 
 	*got = 0;
 	if ( !qwglGetProcAddress || !qwglCreateContext || !qwglMakeCurrent || !qwglDeleteContext )
@@ -565,7 +528,6 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	ReleaseDC( hwnd, hdc );
 	DestroyWindow( hwnd );
 	UnregisterClass( wc.lpszClassName, glw_state.hInstance );
-	(void) oldrc; (void) olddc;
 	return result;
 }
 
@@ -677,20 +639,6 @@ qboolean GLimp_InitGL (void)
 			return false;
 		}
 		DescribePixelFormat( glw_state.hDC, pixelformat, sizeof( pfd ), &pfd );
-
-		if ( !( pfd.dwFlags & PFD_GENERIC_ACCELERATED ) )
-		{
-			extern cvar_t *gl_allow_software;
-
-			if ( gl_allow_software->value )
-				glw_state.mcd_accelerated = true;
-			else
-				glw_state.mcd_accelerated = false;
-		}
-		else
-		{
-			glw_state.mcd_accelerated = true;
-		}
 	}
 
 	/*
@@ -721,12 +669,6 @@ qboolean GLimp_InitGL (void)
 		goto fail;
 	}
 
-	if ( !VerifyDriver() )
-	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - no hardware acceleration detected\n" );
-		goto fail;
-	}
-
 	/*
 	** print out PFD specifics 
 	*/
@@ -748,33 +690,12 @@ fail:
 	}
 	return false;
 }
-static qboolean VerifyDriver( void )
-{
-	char buffer[1024];
-
-	strcpy( buffer, qglGetString( GL_RENDERER ) );
-	strlwr( buffer );
-	if ( strcmp( buffer, "gdi generic" ) == 0 )
-		if ( !glw_state.mcd_accelerated )
-			return false;
-	return true;
-}
 
 /*
 ** GLimp_BeginFrame
 */
 void GLimp_BeginFrame( float camera_separation )
 {
-	if ( gl_bitdepth->modified )
-	{
-		if ( gl_bitdepth->value != 0 && !glw_state.allowdisplaydepthchange )
-		{
-			ri.Cvar_SetValue( "gl_bitdepth", 0 );
-			R_Printf ( PRINT_ALL, "gl_bitdepth requires Win95 OSR2.x or WinNT 4.x\n" );
-		}
-		gl_bitdepth->modified = false;
-	}
-
 	if ( camera_separation < 0 && gl_state.stereo_enabled )
 	{
 		qglDrawBuffer( GL_BACK_LEFT );

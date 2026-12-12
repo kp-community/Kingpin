@@ -30,7 +30,18 @@ set(REF_GL_SOURCES
 	${REF_GL_RESOURCE}
 	)
 
-add_library(ref_gl SHARED ${REF_GL_SOURCES})
+if(WIN32)
+	add_library(ref_gl SHARED ${REF_GL_SOURCES})
+else()
+	# no window and GL layer outside Windows yet: the sources are compiled, nothing is linked
+	add_library(ref_gl OBJECT ${REF_GL_SOURCES})
+	find_package(OpenGL)
+	if(NOT OPENGL_INCLUDE_DIR)
+		message(FATAL_ERROR "OpenGL headers (GL/gl.h) not found. Outside Windows the renderer needs the OpenGL development "
+			"files. Debian and Ubuntu: apt install libgl-dev.")
+	endif()
+	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
+endif()
 add_dependencies(ref_gl ref_buildid)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
 if(WIN32)
@@ -40,3 +51,8 @@ endif()
 set_target_properties(ref_gl PROPERTIES
 	PREFIX ""
 	DEFINE_SYMBOL "")
+if(NOT MSVC)
+	# mikktspace.c is third-party code, kept as published (MSVC is silent at /W3): Clang flags two counters in it that are
+	# set and never read
+	set_source_files_properties(mikktspace.c PROPERTIES COMPILE_OPTIONS "-Wno-unused-but-set-variable")
+endif()

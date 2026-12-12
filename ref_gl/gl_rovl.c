@@ -50,9 +50,18 @@ See the GNU General Public License for more details.
 #include "gl_core.h"
 #include "gl_glstate.h"
 
+#if defined _MSC_VER
 #pragma warning (push, 0)
+#elif defined __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "cgltf.h"
+#if defined _MSC_VER
 #pragma warning (pop)
+#elif defined __GNUC__
+#pragma GCC diagnostic pop
+#endif
 #include "mikktspace.h"
 
 // stb_image's Radiance .hdr reader only, private to this file (gl_imgdec.c keeps its own PNG / JPEG decoder: the dispatch of those is unchanged)
@@ -61,9 +70,18 @@ See the GNU General Public License for more details.
 #define STBI_ONLY_HDR
 #define STBI_NO_STDIO
 #define STBI_MAX_DIMENSIONS 4096
+#if defined _MSC_VER
 #pragma warning (push, 0)
+#elif defined __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "stb_image.h"
+#if defined _MSC_VER
 #pragma warning (pop)
+#elif defined __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
 #define OVL_MAXFILE		(256 << 20)
 #define OVL_MAXSURFS	(1 << 20)
@@ -367,8 +385,8 @@ static byte		*ovl_rtmp_bad;					// its triangles with area but no TEXCOORD_0 are
 // the relief programs (the multiplicative relief pass; the optional specular pass), built at the first draw that needs them
 static glprog_t	ovl_fprog, ovl_sprog;
 static int		ovl_fprog_built, ovl_fprog_ok, ovl_sprog_built, ovl_sprog_ok;
-static int		ovl_fu_dbg, ovl_fu_fogon, ovl_fu_lpos, ovl_fu_lcol, ovl_fu_ldir, ovl_fu_loff, ovl_fu_mean, ovl_fu_k;
-static int		ovl_su_fogon, ovl_su_lpos, ovl_su_lcol, ovl_su_ldir, ovl_su_loff, ovl_su_mean, ovl_su_spec, ovl_su_eye, ovl_su_rgh;
+static int		ovl_fu_dbg, ovl_fu_fogon, ovl_fu_lpos, ovl_fu_lcol, ovl_fu_ldir, ovl_fu_loff, ovl_fu_mean;
+static int		ovl_su_fogon, ovl_su_lpos, ovl_su_lcol, ovl_su_ldir, ovl_su_loff, ovl_su_spec, ovl_su_eye, ovl_su_rgh;
 static cvar_t	*r_overlay_relief;		// 0 = draw no relief (the A/B switch); 1 (default)
 static cvar_t	*r_overlay_reliefmax;	// the largest side of a relief normal map's upload (read at load; default 2048)
 static cvar_t	*r_overlay_detail;		// 0 = draw no detail (the A/B switch: relief stays); 1 (default)
@@ -385,11 +403,19 @@ static cvar_t	*r_overlay_diag;	// development: 1 = hide the faces but draw no ov
 									// 2 = at load and at r_shot frames, what the copies of hidden faces differ in from their face (kpshotlights.log);
 									// 5 (at load) = copies never draw from their face's lightmap page (their own overlay page)
 
+// GCC sees no terminator once the copy is inlined into a caller whose source is size - 1 characters long
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-truncation"
+#endif
 static void Ovl_Copy (char *dst, const char *src, int size)
 {
 	strncpy (dst, src, size - 1);
 	dst[size - 1] = 0;
 }
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic pop
+#endif
 
 static void Ovl_Cat (char *dst, const char *src, int size)
 {
@@ -5981,3 +6007,9 @@ void OVL_ShotLine (int frame)
 	}
 	fclose (f);
 }
+
+// GCC reports static functions declared and never defined at the end of the file, under the diagnostic state there:
+// stb_image.h declares (static, above) the readers this file leaves out
+#if defined __GNUC__ && !defined __clang__
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif

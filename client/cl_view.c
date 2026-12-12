@@ -903,7 +903,7 @@ void V_RenderView( float stereo_separation )
 			vec3_t		dir, dir2, org, fwd;
 			float		dist, dot, alpha, size;
 			int			occluded;
-			int			spritetype;
+			int			spritetype = 10;		// (a type the switch below does not know draws as a normal flare)
 			trace_t		tr;
 
 			occluded = 0;

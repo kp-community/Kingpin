@@ -126,12 +126,12 @@ Writes a delta update of an entity_state_t list to the message.
 // Kingpin passes client->client_version as a 4th argument (the caller, SV_WriteFrameToClient, supplies it).
 void SV_EmitPacketEntities (client_frame_t *from, client_frame_t *to, sizebuf_t *msg, int version)
 {
-	entity_state_t	*oldent;
+	entity_state_t	*oldent = NULL;		// set whenever oldnum is not 9999
 	int		from_num_entities;
 	int		newindex;
 	int		newnum;
 	int		bits;
-	entity_state_t	*newent;
+	entity_state_t	*newent = NULL;		// set whenever newnum is not 9999
 	int		oldnum;
 	int		oldindex;
 	MSG_WriteByte (msg, svc_packetentities);
@@ -391,31 +391,31 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 			b = 0;
 			if (ps7->model_parts[i].modelindex != ops5->model_parts[i].modelindex)
 				b |= 1;
-				if (ps7->model_parts[i].invisible_objects != ops5->model_parts[i].invisible_objects)
-					b |= 2;
-				if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
-					b |= 4;
-				MSG_WriteByte (msg, b);
+			if (ps7->model_parts[i].invisible_objects != ops5->model_parts[i].invisible_objects)
+				b |= 2;
+			if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
+				b |= 4;
+			MSG_WriteByte (msg, b);
 
-				if (b & 1)
-					MSG_WriteByte (msg, ps7->model_parts[i].modelindex);
-				if (b & 2)
-					MSG_WriteByte (msg, ps7->model_parts[i].invisible_objects);
-				if (b & 4)
+			if (b & 1)
+				MSG_WriteByte (msg, ps7->model_parts[i].modelindex);
+			if (b & 2)
+				MSG_WriteByte (msg, ps7->model_parts[i].invisible_objects);
+			if (b & 4)
+			{
+				skinmask1 = 0;
+				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
 				{
-					skinmask1 = 0;
-					for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-					{
-						if (ps7->model_parts[i].skinnum[j] != ops5->model_parts[i].skinnum[j])
-							skinmask1 |= 1<<j;
-					}
-					MSG_WriteByte (msg, skinmask1);
-					for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-					{
-						if (skinmask1 & (1<<j))
-							MSG_WriteByte (msg, ps7->model_parts[i].skinnum[j]);
-					}
+					if (ps7->model_parts[i].skinnum[j] != ops5->model_parts[i].skinnum[j])
+						skinmask1 |= 1<<j;
 				}
+				MSG_WriteByte (msg, skinmask1);
+				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+				{
+					if (skinmask1 & (1<<j))
+						MSG_WriteByte (msg, ps7->model_parts[i].skinnum[j]);
+				}
+			}
 		}
 	}
 
@@ -553,8 +553,8 @@ void SV_FatPVS (vec3_t org)
 		if (j != i)
 			continue;		// already have the cluster we want
 		src = CM_ClusterPVS(leafs[i]);
-		for (j=0 ; j<longs ; j++)
-			((long *)fatpvs)[j] |= ((long *)src)[j];
+		for (j=0 ; j<longs ; j++)		// longs counts 32-bit words
+			((uint32_t *)fatpvs)[j] |= ((uint32_t *)src)[j];
 	}
 }
 
@@ -578,7 +578,6 @@ void SV_BuildClientFrame (client_t *client)
 	int		l;
 	int		clientarea, clientcluster;
 	int		leafnum;
-	int		c_fullsend;
 	byte	*clientphs;
 	byte	*bitvector;
 
@@ -617,7 +616,9 @@ void SV_BuildClientFrame (client_t *client)
 	frame->num_entities = 0;
 	frame->first_entity = svs.next_client_entities;
 
-	c_fullsend = 0;
+	// kpded2's GMF_CLIENTNOENTS: the game asked for no entities for this client (a spectator not allowed to watch)
+	if ((svs.game_features & GMF_CLIENTNOENTS) && SV_GCLIENT_EXT (clent)->noents)
+		return;
 
 	for (e=1 ; e<ge->num_edicts ; e++)
 	{
@@ -666,7 +667,6 @@ void SV_BuildClientFrame (client_t *client)
 				{	// too many leafs for individual check, go by headnode
 					if (!CM_HeadnodeVisible (ent->headnode, bitvector))
 						continue;
-					c_fullsend++;
 				}
 				else
 				{	// check individual leafs
@@ -710,6 +710,15 @@ void SV_BuildClientFrame (client_t *client)
 		// don't mark players missiles as solid
 		if (ent->owner == client->edict)
 			state->solid = 0;
+
+		// kpded2's GMF_CLIENTPOV: the player this client looks through (eyecam chase) is sent without a model, so it is not in the
+		// way of the view; its sounds, effects and events stay. Not solid, so its name is not shown under the crosshair
+		if ((svs.game_features & GMF_CLIENTPOV) && e == SV_GCLIENT_EXT (clent)->pov + 1 && ent != clent)
+		{
+			state->modelindex = 0;
+			state->num_parts = 0;
+			state->solid = 0;
+		}
 
 		svs.next_client_entities++;
 		frame->num_entities++;

@@ -385,7 +385,6 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	float		r;
 	int			lnum;
 	dlight_t	*dl;
-	float		light;
 	vec3_t		dist;
 	float		add;
 	
@@ -413,7 +412,6 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	//
 	// add dynamic lights
 	//
-	light = 0;
 	dl = r_newrefdef.dlights;
 	for (lnum=0 ; lnum<(r_lp_dlights ? r_newrefdef.num_dlights : 0) ; lnum++, dl++)
 	{
@@ -440,7 +438,8 @@ void R_LightPoint (vec3_t p, vec3_t color)
 R_LightPointGround
 
 The world light colour under p: the lightmap sample (with its light styles) where a line straight down for depth units first
-meets a lit surface, without dynamic lights. White when the map has no lighting or the line hits nothing.
+meets a lit surface, without dynamic lights. White when the map has no lighting, the line hits nothing, or the
+view draws no world (a model on the HUD or in a menu, which has no light styles).
 ===============
 */
 void R_LightPointGround (vec3_t p, float depth, vec3_t color)
@@ -449,7 +448,7 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 	cplane_t	*saved_plane = lightplane;
 	int			r;
 
-	if (!r_worldmodel || !r_worldmodel->lightdata)
+	if (!r_worldmodel || !r_worldmodel->lightdata || (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA)))
 	{
 		color[0] = color[1] = color[2] = 1.0f;
 		return;
@@ -602,7 +601,6 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 	float		scale[4];
 	int			nummaps;
 	float		*bl;
-	lightstyle_t	*style;
 	int monolightmap;
 
 	if ( surf->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP) )
@@ -617,15 +615,8 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 // set to full bright if no light data
 	if (!surf->samples)
 	{
-		int maps;
-
 		for (i=0 ; i<size*3 ; i++)
 			s_blocklights[i] = 255;
-		for (maps = 0 ; maps < MAXLIGHTMAPS && surf->styles[maps] != 255 ;
-			 maps++)
-		{
-			style = &r_newrefdef.lightstyles[surf->styles[maps]];
-		}
 		goto store;
 	}
 
