@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-engine contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -23,6 +23,8 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "../qcommon/q_platform.h"
 #include "cl_animcore.h"
+
+#define CLA_MAX_EVENT_STEPS	1024		// event times stepped through per event and evaluation
 
 cla_stats_t		cla_stats;
 cla_qstats_t	cla_qstats;
@@ -357,12 +359,13 @@ static void CLA_Events (cla_t *a, const ranim_def_t *def, int disp)
 		for (i = 0; i < def->num_events; i++)
 		{
 			float	P = def->events[i].pos, tc, t;
+			int		steps = 0;
 
 			if (P < st->first || P > st->first + span || (loop && P >= st->first + span))
 				continue;
 			tc = (P - st->first) / span * st->period;
 			t = tc + (float)ceil ((s0 - tc) / st->period - 1e-6) * st->period;
-			for (; t < s1 - 1e-6f; t += st->period)
+			for (; t < s1 - 1e-6f && steps < CLA_MAX_EVENT_STEPS; t += st->period, steps++)
 				if (t >= s0 - 1e-6f)
 					CLA_Fire (a, i, a->snap ? 0 : (t - s0) * 1000.0f);
 		}
@@ -744,17 +747,18 @@ int CLA_Predict (const cla_t *a, const ranim_def_t *def, float t0, float t1, cla
 		for (i = 0; i < def->num_events; i++)
 		{
 			float	P = def->events[i].pos, tc, t;
-			int		k;
+			double	k;
+			int		steps = 0;
 
 			if (def->events[i].kind != RANIM_EV_SOUND)
 				continue;
 			if (P < st->first || P > st->first + span || (loop && P >= st->first + span))
 				continue;
 			tc = (P - st->first) / span * st->period;
-			k = (int)floor ((lo - tc) / st->period) + 1;
+			k = floor ((lo - tc) / st->period) + 1;
 			if (k < 0)
 				k = 0;
-			for (t = tc + k * st->period; t <= hi + 1e-6f; t += st->period)
+			for (t = tc + (float)k * st->period; t <= hi + 1e-6f && steps < CLA_MAX_EVENT_STEPS; t += st->period, steps++)
 				if (t > lo + 1e-6f)
 					n = Due (out, n, max, i, a->t_enter + t * 1000.0f);
 		}
@@ -779,11 +783,17 @@ int CLA_Predict (const cla_t *a, const ranim_def_t *def, float t0, float t1, cla
 			if (loop)
 			{
 				int		m = (int)floor ((p0 - P) / st->count) + 1;
-				float	U;
+				int		steps;
 
-				for (U = P + m * st->count; U <= p1 + 1e-5f; U += st->count)
+				for (steps = 0; steps < CLA_MAX_EVENT_STEPS; steps++)
+				{
+					float	U = P + (float)(m + steps) * st->count;
+
+					if (U > p1 + 1e-5f)
+						break;
 					if (U > p0 + 1e-5f)
 						n = Due (out, n, max, i, disp + 100.0f + (U - B) * 100.0f / r);
+				}
 			}
 			else if (P > p0 + 1e-5f && P <= p1 + 1e-5f)
 				n = Due (out, n, max, i, disp + 100.0f + (P - B) * 100.0f / r);

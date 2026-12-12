@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -91,6 +91,7 @@ static void FT_Begin (int inheritfunc)
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	memset (&r_newrefdef, 0, sizeof (r_newrefdef));
+	r_newrefdef.lightstyles = GL_NeutralStyles ();
 	VectorCopy (ft_vieworg, r_newrefdef.vieworg);
 	VectorCopy (ft_viewangles, r_newrefdef.viewangles);
 	r_newrefdef.x = 0;

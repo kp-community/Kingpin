@@ -142,8 +142,8 @@ static unsigned	raw_total_x, raw_total_y, raw_packets;	// totals for in_stats (c
 static unsigned	raw_msgs;			// WM_INPUT messages seen, and the last GetRawInputData error (diagnostics)
 static int		raw_geterr;
 
-int			window_center_x, window_center_y;
-RECT		window_rect;
+static int		window_center_x, window_center_y;
+static RECT		window_rect;
 
 
 /*

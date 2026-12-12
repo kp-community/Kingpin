@@ -6,13 +6,15 @@
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
 # Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
 # 64-bit, never run or shipped.
-# Outside Windows (presets linux-gcc and linux-clang) the portable folders and unix/ are compiled, nothing is linked
-# yet.
+# Outside Windows (presets linux-gcc, linux-clang, linux-asan) the portable folders and unix/ are compiled, nothing is
+# linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
-# builds file for file).
+# builds file for file). -DKP_BUILD_TESTS=ON builds the renderer tests (tests/CMakeLists.txt); ctest runs them.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
+
+option(KP_BUILD_TESTS "Build the renderer tests (the replay host) and register them with CTest" OFF)
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
@@ -46,7 +48,7 @@ set(KP_ENGINE_SOURCES
 	client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_set.c client/snd_setplay.c
 	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c
-	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/net_chan.c qcommon/pmove.c
+	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_ccmds.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_PLATFORM_SOURCES}
@@ -86,4 +88,9 @@ add_subdirectory(ref_gl)
 if(WIN32)
 	install(TARGETS kingpin ref_gl RUNTIME DESTINATION .)
 	install(FILES ship/main/retail.cfg DESTINATION main)
+endif()
+
+if(KP_BUILD_TESTS)
+	enable_testing()
+	add_subdirectory(tests)
 endif()

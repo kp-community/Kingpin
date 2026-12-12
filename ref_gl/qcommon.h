@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -791,10 +791,6 @@ NON-PORTABLE SYSTEM SERVICES
 void	Sys_Init (void);
 
 void	Sys_AppActivate (void);
-
-void	Sys_UnloadGame (void);
-void	*Sys_GetGameAPI (void *parms);
-// loads the game dll and calls the api init function
 
 char	*Sys_ConsoleInput (void);
 void	Sys_ConsoleOutput (char *string);

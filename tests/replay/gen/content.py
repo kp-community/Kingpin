@@ -1,0 +1,175 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""content.py: writes the generated game folder the synthetic scenes play on (DIR/main/...), through run.py content DIR.
+Nothing comes from game data; it is made at test time and never committed. Standard library only.
+
+What it writes (names as the scenes register them):
+  pics/colormap.pcx                     the palette (the renderer refuses to start without it)
+  pics/conchars.tga, conchars2.tga, conchars3.tga, conchars_high_11x11.tga   console and HUD fonts (letters, digits
+                                        and some punctuation readable, the rest bit patterns)
+  pics/gen_*.tga, pics/gen_cross.pcx    2D pictures (one with alpha, one paletted)
+  textures/gen/*, textures/gen2/*       world textures of the two map variants
+  env/gen{rt,bk,lf,ft,up,dn}.tga, env/gen2*   two skies
+  maps/gen_rooms.bsp, maps/gen_rooms2.bsp, maps/gen_dry.bsp    two rooms (bsp.py); a variant without sky and water
+  models/gen/twobox.mdx                 two sub-objects (a base and a bobbing top), 8 frames, two skins
+  models/gen/box.md2                    one box, 4 frames
+  models/gen/cube.md2                   a small cube, 4 equal frames
+  models/gen/ball.mdx                   a low-poly sphere with shared vertices and smooth normals, 2 equal frames
+  models/gen/anim.mdx + anim.frames     a vertex model with states, blends and a rigid layer (the animation layer)
+  models/gen/md3box.mdx + md3box.md3    an MD3 replacement (same frame count) and its .frames
+  models/gen/gltfbox.mdx + gltfbox.glb + gltfbox.mdx.props   a glTF replacement with a .props file
+  models/gen/badgltf.mdx + badgltf.glb  a glTF replacement refused for a documented reason (base colour factor above 1)
+  sprites/gen_flare.sp2 + gen_flare.tga a sprite
+"""
+
+from pathlib import Path
+
+from gen import bsp, formats
+from gen.formats import RGB
+
+ICON_RADIUS = 14
+
+
+def write(root: Path, rel: str, data: bytes) -> None:
+    p = root.joinpath("main", *rel.split("/"))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+
+
+def texture(base: RGB, alt: RGB, w: int = 64, h: int = 64, *, alpha: int = 255, cell: int = 8) -> bytes:
+    return formats.tga(w, h, formats.checker(w, h, base, alt, cell=cell, alpha=alpha))
+
+
+def tinted(colour: RGB, tint: RGB) -> RGB:
+    r, g, b = (max(0, min(255, v + d)) for v, d in zip(colour, tint, strict=True))
+    return r, g, b
+
+
+def _pictures(root: Path, pal: list[RGB]) -> None:
+    write(root, "pics/colormap.pcx", formats.pcx(256, 1, list(range(256)), pal))
+    write(root, "pics/conchars.tga", formats.tga(128, 128, formats.font()))
+    write(root, "pics/conchars2.tga", formats.tga(128, 128, formats.font(colour=(240, 200, 80))))
+    write(root, "pics/conchars3.tga", formats.tga(128, 128, formats.font(colour=(120, 220, 120))))
+    write(root, "pics/conchars_high_11x11.tga", formats.tga(176, 176, formats.font(176, 176, (220, 220, 255))))
+    write(root, "pics/gen_panel.tga", texture((40, 60, 140), (220, 220, 240), 64, 32, cell=4))
+    icon = [
+        (250, 200, 40, 255 if (x - 16) ** 2 + (y - 16) ** 2 < ICON_RADIUS**2 else 0)
+        for y in range(32)
+        for x in range(32)
+    ]
+    write(root, "pics/gen_icon.tga", formats.tga(32, 32, icon))
+    write(root, "pics/gen_back.tga", texture((30, 30, 30), (60, 50, 40), cell=16))
+    cross = [15 if x in (7, 8) or y in (7, 8) else 255 for y in range(16) for x in range(16)]
+    write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
+
+
+def _textures(root: Path, ts: str, tint: RGB) -> None:
+    """a texture set and its sky, the colours moved by tint"""
+
+    def c(r: int, g: int, b: int) -> RGB:
+        return tinted((r, g, b), tint)
+
+    write(root, f"textures/{ts}/wall.tga", texture(c(150, 120, 100), c(110, 90, 80)))
+    write(root, f"textures/{ts}/floor.tga", texture(c(90, 110, 90), c(60, 80, 60), cell=16))
+    write(root, f"textures/{ts}/ceil.tga", texture(c(120, 120, 140), c(100, 100, 120), cell=32))
+    write(root, f"textures/{ts}/door.tga", texture(c(140, 90, 40), c(100, 60, 30), cell=4))
+    write(root, f"textures/{ts}/water.tga", texture(c(40, 80, 160), c(60, 110, 190), cell=16))
+    write(root, f"textures/{ts}/glass.tga", texture(c(180, 220, 230), c(150, 200, 210), cell=32))
+    write(root, f"textures/{ts}/sky.tga", texture(c(100, 140, 220), c(100, 140, 220)))
+    for k, suf in enumerate(("rt", "bk", "lf", "ft", "up", "dn")):
+        sky = texture(c(60 + 25 * k, 110, 200 - 20 * k), c(90 + 25 * k, 140, 230 - 20 * k), cell=32)
+        write(root, f"env/{ts}{suf}.tga", sky)
+
+
+def _world(root: Path) -> None:
+    _textures(root, "gen", (0, 0, 0))
+    _textures(root, "gen2", (60, -20, -40))
+    write(root, "maps/gen_rooms.bsp", bsp.two_rooms("gen"))
+    write(root, "maps/gen_rooms2.bsp", bsp.two_rooms("gen2", light=(120, 140, 190), styles_a=(0, 255, 255, 255)))
+    write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
+
+
+def _models(root: Path) -> None:
+    skin_a = texture((200, 60, 60), (240, 220, 220))
+    skin_b = texture((60, 200, 60), (220, 240, 220))
+    write(root, "models/gen/twobox.tga", skin_a)
+    write(root, "models/gen/twobox_b.tga", skin_b)
+    frames = [[(0, 0, 0), (0, 0, 4 * abs(4 - f))] for f in range(8)]
+    two = formats.AliasMesh.boxes([(0, (-16, -16, 0), (16, 16, 24)), (1, (-8, -8, 24), (8, 8, 40))], frames)
+    write(root, "models/gen/twobox.mdx", formats.mdx(two, ["models/gen/twobox.tga", "models/gen/twobox_b.tga"]))
+    box = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], [[(0, 0, 3 * f)] for f in range(4)])
+    write(root, "models/gen/box.tga", skin_b)
+    write(root, "models/gen/box.md2", formats.md2(box, ["models/gen/box.tga"]))
+    # a small cube (the 256-entity grid), 4 frames
+    cube = formats.AliasMesh.boxes([(0, (-4, -4, 0), (4, 4, 8))], [[(0, 0, 0)]] * 4)
+    write(root, "models/gen/cube.tga", texture((200, 60, 60), (240, 220, 220), cell=32))
+    write(root, "models/gen/cube.md2", formats.md2(cube, ["models/gen/cube.tga"]))
+    # a round model with shared vertices and smooth normals (the shells), two identical frames
+    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=2)
+    write(root, "models/gen/ball.tga", skin_a)
+    write(root, "models/gen/ball.mdx", formats.mdx(ball, ["models/gen/ball.tga"]))
+    # the animation model: 8 frames, idle 0..3 (still), walk 4..7 (the top moves forward and back)
+    aframes = [[(0, 0, 0), (0, 0, 0)] for _ in range(4)] + [
+        [(0, 0, 0), (6 * (1 if f % 2 else -1), 0, 2 * f)] for f in range(4)
+    ]
+    anim = formats.AliasMesh.boxes(
+        [(0, (-16, -16, 0), (16, 16, 24)), (1, (-8, -8, 24), (8, 8, 40))],
+        aframes,
+        ["idle01", "idle02", "idle03", "idle04", "walk01", "walk02", "walk03", "walk04"],
+    )
+    write(root, "models/gen/anim.tga", skin_a)
+    write(root, "models/gen/anim.mdx", formats.mdx(anim, ["models/gen/anim.tga"]))
+    write(
+        root,
+        "models/gen/anim.frames",
+        b"# generated: states, blends and a rigid layer\n"
+        b"state idle 0 4 loop\nstate walk 4 4 loop\nblend * * 0.2 smooth\nblend idle walk 0.3\n"
+        b"layer lean rigid offset 0 0 4 angles 0 10 0 hold walk in 0.1 out 0.2 smooth\n",
+    )
+    # MD3 replacement of a 4-frame MDX: the same boxes, taller
+    orig = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], [[(0, 0, 2 * f)] for f in range(4)])
+    write(root, "models/gen/md3box.tga", skin_b)
+    write(root, "models/gen/md3box.mdx", formats.mdx(orig, ["models/gen/md3box.tga"]))
+    repl = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 40))], [[(0, 0, 2 * f)] for f in range(4)])
+    write(root, "models/gen/md3box.md3", formats.md3(repl, "models/gen/md3box.tga"))
+    write(
+        root,
+        "models/gen/md3box.frames",
+        b"# generated: the MD3's four frames as game frames 0..3\nrange 0 4 md3 0 0.3\n",
+    )
+    # glTF replacement (static) with a .props file, and one refused for a documented reason
+    one = formats.AliasMesh.boxes([(0, (-10, -10, 0), (10, 10, 20))], [[(0, 0, 0)]])
+    write(root, "models/gen/gltfbox.tga", skin_a)
+    write(root, "models/gen/gltfbox.mdx", formats.mdx(one, ["models/gen/gltfbox.tga"]))
+    png_a = formats.png(16, 16, formats.checker(16, 16, (250, 180, 40), (40, 40, 200), cell=4))
+    write(root, "models/gen/gltfbox.glb", formats.glb_box((-14, -14, 0), (14, 14, 28), png_a))
+    write(root, "models/gen/gltfbox.mdx.props", b"# generated\nlighting = flat\n")
+    write(root, "models/gen/badgltf.tga", skin_b)
+    write(root, "models/gen/badgltf.mdx", formats.mdx(one, ["models/gen/badgltf.tga"]))
+    bad = formats.glb_box((-14, -14, 0), (14, 14, 28), png_a, factor=[2.0, 0.5, 0.5, 1.0])
+    write(root, "models/gen/badgltf.glb", bad)
+    # sprite
+    flare = [
+        (255, 220, 120, max(0, 255 - 16 * int(((x - 16) ** 2 + (y - 16) ** 2) ** 0.5)))
+        for y in range(32)
+        for x in range(32)
+    ]
+    write(root, "sprites/gen_flare.tga", formats.tga(32, 32, flare))
+    write(root, "sprites/gen_flare.sp2", formats.sp2([(32, 32, 16, 16, "sprites/gen_flare.tga")]))
+
+
+def build(root: Path) -> None:
+    pal = formats.palette()
+    _pictures(root, pal)
+    _world(root)
+    _models(root)

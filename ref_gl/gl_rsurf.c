@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -1186,11 +1186,6 @@ void R_RecursiveWorldNode (mnode_t *node)
 
 /*
 =============
-R_DrawWorld
-=============
-*/
-/*
-=============
 R_ApplyHideFaces
 
 Diagnostic: r_hidefaces "id id ..." hides faces by index into the world model's surface
@@ -1249,17 +1244,29 @@ static void R_ApplyHideFaces (void)
 		R_Printf (PRINT_ALL, "r_hidefaces: %d faces hidden\n", n);
 }
 
+/*
+=============
+R_DrawWorld
+=============
+*/
 void R_DrawWorld (void)
 {
-	entity_t	ent;
+	static entity_t	ent;
 
 	R_ApplyHideFaces ();
 	OVL_Frame ();
 
-	if (!r_drawworld->value)
+	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
-	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
+	// a world "entity" whose frame cycles the animated textures; currententity stays on it after the world, so
+	// with no entity drawn R_LightPoint adds the dynamic lights from the view origin
+	memset (&ent, 0, sizeof (ent));
+	ent.frame = (int)(r_newrefdef.time * 2);
+	VectorCopy (r_newrefdef.vieworg, ent.origin);
+	currententity = &ent;
+
+	if (!r_drawworld->value)
 		return;
 
 	if (!R_FogOn ())
@@ -1270,11 +1277,6 @@ void R_DrawWorld (void)
 	VectorCopy (r_newrefdef.vieworg, modelorg);
 	refl_count = 0;
 	AngleVectors (r_newrefdef.viewangles, forward, NULL, NULL);
-
-	// a world "entity" whose frame cycles the animated textures
-	memset (&ent, 0, sizeof (ent));
-	ent.frame = (int)(r_newrefdef.time * 2);
-	currententity = &ent;
 
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
@@ -1604,6 +1606,23 @@ void GL_CreateSurfaceLightmap (msurface_t *surf)
 }
 
 
+// every light style at full
+lightstyle_t *GL_NeutralStyles (void)
+{
+	static lightstyle_t		neutral_styles[MAX_LIGHTSTYLES];
+	int						i;
+
+	if (!neutral_styles[0].white)
+		for (i = 0; i < MAX_LIGHTSTYLES; i++)
+		{
+			neutral_styles[i].rgb[0] = 1;
+			neutral_styles[i].rgb[1] = 1;
+			neutral_styles[i].rgb[2] = 1;
+			neutral_styles[i].white = 3;
+		}
+	return neutral_styles;
+}
+
 /*
 ==================
 GL_BeginBuildingLightmaps
@@ -1612,9 +1631,7 @@ GL_BeginBuildingLightmaps
 */
 void GL_BeginBuildingLightmaps (model_t *model)
 {
-	static lightstyle_t		neutral_styles[MAX_LIGHTSTYLES];
 	static const unsigned	blank_page[BLOCK_WIDTH * BLOCK_HEIGHT] = { 0 };		// all zero
-	int						i;
 
 	memset (gl_lms.allocated, 0, sizeof (gl_lms.allocated));
 
@@ -1630,14 +1647,7 @@ void GL_BeginBuildingLightmaps (model_t *model)
 	GL_SelectTexture (GL_TEXTURE1_SGIS);
 
 	// neutral styles while the lightmaps are built, so they are not rebuilt when first seen
-	for (i = 0; i < MAX_LIGHTSTYLES; i++)
-	{
-		neutral_styles[i].rgb[0] = 1;
-		neutral_styles[i].rgb[1] = 1;
-		neutral_styles[i].rgb[2] = 1;
-		neutral_styles[i].white = 3;
-	}
-	r_newrefdef.lightstyles = neutral_styles;
+	r_newrefdef.lightstyles = GL_NeutralStyles ();
 
 	if (!gl_state.lightmap_textures)
 		gl_state.lightmap_textures = TEXNUM_LIGHTMAPS;

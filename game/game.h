@@ -135,7 +135,7 @@ ASSERT_OFFSET_32_64 (edict_t, voice_pitch, 1024, 1120);
 //
 // functions provided by the main engine
 //
-typedef struct
+typedef struct game_import_s
 {
 	// special messages
 	void	(*bprintf) (int printlevel, char *fmt, ...);
@@ -224,7 +224,7 @@ typedef struct
 //
 // functions exported by the game subsystem
 //
-typedef struct
+typedef struct game_export_s
 {
 	int			apiversion;
 

@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -486,7 +486,8 @@ static const char fx_fs[] =
 	"uniform float u_soft;\n"
 	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near 4, far 4096 (MYgluPerspective in R_SetupGL)
 	"{\n"
-	"\treturn 32768.0 / (4096.0 - d * 4092.0);\n"
+	"\tconst float n = 4.0, f = 4096.0;\n"
+	"\treturn n * f / (f - d * (f - n));\n"
 	"}\n"
 	"#endif\n"
 	"void main ()\n"
@@ -509,7 +510,8 @@ static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4],
 /*
  * S8: the scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
  * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. Needs GL 3.0 /
- * ARB_framebuffer_object; if the blit is refused (GL error), soft effects are drawn hard and the console says so once.
+ * ARB_framebuffer_object; if the blit is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick
+ * is set there is no copy and soft effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.
  */
 static void	(APIENTRY *qglGenFramebuffers) (GLsizei, GLuint *);
 static void	(APIENTRY *qglBindFramebuffer) (GLenum, GLuint);
@@ -522,6 +524,7 @@ static GLuint	fx_soft_fbo, fx_soft_tex;
 static int		fx_soft_w, fx_soft_h;
 static int		fx_soft_frame = -1;		// r_framecount of the last copy
 static int		fx_soft_valid;			// this frame's copy is usable
+static int		fx_soft_ztrick_said;
 static float	fx_soft_vp[4];
 
 #define FXGL_READ_FRAMEBUFFER	0x8CA8
@@ -563,6 +566,13 @@ void FX_SoftCopy (void)
 		return;
 	fx_soft_frame = r_framecount;
 	fx_soft_valid = 0;
+	if (gl_ztrick->value)
+	{
+		if (!fx_soft_ztrick_said)
+			ri.Con_Printf (PRINT_ALL, "soft effects: drawn hard while gl_ztrick is set\n");
+		fx_soft_ztrick_said = 1;
+		return;
+	}
 	if (!fx_soft_state)
 		FX_SoftInit ();
 	if (fx_soft_state < 0)
@@ -693,7 +703,7 @@ static unsigned short	fx_quadidx[FX_MAXVERTS / 4 * 6];
 static float		fx_st[2];
 #define FX_STREAMBYTES	(4 << 20)
 static int			fx_vbo_head;		// next free byte of the vertex ring
-static glbuf_t		fx_vbo, fx_ibo;	// S2: stream vertex buffer, static quad index buffer (made on first use, forgotten at shutdown)
+static glbuf_t		fx_vbo, fx_ibo;	// S2: stream vertex buffer, static quad index buffer (made on first use, freed at shutdown)
 static float		fx_rgba[4] = { 1, 1, 1, 1 };
 static byte			fx_rgbab[4] = { 255, 255, 255, 255 };
 static int			fx_colorset;	// 0: the path has given no colour, 1: float, 2: bytes (the last one given)
@@ -1358,8 +1368,7 @@ void FX_Shutdown (void)
 	fx_soft_w = fx_soft_h = 0;
 	fx_soft_frame = -1;
 	FXT_Shutdown ();
-	// the GL layer frees every registered buffer (GLB_FreeAll) when the context goes; the copies here are only forgotten
-	memset (&fx_vbo, 0, sizeof (fx_vbo));
-	memset (&fx_ibo, 0, sizeof (fx_ibo));
+	GLB_Free (&fx_vbo);
+	GLB_Free (&fx_ibo);
 	fx_vbo_head = 0;
 }

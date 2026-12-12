@@ -19,7 +19,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // snd_loc.h -- private sound functions
 
-// !!! if this is changed, the asm code must change !!!
 typedef struct
 {
 	int			left;
@@ -78,7 +77,6 @@ typedef struct
 	byte		*buffer;
 } dma_t;
 
-// !!! if this is changed, the asm code must change !!!
 typedef struct
 {
 	sfx_t		*sfx;			// sfx number

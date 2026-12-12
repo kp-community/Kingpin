@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -30,12 +30,16 @@ See the GNU General Public License for more details.
  *   - the engine sets re->size to its own sizeof before the call; the renderer writes no byte at or past re->size;
  *   - the retail slots sit in the same order and with the same types in both families (the X lists below).
  *
- * Data passed by pointer keeps its retail layout and meaning: entity_t (0xEC stride), the first REFDEF_SIZE_RETAIL
- * bytes of refdef_t, dlight_t, particle_t, lightpaint_t. Engine-side extensions of that data are read by the renderer
- * only when the host declares them in refimport_t:
+ * Data passed by pointer keeps its retail layout and meaning: entity_t (0xEC stride on 32-bit), the first
+ * REFDEF_SIZE_RETAIL bytes of refdef_t, dlight_t, particle_t, lightpaint_t. Engine-side extensions of that data are
+ * read by the renderer only when the host declares them in refimport_t:
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
  *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there).
+ *
+ * The renderer's arithmetic counts on the default masked floating-point exceptions (it tests and clamps infinite and NaN
+ * results), so a host calls it with the x87 and SSE exceptions masked, as the engine does. A refdef_t with lightstyles
+ * NULL draws every light style at full.
  */
 #ifndef REF_EX_H
 #define REF_EX_H
@@ -45,7 +49,7 @@ See the GNU General Public License for more details.
 
 #define REF_API_VERSION_RETAIL	3		// refexport_retail_t.api_version that retail kingpin.exe 1.21 accepts
 #define REFEX_ABI				1		// bumped only by an incompatible change of the extended interface (ideally never)
-#define REFDEF_SIZE_RETAIL		0x80	// the retail refdef_t ends after lightpaints (0x7C)
+#define REFDEF_SIZE_RETAIL		((int)offsetof (refdef_t, gun_fov_y))	// the first refdef_t extension field (0x80 on 32-bit)
 
 // refimport_t.caps: what the host promises beyond the retail interface
 #define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
@@ -192,9 +196,24 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
  */
 typedef int	(*GetRefVersion_t) (const char **text);
 
-// the retail layouts are part of the ABI: 33 and 17 dwords on x86
+// the retail layouts are part of the ABI: 33 and 17 dwords on x86, refdef_t's extensions from 0x80
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
+_Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
+
+// the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
+// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
+// q_shared.h, and both include this file, so the copies cannot drift apart.
+ASSERT_SIZE_32_64 (entity_t, 236, 248);
+ASSERT_SIZE_32_64 (refdef_t, 132, 192);
+ASSERT_SIZE_32_64 (dlight_t, 44, 44);
+ASSERT_SIZE_32_64 (particle_t, 28, 28);
+ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
+ASSERT_SIZE_32_64 (lightstyle_t, 16, 16);
+ASSERT_SIZE_32_64 (entity_state_t, 848, 928);
+ASSERT_SIZE_32_64 (player_state_t, 768, 840);
+ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
+ASSERT_SIZE_32_64 (cvar_t, 28, 48);
 
 // the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
 // Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
