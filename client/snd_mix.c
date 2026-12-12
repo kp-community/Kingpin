@@ -332,7 +332,12 @@ void S_PaintChannels(int endtime)
 					if (sc->stereo)
 						S_PaintChannelFromStereo16 (ch, sc, count, ltime - paintedtime);
 					else if (sc->width == 1)// FIXME; 8 bit asm is wrong now
-						S_PaintChannelFrom8(ch, sc, count,  ltime - paintedtime);
+					{	// only the 16-bit path plays the echoes (count past ch->end): paint the sound, not what follows it
+						int		n = (ch->end - ltime < count) ? ch->end - ltime : count;
+
+						if (n > 0)
+							S_PaintChannelFrom8(ch, sc, n, ltime - paintedtime);
+					}
 					else
 						S_PaintChannelFrom16(ch, sc, count, ltime - paintedtime);
 	
