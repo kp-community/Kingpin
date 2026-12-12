@@ -1186,11 +1186,6 @@ void R_RecursiveWorldNode (mnode_t *node)
 
 /*
 =============
-R_DrawWorld
-=============
-*/
-/*
-=============
 R_ApplyHideFaces
 
 Diagnostic: r_hidefaces "id id ..." hides faces by index into the world model's surface
@@ -1249,6 +1244,11 @@ static void R_ApplyHideFaces (void)
 		R_Printf (PRINT_ALL, "r_hidefaces: %d faces hidden\n", n);
 }
 
+/*
+=============
+R_DrawWorld
+=============
+*/
 void R_DrawWorld (void)
 {
 	static entity_t	ent;
