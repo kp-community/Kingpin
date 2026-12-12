@@ -452,7 +452,7 @@ void CL_ParseTEnt (void)
 	   fire/smoke/steam cases (+ EXPLOSION1 h2), shf2 = `w` of SFXFIRE/SFXFIRET, shi0 = SFXFIREGO k + SNOW ny, shi1 = `size` of
 	   SFXFIRE/SFXFIRET/SFXSMOKE/SFXSMOKE2. */
 	float	shf0, shf1, shf2;
-	int		shi0, shi1;
+	int		shi0, shi1, shi2;
 	vec3_t	pos, pos2, dir;
 	explosion_t	*ex;
 	int		cnt, r;
@@ -649,8 +649,9 @@ void CL_ParseTEnt (void)
 			vel[1] = (f + f - 1.0) * (shi1 >> 3);
 			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f + 1.0) * (shi1 >> 2);
+			shi2 = shi1 - shi1 / 5;
 			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+				shi2, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 
@@ -683,8 +684,9 @@ void CL_ParseTEnt (void)
 			{
 				VectorCopy (dir, vel);
 			}
+			shi2 = shi1 - shi1 / 5;
 			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+				shi2, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 

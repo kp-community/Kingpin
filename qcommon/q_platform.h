@@ -29,12 +29,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
 //   __cdecl), with the MSVC behaviour, so call sites stay as they are.
-// - ASSERT_SIZE_32_64 (type, size32, size64): a compile-time check of the size of a structure shared with another
-//   binary, against size32 on 32-bit builds and size64 on 64-bit ones.
+// - ASSERT_SIZE_32_64 (type, size32, size64), ASSERT_OFFSET_32_64 (type, member, offset32, offset64): compile-time
+//   checks of the size of a structure shared with another binary, or of a member's offset in it, against the first
+//   value on 32-bit builds and the second on 64-bit ones.
 
 #ifndef Q_PLATFORM_H
 #define Q_PLATFORM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #if defined _MSC_VER && defined _M_IX86
@@ -55,6 +57,7 @@ _Static_assert (sizeof (short) == 2, "short is 16 bits");
 _Static_assert (sizeof (float) == 4, "float is 32 bits");
 
 #define ASSERT_SIZE_32_64(type, size32, size64)	_Static_assert (sizeof (type) == (sizeof (void *) == 4 ? (size32) : (size64)), #type " size")
+#define ASSERT_OFFSET_32_64(type, member, offset32, offset64)	_Static_assert (offsetof (type, member) == (sizeof (void *) == 4 ? (offset32) : (offset64)), #type "." #member " offset")
 
 
 #ifndef _WIN32

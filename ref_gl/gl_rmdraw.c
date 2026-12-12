@@ -1175,8 +1175,8 @@ static void RM_DrawObjectBoxes (const rmodel_t *rm, const entity_t *ent)
 	GL_TexEnv (GL_MODULATE);
 	for (object = 0; object < rm->num_objects; object++)
 	{
-		const float	*bounds = rm->object_bounds + ((size_t)rm->num_frames * object + ent->frame) * 6;
-		float		x0 = bounds[0], y0 = bounds[1], z0 = bounds[2], x1 = bounds[3], y1 = bounds[4], z1 = bounds[5];
+		const dmdxbbox_t	*box = &rm->object_bounds[(size_t)rm->num_frames * object + ent->frame];
+		float				x0 = box->mins[0], y0 = box->mins[1], z0 = box->mins[2], x1 = box->maxs[0], y1 = box->maxs[1], z1 = box->maxs[2];
 
 		qglDisable (GL_BLEND);
 		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

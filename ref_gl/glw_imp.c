@@ -36,7 +36,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <windows.h>
 #include "gl_local.h"
 #include "glw_win.h"
-#include "gl_crash.h"
 #include "winquake.h"
 #include "../win32/resource.h"
 
@@ -55,7 +54,6 @@ extern cvar_t *vid_ref;
 // set-up and tear-down, defined below
 qboolean GLimp_InitGL (void);
 void GLimp_Shutdown( void );
-static qboolean VerifyDriver( void );
 
 
 /*
@@ -424,39 +422,6 @@ void GLimp_Shutdown( void )
 */
 qboolean GLimp_Init( void *hinstance, void *wndproc )
 {
-#define OSR2_BUILD_NUMBER 1111
-
-	OSVERSIONINFOW	vinfo;
-
-	glw_state.allowdisplaydepthchange = false;
-
-	if ( R_OsVersion( &vinfo) )
-	{
-		if ( vinfo.dwMajorVersion > 4 )
-		{
-			glw_state.allowdisplaydepthchange = true;
-		}
-		else if ( vinfo.dwMajorVersion == 4 )
-		{
-			if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_NT )
-			{
-				glw_state.allowdisplaydepthchange = true;
-			}
-			else if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS )
-			{
-				if ( LOWORD( vinfo.dwBuildNumber ) >= OSR2_BUILD_NUMBER )
-				{
-					glw_state.allowdisplaydepthchange = true;
-				}
-			}
-		}
-	}
-	else
-	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - RtlGetVersion failed\n" );
-		return false;
-	}
-
 	glw_state.hInstance = ( HINSTANCE ) hinstance;
 	glw_state.wndproc = wndproc;
 
@@ -674,20 +639,6 @@ qboolean GLimp_InitGL (void)
 			return false;
 		}
 		DescribePixelFormat( glw_state.hDC, pixelformat, sizeof( pfd ), &pfd );
-
-		if ( !( pfd.dwFlags & PFD_GENERIC_ACCELERATED ) )
-		{
-			extern cvar_t *gl_allow_software;
-
-			if ( gl_allow_software->value )
-				glw_state.mcd_accelerated = true;
-			else
-				glw_state.mcd_accelerated = false;
-		}
-		else
-		{
-			glw_state.mcd_accelerated = true;
-		}
 	}
 
 	/*
@@ -718,12 +669,6 @@ qboolean GLimp_InitGL (void)
 		goto fail;
 	}
 
-	if ( !VerifyDriver() )
-	{
-		R_Printf ( PRINT_ALL, "GLimp_Init() - no hardware acceleration detected\n" );
-		goto fail;
-	}
-
 	/*
 	** print out PFD specifics 
 	*/
@@ -745,33 +690,12 @@ fail:
 	}
 	return false;
 }
-static qboolean VerifyDriver( void )
-{
-	char buffer[1024];
-
-	strcpy( buffer, qglGetString( GL_RENDERER ) );
-	strlwr( buffer );
-	if ( strcmp( buffer, "gdi generic" ) == 0 )
-		if ( !glw_state.mcd_accelerated )
-			return false;
-	return true;
-}
 
 /*
 ** GLimp_BeginFrame
 */
 void GLimp_BeginFrame( float camera_separation )
 {
-	if ( gl_bitdepth->modified )
-	{
-		if ( gl_bitdepth->value != 0 && !glw_state.allowdisplaydepthchange )
-		{
-			ri.Cvar_SetValue( "gl_bitdepth", 0 );
-			R_Printf ( PRINT_ALL, "gl_bitdepth requires Win95 OSR2.x or WinNT 4.x\n" );
-		}
-		gl_bitdepth->modified = false;
-	}
-
 	if ( camera_separation < 0 && gl_state.stereo_enabled )
 	{
 		qglDrawBuffer( GL_BACK_LEFT );

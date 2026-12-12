@@ -123,7 +123,7 @@ static void Mdl_DigestModel (FILE *log, const char *name, const unsigned char *f
 		Dig_Word (&emithash, (unsigned)em->kind);
 		Dig_Word (&emithash, (unsigned)em->src_vertex);
 		Dig_Word (&emithash, (unsigned)em->define);
-		for (k = 0; k < 17; k++)
+		for (k = 0; k < (int)(sizeof(sfxdef_t) / 4); k++)
 			Dig_Word (&emithash, ((const unsigned *)def)[k]);
 		if (em->kind == 0)
 		{

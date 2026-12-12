@@ -150,6 +150,11 @@ const char *Sys_HomeDir (void)
 	return "";
 }
 
+qboolean Sys_FileExists (char *path)
+{
+	return _access (path, 0) == 0;
+}
+
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return _chsize (_fileno (f), length);

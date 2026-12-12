@@ -143,7 +143,10 @@ static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int fr
 	{
 		n = SND_Resample (pcm, frames, channels, rate, dma.speed, &rs);
 		if (!rs)
+		{
+			Com_Printf ("%s: rejected: too long to resample to %i Hz\n", file, dma.speed);
 			return NULL;
+		}
 		if (loopstart >= 0)
 		{
 			loopstart = (int)((double)loopstart * dma.speed / rate);
@@ -322,7 +325,8 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 		else
 			Com_Printf ("%s: rejected: %s\n", namebuffer, why);
 		FS_FreeFile (data);
-		s->kp_refused = !sc;
+		if (!sc)
+			s->kp_refused = true;
 		return sc;
 	}
 	why = SND_WavInfo (data, size, &w);
@@ -343,6 +347,8 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 			free (pcm);
 		}
 		FS_FreeFile (data);
+		if (!sc)
+			s->kp_refused = true;
 		return sc;
 	}
 

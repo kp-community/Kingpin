@@ -616,7 +616,7 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 				acc[c] += x[c] * k;
 		}
 		for (c = 0; c < ch; c++)
-			out[j * ch + c] = acc[c];
+			out[(size_t)j * ch + c] = acc[c];
 	}
 	return n;
 }
@@ -624,9 +624,14 @@ int SND_RsPull (snd_resampler_t *r, float *out, int maxframes)
 int SND_Resample (const float *in, int frames, int channels, int inrate, int outrate, float **out)
 {
 	snd_resampler_t	r;
+	double			len;
 	int				n;
 
-	n = (int)((double)frames * outrate / inrate);
+	*out = NULL;
+	len = (double)frames * outrate / inrate;
+	if (len > SND_MAX_FRAMES)
+		return 0;
+	n = (int)len;
 	if (n < 1)
 		n = 1;
 	*out = (float *)calloc ((size_t)n * channels, sizeof(float));

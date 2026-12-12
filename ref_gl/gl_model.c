@@ -1948,7 +1948,7 @@ void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 			fx_props_t	*fp = (fx_props_t *)Hunk_Alloc (sizeof (fx_props_t)), d;
 
 			FX_PropsDefaults (fp);
-			FX_PropsDerive (fp, -1, sprout->numframes > 0 ? sprout->frames[0].name : NULL, 0, NULL);
+			FX_PropsDerive (fp, -1, sprout->numframes > 0 ? sprout->frames[0].name : NULL, NULL);
 			d = *fp;
 			FX_PropsApply (fp, -1, set, 5, rmp_report, mod->name);
 			FX_PropsDiffers (fp, &d);
