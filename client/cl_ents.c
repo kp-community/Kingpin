@@ -1349,7 +1349,15 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 								junc->end_height = junc->end_height * 0.75;
 							else
 								junc->end_height = junc->height;
-							VectorScale (junc->vel, 0.5, junc->vel);
+							if (trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER))
+							{
+								// a liquid puts the flame out: it ends half as big and nearly stops
+								junc->end_width = junc->end_width * 0.5;
+								junc->end_height = junc->end_height * 0.5;
+								VectorScale (junc->vel, 0.05, junc->vel);
+							}
+							else
+								VectorScale (junc->vel, 0.5, junc->vel);
 						}
 						junc->hit_wall = 1;
 					}
