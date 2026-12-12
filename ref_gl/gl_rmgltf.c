@@ -677,6 +677,35 @@ void *Gltf_Alloc (rm_arena_t *a, size_t size)
 	return p;
 }
 
+// what every replacement model takes from the original: the source kind, the header values the game reads, the sub-object count, the skin names
+// and the per-frame sub-object boxes
+void Gltf_CopyOriginal (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig)
+{
+	rm->source = orig->source;
+	rm->has_objects = orig->has_objects;
+	rm->hdr_ofs_end = orig->hdr_ofs_end;
+	rm->hdr_num_skins = orig->hdr_num_skins;
+	rm->hdr_num_glcmds = orig->hdr_num_glcmds;
+	rm->hdr_num_st = orig->hdr_num_st;
+	rm->hdr_num_tris = orig->hdr_num_tris;
+	rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
+	rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
+	rm->num_objects = orig->num_objects;
+	if (orig->num_skinnames > 0)
+	{
+		rm->num_skinnames = orig->num_skinnames;
+		rm->skinnames = (char (*)[MAX_SKINNAME])Gltf_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
+		memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
+	}
+	if (orig->object_bounds && orig->num_objects > 0)
+	{
+		size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
+
+		rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
+		memcpy (rm->object_bounds, orig->object_bounds, n);
+	}
+}
+
 static float Gltf_Dist2 (const float *a, const float *b)
 {
 	float	x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
@@ -3003,33 +3032,11 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 
 	// ---- the model ----
 	rm = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
-	rm->source = orig->source;
-	rm->has_objects = orig->has_objects;
+	Gltf_CopyOriginal (arena, rm, orig);
 	rm->gltf = 1;
 	rm->num_gltf_frames = nf;
-	rm->hdr_ofs_end = orig->hdr_ofs_end;
-	rm->hdr_num_skins = orig->hdr_num_skins;
-	rm->hdr_num_glcmds = orig->hdr_num_glcmds;
-	rm->hdr_num_st = orig->hdr_num_st;
-	rm->hdr_num_tris = orig->hdr_num_tris;
-	rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
-	rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
 	rm->num_frames = nf;
 	rm->num_poseverts = nfv;
-	rm->num_objects = orig->num_objects;
-	if (orig->num_skinnames > 0)
-	{
-		rm->num_skinnames = orig->num_skinnames;
-		rm->skinnames = (char (*)[MAX_SKINNAME])Gltf_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
-		memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
-	}
-	if (orig->object_bounds && orig->num_objects > 0)
-	{
-		size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
-
-		rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
-		memcpy (rm->object_bounds, orig->object_bounds, n);
-	}
 	rm->num_verts = nfv;
 	rm->verts = (rm_vert_t *)Gltf_Alloc (arena, (size_t)nfv * sizeof(rm_vert_t));
 	rm->frames = (rm_frame_t *)Gltf_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
@@ -4406,34 +4413,11 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 
 		// ---- the model ----
 		rm = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
-		rm->source = orig->source;
-		rm->has_objects = orig->has_objects;
+		Gltf_CopyOriginal (arena, rm, orig);
 		rm->gltf = 1;
 		rm->num_gltf_frames = nframes;
-		rm->hdr_ofs_end = orig->hdr_ofs_end;
-		rm->hdr_num_skins = orig->hdr_num_skins;
-		rm->hdr_num_glcmds = orig->hdr_num_glcmds;
-		rm->hdr_num_st = orig->hdr_num_st;
-		rm->hdr_num_tris = orig->hdr_num_tris;
-		rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
-		rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
 		rm->num_frames = nframes;
 		rm->num_poseverts = nv;
-		rm->num_objects = orig->num_objects;
-
-		if (orig->num_skinnames > 0)
-		{
-			rm->num_skinnames = orig->num_skinnames;
-			rm->skinnames = (char (*)[MAX_SKINNAME])Gltf_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
-			memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
-		}
-		if (orig->object_bounds && orig->num_objects > 0)
-		{
-			size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
-
-			rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
-			memcpy (rm->object_bounds, orig->object_bounds, n);
-		}
 
 		rm->num_verts = nv;
 		rm->verts = (rm_vert_t *)Gltf_Alloc (arena, (size_t)nv * sizeof(rm_vert_t));
