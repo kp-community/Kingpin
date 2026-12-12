@@ -309,7 +309,7 @@ float Q_fabs (float f)
 #endif
 }
 
-#if KP_MSVC_X86 && !defined C_ONLY
+#if id386
 #pragma warning (disable:4035)
 __declspec( naked ) long Q_ftol( float f )
 {

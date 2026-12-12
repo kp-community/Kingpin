@@ -49,8 +49,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <time.h>
 
 
-// the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
-#if KP_MSVC_X86 && !defined C_ONLY
+// the x86 assembly paths (Q_ftol, BoxOnPlaneSide): MSVC for 32-bit x86 only (q_platform.h); every other build takes the
+// C paths, Clang (clang-cl, for clang-tidy) too, as it cannot parse them
+#if KP_MSVC_X86 && !defined C_ONLY && !defined __clang__
 #define id386	1
 #else
 #define id386	0
@@ -161,7 +162,7 @@ extern vec3_t vec3_origin;
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
 // float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
-#if KP_MSVC_X86 && !defined C_ONLY
+#if id386
 extern long Q_ftol( float f );
 #else
 #define Q_ftol( f ) lrintf (f)
