@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -243,8 +243,8 @@ static int POST_Entry (void)
 		POST_UnitsDone ();
 		qglDeleteTextures (1, &t);
 	}
-	post.half_float = glcaps.version_major >= 3 || (strstr (gl_config.extensions_string, "GL_ARB_texture_float")
-		&& strstr (gl_config.extensions_string, "GL_ARB_half_float_pixel"));
+	post.half_float = glcaps.version_major >= 3 || (GLC_Extension ("GL_ARB_texture_float")
+		&& GLC_Extension ("GL_ARB_half_float_pixel"));
 	if (!post.half_float)
 		ri.Con_Printf (PRINT_ALL, "post effects: no half-float textures: bloom levels are 8 bit (faint glow may band)\n");
 	post.state = 1;
@@ -337,7 +337,7 @@ static int POST_Scene (void)
 		&& (post.mode == 0 || post.resolve == (int)pv_resolve))
 		return 1;
 	POST_FreeScene ();
-	if ((int)vid.width > post.max_rb || (int)vid.height > post.max_rb)
+	if (vid.width > post.max_rb || vid.height > post.max_rb)
 		return POST_Fail ("the window is larger than the largest framebuffer", 0);
 	if (pv_frame == 0)
 	{

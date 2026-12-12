@@ -23,10 +23,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../client/client.h"
 #include "../client/snd_loc.h"
 #include "winquake.h"
+#include <dsound.h>
 
 #define iDirectSoundCreate(a,b,c)	pDirectSoundCreate(a,b,c)
 
-HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS, IUnknown FAR *pUnkOuter);
+static HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS, IUnknown FAR *pUnkOuter);
 
 // 64K is > 1 second at 16-bit, 22050 Hz
 #define	WAV_BUFFERS				64
@@ -36,8 +37,8 @@ HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR *lplpDS
 
 typedef enum {SIS_SUCCESS, SIS_FAILURE, SIS_NOTAVAIL} sndinitstat;
 
-cvar_t	*s_wavonly;
-cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (the original game) = silent while the window is not active
+static cvar_t	*s_wavonly;
+static cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (the original game) = silent while the window is not active
 
 static qboolean	dsound_init;
 static qboolean	wav_init;
@@ -55,26 +56,24 @@ static int	snd_sent, snd_completed;
  */ 
 
 
-HANDLE		hData;
-HPSTR		lpData, lpData2;
+static HANDLE		hData;
+static HPSTR		lpData;
 
-HGLOBAL		hWaveHdr;
-LPWAVEHDR	lpWaveHdr;
+static HGLOBAL		hWaveHdr;
+static LPWAVEHDR	lpWaveHdr;
 
-HWAVEOUT    hWaveOut; 
+static HWAVEOUT	hWaveOut;
 
-WAVEOUTCAPS	wavecaps;
+static DWORD	gSndBufSize;
 
-DWORD	gSndBufSize;
+static MMTIME		mmstarttime;
 
-MMTIME		mmstarttime;
+static LPDIRECTSOUND pDS;
+static LPDIRECTSOUNDBUFFER pDSBuf, pDSPBuf;
 
-LPDIRECTSOUND pDS;
-LPDIRECTSOUNDBUFFER pDSBuf, pDSPBuf;
+static HINSTANCE hInstDS;
 
-HINSTANCE hInstDS;
-
-qboolean SNDDMA_InitDirect (void);
+sndinitstat SNDDMA_InitDirect (void);
 qboolean SNDDMA_InitWav (void);
 
 void FreeSound( void );
@@ -339,6 +338,7 @@ void FreeSound (void)
 	hData = 0;
 	hWaveHdr = 0;
 	lpData = NULL;
+	dma.buffer = NULL;
 	lpWaveHdr = NULL;
 	dsound_init = false;
 	wav_init = false;
@@ -376,7 +376,7 @@ sndinitstat SNDDMA_InitDirect (void)
 		}
 
 		Com_DPrintf ("ok\n");
-		pDirectSoundCreate = (void *)GetProcAddress(hInstDS,"DirectSoundCreate");
+		pDirectSoundCreate = (HRESULT (WINAPI *)(GUID FAR *, LPDIRECTSOUND FAR *, IUnknown FAR *))GetProcAddress(hInstDS,"DirectSoundCreate");
 
 		if (!pDirectSoundCreate)
 		{
@@ -646,8 +646,7 @@ int SNDDMA_Init(void)
 
 	if (!dsound_init && !wav_init)
 	{
-		if (snd_firsttime)
-			Com_Printf ("*** No sound device initialized ***\n");
+		Com_Printf ("*** No sound device initialized ***\n");
 
 		return 0;
 	}
@@ -667,10 +666,10 @@ how many sample are required to fill it up.
 int SNDDMA_GetDMAPos(void)
 {
 	MMTIME	mmtime;
-	int		s;
+	int		s = 0;
 	DWORD	dwWrite;
 
-	if (dsound_init) 
+	if (dsound_init)
 	{
 		mmtime.wType = TIME_SAMPLES;
 		pDSBuf->lpVtbl->GetCurrentPosition(pDSBuf, &mmtime.u.sample, &dwWrite);
@@ -711,12 +710,14 @@ void SNDDMA_BeginPainting (void)
 	// if the buffer was lost or stopped, restore it and/or restart it
 	if (pDSBuf->lpVtbl->GetStatus (pDSBuf, &dwStatus) != DS_OK)
 		Com_Printf ("Couldn't get sound buffer status\n");
-	
-	if (dwStatus & DSBSTATUS_BUFFERLOST)
-		pDSBuf->lpVtbl->Restore (pDSBuf);
-	
-	if (!(dwStatus & DSBSTATUS_PLAYING))
-		pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
+	else
+	{
+		if (dwStatus & DSBSTATUS_BUFFERLOST)
+			pDSBuf->lpVtbl->Restore (pDSBuf);
+
+		if (!(dwStatus & DSBSTATUS_PLAYING))
+			pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
+	}
 
 	// lock the dsound buffer
 
@@ -806,7 +807,7 @@ void SNDDMA_Submit(void)
 		if (wResult != MMSYSERR_NOERROR)
 		{ 
 			Com_Printf ("Failed to write block to device\n");
-			FreeSound ();
+			S_Shutdown ();
 			return; 
 		} 
 	}
@@ -840,7 +841,8 @@ void S_Activate (qboolean active)
 	{
 		if ( pDS && cl_hwnd && snd_isdirect && !pDSBuf )		// s_focus 0 kept the buffers: nothing to do
 		{
-			DS_CreateBuffers();
+			if ( !DS_CreateBuffers() )
+				S_Shutdown ();
 		}
 	}
 	else

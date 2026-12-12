@@ -79,6 +79,7 @@ _Static_assert (sizeof (centity_t) == 0xA24, "centity_size");
 #endif
 
 #define MAX_CLIENTWEAPONMODELS		16		// Kingpin 1.21: 16 (Quake II 3.19: 20)
+#define DEFAULT_PLAYER_SKINS		"018 016 010"	// the head, body and legs skin numbers of the default player
 /* Kingpin clientinfo_t (0x104 bytes): CL_LoadClientinfo fills name, icon / iconname, model[] / skin[] (CL_LoadClientModelParts /
    CL_LoadClientSkins) and clears weaponmodel[]. There is no 'cinfo' copy in Kingpin. */
 typedef struct

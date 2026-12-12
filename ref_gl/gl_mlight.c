@@ -1,7 +1,7 @@
 /*
 gl_mlight.c -- model lighting: the lights around an entity and per-vertex light
 
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or modify it under the terms of the GNU
 General Public License as published by the Free Software Foundation; either version 2 of the License,
@@ -140,7 +140,7 @@ void ML_Gather (vec3_t sample_origin)
 			continue;
 		slot = ml_count;
 		VectorCopy (lighting->light_colors[light], ml_raw_colors[slot]);
-		if (r_worldmodel && r_newrefdef.lightstyles)
+		if (r_worldmodel)
 		{
 			const float	*style_rgb = r_newrefdef.lightstyles[lighting->light_styles[light]].rgb;
 

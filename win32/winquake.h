@@ -23,16 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <windows.h>
 
-#include <dsound.h>
-
-#define	WINDOW_STYLE	(WS_OVERLAPPED|WS_BORDER|WS_CAPTION|WS_VISIBLE)
-
 extern	HINSTANCE	global_hInstance;
-
-extern LPDIRECTSOUND pDS;
-extern LPDIRECTSOUNDBUFFER pDSBuf;
-
-extern DWORD gSndBufSize;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
@@ -50,5 +41,3 @@ void WIN_FocusActivate (qboolean active);	// after the game became active or ina
 void WIN_FocusEvent (int change, HWND other, DWORD now);	// WM_ACTIVATE's "win.focus" event (change: WA_*)
 void VID_WinState (int level);			// the "win.state" event at that log level
 
-extern int		window_center_x, window_center_y;
-extern RECT		window_rect;

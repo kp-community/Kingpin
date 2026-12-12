@@ -1,7 +1,7 @@
 /*
 gl_sprfx.c -- effect sprites: spawning, ageing, blending and drawing
 
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or modify it under the terms of the GNU
 General Public License as published by the Free Software Foundation; either version 2 of the License,
@@ -492,18 +492,14 @@ void SPR_DrawOne (spr_t *sprite)
 	PROF_COUNT (PROFC_SPRITES_DRAWN, 1);
 
 	// depth hack: the sprite is drawn in the front part of the depth range
-	if (sprite->flags & SFX_FLAG_DEPTHHACK)
+	if (((sprite->flags & SFX_FLAG_DEPTHHACK) != 0) != spr_depthhack)
 	{
-		if (!spr_depthhack)
-		{
+		spr_depthhack = !spr_depthhack;
+		if (spr_depthhack)
 			FX_DepthRange (gldepthmin, gldepthmin + 0.3 * (gldepthmax - gldepthmin));
-			spr_depthhack = 1;
-		}
-	}
-	else if (spr_depthhack)
-	{
-		FX_DepthRange (gldepthmin, gldepthmax);
-		spr_depthhack = 0;
+		else
+			FX_DepthRange (gldepthmin, gldepthmax);
+		FX_PropsShade (props);
 	}
 
 	flip_s = sprite->rnd != 0;
@@ -532,11 +528,12 @@ void SPR_DrawOne (spr_t *sprite)
 		else
 			frame = sprite->age / frame_life;
 
-		cell = (int)floor (frame * cols * rows);
-		if (cell < 0)
-			cell = 0;
-		if (cell > cols * rows - 1)
-			cell = cols * rows - 1;
+		frame = frame * cols * rows;
+		if (!(frame >= 0))
+			frame = 0;
+		else if (frame > cols * rows - 1)
+			frame = (float)(cols * rows - 1);
+		cell = (int)floor (frame);
 		cell_s = (float)(cell % cols) / cols;
 		cell_t = (float)(cell / cols) / rows;
 

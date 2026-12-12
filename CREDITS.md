@@ -1,19 +1,22 @@
 # Credits
 
-kp-engine is free software under the GNU General Public License, version 2 or later (see `LICENSE`).
-Copyright (C) 2026 The kp-engine contributors.
+Community Kingpin is free software under the GNU General Public License, version 2 or later (see `LICENSE`).
+Copyright (C) 2026 The Community Kingpin contributors.
+
+The Community Kingpin contributors are the people whose work is in this repository and its history. The code first
+released in the kp-engine and kp-refgl repositories is part of this work.
 
 ## Based on
 
-- **Quake II 3.19** by id Software. kp-engine starts from id Software's Quake II 3.19 engine source (the first commit of
-  this repository), released under the GNU General Public License, version 2 or (at your option) any later version.
+- **Quake II 3.19** by id Software. The engine starts from id Software's Quake II 3.19 engine source (the first commit
+  of this repository), released under the GNU General Public License, version 2 or (at your option) any later version.
   Copyright (C) 1997-2001 Id Software, Inc.
 - **Kingpin: Life of Crime 1.21** by Xatrix Entertainment. The second commit carries the engine behaviour of Kingpin
   1.21, so that the original game's files, game DLL, servers and renderer interface work with it.
-- **kpded2** by MonkeyHarris (MH), the Kingpin dedicated server based on **R1Q2** by R1CH. kp-engine 1.22 brings its
-  server extensions into `server/` (the download list, game-feature extensions, snap rounding, idle mode, server browser
-  information), with the client behaviour that goes with them. kpded2's source carries id Software's GPL notice
-  (version 2 or, at your option, any later version). https://github.com/MonkeyHarris/kpded2
+- **kpded2** by MonkeyHarris (MH), the Kingpin dedicated server based on **R1Q2** by R1CH. Community Kingpin 1.22 brings
+  its server extensions into `server/` (the download list, game-feature extensions, snap rounding, idle mode, server
+  browser information), with the client behaviour that goes with them. kpded2's source carries id Software's GPL
+  notice (version 2 or, at your option, any later version). https://github.com/MonkeyHarris/kpded2
 
 ## Thanks
 
@@ -23,7 +26,7 @@ Copyright (C) 2026 The kp-engine contributors.
 - **MonkeyHarris**, for kpded2, the server whose extensions 1.22 follows.
 - **R1CH**, for R1Q2, the Quake II server that kpded2 grew from.
 - **lordrius** (https://www.moddb.com/members/lordrius), for the artwork of the icon (`win32/kingpin.ico`), used with permission.
-- **kp-refgl**, the renderer (`ref_gl/`, with its own credits and licence notes in `ref_gl/CREDITS.md`).
+- The renderer (`ref_gl/`) has its own credits and licence notes in `ref_gl/CREDITS.md`.
 
 ## Third-party code
 

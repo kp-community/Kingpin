@@ -605,6 +605,31 @@ void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 
 /*
 ==================
+MSG_ModelPartChanges
+
+What a delta of one model part carries: 1 modelindex, 2 invisible_objects,
+4 skinnum. Only these fields are sent, so only they count as a change; the
+rest of a model_part_t and its padding never reach the wire. Zero means
+there is nothing to send for the part.
+==================
+*/
+int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to)
+{
+	int		b;
+
+	b = 0;
+	if (to->modelindex != from->modelindex)
+		b |= 1;
+	if (to->invisible_objects != from->invisible_objects)
+		b |= 2;
+	if (memcmp (to->skinnum, from->skinnum, MAX_MODELPART_OBJECTS))
+		b |= 4;
+	return b;
+}
+
+
+/*
+==================
 MSG_WriteDeltaEntity
 
 Writes part of a packetentities message.
@@ -616,6 +641,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	int				partmasko1, im, j, skinmask5o, n, lightbitsj;
 	int				b;
 	int	bits1;
+	int				partbits[MAX_MODEL_PARTS];
 
 	if (!to->number)
 		Com_Error (ERR_FATAL, "Unset entity number");
@@ -704,11 +730,18 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	
 	if ( to->modelindex != from->modelindex )
 		bits1 |= U_MODEL;
+	partmasko1 = 0;
 	if (!(to->modelindex == 255 && version >= 0x72))
 	{
 		if ( to->num_parts != from->num_parts)
 			bits1 |= U_NUMPARTS;
-		if (memcmp (to->model_parts, from->model_parts, sizeof(to->model_parts)))
+		for (im=0 ; im<MAX_MODEL_PARTS ; im++)
+		{
+			partbits[im] = MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]);
+			if (partbits[im])
+				partmasko1 |= 1<<im;
+		}
+		if (partmasko1)
 			bits1 |= U_MODELPARTS;
 	}
 	else
@@ -784,24 +817,12 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_MODELPARTS)
 		{
 			// one mask byte of the parts that changed, then per part a mask of what changed
-			partmasko1 = 0;
-			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
-			{
-				if (memcmp (&to->model_parts[im], &from->model_parts[im], sizeof(model_part_t)))
-					partmasko1 |= 1<<im;
-			}
 			MSG_WriteByte (msg, partmasko1);
 	
 			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
 			{
 				if (!(partmasko1 & (1<<im))) continue;
-				b = 0;
-					if (to->model_parts[im].modelindex != from->model_parts[im].modelindex)
-						b |= 1;
-					if (to->model_parts[im].invisible_objects != from->model_parts[im].invisible_objects)
-						b |= 2;
-					if (memcmp (to->model_parts[im].skinnum, from->model_parts[im].skinnum, MAX_MODELPART_OBJECTS))
-						b |= 4;
+				b = partbits[im];
 					MSG_WriteByte (msg, b);
 	
 					if (b & 1)

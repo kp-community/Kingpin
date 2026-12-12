@@ -1,0 +1,145 @@
+# Renderer tests
+
+Tests that check `ref_gl.dll` through its interface with the engine, without the game and without game data.
+`kpreplay` (in `replay/`) loads the renderer as the engine does, plays a recording of an engine's calls into it (a text
+file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
+it is asked for. The recordings are written by a scene generator, on maps, models and pictures that are made when the
+tests run, so nothing generated is committed. Each scene checks one part of the interface: the list limits, entity
+flags, the animation layer, the model formats, the view, the 2D calls, map changes and a video restart.
+
+| Path | What |
+|---|---|
+| `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
+| `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
+| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`) |
+| `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
+| `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
+| `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
+| `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
+| `pyproject.toml` | the settings of the Python checks |
+
+## Building and running
+
+The tests build with the CMake option `KP_BUILD_TESTS` and run with CTest, for the `win32-release` or the `win64`
+preset. In a Command Prompt, from the repository's root:
+
+```
+tools\vc14env.cmd
+cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=C:\mesa\x86
+cmake --build --preset win32-release
+ctest --test-dir build\win32-release
+```
+
+For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
+
+- They need Python 3.10 or later, which CMake looks for only when `KP_BUILD_TESTS` is on. The option changes nothing in
+  `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
+- `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
+  [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
+  `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x86` folder for `win32-release` and its
+  `x64` folder for `win64`. The picture hashes hold only on that llvmpipe. x86 and x64 give the same frames on it, so
+  one set of hash files serves both. Without `KP_MESA_DIR` the picture scenes show as disabled and the other scenes run
+  on the system's OpenGL driver.
+- llvmpipe runs with 4 threads, 128-bit vectors and AVX at most (`LP_NUM_THREADS=4`, `LP_NATIVE_VECTOR_WIDTH=128`,
+  `GALLIUM_OVERRIDE_CPU_CAPS=avx`), so a CPU with AVX2 or AVX-512 compiles the same code as one with AVX only. A
+  variable set in the environment wins.
+- CTest first generates the game folder and the recordings (`replay.content`, `replay.scenes`), then runs one test per
+  scene (`replay.<scene>`, 120 seconds at most each).
+  `ctest --test-dir build\win32-release -R replay.view_areabits --output-on-failure` runs one.
+  The files of a play are in `build\<preset>\tests\replay\out\<scene>`: `replay.log` (what the renderer printed, the
+  mismatches) and `shots.txt` (the hash lines of the frames).
+- The tests build on Windows only for now. Elsewhere the option builds nothing and says so.
+
+## What each scene expects
+
+| Expectation | Passes when |
+|---|---|
+| picture | the scene gives the frames its hash file holds, each with exactly the hash the file holds |
+| survive | the scene plays to the end with exit code 0 (the picture is not compared) |
+| refuse | the renderer prints the documented refusal and the scene goes on |
+| drop | the renderer ends a call with the recorded `ERR_DROP` and the scene goes on |
+
+`kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
+
+A frame that differs is reported with the number of 32x32 tiles that differ. When the play's environment (GL renderer
+and version, llvmpipe settings) is not the hash file's, both are printed too; a play starts with a line that names the
+CPU and its features that change the code llvmpipe compiles.
+
+## run.py by hand
+
+`replay/run.py` is what CTest runs; its commands also work by hand (`python tests\replay\run.py ...`):
+
+| Command | What |
+|---|---|
+| `content DIR` | writes the generated game folder (`DIR\main`) |
+| `scenes OUTDIR` | writes the recordings (`OUTDIR\<scene>.refrec`, `.refrec.blob`, `.shots`) |
+| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless]` | plays the scenes and checks them |
+| `list [--names]` | the scenes, their expectations and what each sends |
+
+For example, to look at one scene of a `win32-release` build (CTest has made the game folder and the recordings):
+
+```
+set B=build\win32-release
+python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%\ref_gl.dll --game %B%\tests\replay\game ^
+  --scenes %B%\tests\replay\scenes --hashes tests\replay\hashes\windows --gl-driver C:\mesa\x86\opengl32.dll ^
+  --only view_areabits --pictures
+```
+
+`--pictures` also writes the saved frames as `kpshot_<n>.tga` beside `shots.txt` (`<out>\<scene>`, by default
+`replay-out\<scene>`). `--set NAME VALUE` gives a cvar another value than the recording's. `--gl-driver` is the OpenGL
+library the renderer loads; its folder goes on `PATH` for the libraries beside it.
+
+The renderer's window stays hidden and takes no focus, so the tests can run while you work: `kpreplay` points the
+renderer's imports of `CreateWindowExA` (without `WS_VISIBLE`), `ShowWindow`, `SetForegroundWindow` and `SetFocus` at
+its own versions, as it does for the clock, and `replay.log` lists each patch. `--show-window` shows the window as the
+engine would, to watch a scene; the frames are the same either way.
+
+## When a picture changes
+
+A change that alters a picture on purpose comes with new hash files. `play --bless` (the command above without
+`--only`, or with the scenes that changed) writes a scene's hash file only when:
+
+- the play gives every frame the scene asks for;
+- no frame is one colour over more than 98% of the picture (a broken picture is not blessed);
+- a second play, in a fresh process, gives the same frames;
+- a third play with `gl_clear 1` (the renderer clears the screen at the start of each frame) gives the same frames too,
+  so no pixel is left from an earlier frame. A scene whose view does not cover the screen draws a full-screen picture
+  first.
+
+Otherwise the scene fails and its hash file stays as it was. A bless also writes the frames of its first play as
+pictures (`kpshot_<n>.tga`), to look at before committing. Each picture scene writes a short caption in its frames, at
+the top (at the bottom in the 2D scenes), saying what the picture must show. Bless on `win32-release` and on `win64`: both must write
+the same files. The pull request then shows which pictures changed.
+
+## Adding a scene
+
+Drop a file named as its function into a group folder: `replay/scenes/<group>/<scene>.py`, holding one function
+`<scene>` with the `@scene` decorator of `replay/scenes/common.py` (its expectation and the frames to save); its
+docstring says what it sends. The file's name is the scene's name, unique over all groups: its CTest test is
+`replay.<scene>` and its hash file `<scene>.refhash`. A new group is a new folder with an `__init__.py` (the licence
+header). The scenes run by group, then by name. A new picture scene needs a bless.
+
+The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
+a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
+without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
+
+## Python checks
+
+The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
+[mypy](https://mypy.readthedocs.io/) in strict mode, with the settings in `pyproject.toml`. With
+[uv](https://docs.astral.sh/uv/) installed, from the repository's root:
+
+```
+uvx ruff@0.17.6 check tests
+uvx ruff@0.17.6 format --check tests
+uvx mypy@2.4.1 --config-file tests/pyproject.toml
+```
+
+`uvx ruff@0.17.6 format tests` rewrites the files in the formatter's layout. A change to the scripts passes all three.
+
+## CI
+
+Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
+download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
+build; a failed test prints its output, with the runner's CPU line. The `Python (tests)` job runs the three Python
+checks on Linux.

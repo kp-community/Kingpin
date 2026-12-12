@@ -1546,7 +1546,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		if (strlen(model_name) < 4)
 		{
 			Com_sprintf (model_name, sizeof(model_name), "male_thug");
-			Com_sprintf (skin_name, sizeof(skin_name), "018 016 010");
+			Com_sprintf (skin_name, sizeof(skin_name), DEFAULT_PLAYER_SKINS);
 			Com_sprintf (variant, sizeof(variant), "0");
 		}
 
@@ -1565,7 +1565,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 			{
 				strcpy (model_name, "male_thug");
 				Com_sprintf (model_dir, sizeof(model_dir), "players/male_thug/");
-				Com_sprintf (skin_names, sizeof(skin_names), "018 016 010");
+				Com_sprintf (skin_names, sizeof(skin_names), DEFAULT_PLAYER_SKINS);
 				Com_sprintf (variant, sizeof(variant), "0");
 				CL_LoadClientModelParts (ci, model_dir, variant);
 			}
@@ -1627,7 +1627,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		Com_sprintf (model_dir, sizeof(model_dir), "players/male_thug/");
 				// try male
 				Com_sprintf (weapon_filename, sizeof(weapon_filename), "players/male_thug/gun.mdx");
-		Com_sprintf (skin_names, sizeof(skin_names), "018 016 010");
+		Com_sprintf (skin_names, sizeof(skin_names), DEFAULT_PLAYER_SKINS);
 		Com_sprintf (variant, sizeof(variant), "0");
 		CL_LoadClientModelParts (ci, model_dir, variant);
 		memset (ci->weaponmodel, 0, sizeof(ci->weaponmodel));
