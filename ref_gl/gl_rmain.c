@@ -144,8 +144,8 @@ cvar_t	*gl_texturemode;
 cvar_t	*gl_texturealphamode;
 cvar_t	*gl_texturesolidmode;
 cvar_t	*gl_lockpvs;
-
 cvar_t	*gl_3dlabs_broken;
+
 
 cvar_t	*vid_fullscreen;
 cvar_t	*vid_size;		// engine-owned: "WxH" overrides gl_mode
@@ -194,7 +194,6 @@ image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tg
 void R_DrawBeam (entity_t *e);
 void SPR_DrawAll (void);
 void R_RenderFrame (refdef_t *refdef);
-void GL_DrawStereoPattern (void);
 void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 
 // module entry points
@@ -1072,10 +1071,6 @@ void R_RenderView (refdef_t *refdef)
 
 	POST_Begin ();
 
-	// 3dfx drivers only
-	if (gl_finish->value && gl_driver->string[0] == '3')
-		qglFinish ();
-
 	PROF_BEGIN (PROF_SETUP);
 	PROF_BEGIN (PROF_SETUP_FRAME);
 	R_SetupFrame ();
@@ -1347,8 +1342,8 @@ static const struct
 	{ &gl_multisample,				"gl_multisample",			"0",		CVAR_ARCHIVE },
 
 	{ &gl_saturatelighting,			"gl_saturatelighting",		"0",		0 },
-
 	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		CVAR_ARCHIVE },
+
 
 	// Kingpin: fog, surfaces, sprites, models and images
 	{ &gl_fog,						"gl_fog",					"1",		CVAR_ARCHIVE },
@@ -1411,13 +1406,6 @@ qboolean R_SetMode (void)
 	rserr_t err;
 	qboolean fullscreen;
 
-	if ( vid_fullscreen->modified && !gl_config.allow_cds )
-	{
-		ri.Con_Printf( PRINT_ALL, "R_SetMode() - CDS not allowed with this driver\n" );
-		ri.Cvar_SetValue( "vid_fullscreen", !vid_fullscreen->value );
-		vid_fullscreen->modified = false;
-	}
-
 	fullscreen = vid_fullscreen->value;
 
 	vid_fullscreen->modified = false;
@@ -1464,7 +1452,6 @@ R_Init
 */
 int R_Init (void *hinstance, void *hWnd)
 {
-	char		renderer_buffer[1000];
 	const char	*extensions;
 	int			gl_error;
 	int			index;
@@ -1529,95 +1516,9 @@ int R_Init (void *hinstance, void *hWnd)
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
 	extensions = gl_config.extensions_string ? gl_config.extensions_string : "";
 
-	Com_sprintf (renderer_buffer, sizeof (renderer_buffer), "%s", gl_config.renderer_string ? gl_config.renderer_string : "");
-	kp_strlwr( renderer_buffer );
-
-	if ( strstr( renderer_buffer, "voodoo" ) )
-	{
-		if ( !strstr( renderer_buffer, "rush" ) )
-			gl_config.renderer = GL_RENDERER_VOODOO;
-		else
-			gl_config.renderer = GL_RENDERER_VOODOO_RUSH;
-	}
-	else if ( strstr( renderer_buffer, "permedia" ) )
-		gl_config.renderer = GL_RENDERER_PERMEDIA2;
-	else if ( strstr( renderer_buffer, "glint" ) )
-		gl_config.renderer = GL_RENDERER_GLINT_MX;
-	else if ( strstr( renderer_buffer, "glzicd" ) )
-		gl_config.renderer = GL_RENDERER_REALIZM;
-	else if ( strstr( renderer_buffer, "gdi" ) )
-		gl_config.renderer = GL_RENDERER_MCD;
-	else if ( strstr( renderer_buffer, "pcx2" ) )
-		gl_config.renderer = GL_RENDERER_PCX2;
-	else if ( strstr( renderer_buffer, "verite" ) )
-		gl_config.renderer = GL_RENDERER_RENDITION;
-	else if ( strstr( renderer_buffer, "riva" ) )
-		gl_config.renderer = 0x30000000;
-	else
-		gl_config.renderer = GL_RENDERER_OTHER;
-
-	if ( toupper( gl_monolightmap->string[1] ) != 'F' )
-	{
-		if ( gl_config.renderer == GL_RENDERER_PERMEDIA2 )
-		{
-			ri.Cvar_Set( "gl_monolightmap", "A" );
-			ri.Con_Printf( PRINT_ALL, "...using gl_monolightmap 'a'\n" );
-		}
-		else
-		{
-			ri.Cvar_Set( "gl_monolightmap", "0" );
-		}
-	}
-
-	// power vr can't have anything stay in the framebuffer, so
-	// the screen needs to redraw the tiled background every frame
-	if ( gl_config.renderer & GL_RENDERER_POWERVR )
-	{
-		ri.Cvar_Set( "scr_drawall", "1" );
-	}
-	else
-	{
-		ri.Cvar_Set( "scr_drawall", "0" );
-	}
-
-	// MCD has buffering issues
-	if ( gl_config.renderer == GL_RENDERER_MCD )
-	{
-		ri.Cvar_SetValue( "gl_finish", 1 );
-	}
-
-	if ( gl_config.renderer & GL_RENDERER_3DLABS )
-	{
-		if ( gl_3dlabs_broken->value )
-			gl_config.allow_cds = false;
-		else
-			gl_config.allow_cds = true;
-	}
-	else
-	{
-		gl_config.allow_cds = true;
-	}
-
-	if ( gl_config.allow_cds )
-		ri.Con_Printf( PRINT_ALL, "...allowing CDS\n" );
-	else
-		ri.Con_Printf( PRINT_ALL, "...disabling CDS\n" );
-
 	/*
 	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
 	*/
-	if ( strstr( extensions, "GL_EXT_compiled_vertex_array" ) ||
-		 strstr( extensions, "GL_SGI_compiled_vertex_array" ) )
-	{
-		ri.Con_Printf( PRINT_ALL, "...enabling GL_EXT_compiled_vertex_array\n" );
-		*( void ** ) &qglLockArraysEXT = QGL_GetProcAddress( "glLockArraysEXT" );
-		*( void ** ) &qglUnlockArraysEXT = QGL_GetProcAddress( "glUnlockArraysEXT" );
-	}
-	else
-	{
-		ri.Con_Printf( PRINT_ALL, "...GL_EXT_compiled_vertex_array not found\n" );
-	}
-
 #ifdef _WIN32
 	if ( strstr( extensions, "WGL_EXT_swap_control" ) )
 	{
@@ -1648,24 +1549,6 @@ int R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
-	if ( strstr( extensions, "GL_EXT_paletted_texture" ) &&
-		 strstr( extensions, "GL_EXT_shared_texture_palette" ) )
-	{
-		if ( gl_ext_palettedtexture->value )
-		{
-			ri.Con_Printf( PRINT_ALL, "...using GL_EXT_shared_texture_palette\n" );
-			*( void ** ) &qglColorTableEXT = QGL_GetProcAddress( "glColorTableEXT" );
-		}
-		else
-		{
-			ri.Con_Printf( PRINT_ALL, "...ignoring GL_EXT_shared_texture_palette\n" );
-		}
-	}
-	else
-	{
-		ri.Con_Printf( PRINT_ALL, "...GL_EXT_shared_texture_palette not found\n" );
-	}
-
 	if ( strstr( extensions, "GL_ARB_multitexture" ) )
 	{
 		if ( gl_ext_multitexture->value )
@@ -1682,21 +1565,6 @@ int R_Init (void *hinstance, void *hWnd)
 			ri.Con_Printf( PRINT_ALL, "...ignoring GL_ARB_multitexture\n" );
 		}
 	}
-	else if ( strstr( extensions, "GL_SGIS_multitexture" ) )
-	{
-		if ( gl_ext_multitexture->value )
-		{
-			ri.Con_Printf( PRINT_ALL, "...using GL_SGIS_multitexture\n" );
-			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMTexCoord2fSGIS" );
-			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glSelectTextureSGIS" );
-			gl_texture0 = 0x835E;		// TEXTURE0_SGIS
-			gl_texture1 = 0x835F;		// TEXTURE1_SGIS
-		}
-		else
-		{
-			ri.Con_Printf( PRINT_ALL, "...ignoring GL_SGIS_multitexture\n" );
-		}
-	}
 	else
 	{
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
@@ -1709,11 +1577,6 @@ int R_Init (void *hinstance, void *hWnd)
 
 	GL_SetDefaultState();
 
-	/*
-	** draw our stereo patterns
-	*/
-	GL_DrawStereoPattern();
-
 	GL_InitImages ();
 	Mod_Init ();
 	R_InitParticleTexture ();
@@ -1724,60 +1587,6 @@ int R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf (PRINT_ALL, "glGetError() = 0x%x\n", gl_error);
 
 	return true;
-}
-
-static void GL_DrawColoredStereoLinePair (float red, float green, float blue, float y)
-{
-	qglColor3f( red, green, blue );
-	qglVertex2f( 0, y );
-	qglVertex2f( vid.width, y );
-	qglColor3f( 0, 0, 0 );
-	qglVertex2f( 0, y + 1 );
-	qglVertex2f( vid.width, y + 1 );
-}
-
-void GL_DrawStereoPattern (void)
-{
-	int pass;
-
-	if ( !( gl_config.renderer & GL_RENDERER_INTERGRAPH ) )
-		return;
-
-	if ( !gl_state.stereo_enabled )
-		return;
-
-	R_SetGL2D();
-
-	qglDrawBuffer( GL_BACK_LEFT );
-
-	for ( pass = 0; pass < 20; pass++ )
-	{
-		qglBegin( GL_LINES );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 0 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 2 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 4 );
-			GL_DrawColoredStereoLinePair( 1, 0, 0, 6 );
-			GL_DrawColoredStereoLinePair( 0, 1, 0, 8 );
-			GL_DrawColoredStereoLinePair( 1, 1, 0, 10);
-			GL_DrawColoredStereoLinePair( 1, 1, 0, 12);
-			GL_DrawColoredStereoLinePair( 0, 1, 0, 14);
-		qglEnd();
-
-		GLimp_EndFrame();
-	}
-}
-
-// the same line pair as GL_DrawColoredStereoLinePair, callable from outside this file
-void R_StereoLinePairCopy (float red, float green, float blue, float y)
-{
-	float	width = (float)vid.width;
-
-	qglColor3f( red, green, blue );
-	qglVertex2f( 0, y );
-	qglVertex2f( width, y );
-	qglColor3f( 0, 0, 0 );
-	qglVertex2f( 0, y + 1 );
-	qglVertex2f( width, y + 1 );
 }
 
 /*
@@ -1865,28 +1674,7 @@ void R_BeginFrame (float camera_separation)
 		GLimp_LogNewFrame();
 	}
 
-	/*
-	** update 3Dfx gamma -- it is expected that a user will do a vid_restart
-	** after tweaking this value
-	*/
-	if ( vid_gamma->modified )
-	{
-		vid_gamma->modified = false;
-
-#ifdef _WIN32
-		if ( !qwglSetDeviceGammaRampEXT && !Q_stricmp( gl_driver->string, "3dfxgl" ) )
-		{
-			char envbuffer[1024];
-			float gamma;
-
-			gamma = 2.00 * ( 0.8 - ( vid_gamma->value - 0.5 ) ) + 1.0F;
-			Com_sprintf( envbuffer, sizeof(envbuffer), "SSTV2_GAMMA=%f", gamma );
-			putenv( envbuffer );
-			Com_sprintf( envbuffer, sizeof(envbuffer), "SST_GAMMA=%f", gamma );
-			putenv( envbuffer );
-		}
-#endif
-	}
+	vid_gamma->modified = false;
 
 	GLimp_BeginFrame( camera_separation );
 
@@ -1983,7 +1771,6 @@ void R_SetPalette ( const unsigned char *palette)
 			rp[i*4+3] = 0xff;
 		}
 	}
-	GL_SetTexturePalette( r_rawpalette );
 
 	qglClearColor (0,0,0,0);
 	qglClear (GL_COLOR_BUFFER_BIT);

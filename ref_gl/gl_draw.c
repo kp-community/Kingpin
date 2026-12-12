@@ -42,20 +42,6 @@ void Draw_EndFade (void);
 ** Small drawing helpers
 */
 
-// true on drivers (MCD, Rendition) that get the alpha test wrong
-static qboolean Draw_BrokenAlphaTest (void)
-{
-	return ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION );
-}
-
-// whether drawing this picture needs the alpha test switched off first
-static qboolean Draw_NoAlphaTest (image_t *image)
-{
-	if (image->has_alpha)
-		return false;
-	return Draw_BrokenAlphaTest ();
-}
-
 // binds a font texture; sharp fonts are switched to nearest sampling
 static void Draw_LoadFont (image_t *font, qboolean sharp)
 {
@@ -117,22 +103,13 @@ static void Draw_SolidQuad (int left, int top, int width, int height)
 	qglEnd ();
 }
 
-// draws an opaque-blended picture, working around drivers with a broken alpha test
+// draws a picture without a fade
 static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
 {
-	qboolean	skipAlphaTest;
-
 	if (scrap_dirty)
 		Scrap_Upload ();
 
-	skipAlphaTest = Draw_NoAlphaTest (image);
-	if (skipAlphaTest)
-		qglDisable (GL_ALPHA_TEST);
-
 	Draw_PicQuad (image, left, top, width, height);
-
-	if (skipAlphaTest)
-		qglEnable (GL_ALPHA_TEST);
 }
 
 // draws a picture blended at the given opacity
@@ -468,9 +445,6 @@ void Draw_TileClear (int x, int y, int w, int h, char *pic)
 		return;
 	}
 
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) )  && !image->has_alpha)
-		qglDisable (GL_ALPHA_TEST);
-
 	GL_Bind (image->texnum);
 	qglBegin (GL_QUADS);
 	qglTexCoord2f (x/64.0, y/64.0);
@@ -482,9 +456,6 @@ void Draw_TileClear (int x, int y, int w, int h, char *pic)
 	qglTexCoord2f ( x/64.0, (y+h)/64.0 );
 	qglVertex2f (x, y+h);
 	qglEnd ();
-
-	if ( ( ( gl_config.renderer == GL_RENDERER_MCD ) || ( gl_config.renderer & GL_RENDERER_RENDITION ) )  && !image->has_alpha)
-		qglEnable (GL_ALPHA_TEST);
 }
 
 
@@ -558,12 +529,10 @@ extern unsigned	r_rawpalette[256];
 void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, byte *data)
 {
 	static unsigned			rgbaFrame[256*256];
-	static unsigned char	indexedFrame[256*256];
 	int			texRow, texColumn, texRows, sourceRow;
 	int			sourceColumn, columnStep;
 	float		rowScale, texBottom;
 	byte		*sourceLine;
-	qboolean	skipAlphaTest;
 
 	GL_Bind (0);
 
@@ -581,46 +550,23 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	texBottom = rows * rowScale / 256;
 	columnStep = cols * 0x10000 / 256;		// 16.16 fixed point
 
-	if (!qglColorTableEXT)
+	for (texRow = 0; texRow < texRows; texRow++)
 	{
-		for (texRow = 0; texRow < texRows; texRow++)
-		{
-			unsigned	*texLine = &rgbaFrame[texRow*256];
+		unsigned	*texLine = &rgbaFrame[texRow*256];
 
-			sourceRow = (int)(texRow * rowScale);
-			if (sourceRow > rows)
-				break;
-			sourceLine = data + cols * sourceRow;
-			sourceColumn = columnStep >> 1;
-			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
-				texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
-		}
-		qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
+		sourceRow = (int)(texRow * rowScale);
+		if (sourceRow > rows)
+			break;
+		sourceLine = data + cols * sourceRow;
+		sourceColumn = columnStep >> 1;
+		for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
+			texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
 	}
-	else
-	{
-		for (texRow = 0; texRow < texRows; texRow++)
-		{
-			unsigned char	*texLine = &indexedFrame[texRow*256];
-
-			sourceRow = (int)(texRow * rowScale);
-			if (sourceRow > rows)
-				break;
-			sourceLine = data + cols * sourceRow;
-			sourceColumn = columnStep >> 1;
-			for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
-				texLine[texColumn] = sourceLine[sourceColumn >> 16];
-		}
-		qglTexImage2D (GL_TEXTURE_2D, 0, GL_COLOR_INDEX8_EXT, 256, 256, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, indexedFrame);
-	}
+	qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
 
 	// unfiltered, so video frames stay crisp
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-	skipAlphaTest = Draw_BrokenAlphaTest ();
-	if (skipAlphaTest)
-		qglDisable (GL_ALPHA_TEST);
 
 	qglBegin (GL_QUADS);
 	qglTexCoord2f (0, 0);
@@ -632,9 +578,6 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	qglTexCoord2f (0, texBottom);
 	qglVertex2f (x, y+height);
 	qglEnd ();
-
-	if (skipAlphaTest)
-		qglEnable (GL_ALPHA_TEST);
 }
 
 

@@ -651,8 +651,6 @@ void SPR_SetBlend (spr_t *sprite)
 
 	if (props->differs & FXD_BLEND)
 		FX_BlendFromProps (props, 0, 0);
-	else if (type == 8 && (gl_config.renderer & GL_RENDERER_3DFX))
-		FX_BlendFunc (GL_SRC_ALPHA, GL_ONE);		// additive smoke on 3dfx cards
 	else if (type == 9 || type == 0x80 || type == 0x10 || type == 0x6e || type == 0x6f
 		|| (sprite->flags & (SFX_FLAG_LIGHTFLARE | SFX_FLAG_ADDITIVE_BLEND)))
 		FX_BlendFunc (GL_SRC_ALPHA, GL_ONE);

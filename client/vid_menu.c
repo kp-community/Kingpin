@@ -20,24 +20,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "qmenu.h"
 
-#define REF_SOFT	0
-#define REF_OPENGL	1
-#define REF_3DFX	2
-#define REF_POWERVR	3
-#define REF_VERITE	4
-
 extern cvar_t *vid_ref;
 extern cvar_t *vid_fullscreen;
 extern cvar_t *vid_gamma;
 extern cvar_t *scr_viewsize;
 
 static cvar_t *gl_mode;
-static cvar_t *gl_driver;
 static cvar_t *gl_shadows;
 static cvar_t *gl_fog;
 static cvar_t *r_painskins;
-
-static cvar_t *sw_mode;
 
 extern void M_ForceMenuOff( void );
 
@@ -55,19 +46,12 @@ bright team skins, dewobble models.
 
 ====================================================================
 */
-#define SOFTWARE_MENU 0
-#define OPENGL_MENU   1
-
-static menuframework_s  s_software_menu;
 static menuframework_s	s_opengl_menu;
-static menuframework_s *s_current_menu;
-static int				s_current_menu_index;
 
-static menulist_s		s_mode_list[2];
-static menulist_s		s_ref_list[2];
-static menuslider_s		s_screensize_slider[2];
-static menuslider_s		s_brightness_slider[2];
-static menulist_s  		s_fs_box[2];
+static menulist_s		s_mode_list;
+static menuslider_s		s_screensize_slider;
+static menuslider_s		s_brightness_slider;
+static menulist_s  		s_fs_box;
 static menulist_s  		s_fsres_box;		/* vid_nativefs: fullscreen resolution same / desktop */
 static menulist_s  		s_fovauto_box;		/* cl_adjustfov (was fov_auto) */
 static menulist_s  		s_vsync_box;		/* gl_swapinterval */
@@ -86,8 +70,8 @@ static menuslider_s		s_bloodtime_slider;	/* cl_bloodtime */
 static menuslider_s		s_r_painskins_slider;
 static menulist_s  		s_hires_box;		/* r_hires: shown only when a hires/ directory exists */
 static qboolean			s_hires_shown;
-static menuaction_s		s_vid_apply_changes_action[2];	/* Kingpin: "Accept changes" replaces Quake II's cancel */
-static menuaction_s		s_defaults_action[2];			/* "revert to current": reads the cvars again */
+static menuaction_s		s_vid_apply_changes_action;	/* Kingpin: "Accept changes" replaces Quake II's cancel */
+static menuaction_s		s_defaults_action;			/* "revert to current": reads the cvars again */
 static int				s_opengl_y;
 
 static const float		s_hud_values[] = { -1, 0, 2, 4, 5, 6, 8, 10 };	/* hudsize: -1 classic, else the community patch's 0 to 10 */
@@ -134,43 +118,11 @@ static void Vid_ModeText (char *out, int size, int w, int h)
 	Com_sprintf( out, size, "%d x %d", w, h );
 }
 
-static void DriverCallback( void *unused )
-{
-	s_ref_list[!s_current_menu_index].curvalue = s_ref_list[s_current_menu_index].curvalue;
-
-	if ( s_ref_list[s_current_menu_index].curvalue == 0 )
-	{
-		// no software renderer in Kingpin: stay on the OpenGL driver
-		s_ref_list[s_current_menu_index].curvalue = 1;
-		return;
-	}
-
-	s_current_menu = &s_opengl_menu;
-	s_current_menu_index = 1;
-}
-
 static void ScreenSizeCallback( void *s )
 {
 	menuslider_s *slider = ( menuslider_s * ) s;
 
 	Cvar_SetValue( "viewsize", slider->curvalue * 10 );
-}
-
-static void BrightnessCallback( void *s )
-{
-	menuslider_s *slider = ( menuslider_s * ) s;
-
-	if ( s_current_menu_index == SOFTWARE_MENU )
-		s_brightness_slider[1].curvalue = s_brightness_slider[0].curvalue;
-	else
-		s_brightness_slider[0].curvalue = s_brightness_slider[1].curvalue;
-
-	if ( stricmp( vid_ref->string, "soft" ) == 0 )
-	{
-		float gamma = ( 0.8 - ( slider->curvalue/10.0 - 0.5 ) ) + 0.5;
-
-		Cvar_SetValue( "vid_gamma", gamma );
-	}
 }
 
 static void ResetDefaults( void *unused )
@@ -183,19 +135,12 @@ static void ApplyChanges( void *unused )
 	float gamma;
 
 	/*
-	** make values consistent
-	*/
-	s_fs_box[!s_current_menu_index].curvalue = s_fs_box[s_current_menu_index].curvalue;
-	s_brightness_slider[!s_current_menu_index].curvalue = s_brightness_slider[s_current_menu_index].curvalue;
-	s_ref_list[!s_current_menu_index].curvalue = s_ref_list[s_current_menu_index].curvalue;
-
-	/*
 	** invert sense so greater = brighter, and scale to a range of 0.5 to 1.3
 	*/
-	gamma = ( 0.8 - ( s_brightness_slider[s_current_menu_index].curvalue/10.0 - 0.5 ) ) + 0.5;
+	gamma = ( 0.8 - ( s_brightness_slider.curvalue/10.0 - 0.5 ) ) + 0.5;
 
 	Cvar_SetValue( "vid_gamma", gamma );
-	Cvar_SetValue( "vid_fullscreen", s_fs_box[s_current_menu_index].curvalue );
+	Cvar_SetValue( "vid_fullscreen", s_fs_box.curvalue );
 	Cvar_SetValue( "gl_shadows", s_gl_shadows_box.curvalue );
 	Cvar_SetValue( "gl_fog", s_gl_fog_box.curvalue );
 	Cvar_SetValue( "r_painskins", s_r_painskins_slider.curvalue );
@@ -226,13 +171,10 @@ static void ApplyChanges( void *unused )
 	if ( s_bloodtime_slider.curvalue != s_vid_init.bloodtime )
 		Cvar_SetValue( "cl_bloodtime", s_bloodtime_slider.curvalue );
 	if ( s_hires_shown && s_hires_box.curvalue != s_vid_init.hires )
-	{
 		Cvar_SetValue( "r_hires", s_hires_box.curvalue );
-		vid_ref->modified = true;		// images and models are reloaded by the renderer restart
-	}
 	{
 		// the list holds the classic modes and the display's own sizes: a classic one is gl_mode, any other is vid_size
-		const vidlistmode_t *m = VID_ListMode( (int) s_mode_list[OPENGL_MENU].curvalue );
+		const vidlistmode_t *m = VID_ListMode( (int) s_mode_list.curvalue );
 
 		if ( m )
 		{
@@ -251,50 +193,7 @@ static void ApplyChanges( void *unused )
 		}
 	}
 
-	switch ( s_ref_list[s_current_menu_index].curvalue )
-	{
-	case REF_SOFT:
-		Cvar_Set( "vid_ref", "soft" );
-		break;
-	case REF_OPENGL:
-		Cvar_Set( "vid_ref", "gl" );
-		Cvar_Set( "gl_driver", "opengl32" );
-		break;
-	case REF_3DFX:
-		Cvar_Set( "vid_ref", "gl" );
-		Cvar_Set( "gl_driver", "3dfxgl" );
-		break;
-	}
-
-	/*
-	** update appropriate stuff if we're running OpenGL and gamma
-	** has been modified
-	*/
-	if ( stricmp( vid_ref->string, "gl" ) == 0 )
-	{
-		if ( vid_gamma->modified )
-		{
-			vid_ref->modified = true;
-			if ( stricmp( gl_driver->string, "3dfxgl" ) == 0 )
-			{
-				char envbuffer[1024];
-				float g;
-
-				vid_ref->modified = true;
-
-				g = 2.00 * ( 0.8 - ( vid_gamma->value - 0.5 ) ) + 1.0F;
-				Com_sprintf( envbuffer, sizeof(envbuffer), "SSTV2_GAMMA=%f", g );
-				putenv( envbuffer );
-				Com_sprintf( envbuffer, sizeof(envbuffer), "SST_GAMMA=%f", g );
-				putenv( envbuffer );
-
-				vid_gamma->modified = false;
-			}
-		}
-
-		if ( gl_driver->modified )
-			vid_ref->modified = true;
-	}
+	vid_ref->modified = true;
 
 	M_ForceMenuOff();
 }
@@ -347,14 +246,6 @@ void VID_MenuInit( void )
 	static const char *msaa_names[] = { "off", "2x", "4x", "8x", 0 };
 	static const char *dirlight_names[] = { "off", "on", "hybrid", 0 };
 	static const char *dynamic_names[] = { "off", "full", 0 };
-	static const char *refs[] =
-	{
-		"[software      ]",
-		"[default OpenGL]",
-		"[3Dfx OpenGL   ]",
-//		"[Rendition OpenGL]",
-		0
-	};
 	static const char *yesno_names[] =
 	{
 		"no",
@@ -371,8 +262,6 @@ void VID_MenuInit( void )
 	int i;
 	float v;
 
-	if ( !gl_driver )
-		gl_driver = Cvar_Get( "gl_driver", "opengl32", 0 );
 	if ( !gl_mode )
 		gl_mode = Cvar_Get( "gl_mode", "0", 3 );
 	if ( !gl_shadows )
@@ -385,8 +274,6 @@ void VID_MenuInit( void )
 		gl_fog = Cvar_Get( "gl_fog", "1", CVAR_ARCHIVE );
 	if ( !r_painskins )
 		r_painskins = Cvar_Get( "r_painskins", "1", CVAR_ARCHIVE );
-	if ( !sw_mode )
-		sw_mode = Cvar_Get( "sw_mode", "0", 0 );
 
 	{
 		// build the video mode list and find the entry in use (vid_size wins over gl_mode, as in VID_GetModeInfo)
@@ -410,93 +297,31 @@ void VID_MenuInit( void )
 				cur = i;
 		}
 		s_mode_items[n] = 0;
-		s_mode_list[SOFTWARE_MENU].curvalue = cur;
-		s_mode_list[OPENGL_MENU].curvalue = cur;
+		s_mode_list.curvalue = cur;
 	}
 
 	if ( !scr_viewsize )
 		scr_viewsize = Cvar_Get ("viewsize", "110", CVAR_ARCHIVE);
 
-	s_screensize_slider[SOFTWARE_MENU].curvalue = scr_viewsize->value*0.1f;
-	s_screensize_slider[OPENGL_MENU].curvalue = scr_viewsize->value*0.1f;
-
-	if ( strcmp( vid_ref->string, "soft" ) == 0 )
-	{
-		s_current_menu_index = SOFTWARE_MENU;
-		s_ref_list[0].curvalue = s_ref_list[1].curvalue = REF_SOFT;
-	}
-	else if ( strcmp( vid_ref->string, "gl" ) == 0 )
-	{
-		s_current_menu_index = OPENGL_MENU;
-		if ( strcmp( gl_driver->string, "3dfxgl" ) == 0 )
-			s_ref_list[s_current_menu_index].curvalue = REF_3DFX;
-		else if ( strcmp( gl_driver->string, "opengl32" ) == 0 )
-			s_ref_list[s_current_menu_index].curvalue = REF_OPENGL;
-		else
-//			s_ref_list[s_current_menu_index].curvalue = REF_VERITE;
-			s_ref_list[s_current_menu_index].curvalue = REF_OPENGL;
-	}
-
-	s_opengl_menu.x = s_software_menu.x = M_VW() * 0.50;
-	s_software_menu.nitems = 0;
+	s_opengl_menu.x = M_VW() * 0.50;
 	s_opengl_menu.nitems = 0;
-	s_software_menu.xoffset = 30;
-	s_software_menu.yoffset = -10;
 	s_opengl_menu.xoffset = 30;
 	s_opengl_menu.yoffset = -10;
 	s_opengl_y = 0;
 
-	for ( i = 0; i < 2; i++ )
-	{
-		s_ref_list[i].generic.type = MTYPE_SPINCONTROL;
-		s_ref_list[i].generic.name = "driver";
-		s_ref_list[i].generic.x = 0;
-		s_ref_list[i].generic.y = 0;
-		s_ref_list[i].generic.callback = DriverCallback;
-		s_ref_list[i].itemnames = refs;
+	Vid_List( &s_mode_list, "windowed resolution", s_mode_items, s_mode_list.curvalue );
+	Vid_List( &s_fs_box, "fullscreen", yesno_names, (int)vid_fullscreen->value );
+	Vid_Slider( &s_screensize_slider, "screen size", 3, 12, scr_viewsize->value*0.1f );
+	s_screensize_slider.generic.callback = ScreenSizeCallback;
+	Vid_Slider( &s_brightness_slider, "brightness", 5, 13, ( 1.3 - vid_gamma->value + 0.5 ) * 10 );
 
-		s_mode_list[i].generic.type = MTYPE_SPINCONTROL;
-		s_mode_list[i].generic.name = "windowed resolution";
-		s_mode_list[i].generic.x = 0;
-		s_mode_list[i].generic.y = 10;
-		s_mode_list[i].itemnames = s_mode_items;
+	s_defaults_action.generic.type = MTYPE_ACTION;
+	s_defaults_action.generic.name = "revert to current";
+	s_defaults_action.generic.callback = ResetDefaults;
 
-		s_screensize_slider[i].generic.type	= MTYPE_SLIDER;
-		s_screensize_slider[i].generic.x		= 0;
-		s_screensize_slider[i].generic.y		= 20;
-		s_screensize_slider[i].generic.name	= "screen size";
-		s_screensize_slider[i].minvalue = 3;
-		s_screensize_slider[i].maxvalue = 12;
-		s_screensize_slider[i].generic.callback = ScreenSizeCallback;
-
-		s_brightness_slider[i].generic.type	= MTYPE_SLIDER;
-		s_brightness_slider[i].generic.x	= 0;
-		s_brightness_slider[i].generic.y	= 30;
-		s_brightness_slider[i].generic.name	= "brightness";
-		s_brightness_slider[i].generic.callback = BrightnessCallback;
-		s_brightness_slider[i].minvalue = 5;
-		s_brightness_slider[i].maxvalue = 13;
-		s_brightness_slider[i].curvalue = ( 1.3 - vid_gamma->value + 0.5 ) * 10;
-
-		s_fs_box[i].generic.type = MTYPE_SPINCONTROL;
-		s_fs_box[i].generic.x	= 0;
-		s_fs_box[i].generic.y	= 40;
-		s_fs_box[i].generic.name	= "fullscreen";
-		s_fs_box[i].itemnames = yesno_names;
-		s_fs_box[i].curvalue = vid_fullscreen->value;
-
-		s_defaults_action[i].generic.type = MTYPE_ACTION;
-		s_defaults_action[i].generic.name = "revert to current";
-		s_defaults_action[i].generic.x    = 0;
-		s_defaults_action[i].generic.y    = 60;
-		s_defaults_action[i].generic.callback = ResetDefaults;
-
-		s_vid_apply_changes_action[i].generic.type = MTYPE_ACTION;
-		s_vid_apply_changes_action[i].generic.name = "accept changes";
-		s_vid_apply_changes_action[i].generic.x    = 0;
-		s_vid_apply_changes_action[i].generic.y    = 70;
-		s_vid_apply_changes_action[i].generic.callback = ApplyChanges;
-	}
+	s_vid_apply_changes_action.generic.type = MTYPE_ACTION;
+	s_vid_apply_changes_action.generic.name = "accept changes";
+	s_vid_apply_changes_action.generic.callback = ApplyChanges;
 
 	// the current values; the defaults are those the engine registers (vid_dll.c, cl_main.c, cl_view.c, the renderer)
 	s_vid_init.fsres = Cvar_Get( "vid_nativefs", "1", CVAR_ARCHIVE )->value != 0;
@@ -545,26 +370,17 @@ void VID_MenuInit( void )
 		s_hires_shown = true;
 	Sys_FindClose();
 
-	Menu_AddItem( &s_software_menu, ( void * ) &s_ref_list[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_mode_list[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_screensize_slider[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_brightness_slider[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_fs_box[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_defaults_action[SOFTWARE_MENU] );
-	Menu_AddItem( &s_software_menu, ( void * ) &s_vid_apply_changes_action[SOFTWARE_MENU] );
-
-	Vid_Add( &s_ref_list[OPENGL_MENU], false );
-	Vid_Add( &s_mode_list[OPENGL_MENU], false );
+	Vid_Add( &s_mode_list, false );
 	Vid_Add( &s_fsres_box, false );
-	Vid_Add( &s_fs_box[OPENGL_MENU], false );
+	Vid_Add( &s_fs_box, false );
 	Vid_Add( &s_fovauto_box, false );
 	Vid_Add( &s_vsync_box, false );
 	Vid_Add( &s_maxfps_box, false );
 	Vid_Add( &s_showfps_box, false );
 
-	Vid_Add( &s_screensize_slider[OPENGL_MENU], true );
+	Vid_Add( &s_screensize_slider, true );
 	Vid_Add( &s_hudsize_box, false );
-	Vid_Add( &s_brightness_slider[OPENGL_MENU], false );
+	Vid_Add( &s_brightness_slider, false );
 	Vid_Add( &s_aniso_box, false );
 	Vid_Add( &s_msaa_box, false );
 
@@ -579,17 +395,14 @@ void VID_MenuInit( void )
 	if ( s_hires_shown )
 		Vid_Add( &s_hires_box, false );
 
-	Vid_Add( &s_defaults_action[OPENGL_MENU], true );
-	Vid_Add( &s_vid_apply_changes_action[OPENGL_MENU], false );
+	Vid_Add( &s_defaults_action, true );
+	Vid_Add( &s_vid_apply_changes_action, false );
 
 	// the footer, as the community patch
 	Menu_SetStatusBar( &s_opengl_menu, "press enter to accept changes, esc to cancel" );
-	Menu_SetStatusBar( &s_software_menu, "press enter to accept changes, esc to cancel" );
 
-	Menu_Center( &s_software_menu );
 	Menu_Center( &s_opengl_menu );
 	s_opengl_menu.x -= 8;
-	s_software_menu.x -= 8;
 }
 
 /*
@@ -599,20 +412,15 @@ VID_MenuDraw
 */
 void VID_MenuDraw (void)
 {
-	if ( s_current_menu_index == 0 )
-		s_current_menu = &s_software_menu;
-	else
-		s_current_menu = &s_opengl_menu;
-
 	/*
 	** move cursor to a reasonable starting position
 	*/
-	Menu_AdjustCursor( s_current_menu, 1 );
+	Menu_AdjustCursor( &s_opengl_menu, 1 );
 
 	/*
 	** draw the menu
 	*/
-	Menu_Draw( s_current_menu );
+	Menu_Draw( &s_opengl_menu );
 }
 
 /*
@@ -622,7 +430,7 @@ VID_MenuKey
 */
 const char *VID_MenuKey( int key )
 {
-	menuframework_s *m = s_current_menu;
+	menuframework_s *m = &s_opengl_menu;
 	static const char *sound = "misc/menu1.wav";
 
 	switch ( key )

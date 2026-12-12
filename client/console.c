@@ -321,8 +321,6 @@ Con_Init
 */
 void Con_Init (void)
 {
-	cvar_t	*gl_driver;
-
 	con.linewidth = -1;
 
 	con.initialized = true;
@@ -335,7 +333,7 @@ void Con_Init (void)
 // register our commands
 //
 	con_notifytime = Cvar_Get ("con_notifytime", "8", 0);
-	gl_driver = Cvar_Get ("gl_driver", "", 0);
+	Cvar_Get ("gl_driver", "", 0);
 	con_scale = Cvar_Get ("con_scale", "0", CVAR_ARCHIVE);
 	con_highres = Cvar_Get ("con_highres", "0", 0);
 	con_brightness = Cvar_Get ("con_brightness", "1", CVAR_ARCHIVE);
@@ -344,10 +342,7 @@ void Con_Init (void)
 	Cvar_Get ("con_start", "0", CVAR_ARCHIVE);
 	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
 	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
-	if (gl_driver->string[0] == '3')
-		con_autosize = Cvar_Get ("con_autosize", "0", 0);
-	else
-		con_autosize = Cvar_Get ("con_autosize", "1", 0);
+	con_autosize = Cvar_Get ("con_autosize", "1", 0);
 
 	Cmd_AddCommand ("toggleconsole", Con_ToggleConsole_f);
 	Cmd_AddCommand ("togglechat", Con_ToggleChat_f);
