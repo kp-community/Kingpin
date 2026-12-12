@@ -1002,15 +1002,14 @@ void S_StartLocalSound (char *sound)
 
 /*
 ==================
-S_ClearBuffer
+S_ClearLockedBuffer
+
+Silences the raw samples and the dma buffer, which must already be locked
 ==================
 */
-void S_ClearBuffer (void)
+static void S_ClearLockedBuffer (void)
 {
 	int		clear;
-		
-	if (!sound_started)
-		return;
 
 	s_rawend = 0;
 
@@ -1019,23 +1018,35 @@ void S_ClearBuffer (void)
 	else
 		clear = 0;
 
-	SNDDMA_BeginPainting ();
 	if (dma.buffer)
 		memset(dma.buffer, clear, dma.samples * dma.samplebits/8);
+}
+
+/*
+==================
+S_ClearBuffer
+==================
+*/
+void S_ClearBuffer (void)
+{
+	if (!sound_started)
+		return;
+
+	SNDDMA_BeginPainting ();
+	S_ClearLockedBuffer ();
 	SNDDMA_Submit ();
 }
 
 /*
 ==================
-S_StopAllSounds
+S_StopVoices
+
+Stops every playing sound, but leaves the dma buffer as it is
 ==================
 */
-void S_StopAllSounds(void)
+static void S_StopVoices (void)
 {
 	int		i;
-
-	if (!sound_started)
-		return;
 
 	// clear all the playsounds
 	memset(s_playsounds, 0, sizeof(s_playsounds));
@@ -1053,7 +1064,19 @@ void S_StopAllSounds(void)
 	// clear all the channels
 	memset(channels, 0, sizeof(channels));
 	S_SetStopAll ();		// the set voices and their pending starts
+}
 
+/*
+==================
+S_StopAllSounds
+==================
+*/
+void S_StopAllSounds(void)
+{
+	if (!sound_started)
+		return;
+
+	S_StopVoices ();
 	S_ClearBuffer ();
 }
 
@@ -1361,7 +1384,9 @@ void GetSoundtime(void)
 		{	// time to chop things off to avoid 32 bit limits
 			buffers = 0;
 			paintedtime = fullsamples;
-			S_StopAllSounds ();
+			// S_Update_ has the dma buffer locked: clear it in place
+			S_StopVoices ();
+			S_ClearLockedBuffer ();
 		}
 	}
 	oldsamplepos = samplepos;
