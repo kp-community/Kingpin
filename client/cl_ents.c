@@ -1028,7 +1028,6 @@ INTERPOLATE BETWEEN FRAMES TO GET RENDERING PARMS
    rather than in entity_state_t.flamejunc_head), grown at the muzzle while the shooter flag is set, advanced and clipped
    against the world each frame, then drawn as SFX sprites along the chain.  Arguments: entity_t *, entity_state_t *,
    muzzle origin. */
-extern cvar_t			*r_sfx_pause;			/* cl_main.c */
 extern int				pm_trace_mask_extra;	/* cl_pred.c */
 extern int				pm_trace_clip_ents;		/* cl_pred.c */
 extern flamejunc_t		*flame_heads[MAX_EDICTS];	/* flame list head per entity number */
@@ -1487,215 +1486,220 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	float		backoff, change;
 	int			i;
 
-	head = &flame_heads[s1->number];		// (also while paused: the chain is drawn below)
+	head = &flame_heads[s1->number];
 	if ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT))
 		ent->angles[0] += 10;
 	AngleVectors (ent->angles, forward, right, vup);
 
-	if (!r_sfx_pause->value)
+	VectorCopy (origin, start2);
+	VectorCopy (start2, start);
+
+	VectorMA (start, 30, forward, end);
+	pm_trace_mask_extra = 1;
+	trace = CL_PMTrace (start, flame_muzzle_mins, flame_muzzle_maxs, end);
+	pm_trace_mask_extra = 0;
+
+	if (s1->last_time != cl.time)
 	{
-		VectorCopy (origin, start2);
-		VectorCopy (start2, start);
+		s1->prev_last_time = s1->last_time;
+		s1->last_time = cl.time;
+		if (s1->last_time - s1->prev_last_time > 200)
+			s1->prev_last_time = s1->last_time - 100;
+	}
 
-		VectorMA (start, 30, forward, end);
-		pm_trace_mask_extra = 1;
-		trace = CL_PMTrace (start, flame_muzzle_mins, flame_muzzle_maxs, end);
-		pm_trace_mask_extra = 0;
-
-		if (s1->last_time != cl.time)
+	if (trace.fraction * 30.0 > 48.0 || !(trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER)))
+	{
+		if (!(s1->renderfx2 & RF2_FLAMESHOOTER) || (s1->renderfx2 & RF2_PASSLIGHT))
 		{
-			s1->prev_last_time = s1->last_time;
-			s1->last_time = cl.time;
-			if (s1->last_time - s1->prev_last_time > 200)
-				s1->prev_last_time = s1->last_time - 100;
+			if (*head)
+				s1->broken_flag = 1;
 		}
-
-		if (trace.fraction * 30.0 > 48.0 || !(trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER)))
+		else
 		{
-			if (!(s1->renderfx2 & RF2_FLAMESHOOTER) || (s1->renderfx2 & RF2_PASSLIGHT))
+			vec3_t	tmp;
+
+			if (s1->broken_flag)
 			{
-				if (*head)
-					s1->broken_flag = 1;
+				CL_FlameChainFree (head);
+				s1->broken_flag = 0;
+			}
+
+			next = *head;
+			*head = malloc (sizeof(flamejunc_t));
+			(*head)->next = next;
+
+			VectorMA (start2, 0, forward, tmp);
+			VectorCopy (tmp, (*head)->org);
+			VectorScale (forward, 900, (*head)->vel);
+			VectorCopy (forward, (*head)->unitvel);
+
+			scale = 1.3 - (Q_rand() * (1.0 / Q_RAND_MAX)) * 0.6;
+			(*head)->start_width = 32;
+			(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
+			(*head)->end_width = 150;
+			(*head)->end_width = scale * (*head)->end_width;
+			(*head)->start_height = 32;
+			(*head)->start_height = (*head)->start_height * (scale + 1.0) * 0.5;
+			(*head)->end_height = 111.5;
+			(*head)->end_height = scale * (*head)->end_height;
+			(*head)->lifetime = 0.3f;
+			(*head)->hit_wall = 0;
+			(*head)->fadein_time = 0;
+			(*head)->start_alpha = 1.5f;
+			(*head)->end_alpha = 0;
+			(*head)->aged = 0;
+			(*head)->alpha = 0;
+			(*head)->width = (*head)->start_width;
+			(*head)->height = (*head)->start_height;
+		}
+	}
+	else
+		s1->broken_flag = 1;
+
+	// advance every junction
+	junc = *head;
+	if (junc)
+	{
+		for (next = junc->next ; junc ; junc = next, next = junc->next)
+		{
+			dt = (s1->last_time - s1->prev_last_time) * 0.001;
+			VectorCopy (junc->org, oldorg);
+
+			if (junc->aged < junc->fadein_time)
+			{
+				junc->aged = junc->fadein_time;
+				VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
+				pm_trace_clip_ents = 0;
+				pm_trace_mask_extra = 1;
+				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
+				pm_trace_mask_extra = 0;
+				pm_trace_clip_ents = 1;
+				VectorCopy (trace.endpos, junc->org);
+				junc->alpha = 0;
+			}
+			else if (junc->alpha)
+			{
+				VectorMA (junc->org, dt, junc->vel, junc->org);
+				junc->aged += dt;
+				pm_trace_clip_ents = 0;
+				pm_trace_mask_extra = 1;
+				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
+				pm_trace_mask_extra = 0;
+				pm_trace_clip_ents = 1;
+
+				if (trace.fraction < 1)
+				{
+					if (trace.contents & CONTENTS_ALPHA)
+					{
+						// passed through an alpha surface: step through it in 4 unit pieces
+						if (trace.startsolid)
+							fx = VectorLength (junc->vel) * dt;
+						else
+							fx = VectorLength (junc->vel) * (1 - trace.fraction) * dt;
+						VectorCopy (trace.endpos, trailpos);
+						f = 4;
+						VectorMA (trailpos, 4, junc->unitvel, trailpos);
+						trace.startsolid = 1;
+						while (f < fx)
+						{
+							if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
+								break;
+							pm_trace_clip_ents = 0;
+							trace = CL_PMTrace (trailpos, flame_junc_mins, flame_junc_maxs, junc->org);
+							f += 4;
+							pm_trace_clip_ents = 1;
+							VectorMA (trailpos, 4, junc->unitvel, trailpos);
+						}
+						if (!(f < fx) || trace.fraction == 1)
+						{
+							trace.fraction = 1;
+							goto aged;
+						}
+					}
+
+					// slide along the plane
+					bounce = 1;
+					if (trace.plane.normal[2] < -0.25)
+						bounce = 1.0 - (trace.plane.normal[2] + 0.25);
+					backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;	//slide
+					for (i=0 ; i<3 ; i++)
+					{
+						change = trace.plane.normal[i]*backoff;
+						junc->vel[i] = junc->vel[i] - change;
+						if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
+							junc->vel[i] = 0;
+					}
+					VectorCopy (trace.endpos, junc->org);
+					VectorMA (junc->org, 4, trace.plane.normal, junc->org);
+					VectorNormalize2 (junc->vel, junc->unitvel);
+					if (!junc->hit_wall)
+					{
+						if (junc->width < junc->end_width)
+							junc->end_width = junc->end_width * 0.75;
+						else
+							junc->end_width = junc->width;
+						if (junc->height < junc->end_height)
+							junc->end_height = junc->end_height * 0.75;
+						else
+							junc->end_height = junc->height;
+						if (trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER))
+						{
+							// a liquid puts the flame out: it ends half as big and nearly stops
+							junc->end_width = junc->end_width * 0.5;
+							junc->end_height = junc->end_height * 0.5;
+							VectorScale (junc->vel, 0.05, junc->vel);
+						}
+						else
+							VectorScale (junc->vel, 0.5, junc->vel);
+					}
+					junc->hit_wall = 1;
+				}
+			}
+aged:
+			if (junc->aged < junc->lifetime)
+				junc->alpha = (junc->end_alpha - junc->start_alpha) * (junc->aged / junc->lifetime) + junc->start_alpha;
+			else
+				junc->alpha = 0;
+
+			if (junc->aged < junc->lifetime * 0.15)
+			{
+				junc->width = junc->start_width;
+				junc->height = junc->start_height;
+			}
+			else if (junc->aged > junc->lifetime - junc->lifetime * 0.3)
+			{
+				half = junc->lifetime * 0.5f;
+				junc->height = junc->height - (junc->end_height - junc->start_height) * (junc->aged - half) * (dt * 0.7) / half;
+				junc->width = junc->width - (junc->end_width - junc->start_width) * (junc->aged - half) * (dt * 0.7) / half;
+				if (junc->width < 1.0)
+					junc->width = 1;
 			}
 			else
 			{
-				vec3_t	tmp;
-
-				if (s1->broken_flag)
-				{
-					CL_FlameChainFree (head);
-					s1->broken_flag = 0;
-				}
-
-				next = *head;
-				*head = malloc (sizeof(flamejunc_t));
-				(*head)->next = next;
-
-				VectorMA (start2, 0, forward, tmp);
-				VectorCopy (tmp, (*head)->org);
-				VectorScale (forward, 900, (*head)->vel);
-				VectorCopy (forward, (*head)->unitvel);
-
-				scale = 1.3 - (Q_rand() * (1.0 / Q_RAND_MAX)) * 0.6;
-				(*head)->start_width = 32;
-				(*head)->start_width = (*head)->start_width * (scale + 1.0) * 0.5;
-				(*head)->end_width = 150;
-				(*head)->end_width = scale * (*head)->end_width;
-				(*head)->start_height = 32;
-				(*head)->start_height = (*head)->start_height * (scale + 1.0) * 0.5;
-				(*head)->end_height = 111.5;
-				(*head)->end_height = scale * (*head)->end_height;
-				(*head)->lifetime = 0.3f;
-				(*head)->hit_wall = 0;
-				(*head)->fadein_time = 0;
-				(*head)->start_alpha = 1.5f;
-				(*head)->end_alpha = 0;
-				(*head)->aged = 0;
-				(*head)->alpha = 0;
-				(*head)->width = (*head)->start_width;
-				(*head)->height = (*head)->start_height;
+				f = (junc->aged - junc->lifetime * 0.15) / (junc->lifetime - junc->lifetime * 0.3);
+				junc->width = (junc->end_width - junc->start_width) * f + junc->start_width;
+				junc->height = (junc->end_height - junc->start_height) * f + junc->start_height;
 			}
-		}
-		else
-			s1->broken_flag = 1;
 
-		// advance every junction
-		junc = *head;
-		if (junc)
-		{
-			for (next = junc->next ; junc ; junc = next, next = junc->next)
+			if (next)
 			{
-				dt = (s1->last_time - s1->prev_last_time) * 0.001;
-				VectorCopy (junc->org, oldorg);
+				if (junc->aged < junc->lifetime || next->aged < next->lifetime)
+					continue;
 
-				if (junc->aged < junc->fadein_time)
+				// everything behind the first of two dead junctions is released
+				CL_FlameChainFree (&junc->next);
+				break;
+			}
+			else
+			{
+				// the last junction has burnt out: drop the whole (single) chain
+				if (junc == *head && junc->aged >= junc->lifetime)
 				{
-					junc->aged = junc->fadein_time;
-					VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
-					pm_trace_clip_ents = 0;
-					pm_trace_mask_extra = 1;
-					trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-					pm_trace_mask_extra = 0;
-					pm_trace_clip_ents = 1;
-					VectorCopy (trace.endpos, junc->org);
-					junc->alpha = 0;
+					free (junc);
+					*head = NULL;
+					return;
 				}
-				else if (junc->alpha)
-				{
-					VectorMA (junc->org, dt, junc->vel, junc->org);
-					junc->aged += dt;
-					pm_trace_clip_ents = 0;
-					pm_trace_mask_extra = 1;
-					trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-					pm_trace_mask_extra = 0;
-					pm_trace_clip_ents = 1;
-
-					if (trace.fraction < 1)
-					{
-						if (trace.contents & CONTENTS_ALPHA)
-						{
-							// passed through an alpha surface: step through it in 4 unit pieces
-							if (trace.startsolid)
-								fx = VectorLength (junc->vel) * dt;
-							else
-								fx = VectorLength (junc->vel) * (1 - trace.fraction) * dt;
-							VectorCopy (trace.endpos, trailpos);
-							f = 4;
-							VectorMA (trailpos, 4, junc->unitvel, trailpos);
-							trace.startsolid = 1;
-							while (f < fx)
-							{
-								if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
-									break;
-								pm_trace_clip_ents = 0;
-								trace = CL_PMTrace (trailpos, flame_junc_mins, flame_junc_maxs, junc->org);
-								f += 4;
-								pm_trace_clip_ents = 1;
-								VectorMA (trailpos, 4, junc->unitvel, trailpos);
-							}
-							if (!(f < fx) || trace.fraction == 1)
-							{
-								trace.fraction = 1;
-								goto aged;
-							}
-						}
-
-						// slide along the plane
-						bounce = 1;
-						if (trace.plane.normal[2] < -0.25)
-							bounce = 1.0 - (trace.plane.normal[2] + 0.25);
-						backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;	//slide
-						for (i=0 ; i<3 ; i++)
-						{
-							change = trace.plane.normal[i]*backoff;
-							junc->vel[i] = junc->vel[i] - change;
-							if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
-								junc->vel[i] = 0;
-						}
-						VectorCopy (trace.endpos, junc->org);
-						VectorMA (junc->org, 4, trace.plane.normal, junc->org);
-						VectorNormalize2 (junc->vel, junc->unitvel);
-						if (!junc->hit_wall)
-						{
-							if (junc->width < junc->end_width)
-								junc->end_width = junc->end_width * 0.75;
-							else
-								junc->end_width = junc->width;
-							if (junc->height < junc->end_height)
-								junc->end_height = junc->end_height * 0.75;
-							else
-								junc->end_height = junc->height;
-							VectorScale (junc->vel, 0.5, junc->vel);
-						}
-						junc->hit_wall = 1;
-					}
-				}
-aged:
-				if (junc->aged < junc->lifetime)
-					junc->alpha = (junc->end_alpha - junc->start_alpha) * (junc->aged / junc->lifetime) + junc->start_alpha;
-				else
-					junc->alpha = 0;
-
-				if (junc->aged < junc->lifetime * 0.15)
-				{
-					junc->width = junc->start_width;
-					junc->height = junc->start_height;
-				}
-				else if (junc->aged > junc->lifetime - junc->lifetime * 0.3)
-				{
-					half = junc->lifetime * 0.5f;
-					junc->height = junc->height - (junc->end_height - junc->start_height) * (junc->aged - half) * (dt * 0.7) / half;
-					junc->width = junc->width - (junc->end_width - junc->start_width) * (junc->aged - half) * (dt * 0.7) / half;
-					if (junc->width < 1.0)
-						junc->width = 1;
-				}
-				else
-				{
-					f = (junc->aged - junc->lifetime * 0.15) / (junc->lifetime - junc->lifetime * 0.3);
-					junc->width = (junc->end_width - junc->start_width) * f + junc->start_width;
-					junc->height = (junc->end_height - junc->start_height) * f + junc->start_height;
-				}
-
-				if (next)
-				{
-					if (junc->aged < junc->lifetime || next->aged < next->lifetime)
-						continue;
-
-					// everything behind the first of two dead junctions is released
-					CL_FlameChainFree (&junc->next);
-					break;
-				}
-				else
-				{
-					// the last junction has burnt out: drop the whole (single) chain
-					if (junc == *head && junc->aged >= junc->lifetime)
-					{
-						free (junc);
-						*head = NULL;
-						return;
-					}
-					break;
-				}
+				break;
 			}
 		}
 	}
