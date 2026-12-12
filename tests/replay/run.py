@@ -18,7 +18,7 @@ expectation.
     run.py scenes OUTDIR                                 the recordings (OUTDIR/NAME.refrec, .refrec.blob, .shots)
     run.py play --kpreplay EXE --renderer LIB --game DIR --scenes OUTDIR --hashes DIR [--bless] [--only A,B]
                [--out DIR] [--set NAME VALUE]... [--gl-driver LIB] [--pictures] [--show-window]
-    run.py list [--names]                                the catalogue (--names: one "name expectation" per line)
+    run.py list [--names]                                the scenes (--names: one "name expectation" per line)
 
 play: picture scenes are checked against DIR/NAME.refhash, or blessed into it (--bless: the play must give every frame
 the scene asks for, none of them one colour over more than 98% of the picture, a second play
@@ -51,8 +51,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import scenes
 from gen import content
-from scenes import catalogue
+from scenes.common import SceneSpec, build
 
 if sys.platform == "win32":
     import ctypes
@@ -76,16 +77,17 @@ CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 4
 def cmd_scenes(outdir: str) -> None:
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
-    for spec in catalogue.SCENES:
-        s = catalogue.build(spec)
+    specs = scenes.load()
+    for spec in specs:
+        s = build(spec)
         (out / f"{spec.name}.refrec").write_text(s.text(), newline="\n")
         if s.blob:
             (out / f"{spec.name}.refrec.blob").write_bytes(s.blob)
         (out / f"{spec.name}.shots").write_text(",".join(str(n) for n in s.marks))
-    print(f"{len(catalogue.SCENES)} scenes written to {outdir}")
+    print(f"{len(specs)} scenes written to {outdir}")
 
 
-def expectation(spec: catalogue.SceneSpec) -> tuple[str, str]:
+def expectation(spec: SceneSpec) -> tuple[str, str]:
     """the scene's expectation and its text ("" for picture and survive)"""
     e = spec.expect
     return (e, "") if isinstance(e, str) else e
@@ -241,7 +243,7 @@ def play_picture(play: Play, args: list[str], out: Path, hashfile: Path, frames:
     return fails == 0, f"{fails} differences" if fails else "", text + "\n".join(lines)
 
 
-def play_scene(play: Play, spec: catalogue.SceneSpec) -> tuple[bool, str, str]:
+def play_scene(play: Play, spec: SceneSpec) -> tuple[bool, str, str]:
     """plays a scene and checks its expectation; returns ok, why and the output"""
     kind, text = expectation(spec)
     out = play.out / spec.name
@@ -302,7 +304,7 @@ def cmd_play(a: argparse.Namespace) -> int:
     )
     print(f"cpu: {cpu()}", flush=True)
     results, t_all = [], time.time()
-    for spec in catalogue.SCENES:
+    for spec in scenes.load():
         if only and spec.name not in only:
             continue
         t = time.time()
@@ -324,7 +326,7 @@ def cmd_play(a: argparse.Namespace) -> int:
 
 
 def cmd_list(*, names: bool) -> None:
-    for spec in catalogue.SCENES:
+    for spec in scenes.load():
         kind, text = expectation(spec)
         if names:
             print(spec.name, kind)

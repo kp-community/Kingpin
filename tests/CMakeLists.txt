@@ -39,10 +39,10 @@ add_test(NAME replay.content COMMAND "${Python3_EXECUTABLE}" -B "${_run}" conten
 add_test(NAME replay.scenes COMMAND "${Python3_EXECUTABLE}" -B "${_run}" scenes "${_work}/scenes")
 set_tests_properties(replay.content replay.scenes PROPERTIES FIXTURES_SETUP replay_data LABELS replay TIMEOUT 120)
 
-# one test per scene of the catalogue
+# one test per scene file; a scene file added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	"${_run}" "${CMAKE_CURRENT_SOURCE_DIR}/replay/scenes/catalogue.py")
+file(GLOB_RECURSE _scene_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/replay/scenes/*.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_run}" ${_scene_files})
 string(REPLACE "\n" ";" _scenes "${_scenes}")
 foreach(_line IN LISTS _scenes)
 	if(NOT _line)

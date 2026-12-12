@@ -6,6 +6,7 @@ requires-python = ">=3.10"
 [tool.ruff]
 required-version = "==0.17.6"
 line-length = 120
+src = ["replay"]
 
 [tool.ruff.lint]
 select = ["ALL"]

@@ -12,7 +12,8 @@ flags, the animation layer, the model formats, the view, the 2D calls, map chang
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
 | `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`) |
-| `replay/scenes/catalogue.py` | the scenes, one function each |
+| `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
+| `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
 | `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
 | `pyproject.toml` | the settings of the Python checks |
 
@@ -109,8 +110,17 @@ pictures (`kpshot_<n>.tga`), to look at before committing. Each picture scene wr
 the top (at the bottom in the 2D scenes), saying what the picture must show. Bless on `win32-release` and on `win64`: both must write
 the same files. The pull request then shows which pictures changed.
 
-A new scene is a function in `replay/scenes/catalogue.py` with the `@scene` decorator (its group, expectation and the
-frames to save); its docstring says what it sends. A new picture scene needs a bless.
+## Adding a scene
+
+A scene is a file `replay/scenes/<group>/<scene>.py` holding one function named as the file, with the `@scene`
+decorator of `replay/scenes/common.py` (its expectation, the frames to save and its `order` in the group); its
+docstring says what it sends. The file's name is the scene's name: its CTest test is `replay.<scene>` and its hash file
+`<scene>.refhash`. Dropping the file into a group folder adds the scene: CMake configures again, and `run.py` finds it.
+A new group is a new folder with an `__init__.py` (the licence header).
+
+The scenes run group by group, in the order of `GROUPS` in `replay/scenes/__init__.py` (limits, entity, animation,
+models, view, twod, state); a group folder not listed there comes after them, by name. Within a group they run by their
+`order`, then by name. A new picture scene needs a bless.
 
 ## Python checks
 
