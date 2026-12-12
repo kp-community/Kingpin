@@ -5,7 +5,9 @@
 #     /I../build/win32-release/ref_gl/gen
 # A change adds no finding on the lines it adds or changes; older findings are fixed separately.
 # Disabled: checks that only restate Quake II style (int bit flags, global functions, rand(), atoi, unused parameters of
-# callbacks, float maths promoted to double) and checks that duplicate the compiler's own warnings.
+# callbacks, float maths promoted to double), checks that duplicate the compiler's own warnings, and
+# clang-analyzer-valist.Uninitialized, which does not see the va_start of the MSVC x86 headers (every vsnprintf or
+# vfprintf after one is reported).
 Checks: >
   -*,
   bugprone-*,
@@ -42,6 +44,7 @@ Checks: >
   -performance-type-promotion-in-math-fn,
   -performance-no-int-to-ptr,
   -clang-analyzer-deadcode.DeadStores,
+  -clang-analyzer-valist.Uninitialized,
   -clang-analyzer-optin.performance.Padding,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -clang-analyzer-security.insecureAPI.strcpy
