@@ -1652,6 +1652,7 @@ inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolde
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
 static int	dl_sky;				// sky phase: next of the 7 files
+static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
 static char	dl_paks[16][64];	// the .pak files the server's configstrings name (cl_dlsched.h), downloaded first
 static int	dl_num_paks;
 static int	dl_pak_next;
@@ -1774,12 +1775,22 @@ void CL_RequestNextDownload (void)
 		while (precache_check < CS_SOUNDS+MAX_SOUNDS &&
 				cl.configstrings[precache_check][0]) {
 			// sounds live under sound/ (the original asked for the bare name, which no server has, every time); "*" names are
-			// per-model player sounds, "#" names are full paths (S_RegisterSound)
-			char	*s = cl.configstrings[precache_check++];
+			// per-gender player sounds (sound/actors/player/male/ and female/, as S_RegisterSexedSound looks them up), "#" names
+			// are full paths (S_RegisterSound)
+			char	*s = cl.configstrings[precache_check];
+			char	*name;
 
-			if (s[0] == '*')
-				continue;
-			if (!CL_CheckOrDownloadFile(s[0] == '#' ? s + 1 : va ("sound/%s", s)))
+			if (s[0] == '*') {
+				name = va ("sound/actors/player/%s/%s", dl_gender ? "female" : "male", s + 1);
+				if (++dl_gender == 2) {
+					dl_gender = 0;
+					precache_check++;
+				}
+			} else {
+				name = s[0] == '#' ? s + 1 : va ("sound/%s", s);
+				precache_check++;
+			}
+			if (!CL_CheckOrDownloadFile(name))
 				return; // started a download
 		}
 		precache_check = CS_IMAGES;
@@ -2150,6 +2161,7 @@ void CL_Precache_f (void)
 	dl_skin_model = 1;		// (0 isn't used)
 	dl_skin_index = 0;
 	dl_sky = 0;
+	dl_gender = 0;
 
 	CL_RequestNextDownload();
 }
