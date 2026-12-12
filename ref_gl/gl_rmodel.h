@@ -372,7 +372,7 @@ typedef struct rmodel_s
 
 	unsigned		*vertinfo;			// [num_poseverts], MDX ofs_vertexinfo verbatim (NULL for MD2)
 	int				num_objects;		// as declared by the file (MDX num_subobjects), 0 for MD2
-	float			*object_bounds;		// [num_objects][num_frames][6], r_showbbox only
+	dmdxbbox_t		*object_bounds;		// [num_objects][num_frames], r_showbbox only
 	int				maxobj;				// highest sub-object number used by the cmds (-1 if none)
 
 	int				num_emitterdefs;	sfxdef_t		*emitterdefs;

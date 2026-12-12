@@ -1679,25 +1679,28 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	if (n < 5 || name[0] == '*' || name[0] == '#' || (Q_stricmp ((char *)name + n - 4, ".md2") && Q_stricmp ((char *)name + n - 4, ".mdx")))
 		return true;
 	len = FS_LoadFile ((char *)name, (void **)&buf);
-	if (len < 0x5C || !buf)
-	{
-		if (buf)
-			FS_FreeFile (buf);
+	if (!buf)
 		return true;
+
+	num = 0;
+	ofs = 0;
+	if (len >= (int)sizeof(dmdl_t) && LittleLong (((dmdl_t *)buf)->ident) == IDALIASHEADER)
+	{
+		num = LittleLong (((dmdl_t *)buf)->num_skins);
+		ofs = LittleLong (((dmdl_t *)buf)->ofs_skins);
 	}
-	num = LittleLong (((int *)buf)[5]);								// num_skins at 0x14 in both
-	if (!memcmp (buf, "IDP2", 4))
-		ofs = LittleLong (((int *)buf)[11]);						// dmdl_t.ofs_skins 0x2C
-	else if (!memcmp (buf, "IDPX", 4))
-		ofs = LittleLong (((int *)buf)[13]);						// dmdx_t.ofs_skins 0x34
-	else
-		num = 0, ofs = 0;
-	if (num < 0 || num > 32 || ofs < 0 || ofs + num * 64 > len)
+	else if (len >= (int)sizeof(dmdx_t) && LittleLong (((dmdx_t *)buf)->ident) == IDMDXHEADER)
+	{
+		num = LittleLong (((dmdx_t *)buf)->num_skins);
+		ofs = LittleLong (((dmdx_t *)buf)->ofs_skins);
+	}
+	if (num < 0 || num > MAX_MD2SKINS || ofs < 0 || ofs + num * MAX_SKINNAME > len)
 		num = 0;
+
 	for (k = *idx; k < num; k++)
 	{
-		memcpy (skin, buf + ofs + k * 64, 63);
-		skin[63] = 0;
+		memcpy (skin, buf + ofs + k * MAX_SKINNAME, sizeof(skin) - 1);
+		skin[sizeof(skin) - 1] = 0;
 		*idx = k + 1;
 		if (skin[0] && !CL_CheckOrDownloadFile (skin))
 		{

@@ -162,6 +162,55 @@ typedef struct
 /*
 ========================================================================
 
+.MDX Kingpin model file format: an alias model split into sub-objects, with
+sprite effects attached to vertices or triangles
+
+========================================================================
+*/
+
+#define IDMDXHEADER		(('X'<<24)+('P'<<16)+('D'<<8)+'I')
+#define MDX_VERSION		4
+
+typedef struct
+{
+	int			ident;
+	int			version;
+
+	int			skinwidth;
+	int			skinheight;
+	int			framesize;		// byte size of each frame
+
+	int			num_skins;		// MAX_SKINNAME bytes each
+	int			num_xyz;
+	int			num_tris;
+	int			num_glcmds;		// dwords in strip/fan command list
+	int			num_frames;
+	int			num_sfxdefines;
+	int			num_sfxentries;
+	int			num_subobjects;
+
+	int			ofs_skins;
+	int			ofs_tris;
+	int			ofs_frames;
+	int			ofs_glcmds;
+	int			ofs_vertexinfo;	// one int per vertex: the sub-object it belongs to
+	int			ofs_sfxdefines;
+	int			ofs_sfxentries;
+	int			ofs_bboxframes;	// num_subobjects * num_frames dmdxbbox_t
+	int			ofs_dist;
+	int			ofs_end;		// end of file
+} dmdx_t;
+
+// one sub-object's bounding box in one frame
+typedef struct
+{
+	float		mins[3];
+	float		maxs[3];
+} dmdxbbox_t;
+
+/*
+========================================================================
+
 .SP2 sprite file format
 
 ========================================================================
@@ -491,6 +540,8 @@ _Static_assert (sizeof (dtriangle_t) == 12, "dtriangle_t_size");
 _Static_assert (sizeof (dtrivertx_t) == 4, "dtrivertx_t_size");
 _Static_assert (sizeof (daliasframe_t) == 44, "daliasframe_t_size");
 _Static_assert (sizeof (dmdl_t) == 68, "dmdl_t_size");
+_Static_assert (sizeof (dmdx_t) == 92, "dmdx_t_size");
+_Static_assert (sizeof (dmdxbbox_t) == 24, "dmdxbbox_t_size");
 _Static_assert (sizeof (dsprframe_t) == 80, "dsprframe_t_size");
 _Static_assert (sizeof (dsprite_t) == 92, "dsprite_t_size");
 _Static_assert (sizeof (miptex_t) == 100, "miptex_t_size");
