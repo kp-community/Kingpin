@@ -71,6 +71,7 @@ typedef struct
 	char		objectbounds_names[256][MAX_QPATH];
 	int			objectbounds_index[256][8];
 	int			num_objectbounds_cached;			// PF_ClearObjectBoundsCached zeroes it
+	qboolean	objectbounds_refused[256];			// the file is missing or damaged; the part is left as it is
 
 	// kpded2's download list (SV_ImageIndex, only for a game that set g_features): files the game named with imageindex, sent to a
 	// connecting client in place of the image names so that it downloads them; the image names follow at "begin" (SV_Begin_f)
