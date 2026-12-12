@@ -169,7 +169,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
       # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
       # backend: the Linux jobs compile and do not open windows) and kept in the cache
-      # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built and kept in the cache
       - name: SDL3 (cache)
         id: sdl3
         uses: actions/cache@v4
