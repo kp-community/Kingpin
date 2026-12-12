@@ -1150,7 +1150,7 @@ void FX_ResolveEffects (void)
 		else if ((id >= FXE_PARTICLE && id <= FXE_PARTICLE52) || id == FXE_WEATHER)
 			image = r_particletexture ? r_particletexture->name : NULL;
 		FX_PropsDefaults (p);
-		FX_PropsDerive (p, id, image, (gl_config.renderer & 0xf) != 0, id >= FXE_PARTICLE50 && id <= FXE_PARTICLE52 ? part_fire_ramps[id - FXE_PARTICLE50] : NULL);
+		FX_PropsDerive (p, id, image, id >= FXE_PARTICLE50 && id <= FXE_PARTICLE52 ? part_fire_ramps[id - FXE_PARTICLE50] : NULL);
 		fx_derived[id] = *p;
 		// layer 4: the image's own .props (sprites/fire.props beside fire.tga); layer 5: sprites/effects.props
 		if (id < 256 && spr_images[id] && spr_images[id]->props)

@@ -1689,12 +1689,12 @@ void FX_PropsDefaults (fx_props_t *p)
 	p->width = 1;
 }
 
-void FX_PropsDerive (fx_props_t *p, int id, const char *image, int renderer8add, const float *ramp)
+void FX_PropsDerive (fx_props_t *p, int id, const char *image, const float *ramp)
 {
 	if (id >= 0 && id < 256)
 	{
-		// SPR_DrawAll / SPR_SetBlend: additive for these types (type 8 on some renderers), the sprite's flags decide the rest
-		if (id == 9 || id == 0x10 || id == 0x80 || id == 0x6e || id == 0x6f || (id == 8 && renderer8add))
+		// SPR_DrawAll / SPR_SetBlend: additive for these types, the sprite's flags decide the rest
+		if (id == 9 || id == 0x10 || id == 0x80 || id == 0x6e || id == 0x6f)
 			p->blend_auto = FXB_ADD;
 		else
 			p->blend_auto = FXB_ALPHA;

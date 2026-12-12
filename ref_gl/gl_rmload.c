@@ -237,7 +237,12 @@ static int Ld_WalkGroups (const ldimage_t *im, int mdx, int ofs_glcmds, int num_
 rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int len, int verbose, rm_error_t *err)
 {
 	ldimage_t	im;
-	int			ident, nhdr, hdr[32], mdx, i, j;
+	int			ident, hdrsize, version, skinheight, mdx, i, j;
+	union
+	{
+		dmdl_t	md2;
+		dmdx_t	mdx;
+	}			hdr;
 	int			ofs_glcmds, num_glcmds, num_xyz, num_frames, framesize, num_skins, ofs_skins, ofs_tris, ofs_frames, ofs_end;
 	int			num_st = 0, num_tris, ofs_st = 0;
 	int			num_sfxdefines = 0, num_sfxentries = 0, num_subobjects = 0;
@@ -260,64 +265,72 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	if (ident == IDALIASHEADER)
 	{
 		mdx = 0;
-		nhdr = 17;
+		hdrsize = (int)sizeof(dmdl_t);
 	}
-	else if (ident == (('X'<<24)+('P'<<16)+('D'<<8)+'I'))
+	else if (ident == IDMDXHEADER)
 	{
 		mdx = 1;
-		nhdr = 23;
+		hdrsize = (int)sizeof(dmdx_t);
 	}
 	else
 		return Ld_Fail (err, name, "NOT MD2/MDX: ident 0x%08x", ident, "Mod_NumForName: unknown fileid for %s");
-	if (len < nhdr * 4)
+	if (len < hdrsize)
 		return Ld_Fail (err, name, "REJECTED: file shorter than the header", 0, "model %s: file shorter than the header");
-	memcpy (hdr, file, nhdr * 4);
+	memcpy (&hdr, file, hdrsize);
 
-	if (hdr[1] != (mdx ? 4 : ALIAS_VERSION))
-	{
-		Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "REJECTED: version %i", hdr[1]);
-		Com_sprintf (err->drop_msg, sizeof(err->drop_msg), "%s has wrong version number (%i should be %i)", name, hdr[1], mdx ? 4 : ALIAS_VERSION);
-		return NULL;
-	}
-	framesize = hdr[4];
-	num_skins = hdr[5];
-	num_xyz = hdr[6];
 	if (mdx)
 	{
-		num_tris = hdr[7];
-		num_glcmds = hdr[8];
-		num_frames = hdr[9];
-		num_sfxdefines = hdr[10];
-		num_sfxentries = hdr[11];
-		num_subobjects = hdr[12];
-		ofs_skins = hdr[13];
-		ofs_tris = hdr[14];
-		ofs_frames = hdr[15];
-		ofs_glcmds = hdr[16];
-		ofs_vertexinfo = hdr[17];
-		ofs_sfxdefines = hdr[18];
-		ofs_sfxentries = hdr[19];
-		ofs_bboxframes = hdr[20];
-		ofs_end = hdr[22];
+		version = hdr.mdx.version;
+		skinheight = hdr.mdx.skinheight;
+		framesize = hdr.mdx.framesize;
+		num_skins = hdr.mdx.num_skins;
+		num_xyz = hdr.mdx.num_xyz;
+		num_tris = hdr.mdx.num_tris;
+		num_glcmds = hdr.mdx.num_glcmds;
+		num_frames = hdr.mdx.num_frames;
+		num_sfxdefines = hdr.mdx.num_sfxdefines;
+		num_sfxentries = hdr.mdx.num_sfxentries;
+		num_subobjects = hdr.mdx.num_subobjects;
+		ofs_skins = hdr.mdx.ofs_skins;
+		ofs_tris = hdr.mdx.ofs_tris;
+		ofs_frames = hdr.mdx.ofs_frames;
+		ofs_glcmds = hdr.mdx.ofs_glcmds;
+		ofs_vertexinfo = hdr.mdx.ofs_vertexinfo;
+		ofs_sfxdefines = hdr.mdx.ofs_sfxdefines;
+		ofs_sfxentries = hdr.mdx.ofs_sfxentries;
+		ofs_bboxframes = hdr.mdx.ofs_bboxframes;
+		ofs_end = hdr.mdx.ofs_end;
 	}
 	else
 	{
-		num_st = hdr[7];
-		num_tris = hdr[8];
-		num_glcmds = hdr[9];
-		num_frames = hdr[10];
-		ofs_skins = hdr[11];
-		ofs_st = hdr[12];
-		ofs_tris = hdr[13];
-		ofs_frames = hdr[14];
-		ofs_glcmds = hdr[15];
-		ofs_end = hdr[16];
+		version = hdr.md2.version;
+		skinheight = hdr.md2.skinheight;
+		framesize = hdr.md2.framesize;
+		num_skins = hdr.md2.num_skins;
+		num_xyz = hdr.md2.num_xyz;
+		num_st = hdr.md2.num_st;
+		num_tris = hdr.md2.num_tris;
+		num_glcmds = hdr.md2.num_glcmds;
+		num_frames = hdr.md2.num_frames;
+		ofs_skins = hdr.md2.ofs_skins;
+		ofs_st = hdr.md2.ofs_st;
+		ofs_tris = hdr.md2.ofs_tris;
+		ofs_frames = hdr.md2.ofs_frames;
+		ofs_glcmds = hdr.md2.ofs_glcmds;
+		ofs_end = hdr.md2.ofs_end;
+	}
+
+	if (version != (mdx ? MDX_VERSION : ALIAS_VERSION))
+	{
+		Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "REJECTED: version %i", version);
+		Com_sprintf (err->drop_msg, sizeof(err->drop_msg), "%s has wrong version number (%i should be %i)", name, version, mdx ? MDX_VERSION : ALIAS_VERSION);
+		return NULL;
 	}
 
 	// Hunk_Begin (0x200000): a bigger Hunk_Alloc is a Sys_Error in retail
 	if (ofs_end <= 0 || ofs_end > 0x200000)
 		return Ld_Fail (err, name, "REJECTED: ofs_end %i (retail's hunk block is 0x200000)", ofs_end, "Hunk_Alloc overflow (model %s, ofs_end %i)");
-	if (hdr[3] > MAX_LBM_HEIGHT)
+	if (skinheight > MAX_LBM_HEIGHT)
 	{
 		Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "REJECTED: skin taller than %d", MAX_LBM_HEIGHT);
 		Com_sprintf (err->drop_msg, sizeof(err->drop_msg), "model %s has a skin taller than %d", name, MAX_LBM_HEIGHT);
@@ -355,7 +368,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	im.img = (unsigned char *)calloc (1, ofs_end);
 	if (!im.img)
 		return Ld_Fail (err, name, "REJECTED: out of memory", 0, "model %s: out of memory");
-	Ld_Copy (&im, file, len, 0, nhdr * 4);
+	Ld_Copy (&im, file, len, 0, hdrsize);
 	if (!mdx)
 		Ld_Copy (&im, file, len, ofs_st, (int64_t)num_st * 4);
 	Ld_Copy (&im, file, len, ofs_tris, (int64_t)num_tris * 12);
@@ -375,9 +388,9 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	if (mdx)
 	{
 		Ld_Copy (&im, file, len, ofs_vertexinfo, (int64_t)num_xyz * 4);
-		Ld_Copy (&im, file, len, ofs_sfxdefines, (int64_t)num_sfxdefines * 0x44);
-		Ld_Copy (&im, file, len, ofs_sfxentries, (int64_t)num_sfxentries * 0x8c);
-		Ld_Copy (&im, file, len, ofs_bboxframes, (int64_t)(int)((unsigned)num_subobjects * (unsigned)num_frames * 0x18));
+		Ld_Copy (&im, file, len, ofs_sfxdefines, (int64_t)num_sfxdefines * (int64_t)sizeof(sfxdef_t));
+		Ld_Copy (&im, file, len, ofs_sfxentries, (int64_t)num_sfxentries * (int64_t)sizeof(sfxentry_t));
+		Ld_Copy (&im, file, len, ofs_bboxframes, (int64_t)(int)((unsigned)num_subobjects * (unsigned)num_frames * (unsigned)sizeof(dmdxbbox_t)));
 	}
 	// the skin paths: not copied for the player/actor body parts (their skins come from R_AddModelSkin)
 	if (!mdx || (!strstr (name, "actors") && !strstr (name, "players"))
@@ -402,7 +415,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 			return NULL;
 		}
 	}
-	if (mdx && (int64_t)num_subobjects * num_frames * 6 > (16 << 20))
+	if (mdx && (int64_t)num_subobjects * num_frames * (int64_t)sizeof(dmdxbbox_t) > (64 << 20))
 	{
 		free (im.img);
 		return Ld_Fail (err, name, "REJECTED: bbox table too large (%i objects)", num_subobjects, "model %s: bbox table too large (%i objects)");
@@ -485,21 +498,21 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 			rm->vertinfo[i] = Ld_Read (&im, (int64_t)ofs_vertexinfo + 4 * (int64_t)i);
 		if (num_subobjects > 0)
 		{
-			int		nb = num_subobjects * num_frames * 6;
+			int		nb = num_subobjects * num_frames;
 
-			rm->object_bounds = (float *)RM_Alloc (arena, nb * sizeof(float));
-			for (i = 0; i < nb; i++)
+			rm->object_bounds = (dmdxbbox_t *)RM_Alloc (arena, nb * sizeof(dmdxbbox_t));
+			for (i = 0; i < nb * (int)(sizeof(dmdxbbox_t) / 4); i++)
 			{
 				unsigned	w = Ld_Read (&im, (int64_t)ofs_bboxframes + 4 * (int64_t)i);
 
-				memcpy (&rm->object_bounds[i], &w, 4);
+				memcpy ((unsigned *)rm->object_bounds + i, &w, 4);
 			}
 		}
 		if (num_sfxdefines > 0)
 		{
 			rm->num_emitterdefs = num_sfxdefines;
 			rm->emitterdefs = (sfxdef_t *)RM_Alloc (arena, num_sfxdefines * sizeof(sfxdef_t));
-			for (i = 0; i < num_sfxdefines * 17; i++)
+			for (i = 0; i < num_sfxdefines * (int)(sizeof(sfxdef_t) / 4); i++)
 			{
 				unsigned	w = Ld_Read (&im, (int64_t)ofs_sfxdefines + 4 * (int64_t)i);
 
@@ -683,7 +696,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		rm->emitters = (rm_emitter_t *)RM_Alloc (arena, num_sfxentries * sizeof(rm_emitter_t));
 		for (i = 0; i < num_sfxentries; i++)
 		{
-			int64_t			eo = (int64_t)ofs_sfxentries + (int64_t)i * 0x8c;
+			int64_t			eo = (int64_t)ofs_sfxentries + (int64_t)i * (int64_t)sizeof(sfxentry_t);
 			int				vertex = (int)Ld_Read (&im, eo), define = (int)Ld_Read (&im, eo + 4), kind = (int)Ld_Read (&im, eo + 8);
 			rm_emitter_t	*em = &rm->emitters[rm->num_emitters];
 			int				ok = 1;
