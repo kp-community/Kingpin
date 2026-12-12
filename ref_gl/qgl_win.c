@@ -67,9 +67,6 @@ BOOL ( WINAPI * qwglSwapLayerBuffers)(HDC, UINT);
 #define QGL_PROC( ret, name, params, args, logline )	ret ( APIENTRY * qgl##name ) params;
 #include "qgl_funcs.h"
 
-void ( APIENTRY * qglLockArraysEXT)( int, int);
-void ( APIENTRY * qglUnlockArraysEXT) ( void );
-
 BOOL ( WINAPI * qwglSwapIntervalEXT)( int interval );
 BOOL ( WINAPI * qwglGetDeviceGammaRampEXT)( unsigned char *, unsigned char *, unsigned char * );
 BOOL ( WINAPI * qwglSetDeviceGammaRampEXT)( const unsigned char *, const unsigned char *, const unsigned char * );
@@ -193,8 +190,6 @@ qboolean QGL_Init( const char *dllname )
 	qwglSwapBuffers              = GPA( "wglSwapBuffers" );
 
 	qwglSwapIntervalEXT = 0;
-	qglLockArraysEXT = 0;
-	qglUnlockArraysEXT = 0;
 	qglPointParameterfEXT = 0;
 	qglPointParameterfvEXT = 0;
 	qglSelectTextureSGIS = 0;

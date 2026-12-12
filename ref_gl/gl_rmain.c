@@ -1519,18 +1519,6 @@ int R_Init (void *hinstance, void *hWnd)
 	/*
 	** grab extensions: each entry point is fetched only inside its extension test (QGL_Init cleared them)
 	*/
-	if ( strstr( extensions, "GL_EXT_compiled_vertex_array" ) ||
-		 strstr( extensions, "GL_SGI_compiled_vertex_array" ) )
-	{
-		ri.Con_Printf( PRINT_ALL, "...enabling GL_EXT_compiled_vertex_array\n" );
-		*( void ** ) &qglLockArraysEXT = QGL_GetProcAddress( "glLockArraysEXT" );
-		*( void ** ) &qglUnlockArraysEXT = QGL_GetProcAddress( "glUnlockArraysEXT" );
-	}
-	else
-	{
-		ri.Con_Printf( PRINT_ALL, "...GL_EXT_compiled_vertex_array not found\n" );
-	}
-
 #ifdef _WIN32
 	if ( strstr( extensions, "WGL_EXT_swap_control" ) )
 	{
@@ -1575,21 +1563,6 @@ int R_Init (void *hinstance, void *hWnd)
 		else
 		{
 			ri.Con_Printf( PRINT_ALL, "...ignoring GL_ARB_multitexture\n" );
-		}
-	}
-	else if ( strstr( extensions, "GL_SGIS_multitexture" ) )
-	{
-		if ( gl_ext_multitexture->value )
-		{
-			ri.Con_Printf( PRINT_ALL, "...using GL_SGIS_multitexture\n" );
-			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMTexCoord2fSGIS" );
-			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glSelectTextureSGIS" );
-			gl_texture0 = 0x835E;		// TEXTURE0_SGIS
-			gl_texture1 = 0x835F;		// TEXTURE1_SGIS
-		}
-		else
-		{
-			ri.Con_Printf( PRINT_ALL, "...ignoring GL_SGIS_multitexture\n" );
 		}
 	}
 	else
