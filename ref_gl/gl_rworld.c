@@ -143,6 +143,7 @@ static void WL_Free (void)
 	wl_dshadow = NULL;
 	wl_ready = 0;
 	wl_uniform_frame = -1;
+	wlp_uniform_frame = -1;
 }
 
 void RW_Free (void)
