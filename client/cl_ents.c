@@ -442,6 +442,27 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 /*
 ==================
+CL_ModelPartsDiffer
+
+Compares the fields of the model parts that the server sends
+==================
+*/
+static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *b)
+{
+	int		i;
+
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (a[i].modelindex != b[i].modelindex
+			|| a[i].invisible_objects != b[i].invisible_objects
+			|| memcmp (a[i].skinnum, b[i].skinnum, MAX_MODELPART_OBJECTS))
+			return true;
+	}
+	return false;
+}
+
+/*
+==================
 CL_DeltaEntity
 
 Parses deltas from the given base and adds the resulting entity
@@ -463,7 +484,7 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 
 	// some data changes will force no lerping
 	if (state->modelindex != ent->current.modelindex
-		|| (state->num_parts > 0 && memcmp (state->model_parts, ent->current.model_parts, sizeof(state->model_parts)))
+		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
 		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
 		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
 		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
@@ -1182,8 +1203,9 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					VectorMA (tmp, -1, right, tmp);
 					w = (*head)->fadein_time * 900 * 0.75;
 					h = (fscale * 14 + 4) * 1.25;
-					for (a = -90 ; a < 90.0 ; a += 22.5)
+					for (i=0 ; i<8 ; i++)
 					{
+						a = -90 + i * 22.5f;
 						VectorCopy (ang, ang2);
 						ang2[2] += a;
 						re.SFXSpritesNew (122, flags | SFX_FLAG_ADDITIVE_BLEND | SFX_FLAG_VEL_IS_ANGLES | SFX_FLAG_NO_FLIP | SFX_FLAG_SURFACE_EFFECT, tmp, ang2, 0, 0.01f, 0.25f, 0.25f, 0, w, w, h, h);
@@ -1774,6 +1796,7 @@ void CL_AddPacketEntities (frame_t *frame)
 	entity_t			ent;
 	entity_state_t		*s1;
 	float				autorotate;
+	int					spin;
 	int					i;
 	int					pnum;
 	centity_t			*cent;
@@ -1795,7 +1818,8 @@ void CL_AddPacketEntities (frame_t *frame)
 	}
 
 	// bonus items rotate at a fixed rate
-	autorotate = anglemod(cl.time/10);
+	spin = cl.time/10;
+	autorotate = anglemod(spin);
 
 	// brush models can auto animate their frames
 	autoanim = 2*cl.time/1000;
@@ -1913,7 +1937,8 @@ void CL_AddPacketEntities (frame_t *frame)
 		else if (effects & EF_SPINNINGLIGHTS)
 		{
 			ent.angles[0] = 0;
-			ent.angles[1] = anglemod(cl.time/2) + s1->angles[1];
+			spin = cl.time/2;
+			ent.angles[1] = anglemod(spin) + s1->angles[1];
 			ent.angles[2] = 180;
 			{
 				vec3_t forward;
