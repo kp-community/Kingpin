@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""common.py: what the scenes share: the @scene decorator and the scene list, the room, the view, captions, flags.
+"""common.py: what the scenes share: the @scene decorator, the room, the view, captions, flags.
 
 Expectations:
   picture            the saved frames (SHOTS, world frame numbers) are compared with the scene's hash file
@@ -23,10 +23,9 @@ The maps, models and pictures are the generated ones (gen/content.py).
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Literal
 
 from gen.scene import Entity, Scene, View
+from scenes import SCENES, Build, Expect, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
@@ -35,38 +34,27 @@ RF2_DIR_LIGHTS = 1024
 EYE: View = {"org": (40, 128, 56), "ang": (10, 0, 0)}  # room A, looking at the shared wall (doorway, window, room B)
 # seen from EYE, +y is to the left: a row of entities reads left to right as y falls
 
-Expect = str | tuple[str, str]
-Shots = Sequence[int] | Literal["marked"]
-Build = Callable[[Scene], None]
 
-
-@dataclass(frozen=True)
-class SceneSpec:
-    name: str
-    group: str
-    order: int
-    expect: Expect
-    shots: Shots
-    caps: int
-    build: Build
-    doc: str
-
-
-SCENES: list[SceneSpec] = []
-
-
-def scene(expect: Expect, shots: Shots = (), caps: int = 1, *, order: int) -> Callable[[Build], Build]:
+def scene(expect: Expect, shots: Shots = (), caps: int = 1) -> Callable[[Build], Build]:
     """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
     the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
-    its file is in; order is its place in the group"""
+    its file is in, and its name is the file's"""
 
     def wrap(fn: Build) -> Build:
-        *_, group, name = fn.__module__.split(".")
+        match fn.__module__.split("."):
+            case ["scenes", group, name]:
+                pass
+            case _:
+                msg = f"scene {fn.__name__} is in {fn.__module__}: a scene's file is scenes/GROUP/NAME.py"
+                raise ValueError(msg)
         if fn.__name__ != name:
             msg = f"scene {fn.__name__} is in {name}.py: a scene's file is named after it"
             raise ValueError(msg)
+        if any(s.name == name for s in SCENES):
+            msg = f"scenes/{group}/{name}.py: there is already a scene named {name}, and scene names are unique"
+            raise ValueError(msg)
         marked = shots if isinstance(shots, str) else list(shots)
-        SCENES.append(SceneSpec(fn.__name__, group, order, expect, marked, caps, fn, (fn.__doc__ or "").strip()))
+        SCENES.append(SceneSpec(name, group, expect, marked, caps, fn, (fn.__doc__ or "").strip()))
         return fn
 
     return wrap
@@ -110,10 +98,3 @@ def grid(
         }
         for k in range(n)
     ]
-
-
-def build(spec: SceneSpec) -> Scene:
-    s = Scene(spec.name, caps=spec.caps)
-    s.start()
-    spec.build(s)
-    return s

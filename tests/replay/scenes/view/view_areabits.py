@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2], order=4)
+@scene("picture", [1, 2])
 def view_areabits(s: Scene) -> None:
     """area visibility: only room A's area set (room B is not drawn through the doorway, which shows the full-screen 2D
     background drawn first), then no areabits (everything)"""

@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF_TRANSLUCENT, caption, room, scene
 
 
-@scene("picture", [2], order=1)
+@scene("picture", [2])
 def models_mdx_md2_sprite(s: Scene) -> None:
     """an MDX with two sub-objects and two skins (skinnum 1), an MD2, and a sprite"""
     (two, box, spr), _ = room(s, models=["models/gen/twobox.mdx", "models/gen/box.md2", "sprites/gen_flare.sp2"])

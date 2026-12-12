@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, room, scene
 
 
-@scene("survive", order=4)
+@scene("survive")
 def twod_off_screen_and_empty(s: Scene) -> None:
     """2D calls half off the screen, past every edge, with zero and negative sizes, and a picture that does not
     exist"""

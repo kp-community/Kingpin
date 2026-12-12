@@ -13,6 +13,7 @@ flags, the animation layer, the model formats, the view, the 2D calls, map chang
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
 | `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`) |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
+| `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
 | `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
 | `pyproject.toml` | the settings of the Python checks |
@@ -112,15 +113,15 @@ the same files. The pull request then shows which pictures changed.
 
 ## Adding a scene
 
-A scene is a file `replay/scenes/<group>/<scene>.py` holding one function named as the file, with the `@scene`
-decorator of `replay/scenes/common.py` (its expectation, the frames to save and its `order` in the group); its
-docstring says what it sends. The file's name is the scene's name: its CTest test is `replay.<scene>` and its hash file
-`<scene>.refhash`. Dropping the file into a group folder adds the scene: CMake configures again, and `run.py` finds it.
-A new group is a new folder with an `__init__.py` (the licence header).
+Drop a file named as its function into a group folder: `replay/scenes/<group>/<scene>.py`, holding one function
+`<scene>` with the `@scene` decorator of `replay/scenes/common.py` (its expectation and the frames to save); its
+docstring says what it sends. The file's name is the scene's name, unique over all groups: its CTest test is
+`replay.<scene>` and its hash file `<scene>.refhash`. A new group is a new folder with an `__init__.py` (the licence
+header). The scenes run by group, then by name. A new picture scene needs a bless.
 
-The scenes run group by group, in the order of `GROUPS` in `replay/scenes/__init__.py` (limits, entity, animation,
-models, view, twod, state); a group folder not listed there comes after them, by name. Within a group they run by their
-`order`, then by name. A new picture scene needs a bless.
+The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
+a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
+without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
 
 ## Python checks
 

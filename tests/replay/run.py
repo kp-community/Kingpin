@@ -51,9 +51,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import scenes
 from gen import content
-from scenes.common import SceneSpec, build
+from scenes import SceneSpec, build, load
 
 if sys.platform == "win32":
     import ctypes
@@ -77,7 +76,7 @@ CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 4
 def cmd_scenes(outdir: str) -> None:
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
-    specs = scenes.load()
+    specs = load()
     for spec in specs:
         s = build(spec)
         (out / f"{spec.name}.refrec").write_text(s.text(), newline="\n")
@@ -304,7 +303,7 @@ def cmd_play(a: argparse.Namespace) -> int:
     )
     print(f"cpu: {cpu()}", flush=True)
     results, t_all = [], time.time()
-    for spec in scenes.load():
+    for spec in load():
         if only and spec.name not in only:
             continue
         t = time.time()
@@ -326,7 +325,7 @@ def cmd_play(a: argparse.Namespace) -> int:
 
 
 def cmd_list(*, names: bool) -> None:
-    for spec in scenes.load():
+    for spec in load():
         kind, text = expectation(spec)
         if names:
             print(spec.name, kind)

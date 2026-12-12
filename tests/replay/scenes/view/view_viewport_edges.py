@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, room, scene
 
 
-@scene("survive", order=5)
+@scene("survive")
 def view_viewport_edges(s: Scene) -> None:
     """viewports at the screen's edges: the full screen, a 40x40 corner, 1x1"""
     room(s)

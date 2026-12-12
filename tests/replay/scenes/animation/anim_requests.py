@@ -15,7 +15,7 @@ from gen.scene import AnimRequest, Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2, 4], order=1)
+@scene("picture", [2, 4])
 def anim_requests(s: Scene) -> None:
     """the animation layer: ModelAnimDef gives anim.frames' declaration; each frame a two-sample request (the idle pose,
     frame 1, and the walk pose, frame 5, whose top stands 6 units forward, blended 75:25, then 25:75) on

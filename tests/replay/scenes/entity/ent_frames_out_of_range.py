@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, room, scene
 
 
-@scene("survive", order=5)
+@scene("survive")
 def ent_frames_out_of_range(s: Scene) -> None:
     """frame numbers past the last and negative, an oldframe far from frame, backlerp outside 0..1"""
     (two, box), _ = room(s, models=["models/gen/twobox.mdx", "models/gen/box.md2"])

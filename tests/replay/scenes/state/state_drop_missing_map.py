@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import scene
 
 
-@scene(("drop", "gen_nosuch"), order=5)
+@scene(("drop", "gen_nosuch"))
 def state_drop_missing_map(s: Scene) -> None:
     """BeginRegistration of a map that does not exist: the renderer drops (ERR_DROP); the scene goes on with a 2D
     frame"""

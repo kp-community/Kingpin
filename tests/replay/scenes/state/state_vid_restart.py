@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", "marked", order=2)
+@scene("picture", "marked")
 def state_vid_restart(s: Scene) -> None:
     """a video restart in the middle: Shutdown, the library loaded again, Init, the map registered again"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])

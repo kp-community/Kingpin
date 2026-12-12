@@ -15,7 +15,7 @@ from gen.scene import Scene, View
 from scenes.common import caption, fov_y, grid, room, scene
 
 
-@scene("picture", [2], order=1)
+@scene("picture", [2])
 def limits_entities_256(s: Scene) -> None:
     """256 entities (the engine's MAX_ENTITIES) in one frame: every one drawn, the list at its cap; seen from above at
     a slant, a 16 x 16 grid of small cubes with space between them, so a missing one leaves a gap"""

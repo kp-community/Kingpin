@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2, 3], order=2)
+@scene("picture", [2, 3])
 def models_md3_replacement(s: Scene) -> None:
     """an MD3 replacement of an MDX (same frame count, a .frames range line): drawn in place of the original"""
     (m,), _ = room(s, models=["models/gen/md3box.mdx"])

@@ -17,7 +17,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1], order=3)
+@scene("picture", [1])
 def twod_stretchraw_palette(s: Scene) -> None:
     """a cinematic frame: DrawStretchRaw with a generated 256x256 image and palette (setting a palette clears the
     screen, as in 1999), then the palette reset in the next frame"""

@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", "marked", order=3)
+@scene("picture", "marked")
 def view_model_without_world(s: Scene) -> None:
     """a model view with no world (RDF_NOWORLDMODEL: the player setup screen) over a full-screen 2D background drawn
     first (a frame that leaves pixels undrawn shows whatever the last swap left, which differs between platforms)"""

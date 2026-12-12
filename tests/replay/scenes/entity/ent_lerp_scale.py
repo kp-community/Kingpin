@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2, 3], order=4)
+@scene("picture", [1, 2, 3])
 def ent_lerp_scale(s: Scene) -> None:
     """frame interpolation and entity scale: in each frame the model at frame 0, halfway between frames 0 and 4
     (backlerp 0.5) and at frame 4 (the top 16, 8 and 0 units above the base), at scale -0.5, then 0, then 0.5. The

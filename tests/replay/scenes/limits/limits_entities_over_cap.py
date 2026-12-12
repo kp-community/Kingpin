@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, grid, room, scene
 
 
-@scene("survive", order=2)
+@scene("survive")
 def limits_entities_over_cap(s: Scene) -> None:
     """300 entities: more than the engine ever sends (MAX_ENTITIES 256); the renderer loops num_entities, so it
     must cope"""

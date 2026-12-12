@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2], order=3)
+@scene("picture", [2])
 def models_gltf_replacement(s: Scene) -> None:
     """a static glTF replacement with an embedded PNG and a .props file (lighting = flat)"""
     (m,), _ = room(s, models=["models/gen/gltfbox.mdx"])

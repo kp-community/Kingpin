@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2], caps=0, order=4)
+@scene("picture", [2], caps=0)
 def anim_handles_without_caps(s: Scene) -> None:
     """a host that does not declare REFEX_HOST_ENTITY_ANIM: non-zero anim bytes must be ignored. Two pairs: in each,
     an entity with an anim handle (1, then 7) and beside it the same entity without one; each pair must look the

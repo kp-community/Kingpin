@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2], order=2)
+@scene("picture", [1, 2])
 def twod_scale_and_colour(s: Scene) -> None:
     """Set2DScale 2 then the same pictures (half the virtual screen), DrawCharColor and DrawPicColor; the scale resets
     next frame"""

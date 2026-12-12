@@ -15,7 +15,7 @@ from gen.scene import AnimRequest, Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2], order=2)
+@scene("picture", [2])
 def anim_rigid_layer(s: Scene) -> None:
     """a request with a rigid offset and angles (the layer the client evaluated) on one of two entities"""
     (am,), _ = room(s, models=["models/gen/anim.mdx"])

@@ -15,7 +15,7 @@ from gen.scene import AnimRequest, Scene
 from scenes.common import EYE, room, scene
 
 
-@scene("survive", order=3)
+@scene("survive")
 def anim_stale_and_bad_handles(s: Scene) -> None:
     """handles that point at no request: past the count, a handle left from the frame before with no SetEntityAnims
     this frame, and requests whose weights do not sum to 1"""

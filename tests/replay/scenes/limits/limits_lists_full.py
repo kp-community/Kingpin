@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1, 2], order=5)
+@scene("picture", [1, 2])
 def limits_lists_full(s: Scene) -> None:
     """weather particles at 6000, light flares at 64, lightpaints at 32 (the engine's caps of the Kingpin lists): a
     frame with every light style at 2 (bright), then one with every style at 0 (the room unlit). The lightpaints are

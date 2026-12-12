@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [1], order=1)
+@scene("picture", [1])
 def twod_every_call(s: Scene) -> None:
     """every retail 2D call once over a world frame: pictures (plain, alpha, stretched), fills, tile clear, the three
     fonts, the scoreboard font, a fade, a picture size query"""

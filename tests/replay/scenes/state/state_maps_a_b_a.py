@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", "marked", order=1)
+@scene("picture", "marked")
 def state_maps_a_b_a(s: Scene) -> None:
     """map A, map B, map A again: registration reuses and frees models and images across maps (each map one world
     frame)"""

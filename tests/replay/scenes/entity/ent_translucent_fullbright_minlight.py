@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF_FULLBRIGHT, RF_GLOW, RF_MINLIGHT, RF_TRANSLUCENT, caption, room, scene
 
 
-@scene("picture", [2], order=1)
+@scene("picture", [2])
 def ent_translucent_fullbright_minlight(s: Scene) -> None:
     """translucent (alpha 0.5 and 0), full-bright, minimum-light and dim entities side by side"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])

@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF2_DIR_LIGHTS, caption, room, scene
 
 
-@scene("picture", [2], order=7)
+@scene("picture", [2])
 def ent_parts_skins_lighting(s: Scene) -> None:
     """sub-object masks (invisible_objects), per-part skins (skinnum_parts), and directional model lighting with three
     lights"""

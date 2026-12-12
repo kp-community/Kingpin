@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2], order=3)
+@scene("picture", [2])
 def limits_particles_4096(s: Scene) -> None:
     """4096 particles (MAX_PARTICLES), a cube of colour ramps"""
     room(s)

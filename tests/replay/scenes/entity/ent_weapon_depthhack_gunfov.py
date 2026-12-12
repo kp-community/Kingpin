@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF_DEPTHHACK, RF_MINLIGHT, RF_WEAPONMODEL, caption, room, scene
 
 
-@scene("picture", [2], order=3)
+@scene("picture", [2])
 def ent_weapon_depthhack_gunfov(s: Scene) -> None:
     """a view weapon (weapon model, depth hack, minimum light) drawn with its own vertical fov (gun_fov_y 40 against
     73.7)"""

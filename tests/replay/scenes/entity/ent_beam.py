@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF_BEAM, RF_TRANSLUCENT, caption, room, scene
 
 
-@scene("picture", [2], order=6)
+@scene("picture", [2])
 def ent_beam(s: Scene) -> None:
     """beams as the engine sends them (RF_BEAM: no model, alpha 0.3, origin to oldorigin, frame as the diameter,
     skinnum as the palette colour): four rising beams across the room, diameters 4 and 16, two with RF_BEAM alone and

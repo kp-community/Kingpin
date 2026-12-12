@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF2_DIR_LIGHTS, caption, room, scene
 
 
-@scene("picture", [1, 2, 3], order=3)
+@scene("picture", [1, 2, 3])
 def state_cvars_activate_depth(s: Scene) -> None:
     """cvar changes between frames (directional lighting 0, 1, 2), the window losing and regaining focus, and a depth
     clear before a second model; the model has one light from the left, as the game always sends lights with

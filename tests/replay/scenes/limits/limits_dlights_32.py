@@ -17,7 +17,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2], order=4)
+@scene("picture", [2])
 def limits_dlights_32(s: Scene) -> None:
     """32 dynamic lights (MAX_DLIGHTS), in a ring on the floor and walls, around one model"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])

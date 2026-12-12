@@ -15,7 +15,7 @@ from gen.scene import RDF_UNDERWATER, Scene, View
 from scenes.common import caption, room, scene
 
 
-@scene("picture", [2], order=2)
+@scene("picture", [2])
 def view_underwater_quarter(s: Scene) -> None:
     """the view inside room B's water (RDF_UNDERWATER), drawn into a quarter-screen viewport off the centre, with a
     full-screen blend, over a full-screen 2D background drawn first (see view_model_without_world)"""

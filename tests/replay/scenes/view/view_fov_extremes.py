@@ -15,7 +15,7 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, fov_y, room, scene
 
 
-@scene("picture", [1, 2, 3], order=1)
+@scene("picture", [1, 2, 3])
 def view_fov_extremes(s: Scene) -> None:
     """fields of view 10, 90 and 170 degrees"""
     room(s)

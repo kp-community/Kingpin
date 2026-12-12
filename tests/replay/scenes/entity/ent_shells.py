@@ -15,7 +15,7 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, RF_SHELL_BLUE, RF_SHELL_GREEN, RF_SHELL_RED, caption, room, scene
 
 
-@scene("picture", [1, 2], order=2)
+@scene("picture", [1, 2])
 def ent_shells(s: Scene) -> None:
     """each powerup shell colour and their sum on a round model with smooth normals: first between two frames (the
     shell closed around the ball), then on one frame, where the shell offsets use other vertices' normals as Kingpin
