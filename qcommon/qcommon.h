@@ -877,8 +877,11 @@ void	Sys_StopCompatThreads (const char *when);	// ends Windows' Alt+Tab-blocking
 
 void	Sys_AppActivate (void);
 
+struct game_import_s;
+struct game_export_s;
+
 void	Sys_UnloadGame (void);
-void	*Sys_GetGameAPI (void *parms);
+struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
 
 char	*Sys_ConsoleInput (void);
