@@ -760,8 +760,8 @@ void S_IssuePlaysound (playsound_t *ps)
 
 	if (s_show->value)
 		Com_Printf ("Issue %i\n", ps->begin);
-	// pick a channel to play on
-	ch = S_PickChannel(ps->entnum, ps->entchannel);
+	// pick a channel to play on (a sound without a name has nothing to play)
+	ch = ps->sfx->name[0] ? S_PickChannel(ps->entnum, ps->entchannel) : NULL;
 	if (!ch)
 	{
 		S_FreePlaysound (ps);
