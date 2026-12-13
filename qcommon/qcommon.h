@@ -732,6 +732,7 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
+extern	qboolean	fs_gamedir_changed;	// FS_SetGamedir has run (the menus whose settings go to config.cfg warn about it)
 char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)

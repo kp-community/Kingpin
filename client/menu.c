@@ -4700,6 +4700,15 @@ void M_Init (void)
 }
 
 
+// text in the console font, 8 pixels a character
+static void M_DrawText (int x, int y, const char *text)
+{
+	int		i;
+
+	for (i = 0; text[i]; i++)
+		re.DrawChar (x + i * 8, y, text[i]);
+}
+
 /*
 =================
 M_DrawVersion
@@ -4712,12 +4721,36 @@ screen, in the console font: "v" and KP_RELEASE (qcommon.h), e.g. "v1.22.0-rc.1"
 static void M_DrawVersion (void)
 {
 	char	text[32];
-	int		i;
 
 	Com_sprintf (text, sizeof(text), "v%s", KP_RELEASE);
+	M_DrawText (2, M_VH () - 10, text);
+}
 
-	for (i = 0; text[i]; i++)
-		re.DrawChar (2 + i * 8, M_VH () - 10, text[i]);
+/*
+=================
+M_DrawGamedirNote
+
+Once the game directory has changed, the menus whose settings are saved in config.cfg (options, controls, video and
+player setup) say above the version that their changes go to the config.cfg of the current game directory.
+=================
+*/
+static void M_DrawGamedirNote (void)
+{
+	static const char	*const note[] = {
+		"Note: Changes made now will be lost the next",
+		"      time Kingpin is run. Changes should be",
+		"      made without playing a mod to keep them."
+	};
+	int		i;
+
+	if (!fs_gamedir_changed)
+		return;
+	if (m_drawfunc != Options_MenuDraw && m_drawfunc != Keys_MenuDraw && m_drawfunc != VID_MenuDraw
+		&& m_drawfunc != PlayerConfig_MenuDraw)
+		return;
+
+	for (i = 0; i < (int)(sizeof(note) / sizeof(note[0])); i++)
+		M_DrawText (2, M_VH () - 50 + i * 11, note[i]);
 }
 
 /*
@@ -4748,6 +4781,7 @@ void M_Draw (void)
 	if (menu_scale_drawn > 1.0f)
 		re.Set2DScale (menu_scale_drawn);	// a menu that draws a model (player setup) ran re.RenderFrame, which sets the 2D scale back to 1
 	M_DrawVersion ();
+	M_DrawGamedirNote ();
 	if (menu_scale_drawn > 1.0f)
 		re.Set2DScale (1);
 

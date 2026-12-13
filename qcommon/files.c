@@ -92,6 +92,7 @@ searchpath_t	*fs_searchpaths;
 searchpath_t	*fs_base_searchpaths;	// without gamedirs
 int				fs_gamedir_rank;		// rank handed to the last FS_AddGameDirectory
 int				fs_base_gamedir_rank;	// fs_gamedir_rank at the end of FS_InitFilesystem (what FS_SetGamedir returns to)
+qboolean		fs_gamedir_changed;		// FS_SetGamedir has run
 
 /*
 The folders of the game directories (basedir, cddir, the home folder) are matched without regard to case too: the one
@@ -130,35 +131,27 @@ static const char *FS_DiskPath (char *name, const char *path)
 	return name;
 }
 
-FILE *FS_fopen (const char *path, const char *mode)
+// opens path with openfile, and when that fails, the same path with the names on disk
+static FILE *FS_fopenRead (FILE *(*openfile) (const char *, const char *), const char *path, const char *mode)
 {
 	char		name[MAX_OSPATH * 2];
 	const char	*disk;
 	FILE		*f;
 
-	if (mode[0] == 'r')
-	{
-		f = fopen (path, mode);
-		if (f)
-			return f;
-		disk = FS_DiskPath (name, path);
-		return strcmp (disk, path) ? fopen (disk, mode) : NULL;
-	}
-	return fopen (FS_DiskPath (name, path), mode);
-}
-
-// FS_fopen "rb" for a .pak file, which other programs may read while the game has it open
-static FILE *FS_fopenShared (const char *path)
-{
-	char		name[MAX_OSPATH * 2];
-	const char	*disk;
-	FILE		*f;
-
-	f = Sys_FOpenShared (path, "rb");
+	f = openfile (path, mode);
 	if (f)
 		return f;
 	disk = FS_DiskPath (name, path);
-	return strcmp (disk, path) ? Sys_FOpenShared (disk, "rb") : NULL;
+	return strcmp (disk, path) ? openfile (disk, mode) : NULL;
+}
+
+FILE *FS_fopen (const char *path, const char *mode)
+{
+	char	name[MAX_OSPATH * 2];
+
+	if (mode[0] == 'r')
+		return FS_fopenRead (fopen, path, mode);
+	return fopen (FS_DiskPath (name, path), mode);
 }
 
 int FS_rename (const char *from, const char *to)
@@ -515,7 +508,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
-	packhandle = FS_fopenShared (packfile);
+	packhandle = FS_fopenRead (Sys_FOpenShared, packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
@@ -866,8 +859,7 @@ void FS_ExecAutoexec (void)
 ================
 FS_SetGamedir
 
-Sets the gamedir and path to a different directory. The configuration is written first (to the game directory being
-left); video and sound are not restarted, as in the community patch.
+Sets the gamedir and path to a different directory, after writing the configuration to the one being left.
 ================
 */
 void FS_SetGamedir (char *dir)
@@ -882,8 +874,8 @@ void FS_SetGamedir (char *dir)
 		return;
 	}
 
-	if (dedicated && !dedicated->value)
-		CL_WriteConfiguration ();
+	CL_WriteConfiguration ();
+	fs_gamedir_changed = true;
 
 	//
 	// free up any current game dir info
