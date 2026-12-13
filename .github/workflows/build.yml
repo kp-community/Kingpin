@@ -24,6 +24,9 @@ jobs:
           - preset: win32-release
             vcarch: x64_x86
             mesa: x86
+          - preset: win32-sdl
+            vcarch: x64_x86
+            mesa: x86
           - preset: win64
             vcarch: x64
             mesa: x64
@@ -66,6 +69,19 @@ jobs:
           7z x $archive "-o$env:RUNNER_TEMP\mesa" x86/opengl32.dll x86/libgallium_wgl.dll x64/opengl32.dll x64/libgallium_wgl.dll
           if ($LASTEXITCODE) { exit 1 }
 
+      # SDL3: the SDL project's development archive for Visual C, checked by its SHA-256 and unpacked into deps/, where
+      # the presets look
+      - name: SDL3
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP\SDL3-devel-3.4.20-VC.zip"
+          curl.exe -sSfL -o $archive https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-devel-3.4.20-VC.zip
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "1EC3009655EE37B1F73E52B3B120ACC5AFD8ABAF9532F3303B1BF1DFE91B5969") {
+            throw "the SDL3 archive's SHA-256 is not the pinned one"
+          }
+          Expand-Archive $archive -DestinationPath deps
+
       - name: Build
         shell: cmd
         run: |
@@ -82,7 +98,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          import os, re, shutil, subprocess, sys
+          import glob, os, re, shutil, subprocess, sys
 
           root = os.getcwd()
           diff = subprocess.run(["git", "diff", "-U0", "--no-color", "--diff-filter=AM", os.environ["BASE"] + "...HEAD"],
@@ -101,7 +117,7 @@ jobs:
                   changed[path].update(range(start, start + count))
 
           sources = sorted(p for p in changed
-                           if re.match(r"(client|server|qcommon|win32|game|ref_gl|tests/replay)/[^/]+\.c$", p)
+                           if re.match(r"(client|server|qcommon|win32|sdl|game|ref_gl|tests/replay)/[^/]+\.c$", p)
                            and not re.search(r"stb_|cgltf|mikktspace", p))
           if not sources:
               print("No changed .c files.")
@@ -115,6 +131,7 @@ jobs:
           args = ["--driver-mode=cl", "--target=i686-pc-windows-msvc", "/DNDEBUG", "/DWIN32", "/D_WINDOWS",
                   "/D_CRT_SECURE_NO_WARNINGS", "/D_CRT_NONSTDC_NO_DEPRECATE", "/I.", "/I..",
                   "/I../build/win32-release/gen", "/I../build/win32-release/ref_gl/gen"]
+          args += ["/I" + inc for inc in glob.glob(os.path.join(root, "deps", "SDL3-*", "include"))]
           finding = re.compile(r"^(.+?):(\d+):\d+: (warning|error): (.+)$")
           found = 0
           for src in sources:
@@ -150,10 +167,28 @@ jobs:
 
       - name: Packages
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
+      # SDL3: Ubuntu 24.04 has no package, so the release's source, checked by its SHA-256, is built (without a display
+      # backend: the Linux jobs compile and do not open windows) and kept in the cache
+      - name: SDL3 (cache)
+        id: sdl3
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-3.4.20-console-ubuntu-24.04
+
+      - name: SDL3 (build)
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sdl.tar.gz" https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
+          echo "f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f  $RUNNER_TEMP/sdl.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/sdl" && tar -xzf "$RUNNER_TEMP/sdl.tar.gz" -C "$RUNNER_TEMP/sdl" --strip-components=1
+          cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+          cmake --build "$RUNNER_TEMP/sdl/build" && cmake --install "$RUNNER_TEMP/sdl/build"
 
       - name: Build
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DSDL3_ROOT=$RUNNER_TEMP/sdl3"
           cmake --build --preset ${{ matrix.preset }}
 
       # the headless test host on the generated content (the sanitizer build is built, its tests run locally)

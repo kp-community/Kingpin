@@ -22,6 +22,8 @@ endif()
 # sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced
 set(_engine ${KP_ENGINE_SOURCES})
 list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c)
+# client.c, snd_null.c and ref_null.c stand in for the platform's window, input and sound
+list(REMOVE_ITEM _engine ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
