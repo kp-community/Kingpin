@@ -698,155 +698,6 @@ void GL_BeginBuildingLightmaps (model_t *m);
 
 /*
 =================
-The map's structure
-
-The world model's solid and window brushes, read from the map as the collision model has them (the
-brush, brush side, leaf brush, node and plane lumps; the renderer keeps none of it). They decide which
-translucent faces are part of the map (a window: a face with a solid or window brush behind it) and
-which are effects (a light ray, a chain: nothing behind them).
-=================
-*/
-typedef struct
-{
-	const dplane_t			*planes;
-	const dnode_t			*nodes;
-	const dleaf_t			*leafs;
-	const unsigned short	*leafbrushes;
-	const dbrush_t			*brushes;
-	const dbrushside_t		*sides;
-	int						numplanes, numnodes, numleafs, numleafbrushes, numbrushes, numsides;
-	int						headnode;
-} mod_structure_t;
-
-static mod_structure_t	mod_structure;
-
-#define	STRUCTURE_BEHIND	0.25f		// how far behind a face (units) the point tested lies
-
-// the lump's records, or NULL (and no records) when it does not fit the file or holds a part of a record
-static const void *Mod_StructureLump (const lump_t *l, int recordSize, int *count)
-{
-	*count = 0;
-	if (l->fileofs < 0 || l->filelen < 0 || l->filelen % recordSize || l->fileofs > modfilelen - l->filelen)
-		return NULL;
-	*count = l->filelen / recordSize;
-	return mod_base + l->fileofs;
-}
-
-static void Mod_LoadStructure (const dheader_t *header)
-{
-	mod_structure_t	*ms = &mod_structure;
-	const dmodel_t	*models;
-	int				numModels;
-
-	memset (ms, 0, sizeof(*ms));
-	models = Mod_StructureLump (&header->lumps[LUMP_MODELS], sizeof(*models), &numModels);
-	ms->planes = Mod_StructureLump (&header->lumps[LUMP_PLANES], sizeof(*ms->planes), &ms->numplanes);
-	ms->nodes = Mod_StructureLump (&header->lumps[LUMP_NODES], sizeof(*ms->nodes), &ms->numnodes);
-	ms->leafs = Mod_StructureLump (&header->lumps[LUMP_LEAFS], sizeof(*ms->leafs), &ms->numleafs);
-	ms->leafbrushes = Mod_StructureLump (&header->lumps[LUMP_LEAFBRUSHES], sizeof(*ms->leafbrushes), &ms->numleafbrushes);
-	ms->brushes = Mod_StructureLump (&header->lumps[LUMP_BRUSHES], sizeof(*ms->brushes), &ms->numbrushes);
-	ms->sides = Mod_StructureLump (&header->lumps[LUMP_BRUSHSIDES], sizeof(*ms->sides), &ms->numsides);
-
-	// without the collision lumps no face is in the structure
-	if (numModels < 1 || !ms->planes || !ms->nodes || !ms->leafs || !ms->leafbrushes || !ms->brushes || !ms->sides)
-		ms->numnodes = 0;
-	else
-		ms->headnode = LittleLong (models[0].headnode);
-}
-
-// whether a point is inside a solid or window brush of the world model
-static qboolean Mod_PointInStructure (const vec3_t point)
-{
-	const mod_structure_t	*ms = &mod_structure;
-	int						node = ms->headnode, depth, planeNum, leafNum, brushNum, firstSide, numSides, sideNum, first, count;
-
-	for (depth = 0; node >= 0; depth++)
-	{
-		const dplane_t	*plane;
-		float			dist;
-
-		if (node >= ms->numnodes || depth > ms->numnodes)
-			return false;
-		planeNum = LittleLong (ms->nodes[node].planenum);
-		if (planeNum < 0 || planeNum >= ms->numplanes)
-			return false;
-		plane = &ms->planes[planeNum];
-		dist = point[0] * LittleFloat (plane->normal[0]) + point[1] * LittleFloat (plane->normal[1]) +
-			point[2] * LittleFloat (plane->normal[2]) - LittleFloat (plane->dist);
-		node = LittleLong (ms->nodes[node].children[dist < 0]);
-	}
-
-	leafNum = -1 - node;
-	if (leafNum >= ms->numleafs)
-		return false;
-	first = (unsigned short)LittleShort (ms->leafs[leafNum].firstleafbrush);
-	count = (unsigned short)LittleShort (ms->leafs[leafNum].numleafbrushes);
-	if (first + count > ms->numleafbrushes)
-		return false;
-
-	while (count--)
-	{
-		const dbrush_t	*brush;
-
-		brushNum = (unsigned short)LittleShort (ms->leafbrushes[first++]);
-		if (brushNum >= ms->numbrushes)
-			continue;
-		brush = &ms->brushes[brushNum];
-		if (!(LittleLong (brush->contents) & (CONTENTS_SOLID | CONTENTS_WINDOW)))
-			continue;
-		firstSide = LittleLong (brush->firstside);
-		numSides = LittleLong (brush->numsides);
-		if (firstSide < 0 || numSides < 0 || numSides > ms->numsides - firstSide)
-			continue;
-
-		// inside when no side has the point in front of it
-		for (sideNum = 0; sideNum < numSides; sideNum++)
-		{
-			const dplane_t	*plane;
-
-			planeNum = (unsigned short)LittleShort (ms->sides[firstSide + sideNum].planenum);
-			if (planeNum >= ms->numplanes)
-				break;
-			plane = &ms->planes[planeNum];
-			if (point[0] * LittleFloat (plane->normal[0]) + point[1] * LittleFloat (plane->normal[1]) +
-				point[2] * LittleFloat (plane->normal[2]) - LittleFloat (plane->dist) > 0)
-				break;
-		}
-		if (sideNum == numSides)
-			return true;
-	}
-	return false;
-}
-
-// whether a face has a solid or window brush of the world model behind it: a point at the middle of the
-// face, a little way away from the way it faces, is inside one
-static qboolean Mod_FaceInStructure (const msurface_t *surf)
-{
-	vec3_t			middle, behind;
-	const mvertex_t	*v;
-	int				edgeNum, e;
-
-	VectorClear (middle);
-	for (edgeNum = 0; edgeNum < surf->numedges; edgeNum++)
-	{
-		e = loadmodel->surfedges[surf->firstedge + edgeNum];
-		if (e >= 0)
-			v = &loadmodel->vertexes[loadmodel->edges[e].v[0]];
-		else
-			v = &loadmodel->vertexes[loadmodel->edges[-e].v[1]];
-		VectorAdd (middle, v->position, middle);
-	}
-	if (!surf->numedges)
-		return false;
-	VectorScale (middle, 1.0f / surf->numedges, middle);
-
-	// a face on the back of its plane faces the way the plane's normal points away from
-	VectorMA (middle, (surf->flags & SURF_PLANEBACK) ? STRUCTURE_BEHIND : -STRUCTURE_BEHIND, surf->plane->normal, behind);
-	return Mod_PointInStructure (behind);
-}
-
-/*
-=================
 Mod_NeutralLightmap
 
 The first style of a translucent surface's lightmap, at the given offset in the lightdata, is set
@@ -868,18 +719,17 @@ static qboolean Mod_NeutralLightmap (msurface_t *surf, int lightOffset)
 =================
 Mod_TranslucentLightmap
 
-A translucent face (SURF_TRANS33 / SURF_TRANS66, not water) is lit when it is part of the map's structure
-(a window): its lightmap starts at the level it was drawn at before, and dynamic lights and light paint add to it.
-A face with the map author's SURF_BAKED_LIGHT, and a fence (SURF_ALPHA), keep the lightmap the map was compiled with.
-The other translucent faces (a light ray, a chain) and those without light data are drawn flat, as before:
-SURF_UNLIT, no lightmap.
+A translucent face (SURF_TRANS33 / SURF_TRANS66, not water) is lit: its lightmap starts at the level it was
+drawn at before, and dynamic lights and light paint add to it. A face with the map author's SURF_BAKED_LIGHT, and
+a fence (SURF_ALPHA), keep the lightmap the map was compiled with. A face without light data is drawn flat, as
+before: SURF_UNLIT, no lightmap.
 =================
 */
 static void Mod_TranslucentLightmap (msurface_t *surf, int lightOffset)
 {
 	if (surf->texinfo->flags & (SURF_ALPHA | SURF_BAKED_LIGHT))
 		return;
-	if (!surf->samples || !Mod_FaceInStructure (surf) || !Mod_NeutralLightmap (surf, lightOffset))
+	if (!surf->samples || !Mod_NeutralLightmap (surf, lightOffset))
 		surf->flags |= SURF_UNLIT;
 }
 
@@ -1250,7 +1100,6 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
 	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
 	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
-	Mod_LoadStructure (header);
 	Mod_LoadFaces (&header->lumps[LUMP_FACES]);
 	Mod_LoadMarksurfaces (&header->lumps[LUMP_LEAFFACES]);
 	Mod_LoadVisibility (&header->lumps[LUMP_VISIBILITY]);

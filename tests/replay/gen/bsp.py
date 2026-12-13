@@ -23,7 +23,7 @@ from gen.formats import RGB, Point, Vec
 SURF_LIGHT, SURF_SKY, SURF_WARP, SURF_TRANS33, SURF_TRANS66 = 1, 4, 8, 0x10, 0x20
 SURF_ALPHA = 0x1000
 SURF_BAKED_LIGHT = 0x10000  # the map author's flag: a translucent face keeps the light the map was compiled with
-CONTENTS_SOLID, CONTENTS_WINDOW, CONTENTS_WATER = 1, 2, 32
+CONTENTS_SOLID, CONTENTS_WATER = 1, 32
 STYLE_NONE = 255
 ROOM_SIZE, ROOM_HEIGHT = 256, 128
 
@@ -55,7 +55,6 @@ class Bsp:
         self.leaffaces: list[int] = []
         self.leaf_brushes: dict[int, list[int]] = {}
         self.brushes: list[int] = []
-        self.brush_contents: list[int] = []
         self.brushsides: list[int] = []
         self.models: list[tuple[Vec, Vec, Vec, int, int, int]] = []
 
@@ -146,10 +145,9 @@ class Bsp:
         self.leafs.append((contents, cluster, area, mins, maxs, first, len(faces)))
         return len(self.leafs) - 1
 
-    def brush(self, mins: Vec, maxs: Vec, contents: int = CONTENTS_SOLID) -> int:
-        """a box of the given contents: six sides on the axial planes (each side's plane faces out of the box)"""
+    def brush(self, mins: Vec, maxs: Vec) -> int:
+        """a solid box: six sides on the axial planes (each side's plane faces out of the box)"""
         self.brushes.append(len(self.brushsides))
-        self.brush_contents.append(contents)
         for axis in range(3):
             self.brushsides += [self.plane(axis, maxs[axis]), self.plane(axis, mins[axis]) + 1]
         return len(self.brushes) - 1
@@ -208,9 +206,7 @@ class Bsp:
         lumps[13] = b"".join(
             struct.pack("<9fiii", *mn, *mx, *org, head, ff, nf) for mn, mx, org, head, ff, nf in self.models
         )
-        lumps[14] = b"".join(
-            struct.pack("<iii", first, 6, contents) for first, contents in zip(self.brushes, self.brush_contents)
-        )
+        lumps[14] = b"".join(struct.pack("<iii", first, 6, CONTENTS_SOLID) for first in self.brushes)
         lumps[15] = b"".join(struct.pack("<Hh", p, 0) for p in self.brushsides)
         lumps[17] = b"".join(struct.pack("<ii", n, f) for n, f in areas)
         lumps[18] = b"".join(struct.pack("<ii", p, a) for p, a in areaportals)
@@ -339,9 +335,8 @@ def two_rooms(
     left: str = "wall",
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
-    (textures/<texset>/wall, floor, ceil, door, water, glass). The window has a window brush behind it: part of the
-    map's structure. left: what the shared wall is left of the doorway: "wall", "panes" (two translucent panes of the
-    other kinds: a light ray with nothing behind it, and a pane with the map author's baked-light flag) or "fences"
+    (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
+    "wall", "panes" (two translucent panes: a plain one, and one with the map author's baked-light flag) or "fences"
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
     texture has a transparent border)"""
     b = Bsp()
@@ -365,8 +360,8 @@ def two_rooms(
             b.face(0, 256, 0, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
         ]
         root_faces += pane
-    # translucent panes: a light ray (y 160..208) and a baked-light pane (y 208..256), both sides of each, without a
-    # window brush; fences: three (y 160..192, 192..224, 224..256), the middle one tall enough to show the texture twice
+    # translucent panes: a plain one (y 160..208) and a baked-light one (y 208..256), both sides of each; fences: three
+    # (y 160..192, 192..224, 224..256), the middle one tall enough to show the texture twice
     parts: list[tuple[int, int, int, str, int]] = []
     if left == "panes":
         parts = [(160, 208, 96, "glass", SURF_TRANS33), (208, 256, 96, "glass", SURF_TRANS33 | SURF_BAKED_LIGHT)]
@@ -388,11 +383,6 @@ def two_rooms(
     node_a = _room_a(b, tex, light, styles_a, [f for f in root_faces if b.faces[f][1] == 1] + pane)
     node_b = _room_b(b, tex, light, [f for f in root_faces if b.faces[f][1] == 0] + pane, sky=sky, water=water)
     b.nodes[root].children = [node_b, node_a]
-    if window:
-        # the window brush spans the wall, so both rooms' leaves (1 and 2) hold it
-        brush = b.brush((254, 16, 48), (258, 64, 96), CONTENTS_WINDOW)
-        b.leaf_brushes[1] = [brush]
-        b.leaf_brushes[2] = [brush]
     world_faces = len(b.faces)
     d0, d1, door_node, door_faces = _door(b, tex, light, glass=glass_door)
     # the floor under both rooms, in the world's solid leaf: what the engine's collision model stands things on
