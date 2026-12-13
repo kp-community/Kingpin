@@ -506,7 +506,7 @@ The three Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win32
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,
 `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the build: the headless test
-host's generated demo (with its hash file), the client scenes (not in the two sanitizer jobs), `host.casepath_threads`
+host's generated demo (with its hash file), the client scenes, `host.casepath_threads`
 and `cldiff.py`'s tests; the retail demos show as skipped. The two sanitizer jobs first limit the kernel's mmap
 randomisation to 28 bits, which their runtimes need. When a test fails in `linux-gcc`, the job plays the client scenes
 again with `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the

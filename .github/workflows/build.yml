@@ -199,12 +199,10 @@ jobs:
         if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
-      # the headless test host on the generated content; the client scenes run without the sanitizers
+      # the headless test host on the generated content, the client scenes included
       - name: Tests
         id: tests
-        run: >-
-          ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
-          ${{ (matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan') && '-LE scenes' || '' }}
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
 
       # a client scene that failed: its field diff against kphost built at the commit of its hash file
       # (tests/README.md, "The client scenes"), in the log and as an artifact
