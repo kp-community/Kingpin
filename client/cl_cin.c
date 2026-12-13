@@ -52,7 +52,7 @@ float	cl_junior_pool[MAX_JUNIOR_STRINGS * 8];		// MAX_JUNIOR_STRINGS entries of 
 char	cin_still_name[128];
 int	cin_video_playing;
 int	cl_num_juniors;
-char	cl_num_lightflares;
+int	cl_num_lightflares;
 cspark_t	cl_sparks[256];
 
 /*

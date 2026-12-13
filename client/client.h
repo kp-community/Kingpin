@@ -349,7 +349,7 @@ typedef struct
 extern	centity_t	cl_entities[MAX_EDICTS];
 
 // Kingpin client globals (CL_ClearState resets the first three)
-extern	char		cl_num_lightflares;	// a signed 1-byte count: lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
+extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
 extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
