@@ -446,6 +446,9 @@ void	R_Shutdown( void );
 void R_RenderView (refdef_t *fd);
 
 // view set-up
+#define R_ZNEAR	4			// the view's near plane
+#define R_ZFAR	57344		// the view's far plane: the sky box (R_SKYSIZE, corners at 1.73 times that) lies inside it
+#define R_SKYSIZE	33100	// half the sky box's width: beyond every point a map can hold
 void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
 void R_SetupFog (void);
 void LP_ApplyFrame (void);
