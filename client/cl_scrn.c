@@ -1997,10 +1997,14 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 				re.DrawPicAlpha (HudPX(540, -15), HudPY(3, 7), "/pics/h_money.tga", 1.0f);	// patch move derived from the cash pic
 				for (i = 0; i < 2; i++)
 				{
+					int		jx, jy;
+
+					jy = (Q_rand () & 15) - 64;
+					jx = (Q_rand () & 7) - 4;
 					if (SCR_HudClassic ())		// kingpin.exe scales the jitter, not the position
-						re.DrawPicAlpha ((int)(((Q_rand () & 7) - 4) * sx + 625.0f), (int)(((Q_rand () & 15) - 64) * sy), "/sprites/fire.tga", 0.5f);
+						re.DrawPicAlpha ((int)(jx * sx + 625.0f), (int)(jy * sy), "/sprites/fire.tga", 0.5f);
 					else
-						re.DrawPicAlpha ((((Q_rand () & 7) - 4) + HudPX(625, -15)), (((Q_rand () & 15) - 64)), "/sprites/fire.tga", 0.5f);
+						re.DrawPicAlpha (jx + HudPX(625, -15), jy, "/sprites/fire.tga", 0.5f);
 				}
 			}
 			bits = cl.frame.playerstate.stats[STAT_HUD_INV];

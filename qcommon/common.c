@@ -1206,6 +1206,8 @@ void *SZ_GetSpace (sizebuf_t *buf, int length)
 
 void SZ_Write (sizebuf_t *buf, void *data, int length)
 {
+	if (length == 0)		// memcpy needs valid pointers even for no bytes; callers may pass no data
+		return;
 	memcpy (SZ_GetSpace(buf,length),data,length);		
 }
 

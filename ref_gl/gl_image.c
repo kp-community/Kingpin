@@ -290,10 +290,16 @@ static void GL_SetFilter (int min, int mag)
 	GL_SetAnisotropy ();
 }
 
-// the bound image's filters: its own fixed ones, else gl_texturemode
+// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only gets no mipmap filter
+// (a fixed one is of the NEAREST family, so GL_NEAREST; gl_texturemode's is its magnification filter without mipmaps)
 static void GL_SetImageFilter (const image_t *image)
 {
-	GL_SetFilter (image->filter_min ? image->filter_min : gl_filter_min, image->filter_mag ? image->filter_mag : gl_filter_max);
+	int		min = image->filter_min ? image->filter_min : gl_filter_min;
+	int		mag = image->filter_mag ? image->filter_mag : gl_filter_max;
+
+	if (image->single_level)
+		min = image->filter_min ? GL_NEAREST : gl_filter_max;
+	GL_SetFilter (min, mag);
 }
 
 void GL_UpdateAnisotropy (void)
@@ -849,6 +855,7 @@ lighting range
 ================
 */
 static int	gl_upload_raw;		// 1 = the texture being uploaded is data (glTF metallicRoughness), not colour: no gamma / intensity scaling
+static int	gl_upload_single;	// set by the upload: only the first level was uploaded
 static int	gl_upload_scale;	// the image's `texture scale`: 0 auto (by type, as 1999), 1 intensity + gamma, 2 gamma only, 3 raw
 static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default cap of its kind)
 
@@ -1110,6 +1117,7 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 	if (heap)
 		free (heap);
 
+	gl_upload_single = !mipmap;
 	if (mipmap)
 	{
 		GL_SetFilter (GL_NEAREST, gl_filter_max);
@@ -1210,6 +1218,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	if (heap)
 		free (heap);
 
+	gl_upload_single = !mipmap;
 	if (mipmap)
 		GL_SetFilter (gl_filter_min, gl_filter_max);
 	else
@@ -1355,6 +1364,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
 	image->filter_min = image->filter_mag = 0;
+	image->single_level = false;
 	image->alpha_border = false;
 	image->pbr = 0;
 	image->hires = false;
@@ -1370,6 +1380,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 static void GL_UploadDone (image_t *image, qboolean has_alpha)
 {
 	image->has_alpha = has_alpha;
+	image->single_level = gl_upload_single;
 	image->upload_width = upload_width;		// after power of 2 and scales
 	image->upload_height = upload_height;
 	image->sl = 0;
@@ -1793,16 +1804,10 @@ static void GL_SetSampler (image_t *image, const gl_embed_t *opt)
 	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
 		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
 	if (opt->min_filter == GL_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_LINEAR)
-	{
 		image->filter_min = opt->min_filter;
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min);
-	}
 	if (opt->mag_filter == GL_NEAREST)
-	{
 		image->filter_mag = GL_NEAREST;
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	}
-	GL_SetAnisotropy ();
+	GL_SetImageFilter (image);
 }
 
 /*
