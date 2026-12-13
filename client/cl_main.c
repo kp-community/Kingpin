@@ -3156,6 +3156,8 @@ void CL_Frame (int msec)
 	if (dedicated->value)
 		return;
 
+	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
+
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
 

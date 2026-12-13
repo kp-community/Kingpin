@@ -42,6 +42,7 @@ SV_BeginDemoServer
 void SV_BeginDemoserver (void)
 {
 	char		name[MAX_OSPATH];
+	int			length;
 
 	if (sv.demofile)
 		fclose (sv.demofile);
@@ -49,14 +50,16 @@ void SV_BeginDemoserver (void)
 	{
 		Com_sprintf (name, sizeof(name), "%s", sv_demopath);
 		sv.demofile = FS_fopen (name, "rb");
+		length = sv.demofile ? FS_filelength (sv.demofile) : 0;
 	}
 	else
 	{
 		Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
-		FS_FOpenFile (name, &sv.demofile, 1);
+		length = FS_FOpenFile (name, &sv.demofile, 1);
 	}
 	if (!sv.demofile)
 		Com_Error (ERR_DROP, "Couldn't open %s\n", name);
+	SV_DemoBegin (length);
 }
 
 /*

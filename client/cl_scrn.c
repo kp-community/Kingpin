@@ -2449,6 +2449,7 @@ void SCR_DrawStats (void)
 SCR_DrawFPS
 
 showfps 1 (the community patch's name; was cl_showfps): frames per second over the last second and the longest frame in it, at the bottom of the screen.
+A demo that does not play at its normal speed shows the speed, the time into the demo and how much of the file has played instead (also with showfps 0).
 ==============
 */
 extern double Sys_MicroSeconds (void);
@@ -2463,10 +2464,22 @@ static void SCR_DrawFPS (void)
 	static int		frames;
 	static float	maxms;
 	static char		text[64];
+	char			speed[64];
 	double			now;
+	int				seconds;
 
 	if (!cl_showfps)
 		cl_showfps = Cvar_Get ("showfps", "0", CVAR_ARCHIVE);	// community-patch name (was cl_showfps)
+	if (SV_DemoPlaying () && SV_DemoSpeed () != 1)
+	{
+		seconds = SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
+		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", SV_DemoSpeed (), seconds / 60, seconds % 60, SV_DemoPercent ());
+		SCR_HudBegin ();
+		DrawString ((viddef.width - (int)strlen (speed) * 8) / 2, viddef.height - 12, speed);
+		SCR_HudEnd ();
+		t0 = 0;
+		return;
+	}
 	if (!cl_showfps->value)
 	{
 		t0 = 0;

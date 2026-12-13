@@ -793,7 +793,7 @@ void SV_RunGameFrame (void)
 	// compression can get confused when a client
 	// has the "current" frame
 	sv.framenum++;
-	sv.time = sv.framenum*100;
+	sv.time = sv.framenum*SV_DemoFrameMsec ();
 
 	// don't run if paused
 	if (!sv_paused->value || maxclients->value > 1)
@@ -1106,6 +1106,7 @@ void SV_Init (void)
 	sv_showclamp = Cvar_Get ("showclamp", "0", 0);
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
+	SV_DemoInit ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);

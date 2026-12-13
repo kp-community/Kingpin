@@ -525,7 +525,7 @@ void SV_SendClientMessages (void)
 	// read the next demo message if needed
 	if (sv.state == ss_demo && sv.demofile)
 	{
-		if (sv_paused->value)
+		if (SV_DemoHold ())
 			msglen = 0;
 		else
 		{
@@ -533,18 +533,22 @@ void SV_SendClientMessages (void)
 			r = fread (&msglen, 4, 1, sv.demofile);
 			if (r != 1)
 			{
-				SV_DemoCompleted ();
+				if (!SV_DemoWait ())
+					SV_DemoCompleted ();
 				return;
 			}
 			msglen = LittleLong (msglen);
 			if (msglen == -1)
 			{
-				SV_DemoCompleted ();
+				if (!SV_DemoWait ())
+					SV_DemoCompleted ();
 				return;
 			}
 			if (msglen > MAX_MSGLEN)
 				Com_Error (ERR_DROP, "SV_SendClientMessages: msglen > MAX_MSGLEN");
-			r = fread (msgbuf, msglen, 1, sv.demofile);
+			SV_DemoCount ();
+			// an empty message is a message (the original game took it for the end of the demo)
+			r = msglen ? fread (msgbuf, msglen, 1, sv.demofile) : 1;
 			if (r != 1)
 			{
 				SV_DemoCompleted ();

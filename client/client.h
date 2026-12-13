@@ -451,6 +451,9 @@ typedef struct particle2_s
 
 void CL_ClearEffects (void);
 void CL_ClearTEnts (void);
+void CL_CasingsClear (void);	// cl_casings.c
+void CL_FlamesClear (void);		// cl_ents.c
+void CL_ViewEaseClear (void);	// cl_ents.c
 void CL_BlasterTrail (vec3_t start, vec3_t end);
 void CL_QuadTrail (vec3_t start, vec3_t end);
 void CL_RailTrail (vec3_t start, vec3_t end);
@@ -630,6 +633,12 @@ char *Key_KeynumToString (int keynum);
 void CL_WriteDemoMessage (void);
 void CL_Stop_f (void);
 void CL_Record_f (void);
+
+//
+// cl_demoplay.c
+//
+void CL_DemoWheel (int dir, qboolean shift, qboolean ctrl);	// from Key_Event, while a demo plays
+void CL_DemoFrame (void);
 
 //
 // cl_parse.c
