@@ -90,7 +90,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 		exStyle = 0;
 		style = WINDOW_STYLE;
 		if ( vid_nativefs->value )
-			style |= WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU;	// resizable
+			style |= WS_THICKFRAME | WS_MAXIMIZEBOX;	// resizable
 	}
 
 	// outer size for the requested client area

@@ -457,6 +457,11 @@ LONG WINAPI MainWndProc (
 	case WM_SYSCOMMAND:
 		if ( wParam == SC_SCREENSAVE )
 			return 0;
+		if ( ( wParam & 0xFFF0 ) == SC_CLOSE )		// the close button and Alt+F4 run quit, so the config is written
+		{
+			Cbuf_ExecuteText( EXEC_NOW, "quit\n" );
+			return 0;
+		}
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 	case WM_SYSKEYDOWN:
 		if ( wParam == 13 )
