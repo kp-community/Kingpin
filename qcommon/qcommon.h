@@ -914,6 +914,7 @@ void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
+qboolean	Sys_NumLockOn (void);	// the keypad types digits (not cursor movement)
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_CopyProtect (void);

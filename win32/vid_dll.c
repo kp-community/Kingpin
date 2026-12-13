@@ -482,6 +482,11 @@ LONG WINAPI MainWndProc (
 		Key_Event( MapKey( lParam ), false, sys_msg_time);
 		break;
 
+	case WM_CHAR:
+		// typed text, from the keyboard layout (Alt+key comes as WM_SYSCHAR and is not typed)
+		Key_Char( (int)wParam );
+		break;
+
 	case MM_MCINOTIFY:
 		{
 			LONG CDAudio_MessageHandler(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -553,6 +558,16 @@ void Sys_SendKeyEvents (void)
 }
 
 
+
+/*
+================
+Sys_NumLockOn
+================
+*/
+qboolean Sys_NumLockOn( void )
+{
+	return ( GetKeyState( VK_NUMLOCK ) & 1 ) != 0;
+}
 
 /*
 ================
