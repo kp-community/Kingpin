@@ -426,6 +426,8 @@ COLLISION DETECTION
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
 
+#define SURF_ALPHA		0x1000	// Kingpin: a see-through brush (wire fence)
+
 // Kingpin: what a surface is made of (footsteps, impacts)
 #define SURF_WATER		0x80000
 #define SURF_CONCRETE	0x100000

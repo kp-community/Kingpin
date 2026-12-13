@@ -86,6 +86,7 @@ cvar_t		*s_reverb_delay;
 cvar_t		*s_reverb_count;
 cvar_t		*s_reverb_volscale;
 cvar_t		*s_reverb_test;
+cvar_t		*s_reverb;			// 0: no reverb, 1: the echoes of s_reverb_test (Kingpin 1.21), 2 and up: the room reverb (snd_reverb.c)
 
 
 int		s_rawend;
@@ -345,6 +346,7 @@ void S_Init (void)
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
+		s_reverb = Cvar_Get ("s_reverb", "1", CVAR_ARCHIVE);
 		s_capture = Cvar_Get ("s_capture", "", 0);
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame

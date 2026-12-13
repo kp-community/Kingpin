@@ -113,6 +113,7 @@ void S_TransferPaintBuffer(int endtime)
 			paintbuffer[i].left = paintbuffer[i].right = sin((paintedtime+i)*0.1)*20000*256;
 	}
 
+	S_ReverbProcess (paintbuffer, endtime - paintedtime);
 
 	if (dma.samplebits == 16 && dma.channels == 2)
 	{	// optimized case
