@@ -739,6 +739,164 @@ void V_Gun_Model_f (void)
 //============================================================================
 
 
+static cvar_t	*crosshaircolor;
+static cvar_t	*crosshairalpha;
+
+/*
+=================
+SCR_CrosshairDigits
+
+Reads three decimal digits (a colour's r, g, b, 0 to 9 each); false if one is not a digit
+=================
+*/
+static qboolean SCR_CrosshairDigits (const char *s, int digits[3])
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+	{
+		if (s[i] < '0' || s[i] > '9')
+			return false;
+		digits[i] = s[i] - '0';
+	}
+	return true;
+}
+
+/*
+=================
+SCR_CrosshairColor
+
+crosshaircolor (as the community patch's "crosshair color"), in one of these forms:
+  "rgb"     three digits, 0 to 9 each: a fixed colour (999 white, 900 red, 090 green, ...)
+  "rgb-RGB" two such colours, blended by the player's health: the first at 50 health and above, the second below it, with
+            both in play between (the first's weight is min(health, 50) / 50, the second's min(100 - health, 50) / 50, added).
+            While a menu is open the health is replaced by a value that sweeps from 100 to 1 every four seconds
+  0 to 6    the earlier whole numbers: 0 = the picture as it is (the default), 1 white, 2 green, 3 blue, 4 yellow, 5 magenta, 6 cyan
+Anything else, and an empty string, leaves the picture as it is. crosshairalpha is the opacity.
+Fills rgba (the colour multiplies the picture's own, for re.DrawPicColor; rgba[3] is the opacity, always set) and returns
+true when the picture is to be tinted.
+=================
+*/
+static qboolean SCR_CrosshairColor (float rgba[4])
+{
+	static const float	numbers[7][3] =
+	{
+		{ 1, 1, 1 },		// original (not used)
+		{ 1, 1, 1 },		// white
+		{ 0, 1, 0 },		// green
+		{ 0, 0, 1 },		// blue
+		{ 1, 1, 0 },		// yellow
+		{ 1, 0, 1 },		// magenta
+		{ 0, 1, 1 },		// cyan
+	};
+	const char	*s;
+	int		i, first[3], second[3];
+
+	rgba[3] = crosshairalpha->value;
+	if (rgba[3] < 0)
+		rgba[3] = 0;
+	if (rgba[3] > 1)
+		rgba[3] = 1;
+
+	s = crosshaircolor->string;
+	if (SCR_CrosshairDigits (s, first))
+	{
+		if (!s[3])
+		{
+			for (i = 0 ; i < 3 ; i++)
+				rgba[i] = first[i] * 0.11f;
+			return true;
+		}
+		if (s[3] == '-' && SCR_CrosshairDigits (s + 4, second) && !s[7])
+		{
+			int		health;
+			float	w1, w2, c;
+
+			if (cls.key_dest == key_menu)
+				health = 100 - (Sys_Milliseconds () % 4000) / 40;
+			else
+				health = cl.frame.playerstate.stats[STAT_HEALTH];
+			if (health < 0)
+				health = 0;
+			if (health > 100)
+				health = 100;
+			w1 = (health < 50 ? health : 50) * 0.02f;
+			w2 = (100 - health < 50 ? 100 - health : 50) * 0.02f;
+			for (i = 0 ; i < 3 ; i++)
+			{
+				c = (first[i] * w1 + second[i] * w2) * 0.11f;
+				rgba[i] = c > 1 ? 1 : c;
+			}
+			return true;
+		}
+	}
+
+	i = (int)crosshaircolor->value;
+	if (i <= 0 || i > 6)
+		return false;
+	rgba[0] = numbers[i][0];
+	rgba[1] = numbers[i][1];
+	rgba[2] = numbers[i][2];
+	return true;
+}
+
+/*
+=================
+SCR_DrawCrosshairIn
+
+Draws the crosshair picture centred in the rectangle x, y, width, height, at crosshairsize, with crosshaircolor and
+crosshairalpha. scale2d is the 2D scale in force (1 in the game, the menu's in a menu), which a larger crosshair
+scales further and puts back. Not drawn when there is no picture
+=================
+*/
+void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d)
+{
+	float	s = SCR_CrosshairSize ();
+	float	rgba[4];
+	int		w, h;
+
+	if (crosshair->modified)
+	{
+		crosshair->modified = false;
+		SCR_TouchPics ();
+	}
+
+	if (!crosshair->value || !crosshair_pic[0])
+		return;
+
+	// crosshaircolor: tinted with the renderer's DrawPicColor (refexport slot 38; NULL with the original or an older renderer:
+	// untinted, as below). Its picture is drawn at its own size, so a size above 1 scales the 2D projection for it (as
+	// the HUD does); below 1 the 2D scale cannot shrink and the crosshair stays untinted.
+	if (SCR_CrosshairColor (rgba) && re.DrawPicColor && (s == 1.0f || (s > 1.0f && re.Set2DScale)))
+	{
+		if (s == 1.0f)
+			re.DrawPicColor (x + ((width - crosshair_width)>>1), y + ((height - crosshair_height)>>1), crosshair_pic, rgba);
+		else
+		{
+			re.Set2DScale (scale2d * s);
+			re.DrawPicColor ((int)((x + width * 0.5f) / s - crosshair_width * 0.5f)
+				, (int)((y + height * 0.5f) / s - crosshair_height * 0.5f), crosshair_pic, rgba);
+			re.Set2DScale (scale2d);
+		}
+		return;
+	}
+
+	w = (int)(crosshair_width * s);
+	h = (int)(crosshair_height * s);
+	if (rgba[3] < 1.0f)
+	{
+		if (s == 1.0f)
+			re.DrawPicAlpha (x + ((width - w)>>1), y + ((height - h)>>1), crosshair_pic, rgba[3]);
+		else
+			re.DrawStretchPicAlpha (x + ((width - w)>>1), y + ((height - h)>>1), w, h, crosshair_pic, rgba[3]);
+		return;
+	}
+	if (s == 1.0f)
+		re.DrawPic (x + ((width - w)>>1), y + ((height - h)>>1), crosshair_pic);
+	else
+		re.DrawStretchPic (x + ((width - w)>>1), y + ((height - h)>>1), w, h, crosshair_pic);
+}
+
 /*
 =================
 SCR_DrawCrosshair
@@ -749,79 +907,7 @@ void SCR_DrawCrosshair (void)
 	if (!crosshair->value || cl.frame.playerstate.stats[STAT_HIDE_HUD])
 		return;
 
-	if (crosshair->modified)
-	{
-		crosshair->modified = false;
-		SCR_TouchPics ();
-	}
-
-	if (!crosshair_pic[0])
-		return;
-
-	{
-		float	s = SCR_CrosshairSize ();
-		int		w, h;
-		const float	*tint = SCR_CrosshairColor ();
-
-		// crosshaircolor: tinted with the renderer's DrawPicColor (refexport slot 38; NULL with the original or an older renderer:
-		// untinted, as below). Its picture is drawn at its own size, so a size above 1 scales the 2D projection for it (as
-		// the HUD does); below 1 the 2D scale cannot shrink and the crosshair stays untinted.
-		if (tint && re.DrawPicColor && (s == 1.0f || (s > 1.0f && re.Set2DScale)))
-		{
-			if (s == 1.0f)
-				re.DrawPicColor (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
-				, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic, tint);
-			else
-			{
-				re.Set2DScale (s);
-				re.DrawPicColor ((int)((scr_vrect.x + scr_vrect.width * 0.5f) / s - crosshair_width * 0.5f)
-					, (int)((scr_vrect.y + scr_vrect.height * 0.5f) / s - crosshair_height * 0.5f), crosshair_pic, tint);
-				re.Set2DScale (1);
-			}
-			return;
-		}
-
-		if (s == 1.0f)
-		{
-			re.DrawPic (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
-			, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic);
-			return;
-		}
-		w = (int)(crosshair_width * s);
-		h = (int)(crosshair_height * s);
-		re.DrawStretchPic (scr_vrect.x + ((scr_vrect.width - w)>>1), scr_vrect.y + ((scr_vrect.height - h)>>1), w, h, crosshair_pic);
-	}
-}
-
-/*
-=================
-SCR_CrosshairColor
-
-crosshaircolor (as the community patch's "crosshair color"): 0 = original (untinted, the default), 1 white, 2 green,
-3 blue, 4 yellow, 5 magenta, 6 cyan. The colour multiplies the picture's own (rgba for re.DrawPicColor); NULL = untinted
-=================
-*/
-static cvar_t	*crosshaircolor;
-const float *SCR_CrosshairColor (void)
-{
-	static const float	colors[7][4] =
-	{
-		{ 1, 1, 1, 1 },		// original (not used)
-		{ 1, 1, 1, 1 },		// white
-		{ 0, 1, 0, 1 },		// green
-		{ 0, 0, 1, 1 },		// blue
-		{ 1, 1, 0, 1 },		// yellow
-		{ 1, 0, 1, 1 },		// magenta
-		{ 0, 1, 1, 1 },		// cyan
-	};
-	int		i;
-
-	if (!crosshaircolor)
-		crosshaircolor = Cvar_Get ("crosshaircolor", "0", CVAR_ARCHIVE);
-	i = (int)crosshaircolor->value;
-	if (i <= 0 || i > 6)
-		return NULL;
-	return colors[i];
+	SCR_DrawCrosshairIn (scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, 1);
 }
 
 /*
@@ -1293,7 +1379,8 @@ void V_Init (void)
 
 	crosshair = Cvar_Get ("crosshair", "0", CVAR_ARCHIVE);
 	SCR_CrosshairSize ();		// registers crosshairsize
-	SCR_CrosshairColor ();		// registers crosshaircolor
+	crosshaircolor = Cvar_Get ("crosshaircolor", "0", CVAR_ARCHIVE);
+	crosshairalpha = Cvar_Get ("crosshairalpha", "1", CVAR_ARCHIVE);
 	fov_auto = Cvar_Get ("cl_adjustfov", "1", CVAR_ARCHIVE);	// Hor+; community-patch name (was fov_auto; the patch's default is not published, ours stays 1)
 	cl_gunanyfov = Cvar_Get ("cl_gunanyfov", "1", CVAR_ARCHIVE);
 	cl_gunfov = Cvar_Get ("cl_gunfov", "90", CVAR_ARCHIVE);				// the view weapon's own fov (4:3 basis) with cl_gunanyfov

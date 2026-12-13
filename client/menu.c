@@ -875,7 +875,7 @@ The original items p12 dropped (sound quality, sound compatibility, props,
 reset defaults) are gone from the menu; their cvars stay (console). Fireworks, blood time and directional lighting moved
 to the video menu, as in p12. Every item writes its cvar only when it is changed, so opening the menu never rounds a
 value that has no entry (a value from the console shows as the nearest entry).
-Not built yet (a later batch): reverb, buffer / delay, raw mouse input, auto-redownload, the crosshair colour "custom".
+Not built yet (a later batch): reverb, buffer / delay, raw mouse input, auto-redownload.
 =======================================================================
 */
 
@@ -918,6 +918,14 @@ static int				s_options_y;
 static int			s_crosshair_count;						// SCR_CrosshairCount() when the menu was built
 static char			crosshair_numbers[MAX_CROSSHAIRS + 1][4];
 static const char	*crosshair_names[MAX_CROSSHAIRS + 2];	// "none", the numbers, 0
+
+// the crosshair colour list (as MonkeyHarris's community patch): each entry's crosshaircolor value, then "custom" for
+// a value that is none of these, which stays as it is until another entry is chosen
+static char			*s_chcolor_values[] = { "0", "999", "900", "090", "009", "990", "909", "099", "090-900", "999-900" };
+#define	CHCOLOR_PRESETS	( sizeof( s_chcolor_values ) / sizeof( s_chcolor_values[0] ) )
+static const char	*s_chcolor_names[CHCOLOR_PRESETS + 2] =
+	{ "original", "white", "red", "green", "blue", "yellow", "magenta", "cyan", "health", "health2", 0, 0 };
+static char			s_chcolor_custom[16];			// the crosshaircolor value when the menu was built, if it is not a preset
 
 static const float	s_chsize_values[] = { 1, 1.5f, 2, 2.5f, 3, 4 };
 static const float	s_conscale_values[] = { 0, 1, 1.25f, 1.5f, 1.75f, 2 };
@@ -1039,9 +1047,32 @@ static void CrosshairSizeFunc( void *unused )
 	Cvar_SetValue( "crosshairsize", s_chsize_values[s_options_chsize_box.curvalue] );
 }
 
+// the list entry for a crosshaircolor value: a preset's own entry (the whole numbers 1 to 6 of the earlier versions show
+// as the preset of the same colour), else "custom", which then keeps the value
+static int M_CrosshairColorEntry( const char *value )
+{
+	static const int	numbers[7] = { 0, 1, 3, 4, 5, 6, 7 };		// 0 to 6 -> the list entry
+	int		i;
+
+	s_chcolor_names[CHCOLOR_PRESETS] = 0;
+	for ( i = 0; i < (int)CHCOLOR_PRESETS; i++ )
+		if ( !strcmp( value, s_chcolor_values[i] ) )
+			return i;
+	if ( !value[0] )
+		return 0;
+	if ( value[0] >= '0' && value[0] <= '6' && !value[1] )
+		return numbers[value[0] - '0'];
+	Com_sprintf( s_chcolor_custom, sizeof( s_chcolor_custom ), "%s", value );
+	s_chcolor_names[CHCOLOR_PRESETS] = "custom";
+	return CHCOLOR_PRESETS;
+}
+
 static void CrosshairColorFunc( void *unused )
 {
-	Cvar_SetValue( "crosshaircolor", s_options_chcolor_box.curvalue );
+	if ( s_options_chcolor_box.curvalue < (int)CHCOLOR_PRESETS )
+		Cvar_Set( "crosshaircolor", s_chcolor_values[s_options_chcolor_box.curvalue] );
+	else
+		Cvar_Set( "crosshaircolor", s_chcolor_custom );
 }
 
 static void CrosshairNamesFunc( void *unused )
@@ -1190,8 +1221,7 @@ static void ControlsSetMenuItemValues( void )
 	s_options_crosshair_box.curvalue		= ( i < 0 || i > s_crosshair_count ) ? 0 : i;
 	s_options_chsize_box.curvalue = M_NearestIndex( s_chsize_values, sizeof( s_chsize_values ) / sizeof( s_chsize_values[0] ),
 		Cvar_Get( "crosshairsize", "1", CVAR_ARCHIVE )->value );
-	i = (int)Cvar_Get( "crosshaircolor", "0", CVAR_ARCHIVE )->value;
-	s_options_chcolor_box.curvalue = ( i < 0 || i > 6 ) ? 0 : i;
+	s_options_chcolor_box.curvalue = M_CrosshairColorEntry( Cvar_Get( "crosshaircolor", "0", CVAR_ARCHIVE )->string );
 	i = (int)Cvar_Get( "crosshairnames", "1", CVAR_ARCHIVE )->value;
 	s_options_chnames_box.curvalue = ( i < 0 || i > 2 ) ? 2 : i;
 
@@ -1247,7 +1277,6 @@ void Options_MenuInit( void )
 	static const char *cd_music_items[] = { "disabled", "enabled", 0 };
 	static const char *yesno_names[] = { "no", "yes", 0 };
 	static const char *chsize_names[] = { "1x", "1.5x", "2x", "2.5x", "3x", "4x", 0 };
-	static const char *chcolor_names[] = { "original", "white", "green", "blue", "yellow", "magenta", "cyan", 0 };
 	static const char *chnames_names[] = { "above", "below", "bottom", 0 };
 	static const char *conscale_names[] = { "auto", "100%", "125%", "150%", "175%", "200%", 0 };
 	static const char *conwidth_names[] = { "full", "40", "60", "80", "100", "120", "160", 0 };
@@ -1290,7 +1319,7 @@ void Options_MenuInit( void )
 
 	Options_List( &s_options_crosshair_box, "crosshair", crosshair_names, CrosshairFunc );
 	Options_List( &s_options_chsize_box, "crosshair size", chsize_names, CrosshairSizeFunc );
-	Options_List( &s_options_chcolor_box, "crosshair color", chcolor_names, CrosshairColorFunc );
+	Options_List( &s_options_chcolor_box, "crosshair color", s_chcolor_names, CrosshairColorFunc );
 	Options_List( &s_options_chnames_box, "crosshair names", chnames_names, CrosshairNamesFunc );
 
 	Options_List( &s_options_hudtalk_box, "talk icons", yesno_names, HudTalkFunc );
@@ -1369,6 +1398,10 @@ void Options_MenuDraw (void)
 	M_Banner( "m_banner_options" );
 	Menu_AdjustCursor( &s_options_menu, 1 );
 	Menu_Draw( &s_options_menu );
+
+	// the crosshair as it is drawn in the game, to the right of its list (a blend of colours sweeps here)
+	SCR_DrawCrosshairIn( M_VW() / 5 + s_options_menu.x + s_options_crosshair_box.generic.x + 16 + 9 * 8,
+		s_options_menu.y + s_options_crosshair_box.generic.y - 12, 32, 32, SCR_MenuScale() );
 }
 
 const char *Options_MenuKey( int key )
