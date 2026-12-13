@@ -284,6 +284,24 @@ int S_DeviceSpeed (void)
 
 /*
 ================
+S_RemoveCommands
+
+Removes the commands S_Init adds
+================
+*/
+static void S_RemoveCommands (void)
+{
+	Cmd_RemoveCommand("play");
+	Cmd_RemoveCommand("stopsound");
+	Cmd_RemoveCommand("soundlist");
+	Cmd_RemoveCommand("soundinfo");
+	Cmd_RemoveCommand("soundlistout");
+	Cmd_RemoveCommand("s_setlist");
+	Cmd_RemoveCommand("s_setplay");
+}
+
+/*
+================
 S_Init
 ================
 */
@@ -334,7 +352,10 @@ void S_Init (void)
 		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
 
 		if (!SNDDMA_Init())
+		{
+			S_RemoveCommands ();
 			return;
+		}
 
 		S_InitScaletable ();
 
@@ -372,13 +393,7 @@ void S_Shutdown(void)
 
 	sound_started = 0;
 
-	Cmd_RemoveCommand("play");
-	Cmd_RemoveCommand("stopsound");
-	Cmd_RemoveCommand("soundlist");
-	Cmd_RemoveCommand("soundinfo");
-	Cmd_RemoveCommand("soundlistout");	// S_Init adds it; without this snd_restart warned "already defined" (seen in the log, 2026-12-05)
-	Cmd_RemoveCommand("s_setlist");
-	Cmd_RemoveCommand("s_setplay");
+	S_RemoveCommands ();
 
 	// free all sounds
 	S_SetRegistration ();		// the sets first (they point at sounds)
