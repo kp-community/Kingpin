@@ -2519,7 +2519,10 @@ int Draw_GetPalette (void)
 
 	LoadPCX ("pics/colormap.pcx", &pic, &pal, &width, &height);
 	if (!pal)
+	{
 		ri.Sys_Error (ERR_FATAL, "Couldn't load pics/colormap.pcx");
+		return -1;
+	}
 
 	for (i = 0; i < 256; i++)
 		d_8to24table[i] = LittleLong ((255u << 24) | (pal[i*3+0] << 0) | (pal[i*3+1] << 8) | (pal[i*3+2] << 16));
