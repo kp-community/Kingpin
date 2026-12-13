@@ -17,8 +17,11 @@ See the GNU General Public License for more details.
 #include "../../server/server.h"
 #include "host.h"
 
+#include <limits.h>
+
 #define MAX_ENGINE_ARGS	64
-#define MAX_AT			32
+#define MAX_AT			256
+#define MAX_SCENE		65536		// the longest scene file
 
 // the frame loop's values the client reads (cl_main.c)
 int		Sys_FramePaced = 1;
@@ -32,7 +35,8 @@ typedef struct
 	char	*command;
 } at_t;
 
-static char		*home, *demo;
+static char		*home, *demo, *scene_map;
+static char		*scene, *scene_cl;		// the scene file's text, and a copy its cl lines' commands point into
 static qboolean	casepath_test;
 static char		*engine_argv[MAX_ENGINE_ARGS];
 static int		engine_argc;
@@ -46,7 +50,8 @@ static void Usage (void)
 {
 	fprintf (stderr, "usage, from the game folder:\n"
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
-		"         [--clrec FILE] [--casepath-test] [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
+		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
+		"         [+engine command line]\n");
 	exit (2);
 }
 
@@ -60,6 +65,87 @@ static FILE *OpenOut (const char *path)
 		exit (2);
 	}
 	return f;
+}
+
+static void AddAt (int frame, char *command)
+{
+	if (num_at == MAX_AT)
+	{
+		fprintf (stderr, "kphost: more than %d commands at frames\n", MAX_AT);
+		exit (2);
+	}
+	at[num_at].frame = frame;
+	at[num_at++].command = command;
+}
+
+// a scene file (tests/README.md, "The client scenes"): its map, its frames and its cl lines, the commands the client
+// runs before a frame; the stub game reads its sv lines (Host_Scene)
+static void ReadScene (const char *path)
+{
+	FILE	*f = fopen (path, "rb");
+	char	*line, *next, *word, *end;
+	int		n;
+	long	frame;
+	size_t	len;
+
+	scene = malloc (MAX_SCENE + 1);
+	scene_cl = malloc (MAX_SCENE + 1);
+	if (!f || !scene || !scene_cl)
+	{
+		fprintf (stderr, "kphost: cannot read %s\n", path);
+		exit (2);
+	}
+	len = fread (scene, 1, MAX_SCENE + 1, f);
+	fclose (f);
+	if (len > MAX_SCENE)
+	{
+		fprintf (stderr, "kphost: %s is longer than %d bytes\n", path, MAX_SCENE);
+		exit (2);
+	}
+	scene[len] = 0;
+	memcpy (scene_cl, scene, len + 1);
+
+	for (line = scene_cl, n = 1; *line; line = next, n++)
+	{
+		for (next = line; *next && *next != '\r' && *next != '\n'; next++)
+			;
+		if (*next == '\r')
+			*next++ = 0;
+		if (*next == '\n')
+			*next++ = 0;
+		while (*line == ' ' || *line == '\t')
+			line++;
+		if (!*line || *line == '#' || !strncmp (line, "sv ", 3))
+			continue;
+		for (word = line; *word && *word != ' ' && *word != '\t'; word++)
+			;
+		frame = strtol (word, &end, 10);
+		if (!strncmp (line, "cl ", 3) && frame > 0 && frame < INT_MAX && (*end == ' ' || *end == '\t'))
+		{
+			while (*end == ' ' || *end == '\t')
+				end++;
+			AddAt ((int)frame, end);
+		}
+		else if (!strncmp (line, "frames ", 7) && frame > 0 && frame < INT_MAX && !*end)
+			AddAt ((int)frame + 1, "quit");
+		else if (!strncmp (line, "map ", 4) && line[4])
+			scene_map = line + 4;
+		else
+		{
+			fprintf (stderr, "kphost: %s line %d: not a scene line: %s\n", path, n, line);
+			exit (2);
+		}
+	}
+	if (!scene_map)
+	{
+		fprintf (stderr, "kphost: %s names no map\n", path);
+		exit (2);
+	}
+}
+
+const char *Host_Scene (void)
+{
+	return scene;
 }
 
 // appends arguments, up to a NULL, to the engine's command line
@@ -97,15 +183,17 @@ static void Options (int argc, char **argv)
 			casepath_test = true;
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
-		else if (!strcmp (argv[i], "--at") && i + 2 < argc && num_at < MAX_AT)
+		else if (!strcmp (argv[i], "--scene") && i + 1 < argc)
+			ReadScene (argv[++i]);
+		else if (!strcmp (argv[i], "--at") && i + 2 < argc)
 		{
-			at[num_at].frame = atoi (argv[++i]);
-			at[num_at++].command = argv[++i];
+			AddAt (atoi (argv[i + 1]), argv[i + 2]);
+			i += 2;
 		}
 		else
 			Usage ();
 	}
-	if (!home || msec < 1 || max_frames < 1)
+	if (!home || msec < 1 || max_frames < 1 || (demo && scene))
 		Usage ();
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
@@ -115,6 +203,8 @@ static void Options (int argc, char **argv)
 		AddArgs (argv[i], NULL);
 	if (demo)
 		AddArgs ("+demomap", demo, NULL);
+	if (scene)
+		AddArgs ("+map", scene_map, NULL);
 	engine_argv[engine_argc] = NULL;
 }
 
