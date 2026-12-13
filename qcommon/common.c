@@ -86,8 +86,13 @@ void Com_BeginRedirect (int target, char *buffer, int buffersize, void (*flush))
 	*rd_buffer = 0;
 }
 
+// sends what was printed since Com_BeginRedirect and turns the redirect off; does nothing when none is active, so Com_Error
+// and Com_Quit (which do not return to the command that began it) can call it
 void Com_EndRedirect (void)
 {
+	if (!rd_flush)
+		return;
+
 	rd_flush(rd_target, rd_buffer);
 
 	rd_target = 0;
@@ -288,6 +293,8 @@ void Com_Error (int code, char *fmt, ...)
 		Sys_Error ("recursive error after: %s", msg);
 	recursive = true;
 
+	Com_EndRedirect ();		// the error leaves the command that began a redirect; later output is not its reply
+
 #ifdef _WIN32
 	// give Alt+Tab back while the error is shown (win32/win_focus.c)
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
@@ -365,6 +372,7 @@ do the apropriate things.
 extern void CL_LagFrameBegin (int msec), CL_LagMarkSv (void), CL_LagFrameEnd (void), CL_LagDump (const char *why);
 void Com_Quit (void)
 {
+	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
 	SV_Shutdown ("Server quit\n", false);
 	CL_Shutdown ();
