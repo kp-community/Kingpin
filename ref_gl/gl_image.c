@@ -208,8 +208,6 @@ void GL_TexEnv( GLenum mode )
 
 void GL_Bind (int texnum)
 {
-	extern	image_t	*draw_chars;
-
 	if (gl_nobind->value && draw_chars)		// performance evaluation option
 		texnum = draw_chars->texnum;
 	if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
@@ -2500,7 +2498,6 @@ it is next drawn or registered
 */
 void GL_FreeImages (void)
 {
-	extern	image_t	*draw_chars, *font_alt, *font_note, *font_score;
 	int		i;
 	image_t	*image;
 

@@ -174,6 +174,7 @@ extern	int			numgltextures;
 extern	image_t		*r_notexture;
 extern	image_t		*r_particletexture;
 extern	image_t		*r_lasertexture;
+extern	image_t		*draw_chars, *font_alt, *font_note, *font_score;	// the fonts (gl_draw.c)
 extern	entity_t	*currententity;
 extern	model_t		*currentmodel;
 extern	int			r_visframecount;
