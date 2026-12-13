@@ -894,7 +894,8 @@ A reply from an address not in the table (a broadcast answer) is timed from the 
 =================
 */
 #define CL_MAX_SERVERLIST	256				// servers.txt entries pinged at most
-#define CL_MAX_PINGSENT		(16 + CL_MAX_SERVERLIST + 4)
+#define CL_MAX_ADDRESSBOOK	127				// address book cvars adr0 .. adr126 pinged (the menu edits the first few)
+#define CL_MAX_PINGSENT		(CL_MAX_ADDRESSBOOK + CL_MAX_SERVERLIST + 4)
 
 static struct
 {
@@ -912,6 +913,7 @@ static int		cl_broadcast_time;
 #define CL_PING_REFRESHES		2
 #define CL_PING_REFRESH_MS		1000
 #define CL_PING_REFRESH_MAX		50
+#define CL_PING_DEDUP_MAX		50		// address book addresses remembered to skip repeats
 static int		cl_refreshes_done;
 static int		cl_refresh_time;
 
@@ -1326,8 +1328,10 @@ CL_PingServers_f
 */
 void CL_PingServers_f (void)
 {
-	int			i;
+	int			i, j;
 	netadr_t	adr;
+	netadr_t	sent[CL_PING_DEDUP_MAX];	// address book addresses already pinged by this search
+	int			numsent = 0;
 	char		name[32];
 	char		*adrstring;
 	cvar_t		*noudp;
@@ -1360,7 +1364,7 @@ void CL_PingServers_f (void)
 	}
 
 	// send a packet to each address book entry
-	for (i=0 ; i<16 ; i++)
+	for (i=0 ; i<CL_MAX_ADDRESSBOOK ; i++)
 	{
 		Com_sprintf (name, sizeof(name), "adr%i", i);
 		adrstring = Cvar_VariableString (name);
@@ -1375,6 +1379,15 @@ void CL_PingServers_f (void)
 		}
 		if (!adr.port)
 			adr.port = BigShort(PORT_SERVER);
+
+		// the same address is asked once; only the first CL_PING_DEDUP_MAX distinct ones are remembered
+		for (j = 0 ; j < numsent ; j++)
+			if (NET_CompareAdr (sent[j], adr))
+				break;
+		if (j < numsent)
+			continue;
+		if (numsent < CL_PING_DEDUP_MAX)
+			sent[numsent++] = adr;
 		CL_SendInfoPing (adr);
 	}
 
