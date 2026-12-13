@@ -2543,6 +2543,8 @@ void CL_WriteConfiguration (void)
 	if (cls.state == ca_uninitialized)
 		return;
 
+	Con_SaveHistory ();
+
 	Com_sprintf (path, sizeof(path),"%s/config.cfg",FS_Gamedir());
 	f = FS_fopen (path, "w");
 	if (!f)

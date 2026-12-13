@@ -36,6 +36,7 @@ static void		Con_Rebuild (void);
 static void		Con_LogSink (int area, int level, int flags, const char *fragment, unsigned seq);
 
 cvar_t		*con_notifytime;
+cvar_t		*con_history;		// keep the typed lines in conhist.txt between sessions (0, the original game: no)
 cvar_t		*con_autosize;
 cvar_t		*con_scale;
 cvar_t		*con_highres;
@@ -232,6 +233,82 @@ void Con_Dump_f (void)
 						
 /*
 ================
+Con_HistoryPath
+
+The history is kept next to the executable (in the base directory), not in a game directory, so mods share it.
+================
+*/
+static void Con_HistoryPath (char *path, int size)
+{
+	Com_sprintf (path, size, "%s/conhist.txt", Cvar_VariableString ("basedir"));
+}
+
+/*
+================
+Con_LoadHistory
+
+Fills the typed-line history from conhist.txt (newest line first), if there is one, and then keeps con_history on
+================
+*/
+static void Con_LoadHistory (void)
+{
+	char	path[MAX_OSPATH];
+	char	*line;
+	FILE	*f;
+	int		i;
+
+	Con_HistoryPath (path, sizeof(path));
+	f = FS_fopen (path, "r");
+	if (!f)
+		return;
+
+	for (i=1 ; i<32 ; i++)		// the line being edited stays empty
+	{
+		line = key_lines[(edit_line - i) & 31] + 1;		// after the ] prompt
+		if (!fgets (line, MAXCMDLINE-1, f))
+			break;
+		line[strcspn (line, "\r\n")] = 0;
+	}
+	fclose (f);
+
+	Cvar_Set ("con_history", "1");
+}
+
+/*
+================
+Con_SaveHistory
+
+Writes the typed lines to conhist.txt, newest first, when con_history is set; removes the file when it is not
+================
+*/
+void Con_SaveHistory (void)
+{
+	char	path[MAX_OSPATH];
+	char	*line;
+	FILE	*f;
+	int		i;
+
+	Con_HistoryPath (path, sizeof(path));
+	if (!con_history->value)
+	{
+		FS_remove (path);
+		return;
+	}
+
+	f = FS_fopen (path, "w");
+	if (!f)
+		return;
+	for (i=1 ; i<32 ; i++)
+	{
+		line = key_lines[(edit_line - i) & 31] + 1;
+		if (*line)
+			fprintf (f, "%s\n", line);
+	}
+	fclose (f);
+}
+
+/*
+================
 Con_ClearNotify
 ================
 */
@@ -361,6 +438,7 @@ void Con_Init (void)
 	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
 	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
 	con_autosize = Cvar_Get ("con_autosize", "1", 0);
+	con_history = Cvar_Get ("con_history", "0", 0);
 
 	Cmd_AddCommand ("toggleconsole", Con_ToggleConsole_f);
 	Cmd_AddCommand ("togglechat", Con_ToggleChat_f);
@@ -368,6 +446,7 @@ void Con_Init (void)
 	Cmd_AddCommand ("messagemode2", Con_MessageMode2_f);
 	Cmd_AddCommand ("clear", Con_Clear_f);
 	Cmd_AddCommand ("condump", Con_Dump_f);
+	Con_LoadHistory ();
 	con.initialized = true;
 }
 
