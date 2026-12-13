@@ -55,24 +55,43 @@ extern	int		key_linepos;
 extern	int		key_edittime;
 		
 
+/*
+The text of the console, the notify lines and DrawString / DrawAltString is drawn as in the community patch: with the scoreboard
+font, a glyph of 13 pixels on an 8 pixel advance.  Lowercase letters are drawn as capitals and the high bit is dropped (there is
+no alternate font).  0x0B, the cursor of the input line, is a grey underscore and 0x1D..0x1F are '='.
+*/
+#define CON_ADVANCE		8
+#define CON_GLYPH_SCALE	(13.0f / 22)	// DrawCharScoreboard's glyph is 22 pixels at scale 1
+
+static const float	con_text_color[3] = { 0.775f, 0.70f, 0.625f };	// DrawString and the console text
+static const float	con_alt_color[3] = { 0.9f, 0.9f, 0.9f };		// DrawAltString and the cursor
+static const float	con_yellow[3] = { 1.0f, 1.0f, 0.5f };			// the arrows of a scrolled back console
+
+static void Con_DrawGlyph (int x, int y, int c, const float *color, float alpha)
+{
+	c &= 127;
+	if (c == 11)
+	{
+		c = '_';
+		color = con_alt_color;
+	}
+	else if (c >= 0x1D && c <= 0x1F)
+		c = '=';
+	else if (c >= 'a' && c <= 'z')
+		c -= 'a' - 'A';
+	re.DrawCharScoreboard (x, y, c, color, CON_GLYPH_SCALE, alpha);
+}
+
 void DrawString (int x, int y, char *s)
 {
-	while (*s)
-	{
-		re.DrawChar (x, y, *s);
-		x+=8;
-		s++;
-	}
+	for ( ; *s ; s++, x += CON_ADVANCE)
+		Con_DrawGlyph (x, y, (unsigned char)*s, con_text_color, 1.0f);
 }
 
 void DrawAltString (int x, int y, char *s)
 {
-	while (*s)
-	{
-		re.DrawChar (x, y, *s ^ 0x80);
-		x+=8;
-		s++;
-	}
+	for ( ; *s ; s++, x += CON_ADVANCE)
+		Con_DrawGlyph (x, y, (unsigned char)*s, con_alt_color, 1.0f);
 }
 
 void DrawStringScoreboard (int x, int y, char *s, const float *color)
@@ -559,7 +578,7 @@ static qboolean Con_Notifies (int area, int level, int flags)
 	return level <= LL_WARN || area == LA_GAME || (flags & LF_CHAT);
 }
 
-// the colour of a line of the given log level; NULL for info (drawn as before)
+// the colour of a line of the given log level
 static const float *Con_LevelColor (int level)
 {
 	static const float	err[3] = { 1.0f, 0.38f, 0.32f }, warn[3] = { 1.0f, 0.78f, 0.30f }, dbg[3] = { 0.62f, 0.62f, 0.62f }, trace[3] = { 0.48f, 0.48f, 0.48f };
@@ -571,7 +590,7 @@ static const float *Con_LevelColor (int level)
 	case LL_DEBUG:	return dbg;
 	case LL_TRACE:	return trace;
 	}
-	return NULL;
+	return con_text_color;
 }
 
 // the start of a structured event's line: "[area] " (the event text follows)
@@ -762,7 +781,7 @@ void Con_DrawInput (void)
 		c = (scroll+i < len) ? text[scroll+i] : ' ';
 		if (scroll+i == key_linepos && shown)
 			c = 11;
-		re.DrawChar ( (i+1)<<3, con.vislines - 22, c);
+		Con_DrawGlyph ( (i+1)<<3, con.vislines - 22, c, con_text_color, 1.0f);
 	}
 }
 
@@ -832,7 +851,7 @@ void Con_DrawNotify (void)
 			continue;
 		
 		for (x = 0 ; x < con.linewidth ; x++)
-			re.DrawChar ( (x+1)<<3, v, text[x]);
+			Con_DrawGlyph ( (x+1)<<3, v, text[x], Con_LevelColor (CON_LEVEL(i)), 1.0f);
 
 		v += 8;
 	}
@@ -1043,7 +1062,7 @@ void Con_DrawConsole (float frac)
 	// the release (qcommon.h KP_RELEASE), right-aligned where the original's five-character "v1.21" ended
 	Com_sprintf (version, sizeof(version), "v%s", KP_RELEASE);
 	for (x=0 ; x<strlen(version) ; x++)
-		re.DrawChar ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), 128 + version[x] );
+		Con_DrawGlyph ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), version[x], con_alt_color, 1.0f);
 
 // draw the text
 	con.vislines = (int)((1.0/con_mul)*lines);
@@ -1063,7 +1082,7 @@ void Con_DrawConsole (float frac)
 	{
 	// draw arrows to show the buffer is backscrolled
 		for (x=0 ; x<con.linewidth ; x+=4)
-			re.DrawChar ( (x+1)<<3, y, '^');
+			Con_DrawGlyph ( (x+1)<<3, y, '^', con_yellow, 0.5f);
 
 		y -= 8;
 		rows--;
@@ -1072,7 +1091,7 @@ void Con_DrawConsole (float frac)
 	{
 	// the status line (loading progress) sits under the newest text
 		for (x=0 ; con_status[x] && x<con.linewidth ; x++)
-			re.DrawChar ( (x+1)<<3, y, con_status[x]);
+			Con_DrawGlyph ( (x+1)<<3, y, con_status[x], con_text_color, 1.0f);
 		y -= 8;
 		rows--;
 	}
@@ -1089,21 +1108,10 @@ void Con_DrawConsole (float frac)
 
 		text = con.text + (row % con.totallines)*con.linewidth;
 
-		// the line's log level picks its colour (info and the coloured characters as before)
-		color = re.DrawCharColor ? Con_LevelColor (CON_LEVEL(row)) : NULL;
-		if (color)
-		{
-			for (x=0 ; x<con.linewidth ; x++)
-			{
-				if ((unsigned char)text[x] & 128)
-					re.DrawChar ( (x+1)<<3, y, text[x]);
-				else
-					re.DrawCharColor ( (x+1)<<3, y, text[x], color);
-			}
-		}
-		else
-			for (x=0 ; x<con.linewidth ; x++)
-				re.DrawChar ( (x+1)<<3, y, text[x]);
+		// the line's log level picks its colour
+		color = Con_LevelColor (CON_LEVEL(row));
+		for (x=0 ; x<con.linewidth ; x++)
+			Con_DrawGlyph ( (x+1)<<3, y, text[x], color, 1.0f);
 	}
 
 //ZOID
@@ -1127,7 +1135,7 @@ void Con_DrawConsole (float frac)
 			strcpy(dlbar, text);
 		strcat(dlbar, ": ");
 		i = strlen(dlbar);
-		dlbar[i++] = '\x80';
+		dlbar[i++] = '[';
 		// where's the dot go?
 		if (cls.downloadpercent == 0)
 			n = 0;
@@ -1136,10 +1144,10 @@ void Con_DrawConsole (float frac)
 			
 		for (j = 0; j < y; j++)
 			if (j == n)
-				dlbar[i++] = '\x83';
+				dlbar[i++] = '#';
 			else
-				dlbar[i++] = '\x81';
-		dlbar[i++] = '\x82';
+				dlbar[i++] = '=';
+		dlbar[i++] = ']';
 		dlbar[i] = 0;
 
 		{
@@ -1152,7 +1160,7 @@ void Con_DrawConsole (float frac)
 		// draw it
 		y = con.vislines-12;
 		for (i = 0; i < strlen(dlbar); i++)
-			re.DrawChar ( (i+1)<<3, y, dlbar[i]);
+			Con_DrawGlyph ( (i+1)<<3, y, dlbar[i], con_text_color, 1.0f);
 	}
 //ZOID
 
