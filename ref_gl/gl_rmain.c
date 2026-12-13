@@ -121,6 +121,7 @@ cvar_t	*gl_drawbuffer;
 cvar_t  *gl_driver;
 cvar_t	*gl_lightmap;
 cvar_t	*gl_shadows;
+cvar_t	*gl_shadowstyle;
 cvar_t	*gl_mode;
 cvar_t	*gl_dynamic;
 cvar_t  *gl_monolightmap;
@@ -1560,6 +1561,7 @@ static const struct
 	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
 	{ &gl_shadows,					"gl_shadows",				"2",		CVAR_ARCHIVE },
+	{ &gl_shadowstyle,				"gl_shadowstyle",			"1",		CVAR_ARCHIVE },
 	{ &gl_dynamic,					"gl_dynamic",				"1",		0 },
 	{ &gl_nobind,					"gl_nobind",				"0",		0 },
 	{ &gl_round_down,				"gl_round_down",			"0",		0 },

@@ -1748,7 +1748,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
 	float				glow_pulse = 0, glow_floor = 0.2f;
-	float				shadow_alpha = 0;
+	float				shadow_alpha = 1;
+	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
 
 	if (ent->renderfx2 & RF2_PASSALPHA)
@@ -2043,7 +2044,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	// the planar shadow
 	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
-		&& gl_shadows->value >= 1 && !(ent->flags & RF_WEAPONMODEL) && (shadow_alpha = RM_ShadowAlpha (ent)) > 0)))
+		&& gl_shadows->value >= 1 && !(ent->flags & (RF_WEAPONMODEL | (shadow_blend ? 0 : RF_TRANSLUCENT)))
+		&& (!shadow_blend || (shadow_alpha = RM_ShadowAlpha (ent)) > 0))))
 	{
 		int		draw_shadow = 1;
 
@@ -2068,23 +2070,31 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
 			}
-			// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by the first
-			// shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
-			// stencil buffer the test always passes.
 			qglDisable (GL_TEXTURE_2D);
 			qglDisable (GL_ALPHA_TEST);
-			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-			qglEnable (GL_BLEND);
-			qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
-			qglDepthMask (GL_FALSE);
-			qglEnable (GL_STENCIL_TEST);
-			qglStencilFunc (GL_EQUAL, 0, ~0u);
-			qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
+			if (shadow_blend)
+			{
+				// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by
+				// the first shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
+				// stencil buffer the test always passes.
+				qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+				qglEnable (GL_BLEND);
+				qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+				qglDepthMask (GL_FALSE);
+				qglEnable (GL_STENCIL_TEST);
+				qglStencilFunc (GL_EQUAL, 0, ~0u);
+				qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
+			}
+			else
+				qglDisable (GL_BLEND);
 			if (!rm_warm)
 				PROF_FEATURE (PROFF_SHADOW);
 			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha);
-			qglDisable (GL_STENCIL_TEST);
-			qglDepthMask (depth_write);
+			if (shadow_blend)
+			{
+				qglDisable (GL_STENCIL_TEST);
+				qglDepthMask (depth_write);
+			}
 			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
 			if (!ml_directional)
