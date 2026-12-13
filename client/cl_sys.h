@@ -13,9 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * cl_sys.h: the operating system services the client asks the platform layer for (win32/ on Windows). The client calls
- * these instead of the system's own interfaces, so it compiles on any platform that provides them. No engine types
- * here: cl_master.c includes this without the rest of the engine, so a tool can link it on its own.
+ * cl_sys.h: the operating system services the client asks the platform layer for (win32/ on Windows, unix/ and sdl/
+ * elsewhere). The client calls these instead of the system's own interfaces, so it compiles on any platform that
+ * provides them. No engine
+ * types here: cl_master.c includes this without the rest of the engine, so a tool can link it on its own.
  */
 #ifndef CL_SYS_H
 #define CL_SYS_H
@@ -24,23 +25,23 @@ See the GNU General Public License for more details.
 #include <stdint.h>
 #include <stdio.h>
 
-// win32/sys_win.c
+// win32/sys_win.c, unix/sys_unix.c
 
 double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
 uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
 
-// win32/vid_dll.c
+// win32/vid_dll.c, sdl/vid_sdl.c
 
 int		Sys_NumLockOn (void);			// 1: NumLock is on, so the keypad types digits (not cursor movement)
 
-// win32/q_shwin.c
+// win32/q_shwin.c, unix/q_shunix.c
 
 int		Sys_TruncateFile (FILE *f, long length);	// cuts f's file to length bytes; 0 on success (flush f first)
 
-// win32/sys_tcp.c: the threads of the master server query (cl_master.c) and of the sound loader (snd_async.c), and the
-// master's TCP connection. These may be called from any thread; they touch no engine state.
+// win32/sys_tcp.c, unix/sys_tcp.c: the threads of the master server query (cl_master.c) and of the sound loader
+// (snd_async.c), and the master's TCP connection. These may be called from any thread; they touch no engine state.
 
 typedef void	(*sys_threadfunc_t) (void *arg);
 void	*Sys_ThreadStart (sys_threadfunc_t func, void *arg);	// runs func (arg) in a new thread; NULL if none started
