@@ -131,7 +131,7 @@ qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, fl
 	head = atomic_load (&sa_head);
 	if (head - sa_done >= SA_SLOTS)
 	{
-		Com_Printf ("AsyncSound dropped: %s\n", sfx->name);
+		Com_DPrintf ("AsyncSound dropped: %s\n", sfx->name);
 		return true;
 	}
 	sl = &sa_slots[head & SA_MASK];

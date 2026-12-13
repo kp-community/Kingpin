@@ -365,10 +365,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 		{		
 	// check a file in the directory tree
 			
-			snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
-			if (!FS_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
-			
+
 			*file = FS_fopen (netpath, "rb");
 			if (!*file)
 				continue;
@@ -791,8 +791,8 @@ int FS_FileGamedir (char *filename)
 		}
 		else
 		{
-			snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
-			if (!FS_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
 			f = FS_fopen (netpath, "rb");
 			if (!f)

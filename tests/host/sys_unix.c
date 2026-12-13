@@ -132,7 +132,8 @@ void Sys_OpenURL (const char *url)
 {
 }
 
-// the master server query: no thread starts and no connection is made
+// the master server query and the sound loader: no thread starts (the sound loader loads in the frame) and no connection
+// is made
 void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)
 {
 	return NULL;
@@ -140,6 +141,15 @@ void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)
 
 void Sys_ThreadRelease (void *thread)
 {
+}
+
+void Sys_SleepMs (int ms)
+{
+	struct timespec	ts;
+
+	ts.tv_sec = ms / 1000;
+	ts.tv_nsec = (long)(ms % 1000) * 1000000;
+	nanosleep (&ts, NULL);
 }
 
 int Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *s)

@@ -360,8 +360,8 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 
 	if (name[0] == '#')
 		strcpy(namebuffer, &name[1]);
-	else
-		snprintf (namebuffer, sizeof(namebuffer), "sound/%s", name);
+	else if (snprintf (namebuffer, sizeof(namebuffer), "sound/%s", name) >= (int)sizeof(namebuffer))
+		return NULL;
 
 //	Com_Printf ("loading %s\n",namebuffer);
 
