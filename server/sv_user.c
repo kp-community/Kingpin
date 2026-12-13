@@ -43,6 +43,8 @@ void SV_BeginDemoserver (void)
 {
 	char		name[MAX_OSPATH];
 
+	if (sv.demofile)
+		fclose (sv.demofile);
 	if (sv_demopath[0])
 	{
 		Com_sprintf (name, sizeof(name), "%s", sv_demopath);

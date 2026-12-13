@@ -1081,7 +1081,7 @@ Let the game dll handle a command
 */
 void SV_ServerCommand_f (void)
 {
-	if (!ge)
+	if (!SV_GameLoaded ())
 	{
 		Com_Printf ("No game loaded.\n");
 		return;
