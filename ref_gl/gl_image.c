@@ -980,14 +980,15 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
-// In an image with alpha smaller than 256 x 256, a fully transparent texel takes the colour of an opaque neighbour (above,
-// below, left, right: the first one found), so the filtering does not blend its own, usually black, colour into the edge
+// In an image with alpha, a fully transparent texel takes the colour of an opaque neighbour (above, below, left, right: the
+// first one found), so the filtering does not blend its own, usually black, colour into the edge. The community patch does
+// this for images smaller than 256 x 256 only; here it is every size, so large hires textures have no dark fringes either
 static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
 {
 	byte	*texels = (byte *)data;
 	int		count = width * height, texelindex, source;
 
-	if (samples != gl_alpha_format || width >= 256 || height >= 256)
+	if (samples != gl_alpha_format)
 		return;
 	for (texelindex = 0 ; texelindex < count ; texelindex++)
 	{
