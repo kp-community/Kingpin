@@ -1547,10 +1547,10 @@ static const struct
 	{ &gl_particle_att_c,			"gl_particle_att_c",		"0.01",		0 },
 
 	// drawing
-	{ &gl_modulate,					"gl_modulate",				"1",		CVAR_ARCHIVE },
+	{ &gl_modulate,					"gl_modulate",				"1",		0 },
 	{ &gl_log,						"gl_log",					"0",		0 },
 	{ &gl_bitdepth,					"gl_bitdepth",				"0",		0 },
-	{ &gl_mode,						"gl_mode",					"3",		CVAR_ARCHIVE },
+	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
 	{ &gl_shadows,					"gl_shadows",				"2",		CVAR_ARCHIVE },
 	{ &gl_dynamic,					"gl_dynamic",				"1",		0 },
@@ -1561,7 +1561,7 @@ static const struct
 	{ &gl_showtris,					"gl_showtris",				"0",		0 },
 	{ &gl_ztrick,					"gl_ztrick",				"0",		0 },
 	{ &r_gunnear,					"r_gunnear",				"4",		CVAR_ARCHIVE },	// the view weapon's near plane (4: as in 1999)
-	{ &gl_finish,					"gl_finish",				"0",		CVAR_ARCHIVE },
+	{ &gl_finish,					"gl_finish",				"0",		0 },
 	{ &gl_clear,					"gl_clear",					"0",		0 },
 	{ &gl_cull,						"gl_cull",					"1",		0 },
 	{ &gl_polyblend,				"gl_polyblend",				"1",		0 },
@@ -1569,17 +1569,17 @@ static const struct
 	{ &gl_playermip,				"gl_playermip",				"0",		0 },
 	{ &gl_monolightmap,				"gl_monolightmap",			"0",		0 },
 	{ &gl_driver,					"gl_driver",				"opengl32",	CVAR_ARCHIVE },
-	{ &gl_texturemode,				"gl_texturemode",			"GL_LINEAR_MIPMAP_NEAREST",	CVAR_ARCHIVE },
+	{ &gl_texturemode,				"gl_texturemode",			"GL_LINEAR_MIPMAP_NEAREST",	0 },
 	{ &gl_lockpvs,					"gl_lockpvs",				"0",		0 },
 
-	{ &gl_vertex_arrays,			"gl_vertex_arrays",			"0",		CVAR_ARCHIVE },
+	{ &gl_vertex_arrays,			"gl_vertex_arrays",			"0",		0 },
 
 	// OpenGL extensions
-	{ &gl_ext_swapinterval,			"gl_ext_swapinterval",		"1",		CVAR_ARCHIVE },
-	{ &gl_ext_palettedtexture,		"gl_ext_palettedtexture",	"0",		CVAR_ARCHIVE },
-	{ &gl_ext_multitexture,			"gl_ext_multitexture",		"1",		CVAR_ARCHIVE },
-	{ &gl_ext_pointparameters,		"gl_ext_pointparameters",	"1",		CVAR_ARCHIVE },
-	{ &gl_ext_compiled_vertex_array,	"gl_ext_compiled_vertex_array",	"1",	CVAR_ARCHIVE },
+	{ &gl_ext_swapinterval,			"gl_ext_swapinterval",		"1",		0 },
+	{ &gl_ext_palettedtexture,		"gl_ext_palettedtexture",	"0",		0 },
+	{ &gl_ext_multitexture,			"gl_ext_multitexture",		"1",		0 },
+	{ &gl_ext_pointparameters,		"gl_ext_pointparameters",	"1",		0 },
+	{ &gl_ext_compiled_vertex_array,	"gl_ext_compiled_vertex_array",	"1",	0 },
 
 	// buffers and filtering
 	{ &gl_drawbuffer,				"gl_drawbuffer",			"GL_BACK",	0 },
@@ -1588,7 +1588,7 @@ static const struct
 	{ &gl_multisample,				"gl_multisample",			"0",		CVAR_ARCHIVE },
 
 	{ &gl_saturatelighting,			"gl_saturatelighting",		"0",		0 },
-	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		CVAR_ARCHIVE },
+	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		0 },
 
 
 	// Kingpin: fog, surfaces, sprites, models and images
@@ -1604,7 +1604,7 @@ static const struct
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded
 	{ &r_debug_lighting,			"r_debug_lighting",			"0",		0 },
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
-	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		CVAR_ARCHIVE },
+	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		0 },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
 	{ &gl_pow2,						"gl_pow2",					"0",		CVAR_ARCHIVE },	// 0: images at their own size (GL 2.0); 1: every image rescaled to a power of two (vid_restart)
 

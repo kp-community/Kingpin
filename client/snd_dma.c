@@ -301,7 +301,6 @@ static void S_RemoveCommands (void)
 	Cmd_RemoveCommand("stopsound");
 	Cmd_RemoveCommand("soundlist");
 	Cmd_RemoveCommand("soundinfo");
-	Cmd_RemoveCommand("soundlistout");
 	Cmd_RemoveCommand("s_setlist");
 	Cmd_RemoveCommand("s_setplay");
 }
@@ -328,20 +327,20 @@ void S_Init (void)
 		if (cl_physical_memory->value < 128.0f)
 		{
 			// Kingpin: low memory machines default to 8 bit, 11 kHz sound
-			s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", CVAR_ARCHIVE);
-			s_khz = Cvar_Get ("s_khz", "11", CVAR_ARCHIVE);
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", 0);
+			s_khz = Cvar_Get ("s_khz", "11", 0);
 			Cvar_ForceSet ("s_loadas8bit", "1");
 			Cvar_ForceSet ("s_khz", "11");
 		}
 		else
 		{
-			s_loadas8bit = Cvar_Get ("s_loadas8bit", "0", CVAR_ARCHIVE);
-			s_khz = Cvar_Get ("s_khz", "22", CVAR_ARCHIVE);
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "0", 0);
+			s_khz = Cvar_Get ("s_khz", "22", 0);
 		}
 		s_mixahead = Cvar_Get ("s_mixahead", "0.2", CVAR_ARCHIVE);
 		s_show = Cvar_Get ("s_show", "0", 0);
 		s_testsound = Cvar_Get ("s_testsound", "0", 0);
-		s_primary = Cvar_Get ("s_primary", "0", CVAR_ARCHIVE);	// win32 specific
+		s_primary = Cvar_Get ("s_primary", "0", 0);	// win32 specific
 		s_reverb_delay = Cvar_Get ("s_reverb_delay", "1500", 0);
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
@@ -356,7 +355,6 @@ void S_Init (void)
 		Cmd_AddCommand("stopsound", S_StopAllSounds);
 		Cmd_AddCommand("soundlist", S_SoundList);
 		Cmd_AddCommand("soundinfo", S_SoundInfo_f);
-		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
 		s_commands_added = true;
 
 		if (!SNDDMA_Init())
@@ -1535,33 +1533,6 @@ void S_SoundList(void)
 		}
 	}
 	Com_Printf ("Total resident: %i\n", total);
-}
-
-/* debug dump of every registered sound as gi.soundindex ("name"); lines into sound.log; nothing calls it */
-void S_SoundListOut_f (void)
-{
-	FILE	*f;
-	int		i;
-	sfx_t	*sfx;
-
-	f = FS_fopen ("sound.log", "w");
-	if (f)
-	{
-		for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)
-		{
-			if (sfx->registration_sequence)
-			{
-				fprintf (f, "gi.soundindex (\"");
-				if (sfx->name[0] == '*')
-					fprintf (f, "%s", sfx->name+1);
-				else
-					fprintf (f, "%s", sfx->name);
-				fprintf (f, "\");");
-				fprintf (f, "\n");
-			}
-		}
-		fclose (f);
-	}
 }
 
 /*

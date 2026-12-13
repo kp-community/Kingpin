@@ -55,7 +55,6 @@ void S_EndRegistration (void);
 
 struct sfx_s *S_FindName (char *name, qboolean create);
 struct sfx_s *S_ScaleSfx (struct sfx_s *sfx, float scale);	// pitch-scaled private copy of a sound (S_StartSound)
-void S_SoundListOut_f (void);	// "soundlistout" command: writes sound.log
 
 // snd_music.c: CD tracks as music/TrackNN.ogg or music/NN.ogg
 void		S_MusicInit (void);

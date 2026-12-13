@@ -2319,18 +2319,18 @@ void CL_CheckSystem (void)
 	Cvar_ForceSet ("cl_physical_memory", mem);
 	if (cl_physical_memory->value < 128)
 	{
-		Cvar_Get ("gl_maxtexsize", "128", CVAR_ARCHIVE);
+		Cvar_Get ("gl_maxtexsize", "128", 0);
 		Cvar_ForceSet ("gl_maxtexsize", "128");
 	}
 	else
-		Cvar_Get ("gl_maxtexsize", "4096", CVAR_ARCHIVE);	// 4096 as the community patch (the original: 256)
+		Cvar_Get ("gl_maxtexsize", "4096", 0);	// 4096 as the community patch (the original: 256)
 
 	// a config.cfg written by the original game or an older build archives gl_maxtexsize 128 or 256, the old defaults, which would
 	// keep the 256 cap. Ignored once, with a message; cfg_version (archived) records that the config has been through this
 	cfgver = Cvar_Get ("cfg_version", "0", CVAR_ARCHIVE);
 	if (cfgver->value < 1)
 	{
-		cvar_t	*mts = Cvar_Get ("gl_maxtexsize", "4096", CVAR_ARCHIVE);
+		cvar_t	*mts = Cvar_Get ("gl_maxtexsize", "4096", 0);
 
 		if (cl_physical_memory->value >= 128 && (mts->value == 128 || mts->value == 256))
 		{
@@ -2460,9 +2460,9 @@ void CL_InitLocal (void)
 	cl_lightlevel = Cvar_Get ("r_lightlevel", "0", 0);
 
 	// Kingpin: third person camera, light flares, blood, captions, parental lock
-	cam_zofs = Cvar_Get ("cam_zofs", "30", CVAR_ARCHIVE);
-	cam_speed = Cvar_Get ("cam_speed", "4", CVAR_ARCHIVE);
-	cam_dist = Cvar_Get ("cam_dist", "45", CVAR_ARCHIVE);
+	cam_zofs = Cvar_Get ("cam_zofs", "30", 0);
+	cam_speed = Cvar_Get ("cam_speed", "4", 0);
+	cam_dist = Cvar_Get ("cam_dist", "45", 0);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
 	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
 	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);
@@ -2484,8 +2484,8 @@ void CL_InitLocal (void)
 	name = Cvar_Get ("name", "unnamed", CVAR_USERINFO | CVAR_ARCHIVE);
 	skin = Cvar_Get ("skin", "male_thug/001 001 001", CVAR_USERINFO | CVAR_ARCHIVE);
 	extras = Cvar_Get ("extras", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
-	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
+	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
+	msg = Cvar_Get ("msg", "0", CVAR_USERINFO);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
 	{	// the client's version for servers and game DLLs: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122)
@@ -2494,7 +2494,7 @@ void CL_InitLocal (void)
 		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
 	}
 
-	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
+	cl_vwep = Cvar_Get ("cl_vwep", "1", 0);
 
 
 	//
