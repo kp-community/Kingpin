@@ -852,19 +852,6 @@ int Sys_ParentalLock (char *password, int size)
 	return on;
 }
 
-/*
-================
-Sys_OpenURL
-================
-*/
-void Sys_OpenURL (const char *url)
-{
-	char	cmd[1024];
-
-	Com_sprintf (cmd, sizeof(cmd), "explorer.exe %s", url);
-	WinExec (cmd, 1);
-}
-
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
 	int				unusedn;
