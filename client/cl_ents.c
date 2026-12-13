@@ -2547,6 +2547,11 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	}
 
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
+	if (cl_gunalpha->value < 1)
+	{
+		gun.flags |= RF_TRANSLUCENT;
+		gun.alpha = cl_gunalpha->value;
+	}
 	gun.renderfx2 |= RF2_DIR_LIGHTS;
 	if (ps->rdflags & 8)
 		gun.renderfx2 |= RF2_8;
@@ -2578,7 +2583,8 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 			}
 			memcpy (gun.skinnum_parts, ps->model_parts[i].skinnum, MAX_MODELPART_OBJECTS);
 			gun.has_parts = 1;
-			V_AddEntity (&gun);
+			if (cl_gunalpha->value > 0)		// 0 and below: the weapon is not drawn
+				V_AddEntity (&gun);
 }
 	}
 }
