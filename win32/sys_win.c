@@ -420,8 +420,8 @@ Sys_SessionWndProc
 The window procedure of the dedicated server's hidden window. The system tells a process with a window that the user
 is logging off or Windows is shutting down by sending it WM_QUERYENDSESSION and then WM_ENDSESSION, and ends the
 process as soon as the second returns. Agree to the first, and on the second quit in the usual order (clients are
-told, the game library shuts down, the logs are closed). The main thread's message pump runs this, so Com_Quit is
-called from the main thread, as the "quit" command is, and does not return.
+told, the game library shuts down, the logs are closed). Sys_PumpSessionMessages runs this on the main thread, so
+Com_Quit is called there, as the "quit" command is, and does not return.
 ================
 */
 static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -461,6 +461,22 @@ static void Sys_CreateSessionWindow (void)
 		|| !CreateWindowExA (0, wc.lpszClassName, "Kingpin dedicated server", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
 							global_hInstance, NULL))
 		Com_Printf ("Couldn't create the window that receives logoff and shutdown: the server will not quit in order then\n");
+}
+
+/*
+================
+Sys_PumpSessionMessages
+
+The dedicated server's message pump, run every frame: it has no game window, and its only window is the one
+Sys_CreateSessionWindow makes.
+================
+*/
+static void Sys_PumpSessionMessages (void)
+{
+	MSG		msg;
+
+	while (PeekMessage (&msg, NULL, 0, 0, PM_REMOVE))
+		DispatchMessage (&msg);
 }
 
 /*
@@ -1024,7 +1040,10 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		{
-			VID_PumpEvents ();
+			if (dedicated && dedicated->value)
+				Sys_PumpSessionMessages ();
+			else
+				VID_PumpEvents ();
 			cl_lag_loop_us[0] = loop_top;
 			cl_lag_loop_us[1] = lag_t0;
 			cl_lag_loop_us[2] = Sys_MicroSeconds ();
