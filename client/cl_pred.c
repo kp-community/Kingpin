@@ -180,15 +180,18 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 CL_FlameTrace
 
 A trace for the weapon's flame: the world and the solid entities, stopped by solid, window and liquid contents only
-(player clip and monsters do not stop a flame), leaving out the entity numbered ignore (the flame's owner) and passing
-through the entities that are drawn with alpha surfaces (up to 8 of them).
+(player clip and monsters do not stop a flame, the world's see-through brushes do), leaving out the entity numbered
+ignore (the flame's owner) and passing through the entities that are drawn with alpha surfaces (up to
+FLAME_TRACE_SKIP_MAX of them).
 ================
 */
+#define FLAME_TRACE_SKIP_MAX	8
+
 trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int ignore)
 {
 	const int		mask = MASK_SOLID | MASK_WATER;
-	entity_state_t	*skipped[8];
-	int				skipped_solid[8];
+	entity_state_t	*skipped[FLAME_TRACE_SKIP_MAX];
+	int				skipped_solid[FLAME_TRACE_SKIP_MAX];
 	entity_state_t	*ent;
 	trace_t			world, t;
 	int				i, num;
@@ -203,7 +206,7 @@ trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int 
 		ent = (entity_state_t *)t.ent;
 		if (ent->renderfx2 & RF2_SURF_ALPHA)
 			t.contents |= CONTENTS_ALPHA;
-		if (!(t.contents & CONTENTS_ALPHA) || num == 8)
+		if (!(t.contents & CONTENTS_ALPHA) || num == FLAME_TRACE_SKIP_MAX)
 			break;
 
 		// leave this entity out and trace again

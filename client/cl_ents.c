@@ -1117,6 +1117,49 @@ static int CL_FlameGunHeight (int solid)
 	return 25;
 }
 
+/* A flame junction that hit a wall slides along it (bounce is the overbounce, less on a ceiling). The first hit slows it to
+   half speed and caps its end size; in a liquid it ends half as big and nearly stops. */
+static void CL_FlameJuncHitWall (flamejunc_t *junc, trace_t *trace, float bounce)
+{
+	float	backoff, change;
+	int		i;
+
+	if (trace->plane.normal[2] < -0.25)
+		bounce = 1.0 - (trace->plane.normal[2] + 0.25);
+	backoff = DotProduct (junc->vel, trace->plane.normal) * bounce;
+	for (i=0 ; i<3 ; i++)
+	{
+		change = trace->plane.normal[i] * backoff;
+		junc->vel[i] = junc->vel[i] - change;
+		if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
+			junc->vel[i] = 0;
+	}
+	VectorCopy (trace->endpos, junc->org);
+	VectorMA (junc->org, 4, trace->plane.normal, junc->org);
+	VectorNormalize2 (junc->vel, junc->unitvel);
+
+	if (!junc->hit_wall)
+	{
+		if (junc->width < junc->end_width)
+			junc->end_width = junc->end_width * 0.75;
+		else
+			junc->end_width = junc->width;
+		if (junc->height < junc->end_height)
+			junc->end_height = junc->end_height * 0.75;
+		else
+			junc->end_height = junc->height;
+		if (trace->contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER))
+		{
+			junc->end_width = junc->end_width * 0.5;
+			junc->end_height = junc->end_height * 0.5;
+			VectorScale (junc->vel, 0.05, junc->vel);
+		}
+		else
+			VectorScale (junc->vel, 0.5, junc->vel);
+	}
+	junc->hit_wall = 1;
+}
+
 void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 {
 	flamejunc_t	**head;
@@ -1126,9 +1169,9 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	vec3_t		org, angles, start, end, dir, vec, tmp;
 	int			*last_time, *prev_last_time;
 	byte		*broken_flag;
-	float		scale, fscale, h, dt, f, dot, dist, size, t, a, half, backoff, change;
+	float		scale, fscale, h, dt, f, dot, dist, size, t, a, half;
 	double		gw;
-	float		bounce, frac, gun_height;
+	float		frac, gun_height;
 	double		range;
 	int			i, first_person;
 
@@ -1201,7 +1244,8 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 	VectorMA (start, 7, right, start);
 	tr = CL_FlameTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, s1->number);
 
-	// the flame always reaches its full length in the player's own view; otherwise it ends a little short of a wall
+	// the reach (range below: the ring of fire, and a muzzle at a liquid's surface) is full in the player's own view, a
+	// little shorter in the other views
 	if (first_person)
 		tr.fraction = 1;
 	else if (tr.fraction > 0.025f)
@@ -1362,44 +1406,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, s1->number);
 
 				if (trace.fraction < 1)
-				{
-					// slide along the plane, bouncing a little off it
-					bounce = 1.2f;
-					if (trace.plane.normal[2] < -0.25)
-						bounce = 1.0 - (trace.plane.normal[2] + 0.25);
-					backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;
-					for (i=0 ; i<3 ; i++)
-					{
-						change = trace.plane.normal[i] * backoff;
-						junc->vel[i] = junc->vel[i] - change;
-						if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
-							junc->vel[i] = 0;
-					}
-					VectorCopy (trace.endpos, junc->org);
-					VectorMA (junc->org, 4, trace.plane.normal, junc->org);
-					VectorNormalize2 (junc->vel, junc->unitvel);
-					if (!junc->hit_wall)
-					{
-						if (junc->width < junc->end_width)
-							junc->end_width = junc->end_width * 0.75;
-						else
-							junc->end_width = junc->width;
-						if (junc->height < junc->end_height)
-							junc->end_height = junc->end_height * 0.75;
-						else
-							junc->end_height = junc->height;
-						if (trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER))
-						{
-							// a liquid puts the flame out: it ends half as big and nearly stops
-							junc->end_width = junc->end_width * 0.5;
-							junc->end_height = junc->end_height * 0.5;
-							VectorScale (junc->vel, 0.05, junc->vel);
-						}
-						else
-							VectorScale (junc->vel, 0.5, junc->vel);
-					}
-					junc->hit_wall = 1;
-				}
+					CL_FlameJuncHitWall (junc, &trace, 1.2f);
 			}
 			// leave a burn mark where the first person flame hits the wall (only while the player's flame is on, or when
 			// the clock has gone back)
@@ -1525,9 +1532,6 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	vec3_t		forward, right, vup;
 	vec3_t		start, start2, end, oldorg, dir, vec, trailpos, pos;
 	float		scale, dt, f, dot, fx, len, dist, size, t, a, w, h, half;
-	float		bounce;
-	float		backoff, change;
-	int			i;
 
 	head = &flame_heads[s1->number];
 	CL_FlameStampCall (s1);
@@ -1661,42 +1665,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 						}
 					}
 
-					// slide along the plane
-					bounce = 1;
-					if (trace.plane.normal[2] < -0.25)
-						bounce = 1.0 - (trace.plane.normal[2] + 0.25);
-					backoff = DotProduct (junc->vel, trace.plane.normal) * bounce;	//slide
-					for (i=0 ; i<3 ; i++)
-					{
-						change = trace.plane.normal[i]*backoff;
-						junc->vel[i] = junc->vel[i] - change;
-						if (junc->vel[i] > -0.1 && junc->vel[i] < 0.1)
-							junc->vel[i] = 0;
-					}
-					VectorCopy (trace.endpos, junc->org);
-					VectorMA (junc->org, 4, trace.plane.normal, junc->org);
-					VectorNormalize2 (junc->vel, junc->unitvel);
-					if (!junc->hit_wall)
-					{
-						if (junc->width < junc->end_width)
-							junc->end_width = junc->end_width * 0.75;
-						else
-							junc->end_width = junc->width;
-						if (junc->height < junc->end_height)
-							junc->end_height = junc->end_height * 0.75;
-						else
-							junc->end_height = junc->height;
-						if (trace.contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER))
-						{
-							// a liquid puts the flame out: it ends half as big and nearly stops
-							junc->end_width = junc->end_width * 0.5;
-							junc->end_height = junc->end_height * 0.5;
-							VectorScale (junc->vel, 0.05, junc->vel);
-						}
-						else
-							VectorScale (junc->vel, 0.5, junc->vel);
-					}
-					junc->hit_wall = 1;
+					CL_FlameJuncHitWall (junc, &trace, 1);
 				}
 			}
 aged:
