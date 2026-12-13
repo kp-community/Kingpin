@@ -158,6 +158,42 @@ void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale)
 
 /*
 =============
+R_LightReaches
+
+Whether a light at origin (in the space of the surface) can light the surface: it is on the side the surface
+faces (a translucent surface takes light from both sides), and the point of the surface nearest to it is
+within the light's radius of the lightmap's rectangle, measured on the texture axes in world units
+=============
+*/
+static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, const msurface_t *surf)
+{
+	const mtexinfo_t	*texinfo = surf->texinfo;
+	float				planeDist, reach, along, scale[2];
+	int					axis;
+	vec3_t				impact;
+
+	planeDist = DotProduct (origin, surf->plane->normal) - surf->plane->dist;
+	if (planeDist != 0 && !(texinfo->flags & (SURF_TRANS33|SURF_TRANS66)) && (planeDist < 0) != ((surf->flags & SURF_PLANEBACK) != 0))
+		return false;
+
+	reach = dlight->intensity - fabs (planeDist);
+	if (reach <= 0)
+		return false;
+
+	for (axis = 0; axis < 3; axis++)
+		impact[axis] = origin[axis] - planeDist * surf->plane->normal[axis];
+	R_TexAxisScale (texinfo, scale);
+	for (axis = 0; axis < 2; axis++)
+	{
+		along = DotProduct (impact, texinfo->vecs[axis]) + texinfo->vecs[axis][3] - surf->texturemins[axis];
+		if (along * scale[axis] <= -reach || (along - surf->extents[axis]) * scale[axis] >= reach)
+			return false;
+	}
+	return true;
+}
+
+/*
+=============
 R_MarkLights
 
 Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes
@@ -187,10 +223,13 @@ void R_MarkLights (dlight_t *dlight, const vec3_t origin, int lightBit, mnode_t 
 		return;
 	}
 
-	// the light spans this node's plane: flag the surfaces on it
+	// the light spans this node's plane: flag the surfaces on it that it reaches
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
 	{
+		if (!R_LightReaches (dlight, origin, surf))
+			continue;
+
 		if (surf->dlightframe != r_dlightframecount)
 		{
 			surf->dlightbits = 0;
