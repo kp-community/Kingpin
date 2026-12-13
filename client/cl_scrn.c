@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 void SCR_HudBegin (void);
 void SCR_HudEnd (void);
 float SCR_Active2DScale (void);
+qboolean SCR_HudClassic (void);
 
 static int	leader_anim_oldframe;
 static int	leader_anim_frame;
@@ -1006,7 +1007,7 @@ static void SCR_RenderHudModel (refdef_t *refdef)
 		re.Set2DScale (s);
 }
 
-/* draws a rotating model, half translucent, into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
+/* draws a rotating model, half translucent (solid in the classic HUD), into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 {
 	refdef_t	refdef;
@@ -1026,15 +1027,20 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	AngleVectors (cl.viewangles, forward, NULL, NULL);
 
 	ent.model = re.RegisterModel (name);
-	ent.flags = 0x10010 | RF_TRANSLUCENT;
-	ent.alpha = 0.5f;
+	ent.flags = 0x10010;
 	ent.origin[0] = 61;
 	ent.origin[1] = 10;
 	ent.origin[2] = 5;
 	ent.oldorigin[0] = 61;
 	ent.oldorigin[1] = 10;
 	ent.oldorigin[2] = 5;
-	ent.renderfx2 |= 0xa41f & ~RF2_DIR_LIGHTS;
+	ent.renderfx2 |= 0xa41f;
+	if (!SCR_HudClassic ())
+	{
+		ent.flags |= RF_TRANSLUCENT;
+		ent.alpha = 0.5f;
+		ent.renderfx2 &= ~RF2_DIR_LIGHTS;
+	}
 	ent.angles[1] = (cls.realtime*0.001) * 22.5;
 	ent.model_lighting.num_dir_lights = 2;
 	ent.model_lighting.light_colors[0][0] = 1;
@@ -1088,10 +1094,19 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	memset (&refdef, 0, sizeof(refdef));
 	refdef.x = x;
 	refdef.y = y;
-	refdef.width = (int)(viddef.width * 0.5f + 40 + viddef.height * 0.16f);
-	refdef.height = viddef.height;
 	refdef.fov_x = 40;
-	refdef.fov_y = 45;
+	if (SCR_HudClassic ())
+	{
+		refdef.width = (viddef.width * 2) / 3;
+		refdef.fov_y = CalcFov (refdef.fov_x, (float)refdef.width, (float)viddef.height);
+		refdef.height = viddef.height + 4;
+	}
+	else
+	{
+		refdef.width = (int)(viddef.width * 0.5f + 40 + viddef.height * 0.16f);
+		refdef.fov_y = 45;
+		refdef.height = viddef.height;
+	}
 	n = 0;
 	refdef.time = cls.realtime*0.001;
 
