@@ -3601,9 +3601,9 @@ void CL_Init (void)
 ===============
 CL_Shutdown
 
-Com_Quit and Com_Error call this before the log file is closed.  Sys_Error
-calls it too, for the fatal errors that do not come through Com_Error, so on
-a fatal error it is called a second time: that call does nothing.
+Com_Quit and Com_Error call this before the log file is closed, and Sys_Error
+for the fatal errors that do not come through Com_Error.  When Com_Error's
+Sys_Error calls it again, it returns at once.
 ===============
 */
 void CL_Shutdown(void)
