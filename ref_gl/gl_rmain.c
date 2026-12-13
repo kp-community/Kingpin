@@ -2437,6 +2437,7 @@ void Sys_Error (char *error, ...)
 	va_end (argptr);
 
 	ri.Sys_Error (ERR_FATAL, "%s", text);
+	abort ();
 }
 
 void Com_Printf (char *fmt, ...)
