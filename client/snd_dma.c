@@ -682,14 +682,6 @@ void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *
 	*left_vol = (int) (master_vol * scale);
 	if (*left_vol < 0)
 		*left_vol = 0;
-
-	// community patch v1.21p8, "distortion and panning of non-attenuated sounds": the patch jumps
-	// over this fold (for an unattenuated sound both scales are 1, so it doubles one side)
-	// Kingpin: sounds just off centre are folded into the near ear (dot is the cosine to the right vector)
-	if (dot > -0.3 && dot < 0.0)
-		*left_vol += *right_vol;
-	else if (dot < 0.3 && dot > 0.0)
-		*right_vol += *left_vol;
 }
 
 /*
@@ -953,8 +945,8 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (!ps)
 		return;
 
-	// Kingpin: pitch scale (a negative timeofs on a 16 bit sound asks for -timeofs)
-	if (sc->width == 2 && timeofs < 0)
+	// Kingpin: pitch scale (a negative timeofs asks for -timeofs)
+	if (timeofs < 0)
 		ps->kp_scale = -timeofs;
 	else
 		ps->kp_scale = 1.0f;
