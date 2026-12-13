@@ -33,7 +33,7 @@ int			base_textureid;		// gltextures[i] = base_textureid+i
 
 static byte			 intensitytable[256];
 static unsigned char gammatable[256];
-static unsigned char skytable[256];		// gammatable with the exponent raised by GAMMA_SKY_EXTRA: the sky faces' gamma
+static unsigned char skytable[256];		// gammatable with the exponent raised by GAMMA_SKY_EXTRA: the gamma of the it_sky images
 
 cvar_t		*intensity;
 
@@ -62,7 +62,8 @@ static int gl_upload_cap = 256;
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
-// gl_upload_sky      the image is a sky face: its default gamma is skytable
+// gl_upload_sky      an it_sky image (the sky faces, and the effect pictures loaded as it_sky): its default gamma is
+//                    skytable, applied at its own size too
 // gl_upload_unscaled the image is one of the unscaled_pics: its default is no gamma and no intensity
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot, gl_upload_sky, gl_upload_unscaled;
 
@@ -1161,7 +1162,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		samples = gl_alpha_format;
 	}
 
-	if (scaled_width == width && scaled_height == height && !mipmap)
+	if (scaled_width == width && scaled_height == height && !mipmap && !gl_upload_sky)
 	{
 		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
 		goto done;
@@ -2526,7 +2527,7 @@ int Draw_GetPalette (void)
 }
 
 
-#define	GAMMA_SKY_EXTRA	0.4f	// community patch: the sky faces take the vid_gamma curve with this added to its exponent
+#define	GAMMA_SKY_EXTRA	0.4f	// community patch: the it_sky images take the vid_gamma curve with this added to its exponent
 
 // the table of the display gamma curve with the given exponent
 static void GL_BuildGammaTable (unsigned char *table, float exponent)
