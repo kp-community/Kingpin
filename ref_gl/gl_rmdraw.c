@@ -2061,19 +2061,22 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		}
 		if (draw_shadow)
 		{
+			GLboolean	depth_write = GL_TRUE;
+
 			if (!ml_directional)
 			{
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
 			}
-			// blended, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by the first
+			// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by the first
 			// shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
 			// stencil buffer the test always passes.
 			qglDisable (GL_TEXTURE_2D);
 			qglDisable (GL_ALPHA_TEST);
-			qglColor4f (0, 0, 0, 1);
 			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 			qglEnable (GL_BLEND);
+			qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+			qglDepthMask (GL_FALSE);
 			qglEnable (GL_STENCIL_TEST);
 			qglStencilFunc (GL_EQUAL, 0, ~0u);
 			qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
@@ -2081,6 +2084,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				PROF_FEATURE (PROFF_SHADOW);
 			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha);
 			qglDisable (GL_STENCIL_TEST);
+			qglDepthMask (depth_write);
 			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
 			if (!ml_directional)

@@ -507,23 +507,20 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 
 				for ( s = samples; s >= 2 && !result; s /= 2 )
 				{
-					int attribs[] =
-					{
-						WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
-						WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
-						WGL_COLOR_BITS_ARB, 24, WGL_DEPTH_BITS_ARB, 24,
-						WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, s,
-						WGL_STENCIL_BITS_ARB, 8, 0, 0
-					};
-					const int stencil_at = (int)( sizeof( attribs ) / sizeof( attribs[0] ) ) - 4;
-					int fmt = 0, tries;
-					UINT n = 0;
+					int stencil;
 
-					// with 8 stencil bits (the model shadows), else without
-					for ( tries = 0; tries < 2 && !result; tries++ )
+					for ( stencil = 8; stencil >= 0 && !result; stencil -= 8 )
 					{
-						if ( tries )
-							attribs[stencil_at] = 0;
+						const int attribs[] =
+						{
+							WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
+							WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
+							WGL_COLOR_BITS_ARB, 24, WGL_DEPTH_BITS_ARB, 24, WGL_STENCIL_BITS_ARB, stencil,
+							WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, s, 0, 0
+						};
+						int fmt = 0;
+						UINT n = 0;
+
 						if ( pChoose( hdc, attribs, NULL, 1, &fmt, &n ) && n > 0 && fmt > 0 )
 						{
 							result = fmt;

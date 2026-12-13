@@ -29,8 +29,9 @@ See the GNU General Public License for more details.
 #define PGL_RENDERBUFFER			0x8D41
 #define PGL_COLOR_ATTACHMENT0		0x8CE0
 #define PGL_DEPTH_ATTACHMENT		0x8D00
+#define PGL_DEPTH_STENCIL_ATTACHMENT	0x821A
 #define PGL_FRAMEBUFFER_COMPLETE	0x8CD5
-#define PGL_DEPTH_COMPONENT24		0x81A6
+#define PGL_DEPTH24_STENCIL8		0x88F0
 #define PGL_RGBA8					0x8058
 #define PGL_RGBA16F					0x881A
 #define PGL_HALF_FLOAT				0x140B
@@ -387,7 +388,7 @@ static int POST_Scene (void)
 	if (samples)
 	{
 		pglGenRenderbuffers (1, &post.rb_color);
-		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, PGL_DEPTH_COMPONENT24, vid.width, vid.height);
+		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
 		pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_color);
 		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? PGL_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
 		pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, PGL_RENDERBUFFER, post.rb_color);
@@ -413,10 +414,10 @@ static int POST_Scene (void)
 	}
 	else
 	{
-		pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH_COMPONENT24, vid.width, vid.height);
+		pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
 		pglFramebufferTexture2D (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.tex, 0);
 	}
-	pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.rb_depth);
+	pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_STENCIL_ATTACHMENT, PGL_RENDERBUFFER, post.rb_depth);
 	pglBindRenderbuffer (PGL_RENDERBUFFER, 0);
 	if ((err = qglGetError ()) != GL_NO_ERROR)
 		return POST_Fail ("the offscreen frame could not be made (out of memory?)", err);
@@ -695,7 +696,7 @@ static void POST_Emissive (GLuint src)
 		{
 			pglGenRenderbuffers (1, &post.rdepth);
 			pglBindRenderbuffer (PGL_RENDERBUFFER, post.rdepth);
-			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH_COMPONENT24, post.w, post.h);
+			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.w, post.h);
 			pglBindFramebuffer (PGL_FRAMEBUFFER, post.rfbo);
 			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.rdepth);
 		}
@@ -703,7 +704,7 @@ static void POST_Emissive (GLuint src)
 		{
 			pglGenRenderbuffers (1, &post.bdepth);
 			pglBindRenderbuffer (PGL_RENDERBUFFER, post.bdepth);
-			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH_COMPONENT24, post.bw[1], post.bh[1]);
+			pglRenderbufferStorage (PGL_RENDERBUFFER, PGL_DEPTH24_STENCIL8, post.bw[1], post.bh[1]);
 			pglBindFramebuffer (PGL_FRAMEBUFFER, post.bfbo[1]);
 			pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_DEPTH_ATTACHMENT, PGL_RENDERBUFFER, post.bdepth);
 		}
@@ -849,7 +850,7 @@ void POST_Begin (void)
 		qglGetBooleanv (GL_DEPTH_WRITEMASK, &dm);
 		if (!dm)
 			qglDepthMask (GL_TRUE);
-		qglClear (gl_clear->value ? (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT) : GL_DEPTH_BUFFER_BIT);
+		qglClear (gl_clear->value ? (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT));
 		if (!dm)
 			qglDepthMask (GL_FALSE);
 	}
