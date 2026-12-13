@@ -78,17 +78,20 @@ static cvar_t *FindCvar (const char *name)
 	return NULL;
 }
 
-static void SetCvar (cvar_t *c, const char *s, qboolean modified)
+static void StoreCvar (cvar_t *c, const char *s, qboolean modified)
 {
-	const char	*o = Imp_Override (c->name);
-
-	if (o)
-		s = o;
 	if (c->string && !strcmp (c->string, s) && !modified)
 		return;
 	c->string = strdup (s);		// old strings are kept: the renderer may hold one
 	c->value = (float)atof (s);
 	c->modified = modified;
+}
+
+static void SetCvar (cvar_t *c, const char *s, qboolean modified)
+{
+	const char	*o = Imp_Override (c->name);
+
+	StoreCvar (c, o ? o : s, modified);
 }
 
 static cvar_t *NewCvar (const char *name, int flags)
@@ -182,15 +185,9 @@ void Imp_CvarEvent (const char *line)
 	if (!c)
 		return;
 	if (opt.gl_driver && !_stricmp (c->name, "gl_driver"))
-	{
-		// --gl-driver is only the library the renderer has loaded: the cvar holds what the recording says,
-		// so a scene can show the renderer the stock driver's name
-		c->string = strdup (t.tok[2]);
-		c->value = (float)atof (c->string);
-		c->modified = Rec_Modified (line);
-		return;
-	}
-	SetCvar (c, t.tok[2], Rec_Modified (line));
+		StoreCvar (c, t.tok[2], Rec_Modified (line));		// as recorded: --gl-driver names only the library loaded
+	else
+		SetCvar (c, t.tok[2], Rec_Modified (line));
 }
 
 // ---- files ----

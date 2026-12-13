@@ -290,13 +290,16 @@ static void GL_SetFilter (int min, int mag)
 	GL_SetAnisotropy ();
 }
 
-// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only has no mipmap filter
+// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only gets no mipmap filter
+// (a fixed one is of the NEAREST family, so GL_NEAREST; gl_texturemode's is its magnification filter without mipmaps)
 static void GL_SetImageFilter (const image_t *image)
 {
 	int		min = image->filter_min ? image->filter_min : gl_filter_min;
 	int		mag = image->filter_mag ? image->filter_mag : gl_filter_max;
 
-	GL_SetFilter (image->single_level ? mag : min, mag);
+	if (image->single_level)
+		min = image->filter_min ? GL_NEAREST : gl_filter_max;
+	GL_SetFilter (min, mag);
 }
 
 void GL_UpdateAnisotropy (void)
