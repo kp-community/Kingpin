@@ -2487,17 +2487,24 @@ GL_InitImages
 void	GL_InitImages (void)
 {
 	int		i, j;
-	float	g = vid_gamma->value;
+	float	g;
 
 	registration_sequence = 1;
 
 	GL_ClarityLatch ();
 
-	// init intensity conversions
+	// init intensity conversions: 1 to 2
 	intensity = ri.Cvar_Get ("intensity", "2", 0);
 
 	if ( intensity->value <= 1 )
 		ri.Cvar_Set( "intensity", "1" );
+	else if ( intensity->value > 2 )
+		ri.Cvar_Set( "intensity", "2" );
+
+	// the gamma curve starts at 0.5
+	if ( vid_gamma->value < 0.5 )
+		ri.Cvar_Set( "vid_gamma", "0.5" );
+	g = vid_gamma->value;
 
 	gl_state.inverse_intensity = 1 / intensity->value;
 
