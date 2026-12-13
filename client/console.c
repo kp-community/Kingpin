@@ -51,6 +51,7 @@ cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, k
 extern	char	key_lines[32][MAXCMDLINE];
 extern	int		edit_line;
 extern	int		key_linepos;
+extern	int		key_edittime;
 		
 
 void DrawString (int x, int y, char *s)
@@ -576,15 +577,42 @@ DRAWING
 
 /*
 ================
+Con_ScrollToTop
+
+Scrolls back to the oldest line that has text, with that line at the top of the console
+================
+*/
+void Con_ScrollToTop (void)
+{
+	int		row, rows;
+
+	row = con.current - con.totallines + 1;
+	if (row < 0)
+		row = 0;
+	while (row < con.current && con.text[(row % con.totallines)*con.linewidth] == ' ')
+		row++;
+
+	rows = ((con.vislines-22)>>3) - 1;		// the backscroll arrows take a row
+	con.display = row + (rows > 1 ? rows - 1 : 0);
+	if (con.display > con.current)
+		con.display = con.current;
+}
+
+
+/*
+================
 Con_DrawInput
 
-The input line scrolls horizontally if typing goes beyond the right edge
+The input line scrolls horizontally to keep the cursor in view.  The cursor is a block over the character it is on,
+solid for a moment after an edit and then blinking.
 ================
 */
 void Con_DrawInput (void)
 {
-	int		i;
+	static int	scroll;		// the first character of the line that is drawn
+	int		i, c, len;
 	char	*text;
+	qboolean	solid;
 
 	if (cls.key_dest == key_menu)
 		return;
@@ -592,24 +620,31 @@ void Con_DrawInput (void)
 		return;		// don't draw anything (always draw if not active)
 
 	text = key_lines[edit_line];
-	
-// add the cursor frame
-	text[key_linepos] = 10+((int)(cls.realtime>>8)&1);
-	
-// fill out remainder with spaces
-	for (i=key_linepos+1 ; i< con.linewidth ; i++)
-		text[i] = ' ';
-		
-//	prestep if horizontally scrolling
-	if (key_linepos >= con.linewidth)
-		text += 1 + key_linepos - con.linewidth;
-		
-// draw it
-	for (i=0 ; i<con.linewidth ; i++)
-		re.DrawChar ( (i+1)<<3, con.vislines - 22, text[i]);
+	len = strlen (text);
 
-// remove cursor
-	key_lines[edit_line][key_linepos] = 0;
+// move the view only as far as the cursor needs
+	if (len < con.linewidth)
+		scroll = 0;
+	else if (key_linepos - con.linewidth >= scroll)
+		scroll = key_linepos - con.linewidth + 1;
+	else if (scroll > key_linepos)
+		scroll = (key_linepos == 1) ? 0 : key_linepos;
+
+	solid = (key_edittime && cls.realtime - key_edittime < 50) || ((cls.realtime>>8)&1);
+
+// draw it, with the cursor frame
+	for (i=0 ; i<con.linewidth ; i++)
+	{
+		c = (scroll+i < len) ? text[scroll+i] : ' ';
+		if (scroll+i == key_linepos)
+		{
+			if (solid)
+				c = 11;
+			else if (key_linepos >= len)
+				c = 10;
+		}
+		re.DrawChar ( (i+1)<<3, con.vislines - 22, c);
+	}
 }
 
 

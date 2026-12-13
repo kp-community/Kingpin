@@ -67,6 +67,7 @@ void Con_CenteredPrint (char *text);
 void Con_Clear_f (void);
 void Con_DrawNotify (void);
 void Con_ClearNotify (void);
+void Con_ScrollToTop (void);
 void Con_ToggleConsole_f (void);
 void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
 void Con_SetStatus (const char *text);		// a transient status line (loading progress); NULL or "" clears it
