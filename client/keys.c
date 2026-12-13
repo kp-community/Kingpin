@@ -854,8 +854,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (down)
 	{
 		key_repeats[key]++;
-		// in the game every autorepeat is ignored; menus, the console and
-		// the chat prompt take them all (held keys repeat in text fields)
+		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
 		if (cls.key_dest == key_game && cls.state == ca_active
 			&& key_repeats[key] > 1)
 			return;
@@ -897,8 +896,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 		}
 	}
 
-	// the arrow keys reach the game as commands only when cl_sendarrows is set
-	// or a server is running in this process (the original game always sent them)
+	// the arrow keys reach the game as commands when cl_sendarrows is set or a server runs in this process
 	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
 		if (key == K_LEFTARROW)
