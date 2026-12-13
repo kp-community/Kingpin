@@ -108,7 +108,6 @@ void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, de
 
 /* prototypes for functions defined after their first use */
 static void PlayerSetupFunc( void *unused );
-void GotoHeatFunc( void *unused );
 void WestsideFunc( void *unused );
 void JoinNetworkServerFunc( void *unused );
 void StartNetworkServerFunc( void *unused );
@@ -169,11 +168,22 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	cls.key_dest = key_menu;
 }
 
-/* Quake II 3.19 code, kept as it is. */
+/*
+M_ForceMenuOff
+
+As in MonkeyHarris's community patch, the menu on screen gets its escape key first (so it can apply or write what it holds,
+as the player setup and options menus do), and the leave sound plays when the enter sound has not been played yet.
+*/
 void M_ForceMenuOff (void)
 {
+	const char *(*keyfunc) (int key) = m_keyfunc;
 
 	m_mainmenu_active = 0;
+	m_keyfunc = 0;
+	if (keyfunc)
+		keyfunc (K_ESCAPE);
+	if (m_entersound)
+		S_StartLocalSound( menu_exit_sound );
 	m_drawfunc = 0;
 	m_keyfunc = 0;
 	cls.key_dest = key_game;
@@ -520,17 +530,12 @@ static menuaction_s		s_join_network_server_action;
 static menuaction_s		s_start_network_server_action;
 static menuaction_s		s_player_setup_action;
 
-static menuaction_s		s_net_heat_action_btn;
 static menuaction_s		s_get_skins_action;
 
-/* Multiplayer_MenuInit: Kingpin adds "play on heat.net" (only when the system language's sub-language is the default
-   one, SUBLANGID == 1) and an "get new skins" action (WestsideFunc) that is set up but never added to the menu. */
+/* Multiplayer_MenuInit: Kingpin also sets up a "get new skins" action (WestsideFunc) that is never added to the menu.
+   The original game's "play on heat.net" entry is gone (the service is), as in MonkeyHarris's community patch. */
 void Multiplayer_MenuInit( void )
 {
-	int		sublang;
-	int		y;
-
-	sublang = (unsigned short)Sys_DefaultLanguageId() >> 10;
 	s_multiplayer_menu.x = M_VW() * 0.50 - 64;
 	s_multiplayer_menu.nitems = 0;
 	s_multiplayer_menu.xoffset = 0;
@@ -557,31 +562,16 @@ void Multiplayer_MenuInit( void )
 	s_player_setup_action.generic.name	= " player setup";
 	s_player_setup_action.generic.callback = PlayerSetupFunc;
 
-	y = 30;
-	if ( sublang == 1 )
-	{
-		y = 40;
-		s_net_heat_action_btn.generic.type	= MTYPE_ACTION;
-		s_net_heat_action_btn.generic.flags  = QMF_LEFT_JUSTIFY;
-		s_net_heat_action_btn.generic.x		= 0;
-		s_net_heat_action_btn.generic.y		= y;
-		s_net_heat_action_btn.generic.name	= " play on heat.net";
-		s_net_heat_action_btn.generic.callback = GotoHeatFunc;
-	}
-
-	y += 15;
 	s_get_skins_action.generic.type	= MTYPE_ACTION;
 	s_get_skins_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_get_skins_action.generic.x		= 0;
-	s_get_skins_action.generic.y		= y;
+	s_get_skins_action.generic.y		= 45;
 	s_get_skins_action.generic.name	= " get new skins";
 	s_get_skins_action.generic.callback = WestsideFunc;
 
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_join_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_start_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_player_setup_action );
-	if ( sublang == 1 )
-		Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_net_heat_action_btn );
 
 	Menu_SetStatusBar( &s_multiplayer_menu, NULL );
 
@@ -592,12 +582,6 @@ void Multiplayer_MenuInit( void )
 static void PlayerSetupFunc( void *unused )
 {
 	M_Menu_PlayerConfig_f();
-}
-
-void GotoHeatFunc( void *unused )
-{
-	Sys_LaunchHeat();
-	CL_Quit_f();
 }
 
 void WestsideFunc( void *unused )
@@ -830,6 +814,8 @@ static const char *Keys_MenuKey( int key )
 		{
 			char cmd[1024];
 
+			// the new key replaces the command's old keys (as in MonkeyHarris's community patch)
+			M_UnbindCommand( bindnames[item->generic.localdata[0]][0] );
 			Com_sprintf (cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), bindnames[item->generic.localdata[0]][0]);
 			Cbuf_InsertText (cmd);
 		}
@@ -870,16 +856,8 @@ static void M_UnbindCommand (char *command)
 	}
 }
 
-static void KeyBindingFunc( void *self )
+static void KeyBindingFunc( void *unused )
 {
-	menuaction_s *a = ( menuaction_s * ) self;
-	int keys[2];
-
-	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys );
-
-	if (keys[1] != -1)
-		M_UnbindCommand( bindnames[a->generic.localdata[0]][0]);
-
 	bind_grab = true;
 
 	Menu_SetStatusBar( &s_keys_menu, "press a key or button for this action" );
@@ -935,6 +913,10 @@ static menulist_s		s_alt_tab_list;					// win_allowalttab
 static menulist_s		s_options_f12quit_box;			// win_f12quit
 
 static int				s_options_y;
+
+static int			s_crosshair_count;						// SCR_CrosshairCount() when the menu was built
+static char			crosshair_numbers[MAX_CROSSHAIRS + 1][4];
+static const char	*crosshair_names[MAX_CROSSHAIRS + 2];	// "none", the numbers, 0
 
 static const float	s_chsize_values[] = { 1, 1.5f, 2, 2.5f, 3, 4 };
 static const float	s_conscale_values[] = { 0, 1, 1.25f, 1.5f, 1.75f, 2 };
@@ -1203,8 +1185,8 @@ static void ControlsSetMenuItemValues( void )
 	Cvar_SetValue( "in_joystick", ClampCvar( 0, 1, in_joystick->value ) );
 	s_options_joystick_box.curvalue		= in_joystick->value;
 
-	Cvar_SetValue( "crosshair", ClampCvar( 0, 3, crosshair->value ) );
-	s_options_crosshair_box.curvalue		= crosshair->value;
+	i = (int)crosshair->value;		// a number with no picture shows as "none" (the cvar is not changed)
+	s_options_crosshair_box.curvalue		= ( i < 0 || i > s_crosshair_count ) ? 0 : i;
 	s_options_chsize_box.curvalue = M_NearestIndex( s_chsize_values, sizeof( s_chsize_values ) / sizeof( s_chsize_values[0] ),
 		Cvar_Get( "crosshairsize", "1", CVAR_ARCHIVE )->value );
 	i = (int)Cvar_Get( "crosshaircolor", "0", CVAR_ARCHIVE )->value;
@@ -1259,10 +1241,10 @@ static void ControlsSetMenuItemValues( void )
 void Options_MenuInit( void )
 {
 	extern cvar_t *cl_parental_lock;
+	int i;
 
 	static const char *cd_music_items[] = { "disabled", "enabled", 0 };
 	static const char *yesno_names[] = { "no", "yes", 0 };
-	static const char *crosshair_names[] = { "none", "cross", "dot", "angle", 0 };
 	static const char *chsize_names[] = { "1x", "1.5x", "2x", "2.5x", "3x", "4x", 0 };
 	static const char *chcolor_names[] = { "original", "white", "green", "blue", "yellow", "magenta", "cyan", 0 };
 	static const char *chnames_names[] = { "above", "below", "bottom", 0 };
@@ -1274,6 +1256,16 @@ void Options_MenuInit( void )
 	static const char *shotname_names[] = { "default", "map name", 0 };
 
 	Cvar_Get( "win_allowalttab", "1", CVAR_ARCHIVE );
+
+	// the crosshairs: none, then 1, 2, ... for the pictures there are (as in MonkeyHarris's community patch)
+	s_crosshair_count = SCR_CrosshairCount();
+	crosshair_names[0] = "none";
+	for ( i = 1; i <= s_crosshair_count; i++ )
+	{
+		Com_sprintf( crosshair_numbers[i], sizeof( crosshair_numbers[i] ), "%i", i );
+		crosshair_names[i] = crosshair_numbers[i];
+	}
+	crosshair_names[i] = 0;
 
 	s_options_menu.x = M_VW() / 2;
 	s_options_menu.y = M_VH() / 2 - 58;
@@ -3369,7 +3361,6 @@ void AddressBook_MenuInit( void )
 		s_addressbook_fields[i].generic.x		= 0;
 		s_addressbook_fields[i].generic.y		= i * 18 + 0;
 		s_addressbook_fields[i].generic.localdata[0] = i;
-		s_addressbook_fields[i].cursor			= 0;
 		s_addressbook_fields[i].length			= 60;
 		s_addressbook_fields[i].visible_length	= 30;
 
@@ -3980,7 +3971,6 @@ qboolean PlayerConfig_MenuInit( void )
 	s_player_name_field.length	= 20;
 	s_player_name_field.visible_length = 20;
 	strcpy( s_player_name_field.buffer, name->string );
-	s_player_name_field.cursor = strlen( name->string );
 
 	s_player_model_title.generic.type = MTYPE_SEPARATOR;
 	s_player_model_title.generic.name = "model";

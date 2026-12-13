@@ -931,6 +931,44 @@ void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float s
 
 /*
 ===============
+SCR_CrosshairPicName
+
+The crosshair picture: pics/ch<n>.pcx, or pics/ch<n>.tga with a Targa file
+===============
+*/
+static void SCR_CrosshairPicName (char *name, int size, int n, qboolean tga)
+{
+	Com_sprintf (name, size, "/pics/ch%i.%s", n, tga ? "tga" : "pcx");
+}
+
+/*
+===============
+SCR_CrosshairCount
+
+How many crosshairs there are (as in MonkeyHarris's community patch): the pictures pics/ch1, ch2, ... (.pcx or .tga),
+counted up to the first one missing, at most MAX_CROSSHAIRS. The crosshair cvar picks one of them (0 = none).
+===============
+*/
+int SCR_CrosshairCount (void)
+{
+	char	name[MAX_QPATH];
+	int		n;
+
+	for (n = 0 ; n < MAX_CROSSHAIRS ; n++)
+	{
+		SCR_CrosshairPicName (name, sizeof(name), n + 1, false);
+		if (FS_LoadFile (name + 1, NULL) <= 0)
+		{
+			SCR_CrosshairPicName (name, sizeof(name), n + 1, true);
+			if (FS_LoadFile (name + 1, NULL) <= 0)
+				break;
+		}
+	}
+	return n;
+}
+
+/*
+===============
 SCR_TouchPics
 
 Allows rendering code to cache all needed sbar graphics
@@ -946,13 +984,16 @@ void SCR_TouchPics (void)
 
 	if (crosshair->value)
 	{
-		if (crosshair->value > 3 || crosshair->value < 0)
-			crosshair->value = 3;
-
-		Com_sprintf (crosshair_pic, sizeof(crosshair_pic), "ch%i", (int)(crosshair->value));
+		// the .pcx picture, else the .tga one; the crosshair is off when there is neither
+		SCR_CrosshairPicName (crosshair_pic, sizeof(crosshair_pic), (int)crosshair->value, false);
 		re.DrawGetPicSize (&crosshair_width, &crosshair_height, crosshair_pic);
-		if (!crosshair_width)
-			crosshair_pic[0] = 0;
+		if (crosshair_width <= 0)
+		{
+			SCR_CrosshairPicName (crosshair_pic, sizeof(crosshair_pic), (int)crosshair->value, true);
+			re.DrawGetPicSize (&crosshair_width, &crosshair_height, crosshair_pic);
+			if (crosshair_width <= 0)
+				crosshair_pic[0] = 0;
+		}
 	}
 }
 

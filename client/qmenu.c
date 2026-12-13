@@ -260,6 +260,12 @@ qboolean Field_Key( menufield_s *f, int key )
 	return true;
 }
 
+/*
+** Menu_AddItem
+**
+** Adds the item and normalises it, as in MonkeyHarris's community patch: a spin control's
+** value is brought into the range of its names, and a field's cursor goes to the end of its text.
+*/
 void Menu_AddItem( menuframework_s *menu, void *item )
 {
 	if ( menu->nitems == 0 )
@@ -267,9 +273,34 @@ void Menu_AddItem( menuframework_s *menu, void *item )
 
 	if ( menu->nitems < MAXMENUITEMS )
 	{
+		menucommon_s *citem = ( menucommon_s * ) item;
+
 		menu->items[menu->nitems] = item;
-		( ( menucommon_s * ) menu->items[menu->nitems] )->parent = menu;
+		citem->parent = menu;
 		menu->nitems++;
+
+		if ( citem->type == MTYPE_SPINCONTROL )
+		{
+			menulist_s *l = ( menulist_s * ) item;
+			int n = 0;
+
+			if ( l->itemnames )
+				while ( l->itemnames[n] )
+					n++;
+			if ( l->curvalue < 0 )
+				l->curvalue = 0;
+			else if ( n > 0 && l->curvalue >= n )
+				l->curvalue = n - 1;
+		}
+		else if ( citem->type == MTYPE_FIELD )
+		{
+			menufield_s *f = ( menufield_s * ) item;
+
+			f->cursor = strlen( f->buffer );
+			f->visible_offset = f->cursor - f->visible_length;
+			if ( f->visible_offset < 0 )
+				f->visible_offset = 0;
+		}
 	}
 
 	menu->nslots = Menu_TallySlots( menu );
