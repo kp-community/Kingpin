@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from gen.formats import RGB, Point, Vec
 
 SURF_LIGHT, SURF_SKY, SURF_WARP, SURF_TRANS33, SURF_TRANS66 = 1, 4, 8, 0x10, 0x20
+SURF_ALPHA = 0x1000
 SURF_BAKED_LIGHT = 0x10000  # the map author's flag: a translucent face keeps the light the map was compiled with
 CONTENTS_SOLID, CONTENTS_WINDOW, CONTENTS_WATER = 1, 2, 32
 STYLE_NONE = 255
@@ -335,12 +336,14 @@ def two_rooms(
     water: bool = True,
     window: bool = True,
     glass_door: bool = False,
-    panes: bool = False,
+    left: str = "wall",
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). The window has a window brush behind it: part of the
-    map's structure. panes: the wall left of the doorway is two translucent panes of the other kinds instead of wall:
-    a light ray (nothing behind it), and a pane with the map author's baked-light flag"""
+    map's structure. left: what the shared wall is left of the doorway: "wall", "panes" (two translucent panes of the
+    other kinds: a light ray with nothing behind it, and a pane with the map author's baked-light flag) or "fences"
+    (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
+    texture has a transparent border)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -348,7 +351,8 @@ def two_rooms(
 
     # faces are grouped by the node they lie on (a node's faces are consecutive)
     # root: the shared wall x = 256 (room A side 1, room B side 0), with the doorway and the window cut out
-    pieces = [(0, 256, 96, 128), (0, 16, 0, 96), (64, 96, 0, 96)] + ([] if panes else [(160, 256, 0, 96)])
+    pieces = [(0, 256, 96, 128), (0, 16, 0, 96), (64, 96, 0, 96)]
+    pieces += {"wall": [(160, 256, 0, 96)], "panes": [], "fences": [(160, 192, 64, 96), (224, 256, 64, 96)]}[left]
     pieces += [(16, 64, 0, 48)] if window else [(16, 64, 0, 96)]
     root_faces = []
     for r in pieces:
@@ -361,11 +365,20 @@ def two_rooms(
             b.face(0, 256, 0, (16, 64, 48, 96), tex("glass"), flags=SURF_TRANS33),
         ]
         root_faces += pane
-    if panes:
-        # a light ray (y 160..208) and a baked-light pane (y 208..256): both sides of each, without a window brush
-        for lo, hi, flags in ((160, 208, SURF_TRANS33), (208, 256, SURF_TRANS33 | SURF_BAKED_LIGHT)):
-            for side in (1, 0):
-                root_faces.append(b.face(0, 256, side, (lo, hi, 0, 96), tex("glass"), flags=flags))
+    # translucent panes: a light ray (y 160..208) and a baked-light pane (y 208..256), both sides of each, without a
+    # window brush; fences: three (y 160..192, 192..224, 224..256), the middle one tall enough to show the texture twice
+    parts: list[tuple[int, int, int, str, int]] = []
+    if left == "panes":
+        parts = [(160, 208, 96, "glass", SURF_TRANS33), (208, 256, 96, "glass", SURF_TRANS33 | SURF_BAKED_LIGHT)]
+    elif left == "fences":
+        parts = [
+            (160, 192, 64, "fence", SURF_ALPHA),
+            (192, 224, 96, "fence", SURF_ALPHA),
+            (224, 256, 64, "fenceb", SURF_ALPHA),
+        ]
+    for lo, hi, top, name, flags in parts:
+        for side in (1, 0):
+            root_faces.append(b.face(0, 256, side, (lo, hi, 0, top), tex(name), flags=flags))
     root = b.node(0, 256, (0, 0, 0), (512, 256, 128), root_faces)
 
     solid = b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])

@@ -609,6 +609,9 @@ int Mod_LoadTexinfo (lump_t *lump)
 		dst->wmat = material;
 		if (RM_WorldMat (material, dst->flags, (const rm_propset_t *)dst->image->props) && material->differs)
 			R_Printf (PRINT_ALL, "%s: material from its .props (differs %x)\n", imageName, material->differs);
+		// a fence's alpha test: above 0.6, or above 0.03 for a picture with a transparent border (a .props cutoff wins)
+		if ((dst->flags & SURF_ALPHA) && material->alpha == RMW_ALPHA_MASK && !(material->differs & RMW_D_ALPHA))
+			material->alpha_value = dst->image->alpha_border ? 0.03f : 0.6f;
 		if (material->env == 2)
 		{
 			material->env_image = GL_FindImage (material->env_path, it_skin);
@@ -882,6 +885,44 @@ static void Mod_TranslucentLightmap (msurface_t *surf, int lightOffset)
 
 /*
 =================
+Mod_FitFenceTile
+
+A fence (SURF_ALPHA with an image that has alpha) whose polygon fits one tile of its texture from top to bottom
+(to within half a texel) has its texture coordinates moved into that tile, and is drawn with the texture's T
+wrap clamped to the edge (SURF_CLAMP_T): a fence's edge row would otherwise blend with the opposite edge's.
+=================
+*/
+static void Mod_FitFenceTile (msurface_t *surf)
+{
+	glpoly_t	*poly = surf->polys;
+	image_t		*image = surf->texinfo->image;
+	float		half, base, lowest, highest, *vert;
+	int			vertNum;
+
+	if (!(surf->texinfo->flags & SURF_ALPHA) || !image->has_alpha || !poly || poly->next || poly->chain)
+		return;
+
+	lowest = highest = poly->verts[0][4];
+	for (vertNum = 1, vert = poly->verts[1]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+	{
+		if (vert[4] < lowest)
+			lowest = vert[4];
+		else if (vert[4] > highest)
+			highest = vert[4];
+	}
+
+	half = 0.5f / image->height;
+	base = floor (half + lowest);
+	if (half <= highest - base - 1.0f)
+		return;
+
+	for (vertNum = 0, vert = poly->verts[0]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+		vert[4] -= base;
+	surf->flags |= SURF_CLAMP_T;
+}
+
+/*
+=================
 Mod_LoadFaces
 =================
 */
@@ -962,7 +1003,10 @@ void Mod_LoadFaces (lump_t *lump)
 		}
 
 		if (!(dst->texinfo->flags & SURF_WARP))
+		{
 			GL_BuildPolygonFromSurface(dst);
+			Mod_FitFenceTile (dst);
+		}
 	}
 
 	// the map overlay's triangles become world surfaces too

@@ -574,6 +574,20 @@ between it and the eye, so what is behind a window is drawn before the window; t
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
+// the alpha test of a masked surface: GL_GEQUAL at the cutoff a texture's .props gives, else GL_GREATER at the default for
+// its texture (0.6, or 0.03 with a transparent border); off again, with the engine's default test (GL_GREATER 0.666)
+static void R_AlphaTestOn (const rm_wmat_t *mat)
+{
+	qglEnable (GL_ALPHA_TEST);
+	qglAlphaFunc ((mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER, mat->alpha_value);
+}
+
+static void R_AlphaTestOff (void)
+{
+	qglDisable (GL_ALPHA_TEST);
+	qglAlphaFunc (GL_GREATER, 0.666f);
+}
+
 static entity_t	*alpha_space;		// the brush entity whose matrix is loaded (NULL = the world's)
 static int		alpha_ents_left;	// entities of the translucent list not drawn yet
 
@@ -943,9 +957,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_BLEND);
 		qglColor4f (red, green, blue, 1);
-		qglEnable (GL_ALPHA_TEST);
-		if (mat->differs & RMW_D_ALPHA)
-			qglAlphaFunc (GL_GEQUAL, mat->alpha_value);
+		R_AlphaTestOn (mat);
 	}
 	else
 		qglColor4f (red, green, blue, mat->alpha_value);
@@ -958,11 +970,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		DrawGLPoly (surf->polys);
 
 	if (alpha_tested)
-	{
-		qglDisable (GL_ALPHA_TEST);
-		if (mat->differs & RMW_D_ALPHA)
-			qglAlphaFunc (GL_GREATER, 0.666f);
-	}
+		R_AlphaTestOff ();
 }
 
 /*
@@ -1024,10 +1032,23 @@ void DrawTextureChains (void)
 	GL_TexEnv (GL_REPLACE);
 }
 
-// goes on the translucent chain rather than being drawn now
+// goes on the translucent chain rather than being drawn now: translucent and blended faces, and fences whose image has a
+// transparent border (they do not tile: drawn in order with the rest), or that cannot be lit in the opaque pass
 static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
-	return (surf->texinfo->flags & SURF_SEE_THROUGH) || surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND;
+	const mtexinfo_t	*ti = surf->texinfo;
+
+	if (ti->flags & (SURF_TRANS33 | SURF_TRANS66))
+		return true;
+	if ((ti->flags & SURF_ALPHA) && ti->wmat->alpha == RMW_ALPHA_MASK && (ti->image->alpha_border || !qglMTexCoord2fSGIS))
+		return true;
+	return ti->wmat->alpha == RMW_ALPHA_BLEND;
+}
+
+// a fence in the opaque pass: its texture's alpha decides which of its texels are drawn
+static qboolean R_IsOpaqueFence (const msurface_t *surf, const image_t *image)
+{
+	return (surf->texinfo->flags & SURF_ALPHA) && surf->texinfo->wmat->alpha == RMW_ALPHA_MASK && image->has_alpha;
 }
 
 /*
@@ -1141,8 +1162,15 @@ void R_DrawOverlaySurface (msurface_t *surf)
 
 static void GL_RenderLightmappedPoly( msurface_t *surf )
 {
+	image_t		*image = R_TextureAnimation (surf->texinfo);
+	qboolean	fence = R_IsOpaqueFence (surf, image);
+
 	PROF_BEGIN (PROF_LMPOLY);
-	GL_RenderLightmappedPoly_ (surf, R_TextureAnimation (surf->texinfo));
+	if (fence)
+		R_AlphaTestOn (surf->texinfo->wmat);
+	GL_RenderLightmappedPoly_ (surf, image);
+	if (fence)
+		R_AlphaTestOff ();
 	PROF_END (PROF_LMPOLY);
 }
 
@@ -1154,6 +1182,8 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 	glpoly_t	*poly;
 
 	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
+	if (surf->flags & SURF_CLAMP_T)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
 	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + lm_page);
 
 	for (poly = surf->polys; poly; poly = poly->chain)
@@ -1167,6 +1197,13 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 			qglVertex3fv (vert);
 		}
 		qglEnd ();
+	}
+
+	// the texture's wrap goes back for the faces that tile it
+	if (surf->flags & SURF_CLAMP_T)
+	{
+		GL_SelectTexture (GL_TEXTURE0_SGIS);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 	}
 }
 

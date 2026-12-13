@@ -986,6 +986,22 @@ static void GL_UploadLevel (int level, unsigned *texels, int width, int height, 
 	qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
 }
 
+// whether the texture's edges are transparent all round: at each pair of opposite edge texels (top and bottom,
+// then left and right) at least one has an alpha under 32, except for (width + height) / 16 pairs
+static qboolean GL_AlphaBorder (const unsigned *data, int width, int height)
+{
+	const byte	*alpha = (const byte *)data + 3;
+	int			budget = (width + height) >> 4, x, y;
+
+	for (x = 0; x < width; x++)
+		if (alpha[x * 4] >= 32 && alpha[((height - 1) * width + x) * 4] >= 32 && --budget < 0)
+			return false;
+	for (y = 0; y < height; y++)
+		if (alpha[y * width * 4] >= 32 && alpha[(y * width + width - 1) * 4] >= 32 && --budget < 0)
+			return false;
+	return true;
+}
+
 /*
 ===============
 GL_UploadAlphaWall
@@ -1004,6 +1020,8 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
+	if (image)
+		image->alpha_border = samples == gl_alpha_format && GL_AlphaBorder (data, width, height);
 
 	if (scaled_width == width && scaled_height == height && !mipmap)
 	{
@@ -1288,6 +1306,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
 	image->filter_min = image->filter_mag = 0;
+	image->alpha_border = false;
 	image->pbr = 0;
 	image->levels = 0;
 	image->lin_mean = 0;
