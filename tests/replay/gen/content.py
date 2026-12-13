@@ -152,7 +152,8 @@ def _models(root: Path) -> None:
 
 
 def _replacements(root: Path) -> None:
-    """replacements refused for a documented reason, models that are only a replacement, a missing skin"""
+    """replacements refused for a documented reason, a hires/ model that replaces its original, models that are only
+    a replacement, a missing skin"""
     skin_c = texture((60, 60, 200), (220, 220, 240))
     four = [[(0, 0, 2 * f)] for f in range(4)]
     orig = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], four)
@@ -174,6 +175,10 @@ def _replacements(root: Path) -> None:
     two = formats.AliasMesh.boxes([(0, (-20, -20, 0), (20, 20, 16))], four[:2])
     write(root, "hires/models/gen/hiresbad.mdx", formats.mdx(two, ["models/gen/hiresbad.tga"]))
     write(root, "models/gen/noskin.mdx", formats.mdx(orig, ["models/gen/noskin_none.tga"]))
+    write(root, "models/gen/hiresok.tga", skin_c)
+    write(root, "models/gen/hiresok.mdx", formats.mdx(orig, ["models/gen/hiresok.tga"]))
+    wide = formats.AliasMesh.boxes([(0, (-24, -24, 0), (24, 24, 12))], four)
+    write(root, "hires/models/gen/hiresok.mdx", formats.mdx(wide, ["models/gen/hiresok.tga"]))
 
 
 def _many(root: Path) -> None:

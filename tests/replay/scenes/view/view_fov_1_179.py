@@ -14,12 +14,14 @@ from gen.scene import Scene
 from scenes.common import EYE, caption, fov_y, room, scene
 
 
-@scene("picture", [1])
+@scene("picture", [1, 2])
 def view_fov_1_179(s: Scene) -> None:
-    """fields of view of 1 and 179 degrees; only fov 1 is compared (179 rounds differently between builds)"""
+    """fields of view of 1 and 179 degrees, with gl_clear 1: at 179 no surface reaches the pixels outside the middle
+    of the view, which show the cleared colour"""
+    s.cvar("gl_clear", "1")
     room(s)
     for fov, text in (
         (1.0, "fov 1: a corner of a checker on room b's far wall"),
-        (179.0, "fov 179: the room squeezed"),
+        (179.0, "fov 179: the room squeezed into the middle, cleared around it"),
     ):
         s.frame({**EYE, "ang": (0, 0, 0), "fov_x": fov, "fov_y": fov_y(fov)}, twod=caption(text))
