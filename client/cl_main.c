@@ -2363,7 +2363,7 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
-	cl_async = Cvar_Get ("cl_async", "1", 0);		// not saved, as the community patch (names): 0 = one command per frame, as the original game
+	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
 	// movement predicted between commands, a clock that follows the snapshots without jumps). 0: the view moves only
 	// when a command is sent, as before; for comparison and troubleshooting. Not saved, so a 0 cannot be left behind
