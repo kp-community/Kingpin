@@ -60,14 +60,15 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
 def fence(*, border: bool) -> bytes:
     """a wire fence texture: a diagonal mesh of opaque wire on a transparent ground, with a frame of opaque texels
     around the edge, or (border) with the edge transparent all round"""
+    size, frame, width = 64, 2, 3  # the texture's size, the frame's width and the wire's, in texels
     px = []
-    for y in range(64):
-        for x in range(64):
-            edge = x < 2 or x > 61 or y < 2 or y > 61
-            wire = (x + y) % 16 < 3 or (x - y) % 16 < 3
+    for y in range(size):
+        for x in range(size):
+            edge = min(x, y) < frame or max(x, y) >= size - frame
+            wire = (x + y) % 16 < width or (x - y) % 16 < width
             opaque = wire and not edge if border else wire or edge
             px.append((170, 175, 190, 255) if opaque else (60, 60, 60, 0))
-    return formats.tga(64, 64, px)
+    return formats.tga(size, size, px)
 
 
 def _textures(root: Path, ts: str, tint: RGB) -> None:
