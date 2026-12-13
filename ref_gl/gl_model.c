@@ -53,7 +53,8 @@ static modblock_t	*mod_blocks;
 static int			mod_numknown;		// slots in use (some may be empty)
 
 // the inline * models from the current map are kept seperate
-model_t	mod_inline[MAX_MAP_MODELS];
+#define	MAX_MOD_INLINE	512
+model_t	mod_inline[MAX_MOD_INLINE];
 
 /*
 ===============
@@ -499,8 +500,6 @@ void Mod_LoadSubmodels (lump_t *l)
 	if (l->filelen % sizeof(*in))
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
 	count = l->filelen / sizeof(*in);
-	if (count > MAX_MAP_MODELS)
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many models in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->submodels = out;
