@@ -84,7 +84,10 @@ extern const rr_field_t	rr_anim_fields[];
 
 // maps a handle number of a pointer field back to the pointer (NULL for 0 or an unknown handle)
 typedef void	*(*rr_pointer_of_t) (rr_type_t type, int handle);
+// the handle number of a pointer field's pointer (0 for NULL)
+typedef int		(*rr_handle_of_t) (rr_type_t type, const void *pointer);
 
 int		RR_GetStruct (char *s, const rr_field_t *fields, void *base, rr_pointer_of_t pointer_of, const char *skip);
+void	RR_PutStruct (rr_buf_t *b, const rr_field_t *fields, const void *base, rr_handle_of_t handle_of, const char *skip);
 
 #endif

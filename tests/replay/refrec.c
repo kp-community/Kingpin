@@ -292,6 +292,12 @@ static size_t TypeSize (rr_type_t type)
 	}
 }
 
+// the distance from one of a field's values to the next
+static size_t Stride (const rr_field_t *fl)
+{
+	return fl->stride ? fl->stride : TypeSize (fl->type);
+}
+
 // a token that is one of the space-separated words of list
 static qboolean InList (const char *list, const char *word)
 {
@@ -340,6 +346,65 @@ static char *GetValue (char *s, const rr_field_t *fl, char *p, rr_pointer_of_t p
 	return end;
 }
 
+static void PutValue (rr_buf_t *b, const rr_field_t *fl, const char *p, rr_handle_of_t handle_of)
+{
+	float		v;
+	uint32_t	bits;
+	int			handle;
+
+	switch (fl->type)
+	{
+	case RR_F32:
+		memcpy (&v, p, sizeof (v));
+		memcpy (&bits, p, sizeof (bits));
+		if (isfinite (v))
+			RR_Printf (b, "%.9g", v);
+		else
+			RR_Printf (b, "b%08x", bits);
+		break;
+	case RR_I32:
+		RR_Printf (b, "%d", *(const int *)p);
+		break;
+	case RR_I16:
+		RR_Printf (b, "%d", *(const short *)p);
+		break;
+	case RR_U8:
+		RR_Printf (b, "%u", *(const unsigned char *)p);
+		break;
+	case RR_U16:
+		RR_Printf (b, "%u", *(const unsigned short *)p);
+		break;
+	case RR_MODEL:
+	case RR_IMAGE:
+		handle = handle_of (fl->type, *(void *const *)p);
+		if (handle)
+			RR_Printf (b, "%c%d", fl->type == RR_MODEL ? 'm' : 'i', handle);
+		else
+			RR_Printf (b, "0");
+		break;
+	}
+}
+
+// Writes base as " name=value[,value...]" tokens (the form RR_GetStruct reads), without the names in skip.
+void RR_PutStruct (rr_buf_t *b, const rr_field_t *fields, const void *base, rr_handle_of_t handle_of, const char *skip)
+{
+	const rr_field_t	*fl;
+	int					i;
+
+	for (fl = fields; fl->name; fl++)
+	{
+		if (InList (skip, fl->name))
+			continue;
+		RR_Printf (b, " %s=", fl->name);
+		for (i = 0; i < fl->count; i++)
+		{
+			if (i)
+				RR_Printf (b, ",");
+			PutValue (b, fl, (const char *)base + fl->offset + i * Stride (fl), handle_of);
+		}
+	}
+}
+
 // Reads "name=value[,value...]" tokens into base. Returns the number of names that are neither in the table nor in
 // skip (space-separated, e.g. the list flags of a refdef line).
 int RR_GetStruct (char *s, const rr_field_t *fields, void *base, rr_pointer_of_t pointer_of, const char *skip)
@@ -373,7 +438,7 @@ int RR_GetStruct (char *s, const rr_field_t *fields, void *base, rr_pointer_of_t
 		s = eq + 1;
 		for (i = 0; i < fl->count; i++)
 		{
-			s = GetValue (s, fl, (char *)base + fl->offset + i * (fl->stride ? fl->stride : TypeSize (fl->type)), pointer_of);
+			s = GetValue (s, fl, (char *)base + fl->offset + i * Stride (fl), pointer_of);
 			if (*s == ',')
 				s++;
 		}
