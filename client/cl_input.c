@@ -24,20 +24,19 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_movecore.h"
 
 /* Data of this file */
-float	deadcam_last_angles[3] = {-999, -999, -999};
-int	cl_basemove_cmd[4];
-float	deadcam_last_frametime = 0;
-float	deadcam_last_delta[3] = {0, 0, 0};
-float	deadcam_last_delta2[3] = {0, 0, 0};
+float	deadcam_last_angles[3] = {-999, -999, -999};	// the lagged view angles
+int	cl_basemove_cmd[4];			// the first part of the usercmd CL_BaseMove just built (CL_ClampPitch reads its sidemove, the steering of the vehicle)
+float	deadcam_last_frametime = 0;	// the last frametime
+float	deadcam_last_delta[3] = {0, 0, 0};	// the last per-frame angle change
+float	deadcam_last_delta2[3] = {0, 0, 0};	// the change of that change
 kbutton_t	in_activate;
-int	in_left_down;
+int	in_left_down;				// 0/1 copies of the left / right / move left / move right button state
 int	in_moveleft_down;
 int	in_moveright_down;
 int	in_right_down;
 
 cvar_t	*cl_nodelta;
 
-extern	unsigned	sys_frame_time;
 unsigned	frame_msec;
 unsigned	old_sys_frame_time;
 
@@ -289,7 +288,6 @@ void CL_AdjustAngles (void)
 {
 	float	speed;
 	float	up, down;
-	extern int in_left_down, in_right_down, in_moveleft_down, in_moveright_down;	/* 0/1 copies of the left/right/moveleft/moveright button state */
 	
 	if (in_speed.state & 1)
 		speed = cls.frametime * cl_anglespeedkey->value;
@@ -351,7 +349,6 @@ Send the intended movement message to the server
 */
 void CL_BaseMove (usercmd_t *cmd)
 {
-	extern int cl_basemove_cmd[4];	/* copy of the first 16 bytes of the usercmd just built */
 	movein_t	in;
 
 	CL_AdjustAngles ();
@@ -397,13 +394,7 @@ along behind the player's own view with a velocity dependent rate limit.
 */
 void CL_ClampPitch (void)
 {
-	extern float	deadcam_last_angles[3];	/* lagged view angles (initialised to -999) */
-	extern float	deadcam_last_frametime;		/* last frametime */
-	extern float	deadcam_last_delta[3];	/* last per-frame angle change */
-	extern float	deadcam_last_delta2[3];	/* change of that change */
-	extern int		cl_basemove_cmd[4];	/* the usercmd CL_BaseMove just built; +10 is its sidemove (steering of the vehicle) */
 #define DEADCAM_TURN	(((short *)cl_basemove_cmd)[5])
-	extern int		in_left_down, in_right_down;
 	float	pitch;
 	float	a, b;
 	float	f;

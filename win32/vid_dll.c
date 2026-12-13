@@ -57,13 +57,9 @@ HWND        cl_hwnd;            // Main window handle for life of program
 
 LONG WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam );
 
-extern	unsigned	sys_msg_time, sys_frame_time;
-
 /*
 ** WIN32 helper functions
 */
-extern qboolean s_win95;
-
 /*
 ==========================================================================
 
@@ -558,7 +554,6 @@ Send Key_Event calls
 void Sys_SendKeyEvents (void)
 {
     MSG        msg;
-	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
 	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
 	double		t0 = 0;
 

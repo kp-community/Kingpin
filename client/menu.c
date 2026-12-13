@@ -29,8 +29,6 @@ Menu scale (menusize, 0 = automatic): the menus are laid out and drawn in a virt
 width/s x height/s (re.Set2DScale, as for the HUD), so M_VW/M_VH are the menu's screen size. The Kingpin menus have
 no mouse cursor (keyboard only), so there is nothing to hit-test. 3D viewports (player setup) are in real pixels.
 */
-extern float SCR_MenuScale (void);
-extern float SCR_Active2DScale (void);
 int M_VW (void)
 {
 	float	s = SCR_MenuScale ();
@@ -395,8 +393,6 @@ main_item_t	main_menu_items[] = {
 };
 static int main_menu_snd_time = 0;
 static int main_menu_anim_time = 0;
-extern char *main_menu_amb_sound;	/* "misc/menuamb.wav" */
-
 void M_Main_Draw (void)
 {
 	int		w, h;
@@ -1157,8 +1153,6 @@ static void ConsoleFunc( void *unused )
 	/*
 	** the proper way to do this is probably to have ToggleConsole_f accept a parameter
 	*/
-	extern void Key_ClearTyping( void );
-
 	if ( cl.attractloop )
 	{
 		Cbuf_AddText ("killserver\n");
@@ -1174,7 +1168,6 @@ static void ConsoleFunc( void *unused )
 
 static void ControlsSetMenuItemValues( void )
 {
-	extern cvar_t *cl_captions, *cl_oldchat, *hudtalk, *hudguys, *win_allowalttab;
 	int i;
 
 	s_options_sfxvolume_slider.curvalue		= Cvar_VariableValue( "s_volume" ) * 10;
@@ -1254,7 +1247,6 @@ static void ControlsSetMenuItemValues( void )
 
 void Options_MenuInit( void )
 {
-	extern cvar_t *cl_parental_lock;
 	int i;
 
 	static const char *cd_music_items[] = { "disabled", "enabled", 0 };
@@ -1942,8 +1934,6 @@ const char *M_Credits_Key( int key )
 	return menu_out_sound;
 
 }
-
-extern int Developer_searchpath (int who);
 
 void M_Menu_Credits_f( void );
 
@@ -3536,7 +3526,7 @@ static int s_body_skin = -1;
 static int s_legs_skin = -1;
 
 
-void PlayerConfig_ClearSkinSelection( void *unused )
+void PlayerConfig_ClearSkinSelection( void )
 {
 	int i;
 
@@ -3546,8 +3536,6 @@ void PlayerConfig_ClearSkinSelection( void *unused )
 
 int PlayerConfig_ScanAndSelect( void )
 {
-	extern cvar_t *skin;
-	extern cvar_t *extras;
 	int k;
 
 	PlayerConfig_ScanDirectories();
@@ -3661,8 +3649,6 @@ static qboolean PlayerConfig_ScanDirectories( void )
 	FILE *fp;		/* fp, m and n: the extras file, the init and '+' counters */
 	int size;
 	int n;
-
-	extern char **FS_ListFiles( char *, int *, unsigned, unsigned );
 
 	s_numplayermodels = 0;
 
@@ -4020,7 +4006,6 @@ void PlayerConfig_FillExtrasLists( void );
 
 qboolean PlayerConfig_MenuInit( void )
 {
-	extern cvar_t *name;
 	int j;
 
 	static const char *yesno_names[] = {
@@ -4219,7 +4204,6 @@ void ModelCallback( void *unused )
    with three directional lights each. Name from the Quake II counterpart; the body is Kingpin's own. */
 void PlayerConfig_MenuDraw( void )
 {
-	extern char *s_accessory_items[];	// the extras names, 4 groups x 8
 	refdef_t refdef;
 	entity_t	ents[8];
 	char		buf[64];
@@ -4665,23 +4649,6 @@ void M_Menu_PlayerConfig_f (void)
 	M_PushMenu( PlayerConfig_MenuDraw, PlayerConfig_MenuKey );
 }
 
-
-/*
-=======================================================================
-
-GALLERY MENU
-
-=======================================================================
-*/
-#if 0
-void M_Menu_Gallery_f( void )
-{
-	extern void Gallery_MenuDraw( void );
-	extern const char *Gallery_MenuKey( int key );
-
-	M_PushMenu( Gallery_MenuDraw, Gallery_MenuKey );
-}
-#endif
 
 /*
 =======================================================================

@@ -76,7 +76,6 @@ Specifies the model that will be used as the world
 */
 void V_ClearScene (void)
 {
-	extern void CL_AnimBeginScene (void);	/* cl_anim.c: the animation requests of the last scene go with its entities */
 	static int	demo_frames;
 
 	CL_AnimBeginScene ();
@@ -131,8 +130,6 @@ V_AddParticle2
 Kingpin: second (weather) particle list
 =====================
 */
-extern particle_t	r_weather_particles[6000];	/* weather particle list */
-
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5)
 {
 	particle_t	*p;
@@ -176,8 +173,6 @@ V_AddLightPaint
 Kingpin: lightpaint sources for ref_gl
 =====================
 */
-extern lightpaint_t	r_lightpaints[32];	/* lightpaint list */
-
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6)
 {
 	lightpaint_t	*lp;
@@ -307,7 +302,6 @@ static void CL_PrefetchViewParts (void)
 	char	dirs[16][MAX_QPATH], findname[MAX_OSPATH], name[MAX_QPATH], *path, *slash, *base, **list;
 	int		ndirs = 0, i, j, k, nfiles, e;
 	static const char *const exts[2] = { "glb", "md3" };
-	extern char **FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
 	{
@@ -518,11 +512,7 @@ void CL_PrepRefresh (void)
 	density2 = atof (cl.configstrings[CS_DENSITY2]);
 	re.SetEnvironmentMap (density, fogval, density2, fogval2);
 
-	{
-		extern void CL_CasingsLoad (void);		/* cl_casings.c: the X.eject files of the map's weapons, with the map */
-
-		CL_CasingsLoad ();
-	}
+	CL_CasingsLoad ();		// the X.eject files of the map's weapons, with the map
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
@@ -935,16 +925,7 @@ float SCR_CrosshairSize (void)
 	return s;
 }
 
-/* Kingpin light flares: 0x14-byte entries (lightflare_t: lightstyle byte, type byte, pos, size).
-   Byte 0 is used by V_RenderView as visibility state (bit 0 = occluded last frame, bit 1 = fixed size). */
-typedef struct
-{
-	byte	flags;
-	char	type;		// signed
-	vec3_t	pos;
-	float	size;
-} kp_lightflare_t;
-
+// the types of a light flare (kp_lightflare_t, client.h)
 #define	FLARE_NORMAL	0
 #define	FLARE_SUN		1		// pos is actually the direction vector
 #define	FLARE_AMBER		2
@@ -952,11 +933,6 @@ typedef struct
 #define	FLARE_BLUE		4
 #define	FLARE_GREEN		5
 
-extern kp_lightflare_t	cl_lightflare_pool[];		/* cl_cin.c */
-extern dlight_t			lightflare_dl[64];	/* refdef flare_dlights */
-extern int				num_lightflares;
-extern cvar_t			*r_sfx_pause;			/* cl_main.c */
-extern cvar_t			*r_lightflares;			/* cl_main.c */
 static vec3_t			flare_mins = {-8, -8, -8};
 static vec3_t			flare_maxs = {8, 8, 8};
 
@@ -968,7 +944,6 @@ V_RenderView
 */
 void V_RenderView( float stereo_separation )
 {
-	extern int entitycmpfnc( const entity_t *, const entity_t * );
 	int			i;
 	kp_lightflare_t	*fl;
 	vec3_t p;
@@ -1277,19 +1252,11 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
-		{
-			extern void CL_AddCasings (void);		/* cl_casings.c: after the fovs are known, last in the entity list */
-
-			CL_AddCasings ();
-		}
+		CL_AddCasings ();
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
-		{
-			extern float	cl_time_frac;	/* cl_main.c: the exact time of the frame */
-
-			if (cl_time_frac)
-				cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
-		}
+		if (cl_time_frac)
+			cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
 
 		if (!cl_add_entities->value)
 			r_numentities = 0;
@@ -1325,11 +1292,7 @@ void V_RenderView( float stereo_separation )
         qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
 	}
 
-	{
-		extern void CL_AnimSend (void);		/* cl_anim.c: the animation requests that go with the entities (also when the last refdef is re-rendered) */
-
-		CL_AnimSend ();
-	}
+	CL_AnimSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		Com_Printf ("ent:%i  lt:%i  part:%i  fent:%i\n", r_numentities, r_numdlights, r_numparticles + r_numweatherparticles, cl.frame.num_entities);

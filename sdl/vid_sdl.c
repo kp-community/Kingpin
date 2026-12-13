@@ -45,8 +45,6 @@ cvar_t		*vid_nativefs;		// 1: fullscreen at the desktop's size (no display mode 
 HWND		cl_hwnd;			// the game window (CD audio's notifications, cd_win.c); NULL while there is none
 #endif
 
-extern unsigned	sys_frame_time;
-
 static SDL_SharedObject	*reflib_library;	// the renderer
 static qboolean			reflib_active;		// its Init succeeded
 static qboolean			vid_started;		// SDL3's video is started (never on a dedicated server)
@@ -500,7 +498,6 @@ The events of the frame, then the frame time
 */
 void Sys_SendKeyEvents (void)
 {
-	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
 	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
 	double		t0 = 0;
 

@@ -20,17 +20,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "qmenu.h"
 
-extern cvar_t *vid_ref;
-extern cvar_t *vid_fullscreen;
-extern cvar_t *vid_gamma;
-extern cvar_t *scr_viewsize;
-
 static cvar_t *gl_mode;
 static cvar_t *gl_shadows;
 static cvar_t *gl_fog;
 static cvar_t *r_painskins;
-
-extern void M_ForceMenuOff( void );
 
 /*
 ====================================================================
@@ -466,7 +459,5 @@ const char *VID_MenuKey( int key )
 
 static void CancelChanges( void *unused )
 {
-	extern void M_PopMenu( void );
-
 	M_PopMenu();
 }

@@ -1039,7 +1039,6 @@ void KPLog_InitCvars (void)
 void KPLog_Frame (void)
 {
 	static float	dev_was = -1, verbose_was = -1;
-	extern void		Con_LogLevelsChanged (void);
 	int				con_changed = 0;
 
 	log_frame++;

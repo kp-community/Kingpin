@@ -47,13 +47,13 @@ typedef struct
 } cinematics_t;
 
 cinematics_t	cin;
-float	cl_lightflare_pool[MAX_LIGHTFLARES * 5];	// MAX_LIGHTFLARES entries of 0x14 bytes
-float	cl_junior_pool[MAX_JUNIOR_STRINGS * 8];		// MAX_JUNIOR_STRINGS entries of 0x20 bytes
+kp_lightflare_t	cl_lightflare_pool[MAX_LIGHTFLARES];
+kp_junior_t		cl_junior_pool[MAX_JUNIOR_STRINGS];
 char	cin_still_name[128];
 int	cin_video_playing;
 int	cl_num_juniors;
 int	cl_num_lightflares;
-cspark_t	cl_sparks[256];
+cspark_t	cl_sparks[MAX_SPARKS];
 
 /*
 =================================================================
@@ -577,7 +577,6 @@ qboolean SCR_DrawCinematic (void)
 
 int SCR_DrawCinematicImage (void)
 {
-	extern char cin_still_name[128];	/* name of the still image */
 	float	fade;
 	void M_Menu_Credits_f (void);
 
@@ -621,7 +620,6 @@ void SCR_PlayCinematic (char *arg)
 	byte	*palette;
 	char	name[MAX_OSPATH], *dot;
 	int		old_khz;
-	extern char cin_still_name[128];	/* name of the still image shown for 9 s */
 
 	cin_video_playing = 0;
 

@@ -369,7 +369,6 @@ Both client and server can use this, and it will
 do the apropriate things.
 =============
 */
-extern void CL_LagFrameBegin (int msec), CL_LagMarkSv (void), CL_LagFrameEnd (void), CL_LagDump (const char *why);
 void Com_Quit (void)
 {
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
@@ -1694,7 +1693,6 @@ void Qcommon_Init (int argc, char **argv)
 	Com_DPrintf ("====== Kingpin Initialized ======\n\n");
 	if (KPLOG_ON (LA_CORE, LL_INFO))
 	{
-		extern int	CL_LogFields (char *buf, int size);
 		char		fields[2048];
 
 		CL_LogFields (fields, sizeof(fields));
@@ -1781,9 +1779,6 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 
 	if (showtrace->value)
 	{
-		extern	int c_traces, c_brush_traces;
-		extern	int	c_pointcontents;
-
 		Com_Printf ("%4i traces  %4i points\n", c_traces, c_pointcontents);
 		c_traces = 0;
 		c_brush_traces = 0;

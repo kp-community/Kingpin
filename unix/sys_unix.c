@@ -354,11 +354,10 @@ static cvar_t	*timedemo_var;		// 1: the frame loop does not wait for the clock
 #endif
 static cvar_t	*sys_precise;		// 1: pace the frame loop with the monotonic clock (see the frame loop)
 static cvar_t	*cpusleep;			// 1: the frame loop waits asleep, never spinning (lower CPU use; frames may start ~1 ms late)
-double			cl_lag_msg_ms, cl_lag_late_ms;	// frame trace inputs (cl_main.c)
+double			cl_lag_msg_ms, cl_lag_late_ms;	// the frame trace's inputs (cl_sys.h)
 int				cl_lag_waited;
-double			cl_lag_loop_us[4];	// frame trace: this pass of the frame loop, microseconds: its top, the event pump's start and end, the end of the wait for the frame's time
-extern qboolean	CL_DownloadActive (void);	// cl_parse.c: a download is running (the frame loop is then not paced)
-int				Sys_FramePaced;		// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+double			cl_lag_loop_us[4];
+int				Sys_FramePaced;		// set by the frame loop while it paces frames itself (cl_sys.h)
 double			sys_frame_exact_ms;	// the time of this pass of the frame loop from the microsecond clock (the engine's own time is whole milliseconds)
 
 /*
@@ -446,7 +445,6 @@ int main (int argc, char **argv)
 			// milliseconds, so a frame may see 0 ms pass at more than 1000 fps; on average it is exact.
 			static double	next_due;
 			double			now, interval = 0;
-			extern float	CL_FrameRateLimit (void);
 			float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async
 
 			if (fps > 0)

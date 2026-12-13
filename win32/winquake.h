@@ -27,6 +27,9 @@ extern	HINSTANCE	global_hInstance;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
+extern unsigned		sys_msg_time;	// the time of the window message being handled (sys_win.c)
+extern qboolean		s_win95;
+extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
 
 void IN_Activate (qboolean active);
 void IN_MouseEvent (int mstate);

@@ -291,7 +291,6 @@ CL_PredictMovement
 Sets cl.predicted_origin and cl.predicted_angles
 =================
 */
-extern void	CL_PendingCmd (usercmd_t *cmd, int msec);	/* cl_input.c */
 
 /*
 =================
@@ -320,7 +319,6 @@ static qboolean CL_StepSmooth (int step, const pmove_t *pm)
 
 void CL_PredictMovement (void)
 {
-	extern vec3_t pm_vehicle_vec;	/* pmove-owned vec3 copied to cl.kp_vehicle_vec */
 	int			ack, current;
 	int			frame;
 	usercmd_t	*cmd;
@@ -328,8 +326,6 @@ void CL_PredictMovement (void)
 	int			i;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
-	extern int	cl_async_on, cl_pending_msec;	/* cl_main.c */
-	extern float	cl_move_frac;				/* cl_main.c */
 	static int	step_seq, pending_step_seq;	// the commands whose stair step has been taken (sent, pending)
 
 	if (cls.state != ca_active)

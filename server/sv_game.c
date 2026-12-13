@@ -148,7 +148,6 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 void PF_StopRender (void)
 {
-	extern int scr_stoprender;
   scr_stoprender = 1;
 }
 

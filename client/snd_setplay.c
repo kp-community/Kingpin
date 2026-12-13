@@ -94,7 +94,7 @@ typedef struct
 #define SET_GAIN_RAMP	256		// samples over which a changed distance gain is reached (11.6 ms at 22050 Hz)
 
 cvar_t			*s_sets;
-static int sound_started_ (void) { extern int sound_started; return sound_started; }
+static int sound_started_ (void) { return sound_started; }
 cvar_t			*s_setenv;		// development: -1 = classify, 0 = force indoor, 1 = force outdoor
 
 /*
@@ -706,7 +706,6 @@ static int		s_evc_valid, s_evc_st, s_evc_pt, s_evc_cl;
 static double	s_eva_off;				// the anchor: sample - cl.time * rate / 1000
 static int		s_eva_valid, s_eva_count;
 static int		s_evtag;
-qboolean		CL_AnimEventsActive (void);
 
 void S_EventClockSample (void)
 {

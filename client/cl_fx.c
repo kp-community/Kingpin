@@ -32,9 +32,6 @@ void CL_ItemRespawnParticles (vec3_t org);
 
 static vec3_t avelocities [NUMVERTEXNORMALS];
 
-extern	struct model_s	*cl_mod_smoke;
-extern	struct model_s	*cl_mod_flash;
-
 /*
 ==============================================================
 
@@ -526,10 +523,6 @@ CL_ClearParticles
 */
 void CL_ClearParticles (void)
 {
-	extern cspark_t cl_sparks[256];	/* 256 x 0x90 element pool (0x9000 bytes) cleared with the particle lists; filled by CL_SpawnSpark, walked by CL_UpdateSparks */
-	extern cparticle2_t weather_particles[];	/* weather particle pool (snow/rain; stride 0x48) */
-	extern int cl_numparticles2;		/* its size */
-	extern cparticle2_t *free_weather_particles;	/* its free list head */
 	int		i;
 
 	memset (cl_sparks, 0, sizeof(cl_sparks));
@@ -675,14 +668,12 @@ void CL_ParticleEffect3 (vec3_t org, vec3_t dir, int color, int count)
 
 cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b)
 {
-	extern cspark_t	cl_sparks[256];
-	extern void MakeNormalVectors (vec3_t forward, vec3_t right, vec3_t up);
 	cspark_t	*p;
 	int			i;
 
 	i=0;
 	for (;;) {
-		if (!(i<256)) break;
+		if (!(i<MAX_SPARKS)) break;
 		if (cl_sparks[i].active == 0)
 		{
 		p = &cl_sparks[i];
@@ -724,13 +715,10 @@ cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b)
 
 void CL_UpdateSparks (void)
 {
-	/* Kingpin: walks the 256 cl_sparks elements (0x90 bytes each), moves them with a bounce trace,
+	/* Kingpin: walks the cl_sparks elements, moves them with a bounce trace,
 	   adds a dlight for the bright ones and emits trail particles / sprites along the path (spinflags: 1 = spin
 	   around right/up, 2 = spin the velocity too; ptype 0x34 = sprite trail). */
-	extern cspark_t	cl_sparks[256];
 	static float	lasttime;
-	extern cparticle_t	*free_particles;
-	extern cparticle_t	*active_particles;
 	float			t, frametime;
 	vec3_t			viewpos, pos;
 	cspark_t		*s;
@@ -756,7 +744,7 @@ void CL_UpdateSparks (void)
 		frametime = 0.05f;
 	lasttime = t;
 
-	for (ii = 0 ; ii < 256 ; ii++)
+	for (ii = 0 ; ii < MAX_SPARKS ; ii++)
 	{
 		s = &cl_sparks[ii];
 		if (!s->active)
@@ -977,7 +965,6 @@ void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float l
 /* TE_SNOW: takes a node from the weather pool; slow fall (-50), alpha 0.4. */
 void CL_AddSnowParticle (vec3_t org, float top, float floorz)
 {
-	extern cparticle2_t *free_weather_particles;	/* free list head of the weather particle pool */
 	cparticle2_t	*p;
 
 	if (!free_weather_particles)
@@ -1002,7 +989,6 @@ void CL_AddSnowParticle (vec3_t org, float top, float floorz)
 /* TE_RAIN: fast fall (-225, accel -20), alpha 0.25.  Callers pass a 4th argument (the TE_RAIN message's 5th short); it is ignored. */
 void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused)
 {
-	extern cparticle2_t *free_weather_particles;	/* free list head of the weather particle pool */
 	cparticle2_t	*p;
 
 	if (!free_weather_particles)
@@ -1028,8 +1014,6 @@ void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused)
 
 void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count)
 {
-	extern cvar_t	*cl_parental_lock;
-	extern cvar_t	*cl_parental_override;
 	int			i, j;
 	int			color;
 	cparticle_t	*p;
@@ -1472,7 +1456,6 @@ void CL_DiminishingTrail (vec3_t start, vec3_t end, centity_t *old, int flags)
 	vec3_t		move;
 	vec3_t		vec;
 	float		len;
-	extern void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
 
 	VectorCopy (start, move);
 	VectorSubtract (end, start, vec);
@@ -2008,10 +1991,6 @@ An entity has just been parsed that has an event value
 the female events are there for backwards compatability
 ==============
 */
-// (cl_sfx_footsteps is the [9][4] array below)
-extern struct sfx_s	*cl_sfx_falls[9];
-extern struct sfx_s	*cl_sfx_footsteps[9][4];
-
 
 /*
 ===============

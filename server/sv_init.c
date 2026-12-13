@@ -90,8 +90,6 @@ SV_Begin_f). Not: paths with "..", programs, files outside a directory, files in
 */
 static void SV_DownloadIndex (const char *name)
 {
-	extern int		file_from_pak;		// files.c: the last file loaded came from a PAK
-	extern cvar_t	*allow_download;	// sv_main.c
 	const char		*ext;
 	int				i;
 

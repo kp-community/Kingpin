@@ -48,12 +48,6 @@ cvar_t		*con_notifylines;	// notify lines at the top of the screen (4, Quake II'
 cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, kingpin.exe's)
 
 
-#define		MAXCMDLINE	256
-extern	char	key_lines[32][MAXCMDLINE];
-extern	int		edit_line;
-extern	int		key_linepos;
-extern	int		key_edittime;
-		
 
 /*
 The text of the console, the notify lines and DrawString / DrawAltString is drawn as in the community patch: with the scoreboard
@@ -415,7 +409,6 @@ Console scale (con_scale: 0 = automatic from the screen height, 1 = original, la
 The text is laid out and drawn in a virtual screen of width/s x height/s (re.Set2DScale, as the HUD); the background
 picture is drawn first on the real screen so it still fills it.
 */
-extern float SCR_ConScale (void);
 static float con_s = 1;		// scale in effect for this frame's console drawing
 static int ConVW (void)
 {
@@ -821,8 +814,6 @@ Draws the last few lines of output transparently over the game top
    2 * con_notifytime.  The say: prompt is also drawn in that font (6 pixel columns). */
 void Con_DrawNotify (void)
 {
-	extern float	con_notify_color[3];	/* text colour handed to DrawCharScoreboard */
-	extern cvar_t	*cl_oldchat;
 	int		x, v;
 	char	*text;
 	int		i, j;
@@ -837,8 +828,6 @@ void Con_DrawNotify (void)
 	qboolean	shown;
 
 	{
-		extern qboolean SCR_HudClassic (void);
-
 		if (SCR_HudClassic ())
 			scale = viddef.width * (1.0f/640);		// as kingpin.exe
 		else

@@ -35,9 +35,6 @@ static void	 SpinControl_DoSlide( menulist_s *s, int dir );
 #define RCOLUMN_OFFSET  16
 #define LCOLUMN_OFFSET -16
 
-extern refexport_t re;
-extern viddef_t viddef;
-
 #define VID_WIDTH M_VW()
 #define VID_HEIGHT M_VH()
 
@@ -130,8 +127,6 @@ void Field_Draw( menufield_s *f )
 
 qboolean Field_Key( menufield_s *f, int key )
 {
-	extern int keydown[];
-
 	switch ( key )
 	{
 	case K_KP_SLASH:
@@ -380,7 +375,6 @@ void Menu_Center( menuframework_s *menu )
 
 void Menu_Draw( menuframework_s *menu )
 {
-	extern void M_Main_Draw( void );	// menu.c: the animated menu backdrop, drawn under every menu
 	int i;
 	menucommon_s *item;
 
@@ -465,7 +459,6 @@ void Menu_DrawStatusBar( const char *string )
 		int maxcol = VID_WIDTH / 8;
 		int col = maxcol / 2 - l / 2;
 
-		extern float SCR_MenuScale (void);
 		int lift = SCR_MenuScale () > 1 ? 4 : 0;		/* scaled menus: the original line sits on the last 8 rows and touches the screen edge */
 
 		Draw_Fill( 0, VID_HEIGHT-8-lift, VID_WIDTH, 8+lift, 2 );

@@ -42,7 +42,7 @@ typedef struct
 	float	arg[5];
 } kp_lightpaint_t;
 kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];
-static float	last_gib_sound;		// only CL_AddExplosions uses it
+static float	last_gib_sound;		// cls.frametime of the last thud; only CL_AddExplosions uses it
 
 typedef enum
 {
@@ -125,10 +125,6 @@ int				cl_rail_color = 922;	// red
 cl_sustain_t	cl_sustains[MAX_SUSTAINS];
 //ROGUE
 
-//PGM
-extern void CL_TeleportParticles (vec3_t org);
-//PGM
-
 void CL_BlasterParticles (vec3_t org, vec3_t dir);
 void CL_ExplosionParticles (vec3_t org);
 void CL_BFGExplosionParticles (vec3_t org);
@@ -190,10 +186,6 @@ void CL_RegisterTEntSounds (void)
 	char	name[MAX_QPATH];
 	char	*surface[9] = {"step pavement", "step rug", "step gravel", "step metal heavy",
 		"step metal light", "step tin", "step marble", "step wood", "step water"};
-	extern struct sfx_s	*cl_sfx_falls[9];
-	extern struct sfx_s	*cl_sfx_footsteps[9][4];
-	extern struct sfx_s	*cl_sfx_arc, *cl_sfx_electrica, *cl_sfx_expl1, *cl_sfx_expl1b_big, *cl_sfx_boom2;
-	extern struct sfx_s	*cl_sfx_fall2, *cl_sfx_fall1, *cl_sfx_jibs;
 
 	// PMM - version stuff
 //	Com_Printf ("%s\n", ROGUE_VERSION_STRING);
@@ -229,8 +221,6 @@ CL_RegisterTEntModels
 */
 void CL_RegisterTEntModels (void)
 {
-	extern struct model_s	*cl_mod_gib[5];
-
 	cl_mod_gib[0] = re.RegisterModel ("models/props/gibs/gib1.mdx");
 	cl_mod_gib[1] = re.RegisterModel ("models/props/gibs/gib2.mdx");
 	cl_mod_gib[2] = re.RegisterModel ("models/props/gibs/gib3.mdx");
@@ -252,12 +242,11 @@ void CL_ClearTEnts (void)
 	memset (cl_rails, 0, sizeof(cl_rails));
 }
 
-/* finds a sustain slot (cl_sustain_list, 32 entries of 0x24 bytes) whose first dword is not cl.time, stamps it with cl.time and
+/* finds a sustain slot (in cl_sustain_list) whose first dword is not cl.time, stamps it with cl.time and
    returns it; NULL when all 32 are stamped.  The first dword is the same field CL_ProcessSustain tests as "id > 0".  Returns void * because the
    entry type is local to the functions that use it. */
 void *CL_AllocSustain (void)
 {
-	extern kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];
 	int			i;
 
 	for (i=0 ; i< 32 ; i++)
@@ -493,7 +482,6 @@ void CL_MetalSparks (vec3_t org, vec3_t dir, int count);
 void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow);
 void CL_AddSnowParticle (vec3_t org, float top, float floorz);
 void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused);
-void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
 
 /* Kingpin's CL_ParseTEnt: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
    re.SFXSpritesNew (13 stack arguments).
@@ -501,9 +489,6 @@ void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
    are two copies that differ only in the sprite id (as in the original game). */
 void CL_ParseTEnt (void)
 {
-	extern struct sfx_s	*cl_sfx_arc, *cl_sfx_expl1, *cl_sfx_expl1b_big, *cl_sfx_boom2, *cl_sfx_jibs;
-	extern struct model_s	*cl_mod_gib[5];
-	extern cvar_t		*cl_parental_lock, *cl_parental_override, *cl_bloodtime, *cl_fireworks;
 	int		type;
 	/* scratch locals shared by several Kingpin cases: shf0 = ART_BURN radius + SFXFIREGO life, shf1 = `life` of the SFX
 	   fire/smoke/steam cases (+ EXPLOSION1 h2), shf2 = `w` of SFXFIRE/SFXFIRET, shi0 = SFXFIREGO k + SNOW ny, shi1 = `size` of
@@ -1494,10 +1479,6 @@ void CL_AddExplosions (void)
 {
 	/* Quake II's CL_AddExplosions with Kingpin's additions: ex_gib physics (velocity, gravity, trace, bounce, spin,
 	   thud sound) and the one-shot lightpaint. */
-	extern struct sfx_s	*cl_sfx_jibs;
-	extern void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
-	extern trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
-	extern float	last_gib_sound;	// cls.frametime of the last thud
 	entity_t	*ent;
 	int			i;
 	explosion_t	*ex;
@@ -1752,8 +1733,7 @@ void CL_AddLasers (void)
 /* PMM - CL_Sustains */
 void CL_ProcessSustain (void)
 {
-	/* the 32 entries of 0x24 bytes (Kingpin's sustains) are queued as lightpaint sources once */
-	extern kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];	// 32 x 0x24 = 0x480 bytes
+	/* the sustains in cl_sustain_list are queued as lightpaint sources once */
 	int				i;
 
 	for (i=0 ; i< MAX_SUSTAINS; i++)

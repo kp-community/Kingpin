@@ -240,7 +240,6 @@ static void CL_AnimEventSounds (const ranim_def_t *def)
 // leaves the port now rather than mid-flight); returns how many sound events the observation fires
 static int CL_AnimFireEjects (const cla_t *a, const ranim_def_t *def)
 {
-	extern void CL_CasingEvent (const char *eject_name, int t_ms);	/* cl_casings.c */
 	int			k, nsound = 0;
 
 	for (k = 0; k < a->nfire; k++)

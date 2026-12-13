@@ -706,6 +706,11 @@ qboolean	CM_HeadnodeVisible (int headnode, byte *visbits);
 void		CM_WritePortalState (FILE *f);
 void		CM_ReadPortalState (FILE *f);
 
+extern int			numtexinfo;
+extern mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];	// the loaded map's surfaces, by texinfo number
+extern int			c_traces, c_brush_traces;		// box traces and brush traces counted since the "showtrace" line last printed them
+extern int			c_pointcontents;				// point contents tests counted the same way
+
 /*
 ==============================================================
 
@@ -722,6 +727,7 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 void Pmove (pmove_t *pmove);
 
 extern int pm_trace_clip_ents;	// nonzero: CL_PMTrace clips against entities and SV_PointContents counts non-BSP entities
+extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.kp_vehicle_vec
 
 /*
 ==============================================================
@@ -740,6 +746,10 @@ int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if 
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
+extern	cvar_t	*fs_basedir;	// the folder the game directories are in
+extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
+int		Developer_searchpath (int who);	// who 1: a game directory named xatrix is on the search path
+char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
@@ -856,6 +866,12 @@ float	crand(void);	// -1 to 1
 extern	cvar_t	*developer;
 extern	cvar_t	*verbose;		// Kingpin: with developer, enables Com_Dprintf output
 extern	cvar_t	*dedicated;
+extern	cvar_t	*timescale;		// common.c
+extern	cvar_t	*allow_download;		// sv_main.c: what the server sends, and what a client asks for
+extern	cvar_t	*allow_download_players;
+extern	cvar_t	*allow_download_models;
+extern	cvar_t	*allow_download_sounds;
+extern	cvar_t	*allow_download_maps;
 extern	cvar_t	*fixedtime;
 extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
 extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
@@ -920,6 +936,8 @@ qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_CopyProtect (void);
 void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
+extern	cvar_t	*win_allowalttab;	// the options menu's Alt+Tab setting (win32/win_focus.c, unix/sys_unix.c)
+extern	unsigned	sys_frame_time;	// the time of the message pump's latest pass, in milliseconds
 
 /*
 ==============================================================
@@ -937,6 +955,28 @@ void CL_Frame (int msec);
 void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);
+extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
+void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
+int CL_LogFields (char *buf, int size);		// the client's logfmt fields for the startup event
+qboolean CL_DownloadActive (void);		// cl_parse.c: a download is running (the frame loop is then not paced)
+float CL_FrameRateLimit (void);			// the frame rate the main loop paces at (sys_win.c); 0 = no limit
+extern	cvar_t	*cl_maxfps;
+
+// the frame trace (cl_main.c), marked by the main loop, the server and the platform layer
+extern	int		cl_lag_on;				// the trace is recording
+extern	double	cl_lag_game_ms;			// the game's time in this frame, added by SV_Frame
+double CL_LagMs (void);					// the trace's clock: the performance counter in milliseconds
+void CL_LagEvent (const char *kind, const char *name, double ms);	// a mark in the trace
+void CL_LagFrameBegin (int msec);
+void CL_LagMarkSv (void);
+void CL_LagFrameEnd (void);
+void CL_LagDump (const char *why);
+
+// the "+activate" / "-activate" button (cl_input.c); the server's user commands press it for the listen server's client
+struct kbutton_s;
+extern	struct kbutton_s	in_activate;
+void KeyDown (struct kbutton_s *b);
+void KeyUp (struct kbutton_s *b);
 
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);

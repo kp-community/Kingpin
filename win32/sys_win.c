@@ -135,7 +135,6 @@ void WinError (void)
 }
 
 char cd_mci_err[256];		/* MCI error text of the CD check */
-extern int cd_check_skip;	/* set when the CD check is to be skipped */
 
 /* the copy protection's fatal error, message box "Tragic Error", then exit */
 void Sys_TragicError (char *message)
@@ -867,12 +866,10 @@ static cvar_t	*timedemo_var;		// optimised branch: see the frame loop
 #endif
 static cvar_t	*sys_precise;		// 1: pace the frame loop with the performance counter (see the frame loop)
 static cvar_t	*cpusleep;			// 1: the frame loop waits asleep, never spinning (lower CPU use; frames may start ~1 ms late)
-extern cvar_t	*cl_maxfps;
-double			cl_lag_msg_ms, cl_lag_late_ms;	// wip-lag frame trace inputs (cl_main.c)
+double			cl_lag_msg_ms, cl_lag_late_ms;	// the frame trace's inputs (cl_sys.h)
 int				cl_lag_waited;
-double			cl_lag_loop_us[4];	// wip-lag: this pass of the frame loop, performance counter microseconds: its top, the message pump's start and end, the end of the wait for the frame's time
-extern qboolean	CL_DownloadActive (void);	// cl_parse.c: a download is running (the frame loop is then not paced)
-int				Sys_FramePaced;		// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+double			cl_lag_loop_us[4];
+int				Sys_FramePaced;		// set by the frame loop while it paces frames itself (cl_sys.h)
 double			sys_frame_exact_ms;	// the time of this pass of the frame loop from the performance counter (the engine's own time is whole milliseconds)
 
 /*
@@ -1084,7 +1081,6 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			double			now, interval = 0;
 
 			{
-				extern float	CL_FrameRateLimit (void);
 				float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async (N6)
 
 				if (fps > 0)

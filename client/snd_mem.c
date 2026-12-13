@@ -309,9 +309,6 @@ S_LoadSound
 static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld);
 sfxcache_t *S_LoadSound (sfx_t *s)
 {
-	extern int cl_lag_on;
-	extern double CL_LagMs (void);
-	extern void CL_LagEvent (const char *kind, const char *name, double ms);
 	sfxcache_t	*r;
 	double		t0;
 

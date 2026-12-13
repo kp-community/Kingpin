@@ -53,8 +53,6 @@ float	wobble_velocity[3] = {0, 0, 0};
 float	wobble_target[3] = {0, 0, 0};
 
 
-extern	struct model_s	*cl_mod_powerscreen;
-
 //PGM
 int	vidref_val;
 entity_t	*cl_player_entity_ptr;
@@ -330,16 +328,6 @@ Can go from either a baseline or a previous packet_entity
 */
 void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bits)
 {
-	/* the client's static light table (cl_fx.c, 32 byte entries) */
-	typedef struct
-	{
-		vec3_t	org;
-		vec3_t	color;
-		float	intensity;
-		byte	style;
-	} kp_cl_light_t;
-	extern kp_cl_light_t	cl_junior_pool[];
-
 	int			i, j, shift, idx;
 	unsigned	partmask, submask, skinmask, lightbits;
 
@@ -888,9 +876,6 @@ CL_ParseFrame
 */
 void CL_ParseFrame (void)
 {
-	extern float	cl_time_frac;	/* cl_main.c */
-	extern int		cl_clock_smooth, cl_clock_new, cl_lag_clamp;	/* cl_main.c: the clock follows the snapshots */
-	extern float	cl_clock_err;
 	int			cmd;
 	int			len;
 	frame_t		*old;
@@ -1018,11 +1003,7 @@ void CL_ParseFrame (void)
 	
 		// fire entity events
 		CL_FireEntityEvents (&cl.frame);
-		{
-			extern void CL_AnimObserveFrame (void);	/* cl_anim.c: the animation tracker watches the frame stream */
-
-			CL_AnimObserveFrame ();
-		}
+		CL_AnimObserveFrame ();
 		CL_CheckPredictionError ();
 		CL_NetStats_ServerFrame (cl.frame.serverframe);	// net.window ack delay (cl_netstats.c)
 	}
@@ -1041,7 +1022,6 @@ INTERPOLATE BETWEEN FRAMES TO GET RENDERING PARMS
    against the world each frame, then drawn as SFX sprites along the chain.  Arguments: entity_t *, entity_state_t *,
    muzzle origin. */
 
-extern cvar_t			*hand;					/* cl_main.c */
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	/* cl_view.c; declared here, as in cl_tent.c, so the arguments go as floats */
 
 /*
@@ -1776,9 +1756,6 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 	}
 	ent->model = cl.model_draw[modelindex];
 }
-extern cvar_t		*cl_parental_lock;
-extern cvar_t		*cl_parental_override;
-extern int			in_moveleft_down, in_moveright_down;	/* cl_input.c: 0/1 copies of the move left / right buttons */
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
@@ -1826,9 +1803,6 @@ Kingpin: custom player models are lists of MDX model parts, the weapon is a mode
 flame junctions, hovercar / bike wobble of the local player, parental lock and the alpha-in-effects trick.
 ===============
 */
-extern int	ej_hide_active;			/* cl_casings.c: a model index to skip (0: none) */
-extern int	CL_CasingHidden (int modelindex);
-
 void CL_AddPacketEntities (frame_t *frame)
 {
 	entity_t			ent;
@@ -1846,14 +1820,8 @@ void CL_AddPacketEntities (frame_t *frame)
 	vec3_t				vel, tmp, f, u, rt, v;
 	int pt1;
 	int					anim_handle;
-	extern int CL_AnimEntityHandle (const entity_state_t *s1);	/* cl_anim.c */
-	extern int CL_AnimPartHandle (int handle, struct model_s *model);	/* cl_anim.c */
 
-	{
-		extern void CL_CasingsHideBegin (void);			/* cl_casings.c */
-
-		CL_CasingsHideBegin ();
-	}
+	CL_CasingsHideBegin ();
 
 	// bonus items rotate at a fixed rate
 	spin = cl.time/10;
@@ -2497,8 +2465,6 @@ void CL_AddPacketEntities (frame_t *frame)
 CL_AddViewWeapon
 ==============
 */
-extern cvar_t *cl_gunanyfov;
-
 void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 {
 	entity_t	gun;		// view model
@@ -2558,17 +2524,9 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 
-	{
-		extern int CL_AnimViewWeaponHandle (void);	/* cl_anim.c: the animation layer's request of the view weapon */
+	anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
 
-		anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();
-	}
-
-	{
-		extern void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);	/* cl_casings.c */
-
-		CL_CasingsGun (gun.origin, gun.angles, anim_handle, ps, ops);
-	}
+	CL_CasingsGun (gun.origin, gun.angles, anim_handle, ps, ops);
 
 	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 	{
@@ -2576,11 +2534,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 		{
 			gun.invisible_objects = ps->model_parts[i].invisible_objects;
 			CL_SetEntityModel (&gun, ps->model_parts[i].modelindex);
-			{
-				extern int CL_AnimPartHandle (int handle, struct model_s *model);	/* cl_anim.c */
-
-				gun.anim = (unsigned short)CL_AnimPartHandle (anim_handle, gun.model);
-			}
+			gun.anim = (unsigned short)CL_AnimPartHandle (anim_handle, gun.model);
 			memcpy (gun.skinnum_parts, ps->model_parts[i].skinnum, MAX_MODELPART_OBJECTS);
 			gun.has_parts = 1;
 			if (cl_gunalpha->value > 0)		// 0 and below: the weapon is not drawn
@@ -2623,7 +2577,6 @@ void CL_ViewEaseClear (void)
 
 static float CL_ViewEase (view_ease_t *e, float value, qboolean snap, float retarget)
 {
-	extern float	cl_time_frac;		/* cl_main.c */
 	int		delta;
 	float	age;
 
@@ -2709,13 +2662,6 @@ Sets cl.refdef view values
 */
 void CL_CalcViewValues (void)
 {
-	extern cvar_t	*cam_zofs, *cam_speed, *cam_dist;	/* cl_main.c */
-	extern vec3_t	cam_hull_mins, cam_hull_maxs;			/* chase camera trace hull (mins, maxs) */
-	extern float	cam_last_dist;						/* chase camera: last trace distance */
-	extern int		cam_last_time;						/* chase camera: cl.time of the last update, -1 = none */
-	extern float	cam_offset[3];					/* chase camera: smoothed offset */
-	extern int		cl_clock_smooth;				/* cl_main.c: live play with the clock following the snapshots */
-
 	int			i;
 	float		lerp, backlerp;
 	player_state_t	*ps, *ops;
@@ -2910,10 +2856,6 @@ Emits all entities, particles, and lights to the refresh
 */
 void CL_AddEntities (void)
 {
-	extern int	cl_lag_clamp;		/* cl_main.c: the frame trace */
-	extern float	cl_time_frac;	/* cl_main.c */
-	extern int	cl_clock_smooth;	/* cl_main.c: the clock follows the snapshots */
-
 	if (cls.state != ca_active)
 		return;
 

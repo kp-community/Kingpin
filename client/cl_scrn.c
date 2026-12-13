@@ -34,16 +34,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "cl_sys.h"
 void SCR_HudBegin (void);
 void SCR_HudEnd (void);
-float SCR_Active2DScale (void);
-qboolean SCR_HudClassic (void);
 
-static int	leader_anim_oldframe;
+static int	leader_anim_oldframe;		// the old frame
 static int	leader_anim_frame;
-int	leader_anim_time = 0;
+int	leader_anim_time = 0;		// realtime of the last SCR_DrawClientModel call
 int	scr_stoprender = 0;
-int	leader_anim_first = 0;
+int	leader_anim_first = 0;		// first frame of the running sequence
 cvar_t	*scr_hud;
 
 float		scr_con_current;	// aproaches scr_conlines at scr_conspeed
@@ -754,8 +753,8 @@ char		*sb_nums[5][11] =
 	{"/pics/rhud_0.tga", "/pics/rhud_1.tga", "/pics/rhud_2.tga", "/pics/rhud_3.tga", "/pics/rhud_4.tga", "/pics/rhud_5.tga", "/pics/rhud_6.tga", "/pics/rhud_7.tga", "/pics/rhud_8.tga", "/pics/rhud_9.tga", "/pics/rhud_-.tga"},
 	{"/pics/rrhud_0.tga", "/pics/rrhud_1.tga", "/pics/rrhud_2.tga", "/pics/rrhud_3.tga", "/pics/rrhud_4.tga", "/pics/rrhud_5.tga", "/pics/rrhud_6.tga", "/pics/rrhud_7.tga", "/pics/rrhud_8.tga", "/pics/rrhud_9.tga", "/pics/rrhud_-.tga"}
 };
-int		leader_anim_last = 31;
-int		leader_anim_seqs[8] = {0, 31, 37, 46, 47, 62, 63, 77};
+int		leader_anim_last = 31;		// last frame of the running sequence
+int		leader_anim_seqs[8] = {0, 31, 37, 46, 47, 62, 63, 77};	// the sequences as {first, last} frames: the idle one, then three others
 
 #define	ICON_WIDTH	24
 #define	ICON_HEIGHT	24
@@ -1126,12 +1125,6 @@ switches to one of three alternative sequences).  Called by the "leader" layout 
 */
 void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 {
-	extern int	leader_anim_time;		/* realtime of the last call */
-	extern int	leader_anim_first;		/* first frame of the running sequence */
-	extern int	leader_anim_last;		/* last frame of the running sequence (initially 31) */
-	extern int	leader_anim_seqs[8];	/* sequences {first, last}: 0..31 idle, then 37..46, 47..62, 63..77 */
-	extern int	leader_anim_oldframe;		/* old frame */
-	extern int	leader_anim_frame;		/* frame */
 	refdef_t	refdef;
 	entity_t	ents[9];
 	vec3_t		forward;
@@ -1374,8 +1367,6 @@ float SCR_MenuScale (void)
 /* con_scale: the same for the console (0 = automatic, 1 = original) */
 float SCR_ConScale (void)
 {
-	extern cvar_t	*con_scale;
-
 	return SCR_Scale2D (con_scale);
 }
 
@@ -1475,7 +1466,6 @@ sx = width/640, sy = height/480.  A few coordinates are approximate (marked).
 */
 void SCR_ExecuteLayoutString (char *s, int hud)
 {
-	extern cvar_t	*hudguys, *hudtalk;
 	static int		hud_skip = 0;
 	static cvar_t	*maxclients = 0;
 	static int		zero_offsets[6] = {0};
@@ -2507,10 +2497,6 @@ A demo that does not play at its normal speed shows the speed, the time into the
 in the same characters.
 ==============
 */
-extern double Sys_MicroSeconds (void);
-extern double CL_LagMs (void);			/* cl_main.c: the frame trace's clock */
-extern void CL_LagPresent (double t0);	/* cl_main.c */
-
 static void SCR_DrawFPSText (const char *text)
 {
 	static const float	colors[2][3] = {{0.7f, 0.7f, 0.55f}, {0.9f, 0.9f, 0.7f}};

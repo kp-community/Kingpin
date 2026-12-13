@@ -279,7 +279,6 @@ Returns true if the file exists, otherwise it attempts
 to start a download from the server.
 ===============
 */
-extern cvar_t *allow_download_players;	// local declaration (cl_main.c); client.h does not declare it
 qboolean	CL_CheckOrDownloadFile (char *filename)
 {
 	long	len;
@@ -1675,25 +1674,6 @@ void CL_ParseClientinfo (int player)
 		CL_LoadClientinfo (ci, s);
 }
 
-// entries of 0x14 bytes (CS_LIGHTFLARES strings "%i %i %f %f %f %f"), declared locally
-typedef struct
-{
-	byte	a, b;
-	short	pad;
-	float	v[4];
-} kp_lightflare_t;
-extern kp_lightflare_t	cl_lightflare_pool[];
-
-// entries of 0x20 bytes (CS_JUNIORS strings "%f %f %f %f %f %f %i %i"), declared locally
-typedef struct
-{
-	float	v[6];
-	float	f;
-	byte	b;
-	byte	pad[3];
-} kp_junior_t;
-extern kp_junior_t	cl_junior_pool[];
-
 /*
 As the community patch: an image configstring is registered only when it starts with '/' (a full path); any other name is
 blanked and not registered.
@@ -1768,18 +1748,18 @@ void CL_UpdateConfigString (char *s, int i)
 	{
 		cl_num_lightflares = i - CS_LIGHTFLARES;
 		k = cl_num_lightflares;
-		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].v[0], &cl_lightflare_pool[k].v[1], &cl_lightflare_pool[k].v[2], &cl_lightflare_pool[k].v[3]);
-		cl_lightflare_pool[k].a = (byte)p;
-		cl_lightflare_pool[k].b = (byte)q;
+		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
+		cl_lightflare_pool[k].flags = (byte)p;
+		cl_lightflare_pool[k].type = (char)q;
 		cl_num_lightflares++;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
 		k = cl_num_juniors;
-		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].v[0], &cl_junior_pool[k].v[1], &cl_junior_pool[k].v[2], &cl_junior_pool[k].v[3], &cl_junior_pool[k].v[4], &cl_junior_pool[k].v[5], &p, &q);
+		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].org[0], &cl_junior_pool[k].org[1], &cl_junior_pool[k].org[2], &cl_junior_pool[k].color[0], &cl_junior_pool[k].color[1], &cl_junior_pool[k].color[2], &p, &q);
 		k = cl_num_juniors;
-		cl_junior_pool[k].f = (float)p;
-		cl_junior_pool[k].b = (byte)q;
+		cl_junior_pool[k].intensity = (float)p;
+		cl_junior_pool[k].style = (byte)q;
 		cl_num_juniors++;
 	}
 }

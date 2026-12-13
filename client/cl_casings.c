@@ -268,7 +268,6 @@ void CL_CasingEvent (const char *eject_name, int t_ms)
 // CL_AddViewWeapon: the weapon as submitted this frame
 void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops)
 {
-	extern const ranim_req_t	*CL_AnimReqOf (int handle);
 	const ranim_req_t			*rq;
 	int							i;
 
@@ -296,7 +295,6 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 // the model index the packet entities skip while the view weapon has an ejector with `hide model`
 void CL_CasingsHideBegin (void)
 {
-	extern const ranim_def_t	*CL_AnimViewWeaponDef (void);
 	const ranim_def_t			*d;
 	ejector_t					*e;
 
@@ -656,7 +654,6 @@ static void CL_CasingList_f (void)
 
 static void CL_CasingEject_f (void)
 {
-	extern const ranim_def_t	*CL_AnimViewWeaponDef (void);
 	const ranim_def_t			*d = CL_AnimViewWeaponDef ();
 	int							n = Cmd_Argc () > 1 ? atoi (Cmd_Argv (1)) : 1, i;
 	ejector_t					*e;

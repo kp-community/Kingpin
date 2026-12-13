@@ -56,6 +56,7 @@ typedef struct
 } console_t;
 
 extern	console_t	con;
+extern	cvar_t		*con_scale;		// the console's 2D scale (0 = automatic, 1 = original)
 
 void Con_DrawCharacter (int cx, int line, int num);
 
@@ -71,5 +72,4 @@ void Con_ClearNotifyKeepChat (void);
 void Con_SaveHistory (void);			// conhist.txt: the typed lines, when con_history is set
 void Con_ScrollToTop (void);
 void Con_ToggleConsole_f (void);
-void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
 void Con_SetStatus (const char *text);		// a transient status line (loading progress); NULL or "" clears it

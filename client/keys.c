@@ -28,7 +28,6 @@ key up events are sent even if in console mode
 */
 
 
-#define		MAXCMDLINE	256
 char	key_lines[32][MAXCMDLINE];
 int		key_linepos;
 int		key_edittime;		// cls.realtime of the last edit: the cursor shows for a moment after it

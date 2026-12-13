@@ -23,8 +23,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /* data defined in this file */
 
-char	fs_last_file[64];
-char	fs_lastfile_set = 0;
+char	fs_last_file[64];			// a copy of the last filename opened
+char	fs_lastfile_set = 0;		// set to 1 on entry to FS_FOpenFile; FS_Read's zero-byte error checks it
 cvar_t	*patch_snapshotfile;
 
 // define this to dissalow any data but the demo pak file
@@ -299,8 +299,6 @@ a seperate file.
 ===========
 */
 int file_from_pak = 0;
-extern char fs_lastfile_set;	/* set to 1 on entry; FS_Read's zero-byte error checks it */
-extern char fs_last_file[64];	/* copy of the last filename opened */
 
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
@@ -1170,7 +1168,6 @@ char *FS_NextPath (char *prevpath)
 
 void patch_snapshot_f (void);
 void patch_create_f (void);
-extern cvar_t *patch_snapshotfile;
 
 
 /*

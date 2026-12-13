@@ -45,6 +45,7 @@ int			S_StartEventAt (struct sfx_s *sfx, float fvol, int begin, double T, int ob
 int			S_CancelEvent (int tag);
 void S_StartWorldSound (vec3_t origin, struct sfx_s *sfx, float fvol);	// a casing impact, from the world at origin, on the mixer's clock without moving the start drift
 qboolean CL_AnimMuted (const char *sound);								// cl_anim.c
+qboolean CL_AnimEventsActive (void);								// cl_anim.c
 void S_SetRegisterClientSounds (void);										// snd_setplay.c
 
 void S_RawSamples (int samples, int rate, int width, int channels, byte *data);

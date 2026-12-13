@@ -335,6 +335,16 @@ extern	cvar_t	*cl_vwep;
 
 extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirror")
 
+extern	cvar_t	*hand;
+extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
+extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
+extern	cvar_t	*hudtalk, *hudguys;
+extern	cvar_t	*r_sfx_pause, *r_lightflares;
+extern	cvar_t	*cl_fireworks, *cl_bloodtime;
+extern	cvar_t	*cl_captions, *cl_oldchat;
+extern	cvar_t	*cl_parental_lock, *cl_parental_override;
+extern	cvar_t	*cl_gunanyfov;			// cl_view.c
+
 typedef struct
 {
 	int		key;				// so entities can reuse same entry
@@ -351,6 +361,36 @@ extern	centity_t	cl_entities[MAX_EDICTS];
 // Kingpin client globals (CL_ClearState resets the first three)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
 extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
+
+// a light flare (cl_lightflare_pool, from the CS_LIGHTFLARES strings; cl_cin.c defines the pool)
+typedef struct
+{
+	byte	flags;		// V_RenderView's state for it: bit 0 occluded last frame, bit 1 fixed size
+	char	type;		// FLARE_* (cl_view.c), signed
+	vec3_t	pos;
+	float	size;
+} kp_lightflare_t;
+extern	kp_lightflare_t	cl_lightflare_pool[MAX_LIGHTFLARES];
+
+// a light the server gives the models (cl_junior_pool, from the CS_JUNIORS strings; cl_cin.c defines the pool)
+typedef struct
+{
+	vec3_t	org;
+	vec3_t	color;
+	float	intensity;
+	byte	style;
+} kp_junior_t;
+extern	kp_junior_t	cl_junior_pool[MAX_JUNIOR_STRINGS];
+
+// the clock (cl_main.c: CL_Frame sets these; cl_ents.c, cl_pred.c and cl_view.c read them)
+extern	float		cl_time_frac;		// milliseconds to add to cl.time for the exact time of this frame (see CL_Frame); 0 = cl.time is all there is
+extern	float		cl_move_frac;		// the same for the predicted movement: not reset when cl.time is clamped to a snapshot (the commands' time runs on)
+extern	int			cl_clock_smooth;	// this frame the clock is run this way (no clamps to the snapshot)
+extern	int			cl_clock_new;		// a snapshot came in this frame
+extern	float		cl_clock_err;		// ms the clock is ahead of the newest snapshot's interval start, less what has been taken out since
+extern	int			cl_lag_clamp;		// cl.time was clamped to the snapshot this frame (-1 low, 1 high)
+extern	int			cl_async_on;		// this frame took the cl_async path
+extern	int			cl_pending_msec;	// the time the pending command covers; 0 = none
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
 extern	int			pm_trace_mask_extra;	// nonzero: CL_PMTrace also stops at water, slime and lava
@@ -550,6 +590,33 @@ void CL_ParseLayout (void);
 
 
 //
+// cl_anim.c: the animation layer (see ranim.h)
+//
+void CL_AnimInit (void);
+void CL_AnimClear (void);
+void CL_AnimBeginScene (void);			// the animation requests of the last scene go with its entities
+void CL_AnimSend (void);				// the animation requests that go with the entities (also when the last refdef is re-rendered)
+void CL_AnimObserveFrame (void);		// the animation tracker watches the frame stream
+void CL_AnimEventsFrame (void);			// the view weapon's predicted events
+int CL_AnimEntityHandle (const entity_state_t *s1);
+int CL_AnimPartHandle (int handle, struct model_s *model);
+int CL_AnimViewWeaponHandle (void);		// the animation layer's request of the view weapon
+const ranim_req_t *CL_AnimReqOf (int handle);
+const ranim_def_t *CL_AnimViewWeaponDef (void);
+
+//
+// cl_casings.c
+//
+void CL_CasingsInit (void);
+void CL_CasingsLoad (void);				// the X.eject files of the map's weapons, with the map
+void CL_CasingEvent (const char *eject_name, int t_ms);
+void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);
+void CL_CasingsHideBegin (void);
+extern	int		ej_hide_active;			// a model index to skip (0: none)
+int CL_CasingHidden (int modelindex);
+void CL_AddCasings (void);				// after the fovs are known, last in the entity list
+
+//
 // cl_main
 //
 extern	refexport_t	re;		// interface to refresh .dll
@@ -566,11 +633,13 @@ void CL_RefreshServerPings (void);
 #define CL_SEARCH_INTERVAL	60000		// ms: the master server is asked, and the Join Server list cleared, at most this often
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
+void CL_DownloadClearNewModels (void);	// CL_Disconnect: the player models downloaded in this connection are forgotten
+void CL_LagPresent (double t0);			// around the renderer's end of frame (the buffer swap) for the frame trace: t0 is the time before it
 
 //
 // cl_input
 //
-typedef struct
+typedef struct kbutton_s
 {
 	int			down[2];		// key nums holding it down
 	unsigned	downtime;		// msec timestamp
@@ -581,7 +650,6 @@ typedef struct
 extern	kbutton_t	in_mlook, in_klook;
 extern 	kbutton_t 	in_strafe;
 extern 	kbutton_t 	in_speed;
-extern 	kbutton_t 	in_activate;	// "+activate" / "-activate"
 
 extern	cvar_t	*cl_physical_memory;	// defined in cl_main.c (CL_CheckSystem)
 
@@ -601,7 +669,6 @@ extern const float	con_colors[12][3];		// console.c: the community patch's text 
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
 /* the download loop (cl_parse.c), see cl_dlsched.h */
-qboolean CL_DownloadActive (void);
 qboolean CL_DownloadPump (void);
 void CL_DownloadSetPending (qboolean on);
 void CL_DownloadClearRefreshed (void);
@@ -635,6 +702,11 @@ void CL_BaseMove (usercmd_t *cmd);
 void IN_CenterView (void);
 
 float CL_KeyState (kbutton_t *key);
+void CL_PendingCmd (usercmd_t *cmd, int msec);	// the command as it would be built now, covering msec milliseconds (cl_async); consumes nothing
+void CL_AsyncInput (void);				// cl_async: a render frame reads the mouse
+qboolean CL_AsyncFirePressed (void);	// the fire button went down since the last command was built
+qboolean CL_InputIdle (void);			// nothing to tell the server: no movement, turning, button or impulse
+extern	int		in_moveleft_down, in_moveright_down;	// 0/1 copies of the move left / move right button state
 void CL_ViewDrag (qboolean down);	// cl_ents.c, from Key_Event: the left mouse button went down / up (turns a demo's view by hand)
 qboolean CL_ViewDragging (void);
 char *Key_KeynumToString (int keynum);
@@ -662,6 +734,11 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s);
 void SHOWNET(char *s);
 void CL_ParseClientinfo (int player);
 void CL_Download_f (void);
+void CL_ParseRestore (void);	// net_message back to the received packet after an error left the parse inside an svc_cpacket
+void CL_DownloadClearMissing (void);	// the files the server said it does not have are forgotten (CL_Disconnect)
+void CL_GetSkinFolders (char *dir, char **parts);	// reads <dir>skinfolder.txt; parts[0..2] = body / head / legs folder names
+qboolean CL_ReadExtras (const char *dir, char names[512]);	// reads <dir>extras.txt
+extern	int		cl_dlranges[16][2], cl_numdlranges;	// the parts of the current server packet that carried download data (a recorded demo leaves them out)
 
 //
 // cl_scrn.c (Kingpin additions)
@@ -670,6 +747,7 @@ void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float s
 void SCR_ExecuteLayoutString (char *s, int hud);	// second arg is (int)scr_hud->value
 void SCR_DrawStats (void);		// layout = cl.configstrings[CS_STATUSBAR] when scr_hud is set
 void SCR_DrawLayout (void);		// layout = cl.layout when STAT_LAYOUTS is set
+int entitycmpfnc (const entity_t *a, const entity_t *b);	// the order the entities are drawn in (qsort)
 
 //
 // cl_view.c
@@ -684,7 +762,8 @@ void V_AddEntity (entity_t *ent);
 void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5);	// same args, second particle array (6000 entries, r_weather_particles)
 void CL_UpdateSparks (void);			// Kingpin flame update, called first by CL_AddParticles
-/* Kingpin spark element (cl_sparks pool, 256 elements) */
+#define	MAX_SPARKS	256		// the size of the cl_sparks pool
+/* Kingpin spark element (cl_sparks pool) */
 typedef struct cspark_s
 {
 	int		active;
@@ -708,6 +787,7 @@ typedef struct cspark_s
 	float	spritegrow;
 	vec3_t	oldorg;
 } cspark_t;
+extern cspark_t	cl_sparks[MAX_SPARKS];		// the spark pool (cl_cin.c defines it): filled by CL_SpawnSpark, walked by CL_UpdateSparks, cleared with the particle lists
 cspark_t *CL_SpawnSpark (vec3_t pos, vec3_t vel, float a, float b);	// fills the first free element of cl_sparks, returns it or NULL
 void CL_AddParticles2 (void);			// Kingpin second particle list pass
 void CL_SetEntityModel (entity_t *ent, int modelindex);	// lazy model + skin registration for an entity_t
@@ -724,6 +804,9 @@ void V_AddLightStyle (int style, float r, float g, float b);
 void CL_RegisterTEntSounds (void);
 void CL_RegisterTEntModels (void);
 void CL_SmokeAndFlash(vec3_t origin);
+extern	struct model_s	*cl_mod_powerscreen, *cl_mod_smoke, *cl_mod_flash;
+extern	struct sfx_s	*cl_sfx_falls[9];
+extern	struct sfx_s	*cl_sfx_footsteps[9][4];
 extern int	cl_rail_color;		// the railgun's colour, three decimal digits (red, green, blue) of 0 to 9 each; svc_muzzleflash3 sets it for one frame
 void CL_RailColor (vec3_t color);	// cl_rail_color as 0 to 1 components
 
@@ -758,6 +841,8 @@ void CL_DiminishingTrail (vec3_t start, vec3_t end, centity_t *old, int flags);
 void CL_FlyEffect (centity_t *ent, vec3_t origin);
 void CL_BfgParticles (entity_t *ent);
 void CL_AddParticles (void);
+void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
+void MakeNormalVectors (vec3_t forward, vec3_t right, vec3_t up);
 void CL_EntityEvent (entity_state_t *ent);
 // RAFAEL
 void CL_TrapParticles (entity_t *ent);
@@ -772,6 +857,9 @@ int M_VW (void);	// menu screen size (virtual, see menusize)
 int M_VH (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
+void M_PopMenu (void);
+void M_Main_Draw (void);		// the animated menu backdrop, drawn under every menu
+void PlayerConfig_ClearSkinSelection (void);	// clears the per-model skin selection (CL_InitLocal)
 // non-zero while the Kingpin main menu is drawn (M_Main_Draw sets 1; M_ForceMenuOff / M_PopMenu clear it; V_RenderView
 // skips the game view while it is set)
 extern int m_mainmenu_active;

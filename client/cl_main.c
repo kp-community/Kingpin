@@ -129,12 +129,6 @@ centity_t		cl_entities[MAX_EDICTS];
 
 entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
 
-extern	cvar_t *allow_download;
-extern	cvar_t *allow_download_players;
-extern	cvar_t *allow_download_models;
-extern	cvar_t *allow_download_sounds;
-extern	cvar_t *allow_download_maps;
-
 //======================================================================
 
 
@@ -147,7 +141,6 @@ Dumps the current net message, prefixed by the length
 */
 void CL_WriteDemoMessage (void)
 {
-	extern int	cl_dlranges[16][2], cl_numdlranges;
 	int		len, swlen, i, pos;
 
 	if (cl_numdlranges)
@@ -716,11 +709,7 @@ void CL_ClearState (void)
 // wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
 	memset (&cl_entities, 0, sizeof(cl_entities));
-	{
-		extern void CL_AnimClear (void);	/* cl_anim.c */
-
-		CL_AnimClear ();
-	}
+	CL_AnimClear ();
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
 	CL_CasingsClear ();
@@ -790,14 +779,8 @@ void CL_Disconnect (void)
 	if (cls.demorecording)
 		CL_Stop_f ();
 
-	{
-		extern void CL_DownloadClearMissing (void);
-
-		extern void CL_DownloadClearNewModels (void);
-
-		CL_DownloadClearMissing ();		// the next server may have those files
-		CL_DownloadClearNewModels ();
-	}
+	CL_DownloadClearMissing ();		// the next server may have those files
+	CL_DownloadClearNewModels ();
 
 	// send a disconnect message to the server
 	final[0] = clc_stringcmd;
@@ -1054,7 +1037,6 @@ Returns false when the list is turned off (empty value).
 static qboolean CL_ServerListPath (char *path, int size)
 {
 	cvar_t	*cv = Cvar_Get ("cl_serverlist", "servers.txt", 0);
-	extern cvar_t	*fs_basedir;
 
 	if (!cv->string[0])
 		return false;
@@ -1564,8 +1546,6 @@ static void CL_MasterPoll (void);
 
 void CL_ReadPackets (void)
 {
-	extern void	CL_ParseRestore (void);
-
 	CL_MasterPoll ();
 	CL_ParseRestore ();		// fast-downloads: an error inside an svc_cpacket left net_message on its content
 
@@ -1684,12 +1664,6 @@ byte *precache_model; // used for skin checking in alias models
 
 
 
-
-extern int			precache_tex;
-extern int			numtexinfo;
-extern mapsurface_t	map_surfaces[];
-extern void CL_GetSkinFolders (char *dir, char **parts);	/* cl_parse.c: reads <dir>skinfolder.txt, parts[0..2] = body / head / legs folder names */
-extern qboolean CL_ReadExtras (const char *dir, char names[512]);	/* cl_parse.c */
 
 /*
 As the community patch: more of what a map and its players need is downloaded, all over the stock "download" /
@@ -2198,7 +2172,6 @@ static int CL_RedlExists (void *ctx, const char *name)
 static int CL_RedlMove (const char *relname)
 {
 	char	path[MAX_OSPATH], bak[MAX_OSPATH + 8];
-	extern char	*FS_Gamedir (void);
 	int		dirs, found = 0;
 
 	for (dirs = 0; dirs < 2; dirs++)
@@ -2363,26 +2336,10 @@ CL_InitLocal
 */
 void CL_InitLocal (void)
 {
-	/* Kingpin cvars defined elsewhere (data map); listed locally, not in a shared header */
-	extern cvar_t	*hudtalk, *hudguys, *props;
-	extern cvar_t	*cam_zofs, *cam_speed, *cam_dist;
-	extern cvar_t	*r_sfx_pause, *r_lightflares, *cl_fireworks, *cl_bloodtime, *cl_captions;
-	extern cvar_t	*directional_lighting, *cl_parental_lock, *cl_parental_password;
-	extern cvar_t	*cl_parental_override, *cl_oldchat, *extras;
-	extern void		PlayerConfig_ClearSkinSelection ();	/* menu.c: clears the per-model skin selection (called without arguments) */
-
 	cls.state = ca_disconnected;
 	cls.realtime = Sys_Milliseconds ();
-	{
-		extern void CL_AnimInit (void);	/* cl_anim.c */
-
-		CL_AnimInit ();
-	}
-	{
-		extern void CL_CasingsInit (void);	/* cl_casings.c */
-
-		CL_CasingsInit ();
-	}
+	CL_AnimInit ();
+	CL_CasingsInit ();
 
 	CL_InitInput ();
 
@@ -2704,8 +2661,6 @@ void CL_SendCommand (void)
 
 
 
-extern cvar_t	*cl_parental_password;	// CL_Frame compares its string with parental_buf
-extern char		parental_buf[];	// char[32]
 int		CL_UpdateReverb_count = 0;
 
 // s_reverb 1: traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume.
@@ -2790,7 +2745,6 @@ CL_Frame
 
 ==================
 */
-extern int Sys_FramePaced;
 float	cl_time_frac;		// milliseconds to add to cl.time for the exact time of this frame (see CL_Frame); 0 = cl.time is all there is
 float	cl_move_frac;		// the same for the predicted movement: not reset when cl.time is clamped to a snapshot (the commands' time runs on)
 
@@ -3036,9 +2990,6 @@ void CL_LagFrameBegin (int msec)
 	lag_cur.t0 = CL_LagMs ();
 	lag_cur.msec = msec;
 	{
-		extern double cl_lag_msg_ms, cl_lag_late_ms;
-		extern int cl_lag_waited;
-		extern double cl_lag_loop_us[4];
 		lag_cur.t_top = cl_lag_loop_us[0] * 0.001;
 		lag_cur.t_pump0 = cl_lag_loop_us[1] * 0.001;
 		lag_cur.t_pump1 = cl_lag_loop_us[2] * 0.001;
@@ -3121,7 +3072,6 @@ static qboolean CL_AsyncActive (void)
 
 // Between two commands the view follows the input: the time since the last command is predicted as a pending command
 // (cl_pred.c). Only in live play at the real clock: demo playback, fixedtime and timescale keep the view of the commands sent.
-extern cvar_t	*timescale;
 int				cl_async_on;			// this frame took the cl_async path
 int				cl_pending_msec;		// the time the pending command covers; 0 = none
 
@@ -3199,7 +3149,6 @@ void CL_Frame (int msec)
 	static double	extra_exact;	// as extratime, from the performance counter
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
 	int				rate_live, rate_pend = 0;
-	extern double	sys_frame_exact_ms;	/* sys_win.c */
 	int			frame_ms;
 
 	if (dedicated->value)
@@ -3366,9 +3315,6 @@ void CL_Frame (int msec)
 	// send a new command message to the server
 	if (CL_AsyncActive ())
 	{
-		extern void		CL_AsyncInput (void);
-		extern qboolean	CL_AsyncFirePressed (void);
-		extern qboolean	CL_InputIdle (void);
 		float			interval = cl_maxfps->value > 0 ? 1000 / cl_maxfps->value : 0;
 		float			idle_ms = cls.sv_fps > 10 ? 1000.0f / cls.sv_fps : CL_IDLE_MS;	// a kpded2 server above 10 wants a command a server frame
 		qboolean		send, ack = false;
@@ -3461,11 +3407,7 @@ void CL_Frame (int msec)
 	LAG_T (t_scr1);
 
 	// update audio
-	{
-		extern void CL_AnimEventsFrame (void);	/* cl_anim.c: the view weapon's predicted events */
-
-		CL_AnimEventsFrame ();
-	}
+	CL_AnimEventsFrame ();
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
 	LAG_T (t_snd1);
 

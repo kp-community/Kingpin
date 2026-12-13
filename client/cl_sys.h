@@ -31,6 +31,13 @@ double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
 uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
+// what the platform's frame loop tells the client (cl_main.c reads them)
+extern int		Sys_FramePaced;			// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+extern double	sys_frame_exact_ms;		// the time of this pass of the frame loop from the performance counter (the engine's own time is whole milliseconds)
+// the frame trace's inputs from the frame loop
+extern double	cl_lag_msg_ms, cl_lag_late_ms;
+extern int		cl_lag_waited;
+extern double	cl_lag_loop_us[4];		// this pass of the frame loop, in microseconds: its top, the message pump's start and end, the end of the wait for the frame's time
 
 // win32/vid_dll.c, sdl/vid_sdl.c
 

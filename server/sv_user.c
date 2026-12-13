@@ -406,12 +406,6 @@ second argument is stored in the Kingpin client_t member.
 void SV_BeginDownload5_f (void)
 {
 	char	*name;
-	extern	cvar_t *allow_download;
-	extern	cvar_t *allow_download_players;
-	extern	cvar_t *allow_download_models;
-	extern	cvar_t *allow_download_sounds;
-	extern	cvar_t *allow_download_maps;
-	extern	int		file_from_pak;
 	int		offset = 0;
 	int		kpval;
 
@@ -511,12 +505,6 @@ SV_BeginDownload_f
 void SV_BeginDownload_f(void)
 {
 	char	*name;
-	extern	cvar_t *allow_download;
-	extern	cvar_t *allow_download_players;
-	extern	cvar_t *allow_download_models;
-	extern	cvar_t *allow_download_sounds;
-	extern	cvar_t *allow_download_maps;
-	extern	int		file_from_pak; // ZOID did file come from pak?
 	int offset = 0;
 
 	name = Cmd_Argv(1);
@@ -704,9 +692,6 @@ ucmd_t ucmds[] =
 SV_ExecuteUserCommand
 ==================
 */
-void KeyDown (void *b);
-void KeyUp (void *b);
-extern char in_activate[];	// kbutton_t (cl_input.c, "+activate" / "-activate")
 void SV_ExecuteUserCommand (char *s)
 {
 	ucmd_t	*u;
@@ -724,10 +709,10 @@ void SV_ExecuteUserCommand (char *s)
 		}
 
 	if (!strcmp (Cmd_Argv(0), "+activate"))
-		KeyDown (in_activate);
+		KeyDown (&in_activate);
 	else if (!strcmp (Cmd_Argv(0), "-activate"))
 	{
-		KeyUp (in_activate);
+		KeyUp (&in_activate);
 		return;
 	}
 

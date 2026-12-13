@@ -24,8 +24,6 @@ See the GNU General Public License for more details.
 
 cvar_t	*win_allowalttab;
 
-extern cvar_t	*vid_fullscreen, *vid_nativefs;		// the window's state, for the logs (vid_dll.c)
-
 static qboolean	s_alttab_disabled;
 
 /*
@@ -63,8 +61,6 @@ static struct
 } s_alttab;
 static DWORD	s_focus_t;				// tick of the last activation change
 static qboolean	s_alttab_warned;		// the plain warning for a lost press was printed
-
-extern void	CL_LagEvent (const char *kind, const char *name, double ms);	/* cl_main.c: a mark in the frame trace */
 
 // a window's class name and process, for the logs
 static const char *WIN_ClassOf( HWND w, DWORD *pid )
