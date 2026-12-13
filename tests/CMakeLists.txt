@@ -1,5 +1,6 @@
 # The tests (KP_BUILD_TESTS), registered with CTest (tests/README.md says how to run them): on Windows the renderer
-# tests (kpreplay, the replay host, and a test per replay scene); elsewhere the headless test host (host/).
+# tests (kpreplay, the replay host, and a test per replay scene) and the null renderer for the real engine; elsewhere
+# the headless test host (host/).
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
@@ -8,8 +9,8 @@ if(KP_GAME_DIR AND NOT EXISTS "${KP_GAME_DIR}/main")
 	message(FATAL_ERROR "KP_GAME_DIR: no main folder in ${KP_GAME_DIR}")
 endif()
 
+add_subdirectory(host)
 if(NOT WIN32)
-	add_subdirectory(host)
 	return()
 endif()
 

@@ -18,28 +18,44 @@ See the GNU General Public License for more details.
 #include "../replay/rrtext.h"
 #include "host.h"
 
-#define HOST_WIDTH	640
-#define HOST_HEIGHT	480
-
 refexport_t	re;
 viddef_t	viddef;
 cvar_t		*vid_gamma, *vid_ref, *vid_fullscreen;
 cvar_t		*win_allowalttab;
 unsigned	sys_frame_time;
 
+static void VID_NewWindow (int width, int height)
+{
+	viddef.width = width;
+	viddef.height = height;
+}
+
+// the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (win32/vid_dll.c), with
+// the imports it uses
 void VID_Init (void)
 {
+	refimport_t	ri;
+
 	vid_ref = Cvar_Get ("vid_ref", "gl", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);
 	vid_gamma = Cvar_Get ("vid_gamma", "0.5", CVAR_ARCHIVE);
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", CVAR_ARCHIVE);
 
-	viddef.width = HOST_WIDTH;
-	viddef.height = HOST_HEIGHT;
+	memset (&ri, 0, sizeof(ri));
+	ri.size = sizeof(ri);
+	ri.abi = REFEX_ABI;
+	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX;
+	ri.refdef_size = sizeof(refdef_t);
+	ri.Sys_Error = Com_Error;
+	ri.FS_LoadFile = FS_LoadFile;
+	ri.FS_FreeFile = FS_FreeFile;
+	ri.FS_Gamedir = FS_Gamedir;
+	ri.Cvar_Get = Cvar_Get;
+	ri.Vid_NewWindow = VID_NewWindow;
 	memset (&re, 0, sizeof(re));
 	re.size = sizeof(re);
-	Null_GetRefAPI (&re);
-	re.Init (NULL, NULL);
+	if (GetRefAPIEx (&ri, &re) != REFEX_ABI || !re.Init (NULL, NULL))
+		Com_Error (ERR_FATAL, "the null renderer did not start");
 }
 
 void VID_Shutdown (void)

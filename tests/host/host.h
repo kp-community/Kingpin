@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 
 struct refexport_s;
+struct refimport_s;
 struct game_import_s;
 struct game_export_s;
 
@@ -33,9 +34,9 @@ void	Host_SetHome (const char *dir);	// the folder the engine writes its own fil
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
 int		Host_ClientActive (void);
 
-// ref_null.c
-void		Null_GetRefAPI (struct refexport_s *re);
-void		Null_SetOutput (FILE *digest, FILE *trace);	// each frame's section hashes, and its sections in full (NULL: none)
+// ref_null.c: the null renderer; the cvars null_digest and null_trace name the files it writes each frame's section
+// hashes and its sections in full to
+int			GetRefAPIEx (const struct refimport_s *ri, struct refexport_s *re);
 const char	*Null_FrameDigest (void);	// " <section>=<hash>..." of the frame drawn since the last call, or NULL
 
 // clrec.c: the client-state log
