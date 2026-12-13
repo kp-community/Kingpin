@@ -980,6 +980,34 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
+// A fully transparent texel of an image with alpha takes the colour of an opaque neighbour (above, below, left, right: the first
+// one found), so the filtering does not blend the texel's own, usually black, colour into the edge. As in the community patch,
+// only images smaller than 256 x 256 (GL_Convert8 does the same for the palette images).
+static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
+{
+	byte	*texels = (byte *)data;
+	int		count = width * height, texelindex, source;
+
+	if (samples != gl_alpha_format || width >= 256 || height >= 256)
+		return;
+	for (texelindex = 0 ; texelindex < count ; texelindex++)
+	{
+		if (texels[texelindex * 4 + 3])
+			continue;
+		if (texelindex >= width && texels[(texelindex - width) * 4 + 3])
+			source = texelindex - width;
+		else if (texelindex + width < count && texels[(texelindex + width) * 4 + 3])
+			source = texelindex + width;
+		else if (texelindex > 0 && texels[(texelindex - 1) * 4 + 3])
+			source = texelindex - 1;
+		else if (texelindex + 1 < count && texels[(texelindex + 1) * 4 + 3])
+			source = texelindex + 1;
+		else
+			continue;
+		memcpy (texels + texelindex * 4, texels + source * 4, 3);
+	}
+}
+
 // one mip level
 static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples)
 {
@@ -1022,6 +1050,7 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 	samples = GL_UploadSamples (data, width * height);
 	if (image)
 		image->alpha_border = samples == gl_alpha_format && GL_AlphaBorder (data, width, height);
+	GL_BleedAlpha (data, width, height, samples);
 
 	if (scaled_width == width && scaled_height == height && !mipmap)
 	{
@@ -1096,6 +1125,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
+	GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
 	if (gl_test_specular && gl_test_specular->value && tex_spec_alpha && samples == gl_solid_format)
