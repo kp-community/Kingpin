@@ -102,7 +102,7 @@ void	R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
 qboolean	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
 void	R_SetCacheState (msurface_t *surf);
 int		LM_NumPages (void);
-void	LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
+void	LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
 void	R_DrawOverlaySurface (msurface_t *s);
 qboolean RW_OverlayPathOn (void);
 qboolean RW_WorldShaderReady (void);

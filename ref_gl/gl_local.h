@@ -411,15 +411,9 @@ qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does n
 void R_DrawOverlaySurface (msurface_t *surf);
 void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
 
-// The texels of every lightmap page are stored blue, green, red, alpha, uploaded as the driver's own layout (no swizzle on upload)
-#ifndef GL_BGRA
-#define GL_BGRA							0x80E1
-#endif
-#ifndef GL_UNSIGNED_INT_8_8_8_8_REV
-#define GL_UNSIGNED_INT_8_8_8_8_REV		0x8367
-#endif
-#define GL_LIGHTMAP_FORMAT	GL_BGRA
-#define GL_LIGHTMAP_TYPE	GL_UNSIGNED_INT_8_8_8_8_REV
+// the texels of every lightmap page: blue, green, red, alpha, the layout drivers keep textures in (gl_core.h)
+#define GL_LIGHTMAP_FORMAT	GLC_BGRA
+#define GL_LIGHTMAP_TYPE	GLC_UNSIGNED_INT_8_8_8_8_REV
 void GL_SelectTexture( GLenum );
 
 extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)

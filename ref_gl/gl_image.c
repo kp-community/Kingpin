@@ -980,9 +980,8 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
-// A fully transparent texel of an image with alpha takes the colour of an opaque neighbour (above, below, left, right: the first
-// one found), so the filtering does not blend the texel's own, usually black, colour into the edge. As in the community patch,
-// only images smaller than 256 x 256 (GL_Convert8 does the same for the palette images).
+// In an image with alpha smaller than 256 x 256, a fully transparent texel takes the colour of an opaque neighbour (above,
+// below, left, right: the first one found), so the filtering does not blend its own, usually black, colour into the edge
 static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
 {
 	byte	*texels = (byte *)data;
