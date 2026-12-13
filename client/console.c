@@ -57,11 +57,14 @@ extern	int		key_edittime;
 
 /*
 The text of the console, the notify lines and DrawString / DrawAltString is drawn as in the community patch: with the scoreboard
-font, a glyph of 13 pixels on an 8 pixel advance.  Lowercase letters are drawn as capitals and the high bit is dropped (there is
-no alternate font).  0x0B, the cursor of the input line, is a grey underscore and 0x1D..0x1F are '='.
+font on an 8 pixel advance, the high bit dropped (there is no alternate font).  Console and notify lines have a glyph of 16 pixels
+on rows of 13; DrawString / DrawAltString a glyph of 13 pixels, with lowercase letters drawn as capitals.  0x0B, the cursor of the
+input line, is a grey underscore and 0x1D..0x1F are '='.
 */
-#define CON_ADVANCE		8
-#define CON_GLYPH_SCALE	(13.0f / 22)	// DrawCharScoreboard's glyph is 22 pixels at scale 1
+#define CON_ADVANCE			8
+#define CON_ROW				13					// (CON_ADVANCE * 19) / 11
+#define CON_GLYPH_SCALE		(16.0f / 22)		// DrawCharScoreboard's glyph is 22 pixels at scale 1
+#define CON_STRING_SCALE	(13.0f / 22)
 
 // The 12 text colours of the community patch.  A console line's colour is picked by its log level (Con_LevelColor).
 static const float	con_colors[12][3] =
@@ -85,7 +88,7 @@ static const float	con_colors[12][3] =
 #define CON_COLOR_RED		(con_colors[4])
 #define CON_COLOR_GREY		(con_colors[10])
 
-static void Con_DrawGlyph (int x, int y, int c, const float *color, float alpha)
+static void Con_DrawGlyph (int x, int y, int c, const float *color, float scale, float alpha)
 {
 	c &= 127;
 	if (c == 11)
@@ -95,21 +98,39 @@ static void Con_DrawGlyph (int x, int y, int c, const float *color, float alpha)
 	}
 	else if (c >= 0x1D && c <= 0x1F)
 		c = '=';
-	else if (c >= 'a' && c <= 'z')
-		c -= 'a' - 'A';
-	re.DrawCharScoreboard (x, y, c, color, CON_GLYPH_SCALE, alpha);
+	re.DrawCharScoreboard (x, y, c, color, scale, alpha);
+}
+
+// a console or notify line of con.linewidth characters
+static void Con_DrawLine (int y, const char *text, const float *color, float alpha)
+{
+	int		x;
+
+	for (x = 0 ; x < con.linewidth && text[x] ; x++)
+		Con_DrawGlyph ( (x+1)*CON_ADVANCE, y, text[x], color, CON_GLYPH_SCALE, alpha);
+}
+
+static void Con_DrawCapitals (int x, int y, const char *s, const float *color)
+{
+	int		c;
+
+	for ( ; *s ; s++, x += CON_ADVANCE)
+	{
+		c = *s & 127;
+		if (c >= 'a' && c <= 'z')
+			c -= 'a' - 'A';
+		Con_DrawGlyph (x, y, c, color, CON_STRING_SCALE, 1.0f);
+	}
 }
 
 void DrawString (int x, int y, char *s)
 {
-	for ( ; *s ; s++, x += CON_ADVANCE)
-		Con_DrawGlyph (x, y, (unsigned char)*s, CON_COLOR_TEXT, 1.0f);
+	Con_DrawCapitals (x, y, s, CON_COLOR_TEXT);
 }
 
 void DrawAltString (int x, int y, char *s)
 {
-	for ( ; *s ; s++, x += CON_ADVANCE)
-		Con_DrawGlyph (x, y, (unsigned char)*s, CON_COLOR_ALT, 1.0f);
+	Con_DrawCapitals (x, y, s, CON_COLOR_ALT);
 }
 
 void DrawStringScoreboard (int x, int y, char *s, const float *color)
@@ -797,7 +818,7 @@ void Con_DrawInput (void)
 		c = (scroll+i < len) ? text[scroll+i] : ' ';
 		if (scroll+i == key_linepos && shown)
 			c = 11;
-		Con_DrawGlyph ( (i+1)<<3, con.vislines - 22, c, CON_COLOR_TEXT, 1.0f);
+		Con_DrawGlyph ( (i+1)*CON_ADVANCE, con.vislines - CON_ROW - 12, c, CON_COLOR_TEXT, CON_GLYPH_SCALE, 1.0f);
 	}
 }
 
@@ -866,10 +887,8 @@ void Con_DrawNotify (void)
 		if (cl_oldchat->value == 0 && (unsigned char)text[0] >= 0x80)
 			continue;
 		
-		for (x = 0 ; x < con.linewidth ; x++)
-			Con_DrawGlyph ( (x+1)<<3, v, text[x], Con_LevelColor (CON_LEVEL(i)), 1.0f);
-
-		v += 8;
+		Con_DrawLine (v, text, Con_LevelColor (CON_LEVEL(i)), 1.0f);
+		v += CON_ROW;
 	}
 	if (con_s > 1.0f)
 		re.Set2DScale (1);
@@ -1024,12 +1043,10 @@ Draws the console with the solid background
 void Con_DrawConsole (float frac)
 {
 	int				lines;
-	int				i, j, x, y, n;
-	int				rows;
-	char			*text;
+	int				x, y;
 	int				row;
 	char			version[64];
-	char			dlbar[1024];
+	char			dltext[sizeof(cls.downloadname) + 64];
 
 	lines = viddef.height * frac;
 	if (lines <= 0)
@@ -1078,107 +1095,41 @@ void Con_DrawConsole (float frac)
 	// the release (qcommon.h KP_RELEASE), right-aligned where the original's five-character "v1.21" ended
 	Com_sprintf (version, sizeof(version), "v%s", KP_RELEASE);
 	for (x=0 ; x<strlen(version) ; x++)
-		Con_DrawGlyph ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), version[x], CON_COLOR_ALT, 1.0f);
+		Con_DrawGlyph ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), version[x], CON_COLOR_ALT, CON_GLYPH_SCALE, 1.0f);
 
-// draw the text
+// draw the text from the bottom up, above the input line
 	con.vislines = (int)((1.0/con_mul)*lines);
-	
-#if 0
-	rows = (lines-8)>>3;		// rows of text to draw
+	y = con.vislines - CON_ROW - 12;
 
-	y = lines - 24;
-#else
-	rows = (con.vislines-22)>>3;		// rows of text to draw
+	if (cls.download)
+	{
+		int		have, total;
 
-	y = con.vislines - 30;
-#endif
+		CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
+		Com_sprintf (dltext, sizeof(dltext), "%s: %dk / %dk (%d%%)", cls.downloadname, have, total, cls.downloadpercent);
+		y -= CON_ROW;
+		Con_DrawLine (y, dltext, CON_COLOR_ALT, 1.0f);
+	}
 
-// draw from the bottom up
 	if (con.display != con.current)
 	{
 	// draw arrows to show the buffer is backscrolled
-		for (x=0 ; x<con.linewidth ; x+=4)
-			Con_DrawGlyph ( (x+1)<<3, y, '^', CON_COLOR_YELLOW, 0.5f);
-
-		y -= 8;
-		rows--;
+		y -= CON_ROW;
+		for (x=0 ; x<ConVW() ; x+=CON_ADVANCE)
+			Con_DrawGlyph (x, y+1, '^', CON_COLOR_YELLOW, CON_GLYPH_SCALE, 0.5f);
 	}
 	else if (con_status[0] && !cl.refresh_prepped)		// (a load that failed leaves it set; the next load replaces it)
 	{
 	// the status line (loading progress) sits under the newest text
-		for (x=0 ; con_status[x] && x<con.linewidth ; x++)
-			Con_DrawGlyph ( (x+1)<<3, y, con_status[x], CON_COLOR_TEXT, 1.0f);
-		y -= 8;
-		rows--;
+		y -= CON_ROW;
+		Con_DrawLine (y, con_status, CON_COLOR_TEXT, 1.0f);
 	}
 
-	row = con.display;
-	for (i=0 ; i<rows ; i++, y-=8, row--)
+	for (row = con.display ; y > 0 && row >= 0 && con.current - row < con.totallines ; row--)
 	{
-		const float	*color;
-
-		if (row < 0)
-			break;
-		if (con.current - row >= con.totallines)
-			break;		// past scrollback wrap point
-
-		text = con.text + (row % con.totallines)*con.linewidth;
-
-		// the line's log level picks its colour
-		color = Con_LevelColor (CON_LEVEL(row));
-		for (x=0 ; x<con.linewidth ; x++)
-			Con_DrawGlyph ( (x+1)<<3, y, text[x], color, 1.0f);
+		y -= CON_ROW;
+		Con_DrawLine (y, con.text + (row % con.totallines)*con.linewidth, Con_LevelColor (CON_LEVEL(row)), 1.0f);
 	}
-
-//ZOID
-	// draw the download bar
-	// figure out width
-	if (cls.download) {
-		if ((text = strrchr(cls.downloadname, '/')) != NULL)
-			text++;
-		else
-			text = cls.downloadname;
-
-		x = con.linewidth - ((con.linewidth * 7) / 40);
-		y = x - strlen(text) - 8;
-		i = con.linewidth/3;
-		if (strlen(text) > i) {
-			y = x - i - 11;
-			strncpy(dlbar, text, i);
-			dlbar[i] = 0;
-			strcat(dlbar, "...");
-		} else
-			strcpy(dlbar, text);
-		strcat(dlbar, ": ");
-		i = strlen(dlbar);
-		dlbar[i++] = '[';
-		// where's the dot go?
-		if (cls.downloadpercent == 0)
-			n = 0;
-		else
-			n = y * cls.downloadpercent / 100;
-			
-		for (j = 0; j < y; j++)
-			if (j == n)
-				dlbar[i++] = '#';
-			else
-				dlbar[i++] = '=';
-		dlbar[i++] = ']';
-		dlbar[i] = 0;
-
-		{
-			int		have, total;
-
-			CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
-			sprintf(dlbar + strlen(dlbar), " %dk / %dk", have, total);
-		}
-
-		// draw it
-		y = con.vislines-12;
-		for (i = 0; i < strlen(dlbar); i++)
-			Con_DrawGlyph ( (i+1)<<3, y, dlbar[i], CON_COLOR_TEXT, 1.0f);
-	}
-//ZOID
 
 // draw the input prompt, user text, and cursor if desired
 	Con_DrawInput ();
