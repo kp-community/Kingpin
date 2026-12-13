@@ -110,22 +110,6 @@ static void Draw_SolidQuad (int left, int top, int width, int height)
 	qglEnd ();
 }
 
-// draws a picture without a fade; r_picblend 0 cuts its see-through edges with the alpha test, as the original game did
-static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
-{
-	if (scrap_dirty)
-		Scrap_Upload ();
-
-	if (r_picblend->value)
-		Draw_PicQuad (image, left, top, width, height);
-	else
-	{
-		qglEnable (GL_ALPHA_TEST);
-		Draw_PicQuad (image, left, top, width, height);
-		qglDisable (GL_ALPHA_TEST);
-	}
-}
-
 // draws a picture blended at the given opacity
 static void Draw_FadedPic (image_t *image, int left, int top, int width, int height, float opacity)
 {
@@ -135,6 +119,24 @@ static void Draw_FadedPic (image_t *image, int left, int top, int width, int hei
 	Draw_BeginFade (opacity);
 	Draw_PicQuad (image, left, top, width, height);
 	Draw_EndFade ();
+}
+
+// draws a picture without a fade: blended, or with r_picblend 0 its see-through edges cut by the alpha test, as the
+// original game did
+static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
+{
+	if (r_picblend->value)
+	{
+		Draw_FadedPic (image, left, top, width, height, 1.0f);
+		return;
+	}
+
+	if (scrap_dirty)
+		Scrap_Upload ();
+
+	qglEnable (GL_ALPHA_TEST);
+	Draw_PicQuad (image, left, top, width, height);
+	qglDisable (GL_ALPHA_TEST);
 }
 
 
@@ -429,10 +431,7 @@ void Draw_Pic (int x, int y, char *name)
 		return;
 	}
 
-	if (r_picblend->value)
-		Draw_FadedPic (image, x, y, image->width, image->height, 1.0f);
-	else
-		Draw_PlainPic (image, x, y, image->width, image->height);
+	Draw_PlainPic (image, x, y, image->width, image->height);
 }
 
 /*
