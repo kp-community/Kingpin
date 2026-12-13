@@ -541,15 +541,10 @@ void SCR_DrawConsole (void)
 		return;
 	}
 
+	Con_DrawNotify ();		// the notify and chat lines show under a partly open console too
+
 	if (scr_con_current)
-	{
 		Con_DrawConsole (scr_con_current);
-	}
-	else
-	{
-		if (cls.key_dest == key_game || cls.key_dest == key_message)
-			Con_DrawNotify ();	// only draw notify in game
-	}
 }
 
 //=============================================================================
