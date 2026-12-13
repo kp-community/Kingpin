@@ -59,12 +59,15 @@ static qboolean Sys_CreateHostProcess (char *program, HANDLE handles[2])
 
 	InitializeProcThreadAttributeList (NULL, 1, 0, &size);
 	startup.lpAttributeList = Z_Malloc (size);
-	InitializeProcThreadAttributeList (startup.lpAttributeList, 1, 0, &size);
-	UpdateProcThreadAttribute (startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-		handles, 2 * sizeof(HANDLE), NULL, NULL);
-	created = CreateProcessA (program, NULL, NULL, NULL, TRUE,
-		CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &startup.StartupInfo, &info);
-	DeleteProcThreadAttributeList (startup.lpAttributeList);
+	created = InitializeProcThreadAttributeList (startup.lpAttributeList, 1, 0, &size);
+	if (created)
+	{
+		created = UpdateProcThreadAttribute (startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+			handles, 2 * sizeof(HANDLE), NULL, NULL)
+			&& CreateProcessA (program, NULL, NULL, NULL, TRUE,
+				CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &startup.StartupInfo, &info);
+		DeleteProcThreadAttributeList (startup.lpAttributeList);
+	}
 	Z_Free (startup.lpAttributeList);
 	if (!created)
 	{
@@ -109,7 +112,8 @@ qboolean Sys_StartGameHost (void)
 	if (host_job)
 		SetInformationJobObject (host_job, JobObjectExtendedLimitInformation, &limit, sizeof(limit));
 
-	if (CreatePipe (&handles[0], &host_in, &inherit, 0x10000) && CreatePipe (&host_out, &handles[1], &inherit, 0x10000))
+	if (CreatePipe (&handles[0], &host_in, &inherit, 0x10000) && CreatePipe (&host_out, &handles[1], &inherit, 0x10000)
+		&& SetHandleInformation (host_in, HANDLE_FLAG_INHERIT, 0) && SetHandleInformation (host_out, HANDLE_FLAG_INHERIT, 0))
 		started = Sys_CreateHostProcess (program, handles);
 	Sys_CloseHandle (&handles[0]);
 	Sys_CloseHandle (&handles[1]);

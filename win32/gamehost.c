@@ -142,11 +142,11 @@ static void Host_PutEdict (int n)
 	// the area links, between the two parts compared, are the host's own
 	if (!memcmp (ent, sent, offsetof (edict_t, area))
 		&& !memcmp ((byte *)ent + links, (byte *)sent + links, sizeof(edict_t) - links)
-		&& (!ent->client || !memcmp (ent->client, &sent_clients[n], sizeof(gclient_t))))
+		&& (!ent->client || !memcmp ((byte *)ent->client, (byte *)&sent_clients[n], sizeof(gclient_t))))
 		return;
-	*sent = *ent;
+	memcpy (sent, ent, sizeof(*sent));
 	if (ent->client)
-		sent_clients[n] = *ent->client;
+		memcpy (&sent_clients[n], ent->client, sizeof(gclient_t));
 
 	GH_PutInt (&out, GH_OP_EDICT);
 	GH_PutInt (&out, n);
@@ -240,9 +240,11 @@ static void Host_ReadCvars (void)
 	{
 		if (n >= num_host_cvars)
 		{
-			host_cvars = realloc (host_cvars, (n + 1) * sizeof(*host_cvars));
-			if (!host_cvars)
+			hostcvar_t	*grown = realloc (host_cvars, (n + 1) * sizeof(*host_cvars));
+
+			if (!grown)
 				Com_Error (ERR_FATAL, "Host_ReadCvars: out of memory");
+			host_cvars = grown;
 			for ( ; num_host_cvars <= n ; num_host_cvars++)
 				host_cvars[num_host_cvars].var = Z_Malloc (sizeof(cvar_t));
 		}
@@ -982,6 +984,7 @@ int main (void)
 	Swap_Init ();
 
 	setjmp (host_abort);			// an error comes back here: wait for the next call
+	pm_snap_nearest = false;
 	GH_Clear (&out);
 	while (1)
 		if (Host_Receive () == GH_CALL)

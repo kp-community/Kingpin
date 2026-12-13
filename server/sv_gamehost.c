@@ -224,11 +224,12 @@ static void GH_ReadNumEdicts (void)
 
 static void GH_ReadEdict (void)
 {
-	edict_t	*ent = GH_GetEdictPointer ();
-	int		n = ent - gh.edicts;
+	int		n = GH_GetEdictNum ();
+	edict_t	*ent;
 
-	if (!ent)
+	if (n < 0)
 		Com_Error (ERR_FATAL, "Game host: damaged message");
+	ent = &gh.edicts[n];
 	ent->owner = GH_GetEdictPointer ();
 	ent->client = GH_GetInt (&gh.in) ? &gh.clients[n] : NULL;
 	GH_GetEdict (&gh.in, ent);
@@ -433,6 +434,11 @@ static void GH_AnswerRequest (void)
 	case GH_SAVECURRENTGAME:
 		gh.import.SaveCurrentGame ();		// calls back into the game
 		break;
+	case GH_ARGS:
+	case GH_LOADFILE:
+		break;
+	default:
+		Com_Error (ERR_FATAL, "Game host: bad request %i", request);
 	}
 
 	GH_Clear (out);
@@ -506,7 +512,7 @@ static void GH_RunCall (void)
 			GH_AnswerRequest ();
 		else
 		{
-			code = GH_GetInt (&gh.in);
+			code = GH_GetInt (&gh.in) == ERR_FATAL ? ERR_FATAL : ERR_DROP;
 			Com_Error (code, "%s", GH_GetString (&gh.in));
 		}
 	}
