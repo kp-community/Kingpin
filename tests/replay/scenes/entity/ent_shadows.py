@@ -32,7 +32,8 @@ def lit(model: str, origin: tuple[float, float, float], light: tuple[float, floa
 
 
 def shadow_entities(two: str, box: str) -> list[Entity]:
-    """overlapping MDX shadows (the second one directionally lit), an MD2's, a translucent MDX's, and a high one that a dynamic light lights"""
+    """overlapping MDX shadows (the second one directionally lit), an MD2's, a translucent MDX's, and a high one that
+    a dynamic light lights"""
     return [
         lit(two, (150, 60, 24), (110, 30, 90)),
         lit(two, (150, 76, 24), (110, 30, 90), renderfx2=RF2_DIR_LIGHTS),
@@ -45,7 +46,8 @@ def shadow_entities(two: str, box: str) -> list[Entity]:
 @scene("picture", [2])
 def ent_shadows(s: Scene) -> None:
     """two overlapping MDX shadows (each pixel darkened once), an MD2's shadow, a translucent MDX's lighter shadow,
-    and a model high above the floor with a fainter shadow; each leans away from its strongest light and turns with its yaw"""
+    and a model high above the floor with a fainter shadow; each leans away from its strongest light and turns with
+    its yaw"""
     (two, box), _ = room(s, models=["models/gen/twobox.mdx", "models/gen/box.md2"])
     s.cvar("gl_shadows", "1")
     for _ in range(2):
