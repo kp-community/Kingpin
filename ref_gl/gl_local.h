@@ -498,7 +498,7 @@ void EmitWaterPolys (msurface_t *fa);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
-void R_MarkLights (dlight_t *light, int bit, mnode_t *node);
+void R_MarkLights (dlight_t *light, const vec3_t origin, int bit, mnode_t *node);
 
 #if 0
 short LittleShort (short l);
@@ -560,6 +560,9 @@ void PART_DrawWeather (int n, const particle_t particles[], const unsigned color
 void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 
 // marking the surfaces a dynamic light or a light paint reaches
+extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfaces are lit in its own space), NULL for the world
+void R_DlightOrigin (const dlight_t *light, vec3_t origin);
+void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
 void R_MarkLineLight (dlight_t *light, int bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 

@@ -1066,11 +1066,17 @@ void R_DrawInlineBModel (void)
 	dlight_t	*light;
 	qboolean	unlit = (currententity->renderfx2 & 0x200) != 0;
 
-	// dynamic lights on the model
+	// dynamic lights on the model, in the model's own space
+	r_dlight_ent = currententity;
 	if (!gl_flashblend->value)
 	{
 		for (lightnum = 0, light = r_newrefdef.dlights; lightnum < r_newrefdef.num_dlights; lightnum++, light++)
-			R_MarkLights (light, 1 << lightnum, currentmodel->nodes + currentmodel->firstnode);
+		{
+			vec3_t	lightOrigin;
+
+			R_DlightOrigin (light, lightOrigin);
+			R_MarkLights (light, lightOrigin, 1 << lightnum, currentmodel->nodes + currentmodel->firstnode);
+		}
 	}
 
 	surf = &currentmodel->surfaces[currentmodel->firstmodelsurface];
@@ -1141,6 +1147,8 @@ void R_DrawInlineBModel (void)
 		qglColor4f (1, 1, 1, 1);
 		GL_TexEnv (GL_REPLACE);
 	}
+
+	r_dlight_ent = NULL;
 }
 
 

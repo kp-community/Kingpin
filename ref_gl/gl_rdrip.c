@@ -51,6 +51,7 @@ See the GNU General Public License for more details.
 #define DRIP_BEHIND			8.5f		// an overlay surface this far below a solid map hit is the visible one (the 8-unit rule, + 0.5)
 
 int			RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end);	// gl_light.c
+extern int	r_lp_paint;													// gl_light.c: read the light paint's samples
 extern vec3_t	pointcolor;
 
 typedef struct
@@ -382,10 +383,18 @@ void DRIP_Draw (void)
 			q[2] = p[2] - 2048;
 			if (e->surf >= 0 && OVL_SurfaceLight (e->surf, p, col))
 				VectorCopy (col, p);
-			else if (r_worldmodel->lightdata && RecursiveLightPoint (r_worldmodel->nodes, p, q) != -1)
-				VectorCopy (pointcolor, p);		// RecursiveLightPoint applies gl_modulate
 			else
-				VectorClear (p);
+			{
+				int		found;
+
+				r_lp_paint = 1;		// the lightmap the player sees, light paint included
+				found = r_worldmodel->lightdata && RecursiveLightPoint (r_worldmodel->nodes, p, q) != -1;
+				r_lp_paint = 0;
+				if (found)
+					VectorCopy (pointcolor, p);		// RecursiveLightPoint applies gl_modulate
+				else
+					VectorClear (p);
+			}
 			VectorCopy (e->d.color, col);
 			for (k = 0; k < 3; k++)
 				col[k] *= p[k] * e->d.brightness;

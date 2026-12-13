@@ -170,16 +170,20 @@ void ML_Gather (vec3_t sample_origin)
 
 		for (i = 0; i < r_newrefdef.num_dlights; i++, dlight++)
 		{
-			float	to_light[3], dist, strength, peak;
+			float	light_origin[3], to_light[3], dist, strength, peak;
 
-			VectorSubtract (dlight->origin, sample_origin, to_light);
+			// a light is taken to be 30 units higher for the weapon model, which is drawn at the view's height
+			VectorCopy (dlight->origin, light_origin);
+			if (ent->flags & RF_WEAPONMODEL)
+				light_origin[2] += 30;
+			VectorSubtract (light_origin, sample_origin, to_light);
 			dist = VectorLength (to_light);
-			strength = (float)((dlight->intensity * 0.6 - dist) * 0.00390625);
+			strength = (dlight->intensity - dist) * (1.0f / 255);
 			if (strength <= 0)
 				continue;
 
 			slot = ml_count;
-			VectorCopy (dlight->origin, ml_origins[slot]);
+			VectorCopy (light_origin, ml_origins[slot]);
 			VectorScale (dlight->color, strength, ml_colors[slot]);
 			VectorCopy (dlight->color, ml_raw_colors[slot]);
 			// the direction is the one of the last static light (zero without one), not this light's own

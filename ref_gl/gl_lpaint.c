@@ -34,6 +34,7 @@ void LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist)
 	vec3_t		impact, impactST;
 	mtexinfo_t	*texinfo;
 	byte		*styleMap, *texel;
+	float		axisScale[2];
 	int			axis;
 
 	if (!surf->samples)
@@ -43,6 +44,7 @@ void LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist)
 	sampleH = (surf->extents[1]>>4)+1;
 	styleSize = sampleW*sampleH;
 	texinfo = surf->texinfo;
+	R_TexAxisScale (texinfo, axisScale);
 
 	for (axis = 0; axis < 3; axis++)
 		impact[axis] = paint->origin[axis] - surf->plane->normal[axis]*planeDist;
@@ -56,13 +58,13 @@ void LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist)
 		texel = styleMap;
 		for (sampleT = 0, posT = 0; sampleT < sampleH; sampleT++, posT += 16)
 		{
-			distT = (int)(impactST[1] - posT);
+			distT = (int)((impactST[1] - posT) * axisScale[1]);
 			if (distT < 0)
 				distT = -distT;
 
 			for (sampleS = 0, posS = 0; sampleS < sampleW; sampleS++, posS += 16, texel += 3)
 			{
-				distS = Q_ftol (impactST[0] - posS);		// s is rounded, t truncated
+				distS = Q_ftol ((impactST[0] - posS) * axisScale[0]);		// s is rounded, t truncated
 				if (distS < 0)
 					distS = -distS;
 

@@ -300,7 +300,7 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
 
 def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tuple[Vec, Vec, int, int]:
     """inline model *1: the door (glass: translucent faces), its own small tree (a solid leaf with the door's brush
-    inside, an empty leaf outside); returns its bounds, its first node and its face count"""
+    inside, an empty leaf outside, each node holding its plane's face, which is what a dynamic light marks); returns its bounds, its first node and its face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     door = []
     for axis in range(3):
@@ -315,7 +315,9 @@ def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tupl
     outside = b.leaf(0, -1, 0, d0, d1, faces=[])
     solid = b.leaf(CONTENTS_SOLID, -1, 0, d0, d1, faces=[])
     b.leaf_brushes[solid] = [b.brush(d0, d1)]
-    dn = [b.node(axis, d, d0, d1, []) for axis in range(3) for d in (d0[axis], d1[axis])]
+    dn = [
+        b.node(axis, d, d0, d1, [door[2 * axis + k]]) for axis in range(3) for k, d in enumerate((d0[axis], d1[axis]))
+    ]
     for k, n in enumerate(dn):
         inner_front = k % 2 == 0
         nxt = dn[k + 1] if k + 1 < len(dn) else -(solid + 1)

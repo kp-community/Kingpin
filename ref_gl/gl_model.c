@@ -353,8 +353,8 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 
 	case IDBSPHEADER:
 		// 24 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
-		// takes 12 MB on x86-64)
-		loadmodel->extradata = Hunk_Begin (0x1800000 * (int)(sizeof (void *) / 4));
+		// takes 12 MB on x86-64), and the room for the second copy of the lighting (less than the file's size)
+		loadmodel->extradata = Hunk_Begin (0x1800000 * (int)(sizeof (void *) / 4) + modfilelen);
 		Mod_LoadBrushModel (model, fileData);
 		break;
 
@@ -386,18 +386,19 @@ byte	*mod_base;
 Mod_LoadLighting
 =================
 */
-static int	mod_lightsize;		// the bytes in the loading model's lightdata
-
 void Mod_LoadLighting (lump_t *l)
 {
-	mod_lightsize = l->filelen;
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
+		loadmodel->lightsize = 0;
 		return;
 	}
-	loadmodel->lightdata = Hunk_Alloc ( l->filelen);	
+	// the lighting twice: the second copy is the map's light, which light paint leaves alone (R_LightPoint reads it)
+	loadmodel->lightdata = Hunk_Alloc (2 * l->filelen);
+	loadmodel->lightsize = l->filelen;
 	memcpy (loadmodel->lightdata, mod_base + l->fileofs, l->filelen);
+	memcpy (loadmodel->lightdata + l->filelen, mod_base + l->fileofs, l->filelen);
 }
 
 
@@ -747,16 +748,19 @@ Mod_NeutralLightmap
 
 The first style of a translucent surface's lightmap, at the given offset in the lightdata, is set
 to the texture's own brightness, the level the original game draws translucent surfaces at;
-dynamic lights and light paint add to it. False when the offset is not inside the lightdata.
+dynamic lights and light paint add to it. The map's own copy of the lighting gets the same level.
+False when the offset is not inside the lightdata.
 =================
 */
 static qboolean Mod_NeutralLightmap (msurface_t *surf, int lightOffset)
 {
 	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
+	int		level = (int)(gl_state.inverse_intensity * 255);
 
-	if (lightOffset < 0 || size > mod_lightsize - lightOffset)
+	if (lightOffset < 0 || size > loadmodel->lightsize - lightOffset)
 		return false;
-	memset (surf->samples, (int)(gl_state.inverse_intensity * 255), size);
+	memset (surf->samples, level, size);
+	memset (surf->samples + loadmodel->lightsize, level, size);
 	return true;
 }
 

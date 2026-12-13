@@ -290,6 +290,7 @@ typedef struct model_s
 	dvis_t		*vis;
 
 	byte		*lightdata;
+	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes
 
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];
