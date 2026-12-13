@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
  * sdl/vid_sdl.c's pump hands every keyboard and mouse event to IN_Event. Keys, mouse buttons and the wheel go to
  * Key_Event at once, in the order SDL delivers them (as the Windows window procedure does), with the event's own time
  * moved onto the clock of the frame time. Keys are mapped by physical position (SDL scancodes) to the key numbers the
- * Windows layer gives the same keys, keypad included; text input events are not used, so typing follows the key
- * numbers as on Windows.
+ * Windows layer gives the same keys, keypad included. Typed characters come from SDL's text input events, as the
+ * keyboard layout makes them, and go to Key_Char; the console key types nothing.
  *
  * While the game has the mouse, the window is in SDL's relative mouse mode (cursor hidden and held, unscaled device
  * counts); the motion is summed until IN_ReadMouse reads it.
@@ -37,6 +37,7 @@ static struct
 	float			dx, dy;			// motion since the last IN_ReadMouse (fractions are kept)
 	double			total_x, total_y;	// totals for in_stats, and the motion events they came in
 	unsigned		motions;
+	qboolean		consolekey;		// the last key pressed is the console key: the text it makes is not typed
 } in_sdl;
 
 /*
@@ -136,6 +137,19 @@ void IN_Event (const SDL_Event *event)
 		// auto-repeats are key downs too: Key_Event decides which keys repeat
 		if ((unsigned)event->key.scancode < SDL_SCANCODE_COUNT)
 			Key_Event (in_sdl_keymap[event->key.scancode], event->key.down, IN_EventTime (event->key.timestamp));
+		if (event->key.down)
+			in_sdl.consolekey = event->key.scancode == SDL_SCANCODE_GRAVE;
+		break;
+
+	case SDL_EVENT_TEXT_INPUT:
+		// UTF-8: Key_Char takes printable ASCII, and every byte of a longer character is above it
+		if (!in_sdl.consolekey)
+		{
+			const char	*c;
+
+			for (c = event->text.text; *c; c++)
+				Key_Char ((byte)*c);
+		}
 		break;
 
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:

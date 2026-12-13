@@ -294,6 +294,8 @@ static void VID_NewWindow (int width, int height)
 		cl_hwnd = vid_window ? (HWND)SDL_GetPointerProperty (SDL_GetWindowProperties (vid_window),
 			SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL) : NULL;
 #endif
+		if (vid_window)
+			SDL_StartTextInput (vid_window);	// typed characters (IN_Event)
 		if (ActiveApp)
 			IN_Activate (true);		// the new window takes the mouse
 	}
