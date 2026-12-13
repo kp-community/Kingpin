@@ -908,12 +908,11 @@ static struct
 static int		cl_numpingsent;
 static int		cl_broadcast_time;
 
-// The Join Server menu re-sends the queries of the last search while it is open, so the pings it shows are current: at most
-// CL_PING_REFRESHES times after a search, CL_PING_REFRESH_MS apart, to the first CL_PING_REFRESH_MAX addresses pinged.
+// While the Join Server menu is open, the addresses of the last search that have not answered are asked again: at most
+// CL_PING_REFRESHES times after a search, CL_PING_REFRESH_MS apart, among the first CL_PING_REFRESH_MAX addresses pinged.
 #define CL_PING_REFRESHES		2
 #define CL_PING_REFRESH_MS		1000
 #define CL_PING_REFRESH_MAX		50
-#define CL_PING_DEDUP_MAX		50		// address book addresses remembered to skip repeats
 static int		cl_refreshes_done;
 static int		cl_refresh_time;
 
@@ -930,16 +929,24 @@ static void CL_NotePingSent (netadr_t adr, int gs)
 	}
 }
 
+// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
+static void CL_SendQuery (netadr_t adr, int gs)
+{
+	if (gs)
+		NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	else
+		Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+}
+
 static void CL_SendInfoPing (netadr_t adr)
 {
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+	CL_SendQuery (adr, 0);
 	CL_NotePingSent (adr, 0);
 }
 
-// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
 static void CL_SendGameSpyQuery (netadr_t adr)
 {
-	NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	CL_SendQuery (adr, 1);
 	CL_NotePingSent (adr, 1);
 }
 
@@ -1031,6 +1038,8 @@ void CL_ParseStatusMessage (void)
 		if (ping < 0)
 			ping = 0;
 	}
+	if (i < cl_numpingsent && cl_pingsent[i].ping < 0)
+		cl_pingsent[i].ping = ping;
 	M_AddToServerList (net_from, s, ping, NULL);
 }
 
@@ -1328,10 +1337,8 @@ CL_PingServers_f
 */
 void CL_PingServers_f (void)
 {
-	int			i, j;
+	int			i;
 	netadr_t	adr;
-	netadr_t	sent[CL_PING_DEDUP_MAX];	// address book addresses already pinged by this search
-	int			numsent = 0;
 	char		name[32];
 	char		*adrstring;
 	cvar_t		*noudp;
@@ -1371,7 +1378,6 @@ void CL_PingServers_f (void)
 		if (!adrstring || !adrstring[0])
 			continue;
 
-		Com_Printf ("pinging %s...\n", adrstring);
 		if (!NET_StringToAdr (adrstring, &adr))
 		{
 			Com_Printf ("Bad address: %s\n", adrstring);
@@ -1379,15 +1385,9 @@ void CL_PingServers_f (void)
 		}
 		if (!adr.port)
 			adr.port = BigShort(PORT_SERVER);
-
-		// the same address is asked once; only the first CL_PING_DEDUP_MAX distinct ones are remembered
-		for (j = 0 ; j < numsent ; j++)
-			if (NET_CompareAdr (sent[j], adr))
-				break;
-		if (j < numsent)
+		if (CL_PingAlreadySent (adr))
 			continue;
-		if (numsent < CL_PING_DEDUP_MAX)
-			sent[numsent++] = adr;
+		Com_Printf ("pinging %s...\n", adrstring);
 		CL_SendInfoPing (adr);
 	}
 
@@ -1403,8 +1403,9 @@ void CL_PingServers_f (void)
 =================
 CL_RefreshServerPings
 
-Called while the Join Server menu is drawn: sends the queries of the last search again (an "info" packet, or the "\status\"
-query of a servers.txt entry), once a second, twice after each search. The reply times its server again from this send.
+Called while the Join Server menu is drawn: sends the query of the last search again (an "info" packet, or the "\status\"
+query of a servers.txt entry) to each address that has not answered yet, once a second, twice after each search. Its reply
+is timed from this send.
 =================
 */
 void CL_RefreshServerPings (void)
@@ -1422,15 +1423,11 @@ void CL_RefreshServerPings (void)
 	n = cl_numpingsent < CL_PING_REFRESH_MAX ? cl_numpingsent : CL_PING_REFRESH_MAX;
 	for (i = 0; i < n; i++)
 	{
-		if (cl_pingsent[i].gs)
-		{
-			NET_SendPacket (NS_CLIENT, 8, "\\status\\", cl_pingsent[i].adr);
-			SRVL_GSInit (&cl_pingsent[i].acc);
-		}
-		else
-			Netchan_OutOfBandPrint (NS_CLIENT, cl_pingsent[i].adr, "info %i", PROTOCOL_VERSION);
+		if (cl_pingsent[i].ping >= 0)
+			continue;
+		CL_SendQuery (cl_pingsent[i].adr, cl_pingsent[i].gs);
+		SRVL_GSInit (&cl_pingsent[i].acc);
 		cl_pingsent[i].time = now;
-		cl_pingsent[i].ping = -1;
 	}
 }
 
