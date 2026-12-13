@@ -784,6 +784,15 @@ void Key_Event (int key, qboolean down, unsigned time)
 		return;
 	}
 
+	// the wheel scrolls the console like PgUp and PgDn whenever the console is shown
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN)
+		&& (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active)))
+	{
+		if (down)
+			Key_Console (key == K_MWHEELUP ? K_PGUP : K_PGDN);
+		return;
+	}
+
 	// update auto-repeat status
 	if (down)
 	{
