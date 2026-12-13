@@ -110,8 +110,8 @@ static void Options (int argc, char **argv)
 		Usage ();
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
-	// null renderer draws
-	AddArgs (argv[0], "+set", "noudp", "1", "+set", "con_loglevel", "warn", NULL);
+	// null renderer draws; a demo ends at its end instead of holding its last frame
+	AddArgs (argv[0], "+set", "noudp", "1", "+set", "con_loglevel", "warn", "+set", "cl_demowait", "0", NULL);
 	for (; i < argc; i++)
 		AddArgs (argv[i], NULL);
 	if (demo)

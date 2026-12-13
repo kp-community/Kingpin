@@ -251,8 +251,8 @@ kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--conf
 - `--clrec FILE`: the client-state log.
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
-- The host starts the engine with `noudp 1` (no socket) and `con_loglevel warn` (the log's records carry real time,
-  and the console is drawn). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+- The host starts the engine with `noudp 1` (no socket), `con_loglevel warn` (the log's records carry real time,
+  and the console is drawn) and `cl_demowait 0` (a demo ends at its end instead of holding its last frame). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
 
 The tests:
 
