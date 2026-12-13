@@ -63,7 +63,11 @@ static int gl_upload_cap = 256;
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
 // gl_upload_sky      the image is a sky face: its default gamma is skytable
-static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot, gl_upload_sky;
+// gl_upload_unscaled the image is one of the unscaled_pics: its default is no gamma and no intensity
+static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot, gl_upload_sky, gl_upload_unscaled;
+
+// community patch: these 2D pictures (the console fonts and the console background) are uploaded as they are
+static const char *const unscaled_pics[] = {"pics/conchars.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga", "pics/conback.tga"};
 static int gl_upload_maxsize;	// defined with GL_LightScaleTexture
 // texture clarity: set by GL_FindImage_ for the one image it loads. scope: 0 off, 1 the default scope (only an original-format
 // image: not decoded, not hires), 2 the image's own .props asked for it (any image). The strengths are the cvars' unless the .props wrote them.
@@ -100,6 +104,15 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	imagetype_t	type = image->type;
 
 	gl_upload_sky = type == it_sky;
+	gl_upload_unscaled = 0;
+	if (type == it_pic)
+	{
+		int		i;
+
+		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
+			if (!strcmp (image->name, unscaled_pics[i]))
+				gl_upload_unscaled = 1;
+	}
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
@@ -110,7 +123,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 static void GL_EndUpload (int oldcap)
 {
 	gl_upload_cap = oldcap;
-	gl_upload_modern = gl_upload_npot = gl_upload_sky = 0;
+	gl_upload_modern = gl_upload_npot = gl_upload_sky = gl_upload_unscaled = 0;
 }
 
 unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
@@ -825,7 +838,7 @@ static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default 
 
 void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean only_gamma )
 {
-	if ( gl_upload_raw || gl_upload_scale == 3 )
+	if ( gl_upload_raw || gl_upload_scale == 3 || (gl_upload_unscaled && !gl_upload_scale) )
 		return;
 	if ( gl_upload_scale == 1 )
 		only_gamma = 0;
