@@ -1555,7 +1555,7 @@ void CL_ReadPackets (void)
 		//
 		// remote command packet
 		//
-		if (*(int *)net_message.data == -1)
+		if (net_message.cursize >= 4 && *(int *)net_message.data == -1)
 		{
 			CL_ConnectionlessPacket ();
 			continue;
