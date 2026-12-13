@@ -685,6 +685,7 @@ void	FX_PropsDiffers (fx_props_t *p, const fx_props_t *derived);		// the differs
 int		FX_PropsFormat (const fx_props_t *p, int id, char *out, int size);	// one line (r_fxdigest)
 rm_propset_t	*FX_PropsLoad (const char *name, int kind);			// a .props text by name (RMP_FILE_EFFECTS / RMP_FILE_SPRITE), parsed; NULL when absent or empty
 int		RM_ImagePropsWrap (const rm_propset_t *set);				// texture wrap: 1 = clamp
+qboolean	RM_ImagePropsAlpha (const rm_propset_t *set);				// whether it sets the alpha (world textures)
 const char *FX_EffectName (int id, char *buf, int size);				// "9", "particle 50", "weather", "beam"
 
 // gl_rmdraw.c

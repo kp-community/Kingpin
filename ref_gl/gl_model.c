@@ -609,8 +609,8 @@ int Mod_LoadTexinfo (lump_t *lump)
 		dst->wmat = material;
 		if (RM_WorldMat (material, dst->flags, (const rm_propset_t *)dst->image->props) && material->differs)
 			R_Printf (PRINT_ALL, "%s: material from its .props (differs %x)\n", imageName, material->differs);
-		// a fence's alpha test: above 0.6, or above 0.03 for a picture with a transparent border (a .props cutoff wins)
-		if ((dst->flags & SURF_ALPHA) && material->alpha == RMW_ALPHA_MASK && !(material->differs & RMW_D_ALPHA))
+		// a fence's alpha test: above 0.6, or above 0.03 for a picture with a transparent border (a .props alpha wins)
+		if ((dst->flags & SURF_ALPHA) && !RM_ImagePropsAlpha ((const rm_propset_t *)dst->image->props))
 			material->alpha_value = dst->image->alpha_border ? 0.03f : 0.6f;
 		if (material->env == 2)
 		{
@@ -738,8 +738,9 @@ static void Mod_TranslucentLightmap (msurface_t *surf, int lightOffset)
 Mod_FitFenceTile
 
 A fence (SURF_ALPHA with an image that has alpha) whose polygon fits one tile of its texture from top to bottom
-(to within half a texel) has its texture coordinates moved into that tile, and is drawn with the texture's T
-wrap clamped to the edge (SURF_CLAMP_T): a fence's edge row would otherwise blend with the opposite edge's.
+(to within half a texel) has its texture coordinates moved into that tile. Unless it stays half a texel clear of
+both edges, or the texture's .props already clamps it, it is drawn with the texture's T wrap clamped to the edge
+(SURF_CLAMP_T): a fence's edge row would otherwise blend with the opposite edge's.
 =================
 */
 static void Mod_FitFenceTile (msurface_t *surf)
@@ -768,7 +769,8 @@ static void Mod_FitFenceTile (msurface_t *surf)
 
 	for (vertNum = 0, vert = poly->verts[0]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
 		vert[4] -= base;
-	surf->flags |= SURF_CLAMP_T;
+	if ((lowest - base < half || highest - base > 1.0f - half) && !RM_ImagePropsWrap ((const rm_propset_t *)image->props))
+		surf->flags |= SURF_CLAMP_T;
 }
 
 /*

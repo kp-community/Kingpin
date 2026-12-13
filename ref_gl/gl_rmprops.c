@@ -1881,6 +1881,16 @@ int RM_ImagePropsWrap (const rm_propset_t *set)
 	return w;
 }
 
+qboolean RM_ImagePropsAlpha (const rm_propset_t *set)
+{
+	int		i;
+
+	for (i = 0; set && i < set->num; i++)
+		if (set->lines[i].key == RMK_ALPHA)
+			return true;
+	return false;
+}
+
 //=============================================================================
 // normal maps and the metallic-roughness BRDF (shading = pbr): the rules of a resolved model, and the image checks
 
