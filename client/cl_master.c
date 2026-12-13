@@ -43,7 +43,6 @@ static char				m_spec[96];
 static char				m_error[200];
 static char				m_data[SRVL_MASTER_MAXREPLY + 1];
 static int				m_len;
-static void				*m_thread;
 
 static void Fail (const char *what)
 {
@@ -164,24 +163,22 @@ static void MasterThread (void *arg)
 
 int CL_MasterStart (const char *spec)
 {
+	void	*thread;
+
 	if (atomic_load (&m_state) == 1)
 		return 0;
-	if (m_thread)
-	{
-		Sys_ThreadRelease (m_thread);
-		m_thread = NULL;
-	}
 	_snprintf (m_spec, sizeof(m_spec), "%s", spec);
 	m_spec[sizeof(m_spec) - 1] = 0;
 	m_error[0] = 0;
 	m_len = 0;
 	atomic_store (&m_state, 1);
-	m_thread = Sys_ThreadStart (MasterThread, NULL);
-	if (!m_thread)
+	thread = Sys_ThreadStart (MasterThread, NULL);
+	if (!thread)
 	{
 		Fail ("cannot start the master query thread");
 		return 1;
 	}
+	Sys_ThreadRelease (thread);		// the thread is not joined: it reports through m_state
 	return 1;
 }
 
