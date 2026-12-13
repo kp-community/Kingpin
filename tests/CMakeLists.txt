@@ -1,15 +1,19 @@
-# The renderer tests (KP_BUILD_TESTS): kpreplay, the replay host, and a CTest test per replay scene
-# (tests/README.md says how to run them).
-
-if(NOT WIN32)
-	message(STATUS "KP_BUILD_TESTS: the replay host has no platform layer outside Windows yet, so no tests are built")
-	return()
-endif()
+# The tests (KP_BUILD_TESTS), registered with CTest (tests/README.md says how to run them): on Windows the renderer
+# tests (kpreplay, the replay host, and a test per replay scene); elsewhere the headless test host (host/).
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
+set(KP_GAME_DIR "" CACHE PATH "A Kingpin 1.21 folder (with main/pak0.pak): the retail tests run on its data")
+if(KP_GAME_DIR AND NOT EXISTS "${KP_GAME_DIR}/main")
+	message(FATAL_ERROR "KP_GAME_DIR: no main folder in ${KP_GAME_DIR}")
+endif()
+
+if(NOT WIN32)
+	add_subdirectory(host)
+	return()
+endif()
+
 set(KP_MESA_DIR "" CACHE PATH "Mesa 26.2.4 llvmpipe for this target (opengl32.dll, libgallium_wgl.dll): the picture scenes run on it")
-set(KP_GAME_DIR "" CACHE PATH "A Kingpin 1.21 folder (with main/pak0.pak): the retail scenes run on its data")
 
 add_executable(kpreplay
 	replay/main.c replay/imports.c replay/readback.c replay/recording.c replay/refrec.c
@@ -31,9 +35,6 @@ if(KP_MESA_DIR)
 endif()
 set(_retail --retail-hashes "${CMAKE_CURRENT_SOURCE_DIR}/replay/hashes/windows-retail")
 if(KP_GAME_DIR)
-	if(NOT EXISTS "${KP_GAME_DIR}/main")
-		message(FATAL_ERROR "KP_GAME_DIR: no main folder in ${KP_GAME_DIR}")
-	endif()
 	list(APPEND _retail --retail-game "${KP_GAME_DIR}")
 endif()
 

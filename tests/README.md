@@ -1,6 +1,9 @@
-# Renderer tests
+# Tests
 
-Tests that check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
+Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
+(below), elsewhere the headless test host (see "The headless test host").
+
+The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
 `kpreplay` (in `replay/`) loads the renderer as the engine does, plays a recording of an engine's calls into it (a text
 file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
@@ -21,6 +24,7 @@ folder (see "The retail scenes").
 | `replay/scenes/retail/data.txt` | the Kingpin 1.21 files the retail scenes read, with their SHA-256 |
 | `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
 | `replay/hashes/windows-retail/` | the retail scenes' hash files |
+| `host/`, `game/` | the headless test host and its stub game (see "The headless test host") |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
@@ -55,7 +59,7 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
   mismatches) and `shots.txt` (the hash lines of the frames).
 - `KP_GAME_DIR` is a Kingpin 1.21 folder (the one with `main\pak0.pak`) for the retail scenes; without it they show
   as skipped.
-- The tests build on Windows only for now. Elsewhere the option builds nothing and says so.
+- The renderer tests build on Windows only for now. Elsewhere the option builds the headless test host instead.
 
 ## The retail scenes
 
@@ -202,6 +206,79 @@ The next build picks the scene up (CMake configures again and makes its test); `
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
 without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
 
+## The headless test host
+
+`kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
+on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
+`KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's. It
+builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
+
+| Path | What |
+|---|---|
+| `host/main.c` | the options, the frame loop, the end of a demo |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; no thread and no TCP connection starts |
+| `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
+| `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest |
+| `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread |
+| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides |
+| `host/play.py` | plays demos in `kphost` and checks them |
+
+`unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
+`net_unix.c` include them, with the functions they replace renamed out of the way.
+
+```
+kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE] [--demo NAME]
+       [--at FRAME COMMAND]... [+engine command line]
+```
+
+- It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
+  `basedir` the game library's file names would not hold). The game folder is only read; `--home` is the home folder
+  (`HOME`): the engine writes its config, demos and saves to `<home>/.kingpin/main`.
+- Each frame moves the clock on by `--msec` milliseconds (10) and runs one engine frame. A run takes at most
+  `--frames` frames (100000).
+- `--demo NAME` plays `demos/NAME` through the engine's `demomap` and ends the run once the server has read the demo to
+  its end. `--at FRAME COMMAND` runs a console command before that frame; `quit` ends the run.
+- `--digest FILE`: `refdigest 1`, then a line per frame (each `EndFrame`): `frame <n> world=<RenderFrame calls so far>`
+  and, for each section of the frame's calls (`refdef`, `ents`, `dlights`, `particles`, `2d`, `anims`, `calls`), the
+  first 8 hex digits of the SHA-256 of its text, `-` when it is empty. `--trace FILE` writes the text itself.
+- `--configstrings FILE`: the client's configstrings once it is active, one `cs <index> "<string>"` line each.
+- Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
+  no end within `--frames`), 2 usage, 3 `Sys_Error`.
+- The host starts the engine with `noudp 1` (no socket) and `con_loglevel warn` (the log's records carry real time,
+  and the console is drawn). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+
+The tests:
+
+| Test | What |
+|---|---|
+| `host.content` | writes the generated game folder (the renderer tests' `content`) |
+| `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), then checks it |
+| `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
+
+A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
+same digest, and the configstrings the client holds once it is active must be those the demo sets before its first
+frame, as `play.py` reads them from the file.
+
+```
+cmake --preset linux-gcc -DKP_BUILD_TESTS=ON
+cmake --build --preset linux-gcc
+ctest --test-dir build/linux-gcc
+```
+
+For the retail demos add `-DKP_GAME_DIR=<a Kingpin 1.21 folder> -DKP_DEMO_DIR=<a folder of demos recorded on that
+data>`, such as kp-bench's store (`<store>/<suite>/demos`). `ctest --test-dir build/linux-gcc -L retail` plays only
+them; the files of each play are in `build/linux-gcc/tests/host/out/<test>/`. Under WSL, a build tree and a copy of the
+game folder on the Linux file system run much faster than ones under `/mnt`.
+
+`host/play.py` by hand:
+
+| Command | What |
+|---|---|
+| `generated --kphost EXE --game DIR --out DIR` | records the generated demo and checks it |
+| `demos --kphost EXE --game DIR --demos DIR --out DIR` | checks each demo of a folder |
+| `configstrings DEMO` | the configstrings a demo sets before its first frame |
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
@@ -221,4 +298,6 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
 download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
 build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes show as
-skipped there. The `Python (tests)` job runs the three Python checks on Linux.
+skipped there. The three Linux jobs (`linux-gcc`, `linux-clang`, `linux-asan`) configure with `-DKP_BUILD_TESTS=ON` and
+run `ctest` after the build: the headless test host's generated demo; the retail demos show as skipped. The
+`Python (tests)` job runs the three Python checks on Linux.

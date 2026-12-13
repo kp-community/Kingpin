@@ -1,0 +1,42 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// what the headless test host's files share; no engine types, so any of them can include it
+#ifndef HOST_H
+#define HOST_H
+
+#include <setjmp.h>
+#include <stdio.h>
+
+struct refexport_s;
+struct game_import_s;
+struct game_export_s;
+
+// sys_unix.c
+extern int		host_time;			// the virtual clock (Sys_Milliseconds), in milliseconds
+extern jmp_buf	host_quit;			// Sys_Quit returns here
+void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
+
+// client.c
+void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
+int		Host_ClientActive (void);
+
+// ref_null.c
+void	Null_GetRefAPI (struct refexport_s *re);
+void	Null_SetOutput (FILE *digest, FILE *trace);	// each frame's section hashes, and its sections in full (NULL: none)
+
+// game.c (tests/game)
+struct game_export_s	*Game_GetAPI (struct game_import_s *import);
+
+#endif

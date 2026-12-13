@@ -153,8 +153,13 @@ jobs:
 
       - name: Build
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON
           cmake --build --preset ${{ matrix.preset }}
+
+      # the headless test host on the generated content (the sanitizer build is built, its tests run locally)
+      - name: Tests
+        if: matrix.preset != 'linux-asan'
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
 
   python:
     name: Python (tests)

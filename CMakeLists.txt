@@ -9,12 +9,12 @@
 # Outside Windows (presets linux-gcc, linux-clang, linux-asan) the portable folders and unix/ are compiled, nothing is
 # linked yet.
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
-# builds file for file). -DKP_BUILD_TESTS=ON builds the renderer tests (tests/CMakeLists.txt); ctest runs them.
+# builds file for file). -DKP_BUILD_TESTS=ON builds the tests (tests/CMakeLists.txt); ctest runs them.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
 
-option(KP_BUILD_TESTS "Build the renderer tests (the replay host) and register them with CTest" OFF)
+option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OFF)
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
