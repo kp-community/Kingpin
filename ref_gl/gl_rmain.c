@@ -833,8 +833,8 @@ R_GunNear / R_GunPerspective
 
 The view weapon's projection: the field of view it had (gun_fov_y when the client gives one, else fov_y), far 4096, the near plane given
 (r_gunnear for the weapon's own draws, 4 for the muzzle flash). The stereo shift is scaled so that the picture moves between the eyes as
-the 1999 expression moves it at near 4: -(2 sep) / 4 near-plane units at near 4 is -(2 sep) n / 16 at near n. Multiplies the current
-(projection) matrix, as MYgluPerspective does.
+the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Multiplies the current (projection)
+matrix, as MYgluPerspective does.
 =============
 */
 cvar_t	*r_gunnear;
@@ -869,7 +869,7 @@ void R_GunPerspective (float zNear)
 	float	fovy = ( r_newrefdef.gun_fov_y > 0 && r_newrefdef.gun_fov_y != r_newrefdef.fov_y ) ? r_newrefdef.gun_fov_y : r_newrefdef.fov_y;
 
 	R_PerspectiveShift (fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
-		-( 2 * gl_state.camera_separation ) / 4.0 * ( zNear / 4.0 ));
+		-( 2 * gl_state.camera_separation ) / R_ZNEAR * ( zNear / R_ZNEAR ));
 }
 
 
