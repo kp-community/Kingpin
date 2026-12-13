@@ -163,7 +163,10 @@ jobs:
       matrix:
         preset: [linux-gcc, linux-clang, linux-asan, linux-tsan]
     steps:
+      # the whole history: a failed client scene is explained against the commit that last changed its hash file
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.preset == 'linux-gcc' && '0' || '1' }}
 
       - name: Packages
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl-dev
@@ -196,9 +199,28 @@ jobs:
         if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
-      # the headless test host on the generated content
+      # the headless test host on the generated content, the client scenes included
       - name: Tests
+        id: tests
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
+
+      # a client scene that failed: its field diff against kphost built at the commit of its hash file
+      # (tests/README.md, "The client scenes"), in the log and as an artifact
+      - name: Client scenes' field diffs
+        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
+        env:
+          SDL3_ROOT: ${{ runner.temp }}/sdl3
+        run: >-
+          python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game
+          --out build/linux-gcc/tests/host/out/explained --hashes tests/host/hashes/scenes --explain
+
+      - name: Client scenes' field diffs (artifact)
+        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-scene-field-diffs
+          path: build/linux-gcc/tests/host/out/explained/explain/*.txt
+          if-no-files-found: ignore
 
   python:
     name: Python (tests)

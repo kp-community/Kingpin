@@ -47,6 +47,19 @@ add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
 add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")
 set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated" TIMEOUT 60)
+# one test per client scene (clscenes.py); a scene added or removed configures again
+execute_process(COMMAND ${_play} scene --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clscenes.py")
+string(REPLACE "\n" ";" _scenes "${_scenes}")
+foreach(_scene IN LISTS _scenes)
+	if(_scene)
+		add_test(NAME host.scene.${_scene}
+			COMMAND ${_play} scenes --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/scenes"
+				--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/scenes" --only ${_scene})
+		set_tests_properties(host.scene.${_scene} PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;scenes"
+			TIMEOUT 60)
+	endif()
+endforeach()
 add_test(NAME host.retail_demos
 	COMMAND ${_play} demos --kphost $<TARGET_FILE:kphost> --game "${KP_GAME_DIR}" --demos "${KP_DEMO_DIR}"
 		--out "${_work}/out/retail" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail")

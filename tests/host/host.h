@@ -31,6 +31,9 @@ extern jmp_buf		host_quit;		// Sys_Quit returns here
 void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
 int		Host_CasePathThreads (const char *dir);	// threads look up names in a folder at once; 0: all answers right
 
+// main.c
+const char	*Host_Scene (void);	// the scene's text (kphost --scene), or NULL
+
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
 int		Host_ClientActive (void);

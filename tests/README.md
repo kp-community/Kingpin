@@ -225,10 +225,11 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
-| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides; it sets a status bar whose numbers change each frame and centre-prints every two seconds |
-| `host/play.py` | plays demos in `kphost` and checks them |
+| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
+| `host/play.py` | plays demos and client scenes in `kphost` and checks them |
+| `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
-| `host/hashes/` | the demos' hash files: `generated.clhash`, and `retail/<demo>.clhash` for kp-bench's demos |
+| `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
@@ -236,8 +237,8 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 `unix/sys_signal.c` are left out too: the host has its own system layer (`tests/host/sys_unix.c`) and no signal handling.
 
 ```
-kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]...
-       [+engine command line]
+kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
+       [--at FRAME COMMAND]... [+engine command line]
 ```
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
@@ -246,7 +247,8 @@ kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] 
 - Each frame moves the clock on by `--msec` milliseconds (10) and runs one engine frame. A run takes at most
   `--frames` frames (100000).
 - `--demo NAME` plays `demos/NAME` through the engine's `demomap` and ends the run once the server has read the demo to
-  its end. `--at FRAME COMMAND` runs a console command before that frame; `quit` ends the run.
+  its end. `--scene FILE` plays a client scene (see "The client scenes"). `--at FRAME COMMAND` runs a console command
+  before that frame; `quit` ends the run.
 - `+set null_digest NAME`: the null renderer writes the digest to `NAME` in the folder the engine writes its own files
   to (`<home>/.kingpin/main`): `refdigest 1`, then a line per frame (each `EndFrame`): `frame <n> world=<RenderFrame
   calls so far>` and, for each section of the frame's calls (`refdef`, `ents`, `dlights`, `particles`, `2d`, `anims`,
@@ -268,6 +270,7 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
+| `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 
@@ -297,7 +300,9 @@ long (kp-bench's 23 demos: about a minute against over 20).
 |---|---|
 | `generated --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]]` | records the generated demo and checks it |
 | `demos --kphost EXE --game DIR --demos DIR --out DIR [--hashes DIR [--bless]]` | checks each demo of a folder |
-| `explain --kphost EXE --game DIR --demo FILE --hashes DIR --out DIR [--commit REV] [--rules FILE]` | plays the demo in `kphost` built at its hash file's commit and in `EXE`, and compares the two logs (`cldiff.py`) |
+| `scenes --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S]` | checks the client scenes (see "The client scenes") |
+| `scene NAME`, `scene --names` | prints a scene's file, or the scenes' names |
+| `explain --kphost EXE --game DIR (--demo FILE \| --scene NAME) --hashes DIR --out DIR [--commit REV] [--rules FILE]` | plays the demo or the scene in `kphost` built at its hash file's commit and in `EXE`, and compares the two logs (`cldiff.py`) |
 | `engine --kingpin EXE --renderer DLL --game DIR --demos DIR --out DIR --hashes DIR [--rules FILE] [--generated]` | Windows: checks each demo of a folder in the engine (see "The real engine") |
 | `digests A B` | compares two renderer digests of a demo section by section (the host's and the engine's, made on two systems) |
 | `configstrings DEMO` | the configstrings a demo sets before its first frame |
@@ -385,6 +390,62 @@ names intended differences, one per line: `KIND KEY # reason`, where KIND is `on
 KEY is a difference's key with `*` and `?` as wildcards (`field e.renderfx2`, `field ps.fov`, `cs 33`, `pkt len`,
 `event print`, `tick view_org`). A rule without a reason is refused; one that matches nothing is reported as stale.
 
+## The client scenes
+
+A client scene is a short session on the generated content in which the stub game does what a script says, at the
+server frames it says, while the client stays connected through the packet queue: the engine's own server writes the
+stream the client reads, and the client-state log records what the client makes of it. Each scene checks one part of
+the stream: entities appearing, moving, animating and leaving, the render flags, Kingpin's alpha, scale and model
+parts, many entities, baselines, the map's door and its area portal, a map change, configstrings (light styles, names,
+models registered in the game, fog, sky, status bar), prints, chat, the layout and the inventory, the view, the view
+weapon, the stats, and the player walking, jumping, crouching and turning with prediction. Every message is a
+well-formed one the server writes for a normal game, within the documented limits.
+
+The scenes are functions in `host/clscenes.py`; each writes a scene file, which `kphost --scene FILE` plays:
+
+```
+# what the scene sends (its function's docstring)
+map gen_rooms
+frames 250
+sv 0 spawn 3 models/gen/box.md2 160 96 0
+sv 10 set 3 frame 2
+sv 12 glide 3 0 8 0 0 0 0 18
+cl 140 +forward
+```
+
+- `map NAME`: the map the session starts on; `frames N`: the host frames it lasts (10 milliseconds each), then `quit`.
+- `cl FRAME COMMAND`: a console command the client runs before that host frame (`+forward`, `say ...`).
+- `sv FRAME VERB ...`: what the stub game does at that server frame of the map (10 per second). Frame 0 is the map's
+  spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
+  map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
+  The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
+  `effects`, `renderfx`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL FRAMES` (moves
+  and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`, `fogval2`, `sky`,
+  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
+  `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
+  `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
+  open|closed`, `changemap MAP`. Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may
+  move). The game checks each line: a wrong one ends the map with a game error naming the line, and the scene fails.
+
+A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
+`SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
+whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,
+and the log's hashes must be those of `host/hashes/scenes/<scene>.clhash`, whose `recording` line is the scene file's
+SHA-256 and whose `set` line names the frame time and the profile's hash. A play takes about a tenth of a second.
+
+```
+python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game \
+  --out /tmp/scenes [--only entity_glide] [--hashes tests/host/hashes/scenes [--bless]]
+```
+
+`--explain` explains each failed scene at once (as `play.py explain --scene NAME`): it builds `kphost` at the commit
+that last changed the scene's hash file, plays the scene in both and writes the field diff to
+`<out>/explain/<scene>.txt`. `ctest -L scenes` runs only the scenes.
+
+Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
+bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
+changes. Keep to well-formed messages within the protocol's limits, as a game sends them.
+
 ## The real engine
 
 The host compiles the engine's sources with its own system files; `host.engine_demos` checks that the engine itself,
@@ -445,6 +506,9 @@ The three Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win32
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,
 `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the build: the headless test
-host's generated demo (with its hash file), `host.casepath_threads` and `cldiff.py`'s tests; the retail demos show as
-skipped. The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. The
+host's generated demo (with its hash file), the client scenes, `host.casepath_threads`
+and `cldiff.py`'s tests; the retail demos show as skipped. The two sanitizer jobs first limit the kernel's mmap
+randomisation to 28 bits, which their runtimes need. When a test fails in `linux-gcc`, the job plays the client scenes
+again with `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the
+artifact `client-scene-field-diffs`. The
 `Python (tests)` job runs the three Python checks on Linux.
