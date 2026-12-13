@@ -191,6 +191,29 @@ void CompleteCommand (void)
 
 /*
 ====================
+Key_DropRepeatedLine
+
+The line just entered replaces an earlier identical line in the history: the lines between that one and the oldest move
+up a place, so every line is kept once, at its latest use.
+====================
+*/
+static void Key_DropRepeatedLine (void)
+{
+	int		n, c;
+
+	for (n = 1 ; n < 31 ; n++)
+	{
+		c = (edit_line - n) & 31;
+		if (strcmp (key_lines[c], key_lines[edit_line]))
+			continue;
+		for ( ; c != ((edit_line + 1) & 31) ; c = (c - 1) & 31)
+			memcpy (key_lines[c], key_lines[(c - 1) & 31], strlen (key_lines[(c - 1) & 31]) + 1);	// (two different lines)
+		return;
+	}
+}
+
+/*
+====================
 Key_Console
 
 Interactive line editing and console scrollback
@@ -290,9 +313,11 @@ void Key_Console (int key)
 
 		Cbuf_AddText ("\n");
 		Com_Printf ("%s\n",key_lines[edit_line]);
+		Key_DropRepeatedLine ();
 		edit_line = (edit_line + 1) & 31;
 		history_line = edit_line;
 		key_lines[edit_line][0] = ']';
+		key_lines[edit_line][1] = 0;
 		key_linepos = 1;
 		if (cls.state == ca_disconnected)
 			SCR_UpdateScreen ();	// force an update, because the command
@@ -341,6 +366,7 @@ void Key_Console (int key)
 		if (history_line == edit_line)
 		{
 			key_lines[edit_line][0] = ']';
+			key_lines[edit_line][1] = 0;
 			key_linepos = 1;
 		}
 		else
