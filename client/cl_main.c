@@ -79,6 +79,7 @@ cvar_t	*cl_async;		// as the community patch
 cvar_t	*cl_async_smooth;	// 0 = with cl_async the view moves only when a command is sent, as before (for comparison)
 cvar_t	*r_maxfps;
 cvar_t	*cl_gun;
+cvar_t	*cl_gunalpha;
 
 cvar_t	*cl_add_particles;
 cvar_t	*cl_add_lights;
@@ -2406,6 +2407,7 @@ void CL_InitLocal (void)
 	cl_add_particles = Cvar_Get ("cl_particles", "1", 0);
 	cl_add_entities = Cvar_Get ("cl_entities", "1", 0);
 	cl_gun = Cvar_Get ("cl_gun", "1", 0);
+	cl_gunalpha = Cvar_Get ("cl_gunalpha", "1", 0);		// community patch: the view weapon's opacity, 0 = not drawn
 	cl_footsteps = Cvar_Get ("cl_footsteps", "1", 0);
 	cl_noskins = Cvar_Get ("cl_noskins", "0", 0);
 	cl_autoskins = Cvar_Get ("cl_autoskins", "0", 0);

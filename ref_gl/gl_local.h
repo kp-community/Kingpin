@@ -112,6 +112,7 @@ typedef struct image_s
 	qboolean	scrap;
 	qboolean	has_alpha;
 	qboolean	alpha_border;				// a world texture with alpha whose edges are transparent all round (a picture that does not tile)
+	qboolean	hires;						// the pixels came from the hires/ overlay (marked H by imagelist)
 
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none
@@ -408,7 +409,11 @@ int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf,
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
 qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
-void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
+void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
+
+// the texels of every lightmap page: blue, green, red, alpha, the layout drivers keep textures in (gl_core.h)
+#define GL_LIGHTMAP_FORMAT	GLC_BGRA
+#define GL_LIGHTMAP_TYPE	GLC_UNSIGNED_INT_8_8_8_8_REV
 void GL_SelectTexture( GLenum );
 
 extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)

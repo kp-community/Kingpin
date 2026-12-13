@@ -817,7 +817,7 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 	if (surf->dlightframe == r_framecount)
 		R_AddDynamicLights (surf);
 
-// put into texture format
+// put into texture format (blue, green, red, alpha: GL_LIGHTMAP_FORMAT)
 store:
 	stride -= (smax<<2);
 	bl = s_blocklights;
@@ -874,9 +874,9 @@ store:
 					a = a*t;
 				}
 
-				dest[0] = r;
+				dest[0] = b;
 				dest[1] = g;
-				dest[2] = b;
+				dest[2] = r;
 				dest[3] = a;
 
 				bl += 3;
@@ -959,9 +959,9 @@ store:
 					break;
 				}
 
-				dest[0] = r;
+				dest[0] = b;
 				dest[1] = g;
-				dest[2] = b;
+				dest[2] = r;
 				dest[3] = a;
 
 				bl += 3;

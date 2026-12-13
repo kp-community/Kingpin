@@ -62,6 +62,8 @@ typedef char		glc_char;			/* GLchar */
 #define GLC_MAP_WRITE_BIT				0x0002
 #define GLC_MAP_INVALIDATE_RANGE_BIT	0x0004
 #define GLC_MAP_UNSYNCHRONIZED_BIT		0x0020
+#define GLC_BGRA						0x80E1
+#define GLC_UNSIGNED_INT_8_8_8_8_REV	0x8367
 
 /* ---- capabilities --------------------------------------------------------------------------------------- */
 
