@@ -2608,7 +2608,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 ===============
 CL_ViewEase
 
-As the community patch, the view's kick angles do not follow the snapshots in straight lines:
+As the community patch, the view's kick angles and field of view do not follow the snapshots in straight lines:
 when a snapshot brings a new value, the view eases from the old one to it in VIEW_EASE_MS, by the client's clock.
 Render frames in the same server frame see the same curve, so a frame rate above the server's shows no steps. A
 snapshot within VIEW_EASE_HOLD ms of the last change is not taken (servers that send faster than the easing runs),
@@ -2627,10 +2627,12 @@ typedef struct
 } view_ease_t;
 
 static view_ease_t	view_ease_kick[3];
+static view_ease_t	view_ease_fov;
 
 void CL_ViewEaseClear (void)
 {
 	memset (view_ease_kick, 0, sizeof(view_ease_kick));
+	memset (&view_ease_fov, 0, sizeof(view_ease_fov));
 }
 
 static float CL_ViewEase (view_ease_t *e, float value, qboolean snap, float retarget)
@@ -2835,7 +2837,10 @@ void CL_CalcViewValues (void)
 	}
 
 	// interpolate field of view
-	cl.refdef.fov_x = ops->fov + cl.lerpfrac * (ps->fov - ops->fov);
+	if (cl_clock_smooth)
+		cl.refdef.fov_x = CL_ViewEase (&view_ease_fov, ps->fov, ops == ps, 0);
+	else
+		cl.refdef.fov_x = ops->fov + cl.lerpfrac * (ps->fov - ops->fov);
 	cl.refdef.fov_x = V_DemoFov (cl.refdef.fov_x);	// cl_demofov (demo playback only)
 
 	// don't interpolate blend color
