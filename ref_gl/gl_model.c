@@ -189,6 +189,16 @@ byte *Mod_ClusterPVS (int cluster, model_t *model)
 
 //===============================================================================
 
+// the modellist mark of an MD2 / MDX model: H its file has sub-unit positions (HD frames), D r_dewobble smoothed them
+static char Mod_ListMark (const model_t *mod)
+{
+	const rmodel_t	*rm = mod->type == mod_alias ? mod->rm : NULL;
+
+	if (!rm || rm->gltf || !rm->fpos)
+		return ' ';
+	return rm->dewobbled ? 'D' : 'H';
+}
+
 /*
 ================
 Mod_Modellist_f
@@ -206,7 +216,7 @@ void Mod_Modellist_f (void)
 	{
 		if (!mod->name[0])
 			continue;
-		R_Printf (PRINT_ALL, "%c %8i : %s\n", mod->flags & MOD_HIRES ? 'H' : ' ', mod->extradatasize, mod->name);
+		R_Printf (PRINT_ALL, "%c %8i : %s\n", Mod_ListMark (mod), mod->extradatasize, mod->name);
 		total += mod->extradatasize;
 	}
 	R_Printf (PRINT_ALL, "Total resident: %i\n", total);
@@ -1957,10 +1967,7 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	{
 		rm = RM_Load (&arena, mod->name, hires, hireslen, 1, &err);
 		if (rm)
-		{
-			mod->flags |= MOD_HIRES;
 			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s replaced by hires/%s\n", mod->name, mod->name);
-		}
 	}
 	if (hires)
 		ri.FS_FreeFile (hires);
