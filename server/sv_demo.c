@@ -17,8 +17,9 @@ See the GNU General Public License for more details.
 #include "server.h"
 
 /*
-A demo server sends the client one recorded message per server frame (SV_SendClientMessages). This file decides whether the next
-frame reads one, and counts them, so the player can slow a demo down, speed it up, stop it, step a frame at a time and go back.
+A demo server sends the client recorded messages in the server frames (SV_SendClientMessages): one a frame, or at the fastest
+speeds the several that are due. This file decides whether the next frame reads one, how many are due, and counts
+them, so the player can slow a demo down, speed it up, stop it, step a frame at a time and go back.
 Playback as in MonkeyHarris's community patch: the mouse wheel changes the speed (cl_demoplay.c); cl_demowait keeps a demo that
 reaches its end on its last frame, where it can be wound back.
 
@@ -30,6 +31,7 @@ packet number of each message it sent, and the client names the packet that carr
 
 #define DEMO_SPEED_MAX	16		// the fastest playback
 #define DEMO_SENT		16		// the messages sent that are kept (a power of two)
+#define DEMO_BURST_MS	3000	// the most demo time one frame catches up (a long frame cannot stall a fast demo)
 
 typedef struct
 {
@@ -183,6 +185,31 @@ qboolean SV_DemoHold (void)
 		sv_demo.step = false;
 	}
 	return sv_paused->value != 0;
+}
+
+// messages read from the file's start (it changes with every one)
+int SV_DemoRead (void)
+{
+	return sv_demo.count;
+}
+
+/*
+==================
+SV_DemoFramesDue
+
+How many recorded messages the frame has to send: one per frame time that has passed (SV_Frame). A demo played faster than
+normal speed reads as many as the speed needs, so 16 times is 16 times at any frame rate; the other speeds send one a frame.
+==================
+*/
+int SV_DemoFramesDue (void)
+{
+	int		due, most;
+
+	if (!SV_DemoPlaying () || sv_demo.speed <= 1 || sv_demo.step || sv_timedemo->value || sv_paused->value)
+		return 1;
+	due = 1 + (svs.realtime - (int)sv.time) / sv_demo.msec;
+	most = DEMO_BURST_MS / sv_demo.msec;
+	return due < most ? due : most;
 }
 
 // a message has been read; it goes in the packet the client is sent next

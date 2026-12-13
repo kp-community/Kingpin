@@ -884,6 +884,8 @@ SV_Frame
 */
 void SV_Frame (int msec)
 {
+	int		i, due, read, realtime;
+
 	time_before_game = time_after_game = 0;
 
 	// if server is not active, do nothing
@@ -924,13 +926,29 @@ void SV_Frame (int msec)
 	// give the clients some timeslices
 	SV_GiveMsec ();
 
-	// let everything in the world think and move
-	SV_RunGameFrame ();
+	// a demo that plays faster than a message a frame has several frames due: each is run and its message sent, with the
+	// client taking it in before the next goes (the loopback queue holds a few packets). The time not yet played stays.
+	due = SV_DemoFramesDue ();
+	realtime = svs.realtime;
+	for (i = 0; i < due; i++)
+	{
+		read = SV_DemoRead ();
+		if (due > 1)
+			CL_ReadPackets ();
 
-	SV_GameSpyFrame ();
+		// let everything in the world think and move
+		SV_RunGameFrame ();
 
-	// send messages back to the clients that had packets read this frame
-	SV_SendClientMessages ();
+		SV_GameSpyFrame ();
+
+		// send messages back to the clients that had packets read this frame
+		SV_SendClientMessages ();
+
+		if (SV_DemoRead () == read && due > 1)
+			break;		// the demo has ended (or waits at its end)
+	}
+	if (due > 1)
+		svs.realtime = realtime < sv.time ? realtime : (int)sv.time;
 
 	// save the entire world state if recording a serverdemo
 	SV_RecordDemoMessage ();
