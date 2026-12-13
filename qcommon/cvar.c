@@ -163,8 +163,7 @@ cvar_t *Cvar_Get (char *var_name, char *var_value, int flags)
 	var->modified = true;
 	var->value = atof (var->string);
 
-	// link the variable in, keeping the list sorted by name so that
-	// cvarlist and config.cfg come out alphabetical
+	// link the variable in
 	for (link = &cvar_vars ; *link && strcmp ((*link)->name, var->name) < 0 ; link = &(*link)->next)
 		;
 	var->next = *link;
