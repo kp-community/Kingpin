@@ -47,6 +47,7 @@ channel_t   channels[MAX_CHANNELS];
 
 qboolean	snd_initialized = false;
 int			sound_started=0;
+static qboolean	s_commands_added;	// S_Init added its commands; they stay when the device fails to start
 
 dma_t		dma;
 
@@ -291,6 +292,10 @@ Removes the commands S_Init adds
 */
 static void S_RemoveCommands (void)
 {
+	if (!s_commands_added)
+		return;
+	s_commands_added = false;
+
 	Cmd_RemoveCommand("play");
 	Cmd_RemoveCommand("stopsound");
 	Cmd_RemoveCommand("soundlist");
@@ -350,12 +355,10 @@ void S_Init (void)
 		Cmd_AddCommand("soundlist", S_SoundList);
 		Cmd_AddCommand("soundinfo", S_SoundInfo_f);
 		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
+		s_commands_added = true;
 
 		if (!SNDDMA_Init())
-		{
-			S_RemoveCommands ();
 			return;
-		}
 
 		S_InitScaletable ();
 
@@ -385,6 +388,8 @@ void S_Shutdown(void)
 	int		i;
 	sfx_t	*sfx;
 
+	S_RemoveCommands ();
+
 	if (!sound_started)
 		return;
 
@@ -392,8 +397,6 @@ void S_Shutdown(void)
 	SNDDMA_Shutdown();
 
 	sound_started = 0;
-
-	S_RemoveCommands ();
 
 	// free all sounds
 	S_SetRegistration ();		// the sets first (they point at sounds)
