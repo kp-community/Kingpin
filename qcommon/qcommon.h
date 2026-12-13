@@ -912,6 +912,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_CopyProtect (void);
 void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
 
@@ -924,6 +925,7 @@ CLIENT / SERVER SYSTEMS
 */
 
 void CL_Init (void);
+void CL_WriteConfiguration (void);	// config.cfg of the current game directory
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);

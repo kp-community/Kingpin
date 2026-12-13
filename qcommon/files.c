@@ -147,6 +147,20 @@ FILE *FS_fopen (const char *path, const char *mode)
 	return fopen (FS_DiskPath (name, path), mode);
 }
 
+// FS_fopen "rb" for a .pak file, which other programs may read while the game has it open
+static FILE *FS_fopenShared (const char *path)
+{
+	char		name[MAX_OSPATH * 2];
+	const char	*disk;
+	FILE		*f;
+
+	f = Sys_FOpenShared (path, "rb");
+	if (f)
+		return f;
+	disk = FS_DiskPath (name, path);
+	return strcmp (disk, path) ? Sys_FOpenShared (disk, "rb") : NULL;
+}
+
 int FS_rename (const char *from, const char *to)
 {
 	char	name1[MAX_OSPATH * 2], name2[MAX_OSPATH * 2];
@@ -501,7 +515,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
-	packhandle = FS_fopen(packfile, "rb");
+	packhandle = FS_fopenShared (packfile);
 	if (!packhandle)
 		return NULL;
 
@@ -852,12 +866,14 @@ void FS_ExecAutoexec (void)
 ================
 FS_SetGamedir
 
-Sets the gamedir and path to a different directory.
+Sets the gamedir and path to a different directory. The configuration is written first (to the game directory being
+left); video and sound are not restarted, as in the community patch.
 ================
 */
 void FS_SetGamedir (char *dir)
 {
 	searchpath_t	*next;
+	const char		*name;
 
 	if (strstr(dir, "..") || strstr(dir, "/")
 		|| strstr(dir, "\\") || strstr(dir, ":") )
@@ -865,6 +881,9 @@ void FS_SetGamedir (char *dir)
 		Com_Printf ("Gamedir should be a single filename, not a path\n");
 		return;
 	}
+
+	if (dedicated && !dedicated->value)
+		CL_WriteConfiguration ();
 
 	//
 	// free up any current game dir info
@@ -884,16 +903,10 @@ void FS_SetGamedir (char *dir)
 
 	fs_gamedir_rank = fs_base_gamedir_rank;
 
-	//
-	// flush all data, so it will be forced to reload
-	//
-	// community patch v1.21p8, "when changing mod, the Kingpin window is unnecessarily
-	// recreated/reinitialized": the patch drops this restart
-	if (dedicated && !dedicated->value)
-		Cbuf_AddText ("vid_restart\nsnd_restart\n");
-
-	FS_CheckPathLength ("basedir", fs_basedir->string, 1 + (int)strlen (dir));
-	Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s/%s", fs_basedir->string, dir);
+	// an empty name is the base game directory
+	name = *dir ? dir : BASEDIRNAME;
+	FS_CheckPathLength ("basedir", fs_basedir->string, 1 + (int)strlen (name));
+	Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s/%s", fs_basedir->string, name);
 
 	if (!strcmp(dir,BASEDIRNAME) || (*dir == 0))
 	{
@@ -1063,7 +1076,6 @@ FS_Path_f
 void FS_Path_f (void)
 {
 	searchpath_t	*s;
-	filelink_t		*l;
 
 	Com_Printf ("Current search path:\n");
 	for (s=fs_searchpaths ; s ; s=s->next)
@@ -1075,10 +1087,6 @@ void FS_Path_f (void)
 		else
 			Com_Printf ("%s\n", s->filename);
 	}
-
-	Com_Printf ("\nLinks:\n");
-	for (l=fs_links ; l ; l=l->next)
-		Com_Printf ("%s : %s\n", l->from, l->to);
 }
 
 /*
