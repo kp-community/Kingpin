@@ -114,6 +114,7 @@ void MSG_WriteAngle (sizebuf_t *sb, float f);
 void MSG_WriteAngle16 (sizebuf_t *sb, float f);
 void MSG_WriteDeltaUsercmd (sizebuf_t *sb, struct usercmd_s *from, struct usercmd_s *cmd);
 int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to);
+int MSG_ModelLightingBits (const model_lighting_t *lighting);
 void MSG_WriteDeltaEntity (struct entity_state_s *from, struct entity_state_s *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version);
 void MSG_WriteDir (sizebuf_t *sb, vec3_t vector);
 
