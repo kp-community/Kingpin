@@ -341,9 +341,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	flags |= SND_ENT;
 
 	if (timeofs > 0)
-		flags |= 0x10;		// SND_OFFSET
+		flags |= SND_OFFSET;
 	else if (timeofs < 0)
-		flags |= 0x20;		// negative offset
+		flags |= SND_OFFSET_NEG;
 
 	// use the entity origin unless it is a bmodel or explicitly specified
 	if (!origin)
@@ -371,7 +371,7 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	if (flags & SND_OFFSET)
 		MSG_WriteByte (&sv.multicast, timeofs*1000);
 
-	if (flags & 0x20)
+	if (flags & SND_OFFSET_NEG)
 		MSG_WriteByte (&sv.multicast, -timeofs*64);
 
 	if (flags & SND_ENT)

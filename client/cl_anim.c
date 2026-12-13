@@ -565,7 +565,7 @@ void CL_AnimObserveFrame (void)
 		o.serverframe = cl.frame.serverframe;
 		o.servertime = cl.frame.servertime;
 		o.frame = s1->frame;
-		o.snap = (s1->renderfx2 & 8) != 0;							// "same frame": the entity draws without a lerp (renderfx2 bit 8)
+		o.snap = (s1->renderfx2 & RF2_8) != 0;						// "same frame": the entity draws without a lerp
 		o.identity = s1->modelindex + 256 * s1->model_parts[0].modelindex + (s1->modelindex == 255 ? 65536 * ((s1->skinnum & 0xff) + 1) : 0);
 		o.force_reset = s1->event == EV_PLAYER_TELEPORT || s1->event == EV_OTHER_TELEPORT;
 		drops0 = cla_stats.drops;

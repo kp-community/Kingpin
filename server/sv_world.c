@@ -560,7 +560,7 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 			trace = CM_TransformedBoxTrace (clip->start, clip->end,
 				clip->mins2, clip->maxs2, headnode, clip->contentmask,
 				touch->s.origin, angles);
-		else if (touch->svflags & 8)	// Kingpin: SVF_PROP also clips with the monster box
+		else if (touch->svflags & SVF_PROP)	// Kingpin: also clips with the monster box
 			trace = CM_TransformedBoxTrace (clip->start, clip->end,
 				clip->mins2, clip->maxs2, headnode, clip->contentmask,
 				touch->s.origin, angles);

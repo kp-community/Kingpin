@@ -2743,7 +2743,7 @@ void CL_UpdateReverb (void)
 		VectorCopy (cl.refdef.vieworg, end);
 		end[2] += 2048;
 		tr = CL_PMTrace (cl.refdef.vieworg, vec3_origin, vec3_origin, end);
-		if (tr.fraction >= 1 || (h = tr.endpos[2] - cl.refdef.vieworg[2]) <= 64 || (tr.surface->flags & 4))
+		if (tr.fraction >= 1 || (h = tr.endpos[2] - cl.refdef.vieworg[2]) <= 64 || (tr.surface->flags & SURF_SKY))
 		{
 			CL_UpdateReverb_count -= 2;
 			if (CL_UpdateReverb_count <= 0)

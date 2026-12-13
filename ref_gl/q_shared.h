@@ -403,6 +403,8 @@ COLLISION DETECTION
 #define	SURF_SPECULAR		0x400		// specular highlight from light flares
 #define	SURF_DIFFUSE		0x800		// with SURF_SPECULAR: wider, softer highlight
 #define	SURF_ALPHA			0x1000		// wire-fence alpha
+#define	SURF_REFLECT_WEAK	0x4000		// window: a faint reflection of the sky
+#define	SURF_REFLECT_STRONG	0x8000		// window: a stronger reflection of the sky
 // materials (footstep and impact sounds)
 #define	SURF_WATER			0x80000
 #define	SURF_CONCRETE		0x100000

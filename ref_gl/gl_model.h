@@ -113,7 +113,7 @@ typedef struct rm_wmat_s
 	char		env_path[64];
 	struct image_s	*env_image;
 	float		env_strength;		// 0.4
-	float		refl_strength;		// window reflection: 0.1 (flag 0x4000), 0.3 (0x8000), 0 none (doubled on the hardware renderers at draw)
+	float		refl_strength;		// window reflection: 0.1 (SURF_REFLECT_WEAK), 0.3 (SURF_REFLECT_STRONG), 0 none (doubled on the hardware renderers at draw)
 	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
 	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1

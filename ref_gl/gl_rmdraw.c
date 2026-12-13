@@ -544,7 +544,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 					VectorCopy (r_avertexnormals[normal_index], normal);
 				VectorScale (normal, (float)def->speed, motion);
 			}
-			if (!(def->flags & 1) && def->offset > 0)
+			if (!(def->flags & SFX_FLAG_GRAVITY) && def->offset > 0)
 			{
 				if (def->mode == 0)
 					spawn_org[2] += def->offset;
@@ -586,7 +586,7 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 			}
 			for (c = 0; c < 3; c++)
 				spawn_org[c] = (tri[0][c] + tri[1][c] + tri[2][c]) * 0.33333334f;
-			if (!(def->flags & 1) && def->offset > 0)
+			if (!(def->flags & SFX_FLAG_GRAVITY) && def->offset > 0)
 			{
 				if (def->mode == 0)
 					spawn_org[2] += def->offset;

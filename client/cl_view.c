@@ -1075,7 +1075,7 @@ void V_RenderView( float stereo_separation )
 
 				// is the sun behind glass / sky?
 				tr = CL_PMTrace (cl.refdef.vieworg, flare_mins, flare_maxs, org);
-				while (tr.contents & 0x80)
+				while (tr.contents & CONTENTS_ALPHA)
 				{
 					VectorMA (tr.endpos, 12, dir2, tmp);
 					tr = CL_PMTrace (tmp, flare_mins, flare_maxs, org);

@@ -214,7 +214,7 @@ typedef struct
 typedef struct
 {
 	int			type;			// sprite type (99 - 109 are muzzle flashes)
-	int			flags;			// 1: no offset
+	int			flags;			// SFX_FLAG_* of the sprites; SFX_FLAG_GRAVITY also leaves out the offset
 	int			mode;			// 0: along z, 1: along the vertex / triangle normal
 	int			speed;
 	float		offset;
