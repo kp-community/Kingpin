@@ -62,14 +62,37 @@ static int gl_upload_cap = 256;
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
-// gl_upload_sky      an it_sky image (the sky faces, and the effect pictures loaded as it_sky): its default gamma is
-//                    skytable, applied at its own size too
-// gl_upload_unscaled the image is one of the unscaled_pics: its default is no gamma and no intensity
-static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot, gl_upload_sky, gl_upload_unscaled;
+static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
 
-// community patch: these 2D pictures (the console fonts and the console background) are uploaded as they are
+// the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
+typedef enum
+{
+	LIGHT_CLASS_DEFAULT,	// intensity and gamma; gamma only when not mipmapped, or a sprite
+	LIGHT_CLASS_NONE,		// one of the unscaled_pics: neither table
+	LIGHT_CLASS_SKY			// an it_sky image (the sky faces, and the effect pictures loaded as it_sky): skytable only
+} lightclass_t;
+
+static lightclass_t gl_upload_lightclass;	// the image being uploaded; GL_LightClass
+
+// the console fonts and the console background, uploaded as they are
 static const char *const unscaled_pics[] = {"pics/conchars.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga", "pics/conback.tga"};
 static int gl_upload_maxsize;	// defined with GL_LightScaleTexture
+
+static lightclass_t GL_LightClass (const image_t *image)
+{
+	int		i;
+
+	if (image->type == it_sky)
+		return LIGHT_CLASS_SKY;
+	if (image->type == it_pic)
+	{
+		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
+			if (!strcmp (image->name, unscaled_pics[i]))
+				return LIGHT_CLASS_NONE;
+	}
+	return LIGHT_CLASS_DEFAULT;
+}
+
 // texture clarity: set by GL_FindImage_ for the one image it loads. scope: 0 off, 1 the default scope (only an original-format
 // image: not decoded, not hires), 2 the image's own .props asked for it (any image). The strengths are the cvars' unless the .props wrote them.
 static int gl_upload_clarity_scope;
@@ -104,16 +127,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
-	gl_upload_sky = type == it_sky;
-	gl_upload_unscaled = 0;
-	if (type == it_pic)
-	{
-		int		i;
-
-		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
-			if (!strcmp (image->name, unscaled_pics[i]))
-				gl_upload_unscaled = 1;
-	}
+	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
@@ -124,7 +138,8 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 static void GL_EndUpload (int oldcap)
 {
 	gl_upload_cap = oldcap;
-	gl_upload_modern = gl_upload_npot = gl_upload_sky = gl_upload_unscaled = 0;
+	gl_upload_modern = gl_upload_npot = 0;
+	gl_upload_lightclass = LIGHT_CLASS_DEFAULT;
 }
 
 unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
@@ -839,7 +854,7 @@ static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default 
 
 void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean only_gamma )
 {
-	if ( gl_upload_raw || gl_upload_scale == 3 || (gl_upload_unscaled && !gl_upload_scale) )
+	if ( gl_upload_raw || gl_upload_scale == 3 || (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_NONE) )
 		return;
 	if ( gl_upload_scale == 1 )
 		only_gamma = 0;
@@ -849,7 +864,7 @@ void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean onl
 	{
 		int		i, c;
 		byte	*p;
-		const unsigned char	*table = (gl_upload_sky && !gl_upload_scale) ? skytable : gammatable;
+		const unsigned char	*table = (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_SKY) ? skytable : gammatable;
 
 		p = (byte *)in;
 
@@ -1070,12 +1085,6 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 		image->alpha_border = samples == gl_alpha_format && GL_AlphaBorder (data, width, height);
 	GL_BleedAlpha (data, width, height, samples);
 
-	if (scaled_width == width && scaled_height == height && !mipmap)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
-	}
-
 	if (scaled_width == width && scaled_height == height)
 		memcpy (scaled, data, width * height * 4);
 	else
@@ -1098,7 +1107,6 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 		}
 	}
 
-done:
 	if (heap)
 		free (heap);
 
@@ -1162,12 +1170,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		samples = gl_alpha_format;
 	}
 
-	if (scaled_width == width && scaled_height == height && !mipmap && !gl_upload_sky)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
-	}
-
 	if (scaled_width == width && scaled_height == height)
 		memcpy (scaled, data, width * height * 4);
 	else
@@ -1205,7 +1207,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		}
 	}
 
-done:
 	if (heap)
 		free (heap);
 
