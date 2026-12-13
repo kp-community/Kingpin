@@ -504,6 +504,8 @@ static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *fram
 				view_flash.halfwidth = RM_Varied (def->h0, def->life_var);
 				view_flash.halfheight = RM_Varied (def->w0, def->life_var);
 				view_flash.alpha = def->alpha0;
+				if ((currententity->flags & (RF_WEAPONMODEL | RF_TRANSLUCENT)) == (RF_WEAPONMODEL | RF_TRANSLUCENT))
+					view_flash.alpha *= currententity->alpha;		// a see-through weapon (cl_gunalpha) has a see-through flash
 				if (def->type == 0x66)
 				{
 					static const int	flash_types[3] = {0x66, 0x6b, 0x6c};
