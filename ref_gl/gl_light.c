@@ -529,6 +529,18 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 //===================================================================
 
 static float s_blocklights[34*34*3];
+
+// a distance along a texture axis in world units (scale from R_TexAxisScale), truncated; under 16 texture units it is
+// never made longer
+static int DlightAxisDist (float dist, float scale)
+{
+	double	d = fabs (dist);
+
+	if (d >= 16 || scale < 1)
+		d *= scale;
+	return (int)d;
+}
+
 /*
 ===============
 R_AddDynamicLights
@@ -586,15 +598,11 @@ void R_AddDynamicLights (msurface_t *surf)
 		block = s_blocklights;
 		for (sampleT = 0, posT = 0; sampleT < sampleH; sampleT++, posT += 16)
 		{
-			distT = (int)((impactST[1] - posT) * axisScale[1]);
-			if (distT < 0)
-				distT = -distT;
+			distT = DlightAxisDist (impactST[1] - posT, axisScale[1]);
 
 			for (sampleS = 0, posS = 0; sampleS < sampleW; sampleS++, posS += 16, block += 3)
 			{
-				distS = Q_ftol ((impactST[0] - posS) * axisScale[0]);		// s is rounded, t truncated
-				if (distS < 0)
-					distS = -distS;
+				distS = DlightAxisDist (impactST[0] - posS, axisScale[0]);
 
 				// cheap distance estimate: the larger axis plus half the smaller
 				if (distS > distT)

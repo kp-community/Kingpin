@@ -58,15 +58,11 @@ void LP_PaintSurface (lightpaint_t *paint, msurface_t *surf, float planeDist)
 		texel = styleMap;
 		for (sampleT = 0, posT = 0; sampleT < sampleH; sampleT++, posT += 16)
 		{
-			distT = (int)((impactST[1] - posT) * axisScale[1]);
-			if (distT < 0)
-				distT = -distT;
+			distT = (int)(fabs (impactST[1] - posT) * axisScale[1]);
 
 			for (sampleS = 0, posS = 0; sampleS < sampleW; sampleS++, posS += 16, texel += 3)
 			{
-				distS = Q_ftol ((impactST[0] - posS) * axisScale[0]);		// s is rounded, t truncated
-				if (distS < 0)
-					distS = -distS;
+				distS = (int)(fabs (impactST[0] - posS) * axisScale[0]);
 
 				// cheap distance estimate: the larger axis plus half the smaller
 				if (distS > distT)

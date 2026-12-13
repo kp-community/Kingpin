@@ -231,6 +231,11 @@ static const char wl_fs[] =
 	"uniform vec3 u_eye;\n"
 	"uniform sampler2D u_envtex;\n"
 	"#endif\n"
+	"float axis_dist (vec3 dp, vec3 axis)\n"	// as R_AddDynamicLights: in world units, but under 16 texture units never longer
+	"{\n"
+	"\tfloat d = abs (dot (dp, axis)), k = inversesqrt (dot (axis, axis));\n"
+	"\treturn floor (d >= 16.0 || k < 1.0 ? d * k : d);\n"
+	"}\n"
 	"void main ()\n"
 	"{\n"
 	"\tvec4 base = texture2D (u_tex, v_st);\n"
@@ -254,7 +259,7 @@ static const char wl_fs[] =
 	"\t\t\tif (frad < 0.0)\n"
 	"\t\t\t\tcontinue;\n"
 	"\t\t\tvec3 dp = d - n * fdist;\n"
-	"\t\t\tfloat sd = floor (abs (dot (dp, v_vec0))), td = floor (abs (dot (dp, v_vec1)));\n"
+	"\t\t\tfloat sd = axis_dist (dp, v_vec0), td = axis_dist (dp, v_vec1);\n"
 	"\t\t\tfloat fd = sd > td ? sd + floor (td * 0.5) : td + floor (sd * 0.5);\n"
 	"\t\t\tif (fd >= frad)\n"
 	"\t\t\t\tcontinue;\n"
@@ -434,12 +439,10 @@ static void WL_Prepare (model_t *m)
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)
 	{
 		msurface_t	*s = &m->surfaces[i];
-		float		axis_scale[2];
-		int			v, k;
+		int			v;
 
 		if (s->vbo_n <= 0)
 			continue;
-		R_TexAxisScale (s->texinfo, axis_scale);
 		for (v = 0; v < s->vbo_n; v++, o += WL_STRIDE)
 		{
 			memcpy (o, (const float *)s->polys->verts[0] + v * 7, 28);
@@ -450,14 +453,8 @@ static void WL_Prepare (model_t *m)
 				o[28] = 254;
 				o[29] = o[30] = o[31] = 255;
 			}
-			// unit length: the shader's in-plane distance is then in world units whatever the texture's scale
-			for (k = 0; k < 2; k++)
-			{
-				float	unit[3];
-
-				VectorScale (s->texinfo->vecs[k], axis_scale[k], unit);
-				memcpy (o + 32 + 12 * k, unit, 12);
-			}
+			memcpy (o + 32, s->texinfo->vecs[0], 12);
+			memcpy (o + 44, s->texinfo->vecs[1], 12);
 		}
 	}
 	GLB_CreateStatic (&wl_vbo, GLC_ARRAY_BUFFER, vb, rw_nverts * WL_STRIDE);
