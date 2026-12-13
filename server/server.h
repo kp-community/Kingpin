@@ -324,7 +324,6 @@ void SV_DemoInit (void);
 void SV_DemoBegin (int length);
 qboolean SV_DemoHold (void);
 void SV_DemoCount (void);
-int SV_DemoRead (void);
 int SV_DemoFramesDue (void);
 qboolean SV_DemoWait (void);
 

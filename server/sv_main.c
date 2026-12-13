@@ -884,7 +884,7 @@ SV_Frame
 */
 void SV_Frame (int msec)
 {
-	int		i, due, read, realtime;
+	int		i, due, realtime;
 
 	time_before_game = time_after_game = 0;
 
@@ -932,7 +932,6 @@ void SV_Frame (int msec)
 	realtime = svs.realtime;
 	for (i = 0; i < due; i++)
 	{
-		read = SV_DemoRead ();
 		if (due > 1)
 			CL_ReadPackets ();
 
@@ -944,7 +943,7 @@ void SV_Frame (int msec)
 		// send messages back to the clients that had packets read this frame
 		SV_SendClientMessages ();
 
-		if (SV_DemoRead () == read && due > 1)
+		if (!SV_DemoPlaying () || SV_DemoStopped ())
 			break;		// the demo has ended (or waits at its end)
 	}
 	if (due > 1)

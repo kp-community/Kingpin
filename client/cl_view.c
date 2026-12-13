@@ -80,8 +80,6 @@ void V_ClearScene (void)
 	static int	demo_frames;
 
 	CL_AnimBeginScene ();
-	// a stopped demo shows the same frame in every scene, and a light paint darkens the lighting each time it is added: a frame
-	// is painted once
 	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
 	demo_frames = SV_DemoFrames ();
 	r_numdlights = 0;

@@ -2797,7 +2797,7 @@ void SCR_UpdateScreen (void)
 			SCR_CheckDrawCenterString ();
 
 			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && SV_DemoSpeed () == 0))
-				SCR_DrawCrosshairName ();		// (a stopped demo, where the view can be dragged round, names who is under the crosshair)
+				SCR_DrawCrosshairName ();
 
 			if (scr_timegraph->value)
 				SCR_DebugGraph (cls.frametime*300, 0);

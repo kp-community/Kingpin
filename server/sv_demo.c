@@ -187,12 +187,6 @@ qboolean SV_DemoHold (void)
 	return sv_paused->value != 0;
 }
 
-// messages read from the file's start (it changes with every one)
-int SV_DemoRead (void)
-{
-	return sv_demo.count;
-}
-
 /*
 ==================
 SV_DemoFramesDue
