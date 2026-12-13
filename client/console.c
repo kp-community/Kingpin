@@ -423,6 +423,24 @@ static int ConVH (void)
 
 /*
 ================
+Con_ClampLines
+
+When a line-count cvar has been changed, brings it to 4..32 (as the community patch): the value itself is set, not only used.
+================
+*/
+static void Con_ClampLines (cvar_t *c)
+{
+	if (!c || !c->modified)
+		return;
+	if (c->value < 4)
+		Cvar_SetValue (c->name, 4);
+	else if (c->value > 32)
+		Cvar_SetValue (c->name, 32);
+	c->modified = false;
+}
+
+/*
+================
 Con_CheckResize
 
 If the line width has changed, reformat the buffer.
@@ -434,6 +452,8 @@ void Con_CheckResize (void)
 	int		width;
 
 	con_mul = 1.0f;
+	Con_ClampLines (con_notifylines);
+	Con_ClampLines (cl_chatlines);
 
 	width = (viddef.width - 16) / SCR_ConAdvance ();		// as many characters as fit with a margin of 16 pixels
 	if (con_maxwidth && con_maxwidth->value >= CON_MINWIDTH && width > (int)con_maxwidth->value)
@@ -907,9 +927,7 @@ static void Con_DrawChat (void)
 	notifytime = con_notifytime->value * 1000;
 	if (notifytime <= 0)
 		return;
-	left = cl_chatlines ? (int)cl_chatlines->value : 8;		// kingpin.exe: 8
-	if (left < 1)
-		left = 1;
+	left = (int)cl_chatlines->value;
 
 	k = viddef.height * (1.0f/960);			// pixels to a unit of the virtual screen
 	vh = 960;
@@ -989,10 +1007,7 @@ void Con_DrawNotify (void)
 	if (con_s > 1.0f)
 		re.Set2DScale (con_s);
 	{
-		int		n = con_notifylines ? (int)con_notifylines->value : 4;		// Quake II: the last 4 lines
-
-		if (n > 32)
-			n = 32;
+		int		n = (int)con_notifylines->value;
 		first = con.current - n + 1;
 		if (first <= con.current - con.totallines)
 			first = con.current - con.totallines + 1;		// not past the scrollback
