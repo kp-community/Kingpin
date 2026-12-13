@@ -1,4 +1,4 @@
-# kp-refgl: the renderer (ref_gl.dll; ref_gl.so outside Windows) for Kingpin: Life of Crime. A target of the
+# Community Kingpin's renderer (ref_gl.dll; ref_gl.so outside Windows) for Kingpin: Life of Crime. A target of the
 # repository's top-level CMakeLists.txt (add_subdirectory(ref_gl)), which puts the library beside the engine.
 
 set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -48,16 +48,18 @@ if(WIN32)
 	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
 else()
 	# ref_gl.so exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
-	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3 load it. SDL3 is
-	# found beside the library first (the run path $ORIGIN): the library is beside the engine, where the build copies
-	# libSDL3.so.0 for both, and the engine has already loaded it when it loads the renderer.
+	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3
+	# load it. SDL3 is found beside the library first (the run path $ORIGIN): the library is beside the engine, where the
+	# build copies libSDL3.so.0 for both, and the engine has already loaded it when it loads the renderer. The threads
+	# library is for unix/q_shunix.c's lock.
 	find_package(OpenGL)
 	if(NOT OPENGL_INCLUDE_DIR)
 		message(FATAL_ERROR "OpenGL headers (GL/gl.h) not found. Outside Windows the renderer needs the OpenGL development "
 			"files. Debian and Ubuntu: apt install libgl-dev.")
 	endif()
 	target_include_directories(ref_gl PRIVATE "${OPENGL_INCLUDE_DIR}")
-	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m)
+	find_package(Threads REQUIRED)
+	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m Threads::Threads)
 	target_link_options(ref_gl PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/ref_gl.ver")
 	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
 		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)

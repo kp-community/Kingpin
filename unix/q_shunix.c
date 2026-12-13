@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #include <ctype.h>
 #include <dirent.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
@@ -232,7 +233,8 @@ void Sys_FindClose (void)
 Names without regard to case (FS_CasePath). Each folder's names are read once and kept, sorted as the file search sorts
 them; a folder is read again when its modification time or inode changes, so files the engine, the game library or
 anything else creates or removes are seen. A folder changed within the last two seconds is read again on every lookup:
-a file system with a coarse clock could change it again within the same tick.
+a file system with a coarse clock could change it again within the same tick. The sound loader thread looks names up
+too (FS_LoadFileThread), so one lookup runs at a time.
 */
 
 #define CASEDIR_HASH	256
@@ -250,6 +252,7 @@ typedef struct casedir_s
 } casedir_t;
 
 static casedir_t	*casedirs[CASEDIR_HASH];
+static pthread_mutex_t	casedirs_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static unsigned Sys_HashPath (const char *s)
 {
@@ -346,7 +349,7 @@ static casedir_t *Sys_CaseDir (const char *path)
 }
 
 // name (one part of a path, changed in place) in folder dir: true if it is there in this case or another
-static qboolean Sys_CaseName (const char *dir, char *name)
+static qboolean Sys_CaseNameLocked (const char *dir, char *name)
 {
 	casedir_t	*cd = Sys_CaseDir (dir);
 	char		**found;
@@ -366,6 +369,16 @@ static qboolean Sys_CaseName (const char *dir, char *name)
 			return true;
 	memcpy (name, cd->names[first], strlen (name));		// same length: only ASCII letters fold
 	return true;
+}
+
+static qboolean Sys_CaseName (const char *dir, char *name)
+{
+	qboolean	found;
+
+	pthread_mutex_lock (&casedirs_lock);
+	found = Sys_CaseNameLocked (dir, name);
+	pthread_mutex_unlock (&casedirs_lock);
+	return found;
 }
 
 /*
