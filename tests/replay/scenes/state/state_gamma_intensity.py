@@ -21,10 +21,11 @@ UP_TO_SKY: View = {**EYE, "org": (300, 128, 64), "ang": (-40, 0, 0)}
 def gamma_frame(s: Scene, text: str) -> None:
     """the world (wall textures and the sky) and the 2D pictures the gamma and intensity tables treat differently: the
     console font (DrawChar) and the scoreboard font (DrawCharScoreboard), uploaded unscaled; the capitals font
-    (DrawNewChar) and a 2D picture, scaled only when the upload resamples them"""
-    room(s, pics=["/pics/gen_panel.tga"])
+    (DrawNewChar) and two HUD pictures, which take the gamma table at their own size"""
+    room(s, pics=["/pics/gen_panel.tga", "/pics/gen_icon.tga"])
     twod = [
         'DrawPic 8 400 "/pics/gen_panel.tga"',
+        'DrawPic 8 436 "/pics/gen_icon.tga"',
         *chars(80, 400, "conchars"),
         *chars(80, 412, "NEWCHAR", "DrawNewChar"),
         *[f"DrawCharScoreboard {80 + 12 * k} 424 {48 + k} 1,1,1 1 1" for k in range(10)],
