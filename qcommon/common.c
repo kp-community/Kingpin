@@ -638,7 +638,7 @@ fields of a model_lighting_t (the client fills them from its own light table)
 and its padding never reach the wire.
 ==================
 */
-int MSG_ModelLightingBits (const model_lighting_t *lighting)
+static int MSG_ModelLightingBits (const model_lighting_t *lighting)
 {
 	int		n, bits;
 
@@ -953,9 +953,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 		MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
 
 	if (bits1 & U_MODELLIGHTING)
-	{
 		MSG_WriteLong (msg, lightbitsj);
-	}
 	}
 }
 
