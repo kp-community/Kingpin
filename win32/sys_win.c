@@ -31,6 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <io.h>
 #include <conio.h>
 #include <tlhelp32.h>
+#include <stdatomic.h>
 #include "../win32/conproc.h"
 #include "../client/cl_sys.h"
 #include "../client/vid.h"
@@ -47,6 +48,8 @@ qboolean	ActiveApp;
 qboolean	Minimized;
 
 static HANDLE		hinput, houtput;
+static atomic_int	console_quit;		// the console control handler's thread asks the main thread to quit (Sys_ConsoleInput)
+static atomic_int	console_closing;	// that thread is waiting for the process to exit
 
 unsigned	sys_msg_time;
 unsigned	sys_frame_time;
@@ -100,7 +103,7 @@ void Sys_Quit (void)
 
 	Qcommon_Shutdown ();
 	CloseHandle (qwclsemaphore);
-	if (dedicated && dedicated->value)
+	if (dedicated && dedicated->value && !atomic_load (&console_closing))
 		FreeConsole ();
 
 // shut down QHOST hooks if necessary
@@ -382,6 +385,36 @@ static void Sys_FixRawInput (void)
 
 /*
 ================
+Sys_ConsoleCtrlHandler
+
+Ctrl+C, Ctrl+Break and closing the console window of a dedicated server run on a thread of their own. The
+handler only asks the main thread to run "quit" (Sys_ConsoleInput), so the server shuts down in the usual order.
+The system ends the process when the handler returns from a close, so it waits there for the main thread's exit
+(the system ends the process anyway after a few seconds). Logoff and shutdown never come here: the system does
+not send them to a process that has loaded user32.dll.
+================
+*/
+static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
+{
+	switch (ctrl_type)
+	{
+	case CTRL_C_EVENT:
+	case CTRL_BREAK_EVENT:
+		atomic_store (&console_quit, 1);
+		return TRUE;
+
+	case CTRL_CLOSE_EVENT:
+		atomic_store (&console_closing, 1);
+		atomic_store (&console_quit, 1);
+		Sleep (INFINITE);
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
+/*
+================
 Sys_Init
 ================
 */
@@ -428,6 +461,7 @@ void Sys_Init (void)
 	{
 		if (!AllocConsole ())
 			Sys_Error ("Couldn't create dedicated server console");
+		SetConsoleCtrlHandler (Sys_ConsoleCtrlHandler, TRUE);
 		hinput = GetStdHandle (STD_INPUT_HANDLE);
 		houtput = GetStdHandle (STD_OUTPUT_HANDLE);
 	
@@ -454,6 +488,8 @@ char *Sys_ConsoleInput (void)
 	if (!dedicated || !dedicated->value)
 		return NULL;
 
+	if (atomic_exchange (&console_quit, 0))
+		return "quit";
 
 	for ( ;; )
 	{
