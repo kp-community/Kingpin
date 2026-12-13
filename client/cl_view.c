@@ -572,8 +572,8 @@ void CL_PrepRefresh (void)
 	Perf_Reset ();
 	CL_NetStats_Reset ();		// net.window starts after the load too (cl_netstats.c)		// the perf window starts after the load (its frames would be one long hitch; kpperf.c)
 
-	// clear any lines of console text
-	Con_ClearNotify ();
+	// clear any lines of console text (chat stays)
+	Con_ClearNotifyKeepChat ();
 
 	SCR_UpdateScreen ();
 	cl.refresh_prepped = true;

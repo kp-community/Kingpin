@@ -113,7 +113,7 @@ void Con_ToggleConsole_f (void)
 	}
 
 	Key_ClearTyping ();
-	Con_ClearNotify ();
+	Con_ClearNotifyKeepChat ();
 
 	if (cls.key_dest == key_console)
 	{
@@ -151,7 +151,7 @@ void Con_ToggleChat_f (void)
 	else
 		cls.key_dest = key_console;
 	
-	Con_ClearNotify ();
+	Con_ClearNotifyKeepChat ();
 }
 
 /*
@@ -241,6 +241,23 @@ void Con_ClearNotify (void)
 	
 	for (i=0 ; i<NUM_CON_TIMES ; i++)
 		con.times[i] = 0;
+}
+
+/*
+================
+Con_ClearNotifyKeepChat
+
+Clears the notify times of the ordinary lines only.  Chat lines (the high bit of the first character is set) keep theirs and
+fade out as usual, so loading a map or opening the console does not wipe the chat.
+================
+*/
+void Con_ClearNotifyKeepChat (void)
+{
+	int		i;
+
+	for (i=0 ; i<con.totallines ; i++)
+		if ((unsigned char)con.text[i*con.linewidth] < 0x80)
+			con.times[i] = 0;
 }
 
 						

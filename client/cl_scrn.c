@@ -590,7 +590,7 @@ void SCR_EndLoadingPlaque (void)
 {
 	cls.disable_screen = 0;
 	scr_stoprender = 0;
-	Con_ClearNotify ();
+	Con_ClearNotifyKeepChat ();
 }
 
 /*
