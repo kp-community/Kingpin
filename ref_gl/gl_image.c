@@ -33,6 +33,7 @@ int			base_textureid;		// gltextures[i] = base_textureid+i
 
 static byte			 intensitytable[256];
 static unsigned char gammatable[256];
+static unsigned char skytable[256];		// gammatable with the exponent raised by GAMMA_SKY_EXTRA: the gamma of the it_sky images
 
 cvar_t		*intensity;
 
@@ -62,7 +63,36 @@ static int gl_upload_cap = 256;
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
+
+// the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
+typedef enum
+{
+	LIGHT_CLASS_DEFAULT,	// intensity and gamma; gamma only when not mipmapped, or a sprite
+	LIGHT_CLASS_NONE,		// one of the unscaled_pics: neither table
+	LIGHT_CLASS_SKY			// an it_sky image (the sky faces, and the effect pictures loaded as it_sky): skytable only
+} lightclass_t;
+
+static lightclass_t gl_upload_lightclass;	// the image being uploaded; GL_LightClass
+
+// the console fonts and the console background, uploaded as they are
+static const char *const unscaled_pics[] = {"pics/conchars.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga", "pics/conback.tga"};
 static int gl_upload_maxsize;	// defined with GL_LightScaleTexture
+
+static lightclass_t GL_LightClass (const image_t *image)
+{
+	int		i;
+
+	if (image->type == it_sky)
+		return LIGHT_CLASS_SKY;
+	if (image->type == it_pic)
+	{
+		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
+			if (!strcmp (image->name, unscaled_pics[i]))
+				return LIGHT_CLASS_NONE;
+	}
+	return LIGHT_CLASS_DEFAULT;
+}
+
 // texture clarity: set by GL_FindImage_ for the one image it loads. scope: 0 off, 1 the default scope (only an original-format
 // image: not decoded, not hires), 2 the image's own .props asked for it (any image). The strengths are the cvars' unless the .props wrote them.
 static int gl_upload_clarity_scope;
@@ -97,6 +127,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
+	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
@@ -108,6 +139,7 @@ static void GL_EndUpload (int oldcap)
 {
 	gl_upload_cap = oldcap;
 	gl_upload_modern = gl_upload_npot = 0;
+	gl_upload_lightclass = LIGHT_CLASS_DEFAULT;
 }
 
 unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
@@ -347,7 +379,7 @@ void GL_ImageList_f (void)
 		case it_pic:	letter = "P";	break;
 		default:		letter = " ";	break;
 		}
-		R_Printf (PRINT_ALL, "%s %3i %3i: %s\n", letter, image->upload_width, image->upload_height, image->name);
+		R_Printf (PRINT_ALL, "%s %c %4i %4i : %s\n", letter, image->hires ? 'H' : ' ', image->upload_width, image->upload_height, image->name);
 	}
 	R_Printf (PRINT_ALL, "Total texel count (counting mipmaps aprox): %i\n", texels);
 }
@@ -822,7 +854,7 @@ static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default 
 
 void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean only_gamma )
 {
-	if ( gl_upload_raw || gl_upload_scale == 3 )
+	if ( gl_upload_raw || gl_upload_scale == 3 || (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_NONE) )
 		return;
 	if ( gl_upload_scale == 1 )
 		only_gamma = 0;
@@ -832,15 +864,16 @@ void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean onl
 	{
 		int		i, c;
 		byte	*p;
+		const unsigned char	*table = (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_SKY) ? skytable : gammatable;
 
 		p = (byte *)in;
 
 		c = inwidth*inheight;
 		for (i=0 ; i<c ; i++, p+=4)
 		{
-			p[0] = gammatable[p[0]];
-			p[1] = gammatable[p[1]];
-			p[2] = gammatable[p[2]];
+			p[0] = table[p[0]];
+			p[1] = table[p[1]];
+			p[2] = table[p[2]];
 		}
 	}
 	else
@@ -980,6 +1013,34 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
+// In an image with alpha, a fully transparent texel takes the colour of an opaque neighbour (above, below, left, right: the
+// first one found), so the filtering does not blend its own, usually black, colour into the edge. The community patch does
+// this for images smaller than 256 x 256 only; here it is every size, so large hires textures have no dark fringes either
+static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
+{
+	byte	*texels = (byte *)data;
+	int		count = width * height, texelindex, source;
+
+	if (samples != gl_alpha_format)
+		return;
+	for (texelindex = 0 ; texelindex < count ; texelindex++)
+	{
+		if (texels[texelindex * 4 + 3])
+			continue;
+		if (texelindex >= width && texels[(texelindex - width) * 4 + 3])
+			source = texelindex - width;
+		else if (texelindex + width < count && texels[(texelindex + width) * 4 + 3])
+			source = texelindex + width;
+		else if (texelindex > 0 && texels[(texelindex - 1) * 4 + 3])
+			source = texelindex - 1;
+		else if (texelindex + 1 < count && texels[(texelindex + 1) * 4 + 3])
+			source = texelindex + 1;
+		else
+			continue;
+		memcpy (texels + texelindex * 4, texels + source * 4, 3);
+	}
+}
+
 // one mip level
 static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples)
 {
@@ -1022,12 +1083,7 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 	samples = GL_UploadSamples (data, width * height);
 	if (image)
 		image->alpha_border = samples == gl_alpha_format && GL_AlphaBorder (data, width, height);
-
-	if (scaled_width == width && scaled_height == height && !mipmap)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
-	}
+	GL_BleedAlpha (data, width, height, samples);
 
 	if (scaled_width == width && scaled_height == height)
 		memcpy (scaled, data, width * height * 4);
@@ -1051,7 +1107,6 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 		}
 	}
 
-done:
 	if (heap)
 		free (heap);
 
@@ -1096,6 +1151,7 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
+	GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
 	if (gl_test_specular && gl_test_specular->value && tex_spec_alpha && samples == gl_solid_format)
@@ -1112,12 +1168,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 			texel[3] = brightest > 255 ? 255 : brightest;
 		}
 		samples = gl_alpha_format;
-	}
-
-	if (scaled_width == width && scaled_height == height && !mipmap)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
 	}
 
 	if (scaled_width == width && scaled_height == height)
@@ -1157,7 +1207,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		}
 	}
 
-done:
 	if (heap)
 		free (heap);
 
@@ -1308,6 +1357,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	image->filter_min = image->filter_mag = 0;
 	image->alpha_border = false;
 	image->pbr = 0;
+	image->hires = false;
 	image->levels = 0;
 	image->lin_mean = 0;
 	image->width = width;
@@ -1680,6 +1730,7 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 			image = GL_LoadDecoded (name, pixels, w, h, w, h, type);
 		gl_upload_hires = 0;
 		free (pixels);
+		image->hires = true;
 		image->width = have_orig ? ow : w;
 		image->height = have_orig ? oh : h;
 		R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (uploaded at %ix%i, reported %ix%i)\n", alt, name,
@@ -2477,6 +2528,31 @@ int Draw_GetPalette (void)
 }
 
 
+#define	GAMMA_SKY_EXTRA	0.4f	// community patch: the it_sky images take the vid_gamma curve with this added to its exponent
+
+// the table of the display gamma curve with the given exponent
+static void GL_BuildGammaTable (unsigned char *table, float exponent)
+{
+	int		i;
+
+	for (i = 0 ; i < 256 ; i++)
+	{
+		float inf;
+
+		if (exponent == 1)
+		{
+			table[i] = i;
+			continue;
+		}
+		inf = 255 * pow ((i+0.5)/255.5, exponent) + 0.5;
+		if (inf < 0)
+			inf = 0;
+		if (inf > 255)
+			inf = 255;
+		table[i] = inf;
+	}
+}
+
 /*
 ===============
 GL_InitImages
@@ -2485,40 +2561,31 @@ GL_InitImages
 void	GL_InitImages (void)
 {
 	int		i, j;
-	float	g = vid_gamma->value;
+	float	g;
 
 	registration_sequence = 1;
 
 	GL_ClarityLatch ();
 
-	// init intensity conversions
+	// init intensity conversions: 1 to 2
 	intensity = ri.Cvar_Get ("intensity", "2", 0);
 
 	if ( intensity->value <= 1 )
 		ri.Cvar_Set( "intensity", "1" );
+	else if ( intensity->value > 2 )
+		ri.Cvar_Set( "intensity", "2" );
+
+	// the gamma curve starts at 0.5
+	if ( vid_gamma->value < 0.5 )
+		ri.Cvar_Set( "vid_gamma", "0.5" );
+	g = vid_gamma->value;
 
 	gl_state.inverse_intensity = 1 / intensity->value;
 
 	Draw_GetPalette ();
 
-	for ( i = 0; i < 256; i++ )
-	{
-		if ( g == 1 )
-		{
-			gammatable[i] = i;
-		}
-		else
-		{
-			float inf;
-
-			inf = 255 * pow ( (i+0.5)/255.5 , g ) + 0.5;
-			if (inf < 0)
-				inf = 0;
-			if (inf > 255)
-				inf = 255;
-			gammatable[i] = inf;
-		}
-	}
+	GL_BuildGammaTable (gammatable, g);
+	GL_BuildGammaTable (skytable, g + GAMMA_SKY_EXTRA);
 
 	for (i=0 ; i<256 ; i++)
 	{

@@ -10,9 +10,17 @@
       "architecture": { "value": "x86", "strategy": "external" },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_COMPILER": "cl"
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_PREFIX_PATH": "${sourceDir}/deps"
       },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "win32-sdl",
+      "displayName": "Windows x86, release, SDL3 platform layer (MSVC, Ninja)",
+      "description": "As win32-release with KP_PLATFORM sdl; SDL3.dll is copied beside kingpin.exe.",
+      "inherits": "win32-release",
+      "cacheVariables": { "KP_PLATFORM": "sdl" }
     },
     {
       "name": "win64",
@@ -58,6 +66,10 @@
     {
       "name": "win32-release",
       "configurePreset": "win32-release"
+    },
+    {
+      "name": "win32-sdl",
+      "configurePreset": "win32-sdl"
     },
     {
       "name": "win64",

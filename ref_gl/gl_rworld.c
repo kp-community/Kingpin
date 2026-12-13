@@ -343,9 +343,9 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 			{
 				if (src)
 				{
-					dst[j * 4 + 0] = src[(i * smax + j) * 3 + 0];
+					dst[j * 4 + 0] = src[(i * smax + j) * 3 + 2];
 					dst[j * 4 + 1] = src[(i * smax + j) * 3 + 1];
-					dst[j * 4 + 2] = src[(i * smax + j) * 3 + 2];
+					dst[j * 4 + 2] = src[(i * smax + j) * 3 + 0];
 				}
 				else
 					dst[j * 4 + 0] = dst[j * 4 + 1] = dst[j * 4 + 2] = 255;
@@ -356,7 +356,7 @@ static void WL_UploadSlots (msurface_t *s, int create, byte **pages)
 			GL_SelectTexture (GL_TEXTURE1_SGIS);
 			qglBindTexture (GL_TEXTURE_2D, wl_slot_tex[s->lightmaptexturenum][k]);
 			gl_state.currenttextures[1] = -1;
-			qglTexSubImage2D (GL_TEXTURE_2D, 0, s->light_s, s->light_t, smax, tmax, GL_RGBA, GL_UNSIGNED_BYTE, tmp);
+			qglTexSubImage2D (GL_TEXTURE_2D, 0, s->light_s, s->light_t, smax, tmax, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, tmp);
 			PROF_COUNT (PROFC_WL_LM_UPLOADS, 1);
 		}
 	}
@@ -508,7 +508,7 @@ static void WL_Prepare (model_t *m)
 			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);	// GL_CLAMP_TO_EDGE
 			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
-			qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+			qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, px);
 			if (px != black)
 				free (px);
 		}

@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <assert.h>
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 
 static vec3_t	modelorg;		// relative to viewpoint
@@ -49,8 +50,6 @@ msurface_t	*r_alpha_surfaces;
 
 int		c_visible_lightmaps;
 int		c_visible_textures;
-
-#define GL_LIGHTMAP_FORMAT GL_RGBA
 
 typedef struct
 {
@@ -525,7 +524,7 @@ void R_RenderBrushPoly (msurface_t *surf)
 		R_SetCacheState (surf);
 
 		GL_Bind (gl_state.lightmap_textures + surf->lightmaptexturenum);
-		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_UNSIGNED_BYTE, block);
+		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 
 		if (!had_dlights)
 		{
@@ -1314,7 +1313,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 		R_BuildLightMap (surf, (void *)block, lm_width * 4);
 		R_SetCacheState (surf);
 		GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + surf->lightmaptexturenum);
-		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_UNSIGNED_BYTE, block);
+		qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 		PROF_END (PROF_LMBUILD);
 		PROF_COUNT (PROFC_LM_UPLOADS, 1);
 		PROF_COUNT (PROFC_LM_BYTES, lm_width * lm_height * 4);
@@ -1337,7 +1336,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 	PROF_BEGIN (PROF_LMBUILD);
 	R_BuildLightMap (surf, (void *)block, lm_width * 4);
 	GL_MBind (GL_TEXTURE1_SGIS, gl_state.lightmap_textures + 0);
-	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_UNSIGNED_BYTE, block);
+	qglTexSubImage2D (GL_TEXTURE_2D, 0, surf->light_s, surf->light_t, lm_width, lm_height, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, block);
 	PROF_END (PROF_LMBUILD);
 	PROF_COUNT (PROFC_LM_UPLOADS, 1);
 	PROF_COUNT (PROFC_LM_BYTES, lm_width * lm_height * 4);
@@ -1796,7 +1795,7 @@ static void LM_UploadBlock( qboolean dynamic )
 						  0, 0,
 						  BLOCK_WIDTH, height,
 						  GL_LIGHTMAP_FORMAT,
-						  GL_UNSIGNED_BYTE,
+						  GL_LIGHTMAP_TYPE,
 						  gl_lms.lightmap_buffer );
 	}
 	else
@@ -1807,7 +1806,7 @@ static void LM_UploadBlock( qboolean dynamic )
 					   BLOCK_WIDTH, BLOCK_HEIGHT, 
 					   0, 
 					   GL_LIGHTMAP_FORMAT, 
-					   GL_UNSIGNED_BYTE, 
+					   GL_LIGHTMAP_TYPE, 
 					   gl_lms.lightmap_buffer );
 		if ( ++gl_lms.current_lightmap_texture == MAX_LIGHTMAPS )
 			ri.Sys_Error( ERR_DROP, "LM_UploadBlock() - MAX_LIGHTMAPS exceeded\n" );
@@ -2031,7 +2030,7 @@ void GL_BeginBuildingLightmaps (model_t *model)
 	GL_Bind (gl_state.lightmap_textures + 0);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, BLOCK_WIDTH, BLOCK_HEIGHT, 0, GL_LIGHTMAP_FORMAT, GL_UNSIGNED_BYTE, blank_page);
+	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, BLOCK_WIDTH, BLOCK_HEIGHT, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
 }
 
 /*
@@ -2048,11 +2047,11 @@ void GL_EndBuildingLightmaps (void)
 }
 
 // the combined static texture of a map overlay's lightmap page, made as LM_UploadBlock makes a BSP page
-void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba)
+void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 {
 	GL_Bind( gl_state.lightmap_textures + page );
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_UNSIGNED_BYTE, rgba );
+	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra );
 }
 
