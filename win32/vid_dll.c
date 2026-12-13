@@ -454,6 +454,10 @@ LONG WINAPI MainWndProc (
 			return TRUE;		// WM_XBUTTON*: an application that handles them returns TRUE
 		break;
 
+	case WM_CLOSE:		// asked from outside the game (taskkill, End task): quit like the close button, keep the window
+		CL_Quit_f ();
+		return 0;
+
 	case WM_SYSCOMMAND:
 		if ( wParam == SC_SCREENSAVE )
 			return 0;
