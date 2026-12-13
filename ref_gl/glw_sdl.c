@@ -93,31 +93,37 @@ static void GLimp_Shutdown_sdl( void )
 /*
 ** GLW_CreateWindowGL
 **
-** A hidden window and a current context for one pixel format: colour 24, no alpha, no stencil, double buffered, as
-** glw_imp.c asks, and depth 24: no driver offers a 32-bit depth window format, and where nothing matches the request
-** SDL 3.4 on Windows falls back to pixel format 1, which is not double buffered.
+** A hidden window and a current context for one pixel format: colour 24, no alpha, double buffered, as glw_imp.c asks,
+** depth 24: no driver offers a 32-bit depth window format, and where nothing matches the request SDL 3.4 on Windows
+** falls back to pixel format 1, which is not double buffered. An 8-bit stencil buffer (the model shadows draw once
+** per pixel), else none, as glw_imp.c.
 */
 static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags, int samples, int stereo )
 {
-	SDL_GL_ResetAttributes();
-	SDL_GL_SetAttribute( SDL_GL_RED_SIZE, 8 );
-	SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 8 );
-	SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 8 );
-	SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 0 );
-	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
-	SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, 0 );
-	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
-	SDL_GL_SetAttribute( SDL_GL_STEREO, stereo );
-	SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
-	SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
-	SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
+	int		stencil;
 
-	if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
-		return false;
-	if ( ( glw_context = SDL_GL_CreateContext( glw_window ) ) != NULL )		// and makes it current
-		return true;
-	SDL_DestroyWindow( glw_window );
-	glw_window = NULL;
+	for ( stencil = 8; stencil >= 0; stencil -= 8 )
+	{
+		SDL_GL_ResetAttributes();
+		SDL_GL_SetAttribute( SDL_GL_RED_SIZE, 8 );
+		SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 8 );
+		SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 8 );
+		SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 0 );
+		SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
+		SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, stencil );
+		SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
+		SDL_GL_SetAttribute( SDL_GL_STEREO, stereo );
+		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
+		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
+		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
+
+		if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
+			continue;		// where the window's pixel format is chosen with it (X11)
+		if ( ( glw_context = SDL_GL_CreateContext( glw_window ) ) != NULL )		// and makes it current
+			return true;
+		SDL_DestroyWindow( glw_window );
+		glw_window = NULL;
+	}
 	return false;
 }
 
@@ -197,7 +203,7 @@ static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 	SDL_GL_GetAttribute( SDL_GL_STENCIL_SIZE, &stencil );
 	SDL_GL_GetAttribute( SDL_GL_DOUBLEBUFFER, &doublebuffer );
 	SDL_GL_GetAttribute( SDL_GL_ACCELERATED_VISUAL, &accelerated );
-	R_Printf( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit)\n", colour[0] + colour[1] + colour[2], depth );
+	R_Printf( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit) stencil(%d-bit)\n", colour[0] + colour[1] + colour[2], depth, stencil );
 	RLOG( LA_VIDEO, doublebuffer ? LL_INFO : LL_WARN, "video.pixelformat",
 		"colour=%d depth=%d stencil=%d samples=%d stereo=%d doublebuffer=%d accelerated=%d",
 		colour[0] + colour[1] + colour[2], depth, stencil, samples, got_stereo != 0, doublebuffer, accelerated );
