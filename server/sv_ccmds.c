@@ -479,12 +479,31 @@ void PF_SaveCurrentGame (void)
 
 
 
+static qboolean SV_IsSlash (char c)
+{
+	return c == '/' || c == '\\';
+}
+
+/*
+==================
+SV_LocalPath
+
+A path from the root of a local drive: "/dir/x", "\dir\x" or "c:\dir\x". A network path ("\\host\share\x") is not.
+==================
+*/
+static qboolean SV_LocalPath (const char *path)
+{
+	if (path[0] && path[1] == ':')
+		path += 2;
+	return SV_IsSlash (path[0]) && !SV_IsSlash (path[1]);
+}
+
 /*
 ==================
 SV_MapCommand
 
-SV_Map for the map a command gave. A .dm2 given by its full path (a drive letter, or a leading slash or backslash) is
-played from there and not from demos/: SV_Map gets its file name, SV_BeginDemoserver opens sv_demopath.
+SV_Map for the map a command gave. A .dm2 given by its full path on a local drive is played from there and not from
+demos/: SV_Map gets its file name, SV_BeginDemoserver opens sv_demopath.
 ==================
 */
 static void SV_MapCommand (qboolean attractloop, char *map)
@@ -492,11 +511,11 @@ static void SV_MapCommand (qboolean attractloop, char *map)
 	char	*ext = strrchr (map, '.');
 
 	sv_demopath[0] = 0;
-	if ((map[0] == '/' || map[0] == '\\' || (map[0] && map[1] == ':')) && ext && !Q_stricmp (ext, ".dm2"))
+	if (SV_LocalPath (map) && ext && !Q_stricmp (ext, ".dm2"))
 	{
 		char	*name;
 
-		for (name = map + strlen (map); name > map && name[-1] != '/' && name[-1] != '\\'; name--)
+		for (name = map + strlen (map); name > map && !SV_IsSlash (name[-1]); name--)
 			;
 		if (strlen (map) >= sizeof(sv_demopath) || strlen (name) >= MAX_QPATH)
 		{
