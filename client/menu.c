@@ -4758,7 +4758,7 @@ static void M_DrawVersion (void)
 M_DrawGamedirNote
 
 Once the game directory has changed, the menus whose settings are saved in config.cfg (options, controls, video and
-player setup) say above the version that their changes go to the config.cfg of the current game directory.
+player setup) say above the version that their changes are not saved.
 =================
 */
 static void M_DrawGamedirNote (void)

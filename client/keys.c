@@ -728,6 +728,50 @@ void Key_WriteBindings (FILE *f)
 
 /*
 ============
+Key_QueueBindings
+
+Adds unbindall and the bind lines of the config file at path to the end of the command buffer; false when the file
+cannot be read
+============
+*/
+qboolean Key_QueueBindings (const char *path)
+{
+	FILE	*f;
+	char	*text, *line, *end;
+	int		len;
+
+	f = FS_fopen (path, "rb");
+	if (!f)
+		return false;
+	len = FS_filelength (f);
+	if (len < 0)
+	{
+		fclose (f);
+		return false;
+	}
+	text = Z_Malloc (len + 1);
+	len = (int)fread (text, 1, len, f);
+	fclose (f);
+	text[len] = 0;
+
+	Cbuf_AddText ("unbindall\n");
+	for (line = text; line; line = end ? end + 1 : NULL)
+	{
+		end = strchr (line, '\n');
+		if (end)
+			*end = 0;
+		if (!strncmp (line, "bind ", 5))
+		{
+			Cbuf_AddText (line);
+			Cbuf_AddText ("\n");
+		}
+	}
+	Z_Free (text);
+	return true;
+}
+
+/*
+============
 Key_Bindlist_f
 
 ============

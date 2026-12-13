@@ -579,6 +579,34 @@ void S_EndRegistration (void)
 	s_registering = false;
 }
 
+/*
+=====================
+S_FreeSounds
+
+Frees the data and the sets of every sound; the names stay, and each sound loads again when it next plays
+=====================
+*/
+void S_FreeSounds (void)
+{
+	int		i;
+	sfx_t	*sfx;
+
+	if (!sound_started)
+		return;
+
+	S_AsyncFlush ();
+	S_SetRegistration ();
+	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	{
+		if (sfx->cache)
+		{
+			Z_Free (sfx->cache);
+			sfx->cache = NULL;
+		}
+		sfx->kp_refused = false;
+	}
+}
+
 
 //=============================================================================
 

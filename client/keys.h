@@ -154,6 +154,7 @@ void Key_Event (int key, qboolean down, unsigned time);
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
 void Key_WriteBindings (FILE *f);
+qboolean Key_QueueBindings (const char *path);	// unbindall and the file's bind lines, after the commands already queued
 void Key_SetBinding (int keynum, char *binding);
 void Key_ClearStates (void);
 void Key_ClearTyping (void);	// console.c

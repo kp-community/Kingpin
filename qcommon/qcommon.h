@@ -740,7 +740,7 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
-extern	qboolean	fs_gamedir_changed;	// FS_SetGamedir has run (the menus whose settings go to config.cfg warn about it)
+extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
 char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
@@ -948,7 +948,8 @@ CLIENT / SERVER SYSTEMS
 */
 
 void CL_Init (void);
-void CL_WriteConfiguration (void);	// config.cfg of the current game directory
+void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
+void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);

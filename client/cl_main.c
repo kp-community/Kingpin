@@ -2535,7 +2535,8 @@ void CL_InitLocal (void)
 ===============
 CL_WriteConfiguration
 
-Writes key bindings and archived cvars to config.cfg
+Writes key bindings and archived cvars to config.cfg: only the one the game started with (main's, or a mod's that
+exists), and only until the game directory changes
 ===============
 */
 void CL_WriteConfiguration (void)
@@ -2548,7 +2549,16 @@ void CL_WriteConfiguration (void)
 
 	Con_SaveHistory ();
 
+	if (fs_gamedir_changed)
+		return;
 	Com_sprintf (path, sizeof(path),"%s/config.cfg",FS_Gamedir());
+	if (Cvar_VariableString ("gamedir")[0])
+	{
+		f = FS_fopen (path, "r");
+		if (!f)
+			return;
+		fclose (f);
+	}
 	f = FS_fopen (path, "w");
 	if (!f)
 	{
@@ -2561,6 +2571,29 @@ void CL_WriteConfiguration (void)
 	fclose (f);
 
 	Cvar_WriteVariables (path);
+}
+
+/*
+===============
+CL_GamedirChange
+
+Before the game directory changes: the binds go back to those of main's config.cfg (after the commands already in
+the buffer), the sounds stop, and the sounds and images are freed so that they load again from the new game
+directory (the fonts stay); a map in play is registered again before it is next drawn
+===============
+*/
+void CL_GamedirChange (void)
+{
+	if (cls.state == ca_uninitialized)
+		return;
+
+	if (Key_QueueBindings (va ("%s/config.cfg", FS_BaseGamedir ())))
+		Com_Printf ("Reloaded binds\n");
+	S_StopAllSounds ();
+	S_FreeSounds ();
+	if (re.FreeImages)
+		re.FreeImages ();
+	cl.refresh_prepped = false;
 }
 
 

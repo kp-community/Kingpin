@@ -92,7 +92,7 @@ searchpath_t	*fs_searchpaths;
 searchpath_t	*fs_base_searchpaths;	// without gamedirs
 int				fs_gamedir_rank;		// rank handed to the last FS_AddGameDirectory
 int				fs_base_gamedir_rank;	// fs_gamedir_rank at the end of FS_InitFilesystem (what FS_SetGamedir returns to)
-qboolean		fs_gamedir_changed;		// FS_SetGamedir has run
+qboolean		fs_gamedir_changed;		// the game directory has changed since the game started
 
 /*
 The folders of the game directories (basedir, cddir, the home folder) are matched without regard to case too: the one
@@ -868,9 +868,7 @@ char *FS_BaseGamedir (void)
 	static char	dir[MAX_OSPATH];
 	const char	*home = Sys_HomeDir ();
 
-	if (!home[0])
-		return BASEDIRNAME;
-	Com_sprintf (dir, sizeof(dir), "%s/%s", home, BASEDIRNAME);
+	Com_sprintf (dir, sizeof(dir), "%s/%s", home[0] ? home : fs_basedir->string, BASEDIRNAME);
 	return dir;
 }
 
@@ -910,7 +908,8 @@ void FS_ExecAutoexec (void)
 ================
 FS_SetGamedir
 
-Sets the gamedir and path to a different directory, after writing the configuration to the one being left.
+Sets the gamedir and path to a different directory, after writing the configuration to the one being left and
+CL_GamedirChange.
 ================
 */
 void FS_SetGamedir (char *dir)
@@ -926,6 +925,7 @@ void FS_SetGamedir (char *dir)
 	}
 
 	CL_WriteConfiguration ();
+	CL_GamedirChange ();
 	fs_gamedir_changed = true;
 
 	S_AsyncWait ();		// the loader thread reads the search path that follows
@@ -1213,6 +1213,7 @@ void FS_InitFilesystem (void)
 	fs_gamedirvar = Cvar_Get ("game", "", CVAR_LATCH|CVAR_SERVERINFO);
 	if (fs_gamedirvar->string[0])
 		FS_SetGamedir (fs_gamedirvar->string);
+	fs_gamedir_changed = false;
 
 	Cmd_AddCommand ("patch_snapshot", patch_snapshot_f);
 	patch_snapshotfile = Cvar_Get ("patch_snapshotfile", "..\\snapshot.txt", 0);
