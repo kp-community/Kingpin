@@ -820,7 +820,6 @@ void CL_SendCmd (void)
 	{
 		// fast-downloads: while a download runs, CL_DownloadPump sends every packet (the chunk requests, the queued message and the
 		// keep-alive) so the client's packet rate stays under download_pps; otherwise the usual keep-alive / queued message
-		static byte	nodata[4];
 		static int	acked_reliable = -1;	// incoming_reliable_sequence when a packet last went out
 
 		if (CL_DownloadActive ())
@@ -829,7 +828,7 @@ void CL_SendCmd (void)
 		if (cls.netchan.message.cursize	|| curtime - cls.netchan.last_sent > 1000
 			|| cls.netchan.incoming_reliable_sequence != acked_reliable)
 		{
-			Netchan_Transmit (&cls.netchan, 0, nodata);
+			Netchan_Transmit (&cls.netchan, 0, NULL);
 			acked_reliable = cls.netchan.incoming_reliable_sequence;
 		}
 		return;
