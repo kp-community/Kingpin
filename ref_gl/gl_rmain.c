@@ -1377,6 +1377,8 @@ void R_RenderView (refdef_t *refdef)
 		// the fps is an average over 15 frames, refreshed every 16th
 		static float	fps_sum, fps_avg;
 		static int		fps_count;
+		int				type, sprites = 0;
+		spr_t			*sp;
 
 		if (fps_count == 15)
 		{
@@ -1389,9 +1391,6 @@ void R_RenderView (refdef_t *refdef)
 			fps_sum += framerate;
 			fps_count++;
 		}
-
-		int		type, sprites = 0;
-		spr_t	*sp;
 
 		for (type = 0; type < MAX_SPR_TYPES; type++)
 			for (sp = spr_lists[type]; sp; sp = sp->next)

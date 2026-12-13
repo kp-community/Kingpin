@@ -124,7 +124,7 @@ void CL_AddNetgraph (void)
 	// see what the latency was on this packet
 	in = cls.netchan.incoming_acknowledged & (CMD_BACKUP-1);
 	ping = (cls.realtime - cl.cmd_time[in]) * (1.0f/15);
-	if (Com_ServerState () == 4)		// ss_demo
+	if (SV_DemoPlaying ())
 		ping = 0;
 	else if (!Com_ServerState () && !net_noidle->value
 		&& !cl.cmds[in].forwardmove && !cl.cmds[in].sidemove && !cl.cmds[in].upmove)
@@ -139,8 +139,10 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
+#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
+
 static	int			current;
-static	graphsamp_t	values[4096];
+static	graphsamp_t	values[GRAPH_SAMPLES];
 
 /*
 ==============
@@ -149,8 +151,8 @@ SCR_DebugGraph
 */
 void SCR_DebugGraph (float value, int color)
 {
-	values[current&4095].value = value;
-	values[current&4095].color = color;
+	values[current&(GRAPH_SAMPLES-1)].value = value;
+	values[current&(GRAPH_SAMPLES-1)].color = color;
 	current++;
 }
 
@@ -169,8 +171,8 @@ void SCR_DrawDebugGraph (void)
 	// draw the graph, as wide as the screen, from its bottom edge
 	//
 	w = viddef.width;
-	if (w > 4096)
-		w = 4096;
+	if (w > GRAPH_SAMPLES)
+		w = GRAPH_SAMPLES;
 	x = viddef.width - w;
 	y = viddef.height;
 	height = (int)scr_graphheight->value;
@@ -179,7 +181,7 @@ void SCR_DrawDebugGraph (void)
 
 	for (a=0 ; a<w ; a++)
 	{
-		i = (current-1-a) & 4095;
+		i = (current-1-a) & (GRAPH_SAMPLES-1);
 		v = values[i].value;
 		color = values[i].color;
 		h = (int)(v*scr_graphscale->value + scr_graphshift->value);
@@ -2530,7 +2532,7 @@ static void SCR_DrawFPSText (const char *text)
 	{
 		if (*s == ' ')
 			c ^= 1;
-		re.DrawCharScoreboard (x, y, (unsigned char)*s, colors[c], size / 12.0f, 1.0f);
+		re.DrawCharScoreboard (x, y, (unsigned char)*s, colors[c], size / 11.0f, 1.0f);
 	}
 }
 

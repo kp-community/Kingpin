@@ -53,10 +53,10 @@ The length of every frame in milliseconds when a console script runs (in_script)
 fixedtime has no effect in normal play, as in the community patch
 ===============
 */
-float CL_FixedTime (void)
+int CL_FixedTime (void)
 {
 	if (in_script && in_script->value && fixedtime->value > 0)
-		return fixedtime->value;
+		return (int)fixedtime->value;
 	return 0;
 }
 
@@ -84,8 +84,7 @@ A client frame starts: moves the in_script clock on one frame
 */
 void CL_ScriptFrame (void)
 {
-	if (CL_FixedTime ())
-		script_time += (int)CL_FixedTime ();
+	script_time += CL_FixedTime ();
 }
 
 /*
