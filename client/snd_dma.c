@@ -350,7 +350,7 @@ void S_Init (void)
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
 		s_reverb = Cvar_Get ("s_reverb", "2", CVAR_ARCHIVE);
 		s_capture = Cvar_Get ("s_capture", "", 0);
-		s_async = Cvar_Get ("s_async", "1", CVAR_ARCHIVE);	// as the community patch: 0 = every sound loads when it is first used
+		s_async = Cvar_Get ("s_async", "1", 0);	// as the community patch (not saved): 0 = the loader thread is not used
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
 		S_SetInit ();					// sound sets (s_sets, the set voice pool)
@@ -524,8 +524,7 @@ sfx_t *S_RegisterSound (char *name)
 	sfx = S_FindName (name, true);
 	sfx->registration_sequence = s_registration_sequence;
 
-	if (!s_registering && !s_async->value)
-		S_LoadSound (sfx);		// s_async: S_StartSound loads it on the loader thread
+	// the sound is loaded when it is first played (S_StartSound), or by S_EndRegistration
 
 	return sfx;
 }

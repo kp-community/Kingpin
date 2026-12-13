@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
 snd_async.c: s_async, loading sounds on a thread (as the community patch does).
 
-With s_async on, a sound that is not loaded yet (S_RegisterSound no longer loads it once the map is running) is not loaded
+With s_async on, a sound that is not loaded yet (S_RegisterSound never loads a sound) is not loaded
 by S_StartSound but queued with the way it was to start; the loader thread loads it, and S_Update starts it once it is
 there. Sounds the map registers while it loads (S_EndRegistration), the sounds of the menus and the demos' loading screens
 (the client is not in the game yet), and the sounds of model sets and loops are loaded when they are needed, as before.
