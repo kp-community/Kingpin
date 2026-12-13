@@ -231,7 +231,7 @@ static const char rmg_vs_body[] =
 "	outpos.xy -= u_shadevec.xy * (pos.z + u_lheight);\n"
 "	outpos.z = u_height;\n"
 "#elif defined(SHADOW_MDX)\n"
-"	outpos.xy += (pos.z + u_lheight) * u_shadevec.xy;\n"
+"	outpos.xy -= u_shadevec.xy * (pos.z + u_lheight);\n"
 "	outpos.z = a_misc * 0.01 + u_height;\n"
 "#elif defined(SHADOW_MDX_DIR)\n"
 "	outpos = rotate (pos);\n"
@@ -354,6 +354,7 @@ static const char rmg_vs_body[] =
 static const char rmg_fs_body[] =
 "uniform sampler2D u_tex;\n"
 "uniform float u_usetex;\n"
+"uniform float u_alpha;\n"
 "varying vec4 v_color;\n"
 "varying vec2 v_st;\n"
 "#ifdef MATX\n"
@@ -395,7 +396,7 @@ static const char rmg_fs_body[] =
 "void main ()\n"
 "{\n"
 "#if defined(SHADOW_MD2) || defined(SHADOW_MDX) || defined(SHADOW_MDX_DIR)\n"
-"	gl_FragColor = fog_apply (vec4 (0.0, 0.0, 0.0, 1.0));\n"
+"	gl_FragColor = fog_apply (vec4 (0.0, 0.0, 0.0, u_alpha));\n"
 "#elif defined(SHELL)\n"
 "	gl_FragColor = fog_apply (v_color);\n"
 "#else\n"
@@ -1497,6 +1498,7 @@ int RMG_Begin (const rmg_draw_t *d)
 		GLP_Set3fv (&p->prog, p->shadevec, d->shadevec);
 		GLP_Set1f (&p->prog, p->lheight, d->lheight);
 		GLP_Set1f (&p->prog, p->height, d->height);
+		GLP_Set1f (&p->prog, p->alpha, d->alpha);
 		if (d->shadow == 3)
 		{
 			GLP_Set3fvN (&p->prog, p->rot, 3, d->rot);

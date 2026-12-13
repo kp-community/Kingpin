@@ -14,11 +14,16 @@
 """play.py: plays demos in the headless test host (kphost) and checks each one."""
 
 import argparse
+import hashlib
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
+
+import cldiff
 
 ALL_SKIPPED = 77  # CTest's SKIP_RETURN_CODE
 # the server messages a demo holds before its first frame (qcommon/qcommon.h): the ones read here, and the frame
@@ -29,23 +34,47 @@ MAX_ITEMS = 256
 CS_MODELSKINS, MAX_MODELS = 928, 256  # game/q_shared.h
 GENERATED_MAP = "gen_rooms"
 RECORD_FROM, RECORD_TO = 100, 400  # the frames of the closed-loop session the generated demo holds
+SAY_AT = 300  # the frame at which the client says something in it: a chat line, drawn with the notify lines
+REPO = Path(__file__).resolve().parents[2]
+CLHASH = "clhash 1"
+MSEC = 10  # the milliseconds of each frame (kphost's default; the engine's fixedtime)
+PLAY_SET = f"msec={MSEC}"  # how the demos are played
+REFDIGEST = "refdigest 1"
+# the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
+# evaluates a call's arguments that draw random numbers), the others do not
+SECTIONS = ("refdef", "ents", "dlights", "particles", "2d", "anims", "calls")
+SHARED = SECTIONS[:-1]
+ENGINE_TIMEOUT = 600  # seconds a play in the engine may take
+# the engine's settings for a play like kphost's: frames of MSEC milliseconds, not paced (r_maxfps 0), no sound or CD
+# device, no socket, the log off the console (as kphost has it)
+ENGINE_SET = (
+    f"fixedtime {MSEC}",
+    "r_maxfps 0",
+    "s_initsound 0",
+    "cd_nocd 1",
+    "noudp 1",
+    "con_loglevel warn",
+    "logfile 2",
+)
 
 
-def run_host(kphost: str, game: str, args: list[str], log: Path) -> int:
-    """runs kphost from the game folder (the engine's basedir)"""
-    with log.open("w") as f:
-        p = subprocess.run([kphost, *args], cwd=game, stdout=f, stderr=subprocess.STDOUT, check=False)  # noqa: S603
+def run_host(kphost: str, game: str, args: list[str], out: Path, demo: Path | None = None) -> int:
+    """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
+    (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
+    characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
+    out/home after the run."""
+    with tempfile.TemporaryDirectory(prefix="kphost-") as home:
+        if demo:
+            demos = Path(home) / ".kingpin" / "main" / "demos"
+            demos.mkdir(parents=True)
+            shutil.copyfile(demo, demos / demo.name)
+        with (out / "console.log").open("w") as f:
+            p = subprocess.run(  # noqa: S603
+                [kphost, "--home", home, *args], cwd=game, stdout=f, stderr=subprocess.STDOUT, check=False
+            )
+        shutil.rmtree(out / "home", ignore_errors=True)
+        shutil.copytree(home, out / "home")
         return p.returncode
-
-
-def home_with_demo(out: Path, demo: Path) -> Path:
-    """a new home folder for one play, with the demo in its demos folder"""
-    home = out / "home"
-    shutil.rmtree(home, ignore_errors=True)
-    demos = home / ".kingpin" / "main" / "demos"
-    demos.mkdir(parents=True)
-    shutil.copyfile(demo, demos / demo.name)
-    return home
 
 
 # ---- the demo's own configstrings ----
@@ -131,29 +160,213 @@ def configstring_lines(found: dict[int, bytes]) -> list[str]:
     return [f"cs {i} {quoted(s)}" for i, s in sorted(found.items()) if s]
 
 
+# ---- the renderer digest ----
+
+
+@dataclass
+class Digest:
+    """a refdigest file (tests/host/ref_null.c): each frame's world count and section hashes, and from them the hash
+    of each section over the frames from the first that draws the world. Before it the client loads, and the console
+    it draws blinks its cursor on the system's clock (client/console.c), which no run repeats."""
+
+    frames: list[tuple[int, dict[str, str]]] = field(default_factory=list)
+    first: int = 0  # the first frame that draws the world (1-based; 0: none)
+    hashes: dict[str, str] = field(default_factory=dict)
+
+    def line(self) -> str:
+        """the hash file's digest line"""
+        sections = " ".join(f"{s}={self.hashes[s]}" for s in SHARED)
+        return f"digest frames={len(self.frames)} from={self.first} {sections}"
+
+
+def read_digest(path: Path) -> Digest:
+    lines = path.read_text().splitlines()
+    if not lines or lines[0] != REFDIGEST:
+        msg = f"{path}: not a renderer digest ({REFDIGEST!r} expected)"
+        raise SystemExit(msg)
+    d = Digest()
+    for line in lines[1:]:
+        tokens = dict(t.split("=", 1) for t in line.split()[2:])
+        d.frames.append((int(tokens.pop("world")), tokens))
+    d.first = next((i + 1 for i, (world, _) in enumerate(d.frames) if world), 0)
+    drawn = d.frames[d.first - 1 :] if d.first else []
+    d.hashes = {s: cldiff.sha_lines([t[s] for _, t in drawn], 16) for s in SECTIONS}
+    return d
+
+
+def differing_frames(a: Digest, b: Digest) -> dict[str, list[int]]:
+    """the frames (counted from 1) in which each section of two digests differs"""
+    return {
+        s: [i + 1 for i, (x, y) in enumerate(zip(a.frames, b.frames, strict=False)) if x[1][s] != y[1][s]]
+        for s in SECTIONS
+    }
+
+
+def same_drawn(a: Digest, b: Digest) -> bool:
+    """two digests have the same frames and the same sections from the first frame that draws the world"""
+    if len(a.frames) != len(b.frames) or a.first != b.first:
+        return False
+    return not any(f >= a.first for frames in differing_frames(a, b).values() for f in frames)
+
+
+# ---- the hash files ----
+
+
+@dataclass
+class Hashes:
+    """where a play's hash files are, and how they are used"""
+
+    folder: Path
+    generated: bool  # a recording made by the host: one other than the hash file's fails (a retail one is skipped)
+    bless: bool = False
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def content_line(game: str, generated: bool) -> str:  # noqa: FBT001
+    """the data a play is good for: the generated content, or the Kingpin 1.21 pak0.pak"""
+    if generated:
+        return "content generated"
+    main = Path(game) / "main"
+    paks = [p for p in main.iterdir() if p.name.lower() == "pak0.pak"] if main.is_dir() else []
+    return f"data pak0.pak sha256={sha256_file(paks[0]) if paks else 'missing'}"
+
+
+def reference_line(host: str) -> str:
+    """the preset of the first bless (the host line's compiler): explain builds the reference with it"""
+    cc = dict(t.split("=", 1) for t in host.split()[1:] if "=" in t).get("cc", "gcc")
+    return f"reference preset=linux-{cc}"
+
+
+def environment(host: str) -> str:
+    """a host or raw line's os, arch and cc: what a raw line is good for"""
+    return " ".join(t for t in host.split()[1:] if t.split("=")[0] in ("os", "arch", "cc"))
+
+
+def hash_lines(log: cldiff.Log, digest: Digest, recording: Path, content: str) -> dict[str, str]:
+    """a play's hash file lines by their first word ("raw" is the environment's)"""
+    h = cldiff.state_hashes(log)
+    return {
+        "recording": f"recording sha256={sha256_file(recording)}",
+        "content": content,
+        "set": f"set {PLAY_SET}",
+        "state": f"state frames={h['frames']} q={h['q']} ev={h['ev']} blocks={h['blocks']}",
+        "digest": digest.line(),
+        "raw": f"raw {environment(log.host)} ticks={h['ticks']} calls={digest.hashes['calls']}",
+    }
+
+
+def first_block(a: str, b: str) -> str:
+    """where two state lines' blocks first differ"""
+    ba = dict(t.split("=", 1) for t in a.split()[1:]).get("blocks", "")
+    bb = dict(t.split("=", 1) for t in b.split()[1:]).get("blocks", "")
+    for i in range(0, max(len(ba), len(bb)), 4):
+        if ba[i : i + 4] != bb[i : i + 4]:
+            return f"; the first difference is in frames {i // 4 * cldiff.BLOCK + 1}..{(i // 4 + 1) * cldiff.BLOCK}"
+    return ""
+
+
+def line_kind(line: str) -> str:
+    """a hash file line's kind: its first word, "content" for a data line"""
+    word = line.split(" ", 1)[0]
+    return "content" if word == "data" else word
+
+
+def compare_hashes(held: dict[str, str], new: dict[str, str], *, generated: bool) -> str:
+    """the first difference between a hash file's lines and a play's ("skip: ..." when the play is not of the
+    recording or the data the hash file is for), or nothing"""
+    for key in ("recording", "content"):
+        if held.get(key) != new[key]:
+            what = f"the {key} differs from the hash file's ({held.get(key)}; this play: {new[key]})"
+            return what if generated else "skip: " + what
+    if held.get("set") != new["set"]:
+        return f"played with {new['set']}, the hash file with {held.get('set')}"
+    if held.get("state") != new["state"]:
+        return f"the state differs: {held.get('state')} in the hash file, {new['state']} now" + first_block(
+            held.get("state", ""), new["state"]
+        )
+    if held.get("digest") != new["digest"]:
+        return f"the renderer digest differs: {held.get('digest')} in the hash file, {new['digest']} now"
+    return ""
+
+
+def check_hashes(name: str, play: Path, demo: Path, game: str, hashes: Hashes) -> str:
+    """checks (or blesses) a play's log against its hash file; returns "ok", "skip" or a failure"""
+    log = cldiff.read_log(play / "clrec.txt")
+    new = hash_lines(log, read_digest(play / "digest.txt"), demo, content_line(game, hashes.generated))
+    path = hashes.folder / f"{name}.clhash"
+    old = path.read_text().splitlines() if path.is_file() else []
+    if old and old[0] != CLHASH:
+        return f"{path} is not a {CLHASH} file"
+    held = {line_kind(line): line for line in old[1:] if not line.startswith("raw ")}
+    raws = [line for line in old if line.startswith("raw ")]
+    mine = next((r for r in raws if environment(r) == environment(new["raw"])), None)
+
+    if hashes.bless:
+        kept = held.get("state") == new["state"] and held.get("digest") == new["digest"]
+        others = [r for r in raws if environment(r) != environment(new["raw"])] if kept else []
+        reference = held.get("reference", reference_line(log.host))
+        body = [CLHASH, new["recording"], new["content"], reference, new["set"], new["state"], new["digest"]]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join([*body, *sorted([*others, new["raw"]])]) + "\n")
+        return "ok"
+    if not old:
+        what = f"no hash file {path} (bless it with --bless)"
+        return what if hashes.generated else "skip: " + what
+    differs = compare_hashes(held, new, generated=hashes.generated)
+    if differs:
+        return differs
+    if mine and mine != new["raw"]:
+        return f"the ticks or the renderer calls differ: {mine} in the hash file, {new['raw']} now"
+    return "ok" if mine else f"ok (no raw line for {environment(log.host)} in the hash file)"
+
+
 # ---- checking a demo ----
 
 
-def check_demo(kphost: str, game: str, demo: Path, out: Path) -> bool:
-    """plays the demo twice, each time in a new home folder: it must play to its end both times with the same digest,
-    and the client's configstrings once it is active must be those the demo starts with"""
+def play_demo(kphost: str, game: str, demo: Path, play: Path) -> int:
+    """one play of the demo in a new home folder: the digest, the configstrings and the client-state log"""
+    play.mkdir(parents=True, exist_ok=True)
+    args = ["--demo", demo.name, "--configstrings", str((play / "configstrings.txt").resolve())]
+    args += ["--clrec", str((play / "clrec.txt").resolve()), "+set", "null_digest", "digest.txt"]
+    code = run_host(kphost, game, args, play, demo)
+    written = play / "home" / ".kingpin" / "main" / "digest.txt"
+    if written.is_file():
+        written.replace(play / "digest.txt")
+    return code
+
+
+def same_plays(name: str, plays: list[Path]) -> bool:
+    """the two plays gave the same digest and the same client-state log"""
+    for f in ("digest.txt", "clrec.txt"):
+        if (plays[0] / f).read_bytes() != (plays[1] / f).read_bytes():
+            print(f"{name}: FAIL: the two plays give different {f} ({plays[0]}, {plays[1]})")
+            if f == "clrec.txt":
+                out: list[str] = []
+                logs = [cldiff.read_log(p / f) for p in plays]
+                cldiff.report(logs[0], logs[1], [], 10, out)
+                print("\n".join("  " + line for line in out))
+            return False
+    return True
+
+
+def check_demo(kphost: str, game: str, demo: Path, out: Path, hashes: Hashes | None) -> str:
+    """plays the demo twice, each time in a new home folder: it must play to its end both times with the same digest
+    and client-state log, the client's configstrings once it is active must be those the demo starts with, and the
+    log's hashes must be its hash file's. Returns "ok", "skip" or "fail"."""
     plays = []
     for n in (1, 2):
         play = out / f"play{n}"
-        play.mkdir(parents=True, exist_ok=True)
-        home = home_with_demo(play, demo)
-        args = ["--home", str(home.resolve()), "--demo", demo.name, "--digest", str((play / "digest.txt").resolve())]
-        args += ["--configstrings", str((play / "configstrings.txt").resolve())]
-        code = run_host(kphost, game, args, play / "console.log")
+        code = play_demo(kphost, game, demo, play)
         if code:
             print(f"{demo.name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
-            return False
+            return "fail"
         plays.append(play)
+    if not same_plays(demo.name, plays):
+        return "fail"
 
-    digest = [(p / "digest.txt").read_text() for p in plays]
-    if digest[0] != digest[1]:
-        print(f"{demo.name}: FAIL: the two plays give different digests ({plays[0]}, {plays[1]})")
-        return False
     held = (plays[0] / "configstrings.txt").read_text().splitlines()
     expected = configstring_lines(demo_configstrings(demo))
     if held != expected:
@@ -164,12 +377,23 @@ def check_demo(kphost: str, game: str, demo: Path, out: Path) -> bool:
             print(f"  demo:   {line}")
         for line in extra[:10]:
             print(f"  client: {line}")
-        return False
-    frames = len(digest[0].splitlines()) - 1
+        return "fail"
+
+    result = check_hashes(demo.stem, plays[0], demo, game, hashes) if hashes else "ok"
+    if result.startswith("skip"):
+        print(f"{demo.name}: skipped: {result[6:]}")
+        return "skip"
+    if not result.startswith("ok"):
+        print(f"{demo.name}: FAIL: {result}")
+        print(f"  play.py explain --kphost KPHOST --game DIR --demo {demo} --hashes {hashes.folder if hashes else ''}")
+        return "fail"
+    frames = len((plays[0] / "digest.txt").read_text().splitlines()) - 1
+    blessed = " (blessed)" if hashes and hashes.bless else ""
     print(
-        f"{demo.name}: ok: played to its end twice, {frames} frames, same digest, the demo's {len(held)} configstrings"
+        f"{demo.name}: {result}{blessed}: played to its end twice, {frames} frames, same digest and log, "
+        f"the demo's {len(held)} configstrings"
     )
-    return True
+    return "ok"
 
 
 def cmd_generated(a: argparse.Namespace) -> int:
@@ -179,14 +403,15 @@ def cmd_generated(a: argparse.Namespace) -> int:
     shutil.rmtree(out, ignore_errors=True)
     rec = out / "record"
     rec.mkdir(parents=True)
-    args = ["--home", str((rec / "home").resolve()), "--at", str(RECORD_FROM), "record generated"]
+    args = ["--at", str(RECORD_FROM), "record generated", "--at", str(SAY_AT), "say hello from the generated demo"]
     args += ["--at", str(RECORD_TO), "stop", "--at", str(RECORD_TO + 1), "quit", "+map", GENERATED_MAP]
-    code = run_host(a.kphost, a.game, args, rec / "console.log")
+    code = run_host(a.kphost, a.game, args, rec)
     demo = rec / "home" / ".kingpin" / "main" / "demos" / "generated.dm2"
     if code or not demo.is_file():
         print(f"recording: FAIL: kphost ended with {code}, demo {'written' if demo.is_file() else 'missing'}")
         return 1
-    return 0 if check_demo(a.kphost, a.game, demo, out / "play") else 1
+    hashes = Hashes(Path(a.hashes), generated=True, bless=a.bless) if a.hashes else None
+    return 0 if check_demo(a.kphost, a.game, demo, out / "play", hashes) == "ok" else 1
 
 
 def cmd_demos(a: argparse.Namespace) -> int:
@@ -200,11 +425,241 @@ def cmd_demos(a: argparse.Namespace) -> int:
         return ALL_SKIPPED
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
-    failed = [d.name for d in demos if not check_demo(a.kphost, a.game, d, out / d.stem)]
+    hashes = Hashes(Path(a.hashes), generated=False, bless=a.bless) if a.hashes else None
+    results = {d.name: check_demo(a.kphost, a.game, d, out / d.stem, hashes) for d in demos}
+    failed = [n for n, r in results.items() if r == "fail"]
+    skipped = [n for n, r in results.items() if r == "skip"]
     print(
-        f"{len(demos) - len(failed)} of {len(demos)} demos passed" + (f"; failed: {' '.join(failed)}" if failed else "")
+        f"{len(demos) - len(failed) - len(skipped)} of {len(demos)} demos passed, {len(skipped)} skipped"
+        + (f"; failed: {' '.join(failed)}" if failed else "")
     )
-    return 1 if failed else 0
+    if failed:
+        return 1
+    return ALL_SKIPPED if len(skipped) == len(demos) else 0
+
+
+# ---- the real engine ----
+
+
+def run_engine(kingpin: str, renderer: str, game: str, demo: Path, play: Path) -> int:
+    """plays the demo in the engine with the null renderer as its ref_gl, from a new folder in the system's temporary
+    folder (the engine's basedir: it writes its files to its main folder) with the game folder as cddir, as kphost
+    plays it (ENGINE_SET), then quits (nextserver). The renderer digest, the console log and the engine's exit code
+    (-1 when it took longer than ENGINE_TIMEOUT: an error box waits for an answer) go to play."""
+    play.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="kphost-engine-", ignore_cleanup_errors=True) as base:
+        root = Path(base)
+        (root / "main" / "demos").mkdir(parents=True)
+        shutil.copyfile(kingpin, root / "kingpin.exe")
+        shutil.copyfile(renderer, root / "ref_gl.dll")
+        shutil.copyfile(demo, root / "main" / "demos" / demo.name)
+        # demomap clears nextserver, so it is set after it
+        (root / "main" / "play.cfg").write_text(f"demomap {demo.name}\nset nextserver quit\n")
+        args = [str(root / "kingpin.exe"), "+set", "cddir", str(Path(game).resolve())]
+        for setting in (*ENGINE_SET, "null_digest digest.txt"):
+            args += ["+set", *setting.split()]
+        try:
+            p = subprocess.run([*args, "+exec", "play.cfg"], cwd=root, timeout=ENGINE_TIMEOUT, check=False)  # noqa: S603
+            code = p.returncode
+        except subprocess.TimeoutExpired:
+            code = -1
+        for name, to in (("digest.txt", "digest.txt"), ("qconsole.log", "console.log")):
+            if (root / "main" / name).is_file():
+                shutil.copyfile(root / "main" / name, play / to)
+        return code
+
+
+def read_engine_rules(path: Path) -> dict[str, set[str]]:
+    """the sections in which the engine's digest of a demo is known to differ from kphost's: one line per demo,
+    "DEMO SECTION... # reason" (a field of the digest line: a section, frames or from)"""
+    rules: dict[str, set[str]] = {}
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        body, _, reason = line.partition("#")
+        words = body.split()
+        if len(words) < 2 or not reason.strip():  # noqa: PLR2004
+            msg = f"{path}:{n}: a rule is 'DEMO SECTION... # reason'"
+            raise SystemExit(msg)
+        rules.setdefault(words[0], set()).update(words[1:])
+    return rules
+
+
+def engine_differences(held: dict[str, str], digest: Digest) -> dict[str, str]:
+    """the hash file's digest line against an engine play's: the fields that differ"""
+    want = dict(t.split("=", 1) for t in held.get("digest", "").split()[1:])
+    have = dict(t.split("=", 1) for t in digest.line().split()[1:])
+    return {k: f"{want.get(k)} in the hash file, {v} in the engine" for k, v in have.items() if want.get(k) != v}
+
+
+def engine_plays(a: argparse.Namespace, demo: Path, out: Path) -> Digest | None:
+    """plays the demo twice in the engine: the digest when both plays reach its end with the same digest from the
+    first frame that draws the world"""
+    digests = []
+    for n in (1, 2):
+        play = out / f"play{n}"
+        code = run_engine(a.kingpin, a.renderer, a.game, demo, play)
+        if code or not (play / "digest.txt").is_file():
+            print(f"{demo.name}: FAIL: play {n} in the engine ended with {code} (see {play / 'console.log'})")
+            return None
+        digests.append(read_digest(play / "digest.txt"))
+    if not same_drawn(*digests):
+        print(f"{demo.name}: FAIL: the two plays in the engine give different digests ({out})")
+        return None
+    return digests[0]
+
+
+def engine_hash_file(a: argparse.Namespace, demo: Path) -> tuple[list[str], str, str]:
+    """the demo's hash file lines, and "skip" or "fail" with the reason when the engine cannot be checked against it
+    (it must be a hash file of this recording, data and frame time, with a digest line)"""
+    path = Path(a.hashes) / f"{demo.stem}.clhash"
+    lines = path.read_text().splitlines() if path.is_file() else []
+    if not lines or lines[0] != CLHASH:
+        return lines, "skip", f"no {CLHASH} file {path}"
+    held = {line_kind(line): line for line in lines[1:] if not line.startswith("raw ")}
+    new = {"recording": f"recording sha256={sha256_file(demo)}", "content": content_line(a.game, a.generated)}
+    for key in ("recording", "content"):
+        if held.get(key) != new[key]:
+            return lines, "skip", f"the {key} differs from the hash file's ({held.get(key)}; here: {new[key]})"
+    if held.get("set") != f"set {PLAY_SET}":
+        return lines, "fail", f"the hash file is played with {held.get('set')}, the engine with {PLAY_SET}"
+    if "digest" not in held:
+        return lines, "fail", f"{path} has no digest line (bless it with kphost)"
+    return lines, "", ""
+
+
+def check_engine_demo(a: argparse.Namespace, demo: Path, out: Path, rules: dict[str, set[str]]) -> str:
+    """the engine's digest of the demo (engine_plays) must be kphost's for every section but calls (the hash file's
+    digest line), but for the fields the rules name. Returns "ok", "skip" or "fail"."""
+    lines, verdict, why = engine_hash_file(a, demo)
+    if verdict:
+        print(f"{demo.name}: {'skipped' if verdict == 'skip' else 'FAIL'}: {why}")
+        return verdict
+    digest = engine_plays(a, demo, out)
+    if not digest:
+        return "fail"
+    held = {line_kind(line): line for line in lines[1:] if not line.startswith("raw ")}
+    differs = engine_differences(held, digest)
+    known = rules.get(demo.stem, set())
+    unknown = {k: v for k, v in differs.items() if k not in known}
+    for k, v in unknown.items():
+        print(f"{demo.name}: FAIL: {k}: {v}")
+    if unknown:
+        return "fail"
+    stale = sorted(known - set(differs))
+    hosts = [environment(r) for r in lines if r.startswith("raw ") and f"calls={digest.hashes['calls']}" in r]
+    calls = f"calls as kphost's ({'; '.join(hosts)})" if hosts else "calls unlike every kphost's"
+    print(
+        f"{demo.name}: ok: played to its end twice, {len(digest.frames)} frames, the digest kphost's"
+        + (f" but {' '.join(sorted(differs))} (rules)" if differs else "")
+        + f"; {calls}"
+        + (f"; stale rule: {' '.join(stale)} agree now" if stale else "")
+    )
+    return "ok"
+
+
+def cmd_engine(a: argparse.Namespace) -> int:
+    """checks every demo of a folder in the engine against its hash file; skipped without a game or demo folder"""
+    if not a.game or not a.demos:
+        print("skipped: no game folder (KP_GAME_DIR) or no demo folder (KP_DEMO_DIR)")
+        return ALL_SKIPPED
+    demos = sorted(Path(a.demos).glob("*.dm2"))
+    if not demos:
+        print(f"skipped: no .dm2 files in {a.demos}")
+        return ALL_SKIPPED
+    if any(c.isspace() or not 32 < ord(c) < 127 for c in str(Path(a.game).resolve())):  # noqa: PLR2004
+        print(f"{a.game}: the engine's command line takes no spaces or other characters outside ASCII in cddir")
+        return 1
+    out = Path(a.out)
+    shutil.rmtree(out, ignore_errors=True)
+    rules = read_engine_rules(Path(a.rules)) if a.rules else {}
+    results = {d.name: check_engine_demo(a, d, out / d.stem, rules) for d in demos}
+    failed = [n for n, r in results.items() if r == "fail"]
+    skipped = [n for n, r in results.items() if r == "skip"]
+    print(
+        f"{len(demos) - len(failed) - len(skipped)} of {len(demos)} demos passed in the engine, {len(skipped)} skipped"
+        + (f"; failed: {' '.join(failed)}" if failed else "")
+    )
+    if failed:
+        return 1
+    return ALL_SKIPPED if len(skipped) == len(demos) else 0
+
+
+def cmd_digests(a: argparse.Namespace) -> int:
+    """compares two renderer digests of the same demo section by section (kphost's and the engine's, made on
+    different systems)"""
+    da, db = (read_digest(Path(p)) for p in (a.a, a.b))
+    print(f"A: {len(da.frames)} frames, the world from frame {da.first}; B: {len(db.frames)}, from {db.first}")
+    if da.first != db.first or not da.first:
+        print("the digests are not compared: they do not start to draw the world in the same frame")
+        return 1
+    for s, frames in differing_frames(da, db).items():
+        drawn = [f for f in frames if f >= da.first]
+        what = f"{len(drawn)} frames differ from frame {da.first}" if drawn else "same from the first world frame"
+        before = f", {len(frames) - len(drawn)} before it" if len(frames) > len(drawn) else ""
+        span = f" (frames {drawn[0]}..{drawn[-1]})" if drawn else ""
+        print(f"{s}: {what}{span}{before}")
+    return 0 if same_drawn(da, db) else 1
+
+
+# ---- explaining a difference ----
+
+
+def git(*args: str) -> str:
+    p = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True)  # noqa: S603, S607
+    return p.stdout.strip()
+
+
+def reference_host(commit: str, preset: str, cache: Path) -> Path:
+    """kphost built at the commit with the preset (kept in cache for the next time)"""
+    root = cache / f"{commit[:12]}-{preset}"
+    exe = root / "build" / "tests" / "host" / "kphost"
+    if exe.is_file():
+        return exe
+    shutil.rmtree(root, ignore_errors=True)
+    src, build = root / "src", root / "build"
+    src.mkdir(parents=True)
+    print(f"building kphost at {commit} ({preset}) in {root}")
+    archive = subprocess.run(["git", "-C", str(REPO), "archive", commit], capture_output=True, check=True)  # noqa: S603, S607
+    subprocess.run(["tar", "-x", "-C", str(src)], input=archive.stdout, check=True)  # noqa: S603, S607
+    with (root / "build.log").open("w") as log:
+        for step in (
+            ["cmake", "--preset", preset, "-S", str(src), "-B", str(build), "-DKP_BUILD_TESTS=ON"],
+            ["cmake", "--build", str(build), "--target", "kphost"],
+        ):
+            subprocess.run(step, stdout=log, stderr=subprocess.STDOUT, check=True)  # noqa: S603
+    return exe
+
+
+def cmd_explain(a: argparse.Namespace) -> int:
+    """plays a demo in kphost built at the commit its hash file was last changed in (with the hash file's preset) and
+    in the given kphost, and compares the two client-state logs field by field"""
+    demo = Path(a.demo)
+    path = Path(a.hashes) / f"{demo.stem}.clhash"
+    reference = next((x for x in path.read_text().splitlines() if x.startswith("reference ")), "reference")
+    preset = dict(t.split("=", 1) for t in reference.split()[1:]).get("preset", "linux-gcc")
+    commit = a.commit or git("log", "-1", "--format=%H", "--", str(path.resolve()))
+    if not commit:
+        print(f"{path} is in no commit: name the commit its hashes were blessed at with --commit")
+        return 1
+    if git("status", "--porcelain", "--", str(path.resolve())):
+        print(f"{path} has changes that are not committed: the reference is {commit}, the last commit of it")
+    out = Path(a.out)
+    plays = {"reference": reference_host(commit, preset, out / "cache"), "new": Path(a.kphost)}
+    for which, exe in plays.items():
+        code = play_demo(str(exe.resolve()), a.game, demo, out / which)
+        if code:
+            print(f"{which}: kphost ended with {code} (see {out / which / 'console.log'})")
+            return 1
+    lines: list[str] = []
+    rules = cldiff.read_rules(Path(a.rules)) if a.rules else []
+    logs = [cldiff.read_log(out / which / "clrec.txt") for which in plays]
+    verdict = cldiff.report(logs[0], logs[1], rules, a.limit, lines)
+    print(f"A: {commit} ({preset})")
+    print(f"B: {a.kphost}")
+    print("\n".join(lines))
+    return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
 
 
 def cmd_configstrings(a: argparse.Namespace) -> int:
@@ -222,9 +677,35 @@ def main() -> int:
         s.add_argument("--kphost", required=True)
         s.add_argument("--game", required=s is g, default="", help="the game folder (with main/)")
         s.add_argument("--out", required=True, help="where the plays' files go")
+        s.add_argument("--hashes", default="", help="the folder of the hash files (none: no hashes are checked)")
+        s.add_argument("--bless", action="store_true", help="write the hash files")
     d.add_argument("--demos", default="", help="a folder of .dm2 files")
     g.set_defaults(run=cmd_generated)
     d.set_defaults(run=cmd_demos)
+    e = sub.add_parser("explain", help="compare a demo's play at its hash file's commit with this kphost")
+    e.add_argument("--kphost", required=True)
+    e.add_argument("--game", required=True, help="the game folder (with main/)")
+    e.add_argument("--demo", required=True, help="the .dm2 file")
+    e.add_argument("--hashes", required=True, help="the folder of its hash file")
+    e.add_argument("--out", required=True, help="where the plays and the reference build go")
+    e.add_argument("--commit", default="", help="the reference (default: the last commit of the hash file)")
+    e.add_argument("--rules", default="", help="the intended differences (cldiff.py)")
+    e.add_argument("--limit", type=int, default=20, help="differences shown of each kind")
+    e.set_defaults(run=cmd_explain)
+    n = sub.add_parser("engine", help="check every demo of a folder in the engine (Windows)")
+    n.add_argument("--kingpin", required=True, help="the engine (kingpin.exe)")
+    n.add_argument("--renderer", required=True, help="the null renderer library (ref_null.dll)")
+    n.add_argument("--game", default="", help="the game folder (with main/)")
+    n.add_argument("--demos", default="", help="a folder of .dm2 files")
+    n.add_argument("--out", required=True, help="where the plays' files go")
+    n.add_argument("--hashes", required=True, help="the folder of the hash files")
+    n.add_argument("--rules", default="", help="the differences the demos are known to have")
+    n.add_argument("--generated", action="store_true", help="the game folder is the generated content")
+    n.set_defaults(run=cmd_engine)
+    g2 = sub.add_parser("digests", help="compare two renderer digests section by section")
+    g2.add_argument("a")
+    g2.add_argument("b")
+    g2.set_defaults(run=cmd_digests)
     c = sub.add_parser("configstrings", help="print the configstrings a demo starts with")
     c.add_argument("demo")
     c.set_defaults(run=cmd_configstrings)

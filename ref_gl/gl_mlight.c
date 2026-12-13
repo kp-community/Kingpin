@@ -29,8 +29,6 @@ vec3_t	ml_colors[12];		// after the light style
 vec3_t	ml_shade[12];		// colour times strength
 float	ml_intensity[12];
 int		ml_shadowed[12];	// the light is blocked for this model
-float	ml_total;			// sum of the dynamic lights' brightest channels
-float	ml_total_dir[3];			// sum of the dynamic light directions
 
 // the three strongest static lights, strongest first
 int		ml_top_index[3];				// -1 = none
@@ -91,8 +89,6 @@ void ML_Gather (vec3_t sample_origin)
 	VectorCopy (ent->angles, ml_last_angles);
 	ml_top_count = 0;
 	ml_count = 0;
-	ml_total = 0;
-	VectorClear (ml_total_dir);
 
 	max_lights = rm_bml_max < 12 ? rm_bml_max : 12;
 	if (max_lights <= 0)
@@ -170,29 +166,29 @@ void ML_Gather (vec3_t sample_origin)
 
 		for (i = 0; i < r_newrefdef.num_dlights; i++, dlight++)
 		{
-			float	to_light[3], dist, strength, peak;
+			float	light_origin[3], to_light[3], dist, strength;
 
-			VectorSubtract (dlight->origin, sample_origin, to_light);
+			// a light at the model's origin is the muzzle flash, which ML_PostSetup adds
+			if (dlight->origin[0] == ent->origin[0] && dlight->origin[1] == ent->origin[1] && dlight->origin[2] == ent->origin[2])
+				continue;
+
+			// a light is taken to be 30 units higher for the weapon model, which is drawn at the view's height
+			VectorCopy (dlight->origin, light_origin);
+			if (ent->flags & RF_WEAPONMODEL)
+				light_origin[2] += 30;
+			VectorSubtract (light_origin, sample_origin, to_light);
 			dist = VectorLength (to_light);
-			strength = (float)((dlight->intensity * 0.6 - dist) * 0.00390625);
+			strength = (dlight->intensity - dist) * (1.0f / 255);
 			if (strength <= 0)
 				continue;
 
 			slot = ml_count;
-			VectorCopy (dlight->origin, ml_origins[slot]);
-			VectorScale (dlight->color, strength, ml_colors[slot]);
+			VectorCopy (light_origin, ml_origins[slot]);
 			VectorCopy (dlight->color, ml_raw_colors[slot]);
-			// the direction is the one of the last static light (zero without one), not this light's own
-			ML_ToModelSpace (static_dir, ml_dirs[slot]);
+			// the light's own direction, as long as its distance: facing is clamped to 1 in the lighting
+			ML_ToModelSpace (to_light, ml_dirs[slot]);
 			ml_intensity[slot] = strength;
-			VectorAdd (ml_total_dir, ml_dirs[slot], ml_total_dir);
-			peak = dlight->color[0];
-			if (dlight->color[1] > peak)
-				peak = dlight->color[1];
-			if (dlight->color[2] > peak)
-				peak = dlight->color[2];
-			ml_total += peak;
-			VectorScale (ml_colors[slot], ml_total, ml_shade[slot]);
+			VectorScale (dlight->color, strength, ml_shade[slot]);
 
 			ml_count++;
 			if (ml_count >= max_lights)

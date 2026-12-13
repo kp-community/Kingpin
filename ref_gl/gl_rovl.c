@@ -99,7 +99,7 @@ image_t	*GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);	// gl_imag
 image_t	*GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);	// gl_image.c
 extern int	r_visframecount;
 void	R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
-void	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist);
+qboolean	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
 void	R_SetCacheState (msurface_t *surf);
 int		LM_NumPages (void);
 void	LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
@@ -257,7 +257,8 @@ static struct
 	int				naliases;		// copies that draw from their face's lightmap page
 	int				aliasfail[5];	// development (r_overlay_diag 2): texinfo, no samples, styles, rectangle, samples
 	int				mergefail[4];	// triangle groups on a hidden face not merged: other geometry, area, a seam, a corner without attributes
-	byte			*samples;
+	byte			*samples;		// the surfaces' samples, then the same again: the map's own light, which light paint keeps a quarter of
+	int				samplesize;		// bytes of samples (the second copy is this far on)
 	rm_wmat_t		*wmats;			// alpha-tested copies of world materials
 	int				nwmats;
 	ovl_sinfo_t		*info;
@@ -2635,14 +2636,14 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 		{
 			mtexinfo_t	*ti = mod->surfaces[ovl.hide[pc->firsthide + i]].texinfo;
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		for (i = 0; i < mod->numtexinfo && !r->base; i++)
 		{
 			mtexinfo_t	*ti = &mod->texinfo[i];
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		if (r->base)
@@ -3338,7 +3339,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		s->extents[1] = (short)((tmax - 1) * 16);
 		nsamp += smax * tmax * 3 * pc->nstyles;
 	}
-	ovl.samples = (byte *)R_Malloc ((size_t)nsamp + 1, "OVL_BuildSurfaces");
+	ovl.samplesize = nsamp;
+	ovl.samples = (byte *)R_Malloc ((size_t)nsamp * 2 + 1, "OVL_BuildSurfaces");
 	nsamp = 0;
 
 	for (i = 0; i < npolys; i++)
@@ -3553,7 +3555,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			const msurface_t	*h = &mod->surfaces[pp->host];
 			const mtexinfo_t	*ht = h->texinfo;
 			int					same = ht->image == r->image && h->light_s == s->light_s && h->light_t == s->light_t
-				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66));
+				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH));
 
 			for (v = 0; v < pp->nv && same; v++)
 				for (k = 0; k < 2 && same; k++)
@@ -3654,6 +3656,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			}
 		}
 	}
+	memcpy (ovl.samples + ovl.samplesize, ovl.samples, (size_t)ovl.samplesize);
 	free (polys);
 	free (dv);
 	free (dfr);
@@ -5808,10 +5811,12 @@ void OVL_LightPaint (lightpaint_t *lp, msurface_t *f)
 
 		if ((s->flags & SURF_OVL_GPU) || !s->samples)
 			continue;
-		LP_PaintSurface (lp, s, DotProduct (lp->origin, s->plane->normal) - s->plane->dist);
+		if (LP_PaintSurface (lp, s, DotProduct (lp->origin, s->plane->normal) - s->plane->dist, ovl.samplesize))
+		{
+			s->flags |= 0x100;
+			WL_SurfaceChanged (s);
+		}
 		ovl.npaints++;
-		s->flags |= 0x100;
-		WL_SurfaceChanged (s);
 	}
 }
 

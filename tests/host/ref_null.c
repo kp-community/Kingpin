@@ -13,13 +13,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the null renderer: no window and no drawing; each frame's calls are written in the recording's text form and
-// hashed by section into the digest
+// hashed by section into the digest. Linked into kphost, and built as a renderer library the engine loads
+// (tests/README.md, "The real engine")
 #include "../replay/refrec.h"
 #include "../../qcommon/sha256.h"
 #include "host.h"
 
 #define MAX_HANDLES		4096
 #define DIGEST_HEX		8
+#define NULL_WIDTH		640
+#define NULL_HEIGHT		480
 
 struct model_s
 {
@@ -38,20 +41,18 @@ static const char *const	section_names[NUM_SECTIONS] =
 	"refdef", "ents", "dlights", "particles", "2d", "anims", "calls"
 };
 
+static refimport_t		ri;
 static struct model_s	models[MAX_HANDLES];
 static struct image_s	images[MAX_HANDLES];
 static int				num_models, num_images;
 static rr_buf_t			sections[NUM_SECTIONS];
+static rr_buf_t			ent_text;					// a frame's entities' fields, one after another
+static size_t			ent_start[MAX_ENTITIES + 1];	// where each starts in ent_text
+static const entity_t	*sorted_ents;				// the entities CompareEntities orders
 static FILE				*digest, *trace;
 static int				frames, world_frames;
-
-void Null_SetOutput (FILE *digest_file, FILE *trace_file)
-{
-	digest = digest_file;
-	trace = trace_file;
-	if (digest)
-		fprintf (digest, "refdigest 1\n");
-}
+static char				frame_digest[NUM_SECTIONS * (16 + DIGEST_HEX)];	// " <section>=<hex>" for each section
+static qboolean			frame_digested;
 
 static int HandleOf (rr_type_t type, const void *pointer)
 {
@@ -87,7 +88,7 @@ static void StructLine (section_t s, const char *tag, int index, const rr_field_
 // the file exists (the renderer registers only what it can load)
 static qboolean Exists (char *name)
 {
-	return FS_LoadFile (name, NULL) != -1;
+	return ri.FS_LoadFile (name, NULL) != -1;
 }
 
 static struct model_s *Model (char *name)
@@ -132,13 +133,13 @@ static qboolean PicFile (const char *name, char *path, int size, int *w, int *h)
 	n = (int)strlen (path);
 	pcx = n > 4 && !strcmp (path + n - 4, ".pcx");
 	tga = n > 4 && !strcmp (path + n - 4, ".tga");
-	len = FS_LoadFile (path, (void **)&data);
+	len = ri.FS_LoadFile (path, (void **)&data);
 	if (!data && pcx)
 	{
 		strcpy (path + n - 4, ".tga");
 		pcx = false;
 		tga = true;
-		len = FS_LoadFile (path, (void **)&data);
+		len = ri.FS_LoadFile (path, (void **)&data);
 	}
 	*w = *h = -1;
 	if (!data)
@@ -154,14 +155,45 @@ static qboolean PicFile (const char *name, char *path, int size, int *w, int *h)
 		*w = data[12] | data[13] << 8;
 		*h = data[14] | data[15] << 8;
 	}
-	FS_FreeFile (data);
+	ri.FS_FreeFile (data);
 	return true;
 }
 
 // ---- the exports ----
 
+// the file a cvar names in the folder the engine writes its own files to (FS_Gamedir), opened for writing; NULL when
+// the cvar is empty
+static FILE *OpenOutput (char *cvar)
+{
+	char	*name = ri.Cvar_Get (cvar, "", 0)->string;
+	char	path[MAX_OSPATH + MAX_QPATH];
+	FILE	*f;
+
+	if (!name[0])
+		return NULL;
+	if (snprintf (path, sizeof(path), "%s/%s", ri.FS_Gamedir (), name) >= (int)sizeof(path))
+		ri.Sys_Error (ERR_FATAL, "%s: %s is too long", cvar, name);
+	f = fopen (path, "w");
+	if (!f)
+		ri.Sys_Error (ERR_FATAL, "%s: cannot write %s", cvar, path);
+	return f;
+}
+
+// null_digest and null_trace name the files of the digest and the trace (none when empty); they are opened at the
+// first Init and stay open over a renderer restart
 static qboolean Null_Init (void *hinstance, void *wndproc)
 {
+	static qboolean	opened;
+
+	if (!opened)
+	{
+		opened = true;
+		digest = OpenOutput ("null_digest");
+		trace = OpenOutput ("null_trace");
+		if (digest)
+			fprintf (digest, "refdigest 1\n");
+	}
+	ri.Vid_NewWindow (NULL_WIDTH, NULL_HEIGHT);
 	return true;
 }
 
@@ -174,6 +206,12 @@ static void Null_Shutdown (void)
 		free (sections[i].p);
 		memset (&sections[i], 0, sizeof(sections[i]));
 	}
+	free (ent_text.p);
+	memset (&ent_text, 0, sizeof(ent_text));
+	if (digest)
+		fflush (digest);
+	if (trace)
+		fflush (trace);
 }
 
 static void Null_BeginRegistration (char *map)
@@ -240,6 +278,46 @@ static void Null_EndRegistration (void)
 	RR_Printf (&sections[SEC_CALLS], "EndRegistration\n");
 }
 
+static int CompareEntities (const void *pa, const void *pb)
+{
+	int				a = *(const int *)pa, b = *(const int *)pb;
+	const entity_t	*ea = &sorted_ents[a], *eb = &sorted_ents[b];
+	size_t			la = ent_start[a + 1] - ent_start[a], lb = ent_start[b + 1] - ent_start[b];
+	int				d;
+
+	d = HandleOf (RR_MODEL, ea->model) - HandleOf (RR_MODEL, eb->model);
+	if (!d)
+		d = HandleOf (RR_IMAGE, ea->skin) - HandleOf (RR_IMAGE, eb->skin);
+	if (!d)
+		d = memcmp (ent_text.p + ent_start[a], ent_text.p + ent_start[b], la < lb ? la : lb);
+	return d ? d : (la > lb) - (la < lb);
+}
+
+// The entities by model, skin and then their text. The engine sorts them by model and skin (entitycmpfnc,
+// client/cl_scrn.c), and the C library's qsort leaves the entities it finds equal in an order of its own.
+// entity_t.drawn is the renderer's own scratch.
+static void Entities (const refdef_t *fd)
+{
+	int		order[MAX_ENTITIES];
+	int		i, n = fd->num_entities;
+
+	if (n > MAX_ENTITIES)
+		ri.Sys_Error (ERR_FATAL, "RenderFrame: %d entities", n);
+	ent_text.len = 0;
+	for (i = 0; i < n; i++)
+	{
+		ent_start[i] = ent_text.len;
+		RR_PutStruct (&ent_text, rr_entity_fields, &fd->entities[i], HandleOf, "drawn");
+		order[i] = i;
+	}
+	ent_start[n] = ent_text.len;
+	sorted_ents = fd->entities;
+	qsort (order, n, sizeof(order[0]), CompareEntities);
+	for (i = 0; i < n; i++)
+		RR_Printf (&sections[SEC_ENTS], "ent %d%.*s\n", i, (int)(ent_start[order[i] + 1] - ent_start[order[i]]),
+			ent_text.p + ent_start[order[i]]);
+}
+
 static void Null_RenderFrame (refdef_t *fd)
 {
 	rr_buf_t	*b;
@@ -259,9 +337,7 @@ static void Null_RenderFrame (refdef_t *fd)
 	for (i = 0; fd->lightstyles && i < MAX_LIGHTSTYLES; i++)
 		StructLine (SEC_REFDEF, "ls", i, rr_lightstyle_fields, &fd->lightstyles[i], NULL);
 
-	// entity_t.drawn is the renderer's own scratch
-	for (i = 0; i < fd->num_entities; i++)
-		StructLine (SEC_ENTS, "ent", i, rr_entity_fields, &fd->entities[i], "drawn");
+	Entities (fd);
 	for (i = 0; i < fd->num_dlights; i++)
 		StructLine (SEC_DLIGHTS, "dl", i, rr_dlight_fields, &fd->dlights[i], NULL);
 	for (i = 0; i < fd->num_flare_dlights; i++)
@@ -374,10 +450,11 @@ static void Null_BeginFrame (float camera_separation)
 {
 }
 
-// the frame's digest line: the first DIGEST_HEX hex digits of each section's SHA-256 ("-" for an empty section)
+// The frame's digest: for each section, the first DIGEST_HEX hex digits of its SHA-256 ("-" for an empty section).
 static void Null_EndFrame (void)
 {
 	char	hex[SHA256_HEX];
+	size_t	n = 0;
 	int		i;
 
 	frames++;
@@ -387,24 +464,29 @@ static void Null_EndFrame (void)
 		for (i = 0; i < NUM_SECTIONS; i++)
 			fwrite (sections[i].p, 1, sections[i].len, trace);
 	}
-	if (digest)
-	{
-		fprintf (digest, "frame %d world=%d", frames, world_frames);
-		for (i = 0; i < NUM_SECTIONS; i++)
-		{
-			if (sections[i].len)
-			{
-				SHA256_Of (sections[i].p, sections[i].len, hex);
-				hex[DIGEST_HEX] = 0;
-			}
-			else
-				strcpy (hex, "-");
-			fprintf (digest, " %s=%s", section_names[i], hex);
-		}
-		fprintf (digest, "\n");
-	}
 	for (i = 0; i < NUM_SECTIONS; i++)
+	{
+		if (sections[i].len)
+		{
+			SHA256_Of (sections[i].p, sections[i].len, hex);
+			hex[DIGEST_HEX] = 0;
+		}
+		else
+			strcpy (hex, "-");
+		n += snprintf (frame_digest + n, sizeof (frame_digest) - n, " %s=%s", section_names[i], hex);
 		sections[i].len = 0;
+	}
+	if (digest)
+		fprintf (digest, "frame %d world=%d%s\n", frames, world_frames, frame_digest);
+	frame_digested = true;
+}
+
+const char *Null_FrameDigest (void)
+{
+	qboolean	drawn = frame_digested;
+
+	frame_digested = false;
+	return drawn ? frame_digest : NULL;
 }
 
 static void Null_AppActivate (qboolean activate)
@@ -463,7 +545,7 @@ static void Null_DrawPicColor (int x, int y, char *name, const float *rgba)
 	EndName (SEC_2D, name);
 }
 
-void Null_GetRefAPI (refexport_t *re)
+static void Null_FillExports (refexport_t *re)
 {
 	re->abi = REFEX_ABI;
 	re->Init = Null_Init;
@@ -504,4 +586,25 @@ void Null_GetRefAPI (refexport_t *re)
 	re->DrawCharColor = Null_DrawCharColor;
 	re->LogFields = Null_LogFields;
 	re->DrawPicColor = Null_DrawPicColor;
+}
+
+// the extended interface's entry point (ref_ex.h), as the engine loads a renderer; kphost calls it too
+int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
+{
+	refexport_t	table;
+	size_t		size;
+
+	if (!imports || !exports || imports->abi != REFEX_ABI || (size_t)imports->size < REFIMPORT_SIZE_RETAIL
+		|| (size_t)exports->size < REFEXPORT_SIZE_RETAIL)
+		return 0;
+	size = (size_t)imports->size < sizeof(ri) ? (size_t)imports->size : sizeof(ri);
+	memcpy (&ri, imports, size);
+	RefEx_Clip (&ri, size);
+
+	memset (&table, 0, sizeof(table));
+	Null_FillExports (&table);
+	size = (size_t)exports->size < sizeof(table) ? (size_t)exports->size : sizeof(table);
+	table.size = (int)size;
+	memcpy (exports, &table, size);
+	return REFEX_ABI;
 }

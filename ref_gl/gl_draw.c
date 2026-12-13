@@ -53,6 +53,13 @@ static void Draw_LoadFont (image_t *font, qboolean sharp)
 	}
 }
 
+// 2D drawing is blended, never alpha-tested: edges of scaled pictures and text stay smooth
+static void Draw_BeginBlend (void)
+{
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 // draws glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top)
 static void Draw_FontCell (image_t *font, int left, int top, int glyph)
 {
@@ -103,15 +110,6 @@ static void Draw_SolidQuad (int left, int top, int width, int height)
 	qglEnd ();
 }
 
-// draws a picture without a fade
-static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
-{
-	if (scrap_dirty)
-		Scrap_Upload ();
-
-	Draw_PicQuad (image, left, top, width, height);
-}
-
 // draws a picture blended at the given opacity
 static void Draw_FadedPic (image_t *image, int left, int top, int width, int height, float opacity)
 {
@@ -121,6 +119,24 @@ static void Draw_FadedPic (image_t *image, int left, int top, int width, int hei
 	Draw_BeginFade (opacity);
 	Draw_PicQuad (image, left, top, width, height);
 	Draw_EndFade ();
+}
+
+// draws a picture without a fade: blended, or with r_picblend 0 its see-through edges cut by the alpha test, as the
+// original game did
+static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
+{
+	if (r_picblend->value)
+	{
+		Draw_FadedPic (image, left, top, width, height, 1.0f);
+		return;
+	}
+
+	if (scrap_dirty)
+		Scrap_Upload ();
+
+	qglEnable (GL_ALPHA_TEST);
+	Draw_PicQuad (image, left, top, width, height);
+	qglDisable (GL_ALPHA_TEST);
 }
 
 
@@ -175,7 +191,9 @@ void Draw_Char (int x, int y, int ch)
 	if (y <= -8)
 		return;			// totally off screen
 
+	Draw_BeginBlend ();
 	Draw_FontCell (draw_chars, x, y, ch);
+	qglDisable (GL_BLEND);
 }
 
 /*
@@ -241,17 +259,14 @@ void Draw_GetPicSize (int *w, int *h, char *pic)
 // switches to blended, colour-modulated drawing at the given opacity
 void Draw_BeginFade (float opacity)
 {
-	qglDisable (GL_ALPHA_TEST);
-	qglEnable (GL_BLEND);
+	Draw_BeginBlend ();
 	GL_TexEnv (GL_MODULATE);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	qglColor4f (1, 1, 1, opacity);
 }
 
-// back to alpha-tested, unblended drawing with a full-intensity colour
+// back to unblended drawing with a full-intensity colour
 void Draw_EndFade (void)
 {
-	qglEnable (GL_ALPHA_TEST);
 	qglDisable (GL_BLEND);
 	qglColor4f (1, 1, 1, 1);
 }
@@ -299,7 +314,9 @@ void Draw_NoteChar (int x, int y, int ch)
 	if (y <= -8)
 		return;
 
+	Draw_BeginBlend ();
 	Draw_FontCell (font_note, x, y, ch);
+	qglDisable (GL_BLEND);
 }
 
 void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, float opacity)
@@ -323,14 +340,8 @@ void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, floa
 
 	quadSize = scale * 22;
 
-	GL_TexEnv (GL_MODULATE);
-	if (opacity != 1.0f)
-	{
-		Draw_BeginFade (opacity);
-		qglColor4f (color[0], color[1], color[2], opacity);
-	}
-	else
-		qglColor3f (color[0], color[1], color[2]);
+	Draw_BeginFade (opacity);
+	qglColor4f (color[0], color[1], color[2], opacity);
 
 	GL_Bind (font_score->texnum);
 
@@ -346,7 +357,7 @@ void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, floa
 	qglEnd ();
 
 	GL_TexEnv (GL_REPLACE);
-	qglColor3f (1, 1, 1);
+	Draw_EndFade ();
 }
 
 void Draw_PicFaded (int x, int y, char *name, float opacity)
@@ -420,10 +431,7 @@ void Draw_Pic (int x, int y, char *name)
 		return;
 	}
 
-	if (r_picblend->value)
-		Draw_FadedPic (image, x, y, image->width, image->height, 1.0f);
-	else
-		Draw_PlainPic (image, x, y, image->width, image->height);
+	Draw_PlainPic (image, x, y, image->width, image->height);
 }
 
 /*
@@ -488,17 +496,13 @@ void Draw_Fill (int x, int y, int width, int height, int paletteIndex)
 void Draw_FillColor (int x, int y, int width, int height, float red, float green, float blue, float opacity)
 {
 	qglDisable (GL_TEXTURE_2D);
-	qglDisable (GL_ALPHA_TEST);
-	qglEnable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	Draw_BeginBlend ();
 	GL_TexEnv (GL_MODULATE);
 	qglColor4f (red, green, blue, opacity);
 
 	Draw_SolidQuad (x, y, width, height);
 
-	qglEnable (GL_ALPHA_TEST);
-	qglDisable (GL_BLEND);
-	qglColor4f (1, 1, 1, 1);
+	Draw_EndFade ();
 	qglEnable (GL_TEXTURE_2D);
 }
 

@@ -29,22 +29,25 @@ See the GNU General Public License for more details.
 double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
 uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
-int		Sys_DefaultLanguageId (void);	// the system's default language (a Windows LANGID: sub-language in bits 10-15)
-void	Sys_LaunchHeat (void);			// starts the heat.net launcher of the original install
 void	Sys_OpenURL (const char *url);	// opens a web page in the system's browser
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
+
+// win32/vid_dll.c
+
+int		Sys_NumLockOn (void);			// 1: NumLock is on, so the keypad types digits (not cursor movement)
 
 // win32/q_shwin.c
 
 int		Sys_TruncateFile (FILE *f, long length);	// cuts f's file to length bytes; 0 on success (flush f first)
 
-// win32/sys_tcp.c: the master server query's thread and TCP connection (cl_master.c). These may be called from any
-// thread; they touch no engine state.
+// win32/sys_tcp.c: the threads of the master server query (cl_master.c) and of the sound loader (snd_async.c), and the
+// master's TCP connection. These may be called from any thread; they touch no engine state.
 
 typedef void	(*sys_threadfunc_t) (void *arg);
 void	*Sys_ThreadStart (sys_threadfunc_t func, void *arg);	// runs func (arg) in a new thread; NULL if none started
 void	Sys_ThreadRelease (void *thread);	// lets go of a thread from Sys_ThreadStart (it may still be running)
 unsigned	Sys_TickMs (void);			// a millisecond clock (wraps; use differences only)
+void	Sys_SleepMs (int ms);			// the calling thread sleeps for about ms milliseconds
 
 typedef intptr_t	sys_socket_t;
 #define SYS_NO_SOCKET		((sys_socket_t)-1)

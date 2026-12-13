@@ -63,7 +63,6 @@ extern int			ml_directional;
 extern int			spr_ticks;
 extern int			ml_shadows_ok;
 extern int			rm_bml_max, rm_bml_static;		// gl_mesh.c: lighting lights
-extern int			r_lp_dlights;					// gl_light.c: dlight response
 extern int			rm_bml_nodl;					// gl_mesh.c: the same for the 12-light directional lighting
 extern float		r_lp_dlscale;
 static int			rm_dl_vertex;					// dlight response = vertex / world for this draw: the dynamic lights go to the shader
@@ -1530,59 +1529,133 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 //=============================================================================
 // shadows (was GL_DrawAliasShadow / GL_DrawAliasShadowMDX): the projection is a shader variant of the pose
 
-static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask)
+// The darkness of the model's shadow: at most 0.5, less 0.004 for each unit the model is above the floor under it, times the entity's alpha
+// when it is translucent. 0: no shadow (the floor is not below the eye, or the model is too high for any).
+static float RM_ShadowAlpha (const entity_t *ent)
+{
+	float	alpha;
+
+	if (lightspot[2] >= r_origin[2])
+		return 0;
+	alpha = 0.7f - (ent->origin[2] - lightspot[2]) * 0.004f;
+	if (alpha > 0.5f)
+		alpha = 0.5f;
+	if (ent->flags & RF_TRANSLUCENT)
+		alpha *= ent->alpha;
+	return alpha;
+}
+
+// The strongest light for the shadow of the model: of its static lights and the dynamic lights, the one with the largest brightest colour
+// component times its radius, over its distance (more than 2 for any to count). A light more than 24 units below the model does not count,
+// nor, when the model has several static lights, one more than 150 above it. dir is the horizontal part of the unit vector from the model to
+// that light (the vertical part of a light below the model is 0.1), turned by the model's yaw into the frame of the shadow's transform;
+// zero without a light. The shadow is cast away from it.
+static void RM_ShadowDirection (const entity_t *ent, float *dir)
+{
+	const model_lighting_t	*lighting = &ent->model_lighting;
+	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI, c, s;
+	int						i, count = lighting->num_dir_lights < MAX_MODEL_DIR_LIGHTS ? lighting->num_dir_lights : MAX_MODEL_DIR_LIGHTS;
+
+	for (i = 0; i < count + r_newrefdef.num_dlights; i++)
+	{
+		const int			is_static = i < count;
+		const dlight_t		*dl = is_static ? NULL : &r_newrefdef.dlights[i - count];
+		const float			*org = is_static ? lighting->light_orgs[i] : dl->origin;
+		const float			*color = is_static ? lighting->light_colors[i] : dl->color;
+		float				radius = is_static ? lighting->light_intensities[i] : dl->intensity;
+		float				to_light[3], dist, peak, strength;
+
+		VectorSubtract (org, ent->origin, to_light);
+		if (to_light[2] < 0.1f)
+		{
+			if (to_light[2] < -24)
+				continue;
+			to_light[2] = 0.1f;
+		}
+		else if (is_static && to_light[2] > 150 && count > 1)
+			continue;
+		dist = VectorNormalize (to_light);
+		peak = color[0] > color[1] ? color[0] : color[1];
+		if (color[2] > peak)
+			peak = color[2];
+		strength = peak * radius / dist;
+		if (strength > best)
+		{
+			best = strength;
+			x = to_light[0];
+			y = to_light[1];
+		}
+	}
+	c = (float)cos (yaw_rad);
+	s = (float)sin (yaw_rad);
+	dir[0] = x * c + y * s;
+	dir[1] = y * c - x * s;
+	dir[2] = 0;
+}
+
+// blend: the community patch's shadow, else the one of Kingpin 1.21
+static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha, int blend)
 {
 	entity_t	*ent = currententity;
 	rmg_draw_t	shadow;
 	const int	mdx_style = rm->props.shadow == RMP_SHADOW_MDX;
 	float		height_above = ent->origin[2] - lightspot[2];
 
-	if (mdx_style)
-	{
-		memset (ml_shadowed, 0, sizeof(ml_shadowed));
-		if (ml_directional)
-		{
-			// cast away from the nearest light
-			float	nearest_dist = 9999;
-			int		light, nearest = -1;
-
-			for (light = 0; light < ml_count && light < 12; light++)
-			{
-				float	to_light[3], dist;
-
-				if (ml_shadowed[light])
-					continue;
-				VectorSubtract (ml_origins[light], ent->origin, to_light);
-				dist = VectorLength (to_light);
-				if (dist < nearest_dist)
-				{
-					nearest_dist = dist;
-					nearest = light;
-				}
-			}
-			if (nearest < 0)
-				return;
-			VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
-			VectorNormalize (shadevector);
-			if (shadevector[2] > -0.5f)
-			{
-				shadevector[2] = -0.5f;
-				VectorNormalize (shadevector);
-			}
-			ml_shadowed[nearest] = 1;
-			qglColor4f (0, 0, 0, nearest_dist > 0.2f ? nearest_dist : 0.2f);
-		}
-	}
-
 	shadow = rm_gd;
-	shadow.shadow = mdx_style ? (ml_directional ? 3 : 2) : 1;
+	if (blend)
+	{
+		shadow.shadow = mdx_style ? 2 : 1;
+		RM_ShadowDirection (ent, shadow.shadevec);
+	}
+	else
+	{
+		if (mdx_style)
+		{
+			memset (ml_shadowed, 0, sizeof(ml_shadowed));
+			if (ml_directional)
+			{
+				// cast away from the nearest light
+				float	nearest_dist = 9999;
+				int		light, nearest = -1;
+
+				for (light = 0; light < ml_count && light < 12; light++)
+				{
+					float	to_light[3], dist;
+
+					if (ml_shadowed[light])
+						continue;
+					VectorSubtract (ml_origins[light], ent->origin, to_light);
+					dist = VectorLength (to_light);
+					if (dist < nearest_dist)
+					{
+						nearest_dist = dist;
+						nearest = light;
+					}
+				}
+				if (nearest < 0)
+					return;
+				VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
+				VectorNormalize (shadevector);
+				if (shadevector[2] > -0.5f)
+				{
+					shadevector[2] = -0.5f;
+					VectorNormalize (shadevector);
+				}
+				ml_shadowed[nearest] = 1;
+			}
+		}
+		shadow.shadow = mdx_style ? (ml_directional ? 3 : 2) : 1;
+		VectorCopy (shadevector, shadow.shadevec);
+		if (shadow.shadow == 2)
+			VectorNegate (shadow.shadevec, shadow.shadevec);		// the MDX shadow is projected along -shadevec, as the MD2 one
+	}
 	shadow.light = RMG_LIGHT_BASE;
 	shadow.refl = 0;
 	shadow.refl_vlos = 0;
 	shadow.spec = 0;
+	shadow.alpha = shadow_alpha;
 	shadow.lheight = height_above;
 	shadow.height = 1 - height_above;
-	VectorCopy (shadevector, shadow.shadevec);
 	memcpy (shadow.rot, em_rot, sizeof(shadow.rot));
 	VectorCopy (em_trans, shadow.trans);
 	RM_SubmitRuns (rm, ent, &shadow, 0, rm->has_objects, hidden_mask, 0, 0);
@@ -1733,6 +1806,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
 	float				glow_pulse = 0, glow_floor = 0.2f;
+	float				shadow_alpha = 1;
+	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
 
 	if (ent->renderfx2 & RF2_PASSALPHA)
@@ -2027,7 +2102,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	// the planar shadow
 	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
-		&& gl_shadows->value >= 1 && !(ent->flags & (RF_TRANSLUCENT | RF_WEAPONMODEL)))))
+		&& gl_shadows->value >= 1 && !(ent->flags & (RF_WEAPONMODEL | (shadow_blend ? 0 : RF_TRANSLUCENT)))
+		&& (!shadow_blend || (shadow_alpha = RM_ShadowAlpha (ent)) > 0))))
 	{
 		int		draw_shadow = 1;
 
@@ -2045,21 +2121,48 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		}
 		if (draw_shadow)
 		{
-			if (!ml_directional)
+			GLboolean	depth_write = GL_TRUE;
+
+			if (shadow_blend)
+			{
+				// the shadow is projected in the frame of the model's position and yaw alone
+				qglPushMatrix ();
+				qglTranslatef (ent->origin[0], ent->origin[1], ent->origin[2]);
+				qglRotatef (ent->angles[1], 0, 0, 1);
+			}
+			else if (!ml_directional)
 			{
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
 			}
-			qglDisable (GL_BLEND);
 			qglDisable (GL_TEXTURE_2D);
 			qglDisable (GL_ALPHA_TEST);
-			qglColor4f (0, 0, 0, 1);
+			if (shadow_blend)
+			{
+				// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by
+				// the first shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
+				// stencil buffer the test always passes.
+				qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+				qglEnable (GL_BLEND);
+				qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+				qglDepthMask (GL_FALSE);
+				qglEnable (GL_STENCIL_TEST);
+				qglStencilFunc (GL_EQUAL, 0, ~0u);
+				qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
+			}
+			else
+				qglDisable (GL_BLEND);
 			if (!rm_warm)
 				PROF_FEATURE (PROFF_SHADOW);
-			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0);
+			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend);
+			if (shadow_blend)
+			{
+				qglDisable (GL_STENCIL_TEST);
+				qglDepthMask (depth_write);
+			}
 			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
-			if (!ml_directional)
+			if (shadow_blend || !ml_directional)
 				qglPopMatrix ();
 		}
 	}

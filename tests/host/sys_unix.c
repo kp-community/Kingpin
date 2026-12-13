@@ -23,8 +23,9 @@ See the GNU General Public License for more details.
 
 #include "host.h"
 
-int		host_time;
-jmp_buf	host_quit;
+const char	host_os[] = "linux";
+int			host_time;
+jmp_buf		host_quit;
 
 int Sys_Milliseconds (void)
 {
@@ -83,6 +84,7 @@ int Sys_ConsoleInputFd (void)
 void Sys_ConsoleOutput (char *string)
 {
 	fputs (string, stdout);
+	Clrec_Print (string);
 }
 
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
@@ -130,7 +132,8 @@ void Sys_OpenURL (const char *url)
 {
 }
 
-// the master server query: no thread starts and no connection is made
+// the master server query and the sound loader: no thread starts (the sound loader loads in the frame) and no connection
+// is made
 void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)
 {
 	return NULL;
@@ -138,6 +141,15 @@ void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)
 
 void Sys_ThreadRelease (void *thread)
 {
+}
+
+void Sys_SleepMs (int ms)
+{
+	struct timespec	ts;
+
+	ts.tv_sec = ms / 1000;
+	ts.tv_nsec = (long)(ms % 1000) * 1000000;
+	nanosleep (&ts, NULL);
 }
 
 int Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *s)

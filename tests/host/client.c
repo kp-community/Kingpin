@@ -15,10 +15,8 @@ See the GNU General Public License for more details.
 // the headless test host's client side: no window and no input devices, the null renderer in place of ref_gl, and
 // what the host reads of the client's state
 #include "../../client/client.h"
+#include "../replay/rrtext.h"
 #include "host.h"
-
-#define HOST_WIDTH	640
-#define HOST_HEIGHT	480
 
 refexport_t	re;
 viddef_t	viddef;
@@ -26,19 +24,38 @@ cvar_t		*vid_gamma, *vid_ref, *vid_fullscreen;
 cvar_t		*win_allowalttab;
 unsigned	sys_frame_time;
 
+static void VID_NewWindow (int width, int height)
+{
+	viddef.width = width;
+	viddef.height = height;
+}
+
+// the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (win32/vid_dll.c), with
+// the imports it uses
 void VID_Init (void)
 {
+	refimport_t	ri;
+
 	vid_ref = Cvar_Get ("vid_ref", "gl", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);
 	vid_gamma = Cvar_Get ("vid_gamma", "0.5", CVAR_ARCHIVE);
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", CVAR_ARCHIVE);
 
-	viddef.width = HOST_WIDTH;
-	viddef.height = HOST_HEIGHT;
+	memset (&ri, 0, sizeof(ri));
+	ri.size = sizeof(ri);
+	ri.abi = REFEX_ABI;
+	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX;
+	ri.refdef_size = sizeof(refdef_t);
+	ri.Sys_Error = Com_Error;
+	ri.FS_LoadFile = FS_LoadFile;
+	ri.FS_FreeFile = FS_FreeFile;
+	ri.FS_Gamedir = FS_Gamedir;
+	ri.Cvar_Get = Cvar_Get;
+	ri.Vid_NewWindow = VID_NewWindow;
 	memset (&re, 0, sizeof(re));
 	re.size = sizeof(re);
-	Null_GetRefAPI (&re);
-	re.Init (NULL, NULL);
+	if (GetRefAPIEx (&ri, &re) != REFEX_ABI || !re.Init (NULL, NULL))
+		Com_Error (ERR_FATAL, "the null renderer did not start");
 }
 
 void VID_Shutdown (void)
@@ -81,6 +98,11 @@ char *Sys_GetClipboardData (void)
 	return NULL;
 }
 
+int Sys_NumLockOn (void)
+{
+	return 1;
+}
+
 void IN_GrabMouse (qboolean grab)
 {
 }
@@ -101,23 +123,18 @@ int Host_ClientActive (void)
 
 void Host_WriteConfigstrings (FILE *f)
 {
-	const unsigned char	*s;
-	int					i;
+	rr_buf_t	b = { 0 };
+	int			i;
 
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
 	{
 		if (!cl.configstrings[i][0])
 			continue;
-		fprintf (f, "cs %d \"", i);
-		for (s = (const unsigned char *)cl.configstrings[i]; *s; s++)
-		{
-			if (*s == '"' || *s == '\\')
-				fprintf (f, "\\%c", *s);
-			else if (*s < 0x20 || *s > 0x7e)
-				fprintf (f, "\\x%02x", *s);
-			else
-				fputc (*s, f);
-		}
-		fprintf (f, "\"\n");
+		RR_Printf (&b, "cs %d ", i);
+		RR_PutString (&b, cl.configstrings[i]);
+		RR_Printf (&b, "\n");
 	}
+	if (b.p)
+		fwrite (b.p, 1, b.len, f);
+	free (b.p);
 }

@@ -450,7 +450,13 @@ typedef struct particle2_s
 // ========
 
 void CL_ClearEffects (void);
+void CL_ClearParticles (void);
+void CL_ClearDlights (void);
 void CL_ClearTEnts (void);
+void CL_CasingsClear (void);	// cl_casings.c
+void CL_CasingsRemove (void);	// cl_casings.c
+void CL_FlamesClear (void);		// cl_ents.c
+void CL_ViewEaseClear (void);	// cl_ents.c
 void CL_BlasterTrail (vec3_t start, vec3_t end);
 void CL_QuadTrail (vec3_t start, vec3_t end);
 void CL_RailTrail (vec3_t start, vec3_t end);
@@ -554,6 +560,9 @@ void CL_Disconnect (void);
 void CL_Disconnect_f (void);
 void CL_GetChallengePacket (void);
 void CL_PingServers_f (void);
+void CL_RefreshServerPings (void);
+
+#define CL_SEARCH_INTERVAL	60000		// ms: the master server is asked, and the Join Server list cleared, at most this often
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 
@@ -580,6 +589,13 @@ void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
 void DrawStringScoreboard (int x, int y, char *s, const float *color);	// console.c
+void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color, qboolean capitals);
+extern const float	con_colors[12][3];		// console.c: the community patch's text colours
+#define CON_COLOR_TEXT		(con_colors[0])
+#define CON_COLOR_ALT		(con_colors[1])
+#define CON_COLOR_YELLOW	(con_colors[2])
+#define CON_COLOR_RED		(con_colors[4])
+#define CON_COLOR_GREY		(con_colors[10])
 
 void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
@@ -611,8 +627,6 @@ void CL_SendMove (usercmd_t *cmd);
 
 void CL_ClearState (void);
 
-void CL_ReadPackets (void);
-
 int  CL_ReadFromServer (void);
 void CL_WriteToServer (usercmd_t *cmd);
 void CL_BaseMove (usercmd_t *cmd);
@@ -630,6 +644,12 @@ char *Key_KeynumToString (int keynum);
 void CL_WriteDemoMessage (void);
 void CL_Stop_f (void);
 void CL_Record_f (void);
+
+//
+// cl_demoplay.c
+//
+void CL_DemoWheel (int dir, qboolean shift, qboolean ctrl);	// from Key_Event, while a demo plays
+void CL_DemoFrame (void);
 
 //
 // cl_parse.c

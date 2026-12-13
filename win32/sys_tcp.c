@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * sys_tcp.c: Windows side of the client's background thread and TCP connection (client/cl_sys.h), used by the master
- * server query (client/cl_master.c). Uses no engine state, so it links into a tool beside cl_master.c on its own.
+ * sys_tcp.c: Windows side of the client's background threads and TCP connection (client/cl_sys.h), used by the master
+ * server query (client/cl_master.c) and the sound loader (client/snd_async.c). Uses no engine state, so it links into a
+ * tool beside cl_master.c on its own.
  * Winsock is started by the network layer (net_wins.c) before the client can ask for a list.
  */
 #include <windows.h>
@@ -63,6 +64,11 @@ void Sys_ThreadRelease (void *thread)
 unsigned Sys_TickMs (void)
 {
 	return GetTickCount ();
+}
+
+void Sys_SleepMs (int ms)
+{
+	Sleep (ms);
 }
 
 int Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *out)

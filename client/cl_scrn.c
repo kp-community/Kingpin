@@ -69,6 +69,8 @@ cvar_t		*scr_debuggraph;
 cvar_t		*scr_graphheight;
 cvar_t		*scr_graphscale;
 cvar_t		*scr_graphshift;
+cvar_t		*scr_graphalpha;
+cvar_t		*net_noidle;
 cvar_t		*scr_drawall;
 
 typedef struct
@@ -97,14 +99,16 @@ BAR GRAPHS
 ==============
 CL_AddNetgraph
 
-A new packet was just parsed
+A new packet was just parsed.  The ping is plotted in 15 ms steps.  While a demo plays nothing is timed, so it plots zero;
+when the packet acknowledged a command with no movement (an idle command, as cl_async sends) it plots zero too, unless
+net_noidle is set or this machine runs the server, so an idle client does not look laggy.
 ==============
 */
 void CL_AddNetgraph (void)
 {
 	int		i;
 	int		in;
-	int		ping;
+	float	ping;
 
 	// if using the debuggraph for something else, don't
 	// add the net lines
@@ -119,10 +123,12 @@ void CL_AddNetgraph (void)
 
 	// see what the latency was on this packet
 	in = cls.netchan.incoming_acknowledged & (CMD_BACKUP-1);
-	ping = cls.realtime - cl.cmd_time[in];
-	ping /= 30;
-	if (ping > 30)
-		ping = 30;
+	ping = (cls.realtime - cl.cmd_time[in]) * (1.0f/15);
+	if (SV_DemoPlaying ())
+		ping = 0;
+	else if (!Com_ServerState () && !net_noidle->value
+		&& !cl.cmds[in].forwardmove && !cl.cmds[in].sidemove && !cl.cmds[in].upmove)
+		ping = 0;
 	SCR_DebugGraph (ping, 0xd0);
 }
 
@@ -133,8 +139,10 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
+#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
+
 static	int			current;
-static	graphsamp_t	values[1024];
+static	graphsamp_t	values[GRAPH_SAMPLES];
 
 /*
 ==============
@@ -143,8 +151,8 @@ SCR_DebugGraph
 */
 void SCR_DebugGraph (float value, int color)
 {
-	values[current&1023].value = value;
-	values[current&1023].color = color;
+	values[current&(GRAPH_SAMPLES-1)].value = value;
+	values[current&(GRAPH_SAMPLES-1)].color = color;
 	current++;
 }
 
@@ -155,31 +163,34 @@ SCR_DrawDebugGraph
 */
 void SCR_DrawDebugGraph (void)
 {
-	int		a, x, y, w, i, h;
+	int		a, x, y, w, i, h, height;
 	float	v;
 	int		color;
 
 	//
-	// draw the graph
+	// draw the graph, as wide as the screen, from its bottom edge
 	//
-	w = scr_vrect.width;
-
-	x = scr_vrect.x;
-	y = scr_vrect.y+scr_vrect.height;
-	re.DrawFill (x, y-scr_graphheight->value,
-		w, scr_graphheight->value, 8);
+	w = viddef.width;
+	if (w > GRAPH_SAMPLES)
+		w = GRAPH_SAMPLES;
+	x = viddef.width - w;
+	y = viddef.height;
+	height = (int)scr_graphheight->value;
+	if (scr_graphalpha->value > 0)
+		re.DrawFillRGBAlpha (0, y-height, viddef.width, height, 0, 0, 0, scr_graphalpha->value);
 
 	for (a=0 ; a<w ; a++)
 	{
-		i = (current-1-a+1024) & 1023;
+		i = (current-1-a) & (GRAPH_SAMPLES-1);
 		v = values[i].value;
 		color = values[i].color;
-		v = v*scr_graphscale->value + scr_graphshift->value;
-		
-		if (v < 0)
-			v += scr_graphheight->value * (1+(int)(-v/scr_graphheight->value));
-		h = (int)v % (int)scr_graphheight->value;
-		re.DrawFill (x+w-1-a, y - h, 1,	h, color);
+		h = (int)(v*scr_graphscale->value + scr_graphshift->value);
+		if (h < 0)
+			h = 0;
+		else if (h > height)
+			h = height;
+		if (h)
+			re.DrawFill (x+w-1-a, y - h, 1,	h, color);
 	}
 }
 
@@ -226,25 +237,25 @@ void SCR_CenterPrint (char *str)
 	Con_ClearNotify ();
 }
 
+void SCR_ClearCenterString (void)
+{
+	scr_centertime_off = 0;
+}
 
+
+// as the community patch: the scoreboard font in grey, 10 pixels a character on lines of 18, ending a third of the way down
 void SCR_DrawCenterString (void)
 {
 	char	*start;
 	int		l;
-	int		j;
 	int		x, y;
-	int		remaining;
-
-// the finale prints the characters one at a time
-	remaining = 9999;
 
 	scr_erase_center = 0;
 	start = scr_centerstring;
 
-	if (scr_center_lines <= 4)
-		y = viddef.height*0.35;
-	else
-		y = 48;
+	y = viddef.height/3 - scr_center_lines*18;
+	if (y < 0)
+		y = 0;
 
 	do	
 	{
@@ -252,17 +263,12 @@ void SCR_DrawCenterString (void)
 		for (l=0 ; l<40 ; l++)
 			if (start[l] == '\n' || !start[l])
 				break;
-		x = (viddef.width - l*8)/2;
+		x = (viddef.width - l*10)/2;
 		SCR_AddDirtyPoint (x, y);
-		for (j=0 ; j<l ; j++, x+=8)
-		{
-			re.DrawChar (x, y, start[j]);	
-			if (!remaining--)
-				return;
-		}
-		SCR_AddDirtyPoint (x, y+8);
+		Con_DrawText (x, y, start, l, 10, 1.0f, CON_COLOR_ALT, false);
+		SCR_AddDirtyPoint (x + l*10, y+18);
 			
-		y += 8;
+		y += 18;
 
 		while (*start && *start != '\n')
 			start++;
@@ -378,6 +384,8 @@ void SCR_Init (void)
 	scr_graphheight = Cvar_Get ("graphheight", "32", 0);
 	scr_graphscale = Cvar_Get ("graphscale", "1", 0);
 	scr_graphshift = Cvar_Get ("graphshift", "0", 0);
+	scr_graphalpha = Cvar_Get ("graphalpha", "0.5", 0);
+	net_noidle = Cvar_Get ("net_noidle", "0", 0);
 	scr_drawall = Cvar_Get ("scr_drawall", "0", 0);
 	scr_hud = Cvar_Get ("scr_hud", "2", 0);
 
@@ -926,6 +934,44 @@ void SCR_DrawFieldScaled (int x, int y, int color, int width, int value, float s
 
 /*
 ===============
+SCR_CrosshairPicName
+
+The crosshair picture: pics/ch<n>.pcx, or pics/ch<n>.tga with a Targa file
+===============
+*/
+static void SCR_CrosshairPicName (char *name, int size, int n, qboolean tga)
+{
+	Com_sprintf (name, size, "/pics/ch%i.%s", n, tga ? "tga" : "pcx");
+}
+
+/*
+===============
+SCR_CrosshairCount
+
+How many crosshairs there are (as in MonkeyHarris's community patch): the pictures pics/ch1, ch2, ... (.pcx or .tga),
+counted up to the first one missing, at most MAX_CROSSHAIRS. The crosshair cvar picks one of them (0 = none).
+===============
+*/
+int SCR_CrosshairCount (void)
+{
+	char	name[MAX_QPATH];
+	int		n;
+
+	for (n = 0 ; n < MAX_CROSSHAIRS ; n++)
+	{
+		SCR_CrosshairPicName (name, sizeof(name), n + 1, false);
+		if (FS_LoadFile (name + 1, NULL) <= 0)
+		{
+			SCR_CrosshairPicName (name, sizeof(name), n + 1, true);
+			if (FS_LoadFile (name + 1, NULL) <= 0)
+				break;
+		}
+	}
+	return n;
+}
+
+/*
+===============
 SCR_TouchPics
 
 Allows rendering code to cache all needed sbar graphics
@@ -941,13 +987,16 @@ void SCR_TouchPics (void)
 
 	if (crosshair->value)
 	{
-		if (crosshair->value > 3 || crosshair->value < 0)
-			crosshair->value = 3;
-
-		Com_sprintf (crosshair_pic, sizeof(crosshair_pic), "ch%i", (int)(crosshair->value));
+		// the .pcx picture, else the .tga one; the crosshair is off when there is neither
+		SCR_CrosshairPicName (crosshair_pic, sizeof(crosshair_pic), (int)crosshair->value, false);
 		re.DrawGetPicSize (&crosshair_width, &crosshair_height, crosshair_pic);
-		if (!crosshair_width)
-			crosshair_pic[0] = 0;
+		if (crosshair_width <= 0)
+		{
+			SCR_CrosshairPicName (crosshair_pic, sizeof(crosshair_pic), (int)crosshair->value, true);
+			re.DrawGetPicSize (&crosshair_width, &crosshair_height, crosshair_pic);
+			if (crosshair_width <= 0)
+				crosshair_pic[0] = 0;
+		}
 	}
 }
 
@@ -2448,13 +2497,34 @@ void SCR_DrawStats (void)
 ==============
 SCR_DrawFPS
 
-showfps 1 (the community patch's name; was cl_showfps): frames per second over the last second and the longest frame in it, at the bottom of the screen.
+showfps 1 (the community patch's name; was cl_showfps): "FPS: n | m", the frames over the last second and the longest frame in it in ms, centred near
+the bottom of the screen in characters a 96th of its height tall (at least 8 pixels), the words alternating in two colours.
+A demo that does not play at its normal speed shows the speed, the time into the demo and how much of the file has played instead (also with showfps 0),
+in the same characters.
 ==============
 */
 extern double Sys_MicroSeconds (void);
 extern double CL_LagMs (void);			/* cl_main.c: the frame trace's clock */
 extern void CL_LagPresent (double t0);	/* cl_main.c */
-extern void DrawString (int x, int y, char *s);
+
+static void SCR_DrawFPSText (const char *text)
+{
+	static const float	colors[2][3] = {{0.7f, 0.7f, 0.55f}, {0.9f, 0.9f, 0.7f}};
+	int		size = viddef.height / 96;
+	int		x, y, c = 0;
+	const char	*s;
+
+	if (size < 8)
+		size = 8;
+	x = (viddef.width - (int)strlen (text) * size) / 2;
+	y = (int)(viddef.height - size * 1.7f);
+	for (s = text ; *s ; s++, x += size)
+	{
+		if (*s == ' ')
+			c ^= 1;
+		re.DrawCharScoreboard (x, y, (unsigned char)*s, colors[c], size / 11.0f, 1.0f);
+	}
+}
 
 static void SCR_DrawFPS (void)
 {
@@ -2463,10 +2533,20 @@ static void SCR_DrawFPS (void)
 	static int		frames;
 	static float	maxms;
 	static char		text[64];
+	char			speed[64];
 	double			now;
+	int				seconds;
 
 	if (!cl_showfps)
 		cl_showfps = Cvar_Get ("showfps", "0", CVAR_ARCHIVE);	// community-patch name (was cl_showfps)
+	if (SV_DemoSpeed () != 1)
+	{
+		seconds = SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
+		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", SV_DemoSpeed (), seconds / 60, seconds % 60, SV_DemoPercent ());
+		SCR_DrawFPSText (speed);
+		t0 = 0;
+		return;
+	}
 	if (!cl_showfps->value)
 	{
 		t0 = 0;
@@ -2487,17 +2567,13 @@ static void SCR_DrawFPS (void)
 	last = now;
 	if (now - t0 >= 1000000.0)
 	{
-		Com_sprintf (text, sizeof(text), "%d fps  max %.1f ms", (int)(frames * 1000000.0 / (now - t0) + 0.5), maxms);
+		Com_sprintf (text, sizeof(text), "FPS: %d | %d", (int)(frames * 1000000.0 / (now - t0) + 0.5), (int)maxms);
 		t0 = now;
 		frames = 0;
 		maxms = 0;
 	}
 	if (text[0])
-	{
-		SCR_HudBegin ();
-		DrawString ((viddef.width - (int)strlen (text) * 8) / 2, viddef.height - 12, text);
-		SCR_HudEnd ();
-	}
+		SCR_DrawFPSText (text);
 }
 
 void SCR_DrawLayout (void)
@@ -2778,11 +2854,11 @@ void SCR_UpdateScreen (void)
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
 
-			if (!Com_ServerState() || deathmatch->value)
+			if (!Com_ServerState() || deathmatch->value || (cl.attractloop && SV_DemoSpeed () == 0))
 				SCR_DrawCrosshairName ();
 
 			if (scr_timegraph->value)
-				SCR_DebugGraph (cls.frametime*300, 0);
+				SCR_DebugGraph (cls.frametime*300, 0xe7);
 
 			if (scr_debuggraph->value || scr_timegraph->value || scr_netgraph->value)
 				SCR_DrawDebugGraph ();

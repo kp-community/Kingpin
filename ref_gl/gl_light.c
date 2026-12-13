@@ -116,12 +116,90 @@ DYNAMIC LIGHTS
 =============================================================================
 */
 
+// the brush entity whose surfaces are being lit: its surfaces are in its own space, so the lights are brought into it (NULL: the world)
+const entity_t	*r_dlight_ent;
+
+/*
+=============
+R_DlightOrigin
+
+The light's origin in the space of the surfaces being lit: unchanged for the world, else in the brush entity's own space
+=============
+*/
+void R_DlightOrigin (const dlight_t *dlight, vec3_t origin)
+{
+	if (r_dlight_ent)
+		R_BrushEntitySpace (r_dlight_ent, dlight->origin, origin);
+	else
+		VectorCopy (dlight->origin, origin);
+}
+
+/*
+=============
+R_TexAxisScale
+
+The reciprocal lengths of a surface's texture axes: a distance along an axis in texture units, times this, is
+the distance in world units (the axes are not unit length on a scaled texture)
+=============
+*/
+void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale)
+{
+	vec3_t	axisVec;
+	int		axis;
+	float	length;
+
+	for (axis = 0; axis < 2; axis++)
+	{
+		VectorCopy (texinfo->vecs[axis], axisVec);
+		length = VectorLength (axisVec);
+		scale[axis] = length > 0 ? 1 / length : 1;
+	}
+}
+
+/*
+=============
+R_LightReaches
+
+Whether a light at origin (in the space of the surface) can light the surface: it is on the side the surface
+faces (a translucent surface takes light from both sides), and the point of the surface nearest to it is
+within the light's radius of the lightmap's rectangle, measured on the texture axes in world units
+=============
+*/
+static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, const msurface_t *surf)
+{
+	const mtexinfo_t	*texinfo = surf->texinfo;
+	float				planeDist, reach, along, scale[2];
+	int					axis;
+	vec3_t				impact;
+
+	planeDist = DotProduct (origin, surf->plane->normal) - surf->plane->dist;
+	if (planeDist != 0 && !(texinfo->flags & (SURF_TRANS33|SURF_TRANS66)) && (planeDist < 0) != ((surf->flags & SURF_PLANEBACK) != 0))
+		return false;
+
+	reach = dlight->intensity - fabs (planeDist);
+	if (reach <= 0)
+		return false;
+
+	for (axis = 0; axis < 3; axis++)
+		impact[axis] = origin[axis] - planeDist * surf->plane->normal[axis];
+	R_TexAxisScale (texinfo, scale);
+	for (axis = 0; axis < 2; axis++)
+	{
+		along = DotProduct (impact, texinfo->vecs[axis]) + texinfo->vecs[axis][3] - surf->texturemins[axis];
+		if (along * scale[axis] <= -reach || (along - surf->extents[axis]) * scale[axis] >= reach)
+			return false;
+	}
+	return true;
+}
+
 /*
 =============
 R_MarkLights
+
+Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes
 =============
 */
-void R_MarkLights (dlight_t *dlight, int lightBit, mnode_t *node)
+void R_MarkLights (dlight_t *dlight, const vec3_t origin, int lightBit, mnode_t *node)
 {
 	cplane_t	*nodePlane;
 	float		planeDist;
@@ -132,23 +210,26 @@ void R_MarkLights (dlight_t *dlight, int lightBit, mnode_t *node)
 		return;
 
 	nodePlane = node->plane;
-	planeDist = DotProduct (dlight->origin, nodePlane->normal) - nodePlane->dist;
+	planeDist = DotProduct (origin, nodePlane->normal) - nodePlane->dist;
 
 	if (planeDist > dlight->intensity)
 	{
-		R_MarkLights (dlight, lightBit, node->children[0]);
+		R_MarkLights (dlight, origin, lightBit, node->children[0]);
 		return;
 	}
 	if (planeDist < -dlight->intensity)
 	{
-		R_MarkLights (dlight, lightBit, node->children[1]);
+		R_MarkLights (dlight, origin, lightBit, node->children[1]);
 		return;
 	}
 
-	// the light spans this node's plane: flag the surfaces on it
+	// the light spans this node's plane: flag the surfaces on it that it reaches
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
 	{
+		if (!R_LightReaches (dlight, origin, surf))
+			continue;
+
 		if (surf->dlightframe != r_dlightframecount)
 		{
 			surf->dlightbits = 0;
@@ -157,8 +238,8 @@ void R_MarkLights (dlight_t *dlight, int lightBit, mnode_t *node)
 		surf->dlightbits |= lightBit;
 	}
 
-	R_MarkLights (dlight, lightBit, node->children[0]);
-	R_MarkLights (dlight, lightBit, node->children[1]);
+	R_MarkLights (dlight, origin, lightBit, node->children[0]);
+	R_MarkLights (dlight, origin, lightBit, node->children[1]);
 }
 
 
@@ -265,7 +346,7 @@ void R_PushDlights (void)
 		if (*(int *)&dlight->kp_ext[0])
 			R_MarkLineLight (dlight, 1<<lightNum);
 		else
-			R_MarkLights (dlight, 1<<lightNum, r_worldmodel->nodes);
+			R_MarkLights (dlight, dlight->origin, 1<<lightNum, r_worldmodel->nodes);
 	}
 }
 
@@ -281,6 +362,21 @@ LIGHT SAMPLING
 vec3_t			pointcolor;
 cplane_t		*lightplane;		// used as shadow plane
 vec3_t			lightspot;
+
+// Light paint changes surf->samples. The map's own light is the copy lightsize bytes on, which RecursiveLightPoint reads unless r_lp_paint is set:
+// the light of what is seen (the drips' landing light), or what lights a props model (R_LightPoint of a model under models/props/)
+int				r_lp_paint;
+
+static byte *LightSamples (const msurface_t *surf)
+{
+	return r_lp_paint ? surf->samples : surf->samples + r_worldmodel->lightsize;
+}
+
+// R_LightPoint for the model being drawn
+static int PropsModelDrawn (void)
+{
+	return currentmodel && !strncmp (currentmodel->name, "models/props/", 13);
+}
 
 int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 {
@@ -349,7 +445,7 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 
 		VectorCopy (vec3_origin, pointcolor);
 
-		sample = surf->samples + 3*(offsetT * ((surf->extents[0]>>4)+1) + offsetS);
+		sample = LightSamples (surf) + 3*(offsetT * ((surf->extents[0]>>4)+1) + offsetS);
 		for (styleNum = 0; styleNum < MAXLIGHTMAPS && surf->styles[styleNum] != 255; styleNum++)
 		{
 			vec3_t	styleScale;
@@ -398,7 +494,9 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	end[1] = p[1];
 	end[2] = p[2] - 2048;
 	
+	r_lp_paint = PropsModelDrawn ();
 	r = RecursiveLightPoint (r_worldmodel->nodes, p, end);
+	r_lp_paint = 0;
 	
 	if (r == -1)
 	{
@@ -455,7 +553,9 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 	}
 	VectorCopy (lightspot, saved_spot);
 	VectorSet (end, p[0], p[1], p[2] - depth);
+	r_lp_paint = PropsModelDrawn ();
 	r = RecursiveLightPoint (r_worldmodel->nodes, p, end);
+	r_lp_paint = 0;
 	if (r == -1)
 		color[0] = color[1] = color[2] = 1.0f;
 	else
@@ -468,6 +568,18 @@ void R_LightPointGround (vec3_t p, float depth, vec3_t color)
 //===================================================================
 
 static float s_blocklights[34*34*3];
+
+// a distance along a texture axis in world units (scale from R_TexAxisScale), truncated; under 16 texture units it is
+// never made longer
+static int DlightAxisDist (float dist, float scale)
+{
+	double	d = fabs (dist);
+
+	if (d >= 16 || scale < 1)
+		d *= scale;
+	return (int)d;
+}
+
 /*
 ===============
 R_AddDynamicLights
@@ -486,6 +598,8 @@ void R_AddDynamicLights (msurface_t *surf)
 	dlight_t	*dlight;
 	float		*block;
 	float		posS, posT;
+	float		axisScale[2];
+	vec3_t		lightOrigin;
 	qboolean	darkening;
 
 	if (RW_NoDlights (surf->texinfo))
@@ -497,6 +611,7 @@ void R_AddDynamicLights (msurface_t *surf)
 	sampleW = (surf->extents[0]>>4)+1;
 	sampleH = (surf->extents[1]>>4)+1;
 	texinfo = surf->texinfo;
+	R_TexAxisScale (texinfo, axisScale);
 
 	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++)
 	{
@@ -504,7 +619,8 @@ void R_AddDynamicLights (msurface_t *surf)
 			continue;		// this light was not marked on the surface
 
 		dlight = &r_newrefdef.dlights[lightNum];
-		planeDist = DotProduct (dlight->origin, surf->plane->normal) - surf->plane->dist;
+		R_DlightOrigin (dlight, lightOrigin);
+		planeDist = DotProduct (lightOrigin, surf->plane->normal) - surf->plane->dist;
 		// the light's remaining radius where it meets the plane
 		planeRadius = dlight->intensity - fabs (planeDist);
 		if (planeRadius < 0)
@@ -513,7 +629,7 @@ void R_AddDynamicLights (msurface_t *surf)
 		darkening = (dlight->color[0] < 0 || dlight->color[1] < 0 || dlight->color[2] < 0);
 
 		for (axis = 0; axis < 3; axis++)
-			impact[axis] = dlight->origin[axis] - surf->plane->normal[axis]*planeDist;
+			impact[axis] = lightOrigin[axis] - surf->plane->normal[axis]*planeDist;
 
 		impactST[0] = DotProduct (impact, texinfo->vecs[0]) + texinfo->vecs[0][3] - surf->texturemins[0];
 		impactST[1] = DotProduct (impact, texinfo->vecs[1]) + texinfo->vecs[1][3] - surf->texturemins[1];
@@ -521,15 +637,11 @@ void R_AddDynamicLights (msurface_t *surf)
 		block = s_blocklights;
 		for (sampleT = 0, posT = 0; sampleT < sampleH; sampleT++, posT += 16)
 		{
-			distT = (int)(impactST[1] - posT);
-			if (distT < 0)
-				distT = -distT;
+			distT = DlightAxisDist (impactST[1] - posT, axisScale[1]);
 
 			for (sampleS = 0, posS = 0; sampleS < sampleW; sampleS++, posS += 16, block += 3)
 			{
-				distS = Q_ftol (impactST[0] - posS);		// s is rounded, t truncated
-				if (distS < 0)
-					distS = -distS;
+				distS = DlightAxisDist (impactST[0] - posS, axisScale[0]);
 
 				// cheap distance estimate: the larger axis plus half the smaller
 				if (distS > distT)
@@ -603,7 +715,7 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
 	float		*bl;
 	int monolightmap;
 
-	if ( surf->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP) )
+	if ( surf->texinfo->flags & SURF_NOLIGHTMAP )
 		ri.Sys_Error (ERR_DROP, "R_BuildLightMap called for non-lit surface");
 
 	smax = (surf->extents[0]>>4)+1;

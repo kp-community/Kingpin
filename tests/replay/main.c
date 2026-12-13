@@ -24,7 +24,8 @@ counts_t	counts;
 static void Usage (void)
 {
 	fprintf (stderr, "usage: kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all]\n"
-		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]\n");
+		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]\n"
+		"         [--mark-undrawn]\n");
 	exit (REPLAY_USAGE);
 }
 
@@ -68,6 +69,8 @@ static void ParseArgs (int argc, char **argv)
 			opt.show_window = true;
 		else if (!strcmp (argv[i], "--guard"))
 			opt.guard = true;
+		else if (!strcmp (argv[i], "--mark-undrawn"))
+			opt.mark_undrawn = true;
 		else if (!strcmp (argv[i], "--data") && i + 1 < argc && !strcmp (argv[i + 1], "any"))
 		{
 			opt.data_any = true;

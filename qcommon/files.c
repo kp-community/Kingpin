@@ -302,7 +302,12 @@ int file_from_pak = 0;
 extern char fs_lastfile_set;	/* set to 1 on entry; FS_Read's zero-byte error checks it */
 extern char fs_last_file[64];	/* copy of the last filename opened */
 
-int FS_FOpenFile (char *filename, FILE **file, int warn)
+/*
+The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
+a pak file, and msg gets the debug line to print ("" for none). Prints nothing and writes no global: the sound loader
+thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name).
+*/
+static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize)
 {
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
@@ -310,22 +315,20 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	int				i;
 	filelink_t		*link;
 
-	fs_lastfile_set = 1;
-	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
-	fs_last_file[sizeof(fs_last_file) - 1] = 0;
-
-	file_from_pak = 0;
+	*file = NULL;
+	*frompak = 0;
+	msg[0] = 0;
 
 	// check for links first
 	for (link = fs_links ; link ; link=link->next)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
 			*file = FS_fopen (netpath, "rb");
 			if (*file)
 			{		
-				Com_DPrintf ("link file: %s\n",netpath);
+				snprintf (msg, msgsize, "link file: %s\n", netpath);
 				return FS_filelength (*file);
 			}
 			return -1;
@@ -345,12 +348,15 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 			for (i=0 ; i<pak->numfiles ; i++)
 				if (!Q_strcasecmp (pak->files[i].name, filename))
 				{	// found it!
-					file_from_pak = 1;
-					Com_DPrintf ("PackFile: %s : %s\n",pak->filename, filename);
+					*frompak = 1;
 				// open a new file on the pakfile
 					*file = fopen (pak->filename, "rb");
 					if (!*file)
-						Com_Error (ERR_FATAL, "Couldn't reopen %s", pak->filename);	
+					{
+						snprintf (msg, msgsize, "%s", pak->filename);
+						return -2;
+					}
+					snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
 					fseek (*file, pak->files[i].filepos, SEEK_SET);
 					return pak->files[i].filelen;
 				}
@@ -359,26 +365,39 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 		{		
 	// check a file in the directory tree
 			
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
-			if (!FS_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
-			
+
 			*file = FS_fopen (netpath, "rb");
 			if (!*file)
 				continue;
 			
-			Com_DPrintf ("FindFile: %s\n",netpath);
-
+			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
 			return FS_filelength (*file);
 		}
 		
 	}
 
-	if (warn)
-		Com_DPrintf ("FindFile: can't find %s\n", filename);
-	
-	*file = NULL;
+	snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
 	return -1;
+}
+
+int FS_FOpenFile (char *filename, FILE **file, int warn)
+{
+	char	msg[MAX_OSPATH * 2 + 64];
+	int		len;
+
+	fs_lastfile_set = 1;
+	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
+	fs_last_file[sizeof(fs_last_file) - 1] = 0;
+
+	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg));
+	if (len == -2)
+		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len >= 0 || warn)
+		Com_DPrintf ("%s", msg);
+	return len;
 }
 
 
@@ -474,6 +493,40 @@ int FS_LoadFile (char *path, void **buffer)
 
 	fclose (h);
 
+	return len;
+}
+
+
+/*
+=============
+FS_LoadFileThread
+
+FS_LoadFile for the sound loader thread (client/snd_async.c): the file in malloc'ed memory, to be freed with free. It
+prints nothing and writes no engine state; it only reads the search path, which FS_SetGamedir and FS_Link_f change after
+S_AsyncWait. -1 (and NULL) when the file is not there or cannot be read.
+=============
+*/
+int FS_LoadFileThread (char *path, void **buffer)
+{
+	char	msg[MAX_OSPATH * 2 + 64];
+	FILE	*h;
+	int		len, pak;
+	byte	*buf;
+
+	*buffer = NULL;
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg));
+	if (len < 0)
+		return -1;
+	buf = malloc (len ? len : 1);
+	if (buf && (int)fread (buf, 1, len, h) != len)
+	{
+		free (buf);
+		buf = NULL;
+	}
+	fclose (h);
+	if (!buf)
+		return -1;
+	*buffer = buf;
 	return len;
 }
 
@@ -718,7 +771,7 @@ int FS_FileGamedir (char *filename)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
 			f = FS_fopen (netpath, "rb");
 			if (!f)
 				return -1;
@@ -738,8 +791,8 @@ int FS_FileGamedir (char *filename)
 		}
 		else
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
-			if (!FS_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
 			f = FS_fopen (netpath, "rb");
 			if (!f)
@@ -877,6 +930,8 @@ void FS_SetGamedir (char *dir)
 	CL_WriteConfiguration ();
 	fs_gamedir_changed = true;
 
+	S_AsyncWait ();		// the loader thread reads the search path that follows
+
 	//
 	// free up any current game dir info
 	//
@@ -934,6 +989,8 @@ void FS_Link_f (void)
 		Com_Printf ("USAGE: link <from> <to>\n");
 		return;
 	}
+
+	S_AsyncWait ();		// the loader thread reads the links
 
 	// see if the link already exists
 	prev = &fs_links;

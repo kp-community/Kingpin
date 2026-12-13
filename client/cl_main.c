@@ -720,21 +720,9 @@ void CL_ClearState (void)
 
 		CL_AnimClear ();
 	}
-	{
-		extern void CL_FlamesClear (void);	/* cl_ents.c */
-
-		CL_FlamesClear ();
-	}
-	{
-		extern void CL_ViewEaseClear (void);	/* cl_ents.c */
-
-		CL_ViewEaseClear ();
-	}
-	{
-		extern void CL_CasingsClear (void);	/* cl_casings.c */
-
-		CL_CasingsClear ();
-	}
+	CL_FlamesClear ();
+	CL_ViewEaseClear ();
+	CL_CasingsClear ();
 
 	SZ_Clear (&cls.netchan.message);
 
@@ -906,7 +894,8 @@ A reply from an address not in the table (a broadcast answer) is timed from the 
 =================
 */
 #define CL_MAX_SERVERLIST	256				// servers.txt entries pinged at most
-#define CL_MAX_PINGSENT		(16 + CL_MAX_SERVERLIST + 4)
+#define CL_MAX_ADDRESSBOOK	127				// address book cvars adr0 .. adr126 pinged (the menu edits the first few)
+#define CL_MAX_PINGSENT		(CL_MAX_ADDRESSBOOK + CL_MAX_SERVERLIST + 4)
 
 static struct
 {
@@ -918,6 +907,14 @@ static struct
 }	cl_pingsent[CL_MAX_PINGSENT];
 static int		cl_numpingsent;
 static int		cl_broadcast_time;
+
+// While the Join Server menu is open, the addresses of the last search that have not answered are asked again: at most
+// CL_PING_REFRESHES times after a search, CL_PING_REFRESH_MS apart, among the first CL_PING_REFRESH_MAX addresses pinged.
+#define CL_PING_REFRESHES		2
+#define CL_PING_REFRESH_MS		1000
+#define CL_PING_REFRESH_MAX		50
+static int		cl_refreshes_done;
+static int		cl_refresh_time;
 
 static void CL_NotePingSent (netadr_t adr, int gs)
 {
@@ -932,16 +929,24 @@ static void CL_NotePingSent (netadr_t adr, int gs)
 	}
 }
 
+// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
+static void CL_SendQuery (netadr_t adr, int gs)
+{
+	if (gs)
+		NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	else
+		Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+}
+
 static void CL_SendInfoPing (netadr_t adr)
 {
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+	CL_SendQuery (adr, 0);
 	CL_NotePingSent (adr, 0);
 }
 
-// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
 static void CL_SendGameSpyQuery (netadr_t adr)
 {
-	NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	CL_SendQuery (adr, 1);
 	CL_NotePingSent (adr, 1);
 }
 
@@ -1033,6 +1038,8 @@ void CL_ParseStatusMessage (void)
 		if (ping < 0)
 			ping = 0;
 	}
+	if (i < cl_numpingsent && cl_pingsent[i].ping < 0)
+		cl_pingsent[i].ping = ping;
 	M_AddToServerList (net_from, s, ping, NULL);
 }
 
@@ -1314,8 +1321,8 @@ static void CL_MasterRefresh (void)
 
 	if (!cl_master || !cl_master->string[0])
 		return;
-	if (last_start && now - last_start < 5000)
-		return;				// refreshed a moment ago
+	if (last_start && now - last_start < CL_SEARCH_INTERVAL)
+		return;				// asked a moment ago
 	if (CL_MasterStart (cl_master->string))
 	{
 		last_start = now;
@@ -1341,6 +1348,8 @@ void CL_PingServers_f (void)
 
 	cl_numpingsent = 0;
 	cl_broadcast_time = Sys_Milliseconds ();
+	cl_refreshes_done = 0;
+	cl_refresh_time = cl_broadcast_time;
 
 	// send a broadcast packet
 	Com_Printf ("pinging broadcast...\n");
@@ -1362,14 +1371,13 @@ void CL_PingServers_f (void)
 	}
 
 	// send a packet to each address book entry
-	for (i=0 ; i<16 ; i++)
+	for (i=0 ; i<CL_MAX_ADDRESSBOOK ; i++)
 	{
 		Com_sprintf (name, sizeof(name), "adr%i", i);
 		adrstring = Cvar_VariableString (name);
 		if (!adrstring || !adrstring[0])
 			continue;
 
-		Com_Printf ("pinging %s...\n", adrstring);
 		if (!NET_StringToAdr (adrstring, &adr))
 		{
 			Com_Printf ("Bad address: %s\n", adrstring);
@@ -1377,6 +1385,9 @@ void CL_PingServers_f (void)
 		}
 		if (!adr.port)
 			adr.port = BigShort(PORT_SERVER);
+		if (CL_PingAlreadySent (adr))
+			continue;
+		Com_Printf ("pinging %s...\n", adrstring);
 		CL_SendInfoPing (adr);
 	}
 
@@ -1385,6 +1396,39 @@ void CL_PingServers_f (void)
 
 	// and the master server's list, when it arrives (in the background)
 	CL_MasterRefresh ();
+}
+
+
+/*
+=================
+CL_RefreshServerPings
+
+Called while the Join Server menu is drawn: sends the query of the last search again (an "info" packet, or the "\status\"
+query of a servers.txt entry) to each address that has not answered yet, once a second, twice after each search. Its reply
+is timed from this send.
+=================
+*/
+void CL_RefreshServerPings (void)
+{
+	int		i, n, now;
+
+	if (cl_refreshes_done >= CL_PING_REFRESHES || !cl_numpingsent)
+		return;
+	now = Sys_Milliseconds ();
+	if (now - cl_refresh_time < CL_PING_REFRESH_MS)
+		return;
+	cl_refresh_time = now;
+	cl_refreshes_done++;
+
+	n = cl_numpingsent < CL_PING_REFRESH_MAX ? cl_numpingsent : CL_PING_REFRESH_MAX;
+	for (i = 0; i < n; i++)
+	{
+		if (cl_pingsent[i].ping >= 0)
+			continue;
+		CL_SendQuery (cl_pingsent[i].adr, cl_pingsent[i].gs);
+		SRVL_GSInit (&cl_pingsent[i].acc);
+		cl_pingsent[i].time = now;
+	}
 }
 
 
@@ -2275,18 +2319,18 @@ void CL_CheckSystem (void)
 	Cvar_ForceSet ("cl_physical_memory", mem);
 	if (cl_physical_memory->value < 128)
 	{
-		Cvar_Get ("gl_maxtexsize", "128", CVAR_ARCHIVE);
+		Cvar_Get ("gl_maxtexsize", "128", 0);
 		Cvar_ForceSet ("gl_maxtexsize", "128");
 	}
 	else
-		Cvar_Get ("gl_maxtexsize", "4096", CVAR_ARCHIVE);	// 4096 as the community patch (the original: 256)
+		Cvar_Get ("gl_maxtexsize", "4096", 0);	// 4096 as the community patch (the original: 256)
 
 	// a config.cfg written by the original game or an older build archives gl_maxtexsize 128 or 256, the old defaults, which would
 	// keep the 256 cap. Ignored once, with a message; cfg_version (archived) records that the config has been through this
 	cfgver = Cvar_Get ("cfg_version", "0", CVAR_ARCHIVE);
 	if (cfgver->value < 1)
 	{
-		cvar_t	*mts = Cvar_Get ("gl_maxtexsize", "4096", CVAR_ARCHIVE);
+		cvar_t	*mts = Cvar_Get ("gl_maxtexsize", "4096", 0);
 
 		if (cl_physical_memory->value >= 128 && (mts->value == 128 || mts->value == 256))
 		{
@@ -2375,7 +2419,7 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
-	cl_async = Cvar_Get ("cl_async", "1", CVAR_ARCHIVE);		// community patch names: 0 = one command per frame, as the original game
+	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
 	// movement predicted between commands, a clock that follows the snapshots without jumps). 0: the view moves only
 	// when a command is sent, as before; for comparison and troubleshooting. Not saved, so a 0 cannot be left behind
@@ -2416,9 +2460,9 @@ void CL_InitLocal (void)
 	cl_lightlevel = Cvar_Get ("r_lightlevel", "0", 0);
 
 	// Kingpin: third person camera, light flares, blood, captions, parental lock
-	cam_zofs = Cvar_Get ("cam_zofs", "30", CVAR_ARCHIVE);
-	cam_speed = Cvar_Get ("cam_speed", "4", CVAR_ARCHIVE);
-	cam_dist = Cvar_Get ("cam_dist", "45", CVAR_ARCHIVE);
+	cam_zofs = Cvar_Get ("cam_zofs", "30", 0);
+	cam_speed = Cvar_Get ("cam_speed", "4", 0);
+	cam_dist = Cvar_Get ("cam_dist", "45", 0);
 	r_sfx_pause = Cvar_Get ("r_sfx_pause", "0", 0);
 	r_lightflares = Cvar_Get ("r_lightflares", "1", CVAR_ARCHIVE);
 	cl_fireworks = Cvar_Get ("cl_fireworks", "1", CVAR_ARCHIVE);
@@ -2440,8 +2484,8 @@ void CL_InitLocal (void)
 	name = Cvar_Get ("name", "unnamed", CVAR_USERINFO | CVAR_ARCHIVE);
 	skin = Cvar_Get ("skin", "male_thug/001 001 001", CVAR_USERINFO | CVAR_ARCHIVE);
 	extras = Cvar_Get ("extras", "0", CVAR_USERINFO | CVAR_ARCHIVE);
-	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
-	msg = Cvar_Get ("msg", "1", CVAR_USERINFO | CVAR_ARCHIVE);
+	rate = Cvar_Get ("rate", "25000", CVAR_USERINFO);	// the original: 4000; 25000 as the community patch (the menu's "T1/LAN")
+	msg = Cvar_Get ("msg", "0", CVAR_USERINFO);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
 	{	// the client's version for servers and game DLLs: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122)
@@ -2450,7 +2494,7 @@ void CL_InitLocal (void)
 		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
 	}
 
-	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
+	cl_vwep = Cvar_Get ("cl_vwep", "1", 0);
 
 
 	//
@@ -2659,6 +2703,7 @@ void CL_SendCommand (void)
 
 
 extern cvar_t	*s_reverb_test;			// snd_dma's cvar "s_reverb_test"
+extern cvar_t	*s_reverb;				// 0: none, 1: the echoes of s_reverb_test, 2 and up: the room reverb
 extern cvar_t	*cl_parental_password;	// CL_Frame compares its string with parental_buf
 extern char		parental_buf[];	// char[32]
 extern cvar_t	*s_khz;
@@ -2667,7 +2712,8 @@ extern cvar_t	*s_reverb_count;
 extern cvar_t	*s_reverb_volscale;
 int		CL_UpdateReverb_count = 0;
 
-// traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume
+// s_reverb 1: traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume.
+// Any other s_reverb leaves the echoes off; 2 and up measure the room for the reverb of snd_reverb.c
 void CL_UpdateReverb (void)
 {
 	vec3_t	end;
@@ -2675,6 +2721,13 @@ void CL_UpdateReverb (void)
 	float	h;
 	double	f;
 	static vec3_t	last_loc;
+
+	S_ReverbListener (s_reverb->value >= 2 && cls.state == ca_active, cl.refdef.vieworg, cl.frame.playerstate.rdflags & RDF_UNDERWATER);
+	if (s_reverb->value != 1)
+	{
+		s_reverb_test->value = 0;
+		return;
+	}
 
 	if (s_khz->value != 22)
 	{
@@ -3156,6 +3209,8 @@ void CL_Frame (int msec)
 	if (dedicated->value)
 		return;
 
+	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
+
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
 
@@ -3282,7 +3337,7 @@ void CL_Frame (int msec)
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
 	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
-		&& (!timescale->value || timescale->value == 1) && extra_exact <= 200;
+		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{
 		perf_real_ms += extra_exact;

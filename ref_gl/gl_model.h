@@ -73,6 +73,16 @@ typedef struct
 // surfaces of the map overlay (gl_rovl.c), stored after the BSP faces in the world's surface array
 #define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
 #define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
+// a translucent face without light data: no lightmap, drawn flat (set at load)
+#define SURF_UNLIT			0x2000
+// an alpha-tested face whose polygon fits one tile of its texture: the texture's T wrap is clamped to the edge (set at load)
+#define SURF_CLAMP_T		0x4000
+
+// groups of texinfo flags (SURF_*, q_shared.h)
+#define SURF_NOLIGHTMAP		(SURF_SKY | SURF_WARP)						// no lightmap: sky, and water (drawn warped, unlit)
+#define SURF_SEE_THROUGH	(SURF_TRANS33 | SURF_TRANS66 | SURF_ALPHA)	// blended or alpha-tested: not in the world's vertex buffer, never an overlay's base material
+// a map author's flag on a translucent face: it keeps the lightmap the map was compiled with (no neutral fill)
+#define SURF_BAKED_LIGHT	0x10000
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
@@ -104,7 +114,7 @@ typedef struct rm_wmat_s
 	float		env_strength;		// 0.4
 	float		refl_strength;		// window reflection: 0.1 (flag 0x4000), 0.3 (0x8000), 0 none (doubled on the hardware renderers at draw)
 	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
-	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.666), TRANS33 / TRANS66 -> blend
+	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
 	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0
 	int			dlight;				// RMW_DLIGHT_*: auto = no dynamic lights on a specular surface while gl_specular is on
@@ -280,6 +290,7 @@ typedef struct model_s
 	dvis_t		*vis;
 
 	byte		*lightdata;
+	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes
 
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];
@@ -308,4 +319,6 @@ int		Hunk_End (void);
 void	Hunk_Free (void *base);
 
 void	Mod_FreeAll (void);
+void	Mod_Shutdown (void);
+model_t	*Mod_KnownModel (int slot);
 void	Mod_Free (model_t *mod);

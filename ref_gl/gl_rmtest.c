@@ -859,6 +859,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	long		flen;
 	int			i, nmodels = 0, ncase = 0, ncfg = (int)(sizeof(cfgs) / sizeof(cfgs[0])), mw = PX_COLS * PX_W, mh;
 	cvar_t		saved_dir, saved_left, saved_bbox, saved_shadows;
+	float		saved_style = gl_shadowstyle->value;
 	dlight_t	*saved_dl = r_newrefdef.dlights;
 	int			saved_ndl = r_newrefdef.num_dlights;
 	dlight_t	testdl[2];
@@ -903,6 +904,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	saved_dir = *r_directional_lighting; saved_left = *r_lefthand; saved_bbox = *r_showbbox; saved_shadows = *gl_shadows;
 	ml_post_off = 1;
 	gl_shadows->value = 1;
+	gl_shadowstyle->value = 0;		// the 1.21 shadow, the one the records and pictures compare
 	FindSpot ();
 	rm_sprite_hook = PxSink;
 	saved_time = r_newrefdef.time;
@@ -1058,6 +1060,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	qglDisable (GL_FOG);
 	PxFreeSkins ();
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
+	gl_shadowstyle->value = saved_style;
 	ml_post_off = 0;
 	r_newrefdef.dlights = saved_dl;
 	r_newrefdef.num_dlights = saved_ndl;
@@ -1131,6 +1134,7 @@ static void Test_f (void)
 	int				i, ncase = 0, nmodels = 0, nskip = 0;
 	int				gltf_mode = 0, gl_cases[3] = {0, 0, 0};
 	cvar_t			saved_dir, saved_left, saved_bbox, saved_shadows;
+	float			saved_style = gl_shadowstyle->value;
 	dlight_t		*saved_dl = r_newrefdef.dlights;
 	float			rec_saved_time;
 	int				saved_ndl = r_newrefdef.num_dlights;
@@ -1208,6 +1212,7 @@ static void Test_f (void)
 	saved_dir = *r_directional_lighting; saved_left = *r_lefthand; saved_bbox = *r_showbbox; saved_shadows = *gl_shadows;
 	ml_post_off = 1;
 	gl_shadows->value = 1;
+	gl_shadowstyle->value = 0;		// the 1.21 shadow, the one the records and pictures compare
 	FindSpot ();
 	rec_saved_time = r_newrefdef.time;
 	r_newrefdef.time = 0.5f;			// RF_GLOW pulses with the time: the record must not depend on how long the map has been running
@@ -1365,6 +1370,7 @@ static void Test_f (void)
 #endif
 	Hook (0);
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
+	gl_shadowstyle->value = saved_style;
 	ml_post_off = 0;
 	r_newrefdef.dlights = saved_dl;
 	r_newrefdef.num_dlights = saved_ndl;

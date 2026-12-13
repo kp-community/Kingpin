@@ -95,10 +95,12 @@ static glprog_t		wl_prog;
 static int			wl_u_tex, wl_u_lm[4], wl_u_ls, wl_u_dl, wl_u_dc, wl_u_fogon;
 static float		wl_ls[256 * 3];
 static int			wl_uniform_frame = -1;	// r_framecount the style table and the light arrays were last uploaded for
+static const entity_t	*wl_uniform_ent;	// and the brush entity (NULL: the world) the light arrays were made for
 static glprog_t		wl_pprog;			// the same program with PROPS (built when a map first has such a surface)
 static int			wl_pready, wl_pfailed;
 static int			wlp_u_tex, wlp_u_lm[4], wlp_u_ls, wlp_u_dl, wlp_u_dc, wlp_u_fogon, wlp_u_rgb, wlp_u_env, wlp_u_eye, wlp_u_envtex;
 static int			wlp_uniform_frame = -1;
+static const entity_t	*wlp_uniform_ent;
 extern image_t		*env_refl_image;
 const float			*R_ModelOrg (void);	// gl_rsurf.c: the view origin in the space of what is being drawn
 
@@ -119,7 +121,7 @@ static qboolean RW_Eligible (const msurface_t *s)
 {
 	const glpoly_t	*p = s->polys;
 
-	if (s->texinfo->flags & (SURF_SKY | SURF_TRANS33 | SURF_TRANS66 | SURF_WARP))
+	if (s->texinfo->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH))
 		return false;
 	return p && !p->chain && !p->next && p->numverts >= 3;
 }
@@ -144,6 +146,7 @@ static void WL_Free (void)
 	wl_ready = 0;
 	wl_uniform_frame = -1;
 	wlp_uniform_frame = -1;
+	wl_uniform_ent = wlp_uniform_ent = NULL;
 }
 
 void RW_Free (void)
@@ -228,6 +231,11 @@ static const char wl_fs[] =
 	"uniform vec3 u_eye;\n"
 	"uniform sampler2D u_envtex;\n"
 	"#endif\n"
+	"float axis_dist (vec3 dp, vec3 axis)\n"	// as R_AddDynamicLights: in world units, but under 16 texture units never longer
+	"{\n"
+	"\tfloat d = abs (dot (dp, axis)), k = inversesqrt (dot (axis, axis));\n"
+	"\treturn floor (d >= 16.0 || k < 1.0 ? d * k : d);\n"
+	"}\n"
 	"void main ()\n"
 	"{\n"
 	"\tvec4 base = texture2D (u_tex, v_st);\n"
@@ -251,7 +259,7 @@ static const char wl_fs[] =
 	"\t\t\tif (frad < 0.0)\n"
 	"\t\t\t\tcontinue;\n"
 	"\t\t\tvec3 dp = d - n * fdist;\n"
-	"\t\t\tfloat sd = floor (abs (dot (dp, v_vec0))), td = floor (abs (dot (dp, v_vec1)));\n"
+	"\t\t\tfloat sd = axis_dist (dp, v_vec0), td = axis_dist (dp, v_vec1);\n"
 	"\t\t\tfloat fd = sd > td ? sd + floor (td * 0.5) : td + floor (sd * 0.5);\n"
 	"\t\t\tif (fd >= frad)\n"
 	"\t\t\t\tcontinue;\n"
@@ -1027,41 +1035,53 @@ static void RW_Draw (rw_set_t *S)
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
 }
 
-// the style table and the light arrays hold for the whole frame: uploaded by the first flush of a frame only
-static void WL_FrameUniforms (void)
+// the frame's dynamic lights as the shader reads them: origins in the space of the surfaces drawn (a brush entity's own space, see
+// R_DlightOrigin), radius, colour and the sign flag
+static void WL_LightArrays (float *dl, float *dc)
 {
-	int			i, n;
-	float		dl[32 * 4], dc[32 * 4];
-	const lightstyle_t	*ls = r_newrefdef.lightstyles;
+	int		i, n;
 
-	if (wl_uniform_frame == r_framecount)
-		return;
-	wl_uniform_frame = r_framecount;
-	for (i = 0; i < 256; i++)
-	{
-		wl_ls[i * 3 + 0] = ls[i].rgb[0] * gl_modulate->value;
-		wl_ls[i * 3 + 1] = ls[i].rgb[1] * gl_modulate->value;
-		wl_ls[i * 3 + 2] = ls[i].rgb[2] * gl_modulate->value;
-	}
-	wl_ls[254 * 3 + 0] = wl_ls[254 * 3 + 1] = wl_ls[254 * 3 + 2] = 1.0f;		// fullbright surface without lightmap data
-	memset (dl, 0, sizeof (dl));
-	memset (dc, 0, sizeof (dc));
+	memset (dl, 0, 32 * 4 * sizeof (float));
+	memset (dc, 0, 32 * 4 * sizeof (float));
 	n = r_newrefdef.num_dlights > 32 ? 32 : r_newrefdef.num_dlights;
 	for (i = 0; i < n; i++)
 	{
 		const dlight_t	*l = &r_newrefdef.dlights[i];
 
-		dl[i * 4 + 0] = l->origin[0];
-		dl[i * 4 + 1] = l->origin[1];
-		dl[i * 4 + 2] = l->origin[2];
+		R_DlightOrigin (l, &dl[i * 4]);
 		dl[i * 4 + 3] = l->intensity;
 		dc[i * 4 + 0] = l->color[0];
 		dc[i * 4 + 1] = l->color[1];
 		dc[i * 4 + 2] = l->color[2];
 		dc[i * 4 + 3] = (l->color[0] < 0 || l->color[1] < 0 || l->color[2] < 0) ? 1.0f : 0.0f;
 	}
+}
+
+// the style table holds for the whole frame, the light arrays for the frame and the brush entity (or the world) drawn: each uploaded by
+// the first flush that needs it
+static void WL_FrameUniforms (void)
+{
+	int			i;
+	float		dl[32 * 4], dc[32 * 4];
+	const lightstyle_t	*ls = r_newrefdef.lightstyles;
+
+	if (wl_uniform_frame == r_framecount && wl_uniform_ent == r_dlight_ent)
+		return;
 	GLP_Use (&wl_prog);
-	GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
+	if (wl_uniform_frame != r_framecount)
+	{
+		for (i = 0; i < 256; i++)
+		{
+			wl_ls[i * 3 + 0] = ls[i].rgb[0] * gl_modulate->value;
+			wl_ls[i * 3 + 1] = ls[i].rgb[1] * gl_modulate->value;
+			wl_ls[i * 3 + 2] = ls[i].rgb[2] * gl_modulate->value;
+		}
+		wl_ls[254 * 3 + 0] = wl_ls[254 * 3 + 1] = wl_ls[254 * 3 + 2] = 1.0f;		// fullbright surface without lightmap data
+		GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
+	}
+	wl_uniform_frame = r_framecount;
+	wl_uniform_ent = r_dlight_ent;
+	WL_LightArrays (dl, dc);
 	GLP_Set4fvN (&wl_prog, wl_u_dl, 32, dl);
 	GLP_Set4fvN (&wl_prog, wl_u_dc, 32, dc);
 }
@@ -1069,35 +1089,19 @@ static void WL_FrameUniforms (void)
 // the frame's style table and lights for the PROPS program (only on frames that draw such a surface)
 static void WL_FrameUniformsProps (void)
 {
+	float		dl[32 * 4], dc[32 * 4];
+
 	WL_FrameUniforms ();			// fills wl_ls and uploads the plain program's (the arrays below are made the same way)
-	if (wlp_uniform_frame == r_framecount)
+	if (wlp_uniform_frame == r_framecount && wlp_uniform_ent == r_dlight_ent)
 		return;
-	wlp_uniform_frame = r_framecount;
-	{
-		int			i, n;
-		float		dl[32 * 4], dc[32 * 4];
-
-		memset (dl, 0, sizeof (dl));
-		memset (dc, 0, sizeof (dc));
-		n = r_newrefdef.num_dlights > 32 ? 32 : r_newrefdef.num_dlights;
-		for (i = 0; i < n; i++)
-		{
-			const dlight_t	*l = &r_newrefdef.dlights[i];
-
-			dl[i * 4 + 0] = l->origin[0];
-			dl[i * 4 + 1] = l->origin[1];
-			dl[i * 4 + 2] = l->origin[2];
-			dl[i * 4 + 3] = l->intensity;
-			dc[i * 4 + 0] = l->color[0];
-			dc[i * 4 + 1] = l->color[1];
-			dc[i * 4 + 2] = l->color[2];
-			dc[i * 4 + 3] = (l->color[0] < 0 || l->color[1] < 0 || l->color[2] < 0) ? 1.0f : 0.0f;
-		}
-		GLP_Use (&wl_pprog);
+	GLP_Use (&wl_pprog);
+	if (wlp_uniform_frame != r_framecount)
 		GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dl, 32, dl);
-		GLP_Set4fvN (&wl_pprog, wlp_u_dc, 32, dc);
-	}
+	wlp_uniform_frame = r_framecount;
+	wlp_uniform_ent = r_dlight_ent;
+	WL_LightArrays (dl, dc);
+	GLP_Set4fvN (&wl_pprog, wlp_u_dl, 32, dl);
+	GLP_Set4fvN (&wl_pprog, wlp_u_dc, 32, dc);
 }
 
 static void WL_Draw (int props)

@@ -18,7 +18,7 @@ from gen import bsp, formats
 from gen.formats import RGB
 
 ICON_RADIUS = 14
-MANY_MODELS = 512  # the world model and 511 of these fill the renderer's 512 model slots; one more is past them
+MANY_MODELS = 600  # more than the 512 slots the renderer's model table once had
 MANY_PICS = 900  # well inside the renderer's 1024 images, with the ones it makes itself and the map's
 LONG_MODEL = "models/gen/" + "m" * 48 + ".md2"
 LONG_PIC = "pics/gen/" + "p" * 50 + ".tga"
@@ -55,6 +55,23 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     write(root, "pics/gen_back.tga", texture((30, 30, 30), (60, 50, 40), cell=16))
     cross = [15 if x in (7, 8) or y in (7, 8) else 255 for y in range(16) for x in range(16)]
     write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
+    # the client's crosshair 1, which default.cfg turns on as the original game's does
+    write(root, "pics/ch1.pcx", formats.pcx(16, 16, cross, pal))
+    write(root, "default.cfg", b"set crosshair 1\n")
+
+
+def fence(*, border: bool) -> bytes:
+    """a wire fence texture: a diagonal mesh of opaque wire on a transparent ground, with a frame of opaque texels
+    around the edge, or (border) with the edge transparent all round"""
+    size, frame, width = 64, 2, 3  # the texture's size, the frame's width and the wire's, in texels
+    px = []
+    for y in range(size):
+        for x in range(size):
+            edge = min(x, y) < frame or max(x, y) >= size - frame
+            wire = (x + y) % 16 < width or (x - y) % 16 < width
+            opaque = wire and not edge if border else wire or edge
+            px.append((170, 175, 190, 255) if opaque else (60, 60, 60, 0))
+    return formats.tga(size, size, px)
 
 
 def _textures(root: Path, ts: str, tint: RGB) -> None:
@@ -69,6 +86,8 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
     write(root, f"textures/{ts}/door.tga", texture(c(140, 90, 40), c(100, 60, 30), cell=4))
     write(root, f"textures/{ts}/water.tga", texture(c(40, 80, 160), c(60, 110, 190), cell=16))
     write(root, f"textures/{ts}/glass.tga", texture(c(180, 220, 230), c(150, 200, 210), cell=32))
+    write(root, f"textures/{ts}/fence.tga", fence(border=False))
+    write(root, f"textures/{ts}/fenceb.tga", fence(border=True))
     write(root, f"textures/{ts}/sky.tga", texture(c(100, 140, 220), c(100, 140, 220)))
     for k, suf in enumerate(("rt", "bk", "lf", "ft", "up", "dn")):
         sky = texture(c(60 + 25 * k, 110, 200 - 20 * k), c(90 + 25 * k, 140, 230 - 20 * k), cell=32)
@@ -82,6 +101,8 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_rooms2.bsp", bsp.two_rooms("gen2", light=(120, 140, 190), styles_a=(0, 255, 255, 255)))
     write(root, "maps/gen_glassdoor.bsp", bsp.two_rooms("gen", glass_door=True))
     write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
+    write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
+    write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
 
 
 def _models(root: Path) -> None:

@@ -43,7 +43,7 @@ Memory decoding only (no stdio, no push-data API): the engine hands over the buf
 #pragma warning (pop)
 #endif
 
-static char	snd_reason[256];
+static _Thread_local char	snd_reason[256];
 
 void (*snd_fatal) (const char *msg);
 
@@ -316,23 +316,21 @@ The whole page structure, before decoding: every page complete, its CRC right, o
 on the first page only), end-of-stream on the last page, nothing after it. stb_vorbis would play a cut or damaged file up to the damage and
 stop; this refuses it at load, as the rules ask.
 */
-static unsigned	ogg_crc_table[256];
-
 static const char *OggPages (const unsigned char *d, int len)
 {
 	int			p = 0, page = 0, segs, size, i, eos = 0;
 	unsigned	serial = 0, crc, want;
+	unsigned	crc_table[256];
 
-	if (!ogg_crc_table[1])
-		for (i = 0; i < 256; i++)
-		{
-			unsigned	r = (unsigned)i << 24;
-			int			k;
+	for (i = 0; i < 256; i++)
+	{
+		unsigned	r = (unsigned)i << 24;
+		int			k;
 
-			for (k = 0; k < 8; k++)
-				r = r & 0x80000000u ? (r << 1) ^ 0x04c11db7u : r << 1;
-			ogg_crc_table[i] = r;
-		}
+		for (k = 0; k < 8; k++)
+			r = r & 0x80000000u ? (r << 1) ^ 0x04c11db7u : r << 1;
+		crc_table[i] = r;
+	}
 	while (p < len)
 	{
 		if (eos)
@@ -354,7 +352,7 @@ static const char *OggPages (const unsigned char *d, int len)
 			return Reason ("page %i: wrong beginning-of-stream flag (chained or multiplexed Ogg is not supported)", page);
 		want = Le32 (d + p + 22);
 		for (crc = 0, i = 0; i < size; i++)
-			crc = (crc << 8) ^ ogg_crc_table[((crc >> 24) ^ (i >= 22 && i < 26 ? 0 : d[p + i])) & 255];
+			crc = (crc << 8) ^ crc_table[((crc >> 24) ^ (i >= 22 && i < 26 ? 0 : d[p + i])) & 255];
 		if (crc != want)
 			return Reason ("corrupt: page %i fails its checksum (byte %i of the file)", page, p);
 		eos = d[p + 5] & 4;

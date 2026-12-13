@@ -1573,7 +1573,7 @@ void RM_WorldMatDerive (rm_wmat_t *w, int flags)
 	if (flags & SURF_ALPHA)
 	{
 		w->alpha = RMW_ALPHA_MASK;
-		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState)
+		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState); Mod_LoadTexinfo sets a fence's own
 	}
 	else if (flags & SURF_TRANS33)
 	{
@@ -1879,6 +1879,16 @@ int RM_ImagePropsWrap (const rm_propset_t *set)
 		if (set->lines[i].key == RMK_TEXWRAP)
 			w = set->lines[i].ival;
 	return w;
+}
+
+qboolean RM_ImagePropsAlpha (const rm_propset_t *set)
+{
+	int		i;
+
+	for (i = 0; set && i < set->num; i++)
+		if (set->lines[i].key == RMK_ALPHA)
+			return true;
+	return false;
 }
 
 //=============================================================================

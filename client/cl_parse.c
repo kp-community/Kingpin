@@ -1004,6 +1004,7 @@ void CL_ResetServerRate (void)
 	cls.snapfix = false;
 	cl_upd_asked = 0;
 	cls.frame_msec = 100;
+	SV_DemoSetFrameMsec (100);
 }
 
 void CL_SetUpdateRate (int fps)
@@ -1019,6 +1020,7 @@ void CL_SetUpdateRate (int fps)
 		Com_Printf ("kpded2: %i updates a second\n", fps);
 	cls.update_fps = fps;
 	cls.frame_msec = msec;
+	SV_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
 }
 
 void CL_RequestUpdateRate (void)
@@ -2066,7 +2068,9 @@ static void CL_ParseMessages (void)
 			// each batch of configstrings or baselines is one round trip to the server (map.load handshake_trips)
 			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14))
 				cl_soundload.trips++;
-			if (!CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
+			if (!strncmp (s, "precache", 8))
+				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
+			if (!CL_ParsePatchCmd (s) && !SV_DemoRewinding ())		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
 				Cbuf_AddText (s);
 			break;
 			

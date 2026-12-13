@@ -111,6 +111,7 @@ typedef struct image_s
 	float	sl, tl, sh, th;				// 0,0 - 1,1 unless part of the scrap
 	qboolean	scrap;
 	qboolean	has_alpha;
+	qboolean	alpha_border;				// a world texture with alpha whose edges are transparent all round (a picture that does not tile)
 
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none
@@ -253,6 +254,7 @@ extern	cvar_t	*gl_mode;
 extern	cvar_t	*gl_log;
 extern	cvar_t	*gl_lightmap;
 extern	cvar_t	*gl_shadows;
+extern	cvar_t	*gl_shadowstyle;		// 0 = Kingpin 1.21 shadows (opaque), 1 = the community patch's (blended, fading with height)
 extern	cvar_t	*gl_dynamic;
 extern  cvar_t  *gl_monolightmap;
 extern  cvar_t  *r_worldshader;		// 1: world lighting per pixel (gl_rworld.c); a map overlay turns it on for its map
@@ -409,6 +411,7 @@ void R_DrawOverlaySurface (msurface_t *surf);
 void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
 void GL_SelectTexture( GLenum );
 
+extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)
 void R_LightPoint (vec3_t p, vec3_t color);
 void R_LightPointGround (vec3_t p, float depth, vec3_t color);
 
@@ -482,6 +485,7 @@ typedef struct
 extern r_transent_t	r_transents[MAX_ENTITIES];
 extern int			r_num_transents;
 void R_DrawTranslucentEntity (entity_t *e);
+extern msurface_t	*r_alpha_surfaces;	// translucent surfaces of the frame, drawn and emptied by R_DrawAlphaSurfaces
 void R_RenderBrushPoly (msurface_t *fa);
 lightstyle_t *GL_NeutralStyles (void);
 void R_InitParticleTexture (void);
@@ -496,7 +500,7 @@ void EmitWaterPolys (msurface_t *fa);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
-void R_MarkLights (dlight_t *light, int bit, mnode_t *node);
+void R_MarkLights (dlight_t *light, const vec3_t origin, int bit, mnode_t *node);
 
 #if 0
 short LittleShort (short l);
@@ -558,6 +562,10 @@ void PART_DrawWeather (int n, const particle_t particles[], const unsigned color
 void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 
 // marking the surfaces a dynamic light or a light paint reaches
+extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfaces are lit in its own space), NULL for the world
+void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out);
+void R_DlightOrigin (const dlight_t *light, vec3_t origin);
+void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
 void R_MarkLineLight (dlight_t *light, int bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 

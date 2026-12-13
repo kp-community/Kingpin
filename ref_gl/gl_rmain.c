@@ -121,6 +121,7 @@ cvar_t	*gl_drawbuffer;
 cvar_t  *gl_driver;
 cvar_t	*gl_lightmap;
 cvar_t	*gl_shadows;
+cvar_t	*gl_shadowstyle;
 cvar_t	*gl_mode;
 cvar_t	*gl_dynamic;
 cvar_t  *gl_monolightmap;
@@ -864,8 +865,8 @@ void R_PolyBlend (void)
 		qglEnd ();
 
 		qglDisable (GL_BLEND);
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_TEXTURE_2D);
-		qglEnable (GL_ALPHA_TEST);
 
 		qglColor4f (1, 1, 1, 1);
 		return;
@@ -892,7 +893,6 @@ void R_PolyBlend (void)
 
 	qglDisable (GL_BLEND);
 	qglEnable (GL_TEXTURE_2D);
-	qglEnable (GL_ALPHA_TEST);
 
 	qglColor4f (1, 1, 1, 1);
 }
@@ -1187,12 +1187,12 @@ R_Clear
 */
 void R_Clear (void)
 {
+	// the stencil buffer (the model shadows' once-per-pixel test) is cleared with every frame; without one the bit does nothing
 	if (gl_ztrick->value)
 	{
 		static int trickframe;
 
-		if (gl_clear->value)
-			qglClear (GL_COLOR_BUFFER_BIT);
+		qglClear (gl_clear->value ? (GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : GL_STENCIL_BUFFER_BIT);
 
 		trickframe++;
 		if (trickframe & 1)
@@ -1211,9 +1211,9 @@ void R_Clear (void)
 	else
 	{
 		if (gl_clear->value)
-			qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+			qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		else
-			qglClear (GL_DEPTH_BUFFER_BIT);
+			qglClear (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		gldepthmin = 0;
 		gldepthmax = 1;
 		qglDepthFunc (GL_LEQUAL);
@@ -1377,6 +1377,8 @@ void R_RenderView (refdef_t *refdef)
 		// the fps is an average over 15 frames, refreshed every 16th
 		static float	fps_sum, fps_avg;
 		static int		fps_count;
+		int				type, sprites = 0;
+		spr_t			*sp;
 
 		if (fps_count == 15)
 		{
@@ -1390,11 +1392,16 @@ void R_RenderView (refdef_t *refdef)
 			fps_count++;
 		}
 
-		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i fps\n",
+		for (type = 0; type < MAX_SPR_TYPES; type++)
+			for (sp = spr_lists[type]; sp; sp = sp->next)
+				sprites++;
+
+		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
 			c_brush_polys,
 			c_alias_polys,
 			c_visible_textures,
 			c_visible_lightmaps,
+			sprites,
 			(int)fps_avg);
 	}
 }
@@ -1437,7 +1444,7 @@ void	R_SetGL2D (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 }
 
@@ -1449,13 +1456,20 @@ void	R_SetGL2D (void)
 void R_SetLightLevel (void)
 {
 	vec3_t		shadelight;
+	model_t		*saved_model;
 
 	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
 	// save off light value for server to look at (BIG HACK!)
 
+	// the light at the view is the map's, whatever model was drawn last, without the dynamic lights
+	saved_model = currentmodel;
+	currentmodel = NULL;
+	r_lp_dlights = 0;
 	R_LightPoint (r_newrefdef.vieworg, shadelight);
+	r_lp_dlights = 1;
+	currentmodel = saved_model;
 
 	// pick the greatest component, which should be the same
 	// as the mono value returned by software
@@ -1541,12 +1555,13 @@ static const struct
 	{ &gl_particle_att_c,			"gl_particle_att_c",		"0.01",		0 },
 
 	// drawing
-	{ &gl_modulate,					"gl_modulate",				"1",		CVAR_ARCHIVE },
+	{ &gl_modulate,					"gl_modulate",				"1",		0 },
 	{ &gl_log,						"gl_log",					"0",		0 },
 	{ &gl_bitdepth,					"gl_bitdepth",				"0",		0 },
-	{ &gl_mode,						"gl_mode",					"3",		CVAR_ARCHIVE },
+	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
 	{ &gl_shadows,					"gl_shadows",				"2",		CVAR_ARCHIVE },
+	{ &gl_shadowstyle,				"gl_shadowstyle",			"1",		CVAR_ARCHIVE },
 	{ &gl_dynamic,					"gl_dynamic",				"1",		0 },
 	{ &gl_nobind,					"gl_nobind",				"0",		0 },
 	{ &gl_round_down,				"gl_round_down",			"0",		0 },
@@ -1555,7 +1570,7 @@ static const struct
 	{ &gl_showtris,					"gl_showtris",				"0",		0 },
 	{ &gl_ztrick,					"gl_ztrick",				"0",		0 },
 	{ &r_gunnear,					"r_gunnear",				"4",		CVAR_ARCHIVE },	// the view weapon's near plane (4: as in 1999)
-	{ &gl_finish,					"gl_finish",				"0",		CVAR_ARCHIVE },
+	{ &gl_finish,					"gl_finish",				"0",		0 },
 	{ &gl_clear,					"gl_clear",					"0",		0 },
 	{ &gl_cull,						"gl_cull",					"1",		0 },
 	{ &gl_polyblend,				"gl_polyblend",				"1",		0 },
@@ -1563,17 +1578,17 @@ static const struct
 	{ &gl_playermip,				"gl_playermip",				"0",		0 },
 	{ &gl_monolightmap,				"gl_monolightmap",			"0",		0 },
 	{ &gl_driver,					"gl_driver",				"opengl32",	CVAR_ARCHIVE },
-	{ &gl_texturemode,				"gl_texturemode",			"GL_LINEAR_MIPMAP_NEAREST",	CVAR_ARCHIVE },
+	{ &gl_texturemode,				"gl_texturemode",			"GL_LINEAR_MIPMAP_NEAREST",	0 },
 	{ &gl_lockpvs,					"gl_lockpvs",				"0",		0 },
 
-	{ &gl_vertex_arrays,			"gl_vertex_arrays",			"0",		CVAR_ARCHIVE },
+	{ &gl_vertex_arrays,			"gl_vertex_arrays",			"0",		0 },
 
 	// OpenGL extensions
-	{ &gl_ext_swapinterval,			"gl_ext_swapinterval",		"1",		CVAR_ARCHIVE },
-	{ &gl_ext_palettedtexture,		"gl_ext_palettedtexture",	"0",		CVAR_ARCHIVE },
-	{ &gl_ext_multitexture,			"gl_ext_multitexture",		"1",		CVAR_ARCHIVE },
-	{ &gl_ext_pointparameters,		"gl_ext_pointparameters",	"1",		CVAR_ARCHIVE },
-	{ &gl_ext_compiled_vertex_array,	"gl_ext_compiled_vertex_array",	"1",	CVAR_ARCHIVE },
+	{ &gl_ext_swapinterval,			"gl_ext_swapinterval",		"1",		0 },
+	{ &gl_ext_palettedtexture,		"gl_ext_palettedtexture",	"0",		0 },
+	{ &gl_ext_multitexture,			"gl_ext_multitexture",		"1",		0 },
+	{ &gl_ext_pointparameters,		"gl_ext_pointparameters",	"1",		0 },
+	{ &gl_ext_compiled_vertex_array,	"gl_ext_compiled_vertex_array",	"1",	0 },
 
 	// buffers and filtering
 	{ &gl_drawbuffer,				"gl_drawbuffer",			"GL_BACK",	0 },
@@ -1582,7 +1597,7 @@ static const struct
 	{ &gl_multisample,				"gl_multisample",			"0",		CVAR_ARCHIVE },
 
 	{ &gl_saturatelighting,			"gl_saturatelighting",		"0",		0 },
-	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		CVAR_ARCHIVE },
+	{ &gl_3dlabs_broken,			"gl_3dlabs_broken",			"1",		0 },
 
 
 	// Kingpin: fog, surfaces, sprites, models and images
@@ -1598,7 +1613,7 @@ static const struct
 	{ &r_worldshader,				"r_worldshader",			"0",		CVAR_ARCHIVE },	// 1: world lighting per pixel in a shader	// PBR materials, when a model is loaded
 	{ &r_debug_lighting,			"r_debug_lighting",			"0",		0 },
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
-	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		CVAR_ARCHIVE },
+	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		0 },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
 	{ &gl_pow2,						"gl_pow2",					"0",		CVAR_ARCHIVE },	// 0: images at their own size (GL 2.0); 1: every image rescaled to a power of two (vid_restart)
 
@@ -1898,7 +1913,7 @@ void R_Shutdown (void)
 	ri.Cmd_RemoveCommand ("gl_strings");
 	ri.Cmd_RemoveCommand ("burn_pickcolor");
 
-	Mod_FreeAll ();
+	Mod_Shutdown ();
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RW_Shutdown ();
@@ -1986,8 +2001,11 @@ void R_BeginFrame (float camera_separation)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
+	r_alpha_surfaces = NULL;
+	GL_EnableMultitexture (false);
 
 	// fixed-function drawing on texture unit 0, whatever a map load left bound
 	if ( glcaps.entry_points )

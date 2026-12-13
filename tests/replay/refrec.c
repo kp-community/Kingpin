@@ -161,10 +161,6 @@ int RR_Int (const rr_line_t *t, int k)
 
 // ---- fields by name ----
 
-#define RRF(st, field, type, count)			{ #field, type, count, offsetof (st, field), 0 }
-#define RRN(st, name, field, type, count)	{ name, type, count, offsetof (st, field), 0 }
-#define RRA(st, name, arr, member, type, n)	{ name, type, n, offsetof (st, arr[0].member), sizeof (((st *)0)->arr[0]) }
-
 const rr_field_t rr_entity_fields[] =
 {
 	RRF (entity_t, model, RR_MODEL, 1),
@@ -385,24 +381,52 @@ static void PutValue (rr_buf_t *b, const rr_field_t *fl, const char *p, rr_handl
 	}
 }
 
+// " name=value[,value...]": one field of base
+static void PutField (rr_buf_t *b, const rr_field_t *fl, const void *base, rr_handle_of_t handle_of)
+{
+	int		i;
+
+	RR_Printf (b, " %s=", fl->name);
+	for (i = 0; i < fl->count; i++)
+	{
+		if (i)
+			RR_Printf (b, ",");
+		PutValue (b, fl, (const char *)base + fl->offset + i * Stride (fl), handle_of);
+	}
+}
+
 // Writes base as " name=value[,value...]" tokens (the form RR_GetStruct reads), without the names in skip.
 void RR_PutStruct (rr_buf_t *b, const rr_field_t *fields, const void *base, rr_handle_of_t handle_of, const char *skip)
 {
 	const rr_field_t	*fl;
-	int					i;
+
+	for (fl = fields; fl->name; fl++)
+		if (!InList (skip, fl->name))
+			PutField (b, fl, base, handle_of);
+}
+
+// Writes the fields whose values differ between base and old, in RR_PutStruct's form. Returns how many it wrote.
+int RR_PutChanged (rr_buf_t *b, const rr_field_t *fields, const void *base, const void *old, rr_handle_of_t handle_of)
+{
+	const rr_field_t	*fl;
+	size_t				at;
+	int					i, n = 0;
 
 	for (fl = fields; fl->name; fl++)
 	{
-		if (InList (skip, fl->name))
-			continue;
-		RR_Printf (b, " %s=", fl->name);
 		for (i = 0; i < fl->count; i++)
 		{
-			if (i)
-				RR_Printf (b, ",");
-			PutValue (b, fl, (const char *)base + fl->offset + i * Stride (fl), handle_of);
+			at = fl->offset + i * Stride (fl);
+			if (memcmp ((const char *)base + at, (const char *)old + at, TypeSize (fl->type)))
+				break;
+		}
+		if (i < fl->count)
+		{
+			PutField (b, fl, base, handle_of);
+			n++;
 		}
 	}
+	return n;
 }
 
 // Reads "name=value[,value...]" tokens into base. Returns the number of names that are neither in the table nor in

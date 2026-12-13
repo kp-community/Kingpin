@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include <ctype.h>
 #include "client.h"
+#include "cl_sys.h"
 
 /*
 
@@ -44,6 +45,7 @@ qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
+cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
 {
@@ -234,21 +236,53 @@ static void Key_PasteText (char *line, int *pos, int limit)
 
 /*
 ====================
+Key_KeypadKey
+
+The keypad's number keys are the cursor keys with NumLock off.  With NumLock on they type their digit (it comes in
+through Key_Char) and 0 is returned for them.  Other keys are returned as they are.
+====================
+*/
+static int Key_KeypadKey (int key)
+{
+	int		cursorkey;
+
+	switch (key)
+	{
+	case K_KP_HOME:			cursorkey = K_HOME; break;
+	case K_KP_UPARROW:		cursorkey = K_UPARROW; break;
+	case K_KP_PGUP:			cursorkey = K_PGUP; break;
+	case K_KP_LEFTARROW:	cursorkey = K_LEFTARROW; break;
+	case K_KP_5:			cursorkey = 0; break;
+	case K_KP_RIGHTARROW:	cursorkey = K_RIGHTARROW; break;
+	case K_KP_END:			cursorkey = K_END; break;
+	case K_KP_DOWNARROW:	cursorkey = K_DOWNARROW; break;
+	case K_KP_PGDN:			cursorkey = K_PGDN; break;
+	case K_KP_INS:			cursorkey = K_INS; break;
+	case K_KP_DEL:			cursorkey = K_DEL; break;
+	default:
+		return key;
+	}
+
+	return Sys_NumLockOn () ? 0 : cursorkey;
+}
+
+/*
+====================
 Key_EditLine
 
 The line editor of the console and of chat input.  line is the text and *pos the cursor in it; the cursor cannot go
 before minpos (the console's line starts with a prompt character) and the line is at most limit characters long.
 Left and Right move the cursor (by words with Ctrl), Home and End move it to the ends, Backspace (or Ctrl+H) and
-Delete remove the character before and at the cursor, Ctrl+V and Shift+Insert paste, other printable keys are typed
-at the cursor.
+Delete remove the character before and at the cursor, Ctrl+V and Shift+Insert paste.  Typed characters do not come
+through here: Key_Char inserts them.
 ====================
 */
 static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 {
 	if ((toupper (key) == 'V' && keydown[K_CTRL]) ||
-		((key == K_INS || key == K_KP_INS) && keydown[K_SHIFT]))
+		(key == K_INS && keydown[K_SHIFT]))
 		Key_PasteText (line, pos, limit);
-	else if (key == K_LEFTARROW || key == K_KP_LEFTARROW)
+	else if (key == K_LEFTARROW)
 	{
 		if (keydown[K_CTRL])
 		{	// to the start of the word before the cursor
@@ -260,7 +294,7 @@ static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 		else if (*pos > minpos)
 			(*pos)--;
 	}
-	else if (key == K_RIGHTARROW || key == K_KP_RIGHTARROW)
+	else if (key == K_RIGHTARROW)
 	{
 		if (keydown[K_CTRL])
 		{	// to the start of the next word
@@ -285,12 +319,10 @@ static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 		if (line[*pos])
 			memmove (line + *pos, line + *pos + 1, strlen (line + *pos + 1) + 1);
 	}
-	else if (key == K_HOME || key == K_KP_HOME)
+	else if (key == K_HOME)
 		*pos = minpos;
-	else if (key == K_END || key == K_KP_END)
+	else if (key == K_END)
 		*pos = strlen (line);
-	else
-		Key_InsertChar (line, pos, limit, key);
 
 	key_edittime = cls.realtime;
 }
@@ -327,52 +359,7 @@ Interactive line editing and console scrollback
 */
 void Key_Console (int key)
 {
-
-	switch ( key )
-	{
-	case K_KP_SLASH:
-		key = '/';
-		break;
-	case K_KP_MINUS:
-		key = '-';
-		break;
-	case K_KP_PLUS:
-		key = '+';
-		break;
-	case K_KP_HOME:
-		key = '7';
-		break;
-	case K_KP_UPARROW:
-		key = '8';
-		break;
-	case K_KP_PGUP:
-		key = '9';
-		break;
-	case K_KP_LEFTARROW:
-		key = '4';
-		break;
-	case K_KP_5:
-		key = '5';
-		break;
-	case K_KP_RIGHTARROW:
-		key = '6';
-		break;
-	case K_KP_END:
-		key = '1';
-		break;
-	case K_KP_DOWNARROW:
-		key = '2';
-		break;
-	case K_KP_PGDN:
-		key = '3';
-		break;
-	case K_KP_INS:
-		key = '0';
-		break;
-	case K_KP_DEL:
-		key = '.';
-		break;
-	}
+	key = Key_KeypadKey (key);
 
 	if ( key == 'l' ) 
 	{
@@ -410,7 +397,7 @@ void Key_Console (int key)
 		return;
 	}
 	
-	if ( ( key == K_UPARROW ) || ( key == K_KP_UPARROW ) ||
+	if ( ( key == K_UPARROW ) ||
 		 ( ( key == 'p' ) && keydown[K_CTRL] ) )
 	{
 		do
@@ -425,7 +412,7 @@ void Key_Console (int key)
 		return;
 	}
 
-	if ( ( key == K_DOWNARROW ) || ( key == K_KP_DOWNARROW ) ||
+	if ( ( key == K_DOWNARROW ) ||
 		 ( ( key == 'n' ) && keydown[K_CTRL] ) )
 	{
 		if (history_line == edit_line) return;
@@ -449,13 +436,13 @@ void Key_Console (int key)
 		return;
 	}
 
-	if (key == K_PGUP || key == K_KP_PGUP )
+	if (key == K_PGUP)
 	{
 		con.display -= 3;
 		return;
 	}
 
-	if (key == K_PGDN || key == K_KP_PGDN ) 
+	if (key == K_PGDN)
 	{
 		con.display += 3;
 		if (con.display > con.current)
@@ -486,6 +473,7 @@ int			chat_bufferpos = 0;		// the cursor
 
 void Key_Message (int key)
 {
+	key = Key_KeypadKey (key);
 
 	if ( key == K_ENTER || key == K_KP_ENTER )
 	{
@@ -511,6 +499,35 @@ void Key_Message (int key)
 	}
 
 	Key_EditLine (chat_buffer, &chat_bufferpos, 0, CHAT_MAXLEN, key);
+}
+
+/*
+====================
+Key_Char
+
+A character typed on the keyboard, as the keyboard layout makes it (the system layer calls this for each one, and does
+not tell Key_Event about it).  Printable ASCII is typed into the console's line when the console is shown (or no level
+is running) and into the chat line in message mode; the console key's characters are not typed.  In chat a " is stored
+as ~, so it cannot end the quoted say text.
+====================
+*/
+void Key_Char (int key)
+{
+	if (key < 32 || key > 126 || key == '`' || key == '~')
+		return;
+
+	if (cls.key_dest == key_message)
+	{
+		if (key == '"')
+			key = '~';
+		Key_InsertChar (chat_buffer, &chat_bufferpos, CHAT_MAXLEN, key);
+	}
+	else if (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active))
+		Key_InsertChar (key_lines[edit_line], &key_linepos, MAXCMDLINE-1, key);
+	else
+		return;
+
+	key_edittime = cls.realtime;
 }
 
 //============================================================================
@@ -801,6 +818,7 @@ void Key_Init (void)
 //
 // register our functions
 //
+	cl_sendarrows = Cvar_Get ("cl_sendarrows", "0", 0);
 	Cmd_AddCommand ("bind",Key_Bind_f);
 	Cmd_AddCommand ("unbind",Key_Unbind_f);
 	Cmd_AddCommand ("unbindall",Key_Unbindall_f);
@@ -840,20 +858,24 @@ void Key_Event (int key, qboolean down, unsigned time)
 		return;
 	}
 
+	// while a demo plays the wheel controls it (cl_demoplay.c)
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && SV_DemoPlaying ())
+	{
+		if (down)
+			CL_DemoWheel (key == K_MWHEELUP ? 1 : -1, keydown[K_SHIFT], keydown[K_CTRL]);
+		return;
+	}
+
 	// update auto-repeat status
 	if (down)
 	{
 		key_repeats[key]++;
-		if (key != K_BACKSPACE 
-			&& key != K_PAUSE 
-			&& key != K_PGUP 
-			&& key != K_KP_PGUP 
-			&& key != K_PGDN
-			&& key != K_KP_PGDN
+		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
+		if (cls.key_dest == key_game && cls.state == ca_active
 			&& key_repeats[key] > 1)
-			return;	// ignore most autorepeats
+			return;
 			
-		if (key >= 200 && !keybindings[key])
+		if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
 			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
 	}
 	else
@@ -890,31 +912,18 @@ void Key_Event (int key, qboolean down, unsigned time)
 		}
 	}
 
-	if (key == K_LEFTARROW)
+	// the arrow keys reach the game as commands when cl_sendarrows is set or a server runs in this process
+	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
-		if (down && key_repeats[key] == 1)
+		if (key == K_LEFTARROW)
 			Cbuf_AddText ("cmd leftarrow\n");
-	}
-	else if (key == K_RIGHTARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_RIGHTARROW)
 			Cbuf_AddText ("cmd rightarrow\n");
-	}
-
-	if (key == K_UPARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_UPARROW)
 			Cbuf_AddText ("cmd uparrow\n");
-	}
-	else if (key == K_DOWNARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_DOWNARROW)
 			Cbuf_AddText ("cmd downarrow\n");
 	}
-
-	// any key during the attract mode will bring up the menu
-	if (cl.attractloop && cls.key_dest != key_menu)
-		key = K_ESCAPE;
 
 	// menu key is hardcoded, so the user can never unbind it
 	if (key == K_ESCAPE)
@@ -922,7 +931,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (!down)
 			return;
 
-		if (cl.frame.playerstate.stats[STAT_LAYOUTS] && cls.key_dest == key_game)
+		// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
+		if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
 		{	// put away help computer / inventory
 			Cbuf_AddText ("cmd putaway\n");
 			return;

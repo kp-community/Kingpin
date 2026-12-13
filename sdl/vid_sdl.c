@@ -492,6 +492,11 @@ void Sys_SendKeyEvents (void)
 	sys_frame_time = Sys_Milliseconds ();
 }
 
+int Sys_NumLockOn (void)
+{
+	return (SDL_GetModState () & SDL_KMOD_NUM) != 0;
+}
+
 // the clipboard's text, in memory the caller frees with free (); NULL when there is none
 char *Sys_GetClipboardData (void)
 {

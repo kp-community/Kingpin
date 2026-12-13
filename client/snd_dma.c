@@ -86,6 +86,8 @@ cvar_t		*s_reverb_delay;
 cvar_t		*s_reverb_count;
 cvar_t		*s_reverb_volscale;
 cvar_t		*s_reverb_test;
+cvar_t		*s_reverb;			// 0: no reverb, 1: the echoes of s_reverb_test (Kingpin 1.21), 2 and up (the default): the room reverb (snd_reverb.c)
+cvar_t		*s_async;		// sounds load on a thread (snd_async.c), as the community patch
 
 
 int		s_rawend;
@@ -261,6 +263,8 @@ void S_SoundInfo_f(void)
 // the resampler (snd_codec.c) stops the game this way when it runs out of memory
 static void S_CodecFatal (const char *msg)
 {
+	if (S_AsyncIsLoader ())
+		S_AsyncFatal (msg);		// the main thread stops the game
 	Com_Error (ERR_FATAL, "%s", msg);
 }
 
@@ -300,7 +304,6 @@ static void S_RemoveCommands (void)
 	Cmd_RemoveCommand("stopsound");
 	Cmd_RemoveCommand("soundlist");
 	Cmd_RemoveCommand("soundinfo");
-	Cmd_RemoveCommand("soundlistout");
 	Cmd_RemoveCommand("s_setlist");
 	Cmd_RemoveCommand("s_setplay");
 }
@@ -327,25 +330,27 @@ void S_Init (void)
 		if (cl_physical_memory->value < 128.0f)
 		{
 			// Kingpin: low memory machines default to 8 bit, 11 kHz sound
-			s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", CVAR_ARCHIVE);
-			s_khz = Cvar_Get ("s_khz", "11", CVAR_ARCHIVE);
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "1", 0);
+			s_khz = Cvar_Get ("s_khz", "11", 0);
 			Cvar_ForceSet ("s_loadas8bit", "1");
 			Cvar_ForceSet ("s_khz", "11");
 		}
 		else
 		{
-			s_loadas8bit = Cvar_Get ("s_loadas8bit", "0", CVAR_ARCHIVE);
-			s_khz = Cvar_Get ("s_khz", "22", CVAR_ARCHIVE);
+			s_loadas8bit = Cvar_Get ("s_loadas8bit", "0", 0);
+			s_khz = Cvar_Get ("s_khz", "22", 0);
 		}
 		s_mixahead = Cvar_Get ("s_mixahead", "0.2", CVAR_ARCHIVE);
 		s_show = Cvar_Get ("s_show", "0", 0);
 		s_testsound = Cvar_Get ("s_testsound", "0", 0);
-		s_primary = Cvar_Get ("s_primary", "0", CVAR_ARCHIVE);	// win32 specific
+		s_primary = Cvar_Get ("s_primary", "0", 0);	// win32 specific
 		s_reverb_delay = Cvar_Get ("s_reverb_delay", "1500", 0);
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
+		s_reverb = Cvar_Get ("s_reverb", "2", CVAR_ARCHIVE);
 		s_capture = Cvar_Get ("s_capture", "", 0);
+		s_async = Cvar_Get ("s_async", "1", 0);	// as the community patch (not saved): 0 = the loader thread is not used
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
 		S_SetInit ();					// sound sets (s_sets, the set voice pool)
@@ -354,7 +359,6 @@ void S_Init (void)
 		Cmd_AddCommand("stopsound", S_StopAllSounds);
 		Cmd_AddCommand("soundlist", S_SoundList);
 		Cmd_AddCommand("soundinfo", S_SoundInfo_f);
-		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
 		s_commands_added = true;
 
 		if (!SNDDMA_Init())
@@ -393,6 +397,7 @@ void S_Shutdown(void)
 	if (!sound_started)
 		return;
 
+	S_AsyncFlush ();			// the loader thread uses no sound after this
 	S_CaptureClose ();
 	SNDDMA_Shutdown();
 
@@ -497,6 +502,7 @@ static void S_ModelSoundsClear (void);
 
 void S_BeginRegistration (void)
 {
+	S_AsyncFlush ();			// the sounds of the last map are freed
 	S_ModelSoundsClear ();		// a map (or game directory) change may bring other files
 	s_registration_sequence++;
 	s_registering = true;
@@ -518,8 +524,7 @@ sfx_t *S_RegisterSound (char *name)
 	sfx = S_FindName (name, true);
 	sfx->registration_sequence = s_registration_sequence;
 
-	if (!s_registering)
-		S_LoadSound (sfx);
+	// the sound is loaded when it is first played (S_StartSound), or by S_EndRegistration
 
 	return sfx;
 }
@@ -537,6 +542,7 @@ void S_EndRegistration (void)
 	sfx_t	*sfx;
 	int		size;
 
+	S_AsyncFlush ();
 	S_SetRegistration ();	// every set is read again (the load loop below attaches them)
 
 	// free any sounds not from this registration sequence
@@ -682,14 +688,6 @@ void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *
 	*left_vol = (int) (master_vol * scale);
 	if (*left_vol < 0)
 		*left_vol = 0;
-
-	// community patch v1.21p8, "distortion and panning of non-attenuated sounds": the patch jumps
-	// over this fold (for an unattenuated sound both scales are 1, so it doubles one side)
-	// Kingpin: sounds just off centre are folded into the near ear (dot is the cosine to the right vector)
-	if (dot > -0.3 && dot < 0.0)
-		*left_vol += *right_vol;
-	else if (dot < 0.3 && dot > 0.0)
-		*right_vol += *left_vol;
 }
 
 /*
@@ -920,8 +918,8 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	playsound_t	*ps, *sort;
 	int			start;
 
-	if (!sound_started)
-		return;
+	if (!sound_started || SV_DemoRewinding ())
+		return;			// (a demo that is wound back plays no sound)
 
 	if (!sfx)
 		return;
@@ -934,7 +932,9 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (entnum == cl.playernum+1 && CL_AnimMuted (sfx->name))
 		return;
 
-	// make sure the sound is loaded
+	// make sure the sound is loaded; s_async: S_Update starts it when the loader thread has it
+	if (!sfx->cache && S_AsyncQueue (origin, entnum, entchannel, sfx, fvol, attenuation, timeofs))
+		return;
 	sc = S_LoadSound (sfx);
 	if (!sc)
 		return;		// couldn't load the sound's data
@@ -953,8 +953,8 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (!ps)
 		return;
 
-	// Kingpin: pitch scale (a negative timeofs on a 16 bit sound asks for -timeofs)
-	if (sc->width == 2 && timeofs < 0)
+	// Kingpin: pitch scale (a negative timeofs asks for -timeofs)
+	if (timeofs < 0)
 		ps->kp_scale = -timeofs;
 	else
 		ps->kp_scale = 1.0f;
@@ -1116,8 +1116,10 @@ void S_StopAllSounds(void)
 	if (!sound_started)
 		return;
 
+	S_AsyncFlush ();
 	S_StopVoices ();
 	S_ClearBuffer ();
+	S_ReverbStop ();
 }
 
 /*
@@ -1334,6 +1336,7 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	if (!sound_started)
 		return;
 
+	S_AsyncUpdate ();
 	S_CaptureFrame ();
 
 	// if the laoding plaque is up, clear everything
@@ -1540,33 +1543,6 @@ void S_SoundList(void)
 		}
 	}
 	Com_Printf ("Total resident: %i\n", total);
-}
-
-/* debug dump of every registered sound as gi.soundindex ("name"); lines into sound.log; nothing calls it */
-void S_SoundListOut_f (void)
-{
-	FILE	*f;
-	int		i;
-	sfx_t	*sfx;
-
-	f = FS_fopen ("sound.log", "w");
-	if (f)
-	{
-		for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)
-		{
-			if (sfx->registration_sequence)
-			{
-				fprintf (f, "gi.soundindex (\"");
-				if (sfx->name[0] == '*')
-					fprintf (f, "%s", sfx->name+1);
-				else
-					fprintf (f, "%s", sfx->name);
-				fprintf (f, "\");");
-				fprintf (f, "\n");
-			}
-		}
-		fclose (f);
-	}
 }
 
 /*

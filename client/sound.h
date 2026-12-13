@@ -41,9 +41,13 @@ void S_SetRegisterClientSounds (void);										// snd_setplay.c
 void S_RawSamples (int samples, int rate, int width, int channels, byte *data);
 
 void S_StopAllSounds(void);
+void S_ClearBuffer (void);		// silences the sound device's buffer; the sounds that play go on
 void S_Update (vec3_t origin, vec3_t v_forward, vec3_t v_right, vec3_t v_up);
 
 void S_Activate (qboolean active);
+
+// snd_reverb.c: once a client frame; on = the room reverb is wanted. Measures the room around the listener.
+void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater);
 
 void S_BeginRegistration (void);
 struct sfx_s *S_RegisterSound (char *sample);
@@ -51,7 +55,6 @@ void S_EndRegistration (void);
 
 struct sfx_s *S_FindName (char *name, qboolean create);
 struct sfx_s *S_ScaleSfx (struct sfx_s *sfx, float scale);	// pitch-scaled private copy of a sound (S_StartSound)
-void S_SoundListOut_f (void);	// "soundlistout" command: writes sound.log
 
 // snd_music.c: CD tracks as music/TrackNN.ogg or music/NN.ogg
 void		S_MusicInit (void);
