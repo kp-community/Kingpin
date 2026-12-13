@@ -21,6 +21,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 struct sfx_s;
 
 void S_Init (void);
+int S_LogFields (char *buf, int size);	// the sound device as logfmt fields for the startup event (cl_main.c)
+
+// the client's reverb measurement (CL_UpdateReverb) sets these; snd_dma.c defines them
+extern cvar_t	*s_khz;
+extern cvar_t	*s_reverb;				// 0: none, 1: the echoes of s_reverb_test, 2 and up: the room reverb
+extern cvar_t	*s_reverb_test;
+extern cvar_t	*s_reverb_delay;
+extern cvar_t	*s_reverb_count;
+extern cvar_t	*s_reverb_volscale;
 void S_Shutdown (void);
 
 // if origin is NULL, the sound will be dynamically sourced from the entity

@@ -2704,14 +2704,8 @@ void CL_SendCommand (void)
 
 
 
-extern cvar_t	*s_reverb_test;			// snd_dma's cvar "s_reverb_test"
-extern cvar_t	*s_reverb;				// 0: none, 1: the echoes of s_reverb_test, 2 and up: the room reverb
 extern cvar_t	*cl_parental_password;	// CL_Frame compares its string with parental_buf
 extern char		parental_buf[];	// char[32]
-extern cvar_t	*s_khz;
-extern cvar_t	*s_reverb_delay;
-extern cvar_t	*s_reverb_count;
-extern cvar_t	*s_reverb_volscale;
 int		CL_UpdateReverb_count = 0;
 
 // s_reverb 1: traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume.
@@ -3534,7 +3528,6 @@ the client's logfmt fields for the startup event: the renderer's video/GL fields
 */
 int CL_LogFields (char *buf, int size)
 {
-	extern int	S_LogFields (char *buf, int size);
 	int			n = 0;
 
 	buf[0] = 0;
