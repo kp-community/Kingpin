@@ -721,6 +721,8 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 
 void Pmove (pmove_t *pmove);
 
+extern int pm_trace_clip_ents;	// nonzero: the client's CL_PMTrace also clips against entities; defined in sv_world.c
+
 /*
 ==============================================================
 

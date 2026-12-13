@@ -154,9 +154,6 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 CL_PMTrace
 ================
 */
-extern int pm_trace_mask_extra;	/* set around some callers' traces; times 0x38 is OR-ed into the player trace mask */
-extern int pm_trace_clip_ents;	/* nonzero enables CL_ClipMoveToEntities in CL_PMTrace */
-
 trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	trace_t	t;
@@ -168,9 +165,7 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 
 	// check all other solid models
 	if (pm_trace_clip_ents)
-
-	// check all other solid models
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
+		CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
 
 	return t;
 }
