@@ -663,13 +663,17 @@ void SV_ReadPackets (void)
 
 	while (NET_GetPacket (NS_SERVER, &net_from, &net_message))
 	{
-		// check for connectionless packet (0xffffffff) first
-		if (*(int *)net_message.data == -1)
+		// check for connectionless packet (0xffffffff) first; a datagram shorter than the marker is neither
+		if (net_message.cursize >= 4 && *(int *)net_message.data == -1)
 		{
 			if (!sv.demofile)
 				SV_ConnectionlessPacket ();
 			continue;
 		}
+
+		// a sequenced packet has two sequence numbers and the qport (4 + 4 + 2 bytes)
+		if (net_message.cursize < 10)
+			continue;
 
 		// read the qport out of the message so we can fix up
 		// stupid address translating routers
