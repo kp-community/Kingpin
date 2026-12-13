@@ -216,7 +216,7 @@ without `__init__.py`, one without a `@scene` function of its name, or one whose
 `kphost` (in `host/`) is the engine's client and server in one program, with no window, no sound device and no network,
 on a clock that moves only when the host says so, so two runs are the same. It compiles the engine's own sources (the
 `KP_ENGINE_SOURCES` list of the top-level `CMakeLists.txt`) with its own system files in place of the platform's. It
-builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
+builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`).
 
 | Path | What |
 |---|---|
@@ -267,7 +267,7 @@ The tests:
 |---|---|
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
-| `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only a ThreadSanitizer build reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
+| `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
@@ -441,10 +441,11 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 
 ## CI
 
-Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
-download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
-build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes and
-`host.engine_demos` show as skipped there. The three Linux jobs (`linux-gcc`, `linux-clang`, `linux-asan`) configure
-with `-DKP_BUILD_TESTS=ON` and
-run `ctest` after the build: the headless test host's generated demo (with its hash file) and `cldiff.py`'s tests; the
-retail demos show as skipped. The `Python (tests)` job runs the three Python checks on Linux.
+The three Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win32-sdl`, `win64`) configure with
+`-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
+run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
+retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,
+`linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the build: the headless test
+host's generated demo (with its hash file), `host.casepath_threads` and `cldiff.py`'s tests; the retail demos show as
+skipped. The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. The
+`Python (tests)` job runs the three Python checks on Linux.

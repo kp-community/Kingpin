@@ -161,7 +161,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [linux-gcc, linux-clang, linux-asan]
+        preset: [linux-gcc, linux-clang, linux-asan, linux-tsan]
     steps:
       - uses: actions/checkout@v4
 
@@ -191,9 +191,13 @@ jobs:
           cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DSDL3_ROOT=$RUNNER_TEMP/sdl3"
           cmake --build --preset ${{ matrix.preset }}
 
-      # the headless test host on the generated content (the sanitizer build is built, its tests run locally)
+      # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
+      - name: Sanitizer memory layout
+        if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # the headless test host on the generated content
       - name: Tests
-        if: matrix.preset != 'linux-asan'
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
 
   python:
