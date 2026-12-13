@@ -614,8 +614,8 @@ static void R_DrawBeamEntity (entity_t *ent)
 =============
 R_DrawBeams
 
-Every beam that is not drawn yet (all but the ones that are not translucent), after the alpha surfaces and before the
-particles, added to what is behind them.
+Every beam that is not drawn yet (all but the ones that are not translucent), after the sprites and before the
+particles, added to what is behind them. Not drawn in a view with RDF_NOWORLDMODELALPHA.
 =============
 */
 static void R_DrawBeams (void)
@@ -1278,7 +1278,6 @@ void R_RenderView (refdef_t *refdef)
 
 	PROF_BEGIN (PROF_ALPHA);
 	R_DrawAlphaSurfaces ();
-	R_DrawBeams ();
 	PROF_END (PROF_ALPHA);
 
 	if (!(r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA))
@@ -1286,6 +1285,10 @@ void R_RenderView (refdef_t *refdef)
 		PROF_BEGIN (PROF_SFXSPRITES);
 		SPR_DrawAll ();
 		PROF_END (PROF_SFXSPRITES);
+
+		PROF_BEGIN (PROF_ALPHA);
+		R_DrawBeams ();
+		PROF_END (PROF_ALPHA);
 
 		PROF_BEGIN (PROF_PARTICLES);
 		R_DrawParticles ();
