@@ -225,7 +225,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread |
-| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides |
+| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides; it sets a status bar whose numbers change each frame and centre-prints every two seconds |
 | `host/play.py` | plays demos in `kphost` and checks them |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
 | `host/hashes/` | the demos' hash files: `generated.clhash`, and `retail/<demo>.clhash` for kp-bench's demos |
@@ -264,7 +264,7 @@ The tests:
 | Test | What |
 |---|---|
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
-| `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), then checks it |
+| `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
@@ -284,8 +284,10 @@ ctest --test-dir build/linux-gcc
 
 For the retail demos add `-DKP_GAME_DIR=<a Kingpin 1.21 folder> -DKP_DEMO_DIR=<a folder of demos recorded on that
 data>`, such as kp-bench's store (`<store>/<suite>/demos`). `ctest --test-dir build/linux-gcc -L retail` plays only
-them; the files of each play are in `build/linux-gcc/tests/host/out/<test>/`. Under WSL, a build tree and a copy of the
-game folder on the Linux file system run much faster than ones under `/mnt`.
+them; the files of each play are in `build/linux-gcc/tests/host/out/<test>/`. Under WSL, copy the game folder (its
+`main` folder is enough) and the demos to the Linux file system, and keep the build tree there: the engine looks up
+thousands of files as it loads each map, and each lookup under `/mnt` is slow, so a play there takes about 25 times as
+long (kp-bench's 23 demos: about a minute against over 20).
 
 `host/play.py` by hand:
 

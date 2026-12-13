@@ -34,6 +34,7 @@ MAX_ITEMS = 256
 CS_MODELSKINS, MAX_MODELS = 928, 256  # game/q_shared.h
 GENERATED_MAP = "gen_rooms"
 RECORD_FROM, RECORD_TO = 100, 400  # the frames of the closed-loop session the generated demo holds
+SAY_AT = 300  # the frame at which the client says something in it: a chat line, drawn with the notify lines
 REPO = Path(__file__).resolve().parents[2]
 CLHASH = "clhash 1"
 MSEC = 10  # the milliseconds of each frame (kphost's default; the engine's fixedtime)
@@ -402,7 +403,7 @@ def cmd_generated(a: argparse.Namespace) -> int:
     shutil.rmtree(out, ignore_errors=True)
     rec = out / "record"
     rec.mkdir(parents=True)
-    args = ["--at", str(RECORD_FROM), "record generated"]
+    args = ["--at", str(RECORD_FROM), "record generated", "--at", str(SAY_AT), "say hello from the generated demo"]
     args += ["--at", str(RECORD_TO), "stop", "--at", str(RECORD_TO + 1), "quit", "+map", GENERATED_MAP]
     code = run_host(a.kphost, a.game, args, rec)
     demo = rec / "home" / ".kingpin" / "main" / "demos" / "generated.dm2"
