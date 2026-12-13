@@ -430,7 +430,7 @@ When a line-count cvar has been changed, brings it to 4..32 (as the community pa
 */
 static void Con_ClampLines (cvar_t *c)
 {
-	if (!c || !c->modified)
+	if (!c->modified)
 		return;
 	if (c->value < 4)
 		Cvar_SetValue (c->name, 4);
@@ -452,8 +452,6 @@ void Con_CheckResize (void)
 	int		width;
 
 	con_mul = 1.0f;
-	Con_ClampLines (con_notifylines);
-	Con_ClampLines (cl_chatlines);
 
 	width = (viddef.width - 16) / SCR_ConAdvance ();		// as many characters as fit with a margin of 16 pixels
 	if (con_maxwidth && con_maxwidth->value >= CON_MINWIDTH && width > (int)con_maxwidth->value)
@@ -999,6 +997,8 @@ void Con_DrawNotify (void)
 	int		cols, len, c;
 	qboolean	shown;
 
+	Con_ClampLines (con_notifylines);
+	Con_ClampLines (cl_chatlines);
 	scale = viddef.width * (1.0f/640);		// as kingpin.exe
 	lines = 0;
 
@@ -1041,10 +1041,8 @@ void Con_DrawNotify (void)
 		lim2 = (int)(scale * 30.0);
 
 		// count the wrapped lines of the chat lines that are still visible
-		int		maxlines = cl_chatlines ? (int)cl_chatlines->value : 8;		// kingpin.exe: 8
+		int		maxlines = (int)cl_chatlines->value;
 
-		if (maxlines < 1)
-			maxlines = 1;
 		for (j = con.current ; j >= 0 && j > con.current - con.totallines && lines < maxlines ; j--)	// stops at the scrollback (the original walked to line 0)
 		{
 			if (j < 0)

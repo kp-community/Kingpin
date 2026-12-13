@@ -1340,7 +1340,7 @@ The console's character advance in pixels, as the community patch (p12): con_sca
 (whole pixels, so 9 at 1080 and 12 at 1421), else 8 * con_scale; never below 8. Not capped by the 640x480 rule of the
 menus and the HUD, but the advance shrinks until 78 columns fit across the screen (so con_scale 3 at 1280x720 draws at 16
 pixels). con_scale may still be NULL: Con_Init sizes the console before it exists (viddef is empty then, so the advance
-is 8). The epsilon keeps 1.125 * 8 from falling to 8.99999 in a float.
+is 8).
 */
 int SCR_ConAdvance (void)
 {
@@ -1349,7 +1349,7 @@ int SCR_ConAdvance (void)
 	if (!re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
 		return 8;
 	if (con_scale && con_scale->value != 0)
-		adv = (int)(con_scale->value * 8 + 0.0001f);
+		adv = (int)(con_scale->value * 8);
 	else
 		adv = viddef.height / 111;
 	if (adv < 8)
