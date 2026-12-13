@@ -2817,6 +2817,9 @@ void CL_CalcViewValues (void)
 		VectorSubtract (target, trace.endpos, diff);
 		VectorNormalize (diff);
 		vectoangles (diff, cl.refdef.viewangles);
+		if (cl.refdef.viewangles[PITCH] < -180)
+			cl.refdef.viewangles[PITCH] += 360;
+		AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 		cam_last_dist = trace.fraction * dist;
 		VectorCopy (trace.endpos, cl.refdef.vieworg);
