@@ -181,9 +181,11 @@ void M_ForceMenuOff (void)
 	m_mainmenu_active = 0;
 	m_keyfunc = 0;
 	if (keyfunc)
+	{
 		keyfunc (K_ESCAPE);
-	if (m_entersound)
-		S_StartLocalSound( menu_exit_sound );
+		if (m_entersound)
+			S_StartLocalSound( menu_exit_sound );
+	}
 	m_drawfunc = 0;
 	m_keyfunc = 0;
 	cls.key_dest = key_game;
@@ -532,8 +534,7 @@ static menuaction_s		s_player_setup_action;
 
 static menuaction_s		s_get_skins_action;
 
-/* Multiplayer_MenuInit: Kingpin also sets up a "get new skins" action (WestsideFunc) that is never added to the menu.
-   The original game's "play on heat.net" entry is gone (the service is), as in MonkeyHarris's community patch. */
+/* Multiplayer_MenuInit: Kingpin also sets up a "get new skins" action (WestsideFunc) that is never added to the menu. */
 void Multiplayer_MenuInit( void )
 {
 	s_multiplayer_menu.x = M_VW() * 0.50 - 64;
@@ -3455,9 +3456,6 @@ static int s_numplayermodels;
 // stores it back) and PlayerConfig_ClearSkinSelection (called from CL_InitLocal) clears it
 static int s_skin_selected_table[0x180];
 
-/* seven names and a NULL, as the original game (the first six are the rates 2500, 3200, 4000, 5000, 10000, 25000) */
-static const char *rate_names[] = { "28.8 Modem", "33.6 Modem", "56 Modem", "64k ISDN",
-	"128k ISDN/Cable", "T1/LAN", "User defined", 0 };
 static int s_head_skin = -1;
 static int s_body_skin = -1;
 static int s_legs_skin = -1;
@@ -4041,8 +4039,8 @@ qboolean PlayerConfig_MenuInit( void )
 		s_extra_box_control[j].generic.callback = 0;
 		s_extra_box_control[j].generic.cursor_offset = -8;
 		s_extra_box_control[j].curvalue = kp_extras_sel[j];
-		s_extra_box_control[j].itemnames = rate_names;
 	}
+	PlayerConfig_FillExtrasLists();
 
 	// J2: "connect speed" (rate) is not in the menu any more, as the community patch (the cvar stays, console only)
 	s_download_skins_title.generic.type = MTYPE_SEPARATOR;
@@ -4085,7 +4083,6 @@ qboolean PlayerConfig_MenuInit( void )
 	Menu_AddItem( &s_player_config_menu, &s_player_download_box );
 
 	Menu_Center( &s_player_config_menu );
-	PlayerConfig_FillExtrasLists();
 
 	return true;
 }
