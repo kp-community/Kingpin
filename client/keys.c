@@ -858,7 +858,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 			&& key_repeats[key] > 1)
 			return;
 			
-		if (key >= 200 && !keybindings[key])
+		if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
 			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
 	}
 	else
