@@ -920,8 +920,8 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	playsound_t	*ps, *sort;
 	int			start;
 
-	if (!sound_started)
-		return;
+	if (!sound_started || SV_DemoRewinding ())
+		return;			// (a demo that is wound back plays no sound)
 
 	if (!sfx)
 		return;

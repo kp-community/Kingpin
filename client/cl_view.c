@@ -60,6 +60,7 @@ particle_t	r_particles[MAX_PARTICLES];
 
 int			r_numlightpaints;			/* V_AddLightPaint's count (cap 32, r_lightpaints) */
 int			r_numweatherparticles;	/* V_AddParticle2's count (cap 6000, r_weather_particles) */
+static qboolean	lightpaints_held;		/* a stopped demo shows its frame again: no more light paint (V_ClearScene) */
 
 lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];
 
@@ -76,8 +77,11 @@ Specifies the model that will be used as the world
 void V_ClearScene (void)
 {
 	extern void CL_AnimBeginScene (void);	/* cl_anim.c: the animation requests of the last scene go with its entities */
+	static int	demo_frames;
 
 	CL_AnimBeginScene ();
+	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
+	demo_frames = SV_DemoFrames ();
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numparticles = 0;
@@ -178,7 +182,7 @@ void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, fl
 {
 	lightpaint_t	*lp;
 
-	if (r_numlightpaints >= 32)
+	if (r_numlightpaints >= 32 || lightpaints_held)
 		return;
 	lp = &r_lightpaints[r_numlightpaints++];
 	VectorCopy (org, lp->origin);

@@ -126,6 +126,9 @@ Every print ends here. The console and the log file are sinks of the log (kplog.
 */
 void Com_PrintText (int area, int level, int flags, char *msg)
 {
+	if (level >= LL_INFO && SV_DemoRewinding ())
+		return;		// a demo being wound back prints only warnings and errors (cl_demoplay.c)
+
 	if (rd_target)
 	{
 		if ((strlen (msg) + strlen(rd_buffer)) > (rd_buffersize - 1))
@@ -1712,6 +1715,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	static double	perf_t0, perf_t1;	// (kpperf.c); static: set after the setjmp
 	static ts_clock_t	ts_clock;			// the timescale clock (kptimescale.c)
 	FRAME_LOCAL int	ts_skip = 0;
+	float	ts_scale;						// timescale (0: none) and a demo's playback speed (sv_demo.c)
 
 	if (setjmp (abortframe) )
 		return;			// an ERR_DROP was thrown
@@ -1743,16 +1747,17 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		}
 	}
 
+	ts_scale = (timescale->value ? timescale->value : 1) * SV_DemoTimeScale ();
 	if (fixedtime->value)
 	{
 		msec = fixedtime->value;
 		TS_Reset (&ts_clock);
 	}
-	else if (timescale->value && timescale->value != 1)
+	else if (ts_scale != 1)
 	{
 		// the fraction is carried (kptimescale.c), so slow motion runs at exactly timescale whatever the frame rate;
 		// Quake II's msec *= timescale (at least 1) ran any timescale below 0.12 at 0.12 at 120 fps. 0: this frame is held back.
-		msec = TS_Scale (&ts_clock, msec, timescale->value);
+		msec = TS_Scale (&ts_clock, msec, ts_scale);
 		ts_skip = !msec;
 	}
 	else

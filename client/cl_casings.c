@@ -217,6 +217,17 @@ void CL_CasingsClear (void)
 	memset (&st, 0, sizeof(st));
 }
 
+// removes the casings in the air and the ejections still to come; the map's ejectors stay loaded
+void CL_CasingsRemove (void)
+{
+	int		i;
+
+	for (i = 0; i < ej_n; i++)
+		ej[i].nlive = 0;
+	npend = 0;
+	gun.valid = 0;
+}
+
 // CL_PrepRefresh, after the map's models are registered: every model declaration with eject events names its X.eject
 void CL_CasingsLoad (void)
 {

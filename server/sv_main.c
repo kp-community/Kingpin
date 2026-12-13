@@ -793,7 +793,7 @@ void SV_RunGameFrame (void)
 	// compression can get confused when a client
 	// has the "current" frame
 	sv.framenum++;
-	sv.time = sv.framenum*100;
+	sv.time = sv.framenum*SV_DemoFrameMsec ();
 
 	// don't run if paused
 	if (!sv_paused->value || maxclients->value > 1)
@@ -884,6 +884,8 @@ SV_Frame
 */
 void SV_Frame (int msec)
 {
+	int		i, due, realtime;
+
 	time_before_game = time_after_game = 0;
 
 	// if server is not active, do nothing
@@ -924,13 +926,28 @@ void SV_Frame (int msec)
 	// give the clients some timeslices
 	SV_GiveMsec ();
 
-	// let everything in the world think and move
-	SV_RunGameFrame ();
+	// a demo that plays faster than a message a frame has several frames due: each is run and its message sent, with the
+	// client taking it in before the next goes (the loopback queue holds a few packets). The time not yet played stays.
+	due = SV_DemoFramesDue ();
+	realtime = svs.realtime;
+	for (i = 0; i < due; i++)
+	{
+		if (due > 1)
+			CL_ReadPackets ();
 
-	SV_GameSpyFrame ();
+		// let everything in the world think and move
+		SV_RunGameFrame ();
 
-	// send messages back to the clients that had packets read this frame
-	SV_SendClientMessages ();
+		SV_GameSpyFrame ();
+
+		// send messages back to the clients that had packets read this frame
+		SV_SendClientMessages ();
+
+		if (!SV_DemoPlaying () || SV_DemoStopped ())
+			break;		// the demo has ended (or waits at its end)
+	}
+	if (due > 1)
+		svs.realtime = realtime < sv.time ? realtime : (int)sv.time;
 
 	// save the entire world state if recording a serverdemo
 	SV_RecordDemoMessage ();
@@ -1106,6 +1123,7 @@ void SV_Init (void)
 	sv_showclamp = Cvar_Get ("showclamp", "0", 0);
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
+	SV_DemoInit ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);

@@ -720,21 +720,9 @@ void CL_ClearState (void)
 
 		CL_AnimClear ();
 	}
-	{
-		extern void CL_FlamesClear (void);	/* cl_ents.c */
-
-		CL_FlamesClear ();
-	}
-	{
-		extern void CL_ViewEaseClear (void);	/* cl_ents.c */
-
-		CL_ViewEaseClear ();
-	}
-	{
-		extern void CL_CasingsClear (void);	/* cl_casings.c */
-
-		CL_CasingsClear ();
-	}
+	CL_FlamesClear ();
+	CL_ViewEaseClear ();
+	CL_CasingsClear ();
 
 	SZ_Clear (&cls.netchan.message);
 
@@ -3156,6 +3144,8 @@ void CL_Frame (int msec)
 	if (dedicated->value)
 		return;
 
+	CL_DemoFrame ();		// the wheel's change of a demo's speed, or its going back
+
 	extratime += msec;
 	extra_exact += sys_frame_exact_ms;
 
@@ -3282,7 +3272,7 @@ void CL_Frame (int msec)
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
 	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
-		&& (!timescale->value || timescale->value == 1) && extra_exact <= 200;
+		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{
 		perf_real_ms += extra_exact;

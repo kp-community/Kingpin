@@ -932,10 +932,29 @@ void CL_WriteConfiguration (void);	// config.cfg of the current game directory
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);
+void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);
 
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
+
+// playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
+qboolean	SV_DemoPlaying (void);			// the server is playing a demo file
+float		SV_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
+float		SV_DemoTimeScale (void);		// by what the main loop's time runs for it
+void		SV_DemoSetSpeed (float speed);
+void		SV_DemoStep (void);				// plays one message and stops
+qboolean	SV_DemoStopped (void);			// stopped, or about to step
+qboolean	SV_DemoRewinding (void);		// being read up to an earlier frame
+int			SV_DemoFrames (void);			// messages played since the demo began
+int			SV_DemoFrameMsec (void);		// the time a message covers
+void		SV_DemoSetFrameMsec (int msec);
+int			SV_DemoPercent (void);			// how far into the file
+void		SV_DemoMark (int sequence);		// "precache" arrived in that packet: the demo's frames begin after it
+int			SV_DemoRewindStart (int back);	// goes back that many messages; returns the count to send up to (0: none)
+void		SV_DemoRewindEnd (void);
+void		SV_DemoRestart (void);
+void		SV_SendClientMessages (void);
 

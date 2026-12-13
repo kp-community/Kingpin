@@ -154,7 +154,7 @@ engine would, to watch a scene; the frames are the same either way.
 
 ```
 kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all] [--pictures]
-         [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]
+         [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any] [--mark-undrawn]
 ```
 
 - `--frames` are the frames to save: world frames, counted from 1 after each `BeginRegistration`, or with
@@ -165,6 +165,8 @@ kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] 
   is checked against its recorded size and SHA-256.
 - Cvars answer with the values the engine returned; `--set` overrides one (the last `--set` of a name wins).
   `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
+- `--mark-undrawn` fills the screen with magenta before each `BeginFrame` (the bless's third play, see "When a picture
+  changes"): a pixel the renderer does not draw in a frame shows magenta in it.
 - `<out>` also gets `replay.log` (what the renderer printed, the mismatches) and `gamedir\` (the renderer's
   `FS_Gamedir`).
 - Exit codes: 0 played as recorded, 1 a return value or a file differs from the recording's, 2 usage, 3 a fatal
@@ -179,9 +181,9 @@ A change that alters a picture on purpose comes with new hash files. `play --ble
 - the play gives every frame the scene asks for;
 - no frame is one colour over more than 98% of the picture (a broken picture is not blessed);
 - a second play, in a fresh process, gives the same frames;
-- a third play with `gl_clear 1` (the renderer clears the screen at the start of each frame) gives the same frames too,
-  so no pixel is left from an earlier frame. A scene whose view does not cover the screen draws a full-screen picture
-  first.
+- a third play with `--mark-undrawn` (the screen filled with magenta before each frame) gives the same frames too, so
+  the renderer draws every pixel of each frame: none is left from an earlier frame or from a fresh buffer, whose
+  contents differ between builds. A scene whose view does not cover the screen draws a full-screen picture first.
 
 Otherwise the scene fails and its hash file stays as it was. A bless also writes the frames of its first play as
 pictures (`kpshot_<n>.tga`), to look at before committing. Each picture scene writes a short caption in its frames, at

@@ -840,6 +840,14 @@ void Key_Event (int key, qboolean down, unsigned time)
 		return;
 	}
 
+	// while a demo plays the wheel controls it (cl_demoplay.c)
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && SV_DemoPlaying ())
+	{
+		if (down)
+			CL_DemoWheel (key == K_MWHEELUP ? 1 : -1, keydown[K_SHIFT], keydown[K_CTRL]);
+		return;
+	}
+
 	// update auto-repeat status
 	if (down)
 	{

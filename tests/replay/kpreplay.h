@@ -44,6 +44,7 @@ typedef struct
 	qboolean	show_window;	// the renderer's window is shown (hidden by default)
 	qboolean	guard;			// refdef_t and the entities end at a no-access page
 	qboolean	data_any;		// played whatever game data the folder holds
+	qboolean	mark_undrawn;	// the screen is filled with magenta before each BeginFrame
 } options_t;
 
 typedef struct
@@ -122,6 +123,7 @@ void		Host_SetFloatState (unsigned short cw, unsigned mxcsr);
 void		Host_RestoreFloatState (void);
 void		Host_UseGL (const char *library);
 unsigned char	*Host_ReadBack (int width, int height);
+qboolean	Host_FillMarker (void);
 void		Host_GLStrings (const char **renderer, const char **version);
 
 #endif

@@ -388,7 +388,11 @@ static qboolean PlayFrame (const call_t *c)
 	float	v1[3], v2[3];
 
 	if (!strcmp (c->name, "BeginFrame"))
+	{
+		if (opt.mark_undrawn && !Host_FillMarker ())
+			Rec_Mismatch ("the colour buffer could not be filled with the marker colour");
 		re.BeginFrame (FArg (c, 2));
+	}
 	else if (!strcmp (c->name, "RenderFrame"))
 		RenderFrame ();
 	else if (!strcmp (c->name, "EndFrame"))

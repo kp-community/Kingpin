@@ -193,6 +193,10 @@ void S_PaintChannels(int endtime)
 	playsound_t	*ps;
 
 	snd_vol = s_volume->value*256;
+	if (SV_DemoStopped ())
+		snd_vol = 0;		// a demo that is stopped is silent, a fast one quieter
+	else if (SV_DemoSpeed () > 1)
+		snd_vol = (int)(snd_vol / SV_DemoSpeed () * 1.41f);
 
 //Com_Printf ("%i to %i\n", paintedtime, endtime);
 	while (paintedtime < endtime)
