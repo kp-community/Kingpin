@@ -980,8 +980,8 @@ Draws the last few lines of output transparently over the game top
 */
 /* Kingpin: unless cl_oldchat is set, chat lines (first character has the high bit set, marked by the server) are drawn
    separately in the scoreboard font: word-wrapped, bottom anchored, fading out over 2 * con_notifytime (Con_DrawChat; with
-   hudsize -1, as kingpin.exe 1.21 did: scaled by width/640, grey).  The say: prompt is also drawn in that font (6 pixel
-   columns). */
+   hudsize -1, as kingpin.exe 1.21 did: scaled by width/640, grey).  The say: prompt is also drawn in that font, on a
+   step that follows the console's. */
 void Con_DrawNotify (void)
 {
 	int		x, v;
@@ -1130,26 +1130,31 @@ void Con_DrawNotify (void)
 	}
 
 
+	y = (int)(v * con_s);		// the bottom of the notify lines on the real screen
 	if (cls.key_dest == key_message)
 	{
-		if (con_s > 1.0f)
-			re.Set2DScale (con_s);
+		// the say: prompt as the community patch draws it, on the real screen: the console's advance + 2 (at least 11)
+		// for the text and one less for the prompt, 2 pixels below the notify lines
+		const char	*prompt = chat_team ? "say_team:" : "say:";
+		int		adv, x0;
+		float	glyph;
+
+		adv = SCR_ConAdvance () + 2;
+		if (adv < 11)
+			adv = 11;
+		glyph = adv * (CON_GLYPH_SCALE / CON_ADVANCE);
+		if (y)
+			y += 2;
 		con_notify_color[0] = 1;
 		con_notify_color[1] = 1;
 		con_notify_color[2] = 1;
-		if (chat_team)
-		{
-			DrawStringScoreboard (8, v, "say_team:", con_notify_color);
-			skip = 9;
-		}
-		else
-		{
-			DrawStringScoreboard (8, v, "say:", con_notify_color);
-			skip = 5;
-		}
+		skip = (int)strlen (prompt) + 1;
+		Con_DrawText (7, y, prompt, skip, adv - 1, glyph, con_notify_color, false);
+		x0 = 7 + skip * (adv - 1);
+
 		// the line scrolls sideways to keep the cursor in view; the cursor is an underscore over the character it is on
 		len = strlen (chat_buffer);
-		cols = ConVW()/12 - skip;
+		cols = (viddef.width - x0 - 8) / adv;
 		chat_scroll = Con_InputScroll (chat_scroll, chat_bufferpos, 0, len, cols);
 		shown = Con_CursorShown ();
 		for (x=0 ; x<cols && chat_scroll+x <= len ; x++)
@@ -1158,17 +1163,15 @@ void Con_DrawNotify (void)
 			if (chat_scroll+x == chat_bufferpos && shown)
 				c = '_';
 			if (c)
-				re.DrawCharScoreboard ( (x+skip)*12, v, c, con_notify_color, 1.0f, 1.0f);
+				re.DrawCharScoreboard (x0 + x*adv, y, c, con_notify_color, glyph, 1.0f);
 		}
-		v += 18;
-		if (con_s > 1.0f)
-			re.Set2DScale (1);
+		y += 2 * adv;		// the glyph's height
 	}
-	
-	if (v)
+
+	if (y)
 	{
 		SCR_AddDirtyPoint (0,0);
-		SCR_AddDirtyPoint (viddef.width-1, (int)(v * con_s));
+		SCR_AddDirtyPoint (viddef.width-1, y);
 	}
 }
 
