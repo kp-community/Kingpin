@@ -18,5 +18,5 @@ union SDL_Event;
 
 void IN_Event (const union SDL_Event *event);	// a keyboard or mouse event, from the pump
 
-extern qboolean	ActiveApp;	// the game window has the focus and is not minimised (win32/sys_win.c)
+extern qboolean	ActiveApp;	// the game window has the focus and is not minimised (win32/sys_win.c, unix/sys_unix.c)
 extern qboolean	Minimized;	// the game window is minimised

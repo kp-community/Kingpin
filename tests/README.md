@@ -396,16 +396,15 @@ as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.e
   config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
 - with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
   frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
-  off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), and
-  `null_digest digest.txt`; `play.cfg` runs `demomap`, then sets `nextserver quit`, so the engine quits at the demo's
-  end as the host does. The null renderer opens no window.
+  off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), the demo
+  ending at its end as in the host (`cl_demowait 0`), and `null_digest digest.txt`; `play.cfg` runs `demomap`, then
+  sets `nextserver quit`, so the engine quits at the demo's end as the host does. The null renderer opens no window.
 
 A demo passes when two plays reach its end (the engine's exit code is 0) with the same digest from the first frame that
 draws the world, and that digest is the hash file's `digest` line (made by the host) in every field, but for the fields
 `host/engine.rules` names for the demo, one line each: `DEMO FIELD... # reason`. A rule that a play does not need is
-reported as stale. The `calls` section is not compared: the client draws several random numbers in one call's arguments,
-whose order of evaluation C leaves to the compiler, so it differs between compilers; the report says which host
-environments' `calls` hash the engine's equals. The engine's own clock is the system's, so what the client times by it
+reported as stale. The `calls` section is not compared: it carries the client's floating-point results, which may
+differ between compilers; the report says which host environments' `calls` hash the engine's equals. The engine's own clock is the system's, so what the client times by it
 can differ from the host's too: the console's cursor before the first world frame (which the digest leaves out), and in
 a demo with printed messages, how many frames a notify line stays (`con_notifytime`). `KP_GAME_DIR` must be a short path
 without spaces or characters outside ASCII (the engine refuses a `cddir` of more than 112 characters, and its command
