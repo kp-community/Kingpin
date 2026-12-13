@@ -2806,13 +2806,14 @@ void CL_CalcViewValues (void)
 	if (view_flame_active && cl_player_entity_ptr)
 	{
 		if (CL_ViewDragging ())
-		{	// the view is turned by hand: the effect runs without the flamethrower bit and is not drawn with the gun
+		{	// the view is turned by hand: no new flame comes from it, and the chain is not marked broken for that, so
+			// it carries on (is not started again) when the button is let go
 			int		renderfx2 = view_flame_ent->renderfx2;
 
 			view_flame_ent->renderfx2 &= ~RF2_FLAMETHROWER;
 			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
 			view_flame_ent->renderfx2 = renderfx2;
-			view_flame_active = 0;
+			view_flame_was_broken_flag = 0;
 		}
 		else
 			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
