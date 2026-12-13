@@ -215,6 +215,14 @@ void *QGL_GetProcAddress( const char *name )
 	return ( void * ) p;
 }
 
+/*
+** QGL_SetSwapInterval (qgl.h): nothing without WGL_EXT_swap_control, whose function R_Init fetches.
+*/
+qboolean QGL_SetSwapInterval( int interval )
+{
+	return !qwglSwapIntervalEXT || qwglSwapIntervalEXT( interval );
+}
+
 void GLimp_EnableLogging( qboolean enable )
 {
 	if ( enable )

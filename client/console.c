@@ -478,7 +478,6 @@ void Con_Init (void)
 // register our commands
 //
 	con_notifytime = Cvar_Get ("con_notifytime", "8", 0);
-	Cvar_Get ("gl_driver", "", 0);
 	con_scale = Cvar_Get ("con_scale", "0", CVAR_ARCHIVE);
 	con_highres = Cvar_Get ("con_highres", "0", 0);
 	con_brightness = Cvar_Get ("con_brightness", "1", CVAR_ARCHIVE);
