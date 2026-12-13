@@ -2419,7 +2419,7 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
-	cl_async = Cvar_Get ("cl_async", "1", CVAR_ARCHIVE);		// community patch names: 0 = one command per frame, as the original game
+	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
 	// movement predicted between commands, a clock that follows the snapshots without jumps). 0: the view moves only
 	// when a command is sent, as before; for comparison and troubleshooting. Not saved, so a 0 cannot be left behind
@@ -2703,6 +2703,7 @@ void CL_SendCommand (void)
 
 
 extern cvar_t	*s_reverb_test;			// snd_dma's cvar "s_reverb_test"
+extern cvar_t	*s_reverb;				// 0: none, 1: the echoes of s_reverb_test, 2 and up: the room reverb
 extern cvar_t	*cl_parental_password;	// CL_Frame compares its string with parental_buf
 extern char		parental_buf[];	// char[32]
 extern cvar_t	*s_khz;
@@ -2711,7 +2712,8 @@ extern cvar_t	*s_reverb_count;
 extern cvar_t	*s_reverb_volscale;
 int		CL_UpdateReverb_count = 0;
 
-// traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume
+// s_reverb 1: traces up from the view origin; a high open ceiling turns on the reverb (s_reverb_test) and sets its delay / count / volume.
+// Any other s_reverb leaves the echoes off; 2 and up measure the room for the reverb of snd_reverb.c
 void CL_UpdateReverb (void)
 {
 	vec3_t	end;
@@ -2719,6 +2721,13 @@ void CL_UpdateReverb (void)
 	float	h;
 	double	f;
 	static vec3_t	last_loc;
+
+	S_ReverbListener (s_reverb->value >= 2 && cls.state == ca_active, cl.refdef.vieworg, cl.frame.playerstate.rdflags & RDF_UNDERWATER);
+	if (s_reverb->value != 1)
+	{
+		s_reverb_test->value = 0;
+		return;
+	}
 
 	if (s_khz->value != 22)
 	{

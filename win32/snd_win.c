@@ -96,6 +96,12 @@ static const char *DSoundError( int error )
 	return "unknown";
 }
 
+// the secondary buffer goes on playing while the window is not active (DSBCAPS_GLOBALFOCUS): muted then, unless s_focus is 0
+static void DS_SetFocusVolume( qboolean active )
+{
+	pDSBuf->lpVtbl->SetVolume( pDSBuf, !active && ( !s_focus || s_focus->value ) ? DSBVOLUME_MIN : DSBVOLUME_MAX );
+}
+
 /*
 ** DS_CreateBuffers
 */
@@ -165,7 +171,7 @@ static qboolean DS_CreateBuffers( void )
 	// create the secondary buffer we'll actually work with
 		memset (&dsbuf, 0, sizeof(dsbuf));
 		dsbuf.dwSize = sizeof(DSBUFFERDESC);
-		dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS;	// s_focus 0 keeps it playing in the background; s_focus 1 releases it (S_Activate)
+		dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME | DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS;	// it keeps playing in the background; S_Activate sets its volume
 		dsbuf.dwBufferBytes = SECONDARY_BUFFER_SIZE;
 		dsbuf.lpwfxFormat = &format;
 
@@ -216,6 +222,9 @@ static qboolean DS_CreateBuffers( void )
 
 		pDSBuf = pDSPBuf;
 	}
+
+	if ( pDSBuf != pDSPBuf )
+		DS_SetFocusVolume( ActiveApp );
 
 	// Make sure mixer is active
 	pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
@@ -847,23 +856,21 @@ between a deactivate and an activate.
 */
 void S_Activate (qboolean active)
 {
+	if ( !pDS || !cl_hwnd || !snd_isdirect )
+		return;
+
+	if ( pDSBuf && pDSBuf != pDSPBuf )
+	{
+		DS_SetFocusVolume( active );
+		return;
+	}
+
+	// the primary buffer (s_primary 1) has no volume control and cannot play in the background: it goes
 	if ( active )
 	{
-		if ( pDS && cl_hwnd && snd_isdirect && !pDSBuf )		// s_focus 0 kept the buffers: nothing to do
-		{
-			if ( !DS_CreateBuffers() )
-				S_Shutdown ();
-		}
+		if ( !pDSBuf && !DS_CreateBuffers() )
+			S_Shutdown ();
 	}
 	else
-	{
-		// s_focus 0: the secondary buffer (DSBCAPS_GLOBALFOCUS) keeps playing; the primary buffer (s_primary 1) cannot, so it goes as before
-		if ( s_focus && !s_focus->value && pDSBuf && pDSBuf != pDSPBuf )
-			return;
-		if ( pDS && cl_hwnd && snd_isdirect )
-		{
-			DS_DestroyBuffers();
-		}
-	}
+		DS_DestroyBuffers();
 }
-

@@ -1,0 +1,3 @@
+# The sections of the renderer digest in which the engine is known to differ from kphost for a demo, with the reason
+# (play.py engine; tests/README.md, "The real engine"): DEMO SECTION... # reason
+poison refdef ents dlights particles # client/cl_tent.c draws two random numbers in one expression for a gib's height (frand () + Q_rand ()); the order of the two calls is the compiler's, and MSVC's is not GCC's

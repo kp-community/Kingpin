@@ -14,13 +14,24 @@ See the GNU General Public License for more details.
 */
 // the stub game: a small game library written from game/game.h for the tests (no game's own code). Clients connect,
 // take a name and a skin from their userinfo, enter the game, move with the engine's Pmove and chat; the map's first
-// inline model turns and slides back and forth, so every server frame changes something.
+// inline model turns and slides back and forth, so every server frame changes something. On a map the game sets a
+// status bar whose numbers change each frame, and centre-prints every two seconds, so the client draws its HUD.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
 #define TAG_LEVEL	766		// freed at each map
+#define CENTER_FRAMES	20		// a centre print every 20 server frames
+
+// the client's layout commands (client/cl_scrn.c): health and armour, ammunition with its icon (stat 2), cash, a
+// string, a scoreboard string, a picture, and a number drawn while stat 14 (the frags) is not 0
+static char statusbar[] =
+	"hnum anum 2 frags "
+	"xv 0 yb -24 string \"gen_rooms\" "
+	"xl 8 yt 40 dmstr 999 \"generated\" "
+	"xl 8 yt 64 picn /pics/gen_icon.tga "
+	"if 14 xr -64 yt 40 num 3 14 endif";
 
 typedef struct
 {
@@ -37,6 +48,7 @@ static int				framenum;
 static int				numbounds;
 static edict_t			*mover;
 static edict_t			*pm_passent;
+static int				ammo_icon;
 
 static game_client_t *Client (edict_t *ent)
 {
@@ -151,6 +163,9 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	if (!entities[0])
 		return;		// a demo or a cinematic: no map
 
+	gi.configstring (CS_STATUSBAR, statusbar);
+	ammo_icon = gi.imageindex ("/pics/gen_icon.tga");
+
 	mover = &edicts[maxclients + 1];
 	mover->inuse = true;
 	mover->s.number = maxclients + 1;
@@ -160,11 +175,33 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	ge.num_edicts = maxclients + 2;
 }
 
+// the stats the status bar draws: they count up or down each frame, the health past the 25 below which it blinks
+static void Game_SetStats (edict_t *ent)
+{
+	short	*stats = ent->client->ps.stats;
+
+	stats[STAT_HEALTH] = (short)(100 - framenum % 100);
+	stats[STAT_AMMO_ICON] = (short)ammo_icon;
+	stats[STAT_AMMO] = (short)(framenum % 50);
+	stats[STAT_ARMOR3] = (short)(framenum % 100);
+	stats[STAT_CASH] = (short)(framenum * 10 % 1000);
+	stats[STAT_FRAGS] = (short)(framenum / 10 % 100);
+	if (framenum % CENTER_FRAMES == CENTER_FRAMES / 2)
+		gi.centerprintf (ent, "generated\nframe %d", framenum);
+}
+
 static void Game_RunFrame (void)
 {
+	int		i;
+
 	framenum++;
 	if (!mover)
 		return;
+	for (i = 1; i <= maxclients; i++)
+	{
+		if (edicts[i].inuse)
+			Game_SetStats (&edicts[i]);
+	}
 	mover->s.origin[0] = (float)(framenum % 40 < 20 ? framenum % 20 : 20 - framenum % 20) * 4;
 	mover->s.angles[1] = (float)(framenum * 9 % 360);
 	gi.linkentity (mover);

@@ -113,6 +113,7 @@ void S_TransferPaintBuffer(int endtime)
 			paintbuffer[i].left = paintbuffer[i].right = sin((paintedtime+i)*0.1)*20000*256;
 	}
 
+	S_ReverbProcess (paintbuffer, endtime - paintedtime);
 
 	if (dma.samplebits == 16 && dma.channels == 2)
 	{	// optimized case
@@ -172,9 +173,6 @@ void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int endtime, int offset
 void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int endtime, int offset);
 void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int offset);
 
-// a stereo sound is never on the reverb path (it is mixed as an ordinary channel)
-#define CH_STEREO(ch)	((ch)->sfx && (ch)->sfx->cache && (ch)->sfx->cache->stereo)
-
 
 extern qboolean	s_capturing;
 void S_CaptureWrite (portable_samplepair_t *pb, int count);
@@ -182,6 +180,14 @@ extern cvar_t	*s_reverb_test;
 extern cvar_t	*s_reverb_delay;
 extern cvar_t	*s_reverb_count;
 extern cvar_t	*s_reverb_volscale;
+
+// the echoes of s_reverb_test are for the listener's own mono 16-bit sounds
+static qboolean S_EchoChannel (const channel_t *ch)
+{
+	const sfxcache_t	*sc = ch->sfx ? ch->sfx->cache : NULL;
+
+	return s_reverb_test->value && s_khz->value == 22 && ch->entnum == cl.playernum+1 && sc && !sc->stereo && sc->width == 2;
+}
 
 void S_PaintChannels(int endtime)
 {
@@ -269,7 +275,7 @@ void S_PaintChannels(int endtime)
 				count = end - ltime;
 
 				// might be stopped by running out of data
-				if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1 && !CH_STEREO(ch))
+				if (S_EchoChannel (ch))
 				{
 					if ((int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end < count)
 						count = (int)s_reverb_delay->value * (int)s_reverb_count->value - ltime + ch->end;
@@ -286,12 +292,7 @@ void S_PaintChannels(int endtime)
 					if (sc->stereo)
 						S_PaintChannelFromStereo16 (ch, sc, count, ltime - paintedtime);
 					else if (sc->width == 1)
-					{	// only the 16-bit path plays the echoes (count past ch->end): paint the sound, not what follows it
-						int		n = (ch->end - ltime < count) ? ch->end - ltime : count;
-
-						if (n > 0)
-							S_PaintChannelFrom8(ch, sc, n, ltime - paintedtime);
-					}
+						S_PaintChannelFrom8(ch, sc, count, ltime - paintedtime);
 					else
 						S_PaintChannelFrom16(ch, sc, count, ltime - paintedtime);
 	
@@ -313,7 +314,7 @@ void S_PaintChannels(int endtime)
 					}
 					else				
 					{	// channel just stopped
-						if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1 && !CH_STEREO(ch))
+						if (S_EchoChannel (ch))
 						{
 							if (ltime >= (int)s_reverb_delay->value * (int)s_reverb_count->value + ch->end)
 							{
@@ -406,7 +407,7 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	int i, j, aoff;
 	float scale;
 
-	if (s_reverb_test->value && s_khz->value == 22 && ch->entnum == 1)
+	if (S_EchoChannel (ch))
 	{
 		scale = 1;
 		for (i=0 ; i<(int)s_reverb_count->value ; i++)

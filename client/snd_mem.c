@@ -450,7 +450,18 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 	copy->cache = nsc;
 	nsc->length = sfx->cache->length;
 	nsc->loopstart = sfx->cache->loopstart;
-	ResampleSfx (copy, sfx->cache->speed * scale, sfx->cache->width, sfx->cache->data);
+	if (sfx->cache->width == 1)
+	{	// an 8-bit cache holds signed samples, ResampleSfx reads the unsigned ones of a wav file
+		byte	*in = Z_Malloc (sfx->cache->length + 1);
+		int		i;
+
+		for (i = 0 ; i < sfx->cache->length ; i++)
+			in[i] = sfx->cache->data[i] ^ 0x80;
+		ResampleSfx (copy, sfx->cache->speed * scale, 1, in);
+		Z_Free (in);
+	}
+	else
+		ResampleSfx (copy, sfx->cache->speed * scale, sfx->cache->width, sfx->cache->data);
 	nsc->stereo = sfx->cache->stereo;
 	strcpy (copy->name, sfx->name);
 	copy->registration_sequence = sfx->registration_sequence;

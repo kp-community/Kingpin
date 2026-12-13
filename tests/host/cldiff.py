@@ -97,7 +97,8 @@ def read_log(path: Path) -> Log:
     return log
 
 
-def _sha(lines: list[str], digits: int) -> str:
+def sha_lines(lines: list[str], digits: int) -> str:
+    """the first digits hex digits of the SHA-256 of the lines"""
     h = hashlib.sha256()
     for line in lines:
         h.update(line.encode("latin-1") + b"\n")
@@ -110,12 +111,12 @@ def state_hashes(log: Log) -> dict[str, str]:
     blocks = []
     for i in range(0, len(log.groups), BLOCK):
         part = log.groups[i : i + BLOCK]
-        blocks.append(_sha([x for g in part for x in g.state + g.events], 4))
+        blocks.append(sha_lines([x for g in part for x in g.state + g.events], 4))
     return {
         "frames": str(log.frames),
-        "q": _sha([x for g in log.groups for x in g.state], 16),
-        "ev": _sha([x for g in log.groups for x in g.events], 16),
-        "ticks": _sha([x for g in log.groups for x in g.ticks], 16),
+        "q": sha_lines([x for g in log.groups for x in g.state], 16),
+        "ev": sha_lines([x for g in log.groups for x in g.events], 16),
+        "ticks": sha_lines([x for g in log.groups for x in g.ticks], 16),
         "blocks": "".join(blocks),
     }
 
