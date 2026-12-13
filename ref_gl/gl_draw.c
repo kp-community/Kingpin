@@ -479,7 +479,10 @@ void Draw_Fill (int x, int y, int width, int height, int paletteIndex)
 	byte	*color;
 
 	if ( (unsigned)paletteIndex > 255)
+	{
 		ri.Sys_Error (ERR_FATAL, "Draw_Fill: bad color");
+		return;
+	}
 
 	qglDisable (GL_TEXTURE_2D);
 
