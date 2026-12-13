@@ -67,7 +67,7 @@ input line, is a grey underscore and 0x1D..0x1F are '='.
 #define CON_STRING_SCALE	(13.0f / 22)
 
 // The 12 text colours of the community patch.  A console line's colour is picked by its log level (Con_LevelColor).
-static const float	con_colors[12][3] =
+const float	con_colors[12][3] =
 {
 	{ 0.775f, 0.70f, 0.625f },	// 0: the default text; DrawString
 	{ 0.9f, 0.9f, 0.9f },		// 1: grey; DrawAltString and the cursor
@@ -82,12 +82,6 @@ static const float	con_colors[12][3] =
 	{ 0.9f, 0.9f, 0.9f },		// 10: grey
 	{ 0.75f, 0.0f, 0.0f }		// 11: dark red
 };
-#define CON_COLOR_TEXT		(con_colors[0])
-#define CON_COLOR_ALT		(con_colors[1])
-#define CON_COLOR_YELLOW	(con_colors[2])
-#define CON_COLOR_RED		(con_colors[4])
-#define CON_COLOR_GREY		(con_colors[10])
-
 static void Con_DrawGlyph (int x, int y, int c, const float *color, float scale, float alpha)
 {
 	c &= 127;
@@ -101,46 +95,39 @@ static void Con_DrawGlyph (int x, int y, int c, const float *color, float scale,
 	re.DrawCharScoreboard (x, y, c, color, scale, alpha);
 }
 
-// a console or notify line of con.linewidth characters
-static void Con_DrawLine (int y, const char *text, const float *color, float alpha)
+// up to len characters of s in the scoreboard font, one every advance pixels
+void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color, qboolean capitals)
 {
-	int		x;
+	int		i, c;
 
-	for (x = 0 ; x < con.linewidth && text[x] ; x++)
-		Con_DrawGlyph ( (x+1)*CON_ADVANCE, y, text[x], color, CON_GLYPH_SCALE, alpha);
+	for (i = 0 ; i < len && s[i] ; i++, x += advance)
+	{
+		c = s[i] & 127;
+		if (capitals && c >= 'a' && c <= 'z')
+			c -= 'a' - 'A';
+		Con_DrawGlyph (x, y, c, color, scale, 1.0f);
+	}
 }
 
-static void Con_DrawCapitals (int x, int y, const char *s, const float *color)
+// a console or notify line of con.linewidth characters
+static void Con_DrawLine (int y, const char *text, const float *color)
 {
-	int		c;
-
-	for ( ; *s ; s++, x += CON_ADVANCE)
-	{
-		c = *s & 127;
-		if (c >= 'a' && c <= 'z')
-			c -= 'a' - 'A';
-		Con_DrawGlyph (x, y, c, color, CON_STRING_SCALE, 1.0f);
-	}
+	Con_DrawText (CON_ADVANCE, y, text, con.linewidth, CON_ADVANCE, CON_GLYPH_SCALE, color, false);
 }
 
 void DrawString (int x, int y, char *s)
 {
-	Con_DrawCapitals (x, y, s, CON_COLOR_TEXT);
+	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_TEXT, true);
 }
 
 void DrawAltString (int x, int y, char *s)
 {
-	Con_DrawCapitals (x, y, s, CON_COLOR_ALT);
+	Con_DrawText (x, y, s, (int)strlen (s), CON_ADVANCE, CON_STRING_SCALE, CON_COLOR_ALT, true);
 }
 
 void DrawStringScoreboard (int x, int y, char *s, const float *color)
 {
-	while (*s)
-	{
-		re.DrawCharScoreboard (x, y, *s, color, 1.0f, 1.0f);
-		x+=10;
-		s++;
-	}
+	Con_DrawText (x, y, s, (int)strlen (s), 10, 1.0f, color, false);
 }
 
 
@@ -887,7 +874,7 @@ void Con_DrawNotify (void)
 		if (cl_oldchat->value == 0 && (unsigned char)text[0] >= 0x80)
 			continue;
 		
-		Con_DrawLine (v, text, Con_LevelColor (CON_LEVEL(i)), 1.0f);
+		Con_DrawLine (v, text, Con_LevelColor (CON_LEVEL(i)));
 		v += CON_ROW;
 	}
 	if (con_s > 1.0f)
@@ -1108,7 +1095,7 @@ void Con_DrawConsole (float frac)
 		CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
 		Com_sprintf (dltext, sizeof(dltext), "%s: %dk / %dk (%d%%)", cls.downloadname, have, total, cls.downloadpercent);
 		y -= CON_ROW;
-		Con_DrawLine (y, dltext, CON_COLOR_ALT, 1.0f);
+		Con_DrawLine (y, dltext, CON_COLOR_ALT);
 	}
 
 	if (con.display != con.current)
@@ -1122,13 +1109,13 @@ void Con_DrawConsole (float frac)
 	{
 	// the status line (loading progress) sits under the newest text
 		y -= CON_ROW;
-		Con_DrawLine (y, con_status, CON_COLOR_TEXT, 1.0f);
+		Con_DrawLine (y, con_status, CON_COLOR_TEXT);
 	}
 
 	for (row = con.display ; y > 0 && row >= 0 && con.current - row < con.totallines ; row--)
 	{
 		y -= CON_ROW;
-		Con_DrawLine (y, con.text + (row % con.totallines)*con.linewidth, Con_LevelColor (CON_LEVEL(row)), 1.0f);
+		Con_DrawLine (y, con.text + (row % con.totallines)*con.linewidth, Con_LevelColor (CON_LEVEL(row)));
 	}
 
 // draw the input prompt, user text, and cursor if desired
