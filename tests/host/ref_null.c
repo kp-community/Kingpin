@@ -44,6 +44,8 @@ static int				num_models, num_images;
 static rr_buf_t			sections[NUM_SECTIONS];
 static FILE				*digest, *trace;
 static int				frames, world_frames;
+static char				frame_digest[NUM_SECTIONS * (16 + DIGEST_HEX)];	// " <section>=<hex>" for each section
+static qboolean			frame_digested;
 
 void Null_SetOutput (FILE *digest_file, FILE *trace_file)
 {
@@ -374,10 +376,11 @@ static void Null_BeginFrame (float camera_separation)
 {
 }
 
-// the frame's digest line: the first DIGEST_HEX hex digits of each section's SHA-256 ("-" for an empty section)
+// The frame's digest: for each section, the first DIGEST_HEX hex digits of its SHA-256 ("-" for an empty section).
 static void Null_EndFrame (void)
 {
 	char	hex[SHA256_HEX];
+	size_t	n = 0;
 	int		i;
 
 	frames++;
@@ -387,24 +390,29 @@ static void Null_EndFrame (void)
 		for (i = 0; i < NUM_SECTIONS; i++)
 			fwrite (sections[i].p, 1, sections[i].len, trace);
 	}
-	if (digest)
-	{
-		fprintf (digest, "frame %d world=%d", frames, world_frames);
-		for (i = 0; i < NUM_SECTIONS; i++)
-		{
-			if (sections[i].len)
-			{
-				SHA256_Of (sections[i].p, sections[i].len, hex);
-				hex[DIGEST_HEX] = 0;
-			}
-			else
-				strcpy (hex, "-");
-			fprintf (digest, " %s=%s", section_names[i], hex);
-		}
-		fprintf (digest, "\n");
-	}
 	for (i = 0; i < NUM_SECTIONS; i++)
+	{
+		if (sections[i].len)
+		{
+			SHA256_Of (sections[i].p, sections[i].len, hex);
+			hex[DIGEST_HEX] = 0;
+		}
+		else
+			strcpy (hex, "-");
+		n += snprintf (frame_digest + n, sizeof (frame_digest) - n, " %s=%s", section_names[i], hex);
 		sections[i].len = 0;
+	}
+	if (digest)
+		fprintf (digest, "frame %d world=%d%s\n", frames, world_frames, frame_digest);
+	frame_digested = true;
+}
+
+const char *Null_FrameDigest (void)
+{
+	qboolean	drawn = frame_digested;
+
+	frame_digested = false;
+	return drawn ? frame_digest : NULL;
 }
 
 static void Null_AppActivate (qboolean activate)

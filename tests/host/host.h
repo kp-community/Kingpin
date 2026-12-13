@@ -24,8 +24,9 @@ struct game_import_s;
 struct game_export_s;
 
 // sys_unix.c
-extern int		host_time;			// the virtual clock (Sys_Milliseconds), in milliseconds
-extern jmp_buf	host_quit;			// Sys_Quit returns here
+extern const char	host_os[];		// the system's name, in the client-state log
+extern int			host_time;		// the virtual clock (Sys_Milliseconds), in milliseconds
+extern jmp_buf		host_quit;		// Sys_Quit returns here
 void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
 
 // client.c
@@ -33,8 +34,18 @@ void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its config
 int		Host_ClientActive (void);
 
 // ref_null.c
-void	Null_GetRefAPI (struct refexport_s *re);
-void	Null_SetOutput (FILE *digest, FILE *trace);	// each frame's section hashes, and its sections in full (NULL: none)
+void		Null_GetRefAPI (struct refexport_s *re);
+void		Null_SetOutput (FILE *digest, FILE *trace);	// each frame's section hashes, and its sections in full (NULL: none)
+const char	*Null_FrameDigest (void);	// " <section>=<hash>..." of the frame drawn since the last call, or NULL
+
+// clrec.c: the client-state log
+void	Clrec_Open (FILE *f);
+void	Clrec_Close (void);
+void	Clrec_Parsed (void);						// the client asks for its next datagram
+void	Clrec_Received (const void *data, int len);	// the client is given a datagram
+void	Clrec_Sent (const void *data, int len);		// the client sends one
+void	Clrec_Print (const char *text);				// console text
+void	Clrec_Tick (void);							// after each frame
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);

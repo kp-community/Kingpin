@@ -23,8 +23,9 @@ See the GNU General Public License for more details.
 
 #include "host.h"
 
-int		host_time;
-jmp_buf	host_quit;
+const char	host_os[] = "linux";
+int			host_time;
+jmp_buf		host_quit;
 
 int Sys_Milliseconds (void)
 {
@@ -83,6 +84,7 @@ int Sys_ConsoleInputFd (void)
 void Sys_ConsoleOutput (char *string)
 {
 	fputs (string, stdout);
+	Clrec_Print (string);
 }
 
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)

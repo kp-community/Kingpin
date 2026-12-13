@@ -7,7 +7,7 @@ list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c)
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
-	main.c client.c net_unix.c ref_null.c snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c ${_engine})
+	main.c client.c clrec.c net_unix.c ref_null.c snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c ${_engine})
 # compiled as the engine is: its definitions and its generated headers
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kp_obj_client,COMPILE_DEFINITIONS>)
 target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kp_obj_client,INCLUDE_DIRECTORIES>)
@@ -23,9 +23,12 @@ add_test(NAME host.content
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../replay/run.py" content "${_work}/game")
 set_tests_properties(host.content PROPERTIES FIXTURES_SETUP host_data LABELS host)
 add_test(NAME host.generated_demo
-	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated")
+	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
+		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")
 set_tests_properties(host.generated_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 120)
+add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")
+set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated" TIMEOUT 60)
 add_test(NAME host.retail_demos
 	COMMAND ${_play} demos --kphost $<TARGET_FILE:kphost> --game "${KP_GAME_DIR}" --demos "${KP_DEMO_DIR}"
-		--out "${_work}/out/retail")
+		--out "${_work}/out/retail" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail")
 set_tests_properties(host.retail_demos PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)

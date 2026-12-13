@@ -38,14 +38,14 @@ static int		engine_argc;
 static at_t		at[MAX_AT];
 static int		num_at;
 static int		msec = 10, max_frames = 100000;
-static FILE		*digest, *trace, *configstrings;
+static FILE		*digest, *trace, *configstrings, *clrec;
 static qboolean	demo_started, demo_ended;
 
 static void Usage (void)
 {
 	fprintf (stderr, "usage, from the game folder:\n"
 		"  kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE]\n"
-		"         [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
+		"         [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
 	exit (2);
 }
 
@@ -94,6 +94,8 @@ static void Options (int argc, char **argv)
 			trace = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--configstrings") && i + 1 < argc)
 			configstrings = OpenOut (argv[++i]);
+		else if (!strcmp (argv[i], "--clrec") && i + 1 < argc)
+			clrec = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
 		else if (!strcmp (argv[i], "--at") && i + 2 < argc && num_at < MAX_AT)
@@ -165,6 +167,7 @@ static qboolean Run (void)
 		host_time += msec;
 		sys_frame_exact_ms = msec;
 		Qcommon_Frame (msec);
+		Clrec_Tick ();
 		if (!CheckFrame (frame))
 			return false;
 	}
@@ -178,6 +181,8 @@ int main (int argc, char **argv)
 	Options (argc, argv);
 	Host_SetHome (home);
 	Null_SetOutput (digest, trace);
+	if (clrec)
+		Clrec_Open (clrec);
 
 	if (!setjmp (host_quit))
 		return Run () ? 0 : 1;
@@ -188,6 +193,11 @@ int main (int argc, char **argv)
 		fclose (trace);
 	if (configstrings)
 		fclose (configstrings);
+	if (clrec)
+	{
+		Clrec_Close ();
+		fclose (clrec);
+	}
 	if (demo && !demo_ended)
 	{
 		fprintf (stderr, "kphost: quit before the demo's end\n");

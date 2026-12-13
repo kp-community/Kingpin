@@ -219,17 +219,20 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
 | `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; no thread and no TCP connection starts |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
+| `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides |
 | `host/play.py` | plays demos in `kphost` and checks them |
+| `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
+| `host/hashes/` | the demos' hash files: `generated.clhash`, and `retail/<demo>.clhash` for kp-bench's demos |
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
 `net_unix.c` include them, with the functions they replace renamed out of the way.
 
 ```
-kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE] [--demo NAME]
-       [--at FRAME COMMAND]... [+engine command line]
+kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE] [--clrec FILE]
+       [--demo NAME] [--at FRAME COMMAND]... [+engine command line]
 ```
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
@@ -243,6 +246,7 @@ kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--conf
   and, for each section of the frame's calls (`refdef`, `ents`, `dlights`, `particles`, `2d`, `anims`, `calls`), the
   first 8 hex digits of the SHA-256 of its text, `-` when it is empty. `--trace FILE` writes the text itself.
 - `--configstrings FILE`: the client's configstrings once it is active, one `cs <index> "<string>"` line each.
+- `--clrec FILE`: the client-state log.
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
 - The host starts the engine with `noudp 1` (no socket) and `con_loglevel warn` (the log's records carry real time,
@@ -254,11 +258,15 @@ The tests:
 |---|---|
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), then checks it |
+| `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
-same digest, and the configstrings the client holds once it is active must be those the demo sets before its first
-frame, as `play.py` reads them from the file.
+same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
+sets before its first frame, as `play.py` reads them from the file, and the log's hashes must be those of the demo's
+hash file (see "The client-state log"). A retail demo whose hash file is for another recording or other data is
+skipped. The home folders are new folders in the system's temporary folder, moved to the play's folder afterwards: the
+engine cuts its paths at 128 characters, so a home folder deep in the build tree would change which files it finds.
 
 ```
 cmake --preset linux-gcc -DKP_BUILD_TESTS=ON
@@ -275,9 +283,88 @@ game folder on the Linux file system run much faster than ones under `/mnt`.
 
 | Command | What |
 |---|---|
-| `generated --kphost EXE --game DIR --out DIR` | records the generated demo and checks it |
-| `demos --kphost EXE --game DIR --demos DIR --out DIR` | checks each demo of a folder |
+| `generated --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]]` | records the generated demo and checks it |
+| `demos --kphost EXE --game DIR --demos DIR --out DIR [--hashes DIR [--bless]]` | checks each demo of a folder |
+| `explain --kphost EXE --game DIR --demo FILE --hashes DIR --out DIR [--commit REV] [--rules FILE]` | plays the demo in `kphost` built at its hash file's commit and in `EXE`, and compares the two logs (`cldiff.py`) |
 | `configstrings DEMO` | the configstrings a demo sets before its first frame |
+
+Without `--hashes` no hash file is read. `--bless` writes the hash files instead of checking them.
+
+## The client-state log
+
+`kphost --clrec FILE` logs what the client makes of the server's datagrams, field by field: the configstrings, the
+entity baselines, each server frame with its player state and entities, the layout and the inventory, what the client
+printed while it parsed, the datagrams it read and sent, and after each frame what it computes from them. The host
+reads the client's own variables at three points it owns (`host/clrec.c`): when the client asks the packet queue for
+its next datagram (the one before is parsed by then), when it sends one, and after each frame. Nothing is added to
+the engine.
+
+```
+clrec 1
+host os=linux arch=x86_64 cc=gcc protocol=32
+pkt 57 rel=0 ack=55 relack=1 len=412 dropped=0
+print "..."
+cs 33 "maps/sy1.bsp"
+base 12 modelindex=3 origin=128,64,24
+frame 87 delta=86 time=8700 valid=1 nents=41 suppress=0 areabits=0300...
+ps origin=8192,4096,1536 gunframe=4
+e 12 origin=130,64,24 frame=5
+x 14
+c 87
+out 58 rel=0 ack=87 relack=0 len=25 sha=... cmd msec=10 buttons=0 angles=0,0,0 ...
+tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... refdef=... calls=...
+```
+
+- One record per line, fields by name in the renderer recording's text form (`replay/rrtext.h`): floats with `%.9g`,
+  which gives their bits back. A reader refuses a first line it does not know.
+- `cs`, `base`, `layout`, `inv`, `ps` and `e` lines hold only what changed since the same thing was last written; an
+  entity that was not in the last frame gets an `e` line even if none of its fields changed, and `x` names one that
+  left. `c` ends a server frame.
+- The entity and player-state fields are what the network carries and the model lighting the client takes from it;
+  the client's own scratch fields (`flamejunc_head`, `last_time`...) and the server's are left out.
+- `pkt` is a datagram the client read (`refused=1` when the netchan's incoming sequence is not the datagram's after it; `pkt oob "..."` for an
+  out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
+  command.
+- `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
+  prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in `--digest`).
+  It is what the client computes in floating point from the state.
+
+**The hash file** (`host/hashes/<demo>.clhash`) is what `--bless` writes from the first play's log:
+
+```
+clhash 1
+recording sha256=<the demo's SHA-256>
+data pak0.pak sha256=<the game folder's pak0.pak>      (content generated, for the generated demo)
+reference preset=linux-gcc
+set msec=10
+state frames=60 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
+raw os=linux arch=x86_64 cc=clang ticks=<16 hex>
+raw os=linux arch=x86_64 cc=gcc ticks=<16 hex>
+```
+
+- `state` is the check everywhere: `q` hashes every line but the events and the ticks, `ev` the events (`print`,
+  `layout`, `inv`), `blocks` the state and events of each ten frames, so a mismatch says where it starts.
+- `raw` lines hash the tick lines, one per environment (system, processor, compiler): the floating-point results and
+  the renderer calls may differ between compilers. A check compares the line of its own environment, and passes with
+  a note when the file has none; a bless keeps the other environments' lines when the state is unchanged, and drops
+  them when it is not.
+- Bless on `linux-gcc` and `linux-clang`: `play.py demos ... --hashes tests/host/hashes/retail --bless` (and
+  `generated` with `tests/host/hashes`). The pull request shows which hashes changed.
+
+**When a check fails**, `play.py explain` plays the demo in `kphost` built at the commit that last changed its hash
+file (with the hash file's preset; the build is kept in `<out>/cache`) and in the build under test, and hands the two
+logs to `cldiff.py`:
+
+```
+cldiff.py A.clrec B.clrec [--rules FILE] [--limit N]
+```
+
+It lines the logs up by server frame and the entities by number, and lists each difference with where it starts and
+ends (`DIFFERENT e 12.renderfx2: 0 in A, 4 in B, frames 10..300 (291)`). The verdict is SAME, TINY (only tick lines
+differ), EXPECTED (every other difference matches a rule), DIFFERENT or MISSING (a log holds no frames). A rules file
+names intended differences, one per line: `KIND KEY # reason`, where KIND is `only-a`, `only-b`, `changed` or `any` and
+KEY is a difference's key with `*` and `?` as wildcards (`field e.renderfx2`, `field ps.fov`, `cs 33`, `pkt len`,
+`event print`, `tick view_org`). A rule without a reason is refused; one that matches nothing is reported as stale.
 
 ## Python checks
 
@@ -299,5 +386,5 @@ Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) co
 download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
 build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes show as
 skipped there. The three Linux jobs (`linux-gcc`, `linux-clang`, `linux-asan`) configure with `-DKP_BUILD_TESTS=ON` and
-run `ctest` after the build: the headless test host's generated demo; the retail demos show as skipped. The
-`Python (tests)` job runs the three Python checks on Linux.
+run `ctest` after the build: the headless test host's generated demo (with its hash file) and `cldiff.py`'s tests; the
+retail demos show as skipped. The `Python (tests)` job runs the three Python checks on Linux.

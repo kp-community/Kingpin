@@ -15,6 +15,7 @@ See the GNU General Public License for more details.
 // the headless test host's client side: no window and no input devices, the null renderer in place of ref_gl, and
 // what the host reads of the client's state
 #include "../../client/client.h"
+#include "../replay/rrtext.h"
 #include "host.h"
 
 #define HOST_WIDTH	640
@@ -101,23 +102,18 @@ int Host_ClientActive (void)
 
 void Host_WriteConfigstrings (FILE *f)
 {
-	const unsigned char	*s;
-	int					i;
+	rr_buf_t	b = { 0 };
+	int			i;
 
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
 	{
 		if (!cl.configstrings[i][0])
 			continue;
-		fprintf (f, "cs %d \"", i);
-		for (s = (const unsigned char *)cl.configstrings[i]; *s; s++)
-		{
-			if (*s == '"' || *s == '\\')
-				fprintf (f, "\\%c", *s);
-			else if (*s < 0x20 || *s > 0x7e)
-				fprintf (f, "\\x%02x", *s);
-			else
-				fputc (*s, f);
-		}
-		fprintf (f, "\"\n");
+		RR_Printf (&b, "cs %d ", i);
+		RR_PutString (&b, cl.configstrings[i]);
+		RR_Printf (&b, "\n");
 	}
+	if (b.p)
+		fwrite (b.p, 1, b.len, f);
+	free (b.p);
 }

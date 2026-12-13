@@ -1,0 +1,8 @@
+clhash 1
+recording sha256=522e7ea212836032d32e23c49e178a977992194b4540fb7b087b0669a754aa96
+data pak0.pak sha256=3624ded71d7acf9a6b7670c38e4898d05700b03046d0ea20cc94bc860a49ac43
+reference preset=linux-gcc
+set msec=10
+state frames=80 q=931a4c353e6c6b38 ev=233927a8e287f3f8 blocks=6c39994aae4080daf9ffddd3e245043f3949
+raw os=linux arch=x86_64 cc=clang ticks=a53c9fcf056dd89e
+raw os=linux arch=x86_64 cc=gcc ticks=a53c9fcf056dd89e
