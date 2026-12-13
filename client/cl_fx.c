@@ -257,13 +257,6 @@ int		cl_numparticles2 = 6000;
 
 
 /*
-===============
-CL_ClearParticles
-===============
-*/
-void CL_ClearParticles (void);
-
-/*
 ==============
 CL_ParseMuzzleFlash
 ==============

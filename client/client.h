@@ -450,8 +450,11 @@ typedef struct particle2_s
 // ========
 
 void CL_ClearEffects (void);
+void CL_ClearParticles (void);
+void CL_ClearDlights (void);
 void CL_ClearTEnts (void);
 void CL_CasingsClear (void);	// cl_casings.c
+void CL_CasingsRemove (void);	// cl_casings.c
 void CL_FlamesClear (void);		// cl_ents.c
 void CL_ViewEaseClear (void);	// cl_ents.c
 void CL_BlasterTrail (vec3_t start, vec3_t end);

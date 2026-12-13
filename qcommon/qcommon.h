@@ -951,7 +951,7 @@ int			SV_DemoFrames (void);			// messages played since the demo began
 int			SV_DemoFrameMsec (void);		// the time a message covers
 void		SV_DemoSetFrameMsec (int msec);
 int			SV_DemoPercent (void);			// how far into the file
-void		SV_DemoMark (void);				// "precache" arrived: the demo's messages begin here
+void		SV_DemoMark (int sequence);		// "precache" arrived in that packet: the demo's frames begin after it
 int			SV_DemoRewindStart (int back);	// goes back that many messages; returns the count to send up to (0: none)
 void		SV_DemoRewindEnd (void);
 void		SV_DemoRestart (void);

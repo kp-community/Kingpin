@@ -22,22 +22,34 @@ frame reads one, and counts them, so the player can slow a demo down, speed it u
 Playback as in MonkeyHarris's community patch: the mouse wheel changes the speed (cl_demoplay.c); cl_demowait keeps a demo that
 reaches its end on its last frame, where it can be wound back.
 
-The messages are counted from the stuffed "precache" of the demo on. Going back reads the file again from there (the first frame
-that follows is not coded against an earlier one) up to the wanted count, with the client taking each message as it goes.
+The frames are counted from the message after the one with the stuffed "precache" of the demo. Going back reads the file again
+from there (the first frame that follows is not coded against an earlier one) up to the wanted count, with the client taking
+each message as it goes. The client may take in a message after the server has read the next ones, so the server keeps the
+packet number of each message it sent, and the client names the packet that carried "precache".
 */
 
 #define DEMO_SPEED_MAX	16		// the fastest playback
+#define DEMO_SENT		16		// the messages sent that are kept (a power of two)
+
+typedef struct
+{
+	int		sequence;		// the packet it went in
+	long	pos;			// the file position after it
+	int		count;			// messages read up to and with it (0: none kept)
+} demo_sent_t;
 
 static struct
 {
 	float	speed;			// 1 normal, 0 stopped, 0.5 half speed
 	qboolean	step;		// one message is to be read (the speed is 0 again after it)
 	qboolean	rewinding;	// the file is being read again up to an earlier frame
-	int		frames;			// messages read since the file position below
+	int		count;			// messages read from the file's start
+	int		base_count;		// count at base_pos (-1: "precache" not seen yet)
 	long	start_pos;		// where the demo's messages begin: the file's start
-	long	base_pos;		// the file position after "precache" (-1 not seen yet)
+	long	base_pos;		// the file position after the message with "precache"
 	int		length;			// the demo file's length
 	int		msec;			// milliseconds a recorded message covers (kpded2 demos record more than 10 a second)
+	demo_sent_t	sent[DEMO_SENT];
 } sv_demo;
 
 static cvar_t	*cl_demowait;
@@ -52,7 +64,7 @@ void SV_DemoBegin (int length)
 {
 	memset (&sv_demo, 0, sizeof(sv_demo));
 	sv_demo.speed = 1;
-	sv_demo.base_pos = -1;
+	sv_demo.base_count = -1;
 	sv_demo.start_pos = ftell (sv.demofile);
 	sv_demo.length = length;
 	sv_demo.msec = 100;
@@ -69,10 +81,15 @@ float SV_DemoSpeed (void)
 	return SV_DemoPlaying () ? sv_demo.speed : 1;
 }
 
-// by what the time of the main loop runs: the playback speed, 1 while it is stopped (and in a timedemo)
+// by what the time of the main loop runs: the playback speed, the fastest for a single step, 1 while it is stopped (and in a
+// timedemo)
 float SV_DemoTimeScale (void)
 {
-	return SV_DemoPlaying () && sv_demo.speed > 0 && !sv_timedemo->value ? sv_demo.speed : 1;
+	if (!SV_DemoPlaying () || sv_timedemo->value)
+		return 1;
+	if (sv_demo.step)
+		return DEMO_SPEED_MAX;
+	return sv_demo.speed > 0 ? sv_demo.speed : 1;
 }
 
 void SV_DemoSetSpeed (float speed)
@@ -100,12 +117,13 @@ qboolean SV_DemoStopped (void)
 
 qboolean SV_DemoRewinding (void)
 {
-	return sv_demo.rewinding;
+	return SV_DemoPlaying () && sv_demo.rewinding;
 }
 
+// messages read after the one with "precache"
 int SV_DemoFrames (void)
 {
-	return sv_demo.frames;
+	return sv_demo.base_count < 0 ? 0 : sv_demo.count - sv_demo.base_count;
 }
 
 int SV_DemoFrameMsec (void)
@@ -127,13 +145,22 @@ int SV_DemoPercent (void)
 	return (int)((ftell (sv.demofile) - sv_demo.start_pos) * 100.0 / sv_demo.length);
 }
 
-// "precache" has gone to the client: the messages after it are the demo
-void SV_DemoMark (void)
+// the client has taken in "precache" from the packet of that number: the messages after it are the demo
+void SV_DemoMark (int sequence)
 {
+	int		i;
+
 	if (!SV_DemoPlaying ())
 		return;
-	sv_demo.base_pos = ftell (sv.demofile);
-	sv_demo.frames = 0;
+	for (i = 0; i < DEMO_SENT; i++)
+	{
+		if (sv_demo.sent[i].count && sv_demo.sent[i].sequence == sequence)
+		{
+			sv_demo.base_pos = sv_demo.sent[i].pos;
+			sv_demo.base_count = sv_demo.sent[i].count;
+			return;
+		}
+	}
 }
 
 /*
@@ -158,11 +185,15 @@ qboolean SV_DemoHold (void)
 	return sv_paused->value != 0;
 }
 
-// a message has been read
+// a message has been read; it goes in the packet the client is sent next
 void SV_DemoCount (void)
 {
-	if (sv_demo.base_pos >= 0)
-		sv_demo.frames++;
+	demo_sent_t	*sent = &sv_demo.sent[sv_demo.count & (DEMO_SENT - 1)];
+
+	sv_demo.count++;
+	sent->sequence = svs.clients[0].netchan.outgoing_sequence;
+	sent->pos = ftell (sv.demofile);
+	sent->count = sv_demo.count;
 }
 
 /*
@@ -175,7 +206,7 @@ wound back); false lets it end.
 */
 qboolean SV_DemoWait (void)
 {
-	if (!cl_demowait->value || sv_timedemo->value || sv_demo.base_pos < 0 || sv_demo.frames == 0)
+	if (!cl_demowait->value || sv_timedemo->value || SV_DemoFrames () == 0)
 		return false;		// (not before the first frame)
 	sv_demo.speed = 0;
 	sv_demo.step = false;
@@ -186,7 +217,7 @@ qboolean SV_DemoWait (void)
 ==================
 SV_DemoRewindStart
 
-Goes back "back" messages: the file is set to the first message and the count to 0; the caller then has the server send
+Goes back "back" messages: the file is set to the message after "precache"; the caller then has the server send
 messages up to the returned count (SV_DemoFrames) and ends with SV_DemoRewindEnd. Returns 0 when there is no earlier
 message to go back to.
 ==================
@@ -195,15 +226,15 @@ int SV_DemoRewindStart (int back)
 {
 	int		target;
 
-	if (!SV_DemoPlaying () || sv_demo.base_pos < 0)
+	if (!SV_DemoPlaying () || sv_demo.base_count < 0)
 		return 0;
-	target = sv_demo.frames - back;
+	target = SV_DemoFrames () - back;
 	if (target < 1)
 		target = 1;
-	if (sv_demo.frames <= target)
+	if (SV_DemoFrames () <= target)
 		return 0;
 	fseek (sv.demofile, sv_demo.base_pos, SEEK_SET);
-	sv_demo.frames = 0;
+	sv_demo.count = sv_demo.base_count;
 	sv_demo.rewinding = true;
 	return target;
 }
@@ -222,8 +253,8 @@ void SV_DemoRestart (void)
 	if (!SV_DemoPlaying ())
 		return;
 	fseek (sv.demofile, sv_demo.start_pos, SEEK_SET);
-	sv_demo.frames = 0;
-	sv_demo.base_pos = -1;
+	sv_demo.count = 0;
+	sv_demo.base_count = -1;
 	sv_demo.speed = 1;
 	sv_demo.step = false;
 }

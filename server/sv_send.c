@@ -546,14 +546,13 @@ void SV_SendClientMessages (void)
 			}
 			if (msglen > MAX_MSGLEN)
 				Com_Error (ERR_DROP, "SV_SendClientMessages: msglen > MAX_MSGLEN");
-			SV_DemoCount ();
-			// an empty message is a message (the original game took it for the end of the demo)
 			r = msglen ? fread (msgbuf, msglen, 1, sv.demofile) : 1;
 			if (r != 1)
 			{
 				SV_DemoCompleted ();
 				return;
 			}
+			SV_DemoCount ();
 		}
 	}
 

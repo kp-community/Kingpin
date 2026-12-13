@@ -226,6 +226,11 @@ void SCR_CenterPrint (char *str)
 	Con_ClearNotify ();
 }
 
+void SCR_ClearCenterString (void)
+{
+	scr_centertime_off = 0;
+}
+
 
 void SCR_DrawCenterString (void)
 {
@@ -2470,7 +2475,7 @@ static void SCR_DrawFPS (void)
 
 	if (!cl_showfps)
 		cl_showfps = Cvar_Get ("showfps", "0", CVAR_ARCHIVE);	// community-patch name (was cl_showfps)
-	if (SV_DemoPlaying () && SV_DemoSpeed () != 1)
+	if (SV_DemoSpeed () != 1)
 	{
 		seconds = SV_DemoFrames () * SV_DemoFrameMsec () / 1000;
 		Com_sprintf (speed, sizeof(speed), "SPEED: %gx | %d:%02d | %d%%", SV_DemoSpeed (), seconds / 60, seconds % 60, SV_DemoPercent ());

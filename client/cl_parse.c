@@ -2069,8 +2069,8 @@ static void CL_ParseMessages (void)
 			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14))
 				cl_soundload.trips++;
 			if (!strncmp (s, "precache", 8))
-				SV_DemoMark ();		// a demo's messages begin here (going back reads them again)
-			if (!CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
+				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
+			if (!CL_ParsePatchCmd (s) && !SV_DemoRewinding ())		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
 				Cbuf_AddText (s);
 			break;
 			

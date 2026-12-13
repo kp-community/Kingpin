@@ -27,7 +27,7 @@ While a demo plays (as in MonkeyHarris's community patch) the mouse wheel contro
 
 The server does the playing (sv_demo.c: it reads a recorded message per server frame, or none while stopped); here the wheel is
 turned into speeds, and going back is done by having the server read the file again up to the earlier frame while the client
-takes each message in, without a sound or a picture.
+takes each message in, without a sound, a picture, a console line or a stuffed command.
 */
 
 #define DEMO_WHEEL_GAP		200		// ms between a change of speed and a notch that goes back
@@ -78,12 +78,15 @@ static void CL_DemoRewind (int back)
 	}
 	SV_DemoRewindEnd ();
 
-	// what the frames made (shots, sparks, the view's easing) belongs to the time they were played at
-	CL_ClearEffects ();
+	// what the frames made (shots, sparks, the view's easing, messages on the screen) belongs to the time they were played at
+	CL_ClearParticles ();
+	CL_ClearDlights ();
 	CL_ClearTEnts ();
-	CL_CasingsClear ();
+	CL_CasingsRemove ();
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
+	Con_ClearNotify ();
+	SCR_ClearCenterString ();
 }
 
 /*

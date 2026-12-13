@@ -720,21 +720,9 @@ void CL_ClearState (void)
 
 		CL_AnimClear ();
 	}
-	{
-		extern void CL_FlamesClear (void);	/* cl_ents.c */
-
-		CL_FlamesClear ();
-	}
-	{
-		extern void CL_ViewEaseClear (void);	/* cl_ents.c */
-
-		CL_ViewEaseClear ();
-	}
-	{
-		extern void CL_CasingsClear (void);	/* cl_casings.c */
-
-		CL_CasingsClear ();
-	}
+	CL_FlamesClear ();
+	CL_ViewEaseClear ();
+	CL_CasingsClear ();
 
 	SZ_Clear (&cls.netchan.message);
 

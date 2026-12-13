@@ -126,6 +126,9 @@ Every print ends here. The console and the log file are sinks of the log (kplog.
 */
 void Com_PrintText (int area, int level, int flags, char *msg)
 {
+	if (level >= LL_INFO && SV_DemoRewinding ())
+		return;		// a demo being wound back prints only warnings and errors (cl_demoplay.c)
+
 	if (rd_target)
 	{
 		if ((strlen (msg) + strlen(rd_buffer)) > (rd_buffersize - 1))
