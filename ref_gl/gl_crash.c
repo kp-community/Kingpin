@@ -250,6 +250,15 @@ static const DWORD_PTR *CR_ScanStart (DWORD_PTR esp, const DWORD_PTR *top)
 	return (p >= low && p < top) ? p : top;
 }
 
+// one stack slot, copied by the system: the scans read slots that belong to other functions' frames (and, in a sanitizer
+// build, to their redzones), which a plain load would be reported for; 0 when the slot cannot be read
+static int CR_ReadSlot (const DWORD_PTR *slot, DWORD_PTR *v)
+{
+	SIZE_T	got;
+
+	return ReadProcessMemory (GetCurrentProcess (), slot, v, sizeof (*v), &got) && got == sizeof (*v);
+}
+
 // the code addresses on a stack, as "module+offset" lines; returns how many were renderer addresses
 static int CR_StackList (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *top, char *out, int size)
 {
@@ -266,26 +275,22 @@ static int CR_StackList (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *t
 	}
 	else if (eip)
 		len += wsprintfA (out + len, "  eip      " CR_ADDR " (not in a module)\r\n", CR_A (eip));
-	__try
+	for (; esp < top && slots < CR_SCAN && n < CR_FRAMES; esp++, slots++)
 	{
-		for (; esp < top && slots < CR_SCAN && n < CR_FRAMES; esp++, slots++)
-		{
-			DWORD_PTR	v = *esp;
+		DWORD_PTR	v;
 
-			if (v < 0x10000 || !CR_AfterCall (v) || !CR_ModuleOf (v, &base, name, sizeof (name)))
-				continue;
-			wsprintfA (line, "  [%05lX]  %s+0x%08lX%s\r\n", (DWORD)slots * (DWORD)sizeof (DWORD_PTR), name, (DWORD)(v - base),
-				CR_Ours (v) ? "  *" : "");
-			if (len + lstrlenA (line) >= size)
-				break;
-			lstrcpyA (out + len, line);
-			len += lstrlenA (line);
-			ours += CR_Ours (v);
-			n++;
-		}
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
-	{
+		if (!CR_ReadSlot (esp, &v))
+			break;
+		if (v < 0x10000 || !CR_AfterCall (v) || !CR_ModuleOf (v, &base, name, sizeof (name)))
+			continue;
+		wsprintfA (line, "  [%05lX]  %s+0x%08lX%s\r\n", (DWORD)slots * (DWORD)sizeof (DWORD_PTR), name, (DWORD)(v - base),
+			CR_Ours (v) ? "  *" : "");
+		if (len + lstrlenA (line) >= size)
+			break;
+		lstrcpyA (out + len, line);
+		len += lstrlenA (line);
+		ours += CR_Ours (v);
+		n++;
 	}
 	return ours;
 }
@@ -297,14 +302,14 @@ static int CR_Involved (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *to
 
 	if (CR_Ours (eip))
 		return 1;
-	__try
+	for (; esp < top && slots < CR_SCAN; esp++, slots++)
 	{
-		for (; esp < top && slots < CR_SCAN; esp++, slots++)
-			if (CR_Ours (*esp) && CR_AfterCall (*esp))
-				return 1;
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
-	{
+		DWORD_PTR	v;
+
+		if (!CR_ReadSlot (esp, &v))
+			break;
+		if (CR_Ours (v) && CR_AfterCall (v))
+			return 1;
 	}
 	return 0;
 }
