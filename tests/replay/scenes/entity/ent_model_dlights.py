@@ -17,8 +17,8 @@ from scenes.common import EYE, RF2_DIR_LIGHTS, caption, room, scene
 
 @scene("picture", [1, 2])
 def ent_model_dlights(s: Scene) -> None:
-    """directional model lighting with dynamic lights: a light at a model's origin is the muzzle flash, which the model's
-    light set leaves out; a light beside a model lights it from its own side"""
+    """directional model lighting with dynamic lights: a light at a model's origin is the muzzle flash, which the
+    model's light set leaves out; a light beside a model lights it from its own side"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])
 
     def model(y: float) -> Entity:
@@ -28,5 +28,7 @@ def ent_model_dlights(s: Scene) -> None:
     flash = ((180, 170, 0), (1.0, 0.6, 0.23), 200.0)
     left = ((180, 150, 20), (0.2, 1.0, 0.2), 160.0)
     right = ((180, 20, 20), (0.2, 0.3, 1.0), 160.0)
-    s.frame(EYE, e, dlights=[flash, left], twod=caption("flash at the first model's origin; green beside the first two"))
+    s.frame(
+        EYE, e, dlights=[flash, left], twod=caption("flash at the first model's origin; green beside the first two")
+    )
     s.frame(EYE, e, dlights=[left, right], twod=caption("green beside the first two, blue beside the last"))

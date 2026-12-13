@@ -17,8 +17,9 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [1, 2, 6])
 def state_lightpaint_floor(s: Scene) -> None:
-    """light paint on the wall in front of room A: one patch darkens it five frames over and stays a quarter of the wall's
-    own light, not black; a second patch beside it lights it (a patch is painted into the lightmap, so it stays)"""
+    """light paint on the wall in front of room A: one patch darkens it five frames over and stays a quarter of the
+    wall's own light, not black; a second patch beside it lights it (a patch is painted into the lightmap, so it
+    stays)"""
     room(s)
     dark: Lightpaint = ((240, 150, 56), 40.0, (-1.0, 1.0, 1.0, 1.0))
     bright: Lightpaint = ((240, 100, 56), 40.0, (0.8, 1.0, 0.4, 0.2))

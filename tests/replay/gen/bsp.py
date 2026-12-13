@@ -300,7 +300,8 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
 
 def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tuple[Vec, Vec, int, int]:
     """inline model *1: the door (glass: translucent faces), its own small tree (a solid leaf with the door's brush
-    inside, an empty leaf outside, each node holding its plane's face, which is what a dynamic light marks); returns its bounds, its first node and its face count"""
+    inside, an empty leaf outside, each node holding its plane's face, which is what a dynamic light marks); returns
+    its bounds, its first node and its face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     door = []
     for axis in range(3):
