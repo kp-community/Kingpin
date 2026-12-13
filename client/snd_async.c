@@ -30,6 +30,7 @@ The queue is a ring of 32 slots, three counters: sa_head (the main thread queued
 through the slots before this one) and sa_done (the main thread has taken them back). The thread runs only while there is
 work: S_AsyncQueue starts it, and it ends when the queue is empty.
 */
+#define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <stdatomic.h>
 #include "client.h"
 #include "snd_loc.h"
