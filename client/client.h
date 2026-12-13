@@ -73,7 +73,6 @@ typedef struct
 } centity_t;
 
 #if KP_MSVC_X86
-// the 32-bit layout stays as it was
 _Static_assert (offsetof (centity_t, trailcount) == 0x9F4, "centity_trailcount_offset");
 _Static_assert (sizeof (centity_t) == 0xA24, "centity_size");
 #endif
@@ -353,7 +352,7 @@ extern	char		cl_num_lightflares;	// a signed 1-byte count: lightflares[] fill co
 extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
-extern	int			pm_trace_mask_extra;	// set around some callers' traces; times 0x38 is OR-ed into the player trace mask (CL_PMTrace)
+extern	int			pm_trace_mask_extra;	// nonzero: CL_PMTrace also stops at water, slime and lava
 
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
 extern	int			precache_spawncount;	// spawncount sent with "precache <n>"
