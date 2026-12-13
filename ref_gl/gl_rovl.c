@@ -943,7 +943,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const byte *b
 					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & SURF_SKY))
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is sky (sky faces cannot be hidden)", pc->name, id);
 					// water and translucent faces (warp, trans33, trans66) keep their 1999 pass unless a water piece replaces them
-					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & (SURF_WARP | SURF_ALPHA_PASS)))
+					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & (SURF_WARP | SURF_TRANS33 | SURF_TRANS66)))
 					{
 						if (!OVL_NodeWater (node))
 							return OVL_Refuse ("piece '%s': hide_faces: face %d is water or translucent (only a piece with a water material may hide it)", pc->name, id);

@@ -697,16 +697,16 @@ void GL_BeginBuildingLightmaps (model_t *m);
 =================
 Mod_NeutralLightmap
 
-The light baked into the first style of a translucent surface is replaced by the level at which
-translucent surfaces were drawn before they had lightmaps (the texture's own brightness), so glass
-looks as it did and is lit from there by dynamic lights and light paint
+The first style of a translucent surface's lightmap, at the given offset in the lightdata, is set
+to the texture's own brightness, the level the original game draws translucent surfaces at;
+dynamic lights and light paint add to it
 =================
 */
-static void Mod_NeutralLightmap (msurface_t *surf)
+static void Mod_NeutralLightmap (msurface_t *surf, int lightOffset)
 {
 	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
 
-	if (surf->samples + size > loadmodel->lightdata + mod_lightsize)
+	if (lightOffset < 0 || size > mod_lightsize - lightOffset)
 		return;
 	memset (surf->samples, (int)(gl_state.inverse_intensity * 255), size);
 }
@@ -787,7 +787,7 @@ void Mod_LoadFaces (lump_t *lump)
 		if (!(dst->texinfo->flags & SURF_NOLIGHTMAP))
 		{
 			if (dst->samples && (dst->texinfo->flags & (SURF_TRANS33|SURF_TRANS66)) && !(dst->texinfo->flags & SURF_ALPHA))
-				Mod_NeutralLightmap (dst);
+				Mod_NeutralLightmap (dst, lightOffset);
 			GL_CreateSurfaceLightmap (dst);
 		}
 
