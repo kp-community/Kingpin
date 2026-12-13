@@ -3272,7 +3272,7 @@ void CL_Frame (int msec)
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
 	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
-		&& (!timescale->value || timescale->value == 1) && extra_exact <= 200;
+		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{
 		perf_real_ms += extra_exact;
