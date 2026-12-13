@@ -1038,6 +1038,7 @@ typedef enum
 
 // dmflags->value flags
 #define	DF_NO_HEALTH		1		// Kingpin's deathmatch flags
+#define	DF_AUTO_JOIN_TEAM	2
 #define	DF_WEAPONS_STAY		4
 #define	DF_NO_FALLING		8
 #define	DF_SAME_LEVEL		32

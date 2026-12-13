@@ -3227,7 +3227,7 @@ void DMOptions_MenuInit( void )
 	s_force_respawn_box.generic.name	= "force respawn";
 	s_force_respawn_box.generic.callback = DMFlagCallback;
 	s_force_respawn_box.itemnames = yes_no_names;
-	s_force_respawn_box.curvalue = ( dmflags & 128 ) != 0;
+	s_force_respawn_box.curvalue = ( dmflags & DF_FORCE_RESPAWN ) != 0;
 
 	s_teamplay_box.generic.type = MTYPE_SPINCONTROL;
 	s_teamplay_box.generic.x	= 0;
@@ -3235,6 +3235,7 @@ void DMOptions_MenuInit( void )
 	s_teamplay_box.generic.name	= "teamplay by model & skin";
 	s_teamplay_box.generic.callback = DMFlagCallback;
 	s_teamplay_box.itemnames = yes_no_names;
+	s_teamplay_box.curvalue = ( dmflags & DF_MODELTEAMS ) != 0;
 
 	s_allow_exit_box.generic.type = MTYPE_SPINCONTROL;
 	s_allow_exit_box.generic.x	= 0;
@@ -3258,7 +3259,7 @@ void DMOptions_MenuInit( void )
 	s_fixed_fov_box.generic.name	= "fixed FOV";
 	s_fixed_fov_box.generic.callback = DMFlagCallback;
 	s_fixed_fov_box.itemnames = yes_no_names;
-	s_fixed_fov_box.curvalue = ( dmflags & 32768 ) != 0;
+	s_fixed_fov_box.curvalue = ( dmflags & DF_FIXED_FOV ) != 0;
 
 	s_friendlyfire_box.generic.type = MTYPE_SPINCONTROL;
 	s_friendlyfire_box.generic.x	= 0;
@@ -3274,7 +3275,7 @@ void DMOptions_MenuInit( void )
 	s_autoteams_box.generic.name	= "Auto Assign Teams";
 	s_autoteams_box.generic.callback = DMFlagCallback;
 	s_autoteams_box.itemnames = yes_no_names;
-	s_autoteams_box.curvalue = ( dmflags & 2 ) != 0;
+	s_autoteams_box.curvalue = ( dmflags & DF_AUTO_JOIN_TEAM ) != 0;
 //ROGUE
 //============
 
@@ -3303,7 +3304,7 @@ void DMOptions_MenuInit( void )
 
 /* DMFlagCallback: Kingpin's box set; the bit values are the Quake II DF_ ones (friendly fire 256, falling 8, weapons stay 4,
    exit 4096, health 1, spawn farthest 512, model teams 128, same level 32, force respawn 1024, armor 2048, infinite ammo 8192, fixed FOV 32768)
-   plus the auto assign teams box, which toggles bit 2 */
+   plus the auto assign teams box (DF_AUTO_JOIN_TEAM, 2) */
 static void DMFlagCallback( void *self )
 {
 	menulist_s *f = ( menulist_s * ) self;
@@ -3345,7 +3346,7 @@ static void DMFlagCallback( void *self )
 	else if ( f == &s_teamplay_box )
 	{
 		if ( f->curvalue )
-			flags |= 128;
+			flags |= DF_MODELTEAMS;
 		else
 			flags &= ~DF_MODELTEAMS;
 		goto setvalue;
@@ -3367,7 +3368,7 @@ static void DMFlagCallback( void *self )
 	else if ( f == &s_fixed_fov_box )
 		bit = DF_FIXED_FOV;
 	else if ( f == &s_autoteams_box )
-		bit = 2;
+		bit = DF_AUTO_JOIN_TEAM;
 //ROGUE
 //=======
 
