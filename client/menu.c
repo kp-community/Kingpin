@@ -108,7 +108,6 @@ void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, de
 
 /* prototypes for functions defined after their first use */
 static void PlayerSetupFunc( void *unused );
-void WestsideFunc( void *unused );
 void JoinNetworkServerFunc( void *unused );
 void StartNetworkServerFunc( void *unused );
 void Multiplayer_MenuDraw (void);
@@ -532,9 +531,6 @@ static menuaction_s		s_join_network_server_action;
 static menuaction_s		s_start_network_server_action;
 static menuaction_s		s_player_setup_action;
 
-static menuaction_s		s_get_skins_action;
-
-/* Multiplayer_MenuInit: Kingpin also sets up a "get new skins" action (WestsideFunc) that is never added to the menu. */
 void Multiplayer_MenuInit( void )
 {
 	s_multiplayer_menu.x = M_VW() * 0.50 - 64;
@@ -563,13 +559,6 @@ void Multiplayer_MenuInit( void )
 	s_player_setup_action.generic.name	= " player setup";
 	s_player_setup_action.generic.callback = PlayerSetupFunc;
 
-	s_get_skins_action.generic.type	= MTYPE_ACTION;
-	s_get_skins_action.generic.flags  = QMF_LEFT_JUSTIFY;
-	s_get_skins_action.generic.x		= 0;
-	s_get_skins_action.generic.y		= 45;
-	s_get_skins_action.generic.name	= " get new skins";
-	s_get_skins_action.generic.callback = WestsideFunc;
-
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_join_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_start_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_player_setup_action );
@@ -583,12 +572,6 @@ void Multiplayer_MenuInit( void )
 static void PlayerSetupFunc( void *unused )
 {
 	M_Menu_PlayerConfig_f();
-}
-
-void WestsideFunc( void *unused )
-{
-	Sys_OpenURL( "http://www.planetkingpin.com/westside" );
-	CL_Quit_f();
 }
 
 void JoinNetworkServerFunc( void *unused )

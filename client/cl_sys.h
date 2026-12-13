@@ -29,7 +29,6 @@ See the GNU General Public License for more details.
 double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
 uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
-void	Sys_OpenURL (const char *url);	// opens a web page in the system's browser
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
 
 // win32/vid_dll.c
