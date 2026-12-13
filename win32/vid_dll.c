@@ -504,6 +504,21 @@ LONG WINAPI MainWndProc (
 
 /*
 ================
+VID_TranslateMessage
+
+Makes the character messages of a key press, except for the console key: it opens and closes the console, so it is
+not translated and types nothing (not even a dead key) whatever the keyboard layout puts on it
+================
+*/
+static void VID_TranslateMessage (const MSG *msg)
+{
+	if (msg->message == WM_KEYDOWN && MapKey (msg->lParam) == '`')
+		return;
+	TranslateMessage (msg);
+}
+
+/*
+================
 VID_PumpEvents
 
 Every pending window message, for the main loop
@@ -518,7 +533,7 @@ void VID_PumpEvents (void)
 		if (!GetMessage (&msg, NULL, 0, 0))
 			Com_Quit ();
 		sys_msg_time = msg.time;
-		TranslateMessage (&msg);
+		VID_TranslateMessage (&msg);
 		DispatchMessage (&msg);
 		perf_msgs++;
 	}
@@ -546,8 +561,8 @@ void Sys_SendKeyEvents (void)
 		if (!GetMessage (&msg, NULL, 0, 0))
 			Sys_Quit ();
 		sys_msg_time = msg.time;
-      	TranslateMessage (&msg);
-      	DispatchMessage (&msg);
+		VID_TranslateMessage (&msg);
+		DispatchMessage (&msg);
 		perf_msgs++;
 	}
 	if (timed)
