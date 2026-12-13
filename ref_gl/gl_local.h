@@ -555,6 +555,7 @@ void	GL_InitImages (void);
 void	GL_ShutdownImages (void);
 
 void	GL_FreeUnusedImages (void);
+void	GL_FreeImages (void);	// refexport slot 39
 
 void GL_TextureAlphaMode( char *string );
 void GL_TextureSolidMode( char *string );

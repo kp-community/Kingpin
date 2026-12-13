@@ -2333,6 +2333,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->DrawCharColor = Draw_CharColor;
 	exports->LogFields = R_LogFields;
 	exports->DrawPicColor = Draw_PicColor;
+	exports->FreeImages = GL_FreeImages;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

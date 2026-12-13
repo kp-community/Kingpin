@@ -171,6 +171,9 @@ typedef struct refexport_s
 	// DrawPicAlpha recoloured by brightness: each texel draws as its largest channel (max of r, g, b) times rgba[0..2] (0..1),
 	// so a red or a white picture both draw in the colour at full strength; rgba[3] multiplies the texel's alpha
 	void	(*DrawPicColor) (int x, int y, char *name, const float *rgba);
+	// frees every image but the fonts and the renderer's own; each loads again from the game directories when it is
+	// next drawn or registered
+	void	(*FreeImages) (void);
 } refexport_t;
 
 typedef struct refimport_s

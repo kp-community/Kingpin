@@ -278,6 +278,11 @@ static void Null_EndRegistration (void)
 	RR_Printf (&sections[SEC_CALLS], "EndRegistration\n");
 }
 
+static void Null_FreeImages (void)
+{
+	RR_Printf (&sections[SEC_CALLS], "FreeImages\n");
+}
+
 static int CompareEntities (const void *pa, const void *pb)
 {
 	int				a = *(const int *)pa, b = *(const int *)pb;
@@ -586,6 +591,7 @@ static void Null_FillExports (refexport_t *re)
 	re->DrawCharColor = Null_DrawCharColor;
 	re->LogFields = Null_LogFields;
 	re->DrawPicColor = Null_DrawPicColor;
+	re->FreeImages = Null_FreeImages;
 }
 
 // the extended interface's entry point (ref_ex.h), as the engine loads a renderer; kphost calls it too

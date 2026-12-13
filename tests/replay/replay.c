@@ -567,6 +567,11 @@ static qboolean PlayExtended (const call_t *c)
 		if (re.DrawPicColor)
 			re.DrawPicColor (IArg (c, 2), IArg (c, 3), Arg (c, 4), VArg (c, 5, v, 4));
 	}
+	else if (!strcmp (c->name, "FreeImages"))
+	{
+		if (re.FreeImages)
+			re.FreeImages ();
+	}
 	else
 		return false;
 	return true;

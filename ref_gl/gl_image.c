@@ -2491,6 +2491,35 @@ void GL_FreeUnusedImages (void)
 
 
 /*
+================
+GL_FreeImages
+
+Frees every image but the fonts and the renderer's own textures, so each loads again from the game directories when
+it is next drawn or registered
+================
+*/
+void GL_FreeImages (void)
+{
+	extern	image_t	*draw_chars, *font_alt, *font_note, *font_score;
+	int		i;
+	image_t	*image;
+
+	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
+	{
+		if (!image->registration_sequence)
+			continue;
+		if (image == r_notexture || image == r_particletexture || image == r_lasertexture)
+			continue;
+		if (image == draw_chars || image == font_alt || image == font_note || image == font_score)
+			continue;
+		GL_FreeImage (image);
+	}
+	memset (scrap_allocated, 0, sizeof(scrap_allocated));
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+}
+
+
+/*
 ===============
 Draw_GetPalette
 ===============
