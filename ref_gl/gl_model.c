@@ -39,12 +39,74 @@ model_t *Mod_LoadModel (model_t *mod, qboolean crash);
 
 byte	mod_novis[MAX_MAP_LEAFS/8];
 
-#define	MAX_MOD_KNOWN	512
-model_t	mod_known[MAX_MOD_KNOWN];
-int		mod_numknown;
+// The known models live in blocks that are added as the table grows and are not moved or freed before shutdown, so
+// a model_t pointer the client holds stays valid however many models are registered. Slot 0 is the world.
+#define	MOD_BLOCK_MODELS	64
+
+typedef struct modblock_s
+{
+	struct modblock_s	*next;
+	model_t				models[MOD_BLOCK_MODELS];
+} modblock_t;
+
+static modblock_t	*mod_blocks;
+static int			mod_numknown;		// slots in use (some may be empty)
 
 // the inline * models from the current map are kept seperate
-model_t	mod_inline[MAX_MOD_KNOWN];
+model_t	mod_inline[MAX_MAP_MODELS];
+
+/*
+===============
+Mod_Slot
+
+The model in a slot of the table (slot < mod_numknown)
+===============
+*/
+static model_t *Mod_Slot (int slot)
+{
+	modblock_t	*block;
+
+	for (block = mod_blocks; slot >= MOD_BLOCK_MODELS; slot -= MOD_BLOCK_MODELS)
+		block = block->next;
+	return &block->models[slot];
+}
+
+/*
+===============
+Mod_KnownModel
+
+The model in a slot of the table, or NULL past the last one: for walking every model
+===============
+*/
+model_t *Mod_KnownModel (int slot)
+{
+	if (slot < 0 || slot >= mod_numknown)
+		return NULL;
+	return Mod_Slot (slot);
+}
+
+/*
+===============
+Mod_NewSlot
+
+Takes the next slot of the table, adding a block when the last one is full
+===============
+*/
+static model_t *Mod_NewSlot (void)
+{
+	if (mod_numknown % MOD_BLOCK_MODELS == 0)
+	{
+		modblock_t	*block, **tail;
+
+		block = calloc (1, sizeof(*block));
+		if (!block)
+			ri.Sys_Error (ERR_FATAL, "Mod_NewSlot: out of memory");
+		for (tail = &mod_blocks; *tail; tail = &(*tail)->next)
+			;
+		*tail = block;
+	}
+	return Mod_Slot (mod_numknown++);
+}
 
 int		registration_sequence;
 
@@ -153,7 +215,7 @@ void Mod_Modellist_f (void)
 
 	total = 0;
 	R_Printf (PRINT_ALL,"Loaded models:\n");
-	for (i=0, mod=mod_known ; i < mod_numknown ; i++, mod++)
+	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
 		if (!mod->name[0])
 			continue;
@@ -191,7 +253,7 @@ model_t *Mod_ForName (char *name, qboolean crash)
 
 	if (!Lag_Active () || !name || !name[0] || name[0] == '*')
 		return Mod_ForName_ (name, crash);
-	for (i = 0, m = mod_known; i < mod_numknown; i++, m++)
+	for (i = 0; (m = Mod_KnownModel (i)) != NULL; i++)
 		if (m->name[0] && !strcmp (m->name, name))
 		{
 			known = 1;
@@ -227,7 +289,7 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	}
 
 	// already loaded
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			continue;
@@ -235,18 +297,14 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 			return model;
 	}
 
-	// take the first empty slot, or grow the list by one
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	// take the first empty slot, or grow the table by one
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			break;
 	}
-	if (slot == mod_numknown)
-	{
-		if (mod_numknown == MAX_MOD_KNOWN)
-			ri.Sys_Error (ERR_DROP, "mod_numknown == MAX_MOD_KNOWN");
-		mod_numknown++;
-	}
+	if (!model)
+		model = Mod_NewSlot ();
 	strncpy (model->name, name, sizeof(model->name) - 1);
 	model->name[sizeof(model->name) - 1] = 0;
 
@@ -441,6 +499,8 @@ void Mod_LoadSubmodels (lump_t *l)
 	if (l->filelen % sizeof(*in))
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
 	count = l->filelen / sizeof(*in);
+	if (count > MAX_MAP_MODELS)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many models in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->submodels = out;
@@ -997,7 +1057,7 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	mmodel_t	*submodel;
 
 	loadmodel->type = mod_brush;
-	if (loadmodel != mod_known)
+	if (loadmodel != Mod_Slot (0))
 		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
 
 	header = (dheader_t *)buffer;
@@ -1994,10 +2054,10 @@ void R_BeginRegistration (char *mapName)
 
 	Com_sprintf (bspPath, sizeof(bspPath), "maps/%s.bsp", mapName);
 
-	// a different map (or flushmap) frees the old one, so the world is always mod_known[0]
+	// a different map (or flushmap) frees the old one, so the world is always the first slot
 	flushmapVar = ri.Cvar_Get ("flushmap", "0", 0);
-	if (strcmp(mod_known[0].name, bspPath) || flushmapVar->value)
-		Mod_Free (&mod_known[0]);
+	if (mod_numknown && (strcmp(Mod_Slot (0)->name, bspPath) || flushmapVar->value))
+		Mod_Free (Mod_Slot (0));
 	r_worldmodel = Mod_ForName(bspPath, true);
 
 	r_viewcluster = -1;
@@ -2168,7 +2228,7 @@ void R_EndRegistration (void)
 	int		slot;
 	model_t	*model;
 
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			continue;
@@ -2213,10 +2273,31 @@ Mod_FreeAll
 void Mod_FreeAll (void)
 {
 	int		i;
+	model_t	*mod;
 
-	for (i = 0; i < mod_numknown; i++)
+	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
-		if (mod_known[i].extradatasize)
-			Mod_Free (&mod_known[i]);
+		if (mod->extradatasize)
+			Mod_Free (mod);
 	}
+}
+
+/*
+================
+Mod_Shutdown
+
+Frees every model and the table's blocks
+================
+*/
+void Mod_Shutdown (void)
+{
+	modblock_t	*block;
+
+	Mod_FreeAll ();
+	while ((block = mod_blocks) != NULL)
+	{
+		mod_blocks = block->next;
+		free (block);
+	}
+	mod_numknown = 0;
 }

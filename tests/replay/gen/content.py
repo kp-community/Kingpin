@@ -18,7 +18,7 @@ from gen import bsp, formats
 from gen.formats import RGB
 
 ICON_RADIUS = 14
-MANY_MODELS = 512  # the world model and 511 of these fill the renderer's 512 model slots; one more is past them
+MANY_MODELS = 600  # more than the 512 slots the renderer's model table once had
 MANY_PICS = 900  # well inside the renderer's 1024 images, with the ones it makes itself and the map's
 LONG_MODEL = "models/gen/" + "m" * 48 + ".md2"
 LONG_PIC = "pics/gen/" + "p" * 50 + ".tga"
