@@ -18,7 +18,7 @@ from gen import bsp, formats
 from gen.formats import RGB
 
 ICON_RADIUS = 14
-MANY_MODELS = 512  # the world model and 511 of these fill the renderer's 512 model slots; one more is past them
+MANY_MODELS = 600  # more than the 512 slots the renderer's model table once had
 MANY_PICS = 900  # well inside the renderer's 1024 images, with the ones it makes itself and the map's
 LONG_MODEL = "models/gen/" + "m" * 48 + ".md2"
 LONG_PIC = "pics/gen/" + "p" * 50 + ".tga"
@@ -55,6 +55,9 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     write(root, "pics/gen_back.tga", texture((30, 30, 30), (60, 50, 40), cell=16))
     cross = [15 if x in (7, 8) or y in (7, 8) else 255 for y in range(16) for x in range(16)]
     write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
+    # the client's crosshair 1, which default.cfg turns on as the original game's does
+    write(root, "pics/ch1.pcx", formats.pcx(16, 16, cross, pal))
+    write(root, "default.cfg", b"set crosshair 1\n")
 
 
 def _textures(root: Path, ts: str, tint: RGB) -> None:

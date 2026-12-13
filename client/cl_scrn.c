@@ -243,24 +243,19 @@ void SCR_ClearCenterString (void)
 }
 
 
+// as the community patch: the scoreboard font in grey, 10 pixels a character on lines of 18, ending a third of the way down
 void SCR_DrawCenterString (void)
 {
 	char	*start;
 	int		l;
-	int		j;
 	int		x, y;
-	int		remaining;
-
-// the finale prints the characters one at a time
-	remaining = 9999;
 
 	scr_erase_center = 0;
 	start = scr_centerstring;
 
-	if (scr_center_lines <= 4)
-		y = viddef.height*0.35;
-	else
-		y = 48;
+	y = viddef.height/3 - scr_center_lines*18;
+	if (y < 0)
+		y = 0;
 
 	do	
 	{
@@ -268,17 +263,12 @@ void SCR_DrawCenterString (void)
 		for (l=0 ; l<40 ; l++)
 			if (start[l] == '\n' || !start[l])
 				break;
-		x = (viddef.width - l*8)/2;
+		x = (viddef.width - l*10)/2;
 		SCR_AddDirtyPoint (x, y);
-		for (j=0 ; j<l ; j++, x+=8)
-		{
-			re.DrawChar (x, y, start[j]);	
-			if (!remaining--)
-				return;
-		}
-		SCR_AddDirtyPoint (x, y+8);
+		Con_DrawText (x, y, start, l, 10, 1.0f, CON_COLOR_ALT, false);
+		SCR_AddDirtyPoint (x + l*10, y+18);
 			
-		y += 8;
+		y += 18;
 
 		while (*start && *start != '\n')
 			start++;

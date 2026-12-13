@@ -864,8 +864,8 @@ void R_PolyBlend (void)
 		qglEnd ();
 
 		qglDisable (GL_BLEND);
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_TEXTURE_2D);
-		qglEnable (GL_ALPHA_TEST);
 
 		qglColor4f (1, 1, 1, 1);
 		return;
@@ -892,7 +892,6 @@ void R_PolyBlend (void)
 
 	qglDisable (GL_BLEND);
 	qglEnable (GL_TEXTURE_2D);
-	qglEnable (GL_ALPHA_TEST);
 
 	qglColor4f (1, 1, 1, 1);
 }
@@ -1444,7 +1443,7 @@ void	R_SetGL2D (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 }
 
@@ -1854,7 +1853,7 @@ void R_Shutdown (void)
 	ri.Cmd_RemoveCommand ("gl_strings");
 	ri.Cmd_RemoveCommand ("burn_pickcolor");
 
-	Mod_FreeAll ();
+	Mod_Shutdown ();
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RW_Shutdown ();
@@ -1936,8 +1935,11 @@ void R_BeginFrame (float camera_separation)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
+	r_alpha_surfaces = NULL;
+	GL_EnableMultitexture (false);
 
 	// fixed-function drawing on texture unit 0, whatever a map load left bound
 	if ( glcaps.entry_points )

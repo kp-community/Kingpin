@@ -1,5 +1,23 @@
 # kphost, the headless test host: the engine's own sources (KP_ENGINE_SOURCES) with the host's system layer, and its
-# tests (tests/README.md, "The headless test host").
+# tests (tests/README.md, "The headless test host"). On Windows: the host's null renderer as a renderer library for
+# kingpin.exe, and its test (tests/README.md, "The real engine").
+
+set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench's): the retail demo tests play them")
+set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
+set(_work "${CMAKE_CURRENT_BINARY_DIR}")
+
+if(WIN32)
+	# the engine loads it as ref_gl.dll; its one export is GetRefAPIEx
+	add_library(ref_null SHARED ref_null.c ../replay/refrec.c ../../qcommon/sha256.c)
+	target_link_options(ref_null PRIVATE /EXPORT:GetRefAPIEx)
+	set_target_properties(ref_null PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+	add_test(NAME host.engine_demos
+		COMMAND ${_play} engine --kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}"
+			--demos "${KP_DEMO_DIR}" --out "${_work}/out/engine" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail"
+			--rules "${CMAKE_CURRENT_SOURCE_DIR}/engine.rules")
+	set_tests_properties(host.engine_demos PROPERTIES LABELS "host;retail" TIMEOUT 3600 SKIP_RETURN_CODE 77)
+	return()
+endif()
 
 # sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced
 set(_engine ${KP_ENGINE_SOURCES})
@@ -15,10 +33,6 @@ add_dependencies(kphost kp_buildid)
 target_link_libraries(kphost PRIVATE m)
 set_target_properties(kphost PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
-set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench's): host.retail_demos plays them")
-
-set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
-set(_work "${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME host.content
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../replay/run.py" content "${_work}/game")
 set_tests_properties(host.content PROPERTIES FIXTURES_SETUP host_data LABELS host)

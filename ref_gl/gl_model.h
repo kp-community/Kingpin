@@ -308,4 +308,6 @@ int		Hunk_End (void);
 void	Hunk_Free (void *base);
 
 void	Mod_FreeAll (void);
+void	Mod_Shutdown (void);
+model_t	*Mod_KnownModel (int slot);
 void	Mod_Free (model_t *mod);

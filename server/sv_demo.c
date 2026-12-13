@@ -58,7 +58,7 @@ static cvar_t	*cl_demowait;
 
 void SV_DemoInit (void)
 {
-	cl_demowait = Cvar_Get ("cl_demowait", "0", CVAR_ARCHIVE);	// the demo stays on its last frame instead of ending
+	cl_demowait = Cvar_Get ("cl_demowait", "1", 0);	// the demo stays on its last frame instead of ending
 }
 
 // A demo file has been opened (length bytes long)

@@ -32,6 +32,10 @@ int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental
 void	Sys_OpenURL (const char *url);	// opens a web page in the system's browser
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
 
+// win32/vid_dll.c
+
+int		Sys_NumLockOn (void);			// 1: NumLock is on, so the keypad types digits (not cursor movement)
+
 // win32/q_shwin.c
 
 int		Sys_TruncateFile (FILE *f, long length);	// cuts f's file to length bytes; 0 on success (flush f first)
