@@ -221,12 +221,12 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; no thread and no TCP connection starts |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`) |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
-| `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread |
+| `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides; it sets a status bar whose numbers change each frame and centre-prints every two seconds |
 | `host/play.py` | plays demos in `kphost` and checks them |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
@@ -267,6 +267,7 @@ The tests:
 |---|---|
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
+| `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only a ThreadSanitizer build reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
