@@ -440,6 +440,101 @@ void PF_StartSound (edict_t *entity, int channel, int sound_num, float volume,
 //==============================================
 
 /*
+===============================================================================
+
+NO GAME
+
+A cinematic, a demo or a picture runs without the game library. The server then uses no_game: a game with no entities
+whose slots do nothing. Its edicts are the clients' (with a zeroed client structure each, which is what a status reply
+reads of a player). The three Kingpin slots stay empty: only the game's own calls into the server use them.
+
+===============================================================================
+*/
+static void NoGame_Nothing (void)
+{
+}
+
+static void NoGame_Shutdown (void)
+{
+	Z_Free (ge->edicts->client);
+	Z_Free (ge->edicts);
+}
+
+static void NoGame_SpawnEntities (char *mapname, char *entstring, char *spawnpoint)
+{
+}
+
+static void NoGame_WriteGame (char *filename, qboolean autosave)
+{
+}
+
+static void NoGame_File (char *filename)
+{
+}
+
+static qboolean NoGame_ClientConnect (edict_t *ent, char *userinfo)
+{
+	return true;
+}
+
+static void NoGame_Client (edict_t *ent)
+{
+}
+
+static void NoGame_ClientUserinfoChanged (edict_t *ent, char *userinfo)
+{
+}
+
+static void NoGame_ClientThink (edict_t *ent, usercmd_t *cmd)
+{
+}
+
+static game_export_t	no_game =
+{
+	.apiversion = GAME_API_VERSION,
+	.Init = NoGame_Nothing,
+	.Shutdown = NoGame_Shutdown,
+	.SpawnEntities = NoGame_SpawnEntities,
+	.WriteGame = NoGame_WriteGame,
+	.ReadGame = NoGame_File,
+	.WriteLevel = NoGame_File,
+	.ReadLevel = NoGame_File,
+	.ClientConnect = NoGame_ClientConnect,
+	.ClientBegin = NoGame_Client,
+	.ClientUserinfoChanged = NoGame_ClientUserinfoChanged,
+	.ClientDisconnect = NoGame_Client,
+	.ClientCommand = NoGame_Client,
+	.ClientThink = NoGame_ClientThink,
+	.RunFrame = NoGame_Nothing,
+	.ServerCommand = NoGame_Nothing,
+	.edict_size = sizeof(edict_t)
+};
+
+static void SV_InitNoGame (void)
+{
+	int			i, n = (int)maxclients->value + 1;		// the world, then one edict for each client
+	gclient_t	*clients = Z_Malloc (n * sizeof(gclient_t));
+
+	no_game.num_edicts = no_game.max_edicts = n;
+	no_game.edicts = Z_Malloc (n * sizeof(edict_t));
+	ge = &no_game;
+	for (i = 0; i < n; i++)
+		EDICT_NUM(i)->client = &clients[i];
+}
+
+/*
+===============
+SV_GameLoaded
+
+True when the game library is running (not the no_game of a cinematic, a demo or a picture).
+===============
+*/
+qboolean SV_GameLoaded (void)
+{
+	return ge && ge != &no_game;
+}
+
+/*
 ===============
 SV_ShutdownGameProgs
 
@@ -452,7 +547,8 @@ void SV_ShutdownGameProgs (void)
 	if (!ge)
 		return;
 	ge->Shutdown ();
-	Sys_UnloadGame ();
+	if (ge != &no_game)
+		Sys_UnloadGame ();
 	ge = NULL;
 	svs.game_features = 0;
 	Cvar_ForceSet ("g_features", "0");
@@ -472,10 +568,10 @@ void SCR_DebugGraph (float value, int color);
 ===============
 SV_InitGameProgs
 
-Init the game subsystem for a new map
+Init the game subsystem for a new map; nogame is for a cinematic, a demo or a picture, which need no game library
 ===============
 */
-void SV_InitGameProgs (void)
+void SV_InitGameProgs (qboolean nogame)
 {
 	game_import_t	import;
 
@@ -483,6 +579,11 @@ void SV_InitGameProgs (void)
 	if (ge)
 		SV_ShutdownGameProgs ();
 
+	if (nogame)
+	{
+		SV_InitNoGame ();
+		return;
+	}
 
 	// load a new game dll
 	import.multicast = SV_Multicast;

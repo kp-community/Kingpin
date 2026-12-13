@@ -270,8 +270,9 @@ CL_ParseMuzzleFlash
 */
 void CL_ParseMuzzleFlash (void)
 {
-	vec3_t		fv, rv;
+	vec3_t		fv, rv, end;
 	cdlight_t	*dl;
+	trace_t		tr;
 	int			i, weapon;
 	centity_t	*pl;
 	int			silenced;
@@ -291,14 +292,18 @@ void CL_ParseMuzzleFlash (void)
 	dl = CL_AllocDlight (i);
 	VectorCopy (pl->current.origin,  dl->origin);
 	AngleVectors (pl->current.angles, fv, rv, NULL);
-	VectorMA (dl->origin, 18, fv, dl->origin);
-	VectorMA (dl->origin, 16, rv, dl->origin);
+	// 12 up and 4 to the right of the player, then 18 forward unless the world is in the way
+	dl->origin[2] += 12;
+	VectorMA (dl->origin, 4, rv, dl->origin);
+	VectorMA (dl->origin, 18, fv, end);
+	tr = CM_BoxTrace (dl->origin, end, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
+	VectorCopy (tr.endpos, dl->origin);
 	if (silenced)
 		dl->radius = 300 + (Q_rand()&31);
 	else
 		dl->radius = 500 + (Q_rand()&31);
 	dl->minlight = 32;
-	dl->die = cl.time;
+	dl->die = cl.time + 11;		// the light lasts 11 ms
 
 	// Kingpin: a slightly random default colour (a flash with no colour of its own keeps it)
 	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);
@@ -397,7 +402,7 @@ void CL_ParseMuzzleFlash (void)
 			S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hmg/hmg.wav"), volume, ATTN_NORM, 0);
 		break;
 	case MZ_RAILGUN:
-		dl->color[0] = 0.5;dl->color[1] = 0.5;dl->color[2] = 1.0;
+		CL_RailColor (dl->color);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/railgf1a.wav"), volume, ATTN_NORM, 0);
 		break;
 	case MZ_ROCKET:
@@ -457,7 +462,7 @@ void CL_ParseMuzzleFlash2 (void)
 	VectorCopy (origin,  dl->origin);
 	dl->radius = 200 + (Q_rand()&31);
 	dl->minlight = 32;
-	dl->die = cl.time;
+	dl->die = cl.time + 11;
 
 	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);dl->color[1] = Q_rand() * (0.2 / Q_RAND_MAX) + 0.4;dl->color[2] = 0;
 }
@@ -473,6 +478,9 @@ void CL_ParseMuzzleFlash3 (void)
 
 	switch (MSG_ReadByte (&net_message))
 	{
+	case 2:		// the railgun's colour for this frame: the entity number is the colour plus 1
+		cl_rail_color = i - 1;
+		break;
 	case 1:
 		switch (Q_rand() % 4)
 		{
@@ -943,57 +951,6 @@ void CL_MetalSparks (vec3_t org, vec3_t dir, int count)
 	}
 }
 
-void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2)
-{
-	vec3_t	vel, dir, pos, v16, v32;
-	int		i, j, n;
-	cspark_t	*p;
-
-	VectorSubtract (end, start, dir);
-	VectorNormalize (dir);
-	VectorScale (dir, 16, v16);
-	VectorScale (dir, 32, v32);
-	VectorCopy (start, pos);
-
-	n = Q_rand()%3 + 2;
-	for (i=0 ; i<n ; i++)
-	{
-		VectorCopy (dir, vel);
-		for (j=0 ; j<2 ; j++)
-			vel[j] += ((Q_rand()%20) - 10) * 0.03;
-		VectorScale (vel, 200, vel);
-		p = CL_SpawnSpark (pos, vel, frand() + 0.5, 0.5f);
-		if (!p)
-			return;
-		p->spin[0] = 0.4f;
-		p->gravity = 200;
-		p->size = 1;
-		p->ptype = 0x33;
-		p->spinspeed = 0.5f;
-		p->spinflags = 3;
-		p->spin[1] = (1.0 / p->life) * -0.4;
-	}
-
-	n = Q_rand()%4 + 3;
-	for (i=0 ; i<n ; i++)
-	{
-		VectorCopy (dir2, vel);
-		for (j=0 ; j<2 ; j++)
-			vel[j] += ((Q_rand()%20) - 10) * 0.03;
-		VectorScale (vel, 300, vel);
-		p = CL_SpawnSpark (end, vel, frand() + 0.5, 0.1f);
-		if (!p)
-			return;
-		p->spin[0] = 0.4f;
-		p->gravity = 200;
-		p->size = 1;
-		p->ptype = 0x33;
-		p->spinspeed = 0.5f;
-		p->spinflags = 3;
-		p->spin[1] = (1.0 / p->life) * -0.4;
-	}
-}
-
 /* Spark spray: count sparks from org, scattered around dir, each with a random life scale. */
 void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow)
 {
@@ -1260,7 +1217,7 @@ void CL_LogoutEffect (vec3_t org, int type)
 
 		p->org[0] = org[0] - 16 + frand()*32;
 		p->org[1] = org[1] - 16 + frand()*32;
-		p->org[2] = org[2] - 24 + frand()*56;
+		p->org[2] = org[2] - 24 + frand()*72;
 
 		for (j=0 ; j<3 ; j++)
 			p->vel[j] = crand()*20;
@@ -1574,7 +1531,7 @@ void CL_RocketTrail (vec3_t start, vec3_t end, centity_t *old)
 	vec3_t		pos;
 	vec3_t		dir;
 	float		len;
-	float		a, b, f, x;
+	float		a, b, f, x, size, alpha;
 	trace_t		trace;
 
 	if (VectorDistance (end, cl.refdef.vieworg) < 64)
@@ -1602,7 +1559,14 @@ void CL_RocketTrail (vec3_t start, vec3_t end, centity_t *old)
 		vel[2] = frand()*10 - 5;
 		VectorScale (vel, 1.0, vel);
 		x = ((f + 0.5)) * 32.0;
-		re.SFXSpritesNew (110, 0x500, pos, vel, 0, f, 1.0 - f, 1.0, 0, (1.0 - f) * 24.0 + 8.0, x, (1.0 - f) * 24.0 + 8.0, x);
+		size = (1.0 - f) * 24.0 + 8.0;
+		alpha = f;
+		if (CM_PointContents (pos, 0) & MASK_WATER)
+		{	// the trail is thin in liquid
+			alpha *= 0.05;
+			x = size;
+		}
+		re.SFXSpritesNew (110, 0x500, pos, vel, 0, alpha, 1.0 - f, 1.0, 0, size, x, size, x);
 		len = len - a;
 	}
 

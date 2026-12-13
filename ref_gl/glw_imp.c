@@ -89,8 +89,10 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 	{
 		exStyle = 0;
 		style = WINDOW_STYLE;
+		if ( !ref_retail_host )		// window menu, close and minimize: kingpin.exe 1.21 does not run quit on close
+			style |= WS_SYSMENU | WS_MINIMIZEBOX;
 		if ( vid_nativefs->value )
-			style |= WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU;	// resizable
+			style |= WS_THICKFRAME | WS_MAXIMIZEBOX;	// resizable
 	}
 
 	// outer size for the requested client area

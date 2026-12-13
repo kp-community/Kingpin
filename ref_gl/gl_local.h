@@ -170,6 +170,7 @@ extern	int			numgltextures;
 
 extern	image_t		*r_notexture;
 extern	image_t		*r_particletexture;
+extern	image_t		*r_lasertexture;
 extern	entity_t	*currententity;
 extern	model_t		*currentmodel;
 extern	int			r_visframecount;
@@ -446,6 +447,9 @@ void	R_Shutdown( void );
 void R_RenderView (refdef_t *fd);
 
 // view set-up
+#define R_ZNEAR	4.0			// the view's near plane
+#define R_ZFAR	57344.0		// the view's far plane: the sky box (R_SKYSIZE, corners at 1.73 times that) lies inside it
+#define R_SKYSIZE	33100	// half the sky box's width: beyond every point a map can hold
 void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
 void R_SetupFog (void);
 void LP_ApplyFrame (void);
@@ -467,6 +471,18 @@ void R_DrawBeam( entity_t *e );
 void R_DrawWorld (void);
 void R_RenderDlights (void);
 void R_DrawAlphaSurfaces (void);
+void R_RotateForBrushEntity (entity_t *e);
+
+// the translucent entities of the view, far to near (R_DrawEntitiesOnList); R_DrawAlphaSurfaces draws them between the translucent faces
+typedef struct
+{
+	entity_t	*ent;			// NULL once drawn
+	vec3_t		center;			// the entity's origin and the middle of its model's bounds
+	float		dist;			// squared distance from the eye to the center
+} r_transent_t;
+extern r_transent_t	r_transents[MAX_ENTITIES];
+extern int			r_num_transents;
+void R_DrawTranslucentEntity (entity_t *e);
 void R_RenderBrushPoly (msurface_t *fa);
 lightstyle_t *GL_NeutralStyles (void);
 void R_InitParticleTexture (void);
@@ -684,6 +700,7 @@ IMPORTED FUNCTIONS
 */
 
 extern	refimport_t	ri;
+extern	qboolean	ref_retail_host;
 
 // the log (kplog.h, refimport_t slots 18-20). The test comes first, so a disabled call formats nothing.
 //   RLOG (LA_MODEL, LL_WARN, "gltf.tangent", "file=%s tris=%d", KPLOG_RQ (name), n);		a structured event

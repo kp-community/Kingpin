@@ -65,31 +65,30 @@ typedef struct
 
 	int			fly_stoptime;
 
-	// Kingpin additions (0xA08..0xA23, after Quake II's fields): a "last effect" record used by an entity effect
-	// function, and 12 bytes nothing uses.
-	int			kp_last_effect_frame;	// 0xA08 compared with serverframe
-	vec3_t		kp_last_effect_pos;		// 0xA0C distance-checked against 12.0 units
-	byte		kp_ext[12];				// 0xA18..0xA23 unused
+	// Kingpin additions, after Quake II's fields: a "last effect" record used by an entity effect function, and 12
+	// bytes nothing uses.
+	int			kp_last_effect_frame;	// compared with serverframe
+	vec3_t		kp_last_effect_pos;		// distance-checked against 12.0 units
+	byte		kp_ext[12];				// unused
 } centity_t;
 
 #if KP_MSVC_X86
-// the 32-bit layout stays as it was (trailcount at 0x9F4)
 _Static_assert (offsetof (centity_t, trailcount) == 0x9F4, "centity_trailcount_offset");
 _Static_assert (sizeof (centity_t) == 0xA24, "centity_size");
 #endif
 
 #define MAX_CLIENTWEAPONMODELS		16		// Kingpin 1.21: 16 (Quake II 3.19: 20)
 #define DEFAULT_PLAYER_SKINS		"018 016 010"	// the head, body and legs skin numbers of the default player
-/* Kingpin clientinfo_t (0x104 bytes): CL_LoadClientinfo fills name, icon / iconname, model[] / skin[] (CL_LoadClientModelParts /
+/* Kingpin clientinfo_t: CL_LoadClientinfo fills name, icon / iconname, model[] / skin[] (CL_LoadClientModelParts /
    CL_LoadClientSkins) and clears weaponmodel[]. There is no 'cinfo' copy in Kingpin. */
 typedef struct
 {
-	char	name[MAX_QPATH];			// 0x00
-	struct image_s	*icon;				// 0x40 re.RegisterPic(iconname)
-	char	iconname[MAX_QPATH];		// 0x44
-	struct model_s	*model[MAX_MODEL_PARTS];	// 0x84
-	struct image_s	*skin[MAX_MODEL_PARTS];	// 0xA4
-	struct model_s	*weaponmodel[MAX_CLIENTWEAPONMODELS];	// 0xC4
+	char	name[MAX_QPATH];
+	struct image_s	*icon;				// re.RegisterPic(iconname)
+	char	iconname[MAX_QPATH];
+	struct model_s	*model[MAX_MODEL_PARTS];
+	struct image_s	*skin[MAX_MODEL_PARTS];
+	struct model_s	*weaponmodel[MAX_CLIENTWEAPONMODELS];
 } clientinfo_t;
 /* the Q2 weaponmodel[] list is gone: Kingpin weapons are MDX model parts (player_state_t.model_parts) */
 
@@ -349,9 +348,11 @@ typedef struct
 extern	centity_t	cl_entities[MAX_EDICTS];
 
 // Kingpin client globals (CL_ClearState resets the first three)
-extern	char		cl_num_lightflares;	// a signed 1-byte count: lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", 0x14-byte entries in cl_lightflare_pool)
-extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i", 0x20-byte entries)
+extern	char		cl_num_lightflares;	// a signed 1-byte count: lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
+extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
+
+extern	int			pm_trace_mask_extra;	// nonzero: CL_PMTrace also stops at water, slime and lava
 
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
 extern	int			precache_spawncount;	// spawncount sent with "precache <n>"
@@ -418,12 +419,12 @@ typedef struct particle_s
 	float		colorvel;
 	float		alpha;
 	float		alphavel;
-	int			type;		// 0x3C Kingpin (CL_AddParticles tests it >= 50 and passes it to V_AddParticle)
-	float		life;		// 0x40 Kingpin (counted down in seconds when type >= 50)
-} cparticle_t;			// sizeof 0x44
+	int			type;		// Kingpin (CL_AddParticles tests it >= 50 and passes it to V_AddParticle)
+	float		life;		// Kingpin (counted down in seconds when type >= 50)
+} cparticle_t;
 
 // Second Kingpin particle list (head active_weather_particles, walked by CL_AddParticles2): the same prefix up to
-// type (0x3C), then top z (0x40) and floor z (0x44): drops that fall from top to floorz and respawn.
+// type, then top z and floor z: drops that fall from top to floorz and respawn.
 typedef struct particle2_s
 {
 	struct particle2_s	*next;
@@ -435,9 +436,9 @@ typedef struct particle2_s
 	float		colorvel;
 	float		alpha;
 	float		alphavel;
-	int			type;		// 0x3C
-	float		top;		// 0x40
-	float		floorz;		// 0x44
+	int			type;
+	float		top;
+	float		floorz;
 } cparticle2_t;
 
 
@@ -547,7 +548,6 @@ void CL_ParseLayout (void);
 extern	refexport_t	re;		// interface to refresh .dll
 
 void CL_Init (void);
-void CL_WriteConfiguration (void);
 
 void CL_FixUpGender(void);
 void CL_Disconnect (void);
@@ -703,6 +703,8 @@ void V_AddLightStyle (int style, float r, float g, float b);
 void CL_RegisterTEntSounds (void);
 void CL_RegisterTEntModels (void);
 void CL_SmokeAndFlash(vec3_t origin);
+extern int	cl_rail_color;		// the railgun's colour, three decimal digits (red, green, blue) of 0 to 9 each; svc_muzzleflash3 sets it for one frame
+void CL_RailColor (vec3_t color);	// cl_rail_color as 0 to 1 components
 
 
 //
@@ -766,4 +768,4 @@ void CL_DrawInventory (void);
 //
 void CL_PredictMovement (void);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
-trace_t CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int ignore);	// (cl_pred.c)
+trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);	// (cl_pred.c)

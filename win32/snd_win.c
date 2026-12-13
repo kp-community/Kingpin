@@ -43,6 +43,7 @@ static cvar_t	*s_focus;		// as the community patch's "mute when inactive": 1 (th
 static qboolean	dsound_init;
 static qboolean	wav_init;
 static qboolean	snd_firsttime = true, snd_isdirect, snd_iswave;
+static qboolean	snd_directskipped;	// the last start skipped DirectSound (s_wavonly 1)
 static qboolean	primary_format_set;
 
 // starts at 0 for disabled
@@ -209,6 +210,7 @@ static qboolean DS_CreateBuffers( void )
 		if (DS_OK != pDSPBuf->lpVtbl->GetCaps (pDSPBuf, &dsbcaps))
 		{
 			Com_Printf ("*** GetCaps failed ***\n");
+			FreeSound ();
 			return false;
 		}
 
@@ -381,6 +383,7 @@ sndinitstat SNDDMA_InitDirect (void)
 		if (!pDirectSoundCreate)
 		{
 			Com_Printf ("*** couldn't get DS proc addr ***\n");
+			FreeSound ();
 			return SIS_FAILURE;
 		}
 	}
@@ -412,8 +415,7 @@ sndinitstat SNDDMA_InitDirect (void)
 	{
 		Com_Printf ("*** couldn't get DS caps ***\n");
 	}
-
-	if ( dscaps.dwFlags & DSCAPS_EMULDRIVER )
+	else if ( dscaps.dwFlags & DSCAPS_EMULDRIVER )
 	{
 		Com_DPrintf ("...no DSound driver found\n" );
 		FreeSound();
@@ -585,6 +587,7 @@ Returns false if nothing is found.
 int SNDDMA_Init(void)
 {
 	sndinitstat	stat;
+	qboolean	tryall;
 
 	memset ((void *)&dma, 0, sizeof (dma));
 
@@ -595,10 +598,16 @@ int SNDDMA_Init(void)
 
 	stat = SIS_FAILURE;	// assume DirectSound won't initialize
 
+	if (s_wavonly->value)
+		snd_isdirect = false;	// wave output is wanted now, whatever worked before
+
+// on the first start, and when no method worked last time, try both again
+	tryall = snd_firsttime || (!snd_isdirect && !snd_iswave);
+
 	/* Init DirectSound */
 	if (!s_wavonly->value)
 	{
-		if (snd_firsttime || snd_isdirect)
+		if (tryall || snd_isdirect || snd_directskipped)
 		{
 			stat = SNDDMA_InitDirect ();
 
@@ -616,6 +625,7 @@ int SNDDMA_Init(void)
 			}
 		}
 	}
+	snd_directskipped = (s_wavonly->value != 0);
 
 // if DirectSound didn't succeed in initializing, try to initialize
 // waveOut sound, unless DirectSound failed because the hardware is
@@ -623,7 +633,7 @@ int SNDDMA_Init(void)
 // to have sound)
 	if (!dsound_init && (stat != SIS_NOTAVAIL))
 	{
-		if (snd_firsttime || snd_iswave)
+		if (tryall || snd_iswave)
 		{
 
 			snd_iswave = SNDDMA_InitWav ();

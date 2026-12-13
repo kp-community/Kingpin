@@ -721,6 +721,8 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 
 void Pmove (pmove_t *pmove);
 
+extern int pm_trace_clip_ents;	// nonzero: CL_PMTrace clips against entities and SV_PointContents counts non-BSP entities
+
 /*
 ==============================================================
 
@@ -732,6 +734,7 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
+extern	qboolean	fs_gamedir_changed;	// FS_SetGamedir has run (the menus whose settings go to config.cfg warn about it)
 char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
@@ -912,6 +915,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_CopyProtect (void);
 void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
 
@@ -924,6 +928,7 @@ CLIENT / SERVER SYSTEMS
 */
 
 void CL_Init (void);
+void CL_WriteConfiguration (void);	// config.cfg of the current game directory
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);

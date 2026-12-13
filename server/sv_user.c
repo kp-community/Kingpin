@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 
 edict_t	*sv_player;
+char	sv_demopath[MAX_OSPATH];
 
 /*
 ============================================================
@@ -42,8 +43,18 @@ void SV_BeginDemoserver (void)
 {
 	char		name[MAX_OSPATH];
 
-	Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
-	FS_FOpenFile (name, &sv.demofile, 1);
+	if (sv.demofile)
+		fclose (sv.demofile);
+	if (sv_demopath[0])
+	{
+		Com_sprintf (name, sizeof(name), "%s", sv_demopath);
+		sv.demofile = FS_fopen (name, "rb");
+	}
+	else
+	{
+		Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
+		FS_FOpenFile (name, &sv.demofile, 1);
+	}
 	if (!sv.demofile)
 		Com_Error (ERR_DROP, "Couldn't open %s\n", name);
 }
@@ -276,6 +287,8 @@ void SV_Begin_f (void)
 	// handle the case of a level changing while a client was connecting
 	if ( atoi(Cmd_Argv(1)) != svs.spawncount )
 	{
+		if (sv.demofile)
+			return;
 		Com_Printf ("SV_Begin_f from different level\n");
 		SV_New_f ();
 		return;

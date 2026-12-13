@@ -154,9 +154,6 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 CL_PMTrace
 ================
 */
-extern int pm_trace_mask_extra;	/* set around some callers' traces; times 0x38 is OR-ed into the player trace mask */
-extern int pm_trace_clip_ents;	/* nonzero enables CL_ClipMoveToEntities in CL_PMTrace */
-
 trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
 	trace_t	t;
@@ -168,9 +165,7 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 
 	// check all other solid models
 	if (pm_trace_clip_ents)
-
-	// check all other solid models
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
+		CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
 
 	return t;
 }
@@ -214,21 +209,20 @@ static trace_t	CL_FlameWorldTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_
 
 /*
 ================
-CL_FlameTrace
+CL_TraceThroughAlpha
 
-A trace for the weapon's flame: the world and the solid entities, stopped by solid, window and liquid contents only
-(player clip and monsters do not stop a flame), leaving out the entity numbered ignore (the flame's owner). As in
-Kingpin 1.21, the flame passes through the world's see-through brushes (fences, grates) and, as in the community patch,
-through the entities that are drawn with alpha surfaces (up to FLAME_TRACE_SKIP_MAX of them).
+A trace for the weapon effects that stop at what is solid to the eye (the flame, the railgun's hit point): the world and
+the solid entities, under the contents mask given, leaving out the entity numbered ignore (the shooter). As in Kingpin
+1.21, it passes through the world's see-through brushes (fences, grates) and, as in the community patch, through the
+entities that are drawn with alpha surfaces (up to TRACE_SKIP_MAX of them).
 ================
 */
-#define FLAME_TRACE_SKIP_MAX	8
+#define TRACE_SKIP_MAX	8
 
-trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int ignore)
+trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
 {
-	const int		mask = MASK_SOLID | MASK_WATER;
-	entity_state_t	*skipped[FLAME_TRACE_SKIP_MAX];
-	int				skipped_solid[FLAME_TRACE_SKIP_MAX];
+	entity_state_t	*skipped[TRACE_SKIP_MAX];
+	int				skipped_solid[TRACE_SKIP_MAX];
 	entity_state_t	*ent;
 	trace_t			world, t;
 	int				i, num;
@@ -243,7 +237,7 @@ trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int 
 		ent = (entity_state_t *)t.ent;
 		if (ent->renderfx2 & RF2_SURF_ALPHA)
 			t.contents |= CONTENTS_ALPHA;
-		if (!(t.contents & CONTENTS_ALPHA) || num == FLAME_TRACE_SKIP_MAX)
+		if (!(t.contents & CONTENTS_ALPHA) || num == TRACE_SKIP_MAX)
 			break;
 
 		// leave this entity out and trace again

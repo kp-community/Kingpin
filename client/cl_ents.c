@@ -1040,25 +1040,9 @@ INTERPOLATE BETWEEN FRAMES TO GET RENDERING PARMS
    rather than in entity_state_t.flamejunc_head), grown at the muzzle while the shooter flag is set, advanced and clipped
    against the world each frame, then drawn as SFX sprites along the chain.  Arguments: entity_t *, entity_state_t *,
    muzzle origin. */
-extern int				pm_trace_mask_extra;	/* cl_pred.c */
-extern int				pm_trace_clip_ents;		/* cl_pred.c */
-extern flamejunc_t		*flame_heads[MAX_EDICTS];	/* flame list head per entity number */
-extern vec3_t			flame_muzzle_mins;			/* { -2, -2, -4 } */
-extern vec3_t			flame_muzzle_maxs;			/* {  2,  2,  4 } */
-extern vec3_t			flame_junc_mins;			/* { -16, -16, -16 } */
-extern vec3_t			flame_junc_maxs;			/* {  16,  16,  16 } */
 
 extern cvar_t			*hand;					/* cl_main.c */
-extern flamejunc_t		*flame_juncs2[MAX_EDICTS];	/* second flame list head per entity number */
-extern int				view_flame_last_time;			/* last_time of the local (view) flame */
-extern int				view_flame_prev_last_time;			/* prev_last_time of the local (view) flame */
-extern byte				view_flame_was_broken_flag;			/* broken_flag of the local (view) flame */
-extern int				last_burnmark_time;			/* cl.time of the last burn mark (V_AddLightPaint) */
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	/* cl_view.c; declared here, as in cl_tent.c, so the arguments go as floats */
-extern vec3_t			flame2_muzzle_mins;			/* { -2, -2, -4 } */
-extern vec3_t			flame2_muzzle_maxs;			/* {  2,  2,  4 } */
-extern vec3_t			flame2_junc_mins;			/* { -16, -16, -16 } */
-extern vec3_t			flame2_junc_maxs;			/* {  16,  16,  16 } */
 
 /*
 ===============
@@ -1102,11 +1086,13 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 	return mdl;
 }
 
+#define FLAME_TRACE_MASK	(MASK_SOLID | MASK_WATER)	// the flame stops at solid, window and liquid; player clip and monsters do not stop it
+
 /* The second flamethrower (flame_juncs2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
    weapon itself: viewmodel == 0 is the third person model (muzzle from ent->origin, ent->angles), viewmodel != 0 the
    first person gun (muzzle from the refdef, local flame state in view_flame_last_time / view_flame_prev_last_time /
    view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). Its traces leave the
-   player out and stop at solid and liquid only (CL_FlameTrace). */
+   player out and stop at solid and liquid only (CL_TraceThroughAlpha). */
 
 /* How far above its origin the third person flame's gun is: 15 units for a player who ducks, 25 otherwise. A ducked player's
    box is 24 units above its origin, which entity_state_t.solid holds as (24 + 32) / 8 from bit 10 up. */
@@ -1242,7 +1228,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 		start[1] = ent->origin[1];
 	}
 	VectorMA (start, 7, right, start);
-	tr = CL_FlameTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, s1->number);
+	tr = CL_TraceThroughAlpha (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, FLAME_TRACE_MASK, s1->number);
 
 	// the reach (range below: the ring of fire, and a muzzle at a liquid's surface) is full in the player's own view, a
 	// little shorter in the other views
@@ -1395,7 +1381,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					junc->org[2] += 2;
 					VectorCopy (junc->org, tmp);
 				}
-				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, tmp, s1->number);
+				trace = CL_TraceThroughAlpha (oldorg, flame2_junc_mins, flame2_junc_maxs, tmp, FLAME_TRACE_MASK, s1->number);
 				VectorCopy (trace.endpos, junc->org);
 				junc->alpha = 0;
 			}
@@ -1403,7 +1389,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			{
 				VectorMA (junc->org, dt, junc->vel, junc->org);
 				junc->aged += dt;
-				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, s1->number);
+				trace = CL_TraceThroughAlpha (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, FLAME_TRACE_MASK, s1->number);
 
 				if (trace.fraction < 1)
 					CL_FlameJuncHitWall (junc, &trace, 1.2f);
@@ -1793,16 +1779,6 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 extern cvar_t		*cl_parental_lock;
 extern cvar_t		*cl_parental_override;
 extern int			in_moveleft_down, in_moveright_down;	/* cl_input.c: 0/1 copies of the move left / right buttons */
-extern int			view_flame_active;			/* 1 while the local player has a flame to draw in first person (read by CL_AddViewWeapon) */
-extern entity_state_t	*view_flame_ent;		/* the local player's entity_state_t for CL_FlameThrowerEffects2 (viewmodel) */
-extern float		view_dir[3];		/* forward vector of cl.refdef.viewangles, set once per frame */
-extern float		view_weapon_angles[3];		/* the local player's ent.angles after the vehicle wobble, for the view weapon */
-extern float		wobble_old_viewangles[3];		/* the previous frame's view angles (vehicle wobble) */
-extern float		wobble_angles[3];		/* vehicle wobble: current angle offsets */
-extern float		wobble_velocity[3];		/* vehicle wobble: angular velocity */
-extern float		wobble_target[3];		/* vehicle wobble: target (random) offsets */
-extern int			wobble_kick_time;			/* vehicle wobble: time of the last random kick (initialised to -999) */
-extern int			bfg_lightramp[6];		/* bfg_lightramp */
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
@@ -1988,7 +1964,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.flags = 0;	// renderfx go on color shell entity
 		else
 			ent.flags = renderfx;
-		ent.renderfx2 = renderfx2;
+		ent.renderfx2 = renderfx2 & ~(RF2_TRAIL_BEAM | RF2_TRAIL_FLARE);	// the trail values are the client's own (CL_AddRails)
 
 		// calculate angles
 		if (effects & EF_ROTATE)

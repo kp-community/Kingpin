@@ -74,6 +74,11 @@ int Sys_TruncateFile (FILE *f, long length)
 	return ftruncate (fileno (f), (off_t)length);
 }
 
+FILE *Sys_FOpenShared (const char *path, const char *mode)
+{
+	return fopen (path, mode);	// a file opened for reading is shared here
+}
+
 //============================================
 
 /*

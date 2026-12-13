@@ -464,6 +464,9 @@ typedef struct
  * fog by the shared snippet (GL_EXP from gl_Fog). The fog keys need no program: off disables the fixed-function fog for the draw, fade
  * sets its colour to black (the sprite fades out instead of turning fog-coloured; right for additive sprites).
  */
+#define FX_STR2(x)	#x
+#define FX_STR(x)	FX_STR2 (x)		// a macro's value as text, for the shader source
+
 static const char fx_vs[] =
 	"varying vec2 v_st;\n"
 	"varying vec4 v_col;\n"
@@ -484,9 +487,9 @@ static const char fx_fs[] =
 	"uniform sampler2D u_depth;\n"
 	"uniform vec4 u_vp;\n"				// the copied viewport: x, y, 1 / w, 1 / h
 	"uniform float u_soft;\n"
-	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near 4, far 4096 (MYgluPerspective in R_SetupGL)
+	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near R_ZNEAR, far R_ZFAR (MYgluPerspective in R_SetupGL)
 	"{\n"
-	"\tconst float n = 4.0, f = 4096.0;\n"
+	"\tconst float n = " FX_STR (R_ZNEAR) ", f = " FX_STR (R_ZFAR) ";\n"
 	"\treturn n * f / (f - d * (f - n));\n"
 	"}\n"
 	"#endif\n"

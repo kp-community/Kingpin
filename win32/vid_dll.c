@@ -457,6 +457,11 @@ LONG WINAPI MainWndProc (
 	case WM_SYSCOMMAND:
 		if ( wParam == SC_SCREENSAVE )
 			return 0;
+		if ( ( wParam & 0xFFF0 ) == SC_CLOSE )		// the close button, Alt+F4
+		{
+			CL_Quit_f ();
+			return 0;
+		}
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 	case WM_SYSKEYDOWN:
 		if ( wParam == 13 )
@@ -826,7 +831,7 @@ qboolean VID_LoadRefresh( char *name )
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);					// ref-ex: the extended import table (ref_ex.h)
 	ri.abi = REFEX_ABI;
-	ri.caps = REFEX_HOST_ENTITY_ANIM;
+	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX;
 	ri.refdef_size = sizeof(refdef_t);
 	ri.Cmd_AddCommand = Cmd_AddCommand;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;

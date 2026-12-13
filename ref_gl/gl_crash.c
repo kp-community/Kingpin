@@ -67,8 +67,6 @@ See the GNU General Public License for more details.
 
 enum { CR_NONE, CR_RUNNING, CR_CLEAN };
 
-extern qboolean	ref_retail_host;
-
 typedef struct
 {
 	char			magic[8];

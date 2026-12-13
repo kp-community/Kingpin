@@ -664,7 +664,8 @@ void SV_ReadPackets (void)
 		// check for connectionless packet (0xffffffff) first
 		if (*(int *)net_message.data == -1)
 		{
-			SV_ConnectionlessPacket ();
+			if (!sv.demofile)
+				SV_ConnectionlessPacket ();
 			continue;
 		}
 

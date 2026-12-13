@@ -101,6 +101,26 @@ typedef struct
 } laser_t;
 laser_t		cl_lasers[MAX_LASERS];
 
+/*
+The railgun's trail (as in MonkeyHarris's community patch): each shot is kept for RAIL_LIFE milliseconds and shown as a
+beam, a flare where it hit and a light there, all of them fading with its age.
+*/
+#define	MAX_RAILS		32
+#define	RAIL_LIFE		800		// ms
+#define	RAIL_BEAM_LIFE	300		// ms: the beam is gone after this
+#define	RAIL_LIGHT_LIFE	280		// ms: the light is gone after this
+typedef struct
+{
+	int			time;			// cl.time of the shot, 0 = free
+	vec3_t		color;
+	vec3_t		start, end;
+	vec3_t		normal;			// of the surface at the end, all 0 when there is none
+} rail_t;
+static rail_t	cl_rails[MAX_RAILS];
+static int		cl_rail_next;
+
+int				cl_rail_color = 922;	// red
+
 //ROGUE
 cl_sustain_t	cl_sustains[MAX_SUSTAINS];
 //ROGUE
@@ -229,6 +249,7 @@ void CL_ClearTEnts (void)
 	memset (cl_beams, 0, sizeof(cl_beams));
 	memset (cl_explosions, 0, sizeof(cl_explosions));
 	memset (cl_lasers, 0, sizeof(cl_lasers));
+	memset (cl_rails, 0, sizeof(cl_rails));
 }
 
 /* finds a sustain slot (cl_sustain_list, 32 entries of 0x24 bytes) whose first dword is not cl.time, stamps it with cl.time and
@@ -425,6 +446,43 @@ void CL_ParseLaser (int colors)
 
 /*
 =================
+CL_RailColor
+=================
+*/
+void CL_RailColor (vec3_t color)
+{
+	color[0] = (cl_rail_color / 100 % 10) / 9.0f;
+	color[1] = (cl_rail_color / 10 % 10) / 9.0f;
+	color[2] = (cl_rail_color % 10) / 9.0f;
+}
+
+/*
+=================
+CL_AddRail
+
+Keeps a shot of the railgun from start to end, in the colour of the moment. The surface it hit is found by a trace of 1
+unit from the end, back along dir, against the world and the solid entities, past see-through brushes and up to 8 entities drawn with alpha surfaces.
+=================
+*/
+static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
+{
+	rail_t		*r = &cl_rails[cl_rail_next];
+	vec3_t		back;
+	trace_t		tr;
+
+	VectorSubtract (end, dir, back);
+	tr = CL_TraceThroughAlpha (end, vec3_origin, vec3_origin, back, MASK_SOLID, 0);
+
+	r->time = cl.time;
+	CL_RailColor (r->color);
+	VectorCopy (start, r->start);
+	VectorCopy (end, r->end);
+	VectorCopy (tr.plane.normal, r->normal);
+	cl_rail_next = (cl_rail_next + 1) % MAX_RAILS;
+}
+
+/*
+=================
 CL_ParseTEnt
 =================
 */
@@ -432,7 +490,6 @@ static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
 
 /* local declarations of cl_fx.c effect functions (not in client.h) */
 void CL_MetalSparks (vec3_t org, vec3_t dir, int count);
-void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2);
 void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow);
 void CL_AddSnowParticle (vec3_t org, float top, float floorz);
 void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused);
@@ -993,32 +1050,10 @@ void CL_ParseTEnt (void)
 		break;
 		
 	case TE_RAILTRAIL:			// railgun effect
-		{
-			vec3_t		ang, tmp, vel;
-			int		i;
-			float		len, sc;
-
-			MSG_ReadPos (&net_message, pos);
+		MSG_ReadPos (&net_message, pos);
 		MSG_ReadPos (&net_message, pos2);
-			MSG_ReadDir (&net_message, dir);
-			VectorSubtract (pos2, pos, vel);
-			VectorMA (pos, 0.5f, vel, tmp);
-			len = VectorNormalize (vel);
-			sc = 4.0f;
-			if (len < 512.0f)
-			{
-				sc = len * 0.0078125f;
-				if (len < 32.0f)
-					break;
-			}
-			vectoangles (vel, ang);
-			for (i=0 ; i<8 ; i++)
-			{
-				ang[2] += 22.5;
-				re.SFXSpritesNew (0x17, SFX_FLAG_ADDITIVE_BLEND | SFX_FLAG_VEL_IS_ANGLES | SFX_FLAG_NO_FLIP | SFX_FLAG_SURFACE_EFFECT, tmp, ang, 0, 0.1f, 0.3f, 0, 0, len, len, sc, sc + sc);
-			}
-			CL_RailSparks (pos, pos2, dir);
-		}
+		MSG_ReadDir (&net_message, dir);
+		CL_AddRail (pos, pos2, dir);
 		break;
 
 	case TE_EXPLOSION2:
@@ -1608,6 +1643,74 @@ void CL_AddExplosions (void)
 }
 
 
+// a rail colour (0 to 1 each) times f as the renderer's 0x00BBGGRR
+static int CL_TrailColor (vec3_t color, float f)
+{
+	int		c[3], i;
+
+	for (i=0 ; i<3 ; i++)
+		c[i] = (int)(color[i] * f * 255 + 0.5f);
+	return c[0] | c[1] << 8 | c[2] << 16;
+}
+
+/*
+=================
+CL_AddRails
+
+The shots of the railgun that are less than RAIL_LIFE old. A shot is a beam from start to end that fades out within
+RAIL_BEAM_LIFE and widens as it does, and, where it hit a surface, a flare on it that grows, shrinks and darkens, and a light
+for RAIL_LIGHT_LIFE. Their looks are the renderer's (RF2_TRAIL_BEAM, RF2_TRAIL_FLARE in ref_ex.h).
+=================
+*/
+static void CL_AddRails (void)
+{
+	rail_t		*r;
+	entity_t	ent;
+	int			i, age, hit;
+	float		t, v, f;
+
+	for (i=0, r=cl_rails ; i<MAX_RAILS ; i++, r++)
+	{
+		age = cl.time - r->time;
+		if (!r->time || age < 0 || age >= RAIL_LIFE)
+			continue;
+		t = age / (float)RAIL_LIFE;			// 0 to 1 over its life
+		v = age / (float)RAIL_BEAM_LIFE;	// 0 to 1 over the beam's life
+		hit = r->normal[0] != 0 || r->normal[1] != 0 || r->normal[2] != 0;
+
+		memset (&ent, 0, sizeof(ent));
+		ent.flags = RF_BEAM | RF_TRANSLUCENT;
+
+		if (age < RAIL_BEAM_LIFE)
+		{
+			ent.renderfx2 = RF2_TRAIL_BEAM;
+			VectorCopy (r->start, ent.origin);
+			VectorCopy (r->end, ent.oldorigin);
+			ent.skinnum = CL_TrailColor (r->color, 1);
+			ent.alpha = v > 0.2f ? 1.2f * (1 - v) : 1;
+			ent.scale = v > 0.7f ? 2.5f * (1 + 3 * (v - 0.7f)) : 2.5f;
+			V_AddEntity (&ent);
+		}
+
+		if (!hit)
+			continue;
+
+		ent.renderfx2 = RF2_TRAIL_FLARE;
+		VectorCopy (r->end, ent.origin);
+		VectorCopy (r->normal, ent.oldorigin);
+		f = 1;
+		if (t >= 0.3f)		// darker from 0.3 of its life
+			f = 1.625f - 2.5f * t > 0.25f ? 1.625f - 2.5f * t : 0.25f;
+		ent.skinnum = CL_TrailColor (r->color, f);
+		ent.alpha = t < 0.06f ? 1 : 1.05f - t;
+		ent.scale = 2 * (t < 0.06f ? 1 + 30 * t : 2.8f - 2 * t);
+		V_AddEntity (&ent);
+
+		if (age < RAIL_LIGHT_LIFE)
+			V_AddLight (r->end, v < 0.2f ? 80 : 80 * (1.225f - 1.125f * v), r->color[0], r->color[1], r->color[2]);
+	}
+}
+
 /*
 =================
 CL_AddLasers
@@ -1623,6 +1726,9 @@ void CL_AddLasers (void)
 		if (l->endtime >= cl.time)
 			V_AddEntity (&l->ent);
 	}
+
+	CL_AddRails ();
+	cl_rail_color = 922;
 }
 
 /* PMM - CL_Sustains */

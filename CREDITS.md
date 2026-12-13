@@ -20,8 +20,9 @@ released in the kp-engine and kp-refgl repositories is part of this work.
 
 ## Thanks
 
-- **The Kingpin community patch** and its author, for the conventions and defaults this engine follows (the `hires/`
-  folder, the larger network buffers, the fast-download protocol of the community servers).
+- **The Kingpin community patch** by MonkeyHarris, for the conventions and defaults this engine follows (the `hires/`
+  folder, the larger network buffers, the fast-download protocol of the community servers) and for the behaviour of
+  many of its fixes and features (demos, view, console, effects, downloads and more).
 - **FREDZ** (Kingpin community), for the shape of `PM_AirMove` and its vehicle and jetpack movement in `qcommon/pmove.c`.
 - **MonkeyHarris**, for kpded2, the server whose extensions 1.22 follows.
 - **R1CH**, for R1Q2, the Quake II server that kpded2 grew from.
