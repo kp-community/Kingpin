@@ -33,6 +33,7 @@ typedef struct
 } at_t;
 
 static char		*home, *demo;
+static qboolean	casepath_test;
 static char		*engine_argv[MAX_ENGINE_ARGS];
 static int		engine_argc;
 static at_t		at[MAX_AT];
@@ -45,7 +46,7 @@ static void Usage (void)
 {
 	fprintf (stderr, "usage, from the game folder:\n"
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
-		"         [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
+		"         [--clrec FILE] [--casepath-test] [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
 	exit (2);
 }
 
@@ -92,6 +93,8 @@ static void Options (int argc, char **argv)
 			configstrings = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--clrec") && i + 1 < argc)
 			clrec = OpenOut (argv[++i]);
+		else if (!strcmp (argv[i], "--casepath-test"))
+			casepath_test = true;
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
 		else if (!strcmp (argv[i], "--at") && i + 2 < argc && num_at < MAX_AT)
@@ -176,6 +179,8 @@ int main (int argc, char **argv)
 {
 	Options (argc, argv);
 	Host_SetHome (home);
+	if (casepath_test)
+		return Host_CasePathThreads (home) ? 1 : 0;
 	if (clrec)
 		Clrec_Open (clrec);
 

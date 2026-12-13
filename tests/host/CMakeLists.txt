@@ -20,9 +20,9 @@ if(WIN32)
 endif()
 
 # sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced; sys_unix.c also
-# stands in for the system layer
+# stands in for the system layer (unix/sys_tcp.c's threads and TCP connection are the engine's own)
 set(_engine ${KP_ENGINE_SOURCES})
-list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_tcp.c unix/sys_unix.c)
+list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_unix.c)
 # client.c, snd_null.c and ref_null.c stand in for the platform's window, input and sound
 list(REMOVE_ITEM _engine ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
@@ -33,7 +33,7 @@ add_executable(kphost
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
 add_dependencies(kphost kp_buildid)
-target_link_libraries(kphost PRIVATE m)
+target_link_libraries(kphost PRIVATE m Threads::Threads)
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 add_test(NAME host.content
@@ -43,6 +43,8 @@ add_test(NAME host.generated_demo
 	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
 		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")
 set_tests_properties(host.generated_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 120)
+add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
+set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
 add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")
 set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated" TIMEOUT 60)
 add_test(NAME host.retail_demos

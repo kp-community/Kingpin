@@ -502,8 +502,9 @@ int FS_LoadFile (char *path, void **buffer)
 FS_LoadFileThread
 
 FS_LoadFile for the sound loader thread (client/snd_async.c): the file in malloc'ed memory, to be freed with free. It
-prints nothing and writes no engine state; it only reads the search path, which FS_SetGamedir and FS_Link_f change after
-S_AsyncWait. -1 (and NULL) when the file is not there or cannot be read.
+prints nothing and writes no engine state of its own; it reads the search path, which FS_SetGamedir and FS_Link_f change
+only after S_AsyncWait, and the file names it opens are matched without regard to case through Sys_CasePath, whose
+folder-name cache on Unix is locked (unix/q_shunix.c). -1 (and NULL) when the file is not there or cannot be read.
 =============
 */
 int FS_LoadFileThread (char *path, void **buffer)
