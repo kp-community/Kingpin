@@ -124,8 +124,14 @@ float GH_GetFloat (ghmsg_t *msg)
 char *GH_GetString (ghmsg_t *msg)
 {
 	int		length = GH_GetInt (msg);
+	char	*s;
 
-	return length ? GH_GetData (msg, length) : NULL;
+	if (!length)
+		return NULL;
+	s = GH_GetData (msg, length);
+	if (s[length - 1])
+		Com_Error (ERR_FATAL, "Game host: damaged message");
+	return s;
 }
 
 float *GH_GetVector (ghmsg_t *msg, vec3_t v)
