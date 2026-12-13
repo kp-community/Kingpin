@@ -142,9 +142,7 @@ python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%
 
 `--pictures` also writes the saved frames as `kpshot_<n>.tga` beside `shots.txt` (`<out>\<scene>`, by default
 `replay-out\<scene>`). `--set NAME VALUE` gives a cvar another value than the recording's. `--gl-driver` is the OpenGL
-library the renderer loads; its folder goes on `PATH` for the libraries beside it. The renderer's `gl_driver` cvar then
-holds that path, except after a `cvar gl_driver` line of a recording (a scene showing the renderer the stock driver's name,
-`opengl32`).
+library the renderer loads; its folder goes on `PATH` for the libraries beside it.
 
 The renderer's window stays hidden and takes no focus, so the tests can run while you work: `kpreplay` points the
 renderer's imports of `CreateWindowExA` (without `WS_VISIBLE`), `ShowWindow`, `SetForegroundWindow` and `SetFocus` at

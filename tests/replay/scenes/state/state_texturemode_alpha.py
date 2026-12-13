@@ -17,10 +17,9 @@ from scenes.common import EYE, RF_TRANSLUCENT, caption, room, scene
 
 @scene("picture", [1, 2, 3, 4])
 def state_texturemode_alpha(s: Scene) -> None:
-    """gl_texturemode changed between frames while a sprite is drawn: with the stock OpenGL driver (gl_driver
-    opengl32) its texture has alpha and only one level, so it keeps its texture when the mode has a mipmap filter
-    (GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR) and with GL_NEAREST, then with the default mode again"""
-    s.cvar("gl_driver", "opengl32")  # the name the stock driver has; the tests' library is a path (--gl-driver)
+    """gl_texturemode changed between frames while a sprite is drawn: its texture has alpha and only one level, so
+    it keeps its texture when the mode has a mipmap filter (GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR) and
+    with GL_NEAREST, then with the default mode again"""
     (spr,), _ = room(s, models=["sprites/gen_flare.sp2"])
     e: list[Entity] = [{"model": spr, "origin": (180, 130, 48), "flags": RF_TRANSLUCENT, "alpha": 0.9}]
     for mode in ("GL_NEAREST_MIPMAP_LINEAR", "GL_LINEAR_MIPMAP_LINEAR", "GL_NEAREST", "GL_LINEAR_MIPMAP_NEAREST"):

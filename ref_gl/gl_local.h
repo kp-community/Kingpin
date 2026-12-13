@@ -115,7 +115,7 @@ typedef struct image_s
 	qboolean	hires;						// the pixels came from the hires/ overlay (marked H by imagelist)
 
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
-	qboolean	single_level;				// uploaded with its first level only (an alpha wall, or an alpha texture on the stock driver): sampled without mipmaps
+	qboolean	single_level;				// uploaded with its first level only (an alpha wall or an alpha texture): sampled without mipmaps
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none
 	int			pbr;					// a pbr upload (PBR_IMG_*: 1 colour, 2 normal, 3 data, 4 environment, 5 water ripple normal)
 	int			levels;					// mip levels uploaded (pbr uploads)

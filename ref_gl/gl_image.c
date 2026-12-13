@@ -1140,7 +1140,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	unsigned	*scaled;
 	byte		*heap, *texel;
 	int			scaled_width, scaled_height, samples, level, texelindex, texelcount, brightest;
-	char		driverchar;
 
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
@@ -1175,10 +1174,9 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	// a sprite image gets gamma only
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !gl_load_scaled || !mipmap);
 
-	driverchar = gl_driver->string[0];
-	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8 && (driverchar == 'O' || driverchar == 'o'))
+	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
-		// the stock opengl32 driver: alpha textures get a single level
+		// an alpha texture gets a single level
 		qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
 		mipmap = false;
 	}
