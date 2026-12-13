@@ -2407,17 +2407,13 @@ static int			js_inited;
 static int JS_Compare (const void *pa, const void *pb)
 {
 	const joinserver_t	*a = pa, *b = pb;
-	char	aname[96], bname[96], map[SRVL_MAP_W * 4 + 8];
+	char	aname[96], bname[96];
 	int		anum, bnum, max, d;
 
-	SRVL_SplitInfo (a->info, aname, sizeof(aname), map, sizeof(map), &anum, &max);
-	SRVL_SplitInfo (b->info, bname, sizeof(bname), map, sizeof(map), &bnum, &max);
-	if (anum < 0)
-		anum = -1;
-	if (bnum < 0)
-		bnum = -1;
+	SRVL_SplitInfo (a->info, aname, sizeof(aname), NULL, 0, &anum, &max);
+	SRVL_SplitInfo (b->info, bname, sizeof(bname), NULL, 0, &bnum, &max);
 	if (anum != bnum)
-		return bnum - anum;
+		return anum < bnum ? 1 : -1;
 	d = Q_stricmp (aname, bname);
 	if (d)
 		return d;
@@ -2448,7 +2444,7 @@ static void JS_FormatRow (char *out, size_t outsize, const joinserver_t *s)
 }
 
 // Rebuilds the menu items from the list: sorts, clamps the scroll position, writes the row texts.
-// follow: keep the cursor on the server it was on (the list may have been re-sorted, an answer can change a server's place); else the cursor stays on its screen row.
+// follow: keep the cursor on the server it was on (the list may have been re-sorted); else the cursor stays on its screen row.
 static void JS_Rebuild (qboolean follow)
 {
 	netadr_t	seladr;
@@ -2552,17 +2548,25 @@ void M_AddToServerList (netadr_t adr, char *info, int ping, const char *gametype
 }
 
 
-void JoinServerFunc( void *self )
+// The server shown on a row's menu item, or NULL for a row without one.
+static joinserver_t *JS_RowServer (void *self)
 {
-	char	buffer[128];
-	int		index;
-
-	index = js_first + (int)(( menuaction_s * ) self - s_joinserver_server_actions);
+	int		index = js_first + (int)(( menuaction_s * ) self - s_joinserver_server_actions);
 
 	if (index < 0 || index >= m_num_servers)
+		return NULL;
+	return &js_servers[index];
+}
+
+void JoinServerFunc( void *self )
+{
+	char			buffer[128];
+	joinserver_t	*s = JS_RowServer (self);
+
+	if (!s)
 		return;
 
-	Com_sprintf (buffer, sizeof(buffer), "connect %s\n", NET_AdrToString (js_servers[index].adr));
+	Com_sprintf (buffer, sizeof(buffer), "connect %s\n", NET_AdrToString (s->adr));
 	Cbuf_AddText (buffer);
 	M_ForceMenuOff ();
 }
@@ -2570,10 +2574,10 @@ void JoinServerFunc( void *self )
 // The status line of a server row: the server's address; nothing for a row without a server.
 static void JoinServerStatus( void *self )
 {
-	int		index = js_first + (int)(( menuaction_s * ) self - s_joinserver_server_actions);
+	joinserver_t	*s = JS_RowServer (self);
 
-	if (index >= 0 && index < m_num_servers)
-		Menu_DrawStatusBar (NET_AdrToString (js_servers[index].adr));
+	if (s)
+		Menu_DrawStatusBar (NET_AdrToString (s->adr));
 }
 
 void AddressBookFunc( void *self )
