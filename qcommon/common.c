@@ -1824,9 +1824,8 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		rf = time_after_ref - time_before_ref;
 		sv -= gm;
 		cl -= rf;
-		Com_Printf ("FPS=%3.f, all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n",
-			(float)(1000.0 / (all ? all : -1)),
-			all, sv, gm, cl, rf);
+		if (all > 0)
+			Com_Printf ("all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n", all, sv, gm, cl, rf);
 	}
 
 	KPLog_Frame ();		// log cvar changes, the log file buffer to disk

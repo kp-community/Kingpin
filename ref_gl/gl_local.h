@@ -482,6 +482,7 @@ typedef struct
 extern r_transent_t	r_transents[MAX_ENTITIES];
 extern int			r_num_transents;
 void R_DrawTranslucentEntity (entity_t *e);
+extern msurface_t	*r_alpha_surfaces;	// translucent surfaces of the frame, drawn and emptied by R_DrawAlphaSurfaces
 void R_RenderBrushPoly (msurface_t *fa);
 lightstyle_t *GL_NeutralStyles (void);
 void R_InitParticleTexture (void);

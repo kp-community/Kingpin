@@ -864,8 +864,8 @@ void R_PolyBlend (void)
 		qglEnd ();
 
 		qglDisable (GL_BLEND);
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_TEXTURE_2D);
-		qglEnable (GL_ALPHA_TEST);
 
 		qglColor4f (1, 1, 1, 1);
 		return;
@@ -892,7 +892,6 @@ void R_PolyBlend (void)
 
 	qglDisable (GL_BLEND);
 	qglEnable (GL_TEXTURE_2D);
-	qglEnable (GL_ALPHA_TEST);
 
 	qglColor4f (1, 1, 1, 1);
 }
@@ -1377,6 +1376,8 @@ void R_RenderView (refdef_t *refdef)
 		// the fps is an average over 15 frames, refreshed every 16th
 		static float	fps_sum, fps_avg;
 		static int		fps_count;
+		int				type, sprites = 0;
+		spr_t			*sp;
 
 		if (fps_count == 15)
 		{
@@ -1390,11 +1391,16 @@ void R_RenderView (refdef_t *refdef)
 			fps_count++;
 		}
 
-		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i fps\n",
+		for (type = 0; type < MAX_SPR_TYPES; type++)
+			for (sp = spr_lists[type]; sp; sp = sp->next)
+				sprites++;
+
+		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
 			c_brush_polys,
 			c_alias_polys,
 			c_visible_textures,
 			c_visible_lightmaps,
+			sprites,
 			(int)fps_avg);
 	}
 }
@@ -1437,7 +1443,7 @@ void	R_SetGL2D (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 }
 
@@ -1929,8 +1935,11 @@ void R_BeginFrame (float camera_separation)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
+	r_alpha_surfaces = NULL;
+	GL_EnableMultitexture (false);
 
 	// fixed-function drawing on texture unit 0, whatever a map load left bound
 	if ( glcaps.entry_points )
