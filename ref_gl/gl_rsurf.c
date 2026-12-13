@@ -626,17 +626,20 @@ static void R_AlphaFromEntitySpace (entity_t *ent, const vec3_t in, vec3_t out)
 	VectorMA (out, in[2], alpha_basis.up, out);
 }
 
-// whether the point is inside the (convex) polygon's edges, on the polygon's plane
-static qboolean R_PointInPoly (const glpoly_t *poly, const vec3_t normal, const vec3_t point)
+// whether the point is inside the edges of the (convex) polygon, on its plane; a warped face's polygons are tested by
+// their rim (without the centre vertex and the repeated first rim vertex)
+static qboolean R_PointInPoly (const glpoly_t *poly, qboolean warped, const vec3_t normal, const vec3_t point)
 {
-	const float	*v0, *v1;
+	const float	*first, *v0, *v1;
 	vec3_t		edge, rel, cross;
 	float		d;
-	int			i, side = 0;
+	int			i, numverts, side = 0;
 
-	for (i = 0, v0 = poly->verts[0]; i < poly->numverts; i++, v0 = v1)
+	first = warped ? poly->verts[1] : poly->verts[0];
+	numverts = warped ? poly->numverts - 2 : poly->numverts;
+	for (i = 0, v0 = first; i < numverts; i++, v0 = v1)
 	{
-		v1 = i + 1 < poly->numverts ? v0 + VERTEXSIZE : poly->verts[0];
+		v1 = i + 1 < numverts ? v0 + VERTEXSIZE : first;
 		VectorSubtract (v1, v0, edge);
 		VectorSubtract (point, v0, rel);
 		CrossProduct (edge, rel, cross);
@@ -678,28 +681,30 @@ static qboolean R_SurfaceBlocks (const msurface_t *surf, const vec3_t from, cons
 	VectorSubtract (b, a, hit);
 	VectorMA (a, da / (da - db), hit, hit);
 	for (poly = surf->polys; poly; poly = poly->next)
-		if (R_PointInPoly (poly, surf->plane->normal, hit))
+		if (R_PointInPoly (poly, (surf->flags & SURF_DRAWTURB) != 0, surf->plane->normal, hit))
 			return true;
 	return false;
 }
 
-// the middle of the surface's first polygon, in world space
+// the middle of the surface's first polygon (a warped polygon's centre vertex), in world space
 static void R_AlphaSurfaceCenter (const msurface_t *surf, vec3_t center)
 {
 	const glpoly_t	*poly = surf->polys;
 	const float		*v;
 	int				i;
 
-	VectorClear (center);
-	for (i = 0, v = poly->verts[0]; i < poly->numverts; i++, v += VERTEXSIZE)
-		VectorAdd (center, v, center);
-	VectorScale (center, 1.0f / poly->numverts, center);
+	if (surf->flags & SURF_DRAWTURB)
+		VectorCopy (poly->verts[0], center);
+	else
+	{
+		VectorClear (center);
+		for (i = 0, v = poly->verts[0]; i < poly->numverts; i++, v += VERTEXSIZE)
+			VectorAdd (center, v, center);
+		VectorScale (center, 1.0f / poly->numverts, center);
+	}
 	if (surf->alpha_entity)
 		R_AlphaFromEntitySpace (surf->alpha_entity, center, center);
 }
-
-// ray tests R_SortAlphaSurfaces makes per frame; the faces left when they are used up stay at the front of the chain
-#define ALPHA_SORT_TESTS	16384
 
 /*
 ================
@@ -713,7 +718,6 @@ static void R_SortAlphaSurfaces (void)
 {
 	msurface_t	*s, *next, *world = NULL, **wtail = &world, *brush = NULL, **btail = &brush, **link;
 	vec3_t		center;
-	int			tests = 0;
 
 	for (s = r_alpha_surfaces; s; s = s->texturechain)
 		if (s->alpha_entity)
@@ -741,17 +745,10 @@ static void R_SortAlphaSurfaces (void)
 	for (s = brush; s; s = next)
 	{
 		next = s->texturechain;
-		link = &r_alpha_surfaces;
-		if (tests < ALPHA_SORT_TESTS)
-		{
-			R_AlphaSurfaceCenter (s, center);
-			for (; *link; link = &(*link)->texturechain)
-			{
-				tests++;
-				if (R_SurfaceBlocks (*link, r_origin, center))
-					break;
-			}
-		}
+		R_AlphaSurfaceCenter (s, center);
+		for (link = &r_alpha_surfaces; *link; link = &(*link)->texturechain)
+			if (R_SurfaceBlocks (*link, r_origin, center))
+				break;
 		s->texturechain = *link;
 		*link = s;
 	}

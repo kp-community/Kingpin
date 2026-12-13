@@ -713,6 +713,7 @@ void R_DrawEntitiesOnList (void)
 {
 	int			index;
 	entity_t	*ent;
+	r_transent_t	*te;
 	vec3_t		offset;
 
 	r_num_transents = 0;
@@ -787,19 +788,26 @@ void R_DrawEntitiesOnList (void)
 		if (ent->drawn || (ent->flags & RF_BEAM))
 			continue;
 
-		r_transents[r_num_transents].ent = ent;
-		VectorCopy (ent->origin, r_transents[r_num_transents].center);
+		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
+		if (r_num_transents == MAX_ENTITIES)
+		{
+			R_DrawTranslucentEntity (ent);
+			continue;
+		}
+
+		te = &r_transents[r_num_transents++];
+		te->ent = ent;
+		VectorCopy (ent->origin, te->center);
 		if (ent->model)
 		{
 			const model_t	*mod = ent->model;
 			int				axis;
 
 			for (axis = 0; axis < 3; axis++)
-				r_transents[r_num_transents].center[axis] += (mod->mins[axis] + mod->maxs[axis]) * 0.5f;
+				te->center[axis] += (mod->mins[axis] + mod->maxs[axis]) * 0.5f;
 		}
-		VectorSubtract (r_transents[r_num_transents].center, r_origin, offset);
-		r_transents[r_num_transents].dist = DotProduct (offset, offset);
-		r_num_transents++;
+		VectorSubtract (te->center, r_origin, offset);
+		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
 
