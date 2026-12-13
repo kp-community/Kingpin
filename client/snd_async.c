@@ -223,3 +223,11 @@ void S_AsyncFlush (void)
 		sa_slots[sa_done & SA_MASK].cache = NULL;
 	}
 }
+
+// lets go of the loader thread's handle (S_Shutdown, after S_AsyncFlush)
+void S_AsyncShutdown (void)
+{
+	if (sa_thread)
+		Sys_ThreadRelease (sa_thread);
+	sa_thread = NULL;
+}
