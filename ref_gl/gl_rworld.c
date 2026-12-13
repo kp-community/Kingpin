@@ -119,7 +119,7 @@ static qboolean RW_Eligible (const msurface_t *s)
 {
 	const glpoly_t	*p = s->polys;
 
-	if (s->texinfo->flags & (SURF_SKY | SURF_TRANS33 | SURF_TRANS66 | SURF_WARP))
+	if (s->texinfo->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS))
 		return false;
 	return p && !p->chain && !p->next && p->numverts >= 3;
 }

@@ -152,7 +152,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 		if ((surf->texinfo->flags & SURF_LIGHT) || (surf->flags & SURF_LIGHT))
 			continue;
 
-		if (surf->texinfo->flags & (SURF_SKY|SURF_WARP|SURF_TRANS33|SURF_TRANS66))
+		if (surf->texinfo->flags & SURF_NOLIGHTMAP)
 			return;
 
 		LP_PaintSurface (paint, surf, planeDist);

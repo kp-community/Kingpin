@@ -74,6 +74,10 @@ typedef struct
 #define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
 #define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
 
+// groups of texinfo flags (SURF_*, q_shared.h)
+#define SURF_NOLIGHTMAP		(SURF_SKY | SURF_WARP)						// no lightmap: sky, and water (drawn warped, unlit)
+#define SURF_ALPHA_PASS		(SURF_TRANS33 | SURF_TRANS66 | SURF_ALPHA)	// drawn with the translucent surfaces (R_DrawAlphaSurfaces), not with the opaque world
+
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
 {

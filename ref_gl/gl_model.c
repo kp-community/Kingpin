@@ -341,8 +341,11 @@ byte	*mod_base;
 Mod_LoadLighting
 =================
 */
+static int	mod_lightsize;		// the bytes in the loading model's lightdata
+
 void Mod_LoadLighting (lump_t *l)
 {
+	mod_lightsize = l->filelen;
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
@@ -586,10 +589,6 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", src->texture);
 
-		// wire fences are drawn with the translucent surfaces
-		if (dst->flags & SURF_ALPHA)
-			dst->flags |= SURF_TRANS33;
-
 		dst->flags = Mod_TestSpecular (dst->flags, src->texture);
 
 		if (!(dst->flags & 0x100c))
@@ -696,6 +695,24 @@ void GL_BeginBuildingLightmaps (model_t *m);
 
 /*
 =================
+Mod_NeutralLightmap
+
+The light baked into the first style of a translucent surface is replaced by the level at which
+translucent surfaces were drawn before they had lightmaps (the texture's own brightness), so glass
+looks as it did and is lit from there by dynamic lights and light paint
+=================
+*/
+static void Mod_NeutralLightmap (msurface_t *surf)
+{
+	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
+
+	if (surf->samples + size > loadmodel->lightdata + mod_lightsize)
+		return;
+	memset (surf->samples, (int)(gl_state.inverse_intensity * 255), size);
+}
+
+/*
+=================
 Mod_LoadFaces
 =================
 */
@@ -767,8 +784,12 @@ void Mod_LoadFaces (lump_t *lump)
 		}
 
 		// the lightmap and the polygon
-		if (!(dst->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP)))
+		if (!(dst->texinfo->flags & SURF_NOLIGHTMAP))
+		{
+			if (dst->samples && (dst->texinfo->flags & (SURF_TRANS33|SURF_TRANS66)) && !(dst->texinfo->flags & SURF_ALPHA))
+				Mod_NeutralLightmap (dst);
 			GL_CreateSurfaceLightmap (dst);
+		}
 
 		if (!(dst->texinfo->flags & SURF_WARP))
 			GL_BuildPolygonFromSurface(dst);

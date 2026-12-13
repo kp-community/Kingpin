@@ -943,7 +943,7 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const byte *b
 					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & SURF_SKY))
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is sky (sky faces cannot be hidden)", pc->name, id);
 					// water and translucent faces (warp, trans33, trans66) keep their 1999 pass unless a water piece replaces them
-					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & (SURF_WARP | SURF_TRANS33 | SURF_TRANS66)))
+					if (k >= 0 && k < ntinfo && (LittleLong (tinfo[k].flags) & (SURF_WARP | SURF_ALPHA_PASS)))
 					{
 						if (!OVL_NodeWater (node))
 							return OVL_Refuse ("piece '%s': hide_faces: face %d is water or translucent (only a piece with a water material may hide it)", pc->name, id);
@@ -2635,14 +2635,14 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 		{
 			mtexinfo_t	*ti = mod->surfaces[ovl.hide[pc->firsthide + i]].texinfo;
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		for (i = 0; i < mod->numtexinfo && !r->base; i++)
 		{
 			mtexinfo_t	*ti = &mod->texinfo[i];
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		if (r->base)
@@ -3553,7 +3553,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			const msurface_t	*h = &mod->surfaces[pp->host];
 			const mtexinfo_t	*ht = h->texinfo;
 			int					same = ht->image == r->image && h->light_s == s->light_s && h->light_t == s->light_t
-				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66));
+				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS));
 
 			for (v = 0; v < pp->nv && same; v++)
 				for (k = 0; k < 2 && same; k++)

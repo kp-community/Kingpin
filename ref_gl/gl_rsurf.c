@@ -84,8 +84,9 @@ extern void R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
 =============================================================
 */
 
-// lightmapped drawing with both texture units
+// lightmapped drawing with both texture units; the image is the surface's texture (animated for the world)
 static void GL_RenderLightmappedPoly( msurface_t *surf );
+static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image );
 
 static void LM_InitBlock( void );
 static void LM_UploadBlock( qboolean dynamic );
@@ -500,7 +501,7 @@ void R_RenderBrushPoly (msurface_t *surf)
 		is_dynamic = true;
 	}
 	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value
-		&& !(surf->texinfo->flags & (SURF_SKY | SURF_TRANS33 | SURF_TRANS66 | SURF_WARP)))
+		&& !(surf->texinfo->flags & SURF_NOLIGHTMAP))
 		is_dynamic = true;
 
 	if (!is_dynamic)
@@ -808,11 +809,40 @@ static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float i
 			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
 }
 
+// the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
+static qboolean	alpha_multitexture;
+
+// a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
+static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
+{
+	return qglMTexCoord2fSGIS && !(surf->flags & SURF_OVERLAY) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
+}
+
+// the texture units for a lit translucent surface (lit) or an unlit one
+static void R_AlphaMultitexture (qboolean lit)
+{
+	if (lit == alpha_multitexture)
+		return;
+	alpha_multitexture = lit;
+	GL_EnableMultitexture (lit);
+	// the first unit modulates the texture with the translucency in the vertex colour
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+	GL_TexEnv (GL_MODULATE);
+	if (lit)
+	{
+		GL_SelectTexture (GL_TEXTURE1_SGIS);
+		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : GL_MODULATE);
+		GL_SelectTexture (GL_TEXTURE0_SGIS);
+	}
+}
+
 void R_DrawAlphaSurfaces (void)
 {
 	msurface_t	*s, **group;
 	float		intens;
 	int			i, n;
+
+	alpha_multitexture = false;
 
 	//
 	// go back to the world matrix
@@ -865,6 +895,7 @@ void R_DrawAlphaSurfaces (void)
 	R_AlphaSpace (NULL);
 	r_num_transents = 0;
 
+	R_AlphaMultitexture (false);
 	GL_TexEnv( GL_REPLACE );
 	qglColor4f (1,1,1,1);
 	qglDisable (GL_BLEND);
@@ -876,7 +907,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
 	float			red, green, blue;
-	qboolean		alpha_tested;
+	qboolean		alpha_tested, lit;
 
 	// the map overlay draws its own water, lit
 	if ((surf->flags & SURF_OVERLAY) && OVL_DrawAlpha (surf))
@@ -886,11 +917,17 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		return;
 	}
 
-	GL_Bind (surf->texinfo->image->texnum);
-	c_brush_polys++;
+	lit = R_AlphaSurfaceIsLit (surf);
+	R_AlphaMultitexture (lit);
+	if (!lit)
+	{
+		GL_Bind (surf->texinfo->image->texnum);
+		c_brush_polys++;
+	}
 	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
 
-	red = green = blue = intensity;
+	// the brightness a lit surface's texture is scaled back by is in its lightmap
+	red = green = blue = lit ? 1.0f : intensity;
 	if (mat->differs & RMW_D_RGB)
 	{
 		red *= mat->rgb[0];
@@ -915,6 +952,8 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 
 	if (surf->flags & SURF_DRAWTURB)
 		EmitWaterPolys (surf);
+	else if (lit)
+		GL_RenderLightmappedPoly_ (surf, surf->texinfo->image);
 	else
 		DrawGLPoly (surf->polys);
 
@@ -988,7 +1027,7 @@ void DrawTextureChains (void)
 // goes on the translucent chain rather than being drawn now
 static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
-	return (surf->texinfo->flags & (SURF_TRANS33 | SURF_TRANS66)) || surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND;
+	return (surf->texinfo->flags & SURF_ALPHA_PASS) || surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND;
 }
 
 /*
@@ -1083,10 +1122,6 @@ void R_DrawInlineBModel (void)
 }
 
 
-// the profiled entry point and the drawing it wraps
-static void GL_RenderLightmappedPoly( msurface_t *surf );
-static void GL_RenderLightmappedPoly_( msurface_t *surf );
-
 // a visible map overlay surface (gl_rovl.c OVL_Draw) takes the branch R_RecursiveWorldNode gives an opaque or blended BSP face
 void R_DrawOverlaySurface (msurface_t *surf)
 {
@@ -1107,7 +1142,7 @@ void R_DrawOverlaySurface (msurface_t *surf)
 static void GL_RenderLightmappedPoly( msurface_t *surf )
 {
 	PROF_BEGIN (PROF_LMPOLY);
-	GL_RenderLightmappedPoly_ (surf);
+	GL_RenderLightmappedPoly_ (surf, R_TextureAnimation (surf->texinfo));
 	PROF_END (PROF_LMPOLY);
 }
 
@@ -1156,11 +1191,10 @@ static void GL_CountDlights (const msurface_t *surf)
 		PROF_COUNT (PROFC_DLIT_9UP, 1);
 }
 
-static void GL_RenderLightmappedPoly_( msurface_t *surf )
+static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 {
 	static unsigned	block[128 * 128];
 	int				slot, style, lm_width, lm_height;
-	image_t			*image = R_TextureAnimation (surf->texinfo);
 	qboolean		is_dynamic = false, had_dlights = false;
 	int				lm_page = surf->lightmaptexturenum;
 
@@ -1190,7 +1224,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf )
 		is_dynamic = true;
 	}
 	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value
-		&& !(surf->texinfo->flags & (SURF_SKY | SURF_TRANS33 | SURF_TRANS66 | SURF_WARP)))
+		&& !(surf->texinfo->flags & SURF_NOLIGHTMAP))
 		is_dynamic = true;
 
 	if (!is_dynamic)
