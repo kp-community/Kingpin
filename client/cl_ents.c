@@ -60,7 +60,7 @@ int	vidref_val;
 entity_t	*cl_player_entity_ptr;
 flamejunc_t	*flame_heads[MAX_EDICTS];
 flamejunc_t	*flame_juncs2[MAX_EDICTS];
-static int	flame_call_time[MAX_EDICTS];	// cl.time of the last CL_FlameThrowerEffects2 call per entity number
+static int	flame_call_time[MAX_EDICTS];	// cl.time of the last flame call (either flame) per entity number
 char	cl_decals[4096];	/* unused */
 byte	view_flame_was_broken_flag;
 int	view_flame_last_time;
@@ -93,6 +93,14 @@ static void CL_FlameFree (int num)
 }
 
 #define FLAME_STALE_MSEC	500		// a weapon flame chain not advanced for this long is released
+
+/* Records a flame call for the entity: its last_time becomes the time of the previous call for this entity number, so
+   the flame advances by the time since then. */
+static void CL_FlameStampCall (entity_state_t *s1)
+{
+	s1->last_time = flame_call_time[s1->number];
+	flame_call_time[s1->number] = cl.time;
+}
 
 /* Releases every flame chain (a new level, a disconnect). */
 void CL_FlamesClear (void)
@@ -1126,12 +1134,10 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 
 	head = &flame_juncs2[s1->number];
 
-	// a chain not advanced for more than half a second is a stale one (its entity was out of the frame); the call time
-	// goes to last_time, so the flame advances by the time since this entity's last call
+	// a chain not advanced for more than half a second is a stale one (its entity was out of the frame)
 	if ((unsigned)(cl.time - flame_call_time[s1->number]) > FLAME_STALE_MSEC && *head)
 		CL_FlameChainFree (head);
-	s1->last_time = flame_call_time[s1->number];
-	flame_call_time[s1->number] = cl.time;
+	CL_FlameStampCall (s1);
 
 	// the view is the player's own eyes, not the chase camera
 	first_person = viewmodel && !(cl.frame.playerstate.pmove.pm_flags & PMF_CHASECAM);
@@ -1524,6 +1530,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	int			i;
 
 	head = &flame_heads[s1->number];
+	CL_FlameStampCall (s1);
 	if ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT))
 		ent->angles[0] += 10;
 	AngleVectors (ent->angles, forward, right, vup);
