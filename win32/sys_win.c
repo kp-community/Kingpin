@@ -391,7 +391,7 @@ Ctrl+C, Ctrl+Break and closing the console window of a dedicated server run on a
 handler only asks the main thread to run "quit" (Sys_ConsoleInput), so the server shuts down in the usual order.
 The system ends the process when the handler returns from a close, so it waits there for the main thread's exit
 (the system ends the process anyway after a few seconds). Logoff and shutdown never come here: the system does
-not send them to a process that has loaded user32.dll.
+not send them to a process that has loaded user32.dll; Sys_SessionWndProc gets them instead.
 ================
 */
 static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
@@ -411,6 +411,72 @@ static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
 	}
 
 	return FALSE;
+}
+
+/*
+================
+Sys_SessionWndProc
+
+The window procedure of the dedicated server's hidden window. The system tells a process with a window that the user
+is logging off or Windows is shutting down by sending it WM_QUERYENDSESSION and then WM_ENDSESSION, and ends the
+process as soon as the second returns. Agree to the first, and on the second quit in the usual order (clients are
+told, the game library shuts down, the logs are closed). Sys_PumpSessionMessages runs this on the main thread, so
+Com_Quit is called there, as the "quit" command is, and does not return.
+================
+*/
+static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	switch (uMsg)
+	{
+	case WM_QUERYENDSESSION:
+		return TRUE;
+
+	case WM_ENDSESSION:
+		if (wParam)
+			Com_Quit ();
+		return 0;
+	}
+
+	return DefWindowProc (hWnd, uMsg, wParam, lParam);
+}
+
+/*
+================
+Sys_CreateSessionWindow
+
+A hidden top-level window for the dedicated server's main thread, which only receives the end of the session (see
+Sys_SessionWndProc). A message-only window would not be sent WM_QUERYENDSESSION and WM_ENDSESSION.
+================
+*/
+static void Sys_CreateSessionWindow (void)
+{
+	WNDCLASSA	wc;
+
+	memset (&wc, 0, sizeof(wc));
+	wc.lpfnWndProc = Sys_SessionWndProc;
+	wc.hInstance = global_hInstance;
+	wc.lpszClassName = "KingpinDedicatedSession";
+
+	if (!RegisterClassA (&wc)
+		|| !CreateWindowExA (0, wc.lpszClassName, "Kingpin dedicated server", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
+							global_hInstance, NULL))
+		Com_Printf ("Couldn't create the window that receives logoff and shutdown: the server will not quit in order then\n");
+}
+
+/*
+================
+Sys_PumpSessionMessages
+
+The dedicated server's message pump, run every frame: it has no game window, and its only window is the one
+Sys_CreateSessionWindow makes.
+================
+*/
+static void Sys_PumpSessionMessages (void)
+{
+	MSG		msg;
+
+	while (PeekMessage (&msg, NULL, 0, 0, PM_REMOVE))
+		DispatchMessage (&msg);
 }
 
 /*
@@ -462,6 +528,7 @@ void Sys_Init (void)
 		if (!AllocConsole ())
 			Sys_Error ("Couldn't create dedicated server console");
 		SetConsoleCtrlHandler (Sys_ConsoleCtrlHandler, TRUE);
+		Sys_CreateSessionWindow ();
 		hinput = GetStdHandle (STD_INPUT_HANDLE);
 		houtput = GetStdHandle (STD_OUTPUT_HANDLE);
 	
@@ -973,7 +1040,10 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		{
-			VID_PumpEvents ();
+			if (dedicated && dedicated->value)
+				Sys_PumpSessionMessages ();
+			else
+				VID_PumpEvents ();
 			cl_lag_loop_us[0] = loop_top;
 			cl_lag_loop_us[1] = lag_t0;
 			cl_lag_loop_us[2] = Sys_MicroSeconds ();
