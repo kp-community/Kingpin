@@ -880,7 +880,6 @@ void Mod_LoadLeafs (lump_t *lump)
 		dst->cluster = cluster;
 		dst->area = LittleShort(src->area);
 
-		// the face list is unsigned 16-bit values and must lie inside the leaf face lump
 		firstFace = (unsigned short)LittleShort (src->firstleafface);
 		numFaces = (unsigned short)LittleShort (src->numleaffaces);
 		if (firstFace + numFaces > loadmodel->nummarksurfaces)
