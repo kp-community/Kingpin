@@ -206,7 +206,7 @@ void Mod_Modellist_f (void)
 	{
 		if (!mod->name[0])
 			continue;
-		R_Printf (PRINT_ALL, "%8i : %s\n",mod->extradatasize, mod->name);
+		R_Printf (PRINT_ALL, "%c %8i : %s\n", mod->flags & MOD_HIRES ? 'H' : ' ', mod->extradatasize, mod->name);
 		total += mod->extradatasize;
 	}
 	R_Printf (PRINT_ALL, "Total resident: %i\n", total);
@@ -1957,7 +1957,10 @@ void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen
 	{
 		rm = RM_Load (&arena, mod->name, hires, hireslen, 1, &err);
 		if (rm)
+		{
+			mod->flags |= MOD_HIRES;
 			R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s replaced by hires/%s\n", mod->name, mod->name);
+		}
 	}
 	if (hires)
 		ri.FS_FreeFile (hires);

@@ -112,6 +112,7 @@ typedef struct image_s
 	qboolean	scrap;
 	qboolean	has_alpha;
 	qboolean	alpha_border;				// a world texture with alpha whose edges are transparent all round (a picture that does not tile)
+	qboolean	hires;						// the pixels came from the hires/ overlay (marked H by imagelist)
 
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none

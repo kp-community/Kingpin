@@ -347,7 +347,7 @@ void GL_ImageList_f (void)
 		case it_pic:	letter = "P";	break;
 		default:		letter = " ";	break;
 		}
-		R_Printf (PRINT_ALL, "%s %3i %3i: %s\n", letter, image->upload_width, image->upload_height, image->name);
+		R_Printf (PRINT_ALL, "%s %c %4i %4i : %s\n", letter, image->hires ? 'H' : ' ', image->upload_width, image->upload_height, image->name);
 	}
 	R_Printf (PRINT_ALL, "Total texel count (counting mipmaps aprox): %i\n", texels);
 }
@@ -1308,6 +1308,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	image->filter_min = image->filter_mag = 0;
 	image->alpha_border = false;
 	image->pbr = 0;
+	image->hires = false;
 	image->levels = 0;
 	image->lin_mean = 0;
 	image->width = width;
@@ -1680,6 +1681,7 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 			image = GL_LoadDecoded (name, pixels, w, h, w, h, type);
 		gl_upload_hires = 0;
 		free (pixels);
+		image->hires = true;
 		image->width = have_orig ? ow : w;
 		image->height = have_orig ? oh : h;
 		R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (uploaded at %ix%i, reported %ix%i)\n", alt, name,

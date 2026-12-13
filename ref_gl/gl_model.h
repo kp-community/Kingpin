@@ -226,6 +226,8 @@ typedef struct mleaf_s
 
 typedef enum {mod_bad, mod_brush, mod_sprite, mod_alias } modtype_t;
 
+#define	MOD_HIRES	1		// model_t flags: an alias model loaded from the hires/ overlay (marked H by modellist)
+
 typedef struct model_s
 {
 	char		name[MAX_QPATH];
