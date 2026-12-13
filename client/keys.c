@@ -779,6 +779,9 @@ void Key_Event (int key, qboolean down, unsigned time)
 		key_repeats[key] = 0;
 	}
 
+	if (key == K_MOUSE1)
+		CL_ViewDrag (down);		// a demo's view is turned by hand while the left button is held
+
 	if (key == K_SHIFT)
 		shift_down = down;
 

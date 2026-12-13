@@ -620,7 +620,7 @@ void CL_BaseMove (usercmd_t *cmd);
 void IN_CenterView (void);
 
 float CL_KeyState (kbutton_t *key);
-void CL_ViewDrag (qboolean down);	// cl_ents.c: the left mouse button went down / up (turns the view by hand in a demo)
+void CL_ViewDrag (qboolean down);	// cl_ents.c, from Key_Event: the left mouse button went down / up (turns a demo's view by hand)
 qboolean CL_ViewDragging (void);
 char *Key_KeynumToString (int keynum);
 

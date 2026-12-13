@@ -2683,7 +2683,7 @@ CL_ViewDrag
 As the community patch, while a demo plays the view can be turned by hand: pressing the left mouse button starts
 it from the view that is on screen, and until the button is let go the view shows the angles the mouse turns
 (cl.viewangles, pitch held to +-89) instead of the recorded ones, and the view weapon and the view's flame are not
-drawn. Demos only: the platform code tells of the left button (IN_MouseEvent), and the state ends with the demo
+drawn. Demos only: Key_Event tells of the left button (K_MOUSE1) on every platform
 ===============
 */
 static qboolean	view_drag;
@@ -2705,9 +2705,7 @@ void CL_ViewDrag (qboolean down)
 
 qboolean CL_ViewDragging (void)
 {
-	if (!cl.attractloop)
-		view_drag = false;
-	return view_drag;
+	return view_drag && cl.attractloop;
 }
 
 // the view looks where the hand-turned angles say
