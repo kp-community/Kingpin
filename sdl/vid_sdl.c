@@ -293,11 +293,11 @@ static void VID_NewWindow (int width, int height)
 		cl_hwnd = vid_window ? (HWND)SDL_GetPointerProperty (SDL_GetWindowProperties (vid_window),
 			SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL) : NULL;
 #endif
-		if (vid_window)
-			SDL_StartTextInput (vid_window);	// typed characters (IN_Event)
 		if (ActiveApp)
 			IN_Activate (true);		// the new window takes the mouse
 	}
+	if (vid_window)
+		SDL_StartTextInput (vid_window);	// typed characters (IN_Event); a new window can have the old one's address
 }
 
 // the renderer's window is gone (the renderer shut down)
@@ -420,6 +420,26 @@ static void VID_WindowEvent (const SDL_WindowEvent *w)
 		break;
 	}
 }
+
+#ifdef _WIN32
+/*
+================
+VID_MessageHook
+
+SDL's message loop makes the characters of every key press. The console key's are not made: it opens and closes the
+console, so it types nothing (not even a dead key) whatever the keyboard layout puts on it, as in win32/vid_dll.c.
+================
+*/
+static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
+{
+	if (msg->message == WM_KEYDOWN && ((msg->lParam >> 16) & 0x1ff) == 0x29)
+	{
+		DispatchMessage (msg);
+		return false;	// SDL does not translate or dispatch it
+	}
+	return true;
+}
+#endif
 
 /*
 ================
@@ -809,6 +829,7 @@ void VID_Init (void)
 
 #ifdef _WIN32
 	WIN_FocusInit ();		/* win_allowalttab, vid_front, vid_winstate, minimize; the keyboard hook */
+	SDL_SetWindowsMessageHook (VID_MessageHook, NULL);
 #endif
 
 	/* the window's close button is a "quit" of its own (VID_WindowEvent); a fullscreen window minimises when it loses
