@@ -923,7 +923,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (!down)
 			return;
 
-		if (cl.frame.playerstate.stats[STAT_LAYOUTS] && cls.key_dest == key_game)
+		// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
+		if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
 		{	// put away help computer / inventory
 			Cbuf_AddText ("cmd putaway\n");
 			return;
