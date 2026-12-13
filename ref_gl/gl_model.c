@@ -2225,6 +2225,23 @@ static void Mod_CopyName (char *dest, const char *source, int destSize)
 #pragma GCC diagnostic pop
 #endif
 
+// a skin image; a missing pain skin (<skin>p1.tga, <skin>p2.tga) falls back to the plain <skin>.tga
+static image_t *Mod_FindSkin (char *path)
+{
+	image_t	*skin = GL_FindImage (path, it_sprite);
+	int		len;
+
+	if (skin)
+		return skin;
+	len = strlen (path);
+	if (len > 6 && path[len - 6] == 'p' && (path[len - 5] == '1' || path[len - 5] == '2'))
+	{
+		strcpy (path + len - 6, ".tga");
+		skin = GL_FindImage (path, it_sprite);
+	}
+	return skin;
+}
+
 void R_AddModelSkin (struct model_s *model, char *name)
 {
 	char	skinPath[MAX_QPATH], modelBase[MAX_QPATH], scratch[MAX_QPATH];
@@ -2288,7 +2305,7 @@ void R_AddModelSkin (struct model_s *model, char *name)
 	{
 		if (model->skins[index])
 			continue;
-		model->skins[index] = GL_FindImage (scratch, it_sprite);
+		model->skins[index] = Mod_FindSkin (scratch);
 		if (index == 0)
 			Mod_PropsTextures (model);
 		break;
