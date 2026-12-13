@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
  */
 #include "../client/client.h"
 #include "../client/snd_loc.h"
+#include "sdl_local.h"
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 
@@ -89,6 +90,7 @@ qboolean SNDDMA_Init (void)
 	memset (snd_sdl_ring, 0, sizeof (snd_sdl_ring));
 	snd_sdl_pos = 0;
 	dma.buffer = (byte *)snd_sdl_ring;
+	S_Activate (ActiveApp);
 	SDL_ResumeAudioStreamDevice (snd_sdl_stream);		// SDL opens it paused
 	return true;
 }
@@ -118,13 +120,9 @@ void SNDDMA_Submit (void)
 {
 }
 
-// s_focus 1: the device is paused while the window is not active
+// the device goes on playing while the window is not active: muted then, unless s_focus is 0
 void S_Activate (qboolean active)
 {
-	if (!snd_sdl_stream)
-		return;
-	if (active)
-		SDL_ResumeAudioStreamDevice (snd_sdl_stream);
-	else if (s_focus->value)
-		SDL_PauseAudioStreamDevice (snd_sdl_stream);
+	if (snd_sdl_stream)
+		SDL_SetAudioStreamGain (snd_sdl_stream, !active && s_focus->value ? 0.0f : 1.0f);
 }

@@ -46,7 +46,6 @@ HWND		cl_hwnd;			// the game window (CD audio's notifications, cd_win.c); NULL w
 #endif
 
 extern unsigned	sys_frame_time;
-extern qboolean	ActiveApp, Minimized;
 
 static SDL_SharedObject	*reflib_library;	// the renderer
 static qboolean			reflib_active;		// its Init succeeded
@@ -725,7 +724,7 @@ void VID_CheckChanges (void)
 	if (vid_ref->modified)
 	{
 		cl.force_refdef = true;		// can't use a paused refdef
-		S_StopAllSounds ();
+		S_ClearBuffer ();
 	}
 	while (vid_ref->modified)
 	{
@@ -755,7 +754,6 @@ void VID_CheckChanges (void)
 
 		if (!VID_LoadRefresh (name))
 		{
-			Cvar_Get ("gl_mode", "0", CVAR_ARCHIVE);
 			if (triedogl)
 			{
 				Com_Error (ERR_FATAL, "Hardware Device not found.\n\nAn OpenGL supported video card is required\nto run Kingpin.\n\nPlease make sure you have an OpenGL\nsupported card installed, and the latest\ndrivers from the manufacturer.\n");
