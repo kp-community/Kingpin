@@ -116,15 +116,6 @@ int Sys_ParentalLock (char *password, int size)
 	return 0;
 }
 
-int Sys_DefaultLanguageId (void)
-{
-	return 0x09;
-}
-
-void Sys_LaunchHeat (void)
-{
-}
-
 /*
 The lookups of the sound loader thread and the main thread share Sys_CasePath's folder cache (unix/q_shunix.c): threads
 look up names in a folder that was created a moment ago, which is read again on every lookup, so any unlocked use of the

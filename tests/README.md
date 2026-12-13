@@ -232,7 +232,8 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
-`net_unix.c` include them, with the functions they replace renamed out of the way.
+`net_unix.c` include them, with the functions they replace renamed out of the way. `unix/sys_unix.c` and
+`unix/sys_signal.c` are left out too: the host has its own system layer (`tests/host/sys_unix.c`) and no signal handling.
 
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]...

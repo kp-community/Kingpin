@@ -157,9 +157,15 @@ qboolean QGL_Init( const char *dllname )
 	if ( ( glw_state.hinstOpenGL = LoadLibrary( dllname ) ) == 0 )
 	{
 		char *buf = NULL;
+		DWORD err = GetLastError();
 
-		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
-		R_Printf ( PRINT_ALL, "%s\n", buf );
+		if ( FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL) )
+		{
+			R_Printf ( PRINT_ALL, "%s\n", buf );
+			LocalFree( buf );
+		}
+		else
+			R_Printf ( PRINT_ALL, "error %lu\n", err );
 		return false;
 	}
 
