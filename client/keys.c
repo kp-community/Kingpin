@@ -483,6 +483,9 @@ void Key_Console (int key)
 qboolean	chat_team;
 char		chat_buffer[MAXCMDLINE];
 int			chat_bufferlen = 0;
+int			chat_bufferpos = 0;		// the cursor
+
+#define	CHAT_MAXLEN	130		// the longest chat line (as the community patch)
 
 void Key_Message (int key)
 {
@@ -498,6 +501,7 @@ void Key_Message (int key)
 
 		cls.key_dest = key_game;
 		chat_bufferlen = 0;
+		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
 	}
@@ -506,28 +510,13 @@ void Key_Message (int key)
 	{
 		cls.key_dest = key_game;
 		chat_bufferlen = 0;
+		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
 	}
 
-	if (key < 32 || key > 127)
-		return;	// non printable
-
-	if (key == K_BACKSPACE)
-	{
-		if (chat_bufferlen)
-		{
-			chat_bufferlen--;
-			chat_buffer[chat_bufferlen] = 0;
-		}
-		return;
-	}
-
-	if (chat_bufferlen == sizeof(chat_buffer)-1)
-		return; // all full
-
-	chat_buffer[chat_bufferlen++] = key;
-	chat_buffer[chat_bufferlen] = 0;
+	Key_EditLine (chat_buffer, &chat_bufferpos, 0, CHAT_MAXLEN, key);
+	chat_bufferlen = strlen (chat_buffer);
 }
 
 //============================================================================
