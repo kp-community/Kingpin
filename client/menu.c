@@ -2384,7 +2384,7 @@ static menuaction_s		s_joinserver_server_actions[JS_MAX_ROWS];
 int		m_num_servers;
 #define	NO_SERVER_STRING	"<no server>"
 
-// the servers heard from, kept sorted by ping (unknown last, then arrival order)
+// the servers heard from, kept sorted by players (most first, no count last), then by name, then by arrival order
 typedef struct
 {
 	netadr_t	adr;
@@ -2403,14 +2403,24 @@ static int			js_nrows;		// rows that fit on this screen
 static int			js_first;		// the server shown in the first row
 static int			js_inited;
 
+// Most players first (as the community patch); a server whose info text has no "n/m" goes last; then the name, ignoring case, then arrival order.
 static int JS_Compare (const void *pa, const void *pb)
 {
 	const joinserver_t	*a = pa, *b = pb;
+	char	aname[96], bname[96], map[SRVL_MAP_W * 4 + 8];
+	int		anum, bnum, max, d;
 
-	if ((a->ping < 0) != (b->ping < 0))
-		return a->ping < 0 ? 1 : -1;
-	if (a->ping != b->ping)
-		return a->ping - b->ping;
+	SRVL_SplitInfo (a->info, aname, sizeof(aname), map, sizeof(map), &anum, &max);
+	SRVL_SplitInfo (b->info, bname, sizeof(bname), map, sizeof(map), &bnum, &max);
+	if (anum < 0)
+		anum = -1;
+	if (bnum < 0)
+		bnum = -1;
+	if (anum != bnum)
+		return bnum - anum;
+	d = Q_stricmp (aname, bname);
+	if (d)
+		return d;
 	return a->seq - b->seq;
 }
 
@@ -2438,7 +2448,7 @@ static void JS_FormatRow (char *out, size_t outsize, const joinserver_t *s)
 }
 
 // Rebuilds the menu items from the list: sorts, clamps the scroll position, writes the row texts.
-// follow: keep the cursor on the server it was on (the list may have been re-sorted); else the cursor stays on its screen row.
+// follow: keep the cursor on the server it was on (the list may have been re-sorted, an answer can change a server's place); else the cursor stays on its screen row.
 static void JS_Rebuild (qboolean follow)
 {
 	netadr_t	seladr;
@@ -2557,6 +2567,15 @@ void JoinServerFunc( void *self )
 	M_ForceMenuOff ();
 }
 
+// The status line of a server row: the server's address; nothing for a row without a server.
+static void JoinServerStatus( void *self )
+{
+	int		index = js_first + (int)(( menuaction_s * ) self - s_joinserver_server_actions);
+
+	if (index >= 0 && index < m_num_servers)
+		Menu_DrawStatusBar (NET_AdrToString (js_servers[index].adr));
+}
+
 void AddressBookFunc( void *self )
 {
 	M_Menu_AddressBook_f();
@@ -2653,7 +2672,7 @@ void JoinServer_MenuInit( void )
 	s_joinserver_search_action.generic.statusbar = "search for servers";
 
 	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
-	s_joinserver_server_title.generic.name = "connect to... (players, ping)";
+	s_joinserver_server_title.generic.name = "connect to... (most players first)";
 	s_joinserver_server_title.generic.x    = (int)strlen (s_joinserver_server_title.generic.name) * 8 - 24;	// the text starts where the rows do (it is drawn right to left)
 	s_joinserver_server_title.generic.y	   = 30;
 
@@ -2665,7 +2684,7 @@ void JoinServer_MenuInit( void )
 		s_joinserver_server_actions[i].generic.x		= 0;
 		s_joinserver_server_actions[i].generic.y		= 40 + i*10;
 		s_joinserver_server_actions[i].generic.callback = JoinServerFunc;
-		s_joinserver_server_actions[i].generic.statusbar = "press ENTER to connect";
+		s_joinserver_server_actions[i].generic.statusbarfunc = JoinServerStatus;
 	}
 	strcpy (js_rowtext[0], NO_SERVER_STRING);
 
@@ -2697,7 +2716,7 @@ void JoinServer_MenuDraw(void)
 	else if (m_num_servers > 1)
 	{
 		y = s_joinserver_menu.y + 40 + nvis * 10 + 4;
-		Com_sprintf (line, sizeof(line), "%i servers, by ping", m_num_servers);
+		Com_sprintf (line, sizeof(line), "%i servers, most players first", m_num_servers);
 		Menu_DrawString( s_joinserver_menu.x - 16, y, line );
 	}
 }
