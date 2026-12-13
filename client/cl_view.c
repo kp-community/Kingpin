@@ -768,12 +768,12 @@ SCR_CrosshairColor
 
 crosshaircolor (as the community patch's "crosshair color"), in one of these forms:
   "rgb"     three digits, 0 to 9 each: a fixed colour (999 white, 900 red, 090 green, ...)
-  "rgb-RGB" two such colours, blended by the player's health: the first at 50 health and above, the second below it, with
-            both in play between (the first's weight is min(health, 50) / 50, the second's min(100 - health, 50) / 50, added).
+  "rgb-RGB" two such colours, blended by the player's health: the first alone at 100, the second alone at 0, both in full
+            at 50 (the first's weight is min(health, 50) / 50, the second's min(100 - health, 50) / 50, added).
             While a menu is open the health is replaced by a value that sweeps from 100 to 1 every four seconds
   0 to 6    the earlier whole numbers: 0 = the picture as it is (the default), 1 white, 2 green, 3 blue, 4 yellow, 5 magenta, 6 cyan
 Anything else, and an empty string, leaves the picture as it is. crosshairalpha is the opacity.
-Fills rgba (the colour multiplies the picture's own, for re.DrawPicColor; rgba[3] is the opacity, always set) and returns
+Fills rgba (the colour re.DrawPicColor recolours the picture with; rgba[3] is the opacity, always set) and returns
 true when the picture is to be tinted.
 =================
 */
@@ -883,18 +883,20 @@ void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d)
 
 	w = (int)(crosshair_width * s);
 	h = (int)(crosshair_height * s);
+	x += (width - w)>>1;
+	y += (height - h)>>1;
 	if (rgba[3] < 1.0f)
 	{
 		if (s == 1.0f)
-			re.DrawPicAlpha (x + ((width - w)>>1), y + ((height - h)>>1), crosshair_pic, rgba[3]);
+			re.DrawPicAlpha (x, y, crosshair_pic, rgba[3]);
 		else
-			re.DrawStretchPicAlpha (x + ((width - w)>>1), y + ((height - h)>>1), w, h, crosshair_pic, rgba[3]);
+			re.DrawStretchPicAlpha (x, y, w, h, crosshair_pic, rgba[3]);
 		return;
 	}
 	if (s == 1.0f)
-		re.DrawPic (x + ((width - w)>>1), y + ((height - h)>>1), crosshair_pic);
+		re.DrawPic (x, y, crosshair_pic);
 	else
-		re.DrawStretchPic (x + ((width - w)>>1), y + ((height - h)>>1), w, h, crosshair_pic);
+		re.DrawStretchPic (x, y, w, h, crosshair_pic);
 }
 
 /*
