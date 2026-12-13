@@ -1769,8 +1769,8 @@ void CL_UpdateConfigString (char *s, int i)
 		cl_num_lightflares = i - CS_LIGHTFLARES;
 		k = cl_num_lightflares;
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].v[0], &cl_lightflare_pool[k].v[1], &cl_lightflare_pool[k].v[2], &cl_lightflare_pool[k].v[3]);
-		cl_lightflare_pool[(int)cl_num_lightflares].a = (byte)p;
-		cl_lightflare_pool[(int)cl_num_lightflares].b = (byte)q;
+		cl_lightflare_pool[k].a = (byte)p;
+		cl_lightflare_pool[k].b = (byte)q;
 		cl_num_lightflares++;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
