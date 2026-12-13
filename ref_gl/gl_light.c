@@ -513,9 +513,7 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	dl = r_newrefdef.dlights;
 	for (lnum=0 ; lnum<(r_lp_dlights ? r_newrefdef.num_dlights : 0) ; lnum++, dl++)
 	{
-		VectorSubtract (currententity->origin,
-						dl->origin,
-						dist);
+		VectorSubtract (p, dl->origin, dist);
 		add = dl->intensity - VectorLength(dist);
 		if (r_lp_dlscale)
 			add /= r_lp_dlscale;

@@ -1613,8 +1613,8 @@ void R_DrawWorld (void)
 	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
-	// a world "entity" whose frame cycles the animated textures; currententity stays on it after the world, so
-	// with no entity drawn R_LightPoint adds the dynamic lights from the view origin
+	// a world "entity" at the view origin whose frame cycles the animated textures; currententity stays on it
+	// after the world
 	memset (&ent, 0, sizeof (ent));
 	ent.frame = (int)(r_newrefdef.time * 2);
 	VectorCopy (r_newrefdef.vieworg, ent.origin);
