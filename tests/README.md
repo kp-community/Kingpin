@@ -1,7 +1,8 @@
 # Tests
 
 Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
-(below), elsewhere the headless test host (see "The headless test host").
+(below), elsewhere the headless test host (see "The headless test host"). On Windows the option also builds the host's
+null renderer for the real engine (see "The real engine").
 
 The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
@@ -222,19 +223,20 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`).
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
-| `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest |
+| `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread |
-| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides |
+| `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; the map's door (`*1`) turns and slides; it sets a status bar whose numbers change each frame and centre-prints every two seconds |
 | `host/play.py` | plays demos in `kphost` and checks them |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
 | `host/hashes/` | the demos' hash files: `generated.clhash`, and `retail/<demo>.clhash` for kp-bench's demos |
+| `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
 `unix/q_shunix.c` and `unix/net_udp.c` are left out of the host's list of engine sources: `sys_unix.c` and
 `net_unix.c` include them, with the functions they replace renamed out of the way.
 
 ```
-kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE] [--clrec FILE]
-       [--demo NAME] [--at FRAME COMMAND]... [+engine command line]
+kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]...
+       [+engine command line]
 ```
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
@@ -244,9 +246,12 @@ kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--conf
   `--frames` frames (100000).
 - `--demo NAME` plays `demos/NAME` through the engine's `demomap` and ends the run once the server has read the demo to
   its end. `--at FRAME COMMAND` runs a console command before that frame; `quit` ends the run.
-- `--digest FILE`: `refdigest 1`, then a line per frame (each `EndFrame`): `frame <n> world=<RenderFrame calls so far>`
-  and, for each section of the frame's calls (`refdef`, `ents`, `dlights`, `particles`, `2d`, `anims`, `calls`), the
-  first 8 hex digits of the SHA-256 of its text, `-` when it is empty. `--trace FILE` writes the text itself.
+- `+set null_digest NAME`: the null renderer writes the digest to `NAME` in the folder the engine writes its own files
+  to (`<home>/.kingpin/main`): `refdigest 1`, then a line per frame (each `EndFrame`): `frame <n> world=<RenderFrame
+  calls so far>` and, for each section of the frame's calls (`refdef`, `ents`, `dlights`, `particles`, `2d`, `anims`,
+  `calls`), the first 8 hex digits of the SHA-256 of its text, `-` when it is empty. `+set null_trace NAME` writes the
+  text itself. The entities are written by model, skin and text: the engine sorts them by model and skin with the C
+  library's `qsort`, which leaves equal ones in an order of its own.
 - `--configstrings FILE`: the client's configstrings once it is active, one `cs <index> "<string>"` line each.
 - `--clrec FILE`: the client-state log.
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
@@ -259,9 +264,10 @@ The tests:
 | Test | What |
 |---|---|
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
-| `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), then checks it |
+| `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
+| `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -278,8 +284,10 @@ ctest --test-dir build/linux-gcc
 
 For the retail demos add `-DKP_GAME_DIR=<a Kingpin 1.21 folder> -DKP_DEMO_DIR=<a folder of demos recorded on that
 data>`, such as kp-bench's store (`<store>/<suite>/demos`). `ctest --test-dir build/linux-gcc -L retail` plays only
-them; the files of each play are in `build/linux-gcc/tests/host/out/<test>/`. Under WSL, a build tree and a copy of the
-game folder on the Linux file system run much faster than ones under `/mnt`.
+them; the files of each play are in `build/linux-gcc/tests/host/out/<test>/`. Under WSL, copy the game folder (its
+`main` folder is enough) and the demos to the Linux file system, and keep the build tree there: the engine looks up
+thousands of files as it loads each map, and each lookup under `/mnt` is slow, so a play there takes about 25 times as
+long (kp-bench's 23 demos: about a minute against over 20).
 
 `host/play.py` by hand:
 
@@ -288,6 +296,8 @@ game folder on the Linux file system run much faster than ones under `/mnt`.
 | `generated --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]]` | records the generated demo and checks it |
 | `demos --kphost EXE --game DIR --demos DIR --out DIR [--hashes DIR [--bless]]` | checks each demo of a folder |
 | `explain --kphost EXE --game DIR --demo FILE --hashes DIR --out DIR [--commit REV] [--rules FILE]` | plays the demo in `kphost` built at its hash file's commit and in `EXE`, and compares the two logs (`cldiff.py`) |
+| `engine --kingpin EXE --renderer DLL --game DIR --demos DIR --out DIR --hashes DIR [--rules FILE] [--generated]` | Windows: checks each demo of a folder in the engine (see "The real engine") |
+| `digests A B` | compares two renderer digests of a demo section by section (the host's and the engine's, made on two systems) |
 | `configstrings DEMO` | the configstrings a demo sets before its first frame |
 
 Without `--hashes` no hash file is read. `--bless` writes the hash files instead of checking them.
@@ -328,7 +338,7 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
   command.
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
-  prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in `--digest`).
+  prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
   It is what the client computes in floating point from the state.
 
 **The hash file** (`host/hashes/<demo>.clhash`) is what `--bless` writes from the first play's log:
@@ -340,16 +350,21 @@ data pak0.pak sha256=<the game folder's pak0.pak>      (content generated, for t
 reference preset=linux-gcc
 set msec=10
 state frames=60 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
-raw os=linux arch=x86_64 cc=clang ticks=<16 hex>
-raw os=linux arch=x86_64 cc=gcc ticks=<16 hex>
+digest frames=600 from=22 refdef=<16 hex> ents=<16 hex> dlights=<16 hex> particles=<16 hex> 2d=<16 hex> anims=<16 hex>
+raw os=linux arch=x86_64 cc=clang ticks=<16 hex> calls=<16 hex>
+raw os=linux arch=x86_64 cc=gcc ticks=<16 hex> calls=<16 hex>
 ```
 
 - `state` is the check everywhere: `q` hashes every line but the events and the ticks, `ev` the events (`print`,
   `layout`, `inv`), `blocks` the state and events of each ten frames, so a mismatch says where it starts.
-- `raw` lines hash the tick lines, one per environment (system, processor, compiler): the floating-point results and
-  the renderer calls may differ between compilers. A check compares the line of its own environment, and passes with
-  a note when the file has none; a bless keeps the other environments' lines when the state is unchanged, and drops
-  them when it is not.
+- `digest` is the renderer digest: its frame count, the first frame that draws the world, and for each section but
+  `calls` the first 16 hex digits of the SHA-256 of the section's hashes from that frame on. Before it the client loads,
+  and the console it draws then blinks its cursor on the system's clock. GCC and Clang give the same line, and the
+  engine must give it too (see "The real engine").
+- `raw` lines hash the tick lines and the digest's `calls` section, one per environment (system, processor, compiler):
+  the floating-point results and the renderer calls may differ between compilers. A check compares the line of its own
+  environment, and passes with a note when the file has none; a bless keeps the other environments' lines when the state
+  and the digest are unchanged, and drops them when they are not.
 - Bless on `linux-gcc` and `linux-clang`: `play.py demos ... --hashes tests/host/hashes/retail --bless` (and
   `generated` with `tests/host/hashes`). The pull request shows which hashes changed.
 
@@ -367,6 +382,46 @@ differ), EXPECTED (every other difference matches a rule), DIFFERENT or MISSING 
 names intended differences, one per line: `KIND KEY # reason`, where KIND is `only-a`, `only-b`, `changed` or `any` and
 KEY is a difference's key with `*` and `?` as wildcards (`field e.renderfx2`, `field ps.fov`, `cs 33`, `pkt len`,
 `event print`, `tick view_org`). A rule without a reason is refused; one that matches nothing is reported as stale.
+
+## The real engine
+
+The host compiles the engine's sources with its own system files; `host.engine_demos` checks that the engine itself,
+`kingpin.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null renderer
+as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.exe` with it in place of `ref_gl.dll`:
+
+- from a new folder in the system's temporary folder, which holds a copy of `kingpin.exe`, the null renderer as
+  `ref_gl.dll` (the engine always loads that name) and the demo; the engine's `basedir` is that folder (it writes its
+  config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
+- with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
+  frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
+  off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), and
+  `null_digest digest.txt`; `play.cfg` runs `demomap`, then sets `nextserver quit`, so the engine quits at the demo's
+  end as the host does. The null renderer opens no window.
+
+A demo passes when two plays reach its end (the engine's exit code is 0) with the same digest from the first frame that
+draws the world, and that digest is the hash file's `digest` line (made by the host) in every field, but for the fields
+`host/engine.rules` names for the demo, one line each: `DEMO FIELD... # reason`. A rule that a play does not need is
+reported as stale. The `calls` section is not compared: the client draws several random numbers in one call's arguments,
+whose order of evaluation C leaves to the compiler, so it differs between compilers; the report says which host
+environments' `calls` hash the engine's equals. The engine's own clock is the system's, so what the client times by it
+can differ from the host's too: the console's cursor before the first world frame (which the digest leaves out), and in
+a demo with printed messages, how many frames a notify line stays (`con_notifytime`). `KP_GAME_DIR` must be a short path
+without spaces or characters outside ASCII (the engine refuses a `cddir` of more than 112 characters, and its command
+line splits at spaces). The console log of each play is in
+`build\<preset>\tests\host\out\engine\<demo>\play<n>\console.log`. A play that is not over after ten minutes (an error
+box waits for an answer) is ended; CTest gives the whole test an hour.
+
+```
+cmake --preset win64 -DKP_BUILD_TESTS=ON -DKP_GAME_DIR=D:\Kingpin -DKP_DEMO_DIR=<the folder of kp-bench's demos>
+cmake --build --preset win64
+ctest --test-dir build\win64 -R host.engine_demos --output-on-failure
+```
+
+The hash files are made by the host on Linux. To compare one demo's digests in full, play it in both and hand the two
+digest files to `play.py digests A B`; it lists, for each section, the frames that differ. The generated demo is checked
+the same way: copy it from a Linux build (`tests/host/out/generated/record/home/.kingpin/main/demos/generated.dm2`),
+write the generated content with `tests\replay\run.py content DIR`, and run `play.py engine --generated --game DIR
+--demos <the demo's folder> --hashes tests\host\hashes`.
 
 ## Python checks
 
@@ -386,7 +441,8 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 
 Both Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with `-DKP_BUILD_TESTS=ON`,
 download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and run `ctest` after the
-build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes show as
-skipped there. The three Linux jobs (`linux-gcc`, `linux-clang`, `linux-asan`) configure with `-DKP_BUILD_TESTS=ON` and
+build; a failed test prints its output, with the runner's CPU line. They have no game data, so the retail scenes and
+`host.engine_demos` show as skipped there. The three Linux jobs (`linux-gcc`, `linux-clang`, `linux-asan`) configure
+with `-DKP_BUILD_TESTS=ON` and
 run `ctest` after the build: the headless test host's generated demo (with its hash file) and `cldiff.py`'s tests; the
 retail demos show as skipped. The `Python (tests)` job runs the three Python checks on Linux.
