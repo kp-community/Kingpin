@@ -353,13 +353,13 @@ void Key_Console (int key)
 
 	if (key == K_PGUP || key == K_KP_PGUP )
 	{
-		con.display -= 2;
+		con.display -= 3;
 		return;
 	}
 
 	if (key == K_PGDN || key == K_KP_PGDN ) 
 	{
-		con.display += 2;
+		con.display += 3;
 		if (con.display > con.current)
 			con.display = con.current;
 		return;
