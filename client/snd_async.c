@@ -49,8 +49,6 @@ typedef struct
 	int			entnum, entchannel;
 	float		volume, attenuation;
 	float		timeofs;
-	qboolean	delayed;		// timeofs > 0: it is due when the mixer reaches the time
-	int			due;			// that time (paintedtime)
 	sfxcache_t	*cache;			// out: the loaded sound (malloc'ed), NULL when the load made none
 	snd_load_t	ld;				// out: what the load printed
 } sa_slot_t;
@@ -152,9 +150,6 @@ qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, fl
 	sl->volume = fvol;
 	sl->attenuation = attenuation;
 	sl->timeofs = timeofs;
-	sl->delayed = timeofs > 0;
-	if (sl->delayed)
-		sl->due = paintedtime + (int)(timeofs * dma.speed);
 	sl->cache = NULL;
 	atomic_store (&sa_head, head + 1);
 	if (atomic_compare_exchange_strong (&sa_running, &idle, 1))
@@ -173,12 +168,11 @@ qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, fl
 
 /*
 S_Update: the queued sounds the loader thread has gone through are put in the zone and started, with what they were
-started with; a delayed one with the time it has left. One that did not load is dropped.
+started with (a delayed sound with its whole delay). One that did not load is dropped.
 */
 void S_AsyncUpdate (void)
 {
 	sa_slot_t	*sl;
-	float		timeofs;
 
 	if (atomic_load (&sa_fatal))
 		Com_Error (ERR_FATAL, "%s", sa_fatalmsg);
@@ -190,14 +184,7 @@ void S_AsyncUpdate (void)
 		sl->cache = NULL;
 		if (!sl->sfx->cache)
 			continue;
-		timeofs = sl->timeofs;
-		if (sl->delayed)
-		{
-			timeofs = (float)(sl->due - paintedtime) / dma.speed;
-			if (timeofs < 0)
-				timeofs = 0;
-		}
-		S_StartSound (sl->has_origin ? sl->origin : NULL, sl->entnum, sl->entchannel, sl->sfx, sl->volume, sl->attenuation, timeofs);
+		S_StartSound (sl->has_origin ? sl->origin : NULL, sl->entnum, sl->entchannel, sl->sfx, sl->volume, sl->attenuation, sl->timeofs);
 	}
 }
 
