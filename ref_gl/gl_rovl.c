@@ -3741,7 +3741,7 @@ int OVL_NumPages (model_t *mod)
 	return ovl.model && ovl.model == mod && mod->numovlsurfaces ? ovl.npages : 0;
 }
 
-// the raw style-slot image of overlay page p, slot k, as RGBA8 (malloc'd; the caller frees), NULL: an empty slot
+// the raw style-slot image of overlay page p, slot k, as BGRA8 (GL_LIGHTMAP_FORMAT; malloc'd; the caller frees), NULL: an empty slot
 byte *OVL_SlotImage (int p, int k, int *w, int *h)
 {
 	ovl_page_t	*pg = &ovl.pages[p];
@@ -3763,9 +3763,9 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	out = (byte *)R_Malloc ((size_t)pg->w * pg->h * 4, "OVL_SlotImage");
 	for (i = 0; i < pg->w * pg->h; i++)
 	{
-		out[i * 4 + 0] = ovl.lm[pg->file[k]].rgb[i * 3 + 0];
+		out[i * 4 + 0] = ovl.lm[pg->file[k]].rgb[i * 3 + 2];
 		out[i * 4 + 1] = ovl.lm[pg->file[k]].rgb[i * 3 + 1];
-		out[i * 4 + 2] = ovl.lm[pg->file[k]].rgb[i * 3 + 2];
+		out[i * 4 + 2] = ovl.lm[pg->file[k]].rgb[i * 3 + 0];
 		out[i * 4 + 3] = 255;
 	}
 	return out;

@@ -409,7 +409,17 @@ int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf,
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
 qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
-void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
+void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
+
+// The texels of every lightmap page are stored blue, green, red, alpha, uploaded as the driver's own layout (no swizzle on upload)
+#ifndef GL_BGRA
+#define GL_BGRA							0x80E1
+#endif
+#ifndef GL_UNSIGNED_INT_8_8_8_8_REV
+#define GL_UNSIGNED_INT_8_8_8_8_REV		0x8367
+#endif
+#define GL_LIGHTMAP_FORMAT	GL_BGRA
+#define GL_LIGHTMAP_TYPE	GL_UNSIGNED_INT_8_8_8_8_REV
 void GL_SelectTexture( GLenum );
 
 extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)
