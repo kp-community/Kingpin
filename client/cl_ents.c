@@ -2547,9 +2547,8 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	}
 
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
-	if (cl_gunalpha->value < 1 && cl_gunalpha->value > 0)
+	if (cl_gunalpha->value < 1)
 	{
-		// community patch: a value below 1 makes the weapon, and its muzzle flash, see-through
 		gun.flags |= RF_TRANSLUCENT;
 		gun.alpha = cl_gunalpha->value;
 	}
