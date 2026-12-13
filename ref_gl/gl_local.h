@@ -97,7 +97,7 @@ typedef enum
 } imagetype_t;
 
 // passed as plain numbers by the world and sky loaders
-#define	IT_ALPHA_WALL	7		// world textures with SURF_ALPHA (always mipmapped)
+#define	IT_ALPHA_WALL	7		// world textures with SURF_ALPHA (one level, sized and light-scaled as the other world textures)
 
 typedef struct image_s
 {
@@ -115,7 +115,7 @@ typedef struct image_s
 	qboolean	hires;						// the pixels came from the hires/ overlay (marked H by imagelist)
 
 	int		filter_min, filter_mag;		// a glTF sampler's NEAREST filters, kept when gl_texturemode changes; 0 = the engine's mode
-	qboolean	single_level;				// uploaded with its first level only (an alpha texture on the stock driver): sampled without mipmaps
+	qboolean	single_level;				// uploaded with its first level only (an alpha wall, or an alpha texture on the stock driver): sampled without mipmaps
 	void		*props;					// the image's own X.props (an rm_propset_t, gl_rmprops.c), NULL when it has none
 	int			pbr;					// a pbr upload (PBR_IMG_*: 1 colour, 2 normal, 3 data, 4 environment, 5 water ripple normal)
 	int			levels;					// mip levels uploaded (pbr uploads)
@@ -546,7 +546,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 image_t	*GL_FindImage (char *name, imagetype_t type);
 image_t	*GL_TintBase (image_t *image);	// the picture's brightness copy (grey = largest channel, same alpha), made on first use
 image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imagetype_t type, int bits, byte *palette);
-qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mipmap, image_t *image);
+qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, image_t *image);
 void	GL_TextureMode( char *string );
 void	GL_ImageList_f (void);
 
