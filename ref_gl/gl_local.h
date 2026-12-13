@@ -410,6 +410,7 @@ void R_DrawOverlaySurface (msurface_t *surf);
 void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
 void GL_SelectTexture( GLenum );
 
+extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)
 void R_LightPoint (vec3_t p, vec3_t color);
 void R_LightPointGround (vec3_t p, float depth, vec3_t color);
 

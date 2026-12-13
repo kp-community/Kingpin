@@ -63,7 +63,6 @@ extern int			ml_directional;
 extern int			spr_ticks;
 extern int			ml_shadows_ok;
 extern int			rm_bml_max, rm_bml_static;		// gl_mesh.c: lighting lights
-extern int			r_lp_dlights;					// gl_light.c: dlight response
 extern int			rm_bml_nodl;					// gl_mesh.c: the same for the 12-light directional lighting
 extern float		r_lp_dlscale;
 static int			rm_dl_vertex;					// dlight response = vertex / world for this draw: the dynamic lights go to the shader
