@@ -44,6 +44,7 @@ qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
+cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
 {
@@ -801,6 +802,7 @@ void Key_Init (void)
 //
 // register our functions
 //
+	cl_sendarrows = Cvar_Get ("cl_sendarrows", "0", 0);
 	Cmd_AddCommand ("bind",Key_Bind_f);
 	Cmd_AddCommand ("unbind",Key_Unbind_f);
 	Cmd_AddCommand ("unbindall",Key_Unbindall_f);
@@ -895,25 +897,17 @@ void Key_Event (int key, qboolean down, unsigned time)
 		}
 	}
 
-	if (key == K_LEFTARROW)
+	// the arrow keys reach the game as commands only when cl_sendarrows is set
+	// or a server is running in this process (the original game always sent them)
+	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
-		if (down && key_repeats[key] == 1)
+		if (key == K_LEFTARROW)
 			Cbuf_AddText ("cmd leftarrow\n");
-	}
-	else if (key == K_RIGHTARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_RIGHTARROW)
 			Cbuf_AddText ("cmd rightarrow\n");
-	}
-
-	if (key == K_UPARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_UPARROW)
 			Cbuf_AddText ("cmd uparrow\n");
-	}
-	else if (key == K_DOWNARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_DOWNARROW)
 			Cbuf_AddText ("cmd downarrow\n");
 	}
 
