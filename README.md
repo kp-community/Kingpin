@@ -115,7 +115,7 @@ top. The three belong side by side in the game folder; the install step copies t
 Start `./kingpin` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
 The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it is not part of this repository and is
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
-`~/.kingpin`. The engine does not run as root.
+`~/.kingpin`.
 
 ## Release
 

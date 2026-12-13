@@ -374,12 +374,6 @@ int main (int argc, char **argv)
 {
 	int		time, oldtime, newtime;
 
-	if (getuid () == 0 || geteuid () == 0)
-	{
-		fprintf (stderr, "Kingpin does not run as root: start it as a normal user.\n");
-		return 1;
-	}
-
 	Sys_InstallCrashHandler ();		// crash reports, signals (sys_signal.c)
 
 	Qcommon_Init (argc, argv);
