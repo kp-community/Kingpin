@@ -23,6 +23,7 @@ Decoder: stb_vorbis v1.25 (Sean Barrett et al.), vendored unmodified as stb_vorb
 Memory decoding only (no stdio, no push-data API): the engine hands over the buffer FS_LoadFile returned, so files inside .pak work.
 */
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
@@ -43,7 +44,7 @@ Memory decoding only (no stdio, no push-data API): the engine hands over the buf
 #pragma warning (pop)
 #endif
 
-static char	snd_reason[256];
+static KP_THREAD_LOCAL char	snd_reason[256];		// per thread: the sound loader thread decodes beside the main thread
 
 void (*snd_fatal) (const char *msg);
 
@@ -317,13 +318,16 @@ on the first page only), end-of-stream on the last page, nothing after it. stb_v
 stop; this refuses it at load, as the rules ask.
 */
 static unsigned	ogg_crc_table[256];
+static _Atomic int	ogg_crc_state;		// 0 empty, 1 being filled, 2 ready (two threads may be first)
 
 static const char *OggPages (const unsigned char *d, int len)
 {
 	int			p = 0, page = 0, segs, size, i, eos = 0;
 	unsigned	serial = 0, crc, want;
+	int			empty = 0;
 
-	if (!ogg_crc_table[1])
+	if (atomic_compare_exchange_strong (&ogg_crc_state, &empty, 1))
+	{
 		for (i = 0; i < 256; i++)
 		{
 			unsigned	r = (unsigned)i << 24;
@@ -333,6 +337,11 @@ static const char *OggPages (const unsigned char *d, int len)
 				r = r & 0x80000000u ? (r << 1) ^ 0x04c11db7u : r << 1;
 			ogg_crc_table[i] = r;
 		}
+		atomic_store (&ogg_crc_state, 2);
+	}
+	else
+		while (atomic_load (&ogg_crc_state) != 2)
+			;
 	while (p < len)
 	{
 		if (eos)

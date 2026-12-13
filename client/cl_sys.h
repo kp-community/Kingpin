@@ -40,13 +40,14 @@ int		Sys_NumLockOn (void);			// 1: NumLock is on, so the keypad types digits (no
 
 int		Sys_TruncateFile (FILE *f, long length);	// cuts f's file to length bytes; 0 on success (flush f first)
 
-// win32/sys_tcp.c: the master server query's thread and TCP connection (cl_master.c). These may be called from any
-// thread; they touch no engine state.
+// win32/sys_tcp.c: the threads of the master server query (cl_master.c) and of the sound loader (snd_async.c), and the
+// master's TCP connection. These may be called from any thread; they touch no engine state.
 
 typedef void	(*sys_threadfunc_t) (void *arg);
 void	*Sys_ThreadStart (sys_threadfunc_t func, void *arg);	// runs func (arg) in a new thread; NULL if none started
 void	Sys_ThreadRelease (void *thread);	// lets go of a thread from Sys_ThreadStart (it may still be running)
 unsigned	Sys_TickMs (void);			// a millisecond clock (wraps; use differences only)
+void	Sys_SleepMs (int ms);			// the calling thread sleeps for about ms milliseconds
 
 typedef intptr_t	sys_socket_t;
 #define SYS_NO_SOCKET		((sys_socket_t)-1)

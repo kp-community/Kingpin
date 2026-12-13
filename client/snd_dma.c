@@ -87,6 +87,7 @@ cvar_t		*s_reverb_count;
 cvar_t		*s_reverb_volscale;
 cvar_t		*s_reverb_test;
 cvar_t		*s_reverb;			// 0: no reverb, 1: the echoes of s_reverb_test (Kingpin 1.21), 2 and up (the default): the room reverb (snd_reverb.c)
+cvar_t		*s_async;		// sounds load on a thread (snd_async.c), as the community patch
 
 
 int		s_rawend;
@@ -262,6 +263,8 @@ void S_SoundInfo_f(void)
 // the resampler (snd_codec.c) stops the game this way when it runs out of memory
 static void S_CodecFatal (const char *msg)
 {
+	if (S_AsyncIsLoader ())
+		S_AsyncFatal (msg);		// the main thread stops the game
 	Com_Error (ERR_FATAL, "%s", msg);
 }
 
@@ -347,6 +350,7 @@ void S_Init (void)
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
 		s_reverb = Cvar_Get ("s_reverb", "2", CVAR_ARCHIVE);
 		s_capture = Cvar_Get ("s_capture", "", 0);
+		s_async = Cvar_Get ("s_async", "1", CVAR_ARCHIVE);	// as the community patch: 0 = every sound loads when it is first used
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
 		S_SetInit ();					// sound sets (s_sets, the set voice pool)
@@ -393,6 +397,7 @@ void S_Shutdown(void)
 	if (!sound_started)
 		return;
 
+	S_AsyncFlush ();			// the loader thread uses no sound after this
 	S_CaptureClose ();
 	SNDDMA_Shutdown();
 
@@ -497,6 +502,7 @@ static void S_ModelSoundsClear (void);
 
 void S_BeginRegistration (void)
 {
+	S_AsyncFlush ();			// the sounds of the last map are freed
 	S_ModelSoundsClear ();		// a map (or game directory) change may bring other files
 	s_registration_sequence++;
 	s_registering = true;
@@ -518,8 +524,8 @@ sfx_t *S_RegisterSound (char *name)
 	sfx = S_FindName (name, true);
 	sfx->registration_sequence = s_registration_sequence;
 
-	if (!s_registering)
-		S_LoadSound (sfx);
+	if (!s_registering && !s_async->value)
+		S_LoadSound (sfx);		// s_async: S_StartSound loads it on the loader thread
 
 	return sfx;
 }
@@ -537,6 +543,7 @@ void S_EndRegistration (void)
 	sfx_t	*sfx;
 	int		size;
 
+	S_AsyncFlush ();
 	S_SetRegistration ();	// every set is read again (the load loop below attaches them)
 
 	// free any sounds not from this registration sequence
@@ -926,7 +933,9 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (entnum == cl.playernum+1 && CL_AnimMuted (sfx->name))
 		return;
 
-	// make sure the sound is loaded
+	// make sure the sound is loaded; s_async: S_Update starts it when the loader thread has it
+	if (!sfx->cache && S_AsyncQueue (origin, entnum, entchannel, sfx, fvol, attenuation, timeofs))
+		return;
 	sc = S_LoadSound (sfx);
 	if (!sc)
 		return;		// couldn't load the sound's data
@@ -1108,6 +1117,7 @@ void S_StopAllSounds(void)
 	if (!sound_started)
 		return;
 
+	S_AsyncFlush ();
 	S_StopVoices ();
 	S_ClearBuffer ();
 	S_ReverbStop ();
@@ -1327,6 +1337,7 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	if (!sound_started)
 		return;
 
+	S_AsyncUpdate ();
 	S_CaptureFrame ();
 
 	// if the laoding plaque is up, clear everything

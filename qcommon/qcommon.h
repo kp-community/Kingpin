@@ -749,6 +749,8 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
+void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
 void	FS_Read (void *buffer, int len, FILE *f);
 // properly handles partial reads

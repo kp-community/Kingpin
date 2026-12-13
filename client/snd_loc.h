@@ -150,14 +150,35 @@ extern cvar_t	*s_show;
 extern cvar_t	*s_mixahead;
 extern cvar_t	*s_testsound;
 extern cvar_t	*s_primary;
+extern cvar_t	*s_async;
 
-wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength);
+// where a sound is loaded: NULL = on the main thread, else the sound loader thread (snd_async.c), which touches neither the
+// zone nor the console: its memory is malloc'ed, its files come from FS_LoadFileThread, and what it would print is kept here
+// for the main thread (each message is "P" or "D" (debug), the text and a 0)
+typedef struct
+{
+	char	log[1024];
+	int		loglen;
+	int		cachesize;		// the size of the cache the load made
+} snd_load_t;
+
+wavinfo_t GetWavinfo (snd_load_t *ld, char *name, byte *wav, int wavlength);
 
 void S_InitScaletable (void);
 
 int S_DeviceSpeed (void);		// the device rate s_khz asks for
 
 sfxcache_t *S_LoadSound (sfx_t *s);
+
+// snd_async.c: s_async, the loader thread. S_StartSound queues a sound that is not loaded yet; S_Update plays it once it is.
+qboolean	S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs);
+void		S_AsyncUpdate (void);			// S_Update: starts the queued sounds the thread has loaded
+void		S_AsyncFlush (void);			// drops the queue and waits for the thread (stopsound, registration, shut-down)
+qboolean	S_AsyncIsLoader (void);			// the calling thread is the loader thread
+void		S_AsyncFatal (const char *msg);	// the loader thread's codec cannot go on: the main thread stops the game
+// snd_mem.c: the thread's load of a sound by name (the cache is malloc'ed, ld->cachesize long), and the main thread's end of it
+sfxcache_t *S_LoadSoundThread (snd_load_t *ld, const char *name, qboolean *refused);
+void		S_LoadSoundDone (sfx_t *s, sfxcache_t *loaded, qboolean refused, snd_load_t *ld);
 
 void S_IssuePlaysound (playsound_t *ps);
 void S_FreePlaysound (playsound_t *ps);

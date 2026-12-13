@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //   GCC and Clang (clang-cl included) check the calls; nothing with MSVC.
 // - Outside Windows: the CRT names the code already uses (_snprintf, _vsnprintf, _stricmp, _strnicmp, stricmp,
 //   __cdecl), with the MSVC behaviour, so call sites stay as they are.
+// - KP_THREAD_LOCAL: a variable with one copy per thread (static storage).
 // - ASSERT_SIZE_32_64 (type, size32, size64), ASSERT_OFFSET_32_64 (type, member, offset32, offset64): compile-time
 //   checks of the size of a structure shared with another binary, or of a member's offset in it, against the first
 //   value on 32-bit builds and the second on 64-bit ones.
@@ -49,6 +50,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KP_PRINTF(f, a)	__attribute__((format (printf, f, a)))
 #else
 #define KP_PRINTF(f, a)
+#endif
+
+// a variable with one copy per thread
+#if defined _MSC_VER
+#define KP_THREAD_LOCAL	__declspec(thread)
+#else
+#define KP_THREAD_LOCAL	_Thread_local
 #endif
 
 // the file formats and the network protocol are written with these sizes

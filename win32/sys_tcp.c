@@ -65,6 +65,11 @@ unsigned Sys_TickMs (void)
 	return GetTickCount ();
 }
 
+void Sys_SleepMs (int ms)
+{
+	Sleep (ms);
+}
+
 int Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *out)
 {
 	struct hostent		*he;

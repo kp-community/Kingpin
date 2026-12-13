@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // snd_mem.c: sound caching
 
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <stdarg.h>
 #include "client.h"
 #include "snd_loc.h"
 #include "snd_codec.h"
@@ -101,11 +102,15 @@ WAV loading
 */
 
 
-byte	*data_p;
-byte 	*iff_end;
-byte 	*last_chunk;
-byte 	*iff_data;
-int 	iff_chunk_len;
+// the chunk walk's place in the file (one per GetWavinfo: the sound loader thread walks files beside the main thread)
+typedef struct
+{
+	byte	*data_p;
+	byte 	*iff_end;
+	byte 	*last_chunk;
+	byte 	*iff_data;
+	int 	iff_chunk_len;
+} wavwalk_t;
 
 //=============================================================================
 
@@ -131,8 +136,60 @@ static qboolean S_EndsWith (const char *s, const char *e)
 	return a >= b && !Q_strcasecmp ((char *)s + a - b, (char *)e);
 }
 
+/*
+The loads below run on the main thread (ld NULL: the console, the zone and FS_LoadFile as ever) or on the sound loader
+thread (ld: nothing of the engine's but malloc and FS_LoadFileThread; its console lines are kept in ld for the main thread).
+*/
+
+static void S_LdPrint (snd_load_t *ld, qboolean debug, const char *fmt, ...)
+{
+	va_list	ap;
+	char	text[512];
+	int		n;
+
+	va_start (ap, fmt);
+	vsnprintf (text, sizeof(text), fmt, ap);
+	va_end (ap);
+	if (!ld)
+	{
+		if (debug)
+			Com_DPrintf ("%s", text);
+		else
+			Com_Printf ("%s", text);
+		return;
+	}
+	n = (int)strlen (text);
+	if (ld->loglen + 2 + n > (int)sizeof(ld->log))
+		return;			// a full log keeps what it has
+	ld->log[ld->loglen++] = debug ? 'D' : 'P';
+	memcpy (ld->log + ld->loglen, text, n + 1);
+	ld->loglen += n + 1;
+}
+
+static int S_LdLoadFile (snd_load_t *ld, char *name, void **data)
+{
+	return ld ? FS_LoadFileThread (name, data) : FS_LoadFile (name, data);
+}
+
+static void S_LdFreeFile (snd_load_t *ld, void *data)
+{
+	if (ld)
+		free (data);
+	else
+		FS_FreeFile (data);
+}
+
+// the cache of a sound (zeroed); NULL when the loader thread is out of memory
+static sfxcache_t *S_LdAlloc (snd_load_t *ld, int size)
+{
+	if (!ld)
+		return Z_Malloc (size);
+	ld->cachesize = size;
+	return calloc (1, size);
+}
+
 // the decoded samples -> the cache (resampled to dma.speed, 16 bit, mono or stereo)
-static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int frames, int channels, int rate, int loopstart)
+static sfxcache_t *S_CacheFloats (snd_load_t *ld, sfx_t *s, const char *file, float *pcm, int frames, int channels, int rate, int loopstart)
 {
 	float		*rs = NULL;
 	int			n, i, v;
@@ -144,7 +201,7 @@ static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int fr
 		n = SND_Resample (pcm, frames, channels, rate, dma.speed, &rs);
 		if (!rs)
 		{
-			Com_Printf ("%s: rejected: too long to resample to %i Hz\n", file, dma.speed);
+			S_LdPrint (ld, false, "%s: rejected: too long to resample to %i Hz\n", file, dma.speed);
 			return NULL;
 		}
 		if (loopstart >= 0)
@@ -156,7 +213,13 @@ static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int fr
 		pcm = rs;
 		frames = n;
 	}
-	sc = s->cache = Z_Malloc (frames * channels * 2 + sizeof(sfxcache_t));
+	sc = s->cache = S_LdAlloc (ld, frames * channels * 2 + sizeof(sfxcache_t));
+	if (!sc)
+	{
+		S_LdPrint (ld, false, "%s: rejected: out of memory\n", file);
+		free (rs);
+		return NULL;
+	}
 	sc->length = frames;
 	sc->loopstart = loopstart;
 	sc->speed = dma.speed;
@@ -171,30 +234,30 @@ static sfxcache_t *S_CacheFloats (sfx_t *s, const char *file, float *pcm, int fr
 	if (rs)
 		free (rs);
 	if (channels == 2)
-		Com_DPrintf ("%s: stereo; positional playback mixes it down to mono\n", file);
+		S_LdPrint (ld, true, "%s: stereo; positional playback mixes it down to mono\n", file);
 	return sc;
 }
 
 // the loop point an Ogg replacement takes from its original WAV (converted by time), -1 when the original has none
-static int S_OriginalLoop (char *wavname, int rate)
+static int S_OriginalLoop (snd_load_t *ld, char *wavname, int rate)
 {
 	byte			*data;
 	int				len, loop = -1;
 	snd_wavinfo_t	w;
 
-	len = FS_LoadFile (wavname, (void **)&data);
+	len = S_LdLoadFile (ld, wavname, (void **)&data);
 	if (!data)
 		return -1;
 	if (!SND_WavInfo (data, len, &w) && w.loopstart >= 0)
 		loop = (int)((double)w.loopstart * rate / w.rate);
-	FS_FreeFile (data);
+	S_LdFreeFile (ld, data);
 	return loop;
 }
 
 /*
 The X.ogg beside a requested X.wav. NULL: none, or refused (one console line; the caller loads the original).
 */
-static sfxcache_t *S_LoadReplacement (sfx_t *s, char *wavname)
+static sfxcache_t *S_LoadReplacement (snd_load_t *ld, sfx_t *s, char *wavname)
 {
 	char		alt[MAX_QPATH];
 	int			orank, rrank, len;
@@ -215,24 +278,24 @@ static sfxcache_t *S_LoadReplacement (sfx_t *s, char *wavname)
 	orank = FS_FileGamedir (wavname);
 	if (orank >= 0 && rrank < orank)
 	{
-		Com_DPrintf ("S_LoadSound: %s ignored, %s comes from a higher-priority game directory\n", alt, wavname);
+		S_LdPrint (ld, true, "S_LoadSound: %s ignored, %s comes from a higher-priority game directory\n", alt, wavname);
 		return NULL;
 	}
-	len = FS_LoadFile (alt, (void **)&data);
+	len = S_LdLoadFile (ld, alt, (void **)&data);
 	if (!data)
 		return NULL;
 	why = SND_OggDecode (data, len, &pcm, &frames, &channels, &rate);
-	FS_FreeFile (data);
+	S_LdFreeFile (ld, data);
 	if (why)
 	{
-		Com_Printf ("%s: rejected: %s; %s is used\n", alt, why, orank >= 0 ? wavname : "no sound");
+		S_LdPrint (ld, false, "%s: rejected: %s; %s is used\n", alt, why, orank >= 0 ? wavname : "no sound");
 		return NULL;
 	}
-	loop = S_OriginalLoop (wavname, rate);
-	sc = S_CacheFloats (s, alt, pcm, frames, channels, rate, loop < frames ? loop : -1);
+	loop = S_OriginalLoop (ld, wavname, rate);
+	sc = S_CacheFloats (ld, s, alt, pcm, frames, channels, rate, loop < frames ? loop : -1);
 	free (pcm);
 	if (sc)
-		Com_DPrintf ("S_LoadSound: %s replaces %s\n", alt, wavname);
+		S_LdPrint (ld, true, "S_LoadSound: %s replaces %s\n", alt, wavname);
 	return sc;
 }
 
@@ -243,7 +306,7 @@ static sfxcache_t *S_LoadReplacement (sfx_t *s, char *wavname)
 S_LoadSound
 ==============
 */
-static sfxcache_t *S_LoadSound_ (sfx_t *s);
+static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld);
 sfxcache_t *S_LoadSound (sfx_t *s)
 {
 	extern int cl_lag_on;
@@ -253,11 +316,11 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	double		t0;
 
 	if (!cl_lag_on || s->cache || s->name[0] == '*')
-		r = S_LoadSound_ (s);
+		r = S_LoadSound_ (s, NULL);
 	else
 	{
 		t0 = CL_LagMs ();
-		r = S_LoadSound_ (s);
+		r = S_LoadSound_ (s, NULL);
 		CL_LagEvent ("sound", s->name, CL_LagMs () - t0);
 	}
 	if (r && !s->kp_setdone)
@@ -265,7 +328,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	return r;
 }
 
-static sfxcache_t *S_LoadSound_ (sfx_t *s)
+static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 {
     char	namebuffer[MAX_QPATH];
 	byte	*data;
@@ -303,11 +366,11 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 //	Com_Printf ("loading %s\n",namebuffer);
 
 	// X.ogg beside X.wav
-	sc = S_LoadReplacement (s, namebuffer);
+	sc = S_LoadReplacement (ld, s, namebuffer);
 	if (sc)
 		return sc;
 
-	size = FS_LoadFile (namebuffer, (void **)&data);
+	size = S_LdLoadFile (ld, namebuffer, (void **)&data);
 
 	if (!data)
 		return NULL;
@@ -319,12 +382,12 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 		why = SND_OggDecode (data, size, &pcm, &w.frames, &w.channels, &w.rate);
 		if (!why)
 		{
-			sc = S_CacheFloats (s, namebuffer, pcm, w.frames, w.channels, w.rate, -1);
+			sc = S_CacheFloats (ld, s, namebuffer, pcm, w.frames, w.channels, w.rate, -1);
 			free (pcm);
 		}
 		else
-			Com_Printf ("%s: rejected: %s\n", namebuffer, why);
-		FS_FreeFile (data);
+			S_LdPrint (ld, false, "%s: rejected: %s\n", namebuffer, why);
+		S_LdFreeFile (ld, data);
 		if (!sc)
 			s->kp_refused = true;
 		return sc;
@@ -332,8 +395,8 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 	why = SND_WavInfo (data, size, &w);
 	if (why)
 	{
-		Com_Printf ("%s: rejected: %s\n", namebuffer, why);
-		FS_FreeFile (data);
+		S_LdPrint (ld, false, "%s: rejected: %s\n", namebuffer, why);
+		S_LdFreeFile (ld, data);
 		s->kp_refused = true;
 		return NULL;
 	}
@@ -343,21 +406,21 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 		pcm = SND_WavFloats (data, &w);
 		if (pcm)
 		{
-			sc = S_CacheFloats (s, namebuffer, pcm, w.frames, w.channels, w.rate, w.loopstart);
+			sc = S_CacheFloats (ld, s, namebuffer, pcm, w.frames, w.channels, w.rate, w.loopstart);
 			free (pcm);
 		}
-		FS_FreeFile (data);
+		S_LdFreeFile (ld, data);
 		if (!sc)
 			s->kp_refused = true;
 		return sc;
 	}
 
 	// the 1999 path, unchanged, for the files it plays (mono 8 / 16 bit PCM)
-	info = GetWavinfo (s->name, data, size);
+	info = GetWavinfo (ld, s->name, data, size);
 	if (info.channels != 1)
 	{
-		Com_Printf ("%s is a stereo sample\n",s->name);
-		FS_FreeFile (data);
+		S_LdPrint (ld, false, "%s is a stereo sample\n",s->name);
+		S_LdFreeFile (ld, data);
 		return NULL;
 	}
 
@@ -366,10 +429,10 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 
 	len = len * info.width * info.channels;
 
-	sc = s->cache = Z_Malloc (len + sizeof(sfxcache_t));
+	sc = s->cache = S_LdAlloc (ld, len + sizeof(sfxcache_t));
 	if (!sc)
 	{
-		FS_FreeFile (data);
+		S_LdFreeFile (ld, data);
 		return NULL;
 	}
 
@@ -381,9 +444,52 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s)
 
 	ResampleSfx (s, sc->speed, sc->width, data + info.dataofs);
 
-	FS_FreeFile (data);
+	S_LdFreeFile (ld, data);
 
 	return sc;
+}
+
+/*
+The loader thread's S_LoadSound of the sound called name: the cache in malloc'ed memory (ld->cachesize bytes) or NULL, and
+whether the file was refused. The sound itself belongs to the main thread, so the load works on a copy of its name.
+*/
+sfxcache_t *S_LoadSoundThread (snd_load_t *ld, const char *name, qboolean *refused)
+{
+	sfx_t	copy;
+
+	memset (&copy, 0, sizeof(copy));
+	strcpy (copy.name, name);
+	copy.kp_refused = *refused;
+	S_LoadSound_ (&copy, ld);
+	*refused = copy.kp_refused;
+	return copy.cache;
+}
+
+/*
+The main thread's end of S_LoadSoundThread: the console lines the load made, and the cache moved into the zone (the sound
+is loaded for good, with its set; a main thread load may have been first, then the thread's is dropped).
+*/
+void S_LoadSoundDone (sfx_t *s, sfxcache_t *loaded, qboolean refused, snd_load_t *ld)
+{
+	int		i;
+
+	for (i = 0; i < ld->loglen; i += 2 + (int)strlen (ld->log + i + 1))
+	{
+		if (ld->log[i] == 'D')
+			Com_DPrintf ("%s", ld->log + i + 1);
+		else
+			Com_Printf ("%s", ld->log + i + 1);
+	}
+	if (loaded && !s->cache)
+	{
+		s->cache = Z_Malloc (ld->cachesize);
+		memcpy (s->cache, loaded, ld->cachesize);
+	}
+	free (loaded);
+	if (refused && !s->cache)
+		s->kp_refused = true;
+	if (s->cache && !s->kp_setdone)
+		S_SetAttach (s);		// sound/X.wav.props, once per registration
 }
 
 /*
@@ -470,58 +576,58 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 }
 
 
-short GetLittleShort(void)
+static short GetLittleShort (wavwalk_t *wp)
 {
 	short val = 0;
-	val = *data_p;
-	val = val + (*(data_p+1)<<8);
-	data_p += 2;
+	val = *wp->data_p;
+	val = val + (*(wp->data_p+1)<<8);
+	wp->data_p += 2;
 	return val;
 }
 
-int GetLittleLong(void)
+static int GetLittleLong (wavwalk_t *wp)
 {
 	int val = 0;
-	val = *data_p;
-	val = val + (*(data_p+1)<<8);
-	val = val + (*(data_p+2)<<16);
-	val = val + (*(data_p+3)<<24);
-	data_p += 4;
+	val = *wp->data_p;
+	val = val + (*(wp->data_p+1)<<8);
+	val = val + (*(wp->data_p+2)<<16);
+	val = val + (*(wp->data_p+3)<<24);
+	wp->data_p += 4;
 	return val;
 }
 
-void FindNextChunk(char *name)
+static void FindNextChunk (wavwalk_t *wp, char *name)
 {
 	while (1)
 	{
-		data_p=last_chunk;
+		wp->data_p=wp->last_chunk;
 
-		if (data_p >= iff_end)
+		if (wp->data_p >= wp->iff_end)
 		{	// didn't find the chunk
-			data_p = NULL;
+			wp->data_p = NULL;
 			return;
 		}
 		
-		data_p += 4;
-		iff_chunk_len = GetLittleLong();
-		if (iff_chunk_len < 0)
+		wp->data_p += 4;
+		wp->iff_chunk_len = GetLittleLong (wp);
+		if (wp->iff_chunk_len < 0)
 		{
-			data_p = NULL;
+			wp->data_p = NULL;
 			return;
 		}
-//		if (iff_chunk_len > 1024*1024)
-//			Sys_Error ("FindNextChunk: %i length is past the 1 meg sanity limit", iff_chunk_len);
-		data_p -= 8;
-		last_chunk = data_p + 8 + ( (iff_chunk_len + 1) & ~1 );
-		if (!strncmp((char *)data_p, name, 4))
+//		if (wp->iff_chunk_len > 1024*1024)
+//			Sys_Error ("FindNextChunk: %i length is past the 1 meg sanity limit", wp->iff_chunk_len);
+		wp->data_p -= 8;
+		wp->last_chunk = wp->data_p + 8 + ( (wp->iff_chunk_len + 1) & ~1 );
+		if (!strncmp((char *)wp->data_p, name, 4))
 			return;
 	}
 }
 
-void FindChunk(char *name)
+static void FindChunk (wavwalk_t *wp, char *name)
 {
-	last_chunk = iff_data;
-	FindNextChunk (name);
+	wp->last_chunk = wp->iff_data;
+	FindNextChunk (wp, name);
 }
 
 
@@ -530,8 +636,9 @@ void FindChunk(char *name)
 GetWavinfo
 ============
 */
-wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength)
+wavinfo_t GetWavinfo (snd_load_t *ld, char *name, byte *wav, int wavlength)
 {
+	wavwalk_t	walk, *wp = &walk;
 	wavinfo_t	info;
 	int     i;
 	int     format;
@@ -542,56 +649,56 @@ wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength)
 	if (!wav)
 		return info;
 		
-	iff_data = wav;
-	iff_end = wav + wavlength;
+	wp->iff_data = wav;
+	wp->iff_end = wav + wavlength;
 
 // find "RIFF" chunk
-	FindChunk("RIFF");
-	if (!(data_p && !strncmp((char *)data_p+8, "WAVE", 4)))
+	FindChunk (wp, "RIFF");
+	if (!(wp->data_p && !strncmp((char *)wp->data_p+8, "WAVE", 4)))
 	{
-		Com_Printf("Missing RIFF/WAVE chunks\n");
+		S_LdPrint (ld, false, "Missing RIFF/WAVE chunks\n");
 		return info;
 	}
 
 // get "fmt " chunk
-	iff_data = data_p + 12;
+	wp->iff_data = wp->data_p + 12;
 // DumpChunks ();
 
-	FindChunk("fmt ");
-	if (!data_p)
+	FindChunk (wp, "fmt ");
+	if (!wp->data_p)
 	{
-		Com_Printf("Missing fmt chunk\n");
+		S_LdPrint (ld, false, "Missing fmt chunk\n");
 		return info;
 	}
-	data_p += 8;
-	format = GetLittleShort();
+	wp->data_p += 8;
+	format = GetLittleShort (wp);
 	if (format != 1)
 	{
-		Com_Printf("Microsoft PCM format only\n");
+		S_LdPrint (ld, false, "Microsoft PCM format only\n");
 		return info;
 	}
 
-	info.channels = GetLittleShort();
-	info.rate = GetLittleLong();
-	data_p += 4+2;
-	info.width = GetLittleShort() / 8;
+	info.channels = GetLittleShort (wp);
+	info.rate = GetLittleLong (wp);
+	wp->data_p += 4+2;
+	info.width = GetLittleShort (wp) / 8;
 
 // get cue chunk
-	FindChunk("cue ");
-	if (data_p)
+	FindChunk (wp, "cue ");
+	if (wp->data_p)
 	{
-		data_p += 32;
-		info.loopstart = GetLittleLong();
+		wp->data_p += 32;
+		info.loopstart = GetLittleLong (wp);
 //		Com_Printf("loopstart=%d\n", sfx->loopstart);
 
 	// if the next chunk is a LIST chunk, look for a cue length marker
-		FindNextChunk ("LIST");
-		if (data_p)
+		FindNextChunk (wp, "LIST");
+		if (wp->data_p)
 		{
-			if (!strncmp ((char *)data_p + 28, "mark", 4))
+			if (!strncmp ((char *)wp->data_p + 28, "mark", 4))
 			{	// this is not a proper parse, but it works with cooledit...
-				data_p += 24;
-				i = GetLittleLong ();	// samples in loop
+				wp->data_p += 24;
+				i = GetLittleLong (wp);	// samples in loop
 				info.samples = info.loopstart + i;
 //				Com_Printf("looped length: %i\n", i);
 			}
@@ -601,25 +708,31 @@ wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength)
 		info.loopstart = -1;
 
 // find data chunk
-	FindChunk("data");
-	if (!data_p)
+	FindChunk (wp, "data");
+	if (!wp->data_p)
 	{
-		Com_Printf("Missing data chunk\n");
+		S_LdPrint (ld, false, "Missing data chunk\n");
 		return info;
 	}
 
-	data_p += 4;
-	samples = GetLittleLong () / info.width;
+	wp->data_p += 4;
+	samples = GetLittleLong (wp) / info.width;
 
 	if (info.samples)
 	{
 		if (samples < info.samples)
-			Com_Error (ERR_DROP, "Sound %s has a bad loop length", name);
+		{
+			if (!ld)
+				Com_Error (ERR_DROP, "Sound %s has a bad loop length", name);
+			S_LdPrint (ld, false, "Sound %s has a bad loop length\n", name);
+			memset (&info, 0, sizeof(info));
+			return info;
+		}
 	}
 	else
 		info.samples = samples;
 
-	info.dataofs = data_p - wav;
+	info.dataofs = wp->data_p - wav;
 	
 	return info;
 }
