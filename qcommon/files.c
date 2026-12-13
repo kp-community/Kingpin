@@ -324,11 +324,11 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
 			*file = FS_fopen (netpath, "rb");
 			if (*file)
 			{		
-				Com_sprintf (msg, msgsize, "link file: %s\n", netpath);
+				snprintf (msg, msgsize, "link file: %s\n", netpath);
 				return FS_filelength (*file);
 			}
 			return -1;
@@ -353,10 +353,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 					*file = fopen (pak->filename, "rb");
 					if (!*file)
 					{
-						Com_sprintf (msg, msgsize, "%s", pak->filename);
+						snprintf (msg, msgsize, "%s", pak->filename);
 						return -2;
 					}
-					Com_sprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
+					snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
 					fseek (*file, pak->files[i].filepos, SEEK_SET);
 					return pak->files[i].filelen;
 				}
@@ -365,7 +365,7 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 		{		
 	// check a file in the directory tree
 			
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
+			snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
 			if (!FS_FileExists (netpath))
 				continue;
 			
@@ -373,13 +373,13 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 			if (!*file)
 				continue;
 			
-			Com_sprintf (msg, msgsize, "FindFile: %s\n", netpath);
+			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
 			return FS_filelength (*file);
 		}
 		
 	}
 
-	Com_sprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
+	snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
 	return -1;
 }
 
@@ -515,7 +515,7 @@ int FS_LoadFileThread (char *path, void **buffer)
 
 	*buffer = NULL;
 	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg));
-	if (len < 0 || !h)
+	if (len < 0)
 		return -1;
 	buf = malloc (len ? len : 1);
 	if (buf && (int)fread (buf, 1, len, h) != len)
@@ -771,7 +771,7 @@ int FS_FileGamedir (char *filename)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
 			f = FS_fopen (netpath, "rb");
 			if (!f)
 				return -1;
@@ -791,7 +791,7 @@ int FS_FileGamedir (char *filename)
 		}
 		else
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
+			snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
 			if (!FS_FileExists (netpath))
 				continue;
 			f = FS_fopen (netpath, "rb");

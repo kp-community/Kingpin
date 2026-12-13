@@ -43,7 +43,7 @@ typedef struct
 	sfx_t		*sfx;			// the main thread's: the loader thread only reads name
 	char		name[MAX_QPATH];
 	qboolean	load;			// false: an earlier slot loads this sound
-	qboolean	refused;		// in: the sound was refused already; out: the load refused the file
+	qboolean	refused;		// out: the load refused the file
 	vec3_t		origin;
 	qboolean	has_origin;
 	int			entnum, entchannel;
@@ -64,7 +64,7 @@ static _Atomic int	sa_stop;		// 1: the loader thread leaves the loads that remai
 static _Atomic int	sa_fatal;		// 1: the codec could not go on in the loader thread (sa_fatalmsg)
 static char			sa_fatalmsg[256];
 static void			*sa_thread;
-static KP_THREAD_LOCAL int	sa_isloader;
+static _Thread_local int	sa_isloader;
 
 extern qboolean	s_capturing;		// snd_dma.c: the mixer is being captured to a file
 
@@ -120,15 +120,15 @@ void S_AsyncFatal (const char *msg)
 
 /*
 S_StartSound's sound is not loaded: queue it, as it is to start, for the loader thread. False: load it now, as ever (s_async
-is off, the client is not in the game, a capture is being made (it starts every sound at the same time on every run), or the sound is not one to load on a thread). True: the sound is in the queue, or the
-queue was full and it is dropped.
+is off, the client is not in the game, a capture is being made (it starts every sound at the same time on every run), or the
+sound was refused already). True: the sound is in the queue, or the queue was full and it is dropped.
 */
 qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs)
 {
 	sa_slot_t	*sl;
 	int			head, i, idle = 0;
 
-	if (!s_async->value || cls.state != ca_active || s_capturing || sfx->name[0] == '*' || sfx->kp_refused || atomic_load (&sa_fatal))
+	if (!s_async->value || cls.state != ca_active || s_capturing || sfx->kp_refused || atomic_load (&sa_fatal))
 		return false;
 	head = atomic_load (&sa_head);
 	if (head - sa_done >= SA_SLOTS)
@@ -164,8 +164,8 @@ qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, fl
 		sa_thread = Sys_ThreadStart (SA_Thread, NULL);
 		if (!sa_thread)
 		{
-			atomic_store (&sa_running, 0);
 			SA_Work ();			// no thread to be had: this one is loaded here
+			atomic_store (&sa_running, 0);
 		}
 	}
 	return true;

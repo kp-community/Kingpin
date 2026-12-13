@@ -361,7 +361,7 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 	if (name[0] == '#')
 		strcpy(namebuffer, &name[1]);
 	else
-		Com_sprintf (namebuffer, sizeof(namebuffer), "sound/%s", name);
+		snprintf (namebuffer, sizeof(namebuffer), "sound/%s", name);
 
 //	Com_Printf ("loading %s\n",namebuffer);
 
@@ -459,7 +459,6 @@ sfxcache_t *S_LoadSoundThread (snd_load_t *ld, const char *name, qboolean *refus
 
 	memset (&copy, 0, sizeof(copy));
 	strcpy (copy.name, name);
-	copy.kp_refused = *refused;
 	S_LoadSound_ (&copy, ld);
 	*refused = copy.kp_refused;
 	return copy.cache;
