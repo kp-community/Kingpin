@@ -279,16 +279,20 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
     return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
 
 
-def _door(b: Bsp, tex: Callable[[str], str], light: RGB, solid: int) -> tuple[Vec, Vec, int, int]:
-    """inline model *1: the door, its own small tree (solid inside, an empty leaf outside); returns its bounds, its
-    first node and its face count"""
+def _door(b: Bsp, tex: Callable[[str], str], light: RGB, solid: int, *, glass: bool) -> tuple[Vec, Vec, int, int]:
+    """inline model *1: the door (glass: translucent faces), its own small tree (solid inside, an empty leaf outside);
+    returns its bounds, its first node and its face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     door = []
     for axis in range(3):
         a_, b_ = [i for i in range(3) if i != axis]
         r = (d0[a_], d1[a_], d0[b_], d1[b_])
-        door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
-        door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
+        if glass:
+            door.append(b.face(axis, d0[axis], 1, r, tex("glass"), flags=SURF_TRANS33))
+            door.append(b.face(axis, d1[axis], 0, r, tex("glass"), flags=SURF_TRANS33))
+        else:
+            door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
+            door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
     outside = b.leaf(0, -1, 0, d0, d1, faces=[])
     dn = [b.node(axis, d, d0, d1, []) for axis in range(3) for d in (d0[axis], d1[axis])]
     for k, n in enumerate(dn):
@@ -306,6 +310,7 @@ def two_rooms(
     sky: bool = True,
     water: bool = True,
     window: bool = True,
+    glass_door: bool = False,
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass)"""
@@ -339,7 +344,7 @@ def two_rooms(
     node_b = _room_b(b, tex, light, [f for f in root_faces if b.faces[f][1] == 0] + pane, sky=sky, water=water)
     b.nodes[root].children = [node_b, node_a]
     world_faces = len(b.faces)
-    d0, d1, door_node, door_faces = _door(b, tex, light, solid)
+    d0, d1, door_node, door_faces = _door(b, tex, light, solid, glass=glass_door)
     b.models = [
         ((0, 0, 0), (512, 256, 128), (0, 0, 0), root, 0, world_faces),
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),

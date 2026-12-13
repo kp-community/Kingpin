@@ -458,6 +458,68 @@ static void R_TimingFlag (float *last, float interval, int flag)
 	}
 }
 
+r_transent_t	r_transents[MAX_ENTITIES];
+int				r_num_transents;
+
+// the entities of a player model drawn at the same distance: the body before the legs
+static int R_TransEntCompare (const void *a, const void *b)
+{
+	const r_transent_t	*ta = a, *tb = b;
+	int					a_body, a_legs, b_body, b_legs;
+
+	if (ta->dist != tb->dist)
+		return ta->dist < tb->dist ? 1 : -1;
+
+	a_body = ta->ent->model && strstr (((model_t *)ta->ent->model)->name, "body.mdx");
+	a_legs = ta->ent->model && strstr (((model_t *)ta->ent->model)->name, "legs.mdx");
+	b_body = tb->ent->model && strstr (((model_t *)tb->ent->model)->name, "body.mdx");
+	b_legs = tb->ent->model && strstr (((model_t *)tb->ent->model)->name, "legs.mdx");
+	if (a_legs && b_body)
+		return 1;
+	if (a_body && b_legs)
+		return -1;
+
+	// the same distance: the order of the entity list
+	return ta->ent < tb->ent ? -1 : (ta->ent > tb->ent);
+}
+
+/*
+=============
+R_DrawTranslucentEntity
+
+One entity that waits for the translucent pass (not a beam): a model, a sprite or the null model. Draws without depth writes
+when the caller has turned them off.
+=============
+*/
+void R_DrawTranslucentEntity (entity_t *ent)
+{
+	currententity = ent;
+	em_pass++;
+	ent->drawn = 1;
+
+	currentmodel = ent->model;
+	if (!currentmodel)
+	{
+		R_DrawNullModel ();
+		return;
+	}
+	switch (currentmodel->type)
+	{
+	case mod_alias:
+		R_DrawMeshModel (ent, 0);
+		break;
+	case mod_brush:
+		R_DrawBrushModel (ent);
+		break;
+	case mod_sprite:
+		R_DrawSpriteModel (ent);
+		break;
+	default:
+		ri.Sys_Error (ERR_DROP, "Bad modeltype");
+		break;
+	}
+}
+
 /*
 =============
 R_TrailPassBegin
@@ -642,15 +704,18 @@ static void R_DrawBeams (void)
 =============
 R_DrawEntitiesOnList
 
-Opaque (and reflective) entities first with depth writes, then everything left over (translucent, blended and sprite
-models) without. The beams that are not opaque wait for R_DrawBeams.
+Opaque (and reflective) entities first with depth writes. The beams that are not opaque wait for R_DrawBeams; the models
+and sprites left over (translucent, blended) are only listed here, far to near: R_DrawAlphaSurfaces draws them between
+the translucent faces of the map by depth.
 =============
 */
 void R_DrawEntitiesOnList (void)
 {
 	int			index;
 	entity_t	*ent;
+	vec3_t		offset;
 
+	r_num_transents = 0;
 	if (!r_drawentities->value)
 		return;
 
@@ -713,40 +778,33 @@ void R_DrawEntitiesOnList (void)
 		}
 	}
 
-	// then the rest, without z writes
+	// then the rest, without z writes: listed for R_DrawAlphaSurfaces
 	qglDepthMask (0);
 	for (index = 0; index < r_newrefdef.num_entities; index++)
 	{
 		currententity = ent = &r_newrefdef.entities[index];
-		em_pass++;
 
 		if (ent->drawn || (ent->flags & RF_BEAM))
 			continue;
-		ent->drawn = 1;
 
-		currentmodel = ent->model;
-		if (!currentmodel)
+		r_transents[r_num_transents].ent = ent;
+		VectorCopy (ent->origin, r_transents[r_num_transents].center);
+		if (ent->model)
 		{
-			R_DrawNullModel ();
-			continue;
+			const model_t	*mod = ent->model;
+			int				axis;
+
+			for (axis = 0; axis < 3; axis++)
+				r_transents[r_num_transents].center[axis] += (mod->mins[axis] + mod->maxs[axis]) * 0.5f;
 		}
-		switch (currentmodel->type)
-		{
-		case mod_alias:
-			R_DrawMeshModel (ent, 0);
-			break;
-		case mod_brush:
-			R_DrawBrushModel (ent);
-			break;
-		case mod_sprite:
-			R_DrawSpriteModel (ent);
-			break;
-		default:
-			ri.Sys_Error (ERR_DROP, "Bad modeltype");
-			break;
-		}
+		VectorSubtract (r_transents[r_num_transents].center, r_origin, offset);
+		r_transents[r_num_transents].dist = DotProduct (offset, offset);
+		r_num_transents++;
 	}
 	qglDepthMask (1);		// back to writing
+
+	// far to near
+	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
 }
 
 

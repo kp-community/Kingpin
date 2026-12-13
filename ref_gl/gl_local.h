@@ -468,6 +468,18 @@ void R_DrawBeam( entity_t *e );
 void R_DrawWorld (void);
 void R_RenderDlights (void);
 void R_DrawAlphaSurfaces (void);
+void R_RotateForBrushEntity (entity_t *e);
+
+// the translucent entities of the view, far to near (R_DrawEntitiesOnList); R_DrawAlphaSurfaces draws them between the translucent faces
+typedef struct
+{
+	entity_t	*ent;			// NULL once drawn
+	vec3_t		center;			// the entity's origin and the middle of its model's bounds
+	float		dist;			// squared distance from the eye to the center
+} r_transent_t;
+extern r_transent_t	r_transents[MAX_ENTITIES];
+extern int			r_num_transents;
+void R_DrawTranslucentEntity (entity_t *e);
 void R_RenderBrushPoly (msurface_t *fa);
 lightstyle_t *GL_NeutralStyles (void);
 void R_InitParticleTexture (void);
