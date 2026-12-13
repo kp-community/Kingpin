@@ -865,7 +865,6 @@ void R_PolyBlend (void)
 
 		qglDisable (GL_BLEND);
 		qglEnable (GL_TEXTURE_2D);
-		qglEnable (GL_ALPHA_TEST);
 
 		qglColor4f (1, 1, 1, 1);
 		return;
@@ -892,7 +891,6 @@ void R_PolyBlend (void)
 
 	qglDisable (GL_BLEND);
 	qglEnable (GL_TEXTURE_2D);
-	qglEnable (GL_ALPHA_TEST);
 
 	qglColor4f (1, 1, 1, 1);
 }
@@ -1437,7 +1435,7 @@ void	R_SetGL2D (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 }
 
@@ -1929,7 +1927,7 @@ void R_BeginFrame (float camera_separation)
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglEnable (GL_ALPHA_TEST);
+	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
 
 	// fixed-function drawing on texture unit 0, whatever a map load left bound
