@@ -864,7 +864,7 @@ void R_PolyBlend (void)
 		qglEnd ();
 
 		qglDisable (GL_BLEND);
-		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);	// the additive function does not stay
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		qglEnable (GL_TEXTURE_2D);
 
 		qglColor4f (1, 1, 1, 1);
@@ -1931,7 +1931,7 @@ void R_BeginFrame (float camera_separation)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	qglDisable (GL_ALPHA_TEST);
 	qglColor4f (1,1,1,1);
-	r_alpha_surfaces = NULL;		// nothing a frame that stopped early left behind
+	r_alpha_surfaces = NULL;
 	GL_EnableMultitexture (false);
 
 	// fixed-function drawing on texture unit 0, whatever a map load left bound

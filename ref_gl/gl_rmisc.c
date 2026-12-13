@@ -264,7 +264,7 @@ void GL_SetDefaultState (void)
 	qglCullFace (GL_FRONT);
 	qglEnable (GL_TEXTURE_2D);
 
-	qglDisable (GL_ALPHA_TEST);		// the draws that need it switch it on
+	qglDisable (GL_ALPHA_TEST);
 	qglAlphaFunc (GL_GREATER, 0.666f);
 
 	qglDisable (GL_DEPTH_TEST);
