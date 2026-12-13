@@ -47,6 +47,21 @@ static unsigned	script_time = SCRIPT_TIME0;
 
 /*
 ===============
+CL_FixedTime
+
+The length of every frame in milliseconds when a console script runs (in_script) with fixedtime set, else 0:
+fixedtime has no effect in normal play, as in the community patch
+===============
+*/
+float CL_FixedTime (void)
+{
+	if (in_script && in_script->value && fixedtime->value > 0)
+		return fixedtime->value;
+	return 0;
+}
+
+/*
+===============
 CL_InputTime
 
 The time held keys are counted by: the frame time, or with in_script and fixedtime a clock that gains fixedtime
@@ -55,7 +70,7 @@ milliseconds per client frame
 */
 static unsigned CL_InputTime (void)
 {
-	if (in_script->value && fixedtime->value > 0)
+	if (CL_FixedTime ())
 		return script_time;
 	return sys_frame_time;
 }
@@ -69,8 +84,8 @@ A client frame starts: moves the in_script clock on one frame
 */
 void CL_ScriptFrame (void)
 {
-	if (fixedtime->value > 0)
-		script_time += (int)fixedtime->value;
+	if (CL_FixedTime ())
+		script_time += (int)CL_FixedTime ();
 }
 
 /*
