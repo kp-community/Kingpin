@@ -43,14 +43,8 @@ byte	mod_novis[MAX_MAP_LEAFS/8];
 // a model_t pointer the client holds stays valid however many models are registered. Slot 0 is the world.
 #define	MOD_BLOCK_MODELS	64
 
-typedef struct modblock_s
-{
-	struct modblock_s	*next;
-	model_t				models[MOD_BLOCK_MODELS];
-} modblock_t;
-
-static modblock_t	*mod_blocks;
-static int			mod_numknown;		// slots in use (some may be empty)
+static model_t	**mod_blocks;
+static int		mod_numknown;		// slots in use (some may be empty)
 
 // the inline * models from the current map are kept seperate
 #define	MAX_MOD_INLINE	512
@@ -65,11 +59,7 @@ The model in a slot of the table (slot < mod_numknown)
 */
 static model_t *Mod_Slot (int slot)
 {
-	modblock_t	*block;
-
-	for (block = mod_blocks; slot >= MOD_BLOCK_MODELS; slot -= MOD_BLOCK_MODELS)
-		block = block->next;
-	return &block->models[slot];
+	return &mod_blocks[slot / MOD_BLOCK_MODELS][slot % MOD_BLOCK_MODELS];
 }
 
 /*
@@ -97,14 +87,10 @@ static model_t *Mod_NewSlot (void)
 {
 	if (mod_numknown % MOD_BLOCK_MODELS == 0)
 	{
-		modblock_t	*block, **tail;
+		int		numBlocks = mod_numknown / MOD_BLOCK_MODELS;
 
-		block = calloc (1, sizeof(*block));
-		if (!block)
-			ri.Sys_Error (ERR_FATAL, "Mod_NewSlot: out of memory");
-		for (tail = &mod_blocks; *tail; tail = &(*tail)->next)
-			;
-		*tail = block;
+		mod_blocks = R_Realloc (mod_blocks, (numBlocks + 1) * sizeof(*mod_blocks), "Mod_NewSlot");
+		mod_blocks[numBlocks] = R_Calloc (MOD_BLOCK_MODELS, sizeof(model_t), "Mod_NewSlot");
 	}
 	return Mod_Slot (mod_numknown++);
 }
@@ -2290,13 +2276,12 @@ Frees every model and the table's blocks
 */
 void Mod_Shutdown (void)
 {
-	modblock_t	*block;
+	int		i;
 
 	Mod_FreeAll ();
-	while ((block = mod_blocks) != NULL)
-	{
-		mod_blocks = block->next;
-		free (block);
-	}
+	for (i = 0; i * MOD_BLOCK_MODELS < mod_numknown; i++)
+		free (mod_blocks[i]);
+	free (mod_blocks);
+	mod_blocks = NULL;
 	mod_numknown = 0;
 }
