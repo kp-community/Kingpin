@@ -577,12 +577,12 @@ DRAWING
 
 /*
 ================
-Con_CursorSolid
+Con_CursorShown
 
-The text cursor is solid for a moment after an edit, then blinks
+The text cursor shows for a moment after an edit, then blinks
 ================
 */
-static qboolean Con_CursorSolid (void)
+static qboolean Con_CursorShown (void)
 {
 	return (key_edittime && cls.realtime - key_edittime < 50) || ((cls.realtime>>8)&1);
 }
@@ -590,14 +590,34 @@ static qboolean Con_CursorSolid (void)
 
 /*
 ================
+Con_InputScroll
+
+The first character drawn of an input line that is cols wide: the view moves only as far as the cursor (pos) needs, and
+shows the start of the line again when the cursor goes back to minpos
+================
+*/
+static int Con_InputScroll (int scroll, int pos, int minpos, int len, int cols)
+{
+	if (len < cols)
+		return 0;
+	if (pos - cols >= scroll)
+		return pos - cols + 1;
+	if (scroll > pos)
+		return pos <= minpos ? 0 : pos;
+	return scroll;
+}
+
+
+/*
+================
 Con_ScrollToTop
 
-Scrolls back to the oldest line that has text, with that line at the top of the console
+Scrolls back to the oldest line that has text, drawn 14 rows above the bottom of the console
 ================
 */
 void Con_ScrollToTop (void)
 {
-	int		row, rows;
+	int		row;
 
 	row = con.current - con.totallines + 1;
 	if (row < 0)
@@ -605,8 +625,7 @@ void Con_ScrollToTop (void)
 	while (row < con.current && con.text[(row % con.totallines)*con.linewidth] == ' ')
 		row++;
 
-	rows = ((con.vislines-22)>>3) - 1;		// the backscroll arrows take a row
-	con.display = row + (rows > 1 ? rows - 1 : 0);
+	con.display = row + 14;
 	if (con.display > con.current)
 		con.display = con.current;
 }
@@ -617,7 +636,7 @@ void Con_ScrollToTop (void)
 Con_DrawInput
 
 The input line scrolls horizontally to keep the cursor in view.  The cursor is a block over the character it is on,
-solid for a moment after an edit and then blinking.
+shown for a moment after an edit and then blinking.
 ================
 */
 void Con_DrawInput (void)
@@ -625,7 +644,7 @@ void Con_DrawInput (void)
 	static int	scroll;		// the first character of the line that is drawn
 	int		i, c, len;
 	char	*text;
-	qboolean	solid;
+	qboolean	shown;
 
 	if (cls.key_dest == key_menu)
 		return;
@@ -634,28 +653,14 @@ void Con_DrawInput (void)
 
 	text = key_lines[edit_line];
 	len = strlen (text);
+	scroll = Con_InputScroll (scroll, key_linepos, 1, len, con.linewidth);
+	shown = Con_CursorShown ();
 
-// move the view only as far as the cursor needs
-	if (len < con.linewidth)
-		scroll = 0;
-	else if (key_linepos - con.linewidth >= scroll)
-		scroll = key_linepos - con.linewidth + 1;
-	else if (scroll > key_linepos)
-		scroll = (key_linepos == 1) ? 0 : key_linepos;
-
-	solid = Con_CursorSolid ();
-
-// draw it, with the cursor frame
 	for (i=0 ; i<con.linewidth ; i++)
 	{
 		c = (scroll+i < len) ? text[scroll+i] : ' ';
-		if (scroll+i == key_linepos)
-		{
-			if (solid)
-				c = 11;
-			else if (key_linepos >= len)
-				c = 10;
-		}
+		if (scroll+i == key_linepos && shown)
+			c = 11;
 		re.DrawChar ( (i+1)<<3, con.vislines - 22, c);
 	}
 }
@@ -685,8 +690,8 @@ void Con_DrawNotify (void)
 	int		lim1, lim2;
 	int		lines, first, cnt, y;
 	static int	chat_scroll;	// the first character of the chat line that is drawn
-	int		cols;
-	qboolean	solid;
+	int		cols, len, c;
+	qboolean	shown;
 
 	{
 		extern qboolean SCR_HudClassic (void);
@@ -848,21 +853,18 @@ void Con_DrawNotify (void)
 			DrawStringScoreboard (8, v, "say:", con_notify_color);
 			skip = 5;
 		}
-		// the line scrolls sideways to keep the cursor in view; the cursor is a block over the character it is on
+		// the line scrolls sideways to keep the cursor in view; the cursor is an underscore over the character it is on
+		len = strlen (chat_buffer);
 		cols = ConVW()/12 - skip;
-		if (chat_bufferlen < cols)
-			chat_scroll = 0;
-		else if (chat_bufferpos - cols >= chat_scroll)
-			chat_scroll = chat_bufferpos - cols + 1;
-		else if (chat_scroll > chat_bufferpos)
-			chat_scroll = chat_bufferpos;
-		solid = Con_CursorSolid ();
-		for (x=0 ; x<cols && chat_scroll+x <= chat_bufferlen ; x++)
+		chat_scroll = Con_InputScroll (chat_scroll, chat_bufferpos, 0, len, cols);
+		shown = Con_CursorShown ();
+		for (x=0 ; x<cols && chat_scroll+x <= len ; x++)
 		{
-			if (chat_scroll+x == chat_bufferpos && (solid || chat_bufferpos == chat_bufferlen))
-				re.DrawChar ( (x+skip)*12, v, solid ? 11 : 10);
-			else
-				re.DrawCharScoreboard ( (x+skip)*12, v, chat_buffer[chat_scroll+x], con_notify_color, 1.0f, 1.0f);
+			c = (unsigned char)chat_buffer[chat_scroll+x];
+			if (chat_scroll+x == chat_bufferpos && shown)
+				c = '_';
+			if (c)
+				re.DrawCharScoreboard ( (x+skip)*12, v, c, con_notify_color, 1.0f, 1.0f);
 		}
 		v += 18;
 		if (con_s > 1.0f)

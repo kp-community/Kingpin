@@ -30,6 +30,7 @@ key up events are sent even if in console mode
 #define		MAXCMDLINE	256
 char	key_lines[32][MAXCMDLINE];
 int		key_linepos;
+int		key_edittime;		// cls.realtime of the last edit: the cursor shows for a moment after it
 int		shift_down=false;
 int	anykeydown;
 
@@ -209,8 +210,6 @@ static void Key_InsertChar (char *line, int *pos, int limit, int key)
 	line[*pos] = key;
 	(*pos)++;
 }
-
-int		key_edittime;		// cls.realtime of the last edit: the cursor is drawn solid for a moment after it
 
 /*
 ====================
@@ -465,10 +464,9 @@ void Key_Console (int key)
 	}
 
 	// Home and End scroll the console when Ctrl is held or the line is empty, else they move the cursor
-	if ((key == K_HOME || key == K_KP_HOME || key == K_END || key == K_KP_END)
-		&& (keydown[K_CTRL] || !key_lines[edit_line][1]))
+	if ((key == K_HOME || key == K_END) && (keydown[K_CTRL] || !key_lines[edit_line][1]))
 	{
-		if (key == K_HOME || key == K_KP_HOME)
+		if (key == K_HOME)
 			Con_ScrollToTop ();
 		else
 			con.display = con.current;
@@ -482,7 +480,6 @@ void Key_Console (int key)
 
 qboolean	chat_team;
 char		chat_buffer[MAXCMDLINE];
-int			chat_bufferlen = 0;
 int			chat_bufferpos = 0;		// the cursor
 
 #define	CHAT_MAXLEN	130		// the longest chat line (as the community patch)
@@ -500,7 +497,6 @@ void Key_Message (int key)
 		Cbuf_AddText("\"\n");
 
 		cls.key_dest = key_game;
-		chat_bufferlen = 0;
 		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
@@ -509,14 +505,12 @@ void Key_Message (int key)
 	if (key == K_ESCAPE)
 	{
 		cls.key_dest = key_game;
-		chat_bufferlen = 0;
 		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
 	}
 
 	Key_EditLine (chat_buffer, &chat_bufferpos, 0, CHAT_MAXLEN, key);
-	chat_bufferlen = strlen (chat_buffer);
 }
 
 //============================================================================
