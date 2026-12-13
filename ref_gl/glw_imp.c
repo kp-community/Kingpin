@@ -446,6 +446,7 @@ qboolean GLimp_Init( void *hinstance, void *wndproc )
 #define WGL_PIXEL_TYPE_ARB			0x2013
 #define WGL_COLOR_BITS_ARB			0x2014
 #define WGL_DEPTH_BITS_ARB			0x2022
+#define WGL_STENCIL_BITS_ARB		0x2023
 #define WGL_FULL_ACCELERATION_ARB	0x2027
 #define WGL_TYPE_RGBA_ARB			0x202B
 #define WGL_SAMPLE_BUFFERS_ARB		0x2041
@@ -511,15 +512,23 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 						WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
 						WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
 						WGL_COLOR_BITS_ARB, 24, WGL_DEPTH_BITS_ARB, 24,
-						WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, s, 0, 0
+						WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, s,
+						WGL_STENCIL_BITS_ARB, 8, 0, 0
 					};
-					int fmt = 0;
+					const int stencil_at = (int)( sizeof( attribs ) / sizeof( attribs[0] ) ) - 4;
+					int fmt = 0, tries;
 					UINT n = 0;
 
-					if ( pChoose( hdc, attribs, NULL, 1, &fmt, &n ) && n > 0 && fmt > 0 )
+					// with 8 stencil bits (the model shadows), else without
+					for ( tries = 0; tries < 2 && !result; tries++ )
 					{
-						result = fmt;
-						*got = s;
+						if ( tries )
+							attribs[stencil_at] = 0;
+						if ( pChoose( hdc, attribs, NULL, 1, &fmt, &n ) && n > 0 && fmt > 0 )
+						{
+							result = fmt;
+							*got = s;
+						}
 					}
 				}
 			}
@@ -550,8 +559,8 @@ qboolean GLimp_InitGL (void)
 		0,								// shift bit ignored
 		0,								// no accumulation buffer
 		0, 0, 0, 0, 					// accum bits ignored
-		32,								// 32-bit z-buffer	
-		0,								// no stencil buffer
+		24,								// 24-bit z-buffer
+		8,								// 8-bit stencil buffer (the model shadows draw once per pixel; none is no failure)
 		0,								// no auxiliary buffer
 		PFD_MAIN_PLANE,					// main layer
 		0,								// reserved
@@ -675,7 +684,7 @@ qboolean GLimp_InitGL (void)
 	/*
 	** print out PFD specifics 
 	*/
-	R_Printf ( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit)\n", ( int ) pfd.cColorBits, ( int ) pfd.cDepthBits );
+	R_Printf ( PRINT_DEVELOPER, "GL PFD: color(%d-bits) Z(%d-bit) stencil(%d-bit)\n", ( int ) pfd.cColorBits, ( int ) pfd.cDepthBits, ( int ) pfd.cStencilBits );
 
 	return true;
 

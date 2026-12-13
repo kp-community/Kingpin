@@ -1186,12 +1186,12 @@ R_Clear
 */
 void R_Clear (void)
 {
+	// the stencil buffer (the model shadows' once-per-pixel test) is cleared with every frame; without one the bit does nothing
 	if (gl_ztrick->value)
 	{
 		static int trickframe;
 
-		if (gl_clear->value)
-			qglClear (GL_COLOR_BUFFER_BIT);
+		qglClear (gl_clear->value ? (GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : GL_STENCIL_BUFFER_BIT);
 
 		trickframe++;
 		if (trickframe & 1)
@@ -1210,9 +1210,9 @@ void R_Clear (void)
 	else
 	{
 		if (gl_clear->value)
-			qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+			qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		else
-			qglClear (GL_DEPTH_BUFFER_BIT);
+			qglClear (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		gldepthmin = 0;
 		gldepthmax = 1;
 		qglDepthFunc (GL_LEQUAL);

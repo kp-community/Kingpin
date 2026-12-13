@@ -1529,7 +1529,23 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 //=============================================================================
 // shadows (was GL_DrawAliasShadow / GL_DrawAliasShadowMDX): the projection is a shader variant of the pose
 
-static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask)
+// The darkness of the model's shadow: at most 0.5, less 0.004 for each unit the model is above the floor under it, times the entity's alpha
+// when it is translucent. 0: no shadow (the floor is not below the eye, or the model is too high for any).
+static float RM_ShadowAlpha (const entity_t *ent)
+{
+	float	alpha;
+
+	if (lightspot[2] >= r_origin[2])
+		return 0;
+	alpha = 0.7f - (ent->origin[2] - lightspot[2]) * 0.004f;
+	if (alpha > 0.5f)
+		alpha = 0.5f;
+	if (ent->flags & RF_TRANSLUCENT)
+		alpha *= ent->alpha;
+	return alpha;
+}
+
+static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha)
 {
 	entity_t	*ent = currententity;
 	rmg_draw_t	shadow;
@@ -1569,7 +1585,6 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask)
 				VectorNormalize (shadevector);
 			}
 			ml_shadowed[nearest] = 1;
-			qglColor4f (0, 0, 0, nearest_dist > 0.2f ? nearest_dist : 0.2f);
 		}
 	}
 
@@ -1579,6 +1594,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask)
 	shadow.refl = 0;
 	shadow.refl_vlos = 0;
 	shadow.spec = 0;
+	shadow.alpha = shadow_alpha;
 	shadow.lheight = height_above;
 	shadow.height = 1 - height_above;
 	VectorCopy (shadevector, shadow.shadevec);
@@ -1732,6 +1748,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
 	float				glow_pulse = 0, glow_floor = 0.2f;
+	float				shadow_alpha = 0;
 	int					c;
 
 	if (ent->renderfx2 & RF2_PASSALPHA)
@@ -2026,7 +2043,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	// the planar shadow
 	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
-		&& gl_shadows->value >= 1 && !(ent->flags & (RF_TRANSLUCENT | RF_WEAPONMODEL)))))
+		&& gl_shadows->value >= 1 && !(ent->flags & RF_WEAPONMODEL) && (shadow_alpha = RM_ShadowAlpha (ent)) > 0)))
 	{
 		int		draw_shadow = 1;
 
@@ -2049,13 +2066,21 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
 			}
-			qglDisable (GL_BLEND);
+			// blended, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by the first
+			// shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
+			// stencil buffer the test always passes.
 			qglDisable (GL_TEXTURE_2D);
 			qglDisable (GL_ALPHA_TEST);
 			qglColor4f (0, 0, 0, 1);
+			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			qglEnable (GL_BLEND);
+			qglEnable (GL_STENCIL_TEST);
+			qglStencilFunc (GL_EQUAL, 0, ~0u);
+			qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
 			if (!rm_warm)
 				PROF_FEATURE (PROFF_SHADOW);
-			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0);
+			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha);
+			qglDisable (GL_STENCIL_TEST);
 			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
 			if (!ml_directional)
