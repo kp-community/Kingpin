@@ -96,6 +96,7 @@ void R_DrawViewFlash (void)
 	FX_Disable (GL_ALPHA_TEST);
 	FX_Disable (GL_CULL_FACE);
 	FX_DepthMask (GL_FALSE);
+	FX_DepthRange (gldepthmin, gldepthmin + 0.3 * (gldepthmax - gldepthmin));		// in front of the world, as the weapon is
 	FX_Enable (GL_BLEND);
 	FX_BlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	FX_TexEnv (GL_MODULATE);
@@ -130,6 +131,7 @@ void R_DrawViewFlash (void)
 	FX_TexCoord2f (0, 0);
 	FX_Vertex3f (center[0] - right[0] * half_w + up[0] * half_h, center[1] - right[1] * half_w + up[1] * half_h, center[2] - right[2] * half_w + up[2] * half_h);
 	FX_EndPrim ();
+	FX_DepthRange (gldepthmin, gldepthmax);
 	FX_End ();					// drawn with the weapon matrix still in place
 
 	qglPopMatrix ();
