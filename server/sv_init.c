@@ -438,10 +438,10 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 ==============
 SV_InitGame
 
-A brand new game has been started
+A brand new game has been started; nogame is for a cinematic, a demo or a picture (SV_InitGameProgs)
 ==============
 */
-void SV_InitGame (void)
+void SV_InitGame (qboolean nogame)
 {
 	edict_t	*ent;
 	int		i;
@@ -528,7 +528,7 @@ void SV_InitGame (void)
 	}
 
 	// init game
-	SV_InitGameProgs ();
+	SV_InitGameProgs (nogame);
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		ent = EDICT_NUM(i+1);
@@ -538,6 +538,31 @@ void SV_InitGame (void)
 	}
 }
 
+
+/*
+======================
+SV_MapState
+
+The server state a map name asks for: a cinematic, demo or picture by its extension (in any case), else a game
+======================
+*/
+static server_state_t SV_MapState (char *level)
+{
+	int		l = strlen (level);
+
+	if (l > 4)
+	{
+		char	*ext = level + l - 4;
+
+		if (!Q_stricmp (ext, ".cin"))
+			return ss_cinematic;
+		if (!Q_stricmp (ext, ".dm2"))
+			return ss_demo;
+		if (!Q_stricmp (ext, ".pcx") || !Q_stricmp (ext, ".tga"))
+			return ss_pic;
+	}
+	return ss_game;
+}
 
 /*
 ======================
@@ -553,20 +578,20 @@ Nextserver is used to allow a cinematic to play, then proceed to
 another level:
 
 	map tram.cin+jail_e3
+
+A cinematic, a demo or a picture runs without the game library, so the game is started again (SV_InitGame) when
+the new map is of the other kind than the one the server is running.
 ======================
 */
 void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 {
 	char	level[MAX_QPATH];
 	char	*ch;
-	int		l;
 	char	spawnpoint[MAX_QPATH];
+	server_state_t	state;
 
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;
-
-	if (sv.state == ss_dead && !sv.loadgame)
-		SV_InitGame ();	// the game is just starting
 
 	strcpy (level, levelstring);
 
@@ -594,39 +619,18 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	if (level[0] == '*')
 		memmove (level, level + 1, strlen (level + 1) + 1);	// the strings overlap
 
-	l = strlen(level);
-	if (l > 4 && !strcmp (level+l-4, ".cin") )
-	{
-		SCR_BeginLoadingPlaque ();			// for local system
-		SV_BroadcastCommand ("changing\n");
-		SV_SpawnServer (level, spawnpoint, ss_cinematic, attractloop, loadgame);
-	}
-	else if (l > 4 && !strcmp (level+l-4, ".dm2") )
-	{
-		SCR_BeginLoadingPlaque ();			// for local system
-		SV_BroadcastCommand ("changing\n");
-		SV_SpawnServer (level, spawnpoint, ss_demo, attractloop, loadgame);
-	}
-	else if (l > 4 && !strcmp (level+l-4, ".pcx") )
-	{
-		SCR_BeginLoadingPlaque ();			// for local system
-		SV_BroadcastCommand ("changing\n");
-		SV_SpawnServer (level, spawnpoint, ss_pic, attractloop, loadgame);
-	}
-	else if (l > 4 && !strcmp (level+l-4, ".tga") )
-	{
-		SCR_BeginLoadingPlaque ();			// for local system
-		SV_BroadcastCommand ("changing\n");
-		SV_SpawnServer (level, spawnpoint, ss_pic, attractloop, loadgame);
-	}
-	else
-	{
-		SCR_BeginLoadingPlaque ();			// for local system
-		SV_BroadcastCommand ("changing\n");
+	state = SV_MapState (level);
+
+	if (!sv.loadgame && (sv.state == ss_dead || SV_GameLoaded () != (state == ss_game)))
+		SV_InitGame (state != ss_game);
+
+	SCR_BeginLoadingPlaque ();			// for local system
+	SV_BroadcastCommand ("changing\n");
+	if (state == ss_game)
 		SV_SendClientMessages ();
-		SV_SpawnServer (level, spawnpoint, ss_game, attractloop, loadgame);
+	SV_SpawnServer (level, spawnpoint, state, attractloop, loadgame);
+	if (state == ss_game)
 		Cbuf_CopyToDefer ();
-	}
 
 	SV_BroadcastCommand ("reconnect\n");
 }

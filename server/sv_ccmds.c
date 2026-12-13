@@ -453,7 +453,7 @@ void SV_ReadServerFile (void)
 	fclose (f);
 
 	// start a new game fresh with new cvars
-	SV_InitGame ();
+	SV_InitGame (false);
 
 	strcpy (svs.mapcmd, mapcmd);
 
@@ -481,6 +481,36 @@ void PF_SaveCurrentGame (void)
 
 /*
 ==================
+SV_MapCommand
+
+SV_Map for the map a command gave. A .dm2 given by its full path (a drive letter, or a leading slash or backslash) is
+played from there and not from demos/: SV_Map gets its file name, SV_BeginDemoserver opens sv_demopath.
+==================
+*/
+static void SV_MapCommand (qboolean attractloop, char *map)
+{
+	char	*ext = strrchr (map, '.');
+
+	sv_demopath[0] = 0;
+	if ((map[0] == '/' || map[0] == '\\' || (map[0] && map[1] == ':')) && ext && !Q_stricmp (ext, ".dm2"))
+	{
+		char	*name;
+
+		for (name = map + strlen (map); name > map && name[-1] != '/' && name[-1] != '\\'; name--)
+			;
+		if (strlen (map) >= sizeof(sv_demopath) || strlen (name) >= MAX_QPATH)
+		{
+			Com_Printf ("%s is too long.\n", map);
+			return;
+		}
+		strcpy (sv_demopath, map);
+		map = name;
+	}
+	SV_Map (attractloop, map, false);
+}
+
+/*
+==================
 SV_DemoMap_f
 
 Puts the server in demo mode on a specific map/cinematic
@@ -488,7 +518,7 @@ Puts the server in demo mode on a specific map/cinematic
 */
 void SV_DemoMap_f (void)
 {
-	SV_Map (true, Cmd_Argv(1), false );
+	SV_MapCommand (true, Cmd_Argv(1));
 }
 
 /*
@@ -557,13 +587,13 @@ void SV_GameMap_f (void)
 	}
 
 	// start up the next map
-	SV_Map (false, Cmd_Argv(1), false );
+	SV_MapCommand (false, Cmd_Argv(1));
 
 	// archive server state
 	strncpy (svs.mapcmd, Cmd_Argv(1), sizeof(svs.mapcmd)-1);
 
 	// copy off the level to the autosave slot
-	if (!dedicated->value)
+	if (!dedicated->value && sv.state == ss_game)
 	{
 		SV_WriteServerFile (true);
 		SV_CopySaveGame ("current", "save0");

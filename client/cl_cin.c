@@ -630,7 +630,7 @@ void SCR_PlayCinematic (char *arg)
 
 	cl.cinematicframe = 0;
 	dot = strstr (arg, ".");
-	if (dot && !strcmp (dot, ".pcx"))
+	if (dot && !Q_stricmp (dot, ".pcx"))
 	{	// static pcx image
 		Com_sprintf (name, sizeof(name), "pics/%s", arg);
 		SCR_LoadPCX (name, &cin.pic, &palette, &cin.width, &cin.height);
@@ -649,7 +649,7 @@ void SCR_PlayCinematic (char *arg)
 		}
 		return;
 	}
-	if (dot && !strcmp (dot, ".tga"))
+	if (dot && !Q_stricmp (dot, ".tga"))
 	{	// timed still image
 		cl.cinematicframe = -1;
 		cl.cinematictime = cls.realtime + 9000;
