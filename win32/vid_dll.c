@@ -559,7 +559,7 @@ void Sys_SendKeyEvents (void)
 	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
 	{
 		if (!GetMessage (&msg, NULL, 0, 0))
-			Sys_Quit ();
+			Com_Quit ();
 		sys_msg_time = msg.time;
 		VID_TranslateMessage (&msg);
 		DispatchMessage (&msg);
