@@ -123,31 +123,15 @@ const entity_t	*r_dlight_ent;
 =============
 R_DlightOrigin
 
-The light's origin in the space of the surfaces being lit: unchanged for the world, else relative to the brush
-entity's origin and turned back by its angles (the way the view origin is brought into the model's space)
+The light's origin in the space of the surfaces being lit: unchanged for the world, else in the brush entity's own space
 =============
 */
 void R_DlightOrigin (const dlight_t *dlight, vec3_t origin)
 {
-	vec3_t	offset, angles, forward, right, up;
-
-	if (!r_dlight_ent)
-	{
-		VectorCopy (dlight->origin, origin);
-		return;
-	}
-
-	VectorSubtract (dlight->origin, r_dlight_ent->origin, offset);
-	VectorCopy (r_dlight_ent->angles, angles);
-	if (angles[0] || angles[1] || angles[2])
-	{
-		AngleVectors (angles, forward, right, up);
-		origin[0] = DotProduct (offset, forward);
-		origin[1] = -DotProduct (offset, right);
-		origin[2] = DotProduct (offset, up);
-	}
+	if (r_dlight_ent)
+		R_BrushEntitySpace (r_dlight_ent, dlight->origin, origin);
 	else
-		VectorCopy (offset, origin);
+		VectorCopy (dlight->origin, origin);
 }
 
 /*

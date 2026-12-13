@@ -33,6 +33,24 @@ const float *R_ModelOrg (void)
 	return modelorg;
 }
 
+// a world point in the space of brush entity ent: relative to its origin and turned back by its angles
+void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out)
+{
+	vec3_t	offset, angles, fwd, right, up;
+
+	VectorSubtract (point, ent->origin, offset);
+	VectorCopy (ent->angles, angles);
+	if (angles[0] || angles[1] || angles[2])
+	{
+		AngleVectors (angles, fwd, right, up);
+		out[0] = DotProduct (offset, fwd);
+		out[1] = -DotProduct (offset, right);
+		out[2] = DotProduct (offset, up);
+	}
+	else
+		VectorCopy (offset, out);
+}
+
 vec3_t		forward;		// the view direction, set by R_DrawWorld and R_BlendLightmaps
 
 msurface_t	*r_alpha_surfaces;
@@ -1376,18 +1394,7 @@ static void R_DrawBrushModel_ (entity_t *ent)
 	qglColor3f (1, 1, 1);
 	memset (gl_lms.lightmap_surfaces, 0, sizeof (gl_lms.lightmap_surfaces));
 
-	// the view origin in the model's own space
-	VectorSubtract (r_newrefdef.vieworg, ent->origin, modelorg);
-	if (rotated)
-	{
-		vec3_t	world_org, fwd, right, up;
-
-		VectorCopy (modelorg, world_org);
-		AngleVectors (ent->angles, fwd, right, up);
-		modelorg[0] = DotProduct (world_org, fwd);
-		modelorg[1] = -DotProduct (world_org, right);
-		modelorg[2] = DotProduct (world_org, up);
-	}
+	R_BrushEntitySpace (ent, r_newrefdef.vieworg, modelorg);
 
 	qglPushMatrix ();
 	R_RotateForBrushEntity (ent);
