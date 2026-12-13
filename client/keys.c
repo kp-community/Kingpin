@@ -215,6 +215,19 @@ static void Key_InsertChar (char *line, int *pos, int limit, int key)
 
 /*
 ====================
+Key_CtrlDown
+
+True when Ctrl is held for a shortcut.  Ctrl with Alt is how Windows reports AltGr (and how a layout types its AltGr
+characters), so it is left to the layout.
+====================
+*/
+qboolean Key_CtrlDown (void)
+{
+	return keydown[K_CTRL] && !keydown[K_ALT];
+}
+
+/*
+====================
 Key_PasteText
 
 Inserts the printable characters of the first line of the clipboard at the cursor
@@ -279,12 +292,12 @@ through here: Key_Char inserts them.
 */
 static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 {
-	if ((toupper (key) == 'V' && keydown[K_CTRL]) ||
+	if ((toupper (key) == 'V' && Key_CtrlDown ()) ||
 		(key == K_INS && keydown[K_SHIFT]))
 		Key_PasteText (line, pos, limit);
 	else if (key == K_LEFTARROW)
 	{
-		if (keydown[K_CTRL])
+		if (Key_CtrlDown ())
 		{	// to the start of the word before the cursor
 			while (*pos > minpos && line[*pos - 1] == ' ')
 				(*pos)--;
@@ -296,7 +309,7 @@ static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 	}
 	else if (key == K_RIGHTARROW)
 	{
-		if (keydown[K_CTRL])
+		if (Key_CtrlDown ())
 		{	// to the start of the next word
 			while (line[*pos] && line[*pos] != ' ')
 				(*pos)++;
@@ -306,7 +319,7 @@ static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
 		else if (line[*pos])
 			(*pos)++;
 	}
-	else if (key == K_BACKSPACE || (key == 'h' && keydown[K_CTRL]))
+	else if (key == K_BACKSPACE || (key == 'h' && Key_CtrlDown ()))
 	{
 		if (*pos > minpos)
 		{
@@ -363,7 +376,7 @@ void Key_Console (int key)
 
 	if ( key == 'l' ) 
 	{
-		if ( keydown[K_CTRL] )
+		if ( Key_CtrlDown () )
 		{
 			Cbuf_AddText ("clear\n");
 			return;
@@ -398,7 +411,7 @@ void Key_Console (int key)
 	}
 	
 	if ( ( key == K_UPARROW ) ||
-		 ( ( key == 'p' ) && keydown[K_CTRL] ) )
+		 ( ( key == 'p' ) && Key_CtrlDown () ) )
 	{
 		do
 		{
@@ -413,7 +426,7 @@ void Key_Console (int key)
 	}
 
 	if ( ( key == K_DOWNARROW ) ||
-		 ( ( key == 'n' ) && keydown[K_CTRL] ) )
+		 ( ( key == 'n' ) && Key_CtrlDown () ) )
 	{
 		if (history_line == edit_line) return;
 		do
@@ -451,7 +464,7 @@ void Key_Console (int key)
 	}
 
 	// Home and End scroll the console when Ctrl is held or the line is empty, else they move the cursor
-	if ((key == K_HOME || key == K_END) && (keydown[K_CTRL] || !key_lines[edit_line][1]))
+	if ((key == K_HOME || key == K_END) && (Key_CtrlDown () || !key_lines[edit_line][1]))
 	{
 		if (key == K_HOME)
 			Con_ScrollToTop ();

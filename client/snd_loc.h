@@ -142,13 +142,22 @@ extern	vec3_t	listener_up;
 extern	dma_t	dma;
 extern	playsound_t	s_pendingplays;
 
+// snd_dma.c: the mixer's state that the other sound files read
+extern	int		sound_started;
+extern	int		soundtime;				// sample PAIRS
+extern	int		s_beginofs;
+extern	qboolean	s_capturing;		// the mixer is being captured to a file
+// snd_mix.c
+extern	portable_samplepair_t	paintbuffer[];
+extern	int		snd_scaletable[32][256];
+extern	int		snd_vol;
+
 #define	MAX_RAW_SAMPLES	32768		// was 8192 (0.19 s at 44.1 kHz, less than s_mixahead); the music stream needs the mix-ahead
 extern	portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];
 
 extern cvar_t	*s_volume;
 extern cvar_t	*s_nosound;
 extern cvar_t	*s_loadas8bit;
-extern cvar_t	*s_khz;
 extern cvar_t	*s_show;
 extern cvar_t	*s_mixahead;
 extern cvar_t	*s_testsound;
@@ -203,6 +212,8 @@ void S_MusicFill (int endtime);
 
 // snd_setplay.c: layered sound sets. MAX_SFX was 2 x MAX_SOUNDS (a set registers its layer files too)
 #define		MAX_SFX		(MAX_SOUNDS*4)
+extern sfx_t	known_sfx[MAX_SFX];		// snd_dma.c
+extern int		num_sfx;
 extern int	s_registration_sequence;
 extern cvar_t	*s_sets;
 void	S_SetInit (void);

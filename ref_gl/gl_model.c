@@ -2125,11 +2125,11 @@ Specifies the model that will be used as the world
 void R_BeginRegistration (char *mapName)
 {
 	char	bspPath[MAX_QPATH];
-	cvar_t	*flushmapVar;
 
+	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
 
-	// "pawn" maps keep the models of the previous sequence
+	// "pawn" maps keep the images of the previous sequence
 	if (!strstr (mapName, "pawn"))
 		registration_sequence++;
 
@@ -2140,10 +2140,8 @@ void R_BeginRegistration (char *mapName)
 
 	Com_sprintf (bspPath, sizeof(bspPath), "maps/%s.bsp", mapName);
 
-	// a different map (or flushmap) frees the old one, so the world is always the first slot
-	flushmapVar = ri.Cvar_Get ("flushmap", "0", 0);
-	if (mod_numknown && (strcmp(Mod_Slot (0)->name, bspPath) || flushmapVar->value))
-		Mod_Free (Mod_Slot (0));
+	// flushmap is read by the engine's collision map loader; make the cvar exist
+	ri.Cvar_Get ("flushmap", "0", 0);
 	r_worldmodel = Mod_ForName(bspPath, true);
 
 	r_viewcluster = -1;

@@ -121,8 +121,14 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 
 A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
 `ref_gl.pdb` built from `ref_gl/` at the same commit, `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the
-renderer's credits and `SOURCE.txt`, which names the place of the complete corresponding source. Both programs are built
-from a clean working tree at the release's commit.
+renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names the place of the
+complete corresponding source. Both programs are built from a clean working tree at the release's commit.
+
+The Linux package has the same layout: `kingpin` and `ref_gl.so`, each with its symbols (`.debug`), `libSDL3.so.0` with
+`SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's release and loads the window and sound systems
+only when they are used, so a dedicated server needs no X11 or sound libraries. `tools/linux/package.sh` builds it from
+the last commit into `dist/`, in a container (it needs Docker), and the same commit gives the same file. It runs on
+distributions with glibc 2.31 or later, which is most of them since 2020.
 
 ## Layout
 

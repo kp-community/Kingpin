@@ -67,8 +67,6 @@ static char			sa_fatalmsg[256];
 static void			*sa_thread;
 static _Thread_local int	sa_isloader;
 
-extern qboolean	s_capturing;		// snd_dma.c: the mixer is being captured to a file
-
 // loads the queued slots, in order, until there are none left
 static void SA_Work (void)
 {

@@ -34,7 +34,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "unix_local.h"
 #include "../client/cl_sys.h"
 #include "../client/vid.h"
-#include <SDL3/SDL.h>
 
 #if defined __x86_64__
 #define GAME_LIBRARY	"gamex86_64.so"		// as kp-mod names its 64-bit Linux library
@@ -340,12 +339,6 @@ void Sys_Setenv (const char *name, const char *value)
 int Sys_ParentalLock (char *password, int size)
 {
 	return 0;
-}
-
-void Sys_OpenURL (const char *url)
-{
-	if (!SDL_OpenURL (url))
-		Com_Printf ("%s\n", SDL_GetError ());
 }
 
 /*

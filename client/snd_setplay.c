@@ -175,12 +175,6 @@ static setplay_t	s_setfree, s_setpending;
 static unsigned		s_setserial, s_settrigger;
 static int			s_setdropped;
 
-extern qboolean		s_capturing;
-extern cvar_t		*s_reverb_test;		// the 1999 echo switch: in the capture log beside the environment
-extern int			s_beginofs;
-extern int			snd_vol;
-extern int			snd_scaletable[32][256];
-extern portable_samplepair_t	paintbuffer[];
 void	S_CaptureLogLine (const char *line);
 playsound_t	*S_AllocPlaysound (void);
 sfx_t	*S_FindNameTry (char *name);
@@ -363,8 +357,6 @@ void S_SetAttach (sfx_t *s)
 void S_SetRegistration (void)
 {
 	int		i;
-	extern sfx_t	known_sfx[];
-	extern int		num_sfx;
 
 	S_SetStopAll ();
 	for (i = 0; i < num_sfx; i++)
@@ -718,7 +710,6 @@ qboolean		CL_AnimEventsActive (void);
 
 void S_EventClockSample (void)
 {
-	extern int	sound_started, soundtime;
 	double		off;
 
 	if (!sound_started || !dma.speed)
@@ -772,8 +763,6 @@ int S_EventPainted (void)
 
 void S_EventDrift (void)
 {
-	extern int	sound_started;
-
 	if (sound_started)
 		S_SetDrift ();
 }
@@ -781,7 +770,6 @@ void S_EventDrift (void)
 // starts an event's sound on `begin`; returns its tag (0: not started)
 int S_StartEventAt (sfx_t *sfx, float fvol, int begin, double T, int obs, const char *kind, int shift)
 {
-	extern int	sound_started, soundtime;
 	sfxcache_t	*sc;
 	playsound_t	*ps, *sort;
 	int			tag;
@@ -876,7 +864,6 @@ impact has no offset and leaves the clock alone, so every other sound of the gam
 */
 void S_StartWorldSound (vec3_t origin, sfx_t *sfx, float fvol)
 {
-	extern int	sound_started;
 	sfxcache_t	*sc;
 	playsound_t	*ps, *sort;
 
@@ -1305,8 +1292,6 @@ void S_SetRegisterClientSounds (void)
 // s_setlist: the loaded sets, their layers and the memory of their files
 static void S_SetList_f (void)
 {
-	extern sfx_t	known_sfx[];
-	extern int		num_sfx;
 	int				i, l, f, n = 0, total = 0;
 
 	for (i = 0; i < num_sfx; i++)

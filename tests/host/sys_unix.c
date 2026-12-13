@@ -128,10 +128,6 @@ void Sys_LaunchHeat (void)
 {
 }
 
-void Sys_OpenURL (const char *url)
-{
-}
-
 // the master server query and the sound loader: no thread starts (the sound loader loads in the frame) and no connection
 // is made
 void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)

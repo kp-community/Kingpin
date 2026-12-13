@@ -25,8 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "snd_loc.h"
 
-extern cvar_t	*s_reverb;
-
 #define RV_COMBS		4			// feedback delay lines per ear
 #define RV_ALLPASSES	2			// all-pass delay lines per ear, after the combs
 #define RV_MAXLEN		4096		// samples of the longest delay line (enough up to 90 kHz)
