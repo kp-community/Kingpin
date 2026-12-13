@@ -1553,7 +1553,7 @@ static float RM_ShadowAlpha (const entity_t *ent)
 static void RM_ShadowDirection (const entity_t *ent, float *dir)
 {
 	const model_lighting_t	*lighting = &ent->model_lighting;
-	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI;
+	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI, c, s;
 	int						i, count = lighting->num_dir_lights < MAX_MODEL_DIR_LIGHTS ? lighting->num_dir_lights : MAX_MODEL_DIR_LIGHTS;
 
 	for (i = 0; i < count + r_newrefdef.num_dlights; i++)
@@ -1563,7 +1563,7 @@ static void RM_ShadowDirection (const entity_t *ent, float *dir)
 		const float			*org = is_static ? lighting->light_orgs[i] : dl->origin;
 		const float			*color = is_static ? lighting->light_colors[i] : dl->color;
 		float				radius = is_static ? lighting->light_intensities[i] : dl->intensity;
-		float				to_light[3], dist, peak;
+		float				to_light[3], dist, peak, strength;
 
 		VectorSubtract (org, ent->origin, to_light);
 		if (to_light[2] < 0.1f)
@@ -1578,15 +1578,18 @@ static void RM_ShadowDirection (const entity_t *ent, float *dir)
 		peak = color[0] > color[1] ? color[0] : color[1];
 		if (color[2] > peak)
 			peak = color[2];
-		if (peak * radius / dist > best)
+		strength = peak * radius / dist;
+		if (strength > best)
 		{
-			best = peak * radius / dist;
+			best = strength;
 			x = to_light[0];
 			y = to_light[1];
 		}
 	}
-	dir[0] = x * (float)cos (yaw_rad) + y * (float)sin (yaw_rad);
-	dir[1] = y * (float)cos (yaw_rad) - x * (float)sin (yaw_rad);
+	c = (float)cos (yaw_rad);
+	s = (float)sin (yaw_rad);
+	dir[0] = x * c + y * s;
+	dir[1] = y * c - x * s;
 	dir[2] = 0;
 }
 
