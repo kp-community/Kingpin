@@ -11,7 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""play.py: plays demos in the headless test host (kphost) and checks each one."""
+"""play.py: plays demos and client scenes in the headless test host (kphost) and checks each one."""
 
 import argparse
 import hashlib
@@ -20,10 +20,13 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import cldiff
+import clscenes
 
 ALL_SKIPPED = 77  # CTest's SKIP_RETURN_CODE
 # the server messages a demo holds before its first frame (qcommon/qcommon.h): the ones read here, and the frame
@@ -39,6 +42,10 @@ REPO = Path(__file__).resolve().parents[2]
 CLHASH = "clhash 1"
 MSEC = 10  # the milliseconds of each frame (kphost's default; the engine's fixedtime)
 PLAY_SET = f"msec={MSEC}"  # how the demos are played
+# the client settings of a scene, pinned whatever their defaults: the frame loop, the update rate, prediction and
+# delta compression on, no footsteps
+SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1", "cl_nodelta 0", "cl_footsteps 0")
+SCENE_SET = f"msec={MSEC} profile={hashlib.sha256(chr(10).join(SCENE_PROFILE).encode()).hexdigest()[:16]}"
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
 # evaluates a call's arguments that draw random numbers), the others do not
@@ -63,7 +70,8 @@ def run_host(kphost: str, game: str, args: list[str], out: Path, demo: Path | No
     """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
     (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
     characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
-    out/home after the run."""
+    out/home after the run. The program's own name is "kphost" (the engine refuses longer arguments than 127
+    characters, its first too)."""
     with tempfile.TemporaryDirectory(prefix="kphost-") as home:
         if demo:
             demos = Path(home) / ".kingpin" / "main" / "demos"
@@ -71,7 +79,12 @@ def run_host(kphost: str, game: str, args: list[str], out: Path, demo: Path | No
             shutil.copyfile(demo, demos / demo.name)
         with (out / "console.log").open("w") as f:
             p = subprocess.run(  # noqa: S603
-                [kphost, "--home", home, *args], cwd=game, stdout=f, stderr=subprocess.STDOUT, check=False
+                ["kphost", "--home", home, *args],  # noqa: S607
+                executable=kphost,
+                cwd=game,
+                stdout=f,
+                stderr=subprocess.STDOUT,
+                check=False,
             )
         shutil.rmtree(out / "home", ignore_errors=True)
         shutil.copytree(home, out / "home")
@@ -246,13 +259,13 @@ def environment(host: str) -> str:
     return " ".join(t for t in host.split()[1:] if t.split("=")[0] in ("os", "arch", "cc"))
 
 
-def hash_lines(log: cldiff.Log, digest: Digest, recording: Path, content: str) -> dict[str, str]:
+def hash_lines(log: cldiff.Log, digest: Digest, recording: Path, content: str, play_set: str) -> dict[str, str]:
     """a play's hash file lines by their first word ("raw" is the environment's)"""
     h = cldiff.state_hashes(log)
     return {
         "recording": f"recording sha256={sha256_file(recording)}",
         "content": content,
-        "set": f"set {PLAY_SET}",
+        "set": f"set {play_set}",
         "state": f"state frames={h['frames']} q={h['q']} ev={h['ev']} blocks={h['blocks']}",
         "digest": digest.line(),
         "raw": f"raw {environment(log.host)} ticks={h['ticks']} calls={digest.hashes['calls']}",
@@ -293,10 +306,11 @@ def compare_hashes(held: dict[str, str], new: dict[str, str], *, generated: bool
     return ""
 
 
-def check_hashes(name: str, play: Path, demo: Path, game: str, hashes: Hashes) -> str:
-    """checks (or blesses) a play's log against its hash file; returns "ok", "skip" or a failure"""
+def check_hashes(name: str, play: Path, recording: Path, game: str, hashes: Hashes, *, play_set: str = PLAY_SET) -> str:
+    """checks (or blesses) a play's log against its hash file; returns "ok", "skip" or a failure. The recording is
+    the demo, or the scene file."""
     log = cldiff.read_log(play / "clrec.txt")
-    new = hash_lines(log, read_digest(play / "digest.txt"), demo, content_line(game, hashes.generated))
+    new = hash_lines(log, read_digest(play / "digest.txt"), recording, content_line(game, hashes.generated), play_set)
     path = hashes.folder / f"{name}.clhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != CLHASH:
@@ -437,6 +451,125 @@ def cmd_demos(a: argparse.Namespace) -> int:
     if failed:
         return 1
     return ALL_SKIPPED if len(skipped) == len(demos) else 0
+
+
+# ---- the client scenes ----
+
+
+def write_scene(name: str, folder: Path) -> Path:
+    """the scene's file (clscenes.py), written into folder"""
+    path = folder / f"{name}.txt"
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(clscenes.SCENES[name]().text(), newline="\n")
+    return path
+
+
+def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, float]:
+    """one play of the scene in a new home folder with the scene profile: the digest and the client-state log; the
+    exit code and the seconds it took"""
+    play.mkdir(parents=True, exist_ok=True)
+    args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
+    args += ["+set", "null_digest", "digest.txt"]
+    for setting in SCENE_PROFILE:
+        args += ["+set", *setting.split()]
+    start = time.monotonic()
+    code = run_host(kphost, game, args, play)
+    seconds = time.monotonic() - start
+    written = play / "home" / ".kingpin" / "main" / "digest.txt"
+    if written.is_file():
+        written.replace(play / "digest.txt")
+    errors = [line for line in (play / "console.log").read_text(errors="replace").splitlines() if "Game Error" in line]
+    if errors and not code:
+        print(f"{scene.stem}: {errors[0]}")
+        code = 1
+    return code, seconds
+
+
+def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | None) -> str:
+    """plays the scene twice, each time in a new home folder: both plays must end without an error and give the same
+    digest and client-state log, and the log's hashes must be its hash file's. Returns "ok" or "fail"."""
+    scene = write_scene(name, out)
+    plays, times = [], []
+    for n in (1, 2):
+        play = out / f"play{n}"
+        code, seconds = play_scene(a.kphost, a.game, scene, play)
+        if code:
+            print(f"{name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
+            return "fail"
+        plays.append(play)
+        times.append(seconds)
+    if not same_plays(name, plays):
+        return "fail"
+    result = check_hashes(name, plays[0], scene, a.game, hashes, play_set=SCENE_SET) if hashes else "ok"
+    if not result.startswith("ok"):
+        print(f"{name}: FAIL: {result}")
+        print(f"  play.py explain --kphost KPHOST --game DIR --scene {name} --hashes {a.hashes} --out DIR")
+        return "fail"
+    slow = [t for t in times if a.max_seconds and t > a.max_seconds]
+    took = f"{max(times):.2f} s"
+    if slow:
+        print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
+        return "fail"
+    frames = len((plays[0] / "digest.txt").read_text().splitlines()) - 1
+    blessed = " (blessed)" if hashes and hashes.bless else ""
+    print(f"{name}: {result}{blessed}: played twice, {frames} frames, same digest and log, {took} at most")
+    return "ok"
+
+
+def cmd_scenes(a: argparse.Namespace) -> int:
+    """checks the client scenes (all, or those of --only); with --explain, a failed one is explained at once"""
+    names = a.only.split(",") if a.only else list(clscenes.SCENES)
+    unknown = [n for n in names if n not in clscenes.SCENES]
+    if unknown:
+        print(f"no such scene: {' '.join(unknown)}")
+        return 2
+    a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
+    out = Path(a.out)
+    hashes = Hashes(Path(a.hashes), generated=True, bless=a.bless) if a.hashes else None
+    failed = []
+    for name in names:
+        shutil.rmtree(out / name, ignore_errors=True)
+        if check_scene(a, name, out / name, hashes) == "fail":
+            failed.append(name)
+            if a.explain and hashes and (hashes.folder / f"{name}.clhash").is_file():
+                explain_scene(a, name, out / "explain" / name)
+    print(
+        f"{len(names) - len(failed)} of {len(names)} scenes passed"
+        + (f"; failed: {' '.join(failed)}" if failed else "")
+    )
+    return 1 if failed else 0
+
+
+def explain_scene(a: argparse.Namespace, name: str, out: Path) -> None:
+    """the field diff of a failed scene against kphost at its hash file's commit, printed and written to out.txt"""
+    out.mkdir(parents=True, exist_ok=True)
+    scene = write_scene(name, out)
+    hash_file = Path(a.hashes) / f"{name}.clhash"
+    lines, _ = explain(
+        a.kphost,
+        hash_file,
+        out=out,
+        cache=Path(a.out) / "cache",
+        commit="",
+        rules=[],
+        limit=a.limit,
+        play=lambda exe, play: play_scene(exe, a.game, scene, play)[0],
+    )
+    text = "\n".join([f"scene {name}", *lines]) + "\n"
+    out.with_suffix(".txt").write_text(text)
+    print(text, end="")
+
+
+def cmd_scene(a: argparse.Namespace) -> int:
+    """prints a scene's file, or with --names the scenes' names"""
+    if a.names:
+        print("\n".join(clscenes.SCENES))
+        return 0
+    if a.name not in clscenes.SCENES:
+        print(f"no such scene: {a.name}")
+        return 2
+    print(clscenes.SCENES[a.name]().text(), end="")
+    return 0
 
 
 # ---- the real engine ----
@@ -633,32 +766,63 @@ def reference_host(commit: str, preset: str, cache: Path) -> Path:
     return exe
 
 
-def cmd_explain(a: argparse.Namespace) -> int:
-    """plays a demo in kphost built at the commit its hash file was last changed in (with the hash file's preset) and
-    in the given kphost, and compares the two client-state logs field by field"""
-    demo = Path(a.demo)
-    path = Path(a.hashes) / f"{demo.stem}.clhash"
+def explain(
+    kphost: str,
+    path: Path,
+    *,
+    out: Path,
+    cache: Path,
+    commit: str,
+    rules: list[cldiff.Rule],
+    limit: int,
+    play: Callable[[str, Path], int],
+) -> tuple[list[str], str]:
+    """plays (play (kphost, folder)) in kphost built at the commit the hash file at path was last changed in (with its
+    preset) and in the given kphost, and compares the two client-state logs field by field: the report's lines and the
+    verdict ("" when a play could not be made). The plays go to out, the reference build to cache."""
     reference = next((x for x in path.read_text().splitlines() if x.startswith("reference ")), "reference")
     preset = dict(t.split("=", 1) for t in reference.split()[1:]).get("preset", "linux-gcc")
-    commit = a.commit or git("log", "-1", "--format=%H", "--", str(path.resolve()))
+    commit = commit or git("log", "-1", "--format=%H", "--", str(path.resolve()))
     if not commit:
-        print(f"{path} is in no commit: name the commit its hashes were blessed at with --commit")
-        return 1
+        return [f"{path} is in no commit: name the commit its hashes were blessed at with --commit"], ""
+    lines = [f"A: {commit} ({preset})", f"B: {kphost}"]
     if git("status", "--porcelain", "--", str(path.resolve())):
-        print(f"{path} has changes that are not committed: the reference is {commit}, the last commit of it")
-    out = Path(a.out)
-    plays = {"reference": reference_host(commit, preset, out / "cache"), "new": Path(a.kphost)}
+        lines.insert(0, f"{path} has changes that are not committed: the reference is {commit}, the last commit of it")
+    plays = {"reference": reference_host(commit, preset, cache), "new": Path(kphost)}
     for which, exe in plays.items():
-        code = play_demo(str(exe.resolve()), a.game, demo, out / which)
+        code = play(str(exe.resolve()), out / which)
         if code:
-            print(f"{which}: kphost ended with {code} (see {out / which / 'console.log'})")
-            return 1
-    lines: list[str] = []
-    rules = cldiff.read_rules(Path(a.rules)) if a.rules else []
+            return [*lines, f"{which}: kphost ended with {code} (see {out / which / 'console.log'})"], ""
     logs = [cldiff.read_log(out / which / "clrec.txt") for which in plays]
-    verdict = cldiff.report(logs[0], logs[1], rules, a.limit, lines)
-    print(f"A: {commit} ({preset})")
-    print(f"B: {a.kphost}")
+    verdict = cldiff.report(logs[0], logs[1], rules, limit, lines)
+    return lines, verdict
+
+
+def cmd_explain(a: argparse.Namespace) -> int:
+    """plays a demo or a scene in kphost built at the commit its hash file was last changed in and in the given
+    kphost, and compares the two client-state logs field by field"""
+    out = Path(a.out)
+    rules = cldiff.read_rules(Path(a.rules)) if a.rules else []
+    if a.scene:
+        if a.scene not in clscenes.SCENES:
+            print(f"no such scene: {a.scene}")
+            return 2
+        scene = write_scene(a.scene, out)
+        name = a.scene
+
+        def play(exe: str, folder: Path) -> int:
+            return play_scene(exe, a.game, scene, folder)[0]
+    else:
+        demo = Path(a.demo)
+        name = demo.stem
+
+        def play(exe: str, folder: Path) -> int:
+            return play_demo(exe, a.game, demo, folder)
+
+    hash_file = Path(a.hashes) / f"{name}.clhash"
+    lines, verdict = explain(
+        a.kphost, hash_file, out=out, cache=out / "cache", commit=a.commit, rules=rules, limit=a.limit, play=play
+    )
     print("\n".join(lines))
     return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
 
@@ -667,6 +831,24 @@ def cmd_configstrings(a: argparse.Namespace) -> int:
     for line in configstring_lines(demo_configstrings(Path(a.demo))):
         print(line)
     return 0
+
+
+def add_scene_commands(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    sc = sub.add_parser("scenes", help="check the client scenes")
+    sc.add_argument("--kphost", required=True)
+    sc.add_argument("--game", required=True, help="the generated game folder (with main/)")
+    sc.add_argument("--out", required=True, help="where the plays' files go")
+    sc.add_argument("--hashes", default="", help="the folder of the hash files (none: no hashes are checked)")
+    sc.add_argument("--bless", action="store_true", help="write the hash files")
+    sc.add_argument("--only", default="", help="the scenes to play, separated by commas (default: all)")
+    sc.add_argument("--explain", action="store_true", help="explain a failed scene (play.py explain) at once")
+    sc.add_argument("--max-seconds", type=float, default=0, help="fail a scene a play of which takes longer")
+    sc.add_argument("--limit", type=int, default=20, help="differences shown of each kind when explaining")
+    sc.set_defaults(run=cmd_scenes)
+    so = sub.add_parser("scene", help="print a scene's file")
+    so.add_argument("name", nargs="?", default="")
+    so.add_argument("--names", action="store_true", help="print the scenes' names instead")
+    so.set_defaults(run=cmd_scene)
 
 
 def main() -> int:
@@ -686,13 +868,16 @@ def main() -> int:
     e = sub.add_parser("explain", help="compare a demo's play at its hash file's commit with this kphost")
     e.add_argument("--kphost", required=True)
     e.add_argument("--game", required=True, help="the game folder (with main/)")
-    e.add_argument("--demo", required=True, help="the .dm2 file")
+    w = e.add_mutually_exclusive_group(required=True)
+    w.add_argument("--demo", help="the .dm2 file")
+    w.add_argument("--scene", help="the scene's name (clscenes.py)")
     e.add_argument("--hashes", required=True, help="the folder of its hash file")
     e.add_argument("--out", required=True, help="where the plays and the reference build go")
     e.add_argument("--commit", default="", help="the reference (default: the last commit of the hash file)")
     e.add_argument("--rules", default="", help="the intended differences (cldiff.py)")
     e.add_argument("--limit", type=int, default=20, help="differences shown of each kind")
     e.set_defaults(run=cmd_explain)
+    add_scene_commands(sub)
     n = sub.add_parser("engine", help="check every demo of a folder in the engine (Windows)")
     n.add_argument("--kingpin", required=True, help="the engine (kingpin.exe)")
     n.add_argument("--renderer", required=True, help="the null renderer library (ref_null.dll)")
