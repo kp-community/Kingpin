@@ -1034,8 +1034,7 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	ent.oldorigin[0] = 61;
 	ent.oldorigin[1] = 10;
 	ent.oldorigin[2] = 5;
-	ent.renderfx2 |= 0xa41f;
-	ent.renderfx2 &= ~RF2_DIR_LIGHTS;		// as the community patch draws it
+	ent.renderfx2 |= 0xa41f & ~RF2_DIR_LIGHTS;
 	ent.angles[1] = (cls.realtime*0.001) * 22.5;
 	ent.model_lighting.num_dir_lights = 2;
 	ent.model_lighting.light_colors[0][0] = 1;
@@ -1089,7 +1088,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	memset (&refdef, 0, sizeof(refdef));
 	refdef.x = x;
 	refdef.y = y;
-	refdef.width = (int)(viddef.width * 0.5f + 40 + viddef.height * 0.16f);		// as the community patch sizes it
+	refdef.width = (int)(viddef.width * 0.5f + 40 + viddef.height * 0.16f);
 	refdef.height = viddef.height;
 	refdef.fov_x = 40;
 	refdef.fov_y = 45;
@@ -1537,7 +1536,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		{
 			token = COM_Parse (&s);
 			index = atoi (token);
-			if (index >= 8 && index <= 31)
+			if (index >= 8 && index < MAX_STATS)
 			{
 				index = cl.frame.playerstate.stats[index];
 				if (index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
@@ -1565,7 +1564,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			strcpy (name, "(unknown)");
 			if (index >= 0 && index < MAX_CLIENTS)
 			{
-				p = strchr (cl.configstrings[CS_PLAYERSKINS + index], 92);		// the name ends at the backslash
+				p = strchr (cl.configstrings[CS_PLAYERSKINS + index], '\\');
 				if (p)
 				{
 					n = p - cl.configstrings[CS_PLAYERSKINS + index];
@@ -1682,6 +1681,8 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 
 		if (!strcmp (token, "teams"))
 		{
+			int		score_x = viddef.width - (SCR_HudClassic () ? 0x75 : 0x88);
+
 			fy = (float)HudY(260);
 			fy = fy + (viddef.height - 480) * 0.25;
 			re.DrawPicAlpha (viddef.width - 0x25, (int)fy, "/pics/team1_icon.tga", 0.75f);
@@ -1692,7 +1693,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			else if (cl.frame.playerstate.stats[STAT_TEAM1_FLASH] == 0)
 				n = 1;
 			if (!(cl.frame.playerstate.stats[STAT_TEAM1_FLASH] == 1 && ((cl.time / 0xff) & 1) == 0))
-				SCR_DrawField (viddef.width - 0x88, (int)(fy + 36.0f), cl.frame.playerstate.stats[STAT_TEAM1_FLASH] + n, 5, value, 0);
+				SCR_DrawField (score_x, (int)(fy + 36.0f), cl.frame.playerstate.stats[STAT_TEAM1_FLASH] + n, 5, value, 0);
 			fy = fy + 68.0f;
 			re.DrawPicAlpha (viddef.width - 0x25, (int)fy, "/pics/team2_icon.tga", 0.75f);
 			value = cl.frame.playerstate.stats[STAT_TEAM2_SCORE];
@@ -1702,7 +1703,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			else if (cl.frame.playerstate.stats[STAT_TEAM2_FLASH] == 0)
 				n = 1;
 			if (!(cl.frame.playerstate.stats[STAT_TEAM2_FLASH] == 1 && ((cl.time / 0xff) & 1) == 0))
-				SCR_DrawField (viddef.width - 0x88, (int)(fy + 12.0f), cl.frame.playerstate.stats[STAT_TEAM2_FLASH] + n, 5, value, 0);
+				SCR_DrawField (score_x, (int)(fy + 12.0f), cl.frame.playerstate.stats[STAT_TEAM2_FLASH] + n, 5, value, 0);
 			continue;
 		}
 
@@ -2338,21 +2339,27 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			index = cl.frame.playerstate.stats[atoi (token)];
 			if (index >= MAX_IMAGES)
 				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
-			{	// the icon at its own size, centred (20 pixels to the right when a cash pickup number goes with it)
-				float	icon_alpha = cl.frame.playerstate.stats[0x11] * 0.00392156862745098;
-
-				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
-				value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
-				ix = (viddef.width - w) / 2;
+			re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
+			alpha = cl.frame.playerstate.stats[0x11] * 0.00392156862745098;
+			value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
+			if (SCR_HudClassic ())
+			{
+				re.DrawStretchPicAlpha (HudX(302), HudY(438), (int)(w * 0.8), (int)(h * 0.8), cl.configstrings[CS_IMAGES+index], alpha);
 				if (value)
-					ix += 20;
-				iy = HudY(438);
-				if (iy > viddef.height - h)
-					iy = viddef.height - h;
-				re.DrawPicAlpha (ix, iy, cl.configstrings[CS_IMAGES+index], icon_alpha);
-				if (value)
-					SCR_DrawFieldAlpha (ix - 52, iy + (h - 20) / 2, 1, 3, value, zero_offsets, icon_alpha);
+					SCR_DrawField (HudX(335), HudY(445), 1, 3, value, zero_offsets);
+				continue;
 			}
+
+			// at its own size, centred, 20 pixels to the right when the cash pickup number goes with it
+			ix = (viddef.width - w) / 2;
+			if (value)
+				ix += 20;
+			iy = HudY(438);
+			if (iy > viddef.height - h)
+				iy = viddef.height - h;
+			re.DrawPicAlpha (ix, iy, cl.configstrings[CS_IMAGES+index], alpha);
+			if (value)
+				SCR_DrawFieldAlpha (ix - 52, iy + (h - 20) / 2, 1, 3, value, zero_offsets, alpha);
 			continue;
 		}
 
