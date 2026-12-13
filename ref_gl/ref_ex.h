@@ -35,7 +35,8 @@ See the GNU General Public License for more details.
  * read by the renderer only when the host declares them in refimport_t:
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
- *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there).
+ *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there);
+ *   - entity_t.renderfx2 RF2_TRAIL_BEAM and RF2_TRAIL_FLARE (below): only with REFEX_HOST_TRAIL_FX.
  *
  * The renderer's arithmetic counts on the default masked floating-point exceptions (it tests and clamps infinite and NaN
  * results), so a host calls it with the x87 and SSE exceptions masked, as the engine does. A refdef_t with lightstyles
@@ -53,6 +54,17 @@ See the GNU General Public License for more details.
 
 // refimport_t.caps: what the host promises beyond the retail interface
 #define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
+#define REFEX_HOST_TRAIL_FX		0x00000002	// entity_t.renderfx2 may hold RF2_TRAIL_BEAM or RF2_TRAIL_FLARE (else ignore them)
+
+/* entity_t.renderfx2 values the host makes for the railgun's trail; never in an entity_state_t. Both go with RF_BEAM and
+   RF_TRANSLUCENT, so a renderer that does not know them draws a plain beam, and both are drawn in the additive beam pass.
+   Colour: skinnum as 0x00BBGGRR (not a palette index). Alpha: alpha. scale: in units, half the width of the strip's wide
+   pass (its narrow pass is 1.25 units) / half the size of the flare.
+   RF2_TRAIL_BEAM   a textured strip facing the viewer from origin to oldorigin.
+   RF2_TRAIL_FLARE  a textured square centred on origin, lying in the plane that has the unit vector in oldorigin as its
+                    normal. */
+#define RF2_TRAIL_BEAM			(1<<16)
+#define RF2_TRAIL_FLARE			(1<<17)
 
 // refexport_t.caps: renderer behaviours that are not a slot (none yet)
 
