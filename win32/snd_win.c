@@ -383,6 +383,7 @@ sndinitstat SNDDMA_InitDirect (void)
 		if (!pDirectSoundCreate)
 		{
 			Com_Printf ("*** couldn't get DS proc addr ***\n");
+			FreeSound ();
 			return SIS_FAILURE;
 		}
 	}
@@ -623,10 +624,8 @@ int SNDDMA_Init(void)
 				Com_Printf ("*** dsound init failed ***\n");
 			}
 		}
-		snd_directskipped = false;
 	}
-	else
-		snd_directskipped = true;
+	snd_directskipped = (s_wavonly->value != 0);
 
 // if DirectSound didn't succeed in initializing, try to initialize
 // waveOut sound, unless DirectSound failed because the hardware is
