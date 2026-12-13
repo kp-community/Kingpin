@@ -703,6 +703,8 @@ void V_AddLightStyle (int style, float r, float g, float b);
 void CL_RegisterTEntSounds (void);
 void CL_RegisterTEntModels (void);
 void CL_SmokeAndFlash(vec3_t origin);
+extern int	cl_rail_color;		// the railgun's colour, three decimal digits (red, green, blue) of 0 to 9 each; svc_muzzleflash3 sets it for one frame
+void CL_RailColor (vec3_t color);	// cl_rail_color as 0 to 1 components
 
 
 //
@@ -766,4 +768,4 @@ void CL_DrawInventory (void);
 //
 void CL_PredictMovement (void);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
-trace_t CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int ignore);	// (cl_pred.c)
+trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);	// (cl_pred.c)

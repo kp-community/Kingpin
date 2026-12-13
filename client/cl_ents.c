@@ -1102,11 +1102,13 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 	return mdl;
 }
 
+#define FLAME_TRACE_MASK	(MASK_SOLID | MASK_WATER)	// the flame stops at solid, window and liquid; player clip and monsters do not stop it
+
 /* The second flamethrower (flame_juncs2 table): the same chain of flame junctions as CL_FlameThrowerEffects below, but for the
    weapon itself: viewmodel == 0 is the third person model (muzzle from ent->origin, ent->angles), viewmodel != 0 the
    first person gun (muzzle from the refdef, local flame state in view_flame_last_time / view_flame_prev_last_time /
    view_flame_was_broken_flag, burn marks on the wall, a ring of fire sprites at the muzzle). Its traces leave the
-   player out and stop at solid and liquid only (CL_FlameTrace). */
+   player out and stop at solid and liquid only (CL_TraceThroughAlpha). */
 
 /* How far above its origin the third person flame's gun is: 15 units for a player who ducks, 25 otherwise. A ducked player's
    box is 24 units above its origin, which entity_state_t.solid holds as (24 + 32) / 8 from bit 10 up. */
@@ -1242,7 +1244,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 		start[1] = ent->origin[1];
 	}
 	VectorMA (start, 7, right, start);
-	tr = CL_FlameTrace (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, s1->number);
+	tr = CL_TraceThroughAlpha (start, flame2_muzzle_mins, flame2_muzzle_maxs, end, FLAME_TRACE_MASK, s1->number);
 
 	// the reach (range below: the ring of fire, and a muzzle at a liquid's surface) is full in the player's own view, a
 	// little shorter in the other views
@@ -1395,7 +1397,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 					junc->org[2] += 2;
 					VectorCopy (junc->org, tmp);
 				}
-				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, tmp, s1->number);
+				trace = CL_TraceThroughAlpha (oldorg, flame2_junc_mins, flame2_junc_maxs, tmp, FLAME_TRACE_MASK, s1->number);
 				VectorCopy (trace.endpos, junc->org);
 				junc->alpha = 0;
 			}
@@ -1403,7 +1405,7 @@ void CL_FlameThrowerEffects2 (entity_t *ent, entity_state_t *s1, int viewmodel)
 			{
 				VectorMA (junc->org, dt, junc->vel, junc->org);
 				junc->aged += dt;
-				trace = CL_FlameTrace (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, s1->number);
+				trace = CL_TraceThroughAlpha (oldorg, flame2_junc_mins, flame2_junc_maxs, junc->org, FLAME_TRACE_MASK, s1->number);
 
 				if (trace.fraction < 1)
 					CL_FlameJuncHitWall (junc, &trace, 1.2f);

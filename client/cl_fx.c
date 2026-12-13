@@ -402,7 +402,7 @@ void CL_ParseMuzzleFlash (void)
 			S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/hmg/hmg.wav"), volume, ATTN_NORM, 0);
 		break;
 	case MZ_RAILGUN:
-		dl->color[0] = 0.5;dl->color[1] = 0.5;dl->color[2] = 1.0;
+		CL_RailColor (dl->color);
 		S_StartSound (NULL, i, CHAN_WEAPON, S_RegisterSound("weapons/railgf1a.wav"), volume, ATTN_NORM, 0);
 		break;
 	case MZ_ROCKET:
@@ -478,6 +478,9 @@ void CL_ParseMuzzleFlash3 (void)
 
 	switch (MSG_ReadByte (&net_message))
 	{
+	case 2:		// the railgun's colour for this frame: the entity number is the colour plus 1
+		cl_rail_color = i - 1;
+		break;
 	case 1:
 		switch (Q_rand() % 4)
 		{
@@ -945,57 +948,6 @@ void CL_MetalSparks (vec3_t org, vec3_t dir, int count)
 			CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
 			CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
 		}
-	}
-}
-
-void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2)
-{
-	vec3_t	vel, dir, pos, v16, v32;
-	int		i, j, n;
-	cspark_t	*p;
-
-	VectorSubtract (end, start, dir);
-	VectorNormalize (dir);
-	VectorScale (dir, 16, v16);
-	VectorScale (dir, 32, v32);
-	VectorCopy (start, pos);
-
-	n = Q_rand()%3 + 2;
-	for (i=0 ; i<n ; i++)
-	{
-		VectorCopy (dir, vel);
-		for (j=0 ; j<2 ; j++)
-			vel[j] += ((Q_rand()%20) - 10) * 0.03;
-		VectorScale (vel, 200, vel);
-		p = CL_SpawnSpark (pos, vel, frand() + 0.5, 0.5f);
-		if (!p)
-			return;
-		p->spin[0] = 0.4f;
-		p->gravity = 200;
-		p->size = 1;
-		p->ptype = 0x33;
-		p->spinspeed = 0.5f;
-		p->spinflags = 3;
-		p->spin[1] = (1.0 / p->life) * -0.4;
-	}
-
-	n = Q_rand()%4 + 3;
-	for (i=0 ; i<n ; i++)
-	{
-		VectorCopy (dir2, vel);
-		for (j=0 ; j<2 ; j++)
-			vel[j] += ((Q_rand()%20) - 10) * 0.03;
-		VectorScale (vel, 300, vel);
-		p = CL_SpawnSpark (end, vel, frand() + 0.5, 0.1f);
-		if (!p)
-			return;
-		p->spin[0] = 0.4f;
-		p->gravity = 200;
-		p->size = 1;
-		p->ptype = 0x33;
-		p->spinspeed = 0.5f;
-		p->spinflags = 3;
-		p->spin[1] = (1.0 / p->life) * -0.4;
 	}
 }
 
