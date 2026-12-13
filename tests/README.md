@@ -396,8 +396,8 @@ as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.e
   config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
 - with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
   frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
-  off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), and
-  `null_digest digest.txt`; `play.cfg` runs `demomap`, then sets `nextserver quit`, so the engine quits at the demo's
+  off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), the demo
+  ending at its end as in the host (`cl_demowait 0`), and `null_digest digest.txt`; `play.cfg` runs `demomap`, then sets `nextserver quit`, so the engine quits at the demo's
   end as the host does. The null renderer opens no window.
 
 A demo passes when two plays reach its end (the engine's exit code is 0) with the same digest from the first frame that

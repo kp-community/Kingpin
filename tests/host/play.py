@@ -55,6 +55,7 @@ ENGINE_SET = (
     "noudp 1",
     "con_loglevel warn",
     "logfile 2",
+    "cl_demowait 0",
 )
 
 
