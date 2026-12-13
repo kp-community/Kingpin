@@ -78,20 +78,17 @@ static cvar_t *FindCvar (const char *name)
 	return NULL;
 }
 
-static void StoreCvar (cvar_t *c, const char *s, qboolean modified)
+static void SetCvar (cvar_t *c, const char *s, qboolean modified)
 {
+	const char	*o = Imp_Override (c->name);
+
+	if (o)
+		s = o;
 	if (c->string && !strcmp (c->string, s) && !modified)
 		return;
 	c->string = strdup (s);		// old strings are kept: the renderer may hold one
 	c->value = (float)atof (s);
 	c->modified = modified;
-}
-
-static void SetCvar (cvar_t *c, const char *s, qboolean modified)
-{
-	const char	*o = Imp_Override (c->name);
-
-	StoreCvar (c, o ? o : s, modified);
 }
 
 static cvar_t *NewCvar (const char *name, int flags)
@@ -182,11 +179,7 @@ void Imp_CvarEvent (const char *line)
 	if (!RR_Arg (&t, 1) || !RR_Arg (&t, 2))
 		return;
 	c = FindCvar (t.tok[1]);
-	if (!c)
-		return;
-	if (opt.gl_driver && !_stricmp (c->name, "gl_driver"))
-		StoreCvar (c, t.tok[2], Rec_Modified (line));		// as recorded: --gl-driver names only the library loaded
-	else
+	if (c)
 		SetCvar (c, t.tok[2], Rec_Modified (line));
 }
 
