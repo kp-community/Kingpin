@@ -222,7 +222,6 @@ void SCR_CenterPrint (char *str)
 		s++;
 	}
 
-	// the text is not echoed to the console; the notify area is cleared as before
 	Con_ClearNotify ();
 }
 

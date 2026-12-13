@@ -1169,7 +1169,7 @@ static void ConsoleFunc( void *unused )
 	}
 
 	Key_ClearTyping ();
-	Con_ClearNotifyKeepChat ();
+	Con_ClearNotify ();
 
 	M_ForceMenuOff ();
 	cls.key_dest = key_console;

@@ -114,7 +114,6 @@ void Con_ToggleConsole_f (void)
 	}
 
 	Key_ClearTyping ();
-	Con_ClearNotifyKeepChat ();
 
 	if (cls.key_dest == key_console)
 	{
@@ -152,7 +151,7 @@ void Con_ToggleChat_f (void)
 	else
 		cls.key_dest = key_console;
 	
-	Con_ClearNotifyKeepChat ();
+	Con_ClearNotify ();
 }
 
 /*
@@ -216,8 +215,6 @@ void Con_Dump_f (void)
 	{
 		line = con.text + (l%con.totallines)*con.linewidth;
 		strncpy (buffer, line, con.linewidth);
-		for (x=0 ; x<con.linewidth ; x++)
-			buffer[x] &= 0x7f;		// chat and coloured text are saved as plain ASCII
 		for (x=con.linewidth-1 ; x>=0 ; x--)
 		{
 			if (buffer[x] == ' ')
@@ -225,6 +222,8 @@ void Con_Dump_f (void)
 			else
 				break;
 		}
+		for (x=0 ; buffer[x] ; x++)
+			buffer[x] &= 0x7f;		// chat and coloured text are saved as plain ASCII
 
 		fprintf (f, "%s\n", buffer);
 	}
@@ -237,7 +236,8 @@ void Con_Dump_f (void)
 ================
 Con_HistoryPath
 
-The history is kept next to the executable (in the base directory), not in a game directory, so mods share it.
+The history is kept in the base directory (the folder the game is started from, unless basedir is set), not in a game
+directory, so mods share it.
 ================
 */
 static void Con_HistoryPath (char *path, int size)
@@ -257,7 +257,7 @@ static void Con_LoadHistory (void)
 	char	path[MAX_OSPATH];
 	char	*line;
 	FILE	*f;
-	int		i;
+	int		i, c;
 
 	Con_HistoryPath (path, sizeof(path));
 	f = FS_fopen (path, "r");
@@ -269,6 +269,9 @@ static void Con_LoadHistory (void)
 		line = key_lines[(edit_line - i) & 31] + 1;		// after the ] prompt
 		if (!fgets (line, MAXCMDLINE-1, f))
 			break;
+		if (!strchr (line, '\n'))		// longer than a typed line: the rest is dropped
+			while ((c = fgetc (f)) != EOF && c != '\n')
+				;
 		line[strcspn (line, "\r\n")] = 0;
 	}
 	fclose (f);
