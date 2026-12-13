@@ -458,6 +458,11 @@ LONG WINAPI MainWndProc (
 		CL_Quit_f ();
 		return 0;
 
+	case WM_ENDSESSION:		// logoff or shutdown: Windows ends the process once this returns, so quit now
+		if (wParam)
+			CL_Quit_f ();
+		return 0;
+
 	case WM_SYSCOMMAND:
 		if ( wParam == SC_SCREENSAVE )
 			return 0;

@@ -29,6 +29,7 @@ extern const char	host_os[];		// the system's name, in the client-state log
 extern int			host_time;		// the virtual clock (Sys_Milliseconds), in milliseconds
 extern jmp_buf		host_quit;		// Sys_Quit returns here
 void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
+int		Host_CasePathThreads (const char *dir);	// threads look up names in a folder at once; 0: all answers right
 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each

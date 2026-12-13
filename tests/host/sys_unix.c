@@ -14,6 +14,8 @@ See the GNU General Public License for more details.
 */
 // the headless test host's system layer on Unix: the engine's unix/q_shunix.c with the virtual clock in place of its
 // own
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <setjmp.h>
 
@@ -42,11 +44,6 @@ void Host_SetHome (const char *dir)
 double Sys_MicroSeconds (void)
 {
 	return host_time * 1000.0;
-}
-
-unsigned Sys_TickMs (void)
-{
-	return (unsigned)host_time;
 }
 
 void Sys_Error (char *error, ...)
@@ -128,46 +125,60 @@ void Sys_LaunchHeat (void)
 {
 }
 
-// the master server query and the sound loader: no thread starts (the sound loader loads in the frame) and no connection
-// is made
-void *Sys_ThreadStart (sys_threadfunc_t func, void *arg)
+/*
+The lookups of the sound loader thread and the main thread share Sys_CasePath's folder cache (unix/q_shunix.c): threads
+look up names in a folder that was created a moment ago, which is read again on every lookup, so any unlocked use of the
+cache shows up as a wrong answer or under a sanitizer (tests/README.md, "The headless test host").
+*/
+#define CASE_THREADS	4
+#define CASE_NAMES		16
+#define CASE_ROUNDS		3000
+
+static char	case_dir[MAX_OSPATH];
+static atomic_int	case_failed;
+
+static void *CaseThread (void *arg)
 {
+	int		i, k, n = (int)(intptr_t)arg;
+	char	path[MAX_OSPATH + 64], want[MAX_OSPATH + 64];
+
+	for (i = 0; i < CASE_ROUNDS; i++)
+	{
+		k = (i + n) % CASE_NAMES;
+		snprintf (path, sizeof(path), "%s/sound/s%d.WAV", case_dir, k);
+		snprintf (want, sizeof(want), "%s/Sound/S%d.wav", case_dir, k);
+		if (!Sys_CasePath (path, (int)strlen (case_dir)) || strcmp (path, want))
+			atomic_store (&case_failed, 1);
+	}
 	return NULL;
 }
 
-void Sys_ThreadRelease (void *thread)
+// threads look up names in a new folder at once (see above), a new folder under dir; 0 when every answer was right
+int Host_CasePathThreads (const char *dir)
 {
-}
+	pthread_t	threads[CASE_THREADS];
+	char		path[MAX_OSPATH + 64];
+	FILE		*f;
+	int			i;
 
-void Sys_SleepMs (int ms)
-{
-	struct timespec	ts;
-
-	ts.tv_sec = ms / 1000;
-	ts.tv_nsec = (long)(ms % 1000) * 1000000;
-	nanosleep (&ts, NULL);
-}
-
-int Sys_TcpConnect (const char *host, int port, int timeout_ms, sys_socket_t *s)
-{
-	return SYS_TCP_NOSOCKET;
-}
-
-int Sys_TcpWaitRead (sys_socket_t s, int ms)
-{
-	return -1;
-}
-
-int Sys_TcpSend (sys_socket_t s, const char *data, int len)
-{
-	return -1;
-}
-
-int Sys_TcpRecv (sys_socket_t s, char *buf, int len)
-{
-	return -1;
-}
-
-void Sys_TcpClose (sys_socket_t s)
-{
+	Com_sprintf (case_dir, sizeof(case_dir), "%s", dir);
+	Sys_Mkdir (case_dir);
+	Com_sprintf (case_dir, sizeof(case_dir), "%s/case%d", dir, (int)getpid ());
+	Sys_Mkdir (case_dir);
+	Com_sprintf (path, sizeof(path), "%s/Sound", case_dir);
+	Sys_Mkdir (path);
+	for (i = 0; i < CASE_NAMES; i++)
+	{
+		Com_sprintf (path, sizeof(path), "%s/Sound/S%d.wav", case_dir, i);
+		f = fopen (path, "wb");
+		if (!f)
+			return 1;
+		fclose (f);
+	}
+	for (i = 0; i < CASE_THREADS; i++)
+		if (pthread_create (&threads[i], NULL, CaseThread, (void *)(intptr_t)i))
+			return 1;
+	for (i = 0; i < CASE_THREADS; i++)
+		pthread_join (threads[i], NULL);
+	return atomic_load (&case_failed);
 }

@@ -186,6 +186,7 @@ sfxcache_t *S_LoadSound (sfx_t *s);
 qboolean	S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs);
 void		S_AsyncUpdate (void);			// S_Update: starts the queued sounds the thread has loaded
 void		S_AsyncFlush (void);			// drops the queue and waits for the thread (stopsound, registration, shut-down)
+void		S_AsyncShutdown (void);			// lets go of the thread (shut-down)
 qboolean	S_AsyncIsLoader (void);			// the calling thread is the loader thread
 void		S_AsyncFatal (const char *msg);	// the loader thread's codec cannot go on: the main thread stops the game
 // snd_mem.c: the thread's load of a sound by name (the cache is malloc'ed, ld->cachesize long), and the main thread's end of it

@@ -398,6 +398,7 @@ void S_Shutdown(void)
 		return;
 
 	S_AsyncFlush ();			// the loader thread uses no sound after this
+	S_AsyncShutdown ();
 	S_CaptureClose ();
 	SNDDMA_Shutdown();
 
