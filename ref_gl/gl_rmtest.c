@@ -361,14 +361,14 @@ static const tcfg_t cfgs[] =
 {
 	{ "plain",			0,								0,				0, 0, 0, 0, 0, 0,    0, 0, 1, 0, 0 },
 	{ "lerp",			0,								0,				0, 0, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
-	{ "refl",			0x2000,							0,				1, 0, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
-	{ "refl_same",		0x2000,							0,				1, 0, 0, 0, 0, 0,    0, 0, 1, 0, 0 },
+	{ "refl",			RF_REFL_MAP,					0,				1, 0, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
+	{ "refl_same",		RF_REFL_MAP,					0,				1, 0, 0, 0, 0, 0,    0, 0, 1, 0, 0 },
 	{ "shell",			RF_SHELL_RED|RF_SHELL_GREEN,	0,				0, 0, 0, 0, 0, 0,    1, 0, 0.5f, 0, 0 },
 	{ "shell_same",		RF_SHELL_BLUE|RF_TRANSLUCENT,	0,				0, 0, 0, 0, 0, 0,    0, 0, 0.5f, 0, 0 },
 	{ "trans",			RF_TRANSLUCENT,					0,				0, 0, 0, 0, 0, 0,    1, 0, 0.5f, 0, 0 },
 	{ "dir",			0,								RF2_DIRL,		0, 1, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
 	{ "dir_same",		0,								RF2_DIRL,		0, 1, 0, 0, 0, 0,    0, 0, 1, 0, 0 },
-	{ "dir_refl",		0x2000,							RF2_DIRL,		1, 1, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
+	{ "dir_refl",		RF_REFL_MAP,					RF2_DIRL,		1, 1, 0, 0, 0, 0,    1, 0, 1, 0, 0 },
 	{ "parts",			0,								0,				0, 0, 1, 0, 0, 0x2a, 1, 0, 1, 0, 0 },
 	{ "parts_dir_tr",	RF_TRANSLUCENT,					RF2_DIRL,		0, 1, 1, 0, 0, 0x01, 0, 0, 0.6f, 0, 0 },
 	{ "parts_shell",	RF_SHELL_GREEN,					0,				0, 0, 1, 0, 0, 0x04, 0, 0, 1, 0, 0 },
@@ -573,7 +573,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	for (k = 0; k < 1; k++)
 	{
 		em_pass++;
-		if (te.flags & 0x2000)
+		if (te.flags & RF_REFL_MAP)
 			R_DrawMeshModel (&te, 1);
 		R_DrawMeshModel (&te, 0);
 	}
@@ -838,7 +838,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	for (k = 0; k < 1; k++)
 	{
 		em_pass++;
-		if (te.flags & 0x2000)
+		if (te.flags & RF_REFL_MAP)
 			R_DrawMeshModel (&te, 1);
 		R_DrawMeshModel (&te, 0);
 	}

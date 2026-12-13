@@ -5813,7 +5813,7 @@ void OVL_LightPaint (lightpaint_t *lp, msurface_t *f)
 			continue;
 		if (LP_PaintSurface (lp, s, DotProduct (lp->origin, s->plane->normal) - s->plane->dist, ovl.samplesize))
 		{
-			s->flags |= 0x100;
+			s->flags |= SURF_RECACHE;
 			WL_SurfaceChanged (s);
 		}
 		ovl.npaints++;

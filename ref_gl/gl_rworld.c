@@ -110,7 +110,7 @@ qboolean RW_NoDlights (const mtexinfo_t *ti)
 	const rm_wmat_t	*w = ti->wmat;
 
 	if (w->dlight == RMW_DLIGHT_AUTO)
-		return gl_specular->value && w->spec && (ti->flags & 0x400);
+		return gl_specular->value && w->spec && (ti->flags & SURF_SPECULAR);
 	return w->dlight == RMW_DLIGHT_OFF;
 }
 
@@ -710,7 +710,7 @@ qboolean WL_Queue (msurface_t *surf, image_t *image)
 	int			bucket, vertnum;
 	int			lm_page = surf->lightmaptexturenum;
 
-	if (!wl_on || surf->vbo_n <= 0 || lm_page <= 0 || lm_page >= wl_npages || (surf->flags & 0x100))
+	if (!wl_on || surf->vbo_n <= 0 || lm_page <= 0 || lm_page >= wl_npages || (surf->flags & SURF_RECACHE))
 		return false;
 
 	if (WL_PropsSurface (surf->texinfo->wmat) && WL_PropsReady ())
@@ -812,7 +812,7 @@ void RW_Begin (void)
 void RW_BeginEntity (void)
 {
 	if (rw_vbo.id && qglMTexCoord2fSGIS && qglClientActiveTextureARB && rw_surfaces == r_worldmodel->surfaces && !rw_active
-		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & 0x200) && WL_Mode ())
+		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA) && WL_Mode ())
 	{
 		rw_active = 2;
 		wl_on = 1;

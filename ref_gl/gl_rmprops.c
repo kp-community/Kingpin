@@ -1564,7 +1564,7 @@ int RM_PropsApplyTexture (rmodel_t *rm, int mat, const rm_propset_t *set)
 void RM_WorldMatDerive (rm_wmat_t *w, int flags)
 {
 	memset (w, 0, sizeof(*w));
-	w->spec = (flags & 0x400) != 0;
+	w->spec = (flags & SURF_SPECULAR) != 0;
 	w->roughness = 1.0f;
 	w->env = 1;
 	w->env_strength = 0.4f;

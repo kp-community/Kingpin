@@ -108,7 +108,7 @@ void Prof_ModelDraw (entity_t *e, int pass, const struct rmodel_s *rm, int direc
 		Prof_Feature (PROFF_SCALE);
 	if (e->flags & RF_WEAPONMODEL)
 		Prof_Feature (PROFF_WEAPON);
-	same = (e->frame == e->oldframe) || (e->renderfx2 & 8);
+	same = (e->frame == e->oldframe) || (e->renderfx2 & RF2_8);
 	if (same)
 		Prof_Feature (PROFF_SAMEFRAME);
 	if (e->frame > 511 || e->oldframe > 511)

@@ -431,9 +431,6 @@ void R_BlendLightmaps (void)
 R_RenderBrushPoly
 ================
 */
-// surface flag: rebuild the lightmap once on the next draw (cleared when used)
-#define SURF_RECACHE	0x100
-
 // the first style slot whose value changed since the lightmap was built, or the end of the styles
 static int R_ChangedStyleSlot (const msurface_t *surf)
 {
@@ -1086,7 +1083,7 @@ void R_DrawInlineBModel (void)
 	float		dist;
 	msurface_t	*surf;
 	dlight_t	*light;
-	qboolean	unlit = (currententity->renderfx2 & 0x200) != 0;
+	qboolean	unlit = (currententity->renderfx2 & RF2_SURF_ALPHA) != 0;
 
 	// dynamic lights on the model, in the model's own space
 	r_dlight_ent = currententity;

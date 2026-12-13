@@ -594,21 +594,21 @@ static int Mod_TestSpecular (int surfFlags, const char *textureName)
 	notChosen = 0;
 	if (surfFlags & SURF_METAL)
 	{
-		if (surfFlags & 0x103c)
+		if (surfFlags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP))
 			notChosen = 1;
 		else
 			surfFlags |= SURF_SPECULAR;
 	}
 	else
 	{
-		if ((surfFlags & 0x103c) || (gl_test_specular->value != 3.0f && !strstr (textureName, "metals/")))
+		if ((surfFlags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP)) || (gl_test_specular->value != 3.0f && !strstr (textureName, "metals/")))
 			notChosen = 1;
 		else
 			surfFlags |= SURF_SPECULAR;
 	}
 
 	// level 4 and up also takes most of the rest
-	if (notChosen && testLevel >= 4 && !(surfFlags & 0x100c))
+	if (notChosen && testLevel >= 4 && !(surfFlags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
 		surfFlags |= SURF_SPECULAR;
 
 	return surfFlags;
@@ -647,7 +647,7 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		dst->flags = Mod_TestSpecular (dst->flags, src->texture);
 
-		if (!(dst->flags & 0x100c))
+		if (!(dst->flags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
 			tex_spec_alpha = 1;
 		if (dst->flags & SURF_ALPHA)
 			dst->image = GL_FindImage (imageName, IT_ALPHA_WALL);

@@ -265,7 +265,7 @@ float *RM_PoseVert (int pv)
 	float				t3[3] = {0, 0, 0};
 	const float			*nm = zero_normal;
 	float				c[3], o[3], *dst = s_lerped[pv];
-	int					shell = (e->flags & 0x1c00) != 0, k;
+	int					shell = (e->flags & (RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)) != 0, k;
 	const float			so = rm->props.shell_offset;		// shell offset: 4.0f by default, the value the literal 4 had
 
 	if (rm->skel)
@@ -1136,7 +1136,7 @@ static void RM_FrameVert (const rmodel_t *rm, int frame, int pose_vert, float *o
 static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *frames, const float *weights, float ent_backlerp, const float *move_delta)
 {
 	const rmg_draw_t	*draw = &rm_gd;
-	int					count = rm->num_poseverts < 16 ? rm->num_poseverts : 16, cpu_posed = !(ent->flags & 0x1c00), pose_vert, axis, f;
+	int					count = rm->num_poseverts < 16 ? rm->num_poseverts : 16, cpu_posed = !(ent->flags & (RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)), pose_vert, axis, f;
 	double				max_diff = 0;
 
 	for (pose_vert = 0; pose_vert < count; pose_vert++)
@@ -1667,7 +1667,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 =================
 RM_ModelReflects
 
-The two-pass reflection (R_DrawEntitiesOnList sets 0x2000: the reflection map first, then the skin blended over it by its alpha).
+The two-pass reflection (R_DrawEntitiesOnList sets RF_REFL_MAP: the reflection map first, then the skin blended over it by its alpha).
 Decided per model by its first material (the material of the first triangles):
   reflection = none: never; a map (PATH): always;
   auto (the default): the skin has an alpha channel. The skin is the model's own image when the material has one (skin = embedded /

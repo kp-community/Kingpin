@@ -164,7 +164,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 
 		if (LP_PaintSurface (paint, surf, planeDist, model->lightsize))
 		{
-			surf->flags |= 0x100;		// lightmap changed: rebuilt before the surface is next drawn
+			surf->flags |= SURF_RECACHE;		// lightmap changed: rebuilt before the surface is next drawn
 			WL_SurfaceChanged (surf);
 		}
 		OVL_LightPaint (paint, surf);

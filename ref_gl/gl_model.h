@@ -65,6 +65,7 @@ typedef struct
 #define SURF_DRAWTURB		0x10
 #define SURF_DRAWBACKGROUND	0x40
 #define SURF_UNDERWATER		0x80
+#define SURF_RECACHE		0x100		// rebuild the lightmap once on the next draw (cleared when used)
 // faces a map overlay draws instead. Hidden faces are skipped by the world, inline-model and
 // reflection loops only; R_LightPoint, dynamic-light marking, lightpaint, the world vertex buffer and the lightmap pages keep them.
 #define SURF_HIDDEN_OVL		0x200		// hidden by the map's overlay (set at load)
