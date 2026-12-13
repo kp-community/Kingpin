@@ -231,7 +231,7 @@ static const char rmg_vs_body[] =
 "	outpos.xy -= u_shadevec.xy * (pos.z + u_lheight);\n"
 "	outpos.z = u_height;\n"
 "#elif defined(SHADOW_MDX)\n"
-"	outpos.xy += (pos.z + u_lheight) * u_shadevec.xy;\n"
+"	outpos.xy -= u_shadevec.xy * (pos.z + u_lheight);\n"
 "	outpos.z = a_misc * 0.01 + u_height;\n"
 "#elif defined(SHADOW_MDX_DIR)\n"
 "	outpos = rotate (pos);\n"

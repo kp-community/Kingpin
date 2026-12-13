@@ -1545,51 +1545,107 @@ static float RM_ShadowAlpha (const entity_t *ent)
 	return alpha;
 }
 
-static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha)
+// The strongest light for the shadow of the model: of its static lights and the dynamic lights, the one with the largest brightest colour
+// component times its radius, over its distance (more than 2 for any to count). A light more than 24 units below the model does not count,
+// nor, when the model has several static lights, one more than 150 above it. dir is the horizontal part of the unit vector from the model to
+// that light (the vertical part of a light below the model is 0.1), turned by the model's yaw into the frame of the shadow's transform;
+// zero without a light. The shadow is cast away from it.
+static void RM_ShadowDirection (const entity_t *ent, float *dir)
+{
+	const model_lighting_t	*lighting = &ent->model_lighting;
+	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI;
+	int						i, count = lighting->num_dir_lights < MAX_MODEL_DIR_LIGHTS ? lighting->num_dir_lights : MAX_MODEL_DIR_LIGHTS;
+
+	for (i = 0; i < count + r_newrefdef.num_dlights; i++)
+	{
+		const int			is_static = i < count;
+		const dlight_t		*dl = is_static ? NULL : &r_newrefdef.dlights[i - count];
+		const float			*org = is_static ? lighting->light_orgs[i] : dl->origin;
+		const float			*color = is_static ? lighting->light_colors[i] : dl->color;
+		float				radius = is_static ? lighting->light_intensities[i] : dl->intensity;
+		float				to_light[3], dist, peak;
+
+		VectorSubtract (org, ent->origin, to_light);
+		if (to_light[2] < 0.1f)
+		{
+			if (to_light[2] < -24)
+				continue;
+			to_light[2] = 0.1f;
+		}
+		else if (is_static && to_light[2] > 150 && count > 1)
+			continue;
+		dist = VectorNormalize (to_light);
+		peak = color[0] > color[1] ? color[0] : color[1];
+		if (color[2] > peak)
+			peak = color[2];
+		if (peak * radius / dist > best)
+		{
+			best = peak * radius / dist;
+			x = to_light[0];
+			y = to_light[1];
+		}
+	}
+	dir[0] = x * (float)cos (yaw_rad) + y * (float)sin (yaw_rad);
+	dir[1] = y * (float)cos (yaw_rad) - x * (float)sin (yaw_rad);
+	dir[2] = 0;
+}
+
+// blend: the community patch's shadow, else the one of Kingpin 1.21
+static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_alpha, int blend)
 {
 	entity_t	*ent = currententity;
 	rmg_draw_t	shadow;
 	const int	mdx_style = rm->props.shadow == RMP_SHADOW_MDX;
 	float		height_above = ent->origin[2] - lightspot[2];
 
-	if (mdx_style)
-	{
-		memset (ml_shadowed, 0, sizeof(ml_shadowed));
-		if (ml_directional)
-		{
-			// cast away from the nearest light
-			float	nearest_dist = 9999;
-			int		light, nearest = -1;
-
-			for (light = 0; light < ml_count && light < 12; light++)
-			{
-				float	to_light[3], dist;
-
-				if (ml_shadowed[light])
-					continue;
-				VectorSubtract (ml_origins[light], ent->origin, to_light);
-				dist = VectorLength (to_light);
-				if (dist < nearest_dist)
-				{
-					nearest_dist = dist;
-					nearest = light;
-				}
-			}
-			if (nearest < 0)
-				return;
-			VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
-			VectorNormalize (shadevector);
-			if (shadevector[2] > -0.5f)
-			{
-				shadevector[2] = -0.5f;
-				VectorNormalize (shadevector);
-			}
-			ml_shadowed[nearest] = 1;
-		}
-	}
-
 	shadow = rm_gd;
-	shadow.shadow = mdx_style ? (ml_directional ? 3 : 2) : 1;
+	if (blend)
+	{
+		shadow.shadow = mdx_style ? 2 : 1;
+		RM_ShadowDirection (ent, shadow.shadevec);
+	}
+	else
+	{
+		if (mdx_style)
+		{
+			memset (ml_shadowed, 0, sizeof(ml_shadowed));
+			if (ml_directional)
+			{
+				// cast away from the nearest light
+				float	nearest_dist = 9999;
+				int		light, nearest = -1;
+
+				for (light = 0; light < ml_count && light < 12; light++)
+				{
+					float	to_light[3], dist;
+
+					if (ml_shadowed[light])
+						continue;
+					VectorSubtract (ml_origins[light], ent->origin, to_light);
+					dist = VectorLength (to_light);
+					if (dist < nearest_dist)
+					{
+						nearest_dist = dist;
+						nearest = light;
+					}
+				}
+				if (nearest < 0)
+					return;
+				VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
+				VectorNormalize (shadevector);
+				if (shadevector[2] > -0.5f)
+				{
+					shadevector[2] = -0.5f;
+					VectorNormalize (shadevector);
+				}
+				ml_shadowed[nearest] = 1;
+			}
+		}
+		shadow.shadow = mdx_style ? (ml_directional ? 3 : 2) : 1;
+		VectorCopy (shadevector, shadow.shadevec);
+		if (shadow.shadow == 2)
+			VectorNegate (shadow.shadevec, shadow.shadevec);		// the MDX shadow is projected along -shadevec, as the MD2 one
+	}
 	shadow.light = RMG_LIGHT_BASE;
 	shadow.refl = 0;
 	shadow.refl_vlos = 0;
@@ -1597,7 +1653,6 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 	shadow.alpha = shadow_alpha;
 	shadow.lheight = height_above;
 	shadow.height = 1 - height_above;
-	VectorCopy (shadevector, shadow.shadevec);
 	memcpy (shadow.rot, em_rot, sizeof(shadow.rot));
 	VectorCopy (em_trans, shadow.trans);
 	RM_SubmitRuns (rm, ent, &shadow, 0, rm->has_objects, hidden_mask, 0, 0);
@@ -2065,7 +2120,14 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		{
 			GLboolean	depth_write = GL_TRUE;
 
-			if (!ml_directional)
+			if (shadow_blend)
+			{
+				// the shadow is projected in the frame of the model's position and yaw alone
+				qglPushMatrix ();
+				qglTranslatef (ent->origin[0], ent->origin[1], ent->origin[2]);
+				qglRotatef (ent->angles[1], 0, 0, 1);
+			}
+			else if (!ml_directional)
 			{
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
@@ -2089,7 +2151,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglDisable (GL_BLEND);
 			if (!rm_warm)
 				PROF_FEATURE (PROFF_SHADOW);
-			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha);
+			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend);
 			if (shadow_blend)
 			{
 				qglDisable (GL_STENCIL_TEST);
@@ -2097,7 +2159,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			}
 			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
-			if (!ml_directional)
+			if (shadow_blend || !ml_directional)
 				qglPopMatrix ();
 		}
 	}
