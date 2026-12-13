@@ -2674,6 +2674,50 @@ static float CL_ViewEase (view_ease_t *e, float value, qboolean snap, float reta
 
 /*
 ===============
+CL_ViewDrag
+
+As the community patch, while a demo plays the view can be turned by hand: pressing the left mouse button starts
+it from the view that is on screen, and until the button is let go the view shows the angles the mouse turns
+(cl.viewangles, pitch held to +-89) instead of the recorded ones, and the view weapon and the view's flame are not
+drawn. Demos only: the platform code tells of the left button (IN_MouseEvent), and the state ends with the demo
+===============
+*/
+static qboolean	view_drag;
+
+void CL_ViewDrag (qboolean down)
+{
+	if (!down)
+	{
+		view_drag = false;
+		return;
+	}
+	if (!cl.attractloop || cls.state != ca_active)
+		return;
+	view_drag = true;
+	cl.viewangles[PITCH] = cl.refdef.viewangles[PITCH];
+	cl.viewangles[YAW] = cl.refdef.viewangles[YAW];
+	cl.viewangles[ROLL] = 0;
+}
+
+qboolean CL_ViewDragging (void)
+{
+	if (!cl.attractloop)
+		view_drag = false;
+	return view_drag;
+}
+
+// the view looks where the hand-turned angles say
+static void CL_ViewDragAngles (void)
+{
+	if (cl.viewangles[PITCH] > 89)
+		cl.viewangles[PITCH] = 89;
+	if (cl.viewangles[PITCH] < -89)
+		cl.viewangles[PITCH] = -89;
+	VectorCopy (cl.viewangles, cl.refdef.viewangles);
+}
+
+/*
+===============
 CL_CalcViewValues
 
 Sets cl.refdef view values
@@ -2749,11 +2793,25 @@ void CL_CalcViewValues (void)
 			cl.refdef.viewangles[i] += LerpAngle (ops->kick_angles[i], ps->kick_angles[i], lerp);
 	}
 
+	if (CL_ViewDragging ())
+		CL_ViewDragAngles ();
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 	// Kingpin: first person flamethrower effects for the local player (a dying player's flame goes on)
 	if (view_flame_active && cl_player_entity_ptr)
-		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+	{
+		if (CL_ViewDragging ())
+		{	// the view is turned by hand: the effect runs without the flamethrower bit and is not drawn with the gun
+			int		renderfx2 = view_flame_ent->renderfx2;
+
+			view_flame_ent->renderfx2 &= ~RF2_FLAMETHROWER;
+			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+			view_flame_ent->renderfx2 = renderfx2;
+			view_flame_active = 0;
+		}
+		else
+			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+	}
 
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
 	{	// Kingpin: third person chase camera
@@ -2819,6 +2877,8 @@ void CL_CalcViewValues (void)
 		vectoangles (diff, cl.refdef.viewangles);
 		if (cl.refdef.viewangles[PITCH] < -180)
 			cl.refdef.viewangles[PITCH] += 360;
+		if (CL_ViewDragging ())
+			CL_ViewDragAngles ();
 		AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 		cam_last_dist = trace.fraction * dist;
@@ -2851,7 +2911,7 @@ void CL_CalcViewValues (void)
 		cl.refdef.blend[i] = ps->blend[i];
 
 	// add the weapon
-	if (!(ps->pmove.pm_flags & PMF_CHASECAM))
+	if (!(ps->pmove.pm_flags & PMF_CHASECAM) && !CL_ViewDragging ())
 		CL_AddViewWeapon (ps, ops);
 }
 

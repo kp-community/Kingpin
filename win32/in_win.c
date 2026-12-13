@@ -338,13 +338,17 @@ void IN_MouseEvent (int mstate)
 		if ( (mstate & (1<<i)) &&
 			!(mouse_oldbuttonstate & (1<<i)) )
 		{
+			if (i == 0)
+				CL_ViewDrag (true);
 			Key_Event (key, true, sys_msg_time);
 		}
 
 		if ( !(mstate & (1<<i)) &&
 			(mouse_oldbuttonstate & (1<<i)) )
 		{
-				Key_Event (key, false, sys_msg_time);
+			if (i == 0)
+				CL_ViewDrag (false);
+			Key_Event (key, false, sys_msg_time);
 		}
 	}	
 		
