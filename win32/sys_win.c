@@ -47,6 +47,8 @@ qboolean	ActiveApp;
 qboolean	Minimized;
 
 static HANDLE		hinput, houtput;
+static volatile LONG	console_quit;		// the console control handler's thread asks the main thread to quit (Sys_ConsoleInput)
+static volatile LONG	console_closing;	// that thread is waiting for the process to exit
 
 unsigned	sys_msg_time;
 unsigned	sys_frame_time;
@@ -100,8 +102,8 @@ void Sys_Quit (void)
 
 	Qcommon_Shutdown ();
 	CloseHandle (qwclsemaphore);
-	if (dedicated && dedicated->value)
-		FreeConsole ();
+	if (dedicated && dedicated->value && !console_closing)
+		FreeConsole ();		// (not while the system waits in the control handler: it would end the process early)
 
 // shut down QHOST hooks if necessary
 	DeinitConProc ();
@@ -382,6 +384,38 @@ static void Sys_FixRawInput (void)
 
 /*
 ================
+Sys_ConsoleCtrlHandler
+
+Ctrl+C, Ctrl+Break, closing the console window, logging off and system shutdown of a dedicated server run
+on a thread of their own. The handler only asks the main thread to run "quit" (Sys_ConsoleInput turns the
+request into the command), so the server shuts down in the usual order. For the events that end the process
+soon after (close, logoff, shutdown) it then waits: the main thread's exit ends the process, and
+the system ends it anyway after a few seconds.
+================
+*/
+static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
+{
+	switch (ctrl_type)
+	{
+	case CTRL_C_EVENT:
+	case CTRL_BREAK_EVENT:
+		InterlockedExchange (&console_quit, 1);
+		return TRUE;
+
+	case CTRL_CLOSE_EVENT:
+	case CTRL_LOGOFF_EVENT:
+	case CTRL_SHUTDOWN_EVENT:
+		InterlockedExchange (&console_closing, 1);
+		InterlockedExchange (&console_quit, 1);
+		Sleep (INFINITE);
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
+/*
+================
 Sys_Init
 ================
 */
@@ -428,6 +462,7 @@ void Sys_Init (void)
 	{
 		if (!AllocConsole ())
 			Sys_Error ("Couldn't create dedicated server console");
+		SetConsoleCtrlHandler (Sys_ConsoleCtrlHandler, TRUE);
 		hinput = GetStdHandle (STD_INPUT_HANDLE);
 		houtput = GetStdHandle (STD_OUTPUT_HANDLE);
 	
@@ -454,6 +489,8 @@ char *Sys_ConsoleInput (void)
 	if (!dedicated || !dedicated->value)
 		return NULL;
 
+	if (InterlockedExchange (&console_quit, 0))
+		return "quit";
 
 	for ( ;; )
 	{
