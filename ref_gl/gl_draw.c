@@ -110,13 +110,20 @@ static void Draw_SolidQuad (int left, int top, int width, int height)
 	qglEnd ();
 }
 
-// draws a picture without a fade
+// draws a picture without a fade; r_picblend 0 cuts its see-through edges with the alpha test, as the original game did
 static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
 {
 	if (scrap_dirty)
 		Scrap_Upload ();
 
-	Draw_PicQuad (image, left, top, width, height);
+	if (r_picblend->value)
+		Draw_PicQuad (image, left, top, width, height);
+	else
+	{
+		qglEnable (GL_ALPHA_TEST);
+		Draw_PicQuad (image, left, top, width, height);
+		qglDisable (GL_ALPHA_TEST);
+	}
 }
 
 // draws a picture blended at the given opacity
