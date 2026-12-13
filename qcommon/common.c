@@ -630,6 +630,27 @@ int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to)
 
 /*
 ==================
+MSG_ModelLightingBits
+
+What an entity's lighting is on the wire: up to three light indexes (+1) in
+10 bit fields. Only these are sent, so only they count as a change; the other
+fields of a model_lighting_t (the client fills them from its own light table)
+and its padding never reach the wire.
+==================
+*/
+static int MSG_ModelLightingBits (const model_lighting_t *lighting)
+{
+	int		n, bits;
+
+	bits = 0;
+	for (n=0 ; n<lighting->num_dir_lights ; n++)
+		bits += (lighting->light_indexes[n] + 1) << (n*10);
+	return bits;
+}
+
+
+/*
+==================
 MSG_WriteDeltaEntity
 
 Writes part of a packetentities message.
@@ -638,7 +659,7 @@ Can delta from either a baseline or a previous packet_entity
 */
 void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
-	int				partmasko1, im, j, skinmask5o, n, lightbitsj;
+	int				partmasko1, im, j, skinmask5o, lightbitsj;
 	int				b;
 	int	bits1;
 	int				partbits[MAX_MODEL_PARTS];
@@ -766,7 +787,8 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	//
 	// write the message
 	//
-	if (memcmp (&to->model_lighting, &from->model_lighting, sizeof(to->model_lighting)))
+	lightbitsj = MSG_ModelLightingBits (&to->model_lighting);
+	if (lightbitsj != MSG_ModelLightingBits (&from->model_lighting))
 		bits1 |= U_MODELLIGHTING;
 
 	if (to->scale != from->scale)
@@ -931,13 +953,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 		MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
 
 	if (bits1 & U_MODELLIGHTING)
-	{
-		// up to three light indexes (+1) in 10 bit fields
-		lightbitsj = 0;
-		for (n=0 ; n<to->model_lighting.num_dir_lights ; n++)
-			lightbitsj += (to->model_lighting.light_indexes[n] + 1) << (n*10);
 		MSG_WriteLong (msg, lightbitsj);
-	}
 	}
 }
 

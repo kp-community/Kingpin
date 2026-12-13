@@ -17,14 +17,14 @@ from scenes.common import EYE, RF2_DIR_LIGHTS, caption, room, scene
 
 @scene("picture", [1, 2, 3])
 def state_cvars_activate_depth(s: Scene) -> None:
-    """cvar changes between frames (directional lighting 0, 1, 2), the window losing and regaining focus, and a depth
-    clear before a second model; the model has one light from the left, as the game always sends lights with
-    RF2_DIR_LIGHTS"""
+    """cvar changes between frames (r_directional_lighting 0, 1, 2), the window losing and regaining focus, and a
+    depth clear before a second model"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])
     ents: list[Entity] = [
         {
             "model": two,
             "origin": (180, 128, 0),
+            # the game always sends lights with RF2_DIR_LIGHTS
             "renderfx2": RF2_DIR_LIGHTS,
             "num_dir_lights": 1,
             "light_colors": (1, 0.9, 0.8, 0, 0, 0, 0, 0, 0),

@@ -664,7 +664,8 @@ void SV_ReadPackets (void)
 		// check for connectionless packet (0xffffffff) first
 		if (*(int *)net_message.data == -1)
 		{
-			SV_ConnectionlessPacket ();
+			if (!sv.demofile)
+				SV_ConnectionlessPacket ();
 			continue;
 		}
 
@@ -696,6 +697,9 @@ void SV_ReadPackets (void)
 				{
 					cl->lastmessage = svs.realtime;	// don't timeout
 					SV_ExecuteClientMessage (cl);
+
+					if (cl->state == cs_connected && cl->netchan.message.cursize)
+						Netchan_Transmit (&cl->netchan, 0, NULL);
 				}
 			}
 			break;

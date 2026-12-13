@@ -12,14 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * replay.c: the entry point and the loop over the recording. Import lines are queued for the next call; data lines
- * fill the host's own refdef_t, entities, lights, particles and animation requests by field name; each x line makes
- * its call with the recorded arguments, in the floating-point state the engine called with, and compares the return
- * value with the recorded one.
- *
- * Entry point: GetRefAPIEx with the recorded caps (recordings made through GetRefAPIEx, api=ex).
- */
+// the loop over the recording: data lines fill the frame's structures, each x line makes its call and compares
+// the return value with the recorded one
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
@@ -38,6 +32,8 @@ typedef struct
 static refexport_t		re;
 static refimport_t		ri;
 static void				*ref_lib;
+static qboolean			rec_retail;		// the recording was made through GetRefAPI (api=retail)
+static qboolean			by_value;		// connected through GetRefAPI, tables by value
 
 static void				*models[MAX_HANDLES], *images[MAX_HANDLES];
 
@@ -54,6 +50,7 @@ static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
 static ranim_req_t		*anims;
 static int				num_anims;
+static void				*ents_block;	// --guard: the entities' pages
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
 static int				world_frame, end_count, pending;
@@ -157,6 +154,7 @@ static void ReadRefdef (const char *line)
 {
 	static const char	*lists = "areabits lightstyles entities dlights particles weather_particles flare_dlights lightpaints";
 	static char			copy[RR_MAX_LINE];
+	size_t				ent_bytes;
 
 	memset (&rd, 0, sizeof (rd));
 	snprintf (copy, sizeof (copy), "%s", strchr (line, ' '));
@@ -170,7 +168,15 @@ static void ReadRefdef (const char *line)
 	has_fl = Rec_Flag (line, " flare_dlights=");
 	has_lp = Rec_Flag (line, " lightpaints=");
 
-	ents = Alloc (ents, rd.num_entities, sizeof (entity_t));
+	ent_bytes = (size_t)(rd.num_entities > 0 ? rd.num_entities : 1) * sizeof (entity_t);
+	if (opt.guard)
+	{
+		Host_GuardFree (ents_block);
+		ents = Host_GuardAlloc (ent_bytes, &ents_block);
+		memset (ents, 0, ent_bytes);
+	}
+	else
+		ents = Alloc (ents, rd.num_entities, sizeof (entity_t));
 	dls = Alloc (dls, rd.num_dlights, sizeof (dlight_t));
 	ps = Alloc (ps, rd.num_particles, sizeof (particle_t));
 	wps = Alloc (wps, rd.num_weather_particles, sizeof (particle_t));
@@ -323,8 +329,14 @@ static qboolean Wanted (int number)
 	return false;
 }
 
+// --guard: the renderer gets the refdef_size bytes the session declares, ending at a no-access page, and the entities'
+// anim bytes poisoned when the session does not declare them
 static void RenderFrame (void)
 {
+	refdef_t	*fd = &rd;
+	void		*block = NULL;
+	int			i;
+
 	rd.areabits = has_areabits ? areabits : NULL;
 	rd.lightstyles = has_ls ? lightstyles : NULL;
 	rd.entities = has_ents ? ents : NULL;
@@ -333,7 +345,16 @@ static void RenderFrame (void)
 	rd.weather_particles = has_wp ? wps : NULL;
 	rd.flare_dlights = has_fl ? fls : NULL;
 	rd.lightpaints = has_lp ? lps : NULL;
-	re.RenderFrame (&rd);
+	if (opt.guard)
+	{
+		fd = Host_GuardAlloc ((size_t)ri.refdef_size, &block);
+		memcpy (fd, &rd, (size_t)ri.refdef_size);
+		if (!(ri.caps & REFEX_HOST_ENTITY_ANIM))
+			for (i = 0; i < rd.num_entities; i++)
+				ents[i].anim = 0xFFFF;
+	}
+	re.RenderFrame (fd);
+	Host_GuardFree (block);
 
 	if (!(rd.rdflags & RDF_NOWORLDMODEL))
 	{
@@ -598,7 +619,32 @@ static void Play (const char *line)
 
 // ---- the entry point ----
 
-// loads the renderer library and connects through GetRefAPIEx, as the engine does at start and at each load line
+// the retail tables by value, as the original engine passes them: the 17 import slots in, api_version and the 32 export
+// slots out
+static qboolean ConnectByValue (GetRefAPI_t get)
+{
+	refimport_retail_t	rri;
+	refexport_retail_t	rre;
+
+	if (!get)
+	{
+		fprintf (stderr, "kpreplay: %s has no GetRefAPI\n", opt.renderer);
+		return false;
+	}
+	memcpy (&rri, &ri.Sys_Error, sizeof (rri));
+	rre = get (rri);
+	if (rre.api_version != REF_API_VERSION_RETAIL)
+	{
+		fprintf (stderr, "kpreplay: api_version %d (expected %d)\n", rre.api_version, REF_API_VERSION_RETAIL);
+		return false;
+	}
+	memcpy (&re.Init, &rre.Init, sizeof (rre) - offsetof (refexport_retail_t, Init));
+	re.AddFogBrush = NULL;		// slot 32: the original ref_gl leaves it uninitialised
+	re.size = (int)REFEXPORT_SIZE_RETAIL;
+	return true;
+}
+
+// loads the renderer library and connects as the session asks, as the engine does at start and at each load line
 static qboolean Connect (void)
 {
 	GetRefAPIEx_t	get_ex;
@@ -606,14 +652,21 @@ static qboolean Connect (void)
 	ref_lib = Host_LoadLibrary (opt.renderer);
 	if (!ref_lib)
 		return false;
+	memset (&re, 0, sizeof (re));
+	if (by_value)
+	{
+		if (!ConnectByValue ((GetRefAPI_t)Host_GetProcAddress (ref_lib, "GetRefAPI")))
+			return false;
+		Host_HookImports (ref_lib);
+		return true;
+	}
 	get_ex = (GetRefAPIEx_t)Host_GetProcAddress (ref_lib, "GetRefAPIEx");
 	if (!get_ex)
 	{
 		fprintf (stderr, "kpreplay: %s has no GetRefAPIEx\n", opt.renderer);
 		return false;
 	}
-	memset (&re, 0, sizeof (re));
-	re.size = (int)sizeof (re);
+	re.size = rec_retail ? (int)REFEXPORT_SIZE_RETAIL : (int)sizeof (re);
 	if (get_ex (&ri, &re) != REFEX_ABI)
 	{
 		fprintf (stderr, "kpreplay: the renderer declined GetRefAPIEx\n");
@@ -641,18 +694,29 @@ qboolean Play_Connect (const char *scratch)
 {
 	const char	*host = rec_lines[1];
 
-	if (!strstr (host, " api=ex"))
+	rec_retail = strstr (host, " api=retail") != NULL;
+	if (!rec_retail && !strstr (host, " api=ex"))
 	{
-		fprintf (stderr, "kpreplay: %s was not made through GetRefAPIEx (api=ex)\n", opt.recording);
+		fprintf (stderr, "kpreplay: %s names no entry point (api=retail or api=ex)\n", opt.recording);
 		return false;
 	}
 	Imp_Init (&ri, scratch);
-	ri.size = (int)sizeof (ri);
-	ri.caps = (unsigned)Rec_Flag (host, " caps=");
-	ri.refdef_size = (int)sizeof (refdef_t);
+	if (rec_retail)
+	{
+		ri.size = (int)REFIMPORT_SIZE_RETAIL;
+		ri.refdef_size = REFDEF_SIZE_RETAIL;
+	}
+	else
+	{
+		ri.size = (int)sizeof (ri);
+		ri.caps = (unsigned)Rec_Flag (host, " caps=");
+		ri.refdef_size = (int)sizeof (refdef_t);
+	}
+	by_value = rec_retail && sizeof (void *) == 4;
 	if (!Connect ())
 		return false;
-	printf ("session: caps %u, refdef_size %d\n", ri.caps, ri.refdef_size);
+	printf ("session: %s, caps %u, refdef_size %d%s\n", by_value ? "GetRefAPI by value" : rec_retail ?
+		"GetRefAPIEx at retail level" : "GetRefAPIEx", ri.caps, ri.refdef_size, opt.guard ? ", guard pages" : "");
 	return true;
 }
 

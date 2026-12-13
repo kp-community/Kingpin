@@ -36,6 +36,7 @@ static void		Con_Rebuild (void);
 static void		Con_LogSink (int area, int level, int flags, const char *fragment, unsigned seq);
 
 cvar_t		*con_notifytime;
+cvar_t		*con_history;		// keep the typed lines in conhist.txt between sessions (0, the original game: no)
 cvar_t		*con_autosize;
 cvar_t		*con_scale;
 cvar_t		*con_highres;
@@ -51,6 +52,7 @@ cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, k
 extern	char	key_lines[32][MAXCMDLINE];
 extern	int		edit_line;
 extern	int		key_linepos;
+extern	int		key_edittime;
 		
 
 void DrawString (int x, int y, char *s)
@@ -112,7 +114,6 @@ void Con_ToggleConsole_f (void)
 	}
 
 	Key_ClearTyping ();
-	Con_ClearNotify ();
 
 	if (cls.key_dest == key_console)
 	{
@@ -221,6 +222,8 @@ void Con_Dump_f (void)
 			else
 				break;
 		}
+		for (x=0 ; buffer[x] ; x++)
+			buffer[x] &= 0x7f;		// chat and coloured text are saved as plain ASCII
 
 		fprintf (f, "%s\n", buffer);
 	}
@@ -229,6 +232,86 @@ void Con_Dump_f (void)
 }
 
 						
+/*
+================
+Con_HistoryPath
+
+The history is kept in the base directory (the folder the game is started from, unless basedir is set), not in a game
+directory, so mods share it.
+================
+*/
+static void Con_HistoryPath (char *path, int size)
+{
+	Com_sprintf (path, size, "%s/conhist.txt", Cvar_VariableString ("basedir"));
+}
+
+/*
+================
+Con_LoadHistory
+
+Fills the typed-line history from conhist.txt (newest line first), if there is one, and then keeps con_history on
+================
+*/
+static void Con_LoadHistory (void)
+{
+	char	path[MAX_OSPATH];
+	char	*line;
+	FILE	*f;
+	int		i, c;
+
+	Con_HistoryPath (path, sizeof(path));
+	f = FS_fopen (path, "r");
+	if (!f)
+		return;
+
+	for (i=1 ; i<32 ; i++)		// the line being edited stays empty
+	{
+		line = key_lines[(edit_line - i) & 31] + 1;		// after the ] prompt
+		if (!fgets (line, MAXCMDLINE-1, f))
+			break;
+		if (!strchr (line, '\n'))		// longer than a typed line: the rest is dropped
+			while ((c = fgetc (f)) != EOF && c != '\n')
+				;
+		line[strcspn (line, "\r\n")] = 0;
+	}
+	fclose (f);
+
+	Cvar_Set ("con_history", "1");
+}
+
+/*
+================
+Con_SaveHistory
+
+Writes the typed lines to conhist.txt, newest first, when con_history is set; removes the file when it is not
+================
+*/
+void Con_SaveHistory (void)
+{
+	char	path[MAX_OSPATH];
+	char	*line;
+	FILE	*f;
+	int		i;
+
+	Con_HistoryPath (path, sizeof(path));
+	if (!con_history->value)
+	{
+		FS_remove (path);
+		return;
+	}
+
+	f = FS_fopen (path, "w");
+	if (!f)
+		return;
+	for (i=1 ; i<32 ; i++)
+	{
+		line = key_lines[(edit_line - i) & 31] + 1;
+		if (*line)
+			fprintf (f, "%s\n", line);
+	}
+	fclose (f);
+}
+
 /*
 ================
 Con_ClearNotify
@@ -240,6 +323,23 @@ void Con_ClearNotify (void)
 	
 	for (i=0 ; i<NUM_CON_TIMES ; i++)
 		con.times[i] = 0;
+}
+
+/*
+================
+Con_ClearNotifyKeepChat
+
+Clears the notify times of the ordinary lines only.  Chat lines (the high bit of the first character is set) keep theirs and
+fade out as usual, so loading a map or opening the console does not wipe the chat.
+================
+*/
+void Con_ClearNotifyKeepChat (void)
+{
+	int		i;
+
+	for (i=0 ; i<con.totallines ; i++)
+		if ((unsigned char)con.text[i*con.linewidth] < 0x80)
+			con.times[i] = 0;
 }
 
 						
@@ -343,6 +443,7 @@ void Con_Init (void)
 	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
 	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
 	con_autosize = Cvar_Get ("con_autosize", "1", 0);
+	con_history = Cvar_Get ("con_history", "0", 0);
 
 	Cmd_AddCommand ("toggleconsole", Con_ToggleConsole_f);
 	Cmd_AddCommand ("togglechat", Con_ToggleChat_f);
@@ -350,6 +451,7 @@ void Con_Init (void)
 	Cmd_AddCommand ("messagemode2", Con_MessageMode2_f);
 	Cmd_AddCommand ("clear", Con_Clear_f);
 	Cmd_AddCommand ("condump", Con_Dump_f);
+	Con_LoadHistory ();
 	con.initialized = true;
 }
 
@@ -576,15 +678,74 @@ DRAWING
 
 /*
 ================
+Con_CursorShown
+
+The text cursor shows for a moment after an edit, then blinks
+================
+*/
+static qboolean Con_CursorShown (void)
+{
+	return (key_edittime && cls.realtime - key_edittime < 50) || ((cls.realtime>>8)&1);
+}
+
+
+/*
+================
+Con_InputScroll
+
+The first character drawn of an input line that is cols wide: the view moves only as far as the cursor (pos) needs, and
+shows the start of the line again when the cursor goes back to minpos
+================
+*/
+static int Con_InputScroll (int scroll, int pos, int minpos, int len, int cols)
+{
+	if (len < cols)
+		return 0;
+	if (pos - cols >= scroll)
+		return pos - cols + 1;
+	if (scroll > pos)
+		return pos <= minpos ? 0 : pos;
+	return scroll;
+}
+
+
+/*
+================
+Con_ScrollToTop
+
+Scrolls back to the oldest line that has text, drawn 14 rows above the bottom of the console
+================
+*/
+void Con_ScrollToTop (void)
+{
+	int		row;
+
+	row = con.current - con.totallines + 1;
+	if (row < 0)
+		row = 0;
+	while (row < con.current && con.text[(row % con.totallines)*con.linewidth] == ' ')
+		row++;
+
+	con.display = row + 14;
+	if (con.display > con.current)
+		con.display = con.current;
+}
+
+
+/*
+================
 Con_DrawInput
 
-The input line scrolls horizontally if typing goes beyond the right edge
+The input line scrolls horizontally to keep the cursor in view.  The cursor is a block over the character it is on,
+shown for a moment after an edit and then blinking.
 ================
 */
 void Con_DrawInput (void)
 {
-	int		i;
+	static int	scroll;		// the first character of the line that is drawn
+	int		i, c, len;
 	char	*text;
+	qboolean	shown;
 
 	if (cls.key_dest == key_menu)
 		return;
@@ -592,24 +753,17 @@ void Con_DrawInput (void)
 		return;		// don't draw anything (always draw if not active)
 
 	text = key_lines[edit_line];
-	
-// add the cursor frame
-	text[key_linepos] = 10+((int)(cls.realtime>>8)&1);
-	
-// fill out remainder with spaces
-	for (i=key_linepos+1 ; i< con.linewidth ; i++)
-		text[i] = ' ';
-		
-//	prestep if horizontally scrolling
-	if (key_linepos >= con.linewidth)
-		text += 1 + key_linepos - con.linewidth;
-		
-// draw it
-	for (i=0 ; i<con.linewidth ; i++)
-		re.DrawChar ( (i+1)<<3, con.vislines - 22, text[i]);
+	len = strlen (text);
+	scroll = Con_InputScroll (scroll, key_linepos, 1, len, con.linewidth);
+	shown = Con_CursorShown ();
 
-// remove cursor
-	key_lines[edit_line][key_linepos] = 0;
+	for (i=0 ; i<con.linewidth ; i++)
+	{
+		c = (scroll+i < len) ? text[scroll+i] : ' ';
+		if (scroll+i == key_linepos && shown)
+			c = 11;
+		re.DrawChar ( (i+1)<<3, con.vislines - 22, c);
+	}
 }
 
 
@@ -631,12 +785,14 @@ void Con_DrawNotify (void)
 	char	*text;
 	int		i, j;
 	int		time;
-	char	*s;
 	int		skip;
 	float	scale;
 	float	age, alpha1;
 	int		lim1, lim2;
 	int		lines, first, cnt, y;
+	static int	chat_scroll;	// the first character of the chat line that is drawn
+	int		cols, len, c;
+	qboolean	shown;
 
 	{
 		extern qboolean SCR_HudClassic (void);
@@ -798,16 +954,19 @@ void Con_DrawNotify (void)
 			DrawStringScoreboard (8, v, "say:", con_notify_color);
 			skip = 5;
 		}
-		s = chat_buffer;
-		if (chat_bufferlen > (ConVW()/12)-(skip+1))
-			s += chat_bufferlen - ((ConVW()/12)-(skip+1));
-		x = 0;
-		while (s[x])
+		// the line scrolls sideways to keep the cursor in view; the cursor is an underscore over the character it is on
+		len = strlen (chat_buffer);
+		cols = ConVW()/12 - skip;
+		chat_scroll = Con_InputScroll (chat_scroll, chat_bufferpos, 0, len, cols);
+		shown = Con_CursorShown ();
+		for (x=0 ; x<cols && chat_scroll+x <= len ; x++)
 		{
-			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], con_notify_color, 1.0f, 1.0f);
-			x++;
+			c = (unsigned char)chat_buffer[chat_scroll+x];
+			if (chat_scroll+x == chat_bufferpos && shown)
+				c = '_';
+			if (c)
+				re.DrawCharScoreboard ( (x+skip)*12, v, c, con_notify_color, 1.0f, 1.0f);
 		}
-		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));
 		v += 18;
 		if (con_s > 1.0f)
 			re.Set2DScale (1);

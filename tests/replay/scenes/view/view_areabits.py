@@ -17,8 +17,7 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", [1, 2])
 def view_areabits(s: Scene) -> None:
-    """area visibility: only room A's area set (room B is not drawn through the doorway, which shows the full-screen 2D
-    background drawn first), then no areabits (everything)"""
+    """area visibility: only room A's area set (room B not drawn through the doorway), then no areabits (every area)"""
     room(s, pics=["/pics/gen_back.tga"])
     back = ['DrawStretchPic 0 0 640 480 "/pics/gen_back.tga"']
     s.frame(EYE, areabits="02" + "00" * 31, extra_calls=back, twod=caption("room a only: no room b in the doorway"))

@@ -17,8 +17,8 @@ from scenes.common import caption, fov_y, grid, room, scene
 
 @scene("picture", [2])
 def limits_entities_256(s: Scene) -> None:
-    """256 entities (the engine's MAX_ENTITIES) in one frame: every one drawn, the list at its cap; seen from above at
-    a slant, a 16 x 16 grid of small cubes with space between them, so a missing one leaves a gap"""
+    """256 entities (the engine's MAX_ENTITIES) in one frame: a 16 x 16 grid of small cubes seen from above, so a
+    missing one leaves a gap"""
     (cube,), _ = room(s, models=["models/gen/cube.md2"])
     above: View = {"org": (100, 128, 120), "ang": (80, 0, 0), "fov_x": 106.0, "fov_y": fov_y(106.0)}
     for _ in range(2):

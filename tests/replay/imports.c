@@ -12,18 +12,14 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * imports.c: the import table the host gives the renderer. Each import takes its recorded line from the queue of the
- * current call and answers as the engine did: cvars with the value the engine returned (--set overrides), files from
- * the game folder (DIR/main) checked against their recorded size and SHA-256, the
- * recorded video mode, server state and clock. Errors leave the call as the engine does (ERR_DROP) or end the replay.
- */
+// the import table the host gives the renderer: each import answers from its recorded line, as the engine did
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
 
 #define MAX_SETS		256
 #define MAX_CVARS		2048
+#define MAX_PAKS		10		// pak0..pak9, as the engine looks for them
 
 jmp_buf			drop_jump;
 qboolean		in_call;
@@ -59,8 +55,7 @@ void Imp_WriteSets (rr_buf_t *b)
 		RR_Printf (b, "set %s %s\n", sets[i].name, sets[i].value);
 }
 
-// the last --set of a name wins; --gl-driver names the OpenGL library (a property of the machine, so it is not one
-// of the sets a hash file lists)
+// --gl-driver is a property of the machine, so it is not one of the sets a hash file lists
 const char *Imp_Override (const char *name)
 {
 	int	i;
@@ -190,14 +185,159 @@ void Imp_CvarEvent (const char *line)
 
 // ---- files ----
 
-// the length (-1: absent, and *buf NULL as the engine does); with buf, the file's bytes
-static int ReadGameFile (const char *name, void **buf)
+// a pak of DIR/main: its file and its directory
+typedef struct
 {
-	char	path[MAX_PATH_TEXT], *data;
-	int		len;
+	char		name[16];		// pakN.pak
+	FILE		*f;
+	int			num_files;
+	dpackfile_t	*files;
+} pak_t;
+
+static pak_t	paks[MAX_PAKS];
+static int		num_paks;
+
+static void AddPak (int number)
+{
+	char			path[MAX_PATH_TEXT];
+	FILE			*f;
+	dpackheader_t	h;
+	dpackfile_t		*files = NULL;
+	pak_t			*pak = &paks[num_paks];
+	int				i, n = -1;
+
+	snprintf (pak->name, sizeof (pak->name), "pak%d.pak", number);
+	snprintf (path, sizeof (path), "%s/main/%s", opt.game, pak->name);
+	f = fopen (path, "rb");
+	if (!f)
+		return;
+	if (fread (&h, 1, sizeof (h), f) == sizeof (h) && h.ident == IDPAKHEADER && h.dirlen >= 0
+		&& h.dirlen <= MAX_FILES_IN_PACK * (int)sizeof (dpackfile_t))
+	{
+		n = h.dirlen / (int)sizeof (dpackfile_t);
+		files = malloc (MAX_FILES_IN_PACK * sizeof (*files));
+	}
+	if (!files || fseek (f, h.dirofs, SEEK_SET) || fread (files, sizeof (*files), n, f) != (size_t)n)
+	{
+		printf ("%s: not a pak file\n", path);
+		free (files);
+		fclose (f);
+		return;
+	}
+
+	for (i = 0; i < n; i++)
+		files[i].name[sizeof (files[i].name) - 1] = 0;
+	pak->f = f;
+	pak->num_files = n;
+	pak->files = files;
+	num_paks++;
+	Rec_Log ("pak %s: %d files\n", path, n);
+}
+
+// pak9..pak0: the engine adds each pak at the head of its search path, so the last one is searched first
+void Imp_OpenPaks (void)
+{
+	int	i;
+
+	for (i = MAX_PAKS - 1; i >= 0; i--)
+		AddPak (i);
+}
+
+static qboolean HashFile (FILE *f, char *hex)
+{
+	unsigned char	buf[1 << 16];
+	sha256_t		c;
+	size_t			n;
+
+	SHA256_Init (&c);
+	if (fseek (f, 0, SEEK_SET))
+		return false;
+	while ((n = fread (buf, 1, sizeof (buf), f)) > 0)
+		SHA256_Update (&c, buf, n);
+	SHA256_Hex (&c, hex);
+	return !ferror (f);
+}
+
+// a file read from the game folder that is not the recording's data (with a recording that lists its data)
+static void OtherData (const char *name, const char *why)
+{
+	counts.other_data++;
+	printf ("data: %s %s\n", name, why);
+	Rec_Log ("data: %s %s\n", name, why);
+}
+
+static const pak_t *FindPak (const char *name)
+{
+	int	i;
+
+	for (i = 0; i < num_paks; i++)
+		if (!_stricmp (paks[i].name, name))
+			return &paks[i];
+	return NULL;
+}
+
+// the paks against the recording's data lines: each listed pak present with its hash, no other pak
+qboolean Imp_CheckPaks (void)
+{
+	char		hex[SHA256_HEX], name[sizeof (paks[0].name)];
+	const char	*recorded;
+	int			i;
+
+	for (i = 0; i < num_paks; i++)
+	{
+		recorded = Rec_DataHash (paks[i].name);
+		if (!recorded)
+			OtherData (paks[i].name, "is not in the recording's data");
+		else if (!HashFile (paks[i].f, hex) || strncmp (recorded, hex, SHA256_HEX - 1))
+			OtherData (paks[i].name, "differs from the recording's");
+	}
+	for (i = 0; i < MAX_PAKS; i++)
+	{
+		snprintf (name, sizeof (name), "pak%d.pak", i);
+		if (Rec_DataHash (name) && !FindPak (name))
+			OtherData (name, "is missing");
+	}
+	return !counts.other_data;
+}
+
+// len bytes at pos of f in a block of their exact size, with a zero byte after them (NULL when they cannot be read)
+static char *ReadBlock (FILE *f, long pos, int len)
+{
+	char	*buf = len >= 0 ? malloc ((size_t)len + 1) : NULL;
+
+	if (buf && (fseek (f, pos, SEEK_SET) || fread (buf, 1, (size_t)len, f) != (size_t)len))
+	{
+		free (buf);
+		buf = NULL;
+	}
+	if (buf)
+		buf[len] = 0;
+	return buf;
+}
+
+// the length (-1: absent, and *buf NULL as the engine does); with buf, the file's bytes. *packed: it is in a pak
+static int ReadGameFile (const char *name, void **buf, qboolean *packed)
+{
+	char		path[MAX_PATH_TEXT], *data;
+	dpackfile_t	*file;
+	int			i, k, len;
 
 	if (buf)
 		*buf = NULL;
+	*packed = false;
+	for (i = 0; i < num_paks; i++)
+		for (k = 0; k < paks[i].num_files; k++)
+		{
+			file = &paks[i].files[k];
+			if (_stricmp (file->name, name))
+				continue;
+			*packed = true;
+			if (!buf)
+				return file->filelen;
+			*buf = ReadBlock (paks[i].f, file->filepos, file->filelen);
+			return *buf ? file->filelen : -1;
+		}
+
 	snprintf (path, sizeof (path), "%s/main/%s", opt.game, name);
 	data = Rec_ReadFile (path, &len);
 	if (!data)
@@ -209,11 +349,29 @@ static int ReadGameFile (const char *name, void **buf)
 	return len;
 }
 
+// a loose file the renderer read must be one of the recording's data files, with its hash (a file from a pak is
+// covered by the pak's)
+static void CheckData (const char *name, const void *data, int len)
+{
+	char		hex[SHA256_HEX];
+	const char	*recorded = Rec_DataHash (name);
+
+	if (!recorded)
+	{
+		OtherData (name, "is not in the recording's data");
+		return;
+	}
+	SHA256_Of (data, (size_t)len, hex);
+	if (strncmp (recorded, hex, SHA256_HEX - 1))
+		OtherData (name, "differs from the recording's");
+}
+
 static int Imp_FS_LoadFile (char *name, void **buf)
 {
 	static rr_line_t	t;
 	char				hex[SHA256_HEX];
-	int					len = ReadGameFile (name, buf);
+	qboolean			packed;
+	int					len = ReadGameFile (name, buf, &packed);
 	const char			*line = Rec_Expect ("FS_LoadFile", name), *sha;
 
 	if (len < 0)
@@ -221,6 +379,8 @@ static int Imp_FS_LoadFile (char *name, void **buf)
 		counts.missing_files++;
 		Rec_Log ("file not found: %s\n", name);
 	}
+	else if (buf && !packed && Rec_HasData ())
+		CheckData (name, *buf, len);
 	if (!line)
 		return len;
 
@@ -249,10 +409,11 @@ static char *Imp_FS_Gamedir (void)
 static int Imp_FS_FileGamedir (char *name)
 {
 	const char	*r = Rec_After (Rec_Expect ("FS_FileGamedir", name), "-> ");
+	qboolean	packed;
 
 	if (r)
 		return atoi (r);
-	return ReadGameFile (name, NULL) >= 0 ? 1 : -1;
+	return ReadGameFile (name, NULL, &packed) >= 0 ? 1 : -1;
 }
 
 // ---- errors and text ----

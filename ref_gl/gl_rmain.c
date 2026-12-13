@@ -51,6 +51,7 @@ glstate_t  gl_state;
 
 image_t		*r_notexture;		// use for bad textures
 image_t		*r_particletexture;	// little dot for particles
+image_t		*r_lasertexture;	// the rail trail: a 32 x 16 strip (left half) and flare (right half), their shape in the alpha
 
 entity_t	*currententity;
 model_t		*currentmodel;
@@ -457,19 +458,265 @@ static void R_TimingFlag (float *last, float interval, int flag)
 	}
 }
 
+r_transent_t	r_transents[MAX_ENTITIES];
+int				r_num_transents;
+
+// the entities of a player model drawn at the same distance: the body before the legs
+static int R_TransEntCompare (const void *a, const void *b)
+{
+	const r_transent_t	*ta = a, *tb = b;
+	int					a_body, a_legs, b_body, b_legs;
+
+	if (ta->dist != tb->dist)
+		return ta->dist < tb->dist ? 1 : -1;
+
+	a_body = ta->ent->model && strstr (((model_t *)ta->ent->model)->name, "body.mdx");
+	a_legs = ta->ent->model && strstr (((model_t *)ta->ent->model)->name, "legs.mdx");
+	b_body = tb->ent->model && strstr (((model_t *)tb->ent->model)->name, "body.mdx");
+	b_legs = tb->ent->model && strstr (((model_t *)tb->ent->model)->name, "legs.mdx");
+	if (a_legs && b_body)
+		return 1;
+	if (a_body && b_legs)
+		return -1;
+
+	// the same distance: the order of the entity list
+	return ta->ent < tb->ent ? -1 : (ta->ent > tb->ent);
+}
+
+/*
+=============
+R_DrawTranslucentEntity
+
+One entity that waits for the translucent pass (not a beam): a model, a sprite or the null model. Draws without depth writes
+when the caller has turned them off.
+=============
+*/
+void R_DrawTranslucentEntity (entity_t *ent)
+{
+	currententity = ent;
+	em_pass++;
+	ent->drawn = 1;
+
+	currentmodel = ent->model;
+	if (!currentmodel)
+	{
+		R_DrawNullModel ();
+		return;
+	}
+	switch (currentmodel->type)
+	{
+	case mod_alias:
+		R_DrawMeshModel (ent, 0);
+		break;
+	case mod_brush:
+		R_DrawBrushModel (ent);
+		break;
+	case mod_sprite:
+		R_DrawSpriteModel (ent);
+		break;
+	default:
+		ri.Sys_Error (ERR_DROP, "Bad modeltype");
+		break;
+	}
+}
+
+/*
+=============
+R_TrailPassBegin
+
+The state of the rail trail's textured quads: blended, without depth writes, the texture's alpha times the entity's colour
+(skinnum, 0x00BBGGRR) and alpha.
+=============
+*/
+static void R_TrailPassBegin (const entity_t *ent)
+{
+	FX_Begin ("trail");
+	FX_Enable (GL_TEXTURE_2D);
+	FX_Bind (r_lasertexture->texnum);
+	FX_TexEnv (GL_MODULATE);
+	FX_Enable (GL_BLEND);
+	FX_Disable (GL_ALPHA_TEST);
+	FX_Disable (GL_CULL_FACE);
+	FX_DepthMask (GL_FALSE);
+	FX_Color4f ((ent->skinnum & 0xFF) / 255.0F, ((ent->skinnum >> 8) & 0xFF) / 255.0F, ((ent->skinnum >> 16) & 0xFF) / 255.0F, ent->alpha);
+}
+
+static void R_TrailPassEnd (void)
+{
+	FX_Enable (GL_CULL_FACE);
+	FX_TexEnv (GL_REPLACE);
+	FX_Disable (GL_BLEND);
+	FX_DepthMask (GL_TRUE);
+	FX_End ();
+}
+
+/*
+=============
+R_DrawTrailBeam
+
+The rail trail: a strip from origin to oldorigin turned to face the viewer, drawn twice. A narrow pass (1.25 units each side)
+blends normally; a wide pass (scale units each side, starting that much further back) adds. The strip is a 5 unit lead-in
+that rises, then the rest of the way.
+=============
+*/
+static void R_DrawTrailBeam (entity_t *ent)
+{
+	vec3_t	toward_start, toward_end, side, dir, a, b, lead_a, lead_b, end_a, end_b, start;
+	float	halfwidth;
+	int		pass;
+
+	VectorSubtract (ent->origin, r_origin, toward_start);
+	VectorSubtract (ent->oldorigin, r_origin, toward_end);
+	VectorNormalize (toward_start);
+	VectorNormalize (toward_end);
+	CrossProduct (toward_start, toward_end, side);
+	VectorSubtract (ent->oldorigin, ent->origin, dir);
+	if (VectorNormalize (side) == 0 || VectorNormalize (dir) == 0)
+		return;
+
+	PROF_COUNT (PROFC_BEAMS, 1);
+	PROF_COUNT (PROFC_FX_OTHER_DRAWS, 1);
+	R_TrailPassBegin (ent);
+	for (pass = 0; pass < 2; pass++)
+	{
+		halfwidth = pass ? ent->scale : 1.25F;
+		FX_BlendFunc (GL_SRC_ALPHA, pass ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+
+		VectorMA (ent->origin, 1.25F - halfwidth, dir, start);
+		VectorMA (start, halfwidth, side, a);
+		VectorMA (start, -halfwidth, side, b);
+		VectorMA (a, 5, dir, lead_a);
+		VectorMA (b, 5, dir, lead_b);
+		VectorMA (ent->oldorigin, halfwidth, side, end_a);
+		VectorMA (ent->oldorigin, -halfwidth, side, end_b);
+
+		FX_BeginPrim (FXP_QUADIDX, FXV_F);
+		FX_TexCoord2f (0.015625F, 0);
+		FX_Vertex3fv (a);
+		FX_TexCoord2f (0.015625F, 1);
+		FX_Vertex3fv (b);
+		FX_TexCoord2f (0.234375F, 1);
+		FX_Vertex3fv (lead_b);
+		FX_TexCoord2f (0.234375F, 0);
+		FX_Vertex3fv (lead_a);
+
+		FX_TexCoord2f (0.265625F, 0);
+		FX_Vertex3fv (lead_a);
+		FX_TexCoord2f (0.265625F, 1);
+		FX_Vertex3fv (lead_b);
+		FX_TexCoord2f (0.484375F, 1);
+		FX_Vertex3fv (end_b);
+		FX_TexCoord2f (0.484375F, 0);
+		FX_Vertex3fv (end_a);
+		FX_EndPrim ();
+	}
+	R_TrailPassEnd ();
+}
+
+/*
+=============
+R_DrawTrailFlare
+
+The rail trail's flare: a square of scale units each side of origin, in the plane that has the unit vector in oldorigin as
+its normal, added.
+=============
+*/
+static void R_DrawTrailFlare (entity_t *ent)
+{
+	static const float	across[4] = {-1, 1, 1, -1}, along[4] = {-1, -1, 1, 1}, s[4] = {0.515625F, 0.984375F, 0.984375F, 0.515625F};
+	vec3_t	right, up, corner;
+	float	d;
+	int		i;
+
+	// two axes in the plane (the same pair MakeNormalVectors gives)
+	right[0] = ent->oldorigin[2];
+	right[1] = -ent->oldorigin[0];
+	right[2] = ent->oldorigin[1];
+	d = DotProduct (right, ent->oldorigin);
+	VectorMA (right, -d, ent->oldorigin, right);
+	if (VectorNormalize (right) == 0)
+		return;
+	CrossProduct (right, ent->oldorigin, up);
+
+	PROF_COUNT (PROFC_FX_OTHER_DRAWS, 1);
+	R_TrailPassBegin (ent);
+	FX_BlendFunc (GL_SRC_ALPHA, GL_ONE);
+	FX_BeginPrim (FXP_QUADIDX, FXV_F);
+	for (i = 0; i < 4; i++)
+	{
+		VectorMA (ent->origin, across[i] * ent->scale, right, corner);
+		VectorMA (corner, along[i] * ent->scale, up, corner);
+		FX_TexCoord2f (s[i], along[i] > 0);
+		FX_Vertex3fv (corner);
+	}
+	FX_EndPrim ();
+	R_TrailPassEnd ();
+}
+
+// a beam entity: the rail trail's strip or flare when the host asked for them, else the plain beam
+static void R_DrawBeamEntity (entity_t *ent)
+{
+	if (ri.caps & REFEX_HOST_TRAIL_FX)
+	{
+		if (ent->renderfx2 & RF2_TRAIL_BEAM)
+		{
+			R_DrawTrailBeam (ent);
+			return;
+		}
+		if (ent->renderfx2 & RF2_TRAIL_FLARE)
+		{
+			R_DrawTrailFlare (ent);
+			return;
+		}
+	}
+	R_DrawBeam (ent);
+}
+
+/*
+=============
+R_DrawBeams
+
+Every beam that is not drawn yet (all but the ones that are not translucent), after the sprites and before the
+particles, added to what is behind them. Not drawn in a view with RDF_NOWORLDMODELALPHA.
+=============
+*/
+static void R_DrawBeams (void)
+{
+	int			index;
+	entity_t	*ent;
+
+	if (!r_drawentities->value)
+		return;
+
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
+	for (index = 0; index < r_newrefdef.num_entities; index++)
+	{
+		currententity = ent = &r_newrefdef.entities[index];
+		if (!(ent->flags & RF_BEAM) || ent->drawn)
+			continue;
+		ent->drawn = 1;
+		R_DrawBeamEntity (ent);
+	}
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 /*
 =============
 R_DrawEntitiesOnList
 
-Opaque (and reflective) entities first with depth writes, then everything left over (translucent, blended and sprite
-models) without.
+Opaque (and reflective) entities first with depth writes. The beams that are not opaque wait for R_DrawBeams; the models
+and sprites left over (translucent, blended) are only listed here, far to near: R_DrawAlphaSurfaces draws them between
+the translucent faces of the map by depth.
 =============
 */
 void R_DrawEntitiesOnList (void)
 {
 	int			index;
 	entity_t	*ent;
+	r_transent_t	*te;
+	vec3_t		offset;
 
+	r_num_transents = 0;
 	if (!r_drawentities->value)
 		return;
 
@@ -501,7 +748,7 @@ void R_DrawEntitiesOnList (void)
 		if (ent->flags & RF_BEAM)
 		{
 			ent->drawn = 1;
-			R_DrawBeam (ent);
+			R_DrawBeamEntity (ent);
 			continue;
 		}
 
@@ -532,46 +779,40 @@ void R_DrawEntitiesOnList (void)
 		}
 	}
 
-	// then the rest, without z writes
+	// then the rest, without z writes: listed for R_DrawAlphaSurfaces
 	qglDepthMask (0);
 	for (index = 0; index < r_newrefdef.num_entities; index++)
 	{
 		currententity = ent = &r_newrefdef.entities[index];
-		em_pass++;
 
-		if (ent->drawn)
+		if (ent->drawn || (ent->flags & RF_BEAM))
 			continue;
-		ent->drawn = 1;
 
-		if (ent->flags & RF_BEAM)
+		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
+		if (r_num_transents == MAX_ENTITIES)
 		{
-			R_DrawBeam (ent);
-			continue;
-		}
-
-		currentmodel = ent->model;
-		if (!currentmodel)
-		{
-			R_DrawNullModel ();
+			R_DrawTranslucentEntity (ent);
 			continue;
 		}
-		switch (currentmodel->type)
+
+		te = &r_transents[r_num_transents++];
+		te->ent = ent;
+		VectorCopy (ent->origin, te->center);
+		if (ent->model)
 		{
-		case mod_alias:
-			R_DrawMeshModel (ent, 0);
-			break;
-		case mod_brush:
-			R_DrawBrushModel (ent);
-			break;
-		case mod_sprite:
-			R_DrawSpriteModel (ent);
-			break;
-		default:
-			ri.Sys_Error (ERR_DROP, "Bad modeltype");
-			break;
+			const model_t	*mod = ent->model;
+			int				axis;
+
+			for (axis = 0; axis < 3; axis++)
+				te->center[axis] += (mod->mins[axis] + mod->maxs[axis]) * 0.5f;
 		}
+		VectorSubtract (te->center, r_origin, offset);
+		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
+
+	// far to near
+	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
 }
 
 
@@ -833,8 +1074,8 @@ R_GunNear / R_GunPerspective
 
 The view weapon's projection: the field of view it had (gun_fov_y when the client gives one, else fov_y), far 4096, the near plane given
 (r_gunnear for the weapon's own draws, 4 for the muzzle flash). The stereo shift is scaled so that the picture moves between the eyes as
-the 1999 expression moves it at near 4: -(2 sep) / 4 near-plane units at near 4 is -(2 sep) n / 16 at near n. Multiplies the current
-(projection) matrix, as MYgluPerspective does.
+the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Multiplies the current (projection)
+matrix, as MYgluPerspective does.
 =============
 */
 cvar_t	*r_gunnear;
@@ -869,7 +1110,7 @@ void R_GunPerspective (float zNear)
 	float	fovy = ( r_newrefdef.gun_fov_y > 0 && r_newrefdef.gun_fov_y != r_newrefdef.fov_y ) ? r_newrefdef.gun_fov_y : r_newrefdef.fov_y;
 
 	R_PerspectiveShift (fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
-		-( 2 * gl_state.camera_separation ) / 4.0 * ( zNear / 4.0 ));
+		-( 2 * gl_state.camera_separation ) / R_ZNEAR * ( zNear / R_ZNEAR ));
 }
 
 
@@ -896,7 +1137,7 @@ void R_SetupGL (void)
 //	yfov = 2*atan((float)r_newrefdef.height/r_newrefdef.width)*180/M_PI;
 	qglMatrixMode(GL_PROJECTION);
     qglLoadIdentity ();
-    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  4,  4096);
+    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  R_ZFAR);
 
 	qglCullFace(GL_FRONT);
 	PROF_END (PROF_SETUP_VPPROJ);
@@ -1110,6 +1351,10 @@ void R_RenderView (refdef_t *refdef)
 		PROF_BEGIN (PROF_SFXSPRITES);
 		SPR_DrawAll ();
 		PROF_END (PROF_SFXSPRITES);
+
+		PROF_BEGIN (PROF_ALPHA);
+		R_DrawBeams ();
+		PROF_END (PROF_ALPHA);
 
 		PROF_BEGIN (PROF_PARTICLES);
 		R_DrawParticles ();

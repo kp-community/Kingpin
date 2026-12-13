@@ -30,6 +30,7 @@ key up events are sent even if in console mode
 #define		MAXCMDLINE	256
 char	key_lines[32][MAXCMDLINE];
 int		key_linepos;
+int		key_edittime;		// cls.realtime of the last edit: the cursor shows for a moment after it
 int		shift_down=false;
 int	anykeydown;
 
@@ -191,6 +192,134 @@ void CompleteCommand (void)
 
 /*
 ====================
+Key_InsertChar
+
+Types a printable character at the cursor, if the line has room
+====================
+*/
+static void Key_InsertChar (char *line, int *pos, int limit, int key)
+{
+	int		len;
+
+	if (key < 32 || key > 126)
+		return;
+	len = strlen (line);
+	if (len >= limit)
+		return;
+	memmove (line + *pos + 1, line + *pos, len - *pos + 1);
+	line[*pos] = key;
+	(*pos)++;
+}
+
+/*
+====================
+Key_PasteText
+
+Inserts the printable characters of the first line of the clipboard at the cursor
+====================
+*/
+static void Key_PasteText (char *line, int *pos, int limit)
+{
+	char	*cbd, *c;
+
+	cbd = Sys_GetClipboardData ();
+	if (!cbd)
+		return;
+
+	strtok (cbd, "\n\r\b");
+	for (c = cbd ; *c ; c++)
+		Key_InsertChar (line, pos, limit, *c);
+	free (cbd);
+}
+
+/*
+====================
+Key_EditLine
+
+The line editor of the console and of chat input.  line is the text and *pos the cursor in it; the cursor cannot go
+before minpos (the console's line starts with a prompt character) and the line is at most limit characters long.
+Left and Right move the cursor (by words with Ctrl), Home and End move it to the ends, Backspace (or Ctrl+H) and
+Delete remove the character before and at the cursor, Ctrl+V and Shift+Insert paste, other printable keys are typed
+at the cursor.
+====================
+*/
+static void Key_EditLine (char *line, int *pos, int minpos, int limit, int key)
+{
+	if ((toupper (key) == 'V' && keydown[K_CTRL]) ||
+		((key == K_INS || key == K_KP_INS) && keydown[K_SHIFT]))
+		Key_PasteText (line, pos, limit);
+	else if (key == K_LEFTARROW || key == K_KP_LEFTARROW)
+	{
+		if (keydown[K_CTRL])
+		{	// to the start of the word before the cursor
+			while (*pos > minpos && line[*pos - 1] == ' ')
+				(*pos)--;
+			while (*pos > minpos && line[*pos - 1] != ' ')
+				(*pos)--;
+		}
+		else if (*pos > minpos)
+			(*pos)--;
+	}
+	else if (key == K_RIGHTARROW || key == K_KP_RIGHTARROW)
+	{
+		if (keydown[K_CTRL])
+		{	// to the start of the next word
+			while (line[*pos] && line[*pos] != ' ')
+				(*pos)++;
+			while (line[*pos] == ' ')
+				(*pos)++;
+		}
+		else if (line[*pos])
+			(*pos)++;
+	}
+	else if (key == K_BACKSPACE || (key == 'h' && keydown[K_CTRL]))
+	{
+		if (*pos > minpos)
+		{
+			(*pos)--;
+			memmove (line + *pos, line + *pos + 1, strlen (line + *pos + 1) + 1);
+		}
+	}
+	else if (key == K_DEL)
+	{
+		if (line[*pos])
+			memmove (line + *pos, line + *pos + 1, strlen (line + *pos + 1) + 1);
+	}
+	else if (key == K_HOME || key == K_KP_HOME)
+		*pos = minpos;
+	else if (key == K_END || key == K_KP_END)
+		*pos = strlen (line);
+	else
+		Key_InsertChar (line, pos, limit, key);
+
+	key_edittime = cls.realtime;
+}
+
+/*
+====================
+Key_DropRepeatedLine
+
+The line just entered replaces an earlier identical line in the history: the lines between that one and the oldest move
+up a place, so every line is kept once, at its latest use.
+====================
+*/
+static void Key_DropRepeatedLine (void)
+{
+	int		n, c;
+
+	for (n = 1 ; n < 31 ; n++)
+	{
+		c = (edit_line - n) & 31;
+		if (strcmp (key_lines[c], key_lines[edit_line]))
+			continue;
+		for ( ; c != ((edit_line + 1) & 31) ; c = (c - 1) & 31)
+			memcpy (key_lines[c], key_lines[(c - 1) & 31], strlen (key_lines[(c - 1) & 31]) + 1);	// (two different lines)
+		return;
+	}
+}
+
+/*
+====================
 Key_Console
 
 Interactive line editing and console scrollback
@@ -245,33 +374,6 @@ void Key_Console (int key)
 		break;
 	}
 
-	if ( ( toupper( key ) == 'V' && keydown[K_CTRL] ) ||
-		 ( ( ( key == K_INS ) || ( key == K_KP_INS ) ) && keydown[K_SHIFT] ) )
-	{
-		char *cbd;
-		
-		if ( ( cbd = Sys_GetClipboardData() ) != 0 )
-		{
-			int i;
-
-			strtok( cbd, "\n\r\b" );
-
-			i = strlen( cbd );
-			if ( i + key_linepos >= MAXCMDLINE)
-				i= MAXCMDLINE - key_linepos;
-
-			if ( i > 0 )
-			{
-				cbd[i]=0;
-				strcat( key_lines[edit_line], cbd );
-				key_linepos += i;
-			}
-			free( cbd );
-		}
-
-		return;
-	}
-
 	if ( key == 'l' ) 
 	{
 		if ( keydown[K_CTRL] )
@@ -290,9 +392,11 @@ void Key_Console (int key)
 
 		Cbuf_AddText ("\n");
 		Com_Printf ("%s\n",key_lines[edit_line]);
+		Key_DropRepeatedLine ();
 		edit_line = (edit_line + 1) & 31;
 		history_line = edit_line;
 		key_lines[edit_line][0] = ']';
+		key_lines[edit_line][1] = 0;
 		key_linepos = 1;
 		if (cls.state == ca_disconnected)
 			SCR_UpdateScreen ();	// force an update, because the command
@@ -306,13 +410,6 @@ void Key_Console (int key)
 		return;
 	}
 	
-	if ( ( key == K_BACKSPACE ) || ( key == K_LEFTARROW ) || ( key == K_KP_LEFTARROW ) || ( ( key == 'h' ) && ( keydown[K_CTRL] ) ) )
-	{
-		if (key_linepos > 1)
-			key_linepos--;
-		return;
-	}
-
 	if ( ( key == K_UPARROW ) || ( key == K_KP_UPARROW ) ||
 		 ( ( key == 'p' ) && keydown[K_CTRL] ) )
 	{
@@ -341,6 +438,7 @@ void Key_Console (int key)
 		if (history_line == edit_line)
 		{
 			key_lines[edit_line][0] = ']';
+			key_lines[edit_line][1] = 0;
 			key_linepos = 1;
 		}
 		else
@@ -353,47 +451,38 @@ void Key_Console (int key)
 
 	if (key == K_PGUP || key == K_KP_PGUP )
 	{
-		con.display -= 2;
+		con.display -= 3;
 		return;
 	}
 
 	if (key == K_PGDN || key == K_KP_PGDN ) 
 	{
-		con.display += 2;
+		con.display += 3;
 		if (con.display > con.current)
 			con.display = con.current;
 		return;
 	}
 
-	if (key == K_HOME || key == K_KP_HOME )
+	// Home and End scroll the console when Ctrl is held or the line is empty, else they move the cursor
+	if ((key == K_HOME || key == K_END) && (keydown[K_CTRL] || !key_lines[edit_line][1]))
 	{
-		con.display = con.current - con.totallines + 10;
+		if (key == K_HOME)
+			Con_ScrollToTop ();
+		else
+			con.display = con.current;
 		return;
 	}
 
-	if (key == K_END || key == K_KP_END )
-	{
-		con.display = con.current;
-		return;
-	}
-	
-	if (key < 32 || key > 127)
-		return;	// non printable
-		
-	if (key_linepos < MAXCMDLINE-1)
-	{
-		key_lines[edit_line][key_linepos] = key;
-		key_linepos++;
-		key_lines[edit_line][key_linepos] = 0;
-	}
-
+	Key_EditLine (key_lines[edit_line], &key_linepos, 1, MAXCMDLINE-1, key);
 }
 
 //============================================================================
 
 qboolean	chat_team;
 char		chat_buffer[MAXCMDLINE];
-int			chat_bufferlen = 0;
+int			chat_bufferpos = 0;		// the cursor
+
+#define	CHAT_MAXLEN	130		// the longest chat line (as the community patch)
 
 void Key_Message (int key)
 {
@@ -408,7 +497,7 @@ void Key_Message (int key)
 		Cbuf_AddText("\"\n");
 
 		cls.key_dest = key_game;
-		chat_bufferlen = 0;
+		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
 	}
@@ -416,29 +505,12 @@ void Key_Message (int key)
 	if (key == K_ESCAPE)
 	{
 		cls.key_dest = key_game;
-		chat_bufferlen = 0;
+		chat_bufferpos = 0;
 		chat_buffer[0] = 0;
 		return;
 	}
 
-	if (key < 32 || key > 127)
-		return;	// non printable
-
-	if (key == K_BACKSPACE)
-	{
-		if (chat_bufferlen)
-		{
-			chat_bufferlen--;
-			chat_buffer[chat_bufferlen] = 0;
-		}
-		return;
-	}
-
-	if (chat_bufferlen == sizeof(chat_buffer)-1)
-		return; // all full
-
-	chat_buffer[chat_bufferlen++] = key;
-	chat_buffer[chat_bufferlen] = 0;
+	Key_EditLine (chat_buffer, &chat_bufferpos, 0, CHAT_MAXLEN, key);
 }
 
 //============================================================================
@@ -685,6 +757,7 @@ void Key_Init (void)
 	consolekeys[K_KP_PGDN] = true;
 	consolekeys[K_SHIFT] = true;
 	consolekeys[K_INS] = true;
+	consolekeys[K_DEL] = true;
 	consolekeys[K_KP_INS] = true;
 	consolekeys[K_KP_DEL] = true;
 	consolekeys[K_KP_SLASH] = true;
@@ -758,6 +831,15 @@ void Key_Event (int key, qboolean down, unsigned time)
 		return;
 	}
 
+	// the wheel scrolls the console like PgUp and PgDn whenever the console is shown
+	if ((key == K_MWHEELUP || key == K_MWHEELDOWN)
+		&& (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active)))
+	{
+		if (down)
+			Key_Console (key == K_MWHEELUP ? K_PGUP : K_PGDN);
+		return;
+	}
+
 	// update auto-repeat status
 	if (down)
 	{
@@ -778,6 +860,9 @@ void Key_Event (int key, qboolean down, unsigned time)
 	{
 		key_repeats[key] = 0;
 	}
+
+	if (key == K_MOUSE1)
+		CL_ViewDrag (down);		// a demo's view is turned by hand while the left button is held
 
 	if (key == K_SHIFT)
 		shift_down = down;

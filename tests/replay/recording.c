@@ -12,10 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * recording.c: the recording's lines, the queue of import lines recorded during the next export call (they come
- * before its x line), the log and the mismatches.
- */
+// the recording's lines, the queue of import lines for the next export call, the log and the mismatches
 #include <limits.h>
 #include <stdlib.h>
 #include "kpreplay.h"
@@ -124,14 +121,17 @@ const char *Rec_CvarGetValue (const char *line, rr_line_t *t, qboolean *modified
 	return t->tok[6];
 }
 
-// the value the engine gave the first time the renderer asked for the cvar (NULL: never asked)
+// the value the engine gave the first time the renderer asked for the cvar in this load of the library: the lines
+// between the "load" lines around the current line (NULL: not asked there)
 const char *Rec_FirstCvar (const char *name, qboolean *modified)
 {
 	static rr_line_t	t;
 	const char			*value;
-	int					i;
+	int					i = rec_line;
 
-	for (i = 0; i < rec_num_lines; i++)
+	while (i > 0 && strcmp (rec_lines[i], "load"))
+		i--;
+	for (i++; i < rec_num_lines && strcmp (rec_lines[i], "load"); i++)
 	{
 		if (!RR_StartsWith (rec_lines[i], "i Cvar_Get "))
 			continue;
@@ -139,6 +139,25 @@ const char *Rec_FirstCvar (const char *name, qboolean *modified)
 		if (value && t.tok[2] && !_stricmp (t.tok[2], name))
 			return value;
 	}
+	return NULL;
+}
+
+// ---- the game data (data lines) ----
+
+qboolean Rec_HasData (void)
+{
+	return rec_num_lines > 2 && RR_StartsWith (rec_lines[2], "data ");
+}
+
+// the recorded SHA-256 of the data file (NULL when the recording does not list it)
+const char *Rec_DataHash (const char *name)
+{
+	static rr_line_t	t;
+	int					i;
+
+	for (i = 2; i < rec_num_lines && RR_StartsWith (rec_lines[i], "data "); i++)
+		if (RR_Tokenize (rec_lines[i], &t) >= 3 && t.tok[1] && !_stricmp (t.tok[1], name))
+			return Rec_After (rec_lines[i], " sha256=");
 	return NULL;
 }
 

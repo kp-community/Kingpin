@@ -436,7 +436,6 @@ typedef struct
 } moveclip_t;
 
 
-extern int pm_trace_clip_ents;	/* pmove.c */
 /*
 =============
 SV_PointContents

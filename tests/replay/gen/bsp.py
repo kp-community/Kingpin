@@ -10,20 +10,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""bsp.py: a small IBSP 38 writer for generated test maps (no map compiler): two box rooms that share a wall with a
-doorway and a window, built straight into a BSP tree. Nothing here comes from game data. Standard library only.
-
-The map (game units; x forward, y left, z up):
-  room A  x 0..256,   y 0..256, z 0..128   area 1, cluster 0; floor lit with light styles 0 and 1, ceiling with style 2
-  room B  x 256..512, y 0..256, z 0..128   area 2, cluster 1; the ceiling is sky; a water surface at z 24 (warp,
-                                           trans33)
-  the shared wall x = 256: a doorway (y 96..160, z 0..96) and a window (y 16..64, z 48..96) with a trans33 pane
-  inline model *1: a door (x 248..264, y 96..160, z 0..96), drawn where its entity puts it
-The tree: the root splits at x = 256; each room is a chain of nodes, one per wall plane, the room's leaf at the end;
-room B's leaf is split at the water. Every plane is axial with a positive normal (types 0 to 2); a face on the plane's
-back side has side 1. Area portals: one, between areas 1 and 2 (the doorway), for the collision code; the renderer reads
-leaf areas only.
-"""
+"""bsp.py: an IBSP 38 writer for the generated maps: two box rooms that share a wall with a doorway and a window,
+built straight into a BSP tree (no map compiler), with brushes for the floor and the door (the collision model)."""
 
 import math
 import struct
@@ -63,6 +51,9 @@ class Bsp:
         self.nodes: list[Node] = []
         self.leafs: list[tuple[int, int, int, Vec, Vec, int, int]] = []
         self.leaffaces: list[int] = []
+        self.leaf_brushes: dict[int, list[int]] = {}
+        self.brushes: list[int] = []
+        self.brushsides: list[int] = []
         self.models: list[tuple[Vec, Vec, Vec, int, int, int]] = []
 
     # ---- pieces ----
@@ -152,6 +143,13 @@ class Bsp:
         self.leafs.append((contents, cluster, area, mins, maxs, first, len(faces)))
         return len(self.leafs) - 1
 
+    def brush(self, mins: Vec, maxs: Vec) -> int:
+        """a solid box: six sides on the axial planes (each side's plane faces out of the box)"""
+        self.brushes.append(len(self.brushsides))
+        for axis in range(3):
+            self.brushsides += [self.plane(axis, maxs[axis]), self.plane(axis, mins[axis]) + 1]
+        return len(self.brushes) - 1
+
     def node(self, axis: int, dist: float, mins: Vec, maxs: Vec, faces: Sequence[int]) -> int:
         """a node; children are set later (node indices, or -(leaf + 1))"""
         self.nodes.append(Node(self.plane(axis, dist), [0, 0], mins, maxs, faces))
@@ -191,16 +189,23 @@ class Bsp:
             struct.pack("<Hhihh4Bi", p, side, first, n, ti, *st, lo) for p, side, first, n, ti, st, lo in self.faces
         )
         lumps[7] = bytes(self.lighting)
-        lumps[8] = b"".join(
-            struct.pack("<ihh6hHHHH", c, cl, ar, *[int(v) for v in mn], *[int(v) for v in mx], ff, nf, 0, 0)
-            for c, cl, ar, mn, mx, ff, nf in self.leafs
-        )
+        leafbrushes: list[int] = []
+        out = b""
+        for k, (c, cl, ar, mn, mx, ff, nf) in enumerate(self.leafs):
+            lb = self.leaf_brushes.get(k, [])
+            dims = [int(v) for v in (*mn, *mx)]
+            out += struct.pack("<ihh6hHHHH", c, cl, ar, *dims, ff, nf, len(leafbrushes), len(lb))
+            leafbrushes += lb
+        lumps[8] = out
         lumps[9] = b"".join(struct.pack("<H", f) for f in self.leaffaces)
+        lumps[10] = b"".join(struct.pack("<H", n) for n in leafbrushes)
         lumps[11] = b"".join(struct.pack("<HH", *e) for e in self.edges)
         lumps[12] = b"".join(struct.pack("<i", s) for s in self.surfedges)
         lumps[13] = b"".join(
             struct.pack("<9fiii", *mn, *mx, *org, head, ff, nf) for mn, mx, org, head, ff, nf in self.models
         )
+        lumps[14] = b"".join(struct.pack("<iii", first, 6, CONTENTS_SOLID) for first in self.brushes)
+        lumps[15] = b"".join(struct.pack("<Hh", p, 0) for p in self.brushsides)
         lumps[17] = b"".join(struct.pack("<ii", n, f) for n, f in areas)
         lumps[18] = b"".join(struct.pack("<ii", p, a) for p, a in areaportals)
         ofs = 8 + 19 * 8
@@ -291,17 +296,23 @@ def _room_b(b: Bsp, tex: Callable[[str], str], light: RGB, shared: Sequence[int]
     return _chain(b, walls, target, ((256, 0, 0), (512, 256, 128)))
 
 
-def _door(b: Bsp, tex: Callable[[str], str], light: RGB, solid: int) -> tuple[Vec, Vec, int, int]:
-    """inline model *1: the door, its own small tree (solid inside, an empty leaf outside); returns its bounds, its
-    first node and its face count"""
+def _door(b: Bsp, tex: Callable[[str], str], light: RGB, *, glass: bool) -> tuple[Vec, Vec, int, int]:
+    """inline model *1: the door (glass: translucent faces), its own small tree (a solid leaf with the door's brush
+    inside, an empty leaf outside); returns its bounds, its first node and its face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     door = []
     for axis in range(3):
         a_, b_ = [i for i in range(3) if i != axis]
         r = (d0[a_], d1[a_], d0[b_], d1[b_])
-        door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
-        door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
+        if glass:
+            door.append(b.face(axis, d0[axis], 1, r, tex("glass"), flags=SURF_TRANS33))
+            door.append(b.face(axis, d1[axis], 0, r, tex("glass"), flags=SURF_TRANS33))
+        else:
+            door.append(b.face(axis, d0[axis], 1, r, tex("door"), light=light))
+            door.append(b.face(axis, d1[axis], 0, r, tex("door"), light=light))
     outside = b.leaf(0, -1, 0, d0, d1, faces=[])
+    solid = b.leaf(CONTENTS_SOLID, -1, 0, d0, d1, faces=[])
+    b.leaf_brushes[solid] = [b.brush(d0, d1)]
     dn = [b.node(axis, d, d0, d1, []) for axis in range(3) for d in (d0[axis], d1[axis])]
     for k, n in enumerate(dn):
         inner_front = k % 2 == 0
@@ -318,8 +329,10 @@ def two_rooms(
     sky: bool = True,
     water: bool = True,
     window: bool = True,
+    glass_door: bool = False,
 ) -> bytes:
-    """the map described above; texset names the textures (textures/<texset>/wall, floor, ceil, door, water, glass)"""
+    """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
+    (textures/<texset>/wall, floor, ceil, door, water, glass)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -350,7 +363,9 @@ def two_rooms(
     node_b = _room_b(b, tex, light, [f for f in root_faces if b.faces[f][1] == 0] + pane, sky=sky, water=water)
     b.nodes[root].children = [node_b, node_a]
     world_faces = len(b.faces)
-    d0, d1, door_node, door_faces = _door(b, tex, light, solid)
+    d0, d1, door_node, door_faces = _door(b, tex, light, glass=glass_door)
+    # the floor under both rooms, in the world's solid leaf: what the engine's collision model stands things on
+    b.leaf_brushes[solid] = [b.brush((0, 0, -16), (512, 256, 0))]
     b.models = [
         ((0, 0, 0), (512, 256, 128), (0, 0, 0), root, 0, world_faces),
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
@@ -358,6 +373,6 @@ def two_rooms(
     # visibility: two clusters that see each other (rows of one byte, no zero runs)
     vis = struct.pack("<i", 2) + struct.pack("<4i", 20, 21, 22, 23) + bytes([3, 3, 3, 3])
     areas = [(0, 0), (1, 0), (1, 1)]
-    portals = [(1, 2), (1, 1)]
+    portals = [(1, 2), (1, 1)]  # the doorway, for the collision code: the renderer reads leaf areas only
     ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n'
     return b.pack(ents, vis, areas, portals)

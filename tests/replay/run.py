@@ -11,33 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""run.py: generates the content and the synthetic scenes, plays them with kpreplay and checks each scene's
-expectation.
-
-    run.py content DIR                                   the generated game folder (DIR/main)
-    run.py scenes OUTDIR                                 the recordings (OUTDIR/NAME.refrec, .refrec.blob, .shots)
-    run.py play --kpreplay EXE --renderer LIB --game DIR --scenes OUTDIR --hashes DIR [--bless] [--only A,B]
-               [--out DIR] [--set NAME VALUE]... [--gl-driver LIB] [--pictures] [--show-window]
-    run.py list [--names]                                the scenes (--names: one "name expectation" per line)
-
-play: picture scenes are checked against DIR/NAME.refhash, or blessed into it (--bless: the play must give every frame
-the scene asks for, none of them one colour over more than 98% of the picture, a second play
-in a fresh process must give the same frames, and a third play with gl_clear 1 must give them too, so no pixel is left
-undrawn); survive scenes must end with exit 0; refuse scenes must print their text; drop scenes must have the recorded
-ERR_DROP followed. --gl-driver: the OpenGL library the renderer loads (its folder goes on PATH, for the libraries beside
-it). --pictures: the saved frames are also written as OUT/NAME/kpshot_N.tga (a bless always writes them).
---show-window: the renderer's window is shown (it is hidden and takes no focus by default). Exit 0 when every scene
-passed.
-
-A picture scene passes when it gives the hash file's frames, each with the hash file's hash. A frame that differs is
-reported with the number of 32x32 tiles that differ, and with both env lines (system, GL renderer and version, llvmpipe
-threads, vector width and CPU features) when the play's is not the hash file's. A hash file without frames fails.
-
-llvmpipe runs with LP_NUM_THREADS=4, LP_NATIVE_VECTOR_WIDTH=128 and GALLIUM_OVERRIDE_CPU_CAPS=avx (no AVX-512, so CPUs
-with and without it compile the same code) unless the environment sets them. play first prints the CPU (on Windows with
-the features that change the code llvmpipe compiles).
-Standard library only.
-"""
+"""run.py: generates the replay scenes and their game folder, plays them with kpreplay and checks each scene."""
 
 import argparse
 import os
@@ -68,6 +42,10 @@ LLVMPIPE = {
 
 TGA_HEADER = 18
 FLAT_SHARE = 0.98  # a frame with more of its pixels in one colour is not blessed (a broken picture)
+
+REPLAY_SKIPPED = 7  # kpreplay: the game folder is not the data the recording was made on
+ALL_SKIPPED = 77  # run.py: every scene was skipped (CTest's SKIP_RETURN_CODE)
+OK, FAIL, SKIP = "ok", "FAIL", "skip"
 
 # IsProcessorFeaturePresent's numbers for the features llvmpipe compiles for
 CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 41}
@@ -165,8 +143,10 @@ class Play:
     kpreplay: str
     renderer: str
     game: str
+    retail_game: str | None
     scenes: Path
     hashes: Path
+    retail_hashes: Path
     out: Path
     bless: bool
     options: list[str]
@@ -204,9 +184,7 @@ def dominant_share(tga: Path) -> float:
 
 
 def bless(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int]) -> tuple[bool, str, str]:
-    """writes the hash file from the play in out (with its pictures) when every frame the scene asks for is there,
-    none is one colour almost everywhere, a second play gives the same frames and a third with gl_clear 1 (which
-    clears the screen before each frame) does too; returns ok, why and the report"""
+    """writes the hash file from the play in out when the play can be blessed; returns ok, why and the report"""
     shots = read_text(out / "shots.txt")
     first = read_hashes(shots)
     if sorted(first.shots) != frames:
@@ -225,46 +203,64 @@ def bless(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[i
     return True, "blessed", ""
 
 
-def play_picture(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int]) -> tuple[bool, str, str]:
-    """checks or blesses a picture scene; returns ok, why and the output"""
+def play_picture(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int]) -> tuple[str, str, str]:
+    """checks or blesses a picture scene; returns its status, why and the output"""
     if play.bless and "--pictures" not in args:
         args = [*args, "--pictures"]
     code, text, _ = kpreplay(play, args, out)
+    if code == REPLAY_SKIPPED:
+        return SKIP, "other game data", text
     if code != 0:
-        return False, f"exit {code}", text
+        return FAIL, f"exit {code}", text
     if play.bless:
         ok, why, report = bless(play, args, out, hashfile, frames)
-        return ok, why, text + report
+        return OK if ok else FAIL, why, text + report
     ref = read_text(hashfile)
     if not ref:
-        return False, f"no hash file {hashfile}", text
+        return FAIL, f"no hash file {hashfile}", text
     lines, fails = compare(read_hashes(ref), read_hashes(read_text(out / "shots.txt")))
-    return fails == 0, f"{fails} differences" if fails else "", text + "\n".join(lines)
+    return FAIL if fails else OK, f"{fails} differences" if fails else "", text + "\n".join(lines)
 
 
-def play_scene(play: Play, spec: SceneSpec) -> tuple[bool, str, str]:
-    """plays a scene and checks its expectation; returns ok, why and the output"""
+def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:
+    """the frames the scene saves and the kpreplay options that ask for them"""
+    if isinstance(spec.shots, str):
+        frames = [int(n) for n in read_text(play.scenes / f"{spec.name}.shots").split(",") if n]
+        options = ["--count-all"]
+    else:
+        frames, options = list(spec.shots), []
+    if frames:
+        options += ["--frames", ",".join(str(n) for n in frames)]
+    return frames, options
+
+
+def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
+    """plays a scene and checks its expectation; returns its status, why and the output"""
     kind, text = expectation(spec)
     out = play.out / spec.name
     recording = play.scenes / f"{spec.name}.refrec"
-    args = ["--renderer", play.renderer, "--recording", str(recording), "--game", play.game, *play.options]
-    if isinstance(spec.shots, str):
-        frames = [int(n) for n in read_text(play.scenes / f"{spec.name}.shots").split(",") if n]
-        args.append("--count-all")
-    else:
-        frames = list(spec.shots)
-    if frames:
-        args += ["--frames", ",".join(str(n) for n in frames)]
+    game, hashes = play.game, play.hashes
+    if spec.game == "retail":
+        if not play.retail_game:
+            return SKIP, "no Kingpin 1.21 folder (--retail-game; CMake: KP_GAME_DIR)", ""
+        game, hashes = play.retail_game, play.retail_hashes
+    args = ["--renderer", play.renderer, "--recording", str(recording), "--game", game, *play.options]
+    if spec.api == "retail":
+        args.append("--guard")
+    frames, frame_options = saved_frames(play, spec)
+    args += frame_options
     if kind == "picture":
-        return play_picture(play, args, out, play.hashes / f"{spec.name}.refhash", frames)
+        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames)
 
     code, text_out, log = kpreplay(play, args, out)
+    if code == REPLAY_SKIPPED:
+        return SKIP, "other game data", text_out
     ok, why = code == 0, f"exit {code}"
     if kind == "refuse" and text not in log:
         ok, why = False, f"{why}; '{text}' not in the log"
     elif kind == "drop" and not ("(as recorded)" in text_out and text in text_out):
         ok, why = False, f"{why}; no recorded drop followed"
-    return ok, why if not ok else "", text_out
+    return (OK, "", text_out) if ok else (FAIL, why, text_out)
 
 
 def cpu() -> str:
@@ -279,26 +275,36 @@ def cpu() -> str:
     return f"{platform.processor() or platform.machine()}, {count}"
 
 
-def cmd_play(a: argparse.Namespace) -> int:
-    only = set(a.only.split(",")) if a.only else None
+def kpreplay_options(a: argparse.Namespace) -> list[str]:
+    """the kpreplay options every play of the run takes"""
     options = [x for k, v in a.set or [] for x in ("--set", k, v)]
-    env = {**LLVMPIPE, **os.environ}
     if a.pictures:
         options.append("--pictures")
     if a.show_window:
         options.append("--show-window")
+    if a.data == "any":
+        options += ["--data", "any"]
     if a.gl_driver:
         options += ["--gl-driver", a.gl_driver]
+    return options
+
+
+def cmd_play(a: argparse.Namespace) -> int:
+    only = set(a.only.split(",")) if a.only else None
+    env = {**LLVMPIPE, **os.environ}
+    if a.gl_driver:
         env["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + env.get("PATH", "")
     play = Play(
         kpreplay=str(Path(a.kpreplay).resolve()),
         renderer=a.renderer,
         game=a.game,
+        retail_game=a.retail_game,
         scenes=Path(a.scenes),
         hashes=Path(a.hashes),
+        retail_hashes=Path(a.retail_hashes),
         out=Path(a.out),
         bless=a.bless,
-        options=options,
+        options=kpreplay_options(a),
         env=env,
     )
     print(f"cpu: {cpu()}", flush=True)
@@ -307,56 +313,62 @@ def cmd_play(a: argparse.Namespace) -> int:
         if only and spec.name not in only:
             continue
         t = time.time()
-        ok, why, text_out = play_scene(play, spec)
-        results.append(ok)
+        status, why, text_out = play_scene(play, spec)
+        results.append(status)
         kind, text = expectation(spec)
         label = f"{kind} {text}" if text else kind
-        status = "ok" if ok else "FAIL"
         print(f"{status:<4} {spec.group:<10} {spec.name:<38} {label:<22} {time.time() - t:5.2f} s  {why}", flush=True)
-        if not ok or a.only:
+        if status != OK or a.only:
             for line in [x for x in text_out.splitlines() if x.strip()][-12:]:
                 print("        " + line)
     if only and not results:
         print(f"no scene named {a.only}")
         return 1
-    fails = results.count(False)
-    print(f"{len(results)} scenes, {fails} failed, {time.time() - t_all:.1f} s")
-    return 1 if fails else 0
+    fails, skips = results.count(FAIL), results.count(SKIP)
+    print(f"{len(results)} scenes, {fails} failed, {skips} skipped, {time.time() - t_all:.1f} s")
+    if fails:
+        return 1
+    return ALL_SKIPPED if skips == len(results) else 0
 
 
 def cmd_list(*, names: bool) -> None:
     for spec in load():
         kind, text = expectation(spec)
         if names:
-            print(spec.name, kind)
+            print(spec.name, kind, spec.game)
         else:
             label = kind + (" " + text if text else "")
             print(f"{spec.group:<10} {spec.name:<38} {label:<24} {' '.join(spec.doc.split())}")
 
 
 def main() -> int:
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(description="The renderer replay tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("content")
+    c = sub.add_parser("content", help="write the generated game folder (DIR/main)")
     c.add_argument("dir")
-    s = sub.add_parser("scenes")
+    s = sub.add_parser("scenes", help="write the recordings")
     s.add_argument("outdir")
-    y = sub.add_parser("play")
-    y.add_argument("--kpreplay", required=True)
-    y.add_argument("--renderer", required=True)
-    y.add_argument("--game", required=True)
-    y.add_argument("--scenes", required=True)
-    y.add_argument("--hashes", required=True)
-    y.add_argument("--out", default="replay-out")
-    y.add_argument("--bless", action="store_true")
-    y.add_argument("--only")
-    y.add_argument("--set", nargs=2, action="append")
-    y.add_argument("--gl-driver")
-    y.add_argument("--pictures", action="store_true")
-    y.add_argument("--show-window", action="store_true")
-    li = sub.add_parser("list")
-    li.add_argument("--names", action="store_true")
+    y = sub.add_parser("play", help="play the scenes and check them")
+    y.add_argument("--kpreplay", required=True, help="the kpreplay executable")
+    y.add_argument("--renderer", required=True, help="the renderer library")
+    y.add_argument("--game", required=True, help="the generated game folder")
+    y.add_argument("--scenes", required=True, help="the recordings' folder")
+    y.add_argument("--hashes", required=True, help="the hash files' folder")
+    y.add_argument("--out", default="replay-out", help="the plays' output folder")
+    y.add_argument("--bless", action="store_true", help="write the hash files")
+    y.add_argument("--only", help="the scenes to play, A,B,...")
+    y.add_argument("--set", nargs=2, action="append", metavar=("NAME", "VALUE"), help="give a cvar another value")
+    y.add_argument("--gl-driver", help="the OpenGL library the renderer loads")
+    y.add_argument("--pictures", action="store_true", help="also write the saved frames as TGA")
+    y.add_argument("--show-window", action="store_true", help="show the renderer's window")
+    y.add_argument("--retail-game", help="a Kingpin 1.21 folder, for the retail scenes")
+    y.add_argument("--retail-hashes", default="", help="the retail scenes' hash files' folder")
+    y.add_argument("--data", choices=["any"], help="play the retail scenes on any game data")
+    li = sub.add_parser("list", help="list the scenes")
+    li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()
+    if a.cmd == "play" and a.retail_game and not a.retail_hashes:
+        p.error("--retail-game needs --retail-hashes")
     if a.cmd == "content":
         content.build(Path(a.dir))
     elif a.cmd == "scenes":

@@ -17,8 +17,7 @@ from scenes.common import EYE, caption, room, scene
 
 @scene("picture", "marked")
 def view_model_without_world(s: Scene) -> None:
-    """a model view with no world (RDF_NOWORLDMODEL: the player setup screen) over a full-screen 2D background drawn
-    first (a frame that leaves pixels undrawn shows whatever the last swap left, which differs between platforms)"""
+    """a model view with no world (RDF_NOWORLDMODEL, as the player setup screen) over a full-screen 2D background"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"], pics=["/pics/gen_back.tga"])
     world: Entity = {"model": two, "origin": (EYE["org"][0] + 80, 128, 30), "angles": (0, 150, 0)}
     s.frame(EYE, [world], twod=caption("the model in the world"), shot=True)

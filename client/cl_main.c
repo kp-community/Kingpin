@@ -726,6 +726,11 @@ void CL_ClearState (void)
 		CL_FlamesClear ();
 	}
 	{
+		extern void CL_ViewEaseClear (void);	/* cl_ents.c */
+
+		CL_ViewEaseClear ();
+	}
+	{
 		extern void CL_CasingsClear (void);	/* cl_casings.c */
 
 		CL_CasingsClear ();
@@ -1387,7 +1392,7 @@ void CL_PingServers_f (void)
 =================
 CL_Skins_f
 
-Load or download any custom player skins and models
+List the players' skins
 =================
 */
 void CL_Skins_f (void)
@@ -1398,10 +1403,7 @@ void CL_Skins_f (void)
 	{
 		if (!cl.configstrings[CS_PLAYERSKINS+i][0])
 			continue;
-		Com_Printf ("client %i: %s\n", i, cl.configstrings[CS_PLAYERSKINS+i]); 
-		SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
-		CL_ParseClientinfo (i);
+		Com_Printf ("client %i: %s\n", i, cl.configstrings[CS_PLAYERSKINS+i]);
 	}
 }
 
@@ -1652,6 +1654,8 @@ inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolde
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
 static int	dl_sky;				// sky phase: next of the 7 files
+static int	dl_fixed;			// sounds phase: the next of dl_fixed_files to ask for
+static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
 static char	dl_paks[16][64];	// the .pak files the server's configstrings name (cl_dlsched.h), downloaded first
 static int	dl_num_paks;
 static int	dl_pak_next;
@@ -1679,6 +1683,88 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 	return false;
 }
 static int	dl_extra;			// the current player's next extras entry
+
+// As the community patch: files every game needs (armour and health pictures, player sounds, weapon sounds and models)
+// that a server does not list, asked for at the start of the sounds phase.
+static char	*dl_fixed_files[] = {
+	"pics/armor.tga",
+	"pics/armor_bg.tga",
+	"pics/armor_br.tga",
+	"pics/armor_br2.tga",
+	"pics/armor_by.tga",
+	"pics/armor_hg.tga",
+	"pics/armor_hr.tga",
+	"pics/armor_hr2.tga",
+	"pics/armor_hv_b.tga",
+	"pics/armor_hv_h.tga",
+	"pics/armor_hv_l.tga",
+	"pics/armor_hy.tga",
+	"pics/armor_lg.tga",
+	"pics/armor_lr.tga",
+	"pics/armor_lr2.tga",
+	"pics/armor_lt_b.tga",
+	"pics/armor_lt_h.tga",
+	"pics/armor_lt_l.tga",
+	"pics/armor_ly.tga",
+	"pics/h_backpack.tga",
+	"pics/h_bazooka.tga",
+	"pics/h_chest_hvy.tga",
+	"pics/h_chest_lt.tga",
+	"pics/h_grenade_l.tga",
+	"pics/h_heavymachinegun_cooling.tga",
+	"pics/h_helmet_hvy.tga",
+	"pics/h_helmet_lt.tga",
+	"pics/h_hmg.tga",
+	"pics/h_hmg_clip.tga",
+	"pics/h_pants_hvy.tga",
+	"pics/h_pants_lt.tga",
+	"pics/net.tga",
+	"pics/note.tga",
+	"pics/team1_icon.tga",
+	"pics/team2_icon.tga",
+	"sound/actors/player/bodyfalls/jibs.wav",
+	"sound/actors/player/lava_in.wav",
+	"sound/actors/player/male/watr_in.wav",
+	"sound/actors/player/male/watr_out.wav",
+	"sound/actors/player/male/watr_un.wav",
+	"sound/actors/player/step water/watr_in.wav",
+	"sound/misc/talk.wav",
+	"sound/misc/tele1.wav",
+	"sound/weapons/bullethit_armor1.wav",
+	"sound/weapons/bullethit_armor2.wav",
+	"sound/weapons/bullethit_armor3.wav",
+	"sound/weapons/bullethit_wood1.wav",
+	"sound/weapons/bullethit_wood2.wav",
+	"sound/weapons/bullethit_wood3.wav",
+	"sound/weapons/grenade_launcher/gl_fire.wav",
+	"sound/weapons/grenade_launcher/grenade bounce1.wav",
+	"sound/weapons/grenade_launcher/grenade bounce2.wav",
+	"sound/weapons/grenade_launcher/grenade bounce3.wav",
+	"sound/weapons/grenade_launcher/reload.wav",
+	"sound/weapons/hmg/hmg.wav",
+	"sound/weapons/hmg/hmgcock.wav",
+	"sound/weapons/hmg/single.wav",
+	"sound/weapons/noammo.wav",
+	"sound/weapons/rocket_launcher/reload.wav",
+	"sound/weapons/rocket_launcher/rl_fire.wav",
+	"sound/weapons/rocket_launcher/rl_rocket.wav",
+	"sound/weapons/rocket_launcher/rocklf1a.wav",
+	"sound/world/explosion2.wav",
+	"sound/world/shock.wav",
+	"models/weapons/grenade/grenade.tga",
+	"models/weapons/grenade/tris.md2",
+	"models/weapons/shella/tris.md2",
+	"models/weapons/v_grenade_launcher/clip.mdx",
+	"models/weapons/v_grenade_launcher/lhand.mdx",
+	"models/weapons/v_hmg/clip.mdx",
+	"models/weapons/v_hmg/lhand.mdx",
+	"models/weapons/v_hmgcool/hmgcool.mdx",
+	"models/weapons/v_rocket_launcher/clip.mdx",
+	"models/weapons/v_rocket_launcher/hand.mdx",
+	"models/weapons/v_rocket_launcher/shell_a.mdx",
+	"models/weapons/v_tomgun/lhand.mdx",
+	"models/weapons/v_tomgun/rhand.mdx"
+};
 static const char	*dl_sky_suf[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
 
 // the skins named in model file `name` (.md2 / .mdx); false when a download was started (*idx is the next skin to check)
@@ -1769,17 +1855,31 @@ void CL_RequestNextDownload (void)
 		precache_check = CS_SOUNDS;
 	}
 	if (precache_check >= CS_SOUNDS && precache_check < CS_SOUNDS+MAX_SOUNDS) {
-		if (precache_check == CS_SOUNDS)
+		if (precache_check == CS_SOUNDS) {
+			while (dl_fixed < (int)(sizeof(dl_fixed_files) / sizeof(dl_fixed_files[0])))
+				if (!CL_CheckOrDownloadFile (dl_fixed_files[dl_fixed++]))
+					return; // started a download
 			precache_check++;	// 0 isn't used
+		}
 		while (precache_check < CS_SOUNDS+MAX_SOUNDS &&
 				cl.configstrings[precache_check][0]) {
 			// sounds live under sound/ (the original asked for the bare name, which no server has, every time); "*" names are
-			// per-model player sounds, "#" names are full paths (S_RegisterSound)
-			char	*s = cl.configstrings[precache_check++];
+			// per-gender player sounds (sound/actors/player/male/ and female/, as S_RegisterSexedSound looks them up), "#" names
+			// are full paths (S_RegisterSound)
+			char	*s = cl.configstrings[precache_check];
+			char	*name;
 
-			if (s[0] == '*')
-				continue;
-			if (!CL_CheckOrDownloadFile(s[0] == '#' ? s + 1 : va ("sound/%s", s)))
+			if (s[0] == '*') {
+				name = va ("sound/actors/player/%s/%s", dl_gender ? "female" : "male", s + 1);
+				if (++dl_gender == 2) {
+					dl_gender = 0;
+					precache_check++;
+				}
+			} else {
+				name = s[0] == '#' ? s + 1 : va ("sound/%s", s);
+				precache_check++;
+			}
+			if (!CL_CheckOrDownloadFile(name))
 				return; // started a download
 		}
 		precache_check = CS_IMAGES;
@@ -2150,6 +2250,8 @@ void CL_Precache_f (void)
 	dl_skin_model = 1;		// (0 isn't used)
 	dl_skin_index = 0;
 	dl_sky = 0;
+	dl_gender = 0;
+	dl_fixed = 0;
 
 	CL_RequestNextDownload();
 }
@@ -2440,6 +2542,8 @@ void CL_WriteConfiguration (void)
 
 	if (cls.state == ca_uninitialized)
 		return;
+
+	Con_SaveHistory ();
 
 	Com_sprintf (path, sizeof(path),"%s/config.cfg",FS_Gamedir());
 	f = FS_fopen (path, "w");

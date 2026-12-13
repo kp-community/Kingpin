@@ -461,6 +461,9 @@ Build a client frame structure
 
 byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
 
+#define	SV_MAX_FRAMELEN			(MAX_MSGLEN - 8)	// a server packet's header is two sequence numbers
+#define	SV_MIN_FRAME_ENTITIES	64					// an overflowing frame is trimmed down to this many entities
+
 /*
 ==================
 SV_WriteFrameToClient
@@ -470,6 +473,8 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 {
 	client_frame_t		*frame, *oldframe;
 	int					lastframe;
+	byte				head[MAX_MSGLEN];
+	int					headsize;
 
 //Com_Printf ("%i -> %i\n", client->lastframe, sv.framenum);
 	// this is the frame we are creating
@@ -505,8 +510,29 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	// delta encode the playerstate
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
 
-	// delta encode the entities
-	SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
+	headsize = msg->cursize;
+	memcpy (head, msg->data, headsize);
+	msg->maxsize = SV_MAX_FRAMELEN;
+
+	// delta encode the entities, leaving out the last ones until they fit
+	for (;;)
+	{
+		SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
+		if (!msg->overflowed || frame->num_entities <= SV_MIN_FRAME_ENTITIES)
+			break;
+
+		// the message holds what was written past its end, about 12 bytes an entity
+		frame->num_entities -= msg->cursize / 12 + 1;
+		if (frame->num_entities < SV_MIN_FRAME_ENTITIES)
+			frame->num_entities = SV_MIN_FRAME_ENTITIES;
+
+		SZ_Clear (msg);
+		SZ_Write (msg, head, headsize);
+	}
+
+	// the datagram is dropped, not the frame
+	if (msg->cursize + client->datagram.cursize > msg->maxsize)
+		client->datagram.overflowed = true;
 }	// 32767 is MAX_MAP_LEAFS
 
 /*

@@ -63,11 +63,25 @@ char *svc_strings[256] =
 
 cvar_t	*download_main;		// N2 (community patch name): 1 = maps are downloaded to main, not to the mod directory
 
+/*
+As the community patch: players/ and models/actors/ are always downloaded to main; with download_main also maps/, textures/, env/
+and sound/. A leading "hires/" is ignored when the file is classified (the name asked for is unchanged).
+*/
+static qboolean CL_DownloadToMain (const char *fn)
+{
+	if (!strncmp (fn, "hires/", 6))
+		fn += 6;
+	if (!strncmp (fn, "players/", 8) || !strncmp (fn, "models/actors/", 14))
+		return true;
+	return download_main->value &&
+		(!strncmp (fn, "maps/", 5) || !strncmp (fn, "textures/", 9) || !strncmp (fn, "env/", 4) || !strncmp (fn, "sound/", 6));
+}
+
 void CL_DownloadFileName(char *dest, int destlen, char *fn)
 {
 	if (!download_main)
 		download_main = Cvar_Get ("download_main", "1", CVAR_ARCHIVE);
-	if (strncmp(fn, "players", 7) == 0 || (download_main->value && strncmp(fn, "maps/", 5) == 0))
+	if (CL_DownloadToMain (fn))
 		Com_sprintf (dest, destlen, "%s/%s", FS_BaseGamedir (), fn);
 	else
 		Com_sprintf (dest, destlen, "%s/%s", FS_Gamedir(), fn);
@@ -1109,9 +1123,10 @@ void CL_ParseDownload (void)
 	// read the data
 	size = MSG_ReadShort (&net_message);
 	percent = MSG_ReadByte (&net_message);
-	if (size == -1)
+	if (size < 0)
 	{
-		Com_Printf ("File not found.\n");
+		if (size == -1)
+			Com_Printf ("File not found.\n");
 		CL_DownloadAddMissing (cls.downloadname);
 		if (cls.download)
 		{
@@ -1268,6 +1283,7 @@ void CL_ParseBaseline (void)
 	newnum = CL_ParseEntityBits ((unsigned *)&bits);
 	es = &cl_entities[newnum].baseline;
 	CL_ParseDelta (&nullstate, es, newnum, bits);
+	CL_LiftGrenadeFromSolid (&nullstate, es);
 }
 
 
@@ -1676,6 +1692,20 @@ typedef struct
 } kp_junior_t;
 extern kp_junior_t	cl_junior_pool[];
 
+/*
+As the community patch: an image configstring is registered only when it starts with '/' (a full path); any other name is
+blanked and not registered.
+*/
+struct image_s *CL_RegisterConfigImage (char *name)
+{
+	if (name[0] != '/')
+	{
+		name[0] = 0;
+		return NULL;
+	}
+	return re.RegisterPic (name);
+}
+
 void CL_UpdateConfigString (char *s, int i)
 {
 	int		n, k;
@@ -1710,7 +1740,7 @@ void CL_UpdateConfigString (char *s, int i)
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
 	{
 		if (cl.refresh_prepped)
-			cl.image_precache[i-CS_IMAGES] = re.RegisterPic (cl.configstrings[i]);
+			cl.image_precache[i-CS_IMAGES] = CL_RegisterConfigImage (cl.configstrings[i]);
 	}
 	else if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS)
 	{

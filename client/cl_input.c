@@ -422,6 +422,9 @@ void CL_ClampPitch (void)
 	{
 		float	sum = cl.viewangles[PITCH] + pitch;
 
+		if (CL_ViewDragging ())
+			return;		// the view is turned by hand in a demo: CL_CalcViewValues holds it to +-89
+
 		// within -180..180: after the server sets a new delta_angles (respawn, teleport) the sum can be whole turns away
 		// from the angle it means
 		if (sum > 180)

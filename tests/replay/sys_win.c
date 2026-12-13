@@ -12,11 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * sys_win.c: the replay host's Windows layer: folders, the renderer library, faults, the window arguments and
- * messages, the recorded clock fed to the renderer's own clock calls, the floating-point state, and the frame read
- * back from the OpenGL library the renderer uses.
- */
+// the replay host's Windows layer
 #include <windows.h>
 #include <direct.h>
 #include <GL/gl.h>
@@ -88,6 +84,33 @@ void Host_PumpMessages (void)
 		TranslateMessage (&msg);
 		DispatchMessageA (&msg);
 	}
+}
+
+// size bytes that end where a no-access page starts; *block is what Host_GuardFree releases
+void *Host_GuardAlloc (size_t size, void **block)
+{
+	SYSTEM_INFO	si;
+	size_t		page, n;
+	DWORD		old;
+	char		*b;
+
+	GetSystemInfo (&si);
+	page = si.dwPageSize;
+	n = (size + page - 1) / page * page + page;
+	b = VirtualAlloc (NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	if (!b || !VirtualProtect (b + n - page, page, PAGE_NOACCESS, &old))
+	{
+		fprintf (stderr, "kpreplay: no guard page (error %lu)\n", GetLastError ());
+		_Exit (REPLAY_FAULT);
+	}
+	*block = b;
+	return b + n - page - size;
+}
+
+void Host_GuardFree (void *block)
+{
+	if (block)
+		VirtualFree (block, 0, MEM_RELEASE);
 }
 
 // ---- the recorded clock: the renderer's imports of timeGetTime and the performance counter are pointed here ----

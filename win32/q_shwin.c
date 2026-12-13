@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdio.h>
 #include <direct.h>
 #include <io.h>
+#include <share.h>
 #include <conio.h>
 #include "../client/cl_sys.h"
 
@@ -160,6 +161,11 @@ int Sys_TruncateFile (FILE *f, long length)
 	return _chsize (_fileno (f), length);
 }
 
+FILE *Sys_FOpenShared (const char *path, const char *mode)
+{
+	return _fsopen (path, mode, _SH_DENYWR);
+}
+
 //============================================
 
 char	findbase[MAX_OSPATH];
@@ -213,8 +219,10 @@ char *Sys_FindFirst (char *path, unsigned musthave, unsigned canthave )
 	findhandle = _findfirst (path, &findinfo);
 	if (findhandle == -1)
 		return NULL;
-	if ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
-		return NULL;
+	// an entry that fails the attribute test is skipped, not the end of the search
+	while ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
+		if (_findnext (findhandle, &findinfo) == -1)
+			return NULL;
 	Com_sprintf (findpath, sizeof(findpath), "%s/%s", findbase, findinfo.name);
 	return findpath;
 }
@@ -225,10 +233,10 @@ char *Sys_FindNext ( unsigned musthave, unsigned canthave )
 
 	if (findhandle == -1)
 		return NULL;
-	if (_findnext (findhandle, &findinfo) == -1)
-		return NULL;
-	if ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
-		return NULL;
+	do
+		if (_findnext (findhandle, &findinfo) == -1)
+			return NULL;
+	while ( !CompareAttributes( findinfo.attrib, musthave, canthave ) );
 
 	Com_sprintf (findpath, sizeof(findpath), "%s/%s", findbase, findinfo.name);
 	return findpath;

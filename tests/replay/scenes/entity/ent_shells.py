@@ -17,9 +17,8 @@ from scenes.common import EYE, RF_SHELL_BLUE, RF_SHELL_GREEN, RF_SHELL_RED, capt
 
 @scene("picture", [1, 2])
 def ent_shells(s: Scene) -> None:
-    """each powerup shell colour and their sum on a round model with smooth normals: first between two frames (the
-    shell closed around the ball), then on one frame, where the shell offsets use other vertices' normals as Kingpin
-    1.21 does"""
+    """each powerup shell colour and their sum on a round model, between two frames and on one frame, where Kingpin
+    1.21 offsets the shell along other vertices' normals"""
     (ball,), _ = room(s, models=["models/gen/ball.mdx"])
     fl = [RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE]
     for frame, text in (

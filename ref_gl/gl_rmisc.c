@@ -40,6 +40,47 @@ byte	dottexture[8][8] =
 	{0,0,0,0,0,0,0,0},
 };
 
+/*
+==================
+R_InitLaserTexture
+
+The rail trail's texture, white with its shape in the alpha (a sine squared along the strip and across it). Left half, 16
+columns by 16 rows: the strip, rising over the first 8 columns and flat after them. Right half: the flare, a bump that
+peaks in the middle, brightened by half and clamped.
+==================
+*/
+static void R_InitLaserTexture (void)
+{
+	int		column, row, a, strip;
+	float	across, along;
+	byte	pixels[16][32][4];
+
+	for (row = 0; row < 16; row++)
+	{
+		across = sin (row * M_PI / 15);
+		across *= across;
+		strip = (int)(255 * across);
+		for (column = 0; column < 32; column++)
+		{
+			along = sin ((column & 15) * M_PI / 15);
+			along *= along;
+			if (column < 8)
+				a = (int)(along * across * 255);
+			else if (column < 16)
+				a = strip;
+			else
+				a = (int)(along * across * 255 * 1.5f);
+			pixels[row][column][0] = 255;
+			pixels[row][column][1] = 255;
+			pixels[row][column][2] = 255;
+			pixels[row][column][3] = (byte)(a > 255 ? 255 : a);
+		}
+	}
+	r_lasertexture = GL_LoadPic ("***r_laser***", (byte *)pixels, 32, 16, it_kp_1, 32);
+	GL_Bind (r_lasertexture->texnum);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
+}
+
 void R_InitParticleTexture (void)
 {
 	int		column, row;
@@ -70,6 +111,8 @@ void R_InitParticleTexture (void)
 		}
 	}
 	r_notexture = GL_LoadPic ("***r_notexture***", (byte *)pixels, 8, 8, it_wall, 32);
+
+	R_InitLaserTexture ();
 }
 
 

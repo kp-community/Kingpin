@@ -12,12 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * readback.c: a shot. The finished back buffer of the renderer's context is read before EndFrame swaps it, hashed and,
- * with --pictures, written as <out>/kpshot_<n>.tga. Its hash line (RGB rows, bottom-up as read back):
- *   shot <n> <w>x<h> frame=<first 16 hex of the SHA-256> tiles=<4 hex per 32x32 tile, rows from the bottom>
- * The tile hashes (16-bit FNV-1a) say which parts of a frame that differs have changed.
- */
+// a shot: the finished frame, read back before EndFrame swaps it, hashed and optionally written as a TGA
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"

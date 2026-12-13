@@ -10,27 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""content.py: writes the generated game folder the synthetic scenes play on (DIR/main/...), through run.py content DIR.
-Nothing comes from game data; it is made at test time and never committed. Standard library only.
-
-What it writes (names as the scenes register them):
-  pics/colormap.pcx                     the palette (the renderer refuses to start without it)
-  pics/conchars.tga, conchars2.tga, conchars3.tga, conchars_high_11x11.tga   console and HUD fonts (letters, digits
-                                        and some punctuation readable, the rest bit patterns)
-  pics/gen_*.tga, pics/gen_cross.pcx    2D pictures (one with alpha, one paletted)
-  textures/gen/*, textures/gen2/*       world textures of the two map variants
-  env/gen{rt,bk,lf,ft,up,dn}.tga, env/gen2*   two skies
-  maps/gen_rooms.bsp, maps/gen_rooms2.bsp, maps/gen_dry.bsp    two rooms (bsp.py); a variant without sky and water
-  models/gen/twobox.mdx                 two sub-objects (a base and a bobbing top), 8 frames, two skins
-  models/gen/box.md2                    one box, 4 frames
-  models/gen/cube.md2                   a small cube, 4 equal frames
-  models/gen/ball.mdx                   a low-poly sphere with shared vertices and smooth normals, 2 equal frames
-  models/gen/anim.mdx + anim.frames     a vertex model with states, blends and a rigid layer (the animation layer)
-  models/gen/md3box.mdx + md3box.md3    an MD3 replacement (same frame count) and its .frames
-  models/gen/gltfbox.mdx + gltfbox.glb + gltfbox.mdx.props   a glTF replacement with a .props file
-  models/gen/badgltf.mdx + badgltf.glb  a glTF replacement refused for a documented reason (base colour factor above 1)
-  sprites/gen_flare.sp2 + gen_flare.tga a sprite
-"""
+"""content.py: writes the generated game folder (DIR/main) the synthetic scenes play on."""
 
 from pathlib import Path
 
@@ -38,6 +18,10 @@ from gen import bsp, formats
 from gen.formats import RGB
 
 ICON_RADIUS = 14
+MANY_MODELS = 512  # the world model and 511 of these fill the renderer's 512 model slots; one more is past them
+MANY_PICS = 900  # well inside the renderer's 1024 images, with the ones it makes itself and the map's
+LONG_MODEL = "models/gen/" + "m" * 48 + ".md2"
+LONG_PIC = "pics/gen/" + "p" * 50 + ".tga"
 
 
 def write(root: Path, rel: str, data: bytes) -> None:
@@ -96,6 +80,7 @@ def _world(root: Path) -> None:
     _textures(root, "gen2", (60, -20, -40))
     write(root, "maps/gen_rooms.bsp", bsp.two_rooms("gen"))
     write(root, "maps/gen_rooms2.bsp", bsp.two_rooms("gen2", light=(120, 140, 190), styles_a=(0, 255, 255, 255)))
+    write(root, "maps/gen_glassdoor.bsp", bsp.two_rooms("gen", glass_door=True))
     write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
 
 
@@ -158,7 +143,6 @@ def _models(root: Path) -> None:
     write(root, "models/gen/badgltf.mdx", formats.mdx(one, ["models/gen/badgltf.tga"]))
     bad = formats.glb_box((-14, -14, 0), (14, 14, 28), png_a, factor=[2.0, 0.5, 0.5, 1.0])
     write(root, "models/gen/badgltf.glb", bad)
-    # sprite
     flare = [
         (255, 220, 120, max(0, 255 - 16 * int(((x - 16) ** 2 + (y - 16) ** 2) ** 0.5)))
         for y in range(32)
@@ -168,8 +152,55 @@ def _models(root: Path) -> None:
     write(root, "sprites/gen_flare.sp2", formats.sp2([(32, 32, 16, 16, "sprites/gen_flare.tga")]))
 
 
+def _replacements(root: Path) -> None:
+    """replacements refused for a documented reason, a hires/ model that replaces its original, models that are only
+    a replacement, a missing skin"""
+    skin_c = texture((60, 60, 200), (220, 220, 240))
+    four = [[(0, 0, 2 * f)] for f in range(4)]
+    orig = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], four)
+    tall = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 40))], [[(0, 0, 2 * f)] for f in range(6)])
+    write(root, "models/gen/md3bad.tga", skin_c)
+    write(root, "models/gen/md3bad.mdx", formats.mdx(orig, ["models/gen/md3bad.tga"]))
+    write(root, "models/gen/md3bad.md3", formats.md3(tall, "models/gen/md3bad.tga"))
+    png_c = formats.png(16, 16, formats.checker(16, 16, (60, 200, 60), (240, 240, 240), cell=4))
+    write(root, "models/gen/twice.tga", skin_c)
+    write(root, "models/gen/twice.mdx", formats.mdx(orig, ["models/gen/twice.tga"]))
+    write(root, "models/gen/twice.glb", formats.glb_box((-14, -14, 0), (14, 14, 28), png_c))
+    write(root, "models/gen/twice.md3", formats.md3(orig, "models/gen/twice.tga"))
+    cone = formats.AliasMesh.boxes([(0, (-8, -8, 0), (8, 8, 48)), (0, (-16, -16, 0), (16, 16, 8))], [[(0, 0, 0)] * 2])
+    write(root, "models/gen/md3only.tga", texture((220, 140, 40), (250, 230, 200)))
+    write(root, "models/gen/md3only.md3", formats.md3(cone, "models/gen/md3only.tga"))
+    write(root, "models/gen/glbonly.glb", formats.glb_box((-16, -8, 0), (16, 8, 40), png_c))
+    write(root, "models/gen/hiresbad.tga", skin_c)
+    write(root, "models/gen/hiresbad.mdx", formats.mdx(orig, ["models/gen/hiresbad.tga"]))
+    two = formats.AliasMesh.boxes([(0, (-20, -20, 0), (20, 20, 16))], four[:2])
+    write(root, "hires/models/gen/hiresbad.mdx", formats.mdx(two, ["models/gen/hiresbad.tga"]))
+    write(root, "models/gen/noskin.mdx", formats.mdx(orig, ["models/gen/noskin_none.tga"]))
+    write(root, "models/gen/hiresok.tga", skin_c)
+    write(root, "models/gen/hiresok.mdx", formats.mdx(orig, ["models/gen/hiresok.tga"]))
+    wide = formats.AliasMesh.boxes([(0, (-24, -24, 0), (24, 24, 12))], four)
+    write(root, "hires/models/gen/hiresok.mdx", formats.mdx(wide, ["models/gen/hiresok.tga"]))
+
+
+def _many(root: Path) -> None:
+    """copies of one model and of one small picture, for the renderer's registration slots, and the long names"""
+    colours = ((200, 60, 60), (60, 180, 60), (60, 90, 220), (220, 200, 60))
+    cube = formats.AliasMesh.boxes([(0, (-4, -4, 0), (4, 4, 8))], [[(0, 0, 0)]])
+    for k, c in enumerate(colours):
+        write(root, f"models/gen/many/s{k}.tga", texture(c, c))
+    for k in range(MANY_MODELS):
+        write(root, f"models/gen/many/c{k:03d}.md2", formats.md2(cube, [f"models/gen/many/s{k % 4}.tga"]))
+    write(root, LONG_MODEL, formats.md2(cube, ["models/gen/many/s3.tga"]))
+    for k in range(MANY_PICS):
+        c = (40 + (k % 30) * 7, 40 + (k // 30) * 7, 200 - (k % 30) * 5)
+        write(root, f"pics/gen/many/p{k:03d}.tga", texture(c, c, 8, 8))
+    write(root, LONG_PIC, texture((250, 120, 200), (250, 120, 200), 16, 16))
+
+
 def build(root: Path) -> None:
     pal = formats.palette()
     _pictures(root, pal)
     _world(root)
     _models(root)
+    _replacements(root)
+    _many(root)

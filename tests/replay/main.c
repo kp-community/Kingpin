@@ -12,22 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * main.c: kpreplay, the replay host. It plays a renderer recording (refrec.h) into a renderer library and writes the
- * hash lines of the frames it is asked for to <out>/shots.txt, after a header that says what they are valid for.
- *
- *   kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all] [--pictures]
- *            [--set NAME VALUE]... [--gl-driver LIB] [--show-window]
- *
- * Shots are world frame numbers, counted from 1 after each BeginRegistration (--count-all: every EndFrame from the
- * start). Files come from DIR/main. Cvars answer as the engine did, --set last wins; --gl-driver is the OpenGL library
- * the renderer loads and the shots are read from. The renderer's window stays hidden and takes no focus (--show-window
- * shows it). <out> also gets replay.log (what the renderer printed, the mismatches) and gamedir/ (the renderer's
- * FS_Gamedir).
- *
- * Exit: 0 played as recorded, 1 return values or files differ from the recording's, 2 usage, 3 fatal Sys_Error,
- * 4 an ERR_DROP the recording does not have, 5 Init failed, 6 a fault.
- */
+// kpreplay, the replay host: plays a renderer recording into a renderer library and writes the hashes of the
+// frames it is asked for (tests/README.md has its options and exit codes)
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
@@ -38,7 +24,7 @@ counts_t	counts;
 static void Usage (void)
 {
 	fprintf (stderr, "usage: kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] [--count-all]\n"
-		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window]\n");
+		"         [--pictures] [--set NAME VALUE]... [--gl-driver LIB] [--show-window] [--guard] [--data any]\n");
 	exit (REPLAY_USAGE);
 }
 
@@ -80,6 +66,13 @@ static void ParseArgs (int argc, char **argv)
 			opt.pictures = true;
 		else if (!strcmp (argv[i], "--show-window"))
 			opt.show_window = true;
+		else if (!strcmp (argv[i], "--guard"))
+			opt.guard = true;
+		else if (!strcmp (argv[i], "--data") && i + 1 < argc && !strcmp (argv[i + 1], "any"))
+		{
+			opt.data_any = true;
+			i++;
+		}
 		else
 			Usage ();
 	}
@@ -87,7 +80,6 @@ static void ParseArgs (int argc, char **argv)
 		Usage ();
 }
 
-// creates the folder and the ones above it
 static void MakeDirs (const char *path)
 {
 	char	buf[MAX_PATH_TEXT], *s, c;
@@ -166,6 +158,14 @@ static const char *GLDriver (void)
 	return strdup (name ? name : "opengl32");
 }
 
+static int Skipped (void)
+{
+	printf ("skipped: the game folder is not the data this recording was made on (--data any plays it anyway)\n");
+	Rec_CloseLog ();
+	fflush (NULL);
+	return REPLAY_SKIPPED;
+}
+
 int main (int argc, char **argv)
 {
 	char	path[MAX_PATH_TEXT];
@@ -181,6 +181,10 @@ int main (int argc, char **argv)
 		return REPLAY_USAGE;
 	}
 
+	Imp_OpenPaks ();
+	if (Rec_HasData () && !Imp_CheckPaks () && !opt.data_any)
+		return Skipped ();
+
 	snprintf (path, sizeof (path), "%s/gamedir", opt.out);
 	MakeDirs (path);
 	if (!Play_Connect (path))
@@ -191,6 +195,8 @@ int main (int argc, char **argv)
 		"found %d; unknown fields %d; drops %d\n", counts.calls, rec_num_lines, counts.mismatches, counts.unused_imports, counts.new_cvars, counts.missing_files,
 		counts.unknown_fields, counts.drops);
 	WriteShots ();
+	if (counts.other_data && !opt.data_any)
+		_Exit (Skipped ());
 
 	// no Shutdown unless recorded (a recording can end without one), so the process ends here
 	Rec_Log ("done\n");

@@ -453,11 +453,12 @@ void CL_PrepRefresh (void)
 
 	Con_SetStatus ("images");
 	SCR_UpdateScreen ();
-	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
+	for (i=1 ; i<MAX_IMAGES ; i++)
 	{
-		cl.image_precache[i] = re.RegisterPic (cl.configstrings[CS_IMAGES+i]);
+		cl.image_precache[i] = CL_RegisterConfigImage (cl.configstrings[CS_IMAGES+i]);
 		Sys_SendKeyEvents ();	// pump message loop
-		nimages++;
+		if (cl.image_precache[i])
+			nimages++;
 	}
 	images_ms = LOAD_MS (tp);
 	KPLOG (LA_MAP, LL_DEBUG, "map.images", "count=%d ms=%d", nimages, images_ms);
@@ -571,8 +572,8 @@ void CL_PrepRefresh (void)
 	Perf_Reset ();
 	CL_NetStats_Reset ();		// net.window starts after the load too (cl_netstats.c)		// the perf window starts after the load (its frames would be one long hitch; kpperf.c)
 
-	// clear any lines of console text
-	Con_ClearNotify ();
+	// clear any lines of console text (chat stays)
+	Con_ClearNotifyKeepChat ();
 
 	SCR_UpdateScreen ();
 	cl.refresh_prepped = true;

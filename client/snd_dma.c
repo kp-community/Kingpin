@@ -47,6 +47,7 @@ channel_t   channels[MAX_CHANNELS];
 
 qboolean	snd_initialized = false;
 int			sound_started=0;
+static qboolean	s_commands_added;	// S_Init added its commands; they stay when the device fails to start
 
 dma_t		dma;
 
@@ -284,6 +285,28 @@ int S_DeviceSpeed (void)
 
 /*
 ================
+S_RemoveCommands
+
+Removes the commands S_Init adds
+================
+*/
+static void S_RemoveCommands (void)
+{
+	if (!s_commands_added)
+		return;
+	s_commands_added = false;
+
+	Cmd_RemoveCommand("play");
+	Cmd_RemoveCommand("stopsound");
+	Cmd_RemoveCommand("soundlist");
+	Cmd_RemoveCommand("soundinfo");
+	Cmd_RemoveCommand("soundlistout");
+	Cmd_RemoveCommand("s_setlist");
+	Cmd_RemoveCommand("s_setplay");
+}
+
+/*
+================
 S_Init
 ================
 */
@@ -332,6 +355,7 @@ void S_Init (void)
 		Cmd_AddCommand("soundlist", S_SoundList);
 		Cmd_AddCommand("soundinfo", S_SoundInfo_f);
 		Cmd_AddCommand("soundlistout", S_SoundListOut_f);
+		s_commands_added = true;
 
 		if (!SNDDMA_Init())
 			return;
@@ -364,6 +388,8 @@ void S_Shutdown(void)
 	int		i;
 	sfx_t	*sfx;
 
+	S_RemoveCommands ();
+
 	if (!sound_started)
 		return;
 
@@ -371,14 +397,6 @@ void S_Shutdown(void)
 	SNDDMA_Shutdown();
 
 	sound_started = 0;
-
-	Cmd_RemoveCommand("play");
-	Cmd_RemoveCommand("stopsound");
-	Cmd_RemoveCommand("soundlist");
-	Cmd_RemoveCommand("soundinfo");
-	Cmd_RemoveCommand("soundlistout");	// S_Init adds it; without this snd_restart warned "already defined" (seen in the log, 2026-12-05)
-	Cmd_RemoveCommand("s_setlist");
-	Cmd_RemoveCommand("s_setplay");
 
 	// free all sounds
 	S_SetRegistration ();		// the sets first (they point at sounds)
@@ -761,7 +779,7 @@ void S_IssuePlaysound (playsound_t *ps)
 	if (s_show->value)
 		Com_Printf ("Issue %i\n", ps->begin);
 	// pick a channel to play on
-	ch = S_PickChannel(ps->entnum, ps->entchannel);
+	ch = ps->sfx->name[0] ? S_PickChannel(ps->entnum, ps->entchannel) : NULL;
 	if (!ch)
 	{
 		S_FreePlaysound (ps);
@@ -947,7 +965,10 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 	if (timeofs < 0)
 		timeofs = 0;
 
-	if (origin)
+	// a brush model's sound follows the entity (CL_GetEntitySoundOrigin) rather than the sent origin
+	if (origin && !(entnum >= 1 && entnum < MAX_EDICTS
+		&& cl_entities[entnum].serverframe == cl.frame.serverframe
+		&& cl_entities[entnum].current.solid == 31))
 	{
 		VectorCopy (origin, ps->origin);
 		ps->fixed_origin = true;
@@ -1118,6 +1139,7 @@ void S_AddLoopSounds (void)
 	sfxcache_t	*sc;
 	int			num;
 	entity_state_t	*ent;
+	vec3_t		org;
 
 	if (cl_paused->value)
 		return;
@@ -1155,7 +1177,8 @@ void S_AddLoopSounds (void)
 		ent = &cl_parse_entities[num];
 
 		// find the total contribution of all sounds of this type
-		S_SpatializeOrigin (ent->origin, 255.0, SOUND_LOOPATTENUATE,
+		CL_GetEntitySoundOrigin (ent->number, org);
+		S_SpatializeOrigin (org, 255.0, SOUND_LOOPATTENUATE,
 			&left_total, &right_total);
 		for (j=i+1 ; j<cl.frame.num_entities ; j++)
 		{
@@ -1166,7 +1189,8 @@ void S_AddLoopSounds (void)
 			num = (cl.frame.parse_entities + j)&(MAX_PARSE_ENTITIES-1);
 			ent = &cl_parse_entities[num];
 
-			S_SpatializeOrigin (ent->origin, 255.0, SOUND_LOOPATTENUATE, 
+			CL_GetEntitySoundOrigin (ent->number, org);
+			S_SpatializeOrigin (org, 255.0, SOUND_LOOPATTENUATE,
 				&left, &right);
 			left_total += left;
 			right_total += right;

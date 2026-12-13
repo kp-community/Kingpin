@@ -127,6 +127,7 @@ The flags will be or'ed in if the variable exists.
 cvar_t *Cvar_Get (char *var_name, char *var_value, int flags)
 {
 	cvar_t	*var;
+	cvar_t	**link;
 	
 	if (flags & (CVAR_USERINFO | CVAR_SERVERINFO))
 	{
@@ -163,8 +164,10 @@ cvar_t *Cvar_Get (char *var_name, char *var_value, int flags)
 	var->value = atof (var->string);
 
 	// link the variable in
-	var->next = cvar_vars;
-	cvar_vars = var;
+	for (link = &cvar_vars ; *link && strcmp ((*link)->name, var->name) < 0 ; link = &(*link)->next)
+		;
+	var->next = *link;
+	*link = var;
 
 	var->flags = flags;
 

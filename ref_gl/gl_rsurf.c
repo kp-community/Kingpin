@@ -544,14 +544,269 @@ void R_RenderBrushPoly (msurface_t *surf)
 
 /*
 ================
+R_RotateForBrushEntity
+
+R_RotateForEntity turns pitch and roll the other way round for brush models.
+================
+*/
+void R_RotateForBrushEntity (entity_t *ent)
+{
+	ent->angles[0] = -ent->angles[0];
+	ent->angles[2] = -ent->angles[2];
+	R_RotateForEntity (ent);
+	ent->angles[0] = -ent->angles[0];
+	ent->angles[2] = -ent->angles[2];
+}
+
+/*
+================
 R_DrawAlphaSurfaces
 
-Draw water surfaces and windows.
+Draw water surfaces and windows, and the translucent entities between them.
 The BSP tree is waled front to back, so unwinding the chain
 of alpha_surfaces will draw back to front, giving proper ordering.
+
+The faces of brush entities are moved into that order first (R_SortAlphaSurfaces) and drawn with their entity's matrix.
+An entity of the translucent list (R_DrawEntitiesOnList, far to near) is drawn before the first face that is
+between it and the eye, so what is behind a window is drawn before the window; the entities no face hides come last.
 ================
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
+
+static entity_t	*alpha_space;		// the brush entity whose matrix is loaded (NULL = the world's)
+static int		alpha_ents_left;	// entities of the translucent list not drawn yet
+
+// the entity's axes: a point relative to its origin in the model's own space is (d.fwd, -d.right, d.up), as R_DrawBrushModel's modelorg
+typedef struct
+{
+	const entity_t	*ent;
+	int				framecount;
+	qboolean		rotated;
+	vec3_t			fwd, right, up;
+} alpha_basis_t;
+static alpha_basis_t	alpha_basis;
+
+static void R_AlphaBasis (entity_t *ent)
+{
+	if (alpha_basis.ent == ent && alpha_basis.framecount == r_framecount)
+		return;
+	alpha_basis.ent = ent;
+	alpha_basis.framecount = r_framecount;
+	alpha_basis.rotated = ent->angles[0] || ent->angles[1] || ent->angles[2];
+	if (alpha_basis.rotated)
+		AngleVectors (ent->angles, alpha_basis.fwd, alpha_basis.right, alpha_basis.up);
+}
+
+static void R_AlphaToEntitySpace (entity_t *ent, const vec3_t in, vec3_t out)
+{
+	vec3_t	d;
+
+	R_AlphaBasis (ent);
+	VectorSubtract (in, ent->origin, d);
+	if (!alpha_basis.rotated)
+	{
+		VectorCopy (d, out);
+		return;
+	}
+	out[0] = DotProduct (d, alpha_basis.fwd);
+	out[1] = -DotProduct (d, alpha_basis.right);
+	out[2] = DotProduct (d, alpha_basis.up);
+}
+
+static void R_AlphaFromEntitySpace (entity_t *ent, const vec3_t in, vec3_t out)
+{
+	R_AlphaBasis (ent);
+	if (!alpha_basis.rotated)
+	{
+		VectorAdd (in, ent->origin, out);
+		return;
+	}
+	VectorMA (ent->origin, in[0], alpha_basis.fwd, out);
+	VectorMA (out, -in[1], alpha_basis.right, out);
+	VectorMA (out, in[2], alpha_basis.up, out);
+}
+
+// whether the point is inside the edges of the (convex) polygon, on its plane; a warped face's polygons are tested by
+// their rim (without the centre vertex and the repeated first rim vertex)
+static qboolean R_PointInPoly (const glpoly_t *poly, qboolean warped, const vec3_t normal, const vec3_t point)
+{
+	const float	*first, *v0, *v1;
+	vec3_t		edge, rel, cross;
+	float		d;
+	int			i, numverts, side = 0;
+
+	first = warped ? poly->verts[1] : poly->verts[0];
+	numverts = warped ? poly->numverts - 2 : poly->numverts;
+	for (i = 0, v0 = first; i < numverts; i++, v0 = v1)
+	{
+		v1 = i + 1 < numverts ? v0 + VERTEXSIZE : first;
+		VectorSubtract (v1, v0, edge);
+		VectorSubtract (point, v0, rel);
+		CrossProduct (edge, rel, cross);
+		d = DotProduct (cross, normal);
+		if (d == 0)
+			continue;
+		if (!side)
+			side = d > 0 ? 1 : -1;
+		else if ((d > 0 ? 1 : -1) != side)
+			return false;
+	}
+	return true;
+}
+
+// whether the straight line from one world point to another passes through the surface (its polygons; the faces of
+// brush entities in their entity's space)
+static qboolean R_SurfaceBlocks (const msurface_t *surf, const vec3_t from, const vec3_t to)
+{
+	vec3_t			a, b, hit;
+	float			da, db;
+	const glpoly_t	*poly;
+
+	if (surf->alpha_entity)
+	{
+		R_AlphaToEntitySpace (surf->alpha_entity, from, a);
+		R_AlphaToEntitySpace (surf->alpha_entity, to, b);
+	}
+	else
+	{
+		VectorCopy (from, a);
+		VectorCopy (to, b);
+	}
+
+	da = DotProduct (a, surf->plane->normal) - surf->plane->dist;
+	db = DotProduct (b, surf->plane->normal) - surf->plane->dist;
+	if (da * db > 0 || da == db)
+		return false;
+
+	VectorSubtract (b, a, hit);
+	VectorMA (a, da / (da - db), hit, hit);
+	for (poly = surf->polys; poly; poly = poly->next)
+		if (R_PointInPoly (poly, (surf->flags & SURF_DRAWTURB) != 0, surf->plane->normal, hit))
+			return true;
+	return false;
+}
+
+// the middle of the surface's first polygon (a warped polygon's centre vertex), in world space
+static void R_AlphaSurfaceCenter (const msurface_t *surf, vec3_t center)
+{
+	const glpoly_t	*poly = surf->polys;
+	const float		*v;
+	int				i;
+
+	if (surf->flags & SURF_DRAWTURB)
+		VectorCopy (poly->verts[0], center);
+	else
+	{
+		VectorClear (center);
+		for (i = 0, v = poly->verts[0]; i < poly->numverts; i++, v += VERTEXSIZE)
+			VectorAdd (center, v, center);
+		VectorScale (center, 1.0f / poly->numverts, center);
+	}
+	if (surf->alpha_entity)
+		R_AlphaFromEntitySpace (surf->alpha_entity, center, center);
+}
+
+/*
+================
+R_SortAlphaSurfaces
+
+The faces of brush entities were chained in front of the world's (the entities are drawn after the world). Each goes in
+front of the first face of the chain that is between it and the eye, so a door's glass behind a window is drawn before the window.
+================
+*/
+static void R_SortAlphaSurfaces (void)
+{
+	msurface_t	*s, *next, *world = NULL, **wtail = &world, *brush = NULL, **btail = &brush, **link;
+	vec3_t		center;
+
+	for (s = r_alpha_surfaces; s; s = s->texturechain)
+		if (s->alpha_entity)
+			break;
+	if (!s)
+		return;
+
+	for (s = r_alpha_surfaces; s; s = next)
+	{
+		next = s->texturechain;
+		s->texturechain = NULL;
+		if (s->alpha_entity)
+		{
+			*btail = s;
+			btail = &s->texturechain;
+		}
+		else
+		{
+			*wtail = s;
+			wtail = &s->texturechain;
+		}
+	}
+
+	r_alpha_surfaces = world;
+	for (s = brush; s; s = next)
+	{
+		next = s->texturechain;
+		R_AlphaSurfaceCenter (s, center);
+		for (link = &r_alpha_surfaces; *link; link = &(*link)->texturechain)
+			if (R_SurfaceBlocks (*link, r_origin, center))
+				break;
+		s->texturechain = *link;
+		*link = s;
+	}
+}
+
+static void R_AlphaState (void)
+{
+	qglDisable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+	qglEnable (GL_BLEND);
+	GL_TexEnv( GL_MODULATE );
+}
+
+// the matrix of the world, or of a brush entity for its faces
+static void R_AlphaSpace (entity_t *ent)
+{
+	if (ent == alpha_space)
+		return;
+	qglLoadMatrixf (r_world_matrix);
+	if (ent)
+		R_RotateForBrushEntity (ent);
+	alpha_space = ent;
+}
+
+static void R_DrawAlphaSurfaceInSpace (msurface_t *surf, float intensity)
+{
+	R_AlphaSpace (surf->alpha_entity);
+	R_DrawAlphaSurface (surf, intensity);
+}
+
+// an entity of the translucent list (without depth writes), and the translucent faces it chains (a brush model) with it
+static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
+{
+	msurface_t	*chained = r_alpha_surfaces, *s;
+
+	R_AlphaSpace (NULL);
+	qglDepthMask (0);
+	R_DrawTranslucentEntity (te->ent);
+	te->ent = NULL;
+	alpha_ents_left--;
+	qglDepthMask (depthmask);
+	R_AlphaState ();
+
+	for (s = r_alpha_surfaces; s != chained; s = s->texturechain)
+		R_DrawAlphaSurfaceInSpace (s, intensity);
+	r_alpha_surfaces = chained;
+}
+
+// the entities of the translucent list that the surface hides from the eye
+static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float intensity)
+{
+	int		i;
+
+	for (i = 0; alpha_ents_left && i < r_num_transents; i++)
+		if (r_transents[i].ent && R_SurfaceBlocks (surf, r_origin, r_transents[i].center))
+			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
+}
 
 void R_DrawAlphaSurfaces (void)
 {
@@ -563,12 +818,11 @@ void R_DrawAlphaSurfaces (void)
 	// go back to the world matrix
 	//
     qglLoadMatrixf (r_world_matrix);
+	alpha_space = NULL;
+	alpha_ents_left = r_num_transents;
 
-	qglDisable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-	qglEnable (GL_BLEND);
-	GL_TexEnv( GL_MODULATE );
+	R_AlphaState ();
+	R_SortAlphaSurfaces ();
 
 	// the textures are prescaled up for a better lighting range,
 	// so scale it back down
@@ -585,7 +839,11 @@ void R_DrawAlphaSurfaces (void)
 
 		qglDepthMask (0);
 		for (i = 0; i < n; i++)
-			R_DrawAlphaSurface (group[i], intens);
+		{
+			R_DrawEntitiesBehind (group[i], 0, intens);
+			R_DrawAlphaSurfaceInSpace (group[i], intens);
+		}
+		R_AlphaSpace (NULL);
 		qglDepthMask (1);
 		qglColorMask (0, 0, 0, 0);
 		for (i = 0; i < n; i++)
@@ -595,7 +853,17 @@ void R_DrawAlphaSurfaces (void)
 	}
 
 	for (s=r_alpha_surfaces ; s ; s=s->texturechain)
-		R_DrawAlphaSurface (s, intens);
+	{
+		R_DrawEntitiesBehind (s, 1, intens);
+		R_DrawAlphaSurfaceInSpace (s, intens);
+	}
+
+	// the entities no face hides from the eye
+	for (i = 0; alpha_ents_left && i < r_num_transents; i++)
+		if (r_transents[i].ent)
+			R_DrawAlphaEntity (&r_transents[i], 1, intens);
+	R_AlphaSpace (NULL);
+	r_num_transents = 0;
 
 	GL_TexEnv( GL_REPLACE );
 	qglColor4f (1,1,1,1);
@@ -777,6 +1045,7 @@ void R_DrawInlineBModel (void)
 		{
 			if (R_SurfaceIsTranslucent (surf))
 			{
+				surf->alpha_entity = currententity;
 				surf->texturechain = r_alpha_surfaces;
 				r_alpha_surfaces = surf;
 			}
@@ -826,6 +1095,7 @@ void R_DrawOverlaySurface (msurface_t *surf)
 		// the overlay's translucent group (sorted, no depth writes); the map's chain only if the group cannot take it
 		if ( !OVL_QueueAlpha( surf ) )
 		{
+			surf->alpha_entity = NULL;
 			surf->texturechain = r_alpha_surfaces;
 			r_alpha_surfaces = surf;
 		}
@@ -1040,12 +1310,7 @@ static void R_DrawBrushModel_ (entity_t *ent)
 	}
 
 	qglPushMatrix ();
-	// R_RotateForEntity turns pitch and roll the other way round for brush models
-	ent->angles[0] = -ent->angles[0];
-	ent->angles[2] = -ent->angles[2];
-	R_RotateForEntity (ent);
-	ent->angles[0] = -ent->angles[0];
-	ent->angles[2] = -ent->angles[2];
+	R_RotateForBrushEntity (ent);
 
 	GL_EnableMultitexture (true);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
@@ -1163,6 +1428,7 @@ void R_RecursiveWorldNode (mnode_t *node)
 		}
 		else if (R_SurfaceIsTranslucent (surf))
 		{
+			surf->alpha_entity = NULL;
 			surf->texturechain = r_alpha_surfaces;
 			r_alpha_surfaces = surf;
 		}
