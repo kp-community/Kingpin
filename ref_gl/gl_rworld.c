@@ -1067,6 +1067,7 @@ static void WL_FrameUniforms (void)
 
 	if (wl_uniform_frame == r_framecount && wl_uniform_ent == r_dlight_ent)
 		return;
+	GLP_Use (&wl_prog);
 	if (wl_uniform_frame != r_framecount)
 	{
 		for (i = 0; i < 256; i++)
@@ -1076,12 +1077,11 @@ static void WL_FrameUniforms (void)
 			wl_ls[i * 3 + 2] = ls[i].rgb[2] * gl_modulate->value;
 		}
 		wl_ls[254 * 3 + 0] = wl_ls[254 * 3 + 1] = wl_ls[254 * 3 + 2] = 1.0f;		// fullbright surface without lightmap data
+		GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
 	}
 	wl_uniform_frame = r_framecount;
 	wl_uniform_ent = r_dlight_ent;
 	WL_LightArrays (dl, dc);
-	GLP_Use (&wl_prog);
-	GLP_Set3fvN (&wl_prog, wl_u_ls, 256, wl_ls);
 	GLP_Set4fvN (&wl_prog, wl_u_dl, 32, dl);
 	GLP_Set4fvN (&wl_prog, wl_u_dc, 32, dc);
 }
@@ -1094,11 +1094,12 @@ static void WL_FrameUniformsProps (void)
 	WL_FrameUniforms ();			// fills wl_ls and uploads the plain program's (the arrays below are made the same way)
 	if (wlp_uniform_frame == r_framecount && wlp_uniform_ent == r_dlight_ent)
 		return;
+	GLP_Use (&wl_pprog);
+	if (wlp_uniform_frame != r_framecount)
+		GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
 	wlp_uniform_frame = r_framecount;
 	wlp_uniform_ent = r_dlight_ent;
 	WL_LightArrays (dl, dc);
-	GLP_Use (&wl_pprog);
-	GLP_Set3fvN (&wl_pprog, wlp_u_ls, 256, wl_ls);
 	GLP_Set4fvN (&wl_pprog, wlp_u_dl, 32, dl);
 	GLP_Set4fvN (&wl_pprog, wlp_u_dc, 32, dc);
 }
