@@ -179,8 +179,18 @@ void Imp_CvarEvent (const char *line)
 	if (!RR_Arg (&t, 1) || !RR_Arg (&t, 2))
 		return;
 	c = FindCvar (t.tok[1]);
-	if (c)
-		SetCvar (c, t.tok[2], Rec_Modified (line));
+	if (!c)
+		return;
+	if (opt.gl_driver && !_stricmp (c->name, "gl_driver"))
+	{
+		// --gl-driver is only the library the renderer has loaded: the cvar holds what the recording says,
+		// so a scene can show the renderer the stock driver's name
+		c->string = strdup (t.tok[2]);
+		c->value = (float)atof (c->string);
+		c->modified = Rec_Modified (line);
+		return;
+	}
+	SetCvar (c, t.tok[2], Rec_Modified (line));
 }
 
 // ---- files ----
