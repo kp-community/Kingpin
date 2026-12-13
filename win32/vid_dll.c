@@ -968,7 +968,7 @@ void VID_CheckChanges (void)
 	if ( vid_ref->modified )
 	{
 		cl.force_refdef = true;		// can't use a paused refdef
-		S_ClearBuffer();			// the sounds that play go on (as in the community patch)
+		S_ClearBuffer();
 	}
 	while (vid_ref->modified)
 	{

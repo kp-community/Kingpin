@@ -37,6 +37,7 @@ extern cvar_t	*s_reverb;
 #define RV_MIX_MIN		-96.0f		// dB: no reverb
 #define RV_TIME_MIN		0.001f		// ms
 #define RV_UNDERWATER	0.1f		// smoothing of the mix under water (1: none)
+#define RV_SILENT		1.0e-15f	// a fed-back value below this is set to 0, before it decays into slow denormals
 
 #define RV_PROBE_DIST	1200		// how far the room is measured, in each of the six directions
 #define RV_MOVE_XY		32			// the listener has to move this far in the plane, or RV_MOVE_Z up or down, for a new measurement
@@ -65,6 +66,7 @@ static float		rv_time_ms;
 static float		rv_under;					// the one-pole smoothing of the mix: the previous output
 
 static qboolean		rv_dirty = true;			// the reverb starts from silence at the next measurement
+static int			rv_last_frame;				// cl.frame.serverframe when the listener was last looked at
 static vec3_t		rv_last_org;
 static qboolean		rv_last_underwater;
 static float		rv_mix_db, rv_time_set;		// the smoothed measurement (0: none yet)
@@ -168,10 +170,10 @@ static float S_ReverbWall (vec3_t org, int axis, int sign, int *surfflags)
 S_ReverbListener
 
 Once a client frame. on: the room reverb is wanted (s_reverb 2 and up, in a game). The listener's surroundings
-are measured when it has moved far enough, or its head has gone under or out of the water: the distance to the
-nearest wall in each of the six directions gives how closed the room is, a closed room has a stronger and
-longer reverb. Sky, or open air above or below, counts as open. Each measurement is averaged with the one before
-it, unless the listener jumped, and a listener inside a solid brush gets no reverb.
+are measured, at most once a server frame, when it has moved far enough or its head has gone under or out of the
+water: the distance to the nearest wall in each of the six directions gives how closed the room is, a closed room
+has a stronger and longer reverb. Sky, or open air above or below, counts as open. Each measurement is averaged
+with the one before it, unless the listener jumped, and a listener inside a solid brush gets no reverb.
 ==================
 */
 void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater)
@@ -186,6 +188,10 @@ void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater)
 		rv_dirty = true;
 		return;
 	}
+
+	if (!rv_dirty && cl.frame.serverframe == rv_last_frame)
+		return;
+	rv_last_frame = cl.frame.serverframe;
 
 	rv_underwater = underwater != 0;
 	VectorSubtract (org, rv_last_org, delta);
@@ -239,13 +245,18 @@ void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater)
 	S_ReverbSet (mix_db, time_ms);
 }
 
+static float S_ReverbSilent (float x)
+{
+	return fabsf (x) < RV_SILENT ? 0.0f : x;
+}
+
 // a delay line: the sample that was written len samples ago comes out
 static float S_ReverbComb (rv_line_t *c, float in)
 {
 	float	out;
 
 	out = c->buf[c->pos];
-	c->store = out * (1.0f - RV_DAMP) + c->store * RV_DAMP;
+	c->store = S_ReverbSilent (out * (1.0f - RV_DAMP) + c->store * RV_DAMP);
 	c->buf[c->pos] = in + c->store * c->gain;
 	if (++c->pos >= c->len)
 		c->pos = 0;
@@ -258,7 +269,7 @@ static float S_ReverbAllpass (rv_line_t *a, float in)
 
 	delayed = a->buf[a->pos];
 	out = delayed - in;
-	a->buf[a->pos] = in + delayed * RV_ALLPASS_GAIN;
+	a->buf[a->pos] = S_ReverbSilent (in + delayed * RV_ALLPASS_GAIN);
 	if (++a->pos >= a->len)
 		a->pos = 0;
 	return out;
@@ -303,9 +314,9 @@ void S_ReverbProcess (portable_samplepair_t *pb, int count)
 		out[0] = pb[i].left * scale + wet[0] * rv_wet;
 		out[1] = pb[i].right * scale + wet[1] * rv_wet;
 
-		rv_under = rv_under * (1.0f - smooth) + out[0] * smooth;
+		rv_under = S_ReverbSilent (rv_under * (1.0f - smooth) + out[0] * smooth);
 		pb[i].left = (int)floorf (rv_under * 8388608.0f + 0.5f);
-		rv_under = rv_under * (1.0f - smooth) + out[1] * smooth;
+		rv_under = S_ReverbSilent (rv_under * (1.0f - smooth) + out[1] * smooth);
 		pb[i].right = (int)floorf (rv_under * 8388608.0f + 0.5f);
 	}
 }
