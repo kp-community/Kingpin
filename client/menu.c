@@ -908,7 +908,7 @@ static char			s_chcolor_custom[16];			// the crosshaircolor value when the menu 
 
 static const float	s_chsize_values[] = { 1, 1.5f, 2, 2.5f, 3, 4 };
 static const float	s_conscale_values[] = { 0, 1, 1.25f, 1.5f, 1.75f, 2 };
-static const float	s_conwidth_values[] = { 0, 40, 60, 80, 100, 120, 160 };
+static const float	s_conwidth_values[] = { 0, 40, 60, 80, 100, 120, 126, 160 };
 static const float	s_chatlines_values[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16 };
 static const int	s_shot_quality[] = { 0, 0, 100, 95, 90, 85 };		// png, targa, then JPEG qualities
 
@@ -1215,7 +1215,7 @@ static void ControlsSetMenuItemValues( void )
 	s_options_conscale_box.curvalue = M_NearestIndex( s_conscale_values, sizeof( s_conscale_values ) / sizeof( s_conscale_values[0] ),
 		Cvar_Get( "con_scale", "0", CVAR_ARCHIVE )->value );
 	s_options_conwidth_box.curvalue = M_NearestIndex( s_conwidth_values, sizeof( s_conwidth_values ) / sizeof( s_conwidth_values[0] ),
-		Cvar_Get( "con_maxwidth", "0", CVAR_ARCHIVE )->value );
+		Cvar_Get( "con_maxwidth", "126", CVAR_ARCHIVE )->value );
 	i = (int)Cvar_Get( "con_notifylines", "4", CVAR_ARCHIVE )->value;
 	s_options_notify_box.curvalue = i < 0 ? 0 : i > 10 ? 10 : i;
 	s_options_chatlines_box.curvalue = M_NearestIndex( s_chatlines_values, sizeof( s_chatlines_values ) / sizeof( s_chatlines_values[0] ),
@@ -1254,7 +1254,7 @@ void Options_MenuInit( void )
 	static const char *chsize_names[] = { "1x", "1.5x", "2x", "2.5x", "3x", "4x", 0 };
 	static const char *chnames_names[] = { "above", "below", "bottom", 0 };
 	static const char *conscale_names[] = { "auto", "100%", "125%", "150%", "175%", "200%", 0 };
-	static const char *conwidth_names[] = { "full", "40", "60", "80", "100", "120", "160", 0 };
+	static const char *conwidth_names[] = { "full", "40", "60", "80", "100", "120", "126", "160", 0 };
 	static const char *notify_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", 0 };
 	static const char *chatlines_names[] = { "1", "2", "3", "4", "5", "6", "8", "10", "12", "16", 0 };
 	static const char *shotfmt_names[] = { "png", "targa", "jpeg (100% qual)", "jpeg (95% qual)", "jpeg (90% qual)", "jpeg (85% qual)", 0 };

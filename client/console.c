@@ -27,6 +27,7 @@ float	con_mul;
 
 #define CON_TIME(line)	con.times[(line) % con.totallines]	// modulo (the original indexed past the array)
 #define CON_LEVEL(line)	con.level[(line) % con.totallines]
+#define CON_CONT(line)	con.continued[(line) % con.totallines]
 
 console_t	con;
 
@@ -43,7 +44,7 @@ cvar_t		*con_highres;
 // as the community patch's options (names and meanings as its menu; defaults: the original game)
 cvar_t		*con_brightness;	// console background brightness, 0..1 (1)
 cvar_t		*con_alpha;			// console background opacity in a running game, 0..1 (1)
-cvar_t		*con_maxwidth;		// console line width in characters, 0 = full width (0)
+cvar_t		*con_maxwidth;		// console line width in characters, 0 = full width (126, the community patch's)
 cvar_t		*con_notifylines;	// notify lines at the top of the screen (4, Quake II's)
 cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, kingpin.exe's)
 
@@ -405,7 +406,7 @@ void Con_MessageMode2_f (void)
 }
 
 /*
-Console scale (con_scale: 0 = automatic from the screen height, 1 = original, larger = that factor).
+Console scale (con_scale: 0 = automatic from the screen height, 1 = original, larger = that factor; see SCR_ConAdvance).
 The text is laid out and drawn in a virtual screen of width/s x height/s (re.Set2DScale, as the HUD); the background
 picture is drawn first on the real screen so it still fills it.
 */
@@ -434,7 +435,7 @@ void Con_CheckResize (void)
 
 	con_mul = 1.0f;
 
-	width = (ConVW () >> 3) - 2;
+	width = (viddef.width - 16) / SCR_ConAdvance ();		// as many characters as fit with a margin of 16 pixels
 	if (con_maxwidth && con_maxwidth->value >= CON_MINWIDTH && width > (int)con_maxwidth->value)
 		width = (int)con_maxwidth->value;		// con_maxwidth (as the community patch's "console line width"): 0 = the full width
 
@@ -475,7 +476,7 @@ void Con_Init (void)
 	con_highres = Cvar_Get ("con_highres", "0", 0);
 	con_brightness = Cvar_Get ("con_brightness", "1", CVAR_ARCHIVE);
 	con_alpha = Cvar_Get ("con_alpha", "1", CVAR_ARCHIVE);
-	con_maxwidth = Cvar_Get ("con_maxwidth", "0", CVAR_ARCHIVE);
+	con_maxwidth = Cvar_Get ("con_maxwidth", "126", CVAR_ARCHIVE);
 	Cvar_Get ("con_start", "0", CVAR_ARCHIVE);
 	con_notifylines = Cvar_Get ("con_notifylines", "4", CVAR_ARCHIVE);
 	cl_chatlines = Cvar_Get ("cl_chatlines", "8", CVAR_ARCHIVE);
@@ -521,6 +522,7 @@ If no console is visible, the text will appear at the top of the game window
 /* Quake II's Con_Print, given the mask, the log level of the line (its colour) and whether a new line
    shows in the notify area. The log's console sink (Con_LogSink) and Con_Rebuild call it. */
 static int	con_cr;
+static int	con_wrapped;		// the text wrapped at the line width: the next line carries on this one
 
 static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 {
@@ -545,7 +547,10 @@ static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 
 	// word wrap
 		if (l != con.linewidth && (con.x + l > con.linewidth) )
+		{
 			con.x = 0;
+			con_wrapped = true;
+		}
 
 		txt++;
 
@@ -564,6 +569,7 @@ static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 			{
 				CON_TIME(con.current) = notify ? cls.realtime : 0;
 				CON_LEVEL(con.current) = (unsigned char)level;
+				CON_CONT(con.current) = con_wrapped && c != '\n';
 			}
 		}
 
@@ -571,11 +577,13 @@ static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 		{
 		case '\n':
 			con.x = 0;
+			con_wrapped = false;
 			break;
 
 		case '\r':
 			con.x = 0;
 			con_cr = 1;
+			con_wrapped = false;
 			break;
 
 		default:	// display character and advance
@@ -583,7 +591,10 @@ static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 			con.text[y*con.linewidth+con.x] = c | mask;
 			con.x++;
 			if (con.x >= con.linewidth)
+			{
 				con.x = 0;
+				con_wrapped = true;
+			}
 			break;
 		}
 
@@ -655,10 +666,12 @@ static void Con_Rebuild (void)
 	memset (con.text, ' ', CON_TEXTSIZE);
 	memset (con.times, 0, sizeof(con.times));
 	memset (con.level, LL_INFO, sizeof(con.level));
+	memset (con.continued, 0, sizeof(con.continued));
 	con.current = con.totallines - 1;
 	con.display = con.current;
 	con.x = 0;
 	con_cr = 0;
+	con_wrapped = false;
 
 	first = KPLog_First ();
 	if (first < con_clear_seq)
@@ -804,14 +817,155 @@ void Con_DrawInput (void)
 
 /*
 ================
+Con_DrawChat
+
+Chat lines as the community patch draws them, in a virtual screen 960 units high (825 wide when the screen is too narrow
+for 30 columns): bottom left, newest at the bottom, 11 units to the character and 18 to the row. A message (its wrapped
+rows joined) is word-wrapped at a number of columns that follows the screen's shape (62 at 16:9, 46 at 4:3), the rows
+after the first indented by a character. At most cl_chatlines rows are drawn; the message that crosses the limit is
+drawn whole. The colour depends on the message (">" yellow, ":name: text" grey, anything else light blue) at 0.75
+opacity, fading out between con_notifytime and 2 * con_notifytime.
+================
+*/
+#define CHAT_ADVANCE	11
+#define CHAT_ROW		18
+#define CHAT_MAXTEXT	300		// characters of a message that are drawn
+#define CHAT_MAXROWS	32
+
+typedef struct
+{
+	int		start, len;
+} chatrow_t;
+
+// the text of the message that starts on row (high bits dropped, wrapped rows joined); the length
+static int Con_JoinChat (int row, char *text)
+{
+	int		len = 0, n, i;
+	qboolean	full = false;
+	const char	*p;
+	int		first = row;
+
+	for ( ; row <= con.current && (row == first || CON_CONT (row)) ; row++)
+	{
+		p = con.text + (row % con.totallines)*con.linewidth;
+		for (n = con.linewidth ; n > 0 && (p[n-1] & 127) == ' ' ; n--)
+			;
+		if (row != first && !full && len < CHAT_MAXTEXT)
+			text[len++] = ' ';			// a row that ended at a space carried on in the next one
+		full = n == con.linewidth;
+		for (i = 0 ; i < n && len < CHAT_MAXTEXT ; i++)
+			text[len++] = p[i] & 127;
+	}
+	text[len] = 0;
+	return len;
+}
+
+// splits text into rows of at most cols characters (cols - 1 on the rows after the first): after a space or a hyphen,
+// or inside a word longer than a row; returns the number of rows
+static int Con_WrapChat (const char *text, int len, int cols, chatrow_t *rows)
+{
+	int		n = 0, start = 0, i = 0, e, end, room;
+
+	while (i < len && n < CHAT_MAXROWS - 1)
+	{
+		if (text[i] == ' ')
+		{
+			if (i == start)
+				start++;		// no row starts with a space
+			i++;
+			continue;
+		}
+		for (e = i ; e < len && text[e] != ' ' && text[e] != '-' ; e++)
+			;
+		room = n ? cols - 1 : cols;
+		if (e - start <= room)
+		{
+			i = e + 1;
+			continue;
+		}
+		end = i > start ? i : start + room;		// before this word, or in the middle of a word that is longer than a row
+		rows[n].start = start;
+		for (rows[n].len = end - start ; rows[n].len > 0 && text[start + rows[n].len - 1] == ' ' ; rows[n].len--)
+			;
+		n++;
+		start = end;
+		i = end;
+	}
+	rows[n].start = start;
+	rows[n].len = len - start;
+	return n + 1;
+}
+
+static void Con_DrawChat (void)
+{
+	char	text[CHAT_MAXTEXT + 1];
+	chatrow_t	rows[CHAT_MAXROWS];
+	const float	*color;
+	float	k, vh, age, alpha, notifytime;
+	int		j, i, r, x0, len, skip, nrows, cols, left, base;
+
+	notifytime = con_notifytime->value * 1000;
+	if (notifytime <= 0)
+		return;
+	left = cl_chatlines ? (int)cl_chatlines->value : 8;		// kingpin.exe: 8
+	if (left < 1)
+		left = 1;
+
+	k = viddef.height * (1.0f/960);			// pixels to a unit of the virtual screen
+	vh = 960;
+	cols = (int)(viddef.width / k * (1.0f/27.5f));
+	if (cols < 30)
+	{
+		cols = 30;
+		k = viddef.width * (1.0f/825);
+		vh = viddef.height / k;
+	}
+	base = (int)(vh * 31 / 40);				// the bottom of the lowest row, 0.775 of the way down
+
+	for (j = con.current ; j >= 0 && j > con.current - con.totallines && left > 0 ; j--)	// newest first
+	{
+		if (CON_TIME (j) == 0)
+			continue;
+		age = cls.realtime - CON_TIME (j);
+		if (age > 2 * notifytime)
+			break;
+		if (CON_CONT (j) || (unsigned char)con.text[(j % con.totallines)*con.linewidth] < 0x80)
+			continue;				// the rest of a message, or not chat
+
+		len = Con_JoinChat (j, text);
+		color = con_colors[3];
+		if (text[0] == '>')
+			color = con_colors[2];
+		else if (text[0] == ':' && strstr (text + 1, ": "))
+			color = con_colors[1];
+		skip = text[0] == ':';		// the marker of a player's message is not drawn
+		nrows = Con_WrapChat (text + skip, len - skip, cols, rows);
+		alpha = 2 - age / notifytime;
+		alpha = (alpha > 1 ? 1 : alpha) * 0.75f;
+
+		base -= CHAT_ROW * nrows;
+		for (r = 0 ; r < nrows ; r++)
+		{
+			x0 = r ? 2 * CHAT_ADVANCE : CHAT_ADVANCE;
+			for (i = 0 ; i < rows[r].len ; i++)
+				Con_DrawGlyph ((int)(k * (x0 + CHAT_ADVANCE * i)), (int)(k * (base + CHAT_ROW * r)),
+					text[skip + rows[r].start + i], color, k, alpha);
+		}
+		left -= nrows;
+	}
+}
+
+/*
+================
 Con_DrawNotify
 
 Draws the last few lines of output transparently over the game top
 ================
 */
-/* Kingpin: the notify area is scaled by width/640 and, unless cl_oldchat is set, chat lines (first character has the high bit
-   set, marked by the server) are drawn separately in the scoreboard font: word-wrapped, bottom anchored, fading out over
-   2 * con_notifytime.  The say: prompt is also drawn in that font (6 pixel columns). */
+/* Kingpin: unless cl_oldchat is set, chat lines (first character has the high bit set, marked by the server) are drawn
+   separately in the scoreboard font: word-wrapped, bottom anchored, fading out over 2 * con_notifytime (Con_DrawChat; with
+   hudsize -1, as kingpin.exe 1.21 did: scaled by width/640, grey).  The say: prompt is also drawn in that font (6 pixel
+   columns). */
 void Con_DrawNotify (void)
 {
 	int		x, v;
@@ -827,12 +981,7 @@ void Con_DrawNotify (void)
 	int		cols, len, c;
 	qboolean	shown;
 
-	{
-		if (SCR_HudClassic ())
-			scale = viddef.width * (1.0f/640);		// as kingpin.exe
-		else
-			scale = viddef.height * (1.0f/480);	// by height the chat sits in the same place at every aspect ratio
-	}
+	scale = viddef.width * (1.0f/640);		// as kingpin.exe
 	lines = 0;
 
 	v = 0;
@@ -869,7 +1018,9 @@ void Con_DrawNotify (void)
 		re.Set2DScale (1);
 
 
-	if (cl_oldchat->value == 0)
+	if (cl_oldchat->value == 0 && !SCR_HudClassic ())
+		Con_DrawChat ();
+	else if (cl_oldchat->value == 0)
 	{
 		lim1 = (int)(scale * 24.0);
 		lim2 = (int)(scale * 30.0);

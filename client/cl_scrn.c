@@ -1279,32 +1279,6 @@ cvar_t	*hudsize;
 static viddef_t	hud_savedvid;
 static int		hud_active;
 
-/* scale of the menus and the console (menusize, con_scale): 0 = automatic (height/480 in quarter steps), else that
-   factor; capped so the virtual screen stays >= 640x480; 1 up to 600 pixels high. c may still be NULL: Con_Init sizes
-   the console before con_scale exists (viddef is empty then, so the scale is 1) */
-static float SCR_Scale2D (cvar_t *c)
-{
-	float	cap, s, v;
-
-	if (viddef.height <= 600 || !re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
-		return 1;
-
-	cap = viddef.width * (1.0f/640);
-	if (viddef.height * (1.0f/480) < cap)
-		cap = viddef.height * (1.0f/480);
-
-	v = c ? c->value : 0;
-	if (v < 1)
-		s = floor (viddef.height * (1.0f/480) * 4) * 0.25f;		// 0 = automatic
-	else
-		s = v;
-	if (s > cap)
-		s = cap;
-	if (s < 1)
-		s = 1;
-	return s;
-}
-
 /*
 hudsize follows the community patch (p12): 0 = original size, 10 = largest; the HUD's virtual screen height goes in
 equal steps from the screen height (0) down to 600 (10), so the largest HUD is height/600 times the original. Values
@@ -1337,10 +1311,10 @@ static float SCR_HudScale (void)
 	return s;
 }
 
-/* menusize: the same for the menus. 0 = automatic as the community patch (p12): screen height / 600, so the menu lines are
-   20 pixels apart at 1600x1200 (measured on the patch's screenshots; the rule is fitted to that one size), never below 1 and
-   capped like the other 2D layers. A value of 1 or more (console only) is that factor. Uses the real screen size, so call
-   it outside SCR_HudBegin. */
+/* menusize: 0 = automatic as the community patch (p12): screen height / 600, so the menu lines are 20 pixels apart at
+   1600x1200 (measured on the patch's screenshots; the rule is fitted to that one size). A value of 1 or more (console
+   only) is that factor. Either way never below 1, and capped like the other 2D layers so the virtual screen stays
+   >= 640x480; 1 up to 600 pixels high. Uses the real screen size, so call it outside SCR_HudBegin. */
 cvar_t	*menusize;
 float SCR_MenuScale (void)
 {
@@ -1348,12 +1322,9 @@ float SCR_MenuScale (void)
 
 	if (!menusize)
 		menusize = Cvar_Get ("menusize", "0", CVAR_ARCHIVE);
-	if (menusize->value >= 1)
-		return SCR_Scale2D (menusize);
-
 	if (viddef.height <= 600 || !re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
 		return 1;
-	s = viddef.height * (1.0f/600);
+	s = menusize->value >= 1 ? menusize->value : viddef.height * (1.0f/600);
 	cap = viddef.width * (1.0f/640);
 	if (viddef.height * (1.0f/480) < cap)
 		cap = viddef.height * (1.0f/480);
@@ -1364,10 +1335,39 @@ float SCR_MenuScale (void)
 	return s;
 }
 
-/* con_scale: the same for the console (0 = automatic, 1 = original) */
+/*
+The console's character advance in pixels, as the community patch (p12): con_scale 0 is automatic, screen height / 111
+(whole pixels, so 9 at 1080 and 12 at 1421), else 8 * con_scale; never below 8. Not capped by the 640x480 rule of the
+menus and the HUD, but the advance shrinks until 78 columns fit across the screen (so con_scale 3 at 1280x720 draws at 16
+pixels). con_scale may still be NULL: Con_Init sizes the console before it exists (viddef is empty then, so the advance
+is 8). The epsilon keeps 1.125 * 8 from falling to 8.99999 in a float.
+*/
+int SCR_ConAdvance (void)
+{
+	int		adv, avail;
+
+	if (!re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
+		return 8;
+	if (con_scale && con_scale->value != 0)
+		adv = (int)(con_scale->value * 8 + 0.0001f);
+	else
+		adv = viddef.height / 111;
+	if (adv < 8)
+		adv = 8;
+	avail = viddef.width - 16;
+	if (adv > 8 && avail / adv < 78)
+	{
+		adv = avail / 78;
+		if (adv < 8)
+			adv = 8;
+	}
+	return adv;
+}
+
+/* the console's scale: its advance over the original's 8 pixels (text is drawn in a virtual screen of that scale) */
 float SCR_ConScale (void)
 {
-	return SCR_Scale2D (con_scale);
+	return SCR_ConAdvance () * (1.0f/8);
 }
 
 /* the scale of the HUD layer being drawn (1 outside SCR_HudBegin/End) */

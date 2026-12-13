@@ -35,6 +35,7 @@ void SCR_DrawField (int x, int y, int color, int width, int value, int *offsets)
 float SCR_CrosshairSize (void);		// crosshairsize (cl_view.c): the crosshair picture's scale
 void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d);	// the crosshair picture centred in a rectangle (cl_view.c), with crosshaircolor and crosshairalpha
 float SCR_MenuScale (void);			// the menus' 2D scale (menusize)
+int SCR_ConAdvance (void);			// the console's character advance in pixels (con_scale)
 float SCR_ConScale (void);			// the console's 2D scale (con_scale)
 float SCR_Active2DScale (void);		// the scale of the HUD layer being drawn (1 outside SCR_HudBegin / SCR_HudEnd)
 qboolean SCR_HudClassic (void);		// hudsize -1: the HUD is laid out as in the original game
