@@ -461,8 +461,8 @@ Build a client frame structure
 
 byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
 
-#define	SV_MAX_FRAMELEN			1392	// the largest frame message, leaves room for the packet header
-#define	SV_MIN_FRAME_ENTITIES	64		// an overflowing frame is trimmed down to this many entities
+#define	SV_MAX_FRAMELEN			(MAX_MSGLEN - 8)	// a server packet's header is two sequence numbers
+#define	SV_MIN_FRAME_ENTITIES	64					// an overflowing frame is trimmed down to this many entities
 
 /*
 ==================
@@ -510,31 +510,18 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	// delta encode the playerstate
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
 
-	// delta encode the entities
-	if (msg->overflowed)
-	{	// the header alone did not fit, there is nothing to trim
-		SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
-		return;
-	}
-
-	// keep the message below what a packet carries, with room for the header
 	headsize = msg->cursize;
 	memcpy (head, msg->data, headsize);
 	msg->maxsize = SV_MAX_FRAMELEN;
 
-	// when the entities overflow the message, write them again with fewer: the
-	// entities with the highest numbers (the last of the frame) are left out,
-	// at least SV_MIN_FRAME_ENTITIES stay. The frame is shortened itself, so
-	// the next frame deltas from what the client was actually sent and the
-	// entities left out reappear (from the baseline) once they fit again.
+	// delta encode the entities, leaving out the last ones until they fit
 	for (;;)
 	{
 		SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
 		if (!msg->overflowed || frame->num_entities <= SV_MIN_FRAME_ENTITIES)
 			break;
 
-		// after an overflow the message holds what was written past the end,
-		// about 12 bytes for an entity: that many entities have to go
+		// the message holds what was written past its end, about 12 bytes an entity
 		frame->num_entities -= msg->cursize / 12 + 1;
 		if (frame->num_entities < SV_MIN_FRAME_ENTITIES)
 			frame->num_entities = SV_MIN_FRAME_ENTITIES;
@@ -543,8 +530,7 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 		SZ_Write (msg, head, headsize);
 	}
 
-	// the entities have priority, the datagram (sounds, prints, effects) is
-	// dropped if it does not fit after them
+	// the datagram is dropped, not the frame
 	if (msg->cursize + client->datagram.cursize > msg->maxsize)
 		client->datagram.overflowed = true;
 }	// 32767 is MAX_MAP_LEAFS

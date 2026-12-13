@@ -698,8 +698,6 @@ void SV_ReadPackets (void)
 					cl->lastmessage = svs.realtime;	// don't timeout
 					SV_ExecuteClientMessage (cl);
 
-					// a connecting client's answer (serverdata, configstrings, download
-					// chunks) leaves at once, not with the next server frame
 					if (cl->state == cs_connected && cl->netchan.message.cursize)
 						Netchan_Transmit (&cl->netchan, 0, NULL);
 				}
