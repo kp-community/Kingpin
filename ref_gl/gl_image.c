@@ -33,6 +33,7 @@ int			base_textureid;		// gltextures[i] = base_textureid+i
 
 static byte			 intensitytable[256];
 static unsigned char gammatable[256];
+static unsigned char skytable[256];		// gammatable with the exponent raised by GAMMA_SKY_EXTRA: the sky faces' gamma
 
 cvar_t		*intensity;
 
@@ -61,7 +62,8 @@ static int gl_upload_cap = 256;
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
-static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
+// gl_upload_sky      the image is a sky face: its default gamma is skytable
+static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot, gl_upload_sky;
 static int gl_upload_maxsize;	// defined with GL_LightScaleTexture
 // texture clarity: set by GL_FindImage_ for the one image it loads. scope: 0 off, 1 the default scope (only an original-format
 // image: not decoded, not hires), 2 the image's own .props asked for it (any image). The strengths are the cvars' unless the .props wrote them.
@@ -97,6 +99,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
+	gl_upload_sky = type == it_sky;
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
@@ -107,7 +110,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 static void GL_EndUpload (int oldcap)
 {
 	gl_upload_cap = oldcap;
-	gl_upload_modern = gl_upload_npot = 0;
+	gl_upload_modern = gl_upload_npot = gl_upload_sky = 0;
 }
 
 unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
@@ -832,15 +835,16 @@ void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean onl
 	{
 		int		i, c;
 		byte	*p;
+		const unsigned char	*table = (gl_upload_sky && !gl_upload_scale) ? skytable : gammatable;
 
 		p = (byte *)in;
 
 		c = inwidth*inheight;
 		for (i=0 ; i<c ; i++, p+=4)
 		{
-			p[0] = gammatable[p[0]];
-			p[1] = gammatable[p[1]];
-			p[2] = gammatable[p[2]];
+			p[0] = table[p[0]];
+			p[1] = table[p[1]];
+			p[2] = table[p[2]];
 		}
 	}
 	else
@@ -2509,6 +2513,31 @@ int Draw_GetPalette (void)
 }
 
 
+#define	GAMMA_SKY_EXTRA	0.4f	// community patch: the sky faces take the vid_gamma curve with this added to its exponent
+
+// the table of the display gamma curve with the given exponent
+static void GL_BuildGammaTable (unsigned char *table, float exponent)
+{
+	int		i;
+
+	for (i = 0 ; i < 256 ; i++)
+	{
+		float inf;
+
+		if (exponent == 1)
+		{
+			table[i] = i;
+			continue;
+		}
+		inf = 255 * pow ((i+0.5)/255.5, exponent) + 0.5;
+		if (inf < 0)
+			inf = 0;
+		if (inf > 255)
+			inf = 255;
+		table[i] = inf;
+	}
+}
+
 /*
 ===============
 GL_InitImages
@@ -2540,24 +2569,8 @@ void	GL_InitImages (void)
 
 	Draw_GetPalette ();
 
-	for ( i = 0; i < 256; i++ )
-	{
-		if ( g == 1 )
-		{
-			gammatable[i] = i;
-		}
-		else
-		{
-			float inf;
-
-			inf = 255 * pow ( (i+0.5)/255.5 , g ) + 0.5;
-			if (inf < 0)
-				inf = 0;
-			if (inf > 255)
-				inf = 255;
-			gammatable[i] = inf;
-		}
-	}
+	GL_BuildGammaTable (gammatable, g);
+	GL_BuildGammaTable (skytable, g + GAMMA_SKY_EXTRA);
 
 	for (i=0 ; i<256 ; i++)
 	{
