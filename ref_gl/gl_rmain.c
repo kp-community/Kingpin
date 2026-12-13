@@ -1853,7 +1853,7 @@ void R_Shutdown (void)
 	ri.Cmd_RemoveCommand ("gl_strings");
 	ri.Cmd_RemoveCommand ("burn_pickcolor");
 
-	Mod_FreeAll ();
+	Mod_Shutdown ();
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RW_Shutdown ();

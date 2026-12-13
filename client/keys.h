@@ -144,6 +144,7 @@ extern	int chat_bufferpos;
 extern	qboolean	chat_team;
 
 void Key_Event (int key, qboolean down, unsigned time);
+void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 void Key_Init (void);
 void Key_WriteBindings (FILE *f);
 void Key_SetBinding (int keynum, char *binding);

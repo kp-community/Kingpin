@@ -894,7 +894,8 @@ A reply from an address not in the table (a broadcast answer) is timed from the 
 =================
 */
 #define CL_MAX_SERVERLIST	256				// servers.txt entries pinged at most
-#define CL_MAX_PINGSENT		(16 + CL_MAX_SERVERLIST + 4)
+#define CL_MAX_ADDRESSBOOK	127				// address book cvars adr0 .. adr126 pinged (the menu edits the first few)
+#define CL_MAX_PINGSENT		(CL_MAX_ADDRESSBOOK + CL_MAX_SERVERLIST + 4)
 
 static struct
 {
@@ -906,6 +907,14 @@ static struct
 }	cl_pingsent[CL_MAX_PINGSENT];
 static int		cl_numpingsent;
 static int		cl_broadcast_time;
+
+// While the Join Server menu is open, the addresses of the last search that have not answered are asked again: at most
+// CL_PING_REFRESHES times after a search, CL_PING_REFRESH_MS apart, among the first CL_PING_REFRESH_MAX addresses pinged.
+#define CL_PING_REFRESHES		2
+#define CL_PING_REFRESH_MS		1000
+#define CL_PING_REFRESH_MAX		50
+static int		cl_refreshes_done;
+static int		cl_refresh_time;
 
 static void CL_NotePingSent (netadr_t adr, int gs)
 {
@@ -920,16 +929,24 @@ static void CL_NotePingSent (netadr_t adr, int gs)
 	}
 }
 
+// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
+static void CL_SendQuery (netadr_t adr, int gs)
+{
+	if (gs)
+		NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	else
+		Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+}
+
 static void CL_SendInfoPing (netadr_t adr)
 {
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
+	CL_SendQuery (adr, 0);
 	CL_NotePingSent (adr, 0);
 }
 
-// servers.txt lists GameSpy query ports: a plain datagram "\status\" with no 0xffffffff header (see cl_srvlist.h)
 static void CL_SendGameSpyQuery (netadr_t adr)
 {
-	NET_SendPacket (NS_CLIENT, 8, "\\status\\", adr);
+	CL_SendQuery (adr, 1);
 	CL_NotePingSent (adr, 1);
 }
 
@@ -1021,6 +1038,8 @@ void CL_ParseStatusMessage (void)
 		if (ping < 0)
 			ping = 0;
 	}
+	if (i < cl_numpingsent && cl_pingsent[i].ping < 0)
+		cl_pingsent[i].ping = ping;
 	M_AddToServerList (net_from, s, ping, NULL);
 }
 
@@ -1302,8 +1321,8 @@ static void CL_MasterRefresh (void)
 
 	if (!cl_master || !cl_master->string[0])
 		return;
-	if (last_start && now - last_start < 5000)
-		return;				// refreshed a moment ago
+	if (last_start && now - last_start < CL_SEARCH_INTERVAL)
+		return;				// asked a moment ago
 	if (CL_MasterStart (cl_master->string))
 	{
 		last_start = now;
@@ -1329,6 +1348,8 @@ void CL_PingServers_f (void)
 
 	cl_numpingsent = 0;
 	cl_broadcast_time = Sys_Milliseconds ();
+	cl_refreshes_done = 0;
+	cl_refresh_time = cl_broadcast_time;
 
 	// send a broadcast packet
 	Com_Printf ("pinging broadcast...\n");
@@ -1350,14 +1371,13 @@ void CL_PingServers_f (void)
 	}
 
 	// send a packet to each address book entry
-	for (i=0 ; i<16 ; i++)
+	for (i=0 ; i<CL_MAX_ADDRESSBOOK ; i++)
 	{
 		Com_sprintf (name, sizeof(name), "adr%i", i);
 		adrstring = Cvar_VariableString (name);
 		if (!adrstring || !adrstring[0])
 			continue;
 
-		Com_Printf ("pinging %s...\n", adrstring);
 		if (!NET_StringToAdr (adrstring, &adr))
 		{
 			Com_Printf ("Bad address: %s\n", adrstring);
@@ -1365,6 +1385,9 @@ void CL_PingServers_f (void)
 		}
 		if (!adr.port)
 			adr.port = BigShort(PORT_SERVER);
+		if (CL_PingAlreadySent (adr))
+			continue;
+		Com_Printf ("pinging %s...\n", adrstring);
 		CL_SendInfoPing (adr);
 	}
 
@@ -1373,6 +1396,39 @@ void CL_PingServers_f (void)
 
 	// and the master server's list, when it arrives (in the background)
 	CL_MasterRefresh ();
+}
+
+
+/*
+=================
+CL_RefreshServerPings
+
+Called while the Join Server menu is drawn: sends the query of the last search again (an "info" packet, or the "\status\"
+query of a servers.txt entry) to each address that has not answered yet, once a second, twice after each search. Its reply
+is timed from this send.
+=================
+*/
+void CL_RefreshServerPings (void)
+{
+	int		i, n, now;
+
+	if (cl_refreshes_done >= CL_PING_REFRESHES || !cl_numpingsent)
+		return;
+	now = Sys_Milliseconds ();
+	if (now - cl_refresh_time < CL_PING_REFRESH_MS)
+		return;
+	cl_refresh_time = now;
+	cl_refreshes_done++;
+
+	n = cl_numpingsent < CL_PING_REFRESH_MAX ? cl_numpingsent : CL_PING_REFRESH_MAX;
+	for (i = 0; i < n; i++)
+	{
+		if (cl_pingsent[i].ping >= 0)
+			continue;
+		CL_SendQuery (cl_pingsent[i].adr, cl_pingsent[i].gs);
+		SRVL_GSInit (&cl_pingsent[i].acc);
+		cl_pingsent[i].time = now;
+	}
 }
 
 

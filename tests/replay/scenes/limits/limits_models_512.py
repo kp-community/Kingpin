@@ -11,15 +11,15 @@
 #
 # See the GNU General Public License for more details.
 
-from gen.content import MANY_MODELS
 from gen.scene import Entity, Scene, View
 from scenes.common import caption, fov_y, room, scene
 
 
 @scene("picture", [2])
 def limits_models_512(s: Scene) -> None:
-    """the world and 511 more models fill the renderer's 512 model slots; the last 256 registered are drawn"""
-    names = [f"models/gen/many/c{k:03d}.md2" for k in range(MANY_MODELS - 1)]
+    """the world and 511 more models (the size the renderer's model table once had); the last 256 registered are
+    drawn"""
+    names = [f"models/gen/many/c{k:03d}.md2" for k in range(511)]
     handles, _ = room(s, models=names)
     above: View = {"org": (100, 128, 120), "ang": (80, 0, 0), "fov_x": 106.0, "fov_y": fov_y(106.0)}
     last = handles[-256:]

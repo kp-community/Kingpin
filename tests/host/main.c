@@ -38,13 +38,13 @@ static int		engine_argc;
 static at_t		at[MAX_AT];
 static int		num_at;
 static int		msec = 10, max_frames = 100000;
-static FILE		*digest, *trace, *configstrings, *clrec;
+static FILE		*configstrings, *clrec;
 static qboolean	demo_started, demo_ended;
 
 static void Usage (void)
 {
 	fprintf (stderr, "usage, from the game folder:\n"
-		"  kphost --home DIR [--msec N] [--frames N] [--digest FILE] [--trace FILE] [--configstrings FILE]\n"
+		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
 		"         [--clrec FILE] [--demo NAME] [--at FRAME COMMAND]... [+engine command line]\n");
 	exit (2);
 }
@@ -88,10 +88,6 @@ static void Options (int argc, char **argv)
 			msec = atoi (argv[++i]);
 		else if (!strcmp (argv[i], "--frames") && i + 1 < argc)
 			max_frames = atoi (argv[++i]);
-		else if (!strcmp (argv[i], "--digest") && i + 1 < argc)
-			digest = OpenOut (argv[++i]);
-		else if (!strcmp (argv[i], "--trace") && i + 1 < argc)
-			trace = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--configstrings") && i + 1 < argc)
 			configstrings = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--clrec") && i + 1 < argc)
@@ -180,17 +176,12 @@ int main (int argc, char **argv)
 {
 	Options (argc, argv);
 	Host_SetHome (home);
-	Null_SetOutput (digest, trace);
 	if (clrec)
 		Clrec_Open (clrec);
 
 	if (!setjmp (host_quit))
 		return Run () ? 0 : 1;
 
-	if (digest)
-		fclose (digest);
-	if (trace)
-		fclose (trace);
 	if (configstrings)
 		fclose (configstrings);
 	if (clrec)

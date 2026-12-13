@@ -1274,9 +1274,6 @@ r_bugreport AND r_crashtest
 ==============================================================================
 */
 
-extern model_t	mod_known[];
-extern int		mod_numknown;
-
 static void CR_BugReport_f (void)
 {
 	char		folder[64], dir[MAX_PATH], path[MAX_PATH];
@@ -1314,9 +1311,11 @@ static void CR_BugReport_f (void)
 	Com_sprintf (path, sizeof (path), "%s\\models.txt", dir);
 	if ((f = fopen (path, "w")) != NULL)
 	{
-		for (i = 0; i < mod_numknown; i++)
-			if (mod_known[i].name[0])
-				fprintf (f, "%s\n", mod_known[i].name);
+		model_t	*mod;
+
+		for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
+			if (mod->name[0])
+				fprintf (f, "%s\n", mod->name);
 		fclose (f);
 	}
 	Com_sprintf (path, sizeof (path), "%s\\images.txt", dir);
