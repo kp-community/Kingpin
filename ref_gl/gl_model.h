@@ -73,10 +73,16 @@ typedef struct
 // surfaces of the map overlay (gl_rovl.c), stored after the BSP faces in the world's surface array
 #define SURF_OVERLAY		0x800		// an overlay triangle: in no node or leaf list; drawn by OVL_Draw through GL_RenderLightmappedPoly
 #define SURF_OVL_GPU		0x1000		// its lightmap rectangle is too large for the CPU lightmap paths (R_BuildLightMap): the world shader only
+// a translucent face that is not part of the map's structure (a light ray, a chain): no lightmap, drawn flat (set at load)
+#define SURF_UNLIT			0x2000
+// an alpha-tested face whose polygon fits one tile of its texture: the texture's T wrap is clamped to the edge (set at load)
+#define SURF_CLAMP_T		0x4000
 
 // groups of texinfo flags (SURF_*, q_shared.h)
 #define SURF_NOLIGHTMAP		(SURF_SKY | SURF_WARP)						// no lightmap: sky, and water (drawn warped, unlit)
-#define SURF_ALPHA_PASS		(SURF_TRANS33 | SURF_TRANS66 | SURF_ALPHA)	// drawn with the translucent surfaces (R_DrawAlphaSurfaces), not with the opaque world
+#define SURF_SEE_THROUGH	(SURF_TRANS33 | SURF_TRANS66 | SURF_ALPHA)	// blended or alpha-tested: not in the world's vertex buffer, never an overlay's base material
+// a map author's flag on a translucent face: it keeps the lightmap the map was compiled with (no neutral fill)
+#define SURF_BAKED_LIGHT	0x10000
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct

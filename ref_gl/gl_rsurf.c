@@ -815,7 +815,7 @@ static qboolean	alpha_multitexture;
 // a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
-	return qglMTexCoord2fSGIS && !(surf->flags & SURF_OVERLAY) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
+	return qglMTexCoord2fSGIS && !(surf->flags & (SURF_OVERLAY | SURF_UNLIT)) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
 }
 
 // the texture units for a lit translucent surface (lit) or an unlit one
@@ -1027,7 +1027,7 @@ void DrawTextureChains (void)
 // goes on the translucent chain rather than being drawn now
 static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
-	return (surf->texinfo->flags & SURF_ALPHA_PASS) || surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND;
+	return (surf->texinfo->flags & SURF_SEE_THROUGH) || surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND;
 }
 
 /*

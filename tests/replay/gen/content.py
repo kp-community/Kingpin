@@ -82,6 +82,7 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_rooms2.bsp", bsp.two_rooms("gen2", light=(120, 140, 190), styles_a=(0, 255, 255, 255)))
     write(root, "maps/gen_glassdoor.bsp", bsp.two_rooms("gen", glass_door=True))
     write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
+    write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", panes=True))
 
 
 def _models(root: Path) -> None:

@@ -2635,14 +2635,14 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 		{
 			mtexinfo_t	*ti = mod->surfaces[ovl.hide[pc->firsthide + i]].texinfo;
 
-			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		for (i = 0; i < mod->numtexinfo && !r->base; i++)
 		{
 			mtexinfo_t	*ti = &mod->texinfo[i];
 
-			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		if (r->base)
@@ -3553,7 +3553,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			const msurface_t	*h = &mod->surfaces[pp->host];
 			const mtexinfo_t	*ht = h->texinfo;
 			int					same = ht->image == r->image && h->light_s == s->light_s && h->light_t == s->light_t
-				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_NOLIGHTMAP | SURF_ALPHA_PASS));
+				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH));
 
 			for (v = 0; v < pp->nv && same; v++)
 				for (k = 0; k < 2 && same; k++)
