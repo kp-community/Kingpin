@@ -175,14 +175,51 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return t;
 }
 
+#define FLAME_ALPHA_STEP		4	// units the world trace moves on to leave a see-through brush
+
+// the world trace of the flame: it goes on past each see-through brush it hits
+static trace_t	CL_FlameWorldTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask)
+{
+	vec3_t	dir, from;
+	float	len, travelled;
+	trace_t	t;
+
+	t = CM_BoxTrace (start, end, mins, maxs, 0, mask);
+	VectorSubtract (end, start, dir);
+	len = VectorNormalize (dir);
+	if (len <= 0)
+		return t;
+
+	// each time a see-through brush is hit, trace on from just past it
+	travelled = 0;
+	while (t.fraction < 1 && (t.contents & CONTENTS_ALPHA))
+	{
+		travelled += t.fraction * (len - travelled) + FLAME_ALPHA_STEP;
+		if (travelled >= len)
+		{
+			t.fraction = 1;
+			VectorCopy (end, t.endpos);
+			t.startsolid = t.allsolid = false;
+			t.contents = 0;
+			return t;
+		}
+		VectorMA (start, travelled, dir, from);
+		t = CM_BoxTrace (from, end, mins, maxs, 0, mask);
+	}
+
+	// the fraction is of the whole trace
+	t.fraction = (travelled + t.fraction * (len - travelled)) / len;
+	return t;
+}
+
 /*
 ================
 CL_FlameTrace
 
 A trace for the weapon's flame: the world and the solid entities, stopped by solid, window and liquid contents only
-(player clip and monsters do not stop a flame, the world's see-through brushes do), leaving out the entity numbered
-ignore (the flame's owner) and passing through the entities that are drawn with alpha surfaces (up to
-FLAME_TRACE_SKIP_MAX of them).
+(player clip and monsters do not stop a flame), leaving out the entity numbered ignore (the flame's owner). As in
+Kingpin 1.21, the flame passes through the world's see-through brushes (fences, grates) and, as in the community patch,
+through the entities that are drawn with alpha surfaces (up to FLAME_TRACE_SKIP_MAX of them).
 ================
 */
 #define FLAME_TRACE_SKIP_MAX	8
@@ -196,7 +233,7 @@ trace_t		CL_FlameTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int 
 	trace_t			world, t;
 	int				i, num;
 
-	world = CM_BoxTrace (start, end, mins, maxs, 0, mask);
+	world = CL_FlameWorldTrace (start, mins, maxs, end, mask);
 	t = world;
 	CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
 
