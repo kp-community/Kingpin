@@ -184,12 +184,11 @@ void ML_Gather (vec3_t sample_origin)
 
 			slot = ml_count;
 			VectorCopy (light_origin, ml_origins[slot]);
-			VectorScale (dlight->color, strength, ml_colors[slot]);
 			VectorCopy (dlight->color, ml_raw_colors[slot]);
 			// the light's own direction, as long as its distance: facing is clamped to 1 in the lighting
 			ML_ToModelSpace (to_light, ml_dirs[slot]);
 			ml_intensity[slot] = strength;
-			VectorCopy (ml_colors[slot], ml_shade[slot]);
+			VectorScale (dlight->color, strength, ml_shade[slot]);
 
 			ml_count++;
 			if (ml_count >= max_lights)
