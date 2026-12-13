@@ -837,7 +837,9 @@ static void R_AlphaSpace (entity_t *ent)
 static void R_DrawAlphaSurfaceInSpace (msurface_t *surf, float intensity)
 {
 	R_AlphaSpace (surf->alpha_entity);
+	r_dlight_ent = surf->alpha_entity;		// a lit face's dynamic lights in the same space
 	R_DrawAlphaSurface (surf, intensity);
+	r_dlight_ent = NULL;
 }
 
 // an entity of the translucent list (without depth writes), and the translucent faces it chains (a brush model) with it
