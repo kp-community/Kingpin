@@ -121,14 +121,17 @@ const char *Rec_CvarGetValue (const char *line, rr_line_t *t, qboolean *modified
 	return t->tok[6];
 }
 
-// the value the engine gave the first time the renderer asked for the cvar (NULL: never asked)
+// the value the engine gave the first time the renderer asked for the cvar in this load of the library: the lines
+// between the "load" lines around the current line (NULL: not asked there)
 const char *Rec_FirstCvar (const char *name, qboolean *modified)
 {
 	static rr_line_t	t;
 	const char			*value;
-	int					i;
+	int					i = rec_line;
 
-	for (i = 0; i < rec_num_lines; i++)
+	while (i > 0 && strcmp (rec_lines[i], "load"))
+		i--;
+	for (i++; i < rec_num_lines && strcmp (rec_lines[i], "load"); i++)
 	{
 		if (!RR_StartsWith (rec_lines[i], "i Cvar_Get "))
 			continue;
