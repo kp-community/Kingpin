@@ -283,23 +283,10 @@ void Cbuf_AddEarlyCommands (qboolean clear)
 
 /*
 =================
-CmdLine_IsCommandStart
-
-True if text[i] is a + that begins a word: a + inside an argument
-(a name like a+b) or a - never starts or ends a command
-=================
-*/
-static qboolean CmdLine_IsCommandStart (const char *text, int i)
-{
-	return text[i] == '+' && (i == 0 || text[i-1] == ' ');
-}
-
-/*
-=================
 Cbuf_AddLateCommands
 
 Adds command line parameters as script statements
-Commands lead with a + that starts a word and continue until the next one
+Commands lead with a + and continue until a + that starts a word
 quake +vid_ref gl +map amlev1
 
 Returns true if any late commands were added, which
@@ -339,11 +326,11 @@ qboolean Cbuf_AddLateCommands (void)
 	
 	for (i=0 ; i<s-1 ; i++)
 	{
-		if (CmdLine_IsCommandStart (text, i))
+		if (text[i] == '+')
 		{
 			i++;
 
-			for (j=i ; text[j] != 0 && !CmdLine_IsCommandStart (text, j) ; j++)
+			for (j=i ; (text[j] != '+' || text[j-1] != ' ') && (text[j] != 0) ; j++)
 				;
 
 			c = text[j];
@@ -400,9 +387,7 @@ void Cmd_Exec_f (void)
 	}
 	Com_DPrintf ("execing %s\n",Cmd_Argv(1));
 	
-	// the file doesn't have a trailing 0, so we need to copy it off;
-	// the added newline keeps a last line without one from running
-	// together with the text already in the buffer
+	// the file doesn't have a trailing 0, so we need to copy it off
 	f2 = Z_Malloc(len+2);
 	memcpy (f2, f, len);
 	f2[len] = '\n';
