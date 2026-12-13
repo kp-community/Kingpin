@@ -3066,7 +3066,7 @@ int				cl_pending_msec;		// the time the pending command covers; 0 = none
 
 static qboolean CL_SmoothActive (void)
 {
-	return CL_AsyncActive () && cl_async_smooth->value && !cl.attractloop && !CL_FixedTime () && (!timescale->value || timescale->value == 1);
+	return CL_AsyncActive () && cl_async_smooth->value && !cl.attractloop && !fixedtime->value && (!timescale->value || timescale->value == 1);
 }
 
 /*
@@ -3271,7 +3271,7 @@ void CL_Frame (int msec)
 
 	// the perf window's check of the clocks (kpperf.c): how far the client's clock went in this frame, against the
 	// performance counter. Only frames of a running game at the real clock count (not a hitch, where the times are capped)
-	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !CL_FixedTime ()
+	rate_live = perf_on && cls.state == ca_active && !cl_paused->value && !cl_timedemo->value && !fixedtime->value
 		&& (!timescale->value || timescale->value == 1) && SV_DemoTimeScale () == 1 && extra_exact <= 200;
 	if (rate_live)
 	{

@@ -932,7 +932,6 @@ void CL_WriteConfiguration (void);	// config.cfg of the current game directory
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);
-int CL_FixedTime (void);		// the frame length of a console script run (in_script with fixedtime), else 0
 void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);

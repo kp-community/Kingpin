@@ -100,7 +100,7 @@ s_capture: the mixer's output into a WAV file
 While `s_capture FILE` is set, every sample pair the mixer paints is appended to FILE (in the game directory) as 16-bit stereo PCM
 at the mixer rate, clamped exactly as S_TransferPaintBuffer clamps it for the device, and FILE.log gets one line per sound that
 starts (painted time, volume, attenuation, entity, channel, name). The mixer's clock then comes from the client's frame time
-(cls.frametime, which `fixedtime` makes exact in a console script run) instead of the device's play position, so a timedemo played by a console script with fixedtime paints the
+(cls.frametime, which `fixedtime` makes exact) instead of the device's play position, so a timedemo with fixedtime paints the
 same samples at the same times on every run and on every build: two captures are compared byte for byte. The device still
 plays what is painted (out of step with real time, which is expected). Setting the cvar to "" closes the file. The header
 is rewritten after every block, so a capture whose game is killed is still a valid WAV file.

@@ -1716,7 +1716,6 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	static ts_clock_t	ts_clock;			// the timescale clock (kptimescale.c)
 	FRAME_LOCAL int	ts_skip = 0;
 	float	ts_scale;						// timescale (0: none) and a demo's playback speed (sv_demo.c)
-	int		fixed;
 
 	if (setjmp (abortframe) )
 		return;			// an ERR_DROP was thrown
@@ -1749,10 +1748,9 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	}
 
 	ts_scale = (timescale->value ? timescale->value : 1) * SV_DemoTimeScale ();
-	fixed = CL_FixedTime ();
-	if (fixed)
+	if (fixedtime->value)
 	{
-		msec = fixed;
+		msec = fixedtime->value;
 		TS_Reset (&ts_clock);
 	}
 	else if (ts_scale != 1)
