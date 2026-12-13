@@ -1376,6 +1376,8 @@ void R_RenderView (refdef_t *refdef)
 		// the fps is an average over 15 frames, refreshed every 16th
 		static float	fps_sum, fps_avg;
 		static int		fps_count;
+		int				type, sprites = 0;
+		spr_t			*sp;
 
 		if (fps_count == 15)
 		{
@@ -1389,11 +1391,16 @@ void R_RenderView (refdef_t *refdef)
 			fps_count++;
 		}
 
-		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i fps\n",
+		for (type = 0; type < MAX_SPR_TYPES; type++)
+			for (sp = spr_lists[type]; sp; sp = sp->next)
+				sprites++;
+
+		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
 			c_brush_polys,
 			c_alias_polys,
 			c_visible_textures,
 			c_visible_lightmaps,
+			sprites,
 			(int)fps_avg);
 	}
 }

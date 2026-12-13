@@ -29,8 +29,6 @@ See the GNU General Public License for more details.
 double	Sys_MicroSeconds (void);		// the performance counter, in microseconds
 uint64_t	Sys_PhysicalMemory (void);		// the machine's physical memory in bytes
 int		Sys_ParentalLock (char *password, int size);	// 1: the installer's parental lock is on; its password is copied
-int		Sys_DefaultLanguageId (void);	// the system's default language (a Windows LANGID: sub-language in bits 10-15)
-void	Sys_LaunchHeat (void);			// starts the heat.net launcher of the original install
 void	Sys_OpenURL (const char *url);	// opens a web page in the system's browser
 void	Sys_Setenv (const char *name, const char *value);	// sets the environment variable name to a copy of value
 

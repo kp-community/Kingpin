@@ -810,28 +810,6 @@ int Sys_ParentalLock (char *password, int size)
 
 /*
 ================
-Sys_DefaultLanguageId
-================
-*/
-int Sys_DefaultLanguageId (void)
-{
-	return GetSystemDefaultLangID ();
-}
-
-/*
-================
-Sys_LaunchHeat
-
-The original install's heat.net launcher (heat\gotoheat.exe), started without waiting for it.
-================
-*/
-void Sys_LaunchHeat (void)
-{
-	WinExec (".\\heat\\gotoheat.exe 5185", 1);
-}
-
-/*
-================
 Sys_OpenURL
 ================
 */

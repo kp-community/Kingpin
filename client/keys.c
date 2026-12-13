@@ -44,6 +44,7 @@ qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
+cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
 {
@@ -801,6 +802,7 @@ void Key_Init (void)
 //
 // register our functions
 //
+	cl_sendarrows = Cvar_Get ("cl_sendarrows", "0", 0);
 	Cmd_AddCommand ("bind",Key_Bind_f);
 	Cmd_AddCommand ("unbind",Key_Unbind_f);
 	Cmd_AddCommand ("unbindall",Key_Unbindall_f);
@@ -852,16 +854,12 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (down)
 	{
 		key_repeats[key]++;
-		if (key != K_BACKSPACE 
-			&& key != K_PAUSE 
-			&& key != K_PGUP 
-			&& key != K_KP_PGUP 
-			&& key != K_PGDN
-			&& key != K_KP_PGDN
+		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
+		if (cls.key_dest == key_game && cls.state == ca_active
 			&& key_repeats[key] > 1)
-			return;	// ignore most autorepeats
+			return;
 			
-		if (key >= 200 && !keybindings[key])
+		if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
 			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
 	}
 	else
@@ -898,31 +896,18 @@ void Key_Event (int key, qboolean down, unsigned time)
 		}
 	}
 
-	if (key == K_LEFTARROW)
+	// the arrow keys reach the game as commands when cl_sendarrows is set or a server runs in this process
+	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
-		if (down && key_repeats[key] == 1)
+		if (key == K_LEFTARROW)
 			Cbuf_AddText ("cmd leftarrow\n");
-	}
-	else if (key == K_RIGHTARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_RIGHTARROW)
 			Cbuf_AddText ("cmd rightarrow\n");
-	}
-
-	if (key == K_UPARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_UPARROW)
 			Cbuf_AddText ("cmd uparrow\n");
-	}
-	else if (key == K_DOWNARROW)
-	{
-		if (down && key_repeats[key] == 1)
+		else if (key == K_DOWNARROW)
 			Cbuf_AddText ("cmd downarrow\n");
 	}
-
-	// any key during the attract mode will bring up the menu
-	if (cl.attractloop && cls.key_dest != key_menu)
-		key = K_ESCAPE;
 
 	// menu key is hardcoded, so the user can never unbind it
 	if (key == K_ESCAPE)
@@ -930,7 +915,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (!down)
 			return;
 
-		if (cl.frame.playerstate.stats[STAT_LAYOUTS] && cls.key_dest == key_game)
+		// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
+		if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
 		{	// put away help computer / inventory
 			Cbuf_AddText ("cmd putaway\n");
 			return;
