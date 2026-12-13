@@ -166,6 +166,7 @@ void S_PaintChannels(int endtime);
 
 // snd_reverb.c: the room reverb (s_reverb 2 and up), on the mixed sound before it goes to the device
 void S_ReverbProcess (portable_samplepair_t *pb, int count);
+void S_ReverbStop (void);
 
 // picks a channel based on priorities, empty slots, number of channels
 channel_t *S_PickChannel(int entnum, int entchannel);

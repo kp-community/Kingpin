@@ -96,6 +96,12 @@ static const char *DSoundError( int error )
 	return "unknown";
 }
 
+// the secondary buffer goes on playing while the window is not active (DSBCAPS_GLOBALFOCUS): muted then, unless s_focus is 0
+static void DS_SetFocusVolume( qboolean active )
+{
+	pDSBuf->lpVtbl->SetVolume( pDSBuf, !active && ( !s_focus || s_focus->value ) ? DSBVOLUME_MIN : DSBVOLUME_MAX );
+}
+
 /*
 ** DS_CreateBuffers
 */
@@ -216,6 +222,9 @@ static qboolean DS_CreateBuffers( void )
 
 		pDSBuf = pDSPBuf;
 	}
+
+	if ( pDSBuf != pDSPBuf )
+		DS_SetFocusVolume( ActiveApp );
 
 	// Make sure mixer is active
 	pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
@@ -852,8 +861,7 @@ void S_Activate (qboolean active)
 
 	if ( pDSBuf && pDSBuf != pDSPBuf )
 	{
-		// the secondary buffer (DSBCAPS_GLOBALFOCUS) goes on playing, muted while the window is not active unless s_focus is 0
-		pDSBuf->lpVtbl->SetVolume( pDSBuf, !active && ( !s_focus || s_focus->value ) ? DSBVOLUME_MIN : DSBVOLUME_MAX );
+		DS_SetFocusVolume( active );
 		return;
 	}
 

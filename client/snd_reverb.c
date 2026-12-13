@@ -245,6 +245,12 @@ void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater)
 	S_ReverbSet (mix_db, time_ms);
 }
 
+// silences the reverb until the next measurement, which starts it from silence
+void S_ReverbStop (void)
+{
+	rv_dirty = true;
+}
+
 static float S_ReverbSilent (float x)
 {
 	return fabsf (x) < RV_SILENT ? 0.0f : x;

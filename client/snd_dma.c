@@ -346,7 +346,7 @@ void S_Init (void)
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);
 		s_reverb_test = Cvar_Get ("s_reverb_test", "0", 0);
-		s_reverb = Cvar_Get ("s_reverb", "2", 0);
+		s_reverb = Cvar_Get ("s_reverb", "2", CVAR_ARCHIVE);
 		s_capture = Cvar_Get ("s_capture", "", 0);
 		s_models = Cvar_Get ("s_models", "1", CVAR_ARCHIVE);	// as the community patch's "custom model sounds"
 		s_capture->modified = true;		// a +set s_capture on the command line starts with the first frame
@@ -1112,6 +1112,7 @@ void S_StopAllSounds(void)
 
 	S_StopVoices ();
 	S_ClearBuffer ();
+	S_ReverbStop ();
 }
 
 /*
