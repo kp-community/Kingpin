@@ -114,7 +114,7 @@ typedef struct rm_wmat_s
 	float		env_strength;		// 0.4
 	float		refl_strength;		// window reflection: 0.1 (flag 0x4000), 0.3 (0x8000), 0 none (doubled on the hardware renderers at draw)
 	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
-	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.666), TRANS33 / TRANS66 -> blend
+	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
 	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0
 	int			dlight;				// RMW_DLIGHT_*: auto = no dynamic lights on a specular surface while gl_specular is on

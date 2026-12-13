@@ -769,6 +769,33 @@ static void R_SortAlphaSurfaces (void)
 	}
 }
 
+// the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
+static qboolean	alpha_multitexture;
+
+// a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
+static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
+{
+	return qglMTexCoord2fSGIS && !(surf->flags & (SURF_OVERLAY | SURF_UNLIT)) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
+}
+
+// the texture units for a lit translucent surface (lit) or an unlit one
+static void R_AlphaMultitexture (qboolean lit)
+{
+	if (lit == alpha_multitexture)
+		return;
+	alpha_multitexture = lit;
+	GL_EnableMultitexture (lit);
+	// the first unit modulates the texture with the translucency in the vertex colour
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
+	GL_TexEnv (GL_MODULATE);
+	if (lit)
+	{
+		GL_SelectTexture (GL_TEXTURE1_SGIS);
+		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : GL_MODULATE);
+		GL_SelectTexture (GL_TEXTURE0_SGIS);
+	}
+}
+
 static void R_AlphaState (void)
 {
 	qglDisable (GL_BLEND);
@@ -801,6 +828,7 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
+	R_AlphaMultitexture (false);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
 	te->ent = NULL;
@@ -821,33 +849,6 @@ static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float i
 	for (i = 0; alpha_ents_left && i < r_num_transents; i++)
 		if (r_transents[i].ent && R_SurfaceBlocks (surf, r_origin, r_transents[i].center))
 			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
-}
-
-// the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
-static qboolean	alpha_multitexture;
-
-// a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
-static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
-{
-	return qglMTexCoord2fSGIS && !(surf->flags & (SURF_OVERLAY | SURF_UNLIT)) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
-}
-
-// the texture units for a lit translucent surface (lit) or an unlit one
-static void R_AlphaMultitexture (qboolean lit)
-{
-	if (lit == alpha_multitexture)
-		return;
-	alpha_multitexture = lit;
-	GL_EnableMultitexture (lit);
-	// the first unit modulates the texture with the translucency in the vertex colour
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_TexEnv (GL_MODULATE);
-	if (lit)
-	{
-		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : GL_MODULATE);
-		GL_SelectTexture (GL_TEXTURE0_SGIS);
-	}
 }
 
 void R_DrawAlphaSurfaces (void)

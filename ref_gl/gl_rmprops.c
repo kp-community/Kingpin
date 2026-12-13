@@ -1573,7 +1573,7 @@ void RM_WorldMatDerive (rm_wmat_t *w, int flags)
 	if (flags & SURF_ALPHA)
 	{
 		w->alpha = RMW_ALPHA_MASK;
-		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState)
+		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState); Mod_LoadTexinfo sets a fence's own
 	}
 	else if (flags & SURF_TRANS33)
 	{
