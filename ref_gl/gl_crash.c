@@ -220,13 +220,23 @@ static int CR_IsExecutable (DWORD_PTR addr)
 	return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
+// n bytes at addr, copied by the system; 0 when they cannot be read. The scans read other functions' stack frames and
+// code that can be unloaded meanwhile: a load could fault, and a sanitizer build reports it
+static int CR_Read (const void *addr, void *out, SIZE_T n)
+{
+	SIZE_T	got;
+
+	return ReadProcessMemory (GetCurrentProcess (), addr, out, n, &got) && got == n;
+}
+
 // a return address follows a call instruction (E8 rel32, or FF /2 with a 2..7 byte operand)
 static int CR_AfterCall (DWORD_PTR addr)
 {
-	const BYTE	*p = (const BYTE *)addr;
+	BYTE		code[7];
+	const BYTE	*p = code + sizeof (code);		// p[-k]: the byte k before addr
 	int			k;
 
-	if (!CR_IsExecutable (addr - 7) || !CR_IsExecutable (addr - 1))
+	if (!CR_IsExecutable (addr - 7) || !CR_IsExecutable (addr - 1) || !CR_Read ((const void *)(addr - 7), code, sizeof (code)))
 		return 0;
 	if (p[-5] == 0xE8)
 		return 1;
@@ -250,15 +260,6 @@ static const DWORD_PTR *CR_ScanStart (DWORD_PTR esp, const DWORD_PTR *top)
 	return (p >= low && p < top) ? p : top;
 }
 
-// one stack slot, copied by the system: the scans read slots that belong to other functions' frames (and, in a sanitizer
-// build, to their redzones), which a plain load would be reported for; 0 when the slot cannot be read
-static int CR_ReadSlot (const DWORD_PTR *slot, DWORD_PTR *v)
-{
-	SIZE_T	got;
-
-	return ReadProcessMemory (GetCurrentProcess (), slot, v, sizeof (*v), &got) && got == sizeof (*v);
-}
-
 // the code addresses on a stack, as "module+offset" lines; returns how many were renderer addresses
 static int CR_StackList (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *top, char *out, int size)
 {
@@ -279,7 +280,7 @@ static int CR_StackList (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *t
 	{
 		DWORD_PTR	v;
 
-		if (!CR_ReadSlot (esp, &v))
+		if (!CR_Read (esp, &v, sizeof (v)))
 			break;
 		if (v < 0x10000 || !CR_AfterCall (v) || !CR_ModuleOf (v, &base, name, sizeof (name)))
 			continue;
@@ -306,7 +307,7 @@ static int CR_Involved (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *to
 	{
 		DWORD_PTR	v;
 
-		if (!CR_ReadSlot (esp, &v))
+		if (!CR_Read (esp, &v, sizeof (v)))
 			break;
 		if (CR_Ours (v) && CR_AfterCall (v))
 			return 1;
