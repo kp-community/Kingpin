@@ -2513,38 +2513,58 @@ static void JS_Rebuild (qboolean follow)
 
 void M_AddToServerList (netadr_t adr, char *info, int ping, const char *gametype)
 {
-	int		i;
+	joinserver_t	s;
+	char			name[96];
+	int				i, j, num, max, cur = s_joinserver_menu.cursor;
+	qboolean		follow = true;
 
 	while ( *info == ' ' )
 		info++;
+
+	s.adr = adr;
+	strncpy (s.info, info, sizeof(s.info) - 1);
+	s.info[sizeof(s.info) - 1] = 0;
+	s.ping = ping;
+	strncpy (s.gametype, gametype ? gametype : "", sizeof(s.gametype) - 1);
+	s.gametype[sizeof(s.gametype) - 1] = 0;
+	s.seq = js_seq;
 
 	// one entry per address: a second answer (a refresh, or broadcast and list both reaching it) replaces the first
 	for (i=0 ; i<m_num_servers ; i++)
 		if (NET_CompareAdr (js_servers[i].adr, adr))
 			break;
 
-	if (i == m_num_servers)
+	if (i < m_num_servers)
+		s.seq = js_servers[i].seq;
+	else if (m_num_servers < MAX_LOCAL_SERVERS)
 	{
-		if (m_num_servers == MAX_LOCAL_SERVERS)
+		m_num_servers++;
+		js_seq++;
+	}
+	else
+	{
+		// full: a server with players takes the place of the last one if it comes before it; an empty one is not listed
+		i = 0;
+		for (j = 1; j < m_num_servers; j++)
+			if (JS_Compare (&js_servers[j], &js_servers[i]) > 0)
+				i = j;
+		SRVL_SplitInfo (s.info, name, sizeof(name), NULL, 0, &num, &max);
+		if (num <= 0 || JS_Compare (&s, &js_servers[i]) > 0)
 		{
 			if (!js_full_said)
 			{
-				Com_Printf ("server list full (%i servers); the others are not shown\n", MAX_LOCAL_SERVERS);
+				Com_Printf ("server list full (%i servers); servers with fewer players are not shown\n", MAX_LOCAL_SERVERS);
 				js_full_said = 1;
 			}
 			return;
 		}
-		js_servers[i].seq = js_seq++;
-		m_num_servers++;
+		// the cursor was on the server pushed out: it stays on its screen row
+		follow = !(cur >= JS_FIRST_ROW && js_first + cur - JS_FIRST_ROW == i);
+		js_seq++;
 	}
-	js_servers[i].adr = adr;
-	strncpy (js_servers[i].info, info, sizeof(js_servers[i].info) - 1);
-	js_servers[i].info[sizeof(js_servers[i].info) - 1] = 0;
-	js_servers[i].ping = ping;
-	strncpy (js_servers[i].gametype, gametype ? gametype : "", sizeof(js_servers[i].gametype) - 1);
-	js_servers[i].gametype[sizeof(js_servers[i].gametype) - 1] = 0;
+	js_servers[i] = s;
 
-	JS_Rebuild (true);
+	JS_Rebuild (follow);
 }
 
 
