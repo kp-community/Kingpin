@@ -592,6 +592,7 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	int			filelen, columns, rows, row, column, packetcount, packetpixel;
 	byte		runcolor[4];
 	char		skinpath[256];
+	const char	*root;
 
 	*pic = NULL;
 
@@ -646,9 +647,16 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 			}
 			// remove the player skin part so that it is fetched again
 			if (!strncmp (name, "players", 7))
-				Com_sprintf (skinpath, sizeof(skinpath), "main/%s", name);
+			{
+				root = Sys_HomeDir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s%smain/%s", root, root[0] ? "/" : "", name);
+			}
 			else
-				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", ri.FS_Gamedir (), name);
+			{
+				root = ri.FS_Gamedir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", root, name);
+			}
+			Sys_CasePath (skinpath, (int)strlen (root));
 			remove (skinpath);
 			memset (pixels, 0, columns * rows * 4);
 			ri.FS_FreeFile (filedata);
@@ -1074,18 +1082,18 @@ static qboolean GL_AlphaBorder (const unsigned *data, int width, int height)
 ===============
 GL_UploadAlphaWall
 
-The upload of an alpha-tested world texture: every mip level is a light-scaled copy of the
-level above at the smaller size, sampled with a nearest minification filter.
+The upload of an alpha-tested world texture: its first level only, sized and light-scaled as a
+world texture, sampled with a nearest minification filter.
 ===============
 */
-qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mipmap, image_t *image)
+qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, image_t *image)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
 	byte		*heap;
-	int			scaled_width, scaled_height, samples, level;
+	int			scaled_width, scaled_height, samples;
 
-	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
+	GL_UploadSize (width, height, true, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
 	if (image)
@@ -1097,38 +1105,16 @@ qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mip
 	else
 		GL_ResampleTexture (data, width, height, scaled, scaled_width, scaled_height);
 
-	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
+	GL_LightScaleTexture (scaled, scaled_width, scaled_height, false);
 	GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
-
-	if (mipmap)
-	{
-		level = 0;
-		while (scaled_width > 1 || scaled_height > 1)
-		{
-			GL_ResampleTexture (scaled, scaled_width, scaled_height, scaled, scaled_width, scaled_height);
-			GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
-			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
-			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
-			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
-		}
-	}
 
 	if (heap)
 		free (heap);
 
-	gl_upload_single = !mipmap;
-	if (mipmap)
-	{
-		GL_SetFilter (GL_NEAREST, gl_filter_max);
-		if (image)
-			image->filter_min = GL_NEAREST;		// kept when gl_texturemode changes
-	}
-	else
-	{
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-	}
+	gl_upload_single = true;
+	GL_SetFilter (GL_NEAREST, gl_filter_max);
+	if (image)
+		image->filter_min = GL_NEAREST;		// kept when gl_texturemode changes
 
 	return samples == gl_alpha_format;
 }
@@ -1435,7 +1421,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 			has_alpha = GL_Upload8 (pic, width, height, mipmap, false);
 	}
 	else if ((int)type == IT_ALPHA_WALL)
-		has_alpha = GL_UploadAlphaWall ((unsigned *)pic, width, height, true, image);
+		has_alpha = GL_UploadAlphaWall ((unsigned *)pic, width, height, image);
 	else
 		has_alpha = GL_Upload32 ((unsigned *)pic, width, height, mipmap);
 	GL_EndUpload (savedcap);

@@ -36,11 +36,23 @@ void     QGL_Shutdown( void );
 
 /*
 ** QGL_GetProcAddress: an OpenGL entry point of the current context by name, or NULL. Every entry point beyond
-** OpenGL 1.1 is fetched through it; the GL binding implements it (qgl_win.c with wglGetProcAddress).
+** OpenGL 1.1 is fetched through it; the GL binding implements it (qgl_win.c with wglGetProcAddress, qgl_sdl.c
+** with SDL_GL_GetProcAddress).
 ** A pointer that is not NULL does not mean the driver has the function: some drivers (Mesa) return a stub for any
 ** name. Decide on the GL version or the extension list first (GLC_Version, GLC_Extension in gl_core.h), then fetch.
 */
 void    *QGL_GetProcAddress( const char *name );
+
+/*
+** QGL_SetSwapInterval: gl_swapinterval for the current context (the GL binding); false when the driver refuses the
+** interval. A negative interval (adaptive) needs the swap control extension QGL_SWAP_CONTROL_TEAR names.
+*/
+qboolean QGL_SetSwapInterval( int interval );
+#ifdef _WIN32
+#define QGL_SWAP_CONTROL_TEAR	"WGL_EXT_swap_control_tear"
+#else
+#define QGL_SWAP_CONTROL_TEAR	"GLX_EXT_swap_control_tear"
+#endif
 
 #ifndef APIENTRY
 #  define APIENTRY
