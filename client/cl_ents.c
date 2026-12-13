@@ -1990,7 +1990,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.flags = 0;	// renderfx go on color shell entity
 		else
 			ent.flags = renderfx;
-		ent.renderfx2 = renderfx2;
+		ent.renderfx2 = renderfx2 & ~(RF2_TRAIL_BEAM | RF2_TRAIL_FLARE);	// the trail values are the client's own (CL_AddRails)
 
 		// calculate angles
 		if (effects & EF_ROTATE)
