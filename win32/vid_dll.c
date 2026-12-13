@@ -564,7 +564,7 @@ void Sys_SendKeyEvents (void)
 Sys_NumLockOn
 ================
 */
-qboolean Sys_NumLockOn( void )
+int Sys_NumLockOn( void )
 {
 	return ( GetKeyState( VK_NUMLOCK ) & 1 ) != 0;
 }

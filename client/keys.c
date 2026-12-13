@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include <ctype.h>
 #include "client.h"
+#include "cl_sys.h"
 
 /*
 
@@ -237,46 +238,32 @@ static void Key_PasteText (char *line, int *pos, int limit)
 ====================
 Key_KeypadKey
 
-The keypad's number keys are the cursor keys with NumLock off, and then edit like them.  With NumLock on they type
-their digit (it comes in through Key_Char) and do nothing else; 0 is returned for those.  Other keys are returned as
-they are.
+The keypad's number keys are the cursor keys with NumLock off.  With NumLock on they type their digit (it comes in
+through Key_Char) and 0 is returned for them.  Other keys are returned as they are.
 ====================
 */
 static int Key_KeypadKey (int key)
 {
+	int		cursorkey;
+
 	switch (key)
 	{
-	case K_KP_HOME:
-	case K_KP_UPARROW:
-	case K_KP_PGUP:
-	case K_KP_LEFTARROW:
-	case K_KP_5:
-	case K_KP_RIGHTARROW:
-	case K_KP_END:
-	case K_KP_DOWNARROW:
-	case K_KP_PGDN:
-	case K_KP_INS:
-	case K_KP_DEL:
-		break;
+	case K_KP_HOME:			cursorkey = K_HOME; break;
+	case K_KP_UPARROW:		cursorkey = K_UPARROW; break;
+	case K_KP_PGUP:			cursorkey = K_PGUP; break;
+	case K_KP_LEFTARROW:	cursorkey = K_LEFTARROW; break;
+	case K_KP_5:			cursorkey = 0; break;
+	case K_KP_RIGHTARROW:	cursorkey = K_RIGHTARROW; break;
+	case K_KP_END:			cursorkey = K_END; break;
+	case K_KP_DOWNARROW:	cursorkey = K_DOWNARROW; break;
+	case K_KP_PGDN:			cursorkey = K_PGDN; break;
+	case K_KP_INS:			cursorkey = K_INS; break;
+	case K_KP_DEL:			cursorkey = K_DEL; break;
 	default:
 		return key;
 	}
-	if (Sys_NumLockOn ())
-		return 0;
-	switch (key)
-	{
-	case K_KP_HOME:			return K_HOME;
-	case K_KP_UPARROW:		return K_UPARROW;
-	case K_KP_PGUP:			return K_PGUP;
-	case K_KP_LEFTARROW:	return K_LEFTARROW;
-	case K_KP_RIGHTARROW:	return K_RIGHTARROW;
-	case K_KP_END:			return K_END;
-	case K_KP_DOWNARROW:	return K_DOWNARROW;
-	case K_KP_PGDN:			return K_PGDN;
-	case K_KP_INS:			return K_INS;
-	case K_KP_DEL:			return K_DEL;
-	}
-	return 0;
+
+	return Sys_NumLockOn () ? 0 : cursorkey;
 }
 
 /*
