@@ -33,7 +33,6 @@ static HRESULT (WINAPI *pDirectSoundCreate)(GUID FAR *lpGUID, LPDIRECTSOUND FAR 
 #define	WAV_BUFFERS				64
 #define	WAV_MASK				0x3F
 #define	WAV_BUFFER_SIZE			0x0400
-#define SECONDARY_BUFFER_SIZE	0x10000
 
 typedef enum {SIS_SUCCESS, SIS_FAILURE, SIS_NOTAVAIL} sndinitstat;
 
@@ -172,7 +171,7 @@ static qboolean DS_CreateBuffers( void )
 		memset (&dsbuf, 0, sizeof(dsbuf));
 		dsbuf.dwSize = sizeof(DSBUFFERDESC);
 		dsbuf.dwFlags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME | DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS;	// it keeps playing in the background; S_Activate sets its volume
-		dsbuf.dwBufferBytes = SECONDARY_BUFFER_SIZE;
+		dsbuf.dwBufferBytes = SNDDMA_BUFFER_SIZE;
 		dsbuf.lpwfxFormat = &format;
 
 		memset(&dsbcaps, 0, sizeof(dsbcaps));

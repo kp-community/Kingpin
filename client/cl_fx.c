@@ -1117,7 +1117,7 @@ spawn:
 void CL_FlameThrowerTrail (centity_t *cent, vec3_t org)
 {
 	vec3_t	pos;
-	int		i, size;
+	int		i, size, r1, r2;
 	float	a;
 
 	if (VectorDistance (org, cent->kp_last_effect_pos) < 12.0f)
@@ -1135,7 +1135,9 @@ void CL_FlameThrowerTrail (centity_t *cent, vec3_t org)
 		pos[2] = crand()*20 + org[2] + 16;
 		size = Q_rand()%10 + 20;
 		a = size;
-		re.SFXSpritesNew (110, 0, pos, vec3_origin, 0, 0.6f, 1.0f, 1.0f, 0.15f, a, (float)(Q_rand()%20) + ((size>>2) + size), (float)(size>>1) + a, (float)(Q_rand()%25) + size*2);
+		r2 = Q_rand()%25;
+		r1 = Q_rand()%20;
+		re.SFXSpritesNew (110, 0, pos, vec3_origin, 0, 0.6f, 1.0f, 1.0f, 0.15f, a, (float)r1 + ((size>>2) + size), (float)(size>>1) + a, (float)r2 + size*2);
 	}
 }
 
@@ -1909,7 +1911,7 @@ void CL_TrapParticles (entity_t *ent)
 	{
 
 	
-	int			i, j, k;
+	int			i, j, k, r1;
 	cparticle_t	*p;
 	float		vel;
 	vec3_t		dir;
@@ -1937,9 +1939,12 @@ void CL_TrapParticles (entity_t *ent)
 				p->alpha = 1.0;
 				p->alphavel = -1.0 / (0.3 + (Q_rand()&7) * 0.02);
 				
-				p->org[0] = org[0] + i + ((Q_rand()&23) * crand());
-				p->org[1] = org[1] + j + ((Q_rand()&23) * crand());
-				p->org[2] = org[2] + k + ((Q_rand()&23) * crand());
+				r1 = Q_rand()&23;
+				p->org[0] = org[0] + i + (r1 * crand());
+				r1 = Q_rand()&23;
+				p->org[1] = org[1] + j + (r1 * crand());
+				r1 = Q_rand()&23;
+				p->org[2] = org[2] + k + (r1 * crand());
 	
 				dir[0] = j * 8;
 				dir[1] = i * 8;

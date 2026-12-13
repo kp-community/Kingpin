@@ -557,6 +557,7 @@ void CL_ParseTEnt (void)
 		{
 			float		a;
 			vec3_t		vel;
+			int			r1, r2, r3;
 
 			MSG_ReadPos (&net_message, pos);
 			shf0 = MSG_ReadByte (&net_message) * 0.1;
@@ -564,8 +565,11 @@ void CL_ParseTEnt (void)
 			vel[0] = vel[1] = 0;
 			vel[2] = 0;
 			a = (float)shi0;
-			re.SFXSpritesNew (0x6e + Q_rand () % 2, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)(Q_rand () % 20) + ((shi0 >> 2) + shi0),
-				(shi0 >> 1) + a, (float)(Q_rand () % 25) + shi0 * 2);
+			r3 = Q_rand () % 25;
+			r2 = Q_rand () % 20;
+			r1 = Q_rand () % 2;
+			re.SFXSpritesNew (0x6e + r1, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)r2 + ((shi0 >> 2) + shi0),
+				(shi0 >> 1) + a, (float)r3 + shi0 * 2);
 		}
 		break;
 
@@ -641,7 +645,7 @@ void CL_ParseTEnt (void)
 		{
 			float		a, f;
 			vec3_t		ang, vel;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -657,8 +661,10 @@ void CL_ParseTEnt (void)
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -666,7 +672,7 @@ void CL_ParseTEnt (void)
 		{
 			float		a, f;
 			vec3_t		ang, vel;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -682,8 +688,10 @@ void CL_ParseTEnt (void)
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -691,7 +699,7 @@ void CL_ParseTEnt (void)
 		{
 			vec3_t	vel;
 			float	f;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -707,8 +715,10 @@ void CL_ParseTEnt (void)
 			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f + 1.0) * (shi1 >> 2);
 			shi2 = shi1 - shi1 / 5;
-			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi2, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi2, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 
@@ -716,7 +726,7 @@ void CL_ParseTEnt (void)
 		{
 			vec3_t	vel;
 			float	a, f;
-			int		tt, n;
+			int		tt, n, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			MSG_ReadPos (&net_message, dir);
@@ -742,8 +752,10 @@ void CL_ParseTEnt (void)
 				VectorCopy (dir, vel);
 			}
 			shi2 = shi1 - shi1 / 5;
-			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi2, ((float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi2, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 
@@ -752,7 +764,7 @@ void CL_ParseTEnt (void)
 			float		a, b;
 			vec3_t		ang;
 			double		d;
-			int		i, j, k, n, tt;
+			int		i, j, k, n, tt, r1, r2, r3, r4, r5;
 
 			MSG_ReadPos (&net_message, pos);
 			MSG_ReadDir (&net_message, dir);
@@ -775,9 +787,14 @@ void CL_ParseTEnt (void)
 						ang[0] = dir[0] * 25 + (float)((Q_rand () & 3) - 2);
 						ang[1] = dir[1] * 25 + (float)((Q_rand () & 3) - 2);
 						ang[2] = dir[2] * 25 + (float)((Q_rand () & 3) - 2) + (double)i;	// i converted as a double
-						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)(Q_rand () & 7) * 0.25 + 1.0, shf1, shf1, 0.2f,
-							(float)((Q_rand () & 8) - 4) + i * a, (float)((Q_rand () & 8) - 4) + i * a,
-							((float)((Q_rand () & 8) - 4) + b) + i * a, ((float)((Q_rand () & 8) - 4) + b) + i * a);
+						r5 = Q_rand () & 8;
+						r4 = Q_rand () & 8;
+						r3 = Q_rand () & 8;
+						r2 = Q_rand () & 8;
+						r1 = Q_rand () & 7;
+						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)r1 * 0.25 + 1.0, shf1, shf1, 0.2f,
+							(float)(r2 - 4) + i * a, (float)(r3 - 4) + i * a,
+							((float)(r4 - 4) + b) + i * a, ((float)(r5 - 4) + b) + i * a);
 					}
 					d = i * 0.1;
 					i++;
@@ -981,7 +998,7 @@ void CL_ParseTEnt (void)
 
 	case TE_GIBS:
 		{
-			int		i, k, n;
+			int		i, k, n, z;
 			float		w;
 
 			MSG_ReadPos (&net_message, pos);
@@ -1002,7 +1019,8 @@ void CL_ParseTEnt (void)
 					n = r + r;
 					ex->ent.origin[0] += (float)(Q_rand () % n - r);
 					ex->ent.origin[1] += (float)(Q_rand () % n - r);
-					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + (Q_rand () % n - r);
+					z = Q_rand () % n - r;
+					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + z;
 				}
 				ex->velocity[0] = crand () * w;
 				ex->velocity[1] = crand () * w;

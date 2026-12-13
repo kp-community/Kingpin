@@ -371,7 +371,7 @@ void CL_PrepRefresh (void)
 	char		name[MAX_QPATH];
 	char		skin[32];
 	int			n, j;
-	vec3_t		fogval, fogval2;
+	vec3_t		fogval = {0, 0, 0}, fogval2 = {0, 0, 0};	// a map without fog leaves the configstrings empty
 	float		density, density2;
 	double		t0, tp;
 	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
