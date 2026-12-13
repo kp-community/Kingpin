@@ -852,14 +852,11 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (down)
 	{
 		key_repeats[key]++;
-		if (key != K_BACKSPACE 
-			&& key != K_PAUSE 
-			&& key != K_PGUP 
-			&& key != K_KP_PGUP 
-			&& key != K_PGDN
-			&& key != K_KP_PGDN
+		// in the game every autorepeat is ignored; menus, the console and
+		// the chat prompt take them all (held keys repeat in text fields)
+		if (cls.key_dest == key_game && cls.state == ca_active
 			&& key_repeats[key] > 1)
-			return;	// ignore most autorepeats
+			return;
 			
 		if (key >= 200 && !keybindings[key])
 			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
