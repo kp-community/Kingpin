@@ -955,6 +955,10 @@ void CL_Frame (int msec);
 void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);
+void SCR_EndLoadingPlaque (void);
+void SCR_UpdateScreen (void);
+void Key_Init (void);
+void CDAudio_Stop (void);
 extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
 void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
 int CL_LogFields (char *buf, int size);		// the client's logfmt fields for the startup event
@@ -981,6 +985,7 @@ void KeyUp (struct kbutton_s *b);
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file

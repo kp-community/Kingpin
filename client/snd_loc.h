@@ -147,6 +147,10 @@ extern	int		sound_started;
 extern	int		soundtime;				// sample PAIRS
 extern	int		s_beginofs;
 extern	qboolean	s_capturing;		// the mixer is being captured to a file
+void	S_CaptureWrite (portable_samplepair_t *pb, int count);	// S_PaintChannels: the block about to be transferred
+void	S_CaptureLogLine (const char *line);	// a set voice's start, in the capture log
+playsound_t	*S_AllocPlaysound (void);
+sfx_t	*S_FindNameTry (char *name);		// S_FindName for a set's names: NULL when the table is full
 // snd_mix.c
 extern	portable_samplepair_t	paintbuffer[];
 extern	int		snd_scaletable[32][256];

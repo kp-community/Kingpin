@@ -50,29 +50,24 @@ typedef enum
 	ex_gib		// Kingpin: a gib with velocity, spin and gravity (CL_AddExplosions case 7)
 } exptype_t;
 
-/* V_AddLightPaint (cl_view.c) copies org to lightpaints[n].origin and the five scalars after it unchanged. The callers pass floats
-   (48.0f / -0.2f; CL_AddExplosions 1.0f, 1.0f, 1.0f and the negated lightpaint_arg2) and ref_gl compares the radius with a plane
-   distance. All five are floats. */
-void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);
-
 /*
-Kingpin's explosion_t: 0x134 bytes (Quake II's plus a bigger entity_t and the tail below; entity_t is 0xEC, so ent spans 0x04-0xEF).
+Kingpin's explosion_t: Quake II's, with Kingpin's larger entity_t and the gib and lightpaint fields at the end.
 */
 typedef struct
 {
-	exptype_t	type;			// 0x000
-	entity_t	ent;			// 0x004
-	int			frames;			// 0x0F0
-	float		light;			// 0x0F4
-	vec3_t		lightcolor;		// 0x0F8
-	float		start;			// 0x104
-	int			baseframe;		// 0x108
-	vec3_t		velocity;		// 0x10C ex_gib: origin += velocity*dt, z -= 400*dt
-	vec3_t		avelocity;		// 0x118 ex_gib: angles += avelocity*dt
-	int			lightpaint_frame;	// 0x124 frame at which a lightpaint is added once (-1 = done / recycled slot)
-	float		lightpaint_arg1;	// 0x128 V_AddLightPaint 2nd arg, the radius
-	float		lightpaint_arg2;	// 0x12C V_AddLightPaint 3rd arg, passed negated
-	int			lasttime;		// 0x130 cl.time of the last ex_gib update
+	exptype_t	type;
+	entity_t	ent;
+	int			frames;
+	float		light;
+	vec3_t		lightcolor;
+	float		start;
+	int			baseframe;
+	vec3_t		velocity;		// ex_gib: origin += velocity*dt, z -= 400*dt
+	vec3_t		avelocity;		// ex_gib: angles += avelocity*dt
+	int			lightpaint_frame;	// frame at which a lightpaint is added once (-1 = done / recycled slot)
+	float		lightpaint_arg1;	// V_AddLightPaint's radius
+	float		lightpaint_arg2;	// V_AddLightPaint's third argument, passed negated
+	int			lasttime;		// cl.time of the last ex_gib update
 } explosion_t;
 
 #define	MAX_EXPLOSIONS	48
@@ -80,7 +75,7 @@ explosion_t	cl_explosions[MAX_EXPLOSIONS];
 
 
 #define	MAX_BEAMS	32
-/* Kingpin's beam_t: 48 bytes, no dest_entity */
+/* Kingpin's beam_t: Quake II's without dest_entity */
 typedef struct
 {
 	int		entity;
@@ -124,12 +119,6 @@ int				cl_rail_color = 922;	// red
 //ROGUE
 cl_sustain_t	cl_sustains[MAX_SUSTAINS];
 //ROGUE
-
-void CL_BlasterParticles (vec3_t org, vec3_t dir);
-void CL_ExplosionParticles (vec3_t org);
-void CL_BFGExplosionParticles (vec3_t org);
-// RAFAEL
-void CL_BlueBlasterParticles (vec3_t org, vec3_t dir);
 
 struct sfx_s	*cl_sfx_ric1;
 struct sfx_s	*cl_sfx_ric2;
@@ -242,8 +231,8 @@ void CL_ClearTEnts (void)
 	memset (cl_rails, 0, sizeof(cl_rails));
 }
 
-/* finds a sustain slot (in cl_sustain_list) whose first dword is not cl.time, stamps it with cl.time and
-   returns it; NULL when all 32 are stamped.  The first dword is the same field CL_ProcessSustain tests as "id > 0".  Returns void * because the
+/* finds a sustain slot (in cl_sustain_list) whose id is not cl.time, stamps it with cl.time and
+   returns it; NULL when all 32 are stamped.  CL_ProcessSustain tests the same id as "id > 0".  Returns void * because the
    entry type is local to the functions that use it. */
 void *CL_AllocSustain (void)
 {
@@ -476,12 +465,6 @@ CL_ParseTEnt
 =================
 */
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
-
-/* local declarations of cl_fx.c effect functions (not in client.h) */
-void CL_MetalSparks (vec3_t org, vec3_t dir, int count);
-void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow);
-void CL_AddSnowParticle (vec3_t org, float top, float floorz);
-void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused);
 
 /* Kingpin's CL_ParseTEnt: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
    re.SFXSpritesNew (13 stack arguments).

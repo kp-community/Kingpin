@@ -35,8 +35,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "cl_sys.h"
-void SCR_HudBegin (void);
-void SCR_HudEnd (void);
+static void SCR_HudBegin (void);
+static void SCR_HudEnd (void);
 
 static int	leader_anim_oldframe;		// the old frame
 static int	leader_anim_frame;
@@ -1377,7 +1377,7 @@ float SCR_Active2DScale (void)
 	return hud_scale_active;
 }
 
-void SCR_HudBegin (void)
+static void SCR_HudBegin (void)
 {
 	float	s = SCR_HudScale ();
 
@@ -1391,7 +1391,7 @@ void SCR_HudBegin (void)
 	viddef.height = (int)(hud_savedvid.height / s);
 }
 
-void SCR_HudEnd (void)
+static void SCR_HudEnd (void)
 {
 	if (!hud_active)
 		return;

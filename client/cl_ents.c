@@ -1022,8 +1022,6 @@ INTERPOLATE BETWEEN FRAMES TO GET RENDERING PARMS
    against the world each frame, then drawn as SFX sprites along the chain.  Arguments: entity_t *, entity_state_t *,
    muzzle origin. */
 
-void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	/* cl_view.c; declared here, as in cl_tent.c, so the arguments go as floats */
-
 /*
 ===============
 S_RegisterSexedModel

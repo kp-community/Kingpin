@@ -44,3 +44,5 @@ void WIN_FocusActivate (qboolean active);	// after the game became active or ina
 void WIN_FocusEvent (int change, HWND other, DWORD now);	// WM_ACTIVATE's "win.focus" event (change: WA_*)
 void VID_WinState (int level);			// the "win.state" event at that log level
 
+LONG CDAudio_MessageHandler (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);	// cd_win.c: MM_MCINOTIFY
+

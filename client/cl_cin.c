@@ -578,7 +578,6 @@ qboolean SCR_DrawCinematic (void)
 int SCR_DrawCinematicImage (void)
 {
 	float	fade;
-	void M_Menu_Credits_f (void);
 
 	if (!strcmp (cin_still_name, "/pics/credits.tga"))
 	{

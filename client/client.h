@@ -365,7 +365,7 @@ extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f 
 // a light flare (cl_lightflare_pool, from the CS_LIGHTFLARES strings; cl_cin.c defines the pool)
 typedef struct
 {
-	byte	flags;		// V_RenderView's state for it: bit 0 occluded last frame, bit 1 fixed size
+	byte	flags;		// the string's first number; then V_RenderView's state for it: bit 0 occluded last frame, bit 1 fixed size
 	char	type;		// FLARE_* (cl_view.c), signed
 	vec3_t	pos;
 	float	size;
@@ -796,6 +796,7 @@ extern model_lighting_t	view_lighting;	// copied into the view weapon by CL_AddV
 extern int		r_numlightpaints;		// count of that list, cleared by V_ClearScene
 extern int		r_numweatherparticles;	// count of V_AddParticle2's array (refdef num_weather_particles), cleared by V_ClearScene
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
+void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	// a lightpaint source for the renderer at org: the radius and four more values
 void V_AddLightStyle (int style, float r, float g, float b);
 
 //
@@ -842,6 +843,13 @@ void CL_FlyEffect (centity_t *ent, vec3_t origin);
 void CL_BfgParticles (entity_t *ent);
 void CL_AddParticles (void);
 void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
+void CL_BlasterParticles (vec3_t org, vec3_t dir);
+void CL_ExplosionParticles (vec3_t org);
+void CL_BFGExplosionParticles (vec3_t org);
+void CL_MetalSparks (vec3_t org, vec3_t dir, int count);
+void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow);
+void CL_AddSnowParticle (vec3_t org, float top, float floorz);
+void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused);
 void MakeNormalVectors (vec3_t forward, vec3_t right, vec3_t up);
 void CL_EntityEvent (entity_state_t *ent);
 // RAFAEL
@@ -859,6 +867,8 @@ void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_PopMenu (void);
 void M_Main_Draw (void);		// the animated menu backdrop, drawn under every menu
+void M_Menu_Credits_f (void);
+void CL_DrawInventoryPlayerModel (void);	// the player-model preview, drawn last by CL_DrawInventory
 void PlayerConfig_ClearSkinSelection (void);	// clears the per-model skin selection (CL_InitLocal)
 // non-zero while the Kingpin main menu is drawn (M_Main_Draw sets 1; M_ForceMenuOff / M_PopMenu clear it; V_RenderView
 // skips the game view while it is set)

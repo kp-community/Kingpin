@@ -406,7 +406,6 @@ FS_ReadFile
 Properly handles partial reads
 =================
 */
-void CDAudio_Stop(void);
 #define	MAX_READ	0x10000		// read in blocks of 64k
 void FS_Read (void *buffer, int len, FILE *f)
 {
@@ -1228,7 +1227,6 @@ CRT's directory functions, so other platforms have the commands without the work
 #ifdef _WIN32
 
 #include <io.h>
-void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
 /* patch_snapshot_walk: walks a directory tree below `dir` and writes one line per file:
    "name" time size checksum (the checksum stays unset when the file cannot be loaded) */

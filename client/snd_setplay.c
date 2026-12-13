@@ -175,10 +175,6 @@ static setplay_t	s_setfree, s_setpending;
 static unsigned		s_setserial, s_settrigger;
 static int			s_setdropped;
 
-void	S_CaptureLogLine (const char *line);
-playsound_t	*S_AllocPlaysound (void);
-sfx_t	*S_FindNameTry (char *name);
-
 //=============================================================================
 // attach: the set of a sound, once per registration
 

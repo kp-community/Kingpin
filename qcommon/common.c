@@ -282,9 +282,6 @@ do the apropriate things.
 */
 void Com_Error (int code, char *fmt, ...)
 {
-#ifdef _WIN32
-	cvar_t	*win_allowalttab;
-#endif
 	va_list		argptr1;
 	static char		msg[MAXPRINTMSG];
 	static	qboolean	recursive;
@@ -297,8 +294,7 @@ void Com_Error (int code, char *fmt, ...)
 
 #ifdef _WIN32
 	// give Alt+Tab back while the error is shown (win32/win_focus.c)
-	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
-	if (!win_allowalttab->value)
+	if (win_allowalttab && !win_allowalttab->value)
 		WIN_EnableAltTab ();
 #endif
 
@@ -1572,9 +1568,6 @@ float	crand(void)
 {
 	return Q_rand() * (2.0 / Q_RAND_MAX) - 1;
 }
-
-void Key_Init (void);
-void SCR_EndLoadingPlaque (void);
 
 /*
 =============

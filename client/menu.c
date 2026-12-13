@@ -1935,8 +1935,6 @@ const char *M_Credits_Key( int key )
 
 }
 
-void M_Menu_Credits_f( void );
-
 /*
 =============================================================================
 
@@ -3497,8 +3495,8 @@ int kp_extras_sel[4];
 #define MAX_DISPLAYNAME 32
 #define MAX_PLAYERMODELS 128
 
-// Kingpin's model info (0x368 bytes each): body / legs / head skin counts and name lists, then a 16 byte
-// display name and the directory (0x28, pmicmpfnc); the rest (0x68..0x368) is skin / attachment data
+// Kingpin's model info: body / legs / head skin counts and name lists, the display name and the directory
+// (pmicmpfnc sorts by it), then kp_rest: the skin directories and the extras (PMI_* below)
 typedef struct
 {
 	int		nskins;
@@ -3619,8 +3617,8 @@ int PlayerConfig_ScanAndSelect( void )
    skinfolder.txt names the directories of the body / head / legs skins ("body:dir" lines, else one directory for all),
    extras.txt lists up to four extras groups ("1".."9" selects a group and its title, "+" adds an entry), then body.mdx has to exist
    and the sorted lists of body_*.tga / head_*.tga / legs_*.tga skins (p1.tga and p2.tga skipped) are collected.
-   Struct member offsets inside playermodelinfo_s.kp_rest: body skin directory 0, head 0x40, legs 0x80, extras 0xC0 (4 x 8 x 16 chars,
-   the first entry "N/A", then "none" for a selected group), extras titles 0x2C0 (4 x 16 chars, "(unused)"). */
+   playermodelinfo_s.kp_rest holds the body, head and legs skin directories, the extras (4 groups of 8 names: the first
+   entry "N/A", then "none" for a selected group) and the 4 extras group titles ("(unused)"). */
 #define PMI_BODYDIR( p )	( ( p )->kp_rest )
 #define PMI_HEADDIR( p )	( ( p )->kp_rest + 0x40 )
 #define PMI_LEGSDIR( p )	( ( p )->kp_rest + 0x80 )

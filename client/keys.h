@@ -153,7 +153,6 @@ extern	qboolean	chat_team;
 void Key_Event (int key, qboolean down, unsigned time);
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
-void Key_Init (void);
 void Key_WriteBindings (FILE *f);
 void Key_SetBinding (int keynum, char *binding);
 void Key_ClearStates (void);

@@ -217,7 +217,7 @@ static struct sfx_s			*cl_ev_sfx[RANIM_MAX_EVENTS];
 static int					cl_ev_nsound;		// sound events of cl_ev_def (the rest are eject events)
 static cla_evq_t			cl_evq;
 
-void CL_AnimEventsDrop (void);
+static void CL_AnimEventsDrop (void);
 
 static void CL_AnimEventSounds (const ranim_def_t *def)
 {
@@ -336,7 +336,7 @@ static void CL_AnimFireEvents (const cla_t *a, const ranim_def_t *def)
 }
 
 // the view weapon has no declaration with events any more: what is queued and unconfirmed will not happen
-void CL_AnimEventsDrop (void)
+static void CL_AnimEventsDrop (void)
 {
 	int		k;
 

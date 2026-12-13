@@ -174,8 +174,6 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int endtime, int offse
 void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int offset);
 
 
-void S_CaptureWrite (portable_samplepair_t *pb, int count);
-
 // the echoes of s_reverb_test are for the listener's own mono 16-bit sounds
 static qboolean S_EchoChannel (const channel_t *ch)
 {

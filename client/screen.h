@@ -21,16 +21,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 void	SCR_Init (void);
 
-void	SCR_UpdateScreen (void);
-
 void	SCR_SizeUp (void);
 void	SCR_SizeDown (void);
 void	SCR_CenterPrint (char *str);
 void	SCR_ClearCenterString (void);
-void	SCR_BeginLoadingPlaque (void);
-void	SCR_EndLoadingPlaque (void);
-
-void	SCR_DebugGraph (float value, int color);
 
 void	SCR_TouchPics (void);
 

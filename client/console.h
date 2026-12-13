@@ -28,9 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define		CON_MINWIDTH	38
 #define		CON_MAXLINES	(CON_TEXTSIZE / CON_MINWIDTH + 1)
 
-// Kingpin: one notify time per text character slot, indexed by con.current directly (Con_Print stores the time
-// at times[current] with no modulo; Con_ClearNotify clears 0x8000 entries).
-// one per line, indexed modulo totallines (the original's index ran past the array after 32768 lines)
+// one notify time per line, indexed modulo totallines (the original's index ran past the array after 32768 lines)
 #define	NUM_CON_TIMES CON_MAXLINES
 typedef struct
 {
