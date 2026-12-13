@@ -307,9 +307,9 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		break;
 
 	case IDBSPHEADER:
-		// 16 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
+		// 24 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
 		// takes 12 MB on x86-64)
-		loadmodel->extradata = Hunk_Begin (0x1000000 * (int)(sizeof (void *) / 4));
+		loadmodel->extradata = Hunk_Begin (0x1800000 * (int)(sizeof (void *) / 4));
 		Mod_LoadBrushModel (model, fileData);
 		break;
 
@@ -853,6 +853,7 @@ void Mod_LoadLeafs (lump_t *lump)
 	dleaf_t		*src;
 	mleaf_t		*dst;
 	int			leafNum, axis, count;
+	int			firstFace, numFaces, cluster;
 
 	src = (void *)(mod_base + lump->fileofs);
 	if (lump->filelen % sizeof(*src))
@@ -873,11 +874,19 @@ void Mod_LoadLeafs (lump_t *lump)
 
 		dst->contents = LittleLong(src->contents);
 
-		dst->cluster = LittleShort(src->cluster);
+		cluster = LittleShort(src->cluster);
+		if (cluster < -1 || (loadmodel->vis && cluster >= loadmodel->vis->numclusters))
+			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad cluster number %i in %s", cluster, loadmodel->name);
+		dst->cluster = cluster;
 		dst->area = LittleShort(src->area);
 
-		dst->firstmarksurface = loadmodel->marksurfaces + LittleShort(src->firstleafface);
-		dst->nummarksurfaces = LittleShort(src->numleaffaces);
+		// the face list is unsigned 16-bit values and must lie inside the leaf face lump
+		firstFace = (unsigned short)LittleShort (src->firstleafface);
+		numFaces = (unsigned short)LittleShort (src->numleaffaces);
+		if (firstFace + numFaces > loadmodel->nummarksurfaces)
+			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad firstleafface number %i (%i faces) in %s", firstFace, numFaces, loadmodel->name);
+		dst->firstmarksurface = loadmodel->marksurfaces + firstFace;
+		dst->nummarksurfaces = numFaces;
 	}
 }
 
