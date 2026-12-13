@@ -312,9 +312,13 @@ void Host_RestoreFloatState (void)
 // ---- the frame, read back through the OpenGL library the renderer loaded ----
 
 typedef void			(APIENTRY *pixelstorei_t) (GLenum, GLint);
-typedef void			(APIENTRY *readbuffer_t) (GLenum);
+typedef void			(APIENTRY *glenum_t) (GLenum);
 typedef void			(APIENTRY *readpixels_t) (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
 typedef const GLubyte	*(APIENTRY *getstring_t) (GLenum);
+typedef void			(APIENTRY *glbitfield_t) (GLbitfield);
+typedef void			(APIENTRY *colormask_t) (GLboolean, GLboolean, GLboolean, GLboolean);
+typedef void			(APIENTRY *clearcolor_t) (GLclampf, GLclampf, GLclampf, GLclampf);
+typedef void			(APIENTRY *popattrib_t) (void);
 
 static const char	*gl_name = "opengl32";
 
@@ -335,7 +339,7 @@ static PROC GLProc (const char *name)
 unsigned char *Host_ReadBack (int width, int height)
 {
 	pixelstorei_t	pixelstorei = (pixelstorei_t)GLProc ("glPixelStorei");
-	readbuffer_t	readbuffer = (readbuffer_t)GLProc ("glReadBuffer");
+	glenum_t		readbuffer = (glenum_t)GLProc ("glReadBuffer");
 	readpixels_t	readpixels = (readpixels_t)GLProc ("glReadPixels");
 	unsigned char	*rgb;
 
@@ -348,6 +352,29 @@ unsigned char *Host_ReadBack (int width, int height)
 	readbuffer (GL_BACK);
 	readpixels (0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb);
 	return rgb;
+}
+
+// --mark-undrawn: the back buffer filled with magenta, the renderer's colour, scissor and draw buffer state kept
+qboolean Host_FillMarker (void)
+{
+	glbitfield_t	pushattrib = (glbitfield_t)GLProc ("glPushAttrib");
+	popattrib_t		popattrib = (popattrib_t)GLProc ("glPopAttrib");
+	glenum_t		disable = (glenum_t)GLProc ("glDisable");
+	glenum_t		drawbuffer = (glenum_t)GLProc ("glDrawBuffer");
+	colormask_t		colormask = (colormask_t)GLProc ("glColorMask");
+	clearcolor_t	clearcolor = (clearcolor_t)GLProc ("glClearColor");
+	glbitfield_t	clear = (glbitfield_t)GLProc ("glClear");
+
+	if (!pushattrib || !popattrib || !disable || !drawbuffer || !colormask || !clearcolor || !clear)
+		return false;
+	pushattrib (GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT);
+	disable (GL_SCISSOR_TEST);
+	drawbuffer (GL_BACK);
+	colormask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	clearcolor (1, 0, 1, 1);
+	clear (GL_COLOR_BUFFER_BIT);
+	popattrib ();
+	return true;
 }
 
 void Host_GLStrings (const char **renderer, const char **version)

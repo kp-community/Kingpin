@@ -195,9 +195,9 @@ def bless(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[i
     lines, fails = replay_again(play, args, out.with_name(out.name + ".play2"), first)
     if fails:
         return False, "not blessed: two plays differ", "\n".join(lines)
-    lines, fails = replay_again(play, [*args, "--set", "gl_clear", "1"], out.with_name(out.name + ".clear"), first)
+    lines, fails = replay_again(play, [*args, "--mark-undrawn"], out.with_name(out.name + ".marked"), first)
     if fails:
-        return False, "not blessed: the frames differ with gl_clear 1 (pixels left undrawn)", "\n".join(lines)
+        return False, "not blessed: the frames differ with --mark-undrawn (pixels left undrawn)", "\n".join(lines)
     hashfile.parent.mkdir(parents=True, exist_ok=True)
     hashfile.write_text("refhash 1\n" + shots, newline="\n")
     return True, "blessed", ""
