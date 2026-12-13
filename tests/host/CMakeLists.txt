@@ -19,21 +19,22 @@ if(WIN32)
 	return()
 endif()
 
-# sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced
+# sys_unix.c and net_unix.c include these two with their clock and their packet functions replaced; sys_unix.c also
+# stands in for the system layer
 set(_engine ${KP_ENGINE_SOURCES})
-list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c)
+list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_tcp.c unix/sys_unix.c)
 # client.c, snd_null.c and ref_null.c stand in for the platform's window, input and sound
 list(REMOVE_ITEM _engine ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
 	main.c client.c clrec.c net_unix.c ref_null.c snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c ${_engine})
-# compiled as the engine is: its definitions and its generated headers
-target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kp_obj_client,COMPILE_DEFINITIONS>)
-target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kp_obj_client,INCLUDE_DIRECTORIES>)
+# compiled as the engine is: its definitions, its generated headers and hidden symbols
+target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
 add_dependencies(kphost kp_buildid)
 target_link_libraries(kphost PRIVATE m)
-set_target_properties(kphost PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 add_test(NAME host.content
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../replay/run.py" content "${_work}/game")
