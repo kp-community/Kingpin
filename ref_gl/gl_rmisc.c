@@ -78,7 +78,7 @@ static void R_InitLaserTexture (void)
 	}
 	r_lasertexture = GL_LoadPic ("***r_laser***", (byte *)pixels, 32, 16, it_kp_1, 32);
 	GL_Bind (r_lasertexture->texnum);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
 }
 
 void R_InitParticleTexture (void)
