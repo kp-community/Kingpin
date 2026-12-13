@@ -80,8 +80,8 @@ extern void			GL_LerpVerts_SameFrame (int nverts, byte *verts, float *lerp, floa
 //=============================================================================
 // culling (was R_CullAliasModel / R_CullAliasModel_MDX)
 
-// a frame number outside 0..num_frames-1: wrapped with RF2_MODULUS_FRAME (negative ones into range too), else reported and 0
-static int RM_CullFrame (const char *caller, const char *what, int frame, int num_frames, int renderfx2)
+// a frame number outside 0..num_frames-1: wrapped with RF2_MODULUS_FRAME (negative ones into range too), else reported with the model's name and 0
+static int RM_CullFrame (const char *caller, const char *model, const char *what, int frame, int num_frames, int renderfx2)
 {
 	if (frame >= 0 && frame < num_frames)
 		return frame;
@@ -92,7 +92,7 @@ static int RM_CullFrame (const char *caller, const char *what, int frame, int nu
 			frame += num_frames;
 		return frame;
 	}
-	R_Printf (PRINT_ALL, "%s: no such %s %d\n", caller, what, frame);
+	R_Printf (PRINT_ALL, "%s %s: no such %s %d\n", caller, model, what, frame);
 	return 0;
 }
 
@@ -120,8 +120,8 @@ static qboolean RM_Cull (rmodel_t *rm, entity_t *ent)
 
 	if (num_frames <= 0)
 		return true;				// nothing to draw
-	ent->frame = RM_CullFrame (caller, "frame", ent->frame, num_frames, ent->renderfx2);
-	ent->oldframe = RM_CullFrame (caller, "oldframe", ent->oldframe, num_frames, ent->renderfx2);
+	ent->frame = RM_CullFrame (caller, currentmodel->name, "frame", ent->frame, num_frames, ent->renderfx2);
+	ent->oldframe = RM_CullFrame (caller, currentmodel->name, "oldframe", ent->oldframe, num_frames, ent->renderfx2);
 
 	// the box of the frame, with the old frame's added when the two differ
 	VectorCopy (rm->frames[ent->frame].mins, mins);
