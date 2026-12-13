@@ -272,7 +272,10 @@ int RM_PropsResolve (rmodel_t *rm, const char *name, int flags)
 	RM_PropsDefaults (&rm->props);
 	Props_Derive (rm);
 	if (!Props_Materials (rm))
+	{
 		ri.Sys_Error (ERR_FATAL, "RM_PropsResolve: out of memory");
+		return 0;
+	}
 	// layer 5: the model's X.props
 	if (!(flags & RMP_RESOLVE_NOFILES))
 	{

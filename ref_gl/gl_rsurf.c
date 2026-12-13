@@ -401,7 +401,10 @@ void R_BlendLightmaps (void)
 				LM_InitBlock ();
 
 				if (!LM_AllocBlock (lm_width, lm_height, &surf->dlight_s, &surf->dlight_t))
+				{
 					ri.Sys_Error (ERR_FATAL, "Consecutive calls to LM_AllocBlock(%d,%d) failed (dynamic)\n", lm_width, lm_height);
+					return;
+				}
 			}
 
 			dest = gl_lms.lightmap_buffer;
@@ -1947,6 +1950,7 @@ void GL_CreateSurfaceLightmap (msurface_t *surf)
 		if ( !LM_AllocBlock( smax, tmax, &surf->light_s, &surf->light_t ) )
 		{
 			ri.Sys_Error( ERR_FATAL, "Consecutive calls to LM_AllocBlock(%d,%d) failed\n", smax, tmax );
+			return;
 		}
 	}
 

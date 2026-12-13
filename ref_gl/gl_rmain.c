@@ -1877,7 +1877,10 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	// the GL 2.1 core entry points, buffers and programs
 	GLC_Init ();
 	if ( !GLC_OkForGpuPath () )
+	{
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
+		return -1;
+	}
 
 	GL_SetDefaultState();
 

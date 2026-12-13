@@ -71,7 +71,10 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 	windowClass.lpszClassName = WINDOW_CLASS_NAME;
 
 	if ( !RegisterClass( &windowClass ) )
+	{
 		ri.Sys_Error( ERR_FATAL, "Couldn't register window class" );
+		return false;
+	}
 
 	if ( fullscreen )
 	{
@@ -114,7 +117,10 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 		left, top, outerWidth, outerHeight, NULL, NULL, glw_state.hInstance, NULL );
 
 	if ( !glw_state.hWnd )
+	{
 		ri.Sys_Error( ERR_FATAL, "Couldn't create window" );
+		return false;
+	}
 
 	ShowWindow( glw_state.hWnd, SW_SHOW );
 	UpdateWindow( glw_state.hWnd );
