@@ -684,6 +684,7 @@ IMPORTED FUNCTIONS
 */
 
 extern	refimport_t	ri;
+extern	qboolean	ref_retail_host;
 
 // the log (kplog.h, refimport_t slots 18-20). The test comes first, so a disabled call formats nothing.
 //   RLOG (LA_MODEL, LL_WARN, "gltf.tangent", "file=%s tris=%d", KPLOG_RQ (name), n);		a structured event
