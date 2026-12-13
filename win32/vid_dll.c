@@ -482,6 +482,11 @@ LONG WINAPI MainWndProc (
 		Key_Event( MapKey( lParam ), false, sys_msg_time);
 		break;
 
+	case WM_CHAR:
+		// typed text, from the keyboard layout (Alt+key comes as WM_SYSCHAR and is not typed)
+		Key_Char( (int)wParam );
+		break;
+
 	case MM_MCINOTIFY:
 		{
 			LONG CDAudio_MessageHandler(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -495,6 +500,21 @@ LONG WINAPI MainWndProc (
 
     /* return 0 if handled message, 1 if not */
     return DefWindowProc( hWnd, uMsg, wParam, lParam );
+}
+
+/*
+================
+VID_TranslateMessage
+
+Makes the character messages of a key press, except for the console key: it opens and closes the console, so it is
+not translated and types nothing (not even a dead key) whatever the keyboard layout puts on it
+================
+*/
+static void VID_TranslateMessage (const MSG *msg)
+{
+	if (msg->message == WM_KEYDOWN && MapKey (msg->lParam) == '`')
+		return;
+	TranslateMessage (msg);
 }
 
 /*
@@ -513,7 +533,7 @@ void VID_PumpEvents (void)
 		if (!GetMessage (&msg, NULL, 0, 0))
 			Com_Quit ();
 		sys_msg_time = msg.time;
-		TranslateMessage (&msg);
+		VID_TranslateMessage (&msg);
 		DispatchMessage (&msg);
 		perf_msgs++;
 	}
@@ -541,8 +561,8 @@ void Sys_SendKeyEvents (void)
 		if (!GetMessage (&msg, NULL, 0, 0))
 			Sys_Quit ();
 		sys_msg_time = msg.time;
-      	TranslateMessage (&msg);
-      	DispatchMessage (&msg);
+		VID_TranslateMessage (&msg);
+		DispatchMessage (&msg);
 		perf_msgs++;
 	}
 	if (timed)
@@ -553,6 +573,16 @@ void Sys_SendKeyEvents (void)
 }
 
 
+
+/*
+================
+Sys_NumLockOn
+================
+*/
+int Sys_NumLockOn( void )
+{
+	return ( GetKeyState( VK_NUMLOCK ) & 1 ) != 0;
+}
 
 /*
 ================

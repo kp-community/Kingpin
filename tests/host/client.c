@@ -98,6 +98,11 @@ char *Sys_GetClipboardData (void)
 	return NULL;
 }
 
+int Sys_NumLockOn (void)
+{
+	return 1;
+}
+
 void IN_GrabMouse (qboolean grab)
 {
 }
