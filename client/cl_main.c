@@ -907,6 +907,14 @@ static struct
 static int		cl_numpingsent;
 static int		cl_broadcast_time;
 
+// The Join Server menu re-sends the queries of the last search while it is open, so the pings it shows are current: at most
+// CL_PING_REFRESHES times after a search, CL_PING_REFRESH_MS apart, to the first CL_PING_REFRESH_MAX addresses pinged.
+#define CL_PING_REFRESHES		2
+#define CL_PING_REFRESH_MS		1000
+#define CL_PING_REFRESH_MAX		50
+static int		cl_refreshes_done;
+static int		cl_refresh_time;
+
 static void CL_NotePingSent (netadr_t adr, int gs)
 {
 	if (cl_numpingsent < CL_MAX_PINGSENT)
@@ -1302,8 +1310,8 @@ static void CL_MasterRefresh (void)
 
 	if (!cl_master || !cl_master->string[0])
 		return;
-	if (last_start && now - last_start < 5000)
-		return;				// refreshed a moment ago
+	if (last_start && now - last_start < CL_SEARCH_INTERVAL)
+		return;				// asked a moment ago
 	if (CL_MasterStart (cl_master->string))
 	{
 		last_start = now;
@@ -1329,6 +1337,8 @@ void CL_PingServers_f (void)
 
 	cl_numpingsent = 0;
 	cl_broadcast_time = Sys_Milliseconds ();
+	cl_refreshes_done = 0;
+	cl_refresh_time = cl_broadcast_time;
 
 	// send a broadcast packet
 	Com_Printf ("pinging broadcast...\n");
@@ -1373,6 +1383,42 @@ void CL_PingServers_f (void)
 
 	// and the master server's list, when it arrives (in the background)
 	CL_MasterRefresh ();
+}
+
+
+/*
+=================
+CL_RefreshServerPings
+
+Called while the Join Server menu is drawn: sends the queries of the last search again (an "info" packet, or the "\status\"
+query of a servers.txt entry), once a second, twice after each search. The reply times its server again from this send.
+=================
+*/
+void CL_RefreshServerPings (void)
+{
+	int		i, n, now;
+
+	if (cl_refreshes_done >= CL_PING_REFRESHES || !cl_numpingsent)
+		return;
+	now = Sys_Milliseconds ();
+	if (now - cl_refresh_time < CL_PING_REFRESH_MS)
+		return;
+	cl_refresh_time = now;
+	cl_refreshes_done++;
+
+	n = cl_numpingsent < CL_PING_REFRESH_MAX ? cl_numpingsent : CL_PING_REFRESH_MAX;
+	for (i = 0; i < n; i++)
+	{
+		if (cl_pingsent[i].gs)
+		{
+			NET_SendPacket (NS_CLIENT, 8, "\\status\\", cl_pingsent[i].adr);
+			SRVL_GSInit (&cl_pingsent[i].acc);
+		}
+		else
+			Netchan_OutOfBandPrint (NS_CLIENT, cl_pingsent[i].adr, "info %i", PROTOCOL_VERSION);
+		cl_pingsent[i].time = now;
+		cl_pingsent[i].ping = -1;
+	}
 }
 
 

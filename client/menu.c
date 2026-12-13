@@ -2538,9 +2538,22 @@ void AddressBookFunc( void *self )
 
 void SearchLocalGames( void )
 {
+	static int	last_search;
+	int			now = Sys_Milliseconds ();
+
+	// a new search clears the list and asks the master server; within CL_SEARCH_INTERVAL of the last one (the menu opened again, the
+	// refresh button pressed) the servers stay listed and only the pings are sent again
+	js_first = 0;
+	if (last_search && now - last_search < CL_SEARCH_INTERVAL)
+	{
+		JS_Rebuild (false);
+		CL_PingServers_f();
+		return;
+	}
+	last_search = now;
+
 	m_num_servers = 0;
 	js_seq = 0;
-	js_first = 0;
 	js_full_said = 0;
 	JS_Rebuild (false);
 
@@ -2638,6 +2651,8 @@ void JoinServer_MenuDraw(void)
 {
 	char	line[80];
 	int		y, nvis;
+
+	CL_RefreshServerPings ();
 
 	M_Banner( "m_banner_join_server" );
 	Menu_Draw( &s_joinserver_menu );

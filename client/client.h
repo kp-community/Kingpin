@@ -560,6 +560,9 @@ void CL_Disconnect (void);
 void CL_Disconnect_f (void);
 void CL_GetChallengePacket (void);
 void CL_PingServers_f (void);
+void CL_RefreshServerPings (void);
+
+#define CL_SEARCH_INTERVAL	60000		// ms: the master server is asked, and the Join Server list cleared, at most this often
 void CL_Snd_Restart_f (void);
 void CL_RequestNextDownload (void);
 
