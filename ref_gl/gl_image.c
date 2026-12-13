@@ -224,21 +224,44 @@ glmode_t modes[] = {
 ===============
 GL_SetAnisotropy
 
-Sets the anisotropic filtering level (gl_anisotropy, 1 = off) on the bound texture.
+Sets the anisotropic filtering level of the bound texture from its filters: gl_anisotropy (1 = off) when
+both blend texels, off when either takes the nearest texel (with anisotropy above 1 a driver may use a filter
+of its own instead of a nearest one).
 ===============
 */
-void GL_SetAnisotropy (void)
+static void GL_SetAnisotropy (void)
 {
+	GLint	min, mag;
 	float	a;
 
 	if (!glcaps.max_anisotropy)
 		return;
-	a = gl_anisotropy->value;
-	if (a < 1)
-		a = 1;
-	if (a > glcaps.max_anisotropy)
-		a = glcaps.max_anisotropy;
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+	a = 1;
+	if (mag == GL_LINEAR && (min == GL_LINEAR || min == GL_LINEAR_MIPMAP_NEAREST || min == GL_LINEAR_MIPMAP_LINEAR))
+	{
+		a = gl_anisotropy->value;
+		if (a < 1)
+			a = 1;
+		if (a > glcaps.max_anisotropy)
+			a = glcaps.max_anisotropy;
+	}
 	qglTexParameterf (GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, a);
+}
+
+// the bound texture's filters and the anisotropy they allow
+static void GL_SetFilter (int min, int mag)
+{
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
+	GL_SetAnisotropy ();
+}
+
+// the bound image's filters: its own fixed ones, else gl_texturemode
+static void GL_SetImageFilter (const image_t *image)
+{
+	GL_SetFilter (image->filter_min ? image->filter_min : gl_filter_min, image->filter_mag ? image->filter_mag : gl_filter_max);
 }
 
 void GL_UpdateAnisotropy (void)
@@ -288,8 +311,7 @@ void GL_TextureMode (char *modename)
 		if (image->type == it_pic || image->type == it_sky)
 			continue;
 		GL_Bind (image->texnum);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min ? image->filter_min : gl_filter_min);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, image->filter_mag ? image->filter_mag : gl_filter_max);
+		GL_SetImageFilter (image);
 	}
 }
 
@@ -1017,14 +1039,15 @@ done:
 
 	if (mipmap)
 	{
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		GL_SetAnisotropy ();
+		GL_SetFilter (GL_NEAREST, gl_filter_max);
 		if (image)
 			image->filter_min = GL_NEAREST;		// kept when gl_texturemode changes
 	}
 	else
+	{
 		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+	}
 
 	return samples == gl_alpha_format;
 }
@@ -1121,11 +1144,7 @@ done:
 		free (heap);
 
 	if (mipmap)
-	{
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-		GL_SetAnisotropy ();
-	}
+		GL_SetFilter (gl_filter_min, gl_filter_max);
 	else
 	{
 		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
@@ -1695,6 +1714,27 @@ image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h)
 	return image;
 }
 
+// a glTF sampler on the bound image: its wrap modes, and its NEAREST-family filters (the GL enums have the same values;
+// the LINEAR family keeps gl_texturemode)
+static void GL_SetSampler (image_t *image, const gl_embed_t *opt)
+{
+	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
+	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
+	if (opt->min_filter == GL_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_LINEAR)
+	{
+		image->filter_min = opt->min_filter;
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min);
+	}
+	if (opt->mag_filter == GL_NEAREST)
+	{
+		image->filter_mag = GL_NEAREST;
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	}
+	GL_SetAnisotropy ();
+}
+
 /*
 ===============
 GL_LoadEmbeddedEx
@@ -1742,20 +1782,7 @@ image_t *GL_LoadEmbeddedEx (char *name, const byte *data, int len, const gl_embe
 	if (!image)
 		return NULL;
 	GL_Bind (image->texnum);
-	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
-	if (opt->min_filter == 9728 || opt->min_filter == 9984 || opt->min_filter == 9986)
-	{
-		image->filter_min = opt->min_filter;		// NEAREST, NEAREST_MIPMAP_NEAREST, NEAREST_MIPMAP_LINEAR: the GL enums have the same values
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)image->filter_min);
-	}
-	if (opt->mag_filter == 9728)
-	{
-		image->filter_mag = GL_NEAREST;
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	}
+	GL_SetSampler (image, opt);
 	return image;
 }
 
@@ -2020,26 +2047,9 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image->levels = level + 1;
 	free (a);
 	free (b);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-	GL_SetAnisotropy ();
+	GL_SetFilter (gl_filter_min, gl_filter_max);
 	if (opt)
-	{
-		if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-			qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-		if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-			qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
-		if (opt->min_filter == 9728 || opt->min_filter == 9984 || opt->min_filter == 9986)
-		{
-			image->filter_min = opt->min_filter;
-			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)image->filter_min);
-		}
-		if (opt->mag_filter == 9728)
-		{
-			image->filter_mag = GL_NEAREST;
-			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		}
-	}
+		GL_SetSampler (image, opt);
 	R_Printf (PRINT_DEVELOPER, "GL_LoadPbr: %s uploaded as a pbr %s image at %ix%i, %i mip levels%s\n", name,
 		kind == PBR_IMG_COLOUR ? "colour (sRGB, vid_gamma only)" : kind == PBR_IMG_NORMAL ? "normal" : kind == PBR_IMG_ENV ? "environment"
 		: kind == PBR_IMG_WATERN ? "water ripple normal (Toksvig mips)" : kind == PBR_IMG_RELIEF ? "overlay relief normal (linear mips)"

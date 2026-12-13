@@ -284,7 +284,6 @@ extern  cvar_t  *gl_driver;
 extern	cvar_t	*gl_swapinterval;
 extern	cvar_t	*gl_anisotropy;
 extern	cvar_t	*gl_multisample;
-void	GL_SetAnisotropy (void);
 void	GL_UpdateAnisotropy (void);
 extern	cvar_t	*gl_texturemode;
 extern	cvar_t	*gl_texturealphamode;
