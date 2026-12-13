@@ -1020,7 +1020,6 @@ void VID_CheckChanges (void)
 
 		if ( !VID_LoadRefresh( name ) )
 		{
-			Cvar_Get( "gl_mode", "0", 0 );
 			if ( triedogl )
 			{
 				Com_Error (ERR_FATAL, "Hardware Device not found.\n\nAn OpenGL supported video card is required\nto run Kingpin.\n\nPlease make sure you have an OpenGL\nsupported card installed, and the latest\ndrivers from the manufacturer.\n");

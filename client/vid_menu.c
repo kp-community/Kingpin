@@ -173,23 +173,15 @@ static void ApplyChanges( void *unused )
 	if ( s_hires_shown && s_hires_box.curvalue != s_vid_init.hires )
 		Cvar_SetValue( "r_hires", s_hires_box.curvalue );
 	{
-		// the list holds the classic modes and the display's own sizes: a classic one is gl_mode, any other is vid_size
+		// the chosen size, a classic mode's too, goes to vid_size
 		const vidlistmode_t *m = VID_ListMode( (int) s_mode_list.curvalue );
 
 		if ( m )
 		{
 			char size[32];
 
-			if ( m->classic >= 0 )
-			{
-				Cvar_SetValue( "gl_mode", m->classic );
-				Cvar_Set( "vid_size", "" );
-			}
-			else
-			{
-				Com_sprintf( size, sizeof( size ), "%dx%d", m->width, m->height );
-				Cvar_Set( "vid_size", size );
-			}
+			Com_sprintf( size, sizeof( size ), "%dx%d", m->width, m->height );
+			Cvar_Set( "vid_size", size );
 		}
 	}
 
