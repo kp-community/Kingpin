@@ -33,24 +33,6 @@ const float *R_ModelOrg (void)
 	return modelorg;
 }
 
-// a world point in the space of brush entity ent: relative to its origin and turned back by its angles
-void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out)
-{
-	vec3_t	offset, angles, fwd, right, up;
-
-	VectorSubtract (point, ent->origin, offset);
-	VectorCopy (ent->angles, angles);
-	if (angles[0] || angles[1] || angles[2])
-	{
-		AngleVectors (angles, fwd, right, up);
-		out[0] = DotProduct (offset, fwd);
-		out[1] = -DotProduct (offset, right);
-		out[2] = DotProduct (offset, up);
-	}
-	else
-		VectorCopy (offset, out);
-}
-
 vec3_t		forward;		// the view direction, set by R_DrawWorld and R_BlendLightmaps
 
 msurface_t	*r_alpha_surfaces;
@@ -577,6 +559,74 @@ void R_RotateForBrushEntity (entity_t *ent)
 	ent->angles[2] = -ent->angles[2];
 }
 
+// the axes of a brush entity's own space (AngleVectors of its angles), kept for the frame
+static struct
+{
+	const entity_t	*ent;
+	int				framecount;
+	qboolean		rotated;
+	vec3_t			fwd, right, up;
+} brush_basis;
+
+static void R_BrushBasis (const entity_t *ent)
+{
+	if (brush_basis.ent == ent && brush_basis.framecount == r_framecount)
+		return;
+	brush_basis.ent = ent;
+	brush_basis.framecount = r_framecount;
+	brush_basis.rotated = ent->angles[0] || ent->angles[1] || ent->angles[2];
+	if (brush_basis.rotated)
+	{
+		vec3_t	angles;
+
+		VectorCopy (ent->angles, angles);
+		AngleVectors (angles, brush_basis.fwd, brush_basis.right, brush_basis.up);
+	}
+}
+
+/*
+================
+R_BrushEntitySpace
+
+A world point in the space of brush entity ent: the inverse of the transform R_RotateForBrushEntity draws it
+with (relative to its origin and turned back by its angles, so (d.fwd, -d.right, d.up) for the offset d). The
+view origin for its BSP walk, its translucent faces and the dynamic lights all use this one transform.
+================
+*/
+void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out)
+{
+	vec3_t	offset;
+
+	R_BrushBasis (ent);
+	VectorSubtract (point, ent->origin, offset);
+	if (!brush_basis.rotated)
+	{
+		VectorCopy (offset, out);
+		return;
+	}
+	out[0] = DotProduct (offset, brush_basis.fwd);
+	out[1] = -DotProduct (offset, brush_basis.right);
+	out[2] = DotProduct (offset, brush_basis.up);
+}
+
+// the world point of a point in the space of brush entity ent (the inverse of R_BrushEntitySpace)
+static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_t out)
+{
+	vec3_t	local, origin;
+
+	R_BrushBasis (ent);
+	VectorCopy (point, local);
+	VectorCopy (ent->origin, origin);
+	if (!brush_basis.rotated)
+	{
+		VectorAdd (local, origin, out);
+		return;
+	}
+	VectorMA (origin, local[0], brush_basis.fwd, out);
+	VectorMA (out, -local[1], brush_basis.right, out);
+	VectorMA (out, local[2], brush_basis.up, out);
+}
+
 /*
 ================
 R_DrawAlphaSurfaces
@@ -608,56 +658,6 @@ static void R_AlphaTestOff (void)
 
 static entity_t	*alpha_space;		// the brush entity whose matrix is loaded (NULL = the world's)
 static int		alpha_ents_left;	// entities of the translucent list not drawn yet
-
-// the entity's axes: a point relative to its origin in the model's own space is (d.fwd, -d.right, d.up), as R_DrawBrushModel's modelorg
-typedef struct
-{
-	const entity_t	*ent;
-	int				framecount;
-	qboolean		rotated;
-	vec3_t			fwd, right, up;
-} alpha_basis_t;
-static alpha_basis_t	alpha_basis;
-
-static void R_AlphaBasis (entity_t *ent)
-{
-	if (alpha_basis.ent == ent && alpha_basis.framecount == r_framecount)
-		return;
-	alpha_basis.ent = ent;
-	alpha_basis.framecount = r_framecount;
-	alpha_basis.rotated = ent->angles[0] || ent->angles[1] || ent->angles[2];
-	if (alpha_basis.rotated)
-		AngleVectors (ent->angles, alpha_basis.fwd, alpha_basis.right, alpha_basis.up);
-}
-
-static void R_AlphaToEntitySpace (entity_t *ent, const vec3_t in, vec3_t out)
-{
-	vec3_t	d;
-
-	R_AlphaBasis (ent);
-	VectorSubtract (in, ent->origin, d);
-	if (!alpha_basis.rotated)
-	{
-		VectorCopy (d, out);
-		return;
-	}
-	out[0] = DotProduct (d, alpha_basis.fwd);
-	out[1] = -DotProduct (d, alpha_basis.right);
-	out[2] = DotProduct (d, alpha_basis.up);
-}
-
-static void R_AlphaFromEntitySpace (entity_t *ent, const vec3_t in, vec3_t out)
-{
-	R_AlphaBasis (ent);
-	if (!alpha_basis.rotated)
-	{
-		VectorAdd (in, ent->origin, out);
-		return;
-	}
-	VectorMA (ent->origin, in[0], alpha_basis.fwd, out);
-	VectorMA (out, -in[1], alpha_basis.right, out);
-	VectorMA (out, in[2], alpha_basis.up, out);
-}
 
 // whether the point is inside the edges of the (convex) polygon, on its plane; a warped face's polygons are tested by
 // their rim (without the centre vertex and the repeated first rim vertex)
@@ -697,8 +697,8 @@ static qboolean R_SurfaceBlocks (const msurface_t *surf, const vec3_t from, cons
 
 	if (surf->alpha_entity)
 	{
-		R_AlphaToEntitySpace (surf->alpha_entity, from, a);
-		R_AlphaToEntitySpace (surf->alpha_entity, to, b);
+		R_BrushEntitySpace (surf->alpha_entity, from, a);
+		R_BrushEntitySpace (surf->alpha_entity, to, b);
 	}
 	else
 	{
@@ -736,7 +736,7 @@ static void R_AlphaSurfaceCenter (const msurface_t *surf, vec3_t center)
 		VectorScale (center, 1.0f / poly->numverts, center);
 	}
 	if (surf->alpha_entity)
-		R_AlphaFromEntitySpace (surf->alpha_entity, center, center);
+		R_BrushEntityToWorld (surf->alpha_entity, center, center);
 }
 
 /*
