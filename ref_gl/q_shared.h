@@ -651,6 +651,7 @@ typedef struct
 #define RF_SHELL_RED		1024
 #define	RF_SHELL_GREEN		2048
 #define RF_SHELL_BLUE		4096
+#define	RF_SHELL_MASK		(RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)	// any colour shell
 #define	RF_REFL_MAP			8192
 #define	RF_FACING			16384
 #define	RF_FACINGUP			32768

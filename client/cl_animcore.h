@@ -43,7 +43,7 @@ typedef struct
 	int		serverframe;		// the server frame number (gaps = lost packets)
 	int		servertime;			// ms; the display of this frame starts at servertime - 100
 	int		frame;				// the gun / entity frame
-	int		snap;				// rdflags bit 8 (RF2_8): the server says: no lerp this step
+	int		snap;				// rdflags RDF_NOLERP: the server says: no lerp this step
 	int		identity;			// a number that changes when the model or weapon changes (a change resets)
 	int		force_reset;		// the frame-0 rule: just changed weapons
 } cla_obs_t;

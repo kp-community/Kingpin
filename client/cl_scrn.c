@@ -1076,14 +1076,14 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	AngleVectors (cl.viewangles, forward, NULL, NULL);
 
 	ent.model = re.RegisterModel (name);
-	ent.flags = 0x10010;
+	ent.flags = RF_DIMLIGHT | RF_DEPTHHACK;
 	ent.origin[0] = 61;
 	ent.origin[1] = 10;
 	ent.origin[2] = 5;
 	ent.oldorigin[0] = 61;
 	ent.oldorigin[1] = 10;
 	ent.oldorigin[2] = 5;
-	ent.renderfx2 |= 0xa41f;
+	ent.renderfx2 |= RF2_PASSLIGHT | RF2_NOSHADOW | RF2_DIR_LIGHTS | RF2_FLAMESHOOTER | RF2_FLAMESHOOTER_MOD | RF2_MODULUS_FRAME | RF2_8 | RF2_16;
 	if (!SCR_HudClassic ())
 	{
 		ent.flags |= RF_TRANSLUCENT;
@@ -1111,7 +1111,7 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	refdef.num_entities = 1;
 	refdef.entities = &ent;
 	refdef.lightstyles = 0;
-	refdef.rdflags = 0x40;
+	refdef.rdflags = RDF_NOWORLDMODELALPHA;
 	SCR_RenderHudModel (&refdef);
 }
 
@@ -1197,7 +1197,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 			ents[n].model = ci->model[n];
 			ents[n].skinnum = 0;
 			ents[n].skin = ci->skin[n];
-			ents[n].flags = 0x10010;
+			ents[n].flags = RF_DIMLIGHT | RF_DEPTHHACK;
 			ents[n].origin[0] = 61;
 			ents[n].origin[1] = 10;
 			ents[n].origin[2] = -26;
@@ -1206,7 +1206,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 			ents[n].oldframe = 0;
 			ents[n].backlerp = 0;
 			ents[n].angles[1] = 200;
-			ents[n].renderfx2 |= 0x2400;
+			ents[n].renderfx2 |= RF2_NOSHADOW | RF2_DIR_LIGHTS;
 			ents[n].origin[0] = 120;
 			ents[n].origin[1] = 8;
 			ents[n].origin[2] = -10;
@@ -1221,7 +1221,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	/* the weapon */
 	ents[n].model = ci->weaponmodel[0];
 	ents[n].skinnum = 0;
-	ents[n].flags = 0x10010;
+	ents[n].flags = RF_DIMLIGHT | RF_DEPTHHACK;
 	ents[n].origin[0] = 61;
 	ents[n].origin[1] = 10;
 	ents[n].origin[2] = -26;
@@ -1230,7 +1230,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	ents[n].oldframe = 0;
 	ents[n].backlerp = 0;
 	ents[n].angles[1] = 200;
-	ents[n].renderfx2 |= 0x2400;
+	ents[n].renderfx2 |= RF2_NOSHADOW | RF2_DIR_LIGHTS;
 	ents[n].origin[0] = 120;
 	ents[n].origin[1] = 8;
 	ents[n].origin[2] = -10;
@@ -1241,7 +1241,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	n++;
 
 	for (i=0 ; i<n ; i++) {
-		ents[i].renderfx2 |= 0x400;
+		ents[i].renderfx2 |= RF2_DIR_LIGHTS;
 		ents[i].model_lighting.num_dir_lights = 2;
 		ents[i].model_lighting.light_colors[0][0] = 1;
 		ents[i].model_lighting.light_colors[0][1] = 1;
@@ -1261,7 +1261,7 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 	refdef.num_entities = n;
 	refdef.entities = ents;
 	refdef.lightstyles = 0;
-	refdef.rdflags = 0x40;
+	refdef.rdflags = RDF_NOWORLDMODELALPHA;
 	SCR_RenderHudModel (&refdef);
 }
 

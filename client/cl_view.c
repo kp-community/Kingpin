@@ -1319,7 +1319,7 @@ void V_RenderView( float stereo_separation )
 
 		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
 		if (cl_paused->value)
-			cl.refdef.rdflags |= 4;	// paused-frame flag (Q2 RDF_IRGOGGLES value)
+			cl.refdef.rdflags |= RDF_PAUSED;
 
 		// sort entities for better cache locality
         qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );

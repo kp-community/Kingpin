@@ -426,7 +426,12 @@ COLLISION DETECTION
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
 
+#define SURF_BURNT			0x100		// Kingpin: burnt / charred
+#define SURF_SPECULAR		0x400		// Kingpin: specular highlight from light flares
+#define SURF_DIFFUSE		0x800		// Kingpin: with SURF_SPECULAR, a wider, softer highlight
 #define SURF_ALPHA		0x1000	// Kingpin: a see-through brush (wire fence)
+#define SURF_REFLECT_WEAK	0x4000		// Kingpin: window, a faint reflection of the sky
+#define SURF_REFLECT_STRONG	0x8000		// Kingpin: window, a stronger reflection of the sky
 
 // Kingpin: what a surface is made of (footsteps, impacts)
 #define SURF_WATER		0x80000
@@ -438,6 +443,8 @@ COLLISION DETECTION
 #define SURF_SNOW		0x2000000
 #define SURF_TILE		0x4000000
 #define SURF_WOOD		0x8000000
+#define SURF_REFLECT_FAKE	0x10000000	// Kingpin: cheap fake reflection
+#define SURF_REFLECT_LIGHT	0x20000000	// Kingpin: reflects light-emitting surfaces only
 
 
 
@@ -651,6 +658,7 @@ typedef struct
 #define EF_SPINNINGLIGHTS	0x00800000
 #define EF_PLASMA			0x01000000
 #define EF_TRAP				0x02000000
+#define	EF_REFL				0x04000000	// Kingpin: reflective
 #define	EF_FLAMETHROWER		0x08000000	// Kingpin
 #define EF_ANIM_ALLFAST_NEW	0x10000000	// Kingpin: cycle through all frames at 10 Hz
 
@@ -668,25 +676,38 @@ typedef struct
 #define RF_SHELL_RED		1024
 #define	RF_SHELL_GREEN		2048
 #define RF_SHELL_BLUE		4096
+#define	RF_SHELL_MASK		(RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)	// any colour shell
+#define	RF_REFL_MAP			8192		// Kingpin: drawn with a reflection map (set by the renderer)
+#define	RF_FACING			16384		// Kingpin: a sprite oriented by the entity's angles
+#define	RF_FACINGUP			32768		// Kingpin: a sprite with the entity's up, turned to the view
 
 #define	RF_DIMLIGHT			(1<<16)	// Kingpin: always drawn with a dim light
 
 // entity_state_t->renderfx2 flags (Kingpin)
 #define RF2_FLAMESHOOTER		1
 #define RF2_FLAMESHOOTER_MOD	2
+#define RF2_MODULUS_FRAME		4		// frames past the last one wrap around
 #define RF2_8					8
+#define RF2_16					16
 #define RF2_ONLY_PARENTAL_LOCKED	32		// drawn only for clients with the parental lock on
+#define RF2_SCALE50				64		// half size
+#define RF2_SCALE25				128		// quarter size
 #define RF2_MONEYBAG			256		// a moneybag on the player's back (teamplay)
 #define RF2_SURF_ALPHA			512		// drawn with alpha surfaces: a flame passes through it
 #define	RF2_DIR_LIGHTS			1024	// directional model lighting
 #define	RF2_FLAMETHROWER		2048	// client-side flamethrower effect
 #define RF2_PASSALPHA			4096
 #define	RF2_NOSHADOW			8192
+#define	RF2_BEAM2				16384
 #define	RF2_PASSLIGHT			32768
 
 // player_state_t->refdef flags
 #define	RDF_UNDERWATER		1		// warp the screen as apropriate
 #define RDF_NOWORLDMODEL	2		// used for player configuration screen
+#define	RDF_PAUSED			4		// Kingpin: the game is paused
+#define	RDF_NOLERP			8		// Kingpin: the view weapon draws without a lerp this frame
+#define	RDF_SKINPLUS		16		// Kingpin
+#define	RDF_SKINPLUSPLUS	32		// Kingpin
 
 #define RDF_NOWORLDMODELALPHA	64	// Kingpin: inventory screen
 

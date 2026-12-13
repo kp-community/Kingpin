@@ -1017,14 +1017,11 @@ MODEL VERTEX INTERPOLATION
 // shared with the model code: the precomputed vertex normal directions
 extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
 
-// any shell colour pushes the vertices out along their normals
-#define SHELL_FLAGS		(RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)
-
 void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2)
 {
 	int		vertNum;
 
-	if (currententity->flags & SHELL_FLAGS)
+	if (currententity->flags & RF_SHELL_MASK)
 	{
 		for (vertNum = 0; vertNum < numVerts; vertNum++, curVert++, oldVert++, outXyz += 4)
 		{
@@ -1053,7 +1050,7 @@ void GL_LerpVerts_SameFrame (int numVerts, byte *frameVerts, float *outXyz, floa
 	int			vertNum;
 	byte		*vert;
 
-	if (currententity->flags & SHELL_FLAGS)
+	if (currententity->flags & RF_SHELL_MASK)
 	{
 		for (vertNum = 0, vert = frameVerts; vertNum < numVerts; vertNum++, vert += 4, outXyz += 4)
 		{

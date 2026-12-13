@@ -2553,7 +2553,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 		gun.alpha = cl_gunalpha->value;
 	}
 	gun.renderfx2 |= RF2_DIR_LIGHTS;
-	if (ps->rdflags & 8)
+	if (ps->rdflags & RDF_NOLERP)
 		gun.renderfx2 |= RF2_8;
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all

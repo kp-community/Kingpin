@@ -100,7 +100,7 @@ void Prof_ModelDraw (entity_t *e, int pass, const struct rmodel_s *rm, int direc
 		Prof_Feature (PROFF_REFL_PASS);
 	if (directional)
 		Prof_Feature (PROFF_DIRECTIONAL);
-	if (e->flags & (RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE))
+	if (e->flags & RF_SHELL_MASK)
 		Prof_Feature (PROFF_SHELL);
 	if (e->flags & RF_TRANSLUCENT)
 		Prof_Feature (PROFF_TRANSLUCENT);

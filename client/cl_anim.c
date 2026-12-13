@@ -499,7 +499,7 @@ void CL_AnimObserveFrame (void)
 
 	if (cl_animdebug->value >= 2)
 		CL_AnimPrint ("anim vw sf=%i t=%i gi=%i model=%s frame=%i rf8=%i prev=%i", cl.frame.serverframe, cl.frame.servertime, ps->gunindex,
-			mi ? cl.configstrings[CS_MODELS + mi] : "-", ps->gunframe, (ps->rdflags & 8) != 0, CL_ANIM_VW.init ? CL_ANIM_VW.frame : -1);
+			mi ? cl.configstrings[CS_MODELS + mi] : "-", ps->gunframe, (ps->rdflags & RDF_NOLERP) != 0, CL_ANIM_VW.init ? CL_ANIM_VW.frame : -1);
 
 	if (!def)
 	{
@@ -512,7 +512,7 @@ void CL_AnimObserveFrame (void)
 		o.serverframe = cl.frame.serverframe;
 		o.servertime = cl.frame.servertime;
 		o.frame = ps->gunframe;
-		o.snap = (ps->rdflags & 8) != 0;
+		o.snap = (ps->rdflags & RDF_NOLERP) != 0;
 		o.identity = mi * 256 + ps->gunindex;
 		o.force_reset = ps->gunframe == 0;
 		drops0 = cla_stats.drops;

@@ -265,7 +265,7 @@ float *RM_PoseVert (int pv)
 	float				t3[3] = {0, 0, 0};
 	const float			*nm = zero_normal;
 	float				c[3], o[3], *dst = s_lerped[pv];
-	int					shell = (e->flags & (RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)) != 0, k;
+	int					shell = (e->flags & RF_SHELL_MASK) != 0, k;
 	const float			so = rm->props.shell_offset;		// shell offset: 4.0f by default, the value the literal 4 had
 
 	if (rm->skel)
@@ -1136,7 +1136,7 @@ static void RM_FrameVert (const rmodel_t *rm, int frame, int pose_vert, float *o
 static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *frames, const float *weights, float ent_backlerp, const float *move_delta)
 {
 	const rmg_draw_t	*draw = &rm_gd;
-	int					count = rm->num_poseverts < 16 ? rm->num_poseverts : 16, cpu_posed = !(ent->flags & (RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)), pose_vert, axis, f;
+	int					count = rm->num_poseverts < 16 ? rm->num_poseverts : 16, cpu_posed = !(ent->flags & RF_SHELL_MASK), pose_vert, axis, f;
 	double				max_diff = 0;
 
 	for (pose_vert = 0; pose_vert < count; pose_vert++)
@@ -1345,7 +1345,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 
 	// 4. lighting
 	num_lights = ml_count < RMG_NUM_LIGHTS ? ml_count : RMG_NUM_LIGHTS;
-	if (ent->flags & (RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE))
+	if (ent->flags & RF_SHELL_MASK)
 	{
 		draw->light = RMG_LIGHT_CONST;
 		VectorCopy (shadelight, draw->shade);
@@ -1801,7 +1801,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	rmodel_t			*rm = currentmodel->rm;
 	const rm_props_t	*props = &rm->props;
 	const rm_matprops_t	*first_mat = RM_FirstMat (rm);
-	const int			shell_flags = RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE;
 	const int			is_weapon = (ent->flags & RF_WEAPONMODEL) != 0;
 	const int			left_handed = is_weapon && r_lefthand->value == 1;
 	image_t				*skin;
@@ -1834,7 +1833,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	VectorClear (lightspot);
 
 	// the light colour
-	if (ent->flags & shell_flags)
+	if (ent->flags & RF_SHELL_MASK)
 	{
 		shadelight[0] = (ent->flags & RF_SHELL_RED) ? 1.0f : 0.0f;
 		shadelight[1] = (ent->flags & RF_SHELL_GREEN) ? 1.0f : 0.0f;
@@ -1885,9 +1884,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	}
 
 	// dynamic lights per vertex (dlight response) and pbr materials: the light point again, without them or scaled
-	rm_pbr_draw = pass == 0 && props->pbr_any && !(ent->flags & shell_flags);
+	rm_pbr_draw = pass == 0 && props->pbr_any && !(ent->flags & RF_SHELL_MASK);
 	rm_dl_vertex = 0;
-	if (((props->differs & RMP_D_DLIGHT) || rm_pbr_draw) && !(ent->flags & (shell_flags | RF_FULLBRIGHT | RF_DIMLIGHT)) && !(ent->renderfx2 & RF2_PASSLIGHT))
+	if (((props->differs & RMP_D_DLIGHT) || rm_pbr_draw) && !(ent->flags & (RF_SHELL_MASK | RF_FULLBRIGHT | RF_DIMLIGHT)) && !(ent->renderfx2 & RF2_PASSLIGHT))
 	{
 		if (props->dlight == RMP_DLIGHT_ORIGIN && !rm_pbr_draw)
 			r_lp_dlscale = props->dlight_scale;
@@ -1940,7 +1939,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				shadelight[c] = lowest;
 		}
 	}
-	if ((props->differs & RMP_D_RGB) && !(ent->flags & shell_flags))
+	if ((props->differs & RMP_D_RGB) && !(ent->flags & RF_SHELL_MASK))
 		for (c = 0; c < 3; c++)
 			shadelight[c] *= props->rgb[c];
 	if (rm_lightforce.on)
