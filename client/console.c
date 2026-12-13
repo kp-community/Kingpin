@@ -216,6 +216,8 @@ void Con_Dump_f (void)
 	{
 		line = con.text + (l%con.totallines)*con.linewidth;
 		strncpy (buffer, line, con.linewidth);
+		for (x=0 ; x<con.linewidth ; x++)
+			buffer[x] &= 0x7f;		// chat and coloured text are saved as plain ASCII
 		for (x=con.linewidth-1 ; x>=0 ; x--)
 		{
 			if (buffer[x] == ' ')
