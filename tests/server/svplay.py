@@ -184,17 +184,44 @@ def hash_lines(log: cldiff.Log) -> dict[str, str]:
     }
 
 
-def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
-    """checks (or blesses) a play's log against the scenario's hash file; returns "ok" or a failure"""
+def line_key(line: str) -> str:
+    """what a hash file line is found by: its first word, and for a file line the path after it too"""
+    words = line.split()
+    return " ".join(words[:2]) if words[0] == "file" else words[0]
+
+
+def written_files(scenario: Path, out: Path, folders: list[str]) -> tuple[dict[str, str], str]:
+    """the files the scenario's file lines name, by path, with the 16 hex digits of the SHA-256 of their bytes, read
+    from the home folders of the plays in out; and why not, when a file is missing from a play or differs between
+    them"""
+    paths = [x.split(None, 1)[1] for x in scenario.read_text().splitlines() if x.startswith("file ")]
+    found: dict[str, str] = {}
+    for path in paths:
+        sums = set()
+        for folder in folders:
+            f = out / folder / "home" / ".kingpin" / "main" / path
+            if not f.is_file():
+                return {}, f"the file {path} is missing from the play {folder}"
+            sums.add(hashlib.sha256(f.read_bytes()).hexdigest()[:16])
+        if len(sums) != 1:
+            return {}, f"the file {path} differs between plays"
+        found[path] = sums.pop()
+    return found, ""
+
+
+def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes, files: dict[str, str]) -> str:
+    """checks (or blesses) a play's log and the files it wrote against the scenario's hash file; returns "ok" or a
+    failure"""
     path = hashes.folder / f"{name}.svhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != SVHASH:
         return f"{path} is not a {SVHASH} file"
-    held = {x.split()[0]: x for x in old[1:]}
+    held = {line_key(x): x for x in old[1:]}
     new = {"scenario": scenario_line(name), "content": "content generated", "game": "game stub"}
     new["reference"] = held.get("reference", play.reference_line(log.host))
     new["set"] = f"set profile={PROFILE} wake=any"
     new.update(hash_lines(log))
+    new.update({f"file {p}": f"file {p} sha256={h}" for p, h in files.items()})
     if hashes.bless:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([SVHASH, *new.values()]) + "\n")
@@ -206,6 +233,8 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
             return f"{key} differs: {held.get(key)} in the hash file, {line} now" + play.first_block(
                 held.get(key, ""), line
             )
+    for key in held.keys() - new.keys():
+        return f"the hash file has a line {held[key]} that this play does not give"
     return "ok"
 
 
@@ -215,10 +244,11 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
 def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
     """plays the scenario twice under --wake every and once under --wake events, each in a new home folder, and once
     more under --wake every without the game-interface trace: every play must end without an error and meet the
-    scenario's expect lines, the two plays under the same schedule must give the same log, each client in the game must
-    be sent a datagram in every ten server frames, the two schedules must give the same hashes, the play without the
-    trace must give the same wire and state hashes as with it and hold no trace line, and the hashes must be the hash
-    file's. Returns "ok" or "fail"."""
+    scenario's expect lines, the plays must write the same bytes in each file of the scenario's file lines, the two
+    plays under the same schedule must give the same log, each client in the game must be sent a datagram in every ten
+    server frames, the two schedules must give the same hashes, the play without the trace must give the same wire and
+    state hashes as with it and hold no trace line, and the hashes (and the files') must be the hash file's. Returns
+    "ok" or "fail"."""
     scenario = write_scenario(name, out)
     plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1], "untraced": WAKES[0]}
     times = []
@@ -245,6 +275,8 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     untraced = hash_lines(cldiff.read_log(out / "untraced" / "svrec.txt"))
     versions = {logged_version(log) for log in logs.values()}
     failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
+    files, why = written_files(scenario, out, list(plays))
+    failed += [why] if why else []
     failed += unsent(logs[WAKES[0]])
     if hash_lines(logs[WAKES[0]]) != hash_lines(logs[WAKES[1]]):
         failed.append("the wake schedules give different hashes (svplay.py wakes shows the difference)")
@@ -260,7 +292,7 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"
-    result = check_hashes(name, logs[WAKES[0]], hashes) if hashes else "ok"
+    result = check_hashes(name, logs[WAKES[0]], hashes, files) if hashes else "ok"
     if result != "ok":
         print(f"{name}: FAIL: {result}")
         print(f"  svplay.py explain --kphost KPHOST --game DIR --scenario {name} --hashes {a.hashes} --out DIR")

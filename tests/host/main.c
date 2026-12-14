@@ -225,7 +225,7 @@ static qboolean AddClient (const char *path, char *line)
 }
 
 // a server scenario (tests/README.md, "The server scenarios"): its map, its settings, its scripted clients, the
-// operator's lines and its end; the stub game reads its sv lines (Host_Scene), svplay.py its expect lines
+// operator's lines and its end; the stub game reads its sv lines (Host_Scene), svplay.py its expect and file lines
 static void ReadServer (const char *path)
 {
 	char		*s, *line, *verb, *name, *value;
@@ -235,7 +235,8 @@ static void ReadServer (const char *path)
 	ReadText (path);
 	for (s = scene_cl, n = 1; (line = NextLine (&s)); n++)
 	{
-		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7))
+		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7)
+			|| !strncmp (line, "file ", 5))
 			continue;
 		verb = Word (&line);
 		if (!strcmp (verb, "map") && line[0])

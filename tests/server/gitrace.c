@@ -184,26 +184,14 @@ static void Vec (rr_buf_t *b, const char *name, const float *v)
 		RR_Printf (b, " %s=-", name);
 }
 
-// a quoted string; one that starts with the home folder is written with that part as ~
+// a quoted string; the home folder in it is written as ~
 static void Str (rr_buf_t *b, const char *name, const char *s)
 {
-	size_t	n = home ? strlen (home) : 0;
-	char	*under;
-
 	RR_Printf (b, " %s=", name);
 	if (!s)
 		RR_Printf (b, "-");
-	else if (n && !strncmp (s, home, n) && (s[n] == '/' || !s[n]))
-	{
-		under = malloc (strlen (s) - n + 2);
-		if (!under)
-			Sys_Error ("gitrace: out of memory");
-		sprintf (under, "~%s", s + n);
-		RR_PutString (b, under);
-		free (under);
-	}
 	else
-		RR_PutString (b, s);
+		RR_PutHomeString (b, s, home);
 }
 
 // ---- allocations ----

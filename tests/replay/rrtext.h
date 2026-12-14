@@ -41,6 +41,7 @@ typedef struct
 
 void		RR_Printf (rr_buf_t *b, const char *fmt, ...) KP_PRINTF (2, 3);
 void		RR_PutString (rr_buf_t *b, const char *s);
+void		RR_PutHomeString (rr_buf_t *b, const char *s, const char *home);
 float		RR_GetFloat (const char *s, char **end);
 qboolean	RR_StartsWith (const char *s, const char *prefix);
 int			RR_Tokenize (const char *line, rr_line_t *t);

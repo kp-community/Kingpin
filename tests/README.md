@@ -527,6 +527,8 @@ expect 1 spawned at 1500
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
   line holds TEXT, both as the log writes them (`\x0a` is a new line).
+- `file PATH`: a file the play writes under its game folder (`demos/NAME.dm2`, in the home folder's `.kingpin/main`);
+  `svplay.py` requires every play to write the same bytes and puts the file's hash in the hash file.
 
 An input file:
 
@@ -574,6 +576,9 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
 | `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
+| `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
+| `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
+| `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |
 
 ## The server log
 
@@ -606,7 +611,8 @@ c 9
   (its header, its qport, its length, the first 16 hex digits of its SHA-256, the commands it carries: `str=` a string
   command, `info=` a userinfo, `move` the checksum, the acknowledged frame and the newest move command), and its bytes
   in hex; `out N`, a datagram the server sent, the same without the commands.
-- `con`: what the server printed.
+- `con`: what the server printed, with the home folder written as `~` as in the trace lines, so a path on the console is
+  the same in every play.
 - `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
   not move the hash files; the diff reports it when it differs between the two logs, and `svplay.py` checks that it is
   the version of the tree's `KP_RELEASE`. The `sv` line's serverinfo leaves it out.
@@ -637,6 +643,7 @@ set profile=<16 hex> wake=any
 wire clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
 state ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
 trace ticks=61 calls=<trace lines> ge=<16 hex> gi=<16 hex> blocks=<4 hex per 10 frames>
+file demos/rigdemo.dm2 sha256=<16 hex>
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
@@ -644,6 +651,8 @@ trace ticks=61 calls=<trace lines> ge=<16 hex> gi=<16 hex> blocks=<4 hex per 10 
   server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
   not move it.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- `file PATH sha256=`: one line for each `file` line of the scenario (a `serverrecord` scenario has one), the first 16
+  hex digits of the SHA-256 of the file every play wrote.
 - `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the
   calls the game made, `blocks` all of them per ten frames. GCC and Clang give the same.
 - `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
@@ -691,7 +700,7 @@ gives; lengths and hashes are those of the bytes with the symbols. Two such logs
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
-`door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, and its clients from
+`door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
 `client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
 `rejoin=T`, `silent`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a player's holds
 `move`, `cmd` and `wait`. A pull request that changes a hash file says which

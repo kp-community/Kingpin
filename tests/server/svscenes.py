@@ -86,7 +86,8 @@ class Client:
 @dataclass
 class Scenario:
     """a scenario being written: the map, the settings, the clients, the operator's lines, the stub game's sv lines
-    (for the first map, in the order of their frames) and the expectations svplay.py checks"""
+    (for the first map, in the order of their frames), the expectations svplay.py checks and the files the play
+    writes"""
 
     doc: str
     end: int
@@ -96,6 +97,7 @@ class Scenario:
     ops: list[tuple[int, str]] = field(default_factory=list)
     sv_lines: list[tuple[int, str]] = field(default_factory=list)
     expects: list[str] = field(default_factory=list)
+    written: list[str] = field(default_factory=list)
 
     @property
     def door(self) -> int:
@@ -135,6 +137,11 @@ class Scenario:
         """the server's console printed a line with text in it (as the log writes it)"""
         self.expects.append(f'expect con "{text}"')
 
+    def file(self, path: str) -> None:
+        """a file the play writes under its game folder: svplay.py requires every play to write the same bytes and
+        puts their hash in the hash file"""
+        self.written.append(path)
+
     def files(self, name: str) -> dict[str, str]:
         """the scenario file and its input files, by file name"""
         head = [f"# {line}" for line in textwrap.wrap(self.doc, 116)]
@@ -152,7 +159,7 @@ class Scenario:
         ops = [f"op {t} {command}" for t, command in sorted(self.ops, key=lambda o: o[0])]
         sv = [line for _, line in sorted(self.sv_lines, key=lambda t: t[0])]
         body = [*head, f"map {MAP}", f"set maxclients {self.maxclients}", *sets, f"end {self.end}", *clients, *ops, *sv]
-        out = {f"{name}.txt": "\n".join([*body, *self.expects]) + "\n"}
+        out = {f"{name}.txt": "\n".join([*body, *self.expects, *(f"file {p}" for p in self.written)]) + "\n"}
         out.update({f"{name}.{c.number}.txt": c.text() for c in self.clients})
         return out
 
@@ -470,4 +477,59 @@ def console() -> Scenario:
     s.expect(1, "spawned", 6000)
     s.expect(2, "zombie", 3600)
     s.expect(2, "free", 6000)
+    return s
+
+
+@scenario
+def idle() -> Scenario:
+    """The game suspends itself on a server with no client; a client connects later, the game wakes and the client
+    plays."""
+    s = new(idle, 6000)
+    s.client(3000).move(MOVE_MSEC)
+    s.sv(10, "idle")
+    s.expect_con("Game suspended")
+    s.expect(1, "spawned", 4500)
+    return s
+
+
+@scenario
+def serverrecord() -> Scenario:
+    """The operator starts a server demo with two clients in the game and stops it later; the game spawns and slides
+    entities and sends an explosion to everyone meanwhile. The demo's bytes are the same in every play."""
+    s = new(serverrecord, 6000)
+    for join, kind in ((500, 0), (1000, 1)):
+        round_walk(s.client(join), kind, 5500)
+    s.op(1000, "serverrecord rigdemo")
+    s.sv(20, "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(20, "glide", s.first, 0, 4, 0, 0, 10, 0, 30)
+    s.sv(25, "tent", "all", 160, 64, 32)
+    s.sv(30, "spawn", s.first + 1, BALL, 400, 200, 8)
+    s.sv(30, "glide", s.first + 1, -4, 0, 0, 0, 0, 0, 25)
+    s.op(5000, "serverstop")
+    s.file("demos/rigdemo.dm2")
+    s.expect(1, "spawned", 5500)
+    s.expect(2, "spawned", 5500)
+    return s
+
+
+@scenario
+def downloads() -> Scenario:
+    """One client downloads a file a block at a time with download and nextdl, asks for a name the server refuses and
+    one that is not there, and downloads another file with download5 and nextdl2."""
+    s = new(downloads, 6000)
+    s.set("allow_download", "1")
+    c = s.client(500)
+    c.move(1000)
+    c.cmd("download pics/gen_panel.tga")
+    for _ in range(8210 // 1024 + 1):
+        c.move(100)
+        c.cmd("nextdl")
+    for text in ("download autoexec.cfg", "download pics/nothere.tga", "download5 pics/gen_icon.tga 1000"):
+        c.move(100)
+        c.cmd(text)
+    for chunk in range(1, 4114 // 1024 + 1):
+        c.move(100)
+        c.cmd(f"nextdl2 {chunk}")
+    c.move(100)
+    s.expect(1, "spawned", 5500)
     return s

@@ -428,7 +428,7 @@ void Svrec_Print (const char *text)
 	if (!Line ())
 		return;
 	RR_Printf (&buf, "con ");
-	RR_PutString (&buf, text);
+	RR_PutHomeString (&buf, text, getenv ("HOME"));
 	RR_Printf (&buf, "\n");
 	Flush ();
 }
