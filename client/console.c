@@ -988,6 +988,116 @@ static void Con_DrawChat (void)
 
 /*
 ================
+Con_DrawClassicChat
+
+The chat lines of the original game (hudsize -1): scaled by width / 640, word-wrapped at fixed columns, bottom anchored.
+================
+*/
+static void Con_DrawClassicChat (void)
+{
+	char	*text;
+	int		x, i, j;
+	int		time;
+	float	scale;
+	float	age, alpha1;
+	int		lim1, lim2;
+	int		lines = 0, first = 0, cnt, y;
+	int		maxlines = (int)cl_chatlines->value;
+
+	scale = viddef.width * (1.0f/640);		// as kingpin.exe
+
+	lim1 = (int)(scale * 24.0);
+	lim2 = (int)(scale * 30.0);
+
+	// count the wrapped lines of the chat lines that are still visible
+	for (j = con.current ; j >= 0 && j > con.current - con.totallines && lines < maxlines ; j--)	// stops at the scrollback (the original walked to line 0)
+	{
+		if (j < 0)
+			continue;
+		time = (int)CON_TIME(j);
+		if (time == 0)
+			continue;
+		text = con.text + (j % con.totallines)*con.linewidth;
+		if (cls.realtime - time > 1000 * (((unsigned char)text[0] < 0x80 ? 1 : 2) * con_notifytime->value))
+			continue;
+		if ((unsigned char)text[0] < 0x80)
+			continue;
+		first = j;
+		lines++;
+		cnt = 0;
+		for (x = 0 ; x < con.linewidth ; x++)
+		{
+			cnt++;
+			if (x < con.linewidth-1)
+			{
+				if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
+					|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
+				{
+					lines++;
+					cnt = 1;
+				}
+			}
+		}
+	}
+
+	y = (int)(scale * 360.0f) - (int)(scale * 9.0) * lines;
+	if (lines > 0)
+	{
+		for (i = first ; i <= con.current ; i++)
+		{
+			if (i < 0)
+				continue;
+			time = (int)CON_TIME(i);
+			if (time == 0)
+				continue;
+			time = cls.realtime - time;
+			age = time;
+			text = con.text + (i % con.totallines)*con.linewidth;
+			if (age > con_notifytime->value * 2000)
+				continue;
+			if ((unsigned char)text[0] < 0x80)
+				continue;
+
+			con_notify_color[0] = 1;
+			con_notify_color[1] = 1;
+			con_notify_color[2] = 1;
+			cnt = 0;
+			alpha1 = 0.5f;
+			if ((text[0] & 0x7f) == '>')
+			{
+				con_notify_color[0] = 1;
+				con_notify_color[1] = 1;
+				con_notify_color[2] = 0.5f;
+				alpha1 = 1.0f;
+			}
+
+			for (x = 0 ; x < con.linewidth ; x++)
+			{
+				cnt++;
+				if (x < con.linewidth-1)
+				{
+					if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
+						|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
+					{
+						y += (int)(scale * 9.0);
+						cnt = 1;
+					}
+				}
+				if ((text[x] & 0x7f) == ':' && x == 0)
+				{
+					cnt--;
+					continue;
+				}
+				re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], con_notify_color, scale * 0.5,
+					(con_notifytime->value * 1000 > age) ? alpha1 : (1.0 - (time / (con_notifytime->value * 2000.0) - 0.5) * 2) * alpha1);
+			}
+			y += (int)(scale * 9.0);
+		}
+	}
+}
+
+/*
+================
 Con_DrawNotify
 
 Draws the last few lines of output transparently over the game top
@@ -1001,21 +1111,16 @@ void Con_DrawNotify (void)
 {
 	int		x, v;
 	char	*text;
-	int		i, j;
+	int		i;
 	int		time;
 	int		skip;
-	float	scale;
-	float	age, alpha1;
-	int		lim1, lim2;
-	int		lines, first, cnt, y;
+	int		first, y;
 	static int	chat_scroll;	// the first character of the chat line that is drawn
 	int		cols, len, c;
 	qboolean	shown;
 
 	Con_ClampLines (con_notifylines);
 	Con_ClampLines (cl_chatlines);
-	scale = viddef.width * (1.0f/640);		// as kingpin.exe
-	lines = 0;
 
 	v = 0;
 	con_s = SCR_ConScale ();
@@ -1048,100 +1153,12 @@ void Con_DrawNotify (void)
 		re.Set2DScale (1);
 
 
-	if (cl_oldchat->value == 0 && !SCR_HudClassic ())
-		Con_DrawChat ();
-	else if (cl_oldchat->value == 0)
+	if (cl_oldchat->value == 0)
 	{
-		lim1 = (int)(scale * 24.0);
-		lim2 = (int)(scale * 30.0);
-
-		// count the wrapped lines of the chat lines that are still visible
-		int		maxlines = (int)cl_chatlines->value;
-
-		for (j = con.current ; j >= 0 && j > con.current - con.totallines && lines < maxlines ; j--)	// stops at the scrollback (the original walked to line 0)
-		{
-			if (j < 0)
-				continue;
-			time = (int)CON_TIME(j);
-			if (time == 0)
-				continue;
-			text = con.text + (j % con.totallines)*con.linewidth;
-			if (cls.realtime - time > 1000 * (((unsigned char)text[0] < 0x80 ? 1 : 2) * con_notifytime->value))
-				continue;
-			if ((unsigned char)text[0] < 0x80)
-				continue;
-			first = j;
-			lines++;
-			cnt = 0;
-			for (x = 0 ; x < con.linewidth ; x++)
-			{
-				cnt++;
-				if (x < con.linewidth-1)
-				{
-					if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
-						|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
-					{
-						lines++;
-						cnt = 1;
-					}
-				}
-			}
-		}
-
-		y = (int)(scale * 360.0f) - (int)(scale * 9.0) * lines;
-		if (lines > 0)
-		{
-			for (i = first ; i <= con.current ; i++)
-			{
-				if (i < 0)
-					continue;
-				time = (int)CON_TIME(i);
-				if (time == 0)
-					continue;
-				time = cls.realtime - time;
-				age = time;
-				text = con.text + (i % con.totallines)*con.linewidth;
-				if (age > con_notifytime->value * 2000)
-					continue;
-				if ((unsigned char)text[0] < 0x80)
-					continue;
-
-				con_notify_color[0] = 1;
-				con_notify_color[1] = 1;
-				con_notify_color[2] = 1;
-				cnt = 0;
-				alpha1 = 0.5f;
-				if ((text[0] & 0x7f) == '>')
-				{
-					con_notify_color[0] = 1;
-					con_notify_color[1] = 1;
-					con_notify_color[2] = 0.5f;
-					alpha1 = 1.0f;
-				}
-
-				for (x = 0 ; x < con.linewidth ; x++)
-				{
-					cnt++;
-					if (x < con.linewidth-1)
-					{
-						if (((text[x+1] & 0x7f) != ' ' && cnt > lim2)
-							|| (cnt > lim1 && (text[x] & 0x7f) == ' ' && (text[x+1] & 0x7f) != ' '))
-						{
-							y += (int)(scale * 9.0);
-							cnt = 1;
-						}
-					}
-					if ((text[x] & 0x7f) == ':' && x == 0)
-					{
-						cnt--;
-						continue;
-					}
-					re.DrawCharScoreboard ((int)(scale * 6.0) * cnt, y, (unsigned char)text[x], con_notify_color, scale * 0.5,
-						(con_notifytime->value * 1000 > age) ? alpha1 : (1.0 - (time / (con_notifytime->value * 2000.0) - 0.5) * 2) * alpha1);
-				}
-				y += (int)(scale * 9.0);
-			}
-		}
+		if (SCR_HudClassic ())
+			Con_DrawClassicChat ();
+		else
+			Con_DrawChat ();
 	}
 
 
