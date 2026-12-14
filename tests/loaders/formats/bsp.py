@@ -16,6 +16,7 @@ its builder and parser, the smallest map both map loaders take, and the values a
 
 import hashlib
 import math
+import struct
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,7 +24,7 @@ from typing import Any
 from construct import Array, Bytes, Construct, Float32l, GreedyRange, Int8ul, Int16sl, Int16ul, Int32sl
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
-from loaders.formats.common import FormatError, Layout, block_checksum, f32, place, read_layout
+from loaders.formats.common import MASK32, FormatError, Layout, block_checksum, f32, place, read_layout
 
 IDENT = b"IBSP"
 VERSION = 38
@@ -78,13 +79,41 @@ LUMP_NAMES = (
 PLANE_X, PLANE_Y, PLANE_Z = 0, 1, 2
 CONTENTS_SOLID = 1
 SURF_SKY, SURF_WARP = 0x4, 0x8
+SURF_TRANS33, SURF_TRANS66 = 0x10, 0x20
+SURF_FLOWING, SURF_SPECULAR, SURF_ALPHA = 0x40, 0x400, 0x1000
+SURF_REFLECT_WEAK, SURF_REFLECT_STRONG, SURF_METAL, SURF_REFLECT_FAKE = 0x4000, 0x8000, 0x800000, 0x10000000
+SURF_SEE_THROUGH = SURF_TRANS33 | SURF_TRANS66 | SURF_ALPHA
 SURF_NOLIGHTMAP = SURF_SKY | SURF_WARP  # the renderer's: faces without a lightmap
 MAXLIGHTMAPS = 4
 STYLE_NONE = 255
 
+# the limits of qcommon/qfiles.h the renderer checks, and its lightmap page (a lightmap of w by h luxels fits a page
+# when 0 < w < BLOCK_WIDTH and 0 < h <= BLOCK_HEIGHT)
+MAX_MAP_MODELS, MAX_MAP_TEXINFO, MAX_MAP_AREAS = 1024, 8192, 256
+MAX_MAP_PLANES = MAX_MAP_NODES = MAX_MAP_LEAFS = MAX_MAP_VERTS = MAX_MAP_FACES = MAX_MAP_LEAFFACES = 65536
+MAX_MAP_EDGES, MAX_MAP_SURFEDGES = 128000, 256000
+MAX_MAP_LIGHTING, MAX_MAP_VISIBILITY = 0x200000, 0x100000
+BLOCK_WIDTH = BLOCK_HEIGHT = 128
+# R_BuildLightMap refuses a lightmap of more luxels than its buffer holds (34 * 34 * 3 floats, 16 bytes a luxel)
+MAX_LIGHTMAP_LUXELS = 34 * 34 * 3 * 4 >> 4
+MAX_NODE_DEPTH = 2048  # the most ancestors a node has
+
 # the renderer's surface extents (CalcSurfaceExtents): start values, and the range a coordinate must be inside
 EXTENT_MIN_START, EXTENT_MAX_START = 999999.0, -99999.0
 MAX_SURFACE_COORD = 100000000.0
+
+# gl_test_specular 1: the textures (matched anywhere in the name) that get the specular flag
+SPECULAR_NAMES = (
+    "bricks/b_sr_v26",
+    "bricks/b_sr_v27",
+    "bricks/b_sr_v30",
+    "bricks/b_sr_v31",
+    "floors/dr_sr_v1",
+    "props/w_sr_m6d",
+    "props/w_sr_m6e",
+    "pvglass/pv_g10",
+    "wood/wd_st_m3",
+)
 
 
 # ---- the records ----
@@ -333,9 +362,9 @@ class Bsp:
             points.append(self.vertexes[v].point)
         return points
 
-    def face_extents(self, face: int) -> tuple[tuple[int, int], tuple[int, int]] | None:
-        """the renderer's texturemins and extents of a face ((s, t) each), computed in C float arithmetic as it does;
-        None when it gives the face no extents (no edges, a coordinate that is not a number or out of range)"""
+    def face_axes(self, face: int) -> list[tuple[int, int]]:
+        """the renderer's (texturemins, extents) of a face on each texture axis, computed in C float arithmetic as it
+        does; an axis it gives no extents (no edges, a coordinate that is not a number or out of range) is (0, -1)"""
         vecs = self.texinfo[self.faces[face].texinfo].vecs
         lo = [EXTENT_MIN_START, EXTENT_MIN_START]
         hi = [EXTENT_MAX_START, EXTENT_MAX_START]
@@ -346,13 +375,21 @@ class Bsp:
                 )
                 lo[j] = min(lo[j], val)
                 hi[j] = max(hi[j], val)
-        mins, extents = [0, 0], [0, 0]
+        axes = []
         for j in range(2):
             if not (lo[j] > -MAX_SURFACE_COORD and hi[j] < MAX_SURFACE_COORD and lo[j] <= hi[j]):
-                return None
+                axes.append((0, -1))
+                continue
             bmin, bmax = math.floor(f32(lo[j] / 16)), math.ceil(f32(hi[j] / 16))
-            mins[j], extents[j] = bmin * 16, (bmax - bmin) * 16
-        return (mins[0], mins[1]), (extents[0], extents[1])
+            axes.append((bmin * 16, (bmax - bmin) * 16))
+        return axes
+
+    def face_extents(self, face: int) -> tuple[tuple[int, int], tuple[int, int]] | None:
+        """a face's texturemins and extents ((s, t) each); None when either axis has no extents"""
+        axes = self.face_axes(face)
+        if any(extent < 0 for _, extent in axes):
+            return None
+        return (axes[0][0], axes[1][0]), (axes[0][1], axes[1][1])
 
     def face_styles(self, face: int) -> int:
         """the number of lightmaps a face has: its styles up to the first 255"""
@@ -361,44 +398,115 @@ class Bsp:
             n += 1
         return n
 
+    def face_luxels(self, face: int) -> tuple[int, int]:
+        """a face's lightmap size in luxels (s, t)"""
+        ext = self.face_extents(face)
+        if ext is None:
+            msg = f"face {face} has no extents"
+            raise FormatError(msg)
+        return (ext[1][0] >> 4) + 1, (ext[1][1] >> 4) + 1
+
     def face_lightmap_bytes(self, face: int) -> int:
         """the lighting bytes a face's lightmaps take (one RGB sample per luxel per style; 0 for a face without a
         lightmap: sky and warped faces)"""
         if self.texinfo[self.faces[face].texinfo].flags & SURF_NOLIGHTMAP:
             return 0
-        ext = self.face_extents(face)
-        if ext is None:
-            msg = f"face {face} has no extents"
-            raise FormatError(msg)
-        luxels = ((ext[1][0] >> 4) + 1) * ((ext[1][1] >> 4) + 1)
-        return self.face_styles(face) * luxels * 3
+        s, t = self.face_luxels(face)
+        return self.face_styles(face) * s * t * 3
 
     def texinfo_frames(self, index: int) -> int:
-        """the number of frames of a texinfo's animation chain: the texinfos from it by nexttexinfo until the chain
-        ends (-1) or comes back to it"""
+        """the number of frames of a texinfo's animation chain: the texinfos from it by nexttexinfo (a link is an
+        index above 0) until the chain ends or comes back to it; FormatError for a chain that never does"""
         n, at = 1, self.texinfo[index].nexttexinfo
-        while at not in (-1, index) and n <= len(self.texinfo):
+        while at > 0 and at != index:
             n, at = n + 1, self.texinfo[at].nexttexinfo
+            if n > len(self.texinfo):
+                msg = f"texinfo chain {index} does not end"
+                raise FormatError(msg)
         return n
 
-    def render_fields(self) -> dict[str, str]:
+    def texinfo_flags(self, index: int, test_specular: int = 0) -> int:
+        """a texinfo's flags as the renderer holds them: the file's, with gl_test_specular's rules (Mod_TestSpecular)"""
+        flags = self.texinfo[index].flags & MASK32
+        name = self.texinfo[index].texture.split(bytes(1))[0].decode("latin-1")
+        if not test_specular:
+            return flags
+        if test_specular == 1:
+            return flags | SURF_SPECULAR if any(n in name for n in SPECULAR_NAMES) else flags
+        not_chosen = False
+        if flags & SURF_METAL:
+            if flags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP):
+                not_chosen = True
+            else:
+                flags |= SURF_SPECULAR
+        elif flags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP) or (test_specular != 3 and "metals/" not in name):  # noqa: PLR2004
+            not_chosen = True
+        else:
+            flags |= SURF_SPECULAR
+        if not_chosen and test_specular >= 4 and not flags & (SURF_ALPHA | SURF_NOLIGHTMAP):  # noqa: PLR2004
+            flags |= SURF_SPECULAR
+        return flags
+
+    def texinfo_material(self, index: int, test_specular: int = 0) -> str:
+        """the world material the renderer derives from a texinfo's flags (RM_WorldMatDerive, a fence's alpha test
+        from Mod_LoadTexinfo; no .props): specular/alpha mode/alpha value/reflection strength/fake reflection/flow"""
+        flags = self.texinfo_flags(index, test_specular)
+        if flags & SURF_ALPHA:
+            alpha, value = "mask", 0.6  # a fence: the renderer's own alpha test, no .props
+        elif flags & SURF_TRANS33:
+            alpha, value = "blend", 0.33
+        elif flags & SURF_TRANS66:
+            alpha, value = "blend", 0.66
+        else:
+            alpha, value = "opaque", 1.0
+        refl = 0.1 if flags & SURF_REFLECT_WEAK else 0.3 if flags & SURF_REFLECT_STRONG else 0.0
+        return (
+            f"{int(bool(flags & SURF_SPECULAR))}/{alpha}/{value:.3f}/{refl:.2f}"
+            f"/{int(bool(flags & SURF_REFLECT_FAKE))}/{32 if flags & SURF_FLOWING else 0}"
+        )
+
+    def texture_names(self) -> list[str]:
+        """the picture each texinfo asks for ("textures/NAME.tga", the name as far as its first zero byte, in lower
+        case), each once, in the order the texinfos are loaded"""
+        out: list[str] = []
+        for t in self.texinfo:
+            name = f"textures/{t.texture.split(bytes(1))[0].lower().decode('latin-1')}.tga"  # asked for in lower case
+            if name not in out:
+                out.append(name)
+        return out
+
+    def vis_offsets(self) -> list[str]:
+        """each cluster's pair of offsets in the visibility lump ("pvs:phs")"""
+        vis = self.lump_bytes(LUMP_VISIBILITY)
+        return [
+            f"{int.from_bytes(vis[4 + 8 * i : 8 + 8 * i], 'little', signed=True)}"
+            f":{int.from_bytes(vis[8 + 8 * i : 12 + 8 * i], 'little', signed=True)}"
+            for i in range(self.numclusters())
+        ]
+
+    def render_fields(self, cvars: Mapping[str, str] | None = None) -> dict[str, str]:
         """what the renderer's map loader reports for this map when it loads it (kploader's "map" loader, as text): the
-        counts of the lumps it reads, the sizes of the lighting and visibility, each face's lighting offset ("-": no
-        samples) and extents, each texinfo's number of frames; a map with no lighting has no samples on any face"""
-        lit = bool(self.lump_bytes(LUMP_LIGHTING))
-        samples, mins, extents = [], [], []
+        counts of the lumps it reads, the sizes of the lighting and visibility, and per item the values it holds (each
+        face's lighting offset ("-": no samples), extents, styles and plane; each plane, texinfo, leaf, node and
+        model; the marksurfaces; each cluster's offsets); a map with no lighting has no samples on any face. cvars:
+        the renderer's variables the case sets (gl_test_specular)"""
+        test_specular = int((cvars or {}).get("gl_test_specular", "0"))
+        lighting = self.lump_bytes(LUMP_LIGHTING)
+        samples, mins, extents, styles, planes = [], [], [], [], []
         for i, face in enumerate(self.faces):
-            samples.append(str(face.lightofs) if lit and face.lightofs != -1 else "-")
-            if self.texinfo[face.texinfo].flags & SURF_WARP:  # drawn as small polygons: the renderer sets fixed extents
-                mins.append("-8192:-8192")
-                extents.append("16384:16384")
-                continue
-            ext = self.face_extents(i)
-            if ext is None:
-                msg = f"face {i} has no extents"
-                raise FormatError(msg)
-            mins.append(f"{ext[0][0]}:{ext[0][1]}")
-            extents.append(f"{ext[1][0]}:{ext[1][1]}")
+            flags = self.texinfo[face.texinfo].flags
+            if face.lightofs == -1 or not lighting:
+                samples.append("-")
+            elif flags & SURF_NOLIGHTMAP:  # a surface without a lightmap has samples when the offset is inside
+                samples.append(str(face.lightofs) if 0 <= face.lightofs <= len(lighting) else "-")
+            else:
+                samples.append(str(face.lightofs))
+            axes = [(-8192, 16384)] * 2 if flags & SURF_WARP else self.face_axes(i)  # warped: fixed extents
+            mins.append(f"{axes[0][0]}:{axes[1][0]}")
+            extents.append(f"{axes[0][1]}:{axes[1][1]}")
+            styles.append(":".join(str(v) for v in face.styles))
+            planes.append(f"{face.planenum}{'b' if face.side else ''}")
+        ntex = range(len(self.texinfo))
         return {
             "numvertexes": str(self.count(LUMP_VERTEXES)),
             "numedges": str(self.count(LUMP_EDGES)),
@@ -412,10 +520,25 @@ class Bsp:
             "lightsize": str(self.count(LUMP_LIGHTING)),
             "vissize": str(self.count(LUMP_VISIBILITY)),
             "numclusters": str(self.numclusters()),
+            "numleafs": str(self.count(LUMP_LEAFS)),
             "samples": ",".join(samples) or "-",
             "texturemins": ",".join(mins) or "-",
             "extents": ",".join(extents) or "-",
-            "numframes": ",".join(str(self.texinfo_frames(i)) for i in range(len(self.texinfo))) or "-",
+            "styles": ",".join(styles) or "-",
+            "faceplanes": ",".join(planes) or "-",
+            "numframes": ",".join(str(self.texinfo_frames(i)) for i in ntex) or "-",
+            "texflags": ",".join(f"{self.texinfo_flags(i, test_specular):x}" for i in ntex) or "-",
+            "mat": ",".join(self.texinfo_material(i, test_specular) for i in ntex) or "-",
+            "textures": ",".join(self.texture_names()) or "-",
+            "planes": ",".join(plane_text(p) for p in self.planes) or "-",
+            "leafclusters": ",".join(str(x.cluster) for x in self.leafs) or "-",
+            "leafareas": ",".join(str(x.area) for x in self.leafs) or "-",
+            "leaffaces": ",".join(f"{x.firstleafface}:{x.numleaffaces}" for x in self.leafs) or "-",
+            "nodeplanes": ",".join(str(x.planenum) for x in self.nodes) or "-",
+            "nodefaces": ",".join(f"{x.firstface}:{x.numfaces}" for x in self.nodes) or "-",
+            "models": ",".join(f"{m.headnode}:{m.firstface}:{m.numfaces}" for m in self.models) or "-",
+            "marksurfaces": ",".join(str(x) for x in self.leaffaces) or "-",
+            "visofs": ",".join(self.vis_offsets()) or "-",
         }
 
     def cm_fields(self, data: bytes) -> dict[str, str]:
@@ -440,6 +563,15 @@ class Bsp:
             "entlen": str(len(entities)),
             "entsha": hashlib.sha256(entities).hexdigest()[:16],
         }
+
+
+def plane_text(p: Plane) -> str:
+    """a plane as kploader reports it: the bits of the normal and the distance, the type, the sign bits"""
+    bits = [struct.unpack("<I", struct.pack("<f", v))[0] for v in (*p.normal, p.dist)]
+    signbits = sum(1 << j for j, v in enumerate(p.normal) if v < 0)
+    return (
+        ":".join(f"{b:08x}" for b in bits) + f":{p.type & 0xFF}:{signbits}"
+    )  # the renderer keeps a plane's type in a byte
 
 
 def parse(data: bytes) -> Bsp:
@@ -487,3 +619,106 @@ def minimal(*, lit: bool = False) -> Bsp:
     b.models = [Model([0.0, 0.0, 0.0], [64.0, 64.0, 0.0], [0.0, 0.0, 0.0], 0, 0, 1)]
     b.areas = [Area(0, 0)]
     return b
+
+
+# ---- builders: faces with chosen extents, texinfo chains, lighting, visibility, node trees ----
+
+
+def bare() -> Bsp:
+    """minimal() without faces: no face, texinfo or marksurface, and nothing that refers to one"""
+    b = minimal()
+    b.faces, b.texinfo, b.leaffaces = [], [], []
+    b.leafs[1].numleaffaces = 0
+    b.nodes[0].numfaces = 0
+    b.models[0].numfaces = 0
+    return b
+
+
+def add_texinfo(
+    b: Bsp,
+    name: str = "gen/floor",
+    *,
+    flags: int = 0,
+    chain: int = -1,
+    vecs: list[list[float]] | None = None,
+) -> int:
+    """a texinfo (by default the texture axes of minimal(): one texel to a unit); chain: its nexttexinfo; its index"""
+    axes = vecs or [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0]]
+    b.texinfo.append(Texinfo(axes, flags, 0, texname(name), chain))
+    return len(b.texinfo) - 1
+
+
+def add_polygon(
+    b: Bsp,
+    points: list[list[float]],
+    *,
+    texinfo: int = 0,
+    plane: int = 0,
+    side: int = 0,
+    styles: list[int] | None = None,
+    lightofs: int = -1,
+) -> int:
+    """a face on new vertices (one edge from each to the next, the last back to the first); its index. The lighting
+    is not touched: pack_lighting() sizes it"""
+    first_vertex, first_edge = len(b.vertexes), len(b.edges)
+    n = len(points)
+    b.vertexes += [Vertex(list(p)) for p in points]
+    b.edges += [Edge([first_vertex + i, first_vertex + (i + 1) % n]) for i in range(n)]
+    first_surfedge = len(b.surfedges)
+    b.surfedges += range(first_edge, first_edge + n)
+    b.faces.append(Face(plane, side, first_surfedge, n, texinfo, styles or [0] + [STYLE_NONE] * 3, lightofs))
+    return len(b.faces) - 1
+
+
+def add_quad(b: Bsp, s: int, t: int, *, texinfo: int = 0, styles: list[int] | None = None, lightofs: int = -1) -> int:
+    """a face on the plane z = 0 whose lightmap is s by t luxels under the texture axes of minimal() (texinfo 0), or
+    the texinfo given; the extents are checked against the format's own computation"""
+    width, height = 16.0 * (s - 1), 16.0 * (t - 1)
+    points = [[0.0, 0.0, 0.0], [0.0, height, 0.0], [width, height, 0.0], [width, 0.0, 0.0]]
+    face = add_polygon(b, points, texinfo=texinfo, styles=styles, lightofs=lightofs)
+    if b.texinfo[b.faces[face].texinfo].flags & SURF_NOLIGHTMAP:
+        return face
+    got = b.face_luxels(face)
+    if got != (s, t):
+        msg = f"the quad has {got} luxels, not {(s, t)}"
+        raise FormatError(msg)
+    return face
+
+
+def add_ngon(b: Bsp, n: int, radius: float = 64.0, *, lightofs: int = -1) -> int:
+    """a regular polygon of n edges on the plane z = 0; its face's index"""
+    points = [[radius * math.cos(2 * math.pi * i / n), radius * math.sin(2 * math.pi * i / n), 0.0] for i in range(n)]
+    return add_polygon(b, points, lightofs=lightofs)
+
+
+def pack_lighting(b: Bsp, faces: list[int] | None = None, *, spare: int = 0) -> None:
+    """the lighting of the faces given (every face with a lightmap by default): their lightmaps one after the other
+    from offset 0, then `spare` bytes more; sets each face's offset and the lighting lump"""
+    at = 0
+    for i in range(len(b.faces)) if faces is None else faces:
+        b.faces[i].lightofs = at
+        at += b.face_lightmap_bytes(i)
+    b.lighting = bytes([128]) * (at + spare)
+
+
+def visibility(clusters: int, *, data: bytes = b"\xff", offsets: list[tuple[int, int]] | None = None) -> bytes:
+    """a visibility lump of `clusters` clusters: the count, a pair of offsets for each (all the start of `data`, which
+    follows the table, unless `offsets` says), then the data"""
+    table = 4 + 8 * clusters
+    pairs = offsets or [(table, table)] * clusters
+    return struct.pack("<i", clusters) + b"".join(struct.pack("<2i", *p) for p in pairs) + data
+
+
+def leaf(contents: int = 0, *, cluster: int = -1, area: int = 0, faces: tuple[int, int] = (0, 0)) -> Leaf:
+    """a leaf with no brushes"""
+    return Leaf(contents, cluster, area, [0, 0, 0], [64, 64, 0], faces[0], faces[1], 0, 0)
+
+
+def node_chain(b: Bsp, n: int) -> None:
+    """the nodes and leafs of a tree of n nodes in a line: node i has node i + 1 and leaf i + 1 as its children, the
+    last node two leafs; the deepest node has n - 1 ancestors. Leaf 0 stays the solid one, leaf 1 keeps the face"""
+    b.nodes = [
+        Node(0, [i + 1 if i + 1 < n else -2 - n, -2 - i], [0, 0, 0], [64, 64, 0], 0, 1 if i == 0 else 0)
+        for i in range(n)
+    ]
+    b.leafs = [b.leafs[0], b.leafs[1]] + [leaf() for _ in range(n)]

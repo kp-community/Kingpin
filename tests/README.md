@@ -774,9 +774,20 @@ result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemi
 
 `kploader --cases DIR [--group G] [--only CASE] [--out FILE]`. The `map` loader loads the map the way the client does
 (`R_BeginRegistration`, `R_RegisterModel` of the world) and reports the counts of the lumps it reads, the sizes of the
-lighting and visibility, each face's lighting offset (`-`: no samples), `texturemins` and `extents`, and each
-texinfo's number of frames. An `ERR_FATAL` ends the program after writing the case's line, so the cases after it do
-not run: a case that expects one runs alone (`--only`).
+lighting and visibility, and a list for each kind of item: for each face its lighting offset (`-`: no samples),
+`texturemins`, `extents`, `styles` and plane; for each texinfo its number of frames, flags and world material; the
+pictures the texinfo asked for (`textures`); each plane's values; each leaf's cluster, area and faces; each node's
+plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets. A case
+that sets renderer variables (`cvars`, `gl_test_specular`) has them set while its map loads (the manifest line
+carries `cvars=name:value,...`). An `ERR_FATAL` ends the program after writing the case's line, so the cases after
+it do not run: a case that expects one runs alone (`--only`).
+
+The renderer-only map cases (`cases/bsp_render.py`) are one map for each partition of the renderer's lumps, made from
+the small valid map with the builders of `formats/bsp.py` (`add_quad` is a face whose lightmap has a chosen size in
+luxels, `add_texinfo` and the texinfo chains, `visibility`, `node_chain`, `pack_lighting`), at the boundary of each
+value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the lightmap page, the
+most luxels the renderer's light map builder holds) are named once, in `formats/bsp.py`. The collision loader is not
+run on them.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 

@@ -36,6 +36,35 @@ DECLARED_PARTS = (
     "BSP-LUMP-06",
     "BSP-LUMP-07",
     "BSP-CM-08",
+    "BSP-VERT-01",
+    "BSP-EDGE-01",
+    "BSP-EDGE-02",
+    "BSP-SE-01",
+    "BSP-SE-02",
+    "BSP-LIT-01",
+    "BSP-LIT-02",
+    "BSP-PLANE-01",
+    "BSP-PLANE-02",
+    "BSP-TI-01",
+    "BSP-TI-02",
+    "BSP-TI-03",
+    "BSP-TI-04",
+    "BSP-FACE-01",
+    "BSP-FACE-02",
+    "BSP-FACE-03",
+    "BSP-FACE-04",
+    "BSP-FACE-05",
+    "BSP-FACE-06",
+    "BSP-LF-01",
+    "BSP-VIS-01",
+    "BSP-LEAF-01",
+    "BSP-LEAF-02",
+    "BSP-LEAF-03",
+    "BSP-NODE-01",
+    "BSP-NODE-02",
+    "BSP-NODE-03",
+    "BSP-MOD-01",
+    "BSP-MOD-02",
 )
 
 
@@ -64,7 +93,7 @@ class Case:
     the partition it is a case of (tables of the design); was: what Kingpin 1.21 does with the file ("accept",
     "accept-unsafe", "hang", "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
-    id of a known difference that is expected as it is today"""
+    id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads"""
 
     name: str
     part: str
@@ -83,6 +112,7 @@ class Case:
     open: str = ""
     known: str = ""
     group: str = ""
+    cvars: Mapping[str, str] = field(default_factory=dict)
 
     def expect(self, side: str) -> Expect | None:
         """what the loader of a side ("ref": the renderer's, "engine": the collision map's) must do; None: not run"""
@@ -96,7 +126,7 @@ class Case:
             return {}
         derived = {}
         if self.bsp:
-            derived = self.bsp.render_fields() if side == "ref" else self.bsp.cm_fields(self.data)
+            derived = self.bsp.render_fields(self.cvars) if side == "ref" else self.bsp.cm_fields(self.data)
         return {**derived, **{k: v.replace("{file}", file) for k, v in want.fields.items()}}
 
 

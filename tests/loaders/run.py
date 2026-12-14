@@ -162,7 +162,10 @@ def write_cases(out: Path) -> list[Case]:
         path.write_bytes(c.data)
         for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):
             if c.expect(side) is not None:
-                lines.append(f"case {c.name} side={side} loader={loader} file={files[c.name]} group={c.group}")
+                line = f"case {c.name} side={side} loader={loader} file={files[c.name]} group={c.group}"
+                if c.cvars and side == "ref":
+                    line += " cvars=" + ",".join(f"{k}:{v}" for k, v in c.cvars.items())
+                lines.append(line)
     (out / "cases.txt").write_text("\n".join(lines) + "\n", newline="\n")
     return cases
 

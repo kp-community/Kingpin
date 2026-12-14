@@ -100,6 +100,29 @@ static void Imp_Cvar_SetValue (char *name, float value)
 
 // ---- files ----
 
+// the pictures of walls the renderer asked for in this case ("textures/NAME.tga", each once, in the order asked)
+#define MAX_ASKED	1024
+static char	asked[MAX_ASKED][MAX_QPATH];
+static int	num_asked;
+
+static void NoteAsked (const char *name)
+{
+	size_t	len = strlen (name);
+	int		i;
+
+	if (strncmp (name, "textures/", 9) || len < 4 || len >= MAX_QPATH || strcmp (name + len - 4, ".tga"))
+		return;
+	for (i = 0; i < num_asked; i++)
+		if (!strcmp (asked[i], name))
+			return;
+	if (num_asked == MAX_ASKED)
+	{
+		fprintf (stderr, "case %s: more than %d pictures asked for\n", case_name, MAX_ASKED);
+		exit (2);
+	}
+	snprintf (asked[num_asked++], MAX_QPATH, "%s", name);
+}
+
 // the file in DIR/game/main: in a block of its size and a zero byte after it, or, for the case's own file, in a block
 // of exactly its size (a read past the end is then a finding of the sanitizers)
 static int Imp_FS_LoadFile (char *name, void **buf)
@@ -110,6 +133,7 @@ static int Imp_FS_LoadFile (char *name, void **buf)
 	byte	*data;
 	size_t	room;
 
+	NoteAsked (name);
 	snprintf (path, sizeof (path), "%s/game/main/%s", case_dir, name);
 	f = fopen (path, "rb");
 	if (!f)
@@ -312,6 +336,109 @@ static int Item_Extents (int i, char *out, size_t size)
 	return 0;
 }
 
+static int Item_Styles (int i, char *out, size_t size)
+{
+	const byte	*st = world->surfaces[i].styles;
+
+	snprintf (out, size, "%d:%d:%d:%d", st[0], st[1], st[2], st[3]);
+	return 0;
+}
+
+static int Item_FacePlane (int i, char *out, size_t size)
+{
+	const msurface_t	*s = &world->surfaces[i];
+
+	snprintf (out, size, "%d%s", (int)(s->plane - world->planes), (s->flags & SURF_PLANEBACK) ? "b" : "");
+	return 0;
+}
+
+static int Item_TexFlags (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%x", (unsigned)world->texinfo[i].flags);
+	return 0;
+}
+
+static int Item_Material (int i, char *out, size_t size)
+{
+	const rm_wmat_t		*m = world->texinfo[i].wmat;
+	static const char	*mode[] = { "opaque", "mask", "blend" };
+
+	snprintf (out, size, "%d/%s/%.3f/%.2f/%d/%.0f", m->spec, (m->alpha >= 0 && m->alpha <= 2) ? mode[m->alpha] : "?",
+		m->alpha_value, m->refl_strength, m->refl_fake, m->flow);
+	return 0;
+}
+
+static int Item_Asked (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%s", asked[i]);
+	return 0;
+}
+
+static int Item_Plane (int i, char *out, size_t size)
+{
+	const cplane_t	*p = &world->planes[i];
+	unsigned		bits[4];
+	int				j;
+
+	for (j = 0; j < 3; j++)
+		memcpy (&bits[j], &p->normal[j], sizeof (bits[j]));
+	memcpy (&bits[3], &p->dist, sizeof (bits[3]));
+	snprintf (out, size, "%08x:%08x:%08x:%08x:%d:%d", bits[0], bits[1], bits[2], bits[3], p->type, p->signbits);
+	return 0;
+}
+
+static int Item_LeafCluster (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d", world->leafs[i].cluster);
+	return 0;
+}
+
+static int Item_LeafArea (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d", world->leafs[i].area);
+	return 0;
+}
+
+static int Item_LeafFaces (int i, char *out, size_t size)
+{
+	const mleaf_t	*l = &world->leafs[i];
+
+	snprintf (out, size, "%d:%d", (int)(l->firstmarksurface - world->marksurfaces), l->nummarksurfaces);
+	return 0;
+}
+
+static int Item_NodePlane (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d", (int)(world->nodes[i].plane - world->planes));
+	return 0;
+}
+
+static int Item_NodeFaces (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d:%d", world->nodes[i].firstsurface, world->nodes[i].numsurfaces);
+	return 0;
+}
+
+static int Item_Model (int i, char *out, size_t size)
+{
+	const mmodel_t	*m = &world->submodels[i];
+
+	snprintf (out, size, "%d:%d:%d", m->headnode, m->firstface, m->numfaces);
+	return 0;
+}
+
+static int Item_MarkSurface (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d", (int)(world->marksurfaces[i] - world->surfaces));
+	return 0;
+}
+
+static int Item_VisOfs (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d:%d", world->vis->bitofs[i][0], world->vis->bitofs[i][1]);
+	return 0;
+}
+
 // the map: loaded as the client loads it (BeginRegistration, RegisterModel of the world), then the world's counts
 static void Map_Load (const char *file)
 {
@@ -334,10 +461,25 @@ static void Map_Report (void)
 	fprintf (results, " nummarksurfaces=%d numnodes=%d numsubmodels=%d lightsize=%d vissize=%d numclusters=%d",
 		world->nummarksurfaces, world->numnodes, world->numsubmodels, world->lightsize, world->vissize,
 		world->vis ? world->vis->numclusters : 0);
+	fprintf (results, " numleafs=%d", world->numleafs);
 	PrintList ("samples", world->numsurfaces, Item_Samples);
 	PrintList ("texturemins", world->numsurfaces, Item_TextureMins);
 	PrintList ("extents", world->numsurfaces, Item_Extents);
+	PrintList ("styles", world->numsurfaces, Item_Styles);
+	PrintList ("faceplanes", world->numsurfaces, Item_FacePlane);
 	PrintList ("numframes", world->numtexinfo, Item_Frames);
+	PrintList ("texflags", world->numtexinfo, Item_TexFlags);
+	PrintList ("mat", world->numtexinfo, Item_Material);
+	PrintList ("textures", num_asked, Item_Asked);
+	PrintList ("planes", world->numplanes, Item_Plane);
+	PrintList ("leafclusters", world->numleafs, Item_LeafCluster);
+	PrintList ("leafareas", world->numleafs, Item_LeafArea);
+	PrintList ("leaffaces", world->numleafs, Item_LeafFaces);
+	PrintList ("nodeplanes", world->numnodes, Item_NodePlane);
+	PrintList ("nodefaces", world->numnodes, Item_NodeFaces);
+	PrintList ("models", world->numsubmodels, Item_Model);
+	PrintList ("marksurfaces", world->nummarksurfaces, Item_MarkSurface);
+	PrintList ("visofs", world->vis ? world->vis->numclusters : 0, Item_VisOfs);
 }
 
 // the load and EndRegistration may refuse the file; the result line is written when neither did
@@ -351,21 +493,64 @@ static void Run_Map (const char *file)
 
 // ---- the cases ----
 
-static void Run_Case (const char *name, const char *loader, const char *file)
+// the renderer's variables a case sets ("name:value,name:value"), and the values they had
+#define MAX_CASE_CVARS	8
+static char	saved_name[MAX_CASE_CVARS][64];
+static char	saved_value[MAX_CASE_CVARS][64];
+static int	num_saved;
+
+static void SetCaseCvars (const char *list)
+{
+	char	text[MAX_TEXT], *item, *colon;
+
+	snprintf (text, sizeof (text), "%s", list);
+	for (item = strtok (text, ","); item; item = strtok (NULL, ","))
+	{
+		cvar_t	*c;
+
+		colon = strchr (item, ':');
+		if (!colon || num_saved == MAX_CASE_CVARS)
+		{
+			fprintf (stderr, "case %s: bad cvars %s\n", case_name, list);
+			exit (2);
+		}
+		*colon = 0;
+		c = CvarFind (item);
+		snprintf (saved_name[num_saved], sizeof (saved_name[0]), "%s", item);
+		snprintf (saved_value[num_saved], sizeof (saved_value[0]), "%s", c ? c->string : "0");
+		num_saved++;
+		CvarSet (item, colon + 1);
+	}
+}
+
+static void RestoreCaseCvars (void)
+{
+	while (num_saved > 0)
+	{
+		num_saved--;
+		CvarSet (saved_name[num_saved], saved_value[num_saved]);
+	}
+}
+
+static void Run_Case (const char *name, const char *loader, const char *file, const char *cvars)
 {
 	snprintf (case_name, sizeof (case_name), "%s", name);
 	snprintf (case_file, sizeof (case_file), "%s", file);
 	error_text[0] = 0;
+	num_asked = 0;
 	if (setjmp (drop_jump))
 	{
 		char	quoted[MAX_TEXT];
 
 		armed = false;
+		RestoreCaseCvars ();
 		Quote (quoted, sizeof (quoted), error_text);
 		fprintf (results, "result %s verdict=drop level=%d msg=\"%s\"\n", name, error_level, quoted);
 		return;
 	}
 	armed = true;
+	if (cvars)
+		SetCaseCvars (cvars);
 	if (!strcmp (loader, "map"))
 		Run_Map (file);
 	else
@@ -374,6 +559,7 @@ static void Run_Case (const char *name, const char *loader, const char *file)
 		exit (2);
 	}
 	armed = false;
+	RestoreCaseCvars ();
 	fprintf (results, "\n");
 }
 
@@ -456,7 +642,8 @@ int main (int argc, char **argv)
 			continue;
 		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
 		snprintf (file, sizeof (file), "%s", Field (line, "file"));
-		Run_Case (name, loader, file);
+		v = Field (line, "cvars");
+		Run_Case (name, loader, file, v);
 		fflush (results);
 		ran++;
 	}
