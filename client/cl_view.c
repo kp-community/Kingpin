@@ -406,7 +406,6 @@ void CL_PrepRefresh (void)
 	SCR_TouchPics ();
 
 	CL_RegisterTEntModels ();
-	memset (cl.model_missing, 0, sizeof(cl.model_missing));	// every model is looked for again after a registration
 
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "w_tommygun.mdx");
@@ -436,6 +435,7 @@ void CL_PrepRefresh (void)
 		else
 		{
 			cl.model_draw[i] = re.RegisterModel (cl.configstrings[CS_MODELS+i]);
+			cl.model_missing[i] = (cl.model_draw[i] == NULL);
 			if (name[0] == '*')
 				cl.model_clip[i] = CM_InlineModel (cl.configstrings[CS_MODELS+i]);
 			else
