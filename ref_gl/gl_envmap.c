@@ -65,7 +65,7 @@ void EnvMap_Init (void)
 	memcpy (em_default_map, default_map, sizeof(default_map));
 }
 
-void VectorScale (float *src, float factor, float *dst)
+void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
 {
 	dst[0] = src[0] * factor;
 	dst[1] = src[1] * factor;
