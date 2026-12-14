@@ -2,6 +2,7 @@
 #   loader.selftest      the formats against the generated maps
 #   loader.cases         writes the cases (the files and the manifest) into the build folder
 #   loader.ref.<group>   kploader (the renderer's loaders on an OpenGL that draws nothing) on a group, then the check
+#   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.coverage      every partition id of the tables this stage declares has a case
 # kploader builds on every platform.
 
@@ -62,6 +63,12 @@ foreach(_group IN LISTS _groups)
 		continue()
 	endif()
 	add_test(NAME loader.ref.${_group}
-		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --kploader $<TARGET_FILE:kploader> --cases "${_cases}" --group ${_group})
+		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side ref --exe $<TARGET_FILE:kploader> --cases "${_cases}" --group ${_group})
 	set_tests_properties(loader.ref.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT 120)
+	# the engine's loaders run in the headless test host, which builds outside Windows
+	if(NOT WIN32)
+		add_test(NAME loader.engine.${_group}
+			COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side engine --exe $<TARGET_FILE:kphost> --cases "${_cases}" --group ${_group})
+		set_tests_properties(loader.engine.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT 300)
+	endif()
 endforeach()

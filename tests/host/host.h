@@ -55,6 +55,9 @@ void	Host_SetHome (const char *dir);	// the folder the engine writes its own fil
 int		Host_CasePathThreads (const char *dir);	// threads look up names in a folder at once; 0: all answers right
 int		Host_OpenSockets (void);				// how many of the process's open files are sockets
 
+// loaders/engine.c: the loader cases of side engine in the manifest, results to out_path; 0 when all ran
+int		Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only);
+
 // main.c
 const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL
 char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL

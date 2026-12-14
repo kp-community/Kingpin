@@ -241,9 +241,10 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
        [--at FRAME COMMAND]... [+engine command line]
 kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
+kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [--loader-only CASE]
 ```
 
-`--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
+`--server` runs a server scenario (see "The server scenarios"), `--loader-cases` the engine's loaders on generated files (see "The loader tests"); the rest of this section is about the other runs.
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
   `basedir` the game library's file names would not hold). The game folder is only read; `--home` is the home folder
@@ -743,8 +744,8 @@ compared with the values the container says the loader reports (`Bsp.render_fiel
 changes in the file and not every number that follows.
 
 `loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
-manifest `DIR/cases.txt`; `check --cases DIR --group G --kploader EXE` runs the program on a group and compares its
-results with the cases (without `--kploader` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+manifest `DIR/cases.txt`; `check --cases DIR --group G --side ref|engine --exe EXE` runs the program on a group and compares its
+results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
 `FIXED` lines; `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
 (`cases/__init__.py`, `DECLARED_PARTS`: the tables of the design, each stage adds its own) has no case.
 
@@ -777,10 +778,33 @@ lighting and visibility, each face's lighting offset (`-`: no samples), `texture
 texinfo's number of frames. An `ERR_FATAL` ends the program after writing the case's line, so the cases after it do
 not run: a case that expects one runs alone (`--only`).
 
+**The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
+
+```
+kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group G] [--loader-only CASE]
+```
+
+started in the case folder's `game` folder, with no sockets, like the other host tests. The engine starts as for any
+host test (`Qcommon_Init`), then the lines of side `engine` of the manifest run instead of the frames, and the results
+file has the same form as `kploader`'s. A refused load leaves through the engine's own `abortframe` (an `ERR_DROP`) and
+the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. Two loaders so far:
+
+- `cmap`: `CM_LoadMap` with `flushmap 1`, then the counts of the collision map (`numtexinfo`, `numplanes`,
+  `numbrushsides`, `numbrushes`, `numleafbrushes`, `numareaportals`, `numareas`, `numvisibility`, `numleafs`,
+  `numclusters`, `numnodes`, `numcmodels`), the checksum it returns (compared with the block checksum the Python side
+  computes from the file) and the entity string as a length and the start of its SHA-256.
+- `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
+  answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+
+`Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
+`engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
+
 CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
-`kploader` on a group and compares (one test for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the
-declared partitions. `bsp_header` has the map's header and the places of its lumps; the lumps the renderer does not
-read (the entity string, the brushes, the areas, the portals) may be anywhere and hold anything on this side.
+`kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
+kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions. `bsp_header` has
+the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
+one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
+loading a map again.
 
 ## Python checks
 

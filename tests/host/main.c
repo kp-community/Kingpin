@@ -43,6 +43,7 @@ typedef struct
 static char		*home, *demo, *scene_map;
 static char		*scene, *scene_cl;		// the scene file's text, and a copy its cl lines' commands point into
 static qboolean	casepath_test;
+static const char	*loader_cases, *loader_out, *loader_group, *loader_only;	// --loader-cases and its options
 static char		*engine_argv[MAX_ENGINE_ARGS];
 static int		engine_argc;
 static at_t		at[MAX_AT];				// in server mode: the operator's lines, at milliseconds
@@ -62,7 +63,8 @@ static void Usage (void)
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
 		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
 		"         [+engine command line]\n"
-		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]\n");
+		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]\n"
+		"  kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [--loader-only CASE]\n");
 	exit (2);
 }
 
@@ -313,6 +315,14 @@ static void Options (int argc, char **argv)
 			clrec = OpenOut (argv[++i]);
 		else if (!strcmp (argv[i], "--casepath-test"))
 			casepath_test = true;
+		else if (!strcmp (argv[i], "--loader-cases") && i + 1 < argc)
+			loader_cases = argv[++i];
+		else if (!strcmp (argv[i], "--loader-out") && i + 1 < argc)
+			loader_out = argv[++i];
+		else if (!strcmp (argv[i], "--loader-group") && i + 1 < argc)
+			loader_group = argv[++i];
+		else if (!strcmp (argv[i], "--loader-only") && i + 1 < argc)
+			loader_only = argv[++i];
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
 		else if (!strcmp (argv[i], "--scene") && i + 1 < argc && !scene)
@@ -336,7 +346,7 @@ static void Options (int argc, char **argv)
 			Usage ();
 	}
 	if (!home || msec < 1 || max_frames < 1 || (demo && scene) || (server && (clrec || configstrings))
-		|| (svrec && !server))
+		|| (svrec && !server) || (loader_cases && (!loader_out || demo || scene || server)) || (loader_out && !loader_cases))
 		Usage ();
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
@@ -484,6 +494,11 @@ int main (int argc, char **argv)
 	Host_SetHome (home);
 	if (casepath_test)
 		return Host_CasePathThreads (home) ? 1 : 0;
+	if (loader_cases)
+	{
+		Qcommon_Init (engine_argc, engine_argv);
+		return Loader_RunCases (loader_cases, loader_out, loader_group, loader_only);
+	}
 	if (clrec)
 		Clrec_Open (clrec);
 	if (svrec)

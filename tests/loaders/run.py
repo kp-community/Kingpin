@@ -160,7 +160,9 @@ def write_cases(out: Path) -> list[Case]:
         path = main / files[c.name]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(c.data)
-        lines.append(f"case {c.name} side=ref loader={c.loader} file={files[c.name]} group={c.group}")
+        for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):
+            if c.expect(side) is not None:
+                lines.append(f"case {c.name} side={side} loader={loader} file={files[c.name]} group={c.group}")
     (out / "cases.txt").write_text("\n".join(lines) + "\n", newline="\n")
     return cases
 
@@ -192,24 +194,27 @@ def refusal_difference(want: Drop, result: dict[str, str]) -> str:
     return ""
 
 
-def difference(case: Case, result: dict[str, str]) -> str:
+def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
     """what the result has that the case does not expect (empty: it is what the case says)"""
-    if isinstance(case.ref, Drop):
-        return refusal_difference(case.ref, result)
+    want = case.expect(side)
+    if isinstance(want, Drop):
+        return refusal_difference(want, result)
     if result.get("verdict") != "ok":
         return f"expected the file to load, the loader gave: {result.get('verdict')} {result.get('msg', '')}"
-    for key, want in case.fields().items():
-        if result.get(key) != want:
-            return f"{key}: the loader says {result.get(key)}, the map has {want}"
+    for key, value in case.fields(side, file).items():
+        if result.get(key) != value:
+            return f"{key}: the loader says {result.get(key)}, expected {value}"
     return ""
 
 
-def compare(cases: list[Case], results: dict[str, dict[str, str]], status: str) -> int:
+def compare(side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str) -> int:
     """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed"""
+    files = case_list.file_names(case_list.all_cases())
     failed = known = 0
+    cases = [c for c in cases if c.expect(side) is not None]
     for c in cases:
         result = results.get(c.name)
-        why = f"no result ({status})" if result is None else difference(c, result)
+        why = f"no result ({status})" if result is None else difference(c, side, files[c.name], result)
         if c.open and result is not None:
             if why:
                 known += 1
@@ -220,30 +225,49 @@ def compare(cases: list[Case], results: dict[str, dict[str, str]], status: str) 
         elif why:
             failed += 1
             print(f"FAIL {c.name}: {why}")
-        elif c.known:
+        elif c.known and isinstance(c.expect(side), Drop):
             known += 1
             print(f"KNOWN {c.known}: {c.name} (as it is today)")
-    print(f"{len(cases)} cases: {len(cases) - failed - known} as expected, {known} known, {failed} failed")
+    print(f"{side}: {len(cases)} cases: {len(cases) - failed - known} as expected, {known} known, {failed} failed")
     return 1 if failed else 0
 
 
+def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
+    """the program of the side on the group (kploader, or kphost from the game folder); what to say when it
+    leaves no result"""
+    if args.side == "ref":
+        command = [args.exe, "--cases", str(out), "--group", args.group, "--out", str(results)]
+        cwd = None
+    else:
+        home = out / "engine-home"
+        home.mkdir(exist_ok=True)
+        command = [
+            args.exe,
+            "--home",
+            str(home),
+            "--loader-cases",
+            str(out / "cases.txt"),
+            "--loader-out",
+            str(results),
+            "--loader-group",
+            args.group,
+        ]
+        cwd = out / "game"
+    run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=300)  # noqa: S603
+    print(run.stdout.strip().splitlines()[-1] if run.stdout.strip() else "")
+    return f"{Path(args.exe).name} exited with {run.returncode}: {run.stderr.strip()[-300:]}"
+
+
 def check(args: argparse.Namespace) -> int:
-    """kploader (--kploader) on a group, then its results against the cases; or the results of an earlier run"""
+    """the loader of a side (--exe) on a group, then its results against the cases; or the results of an earlier run"""
     cases = case_list.load(args.group)
     out = Path(args.cases)
-    results = out / f"results-ref-{args.group}.txt"
+    results = out / f"results-{args.side}-{args.group}.txt"
     status = "no results file"
-    if args.kploader:
-        run = subprocess.run(  # noqa: S603
-            [args.kploader, "--cases", str(out), "--group", args.group, "--out", str(results)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        status = f"kploader exited with {run.returncode}: {run.stderr.strip()[-300:]}"
-        print(run.stdout.strip())
+    if args.exe:
+        status = run_loader(args, out, results)
     parsed = parse_results(results.read_text()) if results.exists() else {}
-    return compare(cases, parsed, status)
+    return compare(args.side, cases, parsed, status)
 
 
 def coverage() -> int:
@@ -265,10 +289,11 @@ def main() -> int:
     sub.add_parser("selftest", help="check the formats against the generated maps")
     c = sub.add_parser("cases", help="write the case files and the manifest")
     c.add_argument("dir")
-    k = sub.add_parser("check", help="run kploader on a group and compare its results")
+    k = sub.add_parser("check", help="run a loader program on a group and compare its results")
     k.add_argument("--cases", required=True, help="the folder run.py cases wrote")
     k.add_argument("--group", required=True)
-    k.add_argument("--kploader", help="the executable; without it the results of an earlier run are read")
+    k.add_argument("--side", choices=["ref", "engine"], default="ref", help="ref: kploader, engine: kphost")
+    k.add_argument("--exe", help="kploader or kphost; without it the results of an earlier run are read")
     li = sub.add_parser("list", help="list the groups")
     li.add_argument("--names", action="store_true", help="the names only")
     sub.add_parser("coverage", help="every declared partition has a case")

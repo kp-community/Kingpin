@@ -14,6 +14,7 @@
 (the Construct structs are named as the C structs, their fields as the C fields), a Bsp container with a list per lump,
 its builder and parser, the smallest map both map loaders take, and the values a loader computes from a map."""
 
+import hashlib
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from typing import Any
 from construct import Array, Bytes, Construct, Float32l, GreedyRange, Int8ul, Int16sl, Int16ul, Int32sl
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
-from loaders.formats.common import FormatError, Layout, f32, place, read_layout
+from loaders.formats.common import FormatError, Layout, block_checksum, f32, place, read_layout
 
 IDENT = b"IBSP"
 VERSION = 38
@@ -415,6 +416,29 @@ class Bsp:
             "texturemins": ",".join(mins) or "-",
             "extents": ",".join(extents) or "-",
             "numframes": ",".join(str(self.texinfo_frames(i)) for i in range(len(self.texinfo))) or "-",
+        }
+
+    def cm_fields(self, data: bytes) -> dict[str, str]:
+        """what the collision map loader (CM_LoadMap) reports for this map, as the file `data` holds it: the counts of
+        the lumps it reads, the clusters its leafs use, the file's block checksum, the entity string (cut at its first
+        zero byte) as a length and the start of its SHA-256"""
+        entities = self.lump_bytes(LUMP_ENTITIES).split(b"\0")[0]
+        return {
+            "numtexinfo": str(self.count(LUMP_TEXINFO)),
+            "numplanes": str(self.count(LUMP_PLANES)),
+            "numbrushsides": str(self.count(LUMP_BRUSHSIDES)),
+            "numbrushes": str(self.count(LUMP_BRUSHES)),
+            "numleafbrushes": str(self.count(LUMP_LEAFBRUSHES)),
+            "numareaportals": str(self.count(LUMP_AREAPORTALS)),
+            "numareas": str(self.count(LUMP_AREAS)),
+            "numvisibility": str(self.count(LUMP_VISIBILITY)),
+            "numleafs": str(self.count(LUMP_LEAFS)),
+            "numclusters": str(max([0] + [leaf.cluster + 1 for leaf in self.leafs])),
+            "numnodes": str(self.count(LUMP_NODES)),
+            "numcmodels": str(self.count(LUMP_MODELS)),
+            "checksum": str(block_checksum(data)),
+            "entlen": str(len(entities)),
+            "entsha": hashlib.sha256(entities).hexdigest()[:16],
         }
 
 

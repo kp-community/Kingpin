@@ -10,24 +10,26 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""bsp_header.py: the map's header and the places of its lumps, on the renderer's map loader: the file's length, the
-ident and version, a lump inside the file or not, a lump that is not a whole number of records, an empty lump's offset,
-the lumps in another order, and the lumps the renderer does not read."""
+"""bsp_header.py: the map's header and the places of its lumps, on the renderer's map loader and the collision map
+loader: the file's length, the ident and version, a lump inside the file or not, a lump that is not a whole number of
+records, an empty lump's offset, the lumps in another order, the lumps one loader does not read, the checksum, and
+loading a map again."""
 
 import random
 import struct
 from collections.abc import Iterator
 
 from gen import bsp as gen_bsp
-from loaders.cases import Case, Drop, Ok
+from loaders.cases import Case, Drop, Expect, Ok
 from loaders.formats import bsp
-from loaders.formats.common import Layout
+from loaders.formats.common import Layout, block_checksum
 
-FUNNY = r"funny lump size in maps/c\d+\.bsp"
+FUNNY = r"funny lump size in maps/c\d+\.bsp"  # the renderer's message names the file
+FUNNY_CM = r"funny lump size"  # the collision loader's does not
 SHORT = r"maps/c\d+\.bsp is shorter than a map's header"
 UNKNOWN = r"unknown fileid for maps/c\d+\.bsp"
 
-# the lumps the renderer's map loader reads, and the ones of them that are records (the rest are bytes)
+# the lumps the renderer's map loader reads
 READ = (
     bsp.LUMP_VERTEXES,
     bsp.LUMP_EDGES,
@@ -42,8 +44,23 @@ READ = (
     bsp.LUMP_NODES,
     bsp.LUMP_MODELS,
 )
+# the lumps the collision map loader reads
+CM_READ = (
+    bsp.LUMP_ENTITIES,
+    bsp.LUMP_PLANES,
+    bsp.LUMP_VISIBILITY,
+    bsp.LUMP_NODES,
+    bsp.LUMP_TEXINFO,
+    bsp.LUMP_LEAFS,
+    bsp.LUMP_LEAFBRUSHES,
+    bsp.LUMP_MODELS,
+    bsp.LUMP_BRUSHES,
+    bsp.LUMP_BRUSHSIDES,
+    bsp.LUMP_AREAS,
+    bsp.LUMP_AREAPORTALS,
+)
 RECORDS = tuple(i for i in READ if bsp.item_size(i) > 1)
-# the ones neither the renderer reads (the collision map's are, with the entity string: tests of their own)
+# the lumps the renderer does not read
 UNREAD = (
     bsp.LUMP_ENTITIES,
     bsp.LUMP_LEAFBRUSHES,
@@ -72,12 +89,30 @@ def name_of(lump: int) -> str:
 
 
 def ok(name: str, part: str, doc: str, b: bsp.Bsp, data: bytes | None = None) -> Case:
-    """a map the loader takes, with the values the map says it has"""
-    return Case(name, part, doc, b.build() if data is None else data, Ok(), "accept", bsp=b)
+    """a map both loaders take, with the values the map says it has"""
+    return Case(name, part, doc, b.build() if data is None else data, Ok(), "accept", engine=Ok(), bsp=b)
 
 
-def refused(name: str, part: str, doc: str, data: bytes, msg: str, *, was: str, known: str = "") -> Case:
-    return Case(name, part, doc, data, Drop(msg), was, known=known)
+def refused(
+    name: str,
+    part: str,
+    doc: str,
+    data: bytes,
+    msg: str,
+    *,
+    was: str,
+    engine: Expect | None = None,
+    b: bsp.Bsp | None = None,
+    known: str = "",
+) -> Case:
+    """a file the renderer refuses; engine: what the collision map loader does with it (None: it is not run); b: the
+    map, for the values an Ok result of the collision loader has"""
+    return Case(name, part, doc, data, Drop(msg), was, engine=engine, bsp=b, known=known)
+
+
+def cm_funny(lump: int) -> Expect:
+    """what the collision loader makes of a damaged lump: the refusal when it reads the lump, else nothing"""
+    return Drop(FUNNY_CM) if lump in CM_READ else Ok()
 
 
 def length_cases() -> Iterator[Case]:
@@ -90,6 +125,7 @@ def length_cases() -> Iterator[Case]:
             data[:n],
             UNKNOWN if n < 4 else SHORT,  # noqa: PLR2004 (the ident's size): the renderer picks the loader by the ident
             was="accept-unsafe",
+            engine=Drop(SHORT),
         )
     yield ok("bsp.hdr.valid", "BSP-HDR-01", "a map of one face, the smallest the loaders take", base())
     for name, rooms in (("rooms", gen_bsp.two_rooms()), ("rooms_unlit", gen_bsp.two_rooms(lit=False))):
@@ -112,6 +148,8 @@ def ident_cases() -> Iterator[Case]:
             b.build(),
             msg,
             was="drop",
+            engine=Ok(),  # the collision loader does not read the ident: the version decides
+            b=b,
         )
 
 
@@ -119,13 +157,15 @@ def version_cases() -> Iterator[Case]:
     for v in (37, 39, 0, -1, 0x7FFFFFFF):
         b = base()
         b.version = v
+        wrong = rf"maps/c\d+\.bsp has wrong version number \({v} should be 38\)"
         yield refused(
             f"bsp.hdr.version_{'minus1' if v == -1 else v}",
             "BSP-HDR-03",
             f"a map of version {v}",
             b.build(),
-            rf"maps/c\d+\.bsp has wrong version number \({v} should be 38\)",
+            wrong,
             was="drop",
+            engine=Drop(wrong),
         )
 
 
@@ -143,20 +183,22 @@ def lump_place_cases() -> Iterator[Case]:
             b,
             b.build(at_end),
         )
-        outside: tuple[tuple[str, dict[int, int], dict[int, int], Layout], ...] = (
-            ("one_byte_past_the_end", {}, {lump: length + 1}, at_end),
-            ("offset_minus_1", {lump: -1}, {}, at_end),
-            ("length_minus_1", {}, {lump: -1}, at_end),
-            ("offset_wraps_the_sum", {lump: 0x7FFFFFFF}, {lump: size}, at_end),
+        outside: tuple[tuple[str, dict[int, int], dict[int, int]], ...] = (
+            ("one_byte_past_the_end", {}, {lump: length + 1}),
+            ("offset_minus_1", {lump: -1}, {}),
+            ("length_minus_1", {}, {lump: -1}),
+            ("offset_wraps_the_sum", {lump: 0x7FFFFFFF}, {lump: size}),
         )
-        for label, fileofs, filelen, layout in outside:
+        for label, fileofs, filelen in outside:
             yield refused(
                 f"bsp.lump.{n}_{label}",
                 "BSP-LUMP-01",
                 f"the {n} lump: {label.replace('_', ' ')}",
-                b.build(layout, fileofs=fileofs, filelen=filelen),
+                b.build(at_end, fileofs=fileofs, filelen=filelen),
                 FUNNY,
                 was="accept-unsafe",
+                engine=cm_funny(lump),
+                b=b,
             )
 
 
@@ -179,6 +221,8 @@ def lump_items_cases() -> Iterator[Case]:
                 b.build(spare, filelen={lump: new}),
                 FUNNY,
                 was="drop",
+                engine=cm_funny(lump),
+                b=b,
             )
 
 
@@ -204,6 +248,8 @@ def lump_empty_cases() -> Iterator[Case]:
                 b.build(fileofs={lump: ofs}),
                 FUNNY,
                 was="accept",
+                engine=cm_funny(lump),
+                b=b,
                 known="D-3",
             )
 
@@ -243,20 +289,71 @@ def unread_cases() -> Iterator[Case]:
     for lump in UNREAD:
         n = name_of(lump)
         b = base()
-        yield ok(
-            f"bsp.lump.{n}_not_whole_records",
-            "BSP-LUMP-06",
-            f"the {n} lump is 3 bytes of no record",
-            b,
-            b.build(filelen={lump: 3}),
-        )
-        yield ok(
+        if bsp.item_size(lump) > 1:  # a lump of bytes has no length that is not whole
+            yield Case(
+                f"bsp.lump.{n}_not_whole_records",
+                "BSP-LUMP-06",
+                f"the {n} lump is 3 bytes of no record",
+                b.build(filelen={lump: 3}),
+                Ok(),
+                "accept",
+                engine=cm_funny(lump),
+                was_engine="drop",
+                bsp=b,
+            )
+        yield Case(
             f"bsp.lump.{n}_outside_the_file",
             "BSP-LUMP-06",
             f"the {n} lump lies outside the file",
-            b,
             b.build(fileofs={lump: 0x10000000}, filelen={lump: 100}),
+            Ok(),
+            "accept",
+            engine=cm_funny(lump),
+            was_engine="accept-unsafe",
+            bsp=b,
         )
+
+
+def checksum_cases() -> Iterator[Case]:
+    """the checksum CM_LoadMap returns is the one of the whole file, whatever is in it (the case compares it with the
+    block checksum of the generated bytes, computed in Python)"""
+    rooms = gen_bsp.two_rooms()
+    yield ok("bsp.lump.checksum_small_map", "BSP-LUMP-07", "the checksum of the smallest map", base())
+    yield ok(
+        "bsp.lump.checksum_rooms", "BSP-LUMP-07", "the checksum of the generated two-room map", bsp.parse(rooms), rooms
+    )
+    b = base()
+    yield ok(
+        "bsp.lump.checksum_trailing_bytes",
+        "BSP-LUMP-07",
+        "the checksum covers bytes after the last lump",
+        b,
+        b.build(Layout(trailing=bytes(range(200)))),
+    )
+
+
+def cache_cases() -> Iterator[Case]:
+    """the map loaded again: the loaded map answers with flushmap 0 even when its file is gone, and flushmap 1 reads
+    the file again"""
+    b = base()
+    data = b.build()
+    yield Case(
+        "bsp.cm.cache_and_flushmap",
+        "BSP-CM-08",
+        "a map, then the same name with flushmap 0 after its file is removed, then with flushmap 1",
+        data,
+        None,
+        "accept",
+        engine=Ok(
+            {
+                "checksum_again": str(block_checksum(data)),
+                "after_flush": "drop",
+                "after_flush_msg": "Couldn't load {file}",
+            }
+        ),
+        bsp=b,
+        engine_loader="cmap_cache",
+    )
 
 
 def cases() -> Iterator[Case]:
@@ -268,3 +365,5 @@ def cases() -> Iterator[Case]:
     yield from lump_empty_cases()
     yield from layout_cases()
     yield from unread_cases()
+    yield from checksum_cases()
+    yield from cache_cases()

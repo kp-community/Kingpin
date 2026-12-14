@@ -34,6 +34,8 @@ DECLARED_PARTS = (
     "BSP-LUMP-03",
     "BSP-LUMP-05",
     "BSP-LUMP-06",
+    "BSP-LUMP-07",
+    "BSP-CM-08",
 )
 
 
@@ -68,10 +70,13 @@ class Case:
     part: str
     doc: str
     data: bytes
-    ref: Expect
+    ref: Expect | None
     was: str
+    engine: Expect | None = None
+    was_engine: str = ""
     bsp: Bsp | None = None
     loader: str = "map"
+    engine_loader: str = "cmap"
     folder: str = "maps"
     ext: str = "bsp"
     why: str = ""
@@ -79,11 +84,20 @@ class Case:
     known: str = ""
     group: str = ""
 
-    def fields(self) -> dict[str, str]:
-        """the values an Ok result must have: the map's derived values, then the ones the case names"""
-        if not isinstance(self.ref, Ok):
+    def expect(self, side: str) -> Expect | None:
+        """what the loader of a side ("ref": the renderer's, "engine": the collision map's) must do; None: not run"""
+        return self.ref if side == "ref" else self.engine
+
+    def fields(self, side: str, file: str = "") -> dict[str, str]:
+        """the values an Ok result of a side must have: the map's derived values, then the ones the case names ({file}
+        in a value is the case's file)"""
+        want = self.expect(side)
+        if not isinstance(want, Ok):
             return {}
-        return {**(self.bsp.render_fields() if self.bsp else {}), **self.ref.fields}
+        derived = {}
+        if self.bsp:
+            derived = self.bsp.render_fields() if side == "ref" else self.bsp.cm_fields(self.data)
+        return {**derived, **{k: v.replace("{file}", file) for k, v in want.fields.items()}}
 
 
 def groups() -> list[str]:
@@ -112,9 +126,10 @@ def all_cases() -> list[Case]:
         if not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+){2,}", c.name):
             msg = f"{c.name}: a case's name is format.area.what in lower case"
             raise ValueError(msg)
-        if c.was == "accept" and isinstance(c.ref, Drop) and not (c.why or c.open or c.known):
-            msg = f"{c.name}: 1.21 accepts the file and the loader refuses it: say why, or the id of the difference"
-            raise ValueError(msg)
+        for side, was in (("ref", c.was), ("engine", c.was_engine or c.was)):
+            if was == "accept" and isinstance(c.expect(side), Drop) and not (c.why or c.open or c.known):
+                msg = f"{c.name}: 1.21 accepts the file and the loader refuses it: say why, or the id of the difference"
+                raise ValueError(msg)
     return out
 
 
