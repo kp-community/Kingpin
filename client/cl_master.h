@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
 #define CL_MASTER_H
 
 /* starts a fetch from "host[:port]" in a background thread; returns 0 when one is already running */
-int CL_MasterStart (const char *spec);
+int CL_MasterStart (const char *spec, const char *gamever);
 
 /* 0: nothing finished (running or idle). 1: the reply is in *data / *len (valid until CL_MasterDone). -1: it failed, err says why (idle again). */
 int CL_MasterResult (const char **data, int *len, char *err, int errsize);
