@@ -1986,6 +1986,9 @@ void R_BeginFrame (float camera_separation)
 	if ( glcaps.entry_points )
 		GLV_Reset ();
 	GL_SelectTexture( GL_TEXTURE0_SGIS );
+	// no texture bound on unit 0 at the start of a frame: its first picture is always bound
+	qglBindTexture (GL_TEXTURE_2D, 0);
+	gl_state.currenttextures[0] = 0;
 
 	/*
 	** draw buffer stuff
