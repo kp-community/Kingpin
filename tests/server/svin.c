@@ -156,7 +156,7 @@ qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
 	char		line[SVIN_LINE];
 	const char	*why = NULL;
 	usercmd_t	last;
-	int			n;
+	int			n, i;
 
 	memset (in, 0, sizeof(*in));
 	memset (&last, 0, sizeof(last));
@@ -175,17 +175,16 @@ qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
 			why = Line (in, line, &last);
 	}
 	fclose (f);
-	for (n = 0; !why && n < in->count && in->items[n].kind != SVIN_MOVE; n++)
+	for (i = 0; i < in->count && in->items[i].kind != SVIN_MOVE; i++)
 		;
-	if (!why && (!in->info[0] || n == in->count))
-		why = "no userinfo (info), or no move command (u)";
 	if (why)
-	{
 		snprintf (error, size, "%s line %d: %s", path, n - 1, why);
-		SVIN_Free (in);
-		return false;
-	}
-	return true;
+	else if (!in->info[0] || i == in->count)
+		snprintf (error, size, "%s: no userinfo (info), or no move command (u)", path);
+	else
+		return true;
+	SVIN_Free (in);
+	return false;
 }
 
 void SVIN_Free (svin_t *in)

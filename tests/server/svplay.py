@@ -230,12 +230,20 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     return "ok"
 
 
-def cmd_scenarios(a: argparse.Namespace) -> int:
-    """checks the server scenarios (all, or those of --only); with --explain, a failed one is explained at once"""
-    names = a.only.split(",") if a.only else list(svscenes.SCENARIOS)
+def chosen(only: str) -> list[str] | None:
+    """the scenarios of --only, separated by commas (all without it); None when one is unknown"""
+    names = only.split(",") if only else list(svscenes.SCENARIOS)
     unknown = [n for n in names if n not in svscenes.SCENARIOS]
     if unknown:
         print(f"no such scenario: {' '.join(unknown)}")
+        return None
+    return names
+
+
+def cmd_scenarios(a: argparse.Namespace) -> int:
+    """checks the server scenarios (all, or those of --only); with --explain, a failed one is explained at once"""
+    names = chosen(a.only)
+    if names is None:
         return 2
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
     out = Path(a.out)
@@ -292,10 +300,8 @@ def cmd_explain(a: argparse.Namespace) -> int:
 def cmd_wakes(a: argparse.Namespace) -> int:
     """plays each scenario (all, or those of --only) under both wake schedules and compares the two server logs field
     by field: what depends on how often the server wakes"""
-    names = a.only.split(",") if a.only else list(svscenes.SCENARIOS)
-    unknown = [n for n in names if n not in svscenes.SCENARIOS]
-    if unknown:
-        print(f"no such scenario: {' '.join(unknown)}")
+    names = chosen(a.only)
+    if names is None:
         return 2
     a.kphost = str(Path(a.kphost).resolve())
     same = True

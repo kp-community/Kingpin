@@ -14,27 +14,27 @@ See the GNU General Public License for more details.
 */
 /*
  * svclient.h: the scripted clients (kpsvclient; tests/README.md, "The server scenarios"). A front end adds the clients,
- * steps them on its clock (SVC_Frame), hands each the datagrams that arrive for it (SVC_Receive) and carries what they
- * send: they send through the engine's NET_SendPacket, which the front end supplies, and SVC_Sending names the client
- * whose datagram it is handed. Include it after qcommon.h.
+ * steps them on its clock (Svclient_Frame), hands each the datagrams that arrive for it (Svclient_Receive) and carries
+ * what they send: they send through the engine's NET_SendPacket, which the front end supplies, and Svclient_Sending
+ * names the client whose datagram it is handed. Include it after qcommon.h.
  */
 #ifndef SVCLIENT_H
 #define SVCLIENT_H
 
-#define SVC_MAX_CLIENTS	32		// clients are numbered 1 to SVC_MAX_CLIENTS
-#define SVC_LATENCY		1		// milliseconds from a datagram's arrival to the answer
+#define SVCLIENT_MAX		32	// clients are numbered 1 to SVCLIENT_MAX
+#define SVCLIENT_LATENCY	1	// milliseconds from a datagram's arrival to the answer
 
 // a client at a numeric address ("10.0.0.1:27901") with its qport and input file, joining at join and leaving at leave
 // (milliseconds of the front end's clock; leave 0: it stays); false: error says why
-qboolean	SVC_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
+qboolean	Svclient_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
 	int size);
-void		SVC_SetServer (netadr_t server);	// where the clients send
-void		SVC_Frame (int now);				// each client sends what is due by now
-void		SVC_Receive (int number, const byte *data, int len, int now);
-int			SVC_NextDue (void);					// when a client next sends something; INT_MAX: none waits to
-int			SVC_Find (netadr_t adr);			// the client at the address, or 0
-int			SVC_Sending (void);					// the client whose datagram NET_SendPacket is handed, or 0
-netadr_t	SVC_Address (int number);
-void		SVC_Shutdown (void);
+void		Svclient_SetServer (netadr_t server);	// where the clients send
+void		Svclient_Frame (int now);				// each client sends what is due by now
+void		Svclient_Receive (int number, const byte *data, int len, int now);
+int			Svclient_NextDue (void);				// when a client next sends something; INT_MAX: none waits to
+int			Svclient_Find (netadr_t adr);			// the client at the address, or 0
+int			Svclient_Sending (void);				// the client whose datagram NET_SendPacket is handed, or 0
+netadr_t	Svclient_Address (int number);
+void		Svclient_Shutdown (void);
 
 #endif

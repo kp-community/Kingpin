@@ -2,8 +2,7 @@
 
 Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
 (below), elsewhere the headless test host (see "The headless test host") and its server scenarios (see "The server
-scenarios"). On Windows the option also builds the host's
-null renderer for the real engine (see "The real engine").
+scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine").
 
 The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
@@ -483,7 +482,7 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
 - `--wake every` (the default): the server wakes every millisecond, the nearest picture of the dedicated server's own
   loop. `--wake events`: only when a client sends something, an operator's line is due or the next server frame is
   due (the server's `sv.time`). Before each wake the clients send what is due; the server reads it in the wake and its
-  answers reach the clients at once, which answer `SVC_LATENCY` (1) millisecond later.
+  answers reach the clients at once, which answer `SVCLIENT_LATENCY` (1) millisecond later.
 - `--svrec FILE`: the server log. The run ends at the scenario's `end` line (the operator's `quit`); exit codes as for
   the other runs.
 
@@ -577,10 +576,10 @@ c 9
   game's edicts); each line holds only what changed: `frame` the server frame, its time and the server's clock, `sv`
   the server's state, spawn count, map and serverinfo, `cs` a configstring (its own slot), `base` a baseline, `e` an
   entity in use (its state, then after `|` what the engine keeps on the edict: link count, clusters, areas, bounds,
-  solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use, `ps` the player
-  state of a client in the game, `cl` the server's record of a client (its state, name, the scripted client at its
-  address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences, lost datagrams
-  and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+  solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use,
+  `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
+  client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
+  lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
 
 **The hash file** (`server/hashes/<scenario>.svhash`):
 

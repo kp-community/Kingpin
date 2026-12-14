@@ -211,7 +211,7 @@ static qboolean AddClient (const char *path, char *line)
 	if (!input[0] || *line)
 		return false;
 	snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input);
-	if (!SVC_Add (number, address, qport, file, join, leave, error, sizeof(error)))
+	if (!Svclient_Add (number, address, qport, file, join, leave, error, sizeof(error)))
 	{
 		fprintf (stderr, "kphost: %s: %s\n", path, error);
 		exit (2);
@@ -265,7 +265,7 @@ static void ReadServer (const char *path)
 	}
 	AddAt (server_end, "quit");
 	NET_StringToAdr (SERVER_ADDRESS, &adr);
-	SVC_SetServer (adr);
+	Svclient_SetServer (adr);
 }
 
 const char *Host_Scene (void)
@@ -431,8 +431,8 @@ static qboolean RunServer (void)
 		{
 			due = (int)sv.time - svs.realtime;
 			next = now + (due < 1 ? 1 : due > 100 ? 100 : due);
-			if (SVC_NextDue () < next)
-				next = SVC_NextDue ();
+			if (Svclient_NextDue () < next)
+				next = Svclient_NextDue ();
 			if (next_at < num_at && at[next_at].frame < next)
 				next = at[next_at].frame;
 			if (next <= now)
@@ -446,7 +446,7 @@ static qboolean RunServer (void)
 
 		host_time = next;
 		Svrec_Wake (next, next - now);
-		SVC_Frame (next);
+		Svclient_Frame (next);
 		Qcommon_Frame (next - now);
 		Svrec_State ();
 		now = next;
@@ -466,7 +466,7 @@ static qboolean EndServer (void)
 	int		held = Host_OpenSockets ();
 
 	sockets = held > sockets ? held : sockets;
-	SVC_Shutdown ();
+	Svclient_Shutdown ();
 	if (svrec)
 	{
 		Svrec_Close ();

@@ -40,7 +40,11 @@ tick 2 state=8 time=1100 lerp=0.25 view_org=1,2,4
 """
 
 
-class Cldiff(unittest.TestCase):
+class LogTest(unittest.TestCase):
+    """hand-written logs in a temporary folder, and the diff of a log against base"""
+
+    base = BASE
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -54,7 +58,7 @@ class Cldiff(unittest.TestCase):
         return cldiff.read_log(path)
 
     def run_diff(self, b_text: str, rules: str = "") -> tuple[str, list[str]]:
-        a, b = self.log("a.clrec", BASE), self.log("b.clrec", b_text)
+        a, b = self.log("a.log", self.base), self.log("b.log", b_text)
         rule_list = []
         if rules:
             (self.dir / "rules").write_text(rules)
@@ -62,6 +66,8 @@ class Cldiff(unittest.TestCase):
         out: list[str] = []
         return cldiff.report(a, b, rule_list, 20, out), out
 
+
+class Cldiff(LogTest):
     def test_same(self) -> None:
         verdict, _ = self.run_diff(BASE.replace("cc=gcc", "cc=clang"))
         assert verdict == "SAME"

@@ -14,12 +14,12 @@
 """test_svdiff.py: cldiff's server keys, verdicts and hashes on hand-written server logs."""
 
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
 import cldiff
+from test_cldiff import LogTest
 
 BASE = r"""svrec 1
 host os=linux arch=x86_64 cc=gcc protocol=32 game=stub wake=every
@@ -49,27 +49,8 @@ c 7
 """
 
 
-class Svdiff(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
-
-    def log(self, name: str, text: str) -> cldiff.Log:
-        path = self.dir / name
-        path.write_text(text)
-        return cldiff.read_log(path)
-
-    def run_diff(self, b_text: str, rules: str = "") -> tuple[str, list[str]]:
-        a, b = self.log("a.svrec", BASE), self.log("b.svrec", b_text)
-        rule_list = []
-        if rules:
-            (self.dir / "rules").write_text(rules)
-            rule_list = cldiff.read_rules(self.dir / "rules")
-        out: list[str] = []
-        return cldiff.report(a, b, rule_list, 20, out), out
+class Svdiff(LogTest):
+    base = BASE
 
     def test_read(self) -> None:
         log = self.log("a.svrec", BASE)

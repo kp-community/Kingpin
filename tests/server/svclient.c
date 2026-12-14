@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
  * It writes with the engine's own functions: the netchan, the move writer and the move checksum. Of what the server
  * sends it reads the challenge, the stuffed commands, the server's final message and the number of the frame it
  * acknowledges (the first long after svc_frame, which opens a datagram without a reliable part; with one, it keeps the
- * last number, as a client that lost the datagram does). It answers SVC_LATENCY milliseconds after a datagram arrives.
+ * last number, as a client that lost the datagram does). It answers SVCLIENT_LATENCY milliseconds after a datagram
+ * arrives.
  */
 #include <limits.h>
 #include "../../qcommon/qcommon.h"
@@ -32,45 +33,45 @@ See the GNU General Public License for more details.
 
 typedef enum
 {
-	SVC_IDLE,			// before it joins
-	SVC_CHALLENGING,	// it asked for a challenge
-	SVC_CONNECTING,		// it has the challenge and asks to connect
-	SVC_CONNECTED,		// it follows the handshake (or a map change)
-	SVC_SPAWNED,		// it plays its input file
-	SVC_LEFT			// it left, or was refused or sent away
-} svc_state_t;
+	STATE_IDLE,			// before it joins
+	STATE_CHALLENGING,	// it asked for a challenge
+	STATE_CONNECTING,	// it has the challenge and asks to connect
+	STATE_CONNECTED,	// it follows the handshake (or a map change)
+	STATE_SPAWNED,		// it plays its input file
+	STATE_LEFT			// it left, or was refused or sent away
+} svclient_state_t;
 
 typedef struct
 {
-	qboolean	used;
-	svc_state_t	state;
-	netadr_t	adr;
-	int			qport;
-	int			join, leave;
-	int			next;			// when it next sends something (INT_MAX: when the server has answered)
-	svin_t		input;
-	int			item;			// the input file's next item
-	int			challenge;
-	int			lastframe;		// the server frame it acknowledges (-1: none)
-	qboolean	begun;			// it asked to begin: the first frame puts it in the game
-	netchan_t	chan;
-	usercmd_t	cmds[3];		// the last three moves sent on this connection, the newest last
-	usercmd_t	last;			// the input file's last move played, sent again at its end
-} svc_client_t;
+	qboolean			used;
+	svclient_state_t	state;
+	netadr_t			adr;
+	int					qport;
+	int					join, leave;
+	int					next;				// when it next sends something (INT_MAX: when the server has answered)
+	svin_t				input;
+	int					item;				// the input file's next item
+	int					challenge;
+	int					lastframe;			// the server frame it acknowledges (-1: none)
+	qboolean			begun;				// it asked to begin: the first frame puts it in the game
+	netchan_t			chan;
+	usercmd_t			cmds[3];			// the last three moves sent on this connection, the newest last
+	usercmd_t			last;				// the input file's last move played, sent again at its end
+} svclient_t;
 
-static svc_client_t	clients[SVC_MAX_CLIENTS + 1];
+static svclient_t	clients[SVCLIENT_MAX + 1];
 static netadr_t		server;
 static int			sending;
 
-qboolean SVC_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
+qboolean Svclient_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
 	int size)
 {
-	svc_client_t	*c;
+	svclient_t		*c;
 	char			copy[64];
 
-	if (number < 1 || number > SVC_MAX_CLIENTS || clients[number].used)
+	if (number < 1 || number > SVCLIENT_MAX || clients[number].used)
 	{
-		snprintf (error, size, "client %d: not a free number from 1 to %d", number, SVC_MAX_CLIENTS);
+		snprintf (error, size, "client %d: not a free number from 1 to %d", number, SVCLIENT_MAX);
 		return false;
 	}
 	c = &clients[number];
@@ -88,7 +89,7 @@ qboolean SVC_Add (int number, const char *address, int qport, const char *input,
 	if (!SVIN_Read (input, &c->input, error, size))
 		return false;
 	c->used = true;
-	c->state = SVC_IDLE;
+	c->state = STATE_IDLE;
 	c->qport = qport;
 	c->join = c->next = join;
 	c->leave = leave;
@@ -96,7 +97,7 @@ qboolean SVC_Add (int number, const char *address, int qport, const char *input,
 	return true;
 }
 
-void SVC_SetServer (netadr_t adr)
+void Svclient_SetServer (netadr_t adr)
 {
 	server = adr;
 }
@@ -113,7 +114,7 @@ static void OutOfBand (int number, const char *text)
 // a datagram on the client's netchan, with its qport (the netchan writes the qport cvar)
 static void Transmit (int number, int length, byte *data)
 {
-	svc_client_t	*c = &clients[number];
+	svclient_t		*c = &clients[number];
 
 	if ((int)Cvar_VariableValue ("qport") != c->qport)
 		Cvar_ForceSet ("qport", va ("%i", c->qport));
@@ -122,7 +123,7 @@ static void Transmit (int number, int length, byte *data)
 	sending = 0;
 }
 
-static void Reliable (svc_client_t *c, int op, char *text)
+static void Reliable (svclient_t *c, int op, char *text)
 {
 	MSG_WriteByte (&c->chan.message, op);
 	MSG_WriteString (&c->chan.message, text);
@@ -131,7 +132,7 @@ static void Reliable (svc_client_t *c, int op, char *text)
 // as the engine's client: a move command, with the two before it
 static void SendMove (int number, const usercmd_t *cmd)
 {
-	svc_client_t	*c = &clients[number];
+	svclient_t		*c = &clients[number];
 	sizebuf_t		buf;
 	byte			data[128];
 	usercmd_t		nullcmd;
@@ -157,7 +158,7 @@ static void SendMove (int number, const usercmd_t *cmd)
 // the input file's items due by now; at its end the last move is sent again (an input file has one)
 static void Play (int number, int now)
 {
-	svc_client_t	*c = &clients[number];
+	svclient_t		*c = &clients[number];
 	svin_item_t		*item;
 
 	while (c->next <= now)
@@ -185,30 +186,30 @@ static void Play (int number, int now)
 // as the engine's client leaves: the disconnect command in three datagrams
 static void Leave (int number)
 {
-	svc_client_t	*c = &clients[number];
+	svclient_t		*c = &clients[number];
 	char			final[16] = { clc_stringcmd };
 	int				i;
 
-	if (c->state == SVC_CONNECTED || c->state == SVC_SPAWNED)
+	if (c->state == STATE_CONNECTED || c->state == STATE_SPAWNED)
 	{
 		snprintf (final + 1, sizeof(final) - 1, "disconnect");
 		for (i = 0; i < 3; i++)
 			Transmit (number, (int)strlen (final), (byte *)final);
 	}
-	c->state = SVC_LEFT;
+	c->state = STATE_LEFT;
 	c->next = INT_MAX;
 }
 
-void SVC_Frame (int now)
+void Svclient_Frame (int now)
 {
-	svc_client_t	*c;
+	svclient_t		*c;
 	char			text[MAX_INFO_STRING + 64];
 	int				n;
 
-	for (n = 1; n <= SVC_MAX_CLIENTS; n++)
+	for (n = 1; n <= SVCLIENT_MAX; n++)
 	{
 		c = &clients[n];
-		if (!c->used || c->state == SVC_LEFT)
+		if (!c->used || c->state == STATE_LEFT)
 			continue;
 		if (c->leave && now >= c->leave)
 		{
@@ -219,22 +220,22 @@ void SVC_Frame (int now)
 			continue;
 		switch (c->state)
 		{
-		case SVC_IDLE:
+		case STATE_IDLE:
 			OutOfBand (n, "getchallenge\n");
-			c->state = SVC_CHALLENGING;
+			c->state = STATE_CHALLENGING;
 			c->next = INT_MAX;
 			break;
-		case SVC_CONNECTING:
+		case STATE_CONNECTING:
 			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"\n", PROTOCOL_VERSION, c->qport, c->challenge,
 				c->input.info);
 			OutOfBand (n, text);
 			c->next = INT_MAX;
 			break;
-		case SVC_CONNECTED:
+		case STATE_CONNECTED:
 			Transmit (n, 0, NULL);
 			c->next = now + 1000;		// as the engine's client, at least a datagram a second
 			break;
-		case SVC_SPAWNED:
+		case STATE_SPAWNED:
 			Play (n, now);
 			break;
 		default:
@@ -247,32 +248,32 @@ void SVC_Frame (int now)
 // ---- receiving ----
 
 // a new connection, or the same one again after the server was restarted: the handshake from the start
-static void Restart (svc_client_t *c, svc_state_t state, int now)
+static void Restart (svclient_t *c, svclient_state_t state, int now)
 {
 	c->state = state;
-	c->next = now + SVC_LATENCY;
+	c->next = now + SVCLIENT_LATENCY;
 	c->lastframe = -1;
 	c->begun = false;
 	memset (c->cmds, 0, sizeof(c->cmds));
 }
 
-static void Connectionless (svc_client_t *c, const char *text, int now)
+static void Connectionless (svclient_t *c, const char *text, int now)
 {
-	if (c->state == SVC_CHALLENGING && !strncmp (text, "challenge ", 10))
+	if (c->state == STATE_CHALLENGING && !strncmp (text, "challenge ", 10))
 	{
 		c->challenge = atoi (text + 10);
-		c->state = SVC_CONNECTING;
-		c->next = now + SVC_LATENCY;
+		c->state = STATE_CONNECTING;
+		c->next = now + SVCLIENT_LATENCY;
 	}
-	else if (c->state == SVC_CONNECTING && !strcmp (text, "client_connect"))
+	else if (c->state == STATE_CONNECTING && !strcmp (text, "client_connect"))
 	{
 		Netchan_Setup (NS_CLIENT, &c->chan, server, c->qport);
 		Reliable (c, clc_stringcmd, "new");
-		Restart (c, SVC_CONNECTED, now);
+		Restart (c, STATE_CONNECTED, now);
 	}
-	else if ((c->state == SVC_CHALLENGING || c->state == SVC_CONNECTING) && !strncmp (text, "print\n", 6))
+	else if ((c->state == STATE_CHALLENGING || c->state == STATE_CONNECTING) && !strncmp (text, "print\n", 6))
 	{
-		c->state = SVC_LEFT;		// refused
+		c->state = STATE_LEFT;		// refused
 		c->next = INT_MAX;
 	}
 }
@@ -291,7 +292,7 @@ static qboolean FinalMessage (const byte *p, int len, qboolean *reconnect)
 }
 
 // a command the server stuffs at the end of a handshake chunk; false for any other text
-static qboolean Stuffed (svc_client_t *c, const byte *s, int n, int now)
+static qboolean Stuffed (svclient_t *c, const byte *s, int n, int now)
 {
 	char	text[MAX_STRING_CHARS];
 	int		i;
@@ -314,16 +315,16 @@ static qboolean Stuffed (svc_client_t *c, const byte *s, int n, int now)
 	else if (!strcmp (text, "reconnect"))
 	{
 		Reliable (c, clc_stringcmd, "new");
-		Restart (c, SVC_CONNECTED, now);
+		Restart (c, STATE_CONNECTED, now);
 	}
 	else if (!strcmp (text, "changing"))
-		Restart (c, SVC_CONNECTED, now);
+		Restart (c, STATE_CONNECTED, now);
 	else
 		return false;
 	return true;
 }
 
-static void Payload (svc_client_t *c, const byte *p, int len, qboolean reliable, int now)
+static void Payload (svclient_t *c, const byte *p, int len, qboolean reliable, int now)
 {
 	const byte	*end;
 	qboolean	reconnect;
@@ -332,10 +333,10 @@ static void Payload (svc_client_t *c, const byte *p, int len, qboolean reliable,
 	if (FinalMessage (p, len, &reconnect))
 	{
 		if (reconnect)
-			Restart (c, SVC_IDLE, now);
+			Restart (c, STATE_IDLE, now);
 		else
 		{
-			c->state = SVC_LEFT;
+			c->state = STATE_LEFT;
 			c->next = INT_MAX;
 		}
 		return;
@@ -350,26 +351,27 @@ static void Payload (svc_client_t *c, const byte *p, int len, qboolean reliable,
 	if (!reliable && len >= 5 && p[0] == svc_frame)
 	{
 		c->lastframe = p[1] | p[2] << 8 | p[3] << 16 | (int)((unsigned)p[4] << 24);
-		if (c->state == SVC_CONNECTED && c->begun)
+		if (c->state == STATE_CONNECTED && c->begun)
 		{
-			c->state = SVC_SPAWNED;
+			c->state = STATE_SPAWNED;
 			c->begun = false;
-			c->next = now + SVC_LATENCY;
+			c->next = now + SVCLIENT_LATENCY;
 		}
 	}
-	if (c->state == SVC_CONNECTED && (reliable || c->chan.message.cursize) && c->next > now + SVC_LATENCY)
-		c->next = now + SVC_LATENCY;
+	if (c->state == STATE_CONNECTED && (reliable || c->chan.message.cursize) && c->next > now + SVCLIENT_LATENCY)
+		c->next = now + SVCLIENT_LATENCY;
 }
 
-void SVC_Receive (int number, const byte *data, int len, int now)
+void Svclient_Receive (int number, const byte *data, int len, int now)
 {
-	svc_client_t	*c = &clients[number];
+	svclient_t		*c;
 	byte			buf[MAX_MSGLEN];
 	char			text[MAX_MSGLEN];
 	sizebuf_t		msg;
 
-	if (number < 1 || number > SVC_MAX_CLIENTS || !c->used || len < 4 || len > MAX_MSGLEN)
+	if (number < 1 || number > SVCLIENT_MAX || !clients[number].used || len < 4 || len > MAX_MSGLEN)
 		return;
+	c = &clients[number];
 	if (data[0] == 0xff && data[1] == 0xff && data[2] == 0xff && data[3] == 0xff)
 	{
 		memcpy (text, data + 4, len - 4);
@@ -377,7 +379,7 @@ void SVC_Receive (int number, const byte *data, int len, int now)
 		Connectionless (c, text, now);
 		return;
 	}
-	if (c->state != SVC_CONNECTED && c->state != SVC_SPAWNED)
+	if (c->state != STATE_CONNECTED && c->state != STATE_SPAWNED)
 		return;
 	memcpy (buf, data, len);
 	SZ_Init (&msg, buf, sizeof(buf));
@@ -388,13 +390,13 @@ void SVC_Receive (int number, const byte *data, int len, int now)
 
 // ---- what the front end asks ----
 
-int SVC_NextDue (void)
+int Svclient_NextDue (void)
 {
 	int		n, due = INT_MAX;
 
-	for (n = 1; n <= SVC_MAX_CLIENTS; n++)
+	for (n = 1; n <= SVCLIENT_MAX; n++)
 	{
-		if (!clients[n].used || clients[n].state == SVC_LEFT)
+		if (!clients[n].used || clients[n].state == STATE_LEFT)
 			continue;
 		if (clients[n].next < due)
 			due = clients[n].next;
@@ -404,31 +406,31 @@ int SVC_NextDue (void)
 	return due;
 }
 
-int SVC_Find (netadr_t adr)
+int Svclient_Find (netadr_t adr)
 {
 	int		n;
 
-	for (n = 1; n <= SVC_MAX_CLIENTS; n++)
+	for (n = 1; n <= SVCLIENT_MAX; n++)
 		if (clients[n].used && NET_CompareAdr (adr, clients[n].adr))
 			return n;
 	return 0;
 }
 
-int SVC_Sending (void)
+int Svclient_Sending (void)
 {
 	return sending;
 }
 
-netadr_t SVC_Address (int number)
+netadr_t Svclient_Address (int number)
 {
 	return clients[number].adr;
 }
 
-void SVC_Shutdown (void)
+void Svclient_Shutdown (void)
 {
 	int		n;
 
-	for (n = 1; n <= SVC_MAX_CLIENTS; n++)
+	for (n = 1; n <= SVCLIENT_MAX; n++)
 		SVIN_Free (&clients[n].input);
 	memset (clients, 0, sizeof(clients));
 }

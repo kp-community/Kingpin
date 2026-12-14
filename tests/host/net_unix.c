@@ -25,7 +25,7 @@ See the GNU General Public License for more details.
 #include "../server/svclient.h"
 #include "host.h"
 
-#define HOST_QUEUE	(64 + SVC_MAX_CLIENTS * 3)	// the loopback's, and every scripted client leaving at once
+#define HOST_QUEUE	(64 + SVCLIENT_MAX * 3)	// the loopback's, and every scripted client leaving at once
 
 typedef struct
 {
@@ -57,7 +57,7 @@ qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 	if (sock == NS_CLIENT)
 		Clrec_Received (queue[i].data, queue[i].len);
 	else if (net_from->type != NA_LOOPBACK)
-		Svrec_Received (SVC_Find (*net_from), queue[i].data, queue[i].len);
+		Svrec_Received (Svclient_Find (*net_from), queue[i].data, queue[i].len);
 
 	queued--;
 	memmove (&queue[i], &queue[i + 1], (queued - i) * sizeof(queue[0]));
@@ -68,12 +68,12 @@ qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 // scripted client; the host has no other address to send to
 void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 {
-	int		client = sock == NS_CLIENT ? SVC_Sending () : SVC_Find (to);
+	int		client = sock == NS_CLIENT ? Svclient_Sending () : Svclient_Find (to);
 
 	if (sock == NS_SERVER && client)
 	{
 		Svrec_Sent (client, data, length);
-		SVC_Receive (client, data, length, host_time);
+		Svclient_Receive (client, data, length, host_time);
 		return;
 	}
 	if (to.type != NA_LOOPBACK && !client)
@@ -89,7 +89,7 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 	memset (&queue[queued].from, 0, sizeof(queue[queued].from));
 	queue[queued].from.type = NA_LOOPBACK;
 	if (client)
-		queue[queued].from = SVC_Address (client);
+		queue[queued].from = Svclient_Address (client);
 	queue[queued].to = sock == NS_CLIENT ? NS_SERVER : NS_CLIENT;
 	queue[queued].len = length;
 	memcpy (queue[queued].data, data, length);

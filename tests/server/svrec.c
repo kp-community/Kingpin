@@ -327,7 +327,7 @@ static void Clients (void)
 		memset (&view, 0, sizeof(view));
 		if (cl->state != cs_free)
 		{
-			view.client = SVC_Find (cl->netchan.remote_address);
+			view.client = Svclient_Find (cl->netchan.remote_address);
 			view.lastframe = cl->lastframe;
 			view.ping = cl->ping;
 			view.rate = cl->rate;
