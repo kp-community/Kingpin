@@ -569,6 +569,11 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `refusals` | a server with two places: a third client is refused (full), a fourth with a wrong challenge is refused, a client that connects again 1.5 seconds after it connected is ignored until it asks again, one that comes back after its place is free is let in |
 | `queries` | an address that is not a client asks for the server's status and info (right and other protocol version), pings it and acknowledges it, while a player is in the game |
 | `rcon` | an address that is not a client sends remote console lines with the right and a wrong password: a status and a say are run and answered, the wrong one is refused, the console records each |
+| `configstrings` | the game changes the level name, a light style and the status bar while one client plays, then a general string, a model and a picture a frame apart as a second client connects, and empties the general string |
+| `prints_sounds_effects` | two clients stand in different rooms with the doorway's area portal closed; the game prints at each level, centre prints, sends a layout, plays sounds and spawns explosions to everyone, to the clients that can hear or see the point, and to one client, reliably and not |
+| `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
+| `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
+| `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
 
 ## The server log
 

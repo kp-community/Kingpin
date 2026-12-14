@@ -54,15 +54,18 @@ class Client:
     def __post_init__(self) -> None:
         if self.query:
             return
-        info = (
-            f"\\name\\bot{self.number:02d}\\skin\\male_thug/001 001 001\\rate\\{self.rate}\\hand\\0\\fov\\90\\ver\\122"
-        )
-        self.lines.append(f"info {quoted(info)}")
+        self.info(rate=self.rate)
 
     def move(self, msec: int, *, yaw: float = 0, pitch: float = 0, fwd: int = 0, side: int = 0, up: int = 0) -> None:
         """move commands for msec milliseconds, one every MOVE_MSEC"""
         cmd = f"angles={short(pitch)},{short(yaw)},0 forwardmove={fwd} sidemove={side} upmove={up}"
         self.lines.extend([f"u {MOVE_MSEC} {cmd}"] * (msec // MOVE_MSEC))
+
+    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = 25000) -> None:
+        """a userinfo: the first is the one the client connects with, a later one a change (the name is botNN unless
+        given)"""
+        info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\122"
+        self.lines.append(f"info {quoted(info)}")
 
     def cmd(self, text: str) -> None:
         """a string command, sent with the next datagram"""
@@ -348,4 +351,123 @@ def rcon() -> Scenario:
     s.expect_con("Rcon from")
     s.expect_con("from rcon")
     s.expect(1, "spawned", 4000)
+    return s
+
+
+@scenario
+def configstrings() -> Scenario:
+    """The game changes the level name, a light style and the status bar while one client plays, then a general string,
+    a model and a picture a frame apart as a second client connects, and empties the general string."""
+    s = new(configstrings, 5000)
+    s.client(500).move(MOVE_MSEC)
+    s.client(2000).move(MOVE_MSEC)
+    s.sv(5, "cs", "name", 0, '"Rig level"')
+    s.sv(10, "cs", "light", 1, "abcdefghijklmnopqrstuvwxyz")
+    s.sv(15, "cs", "statusbar", 0, '"xv 0 yb -24 num 3 1"')
+    s.sv(22, "cs", "general", 3, '"general three"')
+    s.sv(23, "model", CUBE)
+    s.sv(24, "image", "pics/gen_back.tga")
+    s.sv(30, "cs", "general", 3, '""')
+    s.expect(1, "spawned", 4500)
+    s.expect(2, "spawned", 4500)
+    return s
+
+
+@scenario
+def prints_sounds_effects() -> Scenario:
+    """Two clients stand in different rooms, the doorway's area portal closed. The game prints at each level, centre
+    prints, sends a layout, plays sounds and spawns explosions to everyone, to the clients that can hear or see the
+    point, and to one client, reliably and not."""
+    s = new(prints_sounds_effects, 4500)
+    s.client(500).move(MOVE_MSEC)
+    s.client(800).move(MOVE_MSEC)
+    near, far = (160, 64, 32), (400, 128, 32)
+    s.sv(15, "player", 2)
+    s.sv(15, "ps", "origin", *far)
+    s.sv(15, "portal", 1, "closed")
+    for level, text in enumerate(("low", "medium", "high", "chat")):
+        s.sv(20, "print", level, text)
+    s.sv(20, "player", 1)
+    s.sv(20, "cprint", '"to client one"')
+    s.sv(20, "center", '"centre one"')
+    s.sv(20, "layout", '"xv 0 yv 0 string one"')
+    s.sv(22, "sound", 1, 0, "gen/beep.wav", 1, 1, 0)
+    s.sv(22, "psound", *far, 0, "gen/far.wav", 1, 1)
+    for i, target in enumerate(("all", "phs", "pvs", "all_r", "phs_r", "pvs_r")):
+        s.sv(24 + i, "tent", target, *near)
+    s.sv(30, "player", 2)
+    s.sv(30, "tent", "unicast", *near)
+    s.sv(30, "tent", "unicast_r", *near)
+    s.expect(1, "spawned", 4000)
+    s.expect(2, "spawned", 4000)
+    return s
+
+
+@scenario
+def userinfo_commands() -> Scenario:
+    """One client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands
+    players, score and info, which the game or the server answers; the game then stuffs a line into the client's
+    command buffer."""
+    s = new(userinfo_commands, 5000)
+    c = s.client(500)
+    s.client(700).move(MOVE_MSEC)
+    c.move(1000)
+    c.info(name="bot01b")
+    c.move(200)
+    c.info(name="bot01b", skin="female_thug/001 001 001")
+    c.move(200)
+    c.info(name="bot01b", skin="female_thug/001 001 001", rate=10000)
+    for text in ("say hello all", "say_team to the team", "players", "score", "info"):
+        c.move(200)
+        c.cmd(text)
+    c.move(200)
+    s.sv(30, "player", 1)
+    s.sv(30, "stuff", '"echo from the game"')
+    s.expect_con("hello all")
+    s.expect(1, "spawned", 4500)
+    s.expect(2, "spawned", 4500)
+    return s
+
+
+@scenario
+def command_text() -> Scenario:
+    """One client sends chat lines with quotes and with $ in them; the game is handed the words as the server splits
+    them."""
+    s = new(command_text, 4000)
+    c = s.client(500)
+    s.client(700).move(MOVE_MSEC)
+    c.move(1000)
+    for text in ('say "quoted words"', 'say a "b c" d', "say $hostname", "say $$", 'say_team "$maxclients"'):
+        c.cmd(text)
+        c.move(200)
+    for words in ('\\"quoted words\\"', 'a \\"b c\\" d', "$hostname", "$$"):
+        s.expect_con(f"bot01: {words}")
+    s.expect_con('bot01: \\"$maxclients\\"')
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 3500)
+    return s
+
+
+@scenario
+def console() -> Scenario:
+    """The operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick on the console of a server with
+    two clients in the game; the kicked client's place goes through its zombie time."""
+    s = new(console, 6500)
+    s.client(500).move(MOVE_MSEC)
+    s.client(700).move(MOVE_MSEC)
+    for time, command in (
+        (2200, "serverinfo"),
+        (2400, "dumpuser 1"),
+        (2600, "say operator line"),
+        (2800, "set hostname RigHost"),
+        (3000, "sv hello"),
+        (3200, "heartbeat"),
+        (3400, "kick 1"),
+    ):
+        s.op(time, command)
+    s.expect_con("bot02 was kicked")
+    s.expect_con("sv hello")
+    s.expect(1, "spawned", 6000)
+    s.expect(2, "zombie", 3600)
+    s.expect(2, "free", 6000)
     return s
