@@ -264,6 +264,8 @@ extern	char		sv_demopath[MAX_OSPATH];
 //
 void SV_FinalMessage (char *message, qboolean reconnect);
 void SV_DropClient (client_t *drop);
+int SV_Rand (void);
+void SV_StepClientRand (void);
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
