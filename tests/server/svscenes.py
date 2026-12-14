@@ -21,8 +21,7 @@ from dataclasses import dataclass, field
 
 MAP = "gen_rooms"
 MAXCLIENTS = 4
-FIRST = MAXCLIENTS + 2  # the first entity number a scenario spawns (the clients, then the map's door)
-DOOR = MAXCLIENTS + 1
+RATE = 25000  # a client's default rate
 MOVE_MSEC = 20  # the milliseconds of each move command
 BOX, TWOBOX, CUBE, BALL = "models/gen/box.md2", "models/gen/twobox.mdx", "models/gen/cube.md2", "models/gen/ball.mdx"
 
@@ -47,7 +46,7 @@ class Client:
     join: int
     leave: int
     lines: list[str] = field(default_factory=list)
-    rate: int = 25000
+    rate: int = RATE
     options: list[str] = field(default_factory=list)
     query: bool = False
 
@@ -61,7 +60,7 @@ class Client:
         cmd = f"angles={short(pitch)},{short(yaw)},0 forwardmove={fwd} sidemove={side} upmove={up}"
         self.lines.extend([f"u {MOVE_MSEC} {cmd}"] * (msec // MOVE_MSEC))
 
-    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = 25000) -> None:
+    def info(self, *, name: str = "", skin: str = "male_thug/001 001 001", rate: int = RATE) -> None:
         """a userinfo: the first is the one the client connects with, a later one a change (the name is botNN unless
         given)"""
         info = f"\\name\\{name or f'bot{self.number:02d}'}\\skin\\{skin}\\rate\\{rate}\\hand\\0\\fov\\90\\ver\\122"
@@ -111,7 +110,7 @@ class Scenario:
         return self.maxclients + 2
 
     def client(
-        self, join: int, leave: int = 0, *, options: tuple[str, ...] = (), query: bool = False, rate: int = 25000
+        self, join: int, leave: int = 0, *, options: tuple[str, ...] = (), query: bool = False, rate: int = RATE
     ) -> Client:
         c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query)
         self.clients.append(c)
@@ -223,6 +222,22 @@ def walk(c: Client, legs: list[tuple[int, float, int, int, int]], until: int) ->
             time += msec
 
 
+def round_walk(c: Client, kind: int, until: int) -> None:
+    """one of round_4's four ways of moving, for until milliseconds: along the doorway and back, along the near room,
+    up and down while turning, turning on the spot"""
+    if kind == 0:
+        walk(c, [(2400, 0, 40, 0, 0), (2400, 180, 40, 0, 0)], until)
+    elif kind == 1:
+        walk(c, [(1600, 90, 30, 0, 0), (400, 0, 0, 20, 0), (1600, 270, 30, 0, 0), (400, 180, 0, 20, 0)], until)
+    elif kind == 2:  # noqa: PLR2004
+        for i in range(until // 1000):
+            c.move(500, yaw=i * 12, fwd=30, up=40)
+            c.move(500, yaw=i * 12 + 6, fwd=30, up=-40)
+    else:
+        for i in range(until // 500):
+            c.move(500, yaw=i * 9, pitch=(i % 5) * 4 - 8)
+
+
 @scenario
 def round_4() -> Scenario:
     """Four clients join a second apart and move for thirty seconds: through the doorway into the far room and back,
@@ -231,28 +246,24 @@ def round_4() -> Scenario:
     seconds, while each client is sent only the entities of its own room. Each leaves in turn at the end."""
     s = new(round_4, 36000)
     clients = [s.client(500 + 1000 * i, 32000 + 250 * i) for i in range(4)]
-    walk(clients[0], [(2400, 0, 40, 0, 0), (2400, 180, 40, 0, 0)], 30000)
-    walk(clients[1], [(1600, 90, 30, 0, 0), (400, 0, 0, 20, 0), (1600, 270, 30, 0, 0), (400, 180, 0, 20, 0)], 30000)
-    for i in range(30000 // 1000):
-        clients[2].move(500, yaw=i * 12, fwd=30, up=40)
-        clients[2].move(500, yaw=i * 12 + 6, fwd=30, up=-40)
+    for i in range(3):
+        round_walk(clients[i], i, 30000)
     clients[3].move(10000, yaw=0)
-    clients[3].lines.append(f"cmd {quoted('say hello from the round')}")
-    for i in range(20000 // 500):
-        clients[3].move(500, yaw=i * 9, pitch=(i % 5) * 4 - 8)
-    s.sv(0, "spawn", FIRST, BOX, 160, 64, 0)
-    s.sv(0, "spawn", FIRST + 1, TWOBOX, 400, 200, 0)
+    clients[3].cmd("say hello from the round")
+    round_walk(clients[3], 3, 20000)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(0, "spawn", s.first + 1, TWOBOX, 400, 200, 0)
     s.sv(0, "portal", 1, "open")
-    s.sv(40, "glide", FIRST, 0, 4, 0, 0, 10, 0, 30)
-    s.sv(80, "spawn", FIRST + 2, BALL, 420, 64, 16)
+    s.sv(40, "glide", s.first, 0, 4, 0, 0, 10, 0, 30)
+    s.sv(80, "spawn", s.first + 2, BALL, 420, 64, 16)
     s.sv(100, "portal", 1, "closed")
-    s.sv(120, "glide", DOOR, 0, 4, 0, 0, 0, 0, 10)
+    s.sv(120, "glide", s.door, 0, 4, 0, 0, 0, 0, 10)
     s.sv(150, "portal", 1, "open")
-    s.sv(160, "remove", FIRST + 1)
-    s.sv(200, "set", FIRST, "frame", 2)
-    s.sv(220, "glide", FIRST + 2, -4, 0, 0, 0, 0, 0, 25)
-    s.sv(260, "spawn", FIRST + 1, CUBE, 128, 200, 8)
-    s.sv(300, "remove", FIRST + 2)
+    s.sv(160, "remove", s.first + 1)
+    s.sv(200, "set", s.first, "frame", 2)
+    s.sv(220, "glide", s.first + 2, -4, 0, 0, 0, 0, 0, 25)
+    s.sv(260, "spawn", s.first + 1, CUBE, 128, 200, 8)
+    s.sv(300, "remove", s.first + 2)
     for c in clients:
         s.expect(c.number, "spawned", c.join + 1000)
         s.expect(c.number, "spawned", 31000)
@@ -269,30 +280,14 @@ def map_change() -> Scenario:
     for join in (500, 1000):
         c = s.client(join)
         walk(c, [(1000, 90 * join / 500, 30, 0, 0), (1000, 90 * join / 500 + 180, 30, 0, 0)], 13000)
-    s.sv(0, "spawn", FIRST, BOX, 160, 64, 0)
-    s.sv(0, "spawn", FIRST + 1, BALL, 400, 200, 8)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.sv(0, "spawn", s.first + 1, BALL, 400, 200, 8)
     s.op(4000, "gamemap gen_rooms2")
     s.op(9000, "map gen_rooms")
     for t in (3000, 8000, 13000):
         s.expect(1, "spawned", t)
         s.expect(2, "spawned", t)
     return s
-
-
-def round_walk(c: Client, kind: int, until: int) -> None:
-    """one of round_4's four ways of moving, for until milliseconds: along the doorway and back, along the near room,
-    up and down while turning, turning on the spot"""
-    if kind == 0:
-        walk(c, [(2400, 0, 40, 0, 0), (2400, 180, 40, 0, 0)], until)
-    elif kind == 1:
-        walk(c, [(1600, 90, 30, 0, 0), (400, 0, 0, 20, 0), (1600, 270, 30, 0, 0), (400, 180, 0, 20, 0)], until)
-    elif kind == 2:  # noqa: PLR2004
-        for i in range(until // 1000):
-            c.move(500, yaw=i * 12, fwd=30, up=40)
-            c.move(500, yaw=i * 12 + 6, fwd=30, up=-40)
-    else:
-        for i in range(until // 500):
-            c.move(500, yaw=i * 9, pitch=(i % 5) * 4 - 8)
 
 
 @scenario
