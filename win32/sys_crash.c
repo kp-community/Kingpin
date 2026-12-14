@@ -15,8 +15,9 @@ See the GNU General Public License for more details.
 /*
  * sys_crash.c: crash reports (new in this engine, not in the original game).
  *
- * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe: what happened,
- * then the whole log ring (every record still in memory, debug included, whatever log_file says). An exception also writes
+ * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe (Sys_LogDir,
+ * beside the log file): what happened, then the whole log ring (every record still in memory, debug included, whatever
+ * log_file says; private details taken out as in the log file). An exception also writes
  * a minidump (.dmp, dbghelp.dll loaded at run time) and a list of the return-address candidates on the stack as
  * module+offset, which the build's .map files resolve (the optimised build has no frame pointers to walk).
  * The open log file, if any, gets the crash line too. Windows' own handling (the error dialog, a debugger) then goes on.
@@ -111,19 +112,14 @@ static void Crash_StackScan (HANDLE f, DWORD_PTR esp)
 void Sys_CrashReport (const char *why, void *exception_pointers)
 {
 	EXCEPTION_POINTERS	*ep = (EXCEPTION_POINTERS *)exception_pointers;
-	char		dir[MAX_PATH], base[MAX_PATH], path[MAX_PATH], line[1024], where[160], *slash;
+	char		dir[MAX_PATH], base[MAX_PATH], path[MAX_PATH], line[1024], where[160];
 	SYSTEMTIME	lt;
 	HANDLE		f;
 	HMODULE		dbghelp;
 	minidumpwrite_t	writedump;
 
-	// crash\ next to kingpin.exe
-	if (!GetModuleFileNameA (NULL, dir, sizeof(dir)))
-		strcpy (dir, ".\\kingpin.exe");
-	slash = strrchr (dir, '\\');
-	if (slash)
-		*slash = 0;
-	strcat (dir, "\\crash");
+	_snprintf (dir, sizeof(dir), "%s\\crash", Sys_LogDir ());
+	dir[sizeof(dir) - 1] = 0;
 	CreateDirectoryA (dir, NULL);
 	GetLocalTime (&lt);
 	_snprintf (base, sizeof(base), "%s\\kingpin-%04d%02d%02d-%02d%02d%02d", dir, lt.wYear, lt.wMonth, lt.wDay, lt.wHour, lt.wMinute, lt.wSecond);

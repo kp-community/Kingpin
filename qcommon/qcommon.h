@@ -925,6 +925,7 @@ struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
 const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
+const char	*Sys_LogDir (void);		// the folder of the log file and of crash/
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
 _Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
