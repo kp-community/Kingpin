@@ -251,43 +251,6 @@ void FS_FCloseFile (FILE *f)
 }
 
 
-// RAFAEL
-/*
-	Developer_searchpath
-*/
-int	Developer_searchpath (int who)
-{
-	searchpath_t	*search;
-	int		ch;
-	char	*start;
-	
-	if (who == 1) // xatrix
-		ch = 'x';
-
-	for (search = fs_searchpaths ; search ; search = search->next)
-	{
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-/*
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-*/
-	}
-	return (0);
-
-}
-
-
 /*
 ===========
 FS_FOpenFile
