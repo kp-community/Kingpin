@@ -27,7 +27,7 @@ See the GNU General Public License for more details.
  *   sv state= spawncount= name= serverinfo=                   the server's own state
  *   cs <index> "<string>"                   a configstring
  *   base <number> field=...                 an entity baseline
- *   e <number> field=... | field=...        an entity in use: its state, then what the engine keeps on the edict (an
+ *   e <number> field=... | ed.field=...     an entity in use: its state, then what the engine keeps on the edict (an
  *                                           entity that was not in use at the last frame is written even if none
  *                                           changed)
  *   x <number>                              an entity that is no longer in use
@@ -44,24 +44,22 @@ See the GNU General Public License for more details.
 #include "../host/host.h"
 #include "svclient.h"
 
-#define OOB_TEXT	256		// the most of a connectionless datagram's text written
-
-// what the engine keeps on an edict besides its state
+// what the engine keeps on an edict besides its state, named apart from the state's fields (both have a solid)
 static const rr_field_t link_fields[] =
 {
-	RRF (edict_t, linkcount, RR_I32, 1),
-	RRF (edict_t, num_clusters, RR_I32, 1),
-	RRF (edict_t, clusternums, RR_I32, MAX_ENT_CLUSTERS),
-	RRF (edict_t, headnode, RR_I32, 1),
-	RRF (edict_t, areanum, RR_I32, 1),
-	RRF (edict_t, areanum2, RR_I32, 1),
-	RRF (edict_t, svflags, RR_I32, 1),
-	RRF (edict_t, mins, RR_F32, 3),
-	RRF (edict_t, maxs, RR_F32, 3),
-	RRF (edict_t, absmin, RR_F32, 3),
-	RRF (edict_t, absmax, RR_F32, 3),
-	RRF (edict_t, solid, RR_I32, 1),
-	RRF (edict_t, clipmask, RR_I32, 1),
+	RRN (edict_t, "ed.linkcount", linkcount, RR_I32, 1),
+	RRN (edict_t, "ed.num_clusters", num_clusters, RR_I32, 1),
+	RRN (edict_t, "ed.clusternums", clusternums, RR_I32, MAX_ENT_CLUSTERS),
+	RRN (edict_t, "ed.headnode", headnode, RR_I32, 1),
+	RRN (edict_t, "ed.areanum", areanum, RR_I32, 1),
+	RRN (edict_t, "ed.areanum2", areanum2, RR_I32, 1),
+	RRN (edict_t, "ed.svflags", svflags, RR_I32, 1),
+	RRN (edict_t, "ed.mins", mins, RR_F32, 3),
+	RRN (edict_t, "ed.maxs", maxs, RR_F32, 3),
+	RRN (edict_t, "ed.absmin", absmin, RR_F32, 3),
+	RRN (edict_t, "ed.absmax", absmax, RR_F32, 3),
+	RRN (edict_t, "ed.solid", solid, RR_I32, 1),
+	RRN (edict_t, "ed.clipmask", clipmask, RR_I32, 1),
 	{ NULL }
 };
 
@@ -106,6 +104,7 @@ static player_state_t	ps_seen[MAX_CLIENTS];
 static int				cl_state_seen[MAX_CLIENTS];
 static char				cl_name_seen[MAX_CLIENTS][32];
 static client_view_t	cl_seen[MAX_CLIENTS];
+static int				slots_seen;				// the slots written so far (maxclients can shrink at a map)
 
 static void Flush (void)
 {
@@ -303,6 +302,14 @@ static void Clients (void)
 	size_t			start;
 	int				i;
 
+	for (i = (int)maxclients->value; i < slots_seen; i++)
+		if (cl_state_seen[i] != cs_free)
+		{
+			RR_Printf (&buf, "cl %d state=free client=0\n", i + 1);
+			cl_state_seen[i] = cs_free;
+			memset (&cl_seen[i], 0, sizeof(cl_seen[i]));
+		}
+	slots_seen = slots_seen > maxclients->value ? slots_seen : (int)maxclients->value;
 	for (i = 0; i < maxclients->value; i++)
 	{
 		cl = &svs.clients[i];

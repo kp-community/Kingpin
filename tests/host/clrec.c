@@ -42,8 +42,6 @@ See the GNU General Public License for more details.
 #include "../replay/rrfields.h"
 #include "host.h"
 
-#define OOB_TEXT	256		// the most of an out-of-band datagram's text written
-
 // ---- what was last written ----
 
 typedef struct

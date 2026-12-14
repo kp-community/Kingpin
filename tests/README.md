@@ -478,8 +478,8 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
 ```
 
 - The engine starts as a dedicated server (`dedicated 1`) that is not public (`public 0`: no GameSpy socket), with
-  `noudp 1`, the scenario's `set` lines and `+map` with its map. At the end the host checks that the process holds no
-  socket, and exits with 1 if it does.
+  `noudp 1`, the scenario's `set` lines and `+map` with its map. The host looks for sockets the process holds every
+  second of the virtual clock and at the end, and exits with 1 if it saw one.
 - `--wake every` (the default): the server wakes every millisecond, the nearest picture of the dedicated server's own
   loop. `--wake events`: only when a client sends something, an operator's line is due or the next server frame is
   due (the server's `sv.time`). Before each wake the clients send what is due; the server reads it in the wake and its
@@ -521,8 +521,8 @@ wait 500
 
 - `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a
   move command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value).
-  `cmd`: a string command (`say` or `say_team`). `wait MSEC`: nothing is sent. At the file's end the client sends its
-  last move again until it leaves.
+  `cmd`: a string command (`say` or `say_team`). `wait MSEC`: nothing is sent. A file holds at least one move; at its
+  end the client sends its last move again until it leaves.
 - The reader refuses anything else, and strings with a quote, a semicolon or a control character: a scripted client
   sends only what the engine's client writes.
 
@@ -557,7 +557,7 @@ frame 9 time=900 realtime=800
 sv state=2 spawncount=42 name="gen_rooms" serverinfo="..."
 cs 33 "maps/gen_rooms.bsp"
 base 5 modelindex=2 solid=31
-e 1 origin=128,128,32 | linkcount=6 areanum=1
+e 1 origin=128,128,32 | ed.linkcount=6 ed.areanum=1
 x 7
 ps 1 pm_type=6 origin=1024,1024,256
 cl 1 state=spawned name="bot01" client=1 lastframe=8 ping=1 rate=15000 in=10 out=7
@@ -577,7 +577,7 @@ c 9
   game's edicts); each line holds only what changed: `frame` the server frame, its time and the server's clock, `sv`
   the server's state, spawn count, map and serverinfo, `cs` a configstring (its own slot), `base` a baseline, `e` an
   entity in use (its state, then after `|` what the engine keeps on the edict: link count, clusters, areas, bounds,
-  solid; one that was not in use before is written even if nothing changed), `x` one no longer in use, `ps` the player
+  solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use, `ps` the player
   state of a client in the game, `cl` the server's record of a client (its state, name, the scripted client at its
   address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences, lost datagrams
   and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
@@ -627,7 +627,7 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 ps.origin`, `field sv.spawncount`, `event con`, and for the datagrams `in hex`, `out len`, `oob out text` (the report
 names the client, `out 2.len`, and for the bytes the first that differs, `byte 11: 3a in A, byte 11: ed in B`). Its
 verdict ENCODING means that datagrams differ while the state and the console do not: the server said the same thing
-another way.
+another way. Like DIFFERENT, it fails `explain` and `wakes`.
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which

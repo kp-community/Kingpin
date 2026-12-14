@@ -80,39 +80,36 @@ static svin_item_t *NewItem (svin_t *in, svin_kind_t kind)
 	return &items[in->count++];
 }
 
-// one line after the header; NULL when it is good, otherwise why not
-static const char *Line (svin_t *in, const char *line, usercmd_t *last)
+// an info or cmd line's string; NULL when it is good, otherwise why not
+static const char *Text (svin_t *in, const rr_line_t *t)
 {
-	static rr_line_t	t;
-	svin_item_t			*item;
-	char				*end, *field;
-	long				v;
-	int					k, n = RR_Tokenize (line, &t);
-	const char			*verb = RR_Arg (&t, 0), *arg = RR_Arg (&t, 1);
+	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
+	svin_item_t	*item;
 
-	if (!n || !verb || verb[0] == '#')
-		return NULL;
-	if (!in->info[0] && strcmp (verb, "info"))
-		return "the first line after the header is the userinfo (info)";
-	if (!strcmp (verb, "info") || !strcmp (verb, "cmd"))
+	if (t->n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT))
+		return "not one quoted string a client sends";
+	if (!strcmp (verb, "cmd") && !Command (arg))
+		return "not a command a scripted client sends";
+	if (!in->info[0])
 	{
-		if (n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT))
-			return "not one quoted string a client sends";
-		if (!strcmp (verb, "cmd") && !Command (arg))
-			return "not a command a scripted client sends";
-		if (!in->info[0])
-		{
-			snprintf (in->info, sizeof(in->info), "%s", arg);
-			return NULL;
-		}
-		item = NewItem (in, !strcmp (verb, "info") ? SVIN_INFO : SVIN_CMD);
-		if (!item || !(item->text = Copy (arg)))
-			return "out of memory";
+		snprintf (in->info, sizeof(in->info), "%s", arg);
 		return NULL;
 	}
-	if (strcmp (verb, "u") && strcmp (verb, "wait"))
-		return "not a line of an input file";
-	v = arg ? strtol (arg, &end, 10) : 0;
+	item = NewItem (in, !strcmp (verb, "info") ? SVIN_INFO : SVIN_CMD);
+	if (!item || !(item->text = Copy (arg)))
+		return "out of memory";
+	return NULL;
+}
+
+// a u or wait line; NULL when it is good, otherwise why not
+static const char *Timed (svin_t *in, const rr_line_t *t, usercmd_t *last)
+{
+	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
+	svin_item_t	*item;
+	char		*end, *field;
+	long		v = arg ? strtol (arg, &end, 10) : 0;
+	int			k;
+
 	if (!arg || *end || v < 1 || v > (!strcmp (verb, "u") ? 255 : SVIN_LONGEST))
 		return "not a time in milliseconds it takes";
 	item = NewItem (in, !strcmp (verb, "u") ? SVIN_MOVE : SVIN_WAIT);
@@ -120,15 +117,13 @@ static const char *Line (svin_t *in, const char *line, usercmd_t *last)
 		return "out of memory";
 	if (item->kind == SVIN_WAIT)
 	{
-		if (n != 2)
-			return "wait takes a time only";
 		item->wait = (int)v;
-		return NULL;
+		return t->n == 2 ? NULL : "wait takes a time only";
 	}
 	item->cmd = *last;
-	for (k = 2; k < n; k++)
+	for (k = 2; k < t->n; k++)
 	{
-		field = RR_Arg (&t, k);
+		field = RR_Arg (t, k);
 		if (!field || !strchr (field, '=') || RR_StartsWith (field, "msec=")
 			|| RR_GetStruct (field, rr_usercmd_fields, &item->cmd, NULL, NULL))
 			return "not a field=value of a move command";
@@ -136,6 +131,23 @@ static const char *Line (svin_t *in, const char *line, usercmd_t *last)
 	item->cmd.msec = (byte)v;
 	*last = item->cmd;
 	return NULL;
+}
+
+// one line after the header; NULL when it is good, otherwise why not
+static const char *Line (svin_t *in, const char *line, usercmd_t *last)
+{
+	static rr_line_t	t;
+	const char			*verb;
+
+	if (!RR_Tokenize (line, &t) || !(verb = RR_Arg (&t, 0)) || verb[0] == '#')
+		return NULL;
+	if (!in->info[0] && strcmp (verb, "info"))
+		return "the first line after the header is the userinfo (info)";
+	if (!strcmp (verb, "info") || !strcmp (verb, "cmd"))
+		return Text (in, &t);
+	if (!strcmp (verb, "u") || !strcmp (verb, "wait"))
+		return Timed (in, &t, last);
+	return "not a line of an input file";
 }
 
 qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
@@ -163,8 +175,10 @@ qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
 			why = Line (in, line, &last);
 	}
 	fclose (f);
-	if (!why && !in->info[0])
-		why = "no userinfo (info)";
+	for (n = 0; !why && n < in->count && in->items[n].kind != SVIN_MOVE; n++)
+		;
+	if (!why && (!in->info[0] || n == in->count))
+		why = "no userinfo (info), or no move command (u)";
 	if (why)
 	{
 		snprintf (error, size, "%s line %d: %s", path, n - 1, why);

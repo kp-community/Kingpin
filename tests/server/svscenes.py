@@ -63,7 +63,7 @@ class Client:
 @dataclass
 class Scenario:
     """a scenario being written: the map, the settings, the clients, the operator's lines, the stub game's sv lines
-    (map by map, in the order of their frames) and the expectations svplay.py checks"""
+    (for the first map, in the order of their frames) and the expectations svplay.py checks"""
 
     doc: str
     end: int

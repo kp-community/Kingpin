@@ -254,9 +254,11 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def explain_scenario(a: argparse.Namespace, name: str, wake: str, out: Path) -> str:
-    """the field diff of a scenario against kphost at its hash file's commit, printed and written to <out>.txt; the
-    verdict"""
+def explain_scenario(
+    a: argparse.Namespace, name: str, wake: str, out: Path, *, commit: str = "", rules: str = ""
+) -> str:
+    """the field diff of a scenario against kphost at its hash file's commit (or the given one), printed and written
+    to <out>.txt; the verdict"""
     out.mkdir(parents=True, exist_ok=True)
     scenario = write_scenario(name, out)
     lines, verdict = play.explain(
@@ -264,8 +266,8 @@ def explain_scenario(a: argparse.Namespace, name: str, wake: str, out: Path) -> 
         Path(a.hashes) / f"{name}.svhash",
         out=out,
         cache=Path(a.out) / "cache",
-        commit=getattr(a, "commit", ""),
-        rules=cldiff.read_rules(Path(a.rules)) if getattr(a, "rules", "") else [],
+        commit=commit,
+        rules=cldiff.read_rules(Path(rules)) if rules else [],
         limit=a.limit,
         play=lambda exe, folder: play_scenario(exe, a.game, scenario, wake, folder)[0],
         log="svrec.txt",
@@ -283,7 +285,7 @@ def cmd_explain(a: argparse.Namespace) -> int:
         print(f"no such scenario: {a.scenario}")
         return 2
     a.kphost = str(Path(a.kphost).resolve())
-    verdict = explain_scenario(a, a.scenario, a.wake, Path(a.out))
+    verdict = explain_scenario(a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules)
     return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
 
 
@@ -291,6 +293,10 @@ def cmd_wakes(a: argparse.Namespace) -> int:
     """plays each scenario (all, or those of --only) under both wake schedules and compares the two server logs field
     by field: what depends on how often the server wakes"""
     names = a.only.split(",") if a.only else list(svscenes.SCENARIOS)
+    unknown = [n for n in names if n not in svscenes.SCENARIOS]
+    if unknown:
+        print(f"no such scenario: {' '.join(unknown)}")
+        return 2
     a.kphost = str(Path(a.kphost).resolve())
     same = True
     for name in names:

@@ -19,6 +19,8 @@ See the GNU General Public License for more details.
 #include <setjmp.h>
 #include <stdio.h>
 
+#define OOB_TEXT	256		// the most of an out-of-band datagram's text the logs write
+
 // the environment, in the logs' host lines
 #if defined (__x86_64__) || defined (_M_X64)
 #define HOST_ARCH	"x86_64"

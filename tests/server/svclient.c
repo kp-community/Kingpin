@@ -30,6 +30,16 @@ See the GNU General Public License for more details.
 #include "svclient.h"
 #include "svin.h"
 
+typedef enum
+{
+	SVC_IDLE,			// before it joins
+	SVC_CHALLENGING,	// it asked for a challenge
+	SVC_CONNECTING,		// it has the challenge and asks to connect
+	SVC_CONNECTED,		// it follows the handshake (or a map change)
+	SVC_SPAWNED,		// it plays its input file
+	SVC_LEFT			// it left, or was refused or sent away
+} svc_state_t;
+
 typedef struct
 {
 	qboolean	used;
@@ -44,7 +54,8 @@ typedef struct
 	int			lastframe;		// the server frame it acknowledges (-1: none)
 	qboolean	begun;			// it asked to begin: the first frame puts it in the game
 	netchan_t	chan;
-	usercmd_t	cmds[3];		// the last three moves, the newest last
+	usercmd_t	cmds[3];		// the last three moves sent on this connection, the newest last
+	usercmd_t	last;			// the input file's last move played, sent again at its end
 } svc_client_t;
 
 static svc_client_t	clients[SVC_MAX_CLIENTS + 1];
@@ -143,7 +154,7 @@ static void SendMove (int number, const usercmd_t *cmd)
 	Transmit (number, buf.cursize, buf.data);
 }
 
-// the input file's items due by now; at its end the last move is sent again
+// the input file's items due by now; at its end the last move is sent again (an input file has one)
 static void Play (int number, int now)
 {
 	svc_client_t	*c = &clients[number];
@@ -153,18 +164,14 @@ static void Play (int number, int now)
 	{
 		if (c->item == c->input.count)
 		{
-			if (!c->cmds[2].msec)
-			{
-				c->next = INT_MAX;
-				return;
-			}
-			SendMove (number, &c->cmds[2]);
-			c->next += c->cmds[2].msec;
+			SendMove (number, &c->last);
+			c->next += c->last.msec;
 			continue;
 		}
 		item = &c->input.items[c->item++];
 		if (item->kind == SVIN_MOVE)
 		{
+			c->last = item->cmd;
 			SendMove (number, &item->cmd);
 			c->next += item->cmd.msec;
 		}

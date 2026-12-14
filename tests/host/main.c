@@ -315,7 +315,7 @@ static void Options (int argc, char **argv)
 			casepath_test = true;
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
-		else if (!strcmp (argv[i], "--scene") && i + 1 < argc && !scene && !num_at)
+		else if (!strcmp (argv[i], "--scene") && i + 1 < argc && !scene)
 			ReadScene (argv[++i]);
 		else if (!strcmp (argv[i], "--server") && i + 1 < argc && !scene && !num_at)
 		{

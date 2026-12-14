@@ -25,7 +25,7 @@ See the GNU General Public License for more details.
 #include "../server/svclient.h"
 #include "host.h"
 
-#define HOST_QUEUE	64
+#define HOST_QUEUE	(64 + SVC_MAX_CLIENTS * 3)	// the loopback's, and every scripted client leaving at once
 
 typedef struct
 {

@@ -24,16 +24,6 @@ See the GNU General Public License for more details.
 #define SVC_MAX_CLIENTS	32		// clients are numbered 1 to SVC_MAX_CLIENTS
 #define SVC_LATENCY		1		// milliseconds from a datagram's arrival to the answer
 
-typedef enum
-{
-	SVC_IDLE,			// before it joins
-	SVC_CHALLENGING,	// it asked for a challenge
-	SVC_CONNECTING,		// it has the challenge and asks to connect
-	SVC_CONNECTED,		// it follows the handshake (or a map change)
-	SVC_SPAWNED,		// it plays its input file
-	SVC_LEFT			// it left, or was refused or sent away
-} svc_state_t;
-
 // a client at a numeric address ("10.0.0.1:27901") with its qport and input file, joining at join and leaving at leave
 // (milliseconds of the front end's clock; leave 0: it stays); false: error says why
 qboolean	SVC_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
