@@ -20,17 +20,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "qmenu.h"
 
-extern cvar_t *vid_ref;
-extern cvar_t *vid_fullscreen;
-extern cvar_t *vid_gamma;
-extern cvar_t *scr_viewsize;
-
 static cvar_t *gl_mode;
 static cvar_t *gl_shadows;
 static cvar_t *gl_fog;
 static cvar_t *r_painskins;
-
-extern void M_ForceMenuOff( void );
 
 /*
 ====================================================================
@@ -77,7 +70,7 @@ static int				s_opengl_y;
 static const float		s_hud_values[] = { -1, 0, 2, 4, 5, 6, 8, 10 };	/* hudsize: -1 classic, else the community patch's 0 to 10 */
 static const float		s_aniso_values[] = { 1, 2, 4, 8, 16 };
 static const float		s_msaa_values[] = { 0, 2, 4, 8 };
-static const float		s_vsync_values[] = { 0, 1, -1 };	/* off, on, adaptive (WGL_EXT_swap_control_tear; a driver without it keeps the last interval) */
+static const float		s_vsync_values[] = { 0, 1, -1 };	/* off, on, adaptive (WGL_EXT_swap_control_tear; the renderer uses on when the driver lacks it) */
 static const float		s_maxfps_values[] = { 0, 30, 60, 75, 90, 100, 120, 144, 165, 200, 240, 300 };
 
 /* the menu values when it was opened: an item writes its cvar only when it differs */
@@ -173,23 +166,15 @@ static void ApplyChanges( void *unused )
 	if ( s_hires_shown && s_hires_box.curvalue != s_vid_init.hires )
 		Cvar_SetValue( "r_hires", s_hires_box.curvalue );
 	{
-		// the list holds the classic modes and the display's own sizes: a classic one is gl_mode, any other is vid_size
+		// the chosen size, a classic mode's too, goes to vid_size
 		const vidlistmode_t *m = VID_ListMode( (int) s_mode_list.curvalue );
 
 		if ( m )
 		{
 			char size[32];
 
-			if ( m->classic >= 0 )
-			{
-				Cvar_SetValue( "gl_mode", m->classic );
-				Cvar_Set( "vid_size", "" );
-			}
-			else
-			{
-				Com_sprintf( size, sizeof( size ), "%dx%d", m->width, m->height );
-				Cvar_Set( "vid_size", size );
-			}
+			Com_sprintf( size, sizeof( size ), "%dx%d", m->width, m->height );
+			Cvar_Set( "vid_size", size );
 		}
 	}
 
@@ -261,9 +246,10 @@ void VID_MenuInit( void )
 	};
 	int i;
 	float v;
+	char *hires;
 
 	if ( !gl_mode )
-		gl_mode = Cvar_Get( "gl_mode", "0", 3 );
+		gl_mode = Cvar_Get( "gl_mode", "0", CVAR_USERINFO );
 	if ( !gl_shadows )
 	{
 		gl_shadows = Cvar_Get( "gl_shadows", "2", CVAR_ARCHIVE );
@@ -363,10 +349,14 @@ void VID_MenuInit( void )
 
 	// "hires files", as the community patch, only when main/hires or the game directory's hires exists
 	s_hires_shown = false;
-	if ( Sys_FindFirst( va( "%s/main/hires", Cvar_VariableString( "basedir" ) ), SFF_SUBDIR, 0 ) )
+	hires = va( "%s/main/hires", Cvar_VariableString( "basedir" ) );
+	FS_CasePath( hires );
+	if ( Sys_FindFirst( hires, SFF_SUBDIR, 0 ) )
 		s_hires_shown = true;
 	Sys_FindClose();
-	if ( Sys_FindFirst( va( "%s/hires", FS_Gamedir() ), SFF_SUBDIR, 0 ) )
+	hires = va( "%s/hires", FS_Gamedir() );
+	FS_CasePath( hires );
+	if ( Sys_FindFirst( hires, SFF_SUBDIR, 0 ) )
 		s_hires_shown = true;
 	Sys_FindClose();
 
@@ -469,7 +459,5 @@ const char *VID_MenuKey( int key )
 
 static void CancelChanges( void *unused )
 {
-	extern void M_PopMenu( void );
-
 	M_PopMenu();
 }

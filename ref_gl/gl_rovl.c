@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -49,6 +49,8 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
+#include "gl_imgdec.h"
+#include "../qcommon/sha256.h"
 
 #if defined _MSC_VER
 #pragma warning (push, 0)
@@ -91,24 +93,6 @@ See the GNU General Public License for more details.
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
-extern int	tex_spec_alpha;
-float	Mod_LinearToSrgb (float x);		// gl_model.c
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
-image_t	*GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);	// gl_image.c
-image_t	*GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);	// gl_image.c
-extern int	r_visframecount;
-void	R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
-void	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist);
-void	R_SetCacheState (msurface_t *surf);
-int		LM_NumPages (void);
-void	LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
-void	R_DrawOverlaySurface (msurface_t *s);
-qboolean RW_OverlayPathOn (void);
-qboolean RW_WorldShaderReady (void);
-const float *R_ModelOrg (void);
-image_t	*R_TextureAnimation (mtexinfo_t *tex);	// gl_rsurf.c
-extern int			refl_count;
-extern msurface_t	*refl_list[4096];
 
 typedef struct
 {
@@ -256,7 +240,8 @@ static struct
 	int				naliases;		// copies that draw from their face's lightmap page
 	int				aliasfail[5];	// development (r_overlay_diag 2): texinfo, no samples, styles, rectangle, samples
 	int				mergefail[4];	// triangle groups on a hidden face not merged: other geometry, area, a seam, a corner without attributes
-	byte			*samples;
+	byte			*samples;		// the surfaces' samples, then the same again: the map's own light, which light paint keeps a quarter of
+	int				samplesize;		// bytes of samples (the second copy is this far on)
 	rm_wmat_t		*wmats;			// alpha-tested copies of world materials
 	int				nwmats;
 	ovl_sinfo_t		*info;
@@ -424,99 +409,6 @@ static void Ovl_Cat (char *dst, const char *src, int size)
 
 	if (n < size - 1)
 		Ovl_Copy (dst + n, src, size - n);
-}
-
-/* ====================================================================================================================
- * SHA-256 (FIPS 180-4), written for this file
- * ==================================================================================================================== */
-
-typedef struct
-{
-	unsigned	h[8];
-	unsigned	len_lo, len_hi;
-	byte		buf[64];
-	int			n;
-} sha256_t;
-
-static const unsigned sha_k[64] =
-{
-	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-	0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-	0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-	0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-};
-
-#define SHA_ROR(x, n)	(((x) >> (n)) | ((x) << (32 - (n))))
-
-static void Sha_Block (sha256_t *c, const byte *p)
-{
-	unsigned	w[64], a, b, d, e, f, g, h, cc, t1, t2;
-	int			i;
-
-	for (i = 0; i < 16; i++)
-		w[i] = ((unsigned)p[i * 4] << 24) | ((unsigned)p[i * 4 + 1] << 16) | ((unsigned)p[i * 4 + 2] << 8) | p[i * 4 + 3];
-	for (i = 16; i < 64; i++)
-	{
-		unsigned	s0 = SHA_ROR (w[i - 15], 7) ^ SHA_ROR (w[i - 15], 18) ^ (w[i - 15] >> 3);
-		unsigned	s1 = SHA_ROR (w[i - 2], 17) ^ SHA_ROR (w[i - 2], 19) ^ (w[i - 2] >> 10);
-
-		w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-	}
-	a = c->h[0]; b = c->h[1]; cc = c->h[2]; d = c->h[3]; e = c->h[4]; f = c->h[5]; g = c->h[6]; h = c->h[7];
-	for (i = 0; i < 64; i++)
-	{
-		t1 = h + (SHA_ROR (e, 6) ^ SHA_ROR (e, 11) ^ SHA_ROR (e, 25)) + ((e & f) ^ (~e & g)) + sha_k[i] + w[i];
-		t2 = (SHA_ROR (a, 2) ^ SHA_ROR (a, 13) ^ SHA_ROR (a, 22)) + ((a & b) ^ (a & cc) ^ (b & cc));
-		h = g; g = f; f = e; e = d + t1; d = cc; cc = b; b = a; a = t1 + t2;
-	}
-	c->h[0] += a; c->h[1] += b; c->h[2] += cc; c->h[3] += d; c->h[4] += e; c->h[5] += f; c->h[6] += g; c->h[7] += h;
-}
-
-static void Sha_Init (sha256_t *c)
-{
-	static const unsigned	iv[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-
-	memcpy (c->h, iv, sizeof(iv));
-	c->len_lo = c->len_hi = 0;
-	c->n = 0;
-}
-
-static void Sha_Update (sha256_t *c, const byte *p, size_t len)
-{
-	while (len--)
-	{
-		c->buf[c->n++] = *p++;
-		if ((c->len_lo += 8) < 8)
-			c->len_hi++;
-		if (c->n == 64)
-		{
-			Sha_Block (c, c->buf);
-			c->n = 0;
-		}
-	}
-}
-
-// lowercase hex into out[65]
-static void Sha_Final (sha256_t *c, char *out)
-{
-	unsigned	lo = c->len_lo, hi = c->len_hi;
-	byte		pad = 0x80, z = 0, len[8];
-	int			i;
-
-	Sha_Update (c, &pad, 1);
-	while (c->n != 56)
-		Sha_Update (c, &z, 1);
-	for (i = 0; i < 4; i++)
-	{
-		len[i] = (byte)(hi >> (24 - i * 8));
-		len[4 + i] = (byte)(lo >> (24 - i * 8));
-	}
-	Sha_Update (c, len, 8);
-	for (i = 0; i < 8; i++)
-		sprintf (out + i * 8, "%08x", c->h[i]);
-	out[64] = 0;
 }
 
 /* ====================================================================================================================
@@ -2177,7 +2069,7 @@ OVL_Begin: Mod_LoadBrushModel, before the lumps are loaded. Nothing happens with
 */
 void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 {
-	char			path[MAX_QPATH], hex[65], key[64], val_s[80];
+	char			path[MAX_QPATH], hex[SHA256_HEX], key[64], val_s[80];
 	int				len, rb, ro, i, bad, have_hash = 0;
 	cgltf_options	opt;
 	cgltf_result	res;
@@ -2287,16 +2179,13 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 		return;
 	}
 	{
-		sha256_t	c;
 		char		want[80];
 
 		pos = kp;
 		while (J_Next (&pos, key, sizeof(key), &val))
 			if (!strcmp (key, "map_sha256"))
 				J_Str (val, want, sizeof(want));
-		Sha_Init (&c);
-		Sha_Update (&c, bsp, (size_t)bsplen);
-		Sha_Final (&c, hex);
+		SHA256_Of (bsp, (size_t)bsplen, hex);
 		if (strcmp (hex, want))
 		{
 			OVL_Refuse ("made for another version of the map (map_sha256 %.16s..., the map is %.16s...)", want, hex);
@@ -2731,14 +2620,14 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 		{
 			mtexinfo_t	*ti = mod->surfaces[ovl.hide[pc->firsthide + i]].texinfo;
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		for (i = 0; i < mod->numtexinfo && !r->base; i++)
 		{
 			mtexinfo_t	*ti = &mod->texinfo[i];
 
-			if (!(ti->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66)) && !Q_stricmp (ti->image->name, name))
+			if (!(ti->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH)) && !Q_stricmp (ti->image->name, name))
 				r->base = ti;
 		}
 		if (r->base)
@@ -3406,14 +3295,10 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			mn[1] = min (mn[1], tv); mx[1] = max (mx[1], tv);
 		}
 		// the texels the bilinear filter reads between the vertices (centres at k + 0.5; a footprint weight below 1e-4 texel is none)
-		s->light_s = (int)floor (mn[0] - 0.5f + 1e-4f);
-		s->light_t = (int)floor (mn[1] - 0.5f + 1e-4f);
-		smax = (int)ceil (mx[0] - 0.5f - 1e-4f);
-		tmax = (int)ceil (mx[1] - 0.5f - 1e-4f);
-		if (s->light_s < 0) s->light_s = 0;
-		if (s->light_t < 0) s->light_t = 0;
-		if (smax > pg->w - 1) smax = pg->w - 1;
-		if (tmax > pg->h - 1) tmax = pg->h - 1;
+		s->light_s = (int)floor (min (max (mn[0] - 0.5f + 1e-4f, 0.0f), (float)(pg->w - 1)));
+		s->light_t = (int)floor (min (max (mn[1] - 0.5f + 1e-4f, 0.0f), (float)(pg->h - 1)));
+		smax = (int)ceil (min (max (mx[0] - 0.5f - 1e-4f, -1.0f), (float)(pg->w - 1)));
+		tmax = (int)ceil (min (max (mx[1] - 0.5f - 1e-4f, -1.0f), (float)(pg->h - 1)));
 		if (smax < s->light_s) smax = s->light_s;
 		if (tmax < s->light_t) tmax = s->light_t;
 		smax = smax - s->light_s + 1;
@@ -3438,7 +3323,8 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 		s->extents[1] = (short)((tmax - 1) * 16);
 		nsamp += smax * tmax * 3 * pc->nstyles;
 	}
-	ovl.samples = (byte *)R_Malloc ((size_t)nsamp + 1, "OVL_BuildSurfaces");
+	ovl.samplesize = nsamp;
+	ovl.samples = (byte *)R_Malloc ((size_t)nsamp * 2 + 1, "OVL_BuildSurfaces");
 	nsamp = 0;
 
 	for (i = 0; i < npolys; i++)
@@ -3653,7 +3539,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			const msurface_t	*h = &mod->surfaces[pp->host];
 			const mtexinfo_t	*ht = h->texinfo;
 			int					same = ht->image == r->image && h->light_s == s->light_s && h->light_t == s->light_t
-				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66));
+				&& h->extents[0] == s->extents[0] && h->extents[1] == s->extents[1] && !(ht->flags & (SURF_NOLIGHTMAP | SURF_SEE_THROUGH));
 
 			for (v = 0; v < pp->nv && same; v++)
 				for (k = 0; k < 2 && same; k++)
@@ -3754,6 +3640,7 @@ void OVL_BuildSurfaces (model_t *mod, int count)
 			}
 		}
 	}
+	memcpy (ovl.samples + ovl.samplesize, ovl.samples, (size_t)ovl.samplesize);
 	free (polys);
 	free (dv);
 	free (dfr);
@@ -3838,7 +3725,7 @@ int OVL_NumPages (model_t *mod)
 	return ovl.model && ovl.model == mod && mod->numovlsurfaces ? ovl.npages : 0;
 }
 
-// the raw style-slot image of overlay page p, slot k, as RGBA8 (malloc'd; the caller frees), NULL: an empty slot
+// the raw style-slot image of overlay page p, slot k, as BGRA8 (GL_LIGHTMAP_FORMAT; malloc'd; the caller frees), NULL: an empty slot
 byte *OVL_SlotImage (int p, int k, int *w, int *h)
 {
 	ovl_page_t	*pg = &ovl.pages[p];
@@ -3860,9 +3747,9 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	out = (byte *)R_Malloc ((size_t)pg->w * pg->h * 4, "OVL_SlotImage");
 	for (i = 0; i < pg->w * pg->h; i++)
 	{
-		out[i * 4 + 0] = ovl.lm[pg->file[k]].rgb[i * 3 + 0];
+		out[i * 4 + 0] = ovl.lm[pg->file[k]].rgb[i * 3 + 2];
 		out[i * 4 + 1] = ovl.lm[pg->file[k]].rgb[i * 3 + 1];
-		out[i * 4 + 2] = ovl.lm[pg->file[k]].rgb[i * 3 + 2];
+		out[i * 4 + 2] = ovl.lm[pg->file[k]].rgb[i * 3 + 0];
 		out[i * 4 + 3] = 255;
 	}
 	return out;
@@ -5907,10 +5794,12 @@ void OVL_LightPaint (lightpaint_t *lp, msurface_t *f)
 
 		if ((s->flags & SURF_OVL_GPU) || !s->samples)
 			continue;
-		LP_PaintSurface (lp, s, DotProduct (lp->origin, s->plane->normal) - s->plane->dist);
+		if (LP_PaintSurface (lp, s, DotProduct (lp->origin, s->plane->normal) - s->plane->dist, ovl.samplesize))
+		{
+			s->flags |= SURF_RECACHE;
+			WL_SurfaceChanged (s);
+		}
 		ovl.npaints++;
-		s->flags |= 0x100;
-		WL_SurfaceChanged (s);
 	}
 }
 

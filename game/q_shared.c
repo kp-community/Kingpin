@@ -23,6 +23,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 vec3_t vec3_origin = {0,0,0};
 
+// the Windows C runtime's rand and srand: its generator, results 0 to Q_RAND_MAX, seed 1
+static unsigned int	q_holdrand = 1;
+
+int Q_rand (void)
+{
+	q_holdrand = q_holdrand * 214013u + 2531011u;
+	return (int)((q_holdrand >> 16) & Q_RAND_MAX);
+}
+
+void Q_srand (unsigned int seed)
+{
+	q_holdrand = seed;
+}
+
 /*
 =================
 vectoangles
@@ -295,7 +309,7 @@ float Q_fabs (float f)
 #endif
 }
 
-#if KP_MSVC_X86 && !defined C_ONLY
+#if id386
 #pragma warning (disable:4035)
 __declspec( naked ) long Q_ftol( float f )
 {
@@ -352,7 +366,7 @@ float	anglemod(float a)
 	else
 		a += 360*( 1 + (int)(-a/360) );
 #endif
-	a = (360.0/65536) * ((int)(a*(65536/360.0)) & 65535);
+	a = (360.0/65536) * (AngleToInt(a*(65536/360.0)) & 65535);
 	return a;
 }
 
@@ -956,6 +970,12 @@ void COM_FilePath (char *in, char *out)
 {
 	char *s;
 	
+	if (!*in)
+	{
+		out[0] = 0;
+		return;
+	}
+
 	s = in + strlen(in) - 1;
 	
 	while (s != in && *s != '/')

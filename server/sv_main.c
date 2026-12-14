@@ -273,6 +273,7 @@ void SVC_GetChallenge (void)
 	int		i;
 	int		oldest;
 	int		oldestTime;
+	int		high;
 
 	oldest = 0;
 	oldestTime = 0x7fffffff;
@@ -292,7 +293,8 @@ void SVC_GetChallenge (void)
 	if (i == MAX_CHALLENGES)
 	{
 		// overwrite the oldest
-		svs.challenges[oldest].challenge = ((rand() << 16) ^ rand()) & 0x7fffffff;
+		high = Q_rand();
+		svs.challenges[oldest].challenge = ((high << 16) ^ Q_rand()) & 0x7fffffff;
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -661,12 +663,17 @@ void SV_ReadPackets (void)
 
 	while (NET_GetPacket (NS_SERVER, &net_from, &net_message))
 	{
-		// check for connectionless packet (0xffffffff) first
-		if (*(int *)net_message.data == -1)
+		// check for connectionless packet (0xffffffff) first; a datagram shorter than the marker is neither
+		if (net_message.cursize >= 4 && *(int *)net_message.data == -1)
 		{
-			SV_ConnectionlessPacket ();
+			if (!sv.demofile)
+				SV_ConnectionlessPacket ();
 			continue;
 		}
+
+		// a sequenced packet has two sequence numbers and the qport (4 + 4 + 2 bytes)
+		if (net_message.cursize < 10)
+			continue;
 
 		// read the qport out of the message so we can fix up
 		// stupid address translating routers
@@ -696,6 +703,9 @@ void SV_ReadPackets (void)
 				{
 					cl->lastmessage = svs.realtime;	// don't timeout
 					SV_ExecuteClientMessage (cl);
+
+					if (cl->state == cs_connected && cl->netchan.message.cursize)
+						Netchan_Transmit (&cl->netchan, 0, NULL);
 				}
 			}
 			break;
@@ -789,14 +799,12 @@ void SV_RunGameFrame (void)
 	// compression can get confused when a client
 	// has the "current" frame
 	sv.framenum++;
-	sv.time = sv.framenum*100;
+	sv.time = sv.framenum*SV_DemoFrameMsec ();
 
 	// don't run if paused
 	if (!sv_paused->value || maxclients->value > 1)
 	{
 		{
-			extern int cl_lag_on;
-			extern double cl_lag_game_ms, CL_LagMs (void);
 			double lag_t0 = cl_lag_on ? CL_LagMs () : 0;
 			double perf_t = perf_on ? KPLog_Time () : 0;	// the perf window's game share (kpperf.c)
 
@@ -880,6 +888,8 @@ SV_Frame
 */
 void SV_Frame (int msec)
 {
+	int		i, due, realtime;
+
 	time_before_game = time_after_game = 0;
 
 	// if server is not active, do nothing
@@ -889,7 +899,7 @@ void SV_Frame (int msec)
     svs.realtime += msec;
 
 	// keep the random time dependent
-	rand ();
+	Q_rand ();
 
 	// check timeouts
 	SV_CheckTimeouts ();
@@ -920,13 +930,28 @@ void SV_Frame (int msec)
 	// give the clients some timeslices
 	SV_GiveMsec ();
 
-	// let everything in the world think and move
-	SV_RunGameFrame ();
+	// a demo that plays faster than a message a frame has several frames due: each is run and its message sent, with the
+	// client taking it in before the next goes (the loopback queue holds a few packets). The time not yet played stays.
+	due = SV_DemoFramesDue ();
+	realtime = svs.realtime;
+	for (i = 0; i < due; i++)
+	{
+		if (due > 1)
+			CL_ReadPackets ();
 
-	SV_GameSpyFrame ();
+		// let everything in the world think and move
+		SV_RunGameFrame ();
 
-	// send messages back to the clients that had packets read this frame
-	SV_SendClientMessages ();
+		SV_GameSpyFrame ();
+
+		// send messages back to the clients that had packets read this frame
+		SV_SendClientMessages ();
+
+		if (!SV_DemoPlaying () || SV_DemoStopped ())
+			break;		// the demo has ended (or waits at its end)
+	}
+	if (due > 1)
+		svs.realtime = realtime < sv.time ? realtime : (int)sv.time;
 
 	// save the entire world state if recording a serverdemo
 	SV_RecordDemoMessage ();
@@ -1050,7 +1075,7 @@ void SV_UserinfoChanged (client_t *cl)
 		cl->rate = 5000;
 
 	// msg command
-	// ver command (Kingpin addition; field at 0x28c, client_version)
+	// ver command (Kingpin addition: client_version)
 	val = Info_ValueForKey (cl->userinfo, "ver");
 	if (val && strlen(val))
 	{
@@ -1102,6 +1127,7 @@ void SV_Init (void)
 	sv_showclamp = Cvar_Get ("showclamp", "0", 0);
 	sv_paused = Cvar_Get ("paused", "0", 0);
 	sv_timedemo = Cvar_Get ("timedemo", "0", 0);
+	SV_DemoInit ();
 	sv_enforcetime = Cvar_Get ("sv_enforcetime", "0", 0);
 	allow_download = Cvar_Get ("allow_download", "1", 0);
 	allow_download_players  = Cvar_Get ("allow_download_players", "1", CVAR_ARCHIVE);

@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -61,9 +61,6 @@ See the GNU General Public License for more details.
 #pragma GCC diagnostic pop
 #endif
 #include "mikktspace.h"
-
-#define NUMVERTEXNORMALS	162
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
 
 #define GLTF_MAX_FILE		(256 << 20)
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
@@ -656,25 +653,33 @@ typedef struct
 	int		detneg;						// the linear part has a negative determinant (a mirrored node: tangent w flips)
 } gmorph_t;
 
-void *Gltf_Alloc (rm_arena_t *a, size_t size)
+// what every replacement model takes from the original: the source kind, the header values the game reads, the sub-object count, the skin names
+// and the per-frame sub-object boxes
+void Gltf_CopyOriginal (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig)
 {
-	void	*p;
-
-	if (size == 0)
-		return NULL;
-	a->total += (size + 31) & ~31;
-	if (a->hunk)
-		return Hunk_Alloc ((int)size);
-	p = calloc (1, size);
-	if (!p)
-		ri.Sys_Error (ERR_FATAL, "Gltf_Alloc: out of memory (%u bytes)", (unsigned)size);
-	if (a->nblocks == a->cap)
+	rm->source = orig->source;
+	rm->has_objects = orig->has_objects;
+	rm->hdr_ofs_end = orig->hdr_ofs_end;
+	rm->hdr_num_skins = orig->hdr_num_skins;
+	rm->hdr_num_glcmds = orig->hdr_num_glcmds;
+	rm->hdr_num_st = orig->hdr_num_st;
+	rm->hdr_num_tris = orig->hdr_num_tris;
+	rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
+	rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
+	rm->num_objects = orig->num_objects;
+	if (orig->num_skinnames > 0)
 	{
-		a->cap = a->cap ? a->cap * 2 : 16;
-		a->blocks = (void **)R_Realloc (a->blocks, a->cap * sizeof(void *), "Gltf_Alloc");
+		rm->num_skinnames = orig->num_skinnames;
+		rm->skinnames = (char (*)[MAX_SKINNAME])RM_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
+		memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
 	}
-	a->blocks[a->nblocks++] = p;
-	return p;
+	if (orig->object_bounds && orig->num_objects > 0)
+	{
+		size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
+
+		rm->object_bounds = (dmdxbbox_t *)RM_Alloc (arena, n);
+		memcpy (rm->object_bounds, orig->object_bounds, n);
+	}
 }
 
 static float Gltf_Dist2 (const float *a, const float *b)
@@ -830,12 +835,12 @@ void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig,
 	rm->num_emitterdefs = orig->num_emitterdefs;
 	if (orig->num_emitterdefs > 0)
 	{
-		rm->emitterdefs = (sfxdef_t *)Gltf_Alloc (arena, orig->num_emitterdefs * sizeof(sfxdef_t));
+		rm->emitterdefs = (sfxdef_t *)RM_Alloc (arena, orig->num_emitterdefs * sizeof(sfxdef_t));
 		memcpy (rm->emitterdefs, orig->emitterdefs, orig->num_emitterdefs * sizeof(sfxdef_t));
 	}
 	if (orig->num_emitters <= 0)
 		return;
-	rm->emitters = (rm_emitter_t *)Gltf_Alloc (arena, orig->num_emitters * sizeof(rm_emitter_t));
+	rm->emitters = (rm_emitter_t *)RM_Alloc (arena, orig->num_emitters * sizeof(rm_emitter_t));
 
 	for (i = 0; i < orig->num_emitters; i++)
 	{
@@ -1331,7 +1336,10 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 
 	*out = NULL;
 	if (!list)
-		return Gltf_Fail (err, name, "out of memory") != NULL;
+	{
+		Gltf_Fail (err, name, "out of memory");
+		return 0;
+	}
 	models[0] = 0;
 	for (ci = 0; ci < data->nodes_count; ci++)
 	{
@@ -1364,8 +1372,10 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 	{
 		free (list);
 		if (named)
-			return Gltf_Fail (err, name, "no mesh node for this model: the file's mesh nodes are for %s (extras.kingpin.model)", models[0] ? models : "other models") != NULL;
-		return Gltf_Fail (err, name, "no mesh in the file") != NULL;
+			Gltf_Fail (err, name, "no mesh node for this model: the file's mesh nodes are for %s (extras.kingpin.model)", models[0] ? models : "other models");
+		else
+			Gltf_Fail (err, name, "no mesh in the file");
+		return 0;
 	}
 	*out = list;
 	return n;
@@ -1607,13 +1617,13 @@ static int Gltf_ImageSource (rm_arena_t *arena, const cgltf_texture_view *tv, co
 		}
 		if (!arena->sizing)
 		{
-			byte	*copy = (byte *)Gltf_Alloc (arena, sz);
+			byte	*copy = (byte *)RM_Alloc (arena, sz);
 
 			memcpy (copy, out, sz);
 			*ptr = copy;
 		}
 		else
-			Gltf_Alloc (arena, sz);
+			RM_Alloc (arena, sz);
 		*n = (int)sz;
 		free (out);
 		return 1;
@@ -1640,7 +1650,7 @@ static int Gltf_ImageSource (rm_arena_t *arena, const cgltf_texture_view *tv, co
 	}
 	// an external buffer (freed after the load): the image's bytes go into the arena
 	{
-		byte	*copy = (byte *)Gltf_Alloc (arena, im->buffer_view->size);
+		byte	*copy = (byte *)RM_Alloc (arena, im->buffer_view->size);
 
 		if (!arena->sizing)
 			memcpy (copy, d, im->buffer_view->size);
@@ -1691,7 +1701,7 @@ static void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *d
 	if (data->materials_count == 0 || data->materials_count > GLTF_MAX_MATERIALS)
 		return;			// (more than the limit was rejected by Gltf_Preflight)
 	rm->num_materials = (int)data->materials_count;
-	rm->materials = (rm_material_t *)Gltf_Alloc (arena, data->materials_count * sizeof(rm_material_t));
+	rm->materials = (rm_material_t *)RM_Alloc (arena, data->materials_count * sizeof(rm_material_t));
 	for (i = 0; i < data->materials_count; i++)
 	{
 		const cgltf_material	*src = &data->materials[i];
@@ -2158,7 +2168,7 @@ static void Gtan_Set (const SMikkTSpaceContext *c, const float t[], const float 
 	o[0] = t[0]; o[1] = t[1]; o[2] = t[2]; o[3] = sign;
 }
 
-// the file's TANGENT of one primitive's vertices against the rules of the format (22.3); 1 ok, else 0 and msg
+// the file's TANGENT of one primitive's vertices against the rules of the format; 1 ok, else 0 and msg
 static int Gltf_TangentAttrOk (const cgltf_accessor *ta, const cgltf_accessor *pa, char *msg, int size)
 {
 	if (ta->type != cgltf_type_vec4 || ta->component_type != cgltf_component_type_r_32f || ta->normalized)
@@ -2213,7 +2223,7 @@ static int Gltf_NodeTangents (const float *pos, const float *nrm, const float *u
 	cap = n + 16;
 	out = (float *)malloc ((size_t)cap * 4 * sizeof(float));
 	srcv = (int *)malloc ((size_t)cap * sizeof(int));
-	first = (int *)malloc ((size_t)n * sizeof(int));			// per vertex: the first copy made of it (-1), copies chained by next[]
+	first = (int *)malloc (((size_t)n + 1) * sizeof(int));			// per vertex: the first copy made of it (-1), copies chained by next[]
 	next = (int *)malloc ((size_t)cap * sizeof(int));
 	gidx = (int *)malloc (((size_t)ntri + 1) * sizeof(int));
 	gtris = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));
@@ -2370,7 +2380,7 @@ static void Gltf_TangentToQuake (const float *t, const float *M3, int detneg, fl
 	out[3] = detneg ? -t[3] : t[3];
 }
 
-// does any drawn primitive's material have a normalTexture (then the model gets tangents: 22.3)
+// does any drawn primitive's material have a normalTexture (then the model gets tangents)
 static int Gltf_NeedTangents (const cgltf_node *const *dnl, int ndn)
 {
 	int			d;
@@ -2997,40 +3007,18 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	}
 
 	// ---- the model ----
-	rm = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
-	rm->source = orig->source;
-	rm->has_objects = orig->has_objects;
+	rm = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
+	Gltf_CopyOriginal (arena, rm, orig);
 	rm->gltf = 1;
 	rm->num_gltf_frames = nf;
-	rm->hdr_ofs_end = orig->hdr_ofs_end;
-	rm->hdr_num_skins = orig->hdr_num_skins;
-	rm->hdr_num_glcmds = orig->hdr_num_glcmds;
-	rm->hdr_num_st = orig->hdr_num_st;
-	rm->hdr_num_tris = orig->hdr_num_tris;
-	rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
-	rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
 	rm->num_frames = nf;
 	rm->num_poseverts = nfv;
-	rm->num_objects = orig->num_objects;
-	if (orig->num_skinnames > 0)
-	{
-		rm->num_skinnames = orig->num_skinnames;
-		rm->skinnames = (char (*)[MAX_SKINNAME])Gltf_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
-		memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
-	}
-	if (orig->object_bounds && orig->num_objects > 0)
-	{
-		size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
-
-		rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
-		memcpy (rm->object_bounds, orig->object_bounds, n);
-	}
 	rm->num_verts = nfv;
-	rm->verts = (rm_vert_t *)Gltf_Alloc (arena, (size_t)nfv * sizeof(rm_vert_t));
-	rm->frames = (rm_frame_t *)Gltf_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
+	rm->verts = (rm_vert_t *)RM_Alloc (arena, (size_t)nfv * sizeof(rm_vert_t));
+	rm->frames = (rm_frame_t *)RM_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
 	if ((double)nf * nfv * sizeof(dtrivertx_t) > (double)GLTF_MAX_BYTES)
 		SK_FAIL ("model too large (%i frames x %i vertices)", nf, nfv);
-	rm->vframes = (dtrivertx_t *)Gltf_Alloc (arena, (size_t)nf * nfv * sizeof(dtrivertx_t));
+	rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)nf * nfv * sizeof(dtrivertx_t));
 	for (i = 0; i < nfv; i++)
 	{
 		rm->verts[i].st[0] = gv[fsrc[i]].st[0];
@@ -3042,7 +3030,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	{
 		// one static set, the bind pose (the vertex shader skins it with the normal's matrix)
 		rm->tan_frames = 1;
-		rm->ftan = (float *)Gltf_Alloc (arena, (size_t)nfv * 4 * sizeof(float));
+		rm->ftan = (float *)RM_Alloc (arena, (size_t)nfv * 4 * sizeof(float));
 		for (i = 0; i < nfv; i++)
 			memcpy (rm->ftan + (size_t)i * 4, gv[fsrc[i]].tan, 4 * sizeof(float));
 		rm->tan_generated = tan_gen;
@@ -3058,10 +3046,10 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	rm->num_tris = ntri;
 	rm->maxobj = maxobj;
 	rm->num_indexes = nidx;
-	rm->indexes = (unsigned short *)Gltf_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
+	rm->indexes = (unsigned short *)RM_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
 	memcpy (rm->indexes, indexes, (size_t)nidx * sizeof(unsigned short));
 	rm->num_meshes = nmesh;
-	rm->meshes = (rm_mesh_t *)Gltf_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
+	rm->meshes = (rm_mesh_t *)RM_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
 	memcpy (rm->meshes, meshes, (size_t)nmesh * sizeof(rm_mesh_t));
 	rm->report.groups = nparts;
 	rm->report.maxobj = maxobj;
@@ -3072,26 +3060,26 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	Gltf_Materials (arena, rm, data, glb, len);		// (skeletal replacements carry materials too: the base-colour image for skin = embedded, the specular term)
 
 	// ---- the skeleton ----
-	sk = (rm_skel_t *)Gltf_Alloc (arena, sizeof(rm_skel_t));
+	sk = (rm_skel_t *)RM_Alloc (arena, sizeof(rm_skel_t));
 	rm->skel = sk;
 	sk->num_joints = nj;
-	sk->parent = (int *)Gltf_Alloc (arena, (size_t)nj * sizeof(int));
-	sk->order = (int *)Gltf_Alloc (arena, (size_t)nj * sizeof(int));
-	sk->pre = (float *)Gltf_Alloc (arena, (size_t)nj * 16 * sizeof(float));
-	sk->rest = (float *)Gltf_Alloc (arena, (size_t)nj * 10 * sizeof(float));
-	sk->k = (float *)Gltf_Alloc (arena, (size_t)nj * 16 * sizeof(float));
-	sk->verts = (rm_skinvert_t *)Gltf_Alloc (arena, (size_t)nfv * sizeof(rm_skinvert_t));
+	sk->parent = (int *)RM_Alloc (arena, (size_t)nj * sizeof(int));
+	sk->order = (int *)RM_Alloc (arena, (size_t)nj * sizeof(int));
+	sk->pre = (float *)RM_Alloc (arena, (size_t)nj * 16 * sizeof(float));
+	sk->rest = (float *)RM_Alloc (arena, (size_t)nj * 10 * sizeof(float));
+	sk->k = (float *)RM_Alloc (arena, (size_t)nj * 16 * sizeof(float));
+	sk->verts = (rm_skinvert_t *)RM_Alloc (arena, (size_t)nfv * sizeof(rm_skinvert_t));
 	memcpy (sk->verts, fv, (size_t)nfv * sizeof(rm_skinvert_t));
 	sk->max_palette = P;
 	sk->num_palettes = npal;
-	sk->pal_first = (int *)Gltf_Alloc (arena, (size_t)npal * sizeof(int));
-	sk->pal_count = (int *)Gltf_Alloc (arena, (size_t)npal * sizeof(int));
-	sk->pal_joints = (unsigned char *)Gltf_Alloc (arena, (size_t)pjn);
+	sk->pal_first = (int *)RM_Alloc (arena, (size_t)npal * sizeof(int));
+	sk->pal_count = (int *)RM_Alloc (arena, (size_t)npal * sizeof(int));
+	sk->pal_joints = (unsigned char *)RM_Alloc (arena, (size_t)pjn);
 	memcpy (sk->pal_first, palfirst, (size_t)npal * sizeof(int));
 	memcpy (sk->pal_count, palcount, (size_t)npal * sizeof(int));
 	memcpy (sk->pal_joints, palj, (size_t)pjn);
-	sk->frame_range = (int *)Gltf_Alloc (arena, (size_t)nf * sizeof(int));
-	sk->frame_t = (float *)Gltf_Alloc (arena, (size_t)nf * sizeof(float));
+	sk->frame_range = (int *)RM_Alloc (arena, (size_t)nf * sizeof(int));
+	sk->frame_t = (float *)RM_Alloc (arena, (size_t)nf * sizeof(float));
 
 	if (has_static_free)
 	{
@@ -3204,7 +3192,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 		if (data->animations_count > 0)
 		{
 			sk->num_clips = (int)data->animations_count > RM_MAX_CLIPS ? RM_MAX_CLIPS : (int)data->animations_count;
-			sk->clips = (rm_clip_t *)Gltf_Alloc (arena, (size_t)sk->num_clips * sizeof(rm_clip_t));
+			sk->clips = (rm_clip_t *)RM_Alloc (arena, (size_t)sk->num_clips * sizeof(rm_clip_t));
 		}
 		for (i = 0; i < sk->num_clips; i++)
 		{
@@ -3215,7 +3203,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 				strncpy (cl->name, an->name, sizeof(cl->name) - 1);
 			else
 				_snprintf (cl->name, sizeof(cl->name) - 1, "clip%d", i);
-			cl->tracks = (rm_track_t *)Gltf_Alloc (arena, (size_t)nj * 3 * sizeof(rm_track_t));
+			cl->tracks = (rm_track_t *)RM_Alloc (arena, (size_t)nj * 3 * sizeof(rm_track_t));
 			for (ci = 0; ci < an->channels_count; ci++)
 			{
 				const cgltf_animation_channel	*ch = &an->channels[ci];
@@ -3252,8 +3240,8 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 				tr = &cl->tracks[jn * 3 + path];
 				if (tr->count)
 					continue;			// the first channel for a joint and path wins
-				times = (float *)Gltf_Alloc (arena, (size_t)nk * sizeof(float));
-				vals = (float *)Gltf_Alloc (arena, (size_t)ncomp_out * comps * sizeof(float));
+				times = (float *)RM_Alloc (arena, (size_t)nk * sizeof(float));
+				vals = (float *)RM_Alloc (arena, (size_t)ncomp_out * comps * sizeof(float));
 				if (cgltf_accessor_unpack_floats (sm->input, times, nk) != (cgltf_size)nk
 					|| cgltf_accessor_unpack_floats (sm->output, vals, (cgltf_size)ncomp_out * comps) != (cgltf_size)ncomp_out * comps)
 					SK_FAIL ("animation %s: unreadable keyframes", cl->name);
@@ -3335,7 +3323,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	if (nmap > 0)
 	{
 		sk->num_ranges = nmap;
-		sk->ranges = (rm_range_t *)Gltf_Alloc (arena, (size_t)nmap * sizeof(rm_range_t));
+		sk->ranges = (rm_range_t *)RM_Alloc (arena, (size_t)nmap * sizeof(rm_range_t));
 	}
 	for (i = 0; i < nmap; i++)
 	{
@@ -3484,9 +3472,9 @@ fail:
 //=============================================================================
 // morph targets driven by the `weights` animation. Which convention a morph file uses, and the weights of every game frame.
 //
-// "frames": game frame k = base + morph target k (what tools/models/mdx2gltf.py writes; the fast path of 11.4, unchanged arithmetic).
+// "frames": game frame k = base + morph target k (what tools/models/mdx2gltf.py writes; the fast path, unchanged arithmetic).
 // "animation": game frame k = base + sum of target i x weight i, the weights sampled from the node's `weights` channel at the frame's clip time
-//   (glTF 2.0 3.7.2.2 / 3.11), the clip time from the frame mapping (X.frames or extras.kingpin.frames, the `range` lines of 11.10; default: the
+//   (glTF 2.0 3.7.2.2 / 3.11), the clip time from the frame mapping (X.frames or extras.kingpin.frames, the `range` lines; default: the
 //   first clip with a weights channel at k / 10 s); a clip without a weights channel for the node, or a frame in no range, uses node.weights,
 //   else mesh.weights, else zeros (3.7.4).
 // Which one: extras.kingpin.morph on the mesh node says it; else a file without a weights channel is "frames"; else the weights animation is
@@ -4034,7 +4022,7 @@ static void Gltf_FreeCorners (int **pc, int nparts)
 
 
 // the tangent of every vertex in every tangent frame (Quake model space, unit xyz, w): the base tangent plus the frame's
-// TANGENT deltas (the weights of 20.2, as the positions), through the node transform. deltas 0: the base pose only (tframes 1); a one-frame
+// TANGENT deltas (weighted as the position deltas are), through the node transform. deltas 0: the base pose only (tframes 1); a one-frame
 // model whose target has tangent deltas has one set with them.
 static int Gltf_MorphTangentFrames (rmodel_t *rm, const gvset_t *vsets, int nvsets, const gmorph_t *pl, const float *btan, const int *xsrc,
 	int nv0, int nextra, int tframes, int deltas)
@@ -4400,46 +4388,23 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 		}
 
 		// ---- the model ----
-		rm = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
-		rm->source = orig->source;
-		rm->has_objects = orig->has_objects;
+		rm = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
+		Gltf_CopyOriginal (arena, rm, orig);
 		rm->gltf = 1;
 		rm->num_gltf_frames = nframes;
-		rm->hdr_ofs_end = orig->hdr_ofs_end;
-		rm->hdr_num_skins = orig->hdr_num_skins;
-		rm->hdr_num_glcmds = orig->hdr_num_glcmds;
-		rm->hdr_num_st = orig->hdr_num_st;
-		rm->hdr_num_tris = orig->hdr_num_tris;
-		rm->hdr_num_sfxdefines = orig->hdr_num_sfxdefines;
-		rm->hdr_num_sfxentries = orig->hdr_num_sfxentries;
 		rm->num_frames = nframes;
 		rm->num_poseverts = nv;
-		rm->num_objects = orig->num_objects;
-
-		if (orig->num_skinnames > 0)
-		{
-			rm->num_skinnames = orig->num_skinnames;
-			rm->skinnames = (char (*)[MAX_SKINNAME])Gltf_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
-			memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
-		}
-		if (orig->object_bounds && orig->num_objects > 0)
-		{
-			size_t	n = (size_t)orig->num_objects * orig->num_frames * sizeof(dmdxbbox_t);
-
-			rm->object_bounds = (dmdxbbox_t *)Gltf_Alloc (arena, n);
-			memcpy (rm->object_bounds, orig->object_bounds, n);
-		}
 
 		rm->num_verts = nv;
-		rm->verts = (rm_vert_t *)Gltf_Alloc (arena, (size_t)nv * sizeof(rm_vert_t));
-		rm->frames = (rm_frame_t *)Gltf_Alloc (arena, (size_t)nframes * sizeof(rm_frame_t));
-		rm->vframes = (dtrivertx_t *)Gltf_Alloc (arena, (size_t)nframes * nv * sizeof(dtrivertx_t));
-		rm->fpos = (float *)Gltf_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
-		rm->fnorm = (float *)Gltf_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
+		rm->verts = (rm_vert_t *)RM_Alloc (arena, (size_t)nv * sizeof(rm_vert_t));
+		rm->frames = (rm_frame_t *)RM_Alloc (arena, (size_t)nframes * sizeof(rm_frame_t));
+		rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)nframes * nv * sizeof(dtrivertx_t));
+		rm->fpos = (float *)RM_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
+		rm->fnorm = (float *)RM_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
 		if (need_tan)
 		{
 			rm->tan_frames = tan_deltas ? nframes : 1;
-			rm->ftan = (float *)Gltf_Alloc (arena, (size_t)rm->tan_frames * nv * 4 * sizeof(float));
+			rm->ftan = (float *)RM_Alloc (arena, (size_t)rm->tan_frames * nv * 4 * sizeof(float));
 			rm->tan_generated = tan_gen;
 			rm->tan_split = nextra;
 			rm->tan_nodelta = tan_nd;
@@ -4773,10 +4738,10 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	rm->num_tris = ntri;
 	rm->maxobj = maxobj;
 	rm->num_indexes = nidx;
-	rm->indexes = (unsigned short *)Gltf_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
+	rm->indexes = (unsigned short *)RM_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
 	memcpy (rm->indexes, indexes, (size_t)nidx * sizeof(unsigned short));
 	rm->num_meshes = nmesh;
-	rm->meshes = (rm_mesh_t *)Gltf_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
+	rm->meshes = (rm_mesh_t *)RM_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
 	memcpy (rm->meshes, meshes, (size_t)nmesh * sizeof(rm_mesh_t));
 	rm->report.groups = nparts;
 	rm->report.maxobj = maxobj;
@@ -5118,13 +5083,20 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 			if (!nf)
 			{
 				float	dur = 0;
+				double	frames;
 
 				if (skinned && data->animations_count > 0)
 					dur = Gltf_ClipDuration (&data->animations[0], NULL);
 				else if (!skinned && wclip >= 0)
 					dur = Gltf_ClipDuration (&data->animations[wclip], wnode);
-				nf = (int)floor (dur * 10 + 1e-4) + 1;
-				// (20.2 decides between one target per frame and the animation: they agree on a one-hot animation)
+				frames = floor (dur * 10 + 1e-4) + 1;
+				if (frames > RM_MAX_FRAMES)
+				{
+					Gltf_Fail (err, name, "the animation is %g s long: more than %i frames", dur, RM_MAX_FRAMES);
+					goto fail;
+				}
+				nf = (int)frames;
+				// (one target per frame or the animation's weights: both give the same frames for a one-hot animation)
 			}
 		}
 	}
@@ -5133,7 +5105,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 		Gltf_Fail (err, name, "%i frames (1 to %i)", nf, RM_MAX_FRAMES);
 		goto fail;
 	}
-	o = (rmodel_t *)Gltf_Alloc (arena, sizeof(rmodel_t));
+	o = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
 	o->source = RM_SRC_MDX;				// MDX rules: sub-object hiding and part skins by number, the 12-light directional lighting, MDX shadows
 	o->has_objects = 1;
 	o->num_frames = nf;

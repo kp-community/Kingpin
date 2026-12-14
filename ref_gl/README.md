@@ -20,8 +20,12 @@ Prerequisites (Windows):
 
 - Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; `tools\vc14env.cmd` expects
   14.44.35207 by default). The build uses the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows.
-  The CMake and Ninja that come with the Build Tools do the build; nothing else is needed.
+  The CMake and Ninja that come with the Build Tools do the build.
 - Windows SDK 10.0.26100.
+- SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
+  releases), unpacked into `..\deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
+  `ref_gl.dll` delay-loads `SDL3.dll`: it loads without it, and calls it only in an engine that offers its own copy (the
+  original `kingpin.exe` never does), so it needs no `SDL3.dll` of its own.
 
 The DLL is compiled with `/arch:SSE2`, so it needs a CPU with SSE2 (any x86 CPU from the last twenty years has it).
 
@@ -44,6 +48,10 @@ from (`build\win32-release\ref_gl\gen\ref_build.h`, with `+` after the commit wh
 changes). The commit, the compiler version and the PDB's id appear in the renderer's start-up line and in every problem
 report. Builds are reproducible: the same commit with the same compiler gives the same DLL and a matching PDB, so a
 report from any clean build can be read by rebuilding its commit.
+
+On Linux (x86-64) the renderer is `ref_gl.so`, for the engine of this repository only. Packages and commands are in the
+repository's README; `cmake --build --preset linux-gcc --target ref_gl` builds just the renderer, as
+`build/linux-gcc/ref_gl.so`. It loads the system's OpenGL library through SDL3 (`libSDL3.so.0`, beside it or the system's).
 
 ## Problem reports
 
@@ -71,7 +79,7 @@ The documentation is on the kp-docs site, https://kp-community.github.io/kp-docs
 
 ## Licence
 
-GNU General Public License, version 2 or later (`LICENSE`). Copyright (C) 2026 The kp-refgl
+GNU General Public License, version 2 or later (`LICENSE`). Copyright (C) 2026 The Community Kingpin
 contributors; Quake II source (C) 1997-2001 id Software. Third-party files keep their own licences: `cgltf.h` (MIT), `stb_image.h` and
 `stb_image_write.h` (MIT or public domain), `mikktspace.c/.h` (zlib). See `CREDITS.md`.
 

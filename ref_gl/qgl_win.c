@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -157,9 +157,15 @@ qboolean QGL_Init( const char *dllname )
 	if ( ( glw_state.hinstOpenGL = LoadLibrary( dllname ) ) == 0 )
 	{
 		char *buf = NULL;
+		DWORD err = GetLastError();
 
-		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
-		R_Printf ( PRINT_ALL, "%s\n", buf );
+		if ( FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL) )
+		{
+			R_Printf ( PRINT_ALL, "%s\n", buf );
+			LocalFree( buf );
+		}
+		else
+			R_Printf ( PRINT_ALL, "error %lu\n", err );
 		return false;
 	}
 
@@ -213,6 +219,14 @@ void *QGL_GetProcAddress( const char *name )
 	if ( p <= 3 || p == ( size_t ) -1 )
 		return NULL;
 	return ( void * ) p;
+}
+
+/*
+** QGL_SetSwapInterval (qgl.h): nothing without WGL_EXT_swap_control, whose function R_Init fetches.
+*/
+qboolean QGL_SetSwapInterval( int interval )
+{
+	return !qwglSwapIntervalEXT || qwglSwapIntervalEXT( interval );
 }
 
 void GLimp_EnableLogging( qboolean enable )

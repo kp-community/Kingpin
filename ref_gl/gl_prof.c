@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_rmodel.h"
+#include "gl_rmgpu.h"
 #include "gl_fx.h"
 
 #ifndef _WIN32
@@ -100,7 +101,7 @@ void Prof_ModelDraw (entity_t *e, int pass, const struct rmodel_s *rm, int direc
 		Prof_Feature (PROFF_REFL_PASS);
 	if (directional)
 		Prof_Feature (PROFF_DIRECTIONAL);
-	if (e->flags & (RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE))
+	if (e->flags & RF_SHELL_MASK)
 		Prof_Feature (PROFF_SHELL);
 	if (e->flags & RF_TRANSLUCENT)
 		Prof_Feature (PROFF_TRANSLUCENT);
@@ -108,7 +109,7 @@ void Prof_ModelDraw (entity_t *e, int pass, const struct rmodel_s *rm, int direc
 		Prof_Feature (PROFF_SCALE);
 	if (e->flags & RF_WEAPONMODEL)
 		Prof_Feature (PROFF_WEAPON);
-	same = (e->frame == e->oldframe) || (e->renderfx2 & 8);
+	same = (e->frame == e->oldframe) || (e->renderfx2 & RF2_8);
 	if (same)
 		Prof_Feature (PROFF_SAMEFRAME);
 	if (e->frame > 511 || e->oldframe > 511)
@@ -137,7 +138,7 @@ static int64_t Prof_Now (void)
  * Frame trace (r_frametrace N): per-frame CPU stage times, GPU stage times (timer queries), counters and load events,
  * kept in memory and written as CSV (<gamedir>/kplag_ref.csv, kplag_ref_events.csv) when N frames are recorded, when the world
  * stops being drawn (demo end), on r_lagdump, or at shutdown. Off by default; reads only (no GL state change besides the timer
- * queries, no rand() calls), so the picture is identical.
+ * queries, no Q_rand() calls), so the picture is identical.
  */
 #define LAG_RING			4				// frames of timer queries in flight
 #define LAG_SLOTS			512				// timestamps per frame
@@ -182,7 +183,7 @@ static int			lag_frame_world, lag_world_frames, lag_nonworld_run;
 static int			lag_wframe;
 
 // GPU timer queries
-static int			lag_gpu_ext, lag_gpu_core;	// extension string has GL_ARB_timer_query / context is GL 3.3+
+static int			lag_gpu_ext, lag_gpu_core;	// the driver lists GL_ARB_timer_query / context is GL 3.3+
 static int			lag_gpu_ok;				// entry points loaded, queries created
 static unsigned		lag_q[LAG_RING][LAG_SLOTS];
 static struct { int n, npair, overflow; int sec[LAG_PAIRS], b[LAG_PAIRS], e[LAG_PAIRS]; int rec; int valid; } lag_ring[LAG_RING];
@@ -286,14 +287,13 @@ void Lag_Event (const char *kind, const char *name, double ms)
 static void Lag_GpuInit (void)
 {
 	int		r, i;
-	const char	*ext = gl_config.extensions_string;
 
 	lag_gpu_ok = 0;
-	lag_gpu_ext = ext && strstr (ext, "GL_ARB_timer_query") != NULL;
+	lag_gpu_ext = GLC_Extension ("GL_ARB_timer_query");
 	lag_gpu_core = glcaps.version_major * 10 + glcaps.version_minor >= 33;	// glQueryCounter is core since GL 3.3
 	if (!lag_gpu_ext && !lag_gpu_core)
 	{
-		lag_gpu_state = ext && strstr (ext, "GL_EXT_timer_query") ? "only GL_EXT_timer_query (not used)" : "no timer query extension";
+		lag_gpu_state = GLC_Extension ("GL_EXT_timer_query") ? "only GL_EXT_timer_query (not used)" : "no timer query extension";
 		return;
 	}
 	*(void **)&lq_gen = QGL_GetProcAddress ("glGenQueries");
@@ -676,11 +676,7 @@ static void Prof_Report (void)
 	ri.Con_Printf (PRINT_ALL, "r_profile: %-20s %.4f ms %5.1f%%\n", "outside ref_gl", wall - api, 100.0 * (wall - api) / wall);
 	for (i = 0; i < PROFC_NUM; i++)
 		ri.Con_Printf (PRINT_ALL, "r_profile: %-20s %.1f per frame\n", prof_count_names[i], (double)prof_count[i] / prof_frames);
-	{
-		extern int	rmg_late_progs, rmg_late_bufs;
-
-		ri.Con_Printf (PRINT_ALL, "r_profile: model programs / buffers made at a draw since the map load: %d / %d\n", rmg_late_progs, rmg_late_bufs);
-	}
+	ri.Con_Printf (PRINT_ALL, "r_profile: model programs / buffers made at a draw since the map load: %d / %d\n", rmg_late_progs, rmg_late_bufs);
 
 	// model feature coverage: draw calls per frame in this period, and totals since the map load
 	ri.Con_Printf (PRINT_ALL, "r_profile: model features (R_DrawAliasModel draws; %i frames since map load)\n", proff_total_frames);

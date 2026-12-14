@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmodel.h"
 #include "gl_prof.h"
 #include "gl_crash.h"
+#include "gl_imgdec.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
@@ -33,13 +34,14 @@ int			base_textureid;		// gltextures[i] = base_textureid+i
 
 static byte			 intensitytable[256];
 static unsigned char gammatable[256];
+static unsigned char skytable[256];		// gammatable with the exponent raised by GAMMA_SKY_EXTRA: the gamma of the it_sky images
 
 cvar_t		*intensity;
 
 unsigned	d_8to24table[256];
 
-qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboolean is_sky );
-qboolean GL_Upload32 (unsigned *data, int width, int height,  qboolean mipmap);
+static qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboolean is_sky );
+static qboolean GL_Upload32 (unsigned *data, int width, int height,  qboolean mipmap);
 
 // palette of the last 8-bit image uploaded with its own palette (GL_Upload8Own)
 unsigned	own_palette_rgba[256];
@@ -62,7 +64,36 @@ static int gl_upload_cap = 256;
 //                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
+
+// the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
+typedef enum
+{
+	LIGHT_CLASS_DEFAULT,	// intensity and gamma; gamma only when not mipmapped, or a sprite
+	LIGHT_CLASS_NONE,		// one of the unscaled_pics: neither table
+	LIGHT_CLASS_SKY			// an it_sky image (the sky faces, and the effect pictures loaded as it_sky): skytable only
+} lightclass_t;
+
+static lightclass_t gl_upload_lightclass;	// the image being uploaded; GL_LightClass
+
+// the console fonts and the console background, uploaded as they are
+static const char *const unscaled_pics[] = {"pics/conchars.tga", "pics/conchars3.tga", "pics/conchars_high_11x11.tga", "pics/conback.tga"};
 static int gl_upload_maxsize;	// defined with GL_LightScaleTexture
+
+static lightclass_t GL_LightClass (const image_t *image)
+{
+	int		i;
+
+	if (image->type == it_sky)
+		return LIGHT_CLASS_SKY;
+	if (image->type == it_pic)
+	{
+		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
+			if (!strcmp (image->name, unscaled_pics[i]))
+				return LIGHT_CLASS_NONE;
+	}
+	return LIGHT_CLASS_DEFAULT;
+}
+
 // texture clarity: set by GL_FindImage_ for the one image it loads. scope: 0 off, 1 the default scope (only an original-format
 // image: not decoded, not hires), 2 the image's own .props asked for it (any image). The strengths are the cvars' unless the .props wrote them.
 static int gl_upload_clarity_scope;
@@ -97,6 +128,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
+	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
@@ -108,9 +140,8 @@ static void GL_EndUpload (int oldcap)
 {
 	gl_upload_cap = oldcap;
 	gl_upload_modern = gl_upload_npot = 0;
+	gl_upload_lightclass = LIGHT_CLASS_DEFAULT;
 }
-
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
 
 
 int		gl_solid_format = 3;
@@ -176,8 +207,6 @@ void GL_TexEnv( GLenum mode )
 
 void GL_Bind (int texnum)
 {
-	extern	image_t	*draw_chars;
-
 	if (gl_nobind->value && draw_chars)		// performance evaluation option
 		texnum = draw_chars->texnum;
 	if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
@@ -224,21 +253,50 @@ glmode_t modes[] = {
 ===============
 GL_SetAnisotropy
 
-Sets the anisotropic filtering level (gl_anisotropy, 1 = off) on the bound texture.
+Sets the anisotropic filtering level of the bound texture from its filters: gl_anisotropy (1 = off) when
+both blend texels, off when either takes the nearest texel (with anisotropy above 1 a driver may use a filter
+of its own instead of a nearest one).
 ===============
 */
-void GL_SetAnisotropy (void)
+static void GL_SetAnisotropy (void)
 {
+	GLint	min, mag;
 	float	a;
 
 	if (!glcaps.max_anisotropy)
 		return;
-	a = gl_anisotropy->value;
-	if (a < 1)
-		a = 1;
-	if (a > glcaps.max_anisotropy)
-		a = glcaps.max_anisotropy;
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+	a = 1;
+	if (mag == GL_LINEAR && (min == GL_LINEAR || min == GL_LINEAR_MIPMAP_NEAREST || min == GL_LINEAR_MIPMAP_LINEAR))
+	{
+		a = gl_anisotropy->value;
+		if (a < 1)
+			a = 1;
+		if (a > glcaps.max_anisotropy)
+			a = glcaps.max_anisotropy;
+	}
 	qglTexParameterf (GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, a);
+}
+
+// the bound texture's filters and the anisotropy they allow
+static void GL_SetFilter (int min, int mag)
+{
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
+	GL_SetAnisotropy ();
+}
+
+// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only gets no mipmap filter
+// (a fixed one is of the NEAREST family, so GL_NEAREST; gl_texturemode's is its magnification filter without mipmaps)
+static void GL_SetImageFilter (const image_t *image)
+{
+	int		min = image->filter_min ? image->filter_min : gl_filter_min;
+	int		mag = image->filter_mag ? image->filter_mag : gl_filter_max;
+
+	if (image->single_level)
+		min = image->filter_min ? GL_NEAREST : gl_filter_max;
+	GL_SetFilter (min, mag);
 }
 
 void GL_UpdateAnisotropy (void)
@@ -288,8 +346,7 @@ void GL_TextureMode (char *modename)
 		if (image->type == it_pic || image->type == it_sky)
 			continue;
 		GL_Bind (image->texnum);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min ? image->filter_min : gl_filter_min);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, image->filter_mag ? image->filter_mag : gl_filter_max);
+		GL_SetImageFilter (image);
 	}
 }
 
@@ -304,7 +361,7 @@ void GL_ImageList_f (void)
 	image_t	*image;
 	char	*letter;
 
-	R_Printf (PRINT_ALL, "------------------\n");
+	RLOGF (LA_MODEL, LL_INFO, "------------------\n");	// a plain print would be taken for an init ruler (debug)
 	texels = 0;
 
 	for (index = 0, image = gltextures ; index < numgltextures ; index++, image++)
@@ -325,7 +382,7 @@ void GL_ImageList_f (void)
 		case it_pic:	letter = "P";	break;
 		default:		letter = " ";	break;
 		}
-		R_Printf (PRINT_ALL, "%s %3i %3i: %s\n", letter, image->upload_width, image->upload_height, image->name);
+		R_Printf (PRINT_ALL, "%s %c %4i %4i : %s\n", letter, image->hires ? 'H' : ' ', image->upload_width, image->upload_height, image->name);
 	}
 	R_Printf (PRINT_ALL, "Total texel count (counting mipmaps aprox): %i\n", texels);
 }
@@ -532,6 +589,7 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	int			filelen, columns, rows, row, column, packetcount, packetpixel;
 	byte		runcolor[4];
 	char		skinpath[256];
+	const char	*root;
 
 	*pic = NULL;
 
@@ -586,9 +644,16 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 			}
 			// remove the player skin part so that it is fetched again
 			if (!strncmp (name, "players", 7))
-				Com_sprintf (skinpath, sizeof(skinpath), "main/%s", name);
+			{
+				root = Sys_HomeDir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s%smain/%s", root, root[0] ? "/" : "", name);
+			}
 			else
-				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", ri.FS_Gamedir (), name);
+			{
+				root = ri.FS_Gamedir ();
+				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", root, name);
+			}
+			Sys_CasePath (skinpath, (int)strlen (root));
 			remove (skinpath);
 			memset (pixels, 0, columns * rows * 4);
 			ri.FS_FreeFile (filedata);
@@ -795,12 +860,13 @@ lighting range
 ================
 */
 static int	gl_upload_raw;		// 1 = the texture being uploaded is data (glTF metallicRoughness), not colour: no gamma / intensity scaling
+static int	gl_upload_single;	// set by the upload: only the first level was uploaded
 static int	gl_upload_scale;	// the image's `texture scale`: 0 auto (by type, as 1999), 1 intensity + gamma, 2 gamma only, 3 raw
 static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default cap of its kind)
 
 void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean only_gamma )
 {
-	if ( gl_upload_raw || gl_upload_scale == 3 )
+	if ( gl_upload_raw || gl_upload_scale == 3 || (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_NONE) )
 		return;
 	if ( gl_upload_scale == 1 )
 		only_gamma = 0;
@@ -810,15 +876,16 @@ void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean onl
 	{
 		int		i, c;
 		byte	*p;
+		const unsigned char	*table = (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_SKY) ? skytable : gammatable;
 
 		p = (byte *)in;
 
 		c = inwidth*inheight;
 		for (i=0 ; i<c ; i++, p+=4)
 		{
-			p[0] = gammatable[p[0]];
-			p[1] = gammatable[p[1]];
-			p[2] = gammatable[p[2]];
+			p[0] = table[p[0]];
+			p[1] = table[p[1]];
+			p[2] = table[p[2]];
 		}
 	}
 	else
@@ -958,73 +1025,93 @@ static int GL_UploadSamples (const unsigned *data, int count)
 	return gl_solid_format;
 }
 
+// In an image with alpha, a fully transparent texel takes the colour of an opaque neighbour (above, below, left, right: the
+// first one found), so the filtering does not blend its own, usually black, colour into the edge. The community patch does
+// this for images smaller than 256 x 256 only; here it is every size, so large hires textures have no dark fringes either
+static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
+{
+	byte	*texels = (byte *)data;
+	int		count = width * height, texelindex, source;
+
+	if (samples != gl_alpha_format)
+		return;
+	for (texelindex = 0 ; texelindex < count ; texelindex++)
+	{
+		if (texels[texelindex * 4 + 3])
+			continue;
+		if (texelindex >= width && texels[(texelindex - width) * 4 + 3])
+			source = texelindex - width;
+		else if (texelindex + width < count && texels[(texelindex + width) * 4 + 3])
+			source = texelindex + width;
+		else if (texelindex > 0 && texels[(texelindex - 1) * 4 + 3])
+			source = texelindex - 1;
+		else if (texelindex + 1 < count && texels[(texelindex + 1) * 4 + 3])
+			source = texelindex + 1;
+		else
+			continue;
+		memcpy (texels + texelindex * 4, texels + source * 4, 3);
+	}
+}
+
 // one mip level
 static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples)
 {
 	qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
 }
 
+// whether the texture's edges are transparent all round: at each pair of opposite edge texels (top and bottom,
+// then left and right) at least one has an alpha under 32, except for (width + height) / 16 pairs
+static qboolean GL_AlphaBorder (const unsigned *data, int width, int height)
+{
+	const byte	*alpha = (const byte *)data + 3;
+	int			budget = (width + height) >> 4, x, y;
+
+	for (x = 0; x < width; x++)
+		if (alpha[x * 4] >= 32 && alpha[((height - 1) * width + x) * 4] >= 32 && --budget < 0)
+			return false;
+	for (y = 0; y < height; y++)
+		if (alpha[y * width * 4] >= 32 && alpha[(y * width + width - 1) * 4] >= 32 && --budget < 0)
+			return false;
+	return true;
+}
+
 /*
 ===============
 GL_UploadAlphaWall
 
-The upload of an alpha-tested world texture: every mip level is a light-scaled copy of the
-level above at the smaller size, sampled with a nearest minification filter.
+The upload of an alpha-tested world texture: its first level only, sized and light-scaled as a
+world texture, sampled with a nearest minification filter.
 ===============
 */
-qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, qboolean mipmap, image_t *image)
+qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, image_t *image)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
 	byte		*heap;
-	int			scaled_width, scaled_height, samples, level;
+	int			scaled_width, scaled_height, samples;
 
-	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
+	GL_UploadSize (width, height, true, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
-
-	if (scaled_width == width && scaled_height == height && !mipmap)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
-	}
+	if (image)
+		image->alpha_border = samples == gl_alpha_format && GL_AlphaBorder (data, width, height);
+	GL_BleedAlpha (data, width, height, samples);
 
 	if (scaled_width == width && scaled_height == height)
 		memcpy (scaled, data, width * height * 4);
 	else
 		GL_ResampleTexture (data, width, height, scaled, scaled_width, scaled_height);
 
-	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
+	GL_LightScaleTexture (scaled, scaled_width, scaled_height, false);
 	GL_UploadLevel (0, scaled, scaled_width, scaled_height, samples);
 
-	if (mipmap)
-	{
-		level = 0;
-		while (scaled_width > 1 || scaled_height > 1)
-		{
-			GL_ResampleTexture (scaled, scaled_width, scaled_height, scaled, scaled_width, scaled_height);
-			GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
-			scaled_width = scaled_width > 1 ? scaled_width >> 1 : 1;
-			scaled_height = scaled_height > 1 ? scaled_height >> 1 : 1;
-			level++;
-			GL_UploadLevel (level, scaled, scaled_width, scaled_height, samples);
-		}
-	}
-
-done:
 	if (heap)
 		free (heap);
 
-	if (mipmap)
-	{
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		GL_SetAnisotropy ();
-		if (image)
-			image->filter_min = GL_NEAREST;		// kept when gl_texturemode changes
-	}
-	else
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+	gl_upload_single = true;
+	GL_SetFilter (GL_NEAREST, gl_filter_max);
+	if (image)
+		image->filter_min = GL_NEAREST;		// kept when gl_texturemode changes
 
 	return samples == gl_alpha_format;
 }
@@ -1044,17 +1131,17 @@ GL_Upload32
 Returns has_alpha
 ===============
 */
-qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
+static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
 	byte		*heap, *texel;
 	int			scaled_width, scaled_height, samples, level, texelindex, texelcount, brightest;
-	char		driverchar;
 
 	GL_UploadSize (width, height, mipmap, &scaled_width, &scaled_height);
 	heap = GL_UploadScratch (scaled_width, scaled_height, fixed, &scaled);
 	samples = GL_UploadSamples (data, width * height);
+	GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
 	if (gl_test_specular && gl_test_specular->value && tex_spec_alpha && samples == gl_solid_format)
@@ -1073,12 +1160,6 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		samples = gl_alpha_format;
 	}
 
-	if (scaled_width == width && scaled_height == height && !mipmap)
-	{
-		GL_UploadLevel (0, data, scaled_width, scaled_height, samples);
-		goto done;
-	}
-
 	if (scaled_width == width && scaled_height == height)
 		memcpy (scaled, data, width * height * 4);
 	else
@@ -1090,10 +1171,9 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 	// a sprite image gets gamma only
 	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !gl_load_scaled || !mipmap);
 
-	driverchar = gl_driver->string[0];
-	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8 && (driverchar == 'O' || driverchar == 'o'))
+	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
-		// the stock opengl32 driver: alpha textures get a single level
+		// an alpha texture gets a single level
 		qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
 		mipmap = false;
 	}
@@ -1116,16 +1196,12 @@ qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 		}
 	}
 
-done:
 	if (heap)
 		free (heap);
 
+	gl_upload_single = !mipmap;
 	if (mipmap)
-	{
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-		GL_SetAnisotropy ();
-	}
+		GL_SetFilter (gl_filter_min, gl_filter_max);
 	else
 	{
 		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
@@ -1206,7 +1282,7 @@ static void GL_Convert8 (const byte *data, int width, int height, const unsigned
 	}
 }
 
-qboolean GL_Upload8 (byte *data, int width, int height, qboolean mipmap, qboolean is_sky)
+static qboolean GL_Upload8 (byte *data, int width, int height, qboolean mipmap, qboolean is_sky)
 {
 	unsigned	*rgba, *heap;
 	qboolean	has_alpha;
@@ -1269,7 +1345,10 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 	strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
 	image->filter_min = image->filter_mag = 0;
+	image->single_level = false;
+	image->alpha_border = false;
 	image->pbr = 0;
+	image->hires = false;
 	image->levels = 0;
 	image->lin_mean = 0;
 	image->width = width;
@@ -1282,6 +1361,7 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 static void GL_UploadDone (image_t *image, qboolean has_alpha)
 {
 	image->has_alpha = has_alpha;
+	image->single_level = gl_upload_single;
 	image->upload_width = upload_width;		// after power of 2 and scales
 	image->upload_height = upload_height;
 	image->sl = 0;
@@ -1336,7 +1416,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 			has_alpha = GL_Upload8 (pic, width, height, mipmap, false);
 	}
 	else if ((int)type == IT_ALPHA_WALL)
-		has_alpha = GL_UploadAlphaWall ((unsigned *)pic, width, height, true, image);
+		has_alpha = GL_UploadAlphaWall ((unsigned *)pic, width, height, image);
 	else
 		has_alpha = GL_Upload32 ((unsigned *)pic, width, height, mipmap);
 	GL_EndUpload (savedcap);
@@ -1642,6 +1722,7 @@ static image_t *GL_FindHires (char *name, int len, imagetype_t type)
 			image = GL_LoadDecoded (name, pixels, w, h, w, h, type);
 		gl_upload_hires = 0;
 		free (pixels);
+		image->hires = true;
 		image->width = have_orig ? ow : w;
 		image->height = have_orig ? oh : h;
 		R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (uploaded at %ix%i, reported %ix%i)\n", alt, name,
@@ -1695,6 +1776,21 @@ image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h)
 	return image;
 }
 
+// a glTF sampler on the bound image: its wrap modes, and its NEAREST-family filters (the GL enums have the same values;
+// the LINEAR family keeps gl_texturemode)
+static void GL_SetSampler (image_t *image, const gl_embed_t *opt)
+{
+	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
+	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
+	if (opt->min_filter == GL_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_LINEAR)
+		image->filter_min = opt->min_filter;
+	if (opt->mag_filter == GL_NEAREST)
+		image->filter_mag = GL_NEAREST;
+	GL_SetImageFilter (image);
+}
+
 /*
 ===============
 GL_LoadEmbeddedEx
@@ -1742,20 +1838,7 @@ image_t *GL_LoadEmbeddedEx (char *name, const byte *data, int len, const gl_embe
 	if (!image)
 		return NULL;
 	GL_Bind (image->texnum);
-	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
-	if (opt->min_filter == 9728 || opt->min_filter == 9984 || opt->min_filter == 9986)
-	{
-		image->filter_min = opt->min_filter;		// NEAREST, NEAREST_MIPMAP_NEAREST, NEAREST_MIPMAP_LINEAR: the GL enums have the same values
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)image->filter_min);
-	}
-	if (opt->mag_filter == 9728)
-	{
-		image->filter_mag = GL_NEAREST;
-		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	}
+	GL_SetSampler (image, opt);
 	return image;
 }
 
@@ -2020,26 +2103,9 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image->levels = level + 1;
 	free (a);
 	free (b);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-	GL_SetAnisotropy ();
+	GL_SetFilter (gl_filter_min, gl_filter_max);
 	if (opt)
-	{
-		if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-			qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-		if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-			qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
-		if (opt->min_filter == 9728 || opt->min_filter == 9984 || opt->min_filter == 9986)
-		{
-			image->filter_min = opt->min_filter;
-			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)image->filter_min);
-		}
-		if (opt->mag_filter == 9728)
-		{
-			image->filter_mag = GL_NEAREST;
-			qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		}
-	}
+		GL_SetSampler (image, opt);
 	R_Printf (PRINT_DEVELOPER, "GL_LoadPbr: %s uploaded as a pbr %s image at %ix%i, %i mip levels%s\n", name,
 		kind == PBR_IMG_COLOUR ? "colour (sRGB, vid_gamma only)" : kind == PBR_IMG_NORMAL ? "normal" : kind == PBR_IMG_ENV ? "environment"
 		: kind == PBR_IMG_WATERN ? "water ripple normal (Toksvig mips)" : kind == PBR_IMG_RELIEF ? "overlay relief normal (linear mips)"
@@ -2403,9 +2469,10 @@ void GL_FreeUnusedImages (void)
 	int		i;
 	image_t	*image;
 
-	// never free r_notexture or particle texture
+	// never free r_notexture, the particle texture or the rail trail texture
 	r_notexture->registration_sequence = registration_sequence;
 	r_particletexture->registration_sequence = registration_sequence;
+	r_lasertexture->registration_sequence = registration_sequence;
 
 	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
 	{
@@ -2417,6 +2484,34 @@ void GL_FreeUnusedImages (void)
 			continue;		// don't free pics
 		GL_FreeImage (image);
 	}
+}
+
+
+/*
+================
+GL_FreeImages
+
+Frees every image but the fonts and the renderer's own textures, so each loads again from the game directories when
+it is next drawn or registered
+================
+*/
+void GL_FreeImages (void)
+{
+	int		i;
+	image_t	*image;
+
+	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
+	{
+		if (!image->registration_sequence)
+			continue;
+		if (image == r_notexture || image == r_particletexture || image == r_lasertexture)
+			continue;
+		if (image == draw_chars || image == font_alt || image == font_note || image == font_score)
+			continue;
+		GL_FreeImage (image);
+	}
+	memset (scrap_allocated, 0, sizeof(scrap_allocated));
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 }
 
 
@@ -2433,7 +2528,10 @@ int Draw_GetPalette (void)
 
 	LoadPCX ("pics/colormap.pcx", &pic, &pal, &width, &height);
 	if (!pal)
+	{
 		ri.Sys_Error (ERR_FATAL, "Couldn't load pics/colormap.pcx");
+		return -1;
+	}
 
 	for (i = 0; i < 256; i++)
 		d_8to24table[i] = LittleLong ((255u << 24) | (pal[i*3+0] << 0) | (pal[i*3+1] << 8) | (pal[i*3+2] << 16));
@@ -2447,6 +2545,31 @@ int Draw_GetPalette (void)
 }
 
 
+#define	GAMMA_SKY_EXTRA	0.4f	// community patch: the it_sky images take the vid_gamma curve with this added to its exponent
+
+// the table of the display gamma curve with the given exponent
+static void GL_BuildGammaTable (unsigned char *table, float exponent)
+{
+	int		i;
+
+	for (i = 0 ; i < 256 ; i++)
+	{
+		float inf;
+
+		if (exponent == 1)
+		{
+			table[i] = i;
+			continue;
+		}
+		inf = 255 * pow ((i+0.5)/255.5, exponent) + 0.5;
+		if (inf < 0)
+			inf = 0;
+		if (inf > 255)
+			inf = 255;
+		table[i] = inf;
+	}
+}
+
 /*
 ===============
 GL_InitImages
@@ -2455,40 +2578,31 @@ GL_InitImages
 void	GL_InitImages (void)
 {
 	int		i, j;
-	float	g = vid_gamma->value;
+	float	g;
 
 	registration_sequence = 1;
 
 	GL_ClarityLatch ();
 
-	// init intensity conversions
+	// init intensity conversions: 1 to 2
 	intensity = ri.Cvar_Get ("intensity", "2", 0);
 
 	if ( intensity->value <= 1 )
 		ri.Cvar_Set( "intensity", "1" );
+	else if ( intensity->value > 2 )
+		ri.Cvar_Set( "intensity", "2" );
+
+	// the gamma curve starts at 0.5
+	if ( vid_gamma->value < 0.5 )
+		ri.Cvar_Set( "vid_gamma", "0.5" );
+	g = vid_gamma->value;
 
 	gl_state.inverse_intensity = 1 / intensity->value;
 
 	Draw_GetPalette ();
 
-	for ( i = 0; i < 256; i++ )
-	{
-		if ( g == 1 )
-		{
-			gammatable[i] = i;
-		}
-		else
-		{
-			float inf;
-
-			inf = 255 * pow ( (i+0.5)/255.5 , g ) + 0.5;
-			if (inf < 0)
-				inf = 0;
-			if (inf > 255)
-				inf = 255;
-			gammatable[i] = inf;
-		}
-	}
+	GL_BuildGammaTable (gammatable, g);
+	GL_BuildGammaTable (skytable, g + GAMMA_SKY_EXTRA);
 
 	for (i=0 ; i<256 ; i++)
 	{

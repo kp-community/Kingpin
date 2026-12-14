@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -37,7 +37,7 @@ void RM_ArenaInit (rm_arena_t *a, int hunk)
 	a->hunk = hunk;
 }
 
-static void *RM_Alloc (rm_arena_t *a, size_t size)
+void *RM_Alloc (rm_arena_t *a, size_t size)
 {
 	void	*p;
 
@@ -46,9 +46,7 @@ static void *RM_Alloc (rm_arena_t *a, size_t size)
 	a->total += (size + 31) & ~31;
 	if (a->hunk)
 		return Hunk_Alloc ((int)size);		// committed pages are zero
-	p = calloc (1, size);
-	if (!p)
-		ri.Sys_Error (ERR_FATAL, "RM_Alloc: out of memory (%u bytes)", (unsigned)size);
+	p = R_Calloc (1, size, "RM_Alloc");
 	if (a->nblocks == a->cap)
 	{
 		a->cap = a->cap ? a->cap * 2 : 16;

@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdio.h>
 #include <direct.h>
 #include <io.h>
+#include <share.h>
 #include <conio.h>
 #include "../client/cl_sys.h"
 
@@ -138,7 +139,36 @@ void Sys_Mkdir (char *path)
 	_mkdir (path);
 }
 
-qboolean Sys_FileExists (char *path)
+// Windows matches names without regard to case itself
+qboolean Sys_CasePath (char *path, int keep)
+{
+	return true;
+}
+
+// no home folder: the player's files are in the install's game directories
+const char *Sys_HomeDir (void)
+{
+	return "";
+}
+
+// the folder of kingpin.exe
+const char *Sys_LogDir (void)
+{
+	static char	dir[MAX_PATH];
+	char		*slash;
+
+	if (!dir[0])
+	{
+		slash = GetModuleFileNameA (NULL, dir, sizeof(dir)) ? strrchr (dir, '\\') : NULL;
+		if (slash)
+			*slash = 0;
+		else
+			strcpy (dir, ".");
+	}
+	return dir;
+}
+
+qboolean Sys_FileExists (const char *path)
 {
 	return _access (path, 0) == 0;
 }
@@ -146,6 +176,11 @@ qboolean Sys_FileExists (char *path)
 int Sys_TruncateFile (FILE *f, long length)
 {
 	return _chsize (_fileno (f), length);
+}
+
+FILE *Sys_FOpenShared (const char *path, const char *mode)
+{
+	return _fsopen (path, mode, _SH_DENYWR);
 }
 
 //============================================
@@ -184,17 +219,27 @@ static qboolean CompareAttributes( unsigned found, unsigned musthave, unsigned c
 char *Sys_FindFirst (char *path, unsigned musthave, unsigned canthave )
 {
 	struct _finddata_t findinfo;
+	char	*slash;
+	ptrdiff_t	len;
 
 	if (findhandle)
 		Sys_Error ("Sys_BeginFind without close");
-	findhandle = 0;
+	findhandle = -1;
 
-	COM_FilePath (path, findbase);
+	slash = strrchr (path, '/');
+	len = slash ? slash - path : 0;
+	if (len >= MAX_OSPATH)
+		return NULL;
+	memcpy (findbase, path, len);
+	findbase[len] = 0;
+
 	findhandle = _findfirst (path, &findinfo);
 	if (findhandle == -1)
 		return NULL;
-	if ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
-		return NULL;
+	// an entry that fails the attribute test is skipped, not the end of the search
+	while ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
+		if (_findnext (findhandle, &findinfo) == -1)
+			return NULL;
 	Com_sprintf (findpath, sizeof(findpath), "%s/%s", findbase, findinfo.name);
 	return findpath;
 }
@@ -205,10 +250,10 @@ char *Sys_FindNext ( unsigned musthave, unsigned canthave )
 
 	if (findhandle == -1)
 		return NULL;
-	if (_findnext (findhandle, &findinfo) == -1)
-		return NULL;
-	if ( !CompareAttributes( findinfo.attrib, musthave, canthave ) )
-		return NULL;
+	do
+		if (_findnext (findhandle, &findinfo) == -1)
+			return NULL;
+	while ( !CompareAttributes( findinfo.attrib, musthave, canthave ) );
 
 	Com_sprintf (findpath, sizeof(findpath), "%s/%s", findbase, findinfo.name);
 	return findpath;

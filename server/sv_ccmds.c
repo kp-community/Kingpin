@@ -162,23 +162,25 @@ void SV_WipeSavegame (char *savename)
 	Com_DPrintf("SV_WipeSaveGame(%s)\n", savename);
 
 	Com_sprintf (name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir (), savename);
-	remove (name);
+	FS_remove (name);
 	Com_sprintf (name, sizeof(name), "%s/save/%s/game.ssv", FS_Gamedir (), savename);
-	remove (name);
+	FS_remove (name);
 
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sav", FS_Gamedir (), savename);
+	FS_CasePath (name);
 	s = Sys_FindFirst( name, 0, 0 );
 	while (s)
 	{
-		remove (s);
+		FS_remove (s);
 		s = Sys_FindNext( 0, 0 );
 	}
 	Sys_FindClose ();
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sv2", FS_Gamedir (), savename);
+	FS_CasePath (name);
 	s = Sys_FindFirst(name, 0, 0 );
 	while (s)
 	{
-		remove (s);
+		FS_remove (s);
 		s = Sys_FindNext( 0, 0 );
 	}
 	Sys_FindClose ();
@@ -198,10 +200,10 @@ void CopyFile (char *src, char *dst)
 
 	Com_DPrintf ("CopyFile (%s, %s)\n", src, dst);
 
-	f1 = fopen (src, "rb");
+	f1 = FS_fopen (src, "rb");
 	if (!f1)
 		return;
-	f2 = fopen (dst, "wb");
+	f2 = FS_fopen (dst, "wb");
 	if (!f2)
 	{
 		fclose (f1);
@@ -249,6 +251,7 @@ void SV_CopySaveGame (char *src, char *dst)
 	Com_sprintf (name, sizeof(name), "%s/save/%s/", FS_Gamedir(), src);
 	len = strlen(name);
 	Com_sprintf (name, sizeof(name), "%s/save/%s/*.sav", FS_Gamedir(), src);
+	FS_CasePath (name);
 	found = Sys_FindFirst(name, 0, 0 );
 	while (found)
 	{
@@ -284,7 +287,7 @@ void SV_WriteLevelFile (void)
 	Com_DPrintf("SV_WriteLevelFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sv2", FS_Gamedir(), sv.name);
-	f = fopen(name, "wb");
+	f = FS_fopen(name, "wb");
 	if (!f)
 	{
 		Com_Printf ("Failed to open %s\n", name);
@@ -312,7 +315,7 @@ void SV_ReadLevelFile (void)
 	Com_DPrintf("SV_ReadLevelFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sv2", FS_Gamedir(), sv.name);
-	f = fopen(name, "rb");
+	f = FS_fopen(name, "rb");
 	if (!f)
 	{
 		Com_Printf ("Failed to open %s\n", name);
@@ -344,7 +347,7 @@ void SV_WriteServerFile (qboolean autosave)
 	Com_DPrintf("SV_WriteServerFile(%s)\n", autosave ? "true" : "false");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/server.ssv", FS_Gamedir());
-	f = fopen (name, "wb");
+	f = FS_fopen (name, "wb");
 	if (!f)
 	{
 		Com_Printf ("Couldn't write %s\n", name);
@@ -424,7 +427,7 @@ void SV_ReadServerFile (void)
 	Com_DPrintf("SV_ReadServerFile()\n");
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/server.ssv", FS_Gamedir());
-	f = fopen (name, "rb");
+	f = FS_fopen (name, "rb");
 	if (!f)
 	{
 		Com_Printf ("Couldn't read %s\n", name);
@@ -450,7 +453,7 @@ void SV_ReadServerFile (void)
 	fclose (f);
 
 	// start a new game fresh with new cvars
-	SV_InitGame ();
+	SV_InitGame (false);
 
 	strcpy (svs.mapcmd, mapcmd);
 
@@ -476,6 +479,55 @@ void PF_SaveCurrentGame (void)
 
 
 
+static qboolean SV_IsSlash (char c)
+{
+	return c == '/' || c == '\\';
+}
+
+/*
+==================
+SV_LocalPath
+
+A path from the root of a local drive: "/dir/x", "\dir\x" or "c:\dir\x". A network path ("\\host\share\x") is not.
+==================
+*/
+static qboolean SV_LocalPath (const char *path)
+{
+	if (path[0] && path[1] == ':')
+		path += 2;
+	return SV_IsSlash (path[0]) && !SV_IsSlash (path[1]);
+}
+
+/*
+==================
+SV_MapCommand
+
+SV_Map for the map a command gave. A .dm2 given by its full path on a local drive is played from there and not from
+demos/: SV_Map gets its file name, SV_BeginDemoserver opens sv_demopath.
+==================
+*/
+static void SV_MapCommand (qboolean attractloop, char *map)
+{
+	char	*ext = strrchr (map, '.');
+
+	sv_demopath[0] = 0;
+	if (SV_LocalPath (map) && ext && !Q_stricmp (ext, ".dm2"))
+	{
+		char	*name;
+
+		for (name = map + strlen (map); name > map && !SV_IsSlash (name[-1]); name--)
+			;
+		if (strlen (map) >= sizeof(sv_demopath) || strlen (name) >= MAX_QPATH)
+		{
+			Com_Printf ("%s is too long.\n", map);
+			return;
+		}
+		strcpy (sv_demopath, map);
+		map = name;
+	}
+	SV_Map (attractloop, map, false);
+}
+
 /*
 ==================
 SV_DemoMap_f
@@ -485,7 +537,7 @@ Puts the server in demo mode on a specific map/cinematic
 */
 void SV_DemoMap_f (void)
 {
-	SV_Map (true, Cmd_Argv(1), false );
+	SV_MapCommand (true, Cmd_Argv(1));
 }
 
 /*
@@ -554,13 +606,13 @@ void SV_GameMap_f (void)
 	}
 
 	// start up the next map
-	SV_Map (false, Cmd_Argv(1), false );
+	SV_MapCommand (false, Cmd_Argv(1));
 
 	// archive server state
 	strncpy (svs.mapcmd, Cmd_Argv(1), sizeof(svs.mapcmd)-1);
 
 	// copy off the level to the autosave slot
-	if (!dedicated->value)
+	if (!dedicated->value && sv.state == ss_game)
 	{
 		SV_WriteServerFile (true);
 		SV_CopySaveGame ("current", "save0");
@@ -634,7 +686,7 @@ void SV_Loadgame_f (void)
 
 	// make sure the server.ssv file exists
 	Com_sprintf (name, sizeof(name), "%s/save/%s/server.ssv", FS_Gamedir(), Cmd_Argv(1));
-	f = fopen (name, "rb");
+	f = FS_fopen (name, "rb");
 	if (!f)
 	{
 		Com_Printf ("No such savegame: %s\n", name);
@@ -923,7 +975,7 @@ void SV_DumpUser_f (void)
 		return;
 
 	Com_Printf ("userinfo\n");
-	Com_Printf ("--------\n");
+	Com_PrintfEx (LA_SERVER, LL_INFO, 0, "--------\n");	// a plain print would be taken for an init ruler (debug)
 	Info_Print (sv_client->userinfo);
 
 }
@@ -970,7 +1022,7 @@ void SV_ServerRecord_f (void)
 
 	Com_Printf ("recording to %s.\n", name);
 	FS_CreatePath (name);
-	svs.demofile = fopen (name, "wb");
+	svs.demofile = FS_fopen (name, "wb");
 	if (!svs.demofile)
 	{
 		Com_Printf ("ERROR: couldn't open.\n");
@@ -1048,7 +1100,7 @@ Let the game dll handle a command
 */
 void SV_ServerCommand_f (void)
 {
-	if (!ge)
+	if (!SV_GameLoaded ())
 	{
 		Com_Printf ("No game loaded.\n");
 		return;

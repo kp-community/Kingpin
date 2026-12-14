@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -27,24 +27,73 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 #include "gl_crash.h"
+#include "gl_imgdec.h"
 
 model_t	*loadmodel;
 int		modfilelen;
 
-void Mod_LoadSpriteModel (model_t *mod, void *buffer);
-void Mod_LoadBrushModel (model_t *mod, void *buffer);
-void Mod_LoadAliasModel (model_t *mod, void *buffer);
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
-model_t *Mod_LoadModel (model_t *mod, qboolean crash);
+static void Mod_LoadSpriteModel (model_t *mod, void *buffer);
+static void Mod_LoadBrushModel (model_t *mod, void *buffer);
+static void Mod_LoadAliasModel (model_t *mod, void *buffer);
+static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
 
 byte	mod_novis[MAX_MAP_LEAFS/8];
 
-#define	MAX_MOD_KNOWN	512
-model_t	mod_known[MAX_MOD_KNOWN];
-int		mod_numknown;
+// The known models live in blocks that are added as the table grows and are not moved or freed before shutdown, so
+// a model_t pointer the client holds stays valid however many models are registered. Slot 0 is the world.
+#define	MOD_BLOCK_MODELS	64
+
+static model_t	**mod_blocks;
+static int		mod_numknown;		// slots in use (some may be empty)
 
 // the inline * models from the current map are kept seperate
-model_t	mod_inline[MAX_MOD_KNOWN];
+#define	MAX_MOD_INLINE	512
+model_t	mod_inline[MAX_MOD_INLINE];
+
+/*
+===============
+Mod_Slot
+
+The model in a slot of the table (slot < mod_numknown)
+===============
+*/
+static model_t *Mod_Slot (int slot)
+{
+	return &mod_blocks[slot / MOD_BLOCK_MODELS][slot % MOD_BLOCK_MODELS];
+}
+
+/*
+===============
+Mod_KnownModel
+
+The model in a slot of the table, or NULL past the last one: for walking every model
+===============
+*/
+model_t *Mod_KnownModel (int slot)
+{
+	if (slot < 0 || slot >= mod_numknown)
+		return NULL;
+	return Mod_Slot (slot);
+}
+
+/*
+===============
+Mod_NewSlot
+
+Takes the next slot of the table, adding a block when the last one is full
+===============
+*/
+static model_t *Mod_NewSlot (void)
+{
+	if (mod_numknown % MOD_BLOCK_MODELS == 0)
+	{
+		int		numBlocks = mod_numknown / MOD_BLOCK_MODELS;
+
+		mod_blocks = R_Realloc (mod_blocks, (numBlocks + 1) * sizeof(*mod_blocks), "Mod_NewSlot");
+		mod_blocks[numBlocks] = R_Calloc (MOD_BLOCK_MODELS, sizeof(model_t), "Mod_NewSlot");
+	}
+	return Mod_Slot (mod_numknown++);
+}
 
 int		registration_sequence;
 
@@ -140,6 +189,16 @@ byte *Mod_ClusterPVS (int cluster, model_t *model)
 
 //===============================================================================
 
+// the modellist mark of an MD2 / MDX model: H its file has sub-unit positions (HD frames), D r_dewobble smoothed them
+static char Mod_ListMark (const model_t *mod)
+{
+	const rmodel_t	*rm = mod->type == mod_alias ? mod->rm : NULL;
+
+	if (!rm || rm->gltf || !rm->fpos)
+		return ' ';
+	return rm->dewobbled ? 'D' : 'H';
+}
+
 /*
 ================
 Mod_Modellist_f
@@ -153,11 +212,11 @@ void Mod_Modellist_f (void)
 
 	total = 0;
 	R_Printf (PRINT_ALL,"Loaded models:\n");
-	for (i=0, mod=mod_known ; i < mod_numknown ; i++, mod++)
+	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
 		if (!mod->name[0])
 			continue;
-		R_Printf (PRINT_ALL, "%8i : %s\n",mod->extradatasize, mod->name);
+		R_Printf (PRINT_ALL, "%c %8i : %s\n", Mod_ListMark (mod), mod->extradatasize, mod->name);
 		total += mod->extradatasize;
 	}
 	R_Printf (PRINT_ALL, "Total resident: %i\n", total);
@@ -191,7 +250,7 @@ model_t *Mod_ForName (char *name, qboolean crash)
 
 	if (!Lag_Active () || !name || !name[0] || name[0] == '*')
 		return Mod_ForName_ (name, crash);
-	for (i = 0, m = mod_known; i < mod_numknown; i++, m++)
+	for (i = 0; (m = Mod_KnownModel (i)) != NULL; i++)
 		if (m->name[0] && !strcmp (m->name, name))
 		{
 			known = 1;
@@ -227,7 +286,7 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	}
 
 	// already loaded
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			continue;
@@ -235,18 +294,14 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 			return model;
 	}
 
-	// take the first empty slot, or grow the list by one
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	// take the first empty slot, or grow the table by one
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			break;
 	}
-	if (slot == mod_numknown)
-	{
-		if (mod_numknown == MAX_MOD_KNOWN)
-			ri.Sys_Error (ERR_DROP, "mod_numknown == MAX_MOD_KNOWN");
-		mod_numknown++;
-	}
+	if (!model)
+		model = Mod_NewSlot ();
 	strncpy (model->name, name, sizeof(model->name) - 1);
 	model->name[sizeof(model->name) - 1] = 0;
 
@@ -293,8 +348,8 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		return model;
 	}
 
-	// pick the loader from the file's magic number
-	switch (LittleLong (*(unsigned *)fileData))
+	// pick the loader from the file's magic number; a file shorter than the number has none
+	switch (modfilelen >= 4 ? LittleLong (*(unsigned *)fileData) : 0)
 	{
 	case IDALIASHEADER:
 	case IDMDXHEADER:
@@ -307,9 +362,9 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		break;
 
 	case IDBSPHEADER:
-		// 16 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
-		// takes 12 MB on x86-64)
-		loadmodel->extradata = Hunk_Begin (0x1000000 * (int)(sizeof (void *) / 4));
+		// 24 MB on 32-bit; twice that with 8-byte pointers, which make the map's structures larger (a 4 MB .bsp
+		// takes 12 MB on x86-64), and the room for the second copy of the lighting (less than the file's size)
+		loadmodel->extradata = Hunk_Begin (0x1800000 * (int)(sizeof (void *) / 4) + modfilelen);
 		Mod_LoadBrushModel (model, fileData);
 		break;
 
@@ -346,10 +401,14 @@ void Mod_LoadLighting (lump_t *l)
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
+		loadmodel->lightsize = 0;
 		return;
 	}
-	loadmodel->lightdata = Hunk_Alloc ( l->filelen);	
+	// the lighting twice: the second copy is the map's light, which light paint leaves alone (R_LightPoint reads it)
+	loadmodel->lightdata = Hunk_Alloc (2 * l->filelen);
+	loadmodel->lightsize = l->filelen;
 	memcpy (loadmodel->lightdata, mod_base + l->fileofs, l->filelen);
+	memcpy (loadmodel->lightdata + l->filelen, mod_base + l->fileofs, l->filelen);
 }
 
 
@@ -535,21 +594,21 @@ static int Mod_TestSpecular (int surfFlags, const char *textureName)
 	notChosen = 0;
 	if (surfFlags & SURF_METAL)
 	{
-		if (surfFlags & 0x103c)
+		if (surfFlags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP))
 			notChosen = 1;
 		else
 			surfFlags |= SURF_SPECULAR;
 	}
 	else
 	{
-		if ((surfFlags & 0x103c) || (gl_test_specular->value != 3.0f && !strstr (textureName, "metals/")))
+		if ((surfFlags & (SURF_SEE_THROUGH | SURF_NOLIGHTMAP)) || (gl_test_specular->value != 3.0f && !strstr (textureName, "metals/")))
 			notChosen = 1;
 		else
 			surfFlags |= SURF_SPECULAR;
 	}
 
 	// level 4 and up also takes most of the rest
-	if (notChosen && testLevel >= 4 && !(surfFlags & 0x100c))
+	if (notChosen && testLevel >= 4 && !(surfFlags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
 		surfFlags |= SURF_SPECULAR;
 
 	return surfFlags;
@@ -586,13 +645,9 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", src->texture);
 
-		// wire fences are drawn with the translucent surfaces
-		if (dst->flags & SURF_ALPHA)
-			dst->flags |= SURF_TRANS33;
-
 		dst->flags = Mod_TestSpecular (dst->flags, src->texture);
 
-		if (!(dst->flags & 0x100c))
+		if (!(dst->flags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
 			tex_spec_alpha = 1;
 		if (dst->flags & SURF_ALPHA)
 			dst->image = GL_FindImage (imageName, IT_ALPHA_WALL);
@@ -610,6 +665,9 @@ int Mod_LoadTexinfo (lump_t *lump)
 		dst->wmat = material;
 		if (RM_WorldMat (material, dst->flags, (const rm_propset_t *)dst->image->props) && material->differs)
 			R_Printf (PRINT_ALL, "%s: material from its .props (differs %x)\n", imageName, material->differs);
+		// a fence's alpha test: above 0.6, or above 0.03 for a picture with a transparent border (a .props alpha wins)
+		if ((dst->flags & SURF_ALPHA) && !RM_ImagePropsAlpha ((const rm_propset_t *)dst->image->props))
+			material->alpha_value = dst->image->alpha_border ? 0.03f : 0.6f;
 		if (material->env == 2)
 		{
 			material->env_image = GL_FindImage (material->env_path, it_skin);
@@ -689,10 +747,85 @@ void CalcSurfaceExtents (msurface_t *s)
 }
 
 
-void GL_BuildPolygonFromSurface(msurface_t *fa);
-void GL_CreateSurfaceLightmap (msurface_t *surf);
-void GL_EndBuildingLightmaps (void);
-void GL_BeginBuildingLightmaps (model_t *m);
+/*
+=================
+Mod_NeutralLightmap
+
+The first style of a translucent surface's lightmap, at the given offset in the lightdata, is set
+to the texture's own brightness, the level the original game draws translucent surfaces at;
+dynamic lights and light paint add to it. The map's own copy of the lighting gets the same level.
+False when the offset is not inside the lightdata.
+=================
+*/
+static qboolean Mod_NeutralLightmap (msurface_t *surf, int lightOffset)
+{
+	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
+	int		level = (int)(gl_state.inverse_intensity * 255);
+
+	if (lightOffset < 0 || size > loadmodel->lightsize - lightOffset)
+		return false;
+	memset (surf->samples, level, size);
+	memset (surf->samples + loadmodel->lightsize, level, size);
+	return true;
+}
+
+/*
+=================
+Mod_TranslucentLightmap
+
+A translucent face (SURF_TRANS33 / SURF_TRANS66, not water) is lit: its lightmap starts at the level it was
+drawn at before, and dynamic lights and light paint add to it. A face with the map author's SURF_BAKED_LIGHT, and
+a fence (SURF_ALPHA), keep the lightmap the map was compiled with. A face without light data is drawn flat, as
+before: SURF_UNLIT, no lightmap.
+=================
+*/
+static void Mod_TranslucentLightmap (msurface_t *surf, int lightOffset)
+{
+	if (surf->texinfo->flags & (SURF_ALPHA | SURF_BAKED_LIGHT))
+		return;
+	if (!surf->samples || !Mod_NeutralLightmap (surf, lightOffset))
+		surf->flags |= SURF_UNLIT;
+}
+
+/*
+=================
+Mod_FitFenceTile
+
+A fence (SURF_ALPHA with an image that has alpha) whose polygon fits one tile of its texture from top to bottom
+(to within half a texel) has its texture coordinates moved into that tile. Unless it stays half a texel clear of
+both edges, or the texture's .props already clamps it, it is drawn with the texture's T wrap clamped to the edge
+(SURF_CLAMP_T): a fence's edge row would otherwise blend with the opposite edge's.
+=================
+*/
+static void Mod_FitFenceTile (msurface_t *surf)
+{
+	glpoly_t	*poly = surf->polys;
+	image_t		*image = surf->texinfo->image;
+	float		half, base, lowest, highest, *vert;
+	int			vertNum;
+
+	if (!(surf->texinfo->flags & SURF_ALPHA) || !image->has_alpha || !poly || poly->next || poly->chain)
+		return;
+
+	lowest = highest = poly->verts[0][4];
+	for (vertNum = 1, vert = poly->verts[1]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+	{
+		if (vert[4] < lowest)
+			lowest = vert[4];
+		else if (vert[4] > highest)
+			highest = vert[4];
+	}
+
+	half = 0.5f / image->height;
+	base = floor (half + lowest);
+	if (half <= highest - base - 1.0f)
+		return;
+
+	for (vertNum = 0, vert = poly->verts[0]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+		vert[4] -= base;
+	if ((lowest - base < half || highest - base > 1.0f - half) && !RM_ImagePropsWrap ((const rm_propset_t *)image->props))
+		surf->flags |= SURF_CLAMP_T;
+}
 
 /*
 =================
@@ -767,11 +900,19 @@ void Mod_LoadFaces (lump_t *lump)
 		}
 
 		// the lightmap and the polygon
-		if (!(dst->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP)))
-			GL_CreateSurfaceLightmap (dst);
+		if (!(dst->texinfo->flags & SURF_NOLIGHTMAP))
+		{
+			if (dst->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
+				Mod_TranslucentLightmap (dst, lightOffset);
+			if (!(dst->flags & SURF_UNLIT))
+				GL_CreateSurfaceLightmap (dst);
+		}
 
 		if (!(dst->texinfo->flags & SURF_WARP))
+		{
 			GL_BuildPolygonFromSurface(dst);
+			Mod_FitFenceTile (dst);
+		}
 	}
 
 	// the map overlay's triangles become world surfaces too
@@ -853,6 +994,7 @@ void Mod_LoadLeafs (lump_t *lump)
 	dleaf_t		*src;
 	mleaf_t		*dst;
 	int			leafNum, axis, count;
+	int			firstFace, numFaces, cluster;
 
 	src = (void *)(mod_base + lump->fileofs);
 	if (lump->filelen % sizeof(*src))
@@ -873,11 +1015,18 @@ void Mod_LoadLeafs (lump_t *lump)
 
 		dst->contents = LittleLong(src->contents);
 
-		dst->cluster = LittleShort(src->cluster);
+		cluster = LittleShort(src->cluster);
+		if (cluster < -1 || (loadmodel->vis && cluster >= loadmodel->vis->numclusters))
+			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad cluster number %i in %s", cluster, loadmodel->name);
+		dst->cluster = cluster;
 		dst->area = LittleShort(src->area);
 
-		dst->firstmarksurface = loadmodel->marksurfaces + LittleShort(src->firstleafface);
-		dst->nummarksurfaces = LittleShort(src->numleaffaces);
+		firstFace = (unsigned short)LittleShort (src->firstleafface);
+		numFaces = (unsigned short)LittleShort (src->numleaffaces);
+		if (firstFace + numFaces > loadmodel->nummarksurfaces)
+			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad firstleafface number %i (%i faces) in %s", firstFace, numFaces, loadmodel->name);
+		dst->firstmarksurface = loadmodel->marksurfaces + firstFace;
+		dst->nummarksurfaces = numFaces;
 	}
 }
 
@@ -982,14 +1131,14 @@ void Mod_LoadPlanes (lump_t *l)
 Mod_LoadBrushModel
 =================
 */
-void Mod_LoadBrushModel (model_t *mod, void *buffer)
+static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
 	int			version, word, subNum;
 	dheader_t	*header;
 	mmodel_t	*submodel;
 
 	loadmodel->type = mod_brush;
-	if (loadmodel != mod_known)
+	if (loadmodel != Mod_Slot (0))
 		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
 
 	header = (dheader_t *)buffer;
@@ -1218,7 +1367,6 @@ texture, and the environment image (env = engine: textures/reflmap.tga; PATH). A
 here, where they are decoded (RM_PbrImageCheck): the errors are counted in mod_pbr_errors. Idempotent per material (pbr_done).
 =================
 */
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
 static int	mod_pbr_errors;
 
 static image_t *Mod_PbrNeutral (int kind)
@@ -1686,7 +1834,6 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 // the other replacements (a mod's own original beats main/hires). NULL when there is none.
 static byte *Mod_FindHires (const char *name, int *len)
 {
-	extern cvar_t	*r_hires;
 	char			alt[MAX_QPATH + 8];
 	void			*buf = NULL;
 	int				orank, rrank, n;
@@ -1710,7 +1857,7 @@ static byte *Mod_FindHires (const char *name, int *len)
 	return (byte *)buf;
 }
 
-void Mod_LoadAliasModel (model_t *mod, void *buffer)
+static void Mod_LoadAliasModel (model_t *mod, void *buffer)
 {
 	Mod_LoadAliasModelEx (mod, buffer, NULL, 0, 0);
 }
@@ -1718,7 +1865,7 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 // buffer: the original's file (X.mdx / X.md2), loaded and replaced as before; or NULL with gonly: a glTF-only model or, with
 // gkind RM_REP_MD3, an MD3-only model, whose synthetic original (RM_GltfOrigin / RM_Md3Origin) supplies what an original
 // would; gonly is freed here (FS_FreeFile)
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
+static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
 {
 	rm_arena_t	arena, orig_arena, garena;
 	rm_error_t	err;
@@ -1904,7 +2051,7 @@ SPRITE MODELS
 Mod_LoadSpriteModel
 =================
 */
-void Mod_LoadSpriteModel (model_t *mod, void *buffer)
+static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 {
 	dsprite_t	*sprin, *sprout;
 	int			i;
@@ -1971,11 +2118,11 @@ Specifies the model that will be used as the world
 void R_BeginRegistration (char *mapName)
 {
 	char	bspPath[MAX_QPATH];
-	cvar_t	*flushmapVar;
 
+	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
 
-	// "pawn" maps keep the models of the previous sequence
+	// "pawn" maps keep the images of the previous sequence
 	if (!strstr (mapName, "pawn"))
 		registration_sequence++;
 
@@ -1986,10 +2133,8 @@ void R_BeginRegistration (char *mapName)
 
 	Com_sprintf (bspPath, sizeof(bspPath), "maps/%s.bsp", mapName);
 
-	// a different map (or flushmap) frees the old one, so the world is always mod_known[0]
-	flushmapVar = ri.Cvar_Get ("flushmap", "0", 0);
-	if (strcmp(mod_known[0].name, bspPath) || flushmapVar->value)
-		Mod_Free (&mod_known[0]);
+	// flushmap is read by the engine's collision map loader; make the cvar exist
+	ri.Cvar_Get ("flushmap", "0", 0);
 	r_worldmodel = Mod_ForName(bspPath, true);
 
 	r_viewcluster = -1;
@@ -2078,6 +2223,23 @@ static void Mod_CopyName (char *dest, const char *source, int destSize)
 #pragma GCC diagnostic pop
 #endif
 
+// a skin image; a missing pain skin (<skin>p1.tga, <skin>p2.tga) falls back to the plain <skin>.tga
+static image_t *Mod_FindSkin (char *path)
+{
+	image_t	*skin = GL_FindImage (path, it_sprite);
+	int		len;
+
+	if (skin)
+		return skin;
+	len = strlen (path);
+	if (len > 6 && path[len - 6] == 'p' && (path[len - 5] == '1' || path[len - 5] == '2'))
+	{
+		strcpy (path + len - 6, ".tga");
+		skin = GL_FindImage (path, it_sprite);
+	}
+	return skin;
+}
+
 void R_AddModelSkin (struct model_s *model, char *name)
 {
 	char	skinPath[MAX_QPATH], modelBase[MAX_QPATH], scratch[MAX_QPATH];
@@ -2141,7 +2303,7 @@ void R_AddModelSkin (struct model_s *model, char *name)
 	{
 		if (model->skins[index])
 			continue;
-		model->skins[index] = GL_FindImage (scratch, it_sprite);
+		model->skins[index] = Mod_FindSkin (scratch);
 		if (index == 0)
 			Mod_PropsTextures (model);
 		break;
@@ -2160,7 +2322,7 @@ void R_EndRegistration (void)
 	int		slot;
 	model_t	*model;
 
-	for (slot = 0, model = mod_known; slot < mod_numknown; slot++, model++)
+	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
 			continue;
@@ -2205,10 +2367,30 @@ Mod_FreeAll
 void Mod_FreeAll (void)
 {
 	int		i;
+	model_t	*mod;
 
-	for (i = 0; i < mod_numknown; i++)
+	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
-		if (mod_known[i].extradatasize)
-			Mod_Free (&mod_known[i]);
+		if (mod->extradatasize)
+			Mod_Free (mod);
 	}
+}
+
+/*
+================
+Mod_Shutdown
+
+Frees every model and the table's blocks
+================
+*/
+void Mod_Shutdown (void)
+{
+	int		i;
+
+	Mod_FreeAll ();
+	for (i = 0; i * MOD_BLOCK_MODELS < mod_numknown; i++)
+		free (mod_blocks[i]);
+	free (mod_blocks);
+	mod_blocks = NULL;
+	mod_numknown = 0;
 }

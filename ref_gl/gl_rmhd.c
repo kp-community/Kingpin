@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -41,9 +41,6 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_MODEL
 #include "gl_local.h"
 #include "gl_rmodel.h"
-
-#define NUMVERTEXNORMALS	162
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
 
 cvar_t	*r_dewobble;
 

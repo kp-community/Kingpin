@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -89,7 +89,7 @@ typedef struct
 
 #define	MAX_TRIANGLES	4096
 #define MAX_VERTS		2048
-#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches (gl_envmap.c uses the literal)
+#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches
 #define MAX_FRAMES		512
 #define MAX_MD2SKINS	64
 #define	MAX_SKINNAME	64
@@ -214,7 +214,7 @@ typedef struct
 typedef struct
 {
 	int			type;			// sprite type (99 - 109 are muzzle flashes)
-	int			flags;			// 1: no offset
+	int			flags;			// SFX_FLAG_* of the sprites; SFX_FLAG_GRAVITY also leaves out the offset
 	int			mode;			// 0: along z, 1: along the vertex / triangle normal
 	int			speed;
 	float		offset;

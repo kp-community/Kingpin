@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 
 edict_t	*sv_player;
+char	sv_demopath[MAX_OSPATH];
 
 /*
 ============================================================
@@ -41,11 +42,24 @@ SV_BeginDemoServer
 void SV_BeginDemoserver (void)
 {
 	char		name[MAX_OSPATH];
+	int			length;
 
-	Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
-	FS_FOpenFile (name, &sv.demofile, 1);
+	if (sv.demofile)
+		fclose (sv.demofile);
+	if (sv_demopath[0])
+	{
+		Com_sprintf (name, sizeof(name), "%s", sv_demopath);
+		sv.demofile = FS_fopen (name, "rb");
+		length = sv.demofile ? FS_filelength (sv.demofile) : 0;
+	}
+	else
+	{
+		Com_sprintf (name, sizeof(name), "demos/%s", sv.name);
+		length = FS_FOpenFile (name, &sv.demofile, 1);
+	}
 	if (!sv.demofile)
 		Com_Error (ERR_DROP, "Couldn't open %s\n", name);
+	SV_DemoBegin (length);
 }
 
 /*
@@ -276,6 +290,8 @@ void SV_Begin_f (void)
 	// handle the case of a level changing while a client was connecting
 	if ( atoi(Cmd_Argv(1)) != svs.spawncount )
 	{
+		if (sv.demofile)
+			return;
 		Com_Printf ("SV_Begin_f from different level\n");
 		SV_New_f ();
 		return;
@@ -390,12 +406,6 @@ second argument is stored in the Kingpin client_t member.
 void SV_BeginDownload5_f (void)
 {
 	char	*name;
-	extern	cvar_t *allow_download;
-	extern	cvar_t *allow_download_players;
-	extern	cvar_t *allow_download_models;
-	extern	cvar_t *allow_download_sounds;
-	extern	cvar_t *allow_download_maps;
-	extern	int		file_from_pak;
 	int		offset = 0;
 	int		kpval;
 
@@ -495,12 +505,6 @@ SV_BeginDownload_f
 void SV_BeginDownload_f(void)
 {
 	char	*name;
-	extern	cvar_t *allow_download;
-	extern	cvar_t *allow_download_players;
-	extern	cvar_t *allow_download_models;
-	extern	cvar_t *allow_download_sounds;
-	extern	cvar_t *allow_download_maps;
-	extern	int		file_from_pak; // ZOID did file come from pak?
 	int offset = 0;
 
 	name = Cmd_Argv(1);
@@ -688,9 +692,6 @@ ucmd_t ucmds[] =
 SV_ExecuteUserCommand
 ==================
 */
-void KeyDown (void *b);
-void KeyUp (void *b);
-extern char in_activate[];	// kbutton_t (cl_input.c, "+activate" / "-activate")
 void SV_ExecuteUserCommand (char *s)
 {
 	ucmd_t	*u;
@@ -708,10 +709,10 @@ void SV_ExecuteUserCommand (char *s)
 		}
 
 	if (!strcmp (Cmd_Argv(0), "+activate"))
-		KeyDown (in_activate);
+		KeyDown (&in_activate);
 	else if (!strcmp (Cmd_Argv(0), "-activate"))
 	{
-		KeyUp (in_activate);
+		KeyUp (&in_activate);
 		return;
 	}
 

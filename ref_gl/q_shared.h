@@ -6,7 +6,7 @@
 
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -49,8 +49,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <time.h>
 
 
-// the x86 assembly paths: MSVC for 32-bit x86 only (q_platform.h); every other build takes the C paths
-#if KP_MSVC_X86 && !defined C_ONLY
+// the x86 assembly paths (Q_ftol, BoxOnPlaneSide): MSVC for 32-bit x86 only (q_platform.h); every other build takes the
+// C paths, Clang (clang-cl, for clang-tidy) too, as it cannot parse them
+#if KP_MSVC_X86 && !defined C_ONLY && !defined __clang__
 #define id386	1
 #else
 #define id386	0
@@ -72,7 +73,7 @@ typedef enum {false, true}	qboolean;
 
 
 // random value in -1 .. 1
-#define	RANDOM	(((float)rand () / RAND_MAX) * 2.0 - 1.0)
+#define	RANDOM	(((float)Q_rand () / Q_RAND_MAX) * 2.0 - 1.0)
 
 // angle indexes
 #define	PITCH				0		// up / down
@@ -161,7 +162,7 @@ extern vec3_t vec3_origin;
 //float Q_fabs (float f);
 //#define	fabs(f) Q_fabs(f)
 // float to integer, rounded to nearest (the FPU's mode), not truncated: callers rely on the rounding
-#if KP_MSVC_X86 && !defined C_ONLY
+#if id386
 extern long Q_ftol( float f );
 #else
 #define Q_ftol( f ) lrintf (f)
@@ -202,12 +203,28 @@ void VectorInverse (vec3_t v);
 void VectorScale (vec3_t in, vec_t scale, vec3_t out);
 int Q_log2(int val);
 
+#define Q_RAND_MAX	0x7fff
+int Q_rand (void);
+void Q_srand (unsigned int seed);
+
 void R_ConcatRotations (float in1[3][3], float in2[3][3], float out[3][3]);
 void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4]);
 
 void AngleVectors (vec3_t angles, vec3_t forward, vec3_t right, vec3_t up);
 int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *plane);
 float	anglemod(float a);
+// v truncated to an int; beyond int's range (or NaN) only whole turns of 65536
+// are removed first (NaN and infinity give 0), so the low 16 bits are kept
+static inline int AngleToInt(double v)
+{
+	if (!(v > -2147483649.0 && v < 2147483648.0))
+	{
+		v = fmod (v, 65536.0);
+		if (v != v)
+			v = 0;
+	}
+	return (int)v;
+}
 float LerpAngle (float a1, float a2, float frac);
 float AngleDiff (float a2, float a1);
 
@@ -302,21 +319,6 @@ void	*Hunk_Begin (int maxsize);
 void	*Hunk_Alloc (int size);
 void	Hunk_Free (void *buf);
 int		Hunk_End (void);
-
-// directory searching
-#define SFF_ARCH    0x01
-#define SFF_HIDDEN  0x02
-#define SFF_RDONLY  0x04
-#define SFF_SUBDIR  0x08
-#define SFF_SYSTEM  0x10
-
-/*
-** pass in an attribute mask of things you wish to REJECT
-*/
-char	*Sys_FindFirst (char *path, unsigned musthave, unsigned canthave );
-char	*Sys_FindNext ( unsigned musthave, unsigned canthave );
-void	Sys_FindClose (void);
-
 
 // this is only here so the functions in q_shared.c and q_shwin.c can link
 void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
@@ -413,6 +415,8 @@ COLLISION DETECTION
 #define	SURF_SPECULAR		0x400		// specular highlight from light flares
 #define	SURF_DIFFUSE		0x800		// with SURF_SPECULAR: wider, softer highlight
 #define	SURF_ALPHA			0x1000		// wire-fence alpha
+#define	SURF_REFLECT_WEAK	0x4000		// window: a faint reflection of the sky
+#define	SURF_REFLECT_STRONG	0x8000		// window: a stronger reflection of the sky
 // materials (footstep and impact sounds)
 #define	SURF_WATER			0x80000
 #define	SURF_CONCRETE		0x100000
@@ -659,6 +663,7 @@ typedef struct
 #define RF_SHELL_RED		1024
 #define	RF_SHELL_GREEN		2048
 #define RF_SHELL_BLUE		4096
+#define	RF_SHELL_MASK		(RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE)	// any colour shell
 #define	RF_REFL_MAP			8192
 #define	RF_FACING			16384
 #define	RF_FACINGUP			32768
@@ -1115,7 +1120,7 @@ typedef enum
 ==========================================================
 */
 
-#define	ANGLE2SHORT(x)	((int)((x)*65536/360) & 65535)
+#define	ANGLE2SHORT(x)	(AngleToInt((x)*65536/360) & 65535)
 #define	SHORT2ANGLE(x)	((x)*(360.0/65536))
 
 

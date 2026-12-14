@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -66,8 +66,6 @@ See the GNU General Public License for more details.
 #endif
 
 enum { CR_NONE, CR_RUNNING, CR_CLEAN };
-
-extern qboolean	ref_retail_host;
 
 typedef struct
 {
@@ -222,13 +220,23 @@ static int CR_IsExecutable (DWORD_PTR addr)
 	return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
+// n bytes at addr, copied by the system; 0 when they cannot be read. The scans read other functions' stack frames and
+// code that can be unloaded meanwhile: a load could fault, and a sanitizer build reports it
+static int CR_Read (const void *addr, void *out, SIZE_T n)
+{
+	SIZE_T	got;
+
+	return ReadProcessMemory (GetCurrentProcess (), addr, out, n, &got) && got == n;
+}
+
 // a return address follows a call instruction (E8 rel32, or FF /2 with a 2..7 byte operand)
 static int CR_AfterCall (DWORD_PTR addr)
 {
-	const BYTE	*p = (const BYTE *)addr;
+	BYTE		code[7];
+	const BYTE	*p = code + sizeof (code);		// p[-k]: the byte k before addr
 	int			k;
 
-	if (!CR_IsExecutable (addr - 7) || !CR_IsExecutable (addr - 1))
+	if (!CR_IsExecutable (addr - 7) || !CR_IsExecutable (addr - 1) || !CR_Read ((const void *)(addr - 7), code, sizeof (code)))
 		return 0;
 	if (p[-5] == 0xE8)
 		return 1;
@@ -268,26 +276,22 @@ static int CR_StackList (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *t
 	}
 	else if (eip)
 		len += wsprintfA (out + len, "  eip      " CR_ADDR " (not in a module)\r\n", CR_A (eip));
-	__try
+	for (; esp < top && slots < CR_SCAN && n < CR_FRAMES; esp++, slots++)
 	{
-		for (; esp < top && slots < CR_SCAN && n < CR_FRAMES; esp++, slots++)
-		{
-			DWORD_PTR	v = *esp;
+		DWORD_PTR	v;
 
-			if (v < 0x10000 || !CR_AfterCall (v) || !CR_ModuleOf (v, &base, name, sizeof (name)))
-				continue;
-			wsprintfA (line, "  [%05lX]  %s+0x%08lX%s\r\n", (DWORD)slots * (DWORD)sizeof (DWORD_PTR), name, (DWORD)(v - base),
-				CR_Ours (v) ? "  *" : "");
-			if (len + lstrlenA (line) >= size)
-				break;
-			lstrcpyA (out + len, line);
-			len += lstrlenA (line);
-			ours += CR_Ours (v);
-			n++;
-		}
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
-	{
+		if (!CR_Read (esp, &v, sizeof (v)))
+			break;
+		if (v < 0x10000 || !CR_AfterCall (v) || !CR_ModuleOf (v, &base, name, sizeof (name)))
+			continue;
+		wsprintfA (line, "  [%05lX]  %s+0x%08lX%s\r\n", (DWORD)slots * (DWORD)sizeof (DWORD_PTR), name, (DWORD)(v - base),
+			CR_Ours (v) ? "  *" : "");
+		if (len + lstrlenA (line) >= size)
+			break;
+		lstrcpyA (out + len, line);
+		len += lstrlenA (line);
+		ours += CR_Ours (v);
+		n++;
 	}
 	return ours;
 }
@@ -299,14 +303,14 @@ static int CR_Involved (DWORD_PTR eip, const DWORD_PTR *esp, const DWORD_PTR *to
 
 	if (CR_Ours (eip))
 		return 1;
-	__try
+	for (; esp < top && slots < CR_SCAN; esp++, slots++)
 	{
-		for (; esp < top && slots < CR_SCAN; esp++, slots++)
-			if (CR_Ours (*esp) && CR_AfterCall (*esp))
-				return 1;
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
-	{
+		DWORD_PTR	v;
+
+		if (!CR_Read (esp, &v, sizeof (v)))
+			break;
+		if (CR_Ours (v) && CR_AfterCall (v))
+			return 1;
 	}
 	return 0;
 }
@@ -1276,9 +1280,6 @@ r_bugreport AND r_crashtest
 ==============================================================================
 */
 
-extern model_t	mod_known[];
-extern int		mod_numknown;
-
 static void CR_BugReport_f (void)
 {
 	char		folder[64], dir[MAX_PATH], path[MAX_PATH];
@@ -1316,9 +1317,11 @@ static void CR_BugReport_f (void)
 	Com_sprintf (path, sizeof (path), "%s\\models.txt", dir);
 	if ((f = fopen (path, "w")) != NULL)
 	{
-		for (i = 0; i < mod_numknown; i++)
-			if (mod_known[i].name[0])
-				fprintf (f, "%s\n", mod_known[i].name);
+		model_t	*mod;
+
+		for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
+			if (mod->name[0])
+				fprintf (f, "%s\n", mod->name);
 		fclose (f);
 	}
 	Com_sprintf (path, sizeof (path), "%s\\images.txt", dir);

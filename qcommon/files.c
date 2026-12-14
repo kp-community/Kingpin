@@ -23,8 +23,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /* data defined in this file */
 
-char	fs_last_file[64];
-char	fs_lastfile_set = 0;
+char	fs_last_file[64];			// a copy of the last filename opened
+char	fs_lastfile_set = 0;		// set to 1 on entry to FS_FOpenFile; FS_Read's zero-byte error checks it
 cvar_t	*patch_snapshotfile;
 
 // define this to dissalow any data but the demo pak file
@@ -92,6 +92,93 @@ searchpath_t	*fs_searchpaths;
 searchpath_t	*fs_base_searchpaths;	// without gamedirs
 int				fs_gamedir_rank;		// rank handed to the last FS_AddGameDirectory
 int				fs_base_gamedir_rank;	// fs_gamedir_rank at the end of FS_InitFilesystem (what FS_SetGamedir returns to)
+qboolean		fs_gamedir_changed;		// the game directory has changed since the game started
+
+/*
+The folders of the game directories (basedir, cddir, the home folder) are matched without regard to case too: the one
+path is in takes its spelling, and the names below it are looked up. Any other relative path (below the current folder,
+where the game is started) is looked up whole, any other absolute path not at all.
+*/
+qboolean FS_CasePath (char *path)
+{
+	const char	*roots[3];
+	int			i, len, keep = -1;
+
+	roots[0] = fs_basedir ? fs_basedir->string : "";
+	roots[1] = fs_cddir ? fs_cddir->string : "";
+	roots[2] = Sys_HomeDir ();
+	for (i = 0; i < 3; i++)
+	{
+		len = (int)strlen (roots[i]);
+		if (len > keep && len && !Q_strncasecmp (path, (char *)roots[i], len) && path[len] == '/')
+		{
+			memcpy (path, roots[i], len);
+			keep = len;
+		}
+	}
+	if (keep < 0 && path[0] != '/')
+		keep = 0;
+	return Sys_CasePath (path, keep);
+}
+
+// path with the names on disk, in name (MAX_OSPATH * 2 characters); path itself when it does not fit
+static const char *FS_DiskPath (char *name, const char *path)
+{
+	if (strlen (path) >= MAX_OSPATH * 2)
+		return path;
+	strcpy (name, path);
+	FS_CasePath (name);
+	return name;
+}
+
+// opens path with openfile, and when that fails, the same path with the names on disk
+static FILE *FS_fopenRead (FILE *(*openfile) (const char *, const char *), const char *path, const char *mode)
+{
+	char		name[MAX_OSPATH * 2];
+	const char	*disk;
+	FILE		*f;
+
+	f = openfile (path, mode);
+	if (f)
+		return f;
+	disk = FS_DiskPath (name, path);
+	return strcmp (disk, path) ? openfile (disk, mode) : NULL;
+}
+
+FILE *FS_fopen (const char *path, const char *mode)
+{
+	char	name[MAX_OSPATH * 2];
+
+	if (mode[0] == 'r')
+		return FS_fopenRead (fopen, path, mode);
+	return fopen (FS_DiskPath (name, path), mode);
+}
+
+int FS_rename (const char *from, const char *to)
+{
+	char	name1[MAX_OSPATH * 2], name2[MAX_OSPATH * 2];
+
+	return rename (FS_DiskPath (name1, from), FS_DiskPath (name2, to));
+}
+
+int FS_remove (const char *path)
+{
+	char	name[MAX_OSPATH * 2];
+
+	return remove (FS_DiskPath (name, path));
+}
+
+// path names a file or a folder, as given or with the names on disk
+static qboolean FS_FileExists (const char *path)
+{
+	char		name[MAX_OSPATH * 2];
+	const char	*disk;
+
+	if (Sys_FileExists (path))
+		return true;
+	disk = FS_DiskPath (name, path);
+	return strcmp (disk, path) && Sys_FileExists (disk);
+}
 
 
 /*
@@ -129,13 +216,15 @@ int FS_filelength (FILE *f)
 ============
 FS_CreatePath
 
-Creates any directories needed to store the given filename
+Creates any directories needed to store the given filename. The folders that exist are given their names on disk in
+path first (FS_CasePath).
 ============
 */
 void	FS_CreatePath (char *path)
 {
 	char	*ofs;
 	
+	FS_CasePath (path);
 	for (ofs = path+1 ; *ofs ; ofs++)
 	{
 		if (*ofs == '/')
@@ -162,43 +251,6 @@ void FS_FCloseFile (FILE *f)
 }
 
 
-// RAFAEL
-/*
-	Developer_searchpath
-*/
-int	Developer_searchpath (int who)
-{
-	searchpath_t	*search;
-	int		ch;
-	char	*start;
-	
-	if (who == 1) // xatrix
-		ch = 'x';
-
-	for (search = fs_searchpaths ; search ; search = search->next)
-	{
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-/*
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-*/
-	}
-	return (0);
-
-}
-
-
 /*
 ===========
 FS_FOpenFile
@@ -210,10 +262,13 @@ a seperate file.
 ===========
 */
 int file_from_pak = 0;
-extern char fs_lastfile_set;	/* set to 1 on entry; FS_Read's zero-byte error checks it */
-extern char fs_last_file[64];	/* copy of the last filename opened */
 
-int FS_FOpenFile (char *filename, FILE **file, int warn)
+/*
+The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
+a pak file, and msg gets the debug line to print ("" for none). Prints nothing and writes no global: the sound loader
+thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name).
+*/
+static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize)
 {
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
@@ -221,22 +276,20 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	int				i;
 	filelink_t		*link;
 
-	fs_lastfile_set = 1;
-	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
-	fs_last_file[sizeof(fs_last_file) - 1] = 0;
-
-	file_from_pak = 0;
+	*file = NULL;
+	*frompak = 0;
+	msg[0] = 0;
 
 	// check for links first
 	for (link = fs_links ; link ; link=link->next)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			*file = fopen (netpath, "rb");
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			*file = FS_fopen (netpath, "rb");
 			if (*file)
 			{		
-				Com_DPrintf ("link file: %s\n",netpath);
+				snprintf (msg, msgsize, "link file: %s\n", netpath);
 				return FS_filelength (*file);
 			}
 			return -1;
@@ -256,12 +309,15 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 			for (i=0 ; i<pak->numfiles ; i++)
 				if (!Q_strcasecmp (pak->files[i].name, filename))
 				{	// found it!
-					file_from_pak = 1;
-					Com_DPrintf ("PackFile: %s : %s\n",pak->filename, filename);
+					*frompak = 1;
 				// open a new file on the pakfile
 					*file = fopen (pak->filename, "rb");
 					if (!*file)
-						Com_Error (ERR_FATAL, "Couldn't reopen %s", pak->filename);	
+					{
+						snprintf (msg, msgsize, "%s", pak->filename);
+						return -2;
+					}
+					snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
 					fseek (*file, pak->files[i].filepos, SEEK_SET);
 					return pak->files[i].filelen;
 				}
@@ -270,26 +326,39 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 		{		
 	// check a file in the directory tree
 			
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
-			if (!Sys_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
-			
-			*file = fopen (netpath, "rb");
+
+			*file = FS_fopen (netpath, "rb");
 			if (!*file)
 				continue;
 			
-			Com_DPrintf ("FindFile: %s\n",netpath);
-
+			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
 			return FS_filelength (*file);
 		}
 		
 	}
 
-	if (warn)
-		Com_DPrintf ("FindFile: can't find %s\n", filename);
-	
-	*file = NULL;
+	snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
 	return -1;
+}
+
+int FS_FOpenFile (char *filename, FILE **file, int warn)
+{
+	char	msg[MAX_OSPATH * 2 + 64];
+	int		len;
+
+	fs_lastfile_set = 1;
+	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
+	fs_last_file[sizeof(fs_last_file) - 1] = 0;
+
+	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg));
+	if (len == -2)
+		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len >= 0 || warn)
+		Com_DPrintf ("%s", msg);
+	return len;
 }
 
 
@@ -300,7 +369,6 @@ FS_ReadFile
 Properly handles partial reads
 =================
 */
-void CDAudio_Stop(void);
 #define	MAX_READ	0x10000		// read in blocks of 64k
 void FS_Read (void *buffer, int len, FILE *f)
 {
@@ -391,6 +459,41 @@ int FS_LoadFile (char *path, void **buffer)
 
 /*
 =============
+FS_LoadFileThread
+
+FS_LoadFile for the sound loader thread (client/snd_async.c): the file in malloc'ed memory, to be freed with free. It
+prints nothing and writes no engine state of its own; it reads the search path, which FS_SetGamedir and FS_Link_f change
+only after S_AsyncWait, and the file names it opens are matched without regard to case through Sys_CasePath, whose
+folder-name cache on Unix is locked (unix/q_shunix.c). -1 (and NULL) when the file is not there or cannot be read.
+=============
+*/
+int FS_LoadFileThread (char *path, void **buffer)
+{
+	char	msg[MAX_OSPATH * 2 + 64];
+	FILE	*h;
+	int		len, pak;
+	byte	*buf;
+
+	*buffer = NULL;
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg));
+	if (len < 0)
+		return -1;
+	buf = malloc (len ? len : 1);
+	if (buf && (int)fread (buf, 1, len, h) != len)
+	{
+		free (buf);
+		buf = NULL;
+	}
+	fclose (h);
+	if (!buf)
+		return -1;
+	*buffer = buf;
+	return len;
+}
+
+
+/*
+=============
 FS_FreeFile
 =============
 */
@@ -419,7 +522,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	FILE			*packhandle;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
-	packhandle = fopen(packfile, "rb");
+	packhandle = FS_fopenRead (Sys_FOpenShared, packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
@@ -495,7 +598,7 @@ one takes its name. Said on the console.
 */
 static int FS_FileThere (const char *name)
 {
-	FILE	*f = fopen (name, "rb");
+	FILE	*f = FS_fopen (name, "rb");
 
 	if (!f)
 		return 0;
@@ -518,35 +621,40 @@ static void FS_ApplyPendingPak (const char *pakfile)
 		sprintf (bak, "%s.bak", pakfile);
 		for (i = 1; FS_FileThere (bak) && i < 100; i++)
 			sprintf (bak, "%s.bak%i", pakfile, i);
-		if (FS_FileThere (bak) || rename (pakfile, bak))
+		if (FS_FileThere (bak) || FS_rename (pakfile, bak))
 		{
 			Com_Printf ("WARNING: %s was downloaded but %s cannot be moved aside; the old PAK stays in use\n", newname, pakfile);
 			return;
 		}
 		Com_Printf ("%s kept as %s\n", pakfile, bak);
 	}
-	if (rename (newname, pakfile))
+	if (FS_rename (newname, pakfile))
 		Com_Printf ("WARNING: cannot rename %s to %s\n", newname, pakfile);
 	else
 		Com_Printf ("%s is now in use (downloaded earlier)\n", pakfile);
 }
 
-void FS_AddGameDirectory (char *dir)
+/*
+Adds DIR, with the names of its folders on disk, and its pak files to the head of the search path with the rank
+fs_gamedir_rank, and makes it fs_gamedir.
+*/
+static void FS_AddSearchDirectory (char *dir)
 {
 	int				i;
 	searchpath_t	*search;
 	pack_t			*pak;
-	char			pakfile[MAX_OSPATH];
+	char			path[MAX_OSPATH], pakfile[MAX_OSPATH];
 
 	FS_CheckPathLength ("game directory path", dir, 0);
-	strcpy (fs_gamedir, dir);
+	strcpy (path, dir);
+	FS_CasePath (path);
+	strcpy (fs_gamedir, path);
 
 	//
 	// add the directory to the search path
 	//
-	fs_gamedir_rank++;
 	search = Z_Malloc (sizeof(searchpath_t));
-	strcpy (search->filename, dir);
+	strcpy (search->filename, path);
 	search->gamedir_rank = fs_gamedir_rank;
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
@@ -556,7 +664,8 @@ void FS_AddGameDirectory (char *dir)
 	//
 	for (i=0; i<10; i++)
 	{
-		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", dir, i);
+		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", path, i);
+		FS_CasePath (pakfile);
 		FS_ApplyPendingPak (pakfile);
 		pak = FS_LoadPackFile (pakfile);
 		if (!pak)
@@ -569,6 +678,36 @@ void FS_AddGameDirectory (char *dir)
 	}
 
 
+}
+
+void FS_AddGameDirectory (char *dir)
+{
+	fs_gamedir_rank++;
+	FS_AddSearchDirectory (dir);
+}
+
+/*
+================
+FS_AddHomeDirectory
+
+Adds the home folder's DIR (Sys_HomeDir: ~/.kingpin on Linux; none on Windows) after the install's game directory DIR,
+with the same rank, so it is searched first, and creates it: it is the game directory FS_Gamedir gives from now on, so
+the engine's own files (config, saves, demos, downloads, screenshots, logs) are written there. The game library builds
+its own file names from basedir and game, so it keeps the install's game directory.
+================
+*/
+static void FS_AddHomeDirectory (char *dir)
+{
+	const char	*home = Sys_HomeDir ();
+	char		path[MAX_OSPATH];
+
+	if (!home[0])
+		return;
+	FS_CheckPathLength ("home folder", home, 1 + (int)strlen (dir));
+	Com_sprintf (path, sizeof(path), "%s/%s/", home, dir);
+	FS_CreatePath (path);
+	path[strlen (path) - 1] = 0;
+	FS_AddSearchDirectory (path);
 }
 
 /*
@@ -593,8 +732,8 @@ int FS_FileGamedir (char *filename)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			f = fopen (netpath, "rb");
+			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
+			f = FS_fopen (netpath, "rb");
 			if (!f)
 				return -1;
 			fclose (f);
@@ -613,10 +752,10 @@ int FS_FileGamedir (char *filename)
 		}
 		else
 		{
-			Com_sprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename);
-			if (!Sys_FileExists (netpath))
+			if (snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename) >= (int)sizeof(netpath)
+				|| !FS_FileExists (netpath))
 				continue;
-			f = fopen (netpath, "rb");
+			f = FS_fopen (netpath, "rb");
 			if (!f)
 				continue;
 			fclose (f);
@@ -658,6 +797,7 @@ qboolean FS_HasFiles (char *dir, char *ext)
 		else
 		{
 			Com_sprintf (pattern, sizeof(pattern), "%s/%s*%s", search->filename, dir, ext);
+			FS_CasePath (pattern);
 			found = Sys_FindFirst (pattern, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM) != NULL;
 			Sys_FindClose ();
 			if (found)
@@ -680,6 +820,22 @@ char *FS_Gamedir (void)
 }
 
 /*
+============
+FS_BaseGamedir
+
+Called to find where to write a file that goes to main, whatever the game directory is
+============
+*/
+char *FS_BaseGamedir (void)
+{
+	static char	dir[MAX_OSPATH];
+	const char	*home = Sys_HomeDir ();
+
+	Com_sprintf (dir, sizeof(dir), "%s/%s", home[0] ? home : fs_basedir->string, BASEDIRNAME);
+	return dir;
+}
+
+/*
 =============
 FS_ExecAutoexec
 =============
@@ -687,16 +843,27 @@ FS_ExecAutoexec
 void FS_ExecAutoexec (void)
 {
 	char *dir;
-	char name [MAX_QPATH];
+	const char *roots[2];
+	char name [MAX_OSPATH];
+	int i;
+	qboolean found = false;
 
 	dir = Cvar_VariableString("gamedir");
-	if (*dir)
-		Com_sprintf(name, sizeof(name), "%s/%s/autoexec.cfg", fs_basedir->string, dir); 
-	else
-		Com_sprintf(name, sizeof(name), "%s/%s/autoexec.cfg", fs_basedir->string, BASEDIRNAME); 
-	if (Sys_FindFirst(name, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM))
+	if (!*dir)
+		dir = BASEDIRNAME;
+	roots[0] = fs_basedir->string;
+	roots[1] = Sys_HomeDir ();
+	for (i = 0; i < 2 && !found; i++)
+	{
+		if (i && !roots[i][0])
+			break;
+		Com_sprintf (name, sizeof(name), "%s/%s/autoexec.cfg", roots[i], dir);
+		FS_CasePath (name);
+		found = Sys_FindFirst (name, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM) != NULL;
+		Sys_FindClose ();
+	}
+	if (found)
 		Cbuf_AddText ("exec autoexec.cfg\n");
-	Sys_FindClose();
 }
 
 
@@ -704,12 +871,14 @@ void FS_ExecAutoexec (void)
 ================
 FS_SetGamedir
 
-Sets the gamedir and path to a different directory.
+Sets the gamedir and path to a different directory, after writing the configuration to the one being left and
+CL_GamedirChange.
 ================
 */
 void FS_SetGamedir (char *dir)
 {
 	searchpath_t	*next;
+	const char		*name;
 
 	if (strstr(dir, "..") || strstr(dir, "/")
 		|| strstr(dir, "\\") || strstr(dir, ":") )
@@ -717,6 +886,12 @@ void FS_SetGamedir (char *dir)
 		Com_Printf ("Gamedir should be a single filename, not a path\n");
 		return;
 	}
+
+	CL_WriteConfiguration ();
+	CL_GamedirChange ();
+	fs_gamedir_changed = true;
+
+	S_AsyncWait ();		// the loader thread reads the search path that follows
 
 	//
 	// free up any current game dir info
@@ -736,21 +911,17 @@ void FS_SetGamedir (char *dir)
 
 	fs_gamedir_rank = fs_base_gamedir_rank;
 
-	//
-	// flush all data, so it will be forced to reload
-	//
-	// community patch v1.21p8, "when changing mod, the Kingpin window is unnecessarily
-	// recreated/reinitialized": the patch drops this restart
-	if (dedicated && !dedicated->value)
-		Cbuf_AddText ("vid_restart\nsnd_restart\n");
-
-	FS_CheckPathLength ("basedir", fs_basedir->string, 1 + (int)strlen (dir));
-	Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s/%s", fs_basedir->string, dir);
+	// an empty name is the base game directory
+	name = *dir ? dir : BASEDIRNAME;
+	FS_CheckPathLength ("basedir", fs_basedir->string, 1 + (int)strlen (name));
+	Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s/%s", fs_basedir->string, name);
 
 	if (!strcmp(dir,BASEDIRNAME) || (*dir == 0))
 	{
 		Cvar_FullSet ("gamedir", "", CVAR_SERVERINFO|CVAR_NOSET);
 		Cvar_FullSet ("game", "", CVAR_LATCH|CVAR_SERVERINFO);
+		if (Sys_HomeDir ()[0])
+			Com_sprintf (fs_gamedir, sizeof(fs_gamedir), "%s", FS_BaseGamedir ());
 	}
 	else
 	{
@@ -758,7 +929,9 @@ void FS_SetGamedir (char *dir)
 		if (fs_cddir->string[0])
 			FS_AddGameDirectory (va("%s/%s", fs_cddir->string, dir) );
 		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
+		FS_AddHomeDirectory (dir);
 	}
+	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
 }
 
 
@@ -778,6 +951,8 @@ void FS_Link_f (void)
 		Com_Printf ("USAGE: link <from> <to>\n");
 		return;
 	}
+
+	S_AsyncWait ();		// the loader thread reads the links
 
 	// see if the link already exists
 	prev = &fs_links;
@@ -817,6 +992,7 @@ char **FS_ListFiles( char *findname, int *numfiles, unsigned musthave, unsigned 
 	int nfiles = 0;
 	char **list = 0;
 
+	FS_CasePath( findname );
 	s = Sys_FindFirst( findname, musthave, canthave );
 	while ( s )
 	{
@@ -842,9 +1018,7 @@ char **FS_ListFiles( char *findname, int *numfiles, unsigned musthave, unsigned 
 		if ( s[strlen(s)-1] != '.' )
 		{
 			list[nfiles] = strdup( s );
-#ifdef _WIN32
-			strlwr( list[nfiles] );
-#endif
+			kp_strlwr( list[nfiles] );
 			nfiles++;
 		}
 		s = Sys_FindNext( musthave, canthave );
@@ -913,22 +1087,17 @@ FS_Path_f
 void FS_Path_f (void)
 {
 	searchpath_t	*s;
-	filelink_t		*l;
 
 	Com_Printf ("Current search path:\n");
 	for (s=fs_searchpaths ; s ; s=s->next)
 	{
 		if (s == fs_base_searchpaths)
-			Com_Printf ("----------\n");
+			Com_PrintfEx (LA_FS, LL_INFO, 0, "----------\n");	// a plain print would be taken for an init ruler (debug)
 		if (s->pack)
 			Com_Printf ("%s (%i files)\n", s->pack->filename, s->pack->numfiles);
 		else
 			Com_Printf ("%s\n", s->filename);
 	}
-
-	Com_Printf ("\nLinks:\n");
-	for (l=fs_links ; l ; l=l->next)
-		Com_Printf ("%s : %s\n", l->from, l->to);
 }
 
 /*
@@ -962,7 +1131,6 @@ char *FS_NextPath (char *prevpath)
 
 void patch_snapshot_f (void);
 void patch_create_f (void);
-extern cvar_t *patch_snapshotfile;
 
 
 /*
@@ -999,6 +1167,8 @@ void FS_InitFilesystem (void)
 	//
 	FS_AddGameDirectory (va("%s/main", fs_basedir->string) );
 
+	FS_AddHomeDirectory (BASEDIRNAME);
+
 	// any set gamedirs will be freed up to here
 	fs_base_searchpaths = fs_searchpaths;
 	fs_base_gamedir_rank = fs_gamedir_rank;
@@ -1007,6 +1177,7 @@ void FS_InitFilesystem (void)
 	fs_gamedirvar = Cvar_Get ("game", "", CVAR_LATCH|CVAR_SERVERINFO);
 	if (fs_gamedirvar->string[0])
 		FS_SetGamedir (fs_gamedirvar->string);
+	fs_gamedir_changed = false;
 
 	Cmd_AddCommand ("patch_snapshot", patch_snapshot_f);
 	patch_snapshotfile = Cvar_Get ("patch_snapshotfile", "..\\snapshot.txt", 0);
@@ -1021,7 +1192,6 @@ CRT's directory functions, so other platforms have the commands without the work
 #ifdef _WIN32
 
 #include <io.h>
-void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
 /* patch_snapshot_walk: walks a directory tree below `dir` and writes one line per file:
    "name" time size checksum (the checksum stays unset when the file cannot be loaded) */

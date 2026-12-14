@@ -236,6 +236,7 @@ extern	server_static_t	svs;				// persistant server info
 extern	server_t		sv;					// local server
 
 extern	cvar_t		*sv_paused;
+extern	cvar_t		*sv_timedemo;
 extern	cvar_t		*maxclients;
 extern	cvar_t		*sv_noreload;			// don't reload level state when reentering
 extern	cvar_t		*sv_airaccelerate;		// don't reload level state when reentering
@@ -254,6 +255,7 @@ extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser re
 
 extern	client_t	*sv_client;
 extern	edict_t		*sv_player;
+extern	char		sv_demopath[MAX_OSPATH];
 
 //===========================================================
 
@@ -296,7 +298,7 @@ void Master_Packet (void);
 //
 // sv_init.c
 //
-void SV_InitGame (void);
+void SV_InitGame (qboolean nogame);
 void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame);
 
 
@@ -316,7 +318,14 @@ extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 void SV_FlushRedirect (int sv_redirected, char *outputbuf);
 
 void SV_DemoCompleted (void);
-void SV_SendClientMessages (void);
+
+// sv_demo.c
+void SV_DemoInit (void);
+void SV_DemoBegin (int length);
+qboolean SV_DemoHold (void);
+void SV_DemoCount (void);
+int SV_DemoFramesDue (void);
+qboolean SV_DemoWait (void);
 
 void SV_Multicast (vec3_t origin, multicast_t to);
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
@@ -354,7 +363,8 @@ void SV_Error (char *error, ...) KP_PRINTF (1, 2);
 //
 extern	game_export_t	*ge;
 
-void SV_InitGameProgs (void);
+void SV_InitGameProgs (qboolean nogame);
+qboolean SV_GameLoaded (void);
 void SV_ShutdownGameProgs (void);
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);

@@ -1,6 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -792,17 +792,15 @@ void	Sys_Init (void);
 
 void	Sys_AppActivate (void);
 
-void	Sys_UnloadGame (void);
-void	*Sys_GetGameAPI (void *parms);
-// loads the game dll and calls the api init function
-
 char	*Sys_ConsoleInput (void);
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
-void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+_Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 void	Sys_CopyProtect (void);
+qboolean	Sys_CasePath (char *path, int keep);	// path after its first keep characters: the names on disk, whatever their case
+const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 
 /*
 ==============================================================

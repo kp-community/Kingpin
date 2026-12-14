@@ -63,12 +63,26 @@ char *svc_strings[256] =
 
 cvar_t	*download_main;		// N2 (community patch name): 1 = maps are downloaded to main, not to the mod directory
 
+/*
+As the community patch: players/ and models/actors/ are always downloaded to main; with download_main also maps/, textures/, env/
+and sound/. A leading "hires/" is ignored when the file is classified (the name asked for is unchanged).
+*/
+static qboolean CL_DownloadToMain (const char *fn)
+{
+	if (!strncmp (fn, "hires/", 6))
+		fn += 6;
+	if (!strncmp (fn, "players/", 8) || !strncmp (fn, "models/actors/", 14))
+		return true;
+	return download_main->value &&
+		(!strncmp (fn, "maps/", 5) || !strncmp (fn, "textures/", 9) || !strncmp (fn, "env/", 4) || !strncmp (fn, "sound/", 6));
+}
+
 void CL_DownloadFileName(char *dest, int destlen, char *fn)
 {
 	if (!download_main)
 		download_main = Cvar_Get ("download_main", "1", CVAR_ARCHIVE);
-	if (strncmp(fn, "players", 7) == 0 || (download_main->value && strncmp(fn, "maps/", 5) == 0))
-		Com_sprintf (dest, destlen, "%s/%s", BASEDIRNAME, fn);
+	if (CL_DownloadToMain (fn))
+		Com_sprintf (dest, destlen, "%s/%s", FS_BaseGamedir (), fn);
 	else
 		Com_sprintf (dest, destlen, "%s/%s", FS_Gamedir(), fn);
 }
@@ -170,7 +184,7 @@ static int	dl_pak_deferred;		// the PAK being downloaded replaces one in use: it
 
 static int CL_FileExistsCtx (void *ctx, const char *name)
 {
-	FILE	*f = fopen (name, "rb");
+	FILE	*f = FS_fopen (name, "rb");
 
 	if (!f)
 		return 0;
@@ -197,7 +211,7 @@ static int CL_DownloadBackup (const char *path)
 		Com_Printf ("redownload: no free backup name for %s; it is left as it is\n", path);
 		return 0;
 	}
-	if (rename (path, bak))
+	if (FS_rename (path, bak))
 		return 0;
 	Com_Printf ("redownload: %s kept as %s\n", path, bak);
 	return 1;
@@ -246,14 +260,14 @@ static void CL_DownloadInstall (char *oldn, char *newn)
 
 		dl_pak_deferred = 0;
 		Com_sprintf (alt, sizeof(alt), "%s.new", newn);
-		remove (alt);
-		if (rename (oldn, alt))
+		FS_remove (alt);
+		if (FS_rename (oldn, alt))
 			Com_Printf ("failed to rename %s to %s.\n", oldn, alt);
 		else
 			Com_Printf ("%s downloaded; restart Kingpin to use it (the old one is kept as a .bak file then)\n", alt);
 		return;
 	}
-	if (rename (oldn, newn))
+	if (FS_rename (oldn, newn))
 		Com_Printf ("failed to rename.\n");
 }
 
@@ -265,7 +279,6 @@ Returns true if the file exists, otherwise it attempts
 to start a download from the server.
 ===============
 */
-extern cvar_t *allow_download_players;	// local declaration (cl_main.c); client.h does not declare it
 qboolean	CL_CheckOrDownloadFile (char *filename)
 {
 	long	len;
@@ -330,7 +343,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 	// and the directories are made when the first data arrives (CL_ParseDownload, CL_ParsePushDownload)
 	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
-	fp = fopen (name, "r+b");
+	fp = FS_fopen (name, "r+b");
 	if (fp) {
 		fseek(fp, 0, SEEK_END);
 		len = ftell(fp);
@@ -762,7 +775,7 @@ void CL_ParsePushDownload (void)
 	{
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
 		FS_CreatePath (name);
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		if (!cls.download)
 		{
 			// fast-downloads: the data was skipped above already (the original game skipped it twice and lost its place in the packet; the community
@@ -863,7 +876,7 @@ static void CL_XDownloadFail (const char *why)
 		fclose (cls.download);
 		cls.download = NULL;
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
-		remove (name);		// what was written may be wrong: it is not resumed from
+		FS_remove (name);		// what was written may be wrong: it is not resumed from
 	}
 	cls.downloadpercent = 0;
 	cls.dl_start = -1;
@@ -882,7 +895,7 @@ static qboolean CL_XDownloadOpen (int offset)
 			return false;		// the server resumes a file this client does not have
 		CL_DownloadFileName (name, sizeof(name), cls.downloadtempname);
 		FS_CreatePath (name);
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		return cls.download != NULL;
 	}
 	fseek (cls.download, 0, SEEK_END);
@@ -990,6 +1003,7 @@ void CL_ResetServerRate (void)
 	cls.snapfix = false;
 	cl_upd_asked = 0;
 	cls.frame_msec = 100;
+	SV_DemoSetFrameMsec (100);
 }
 
 void CL_SetUpdateRate (int fps)
@@ -1005,6 +1019,7 @@ void CL_SetUpdateRate (int fps)
 		Com_Printf ("kpded2: %i updates a second\n", fps);
 	cls.update_fps = fps;
 	cls.frame_msec = msec;
+	SV_DemoSetFrameMsec (msec);		// a demo server plays a recorded message at that interval
 }
 
 void CL_RequestUpdateRate (void)
@@ -1109,9 +1124,10 @@ void CL_ParseDownload (void)
 	// read the data
 	size = MSG_ReadShort (&net_message);
 	percent = MSG_ReadByte (&net_message);
-	if (size == -1)
+	if (size < 0)
 	{
-		Com_Printf ("File not found.\n");
+		if (size == -1)
+			Com_Printf ("File not found.\n");
 		CL_DownloadAddMissing (cls.downloadname);
 		if (cls.download)
 		{
@@ -1130,7 +1146,7 @@ void CL_ParseDownload (void)
 
 		FS_CreatePath (name);
 
-		cls.download = fopen (name, "wb");
+		cls.download = FS_fopen (name, "wb");
 		if (!cls.download)
 		{
 			net_message.readcount += size;
@@ -1268,6 +1284,7 @@ void CL_ParseBaseline (void)
 	newnum = CL_ParseEntityBits ((unsigned *)&bits);
 	es = &cl_entities[newnum].baseline;
 	CL_ParseDelta (&nullstate, es, newnum, bits);
+	CL_LiftGrenadeFromSolid (&nullstate, es);
 }
 
 
@@ -1546,7 +1563,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		if (strlen(model_name) < 4)
 		{
 			Com_sprintf (model_name, sizeof(model_name), "male_thug");
-			Com_sprintf (skin_name, sizeof(skin_name), "018 016 010");
+			Com_sprintf (skin_name, sizeof(skin_name), DEFAULT_PLAYER_SKINS);
 			Com_sprintf (variant, sizeof(variant), "0");
 		}
 
@@ -1565,7 +1582,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 			{
 				strcpy (model_name, "male_thug");
 				Com_sprintf (model_dir, sizeof(model_dir), "players/male_thug/");
-				Com_sprintf (skin_names, sizeof(skin_names), "018 016 010");
+				Com_sprintf (skin_names, sizeof(skin_names), DEFAULT_PLAYER_SKINS);
 				Com_sprintf (variant, sizeof(variant), "0");
 				CL_LoadClientModelParts (ci, model_dir, variant);
 			}
@@ -1627,7 +1644,7 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 		Com_sprintf (model_dir, sizeof(model_dir), "players/male_thug/");
 				// try male
 				Com_sprintf (weapon_filename, sizeof(weapon_filename), "players/male_thug/gun.mdx");
-		Com_sprintf (skin_names, sizeof(skin_names), "018 016 010");
+		Com_sprintf (skin_names, sizeof(skin_names), DEFAULT_PLAYER_SKINS);
 		Com_sprintf (variant, sizeof(variant), "0");
 		CL_LoadClientModelParts (ci, model_dir, variant);
 		memset (ci->weaponmodel, 0, sizeof(ci->weaponmodel));
@@ -1657,24 +1674,19 @@ void CL_ParseClientinfo (int player)
 		CL_LoadClientinfo (ci, s);
 }
 
-// entries of 0x14 bytes (CS_LIGHTFLARES strings "%i %i %f %f %f %f"), declared locally
-typedef struct
+/*
+As the community patch: an image configstring is registered only when it starts with '/' (a full path); any other name is
+blanked and not registered.
+*/
+struct image_s *CL_RegisterConfigImage (char *name)
 {
-	byte	a, b;
-	short	pad;
-	float	v[4];
-} kp_lightflare_t;
-extern kp_lightflare_t	cl_lightflare_pool[];
-
-// entries of 0x20 bytes (CS_JUNIORS strings "%f %f %f %f %f %f %i %i"), declared locally
-typedef struct
-{
-	float	v[6];
-	float	f;
-	byte	b;
-	byte	pad[3];
-} kp_junior_t;
-extern kp_junior_t	cl_junior_pool[];
+	if (name[0] != '/')
+	{
+		name[0] = 0;
+		return NULL;
+	}
+	return re.RegisterPic (name);
+}
 
 void CL_UpdateConfigString (char *s, int i)
 {
@@ -1710,7 +1722,7 @@ void CL_UpdateConfigString (char *s, int i)
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
 	{
 		if (cl.refresh_prepped)
-			cl.image_precache[i-CS_IMAGES] = re.RegisterPic (cl.configstrings[i]);
+			cl.image_precache[i-CS_IMAGES] = CL_RegisterConfigImage (cl.configstrings[i]);
 	}
 	else if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS)
 	{
@@ -1736,18 +1748,18 @@ void CL_UpdateConfigString (char *s, int i)
 	{
 		cl_num_lightflares = i - CS_LIGHTFLARES;
 		k = cl_num_lightflares;
-		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].v[0], &cl_lightflare_pool[k].v[1], &cl_lightflare_pool[k].v[2], &cl_lightflare_pool[k].v[3]);
-		cl_lightflare_pool[(int)cl_num_lightflares].a = (byte)p;
-		cl_lightflare_pool[(int)cl_num_lightflares].b = (byte)q;
+		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
+		cl_lightflare_pool[k].flags = (byte)p;
+		cl_lightflare_pool[k].type = (char)q;
 		cl_num_lightflares++;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
 		k = cl_num_juniors;
-		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].v[0], &cl_junior_pool[k].v[1], &cl_junior_pool[k].v[2], &cl_junior_pool[k].v[3], &cl_junior_pool[k].v[4], &cl_junior_pool[k].v[5], &p, &q);
+		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].org[0], &cl_junior_pool[k].org[1], &cl_junior_pool[k].org[2], &cl_junior_pool[k].color[0], &cl_junior_pool[k].color[1], &cl_junior_pool[k].color[2], &p, &q);
 		k = cl_num_juniors;
-		cl_junior_pool[k].f = (float)p;
-		cl_junior_pool[k].b = (byte)q;
+		cl_junior_pool[k].intensity = (float)p;
+		cl_junior_pool[k].style = (byte)q;
 		cl_num_juniors++;
 	}
 }
@@ -1966,6 +1978,7 @@ static void CL_ParseMessages (void)
 	int			cmd;
 	char		*s;
 	int			i;
+	qboolean	chat;
 
 //
 // parse the message
@@ -2018,12 +2031,14 @@ static void CL_ParseMessages (void)
 			break;
 
 		case svc_print:
-			i = MSG_ReadByte (&net_message) & PRINT_LEVEL_MASK;
-			if (i == PRINT_CHAT)
+			i = MSG_ReadByte (&net_message);
+			chat = (i & PRINT_LEVEL_MASK) == PRINT_CHAT;
+			if (chat)
 				S_StartLocalSound ("misc/talk.wav");
-			// what the server says to the player is the game area (always on the console); chat is a
-			// record flag (the console sets the top bit of its characters, as con.ormask did)
-			Com_PrintText (LA_GAME, LL_INFO, i == PRINT_CHAT ? LF_CHAT : 0, MSG_ReadString (&net_message));
+			// what the server says to the player is the game area (always on the console); chat and the colour
+			// of the lines are record flags (the console sets the top bit of chat characters, as con.ormask did)
+			s = MSG_ReadString (&net_message);
+			Com_PrintText (LA_GAME, LL_INFO, Con_ServerPrintFlags (chat, i >> PRINT_COLOR_SHIFT, s), s);
 			break;
 			
 		case svc_centerprint:
@@ -2036,7 +2051,9 @@ static void CL_ParseMessages (void)
 			// each batch of configstrings or baselines is one round trip to the server (map.load handshake_trips)
 			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14))
 				cl_soundload.trips++;
-			if (!CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
+			if (!strncmp (s, "precache", 8))
+				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
+			if (!CL_ParsePatchCmd (s) && !SV_DemoRewinding ())		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
 				Cbuf_AddText (s);
 			break;
 			

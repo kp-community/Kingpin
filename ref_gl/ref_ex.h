@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -22,7 +22,9 @@ See the GNU General Public License for more details.
  *                (api_version + 32 slots) returned by value, api_version REF_API_VERSION_RETAIL. Retail kingpin.exe
  *                only knows this one, so a renderer called through it is in a retail host and uses no extension.
  *   GetRefAPIEx  the extended interface: both tables by pointer, each starting with its own size. An engine that knows it
- *                calls it first and falls back to GetRefAPI (extensions off) when the DLL does not export it.
+ *                calls it first. When the DLL does not export it or declines, this project's engine falls back to
+ *                GetRefAPI (extensions off) with its Windows window layer; with its SDL3 layer it refuses that renderer,
+ *                and one that leaves REFEX_REF_SDL clear.
  *
  * Rules for the extended tables (both directions):
  *   - read a slot only when it lies inside the peer's size and is not NULL; NULL = feature absent;
@@ -35,7 +37,12 @@ See the GNU General Public License for more details.
  * read by the renderer only when the host declares them in refimport_t:
  *   - refdef_t fields past REFDEF_SIZE_RETAIL (gun_fov_y): only below refimport_t.refdef_size;
  *   - entity_t.anim (0x56, retail padding): only with REFEX_HOST_ENTITY_ANIM, and only as a handle into this frame's
- *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there).
+ *     SetEntityAnims requests (a retail host never sends any, so the bytes are never used there);
+ *   - entity_t.renderfx2 RF2_TRAIL_BEAM and RF2_TRAIL_FLARE (below): only with REFEX_HOST_TRAIL_FX.
+ *
+ * The renderer's arithmetic counts on the default masked floating-point exceptions (it tests and clamps infinite and NaN
+ * results), so a host calls it with the x87 and SSE exceptions masked, as the engine does. A refdef_t with lightstyles
+ * NULL draws every light style at full.
  */
 #ifndef REF_EX_H
 #define REF_EX_H
@@ -49,8 +56,24 @@ See the GNU General Public License for more details.
 
 // refimport_t.caps: what the host promises beyond the retail interface
 #define REFEX_HOST_ENTITY_ANIM	0x00000001	// entity_t.anim is a handle into this frame's SetEntityAnims requests (else ignore it)
+#define REFEX_HOST_TRAIL_FX		0x00000002	// entity_t.renderfx2 may hold RF2_TRAIL_BEAM or RF2_TRAIL_FLARE (else ignore them)
+#define REFEX_HOST_SDL			0x00000004	// SDL3 is loaded in the process, its video is started before Init and the host pumps
+											// its events: create the window and GL context with SDL3
 
-// refexport_t.caps: renderer behaviours that are not a slot (none yet)
+/* entity_t.renderfx2 values the host makes for the railgun's trail; never in an entity_state_t. Both go with RF_BEAM and
+   RF_TRANSLUCENT, so a renderer that does not know them draws a plain beam, and both are drawn in the additive beam pass.
+   Colour: skinnum as 0x00BBGGRR (not a palette index). Alpha: alpha. scale: in units, half the width of the strip's wide
+   pass (its narrow pass is 1.25 units) / half the size of the flare.
+   RF2_TRAIL_BEAM   a textured strip facing the viewer from origin to oldorigin.
+   RF2_TRAIL_FLARE  a textured square centred on origin, lying in the plane that has the unit vector in oldorigin as its
+                    normal. */
+#define RF2_TRAIL_BEAM			(1<<16)
+#define RF2_TRAIL_FLARE			(1<<17)
+
+// refexport_t.caps: renderer behaviours that are not a slot
+#define REFEX_REF_SDL			0x00000001	// REFEX_HOST_SDL accepted: the window is an SDL3 window and Init's two arguments are
+											// ignored (the host passes NULL). Without it a Windows renderer makes its own Win32
+											// window from Init's arguments, as through GetRefAPI
 
 /* the 32 retail export slots (after api_version), retail order */
 #define REF_EXPORTS_RETAIL \
@@ -130,7 +153,7 @@ typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
 	int			abi;				// REFEX_ABI, set by the renderer
-	unsigned	caps;				// renderer behaviours (none yet)
+	unsigned	caps;				// REFEX_REF_*
 
 	REF_EXPORTS_RETAIL
 
@@ -148,6 +171,9 @@ typedef struct refexport_s
 	// DrawPicAlpha recoloured by brightness: each texel draws as its largest channel (max of r, g, b) times rgba[0..2] (0..1),
 	// so a red or a white picture both draw in the colour at full strength; rgba[3] multiplies the texel's alpha
 	void	(*DrawPicColor) (int x, int y, char *name, const float *rgba);
+	// frees every image but the fonts and the renderer's own; each loads again from the game directories when it is
+	// next drawn or registered
+	void	(*FreeImages) (void);
 } refexport_t;
 
 typedef struct refimport_s
@@ -170,7 +196,7 @@ typedef struct refimport_s
 	void	(*Con_PrintfArea) (int area, int print_level, char *str, ...) KP_PRINTF (3, 4);
 } refimport_t;
 
-// returns REFEX_ABI when it filled re, 0 when it declines (the engine then falls back to GetRefAPI)
+// returns REFEX_ABI when it filled re, 0 when it declines (the engine then falls back to GetRefAPI, or refuses the renderer)
 typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
 
 // the end offset of a field: a peer table of size n has the field when n >= REFEX_END (type, field). Both sides clear
@@ -196,5 +222,33 @@ typedef int	(*GetRefVersion_t) (const char **text);
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
 _Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
+
+// the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
+// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
+// q_shared.h, and both include this file, so the copies cannot drift apart.
+ASSERT_SIZE_32_64 (entity_t, 236, 248);
+ASSERT_SIZE_32_64 (refdef_t, 132, 192);
+ASSERT_SIZE_32_64 (dlight_t, 44, 44);
+ASSERT_SIZE_32_64 (particle_t, 28, 28);
+ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
+ASSERT_SIZE_32_64 (lightstyle_t, 16, 16);
+ASSERT_SIZE_32_64 (entity_state_t, 848, 928);
+ASSERT_SIZE_32_64 (player_state_t, 768, 840);
+ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
+ASSERT_SIZE_32_64 (cvar_t, 28, 48);
+
+// the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
+// Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
+// q_shared.h, and both include this file, so the copies cannot drift apart.
+ASSERT_SIZE_32_64 (entity_t, 236, 248);
+ASSERT_SIZE_32_64 (refdef_t, 132, 192);
+ASSERT_SIZE_32_64 (dlight_t, 44, 44);
+ASSERT_SIZE_32_64 (particle_t, 28, 28);
+ASSERT_SIZE_32_64 (lightpaint_t, 36, 36);
+ASSERT_SIZE_32_64 (lightstyle_t, 16, 16);
+ASSERT_SIZE_32_64 (entity_state_t, 848, 928);
+ASSERT_SIZE_32_64 (player_state_t, 768, 840);
+ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
+ASSERT_SIZE_32_64 (cvar_t, 28, 48);
 
 #endif	// REF_EX_H

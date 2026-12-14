@@ -341,9 +341,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	flags |= SND_ENT;
 
 	if (timeofs > 0)
-		flags |= 0x10;		// SND_OFFSET
+		flags |= SND_OFFSET;
 	else if (timeofs < 0)
-		flags |= 0x20;		// negative offset
+		flags |= SND_OFFSET_NEG;
 
 	// use the entity origin unless it is a bmodel or explicitly specified
 	if (!origin)
@@ -371,7 +371,7 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	if (flags & SND_OFFSET)
 		MSG_WriteByte (&sv.multicast, timeofs*1000);
 
-	if (flags & 0x20)
+	if (flags & SND_OFFSET_NEG)
 		MSG_WriteByte (&sv.multicast, -timeofs*64);
 
 	if (flags & SND_ENT)
@@ -525,7 +525,7 @@ void SV_SendClientMessages (void)
 	// read the next demo message if needed
 	if (sv.state == ss_demo && sv.demofile)
 	{
-		if (sv_paused->value)
+		if (SV_DemoHold ())
 			msglen = 0;
 		else
 		{
@@ -533,23 +533,26 @@ void SV_SendClientMessages (void)
 			r = fread (&msglen, 4, 1, sv.demofile);
 			if (r != 1)
 			{
-				SV_DemoCompleted ();
+				if (!SV_DemoWait ())
+					SV_DemoCompleted ();
 				return;
 			}
 			msglen = LittleLong (msglen);
 			if (msglen == -1)
 			{
-				SV_DemoCompleted ();
+				if (!SV_DemoWait ())
+					SV_DemoCompleted ();
 				return;
 			}
 			if (msglen > MAX_MSGLEN)
 				Com_Error (ERR_DROP, "SV_SendClientMessages: msglen > MAX_MSGLEN");
-			r = fread (msgbuf, msglen, 1, sv.demofile);
+			r = msglen ? fread (msgbuf, msglen, 1, sv.demofile) : 1;
 			if (r != 1)
 			{
 				SV_DemoCompleted ();
 				return;
 			}
+			SV_DemoCount ();
 		}
 	}
 

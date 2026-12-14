@@ -42,7 +42,7 @@ typedef struct
 	float	arg[5];
 } kp_lightpaint_t;
 kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];
-static float	last_gib_sound;		// only CL_AddExplosions uses it
+static float	last_gib_sound;		// cls.frametime of the last thud; only CL_AddExplosions uses it
 
 typedef enum
 {
@@ -50,29 +50,24 @@ typedef enum
 	ex_gib		// Kingpin: a gib with velocity, spin and gravity (CL_AddExplosions case 7)
 } exptype_t;
 
-/* V_AddLightPaint (cl_view.c) copies org to lightpaints[n].origin and the five scalars after it unchanged. The callers pass floats
-   (48.0f / -0.2f; CL_AddExplosions 1.0f, 1.0f, 1.0f and the negated lightpaint_arg2) and ref_gl compares the radius with a plane
-   distance. All five are floats. */
-void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);
-
 /*
-Kingpin's explosion_t: 0x134 bytes (Quake II's plus a bigger entity_t and the tail below; entity_t is 0xEC, so ent spans 0x04-0xEF).
+Kingpin's explosion_t: Quake II's, with Kingpin's larger entity_t and the gib and lightpaint fields at the end.
 */
 typedef struct
 {
-	exptype_t	type;			// 0x000
-	entity_t	ent;			// 0x004
-	int			frames;			// 0x0F0
-	float		light;			// 0x0F4
-	vec3_t		lightcolor;		// 0x0F8
-	float		start;			// 0x104
-	int			baseframe;		// 0x108
-	vec3_t		velocity;		// 0x10C ex_gib: origin += velocity*dt, z -= 400*dt
-	vec3_t		avelocity;		// 0x118 ex_gib: angles += avelocity*dt
-	int			lightpaint_frame;	// 0x124 frame at which a lightpaint is added once (-1 = done / recycled slot)
-	float		lightpaint_arg1;	// 0x128 V_AddLightPaint 2nd arg, the radius
-	float		lightpaint_arg2;	// 0x12C V_AddLightPaint 3rd arg, passed negated
-	int			lasttime;		// 0x130 cl.time of the last ex_gib update
+	exptype_t	type;
+	entity_t	ent;
+	int			frames;
+	float		light;
+	vec3_t		lightcolor;
+	float		start;
+	int			baseframe;
+	vec3_t		velocity;		// ex_gib: origin += velocity*dt, z -= 400*dt
+	vec3_t		avelocity;		// ex_gib: angles += avelocity*dt
+	int			lightpaint_frame;	// frame at which a lightpaint is added once (-1 = done / recycled slot)
+	float		lightpaint_arg1;	// V_AddLightPaint's radius
+	float		lightpaint_arg2;	// V_AddLightPaint's third argument, passed negated
+	int			lasttime;		// cl.time of the last ex_gib update
 } explosion_t;
 
 #define	MAX_EXPLOSIONS	48
@@ -80,7 +75,7 @@ explosion_t	cl_explosions[MAX_EXPLOSIONS];
 
 
 #define	MAX_BEAMS	32
-/* Kingpin's beam_t: 48 bytes, no dest_entity */
+/* Kingpin's beam_t: Quake II's without dest_entity */
 typedef struct
 {
 	int		entity;
@@ -101,19 +96,29 @@ typedef struct
 } laser_t;
 laser_t		cl_lasers[MAX_LASERS];
 
+/*
+The railgun's trail (as in MonkeyHarris's community patch): each shot is kept for RAIL_LIFE milliseconds and shown as a
+beam, a flare where it hit and a light there, all of them fading with its age.
+*/
+#define	MAX_RAILS		32
+#define	RAIL_LIFE		800		// ms
+#define	RAIL_BEAM_LIFE	300		// ms: the beam is gone after this
+#define	RAIL_LIGHT_LIFE	280		// ms: the light is gone after this
+typedef struct
+{
+	int			time;			// cl.time of the shot, 0 = free
+	vec3_t		color;
+	vec3_t		start, end;
+	vec3_t		normal;			// of the surface at the end, all 0 when there is none
+} rail_t;
+static rail_t	cl_rails[MAX_RAILS];
+static int		cl_rail_next;
+
+int				cl_rail_color = 922;	// red
+
 //ROGUE
 cl_sustain_t	cl_sustains[MAX_SUSTAINS];
 //ROGUE
-
-//PGM
-extern void CL_TeleportParticles (vec3_t org);
-//PGM
-
-void CL_BlasterParticles (vec3_t org, vec3_t dir);
-void CL_ExplosionParticles (vec3_t org);
-void CL_BFGExplosionParticles (vec3_t org);
-// RAFAEL
-void CL_BlueBlasterParticles (vec3_t org, vec3_t dir);
 
 struct sfx_s	*cl_sfx_ric1;
 struct sfx_s	*cl_sfx_ric2;
@@ -170,10 +175,6 @@ void CL_RegisterTEntSounds (void)
 	char	name[MAX_QPATH];
 	char	*surface[9] = {"step pavement", "step rug", "step gravel", "step metal heavy",
 		"step metal light", "step tin", "step marble", "step wood", "step water"};
-	extern struct sfx_s	*cl_sfx_falls[9];
-	extern struct sfx_s	*cl_sfx_footsteps[9][4];
-	extern struct sfx_s	*cl_sfx_arc, *cl_sfx_electrica, *cl_sfx_expl1, *cl_sfx_expl1b_big, *cl_sfx_boom2;
-	extern struct sfx_s	*cl_sfx_fall2, *cl_sfx_fall1, *cl_sfx_jibs;
 
 	// PMM - version stuff
 //	Com_Printf ("%s\n", ROGUE_VERSION_STRING);
@@ -209,8 +210,6 @@ CL_RegisterTEntModels
 */
 void CL_RegisterTEntModels (void)
 {
-	extern struct model_s	*cl_mod_gib[5];
-
 	cl_mod_gib[0] = re.RegisterModel ("models/props/gibs/gib1.mdx");
 	cl_mod_gib[1] = re.RegisterModel ("models/props/gibs/gib2.mdx");
 	cl_mod_gib[2] = re.RegisterModel ("models/props/gibs/gib3.mdx");
@@ -229,14 +228,14 @@ void CL_ClearTEnts (void)
 	memset (cl_beams, 0, sizeof(cl_beams));
 	memset (cl_explosions, 0, sizeof(cl_explosions));
 	memset (cl_lasers, 0, sizeof(cl_lasers));
+	memset (cl_rails, 0, sizeof(cl_rails));
 }
 
-/* finds a sustain slot (cl_sustain_list, 32 entries of 0x24 bytes) whose first dword is not cl.time, stamps it with cl.time and
-   returns it; NULL when all 32 are stamped.  The first dword is the same field CL_ProcessSustain tests as "id > 0".  Returns void * because the
+/* finds a sustain slot (in cl_sustain_list) whose id is not cl.time, stamps it with cl.time and
+   returns it; NULL when all 32 are stamped.  CL_ProcessSustain tests the same id as "id > 0".  Returns void * because the
    entry type is local to the functions that use it. */
 void *CL_AllocSustain (void)
 {
-	extern kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];
 	int			i;
 
 	for (i=0 ; i< 32 ; i++)
@@ -407,7 +406,7 @@ void CL_ParseLaser (int colors)
 			VectorCopy (start, l->ent.origin);
 			VectorCopy (end, l->ent.oldorigin);
 			l->ent.alpha = 0.30;
-			l->ent.skinnum = (colors >> ((rand() % 4)*8)) & 0xff;
+			l->ent.skinnum = (colors >> ((Q_rand() % 4)*8)) & 0xff;
 			l->ent.model = NULL;
 			l->ent.frame = 4;
 			l->endtime = cl.time + 100;
@@ -425,18 +424,47 @@ void CL_ParseLaser (int colors)
 
 /*
 =================
+CL_RailColor
+=================
+*/
+void CL_RailColor (vec3_t color)
+{
+	color[0] = (cl_rail_color / 100 % 10) / 9.0f;
+	color[1] = (cl_rail_color / 10 % 10) / 9.0f;
+	color[2] = (cl_rail_color % 10) / 9.0f;
+}
+
+/*
+=================
+CL_AddRail
+
+Keeps a shot of the railgun from start to end, in the colour of the moment. The surface it hit is found by a trace of 1
+unit from the end, back along dir, against the world and the solid entities, past see-through brushes and up to 8 entities drawn with alpha surfaces.
+=================
+*/
+static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
+{
+	rail_t		*r = &cl_rails[cl_rail_next];
+	vec3_t		back;
+	trace_t		tr;
+
+	VectorSubtract (end, dir, back);
+	tr = CL_TraceThroughAlpha (end, vec3_origin, vec3_origin, back, MASK_SOLID, 0);
+
+	r->time = cl.time;
+	CL_RailColor (r->color);
+	VectorCopy (start, r->start);
+	VectorCopy (end, r->end);
+	VectorCopy (tr.plane.normal, r->normal);
+	cl_rail_next = (cl_rail_next + 1) % MAX_RAILS;
+}
+
+/*
+=================
 CL_ParseTEnt
 =================
 */
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
-
-/* local declarations of cl_fx.c effect functions (not in client.h) */
-void CL_MetalSparks (vec3_t org, vec3_t dir, int count);
-void CL_RailSparks (vec3_t start, vec3_t end, vec3_t dir2);
-void CL_ExplosionSparks (vec3_t org, vec3_t dir, int count, float speed, float lifea, float lifeb, float gravity, float spritegrow);
-void CL_AddSnowParticle (vec3_t org, float top, float floorz);
-void CL_AddRainParticle (vec3_t org, float top, float floorz, int unused);
-void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
 
 /* Kingpin's CL_ParseTEnt: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
    re.SFXSpritesNew (13 stack arguments).
@@ -444,15 +472,12 @@ void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
    are two copies that differ only in the sprite id (as in the original game). */
 void CL_ParseTEnt (void)
 {
-	extern struct sfx_s	*cl_sfx_arc, *cl_sfx_expl1, *cl_sfx_expl1b_big, *cl_sfx_boom2, *cl_sfx_jibs;
-	extern struct model_s	*cl_mod_gib[5];
-	extern cvar_t		*cl_parental_lock, *cl_parental_override, *cl_bloodtime, *cl_fireworks;
 	int		type;
 	/* scratch locals shared by several Kingpin cases: shf0 = ART_BURN radius + SFXFIREGO life, shf1 = `life` of the SFX
 	   fire/smoke/steam cases (+ EXPLOSION1 h2), shf2 = `w` of SFXFIRE/SFXFIRET, shi0 = SFXFIREGO k + SNOW ny, shi1 = `size` of
 	   SFXFIRE/SFXFIRET/SFXSMOKE/SFXSMOKE2. */
 	float	shf0, shf1, shf2;
-	int		shi0, shi1;
+	int		shi0, shi1, shi2;
 	vec3_t	pos, pos2, dir;
 	explosion_t	*ex;
 	int		cnt, r;
@@ -500,15 +525,19 @@ void CL_ParseTEnt (void)
 		{
 			float		a;
 			vec3_t		vel;
+			int			r1, r2, r3;
 
 			MSG_ReadPos (&net_message, pos);
 			shf0 = MSG_ReadByte (&net_message) * 0.1;
-			shi0 = rand () % 10 + 20;
+			shi0 = Q_rand () % 10 + 20;
 			vel[0] = vel[1] = 0;
 			vel[2] = 0;
 			a = (float)shi0;
-			re.SFXSpritesNew (0x6e + rand () % 2, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)(rand () % 20) + ((shi0 >> 2) + shi0),
-				(shi0 >> 1) + a, (float)(rand () % 25) + shi0 * 2);
+			r3 = Q_rand () % 25;
+			r2 = Q_rand () % 20;
+			r1 = Q_rand () % 2;
+			re.SFXSpritesNew (0x6e + r1, 0, pos, vel, 0, shf0, 1.0f, 0, shf0 * 0.25, a, (float)r2 + ((shi0 >> 2) + shi0),
+				(shi0 >> 1) + a, (float)r3 + shi0 * 2);
 		}
 		break;
 
@@ -526,8 +555,8 @@ void CL_ParseTEnt (void)
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (tmp, p);
-				p[0] += rand () % nx - (nx >> 1);
-				p[1] += rand () % shi0 - (shi0 >> 1);
+				p[0] += Q_rand () % nx - (nx >> 1);
+				p[1] += Q_rand () % shi0 - (shi0 >> 1);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, ang);
 				ang[2] -= 8192.0f;
@@ -538,7 +567,7 @@ void CL_ParseTEnt (void)
 					k = abs ((int)(p[2] - tr.endpos[2]));
 					if (k == 0)
 						k = 1;
-					vel[2] -= (float)(rand () % k);
+					vel[2] -= (float)(Q_rand () % k);
 					CL_AddSnowParticle (vel, p[2], tr.endpos[2]);
 				}
 			}
@@ -560,8 +589,8 @@ void CL_ParseTEnt (void)
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (ang, p);
-				p[0] += rand () % nx - (nx >> 1);
-				p[1] += rand () % ny - (ny >> 1);
+				p[0] += Q_rand () % nx - (nx >> 1);
+				p[1] += Q_rand () % ny - (ny >> 1);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, tmp);
 				tmp[2] -= 8192.0f;
@@ -573,7 +602,7 @@ void CL_ParseTEnt (void)
 					if (k == 0)
 						vel[2] = p[2] - 1.0f;
 					else
-						vel[2] -= (float)(rand () % k + 1);
+						vel[2] -= (float)(Q_rand () % k + 1);
 					CL_AddRainParticle (vel, p[2], tr.endpos[2], rainarg);
 				}
 			}
@@ -584,7 +613,7 @@ void CL_ParseTEnt (void)
 		{
 			float		a, f;
 			vec3_t		ang, vel;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -596,12 +625,14 @@ void CL_ParseTEnt (void)
 			VectorMA (pos, 4, dir, ang);	// `dir` is used unread, as in the original game
 			vel[0] = vel[1] = 0;
 			vel[2] = 10.0f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 15.0 + shf2);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (9, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -609,7 +640,7 @@ void CL_ParseTEnt (void)
 		{
 			float		a, f;
 			vec3_t		ang, vel;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -621,12 +652,14 @@ void CL_ParseTEnt (void)
 			VectorMA (pos, 4, dir, ang);	// `dir` is used unread, as in the original game
 			vel[0] = vel[1] = 0;
 			vel[2] = 10.0f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f - 1.0) * 4.0 + vel[2];
 			shf2 = (float)((shi1 >> 2) + shi1);
 			a = (float)shi1;
-			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 10.0 + shf2,
-				(shi1 >> 1) + a, ((float)rand () * 3.051851e-05f * 2.0 - 0.5) * 15.0 + shf2);
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (0x80, SFX_FLAG_UPRIGHT, pos, vel, 0, 0.7f, shf1, 0, 0.3f, a, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 10.0 + shf2,
+				(shi1 >> 1) + a, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 0.5) * 15.0 + shf2);
 		}
 		break;
 
@@ -634,7 +667,7 @@ void CL_ParseTEnt (void)
 		{
 			vec3_t	vel;
 			float	f;
-			int		tt;
+			int		tt, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			shi1 = MSG_ReadByte (&net_message);
@@ -643,14 +676,17 @@ void CL_ParseTEnt (void)
 				shf1 = tt * 0.1f;
 			else
 				shf1 = 0.4f;
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[0] = (f + f - 1.0) * (shi1 >> 3);
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[1] = (f + f - 1.0) * (shi1 >> 3);
-			f = (float)rand () * 3.051851e-05f;
+			f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 			vel[2] = (f + f + 1.0) * (shi1 >> 2);
-			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+			shi2 = shi1 - shi1 / 5;
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (8, 0, pos, vel, 0, 4.5f, shf1, 0, 1.8f, shi1, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi2, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 
@@ -658,7 +694,7 @@ void CL_ParseTEnt (void)
 		{
 			vec3_t	vel;
 			float	a, f;
-			int		tt, n;
+			int		tt, n, r1, r2;
 
 			MSG_ReadPos (&net_message, pos);
 			MSG_ReadPos (&net_message, dir);
@@ -672,19 +708,22 @@ void CL_ParseTEnt (void)
 				shf1 = 0.4f;
 			if (dir[0] == 0 && dir[1] == 0 && dir[2] == 0)
 			{
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[0] = (f + f - 1.0) * (shi1 >> 3);
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[1] = (f + f - 1.0) * (shi1 >> 3);
-				f = (float)rand () * 3.051851e-05f;
+				f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 				vel[2] = (f + f) * n;
 			}
 			else
 			{
 				VectorCopy (dir, vel);
 			}
-			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + shi1 * 4,
-				shi1 - shi1 / 5, ((float)rand () * 3.051851e-05f * 2.0 - 1.0) * 16.0 + (shi1 - shi1 / 5) * 6);
+			shi2 = shi1 - shi1 / 5;
+			r2 = Q_rand ();
+			r1 = Q_rand ();
+			re.SFXSpritesNew (8, 0, pos, vel, 0, a, shf1, 0, 1.8f, shi1, ((float)r1 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi1 * 4,
+				shi2, ((float)r2 * (1.0f / Q_RAND_MAX) * 2.0 - 1.0) * 16.0 + shi2 * 6);
 		}
 		break;
 
@@ -693,7 +732,7 @@ void CL_ParseTEnt (void)
 			float		a, b;
 			vec3_t		ang;
 			double		d;
-			int		i, j, k, n, tt;
+			int		i, j, k, n, tt, r1, r2, r3, r4, r5;
 
 			MSG_ReadPos (&net_message, pos);
 			MSG_ReadDir (&net_message, dir);
@@ -713,12 +752,17 @@ void CL_ParseTEnt (void)
 				{
 					for (j=0 ; j<k ; j++)
 					{
-						ang[0] = dir[0] * 25 + (float)((rand () & 3) - 2);
-						ang[1] = dir[1] * 25 + (float)((rand () & 3) - 2);
-						ang[2] = dir[2] * 25 + (float)((rand () & 3) - 2) + (double)i;	// i converted as a double
-						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)(rand () & 7) * 0.25 + 1.0, shf1, shf1, 0.2f,
-							(float)((rand () & 8) - 4) + i * a, (float)((rand () & 8) - 4) + i * a,
-							((float)((rand () & 8) - 4) + b) + i * a, ((float)((rand () & 8) - 4) + b) + i * a);
+						ang[0] = dir[0] * 25 + (float)((Q_rand () & 3) - 2);
+						ang[1] = dir[1] * 25 + (float)((Q_rand () & 3) - 2);
+						ang[2] = dir[2] * 25 + (float)((Q_rand () & 3) - 2) + (double)i;	// i converted as a double
+						r5 = Q_rand () & 8;
+						r4 = Q_rand () & 8;
+						r3 = Q_rand () & 8;
+						r2 = Q_rand () & 8;
+						r1 = Q_rand () & 7;
+						re.SFXSpritesNew (10, 0, pos, ang, 0, (float)r1 * 0.25 + 1.0, shf1, shf1, 0.2f,
+							(float)(r2 - 4) + i * a, (float)(r3 - 4) + i * a,
+							((float)(r4 - 4) + b) + i * a, ((float)(r5 - 4) + b) + i * a);
 					}
 					d = i * 0.1;
 					i++;
@@ -764,7 +808,7 @@ void CL_ParseTEnt (void)
 			{
 				float	c;
 
-				c = (float)rand () * 3.051851e-05f * 2.0 - 1.0;
+				c = (float)Q_rand () * (1.0f / Q_RAND_MAX) * 2.0 - 1.0;
 				re.SFXSpritesNew (2, 6, pos, dir, 0, 0.6f, 1.0f, 0, 0.2f, 0, (c * w) * 0.5f + w, 0, (c * h) * 0.5f + h);
 			}
 		}
@@ -785,8 +829,8 @@ void CL_ParseTEnt (void)
 	case TE_METAL_SPARKS:
 		MSG_ReadPos (&net_message, pos);
 		MSG_ReadDir (&net_message, dir);
-		CL_MetalSparks (pos, dir, rand () % 6 + 1);
-		cnt = rand () & 8;
+		CL_MetalSparks (pos, dir, Q_rand () % 6 + 1);
+		cnt = Q_rand () & 8;
 		if (cnt == 0)
 			S_StartSound (pos, 0, 0, cl_sfx_ric1, 1, ATTN_NORM, 0);
 		else if (cnt == 1)
@@ -819,13 +863,13 @@ void CL_ParseTEnt (void)
 
 		if (p[2] <= 1.0f)
 				{
-					f = (float)rand () * 3.051851e-05f;
+					f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 					g = f + f - 1.0 + 1.0;
 					p[2] += g + g;
 				}
 				if (type == TE_GUNSHOT_VISIBLE)
 				{
-					for (cnt = rand () % 6 + 3; cnt > 0; cnt--)
+					for (cnt = Q_rand () % 6 + 3; cnt > 0; cnt--)
 					{
 						for (i=0 ; i<3 ; i++)
 							ang[i] = (frand () * 300 + 200) * dir[i] * 0.5;
@@ -836,7 +880,7 @@ void CL_ParseTEnt (void)
 				VectorScale (dir, 8, p);
 				if (p[2] <= 1.0f)
 				{
-					f = (float)rand () * 3.051851e-05f;
+					f = (float)Q_rand () * (1.0f / Q_RAND_MAX);
 					p[2] += (f + f - 1.0 + 1.0) * 6.0;
 				}
 				re.SFXSpritesNew (8, 0, pos, p, 0, 0.5f, life + life, 0, 0.2f, 1.0f, 80.0f, 1.0f, 80.0f);
@@ -845,7 +889,7 @@ void CL_ParseTEnt (void)
 				break;
 			
 			// impact sound
-			cnt = rand()&15;
+			cnt = Q_rand()&15;
 			if (cnt == 1)
 				S_StartSound (pos, 0, 0, cl_sfx_ric1, 1, ATTN_NORM, 0);
 			else if (cnt == 2)
@@ -885,14 +929,14 @@ void CL_ParseTEnt (void)
 			{
 				for (i=cnt ; i>0 ; i--)
 				{
-					vel[0] = (rand() & 255) - 128;
-					vel[1] = (rand () & 255) - 128;
+					vel[0] = (Q_rand() & 255) - 128;
+					vel[1] = (Q_rand () & 255) - 128;
 					vel[2] = dir[2];
 					sp = CL_SpawnSpark (pos, vel, frand () * 0.6400000000000001, 0.1f);
 					if (sp)
 						sp->light = 32;
-					vel[0] = (rand () & 255) - 128;
-					vel[1] = (rand () & 255) - 128;
+					vel[0] = (Q_rand () & 255) - 128;
+					vel[1] = (Q_rand () & 255) - 128;
 					CL_SpawnSpark (pos, vel, 0.2f, 0.05f);
 				}
 				if (r != SPLASH_SPARKS_P)
@@ -922,7 +966,7 @@ void CL_ParseTEnt (void)
 
 	case TE_GIBS:
 		{
-			int		i, k, n;
+			int		i, k, n, z;
 			float		w;
 
 			MSG_ReadPos (&net_message, pos);
@@ -941,9 +985,10 @@ void CL_ParseTEnt (void)
 				if (r)
 				{
 					n = r + r;
-					ex->ent.origin[0] += (float)(rand () % n - r);
-					ex->ent.origin[1] += (float)(rand () % n - r);
-					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + (rand () % n - r);
+					ex->ent.origin[0] += (float)(Q_rand () % n - r);
+					ex->ent.origin[1] += (float)(Q_rand () % n - r);
+					z = Q_rand () % n - r;
+					ex->ent.origin[2] += frand () * 16.0 * (r == 16) + z;
 				}
 				ex->velocity[0] = crand () * w;
 				ex->velocity[1] = crand () * w;
@@ -963,8 +1008,8 @@ void CL_ParseTEnt (void)
 				ex->ent.renderfx2 = RF2_NOSHADOW;
 				ex->ent.flags = RF_MINLIGHT;
 				ex->start = (float)cl.time;
-				ex->ent.model = cl_mod_gib[rand () % 5];
-				ex->frames = rand () % 50 + 150;
+				ex->ent.model = cl_mod_gib[Q_rand () % 5];
+				ex->frames = Q_rand () % 50 + 150;
 				ex->lasttime = cl.time;
 			}
 		}
@@ -991,32 +1036,10 @@ void CL_ParseTEnt (void)
 		break;
 		
 	case TE_RAILTRAIL:			// railgun effect
-		{
-			vec3_t		ang, tmp, vel;
-			int		i;
-			float		len, sc;
-
-			MSG_ReadPos (&net_message, pos);
+		MSG_ReadPos (&net_message, pos);
 		MSG_ReadPos (&net_message, pos2);
-			MSG_ReadDir (&net_message, dir);
-			VectorSubtract (pos2, pos, vel);
-			VectorMA (pos, 0.5f, vel, tmp);
-			len = VectorNormalize (vel);
-			sc = 4.0f;
-			if (len < 512.0f)
-			{
-				sc = len * 0.0078125f;
-				if (len < 32.0f)
-					break;
-			}
-			vectoangles (vel, ang);
-			for (i=0 ; i<8 ; i++)
-			{
-				ang[2] += 22.5;
-				re.SFXSpritesNew (0x17, SFX_FLAG_ADDITIVE_BLEND | SFX_FLAG_VEL_IS_ANGLES | SFX_FLAG_NO_FLIP | SFX_FLAG_SURFACE_EFFECT, tmp, ang, 0, 0.1f, 0.3f, 0, 0, len, len, sc, sc + sc);
-			}
-			CL_RailSparks (pos, pos2, dir);
-		}
+		MSG_ReadDir (&net_message, dir);
+		CL_AddRail (pos, pos2, dir);
 		break;
 
 	case TE_EXPLOSION2:
@@ -1036,7 +1059,7 @@ void CL_ParseTEnt (void)
 		ex->ent.model = cl_mod_explo4;
 		ex->frames = 19;
 		ex->baseframe = 30;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		CL_ExplosionParticles (pos);
 		if (type == TE_GRENADE_EXPLOSION_WATER)
 			S_StartSound (pos, 0, 0, cl_sfx_expl1b_big, 1, ATTN_NORM, 0);
@@ -1056,7 +1079,7 @@ void CL_ParseTEnt (void)
 		ex->lightcolor[0] = 1.0; 
 		ex->lightcolor[1] = 0.5;
 		ex->lightcolor[2] = 0.5;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		ex->ent.model = cl_mod_explo4;
 		if (frand() < 0.5)
 			ex->baseframe = 15;
@@ -1092,7 +1115,7 @@ void CL_ParseTEnt (void)
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 1.0;
 		ex->lightcolor[2] = 0.6f;
-		ex->ent.angles[1] = rand() % 360;
+		ex->ent.angles[1] = Q_rand() % 360;
 		ex->frames = 4;
 		ex->lightpaint_frame = 50;
 		ex->lightpaint_arg1 = 96;
@@ -1292,7 +1315,7 @@ void CL_ParseTEnt (void)
 		// we need a better no draw flag
 		ex->ent.flags = RF_BEAM;
 		ex->start = cl.frame.servertime - 0.1;
-		ex->light = 100 + (rand()%75);
+		ex->light = 100 + (Q_rand()%75);
 		ex->lightcolor[0] = 1.0;
 		ex->lightcolor[1] = 1.0;
 		ex->lightcolor[2] = 0.3;
@@ -1416,7 +1439,7 @@ void CL_AddBeams (void)
 			ent.model = b->model;
 			ent.angles[0] = pitch;
 			ent.angles[1] = yaw;
-			ent.angles[2] = rand()%360;
+			ent.angles[2] = Q_rand()%360;
 			V_AddEntity (&ent);
 
 			for (j=0 ; j<3 ; j++)
@@ -1439,10 +1462,6 @@ void CL_AddExplosions (void)
 {
 	/* Quake II's CL_AddExplosions with Kingpin's additions: ex_gib physics (velocity, gravity, trace, bounce, spin,
 	   thud sound) and the one-shot lightpaint. */
-	extern struct sfx_s	*cl_sfx_jibs;
-	extern void CL_BloodImpact (vec3_t org, vec3_t dir, int type, int count);
-	extern trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
-	extern float	last_gib_sound;	// cls.frametime of the last thud
 	entity_t	*ent;
 	int			i;
 	explosion_t	*ex;
@@ -1606,6 +1625,74 @@ void CL_AddExplosions (void)
 }
 
 
+// a rail colour (0 to 1 each) times f as the renderer's 0x00BBGGRR
+static int CL_TrailColor (vec3_t color, float f)
+{
+	int		c[3], i;
+
+	for (i=0 ; i<3 ; i++)
+		c[i] = (int)(color[i] * f * 255 + 0.5f);
+	return c[0] | c[1] << 8 | c[2] << 16;
+}
+
+/*
+=================
+CL_AddRails
+
+The shots of the railgun that are less than RAIL_LIFE old. A shot is a beam from start to end that fades out within
+RAIL_BEAM_LIFE and widens as it does, and, where it hit a surface, a flare on it that grows, shrinks and darkens, and a light
+for RAIL_LIGHT_LIFE. Their looks are the renderer's (RF2_TRAIL_BEAM, RF2_TRAIL_FLARE in ref_ex.h).
+=================
+*/
+static void CL_AddRails (void)
+{
+	rail_t		*r;
+	entity_t	ent;
+	int			i, age, hit;
+	float		t, v, f;
+
+	for (i=0, r=cl_rails ; i<MAX_RAILS ; i++, r++)
+	{
+		age = cl.time - r->time;
+		if (!r->time || age < 0 || age >= RAIL_LIFE)
+			continue;
+		t = age / (float)RAIL_LIFE;			// 0 to 1 over its life
+		v = age / (float)RAIL_BEAM_LIFE;	// 0 to 1 over the beam's life
+		hit = r->normal[0] != 0 || r->normal[1] != 0 || r->normal[2] != 0;
+
+		memset (&ent, 0, sizeof(ent));
+		ent.flags = RF_BEAM | RF_TRANSLUCENT;
+
+		if (age < RAIL_BEAM_LIFE)
+		{
+			ent.renderfx2 = RF2_TRAIL_BEAM;
+			VectorCopy (r->start, ent.origin);
+			VectorCopy (r->end, ent.oldorigin);
+			ent.skinnum = CL_TrailColor (r->color, 1);
+			ent.alpha = v > 0.2f ? 1.2f * (1 - v) : 1;
+			ent.scale = v > 0.7f ? 2.5f * (1 + 3 * (v - 0.7f)) : 2.5f;
+			V_AddEntity (&ent);
+		}
+
+		if (!hit)
+			continue;
+
+		ent.renderfx2 = RF2_TRAIL_FLARE;
+		VectorCopy (r->end, ent.origin);
+		VectorCopy (r->normal, ent.oldorigin);
+		f = 1;
+		if (t >= 0.3f)		// darker from 0.3 of its life
+			f = 1.625f - 2.5f * t > 0.25f ? 1.625f - 2.5f * t : 0.25f;
+		ent.skinnum = CL_TrailColor (r->color, f);
+		ent.alpha = t < 0.06f ? 1 : 1.05f - t;
+		ent.scale = 2 * (t < 0.06f ? 1 + 30 * t : 2.8f - 2 * t);
+		V_AddEntity (&ent);
+
+		if (age < RAIL_LIGHT_LIFE)
+			V_AddLight (r->end, v < 0.2f ? 80 : 80 * (1.225f - 1.125f * v), r->color[0], r->color[1], r->color[2]);
+	}
+}
+
 /*
 =================
 CL_AddLasers
@@ -1621,13 +1708,15 @@ void CL_AddLasers (void)
 		if (l->endtime >= cl.time)
 			V_AddEntity (&l->ent);
 	}
+
+	CL_AddRails ();
+	cl_rail_color = 922;
 }
 
 /* PMM - CL_Sustains */
 void CL_ProcessSustain (void)
 {
-	/* the 32 entries of 0x24 bytes (Kingpin's sustains) are queued as lightpaint sources once */
-	extern kp_lightpaint_t	cl_sustain_list[MAX_SUSTAINS];	// 32 x 0x24 = 0x480 bytes
+	/* the sustains in cl_sustain_list are queued as lightpaint sources once */
 	int				i;
 
 	for (i=0 ; i< MAX_SUSTAINS; i++)

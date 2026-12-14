@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -272,7 +272,10 @@ int RM_PropsResolve (rmodel_t *rm, const char *name, int flags)
 	RM_PropsDefaults (&rm->props);
 	Props_Derive (rm);
 	if (!Props_Materials (rm))
+	{
 		ri.Sys_Error (ERR_FATAL, "RM_PropsResolve: out of memory");
+		return 0;
+	}
 	// layer 5: the model's X.props
 	if (!(flags & RMP_RESOLVE_NOFILES))
 	{
@@ -1238,7 +1241,6 @@ static void Props_SmoothNormals (rmodel_t *rm)
 		{
 			float	*nv = o + v * 3, l = (float)sqrt ((double)nv[0] * nv[0] + (double)nv[1] * nv[1] + (double)nv[2] * nv[2]);
 			int		idx = rm->vframes[(size_t)f * np + v].lightnormalindex;
-			extern float	r_avertexnormals[162][3];
 
 			if (l > 1e-12f)
 			{
@@ -1561,19 +1563,19 @@ int RM_PropsApplyTexture (rmodel_t *rm, int mat, const rm_propset_t *set)
 void RM_WorldMatDerive (rm_wmat_t *w, int flags)
 {
 	memset (w, 0, sizeof(*w));
-	w->spec = (flags & 0x400) != 0;
+	w->spec = (flags & SURF_SPECULAR) != 0;
 	w->roughness = 1.0f;
 	w->env = 1;
 	w->env_strength = 0.4f;
-	if (flags & 0x4000)
+	if (flags & SURF_REFLECT_WEAK)
 		w->refl_strength = 0.1f;
-	else if (flags & 0x8000)
+	else if (flags & SURF_REFLECT_STRONG)
 		w->refl_strength = 0.3f;
 	w->refl_fake = (flags & SURF_REFLECT_FAKE) != 0;
 	if (flags & SURF_ALPHA)
 	{
 		w->alpha = RMW_ALPHA_MASK;
-		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState)
+		w->alpha_value = 0.666f;		// the engine's default alpha test (GL_GREATER 0.666, GL_SetDefaultState); Mod_LoadTexinfo sets a fence's own
 	}
 	else if (flags & SURF_TRANS33)
 	{
@@ -1879,6 +1881,16 @@ int RM_ImagePropsWrap (const rm_propset_t *set)
 		if (set->lines[i].key == RMK_TEXWRAP)
 			w = set->lines[i].ival;
 	return w;
+}
+
+qboolean RM_ImagePropsAlpha (const rm_propset_t *set)
+{
+	int		i;
+
+	for (i = 0; set && i < set->num; i++)
+		if (set->lines[i].key == RMK_ALPHA)
+			return true;
+	return false;
 }
 
 //=============================================================================

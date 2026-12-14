@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_core.h"
+#include "gl_rmodel.h"
 
 glcaps_t glcaps;
 
@@ -68,20 +69,25 @@ static void *opt_bind_vertex_array, *opt_draw_elements_base_vertex, *opt_vertex_
 static const GLubyte * (APIENTRY *qglGetStringi) (GLenum, GLuint);
 #define GLC_NUM_EXTENSIONS	0x821D
 
-static int GLC_HaveExt (const char *name)
+qboolean GLC_NameInList (const char *list, const char *name)
 {
-	const char *s = gl_config.extensions_string;
+	const char *s = list;
 	size_t n = strlen (name);
 
 	if (!s)
-		return 0;
+		return false;
 	while ((s = strstr (s, name)) != NULL)
 	{
-		if ((s == gl_config.extensions_string || s[-1] == ' ') && (s[n] == ' ' || s[n] == 0))
-			return 1;
+		if ((s == list || s[-1] == ' ') && (s[n] == ' ' || s[n] == 0))
+			return true;
 		s += n;
 	}
-	return 0;
+	return false;
+}
+
+static int GLC_HaveExt (const char *name)
+{
+	return GLC_NameInList (gl_config.extensions_string, name);
 }
 
 /* GLC_Extension (gl_core.h): the extension string first, then on GL 3.0 and later the list that glGetStringi gives (a driver may
@@ -211,7 +217,6 @@ void GLC_Init (void)
 		glcaps.max_vertex_uniform_components = GLC_GetInt (GLC_MAX_VERTEX_UNIFORM_COMPONENTS, 512);
 		{
 			// joints per draw of a skeletal model: 12 uniform components each, minus what the rest of the model program uses (<= 640)
-			extern int	rm_palette_size_gpu;
 			int			n = (glcaps.max_vertex_uniform_components - 640) / 12;
 
 			rm_palette_size_gpu = n < 8 ? 8 : (n > 128 ? 128 : n);

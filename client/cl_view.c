@@ -22,8 +22,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
-qboolean PF_inPVS (vec3_t p1, vec3_t p2);		// sv_game.c (used by the flares below; declared here so the call is not an implicit int function)
-
 /* Kingpin's view globals */
 cvar_t	*cl_rearviewmirror;
 dlight_t	lightflare_dl[64];
@@ -60,6 +58,7 @@ particle_t	r_particles[MAX_PARTICLES];
 
 int			r_numlightpaints;			/* V_AddLightPaint's count (cap 32, r_lightpaints) */
 int			r_numweatherparticles;	/* V_AddParticle2's count (cap 6000, r_weather_particles) */
+static qboolean	lightpaints_held;		/* a stopped demo shows its frame again: no more light paint (V_ClearScene) */
 
 lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];
 
@@ -75,9 +74,11 @@ Specifies the model that will be used as the world
 */
 void V_ClearScene (void)
 {
-	extern void CL_AnimBeginScene (void);	/* cl_anim.c: the animation requests of the last scene go with its entities */
+	static int	demo_frames;
 
 	CL_AnimBeginScene ();
+	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
+	demo_frames = SV_DemoFrames ();
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numparticles = 0;
@@ -127,8 +128,6 @@ V_AddParticle2
 Kingpin: second (weather) particle list
 =====================
 */
-extern particle_t	r_weather_particles[6000];	/* weather particle list */
-
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5)
 {
 	particle_t	*p;
@@ -172,13 +171,11 @@ V_AddLightPaint
 Kingpin: lightpaint sources for ref_gl
 =====================
 */
-extern lightpaint_t	r_lightpaints[32];	/* lightpaint list */
-
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6)
 {
 	lightpaint_t	*lp;
 
-	if (r_numlightpaints >= 32)
+	if (r_numlightpaints >= 32 || lightpaints_held)
 		return;
 	lp = &r_lightpaints[r_numlightpaints++];
 	VectorCopy (org, lp->origin);
@@ -303,7 +300,6 @@ static void CL_PrefetchViewParts (void)
 	char	dirs[16][MAX_QPATH], findname[MAX_OSPATH], name[MAX_QPATH], *path, *slash, *base, **list;
 	int		ndirs = 0, i, j, k, nfiles, e;
 	static const char *const exts[2] = { "glb", "md3" };
-	extern char **FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 	for (i=1 ; i<MAX_MODELS && cl.configstrings[CS_MODELS+i][0] ; i++)
 	{
@@ -367,15 +363,19 @@ void CL_PrepRefresh (void)
 	char		name[MAX_QPATH];
 	char		skin[32];
 	int			n, j;
-	vec3_t		fogval, fogval2;
+	vec3_t		fogval = {0, 0, 0}, fogval2 = {0, 0, 0};	// a map without fog leaves the configstrings empty
 	float		density, density2;
 	double		t0, tp;
 	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
 	unsigned	warn0, err0;
 	int			nmodels, nimages, nclients;
+	unsigned	map_checksum;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
+
+	if (cl.attractloop)
+		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);
@@ -449,11 +449,12 @@ void CL_PrepRefresh (void)
 
 	Con_SetStatus ("images");
 	SCR_UpdateScreen ();
-	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
+	for (i=1 ; i<MAX_IMAGES ; i++)
 	{
-		cl.image_precache[i] = re.RegisterPic (cl.configstrings[CS_IMAGES+i]);
+		cl.image_precache[i] = CL_RegisterConfigImage (cl.configstrings[CS_IMAGES+i]);
 		Sys_SendKeyEvents ();	// pump message loop
-		nimages++;
+		if (cl.image_precache[i])
+			nimages++;
 	}
 	images_ms = LOAD_MS (tp);
 	KPLOG (LA_MAP, LL_DEBUG, "map.images", "count=%d ms=%d", nimages, images_ms);
@@ -509,11 +510,7 @@ void CL_PrepRefresh (void)
 	density2 = atof (cl.configstrings[CS_DENSITY2]);
 	re.SetEnvironmentMap (density, fogval, density2, fogval2);
 
-	{
-		extern void CL_CasingsLoad (void);		/* cl_casings.c: the X.eject files of the map's weapons, with the map */
-
-		CL_CasingsLoad ();
-	}
+	CL_CasingsLoad ();		// the X.eject files of the map's weapons, with the map
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
@@ -567,8 +564,8 @@ void CL_PrepRefresh (void)
 	Perf_Reset ();
 	CL_NetStats_Reset ();		// net.window starts after the load too (cl_netstats.c)		// the perf window starts after the load (its frames would be one long hitch; kpperf.c)
 
-	// clear any lines of console text
-	Con_ClearNotify ();
+	// clear any lines of console text (chat stays)
+	Con_ClearNotifyKeepChat ();
 
 	SCR_UpdateScreen ();
 	cl.refresh_prepped = true;
@@ -730,6 +727,166 @@ void V_Gun_Model_f (void)
 //============================================================================
 
 
+static cvar_t	*crosshaircolor;
+static cvar_t	*crosshairalpha;
+
+/*
+=================
+SCR_CrosshairDigits
+
+Reads three decimal digits (a colour's r, g, b, 0 to 9 each); false if one is not a digit
+=================
+*/
+static qboolean SCR_CrosshairDigits (const char *s, int digits[3])
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+	{
+		if (s[i] < '0' || s[i] > '9')
+			return false;
+		digits[i] = s[i] - '0';
+	}
+	return true;
+}
+
+/*
+=================
+SCR_CrosshairColor
+
+crosshaircolor (as the community patch's "crosshair color"), in one of these forms:
+  "rgb"     three digits, 0 to 9 each: a fixed colour (999 white, 900 red, 090 green, ...)
+  "rgb-RGB" two such colours, blended by the player's health: the first alone at 100, the second alone at 0, both in full
+            at 50 (the first's weight is min(health, 50) / 50, the second's min(100 - health, 50) / 50, added).
+            While a menu is open the health is replaced by a value that sweeps from 100 to 1 every four seconds
+  0 to 6    the earlier whole numbers: 0 = the picture as it is (the default), 1 white, 2 green, 3 blue, 4 yellow, 5 magenta, 6 cyan
+Anything else, and an empty string, leaves the picture as it is. crosshairalpha is the opacity.
+Fills rgba (the colour re.DrawPicColor recolours the picture with; rgba[3] is the opacity, always set) and returns
+true when the picture is to be tinted.
+=================
+*/
+static qboolean SCR_CrosshairColor (float rgba[4])
+{
+	static const float	numbers[7][3] =
+	{
+		{ 1, 1, 1 },		// original (not used)
+		{ 1, 1, 1 },		// white
+		{ 0, 1, 0 },		// green
+		{ 0, 0, 1 },		// blue
+		{ 1, 1, 0 },		// yellow
+		{ 1, 0, 1 },		// magenta
+		{ 0, 1, 1 },		// cyan
+	};
+	const char	*s;
+	int		i, first[3], second[3];
+
+	rgba[3] = crosshairalpha->value;
+	if (rgba[3] < 0)
+		rgba[3] = 0;
+	if (rgba[3] > 1)
+		rgba[3] = 1;
+
+	s = crosshaircolor->string;
+	if (SCR_CrosshairDigits (s, first))
+	{
+		if (!s[3])
+		{
+			for (i = 0 ; i < 3 ; i++)
+				rgba[i] = first[i] * 0.11f;
+			return true;
+		}
+		if (s[3] == '-' && SCR_CrosshairDigits (s + 4, second) && !s[7])
+		{
+			int		health;
+			float	w1, w2, c;
+
+			if (cls.key_dest == key_menu)
+				health = 100 - (Sys_Milliseconds () % 4000) / 40;
+			else
+				health = cl.frame.playerstate.stats[STAT_HEALTH];
+			if (health < 0)
+				health = 0;
+			if (health > 100)
+				health = 100;
+			w1 = (health < 50 ? health : 50) * 0.02f;
+			w2 = (100 - health < 50 ? 100 - health : 50) * 0.02f;
+			for (i = 0 ; i < 3 ; i++)
+			{
+				c = (first[i] * w1 + second[i] * w2) * 0.11f;
+				rgba[i] = c > 1 ? 1 : c;
+			}
+			return true;
+		}
+	}
+
+	i = (int)crosshaircolor->value;
+	if (i <= 0 || i > 6)
+		return false;
+	rgba[0] = numbers[i][0];
+	rgba[1] = numbers[i][1];
+	rgba[2] = numbers[i][2];
+	return true;
+}
+
+/*
+=================
+SCR_DrawCrosshairIn
+
+Draws the crosshair picture centred in the rectangle x, y, width, height, at crosshairsize, with crosshaircolor and
+crosshairalpha. scale2d is the 2D scale in force (1 in the game, the menu's in a menu), which a larger crosshair
+scales further and puts back. Not drawn when there is no picture
+=================
+*/
+void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d)
+{
+	float	s = SCR_CrosshairSize ();
+	float	rgba[4];
+	int		w, h;
+
+	if (crosshair->modified)
+	{
+		crosshair->modified = false;
+		SCR_TouchPics ();
+	}
+
+	if (!crosshair->value || !crosshair_pic[0])
+		return;
+
+	// crosshaircolor: tinted with the renderer's DrawPicColor (refexport slot 38; NULL with the original or an older renderer:
+	// untinted, as below). Its picture is drawn at its own size, so a size above 1 scales the 2D projection for it (as
+	// the HUD does); below 1 the 2D scale cannot shrink and the crosshair stays untinted.
+	if (SCR_CrosshairColor (rgba) && re.DrawPicColor && (s == 1.0f || (s > 1.0f && re.Set2DScale)))
+	{
+		if (s == 1.0f)
+			re.DrawPicColor (x + ((width - crosshair_width)>>1), y + ((height - crosshair_height)>>1), crosshair_pic, rgba);
+		else
+		{
+			re.Set2DScale (scale2d * s);
+			re.DrawPicColor ((int)((x + width * 0.5f) / s - crosshair_width * 0.5f)
+				, (int)((y + height * 0.5f) / s - crosshair_height * 0.5f), crosshair_pic, rgba);
+			re.Set2DScale (scale2d);
+		}
+		return;
+	}
+
+	w = (int)(crosshair_width * s);
+	h = (int)(crosshair_height * s);
+	x += (width - w)>>1;
+	y += (height - h)>>1;
+	if (rgba[3] < 1.0f)
+	{
+		if (s == 1.0f)
+			re.DrawPicAlpha (x, y, crosshair_pic, rgba[3]);
+		else
+			re.DrawStretchPicAlpha (x, y, w, h, crosshair_pic, rgba[3]);
+		return;
+	}
+	if (s == 1.0f)
+		re.DrawPic (x, y, crosshair_pic);
+	else
+		re.DrawStretchPic (x, y, w, h, crosshair_pic);
+}
+
 /*
 =================
 SCR_DrawCrosshair
@@ -740,79 +897,7 @@ void SCR_DrawCrosshair (void)
 	if (!crosshair->value || cl.frame.playerstate.stats[STAT_HIDE_HUD])
 		return;
 
-	if (crosshair->modified)
-	{
-		crosshair->modified = false;
-		SCR_TouchPics ();
-	}
-
-	if (!crosshair_pic[0])
-		return;
-
-	{
-		float	s = SCR_CrosshairSize ();
-		int		w, h;
-		const float	*tint = SCR_CrosshairColor ();
-
-		// crosshaircolor: tinted with the renderer's DrawPicColor (refexport slot 38; NULL with the original or an older renderer:
-		// untinted, as below). Its picture is drawn at its own size, so a size above 1 scales the 2D projection for it (as
-		// the HUD does); below 1 the 2D scale cannot shrink and the crosshair stays untinted.
-		if (tint && re.DrawPicColor && (s == 1.0f || (s > 1.0f && re.Set2DScale)))
-		{
-			if (s == 1.0f)
-				re.DrawPicColor (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
-				, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic, tint);
-			else
-			{
-				re.Set2DScale (s);
-				re.DrawPicColor ((int)((scr_vrect.x + scr_vrect.width * 0.5f) / s - crosshair_width * 0.5f)
-					, (int)((scr_vrect.y + scr_vrect.height * 0.5f) / s - crosshair_height * 0.5f), crosshair_pic, tint);
-				re.Set2DScale (1);
-			}
-			return;
-		}
-
-		if (s == 1.0f)
-		{
-			re.DrawPic (scr_vrect.x + ((scr_vrect.width - crosshair_width)>>1)
-			, scr_vrect.y + ((scr_vrect.height - crosshair_height)>>1), crosshair_pic);
-			return;
-		}
-		w = (int)(crosshair_width * s);
-		h = (int)(crosshair_height * s);
-		re.DrawStretchPic (scr_vrect.x + ((scr_vrect.width - w)>>1), scr_vrect.y + ((scr_vrect.height - h)>>1), w, h, crosshair_pic);
-	}
-}
-
-/*
-=================
-SCR_CrosshairColor
-
-crosshaircolor (as the community patch's "crosshair color"): 0 = original (untinted, the default), 1 white, 2 green,
-3 blue, 4 yellow, 5 magenta, 6 cyan. The colour multiplies the picture's own (rgba for re.DrawPicColor); NULL = untinted
-=================
-*/
-static cvar_t	*crosshaircolor;
-const float *SCR_CrosshairColor (void)
-{
-	static const float	colors[7][4] =
-	{
-		{ 1, 1, 1, 1 },		// original (not used)
-		{ 1, 1, 1, 1 },		// white
-		{ 0, 1, 0, 1 },		// green
-		{ 0, 0, 1, 1 },		// blue
-		{ 1, 1, 0, 1 },		// yellow
-		{ 1, 0, 1, 1 },		// magenta
-		{ 0, 1, 1, 1 },		// cyan
-	};
-	int		i;
-
-	if (!crosshaircolor)
-		crosshaircolor = Cvar_Get ("crosshaircolor", "0", CVAR_ARCHIVE);
-	i = (int)crosshaircolor->value;
-	if (i <= 0 || i > 6)
-		return NULL;
-	return colors[i];
+	SCR_DrawCrosshairIn (scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, 1);
 }
 
 /*
@@ -838,16 +923,7 @@ float SCR_CrosshairSize (void)
 	return s;
 }
 
-/* Kingpin light flares: 0x14-byte entries (lightflare_t: lightstyle byte, type byte, pos, size).
-   Byte 0 is used by V_RenderView as visibility state (bit 0 = occluded last frame, bit 1 = fixed size). */
-typedef struct
-{
-	byte	flags;
-	char	type;		// signed
-	vec3_t	pos;
-	float	size;
-} kp_lightflare_t;
-
+// the types of a light flare (kp_lightflare_t, client.h)
 #define	FLARE_NORMAL	0
 #define	FLARE_SUN		1		// pos is actually the direction vector
 #define	FLARE_AMBER		2
@@ -855,11 +931,6 @@ typedef struct
 #define	FLARE_BLUE		4
 #define	FLARE_GREEN		5
 
-extern kp_lightflare_t	cl_lightflare_pool[];		/* cl_cin.c */
-extern dlight_t			lightflare_dl[64];	/* refdef flare_dlights */
-extern int				num_lightflares;
-extern cvar_t			*r_sfx_pause;			/* cl_main.c */
-extern cvar_t			*r_lightflares;			/* cl_main.c */
 static vec3_t			flare_mins = {-8, -8, -8};
 static vec3_t			flare_maxs = {8, 8, 8};
 
@@ -871,7 +942,6 @@ V_RenderView
 */
 void V_RenderView( float stereo_separation )
 {
-	extern int entitycmpfnc( const entity_t *, const entity_t * );
 	int			i;
 	kp_lightflare_t	*fl;
 	vec3_t p;
@@ -978,7 +1048,7 @@ void V_RenderView( float stereo_separation )
 
 				// is the sun behind glass / sky?
 				tr = CL_PMTrace (cl.refdef.vieworg, flare_mins, flare_maxs, org);
-				while (tr.contents & 0x80)
+				while (tr.contents & CONTENTS_ALPHA)
 				{
 					VectorMA (tr.endpos, 12, dir2, tmp);
 					tr = CL_PMTrace (tmp, flare_mins, flare_maxs, org);
@@ -1180,19 +1250,11 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
-		{
-			extern void CL_AddCasings (void);		/* cl_casings.c: after the fovs are known, last in the entity list */
-
-			CL_AddCasings ();
-		}
+		CL_AddCasings ();
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
-		{
-			extern float	cl_time_frac;	/* cl_main.c: the exact time of the frame */
-
-			if (cl_time_frac)
-				cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
-		}
+		if (cl_time_frac)
+			cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;
 
 		if (!cl_add_entities->value)
 			r_numentities = 0;
@@ -1222,20 +1284,16 @@ void V_RenderView( float stereo_separation )
 
 		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
 		if (cl_paused->value)
-			cl.refdef.rdflags |= 4;	// paused-frame flag (Q2 RDF_IRGOGGLES value)
+			cl.refdef.rdflags |= RDF_PAUSED;
 
 		// sort entities for better cache locality
         qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
 	}
 
-	{
-		extern void CL_AnimSend (void);		/* cl_anim.c: the animation requests that go with the entities (also when the last refdef is re-rendered) */
-
-		CL_AnimSend ();
-	}
+	CL_AnimSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
-		Com_Printf ("ent:%i  lt:%i  part:%i\n", r_numentities, r_numdlights, r_numparticles);
+		Com_Printf ("ent:%i  lt:%i  part:%i  fent:%i\n", r_numentities, r_numdlights, r_numparticles + r_numweatherparticles, cl.frame.num_entities);
 	if ( log_stats->value && ( log_stats_file != 0 ) )
 		fprintf( log_stats_file, "%i,%i,%i,",r_numentities, r_numdlights, r_numparticles);
 
@@ -1284,7 +1342,8 @@ void V_Init (void)
 
 	crosshair = Cvar_Get ("crosshair", "0", CVAR_ARCHIVE);
 	SCR_CrosshairSize ();		// registers crosshairsize
-	SCR_CrosshairColor ();		// registers crosshaircolor
+	crosshaircolor = Cvar_Get ("crosshaircolor", "0", CVAR_ARCHIVE);
+	crosshairalpha = Cvar_Get ("crosshairalpha", "1", CVAR_ARCHIVE);
 	fov_auto = Cvar_Get ("cl_adjustfov", "1", CVAR_ARCHIVE);	// Hor+; community-patch name (was fov_auto; the patch's default is not published, ours stays 1)
 	cl_gunanyfov = Cvar_Get ("cl_gunanyfov", "1", CVAR_ARCHIVE);
 	cl_gunfov = Cvar_Get ("cl_gunfov", "90", CVAR_ARCHIVE);				// the view weapon's own fov (4:3 basis) with cl_gunanyfov

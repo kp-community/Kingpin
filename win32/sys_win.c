@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sys_win.h
 
 #include "../qcommon/qcommon.h"
+#include "../game/game.h"
 #include "winquake.h"
 #include "resource.h"
 #include <errno.h>
@@ -30,8 +31,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <io.h>
 #include <conio.h>
 #include <tlhelp32.h>
+#include <stdatomic.h>
 #include "../win32/conproc.h"
 #include "../client/cl_sys.h"
+#include "../client/vid.h"
 
 #define MINIMUM_WIN_MEMORY	0x0a00000
 #define MAXIMUM_WIN_MEMORY	0x1000000
@@ -41,10 +44,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 qboolean s_win95;
 
 int			starttime;
-int			ActiveApp;
+qboolean	ActiveApp;
 qboolean	Minimized;
 
 static HANDLE		hinput, houtput;
+static atomic_int	console_quit;		// the console control handler's thread asks the main thread to quit (Sys_ConsoleInput)
+static atomic_int	console_closing;	// that thread is waiting for the process to exit
 
 unsigned	sys_msg_time;
 unsigned	sys_frame_time;
@@ -96,10 +101,9 @@ void Sys_Quit (void)
 {
 	timeEndPeriod( 1 );
 
-	CL_Shutdown();
 	Qcommon_Shutdown ();
 	CloseHandle (qwclsemaphore);
-	if (dedicated && dedicated->value)
+	if (dedicated && dedicated->value && !atomic_load (&console_closing))
 		FreeConsole ();
 
 // shut down QHOST hooks if necessary
@@ -131,7 +135,6 @@ void WinError (void)
 }
 
 char cd_mci_err[256];		/* MCI error text of the CD check */
-extern int cd_check_skip;	/* set when the CD check is to be skipped */
 
 /* the copy protection's fatal error, message box "Tragic Error", then exit */
 void Sys_TragicError (char *message)
@@ -337,6 +340,146 @@ void Sys_StopCompatThreads (const char *when)
 
 /*
 ================
+Sys_FixRawInput
+
+Another fix of that compatibility entry makes RegisterRawInputDevices fail, and SDL3 has no relative mouse mode without it.
+The system call underneath works, so SDL3.dll's import of the function is pointed at it.
+================
+*/
+static void Sys_FixRawInput (void)
+{
+	byte						*sdl = (byte *)GetModuleHandleA ("SDL3.dll");
+	HMODULE						win32u = GetModuleHandleA ("win32u.dll");
+	FARPROC						direct = win32u ? GetProcAddress (win32u, "NtUserRegisterRawInputDevices") : NULL;
+	IMAGE_NT_HEADERS			*nt;
+	IMAGE_IMPORT_DESCRIPTOR		*import;
+	IMAGE_THUNK_DATA			*name, *func;
+	DWORD						protect;
+	int							fixed = 0;
+
+	if (!GetModuleHandleA ("AcGenral.dll") || !sdl || !direct)
+		return;
+
+	nt = (IMAGE_NT_HEADERS *)(sdl + ((IMAGE_DOS_HEADER *)sdl)->e_lfanew);
+	import = (IMAGE_IMPORT_DESCRIPTOR *)(sdl + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+	for ( ; import->Name ; import++)
+	{
+		name = (IMAGE_THUNK_DATA *)(sdl + import->OriginalFirstThunk);
+		func = (IMAGE_THUNK_DATA *)(sdl + import->FirstThunk);
+		for ( ; name->u1.AddressOfData ; name++, func++)
+		{
+			if (IMAGE_SNAP_BY_ORDINAL (name->u1.Ordinal)
+				|| strcmp ((char *)((IMAGE_IMPORT_BY_NAME *)(sdl + name->u1.AddressOfData))->Name, "RegisterRawInputDevices"))
+				continue;
+			if (!VirtualProtect (&func->u1.Function, sizeof(func->u1.Function), PAGE_READWRITE, &protect))
+				continue;
+			func->u1.Function = (ULONG_PTR)direct;
+			VirtualProtect (&func->u1.Function, sizeof(func->u1.Function), protect, &protect);
+			fixed++;
+		}
+	}
+
+	KPLog_Header ("compat.rawinput", "fixed=%d", fixed);
+}
+
+/*
+================
+Sys_ConsoleCtrlHandler
+
+Ctrl+C, Ctrl+Break and closing the console window of a dedicated server run on a thread of their own. The
+handler only asks the main thread to run "quit" (Sys_ConsoleInput), so the server shuts down in the usual order.
+The system ends the process when the handler returns from a close, so it waits there for the main thread's exit
+(the system ends the process anyway after a few seconds). Logoff and shutdown never come here: the system does
+not send them to a process that has loaded user32.dll; Sys_SessionWndProc gets them instead.
+================
+*/
+static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
+{
+	switch (ctrl_type)
+	{
+	case CTRL_C_EVENT:
+	case CTRL_BREAK_EVENT:
+		atomic_store (&console_quit, 1);
+		return TRUE;
+
+	case CTRL_CLOSE_EVENT:
+		atomic_store (&console_closing, 1);
+		atomic_store (&console_quit, 1);
+		Sleep (INFINITE);
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
+/*
+================
+Sys_SessionWndProc
+
+The window procedure of the dedicated server's hidden window. The system tells a process with a window that the user
+is logging off or Windows is shutting down by sending it WM_QUERYENDSESSION and then WM_ENDSESSION, and ends the
+process as soon as the second returns. Agree to the first, and on the second quit in the usual order (clients are
+told, the game library shuts down, the logs are closed). Sys_PumpSessionMessages runs this on the main thread, so
+Com_Quit is called there, as the "quit" command is, and does not return.
+================
+*/
+static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+	switch (uMsg)
+	{
+	case WM_QUERYENDSESSION:
+		return TRUE;
+
+	case WM_ENDSESSION:
+		if (wParam)
+			Com_Quit ();
+		return 0;
+	}
+
+	return DefWindowProc (hWnd, uMsg, wParam, lParam);
+}
+
+/*
+================
+Sys_CreateSessionWindow
+
+A hidden top-level window for the dedicated server's main thread, which only receives the end of the session (see
+Sys_SessionWndProc). A message-only window would not be sent WM_QUERYENDSESSION and WM_ENDSESSION.
+================
+*/
+static void Sys_CreateSessionWindow (void)
+{
+	WNDCLASSA	wc;
+
+	memset (&wc, 0, sizeof(wc));
+	wc.lpfnWndProc = Sys_SessionWndProc;
+	wc.hInstance = global_hInstance;
+	wc.lpszClassName = "KingpinDedicatedSession";
+
+	if (!RegisterClassA (&wc)
+		|| !CreateWindowExA (0, wc.lpszClassName, "Kingpin dedicated server", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
+							global_hInstance, NULL))
+		Com_Printf ("Couldn't create the window that receives logoff and shutdown: the server will not quit in order then\n");
+}
+
+/*
+================
+Sys_PumpSessionMessages
+
+The dedicated server's message pump, run every frame: it has no game window, and its only window is the one
+Sys_CreateSessionWindow makes.
+================
+*/
+static void Sys_PumpSessionMessages (void)
+{
+	MSG		msg;
+
+	while (PeekMessage (&msg, NULL, 0, 0, PM_REMOVE))
+		DispatchMessage (&msg);
+}
+
+/*
+================
 Sys_Init
 ================
 */
@@ -345,6 +488,7 @@ void Sys_Init (void)
 	OSVERSIONINFOW	vinfo;
 
 	Sys_StopCompatThreads ("startup");
+	Sys_FixRawInput ();
 
 #if 0
 	// allocate a named semaphore on the client so the
@@ -382,6 +526,8 @@ void Sys_Init (void)
 	{
 		if (!AllocConsole ())
 			Sys_Error ("Couldn't create dedicated server console");
+		SetConsoleCtrlHandler (Sys_ConsoleCtrlHandler, TRUE);
+		Sys_CreateSessionWindow ();
 		hinput = GetStdHandle (STD_INPUT_HANDLE);
 		houtput = GetStdHandle (STD_OUTPUT_HANDLE);
 	
@@ -408,6 +554,8 @@ char *Sys_ConsoleInput (void)
 	if (!dedicated || !dedicated->value)
 		return NULL;
 
+	if (atomic_exchange (&console_quit, 0))
+		return "quit";
 
 	for ( ;; )
 	{
@@ -504,89 +652,6 @@ void Sys_ConsoleOutput (char *string)
 
 
 /*
-================
-Sys_SendKeyEvents
-
-Send Key_Event calls
-================
-*/
-void Sys_SendKeyEvents (void)
-{
-    MSG        msg;
-	extern int	cl_lag_on;		// cl_main.c: the frame trace is recording
-	int			timed = cl_lag_on || perf_on;		// the pump's time is wanted (the counter is read only then)
-	double		t0 = 0;
-
-	if (timed)
-		t0 = Sys_MicroSeconds ();
-
-	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
-	{
-		if (!GetMessage (&msg, NULL, 0, 0))
-			Sys_Quit ();
-		sys_msg_time = msg.time;
-      	TranslateMessage (&msg);
-      	DispatchMessage (&msg);
-		perf_msgs++;
-	}
-	if (timed)
-		perf_pump2_us += Sys_MicroSeconds () - t0;
-
-	// grab frame time 
-	sys_frame_time = timeGetTime();	// FIXME: should this be at start?
-}
-
-
-
-/*
-================
-Sys_GetClipboardData
-
-================
-*/
-char *Sys_GetClipboardData( void )
-{
-	char *data = NULL;
-	char *cliptext;
-
-	if ( OpenClipboard( NULL ) != 0 )
-	{
-		HANDLE hClipboardData;
-
-		if ( ( hClipboardData = GetClipboardData( CF_TEXT ) ) != 0 )
-		{
-			if ( ( cliptext = GlobalLock( hClipboardData ) ) != 0 ) 
-			{
-				data = malloc( GlobalSize( hClipboardData ) + 1 );
-				strcpy( data, cliptext );
-				GlobalUnlock( hClipboardData );
-			}
-		}
-		CloseClipboard();
-	}
-	return data;
-}
-
-/*
-==============================================================================
-
- WINDOWS CRAP
-
-==============================================================================
-*/
-
-/*
-=================
-Sys_AppActivate
-=================
-*/
-void Sys_AppActivate (void)
-{
-	ShowWindow ( cl_hwnd, SW_RESTORE);
-	SetForegroundWindow ( cl_hwnd );
-}
-
-/*
 ========================================================================
 
 GAME DLL
@@ -615,9 +680,9 @@ Sys_GetGameAPI
 Loads the game dll
 =================
 */
-void *Sys_GetGameAPI (void *parms)
+game_export_t *Sys_GetGameAPI (game_import_t *parms)
 {
-	void	*(*GetGameAPI) (void *);
+	game_export_t	*(*GetGameAPI) (game_import_t *);
 	char	name[MAX_OSPATH];
 	char	*path;
 	char	cwd[MAX_OSPATH];
@@ -702,7 +767,7 @@ void *Sys_GetGameAPI (void *parms)
 		}
 	}
 
-	GetGameAPI = (void *)GetProcAddress (game_library, "GetGameAPI");
+	GetGameAPI = (game_export_t *(*)(game_import_t *))GetProcAddress (game_library, "GetGameAPI");
 	if (!GetGameAPI)
 	{
 		Sys_UnloadGame ();		
@@ -801,12 +866,10 @@ static cvar_t	*timedemo_var;		// optimised branch: see the frame loop
 #endif
 static cvar_t	*sys_precise;		// 1: pace the frame loop with the performance counter (see the frame loop)
 static cvar_t	*cpusleep;			// 1: the frame loop waits asleep, never spinning (lower CPU use; frames may start ~1 ms late)
-extern cvar_t	*cl_maxfps;
-double			cl_lag_msg_ms, cl_lag_late_ms;	// wip-lag frame trace inputs (cl_main.c)
+double			cl_lag_msg_ms, cl_lag_late_ms;	// the frame trace's inputs (cl_sys.h)
 int				cl_lag_waited;
-double			cl_lag_loop_us[4];	// wip-lag: this pass of the frame loop, performance counter microseconds: its top, the message pump's start and end, the end of the wait for the frame's time
-extern qboolean	CL_DownloadActive (void);	// cl_parse.c: a download is running (the frame loop is then not paced)
-int				Sys_FramePaced;		// set by the frame loop while it paces frames itself; CL_Frame then skips its own fps throttles
+double			cl_lag_loop_us[4];
+int				Sys_FramePaced;		// set by the frame loop while it paces frames itself (cl_sys.h)
 double			sys_frame_exact_ms;	// the time of this pass of the frame loop from the performance counter (the engine's own time is whole milliseconds)
 
 /*
@@ -840,6 +903,16 @@ uint64_t Sys_PhysicalMemory (void)
 	if (!GlobalMemoryStatusEx (&ms))
 		return 0;
 	return ms.ullTotalPhys;
+}
+
+/*
+================
+Sys_Setenv
+================
+*/
+void Sys_Setenv (const char *name, const char *value)
+{
+	_putenv_s (name, value);
 }
 
 /*
@@ -879,48 +952,12 @@ int Sys_ParentalLock (char *password, int size)
 	return on;
 }
 
-/*
-================
-Sys_DefaultLanguageId
-================
-*/
-int Sys_DefaultLanguageId (void)
-{
-	return GetSystemDefaultLangID ();
-}
-
-/*
-================
-Sys_LaunchHeat
-
-The original install's heat.net launcher (heat\gotoheat.exe), started without waiting for it.
-================
-*/
-void Sys_LaunchHeat (void)
-{
-	WinExec (".\\heat\\gotoheat.exe 5185", 1);
-}
-
-/*
-================
-Sys_OpenURL
-================
-*/
-void Sys_OpenURL (const char *url)
-{
-	char	cmd[1024];
-
-	Com_sprintf (cmd, sizeof(cmd), "explorer.exe %s", url);
-	WinExec (cmd, 1);
-}
-
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
 	int				unusedn;
 	int				time;
 	int				oldtime;
 	int				newtime;
-	MSG				msg;
 	HANDLE			hMutex;
 	int				skipintro;
 
@@ -965,8 +1002,11 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			else
 			{
 				fp = fopen ("kingpin.ini", "w");
-				fprintf (fp, "skipintro=1");
-				fclose (fp);
+				if (fp)
+				{
+					fprintf (fp, "skipintro=1");
+					fclose (fp);
+				}
 			}
 		}
 	}
@@ -997,16 +1037,10 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		}
 
 		{
-
-			while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE))
-			{
-				if (!GetMessage (&msg, NULL, 0, 0))
-					Com_Quit ();
-				sys_msg_time = msg.time;
-				TranslateMessage (&msg);
-   				DispatchMessage (&msg);
-				perf_msgs++;
-			}
+			if (dedicated && dedicated->value)
+				Sys_PumpSessionMessages ();
+			else
+				VID_PumpEvents ();
 			cl_lag_loop_us[0] = loop_top;
 			cl_lag_loop_us[1] = lag_t0;
 			cl_lag_loop_us[2] = Sys_MicroSeconds ();
@@ -1047,7 +1081,6 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			double			now, interval = 0;
 
 			{
-				extern float	CL_FrameRateLimit (void);
 				float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async (N6)
 
 				if (fps > 0)

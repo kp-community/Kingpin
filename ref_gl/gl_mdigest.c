@@ -1,5 +1,5 @@
 /*
-Copyright (C) 2026 The kp-refgl contributors
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -405,9 +405,6 @@ static void Mdl_Digest_f (void)
 	free (text);
 	ri.Con_Printf (PRINT_ALL, "r_modeldigest: %i models, %i not found, written to %s\n", nout, nmiss, path);
 }
-
-void Mdl_TestInit (void);
-void Mdl_TestShutdown (void);
 
 void Mdl_DigestInit (void)
 {

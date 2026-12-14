@@ -25,7 +25,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static void	 Action_DoEnter( menuaction_s *a );
 static void	 Action_Draw( menuaction_s *a );
-static void  Menu_DrawStatusBar( const char *string );
 static void	 MenuList_Draw( menulist_s *l );
 static void	 Separator_Draw( menuseparator_s *s );
 static void	 Slider_DoSlide( menuslider_s *s, int dir );
@@ -35,9 +34,6 @@ static void	 SpinControl_DoSlide( menulist_s *s, int dir );
 
 #define RCOLUMN_OFFSET  16
 #define LCOLUMN_OFFSET -16
-
-extern refexport_t re;
-extern viddef_t viddef;
 
 #define VID_WIDTH M_VW()
 #define VID_HEIGHT M_VH()
@@ -131,8 +127,6 @@ void Field_Draw( menufield_s *f )
 
 qboolean Field_Key( menufield_s *f, int key )
 {
-	extern int keydown[];
-
 	switch ( key )
 	{
 	case K_KP_SLASH:
@@ -192,7 +186,7 @@ qboolean Field_Key( menufield_s *f, int key )
 	/*
 	** support pasting from the clipboard
 	*/
-	if ( ( toupper( key ) == 'V' && keydown[K_CTRL] ) ||
+	if ( ( toupper( key ) == 'V' && Key_CtrlDown() ) ||
 		 ( ( ( key == K_INS ) || ( key == K_KP_INS ) ) && keydown[K_SHIFT] ) )
 	{
 		char *cbd;
@@ -260,6 +254,12 @@ qboolean Field_Key( menufield_s *f, int key )
 	return true;
 }
 
+/*
+** Menu_AddItem
+**
+** Adds the item and normalises it, as in MonkeyHarris's community patch: a spin control's
+** value is brought into the range of its names, and a field's cursor goes to the end of its text.
+*/
 void Menu_AddItem( menuframework_s *menu, void *item )
 {
 	if ( menu->nitems == 0 )
@@ -267,9 +267,34 @@ void Menu_AddItem( menuframework_s *menu, void *item )
 
 	if ( menu->nitems < MAXMENUITEMS )
 	{
+		menucommon_s *citem = ( menucommon_s * ) item;
+
 		menu->items[menu->nitems] = item;
-		( ( menucommon_s * ) menu->items[menu->nitems] )->parent = menu;
+		citem->parent = menu;
 		menu->nitems++;
+
+		if ( citem->type == MTYPE_SPINCONTROL )
+		{
+			menulist_s *l = ( menulist_s * ) item;
+			int n = 0;
+
+			if ( l->itemnames )
+				while ( l->itemnames[n] )
+					n++;
+			if ( l->curvalue < 0 )
+				l->curvalue = 0;
+			else if ( n > 0 && l->curvalue >= n )
+				l->curvalue = n - 1;
+		}
+		else if ( citem->type == MTYPE_FIELD )
+		{
+			menufield_s *f = ( menufield_s * ) item;
+
+			f->cursor = strlen( f->buffer );
+			f->visible_offset = f->cursor - f->visible_length;
+			if ( f->visible_offset < 0 )
+				f->visible_offset = 0;
+		}
 	}
 
 	menu->nslots = Menu_TallySlots( menu );
@@ -350,7 +375,6 @@ void Menu_Center( menuframework_s *menu )
 
 void Menu_Draw( menuframework_s *menu )
 {
-	extern void M_Main_Draw( void );	// menu.c: the animated menu backdrop, drawn under every menu
 	int i;
 	menucommon_s *item;
 
@@ -435,7 +459,6 @@ void Menu_DrawStatusBar( const char *string )
 		int maxcol = VID_WIDTH / 8;
 		int col = maxcol / 2 - l / 2;
 
-		extern float SCR_MenuScale (void);
 		int lift = SCR_MenuScale () > 1 ? 4 : 0;		/* scaled menus: the original line sits on the last 8 rows and touches the screen edge */
 
 		Draw_Fill( 0, VID_HEIGHT-8-lift, VID_WIDTH, 8+lift, 2 );

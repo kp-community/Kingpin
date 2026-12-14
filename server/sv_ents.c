@@ -74,8 +74,8 @@ void SV_EmitProjectileUpdate (sizebuf_t *msg)
 		x = (int)(ent->s.origin[0]+4096)>>1;
 		y = (int)(ent->s.origin[1]+4096)>>1;
 		z = (int)(ent->s.origin[2]+4096)>>1;
-		p = (int)(256*ent->s.angles[0]/360)&255;
-		yaw = (int)(256*ent->s.angles[1]/360)&255;
+		p = AngleToInt(256*ent->s.angles[0]/360)&255;
+		yaw = AngleToInt(256*ent->s.angles[1]/360)&255;
 
 		len = 0;
 		bits[len++] = x;
@@ -224,6 +224,7 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 	int				i;
 	int				partmask;
 	int				b;
+	byte			partbits[MAX_MODEL_PARTS];
 	player_state_t	*ops5;
 	player_state_t	*ps7;
 	int				k0;
@@ -376,11 +377,13 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 	{
 		MSG_WriteByte (msg, ps7->gunindex);
 
-		// the weapon model parts: a mask of the parts that changed, then per part what changed
+		// the weapon model parts: a mask of the parts with something to send, then per part what changed
 		partmask = 0;
 		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 		{
-			if (memcmp (&ps7->model_parts[i], &ops5->model_parts[i], sizeof(model_part_t)))
+			b = MSG_ModelPartChanges (&ops5->model_parts[i], &ps7->model_parts[i]);
+			partbits[i] = b;
+			if (b)
 				partmask |= 1<<i;
 		}
 		MSG_WriteByte (msg, partmask);
@@ -388,13 +391,7 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
 		{
 			if (!(partmask & (1<<i))) continue;
-			b = 0;
-			if (ps7->model_parts[i].modelindex != ops5->model_parts[i].modelindex)
-				b |= 1;
-			if (ps7->model_parts[i].invisible_objects != ops5->model_parts[i].invisible_objects)
-				b |= 2;
-			if (memcmp (ps7->model_parts[i].skinnum, ops5->model_parts[i].skinnum, MAX_MODELPART_OBJECTS))
-				b |= 4;
+			b = partbits[i];
 			MSG_WriteByte (msg, b);
 
 			if (b & 1)
@@ -464,6 +461,9 @@ Build a client frame structure
 
 byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
 
+#define	SV_MAX_FRAMELEN			(MAX_MSGLEN - 8)	// a server packet's header is two sequence numbers
+#define	SV_MIN_FRAME_ENTITIES	64					// an overflowing frame is trimmed down to this many entities
+
 /*
 ==================
 SV_WriteFrameToClient
@@ -473,6 +473,8 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 {
 	client_frame_t		*frame, *oldframe;
 	int					lastframe;
+	byte				head[MAX_MSGLEN];
+	int					headsize;
 
 //Com_Printf ("%i -> %i\n", client->lastframe, sv.framenum);
 	// this is the frame we are creating
@@ -508,8 +510,29 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	// delta encode the playerstate
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
 
-	// delta encode the entities
-	SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
+	headsize = msg->cursize;
+	memcpy (head, msg->data, headsize);
+	msg->maxsize = SV_MAX_FRAMELEN;
+
+	// delta encode the entities, leaving out the last ones until they fit
+	for (;;)
+	{
+		SV_EmitPacketEntities (oldframe, frame, msg, client->client_version);
+		if (!msg->overflowed || frame->num_entities <= SV_MIN_FRAME_ENTITIES)
+			break;
+
+		// the message holds what was written past its end, about 12 bytes an entity
+		frame->num_entities -= msg->cursize / 12 + 1;
+		if (frame->num_entities < SV_MIN_FRAME_ENTITIES)
+			frame->num_entities = SV_MIN_FRAME_ENTITIES;
+
+		SZ_Clear (msg);
+		SZ_Write (msg, head, headsize);
+	}
+
+	// the datagram is dropped, not the frame
+	if (msg->cursize + client->datagram.cursize > msg->maxsize)
+		client->datagram.overflowed = true;
 }	// 32767 is MAX_MAP_LEAFS
 
 /*
@@ -645,51 +668,40 @@ void SV_BuildClientFrame (client_t *client)
 					continue;		// blocked by a door
 			}
 
-			// beams just check one point for PHS
+			// beams check the PHS, everything else the PVS
+			// FIXME: if an ent has a model and a sound, but isn't
+			// in the PVS, only the PHS, clear the model
 			if (ent->s.renderfx & RF_BEAM)
-			{
-				l = ent->clusternums[0];
-				if ( !(clientphs[l >> 3] & (1 << (l&7) )) )
+				bitvector = clientphs;
+			else
+				bitvector = fatpvs;
+
+			if (ent->num_clusters == -1)
+			{	// too many leafs for individual check, go by headnode
+				if (!CM_HeadnodeVisible (ent->headnode, bitvector))
 					continue;
 			}
 			else
-			{
-				// FIXME: if an ent has a model and a sound, but isn't
-				// in the PVS, only the PHS, clear the model
-				if (ent->s.sound)
+			{	// check individual leafs
+				for (i=0 ; i < ent->num_clusters ; i++)
 				{
-					bitvector = fatpvs;	//clientphs;
+					l = ent->clusternums[i];
+					if (bitvector[l >> 3] & (1 << (l&7) ))
+						break;
 				}
-				else
-					bitvector = fatpvs;
+				if (i == ent->num_clusters)
+					continue;		// not visible
+			}
 
-				if (ent->num_clusters == -1)
-				{	// too many leafs for individual check, go by headnode
-					if (!CM_HeadnodeVisible (ent->headnode, bitvector))
-						continue;
-				}
-				else
-				{	// check individual leafs
-					for (i=0 ; i < ent->num_clusters ; i++)
-					{
-						l = ent->clusternums[i];
-						if (bitvector[l >> 3] & (1 << (l&7) ))
-							break;
-					}
-					if (i == ent->num_clusters)
-						continue;		// not visible
-				}
+			if (!(ent->s.renderfx & RF_BEAM) && !ent->s.modelindex && !ent->s.num_parts)
+			{	// don't send sounds if they will be attenuated away
+				vec3_t	delta;
+				float	len;
 
-				if (!ent->s.modelindex && !ent->s.num_parts)
-				{	// don't send sounds if they will be attenuated away
-					vec3_t	delta;
-					float	len;
-
-					VectorSubtract (org, ent->s.origin, delta);
-					len = VectorLength (delta);
-					if (len > 400)
-						continue;
-				}
+				VectorSubtract (org, ent->s.origin, delta);
+				len = VectorLength (delta);
+				if (len > 400)
+					continue;
 			}
 		}
 

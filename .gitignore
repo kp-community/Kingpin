@@ -4,3 +4,6 @@
 
 # Release zips
 /dist/
+
+# Python bytecode (tests/replay run by hand)
+__pycache__/

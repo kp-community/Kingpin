@@ -113,6 +113,7 @@ void MSG_WritePos (sizebuf_t *sb, vec3_t pos);
 void MSG_WriteAngle (sizebuf_t *sb, float f);
 void MSG_WriteAngle16 (sizebuf_t *sb, float f);
 void MSG_WriteDeltaUsercmd (sizebuf_t *sb, struct usercmd_s *from, struct usercmd_s *cmd);
+int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to);
 void MSG_WriteDeltaEntity (struct entity_state_s *from, struct entity_state_s *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version);
 void MSG_WriteDir (sizebuf_t *sb, vec3_t vector);
 
@@ -247,7 +248,8 @@ enum svc_ops_e
 	svc_xdownload = 26				// fast-downloads: kpded2 to "cmp=1" clients, chunked / compressed download (client/cl_xdl.h)
 };
 
-#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put colour bits above it
+#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
+#define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
 
 //==============================================
 
@@ -705,6 +707,11 @@ qboolean	CM_HeadnodeVisible (int headnode, byte *visbits);
 void		CM_WritePortalState (FILE *f);
 void		CM_ReadPortalState (FILE *f);
 
+extern int			numtexinfo;
+extern mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];	// the loaded map's surfaces, by texinfo number
+extern int			c_traces, c_brush_traces;		// box traces and brush traces counted since the "showtrace" line last printed them
+extern int			c_pointcontents;				// point contents tests counted the same way
+
 /*
 ==============================================================
 
@@ -720,6 +727,9 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 
 void Pmove (pmove_t *pmove);
 
+extern int pm_trace_clip_ents;	// nonzero: CL_PMTrace clips against entities and SV_PointContents counts non-BSP entities
+extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.kp_vehicle_vec
+
 /*
 ==============================================================
 
@@ -731,10 +741,15 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 char	*FS_Gamedir (void);
+extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
+char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
 qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some game directory (loose or .pak)
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
+extern	cvar_t	*fs_basedir;	// the folder the game directories are in
+extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
+char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
@@ -744,6 +759,8 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
+void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
 void	FS_Read (void *buffer, int len, FILE *f);
 // properly handles partial reads
@@ -751,6 +768,20 @@ void	FS_Read (void *buffer, int len, FILE *f);
 void	FS_FreeFile (void *buffer);
 
 void	FS_CreatePath (char *path);
+
+/*
+FS_fopen, FS_rename and FS_remove take paths the engine names in the file system (a game directory, the folder
+FS_Gamedir gives, a log). A '\' in the path is a '/', and below the folders the game directories are in (basedir,
+cddir, the home folder) and in a relative path, names are matched without regard to case, as Windows matches them.
+FS_fopen opens a path to read as given and, when that fails, with the names on disk (FS_CasePath) if they differ;
+other modes, FS_rename and FS_remove use the names on disk.
+FS_CasePath changes path in place to the names on disk, as far as they exist, and says whether the whole path exists.
+On Windows only a basedir or cddir at its start takes that cvar's spelling, and it returns true.
+*/
+FILE	*FS_fopen (const char *path, const char *mode);
+int		FS_rename (const char *from, const char *to);
+int		FS_remove (const char *path);
+qboolean	FS_CasePath (char *path);
 
 
 /*
@@ -818,7 +849,7 @@ void		Com_DPrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_DPrin
 #define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
 #define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
 #endif
-void 		Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
+_Noreturn void	Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
 extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
 extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
@@ -835,6 +866,13 @@ float	crand(void);	// -1 to 1
 extern	cvar_t	*developer;
 extern	cvar_t	*verbose;		// Kingpin: with developer, enables Com_Dprintf output
 extern	cvar_t	*dedicated;
+extern	cvar_t	*timescale;		// common.c
+extern	cvar_t	*allow_download;		// sv_main.c: what the server sends, and what a client asks for
+extern	cvar_t	*allow_download_players;
+extern	cvar_t	*allow_download_models;
+extern	cvar_t	*allow_download_sounds;
+extern	cvar_t	*allow_download_maps;
+extern	cvar_t	*fixedtime;
 extern	cvar_t	*deathmatch;	// Qcommon_Init Cvar_Get
 extern	cvar_t	*fs_gamedirvar;	// files.c, Cvar_Get("game")
 extern	cvar_t	*host_speeds;
@@ -877,21 +915,30 @@ void	Sys_StopCompatThreads (const char *when);	// ends Windows' Alt+Tab-blocking
 
 void	Sys_AppActivate (void);
 
+struct game_import_s;
+struct game_export_s;
+
 void	Sys_UnloadGame (void);
-void	*Sys_GetGameAPI (void *parms);
+struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
 
 char	*Sys_ConsoleInput (void);
+qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
+const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
+const char	*Sys_LogDir (void);		// the folder of the log file and of crash/
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
-void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+_Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.c): log ring (+ minidump) to crash/
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
-qboolean	Sys_FileExists (char *path);	// path names a file or a directory
+qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_CopyProtect (void);
-void	WIN_EnableAltTab (void);	// win32/vid_dll.c; Com_Error calls it unless win_allowalttab is set
+void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
+extern	cvar_t	*win_allowalttab;	// the options menu's Alt+Tab setting (win32/win_focus.c, unix/sys_unix.c)
+extern	unsigned	sys_frame_time;	// the time of the message pump's latest pass, in milliseconds
 
 /*
 ==============================================================
@@ -902,13 +949,61 @@ CLIENT / SERVER SYSTEMS
 */
 
 void CL_Init (void);
+void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
+void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);
+void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);
+void SCR_EndLoadingPlaque (void);
+void SCR_UpdateScreen (void);
+void Key_Init (void);
+void CDAudio_Stop (void);
+extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
+void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
+int CL_LogFields (char *buf, int size);		// the client's logfmt fields for the startup event
+qboolean CL_DownloadActive (void);		// cl_parse.c: a download is running (the frame loop is then not paced)
+float CL_FrameRateLimit (void);			// the frame rate the main loop paces at (sys_win.c); 0 = no limit
+extern	cvar_t	*cl_maxfps;
+
+// the frame trace (cl_main.c), marked by the main loop, the server and the platform layer
+extern	int		cl_lag_on;				// the trace is recording
+extern	double	cl_lag_game_ms;			// the game's time in this frame, added by SV_Frame
+double CL_LagMs (void);					// the trace's clock: the performance counter in milliseconds
+void CL_LagEvent (const char *kind, const char *name, double ms);	// a mark in the trace
+void CL_LagFrameBegin (int msec);
+void CL_LagMarkSv (void);
+void CL_LagFrameEnd (void);
+void CL_LagDump (const char *why);
+
+// the "+activate" / "-activate" button (cl_input.c); the server's user commands press it for the listen server's client
+struct kbutton_s;
+extern	struct kbutton_s	in_activate;
+void KeyDown (struct kbutton_s *b);
+void KeyUp (struct kbutton_s *b);
 
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
+
+// playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
+qboolean	SV_DemoPlaying (void);			// the server is playing a demo file
+float		SV_DemoSpeed (void);			// 1 normal, 0 stopped (1 when no demo plays)
+float		SV_DemoTimeScale (void);		// by what the main loop's time runs for it
+void		SV_DemoSetSpeed (float speed);
+void		SV_DemoStep (void);				// plays one message and stops
+qboolean	SV_DemoStopped (void);			// stopped, or about to step
+qboolean	SV_DemoRewinding (void);		// being read up to an earlier frame
+int			SV_DemoFrames (void);			// messages played since the demo began
+int			SV_DemoFrameMsec (void);		// the time a message covers
+void		SV_DemoSetFrameMsec (int msec);
+int			SV_DemoPercent (void);			// how far into the file
+void		SV_DemoMark (int sequence);		// "precache" arrived in that packet: the demo's frames begin after it
+int			SV_DemoRewindStart (int back);	// goes back that many messages; returns the count to send up to (0: none)
+void		SV_DemoRewindEnd (void);
+void		SV_DemoRestart (void);
+void		SV_SendClientMessages (void);
 

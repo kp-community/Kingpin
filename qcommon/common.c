@@ -86,8 +86,13 @@ void Com_BeginRedirect (int target, char *buffer, int buffersize, void (*flush))
 	*rd_buffer = 0;
 }
 
+// sends what was printed since Com_BeginRedirect and turns the redirect off; does nothing when none is active, so Com_Error
+// and Com_Quit (which do not return to the command that began it) can call it
 void Com_EndRedirect (void)
 {
+	if (!rd_flush)
+		return;
+
 	rd_flush(rd_target, rd_buffer);
 
 	rd_target = 0;
@@ -126,6 +131,9 @@ Every print ends here. The console and the log file are sinks of the log (kplog.
 */
 void Com_PrintText (int area, int level, int flags, char *msg)
 {
+	if (level >= LL_INFO && SV_DemoRewinding ())
+		return;		// a demo being wound back prints only warnings and errors (cl_demoplay.c)
+
 	if (rd_target)
 	{
 		if ((strlen (msg) + strlen(rd_buffer)) > (rd_buffersize - 1))
@@ -151,7 +159,7 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 		if (!logfile)
 		{
 			Com_sprintf (name, sizeof(name), "%s/qconsole.log", FS_Gamedir ());
-			logfile = fopen (name, "w");
+			logfile = FS_fopen (name, "w");
 		}
 		if (logfile)
 			fprintf (logfile, "%s", msg);
@@ -274,9 +282,6 @@ do the apropriate things.
 */
 void Com_Error (int code, char *fmt, ...)
 {
-#ifdef _WIN32
-	cvar_t	*win_allowalttab;
-#endif
 	va_list		argptr1;
 	static char		msg[MAXPRINTMSG];
 	static	qboolean	recursive;
@@ -285,10 +290,11 @@ void Com_Error (int code, char *fmt, ...)
 		Sys_Error ("recursive error after: %s", msg);
 	recursive = true;
 
+	Com_EndRedirect ();		// the error leaves the command that began a redirect; later output is not its reply
+
 #ifdef _WIN32
-	// give Alt+Tab back while the error is shown (win32/vid_dll.c)
-	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
-	if (!win_allowalttab->value)
+	// give Alt+Tab back while the error is shown (win32/win_focus.c)
+	if (win_allowalttab && !win_allowalttab->value)
 		WIN_EnableAltTab ();
 #endif
 
@@ -345,7 +351,6 @@ void Com_Error (int code, char *fmt, ...)
 	}
 
 	Sys_CrashReport (msg, NULL);	// the log ring to crash/ (sys_crash.c)
-	KPLog_Shutdown ();
 
 	Sys_Error ("%s", msg);
 }
@@ -359,9 +364,9 @@ Both client and server can use this, and it will
 do the apropriate things.
 =============
 */
-extern void CL_LagFrameBegin (int msec), CL_LagMarkSv (void), CL_LagFrameEnd (void), CL_LagDump (const char *why);
 void Com_Quit (void)
 {
+	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
 	SV_Shutdown ("Server quit\n", false);
 	CL_Shutdown ();
@@ -506,7 +511,7 @@ void MSG_WritePos (sizebuf_t *sb, vec3_t pos)
 
 void MSG_WriteAngle (sizebuf_t *sb, float f)
 {
-	MSG_WriteByte (sb, (int)(f*256/360) & 255);
+	MSG_WriteByte (sb, AngleToInt(f*256/360) & 255);
 }
 
 void MSG_WriteAngle16 (sizebuf_t *sb, float f)
@@ -605,6 +610,52 @@ void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 
 /*
 ==================
+MSG_ModelPartChanges
+
+What a delta of one model part carries: 1 modelindex, 2 invisible_objects,
+4 skinnum. Only these fields are sent, so only they count as a change; the
+rest of a model_part_t and its padding never reach the wire. Zero means
+there is nothing to send for the part.
+==================
+*/
+int MSG_ModelPartChanges (const model_part_t *from, const model_part_t *to)
+{
+	int		b;
+
+	b = 0;
+	if (to->modelindex != from->modelindex)
+		b |= 1;
+	if (to->invisible_objects != from->invisible_objects)
+		b |= 2;
+	if (memcmp (to->skinnum, from->skinnum, MAX_MODELPART_OBJECTS))
+		b |= 4;
+	return b;
+}
+
+
+/*
+==================
+MSG_ModelLightingBits
+
+What an entity's lighting is on the wire: up to three light indexes (+1) in
+10 bit fields. Only these are sent, so only they count as a change; the other
+fields of a model_lighting_t (the client fills them from its own light table)
+and its padding never reach the wire.
+==================
+*/
+static int MSG_ModelLightingBits (const model_lighting_t *lighting)
+{
+	int		n, bits;
+
+	bits = 0;
+	for (n=0 ; n<lighting->num_dir_lights ; n++)
+		bits += (lighting->light_indexes[n] + 1) << (n*10);
+	return bits;
+}
+
+
+/*
+==================
 MSG_WriteDeltaEntity
 
 Writes part of a packetentities message.
@@ -613,9 +664,10 @@ Can delta from either a baseline or a previous packet_entity
 */
 void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
-	int				partmasko1, im, j, skinmask5o, n, lightbitsj;
+	int				partmasko1, im, j, skinmask5o, lightbitsj;
 	int				b;
 	int	bits1;
+	int				partbits[MAX_MODEL_PARTS];
 
 	if (!to->number)
 		Com_Error (ERR_FATAL, "Unset entity number");
@@ -704,11 +756,18 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	
 	if ( to->modelindex != from->modelindex )
 		bits1 |= U_MODEL;
+	partmasko1 = 0;
 	if (!(to->modelindex == 255 && version >= 0x72))
 	{
 		if ( to->num_parts != from->num_parts)
 			bits1 |= U_NUMPARTS;
-		if (memcmp (to->model_parts, from->model_parts, sizeof(to->model_parts)))
+		for (im=0 ; im<MAX_MODEL_PARTS ; im++)
+		{
+			partbits[im] = MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]);
+			if (partbits[im])
+				partmasko1 |= 1<<im;
+		}
+		if (partmasko1)
 			bits1 |= U_MODELPARTS;
 	}
 	else
@@ -733,7 +792,8 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	//
 	// write the message
 	//
-	if (memcmp (&to->model_lighting, &from->model_lighting, sizeof(to->model_lighting)))
+	lightbitsj = MSG_ModelLightingBits (&to->model_lighting);
+	if (lightbitsj != MSG_ModelLightingBits (&from->model_lighting))
 		bits1 |= U_MODELLIGHTING;
 
 	if (to->scale != from->scale)
@@ -784,24 +844,12 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_MODELPARTS)
 		{
 			// one mask byte of the parts that changed, then per part a mask of what changed
-			partmasko1 = 0;
-			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
-			{
-				if (memcmp (&to->model_parts[im], &from->model_parts[im], sizeof(model_part_t)))
-					partmasko1 |= 1<<im;
-			}
 			MSG_WriteByte (msg, partmasko1);
 	
 			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
 			{
 				if (!(partmasko1 & (1<<im))) continue;
-				b = 0;
-					if (to->model_parts[im].modelindex != from->model_parts[im].modelindex)
-						b |= 1;
-					if (to->model_parts[im].invisible_objects != from->model_parts[im].invisible_objects)
-						b |= 2;
-					if (memcmp (to->model_parts[im].skinnum, from->model_parts[im].skinnum, MAX_MODELPART_OBJECTS))
-						b |= 4;
+				b = partbits[im];
 					MSG_WriteByte (msg, b);
 	
 					if (b & 1)
@@ -910,13 +958,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 		MSG_WriteByte (msg, (int)((to->scale + 1.0) * 127.0f));
 
 	if (bits1 & U_MODELLIGHTING)
-	{
-		// up to three light indexes (+1) in 10 bit fields
-		lightbitsj = 0;
-		for (n=0 ; n<to->model_lighting.num_dir_lights ; n++)
-			lightbitsj += (to->model_lighting.light_indexes[n] + 1) << (n*10);
 		MSG_WriteLong (msg, lightbitsj);
-	}
 	}
 }
 
@@ -1166,6 +1208,8 @@ void *SZ_GetSpace (sizebuf_t *buf, int length)
 
 void SZ_Write (sizebuf_t *buf, void *data, int length)
 {
+	if (length == 0)		// memcpy needs valid pointers even for no bytes; callers may pass no data
+		return;
 	memcpy (SZ_GetSpace(buf,length),data,length);		
 }
 
@@ -1516,16 +1560,13 @@ byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challen
 
 float	frand(void)
 {
-	return (rand()&32767)* (1.0/32767);
+	return Q_rand() * (1.0 / Q_RAND_MAX);
 }
 
 float	crand(void)
 {
-	return (rand()&32767)* (2.0/32767) - 1;
+	return Q_rand() * (2.0 / Q_RAND_MAX) - 1;
 }
-
-void Key_Init (void);
-void SCR_EndLoadingPlaque (void);
 
 /*
 =============
@@ -1644,7 +1685,6 @@ void Qcommon_Init (int argc, char **argv)
 	Com_DPrintf ("====== Kingpin Initialized ======\n\n");
 	if (KPLOG_ON (LA_CORE, LL_INFO))
 	{
-		extern int	CL_LogFields (char *buf, int size);
 		char		fields[2048];
 
 		CL_LogFields (fields, sizeof(fields));
@@ -1675,6 +1715,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	static double	perf_t0, perf_t1;	// (kpperf.c); static: set after the setjmp
 	static ts_clock_t	ts_clock;			// the timescale clock (kptimescale.c)
 	FRAME_LOCAL int	ts_skip = 0;
+	float	ts_scale;						// timescale (0: none) and a demo's playback speed (sv_demo.c)
 
 	if (setjmp (abortframe) )
 		return;			// an ERR_DROP was thrown
@@ -1692,7 +1733,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 				fclose( log_stats_file );
 				log_stats_file = 0;
 			}
-			log_stats_file = fopen( "stats.log", "w" );
+			log_stats_file = FS_fopen( "stats.log", "w" );
 			if ( log_stats_file )
 				fprintf( log_stats_file, "entities,dlights,parts,frame time\n" );
 		}
@@ -1706,16 +1747,17 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		}
 	}
 
+	ts_scale = (timescale->value ? timescale->value : 1) * SV_DemoTimeScale ();
 	if (fixedtime->value)
 	{
 		msec = fixedtime->value;
 		TS_Reset (&ts_clock);
 	}
-	else if (timescale->value && timescale->value != 1)
+	else if (ts_scale != 1)
 	{
 		// the fraction is carried (kptimescale.c), so slow motion runs at exactly timescale whatever the frame rate;
 		// Quake II's msec *= timescale (at least 1) ran any timescale below 0.12 at 0.12 at 120 fps. 0: this frame is held back.
-		msec = TS_Scale (&ts_clock, msec, timescale->value);
+		msec = TS_Scale (&ts_clock, msec, ts_scale);
 		ts_skip = !msec;
 	}
 	else
@@ -1729,9 +1771,6 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 
 	if (showtrace->value)
 	{
-		extern	int c_traces, c_brush_traces;
-		extern	int	c_pointcontents;
-
 		Com_Printf ("%4i traces  %4i points\n", c_traces, c_pointcontents);
 		c_traces = 0;
 		c_brush_traces = 0;
@@ -1782,9 +1821,8 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		rf = time_after_ref - time_before_ref;
 		sv -= gm;
 		cl -= rf;
-		Com_Printf ("FPS=%3.f, all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n",
-			(float)(1000.0 / (all ? all : -1)),
-			all, sv, gm, cl, rf);
+		if (all > 0)
+			Com_Printf ("all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n", all, sv, gm, cl, rf);
 	}
 
 	KPLog_Frame ();		// log cvar changes, the log file buffer to disk
