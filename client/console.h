@@ -50,7 +50,7 @@ typedef struct
 
 	float	times[NUM_CON_TIMES];	// cls.realtime time the line was generated
 								// for transparent notify lines (0: the line does not show in the notify area)
-	unsigned char	level[CON_MAXLINES];	// log level of the record the line belongs to (its colour)
+	unsigned char	colour[CON_MAXLINES];	// index into con_colors of the line's colour (set when the line is printed)
 	unsigned char	continued[CON_MAXLINES];	// 1: the line carries on the one before it (the text wrapped at the line width)
 } console_t;
 
