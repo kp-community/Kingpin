@@ -5,8 +5,8 @@ Linux; in `ref_gl/`) of *Kingpin: Life of Crime* (Xatrix, 1999): the Quake II en
 modern work on top, for Windows and Linux. Under the GNU General Public License, version 2 or later (`LICENSE`,
 `gnu.txt`).
 
-- **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (protocol 32, the
-  version stays 1.21 for servers and server browsers).
+- **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (network
+  protocol 32, as in 1.21).
 - **Windows** (x86 and x64) **and Linux** (x86-64, through SDL3). The game's own game DLL (`gamex86.dll`) runs on
   Windows x86 only. Windows x64 and Linux run a 64-bit game library (`gamex86_64.dll`, `gamex86_64.so`), which is not
   in this repository.
