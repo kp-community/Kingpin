@@ -661,8 +661,6 @@ The frame
 =====================================================================================================================================
 */
 
-void R_SetupGL (void);
-
 static float	post_emis_scale;
 
 static void POST_EmisColor (const float *rgb)

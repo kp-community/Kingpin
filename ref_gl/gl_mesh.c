@@ -32,8 +32,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 =============================================================
 */
 
-#define NUMVERTEXNORMALS	162
-
 int		ml_shadows_ok = 1;		// model shadows allowed by the frame rate gate (R_DrawMeshModel)
 
 float	r_avertexnormals[NUMVERTEXNORMALS][3] = {
@@ -44,7 +42,6 @@ vec3_t	shadevector;
 float	shadelight[3];
 
 // precalculated dot products for quantized angles
-#define SHADEDOT_QUANT 16
 float	r_avertexnormal_dots[SHADEDOT_QUANT][256] =
 #include "anormtab.h"
 ;

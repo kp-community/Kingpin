@@ -21,6 +21,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_rmodel.h"
+#include "gl_rmgpu.h"
 #include "gl_fx.h"
 
 #ifndef _WIN32
@@ -675,11 +676,7 @@ static void Prof_Report (void)
 	ri.Con_Printf (PRINT_ALL, "r_profile: %-20s %.4f ms %5.1f%%\n", "outside ref_gl", wall - api, 100.0 * (wall - api) / wall);
 	for (i = 0; i < PROFC_NUM; i++)
 		ri.Con_Printf (PRINT_ALL, "r_profile: %-20s %.1f per frame\n", prof_count_names[i], (double)prof_count[i] / prof_frames);
-	{
-		extern int	rmg_late_progs, rmg_late_bufs;
-
-		ri.Con_Printf (PRINT_ALL, "r_profile: model programs / buffers made at a draw since the map load: %d / %d\n", rmg_late_progs, rmg_late_bufs);
-	}
+	ri.Con_Printf (PRINT_ALL, "r_profile: model programs / buffers made at a draw since the map load: %d / %d\n", rmg_late_progs, rmg_late_bufs);
 
 	// model feature coverage: draw calls per frame in this period, and totals since the map load
 	ri.Con_Printf (PRINT_ALL, "r_profile: model features (R_DrawAliasModel draws; %i frames since map load)\n", proff_total_frames);

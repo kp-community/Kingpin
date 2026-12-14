@@ -12,10 +12,6 @@ or (at your option) any later version. See LICENSE.
 #include "gl_prof.h"
 #include "gl_fx.h"
 
-// borrowed: the entity rotation (gl_envmap.c) and the vertex normal table (gl_mesh.c)
-extern float	em_rot[9];
-extern float	r_avertexnormals[162][3];
-
 // lighting mode and line of sight
 int		ml_directional;		// the 12-light directional model lighting is on
 

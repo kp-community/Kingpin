@@ -54,18 +54,6 @@ See the GNU General Public License for more details.
 #endif
 #endif
 
-extern vec3_t	vpn;
-extern void		R_SetupGL (void);
-extern void		R_SetGL2D (void);
-extern float	gldepthmin, gldepthmax;
-extern void		Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb);
-extern int		Mod_PbrErrors (rmodel_t *rm, const char *name);
-extern int		Mod_PbrDisabled (void);
-extern int		em_pass;
-extern int		spr_ticks;
-extern int		ml_directional;
-extern void		(*rm_sprite_hook) (int type, int flags, vec3_t origin, vec3_t dir, int a5, float life, float size0, float size1, float a9, float size, float a11, float a12, float a13);
-
 //=============================================================================
 // the record
 
@@ -952,7 +940,6 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 			if (gonly)
 			{
 				// the engine's own path for it (Mod_ForName: no original -> the glTF file), reported for the log; the tiles below use their own copy
-				extern model_t	*Mod_ForName (char *name, qboolean crash);
 				model_t			*mm = Mod_ForName (name, false);
 
 				ri.Con_Printf (PRINT_ALL, "r_modeltest px: %s: Mod_ForName loaded it from its %s file: %s (%i frames, %i vertices, %i triangles)\n", name, RM_RepFormat (gkind),
@@ -1083,8 +1070,6 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 // light styles animate with the time, so two runs of one build used to give different logs (one comparison found 857 of 16354 lines differing
 // between two runs of the same build). The record therefore uses a snapped view (origin to 32 units, angles to 5 degrees, the frustum rebuilt
 // from it) and light styles all at 1; both are restored afterwards.
-extern vec3_t		vright, vup, r_origin;
-extern void			R_SetFrustum (void);
 static struct
 {
 	vec3_t			vieworg, viewangles, vpn, vright, vup, r_origin;
@@ -1409,8 +1394,6 @@ typedef struct
 	int				ndl;				// dynamic lights of the tile ("dl X Y Z I R G B": model space, intensity, colour)
 	dlight_t		dl[8];
 } ptile_t;
-
-extern model_t	*Mod_ForName (char *name, qboolean crash);
 
 static void PtAngles (const float *d, float *ang)
 {

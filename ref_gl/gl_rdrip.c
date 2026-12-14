@@ -50,10 +50,6 @@ See the GNU General Public License for more details.
 #define DRIP_SPLASH_OUT		0.10f		// droplet speed out (x splash_speed, x 0.5..1)
 #define DRIP_BEHIND			8.5f		// an overlay surface this far below a solid map hit is the visible one (the 8-unit rule, + 0.5)
 
-int			RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end);	// gl_light.c
-extern int	r_lp_paint;													// gl_light.c: read the light paint's samples
-extern vec3_t	pointcolor;
-
 typedef struct
 {
 	drip_def_t	d;

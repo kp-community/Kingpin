@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_core.h"
+#include "gl_rmodel.h"
 
 glcaps_t glcaps;
 
@@ -216,7 +217,6 @@ void GLC_Init (void)
 		glcaps.max_vertex_uniform_components = GLC_GetInt (GLC_MAX_VERTEX_UNIFORM_COMPONENTS, 512);
 		{
 			// joints per draw of a skeletal model: 12 uniform components each, minus what the rest of the model program uses (<= 640)
-			extern int	rm_palette_size_gpu;
 			int			n = (glcaps.max_vertex_uniform_components - 640) / 12;
 
 			rm_palette_size_gpu = n < 8 ? 8 : (n > 128 ? 128 : n);

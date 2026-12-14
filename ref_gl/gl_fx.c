@@ -1150,7 +1150,6 @@ static void FXD_Props (void)
 
 void FX_ResolveEffects (void)
 {
-	extern float	part_fire_ramps[3][10];
 	int				id;
 	char			name[32];
 

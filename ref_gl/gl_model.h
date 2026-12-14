@@ -308,6 +308,8 @@ typedef struct model_s
 void	Mod_Init (void);
 void	Mod_ClearAll (void);
 model_t *Mod_ForName (char *name, qboolean crash);
+extern model_t	*loadmodel;				// the model being loaded (gl_model.c)
+float	Mod_LinearToSrgb (float x);
 void	LP_LoadMapFile (model_t *map);		// the map's light paint file (maps/NAME.pnt)
 mleaf_t *Mod_PointInLeaf (vec3_t p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);

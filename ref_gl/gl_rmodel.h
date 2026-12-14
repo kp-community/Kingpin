@@ -522,6 +522,9 @@ typedef struct
 } rm_md3cmp_t;
 int			RM_Md3Compare (const rmodel_t *o, const rmodel_t *g, rm_md3cmp_t *c);
 extern cvar_t	*r_md3;
+extern cvar_t	*r_gltf;			// gl_rmgltf.c
+extern cvar_t	*r_dewobble;		// gl_rmhd.c
+extern cvar_t	*r_pbr;				// gl_model.c
 
 // the hide test of the MDX draw: object numbers 0..7 are maskable, 8..31 never hidden, 32 and up alias modulo 32 as the
 // x86 shift does
@@ -716,5 +719,11 @@ extern int	rm_pbr_disabled;
 int		RM_PropsHasPbr (const rm_propset_t *set);
 float	RM_SrgbToLinear (float c);
 float	RM_LinearToSrgb (float x);
+
+// gl_model.c: the images and the pbr rules of a glTF model, run by the model loader (and by r_modeltest on a model of its own)
+struct model_s;
+void	Mod_PropsImages (struct model_s *mod, rmodel_t *rm, const byte *glb);
+int		Mod_PbrErrors (rmodel_t *rm, const char *name);
+int		Mod_PbrDisabled (void);
 
 #endif
