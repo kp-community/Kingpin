@@ -471,7 +471,6 @@ when the caller has turned them off.
 void R_DrawTranslucentEntity (entity_t *ent)
 {
 	currententity = ent;
-	em_pass++;
 	ent->drawn = 1;
 
 	currentmodel = ent->model;
@@ -710,7 +709,6 @@ void R_DrawEntitiesOnList (void)
 	{
 		currententity = ent = &r_newrefdef.entities[index];
 		ent->drawn = 0;
-		em_pass++;
 
 		if (ent->model && RM_ModelReflects (ent->model))
 			ent->flags |= RF_REFL_MAP;
@@ -1935,10 +1933,7 @@ void R_BeginFrame (float camera_separation)
 	*/
 	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified || gl_multisample->modified )
 	{	// FIXME: only restart if CDS is required
-		cvar_t	*vidref;
-
-		vidref = ri.Cvar_Get ("vid_ref", "gl", 0);
-		vidref->modified = true;
+		vid_ref->modified = true;
 	}
 
 	if ( gl_log->modified )

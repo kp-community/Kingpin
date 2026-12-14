@@ -3830,8 +3830,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		}
 		Sys_FindClose();
 
-		// verify the existence of at least one pcx skin
-		// body, head and legs skins (a model skipped part-way leaves its lists in this entry)
+		// a model needs at least one body, head and legs skin (a model skipped part-way leaves its lists in this entry)
 		PlayerConfig_FreeSkinNames( &s_pmi[s_numplayermodels] );
 		skinnames = PlayerConfig_ScanSkins( dirnames[i], body_dir, "/body_*.tga", &nskins );
 		if ( !skinnames )

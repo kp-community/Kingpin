@@ -1472,7 +1472,6 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, float backlerp
 	}
 
 	// 6. submission
-	em_verts = (void *)frame_verts;
 	RM_PropsDraw (rm, draw, pass);
 	RM_SubmitRuns (rm, ent, draw, rm->has_objects && pass == 0 && ent->has_parts, rm->has_objects, rm->has_objects ? hidden_mask : 0, pass == 0, spec_ok);
 
@@ -1988,9 +1987,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		view_dist = VectorLength (em_eye_ray);
 		em_ray_per_vertex = view_dist < ((props->differs & RMP_D_REFLLOS) ? props->refl_los : 196.0f);
 		VectorNormalize (em_eye_ray);
-		VectorCopy (ent->origin, em_entorg);
-		memset (em_vert_done, 0, (size_t)(rm->num_poseverts < RM_MAX_POSEVERTS ? rm->num_poseverts : RM_MAX_POSEVERTS) * sizeof(int));
-		memset (em_normal_pass, 0, sizeof(em_normal_pass));
 		memset (&ml_post, 0, sizeof(ml_post));
 		if (ml_directional)
 		{

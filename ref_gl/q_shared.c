@@ -776,6 +776,13 @@ void VectorMA (vec3_t veca, float scale, vec3_t vecb, vec3_t vecc)
 }
 
 
+void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
+{
+	dst[0] = src[0] * factor;
+	dst[1] = src[1] * factor;
+	dst[2] = src[2] * factor;
+}
+
 vec_t _DotProduct (vec3_t v1, vec3_t v2)
 {
 	return v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2];

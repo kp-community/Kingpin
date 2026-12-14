@@ -545,7 +545,6 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	r_newrefdef.num_dlights = c->dir || c->parts ? 2 : 0;
 	spr_ticks = 0x1f;
 	memset (&view_flash, 0, sizeof(view_flash));
-	em_pass = 1000;
 	Q_srand (4242);
 	GL_Bind (r_particletexture->texnum);
 	GL_TexEnv (GL_REPLACE);
@@ -560,7 +559,6 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	tactive = 1;
 	for (k = 0; k < 1; k++)
 	{
-		em_pass++;
 		if (te.flags & RF_REFL_MAP)
 			R_DrawMeshModel (&te, 1);
 		R_DrawMeshModel (&te, 0);
@@ -820,12 +818,10 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	r_newrefdef.num_dlights = c->dir || c->parts ? 2 : 0;
 	spr_ticks = 0x1f;
 	memset (&view_flash, 0, sizeof(view_flash));
-	em_pass = 1000;
 	Q_srand (4242);
 	qglEnable (GL_TEXTURE_2D);
 	for (k = 0; k < 1; k++)
 	{
-		em_pass++;
 		if (te.flags & RF_REFL_MAP)
 			R_DrawMeshModel (&te, 1);
 		R_DrawMeshModel (&te, 0);

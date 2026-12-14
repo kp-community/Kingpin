@@ -481,16 +481,11 @@ extern vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
 void ML_Gather (vec3_t sample_origin);
 float ML_VertexLight (int vert, int normal_a, int normal_b, float blend);
 void ML_EntityMatrix (float *rot);
-// reflection map coordinates (gl_envmap.c)
+// the entity transform and eye ray (gl_envmap.c)
 extern float	em_rot[9];			// the entity's model to world rotation, row-major (its transpose maps world to model)
 extern float	em_trans[3];
-extern float	em_entorg[3];
 extern float	em_vieworg[3];
 extern float	em_eye_ray[3];		// viewer to entity, normalised
-extern void		*em_verts;
-extern int		em_pass;			// bumped for every entity drawn
-extern int		em_normal_pass[NUMVERTEXNORMALS];
-extern int		em_vert_done[RM_MAX_POSEVERTS];
 void EnvMap_EntityTransform (float *origin, float *angles);
 // gl_light.c: the vertices of a pose, from the frame's compressed positions
 void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2);
