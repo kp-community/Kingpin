@@ -344,6 +344,24 @@ def cs_fog_sky_statusbar() -> Scene:
     return s
 
 
+@scene
+def cs_sky_in_game() -> Scene:
+    """The sky set to a name with ".." that stays inside the game folders ("../textures/sky/gen2" is
+    textures/sky/gen2): the client keeps it."""
+    s = new(cs_sky_in_game)
+    s.sv(0, "cs", "sky", 0, "../textures/sky/gen2")
+    return s
+
+
+@scene
+def cs_sky_outside_game() -> Scene:
+    """The sky set to a name with ".." that climbs out of the game folders ("../../outside"): the client refuses it
+    and holds no sky."""
+    s = new(cs_sky_outside_game)
+    s.sv(0, "cs", "sky", 0, "../../outside")
+    return s
+
+
 # ---- what the server tells the player ----
 
 
