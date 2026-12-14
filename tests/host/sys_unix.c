@@ -55,6 +55,8 @@ void Sys_Error (char *error, ...)
 	vsnprintf (text, sizeof(text), error, ap);
 	va_end (ap);
 	fprintf (stderr, "kphost: Sys_Error: %s\n", text);
+	KPLOG (LA_CORE, LL_ERROR, "sys.error", "msg=%s", KPLog_Q (text));
+	KPLog_Shutdown ();
 	exit (3);
 }
 

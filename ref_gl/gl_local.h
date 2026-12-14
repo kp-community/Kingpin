@@ -287,6 +287,7 @@ extern	cvar_t	*gl_drawbuffer;
 extern	cvar_t	*gl_3dlabs_broken;
 extern  cvar_t  *gl_driver;
 extern	cvar_t	*gl_swapinterval;
+extern	cvar_t	*gl_allow_software;
 extern	cvar_t	*gl_anisotropy;
 extern	cvar_t	*gl_multisample;
 void	GL_UpdateAnisotropy (void);
@@ -339,6 +340,14 @@ image_t *GL_FindPbr (const char *name, int kind);						// an existing pbr upload
 float GL_GammaCurve (float x);										// the vid_gamma curve of the upload tables, continuous (pbr colour factors)
 byte *GL_DecodePath (const char *path, int *w, int *h, const char **reason);	// a PNG, JPEG or TGA file -> malloc'd RGBA (skin = PATH under pbr)
 void GL_EnableMultitexture( qboolean enable );
+
+// gl_image.c: the picture scrap, the loading cvars, and the images the overlay and the model loaders make from decoded pixels
+extern qboolean	scrap_dirty;			// a picture was added to the scrap since Scrap_Upload
+void Scrap_Upload (void);
+extern cvar_t	*gl_pow2;				// 0: textures upload at their own size (GL 2.0)
+extern cvar_t	*r_hires;				// the hires/ overlay of the community patch
+image_t *GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);
+image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);
 
 // allocation that cannot fail: out of memory stops the game (ERR_FATAL) naming the size and the caller's tag; a size of 0 gives a valid 1-byte block
 void *R_Malloc (size_t size, const char *tag);
@@ -412,6 +421,17 @@ int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the 
 qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
 void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
+// the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)
+const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
+image_t *R_TextureAnimation (mtexinfo_t *tex);
+int LM_NumPages (void);
+void GL_BuildPolygonFromSurface (msurface_t *fa);
+void GL_CreateSurfaceLightmap (msurface_t *surf);
+void GL_BeginBuildingLightmaps (model_t *m);
+void GL_EndBuildingLightmaps (void);
+void R_SetCacheState (msurface_t *surf);		// gl_light.c
+void R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
+qboolean LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
 
 // the texels of every lightmap page: blue, green, red, alpha, the layout drivers keep textures in (gl_core.h)
 #define GL_LIGHTMAP_FORMAT	GLC_BGRA
@@ -419,6 +439,10 @@ void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
 void GL_SelectTexture( GLenum );
 
 extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)
+extern float r_lp_dlscale;		// the dynamic light falloff of a model that sets its own (0: the plain formula)
+extern int r_lp_paint;			// RecursiveLightPoint reads the light paint's samples (1) or the map's own (0)
+extern vec3_t pointcolor;		// the light RecursiveLightPoint found
+int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end);	// traces a segment through the world for the lightmap colour it first meets
 void R_LightPoint (vec3_t p, vec3_t color);
 void R_LightPointGround (vec3_t p, float depth, vec3_t color);
 
@@ -434,6 +458,43 @@ typedef struct
 } ml_post_t;
 extern ml_post_t	ml_post;
 extern int			ml_post_off;		// the model-picture tests draw with the plain 12-light sum
+// the model drawing state shared by gl_mesh.c, gl_mlight.c, gl_envmap.c and gl_light.c (gl_rmdraw.c reads it)
+#define SHADEDOT_QUANT	16			// the angles the shading dot table is quantised to
+extern float	r_avertexnormals[NUMVERTEXNORMALS][3];	// the vertex normal directions
+extern float	r_avertexnormal_dots[SHADEDOT_QUANT][256];
+extern vec3_t	shadevector;
+extern float	shadelight[3];
+extern float	*shadedots;
+extern int		ml_shadows_ok;		// model shadows allowed by the frame rate gate
+extern int		em_ray_per_vertex;	// line of sight per vertex (close to the viewer)
+// the model lighting lights of the model being drawn (gl_mlight.c): up to 12, from ML_Gather
+extern int		ml_directional;		// the 12-light directional model lighting is on
+extern int		ml_count;
+extern vec3_t	ml_origins[12];
+extern vec3_t	ml_dirs[12];
+extern vec3_t	ml_shade[12];
+extern int		ml_shadowed[12];
+extern int		rm_bml_max, rm_bml_static;	// the model's lighting lights: most lights, and how many of them are static
+extern int		rm_bml_nodl;		// the dynamic lights are not among the 12 (the shader adds them per vertex)
+extern float	rm_lfv_ambient;		// the model's lighting ambient
+extern vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
+void ML_Gather (vec3_t sample_origin);
+float ML_VertexLight (int vert, int normal_a, int normal_b, float blend);
+void ML_EntityMatrix (float *rot);
+// reflection map coordinates (gl_envmap.c)
+extern float	em_rot[9];			// the entity's model to world rotation, row-major (its transpose maps world to model)
+extern float	em_trans[3];
+extern float	em_entorg[3];
+extern float	em_vieworg[3];
+extern float	em_eye_ray[3];		// viewer to entity, normalised
+extern void		*em_verts;
+extern int		em_pass;			// bumped for every entity drawn
+extern int		em_normal_pass[NUMVERTEXNORMALS];
+extern int		em_vert_done[RM_MAX_POSEVERTS];
+void EnvMap_EntityTransform (float *origin, float *angles);
+// gl_light.c: the vertices of a pose, from the frame's compressed positions
+void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2);
+void GL_LerpVerts_SameFrame (int numVerts, byte *frameVerts, float *outXyz, float *translate, float *frameScale, int reserved1, int reserved2);
 void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor);
 void ML_PostFloor (float *color, float normal_z);
 void ML_PostFinish (float *color);
@@ -444,6 +505,7 @@ void R_PushDlights (void);
 extern	model_t	*r_worldmodel;
 
 extern	unsigned	d_8to24table[256];
+extern	unsigned	r_rawpalette[256];		// the palette Draw_StretchRaw draws through (set by R_SetPalette)
 
 extern	int		registration_sequence;
 
@@ -461,6 +523,9 @@ void R_RenderView (refdef_t *fd);
 #define R_SKYSIZE	33100	// half the sky box's width: beyond every point a map can hold
 void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
 void R_SetupFog (void);
+void R_SetupGL (void);
+void R_SetFrustum (void);
+void R_SetGL2D (void);
 void LP_ApplyFrame (void);
 // effects and helpers drawn with the view
 void R_DrawNullModel (void);
@@ -474,6 +539,7 @@ void R_BurnPickColor_f (void);
 float R_GunNear (void);					// r_gunnear, checked
 void R_GunPerspective (float zNear);	// the view weapon's projection (multiplies the current matrix)
 void GL_ScreenShot_f (void);
+void GL_Strings_f (void);
 void R_DrawBrushModel (entity_t *e);
 void R_DrawSpriteModel (entity_t *e);
 void R_DrawBeam( entity_t *e );
@@ -503,6 +569,7 @@ void R_RotateForEntity (entity_t *e);
 void R_MarkLeaves (void);
 
 glpoly_t *WaterWarpPolyVerts (glpoly_t *p);
+extern float	r_turbsin[256];		// the water warp table (gl_warp.c)
 void EmitWaterPolys (msurface_t *fa);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
@@ -625,6 +692,16 @@ typedef struct spr_s
 
 #define	MAX_SPR_TYPES	256
 extern spr_t	*spr_lists[MAX_SPR_TYPES];
+void SPR_Free (spr_t *sprite);
+// sprite-effect timers (gl_sprfx.c): the reftime at which each interval last elapsed (see R_DrawEntitiesOnList)
+extern float	spr_tick_005;
+extern float	spr_tick_010;
+extern float	spr_tick_020;
+extern float	spr_tick_050;
+extern float	spr_tick_100;
+extern int		spr_ticks;			// the intervals that elapsed this frame: 1 = 0.05 s, 2 = 0.1 s, 4 = 0.2 s, 8 = 0.5 s, 0x10 = 1 s
+// r_modeltest (gl_rmtest.c) records the calls instead of spawning
+extern void		(*rm_sprite_hook) (int type, int flags, vec3_t origin, vec3_t dir, int extra, float life, float alpha_start, float alpha_end, float fade_time, float width_start, float width_end, float height_start, float height_end);
 
 // the view weapon's muzzle flash quad
 typedef struct

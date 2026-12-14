@@ -101,8 +101,6 @@ static int			wl_pready, wl_pfailed;
 static int			wlp_u_tex, wlp_u_lm[4], wlp_u_ls, wlp_u_dl, wlp_u_dc, wlp_u_fogon, wlp_u_rgb, wlp_u_env, wlp_u_eye, wlp_u_envtex;
 static int			wlp_uniform_frame = -1;
 static const entity_t	*wlp_uniform_ent;
-extern image_t		*env_refl_image;
-const float			*R_ModelOrg (void);	// gl_rsurf.c: the view origin in the space of what is being drawn
 
 // dlight: auto (the derived value) = no dynamic lights on a specular surface while gl_specular is on; on / off from a texture's .props
 qboolean RW_NoDlights (const mtexinfo_t *ti)
@@ -113,9 +111,6 @@ qboolean RW_NoDlights (const mtexinfo_t *ti)
 		return gl_specular->value && w->spec && (ti->flags & SURF_SPECULAR);
 	return w->dlight == RMW_DLIGHT_OFF;
 }
-
-int OVL_NumPages (model_t *mod);						// gl_rovl.c
-byte *OVL_SlotImage (int p, int k, int *w, int *h);
 
 static qboolean RW_Eligible (const msurface_t *s)
 {
@@ -368,8 +363,6 @@ void WL_SurfaceChanged (msurface_t *s)
 	if (wl_ready && s->vbo_n > 0 && s->lightmaptexturenum > 0 && s->lightmaptexturenum < wl_npages && !(s->flags & SURF_OVL_GPU))
 		WL_UploadSlots (s, 0, NULL);
 }
-
-extern int LM_NumPages (void);
 
 // what the shader needs: 256 vec3 in the vertex stage, 2 x 32 vec4 in the fragment stage, 5 samplers, 14 attributes, 32 varying floats
 static const char *WL_Capability (void)

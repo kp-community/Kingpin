@@ -749,7 +749,6 @@ char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 extern	cvar_t	*fs_basedir;	// the folder the game directories are in
 extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
-int		Developer_searchpath (int who);	// who 1: a game directory named xatrix is on the search path
 char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);

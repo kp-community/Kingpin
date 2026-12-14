@@ -31,51 +31,8 @@ See the GNU General Public License for more details.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 
-#define NUMVERTEXNORMALS	162
-#define SHADEDOT_QUANT		16
-
-// data and helpers owned by gl_mesh.c / gl_light.c / gl_envmap.c (not in gl_local.h)
-extern float		r_avertexnormals[NUMVERTEXNORMALS][3];
-extern float		r_avertexnormal_dots[SHADEDOT_QUANT][256];
 static float	s_lerped[RM_MAX_POSEVERTS][4];		// RM_PoseVert's output (the few vertices the CPU still needs posed)
-extern vec3_t		shadevector;
-extern float		shadelight[3];
-extern float		*shadedots;
-extern vec3_t		OutVertexColors[RM_MAX_POSEVERTS];
-extern vec3_t		em_entorg;
-extern int			em_vert_done[RM_MAX_POSEVERTS];
-extern int			em_normal_pass[162];
-extern int			em_ray_per_vertex;
-extern float		em_st[RM_MAX_POSEVERTS][2];
-extern float		em_default_map[11];
-extern void			*em_verts;
-// the current entity's transform and the eye ray to it
-extern float		em_rot[9];	// model to world rotation, row-major (its transpose maps world to model)
-extern float		em_trans[3];
-extern vec3_t		em_vieworg;
-extern vec3_t		em_eye_ray;			// viewer to entity, normalised
-extern int			ml_count;
-extern vec3_t		ml_origins[12];
-extern vec3_t		ml_dirs[12];
-extern vec3_t		ml_shade[12];
-extern int			ml_shadowed[12];
-extern int			ml_directional;
-extern int			spr_ticks;
-extern int			ml_shadows_ok;
-extern int			rm_bml_max, rm_bml_static;		// gl_mesh.c: lighting lights
-extern int			rm_bml_nodl;					// gl_mesh.c: the same for the 12-light directional lighting
-extern float		r_lp_dlscale;
 static int			rm_dl_vertex;					// dlight response = vertex / world for this draw: the dynamic lights go to the shader
-extern float		rm_lfv_ambient;					// gl_mesh.c: lighting ambient
-
-extern void			ML_Gather (vec3_t sample_origin);
-extern float		ML_VertexLight (int vert, int normal_a, int normal_b, float blend);
-extern void			ML_EntityMatrix (float *rot);
-extern void			EnvMap_Init (void);
-extern void			EnvMap_VertexCoords (int vert, void *unused, int normal_index, int old_normal_index, float backlerp, int new_eye_ray);
-extern void			EnvMap_EntityTransform (vec3_t origin, vec3_t angles);
-extern void			GL_LerpVerts (int count, dtrivertx_t *frame_verts, dtrivertx_t *oldframe_verts, dtrivertx_t *normal_verts, float *out, float move[3], float front_scale[3], float back_scale[3], int unused1, int unused2);
-extern void			GL_LerpVerts_SameFrame (int nverts, byte *verts, float *lerp, float move[3], float *scale, int unused1, int unused2);
 
 //=============================================================================
 // culling (was R_CullAliasModel / R_CullAliasModel_MDX)

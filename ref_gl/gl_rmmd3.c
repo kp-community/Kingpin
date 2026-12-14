@@ -58,9 +58,6 @@ See the GNU General Public License for more details.
 #include "gl_rmodel.h"
 #include "gl_rmshare.h"
 
-#define NUMVERTEXNORMALS	162
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
-
 cvar_t	*r_md3;
 
 #define MD3_IDENT			(('3' << 24) + ('P' << 16) + ('D' << 8) + 'I')

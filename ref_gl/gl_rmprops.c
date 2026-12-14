@@ -1241,7 +1241,6 @@ static void Props_SmoothNormals (rmodel_t *rm)
 		{
 			float	*nv = o + v * 3, l = (float)sqrt ((double)nv[0] * nv[0] + (double)nv[1] * nv[1] + (double)nv[2] * nv[2]);
 			int		idx = rm->vframes[(size_t)f * np + v].lightnormalindex;
-			extern float	r_avertexnormals[162][3];
 
 			if (l > 1e-12f)
 			{

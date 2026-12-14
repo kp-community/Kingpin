@@ -36,10 +36,6 @@ See the GNU General Public License for more details.
 #define FT_COLS	10
 #define FT_MAXTILES	240
 
-extern void		R_SetupGL (void);
-extern void		R_SetFrustum (void);
-extern void		R_SetGL2D (void);
-
 static byte		*ft_mosaic;
 static int		ft_ntiles;
 static FILE		*ft_index;
@@ -313,8 +309,6 @@ static void FT_TypeCases (int type)
  * edge-on (a thin line at most). Each spawned sprite is drawn alone, its axes are checked against AngleVectors, and it goes
  * back to the pool. Returns the number of sprites with wrong axes.
  */
-extern void		(*rm_sprite_hook) (int type, int flags, vec3_t origin, vec3_t dir, int a5, float life, float size0, float size1, float a9, float size, float a11, float a12, float a13);
-extern void		SPR_Free (spr_t *sprite);
 
 static int FT_SpawnedSurface (int type)
 {

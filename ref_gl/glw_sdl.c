@@ -137,7 +137,6 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 */
 static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 {
-	extern cvar_t *gl_allow_software;
 	cvar_t		*stereo;
 	const char	*renderer;
 	int			want_samples = 0, samples, want_stereo, got_stereo = 0, colour[3] = { 0, 0, 0 }, depth = 0, stencil = 0;

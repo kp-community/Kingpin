@@ -40,10 +40,6 @@ See the GNU General Public License for more details.
 #include "gl_rmodel.h"
 #include "gl_rmgpu.h"
 
-#define NUMVERTEXNORMALS	162
-
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
-
 typedef struct rm_gpu_s
 {
 	glbuf_t		stat, pos, nrm, ibo;

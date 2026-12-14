@@ -89,7 +89,7 @@ typedef struct
 
 #define	MAX_TRIANGLES	4096
 #define MAX_VERTS		2048
-#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches (gl_envmap.c uses the literal)
+#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches
 #define MAX_FRAMES		512
 #define MAX_MD2SKINS	64
 #define	MAX_SKINNAME	64

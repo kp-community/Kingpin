@@ -35,18 +35,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../win32/resource.h"
 
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
-qboolean GLimp_InitGL (void);
 
 glwstate_t glw_state;
-
-extern cvar_t *vid_fullscreen;
-extern cvar_t *vid_ref;
 
 // class name of the game window
 #define	WINDOW_CLASS_NAME	"Kingpin"
 
 // set-up and tear-down, defined below
-qboolean GLimp_InitGL (void);
+static qboolean GLimp_InitGL (void);
 static void GLimp_Shutdown_wgl( void );
 
 
@@ -498,7 +494,7 @@ static int GLimp_ChooseMSAAFormat( int samples, int *got )
 	return result;
 }
 
-qboolean GLimp_InitGL (void)
+static qboolean GLimp_InitGL (void)
 {
     PIXELFORMATDESCRIPTOR pfd = 
 	{

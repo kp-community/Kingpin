@@ -62,9 +62,6 @@ See the GNU General Public License for more details.
 #endif
 #include "mikktspace.h"
 
-#define NUMVERTEXNORMALS	162
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
-
 #define GLTF_MAX_FILE		(256 << 20)
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
 #define GLTF_MAX_COORD		1e7f					// a position beyond this (or not finite) rejects the file

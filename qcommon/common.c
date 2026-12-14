@@ -351,7 +351,6 @@ void Com_Error (int code, char *fmt, ...)
 	}
 
 	Sys_CrashReport (msg, NULL);	// the log ring to crash/ (sys_crash.c)
-	KPLog_Shutdown ();
 
 	Sys_Error ("%s", msg);
 }

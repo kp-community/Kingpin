@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmodel.h"
 #include "gl_prof.h"
 #include "gl_crash.h"
+#include "gl_imgdec.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
@@ -39,8 +40,8 @@ cvar_t		*intensity;
 
 unsigned	d_8to24table[256];
 
-qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboolean is_sky );
-qboolean GL_Upload32 (unsigned *data, int width, int height,  qboolean mipmap);
+static qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboolean is_sky );
+static qboolean GL_Upload32 (unsigned *data, int width, int height,  qboolean mipmap);
 
 // palette of the last 8-bit image uploaded with its own palette (GL_Upload8Own)
 unsigned	own_palette_rgba[256];
@@ -141,8 +142,6 @@ static void GL_EndUpload (int oldcap)
 	gl_upload_modern = gl_upload_npot = 0;
 	gl_upload_lightclass = LIGHT_CLASS_DEFAULT;
 }
-
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
 
 
 int		gl_solid_format = 3;
@@ -1132,7 +1131,7 @@ GL_Upload32
 Returns has_alpha
 ===============
 */
-qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
+static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mipmap)
 {
 	unsigned	fixed[UPLOAD_STACK_TEXELS];
 	unsigned	*scaled;
@@ -1283,7 +1282,7 @@ static void GL_Convert8 (const byte *data, int width, int height, const unsigned
 	}
 }
 
-qboolean GL_Upload8 (byte *data, int width, int height, qboolean mipmap, qboolean is_sky)
+static qboolean GL_Upload8 (byte *data, int width, int height, qboolean mipmap, qboolean is_sky)
 {
 	unsigned	*rgba, *heap;
 	qboolean	has_alpha;
