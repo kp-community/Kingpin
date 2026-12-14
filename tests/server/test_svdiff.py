@@ -183,6 +183,18 @@ class Svdiff(LogTest):
         assert verdict == "SAME", out
         assert out[0] == 'version: version "1.22 x86-64" in A, version "1.23 x86-64" in B', out
 
+    def test_version_in_wire(self) -> None:
+        """a datagram that holds the version text is hashed with a symbol for it; other text still moves the hash"""
+        reply = r'oob out 1 "print\x0a\\version\\{}\x0a0 1 \"bot01\"\x0a"'
+
+        def hashes(version: str, text: str = "") -> dict[str, str]:
+            line = f'version "{version}"\n' + reply.format(version + text) + "\n"
+            return cldiff.server_hashes(self.log("v.svrec", BASE.replace("sv state=2", line + "sv state=2")))
+
+        a = hashes("1.22 x86-64 Sep  5 1999 Linux")
+        assert hashes("1.23 x86-64 Sep  5 1999 Windows") == a
+        assert hashes("1.22 x86-64 Sep  5 1999 Linux", " more")["all"] != a["all"]
+
     def test_md4(self) -> None:
         """RFC 1320's test values"""
         assert cldiff.md4(b"").hex() == "31d6cfe0d16ae931b73c59d7e0c089c0"

@@ -40,21 +40,41 @@ def quoted(s: str) -> str:
 
 @dataclass
 class Client:
-    """a scripted client: when it joins and leaves (milliseconds; leave 0: it stays) and its input file's lines"""
+    """a scripted client: when it joins and leaves (milliseconds; leave 0: it stays), its options (the client line's
+    words after the input file), its rate, and its input file's lines; a query client has oob and wait lines only"""
 
     number: int
     join: int
     leave: int
     lines: list[str] = field(default_factory=list)
+    rate: int = 25000
+    options: list[str] = field(default_factory=list)
+    query: bool = False
 
     def __post_init__(self) -> None:
-        info = f"\\name\\bot{self.number:02d}\\skin\\male_thug/001 001 001\\rate\\25000\\hand\\0\\fov\\90\\ver\\122"
+        if self.query:
+            return
+        info = (
+            f"\\name\\bot{self.number:02d}\\skin\\male_thug/001 001 001\\rate\\{self.rate}\\hand\\0\\fov\\90\\ver\\122"
+        )
         self.lines.append(f"info {quoted(info)}")
 
     def move(self, msec: int, *, yaw: float = 0, pitch: float = 0, fwd: int = 0, side: int = 0, up: int = 0) -> None:
         """move commands for msec milliseconds, one every MOVE_MSEC"""
         cmd = f"angles={short(pitch)},{short(yaw)},0 forwardmove={fwd} sidemove={side} upmove={up}"
         self.lines.extend([f"u {MOVE_MSEC} {cmd}"] * (msec // MOVE_MSEC))
+
+    def cmd(self, text: str) -> None:
+        """a string command, sent with the next datagram"""
+        self.lines.append(f"cmd {quoted(text)}")
+
+    def wait(self, msec: int) -> None:
+        """nothing is sent for msec milliseconds"""
+        self.lines.append(f"wait {msec}")
+
+    def oob(self, text: str) -> None:
+        """a connectionless datagram (a query client's)"""
+        self.lines.append(f"oob {quoted(text)}")
 
     def text(self) -> str:
         return "\n".join(["svin 1", *self.lines]) + "\n"
@@ -67,15 +87,33 @@ class Scenario:
 
     doc: str
     end: int
+    maxclients: int = MAXCLIENTS
     clients: list[Client] = field(default_factory=list)
+    sets: list[tuple[str, str]] = field(default_factory=list)
     ops: list[tuple[int, str]] = field(default_factory=list)
     sv_lines: list[tuple[int, str]] = field(default_factory=list)
     expects: list[str] = field(default_factory=list)
 
-    def client(self, join: int, leave: int = 0) -> Client:
-        c = Client(len(self.clients) + 1, join, leave)
+    @property
+    def door(self) -> int:
+        """the map's door, the entity after the clients"""
+        return self.maxclients + 1
+
+    @property
+    def first(self) -> int:
+        """the first entity number a scenario spawns"""
+        return self.maxclients + 2
+
+    def client(
+        self, join: int, leave: int = 0, *, options: tuple[str, ...] = (), query: bool = False, rate: int = 25000
+    ) -> Client:
+        c = Client(len(self.clients) + 1, join, leave, rate=rate, options=list(options), query=query)
         self.clients.append(c)
         return c
+
+    def set(self, name: str, value: str) -> None:
+        """a setting on the server's command line"""
+        self.sets.append((name, value))
 
     def op(self, time: int, command: str) -> None:
         self.ops.append((time, command))
@@ -86,16 +124,31 @@ class Scenario:
     def expect(self, number: int, state: str, time: int) -> None:
         self.expects.append(f"expect {number} {state} at {time}")
 
+    def expect_sent(self, number: int, text: str) -> None:
+        """the server sent client number a connectionless datagram that starts with text (as the log writes it)"""
+        self.expects.append(f'expect {number} sent "{text}"')
+
+    def expect_con(self, text: str) -> None:
+        """the server's console printed a line with text in it (as the log writes it)"""
+        self.expects.append(f'expect con "{text}"')
+
     def files(self, name: str) -> dict[str, str]:
         """the scenario file and its input files, by file name"""
         head = [f"# {line}" for line in textwrap.wrap(self.doc, 116)]
         clients = [
-            f"client {c.number} 10.0.0.{c.number}:27901 {1000 + c.number} {c.join} {c.leave} {name}.{c.number}.txt"
+            " ".join(
+                [
+                    f"client {c.number} 10.0.0.{c.number}:27901 {1000 + c.number} {c.join} {c.leave}",
+                    f"{name}.{c.number}.txt",
+                    *c.options,
+                ]
+            )
             for c in self.clients
         ]
+        sets = [f"set {n} {v}" for n, v in self.sets]
         ops = [f"op {t} {command}" for t, command in sorted(self.ops, key=lambda o: o[0])]
         sv = [line for _, line in sorted(self.sv_lines, key=lambda t: t[0])]
-        body = [*head, f"map {MAP}", f"set maxclients {MAXCLIENTS}", f"end {self.end}", *clients, *ops, *sv]
+        body = [*head, f"map {MAP}", f"set maxclients {self.maxclients}", *sets, f"end {self.end}", *clients, *ops, *sv]
         out = {f"{name}.txt": "\n".join([*body, *self.expects]) + "\n"}
         out.update({f"{name}.{c.number}.txt": c.text() for c in self.clients})
         return out
@@ -189,4 +242,110 @@ def map_change() -> Scenario:
     for t in (3000, 8000, 13000):
         s.expect(1, "spawned", t)
         s.expect(2, "spawned", t)
+    return s
+
+
+def round_walk(c: Client, kind: int, until: int) -> None:
+    """one of round_4's four ways of moving, for until milliseconds: along the doorway and back, along the near room,
+    up and down while turning, turning on the spot"""
+    if kind == 0:
+        walk(c, [(2400, 0, 40, 0, 0), (2400, 180, 40, 0, 0)], until)
+    elif kind == 1:
+        walk(c, [(1600, 90, 30, 0, 0), (400, 0, 0, 20, 0), (1600, 270, 30, 0, 0), (400, 180, 0, 20, 0)], until)
+    elif kind == 2:  # noqa: PLR2004
+        for i in range(until // 1000):
+            c.move(500, yaw=i * 12, fwd=30, up=40)
+            c.move(500, yaw=i * 12 + 6, fwd=30, up=-40)
+    else:
+        for i in range(until // 500):
+            c.move(500, yaw=i * 9, pitch=(i % 5) * 4 - 8)
+
+
+@scenario
+def round_16() -> Scenario:
+    """Sixteen clients join a quarter of a second apart and move for nine seconds, four ways, then leave in turn. The
+    game spawns thirty entities in the near room and slides ten of them, spawns forty more once the clients are in,
+    kills one client and brings it back, and removes the last ten."""
+    s = new(round_16, 13000)
+    s.maxclients = 16
+    for i in range(16):
+        round_walk(s.client(500 + 250 * i, 10000 + 50 * i), i % 4, 9000)
+    first = s.first
+    for i in range(30):
+        s.sv(0, "spawn", first + i, BOX, 32 + 40 * (i % 6), 32 + 40 * (i // 6), 0)
+    for i in range(10):
+        s.sv(20, "glide", first + i, 0, 1, 0, 0, 6, 0, 40)
+    for i in range(40):
+        s.sv(30, "spawn", first + 30 + i, BALL, 24 + 28 * (i % 8), 24 + 40 * (i // 8), 16)
+    s.sv(50, "damage", 1, 150, 2)
+    s.sv(60, "respawn", 1)
+    for i in range(30, 40):
+        s.sv(70, "remove", first + 30 + i)
+    for c in s.clients:
+        s.expect(c.number, "spawned", 6000)
+        s.expect(c.number, "spawned", 9500)
+    s.expect_con("was killed by")
+    s.expect(16, "free", 13000)
+    return s
+
+
+@scenario
+def refusals() -> Scenario:
+    """A server with two places refuses a third client (full) and a fourth with a wrong challenge. A client that
+    connects again 1.5 seconds after it connected is ignored until it asks again; one that leaves and comes back after
+    its place is free again is let in."""
+    s = new(refusals, 10000)
+    s.maxclients = 2
+    s.client(500, 3000, options=("rejoin=6000",)).move(MOVE_MSEC)
+    s.client(1000, 2000, options=("rejoin=2500",)).move(MOVE_MSEC)
+    s.client(1500).move(MOVE_MSEC)
+    s.client(2000, options=("challenge=wrong",)).move(MOVE_MSEC)
+    s.expect_sent(3, "print\\x0aServer is full.")
+    s.expect_sent(4, "print\\x0aBad challenge.")
+    s.expect(1, "spawned", 2500)
+    s.expect(1, "zombie", 3500)
+    s.expect(1, "spawned", 8000)
+    s.expect(2, "zombie", 2200)
+    s.expect(2, "spawned", 8000)
+    s.expect(3, "free", 9000)
+    s.expect(4, "free", 9000)
+    return s
+
+
+@scenario
+def queries() -> Scenario:
+    """An address that is not a client asks the server for its status, its info (with the right and with another
+    protocol version), a ping and an acknowledgement, while one player is in the game."""
+    s = new(queries, 4000)
+    s.client(500).move(MOVE_MSEC)
+    q = s.client(2000, query=True)
+    for text in ("status", "info 32", "ping", "ack", "info 31"):
+        q.oob(text)
+        q.wait(200)
+    s.expect_sent(2, "print\\x0a")
+    s.expect_sent(2, "info\\x0a")
+    s.expect_sent(2, "ack")
+    s.expect_con("Ping acknowledge from")
+    s.expect(1, "spawned", 3500)
+    return s
+
+
+@scenario
+def rcon() -> Scenario:
+    """An address that is not a client sends remote console lines with the right password and with a wrong one: a
+    status and a say are run and answered, the wrong one is refused, and the console records each."""
+    s = new(rcon, 4500)
+    s.set("rcon_password", "rigpass")
+    s.client(500).move(MOVE_MSEC)
+    q = s.client(2000, query=True)
+    q.oob("rcon rigpass status")
+    q.wait(300)
+    q.oob("rcon wrong status")
+    q.wait(300)
+    q.oob("rcon rigpass say from rcon")
+    s.expect_sent(2, "print\\x0a")
+    s.expect_con("Bad rcon")
+    s.expect_con("Rcon from")
+    s.expect_con("from rcon")
+    s.expect(1, "spawned", 4000)
     return s

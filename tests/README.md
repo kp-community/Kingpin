@@ -525,6 +525,8 @@ expect 1 spawned at 1500
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
+  `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
+  line holds TEXT, both as the log writes them (`\x0a` is a new line).
 
 An input file:
 
@@ -563,6 +565,10 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `join_leave` | one client asks for a challenge, connects, follows the handshake, stands for two seconds and disconnects; its slot goes through its zombie time |
 | `round_4` | four clients join a second apart and move for thirty seconds in both rooms and through the doorway, one with a chat line; the game spawns, moves and removes entities and slides the door; they leave in turn |
 | `map_change` | two clients in the game; the operator types `gamemap` (the clients reconnect on the new spawn count), later `map` (the server restarts and they connect again from the challenge) |
+| `round_16` | sixteen clients join a quarter of a second apart and move for nine seconds, four ways; the game spawns seventy entities (forty of them after the clients are in, enough to fill some clients' frames to the datagram's limit), kills one client and respawns it, and removes ten entities |
+| `refusals` | a server with two places: a third client is refused (full), a fourth with a wrong challenge is refused, a client that connects again 1.5 seconds after it connected is ignored until it asks again, one that comes back after its place is free is let in |
+| `queries` | an address that is not a client asks for the server's status and info (right and other protocol version), pings it and acknowledges it, while a player is in the game |
+| `rcon` | an address that is not a client sends remote console lines with the right and a wrong password: a status and a say are run and answered, the wrong one is refused, the console records each |
 
 ## The server log
 
@@ -629,7 +635,9 @@ trace ticks=61 calls=<trace lines> ge=<16 hex> gi=<16 hex> blocks=<4 hex per 10 
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
-  says where it starts. It is the check that what the clients receive did not change.
+  says where it starts. It is the check that what the clients receive did not change. A datagram that holds the
+  server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
+  not move it.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
 - `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the
   calls the game made, `blocks` all of them per ten frames. GCC and Clang give the same.
@@ -677,7 +685,11 @@ numbered in the order they appear) and each move's checksum byte by `<sum>` wher
 gives; lengths and hashes are those of the bytes with the symbols. Two such logs are SAME normalised.
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
-does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which
+does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
+`door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, and its clients from
+`client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
+`rejoin=T`, `silent`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a player's holds
+`move`, `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
 
 ## The real engine
