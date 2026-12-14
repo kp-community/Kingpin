@@ -26,7 +26,7 @@ float	con_mul;
 
 
 #define CON_TIME(line)	con.times[(line) % con.totallines]	// modulo (the original indexed past the array)
-#define CON_LEVEL(line)	con.level[(line) % con.totallines]
+#define CON_COLOR(line)	con.color[(line) % con.totallines]
 #define CON_CONT(line)	con.continued[(line) % con.totallines]
 
 console_t	con;
@@ -61,7 +61,7 @@ input line, is a grey underscore and 0x1D..0x1F are '='.
 #define CON_GLYPH_SCALE		(16.0f / 22)		// DrawCharScoreboard's glyph is 22 pixels at scale 1
 #define CON_STRING_SCALE	(13.0f / 22)
 
-// The 12 text colours of the community patch.  A console line's colour is picked by its log level (Con_LevelColor).
+// The 12 text colours of the community patch.  A console line carries the index of its colour (Con_LineColor).
 const float	con_colors[12][3] =
 {
 	{ 0.775f, 0.70f, 0.625f },	// 0: the default text; DrawString
@@ -537,24 +537,63 @@ All console printing must go through this in order to be logged to disk
 If no console is visible, the text will appear at the top of the game window
 ================
 */
-/* Quake II's Con_Print, given the mask, the log level of the line (its colour) and whether a new line
+/*
+The record flags of a print from the server: chat, and the colour of all its lines (an index into con_colors), picked once
+for the whole print as the community patch does: the colour code sent with it (1..7: colours 4..10); chat by its first
+character (">" yellow, ":name: text" grey, anything else light blue).
+*/
+int Con_ServerPrintFlags (qboolean chat, int code, const char *text)
+{
+	int		color = 0;
+
+	if (code >= 1 && code <= 7)
+		color = code + 3;
+	else if (chat && text[0] == '>')
+		color = 2;
+	else if (chat && text[0] == ':' && strstr (text + 1, ": "))
+		color = 1;
+	else if (chat)
+		color = 3;
+	return (chat ? LF_CHAT : 0) | (color << LF_COLOR_SHIFT);
+}
+
+/*
+The colour of the line a print starts, an index into con_colors: the colour of a server print (Con_ServerPrintFlags); grey
+for every line of a print that starts with \1 or \2 (the alternate characters), as in the community patch. Any other
+line has the colour of its log level (the patch's default colour, but errors and warnings stay visible).
+*/
+static int Con_LineColor (int flags, int level)
+{
+	if (flags & LF_COLOR_MASK)
+		return (flags & LF_COLOR_MASK) >> LF_COLOR_SHIFT;
+	if (flags & LF_ALT)
+		return 1;
+	switch (level)
+	{
+	case LL_ERROR:	return 4;
+	case LL_WARN:	return 2;
+	case LL_DEBUG:
+	case LL_TRACE:	return 10;
+	}
+	return 0;
+}
+
+/* Quake II's Con_Print, given the record flags, the log level of the line and whether a new line
    shows in the notify area. The log's console sink (Con_LogSink) and Con_Rebuild call it. */
 static int	con_cr;
 static int	con_wrapped;		// the text wrapped at the line width: the next line carries on this one
 
-static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
+static void Con_PrintRaw (const char *txt, int flags, int level, qboolean notify)
 {
 	int		y;
 	int		c, l;
+	int		mask, color;
 
 	if (!con.initialized)
 		return;
 
-	if (txt[0] == 1 || txt[0] == 2)
-	{
-		mask = 128;		// go to colored text
-		txt++;
-	}
+	mask = (flags & (LF_CHAT | LF_ALT)) ? 128 : 0;
+	color = Con_LineColor (flags, level);
 
 	while ( (c = (unsigned char)*txt) )
 	{
@@ -586,7 +625,7 @@ static void Con_PrintRaw (const char *txt, int mask, int level, qboolean notify)
 			if (con.current >= 0)
 			{
 				CON_TIME(con.current) = notify ? cls.realtime : 0;
-				CON_LEVEL(con.current) = (unsigned char)level;
+				CON_COLOR(con.current) = (unsigned char)color;
 				CON_CONT(con.current) = con_wrapped && c != '\n';
 			}
 		}
@@ -625,26 +664,13 @@ static qboolean Con_Notifies (int area, int level, int flags)
 	return level <= LL_WARN || area == LA_GAME || (flags & LF_CHAT);
 }
 
-// the colour of a line of the given log level: the nearest meaning in the community patch's table
-static const float *Con_LevelColor (int level)
-{
-	switch (level)
-	{
-	case LL_ERROR:	return CON_COLOR_RED;
-	case LL_WARN:	return CON_COLOR_YELLOW;
-	case LL_DEBUG:
-	case LL_TRACE:	return CON_COLOR_GREY;
-	}
-	return CON_COLOR_TEXT;
-}
-
 // the start of a structured event's line: "[area] " (the event text follows)
-static void Con_EventPrefix (int area)
+static void Con_EventPrefix (int area, int level, qboolean notify)
 {
 	char	pre[24];
 
 	Com_sprintf (pre, sizeof(pre), "[%s] ", kplog_area_names[area]);
-	Con_PrintRaw (pre, 0, LL_INFO, false);
+	Con_PrintRaw (pre, 0, level, notify);
 }
 
 static void Con_LogSink (int area, int level, int flags, const char *fragment, unsigned seq)
@@ -655,13 +681,8 @@ static void Con_LogSink (int area, int level, int flags, const char *fragment, u
 		return;
 	notify = Con_Notifies (area, level, flags);
 	if ((flags & LF_EVENT) && con.x == 0)
-	{
-		Con_EventPrefix (area);
-		CON_LEVEL(con.current) = (unsigned char)level;
-		if (notify)
-			CON_TIME(con.current) = cls.realtime;
-	}
-	Con_PrintRaw (fragment, (flags & (LF_CHAT | LF_ALT)) ? 128 : 0, level, notify);
+		Con_EventPrefix (area, level, notify);
+	Con_PrintRaw (fragment, flags, level, notify);
 }
 
 /*
@@ -677,13 +698,12 @@ static void Con_Rebuild (void)
 	static char	text[4096 + 2];
 	logrecord_t	r;
 	unsigned	seq, first, next;
-	int			mask;
 
 	if (!con.initialized || con.linewidth < 1)
 		return;
 	memset (con.text, ' ', CON_TEXTSIZE);
 	memset (con.times, 0, sizeof(con.times));
-	memset (con.level, LL_INFO, sizeof(con.level));
+	memset (con.color, 0, sizeof(con.color));
 	memset (con.continued, 0, sizeof(con.continued));
 	con.current = con.totallines - 1;
 	con.display = con.current;
@@ -704,9 +724,8 @@ static void Con_Rebuild (void)
 		r.text[r.len] = '\n';
 		r.text[r.len + 1] = 0;
 		if ((r.flags & LF_EVENT) && con.x == 0)
-			Con_EventPrefix (r.area);
-		mask = (r.flags & (LF_CHAT | LF_ALT)) ? 128 : 0;
-		Con_PrintRaw (r.text, mask, r.level, false);
+			Con_EventPrefix (r.area, r.level, false);
+		Con_PrintRaw (r.text, r.flags, r.level, false);
 	}
 }
 
@@ -841,7 +860,7 @@ Chat lines as the community patch draws them, in a virtual screen 960 units high
 for 30 columns): bottom left, newest at the bottom, 11 units to the character and 18 to the row. A message (its wrapped
 rows joined) is word-wrapped at a number of columns that follows the screen's shape (62 at 16:9, 46 at 4:3), the rows
 after the first indented by a character. At most cl_chatlines rows are drawn; the message that crosses the limit is
-drawn whole. The colour depends on the message (">" yellow, ":name: text" grey, anything else light blue) at 0.75
+drawn whole. The colour is the one the message's first line was printed with (Con_LineColor) at 0.75
 opacity, fading out between con_notifytime and 2 * con_notifytime.
 ================
 */
@@ -949,11 +968,7 @@ static void Con_DrawChat (void)
 			continue;				// the rest of a message, or not chat
 
 		len = Con_JoinChat (j, text);
-		color = con_colors[3];
-		if (text[0] == '>')
-			color = con_colors[2];
-		else if (text[0] == ':' && strstr (text + 1, ": "))
-			color = con_colors[1];
+		color = con_colors[CON_COLOR (j)];
 		skip = text[0] == ':';		// the marker of a player's message is not drawn
 		nrows = Con_WrapChat (text + skip, len - skip, cols, rows);
 		alpha = 2 - age / notifytime;
@@ -1026,7 +1041,7 @@ void Con_DrawNotify (void)
 		if (cl_oldchat->value == 0 && (unsigned char)text[0] >= 0x80)
 			continue;
 		
-		Con_DrawLine (v, text, Con_LevelColor (CON_LEVEL(i)));
+		Con_DrawLine (v, text, con_colors[CON_COLOR(i)]);
 		v += CON_ROW;
 	}
 	if (con_s > 1.0f)
@@ -1270,7 +1285,7 @@ void Con_DrawConsole (float frac)
 	for (row = con.display ; y > 0 && row >= 0 && con.current - row < con.totallines ; row--)
 	{
 		y -= CON_ROW;
-		Con_DrawLine (y, con.text + (row % con.totallines)*con.linewidth, Con_LevelColor (CON_LEVEL(row)));
+		Con_DrawLine (y, con.text + (row % con.totallines)*con.linewidth, con_colors[CON_COLOR(row)]);
 	}
 
 // draw the input prompt, user text, and cursor if desired

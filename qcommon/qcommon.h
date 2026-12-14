@@ -248,7 +248,8 @@ enum svc_ops_e
 	svc_xdownload = 26				// fast-downloads: kpded2 to "cmp=1" clients, chunked / compressed download (client/cl_xdl.h)
 };
 
-#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put colour bits above it
+#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
+#define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
 
 //==============================================
 
@@ -925,6 +926,7 @@ struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
 const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
+const char	*Sys_LogDir (void);		// the folder of the log file and of crash/
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
 _Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);

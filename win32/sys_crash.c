@@ -15,10 +15,11 @@ See the GNU General Public License for more details.
 /*
  * sys_crash.c: crash reports (new in this engine, not in the original game).
  *
- * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe: what happened,
- * then the whole log ring (every record still in memory, debug included, whatever log_file says). An exception also writes
- * a minidump (.dmp, dbghelp.dll loaded at run time) and a list of the return-address candidates on the stack as
- * module+offset, which the build's .map files resolve (the optimised build has no frame pointers to walk).
+ * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe (Sys_LogDir,
+ * beside the log file): what happened, then the whole log ring (every record still in memory, debug included, whatever
+ * log_file says; private details taken out as in the log file). An exception also writes a minidump (.dmp, dbghelp.dll
+ * loaded at run time) and a list of the return-address candidates on the stack as module+offset, which the build's .map
+ * files resolve (the optimised build has no frame pointers to walk).
  * The open log file, if any, gets the crash line too. Windows' own handling (the error dialog, a debugger) then goes on.
  */
 #include <stdatomic.h>
@@ -79,24 +80,22 @@ static void Crash_Write (HANDLE f, const char *s)
 	WriteFile (f, s, (DWORD)strlen (s), &written, NULL);
 }
 
-// the stack slots that point into a loaded module: return-address candidates, newest first
+// the stack slots that point into a loaded module: return-address candidates, newest first. Each slot is copied by the
+// system (ReadProcessMemory on this process) and the scan stops at the first one that cannot be read: a plain load
+// could fault, and a sanitizer build reports a read of another function's stack frame
 static void Crash_StackScan (HANDLE f, DWORD_PTR esp)
 {
 	char		line[256], where[160];
-	DWORD_PTR	*p, v;
+	const DWORD_PTR	*p;
+	DWORD_PTR	v;
+	SIZE_T		got;
 	int		i, found = 0;
 	HMODULE	mod;
 
-	for (i = 0, p = (DWORD_PTR *)esp ; i < 2048 && found < 32 ; i++, p++)
+	for (i = 0, p = (const DWORD_PTR *)esp ; i < 2048 && found < 32 ; i++, p++)
 	{
-		__try
-		{
-			v = *p;
-		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
-		{
+		if (!ReadProcessMemory (GetCurrentProcess (), p, &v, sizeof(v), &got) || got != sizeof(v))
 			break;
-		}
 		mod = NULL;
 		if (v < 0x10000 || !GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)v, &mod) || !mod)
 			continue;
@@ -111,19 +110,14 @@ static void Crash_StackScan (HANDLE f, DWORD_PTR esp)
 void Sys_CrashReport (const char *why, void *exception_pointers)
 {
 	EXCEPTION_POINTERS	*ep = (EXCEPTION_POINTERS *)exception_pointers;
-	char		dir[MAX_PATH], base[MAX_PATH], path[MAX_PATH], line[1024], where[160], *slash;
+	char		dir[MAX_PATH], base[MAX_PATH], path[MAX_PATH], line[1024], where[160];
 	SYSTEMTIME	lt;
 	HANDLE		f;
 	HMODULE		dbghelp;
 	minidumpwrite_t	writedump;
 
-	// crash\ next to kingpin.exe
-	if (!GetModuleFileNameA (NULL, dir, sizeof(dir)))
-		strcpy (dir, ".\\kingpin.exe");
-	slash = strrchr (dir, '\\');
-	if (slash)
-		*slash = 0;
-	strcat (dir, "\\crash");
+	_snprintf (dir, sizeof(dir), "%s\\crash", Sys_LogDir ());
+	dir[sizeof(dir) - 1] = 0;
 	CreateDirectoryA (dir, NULL);
 	GetLocalTime (&lt);
 	_snprintf (base, sizeof(base), "%s\\kingpin-%04d%02d%02d-%02d%02d%02d", dir, lt.wYear, lt.wMonth, lt.wDay, lt.wHour, lt.wMinute, lt.wSecond);

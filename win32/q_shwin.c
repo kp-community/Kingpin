@@ -151,6 +151,23 @@ const char *Sys_HomeDir (void)
 	return "";
 }
 
+// the folder of kingpin.exe
+const char *Sys_LogDir (void)
+{
+	static char	dir[MAX_PATH];
+	char		*slash;
+
+	if (!dir[0])
+	{
+		slash = GetModuleFileNameA (NULL, dir, sizeof(dir)) ? strrchr (dir, '\\') : NULL;
+		if (slash)
+			*slash = 0;
+		else
+			strcpy (dir, ".");
+	}
+	return dir;
+}
+
 qboolean Sys_FileExists (const char *path)
 {
 	return _access (path, 0) == 0;

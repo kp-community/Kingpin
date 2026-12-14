@@ -18,11 +18,11 @@ See the GNU General Public License for more details.
  * A crash (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT), in the engine or in the game library, or a fatal Com_Error writes
  * to crash/kingpin-<date>-<time>.log, named after the start of the run: what happened, the build, for a crash the
  * registers and the call stack, then the whole log ring (every record still in memory, debug included, whatever
- * log_file says). A second report of the same run is added to the file. A line of the call stack is
- * module(+offset) [address]: addr2line -f -e <module> <offset> names the function and the line. crash/ is in the home
- * folder (~/.kingpin/crash), or beside the executable when there is no home folder. The open log file, if any, gets the
- * crash line too. After a crash the signal is raised again with the system's own action, so the exit status (and a core
- * file, where enabled) is the signal's.
+ * log_file says; private details taken out as in the log file). A second report of the same run is added to the file.
+ * A line of the call stack is module(+offset) [address]: addr2line -f -e <module> <offset> names the function and the
+ * line. crash/ is beside the log file, in Sys_LogDir: the home folder (~/.kingpin/crash), or beside the executable when
+ * there is no home folder. The open log file, if any, gets the crash line too. After a crash the signal is raised again
+ * with the system's own action, so the exit status (and a core file, where enabled) is the signal's.
  * The crash handler runs on its own stack and calls only functions that are safe in a signal handler, apart from the
  * log ring's, which take its lock only if it is free (qcommon/kplog.c).
  *
@@ -52,7 +52,7 @@ See the GNU General Public License for more details.
 #endif
 
 // set by Sys_InstallCrashHandler
-static const char	*crash_home;			// the home folder, "" when there is none
+static const char	*crash_logdir;			// Sys_LogDir
 static char			crash_dir[PATH_MAX + 8];
 static char			crash_path[PATH_MAX + 48];	// this run's report
 
@@ -76,8 +76,7 @@ static int Crash_Open (const char *line)
 {
 	int		fd;
 
-	if (crash_home[0])
-		mkdir (crash_home, 0777);
+	mkdir (crash_logdir, 0777);
 	mkdir (crash_dir, 0777);
 	fd = open (crash_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	if (fd >= 0)
@@ -255,25 +254,14 @@ int Sys_QuitSignal (void)
 
 void Sys_InstallCrashHandler (void)
 {
-	char				exe[PATH_MAX], name[40], *slash;
-	ssize_t				n;
+	char				name[40];
 	time_t				now = time (NULL);
 	struct sigaction	sa, old;
 	static const int	quit_ignorable[2] = { SIGINT, SIGHUP };
 	int					i;
 
-	crash_home = Sys_HomeDir ();
-	if (crash_home[0])
-		Com_sprintf (crash_dir, sizeof(crash_dir), "%s/crash", crash_home);
-	else
-	{
-		n = readlink ("/proc/self/exe", exe, sizeof(exe) - 1);
-		exe[n > 0 ? n : 0] = 0;
-		slash = strrchr (exe, '/');
-		if (slash)
-			*slash = 0;
-		Com_sprintf (crash_dir, sizeof(crash_dir), "%s/crash", slash ? exe : ".");
-	}
+	crash_logdir = Sys_LogDir ();
+	Com_sprintf (crash_dir, sizeof(crash_dir), "%s/crash", crash_logdir);
 	strftime (name, sizeof(name), "kingpin-%Y%m%d-%H%M%S.log", localtime (&now));
 	Com_sprintf (crash_path, sizeof(crash_path), "%s/%s", crash_dir, name);
 

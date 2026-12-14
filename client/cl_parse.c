@@ -1978,6 +1978,7 @@ static void CL_ParseMessages (void)
 	int			cmd;
 	char		*s;
 	int			i;
+	qboolean	chat;
 
 //
 // parse the message
@@ -2030,12 +2031,14 @@ static void CL_ParseMessages (void)
 			break;
 
 		case svc_print:
-			i = MSG_ReadByte (&net_message) & PRINT_LEVEL_MASK;
-			if (i == PRINT_CHAT)
+			i = MSG_ReadByte (&net_message);
+			chat = (i & PRINT_LEVEL_MASK) == PRINT_CHAT;
+			if (chat)
 				S_StartLocalSound ("misc/talk.wav");
-			// what the server says to the player is the game area (always on the console); chat is a
-			// record flag (the console sets the top bit of its characters, as con.ormask did)
-			Com_PrintText (LA_GAME, LL_INFO, i == PRINT_CHAT ? LF_CHAT : 0, MSG_ReadString (&net_message));
+			// what the server says to the player is the game area (always on the console); chat and the colour
+			// of the lines are record flags (the console sets the top bit of chat characters, as con.ormask did)
+			s = MSG_ReadString (&net_message);
+			Com_PrintText (LA_GAME, LL_INFO, Con_ServerPrintFlags (chat, i >> PRINT_COLOR_SHIFT, s), s);
 			break;
 			
 		case svc_centerprint:

@@ -449,3 +449,31 @@ const char *Sys_HomeDir (void)
 	}
 	return dir;
 }
+
+/*
+================
+Sys_LogDir
+
+The home folder, or the executable's folder when there is none
+================
+*/
+const char *Sys_LogDir (void)
+{
+	static char	dir[PATH_MAX];
+	ssize_t		n;
+	char		*slash;
+
+	if (Sys_HomeDir ()[0])
+		return Sys_HomeDir ();
+	if (!dir[0])
+	{
+		n = readlink ("/proc/self/exe", dir, sizeof(dir) - 1);
+		dir[n > 0 ? n : 0] = 0;
+		slash = strrchr (dir, '/');
+		if (slash)
+			*slash = 0;
+		else
+			strcpy (dir, ".");
+	}
+	return dir;
+}

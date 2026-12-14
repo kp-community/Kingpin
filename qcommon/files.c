@@ -968,6 +968,7 @@ void FS_SetGamedir (char *dir)
 		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
 		FS_AddHomeDirectory (dir);
 	}
+	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
 }
 
 
