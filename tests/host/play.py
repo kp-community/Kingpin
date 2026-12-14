@@ -82,6 +82,7 @@ def run_host(
     args: list[str],
     out: Path,
     demo: Path | None = None,
+    *,
     downloaded: dict[str, str] | None = None,
 ) -> int:
     """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder

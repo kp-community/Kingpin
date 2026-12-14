@@ -379,7 +379,10 @@ def stuff_bind() -> Scene:
     command runs as server text: the one of a server's bind is refused by name, a player's own bind of the same key
     is not."""
     s = new(stuff_bind)
-    s.sv(ENTER, "stuff", "bind 9 use harpoon\nbind k set gl_driver none\nbind j set gl_driver none\nunbindall\n")
+    s.sv(ENTER, "stuff", "bind 9 use harpoon\nbind k set gl_driver none\nbind j set gl_driver none\n")
+    # a config sent as it is in a file: a comment after the value is not part of the bind
+    s.sv(ENTER, "stuff", "bind f2 radio            // turns radio power on/off\nbind z scope   // a comment\n")
+    s.sv(ENTER, "stuff", "unbindall\n")
     s.cl(150, "host_key 9")
     s.cl(160, "host_key k")
     s.cl(170, "bind j set gl_driver opengl32")
@@ -388,6 +391,8 @@ def stuff_bind() -> Scene:
     s.prints += [
         'Server bound 9 to "use harpoon"',
         'Server bound k to "set gl_driver none"',
+        'Server bound F2 to "radio"',
+        'Server bound z to "scope"',
         "unbindall can only be used locally: unbindall",
         "gl_driver can only be used locally: set gl_driver none",
         '9 "use harpoon" (server)',
@@ -406,7 +411,11 @@ def exec_downloaded() -> Scene:
     s.downloaded["modconfig"] = 'set testver 1\nbind 9 "use harpoon"\nset gl_driver x\n'
     s.cl(150, "exec modconfig")
     s.cl(160, "testver")
-    s.prints += ['"testver" is "1"', 'Server bound 9 to "use harpoon"', "gl_driver can only be used locally: set gl_driver x"]
+    s.prints += [
+        '"testver" is "1"',
+        'Server bound 9 to "use harpoon"',
+        "gl_driver can only be used locally: set gl_driver x",
+    ]
     return s
 
 
