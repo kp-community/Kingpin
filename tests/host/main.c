@@ -196,7 +196,8 @@ static qboolean Number (const char *word, int *v)
 	return word[0] >= '0' && word[0] <= '9' && !*end && n <= INT_MAX;
 }
 
-// a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT", the input file in the scenario's folder
+// a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]", the input file in the scenario's folder;
+// the options are challenge=wrong, rejoin=T and silent (svclient.c)
 static qboolean AddClient (const char *path, char *line)
 {
 	char		*address, *input, file[MAX_OSPATH], error[MAX_OSPATH + 128];
@@ -209,7 +210,7 @@ static qboolean AddClient (const char *path, char *line)
 	if (!Number (Word (&line), &qport) || !Number (Word (&line), &join) || !Number (Word (&line), &leave))
 		return false;
 	input = Word (&line);
-	if (!input[0] || *line)
+	if (!input[0])
 		return false;
 	snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input);
 	if (!Svclient_Add (number, address, qport, file, join, leave, error, sizeof(error)))
@@ -217,6 +218,9 @@ static qboolean AddClient (const char *path, char *line)
 		fprintf (stderr, "kphost: %s: %s\n", path, error);
 		exit (2);
 	}
+	while (*line)
+		if (!Svclient_Option (number, Word (&line)))
+			return false;
 	return true;
 }
 

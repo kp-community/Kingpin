@@ -508,8 +508,11 @@ expect 1 spawned at 1500
 ```
 
 - `map NAME`, `set NAME VALUE` (a setting on the engine's command line), `end TIME` (milliseconds of the virtual clock).
-- `client N ADDRESS QPORT JOIN LEAVE INPUT`: scripted client N (from 1) at a numeric address and port, with its qport,
-  joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's folder).
+- `client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]`: scripted client N (from 1) at a numeric address and port, with
+  its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
+  folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
+  three `disconnect` datagrams) and `rejoin=T` (after leaving it joins again at T, from the same address with the same
+  qport; T is later than LEAVE, which is not 0).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
@@ -528,10 +531,14 @@ wait 500
 
 - `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a
   move command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value).
-  `cmd`: a string command (`say` or `say_team`). `wait MSEC`: nothing is sent. A file holds at least one move; at its
-  end the client sends its last move again until it leaves.
-- The reader refuses anything else, and strings with a quote, a semicolon or a control character: a scripted client
-  sends only what the engine's client writes.
+  `cmd`: a string command (`say`, `say_team`, `players`, `score`, `info`, `download`, `nextdl`, `download5` or
+  `nextdl2`, with its arguments). `wait MSEC`: nothing is sent. A file holds at least one move; at its end the client
+  sends its last move again until it leaves.
+- A file whose first line is `oob "TEXT"` is a query client's: it holds `oob` and `wait` lines only, at least one
+  `oob`. At its join time it sends each text as a connectionless datagram, in order (the first word is `status`,
+  `info`, `ping`, `ack` or `rcon`), and it never connects. A player's file has no `oob` line.
+- The reader refuses anything else, and strings with a semicolon or a control character, or with a quote (a `cmd` may
+  hold quotes in pairs; `$` is allowed): a scripted client sends only what the engine's client writes.
 
 A scripted client asks for a challenge at its join time, connects, and follows the handshake by the command the server
 stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache`, and on a map change `changing` and
@@ -539,7 +546,8 @@ stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache
 after its `begin` arrives it sends a move command in each datagram with the two before it, as the engine's client
 does, and the move checksum, with the engine's own netchan, move writer and checksum. It acknowledges the frame number
 that opens a datagram without a reliable part, and keeps the last one otherwise. It leaves with the engine's three
-`disconnect` datagrams.
+`disconnect` datagrams. As the engine's client does, it asks again for a challenge, or for the connection, every three
+seconds until it is answered (the scenarios so far are answered at once, so it never does).
 
 The scenarios are functions in `server/svscenes.py`; each writes a scenario file and its input files:
 

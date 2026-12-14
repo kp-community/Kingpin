@@ -23,11 +23,14 @@ See the GNU General Public License for more details.
 
 #define SVCLIENT_MAX		32	// clients are numbered 1 to SVCLIENT_MAX
 #define SVCLIENT_LATENCY	1	// milliseconds from a datagram's arrival to the answer
+#define SVCLIENT_RESEND		3000	// milliseconds before a client asks again for a challenge or a connection that got no
+								// answer
 
 // a client at a numeric address ("10.0.0.1:27901") with its qport and input file, joining at join and leaving at leave
 // (milliseconds of the front end's clock; leave 0: it stays); false: error says why
 qboolean	Svclient_Add (int number, const char *address, int qport, const char *input, int join, int leave, char *error,
 	int size);
+qboolean	Svclient_Option (int number, const char *option);	// challenge=wrong, rejoin=T or silent; false: not one
 void		Svclient_SetServer (netadr_t server);	// where the clients send
 void		Svclient_Frame (int now);				// each client sends what is due by now
 void		Svclient_Receive (int number, const byte *data, int len, int now);
