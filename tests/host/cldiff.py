@@ -39,6 +39,9 @@ Also the hashes of a log, which the hash files hold: for a client-state log (`st
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
 (`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's. A
 server log's version line, like its host line, is in no hash: a release does not move them.
+
+With --normalise two server logs are compared with their challenges and spawn counts as symbols (`normalised`), so
+what is left differs only where the server did something else.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import re
+import struct
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -156,6 +161,148 @@ def server_hashes(log: Log) -> dict[str, str]:
         "ev": sha_lines([x for g in log.groups for x in g.events], 16),
         "state_blocks": blocks_of(log, lambda g: g.state + g.events),
     }
+
+
+# ---- a server log with its challenges and spawn counts as symbols ----
+
+CLC_MOVE, SVC_SERVERDATA, PROTOCOL = 2, 14, 32  # qcommon/qcommon.h
+# the commands the server stuffs and the client sends back with the spawn count (server/sv_user.c)
+SPAWNCOUNT_TEXT = re.compile(rb"\b(configstrings|baselines|precache|begin|nextserver) (\d+)")
+CONNECT = re.compile(r'^(oob in \d+ "connect \d+ \d+ )(\d+)')
+CHALLENGE = re.compile(r'^oob out (\d+) "challenge (\d+)"$')
+ANORMS = Path(__file__).resolve().parents[2] / "client" / "anorms.h"
+MD4_SHIFTS = ((3, 7, 11, 19), (3, 5, 9, 13), (3, 9, 11, 15))
+MD4_ORDER = (
+    tuple(range(16)),
+    tuple((i % 4) * 4 + i // 4 for i in range(16)),
+    (0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15),
+)
+MD4_ADD = (0, 0x5A827999, 0x6ED9EBA1)
+
+
+def md4(data: bytes) -> bytes:
+    """MD4 (RFC 1320), as qcommon/md4.c computes it (Python's hashlib may not have it)"""
+
+    def mix(r: int, x: int, y: int, z: int) -> int:
+        if r == 0:
+            return (x & y) | (~x & z)
+        if r == 1:
+            return (x & y) | (x & z) | (y & z)
+        return x ^ y ^ z
+
+    msg = data + b"\x80" + b"\0" * ((55 - len(data)) % 64) + struct.pack("<Q", len(data) * 8)
+    state = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
+    for off in range(0, len(msg), 64):
+        words = struct.unpack("<16I", msg[off : off + 64])
+        a, b, c, d = state
+        for r in range(3):
+            for i in range(16):
+                t = (a + mix(r, b, c, d) + words[MD4_ORDER[r][i]] + MD4_ADD[r]) & 0xFFFFFFFF
+                s = MD4_SHIFTS[r][i % 4]
+                a, b, c, d = d, ((t << s) | (t >> (32 - s))) & 0xFFFFFFFF, b, c
+        state = [(v + w) & 0xFFFFFFFF for v, w in zip(state, (a, b, c, d), strict=True)]
+    return struct.pack("<4I", *state)
+
+
+def _bytedirs() -> list[bytes]:
+    """the engine's directions (bytedirs, from client/anorms.h): each component as a float's bytes"""
+    rows = [x for x in ANORMS.read_text().splitlines() if x.startswith("{")]
+    return [struct.pack("<f", float(v)) for row in rows for v in re.findall(r"-?\d+\.\d+", row)]
+
+
+BYTEDIRS = _bytedirs()
+
+
+def move_checksum(data: bytes, sequence: int, challenge: int) -> int:
+    """a move's checksum byte over the bytes after it, from the datagram's sequence number and the client's challenge
+    (COM_BlockSequenceCRCByte in qcommon/common.c)"""
+
+    def direction(n: int) -> bytes:
+        return BYTEDIRS[(n // 3) % (len(BYTEDIRS) // 3) * 3 + n % 3]
+
+    seq0, seq1 = sequence & 0xFF, (sequence >> 8) & 0xFF
+    p = direction(sequence & 0xFFFFFFFF)
+    q = direction((sequence + challenge) & 0xFFFFFFFF)
+    block = data[:60] + bytes((seq0 ^ p[0], p[1], seq1 ^ p[2], p[3]))
+    block += bytes((seq0 ^ q[3], (challenge & 0xFF) ^ q[2], seq1 ^ q[1], ((challenge >> 7) & 0xFF) ^ q[0]))
+    digest = md4(block)
+    return digest[0] ^ digest[4] ^ digest[8] ^ digest[12]
+
+
+def _symbols(values: list[int], letter: str) -> dict[int, str]:
+    """each value's symbol (<c1>, <c2>... or <s1>...), numbered in the order the values first appear"""
+    out: dict[int, str] = {}
+    for v in values:
+        out.setdefault(v, f"<{letter}{len(out) + 1}>")
+    return out
+
+
+def _move_symbol(data: bytes, words: dict[str, str], challenge: int) -> bytes:
+    """the datagram's bytes with its move's checksum byte as the symbol <sum> when the byte is the one the datagram's
+    sequence number and the client's challenge give; else its bytes as they are"""
+    pattern = bytes((CLC_MOVE, int(words["sum"]))) + struct.pack("<i", int(words["last"]))
+    at = data.rfind(pattern, 10)
+    if at < 0 or move_checksum(data[at + 2 :], int(words["seq"]), challenge) != int(words["sum"]):
+        return data
+    return data[: at + 1] + b"<sum>" + data[at + 2 :]
+
+
+def _datagram(line: str, spawncounts: dict[int, str], challenge: int | None) -> str:
+    """a datagram line of a server log with the spawn counts it carries and its move's checksum byte as symbols: in
+    its bytes, their length and hash, and the string commands it carries"""
+
+    def spawncount(m: re.Match[bytes]) -> bytes:
+        return m[1] + b" " + spawncounts.get(int(m[2]), m[2].decode()).encode()
+
+    tokens = split_quoted(line)
+    words = fields(tokens)
+    data = bytes.fromhex(words["hex"])
+    if "sum" in words and challenge is not None:
+        data = _move_symbol(data, words, challenge)
+        if b"<sum>" in data:
+            words["sum"] = "<sum>"
+    serverdata = struct.pack("<Bi", SVC_SERVERDATA, PROTOCOL)
+    for value, symbol in spawncounts.items():
+        data = data.replace(serverdata + struct.pack("<i", value), serverdata + symbol.encode())
+    data = SPAWNCOUNT_TEXT.sub(spawncount, data)
+    if "str" in words:
+        words["str"] = SPAWNCOUNT_TEXT.sub(spawncount, words["str"].encode("latin-1")).decode("latin-1")
+    words.update(len=str(len(data)), sha=hashlib.sha256(data).hexdigest()[:16], hex=data.hex())
+    return " ".join(f"{t.split('=', 1)[0]}={words[t.split('=', 1)[0]]}" if "=" in t else t for t in tokens)
+
+
+def normalised(log: Log) -> Log:
+    """the server log with the challenges and the spawn counts as symbols, numbered in the order they appear: in the
+    challenge replies and the connect lines, in the server's state (sv lines), and in the serverdata and the commands
+    with a spawn count that the server stuffs and the clients send back. Each move's checksum byte, which depends on
+    the challenge, is the symbol <sum> where it is the one the challenge gives. A datagram's length and hash are those
+    of its bytes with the symbols."""
+    wire = [x for g in log.groups for x in g.wire]
+    state = [x for g in log.groups for x in g.state]
+    challenges = _symbols([int(m[2]) for m in map(CHALLENGE.match, wire) if m], "c")
+    spawncounts = _symbols([int(fields(x.split())["spawncount"]) for x in state if x.startswith("sv ")], "s")
+    current: dict[str, int] = {}  # each client's challenge, from its connect line
+
+    def wire_line(line: str) -> str:
+        m = CHALLENGE.match(line)
+        if m:
+            return f'oob out {m[1]} "challenge {challenges[int(m[2])]}"'
+        m = CONNECT.match(line)
+        if m:
+            current[wire_client(line)] = int(m[2])
+            return m[1] + challenges.get(int(m[2]), m[2]) + line[m.end() :]
+        if line.startswith(("in ", "out ")):
+            return _datagram(line, spawncounts, current.get(wire_client(line)))
+        return line
+
+    def state_line(line: str) -> str:
+        return re.sub(r"\bspawncount=(\d+)", lambda m: f"spawncount={spawncounts[int(m[1])]}", line)
+
+    groups = [
+        Group(g.frame, [state_line(x) for x in g.state], list(g.events), list(g.ticks), [wire_line(x) for x in g.wire])
+        for g in log.groups
+    ]
+    return Log(log.kind, log.host, log.version, groups)
 
 
 def state_hashes(log: Log) -> dict[str, str]:
@@ -529,10 +676,14 @@ def main() -> int:
     p.add_argument("b")
     p.add_argument("--rules", help="the intended differences")
     p.add_argument("--limit", type=int, default=20, help="differences shown of each kind")
+    p.add_argument("--normalise", action="store_true", help="compare two server logs normalised (see above)")
     args = p.parse_args()
     rules = read_rules(Path(args.rules)) if args.rules else []
     out: list[str] = []
-    v = report(read_log(Path(args.a)), read_log(Path(args.b)), rules, args.limit, out)
+    logs = [read_log(Path(x)) for x in (args.a, args.b)]
+    if args.normalise:
+        logs = [normalised(x) for x in logs]
+    v = report(logs[0], logs[1], rules, args.limit, out)
     print("\n".join(out))
     return 0 if v in ("SAME", "TINY", "EXPECTED") else 1
 

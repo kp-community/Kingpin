@@ -30,6 +30,17 @@ static void VID_NewWindow (int width, int height)
 	viddef.height = height;
 }
 
+// host_key C: the key C (one character) goes down and up, as the keyboard would send it
+static void Host_Key_f (void)
+{
+	int		key = (unsigned char)Cmd_Argv (1)[0];
+
+	if (!key)
+		return;
+	Key_Event (key, true, (unsigned)host_time);
+	Key_Event (key, false, (unsigned)host_time);
+}
+
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (win32/vid_dll.c), with
 // the imports it uses
 void VID_Init (void)
@@ -40,6 +51,7 @@ void VID_Init (void)
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);
 	vid_gamma = Cvar_Get ("vid_gamma", "0.5", CVAR_ARCHIVE);
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", CVAR_ARCHIVE);
+	Cmd_AddCommand ("host_key", Host_Key_f);
 
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);

@@ -67,9 +67,31 @@ void Action_Draw( menuaction_s *a )
 		a->generic.ownerdraw( a );
 }
 
+/*
+Menu text as the community patch draws it: letters (in capitals), digits and punctuation in the game's hi-res scoreboard
+font, blended and scaled with the menu, the same size as the patch's (a capital about 8 units high, on the menu's 8 unit
+advance). The high-bit characters (the item names) are near white, the others (values and actions) grey. The cursor and
+slider pieces keep the menu font.
+*/
+#define MENU_GLYPH_SCALE	0.55f			// DrawCharScoreboard's glyph is 22 units at scale 1, a capital 14 of them
+static const float	menu_text_bright[3] = { 0.95f, 0.95f, 0.95f };
+static const float	menu_text_grey[3] = { 0.68f, 0.68f, 0.68f };
+
 void Menu_DrawChar( int x, int y, int c )
 {
-	re.DrawNewChar( M_VW() / 5 + x, y, c );
+	int		glyph = c & 127;
+
+	x += M_VW() / 5;
+	if ( glyph >= 'a' && glyph <= 'z' )
+		glyph -= 'a' - 'A';		// capitals only, as the menu font
+	if ( glyph > ' ' && glyph < 127 )
+	{
+		// a capital starts 2 units below the glyph's top and sits right of its middle: moved up and left onto the cell
+		re.DrawCharScoreboard( x - 1, y - 2, glyph, ( c & 128 ) ? menu_text_bright : menu_text_grey, MENU_GLYPH_SCALE, 1.0f );
+		return;
+	}
+	if ( glyph != ' ' )
+		re.DrawNewChar( x, y, c );
 }
 
 qboolean Field_DoEnter( menufield_s *f )

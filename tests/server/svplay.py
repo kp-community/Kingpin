@@ -151,35 +151,27 @@ def unsent(log: cldiff.Log) -> list[str]:
 # ---- the hash files ----
 
 
-def hash_lines(log: cldiff.Log, wake: str) -> dict[str, str]:
-    """a play's wire and state lines (keyed "wire <wake>", "state <wake>")"""
+def hash_lines(log: cldiff.Log) -> dict[str, str]:
+    """a play's wire and state lines"""
     h = cldiff.server_hashes(log)
     return {
-        f"wire {wake}": f"wire wake={wake} clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
+        "wire": f"wire clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
         f"blocks={h['wire_blocks']}",
-        f"state {wake}": f"state wake={wake} ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",
+        "state": f"state ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",
     }
 
 
-def line_key(line: str) -> str:
-    """a hash file line's key: its first word, with its wake schedule for a wire or state line"""
-    words = line.split()
-    return f"{words[0]} {words[1].split('=', 1)[1]}" if words[0] in ("wire", "state") else words[0]
-
-
-def check_hashes(name: str, logs: dict[str, cldiff.Log], hashes: play.Hashes) -> str:
-    """checks (or blesses) the plays' logs (one per wake schedule) against the scenario's hash file; returns "ok" or
-    a failure"""
+def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
+    """checks (or blesses) a play's log against the scenario's hash file; returns "ok" or a failure"""
     path = hashes.folder / f"{name}.svhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != SVHASH:
         return f"{path} is not a {SVHASH} file"
-    held = {line_key(x): x for x in old[1:]}
+    held = {x.split()[0]: x for x in old[1:]}
     new = {"scenario": scenario_line(name), "content": "content generated", "game": "game stub"}
-    new["reference"] = held.get("reference", play.reference_line(logs[WAKES[0]].host))
-    new["set"] = f"set profile={PROFILE}"
-    for wake in WAKES:
-        new.update(hash_lines(logs[wake], wake))
+    new["reference"] = held.get("reference", play.reference_line(log.host))
+    new["set"] = f"set profile={PROFILE} wake=any"
+    new.update(hash_lines(log))
     if hashes.bless:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([SVHASH, *new.values()]) + "\n")
@@ -200,8 +192,8 @@ def check_hashes(name: str, logs: dict[str, cldiff.Log], hashes: play.Hashes) ->
 def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
     """plays the scenario twice under --wake every and once under --wake events, each in a new home folder: every play
     must end without an error and meet the scenario's expect lines, the two plays under the same schedule must give
-    the same log, each client in the game must be sent a datagram in every ten server frames, and the logs' hashes
-    must be the hash file's. Returns "ok" or "fail"."""
+    the same log, each client in the game must be sent a datagram in every ten server frames, the two schedules must
+    give the same hashes, and those must be the hash file's. Returns "ok" or "fail"."""
     scenario = write_scenario(name, out)
     plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1]}
     times = []
@@ -224,10 +216,12 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     versions = {logged_version(log) for log in logs.values()}
     failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
     failed += unsent(logs[WAKES[0]])
+    if hash_lines(logs[WAKES[0]]) != hash_lines(logs[WAKES[1]]):
+        failed.append("the wake schedules give different hashes (svplay.py wakes shows the difference)")
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"
-    result = check_hashes(name, logs, hashes) if hashes else "ok"
+    result = check_hashes(name, logs[WAKES[0]], hashes) if hashes else "ok"
     if result != "ok":
         print(f"{name}: FAIL: {result}")
         print(f"  svplay.py explain --kphost KPHOST --game DIR --scenario {name} --hashes {a.hashes} --out DIR")
@@ -236,11 +230,10 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     if a.max_seconds and max(times) > a.max_seconds:
         print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
         return "fail"
-    pair = hash_lines(logs[WAKES[0]], "") == hash_lines(logs[WAKES[1]], "")
     blessed = " (blessed)" if hashes and hashes.bless else ""
     print(
         f"{name}: ok{blessed}: played twice and once under each wake schedule, {logs[WAKES[0]].frames} frames, same "
-        f"log, {took} at most; the wake schedules give {'the same' if pair else 'different'} hashes"
+        f"log, the same hashes under both schedules, {took} at most"
     )
     return "ok"
 
@@ -278,10 +271,17 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
 
 
 def explain_scenario(
-    a: argparse.Namespace, name: str, wake: str, out: Path, *, commit: str = "", rules: str = ""
+    a: argparse.Namespace,
+    name: str,
+    wake: str,
+    out: Path,
+    *,
+    commit: str = "",
+    rules: str = "",
+    normalise: bool = False,
 ) -> str:
-    """the field diff of a scenario against kphost at its hash file's commit (or the given one), printed and written
-    to <out>.txt; the verdict"""
+    """the field diff of a scenario against kphost at its hash file's commit (or the given one), of the logs as they
+    are or normalised (cldiff.normalised), printed and written to <out>.txt; the verdict"""
     out.mkdir(parents=True, exist_ok=True)
     scenario = write_scenario(name, out)
     lines, verdict = play.explain(
@@ -294,8 +294,9 @@ def explain_scenario(
         limit=a.limit,
         play=lambda exe, folder: play_scenario(exe, a.game, scenario, wake, folder)[0],
         log="svrec.txt",
+        prepare=cldiff.normalised if normalise else None,
     )
-    text = "\n".join([f"scenario {name} (--wake {wake})", *lines]) + "\n"
+    text = "\n".join([f"scenario {name} (--wake {wake}{', normalised' if normalise else ''})", *lines]) + "\n"
     out.with_suffix(".txt").write_text(text)
     print(text, end="")
     return verdict
@@ -308,7 +309,9 @@ def cmd_explain(a: argparse.Namespace) -> int:
         print(f"no such scenario: {a.scenario}")
         return 2
     a.kphost = str(Path(a.kphost).resolve())
-    verdict = explain_scenario(a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules)
+    verdict = explain_scenario(
+        a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules, normalise=a.normalise
+    )
     return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
 
 
@@ -335,6 +338,15 @@ def cmd_wakes(a: argparse.Namespace) -> int:
         same = same and verdict == "SAME"
         print("\n".join(lines) + "\n")
     return 0 if same else 1
+
+
+def cmd_hashes(a: argparse.Namespace) -> int:
+    """prints the wire and state lines of server logs, of the logs as they are or normalised (cldiff.normalised)"""
+    for path in a.logs:
+        log = cldiff.read_log(Path(path))
+        for line in hash_lines(cldiff.normalised(log) if a.normalise else log).values():
+            print(f"{path}: {line}")
+    return 0
 
 
 def cmd_scenario(a: argparse.Namespace) -> int:
@@ -374,6 +386,11 @@ def main() -> int:
     ex.add_argument("--commit", default="", help="the reference (default: the last commit of the hash file)")
     ex.add_argument("--rules", default="", help="the intended differences (cldiff.py)")
     ex.set_defaults(run=cmd_explain)
+    hs = sub.add_parser("hashes", help="print the wire and state lines of server logs")
+    hs.add_argument("logs", nargs="+")
+    hs.set_defaults(run=cmd_hashes)
+    for s in (ex, hs):
+        s.add_argument("--normalise", action="store_true", help="challenges and spawn counts as symbols (cldiff.py)")
     wk.set_defaults(run=cmd_wakes)
     so = sub.add_parser("scenario", help="print a scenario's files")
     so.add_argument("name", nargs="?", default="")

@@ -395,6 +395,19 @@ void Cbuf_AddServerText (char *text);
 // the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
 // commands and cvars.
 
+void Cbuf_InsertServerText (char *text);
+// Cbuf_InsertText for text that runs as server text (a config file of a downloaded pak).
+
+void Cbuf_AddLocalText (char *text);
+// the same for text the engine makes from the player's own files (a game change's binds and autoexec.cfg): it executes
+// as the player's text even when server text adds it.
+
+qboolean Cmd_FromServer (void);
+// true while a line of server text runs
+
+void Cmd_PrintableText (char *dst, int size, const char *src);
+// src into dst (size characters) without its control characters, cut to fit
+
 qboolean Cmd_LocalOnly (char *name);
 // true, with a message, when server text runs and name is a command or cvar only the player may use
 
@@ -424,6 +437,9 @@ void Cbuf_CopyToDefer (void);
 void Cbuf_InsertFromDefer (void);
 // These two functions are used to defer any pending commands while a map
 // is being loaded
+
+void Cbuf_Abort (void);
+// after an error left a command: the text left keeps its mode, and what runs next is the player's
 
 //===========================================================================
 
@@ -769,6 +785,7 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: from a downloaded pak, run as server text
 int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
 void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
@@ -947,6 +964,7 @@ void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
+void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
 void	Sys_CopyProtect (void);
 void	WIN_EnableAltTab (void);	// win32/win_focus.c; Com_Error calls it unless win_allowalttab is set
 extern	cvar_t	*win_allowalttab;	// the options menu's Alt+Tab setting (win32/win_focus.c, unix/sys_unix.c)

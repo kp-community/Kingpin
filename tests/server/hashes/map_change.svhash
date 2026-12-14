@@ -3,8 +3,6 @@ scenario sha256=4151be279fe41bde704837ca7475a9d9853a6f7c297271166672a4b1eadbc5ed
 content generated
 game stub
 reference preset=linux-gcc
-set profile=b7ae7c39a09804af
-wire wake=every clients=2 ticks=143 all=fc6f16985f1f5565 per=1:363eac75bc5011b2,2:8712a4f4f0393568 blocks=b9edf4ef536b47bf9dc6169b123974ce893c45bc420f7060ceec77417607
-state wake=every ticks=143 q=a25a4f77d3d38b7a ev=0bf86440604959af blocks=d812c10dcb29cb9a5d9712364c1b4c32246395d57b8087a53beee71090b3
-wire wake=events clients=2 ticks=143 all=2883eedd083312af per=1:2e5720b14a5e6c7d,2:40900a9a818d78c2 blocks=62ab7d3cc05d1181193095f07068201bfd783f570ea7d5b3b0df428d686f
-state wake=events ticks=143 q=5b7d5f2103aa8b3d ev=0bf86440604959af blocks=d812c10dcb29cb9a5d9712364c1b4c322463f9a27b8087a53beee71090b3
+set profile=b7ae7c39a09804af wake=any
+wire clients=2 ticks=143 all=7d066c0f64187131 per=1:b6be7d761b9ab5bd,2:47a4b5d1a8de2e8f blocks=0110f91ca614285d6841e111b10d9f25ebb11aca5339859b13c0fa2a0c37
+state ticks=143 q=4aafd86bac75fc50 ev=0bf86440604959af blocks=d812c10dcb29cb9a5d9712364c1b4c322463fe9e7b8087a53beee71090b3

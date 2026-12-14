@@ -11,8 +11,10 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""test_svdiff.py: cldiff's server keys, verdicts and hashes on hand-written server logs."""
+"""test_svdiff.py: cldiff's server keys, verdicts, hashes and normalised logs on hand-written server logs."""
 
+import hashlib
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -47,6 +49,44 @@ ps 1 pm_type=6 origin=1024,1024,256 fov=90
 cl 1 state=spawned in=4 out=5
 c 7
 """
+
+
+def datagram(head: str, data: bytes, commands: str = "") -> str:
+    """a datagram line of a server log"""
+    sha = hashlib.sha256(data).hexdigest()[:16]
+    return f"{head} len={len(data)} sha={sha}{commands} hex={data.hex()}"
+
+
+def handshake(challenge: int, spawncount: int, *, wrong_sum: bool = False) -> str:
+    """a server log of one client's challenge and connect, the serverdata and a stuffed command with the spawn count,
+    the client's answer with it, and a move checksummed with the challenge"""
+    stuffed = struct.pack("<Bii", 14, 32, spawncount) + b"gen_rooms\0\x0dcmd configstrings %d 0\x0a\0" % spawncount
+    move = struct.pack("<i", 8) + bytes.fromhex("0000000000000a00401e001400")
+    total = cldiff.move_checksum(move, 6, challenge) ^ wrong_sum
+    lines = [
+        "svrec 1",
+        "host os=linux arch=x86_64 cc=gcc protocol=32 game=stub wake=every",
+        r'oob in 1 "getchallenge\x0a"',
+        f'oob out 1 "challenge {challenge}"',
+        f'oob in 1 "connect 32 1001 {challenge} \\"\\\\name\\\\bot01\\"\\x0a"',
+        datagram("out 1 seq=1 rel=1 ack=1 relack=1", struct.pack("<II", 1 | 1 << 31, 1 | 1 << 31) + stuffed),
+        datagram(
+            "in 1 seq=2 rel=1 ack=1 relack=1 qport=1001",
+            struct.pack("<IIH", 2 | 1 << 31, 1 | 1 << 31, 1001) + b"\x04configstrings %d 0\0" % spawncount,
+            f' str="configstrings {spawncount} 0"',
+        ),
+        "frame 1 time=100 realtime=100",
+        f'sv state=2 spawncount={spawncount} name="gen_rooms"',
+        "c 1",
+        datagram(
+            "in 1 seq=6 rel=0 ack=5 relack=0 qport=1001",
+            struct.pack("<IIHBB", 6, 5, 1001, 2, total) + move,
+            f" move sum={total} last=8 msec=20",
+        ),
+        "frame 2 time=200 realtime=200",
+        "c 2",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 class Svdiff(LogTest):
@@ -128,6 +168,33 @@ class Svdiff(LogTest):
         verdict, out = self.run_diff(b)
         assert verdict == "SAME", out
         assert out[0] == 'version: version "1.22 x86-64" in A, version "1.23 x86-64" in B', out
+
+    def test_md4(self) -> None:
+        """RFC 1320's test values"""
+        assert cldiff.md4(b"").hex() == "31d6cfe0d16ae931b73c59d7e0c089c0"
+        assert cldiff.md4(b"abc").hex() == "a448017aaf21d8525fc10ae87aa6729d"
+        assert cldiff.md4(b"1234567890" * 8).hex() == "e33b4ddc9c38f2199c3e7b164fcc0536"
+
+    def test_normalised(self) -> None:
+        """two logs that differ only in the challenge and the spawn count are the same normalised"""
+        a = self.log("a.svrec", handshake(541333562, 42))
+        b = self.log("b.svrec", handshake(79569705, 18468))
+        out: list[str] = []
+        assert cldiff.report(a, b, [], 20, out) == "DIFFERENT", out
+        out = []
+        assert cldiff.report(cldiff.normalised(a), cldiff.normalised(b), [], 20, out) == "SAME", out
+        wire = [x for g in cldiff.normalised(b).groups for x in g.wire]
+        assert wire[1] == 'oob out 1 "challenge <c1>"', wire
+        assert ' str="configstrings <s1> 0" ' in wire[4], wire
+        assert " move sum=<sum> last=8 " in wire[5], wire
+
+    def test_normalised_wrong_sum(self) -> None:
+        """a move's checksum byte that the challenge does not give stays as it is"""
+        a = self.log("a.svrec", handshake(541333562, 42))
+        b = self.log("b.svrec", handshake(79569705, 18468, wrong_sum=True))
+        out: list[str] = []
+        assert cldiff.report(cldiff.normalised(a), cldiff.normalised(b), [], 20, out) == "ENCODING", out
+        assert any(x.startswith("DIFFERENT in 1.sum: <sum> in A") for x in out), out
 
     def test_other_kind_refused(self) -> None:
         with self.assertRaises(SystemExit):
