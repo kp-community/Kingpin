@@ -28,7 +28,8 @@ See the GNU General Public License for more details.
  *
  * SIGTERM, SIGINT and SIGHUP ask the frame loop to quit as the quit command does (Sys_QuitSignal); a second one ends the
  * process at once. A write to a pipe or socket whose reader has gone returns an error instead of ending the process
- * (SIGPIPE ignored). In AddressSanitizer builds the sanitizer keeps the crash signals: it reports them itself.
+ * (SIGPIPE ignored). In AddressSanitizer, MemorySanitizer and ThreadSanitizer builds the sanitizer keeps the crash
+ * signals: it reports them itself.
  */
 #define _GNU_SOURCE		// REG_RIP and friends (ucontext.h)
 #include <sys/stat.h>
@@ -43,10 +44,11 @@ See the GNU General Public License for more details.
 #include "kp_build.h"
 #include "unix_local.h"
 
-#if defined __SANITIZE_ADDRESS__
+// GCC defines a macro for each sanitizer, Clang answers __has_feature
+#if defined __SANITIZE_ADDRESS__ || defined __SANITIZE_THREAD__
 #define CRASH_SANITIZER		1
 #elif defined __has_feature
-#if __has_feature (address_sanitizer)
+#if __has_feature (address_sanitizer) || __has_feature (memory_sanitizer) || __has_feature (thread_sanitizer)
 #define CRASH_SANITIZER		1
 #endif
 #endif
