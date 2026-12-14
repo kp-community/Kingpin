@@ -350,17 +350,7 @@ float	anglemod(float a)
 	else
 		a += 360*( 1 + (int)(-a/360) );
 #endif
-	double	t;
-
-	t = a*(65536/360.0);
-	// beyond int's range (or NaN) the conversion is undefined: reduce to whole turns first
-	if (!(t > -2147483649.0 && t < 2147483648.0))
-	{
-		t = fmod (t, 65536.0);
-		if (t != t)
-			t = 0;
-	}
-	a = (360.0/65536) * ((int)t & 65535);
+	a = (360.0/65536) * (AngleToInt(a*(65536/360.0)) & 65535);
 	return a;
 }
 

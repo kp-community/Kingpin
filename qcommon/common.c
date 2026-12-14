@@ -512,7 +512,7 @@ void MSG_WritePos (sizebuf_t *sb, vec3_t pos)
 
 void MSG_WriteAngle (sizebuf_t *sb, float f)
 {
-	MSG_WriteByte (sb, (int)(f*256/360) & 255);
+	MSG_WriteByte (sb, AngleToInt(f*256/360) & 255);
 }
 
 void MSG_WriteAngle16 (sizebuf_t *sb, float f)
