@@ -47,6 +47,7 @@ static int Append (char *buf, int size, int n, const char *fmt, ...)
 /*
  * what 0: the video/GL state (mode, GL strings, what the GPU path and PBR can use)
  * what 1: the last map load (world buffer, lighting path, overlay, model buffers)
+ * what 2: the frame just drawn (the number of live sprites)
  * Writes logfmt fields (no leading space) into buf; returns their length.
  */
 int R_LogFields (int what, char *buf, int size)
@@ -85,5 +86,7 @@ int R_LogFields (int what, char *buf, int size)
 		if (m->model_buffers)
 			n = Append (buf, size, n, " model_buffers=%d model_mb=%.2f", m->model_buffers, m->model_bytes / 1048576.0);
 	}
+	else if (what == 2)
+		n = Append (buf, size, n, "sprites=%d", SPR_Count ());
 	return n;
 }

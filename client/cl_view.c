@@ -937,6 +937,36 @@ static vec3_t			flare_maxs = {8, 8, 8};
 
 /*
 ==================
+V_PrintStats
+
+cl_stats: the counts of the frame just drawn, as the community patch prints them. The sprite count comes from the
+renderer (LogFields 2), and is left out when the renderer cannot give it. A line the same as the last one is not
+printed again, so a still scene does not flood the console. The lines also show in the notify area, as there.
+==================
+*/
+static void V_PrintStats (void)
+{
+	static char	last[128];
+	char		line[128], fields[64];
+	char		*s;
+	int			sprites = -1;
+
+	if (re.LogFields && re.LogFields (2, fields, sizeof(fields)) && (s = strstr (fields, "sprites=")) != NULL)
+		sprites = atoi (s + 8);
+	if (sprites >= 0)
+		Com_sprintf (line, sizeof(line), "ent:%i  lt:%i  part:%i  sprt:%i  fent:%i\n", r_numentities, r_numdlights,
+			r_numparticles + r_numweatherparticles, sprites, cl.frame.num_entities);
+	else
+		Com_sprintf (line, sizeof(line), "ent:%i  lt:%i  part:%i  fent:%i\n", r_numentities, r_numdlights,
+			r_numparticles + r_numweatherparticles, cl.frame.num_entities);
+	if (!strcmp (line, last))
+		return;
+	Com_PrintfEx (LA_CLIENT, LL_INFO, LF_NOTIFY, "%s", line);
+	strcpy (last, line);
+}
+
+/*
+==================
 V_RenderView
 
 ==================
@@ -1294,7 +1324,7 @@ void V_RenderView( float stereo_separation )
 	CL_AnimSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
-		Com_Printf ("ent:%i  lt:%i  part:%i  fent:%i\n", r_numentities, r_numdlights, r_numparticles + r_numweatherparticles, cl.frame.num_entities);
+		V_PrintStats ();
 	if ( log_stats->value && ( log_stats_file != 0 ) )
 		fprintf( log_stats_file, "%i,%i,%i,",r_numentities, r_numdlights, r_numparticles);
 
