@@ -1131,7 +1131,7 @@ void Mod_LoadPlanes (lump_t *l)
 Mod_LoadBrushModel
 =================
 */
-void Mod_LoadBrushModel (model_t *mod, void *buffer)
+static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
 	int			version, word, subNum;
 	dheader_t	*header;
@@ -1857,7 +1857,7 @@ static byte *Mod_FindHires (const char *name, int *len)
 	return (byte *)buf;
 }
 
-void Mod_LoadAliasModel (model_t *mod, void *buffer)
+static void Mod_LoadAliasModel (model_t *mod, void *buffer)
 {
 	Mod_LoadAliasModelEx (mod, buffer, NULL, 0, 0);
 }
@@ -1865,7 +1865,7 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 // buffer: the original's file (X.mdx / X.md2), loaded and replaced as before; or NULL with gonly: a glTF-only model or, with
 // gkind RM_REP_MD3, an MD3-only model, whose synthetic original (RM_GltfOrigin / RM_Md3Origin) supplies what an original
 // would; gonly is freed here (FS_FreeFile)
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
+static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
 {
 	rm_arena_t	arena, orig_arena, garena;
 	rm_error_t	err;
@@ -2051,7 +2051,7 @@ SPRITE MODELS
 Mod_LoadSpriteModel
 =================
 */
-void Mod_LoadSpriteModel (model_t *mod, void *buffer)
+static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 {
 	dsprite_t	*sprin, *sprout;
 	int			i;

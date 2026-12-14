@@ -298,7 +298,6 @@ extern  cvar_t  *gl_saturatelighting;
 extern  cvar_t  *gl_lockpvs;
 
 extern	cvar_t	*vid_fullscreen;
-extern	cvar_t	*vid_ref;
 extern	cvar_t	*vid_size;
 extern	cvar_t	*vid_nativefs;
 extern	cvar_t	*vid_gamma;
@@ -492,10 +491,6 @@ extern void		*em_verts;
 extern int		em_pass;			// bumped for every entity drawn
 extern int		em_normal_pass[NUMVERTEXNORMALS];
 extern int		em_vert_done[RM_MAX_POSEVERTS];
-extern float	em_st[RM_MAX_POSEVERTS][2];
-extern float	em_default_map[11];
-void EnvMap_Init (void);
-void EnvMap_VertexCoords (int vert, void *unused, int normal_index, int old_normal_index, float backlerp, int new_eye_ray);
 void EnvMap_EntityTransform (float *origin, float *angles);
 // gl_light.c: the vertices of a pose, from the frame's compressed positions
 void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2);
