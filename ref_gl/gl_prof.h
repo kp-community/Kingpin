@@ -178,6 +178,9 @@ void		Prof_Shutdown (void);
 // gl_mdigest.c (r_modeldigest)
 void		Mdl_DigestInit (void);			// registers r_modeldigest
 void		Mdl_DigestShutdown (void);
+// gl_rmtest.c (r_modeltest, r_pbrtest)
+void		Mdl_TestInit (void);
+void		Mdl_TestShutdown (void);
 
 double		Prof_NowMs (void);					// performance counter, milliseconds
 int			Lag_Active (void);					// r_frametrace is recording

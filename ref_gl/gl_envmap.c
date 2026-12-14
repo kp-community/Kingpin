@@ -15,10 +15,9 @@ or (at your option) any later version. See LICENSE.
 #include <math.h>
 #include <string.h>
 
-#define EM_NUMNORMALS	162
-#define EM_MAXVERTS		32768
+#include "gl_local.h"
 
-static const float em_table_normals[EM_NUMNORMALS][3] =
+static const float em_table_normals[NUMVERTEXNORMALS][3] =
 {
 #include "anorms.h"
 };
@@ -37,28 +36,22 @@ float	em_vieworg[3];
 float	em_eye_ray[3];					// eye ray, normalised; kept between calls
 
 // its vertices
-float	(*em_lerped)[4];				// vertex positions of the model being drawn (16-byte stride)
+float	(*em_lerped)[4];				// vertex positions of the model being drawn
 void	*em_verts;
 
 // rotated normal cache
-float	em_normals[EM_NUMNORMALS * 3];	// normals rotated for the current entity
-int		em_normal_pass[EM_NUMNORMALS];	// pass that last rotated each normal
+float	em_normals[NUMVERTEXNORMALS * 3];	// normals rotated for the current entity
+int		em_normal_pass[NUMVERTEXNORMALS];	// pass that last rotated each normal
 int		em_pass;
 
 // per vertex results
-float	em_reflected[EM_MAXVERTS][3];	// reflected direction per vertex
-int		em_vert_done[EM_MAXVERTS];
-float	em_st[EM_MAXVERTS][2];	// resulting texture coordinates
+float	em_reflected[RM_MAX_POSEVERTS][3];	// reflected direction per vertex
+int		em_vert_done[RM_MAX_POSEVERTS];
+float	em_st[RM_MAX_POSEVERTS][2];	// resulting texture coordinates
 
 // specular pass
 int		em_specular_pass;						// a specular pass is being drawn
 float	em_light_angles[3];				// light direction, subtracted in a specular pass
-
-// entry points
-void	EnvMap_Init (void);
-void	EnvMap_EntityTransform (float *origin, float *angles);
-void	EnvMap_VertexCoords (int vert, void *unused, int normal_index, int old_normal_index, float backlerp, int new_eye_ray);
-void	VectorScale (float *src, float factor, float *dst);
 
 static float	em_sy, em_cy, em_sp, em_cp, em_sr, em_cr;	// em_angles_to_dirs scratch
 
@@ -72,7 +65,7 @@ void EnvMap_Init (void)
 	memcpy (em_default_map, default_map, sizeof(default_map));
 }
 
-void VectorScale (float *src, float factor, float *dst)
+void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
 {
 	dst[0] = src[0] * factor;
 	dst[1] = src[1] * factor;

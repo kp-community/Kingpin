@@ -29,13 +29,9 @@ image_t		*font_alt;		// pics/conchars2.tga: capitals only (Draw_AltChar)
 image_t		*font_note;		// pics/conchars3.tga: notes (Draw_NoteChar)
 image_t		*font_score;		// pics/conchars_high_11x11.tga: scoreboard (Draw_ScoreChar)
 
-// picture scrap (gl_image.c)
-extern	qboolean	scrap_dirty;
-void Scrap_Upload (void);
-
 // blended drawing state, defined below
-void Draw_BeginFade (float opacity);
-void Draw_EndFade (void);
+static void Draw_BeginFade (float opacity);
+static void Draw_EndFade (void);
 
 
 /*
@@ -257,7 +253,7 @@ void Draw_GetPicSize (int *w, int *h, char *pic)
 }
 
 // switches to blended, colour-modulated drawing at the given opacity
-void Draw_BeginFade (float opacity)
+static void Draw_BeginFade (float opacity)
 {
 	Draw_BeginBlend ();
 	GL_TexEnv (GL_MODULATE);
@@ -265,7 +261,7 @@ void Draw_BeginFade (float opacity)
 }
 
 // back to unblended drawing with a full-intensity colour
-void Draw_EndFade (void)
+static void Draw_EndFade (void)
 {
 	qglDisable (GL_BLEND);
 	qglColor4f (1, 1, 1, 1);
@@ -531,8 +527,6 @@ void Draw_FadeScreen (void)
 Draw_StretchRaw
 =============
 */
-extern unsigned	r_rawpalette[256];
-
 void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, byte *data)
 {
 	static unsigned			rgbaFrame[256*256];

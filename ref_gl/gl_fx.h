@@ -82,6 +82,7 @@ extern int	fx_props_any;				// FXD_* bits of all effects ORed: 0 = nothing diffe
 extern fx_props_t	fx_props[FXE_COUNT];
 extern int	fx_mask_any;				// some effect has alpha = mask
 extern image_t	*fx_images[FXE_COUNT];		// texture = PATH (else NULL)
+extern float	part_fire_ramps[3][10];		// gl_part.c: the colour ramps of the particle effects 50, 51 and 52
 // hooks of the paths (each a no-op for a value that is the derived default)
 void	FX_PropsRGBA (const fx_props_t *fp, float *c);
 void	FX_PropsRGBAb (const fx_props_t *fp, byte *c);

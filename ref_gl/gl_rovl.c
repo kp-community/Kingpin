@@ -49,6 +49,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
+#include "gl_imgdec.h"
 #include "../qcommon/sha256.h"
 
 #if defined _MSC_VER
@@ -92,24 +93,6 @@ See the GNU General Public License for more details.
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
-extern int	tex_spec_alpha;
-float	Mod_LinearToSrgb (float x);		// gl_model.c
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
-image_t	*GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);	// gl_image.c
-image_t	*GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);	// gl_image.c
-extern int	r_visframecount;
-void	R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
-qboolean	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
-void	R_SetCacheState (msurface_t *surf);
-int		LM_NumPages (void);
-void	LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
-void	R_DrawOverlaySurface (msurface_t *s);
-qboolean RW_OverlayPathOn (void);
-qboolean RW_WorldShaderReady (void);
-const float *R_ModelOrg (void);
-image_t	*R_TextureAnimation (mtexinfo_t *tex);	// gl_rsurf.c
-extern int			refl_count;
-extern msurface_t	*refl_list[4096];
 
 typedef struct
 {

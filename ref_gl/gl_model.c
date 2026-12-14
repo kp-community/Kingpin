@@ -27,15 +27,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 #include "gl_crash.h"
+#include "gl_imgdec.h"
 
 model_t	*loadmodel;
 int		modfilelen;
 
-void Mod_LoadSpriteModel (model_t *mod, void *buffer);
-void Mod_LoadBrushModel (model_t *mod, void *buffer);
-void Mod_LoadAliasModel (model_t *mod, void *buffer);
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
-model_t *Mod_LoadModel (model_t *mod, qboolean crash);
+static void Mod_LoadSpriteModel (model_t *mod, void *buffer);
+static void Mod_LoadBrushModel (model_t *mod, void *buffer);
+static void Mod_LoadAliasModel (model_t *mod, void *buffer);
+static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
 
 byte	mod_novis[MAX_MAP_LEAFS/8];
 
@@ -747,11 +747,6 @@ void CalcSurfaceExtents (msurface_t *s)
 }
 
 
-void GL_BuildPolygonFromSurface(msurface_t *fa);
-void GL_CreateSurfaceLightmap (msurface_t *surf);
-void GL_EndBuildingLightmaps (void);
-void GL_BeginBuildingLightmaps (model_t *m);
-
 /*
 =================
 Mod_NeutralLightmap
@@ -1136,7 +1131,7 @@ void Mod_LoadPlanes (lump_t *l)
 Mod_LoadBrushModel
 =================
 */
-void Mod_LoadBrushModel (model_t *mod, void *buffer)
+static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
 	int			version, word, subNum;
 	dheader_t	*header;
@@ -1372,7 +1367,6 @@ texture, and the environment image (env = engine: textures/reflmap.tga; PATH). A
 here, where they are decoded (RM_PbrImageCheck): the errors are counted in mod_pbr_errors. Idempotent per material (pbr_done).
 =================
 */
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
 static int	mod_pbr_errors;
 
 static image_t *Mod_PbrNeutral (int kind)
@@ -1840,7 +1834,6 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 // the other replacements (a mod's own original beats main/hires). NULL when there is none.
 static byte *Mod_FindHires (const char *name, int *len)
 {
-	extern cvar_t	*r_hires;
 	char			alt[MAX_QPATH + 8];
 	void			*buf = NULL;
 	int				orank, rrank, n;
@@ -1864,7 +1857,7 @@ static byte *Mod_FindHires (const char *name, int *len)
 	return (byte *)buf;
 }
 
-void Mod_LoadAliasModel (model_t *mod, void *buffer)
+static void Mod_LoadAliasModel (model_t *mod, void *buffer)
 {
 	Mod_LoadAliasModelEx (mod, buffer, NULL, 0, 0);
 }
@@ -1872,7 +1865,7 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 // buffer: the original's file (X.mdx / X.md2), loaded and replaced as before; or NULL with gonly: a glTF-only model or, with
 // gkind RM_REP_MD3, an MD3-only model, whose synthetic original (RM_GltfOrigin / RM_Md3Origin) supplies what an original
 // would; gonly is freed here (FS_FreeFile)
-void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
+static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind)
 {
 	rm_arena_t	arena, orig_arena, garena;
 	rm_error_t	err;
@@ -2058,7 +2051,7 @@ SPRITE MODELS
 Mod_LoadSpriteModel
 =================
 */
-void Mod_LoadSpriteModel (model_t *mod, void *buffer)
+static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 {
 	dsprite_t	*sprin, *sprout;
 	int			i;

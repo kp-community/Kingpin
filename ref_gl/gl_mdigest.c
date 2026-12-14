@@ -406,9 +406,6 @@ static void Mdl_Digest_f (void)
 	ri.Con_Printf (PRINT_ALL, "r_modeldigest: %i models, %i not found, written to %s\n", nout, nmiss, path);
 }
 
-void Mdl_TestInit (void);
-void Mdl_TestShutdown (void);
-
 void Mdl_DigestInit (void)
 {
 	ri.Cmd_AddCommand ("r_modeldigest", Mdl_Digest_f);

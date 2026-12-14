@@ -42,9 +42,6 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_rmodel.h"
 
-#define NUMVERTEXNORMALS	162
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
-
 cvar_t	*r_dewobble;
 
 #define HD_RADIUS			2			// frames on each side the time smoothing looks at (5 in all)

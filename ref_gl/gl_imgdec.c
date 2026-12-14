@@ -27,6 +27,8 @@ Only the PNG and JPEG decoders are compiled, and only memory decoding (the buffe
 #include <stdlib.h>
 #include <string.h>
 
+#include "gl_imgdec.h"
+
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG

@@ -14,8 +14,6 @@ or (at your option) any later version. See LICENSE.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 
-extern model_t	*loadmodel;		// the brush model being loaded (gl_model.c)
-
 /*
 ===============
 LP_PaintSurface

@@ -35,9 +35,6 @@ DYNAMIC LIGHTS BLEND RENDERING
 =============================================================================
 */
 
-// traces a segment through the world for the lightmap colour it first meets
-int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd);
-
 void R_RenderDlight (dlight_t *light)
 {
 	int		i, j;
@@ -1013,9 +1010,6 @@ MODEL VERTEX INTERPOLATION
 
 =============================================================================
 */
-
-// shared with the model code: the precomputed vertex normal directions
-extern float	r_avertexnormals[NUMVERTEXNORMALS][3];
 
 void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2)
 {

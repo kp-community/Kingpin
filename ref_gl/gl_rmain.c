@@ -32,8 +32,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <xmmintrin.h>	// _mm_prefetch
 #endif
 
-void R_Clear (void);
-
 viddef_t	vid;
 
 refimport_t	ri;
@@ -64,8 +62,6 @@ int			r_framecount;		// used for dlight push checking
 int			c_brush_polys, c_alias_polys;
 
 float		v_blend[4];			// final blending color
-
-void GL_Strings_f( void );
 
 //
 // view origin
@@ -191,16 +187,6 @@ double	refclock;			// seconds, full precision
 int		refclock_game;		// refclock is the game time
 float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
-
-// functions defined further down
-void R_DrawBeam (entity_t *e);
-void SPR_DrawAll (void);
-void R_RenderFrame (refdef_t *refdef);
-void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
-
-// module entry points
-refexport_retail_t GetRefAPI (refimport_retail_t imports);
-int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);
 
 // gl_fog (the user's switch) and the map overlay's fog key ("off" turns the fog off while that map is loaded)
 qboolean R_FogOn (void)
@@ -438,16 +424,6 @@ void R_DrawNullModel (void)
 }
 
 //==================================================================================
-
-extern int		em_pass;		// bumped for every entity drawn
-
-// sprite effect timing (gl_draw.c)
-extern float	spr_tick_005;
-extern float	spr_tick_010;
-extern float	spr_tick_020;
-extern float	spr_tick_050;
-extern float	spr_tick_100;
-extern int		spr_ticks;
 
 // sets flag when interval seconds have passed since *last
 static void R_TimingFlag (float *last, float interval, int flag)
@@ -1185,7 +1161,7 @@ void R_SetupGL (void)
 R_Clear
 =============
 */
-void R_Clear (void)
+static void R_Clear (void)
 {
 	// the stencil buffer (the model shadows' once-per-pixel test) is cleared with every frame; without one the bit does nothing
 	if (gl_ztrick->value)
@@ -1500,13 +1476,6 @@ void R_RenderFrame (refdef_t *refdef)
 }
 
 
-// cvars owned by other files that R_Register creates
-extern cvar_t	*gl_pow2;		// gl_image.c
-extern cvar_t	*r_gltf;		// gl_rmgltf.c
-extern cvar_t	*r_md3;			// gl_rmmd3.c
-extern cvar_t	*r_dewobble;	// gl_rmhd.c
-extern cvar_t	*r_hires;		// gl_image.c
-extern cvar_t	*r_pbr;			// gl_model.c
 cvar_t	*r_worldshader;		// 1: the world lighting shader (gl_rworld.c)
 
 // every cvar R_Register creates, in the order they are created
@@ -1760,7 +1729,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 {
 	int			gl_error;
 	int			index;
-	extern float r_turbsin[256];
 
 	for ( index = 0; index < 256; index++ )
 	{
