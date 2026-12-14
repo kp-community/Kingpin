@@ -828,6 +828,27 @@ and area portals, the contents bits, leaf 0 and the empty leaf, leaf brushes, th
 `names` the sky's name (`names` loader). These three run on the collision loader only, so on Windows their
 `loader.ref.<group>` tests have no case to run.
 
+**Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
+version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section
+(the skins as 64-byte fields, the sections of an MDX's effects and boxes, the command list as 32-bit words).
+`Alias.build(layout, header)` lays the sections out (`Layout`: order, alignment, gaps, overlaps) and writes the counts
+and offsets the lists and the layout give; `header` writes values over them, so a damaged header is one value. `parse()`
+reads a file back into a container whose `build()` gives the file (`loader.selftest` does this for every model and
+sprite the replay tests generate). `render_fields()` is the oracle: the render vertices a command list welds (a vertex
+of the model with an `s` and `t`), the triangles of its strips and fans, the runs of one sub-object, the skin names and
+the pictures asked for, the effects that stay, the notes the loader makes, and the first frame of an HD model.
+`sp2.py` is the same for a sprite.
+
+The `model` loader of `kploader` registers the file as the client does (`R_RegisterModel`) and reports the model's
+counts, the names of its frames and skins, the pictures asked for, the welded vertices, the indexes and meshes, the
+effects, the vertex info and the notes (`RM_NOTE_*`), or the sprite's frames. `cases/alias.py` has a case for each
+partition of the model tables (the file's length, ident and version, the vertex, triangle, frame and skin counts, the
+frame size and the HD form, the skin names and the player and actor body parts whose skins the game supplies, the
+command list, the offsets of the sections and the file's `ofs_end`, the effects and sub-objects of an MDX); a file
+whose sections are outside the file is checked on the values it reports (`Ok(derive=False)`), as the loader reads
+zeros there. `cases/sp2.py` has the sprite's header, frame count and frame names. A case with a `leaf` is written
+as `<folder>/c<number>/<leaf>`, for the loader that looks at a model's name.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and

@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from loaders.formats.alias import Alias
 from loaders.formats.bsp import Bsp
+from loaders.formats.sp2 import Sprite
 
 ERR_DROP = 1  # the engine's levels of an error
 
@@ -76,15 +78,37 @@ DECLARED_PARTS = (
     "ENT-02",
     "ENT-03",
     "SKY-01",
+    "ALIAS-01",
+    "ALIAS-02",
+    "ALIAS-03",
+    "ALIAS-04",
+    "ALIAS-05",
+    "ALIAS-06",
+    "ALIAS-07",
+    "ALIAS-08",
+    "ALIAS-09",
+    "ALIAS-10",
+    "ALIAS-11",
+    "ALIAS-12",
+    "ALIAS-13",
+    "ALIAS-14",
+    "MDX-01",
+    "MDX-02",
+    "MDX-03",
+    "MDX-04",
+    "SP2-01",
+    "SP2-02",
+    "SP2-03",
 )
 
 
 @dataclass(frozen=True)
 class Ok:
-    """the loader takes the file. fields: the values it must report (a case built from a map names the map's own
-    derived values besides)"""
+    """the loader takes the file. fields: the values it must report (a case built from a map or a model names the
+    container's own derived values besides, unless derive is False: then only the fields named here are compared)"""
 
     fields: Mapping[str, str] = field(default_factory=dict)
+    derive: bool = True
 
 
 @dataclass(frozen=True)
@@ -111,7 +135,9 @@ class Case:
     the partition it is a case of (tables of the design); was: what Kingpin 1.21 does with the file ("accept",
     "accept-unsafe", "hang", "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
-    id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads"""
+    id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads.
+    model: the model or sprite the file is made from (its values are what an Ok result must have); leaf: the file's name
+    in a folder of its own, for a loader that looks at the name (the folder is then the one the name must contain)"""
 
     name: str
     part: str
@@ -122,6 +148,8 @@ class Case:
     engine: Expect | None = None
     was_engine: str = ""
     bsp: Bsp | None = None
+    model: Alias | Sprite | None = None
+    leaf: str = ""
     loader: str = "map"
     engine_loader: str = "cmap"
     folder: str = "maps"
@@ -145,6 +173,8 @@ class Case:
         derived = {}
         if self.bsp:
             derived = self.bsp.render_fields(self.cvars) if side == "ref" else self.bsp.cm_fields(self.data)
+        elif self.model and side == "ref" and want.derive:
+            derived = self.model.render_fields()
         return {**derived, **{k: v.replace("{file}", file) for k, v in want.fields.items()}}
 
 
@@ -182,5 +212,9 @@ def all_cases() -> list[Case]:
 
 
 def file_names(cases: list[Case]) -> dict[str, str]:
-    """the file of each case, in its folder of the game: the folder, c<number>, the extension"""
-    return {c.name: f"{c.folder}/c{i:04d}.{c.ext}" for i, c in enumerate(cases)}
+    """the file of each case, in its folder of the game: the folder, c<number>, the extension (or, for a case with a
+    leaf, a folder of its own c<number> and the leaf)"""
+    return {
+        c.name: f"{c.folder}/c{i:04d}/{c.leaf}" if c.leaf else f"{c.folder}/c{i:04d}.{c.ext}"
+        for i, c in enumerate(cases)
+    }

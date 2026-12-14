@@ -11,9 +11,9 @@
 #
 # See the GNU General Public License for more details.
 """run.py: the loader tests' commands (tests/README.md, "The loader tests"). selftest: the Construct formats against
-the maps the replay tests generate, and against themselves. cases: writes the case files and the manifest. check: runs
-kploader on a group of them (or reads its results) and compares. list: the groups. coverage: every partition id of the
-tables has a case."""
+the maps, models and sprites the replay tests generate, and against themselves. cases: writes the case files and the
+manifest. check: runs kploader on a group of them (or reads its results) and compares. list: the groups. coverage:
+every partition id of the tables has a case."""
 
 import argparse
 import re
@@ -30,7 +30,7 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
 from loaders.cases import Case, Drop, Refuse  # noqa: E402
-from loaders.formats import bsp  # noqa: E402
+from loaders.formats import alias, bsp, sp2  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
 # RFC 1320's test suite
@@ -134,9 +134,39 @@ def check_generated() -> list[str]:
     return problems
 
 
+def check_models() -> list[str]:
+    """the smallest models, and every model and sprite the replay tests generate: build(parse(file)) is the file"""
+    problems = []
+    for mdx in (False, True):
+        small = alias.minimal(mdx=mdx, frames=3, objects=2)
+        data = small.build()
+        if alias.parse(data).build() != data:
+            problems.append(f"minimal model (mdx={mdx}): build(parse(file)) differs from the file")
+        if alias.parse(small.build(Layout(align=1))).build(Layout(align=1)) != small.build(Layout(align=1)):
+            problems.append(f"minimal model (mdx={mdx}), unaligned: build(parse(file)) differs from the file")
+    data = sp2.minimal(["a.tga", "b.tga"]).build()
+    if sp2.parse(data).build() != data:
+        problems.append("minimal sprite: build(parse(file)) differs from the file")
+    count = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        content.build(Path(tmp))
+        for path in sorted(Path(tmp, "main").rglob("*")):
+            if path.suffix not in (".md2", ".mdx", ".sp2"):
+                continue
+            data = path.read_bytes()
+            count += 1
+            again = sp2.parse(data).build() if path.suffix == ".sp2" else alias.parse(data).build()
+            if again != data:
+                problems.append(
+                    f"{path.name}: build(parse(file)) differs from the file at {first_difference(data, again)}"
+                )
+    print(f"{count} generated models and sprites")
+    return problems
+
+
 def selftest() -> int:
-    """the formats against the generated maps and against known values; 0 when all hold"""
-    problems = check_checksums() + check_minimal() + check_layouts() + check_generated()
+    """the formats against the generated maps and models and against known values; 0 when all hold"""
+    problems = check_checksums() + check_minimal() + check_layouts() + check_generated() + check_models()
     for line in problems:
         print(f"FAIL {line}")
     return 1 if problems else 0

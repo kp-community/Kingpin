@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
 //
 //   kploader --cases DIR [--group NAME] [--only CASE] [--out FILE]
 //
-// reads DIR/cases.txt: one line for each case, "case NAME side=ref loader=map file=PATH group=NAME" (the file is in
+// reads DIR/cases.txt: one line for each case, "case NAME side=ref loader=map|model file=PATH group=NAME" (the file is in
 // DIR/game/main), runs those of side ref and writes one line each to FILE (DIR/results-ref.txt):
 // "result NAME verdict=ok|drop|fatal key=value ...". Every value is text without spaces (lists are joined with commas,
 // a refusal's message is quoted).
@@ -28,6 +28,7 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include <setjmp.h>
 #include "../../ref_gl/gl_local.h"
+#include "../../ref_gl/gl_rmodel.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
 
@@ -100,17 +101,28 @@ static void Imp_Cvar_SetValue (char *name, float value)
 
 // ---- files ----
 
-// the pictures of walls the renderer asked for in this case ("textures/NAME.tga", each once, in the order asked)
+// the pictures the renderer asked for in this case, each once, in the order asked: for a map the walls' ("textures/NAME.tga"),
+// for a model or sprite its skins (a name ending .tga or .pcx, not in the hires overlay)
 #define MAX_ASKED	1024
-static char	asked[MAX_ASKED][MAX_QPATH];
+#define ASKED_LEN	96		// a skin name is up to 64 bytes
+static char	asked[MAX_ASKED][ASKED_LEN];
 static int	num_asked;
+static int	asked_skins;	// 1 for a model or sprite
 
 static void NoteAsked (const char *name)
 {
 	size_t	len = strlen (name);
 	int		i;
 
-	if (strncmp (name, "textures/", 9) || len < 4 || len >= MAX_QPATH || strcmp (name + len - 4, ".tga"))
+	if (len < 4 || len >= ASKED_LEN)
+		return;
+	if (asked_skins)
+	{
+		if (!strncmp (name, "hires/", 6) || !strcmp (name, case_file)
+			|| (strcmp (name + len - 4, ".tga") && strcmp (name + len - 4, ".pcx")))
+			return;
+	}
+	else if (strncmp (name, "textures/", 9) || len >= MAX_QPATH || strcmp (name + len - 4, ".tga"))
 		return;
 	for (i = 0; i < num_asked; i++)
 		if (!strcmp (asked[i], name))
@@ -120,7 +132,7 @@ static void NoteAsked (const char *name)
 		fprintf (stderr, "case %s: more than %d pictures asked for\n", case_name, MAX_ASKED);
 		exit (2);
 	}
-	snprintf (asked[num_asked++], MAX_QPATH, "%s", name);
+	snprintf (asked[num_asked++], ASKED_LEN, "%s", name);
 }
 
 // the file in DIR/game/main: in a block of its size and a zero byte after it, or, for the case's own file, in a block
@@ -370,7 +382,7 @@ static int Item_Material (int i, char *out, size_t size)
 
 static int Item_Asked (int i, char *out, size_t size)
 {
-	snprintf (out, size, "%s", asked[i]);
+	snprintf (out, size, "%.*s", (int)size - 1, asked[i]);		// a wall's name is under MAX_QPATH
 	return 0;
 }
 
@@ -482,6 +494,183 @@ static void Map_Report (void)
 	PrintList ("visofs", world->vis ? world->vis->numclusters : 0, Item_VisOfs);
 }
 
+// ---- models and sprites ----
+
+// a name as a result line holds it: letters, digits and _ . / - as they are, every other byte as %XX; "%" for no name
+static void PrintName (const char *name, size_t max)
+{
+	size_t	i;
+
+	if (!name[0])
+	{
+		fprintf (results, "%%");
+		return;
+	}
+	for (i = 0; i < max && name[i]; i++)
+	{
+		unsigned char	c = (unsigned char)name[i];
+
+		if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || strchr ("_./-", c))
+			fputc (c, results);
+		else
+			fprintf (results, "%%%02x", c);
+	}
+}
+
+static const rmodel_t	*rmod;
+static const dsprite_t	*sprite;
+
+static void PrintNames (const char *key, int count, const char *(*name) (int, size_t *))
+{
+	int		i;
+
+	fprintf (results, " %s=", key);
+	for (i = 0; i < count; i++)
+	{
+		size_t		max;
+		const char	*n = name (i, &max);
+
+		if (i)
+			fputc (',', results);
+		PrintName (n, max);
+	}
+	if (!count)
+		fprintf (results, "-");
+}
+
+static const char *Name_Skin (int i, size_t *max)
+{
+	*max = MAX_SKINNAME;
+	return rmod->skinnames[i];
+}
+
+static const char *Name_Frame (int i, size_t *max)
+{
+	*max = sizeof (rmod->frames[i].name);
+	return rmod->frames[i].name;
+}
+
+static const char *Name_Asked (int i, size_t *max)
+{
+	*max = ASKED_LEN;
+	return asked[i];
+}
+
+static int Item_Vert (int i, char *out, size_t size)
+{
+	const rm_vert_t	*v = &rmod->verts[i];
+	unsigned		s, t;
+
+	memcpy (&s, &v->st[0], sizeof (s));
+	memcpy (&t, &v->st[1], sizeof (t));
+	snprintf (out, size, "%d:%08x:%08x", v->posevert, s, t);
+	return 0;
+}
+
+static int Item_Index (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d", rmod->indexes[i]);
+	return 0;
+}
+
+static int Item_Mesh (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%d:%d:%d", rmod->meshes[i].object, rmod->meshes[i].first_index, rmod->meshes[i].num_indexes);
+	return 0;
+}
+
+static int Item_Emitter (int i, char *out, size_t size)
+{
+	const rm_emitter_t	*e = &rmod->emitters[i];
+
+	snprintf (out, size, "%d:%d:%d:%d", e->entry, e->kind, e->src_vertex, e->define);
+	return 0;
+}
+
+static int Item_VertInfo (int i, char *out, size_t size)
+{
+	snprintf (out, size, "%u", rmod->vertinfo[i]);
+	return 0;
+}
+
+// the first frame's positions where an HD file's fractions are in them: three numbers a vertex, for the first vertices
+static void PrintFractions (void)
+{
+	int		v;
+
+	fprintf (results, " hdpos=");
+	if (!rmod->fpos || rmod->dewobbled)
+	{
+		fprintf (results, "-");
+		return;
+	}
+	for (v = 0; v < rmod->num_poseverts && v < 8; v++)
+		fprintf (results, "%s%.8f:%.8f:%.8f", v ? "," : "", rmod->fpos[v * 3], rmod->fpos[v * 3 + 1], rmod->fpos[v * 3 + 2]);
+}
+
+static void Alias_Report (const model_t *m)
+{
+	const rm_report_t	*rep;
+
+	rmod = m->rm;
+	rep = &rmod->report;
+	fprintf (results, " kind=%s numframes=%d numposeverts=%d numtris=%d numobjects=%d",
+		rmod->source == RM_SRC_MDX ? "mdx" : "md2", rmod->num_frames, rmod->num_poseverts, rmod->num_tris,
+		rmod->num_objects);
+	fprintf (results, " numverts=%d numindexes=%d nummeshes=%d droppedgroups=%d", rmod->num_verts, rmod->num_indexes,
+		rmod->num_meshes, rep->dropped_groups);
+	fprintf (results, " numemitterdefs=%d numemitters=%d droppedemitters=%d notes=%x", rmod->num_emitterdefs,
+		rmod->num_emitters, rep->dropped_emitters, (unsigned)rep->notes);
+	PrintNames ("framenames", rmod->num_frames, Name_Frame);
+	PrintNames ("skinnames", rmod->num_skinnames, Name_Skin);
+	PrintNames ("asked", num_asked, Name_Asked);
+	PrintList ("verts", rmod->num_verts, Item_Vert);
+	PrintList ("indexes", rmod->num_indexes, Item_Index);
+	PrintList ("meshes", rmod->num_meshes, Item_Mesh);
+	PrintList ("emitters", rmod->num_emitters, Item_Emitter);
+	PrintList ("vertinfo", rmod->vertinfo ? rmod->num_poseverts : 0, Item_VertInfo);
+	PrintFractions ();
+}
+
+static void Sprite_Report (const model_t *m)
+{
+	int		i;
+
+	sprite = (const dsprite_t *)m->extradata;
+	fprintf (results, " kind=sp2 numframes=%d frames=", sprite->numframes);
+	for (i = 0; i < sprite->numframes; i++)
+	{
+		const dsprframe_t	*f = &sprite->frames[i];
+
+		fprintf (results, "%s%d:%d:%d:%d:", i ? "," : "", f->width, f->height, f->origin_x, f->origin_y);
+		PrintName (f->name, MAX_SKINNAME);
+	}
+	if (!sprite->numframes)
+		fprintf (results, "-");
+	PrintNames ("asked", num_asked, Name_Asked);
+}
+
+// the model registered as the client registers one (R_RegisterModel); the models of the case before are freed first
+static void Run_Model (const char *file)
+{
+	const model_t	*m;
+
+	Mod_FreeAll ();
+	m = (const model_t *)re.RegisterModel ((char *)file);
+	if (!m)
+	{
+		fprintf (results, "result %s verdict=none msg=\"no model\"", case_name);
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", case_name);
+	if (m->type == mod_sprite)
+		Sprite_Report (m);
+	else if (m->type == mod_alias)
+		Alias_Report (m);
+	else
+		fprintf (results, " kind=other");
+}
+
 // the load and EndRegistration may refuse the file; the result line is written when neither did
 static void Run_Map (const char *file)
 {
@@ -543,6 +732,7 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		char	quoted[MAX_TEXT];
 
 		armed = false;
+		asked_skins = 0;
 		RestoreCaseCvars ();
 		Quote (quoted, sizeof (quoted), error_text);
 		fprintf (results, "result %s verdict=drop level=%d msg=\"%s\"\n", name, error_level, quoted);
@@ -551,8 +741,11 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	armed = true;
 	if (cvars)
 		SetCaseCvars (cvars);
+	asked_skins = !strcmp (loader, "model");
 	if (!strcmp (loader, "map"))
 		Run_Map (file);
+	else if (!strcmp (loader, "model"))
+		Run_Model (file);
 	else
 	{
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);
