@@ -278,10 +278,17 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
 
 
 def explain_scenario(
-    a: argparse.Namespace, name: str, wake: str, out: Path, *, commit: str = "", rules: str = ""
+    a: argparse.Namespace,
+    name: str,
+    wake: str,
+    out: Path,
+    *,
+    commit: str = "",
+    rules: str = "",
+    normalise: bool = False,
 ) -> str:
-    """the field diff of a scenario against kphost at its hash file's commit (or the given one), printed and written
-    to <out>.txt; the verdict"""
+    """the field diff of a scenario against kphost at its hash file's commit (or the given one), of the logs as they
+    are or normalised (cldiff.normalised), printed and written to <out>.txt; the verdict"""
     out.mkdir(parents=True, exist_ok=True)
     scenario = write_scenario(name, out)
     lines, verdict = play.explain(
@@ -294,8 +301,9 @@ def explain_scenario(
         limit=a.limit,
         play=lambda exe, folder: play_scenario(exe, a.game, scenario, wake, folder)[0],
         log="svrec.txt",
+        prepare=cldiff.normalised if normalise else None,
     )
-    text = "\n".join([f"scenario {name} (--wake {wake})", *lines]) + "\n"
+    text = "\n".join([f"scenario {name} (--wake {wake}{', normalised' if normalise else ''})", *lines]) + "\n"
     out.with_suffix(".txt").write_text(text)
     print(text, end="")
     return verdict
@@ -308,7 +316,9 @@ def cmd_explain(a: argparse.Namespace) -> int:
         print(f"no such scenario: {a.scenario}")
         return 2
     a.kphost = str(Path(a.kphost).resolve())
-    verdict = explain_scenario(a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules)
+    verdict = explain_scenario(
+        a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules, normalise=a.normalise
+    )
     return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
 
 
@@ -335,6 +345,16 @@ def cmd_wakes(a: argparse.Namespace) -> int:
         same = same and verdict == "SAME"
         print("\n".join(lines) + "\n")
     return 0 if same else 1
+
+
+def cmd_hashes(a: argparse.Namespace) -> int:
+    """prints the wire and state lines of server logs, of the logs as they are or normalised (cldiff.normalised)"""
+    for path in a.logs:
+        log = cldiff.read_log(Path(path))
+        wake = cldiff.fields(log.host.split()).get("wake", "")
+        for line in hash_lines(cldiff.normalised(log) if a.normalise else log, wake).values():
+            print(f"{path}: {line}")
+    return 0
 
 
 def cmd_scenario(a: argparse.Namespace) -> int:
@@ -374,6 +394,11 @@ def main() -> int:
     ex.add_argument("--commit", default="", help="the reference (default: the last commit of the hash file)")
     ex.add_argument("--rules", default="", help="the intended differences (cldiff.py)")
     ex.set_defaults(run=cmd_explain)
+    hs = sub.add_parser("hashes", help="print the wire and state lines of server logs")
+    hs.add_argument("logs", nargs="+")
+    hs.set_defaults(run=cmd_hashes)
+    for s in (ex, hs):
+        s.add_argument("--normalise", action="store_true", help="challenges and spawn counts as symbols (cldiff.py)")
     wk.set_defaults(run=cmd_wakes)
     so = sub.add_parser("scenario", help="print a scenario's files")
     so.add_argument("name", nargs="?", default="")

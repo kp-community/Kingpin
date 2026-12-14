@@ -623,14 +623,23 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 |---|---|
 | `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S]` | checks the scenarios; `--bless` writes the hash files once the checks above hold |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
-| `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`) |
+| `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |
+| `hashes LOG... [--normalise]` | prints the `wire` and `state` lines of server logs, normalised with `--normalise` |
 
 `cldiff.py` compares two server logs as it compares two client-state logs, with these keys: `field cl.rate`, `field
 ps.origin`, `field sv.spawncount`, `event con`, and for the datagrams `in hex`, `out len`, `oob out text` (the report
 names the client, `out 2.len`, and for the bytes the first that differs, `byte 11: 3a in A, byte 11: ed in B`). Its
 verdict ENCODING means that datagrams differ while the state and the console do not: the server said the same thing
 another way. Like DIFFERENT, it fails `explain` and `wakes`.
+
+A change that moves only the challenges or the spawn counts (another seed, another random source) changes the wire
+wherever they appear: the challenge reply, the `connect` line that gives it back, `svc_serverdata`, the commands with
+the spawn count that the server stuffs and the clients send back, and each move's checksum byte, which the client
+computes from the datagram's sequence number and its challenge. `cldiff.py A B --normalise` (and `--normalise` of
+`explain` and `hashes`) compares the logs with the challenges and the spawn counts replaced by symbols (`<c1>`, `<s1>`,
+numbered in the order they appear) and each move's checksum byte by `<sum>` where it is the byte the client's challenge
+gives; lengths and hashes are those of the bytes with the symbols. Two such logs are SAME normalised.
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which
