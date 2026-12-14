@@ -1749,6 +1749,8 @@ void CL_UpdateConfigString (char *s, int i)
 	{
 		cl_num_lightflares = i - CS_LIGHTFLARES;
 		k = cl_num_lightflares;
+		memset (&cl_lightflare_pool[k], 0, sizeof(cl_lightflare_pool[k]));	// a short string leaves the missing values 0
+		p = q = 0;
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
 		cl_lightflare_pool[k].flags = (byte)p;
 		cl_lightflare_pool[k].type = (char)q;
@@ -1757,6 +1759,8 @@ void CL_UpdateConfigString (char *s, int i)
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
 		k = cl_num_juniors;
+		memset (&cl_junior_pool[k], 0, sizeof(cl_junior_pool[k]));	// a short string leaves the missing values 0
+		p = q = 0;
 		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].org[0], &cl_junior_pool[k].org[1], &cl_junior_pool[k].org[2], &cl_junior_pool[k].color[0], &cl_junior_pool[k].color[1], &cl_junior_pool[k].color[2], &p, &q);
 		k = cl_num_juniors;
 		cl_junior_pool[k].intensity = (float)p;
