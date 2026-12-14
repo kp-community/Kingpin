@@ -103,7 +103,7 @@ add_dependencies(kingpin kp_buildid)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 if(WIN32)
-	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
+	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32 bcrypt)
 	if(KP_PLATFORM STREQUAL "sdl")
 		# SDL3.dll is loaded at start-up, so it goes beside kingpin.exe
 		target_link_libraries(kingpin PRIVATE SDL3::SDL3)

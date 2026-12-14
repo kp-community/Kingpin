@@ -219,7 +219,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
 | `host/clrec.c` | the client-state log (see "The client-state log") |

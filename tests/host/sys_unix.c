@@ -110,6 +110,16 @@ uint64_t Sys_PhysicalMemory (void)
 	return (uint64_t)1 << 30;
 }
 
+// the system's random source as a fixed sequence, so that plays repeat
+void Sys_RandomBytes (void *buffer, size_t size)
+{
+	static unsigned int	seed = 1;
+	unsigned char		*p = buffer;
+
+	while (size--)
+		*p++ = (unsigned char)Q_rand_r (&seed);
+}
+
 void Sys_Setenv (const char *name, const char *value)
 {
 	setenv (name, value, 1);

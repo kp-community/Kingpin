@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <errno.h>
 #include <poll.h>
 #include <stdint.h>
+#include <sys/random.h>
 #include <time.h>
 #include <unistd.h>
 #include "../qcommon/qcommon.h"
@@ -323,6 +324,32 @@ uint64_t Sys_PhysicalMemory (void)
 	if (pages <= 0 || pagesize <= 0)
 		return 0;
 	return (uint64_t)pages * (uint64_t)pagesize;
+}
+
+/*
+================
+Sys_RandomBytes
+
+From the kernel's random source (getrandom)
+================
+*/
+void Sys_RandomBytes (void *buffer, size_t size)
+{
+	unsigned char	*p = buffer;
+	ssize_t			n;
+
+	while (size)
+	{
+		n = getrandom (p, size, 0);
+		if (n < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			Sys_Error ("getrandom: %s", strerror (errno));
+		}
+		p += n;
+		size -= (size_t)n;
+	}
 }
 
 /*

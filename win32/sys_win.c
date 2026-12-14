@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../game/game.h"
 #include "winquake.h"
 #include "resource.h"
+#include <bcrypt.h>
 #include <errno.h>
 #include <float.h>
 #include <fcntl.h>
@@ -903,6 +904,19 @@ uint64_t Sys_PhysicalMemory (void)
 	if (!GlobalMemoryStatusEx (&ms))
 		return 0;
 	return ms.ullTotalPhys;
+}
+
+/*
+================
+Sys_RandomBytes
+
+From the system's preferred random number generator (BCryptGenRandom)
+================
+*/
+void Sys_RandomBytes (void *buffer, size_t size)
+{
+	if (!BCRYPT_SUCCESS (BCryptGenRandom (NULL, buffer, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
+		Sys_Error ("BCryptGenRandom failed");
 }
 
 /*
