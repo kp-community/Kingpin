@@ -239,7 +239,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
        [--at FRAME COMMAND]... [+engine command line]
-kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [+engine command line]
 ```
 
 `--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
@@ -471,6 +471,7 @@ to the byte.
 | `server/svclient.c`, `server/svclient.h` | the scripted clients, built as the library `kpsvclient`, which `kphost` links. They know nothing of the host: a front end steps them on its clock, hands each the datagrams for it and carries what they send through the engine's `NET_SendPacket` |
 | `server/svin.c`, `server/svin.h` | a scripted client's input file |
 | `server/svrec.c` | the server log, part of `kphost` |
+| `server/gitrace.c`, `server/gitrace.h` | the game-interface trace: a wrapper over every slot of the game's import and export tables, part of `kphost` |
 | `server/svscenes.py` | the scenarios (see below) |
 | `server/svplay.py` | plays the scenarios in `kphost` and checks, blesses and explains them |
 | `server/test_svdiff.py` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs |
@@ -488,6 +489,8 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
   loop. `--wake events`: only when a client sends something, an operator's line is due or the next server frame is
   due (the server's `sv.time`). Before each wake the clients send what is due; the server reads it in the wake and its
   answers reach the clients at once, which answer `SVCLIENT_LATENCY` (1) millisecond later.
+- `--trace on|off` (after `--server`; on by default): `on` plays the game through the wrapper that writes the
+  game-interface trace lines into the server log, `off` plays without it.
 - `--svrec FILE`: the server log. The run ends at the scenario's `end` line (the operator's `quit`); exit codes as for
   the other runs.
 
@@ -589,6 +592,12 @@ c 9
   `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
   client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
   lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+- The game-interface trace, with `--trace on`: `ge NAME fields` a call into the game, written when it is made (a second
+  `ge NAME -> fields` line for the exports that return something), and `gi NAME fields [-> fields]` a call the game
+  made, written when it returns, with its result after `->`. Every call of both tables is written, with the same
+  field names as the log's other lines (`gi trace start= mins= maxs= end= pass= mask= -> frac= endpos= ...`).
+  Entities are their numbers (`-` for none), allocations running numbers (`block=#3`), the home folder `~`; never an
+  address. Lines before the first wake follow the header.
 
 **The hash file** (`server/hashes/<scenario>.svhash`):
 

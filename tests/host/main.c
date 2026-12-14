@@ -50,7 +50,7 @@ static int		num_at, next_at;
 static int		msec = 10, max_frames = 100000;
 static FILE		*configstrings, *clrec, *svrec;
 static qboolean	demo_started, demo_ended;
-static qboolean	server, wake_events;
+static qboolean	server, wake_events, trace_off;
 static int		server_end;				// when the server scenario ends (its end line)
 static int		sockets;				// the most sockets the process held in server mode
 static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
@@ -62,7 +62,8 @@ static void Usage (void)
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
 		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
 		"         [+engine command line]\n"
-		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]\n");
+		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events]\n"
+		"         [--trace on|off] [+engine command line]\n");
 	exit (2);
 }
 
@@ -280,6 +281,11 @@ char *Host_ConsoleInput (void)
 	return NULL;
 }
 
+int Host_Traced (void)
+{
+	return server && !trace_off;
+}
+
 // appends arguments, up to a NULL, to the engine's command line
 static void AddArgs (char *arg, ...)
 {
@@ -327,6 +333,9 @@ static void Options (int argc, char **argv)
 		else if (!strcmp (argv[i], "--wake") && i + 1 < argc && (!strcmp (argv[i + 1], "every")
 			|| !strcmp (argv[i + 1], "events")))
 			wake_events = !strcmp (argv[++i], "events");
+		else if (!strcmp (argv[i], "--trace") && i + 1 < argc && server && (!strcmp (argv[i + 1], "on")
+			|| !strcmp (argv[i + 1], "off")))
+			trace_off = !strcmp (argv[++i], "off");
 		else if (!strcmp (argv[i], "--at") && i + 2 < argc && !server)
 		{
 			AddAt (atoi (argv[i + 1]), argv[i + 2]);

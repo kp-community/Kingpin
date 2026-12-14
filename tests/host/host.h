@@ -58,6 +58,7 @@ int		Host_OpenSockets (void);				// how many of the process's open files are soc
 // main.c
 const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL
 char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL
+int			Host_Traced (void);			// server mode with the game-interface trace on
 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
@@ -85,6 +86,7 @@ void	Svrec_Received (int client, const void *data, int len);	// the server reads
 void	Svrec_Sent (int client, const void *data, int len);		// the server sends one to it
 void	Svrec_Print (const char *text);						// console text
 void	Svrec_State (void);									// after each wake
+void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also before the first wake
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);
