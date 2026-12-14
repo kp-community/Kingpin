@@ -104,6 +104,7 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
     write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
     write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
+    write(root, "maps/gen_unlit.bsp", bsp.two_rooms("gen", lit=False))
 
 
 def _models(root: Path) -> None:
@@ -227,6 +228,12 @@ def _damaged(root: Path) -> None:
     struct.pack_into("<i", outside, 8 + lump_planes * 8, len(rooms) + 100)  # the planes lump starts past the file's end
     write(root, "maps/gen_bad_lump.bsp", bytes(outside))
     write(root, "maps/gen_bad_short.bsp", rooms[:100])
+    lump_faces, lightofs_at = 6, 16
+    faces_ofs = struct.unpack_from("<i", rooms, 8 + lump_faces * 8)[0]
+    badlight = bytearray(rooms)
+    # the first face's lightmap starts past the lighting
+    struct.pack_into("<i", badlight, faces_ofs + lightofs_at, len(rooms))
+    write(root, "maps/gen_bad_lighting.bsp", bytes(badlight))
     nodes_ofs = struct.unpack_from("<i", rooms, 8 + lump_nodes * 8)[0]
     loop = bytearray(rooms)
     struct.pack_into("<i", loop, nodes_ofs + 4, 0)  # the first node's first child is the first node

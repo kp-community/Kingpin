@@ -918,7 +918,7 @@ Mod_FaceSamples
 
 The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when its
 extents do not fit the lightmap pages, or its lightmap (one for each of its styles) is not inside the lighting. A surface
-without a lightmap has no samples when its offset is outside the lighting.
+without a lightmap has no samples when its offset is outside the lighting. A map without lighting has no samples on any face.
 =================
 */
 static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceNum)
@@ -935,6 +935,8 @@ static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceN
 	luxels = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1);
 	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)
 		;
+	if (!loadmodel->lightdata)
+		return NULL;
 	if (lightOffset < 0 || nummaps * luxels * 3 > loadmodel->lightsize - lightOffset)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad lighting offset %i of face %i in %s", lightOffset, faceNum, loadmodel->name);
 	return loadmodel->lightdata + lightOffset;
