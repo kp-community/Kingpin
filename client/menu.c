@@ -3642,6 +3642,55 @@ int PlayerConfig_ScanAndSelect( void )
 }
 
 
+/* PlayerConfig_ScanSkins: the sorted names of the skins matching PATTERN ("/body_*.tga") in the folder of the model
+   MODELDIR (players/<model>), or in SKINDIR (a folder under the game directory) when that is set. p1.tga and p2.tga are
+   skipped, folder and extension are stripped. Returns NULL when no file matches; otherwise *COUNT names. The caller
+   owns the list. FS_ListFiles counts its end marker, hence nfiles - 1 files. */
+static char **PlayerConfig_ScanSkins( const char *modeldir, const char *skindir, const char *pattern, int *count )
+{
+	char scratch[1024];
+	char **filenames;
+	char **skinnames;
+	char *name, *slash, *bslash, *c, *src;
+	int nfiles, nskins = 0, k, j, pos;
+
+	strcpy( scratch, modeldir );
+	if ( *skindir )
+	{
+		src = strstr( scratch, "players/" );
+		strcpy( src, skindir );
+	}
+	strcat( scratch, pattern );
+	filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
+	if ( !filenames )
+		return NULL;
+
+	skinnames = calloc( nfiles + 1, sizeof( char * ) );
+	for ( k = 0; k < nfiles - 1; k++ )
+	{
+		if ( strstr( filenames[k], "p1.tga" ) || strstr( filenames[k], "p2.tga" ) )
+			continue;
+		slash = strrchr( filenames[k], '/' );
+		bslash = strrchr( filenames[k], '\\' );
+		c = slash > bslash ? slash : bslash;
+		strcpy( scratch, c + 1 );
+		if ( strrchr( scratch, '.' ) )
+			*strrchr( scratch, '.' ) = 0;
+		name = strdup( scratch );
+		// sorted insert
+		for ( pos = 0; pos < nskins; pos++ )
+			if ( strcmp( skinnames[pos], name ) > 0 )
+				break;
+		for ( j = nskins; j > pos; j-- )
+			skinnames[j] = skinnames[j - 1];
+		skinnames[pos] = name;
+		nskins++;
+	}
+	FreeFileList( filenames, nfiles );
+	*count = nskins;
+	return skinnames;
+}
+
 /* PlayerConfig_ScanDirectories: Kingpin's player model scan. Per players/<model> directory:
    skinfolder.txt names the directories of the body / head / legs skins ("body:dir" lines, else one directory for all),
    extras.txt lists up to four extras groups ("1".."9" selects a group and its title, "+" adds an entry), then body.mdx has to exist
@@ -3661,20 +3710,15 @@ static qboolean PlayerConfig_ScanDirectories( void )
 	char skinfolder[3][64];
 	char junk[16];
 	int ndirs = 0, npms;
-	int nfiles;
-	int nbody, nhead, nlegs;
 	char **dirnames;
-	char **filenames;
 	char **skinnames;
 	char *path = NULL;
 	char *body_dir, *head_dir, *legs_dir;
-	char *a, *b, *c, *src;
-	int i, k = 0, j, m, nskins, pos;	// k is also the skinfolder loop counter and the extras group (0 before the first)
+	char *a, *b, *c;
+	int i, k = 0, m, nskins;	// k is also the skinfolder loop counter and the extras group (0 before the first)
 	char ch;
-	char *name;
 	FILE *f;
 	FILE *fp;		/* fp, m and n: the extras file, the init and '+' counters */
-	int size;
 	int n;
 
 	PlayerConfig_FreeAllSkinNames();
@@ -3787,172 +3831,36 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		Sys_FindClose();
 
 		// verify the existence of at least one pcx skin
-		// body skins (a model skipped part-way leaves its lists in this entry)
+		// body, head and legs skins (a model skipped part-way leaves its lists in this entry)
 		PlayerConfig_FreeSkinNames( &s_pmi[s_numplayermodels] );
-		strcpy( scratch, dirnames[i] );
-		if ( *body_dir )
-		{
-			src = strstr( scratch, "players/" );
-			strcpy( src, body_dir );
-		}
-		strcat( scratch, "/body_*.tga" );
-		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
-
-		if ( !filenames )
+		skinnames = PlayerConfig_ScanSkins( dirnames[i], body_dir, "/body_*.tga", &nskins );
+		if ( !skinnames )
 		{
 			free( dirnames[i] );
 			dirnames[i] = 0;
 			continue;
 		}
-		if ( !nfiles )
-			continue;
-
-		nskins = 0;
-		size = sizeof( char * ) * ( nfiles + 1 );
-		skinnames = malloc( size );
-		memset( skinnames, 0, size );
-		for ( k = 0; k < nfiles -1; k++ )
-		{
-			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
-				{
-					a = strrchr( filenames[k], '/' );
-					b = strrchr( filenames[k], '\\' );
-
-					if ( a > b )
-						c = a;
-					else
-						c = b;
-
-					strcpy( scratch, c + 1 );
-
-					if ( strrchr( scratch, '.' ) )
-						*strrchr( scratch, '.' ) = 0;
-				name = strdup( scratch );
-				// sorted insert
-				if ( nskins > 0 )
-				{
-					for ( pos = 0; pos < nskins; pos++ )
-						if ( strcmp( skinnames[pos], name ) > 0 )
-							break;
-					for ( j = nskins; j > pos; j-- )
-						skinnames[j] = skinnames[j - 1];
-				}
-				else
-					pos = 0;
-				skinnames[pos] = name;
-				nskins++;
-				}
-			}
-		FreeFileList( filenames, nfiles );
-		nbody = nskins;
-		s_pmi[s_numplayermodels].nskins = nbody;
+		s_pmi[s_numplayermodels].nskins = nskins;
 		s_pmi[s_numplayermodels].skindisplaynames = skinnames;
 
-		// head skins
-		strcpy( scratch, dirnames[i] );
-		if ( *head_dir )
-		{
-			src = strstr( scratch, "players/" );
-			strcpy( src, head_dir );
-		}
-		strcat( scratch, "/head_*.tga" );
-		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
-		if ( !filenames )
+		skinnames = PlayerConfig_ScanSkins( dirnames[i], head_dir, "/head_*.tga", &nskins );
+		if ( !skinnames )
 		{
 			free( dirnames[i] );
 			dirnames[i] = 0;
 			continue;
 		}
-		if ( !nfiles )
-			continue;
-		nskins = 0;
-		size = sizeof( char * ) * ( nfiles + 1 );
-		skinnames = malloc( size );
-		memset( skinnames, 0, size );
-		for ( k = 0; k < nfiles - 1; k++ )
-		{
-			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
-			{
-				a = strrchr( filenames[k], '/' );
-				b = strrchr( filenames[k], '\\' );
-				if ( a > b )
-					c = a;
-				else
-					c = b;
-				strcpy( scratch, c + 1 );
-				if ( strrchr( scratch, '.' ) )
-					*strrchr( scratch, '.' ) = 0;
-				name = strdup( scratch );
-				if ( nskins > 0 )
-				{
-					for ( pos = 0; pos < nskins; pos++ )
-						if ( strcmp( skinnames[pos], name ) > 0 )
-							break;
-					for ( j = nskins; j > pos; j-- )
-						skinnames[j] = skinnames[j - 1];
-				}
-				else
-					pos = 0;
-				skinnames[pos] = name;
-				nskins++;
-			}
-		}
-		FreeFileList( filenames, nfiles );
-		nhead = nskins;
-		s_pmi[s_numplayermodels].nskins_head = nhead;
+		s_pmi[s_numplayermodels].nskins_head = nskins;
 		s_pmi[s_numplayermodels].skindisplaynames_head = skinnames;
 
-		// legs skins
-		strcpy( scratch, dirnames[i] );
-		if ( *legs_dir )
-		{
-			src = strstr( scratch, "players/" );
-			strcpy( src, legs_dir );
-		}
-		strcat( scratch, "/legs_*.tga" );
-		filenames = FS_ListFiles( scratch, &nfiles, 0, SFF_SUBDIR | SFF_HIDDEN | SFF_SYSTEM );
-		if ( !filenames )
+		skinnames = PlayerConfig_ScanSkins( dirnames[i], legs_dir, "/legs_*.tga", &nskins );
+		if ( !skinnames )
 		{
 			free( dirnames[i] );
 			dirnames[i] = 0;
 			continue;
 		}
-		if ( !nfiles )
-			continue;
-		nskins = 0;
-		size = sizeof( char * ) * ( nfiles + 1 );
-		skinnames = malloc( size );
-		memset( skinnames, 0, size );
-		for ( k = 0; k < nfiles - 1; k++ )
-		{
-			if ( !strstr( filenames[k], "p1.tga" ) && !strstr( filenames[k], "p2.tga" ) )
-			{
-				a = strrchr( filenames[k], '/' );
-				b = strrchr( filenames[k], '\\' );
-				if ( a > b )
-					c = a;
-				else
-					c = b;
-				strcpy( scratch, c + 1 );
-				if ( strrchr( scratch, '.' ) )
-					*strrchr( scratch, '.' ) = 0;
-				name = strdup( scratch );
-				pos = 0;
-				if ( nskins > 0 )
-				{
-					for ( pos = 0; pos < nskins; pos++ )
-						if ( strcmp( skinnames[pos], name ) > 0 )
-							break;
-					for ( j = nskins; j > pos; j-- )
-						skinnames[j] = skinnames[j - 1];
-				}
-				skinnames[pos] = name;
-				nskins++;
-			}
-		}
-		FreeFileList( filenames, nfiles );
-		nlegs = nskins;
-		s_pmi[s_numplayermodels].nskins_legs = nlegs;
+		s_pmi[s_numplayermodels].nskins_legs = nskins;
 		s_pmi[s_numplayermodels].skindisplaynames_legs = skinnames;
 
 		// make short name for the model
