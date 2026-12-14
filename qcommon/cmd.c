@@ -226,6 +226,18 @@ void Cbuf_InsertText (char *text)
 	Cbuf_Insert (text, cmd_from_server, false);
 }
 
+/*
+============
+Cbuf_InsertServerText
+
+Adds command text immediately after the current command, as server text
+============
+*/
+void Cbuf_InsertServerText (char *text)
+{
+	Cbuf_Insert (text, true, false);
+}
+
 
 /*
 ============
@@ -518,6 +530,7 @@ void Cmd_Exec_f (void)
 {
 	char	*f, *f2;
 	int		len;
+	qboolean	fromserver;
 
 	if (Cmd_Argc () != 2)
 	{
@@ -528,7 +541,7 @@ void Cmd_Exec_f (void)
 	if (!FS_NameInGame (Cmd_Argv(1)))
 		return;
 
-	len = FS_LoadFile (Cmd_Argv(1), (void **)&f);
+	len = FS_LoadExecFile (Cmd_Argv(1), (void **)&f, &fromserver);
 	if (!f)
 	{
 		Com_Printf ("couldn't exec %s\n",Cmd_Argv(1));
@@ -542,7 +555,10 @@ void Cmd_Exec_f (void)
 	f2[len] = '\n';
 	f2[len+1] = 0;
 
-	Cbuf_InsertText (f2);
+	if (fromserver)
+		Cbuf_InsertServerText (f2);		// a config file of a downloaded pak runs as the server's text
+	else
+		Cbuf_InsertText (f2);
 
 	Z_Free (f2);
 	FS_FreeFile (f);

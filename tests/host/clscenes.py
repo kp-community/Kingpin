@@ -59,6 +59,7 @@ class Scene:
     maps: int = 0  # the changemap lines so far
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
+    downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -393,6 +394,19 @@ def stuff_bind() -> Scene:
         'j "set gl_driver opengl32"',
     ]
     s.never.append("locally: set gl_driver opengl32")
+    return s
+
+
+@scene
+def exec_downloaded() -> Scene:
+    """The client execs a config file of a downloaded pak, as a mod's server asks for its client files. The file runs
+    as the server's text: its set of an ordinary cvar works, its bind is a server bind and its set of a cvar only the
+    player may set is refused."""
+    s = new(exec_downloaded)
+    s.downloaded["modconfig"] = 'set testver 1\nbind 9 "use harpoon"\nset gl_driver x\n'
+    s.cl(150, "exec modconfig")
+    s.cl(160, "testver")
+    s.prints += ['"testver" is "1"', 'Server bound 9 to "use harpoon"', "gl_driver can only be used locally: set gl_driver x"]
     return s
 
 

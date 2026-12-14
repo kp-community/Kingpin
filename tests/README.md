@@ -433,6 +433,8 @@ cl 140 +forward
   numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong
   one ends the map with a game error naming the line, and the scene fails.
 
+A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
+
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
 whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,

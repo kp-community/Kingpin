@@ -395,6 +395,9 @@ void Cbuf_AddServerText (char *text);
 // the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
 // commands and cvars.
 
+void Cbuf_InsertServerText (char *text);
+// Cbuf_InsertText for text that runs as server text (a config file of a downloaded pak).
+
 void Cbuf_AddLocalText (char *text);
 // the same for text the engine makes from the player's own files (a game change's binds and autoexec.cfg): it executes
 // as the player's text even when server text adds it.
@@ -781,6 +784,7 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: from a downloaded pak, run as server text
 int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
 void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
