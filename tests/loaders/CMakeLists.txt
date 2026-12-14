@@ -1,9 +1,67 @@
 # The loader tests: the Construct formats and the cases made from them (tests/README.md, "The loader tests").
-# loader.selftest: the map format against the generated maps; every platform.
+#   loader.selftest      the formats against the generated maps
+#   loader.cases         writes the cases (the files and the manifest) into the build folder
+#   loader.ref.<group>   kploader (the renderer's loaders on an OpenGL that draws nothing) on a group, then the check
+#   loader.coverage      every partition id of the tables this stage declares has a case
+# kploader builds on every platform.
 
 set(_run "${CMAKE_CURRENT_SOURCE_DIR}/run.py")
+set(_cases "${CMAKE_CURRENT_BINARY_DIR}/cases")
 file(GLOB_RECURSE _loader_py CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.py")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_loader_py})
 
+# ---- kploader: the renderer's own sources (all of ref_gl's but its window and GL binding) on refgl.c's OpenGL ----
+
+get_target_property(_ref_sources ref_gl SOURCES)
+get_target_property(_ref_dir ref_gl SOURCE_DIR)
+set(_kploader_sources)
+foreach(_s IN LISTS _ref_sources)
+	if(NOT _s MATCHES "(^|/)(glw_imp|glw_sdl|qgl_win|qgl_sdl)\\.c$" AND NOT _s MATCHES "\\.(rc|def)$")
+		list(APPEND _kploader_sources "${_ref_dir}/${_s}")
+	endif()
+endforeach()
+
+# the entry points beyond OpenGL 1.1 the renderer declares, as stubs
+file(GLOB _ref_headers CONFIGURE_DEPENDS "${_ref_dir}/*.h" "${_ref_dir}/gl_caps.c" "${_ref_dir}/gl_fx.c")
+set(_glstubs "${CMAKE_CURRENT_BINARY_DIR}/gen/loader_glstubs.h")
+add_custom_command(OUTPUT "${_glstubs}"
+	COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/gen"
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/glstubs.py" "${_glstubs}" "${_ref_dir}"
+	DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/glstubs.py" ${_ref_headers}
+	VERBATIM)
+
+add_executable(kploader ref.c refgl.c ${_kploader_sources} "${_glstubs}")
+add_dependencies(kploader ref_buildid)
+target_include_directories(kploader PRIVATE "${_ref_dir}" "${CMAKE_CURRENT_BINARY_DIR}/gen"
+	$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>)
+target_compile_definitions(kploader PRIVATE $<TARGET_PROPERTY:ref_gl,COMPILE_DEFINITIONS>)
+if(WIN32)
+	target_link_libraries(kploader PRIVATE kernel32 user32 gdi32 winmm)
+else()
+	find_package(Threads REQUIRED)
+	target_link_libraries(kploader PRIVATE m Threads::Threads)
+endif()
+if(NOT MSVC)
+	set_source_files_properties("${_ref_dir}/mikktspace.c" PROPERTIES COMPILE_OPTIONS "-Wno-unused-but-set-variable")
+endif()
+set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
+# ---- the tests ----
+
 add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest)
-set_tests_properties(loader.selftest PROPERTIES LABELS "loader;generated" TIMEOUT 120)
+add_test(NAME loader.cases COMMAND "${Python3_EXECUTABLE}" -B "${_run}" cases "${_cases}")
+add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage)
+set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES LABELS "loader;generated" TIMEOUT 120)
+set_tests_properties(loader.cases PROPERTIES FIXTURES_SETUP loader_cases)
+
+# one test for each group (a cases/<group>.py file); a group added or removed configures again
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" _groups "${_groups}")
+foreach(_group IN LISTS _groups)
+	if(NOT _group)
+		continue()
+	endif()
+	add_test(NAME loader.ref.${_group}
+		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --kploader $<TARGET_FILE:kploader> --cases "${_cases}" --group ${_group})
+	set_tests_properties(loader.ref.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT 120)
+endforeach()

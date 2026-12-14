@@ -1,0 +1,270 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""bsp_header.py: the map's header and the places of its lumps, on the renderer's map loader: the file's length, the
+ident and version, a lump inside the file or not, a lump that is not a whole number of records, an empty lump's offset,
+the lumps in another order, and the lumps the renderer does not read."""
+
+import random
+import struct
+from collections.abc import Iterator
+
+from gen import bsp as gen_bsp
+from loaders.cases import Case, Drop, Ok
+from loaders.formats import bsp
+from loaders.formats.common import Layout
+
+FUNNY = r"funny lump size in maps/c\d+\.bsp"
+SHORT = r"maps/c\d+\.bsp is shorter than a map's header"
+UNKNOWN = r"unknown fileid for maps/c\d+\.bsp"
+
+# the lumps the renderer's map loader reads, and the ones of them that are records (the rest are bytes)
+READ = (
+    bsp.LUMP_VERTEXES,
+    bsp.LUMP_EDGES,
+    bsp.LUMP_SURFEDGES,
+    bsp.LUMP_LIGHTING,
+    bsp.LUMP_PLANES,
+    bsp.LUMP_TEXINFO,
+    bsp.LUMP_FACES,
+    bsp.LUMP_LEAFFACES,
+    bsp.LUMP_VISIBILITY,
+    bsp.LUMP_LEAFS,
+    bsp.LUMP_NODES,
+    bsp.LUMP_MODELS,
+)
+RECORDS = tuple(i for i in READ if bsp.item_size(i) > 1)
+# the ones neither the renderer reads (the collision map's are, with the entity string: tests of their own)
+UNREAD = (
+    bsp.LUMP_ENTITIES,
+    bsp.LUMP_LEAFBRUSHES,
+    bsp.LUMP_BRUSHES,
+    bsp.LUMP_BRUSHSIDES,
+    bsp.LUMP_POP,
+    bsp.LUMP_AREAS,
+    bsp.LUMP_AREAPORTALS,
+)
+
+
+def base() -> bsp.Bsp:
+    """a lit map with a visibility lump: every lump the renderer reads has something in it"""
+    b = bsp.minimal(lit=True)
+    b.visibility = struct.pack("<3i", 1, 12, 12) + b"\xff"  # one cluster, its two rows (one byte) in the lump
+    return b
+
+
+def last(lump: int) -> Layout:
+    """the lump at the end of the file, which ends with it"""
+    return Layout(order=[i for i in range(bsp.HEADER_LUMPS) if i != lump] + [lump])
+
+
+def name_of(lump: int) -> str:
+    return bsp.LUMP_NAMES[lump]
+
+
+def ok(name: str, part: str, doc: str, b: bsp.Bsp, data: bytes | None = None) -> Case:
+    """a map the loader takes, with the values the map says it has"""
+    return Case(name, part, doc, b.build() if data is None else data, Ok(), "accept", bsp=b)
+
+
+def refused(name: str, part: str, doc: str, data: bytes, msg: str, *, was: str, known: str = "") -> Case:
+    return Case(name, part, doc, data, Drop(msg), was, known=known)
+
+
+def length_cases() -> Iterator[Case]:
+    data = base().build()
+    for n in (0, 1, 8, 159):
+        yield refused(
+            f"bsp.hdr.length_{n}",
+            "BSP-HDR-01",
+            f"a file of {n} bytes, the start of a map: shorter than the header",
+            data[:n],
+            UNKNOWN if n < 4 else SHORT,  # noqa: PLR2004 (the ident's size): the renderer picks the loader by the ident
+            was="accept-unsafe",
+        )
+    yield ok("bsp.hdr.valid", "BSP-HDR-01", "a map of one face, the smallest the loaders take", base())
+    for name, rooms in (("rooms", gen_bsp.two_rooms()), ("rooms_unlit", gen_bsp.two_rooms(lit=False))):
+        b = bsp.parse(rooms)
+        yield ok(f"bsp.hdr.{name}", "BSP-HDR-01", f"the generated two-room map ({name}), as it is written", b, rooms)
+
+
+def ident_cases() -> Iterator[Case]:
+    for label, ident, msg in (
+        ("ibsq", b"IBSQ", UNKNOWN),
+        ("zeros", bytes(4), UNKNOWN),
+        ("idp2", b"IDP2", r"maps/c\d+\.bsp has wrong version number \(38 should be 8\)"),  # the ident of a model
+    ):
+        b = base()
+        b.ident = ident
+        yield refused(
+            f"bsp.hdr.ident_{label}",
+            "BSP-HDR-02",
+            f"a map whose ident is {ident!r}",
+            b.build(),
+            msg,
+            was="drop",
+        )
+
+
+def version_cases() -> Iterator[Case]:
+    for v in (37, 39, 0, -1, 0x7FFFFFFF):
+        b = base()
+        b.version = v
+        yield refused(
+            f"bsp.hdr.version_{'minus1' if v == -1 else v}",
+            "BSP-HDR-03",
+            f"a map of version {v}",
+            b.build(),
+            rf"maps/c\d+\.bsp has wrong version number \({v} should be 38\)",
+            was="drop",
+        )
+
+
+def lump_place_cases() -> Iterator[Case]:
+    """each lump the renderer reads at the end of the file, and outside it in the ways an offset and a length can be"""
+    for lump in READ:
+        n, size = name_of(lump), bsp.item_size(lump)
+        b = base()
+        length = len(b.lump_bytes(lump))
+        at_end = last(lump)
+        yield ok(
+            f"bsp.lump.{n}_ends_the_file",
+            "BSP-LUMP-01",
+            f"the {n} lump is the last in the file and ends with it",
+            b,
+            b.build(at_end),
+        )
+        outside: tuple[tuple[str, dict[int, int], dict[int, int], Layout], ...] = (
+            ("one_byte_past_the_end", {}, {lump: length + 1}, at_end),
+            ("offset_minus_1", {lump: -1}, {}, at_end),
+            ("length_minus_1", {}, {lump: -1}, at_end),
+            ("offset_wraps_the_sum", {lump: 0x7FFFFFFF}, {lump: size}, at_end),
+        )
+        for label, fileofs, filelen, layout in outside:
+            yield refused(
+                f"bsp.lump.{n}_{label}",
+                "BSP-LUMP-01",
+                f"the {n} lump: {label.replace('_', ' ')}",
+                b.build(layout, fileofs=fileofs, filelen=filelen),
+                FUNNY,
+                was="accept-unsafe",
+            )
+
+
+def lump_items_cases() -> Iterator[Case]:
+    """each lump of records with a length that is not a whole number of them (the bytes after it are in the file)"""
+    for lump in RECORDS:
+        n, size = name_of(lump), bsp.item_size(lump)
+        b = base()
+        length = len(b.lump_bytes(lump))
+        spare = Layout(trailing=bytes(8))
+        for label, new in (
+            ("one_byte_over", length + 1),
+            ("one_byte_short", length - 1),
+            ("less_than_one_item", size - 1),
+        ):
+            yield refused(
+                f"bsp.lump.{n}_{label}",
+                "BSP-LUMP-02",
+                f"the {n} lump of {size}-byte records is {new} bytes long (it has {length})",
+                b.build(spare, filelen={lump: new}),
+                FUNNY,
+                was="drop",
+            )
+
+
+def lump_empty_cases() -> Iterator[Case]:
+    """an empty lump (the lighting, the visibility: a map may have none) with its offset in the places a file has"""
+    for lump in (bsp.LUMP_LIGHTING, bsp.LUMP_VISIBILITY):
+        n = name_of(lump)
+        b = bsp.minimal(lit=False)
+        length = len(b.build())
+        for label, ofs in (("zero", 0), ("in_the_header", 100), ("inside", length // 2), ("at_the_end", length)):
+            yield ok(
+                f"bsp.lump.empty_{n}_offset_{label}",
+                "BSP-LUMP-03",
+                f"an empty {n} lump at offset {ofs}",
+                b,
+                b.build(fileofs={lump: ofs}),
+            )
+        for label, ofs in (("one_past_the_end", length + 1), ("far_past_the_end", 0x7FFFFFF0)):
+            yield refused(
+                f"bsp.lump.empty_{n}_offset_{label}",
+                "BSP-LUMP-03",
+                f"an empty {n} lump at offset {ofs}, past the end of the file",
+                b.build(fileofs={lump: ofs}),
+                FUNNY,
+                was="accept",
+                known="D-3",
+            )
+
+
+def layout_cases() -> Iterator[Case]:
+    b = base()
+    b.pop = b.lump_bytes(bsp.LUMP_PLANES)[:8]  # the unused lump holds the planes' first bytes
+    planes_at = int.from_bytes(b.build()[8 + bsp.LUMP_PLANES * 8 :][:4], "little")
+    order = list(range(bsp.HEADER_LUMPS))
+    random.Random(38).shuffle(order)  # noqa: S311 (a fixed seed: the same order each run)
+    layouts = {
+        "standard": ("the lumps in the order of the lump numbers, each at a multiple of 4", Layout()),
+        "reversed": ("the lumps in the opposite order", Layout(order=list(reversed(range(bsp.HEADER_LUMPS))))),
+        "shuffled": ("the lumps in an order of no pattern", Layout(order=order)),
+        "gaps": (
+            "bytes between lumps",
+            Layout(gaps={bsp.LUMP_NODES: bytes([7]) * 5, bsp.LUMP_FACES: bytes([255]) * 3}),
+        ),
+        "trailing": ("bytes after the last lump", Layout(trailing=b"trailing bytes")),
+        "shared": (
+            "the unused lump inside the planes lump: two lumps share bytes",
+            Layout(at={bsp.LUMP_POP: planes_at}),
+        ),
+    }
+    for label, (doc, layout) in layouts.items():
+        yield ok(f"bsp.lump.layout_{label}", "BSP-LUMP-05", doc, b, b.build(layout))
+
+
+def unread_cases() -> Iterator[Case]:
+    """lumps the renderer does not read hold anything and are anywhere (the collision map reads most of them)"""
+    b = base()
+    b.pop = bytes(range(64))
+    yield ok("bsp.lump.pop_with_bytes", "BSP-LUMP-06", "the lump nothing reads has bytes in it", b)
+    b = base()
+    b.entities = b"\xff\xfe no terminator, no braces"
+    yield ok("bsp.lump.entities_garbage", "BSP-LUMP-06", "an entity string of bytes that are not text", b)
+    for lump in UNREAD:
+        n = name_of(lump)
+        b = base()
+        yield ok(
+            f"bsp.lump.{n}_not_whole_records",
+            "BSP-LUMP-06",
+            f"the {n} lump is 3 bytes of no record",
+            b,
+            b.build(filelen={lump: 3}),
+        )
+        yield ok(
+            f"bsp.lump.{n}_outside_the_file",
+            "BSP-LUMP-06",
+            f"the {n} lump lies outside the file",
+            b,
+            b.build(fileofs={lump: 0x10000000}, filelen={lump: 100}),
+        )
+
+
+def cases() -> Iterator[Case]:
+    yield from length_cases()
+    yield from ident_cases()
+    yield from version_cases()
+    yield from lump_place_cases()
+    yield from lump_items_cases()
+    yield from lump_empty_cases()
+    yield from layout_cases()
+    yield from unread_cases()

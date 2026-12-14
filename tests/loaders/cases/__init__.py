@@ -1,0 +1,123 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""the cases, one file each (cases/GROUP.py, with a cases() function that yields them), and the runner's side: the
+expectations a case states, the group list, and the case files' names. A case is one generated file and what a loader
+must make of it (tests/README.md, "The loader tests")."""
+
+import importlib
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from loaders.formats.bsp import Bsp
+
+ERR_DROP = 1  # the engine's levels of an error
+
+# the partition ids the cases cover so far (loader.coverage fails when one has no case); a stage adds its own
+DECLARED_PARTS = (
+    "BSP-HDR-01",
+    "BSP-HDR-02",
+    "BSP-HDR-03",
+    "BSP-LUMP-01",
+    "BSP-LUMP-02",
+    "BSP-LUMP-03",
+    "BSP-LUMP-05",
+    "BSP-LUMP-06",
+)
+
+
+@dataclass(frozen=True)
+class Ok:
+    """the loader takes the file. fields: the values it must report (a case built from a map names the map's own
+    derived values besides)"""
+
+    fields: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Drop:
+    """the loader refuses the file with an error that leaves the load (ERR_DROP) whose text matches msg"""
+
+    msg: str
+    level: int = ERR_DROP
+
+
+Expect = Ok | Drop
+
+
+@dataclass
+class Case:
+    """one generated file and what the renderer's loader (ref) must do with it. name: format.area.what; part: the id of
+    the partition it is a case of (tables of the design); was: what Kingpin 1.21 does with the file ("accept",
+    "accept-unsafe", "hang", "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
+    open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
+    id of a known difference that is expected as it is today"""
+
+    name: str
+    part: str
+    doc: str
+    data: bytes
+    ref: Expect
+    was: str
+    bsp: Bsp | None = None
+    loader: str = "map"
+    folder: str = "maps"
+    ext: str = "bsp"
+    why: str = ""
+    open: str = ""
+    known: str = ""
+    group: str = ""
+
+    def fields(self) -> dict[str, str]:
+        """the values an Ok result must have: the map's derived values, then the ones the case names"""
+        if not isinstance(self.ref, Ok):
+            return {}
+        return {**(self.bsp.render_fields() if self.bsp else {}), **self.ref.fields}
+
+
+def groups() -> list[str]:
+    """the group names: one for each cases/GROUP.py"""
+    return sorted(p.stem for p in Path(__file__).parent.glob("*.py") if p.stem != "__init__")
+
+
+def load(group: str) -> list[Case]:
+    """the cases of a group, each with its group set"""
+    out = list(importlib.import_module(f"loaders.cases.{group}").cases())
+    for c in out:
+        c.group = group
+    return out
+
+
+def all_cases() -> list[Case]:
+    """every case, in group order, with unique names and a reason for each refusal of a file 1.21 accepts"""
+    out: list[Case] = []
+    for g in groups():
+        out += load(g)
+    names = [c.name for c in out]
+    for n in sorted({n for n in names if names.count(n) > 1}):
+        msg = f"two cases are named {n}"
+        raise ValueError(msg)
+    for c in out:
+        if not re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+){2,}", c.name):
+            msg = f"{c.name}: a case's name is format.area.what in lower case"
+            raise ValueError(msg)
+        if c.was == "accept" and isinstance(c.ref, Drop) and not (c.why or c.open or c.known):
+            msg = f"{c.name}: 1.21 accepts the file and the loader refuses it: say why, or the id of the difference"
+            raise ValueError(msg)
+    return out
+
+
+def file_names(cases: list[Case]) -> dict[str, str]:
+    """the file of each case, in its folder of the game: the folder, c<number>, the extension"""
+    return {c.name: f"{c.folder}/c{i:04d}.{c.ext}" for i, c in enumerate(cases)}

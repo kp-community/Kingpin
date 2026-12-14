@@ -731,6 +731,57 @@ with gaps, with trailing bytes, with two lumps sharing bytes) and for every map 
 of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
 tests; there is no loader and no game data in this one.
 
+**The cases.** A case (`loaders/cases/<group>.py`, a `cases()` function that yields them) is one generated file and what
+the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
+that says what the input is, the file's bytes, the expectation (`Ok`: the loader takes the file, with the values it must
+report; `Drop`: it refuses with an error whose text matches a regular expression), and `was`: what Kingpin 1.21 does with
+the file (`accept`, `accept-unsafe`, `hang`, `n/a`, `?`). A file that 1.21 accepts and this loader refuses names why
+(`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader changes (a mismatch is
+reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n` expects the behaviour as it
+is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok` case built from one is
+compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case states what it
+changes in the file and not every number that follows.
+
+`loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
+manifest `DIR/cases.txt`; `check --cases DIR --group G --kploader EXE` runs the program on a group and compares its
+results with the cases (without `--kploader` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+`FIXED` lines; `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
+(`cases/__init__.py`, `DECLARED_PARTS`: the tables of the design, each stage adds its own) has no case.
+
+**`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
+renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
+every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context, shaders that
+compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
+import table that gives files from the case folder only: the case's own file in a block of exactly its size, so that a
+read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP` leaves the load with a `longjmp`; the
+next `R_BeginRegistration` frees what the refused load left. The manifest, one line for each case and side
+(`ref` here; the engine's loaders come later):
+
+```
+loadercases 1
+case bsp.lump.faces_one_byte_over side=ref loader=map file=maps/c0087.bsp group=bsp_header
+```
+
+and the results, one line for each case that ran (values are text without spaces; lists are joined with commas, a
+message is quoted):
+
+```
+result bsp.lump.faces_one_byte_over verdict=drop level=1 msg="MOD_LoadBmodel: funny lump size in maps/c0087.bsp"
+result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemins=0:-64 extents=64:64 numframes=1
+```
+
+`kploader --cases DIR [--group G] [--only CASE] [--out FILE]`. The `map` loader loads the map the way the client does
+(`R_BeginRegistration`, `R_RegisterModel` of the world) and reports the counts of the lumps it reads, the sizes of the
+lighting and visibility, each face's lighting offset (`-`: no samples), `texturemins` and `extents`, and each
+texinfo's number of frames. An `ERR_FATAL` ends the program after writing the case's line, so the cases after it do
+not run: a case that expects one runs alone (`--only`).
+
+CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
+`kploader` on a group and compares (one test for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the
+declared partitions. `bsp_header` has the map's header and the places of its lumps; the lumps the renderer does not
+read (the entity string, the brushes, the areas, the portals) may be anywhere and hold anything on this side.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and

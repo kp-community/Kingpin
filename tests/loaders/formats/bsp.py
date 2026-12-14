@@ -372,6 +372,51 @@ class Bsp:
         luxels = ((ext[1][0] >> 4) + 1) * ((ext[1][1] >> 4) + 1)
         return self.face_styles(face) * luxels * 3
 
+    def texinfo_frames(self, index: int) -> int:
+        """the number of frames of a texinfo's animation chain: the texinfos from it by nexttexinfo until the chain
+        ends (-1) or comes back to it"""
+        n, at = 1, self.texinfo[index].nexttexinfo
+        while at not in (-1, index) and n <= len(self.texinfo):
+            n, at = n + 1, self.texinfo[at].nexttexinfo
+        return n
+
+    def render_fields(self) -> dict[str, str]:
+        """what the renderer's map loader reports for this map when it loads it (kploader's "map" loader, as text): the
+        counts of the lumps it reads, the sizes of the lighting and visibility, each face's lighting offset ("-": no
+        samples) and extents, each texinfo's number of frames; a map with no lighting has no samples on any face"""
+        lit = bool(self.lump_bytes(LUMP_LIGHTING))
+        samples, mins, extents = [], [], []
+        for i, face in enumerate(self.faces):
+            samples.append(str(face.lightofs) if lit and face.lightofs != -1 else "-")
+            if self.texinfo[face.texinfo].flags & SURF_WARP:  # drawn as small polygons: the renderer sets fixed extents
+                mins.append("-8192:-8192")
+                extents.append("16384:16384")
+                continue
+            ext = self.face_extents(i)
+            if ext is None:
+                msg = f"face {i} has no extents"
+                raise FormatError(msg)
+            mins.append(f"{ext[0][0]}:{ext[0][1]}")
+            extents.append(f"{ext[1][0]}:{ext[1][1]}")
+        return {
+            "numvertexes": str(self.count(LUMP_VERTEXES)),
+            "numedges": str(self.count(LUMP_EDGES)),
+            "numsurfedges": str(self.count(LUMP_SURFEDGES)),
+            "numplanes": str(self.count(LUMP_PLANES)),
+            "numtexinfo": str(self.count(LUMP_TEXINFO)),
+            "numsurfaces": str(self.count(LUMP_FACES)),
+            "nummarksurfaces": str(self.count(LUMP_LEAFFACES)),
+            "numnodes": str(self.count(LUMP_NODES)),
+            "numsubmodels": str(self.count(LUMP_MODELS)),
+            "lightsize": str(self.count(LUMP_LIGHTING)),
+            "vissize": str(self.count(LUMP_VISIBILITY)),
+            "numclusters": str(self.numclusters()),
+            "samples": ",".join(samples) or "-",
+            "texturemins": ",".join(mins) or "-",
+            "extents": ",".join(extents) or "-",
+            "numframes": ",".join(str(self.texinfo_frames(i)) for i in range(len(self.texinfo))) or "-",
+        }
+
 
 def parse(data: bytes) -> Bsp:
     """a map file into a Bsp, with the file's layout; a lump that is not a whole number of records is kept raw"""

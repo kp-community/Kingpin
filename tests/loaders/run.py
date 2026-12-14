@@ -9,11 +9,17 @@
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
+# See the GNU General Public License for more details.
 """run.py: the loader tests' commands (tests/README.md, "The loader tests"). selftest: the Construct formats against
-the maps the replay tests generate, and against themselves."""
+the maps the replay tests generate, and against themselves. cases: writes the case files and the manifest. check: runs
+kploader on a group of them (or reads its results) and compares. list: the groups. coverage: every partition id of the
+tables has a case."""
 
 import argparse
+import re
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -21,7 +27,9 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of the replay tests
 
-from gen import content  # noqa: E402
+from gen import content, formats  # noqa: E402
+from loaders import cases as case_list  # noqa: E402
+from loaders.cases import Case, Drop  # noqa: E402
 from loaders.formats import bsp  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
@@ -134,14 +142,149 @@ def selftest() -> int:
     return 1 if problems else 0
 
 
+# ---- cases: the files, and the manifest kploader reads ----
+
+
+def write_cases(out: Path) -> list[Case]:
+    """OUT/game/main/<folder>/c<number>.<ext> for each case, the files the renderer needs to start (the palette), the
+    home folder the loaders may write to, and OUT/cases.txt: a line for each case and side"""
+    shutil.rmtree(out, ignore_errors=True)
+    main = out / "game" / "main"
+    (out / "home").mkdir(parents=True)
+    (main / "pics").mkdir(parents=True)
+    (main / "pics" / "colormap.pcx").write_bytes(formats.pcx(256, 1, list(range(256)), formats.palette()))
+    cases = case_list.all_cases()
+    files = case_list.file_names(cases)
+    lines = ["loadercases 1"]
+    for c in cases:
+        path = main / files[c.name]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(c.data)
+        lines.append(f"case {c.name} side=ref loader={c.loader} file={files[c.name]} group={c.group}")
+    (out / "cases.txt").write_text("\n".join(lines) + "\n", newline="\n")
+    return cases
+
+
+# ---- check: the results against what each case says ----
+
+FIELD = re.compile(r'(\w+)=("[^"]*"|\S+)')
+
+
+def parse_results(text: str) -> dict[str, dict[str, str]]:
+    """kploader's lines (result NAME key=value ...; a quoted value loses its quotes) by case name"""
+    out: dict[str, dict[str, str]] = {}
+    for line in text.splitlines():
+        words = line.split(" ", 2)
+        if len(words) >= 2 and words[0] == "result":  # noqa: PLR2004 (the word and the name)
+            fields = words[2] if len(words) > 2 else ""  # noqa: PLR2004
+            out[words[1]] = {k: v.strip('"') for k, v in FIELD.findall(fields)}
+    return out
+
+
+def refusal_difference(want: Drop, result: dict[str, str]) -> str:
+    """what a refusal has that the case does not expect"""
+    if result.get("verdict") != "drop":
+        return f"expected a refusal ({want.msg}), the loader gave: {result.get('verdict')}"
+    if int(result.get("level", "-1")) != want.level:
+        return f"refused at level {result.get('level')}, expected {want.level}"
+    if not re.search(want.msg, result.get("msg", "")):
+        return f"refused with: {result.get('msg')} (expected: {want.msg})"
+    return ""
+
+
+def difference(case: Case, result: dict[str, str]) -> str:
+    """what the result has that the case does not expect (empty: it is what the case says)"""
+    if isinstance(case.ref, Drop):
+        return refusal_difference(case.ref, result)
+    if result.get("verdict") != "ok":
+        return f"expected the file to load, the loader gave: {result.get('verdict')} {result.get('msg', '')}"
+    for key, want in case.fields().items():
+        if result.get(key) != want:
+            return f"{key}: the loader says {result.get(key)}, the map has {want}"
+    return ""
+
+
+def compare(cases: list[Case], results: dict[str, dict[str, str]], status: str) -> int:
+    """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed"""
+    failed = known = 0
+    for c in cases:
+        result = results.get(c.name)
+        why = f"no result ({status})" if result is None else difference(c, result)
+        if c.open and result is not None:
+            if why:
+                known += 1
+                print(f"KNOWN {c.open}: {c.name}: {why}")
+            else:
+                failed += 1
+                print(f"FIXED {c.open}: {c.name}: remove the mark")
+        elif why:
+            failed += 1
+            print(f"FAIL {c.name}: {why}")
+        elif c.known:
+            known += 1
+            print(f"KNOWN {c.known}: {c.name} (as it is today)")
+    print(f"{len(cases)} cases: {len(cases) - failed - known} as expected, {known} known, {failed} failed")
+    return 1 if failed else 0
+
+
+def check(args: argparse.Namespace) -> int:
+    """kploader (--kploader) on a group, then its results against the cases; or the results of an earlier run"""
+    cases = case_list.load(args.group)
+    out = Path(args.cases)
+    results = out / f"results-ref-{args.group}.txt"
+    status = "no results file"
+    if args.kploader:
+        run = subprocess.run(  # noqa: S603
+            [args.kploader, "--cases", str(out), "--group", args.group, "--out", str(results)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        status = f"kploader exited with {run.returncode}: {run.stderr.strip()[-300:]}"
+        print(run.stdout.strip())
+    parsed = parse_results(results.read_text()) if results.exists() else {}
+    return compare(cases, parsed, status)
+
+
+def coverage() -> int:
+    """every partition id the cases declare has a case"""
+    have = {c.part for c in case_list.all_cases()}
+    missing = [p for p in case_list.DECLARED_PARTS if p not in have]
+    undeclared = sorted(have - set(case_list.DECLARED_PARTS))
+    for p in missing:
+        print(f"FAIL {p}: no case")
+    for p in undeclared:
+        print(f"FAIL {p}: a case of a partition no stage declares")
+    print(f"{len(case_list.DECLARED_PARTS)} partitions, {len(missing)} without a case")
+    return 1 if missing or undeclared else 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="The loader tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest", help="check the formats against the generated maps")
+    c = sub.add_parser("cases", help="write the case files and the manifest")
+    c.add_argument("dir")
+    k = sub.add_parser("check", help="run kploader on a group and compare its results")
+    k.add_argument("--cases", required=True, help="the folder run.py cases wrote")
+    k.add_argument("--group", required=True)
+    k.add_argument("--kploader", help="the executable; without it the results of an earlier run are read")
+    li = sub.add_parser("list", help="list the groups")
+    li.add_argument("--names", action="store_true", help="the names only")
+    sub.add_parser("coverage", help="every declared partition has a case")
     a = p.parse_args()
     if a.cmd == "selftest":
         return selftest()
-    return 2
+    if a.cmd == "cases":
+        print(f"{len(write_cases(Path(a.dir)))} cases in {a.dir}")
+        return 0
+    if a.cmd == "check":
+        return check(a)
+    if a.cmd == "list":
+        for g in case_list.groups():
+            print(g if a.names else f"{g}: {len(case_list.load(g))} cases")
+        return 0
+    return coverage()
 
 
 if __name__ == "__main__":

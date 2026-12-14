@@ -125,7 +125,7 @@ jobs:
                   changed[path].update(range(start, start + count))
 
           sources = sorted(p for p in changed
-                           if re.match(r"(client|server|qcommon|win32|sdl|game|ref_gl|tests/replay)/[^/]+\.c$", p)
+                           if re.match(r"(client|server|qcommon|win32|sdl|game|ref_gl|tests/replay|tests/loaders)/[^/]+\.c$", p)
                            and not re.search(r"stb_|cgltf|mikktspace|unix", p))   # unix: Linux-only files, which the Windows target cannot compile
           if not sources:
               print("No changed .c files.")
@@ -138,7 +138,8 @@ jobs:
 
           args = ["--driver-mode=cl", "--target=i686-pc-windows-msvc", "/DNDEBUG", "/DWIN32", "/D_WINDOWS",
                   "/D_CRT_SECURE_NO_WARNINGS", "/D_CRT_NONSTDC_NO_DEPRECATE", "/I.", "/I..",
-                  "/I../build/win32-release/gen", "/I../build/win32-release/ref_gl/gen"]
+                  "/I../build/win32-release/gen", "/I../build/win32-release/ref_gl/gen",
+                  "/I../../build/win32-release/tests/loaders/gen", "/I../../ref_gl"]
           args += ["/I" + inc for inc in glob.glob(os.path.join(root, "deps", "SDL3-*", "include"))]
           finding = re.compile(r"^(.+?):(\d+):\d+: (warning|error): (.+)$")
           found = 0
