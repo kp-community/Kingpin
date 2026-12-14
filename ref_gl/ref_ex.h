@@ -166,7 +166,8 @@ typedef struct refexport_s
 	void	(*SetEntityAnims) (const ranim_req_t *reqs, int count);
 	// DrawChar in a colour (rgb, 0..1)
 	void	(*DrawCharColor) (int x, int y, int num, const float *rgb);
-	// the renderer's logfmt fields for the engine's wide log events: what 0 = video/GL, 1 = the last map load
+	// the renderer's logfmt fields for the engine's wide log events: what 0 = video/GL, 1 = the last map load, 2 = the
+	// frame just drawn (sprites=N, for cl_stats)
 	int		(*LogFields) (int what, char *buf, int size);
 	// DrawPicAlpha recoloured by brightness: each texel draws as its largest channel (max of r, g, b) times rgba[0..2] (0..1),
 	// so a red or a white picture both draw in the colour at full strength; rgba[3] multiplies the texel's alpha
