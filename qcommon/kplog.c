@@ -456,8 +456,14 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 		KPLog_Init ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
+	s = text;
+	if (*s == 1 || *s == 2)
+	{
+		flags |= LF_ALT;		// the console draws every line of the print in the alternate characters
+		s++;
+	}
 	Lock ();
-	for (s = text ; *s ; )
+	while (*s)
 	{
 		const char	*e;
 		int			n;
@@ -469,12 +475,6 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 			pend_level = level;
 			pend_flags = flags & ~LF_EVENT;
 			pend_len = 0;
-			if (*s == 1 || *s == 2)
-			{
-				pend_flags |= LF_ALT;		// the console draws the line in the alternate characters
-				s++;
-				continue;
-			}
 		}
 		else if (level < pend_level && level <= LL_WARN)
 			pend_level = level;		// a later fragment can make the line a warning or error, never lift detail to info

@@ -559,8 +559,8 @@ int Con_ServerPrintFlags (qboolean chat, int code, const char *text)
 
 /*
 The colour of the line a print starts, an index into con_colors: the colour of a server print (Con_ServerPrintFlags); grey
-for a line that asked for the alternate characters (a leading \1 or \2), as in the community patch. Any other line has the
-colour of its log level (the patch's default colour, but errors and warnings stay visible).
+for every line of a print that starts with \1 or \2 (the alternate characters), as in the community patch. Any other
+line has the colour of its log level (the patch's default colour, but errors and warnings stay visible).
 */
 static int Con_LineColor (int flags, int level)
 {
@@ -592,11 +592,6 @@ static void Con_PrintRaw (const char *txt, int flags, int level, qboolean notify
 	if (!con.initialized)
 		return;
 
-	if (txt[0] == 1 || txt[0] == 2)
-	{
-		flags |= LF_ALT;	// go to colored text
-		txt++;
-	}
 	mask = (flags & (LF_CHAT | LF_ALT)) ? 128 : 0;
 	color = Con_LineColor (flags, level);
 
