@@ -776,10 +776,12 @@ def explain(
     rules: list[cldiff.Rule],
     limit: int,
     play: Callable[[str, Path], int],
+    log: str = "clrec.txt",
 ) -> tuple[list[str], str]:
     """plays (play (kphost, folder)) in kphost built at the commit the hash file at path was last changed in (with its
-    preset) and in the given kphost, and compares the two client-state logs field by field: the report's lines and the
-    verdict ("" when a play could not be made). The plays go to out, the reference build to cache."""
+    preset) and in the given kphost, and compares the two logs (log, in each play's folder) field by field: the
+    report's lines and the verdict ("" when a play could not be made). The plays go to out, the reference build to
+    cache."""
     reference = next((x for x in path.read_text().splitlines() if x.startswith("reference ")), "reference")
     preset = dict(t.split("=", 1) for t in reference.split()[1:]).get("preset", "linux-gcc")
     commit = commit or git("log", "-1", "--format=%H", "--", str(path.resolve()))
@@ -793,7 +795,7 @@ def explain(
         code = play(str(exe.resolve()), out / which)
         if code:
             return [*lines, f"{which}: kphost ended with {code} (see {out / which / 'console.log'})"], ""
-    logs = [cldiff.read_log(out / which / "clrec.txt") for which in plays]
+    logs = [cldiff.read_log(out / which / log) for which in plays]
     verdict = cldiff.report(logs[0], logs[1], rules, limit, lines)
     return lines, verdict
 

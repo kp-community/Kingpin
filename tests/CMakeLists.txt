@@ -1,6 +1,6 @@
 # The tests (KP_BUILD_TESTS), registered with CTest (tests/README.md says how to run them): on Windows the renderer
 # tests (kpreplay, the replay host, and a test per replay scene) and the null renderer for the real engine; elsewhere
-# the headless test host (host/).
+# the headless test host (host/) and its server scenarios (server/).
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
@@ -11,6 +11,7 @@ endif()
 
 add_subdirectory(host)
 if(NOT WIN32)
+	add_subdirectory(server)
 	return()
 endif()
 

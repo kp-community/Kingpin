@@ -163,7 +163,8 @@ jobs:
       matrix:
         preset: [linux-gcc, linux-clang, linux-asan, linux-tsan]
     steps:
-      # the whole history: a failed client scene is explained against the commit that last changed its hash file
+      # the whole history: a failed client scene or server scenario is explained against the commit that last changed
+      # its hash file
       - uses: actions/checkout@v4
         with:
           fetch-depth: ${{ matrix.preset == 'linux-gcc' && '0' || '1' }}
@@ -199,7 +200,7 @@ jobs:
         if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
-      # the headless test host on the generated content, the client scenes included
+      # the headless test host on the generated content, the client scenes and the server scenarios included
       - name: Tests
         id: tests
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
@@ -220,6 +221,25 @@ jobs:
         with:
           name: client-scene-field-diffs
           path: build/linux-gcc/tests/host/out/explained/explain/*.txt
+          if-no-files-found: ignore
+
+      # a server scenario that failed: its field diff against kphost built at the commit of its hash file
+      # (tests/README.md, "The server scenarios"), in the log and as an artifact
+      - name: Server scenarios' field diffs
+        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
+        env:
+          SDL3_ROOT: ${{ runner.temp }}/sdl3
+        run: >-
+          python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost
+          --game build/linux-gcc/tests/host/game --out build/linux-gcc/tests/server/out/explained
+          --hashes tests/server/hashes --explain
+
+      - name: Server scenarios' field diffs (artifact)
+        if: failure() && steps.tests.outcome == 'failure' && matrix.preset == 'linux-gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-scenario-field-diffs
+          path: build/linux-gcc/tests/server/out/explained/explain/*.txt
           if-no-files-found: ignore
 
   python:
