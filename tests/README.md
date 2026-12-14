@@ -798,14 +798,20 @@ kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group G] [--lo
 started in the case folder's `game` folder, with no sockets, like the other host tests. The engine starts as for any
 host test (`Qcommon_Init`), then the lines of side `engine` of the manifest run instead of the frames, and the results
 file has the same form as `kploader`'s. A refused load leaves through the engine's own `abortframe` (an `ERR_DROP`) and
-the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. Two loaders so far:
+the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. Three loaders so far:
 
 - `cmap`: `CM_LoadMap` with `flushmap 1`, then the counts of the collision map (`numtexinfo`, `numplanes`,
   `numbrushsides`, `numbrushes`, `numleafbrushes`, `numareaportals`, `numareas`, `numvisibility`, `numleafs`,
   `numclusters`, `numnodes`, `numcmodels`), the checksum it returns (compared with the block checksum the Python side
-  computes from the file) and the entity string as a length and the start of its SHA-256.
+  computes from the file), the entity string as a length and the start of its SHA-256, and the contents of the points
+  one unit above and below the origin found through the world's head node (`contents_above`, `contents_below`: the leaf
+  in front of and behind a head node that splits on `z = 0`, as the generated maps' do).
 - `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
   answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+- `names`: `FS_NameInGameUnder ("env/", name)` on the name the case's file holds (a sky's name; the file may be empty),
+  with what it prints captured (`Com_BeginRedirect`). The result is `verdict=ok` with `console=""` for a name that
+  stays inside the game folders, `verdict=none` and `msg=` the line it printed for one that does not (`Refuse` in a
+  case). No game data is read.
 
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
@@ -815,7 +821,12 @@ CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`
 kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions. `bsp_header` has
 the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
 one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
-loading a map again.
+loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
+the format's limits and at the room the box hull needs, brushes and their sides, brush side planes and texinfo, areas
+and area portals, the contents bits, leaf 0 and the empty leaf, leaf brushes, then nodes, visibility and models);
+`entities` the entity string (content the engine never reads, bytes it does not look at, the size at the limit);
+`names` the sky's name (`names` loader). These three run on the collision loader only, so on Windows their
+`loader.ref.<group>` tests have no case to run.
 
 ## Python checks
 

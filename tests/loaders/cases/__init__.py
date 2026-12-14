@@ -65,6 +65,17 @@ DECLARED_PARTS = (
     "BSP-NODE-03",
     "BSP-MOD-01",
     "BSP-MOD-02",
+    "BSP-CM-01",
+    "BSP-CM-02",
+    "BSP-CM-03",
+    "BSP-CM-04",
+    "BSP-CM-05",
+    "BSP-CM-06",
+    "BSP-CM-07",
+    "ENT-01",
+    "ENT-02",
+    "ENT-03",
+    "SKY-01",
 )
 
 
@@ -84,7 +95,14 @@ class Drop:
     level: int = ERR_DROP
 
 
-Expect = Ok | Drop
+@dataclass(frozen=True)
+class Refuse:
+    """the loader gives nothing back and says why, in a line that matches msg (a name the engine will not look up)"""
+
+    msg: str
+
+
+Expect = Ok | Drop | Refuse
 
 
 @dataclass
@@ -157,7 +175,7 @@ def all_cases() -> list[Case]:
             msg = f"{c.name}: a case's name is format.area.what in lower case"
             raise ValueError(msg)
         for side, was in (("ref", c.was), ("engine", c.was_engine or c.was)):
-            if was == "accept" and isinstance(c.expect(side), Drop) and not (c.why or c.open or c.known):
+            if was == "accept" and isinstance(c.expect(side), Drop | Refuse) and not (c.why or c.open or c.known):
                 msg = f"{c.name}: 1.21 accepts the file and the loader refuses it: say why, or the id of the difference"
                 raise ValueError(msg)
     return out

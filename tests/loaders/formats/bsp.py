@@ -93,6 +93,9 @@ MAX_MAP_MODELS, MAX_MAP_TEXINFO, MAX_MAP_AREAS = 1024, 8192, 256
 MAX_MAP_PLANES = MAX_MAP_NODES = MAX_MAP_LEAFS = MAX_MAP_VERTS = MAX_MAP_FACES = MAX_MAP_LEAFFACES = 65536
 MAX_MAP_EDGES, MAX_MAP_SURFEDGES = 128000, 256000
 MAX_MAP_LIGHTING, MAX_MAP_VISIBILITY = 0x200000, 0x100000
+# the collision map loader's (qfiles.h; it also needs room for the box hull's nodes, brushes, sides, planes and leaf)
+MAX_MAP_BRUSHES, MAX_MAP_BRUSHSIDES, MAX_MAP_LEAFBRUSHES = 8192, 65536, 65536
+MAX_MAP_AREAPORTALS, MAX_MAP_ENTSTRING = 1024, 0x40000
 BLOCK_WIDTH = BLOCK_HEIGHT = 128
 # R_BuildLightMap refuses a lightmap of more luxels than its buffer holds (34 * 34 * 3 floats, 16 bytes a luxel)
 MAX_LIGHTMAP_LUXELS = 34 * 34 * 3 * 4 >> 4

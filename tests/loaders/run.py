@@ -29,7 +29,7 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
-from loaders.cases import Case, Drop  # noqa: E402
+from loaders.cases import Case, Drop, Refuse  # noqa: E402
 from loaders.formats import bsp  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
@@ -197,11 +197,22 @@ def refusal_difference(want: Drop, result: dict[str, str]) -> str:
     return ""
 
 
+def nothing_difference(want: Refuse, result: dict[str, str]) -> str:
+    """what a result has that a loader giving nothing back (and saying why) does not"""
+    if result.get("verdict") != "none":
+        return f"expected the loader to give nothing back ({want.msg}), it gave: {result.get('verdict')}"
+    if not re.search(want.msg, result.get("msg", "")):
+        return f"the loader said: {result.get('msg')} (expected: {want.msg})"
+    return ""
+
+
 def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
     """what the result has that the case does not expect (empty: it is what the case says)"""
     want = case.expect(side)
     if isinstance(want, Drop):
         return refusal_difference(want, result)
+    if isinstance(want, Refuse):
+        return nothing_difference(want, result)
     if result.get("verdict") != "ok":
         return f"expected the file to load, the loader gave: {result.get('verdict')} {result.get('msg', '')}"
     for key, value in case.fields(side, file).items():
@@ -228,7 +239,7 @@ def compare(side: str, cases: list[Case], results: dict[str, dict[str, str]], st
         elif why:
             failed += 1
             print(f"FAIL {c.name}: {why}")
-        elif c.known and isinstance(c.expect(side), Drop):
+        elif c.known and isinstance(c.expect(side), Drop | Refuse):
             known += 1
             print(f"KNOWN {c.known}: {c.name} (as it is today)")
     print(f"{side}: {len(cases)} cases: {len(cases) - failed - known} as expected, {known} known, {failed} failed")

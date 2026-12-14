@@ -18,6 +18,8 @@ See the GNU General Public License for more details.
 //
 // cmap        CM_LoadMap on the file, then the collision map's counts, its checksum and its entity string
 // cmap_cache  the same map loaded again with flushmap 0 (the cached map, though its file is gone), then with flushmap 1
+// names       FS_NameInGameUnder ("env/", name) on the name the case's file holds (a sky's name): the answer and what it
+//             printed
 //
 // A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
 // engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
@@ -59,16 +61,22 @@ static const char *Field (const char *line, const char *key)
 	return NULL;
 }
 
-// the last error's message, with the quotes and line ends made harmless
-static const char *Quoted (void)
+// a message with the quotes and line ends made harmless
+static const char *QuotedText (const char *text)
 {
-	static char	quoted[sizeof (com_drop_msg)];
+	static char	quoted[512];
 	size_t		i;
 
-	for (i = 0; com_drop_msg[i] && i + 1 < sizeof (quoted); i++)
-		quoted[i] = (com_drop_msg[i] == '"' || com_drop_msg[i] == '\\' || com_drop_msg[i] == '\n') ? ' ' : com_drop_msg[i];
+	for (i = 0; text[i] && i + 1 < sizeof (quoted); i++)
+		quoted[i] = (text[i] == '"' || text[i] == '\\' || text[i] == '\n') ? ' ' : text[i];
 	quoted[i] = 0;
 	return quoted;
+}
+
+// the last error's message
+static const char *Quoted (void)
+{
+	return QuotedText (com_drop_msg);
 }
 
 static void WriteDrop (const char *name)
@@ -76,40 +84,79 @@ static void WriteDrop (const char *name)
 	fprintf (results, "result %s verdict=drop level=1 msg=\"%s\"\n", name, Quoted ());
 }
 
-static void WriteMap (unsigned checksum)
+// the contents of the points one unit above and below the world's first plane's origin, found through the world's head
+// node (the leaf in front and the leaf behind a map whose head node splits on z = 0, as the generated maps' do)
+static void WriteMap (unsigned checksum, const cmodel_t *world)
 {
 	char	hex[SHA256_HEX];
 	char	*ents = CM_EntityString ();
+	vec3_t	above = {0, 0, 1}, below = {0, 0, -1};
 
 	SHA256_Of (ents, strlen (ents), hex);
 	fprintf (results, " numtexinfo=%d numplanes=%d numbrushsides=%d numbrushes=%d numleafbrushes=%d numareaportals=%d"
 		" numareas=%d numvisibility=%d numleafs=%d numclusters=%d numnodes=%d numcmodels=%d checksum=%u entlen=%d entsha=%.16s",
 		numtexinfo, numplanes, numbrushsides, numbrushes, numleafbrushes, numareaportals, numareas, numvisibility,
 		numleafs, numclusters, numnodes, numcmodels, checksum, (int)strlen (ents), hex);
+	fprintf (results, " contents_above=%x contents_below=%x", (unsigned)CM_PointContents (above, world->headnode),
+		(unsigned)CM_PointContents (below, world->headnode));
 }
 
 // one load; false when an ERR_DROP refused the map (the error's message is com_drop_msg)
-static qboolean Load (const char *file, unsigned *checksum)
+static qboolean Load (const char *file, unsigned *checksum, cmodel_t **world)
 {
 	if (setjmp (abortframe))
 		return false;
-	CM_LoadMap ((char *)file, false, checksum);
+	*world = CM_LoadMap ((char *)file, false, checksum);
 	return true;
 }
 
 static void Run_Cmap (const char *name, const char *file)
 {
 	unsigned	checksum;
+	cmodel_t	*world;
 
 	Cvar_Set ("flushmap", "1");
-	if (!Load (file, &checksum))
+	if (!Load (file, &checksum, &world))
 	{
 		WriteDrop (name);
 		return;
 	}
 	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (checksum);
+	WriteMap (checksum, world);
 	fprintf (results, "\n");
+}
+
+static void NamesFlush (int target, char *buffer)
+{
+	(void)target;
+	(void)buffer;
+}
+
+// FS_NameInGameUnder on the name the file holds (it may be empty), with what it prints captured: verdict=ok when the
+// name stays in the game folders (nothing printed), else verdict=none and the line it printed
+static void Run_Names (const char *name, const char *file)
+{
+	static char	console[1024];
+	char		path[MAX_OSPATH], text[1024];
+	FILE		*f;
+	size_t		n = 0;
+	qboolean	in_game;
+
+	Com_sprintf (path, sizeof (path), "main/%s", file);		// the host runs in the game folder
+	f = fopen (path, "rb");
+	if (f)
+	{
+		n = fread (text, 1, sizeof (text) - 1, f);
+		fclose (f);
+	}
+	text[n] = 0;
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	in_game = FS_NameInGameUnder ("env/", text);
+	if (in_game)
+		fprintf (results, "result %s verdict=ok console=\"%s\"\n", name, QuotedText (console));
+	else
+		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
+	Com_EndRedirect ();
 }
 
 // the map, then the same name again with flushmap 0 after its file is removed (the loaded map answers, with the
@@ -117,10 +164,11 @@ static void Run_Cmap (const char *name, const char *file)
 static void Run_CmapCache (const char *name, const char *file)
 {
 	unsigned	first, second, third;
+	cmodel_t	*world;
 	char		path[MAX_OSPATH];
 
 	Cvar_Set ("flushmap", "1");
-	if (!Load (file, &first))
+	if (!Load (file, &first, &world))
 	{
 		WriteDrop (name);
 		return;
@@ -128,16 +176,16 @@ static void Run_CmapCache (const char *name, const char *file)
 	Cvar_Set ("flushmap", "0");
 	Com_sprintf (path, sizeof (path), "main/%s", file);		// the host runs in the game folder
 	remove (path);
-	if (!Load (file, &second))
+	if (!Load (file, &second, &world))
 	{
 		WriteDrop (name);
 		return;
 	}
 	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (first);
+	WriteMap (first, world);
 	fprintf (results, " checksum_again=%u", second);
 	Cvar_Set ("flushmap", "1");
-	if (Load (file, &third))
+	if (Load (file, &third, &world))
 		fprintf (results, " after_flush=loaded\n");
 	else
 		fprintf (results, " after_flush=drop after_flush_msg=\"%s\"\n", Quoted ());
@@ -178,6 +226,8 @@ int Loader_RunCases (const char *manifest_path, const char *out_path, const char
 			Run_Cmap (name, file);
 		else if (!strcmp (loader, "cmap_cache"))
 			Run_CmapCache (name, file);
+		else if (!strcmp (loader, "names"))
+			Run_Names (name, file);
 		else
 		{
 			fprintf (stderr, "case %s: no loader %s\n", name, loader);
