@@ -361,6 +361,17 @@ def print_levels() -> Scene:
 
 
 @scene
+def stuff_refused() -> Scene:
+    """The server sends the client a bind and a cvar only the player may set: the client refuses both and says what
+    it refused."""
+    s = new(stuff_refused)
+    s.sv(ENTER, "stuff", "bind f drop\n")
+    s.sv(ENTER + 2, "stuff", "set gl_driver none\n")
+    s.prints += ["bind can only be used locally: bind f drop", "gl_driver can only be used locally: set gl_driver none"]
+    return s
+
+
+@scene
 def stuff_game_change() -> Scene:
     """The server sends the client the text a server sends to load a new PAK file: an echo, disconnect, a game
     change and reconnect. The game change reloads the binds of main's config.cfg as the player's commands, so none

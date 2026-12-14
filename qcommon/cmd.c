@@ -932,6 +932,19 @@ char *Cmd_CompleteCommand (char *partial)
 }
 
 
+#define	CMD_REFUSED_ARGS	256		// the most of a refused command's arguments a refusal shows
+
+// src into dst (size characters) without its control characters, cut to fit
+static void Cmd_PrintableText (char *dst, int size, const char *src)
+{
+	int		n = 0;
+
+	for ( ; *src && n < size - 1 ; src++)
+		if ((unsigned char)*src >= ' ' && *src != 127)
+			dst[n++] = *src;
+	dst[n] = 0;
+}
+
 /*
 ============
 Cmd_LocalOnly
@@ -950,6 +963,7 @@ qboolean Cmd_LocalOnly (char *name)
 		"r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "patch_snapshot", "patch_create",
 		"link", "nextserver", "bind", "unbind", "unbindall", "map", "gamemap", "demomap"
 	};
+	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];
 	int		i;
 
 	if (!cmd_from_server)
@@ -957,7 +971,10 @@ qboolean Cmd_LocalOnly (char *name)
 	for (i = 0 ; i < (int)(sizeof(local_only) / sizeof(local_only[0])) ; i++)
 		if (!Q_strcasecmp (name, local_only[i]))
 		{
-			Com_Printf ("%s can only be used locally\n", name);
+			Cmd_PrintableText (cmd, sizeof(cmd), cmd_argv[0]);
+			Cmd_PrintableText (args, sizeof(args), cmd_args);
+			Com_Printf ("%s can only be used locally: %s%s%s\n", name, cmd, args[0] ? " " : "", args);
+			KPLOG (LA_CORE, LL_INFO, "cmd.refused", "cmd=%s args=%s", KPLog_Q (cmd), KPLog_Q (args));
 			return true;
 		}
 	return false;
