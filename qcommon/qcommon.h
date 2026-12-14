@@ -397,6 +397,10 @@ void Cbuf_AddServerText (char *text);
 // the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
 // commands and cvars.
 
+void Cbuf_AddLocalText (char *text);
+// the same for text the engine makes from the player's own files (a game change's binds and autoexec.cfg): it executes
+// as the player's text even when server text adds it.
+
 qboolean Cmd_LocalOnly (char *name);
 // true, with a message, when server text runs and name is a command or cvar only the player may use
 
@@ -426,6 +430,9 @@ void Cbuf_CopyToDefer (void);
 void Cbuf_InsertFromDefer (void);
 // These two functions are used to defer any pending commands while a map
 // is being loaded
+
+void Cbuf_Abort (void);
+// after an error left a command: the text left keeps its mode, and what runs next is the player's
 
 //===========================================================================
 

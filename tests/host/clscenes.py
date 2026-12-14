@@ -57,6 +57,8 @@ class Scene:
     sv_lines: list[tuple[int, int, str]] = field(default_factory=list)  # map, frame, line
     cl_lines: list[str] = field(default_factory=list)
     maps: int = 0  # the changemap lines so far
+    prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
+    never: list[str] = field(default_factory=list)  # text no line of it may hold
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -355,6 +357,21 @@ def print_levels() -> Scene:
     s.sv(ENTER + 4, "cprint", "a print to the player alone")
     s.sv(ENTER + 5, "center", "one line in the centre")
     s.sv(ENTER + 9, "center", "three lines\nin the centre\nof the screen")
+    return s
+
+
+@scene
+def stuff_game_change() -> Scene:
+    """The server sends the client the text a server sends to load a new PAK file: an echo, disconnect, a game
+    change and reconnect. The game change reloads the binds of main's config.cfg as the player's commands, so none
+    is refused, and the player's own commands after it are the player's too."""
+    s = new(stuff_game_change)
+    s.cl(50, "bind j +moveup")
+    s.sv(ENTER, "stuff", "echo Reconnecting to load the new PAK file...\ndisconnect\ngame -\nreconnect\n")
+    s.cl(200, "bind k kill")
+    s.cl(210, "bindlist")
+    s.prints += ["Reloaded binds", 'j "+moveup"', 'k "kill"']
+    s.never.append("can only be used locally")
     return s
 
 

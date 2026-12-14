@@ -754,7 +754,7 @@ qboolean Key_QueueBindings (const char *path)
 	fclose (f);
 	text[len] = 0;
 
-	Cbuf_AddText ("unbindall\n");
+	Cbuf_AddLocalText ("unbindall\n");
 	for (line = text; line; line = end ? end + 1 : NULL)
 	{
 		end = strchr (line, '\n');
@@ -762,8 +762,8 @@ qboolean Key_QueueBindings (const char *path)
 			*end = 0;
 		if (!strncmp (line, "bind ", 5))
 		{
-			Cbuf_AddText (line);
-			Cbuf_AddText ("\n");
+			Cbuf_AddLocalText (line);
+			Cbuf_AddLocalText ("\n");
 		}
 	}
 	Z_Free (text);

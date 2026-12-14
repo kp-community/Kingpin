@@ -25,9 +25,11 @@ See the GNU General Public License for more details.
 #define TAG_GAME	765		// freed when the game ends
 #define TAG_LEVEL	766		// freed at each map
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
-// the two messages the game writes itself (qcommon/qcommon.h): the layout string and the inventory's counts
+// the messages the game writes itself (qcommon/qcommon.h): the layout string, the inventory's counts and text for the
+// client's command buffer
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
+#define SVC_STUFFTEXT	13
 
 // the client's layout commands (client/cl_scrn.c): health and armour, ammunition with its icon (stat 2), cash, a
 // string, a scoreboard string, a picture, and a number drawn while stat 14 (the frags) is not 0
@@ -442,6 +444,13 @@ static qboolean Scene_Run (int argc, char **argv)
 	}
 	else if (!strcmp (verb, "inventory"))
 		Scene_Inventory (argc, argv);
+	else if (!strcmp (verb, "stuff"))
+	{
+		Scene_Need (argc, 1, verb);
+		gi.WriteByte (SVC_STUFFTEXT);
+		gi.WriteString (argv[3]);
+		gi.unicast (Scene_Player (verb), true);
+	}
 	else if (!strcmp (verb, "ps"))
 		Scene_Ps (argc, argv);
 	else if (!strcmp (verb, "portal"))

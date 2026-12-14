@@ -485,9 +485,20 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, fl
     return code, seconds
 
 
+def console_problem(scene: clscenes.Scene, play: Path) -> str:
+    """what the play's console output lacks of the scene's prints, or holds of its never text; "" when nothing"""
+    lines = (play / "console.log").read_text(errors="replace").splitlines()
+    missing = [p for p in scene.prints if p not in lines]
+    if missing:
+        return f"the console does not show {missing[0]!r}"
+    found = [line for line in lines for text in scene.never if text in line]
+    return f"the console shows {found[0]!r}" if found else ""
+
+
 def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | None) -> str:
-    """plays the scene twice, each time in a new home folder: both plays must end without an error and give the same
-    digest and client-state log, and the log's hashes must be its hash file's. Returns "ok" or "fail"."""
+    """plays the scene twice, each time in a new home folder: both plays must end without an error, show the scene's
+    prints and none of its never text, and give the same digest and client-state log, and the log's hashes must be
+    its hash file's. Returns "ok" or "fail"."""
     scene = write_scene(name, out)
     plays, times = [], []
     for n in (1, 2):
@@ -495,6 +506,10 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
         code, seconds = play_scene(a.kphost, a.game, scene, play)
         if code:
             print(f"{name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
+            return "fail"
+        problem = console_problem(clscenes.SCENES[name](), play)
+        if problem:
+            print(f"{name}: FAIL: play {n}: {problem} (see {play / 'console.log'})")
             return "fail"
         plays.append(play)
         times.append(seconds)

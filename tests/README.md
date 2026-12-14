@@ -424,14 +424,16 @@ cl 140 +forward
   `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
   `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
   `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
-  open|closed`, `changemap MAP`. Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may
-  move). The game checks each line: a wrong one ends the map with a game error naming the line, and the scene fails.
+  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `changemap MAP`. Entity
+  numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong
+  one ends the map with a game error naming the line, and the scene fails.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
 whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,
-and the log's hashes must be those of `host/hashes/scenes/<scene>.clhash`, whose `recording` line is the scene file's
-SHA-256 and whose `set` line names the frame time and the profile's hash. A play takes about a tenth of a second.
+their console output must hold each line of the scene's `prints` and no line holding text of its `never` list, and the
+log's hashes must be those of `host/hashes/scenes/<scene>.clhash`, whose `recording` line is the scene file's SHA-256
+and whose `set` line names the frame time and the profile's hash. A play takes about a tenth of a second.
 
 ```
 python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game \

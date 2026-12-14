@@ -1106,7 +1106,7 @@ void FS_ExecAutoexec (void)
 		Sys_FindClose ();
 	}
 	if (found)
-		Cbuf_AddText ("exec autoexec.cfg\n");
+		Cbuf_AddLocalText ("exec autoexec.cfg\n");
 }
 
 

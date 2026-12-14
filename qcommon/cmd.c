@@ -158,6 +158,19 @@ void Cbuf_AddServerText (char *text)
 
 /*
 ============
+Cbuf_AddLocalText
+
+Adds command text the engine made from the player's own files at the end of the buffer, as the player's text even while
+server text runs
+============
+*/
+void Cbuf_AddLocalText (char *text)
+{
+	Cbuf_Add (text, false);
+}
+
+/*
+============
 Cbuf_Insert
 
 Adds command text immediately after the current command, as server text when server is set (text inserted while a line of server text
@@ -267,6 +280,25 @@ void Cbuf_ExecuteText (int exec_when, char *text)
 
 /*
 ============
+Cbuf_SetSource
+
+Commands run as server text from here on when server is set; the text left in the buffer starts in the mode it was in (the
+size checks leave room for the mark)
+============
+*/
+static void Cbuf_SetSource (qboolean server)
+{
+	if (cmd_text.cursize && cmd_from_server != server)
+	{
+		memmove (cmd_text.data + 1, cmd_text.data, cmd_text.cursize);
+		cmd_text.data[0] = cmd_from_server ? CBUF_SERVER : CBUF_LOCAL;
+		cmd_text.cursize++;
+	}
+	cmd_from_server = server;
+}
+
+/*
+============
 Cbuf_Execute
 ============
 */
@@ -345,14 +377,19 @@ void Cbuf_Execute (void)
 		}
 	}
 
-	// the text left for later starts in the mode this stopped in (the size checks leave room for the mark)
-	if (cmd_text.cursize && cmd_from_server != outer)
-	{
-		memmove (cmd_text.data + 1, cmd_text.data, cmd_text.cursize);
-		cmd_text.data[0] = cmd_from_server ? CBUF_SERVER : CBUF_LOCAL;
-		cmd_text.cursize++;
-	}
-	cmd_from_server = outer;
+	Cbuf_SetSource (outer);
+}
+
+/*
+============
+Cbuf_Abort
+
+After an error left a command (Com_Error): the text left in the buffer keeps its mode, and what runs next is the player's
+============
+*/
+void Cbuf_Abort (void)
+{
+	Cbuf_SetSource (false);
 }
 
 
