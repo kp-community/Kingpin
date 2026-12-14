@@ -430,9 +430,16 @@ cl 140 +forward
   `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
   `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
   `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
-  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `changemap MAP`. Entity
-  numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong
-  one ends the map with a game error naming the line, and the scene fails.
+  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
+  that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent` address; 1 until it says
+  otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME ATTENUATION`,
+  `tent TARGET X Y Z` (an explosion; TARGET is `all`, `phs`, `pvs`, `all_r`, `phs_r`, `pvs_r`, `unicast` or
+  `unicast_r`: the suffix `_r` is a reliable message), `damage SLOT AMOUNT BY` (the health goes down; at 0 the client is
+  dead, the game prints who was killed by whom, and BY gets a frag), `respawn SLOT` (back at the start, spectating, with
+  100 health), `idle` (the game asks to be suspended while the server is empty), `changemap MAP`. Entity numbers start
+  at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong one ends the map
+  with a game error naming the line, and the scene fails. The game answers a client's `players` command with a line
+  `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its arguments.
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 
