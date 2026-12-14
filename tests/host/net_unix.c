@@ -21,13 +21,13 @@ See the GNU General Public License for more details.
 // direction, by their position from the first (connectionless ones count). They are applied where a datagram is sent;
 // one that is held is delivered by Host_Release when it is due, or when the second datagram of its swap is sent. The
 // bytes of a datagram are never changed.
+#include <limits.h>
+
 #define NET_GetPacket	NET_UdpGetPacket
 #define NET_SendPacket	NET_UdpSendPacket
 #include "../../unix/net_udp.c"		// NOLINT(bugprone-suspicious-include)
 #undef NET_GetPacket
 #undef NET_SendPacket
-
-#include <limits.h>
 
 #include "../server/svclient.h"
 #include "host.h"
@@ -102,7 +102,7 @@ static qboolean ParseNumber (const char **s, int *value)
 	SkipSpace (s);
 	for (; **s >= '0' && **s <= '9' && digits < 9; (*s)++, digits++)
 		n = n * 10 + **s - '0';
-	if (!digits || **s > ' ')
+	if (!digits || (**s > ' ' && strncmp (*s, "..", 2)))
 		return false;
 	*value = n;
 	return true;
@@ -111,12 +111,11 @@ static qboolean ParseNumber (const char **s, int *value)
 // a position, N or N..M
 static qboolean ParseRange (const char **s, int *first, int *last)
 {
-	SkipSpace (s);
-	for (*first = 0; **s >= '0' && **s <= '9'; (*s)++)
-		*first = *first * 10 + **s - '0';
+	if (!ParseNumber (s, first))
+		return false;
 	*last = *first;
 	if ((*s)[0] != '.' || (*s)[1] != '.')
-		return **s <= ' ';
+		return true;
 	*s += 2;
 	return ParseNumber (s, last) && *last >= *first;
 }
