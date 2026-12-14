@@ -88,6 +88,11 @@ void	Svrec_Print (const char *text);						// console text
 void	Svrec_State (void);									// after each wake
 void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also before the first wake
 
+// net_unix.c: the server scenario's impairment schedule (tests/README.md, "The server scenarios")
+int		Host_Impair (const char *line);	// a net line of the scenario; false: not one
+int		Host_NextHeld (void);			// when the next held datagram is due (INT_MAX: none)
+void	Host_Release (int now);			// delivers the held datagrams due by now
+
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);
 

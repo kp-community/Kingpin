@@ -527,6 +527,15 @@ expect 1 spawned at 1500
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
   line holds TEXT, both as the log writes them (`\x0a` is a new line).
+- `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
+  `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
+  c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net
+  swap s2c 2 70 71` holds the 70th until the 71st is sent and delivers it after that, and `net delay c2s 1 120 by 150`
+  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). Up to 64 lines; the
+  host applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The
+  bytes of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
+  datagram leaves its `out` line, and an `in` line when it reads, so a lost `c2s` datagram leaves none; the next
+  datagrams then acknowledge older sequences, and a delayed one is read when it is due.
 - `file PATH`: a file the play writes under its game folder (`demos/NAME.dm2`, in the home folder's `.kingpin/main`);
   `svplay.py` requires every play to write the same bytes and puts the file's hash in the hash file.
 

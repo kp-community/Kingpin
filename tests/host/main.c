@@ -256,6 +256,8 @@ static void ReadServer (const char *path)
 			server_end = time;
 		else if (!strcmp (verb, "client") && AddClient (path, line))
 			line = "";
+		else if (!strcmp (verb, "net") && Host_Impair (line))
+			line = "";
 		else
 			line = verb;
 		if (*line)
@@ -432,7 +434,7 @@ static qboolean Run (void)
 Server mode: the wakes until Sys_Quit (the scenario's end); false when the run failed first. Before each wake the
 scripted clients send what is due, and the server reads it in the wake. With --wake every the server wakes every
 millisecond, the nearest picture of the dedicated server's own loop; with --wake events only when a client sends, an
-operator's line or the next server frame is due (SV_Frame's sv.time).
+operator's line, the next held datagram (Host_NextHeld) or the next server frame is due (SV_Frame's sv.time).
 */
 static qboolean RunServer (void)
 {
@@ -448,6 +450,8 @@ static qboolean RunServer (void)
 			next = now + (due < 1 ? 1 : due > 100 ? 100 : due);
 			if (Svclient_NextDue () < next)
 				next = Svclient_NextDue ();
+			if (Host_NextHeld () < next)
+				next = Host_NextHeld ();
 			if (next_at < num_at && at[next_at].frame < next)
 				next = at[next_at].frame;
 			if (next <= now)
@@ -461,6 +465,7 @@ static qboolean RunServer (void)
 
 		host_time = next;
 		Svrec_Wake (next, next - now);
+		Host_Release (next);
 		Svclient_Frame (next);
 		Qcommon_Frame (next - now);
 		Svrec_State ();
