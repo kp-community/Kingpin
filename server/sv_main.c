@@ -63,7 +63,7 @@ cvar_t	*g_idle;
 cvar_t	*sv_uptime;
 cvar_t	*sv_snap_nearest;
 static time_t	sv_start_time;	// SV_Init, for sv_uptime
-static unsigned int	sv_randseed = 1;	// SV_Rand's generator
+static unsigned int	sv_randseed;	// SV_Rand's generator: sv_seed, or from the system's random source (SV_Init)
 
 void Master_Shutdown (void);
 
@@ -301,7 +301,6 @@ void SVC_GetChallenge (void)
 	int		i;
 	int		oldest;
 	int		oldestTime;
-	int		high;
 
 	oldest = 0;
 	oldestTime = 0x7fffffff;
@@ -321,8 +320,8 @@ void SVC_GetChallenge (void)
 	if (i == MAX_CHALLENGES)
 	{
 		// overwrite the oldest
-		high = SV_Rand ();
-		svs.challenges[oldest].challenge = ((high << 16) ^ SV_Rand ()) & 0x7fffffff;
+		Sys_RandomBytes (&svs.challenges[oldest].challenge, sizeof(svs.challenges[oldest].challenge));
+		svs.challenges[oldest].challenge &= 0x7fffffff;
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -932,9 +931,7 @@ void SV_Frame (int msec)
 
     svs.realtime += msec;
 
-	// keep the random time dependent
 	SV_StepClientRand ();
-	SV_Rand ();
 
 	// check timeouts
 	SV_CheckTimeouts ();
@@ -1180,6 +1177,9 @@ void SV_Init (void)
 	sv_uptime = Cvar_Get ("sv_uptime", "0", 0);
 	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_start_time = time (NULL);
+	sv_randseed = (unsigned int)strtoul (Cvar_Get ("sv_seed", "0", CVAR_NOSET)->string, NULL, 10);
+	if (!sv_randseed)
+		Sys_RandomBytes (&sv_randseed, sizeof(sv_randseed));
 
 	sv_noreload = Cvar_Get ("sv_noreload", "0", 0);
 

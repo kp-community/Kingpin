@@ -263,7 +263,8 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
 - The host starts the engine with `noudp 1` (no socket), `con_loglevel warn` (the log's records carry real time,
-  and the console is drawn) and `cl_demowait 0` (a demo ends at its end instead of holding its last frame). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame) and
+  `sv_seed 1` (the server's random numbers repeat). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
 
 The tests:
 
@@ -593,26 +594,27 @@ scenario sha256=<the scenario file and its input files>
 content generated
 game stub
 reference preset=linux-gcc
-set profile=<16 hex>
-wire wake=every clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
-state wake=every ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
-wire wake=events ...
-state wake=events ...
+set profile=<16 hex> wake=any
+wire clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
+state ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
   says where it starts. It is the check that what the clients receive did not change.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
-- One `wire` and one `state` line per wake schedule. Today the two schedules give different wire hashes: the server
-  draws a random number at every wake, so the challenges it hands out (and with them each move's checksum byte), and
-  the spawn count after `map`, depend on how often it woke. `svplay.py wakes` shows the difference field by field.
 - `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
-  `sv_enforcetime`, whatever the defaults are). GCC and Clang give the same file; there are no `raw` lines.
+  `sv_enforcetime`, whatever the defaults are), and `wake=any`: both wake schedules give these hashes. GCC and Clang
+  give the same file; there are no `raw` lines.
+
+The numbers that are random in a real server repeat in a play: the spawn count comes from the server's generator,
+which the host seeds with `sv_seed 1`, and the challenges from the system's random source, which the host's system
+layer gives as a fixed sequence.
 
 A scenario's check: it is played twice under `--wake every` and once under `--wake events`, each time in a new home
 folder. Every play must end without an error and meet the scenario's `expect` lines; the two plays under the same
 schedule must give the same log; each client in the game must have been sent a datagram in every ten server frames;
-and the logs' hashes must be those of the hash file. A scenario plays in well under a second.
+the two schedules must give the same hashes; and those must be the hash file's. A scenario plays in well under a
+second.
 
 ```
 python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost \
