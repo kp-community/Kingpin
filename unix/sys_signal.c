@@ -18,11 +18,11 @@ See the GNU General Public License for more details.
  * A crash (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT), in the engine or in the game library, or a fatal Com_Error writes
  * to crash/kingpin-<date>-<time>.log, named after the start of the run: what happened, the build, for a crash the
  * registers and the call stack, then the whole log ring (every record still in memory, debug included, whatever
- * log_file says). A second report of the same run is added to the file. A line of the call stack is
- * module(+offset) [address]: addr2line -f -e <module> <offset> names the function and the line. crash/ is beside the log
- * file, in Sys_LogDir: the home folder (~/.kingpin/crash), or beside the executable when there is no home folder. The
- * open log file, if any, gets the crash line too. After a crash the signal is raised again with the system's own action, so the exit status (and a core
- * file, where enabled) is the signal's.
+ * log_file says; private details taken out as in the log file). A second report of the same run is added to the file.
+ * A line of the call stack is module(+offset) [address]: addr2line -f -e <module> <offset> names the function and the
+ * line. crash/ is beside the log file, in Sys_LogDir: the home folder (~/.kingpin/crash), or beside the executable when
+ * there is no home folder. The open log file, if any, gets the crash line too. After a crash the signal is raised again
+ * with the system's own action, so the exit status (and a core file, where enabled) is the signal's.
  * The crash handler runs on its own stack and calls only functions that are safe in a signal handler, apart from the
  * log ring's, which take its lock only if it is free (qcommon/kplog.c).
  *

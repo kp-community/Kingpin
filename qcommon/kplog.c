@@ -412,7 +412,7 @@ static int FormatLine (double t, int frame, int level, int area, int flags, cons
 // ---------------------------------------------------------------------------------------------------------------------
 // privacy (log_private 1, the default): what the log file and a crash report get has the home folder as ~, the user name
 // as <user>, the values of password cvars and the word after a word that names a password as ***, internet addresses
-// without their last part, typed rcon and say commands without their arguments, and no chat. The ring and the console
+// without their last part, rcon and say commands without their arguments, and no chat. The ring and the console
 // keep the text as it was printed.
 
 #define PRIV_SECRETS	8
@@ -421,7 +421,8 @@ static char		priv_home[MAX_LOGPATH], priv_user[64];
 static cvar_t	*priv_vars[PRIV_SECRETS];			// the cvars named *password* (PrivacyFrame)
 static char		priv_secret[PRIV_SECRETS][256];		// their values, copied on the main thread
 static int		priv_numvars;
-static const char	*priv_commands[] = { "rcon", "say", "say_team" };	// typed commands written without their arguments
+static int		priv_on = 1;						// log_private, copied on the main thread
+static const char	*priv_commands[] = { "rcon", "say", "say_team" };	// commands written without their arguments
 
 static int IsSep (int c)
 {
@@ -538,13 +539,20 @@ static void PrivacyInit (void)
 		Com_sprintf (priv_user, sizeof(priv_user), "%s", user);
 }
 
-// on the main thread: the values of the password cvars, which other threads and a crash report cannot read from the cvars
-// themselves. The cvars are looked for again every 64 frames.
+// on the main thread: log_private and the values of the password cvars, which other threads and a crash report cannot
+// read from the cvars themselves. The cvars are looked for again every 64 frames.
 static void PrivacyFrame (void)
 {
 	cvar_t	*var;
-	int		i;
+	int		i, on;
 
+	on = log_private->value != 0;
+	if (on != priv_on)
+	{
+		Lock ();
+		priv_on = on;
+		Unlock ();
+	}
 	if (!(log_frame & 63))
 	{
 		Lock ();
@@ -595,7 +603,7 @@ static void HidePaths (char *buf, int *n, int size)
 static void HideSecrets (char *buf, int *n, int size)
 {
 	char	*s;
-	int		i, len;
+	int		i, len, quoted;
 
 	for (i = 0 ; i < priv_numvars ; i++)
 	{
@@ -610,24 +618,31 @@ static void HideSecrets (char *buf, int *n, int size)
 	{
 		while (*s && *s != ' ' && *s != '"')
 			s++;
+		if (*s == '"')
+			s++;
 		while (*s == ' ')
 			s++;
-		for (len = 0 ; s[len] && s[len] != ' ' && s[len] != '"' ; len++)
+		quoted = *s == '"' || (s[0] == '\\' && s[1] == '"');
+		if (quoted)
+			s += 1 + (*s == '\\');
+		for (len = 0 ; s[len] && s[len] != '"' && (quoted || s[len] != ' ') ; len++)
 			;
+		if (quoted && len && s[len - 1] == '\\')
+			len--;
 		if (len)
 			s = Splice (buf, n, size, s, len, "***");
 	}
 }
 
-// a command typed at the console, which echoes it after "]": rcon, say and say_team without their arguments
+// rcon, say and say_team at the start of a record (as the console echoes a typed command, after "]", or as a server prints
+// a remote rcon) without their arguments
 static void HideCommand (char *buf, int *n)
 {
-	char	*s;
+	char	*s = buf;
 	int		i, len;
 
-	if (buf[0] != ']')
-		return;
-	s = buf + 1 + IsSep (buf[1]);
+	if (s[0] == ']')
+		s += 1 + IsSep (s[1]);
 	for (i = 0 ; i < (int)(sizeof(priv_commands) / sizeof(priv_commands[0])) ; i++)
 	{
 		len = (int)strlen (priv_commands[i]);
@@ -648,7 +663,8 @@ static void HideAddresses (char *buf, int *n, int size)
 
 	for (s = buf ; *s ; )
 	{
-		if ((s == buf || (!isdigit ((unsigned char)s[-1]) && s[-1] != '.')) && (len = AddressAt (s, part)) != 0 && AddressPublic (part))
+		if ((s == buf || (!isdigit ((unsigned char)s[-1]) && s[-1] != '.'))
+			&& (len = AddressAt (s, part)) != 0 && AddressPublic (part))
 		{
 			cut = s + len;
 			while (cut[-1] != '.')
@@ -666,7 +682,7 @@ static const char *FileText (int flags, const char *text, char *buf, int size)
 {
 	int		n;
 
-	if (log_private && !log_private->value)
+	if (!priv_on)
 		return text;
 	if (flags & LF_CHAT)
 		return NULL;
@@ -1397,7 +1413,8 @@ static const char *FileEnd (const char *path)
 	n = fread (tail, 1, sizeof(tail) - 1, f);
 	fclose (f);
 	tail[n] = 0;
-	if (strstr (tail, " area=core ev=crash ") || strstr (tail, " area=core ev=fatal ") || strstr (tail, " area=core ev=sys.error "))
+	if (strstr (tail, " area=core ev=crash ") || strstr (tail, " area=core ev=fatal ")
+		|| strstr (tail, " area=core ev=sys.error "))
 		return "crash";
 	if (strstr (tail, " area=core ev=log.end "))
 		return "quit";
@@ -1484,7 +1501,6 @@ void KPLog_Frame (void)
 	if (!log_file)
 		return;
 	PrivacyFrame ();
-	// the levels first: a config that sets log_file and log_level together gets the new file at the new level
 	if (log_level->modified)
 	{
 		log_level->modified = false;

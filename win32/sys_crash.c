@@ -17,9 +17,9 @@ See the GNU General Public License for more details.
  *
  * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe (Sys_LogDir,
  * beside the log file): what happened, then the whole log ring (every record still in memory, debug included, whatever
- * log_file says; private details taken out as in the log file). An exception also writes
- * a minidump (.dmp, dbghelp.dll loaded at run time) and a list of the return-address candidates on the stack as
- * module+offset, which the build's .map files resolve (the optimised build has no frame pointers to walk).
+ * log_file says; private details taken out as in the log file). An exception also writes a minidump (.dmp, dbghelp.dll
+ * loaded at run time) and a list of the return-address candidates on the stack as module+offset, which the build's .map
+ * files resolve (the optimised build has no frame pointers to walk).
  * The open log file, if any, gets the crash line too. Windows' own handling (the error dialog, a debugger) then goes on.
  */
 #include <stdatomic.h>
