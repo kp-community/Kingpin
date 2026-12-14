@@ -95,6 +95,7 @@ class Clients:
 
     slots: dict[str, tuple[str, str]] = field(default_factory=dict)  # slot: scripted client, state
     changes: list[tuple[int, dict[str, str]]] = field(default_factory=list)  # time, scripted client: state
+    suppressed: set[str] = field(default_factory=set)  # the scripted clients that had frames suppressed
 
     def apply(self, line: str, now: int) -> None:
         words = cldiff.split_quoted(line)
@@ -103,6 +104,9 @@ class Clients:
         client, state = self.slots.get(words[1], ("0", "free"))
         f = cldiff.fields(words[2:])
         self.slots[words[1]] = (f.get("client", client), f.get("state", state))
+        suppress = f.get("suppress", "0")
+        if suppress.isdigit() and int(suppress) > 0:
+            self.suppressed.add(self.slots[words[1]][0])
         self.changes.append((now, self.states()))
 
     def states(self) -> dict[str, str]:
@@ -130,8 +134,14 @@ def expectation(line: str, clients: Clients, sent: list[tuple[str, str]], consol
     """why the log does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
     <client> sent "<text>"" (a connectionless datagram to the client starts with text) and "expect con "<text>""
-    (a console line holds text), the strings as the log writes them"""
+    (a console line holds text), the strings as the log writes them; "expect <client> gaps" (the client is not held to
+    the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl line of the client has
+    suppress above 0)"""
     words = cldiff.split_quoted(line)
+    if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
+        return ""
+    if len(words) == 3 and words[2] == "suppressed":  # noqa: PLR2004
+        return "" if words[1] in clients.suppressed else "no frame was suppressed"
     if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
         found = clients.at(int(words[4])).get(words[1], "free")
         return "" if found == words[2] else f"it is {found}"
@@ -153,8 +163,15 @@ def expectations(scenario: Path, log: Path) -> list[str]:
     return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console))]
 
 
-def unsent(log: cldiff.Log) -> list[str]:
-    """the scripted clients that were in the game for ten server frames and were sent no datagram in them"""
+def exempt_clients(scenario: Path) -> set[str]:
+    """the scripted clients the scenario's "expect N gaps" lines exempt from unsent"""
+    lines = (x.split() for x in scenario.read_text().splitlines() if x.startswith("expect "))
+    return {w[1] for w in lines if len(w) == 3 and w[2] == "gaps"}  # noqa: PLR2004
+
+
+def unsent(log: cldiff.Log, exempt: set[str]) -> list[str]:
+    """the scripted clients, but those in exempt, that were in the game for ten server frames and were sent no datagram
+    in them"""
     clients, spawned, failed = Clients(), list[set[str]](), list[str]()
     for g in log.groups:
         for line in g.state:
@@ -165,7 +182,7 @@ def unsent(log: cldiff.Log) -> list[str]:
         sent = {cldiff.wire_client(x) for g in block for x in g.wire if x.startswith("out ")}
         failed.extend(
             f"client {c} was sent nothing in frames {block[0].frame}..{block[-1].frame}"
-            for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent)
+            for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent - exempt)
         )
     return failed
 
@@ -277,7 +294,7 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
     files, why = written_files(scenario, out, list(plays))
     failed += [why] if why else []
-    failed += unsent(logs[WAKES[0]])
+    failed += unsent(logs[WAKES[0]], exempt_clients(scenario))
     if hash_lines(logs[WAKES[0]]) != hash_lines(logs[WAKES[1]]):
         failed.append("the wake schedules give different hashes (svplay.py wakes shows the difference)")
     if {k: v for k, v in untraced.items() if k != "trace"} != {

@@ -548,6 +548,16 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Need (argc, 1, verb);
 		gi.cprintf (Scene_Player (verb), PRINT_HIGH, "%.200s\n", argv[3]);
 	}
+	else if (!strcmp (verb, "flood"))
+	{
+		int		i, count;
+
+		Scene_Need (argc, 3, verb);
+		ent = Scene_Slot (argv[3]);
+		count = Scene_Int (argv[4], 1, 200);
+		for (i = 0; i < count; i++)
+			gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
+	}
 	else if (!strcmp (verb, "center"))
 	{
 		Scene_Need (argc, 1, verb);

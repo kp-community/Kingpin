@@ -95,6 +95,7 @@ class Scenario:
     clients: list[Client] = field(default_factory=list)
     sets: list[tuple[str, str]] = field(default_factory=list)
     ops: list[tuple[int, str]] = field(default_factory=list)
+    nets: list[str] = field(default_factory=list)
     sv_lines: list[tuple[int, str]] = field(default_factory=list)
     expects: list[str] = field(default_factory=list)
     written: list[str] = field(default_factory=list)
@@ -123,6 +124,11 @@ class Scenario:
     def op(self, time: int, command: str) -> None:
         self.ops.append((time, command))
 
+    def net(self, line: str) -> None:
+        """an impairment of one scripted client's datagrams in one direction (the net line without its first word,
+        tests/README.md)"""
+        self.nets.append(line)
+
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((frame, " ".join(["sv", str(frame), *(str(w) for w in words)])))
 
@@ -136,6 +142,14 @@ class Scenario:
     def expect_con(self, text: str) -> None:
         """the server's console printed a line with text in it (as the log writes it)"""
         self.expects.append(f'expect con "{text}"')
+
+    def expect_gaps(self, number: int) -> None:
+        """client number is not held to being sent a datagram in every ten server frames"""
+        self.expects.append(f"expect {number} gaps")
+
+    def expect_suppressed(self, number: int) -> None:
+        """the server suppressed the frames to client number (its rate was too low) at some time"""
+        self.expects.append(f"expect {number} suppressed")
 
     def file(self, path: str) -> None:
         """a file the play writes under its game folder: svplay.py requires every play to write the same bytes and
@@ -158,7 +172,17 @@ class Scenario:
         sets = [f"set {n} {v}" for n, v in self.sets]
         ops = [f"op {t} {command}" for t, command in sorted(self.ops, key=lambda o: o[0])]
         sv = [line for _, line in sorted(self.sv_lines, key=lambda t: t[0])]
-        body = [*head, f"map {MAP}", f"set maxclients {self.maxclients}", *sets, f"end {self.end}", *clients, *ops, *sv]
+        body = [
+            *head,
+            f"map {MAP}",
+            f"set maxclients {self.maxclients}",
+            *sets,
+            f"end {self.end}",
+            *clients,
+            *ops,
+            *(f"net {n}" for n in self.nets),
+            *sv,
+        ]
         out = {f"{name}.txt": "\n".join([*body, *self.expects, *(f"file {p}" for p in self.written)]) + "\n"}
         out.update({f"{name}.{c.number}.txt": c.text() for c in self.clients})
         return out
@@ -532,4 +556,82 @@ def downloads() -> Scenario:
         c.cmd(f"nextdl2 {chunk}")
     c.move(100)
     s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
+def loss() -> Scenario:
+    """Two clients walk for ten seconds while datagrams are lost, repeated, swapped and delayed in both directions, and
+    all the datagrams of the server to one client are lost for three seconds, more than the frames the server keeps.
+    The game changes a configstring while that client is cut off."""
+    s = new(loss, 12000)
+    for join in (500, 700):
+        walk(s.client(join), [(1000, 0, 40, 0, 0), (1000, 180, 40, 0, 0)], 10000)
+    s.net("drop c2s 1 40")
+    s.net("drop c2s 1 60..62")
+    s.net("dup c2s 1 80")
+    s.net("swap c2s 1 100 101")
+    s.net("delay c2s 1 120 by 150")
+    s.net("drop s2c 2 30")
+    s.net("dup s2c 2 50")
+    s.net("swap s2c 2 70 71")
+    s.net("drop s2c 1 50..80")
+    s.sv(60, "cs", "general", 1, '"during the gap"')
+    s.expect(1, "spawned", 11000)
+    s.expect(2, "spawned", 11000)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def timeout() -> Scenario:
+    """The operator sets the timeout to four seconds. One client stops sending after two seconds of moves, one leaves
+    without a word, and one stays: the server drops the first two as timed out, straight to a free slot."""
+    s = new(timeout, 11000)
+    s.op(1, "timeout 4")
+    c = s.client(500)
+    c.move(2000)
+    c.wait(20000)
+    s.client(700, 3000, options=("silent",)).move(2300)
+    s.client(900).move(10000)
+    s.expect_con("timed out")
+    s.expect(1, "spawned", 6500)
+    s.expect(2, "spawned", 6500)
+    s.expect(1, "free", 7500)
+    s.expect(2, "free", 7500)
+    s.expect(3, "spawned", 10500)
+    s.expect_gaps(1)
+    s.expect_gaps(2)
+    return s
+
+
+@scenario
+def rate() -> Scenario:
+    """One client has a rate of 1000 and one the default; both stand in the near room while twenty entities move
+    there, more than the low rate lets through, so the server suppresses frames to the first."""
+    s = new(rate, 8000)
+    s.client(500, rate=1000).move(7000)
+    s.client(700).move(7000)
+    for i in range(20):
+        s.sv(5, "spawn", s.first + i, BOX, 100 + 10 * i, 64, 0)
+        s.sv(5, "glide", s.first + i, 0, 4, 0, 0, 10, 0, 100)
+    s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
+    s.expect_suppressed(1)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def reliable_overflow() -> Scenario:
+    """The game prints forty long lines to one client in one frame, more than a reliable message holds: the server
+    drops that client and the other stays."""
+    s = new(reliable_overflow, 6000)
+    s.client(500).move(5000)
+    s.client(700).move(5000)
+    s.sv(30, "flood", 1, 40, '"a line of sixty characters to fill the reliable message buffer"')
+    s.expect_con("overflowed")
+    s.expect(1, "zombie", 3500)
+    s.expect(1, "free", 5800)
+    s.expect(2, "spawned", 5500)
     return s

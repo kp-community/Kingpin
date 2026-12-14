@@ -427,7 +427,7 @@ cl 140 +forward
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
   `effects`, `renderfx`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL FRAMES` (moves
   and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`, `fogval2`, `sky`,
-  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
+  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`,
   `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
   `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
@@ -526,7 +526,9 @@ expect 1 spawned at 1500
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
-  line holds TEXT, both as the log writes them (`\x0a` is a new line).
+  line holds TEXT, both as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
+  datagram in every ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log
+  has `suppress` above 0 (the server held back frames to a client whose rate was too low).
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
   `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
   c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net
@@ -588,6 +590,10 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
 | `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
 | `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |
+| `loss` | two clients walk while datagrams are lost, repeated, swapped and delayed in both directions, and all the server's datagrams to one client are lost for three seconds, more than the frames the server keeps, while the game changes a configstring |
+| `timeout` | the operator sets the timeout to four seconds; one client stops sending, one leaves without a word, one stays; the server drops the first two as timed out |
+| `rate` | one client has a rate of 1000 and one the default, both in the near room among twenty moving entities; the server suppresses frames to the first |
+| `reliable_overflow` | the game prints forty long lines to one client in one frame, more than a reliable message holds; the server drops it |
 
 ## The server log
 
@@ -675,7 +681,7 @@ layer gives as a fixed sequence.
 A scenario's check: it is played twice under `--wake every`, once under `--wake events` and once more under
 `--wake every` with `--trace off`, each time in a new home folder. Every play must end without an error and meet the
 scenario's `expect` lines; the two plays under the same schedule must give the same log; each client in the game must
-have been sent a datagram in every ten server frames; the two schedules must give the same hashes; the play without
+have been sent a datagram in every ten server frames (but a client with an `expect N gaps` line); the two schedules must give the same hashes; the play without
 the trace must hold no trace line and give the same `wire` and `state` lines as the others (the trace changes nothing
 the server does); and the hashes must be the hash file's. A scenario plays in well under a
 second.
