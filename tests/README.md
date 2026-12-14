@@ -221,7 +221,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
 | `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
-| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |

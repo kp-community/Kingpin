@@ -362,12 +362,37 @@ def print_levels() -> Scene:
 
 @scene
 def stuff_refused() -> Scene:
-    """The server sends the client a bind and a cvar only the player may set: the client refuses both and says what
-    it refused."""
+    """The server sends the client an unbind and a cvar only the player may set: the client refuses both and says
+    what it refused."""
     s = new(stuff_refused)
-    s.sv(ENTER, "stuff", "bind f drop\n")
+    s.sv(ENTER, "stuff", "unbind f\n")
     s.sv(ENTER + 2, "stuff", "set gl_driver none\n")
-    s.prints += ["bind can only be used locally: bind f drop", "gl_driver can only be used locally: set gl_driver none"]
+    s.prints += ["unbind can only be used locally: unbind f", "gl_driver can only be used locally: set gl_driver none"]
+    return s
+
+
+@scene
+def stuff_bind() -> Scene:
+    """The server sends the client two binds, a bind of a command only the player may use, and an unbindall. The
+    client takes the binds and marks them as the server's, shown by bindlist, and refuses the unbindall. The key's
+    command runs as server text: the one of a server's bind is refused by name, a player's own bind of the same key
+    is not."""
+    s = new(stuff_bind)
+    s.sv(ENTER, "stuff", "bind 9 use harpoon\nbind k set gl_driver none\nbind j set gl_driver none\nunbindall\n")
+    s.cl(150, "host_key 9")
+    s.cl(160, "host_key k")
+    s.cl(170, "bind j set gl_driver opengl32")
+    s.cl(180, "host_key j")
+    s.cl(190, "bindlist")
+    s.prints += [
+        'Server bound 9 to "use harpoon"',
+        'Server bound k to "set gl_driver none"',
+        "unbindall can only be used locally: unbindall",
+        "gl_driver can only be used locally: set gl_driver none",
+        '9 "use harpoon" (server)',
+        'j "set gl_driver opengl32"',
+    ]
+    s.never.append("locally: set gl_driver opengl32")
     return s
 
 

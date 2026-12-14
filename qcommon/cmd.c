@@ -935,7 +935,7 @@ char *Cmd_CompleteCommand (char *partial)
 #define	CMD_REFUSED_ARGS	256		// the most of a refused command's arguments a refusal shows
 
 // src into dst (size characters) without its control characters, cut to fit
-static void Cmd_PrintableText (char *dst, int size, const char *src)
+void Cmd_PrintableText (char *dst, int size, const char *src)
 {
 	int		n = 0;
 
@@ -947,11 +947,23 @@ static void Cmd_PrintableText (char *dst, int size, const char *src)
 
 /*
 ============
+Cmd_FromServer
+
+True while a line of server text runs
+============
+*/
+qboolean Cmd_FromServer (void)
+{
+	return cmd_from_server;
+}
+
+/*
+============
 Cmd_LocalOnly
 
 True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
-the files it writes under a name the command or cvar gives, a file read in place of another (link), the player's key bindings (bind,
-unbind, unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path) and text the engine runs later
+the files it writes under a name the command or cvar gives, a file read in place of another (link), the player's key bindings (unbind,
+unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path) and text the engine runs later
 (nextserver). The console, the config files and the command line use them as before.
 ============
 */
@@ -961,7 +973,7 @@ qboolean Cmd_LocalOnly (char *name)
 		"gl_driver", "vid_ref",
 		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "patch_snapshotfile",
 		"r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "patch_snapshot", "patch_create",
-		"link", "nextserver", "bind", "unbind", "unbindall", "map", "gamemap", "demomap"
+		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap"
 	};
 	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];
 	int		i;

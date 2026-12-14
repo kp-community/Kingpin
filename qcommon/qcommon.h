@@ -399,6 +399,12 @@ void Cbuf_AddLocalText (char *text);
 // the same for text the engine makes from the player's own files (a game change's binds and autoexec.cfg): it executes
 // as the player's text even when server text adds it.
 
+qboolean Cmd_FromServer (void);
+// true while a line of server text runs
+
+void Cmd_PrintableText (char *dst, int size, const char *src);
+// src into dst (size characters) without its control characters, cut to fit
+
 qboolean Cmd_LocalOnly (char *name);
 // true, with a message, when server text runs and name is a command or cvar only the player may use
 
