@@ -79,24 +79,22 @@ static void Crash_Write (HANDLE f, const char *s)
 	WriteFile (f, s, (DWORD)strlen (s), &written, NULL);
 }
 
-// the stack slots that point into a loaded module: return-address candidates, newest first
+// the stack slots that point into a loaded module: return-address candidates, newest first. Each slot is copied by the
+// system (ReadProcessMemory on this process) and the scan stops at the first one that cannot be read: a plain load
+// could fault, and a sanitizer build reports a read of another function's stack frame
 static void Crash_StackScan (HANDLE f, DWORD_PTR esp)
 {
 	char		line[256], where[160];
-	DWORD_PTR	*p, v;
+	const DWORD_PTR	*p;
+	DWORD_PTR	v;
+	SIZE_T		got;
 	int		i, found = 0;
 	HMODULE	mod;
 
-	for (i = 0, p = (DWORD_PTR *)esp ; i < 2048 && found < 32 ; i++, p++)
+	for (i = 0, p = (const DWORD_PTR *)esp ; i < 2048 && found < 32 ; i++, p++)
 	{
-		__try
-		{
-			v = *p;
-		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
-		{
+		if (!ReadProcessMemory (GetCurrentProcess (), p, &v, sizeof(v), &got) || got != sizeof(v))
 			break;
-		}
 		mod = NULL;
 		if (v < 0x10000 || !GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)v, &mod) || !mod)
 			continue;
