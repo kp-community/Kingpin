@@ -65,11 +65,16 @@ def scenario_line(name: str) -> str:
     return f"scenario sha256={h.hexdigest()}"
 
 
-def play_scenario(kphost: str, game: str, scenario: Path, wake: str, out: Path) -> tuple[int, float]:
-    """one play of the scenario under a wake schedule, in a new home folder, with the server profile: the server log;
-    the exit code (1 also when the console holds an error) and the seconds it took"""
+def play_scenario(
+    kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True
+) -> tuple[int, float]:
+    """one play of the scenario under a wake schedule, in a new home folder, with the server profile, with or without
+    the game-interface trace: the server log; the exit code (1 also when the console holds an error) and the seconds
+    it took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
+    if not trace:
+        args += ["--trace", "off"]
     for setting in SERVER_PROFILE:
         args += ["+set", *setting.split()]
     start = time.monotonic()
@@ -152,12 +157,13 @@ def unsent(log: cldiff.Log) -> list[str]:
 
 
 def hash_lines(log: cldiff.Log) -> dict[str, str]:
-    """a play's wire and state lines"""
+    """a play's wire, state and trace lines"""
     h = cldiff.server_hashes(log)
     return {
         "wire": f"wire clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
         f"blocks={h['wire_blocks']}",
         "state": f"state ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",
+        "trace": f"trace ticks={h['ticks']} calls={h['calls']} ge={h['ge']} gi={h['gi']} blocks={h['game_blocks']}",
     }
 
 
@@ -190,15 +196,17 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
 
 
 def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
-    """plays the scenario twice under --wake every and once under --wake events, each in a new home folder: every play
-    must end without an error and meet the scenario's expect lines, the two plays under the same schedule must give
-    the same log, each client in the game must be sent a datagram in every ten server frames, the two schedules must
-    give the same hashes, and those must be the hash file's. Returns "ok" or "fail"."""
+    """plays the scenario twice under --wake every and once under --wake events, each in a new home folder, and once
+    more under --wake every without the game-interface trace: every play must end without an error and meet the
+    scenario's expect lines, the two plays under the same schedule must give the same log, each client in the game must
+    be sent a datagram in every ten server frames, the two schedules must give the same hashes, the play without the
+    trace must give the same wire and state hashes as with it and hold no trace line, and the hashes must be the hash
+    file's. Returns "ok" or "fail"."""
     scenario = write_scenario(name, out)
-    plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1]}
+    plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1], "untraced": WAKES[0]}
     times = []
     for folder, wake in plays.items():
-        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder)
+        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder, trace=folder != "untraced")
         times.append(seconds)
         failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
         if code or failed:
@@ -212,12 +220,26 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
         cldiff.report(both[0], both[1], [], 10, lines)
         print("\n".join("  " + x for x in lines))
         return "fail"
-    logs = {wake: cldiff.read_log(out / folder / "svrec.txt") for folder, wake in plays.items() if folder != "play2"}
+    logs = {
+        wake: cldiff.read_log(out / folder / "svrec.txt")
+        for folder, wake in plays.items()
+        if folder in ("play1", "events")
+    }
+    untraced = hash_lines(cldiff.read_log(out / "untraced" / "svrec.txt"))
     versions = {logged_version(log) for log in logs.values()}
     failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
     failed += unsent(logs[WAKES[0]])
     if hash_lines(logs[WAKES[0]]) != hash_lines(logs[WAKES[1]]):
         failed.append("the wake schedules give different hashes (svplay.py wakes shows the difference)")
+    if {k: v for k, v in untraced.items() if k != "trace"} != {
+        k: v for k, v in hash_lines(logs[WAKES[0]]).items() if k != "trace"
+    }:
+        failed.append(
+            "the trace changes the wire or the state (svplay.py hashes on the play1 and untraced logs shows the "
+            "difference)"
+        )
+    if " calls=0 " not in untraced["trace"]:
+        failed.append("the play without the trace holds trace lines")
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"
@@ -232,8 +254,9 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
         return "fail"
     blessed = " (blessed)" if hashes and hashes.bless else ""
     print(
-        f"{name}: ok{blessed}: played twice and once under each wake schedule, {logs[WAKES[0]].frames} frames, same "
-        f"log, the same hashes under both schedules, {took} at most"
+        f"{name}: ok{blessed}: played twice and once under each wake schedule and once without the trace, "
+        f"{logs[WAKES[0]].frames} frames, same log, the same hashes under both schedules and without the trace, "
+        f"{took} at most"
     )
     return "ok"
 
@@ -341,7 +364,8 @@ def cmd_wakes(a: argparse.Namespace) -> int:
 
 
 def cmd_hashes(a: argparse.Namespace) -> int:
-    """prints the wire and state lines of server logs, of the logs as they are or normalised (cldiff.normalised)"""
+    """prints the wire, state and trace lines of server logs, of the logs as they are or normalised
+    (cldiff.normalised)"""
     for path in a.logs:
         log = cldiff.read_log(Path(path))
         for line in hash_lines(cldiff.normalised(log) if a.normalise else log).values():

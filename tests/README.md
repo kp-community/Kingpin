@@ -610,11 +610,14 @@ reference preset=linux-gcc
 set profile=<16 hex> wake=any
 wire clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
 state ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
+trace ticks=61 calls=<trace lines> ge=<16 hex> gi=<16 hex> blocks=<4 hex per 10 frames>
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
   says where it starts. It is the check that what the clients receive did not change.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the
+  calls the game made, `blocks` all of them per ten frames. GCC and Clang give the same.
 - `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
   `sv_enforcetime`, whatever the defaults are), and `wake=any`: both wake schedules give these hashes. GCC and Clang
   give the same file; there are no `raw` lines.
@@ -623,10 +626,12 @@ The numbers that are random in a real server repeat in a play: the spawn count c
 which the host seeds with `sv_seed 1`, and the challenges from the system's random source, which the host's system
 layer gives as a fixed sequence.
 
-A scenario's check: it is played twice under `--wake every` and once under `--wake events`, each time in a new home
-folder. Every play must end without an error and meet the scenario's `expect` lines; the two plays under the same
-schedule must give the same log; each client in the game must have been sent a datagram in every ten server frames;
-the two schedules must give the same hashes; and those must be the hash file's. A scenario plays in well under a
+A scenario's check: it is played twice under `--wake every`, once under `--wake events` and once more under
+`--wake every` with `--trace off`, each time in a new home folder. Every play must end without an error and meet the
+scenario's `expect` lines; the two plays under the same schedule must give the same log; each client in the game must
+have been sent a datagram in every ten server frames; the two schedules must give the same hashes; the play without
+the trace must hold no trace line and give the same `wire` and `state` lines as the others (the trace changes nothing
+the server does); and the hashes must be the hash file's. A scenario plays in well under a
 second.
 
 ```
