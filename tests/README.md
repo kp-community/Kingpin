@@ -553,6 +553,7 @@ in 1 seq=6 rel=0 ack=5 relack=0 qport=1001 len=25 sha=... move sum=58 last=8 mse
 out 1 seq=6 rel=0 ack=10 relack=0 len=36 sha=... hex=...
 con "bot01 entered the game\x0a"
 frame 9 time=900 realtime=800
+version "1.22 x86-64 Sep  5 1999 Linux"
 sv state=2 spawncount=42 name="gen_rooms" serverinfo="..."
 cs 33 "maps/gen_rooms.bsp"
 base 5 modelindex=2 solid=31
@@ -572,6 +573,9 @@ c 9
   command, `info=` a userinfo, `move` the checksum, the acknowledged frame and the newest move command), and its bytes
   in hex; `out N`, a datagram the server sent, the same without the commands.
 - `con`: what the server printed.
+- `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
+  not move the hash files; the diff reports it when it differs between the two logs, and `svplay.py` checks that it is
+  the version of the tree's `KP_RELEASE`. The `sv` line's serverinfo leaves it out.
 - The state, after each wake in which a server frame ran, read from the server's own variables (`sv`, `svs`, the
   game's edicts); each line holds only what changed: `frame` the server frame, its time and the server's clock, `sv`
   the server's state, spawn count, map and serverinfo, `cs` a configstring (its own slot), `base` a baseline, `e` an

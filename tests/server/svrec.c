@@ -24,7 +24,9 @@ See the GNU General Public License for more details.
  *   out <client> seq= rel= ack= relack= len= sha= hex=        a datagram the server sent
  *   con "<text>"                            what the server printed
  *   frame <framenum> time= realtime=        a server frame ran; the lines up to its c line hold what changed
- *   sv state= spawncount= name= serverinfo=                   the server's own state
+ *   sv state= spawncount= name= serverinfo=                   the server's own state (the serverinfo without its
+ *                                                             version, which has a line of its own)
+ *   version "<text>"                        the serverinfo's version, when it changes; no hash reads it
  *   cs <index> "<string>"                   a configstring
  *   base <number> field=...                 an entity baseline
  *   e <number> field=... | ed.field=...     an entity in use: its state, then what the engine keeps on the edict (an
@@ -95,7 +97,7 @@ static qboolean			woken, wake_written;	// a wake started; its wake line is writt
 
 static int				frame_seen = -1, spawn_seen = -1;
 static int				sv_state_seen = -1;
-static char				name_seen[MAX_QPATH], serverinfo_seen[MAX_INFO_STRING];
+static char				name_seen[MAX_QPATH], serverinfo_seen[MAX_INFO_STRING], version_seen[MAX_INFO_STRING];
 static char				cs_seen[MAX_CONFIGSTRINGS][MAX_QPATH];
 static entity_state_t	base_seen[MAX_EDICTS];
 static edict_t			ent_seen[MAX_EDICTS];
@@ -214,7 +216,17 @@ static void Bytes (const byte *data, int len, qboolean commands)
 
 static void ServerLine (void)
 {
-	const char	*info = Cvar_Serverinfo ();
+	char	info[MAX_INFO_STRING];
+
+	snprintf (info, sizeof(info), "%s", Cvar_Serverinfo ());
+	if (strcmp (Info_ValueForKey (info, "version"), version_seen))
+	{
+		snprintf (version_seen, sizeof(version_seen), "%s", Info_ValueForKey (info, "version"));
+		RR_Printf (&buf, "version ");
+		RR_PutString (&buf, version_seen);
+		RR_Printf (&buf, "\n");
+	}
+	Info_RemoveKey (info, "version");
 
 	if (sv.state == sv_state_seen && svs.spawncount == spawn_seen && !strcmp (sv.name, name_seen)
 		&& !strcmp (info, serverinfo_seen))

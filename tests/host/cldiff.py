@@ -37,7 +37,8 @@ with * and ? as wildcards. A rule without a reason is refused; a rule that match
 
 Also the hashes of a log, which the hash files hold: for a client-state log (`state_hashes`, clhash) q (every state
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
-(`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's.
+(`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's. A
+server log's version line, like its host line, is in no hash: a release does not move them.
 """
 
 from __future__ import annotations
@@ -75,6 +76,7 @@ class Group:
 class Log:
     kind: str = "clrec"
     host: str = ""
+    version: str = ""  # a server log's version line
     groups: list[Group] = field(default_factory=list)
 
     @property
@@ -84,7 +86,7 @@ class Log:
 
 def read_log(path: Path) -> Log:
     """reads a log; refuses one of another kind or version. A server log's wake lines are left out: they say when the
-    server woke, which the wake schedule decides."""
+    server woke, which the wake schedule decides; its version line is kept apart, as the host line is."""
     group = Group(None)
     with path.open(encoding="latin-1") as f:
         first = f.readline().rstrip("\n")
@@ -98,6 +100,8 @@ def read_log(path: Path) -> Log:
             tag = line.split(" ", 1)[0]
             if tag == "host":
                 log.host = line
+            elif server and tag == "version":
+                log.version = line
             elif server and tag == "wake":
                 continue
             elif server and tag in WIRE:
@@ -495,6 +499,8 @@ def report(a: Log, b: Log, rules: list[Rule], limit: int, out: list[str]) -> str
     if not a.frames or not b.frames:
         out.append(f"a log holds no frames (A {a.frames}, B {b.frames})")
         return "MISSING"
+    if a.version != b.version:
+        out.append(f"version: {a.version} in A, {b.version} in B")
     c = compare(a, b)
     v = verdict(c, rules)
     shown = {"DIFFERENT": 0, "EXPECTED": 0, "TINY": 0}  # an ENCODING verdict's differences are shown as DIFFERENT

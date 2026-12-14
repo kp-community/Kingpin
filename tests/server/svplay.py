@@ -15,6 +15,7 @@
 
 import argparse
 import hashlib
+import re
 import shutil
 import sys
 import time
@@ -34,6 +35,18 @@ WAKES = ("every", "events")  # the wake schedules (kphost --wake): every millise
 SERVER_PROFILE = ("sv_uptime 0", "timeout 125", "zombietime 2", "sv_reconnect_limit 3", "sv_enforcetime 0")
 PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
 ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
+
+
+def release_version() -> str:
+    """the version cvar's first word for this tree's KP_RELEASE (qcommon/qcommon.h): 1.22 for 1.22.0-rc.3"""
+    m = re.search(r'#define\s+KP_RELEASE\s+"(\d+)\.(\d+)', (play.REPO / "qcommon" / "qcommon.h").read_text())
+    return f"{int(m[1])}.{int(m[2]):02d}" if m else "?"
+
+
+def logged_version(log: cldiff.Log) -> str:
+    """the first word of a server log's version line"""
+    words = cldiff.split_quoted(log.version)
+    return words[1].strip('"').split(" ", 1)[0] if len(words) > 1 else ""
 
 
 def write_scenario(name: str, folder: Path) -> Path:
@@ -208,7 +221,9 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
         print("\n".join("  " + x for x in lines))
         return "fail"
     logs = {wake: cldiff.read_log(out / folder / "svrec.txt") for folder, wake in plays.items() if folder != "play2"}
-    failed = unsent(logs[WAKES[0]])
+    versions = {logged_version(log) for log in logs.values()}
+    failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
+    failed += unsent(logs[WAKES[0]])
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"

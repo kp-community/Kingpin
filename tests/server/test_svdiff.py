@@ -119,6 +119,16 @@ class Svdiff(LogTest):
         assert console["ev"] != a["ev"]
         assert wakes == a
 
+    def test_version_apart(self) -> None:
+        """the version line is in no hash, and the report names a changed one"""
+        a = BASE.replace("sv state=2", 'version "1.22 x86-64"' + chr(10) + "sv state=2")
+        b = BASE.replace("sv state=2", 'version "1.23 x86-64"' + chr(10) + "sv state=2")
+        assert cldiff.server_hashes(self.log("a.svrec", a)) == cldiff.server_hashes(self.log("b.svrec", b))
+        self.base = a
+        verdict, out = self.run_diff(b)
+        assert verdict == "SAME", out
+        assert out[0] == 'version: version "1.22 x86-64" in A, version "1.23 x86-64" in B', out
+
     def test_other_kind_refused(self) -> None:
         with self.assertRaises(SystemExit):
             self.log("x.svrec", "svrec 2\n")
