@@ -975,7 +975,7 @@ void SV_DumpUser_f (void)
 		return;
 
 	Com_Printf ("userinfo\n");
-	Com_Printf ("--------\n");
+	Com_PrintfEx (LA_SERVER, LL_INFO, 0, "--------\n");	// a plain print would be taken for an init ruler (debug)
 	Info_Print (sv_client->userinfo);
 
 }
