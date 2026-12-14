@@ -550,8 +550,6 @@ void CL_ParsePushDownload (void);		// Kingpin: svc_pushdownload: chunked downloa
 void CL_ParseMuzzleFlash (void);
 void CL_ParseMuzzleFlash2 (void);
 void CL_ParseMuzzleFlash3 (void);		// Kingpin: svc_muzzleflash3
-void CL_RegisterTEntModels (void);		// (registers models/props/gibs/gib1..5.mdx)
-struct model_s *CL_MoneyModel (void);	// the money bag, registered at first use (cl_tent.c)
 void SmokeAndFlash(vec3_t origin);
 
 void CL_SetLightstyle (int i);
@@ -805,7 +803,7 @@ void V_AddLightStyle (int style, float r, float g, float b);
 void CL_RegisterTEntSounds (void);
 void CL_RegisterTEntModels (void);
 void CL_SmokeAndFlash(vec3_t origin);
-extern	struct model_s	*cl_mod_powerscreen, *cl_mod_smoke, *cl_mod_flash;
+extern	struct model_s	*cl_mod_powerscreen, *cl_mod_smoke, *cl_mod_flash, *cl_mod_money;
 extern	struct sfx_s	*cl_sfx_falls[9];
 extern	struct sfx_s	*cl_sfx_footsteps[9][4];
 extern int	cl_rail_color;		// the railgun's colour, three decimal digits (red, green, blue) of 0 to 9 each; svc_muzzleflash3 sets it for one frame

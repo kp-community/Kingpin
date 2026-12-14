@@ -1790,7 +1790,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 				x = 0x23a;
 			else if (value <= 999)
 				x = 0x22b;
-			SCR_DrawLayoutModel (HudX(x), iy, CL_MoneyModel (), 32, 32);
+			SCR_DrawLayoutModel (HudX(x), iy, cl_mod_money, 32, 32);
 			continue;
 		}
 

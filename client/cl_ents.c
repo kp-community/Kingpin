@@ -2268,7 +2268,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					int				keep_anim = ent.anim;
 					int				keep_oldframe = ent.oldframe;
 
-					ent.model = CL_MoneyModel ();
+					ent.model = cl_mod_money;
 					ent.skinnum = 0;
 					ent.frame = 0;
 					ent.oldframe = 0;
