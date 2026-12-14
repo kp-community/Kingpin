@@ -74,8 +74,8 @@ void SV_EmitProjectileUpdate (sizebuf_t *msg)
 		x = (int)(ent->s.origin[0]+4096)>>1;
 		y = (int)(ent->s.origin[1]+4096)>>1;
 		z = (int)(ent->s.origin[2]+4096)>>1;
-		p = (int)(256*ent->s.angles[0]/360)&255;
-		yaw = (int)(256*ent->s.angles[1]/360)&255;
+		p = AngleToInt(256*ent->s.angles[0]/360)&255;
+		yaw = AngleToInt(256*ent->s.angles[1]/360)&255;
 
 		len = 0;
 		bits[len++] = x;

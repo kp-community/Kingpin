@@ -213,6 +213,18 @@ void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4]);
 void AngleVectors (vec3_t angles, vec3_t forward, vec3_t right, vec3_t up);
 int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *plane);
 float	anglemod(float a);
+// v truncated to an int; beyond int's range (or NaN) only whole turns of 65536
+// are removed first (NaN and infinity give 0), so the low 16 bits are kept
+static inline int AngleToInt(double v)
+{
+	if (!(v > -2147483649.0 && v < 2147483648.0))
+	{
+		v = fmod (v, 65536.0);
+		if (v != v)
+			v = 0;
+	}
+	return (int)v;
+}
 float LerpAngle (float a1, float a2, float frac);
 float AngleDiff (float a2, float a1);
 
@@ -1108,7 +1120,7 @@ typedef enum
 ==========================================================
 */
 
-#define	ANGLE2SHORT(x)	((int)((x)*65536/360) & 65535)
+#define	ANGLE2SHORT(x)	(AngleToInt((x)*65536/360) & 65535)
 #define	SHORT2ANGLE(x)	((x)*(360.0/65536))
 
 
