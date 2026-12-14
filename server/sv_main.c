@@ -331,7 +331,7 @@ void SVC_DirectConnect (void)
 	version = atoi(Cmd_Argv(1));
 	if (version != PROTOCOL_VERSION)
 	{
-		Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nServer is version %4.2f.\n", VERSION);
+		Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nServer is version %s.\n", Com_VersionString ());
 		Com_DPrintf ("    rejected connect from version %i\n", version);
 		return;
 	}
@@ -1252,7 +1252,7 @@ void SV_GameSpyBasic (char *out)
 
 	/* The default is "0", as in the original game. */
 	location = Cvar_Get ("location", "0", 0);
-	sprintf (out, "\\gamename\\%s\\gamever\\%3.2f\\location\\%s", "kingpin", 1.21, location->string);
+	sprintf (out, "\\gamename\\%s\\gamever\\%s\\location\\%s", "kingpin", Com_VersionString (), location->string);
 }
 
 void SV_GameSpyInfo (char *out)

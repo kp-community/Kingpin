@@ -1324,7 +1324,7 @@ static void CL_MasterRefresh (void)
 		return;
 	if (last_start && now - last_start < CL_SEARCH_INTERVAL)
 		return;				// asked a moment ago
-	if (CL_MasterStart (cl_master->string))
+	if (CL_MasterStart (cl_master->string, Com_VersionString ()))
 	{
 		last_start = now;
 		Com_Printf ("asking the master server %s for the server list...\n", cl_master->string);
@@ -2488,11 +2488,7 @@ void CL_InitLocal (void)
 	msg = Cvar_Get ("msg", "0", CVAR_USERINFO);
 	hand = Cvar_Get ("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	fov = Cvar_Get ("fov", "90", CVAR_USERINFO | CVAR_ARCHIVE);	// the 4:3 angle; Hor+ makes it 106 x 74 at 16:9. The game DLL sees it
-	{	// the client's version for servers and game DLLs: major * 100 + minor of this release (KP_RELEASE "1.22.x": 122)
-		const char	*dot = strchr (KP_RELEASE, '.');
-
-		Cvar_Get ("ver", va("%i", atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0)), CVAR_USERINFO);
-	}
+	Cvar_Get ("ver", va("%i", Com_VersionNumber ()), CVAR_USERINFO);	// the client's version for servers and game DLLs
 
 	cl_vwep = Cvar_Get ("cl_vwep", "1", 0);
 

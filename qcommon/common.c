@@ -396,6 +396,29 @@ int Com_ServerState (void)
 
 /*
 ==================
+Com_VersionNumber
+
+This release's major * 100 + minor, from KP_RELEASE: 122 for "1.22.x". The userinfo "ver" is this
+number; the version cvar, the GameSpy gamever and the server's wrong-protocol reply are Com_VersionString, "1.22".
+==================
+*/
+int Com_VersionNumber (void)
+{
+	const char	*dot = strchr (KP_RELEASE, '.');
+
+	return atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0);
+}
+
+const char *Com_VersionString (void)
+{
+	static char	s[16];
+
+	Com_sprintf (s, sizeof(s), "%i.%02i", Com_VersionNumber () / 100, Com_VersionNumber () % 100);
+	return s;
+}
+
+/*
+==================
 Com_SetServerState
 ==================
 */
@@ -1651,7 +1674,7 @@ void Qcommon_Init (int argc, char **argv)
 #endif
 	deathmatch = Cvar_Get ("deathmatch", "0", CVAR_LATCH);
 
-	s = va("%4.2f %s %s %s", VERSION, CPUSTRING, "Sep  5 1999", BUILDSTRING);
+	s = va("%s %s %s %s", Com_VersionString (), CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
 	Com_Printf ("Kingpin release %s+%s (version %s)\n", KP_RELEASE, KP_BUILD_REVISION, s);
 

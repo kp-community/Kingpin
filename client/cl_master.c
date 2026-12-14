@@ -33,13 +33,13 @@ See the GNU General Public License for more details.
 
 #define MASTER_GAMENAME		"kingpin"
 #define MASTER_GAMEKEY		"QFWxY2"		// public GameSpy key of the game "kingpin" (gslist.cfg)
-#define MASTER_GAMEVER		"1.21"
 #define MASTER_CONNECT_MS	6000
 #define MASTER_GREETING_MS	6000
 #define MASTER_TOTAL_MS		12000			// from the start of the exchange to the end of the reply
 
 static _Atomic int		m_state;			// 0 idle, 1 running, 2 finished (data), 3 failed (error)
 static char				m_spec[96];
+static char				m_gamever[16];		// the release's major.minor, "1.22"
 static char				m_error[200];
 static char				m_data[SRVL_MASTER_MAXREPLY + 1];
 static int				m_len;
@@ -124,7 +124,7 @@ static void MasterThread (void *arg)
 		Fail ("cannot answer the master's challenge");
 		return;
 	}
-	r = SRVL_MasterHello (hello, sizeof(hello), MASTER_GAMENAME, MASTER_GAMEVER, validate);
+	r = SRVL_MasterHello (hello, sizeof(hello), MASTER_GAMENAME, m_gamever, validate);
 	i = SRVL_MasterListQuery (query, sizeof(query), MASTER_GAMENAME);
 	if (r < 0 || i < 0 || !SendAll (s, hello, r) || !SendAll (s, query, i))
 	{
@@ -161,7 +161,7 @@ static void MasterThread (void *arg)
 	atomic_store (&m_state, 2);
 }
 
-int CL_MasterStart (const char *spec)
+int CL_MasterStart (const char *spec, const char *gamever)
 {
 	void	*thread;
 
@@ -169,6 +169,8 @@ int CL_MasterStart (const char *spec)
 		return 0;
 	_snprintf (m_spec, sizeof(m_spec), "%s", spec);
 	m_spec[sizeof(m_spec) - 1] = 0;
+	_snprintf (m_gamever, sizeof(m_gamever), "%s", gamever);
+	m_gamever[sizeof(m_gamever) - 1] = 0;
 	m_error[0] = 0;
 	m_len = 0;
 	atomic_store (&m_state, 1);
