@@ -24,6 +24,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /* Data of this file */
 struct model_s	*cl_mod_gib[5];
+static struct model_s	*cl_mod_money;	// the money bag on a player's back and in the HUD
+static qboolean		cl_mod_money_tried;	// registered since the last CL_RegisterTEntModels (found or not)
 struct sfx_s	*cl_sfx_arc;
 struct sfx_s	*cl_sfx_expl1;
 struct sfx_s	*cl_sfx_expl1b_big;
@@ -215,8 +217,28 @@ void CL_RegisterTEntModels (void)
 	cl_mod_gib[2] = re.RegisterModel ("models/props/gibs/gib3.mdx");
 	cl_mod_gib[3] = re.RegisterModel ("models/props/gibs/gib4.mdx");
 	cl_mod_gib[4] = re.RegisterModel ("models/props/gibs/gib5.mdx");
+	cl_mod_money = NULL;
+	cl_mod_money_tried = false;
 //ROGUE
 }	
+
+/*
+=================
+CL_MoneyModel
+
+The money bag model, registered at its first use after the models were registered, so a file that is
+not there is looked for once rather than at every draw.
+=================
+*/
+struct model_s *CL_MoneyModel (void)
+{
+	if (!cl_mod_money_tried)
+	{
+		cl_mod_money = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
+		cl_mod_money_tried = true;
+	}
+	return cl_mod_money;
+}
 
 /*
 =================

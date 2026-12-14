@@ -1056,7 +1056,7 @@ static void SCR_RenderHudModel (refdef_t *refdef)
 }
 
 /* draws a rotating model, half translucent (solid in the classic HUD), into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
-void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
+void SCR_DrawLayoutModel (int x, int y, struct model_s *model, int width, int height)
 {
 	refdef_t	refdef;
 	entity_t	ent;
@@ -1074,7 +1074,7 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	refdef.time = cls.realtime*0.001;
 	AngleVectors (cl.viewangles, forward, NULL, NULL);
 
-	ent.model = re.RegisterModel (name);
+	ent.model = model;
 	ent.flags = RF_DIMLIGHT | RF_DEPTHHACK;
 	ent.origin[0] = 61;
 	ent.origin[1] = 10;
@@ -1790,7 +1790,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 				x = 0x23a;
 			else if (value <= 999)
 				x = 0x22b;
-			SCR_DrawLayoutModel (HudX(x), iy, "models/pu_icon/money/money_lg.md2", 32, 32);
+			SCR_DrawLayoutModel (HudX(x), iy, CL_MoneyModel (), 32, 32);
 			continue;
 		}
 

@@ -1731,9 +1731,10 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 	int		n, i;
 	char	buf[32];
 
-	if (!cl.model_draw[modelindex] && cl.configstrings[CS_MODELS+modelindex][0])
+	if (!cl.model_draw[modelindex] && !cl.model_missing[modelindex] && cl.configstrings[CS_MODELS+modelindex][0])
 	{
 		cl.model_draw[modelindex] = re.RegisterModel (cl.configstrings[CS_MODELS+modelindex]);
+		cl.model_missing[modelindex] = (cl.model_draw[modelindex] == NULL);
 		if (cl.model_draw[modelindex] && cl.configstrings[CS_MODELSKINS+modelindex][0])
 		{
 			s = cl.configstrings[CS_MODELSKINS+modelindex];
@@ -2267,7 +2268,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					int				keep_anim = ent.anim;
 					int				keep_oldframe = ent.oldframe;
 
-					ent.model = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
+					ent.model = CL_MoneyModel ();
 					ent.skinnum = 0;
 					ent.frame = 0;
 					ent.oldframe = 0;

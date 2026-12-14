@@ -175,6 +175,7 @@ typedef struct
 	// locally derived information from server state
 	//
 	struct model_s	*model_draw[MAX_MODELS];
+	qboolean		model_missing[MAX_MODELS];	// the renderer could not load model_draw[i]: not asked again until it is refilled
 	struct cmodel_s	*model_clip[MAX_MODELS];
 
 	struct sfx_s	*sound_precache[MAX_SOUNDS];
@@ -550,6 +551,7 @@ void CL_ParseMuzzleFlash (void);
 void CL_ParseMuzzleFlash2 (void);
 void CL_ParseMuzzleFlash3 (void);		// Kingpin: svc_muzzleflash3
 void CL_RegisterTEntModels (void);		// (registers models/props/gibs/gib1..5.mdx)
+struct model_s *CL_MoneyModel (void);	// the money bag, registered at first use (cl_tent.c)
 void SmokeAndFlash(vec3_t origin);
 
 void CL_SetLightstyle (int i);
@@ -664,7 +666,7 @@ extern const float	con_colors[12][3];		// console.c: the community patch's text 
 #define CON_COLOR_ALT		(con_colors[1])
 #define CON_COLOR_YELLOW	(con_colors[2])
 
-void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height);	// cl_scrn.c
+void SCR_DrawLayoutModel (int x, int y, struct model_s *model, int width, int height);	// cl_scrn.c
 int CL_FindFreeDownloadSlot (void);	// cl_parse.c
 /* the download loop (cl_parse.c), see cl_dlsched.h */
 qboolean CL_DownloadPump (void);

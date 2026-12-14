@@ -406,6 +406,7 @@ void CL_PrepRefresh (void)
 	SCR_TouchPics ();
 
 	CL_RegisterTEntModels ();
+	memset (cl.model_missing, 0, sizeof(cl.model_missing));	// every model is looked for again after a registration
 
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "w_tommygun.mdx");
