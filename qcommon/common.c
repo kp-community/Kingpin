@@ -352,7 +352,6 @@ void Com_Error (int code, char *fmt, ...)
 
 	Sys_CrashReport (msg, NULL);	// the log ring to crash/ (sys_crash.c)
 
-	// Sys_Error writes the sys.error record and closes the log
 	Sys_Error ("%s", msg);
 }
 
