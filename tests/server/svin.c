@@ -1,0 +1,198 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+ * svin.c: a scripted client's input file (tests/README.md, "The server scenarios"), text in rrtext.h's form:
+ *   svin 1                                 the header
+ *   info "<userinfo>"                      the first: the userinfo it connects with; later: a userinfo change
+ *   u <msec> [field=value...]              a move command lasting msec milliseconds (rrfields.h's usercmd_t names);
+ *                                          the fields it does not name keep the last move's values
+ *   cmd "<command>"                        a string command a player's client sends (say, say_team)
+ *   wait <msec>                            nothing is sent for msec milliseconds
+ * Lines starting with # are comments. Anything else, a string with a quote, a semicolon or a control character, or a
+ * command outside the list is refused: a scripted client sends only what the engine's client writes.
+ */
+#include "../../qcommon/qcommon.h"
+#include "../replay/rrtext.h"
+#include "../replay/rrfields.h"
+#include "svin.h"
+
+#define SVIN_LINE	1024
+#define SVIN_TEXT	200		// the longest string command
+#define SVIN_LONGEST	600000	// the longest silence
+
+static const char	*commands[] = { "say", "say_team", NULL };
+
+// a string a client may send: no quote, semicolon or control character, shorter than size
+static qboolean SafeText (const char *s, size_t size)
+{
+	const unsigned char	*p;
+
+	if (!s || strlen (s) >= size)
+		return false;
+	for (p = (const unsigned char *)s; *p; p++)
+		if (*p < 0x20 || *p > 0x7e || *p == '"' || *p == ';')
+			return false;
+	return true;
+}
+
+static qboolean Command (const char *s)
+{
+	int		i;
+	size_t	n = strcspn (s, " ");
+
+	for (i = 0; commands[i]; i++)
+		if (strlen (commands[i]) == n && !strncmp (s, commands[i], n))
+			return true;
+	return false;
+}
+
+static char *Copy (const char *s)
+{
+	size_t	n = strlen (s) + 1;
+	char	*p = malloc (n);
+
+	if (p)
+		memcpy (p, s, n);
+	return p;
+}
+
+static svin_item_t *NewItem (svin_t *in, svin_kind_t kind)
+{
+	svin_item_t	*items = realloc (in->items, (in->count + 1) * sizeof(*items));
+
+	if (!items)
+		return NULL;
+	in->items = items;
+	memset (&items[in->count], 0, sizeof(items[0]));
+	items[in->count].kind = kind;
+	return &items[in->count++];
+}
+
+// an info or cmd line's string; NULL when it is good, otherwise why not
+static const char *Text (svin_t *in, const rr_line_t *t)
+{
+	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
+	svin_item_t	*item;
+
+	if (t->n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT))
+		return "not one quoted string a client sends";
+	if (!strcmp (verb, "cmd") && !Command (arg))
+		return "not a command a scripted client sends";
+	if (!in->info[0])
+	{
+		snprintf (in->info, sizeof(in->info), "%s", arg);
+		return NULL;
+	}
+	item = NewItem (in, !strcmp (verb, "info") ? SVIN_INFO : SVIN_CMD);
+	if (!item || !(item->text = Copy (arg)))
+		return "out of memory";
+	return NULL;
+}
+
+// a u or wait line; NULL when it is good, otherwise why not
+static const char *Timed (svin_t *in, const rr_line_t *t, usercmd_t *last)
+{
+	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
+	svin_item_t	*item;
+	char		*end, *field;
+	long		v = arg ? strtol (arg, &end, 10) : 0;
+	int			k;
+
+	if (!arg || *end || v < 1 || v > (!strcmp (verb, "u") ? 255 : SVIN_LONGEST))
+		return "not a time in milliseconds it takes";
+	item = NewItem (in, !strcmp (verb, "u") ? SVIN_MOVE : SVIN_WAIT);
+	if (!item)
+		return "out of memory";
+	if (item->kind == SVIN_WAIT)
+	{
+		item->wait = (int)v;
+		return t->n == 2 ? NULL : "wait takes a time only";
+	}
+	item->cmd = *last;
+	for (k = 2; k < t->n; k++)
+	{
+		field = RR_Arg (t, k);
+		if (!field || !strchr (field, '=') || RR_StartsWith (field, "msec=")
+			|| RR_GetStruct (field, rr_usercmd_fields, &item->cmd, NULL, NULL))
+			return "not a field=value of a move command";
+	}
+	item->cmd.msec = (byte)v;
+	*last = item->cmd;
+	return NULL;
+}
+
+// one line after the header; NULL when it is good, otherwise why not
+static const char *Line (svin_t *in, const char *line, usercmd_t *last)
+{
+	static rr_line_t	t;
+	const char			*verb;
+
+	if (!RR_Tokenize (line, &t) || !(verb = RR_Arg (&t, 0)) || verb[0] == '#')
+		return NULL;
+	if (!in->info[0] && strcmp (verb, "info"))
+		return "the first line after the header is the userinfo (info)";
+	if (!strcmp (verb, "info") || !strcmp (verb, "cmd"))
+		return Text (in, &t);
+	if (!strcmp (verb, "u") || !strcmp (verb, "wait"))
+		return Timed (in, &t, last);
+	return "not a line of an input file";
+}
+
+qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
+{
+	FILE		*f = fopen (path, "r");
+	char		line[SVIN_LINE];
+	const char	*why = NULL;
+	usercmd_t	last;
+	int			n, i;
+
+	memset (in, 0, sizeof(*in));
+	memset (&last, 0, sizeof(last));
+	if (!f)
+	{
+		snprintf (error, size, "%s: cannot read it", path);
+		return false;
+	}
+	for (n = 1; !why && fgets (line, sizeof(line), f); n++)
+	{
+		if (!strchr (line, '\n') && !feof (f))
+			why = "a line longer than an input file takes";
+		else if (n == 1)
+			why = strcmp (line, "svin 1\n") ? "not an input file (svin 1)" : NULL;
+		else
+			why = Line (in, line, &last);
+	}
+	fclose (f);
+	for (i = 0; i < in->count && in->items[i].kind != SVIN_MOVE; i++)
+		;
+	if (why)
+		snprintf (error, size, "%s line %d: %s", path, n - 1, why);
+	else if (!in->info[0] || i == in->count)
+		snprintf (error, size, "%s: no userinfo (info), or no move command (u)", path);
+	else
+		return true;
+	SVIN_Free (in);
+	return false;
+}
+
+void SVIN_Free (svin_t *in)
+{
+	int		i;
+
+	for (i = 0; i < in->count; i++)
+		free (in->items[i].text);
+	free (in->items);
+	memset (in, 0, sizeof(*in));
+}

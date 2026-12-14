@@ -13,8 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // kphost, the headless test host: the engine's client and server in one process on a virtual clock, with the null
-// renderer, the null sound device, the packet queue and the stub game (tests/README.md, "The headless test host")
+// renderer, the null sound device, the packet queue and the stub game (tests/README.md, "The headless test host"). In
+// server mode (--server) a dedicated server with scripted clients (tests/README.md, "The server scenarios").
 #include "../../server/server.h"
+#include "../server/svclient.h"
 #include "host.h"
 
 #include <limits.h>
@@ -22,6 +24,9 @@ See the GNU General Public License for more details.
 #define MAX_ENGINE_ARGS	64
 #define MAX_AT			256
 #define MAX_SCENE		65536		// the longest scene file
+#define MAX_SETS		16
+#define SERVER_ADDRESS	"10.0.0.254:27910"	// where the scripted clients send
+#define SERVER_LATE		60000		// milliseconds past its end after which a server scenario fails
 
 // the frame loop's values the client reads (cl_main.c)
 int		Sys_FramePaced = 1;
@@ -40,18 +45,24 @@ static char		*scene, *scene_cl;		// the scene file's text, and a copy its cl lin
 static qboolean	casepath_test;
 static char		*engine_argv[MAX_ENGINE_ARGS];
 static int		engine_argc;
-static at_t		at[MAX_AT];
-static int		num_at;
+static at_t		at[MAX_AT];				// in server mode: the operator's lines, at milliseconds
+static int		num_at, next_at;
 static int		msec = 10, max_frames = 100000;
-static FILE		*configstrings, *clrec;
+static FILE		*configstrings, *clrec, *svrec;
 static qboolean	demo_started, demo_ended;
+static qboolean	server, wake_events;
+static int		server_end;				// when the server scenario ends (its end line)
+static int		sockets;				// the most sockets the process held in server mode
+static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
+static int		num_sets;
 
 static void Usage (void)
 {
 	fprintf (stderr, "usage, from the game folder:\n"
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
 		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
-		"         [+engine command line]\n");
+		"         [+engine command line]\n"
+		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]\n");
 	exit (2);
 }
 
@@ -78,14 +89,10 @@ static void AddAt (int frame, char *command)
 	at[num_at++].command = command;
 }
 
-// a scene file (tests/README.md, "The client scenes"): its map, its frames and its cl lines, the commands the client
-// runs before a frame; the stub game reads its sv lines (Host_Scene)
-static void ReadScene (const char *path)
+// reads a scene or a server scenario into scene, and into scene_cl, the copy its lines are cut in
+static void ReadText (const char *path)
 {
 	FILE	*f = fopen (path, "rb");
-	char	*line, *next, *word, *end;
-	int		n;
-	long	frame;
 	size_t	len;
 
 	scene = malloc (MAX_SCENE + 1);
@@ -104,17 +111,38 @@ static void ReadScene (const char *path)
 	}
 	scene[len] = 0;
 	memcpy (scene_cl, scene, len + 1);
+}
 
-	for (line = scene_cl, n = 1; *line; line = next, n++)
+// the next line of scene_cl at *s, cut out and without its leading blanks; NULL at the end
+static char *NextLine (char **s)
+{
+	char	*line = *s, *next;
+
+	if (!*line)
+		return NULL;
+	for (next = line; *next && *next != '\r' && *next != '\n'; next++)
+		;
+	if (*next == '\r')
+		*next++ = 0;
+	if (*next == '\n')
+		*next++ = 0;
+	*s = next;
+	while (*line == ' ' || *line == '\t')
+		line++;
+	return line;
+}
+
+// a scene file (tests/README.md, "The client scenes"): its map, its frames and its cl lines, the commands the client
+// runs before a frame; the stub game reads its sv lines (Host_Scene)
+static void ReadScene (const char *path)
+{
+	char	*s, *line, *word, *end;
+	int		n;
+	long	frame;
+
+	ReadText (path);
+	for (s = scene_cl, n = 1; (line = NextLine (&s)); n++)
 	{
-		for (next = line; *next && *next != '\r' && *next != '\n'; next++)
-			;
-		if (*next == '\r')
-			*next++ = 0;
-		if (*next == '\n')
-			*next++ = 0;
-		while (*line == ' ' || *line == '\t')
-			line++;
 		if (!*line || *line == '#' || !strncmp (line, "sv ", 3))
 			continue;
 		for (word = line; *word && *word != ' ' && *word != '\t'; word++)
@@ -143,9 +171,113 @@ static void ReadScene (const char *path)
 	}
 }
 
+// the next word at *s, cut out; *s is left at the word after it ("" at the line's end)
+static char *Word (char **s)
+{
+	char	*word = *s;
+
+	while (**s && **s != ' ' && **s != '\t')
+		(*s)++;
+	if (**s)
+		*(*s)++ = 0;
+	while (**s == ' ' || **s == '\t')
+		(*s)++;
+	return word;
+}
+
+// a word that is a number from 0 to INT_MAX
+static qboolean Number (const char *word, int *v)
+{
+	char	*end;
+	long	n = strtol (word, &end, 10);
+
+	*v = (int)n;
+	return word[0] >= '0' && word[0] <= '9' && !*end && n <= INT_MAX;
+}
+
+// a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT", the input file in the scenario's folder
+static qboolean AddClient (const char *path, char *line)
+{
+	char		*address, *input, file[MAX_OSPATH], error[MAX_OSPATH + 128];
+	const char	*slash = strrchr (path, '/');
+	int			number, qport, join, leave;
+
+	if (!Number (Word (&line), &number))
+		return false;
+	address = Word (&line);
+	if (!Number (Word (&line), &qport) || !Number (Word (&line), &join) || !Number (Word (&line), &leave))
+		return false;
+	input = Word (&line);
+	if (!input[0] || *line)
+		return false;
+	snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input);
+	if (!Svclient_Add (number, address, qport, file, join, leave, error, sizeof(error)))
+	{
+		fprintf (stderr, "kphost: %s: %s\n", path, error);
+		exit (2);
+	}
+	return true;
+}
+
+// a server scenario (tests/README.md, "The server scenarios"): its map, its settings, its scripted clients, the
+// operator's lines and its end; the stub game reads its sv lines (Host_Scene), svplay.py its expect lines
+static void ReadServer (const char *path)
+{
+	char		*s, *line, *verb, *name, *value;
+	int			n, time;
+	netadr_t	adr;
+
+	ReadText (path);
+	for (s = scene_cl, n = 1; (line = NextLine (&s)); n++)
+	{
+		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7))
+			continue;
+		verb = Word (&line);
+		if (!strcmp (verb, "map") && line[0])
+			scene_map = Word (&line);
+		else if (!strcmp (verb, "set") && num_sets < MAX_SETS && (name = Word (&line))[0] && (value = Word (&line))[0])
+		{
+			sets[num_sets * 2] = name;
+			sets[num_sets++ * 2 + 1] = value;
+		}
+		else if (!strcmp (verb, "op") && Number (Word (&line), &time) && line[0]
+			&& (!num_at || time >= at[num_at - 1].frame))
+		{
+			AddAt (time, line);
+			line = "";
+		}
+		else if (!strcmp (verb, "end") && Number (Word (&line), &time) && time > 0)
+			server_end = time;
+		else if (!strcmp (verb, "client") && AddClient (path, line))
+			line = "";
+		else
+			line = verb;
+		if (*line)
+		{
+			fprintf (stderr, "kphost: %s line %d: not a server scenario line: %s\n", path, n, line);
+			exit (2);
+		}
+	}
+	if (!scene_map || !server_end || (num_at && at[num_at - 1].frame >= server_end))
+	{
+		fprintf (stderr, "kphost: %s names no map or no end, or an operator's line after its end\n", path);
+		exit (2);
+	}
+	AddAt (server_end, "quit");
+	NET_StringToAdr (SERVER_ADDRESS, &adr);
+	Svclient_SetServer (adr);
+}
+
 const char *Host_Scene (void)
 {
 	return scene;
+}
+
+char *Host_ConsoleInput (void)
+{
+	if (server && next_at < num_at && at[next_at].frame <= host_time)
+		return at[next_at++].command;
+	return NULL;
 }
 
 // appends arguments, up to a NULL, to the engine's command line
@@ -165,7 +297,7 @@ static void AddArgs (char *arg, ...)
 
 static void Options (int argc, char **argv)
 {
-	int		i;
+	int		i, n;
 
 	for (i = 1; i < argc && argv[i][0] != '+'; i++)
 	{
@@ -183,9 +315,19 @@ static void Options (int argc, char **argv)
 			casepath_test = true;
 		else if (!strcmp (argv[i], "--demo") && i + 1 < argc)
 			demo = argv[++i];
-		else if (!strcmp (argv[i], "--scene") && i + 1 < argc)
+		else if (!strcmp (argv[i], "--scene") && i + 1 < argc && !scene)
 			ReadScene (argv[++i]);
-		else if (!strcmp (argv[i], "--at") && i + 2 < argc)
+		else if (!strcmp (argv[i], "--server") && i + 1 < argc && !scene && !num_at)
+		{
+			server = true;
+			ReadServer (argv[++i]);
+		}
+		else if (!strcmp (argv[i], "--svrec") && i + 1 < argc)
+			svrec = OpenOut (argv[++i]);
+		else if (!strcmp (argv[i], "--wake") && i + 1 < argc && (!strcmp (argv[i + 1], "every")
+			|| !strcmp (argv[i + 1], "events")))
+			wake_events = !strcmp (argv[++i], "events");
+		else if (!strcmp (argv[i], "--at") && i + 2 < argc && !server)
 		{
 			AddAt (atoi (argv[i + 1]), argv[i + 2]);
 			i += 2;
@@ -193,12 +335,18 @@ static void Options (int argc, char **argv)
 		else
 			Usage ();
 	}
-	if (!home || msec < 1 || max_frames < 1 || (demo && scene))
+	if (!home || msec < 1 || max_frames < 1 || (demo && scene) || (server && (clrec || configstrings))
+		|| (svrec && !server))
 		Usage ();
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
 	// null renderer draws; a demo ends at its end instead of holding its last frame
 	AddArgs (argv[0], "+set", "noudp", "1", "+set", "con_loglevel", "warn", "+set", "cl_demowait", "0", NULL);
+	// server mode: a dedicated server that is not public, so it opens no socket of its own (GameSpy's)
+	if (server)
+		AddArgs ("+set", "dedicated", "1", "+set", "public", "0", NULL);
+	for (n = 0; n < num_sets; n++)
+		AddArgs ("+set", sets[n * 2], sets[n * 2 + 1], NULL);
 	for (; i < argc; i++)
 		AddArgs (argv[i], NULL);
 	if (demo)
@@ -265,6 +413,70 @@ static qboolean Run (void)
 	return false;
 }
 
+/*
+Server mode: the wakes until Sys_Quit (the scenario's end); false when the run failed first. Before each wake the
+scripted clients send what is due, and the server reads it in the wake. With --wake every the server wakes every
+millisecond, the nearest picture of the dedicated server's own loop; with --wake events only when a client sends, an
+operator's line or the next server frame is due (SV_Frame's sv.time).
+*/
+static qboolean RunServer (void)
+{
+	int		now = 0, next, due, held, check = 0;
+
+	Qcommon_Init (engine_argc, engine_argv);
+	for (;;)
+	{
+		next = now + 1;
+		if (wake_events && svs.initialized)
+		{
+			due = (int)sv.time - svs.realtime;
+			next = now + (due < 1 ? 1 : due > 100 ? 100 : due);
+			if (Svclient_NextDue () < next)
+				next = Svclient_NextDue ();
+			if (next_at < num_at && at[next_at].frame < next)
+				next = at[next_at].frame;
+			if (next <= now)
+				next = now + 1;
+		}
+		if (next > server_end + SERVER_LATE)
+		{
+			fprintf (stderr, "kphost: no end %d milliseconds after the scenario's\n", SERVER_LATE);
+			return false;
+		}
+
+		host_time = next;
+		Svrec_Wake (next, next - now);
+		Svclient_Frame (next);
+		Qcommon_Frame (next - now);
+		Svrec_State ();
+		now = next;
+		if (now >= check)
+		{
+			// a server opens its sockets at a map and closes them when it quits, so they are looked for each second
+			held = Host_OpenSockets ();
+			sockets = held > sockets ? held : sockets;
+			check = now + 1000;
+		}
+	}
+}
+
+// after a server scenario: false when it opened a socket
+static qboolean EndServer (void)
+{
+	int		held = Host_OpenSockets ();
+
+	sockets = held > sockets ? held : sockets;
+	Svclient_Shutdown ();
+	if (svrec)
+	{
+		Svrec_Close ();
+		fclose (svrec);
+	}
+	if (sockets)
+		fprintf (stderr, "kphost: server mode opened %d sockets\n", sockets);
+	return !sockets;
+}
+
 int main (int argc, char **argv)
 {
 	Options (argc, argv);
@@ -273,10 +485,14 @@ int main (int argc, char **argv)
 		return Host_CasePathThreads (home) ? 1 : 0;
 	if (clrec)
 		Clrec_Open (clrec);
+	if (svrec)
+		Svrec_Open (svrec, wake_events ? "events" : "every");
 
 	if (!setjmp (host_quit))
-		return Run () ? 0 : 1;
+		return (server ? RunServer () : Run ()) ? 0 : 1;
 
+	if (server)
+		return EndServer () ? 0 : 1;
 	if (configstrings)
 		fclose (configstrings);
 	if (clrec)

@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""svplay.py: plays the server scenarios in the headless test host (kphost --server) and checks each one."""
+
+import argparse
+import hashlib
+import re
+import shutil
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import svscenes
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
+import cldiff
+import play
+
+SVHASH = "svhash 1"
+WAKES = ("every", "events")  # the wake schedules (kphost --wake): every millisecond, or only when something is due
+# the server settings of a scenario, pinned whatever their defaults: no wall clock in the serverinfo, the timeouts, no
+# check of the clients' move times
+SERVER_PROFILE = ("sv_uptime 0", "timeout 125", "zombietime 2", "sv_reconnect_limit 3", "sv_enforcetime 0")
+PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
+ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
+
+
+def release_version() -> str:
+    """the version cvar's first word for this tree's KP_RELEASE (qcommon/qcommon.h): 1.22 for 1.22.0-rc.3"""
+    m = re.search(r'#define\s+KP_RELEASE\s+"(\d+)\.(\d+)', (play.REPO / "qcommon" / "qcommon.h").read_text())
+    return f"{int(m[1])}.{int(m[2]):02d}" if m else "?"
+
+
+def logged_version(log: cldiff.Log) -> str:
+    """the first word of a server log's version line"""
+    words = cldiff.split_quoted(log.version)
+    return words[1].strip('"').split(" ", 1)[0] if len(words) > 1 else ""
+
+
+def write_scenario(name: str, folder: Path) -> Path:
+    """the scenario's file and its input files (svscenes.py), written into folder; the scenario file's path"""
+    folder.mkdir(parents=True, exist_ok=True)
+    for file, text in svscenes.SCENARIOS[name]().files(name).items():
+        (folder / file).write_text(text, newline="\n")
+    return folder / f"{name}.txt"
+
+
+def scenario_line(name: str) -> str:
+    """the hash file's scenario line: the SHA-256 of the scenario file and its input files"""
+    h = hashlib.sha256()
+    for file, text in sorted(svscenes.SCENARIOS[name]().files(name).items()):
+        h.update(f"{file}\n{text}".encode())
+    return f"scenario sha256={h.hexdigest()}"
+
+
+def play_scenario(kphost: str, game: str, scenario: Path, wake: str, out: Path) -> tuple[int, float]:
+    """one play of the scenario under a wake schedule, in a new home folder, with the server profile: the server log;
+    the exit code (1 also when the console holds an error) and the seconds it took"""
+    out.mkdir(parents=True, exist_ok=True)
+    args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
+    for setting in SERVER_PROFILE:
+        args += ["+set", *setting.split()]
+    start = time.monotonic()
+    code = play.run_host(kphost, game, args, out)
+    seconds = time.monotonic() - start
+    errors = [x for x in (out / "console.log").read_text(errors="replace").splitlines() if any(e in x for e in ERRORS)]
+    if errors and not code:
+        print(f"{scenario.stem}: {errors[0]}")
+        code = 1
+    return code, seconds
+
+
+# ---- what a play must show ----
+
+
+@dataclass
+class Clients:
+    """the scripted clients' states on the server through a log (its cl lines), and the times they changed"""
+
+    slots: dict[str, tuple[str, str]] = field(default_factory=dict)  # slot: scripted client, state
+    changes: list[tuple[int, dict[str, str]]] = field(default_factory=list)  # time, scripted client: state
+
+    def apply(self, line: str, now: int) -> None:
+        words = cldiff.split_quoted(line)
+        if words[0] != "cl":
+            return
+        client, state = self.slots.get(words[1], ("0", "free"))
+        f = cldiff.fields(words[2:])
+        self.slots[words[1]] = (f.get("client", client), f.get("state", state))
+        self.changes.append((now, self.states()))
+
+    def states(self) -> dict[str, str]:
+        return {client: state for client, state in self.slots.values() if client != "0"}
+
+    def at(self, t: int) -> dict[str, str]:
+        return next((states for now, states in reversed(self.changes) if now <= t), {})
+
+
+def read_clients(path: Path) -> Clients:
+    clients, now = Clients(), 0
+    for line in path.read_text(encoding="latin-1").splitlines():
+        if line.startswith("wake "):
+            now = int(line.split()[1])
+        clients.apply(line, now)
+    return clients
+
+
+def expectations(scenario: Path, log: Path) -> list[str]:
+    """the scenario's expect lines ("expect <client> <state> at <time>": the server's record of the scripted client
+    is in that state at that time; free when it has none) that the log does not meet"""
+    clients = read_clients(log)
+    failed = []
+    for line in scenario.read_text().splitlines():
+        if line.startswith("expect "):
+            _, client, state, _, t = line.split()
+            found = clients.at(int(t)).get(client, "free")
+            if found != state:
+                failed.append(f"{line}: it is {found}")
+    return failed
+
+
+def unsent(log: cldiff.Log) -> list[str]:
+    """the scripted clients that were in the game for ten server frames and were sent no datagram in them"""
+    clients, spawned, failed = Clients(), list[set[str]](), list[str]()
+    for g in log.groups:
+        for line in g.state:
+            clients.apply(line, 0)
+        spawned.append({c for c, s in clients.states().items() if s == "spawned"})
+    for i in range(0, len(log.groups) - cldiff.BLOCK + 1, cldiff.BLOCK):
+        block = log.groups[i : i + cldiff.BLOCK]
+        sent = {cldiff.wire_client(x) for g in block for x in g.wire if x.startswith("out ")}
+        failed.extend(
+            f"client {c} was sent nothing in frames {block[0].frame}..{block[-1].frame}"
+            for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent)
+        )
+    return failed
+
+
+# ---- the hash files ----
+
+
+def hash_lines(log: cldiff.Log, wake: str) -> dict[str, str]:
+    """a play's wire and state lines (keyed "wire <wake>", "state <wake>")"""
+    h = cldiff.server_hashes(log)
+    return {
+        f"wire {wake}": f"wire wake={wake} clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
+        f"blocks={h['wire_blocks']}",
+        f"state {wake}": f"state wake={wake} ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",
+    }
+
+
+def line_key(line: str) -> str:
+    """a hash file line's key: its first word, with its wake schedule for a wire or state line"""
+    words = line.split()
+    return f"{words[0]} {words[1].split('=', 1)[1]}" if words[0] in ("wire", "state") else words[0]
+
+
+def check_hashes(name: str, logs: dict[str, cldiff.Log], hashes: play.Hashes) -> str:
+    """checks (or blesses) the plays' logs (one per wake schedule) against the scenario's hash file; returns "ok" or
+    a failure"""
+    path = hashes.folder / f"{name}.svhash"
+    old = path.read_text().splitlines() if path.is_file() else []
+    if old and old[0] != SVHASH:
+        return f"{path} is not a {SVHASH} file"
+    held = {line_key(x): x for x in old[1:]}
+    new = {"scenario": scenario_line(name), "content": "content generated", "game": "game stub"}
+    new["reference"] = held.get("reference", play.reference_line(logs[WAKES[0]].host))
+    new["set"] = f"set profile={PROFILE}"
+    for wake in WAKES:
+        new.update(hash_lines(logs[wake], wake))
+    if hashes.bless:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join([SVHASH, *new.values()]) + "\n")
+        return "ok"
+    if not old:
+        return f"no hash file {path} (bless it with --bless)"
+    for key, line in new.items():
+        if key != "reference" and held.get(key) != line:
+            return f"{key} differs: {held.get(key)} in the hash file, {line} now" + play.first_block(
+                held.get(key, ""), line
+            )
+    return "ok"
+
+
+# ---- checking a scenario ----
+
+
+def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
+    """plays the scenario twice under --wake every and once under --wake events, each in a new home folder: every play
+    must end without an error and meet the scenario's expect lines, the two plays under the same schedule must give
+    the same log, each client in the game must be sent a datagram in every ten server frames, and the logs' hashes
+    must be the hash file's. Returns "ok" or "fail"."""
+    scenario = write_scenario(name, out)
+    plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1]}
+    times = []
+    for folder, wake in plays.items():
+        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder)
+        times.append(seconds)
+        failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
+        if code or failed:
+            what = f"ended with {code} (see {out / folder / 'console.log'})" if code else "; ".join(failed)
+            print(f"{name}: FAIL: the play {folder} (--wake {wake}) {what}")
+            return "fail"
+    if (out / "play1" / "svrec.txt").read_bytes() != (out / "play2" / "svrec.txt").read_bytes():
+        print(f"{name}: FAIL: the two plays give different logs ({out / 'play1'}, {out / 'play2'})")
+        lines: list[str] = []
+        both = [cldiff.read_log(out / p / "svrec.txt") for p in ("play1", "play2")]
+        cldiff.report(both[0], both[1], [], 10, lines)
+        print("\n".join("  " + x for x in lines))
+        return "fail"
+    logs = {wake: cldiff.read_log(out / folder / "svrec.txt") for folder, wake in plays.items() if folder != "play2"}
+    versions = {logged_version(log) for log in logs.values()}
+    failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
+    failed += unsent(logs[WAKES[0]])
+    if failed:
+        print(f"{name}: FAIL: {'; '.join(failed)}")
+        return "fail"
+    result = check_hashes(name, logs, hashes) if hashes else "ok"
+    if result != "ok":
+        print(f"{name}: FAIL: {result}")
+        print(f"  svplay.py explain --kphost KPHOST --game DIR --scenario {name} --hashes {a.hashes} --out DIR")
+        return "fail"
+    took = f"{max(times):.2f} s"
+    if a.max_seconds and max(times) > a.max_seconds:
+        print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
+        return "fail"
+    pair = hash_lines(logs[WAKES[0]], "") == hash_lines(logs[WAKES[1]], "")
+    blessed = " (blessed)" if hashes and hashes.bless else ""
+    print(
+        f"{name}: ok{blessed}: played twice and once under each wake schedule, {logs[WAKES[0]].frames} frames, same "
+        f"log, {took} at most; the wake schedules give {'the same' if pair else 'different'} hashes"
+    )
+    return "ok"
+
+
+def chosen(only: str) -> list[str] | None:
+    """the scenarios of --only, separated by commas (all without it); None when one is unknown"""
+    names = only.split(",") if only else list(svscenes.SCENARIOS)
+    unknown = [n for n in names if n not in svscenes.SCENARIOS]
+    if unknown:
+        print(f"no such scenario: {' '.join(unknown)}")
+        return None
+    return names
+
+
+def cmd_scenarios(a: argparse.Namespace) -> int:
+    """checks the server scenarios (all, or those of --only); with --explain, a failed one is explained at once"""
+    names = chosen(a.only)
+    if names is None:
+        return 2
+    a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
+    out = Path(a.out)
+    hashes = play.Hashes(Path(a.hashes), generated=True, bless=a.bless) if a.hashes else None
+    failed = []
+    for name in names:
+        shutil.rmtree(out / name, ignore_errors=True)
+        if check_scenario(a, name, out / name, hashes) == "fail":
+            failed.append(name)
+            if a.explain and hashes and (hashes.folder / f"{name}.svhash").is_file():
+                explain_scenario(a, name, WAKES[0], out / "explain" / name)
+    print(
+        f"{len(names) - len(failed)} of {len(names)} scenarios passed"
+        + (f"; failed: {' '.join(failed)}" if failed else "")
+    )
+    return 1 if failed else 0
+
+
+def explain_scenario(
+    a: argparse.Namespace, name: str, wake: str, out: Path, *, commit: str = "", rules: str = ""
+) -> str:
+    """the field diff of a scenario against kphost at its hash file's commit (or the given one), printed and written
+    to <out>.txt; the verdict"""
+    out.mkdir(parents=True, exist_ok=True)
+    scenario = write_scenario(name, out)
+    lines, verdict = play.explain(
+        a.kphost,
+        Path(a.hashes) / f"{name}.svhash",
+        out=out,
+        cache=Path(a.out) / "cache",
+        commit=commit,
+        rules=cldiff.read_rules(Path(rules)) if rules else [],
+        limit=a.limit,
+        play=lambda exe, folder: play_scenario(exe, a.game, scenario, wake, folder)[0],
+        log="svrec.txt",
+    )
+    text = "\n".join([f"scenario {name} (--wake {wake})", *lines]) + "\n"
+    out.with_suffix(".txt").write_text(text)
+    print(text, end="")
+    return verdict
+
+
+def cmd_explain(a: argparse.Namespace) -> int:
+    """plays a scenario in kphost built at the commit its hash file was last changed in and in the given kphost, and
+    compares the two server logs field by field"""
+    if a.scenario not in svscenes.SCENARIOS:
+        print(f"no such scenario: {a.scenario}")
+        return 2
+    a.kphost = str(Path(a.kphost).resolve())
+    verdict = explain_scenario(a, a.scenario, a.wake, Path(a.out), commit=a.commit, rules=a.rules)
+    return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
+
+
+def cmd_wakes(a: argparse.Namespace) -> int:
+    """plays each scenario (all, or those of --only) under both wake schedules and compares the two server logs field
+    by field: what depends on how often the server wakes"""
+    names = chosen(a.only)
+    if names is None:
+        return 2
+    a.kphost = str(Path(a.kphost).resolve())
+    same = True
+    for name in names:
+        out = Path(a.out) / name
+        shutil.rmtree(out, ignore_errors=True)
+        scenario = write_scenario(name, out)
+        for wake in WAKES:
+            code, _ = play_scenario(a.kphost, a.game, scenario, wake, out / wake)
+            if code:
+                print(f"{name}: --wake {wake} ended with {code} (see {out / wake / 'console.log'})")
+                return 1
+        lines = [f"scenario {name}: A --wake {WAKES[0]}, B --wake {WAKES[1]}"]
+        logs = [cldiff.read_log(out / w / "svrec.txt") for w in WAKES]
+        verdict = cldiff.report(logs[0], logs[1], [], a.limit, lines)
+        same = same and verdict == "SAME"
+        print("\n".join(lines) + "\n")
+    return 0 if same else 1
+
+
+def cmd_scenario(a: argparse.Namespace) -> int:
+    """prints a scenario's files, or with --names the scenarios' names"""
+    if a.names:
+        print("\n".join(svscenes.SCENARIOS))
+        return 0
+    if a.name not in svscenes.SCENARIOS:
+        print(f"no such scenario: {a.name}")
+        return 2
+    for file, text in svscenes.SCENARIOS[a.name]().files(a.name).items():
+        print(f"==> {file}\n{text}", end="")
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="command", required=True)
+    sc = sub.add_parser("scenarios", help="check the server scenarios")
+    ex = sub.add_parser("explain", help="compare a scenario's play at its hash file's commit with this kphost")
+    wk = sub.add_parser("wakes", help="compare each scenario's plays under the two wake schedules")
+    for s in (sc, ex, wk):
+        s.add_argument("--kphost", required=True)
+        s.add_argument("--game", required=True, help="the generated game folder (with main/)")
+        s.add_argument("--out", required=True, help="where the plays' files go")
+        s.add_argument("--limit", type=int, default=20, help="differences shown of each kind")
+    for s in (sc, wk):
+        s.add_argument("--only", default="", help="the scenarios to play, separated by commas (default: all)")
+    sc.add_argument("--hashes", default="", help="the folder of the hash files (none: no hashes are checked)")
+    sc.add_argument("--bless", action="store_true", help="write the hash files")
+    sc.add_argument("--explain", action="store_true", help="explain a failed scenario (svplay.py explain) at once")
+    sc.add_argument("--max-seconds", type=float, default=0, help="fail a scenario a play of which takes longer")
+    sc.set_defaults(run=cmd_scenarios)
+    ex.add_argument("--scenario", required=True, help="the scenario's name (svscenes.py)")
+    ex.add_argument("--hashes", required=True, help="the folder of its hash file")
+    ex.add_argument("--wake", choices=WAKES, default=WAKES[0], help="the wake schedule both plays use")
+    ex.add_argument("--commit", default="", help="the reference (default: the last commit of the hash file)")
+    ex.add_argument("--rules", default="", help="the intended differences (cldiff.py)")
+    ex.set_defaults(run=cmd_explain)
+    wk.set_defaults(run=cmd_wakes)
+    so = sub.add_parser("scenario", help="print a scenario's files")
+    so.add_argument("name", nargs="?", default="")
+    so.add_argument("--names", action="store_true", help="print the scenarios' names instead")
+    so.set_defaults(run=cmd_scenario)
+    a = p.parse_args()
+    code: int = a.run(a)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

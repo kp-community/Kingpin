@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 [tool.ruff]
 required-version = "==0.17.6"
 line-length = 120
-src = ["replay", "host"]
+src = ["replay", "host", "server"]
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -18,5 +18,5 @@ ignore = ["D", "COM812", "PLR0913", "T201"]
 [tool.mypy]
 strict = true
 python_version = "3.10"
-mypy_path = "$MYPY_CONFIG_FILE_DIR/replay"
-files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/replay,$MYPY_CONFIG_FILE_DIR/host"
+files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host", "$MYPY_CONFIG_FILE_DIR/server"]

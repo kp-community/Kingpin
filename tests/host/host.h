@@ -19,6 +19,29 @@ See the GNU General Public License for more details.
 #include <setjmp.h>
 #include <stdio.h>
 
+#define OOB_TEXT	256		// the most of an out-of-band datagram's text the logs write
+
+// the environment, in the logs' host lines
+#if defined (__x86_64__) || defined (_M_X64)
+#define HOST_ARCH	"x86_64"
+#elif defined (__i386__) || defined (_M_IX86)
+#define HOST_ARCH	"x86"
+#elif defined (__aarch64__) || defined (_M_ARM64)
+#define HOST_ARCH	"arm64"
+#else
+#define HOST_ARCH	"other"
+#endif
+
+#if defined (__clang__)
+#define HOST_CC		"clang"
+#elif defined (__GNUC__)
+#define HOST_CC		"gcc"
+#elif defined (_MSC_VER)
+#define HOST_CC		"msvc"
+#else
+#define HOST_CC		"other"
+#endif
+
 struct refexport_s;
 struct refimport_s;
 struct game_import_s;
@@ -30,9 +53,11 @@ extern int			host_time;		// the virtual clock (Sys_Milliseconds), in millisecond
 extern jmp_buf		host_quit;		// Sys_Quit returns here
 void	Host_SetHome (const char *dir);	// the folder the engine writes its own files under
 int		Host_CasePathThreads (const char *dir);	// threads look up names in a folder at once; 0: all answers right
+int		Host_OpenSockets (void);				// how many of the process's open files are sockets
 
 // main.c
-const char	*Host_Scene (void);	// the scene's text (kphost --scene), or NULL
+const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL
+char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL
 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
@@ -51,6 +76,15 @@ void	Clrec_Received (const void *data, int len);	// the client is given a datagr
 void	Clrec_Sent (const void *data, int len);		// the client sends one
 void	Clrec_Print (const char *text);				// console text
 void	Clrec_Tick (void);							// after each frame
+
+// svrec.c (tests/server): the server log
+void	Svrec_Open (FILE *f, const char *wake);
+void	Svrec_Close (void);
+void	Svrec_Wake (int time, int msec);					// a wake starts
+void	Svrec_Received (int client, const void *data, int len);	// the server reads a scripted client's datagram
+void	Svrec_Sent (int client, const void *data, int len);		// the server sends one to it
+void	Svrec_Print (const char *text);						// console text
+void	Svrec_State (void);									// after each wake
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);

@@ -32,117 +32,15 @@ See the GNU General Public License for more details.
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
  *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [refdef= ... calls=]
  *                                              after each frame; the null renderer's section hashes of the frame drawn
- * Fields are written by name from the tables below (rrtext.h's form: floats with %.9g, which gives the bits back).
- * The network carries the parsed state exactly; tick lines hold what the client computes from it in floating point
- * (prediction, interpolation) and what it gives the renderer.
+ * Fields are written by name from the tables of rrfields.h (rrtext.h's form: floats with %.9g, which gives the bits
+ * back). The network carries the parsed state exactly; tick lines hold what the client computes from it in floating
+ * point (prediction, interpolation) and what it gives the renderer.
  */
 #include "../../client/client.h"
 #include "../../qcommon/sha256.h"
 #include "../replay/rrtext.h"
+#include "../replay/rrfields.h"
 #include "host.h"
-
-#if defined (__x86_64__) || defined (_M_X64)
-#define HOST_ARCH	"x86_64"
-#elif defined (__i386__) || defined (_M_IX86)
-#define HOST_ARCH	"x86"
-#elif defined (__aarch64__) || defined (_M_ARM64)
-#define HOST_ARCH	"arm64"
-#else
-#define HOST_ARCH	"other"
-#endif
-
-#if defined (__clang__)
-#define HOST_CC		"clang"
-#elif defined (__GNUC__)
-#define HOST_CC		"gcc"
-#elif defined (_MSC_VER)
-#define HOST_CC		"msvc"
-#else
-#define HOST_CC		"other"
-#endif
-
-#define OOB_TEXT	256		// the most of an out-of-band datagram's text written
-
-// ---- the field tables ----
-
-// a model part as the network carries it (object_bounds, baseskin, hitpoints and hit_scale stay on the server)
-#define MODEL_PART(st, i) \
-	RRN (st, "mp" #i ".modelindex", model_parts[i].modelindex, RR_I32, 1), \
-	RRN (st, "mp" #i ".invisible_objects", model_parts[i].invisible_objects, RR_U8, 1), \
-	RRN (st, "mp" #i ".skinnum", model_parts[i].skinnum, RR_U8, MAX_MODELPART_OBJECTS)
-#define MODEL_PARTS(st) \
-	MODEL_PART (st, 0), MODEL_PART (st, 1), MODEL_PART (st, 2), MODEL_PART (st, 3), \
-	MODEL_PART (st, 4), MODEL_PART (st, 5), MODEL_PART (st, 6), MODEL_PART (st, 7)
-
-// what the network carries and the model lighting the client takes from it; not the client's own scratch
-// (flamejunc_head, flamejunc_head2, last_time, prev_last_time, broken_flag) nor the server's (last_lighting_*)
-static const rr_field_t entity_fields[] =
-{
-	RRF (entity_state_t, origin, RR_F32, 3),
-	RRF (entity_state_t, angles, RR_F32, 3),
-	RRF (entity_state_t, old_origin, RR_F32, 3),
-	RRF (entity_state_t, modelindex, RR_I32, 1),
-	RRF (entity_state_t, frame, RR_I32, 1),
-	RRF (entity_state_t, skinnum, RR_I32, 1),
-	RRF (entity_state_t, effects, RR_I32, 1),
-	RRF (entity_state_t, renderfx, RR_I32, 1),
-	RRF (entity_state_t, solid, RR_I32, 1),
-	RRF (entity_state_t, sound, RR_I32, 1),
-	RRF (entity_state_t, event, RR_I32, 1),
-	RRF (entity_state_t, renderfx2, RR_I32, 1),
-	RRF (entity_state_t, num_parts, RR_I32, 1),
-	MODEL_PARTS (entity_state_t),
-	RRN (entity_state_t, "ml.light_indexes", model_lighting.light_indexes, RR_I32, MAX_MODEL_DIR_LIGHTS),
-	RRN (entity_state_t, "ml.light_vecs", model_lighting.light_vecs, RR_F32, MAX_MODEL_DIR_LIGHTS * 3),
-	RRN (entity_state_t, "ml.light_colors", model_lighting.light_colors, RR_F32, MAX_MODEL_DIR_LIGHTS * 3),
-	RRN (entity_state_t, "ml.light_intensities", model_lighting.light_intensities, RR_F32, MAX_MODEL_DIR_LIGHTS),
-	RRN (entity_state_t, "ml.light_styles", model_lighting.light_styles, RR_U8, MAX_MODEL_DIR_LIGHTS),
-	RRN (entity_state_t, "ml.num_dir_lights", model_lighting.num_dir_lights, RR_I32, 1),
-	RRN (entity_state_t, "ml.light_orgs", model_lighting.light_orgs, RR_F32, MAX_MODEL_DIR_LIGHTS * 3),
-	RRF (entity_state_t, alpha, RR_F32, 1),
-	RRF (entity_state_t, scale, RR_F32, 1),
-	{ NULL }
-};
-
-static const rr_field_t player_fields[] =
-{
-	RRN (player_state_t, "pm_type", pmove.pm_type, RR_I32, 1),
-	RRN (player_state_t, "origin", pmove.origin, RR_I16, 3),
-	RRN (player_state_t, "velocity", pmove.velocity, RR_I16, 3),
-	RRN (player_state_t, "pm_flags", pmove.pm_flags, RR_U8, 1),
-	RRN (player_state_t, "pm_time", pmove.pm_time, RR_U8, 1),
-	RRN (player_state_t, "gravity", pmove.gravity, RR_I16, 1),
-	RRN (player_state_t, "delta_angles", pmove.delta_angles, RR_I16, 3),
-	RRN (player_state_t, "runscale", pmove.runscale, RR_U8, 1),
-	RRF (player_state_t, viewangles, RR_F32, 3),
-	RRF (player_state_t, viewoffset, RR_F32, 3),
-	RRF (player_state_t, kick_angles, RR_F32, 3),
-	RRF (player_state_t, gunangles, RR_F32, 3),
-	RRF (player_state_t, gunoffset, RR_F32, 3),
-	RRF (player_state_t, gunindex, RR_I32, 1),
-	RRF (player_state_t, gunframe, RR_I32, 1),
-	RRF (player_state_t, blend, RR_F32, 4),
-	RRF (player_state_t, fov, RR_F32, 1),
-	RRF (player_state_t, rdflags, RR_I32, 1),
-	RRF (player_state_t, stats, RR_I16, MAX_STATS),
-	RRF (player_state_t, num_parts, RR_I32, 1),
-	MODEL_PARTS (player_state_t),
-	RRF (player_state_t, weapon_usage, RR_I32, 1),
-	{ NULL }
-};
-
-static const rr_field_t usercmd_fields[] =
-{
-	RRF (usercmd_t, msec, RR_U8, 1),
-	RRF (usercmd_t, buttons, RR_U8, 1),
-	RRF (usercmd_t, angles, RR_I16, 3),
-	RRF (usercmd_t, forwardmove, RR_I16, 1),
-	RRF (usercmd_t, sidemove, RR_I16, 1),
-	RRF (usercmd_t, upmove, RR_I16, 1),
-	RRF (usercmd_t, impulse, RR_U8, 1),
-	RRF (usercmd_t, lightlevel, RR_U8, 1),
-	{ NULL }
-};
 
 // ---- what was last written ----
 
@@ -244,7 +142,7 @@ static void Baselines (void)
 		if (!memcmp (&cl_entities[i].baseline, &base_seen[i], sizeof (base_seen[i])))	// NOLINT(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c)
 			continue;
 		snprintf (tag, sizeof (tag), "base %d", i);
-		ChangedLine (tag, entity_fields, &cl_entities[i].baseline, &base_seen[i], sizeof (base_seen[i]), false);
+		ChangedLine (tag, rr_entstate_fields, &cl_entities[i].baseline, &base_seen[i], sizeof (base_seen[i]), false);
 	}
 }
 
@@ -293,7 +191,7 @@ static void Frame (void)
 	for (i = 0; i < MAX_MAP_AREAS / 8; i++)
 		RR_Printf (&buf, "%02x", cl.frame.areabits[i]);
 	RR_Printf (&buf, "\n");
-	ChangedLine ("ps", player_fields, &cl.frame.playerstate, &ps_seen, sizeof (ps_seen), false);
+	ChangedLine ("ps", rr_player_fields, &cl.frame.playerstate, &ps_seen, sizeof (ps_seen), false);
 
 	memset (in_now, 0, sizeof (in_now));
 	for (i = 0; i < cl.frame.num_entities; i++)
@@ -303,7 +201,7 @@ static void Frame (void)
 		if (n < 0 || n >= MAX_EDICTS)
 			continue;
 		snprintf (tag, sizeof (tag), "e %d", n);
-		ChangedLine (tag, entity_fields, s, &ent_seen[n], sizeof (ent_seen[n]), !in_frame[n]);
+		ChangedLine (tag, rr_entstate_fields, s, &ent_seen[n], sizeof (ent_seen[n]), !in_frame[n]);
 		in_now[n] = true;
 	}
 	for (i = 0; i < MAX_EDICTS; i++)
@@ -413,7 +311,7 @@ void Clrec_Sent (const void *data, int len)
 	if (at < len && d[at] == clc_move)
 	{
 		RR_Printf (&buf, " cmd");
-		RR_PutStruct (&buf, usercmd_fields,
+		RR_PutStruct (&buf, rr_usercmd_fields,
 			&cl.cmds[Long (d) & (CMD_BACKUP - 1)], NULL, NULL);
 	}
 	RR_Printf (&buf, "\n");

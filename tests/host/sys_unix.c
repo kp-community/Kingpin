@@ -14,6 +14,7 @@ See the GNU General Public License for more details.
 */
 // the headless test host's system layer on Unix: the engine's unix/q_shunix.c with the virtual clock in place of its
 // own
+#include <dirent.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -72,7 +73,7 @@ void Sys_Init (void)
 
 char *Sys_ConsoleInput (void)
 {
-	return NULL;
+	return Host_ConsoleInput ();
 }
 
 int Sys_ConsoleInputFd (void)
@@ -84,6 +85,7 @@ void Sys_ConsoleOutput (char *string)
 {
 	fputs (string, stdout);
 	Clrec_Print (string);
+	Svrec_Print (string);
 }
 
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
@@ -116,6 +118,31 @@ void Sys_Setenv (const char *name, const char *value)
 int Sys_ParentalLock (char *password, int size)
 {
 	return 0;
+}
+
+// how many of the process's open files are sockets (Linux's /proc/self/fd)
+int Host_OpenSockets (void)
+{
+	DIR				*dir = opendir ("/proc/self/fd");
+	struct dirent	*e;
+	char			path[300], target[64];
+	ssize_t			n;
+	int				sockets = 0;
+
+	if (!dir)
+		return 0;
+	while ((e = readdir (dir)))
+	{
+		snprintf (path, sizeof(path), "/proc/self/fd/%s", e->d_name);
+		n = readlink (path, target, sizeof(target) - 1);
+		if (n > 0)
+		{
+			target[n] = 0;
+			sockets += !strncmp (target, "socket:", 7);
+		}
+	}
+	closedir (dir);
+	return sockets;
 }
 
 /*

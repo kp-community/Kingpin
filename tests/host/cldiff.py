@@ -11,27 +11,34 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""cldiff.py: compares two client-state logs (clrec 1, written by kphost --clrec) field by field.
+"""cldiff.py: compares two client-state logs (clrec 1, written by kphost --clrec) or two server logs (svrec 1,
+written by kphost --svrec) field by field.
 
-    cldiff.py A.clrec B.clrec [--rules FILE] [--limit N]
+    cldiff.py A B [--rules FILE] [--limit N]
 
 The logs are lined up by server frame (the frames between two `c` lines, by server frame number and, after a map
 change, by how often the number came before), entities by number. Each difference has a key: `field e.renderfx2`,
 `field ps.fov`, `field base.modelindex`, `field frame.delta`, `cs 33`, `pkt len`, `out angles`, `event print`,
-`tick view_org`, ... Verdicts, as for the game-state logs:
+`tick view_org`, ...; in a server log also `field cl.rate`, `field sv.spawncount`, and for the datagrams of each
+scripted client `out len`, `in hex`, `oob out text` (the report names the client: `out 2.len`; for the bytes, the
+first that differs). Verdicts, as for the game-state logs:
 
   SAME       the same lines in every frame
   TINY       the state and the events are the same; only tick lines differ (what the client computes in floating
              point from the state, and the renderer calls it makes)
   EXPECTED   every difference of the state or the events matches a rule
+  ENCODING   a server log: datagrams differ while the state and the events do not (the server said the same thing
+             another way)
   DIFFERENT  the state or the events differ: the first frame, entity and field are reported
   MISSING    a log is missing or holds no frames
 
 Rules file: one rule per line, "KIND KEY # reason"; KIND is only-a, only-b, changed or any; KEY is a difference's key,
 with * and ? as wildcards. A rule without a reason is refused; a rule that matches nothing is reported as stale.
 
-Also the hashes of a log (`state_hashes`), which the clhash files hold: q (every state line), ev (the events), ticks
-(the tick lines) and 16 bits per ten frames of state and events.
+Also the hashes of a log, which the hash files hold: for a client-state log (`state_hashes`, clhash) q (every state
+line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
+(`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's. A
+server log's version line, like its host line, is in no hash: a release does not move them.
 """
 
 from __future__ import annotations
@@ -42,10 +49,15 @@ import hashlib
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-HEADER = "clrec 1"
-EVENTS = ("print", "layout", "inv")
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+HEADERS = ("clrec 1", "svrec 1")
+EVENTS = ("print", "layout", "inv", "con")
 DATAGRAMS = ("pkt", "out")
+WIRE = ("in", "out", "oob")  # a server log's datagrams
 BLOCK = 10  # frames per block hash
 
 
@@ -57,11 +69,14 @@ class Group:
     state: list[str] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     ticks: list[str] = field(default_factory=list)
+    wire: list[str] = field(default_factory=list)  # a server log's datagrams
 
 
 @dataclass
 class Log:
+    kind: str = "clrec"
     host: str = ""
+    version: str = ""  # a server log's version line
     groups: list[Group] = field(default_factory=list)
 
     @property
@@ -70,19 +85,27 @@ class Log:
 
 
 def read_log(path: Path) -> Log:
-    """reads a log; refuses one of another kind or version"""
-    log = Log()
+    """reads a log; refuses one of another kind or version. A server log's wake lines are left out: they say when the
+    server woke, which the wake schedule decides; its version line is kept apart, as the host line is."""
     group = Group(None)
     with path.open(encoding="latin-1") as f:
         first = f.readline().rstrip("\n")
-        if first != HEADER:
-            msg = f"{path}: not a client-state log ({HEADER!r} expected, {first!r} found)"
+        if first not in HEADERS:
+            msg = f"{path}: not a client-state or server log ({' or '.join(HEADERS)} expected, {first!r} found)"
             raise SystemExit(msg)
+        log = Log(first.split()[0])
+        server = log.kind == "svrec"
         for raw in f:
             line = raw.rstrip("\n")
             tag = line.split(" ", 1)[0]
             if tag == "host":
                 log.host = line
+            elif server and tag == "version":
+                log.version = line
+            elif server and tag == "wake":
+                continue
+            elif server and tag in WIRE:
+                group.wire.append(line)
             elif tag == "tick":
                 group.ticks.append(line)
             elif tag in EVENTS:
@@ -105,19 +128,45 @@ def sha_lines(lines: list[str], digits: int) -> str:
     return h.hexdigest()[:digits]
 
 
+def blocks_of(log: Log, part: Callable[[Group], list[str]]) -> str:
+    """the first 4 hex digits of the SHA-256 of a part of each ten frames' lines"""
+    return "".join(
+        sha_lines([x for g in log.groups[i : i + BLOCK] for x in part(g)], 4) for i in range(0, len(log.groups), BLOCK)
+    )
+
+
+def wire_client(line: str) -> str:
+    """the scripted client of a server log's datagram line ("in 2 ...", "oob out 2 ...")"""
+    words = line.split(" ", 3)
+    return words[2] if words[0] == "oob" else words[1]
+
+
+def server_hashes(log: Log) -> dict[str, str]:
+    """a server log's hashes: of its datagrams (all, each client's as "<client>:<hash>", blocks) and of its state (q:
+    the state lines, ev: the console lines, blocks of both)"""
+    wire = [x for g in log.groups for x in g.wire]
+    clients = sorted({wire_client(x) for x in wire}, key=int)
+    return {
+        "ticks": str(log.frames),
+        "clients": str(len(clients)),
+        "all": sha_lines(wire, 16),
+        "per": ",".join(f"{n}:{sha_lines([x for x in wire if wire_client(x) == n], 16)}" for n in clients),
+        "wire_blocks": blocks_of(log, lambda g: g.wire),
+        "q": sha_lines([x for g in log.groups for x in g.state], 16),
+        "ev": sha_lines([x for g in log.groups for x in g.events], 16),
+        "state_blocks": blocks_of(log, lambda g: g.state + g.events),
+    }
+
+
 def state_hashes(log: Log) -> dict[str, str]:
     """q, ev and ticks: the first 16 hex digits of the SHA-256 of the state, event and tick lines; blocks: the first
     4 hex digits of the SHA-256 of the state and event lines of each ten frames"""
-    blocks = []
-    for i in range(0, len(log.groups), BLOCK):
-        part = log.groups[i : i + BLOCK]
-        blocks.append(sha_lines([x for g in part for x in g.state + g.events], 4))
     return {
         "frames": str(log.frames),
         "q": sha_lines([x for g in log.groups for x in g.state], 16),
         "ev": sha_lines([x for g in log.groups for x in g.events], 16),
         "ticks": sha_lines([x for g in log.groups for x in g.ticks], 16),
-        "blocks": "".join(blocks),
+        "blocks": blocks_of(log, lambda g: g.state + g.events),
     }
 
 
@@ -149,12 +198,21 @@ def fields(tokens: list[str]) -> dict[str, str]:
     return dict(t.split("=", 1) for t in tokens if "=" in t)
 
 
+def _prefix(tag: str, args: list[str]) -> str:
+    """the start of the keys of a line's fields: "base 12.", "frame.", "ps.", "inv "; in a server log "ps 2.", "cl 2.",
+    "sv." """
+    if tag == "base" or (tag in ("ps", "cl") and args and "=" not in args[0]):
+        return f"{tag} {args[0]}."
+    return {"frame": "frame.", "ps": "ps.", "inv": "inv ", "sv": "sv."}[tag]
+
+
 class State:
-    """the client's state as the log rebuilds it: configstrings, baselines, layout and inventory, the frame, the
-    player state, the entities of the frame (each with the fields it was last written with)"""
+    """the state as the log rebuilds it: configstrings, baselines, layout and inventory, the frame, the player state,
+    the entities of the frame (each with the fields it was last written with); in a server log also the server's own
+    state and each client's player state and record"""
 
     def __init__(self) -> None:
-        self.values: dict[str, str] = {}  # "cs 33", "base 12.origin", "ps.fov", "frame.delta", "e 12.origin"...
+        self.values: dict[str, str] = {}  # "cs 33", "base 12.origin", "ps.fov", "frame.delta", "cl 2.rate"...
         self.ents: dict[int, dict[str, str]] = {}  # every entity number ever written, with its fields
         self.in_frame: set[int] = set()
 
@@ -169,12 +227,11 @@ class State:
             self.in_frame.discard(int(args[0]))
         elif tag in ("cs", "layout"):
             self.values[" ".join([tag, *args[:-1]])] = args[-1]
-        elif tag in ("base", "frame", "ps", "inv"):
-            prefix = {"base": f"base {args[0]}.", "frame": "frame.", "ps": "ps.", "inv": "inv "}[tag]
+        elif tag in ("base", "frame", "ps", "inv", "cl", "sv"):
             if tag == "frame":
                 self.values["frame.number"] = args[0]
             for k, v in fields(args).items():
-                self.values[prefix + k] = v
+                self.values[_prefix(tag, args) + k] = v
 
     def snapshot(self) -> dict[str, str]:
         """every value, with the entities of the frame"""
@@ -200,6 +257,7 @@ class Diff:
     last: int | None = None
     frames: int = 0
     rule: Rule | None = None
+    wire: bool = False  # a server log's datagram
 
     @property
     def serious(self) -> bool:
@@ -224,7 +282,7 @@ def rule_key(where: str) -> str:
     tag = head.split(" ")[0]
     if tag in ("e", "base"):
         return f"field {tag}.{name}" if name else f"entity {tag}"
-    if tag in ("ps", "frame"):
+    if tag in ("ps", "frame", "cl", "sv"):
         return f"field {tag}.{name}"
     return where
 
@@ -254,11 +312,13 @@ class Comparison:
         self.a, self.b = State(), State()  # the states the two logs rebuild
         self.equal = True  # they were equal after the last frame both logs have
 
-    def note(self, frame: int | None, where: str, key: str, a: str | None, b: str | None) -> None:
+    def note(
+        self, frame: int | None, where: str, key: str, a: str | None, b: str | None, *, wire: bool = False
+    ) -> None:
         d = self.diffs.get(where)
         if d is None:
             va, vb = "-" if a is None else a, "-" if b is None else b
-            d = self.diffs[where] = Diff(key, where, _value_kind(a, b), va, vb)
+            d = self.diffs[where] = Diff(key, where, _value_kind(a, b), va, vb, wire=wire)
             d.first = frame
         elif d.kind != _value_kind(a, b):
             d.kind = "mixed"  # only an "any" rule covers it
@@ -272,23 +332,44 @@ class Comparison:
             if va != vb:
                 self.note(frame, where, rule_key(where), va, vb)
 
-    def lines(self, frame: int | None, tag: str, a: list[str], b: list[str]) -> None:
-        """lists of lines of one kind, compared in order: the first differing field of each differing line"""
+    def lines(self, frame: int | None, tag: str, a: list[str], b: list[str], key: str = "") -> None:
+        """lists of lines of one kind, compared in order: the differing fields of each differing line. With a key (a
+        server log's datagrams of one client: tag "out 2", key "out"), the rules see the key and the report the tag."""
+        where = f"{tag}." if key else f"{tag} "
+        key = key or tag
         for i in range(max(len(a), len(b))):
             la = a[i] if i < len(a) else None
             lb = b[i] if i < len(b) else None
             if la == lb:
                 continue
             if la is None or lb is None:
-                self.note(frame, f"{tag} lines", f"{tag} lines", la, lb)
+                self.note(frame, f"{where}lines", f"{key} lines", la, lb, wire=key != tag)
                 continue
             fa, fb = fields(split_quoted(la)), fields(split_quoted(lb))
             names = [k for k in sorted(fa.keys() | fb.keys()) if fa.get(k) != fb.get(k)]
-            if names:
-                for k in names:
-                    self.note(frame, f"{tag} {k}", f"{tag} {k}", fa.get(k), fb.get(k))
-            else:
-                self.note(frame, f"{tag} text", f"{tag} text", la, lb)
+            for k in names:
+                va, vb = fa.get(k), fb.get(k)
+                if k == "hex" and va and vb:
+                    va, vb = _first_byte(va, vb)
+                self.note(frame, f"{where}{k}", f"{key} {k}", va, vb, wire=key != tag)
+            if not names:
+                self.note(frame, f"{where}text", f"{key} text", la, lb, wire=key != tag)
+
+
+def _first_byte(a: str, b: str) -> tuple[str, str]:
+    """two datagrams' bytes in hex, as the first byte in which they differ"""
+    i = next((i for i in range(0, min(len(a), len(b)), 2) if a[i : i + 2] != b[i : i + 2]), min(len(a), len(b)))
+    return f"byte {i // 2}: {a[i : i + 2] or 'end'}", f"byte {i // 2}: {b[i : i + 2] or 'end'}"
+
+
+def _wire_parts(lines: list[str]) -> dict[tuple[str, str], list[str]]:
+    """a server log's datagram lines by kind ("in", "out", "oob in", "oob out") and client"""
+    out: dict[tuple[str, str], list[str]] = {}
+    for line in lines:
+        words = line.split(" ", 3)
+        kind = " ".join(words[:2]) if words[0] == "oob" else words[0]
+        out.setdefault((kind, wire_client(line)), []).append(line)
+    return out
 
 
 _Key = tuple[int | None, int]  # a frame's server frame number, and how often the number came before
@@ -316,15 +397,20 @@ def compare_frame(c: Comparison, frame: int | None, x: Group, y: Group) -> None:
         c.b.apply(line)
     if x.ticks != y.ticks:
         c.lines(frame, "tick", x.ticks, y.ticks)
+    if x.wire != y.wire:
+        pa, pb = _wire_parts(x.wire), _wire_parts(y.wire)
+        for kind, client in sorted(pa.keys() | pb.keys()):
+            c.lines(frame, f"{kind} {client}", pa.get((kind, client), []), pb.get((kind, client), []), kind)
     if x.state + x.events == y.state + y.events and c.equal:
         return
     snap_a, snap_b = c.a.snapshot(), c.b.snapshot()
     c.values(frame, snap_a, snap_b)
     for tag in DATAGRAMS:
         c.lines(frame, tag, _of(x.state, tag), _of(y.state, tag))
-    prints = _of(x.events, "print"), _of(y.events, "print")
-    if prints[0] != prints[1]:
-        c.note(frame, "print", "event print", "\n".join(prints[0]), "\n".join(prints[1]))
+    for tag in ("print", "con"):
+        prints = _of(x.events, tag), _of(y.events, tag)
+        if prints[0] != prints[1]:
+            c.note(frame, tag, f"event {tag}", "\n".join(prints[0]), "\n".join(prints[1]))
     c.equal = snap_a == snap_b
 
 
@@ -387,7 +473,10 @@ def verdict(c: Comparison, rules: list[Rule]) -> str:
         if d.rule:
             d.rule.used += 1
     open_diffs = [d for d in c.diffs.values() if not d.rule]
-    if any(d.serious for d in open_diffs):
+    serious = [d for d in open_diffs if d.serious]
+    if serious and all(d.wire for d in serious):
+        return "ENCODING"
+    if serious:
         return "DIFFERENT"
     if any(d.rule for d in c.diffs.values()):
         return "EXPECTED"
@@ -410,9 +499,11 @@ def report(a: Log, b: Log, rules: list[Rule], limit: int, out: list[str]) -> str
     if not a.frames or not b.frames:
         out.append(f"a log holds no frames (A {a.frames}, B {b.frames})")
         return "MISSING"
+    if a.version != b.version:
+        out.append(f"version: {a.version} in A, {b.version} in B")
     c = compare(a, b)
     v = verdict(c, rules)
-    shown = {"DIFFERENT": 0, "EXPECTED": 0, "TINY": 0}
+    shown = {"DIFFERENT": 0, "EXPECTED": 0, "TINY": 0}  # an ENCODING verdict's differences are shown as DIFFERENT
     for d in sorted(c.diffs.values(), key=lambda d: (d.first is None, d.first or 0, d.where)):
         cls = "EXPECTED" if d.rule else ("DIFFERENT" if d.serious else "TINY")
         shown[cls] += 1

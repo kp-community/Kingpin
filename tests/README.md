@@ -1,8 +1,8 @@
 # Tests
 
 Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run with CTest: on Windows the renderer tests
-(below), elsewhere the headless test host (see "The headless test host"). On Windows the option also builds the host's
-null renderer for the real engine (see "The real engine").
+(below), elsewhere the headless test host (see "The headless test host") and its server scenarios (see "The server
+scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine").
 
 The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
@@ -218,9 +218,9 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 
 | Path | What |
 |---|---|
-| `host/main.c` | the options, the frame loop, the end of a demo |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`) |
-| `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets |
+| `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
+| `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
@@ -228,7 +228,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
-| `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs field by field; its tests |
+| `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
@@ -239,7 +239,10 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
        [--at FRAME COMMAND]... [+engine command line]
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
 ```
+
+`--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
   `basedir` the game library's file names would not hold). The game folder is only read; `--home` is the home folder
@@ -270,6 +273,8 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
+| `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
+| `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
@@ -448,6 +453,191 @@ Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, wh
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
 changes. Keep to well-formed messages within the protocol's limits, as a game sends them.
 
+## The server scenarios
+
+`kphost --server FILE` runs the engine's dedicated server, with the stub game, on the virtual clock, and in place of
+its sockets a few scripted clients: protocol 32 clients that connect, follow the handshake, send move commands from
+an input file and leave, each at an address of its own (`10.0.0.N`, so the server treats them as remote players: it
+asks for a challenge and limits their rate). The server log (see "The server log") records the datagrams the server
+reads from and sends to each client, what it prints and its state after each server frame, so a change to the server
+shows as bytes, fields and console lines that changed. A scenario says what happens and when; a play of it repeats
+to the byte.
+
+| Path | What |
+|---|---|
+| `server/svclient.c`, `server/svclient.h` | the scripted clients, built as the library `kpsvclient`, which `kphost` links. They know nothing of the host: a front end steps them on its clock, hands each the datagrams for it and carries what they send through the engine's `NET_SendPacket` |
+| `server/svin.c`, `server/svin.h` | a scripted client's input file |
+| `server/svrec.c` | the server log, part of `kphost` |
+| `server/svscenes.py` | the scenarios (see below) |
+| `server/svplay.py` | plays the scenarios in `kphost` and checks, blesses and explains them |
+| `server/test_svdiff.py` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs |
+| `server/hashes/<scenario>.svhash` | the hash files |
+| `replay/rrfields.c`, `replay/rrfields.h` | the field tables of the structures the network carries, which the client-state log, the server log and the input files share |
+
+```
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
+```
+
+- The engine starts as a dedicated server (`dedicated 1`) that is not public (`public 0`: no GameSpy socket), with
+  `noudp 1`, the scenario's `set` lines and `+map` with its map. The host looks for sockets the process holds every
+  second of the virtual clock and at the end, and exits with 1 if it saw one.
+- `--wake every` (the default): the server wakes every millisecond, the nearest picture of the dedicated server's own
+  loop. `--wake events`: only when a client sends something, an operator's line is due or the next server frame is
+  due (the server's `sv.time`). Before each wake the clients send what is due; the server reads it in the wake and its
+  answers reach the clients at once, which answer `SVCLIENT_LATENCY` (1) millisecond later.
+- `--svrec FILE`: the server log. The run ends at the scenario's `end` line (the operator's `quit`); exit codes as for
+  the other runs.
+
+A scenario file:
+
+```
+# what the scenario does (its function's docstring)
+map gen_rooms
+set maxclients 4
+end 6000
+client 1 10.0.0.1:27901 1001 500 3000 join_leave.1.txt
+op 4000 status
+sv 0 spawn 6 models/gen/box.md2 160 64 0
+expect 1 spawned at 1500
+```
+
+- `map NAME`, `set NAME VALUE` (a setting on the engine's command line), `end TIME` (milliseconds of the virtual clock).
+- `client N ADDRESS QPORT JOIN LEAVE INPUT`: scripted client N (from 1) at a numeric address and port, with its qport,
+  joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's folder).
+- `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
+- `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
+  scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
+- `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
+  `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
+
+An input file:
+
+```
+svin 1
+info "\\name\\bot01\\skin\\male_thug/001 001 001\\rate\\25000\\hand\\0\\fov\\90\\ver\\122"
+u 20 angles=0,16384,0 forwardmove=40
+cmd "say hello"
+wait 500
+```
+
+- `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a
+  move command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value).
+  `cmd`: a string command (`say` or `say_team`). `wait MSEC`: nothing is sent. A file holds at least one move; at its
+  end the client sends its last move again until it leaves.
+- The reader refuses anything else, and strings with a quote, a semicolon or a control character: a scripted client
+  sends only what the engine's client writes.
+
+A scripted client asks for a challenge at its join time, connects, and follows the handshake by the command the server
+stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache`, and on a map change `changing` and
+`reconnect`); after `svc_reconnect` (the server was restarted) it starts again from the challenge. Once the first frame
+after its `begin` arrives it sends a move command in each datagram with the two before it, as the engine's client
+does, and the move checksum, with the engine's own netchan, move writer and checksum. It acknowledges the frame number
+that opens a datagram without a reliable part, and keeps the last one otherwise. It leaves with the engine's three
+`disconnect` datagrams.
+
+The scenarios are functions in `server/svscenes.py`; each writes a scenario file and its input files:
+
+| Scenario | What |
+|---|---|
+| `join_leave` | one client asks for a challenge, connects, follows the handshake, stands for two seconds and disconnects; its slot goes through its zombie time |
+| `round_4` | four clients join a second apart and move for thirty seconds in both rooms and through the doorway, one with a chat line; the game spawns, moves and removes entities and slides the door; they leave in turn |
+| `map_change` | two clients in the game; the operator types `gamemap` (the clients reconnect on the new spawn count), later `map` (the server restarts and they connect again from the challenge) |
+
+## The server log
+
+```
+svrec 1
+host os=linux arch=x86_64 cc=gcc protocol=32 game=stub wake=every
+wake 502 msec=1
+oob in 1 "getchallenge\x0a"
+oob out 1 "challenge 541333562"
+in 1 seq=6 rel=0 ack=5 relack=0 qport=1001 len=25 sha=... move sum=58 last=8 msec=20 buttons=0 ... hex=...
+out 1 seq=6 rel=0 ack=10 relack=0 len=36 sha=... hex=...
+con "bot01 entered the game\x0a"
+frame 9 time=900 realtime=800
+version "1.22 x86-64 Sep  5 1999 Linux"
+sv state=2 spawncount=42 name="gen_rooms" serverinfo="..."
+cs 33 "maps/gen_rooms.bsp"
+base 5 modelindex=2 solid=31
+e 1 origin=128,128,32 | ed.linkcount=6 ed.areanum=1
+x 7
+ps 1 pm_type=6 origin=1024,1024,256
+cl 1 state=spawned name="bot01" client=1 lastframe=8 ping=1 rate=15000 in=10 out=7
+c 9
+```
+
+- In the client-state log's form: one record per line, fields by name, floats with `%.9g`; a reader refuses a first
+  line it does not know. Lines come in the order things happen.
+- `wake`: the virtual time of a wake, written before the first line it causes. The diff and the hashes leave it out:
+  the wake schedule decides it.
+- The wire: `oob in|out N "text"`, a connectionless datagram from or to client N; `in N`, a datagram the server read
+  (its header, its qport, its length, the first 16 hex digits of its SHA-256, the commands it carries: `str=` a string
+  command, `info=` a userinfo, `move` the checksum, the acknowledged frame and the newest move command), and its bytes
+  in hex; `out N`, a datagram the server sent, the same without the commands.
+- `con`: what the server printed.
+- `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
+  not move the hash files; the diff reports it when it differs between the two logs, and `svplay.py` checks that it is
+  the version of the tree's `KP_RELEASE`. The `sv` line's serverinfo leaves it out.
+- The state, after each wake in which a server frame ran, read from the server's own variables (`sv`, `svs`, the
+  game's edicts); each line holds only what changed: `frame` the server frame, its time and the server's clock, `sv`
+  the server's state, spawn count, map and serverinfo, `cs` a configstring (its own slot), `base` a baseline, `e` an
+  entity in use (its state, then after `|` what the engine keeps on the edict: link count, clusters, areas, bounds,
+  solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use,
+  `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
+  client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
+  lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+
+**The hash file** (`server/hashes/<scenario>.svhash`):
+
+```
+svhash 1
+scenario sha256=<the scenario file and its input files>
+content generated
+game stub
+reference preset=linux-gcc
+set profile=<16 hex>
+wire wake=every clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
+state wake=every ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
+wire wake=events ...
+state wake=events ...
+```
+
+- `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
+  says where it starts. It is the check that what the clients receive did not change.
+- `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- One `wire` and one `state` line per wake schedule. Today the two schedules give different wire hashes: the server
+  draws a random number at every wake, so the challenges it hands out (and with them each move's checksum byte), and
+  the spawn count after `map`, depend on how often it woke. `svplay.py wakes` shows the difference field by field.
+- `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
+  `sv_enforcetime`, whatever the defaults are). GCC and Clang give the same file; there are no `raw` lines.
+
+A scenario's check: it is played twice under `--wake every` and once under `--wake events`, each time in a new home
+folder. Every play must end without an error and meet the scenario's `expect` lines; the two plays under the same
+schedule must give the same log; each client in the game must have been sent a datagram in every ten server frames;
+and the logs' hashes must be those of the hash file. A scenario plays in well under a second.
+
+```
+python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost \
+  --game build/linux-gcc/tests/host/game --out /tmp/scenarios [--only round_4] [--hashes tests/server/hashes [--bless]]
+```
+
+| Command | What |
+|---|---|
+| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S]` | checks the scenarios; `--bless` writes the hash files once the checks above hold |
+| `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
+| `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`) |
+| `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |
+
+`cldiff.py` compares two server logs as it compares two client-state logs, with these keys: `field cl.rate`, `field
+ps.origin`, `field sv.spawncount`, `event con`, and for the datagrams `in hex`, `out len`, `oob out text` (the report
+names the client, `out 2.len`, and for the bytes the first that differs, `byte 11: 3a in A, byte 11: ed in B`). Its
+verdict ENCODING means that datagrams differ while the state and the console do not: the server said the same thing
+another way. Like DIFFERENT, it fails `explain` and `wakes`.
+
+Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
+does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which
+keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
+
 ## The real engine
 
 The host compiles the engine's sources with its own system files; `host.engine_demos` checks that the engine itself,
@@ -508,9 +698,9 @@ The three Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win32
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,
 `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the build: the headless test
-host's generated demo (with its hash file), the client scenes, `host.casepath_threads`
+host's generated demo (with its hash file), the client scenes, the server scenarios, `host.casepath_threads`
 and `cldiff.py`'s tests; the retail demos show as skipped. The two sanitizer jobs first limit the kernel's mmap
 randomisation to 28 bits, which their runtimes need. When a test fails in `linux-gcc`, the job plays the client scenes
 again with `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the
-artifact `client-scene-field-diffs`. The
+artifact `client-scene-field-diffs`, and does the same for the server scenarios (`server-scenario-field-diffs`). The
 `Python (tests)` job runs the three Python checks on Linux.
