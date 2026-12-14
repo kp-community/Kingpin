@@ -94,6 +94,8 @@ BAR GRAPHS
 ===============================================================================
 */
 
+#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
+
 /*
 ==============
 CL_AddNetgraph
@@ -107,6 +109,7 @@ void CL_AddNetgraph (void)
 {
 	int		i;
 	int		in;
+	int		dropped;
 	float	ping;
 
 	// if using the debuggraph for something else, don't
@@ -114,7 +117,11 @@ void CL_AddNetgraph (void)
 	if (scr_debuggraph->value || scr_timegraph->value)
 		return;
 
-	for (i=0 ; i<cls.netchan.dropped ; i++)
+	// the graph keeps GRAPH_SAMPLES values: more marks than that are never seen, and the gap can be up to 2^31
+	dropped = cls.netchan.dropped;
+	if (dropped > GRAPH_SAMPLES)
+		dropped = GRAPH_SAMPLES;
+	for (i=0 ; i<dropped ; i++)
 		SCR_DebugGraph (30, 0x40);
 
 	for (i=0 ; i<cl.surpressCount ; i++)
@@ -138,7 +145,6 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
-#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
 
 static	int			current;
 static	graphsamp_t	values[GRAPH_SAMPLES];
