@@ -796,7 +796,6 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 static void Game_ClientCommand (edict_t *ent)
 {
 	char	*cmd = gi.argv (0);
-
 	int		i;
 
 	if (!strcmp (cmd, "say") || !strcmp (cmd, "say_team"))
