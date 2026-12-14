@@ -38,6 +38,7 @@ int		edit_line=0;
 int		history_line=0;
 
 char	*keybindings[256];
+static qboolean	key_server[256];	// the binding came from text the server sent: it runs as server text and is not saved
 qboolean	consolekeys[256];	// if true, can't be rebound while in console
 qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
@@ -614,6 +615,8 @@ void Key_SetBinding (int keynum, char *binding)
 	if (keynum == -1)
 		return;
 
+	key_server[keynum] = false;
+
 // free old bindings
 	if (keybindings[keynum])
 	{
@@ -627,6 +630,21 @@ void Key_SetBinding (int keynum, char *binding)
 	strcpy (new, binding);
 	new[l] = 0;
 	keybindings[keynum] = new;	
+}
+
+/*
+===================
+Key_AddBindingText
+
+Adds text of the binding of key to the command buffer, as server text when a server made the binding
+===================
+*/
+static void Key_AddBindingText (int key, char *text)
+{
+	if (key_server[key])
+		Cbuf_AddServerText (text);
+	else
+		Cbuf_AddText (text);
 }
 
 /*
@@ -706,6 +724,19 @@ void Key_Bind_f (void)
 			strcat (cmd, " ");
 	}
 
+	if (Cmd_FromServer ())
+	{
+		char	shown[256];
+
+		if (!cmd[0])
+			return;
+		Key_SetBinding (b, cmd);
+		key_server[b] = true;
+		Cmd_PrintableText (shown, sizeof(shown), cmd);
+		Com_Printf ("Server bound %s to \"%s\"\n", Key_KeynumToString (b), shown);
+		KPLOG (LA_CLIENT, LL_INFO, "bind.server", "key=%s cmd=%s", KPLog_Q (Key_KeynumToString (b)), KPLog_Q (shown));
+		return;
+	}
 	Key_SetBinding (b, cmd);
 }
 
@@ -721,7 +752,7 @@ void Key_WriteBindings (FILE *f)
 	int		i;
 
 	for (i=0 ; i<256 ; i++)
-		if (keybindings[i] && keybindings[i][0])
+		if (keybindings[i] && keybindings[i][0] && !key_server[i])
 			fprintf (f, "bind %s \"%s\"\n", Key_KeynumToString(i), keybindings[i]);
 }
 
@@ -754,7 +785,7 @@ qboolean Key_QueueBindings (const char *path)
 	fclose (f);
 	text[len] = 0;
 
-	Cbuf_AddText ("unbindall\n");
+	Cbuf_AddLocalText ("unbindall\n");
 	for (line = text; line; line = end ? end + 1 : NULL)
 	{
 		end = strchr (line, '\n');
@@ -762,8 +793,8 @@ qboolean Key_QueueBindings (const char *path)
 			*end = 0;
 		if (!strncmp (line, "bind ", 5))
 		{
-			Cbuf_AddText (line);
-			Cbuf_AddText ("\n");
+			Cbuf_AddLocalText (line);
+			Cbuf_AddLocalText ("\n");
 		}
 	}
 	Z_Free (text);
@@ -782,7 +813,7 @@ void Key_Bindlist_f (void)
 
 	for (i=0 ; i<256 ; i++)
 		if (keybindings[i] && keybindings[i][0])
-			Com_Printf ("%s \"%s\"\n", Key_KeynumToString(i), keybindings[i]);
+			Com_Printf ("%s \"%s\"%s\n", Key_KeynumToString(i), keybindings[i], key_server[i] ? " (server)" : "");
 }
 
 
@@ -1029,7 +1060,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (kb && kb[0] == '+')
 		{
 			Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-			Cbuf_AddText (cmd);
+			Key_AddBindingText (key, cmd);
 		}
 		if (keyshift[key] != key)
 		{
@@ -1037,7 +1068,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 			if (kb && kb[0] == '+')
 			{
 				Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-				Cbuf_AddText (cmd);
+				Key_AddBindingText (keyshift[key], cmd);
 			}
 		}
 		return;
@@ -1056,14 +1087,14 @@ void Key_Event (int key, qboolean down, unsigned time)
 			if (kb[0] == '+')
 			{	// button commands add keynum and time as a parm
 				Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
-				Cbuf_AddText (cmd);
+				Key_AddBindingText (key, cmd);
 				if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
 					CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
 			}
 			else
 			{
-				Cbuf_AddText (kb);
-				Cbuf_AddText ("\n");
+				Key_AddBindingText (key, kb);
+				Key_AddBindingText (key, "\n");
 			}
 		}
 		return;

@@ -55,6 +55,7 @@ typedef struct
 {
 	char	name[MAX_QPATH];
 	int		filepos, filelen;
+	qboolean	config;		// a file of a downloaded pak that only exec reads (FS_LoadExecFile); the rest of the engine does not see it
 } packfile_t;
 
 typedef struct pack_s
@@ -265,10 +266,11 @@ int file_from_pak = 0;
 
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
-a pak file, and msg gets the debug line to print ("" for none). Prints nothing and writes no global: the sound loader
-thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name).
+a pak file (2: one of a downloaded pak's config files, which are found only when config is set), and msg gets the debug
+line to print ("" for none). Prints nothing and writes no global: the sound loader thread runs it. -1: not found, -2: the
+pak file cannot be opened again (msg is its name).
 */
-static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize)
+static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config)
 {
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
@@ -307,9 +309,9 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 		// look through all the pak file elements
 			pak = search->pack;
 			for (i=0 ; i<pak->numfiles ; i++)
-				if (!Q_strcasecmp (pak->files[i].name, filename))
+				if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
 				{	// found it!
-					*frompak = 1;
+					*frompak = pak->files[i].config ? 2 : 1;
 				// open a new file on the pakfile
 					*file = fopen (pak->filename, "rb");
 					if (!*file)
@@ -353,7 +355,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
 	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
-	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg));
+	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len >= 0 || warn)
@@ -459,6 +461,38 @@ int FS_LoadFile (char *path, void **buffer)
 
 /*
 =============
+FS_LoadExecFile
+
+The text file exec reads, in memory from Z_Malloc (free with FS_FreeFile), -1 when there is none. *fromserver says it is one
+of the config files of a downloaded pak, which is read only here, only after a search that does not find the name anywhere
+else, and whose text runs as the server's.
+=============
+*/
+int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
+{
+	char	msg[MAX_OSPATH * 2 + 64];
+	FILE	*h;
+	int		len, pak;
+
+	*buffer = NULL;
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
+	if (len < 0)
+		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true);
+	if (len == -2)
+		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len < 0)
+		return -1;
+	Com_DPrintf ("%s", msg);
+	*fromserver = pak == 2;
+	*buffer = Z_Malloc (len);
+	FS_Read (*buffer, len, h);
+	fclose (h);
+	return len;
+}
+
+
+/*
+=============
 FS_LoadFileThread
 
 FS_LoadFile for the sound loader thread (client/snd_async.c): the file in malloc'ed memory, to be freed with free. It
@@ -475,7 +509,7 @@ int FS_LoadFileThread (char *path, void **buffer)
 	byte	*buf;
 
 	*buffer = NULL;
-	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg));
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
 	if (len < 0)
 		return -1;
 	buf = malloc (len ? len : 1);
@@ -530,6 +564,8 @@ qboolean FS_MarkDownloadedPak (const char *packfile)
 	fputs ("downloaded\n", f);
 	return !fclose (f);
 }
+
+static qboolean FS_ConfigAllowed (const char *name);
 
 /*
 =================
@@ -616,8 +652,9 @@ pack_t *FS_LoadPackFile (char *packfile)
 		}
 	}
 
-	// a pak that arrived by download holds only the types of file that can be downloaded: the other entries (scripts, config files, the
-	// readers' file types) are ignored, as they would not have been downloaded as files
+	// a pak that arrived by download holds only the types of file that can be downloaded: the other entries (scripts, the readers' file
+	// types) are ignored, as they would not have been downloaded as files. The files a mod's config is (a name with any or no
+	// extension, as a mod execs it) stay as config files that only exec reads, and run as the server's text; program libraries do not.
 	FS_PakMarkerName (marker, sizeof(marker), packfile);
 	markerfile = FS_fopen (marker, "rb");
 	if (markerfile)
@@ -626,8 +663,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 
 		fclose (markerfile);
 		for (i=0 ; i<numpackfiles ; i++)
-			if (FS_DownloadAllowed (newfiles[i].name))
+		{
+			newfiles[i].config = !FS_DownloadAllowed (newfiles[i].name) && FS_ConfigAllowed (newfiles[i].name);
+			if (newfiles[i].config || FS_DownloadAllowed (newfiles[i].name))
 				newfiles[kept++] = newfiles[i];
+		}
 		if (kept < numpackfiles)
 			Com_Printf ("%s: %i of %i files ignored (not a type the game downloads)\n", packfile, numpackfiles - kept, numpackfiles);
 		numpackfiles = kept;
@@ -903,7 +943,7 @@ int FS_FileGamedir (char *filename)
 		{
 			pak = search->pack;
 			for (i=0 ; i<pak->numfiles ; i++)
-				if (!Q_strcasecmp (pak->files[i].name, filename))
+				if (!Q_strcasecmp (pak->files[i].name, filename) && !pak->files[i].config)
 					return search->gamedir_rank;
 		}
 		else
@@ -946,7 +986,7 @@ qboolean FS_HasFiles (char *dir, char *ext)
 			for (i=0 ; i<pak->numfiles ; i++)
 			{
 				nl = strlen (pak->files[i].name);
-				if (nl > dl + el && !Q_strncasecmp (pak->files[i].name, dir, dl) && !Q_strcasecmp (pak->files[i].name + nl - el, ext))
+				if (!pak->files[i].config && nl > dl + el && !Q_strncasecmp (pak->files[i].name, dir, dl) && !Q_strcasecmp (pak->files[i].name + nl - el, ext))
 					return true;
 			}
 		}
@@ -1007,6 +1047,30 @@ static qboolean FS_InFolders (const char *name, const char *const *folders)
 			return true;
 	}
 	return false;
+}
+
+/*
+================
+FS_ConfigAllowed
+
+True when a file of a downloaded pak may be kept as a config file for exec: any name that stays in the game folders, but not a
+program library or program (.dll, .so, .dylib, .exe), whose type is checked here and not exec's business.
+================
+*/
+static qboolean FS_ConfigAllowed (const char *name)
+{
+	static const char *const programs[] = {".dll", ".so", ".dylib", ".exe"};
+	const char	*ext;
+	int			i;
+
+	if (!name[0] || FS_NameLeavesGame (name) || strchr (name, '\\'))
+		return false;
+	ext = strrchr (name, '.');
+	if (ext && !strchr (ext, '/'))
+		for (i = 0 ; i < (int)(sizeof(programs) / sizeof(programs[0])) ; i++)
+			if (!Q_stricmp ((char *)ext, (char *)programs[i]))
+				return false;
+	return true;
 }
 
 /*
@@ -1106,7 +1170,7 @@ void FS_ExecAutoexec (void)
 		Sys_FindClose ();
 	}
 	if (found)
-		Cbuf_AddText ("exec autoexec.cfg\n");
+		Cbuf_AddLocalText ("exec autoexec.cfg\n");
 }
 
 

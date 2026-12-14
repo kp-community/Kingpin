@@ -1744,7 +1744,10 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	float	ts_scale;						// timescale (0: none) and a demo's playback speed (sv_demo.c)
 
 	if (setjmp (abortframe) )
+	{
+		Cbuf_Abort ();
 		return;			// an ERR_DROP was thrown
+	}
 
 	Perf_FrameStart ();		// the last frame's time into the perf window (kpperf.c)
 	CL_LagFrameBegin (msec);

@@ -66,17 +66,41 @@ ENGINE_SET = (
 )
 
 
-def run_host(kphost: str, game: str, args: list[str], out: Path, demo: Path | None = None) -> int:
+def downloaded_pak(files: dict[str, str]) -> bytes:
+    """a pak file holding the text files"""
+    data, entries = b"", b""
+    for name, text in files.items():
+        raw = text.encode()
+        entries += struct.pack("<56sii", name.encode(), 12 + len(data), len(raw))
+        data += raw
+    return struct.pack("<4sii", b"PACK", 12 + len(data), len(entries)) + data + entries
+
+
+def run_host(
+    kphost: str,
+    game: str,
+    args: list[str],
+    out: Path,
+    demo: Path | None = None,
+    *,
+    downloaded: dict[str, str] | None = None,
+) -> int:
     """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
     (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
     characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
-    out/home after the run. The program's own name is "kphost" (the engine refuses longer arguments than 127
+    out/home after the run. downloaded: text files for a pak that arrived by download (marked as one, as the engine
+    marks it). The program's own name is "kphost" (the engine refuses longer arguments than 127
     characters, its first too)."""
     with tempfile.TemporaryDirectory(prefix="kphost-") as home:
         if demo:
             demos = Path(home) / ".kingpin" / "main" / "demos"
             demos.mkdir(parents=True)
             shutil.copyfile(demo, demos / demo.name)
+        if downloaded:
+            main = Path(home) / ".kingpin" / "main"
+            main.mkdir(parents=True, exist_ok=True)
+            (main / "pak1.pak").write_bytes(downloaded_pak(downloaded))
+            (main / "pak1.pak.dl").write_text("downloaded\n")
         with (out / "console.log").open("w") as f:
             p = subprocess.run(  # noqa: S603
                 ["kphost", "--home", home, *args],  # noqa: S607
@@ -473,7 +497,7 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, fl
     for setting in SCENE_PROFILE:
         args += ["+set", *setting.split()]
     start = time.monotonic()
-    code = run_host(kphost, game, args, play)
+    code = run_host(kphost, game, args, play, downloaded=clscenes.SCENES[scene.stem]().downloaded)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():
@@ -485,9 +509,20 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, fl
     return code, seconds
 
 
+def console_problem(scene: clscenes.Scene, play: Path) -> str:
+    """what the play's console output lacks of the scene's prints, or holds of its never text; "" when nothing"""
+    lines = (play / "console.log").read_text(errors="replace").splitlines()
+    missing = [p for p in scene.prints if p not in lines]
+    if missing:
+        return f"the console does not show {missing[0]!r}"
+    found = [line for line in lines for text in scene.never if text in line]
+    return f"the console shows {found[0]!r}" if found else ""
+
+
 def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | None) -> str:
-    """plays the scene twice, each time in a new home folder: both plays must end without an error and give the same
-    digest and client-state log, and the log's hashes must be its hash file's. Returns "ok" or "fail"."""
+    """plays the scene twice, each time in a new home folder: both plays must end without an error, show the scene's
+    prints and none of its never text, and give the same digest and client-state log, and the log's hashes must be
+    its hash file's. Returns "ok" or "fail"."""
     scene = write_scene(name, out)
     plays, times = [], []
     for n in (1, 2):
@@ -495,6 +530,10 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
         code, seconds = play_scene(a.kphost, a.game, scene, play)
         if code:
             print(f"{name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
+            return "fail"
+        problem = console_problem(clscenes.SCENES[name](), play)
+        if problem:
+            print(f"{name}: FAIL: play {n}: {problem} (see {play / 'console.log'})")
             return "fail"
         plays.append(play)
         times.append(seconds)

@@ -57,6 +57,9 @@ class Scene:
     sv_lines: list[tuple[int, int, str]] = field(default_factory=list)  # map, frame, line
     cl_lines: list[str] = field(default_factory=list)
     maps: int = 0  # the changemap lines so far
+    prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
+    never: list[str] = field(default_factory=list)  # text no line of it may hold
+    downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -355,6 +358,79 @@ def print_levels() -> Scene:
     s.sv(ENTER + 4, "cprint", "a print to the player alone")
     s.sv(ENTER + 5, "center", "one line in the centre")
     s.sv(ENTER + 9, "center", "three lines\nin the centre\nof the screen")
+    return s
+
+
+@scene
+def stuff_refused() -> Scene:
+    """The server sends the client an unbind and a cvar only the player may set: the client refuses both and says
+    what it refused."""
+    s = new(stuff_refused)
+    s.sv(ENTER, "stuff", "unbind f\n")
+    s.sv(ENTER + 2, "stuff", "set gl_driver none\n")
+    s.prints += ["unbind can only be used locally: unbind f", "gl_driver can only be used locally: set gl_driver none"]
+    return s
+
+
+@scene
+def stuff_bind() -> Scene:
+    """The server sends the client two binds, a bind of a command only the player may use, and an unbindall. The
+    client takes the binds and marks them as the server's, shown by bindlist, and refuses the unbindall. The key's
+    command runs as server text: the one of a server's bind is refused by name, a player's own bind of the same key
+    is not."""
+    s = new(stuff_bind)
+    s.sv(ENTER, "stuff", "bind 9 use harpoon\nbind k set gl_driver none\nbind j set gl_driver none\n")
+    # a config sent as it is in a file: a comment after the value is not part of the bind
+    s.sv(ENTER, "stuff", "bind f2 radio            // turns radio power on/off\nbind z scope   // a comment\n")
+    s.sv(ENTER, "stuff", "unbindall\n")
+    s.cl(150, "host_key 9")
+    s.cl(160, "host_key k")
+    s.cl(170, "bind j set gl_driver opengl32")
+    s.cl(180, "host_key j")
+    s.cl(190, "bindlist")
+    s.prints += [
+        'Server bound 9 to "use harpoon"',
+        'Server bound k to "set gl_driver none"',
+        'Server bound F2 to "radio"',
+        'Server bound z to "scope"',
+        "unbindall can only be used locally: unbindall",
+        "gl_driver can only be used locally: set gl_driver none",
+        '9 "use harpoon" (server)',
+        'j "set gl_driver opengl32"',
+    ]
+    s.never.append("locally: set gl_driver opengl32")
+    return s
+
+
+@scene
+def exec_downloaded() -> Scene:
+    """The client execs a config file of a downloaded pak, as a mod's server asks for its client files. The file runs
+    as the server's text: its set of an ordinary cvar works, its bind is a server bind and its set of a cvar only the
+    player may set is refused."""
+    s = new(exec_downloaded)
+    s.downloaded["modconfig"] = 'set testver 1\nbind 9 "use harpoon"\nset gl_driver x\n'
+    s.cl(150, "exec modconfig")
+    s.cl(160, "testver")
+    s.prints += [
+        '"testver" is "1"',
+        'Server bound 9 to "use harpoon"',
+        "gl_driver can only be used locally: set gl_driver x",
+    ]
+    return s
+
+
+@scene
+def stuff_game_change() -> Scene:
+    """The server sends the client the text a server sends to load a new PAK file: an echo, disconnect, a game
+    change and reconnect. The game change reloads the binds of main's config.cfg as the player's commands, so none
+    is refused, and the player's own commands after it are the player's too."""
+    s = new(stuff_game_change)
+    s.cl(50, "bind j +moveup")
+    s.sv(ENTER, "stuff", "echo Reconnecting to load the new PAK file...\ndisconnect\ngame -\nreconnect\n")
+    s.cl(200, "bind k kill")
+    s.cl(210, "bindlist")
+    s.prints += ["Reloaded binds", 'j "+moveup"', 'k "kill"']
+    s.never.append("can only be used locally")
     return s
 
 

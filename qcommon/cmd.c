@@ -158,6 +158,19 @@ void Cbuf_AddServerText (char *text)
 
 /*
 ============
+Cbuf_AddLocalText
+
+Adds command text the engine made from the player's own files at the end of the buffer, as the player's text even while
+server text runs
+============
+*/
+void Cbuf_AddLocalText (char *text)
+{
+	Cbuf_Add (text, false);
+}
+
+/*
+============
 Cbuf_Insert
 
 Adds command text immediately after the current command, as server text when server is set (text inserted while a line of server text
@@ -213,6 +226,18 @@ void Cbuf_InsertText (char *text)
 	Cbuf_Insert (text, cmd_from_server, false);
 }
 
+/*
+============
+Cbuf_InsertServerText
+
+Adds command text immediately after the current command, as server text
+============
+*/
+void Cbuf_InsertServerText (char *text)
+{
+	Cbuf_Insert (text, true, false);
+}
+
 
 /*
 ============
@@ -263,6 +288,25 @@ void Cbuf_ExecuteText (int exec_when, char *text)
 	default:
 		Com_Error (ERR_FATAL, "Cbuf_ExecuteText: bad exec_when");
 	}
+}
+
+/*
+============
+Cbuf_SetSource
+
+Commands run as server text from here on when server is set; the text left in the buffer starts in the mode it was in (the
+size checks leave room for the mark)
+============
+*/
+static void Cbuf_SetSource (qboolean server)
+{
+	if (cmd_text.cursize && cmd_from_server != server)
+	{
+		memmove (cmd_text.data + 1, cmd_text.data, cmd_text.cursize);
+		cmd_text.data[0] = cmd_from_server ? CBUF_SERVER : CBUF_LOCAL;
+		cmd_text.cursize++;
+	}
+	cmd_from_server = server;
 }
 
 /*
@@ -345,14 +389,19 @@ void Cbuf_Execute (void)
 		}
 	}
 
-	// the text left for later starts in the mode this stopped in (the size checks leave room for the mark)
-	if (cmd_text.cursize && cmd_from_server != outer)
-	{
-		memmove (cmd_text.data + 1, cmd_text.data, cmd_text.cursize);
-		cmd_text.data[0] = cmd_from_server ? CBUF_SERVER : CBUF_LOCAL;
-		cmd_text.cursize++;
-	}
-	cmd_from_server = outer;
+	Cbuf_SetSource (outer);
+}
+
+/*
+============
+Cbuf_Abort
+
+After an error left a command (Com_Error): the text left in the buffer keeps its mode, and what runs next is the player's
+============
+*/
+void Cbuf_Abort (void)
+{
+	Cbuf_SetSource (false);
 }
 
 
@@ -481,6 +530,7 @@ void Cmd_Exec_f (void)
 {
 	char	*f, *f2;
 	int		len;
+	qboolean	fromserver;
 
 	if (Cmd_Argc () != 2)
 	{
@@ -491,7 +541,7 @@ void Cmd_Exec_f (void)
 	if (!FS_NameInGame (Cmd_Argv(1)))
 		return;
 
-	len = FS_LoadFile (Cmd_Argv(1), (void **)&f);
+	len = FS_LoadExecFile (Cmd_Argv(1), (void **)&f, &fromserver);
 	if (!f)
 	{
 		Com_Printf ("couldn't exec %s\n",Cmd_Argv(1));
@@ -505,7 +555,10 @@ void Cmd_Exec_f (void)
 	f2[len] = '\n';
 	f2[len+1] = 0;
 
-	Cbuf_InsertText (f2);
+	if (fromserver)
+		Cbuf_InsertServerText (f2);		// a config file of a downloaded pak runs as the server's text
+	else
+		Cbuf_InsertText (f2);
 
 	Z_Free (f2);
 	FS_FreeFile (f);
@@ -895,13 +948,38 @@ char *Cmd_CompleteCommand (char *partial)
 }
 
 
+#define	CMD_REFUSED_ARGS	256		// the most of a refused command's arguments a refusal shows
+
+// src into dst (size characters) without its control characters, cut to fit
+void Cmd_PrintableText (char *dst, int size, const char *src)
+{
+	int		n = 0;
+
+	for ( ; *src && n < size - 1 ; src++)
+		if ((unsigned char)*src >= ' ' && *src != 127)
+			dst[n++] = *src;
+	dst[n] = 0;
+}
+
+/*
+============
+Cmd_FromServer
+
+True while a line of server text runs
+============
+*/
+qboolean Cmd_FromServer (void)
+{
+	return cmd_from_server;
+}
+
 /*
 ============
 Cmd_LocalOnly
 
 True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
-the files it writes under a name the command or cvar gives, a file read in place of another (link), the player's key bindings (bind,
-unbind, unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path) and text the engine runs later
+the files it writes under a name the command or cvar gives, a file read in place of another (link), the player's key bindings (unbind,
+unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path) and text the engine runs later
 (nextserver). The console, the config files and the command line use them as before.
 ============
 */
@@ -911,8 +989,9 @@ qboolean Cmd_LocalOnly (char *name)
 		"gl_driver", "vid_ref",
 		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "patch_snapshotfile",
 		"r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "patch_snapshot", "patch_create",
-		"link", "nextserver", "bind", "unbind", "unbindall", "map", "gamemap", "demomap"
+		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap"
 	};
+	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];
 	int		i;
 
 	if (!cmd_from_server)
@@ -920,7 +999,10 @@ qboolean Cmd_LocalOnly (char *name)
 	for (i = 0 ; i < (int)(sizeof(local_only) / sizeof(local_only[0])) ; i++)
 		if (!Q_strcasecmp (name, local_only[i]))
 		{
-			Com_Printf ("%s can only be used locally\n", name);
+			Cmd_PrintableText (cmd, sizeof(cmd), cmd_argv[0]);
+			Cmd_PrintableText (args, sizeof(args), cmd_args);
+			Com_Printf ("%s can only be used locally: %s%s%s\n", name, cmd, args[0] ? " " : "", args);
+			KPLOG (LA_CORE, LL_INFO, "cmd.refused", "cmd=%s args=%s", KPLog_Q (cmd), KPLog_Q (args));
 			return true;
 		}
 	return false;

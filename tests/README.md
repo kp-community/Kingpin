@@ -221,7 +221,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
 | `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
-| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
@@ -430,14 +430,18 @@ cl 140 +forward
   `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
   `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
   `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
-  open|closed`, `changemap MAP`. Entity numbers start at 3 (1 is the client, 2 the map's door, which a scene may
-  move). The game checks each line: a wrong one ends the map with a game error naming the line, and the scene fails.
+  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `changemap MAP`. Entity
+  numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong
+  one ends the map with a game error naming the line, and the scene fails.
+
+A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
 whatever the defaults are). Both plays must end without an error with the same digest and the same client-state log,
-and the log's hashes must be those of `host/hashes/scenes/<scene>.clhash`, whose `recording` line is the scene file's
-SHA-256 and whose `set` line names the frame time and the profile's hash. A play takes about a tenth of a second.
+their console output must hold each line of the scene's `prints` and no line holding text of its `never` list, and the
+log's hashes must be those of `host/hashes/scenes/<scene>.clhash`, whose `recording` line is the scene file's SHA-256
+and whose `set` line names the frame time and the profile's hash. A play takes about a tenth of a second.
 
 ```
 python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --game build/linux-gcc/tests/host/game \
