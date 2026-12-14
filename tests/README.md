@@ -42,7 +42,8 @@ ctest --test-dir build\win32-release
 
 For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
 
-- They need Python 3.10 or later (the standard library only), which CMake looks for only when `KP_BUILD_TESTS` is on.
+- They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
+  which CMake looks for only when `KP_BUILD_TESTS` is on.
   The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
@@ -690,6 +691,46 @@ the same way: copy it from a Linux build (`tests/host/out/generated/record/home/
 write the generated content with `tests\replay\run.py content DIR`, and run `play.py engine --generated --game DIR
 --demos <the demo's folder> --hashes tests\host\hashes`.
 
+## The loader tests
+
+Unit tests for the loaders (maps, models, pictures, sounds, paks and the rest), on files made when the tests run: the
+real loader functions get one crafted input each and the test says what they must make of it. They are built up in
+stages; this section describes what is in place.
+
+**Construct.** The files are described, built and parsed with [Construct](https://construct.readthedocs.io/) (MIT) and
+its type stubs `construct-typing`: the one dependency beyond the standard library in `tests/`, and only `tests/loaders`
+imports it (the replay, host and server scripts stay standard-library only). The packages, with their SHA-256 hashes,
+are in `requirements.txt`; install them into a virtual environment, never into the system's Python:
+
+```
+python -m venv ~/kp-loader-venv
+~/kp-loader-venv/bin/python -m pip install --require-hashes -r tests/requirements.txt
+cmake --preset linux-gcc -DKP_BUILD_TESTS=ON -DPython3_EXECUTABLE=$HOME/kp-loader-venv/bin/python
+```
+
+(on Windows the interpreter is `Scripts\python.exe`). Configuring with `KP_BUILD_TESTS` checks that
+`import construct` works in that interpreter and names `requirements.txt` when it does not. CI does the same in every
+Windows and Linux job, and the `Python (tests)` job gives mypy the same packages. The pins are the latest releases that
+install on Python 3.10; to change one, make the new `requirements.txt` with `uv pip compile --python-version 3.10
+--generate-hashes` from the two package names.
+
+**The formats** are `loaders/formats/<format>.py`. A module holds the format's records as Construct structs named as the
+C structs and their fields (`bsp.py`: the header, the 19 lumps and each lump's record, from `qcommon/qfiles.h`), a
+container with one list per lump, a builder, a parser, a small valid file and the values a loader computes from a file.
+The builder lays the file out from the container (`Layout`: the order of the lumps, their alignment, gaps before them,
+lumps that share bytes, trailing bytes) and can write header offsets and lengths over the valid ones
+(`Bsp.build(fileofs=..., filelen=...)`), so a damaged file is a one-line change of a valid one. `bsp.minimal()` is the
+smallest map both loaders take; `bsp.parse()` reads any map file back into the container. The derived values
+(`Bsp.count()`, `face_extents()` in the renderer's float arithmetic, `face_lightmap_bytes()`) are what a case compares
+a loader's answer with. `loaders/formats/common.py` holds what the formats share: the layout engine and the engine's
+block checksum (MD4, its four words exclusive-ored).
+
+**`loaders/run.py selftest`** (CTest `loader.selftest`, label `loader`) checks the formats: the MD4 test vectors of RFC
+1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
+with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
+of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
+tests; there is no loader and no game data in this one.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
@@ -699,8 +740,10 @@ The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and
 ```
 uvx ruff@0.17.6 check tests
 uvx ruff@0.17.6 format --check tests
-uvx mypy@2.4.1 --config-file tests/pyproject.toml
+uvx --with-requirements tests/requirements.txt mypy@2.4.1 --config-file tests/pyproject.toml
 ```
+
+mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 `uvx ruff@0.17.6 format tests` rewrites the files in the formatter's layout. A change to the scripts passes all three.
 

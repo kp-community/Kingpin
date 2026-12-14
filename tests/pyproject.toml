@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 [tool.ruff]
 required-version = "==0.17.6"
 line-length = 120
-src = ["replay", "host", "server"]
+src = [".", "replay", "host", "server"]
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -14,9 +14,10 @@ ignore = ["D", "COM812", "PLR0913", "T201"]
 
 [tool.ruff.lint.per-file-ignores]
 "test_*.py" = ["S101", "PT027"]  # unittest tests with plain asserts, run without pytest
+"loaders/formats/*.py" = ["RUF009"]  # Construct's csfield() is the dataclass field specifier
 
 [tool.mypy]
 strict = true
 python_version = "3.10"
-mypy_path = "$MYPY_CONFIG_FILE_DIR/replay,$MYPY_CONFIG_FILE_DIR/host"
-files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host", "$MYPY_CONFIG_FILE_DIR/server"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR,$MYPY_CONFIG_FILE_DIR/replay,$MYPY_CONFIG_FILE_DIR/host"
+files = ["$MYPY_CONFIG_FILE_DIR/replay", "$MYPY_CONFIG_FILE_DIR/host", "$MYPY_CONFIG_FILE_DIR/server", "$MYPY_CONFIG_FILE_DIR/loaders"]

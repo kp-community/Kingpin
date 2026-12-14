@@ -82,10 +82,18 @@ jobs:
           }
           Expand-Archive $archive -DestinationPath deps
 
+      # the loader tests read and write the file formats with Construct: the packages of tests/requirements.txt, with
+      # their hashes, in a virtual environment (tests/README.md, "The loader tests")
+      - name: Python packages for the loader tests
+        shell: cmd
+        run: |
+          python -m venv "%RUNNER_TEMP%\loader-venv" || exit /b 1
+          "%RUNNER_TEMP%\loader-venv\Scripts\python" -m pip install --require-hashes -r tests/requirements.txt
+
       - name: Build
         shell: cmd
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" || exit /b 1
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
           cmake --build --preset ${{ matrix.preset }}
 
       - name: Renderer tests
@@ -190,9 +198,16 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DSDL_TEST_LIBRARY=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
           cmake --build "$RUNNER_TEMP/sdl/build" && cmake --install "$RUNNER_TEMP/sdl/build"
 
+      # the loader tests read and write the file formats with Construct: the packages of tests/requirements.txt, with
+      # their hashes, in a virtual environment (tests/README.md, "The loader tests")
+      - name: Python packages for the loader tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/loader-venv"
+          "$RUNNER_TEMP/loader-venv/bin/python" -m pip install --require-hashes -r tests/requirements.txt
+
       - name: Build
         run: |
-          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DSDL3_ROOT=$RUNNER_TEMP/sdl3"
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
           cmake --build --preset ${{ matrix.preset }}
 
       # the sanitizers' runtimes need at most 28 bits of mmap randomisation (the runner's kernel may use more)
@@ -258,4 +273,4 @@ jobs:
         run: uvx ruff@0.17.6 format --check tests
 
       - name: mypy
-        run: uvx mypy@2.4.1 --config-file tests/pyproject.toml
+        run: uvx --with-requirements tests/requirements.txt mypy@2.4.1 --config-file tests/pyproject.toml

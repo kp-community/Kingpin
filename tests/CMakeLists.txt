@@ -9,7 +9,18 @@ if(KP_GAME_DIR AND NOT EXISTS "${KP_GAME_DIR}/main")
 	message(FATAL_ERROR "KP_GAME_DIR: no main folder in ${KP_GAME_DIR}")
 endif()
 
+# the loader tests read and write the file formats with Construct (tests/requirements.txt): found here, so that a missing
+# package is named when configuring
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import construct, construct_typed" RESULT_VARIABLE _construct
+	OUTPUT_QUIET ERROR_QUIET)
+if(_construct)
+	message(FATAL_ERROR "The loader tests need the Python packages of tests/requirements.txt (Construct) in ${Python3_EXECUTABLE}: "
+		"pip install --require-hashes -r ${CMAKE_CURRENT_SOURCE_DIR}/requirements.txt, in a virtual environment, then configure "
+		"with -DPython3_EXECUTABLE=<its python>")
+endif()
+
 add_subdirectory(host)
+add_subdirectory(loaders)
 if(NOT WIN32)
 	add_subdirectory(server)
 	return()
