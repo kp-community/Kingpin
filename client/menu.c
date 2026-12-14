@@ -2831,6 +2831,7 @@ void StartServer_LoadMapList( void )
 	int k;		/* the scan loop's counter */
 	int found;
 	FILE *fp;
+	qboolean loose;	/* the list is a loose file read into malloc memory, not a file system buffer */
 
 	if ( mapnames )
 	{
@@ -2842,7 +2843,8 @@ void StartServer_LoadMapList( void )
 	nummaps = 0;
 
 	Com_sprintf( mapsname, sizeof( mapsname ), "%s/%s.lst", FS_Gamedir(), listnames[s_rules_box.curvalue] );
-	if ( ( fp = FS_fopen( mapsname, "rb" ) ) == 0 )
+	loose = ( fp = FS_fopen( mapsname, "rb" ) ) != 0;
+	if ( !loose )
 	{
 		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
 			Com_Error( ERR_DROP, "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] );
@@ -2852,6 +2854,7 @@ void StartServer_LoadMapList( void )
 		length = FS_filelength( fp );
 		buffer = malloc( length );
 		(void)!fread( buffer, length, 1, fp );
+		fclose( fp );
 	}
 
 	s = buffer;
@@ -2873,7 +2876,13 @@ void StartServer_LoadMapList( void )
 	}
 
 	if ( nummaps == 0 )
+	{
+		if ( loose )
+			free( buffer );
+		else
+			FS_FreeFile( buffer );
 		Com_Error( ERR_DROP, "no maps in %s.lst\n", listnames[s_rules_box.curvalue] );
+	}
 
 	mapnames = malloc( sizeof( char * ) * ( nummaps + 1 ) );
 	memset( mapnames, 0, sizeof( char * ) * ( nummaps + 1 ) );
@@ -2899,15 +2908,10 @@ void StartServer_LoadMapList( void )
 	}
 	mapnames[nummaps] = 0;
 
-	if ( fp != 0 )
-	{
-		fp = 0;
+	if ( loose )
 		free( buffer );
-	}
 	else
-	{
 		FS_FreeFile( buffer );
-	}
 }
 
 /* RulesChangeFunc: Kingpin's rules box only reloads the map list (maps.lst / teammaps.lst) and restarts the map spinner,
@@ -3532,6 +3536,31 @@ void PlayerConfig_ClearSkinSelection( void )
 		s_skin_selected_table[i] = 0;
 }
 
+/* PlayerConfig_FreeSkinNames: frees the body, head and legs skin name lists of one model entry and clears them. */
+static void PlayerConfig_FreeSkinNames( playermodelinfo_s *pmi )
+{
+	FreeFileList( pmi->skindisplaynames_head, pmi->nskins_head );
+	pmi->skindisplaynames_head = 0;
+	pmi->nskins_head = 0;
+
+	FreeFileList( pmi->skindisplaynames, pmi->nskins );
+	pmi->skindisplaynames = 0;
+	pmi->nskins = 0;
+
+	FreeFileList( pmi->skindisplaynames_legs, pmi->nskins_legs );
+	pmi->skindisplaynames_legs = 0;
+	pmi->nskins_legs = 0;
+}
+
+/* PlayerConfig_FreeAllSkinNames: every entry, including the one a skipped model part-filled past the last model */
+static void PlayerConfig_FreeAllSkinNames( void )
+{
+	int i;
+
+	for ( i = 0; i < MAX_PLAYERMODELS; i++ )
+		PlayerConfig_FreeSkinNames( &s_pmi[i] );
+}
+
 int PlayerConfig_ScanAndSelect( void )
 {
 	int k;
@@ -3648,6 +3677,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 	int size;
 	int n;
 
+	PlayerConfig_FreeAllSkinNames();
 	s_numplayermodels = 0;
 
 	/*
@@ -3757,7 +3787,8 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		Sys_FindClose();
 
 		// verify the existence of at least one pcx skin
-		// body skins
+		// body skins (a model skipped part-way leaves its lists in this entry)
+		PlayerConfig_FreeSkinNames( &s_pmi[s_numplayermodels] );
 		strcpy( scratch, dirnames[i] );
 		if ( *body_dir )
 		{
@@ -3812,6 +3843,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 				nskins++;
 				}
 			}
+		FreeFileList( filenames, nfiles );
 		nbody = nskins;
 		s_pmi[s_numplayermodels].nskins = nbody;
 		s_pmi[s_numplayermodels].skindisplaynames = skinnames;
@@ -3865,6 +3897,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 				nskins++;
 			}
 		}
+		FreeFileList( filenames, nfiles );
 		nhead = nskins;
 		s_pmi[s_numplayermodels].nskins_head = nhead;
 		s_pmi[s_numplayermodels].skindisplaynames_head = skinnames;
@@ -3917,6 +3950,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 				nskins++;
 			}
 		}
+		FreeFileList( filenames, nfiles );
 		nlegs = nskins;
 		s_pmi[s_numplayermodels].nskins_legs = nlegs;
 		s_pmi[s_numplayermodels].skindisplaynames_legs = skinnames;
@@ -3945,8 +3979,6 @@ static qboolean PlayerConfig_ScanDirectories( void )
 			strcpy( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
 			strcpy( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
 		}
-
-		FreeFileList( filenames, nfiles );
 
 		s_numplayermodels++;
 		continue;
@@ -4597,40 +4629,7 @@ const char *PlayerConfig_MenuKey (int key)
 		}
 		Cvar_Set( "extras", scratch );
 
-		for ( i = 0; i < s_numplayermodels; i++ )
-		{
-			int j;
-
-			for ( j = 0; j < s_pmi[i].nskins_head; j++ )
-			{
-				if ( s_pmi[i].skindisplaynames_head[j] )
-					free( s_pmi[i].skindisplaynames_head[j] );
-				s_pmi[i].skindisplaynames_head[j] = 0;
-			}
-			free( s_pmi[i].skindisplaynames_head );
-			s_pmi[i].skindisplaynames_head = 0;
-			s_pmi[i].nskins_head = 0;
-
-			for ( j = 0; j < s_pmi[i].nskins; j++ )
-			{
-				if ( s_pmi[i].skindisplaynames[j] )
-					free( s_pmi[i].skindisplaynames[j] );
-				s_pmi[i].skindisplaynames[j] = 0;
-			}
-			free( s_pmi[i].skindisplaynames );
-			s_pmi[i].skindisplaynames = 0;
-			s_pmi[i].nskins = 0;
-
-			for ( j = 0; j < s_pmi[i].nskins_legs; j++ )
-			{
-				if ( s_pmi[i].skindisplaynames_legs[j] )
-					free( s_pmi[i].skindisplaynames_legs[j] );
-				s_pmi[i].skindisplaynames_legs[j] = 0;
-			}
-			free( s_pmi[i].skindisplaynames_legs );
-			s_pmi[i].skindisplaynames_legs = 0;
-			s_pmi[i].nskins_legs = 0;
-		}
+		PlayerConfig_FreeAllSkinNames();
 	}
 	return Default_MenuKey( &s_player_config_menu, key );
 }

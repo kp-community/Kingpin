@@ -1550,7 +1550,7 @@ void S_SoundList(void)
 	total = 0;
 	for (sfx=known_sfx, i=0 ; i<num_sfx ; i++, sfx++)
 	{
-		if (!sfx->registration_sequence)
+		if (!sfx->name[0])
 			continue;
 		sc = sfx->cache;
 		if (sc)

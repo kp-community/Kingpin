@@ -248,7 +248,8 @@ enum svc_ops_e
 	svc_xdownload = 26				// fast-downloads: kpded2 to "cmp=1" clients, chunked / compressed download (client/cl_xdl.h)
 };
 
-#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put colour bits above it
+#define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
+#define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
 
 //==============================================
 

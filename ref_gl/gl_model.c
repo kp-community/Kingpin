@@ -348,8 +348,8 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		return model;
 	}
 
-	// pick the loader from the file's magic number
-	switch (LittleLong (*(unsigned *)fileData))
+	// pick the loader from the file's magic number; a file shorter than the number has none
+	switch (modfilelen >= 4 ? LittleLong (*(unsigned *)fileData) : 0)
 	{
 	case IDALIASHEADER:
 	case IDMDXHEADER:

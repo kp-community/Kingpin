@@ -67,9 +67,11 @@ typedef enum
 
 // record flags
 #define LF_CHAT		1		// a chat line from the server (drawn in the chat overlay; top bit set in the console text)
-#define LF_ALT		2		// the text asked for the alternate (green) characters (a leading \1 or \2)
+#define LF_ALT		2		// a line of a print that asked for the alternate characters (the print starts with \1 or \2)
 #define LF_EVENT	4		// a structured event (KPLOG): the text is "event key=value ..."
 #define LF_HEADER	8		// a fact about the run (process, system, modules): always in the log file, debug on the console
+#define LF_COLOR_MASK	0xF0	// bits 4..7: the colour of a server print's lines (an index into the console's table), 0: none
+#define LF_COLOR_SHIFT	4
 
 #ifndef KPLOG_REF
 // ---- kingpin.exe side ----

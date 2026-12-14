@@ -362,7 +362,7 @@ void GL_ImageList_f (void)
 	image_t	*image;
 	char	*letter;
 
-	R_Printf (PRINT_ALL, "------------------\n");
+	RLOGF (LA_MODEL, LL_INFO, "------------------\n");	// a plain print would be taken for an init ruler (debug)
 	texels = 0;
 
 	for (index = 0, image = gltextures ; index < numgltextures ; index++, image++)
