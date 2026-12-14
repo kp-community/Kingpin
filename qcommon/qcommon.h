@@ -249,7 +249,7 @@ enum svc_ops_e
 };
 
 #define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
-#define PRINT_COLOR_SHIFT	2		// bits 2..4 of svc_print's byte: a colour code 1..7 for the console line (0 and above 7: none)
+#define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
 
 //==============================================
 
