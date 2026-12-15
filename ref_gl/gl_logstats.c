@@ -37,10 +37,10 @@ static int Append (char *buf, int size, int n, const char *fmt, ...)
 	if (n >= size - 1)
 		return n;
 	va_start (args, fmt);
-	k = _vsnprintf (buf + n, size - 1 - n, fmt, args);
+	k = vsnprintf (buf + n, size - n, fmt, args);
 	va_end (args);
-	if (k < 0)
-		return size - 1;
+	if (k < 0 || k >= size - n)
+		return size - 1;		// cut off: the text still ends at size - 1
 	return n + k;
 }
 
