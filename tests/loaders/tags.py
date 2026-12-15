@@ -25,7 +25,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 VOCABULARY = 1
-MAX_TAGS = 768  # the most tags one file keeps
 TAG_LEN = 96  # the longest tag, with its end
 ROOT = Path(__file__).resolve().parents[2]
 HEADERS = ("ref_gl/qfiles.h", "ref_gl/q_shared.h")
@@ -99,9 +98,9 @@ class Tagger:
     err: str = ""
 
     def tag(self, text: str) -> None:
-        """a tag is cut at TAG_LEN - 1 characters, and a file keeps its first MAX_TAGS tags (as the C census does)"""
+        """a tag is cut at TAG_LEN - 1 characters (as the C census does); a file keeps every tag it has"""
         text = text[: TAG_LEN - 1]
-        if text not in self.tags and len(self.tags) < MAX_TAGS:
+        if text not in self.tags:
             self.tags[text] = None
 
     def damaged(self, why: str) -> None:
