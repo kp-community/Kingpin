@@ -974,49 +974,58 @@ static void Morph_FramePositions (gmorph_t *m, const gvset_t *vs, const gmorphno
 	}
 }
 
-// vertex v's normal in frame f: the real normal, unit length (a zero or non-finite one becomes +z), and its table normal; a normal that
-// is not (nearly) a table normal makes the model's base lighting smooth. A normal equal to the previous frame's is copied.
-static void Morph_Normal (gmorph_t *m, const gvset_t *vs, const gmorphnode_t *P, int f, int v)
+// frame f's normals of the vertex set: the real normal, unit length (a zero or non-finite one becomes +z), and its table normal; a normal
+// that is not (nearly) a table normal makes the model's base lighting smooth. A normal equal to the previous frame's is copied.
+static void Morph_FrameNormals (gmorph_t *m, const gvset_t *vs, const gmorphnode_t *P, int f)
 {
-	gmorphset_t		*s = &m->set;
-	const size_t	i = (size_t)f * m->nv + vs->base + v;
-	const float		*gn = s->tnrm + v * 3;
-	float			*fnp = m->rm->fnorm + i * 3;
-	dtrivertx_t		*vf = &m->rm->vframes[i];
-	float			g[3], n[3], len, dev;
-	int				j;
+	const gmorphset_t	*s = &m->set;
+	const size_t		nv = (size_t)m->nv, first = (size_t)f * nv + vs->base;
+	float				*fnorm = m->rm->fnorm + first * 3;
+	dtrivertx_t			*vframes = m->rm->vframes + first;
+	float				*prev_n = s->prev_n;
+	byte				*prev_i = s->prev_i;
+	int					v, j, smooth = 0;
 
-	if (f > 0 && !memcmp (gn, s->prev_n + v * 3, 3 * sizeof(float)))
+	for (v = 0; v < vs->count; v++)
 	{
-		vf->lightnormalindex = s->prev_i[v];
-		memcpy (fnp, fnp - (size_t)m->nv * 3, 3 * sizeof(float));
-		return;
+		const float	*gn = s->tnrm + v * 3;
+		float		*fnp = fnorm + (size_t)v * 3;
+		float		g[3], n[3], len, dev;
+
+		if (f > 0 && !memcmp (gn, prev_n + v * 3, 3 * sizeof(float)))
+		{
+			vframes[v].lightnormalindex = prev_i[v];
+			memcpy (fnp, fnp - nv * 3, 3 * sizeof(float));
+			continue;
+		}
+		if (P->identity)
+		{
+			g[0] = gn[0]; g[1] = gn[1]; g[2] = gn[2];
+		}
+		else
+		{
+			for (j = 0; j < 3; j++)
+				g[j] = P->N3[j * 3] * gn[0] + P->N3[j * 3 + 1] * gn[1] + P->N3[j * 3 + 2] * gn[2];
+		}
+		Gltf_ToQuake (g, n);
+		prev_i[v] = (byte)Gltf_NormalIndex (n);
+		memcpy (prev_n + v * 3, gn, 3 * sizeof(float));
+		len = (float)sqrt ((double)n[0] * n[0] + (double)n[1] * n[1] + (double)n[2] * n[2]);
+		if (len > 1e-6f && len < 1e6f)
+		{
+			fnp[0] = n[0] / len; fnp[1] = n[1] / len; fnp[2] = n[2] / len;
+		}
+		else
+		{
+			fnp[0] = 0; fnp[1] = 0; fnp[2] = 1;
+		}
+		dev = 1.0f - (fnp[0] * r_avertexnormals[prev_i[v]][0] + fnp[1] * r_avertexnormals[prev_i[v]][1] + fnp[2] * r_avertexnormals[prev_i[v]][2]);
+		if (dev > 2e-4f)
+			smooth = 1;
+		vframes[v].lightnormalindex = prev_i[v];
 	}
-	if (P->identity)
-	{
-		g[0] = gn[0]; g[1] = gn[1]; g[2] = gn[2];
-	}
-	else
-	{
-		for (j = 0; j < 3; j++)
-			g[j] = P->N3[j * 3] * gn[0] + P->N3[j * 3 + 1] * gn[1] + P->N3[j * 3 + 2] * gn[2];
-	}
-	Gltf_ToQuake (g, n);
-	s->prev_i[v] = (byte)Gltf_NormalIndex (n);
-	memcpy (s->prev_n + v * 3, gn, 3 * sizeof(float));
-	len = (float)sqrt ((double)n[0] * n[0] + (double)n[1] * n[1] + (double)n[2] * n[2]);
-	if (len > 1e-6f && len < 1e6f)
-	{
-		fnp[0] = n[0] / len; fnp[1] = n[1] / len; fnp[2] = n[2] / len;
-	}
-	else
-	{
-		fnp[0] = 0; fnp[1] = 0; fnp[2] = 1;
-	}
-	dev = 1.0f - (fnp[0] * r_avertexnormals[s->prev_i[v]][0] + fnp[1] * r_avertexnormals[s->prev_i[v]][1] + fnp[2] * r_avertexnormals[s->prev_i[v]][2]);
-	if (dev > 2e-4f)
+	if (smooth)
 		m->smooth = 1;
-	vf->lightnormalindex = s->prev_i[v];
 }
 
 // vertex set i: its static attributes, then every frame (the normals in the real pass only)
@@ -1024,7 +1033,7 @@ static int Morph_VertexSet (gmorph_t *m, int i)
 {
 	const gvset_t		*vs = &m->vsets[i];
 	const gmorphnode_t	*P = &m->pl[vs->dn];
-	int					f, v;
+	int					f;
 
 	if (!Morph_SetBase (m, vs) || (P->manim && !Morph_SetDeltas (m, vs, P->nt)))
 		return 0;
@@ -1033,8 +1042,7 @@ static int Morph_VertexSet (gmorph_t *m, int i)
 		Morph_FrameShape (m, vs, P, f);
 		Morph_FramePositions (m, vs, P, f);
 		if (!m->in.arena->sizing)
-			for (v = 0; v < vs->count; v++)
-				Morph_Normal (m, vs, P, f, v);
+			Morph_FrameNormals (m, vs, P, f);
 	}
 	return 1;
 }
@@ -1167,7 +1175,8 @@ static int Morph_PrimTriangles (gmorph_t *m, int d, cgltf_size ci, int part)
 	const int				base = m->vsets[m->pset[part]].base, flip = m->pl[d].flip, mat = Gltf_PrimMaterial (m->in.data, p);
 	const int				*pc = m->pcorner ? m->pcorner[part] : NULL;		// the corner's vertex after the tangent split
 	cgltf_size				count = Gltf_PrimIndices (p), t;
-	int						obj = 0, k;
+	unsigned short			*out;
+	int						obj = 0, k, zuv = 0, n;
 
 	Gltf_PrimSubobject (m->in.data, p, &obj);
 	if (obj > m->maxobj)
@@ -1183,7 +1192,8 @@ static int Morph_PrimTriangles (gmorph_t *m, int d, cgltf_size ci, int part)
 		m->meshes[m->nmesh].material = mat;
 		m->nmesh++;
 	}
-	for (t = 0; t < count; t += 3)
+	out = m->indexes + m->nidx;
+	for (t = 0; t < count; t += 3, out += 3)
 	{
 		cgltf_size	ix[3];
 
@@ -1193,22 +1203,25 @@ static int Morph_PrimTriangles (gmorph_t *m, int d, cgltf_size ci, int part)
 			if (ix[k] >= vcount)
 				return Gltf_LoadFail (&m->in, "index %u outside the vertex array", (unsigned)ix[k]);
 		}
-		m->zuv += Gltf_ZeroUvTri (p, ix);
+		zuv += Gltf_ZeroUvTri (p, ix);
 		if (pc)
 		{
-			m->indexes[m->nidx++] = (unsigned short)pc[t];
-			m->indexes[m->nidx++] = (unsigned short)pc[t + (flip ? 2 : 1)];
-			m->indexes[m->nidx++] = (unsigned short)pc[t + (flip ? 1 : 2)];
+			out[0] = (unsigned short)pc[t];
+			out[1] = (unsigned short)pc[t + (flip ? 2 : 1)];
+			out[2] = (unsigned short)pc[t + (flip ? 1 : 2)];
 		}
 		else
 		{
-			m->indexes[m->nidx++] = (unsigned short)(base + ix[0]);
-			m->indexes[m->nidx++] = (unsigned short)(base + ix[flip ? 2 : 1]);
-			m->indexes[m->nidx++] = (unsigned short)(base + ix[flip ? 1 : 2]);
+			out[0] = (unsigned short)(base + ix[0]);
+			out[1] = (unsigned short)(base + ix[flip ? 2 : 1]);
+			out[2] = (unsigned short)(base + ix[flip ? 1 : 2]);
 		}
-		m->meshes[m->nmesh - 1].num_indexes += 3;
-		m->ntri++;
 	}
+	n = (int)count;
+	m->meshes[m->nmesh - 1].num_indexes += n;
+	m->nidx += n;
+	m->ntri += n / 3;
+	m->zuv += zuv;
 	return 1;
 }
 
