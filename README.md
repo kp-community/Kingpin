@@ -127,7 +127,7 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 
 The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
 be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from
-`ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `mainetail.cfg`, this README, `LICENSE`,
+`ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
 `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
 the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
 commit.
