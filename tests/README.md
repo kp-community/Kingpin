@@ -165,6 +165,9 @@ kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] 
 - Files come from `<game>\main` as the engine searches them: `pak9.pak` to `pak0.pak`, then loose files. Each file read
   is checked against its recorded size and SHA-256.
 - Cvars answer with the values the engine returned; `--set` overrides one (the last `--set` of a name wins).
+  `r_async` is 0 unless a `--set` says otherwise: a frame must not depend on when the loader thread is done, so the
+  images load when they are asked for. `--set r_async 1` plays a scene with the loader thread (`ent_skin_in_game` and
+  `ent_skin_replacements` register skins once the map runs; their saved frame is the same either way).
   `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
 - `--mark-undrawn` fills the screen with magenta before each `BeginFrame` (the bless's third play, see "When a picture
   changes"): a pixel the renderer does not draw in a frame shows magenta in it.
@@ -727,14 +730,15 @@ The host compiles the engine's sources with its own system files; `host.engine_d
 `kingpin.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null renderer
 as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.exe` with it in place of `ref_gl.dll`:
 
-- from a new folder in the system's temporary folder, which holds a copy of `kingpin.exe`, the null renderer as
-  `ref_gl.dll` (the engine always loads that name) and the demo; the engine's `basedir` is that folder (it writes its
+- from a new folder in the system's temporary folder, which holds a copy of `kingpin.exe` with its `SDL3.dll`, the
+  null renderer as `ref_gl.dll` (the engine always loads that name) and the demo; the engine's `basedir` is that folder (it writes its
   config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
 - with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
   frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
   off the console as in the host (`con_loglevel warn`), the console log written as it goes (`logfile 2`), the demo
   ending at its end as in the host (`cl_demowait 0`), and `null_digest digest.txt`; `play.cfg` runs `demomap`, then
-  sets `nextserver quit`, so the engine quits at the demo's end as the host does. The null renderer opens no window.
+  sets `nextserver quit`, so the engine quits at the demo's end as the host does. The null renderer accepts the
+  engine's SDL3 window offer (`REFEX_HOST_SDL`) and opens no window.
 
 A demo passes when two plays reach its end (the engine's exit code is 0) with the same digest from the first frame that
 draws the world, and that digest is the hash file's `digest` line (made by the host) in every field, but for the fields
@@ -776,7 +780,7 @@ uvx mypy@2.4.1 --config-file tests/pyproject.toml
 
 ## CI
 
-The three Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win32-sdl`, `win64`) configure with
+The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,

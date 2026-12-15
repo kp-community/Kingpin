@@ -26,7 +26,6 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_rmodel.h"
 
-#define ANIM_MAX_TEXT		65536
 #define ANIM_MAX_TOKENS		64
 #define ANIM_MAX_USE_DEPTH	4
 #define ANIM_MIN_PERIOD		0.001f		// a free state's period, seconds: event times are stepped by it
@@ -659,10 +658,10 @@ static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label,
 				return Anim_Fail (P, label, lineno, "use nested more than %i deep", ANIM_MAX_USE_DEPTH);
 			if (strlen (tok[1]) >= sizeof(P->file))
 				return Anim_Fail (P, label, lineno, "use: the path is %i characters or more", (int)sizeof(P->file));
-			buf = (char *)malloc (ANIM_MAX_TEXT + 1);
+			buf = (char *)malloc (MAPPING_MAX_TEXT + 1);
 			if (!buf)
 				return Anim_Fail (P, label, lineno, "out of memory");
-			len = P->use (P->ctx, tok[1], buf, ANIM_MAX_TEXT);
+			len = P->use (P->ctx, tok[1], buf, MAPPING_MAX_TEXT);
 			if (len < 0)
 			{
 				free (buf);
@@ -1021,10 +1020,10 @@ int RM_AnimAttach (rmodel_t *rm, const char *name, char *msg, int msgsize)
 			ri.FS_FreeFile (buf);
 		return 0;
 	}
-	if (n > ANIM_MAX_TEXT)
+	if (n > MAPPING_MAX_TEXT)
 	{
 		ri.FS_FreeFile (buf);
-		snprintf (msg, msgsize, "%s is larger than %i bytes", side, ANIM_MAX_TEXT);
+		snprintf (msg, msgsize, "%s is larger than %i bytes", side, MAPPING_MAX_TEXT);
 		return -1;
 	}
 	text = (char *)malloc (n + 1);

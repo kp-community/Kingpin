@@ -122,6 +122,7 @@ typedef struct image_s
 	float		lin_mean;				// environment images: the mean linear luminance (0 otherwise)
 	struct image_s	*tint;				// pictures: the cached brightness copy used by Draw_PicColor (freed with this image), or NULL
 	struct image_s	*tint_of;			// a brightness copy: the picture it was made from
+	qboolean	pending;				// r_async: the file is being loaded on the loader thread; texnum is the missing-texture picture's, width and height are the file's
 } image_t;
 
 #define	TEXNUM_LIGHTMAPS	1024
@@ -348,6 +349,10 @@ extern cvar_t	*gl_pow2;				// 0: textures upload at their own size (GL 2.0)
 extern cvar_t	*r_hires;				// the hires/ overlay of the community patch
 image_t *GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);
 image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);
+
+// q_shwin.c, q_shunix.c: the loader thread of gl_imgasync.c
+void	*GL_ThreadStart (void (*func) (void));	// runs func in a new thread; NULL if none started
+void	GL_ThreadJoin (void *thread);			// waits for the thread to end and lets go of it
 
 // allocation that cannot fail: out of memory stops the game (ERR_FATAL) naming the size and the caller's tag; a size of 0 gives a valid 1-byte block
 void *R_Malloc (size_t size, const char *tag);
@@ -608,7 +613,7 @@ struct image_s *R_RegisterSkin (char *name);
 
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height);
 image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t type, int bits);
-image_t	*GL_FindImage (char *name, imagetype_t type);
+image_t	*GL_FindImage (char *name, imagetype_t type);	// every type but it_pic loads on the loader thread when r_async allows it (gl_imgasync.c)
 image_t	*GL_TintBase (image_t *image);	// the picture's brightness copy (grey = largest channel, same alpha), made on first use
 image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imagetype_t type, int bits, byte *palette);
 qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, image_t *image);
@@ -621,6 +626,9 @@ void	GL_ShutdownImages (void);
 
 void	GL_FreeUnusedImages (void);
 void	GL_FreeImages (void);	// refexport slot 39
+extern cvar_t	*r_async;						// 1: images (but pictures) load on a thread, except while a map registers
+void	GL_ImageAsyncUpdate (void);				// R_BeginFrame: uploads what the loader thread has finished
+void	GL_ImageAsyncRegistering (qboolean on);	// images load at once while the renderer starts (R_Init) or a map registers
 
 void GL_TextureAlphaMode( char *string );
 void GL_TextureSolidMode( char *string );

@@ -65,6 +65,8 @@ const char *Imp_Override (const char *name)
 	for (i = num_sets - 1; i >= 0; i--)
 		if (!_stricmp (sets[i].name, name))
 			return sets[i].value;
+	if (!_stricmp (name, "r_async"))
+		return "0";		// a frame must not depend on when the loader thread is done: images load when they are asked for
 	return NULL;
 }
 

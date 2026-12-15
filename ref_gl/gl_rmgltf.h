@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
 #define GLTF_MAX_COORD		1e7f					// a position beyond this (or not finite) rejects the file
 #define GLTF_MAX_MATERIALS	64
+#define GLTF_MAX_NODE_DEPTH	64					// ancestors of a node the loaders follow (to a joint, to an emitter's mesh node); a node with more is refused
 #define GLTF_EMITTER_FRAMES_MAX	256			// characters of extras.kingpin.emitter_frames
 
 // the engine's keys in the extras
@@ -104,6 +105,9 @@ typedef struct
 
 int		Gltf_LoadFail (const gltf_load_t *in, const char *fmt, ...) KP_PRINTF (2, 3);	// Gltf_Fail for in's model; returns 0
 int		Gltf_CheckExtrasOf (const gltf_load_t *in, const cgltf_extras *x, const char *what);	// unknown keys, wrong types: 0 after Gltf_LoadFail
+int		Gltf_CheckTexCoord (const gltf_load_t *in, const float *st, const cgltf_node *n, int prim, int v);	// vertex v of primitive prim of node n: its texture coordinate must be finite and in range; else 0 after Gltf_LoadFail
+void	Gltf_ClipName (const cgltf_data *data, int i, char *out, size_t size);	// the name the engine gives animation i (its own, or clip<i>), cut to size - 1 characters (RM_CLIP_NAME)
+int		Gltf_CheckClipNames (const gltf_load_t *in, int n);			// the first n animations have different names (as Gltf_ClipName cuts them, ignoring case); else 0 after Gltf_LoadFail
 int		Gltf_EmitterEntry (const cgltf_node *n);							// the sfx entry an emitter node marks, -1: none
 void	Gltf_MaterialViews (const cgltf_material *m, const cgltf_texture_view **tv);	// tv[RM_TEX_SLOTS], in RM_TEX_* order
 int		Gltf_MaterialSet (const cgltf_material *m);						// the TEXCOORD set its textures sample

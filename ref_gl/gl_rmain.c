@@ -1591,6 +1591,7 @@ static const struct
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
 	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		0 },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
+	{ &r_async,						"r_async",					"1",		CVAR_ARCHIVE },	// images (but pictures) load on a thread, except while a map registers (gl_imgasync.c)
 	{ &gl_pow2,						"gl_pow2",					"0",		CVAR_ARCHIVE },	// 0: images at their own size (GL 2.0); 1: every image rescaled to a power of two (vid_restart)
 
 	// Kingpin: burn_pickcolor swatch
@@ -1863,6 +1864,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	Mod_Init ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
+	GL_ImageAsyncRegistering (false);
 
 	gl_error = qglGetError();
 	if ( gl_error != GL_NO_ERROR )
@@ -1933,6 +1935,7 @@ void R_BeginFrame (float camera_separation)
 
 	GL_ClarityCheckCvars ();
 	glimp->CheckResize ();
+	GL_ImageAsyncUpdate ();
 
 	/*
 	** change modes if necessary

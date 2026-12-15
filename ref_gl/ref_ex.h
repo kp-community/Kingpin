@@ -22,9 +22,8 @@ See the GNU General Public License for more details.
  *                (api_version + 32 slots) returned by value, api_version REF_API_VERSION_RETAIL. Retail kingpin.exe
  *                only knows this one, so a renderer called through it is in a retail host and uses no extension.
  *   GetRefAPIEx  the extended interface: both tables by pointer, each starting with its own size. An engine that knows it
- *                calls it first. When the DLL does not export it or declines, this project's engine falls back to
- *                GetRefAPI (extensions off) with its Windows window layer; with its SDL3 layer it refuses that renderer,
- *                and one that leaves REFEX_REF_SDL clear.
+ *                calls it first. This project's engine refuses a renderer that does not export it, declines it or
+ *                leaves REFEX_REF_SDL clear.
  *
  * Rules for the extended tables (both directions):
  *   - read a slot only when it lies inside the peer's size and is not NULL; NULL = feature absent;

@@ -1936,7 +1936,7 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 				continue;
 			found++;
 			// reflection = auto follows the model's own skin when it has one: a developer note when that changes the decision
-			if (m == 0 && mod->skins[0] && mp->image->has_alpha != mod->skins[0]->has_alpha)
+			if (m == 0 && mod->skins[0] && !mp->image->pending && !mod->skins[0]->pending && mp->image->has_alpha != mod->skins[0]->has_alpha)
 				R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s: the own skin %s alpha, the original's skin %s: the two-pass reflection follows the own skin (reflection = auto)\n",
 					mod->name, mp->image->has_alpha ? "has" : "has no", mod->skins[0]->has_alpha ? "has" : "has none");
 		}
@@ -2279,6 +2279,7 @@ void R_BeginRegistration (char *mapName)
 	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
 	r_worldmodel = NULL;
+	GL_ImageAsyncRegistering (true);
 
 	// "pawn" maps keep the images of the previous sequence
 	if (!strstr (mapName, "pawn"))
@@ -2490,6 +2491,7 @@ void R_EndRegistration (void)
 	}
 
 	GL_FreeUnusedImages ();
+	GL_ImageAsyncRegistering (false);
 	RMG_PrintTotals ();
 }
 

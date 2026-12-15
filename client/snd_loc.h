@@ -165,7 +165,6 @@ extern cvar_t	*s_loadas8bit;
 extern cvar_t	*s_show;
 extern cvar_t	*s_mixahead;
 extern cvar_t	*s_testsound;
-extern cvar_t	*s_primary;
 extern cvar_t	*s_async;
 
 // where a sound is loaded: NULL = on the main thread, else the sound loader thread (snd_async.c), which touches neither the

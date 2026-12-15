@@ -39,7 +39,7 @@ extern double	cl_lag_msg_ms, cl_lag_late_ms;
 extern int		cl_lag_waited;
 extern double	cl_lag_loop_us[4];		// this pass of the frame loop, in microseconds: its top, the message pump's start and end, the end of the wait for the frame's time
 
-// win32/vid_dll.c, sdl/vid_sdl.c
+// sdl/vid_sdl.c
 
 int		Sys_NumLockOn (void);			// 1: NumLock is on, so the keypad types digits (not cursor movement)
 

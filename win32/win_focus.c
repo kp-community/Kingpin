@@ -166,7 +166,7 @@ static void WIN_AltTabFrame( void )
 		WIN_AltTabDone( GetForegroundWindow() == cl_hwnd ? "lost" : "switched" );
 }
 
-// a window activation change (WM_ACTIVATE, after AppActivate): one event; it also settles a pending Alt+Tab
+// a focus change of the game window (after VID_Activate): one event; it also settles a pending Alt+Tab
 void WIN_FocusEvent( int change, HWND other, DWORD now )
 {
 	DWORD		opid = 0;

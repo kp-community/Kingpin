@@ -155,6 +155,23 @@ def _models(root: Path) -> None:
         "models/gen/md3box.frames",
         b"# generated: the MD3's four frames as game frames 0..3\nrange 0 4 md3 0 0.3\n",
     )
+    # replacement images of the original files: a hires/ TGA, a hires/ PNG and a PNG beside the original, each a
+    # different colour and size so the picture shows which file was taken (the images keep the 32 x 32 of their
+    # originals)
+    red = texture((200, 60, 60), (240, 220, 220), 32, 32, cell=4)
+    for k in "abc":
+        write(root, f"models/gen/hskin_{k}.tga", red)
+    write(root, "hires/models/gen/hskin_a.tga", texture((60, 60, 200), (220, 220, 240), 128, 128, cell=8))
+    write(
+        root,
+        "hires/models/gen/hskin_b.png",
+        formats.png(128, 128, formats.checker(128, 128, (60, 200, 60), (220, 240, 220), cell=8)),
+    )
+    write(
+        root,
+        "models/gen/hskin_c.png",
+        formats.png(64, 64, formats.checker(64, 64, (230, 200, 40), (240, 240, 200), cell=8)),
+    )
     # glTF replacement (static) with a .props file, and one refused for a documented reason
     one = formats.AliasMesh.boxes([(0, (-10, -10, 0), (10, 10, 20))], [[(0, 0, 0)]])
     write(root, "models/gen/gltfbox.tga", skin_a)

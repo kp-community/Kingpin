@@ -67,8 +67,6 @@ static float *Gltf_Unpack (const cgltf_accessor *a, int comps)
 // the targets at 10 Hz) the two agree and "frames" is used; when the file has as many targets as the original has frames but the animation is
 // not one target per frame, the file is ambiguous and rejected; otherwise "animation".
 
-// MORPH_MAX_TEXT: gl_rmshare.h
-
 // the weights of a channel at time t (clamped to the keys; LINEAR, STEP, CUBICSPLINE: glTF 2.0 Appendix C). 0 when the accessors do not fit (msg)
 static int Gltf_SampleWeights (const cgltf_animation_sampler *sm, float t, int n, float *out, char *msg, int msgsize)
 {
@@ -182,7 +180,7 @@ static void Plan_Free (gplan_t *pl)
 
 static int Plan_Alloc (gplan_t *pl)
 {
-	pl->text = (char *)malloc (MORPH_MAX_TEXT);
+	pl->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 	pl->lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 	pl->fclip = (int *)malloc ((size_t)pl->nf * sizeof(int));
 	pl->ft = (float *)malloc ((size_t)pl->nf * sizeof(float));
@@ -193,33 +191,35 @@ static int Plan_Alloc (gplan_t *pl)
 	return 1;
 }
 
-// the clip a frame mapping line names (its name, or clip<n> for a clip without one); -1: none
-static int Plan_Clip (const cgltf_data *data, const char *clip)
+// the clip a frame mapping line names (its name, or clip<n> for a clip without one) into *clip, -1: none; 0 when two animations match the name
+static int Plan_Clip (const gltf_load_t *in, const char *name, int *clip)
 {
 	int		c;
 
-	for (c = 0; c < (int)data->animations_count; c++)
+	*clip = -1;
+	for (c = 0; c < (int)in->data->animations_count; c++)
 	{
-		char	cn[32];
+		char	cn[RM_CLIP_NAME];
 
-		if (data->animations[c].name && data->animations[c].name[0])
-			strncpy (cn, data->animations[c].name, sizeof(cn) - 1), cn[sizeof(cn) - 1] = 0;
-		else
-			_snprintf (cn, sizeof(cn) - 1, "clip%d", c), cn[sizeof(cn) - 1] = 0;
-		if (!_stricmp (cn, clip))
-			return c;
+		Gltf_ClipName (in->data, c, cn, sizeof(cn));
+		if (_stricmp (cn, name))
+			continue;
+		if (*clip >= 0)
+			return Gltf_LoadFail (in, "frame mapping: animations %i and %i both match '%s' (clip names are compared in their first %i characters, ignoring case)", *clip, c, name, RM_CLIP_NAME - 1);
+		*clip = c;
 	}
-	return -1;
+	return 1;
 }
 
 // one range line of the frame mapping: its frames sample its clip, evenly from t0 to t1
 static int Plan_Range (gplan_t *pl, const skel_mapline_t *ml)
 {
 	const cgltf_data	*data = pl->in->data;
-	const int			c = Plan_Clip (data, ml->clip);
+	int					c, f;
 	float				dur;
-	int					f;
 
+	if (!Plan_Clip (pl->in, ml->clip, &c))
+		return 0;
 	if (c < 0)
 		return Gltf_LoadFail (pl->in, "frame mapping names the clip '%s', which the file does not have", ml->clip);
 	if (ml->first + ml->count > pl->nf)
@@ -244,7 +244,7 @@ static int Plan_FrameTimes (gplan_t *pl)
 	char	msg[200];
 	int		have, f, i;
 
-	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MORPH_MAX_TEXT, msg, sizeof(msg));
+	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have < 0)
 		return Gltf_LoadFail (pl->in, "%s", msg);
 	if (have && !Skel_ParseMapping (pl->text, pl->lines, &pl->nlines, msg, sizeof(msg)))
@@ -872,8 +872,8 @@ static int Morph_SetBase (gmorph_t *m, const gvset_t *vs)
 		{
 			rv->st[0] = s->buv[v * 2];
 			rv->st[1] = s->buv[v * 2 + 1];
-			if (!(fabs (rv->st[0]) < GLTF_MAX_COORD && fabs (rv->st[1]) < GLTF_MAX_COORD))
-				rv->st[0] = rv->st[1] = 0;		// not finite
+			if (!Gltf_CheckTexCoord (&m->in, rv->st, m->in.dnl[vs->dn], (int)(vs->prim - m->in.dnl[vs->dn]->mesh->primitives), v))
+				return 0;
 		}
 		rv->posevert = (unsigned short)(base + v);
 		rv->shadow_z = (byte)((base + v) % 10);

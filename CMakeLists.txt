@@ -3,7 +3,8 @@
 #   cmake --build --preset win32-release                         (one of them: add --target kingpin or --target ref_gl)
 #   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
-# kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder.
+# kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder, with the
+# SDL3.dll the engine loads.
 # Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: an engine for a 64-bit game library
 # (gamex86_64.dll); the original game's gamex86.dll needs the x86 build.
 # Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin and the renderer
@@ -11,9 +12,6 @@
 # the run path $ORIGIN).
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file). -DKP_BUILD_TESTS=ON builds the tests (tests/CMakeLists.txt); ctest runs them.
-#   -DKP_PLATFORM=win32|sdl: on Windows, the platform layer for the window, input and sound: win32 (the default), the
-#   Windows API layer of win32/, or sdl, the SDL3 layer of sdl/, the only one elsewhere (preset win32-sdl).
-#   ref_gl.dll needs SDL3 to build with either: it can make its window with the host's SDL3, which it delay-loads.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -37,44 +35,25 @@ message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
-if(WIN32)
-	set(KP_PLATFORM win32 CACHE STRING "Platform layer for the window, input and sound: win32 or sdl")
-	set_property(CACHE KP_PLATFORM PROPERTY STRINGS win32 sdl)
-else()
-	set(KP_PLATFORM sdl)
-endif()
-
 set(KP_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
 # the release, the commit and the dirty flag, for common.c (version string) and the version resource
 kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 
-# the platform layer's input, sound and window files
-if(KP_PLATFORM STREQUAL "win32")
-	set(KP_INPUT_SOURCE win32/in_win.c)
-	set(KP_SOUND_SOURCE win32/snd_win.c)
-	set(KP_VIDEO_SOURCE win32/vid_dll.c)
-elseif(KP_PLATFORM STREQUAL "sdl")
-	set(KP_INPUT_SOURCE sdl/in_sdl.c)
-	set(KP_SOUND_SOURCE sdl/snd_sdl.c)
-	set(KP_VIDEO_SOURCE sdl/vid_sdl.c)
-else()
-	message(FATAL_ERROR "KP_PLATFORM is \"${KP_PLATFORM}\": win32 or sdl")
-endif()
-
-# the platform's system layer and the version resource; client/vid_menu.c keeps its place in the link order (it was
-# win32/vid_menu.c)
+# the platform's system layer and the version resource
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
-		win32/cd_win.c win32/conproc.c win32/in_joy.c ${KP_INPUT_SOURCE} win32/net_wins.c win32/q_shwin.c
-		${KP_SOUND_SOURCE} win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c ${KP_VIDEO_SOURCE} win32/win_focus.c
-		client/vid_menu.c)
+		win32/cd_win.c win32/conproc.c win32/in_joy.c win32/net_wins.c win32/q_shwin.c win32/sys_crash.c
+		win32/sys_tcp.c win32/sys_win.c win32/win_focus.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES
 		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
-		unix/sys_unix.c ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE} client/vid_menu.c)
+		unix/sys_unix.c)
 endif()
+
+# the SDL3 layer: the window, input and sound
+set(KP_SDL_SOURCES sdl/in_sdl.c sdl/snd_sdl.c sdl/vid_sdl.c)
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
 set(KP_ENGINE_SOURCES
@@ -89,6 +68,7 @@ set(KP_ENGINE_SOURCES
 	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
+	${KP_SDL_SOURCES} client/vid_menu.c
 	${KP_PLATFORM_SOURCES}
 	game/m_flash.c game/q_shared.c
 	${KP_RESOURCE}
@@ -102,22 +82,19 @@ endif()
 add_dependencies(kingpin kp_buildid)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
+# SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
+target_link_libraries(kingpin PRIVATE SDL3::SDL3)
 if(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32 bcrypt)
-	if(KP_PLATFORM STREQUAL "sdl")
-		# SDL3.dll is loaded at start-up, so it goes beside kingpin.exe
-		target_link_libraries(kingpin PRIVATE SDL3::SDL3)
-		add_custom_command(TARGET kingpin POST_BUILD
-			COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:kingpin>"
-			VERBATIM)
-	endif()
+	add_custom_command(TARGET kingpin POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:kingpin>"
+		VERBATIM)
 else()
 	# Nothing of the engine is exported (C_VISIBILITY_PRESET, and the executable is not linked with -rdynamic). libm stays
 	# a needed library even where the linker drops unused ones by default: a game library may take its maths functions
-	# from the executable's. SDL3 is loaded at start-up (never started on a dedicated server), from the binary's own
-	# folder first: the library is copied there under its soname.
+	# from the executable's. SDL3 is found through the run path, under its soname.
 	find_package(Threads REQUIRED)
-	target_link_libraries(kingpin PRIVATE SDL3::SDL3 "-Wl,--push-state,--no-as-needed" m "-Wl,--pop-state"
+	target_link_libraries(kingpin PRIVATE "-Wl,--push-state,--no-as-needed" m "-Wl,--pop-state"
 		${CMAKE_DL_LIBS} Threads::Threads)
 	set_target_properties(kingpin PROPERTIES C_VISIBILITY_PRESET hidden BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
 	add_custom_command(TARGET kingpin POST_BUILD
@@ -130,15 +107,15 @@ endif()
 add_subdirectory(ref_gl)
 
 # what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
-# main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; SDL3.dll and its licence in
-# SDL builds on Windows)
+# main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; SDL3.dll and its licence on
+# Windows)
 install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES ship/main/retail.cfg DESTINATION main)
-if(NOT WIN32)
-	install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)
-elseif(KP_PLATFORM STREQUAL "sdl")
+if(WIN32)
 	install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
 	install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
+else()
+	install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)
 endif()
 
 if(KP_BUILD_TESTS)

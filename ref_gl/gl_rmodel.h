@@ -25,6 +25,7 @@ See the GNU General Public License for more details.
 
 #define RM_MAX_FRAMES	1024			// sfxentry_t.framemask is 128 bytes; the largest model in the install has 930 frames
 #define RM_MAX_RENDERVERTS	65535		// 16-bit indices
+#define MAPPING_MAX_TEXT	65536		// the largest mapping text (X.frames or extras.kingpin.frames), in bytes
 
 typedef enum { RM_SRC_MD2, RM_SRC_MDX } rm_source_t;
 
@@ -71,9 +72,11 @@ typedef struct
 	float	*times, *vals;
 } rm_track_t;
 
+#define RM_CLIP_NAME	32					// a clip's name, with its end
+
 typedef struct
 {
-	char		name[32];
+	char		name[RM_CLIP_NAME];
 	float		duration;				// last key time of any channel
 	rm_track_t	*tracks;				// [num_joints][3]: translation, rotation, scale
 } rm_clip_t;
