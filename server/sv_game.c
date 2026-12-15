@@ -357,6 +357,7 @@ void SV_ShutdownGameProgs (void)
 {
 	if (!ge)
 		return;
+	SV_GameExtensionsShutdown ();	// the module's table is gone from the moment Shutdown is called (KP-RFC 0001, Section 5)
 	ge->Shutdown ();
 	if (ge != &no_game)
 		Sys_UnloadGame ();
@@ -461,6 +462,8 @@ void SV_InitGameProgs (qboolean nogame)
 	if (ge->apiversion != GAME_API_VERSION)
 		Com_Error (ERR_DROP, "game is version %i, not %i", ge->apiversion,
 		GAME_API_VERSION);
+
+	SV_GameExtensionsInit ();
 
 	Cvar_ForceSet ("g_features", "0");
 	ge->Init ();

@@ -688,7 +688,7 @@ game_export_t *SV_LoadHostedGame (const char *path, game_import_t *parms)
 		SV_UnloadHostedGame ();
 		return NULL;
 	}
-	Com_Printf ("%s is a 32-bit library: it runs in the game host\n", path);
+	Com_Printf ("%s is a 32-bit library: it runs in the game host, which gives it no extensions\n", path);
 
 	export->apiversion = GH_GetInt (&gh.in);
 	export->Init = GH_Init;

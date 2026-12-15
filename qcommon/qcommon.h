@@ -950,6 +950,7 @@ struct game_export_s;
 
 void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
+void	*Sys_GetGameProc (const char *name);	// an export of the game library Sys_GetGameAPI loaded, NULL if it has none (or none loaded here)
 // loads the game dll and calls the api init function
 struct game_export_s	*SV_LoadHostedGame (const char *path, struct game_import_s *parms);	// (64-bit Windows, sv_gamehost.c) the same for a 32-bit game dll, NULL if it fails
 qboolean	SV_UnloadHostedGame (void);						// false: none is loaded

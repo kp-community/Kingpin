@@ -677,6 +677,18 @@ void Sys_UnloadGame (void)
 
 /*
 =================
+Sys_GetGameProc
+
+An export of the game dll loaded in this process: none for a library run in the game host
+=================
+*/
+void *Sys_GetGameProc (const char *name)
+{
+	return game_library ? (void *)GetProcAddress (game_library, name) : NULL;
+}
+
+/*
+=================
 Sys_GetGameAPI
 
 Loads the game dll

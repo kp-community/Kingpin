@@ -235,6 +235,18 @@ void Sys_UnloadGame (void)
 
 /*
 =================
+Sys_GetGameProc
+
+An export of the game library loaded in this process
+=================
+*/
+void *Sys_GetGameProc (const char *name)
+{
+	return game_library ? dlsym (game_library, name) : NULL;
+}
+
+/*
+=================
 Sys_GetGameAPI
 
 Loads the game library from the game directories of the install (the current game's, then main), not from the home
