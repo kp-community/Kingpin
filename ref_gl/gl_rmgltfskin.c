@@ -459,10 +459,7 @@ static int Skin_Vertices (gskin_t *gs)
 	gs->indexes = (unsigned short *)calloc (gs->total_idx + 3, sizeof(unsigned short));
 	gs->meshes = (rm_mesh_t *)calloc (gs->total_idx / 3 + gs->nparts + 2, sizeof(rm_mesh_t));		// a palette split starts a mesh in the middle of a primitive
 	gs->vmap = (int *)malloc (((size_t)gs->ngv + 1) * sizeof(int));
-	gs->nfvcap = gs->ngv + 16;
-	gs->fv = (rm_skinvert_t *)malloc ((size_t)gs->nfvcap * sizeof(rm_skinvert_t));
-	gs->fsrc = (int *)calloc ((size_t)gs->nfvcap, sizeof(int));
-	if (!gs->gv || !gs->indexes || !gs->meshes || !gs->vmap || !gs->fv || !gs->fsrc)
+	if (!gs->gv || !gs->indexes || !gs->meshes || !gs->vmap)
 		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (d = 0; d < gs->in.ndn; d++)
 		for (ci = 0; ci < gs->in.dnl[d]->mesh->primitives_count; ci++)
@@ -878,6 +875,11 @@ static int Skin_Triangles (gskin_t *gs)
 	cgltf_size	ci, t, count;
 	int			d, have_flag, flag_value, base = 0, part = 0;
 
+	gs->nfvcap = gs->ngv + 16;
+	gs->fv = (rm_skinvert_t *)malloc ((size_t)gs->nfvcap * sizeof(rm_skinvert_t));
+	gs->fsrc = (int *)calloc ((size_t)gs->nfvcap, sizeof(int));
+	if (!gs->fv || !gs->fsrc)
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (d = 0; d < gs->in.ndn; d++)
 		for (ci = 0; ci < gs->in.dnl[d]->mesh->primitives_count; ci++, part++)
 		{
