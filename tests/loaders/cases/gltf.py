@@ -1056,6 +1056,17 @@ def check_cases() -> Iterator[Case]:  # noqa: C901, PLR0915
     yield image_case("data_png", {"uri": png}, None)
     yield image_case("data_jpeg", {"uri": "data:image/jpeg;base64,/9j/4AAQ"}, None)
     yield image_case("data_not_base64", {"uri": "data:image/png,abc"}, r"a data: URI must be base64")
+    g = tri()
+    g.doc["textures"] = [{}]
+    g.doc["materials"] = [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
+    g.doc["meshes"][0]["primitives"][0]["material"] = 0
+    yield case(
+        "gltf.image.texture_no_source",
+        "GLTF-C46",
+        "a texture with no source at all: the parser's validation does not look at textures",
+        g,
+        Refuse(r"material '\?': the base colour texture has no PNG or JPEG image source"),
+    )
     yield image_case("data_other_media", {"uri": "data:image/webp;base64,AAAA"}, r"only PNG and JPEG are supported")
     yield image_case("file_missing", {"uri": "nothere.png"}, r"nothere\.png not found")
     yield image_case("no_source", {}, r"glTF|has no data")
