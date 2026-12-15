@@ -1198,6 +1198,7 @@ void SV_Init (void)
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 
 	SV_FileServiceInit ();
+	SV_CollisionInit ();
 }
 
 /*

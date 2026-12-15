@@ -398,6 +398,11 @@ void SV_GameExtensionsShutdown (void);	// from here the module has no table
 void SV_FileServiceInit (void);			// registers it (SV_Init)
 void SV_FileServiceRelease (void);		// releases the buffers a module left outstanding, once its Shutdown has returned
 int SV_FileServiceOutstanding (void);	// the buffers outstanding (the tests)
+//
+// sv_collision.c: the entity collision query extension (KP_DRAFT_COLLISION_1, game/kp_collision.h)
+//
+void SV_CollisionInit (void);			// registers it (SV_Init)
+void SV_CollisionNewMap (void);			// a map is being spawned (SV_SpawnServer)
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
