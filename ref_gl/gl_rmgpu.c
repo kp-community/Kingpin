@@ -1645,8 +1645,8 @@ void RMG_SetPalette (const rmg_draw_t *d, int palette)
 	if (!sk || !gp || bones < 0 || palette < 0 || palette >= sk->num_palettes)
 		return;
 	n = sk->pal_count[palette];
-	if (n > 128)
-		n = 128;
+	if (n > RM_PaletteSize ())			// the size u_bones was built with
+		n = RM_PaletteSize ();
 	for (i = 0; i < n; i++)
 		memcpy (rows + i * 12, d->mats + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
 	GLP_Set4fvN (gp, bones, n * 3, rows);
