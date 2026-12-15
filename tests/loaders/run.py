@@ -16,6 +16,7 @@ manifest. check: runs kploader on a group of them (or reads its results) and com
 every partition id of the tables has a case."""
 
 import argparse
+import json
 import re
 import shutil
 import struct
@@ -35,6 +36,8 @@ from loaders.cases import BESIDE, Case, Drop, Refuse  # noqa: E402
 from loaders.formats import alias, bsp, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
+from loaders.seeds import write_seeds  # noqa: E402
+from loaders.tags import VOCABULARY, describe  # noqa: E402
 
 # RFC 1320's test suite
 MD4_VECTORS = (
@@ -419,6 +422,47 @@ def worst(args: argparse.Namespace) -> int:
     return compare(args.side, cases, parsed, status, case_list.file_names(cases))
 
 
+def game_files(cases: Path) -> dict[str, bytes]:
+    """the files below OUT/game/main that run.py cases wrote (the game name of each, with its bytes)"""
+    main = cases / "game" / "main"
+    return {p.relative_to(main).as_posix(): p.read_bytes() for p in sorted(main.rglob("*")) if p.is_file()}
+
+
+def tags(out: Path, cases: Path | None) -> int:
+    """one JSON line a file of the case folder: its kind and its tags (vocabulary 1), sorted by name"""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = cases or Path(tmp)
+        if not cases:
+            write_cases(folder)
+        files = game_files(folder)
+    lines = []
+    for rel, data in files.items():
+        kind, found, err = describe(rel, data)
+        lines.append(
+            json.dumps(
+                {"v": VOCABULARY, "name": rel, "kind": kind, "bytes": len(data), "tags": found, "err": err},
+                separators=(",", ":"),
+            )
+        )
+    out.write_text("\n".join(lines) + "\n", newline="\n")
+    print(f"{len(lines)} files in {out}")
+    return 0
+
+
+def seeds(out: Path, cases: Path | None) -> int:
+    """the case files as inputs for a fuzzer, a folder for each harness"""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = cases or Path(tmp)
+        if not cases:
+            write_cases(folder)
+        files = game_files(folder)
+    count = write_seeds(files, out)
+    for target, n in count.items():
+        print(f"{target}: {n}")
+    print(f"{sum(count.values())} inputs in {out}")
+    return 0
+
+
 def coverage() -> int:
     """every partition id the cases declare has a case"""
     have = {c.part for c in case_list.all_cases()}
@@ -451,6 +495,12 @@ def main() -> int:  # noqa: PLR0911
     li = sub.add_parser("list", help="list the groups")
     li.add_argument("--names", action="store_true", help="the names only")
     li.add_argument("--worst", action="store_true", help="the names of the files at the limits")
+    tg = sub.add_parser("tags", help="the tags of the case files, one JSON line a file")
+    tg.add_argument("out")
+    tg.add_argument("--cases", help="the folder run.py cases wrote (default: made for the run)")
+    sd = sub.add_parser("seeds", help="the case files as inputs for a fuzzer")
+    sd.add_argument("dir")
+    sd.add_argument("--cases", help="the folder run.py cases wrote (default: made for the run)")
     sub.add_parser("coverage", help="every declared partition has a case")
     a = p.parse_args()
     if a.cmd == "selftest":
@@ -462,6 +512,10 @@ def main() -> int:  # noqa: PLR0911
         return check(a)
     if a.cmd == "worst":
         return worst(a)
+    if a.cmd == "tags":
+        return tags(Path(a.out), Path(a.cases) if a.cases else None)
+    if a.cmd == "seeds":
+        return seeds(Path(a.dir), Path(a.cases) if a.cases else None)
     if a.cmd == "list":
         if a.worst:
             print(chr(10).join(case_list.worst_names()))

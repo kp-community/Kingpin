@@ -747,7 +747,11 @@ changes in the file and not every number that follows.
 manifest `DIR/cases.txt`; `check --cases DIR --group G --side ref|engine --exe EXE` runs the program on a group and compares its
 results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
 `FIXED` lines; `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
-(`cases/__init__.py`, `DECLARED_PARTS`: the tables of the design, each stage adds its own) has no case.
+(`cases/__init__.py`, `DECLARED_PARTS`: the tables of the design, each stage adds its own) has no case;
+`seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
+`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
+harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
+already hold.
 
 **`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
