@@ -40,6 +40,7 @@ See the GNU General Public License for more details.
 #include "../../ref_gl/gl_imgdec.h"
 #include "../../client/snd_codec.h"
 #include "sidecar.h"
+#include "gltf.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
 void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
@@ -719,6 +720,8 @@ static void Run_Model (const char *file)
 		Alias_Report (m);
 	else
 		fprintf (results, " kind=other");
+	fprintf (results, " console=");
+	PrintName (console, sizeof (console));
 }
 
 // the load and EndRegistration may refuse the file; the result line is written when neither did
@@ -1099,6 +1102,52 @@ static void Run_Sidecar (const char *loader, const char *file)
 	}
 }
 
+// the glTF replacement loader (gltf.c): the case's file is the .glb or .gltf, the original model is the file beside it
+static void Run_Gltf (const char *loader, const char *file)
+{
+	byte	*buf, *orig;
+	int		len, olen;
+	char	path[MAX_CASE_FILE], ext[16], *dot, *text;
+
+	if (!strcmp (loader, "gltforigin"))
+	{
+		len = Imp_FS_LoadFile ((char *)file, (void **)&buf);
+		if (len < 0)
+		{
+			fprintf (stderr, "case %s: cannot read %s\n", case_name, file);
+			exit (2);
+		}
+		Gltf_Origin (results, case_name, file, buf, len);
+		Imp_FS_FreeFile (buf);
+		return;
+	}
+	if (!strcmp (loader, "gltffn"))
+	{
+		char	fn[32];
+
+		text = TextOf (file, &len);
+		Arg ("fn", fn, sizeof (fn));
+		Gltf_Functions (results, case_name, fn, text);
+		free (text);
+		return;
+	}
+	if (!Arg ("orig", ext, sizeof (ext)))
+		snprintf (ext, sizeof (ext), "md2");
+	snprintf (path, sizeof (path), "%s", file);
+	dot = strrchr (path, '.');
+	snprintf (dot ? dot + 1 : path + strlen (path), sizeof (path) - (size_t)(dot ? dot + 1 - path : 0), "%s", ext);
+	len = Imp_FS_LoadFile ((char *)file, (void **)&buf);
+	olen = Imp_FS_LoadFile (path, (void **)&orig);
+	if (len < 0 || olen < 0)
+	{
+		fprintf (stderr, "case %s: cannot read %s or %s\n", case_name, file, path);
+		exit (2);
+	}
+	Gltf_Case (results, case_name, path, buf, len, orig, olen, ArgInt ("verbose", 1));
+	Imp_FS_FreeFile (buf);
+	Imp_FS_FreeFile (orig);
+}
+
 static void Run_Decode (const char *file)
 {
 	byte		*buf, *pixels;
@@ -1199,6 +1248,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		Run_Decode (file);
 	else if (!strcmp (loader, "wav") || !strcmp (loader, "ogg"))
 		Run_Sound (file, loader[0] == 'o');
+	else if (!strcmp (loader, "gltf") || !strcmp (loader, "gltffn") || !strcmp (loader, "gltforigin"))
+		Run_Gltf (loader, file);
 	else if (!strcmp (loader, "props") || !strcmp (loader, "frames") || !strcmp (loader, "eject") || !strcmp (loader, "sset"))
 		Run_Sidecar (loader, file);
 	else

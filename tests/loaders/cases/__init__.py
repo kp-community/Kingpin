@@ -236,6 +236,119 @@ DECLARED_PARTS = (
     "SSET-19",
     "SSET-20",
     "SSET-23",
+    "GLTF-C27",
+    "GLTF-C47",
+    "GLTF-C51",
+    "GLTF-C02",
+    "GLTF-C03",
+    "GLTF-C04",
+    "GLTF-C05",
+    "GLTF-C06",
+    "GLTF-C07",
+    "GLTF-C08",
+    "GLTF-C10",
+    "GLTF-C11",
+    "GLTF-C12",
+    "GLTF-C13",
+    "GLTF-C14",
+    "GLTF-C15",
+    "GLTF-C16",
+    "GLTF-C17",
+    "GLTF-C18",
+    "GLTF-C20",
+    "GLTF-C21",
+    "GLTF-C22",
+    "GLTF-C23",
+    "GLTF-C24",
+    "GLTF-C25",
+    "GLTF-C28",
+    "GLTF-C29",
+    "GLTF-C30",
+    "GLTF-C31",
+    "GLTF-C32",
+    "GLTF-C33",
+    "GLTF-C34",
+    "GLTF-C35",
+    "GLTF-C36",
+    "GLTF-C37",
+    "GLTF-C38",
+    "GLTF-C39",
+    "GLTF-C40",
+    "GLTF-C41",
+    "GLTF-C42",
+    "GLTF-C43",
+    "GLTF-C44",
+    "GLTF-C45",
+    "GLTF-C46",
+    "GLTF-C48",
+    "GLTF-C49",
+    "GLTF-C50",
+    "GLTF-K01",
+    "GLTF-K02",
+    "GLTF-K03",
+    "GLTF-K04",
+    "GLTF-K05",
+    "GLTF-K06",
+    "GLTF-K07",
+    "GLTF-K08",
+    "GLTF-K09",
+    "GLTF-K10",
+    "GLTF-K11",
+    "GLTF-K12",
+    "GLTF-K13",
+    "GLTF-K14",
+    "GLTF-K15",
+    "GLTF-K16",
+    "GLTF-K18",
+    "GLTF-K19",
+    "GLTF-K20",
+    "GLTF-K21",
+    "GLTF-K22",
+    "GLTF-K23",
+    "GLTF-K24",
+    "GLTF-K25",
+    "GLTF-K26",
+    "GLTF-K27",
+    "GLTF-K28",
+    "GLTF-K29",
+    "GLTF-K30",
+    "GLTF-K31",
+    "GLTF-K32",
+    "GLTF-K33",
+    "GLTF-K34",
+    "GLTF-K36",
+    "GLTF-S01",
+    "GLTF-S02",
+    "GLTF-S03",
+    "GLTF-S04",
+    "GLTF-S05",
+    "GLTF-S06",
+    "GLTF-S07",
+    "GLTF-S08",
+    "GLTF-S09",
+    "GLTF-S11",
+    "GLTF-S12",
+    "GLTF-S13",
+    "GLTF-S14",
+    "GLTF-S16",
+    "GLTF-S17",
+    "GLTF-S19",
+    "GLTF-S20",
+    "GLTF-S21",
+    "GLTF-S22",
+    "GLTF-S23",
+    "GLTF-S25",
+    "GLTF-S26",
+    "GLTF-S27",
+    "GLTF-S28",
+    "GLTF-S29",
+    "GLTF-S31",
+    "GLTF-S33",
+    "GLTF-S34",
+    "GLTF-S35",
+    "GLTF-S36",
+    "GLTF-S37",
+    "GLTF-S38",
 )
 
 
@@ -280,7 +393,8 @@ class Case:
     args: the arguments of a loader that needs them (name: value; written %XX where a byte is not a letter, a
     digit or one of _ . / -); files: files written below main beside the folders' (a sound a text names, a file it
     uses);
-    ask: the extension of the name the loader is given when it is not the file's (a replacement
+    path: the file's whole name below main, for a loader that needs to know it (the glTF loader's model
+    names); ask: the extension of the name the loader is given when it is not the file's (a replacement
     with no original); extras: files written beside the
     case's, with the same name and the extension given (a PNG beside the original it may replace)"""
 
@@ -297,6 +411,7 @@ class Case:
     leaf: str = ""
     itype: str = ""
     ask: str = ""
+    path: str = ""
     args: Mapping[str, str] = field(default_factory=dict)
     files: Mapping[str, bytes] = field(default_factory=dict)
     extras: Mapping[str, bytes] = field(default_factory=dict)
@@ -376,6 +491,6 @@ def file_names(cases: list[Case]) -> dict[str, str]:
     """the file of each case, in its folder of the game: the folder, c<number>, the extension (or, for a case with a
     leaf, a folder of its own c<number> and the leaf)"""
     return {
-        c.name: f"{c.folder}/c{i:04d}/{c.leaf}" if c.leaf else f"{c.folder}/c{i:04d}.{c.ext}"
+        c.name: c.path or (f"{c.folder}/c{i:04d}/{c.leaf}" if c.leaf else f"{c.folder}/c{i:04d}.{c.ext}")
         for i, c in enumerate(cases)
     }

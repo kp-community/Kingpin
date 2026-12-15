@@ -897,6 +897,24 @@ model (the loaders, which need a model and a file system: kp-tools `corpus.py` c
 `RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set players
 and the reading of the files from the file system (the replay scenes).
 
+**glTF replacement models** (`formats/gltf.py`, `gltf.c`, `cases/gltf.py`). `formats/gltf.py` writes a `.glb` (or a
+`.gltf` with its `.bin`) from Python dictionaries and `struct`, with no glTF library: a `Glb` keeps the document as a
+dictionary that a case changes before it writes the file, and `container()` writes the two chunks as given for the damaged
+containers. `kploader` runs `RM_LoadGltf` the way the engine does (a sizing pass, then the real one) on the file with the
+original model made by `RM_Load` from the generated `.md2` or `.mdx` beside it (loader `gltf`), reports the model it
+built (counts, the first positions, the indexes, the parts, the materials, the emitters, and for a skeleton the joints,
+the clips and the frame to range mapping) or the refusal's text, and the lines the loader printed through `rm_diag`.
+`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`Skel_ParseMapping`,
+`Gltf_NameSubobject`, `Gltf_EmitterNodeNumber`) on a text, and the loader `model` registers the original model with a file
+beside it as the client does, for the lookup, the order and the fall back to the original with its console line. The
+cases follow table 2.18 of the design: the container and the buffers (the sizes, the chunks, the paths and URIs), the
+checks behind the parser (`extras.kingpin` keys, sub-object numbers, texture coordinate sets, material values, images),
+static and morph models, the emitters, the skinned models (joints, weights, clips, key times, the mapping) and the
+lookup. A message that the vendored parser's validation always reaches first is not a case of its own (the loader's own
+check behind it cannot be reached). Not covered here: the checks whose inputs are a size or a count of hostile scale
+(they are listed in the design as resource rows), and the comparison of a replacement with its original
+(`r_modeldigest`, the kp-tools corpus).
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
