@@ -494,6 +494,7 @@ static qboolean RunServer (void)
 		}
 
 		host_time = next;
+		Sys_Milliseconds ();		// curtime, the netchan's clock, as the engine's main loop sets it before each frame
 		Svrec_Wake (next, next - now);
 		Host_Release (next);
 		Svclient_Frame (next);
