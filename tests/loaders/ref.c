@@ -38,6 +38,8 @@ See the GNU General Public License for more details.
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
 #include "../../ref_gl/gl_imgdec.h"
+#include "../../client/snd_codec.h"
+#include "sidecar.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
 void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
@@ -161,6 +163,20 @@ static int Imp_FS_LoadFile (char *name, void **buf)
 	NoteAsked (name);
 	snprintf (path, sizeof (path), "%s/game/main/%s", case_dir, name);
 	f = fopen (path, "rb");
+	if (!f)
+	{
+		// the game's file system matches names without regard to case, and the case files are written in lower case
+		char	*p = path + strlen (case_dir);
+		int		changed = 0;
+
+		for (; *p; p++)
+			if (*p >= 'A' && *p <= 'Z')
+			{
+				*p += 'a' - 'A';
+				changed = 1;
+			}
+		f = changed ? fopen (path, "rb") : NULL;
+	}
 	if (!f)
 	{
 		if (buf)
@@ -907,6 +923,182 @@ static void Run_Sound (const char *file, int ogg)
 	Imp_FS_FreeFile (buf);
 }
 
+// ---- this project's own text files (sidecar.c) ----
+
+int Side_LoadFile (const char *name, void **buf)
+{
+	return Imp_FS_LoadFile ((char *)name, buf);
+}
+
+void Side_FreeFile (void *buf)
+{
+	Imp_FS_FreeFile (buf);
+}
+
+int Side_FileExists (const char *name)
+{
+	return Imp_FS_FileGamedir ((char *)name) >= 0;
+}
+
+// what SS_CheckFiles asks of a layer file: the file's length and rate from the whole-file check of the sound loader
+int Side_SoundInfo (const char *name, ss_file_t *info)
+{
+	char			path[MAX_QPATH + 8];
+	byte			*data;
+	int				len;
+	snd_wavinfo_t	w;
+	size_t			n;
+
+	memset (info, 0, sizeof (*info));
+	info->loopstart = -1;
+	snprintf (path, sizeof (path), "sound/%s", name);
+	len = Imp_FS_LoadFile (path, (void **)&data);
+	if (len < 0 && (n = strlen (path)) > 4 && !strcmp (path + n - 4, ".wav"))
+	{
+		strcpy (path + n - 4, ".ogg");
+		len = Imp_FS_LoadFile (path, (void **)&data);
+	}
+	if (len < 0)
+		return 0;
+	info->found = 1;
+	if (!strcmp (path + strlen (path) - 4, ".ogg"))
+	{
+		info->frames = info->rate = info->channels = 1;
+		Imp_FS_FreeFile (data);
+		return 1;
+	}
+	info->refused = SND_WavInfo (data, len, &w);
+	if (!info->refused)
+	{
+		info->frames = w.frames;
+		info->rate = w.rate;
+		info->channels = w.channels;
+		info->loopstart = w.loopstart;
+	}
+	else
+	{
+		static char	why[256];
+
+		snprintf (why, sizeof (why), "%s", info->refused);
+		info->refused = why;
+	}
+	Imp_FS_FreeFile (data);
+	return 1;
+}
+
+// the case's arguments (args=name:value,...: values as %XX where a byte is not a letter, a digit or one of _ . / -)
+static const char	*case_args = "";
+
+static int Arg (const char *name, char *value, size_t size)
+{
+	const char	*p = case_args;
+	size_t		n = strlen (name);
+
+	while (*p)
+	{
+		size_t	len = strcspn (p, ",");
+
+		if (len > n && !strncmp (p, name, n) && p[n] == ':')
+		{
+			size_t	i, o = 0;
+
+			for (i = n + 1; i < len && o + 1 < size; i++)
+			{
+				unsigned	c;
+
+				if (p[i] == '%' && i + 2 < len + 1 && sscanf (p + i + 1, "%2x", &c) == 1)
+				{
+					value[o++] = (char)c;
+					i += 2;
+				}
+				else
+					value[o++] = p[i];
+			}
+			value[o] = 0;
+			return 1;
+		}
+		p += len + (p[len] ? 1 : 0);
+	}
+	value[0] = 0;
+	return 0;
+}
+
+static int ArgInt (const char *name, int fallback)
+{
+	char	v[64];
+
+	return Arg (name, v, sizeof (v)) ? atoi (v) : fallback;
+}
+
+// the file as the real loaders hold it: a text with a NUL after it (the .props and .frames parsers read to the NUL)
+static char *TextOf (const char *file, int *len)
+{
+	byte	*buf;
+	char	*text;
+
+	*len = Imp_FS_LoadFile ((char *)file, (void **)&buf);
+	if (*len < 0 || *len > 0x1000000)
+	{
+		fprintf (stderr, "case %s: cannot read %s\n", case_name, file);
+		exit (2);
+	}
+	text = malloc ((size_t)*len + 1);
+	memcpy (text, buf, *len);
+	text[*len] = 0;
+	Imp_FS_FreeFile (buf);
+	return text;
+}
+
+static void Run_Sidecar (const char *loader, const char *file)
+{
+	byte	*buf;
+	int		len;
+	char	*text, self[MAX_QPATH];
+
+	if (!strcmp (loader, "props"))
+	{
+		text = TextOf (file, &len);
+		Side_Props (results, case_name, text, ArgInt ("kind", 0));
+		free (text);
+	}
+	else if (!strcmp (loader, "frames"))
+	{
+		char	names[2048], *frame_names = NULL;
+		int		frames = ArgInt ("frames", 0);
+
+		if (Arg ("names", names, sizeof (names)))
+		{
+			char	*p = names;
+			int		i;
+
+			frame_names = calloc (frames > 0 ? frames : 1, 16);
+			for (i = 0; i < frames && *p; i++)
+			{
+				size_t	n = strcspn (p, "|");
+
+				memcpy (frame_names + i * 16, p, n > 16 ? 16 : n);
+				p += n + (p[n] ? 1 : 0);
+			}
+		}
+		text = TextOf (file, &len);
+		Side_Frames (results, case_name, text, frames, frame_names, ArgInt ("use", 0));
+		free (text);
+		free (frame_names);
+	}
+	else
+	{
+		len = Imp_FS_LoadFile ((char *)file, (void **)&buf);
+		if (!strcmp (loader, "eject"))
+			Side_Eject (results, case_name, buf, len, ArgInt ("files", 0));
+		else
+		{
+			Arg ("self", self, sizeof (self));
+			Side_Sset (results, case_name, buf, len, self, ArgInt ("files", 0), ArgInt ("strict", 0));
+		}
+		Imp_FS_FreeFile (buf);
+	}
+}
+
 static void Run_Decode (const char *file)
 {
 	byte		*buf, *pixels;
@@ -1007,6 +1199,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		Run_Decode (file);
 	else if (!strcmp (loader, "wav") || !strcmp (loader, "ogg"))
 		Run_Sound (file, loader[0] == 'o');
+	else if (!strcmp (loader, "props") || !strcmp (loader, "frames") || !strcmp (loader, "eject") || !strcmp (loader, "sset"))
+		Run_Sidecar (loader, file);
 	else
 	{
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);
@@ -1124,6 +1318,7 @@ int main (int argc, char **argv)
 		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
 		snprintf (file, sizeof (file), "%s", Field (line, "file"));
 		case_itype = (v = Field (line, "itype")) ? strdup (v) : "";
+		case_args = (v = Field (line, "args")) ? strdup (v) : "";
 		v = Field (line, "cvars");
 		Run_Case (name, loader, file, v);
 		fflush (results);

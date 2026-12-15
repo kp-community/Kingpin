@@ -880,6 +880,23 @@ with the `retail` flag at 44100 and 44101 Hz, data lengths, cue and LIST loop ma
 reader (not Ogg, cut short, another codec, a damaged page). A valid Ogg Vorbis file cannot be written without an encoder:
 decoding is left to the kp-tools tests and to fuzzing.
 
+**This project's own text files** (`formats/sidecar.py`, `sidecar.c`, `cases/sidecars.py`). `kploader` compiles the
+parsers of `.props` (`RM_PropsParse`, of the four kinds: model, image, effects, sprite), `.frames` (`RM_AnimParse`),
+`.eject` (`CAS_Parse` and `CAS_CheckFiles`) and sound sets (`SS_Parse` and `SS_CheckFiles`) and runs them on a file with
+the loaders `props`, `frames`, `eject` and `sset`; a case gives the kind or the arguments in `args` (the model's frame
+count and names, whether a `use` may read files, `self`, whether the second pass of files runs). The result is what the
+parser returned, what it reported (the findings with their lines, as `line:text` or `line:warn:text`) and what the
+definition holds (a `.props` line's key number, number values, path, block; a `.frames` declaration's states, blends,
+layers, events and mutes; an `.eject` definition's values; a set's layers). A text is judged without regard to what the
+caller does with the errors: whole-file refusal is the caller's. A case compares a value exactly or, for the findings, as
+a regular expression over the text (`re:` at the start of the expected value, `formats/sidecar.py` `findings()`). The
+sounds, the model and the used files a text names are in the case folder (`sidecar.fixtures()`, and `Case.files`). Not
+covered here, each by what covers it: the 64 KB limit of a `.props` file and its blocks that select no material of a
+model (the loaders, which need a model and a file system: kp-tools `corpus.py` cases `props-too-large` and
+`props-block-no-material`); `event clip` and `eject` events resolved against a model (`RM_AnimResolveEvents`,
+`RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set players
+and the reading of the files from the file system (the replay scenes).
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and

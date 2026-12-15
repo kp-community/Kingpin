@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of the replay tests
@@ -30,7 +31,8 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
 from loaders.cases import Case, Drop, Refuse  # noqa: E402
-from loaders.formats import alias, bsp, pcx, sp2, tga  # noqa: E402
+from loaders.formats import alias, bsp, pcx, sidecar, sp2, tga  # noqa: E402
+from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
 # RFC 1320's test suite
@@ -212,6 +214,9 @@ def write_cases(out: Path) -> list[Case]:
     (out / "home").mkdir(parents=True)
     (main / "pics").mkdir(parents=True)
     (main / "pics" / "colormap.pcx").write_bytes(formats.pcx(256, 1, list(range(256)), formats.palette()))
+    for rel, body in sidecar.fixtures().items():
+        (main / rel).parent.mkdir(parents=True, exist_ok=True)
+        (main / rel).write_bytes(body)
     cases = case_list.all_cases()
     files = case_list.file_names(cases)
     asked = case_list.asked_names(cases)
@@ -220,6 +225,9 @@ def write_cases(out: Path) -> list[Case]:
         path = main / files[c.name]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(c.data)
+        for rel, body in c.files.items():
+            (main / rel).parent.mkdir(parents=True, exist_ok=True)
+            (main / rel).write_bytes(body)
         for ext, extra in c.extras.items():
             path.with_suffix("." + ext).write_bytes(extra)
         for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):
@@ -227,6 +235,8 @@ def write_cases(out: Path) -> list[Case]:
                 line = f"case {c.name} side={side} loader={loader} file={asked[c.name]} group={c.group}"
                 if c.itype:
                     line += f" itype={c.itype}"
+                if c.args:
+                    line += " args=" + ",".join(f"{k}:{quote(v)}" for k, v in c.args.items())
                 if c.cvars and side == "ref":
                     line += " cvars=" + ",".join(f"{k}:{v}" for k, v in c.cvars.items())
                 lines.append(line)
@@ -283,8 +293,12 @@ def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
     if result.get("verdict") != "ok":
         return f"expected the file to load, the loader gave: {result.get('verdict')} {result.get('msg', '')}"
     for key, value in case.fields(side, file).items():
-        if result.get(key) != value:
-            return f"{key}: the loader says {result.get(key)}, expected {value}"
+        got = result.get(key)
+        if value.startswith("re:"):  # a regular expression over the value with its %XX decoded
+            if got is None or not re.search(value[3:], unquote(got)):
+                return f"{key}: the loader says {got}, expected a match of {value[3:]}"
+        elif got != value:
+            return f"{key}: the loader says {got}, expected {value}"
     return ""
 
 

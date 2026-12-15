@@ -32,7 +32,7 @@ add_custom_command(OUTPUT "${_glstubs}"
 	VERBATIM)
 
 # codec.c and the engine's sound file readers (client/snd_codec.c, with no engine dependencies) are the wav and ogg loaders
-add_executable(kploader ref.c refgl.c codec.c "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_codec.c" ${_kploader_sources} "${_glstubs}")
+add_executable(kploader ref.c refgl.c codec.c sidecar.c "${CMAKE_CURRENT_SOURCE_DIR}/../../client/cl_casingcore.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_set.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_codec.c" ${_kploader_sources} "${_glstubs}")
 add_dependencies(kploader ref_buildid)
 target_include_directories(kploader PRIVATE "${_ref_dir}" "${CMAKE_CURRENT_BINARY_DIR}/gen"
 	$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>)
