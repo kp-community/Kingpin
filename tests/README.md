@@ -528,8 +528,9 @@ expect 1 spawned at 1500
 - `client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]`: scripted client N (from 1) at a numeric address and port, with
   its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
   folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
-  three `disconnect` datagrams) and `rejoin=T` (after leaving it joins again at T, from the same address with the same
-  qport; T is later than LEAVE, which is not 0).
+  three `disconnect` datagrams), `handshake` (it writes a line `hs` with the reliable datagrams it was sent from its
+  `new` to its `precache` and a hash of the configstrings and baselines in them) and `rejoin=T` (after leaving it joins
+  again at T, from the same address with the same qport; T is later than LEAVE, which is not 0).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
@@ -594,6 +595,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `rcon` | an address that is not a client sends remote console lines with the right and a wrong password: a status and a say are run and answered, the wrong one is refused, the console records each |
 | `configstrings` | the game changes the level name, a light style and the status bar while one client plays, then a general string, a model and a picture a frame apart as a second client connects, and empties the general string |
 | `prints_sounds_effects` | two clients stand in different rooms with the doorway's area portal closed; the game prints at each level, centre prints, sends a layout, plays sounds and spawns explosions to everyone, to the clients that can hear or see the point, and to one client, reliably and not |
+| `handshake` | two clients join one after the other and each writes a line with the number of reliable datagrams it was sent from its `new` to its `precache` and a hash of the configstrings and baselines in them: its hash file holds the count and the data hash, so a change to how the server paces the handshake shows as a count and not as other data |
 | `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
 | `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
 | `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
@@ -727,8 +729,8 @@ Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decor
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
 `door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
 `client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
-`rejoin=T`, `silent`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a player's holds
-`move`, `cmd` and `wait`. A pull request that changes a hash file says which
+`rejoin=T`, `silent`, `handshake`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a
+player's holds `move`, `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
 
 ## The real engine

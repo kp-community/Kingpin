@@ -23,6 +23,9 @@ See the GNU General Public License for more details.
  *                                           a datagram the server read, with the commands it carries
  *   out <client> seq= rel= ack= relack= len= sha= hex=        a datagram the server sent
  *   con "<text>"                            what the server printed
+ *   hs <client> packets= data=              a scripted client with the option handshake reached its precache: the
+ *                                           reliable datagrams it was sent since its new, and a hash of the
+ *                                           configstrings and baselines in them
  *   frame <framenum> time= realtime=        a server frame ran; the lines up to its c line hold what changed
  *   sv state= spawncount= name= serverinfo=                   the server's own state (the serverinfo without its
  *                                                             version, which has a line of its own)
@@ -420,6 +423,14 @@ void Svrec_Sent (int client, const void *data, int len)
 		Header (data);
 		Bytes (data, len, false);
 	}
+	Flush ();
+}
+
+void Svrec_Handshake (int client, int packets, const char *hash)
+{
+	if (!Line ())
+		return;
+	RR_Printf (&buf, "hs %d packets=%d data=%s\n", client, packets, hash);
 	Flush ();
 }
 

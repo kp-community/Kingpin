@@ -85,6 +85,7 @@ void	Svrec_Close (void);
 void	Svrec_Wake (int time, int msec);					// a wake starts
 void	Svrec_Received (int client, const void *data, int len);	// the server reads a scripted client's datagram
 void	Svrec_Sent (int client, const void *data, int len);		// the server sends one to it
+void	Svrec_Handshake (int client, int packets, const char *hash);	// a scripted client's handshake ended
 void	Svrec_Print (const char *text);						// console text
 void	Svrec_State (void);									// after each wake
 void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also before the first wake
