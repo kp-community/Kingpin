@@ -41,13 +41,14 @@ if(MSVC)
 	else()
 		set(_kp_arch_c ";/arch:SSE2")
 		set(_kp_arch_wd "")
-		set(_kp_arch_link /machine:X86 /safeseh:no)
+		# /safeseh: only handlers in the binary's table can run
+		set(_kp_arch_link /machine:X86 /safeseh)
 	endif()
 	# Warnings: level 3 without the four the Quake II code base trips over everywhere (implicit float / double / int
 	# narrowing, signed / unsigned compares, the CRT's "unsafe function" notices). The builds must stay free of warnings:
 	# fix the code rather than adding to this list.
 	add_compile_options(
-		"$<$<COMPILE_LANGUAGE:C>:/std:c11;/experimental:c11atomics;/O2;/Oi;/GL;/GS-${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
+		"$<$<COMPILE_LANGUAGE:C>:/std:c11;/experimental:c11atomics;/O2;/Oi;/GL;/GS${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
 	add_compile_definitions(
 		"$<$<COMPILE_LANGUAGE:C>:NDEBUG;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_DEPRECATE>")
 	# /MANIFEST:NO: no embedded manifest, which would change how Windows treats the binaries
@@ -70,4 +71,18 @@ else()
 		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-sign-compare;-Wno-unused-parameter>"
 		"$<$<COMPILE_LANGUAGE:C>:-Wno-missing-field-initializers;-Wno-missing-braces>")
 	add_compile_definitions("$<$<COMPILE_LANGUAGE:C>:NDEBUG>")
+
+	# KP_SANITIZE is also read by ref_gl/CMakeLists.txt
+	if("${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
+		set(KP_SANITIZE ON)
+	else()
+		set(KP_SANITIZE OFF)
+	endif()
+	# Hardening: stack canary, checked string and memory functions where the size is known (not under the sanitizers),
+	# imports resolved at start-up and then read-only
+	add_compile_options("$<$<COMPILE_LANGUAGE:C>:-fstack-protector-strong>")
+	if(NOT KP_SANITIZE)
+		add_compile_options("$<$<COMPILE_LANGUAGE:C>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>")
+	endif()
+	add_link_options("LINKER:-z,relro,-z,now")
 endif()

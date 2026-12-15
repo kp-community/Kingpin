@@ -61,7 +61,7 @@ else()
 	find_package(Threads REQUIRED)
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m Threads::Threads)
 	target_link_options(ref_gl PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/ref_gl.ver")
-	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
+	if(NOT KP_SANITIZE)
 		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)
 	endif()
 	set_target_properties(ref_gl PROPERTIES
