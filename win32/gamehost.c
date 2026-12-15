@@ -921,7 +921,14 @@ static void Host_RunCall (void)
 		pm_snap_nearest = GH_GetInt (&in);
 		ge->ClientThink (ent, &cmd);
 		pm_snap_nearest = false;
-		break;
+		// A player's command returns no edicts (there are many a second, from every player, and comparing every edict
+		// after each is most of the host's work). The engine uses the edicts to build the frames, after RunFrame returns
+		// them; what the game changed here goes with the next call that returns edicts, and the clients' edicts go before
+		// any sound or multicast (Host_PutClientEdicts).
+		Host_PutCvarWrites ();
+		GH_PutInt (&out, GH_OP_END);
+		Host_Send (GH_RETURN);
+		return;
 
 	case GH_RUNFRAME:
 		ge->RunFrame ();
