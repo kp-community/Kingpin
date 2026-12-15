@@ -22,7 +22,7 @@ BEGIN
 	BEGIN
 		BLOCK "040904B0"
 		BEGIN
-			VALUE "ProductName",		"kp-engine"
+			VALUE "ProductName",		"Community Kingpin"
 			VALUE "ProductVersion",		KP_BUILD_RELEASE "+" KP_BUILD_REVISION
 			VALUE "FileVersion",		KP_BUILD_RELEASE
 			VALUE "FileDescription",	"Engine for Kingpin: Life of Crime"
