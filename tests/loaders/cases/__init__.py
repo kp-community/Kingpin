@@ -99,6 +99,14 @@ DECLARED_PARTS = (
     "SP2-01",
     "SP2-02",
     "SP2-03",
+    "PAK-01",
+    "PAK-02",
+    "PAK-03",
+    "PAK-04",
+    "PAK-05",
+    "NAME-01",
+    "NAME-02",
+    "NAME-03",
 )
 
 
@@ -137,7 +145,9 @@ class Case:
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
     id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads.
     model: the model or sprite the file is made from (its values are what an Ok result must have); leaf: the file's name
-    in a folder of its own, for a loader that looks at the name (the folder is then the one the name must contain)"""
+    in a folder of its own, for a loader that looks at the name (the folder is then the one the name must contain).
+    files: more files for the case's folder (a leaf's folder), by name; args: words the manifest line gives the
+    loader (key=value, no spaces)"""
 
     name: str
     part: str
@@ -159,6 +169,8 @@ class Case:
     known: str = ""
     group: str = ""
     cvars: Mapping[str, str] = field(default_factory=dict)
+    files: Mapping[str, bytes] = field(default_factory=dict)
+    args: Mapping[str, str] = field(default_factory=dict)
 
     def expect(self, side: str) -> Expect | None:
         """what the loader of a side ("ref": the renderer's, "engine": the collision map's) must do; None: not run"""
