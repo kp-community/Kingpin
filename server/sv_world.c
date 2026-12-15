@@ -62,7 +62,9 @@ edict_t	**area_list;
 int		area_count, area_maxcount;
 int		area_type;
 
-int SV_HullForEntity (edict_t *ent);
+static qboolean	sv_hull_reported[MAX_EDICTS];	// entities SV_HullForEntity has reported on this map
+
+qboolean SV_HullForEntity (edict_t *ent, int *headnode);
 
 
 // ClearLink is used for new headnodes
@@ -141,6 +143,7 @@ void SV_ClearWorld (void)
 {
 	memset (sv_areanodes, 0, sizeof(sv_areanodes));
 	sv_numareanodes = 0;
+	memset (sv_hull_reported, 0, sizeof(sv_hull_reported));
 	SV_CreateAreaNode (0, sv.models[1]->mins, sv.models[1]->maxs);
 }
 
@@ -459,7 +462,8 @@ int SV_PointContents (vec3_t p)
 		hit = touch[i];
 
 		// might intersect, so do an exact clip
-		headnode = SV_HullForEntity (hit);
+		if (!SV_HullForEntity (hit, &headnode))
+			continue;
 		// a box (not SOLID_BSP) is tested with the entity's angles too, as in Quake II
 		if (hit->solid != SOLID_BSP)
 		{
@@ -481,30 +485,44 @@ int SV_PointContents (vec3_t p)
 ================
 SV_HullForEntity
 
-Returns a headnode that can be used for testing or clipping an
+Fills in a headnode that can be used for testing or clipping an
 object of mins/maxs size.
 Offset is filled in to contain the adjustment that must be added to the
 testing object's origin to get a point to use with the returned hull.
+Returns false for a SOLID_BSP entity whose model index names no
+brush model of the map: it has no hull and is not solid.
 ================
 */
-int SV_HullForEntity (edict_t *ent)
+qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 {
 	cmodel_t	*model;
 
 // decide which clipping hull to use, based on the size
 	if (ent->solid == SOLID_BSP)
 	{	// explicit hulls in the BSP model
-		model = sv.models[ ent->s.modelindex ];
+		model = (unsigned)ent->s.modelindex < MAX_MODELS ? sv.models[ent->s.modelindex] : NULL;
 
 		if (!model)
-			Com_Error (ERR_FATAL, "MOVETYPE_PUSH with a non bsp model");
+		{
+			int		n = NUM_FOR_EDICT (ent);
 
-		return model->headnode;
+			if (n >= 0 && n < MAX_EDICTS && !sv_hull_reported[n])
+			{
+				sv_hull_reported[n] = true;
+				Com_Printf ("WARNING: entity %i is SOLID_BSP, but model index %i is not a brush model: not solid\n",
+					n, ent->s.modelindex);
+			}
+			return false;
+		}
+
+		*headnode = model->headnode;
+		return true;
 	}
 
 	// create a temp hull from bounding box sizes
 
-	return CM_HeadnodeForBox (ent->mins, ent->maxs);
+	*headnode = CM_HeadnodeForBox (ent->mins, ent->maxs);
+	return true;
 }
 
 
@@ -551,7 +569,8 @@ void SV_ClipMoveToEntities ( moveclip_t *clip )
 				continue;
 
 		// might intersect, so do an exact clip
-		headnode = SV_HullForEntity (touch);
+		if (!SV_HullForEntity (touch, &headnode))
+			continue;
 		angles = touch->s.angles;
 		if (touch->solid != SOLID_BSP)
 			angles = vec3_origin;	// boxes don't rotate
