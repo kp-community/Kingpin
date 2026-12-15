@@ -197,11 +197,10 @@ static qboolean Number (const char *word, int *v)
 }
 
 // a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]", the input file in the scenario's folder;
-// the options are challenge=wrong, rejoin=T and silent (svclient.c). The folder is a build folder, which can be deep:
-// the path is not held to MAX_OSPATH.
+// the options are challenge=wrong, rejoin=T and silent (svclient.c)
 static qboolean AddClient (const char *path, char *line)
 {
-	char		*address, *input, file[1024], error[1024 + 128];
+	char		*address, *input, file[1024], error[sizeof(file) + 128];
 	const char	*slash = strrchr (path, '/');
 	int			number, qport, join, leave;
 
@@ -213,7 +212,11 @@ static qboolean AddClient (const char *path, char *line)
 	input = Word (&line);
 	if (!input[0])
 		return false;
-	snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input);
+	if (snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input) >= (int)sizeof(file))
+	{
+		fprintf (stderr, "kphost: %s: the path of %s is too long\n", path, input);
+		exit (2);
+	}
 	if (!Svclient_Add (number, address, qport, file, join, leave, error, sizeof(error)))
 	{
 		fprintf (stderr, "kphost: %s: %s\n", path, error);
