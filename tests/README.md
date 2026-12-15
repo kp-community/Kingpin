@@ -30,25 +30,27 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 
 ## Building and running
 
-The tests build with the CMake option `KP_BUILD_TESTS` and run with CTest, for the `win32-release` or the `win64`
-preset. In a Command Prompt, from the repository's root:
+The tests build with the CMake option `KP_BUILD_TESTS` and run with CTest, for the `win64` or the `win32-release`
+preset. `win64` is the engine and renderer that ship; `win32-release` is the 32-bit engine and renderer, kept for the
+tests only (the renderer's interface with the original engine through `GetRefAPI`, and the same pictures on x86).
+In a Command Prompt, from the repository's root:
 
 ```
-tools\vc14env.cmd
-cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=C:\mesa\x86
-cmake --build --preset win32-release
-ctest --test-dir build\win32-release
+tools\vc14env.cmd x64
+cmake --preset win64 -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=C:\mesa\x64
+cmake --build --preset win64
+ctest --test-dir build\win64
 ```
 
-For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
+For `win32-release`, run `tools\vc14env.cmd` (the x86 compiler) and use the `x86` Mesa folder. `win32-gamehost` builds `kpgamehost.exe` alone and has no tests.
 
 - They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
   which CMake looks for only when `KP_BUILD_TESTS` is on.
   The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
-  `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x86` folder for `win32-release` and its
-  `x64` folder for `win64`. The picture hashes hold only on that llvmpipe. x86 and x64 give the same frames on it, so
+  `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x64` folder for `win64` and its
+  `x86` folder for `win32-release`. The picture hashes hold only on that llvmpipe. x86 and x64 give the same frames on it, so
   one set of hash files serves both. Without `KP_MESA_DIR` the picture scenes show as disabled and the other scenes run
   on the system's OpenGL driver.
 - llvmpipe runs with 4 threads, 128-bit vectors and AVX at most (`LP_NUM_THREADS=4`, `LP_NATIVE_VECTOR_WIDTH=128`,
@@ -74,7 +76,7 @@ and nothing of it is committed. Point CMake at the game's folder:
 cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_MESA_DIR=C:\mesa\x86 -DKP_GAME_DIR=D:\Kingpin
 ```
 
-and `ctest` plays them too (`ctest --test-dir build\win32-release -L retail` plays only them). Without `KP_GAME_DIR`
+and `ctest` plays them too (`ctest --test-dir build\win64 -L retail` plays only them). Without `KP_GAME_DIR`
 they show as skipped, as they do in CI, which has no game data.
 
 - A Kingpin 1.21 install is one whose `main\pak0.pak` is the 1.21 one (SHA-256
@@ -1083,7 +1085,8 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
+The Windows jobs of `.github/workflows/build.yml` (`win64` and `win32-release`; `win32-gamehost` only builds
+`kpgamehost.exe`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,

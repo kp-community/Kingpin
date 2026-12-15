@@ -31,9 +31,9 @@ if(MSVC)
 		"<CMAKE_COMMAND> -E rm -f <TARGET_PDB>"
 		"<CMAKE_LINKER> /nologo /dll <OBJECTS> ${CMAKE_START_TEMP_FILE}/out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB> <LINK_FLAGS> <LINK_LIBRARIES>${CMAKE_END_TEMP_FILE}")
 
-	# The x86 build is the one that ships. x64 (preset win64) is a compile and link check only: SSE2 is its baseline (no
-	# /arch:SSE2), it has no SafeSEH, and it leaves out C4267 (size_t to int), which fires on every strlen stored in an
-	# int; the pointer truncation warnings (C4311, C4312) stay on.
+	# The x64 build (preset win64) is the one that ships; x86 makes kpgamehost.exe, and the engine and renderer for the
+	# tests. SSE2 is the x64 baseline (no /arch:SSE2), it has no SafeSEH, and it leaves out C4267 (size_t to int), which
+	# fires on every strlen stored in an int; the pointer truncation warnings (C4311, C4312) stay on.
 	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 		set(_kp_arch_c "")
 		set(_kp_arch_wd ";/wd4267")

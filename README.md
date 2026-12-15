@@ -7,9 +7,10 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (network
   protocol 32, as in 1.21).
-- **Windows** (x86 and x64) **and Linux** (x86-64), all through SDL3. The game's own game DLL (`gamex86.dll`) runs on
-  Windows x86 only. Windows x64 and Linux run a 64-bit game library (`gamex86_64.dll`, `gamex86_64.so`), which is not
-  in this repository.
+- **Windows** (x64) **and Linux** (x86-64), all through SDL3. Version 2.0 has no 32-bit engine or renderer. On
+  Windows the game's own game DLL (`gamex86.dll`, a 32-bit library) runs in `kpgamehost.exe`, a small 32-bit program
+  that comes with the engine; a 64-bit game library (`gamex86_64.dll`, `gamex86_64.so`) is loaded directly and is the
+  only kind on Linux. Neither is in this repository.
 - Modern work, all optional, with the defaults of the community patch: glTF / MD3 model replacements and an animation
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
@@ -34,8 +35,9 @@ README and credits in `ref_gl/` and is a target of the same build; the engine us
 
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
-- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
-  `ref_gl.dll` 1.21 does not work with this engine: it cannot draw in an SDL3 window.
+- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The 2.0 engine
+  needs the 64-bit `ref_gl.dll` of the same release; the original 32-bit `ref_gl.dll` 1.21 works only with the
+  original 32-bit `kingpin.exe`.
 
 Copy the built `kingpin.exe`, `ref_gl.dll` and `SDL3.dll` into the game folder, next to the original `kingpin.exe` (or
 install them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch
@@ -45,9 +47,10 @@ with this engine: it patches the original executable and does not apply to this 
 
 Prerequisites (Windows):
 
-- Visual Studio 2022 Build Tools with the C++ x86 compiler (MSVC 14.x; `tools\vc14env.cmd` expects
-  14.44.35207 by default). The build uses the x64-hosted x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows.
-  The CMake and Ninja that come with the Build Tools do the build.
+- Visual Studio 2022 Build Tools with the C++ x64 and x86 compilers (MSVC 14.x; `tools\vc14env.cmd` expects
+  14.44.35207 by default). The engine and renderer are built with the x64 compiler, `kpgamehost.exe` with the x64-hosted
+  x86 compiler (`bin\Hostx64\x86`), so build on 64-bit Windows. The CMake and Ninja that come with the Build Tools do
+  the build.
 - Windows SDK 10.0.26100.
 - SDL3 3.2.12 or later: the development archive for Visual C (`SDL3-devel-<version>-VC.zip`, from the SDL project's
   releases), unpacked into `deps\` (one `SDL3-*` folder there), or named with `-DSDL3_ROOT=<folder>`.
@@ -55,31 +58,42 @@ Prerequisites (Windows):
 In a Command Prompt, from the repository root:
 
 ```
-tools\vc14env.cmd
-cmake --preset win32-release
-cmake --build --preset win32-release
+tools\vc14env.cmd x64
+cmake --preset win64
+cmake --build --preset win64
 ```
 
-`tools\vc14env.cmd` puts the x86 compiler, the SDK and the Build Tools' CMake and Ninja on that prompt's path. In
-PowerShell, run the three in one `cmd /c "tools\vc14env.cmd && cmake --preset ... && cmake --build --preset ..."`.
+`tools\vc14env.cmd x64` puts the x64 compiler, the SDK and the Build Tools' CMake and Ninja on that prompt's path. In
+PowerShell, run the three in one `cmd /c "tools\vc14env.cmd x64 && cmake --preset ... && cmake --build --preset ..."`.
 
-The build tree is `build\win32-release`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
+The build tree is `build\win64`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
 build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and `SDL3.dll`.
 `--target kingpin` or `--target ref_gl` builds one of them. Options go to the configure step:
-`cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
-objects that include it. Both are compiled with `/arch:SSE2`.
+`cmake --preset win64 -DNAME=VALUE`. To start over, delete `build\win64`. A header change rebuilds the
+objects that include it.
+
+The original game's library, `gamex86.dll`, is 32-bit, and a 64-bit program cannot load it: the engine starts
+`kpgamehost.exe` beside it and the game runs there. That program is built with the x86 compiler, on its own:
+
+```
+tools\vc14env.cmd
+cmake --preset win32-gamehost
+cmake --build --preset win32-gamehost
+```
+
+Its build tree is `build\win32-gamehost`, with `kpgamehost.exe` at its top. Without it the engine still loads a 64-bit
+game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of this repository.
+The preset `win32-release` builds the 32-bit engine and renderer for the tests only (see `tests/README.md`); nothing
+of it is installed or released.
 
 The exe's version resource and start-up log carry the release and the commit it was built from (`2.0.0-alpha.1+<commit>`,
 with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
 only, to compare two builds file for file.
 
-`cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin.exe`, `ref_gl.dll`, `SDL3.dll` with its licence, and `main\retail.cfg`. Keep a backup of the original
+`cmake --install build\win64 --prefix <game folder>` copies what a player needs into a Kingpin folder:
+`kingpin.exe`, `ref_gl.dll`, `SDL3.dll` with its licence, and `main\retail.cfg`, and
+`cmake --install build\win32-gamehost --prefix <game folder>` adds `kpgamehost.exe`. Keep a backup of the original
 `kingpin.exe` and `ref_gl.dll` first.
-
-For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`). That
-engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
-this repository; the original game's `gamex86.dll` needs the x86 build.
 
 For another installation, set these before running `tools\vc14env.cmd`:
 
@@ -92,10 +106,10 @@ For another installation, set these before running `tools\vc14env.cmd`:
 If the build stops:
 
 - **`cmake` is not recognized, or CMake finds no C compiler:** the prompt is not set up. Run `tools\vc14env.cmd` in it first.
-- **`vc14env: no compiler under ...`:** the MSVC folder is somewhere else. Install MSVC 14.44 x86, or set `VCT`.
+- **`vc14env: no compiler under ...`:** the MSVC folder is somewhere else. Install MSVC 14.44 (x64 and x86), or set `VCT`.
 - **`cmake` or `ninja` is missing:** add "C++ CMake tools for Windows" to the Build Tools.
 - **`windows.h` or a library is not found:** install Windows SDK 10.0.26100, or set `WSDK` and `WV`.
-- **It behaves oddly after a compiler update:** delete `build\win32-release` and build again.
+- **It behaves oddly after a compiler update:** delete `build\win64` and build again.
 
 ### Linux
 
@@ -125,12 +139,13 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 
 ## Release
 
-The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
-be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from
-`ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `mainetail.cfg`, this README, `LICENSE`,
-`CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
-the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
-commit.
+The Windows release zip, `kingpin-<version>-windows-x64.zip`, is laid out to be extracted into the Kingpin folder:
+`kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from `ref_gl/` at the same commit, `SDL3.dll`
+with `SDL3-LICENSE.txt`, `kpgamehost.exe` and `kpgamehost.pdb` (the 32-bit program that runs the original game's
+`gamex86.dll`), `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a
+copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names the place of the complete corresponding source. The programs
+are built from a clean working tree at the release's commit. There is no 32-bit `kingpin.exe` or `ref_gl.dll` in
+version 2.0.
 
 The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin` and `ref_gl.so`, each with
 its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's

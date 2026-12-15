@@ -1,12 +1,16 @@
 # Kingpin engine: kingpin.exe, and the renderer ref_gl.dll (ref_gl/CMakeLists.txt).
-#   cmake --preset win32-release
-#   cmake --build --preset win32-release                         (one of them: add --target kingpin or --target ref_gl)
-#   cmake --install build/win32-release --prefix <game folder>    (what a player needs; see install() below)
-# Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
-# kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder, with the
-# SDL3.dll the engine loads.
-# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: an engine for a 64-bit game library
-# (gamex86_64.dll); the original game's gamex86.dll needs the x86 build.
+#   cmake --preset win64                                         (in tools/vc14env.cmd x64)
+#   cmake --build --preset win64                                 (one of them: add --target kingpin or --target ref_gl)
+#   cmake --install build/win64 --prefix <game folder>           (what a player needs; see install() below)
+# The build tree is build/<preset>, and kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by
+# side as in the game folder, with the SDL3.dll the engine loads. The Windows engine is a 64-bit program. It plays a
+# 64-bit game library (gamex86_64.dll), or the original game's 32-bit gamex86.dll in kpgamehost.exe, a 32-bit program
+# built on its own by the preset
+# win32-gamehost (tools/vc14env.cmd, the x86 compiler) and installed beside kingpin.exe:
+#   cmake --preset win32-gamehost && cmake --build --preset win32-gamehost
+#   cmake --install build/win32-gamehost --prefix <game folder>
+# The preset win32-release builds the 32-bit engine and renderer for the tests only (they check the renderer's interface
+# with the original engine and the same pictures on x86); nothing of it is installed.
 # Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin and the renderer
 # ref_gl.so, side by side at the top of the build tree with the SDL3 library both load (libSDL3.so.0, found through
 # the run path $ORIGIN).
@@ -17,8 +21,25 @@ cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
 
 option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OFF)
+option(KP_GAMEHOST_ONLY "Build only kpgamehost.exe (32-bit Windows): the program that runs a 32-bit game library for the 64-bit engine" OFF)
 
 include(cmake/compiler.cmake)
+
+# kpgamehost.exe, the 32-bit program in which the 64-bit engine runs a 32-bit game library (server/sv_gamehost.h); it
+# goes beside the 64-bit kingpin.exe. A 32-bit program, so only a 32-bit Windows build makes it.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+	add_executable(kpgamehost win32/gamehost.c server/sv_gamemsg.c server/sv_gameworld.c server/sv_world.c
+		qcommon/cmodel.c qcommon/md4.c qcommon/pmove.c qcommon/zone.c game/q_shared.c)
+	target_link_libraries(kpgamehost PRIVATE kernel32)
+endif()
+if(KP_GAMEHOST_ONLY)
+	if(NOT TARGET kpgamehost)
+		message(FATAL_ERROR "KP_GAMEHOST_ONLY builds kpgamehost.exe, a 32-bit Windows program: use the preset win32-gamehost")
+	endif()
+	install(TARGETS kpgamehost RUNTIME DESTINATION .)
+	return()
+endif()
+
 include(cmake/buildid.cmake)
 
 # 3.2.12 is the first SDL3 whose wheel events count whole clicks
@@ -52,7 +73,7 @@ else()
 		unix/sys_unix.c)
 endif()
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-	# a 64-bit engine plays 32-bit game libraries in kpgamehost.exe (below)
+	# a 64-bit engine plays 32-bit game libraries in kpgamehost.exe (above)
 	list(APPEND KP_PLATFORM_SOURCES server/sv_gamehost.c server/sv_gamemsg.c win32/sys_gamehost.c)
 endif()
 
@@ -108,28 +129,21 @@ else()
 		VERBATIM)
 endif()
 
-# kpgamehost.exe, the 32-bit program in which the 64-bit engine runs a 32-bit game library (server/sv_gamehost.h); it
-# goes beside the 64-bit kingpin.exe. A 32-bit program, so it is built by the 32-bit Windows presets.
-if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-	add_executable(kpgamehost win32/gamehost.c server/sv_gamemsg.c server/sv_gameworld.c server/sv_world.c
-		qcommon/cmodel.c qcommon/md4.c qcommon/pmove.c qcommon/zone.c game/q_shared.c)
-	target_link_libraries(kpgamehost PRIVATE kernel32)
-	install(TARGETS kpgamehost RUNTIME DESTINATION . COMPONENT gamehost EXCLUDE_FROM_ALL)
-endif()
-
 # the renderer, ref_gl.dll or ref_gl.so
 add_subdirectory(ref_gl)
 
 # what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
 # main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; SDL3.dll and its licence on
-# Windows)
-install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
-install(FILES ship/main/retail.cfg DESTINATION main)
-if(WIN32)
-	install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
-	install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
-else()
-	install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)
+# Windows). The 32-bit Windows build is for the tests and installs nothing: 2.0 ships the 64-bit engine.
+if(NOT (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4))
+	install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
+	install(FILES ship/main/retail.cfg DESTINATION main)
+	if(WIN32)
+		install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
+		install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
+	else()
+		install(FILES "${CMAKE_BINARY_DIR}/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>" DESTINATION .)
+	endif()
 endif()
 
 if(KP_BUILD_TESTS)

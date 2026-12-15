@@ -20,13 +20,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # win64 is the engine that ships; win32-gamehost builds kpgamehost.exe, the 32-bit program that
+        # ships beside it; win32-release is the 32-bit engine and renderer, built for the tests only (the renderer's
+        # interface with the original engine, the same pictures on x86)
         include:
-          - preset: win32-release
-            vcarch: x64_x86
-            mesa: x86
           - preset: win64
             vcarch: x64
             mesa: x64
+            tests: true
+          - preset: win32-gamehost
+            vcarch: x64_x86
+            tests: false
+          - preset: win32-release
+            vcarch: x64_x86
+            mesa: x86
+            tests: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +55,7 @@ jobs:
       # The renderer tests' picture hashes were made on Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the pal1000/mesa-dist-win
       # build of that release, checked by its SHA-256 and kept in the cache.
       - name: Mesa llvmpipe for the renderer tests (cache)
+        if: matrix.tests
         id: mesa
         uses: actions/cache@v4
         with:
@@ -54,7 +63,7 @@ jobs:
           key: mesa-26.2.4-release-msvc-351fc8c8b695
 
       - name: Mesa llvmpipe for the renderer tests (download)
-        if: steps.mesa.outputs.cache-hit != 'true'
+        if: matrix.tests && steps.mesa.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $archive = "$env:RUNNER_TEMP\mesa.7z"
@@ -88,12 +97,21 @@ jobs:
           "%RUNNER_TEMP%\loader-venv\Scripts\python" -m pip install --require-hashes -r tests/requirements.txt
 
       - name: Build
+        if: matrix.tests
         shell: cmd
         run: |
           cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
           cmake --build --preset ${{ matrix.preset }}
 
+      - name: Build kpgamehost.exe
+        if: ${{ !matrix.tests }}
+        shell: cmd
+        run: |
+          cmake --preset ${{ matrix.preset }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON || exit /b 1
+          cmake --build --preset ${{ matrix.preset }}
+
       - name: Renderer tests
+        if: matrix.tests
         shell: cmd
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4
 
