@@ -72,9 +72,11 @@ typedef struct
 	float	*times, *vals;
 } rm_track_t;
 
+#define RM_CLIP_NAME	32					// a clip's name, with its end
+
 typedef struct
 {
-	char		name[32];
+	char		name[RM_CLIP_NAME];
 	float		duration;				// last key time of any channel
 	rm_track_t	*tracks;				// [num_joints][3]: translation, rotation, scale
 } rm_clip_t;

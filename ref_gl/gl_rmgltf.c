@@ -808,7 +808,7 @@ static int Gltf_BelongsTo (const cgltf_node *n, const cgltf_node *mesh_node)
 	const cgltf_node	*a;
 	int					depth = 0;
 
-	for (a = n->parent; a && depth < 64; a = a->parent, depth++)
+	for (a = n->parent; a && depth < GLTF_MAX_NODE_DEPTH; a = a->parent, depth++)
 		if (a != mesh_node && a->mesh && !Gltf_IsDrawn (a))
 			return 0;
 	return 1;
@@ -2337,6 +2337,42 @@ byte *RM_FindGltfOnly (const char *name, int *len)
 	if (buf)
 		*len = n;
 	return buf;
+}
+
+// vertex v of primitive prim of node n: a texture coordinate that is not finite or out of range (as a position is) refuses the file
+int Gltf_CheckTexCoord (const gltf_load_t *in, const float *st, const cgltf_node *n, int prim, int v)
+{
+	if (!(fabs (st[0]) < GLTF_MAX_COORD && fabs (st[1]) < GLTF_MAX_COORD))
+		return Gltf_LoadFail (in, "node '%s' primitive %i: vertex %i has a texture coordinate that is not finite or out of range", n->name ? n->name : "(unnamed)", prim, v);
+	return 1;
+}
+
+// animation i's name for frame mapping lines and events: its own, or clip<i>, cut to what a clip's name holds
+void Gltf_ClipName (const cgltf_data *data, int i, char *out, size_t size)
+{
+	if (data->animations[i].name && data->animations[i].name[0])
+		snprintf (out, size, "%s", data->animations[i].name);
+	else
+		snprintf (out, size, "clip%d", i);
+}
+
+// two animations that share their first RM_CLIP_NAME - 1 characters (or differ in case only) cannot be told apart by an event: the first would win
+int Gltf_CheckClipNames (const gltf_load_t *in, int n)
+{
+	char	a[RM_CLIP_NAME], b[RM_CLIP_NAME];
+	int		i, j;
+
+	for (i = 0; i < n; i++)
+	{
+		Gltf_ClipName (in->data, i, a, sizeof(a));
+		for (j = 0; j < i; j++)
+		{
+			Gltf_ClipName (in->data, j, b, sizeof(b));
+			if (!_stricmp (a, b))
+				return Gltf_LoadFail (in, "animations %i and %i have the same name '%s' (clip names are compared in their first %i characters, ignoring case)", j, i, b, RM_CLIP_NAME - 1);
+		}
+	}
+	return 1;
 }
 
 // the duration of an animation (its last key time, all channels; with node: only the node's weights channels)

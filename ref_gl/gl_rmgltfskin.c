@@ -111,18 +111,30 @@ static int Gltf_Mat4Inverse (const float *m, float *out)
 	return 1;
 }
 
+// the nearest joint above node n into *j (-1: none); 0 when GLTF_MAX_NODE_DEPTH ancestors pass without one
+static int Skel_JointAbove (const cgltf_skin *skin, const cgltf_node *n, int *j)
+{
+	const cgltf_node	*a;
+	int					depth = 0;
+
+	*j = -1;
+	for (a = n->parent; a; a = a->parent, depth++)
+	{
+		if (depth == GLTF_MAX_NODE_DEPTH)
+			return 0;
+		if ((*j = Skel_JointIndex (skin, a)) >= 0)
+			break;
+	}
+	return 1;
+}
+
 // a static mesh node in a skeletal model hangs under joint J (nearest joint ancestor): its vertices get weight 1 on J and the bind
 // position inverse(IBM_J) * inverse(G_J at rest) * G_node at rest * v, so that the pose C * G_J(t) * IBM_J * bind = C * G_J(t) * (G_J^-1 G_node) * v follows
 // the joint rigidly; a static node under no joint gets the extra "static" joint (identity in every pose) and its world position. *joint: the joint
-static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int static_joint, float *B, int *joint)
+static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int j, int static_joint, float *B, int *joint)
 {
-	const cgltf_node	*a;
-	int					depth = 0, j = -1;
 	float				gn[16], gj[16], ibm[16], t1[16], t2[16];
 
-	for (a = n->parent; a && depth < 64; a = a->parent, depth++)
-		if ((j = Skel_JointIndex (skin, a)) >= 0)
-			break;
 	cgltf_node_transform_world (n, gn);
 	if (j < 0)
 	{
@@ -240,13 +252,16 @@ static void Skin_Prim (const gskin_t *gs, int d, cgltf_size ci, int base, gskinp
 static int Skin_CheckNode (gskin_t *gs, int d)
 {
 	const cgltf_node	*n = gs->in.dnl[d];
+	int					j;
 
 	gs->nparts += (int)n->mesh->primitives_count;
 	if (n->skin && n->skin != gs->skin)
 		return Gltf_LoadFail (&gs->in, "mesh nodes '%s' and '%s' use different skins: one skeleton per model", gs->node->name ? gs->node->name : "(unnamed)", n->name ? n->name : "(unnamed)");
 	if (n->skin || !gs->ibm_ok)		// without usable inverse bind matrices the skin is refused in Skin_Check
 		return 1;
-	if (!Gltf_StaticBind (gs->skin, n, gs->nskin, gs->pbind + d * 16, &gs->pjoint[d]))
+	if (!Skel_JointAbove (gs->skin, n, &j))
+		return Gltf_LoadFail (&gs->in, "static mesh node '%s': node hierarchy too deep (more than %i levels above it)", n->name ? n->name : "(unnamed)", GLTF_MAX_NODE_DEPTH);
+	if (!Gltf_StaticBind (gs->skin, n, j, gs->nskin, gs->pbind + d * 16, &gs->pjoint[d]))
 		return Gltf_LoadFail (&gs->in, "static mesh node '%s': its joint's transform cannot be inverted", n->name ? n->name : "(unnamed)");
 	if (gs->pjoint[d] == gs->nskin)
 		gs->has_static_free = 1;
@@ -415,8 +430,8 @@ static int Skin_Vertex (gskin_t *gs, const gskinprim_t *pr, int v)
 	if (pr->ta)
 	{
 		cgltf_accessor_read_float (pr->ta, v, g->st, 2);
-		if (!(fabs (g->st[0]) < GLTF_MAX_COORD && fabs (g->st[1]) < GLTF_MAX_COORD))
-			g->st[0] = g->st[1] = 0;
+		if (!Gltf_CheckTexCoord (&gs->in, g->st, n, pr->index, v))
+			return 0;
 	}
 	Gltf_ToQuake (gp, q);
 	if (!(fabs (q[0]) < GLTF_MAX_COORD && fabs (q[1]) < GLTF_MAX_COORD && fabs (q[2]) < GLTF_MAX_COORD))
@@ -968,9 +983,13 @@ static int Skin_JointParent (gskin_t *gs, int j)
 	sk->parent[j] = -1;
 	for (i = 0; i < 16; i++)
 		pre[i] = (i % 5) == 0 ? 1.0f : 0.0f;
-	for (a = gs->skin->joints[j]->parent; a && depth < 64; a = a->parent, depth++)
+	for (a = gs->skin->joints[j]->parent; a; a = a->parent, depth++)
 	{
-		int		pj = Skel_JointIndex (gs->skin, a);
+		int		pj;
+
+		if (depth == GLTF_MAX_NODE_DEPTH)
+			return Gltf_LoadFail (&gs->in, "joint %i: node hierarchy too deep (more than %i levels above it)", j, GLTF_MAX_NODE_DEPTH);
+		pj = Skel_JointIndex (gs->skin, a);
 
 		if (pj >= 0)
 		{
@@ -980,8 +999,6 @@ static int Skin_JointParent (gskin_t *gs, int j)
 		cgltf_node_transform_local (a, loc);
 		RM_Mat4Mul (loc, pre, pre);			// the node is outside what is already collected
 	}
-	if (depth >= 64)
-		return Gltf_LoadFail (&gs->in, "joint %i: node hierarchy too deep", j);
 	memcpy (sk->pre + j * 16, pre, sizeof(pre));
 	return 1;
 }
@@ -1199,19 +1216,18 @@ static int Skin_Clips (gskin_t *gs)
 	sk->clips = NULL;
 	if (gs->in.data->animations_count > 0)
 	{
-		nclips = (int)gs->in.data->animations_count > RM_MAX_CLIPS ? RM_MAX_CLIPS : (int)gs->in.data->animations_count;
+		nclips = (int)gs->in.data->animations_count;		// (Check_Limits refuses more than RM_MAX_CLIPS)
 		sk->clips = (rm_clip_t *)RM_AllocArray (gs->in.arena, nclips, sizeof(rm_clip_t));
 	}
 	sk->num_clips = nclips;
+	if (!Gltf_CheckClipNames (&gs->in, nclips))
+		return 0;
 	for (i = 0; i < nclips; i++)
 	{
 		const cgltf_animation	*an = &gs->in.data->animations[i];
 		rm_clip_t				*cl = &sk->clips[i];
 
-		if (an->name && an->name[0])
-			strncpy (cl->name, an->name, sizeof(cl->name) - 1);
-		else
-			_snprintf (cl->name, sizeof(cl->name) - 1, "clip%d", i);
+		Gltf_ClipName (gs->in.data, i, cl->name, sizeof(cl->name));
 		cl->tracks = (rm_track_t *)RM_AllocArray (gs->in.arena, (size_t)gs->nj * 3, sizeof(rm_track_t));
 		for (ci = 0; ci < an->channels_count; ci++)
 			if (!Skin_Channel (gs, cl, &an->channels[ci], &nkeys))
