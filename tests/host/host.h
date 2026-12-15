@@ -62,6 +62,7 @@ int		Loader_RunCases (const char *manifest_path, const char *out_path, const cha
 const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL
 char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL
 int			Host_Traced (void);			// server mode with the game-interface trace on
+const char	*Host_GameLibrary (void);	// server mode: the game library played in place of the stub game (NULL: the stub)
 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each

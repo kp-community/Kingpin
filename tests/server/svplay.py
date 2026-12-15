@@ -65,15 +65,17 @@ def scenario_line(name: str) -> str:
 
 
 def play_scenario(
-    kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True
+    kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True, library: str = ""
 ) -> tuple[int, float]:
     """one play of the scenario under a wake schedule, in a new home folder, with the server profile, with or without
-    the game-interface trace: the server log; the exit code (1 also when the console holds an error) and the seconds
-    it took"""
+    the game-interface trace, against the stub game or a game library: the server log; the exit code (1 also when the
+    console holds an error) and the seconds it took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
     if not trace:
         args += ["--trace", "off"]
+    if library:
+        args += ["--game-library", library]
     for setting in SERVER_PROFILE:
         args += ["+set", *setting.split()]
     start = time.monotonic()
@@ -270,7 +272,9 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1], "untraced": WAKES[0]}
     times = []
     for folder, wake in plays.items():
-        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder, trace=folder != "untraced")
+        code, seconds = play_scenario(
+            a.kphost, a.game, scenario, wake, out / folder, trace=folder != "untraced", library=a.game_library
+        )
         times.append(seconds)
         failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
         if code or failed:
@@ -343,6 +347,7 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
     if names is None:
         return 2
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
+    a.game_library = str(Path(a.game_library).resolve()) if a.game_library else ""
     out = Path(a.out)
     hashes = play.Hashes(Path(a.hashes), generated=True, bless=a.bless) if a.hashes else None
     failed = []
@@ -469,6 +474,7 @@ def main() -> int:
     sc.add_argument("--bless", action="store_true", help="write the hash files")
     sc.add_argument("--explain", action="store_true", help="explain a failed scenario (svplay.py explain) at once")
     sc.add_argument("--max-seconds", type=float, default=0, help="fail a scenario a play of which takes longer")
+    sc.add_argument("--game-library", default="", help="the game library to play in place of the stub game")
     sc.set_defaults(run=cmd_scenarios)
     ex.add_argument("--scenario", required=True, help="the scenario's name (svscenes.py)")
     ex.add_argument("--hashes", required=True, help="the folder of its hash file")

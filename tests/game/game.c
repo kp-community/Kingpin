@@ -684,6 +684,8 @@ static void Scene_Load (void)
 	if (text || !scene)
 		return;
 	scene_on = true;
+	if (!*scene)
+		return;		// nothing to keep (a game library's scene): the copy would outlive the library, which kphost unloads
 	text = malloc (strlen (scene) + 1);
 	if (!text)
 	{

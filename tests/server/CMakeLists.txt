@@ -26,3 +26,9 @@ foreach(_scenario IN LISTS _scenarios)
 			LABELS "server;generated;scenarios" TIMEOUT 60)
 	endif()
 endforeach()
+# join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in
+add_test(NAME server.game_library
+	COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/out/game_library" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
+		--only join_leave --game-library $<TARGET_FILE:kpgame>)
+set_tests_properties(server.game_library PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
