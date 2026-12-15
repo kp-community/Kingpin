@@ -622,7 +622,7 @@ in 1 seq=6 rel=0 ack=5 relack=0 qport=1001 len=25 sha=... move sum=58 last=8 mse
 out 1 seq=6 rel=0 ack=10 relack=0 len=36 sha=... hex=...
 con "bot01 entered the game\x0a"
 frame 9 time=900 realtime=800
-version "1.22 x86-64 Sep  5 1999 Linux"
+version "2.00 x86-64 Sep  5 1999 Linux"
 sv state=2 spawncount=42 name="gen_rooms" serverinfo="..."
 cs 33 "maps/gen_rooms.bsp"
 base 5 modelindex=2 solid=31
