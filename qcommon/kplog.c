@@ -175,28 +175,108 @@ int KPLog_Record (unsigned seq, logrecord_t *out, char *buf, int bufsize)
 // ---------------------------------------------------------------------------------------------------------------------
 // formatting
 
-// s quoted for logfmt when it needs it (space, quote, '=', control or top-bit characters, empty); 8 rotating buffers
-const char *KPLog_Q (const char *s)
+// Text is put together by hand into a buffer of fixed size, which cuts what does not fit. The crash report is made from
+// the same functions as the log file, and from a signal handler, which may not call the printf family (or anything that
+// takes a lock or allocates), so none of them is used here, and the numbers are written as printf writes them.
+typedef struct
 {
-	static char		bufs[8][1024];
-	static int		which;
-	char			*o, *b;
-	const unsigned char	*p;
-	int				need;
+	char	*s;
+	int		len;
+	int		size;		// the characters s can take, not counting the terminator that EndBuf puts after them
+} fmtbuf_t;
 
-	b = bufs[which++ & 7];
+static void PutChar (fmtbuf_t *b, int c)
+{
+	if (b->len < b->size)
+		b->s[b->len++] = (char)c;
+}
+
+static void PutStr (fmtbuf_t *b, const char *s)
+{
+	while (*s)
+		PutChar (b, *s++);
+}
+
+// v as %llu
+static void PutUInt (fmtbuf_t *b, unsigned long long v)
+{
+	char	digits[24];
+	int		n = 0;
+
+	do
+		digits[n++] = (char)('0' + v % 10);
+	while (v /= 10);
+	while (n)
+		PutChar (b, digits[--n]);
+}
+
+// v as %d
+static void PutInt (fmtbuf_t *b, int v)
+{
+	if (v < 0)
+		PutChar (b, '-');
+	PutUInt (b, v < 0 ? 0ULL - (unsigned long long)(long long)v : (unsigned long long)v);
+}
+
+// t as %.3f for a time of this log (0 to 2^31 seconds). In that range t is exactly m / 2^p with p from 22 to 63, which
+// gives the thousandths exactly: rounded to the nearest, and to the even one where exactly halfway (0.0625 is 0.062)
+static void PutTime (fmtbuf_t *b, double t)
+{
+	uint64_t	bits, m, rest, half, whole = 0;
+	int			p, ms = 0;
+
+	if (t >= 1.0 / 2048 && t < 2147483648.0)		// below, 0.000
+	{
+		memcpy (&bits, &t, sizeof(bits));
+		m = (bits & (((uint64_t)1 << 52) - 1)) | (uint64_t)1 << 52;
+		p = 1075 - (int)(bits >> 52);
+		whole = m >> p;
+		rest = (m & (((uint64_t)1 << p) - 1)) * 1000;		// fits: m has 53 bits
+		ms = (int)(rest >> p);
+		rest &= ((uint64_t)1 << p) - 1;
+		half = (uint64_t)1 << (p - 1);
+		if (rest > half || (rest == half && (ms & 1)))
+			ms++;
+		if (ms == 1000)
+		{
+			ms = 0;
+			whole++;
+		}
+	}
+	PutUInt (b, whole);
+	PutChar (b, '.');
+	PutChar (b, '0' + ms / 100);
+	PutChar (b, '0' + ms / 10 % 10);
+	PutChar (b, '0' + ms % 10);
+}
+
+static const char *EndBuf (fmtbuf_t *b)
+{
+	b->s[b->len] = 0;
+	return b->s;
+}
+
+static int CopyText (char *buf, int size, const char *text);
+
+// s quoted for logfmt when it needs it (space, quote, '=', control or top-bit characters, empty), in b (size characters)
+static void Quote (char *b, int size, const char *s)
+{
+	char				*o;
+	const unsigned char	*p;
+	int					need;
+
 	need = !*s;
 	for (p = (const unsigned char *)s ; *p && !need ; p++)
 		if (*p <= ' ' || *p == '"' || *p == '=' || *p == '\\' || *p >= 127)
 			need = 1;
 	if (!need)
 	{
-		Com_sprintf (b, sizeof(bufs[0]), "%s", (char *)s);
-		return b;
+		CopyText (b, size, s);
+		return;
 	}
 	o = b;
 	*o++ = '"';
-	for (p = (const unsigned char *)s ; *p && o < b + sizeof(bufs[0]) - 6 ; p++)
+	for (p = (const unsigned char *)s ; *p && o < b + size - 6 ; p++)
 	{
 		unsigned c = *p & 0x7f;		// the console's coloured characters are plain text in a file
 
@@ -216,32 +296,61 @@ const char *KPLog_Q (const char *s)
 			*o++ = 't';
 		}
 		else if (c < ' ' || c == 127)
-			o += sprintf (o, "\\x%02x", c);
+		{
+			*o++ = '\\';
+			*o++ = 'x';
+			*o++ = "0123456789abcdef"[c >> 4];
+			*o++ = "0123456789abcdef"[c & 15];
+		}
 		else
 			*o++ = (char)c;
 	}
 	*o++ = '"';
 	*o = 0;
+}
+
+// s quoted for logfmt when it needs it; 8 rotating buffers
+const char *KPLog_Q (const char *s)
+{
+	static char		bufs[8][1024];
+	static int		which;
+	char			*b = bufs[which++ & 7];
+
+	Quote (b, sizeof(bufs[0]), s);
 	return b;
 }
 
 // one record as one file line (with the newline); returns its length
 static int FormatLine (double t, int frame, int level, int area, int flags, const char *text, char *out, int outsize)
 {
-	int		n;
+	fmtbuf_t	b = { out, 0, outsize - 2 };		// the newline is the last character
+	char		quoted[1024];
 
-	n = _snprintf (out, outsize, "t=%.3f f=%d lvl=%s area=%s ", t, frame, kplog_level_names[level], kplog_area_names[area]);
-	if (n < 0)
-		n = 0;
+	PutStr (&b, "t=");
+	PutTime (&b, t);
+	PutStr (&b, " f=");
+	PutInt (&b, frame);
+	PutStr (&b, " lvl=");
+	PutStr (&b, kplog_level_names[level]);
+	PutStr (&b, " area=");
+	PutStr (&b, kplog_area_names[area]);
+	PutChar (&b, ' ');
 	if (flags & LF_EVENT)
-		n += _snprintf (out + n, outsize - n, "ev=%s", text);
+	{
+		PutStr (&b, "ev=");
+		PutStr (&b, text);
+	}
 	else
-		n += _snprintf (out + n, outsize - n, "ev=print%s msg=%s", (flags & LF_CHAT) ? " chat=1" : "", KPLog_Q (text));
-	if (n < 0 || n > outsize - 2)
-		n = outsize - 2;
-	out[n++] = '\n';
-	out[n] = 0;
-	return n;
+	{
+		Quote (quoted, sizeof(quoted), text);
+		PutStr (&b, "ev=print");
+		PutStr (&b, (flags & LF_CHAT) ? " chat=1" : "");
+		PutStr (&b, " msg=");
+		PutStr (&b, quoted);
+	}
+	b.s[b.len++] = '\n';		// there is room: the text stopped two characters short of the end
+	b.s[b.len] = 0;
+	return b.len;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -264,6 +373,16 @@ static int IsSep (int c)
 	return c == '/' || c == '\\';
 }
 
+static int IsDigit (int c)
+{
+	return c >= '0' && c <= '9';
+}
+
+static int Lower (int c)
+{
+	return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c;
+}
+
 // a path component ends at a slash, a quote, a space or the end of the text
 static int ComponentEnd (int c)
 {
@@ -280,7 +399,7 @@ static int PathAt (const char *s, const char *pat)
 	{
 		if (IsSep (*pat) && IsSep (*p))
 			p += (p[0] == '\\' && p[1] == '\\') ? 2 : 1;
-		else if (*p && tolower ((unsigned char)*p) == tolower ((unsigned char)*pat))
+		else if (*p && Lower (*p) == Lower (*pat))
 			p++;
 		else
 			return 0;
@@ -337,12 +456,12 @@ static int AddressAt (const char *s, int *part)
 		if (i && *p++ != '.')
 			return 0;
 		part[i] = 0;
-		for (digits = 0 ; isdigit ((unsigned char)*p) ; digits++)
+		for (digits = 0 ; IsDigit (*p) ; digits++)
 			part[i] = part[i] * 10 + *p++ - '0';
 		if (!digits || digits > 3 || part[i] > 255)
 			return 0;
 	}
-	if (isdigit ((unsigned char)*p) || (*p == '.' && isdigit ((unsigned char)p[1])))
+	if (IsDigit (*p) || (*p == '.' && IsDigit (p[1])))
 		return 0;
 	return (int)(p - s);
 }
@@ -498,7 +617,7 @@ static void HideAddresses (char *buf, int *n, int size)
 
 	for (s = buf ; *s ; )
 	{
-		if ((s == buf || (!isdigit ((unsigned char)s[-1]) && s[-1] != '.'))
+		if ((s == buf || (!IsDigit (s[-1]) && s[-1] != '.'))
 			&& (len = AddressAt (s, part)) != 0 && AddressPublic (part))
 		{
 			cut = s + len;
@@ -602,8 +721,14 @@ static int FileRoom (int level)
 		return 1;
 	if (!file_full)
 	{
+		char		text[64];
+		fmtbuf_t	b = { text, 0, sizeof(text) - 1 };
+
 		file_full = 1;
-		FileControl ("log.full", "bytes=%d kept=warn", file_size);
+		PutStr (&b, "log.full bytes=");
+		PutInt (&b, file_size);
+		PutStr (&b, " kept=warn");
+		FileLine (KPLog_Time (), log_frame, LL_INFO, LA_CORE, LF_EVENT, EndBuf (&b));
 	}
 	return 0;
 }
@@ -611,14 +736,16 @@ static int FileRoom (int level)
 // how often the last record came again since it was written
 static void FileRepeats (void)
 {
-	char	text[64];
+	char		text[64];
+	fmtbuf_t	b = { text, 0, sizeof(text) - 1 };
 
 	if (!last_repeats)
 		return;
 	if (FileRoom (last_level))
 	{
-		_snprintf (text, sizeof(text), "log.repeats repeats=%d", last_repeats);
-		FileLine (last_t, last_frame, last_level, last_area, last_flags | LF_EVENT, text);
+		PutStr (&b, "log.repeats repeats=");
+		PutInt (&b, last_repeats);
+		FileLine (last_t, last_frame, last_level, last_area, last_flags | LF_EVENT, EndBuf (&b));
 	}
 	last_repeats = 0;
 }
@@ -1167,9 +1294,9 @@ void KPLog_SetConsoleSink (kplog_consink_t sink)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// crash reports (sys_crash.c). No lock waits here: the crash may have happened while the lock was held. No line
-// formatted here is truncated (the line buffers hold MAX_LINE + 256 characters, a crash line and the ring's text less
-// than MAX_LINE), so the MSVC-style _snprintf of q_platform.h never takes its allocating path
+// crash reports (sys_crash.c, and on Unix the signal handler of sys_signal.c). Nothing here takes the lock: the crash
+// may have happened while it was held, and the process ends after the report. A thread that logs at the same moment
+// can tear a line of the report; it cannot stop the report from being written.
 
 void KPLog_DumpRing (kplog_file_t *file)
 {
@@ -1197,15 +1324,10 @@ void KPLog_DumpRing (kplog_file_t *file)
 
 void KPLog_CrashLine (const char *text)
 {
-	int		locked;
-
 	if (!log_inited)
 		return;
-	locked = KPLog_OsTryLock ();
 	Commit (LA_CORE, LL_ERROR, LF_EVENT, text, (int)strlen (text));
 	KPLog_Flush ();
-	if (locked)
-		KPLog_OsUnlock ();
 }
 
 const char *KPLog_FileName (void)

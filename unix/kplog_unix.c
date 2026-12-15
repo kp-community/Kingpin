@@ -53,7 +53,6 @@ void KPLog_OsLockInit (void)
 
 void KPLog_OsLock (void)		{ pthread_mutex_lock (&log_mutex); }
 void KPLog_OsUnlock (void)		{ pthread_mutex_unlock (&log_mutex); }
-int KPLog_OsTryLock (void)		{ return pthread_mutex_trylock (&log_mutex) == 0; }
 
 void KPLog_OsClockStart (void)	{ clock_gettime (CLOCK_MONOTONIC, &log_t0); }
 

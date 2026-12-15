@@ -16,8 +16,9 @@ See the GNU General Public License for more details.
  * kplog_os.h: the operating system under kplog.c. win32/kplog_win.c and unix/kplog_unix.c implement the functions
  * below; kplog.c and those two files are the only ones that include this header (the rest of the engine uses kplog.h).
  *
- * The crash path (KPLog_CrashLine, KPLog_DumpRing in kplog.c) uses KPLog_OsTryLock, KPLog_OsClock and
- * KPLog_OsFileWrite. None of them allocates or waits: the lock is only tried and a file write is a system call.
+ * The crash path (KPLog_CrashLine, KPLog_DumpRing in kplog.c) uses KPLog_OsClock and KPLog_OsFileWrite, and on Unix runs
+ * in a signal handler. Neither allocates, waits or takes a lock: the clock reads a counter of the system and a file write
+ * is a system call.
  */
 #ifndef KPLOG_OS_H
 #define KPLOG_OS_H
@@ -29,7 +30,6 @@ See the GNU General Public License for more details.
 void		KPLog_OsLockInit (void);
 void		KPLog_OsLock (void);
 void		KPLog_OsUnlock (void);
-int			KPLog_OsTryLock (void);			// 1 when it was taken
 
 // the clock KPLog_Time reads
 void		KPLog_OsClockStart (void);
