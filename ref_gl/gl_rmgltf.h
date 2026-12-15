@@ -53,6 +53,7 @@ int		Gltf_ExtensionSupported (const char *ext);
 int		Gltf_ImagePath (const char *gpath, const char *uri, char *out, int outsize, char *msg, int msgsize);	// an image uri's game path (gpath: the model's): 0 refused
 int		Gltf_ViewSet (const cgltf_texture_view *tv);						// the TEXCOORD set a texture view samples
 const cgltf_animation_channel	*Gltf_WeightsChannel (const cgltf_animation *an, const cgltf_node *node);	// the node's weights channel (NULL: none)
+float	Gltf_ClipDuration (const cgltf_animation *an, const cgltf_node *node);	// a clip's last key time (node: of its weights channels only)
 
 // what the pbr rules need to know of the vertices and triangles (rmodel_t.bad_normals, zero_uv_tris)
 void	Gltf_NoteNormal (const float *n, int v, int *count, char *msg, int size);

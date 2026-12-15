@@ -2331,7 +2331,8 @@ byte *RM_FindGltfOnly (const char *name, int *len)
 }
 
 // the duration of an animation (its last key time, all channels; with node: only the node's weights channels)
-static float Gltf_ClipDuration (const cgltf_animation *an, const cgltf_node *node)
+// the length of a clip (s): its last key time, over its channels, or over node's weights channels
+float Gltf_ClipDuration (const cgltf_animation *an, const cgltf_node *node)
 {
 	float		d = 0;
 	cgltf_size	i;

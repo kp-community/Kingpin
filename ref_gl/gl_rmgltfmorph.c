@@ -139,152 +139,6 @@ static int Gltf_SampleWeights (const cgltf_animation_sampler *sm, float t, int n
 	return 1;
 }
 
-// the plan for a morph node: *wout NULL = "frames" (target k is frame k); else [nf][nt] weights (malloc'd). nf: the frames the model must have.
-// Returns 0 after Gltf_Fail.
-static int Gltf_MorphPlan (const char *name, const cgltf_data *data, const cgltf_node *node, int nf, int nt, float **wout, int *animated, rm_error_t *err)
-{
-	char			mode[32], msg[200];
-	char			*text = NULL;
-	skel_mapline_t	*lines = NULL;
-	int				nlines = 0, have, f, i, k, first = -1, explicit = 0, agree;
-	int				*fclip = NULL;
-	float			*ft = NULL, *W = NULL, *dflt = NULL;
-	const cgltf_mesh	*mesh = node->mesh;
-
-#define MP_FAIL(...)	do { Gltf_Fail (err, name, __VA_ARGS__); goto fail; } while (0)
-
-	*wout = NULL;
-	*animated = 0;
-	mode[0] = 0;
-	if (Gltf_KpString (&node->extras, GK_MORPH, mode, sizeof(mode)) > 0)
-		explicit = 1;
-	for (i = 0; i < (int)data->animations_count; i++)
-		if (Gltf_WeightsChannel (&data->animations[i], node))
-		{
-			first = i;
-			break;
-		}
-	if (explicit && !strcmp (mode, "frames"))
-		return 1;
-	if (!explicit && first < 0)
-		return 1;			// no weights animation: one target per frame
-	if (nt < 1)
-		MP_FAIL ("extras.kingpin.morph is \"animation\" but the mesh has no morph targets");
-	if (first < 0)
-		MP_FAIL ("extras.kingpin.morph is \"animation\" but no animation has a weights channel for node '%s'", node->name ? node->name : "(unnamed)");
-
-	// the frame times
-	text = (char *)malloc (MORPH_MAX_TEXT);
-	lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
-	fclip = (int *)malloc ((size_t)nf * sizeof(int));
-	ft = (float *)malloc ((size_t)nf * sizeof(float));
-	W = (float *)malloc ((size_t)nf * nt * sizeof(float));
-	dflt = (float *)calloc ((size_t)nt, sizeof(float));
-	if (!text || !lines || !fclip || !ft || !W || !dflt)
-		MP_FAIL ("out of memory");
-	have = Gltf_MappingText (name, node, text, MORPH_MAX_TEXT, msg, sizeof(msg));
-	if (have < 0)
-		MP_FAIL ("%s", msg);
-	if (have && !Skel_ParseMapping (text, lines, &nlines, msg, sizeof(msg)))
-		MP_FAIL ("%s", msg);
-	for (f = 0; f < nf; f++)
-	{
-		fclip[f] = have ? -1 : first;
-		ft[f] = have ? 0 : f * 0.1f;
-	}
-	for (i = 0; i < nlines; i++)
-	{
-		const skel_mapline_t	*m = &lines[i];
-		int						c;
-		float					dur = 0;
-
-		for (c = 0; c < (int)data->animations_count; c++)
-		{
-			char	cn[32];
-
-			if (data->animations[c].name && data->animations[c].name[0])
-				strncpy (cn, data->animations[c].name, sizeof(cn) - 1), cn[sizeof(cn) - 1] = 0;
-			else
-				_snprintf (cn, sizeof(cn) - 1, "clip%d", c), cn[sizeof(cn) - 1] = 0;
-			if (!_stricmp (cn, m->clip))
-				break;
-		}
-		if (c == (int)data->animations_count)
-			MP_FAIL ("frame mapping names the clip '%s', which the file does not have", m->clip);
-		if (m->first + m->count > nf)
-			MP_FAIL ("frame mapping: frames %i to %i, the original has %i", m->first, m->first + m->count - 1, nf);
-		{
-			cgltf_size	ci;
-
-			for (ci = 0; ci < data->animations[c].channels_count; ci++)
-			{
-				const cgltf_animation_sampler	*sm = data->animations[c].channels[ci].sampler;
-
-				if (sm && sm->input && sm->input->count > 0)
-				{
-					float	last = 0;
-
-					cgltf_accessor_read_float (sm->input, sm->input->count - 1, &last, 1);
-					if (last > dur)
-						dur = last;
-				}
-			}
-		}
-		if (m->t0 > dur + 1e-3f || m->t1 > dur + 1e-3f)
-			MP_FAIL ("frame mapping: '%s' ends at %.3f s, the clip is %.3f s long", m->clip, m->t0 > m->t1 ? m->t0 : m->t1, dur);
-		for (f = m->first; f < m->first + m->count; f++)
-		{
-			if (fclip[f] >= 0 && have)
-				MP_FAIL ("frame mapping: frame %i is in two ranges", f);
-			fclip[f] = c;
-			ft[f] = m->count > 1 ? m->t0 + (m->t1 - m->t0) * (f - m->first) / (m->count - 1) : m->t0;
-		}
-	}
-
-	// the default weights (glTF 2.0 3.7.4: node.weights, else mesh.weights, else zeros)
-	if (node->weights_count == (cgltf_size)nt)
-		for (k = 0; k < nt; k++)
-			dflt[k] = node->weights[k];
-	else if (mesh->weights_count == (cgltf_size)nt)
-		for (k = 0; k < nt; k++)
-			dflt[k] = mesh->weights[k];
-
-	agree = nt == nf;
-	for (f = 0; f < nf; f++)
-	{
-		const cgltf_animation_channel	*ch = fclip[f] >= 0 ? Gltf_WeightsChannel (&data->animations[fclip[f]], node) : NULL;
-		float							*w = W + (size_t)f * nt;
-
-		if (ch)
-		{
-			if (!Gltf_SampleWeights (ch->sampler, ft[f], nt, w, msg, sizeof(msg)))
-				MP_FAIL ("%s", msg);
-		}
-		else
-			memcpy (w, dflt, (size_t)nt * sizeof(float));
-		for (k = 0; k < nt && agree; k++)
-			if (fabs (w[k] - (k == f ? 1.0f : 0.0f)) > 1e-4f)
-				agree = 0;
-	}
-	if (!explicit)
-	{
-		if (agree)
-			goto frames;		// the animation steps through the targets one per frame: the two conventions agree
-		if (nt == nf)
-			MP_FAIL ("the mesh has %i morph targets and the original %i frames, and its weights animation is not one target per frame: set extras.kingpin.morph to \"frames\" (target k is frame k) or \"animation\" (the weights animation is sampled)", nt, nf);
-	}
-	*wout = W;
-	*animated = 1;
-	W = NULL;
-frames:
-	free (text); free (lines); free (fclip); free (ft); free (W); free (dflt);
-	return 1;
-fail:
-	free (text); free (lines); free (fclip); free (ft); free (W); free (dflt);
-	return 0;
-#undef MP_FAIL
-}
-
 // a vertex set: the primitives of one drawn node that share their attribute accessors share the vertices
 typedef struct
 {
@@ -304,6 +158,180 @@ typedef struct
 	int		flip;						// emit triangles (a, c, b): the file's counter-clockwise faces become the engine's clockwise ones
 	int		detneg;						// the linear part has a negative determinant (a mirrored node: tangent w flips)
 } gmorphnode_t;
+
+// an "animation" plan being worked out: the clip time of every game frame and its weights
+typedef struct
+{
+	const gltf_load_t	*in;
+	const cgltf_node	*node;
+	int					nf, nt;			// the frames the model must have, the morph targets of the node's mesh
+	int					first;			// the first clip with a weights channel for the node
+	char				*text;			// the frame mapping's text (X.frames or extras.kingpin.frames)
+	skel_mapline_t		*lines;
+	int					nlines;
+	int					*fclip;			// [nf] the clip each game frame samples, -1: none
+	float				*ft;			// [nf] its time in the clip
+	float				*W;				// [nf][nt] the weights of every game frame
+	float				*dflt;			// [nt] the weights where no clip applies
+} gplan_t;
+
+static void Plan_Free (gplan_t *pl)
+{
+	free (pl->text); free (pl->lines); free (pl->fclip); free (pl->ft); free (pl->W); free (pl->dflt);
+}
+
+static int Plan_Alloc (gplan_t *pl)
+{
+	pl->text = (char *)malloc (MORPH_MAX_TEXT);
+	pl->lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
+	pl->fclip = (int *)malloc ((size_t)pl->nf * sizeof(int));
+	pl->ft = (float *)malloc ((size_t)pl->nf * sizeof(float));
+	pl->W = (float *)malloc ((size_t)pl->nf * pl->nt * sizeof(float));
+	pl->dflt = (float *)calloc ((size_t)pl->nt, sizeof(float));
+	if (!pl->text || !pl->lines || !pl->fclip || !pl->ft || !pl->W || !pl->dflt)
+		return Gltf_LoadFail (pl->in, "out of memory");
+	return 1;
+}
+
+// the clip a frame mapping line names (its name, or clip<n> for a clip without one); -1: none
+static int Plan_Clip (const cgltf_data *data, const char *clip)
+{
+	int		c;
+
+	for (c = 0; c < (int)data->animations_count; c++)
+	{
+		char	cn[32];
+
+		if (data->animations[c].name && data->animations[c].name[0])
+			strncpy (cn, data->animations[c].name, sizeof(cn) - 1), cn[sizeof(cn) - 1] = 0;
+		else
+			_snprintf (cn, sizeof(cn) - 1, "clip%d", c), cn[sizeof(cn) - 1] = 0;
+		if (!_stricmp (cn, clip))
+			return c;
+	}
+	return -1;
+}
+
+// one range line of the frame mapping: its frames sample its clip, evenly from t0 to t1
+static int Plan_Range (gplan_t *pl, const skel_mapline_t *ml)
+{
+	const cgltf_data	*data = pl->in->data;
+	const int			c = Plan_Clip (data, ml->clip);
+	float				dur;
+	int					f;
+
+	if (c < 0)
+		return Gltf_LoadFail (pl->in, "frame mapping names the clip '%s', which the file does not have", ml->clip);
+	if (ml->first + ml->count > pl->nf)
+		return Gltf_LoadFail (pl->in, "frame mapping: frames %i to %i, the original has %i", ml->first, ml->first + ml->count - 1, pl->nf);
+	dur = Gltf_ClipDuration (&data->animations[c], NULL);
+	if (ml->t0 > dur + 1e-3f || ml->t1 > dur + 1e-3f)
+		return Gltf_LoadFail (pl->in, "frame mapping: '%s' ends at %.3f s, the clip is %.3f s long", ml->clip, ml->t0 > ml->t1 ? ml->t0 : ml->t1, dur);
+	for (f = ml->first; f < ml->first + ml->count; f++)
+	{
+		if (pl->fclip[f] >= 0)
+			return Gltf_LoadFail (pl->in, "frame mapping: frame %i is in two ranges", f);
+		pl->fclip[f] = c;
+		pl->ft[f] = ml->count > 1 ? ml->t0 + (ml->t1 - ml->t0) * (f - ml->first) / (ml->count - 1) : ml->t0;
+	}
+	return 1;
+}
+
+// the clip time of every game frame: from the frame mapping's range lines; without a mapping, the first clip with a weights channel at
+// k / 10 s
+static int Plan_FrameTimes (gplan_t *pl)
+{
+	char	msg[200];
+	int		have, f, i;
+
+	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MORPH_MAX_TEXT, msg, sizeof(msg));
+	if (have < 0)
+		return Gltf_LoadFail (pl->in, "%s", msg);
+	if (have && !Skel_ParseMapping (pl->text, pl->lines, &pl->nlines, msg, sizeof(msg)))
+		return Gltf_LoadFail (pl->in, "%s", msg);
+	for (f = 0; f < pl->nf; f++)
+	{
+		pl->fclip[f] = have ? -1 : pl->first;
+		pl->ft[f] = have ? 0 : f * 0.1f;
+	}
+	for (i = 0; i < pl->nlines; i++)
+		if (!Plan_Range (pl, &pl->lines[i]))
+			return 0;
+	return 1;
+}
+
+// the weights of every game frame (glTF 2.0 3.7.4: where no clip applies, node.weights, else mesh.weights, else zeros); *onehot: they
+// step through the targets one per frame (target k at frame k, within 1e-4)
+static int Plan_Weights (gplan_t *pl, int *onehot)
+{
+	const cgltf_node	*node = pl->node;
+	const int			nt = pl->nt;
+	char				msg[200];
+	int					f, k;
+
+	if (node->weights_count == (cgltf_size)nt)
+		for (k = 0; k < nt; k++)
+			pl->dflt[k] = node->weights[k];
+	else if (node->mesh->weights_count == (cgltf_size)nt)
+		for (k = 0; k < nt; k++)
+			pl->dflt[k] = node->mesh->weights[k];
+	*onehot = nt == pl->nf;
+	for (f = 0; f < pl->nf; f++)
+	{
+		const cgltf_animation_channel	*ch = pl->fclip[f] >= 0 ? Gltf_WeightsChannel (&pl->in->data->animations[pl->fclip[f]], node) : NULL;
+		float							*w = pl->W + (size_t)f * nt;
+
+		if (!ch)
+			memcpy (w, pl->dflt, (size_t)nt * sizeof(float));
+		else if (!Gltf_SampleWeights (ch->sampler, pl->ft[f], nt, w, msg, sizeof(msg)))
+			return Gltf_LoadFail (pl->in, "%s", msg);
+		for (k = 0; k < nt && *onehot; k++)
+			if (fabs (w[k] - (k == f ? 1.0f : 0.0f)) > 1e-4f)
+				*onehot = 0;
+	}
+	return 1;
+}
+
+// the plan for a morph node (P->nt set): P->mw NULL = "frames" (target k is frame k); else P->mw holds [nf][nt] weights (malloc'd) and
+// P->manim is set. Returns 0 after Gltf_LoadFail.
+static int Gltf_MorphPlan (const gltf_load_t *in, const cgltf_node *node, gmorphnode_t *P)
+{
+	gplan_t		pl;
+	char		mode[32];
+	int			i, explicit, onehot = 0, ok;
+
+	P->mw = NULL;
+	P->manim = 0;
+	mode[0] = 0;
+	explicit = Gltf_KpString (&node->extras, GK_MORPH, mode, sizeof(mode)) > 0;
+	memset (&pl, 0, sizeof(pl));
+	pl.in = in;
+	pl.node = node;
+	pl.nf = in->orig->num_frames;
+	pl.nt = P->nt;
+	pl.first = -1;
+	for (i = 0; i < (int)in->data->animations_count && pl.first < 0; i++)
+		if (Gltf_WeightsChannel (&in->data->animations[i], node))
+			pl.first = i;
+	if (explicit ? !strcmp (mode, "frames") : pl.first < 0)
+		return 1;			// target k is frame k (without a weights animation, or as extras.kingpin.morph says)
+	if (pl.nt < 1)
+		return Gltf_LoadFail (in, "extras.kingpin.morph is \"animation\" but the mesh has no morph targets");
+	if (pl.first < 0)
+		return Gltf_LoadFail (in, "extras.kingpin.morph is \"animation\" but no animation has a weights channel for node '%s'", node->name ? node->name : "(unnamed)");
+	ok = Plan_Alloc (&pl) && Plan_FrameTimes (&pl) && Plan_Weights (&pl, &onehot);
+	if (ok && !explicit && !onehot && pl.nt == pl.nf)
+		ok = Gltf_LoadFail (in, "the mesh has %i morph targets and the original %i frames, and its weights animation is not one target per frame: set extras.kingpin.morph to \"frames\" (target k is frame k) or \"animation\" (the weights animation is sampled)", pl.nt, pl.nf);
+	else if (ok && (explicit || !onehot))
+	{
+		// the weights animation is sampled (when it steps through the targets one per frame, the two conventions agree: "frames")
+		P->mw = pl.W;
+		P->manim = 1;
+		pl.W = NULL;
+	}
+	Plan_Free (&pl);
+	return ok;
+}
 
 // the node's world matrix, normal matrix and winding (glTF 2.0 3.7.4: a negative determinant reverses the winding)
 static void Gltf_NodeXform (const cgltf_node *node, gmorphnode_t *P)
@@ -444,7 +472,7 @@ static int Morph_Plans (gmorph_t *m)
 		if (node->mesh->primitives_count == 0)
 			return Gltf_LoadFail (in, "node '%s': mesh without primitives", node->name ? node->name : "(unnamed)");
 		P->nt = (int)node->mesh->primitives[0].targets_count;
-		if (!Gltf_MorphPlan (in->name, in->data, node, m->nframes, P->nt, &P->mw, &P->manim, in->err))
+		if (!Gltf_MorphPlan (in, node, P))
 			return 0;
 		if (!P->manim && P->nt > 0 && P->nt != m->nframes)
 			return Gltf_LoadFail (in, "node '%s' has %i morph targets (one per frame), the original %i frames: give one target per frame, or a weights animation",
