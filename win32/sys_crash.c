@@ -113,6 +113,7 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 	char		dir[MAX_PATH], base[MAX_PATH], path[MAX_PATH], line[1024], where[160];
 	SYSTEMTIME	lt;
 	HANDLE		f;
+	kplog_file_t	report;
 	HMODULE		dbghelp;
 	minidumpwrite_t	writedump;
 
@@ -170,7 +171,8 @@ void Sys_CrashReport (const char *why, void *exception_pointers)
 #endif
 		}
 		Crash_Write (f, "--- log ring, oldest first ---\n");
-		KPLog_DumpRing (f);
+		report.h = f;
+		KPLog_DumpRing (&report);
 		CloseHandle (f);
 	}
 
