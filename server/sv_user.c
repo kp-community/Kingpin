@@ -318,9 +318,6 @@ static int SV_WriteBaselines (client_t *cl, int start, int end)
 	return start;
 }
 
-// the room the command that ends a datagram of spawn data takes: its svc_stufftext and its longest text
-#define SPAWN_CLOSE		(1 + (int)sizeof("precache -2147483648\n"))
-
 /*
 ==================
 SV_PushSpawn

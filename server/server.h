@@ -326,8 +326,11 @@ void SV_PrepWorldFrame (void);
 typedef enum {RD_NONE, RD_CLIENT, RD_PACKET} redirect_t;
 #define	SV_OUTPUTBUF_LENGTH	(MAX_MSGLEN - 16)
 
-// the longest configstring that fits an empty reliable message, with svc_configstring, a 2-byte index and the NUL
-#define	SV_MAX_CONFIGSTRING	(MAX_MSGLEN - 16 - 4)
+// the room the command that ends a datagram of spawn data takes: its svc_stufftext and its longest text
+#define	SPAWN_CLOSE			(1 + (int)sizeof("precache -2147483648\n"))
+// the longest configstring that fits an empty reliable message beside that command, with svc_configstring, a 2-byte
+// index and the NUL
+#define	SV_MAX_CONFIGSTRING	(MAX_MSGLEN - 16 - SPAWN_CLOSE - 4)
 
 extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
