@@ -51,6 +51,20 @@ c 7
 """
 
 
+TRACE = [
+    "ge ClientThink ent=1 msec=20 buttons=0 forwardmove=40",
+    "gi trace start=128,128,32 end=128,128,31.75 pass=1 -> frac=1 endpos=128,128,31.75 allsolid=0",
+    "gi pointcontents point=128,128,8 -> contents=0",
+    "ge RunFrame",
+]
+
+
+def with_trace(text: str) -> str:
+    """a server log with the trace lines in the frame that ends at server frame 7"""
+    wake = "wake 602 msec=1\n"
+    return text.replace(wake, wake + "\n".join(TRACE) + "\n")
+
+
 def datagram(head: str, data: bytes, commands: str = "") -> str:
     """a datagram line of a server log"""
     sha = hashlib.sha256(data).hexdigest()[:16]
@@ -169,6 +183,18 @@ class Svdiff(LogTest):
         assert verdict == "SAME", out
         assert out[0] == 'version: version "1.22 x86-64" in A, version "1.23 x86-64" in B', out
 
+    def test_version_in_wire(self) -> None:
+        """a datagram that holds the version text is hashed with a symbol for it; other text still moves the hash"""
+        reply = r'oob out 1 "print\x0a\\version\\{}\x0a0 1 \"bot01\"\x0a"'
+
+        def hashes(version: str, text: str = "") -> dict[str, str]:
+            line = f'version "{version}"\n' + reply.format(version + text) + "\n"
+            return cldiff.server_hashes(self.log("v.svrec", BASE.replace("sv state=2", line + "sv state=2")))
+
+        a = hashes("1.22 x86-64 Sep  5 1999 Linux")
+        assert hashes("1.23 x86-64 Sep  5 1999 Windows") == a
+        assert hashes("1.22 x86-64 Sep  5 1999 Linux", " more")["all"] != a["all"]
+
     def test_md4(self) -> None:
         """RFC 1320's test values"""
         assert cldiff.md4(b"").hex() == "31d6cfe0d16ae931b73c59d7e0c089c0"
@@ -195,6 +221,45 @@ class Svdiff(LogTest):
         out: list[str] = []
         assert cldiff.report(cldiff.normalised(a), cldiff.normalised(b), [], 20, out) == "ENCODING", out
         assert any(x.startswith("DIFFERENT in 1.sum: <sum> in A") for x in out), out
+
+    def test_trace_apart(self) -> None:
+        """a log's ge and gi lines move neither its datagram hashes nor its state hashes, and are counted"""
+        a = cldiff.server_hashes(self.log("a.svrec", BASE))
+        t = cldiff.server_hashes(self.log("b.svrec", with_trace(BASE)))
+        assert (a["calls"], t["calls"]) == ("0", "4")
+        assert (t["all"], t["per"], t["wire_blocks"]) == (a["all"], a["per"], a["wire_blocks"])
+        assert (t["q"], t["ev"], t["state_blocks"]) == (a["q"], a["ev"], a["state_blocks"])
+        assert (t["ge"], t["gi"]) != (a["ge"], a["gi"])
+        assert t["ge"] != t["gi"]
+        assert t["game_blocks"] != a["game_blocks"]
+        log = self.log("c.svrec", with_trace(BASE))
+        assert [len(g.game) for g in log.groups] == [0, 4, 0], [g.game for g in log.groups]
+
+    def test_trace_result(self) -> None:
+        """a call whose result differs is named with its field"""
+        self.base = with_trace(BASE)
+        b = self.base.replace("frac=1 ", "frac=0.5 ")
+        verdict, out = self.run_diff(b)
+        assert verdict == "DIFFERENT", out
+        assert out[0] == "DIFFERENT gi trace.frac: 1 in A, 0.5 in B, frame 7", out
+        verdict, out = self.run_diff(b, "changed gi?trace?frac # x" + chr(10))
+        assert verdict == "EXPECTED", out
+
+    def test_trace_order(self) -> None:
+        """calls in another order are one difference, the first call that differs"""
+        self.base = with_trace(BASE)
+        swapped = self.base.replace(TRACE[1] + chr(10) + TRACE[2], TRACE[2] + chr(10) + TRACE[1])
+        assert swapped != self.base
+        verdict, out = self.run_diff(swapped)
+        assert verdict == "DIFFERENT", out
+        assert out[0] == "DIFFERENT game order: gi trace #2 in A, gi pointcontents #2 in B, frame 7", out
+        assert out[1].startswith("verdict:"), out  # no field differs, only the order
+
+    def test_trace_normalised(self) -> None:
+        """the normalised log keeps the trace lines"""
+        log = self.log("a.svrec", with_trace(BASE))
+        assert [g.game for g in cldiff.normalised(log).groups] == [g.game for g in log.groups]
+        assert cldiff.normalised(log).groups[1].game == TRACE
 
     def test_other_kind_refused(self) -> None:
         with self.assertRaises(SystemExit):

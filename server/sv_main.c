@@ -927,7 +927,11 @@ void SV_Frame (int msec)
 
 	// if server is not active, do nothing
 	if (!svs.initialized)
+	{
+		if (dedicated->value)
+			NET_Sleep (100);
 		return;
+	}
 
     svs.realtime += msec;
 

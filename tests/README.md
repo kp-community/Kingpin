@@ -239,7 +239,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
        [--at FRAME COMMAND]... [+engine command line]
-kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [+engine command line]
 ```
 
 `--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
@@ -427,12 +427,19 @@ cl 140 +forward
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
   `effects`, `renderfx`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL FRAMES` (moves
   and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`, `fogval2`, `sky`,
-  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `center TEXT`,
+  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`,
   `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
   `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
-  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `changemap MAP`. Entity
-  numbers start at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong
-  one ends the map with a game error naming the line, and the scene fails.
+  open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
+  that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent` address; 1 until it says
+  otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME ATTENUATION`,
+  `tent TARGET X Y Z` (an explosion; TARGET is `all`, `phs`, `pvs`, `all_r`, `phs_r`, `pvs_r`, `unicast` or
+  `unicast_r`: the suffix `_r` is a reliable message), `damage SLOT AMOUNT BY` (the health goes down; at 0 the client is
+  dead, the game prints who was killed by whom, and BY gets a frag), `respawn SLOT` (back at the start, spectating, with
+  100 health), `idle` (the game asks to be suspended while the server is empty), `changemap MAP`. Entity numbers start
+  at 3 (1 is the client, 2 the map's door, which a scene may move). The game checks each line: a wrong one ends the map
+  with a game error naming the line, and the scene fails. The game answers a client's `players` command with a line
+  `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its arguments.
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
 
@@ -471,6 +478,7 @@ to the byte.
 | `server/svclient.c`, `server/svclient.h` | the scripted clients, built as the library `kpsvclient`, which `kphost` links. They know nothing of the host: a front end steps them on its clock, hands each the datagrams for it and carries what they send through the engine's `NET_SendPacket` |
 | `server/svin.c`, `server/svin.h` | a scripted client's input file |
 | `server/svrec.c` | the server log, part of `kphost` |
+| `server/gitrace.c`, `server/gitrace.h` | the game-interface trace: a wrapper over every slot of the game's import and export tables, part of `kphost` |
 | `server/svscenes.py` | the scenarios (see below) |
 | `server/svplay.py` | plays the scenarios in `kphost` and checks, blesses and explains them |
 | `server/test_svdiff.py` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs |
@@ -488,6 +496,8 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
   loop. `--wake events`: only when a client sends something, an operator's line is due or the next server frame is
   due (the server's `sv.time`). Before each wake the clients send what is due; the server reads it in the wake and its
   answers reach the clients at once, which answer `SVCLIENT_LATENCY` (1) millisecond later.
+- `--trace on|off` (after `--server`; on by default): `on` plays the game through the wrapper that writes the
+  game-interface trace lines into the server log, `off` plays without it.
 - `--svrec FILE`: the server log. The run ends at the scenario's `end` line (the operator's `quit`); exit codes as for
   the other runs.
 
@@ -505,13 +515,31 @@ expect 1 spawned at 1500
 ```
 
 - `map NAME`, `set NAME VALUE` (a setting on the engine's command line), `end TIME` (milliseconds of the virtual clock).
-- `client N ADDRESS QPORT JOIN LEAVE INPUT`: scripted client N (from 1) at a numeric address and port, with its qport,
-  joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's folder).
+- `client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]`: scripted client N (from 1) at a numeric address and port, with
+  its qport, joining at JOIN and leaving at LEAVE (0: it stays), playing the input file INPUT (in the scenario's
+  folder). The options: `challenge=wrong` (it connects with its challenge plus one), `silent` (it leaves without the
+  three `disconnect` datagrams) and `rejoin=T` (after leaving it joins again at T, from the same address with the same
+  qport; T is later than LEAVE, which is not 0).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6.
 - `expect N STATE at TIME`: the server's record of client N is in that state (`free`, `zombie`, `connected`,
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
+  `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, and `expect con "TEXT"`: a console
+  line holds TEXT, both as the log writes them (`\x0a` is a new line). `expect N gaps`: client N is not held to the
+  datagram in every ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log
+  has `suppress` above 0 (the server held back frames to a client whose rate was too low).
+- `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
+  `c2s` (to the server) or `s2c` (to the client), by their position from 1 (connectionless datagrams count). `net drop
+  c2s 1 40` loses the 40th, `net drop s2c 2 30..32` the 30th to 32nd, `net dup c2s 1 80` delivers the 80th twice, `net
+  swap s2c 2 70 71` holds the 70th until the 71st is sent and delivers it after that, and `net delay c2s 1 120 by 150`
+  delivers the 120th 150 ms after it was sent (`by` is 1 to 60000; a range delays each of them). Up to 64 lines; the
+  host applies them where it carries a datagram, and under `--wake events` the next held datagram's time is a wake. The
+  bytes of a datagram are never changed. The server log writes an `out` line when the server sends, so a lost `s2c`
+  datagram leaves its `out` line, and an `in` line when it reads, so a lost `c2s` datagram leaves none; the next
+  datagrams then acknowledge older sequences, and a delayed one is read when it is due.
+- `file PATH`: a file the play writes under its game folder (`demos/NAME.dm2`, in the home folder's `.kingpin/main`);
+  `svplay.py` requires every play to write the same bytes and puts the file's hash in the hash file.
 
 An input file:
 
@@ -525,10 +553,14 @@ wait 500
 
 - `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a
   move command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value).
-  `cmd`: a string command (`say` or `say_team`). `wait MSEC`: nothing is sent. A file holds at least one move; at its
-  end the client sends its last move again until it leaves.
-- The reader refuses anything else, and strings with a quote, a semicolon or a control character: a scripted client
-  sends only what the engine's client writes.
+  `cmd`: a string command (`say`, `say_team`, `players`, `score`, `info`, `download`, `nextdl`, `download5` or
+  `nextdl2`, with its arguments). `wait MSEC`: nothing is sent. A file holds at least one move; at its end the client
+  sends its last move again until it leaves.
+- A file whose first line is `oob "TEXT"` is a query client's: it holds `oob` and `wait` lines only, at least one
+  `oob`. At its join time it sends each text as a connectionless datagram, in order (the first word is `status`,
+  `info`, `ping`, `ack` or `rcon`), and it never connects. A player's file has no `oob` line.
+- The reader refuses anything else, and strings with a semicolon or a control character, or with a quote (a `cmd` may
+  hold quotes in pairs; `$` is allowed): a scripted client sends only what the engine's client writes.
 
 A scripted client asks for a challenge at its join time, connects, and follows the handshake by the command the server
 stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache`, and on a map change `changing` and
@@ -536,7 +568,8 @@ stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache
 after its `begin` arrives it sends a move command in each datagram with the two before it, as the engine's client
 does, and the move checksum, with the engine's own netchan, move writer and checksum. It acknowledges the frame number
 that opens a datagram without a reliable part, and keeps the last one otherwise. It leaves with the engine's three
-`disconnect` datagrams.
+`disconnect` datagrams. As the engine's client does, it asks again for a challenge, or for the connection, every three
+seconds until it is answered (the scenarios so far are answered at once, so it never does).
 
 The scenarios are functions in `server/svscenes.py`; each writes a scenario file and its input files:
 
@@ -545,6 +578,22 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `join_leave` | one client asks for a challenge, connects, follows the handshake, stands for two seconds and disconnects; its slot goes through its zombie time |
 | `round_4` | four clients join a second apart and move for thirty seconds in both rooms and through the doorway, one with a chat line; the game spawns, moves and removes entities and slides the door; they leave in turn |
 | `map_change` | two clients in the game; the operator types `gamemap` (the clients reconnect on the new spawn count), later `map` (the server restarts and they connect again from the challenge) |
+| `round_16` | sixteen clients join a quarter of a second apart and move for nine seconds, four ways; the game spawns seventy entities (forty of them after the clients are in, enough to fill some clients' frames to the datagram's limit), kills one client and respawns it, and removes ten entities |
+| `refusals` | a server with two places: a third client is refused (full), a fourth with a wrong challenge is refused, a client that connects again 1.5 seconds after it connected is ignored until it asks again, one that comes back after its place is free is let in |
+| `queries` | an address that is not a client asks for the server's status and info (right and other protocol version), pings it and acknowledges it, while a player is in the game |
+| `rcon` | an address that is not a client sends remote console lines with the right and a wrong password: a status and a say are run and answered, the wrong one is refused, the console records each |
+| `configstrings` | the game changes the level name, a light style and the status bar while one client plays, then a general string, a model and a picture a frame apart as a second client connects, and empties the general string |
+| `prints_sounds_effects` | two clients stand in different rooms with the doorway's area portal closed; the game prints at each level, centre prints, sends a layout, plays sounds and spawns explosions to everyone, to the clients that can hear or see the point, and to one client, reliably and not |
+| `userinfo_commands` | one client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands players, score and info; the game stuffs a line into its command buffer |
+| `command_text` | a client's command with quotes and `$`: the game is handed the words as the server splits them |
+| `console` | the operator runs serverinfo, dumpuser, say, set, sv, heartbeat and kick; the kicked client's place goes through its zombie time |
+| `idle` | the game suspends itself on a server with no client; a client connects later, the game wakes and the client plays |
+| `serverrecord` | the operator starts a server demo with two clients in the game and stops it later while the game spawns and slides entities and sends an explosion; the demo's hash is in the hash file |
+| `downloads` | a client downloads a file a block at a time with `download` and `nextdl`, asks for a name the server refuses and one that is not there, and downloads another file with `download5` and `nextdl2` |
+| `loss` | two clients walk while datagrams are lost, repeated, swapped and delayed in both directions, and all the server's datagrams to one client are lost for three seconds, more than the frames the server keeps, while the game changes a configstring |
+| `timeout` | the operator sets the timeout to four seconds; one client stops sending, one leaves without a word, one stays; the server drops the first two as timed out |
+| `rate` | one client has a rate of 1000 and one the default, both in the near room among twenty moving entities; the server suppresses frames to the first |
+| `reliable_overflow` | the game prints forty long lines to one client in one frame, more than a reliable message holds; the server drops it |
 
 ## The server log
 
@@ -577,7 +626,8 @@ c 9
   (its header, its qport, its length, the first 16 hex digits of its SHA-256, the commands it carries: `str=` a string
   command, `info=` a userinfo, `move` the checksum, the acknowledged frame and the newest move command), and its bytes
   in hex; `out N`, a datagram the server sent, the same without the commands.
-- `con`: what the server printed.
+- `con`: what the server printed, with the home folder written as `~` as in the trace lines, so a path on the console is
+  the same in every play.
 - `version`: the version in the serverinfo, when it changes. Like the `host` line it is in no hash, so a release does
   not move the hash files; the diff reports it when it differs between the two logs, and `svplay.py` checks that it is
   the version of the tree's `KP_RELEASE`. The `sv` line's serverinfo leaves it out.
@@ -589,6 +639,12 @@ c 9
   `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
   client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
   lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+- The game-interface trace, with `--trace on`: `ge NAME fields` a call into the game, written when it is made (a second
+  `ge NAME -> fields` line for the exports that return something), and `gi NAME fields [-> fields]` a call the game
+  made, written when it returns, with its result after `->`. Every call of both tables is written, with the same
+  field names as the log's other lines (`gi trace start= mins= maxs= end= pass= mask= -> frac= endpos= ...`).
+  Entities are their numbers (`-` for none), allocations running numbers (`block=#3`), the home folder `~`; never an
+  address. Lines before the first wake follow the header.
 
 **The hash file** (`server/hashes/<scenario>.svhash`):
 
@@ -601,11 +657,19 @@ reference preset=linux-gcc
 set profile=<16 hex> wake=any
 wire clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
 state ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
+trace ticks=61 calls=<trace lines> ge=<16 hex> gi=<16 hex> blocks=<4 hex per 10 frames>
+file demos/rigdemo.dm2 sha256=<16 hex>
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
-  says where it starts. It is the check that what the clients receive did not change.
+  says where it starts. It is the check that what the clients receive did not change. A datagram that holds the
+  server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
+  not move it.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- `file PATH sha256=`: one line for each `file` line of the scenario (a `serverrecord` scenario has one), the first 16
+  hex digits of the SHA-256 of the file every play wrote.
+- `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the
+  calls the game made, `blocks` all of them per ten frames. GCC and Clang give the same.
 - `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
   `sv_enforcetime`, whatever the defaults are), and `wake=any`: both wake schedules give these hashes. GCC and Clang
   give the same file; there are no `raw` lines.
@@ -614,10 +678,12 @@ The numbers that are random in a real server repeat in a play: the spawn count c
 which the host seeds with `sv_seed 1`, and the challenges from the system's random source, which the host's system
 layer gives as a fixed sequence.
 
-A scenario's check: it is played twice under `--wake every` and once under `--wake events`, each time in a new home
-folder. Every play must end without an error and meet the scenario's `expect` lines; the two plays under the same
-schedule must give the same log; each client in the game must have been sent a datagram in every ten server frames;
-the two schedules must give the same hashes; and those must be the hash file's. A scenario plays in well under a
+A scenario's check: it is played twice under `--wake every`, once under `--wake events` and once more under
+`--wake every` with `--trace off`, each time in a new home folder. Every play must end without an error and meet the
+scenario's `expect` lines; the two plays under the same schedule must give the same log; each client in the game must
+have been sent a datagram in every ten server frames (but a client with an `expect N gaps` line); the two schedules must give the same hashes; the play without
+the trace must hold no trace line and give the same `wire` and `state` lines as the others (the trace changes nothing
+the server does); and the hashes must be the hash file's. A scenario plays in well under a
 second.
 
 ```
@@ -648,7 +714,11 @@ numbered in the order they appear) and each move's checksum byte by `<sum>` wher
 gives; lengths and hashes are those of the bytes with the symbols. Two such logs are SAME normalised.
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
-does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which
+does, then bless it on `linux-gcc` and check it on `linux-clang`. A scenario has `maxclients` (the door is entity
+`door`, the first entity it spawns `first`), `set (name, value)` for the server's settings, `file (path)` for a file the play writes, and its clients from
+`client (join, leave, options=(...), query=False, rate=...)`: the options are the client line's (`challenge=wrong`,
+`rejoin=T`, `silent`), a query client's file holds `oob (text)` and `wait (msec)` lines only, and a player's holds
+`move`, `cmd` and `wait`. A pull request that changes a hash file says which
 keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scenarios and the diff's tests.
 
 ## The real engine

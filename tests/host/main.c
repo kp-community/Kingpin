@@ -50,7 +50,7 @@ static int		num_at, next_at;
 static int		msec = 10, max_frames = 100000;
 static FILE		*configstrings, *clrec, *svrec;
 static qboolean	demo_started, demo_ended;
-static qboolean	server, wake_events;
+static qboolean	server, wake_events, trace_off;
 static int		server_end;				// when the server scenario ends (its end line)
 static int		sockets;				// the most sockets the process held in server mode
 static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
@@ -62,7 +62,8 @@ static void Usage (void)
 		"  kphost --home DIR [--msec N] [--frames N] [--configstrings FILE]\n"
 		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
 		"         [+engine command line]\n"
-		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]\n");
+		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events]\n"
+		"         [--trace on|off] [+engine command line]\n");
 	exit (2);
 }
 
@@ -195,10 +196,11 @@ static qboolean Number (const char *word, int *v)
 	return word[0] >= '0' && word[0] <= '9' && !*end && n <= INT_MAX;
 }
 
-// a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT", the input file in the scenario's folder
+// a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]", the input file in the scenario's folder;
+// the options are challenge=wrong, rejoin=T and silent (svclient.c)
 static qboolean AddClient (const char *path, char *line)
 {
-	char		*address, *input, file[MAX_OSPATH], error[MAX_OSPATH + 128];
+	char		*address, *input, file[1024], error[sizeof(file) + 128];
 	const char	*slash = strrchr (path, '/');
 	int			number, qport, join, leave;
 
@@ -208,19 +210,26 @@ static qboolean AddClient (const char *path, char *line)
 	if (!Number (Word (&line), &qport) || !Number (Word (&line), &join) || !Number (Word (&line), &leave))
 		return false;
 	input = Word (&line);
-	if (!input[0] || *line)
+	if (!input[0])
 		return false;
-	snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input);
+	if (snprintf (file, sizeof(file), "%.*s%s", slash ? (int)(slash - path + 1) : 0, path, input) >= (int)sizeof(file))
+	{
+		fprintf (stderr, "kphost: %s: the path of %s is too long\n", path, input);
+		exit (2);
+	}
 	if (!Svclient_Add (number, address, qport, file, join, leave, error, sizeof(error)))
 	{
 		fprintf (stderr, "kphost: %s: %s\n", path, error);
 		exit (2);
 	}
+	while (*line)
+		if (!Svclient_Option (number, Word (&line)))
+			return false;
 	return true;
 }
 
 // a server scenario (tests/README.md, "The server scenarios"): its map, its settings, its scripted clients, the
-// operator's lines and its end; the stub game reads its sv lines (Host_Scene), svplay.py its expect lines
+// operator's lines and its end; the stub game reads its sv lines (Host_Scene), svplay.py its expect and file lines
 static void ReadServer (const char *path)
 {
 	char		*s, *line, *verb, *name, *value;
@@ -230,7 +239,8 @@ static void ReadServer (const char *path)
 	ReadText (path);
 	for (s = scene_cl, n = 1; (line = NextLine (&s)); n++)
 	{
-		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7))
+		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7)
+			|| !strncmp (line, "file ", 5))
 			continue;
 		verb = Word (&line);
 		if (!strcmp (verb, "map") && line[0])
@@ -249,6 +259,8 @@ static void ReadServer (const char *path)
 		else if (!strcmp (verb, "end") && Number (Word (&line), &time) && time > 0)
 			server_end = time;
 		else if (!strcmp (verb, "client") && AddClient (path, line))
+			line = "";
+		else if (!strcmp (verb, "net") && Host_Impair (line))
 			line = "";
 		else
 			line = verb;
@@ -278,6 +290,11 @@ char *Host_ConsoleInput (void)
 	if (server && next_at < num_at && at[next_at].frame <= host_time)
 		return at[next_at++].command;
 	return NULL;
+}
+
+int Host_Traced (void)
+{
+	return server && !trace_off;
 }
 
 // appends arguments, up to a NULL, to the engine's command line
@@ -327,6 +344,9 @@ static void Options (int argc, char **argv)
 		else if (!strcmp (argv[i], "--wake") && i + 1 < argc && (!strcmp (argv[i + 1], "every")
 			|| !strcmp (argv[i + 1], "events")))
 			wake_events = !strcmp (argv[++i], "events");
+		else if (!strcmp (argv[i], "--trace") && i + 1 < argc && server && (!strcmp (argv[i + 1], "on")
+			|| !strcmp (argv[i + 1], "off")))
+			trace_off = !strcmp (argv[++i], "off");
 		else if (!strcmp (argv[i], "--at") && i + 2 < argc && !server)
 		{
 			AddAt (atoi (argv[i + 1]), argv[i + 2]);
@@ -418,7 +438,7 @@ static qboolean Run (void)
 Server mode: the wakes until Sys_Quit (the scenario's end); false when the run failed first. Before each wake the
 scripted clients send what is due, and the server reads it in the wake. With --wake every the server wakes every
 millisecond, the nearest picture of the dedicated server's own loop; with --wake events only when a client sends, an
-operator's line or the next server frame is due (SV_Frame's sv.time).
+operator's line, the next held datagram (Host_NextHeld) or the next server frame is due (SV_Frame's sv.time).
 */
 static qboolean RunServer (void)
 {
@@ -434,6 +454,8 @@ static qboolean RunServer (void)
 			next = now + (due < 1 ? 1 : due > 100 ? 100 : due);
 			if (Svclient_NextDue () < next)
 				next = Svclient_NextDue ();
+			if (Host_NextHeld () < next)
+				next = Host_NextHeld ();
 			if (next_at < num_at && at[next_at].frame < next)
 				next = at[next_at].frame;
 			if (next <= now)
@@ -447,6 +469,7 @@ static qboolean RunServer (void)
 
 		host_time = next;
 		Svrec_Wake (next, next - now);
+		Host_Release (next);
 		Svclient_Frame (next);
 		Qcommon_Frame (next - now);
 		Svrec_State ();

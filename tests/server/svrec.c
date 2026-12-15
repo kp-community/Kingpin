@@ -37,6 +37,7 @@ See the GNU General Public License for more details.
  *   cl <slot> state= name= field=...        the server's record of a client; client= is the scripted client at its
  *                                           address
  *   c <framenum>                            the end of the frame
+ *   ge NAME ... | gi NAME ...               a call into the game, a call the game made (gitrace.c)
  * Fields are written by name (rrfields.h); a line holds only what changed since it was last written.
  */
 #include "../../server/server.h"
@@ -427,8 +428,18 @@ void Svrec_Print (const char *text)
 	if (!Line ())
 		return;
 	RR_Printf (&buf, "con ");
-	RR_PutString (&buf, text);
+	RR_PutHomeString (&buf, text, getenv ("HOME"));
 	RR_Printf (&buf, "\n");
+	Flush ();
+}
+
+void Svrec_Trace (const char *text)
+{
+	if (!out)
+		return;
+	if (woken)
+		Line ();
+	RR_Printf (&buf, "%s", text);
 	Flush ();
 }
 

@@ -6,3 +6,4 @@ reference preset=linux-gcc
 set profile=b7ae7c39a09804af wake=any
 wire clients=2 ticks=143 all=7d066c0f64187131 per=1:b6be7d761b9ab5bd,2:47a4b5d1a8de2e8f blocks=0110f91ca614285d6841e111b10d9f25ebb11aca5339859b13c0fa2a0c37
 state ticks=143 q=4aafd86bac75fc50 ev=0bf86440604959af blocks=d812c10dcb29cb9a5d9712364c1b4c322463fe9e7b8087a53beee71090b3
+trace ticks=143 calls=4079 ge=1c4ecbcd800852ca gi=158e19f84e8b7195 blocks=7642a411c1a471458d929518ac733420bac3d7aa421aa2622ac2a51d13f6

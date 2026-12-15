@@ -18,10 +18,13 @@ See the GNU General Public License for more details.
  *   info "<userinfo>"                      the first: the userinfo it connects with; later: a userinfo change
  *   u <msec> [field=value...]              a move command lasting msec milliseconds (rrfields.h's usercmd_t names);
  *                                          the fields it does not name keep the last move's values
- *   cmd "<command>"                        a string command a player's client sends (say, say_team)
+ *   cmd "<command>"                        a string command a player's client sends (say, say_team, players, ...)
  *   wait <msec>                            nothing is sent for msec milliseconds
- * Lines starting with # are comments. Anything else, a string with a quote, a semicolon or a control character, or a
- * command outside the list is refused: a scripted client sends only what the engine's client writes.
+ *   oob "<text>"                           a connectionless datagram (status, info, ping, ack, rcon)
+ * A file whose first line is oob is a query client's: it holds oob and wait lines only and never connects; any other
+ * file is a player's and holds no oob line. Lines starting with # are comments. Anything else, a string with a
+ * semicolon or a control character (and, except in a cmd, a quote; a cmd may hold quotes in pairs), or a command
+ * outside the list is refused: a scripted client sends only what the engine's client writes.
  */
 #include "../../qcommon/qcommon.h"
 #include "../replay/rrtext.h"
@@ -32,28 +35,36 @@ See the GNU General Public License for more details.
 #define SVIN_TEXT	200		// the longest string command
 #define SVIN_LONGEST	600000	// the longest silence
 
-static const char	*commands[] = { "say", "say_team", NULL };
+static const char	*commands[] = { "say", "say_team", "players", "score", "info", "download", "nextdl", "download5",
+	"nextdl2", NULL };
+static const char	*queries[] = { "status", "info", "ping", "ack", "rcon", NULL };
 
-// a string a client may send: no quote, semicolon or control character, shorter than size
-static qboolean SafeText (const char *s, size_t size)
+// a string a client may send: no semicolon or control character, shorter than size, and no quote unless pairs allows
+// them in an even number
+static qboolean SafeText (const char *s, size_t size, qboolean pairs)
 {
 	const unsigned char	*p;
+	int					quotes = 0;
 
 	if (!s || strlen (s) >= size)
 		return false;
 	for (p = (const unsigned char *)s; *p; p++)
-		if (*p < 0x20 || *p > 0x7e || *p == '"' || *p == ';')
+	{
+		if (*p < 0x20 || *p > 0x7e || *p == ';' || (*p == '"' && !pairs))
 			return false;
-	return true;
+		quotes += *p == '"';
+	}
+	return !(quotes & 1);
 }
 
-static qboolean Command (const char *s)
+// whether the string's first word is in the list
+static qboolean Listed (const char *s, const char **list)
 {
 	int		i;
 	size_t	n = strcspn (s, " ");
 
-	for (i = 0; commands[i]; i++)
-		if (strlen (commands[i]) == n && !strncmp (s, commands[i], n))
+	for (i = 0; list[i]; i++)
+		if (strlen (list[i]) == n && !strncmp (s, list[i], n))
 			return true;
 	return false;
 }
@@ -86,9 +97,9 @@ static const char *Text (svin_t *in, const rr_line_t *t)
 	const char	*verb = RR_Arg (t, 0), *arg = RR_Arg (t, 1);
 	svin_item_t	*item;
 
-	if (t->n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT))
+	if (t->n != 2 || !SafeText (arg, !strcmp (verb, "info") ? MAX_INFO_STRING : SVIN_TEXT, !strcmp (verb, "cmd")))
 		return "not one quoted string a client sends";
-	if (!strcmp (verb, "cmd") && !Command (arg))
+	if (!strcmp (verb, "cmd") && !Listed (arg, commands))
 		return "not a command a scripted client sends";
 	if (!in->info[0])
 	{
@@ -96,6 +107,20 @@ static const char *Text (svin_t *in, const rr_line_t *t)
 		return NULL;
 	}
 	item = NewItem (in, !strcmp (verb, "info") ? SVIN_INFO : SVIN_CMD);
+	if (!item || !(item->text = Copy (arg)))
+		return "out of memory";
+	return NULL;
+}
+
+// an oob line; NULL when it is good, otherwise why not
+static const char *Query (svin_t *in, const rr_line_t *t)
+{
+	const char	*arg = RR_Arg (t, 1);
+	svin_item_t	*item;
+
+	if (t->n != 2 || !SafeText (arg, SVIN_TEXT, false) || !Listed (arg, queries))
+		return "not one quoted query a scripted client sends";
+	item = NewItem (in, SVIN_OOB);
 	if (!item || !(item->text = Copy (arg)))
 		return "out of memory";
 	return NULL;
@@ -141,8 +166,17 @@ static const char *Line (svin_t *in, const char *line, usercmd_t *last)
 
 	if (!RR_Tokenize (line, &t) || !(verb = RR_Arg (&t, 0)) || verb[0] == '#')
 		return NULL;
-	if (!in->info[0] && strcmp (verb, "info"))
-		return "the first line after the header is the userinfo (info)";
+	if (!in->info[0] && !in->query)
+	{
+		if (!strcmp (verb, "oob"))
+			in->query = true;
+		else if (strcmp (verb, "info"))
+			return "the first line after the header is the userinfo (info), or oob in a query client's file";
+	}
+	if (!strcmp (verb, "oob"))
+		return in->query ? Query (in, &t) : "a player's input file has no oob line";
+	if (in->query && strcmp (verb, "wait"))
+		return "a query client sends oob and wait lines only";
 	if (!strcmp (verb, "info") || !strcmp (verb, "cmd"))
 		return Text (in, &t);
 	if (!strcmp (verb, "u") || !strcmp (verb, "wait"))
@@ -175,12 +209,13 @@ qboolean SVIN_Read (const char *path, svin_t *in, char *error, int size)
 			why = Line (in, line, &last);
 	}
 	fclose (f);
-	for (i = 0; i < in->count && in->items[i].kind != SVIN_MOVE; i++)
+	for (i = 0; i < in->count && in->items[i].kind != (in->query ? SVIN_OOB : SVIN_MOVE); i++)
 		;
 	if (why)
 		snprintf (error, size, "%s line %d: %s", path, n - 1, why);
-	else if (!in->info[0] || i == in->count)
-		snprintf (error, size, "%s: no userinfo (info), or no move command (u)", path);
+	else if (in->query ? i == in->count : (!in->info[0] || i == in->count))
+		snprintf (error, size, in->query ? "%s: no query (oob)" : "%s: no userinfo (info), or no move command (u)",
+			path);
 	else
 		return true;
 	SVIN_Free (in);
