@@ -16,8 +16,9 @@ See the GNU General Public License for more details.
 /*
  * gl_crash.c: problem reports.
  *
- * Reports go to <gamedir>/kp-refgl-reports/<date-time>-<kind>/ (or %LOCALAPPDATA%\kp-refgl\reports when the game
- * folder cannot be written), one folder per problem, for the player to attach to a bug report. Nothing is sent anywhere.
+ * Reports go to <gamedir>/community-kingpin-reports/<date-time>-<kind>/ (or %LOCALAPPDATA%\community-kingpin\reports
+ * when the game folder cannot be written), one folder per problem, for the player to attach to a bug report. Nothing is
+ * sent anywhere.
  *
  *  - The session record: a small file mapped into memory while the renderer runs (session.dat). It holds the build,
  *    the host, Windows and GL versions, what the renderer is doing (stage, console command, map, last asset, frame
@@ -584,7 +585,7 @@ static void CR_WriteCrash (int inline_write)
 
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text ("kp-refgl crash report\r\n\r\n");
+	CR_Text (REF_PRODUCT_NAME " crash report\r\n\r\n");
 	CR_Text ("exception  %08lX %s\r\n", er->ExceptionCode, CR_CodeName (er->ExceptionCode));
 	if (CR_ModuleOf ((DWORD_PTR)er->ExceptionAddress, &base, name, sizeof (name)))
 		CR_Text ("address    %s+0x%08lX\r\n", name, (DWORD)((DWORD_PTR)er->ExceptionAddress - base));
@@ -878,7 +879,7 @@ static void CR_Previous (const char *file)
 		return;
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text ("kp-refgl report: the previous session ended unexpectedly\r\n\r\n");
+	CR_Text (REF_PRODUCT_NAME " report: the previous session ended unexpectedly\r\n\r\n");
 	CR_Text ("The game stopped without shutting the renderer down and the renderer saw no crash of its own. ");
 	if (old.exitnote[0])
 		CR_Text ("It exited normally from Windows' point of view (see \"exit\" below and the stack at exit).\r\n\r\n");
@@ -892,8 +893,7 @@ static void CR_Previous (const char *file)
 }
 
 static const char cr_readme[] =
-	"kp-refgl problem reports\r\n"
-	"========================\r\n\r\n"
+	REF_PRODUCT_NAME " problem reports\r\n\r\n"
 	"Each folder here is one problem: a crash, a fatal error, a session that ended unexpectedly, or a report made\r\n"
 	"with the r_bugreport console command. To report a problem, zip the folder and attach it to your bug report, with what\r\n"
 	"you were doing. Nothing is ever sent anywhere by the renderer.\r\n\r\n"
@@ -1035,7 +1035,7 @@ static void CR_SysError (int err_level, char *fmt, ...)
 		{
 			cr_textlen = 0;
 			cr_text[0] = 0;
-			CR_Text ("kp-refgl report: a fatal error ended the game\r\n\r\n");
+			CR_Text (REF_PRODUCT_NAME " report: a fatal error ended the game\r\n\r\n");
 			CR_Text ("error      %s\r\n", text);
 			CR_Text ("\r\nstack at the error (code addresses, newest first; * = renderer):\r\n");
 			CR_StackList (0, &here, (const DWORD_PTR *)((NT_TIB *)NtCurrentTeb ())->StackBase, cr_stack, sizeof (cr_stack));
@@ -1294,7 +1294,7 @@ static void CR_BugReport_f (void)
 
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text ("kp-refgl problem report (r_bugreport)\r\n\r\n");
+	CR_Text (REF_PRODUCT_NAME " problem report (r_bugreport)\r\n\r\n");
 	if (ri.Cmd_Argc () > 1)
 	{
 		CR_Text ("note      ");
@@ -1388,7 +1388,7 @@ static void CR_CrashTest_f (void)
 		ri.Sys_Error (ERR_FATAL, "r_crashtest: a fatal error on purpose");
 	else
 		ri.Con_Printf (PRINT_ALL, "usage: r_crashtest null|driver|stack|exit|kill|error\n"
-			"  ends the game on purpose to check the problem reports (see kp-refgl-reports)\n");
+			"  ends the game on purpose to check the problem reports (see " REF_REPORTS_DIR ")\n");
 }
 
 /*
@@ -1428,7 +1428,7 @@ void CR_Start (void)
 		return;
 
 	gamedir = ri.FS_Gamedir ();
-	Com_sprintf (root, sizeof (root), "%s\\kp-refgl-reports", gamedir && gamedir[0] ? gamedir : ".");
+	Com_sprintf (root, sizeof (root), "%s\\" REF_REPORTS_DIR, gamedir && gamedir[0] ? gamedir : ".");
 	if (!CR_TryRoot (root))
 	{
 		char	local[MAX_PATH];
@@ -1437,9 +1437,9 @@ void CR_Start (void)
 		cr_root[0] = 0;
 		if (!n || n >= sizeof (local) - 32)
 			return;
-		Com_sprintf (root, sizeof (root), "%s\\kp-refgl", local);
+		Com_sprintf (root, sizeof (root), "%s\\" REF_LOCAL_DIR, local);
 		CreateDirectoryA (root, NULL);
-		Com_sprintf (root, sizeof (root), "%s\\kp-refgl\\reports", local);
+		Com_sprintf (root, sizeof (root), "%s\\" REF_LOCAL_DIR "\\reports", local);
 		if (!CR_TryRoot (root))
 		{
 			cr_root[0] = 0;
@@ -1494,7 +1494,7 @@ void CR_Stop (void)
 		{
 			cr_textlen = 0;
 			cr_text[0] = 0;
-			CR_Text ("kp-refgl report: the game shut down after an exception the renderer did not count as its own crash\r\n\r\n");
+			CR_Text (REF_PRODUCT_NAME " report: the game shut down after an exception the renderer did not count as its own crash\r\n\r\n");
 			CR_TextRecord (cr);
 			Com_sprintf (path, sizeof (path), "%s\\report.txt", dir);
 			CR_WriteFile (path, cr_text, cr_textlen);

@@ -6,6 +6,7 @@
 #include <winver.h>
 #include "kp_build.h"
 #include "resource.h"
+#include "../ref_gl/ref_version.h"
 
 IDI_ICON1 ICON "kingpin.ico"
 
@@ -22,7 +23,7 @@ BEGIN
 	BEGIN
 		BLOCK "040904B0"
 		BEGIN
-			VALUE "ProductName",		"kp-engine"
+			VALUE "ProductName",		REF_PRODUCT_NAME
 			VALUE "ProductVersion",		KP_BUILD_RELEASE "+" KP_BUILD_REVISION
 			VALUE "FileVersion",		KP_BUILD_RELEASE
 			VALUE "FileDescription",	"Engine for Kingpin: Life of Crime"

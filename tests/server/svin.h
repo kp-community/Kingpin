@@ -21,7 +21,8 @@ typedef enum
 	SVIN_MOVE,		// a move command, sent in a datagram of its own; the next item waits its msec
 	SVIN_CMD,		// a string command, sent with the next datagram
 	SVIN_INFO,		// a new userinfo, sent with the next datagram
-	SVIN_WAIT		// nothing is sent for a time
+	SVIN_WAIT,		// nothing is sent for a time
+	SVIN_OOB		// a connectionless datagram, sent at once; a query client's only kind besides wait
 } svin_kind_t;
 
 typedef struct
@@ -37,6 +38,7 @@ typedef struct
 	char		info[MAX_INFO_STRING];	// the userinfo the client connects with
 	svin_item_t	*items;
 	int			count;
+	qboolean	query;					// a query client: oob and wait lines only, it never connects
 } svin_t;
 
 qboolean	SVIN_Read (const char *path, svin_t *in, char *error, int size);	// false: error says why

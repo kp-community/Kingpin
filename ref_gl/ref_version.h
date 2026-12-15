@@ -13,13 +13,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 
-// ref_version.h -- the renderer's version: the one place to change it (the version resource, the start-up console
-// line and GetRefVersion read it)
+// ref_version.h -- the project's name and the renderer's version: the one place to change them (the version
+// resources, the start-up console line, GetRefVersion and the problem reports read them)
 
 #ifndef REF_VERSION_H
 #define REF_VERSION_H
 
-#define REF_PRODUCT_NAME		"kp-refgl"
+#define REF_PRODUCT_NAME		"Community Kingpin"
+// problem reports go to REF_REPORTS_DIR in the game folder, or to REF_LOCAL_DIR\reports under %LOCALAPPDATA%
+#define REF_LOCAL_DIR			"community-kingpin"
+#define REF_REPORTS_DIR			REF_LOCAL_DIR "-reports"
 #define REF_VERSION_MAJOR		1
 #define REF_VERSION_MINOR		3
 #define REF_VERSION_PATCH		0
