@@ -49,7 +49,6 @@ unsigned	own_palette_rgba[256];
 
 // state of the image being loaded
 char		gl_loading_name[64];	// its name as the caller gave it to GL_FindImage
-static int	gl_load_scaled = 1;		// 0 while a sprite image loads: the upload then applies gamma only
 
 // the largest texture the upload functions produce. 256 for everything the original loaders
 // (LoadTGA, LoadPCX) decode, as in retail; GL_FindImage raises it while it uploads an image GL_DecodeImage decoded.
@@ -69,8 +68,9 @@ static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
 // the tables GL_LightScaleTexture runs over an image whose .props leaves `texture scale` auto, as the community patch picks them
 typedef enum
 {
-	LIGHT_CLASS_DEFAULT,	// intensity and gamma; gamma only when not mipmapped, or a sprite
+	LIGHT_CLASS_DEFAULT,	// intensity and gamma; gamma only when not mipmapped
 	LIGHT_CLASS_NONE,		// one of the unscaled_pics: neither table
+	LIGHT_CLASS_SPRITE,		// an it_sprite image (sprite frames, player and MDX skins): gamma only
 	LIGHT_CLASS_SKY			// an it_sky image (the sky faces, and the effect pictures loaded as it_sky): skytable only
 } lightclass_t;
 
@@ -86,6 +86,8 @@ static lightclass_t GL_LightClass (const image_t *image)
 
 	if (image->type == it_sky)
 		return LIGHT_CLASS_SKY;
+	if (image->type == it_sprite)
+		return LIGHT_CLASS_SPRITE;
 	if (image->type == it_pic)
 	{
 		for (i = 0 ; i < (int)(sizeof(unscaled_pics) / sizeof(unscaled_pics[0])) ; i++)
@@ -1083,6 +1085,8 @@ void GL_LightScaleTexture (unsigned *in, int inwidth, int inheight, qboolean onl
 {
 	if ( gl_upload_raw || gl_upload_scale == 3 || (!gl_upload_scale && gl_upload_lightclass == LIGHT_CLASS_NONE) )
 		return;
+	if ( gl_upload_lightclass == LIGHT_CLASS_SPRITE )
+		only_gamma = 1;
 	if ( gl_upload_scale == 1 )
 		only_gamma = 0;
 	else if ( gl_upload_scale == 2 )
@@ -1383,8 +1387,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	if (gl_upload_clarity_scope)
 		GL_UploadClarity (scaled, scaled_width, scaled_height);
 
-	// a sprite image gets gamma only
-	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !gl_load_scaled || !mipmap);
+	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap);
 
 	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
@@ -2598,8 +2601,6 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 		}
 	}
 
-	if (type == it_sprite)
-		gl_load_scaled = 0;
 	GL_UploadSetup (props, type);
 
 	// load it: a PNG / JPEG standing in for the file, the hires overlay, then the file itself
@@ -2619,7 +2620,6 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 
 	image->props = props;
 	GL_ImageWrap (image);
-	gl_load_scaled = 1;
 	return image;
 }
 
@@ -2773,15 +2773,12 @@ void GL_ImageJobDone (gl_imgjob_t *job)
 	{
 		sequence = image->registration_sequence;
 		spec_alpha = tex_spec_alpha;
-		if (image->type == it_sprite)
-			gl_load_scaled = 0;
 		GL_UploadSetup ((rm_propset_t *)image->props, image->type);
 		tex_spec_alpha = job->spec_alpha;
 		gl_upload_into = image;
 		GL_FinishLoad (&job->res, image->name, image->type);
 		tex_spec_alpha = spec_alpha;
 		GL_UploadClear ();
-		gl_load_scaled = 1;
 		GL_ImageWrap (image);
 		image->registration_sequence = sequence;
 	}
