@@ -866,6 +866,20 @@ in `itype`: size, upload size, alpha and type of the image, with a PNG or JPEG b
 data, palettes and the pixel data), `images` (PNG and JPEG decoding and refusals, the length of a file name, small and
 large pictures, the types the folders give, and replacements).
 
+**Sounds** (`formats/wav.py`, `codec.c`, `sound.c`). `wav.py` builds RIFF / WAVE files from chunks (fmt of 16, 18 or 40 bytes,
+WAVE_FORMAT_EXTENSIBLE, data, cue, and the LIST "mark" chunk the 1999 loader reads as a loop length) and has `check()`,
+which states what the whole-file check (`SND_WavInfo`) must make of a file: its values or the reason it refuses it, and
+the floats the samples become (`floats()`). `kploader` has two sound loaders, `wav` (`codec.c`: `SND_WavInfo` and a hash
+of the floats of `SND_WavFloats`) and `ogg` (`SND_OggDecode`), which compile the engine's `client/snd_codec.c` as it is.
+In the headless host the `sound` loader (`sound.c`) runs `S_LoadSound` on a `sound/` file, as the mixer asks for a
+sound, and reports the cache: length, sample width, loop start, rate and stereo (the 1999 path for a mono 8 or 16 bit file,
+the float path with the band-limited resampler for the rest), or the line the engine printed when it refused the file; the
+host's mixer rate (22050 Hz) and its 16-bit sound width are what `cases/wav.py` expects. The group `wav` has every row
+of table 2.12 (the RIFF header, the chunk walk, the fmt chunk, format tags, channels, sample sizes, block align, rates
+with the `retail` flag at 44100 and 44101 Hz, data lengths, cue and LIST loop marks) and the refusals of the Ogg Vorbis
+reader (not Ogg, cut short, another codec, a damaged page). A valid Ogg Vorbis file cannot be written without an encoder:
+decoding is left to the kp-tools tests and to fuzzing.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and

@@ -891,6 +891,22 @@ static void Run_Find (const char *file)
 }
 
 // the PNG and JPEG decoder on the file: the pixels, or the reason it gives
+// the sound file readers (codec.c) on the case's file
+void Codec_Wav (FILE *out, const char *name, const unsigned char *data, int len);
+void Codec_Ogg (FILE *out, const char *name, const unsigned char *data, int len);
+
+static void Run_Sound (const char *file, int ogg)
+{
+	byte	*buf;
+	int		len = Imp_FS_LoadFile ((char *)file, (void **)&buf);
+
+	if (ogg)
+		Codec_Ogg (results, case_name, buf, len);
+	else
+		Codec_Wav (results, case_name, buf, len);
+	Imp_FS_FreeFile (buf);
+}
+
 static void Run_Decode (const char *file)
 {
 	byte		*buf, *pixels;
@@ -989,6 +1005,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		Run_Find (file);
 	else if (!strcmp (loader, "decode"))
 		Run_Decode (file);
+	else if (!strcmp (loader, "wav") || !strcmp (loader, "ogg"))
+		Run_Sound (file, loader[0] == 'o');
 	else
 	{
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);

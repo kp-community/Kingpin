@@ -191,6 +191,9 @@ static void Run_CmapCache (const char *name, const char *file)
 		fprintf (results, " after_flush=drop after_flush_msg=\"%s\"\n", Quoted ());
 }
 
+// the sound loader (sound.c)
+void Loader_RunSound (FILE *results, const char *name, const char *file);
+
 // the cases of the manifest that are side engine (of the group, or the one named): 0 when all ran
 int Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only)
 {
@@ -228,6 +231,8 @@ int Loader_RunCases (const char *manifest_path, const char *out_path, const char
 			Run_CmapCache (name, file);
 		else if (!strcmp (loader, "names"))
 			Run_Names (name, file);
+		else if (!strcmp (loader, "sound"))
+			Loader_RunSound (results, name, file);
 		else
 		{
 			fprintf (stderr, "case %s: no loader %s\n", name, loader);

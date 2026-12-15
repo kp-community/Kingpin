@@ -116,6 +116,17 @@ DECLARED_PARTS = (
     "IMG-02",
     "IMG-03",
     "IMG-REP",
+    "WAV-01",
+    "WAV-02",
+    "WAV-03",
+    "WAV-04",
+    "WAV-05",
+    "WAV-06",
+    "WAV-07",
+    "WAV-08",
+    "WAV-09",
+    "WAV-10",
+    "WAV-11",
 )
 
 
@@ -203,6 +214,9 @@ class Case:
         return {**derived, **{k: v.replace("{file}", file) for k, v in want.fields.items()}}
 
 
+_loaded: dict[str, list[Case]] = {}  # a group is made once (some cases are big)
+
+
 def groups() -> list[str]:
     """the group names: one for each cases/GROUP.py"""
     return sorted(p.stem for p in Path(__file__).parent.glob("*.py") if p.stem != "__init__")
@@ -210,7 +224,9 @@ def groups() -> list[str]:
 
 def load(group: str) -> list[Case]:
     """the cases of a group, each with its group set"""
-    out = list(importlib.import_module(f"loaders.cases.{group}").cases())
+    if group not in _loaded:
+        _loaded[group] = list(importlib.import_module(f"loaders.cases.{group}").cases())
+    out = _loaded[group]
     for c in out:
         c.group = group
     return out
