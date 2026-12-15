@@ -238,7 +238,8 @@ def _many(root: Path) -> None:
 
 
 def _damaged(root: Path) -> None:
-    """files the renderer refuses: maps whose lumps or nodes do not fit, a picture and a sprite model that end early"""
+    """files the renderer refuses: maps whose lumps or nodes do not fit, pictures (one with a .props) and a sprite model
+    that end early"""
     rooms = bsp.two_rooms("gen")
     lump_planes, lump_nodes = 1, 4
     outside = bytearray(rooms)
@@ -256,6 +257,8 @@ def _damaged(root: Path) -> None:
     struct.pack_into("<i", loop, nodes_ofs + 4, 0)  # the first node's first child is the first node
     write(root, "maps/gen_bad_nodeloop.bsp", bytes(loop))
     write(root, "textures/gen/damaged.tga", texture((200, 60, 60), (240, 220, 220))[:200])
+    write(root, "textures/gen/damaged_props.tga", texture((200, 60, 60), (240, 220, 220))[:200])
+    write(root, "textures/gen/damaged_props.tga.props", b"texture scale = raw\ntexture max size = 16\n")
     write(root, "sprites/gen_damaged.sp2", formats.sp2([(16, 16, 8, 8, "sprites/gen_flare.tga")] * 2)[:100])
 
 
