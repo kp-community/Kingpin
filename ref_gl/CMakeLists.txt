@@ -28,7 +28,7 @@ set(REF_GL_SOURCES
 	${REF_GL_PLATFORM_SOURCES}
 	gl_envmap.c gl_sprfx.c gl_part.c gl_mlight.c gl_refl.c gl_lpaint.c
 	gl_prof.c gl_fx.c gl_glstate.c gl_fxtest.c gl_mdigest.c gl_imgdec.c
-	gl_imgenc.c gl_rmload.c gl_rmhd.c gl_rmgltf.c gl_rmmd3.c gl_rmskel.c gl_rmanim.c gl_rmprops.c
+	gl_imgenc.c gl_rmload.c gl_rmhd.c gl_rmgltf.c gl_rmgltfskin.c gl_rmmd3.c gl_rmskel.c gl_rmanim.c gl_rmprops.c
 	gl_cgltf.c gl_rmdraw.c gl_rmgpu.c gl_rworld.c gl_rovl.c gl_rdrip.c
 	gl_post.c gl_rmtest.c gl_caps.c gl_buffer.c gl_program.c gl_vstate.c
 	gl_selftest.c mikktspace.c gl_logstats.c gl_clarity.c gl_crash.c
