@@ -22,6 +22,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -206,7 +207,7 @@ def selftest() -> int:
 # ---- cases: the files, and the manifest kploader reads ----
 
 
-def write_cases(out: Path) -> list[Case]:
+def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
     """OUT/game/main/<folder>/c<number>.<ext> for each case, the files the renderer needs to start (the palette), the
     home folder the loaders may write to, and OUT/cases.txt: a line for each case and side"""
     shutil.rmtree(out, ignore_errors=True)
@@ -217,7 +218,7 @@ def write_cases(out: Path) -> list[Case]:
     for rel, body in sidecar.fixtures().items():
         (main / rel).parent.mkdir(parents=True, exist_ok=True)
         (main / rel).write_bytes(body)
-    cases = case_list.all_cases()
+    cases = case_list.all_cases() if only is None else only
     files = case_list.file_names(cases)
     asked = case_list.asked_names(cases)
     lines = ["loadercases 1"]
@@ -302,9 +303,11 @@ def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
     return ""
 
 
-def compare(side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str) -> int:
+def compare(
+    side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str, files: dict[str, str] | None = None
+) -> int:
     """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed"""
-    files = case_list.file_names(case_list.all_cases())
+    files = files or case_list.file_names(case_list.all_cases())
     failed = known = 0
     cases = [c for c in cases if c.expect(side) is not None]
     for c in cases:
@@ -348,7 +351,7 @@ def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
             args.group,
         ]
         cwd = out / "game"
-    run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=300)  # noqa: S603
+    run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=900)  # noqa: S603
     print(run.stdout.strip().splitlines()[-1] if run.stdout.strip() else "")
     return f"{Path(args.exe).name} exited with {run.returncode}: {run.stderr.strip()[-300:]}"
 
@@ -365,6 +368,29 @@ def check(args: argparse.Namespace) -> int:
     return compare(args.side, cases, parsed, status)
 
 
+def worst(args: argparse.Namespace) -> int:
+    """one file at the loaders' limits: made in its own folder (nothing else is written), loaded, and checked"""
+    cases = case_list.worst_cases(args.name)
+    if not cases:
+        print(f"no worst-case file {args.name}")
+        return 1
+    if not any(c.expect(args.side) is not None for c in cases):
+        print(f"{args.name}: nothing to load on the {args.side} side")
+        return 0
+    out = Path(args.dir)
+    t0 = time.monotonic()
+    write_cases(out, cases)
+    print(f"made {len(cases)} cases in {time.monotonic() - t0:.1f} s, {sum(len(c.data) for c in cases)} bytes")
+    args.group = case_list.WORST
+    args.cases = str(out)
+    results = out / f"results-{args.side}-{args.group}.txt"
+    t0 = time.monotonic()
+    status = run_loader(args, out, results)
+    print(f"loaded in {time.monotonic() - t0:.1f} s")
+    parsed = parse_results(results.read_text()) if results.exists() else {}
+    return compare(args.side, cases, parsed, status, case_list.file_names(cases))
+
+
 def coverage() -> int:
     """every partition id the cases declare has a case"""
     have = {c.part for c in case_list.all_cases()}
@@ -378,7 +404,7 @@ def coverage() -> int:
     return 1 if missing or undeclared else 0
 
 
-def main() -> int:
+def main() -> int:  # noqa: PLR0911
     p = argparse.ArgumentParser(description="The loader tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest", help="check the formats against the generated maps")
@@ -389,8 +415,14 @@ def main() -> int:
     k.add_argument("--group", required=True)
     k.add_argument("--side", choices=["ref", "engine"], default="ref", help="ref: kploader, engine: kphost")
     k.add_argument("--exe", help="kploader or kphost; without it the results of an earlier run are read")
+    w = sub.add_parser("worst", help="make, load and check one file at the loaders' limits")
+    w.add_argument("name")
+    w.add_argument("--dir", required=True, help="the folder to make it in (emptied first)")
+    w.add_argument("--side", choices=["ref", "engine"], default="ref")
+    w.add_argument("--exe", required=True)
     li = sub.add_parser("list", help="list the groups")
     li.add_argument("--names", action="store_true", help="the names only")
+    li.add_argument("--worst", action="store_true", help="the names of the files at the limits")
     sub.add_parser("coverage", help="every declared partition has a case")
     a = p.parse_args()
     if a.cmd == "selftest":
@@ -400,7 +432,12 @@ def main() -> int:
         return 0
     if a.cmd == "check":
         return check(a)
+    if a.cmd == "worst":
+        return worst(a)
     if a.cmd == "list":
+        if a.worst:
+            print(chr(10).join(case_list.worst_names()))
+            return 0
         for g in case_list.groups():
             print(g if a.names else f"{g}: {len(case_list.load(g))} cases")
         return 0

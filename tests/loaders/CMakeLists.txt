@@ -73,3 +73,28 @@ foreach(_group IN LISTS _groups)
 		set_tests_properties(loader.engine.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT 300)
 	endif()
 endforeach()
+
+# the files at the loaders' limits: each is made, loaded and checked by a test of its own (label worst); the timeout is
+# three times the longest run on any preset (at least 10 seconds: most of a short run is the interpreter starting)
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --worst OUTPUT_VARIABLE _worst COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" _worst "${_worst}")
+set(_worst_seconds_tga_rle 10)
+set(_worst_seconds_mdx_frames 10)
+set(_worst_seconds_mdx_verts 10)
+set(_worst_seconds_wav_long 10)
+set(_worst_seconds_map_collision 20)
+set(_worst_seconds_map_render 30)
+foreach(_name IN LISTS _worst)
+	if(NOT _name)
+		continue()
+	endif()
+	add_test(NAME loader.worst.${_name}
+		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" worst ${_name} --dir "${CMAKE_CURRENT_BINARY_DIR}/worst/${_name}" --side ref --exe $<TARGET_FILE:kploader>)
+	set_tests_properties(loader.worst.${_name} PROPERTIES LABELS "worst;generated" TIMEOUT ${_worst_seconds_${_name}})
+	# the engine's loaders run in the headless test host, which builds outside Windows
+	if(NOT WIN32)
+		add_test(NAME loader.worst.${_name}.engine
+			COMMAND "${Python3_EXECUTABLE}" -B "${_run}" worst ${_name} --dir "${CMAKE_CURRENT_BINARY_DIR}/worst/${_name}-engine" --side engine --exe $<TARGET_FILE:kphost>)
+		set_tests_properties(loader.worst.${_name}.engine PROPERTIES LABELS "worst;generated" TIMEOUT ${_worst_seconds_${_name}})
+	endif()
+endforeach()

@@ -446,9 +446,26 @@ class Case:
 _loaded: dict[str, list[Case]] = {}  # a group is made once (some cases are big)
 
 
+# the files at the limits (worst.py) are not a group of the unit tests: each is made, loaded and checked by its own test
+WORST = "worst"
+
+
+def worst_cases(name: str) -> list[Case]:
+    """the cases of the worst-case file NAME (only that file is made)"""
+    out = list(importlib.import_module(f"loaders.cases.{WORST}").FILES[name]())
+    for c in out:
+        c.group = WORST
+    return out
+
+
+def worst_names() -> list[str]:
+    """the names of the worst-case files, in the order of the design"""
+    return list(importlib.import_module(f"loaders.cases.{WORST}").FILES)
+
+
 def groups() -> list[str]:
     """the group names: one for each cases/GROUP.py"""
-    return sorted(p.stem for p in Path(__file__).parent.glob("*.py") if p.stem != "__init__")
+    return sorted(p.stem for p in Path(__file__).parent.glob("*.py") if p.stem not in ("__init__", WORST))
 
 
 def load(group: str) -> list[Case]:

@@ -897,6 +897,17 @@ model (the loaders, which need a model and a file system: kp-tools `corpus.py` c
 `RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set players
 and the reading of the files from the file system (the replay scenes).
 
+**Files at the loaders' limits** (`cases/worst.py`, label `worst`). Each file sits on as many upper boundaries of the
+tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps full, four light styles on every face,
+lighting at four times Quake II's limit, 1024 models, visibility at its limit), `map_collision` (every count at the most the
+collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 4096 triangles, 64 skins, 9 sub-objects,
+effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
+rows, 8192 by 1, 1 by 8192) and `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono). Nothing large is
+committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
+is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with a timeout of three times the
+longest run. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
+left out (the hash is computed in Python and takes minutes there); their sizes and the format's own values are checked.
+
 **glTF replacement models** (`formats/gltf.py`, `gltf.c`, `cases/gltf.py`). `formats/gltf.py` writes a `.glb` (or a
 `.gltf` with its `.bin`) from Python dictionaries and `struct`, with no glTF library: a `Glb` keeps the document as a
 dictionary that a case changes before it writes the file, and `container()` writes the two chunks as given for the damaged
