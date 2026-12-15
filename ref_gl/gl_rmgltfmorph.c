@@ -67,8 +67,6 @@ static float *Gltf_Unpack (const cgltf_accessor *a, int comps)
 // the targets at 10 Hz) the two agree and "frames" is used; when the file has as many targets as the original has frames but the animation is
 // not one target per frame, the file is ambiguous and rejected; otherwise "animation".
 
-// MORPH_MAX_TEXT: gl_rmshare.h
-
 // the weights of a channel at time t (clamped to the keys; LINEAR, STEP, CUBICSPLINE: glTF 2.0 Appendix C). 0 when the accessors do not fit (msg)
 static int Gltf_SampleWeights (const cgltf_animation_sampler *sm, float t, int n, float *out, char *msg, int msgsize)
 {
@@ -182,7 +180,7 @@ static void Plan_Free (gplan_t *pl)
 
 static int Plan_Alloc (gplan_t *pl)
 {
-	pl->text = (char *)malloc (MORPH_MAX_TEXT);
+	pl->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 	pl->lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 	pl->fclip = (int *)malloc ((size_t)pl->nf * sizeof(int));
 	pl->ft = (float *)malloc ((size_t)pl->nf * sizeof(float));
@@ -244,7 +242,7 @@ static int Plan_FrameTimes (gplan_t *pl)
 	char	msg[200];
 	int		have, f, i;
 
-	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MORPH_MAX_TEXT, msg, sizeof(msg));
+	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have < 0)
 		return Gltf_LoadFail (pl->in, "%s", msg);
 	if (have && !Skel_ParseMapping (pl->text, pl->lines, &pl->nlines, msg, sizeof(msg)))

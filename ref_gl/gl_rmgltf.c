@@ -1525,7 +1525,16 @@ int Gltf_MappingText (const char *name, const cgltf_node *node, char *text, int 
 		if (buf)
 			ri.FS_FreeFile (buf);
 	}
-	return node ? Gltf_KpString (&node->extras, GK_FRAMES, text, size) > 0 : 0;
+	if (!node)
+		return 0;
+	n = Gltf_KpString (&node->extras, GK_FRAMES, text, size);
+	if (n < 0)		// the key is a string (checked when the extras are validated), so it does not fit
+	{
+		_snprintf (msg, msgsize, "node '%s': extras.kingpin.frames is larger than %i bytes", node->name ? node->name : "(unnamed)", size - 1);
+		msg[msgsize - 1] = 0;
+		return -1;
+	}
+	return n;
 }
 
 // the animation's channel for the node's weights (NULL: none)
@@ -2430,14 +2439,14 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 			nf = maxt > 0 ? maxt : 1;
 		else
 		{
-			text = (char *)malloc (MORPH_MAX_TEXT);
+			text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 			lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 			if (!text || !lines)
 			{
 				Gltf_Fail (err, name, "out of memory");
 				goto fail;
 			}
-			have = Gltf_MappingText (name, dnl[0], text, MORPH_MAX_TEXT, msg, sizeof(msg));
+			have = Gltf_MappingText (name, dnl[0], text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 			if (have < 0 || (have && !Skel_ParseMapping (text, lines, &nlines, msg, sizeof(msg))))
 			{
 				Gltf_Fail (err, name, "%s", msg);

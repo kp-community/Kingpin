@@ -29,7 +29,6 @@ See the GNU General Public License for more details.
 // The frame mapping (which clip time a game frame stands for) comes from X.frames or the mesh node's extras.kingpin_frames.
 
 #define SKEL_MAX_KEYS		(1 << 21)
-#define SKEL_MAX_TEXT		65536
 
 static const float skel_cinv[16] = { 1, 0, 0, 0,   0, 0, -1, 0,   0, 1, 0, 0,   0, 0, 0, 1 };		// Quake axes -> glTF axes (column-major)
 
@@ -41,12 +40,6 @@ static int Skel_JointIndex (const cgltf_skin *skin, const cgltf_node *n)
 		if (skin->joints[i] == n)
 			return (int)i;
 	return -1;
-}
-
-// the value of extras.kingpin.frames, a JSON string (escapes resolved)
-static int Skel_ExtrasText (const cgltf_extras *x, char *out, int size)
-{
-	return Gltf_KpString (x, GK_FRAMES, out, size) > 0;
 }
 
 static void Skel_MeshBounds (const rm_skel_t *sk, int nv, const float *mats, float *mins, float *maxs)
@@ -1266,15 +1259,13 @@ static int Skin_Mapping (gskin_t *gs)
 	char		msg[160];
 	int			have_text, i, f;
 
-	gs->text = (char *)malloc (SKEL_MAX_TEXT + 1);
+	gs->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 	gs->maplines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 	if (!gs->text || !gs->maplines)
 		return Gltf_LoadFail (&gs->in, "out of memory");
-	have_text = Gltf_MappingText (gs->in.name, NULL, gs->text, SKEL_MAX_TEXT + 1, msg, sizeof(msg));
+	have_text = Gltf_MappingText (gs->in.name, gs->node, gs->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have_text < 0)
 		return Gltf_LoadFail (&gs->in, "%s", msg);
-	if (!have_text && Skel_ExtrasText (&gs->node->extras, gs->text, SKEL_MAX_TEXT))
-		have_text = 1;
 	if (have_text && !Skel_ParseMapping (gs->text, gs->maplines, &gs->nmap, msg, sizeof(msg)))
 		return Gltf_LoadFail (&gs->in, "%s", msg);
 	if (!have_text && sk->num_clips > 0)
