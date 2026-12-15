@@ -1759,7 +1759,8 @@ def frames_layer_cases() -> Iterator[Case]:
         ("jitter_over", "layer k rigid shot enter b jitter 2", "layer 'k': jitter needs a number between 0 and 1"),
         ("max_zero", "layer k rigid shot enter b max 0", "layer 'k': max needs a number between 1 and 8"),
         ("max_nine", "layer k rigid shot enter b max 9", "layer 'k': max needs a number between 1 and 8"),
-        ("while_unknown", "layer k rigid shot enter b while z", "layer 'k': while needs known states, not z"),
+        ("while_unknown", "layer k rigid shot enter b while z", "layer 'k': unknown state 'z'"),
+        ("while_missing", "layer k rigid shot enter b while", "layer 'k': while needs a state list"),
         ("shot_silent", "layer k rigid shot enter b in 0 out 0", "layer 'k': in + out must be above 0"),
         ("hold_jitter", "layer k rigid hold a jitter 1", "layer 'k': unexpected 'jitter'"),
         ("hold_max", "layer k rigid hold a max 2", "layer 'k': unexpected 'max'"),
@@ -1794,17 +1795,17 @@ def frames_event_cases() -> Iterator[Case]:
         (
             "volume_missing",
             "event frame 1 sound gen/a.wav volume",
-            "event: expected 'volume DB' (-60 to 6) after the sound, not",
+            "event: volume needs a number of dB between -60 and 6",
         ),
         (
             "volume_over",
             "event frame 1 sound gen/a.wav volume 7",
-            "event: expected 'volume DB' (-60 to 6) after the sound, not 'volume'",
+            "event: '7' is not a volume between -60 and 6 dB",
         ),
         (
             "volume_under",
             "event frame 1 sound gen/a.wav volume -61",
-            "event: expected 'volume DB' (-60 to 6) after the sound, not 'volume'",
+            "event: '-61' is not a volume between -60 and 6 dB",
         ),
         (
             "volume_word",
