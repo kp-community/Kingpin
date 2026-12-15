@@ -2198,7 +2198,7 @@ int RM_GltfName (const char *name, char *out, int outsize)
 {
 	int		len = (int)strlen (name);
 
-	if (len < 5 || len + 1 > outsize)
+	if (len < 5 || len + 2 > outsize)		// room for the name with ".gltf" in place of its type
 		return 0;
 	if (_stricmp (name + len - 4, ".mdx") && _stricmp (name + len - 4, ".md2"))
 		return 0;
