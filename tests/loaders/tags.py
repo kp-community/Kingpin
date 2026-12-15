@@ -1116,12 +1116,97 @@ def sidecar_tags(t: Tagger, family: str) -> None:
             p += 1
 
 
+# ---- paks and configuration text ----
+
+PACK_HEADER = 12
+PACK_ENTRY = 64  # sizeof (dpackfile_t): a name of 56 bytes, a position and a length
+PACK_NAME = 56
+PACK_BUCKETS = ((0, "0"), (10, "1_10"), (100, "11_100"), (1000, "101_1000"))
+LONG_LINE = 1024  # a configuration line this long (or longer) is long
+LONG_TOKEN = 128  # a quoted word this long (or longer)
+
+
+def pack_name_tags(t: Tagger, raw: bytes) -> None:
+    """what the name field of a directory entry looks like (the field is PACK_NAME bytes)"""
+    s = c_string(raw)
+    if any(c.isupper() for c in s):
+        t.tag("pak.name.upper")
+    if "\\" in s:
+        t.tag("pak.name.backslash")
+    if ".." in s.replace("\\", "/").split("/"):
+        t.tag("pak.name.dotdot")
+    if s.startswith(("/", "\\")) or re.match(r"[A-Za-z]:", s):
+        t.tag("pak.name.absolute")
+    if b"\0" not in raw:
+        t.tag("pak.name.full56")
+    if any(ord(c) < 32 for c in s) or ":" in s:
+        t.tag("pak.name.control")
+
+
+def pack_entry_kind(raw: bytes) -> str:
+    """the extension and the first folder of an entry's name, each as a closed name"""
+    s = c_string(raw).replace("\\", "/").lower()
+    last = s.rsplit("/", 1)[-1]
+    ext = s.rsplit(".", 1)[-1] if "." in last else "none"
+    top = s.split("/")[0] if "/" in s else "root"
+    return closed_name(ext) + "@" + closed_name(re.sub(r"[^a-z0-9_]", "_", top))
+
+
+def pak_tags(t: Tagger) -> None:
+    d = t.data
+    if len(d) < PACK_HEADER or d[:4] != b"PACK":
+        t.damaged("not a pak")
+        return
+    ofs, length = struct.unpack_from("<ii", d, 4)
+    if ofs < 0 or length < 0 or ofs + length > len(d):
+        t.damaged("directory outside the file")
+        t.tag("pak.entry_outside")
+        return
+    if length % PACK_ENTRY:
+        t.tag("pak.dir_unaligned")
+    n = length // PACK_ENTRY
+    t.tag("pak.entries=" + next((name for limit, name in PACK_BUCKETS if n <= limit), "over1000"))
+    seen: set[bytes] = set()
+    for i in range(n):
+        at = ofs + i * PACK_ENTRY
+        raw = d[at : at + PACK_NAME]
+        pos, size = struct.unpack_from("<ii", d, at + PACK_NAME)
+        if pos < 0 or size < 0 or pos + size > len(d):
+            t.tag("pak.entry_outside")
+        key = raw.split(b"\0")[0].lower()
+        if key in seen:
+            t.tag("pak.dup")
+        seen.add(key)
+        pack_name_tags(t, raw)
+        t.tag("pak.entry.kind=" + pack_entry_kind(raw))
+
+
+def cfg_tags(t: Tagger, *, commands: bool) -> None:
+    """a text of console commands (a .cfg; a .lst has no commands): its line ends, bytes, long lines and words, and the
+    first word of each line that is not a comment"""
+    d = t.data
+    if b"\r" in d:
+        t.tag("cfg.crlf")
+    if any(b > 127 for b in d):
+        t.tag("cfg.nonascii")
+    for raw in d.split(b"\n"):
+        if len(raw) >= LONG_LINE:
+            t.tag("cfg.line_long")
+        line = raw.decode("latin-1").strip()
+        if line.count('"') % 2:
+            t.tag("cfg.open_quote")
+        if any(len(word) >= LONG_TOKEN for word in re.findall(r'"([^"]*)"', line)):
+            t.tag("cfg.token_long")
+        if line and not line.startswith("//") and commands:
+            t.tag("cfg.cmd=" + closed_name(line.split()[0].lower()))
+
+
 # ---- the entry point ----
 
 KINDS = {
     ".bsp": "bsp", ".md2": "md2", ".mdx": "mdx", ".sp2": "sp2", ".md3": "md3", ".glb": "glb", ".gltf": "glb", ".tga": "tga",
     ".pcx": "pcx", ".wal": "wal", ".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".wav": "wav", ".ogg": "ogg", ".props": "props",
-    ".frames": "frames", ".eject": "eject",
+    ".frames": "frames", ".eject": "eject", ".pak": "pak", ".cfg": "cfg", ".lst": "lst",
 }  # fmt: skip
 
 
@@ -1152,6 +1237,13 @@ def game_name_start(rel: str) -> int:
 def describe(rel: str, data: bytes) -> tuple[str, list[str], str]:
     """(kind, the sorted tags, err) of the file whose game name is rel"""
     kind = kind_of(rel)
+    if kind in ("pak", "cfg", "lst"):  # described wherever they are, not only under a game folder
+        t = Tagger(data, rel)
+        if kind == "pak":
+            pak_tags(t)
+        else:
+            cfg_tags(t, commands=kind == "cfg")
+        return kind, sorted(t.tags), t.err
     if kind != "other":
         start = game_name_start(rel)
         if start < 0:  # kpvalidate does not describe it: the file is listed with its extension as its kind
