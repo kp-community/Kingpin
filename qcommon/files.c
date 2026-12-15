@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
+#include <sys/stat.h>
 
 /* data defined in this file */
 
@@ -1533,20 +1534,29 @@ void FS_InitFilesystem (void)
 
 
 /*
-patch_snapshot and patch_create list the files of the main folder and compare two such lists. They use the Windows
-CRT's directory functions, so other platforms have the commands without the work.
+patch_snapshot and patch_create list the files of the main folder and compare two such lists.
 */
-#ifdef _WIN32
 
-#include <io.h>
+/* patch_stat: the modification time and size of path, found whatever the case of its names; false when it does not
+   exist */
+static qboolean patch_stat (const char *path, long long *mtime, int *size)
+{
+	char		name[MAX_OSPATH * 2];
+	struct stat	st;
+
+	if (stat (FS_DiskPath (name, path), &st))
+		return false;
+	*mtime = (long long)st.st_mtime;
+	*size = (int)st.st_size;
+	return true;
+}
 
 /* patch_snapshot_walk: walks a directory tree below `dir` and writes one line per file:
-   "name" time size checksum (the checksum stays unset when the file cannot be loaded) */
+   "name" time size checksum (time and size 0 when the file cannot be found, checksum 0 when it cannot be loaded) */
 void patch_snapshot_walk (FILE **f, char *dir)
 {
 	char		path7[256];
 	char		path29[256];
-	int			unusedn = 0;
 	char		**list8;
 	int			numfilesj;
 	char		namek[256];
@@ -1554,7 +1564,8 @@ void patch_snapshot_walk (FILE **f, char *dir)
 	int			i;
 	int			len;
 	void		*bufj;
-	struct _finddata_t	fileinfo;
+	long long	mtime;
+	int			size;
 
 	strcpy (path7, dir);
 	strcat (path7, "/*.*");
@@ -1585,6 +1596,7 @@ void patch_snapshot_walk (FILE **f, char *dir)
 		{
 			strcpy (namek, ".");
 			strcat (namek, strstr (list8[i], "./"));
+			checksum = 0;
 			len = FS_LoadFile (namek, &bufj);
 			if (len > -1)
 			{
@@ -1592,9 +1604,9 @@ void patch_snapshot_walk (FILE **f, char *dir)
 				FS_FreeFile (bufj);
 			}
 			strcpy (namek, strstr (list8[i], "./") + 2);
-			_findfirst (list8[i], &fileinfo);
-			// time_write is 64 bits on every build: written as long long, read back by patch_create with %lld
-			fprintf (*f, "\"%s\" %lld %i %i\n", namek, (long long)fileinfo.time_write, (int)fileinfo.size, checksum);
+			if (!patch_stat (list8[i], &mtime, &size))
+				mtime = size = 0;
+			fprintf (*f, "\"%s\" %lld %i %i\n", namek, mtime, size, checksum);
 			free (list8[i]);
 		}
 	}
@@ -1610,7 +1622,7 @@ void patch_snapshot_f (void)
 	{
 	FILE	*f;
 
-	f = fopen (patch_snapshotfile->string, "w");
+	f = FS_fopen (patch_snapshotfile->string, "w");
 	if (!f)
 	{
 		Com_Printf ("Unable to open %s for writing\n", patch_snapshotfile->string);
@@ -1630,16 +1642,13 @@ void patch_snapshot_f (void)
    list (files[0..numfiles-1], matched by name) is dropped from it, every other file is listed in the patch file and announced */
 void patch_create_walk (FILE **f, char *dir, char **files, int numfiles)
 {
-	int			unusedo = 0;
 	char		**list9;
 	int			listcountm;
 	char		namel[1024];
 	char		path27[1024];
 	char		path[1024];
-	int			unused2;
 	int			i;
 	int			j;
-	struct _finddata_t	fileinfom;
 
 	strcpy (path, dir);
 	strcat (path, "/*.*");
@@ -1668,8 +1677,6 @@ void patch_create_walk (FILE **f, char *dir, char **files, int numfiles)
 			continue;
 		}
 		strcpy (namel, strstr (list9[i], "./") + 2);
-		_findfirst (list9[i], &fileinfom);
-		unused2 = 0;
 		for (j = 0; j < numfiles; j++)
 		{
 			if (files[j] && strcmp (namel, files[j]) == 0)
@@ -1717,10 +1724,11 @@ void patch_create_f (void)
 	float		timediff;
 	char		fullname8[1024];
 	patchentry_t	*entry;
-	struct _finddata_t	fileinfo0;
+	long long	mtime;
+	int			size;
 
 	numfiles8 = 0;
-	f = fopen (patch_snapshotfile->string, "r");
+	f = FS_fopen (patch_snapshotfile->string, "r");
 	if (!f)
 	{
 		Com_Printf ("Unable to open %s for reading\n", patch_snapshotfile->string);
@@ -1756,10 +1764,10 @@ void patch_create_f (void)
 			Com_Printf (".");
 			SCR_UpdateScreen ();
 		}
-		if (_findfirst (entry->name, &fileinfo0) != -1)
+		if (patch_stat (entry->name, &mtime, &size))
 		{
 			timediff = 0;
-			if (entry->size != fileinfo0.size || timediff != 0)
+			if (entry->size != size || timediff != 0)
 			{
 				Com_Printf ("\n%s", entry->name);
 				free (files[numfiles8]);
@@ -1785,7 +1793,7 @@ void patch_create_f (void)
 	fclose (f);
 
 	sprintf (path, "..\\patch.txt");
-	f = fopen (path, "w");
+	f = FS_fopen (path, "w");
 	if (!f)
 	{
 		Com_Printf ("Unable to open %s for reading\n", path);
@@ -1799,7 +1807,7 @@ void patch_create_f (void)
 
 	Com_Printf ("Recording deleted files..");
 	sprintf (path, "..\\deleted.bat");
-	f = fopen (path, "w");
+	f = FS_fopen (path, "w");
 	if (!f)
 	{
 		Com_Printf ("Unable to open %s for reading\n", path);
@@ -1820,16 +1828,3 @@ void patch_create_f (void)
 	Com_Printf ("\nPatch complete.\n\n");
 }
 
-#else	// !_WIN32
-
-void patch_snapshot_f (void)
-{
-	Com_Printf ("patch_snapshot is only available on Windows\n");
-}
-
-void patch_create_f (void)
-{
-	Com_Printf ("patch_create is only available on Windows\n");
-}
-
-#endif	// _WIN32
