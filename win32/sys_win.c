@@ -1044,7 +1044,7 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 		double	lag_t0 = loop_top;
 
 		// if at a full screen console, don't update unless needed
-		if (Minimized || (dedicated && dedicated->value) )
+		if (Minimized)
 		{
 			Sleep (1);
 			lag_t0 = Sys_MicroSeconds ();
@@ -1062,6 +1062,14 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			cl_lag_msg_ms = (cl_lag_loop_us[2] - lag_t0) * 0.001;		// wip-lag: message pump time (read by the frame trace)
 		}
 
+		if (dedicated && dedicated->value)
+		{
+			// a dedicated server waits in NET_Sleep (SV_Frame) for a datagram, a console line or its next frame
+			Sys_FramePaced = 0;
+			newtime = Sys_Milliseconds ();
+			time = newtime - oldtime;
+		}
+		else
 #ifdef KP_TIMEDEMO_UNCAPPED
 		// optimised branch: during a timedemo, do not wait for the millisecond clock to tick (that caps the frame rate
 		// at 1000 fps and makes the benchmark measure the wait); the engine still gets at least 1 ms per frame

@@ -18,9 +18,16 @@ See the GNU General Public License for more details.
 // the server, what the server sends them is handed to them at once, and the server log records both.
 #define NET_GetPacket	NET_UdpGetPacket
 #define NET_SendPacket	NET_UdpSendPacket
+#define NET_Sleep		NET_UdpSleep
 #include "../../unix/net_udp.c"		// NOLINT(bugprone-suspicious-include)
 #undef NET_GetPacket
 #undef NET_SendPacket
+#undef NET_Sleep
+
+// the host's clock is virtual: the server never waits; the scenario's wake schedule decides when it runs
+void NET_Sleep (int msec)
+{
+}
 
 #include "../server/svclient.h"
 #include "host.h"

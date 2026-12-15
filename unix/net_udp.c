@@ -524,22 +524,25 @@ void	NET_Config (qboolean multiplayer)
 ====================
 NET_Sleep
 
-A dedicated server sleeps here up to msec, until a packet arrives on its socket or a line is typed on the console
-(Sys_ConsoleInputFd). Anything else returns at once.
+A dedicated server sleeps here up to msec, until a packet arrives on its socket (when it has one) or a line is typed
+on the console (Sys_ConsoleInputFd). Anything else returns at once.
 ====================
 */
 void NET_Sleep(int msec)
 {
 	struct timeval timeout;
 	fd_set	fdset;
-	int		console, highest;
+	int		console, highest = -1;
 
-	if (ip_sockets[NS_SERVER] == -1 || (dedicated && !dedicated->value))
+	if (dedicated && !dedicated->value)
 		return; // we're not a server, just run full speed
 
 	FD_ZERO(&fdset);
-	FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
-	highest = ip_sockets[NS_SERVER];
+	if (ip_sockets[NS_SERVER] != -1)
+	{
+		FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
+		highest = ip_sockets[NS_SERVER];
+	}
 	console = Sys_ConsoleInputFd ();
 	if (console >= 0 && console < FD_SETSIZE)
 	{

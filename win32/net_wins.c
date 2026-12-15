@@ -716,14 +716,21 @@ void	NET_Config (qboolean multiplayer)
 // sleeps msec or until net socket is ready
 static WSADATA		winsockdata;
 
-// sleeps msec or until net socket is ready
+// a dedicated server sleeps msec or until its socket is ready (msec without a socket)
 void NET_Sleep(int msec)
 {
     struct timeval timeout;
 	fd_set	fdset;
 
-	if (!ip_sockets[NS_SERVER] || (dedicated && !dedicated->value))
+	if (dedicated && !dedicated->value)
 		return; // we're not a server, just run full speed
+
+	if (!ip_sockets[NS_SERVER])
+	{
+		if (msec > 0)
+			Sleep (msec);
+		return;
+	}
 
 	FD_ZERO(&fdset);
 	FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
