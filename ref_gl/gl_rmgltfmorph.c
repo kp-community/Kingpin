@@ -992,7 +992,7 @@ static void Morph_FrameNormals (gmorph_t *m, const gvset_t *vs, const gmorphnode
 		float		*fnp = fnorm + (size_t)v * 3;
 		float		g[3], n[3], len, dev;
 
-		if (f > 0 && !memcmp (gn, prev_n + v * 3, 3 * sizeof(float)))
+		if (f > 0 && gn[0] == prev_n[v * 3] && gn[1] == prev_n[v * 3 + 1] && gn[2] == prev_n[v * 3 + 2])
 		{
 			vframes[v].lightnormalindex = prev_i[v];
 			memcpy (fnp, fnp - nv * 3, 3 * sizeof(float));

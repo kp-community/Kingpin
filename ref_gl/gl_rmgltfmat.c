@@ -135,6 +135,17 @@ static void Gltf_ViewInfo (rm_material_t *dst, int slot, const cgltf_texture_vie
 	}
 }
 
+// two texture slots' transforms (rm_material_t.xf) are the same
+static int Gltf_SameTransform (const float a[6], const float b[6])
+{
+	int		k;
+
+	for (k = 0; k < 6; k++)
+		if (a[k] != b[k])
+			return 0;
+	return 1;
+}
+
 // the materials of the file (all of them: a model has a handful): factors, the embedded images as byte ranges of the .glb, samplers,
 // texture transforms, emission, double-sidedness, the texture coordinate set (Gltf_Preflight, gl_rmgltfcheck.c, rejected what cannot be honoured)
 void Gltf_Materials (const gltf_load_t *in, rmodel_t *rm)
@@ -202,7 +213,7 @@ void Gltf_Materials (const gltf_load_t *in, rmodel_t *rm)
 			dst->occ_strength = o->scale;		// (cgltf keeps occlusionTexture.strength in scale)
 			// the same image as the metallic-roughness texture with the same sampler, set and transform (glTF's ORM packing): one texture unit
 			dst->occ_same = mv && mv->texture && (mv->texture == o->texture || (mv->texture->image == o->texture->image && mv->texture->sampler == o->texture->sampler))
-				&& Gltf_ViewSet (mv) == Gltf_ViewSet (o) && !memcmp (dst->xf[RM_TEX_MR], dst->xf[RM_TEX_OCCL], sizeof(dst->xf[0]));
+				&& Gltf_ViewSet (mv) == Gltf_ViewSet (o) && Gltf_SameTransform (dst->xf[RM_TEX_MR], dst->xf[RM_TEX_OCCL]);
 			Gltf_ImageSource (in, o, &dst->occ_ofs, &dst->occ_len, &dst->src_ptr[RM_TEX_OCCL], dst->src_path[RM_TEX_OCCL]);
 		}
 		dst->uvset = 0;
