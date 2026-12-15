@@ -60,10 +60,26 @@ int		Gltf_ZeroUvTri (const cgltf_primitive *p, const cgltf_size *ix);
 int		Gltf_NeedTangents (const cgltf_node *const *dnl, int ndn);
 int		Gltf_TangentAttrOk (const cgltf_accessor *ta, const cgltf_accessor *pa, char *msg, int size);
 int		Gltf_TangentValueOk (const float *t, int v, char *msg, int size);
-int		Gltf_NodeTangents (const float *pos, const float *nrm, const float *uv, const float *given, int n, const int *tris, int ntri,
-	float **vt, int **src, int *corner, char *msg, int size);
 void	Gltf_TangentToQuake (const float *t, const float *M3, int detneg, float *out);
 void	Gltf_FreeCorners (int **pc, int nparts);
+
+// one mesh node's tangents: the caller sets n and ntri, allocates the inputs with Gltf_TanAlloc and fills them (glTF node space);
+// Gltf_NodeTangents fills the outputs; Gltf_TanFree releases every array
+typedef struct
+{
+	int		n, ntri;					// vertices and triangles
+	float	*pos, *nrm, *uv;			// [n][3], [n][3], [n][2]
+	float	*given;						// [n][4] the file's TANGENT; w 0 where the primitive has none
+	int		*tris;						// [ntri * 3] the vertex of every corner
+	int		*corner;					// out: [ntri * 3] the vertex a corner uses after the split
+	float	*vt;						// out: [n + copies][4] the tangent of every vertex, then of the split copies
+	int		*src;						// out: [n + copies] the vertex each copy duplicates
+	char	msg[200];					// why the tangents are refused
+} gltf_tan_t;
+
+int		Gltf_TanAlloc (gltf_tan_t *t);										// 0: out of memory
+void	Gltf_TanFree (gltf_tan_t *t);
+int		Gltf_NodeTangents (gltf_tan_t *t);									// the number of split copies, -1 with t->msg
 
 // gl_rmgltfmorph.c: the morph targets, the node transforms and the tangents of RM_LoadGltf's morph replacements
 typedef struct

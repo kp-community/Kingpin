@@ -492,26 +492,15 @@ static int Skin_Vertices (gskin_t *gs)
 // determinant); a skinned node's vertices are in the mesh's space (glTF 2.0 3.7.3.2). Split copies are appended to gv; pcs[part]: the gv
 // vertex of every triangle corner.
 
-// one node's arrays for Gltf_NodeTangents (glTF axes)
+// one node's tangent work: where its vertices are and how a static node's TANGENT turns
 typedef struct
 {
 	int				d;					// the node, dnl[d]
 	int				g0;					// the gv number of its first vertex
-	int				nd, ntri;			// its vertices and triangles
 	const float		*B;					// a static node's bind transform (NULL: skinned)
 	double			bdet;				// its determinant
-	float			*pos, *nrm, *uv, *given, *vt;
-	int				*tris, *corner, *src;
-	char			*msg;				// [SKIN_TANMSG] why the node's tangents are refused
+	gltf_tan_t		t;					// its arrays (glTF axes)
 } gskintan_t;
-
-#define SKIN_TANMSG		200
-
-static void Skin_TanFree (gskintan_t *tn)
-{
-	free (tn->vt); free (tn->src);
-	free (tn->pos); free (tn->nrm); free (tn->uv); free (tn->given); free (tn->tris); free (tn->corner);
-}
 
 static cgltf_size Skin_PrimIndices (const cgltf_primitive *p)
 {
@@ -523,30 +512,23 @@ static int Skin_TanInput (const gskin_t *gs, gskintan_t *tn)
 {
 	const cgltf_mesh	*mesh = gs->in.dnl[tn->d]->mesh;
 	cgltf_size			ci;
-	int					v, nd;
+	int					v;
 
 	for (ci = 0; ci < mesh->primitives_count; ci++)
 	{
-		tn->nd += (int)cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
-		tn->ntri += (int)(Skin_PrimIndices (&mesh->primitives[ci]) / 3);
+		tn->t.n += (int)cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
+		tn->t.ntri += (int)(Skin_PrimIndices (&mesh->primitives[ci]) / 3);
 	}
-	nd = tn->nd;
-	tn->pos = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-	tn->nrm = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-	tn->uv = (float *)malloc ((size_t)(nd + 1) * 2 * sizeof(float));
-	tn->given = (float *)calloc ((size_t)(nd + 1) * 4, sizeof(float));
-	tn->tris = (int *)malloc (((size_t)tn->ntri * 3 + 1) * sizeof(int));
-	tn->corner = (int *)malloc (((size_t)tn->ntri * 3 + 1) * sizeof(int));
-	if (!tn->pos || !tn->nrm || !tn->uv || !tn->given || !tn->tris || !tn->corner)
+	if (!Gltf_TanAlloc (&tn->t))
 		return 0;
-	for (v = 0; v < nd; v++)
+	for (v = 0; v < tn->t.n; v++)
 	{
 		const skel_gvert_t	*g = &gs->gv[tn->g0 + v];
 
 		// Quake (x, y, z) -> glTF (x, z, -y): exact
-		tn->pos[v * 3] = g->pos[0]; tn->pos[v * 3 + 1] = g->pos[2]; tn->pos[v * 3 + 2] = -g->pos[1];
-		tn->nrm[v * 3] = g->nrm[0]; tn->nrm[v * 3 + 1] = g->nrm[2]; tn->nrm[v * 3 + 2] = -g->nrm[1];
-		tn->uv[v * 2] = g->st[0]; tn->uv[v * 2 + 1] = g->st[1];
+		tn->t.pos[v * 3] = g->pos[0]; tn->t.pos[v * 3 + 1] = g->pos[2]; tn->t.pos[v * 3 + 2] = -g->pos[1];
+		tn->t.nrm[v * 3] = g->nrm[0]; tn->t.nrm[v * 3 + 1] = g->nrm[2]; tn->t.nrm[v * 3 + 2] = -g->nrm[1];
+		tn->t.uv[v * 2] = g->st[0]; tn->t.uv[v * 2 + 1] = g->st[1];
 	}
 	return 1;
 }
@@ -561,14 +543,14 @@ static int Skin_PrimGiven (gskintan_t *tn, const cgltf_primitive *p, int k)
 
 	if (!tg)
 		return 1;
-	if (!Gltf_TangentAttrOk (tg, pa, tn->msg, SKIN_TANMSG))
+	if (!Gltf_TangentAttrOk (tg, pa, tn->t.msg, sizeof(tn->t.msg)))
 		return 0;
 	for (v = 0; v < (int)pa->count; v++)
 	{
-		float	*o = tn->given + (k + v) * 4, tt[3];
+		float	*o = tn->t.given + (k + v) * 4, tt[3];
 
 		cgltf_accessor_read_float (tg, v, o, 4);
-		if (!Gltf_TangentValueOk (o, tn->g0 + k + v, tn->msg, SKIN_TANMSG))
+		if (!Gltf_TangentValueOk (o, tn->g0 + k + v, tn->t.msg, sizeof(tn->t.msg)))
 			return 0;
 		if (!B)
 			continue;
@@ -600,7 +582,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 			{
 				cgltf_size	ix = p->indices ? cgltf_accessor_read_index (p->indices, q + v) : q + v;
 
-				tn->tris[t * 3 + v] = k + (int)(ix < vcount ? ix : 0);
+				tn->t.tris[t * 3 + v] = k + (int)(ix < vcount ? ix : 0);
 			}
 		k += (int)vcount;
 	}
@@ -624,12 +606,12 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 		gs->gv = g2;
 		for (v = 0; v < nx; v++)
 		{
-			gs->gv[gs->ngv + v] = gs->gv[tn->g0 + tn->src[tn->nd + v]];
-			memcpy (gs->gv[gs->ngv + v].tan, tn->vt + (tn->nd + v) * 4, 4 * sizeof(float));
+			gs->gv[gs->ngv + v] = gs->gv[tn->g0 + tn->t.src[tn->t.n + v]];
+			memcpy (gs->gv[gs->ngv + v].tan, tn->t.vt + (tn->t.n + v) * 4, 4 * sizeof(float));
 		}
 	}
-	for (v = 0; v < tn->nd; v++)
-		memcpy (gs->gv[tn->g0 + v].tan, tn->vt + v * 4, 4 * sizeof(float));
+	for (v = 0; v < tn->t.n; v++)
+		memcpy (gs->gv[tn->g0 + v].tan, tn->t.vt + v * 4, 4 * sizeof(float));
 	for (ci = 0; ci < mesh->primitives_count; ci++, (*part)++)
 	{
 		const cgltf_size	count = Skin_PrimIndices (&mesh->primitives[ci]);
@@ -641,9 +623,9 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 		for (q = 0; q + 2 < count; q += 3, t++)
 			for (v = 0; v < 3; v++)
 			{
-				int		c = tn->corner[t * 3 + v];
+				int		c = tn->t.corner[t * 3 + v];
 
-				pc[q + v] = c < tn->nd ? tn->g0 + c : gs->ngv + (c - tn->nd);
+				pc[q + v] = c < tn->t.n ? tn->g0 + c : gs->ngv + (c - tn->t.n);
 			}
 	}
 	return 1;
@@ -653,12 +635,9 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 static int Skin_NodeTangents (gskin_t *gs, int d, int *pb, int *part)
 {
 	gskintan_t	tn;
-	float		*vt;
-	int			*src, nx, v;
-	char		msg[SKIN_TANMSG];
+	int			nx, v;
 
 	memset (&tn, 0, sizeof(tn));
-	tn.msg = msg;
 	tn.d = d;
 	tn.g0 = *pb;
 	tn.B = gs->in.dnl[d]->skin ? NULL : gs->pbind + d * 16;
@@ -669,26 +648,24 @@ static int Skin_NodeTangents (gskin_t *gs, int d, int *pb, int *part)
 		goto nomem;
 	if (!Skin_TanGiven (gs, &tn))
 		goto bad;
-	for (v = 0; v < tn.nd; v++)
-		if (tn.given[v * 4 + 3] == 0)
+	for (v = 0; v < tn.t.n; v++)
+		if (tn.t.given[v * 4 + 3] == 0)
 			gs->tan_gen = 1;
-	nx = Gltf_NodeTangents (tn.pos, tn.nrm, tn.uv, tn.given, tn.nd, tn.tris, tn.ntri, &vt, &src, tn.corner, msg, sizeof(msg));
-	tn.vt = vt;
-	tn.src = src;
+	nx = Gltf_NodeTangents (&tn.t);
 	if (nx < 0)
 		goto bad;
 	if (!Skin_TanOutput (gs, &tn, nx, part))
 		goto nomem;
 	gs->ngv += nx;
-	*pb += tn.nd;
-	Skin_TanFree (&tn);
+	*pb += tn.t.n;
+	Gltf_TanFree (&tn.t);
 	return 1;
 
 bad:
-	Skin_TanFree (&tn);
-	return Skin_Fail (gs, "node '%s': %s", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)", msg);
+	Gltf_TanFree (&tn.t);
+	return Skin_Fail (gs, "node '%s': %s", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)", tn.t.msg);
 nomem:
-	Skin_TanFree (&tn);
+	Gltf_TanFree (&tn.t);
 	return Skin_Fail (gs, "out of memory (tangents)");
 }
 

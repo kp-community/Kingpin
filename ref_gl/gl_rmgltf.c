@@ -1939,192 +1939,301 @@ static int Gtan_KeyCompare (const void *a, const void *b)
 	return 0;
 }
 
-/*
-Tangents of one mesh node. n vertices (pos, nrm, uv: glTF node space; given: the file's TANGENT per vertex, or a value with w == 0 where the
-primitive has none), ntri triangles (tris: corners -> vertex; gen[t]: the triangle's tangents are generated). Out: *vt, (n + extra) x 4 (the
-tangent of every vertex, then of the split copies), *src (the vertex each copy duplicates), corner (ntri * 3, the vertex a corner now uses).
-Returns the number of copies, or -1 with msg.
-*/
-int Gltf_NodeTangents (const float *pos, const float *nrm, const float *uv, const float *given, int n, const int *tris, int ntri,
-	float **vt, int **src, int *corner, char *msg, int size)
+int Gltf_TanAlloc (gltf_tan_t *t)
+{
+	t->pos = (float *)malloc (((size_t)t->n + 1) * 3 * sizeof(float));
+	t->nrm = (float *)malloc (((size_t)t->n + 1) * 3 * sizeof(float));
+	t->uv = (float *)calloc (((size_t)t->n + 1) * 2, sizeof(float));
+	t->given = (float *)calloc (((size_t)t->n + 1) * 4, sizeof(float));
+	t->tris = (int *)malloc (((size_t)t->ntri * 3 + 1) * sizeof(int));
+	t->corner = (int *)malloc (((size_t)t->ntri * 3 + 1) * sizeof(int));
+	return t->pos && t->nrm && t->uv && t->given && t->tris && t->corner;
+}
+
+void Gltf_TanFree (gltf_tan_t *t)
+{
+	free (t->pos); free (t->nrm); free (t->uv); free (t->given); free (t->tris); free (t->corner); free (t->vt); free (t->src);
+	t->pos = t->nrm = t->uv = t->given = t->vt = NULL;
+	t->tris = t->corner = t->src = NULL;
+}
+
+// Gltf_NodeTangents' working state
+typedef struct
+{
+	gltf_tan_t	*t;
+	int			cap;					// vertices out, srcv and next have room for
+	int			nx;						// split copies made
+	int			ngt;					// triangles whose tangents are generated
+	float		*out;					// [cap][4] the tangent of every vertex, then of the copies; w 0: none yet
+	float		*ctan;					// [ngt * 3][4] MikkTSpace's tangent of every corner
+	int			*srcv;					// [cap] the vertex each one copies (itself for a vertex of the node)
+	int			*first;					// [n] the first copy made of a vertex (-1: none), the others chained by next
+	int			*next;					// [cap]
+	int			*gidx;					// [ngt] the node's number of each generated triangle
+	int			*gtris;					// [ngt * 3] its corners
+} gtan_work_t;
+
+static int Gtan_Fail (gtan_work_t *w, const char *fmt, ...) KP_PRINTF (2, 3);
+
+static int Gtan_Fail (gtan_work_t *w, const char *fmt, ...)
+{
+	va_list	ap;
+
+	va_start (ap, fmt);
+	_vsnprintf (w->t->msg, sizeof(w->t->msg), fmt, ap);
+	va_end (ap);
+	w->t->msg[sizeof(w->t->msg) - 1] = 0;
+	return 0;
+}
+
+static int Gtan_NoMem (gtan_work_t *w)
+{
+	return Gtan_Fail (w, "out of memory (tangents)");
+}
+
+static void Gtan_Free (gtan_work_t *w)
+{
+	free (w->ctan); free (w->gtris); free (w->gidx); free (w->first); free (w->next); free (w->out); free (w->srcv);
+}
+
+static int Gtan_Alloc (gtan_work_t *w)
+{
+	const int	n = w->t->n, ntri = w->t->ntri;
+	int			k;
+
+	w->cap = n + 16;
+	w->out = (float *)malloc ((size_t)w->cap * 4 * sizeof(float));
+	w->srcv = (int *)malloc ((size_t)w->cap * sizeof(int));
+	w->first = (int *)malloc (((size_t)n + 1) * sizeof(int));
+	w->next = (int *)malloc ((size_t)w->cap * sizeof(int));
+	w->gidx = (int *)malloc (((size_t)ntri + 1) * sizeof(int));
+	w->gtris = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));
+	w->ctan = (float *)malloc (((size_t)ntri * 12 + 1) * sizeof(float));
+	if (!w->out || !w->srcv || !w->first || !w->next || !w->gidx || !w->gtris || !w->ctan)
+		return Gtan_NoMem (w);
+	for (k = 0; k < n; k++)
+	{
+		w->out[k * 4 + 3] = 0;
+		w->first[k] = -1;
+		w->srcv[k] = k;
+	}
+	return 1;
+}
+
+// the given tangents, and a check that one triangle has one handedness (glTF: else its tangent space is undefined); the other
+// triangles go to the generated list
+static int Gtan_Given (gtan_work_t *w)
+{
+	const gltf_tan_t	*t = w->t;
+	const float			*given = t->given;
+	int					f, k;
+
+	for (f = 0; f < t->ntri; f++)
+	{
+		const int	*c = t->tris + f * 3;
+
+		if (given[c[0] * 4 + 3] == 0)
+		{
+			w->gidx[w->ngt] = f;
+			memcpy (w->gtris + w->ngt * 3, c, 3 * sizeof(int));
+			w->ngt++;
+			continue;
+		}
+		if (given[c[0] * 4 + 3] != given[c[1] * 4 + 3] || given[c[0] * 4 + 3] != given[c[2] * 4 + 3])
+			return Gtan_Fail (w, "TANGENT: the vertices %i, %i, %i of one triangle have different handedness (w); glTF leaves its tangent space undefined", c[0], c[1], c[2]);
+		for (k = 0; k < 3; k++)
+		{
+			memcpy (w->out + c[k] * 4, given + c[k] * 4, 4 * sizeof(float));
+			t->corner[f * 3 + k] = c[k];
+		}
+	}
+	return 1;
+}
+
+// a value that is not a number is refused (every comparison with it fails, so no corner would be welded)
+static int Gtan_Finite (gtan_work_t *w)
+{
+	const float	*pos = w->t->pos, *nrm = w->t->nrm, *uv = w->t->uv;
+	int			c;
+
+	for (c = 0; c < w->ngt * 3; c++)
+	{
+		const int	v = w->gtris[c];
+
+		if (!isfinite (pos[v * 3]) || !isfinite (pos[v * 3 + 1]) || !isfinite (pos[v * 3 + 2]) || !isfinite (nrm[v * 3]) || !isfinite (nrm[v * 3 + 1])
+			|| !isfinite (nrm[v * 3 + 2]) || !isfinite (uv[v * 2]) || !isfinite (uv[v * 2 + 1]))
+			return Gtan_Fail (w, "vertex %i has a position, normal or texture coordinate that is not a finite number: no tangents can be generated", v);
+	}
+	return 1;
+}
+
+// MikkTSpace compares the corners of one position in pairs: a model with more of them than a mesh needs is refused
+static int Gtan_Shared (gtan_work_t *w)
+{
+	const int	nc = w->ngt * 3;
+	gtan_key_t	*keys = (gtan_key_t *)malloc ((size_t)nc * sizeof(*keys));
+	int			c, k, run;
+
+	if (!keys)
+		return Gtan_NoMem (w);
+	for (c = 0; c < nc; c++)
+		for (k = 0; k < 3; k++)
+			keys[c].p[k] = w->t->pos[w->gtris[c] * 3 + k];
+	qsort (keys, (size_t)nc, sizeof(*keys), Gtan_KeyCompare);
+	for (c = 1, run = 1; c < nc; c++)
+	{
+		run = Gtan_KeyCompare (&keys[c - 1], &keys[c]) ? 1 : run + 1;
+		if (run > GLTF_TANGENT_MAX_SHARED)
+		{
+			free (keys);
+			return Gtan_Fail (w, "more than %i triangle corners at one position: no tangents can be generated", GLTF_TANGENT_MAX_SHARED);
+		}
+	}
+	free (keys);
+	return 1;
+}
+
+static int Gtan_Mikk (gtan_work_t *w)
 {
 	SMikkTSpaceInterface	iface;
 	SMikkTSpaceContext		ctx;
 	gtan_ctx_t				g;
-	float					*ctan = NULL, *out = NULL;
-	gtan_key_t				*keys = NULL;
-	int						*gtris = NULL, *gidx = NULL, *srcv = NULL, *first = NULL, *next = NULL;
-	int						ngt = 0, t, k, cap, nx = 0;
 
-	*vt = NULL;
-	*src = NULL;
-	cap = n + 16;
-	out = (float *)malloc ((size_t)cap * 4 * sizeof(float));
-	srcv = (int *)malloc ((size_t)cap * sizeof(int));
-	first = (int *)malloc (((size_t)n + 1) * sizeof(int));			// per vertex: the first copy made of it (-1), copies chained by next[]
-	next = (int *)malloc ((size_t)cap * sizeof(int));
-	gidx = (int *)malloc (((size_t)ntri + 1) * sizeof(int));
-	gtris = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));
-	ctan = (float *)malloc (((size_t)ntri * 12 + 1) * sizeof(float));
-	if (!out || !srcv || !first || !next || !gidx || !gtris || !ctan)
-		goto nomem;
-	for (k = 0; k < n; k++)
+	memset (&iface, 0, sizeof(iface));
+	iface.m_getNumFaces = Gtan_NumFaces;
+	iface.m_getNumVerticesOfFace = Gtan_NumVerts;
+	iface.m_getPosition = Gtan_Pos;
+	iface.m_getNormal = Gtan_Nrm;
+	iface.m_getTexCoord = Gtan_Uv;
+	iface.m_setTSpaceBasic = Gtan_Set;
+	g.pos = w->t->pos;
+	g.nrm = w->t->nrm;
+	g.uv = w->t->uv;
+	g.tris = w->gtris;
+	g.ntri = w->ngt;
+	g.ctan = w->ctan;
+	ctx.m_pInterface = &iface;
+	ctx.m_pUserData = &g;
+	if (!genTangSpaceDefault (&ctx))
+		return Gtan_Fail (w, "MikkTSpace could not generate the tangents (out of memory?)");
+	return 1;
+}
+
+// room for one more copy
+static int Gtan_Grow (gtan_work_t *w)
+{
+	float	*o2;
+	int		*s2, *n2;
+
+	if (w->t->n + w->nx < w->cap)
+		return 1;
+	w->cap *= 2;
+	o2 = (float *)realloc (w->out, (size_t)w->cap * 4 * sizeof(float));
+	if (o2)
+		w->out = o2;
+	s2 = (int *)realloc (w->srcv, (size_t)w->cap * sizeof(int));
+	if (s2)
+		w->srcv = s2;
+	n2 = (int *)realloc (w->next, (size_t)w->cap * sizeof(int));
+	if (n2)
+		w->next = n2;
+	if (!o2 || !s2 || !n2)
+		return Gtan_NoMem (w);
+	return 1;
+}
+
+// the vertex corner k of generated triangle f uses: the vertex itself, or the copy of it that has the corner's tangent (made if there is none)
+static int Gtan_Corner (gtan_work_t *w, int f, int k)
+{
+	const float	*ct = w->ctan + (f * 3 + k) * 4;
+	const int	v = w->gtris[f * 3 + k];
+	float		*out = w->out;
+	int			u;
+
+	if (out[v * 4 + 3] == 0)
 	{
-		out[k * 4 + 3] = 0;			// "no tangent yet"
-		first[k] = -1;
-		srcv[k] = k;
+		memcpy (out + v * 4, ct, 4 * sizeof(float));
+		u = v;
 	}
-	// the given tangents, and a check that one triangle has one handedness (glTF: else its tangent space is undefined)
-	for (t = 0; t < ntri; t++)
+	else
 	{
-		const int	*c = tris + t * 3;
-
-		if (given[c[0] * 4 + 3] != 0)
+		for (u = v; u >= 0; u = (u == v) ? w->first[v] : w->next[u])
+			if (out[u * 4 + 3] == ct[3] && fabs (out[u * 4] - ct[0]) < 1e-5f && fabs (out[u * 4 + 1] - ct[1]) < 1e-5f && fabs (out[u * 4 + 2] - ct[2]) < 1e-5f)
+				break;
+		if (u < 0)
 		{
-			if (given[c[0] * 4 + 3] != given[c[1] * 4 + 3] || given[c[0] * 4 + 3] != given[c[2] * 4 + 3])
-			{
-				_snprintf (msg, size, "TANGENT: the vertices %i, %i, %i of one triangle have different handedness (w); glTF leaves its tangent space undefined", c[0], c[1], c[2]);
-				msg[size - 1] = 0;
-				goto fail;
-			}
-			for (k = 0; k < 3; k++)
-			{
-				memcpy (out + c[k] * 4, given + c[k] * 4, 4 * sizeof(float));
-				corner[t * 3 + k] = c[k];
-			}
-		}
-		else
-		{
-			gidx[ngt] = t;
-			memcpy (gtris + ngt * 3, c, 3 * sizeof(int));
-			ngt++;
+			if (!Gtan_Grow (w))
+				return 0;
+			u = w->t->n + w->nx++;
+			memcpy (w->out + u * 4, ct, 4 * sizeof(float));
+			w->srcv[u] = v;
+			w->next[u] = w->first[v];
+			w->first[v] = u;
 		}
 	}
-	if (ngt)
+	w->t->corner[w->gidx[f] * 3 + k] = u;
+	return 1;
+}
+
+// one tangent per vertex; a corner whose tangent differs from its vertex's uses a copy of the vertex with that tangent
+static int Gtan_Assign (gtan_work_t *w)
+{
+	int		f, k;
+
+	for (f = 0; f < w->ngt; f++)
+		for (k = 0; k < 3; k++)
+			if (!Gtan_Corner (w, f, k))
+				return 0;
+	return 1;
+}
+
+static int Gtan_Generate (gtan_work_t *w)
+{
+	if (!w->ngt)
+		return 1;
+	return Gtan_Finite (w) && Gtan_Shared (w) && Gtan_Mikk (w) && Gtan_Assign (w);
+}
+
+// vertices no triangle uses: any unit tangent perpendicular to the normal (never drawn)
+static void Gtan_Unused (gtan_work_t *w)
+{
+	int		k;
+
+	for (k = 0; k < w->t->n; k++)
+		if (w->out[k * 4 + 3] == 0)
+		{
+			const float	*nn = w->t->nrm + k * 3;
+			float		*o = w->out + k * 4;
+
+			o[0] = fabs (nn[0]) < 0.9f ? 1.0f : 0.0f;
+			o[1] = fabs (nn[0]) < 0.9f ? 0.0f : 1.0f;
+			o[2] = 0;
+			o[3] = 1;
+		}
+}
+
+/*
+Tangents of one mesh node (t's inputs: Gltf_TanAlloc, filled by the caller; a given tangent with w == 0 means the primitive has none and the
+triangle's tangents are generated). Fills t->vt, t->src and t->corner and returns the number of split copies, or -1 with t->msg.
+*/
+int Gltf_NodeTangents (gltf_tan_t *t)
+{
+	gtan_work_t	w;
+
+	memset (&w, 0, sizeof(w));
+	w.t = t;
+	if (!Gtan_Alloc (&w) || !Gtan_Given (&w) || !Gtan_Generate (&w))
 	{
-		// a value that is not a number is refused (every comparison with it fails, so no corner would be welded)
-		for (t = 0; t < ngt; t++)
-			for (k = 0; k < 3; k++)
-			{
-				const int	v = gtris[t * 3 + k];
-
-				if (!isfinite (pos[v * 3]) || !isfinite (pos[v * 3 + 1]) || !isfinite (pos[v * 3 + 2]) || !isfinite (nrm[v * 3]) || !isfinite (nrm[v * 3 + 1])
-					|| !isfinite (nrm[v * 3 + 2]) || !isfinite (uv[v * 2]) || !isfinite (uv[v * 2 + 1]))
-				{
-					_snprintf (msg, size, "vertex %i has a position, normal or texture coordinate that is not a finite number: no tangents can be generated", v);
-					msg[size - 1] = 0;
-					goto fail;
-				}
-			}
-		// MikkTSpace compares the corners of one position in pairs: a model with more of them than a mesh needs is refused
-		keys = (gtan_key_t *)malloc ((size_t)ngt * 3 * sizeof(*keys));
-		if (!keys)
-			goto nomem;
-		for (t = 0; t < ngt * 3; t++)
-			for (k = 0; k < 3; k++)
-				keys[t].p[k] = pos[gtris[t] * 3 + k];
-		qsort (keys, (size_t)ngt * 3, sizeof(*keys), Gtan_KeyCompare);
-		for (t = 1, k = 1; t < ngt * 3; t++)
-		{
-			k = Gtan_KeyCompare (&keys[t - 1], &keys[t]) ? 1 : k + 1;
-			if (k > GLTF_TANGENT_MAX_SHARED)
-			{
-				_snprintf (msg, size, "more than %i triangle corners at one position: no tangents can be generated", GLTF_TANGENT_MAX_SHARED);
-				msg[size - 1] = 0;
-				goto fail;
-			}
-		}
-		free (keys);
-		keys = NULL;
-		memset (&iface, 0, sizeof(iface));
-		iface.m_getNumFaces = Gtan_NumFaces;
-		iface.m_getNumVerticesOfFace = Gtan_NumVerts;
-		iface.m_getPosition = Gtan_Pos;
-		iface.m_getNormal = Gtan_Nrm;
-		iface.m_getTexCoord = Gtan_Uv;
-		iface.m_setTSpaceBasic = Gtan_Set;
-		g.pos = pos;
-		g.nrm = nrm;
-		g.uv = uv;
-		g.tris = gtris;
-		g.ntri = ngt;
-		g.ctan = ctan;
-		ctx.m_pInterface = &iface;
-		ctx.m_pUserData = &g;
-		if (!genTangSpaceDefault (&ctx))
-		{
-			_snprintf (msg, size, "MikkTSpace could not generate the tangents (out of memory?)");
-			msg[size - 1] = 0;
-			goto fail;
-		}
-		// one tangent per vertex; a corner whose tangent differs from its vertex's uses a copy of the vertex with that tangent
-		for (t = 0; t < ngt; t++)
-			for (k = 0; k < 3; k++)
-			{
-				const float	*ct = ctan + (t * 3 + k) * 4;
-				int			v = gtris[t * 3 + k], u;
-
-				if (out[v * 4 + 3] == 0)
-				{
-					memcpy (out + v * 4, ct, 4 * sizeof(float));
-					u = v;
-				}
-				else
-				{
-					for (u = v; u >= 0; u = (u == v) ? first[v] : next[u])
-						if (out[u * 4 + 3] == ct[3] && fabs (out[u * 4] - ct[0]) < 1e-5f && fabs (out[u * 4 + 1] - ct[1]) < 1e-5f && fabs (out[u * 4 + 2] - ct[2]) < 1e-5f)
-							break;
-					if (u < 0)
-					{
-						if (n + nx == cap)
-						{
-							cap *= 2;
-							float	*o2 = (float *)realloc (out, (size_t)cap * 4 * sizeof(float));
-							int		*s2, *n2;
-
-							if (o2)
-								out = o2;
-							s2 = (int *)realloc (srcv, (size_t)cap * sizeof(int));
-							if (s2)
-								srcv = s2;
-							n2 = (int *)realloc (next, (size_t)cap * sizeof(int));
-							if (n2)
-								next = n2;
-							if (!o2 || !s2 || !n2)
-								goto nomem;
-						}
-						u = n + nx++;
-						memcpy (out + u * 4, ct, 4 * sizeof(float));
-						srcv[u] = v;
-						next[u] = first[v];
-						first[v] = u;
-					}
-				}
-				corner[gidx[t] * 3 + k] = u;
-			}
+		Gtan_Free (&w);
+		return -1;
 	}
-	// vertices no triangle uses: any unit tangent perpendicular to the normal (never drawn)
-	for (k = 0; k < n; k++)
-		if (out[k * 4 + 3] == 0)
-		{
-			const float	*nn = nrm + k * 3;
-
-			out[k * 4 + 0] = fabs (nn[0]) < 0.9f ? 1.0f : 0.0f;
-			out[k * 4 + 1] = fabs (nn[0]) < 0.9f ? 0.0f : 1.0f;
-			out[k * 4 + 2] = 0;
-			out[k * 4 + 3] = 1;
-		}
-	free (ctan); free (gtris); free (gidx); free (first); free (next);
-	*vt = out;
-	*src = srcv;
-	return nx;
-
-nomem:
-	_snprintf (msg, size, "out of memory (tangents)");
-	msg[size - 1] = 0;
-fail:
-	free (keys); free (ctan); free (gtris); free (gidx); free (first); free (next); free (out); free (srcv);
-	return -1;
+	Gtan_Unused (&w);
+	t->vt = w.out;
+	t->src = w.srcv;
+	w.out = NULL;
+	w.srcv = NULL;
+	Gtan_Free (&w);
+	return w.nx;
 }
 
 // a node's tangent (glTF node space, w) into Quake model space: xyz by the node's linear part M3 (row-major; NULL = identity), w flipped

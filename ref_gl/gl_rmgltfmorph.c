@@ -359,7 +359,6 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 {
 	float		*btan = (float *)malloc ((size_t)(nv + 1) * 4 * sizeof(float));
 	int			*xsrc = NULL, **pcorner, nextra = 0, part0 = 0, d, s, k, nparts = 0;
-	char		msg[200];
 
 	for (d = 0; d < ndn; d++)
 		nparts += (int)dnl[d]->mesh->primitives_count;
@@ -373,34 +372,29 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 	for (d = 0; d < ndn; d++)
 	{
 		const cgltf_mesh	*mesh = dnl[d]->mesh;
-		int					g0 = -1, nd = 0, ntri = 0, t, nx, part;
-		float				*pos = NULL, *nrm = NULL, *uv = NULL, *given = NULL, *vt = NULL;
-		int					*tris = NULL, *corner = NULL, *src = NULL;
+		int					g0 = -1, nd, t, nx, part;
+		gltf_tan_t			tn;
 		cgltf_size			ci;
 
+		memset (&tn, 0, sizeof(tn));
 		for (s = 0; s < nvsets; s++)
 			if (vsets[s].dn == d)
 			{
 				if (g0 < 0)
 					g0 = vsets[s].base;
-				nd += vsets[s].count;
+				tn.n += vsets[s].count;
 			}
 		for (ci = 0; ci < mesh->primitives_count; ci++)
 		{
 			const cgltf_primitive	*p = &mesh->primitives[ci];
 			cgltf_size				count = p->indices ? p->indices->count : cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count;
 
-			ntri += (int)(count / 3);
+			tn.ntri += (int)(count / 3);
 		}
-		pos = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-		nrm = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-		uv = (float *)calloc ((size_t)(nd + 1) * 2, sizeof(float));
-		given = (float *)calloc ((size_t)(nd + 1) * 4, sizeof(float));
-		tris = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));
-		corner = (int *)malloc (((size_t)ntri * 3 + 1) * sizeof(int));
-		if (!pos || !nrm || !uv || !given || !tris || !corner)
+		nd = tn.n;
+		if (!Gltf_TanAlloc (&tn))
 		{
-			free (pos); free (nrm); free (uv); free (given); free (tris); free (corner);
+			Gltf_TanFree (&tn);
 			goto nomem;
 		}
 		// the node's vertices, base pose, glTF node space
@@ -415,18 +409,18 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 
 			if (vsets[s].dn != d)
 				continue;
-			if (tg && !Gltf_TangentAttrOk (tg, pa, msg, sizeof(msg)))
+			if (tg && !Gltf_TangentAttrOk (tg, pa, tn.msg, sizeof(tn.msg)))
 				goto bad;
 			for (v = 0; v < vsets[s].count; v++)
 			{
-				cgltf_accessor_read_float (pa, v, pos + (o + v) * 3, 3);
-				cgltf_accessor_read_float (na, v, nrm + (o + v) * 3, 3);
+				cgltf_accessor_read_float (pa, v, tn.pos + (o + v) * 3, 3);
+				cgltf_accessor_read_float (na, v, tn.nrm + (o + v) * 3, 3);
 				if (ta)
-					cgltf_accessor_read_float (ta, v, uv + (o + v) * 2, 2);
+					cgltf_accessor_read_float (ta, v, tn.uv + (o + v) * 2, 2);
 				if (tg)
 				{
-					cgltf_accessor_read_float (tg, v, given + (o + v) * 4, 4);
-					if (!Gltf_TangentValueOk (given + (o + v) * 4, vsets[s].base + v, msg, sizeof(msg)))
+					cgltf_accessor_read_float (tg, v, tn.given + (o + v) * 4, 4);
+					if (!Gltf_TangentValueOk (tn.given + (o + v) * 4, vsets[s].base + v, tn.msg, sizeof(tn.msg)))
 						goto bad;
 				}
 			}
@@ -441,13 +435,13 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 				{
 					// a target attribute adds to the primitive's own; the Khronos glTF-Validator reports this as an error
 					// (MESH_PRIMITIVE_MORPH_TARGET_NO_BASE_ACCESSOR)
-					_snprintf (msg, sizeof(msg), "morph target %i has TANGENT deltas but the primitive has no TANGENT (a target attribute adds to the "
+					_snprintf (tn.msg, sizeof(tn.msg), "morph target %i has TANGENT deltas but the primitive has no TANGENT (a target attribute adds to the "
 						"primitive's own: export the tangents, or leave out the deltas)", k);
 					goto bad;
 				}
 				if (dt->type != cgltf_type_vec3 || dt->component_type != cgltf_component_type_r_32f || dt->normalized || dt->count != pa->count)
 				{
-					_snprintf (msg, sizeof(msg), "morph target %i: TANGENT is not VEC3 float with one value per vertex (glTF 2.0 3.7.2.2)", k);
+					_snprintf (tn.msg, sizeof(tn.msg), "morph target %i: TANGENT is not VEC3 float with one value per vertex (glTF 2.0 3.7.2.2)", k);
 					goto bad;
 				}
 				*deltas_out = 1;
@@ -466,13 +460,13 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 				{
 					cgltf_size	ix = p->indices ? cgltf_accessor_read_index (p->indices, q + k) : q + k;
 
-					tris[t * 3 + k] = o + (int)(ix < (cgltf_size)vsets[pset[part]].count ? ix : 0);		// (an index outside is rejected by the loader later)
+					tn.tris[t * 3 + k] = o + (int)(ix < (cgltf_size)vsets[pset[part]].count ? ix : 0);		// (an index outside is rejected by the loader later)
 				}
 		}
 		for (k = 0; k < nd; k++)
-			if (given[k * 4 + 3] == 0)
+			if (tn.given[k * 4 + 3] == 0)
 				*gen_out = 1;
-		nx = Gltf_NodeTangents (pos, nrm, uv, given, nd, tris, ntri, &vt, &src, corner, msg, sizeof(msg));
+		nx = Gltf_NodeTangents (&tn);
 		if (nx < 0)
 			goto bad;
 		if (nx)
@@ -486,18 +480,17 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 				xsrc = x2;
 			if (!b2 || !x2)
 			{
-				free (vt); free (src);
-				free (pos); free (nrm); free (uv); free (given); free (tris); free (corner);
+				Gltf_TanFree (&tn);
 				goto nomem;
 			}
 			btan = b2;
 			xsrc = x2;
 		}
-		memcpy (btan + (size_t)g0 * 4, vt, (size_t)nd * 4 * sizeof(float));
+		memcpy (btan + (size_t)g0 * 4, tn.vt, (size_t)nd * 4 * sizeof(float));
 		for (k = 0; k < nx; k++)
 		{
-			memcpy (btan + (size_t)(nv + nextra + k) * 4, vt + (size_t)(nd + k) * 4, 4 * sizeof(float));
-			xsrc[nextra + k] = g0 + src[nd + k];
+			memcpy (btan + (size_t)(nv + nextra + k) * 4, tn.vt + (size_t)(nd + k) * 4, 4 * sizeof(float));
+			xsrc[nextra + k] = g0 + tn.src[nd + k];
 		}
 		// corners: node-local -> global (a copy is numbered after every vertex of the model)
 		t = 0;
@@ -509,26 +502,24 @@ int Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn,
 			pcorner[part] = (int *)malloc (((size_t)count + 1) * sizeof(int));
 			if (!pcorner[part])
 			{
-				free (vt); free (src);
-				free (pos); free (nrm); free (uv); free (given); free (tris); free (corner);
+				Gltf_TanFree (&tn);
 				goto nomem;
 			}
 			for (q = 0; q + 2 < count; q += 3, t++)
 				for (k = 0; k < 3; k++)
 				{
-					int		c = corner[t * 3 + k];
+					int		c = tn.corner[t * 3 + k];
 
 					pcorner[part][q + k] = c < nd ? g0 + c : nv + nextra + (c - nd);
 				}
 		}
 		nextra += nx;
 		part0 += (int)mesh->primitives_count;
-		free (vt); free (src);
-		free (pos); free (nrm); free (uv); free (given); free (tris); free (corner);
+		Gltf_TanFree (&tn);
 		continue;
 bad:
-		free (pos); free (nrm); free (uv); free (given); free (tris); free (corner);
-		Gltf_Fail (err, name, "node '%s': %s", dnl[d]->name ? dnl[d]->name : "(unnamed)", msg);
+		Gltf_TanFree (&tn);
+		Gltf_Fail (err, name, "node '%s': %s", dnl[d]->name ? dnl[d]->name : "(unnamed)", tn.msg);
 		goto fail;
 	}
 	*btan_out = btan;
