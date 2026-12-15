@@ -237,7 +237,6 @@ extern cvar_t	*gl_test_specular;
 // textures
 extern cvar_t	*gl_maxtexsize;
 extern cvar_t	*r_detail_alpha;
-extern int		tex_spec_alpha;		// the texture being loaded gets a specular alpha channel
 
 extern float	framerate;		// frames per second, from the last R_RenderView
 
@@ -614,6 +613,7 @@ struct image_s *R_RegisterSkin (char *name);
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height);
 image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t type, int bits);
 image_t	*GL_FindImage (char *name, imagetype_t type);	// every type but it_pic loads on the loader thread when r_async allows it (gl_imgasync.c)
+image_t	*GL_FindWorldImage (char *name);				// GL_FindImage of an it_wall image with the world's upload rule (specular alpha)
 image_t	*GL_TintBase (image_t *image);	// the picture's brightness copy (grey = largest channel, same alpha), made on first use
 image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imagetype_t type, int bits, byte *palette);
 qboolean GL_UploadAlphaWall (unsigned *data, int width, int height, image_t *image);

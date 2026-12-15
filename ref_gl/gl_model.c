@@ -626,8 +626,6 @@ void Mod_LoadEdges (lump_t *l)
 Mod_LoadTexinfo
 =================
 */
-// set while a wall texture is loaded: the image gets a specular alpha channel (read by the image upload)
-int		tex_spec_alpha;
 
 // gl_test_specular 1: the textures (matched anywhere in the name) that get the specular flag
 static const char	*spec_alpha_names[] =
@@ -724,13 +722,12 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		dst->flags = Mod_TestSpecular (dst->flags, texName);
 
-		if (!(dst->flags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
-			tex_spec_alpha = 1;
 		if (dst->flags & SURF_ALPHA)
 			dst->image = GL_FindImage (imageName, IT_ALPHA_WALL);
-		else
+		else if (dst->flags & SURF_NOLIGHTMAP)
 			dst->image = GL_FindImage (imageName, it_wall);
-		tex_spec_alpha = 0;
+		else
+			dst->image = GL_FindWorldImage (imageName);
 		if (!dst->image)
 		{
 			R_Printf (PRINT_ALL, "Couldn't load %s\n", imageName);

@@ -70,7 +70,7 @@ typedef struct gl_imgjob_s
 	char			name[MAX_QPATH];
 	int				developer, hires;	// the cvars developer and r_hires, as the main thread read them
 	int				width, height;	// the size the image reports: the original's, whichever file replaces it
-	int				spec_alpha;		// tex_spec_alpha when the image was asked for: the upload rule of a world texture
+	int				spec_alpha;		// the image was asked for with the upload rule of a world texture (GL_FindWorldImage)
 	int				nfiles;
 	gl_jobfile_t	files[GLJ_FILES];
 

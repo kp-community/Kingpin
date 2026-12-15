@@ -1078,6 +1078,7 @@ lighting range
 */
 static int	gl_upload_raw;		// 1 = the texture being uploaded is data (glTF metallicRoughness), not colour: no gamma / intensity scaling
 static int	gl_upload_single;	// set by the upload: only the first level was uploaded
+static int	gl_upload_spec;		// the image gets a specular alpha channel (gl_test_specular): the upload rule of a world texture
 static int	gl_upload_scale;	// the image's `texture scale`: 0 auto (by type, as 1999), 1 intensity + gamma, 2 gamma only, 3 raw
 static int	gl_upload_maxsize;	// the image's `texture max size` (0: the default cap of its kind)
 
@@ -1363,7 +1364,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	GL_BleedAlpha (data, width, height, samples);
 
 	// specular test: an opaque world texture gets an alpha channel from its brightness
-	if (gl_test_specular && gl_test_specular->value && tex_spec_alpha && samples == gl_solid_format)
+	if (gl_test_specular && gl_test_specular->value && gl_upload_spec && samples == gl_solid_format)
 	{
 		texelcount = width * height;
 		for (texelindex = 0, texel = (byte *)data ; texelindex < texelcount ; texelindex++, texel += 4)
@@ -2071,7 +2072,12 @@ image_t *GL_LoadEmbedded (char *name, const byte *data, int len)
 // decoded-image size cap; registered under the given name (every call makes an image)
 image_t *GL_LoadDecodedWall (char *name, byte *pixels, int w, int h)
 {
-	return GL_LoadDecoded (name, pixels, w, h, w, h, it_wall);
+	image_t	*image;
+
+	gl_upload_spec = 1;
+	image = GL_LoadDecoded (name, pixels, w, h, w, h, it_wall);
+	gl_upload_spec = 0;
+	return image;
 }
 
 // a wall image of a map overlay's emissive material: emitted light, uploaded with gamma only (no intensity), as gl_model.c uploads model emission
@@ -2080,7 +2086,7 @@ image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h)
 	image_t	*image;
 
 	gl_upload_scale = 2;
-	image = GL_LoadDecoded (name, pixels, w, h, w, h, it_wall);
+	image = GL_LoadDecodedWall (name, pixels, w, h);
 	gl_upload_scale = 0;
 	return image;
 }
@@ -2495,15 +2501,18 @@ static void GL_UploadClear (void)
 	gl_upload_maxsize = 0;
 	gl_upload_cap = 256;
 	gl_upload_clarity_scope = 0;
+	gl_upload_spec = 0;
 	gl_upload_decoded = gl_upload_hires = gl_upload_raw = 0;
 }
 
-// The upload settings of an image, from its own .props and the texture clarity settings: set before it is uploaded, cleared after
-static void GL_UploadSetup (rm_propset_t *props, imagetype_t type)
+// The upload settings of an image, from its own .props, the texture clarity settings and the rule it was asked for with (spec:
+// a specular alpha channel): set before it is uploaded, cleared after
+static void GL_UploadSetup (rm_propset_t *props, imagetype_t type, int spec)
 {
 	int		clarityset;
 
 	GL_UploadClear ();
+	gl_upload_spec = spec;
 
 	// the image's own .props: upload scaling and size
 	if (props)
@@ -2549,16 +2558,16 @@ GL_FindImage
 Finds or loads the given image
 ===============
 */
-static image_t *GL_FindImage_ (char *name, imagetype_t type);
-static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props);
-image_t	*GL_FindImage (char *name, imagetype_t type)
+static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec);
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, int spec, rm_propset_t *props);
+static image_t *GL_FindImageSpec (char *name, imagetype_t type, int spec)
 {
 	image_t	*r, *im;
 	int		i, known = 0;
 	double	t0;
 
 	if (!Lag_Active () || !name)
-		return GL_FindImage_ (name, type);
+		return GL_FindImage_ (name, type, spec);
 	for (i = 0, im = gltextures; i < numgltextures; i++, im++)
 		if (!strcmp (name, im->name))
 		{
@@ -2566,17 +2575,29 @@ image_t	*GL_FindImage (char *name, imagetype_t type)
 			break;
 		}
 	if (known)
-		return GL_FindImage_ (name, type);
+		return GL_FindImage_ (name, type, spec);
 	t0 = Prof_NowMs ();
 	PROF_BEGIN (PROF_IMGLOAD);
-	r = GL_FindImage_ (name, type);
+	r = GL_FindImage_ (name, type, spec);
 	PROF_END (PROF_IMGLOAD);
 	PROF_COUNT (PROFC_IMAGE_LOADS, 1);
 	Lag_Event ("image", name, Prof_NowMs () - t0);
 	return r;
 }
 
-static image_t *GL_FindImage_ (char *name, imagetype_t type)
+image_t	*GL_FindImage (char *name, imagetype_t type)
+{
+	return GL_FindImageSpec (name, type, 0);
+}
+
+// a texture of the world: a wall image that gets the specular alpha channel the world's upload rule gives (a texinfo without
+// the alpha or the no-lightmap flag, as Mod_LoadTexinfo and the map overlays ask for it)
+image_t	*GL_FindWorldImage (char *name)
+{
+	return GL_FindImageSpec (name, it_wall, 1);
+}
+
+static image_t *GL_FindImage_ (char *name, imagetype_t type, int spec)
 {
 	image_t			*image;
 	gl_imgjob_t		*job;
@@ -2611,7 +2632,7 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 	// r_async: the loader thread decodes the file, R_BeginFrame uploads it (a picture is loaded at once)
 	if (type != it_pic && GL_ImageAsyncWanted () && (job = GL_ImageAsyncSlot ()) != NULL)
 	{
-		image = GL_ImagePending (job, name, namelen, type, gl_load_props);
+		image = GL_ImagePending (job, name, namelen, type, spec, gl_load_props);
 		if (image)
 		{
 			gl_load_props = NULL;		// the image has it
@@ -2620,7 +2641,7 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 		}
 	}
 
-	GL_UploadSetup (gl_load_props, type);
+	GL_UploadSetup (gl_load_props, type, spec);
 
 	// load it: a PNG / JPEG standing in for the file, the hires overlay, then the file itself
 	image = NULL;
@@ -2723,7 +2744,7 @@ The request: the placeholder image for `name`, ready for GL_ImageAsyncSubmit; NU
 as before: the name is not a TGA (the community patch's loader takes the TGAs), it does not fit an image name (GL_NewImage
 refuses it), or GL_ImageJobFiles says so.
 */
-static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props)
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, int spec, rm_propset_t *props)
 {
 	image_t	*image;
 
@@ -2750,7 +2771,7 @@ static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imag
 	image->th = 1;
 	image->props = props;
 	image->pending = true;
-	job->spec_alpha = tex_spec_alpha;
+	job->spec_alpha = spec;
 	job->image = image;
 	return image;
 }
@@ -2774,7 +2795,7 @@ void GL_ImageJobDiscard (gl_imgjob_t *job)
 void GL_ImageJobDone (gl_imgjob_t *job)
 {
 	image_t	*image = job->image;
-	int		i, sequence, spec_alpha;
+	int		i, sequence;
 
 	R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s %s\n", image->name, job->failed || !job->res.pixels ? "was not decoded on the loader thread" : "decoded on the loader thread");
 	image->pending = false;
@@ -2791,12 +2812,9 @@ void GL_ImageJobDone (gl_imgjob_t *job)
 	if (job->res.pixels)
 	{
 		sequence = image->registration_sequence;
-		spec_alpha = tex_spec_alpha;
-		GL_UploadSetup ((rm_propset_t *)image->props, image->type);
-		tex_spec_alpha = job->spec_alpha;
+		GL_UploadSetup ((rm_propset_t *)image->props, image->type, job->spec_alpha);
 		gl_upload_into = image;
 		GL_FinishLoad (&job->res, image->name, image->type);
-		tex_spec_alpha = spec_alpha;
 		GL_UploadClear ();
 		GL_ImageWrap (image);
 		image->registration_sequence = sequence;
