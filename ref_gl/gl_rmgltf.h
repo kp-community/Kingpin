@@ -38,6 +38,7 @@ See the GNU General Public License for more details.
 // the engine's keys in the extras
 enum { GK_MODEL, GK_SUBOBJECT, GK_EMITTER, GK_FRAMES, GK_WINDING, GK_MORPH, GK_DRAW, GK_SHADING, GK_EMITTER_FRAMES, GK_NUM };
 
+void	Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap);	// Gltf_Fail with the arguments as a va_list
 void	Gltf_ToQuake (const float *g, float *q);								// glTF axes -> Quake axes
 int		Gltf_KpBool (const cgltf_extras *x, int k, int *out);					// extras.kingpin.KEY (k: GK_*): 1 found, 0 absent, -1 not a boolean
 int		Gltf_KpString (const cgltf_extras *x, int k, char *out, int size);	// 1 found, 0 absent, -1 not a string (or too long)
@@ -59,8 +60,22 @@ int		Gltf_NodeTangents (const float *pos, const float *nrm, const float *uv, con
 void	Gltf_TangentToQuake (const float *t, const float *M3, int detneg, float *out);
 void	Gltf_FreeCorners (int **pc, int nparts);
 
-// gl_rmgltfskin.c: the model of a file with a skinned mesh node (dnl: the ndn mesh nodes drawn); NULL and err filled when it is refused
-rmodel_t	*Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rmodel_t *orig, const cgltf_data *data, const cgltf_node *const *dnl, int ndn,
-	const byte *glb, int len, int verbose, rm_error_t *err);
+// what RM_LoadGltf hands the skeletal loader: its own arguments and the parsed file's drawn mesh nodes
+typedef struct
+{
+	rm_arena_t			*arena;
+	const char			*name;
+	const rmodel_t		*orig;
+	const byte			*glb;
+	int					len;
+	int					verbose;
+	rm_error_t			*err;
+	const cgltf_data	*data;
+	const cgltf_node	*const *dnl;		// the mesh nodes drawn
+	int					ndn;
+} gltf_load_t;
+
+// gl_rmgltfskin.c: the model of a file with a skinned mesh node; NULL and in->err filled when it is refused
+rmodel_t	*Gltf_LoadSkinned (const gltf_load_t *in);
 
 #endif

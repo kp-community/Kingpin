@@ -180,17 +180,23 @@ static const char *Gltf_ResultName (cgltf_result r)
 	}
 }
 
-rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
+void Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap)
 {
 	char		msg[240];
-	va_list		ap;
 
-	va_start (ap, fmt);
 	_vsnprintf (msg, sizeof(msg), fmt, ap);
-	va_end (ap);
 	msg[sizeof(msg) - 1] = 0;
 	Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "GLTF REJECTED: %s", msg);
 	Com_sprintf (err->drop_msg, sizeof(err->drop_msg), "%s: %s", name, msg);
+}
+
+rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
+{
+	va_list		ap;
+
+	va_start (ap, fmt);
+	Gltf_VFail (err, name, fmt, ap);
+	va_end (ap);
 	return NULL;
 }
 
@@ -3124,7 +3130,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	if (d < ndn)
 	{
 		// skeletal replacement
-		rm = Gltf_LoadSkinned (arena, name, orig, data, dnl, ndn, glb, len, verbose, err);
+		rm = Gltf_LoadSkinned (&(const gltf_load_t){ .arena = arena, .name = name, .orig = orig, .glb = glb, .len = len, .verbose = verbose, .err = err, .data = data, .dnl = dnl, .ndn = ndn });
 		if (!rm)
 			goto fail;
 		free (dnl);
