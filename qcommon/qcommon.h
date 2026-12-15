@@ -988,7 +988,6 @@ void CL_ReadPackets (void);
 void Con_Print (char *text);
 void SCR_BeginLoadingPlaque (void);
 void SCR_EndLoadingPlaque (void);
-void SCR_UpdateScreen (void);
 void Key_Init (void);
 void CDAudio_Stop (void);
 extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
