@@ -115,6 +115,12 @@ cvar_t		*map_noareas;
 void	CM_InitBoxHull (void);
 void	FloodAreaConnections (void);
 
+// the box hull: CM_InitBoxHull builds it after the planes, nodes and brushes of the map; box_planes is NULL until then
+cplane_t	*box_planes;
+int			box_headnode;
+cbrush_t	*box_brush;
+cleaf_t		*box_leaf;
+
 
 int		c_pointcontents;
 int		c_traces, c_brush_traces;
@@ -647,6 +653,11 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	numentitychars = 0;
 	map_entitystring[0] = 0;
 	map_name[0] = 0;
+	// the box hull lived in the arrays of the old map: CM_HeadnodeForBox builds it again where the next map ends
+	box_planes = NULL;
+	numbrushes = 0;
+	numleafbrushes = 0;
+	numbrushsides = 0;
 
 	if (!name || !name[0])
 	{
@@ -758,11 +769,6 @@ int		CM_LeafArea (int leafnum)
 
 //=======================================================================
 
-
-cplane_t	*box_planes;
-int			box_headnode;
-cbrush_t	*box_brush;
-cleaf_t		*box_leaf;
 
 /*
 ===================
