@@ -106,7 +106,7 @@ int SV_SoundIndex (char *name)
 SV_DownloadIndex
 
 kpded2's download list (server.h, sv.dlnames): a file a game written for kpded2 names with imageindex while the level loads is offered
-to connecting clients in the image configstrings, which every client downloads (SV_Configstrings_f; the image names follow at begin,
+to connecting clients in the image configstrings, which every client downloads (SV_WriteConfigstrings; the image names follow at begin,
 SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed: programs, scripts), files outside a directory, files in a PAK.
 ================
 */
@@ -368,6 +368,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 		if (svs.clients[i].state > cs_connected)
 			svs.clients[i].state = cs_connected;
 		svs.clients[i].lastframe = -1;
+		svs.clients[i].spawn_stage = spawn_none;
 	}
 
 	sv.time = 1000;

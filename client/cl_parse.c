@@ -2166,7 +2166,7 @@ static void CL_ParseMessages (void)
 			s = MSG_ReadString (&net_message);
 			Com_DPrintf ("stufftext: %s\n", s);
 			// each batch of configstrings or baselines is one round trip to the server (map.load handshake_trips)
-			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14))
+			if (!strncmp (s, "cmd configstrings ", 18) || !strncmp (s, "cmd baselines ", 14) || !strcmp (s, "cmd spawnack\n"))
 				cl_soundload.trips++;
 			if (!strncmp (s, "precache", 8))
 				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)

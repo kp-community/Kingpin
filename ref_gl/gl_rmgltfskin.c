@@ -811,6 +811,8 @@ static int Skin_Triangle (gskin_t *gs, const gskinprim_t *pr, cgltf_size t)
 	}
 	gs->zuv += Gltf_ZeroUvTri (pr->p, ix);
 	nu = Skin_TriJoints (gs, pr, ix, uj);
+	if (nu > gs->P)
+		return Gltf_LoadFail (&gs->in, "primitive %i: triangle %i uses %i joints, but a palette holds %i", pr->index, (int)(t / 3), nu, gs->P);
 	if (!Skin_FitPalette (gs, uj, nu))
 		return 0;
 	if (gs->nmesh == 0 || gs->meshes[gs->nmesh - 1].object != pr->obj || gs->meshes[gs->nmesh - 1].material != pr->mat

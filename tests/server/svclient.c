@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
  * svclient.c: the scripted clients (tests/README.md, "The server scenarios"). Each is a protocol 32 client: at its join
  * time it asks for a challenge, connects, and follows the handshake by the command the server stuffs at the end of each
- * chunk (cmd configstrings, cmd baselines, precache, reconnect, changing). It asks again every SVCLIENT_RESEND
+ * chunk (cmd spawnack, precache, reconnect, changing). It asks again every SVCLIENT_RESEND
  * milliseconds until the challenge, and then the connection, is answered, as the engine's client does. Once the first
  * frame after its begin arrives it plays its input file (svin.c): a move command in each datagram, with the two before
  * it as the engine's client sends them, string commands and userinfo changes with the next move. It leaves at its
@@ -27,12 +27,19 @@ See the GNU General Public License for more details.
  * sends it reads the challenge, the stuffed commands, the server's final message and the number of the frame it
  * acknowledges (the first long after svc_frame, which opens a datagram without a reliable part; with one, it keeps the
  * last number, as a client that lost the datagram does). It answers SVCLIENT_LATENCY milliseconds after a datagram
- * arrives.
+ * arrives. With the option handshake it also writes a line (Svrec_Handshake) when its precache arrives: the number of
+ * reliable datagrams since its new and a hash of the configstrings and baselines they held.
  */
 #include <limits.h>
 #include "../../qcommon/qcommon.h"
+#include "../../qcommon/sha256.h"
+#include "../host/host.h"
 #include "svclient.h"
 #include "svin.h"
+
+// the client's own parsing of an entity baseline (client/cl_ents.c; both read net_message)
+int		CL_ParseEntityBits (unsigned *bits);
+void	CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bits);
 
 typedef enum
 {
@@ -64,6 +71,10 @@ typedef struct
 	qboolean			wrong_challenge;	// it connects with its challenge plus one
 	qboolean			silent;				// it leaves without the disconnect datagrams
 	int					rejoin;				// when it joins again after leaving (0: it does not)
+	qboolean			record;				// it writes a line for its handshake (the option handshake)
+	int					hs_packets;			// the reliable datagrams that came from its new to its precache
+	char				(*hs_strings)[MAX_QPATH];	// the configstrings it was sent since its new
+	entity_state_t		*hs_bases;					// and the baselines
 } svclient_t;
 
 static svclient_t	clients[SVCLIENT_MAX + 1];
@@ -117,6 +128,8 @@ qboolean Svclient_Option (int number, const char *option)
 		c->wrong_challenge = true;
 	else if (!strcmp (option, "silent"))
 		c->silent = true;
+	else if (!strcmp (option, "handshake"))
+		c->record = true;
 	else if (!strncmp (option, "rejoin=", 7))
 	{
 		t = strtol (option + 7, &end, 10);
@@ -237,6 +250,16 @@ static void Query (int number, int now)
 	}
 }
 
+// forgets the handshake's data
+static void HandshakeFree (svclient_t *c)
+{
+	free (c->hs_strings);
+	free (c->hs_bases);
+	c->hs_strings = NULL;
+	c->hs_bases = NULL;
+	c->hs_packets = 0;
+}
+
 // a new connection, or the same one again after the server was restarted: the handshake from the start
 static void Restart (svclient_t *c, svclient_state_t state, int now)
 {
@@ -244,6 +267,7 @@ static void Restart (svclient_t *c, svclient_state_t state, int now)
 	c->next = now + SVCLIENT_LATENCY;
 	c->lastframe = -1;
 	c->begun = false;
+	HandshakeFree (c);
 	memset (c->cmds, 0, sizeof(c->cmds));
 }
 
@@ -351,6 +375,102 @@ static void Connectionless (svclient_t *c, const char *text, int now)
 	}
 }
 
+// ---- the handshake's data (a client with the option handshake): the configstrings and baselines it was sent, and in
+// how many reliable datagrams, from its new to its precache; the line it writes holds the count and a hash of the data
+// itself, so the size of the datagrams that carried it does not matter ----
+
+// reads the messages of a handshake datagram into the client's tables (the others are skipped; an unknown one ends it)
+static void HandshakeData (svclient_t *c, const byte *p, int len)
+{
+	sizebuf_t		saved = net_message, in;
+	byte			copy[MAX_MSGLEN];
+	entity_state_t	null, es;
+	unsigned		bits;
+	int				cmd, n;
+	char			*s;
+
+	if (len > (int)sizeof(copy))
+		return;
+	if (!c->hs_strings)
+	{
+		c->hs_strings = calloc (MAX_CONFIGSTRINGS, MAX_QPATH);
+		c->hs_bases = calloc (MAX_EDICTS, sizeof(entity_state_t));
+		if (!c->hs_strings || !c->hs_bases)
+			Sys_Error ("svclient: out of memory");
+	}
+	memcpy (copy, p, len);
+	SZ_Init (&in, copy, sizeof(copy));
+	in.cursize = len;
+	net_message = in;
+	memset (&null, 0, sizeof(null));
+	while (net_message.readcount < len)
+	{
+		cmd = MSG_ReadByte (&net_message);
+		if (cmd == svc_serverdata)
+		{
+			MSG_ReadLong (&net_message);
+			MSG_ReadLong (&net_message);
+			MSG_ReadByte (&net_message);
+			MSG_ReadString (&net_message);
+			MSG_ReadShort (&net_message);
+			MSG_ReadString (&net_message);
+		}
+		else if (cmd == svc_stufftext)
+			MSG_ReadString (&net_message);
+		else if (cmd == svc_configstring)
+		{
+			n = MSG_ReadShort (&net_message);
+			s = MSG_ReadString (&net_message);
+			if (n >= 0 && n < MAX_CONFIGSTRINGS)
+				snprintf (c->hs_strings[n], MAX_QPATH, "%s", s);
+		}
+		else if (cmd == svc_spawnbaseline)
+		{
+			n = CL_ParseEntityBits (&bits);
+			CL_ParseDelta (&null, &es, n, bits);
+			if (n >= 0 && n < MAX_EDICTS)
+				c->hs_bases[n] = es;
+		}
+		else
+			break;
+	}
+	net_message = saved;
+}
+
+// the line of the handshake that ended: the datagrams, and a hash of the configstrings and baselines in index order
+static void HandshakeEnd (svclient_t *c)
+{
+	sha256_t		sha;
+	char			line[512], hex[SHA256_HEX];
+	entity_state_t	*e;
+	int				i;
+
+	if (!c->hs_strings)
+		return;
+	SHA256_Init (&sha);
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+		if (c->hs_strings[i][0])
+		{
+			snprintf (line, sizeof(line), "cs %d %s\n", i, c->hs_strings[i]);
+			SHA256_Update (&sha, line, strlen (line));
+		}
+	for (i = 0; i < MAX_EDICTS; i++)
+	{
+		e = &c->hs_bases[i];
+		if (!e->number)
+			continue;
+		snprintf (line, sizeof(line), "base %d o=%.2f,%.2f,%.2f a=%.2f,%.2f,%.2f model=%d frame=%d skin=%d fx=%d rfx=%d "
+			"rfx2=%d solid=%d sound=%d event=%d parts=%d alpha=%.2f scale=%.2f\n", e->number, e->origin[0], e->origin[1],
+			e->origin[2], e->angles[0], e->angles[1], e->angles[2], e->modelindex, e->frame, e->skinnum, e->effects,
+			e->renderfx, e->renderfx2, e->solid, e->sound, e->event, e->num_parts, e->alpha, e->scale);
+		SHA256_Update (&sha, line, strlen (line));
+	}
+	SHA256_Hex (&sha, hex);
+	hex[16] = 0;
+	Svrec_Handshake ((int)(c - clients), c->hs_packets, hex);
+	HandshakeFree (c);
+}
+
 // the server's final message (SV_FinalMessage): a print, then svc_reconnect or svc_disconnect, at the payload's end
 static qboolean FinalMessage (const byte *p, int len, qboolean *reconnect)
 {
@@ -384,6 +504,8 @@ static qboolean Stuffed (svclient_t *c, const byte *s, int n, int now)
 	{
 		Reliable (c, clc_stringcmd, va ("begin %i", atoi (text + 9)));
 		c->begun = true;
+		if (c->record)
+			HandshakeEnd (c);
 	}
 	else if (!strcmp (text, "reconnect"))
 	{
@@ -413,6 +535,11 @@ static void Payload (svclient_t *c, const byte *p, int len, qboolean reliable, i
 			c->next = INT_MAX;
 		}
 		return;
+	}
+	if (c->record && reliable && c->state == STATE_CONNECTED && !c->begun)
+	{
+		c->hs_packets++;
+		HandshakeData (c, p, len);
 	}
 	for (i = 0; i < len; i++)
 	{
@@ -504,6 +631,9 @@ void Svclient_Shutdown (void)
 	int		n;
 
 	for (n = 1; n <= SVCLIENT_MAX; n++)
+	{
 		SVIN_Free (&clients[n].input);
+		HandshakeFree (&clients[n]);
+	}
 	memset (clients, 0, sizeof(clients));
 }

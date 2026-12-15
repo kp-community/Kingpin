@@ -94,6 +94,14 @@ typedef enum
 	cs_spawned		// client is fully in game
 } sv_clientstate_t;
 
+// the spawn data a client that sent new is sent (SV_PushSpawn)
+typedef enum
+{
+	spawn_none,
+	spawn_configstrings,
+	spawn_baselines
+} spawn_stage_t;
+
 /* as Quake II 3.19 */
 typedef struct
 {
@@ -154,6 +162,9 @@ typedef struct client_s
 	netchan_t		netchan;
 
 	qboolean		snapfix;			// connect word "snp" (kpded2): positions are rounded to the nearest eighth, as this client predicts
+
+	spawn_stage_t	spawn_stage;		// what SV_PushSpawn sends next
+	int				spawn_next;			// the next configstring or baseline it sends
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -315,6 +326,9 @@ void SV_PrepWorldFrame (void);
 typedef enum {RD_NONE, RD_CLIENT, RD_PACKET} redirect_t;
 #define	SV_OUTPUTBUF_LENGTH	(MAX_MSGLEN - 16)
 
+// the longest configstring that fits an empty reliable message, with svc_configstring, a 2-byte index and the NUL
+#define	SV_MAX_CONFIGSTRING	(MAX_MSGLEN - 16 - 4)
+
 extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
 void SV_FlushRedirect (int sv_redirected, char *outputbuf);
@@ -342,6 +356,7 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 //
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
+void SV_PushSpawn (client_t *cl);
 
 //
 // sv_ccmds.c

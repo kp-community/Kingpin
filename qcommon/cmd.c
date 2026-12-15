@@ -987,8 +987,8 @@ qboolean Cmd_LocalOnly (char *name)
 {
 	static char *const local_only[] = {
 		"gl_driver", "vid_ref",
-		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "patch_snapshotfile",
-		"r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "patch_snapshot", "patch_create",
+		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
+		"r_modeltest", "r_fxtest", "r_pbrtest",
 		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap"
 	};
 	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];

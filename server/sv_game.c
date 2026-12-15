@@ -336,19 +336,29 @@ PF_Configstring
 void PF_Configstring (int index, char *val)
 {
 	int		max;
+	int		len;
 
 	if (index < 0 || index >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring: bad index %i\n", index);
 
 	if (!val)
 		val = "";
+	len = (int)strlen (val);
 
 	// a string fits its own slot; the status bar may run on through the slots up to the air acceleration setting
 	max = MAX_QPATH;
 	if (index == CS_STATUSBAR)
+	{
 		max = (CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH;
+		if (len > SV_MAX_CONFIGSTRING)
+		{
+			Com_Printf ("WARNING: configstring %i of %i characters not set: a message holds at most %i\n", index, len,
+				SV_MAX_CONFIGSTRING);
+			return;
+		}
+	}
 
-	if ((int)strlen (val) >= max)
+	if (len >= max)
 	{
 		Com_Printf ("WARNING: configstring %i cut to %i characters\n", index, max - 1);
 		memcpy (sv.configstrings[index], val, max - 1);

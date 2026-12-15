@@ -193,9 +193,15 @@ def unsent(log: cldiff.Log, exempt: set[str]) -> list[str]:
 
 
 def hash_lines(log: cldiff.Log) -> dict[str, str]:
-    """a play's wire, state and trace lines"""
+    """a play's handshake, wire, state and trace lines"""
     h = cldiff.server_hashes(log)
-    return {
+    lines: dict[str, str] = {}
+    shakes = [x.split() for g in log.groups for x in g.state if x.startswith("hs ")]
+    if shakes:
+        packets = ",".join(f"{w[1]}:{w[2].removeprefix('packets=')}" for w in shakes)
+        data = ",".join(f"{w[1]}:{w[3].removeprefix('data=')}" for w in shakes)
+        lines["handshake"] = f"handshake packets={packets} data={data}"
+    return lines | {
         "wire": f"wire clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
         f"blocks={h['wire_blocks']}",
         "state": f"state ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",

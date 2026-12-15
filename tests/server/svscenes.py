@@ -430,6 +430,30 @@ def prints_sounds_effects() -> Scenario:
 
 
 @scenario
+def handshake() -> Scenario:
+    """Two clients join one after the other and follow the handshake of a level with many models, pictures, general
+    strings and entities. Each writes a line with the number of reliable datagrams it was sent from its new to its
+    precache and a hash of the configstrings and baselines in them, so a change to how the server paces the handshake
+    shows as a count and not as other data."""
+    s = new(handshake, 7000)
+    # a level with as many models, pictures, general strings and entities as a real one has, so that the handshake
+    # takes many reliable datagrams
+    for i in range(180):
+        s.sv(0, "model", f"models/gen/hs{i:03d}.md2")
+        s.sv(0, "image", f"pics/gen/hs{i:03d}.tga")
+    for i in range(100):
+        s.sv(0, "cs", "general", i, f'"handshake string number {i:03d}, a general string"')
+    for i in range(150):
+        s.sv(0, "set", 20 + i, "model", f"models/gen/hs{i:03d}.md2")
+        s.sv(0, "set", 20 + i, "origin", 16 * (i % 20), 16 * (i // 20), 32)
+    s.client(500, options=("handshake",)).move(MOVE_MSEC)
+    s.client(3500, options=("handshake",)).move(MOVE_MSEC)
+    s.expect(1, "spawned", 3300)
+    s.expect(2, "spawned", 6500)
+    return s
+
+
+@scenario
 def userinfo_commands() -> Scenario:
     """One client changes its name, its skin and its rate, says a line to all and to its team, and sends the commands
     players, score and info, which the game or the server answers; the game then stuffs a line into the client's

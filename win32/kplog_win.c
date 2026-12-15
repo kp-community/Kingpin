@@ -29,7 +29,6 @@ static kplog_file_t		log_file;
 void KPLog_OsLockInit (void)	{ InitializeCriticalSection (&log_cs); }
 void KPLog_OsLock (void)		{ EnterCriticalSection (&log_cs); }
 void KPLog_OsUnlock (void)		{ LeaveCriticalSection (&log_cs); }
-int KPLog_OsTryLock (void)		{ return TryEnterCriticalSection (&log_cs); }
 
 void KPLog_OsClockStart (void)
 {

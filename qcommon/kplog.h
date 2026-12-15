@@ -100,8 +100,8 @@ void		KPLog_Event (int area, int level, const char *event, const char *fmt, ...)
 void		KPLog_EventV (int area, int level, const char *event, const char *fmt, va_list args);
 const char	*KPLog_Q (const char *s);				// s quoted for logfmt (8 rotating buffers)
 
-// logs a loaded module's path and SHA-256 (module: an HMODULE on Windows, a dlopen handle elsewhere; NULL: the
-// executable). The SHA-256 is computed on Windows only for now ("unknown" elsewhere)
+// logs a loaded module's path and the SHA-256 of its file ("unknown" when the file cannot be read) (module: an HMODULE
+// on Windows, a dlopen handle elsewhere; NULL: the executable)
 void		KPLog_Module (const char *what, void *module);
 void		KPLog_Header (const char *event, const char *fmt, ...) KP_PRINTF (2, 3);	// always in the log file, debug on the console
 int			KPLog_FrameCount (void);

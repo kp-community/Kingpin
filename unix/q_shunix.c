@@ -169,18 +169,23 @@ static char *Sys_FindMatch (unsigned musthave, unsigned canthave)
 
 char *Sys_FindFirst (char *path, unsigned musthave, unsigned canthave)
 {
-	const char		*pattern;
+	const char		*pattern, *slash;
 	DIR				*dir;
 	struct dirent	*d;
+	ptrdiff_t		len;
 	int				max = 0;
 
 	if (findopen)
 		Sys_Error ("Sys_BeginFind without close");
 	findopen = true;
 
-	COM_FilePath (path, findbase);
-	pattern = strrchr (path, '/');
-	pattern = pattern ? pattern + 1 : path;
+	slash = strrchr (path, '/');
+	len = slash ? slash - path : 0;
+	if (len >= MAX_OSPATH)
+		return NULL;
+	memcpy (findbase, path, len);
+	findbase[len] = 0;
+	pattern = slash ? slash + 1 : path;
 	if (!strcmp (pattern, "*.*"))
 		pattern = "*";
 

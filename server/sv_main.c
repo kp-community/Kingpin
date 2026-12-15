@@ -736,6 +736,7 @@ void SV_ReadPackets (void)
 				{
 					cl->lastmessage = svs.realtime;	// don't timeout
 					SV_ExecuteClientMessage (cl);
+					SV_PushSpawn (cl);
 
 					if (cl->state == cs_connected && cl->netchan.message.cursize)
 						Netchan_Transmit (&cl->netchan, 0, NULL);

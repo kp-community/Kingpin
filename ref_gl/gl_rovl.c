@@ -2645,9 +2645,7 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 			r->image = r->base->image;
 		else
 		{
-			tex_spec_alpha = 1;			// the world's upload rule for a texinfo without the alpha / specular flags (Mod_LoadTexinfo)
-			r->image = GL_FindImage (name, it_wall);
-			tex_spec_alpha = 0;
+			r->image = GL_FindWorldImage (name);
 			if (!r->image || r->image == r_notexture)
 			{
 				OVL_Refuse ("material '%s': texture %s not found", ovl.data->materials[mat].name ? ovl.data->materials[mat].name : "", name);
@@ -2708,17 +2706,13 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 
 						px[i * 4 + k] = (byte)(v > 255 ? 255 : v);
 					}
-			tex_spec_alpha = 1;
 			r->image = om->emissive ? GL_LoadDecodedEmissive (name, px, w, h) : GL_LoadDecodedWall (name, px, w, h);
-			tex_spec_alpha = 0;
 			free (px);
 		}
 		else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
 		{
 			Com_sprintf (name, sizeof(name), "maps/%s", im->uri);
-			tex_spec_alpha = 1;
-			r->image = GL_FindImage (name, it_wall);
-			tex_spec_alpha = 0;
+			r->image = GL_FindWorldImage (name);
 			if (!r->image || r->image == r_notexture)
 			{
 				OVL_Refuse ("material '%s': image %s not found", ovl.data->materials[mat].name ? ovl.data->materials[mat].name : "", name);
