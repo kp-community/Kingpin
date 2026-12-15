@@ -487,8 +487,6 @@ SV_HullForEntity
 
 Fills in a headnode that can be used for testing or clipping an
 object of mins/maxs size.
-Offset is filled in to contain the adjustment that must be added to the
-testing object's origin to get a point to use with the returned hull.
 Returns false for a SOLID_BSP entity whose model index names no
 brush model of the map: it has no hull and is not solid.
 ================
