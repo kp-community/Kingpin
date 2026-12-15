@@ -351,6 +351,7 @@ void SVC_DirectConnect (void)
 	int			version;
 	int			qport;
 	int			challenge;
+	int			rtt;
 
 	adr = net_from;
 
@@ -386,6 +387,7 @@ void SVC_DirectConnect (void)
 	}
 
 	// see if the challenge is valid
+	rtt = 0;
 	if (!NET_IsLocalAddress (adr))
 	{
 		for (i=0 ; i<MAX_CHALLENGES ; i++)
@@ -403,6 +405,7 @@ void SVC_DirectConnect (void)
 			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nNo challenge for address.\n");
 			return;
 		}
+		rtt = curtime - svs.challenges[i].time;		// from the challenge to the connect: a first guess of the round trip
 	}
 
 	newcl = &temp;
@@ -460,6 +463,8 @@ gotnewcl:
 	ent = EDICT_NUM(edictnum);
 	newcl->edict = ent;
 	newcl->challenge = challenge; // save challenge for checksumming
+	if (rtt > 0 && rtt < RESEND_WAIT_MAX)
+		newcl->spawn_rtt = rtt;
 
 	// kpded2's connect words after the userinfo
 	for (i = 5; i < Cmd_Argc (); i++)

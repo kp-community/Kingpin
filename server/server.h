@@ -94,6 +94,9 @@ typedef enum
 	cs_spawned		// client is fully in game
 } sv_clientstate_t;
 
+#define	RESEND_WAIT_MAX			1000	// ms of silence before an unacknowledged reliable datagram is sent again
+#define	SPAWN_RESEND_MARGIN		100		// ms the client may take to answer after the round trip: a connecting client runs a frame every 100 ms
+
 // the spawn data a client that sent new is sent (SV_PushSpawn)
 typedef enum
 {
@@ -166,6 +169,8 @@ typedef struct client_s
 
 	spawn_stage_t	spawn_stage;		// what SV_PushSpawn sends next
 	int				spawn_next;			// the next configstring or baseline it sends
+	int				spawn_sent;			// curtime when the datagram of spawn data now unacknowledged went out; 0: not timed
+	int				spawn_rtt;			// milliseconds from a datagram of spawn data to its acknowledgement, smoothed; 0: not known
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -362,6 +367,7 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
 void SV_PushSpawn (client_t *cl);
+int  SV_ResendWait (const client_t *cl);		// milliseconds without a datagram after which an unacknowledged reliable datagram is sent again
 
 // sv_deflate.c
 int SV_Deflate (const byte *in, int inlen, byte *out, int outmax);

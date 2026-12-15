@@ -407,6 +407,10 @@ void SV_PushSpawn (client_t *cl)
 	if (cl->state != cs_connected || cl->spawn_stage == spawn_none || !Netchan_CanReliable (&cl->netchan))
 		return;
 
+	// the acknowledgement of the last datagram, if it was not sent twice, tells the round trip
+	if (cl->spawn_sent && curtime - cl->spawn_sent < RESEND_WAIT_MAX)
+		cl->spawn_rtt = cl->spawn_rtt ? (3 * cl->spawn_rtt + curtime - cl->spawn_sent) / 4 : curtime - cl->spawn_sent;
+
 	if (!(cl->compress && sv_compress->value && SV_WriteCompressedSpawnData (cl, end)))
 		SV_WriteSpawnData (cl, &cl->netchan.message, end);
 
@@ -415,6 +419,27 @@ void SV_PushSpawn (client_t *cl)
 		MSG_WriteString (&cl->netchan.message, va("precache %i\n", svs.spawncount));
 	else
 		MSG_WriteString (&cl->netchan.message, "cmd spawnack\n");
+	// the last datagram is not timed, so the next handshake (a new level) does not time its first one from it
+	cl->spawn_sent = cl->spawn_stage == spawn_none ? 0 : curtime;
+}
+
+/*
+==================
+SV_ResendWait
+
+How long a connecting client's datagram may stay unacknowledged before the server sends it again: the round trip the
+spawn data has shown, and the margin the client takes to answer; at most RESEND_WAIT_MAX, which is also the wait where
+the round trip is not known.
+==================
+*/
+int SV_ResendWait (const client_t *cl)
+{
+	int		wait;
+
+	if (cl->state != cs_connected || cl->spawn_stage == spawn_none || !cl->spawn_rtt)
+		return RESEND_WAIT_MAX;
+	wait = cl->spawn_rtt + SPAWN_RESEND_MARGIN;
+	return wait < RESEND_WAIT_MAX ? wait : RESEND_WAIT_MAX;
 }
 
 /*
