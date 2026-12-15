@@ -842,10 +842,14 @@ CM_HeadnodeForBox
 
 To keep everything totally uniform, bounding boxes are turned into small
 BSP trees instead of being compared directly.
+Before any map has loaded, the hull is built in the empty arrays.
 ===================
 */
 int	CM_HeadnodeForBox (vec3_t mins, vec3_t maxs)
 {
+	if (!box_planes)
+		CM_InitBoxHull ();
+
 	box_planes[0].dist = maxs[0];
 	box_planes[1].dist = -maxs[0];
 	box_planes[2].dist = mins[0];
