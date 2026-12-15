@@ -1196,6 +1196,8 @@ void SV_Init (void)
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
+
+	SV_FileServiceInit ();
 }
 
 /*

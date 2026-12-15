@@ -359,6 +359,7 @@ void SV_ShutdownGameProgs (void)
 		return;
 	SV_GameExtensionsShutdown ();	// the module's table is gone from the moment Shutdown is called (KP-RFC 0001, Section 5)
 	ge->Shutdown ();
+	SV_FileServiceRelease ();		// the buffers the module did not free (also after an ERR_DROP)
 	if (ge != &no_game)
 		Sys_UnloadGame ();
 	ge = NULL;

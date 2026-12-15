@@ -392,6 +392,12 @@ void SV_ShutdownGameProgs (void);
 void SV_RegisterExtension (const char *name, const void *table);	// offers an extension to the modules loaded after this; at start-up
 void SV_GameExtensionsInit (void);		// the exchange with the module, after GetGameAPI and before Init
 void SV_GameExtensionsShutdown (void);	// from here the module has no table
+//
+// sv_file.c: the file service extension (KP_DRAFT_FILE_1, game/kp_file.h)
+//
+void SV_FileServiceInit (void);			// registers it (SV_Init)
+void SV_FileServiceRelease (void);		// releases the buffers a module left outstanding, once its Shutdown has returned
+int SV_FileServiceOutstanding (void);	// the buffers outstanding (the tests)
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
