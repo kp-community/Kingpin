@@ -510,12 +510,17 @@ static qboolean RunServer (void)
 	}
 }
 
-// after a server scenario: false when it opened a socket
+// after a server scenario: false when it opened a socket, or left a file service buffer outstanding past the game's end
 static qboolean EndServer (void)
 {
-	int		held = Host_OpenSockets ();
+	int		held = Host_OpenSockets (), buffers = SV_FileServiceOutstanding ();
 
 	sockets = held > sockets ? held : sockets;
+	if (buffers)
+	{
+		fprintf (stderr, "kphost: %d file service buffers were not released with the game\n", buffers);
+		return false;
+	}
 	Svclient_Shutdown ();
 	if (svrec)
 	{

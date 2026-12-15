@@ -43,6 +43,12 @@ foreach(_mode large decline)
 	set_tests_properties(server.extension_${_mode} PROPERTIES ENVIRONMENT KP_EXTPROBE=${_mode}
 		FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
 endforeach()
+# the file service extension on a real search path: a game folder with a pak file and loose files, probed by the same library
+add_test(NAME server.file_probe
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/fileprobe.py" --svplay "${CMAKE_CURRENT_SOURCE_DIR}/svplay.py"
+		--kphost $<TARGET_FILE:kphost> --kpgame $<TARGET_FILE:kpgame> --game "${_game}"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/out/file_probe")
+set_tests_properties(server.file_probe PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 120)
 # the server's side: the registry, the names, the exchange and what the server says about a table it rejects
 add_executable(svext svext.c ../../server/sv_ext.c)
 target_compile_definitions(svext PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
@@ -51,3 +57,11 @@ add_dependencies(svext kp_buildid)
 set_target_properties(svext PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME server.extensions COMMAND svext)
 set_tests_properties(server.extensions PROPERTIES LABELS "server" TIMEOUT 60)
+# the file service extension: sv_file.c over a search path made up in the test
+add_executable(svfile svfile.c ../../server/sv_file.c ../../server/sv_ext.c)
+target_compile_definitions(svfile PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(svfile PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+add_dependencies(svfile kp_buildid)
+set_target_properties(svfile PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME server.file_service COMMAND svfile)
+set_tests_properties(server.file_service PROPERTIES LABELS "server" TIMEOUT 120)
