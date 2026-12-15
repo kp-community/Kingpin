@@ -100,7 +100,7 @@ static int Check_Extras (const gltf_load_t *in)
 }
 
 //=============================================================================
-// emitter_frames on an emitter node, for an sfx entry the original has, within its frames
+// emitter nodes: not deeper than the loaders follow; emitter_frames on an emitter node, for an sfx entry the original has, within its frames
 
 static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 {
@@ -132,13 +132,30 @@ static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 	return 1;
 }
 
+// a node with more than GLTF_MAX_NODE_DEPTH ancestors
+static int Check_TooDeep (const cgltf_node *n)
+{
+	int		depth = 0;
+
+	for (n = n->parent; n; n = n->parent)
+		if (++depth > GLTF_MAX_NODE_DEPTH)
+			return 1;
+	return 0;
+}
+
 static int Check_Emitters (const gltf_load_t *in)
 {
 	cgltf_size	ci;
 
 	for (ci = 0; ci < in->data->nodes_count; ci++)
+	{
+		const cgltf_node	*n = &in->data->nodes[ci];
+
+		if (Gltf_EmitterEntry (n) >= 0 && Check_TooDeep (n))
+			return Gltf_LoadFail (in, "emitter node '%s': node hierarchy too deep (more than %i levels above it)", n->name ? n->name : "(unnamed)", GLTF_MAX_NODE_DEPTH);
 		if (!Check_EmitterFrames (in, ci))
 			return 0;
+	}
 	return 1;
 }
 
