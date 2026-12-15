@@ -319,6 +319,9 @@ static int Gltf_MorphPlan (const gltf_load_t *in, const cgltf_node *node, gmorph
 		return Gltf_LoadFail (in, "extras.kingpin.morph is \"animation\" but the mesh has no morph targets");
 	if (pl.first < 0)
 		return Gltf_LoadFail (in, "extras.kingpin.morph is \"animation\" but no animation has a weights channel for node '%s'", node->name ? node->name : "(unnamed)");
+	// one weight per target per frame: more than the loader's memory cap is refused
+	if ((double)pl.nf * pl.nt * sizeof(float) > (double)GLTF_MAX_BYTES)
+		return Gltf_LoadFail (in, "model too large (%i frames x %i morph targets)", pl.nf, pl.nt);
 	ok = Plan_Alloc (&pl) && Plan_FrameTimes (&pl) && Plan_Weights (&pl, &onehot);
 	if (ok && !explicit && !onehot && pl.nt == pl.nf)
 		ok = Gltf_LoadFail (in, "the mesh has %i morph targets and the original %i frames, and its weights animation is not one target per frame: set extras.kingpin.morph to \"frames\" (target k is frame k) or \"animation\" (the weights animation is sampled)", pl.nt, pl.nf);
