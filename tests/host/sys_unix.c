@@ -15,6 +15,7 @@ See the GNU General Public License for more details.
 // the headless test host's system layer on Unix: the engine's unix/q_shunix.c with the virtual clock in place of its
 // own
 #include <dirent.h>
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -89,13 +90,36 @@ void Sys_ConsoleOutput (char *string)
 	Svrec_Print (string);
 }
 
-struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
-{
-	return Host_Traced () ? Gitrace_Wrap (parms, Game_GetAPI, Svrec_Trace) : Game_GetAPI (parms);
-}
+static void	*game_library;		// --game-library's, while the server runs its game
 
 void Sys_UnloadGame (void)
 {
+	if (game_library && dlclose (game_library))
+		Com_Error (ERR_FATAL, "dlclose failed for the game library: %s", dlerror ());
+	game_library = NULL;
+}
+
+struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
+{
+	gitrace_getapi_t	get_api = Game_GetAPI;
+	const char			*path = Host_GameLibrary ();
+
+	if (game_library)
+		Com_Error (ERR_FATAL, "Sys_GetGameAPI without Sys_UnloadGame");
+
+	if (path)
+	{
+		game_library = dlopen (path, RTLD_NOW | RTLD_LOCAL);
+		if (!game_library)
+			Com_Error (ERR_FATAL, "dlopen (%s) failed: %s", path, dlerror ());
+		*(void **)&get_api = dlsym (game_library, "GetGameAPI");
+		if (!get_api)
+		{
+			Sys_UnloadGame ();
+			Com_Error (ERR_FATAL, "%s has no GetGameAPI", path);
+		}
+	}
+	return Host_Traced () ? Gitrace_Wrap (parms, get_api, Svrec_Trace) : get_api (parms);
 }
 
 void Sys_AllowTaskSwitch (void)

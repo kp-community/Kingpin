@@ -51,6 +51,8 @@ static int		msec = 10, max_frames = 100000;
 static FILE		*configstrings, *clrec, *svrec;
 static qboolean	demo_started, demo_ended;
 static qboolean	server, wake_events, trace_off;
+static qboolean	sv_lines;				// the server scenario has sv lines (for the stub game)
+static char		*game_library;			// in server mode: the game library to play in place of the stub game
 static int		server_end;				// when the server scenario ends (its end line)
 static int		sockets;				// the most sockets the process held in server mode
 static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
@@ -63,7 +65,7 @@ static void Usage (void)
 		"         [--clrec FILE] [--casepath-test] [--demo NAME | --scene FILE] [--at FRAME COMMAND]...\n"
 		"         [+engine command line]\n"
 		"  kphost --home DIR --server FILE [--svrec FILE] [--wake every|events]\n"
-		"         [--trace on|off] [+engine command line]\n");
+		"         [--trace on|off] [--game-library FILE] [+engine command line]\n");
 	exit (2);
 }
 
@@ -239,6 +241,8 @@ static void ReadServer (const char *path)
 	ReadText (path);
 	for (s = scene_cl, n = 1; (line = NextLine (&s)); n++)
 	{
+		if (!strncmp (line, "sv ", 3))
+			sv_lines = true;
 		if (!*line || *line == '#' || !strncmp (line, "sv ", 3) || !strncmp (line, "expect ", 7)
 			|| !strncmp (line, "file ", 5))
 			continue;
@@ -297,6 +301,11 @@ int Host_Traced (void)
 	return server && !trace_off;
 }
 
+const char *Host_GameLibrary (void)
+{
+	return game_library;
+}
+
 // appends arguments, up to a NULL, to the engine's command line
 static void AddArgs (char *arg, ...)
 {
@@ -347,6 +356,8 @@ static void Options (int argc, char **argv)
 		else if (!strcmp (argv[i], "--trace") && i + 1 < argc && server && (!strcmp (argv[i + 1], "on")
 			|| !strcmp (argv[i + 1], "off")))
 			trace_off = !strcmp (argv[++i], "off");
+		else if (!strcmp (argv[i], "--game-library") && i + 1 < argc && server)
+			game_library = argv[++i];
 		else if (!strcmp (argv[i], "--at") && i + 2 < argc && !server)
 		{
 			AddAt (atoi (argv[i + 1]), argv[i + 2]);
@@ -358,6 +369,11 @@ static void Options (int argc, char **argv)
 	if (!home || msec < 1 || max_frames < 1 || (demo && scene) || (server && (clrec || configstrings))
 		|| (svrec && !server))
 		Usage ();
+	if (game_library && sv_lines)
+	{
+		fprintf (stderr, "kphost: the scenario's sv lines drive the stub game, not %s\n", game_library);
+		exit (2);
+	}
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
 	// null renderer draws; a demo ends at its end instead of holding its last frame; the server's random numbers repeat

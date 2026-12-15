@@ -229,6 +229,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
+| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library`): its `GetGameAPI`, and a scene without `sv` lines |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
@@ -242,7 +243,8 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 ```
 kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] [--demo NAME | --scene FILE]
        [--at FRAME COMMAND]... [+engine command line]
-kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [+engine command line]
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [--game-library FILE]
+       [+engine command line]
 ```
 
 `--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
@@ -279,6 +281,7 @@ The tests:
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
+| `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server` |
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
@@ -489,7 +492,8 @@ to the byte.
 | `replay/rrfields.c`, `replay/rrfields.h` | the field tables of the structures the network carries, which the client-state log, the server log and the input files share |
 
 ```
-kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine command line]
+kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [--game-library FILE]
+       [+engine command line]
 ```
 
 - The engine starts as a dedicated server (`dedicated 1`) that is not public (`public 0`: no GameSpy socket), with
@@ -501,6 +505,9 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
   answers reach the clients at once, which answer `SVCLIENT_LATENCY` (1) millisecond later.
 - `--trace on|off` (after `--server`; on by default): `on` plays the game through the wrapper that writes the
   game-interface trace lines into the server log, `off` plays without it.
+- `--game-library FILE` (after `--server`): the server loads that game library (`dlopen`, its `GetGameAPI`) in place of
+  the stub game, so a game library for this engine can be played against the scripted clients. A scenario with `sv`
+  lines is refused: they drive the stub game.
 - `--svrec FILE`: the server log. The run ends at the scenario's `end` line (the operator's `quit`); exit codes as for
   the other runs.
 
@@ -696,7 +703,7 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 
 | Command | What |
 |---|---|
-| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S]` | checks the scenarios; `--bless` writes the hash files once the checks above hold |
+| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`) |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
 | `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |

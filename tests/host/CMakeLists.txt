@@ -34,8 +34,13 @@ add_executable(kphost
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
 add_dependencies(kphost kp_buildid)
-target_link_libraries(kphost PRIVATE kpsvclient m Threads::Threads)
+target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+# the stub game as a game library of its own, which the server scenario test server.game_library loads
+add_library(kpgame MODULE ../game/game.c ../game/gamelib.c ../../game/q_shared.c)
+target_compile_definitions(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+set_target_properties(kpgame PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 add_test(NAME host.content
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/../replay/run.py" content "${_work}/game")
