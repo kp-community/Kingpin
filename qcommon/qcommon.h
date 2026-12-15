@@ -29,7 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log; its major.minor (Com_VersionNumber) is the version cvar, the userinfo "ver" and the GameSpy gamever.
-#define	KP_RELEASE	"1.22.1"
+#define	KP_RELEASE	"2.0.0-alpha.1"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
@@ -907,8 +907,8 @@ extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
 
 int			Com_ServerState (void);		// this should have just been a cvar...
-int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 122 for "1.22.x"
-const char	*Com_VersionString (void);	// the same as text: "1.22"
+int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 200 for "2.0.x"
+const char	*Com_VersionString (void);	// the same as text: "2.00"
 const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
 

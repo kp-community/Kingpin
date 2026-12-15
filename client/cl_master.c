@@ -39,7 +39,7 @@ See the GNU General Public License for more details.
 
 static _Atomic int		m_state;			// 0 idle, 1 running, 2 finished (data), 3 failed (error)
 static char				m_spec[96];
-static char				m_gamever[16];		// the release's major.minor, "1.22"
+static char				m_gamever[16];		// the release's major.minor, "2.00"
 static char				m_error[200];
 static char				m_data[SRVL_MASTER_MAXREPLY + 1];
 static int				m_len;

@@ -396,8 +396,8 @@ int Com_ServerState (void)
 ==================
 Com_VersionNumber
 
-This release's major * 100 + minor, from KP_RELEASE: 122 for "1.22.x". The userinfo "ver" is this
-number; the version cvar, the GameSpy gamever and the server's wrong-protocol reply are Com_VersionString, "1.22".
+This release's major * 100 + minor, from KP_RELEASE: 200 for "2.0.x". The userinfo "ver" is this
+number; the version cvar, the GameSpy gamever and the server's wrong-protocol reply are Com_VersionString, "2.00".
 ==================
 */
 int Com_VersionNumber (void)

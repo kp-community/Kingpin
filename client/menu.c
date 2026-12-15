@@ -4663,7 +4663,7 @@ static void M_DrawText (int x, int y, const char *text)
 M_DrawVersion
 
 As the community patch, which prints its own version there: the build's release at the bottom left of every menu
-screen, in the console font: "v" and the release (Com_ReleaseText), e.g. "v1.22.0-rc.1". The version cvar stays "1.21 ..."
+screen, in the console font: "v" and the release (Com_ReleaseText), e.g. "v2.0.0-alpha.1". The version cvar stays "1.21 ..."
 (servers and server browsers read it).
 =================
 */
