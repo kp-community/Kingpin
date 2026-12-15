@@ -24,6 +24,7 @@ from loaders.cases import Case, Ok, Refuse
 from loaders.cases.pak import TYPES
 
 REFUSED = r"a name that leaves the game folders, or with .*, a backslash or a leading slash, is not allowed"
+REFUSED_IN_GAME = r"a name with .* not allowed"  # FS_NameInGame keeps its own text
 
 INSIDE = (
     ("none", "", "no sky"),
@@ -110,7 +111,9 @@ def name_case(
         text.encode(),
         None,
         "accept" if ok else "accept-unsafe",
-        engine=Ok({"console": ""}) if ok else Refuse(r"^$" if loader == "namedl" else REFUSED),
+        engine=Ok({"console": ""})
+        if ok
+        else Refuse(r"^$" if loader == "namedl" else REFUSED_IN_GAME if loader == "nameingame" else REFUSED),
         engine_loader=loader,
         folder="names",
         ext="txt",
