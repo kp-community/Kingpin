@@ -1144,6 +1144,7 @@ static void Run_Gltf (const char *loader, const char *file)
 		fprintf (stderr, "case %s: cannot read %s or %s\n", case_name, file, path);
 		exit (2);
 	}
+	rm_palette_size_override = ArgInt ("palette", 0);		// the joints one palette holds (0: the GPU's)
 	Gltf_Case (results, case_name, path, buf, len, orig, olen, ArgInt ("verbose", 1));
 	Imp_FS_FreeFile (buf);
 	Imp_FS_FreeFile (orig);
@@ -1218,6 +1219,7 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	error_text[0] = 0;
 	console[0] = 0;
 	num_asked = 0;
+	rm_palette_size_override = 0;		// the GPU's palette size, unless the case's "palette" argument sets one
 	if (setjmp (drop_jump))
 	{
 		char	quoted[MAX_TEXT];
