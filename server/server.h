@@ -161,6 +161,7 @@ typedef struct client_s
 
 	netchan_t		netchan;
 
+	qboolean		compress;			// connect word "cmp=1" (kpded2): the spawn data may go in an svc_cpacket
 	qboolean		snapfix;			// connect word "snp" (kpded2): positions are rounded to the nearest eighth, as this client predicts
 
 	spawn_stage_t	spawn_stage;		// what SV_PushSpawn sends next
@@ -261,6 +262,7 @@ extern	cvar_t		*voice_test;
 extern	cvar_t		*sv_features;			// kpded2's game-feature extensions: what this server has (read only)
 extern	cvar_t		*g_features;			// set by the game DLL: what it uses
 extern	cvar_t		*g_idle;				// set to 1 by the game DLL: suspend the game while the server is empty
+extern	cvar_t		*sv_compress;			// 1: the spawn data of a client that sent "cmp=1" is compressed
 extern	cvar_t		*sv_snap_nearest;		// 1: positions of clients that sent "snp" are rounded to the nearest eighth
 extern	cvar_t		*sv_uptime;				// 1: the server's uptime in the server browser replies
 
@@ -360,6 +362,9 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
 void SV_PushSpawn (client_t *cl);
+
+// sv_deflate.c
+int SV_Deflate (const byte *in, int inlen, byte *out, int outmax);
 
 //
 // sv_ccmds.c

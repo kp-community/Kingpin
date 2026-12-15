@@ -61,6 +61,7 @@ cvar_t	*sv_features;			// kpded2's game-feature extensions (server.h)
 cvar_t	*g_features;
 cvar_t	*g_idle;
 cvar_t	*sv_uptime;
+cvar_t	*sv_compress;
 cvar_t	*sv_snap_nearest;
 static time_t	sv_start_time;	// SV_Init, for sv_uptime
 static unsigned int	sv_randseed;	// SV_Rand's generator: sv_seed, or from the system's random source (SV_Init)
@@ -462,8 +463,12 @@ gotnewcl:
 
 	// kpded2's connect words after the userinfo
 	for (i = 5; i < Cmd_Argc (); i++)
+	{
 		if (!strcmp (Cmd_Argv (i), "snp") && sv_snap_nearest->value)
 			newcl->snapfix = true;
+		if (!strncmp (Cmd_Argv (i), "cmp=", 4) && atoi (Cmd_Argv (i) + 4) > 0)
+			newcl->compress = true;
+	}
 
 	// get the game a chance to reject this connection or modify the userinfo
 	if (!(ge->ClientConnect (ent, userinfo)))
@@ -1180,6 +1185,7 @@ void SV_Init (void)
 	g_features = Cvar_Get ("g_features", "0", CVAR_NOSET);
 	g_idle = Cvar_Get ("g_idle", "0", CVAR_NOSET);
 	sv_uptime = Cvar_Get ("sv_uptime", "0", 0);
+	sv_compress = Cvar_Get ("sv_compress", "1", 0);			// 1: compressed spawn data for clients that sent "cmp=1" (kpded2)
 	sv_snap_nearest = Cvar_Get ("sv_snap_nearest", "0", 0);	// 1: round the positions of clients that sent "snp" (as kpded2)
 	sv_start_time = time (NULL);
 	sv_randseed = (unsigned int)strtoul (Cvar_Get ("sv_seed", "0", CVAR_NOSET)->string, NULL, 10);

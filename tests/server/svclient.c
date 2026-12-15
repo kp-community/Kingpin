@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 #include "../host/host.h"
 #include "svclient.h"
 #include "svin.h"
+#include "../../client/cl_inflate.h"
 
 // the client's own parsing of an entity baseline (client/cl_ents.c; both read net_message)
 int		CL_ParseEntityBits (unsigned *bits);
@@ -72,6 +73,7 @@ typedef struct
 	qboolean			silent;				// it leaves without the disconnect datagrams
 	int					rejoin;				// when it joins again after leaving (0: it does not)
 	qboolean			record;				// it writes a line for its handshake (the option handshake)
+	qboolean			compress;			// it adds the connect word cmp=1 (the option cmp)
 	int					hs_packets;			// the reliable datagrams that came from its new to its precache
 	char				(*hs_strings)[MAX_QPATH];	// the configstrings it was sent since its new
 	entity_state_t		*hs_bases;					// and the baselines
@@ -130,6 +132,8 @@ qboolean Svclient_Option (int number, const char *option)
 		c->silent = true;
 	else if (!strcmp (option, "handshake"))
 		c->record = true;
+	else if (!strcmp (option, "cmp"))
+		c->compress = true;
 	else if (!strncmp (option, "rejoin=", 7))
 	{
 		t = strtol (option + 7, &end, 10);
@@ -330,8 +334,8 @@ void Svclient_Frame (int now)
 			c->next = now + SVCLIENT_RESEND;
 			break;
 		case STATE_CONNECTING:
-			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"\n", PROTOCOL_VERSION, c->qport,
-				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info);
+			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"%s\n", PROTOCOL_VERSION, c->qport,
+				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info, c->compress ? " cmp=1" : "");
 			OutOfBand (n, text);
 			c->next = now + SVCLIENT_RESEND;
 			break;
@@ -379,25 +383,19 @@ static void Connectionless (svclient_t *c, const char *text, int now)
 // how many reliable datagrams, from its new to its precache; the line it writes holds the count and a hash of the data
 // itself, so the size of the datagrams that carried it does not matter ----
 
-// reads the messages of a handshake datagram into the client's tables (the others are skipped; an unknown one ends it)
-static void HandshakeData (svclient_t *c, const byte *p, int len)
+// reads the messages of a handshake datagram into the client's tables (the others are skipped; an unknown one ends it);
+// the messages of a svc_cpacket are inflated and read the same way (not inside another)
+static void HandshakeMessages (svclient_t *c, const byte *p, int len, qboolean inside)
 {
-	sizebuf_t		saved = net_message, in;
-	byte			copy[MAX_MSGLEN];
+	sizebuf_t		saved = net_message, in, outer;
+	byte			copy[65536], inflated[65536];
 	entity_state_t	null, es;
 	unsigned		bits;
-	int				cmd, n;
+	int				cmd, n, m;
 	char			*s;
 
 	if (len > (int)sizeof(copy))
 		return;
-	if (!c->hs_strings)
-	{
-		c->hs_strings = calloc (MAX_CONFIGSTRINGS, MAX_QPATH);
-		c->hs_bases = calloc (MAX_EDICTS, sizeof(entity_state_t));
-		if (!c->hs_strings || !c->hs_bases)
-			Sys_Error ("svclient: out of memory");
-	}
 	memcpy (copy, p, len);
 	SZ_Init (&in, copy, sizeof(copy));
 	in.cursize = len;
@@ -406,7 +404,20 @@ static void HandshakeData (svclient_t *c, const byte *p, int len)
 	while (net_message.readcount < len)
 	{
 		cmd = MSG_ReadByte (&net_message);
-		if (cmd == svc_serverdata)
+		if (cmd == svc_cpacket)
+		{
+			n = MSG_ReadShort (&net_message);
+			if (inside || n < 0 || net_message.readcount + n > len)
+				break;
+			outer = net_message;
+			m = Inf_Buffer (net_message.data + net_message.readcount, n, inflated, sizeof(inflated));
+			if (m < 0)
+				Sys_Error ("svclient: bad svc_cpacket (%d)", m);
+			HandshakeMessages (c, inflated, m, true);
+			net_message = outer;
+			net_message.readcount += n;
+		}
+		else if (cmd == svc_serverdata)
 		{
 			MSG_ReadLong (&net_message);
 			MSG_ReadLong (&net_message);
@@ -435,6 +446,18 @@ static void HandshakeData (svclient_t *c, const byte *p, int len)
 			break;
 	}
 	net_message = saved;
+}
+
+static void HandshakeData (svclient_t *c, const byte *p, int len)
+{
+	if (!c->hs_strings)
+	{
+		c->hs_strings = calloc (MAX_CONFIGSTRINGS, MAX_QPATH);
+		c->hs_bases = calloc (MAX_EDICTS, sizeof(entity_state_t));
+		if (!c->hs_strings || !c->hs_bases)
+			Sys_Error ("svclient: out of memory");
+	}
+	HandshakeMessages (c, p, len, false);
 }
 
 // the line of the handshake that ended: the datagrams, and a hash of the configstrings and baselines in index order

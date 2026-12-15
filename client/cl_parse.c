@@ -2051,7 +2051,7 @@ static void CL_ParseCompressedPacket (void)
 	if (!dl_cpacket_seen)
 	{
 		dl_cpacket_seen = true;
-		Com_Printf ("kpded2: the server sends compressed packets (net_compress)\n");
+		Com_Printf ("The server sends compressed packets (net_compress 0 turns them off).\n");
 	}
 
 	cl_parse_saved = net_message;
