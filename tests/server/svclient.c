@@ -15,10 +15,13 @@ See the GNU General Public License for more details.
 /*
  * svclient.c: the scripted clients (tests/README.md, "The server scenarios"). Each is a protocol 32 client: at its join
  * time it asks for a challenge, connects, and follows the handshake by the command the server stuffs at the end of each
- * chunk (cmd configstrings, cmd baselines, precache, reconnect, changing). Once the first frame after its begin arrives
- * it plays its input file (svin.c): a move command in each datagram, with the two before it as the engine's client
- * sends them, string commands and userinfo changes with the next move. It leaves at its leave time as the engine's
- * client does, or when the server sends it away.
+ * chunk (cmd configstrings, cmd baselines, precache, reconnect, changing). It asks again every SVCLIENT_RESEND
+ * milliseconds until the challenge, and then the connection, is answered, as the engine's client does. Once the first
+ * frame after its begin arrives it plays its input file (svin.c): a move command in each datagram, with the two before
+ * it as the engine's client sends them, string commands and userinfo changes with the next move. It leaves at its
+ * leave time as the engine's client does, or when the server sends it away. Options change that (Svclient_Option): it
+ * connects with a wrong challenge, leaves without a word, or joins again after leaving. A query client (an input file
+ * of oob and wait lines) sends those connectionless datagrams at its join time and never connects.
  *
  * It writes with the engine's own functions: the netchan, the move writer and the move checksum. Of what the server
  * sends it reads the challenge, the stuffed commands, the server's final message and the number of the frame it
@@ -36,6 +39,7 @@ typedef enum
 	STATE_IDLE,			// before it joins
 	STATE_CHALLENGING,	// it asked for a challenge
 	STATE_CONNECTING,	// it has the challenge and asks to connect
+	STATE_QUERYING,		// it sends its input file's oob lines
 	STATE_CONNECTED,	// it follows the handshake (or a map change)
 	STATE_SPAWNED,		// it plays its input file
 	STATE_LEFT			// it left, or was refused or sent away
@@ -57,6 +61,9 @@ typedef struct
 	netchan_t			chan;
 	usercmd_t			cmds[3];			// the last three moves sent on this connection, the newest last
 	usercmd_t			last;				// the input file's last move played, sent again at its end
+	qboolean			wrong_challenge;	// it connects with its challenge plus one
+	qboolean			silent;				// it leaves without the disconnect datagrams
+	int					rejoin;				// when it joins again after leaving (0: it does not)
 } svclient_t;
 
 static svclient_t	clients[SVCLIENT_MAX + 1];
@@ -94,6 +101,31 @@ qboolean Svclient_Add (int number, const char *address, int qport, const char *i
 	c->join = c->next = join;
 	c->leave = leave;
 	c->lastframe = -1;
+	return true;
+}
+
+qboolean Svclient_Option (int number, const char *option)
+{
+	svclient_t	*c;
+	char		*end;
+	long		t;
+
+	if (number < 1 || number > SVCLIENT_MAX || !clients[number].used)
+		return false;
+	c = &clients[number];
+	if (!strcmp (option, "challenge=wrong"))
+		c->wrong_challenge = true;
+	else if (!strcmp (option, "silent"))
+		c->silent = true;
+	else if (!strncmp (option, "rejoin=", 7))
+	{
+		t = strtol (option + 7, &end, 10);
+		if (option[7] < '0' || option[7] > '9' || *end || t > INT_MAX || c->leave <= 0 || t <= c->leave)
+			return false;
+		c->rejoin = (int)t;
+	}
+	else
+		return false;
 	return true;
 }
 
@@ -183,18 +215,58 @@ static void Play (int number, int now)
 	}
 }
 
-// as the engine's client leaves: the disconnect command in three datagrams
+// the input file's oob lines, in order, and its waits
+static void Query (int number, int now)
+{
+	svclient_t		*c = &clients[number];
+	svin_item_t		*item;
+
+	while (c->next <= now)
+	{
+		if (c->item == c->input.count)
+		{
+			c->state = STATE_LEFT;
+			c->next = INT_MAX;
+			return;
+		}
+		item = &c->input.items[c->item++];
+		if (item->kind == SVIN_OOB)
+			OutOfBand (number, item->text);
+		else
+			c->next += item->wait;
+	}
+}
+
+// a new connection, or the same one again after the server was restarted: the handshake from the start
+static void Restart (svclient_t *c, svclient_state_t state, int now)
+{
+	c->state = state;
+	c->next = now + SVCLIENT_LATENCY;
+	c->lastframe = -1;
+	c->begun = false;
+	memset (c->cmds, 0, sizeof(c->cmds));
+}
+
+// as the engine's client leaves: the disconnect command in three datagrams (none when it is silent); with a rejoin
+// time it joins again then
 static void Leave (int number)
 {
 	svclient_t		*c = &clients[number];
 	char			final[16] = { clc_stringcmd };
 	int				i;
 
-	if (c->state == STATE_CONNECTED || c->state == STATE_SPAWNED)
+	if (!c->silent && (c->state == STATE_CONNECTED || c->state == STATE_SPAWNED))
 	{
 		snprintf (final + 1, sizeof(final) - 1, "disconnect");
 		for (i = 0; i < 3; i++)
 			Transmit (number, (int)strlen (final), (byte *)final);
+	}
+	if (c->rejoin)
+	{
+		Restart (c, STATE_IDLE, c->leave);
+		c->next = c->rejoin;
+		c->leave = c->rejoin = 0;
+		return;
 	}
 	c->state = STATE_LEFT;
 	c->next = INT_MAX;
@@ -221,15 +293,26 @@ void Svclient_Frame (int now)
 		switch (c->state)
 		{
 		case STATE_IDLE:
-			OutOfBand (n, "getchallenge\n");
+			if (c->input.query)
+			{
+				c->state = STATE_QUERYING;
+				Query (n, now);
+				break;
+			}
 			c->state = STATE_CHALLENGING;
-			c->next = INT_MAX;
+			/* fall through */
+		case STATE_CHALLENGING:
+			OutOfBand (n, "getchallenge\n");
+			c->next = now + SVCLIENT_RESEND;
 			break;
 		case STATE_CONNECTING:
-			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"\n", PROTOCOL_VERSION, c->qport, c->challenge,
-				c->input.info);
+			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"\n", PROTOCOL_VERSION, c->qport,
+				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info);
 			OutOfBand (n, text);
-			c->next = INT_MAX;
+			c->next = now + SVCLIENT_RESEND;
+			break;
+		case STATE_QUERYING:
+			Query (n, now);
 			break;
 		case STATE_CONNECTED:
 			Transmit (n, 0, NULL);
@@ -246,16 +329,6 @@ void Svclient_Frame (int now)
 }
 
 // ---- receiving ----
-
-// a new connection, or the same one again after the server was restarted: the handshake from the start
-static void Restart (svclient_t *c, svclient_state_t state, int now)
-{
-	c->state = state;
-	c->next = now + SVCLIENT_LATENCY;
-	c->lastframe = -1;
-	c->begun = false;
-	memset (c->cmds, 0, sizeof(c->cmds));
-}
 
 static void Connectionless (svclient_t *c, const char *text, int now)
 {

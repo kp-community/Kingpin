@@ -72,6 +72,40 @@ void RR_PutString (rr_buf_t *b, const char *s)
 	RR_Printf (b, "\"");
 }
 
+// a quoted string, as RR_PutString writes it, with the home folder as ~ wherever a path starts with it (at the start of s or
+// after a space; the folder's name ends at a / or at the end of s)
+void RR_PutHomeString (rr_buf_t *b, const char *s, const char *home)
+{
+	size_t	n = home ? strlen (home) : 0;
+	char	*out, *o;
+	const char	*p;
+
+	if (!s || !n)
+	{
+		RR_PutString (b, s);
+		return;
+	}
+	out = malloc (strlen (s) + 1);
+	if (!out)
+	{
+		fprintf (stderr, "out of memory\n");
+		exit (EXIT_FAILURE);
+	}
+	for (o = out, p = s; *p;)
+	{
+		if ((p == s || p[-1] == ' ') && !strncmp (p, home, n) && (p[n] == '/' || !p[n]))
+		{
+			*o++ = '~';
+			p += n;
+		}
+		else
+			*o++ = *p++;
+	}
+	*o = 0;
+	RR_PutString (b, out);
+	free (out);
+}
+
 float RR_GetFloat (const char *s, char **end)
 {
 	uint32_t	bits;

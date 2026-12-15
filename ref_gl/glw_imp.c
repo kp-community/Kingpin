@@ -63,7 +63,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 	windowClass.hInstance     = glw_state.hInstance;
 	windowClass.hIcon         = LoadIcon( glw_state.hInstance, MAKEINTRESOURCE( IDI_ICON1 ) );
 	windowClass.hCursor       = LoadCursor( NULL, IDC_ARROW );
-	windowClass.hbrBackground = (HBRUSH)COLOR_GRAYTEXT;
+	windowClass.hbrBackground = (HBRUSH)GetStockObject( BLACK_BRUSH );
 	windowClass.lpszClassName = WINDOW_CLASS_NAME;
 
 	if ( !RegisterClass( &windowClass ) )

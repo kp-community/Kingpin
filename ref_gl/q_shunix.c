@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
 */
 #include <sys/mman.h>
 #include <errno.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <time.h>
 #include "gl_local.h"
@@ -150,4 +151,46 @@ double Sys_Seconds (void)
 	clock_gettime (CLOCK_MONOTONIC, &now);
 
 	return start_seconds + (double)(now.tv_sec - start.tv_sec) + (double)(now.tv_nsec - start.tv_nsec) * 1e-9;
+}
+
+//===============================================================================
+
+// the loader thread of gl_imgasync.c, as q_shwin.c has it
+
+typedef struct
+{
+	void		(*func) (void);
+	pthread_t	thread;
+} threadstart_t;
+
+static void *ThreadMain (void *p)
+{
+	threadstart_t	*ts = p;
+
+	ts->func ();
+	return NULL;
+}
+
+void *GL_ThreadStart (void (*func) (void))
+{
+	threadstart_t	*ts;
+
+	ts = malloc (sizeof(*ts));
+	if (!ts)
+		return NULL;
+	ts->func = func;
+	if (pthread_create (&ts->thread, NULL, ThreadMain, ts))
+	{
+		free (ts);
+		return NULL;
+	}
+	return ts;
+}
+
+void GL_ThreadJoin (void *thread)
+{
+	threadstart_t	*ts = thread;
+
+	pthread_join (ts->thread, NULL);
+	free (ts);
 }

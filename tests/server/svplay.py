@@ -45,8 +45,7 @@ def release_version() -> str:
 
 def logged_version(log: cldiff.Log) -> str:
     """the first word of a server log's version line"""
-    words = cldiff.split_quoted(log.version)
-    return words[1].strip('"').split(" ", 1)[0] if len(words) > 1 else ""
+    return cldiff.version_text(log).split(" ", 1)[0]
 
 
 def write_scenario(name: str, folder: Path) -> Path:
@@ -65,11 +64,16 @@ def scenario_line(name: str) -> str:
     return f"scenario sha256={h.hexdigest()}"
 
 
-def play_scenario(kphost: str, game: str, scenario: Path, wake: str, out: Path) -> tuple[int, float]:
-    """one play of the scenario under a wake schedule, in a new home folder, with the server profile: the server log;
-    the exit code (1 also when the console holds an error) and the seconds it took"""
+def play_scenario(
+    kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True
+) -> tuple[int, float]:
+    """one play of the scenario under a wake schedule, in a new home folder, with the server profile, with or without
+    the game-interface trace: the server log; the exit code (1 also when the console holds an error) and the seconds
+    it took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
+    if not trace:
+        args += ["--trace", "off"]
     for setting in SERVER_PROFILE:
         args += ["+set", *setting.split()]
     start = time.monotonic()
@@ -91,6 +95,7 @@ class Clients:
 
     slots: dict[str, tuple[str, str]] = field(default_factory=dict)  # slot: scripted client, state
     changes: list[tuple[int, dict[str, str]]] = field(default_factory=list)  # time, scripted client: state
+    suppressed: set[str] = field(default_factory=set)  # the scripted clients that had frames suppressed
 
     def apply(self, line: str, now: int) -> None:
         words = cldiff.split_quoted(line)
@@ -99,6 +104,9 @@ class Clients:
         client, state = self.slots.get(words[1], ("0", "free"))
         f = cldiff.fields(words[2:])
         self.slots[words[1]] = (f.get("client", client), f.get("state", state))
+        suppress = f.get("suppress", "0")
+        if suppress.isdigit() and int(suppress) > 0:
+            self.suppressed.add(self.slots[words[1]][0])
         self.changes.append((now, self.states()))
 
     def states(self) -> dict[str, str]:
@@ -117,22 +125,53 @@ def read_clients(path: Path) -> Clients:
     return clients
 
 
+def unquote(token: str) -> str:
+    """a quoted token's text, with its escapes as the log writes them"""
+    return token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token  # noqa: PLR2004
+
+
+def expectation(line: str, clients: Clients, sent: list[tuple[str, str]], console: list[str]) -> str:
+    """why the log does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
+    (the server's record of the scripted client is in that state at that time; free when it has none), "expect
+    <client> sent "<text>"" (a connectionless datagram to the client starts with text) and "expect con "<text>""
+    (a console line holds text), the strings as the log writes them; "expect <client> gaps" (the client is not held to
+    the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl line of the client has
+    suppress above 0)"""
+    words = cldiff.split_quoted(line)
+    if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
+        return ""
+    if len(words) == 3 and words[2] == "suppressed":  # noqa: PLR2004
+        return "" if words[1] in clients.suppressed else "no frame was suppressed"
+    if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
+        found = clients.at(int(words[4])).get(words[1], "free")
+        return "" if found == words[2] else f"it is {found}"
+    if len(words) == 4 and words[2] == "sent" and words[3].startswith('"'):  # noqa: PLR2004
+        text = unquote(words[3])
+        return "" if any(c == words[1] and t.startswith(text) for c, t in sent) else "no such datagram was sent"
+    if len(words) == 3 and words[1] == "con" and words[2].startswith('"'):  # noqa: PLR2004
+        return "" if any(unquote(words[2]) in c for c in console) else "no such console line"
+    return "not a form of expect line"
+
+
 def expectations(scenario: Path, log: Path) -> list[str]:
-    """the scenario's expect lines ("expect <client> <state> at <time>": the server's record of the scripted client
-    is in that state at that time; free when it has none) that the log does not meet"""
+    """the scenario's expect lines (see expectation) that the log does not meet"""
     clients = read_clients(log)
-    failed = []
-    for line in scenario.read_text().splitlines():
-        if line.startswith("expect "):
-            _, client, state, _, t = line.split()
-            found = clients.at(int(t)).get(client, "free")
-            if found != state:
-                failed.append(f"{line}: it is {found}")
-    return failed
+    lines = log.read_text(encoding="latin-1").splitlines()
+    sent = [(w[2], unquote(w[3])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("oob out ")))]
+    console = [unquote(x[4:]) for x in lines if x.startswith("con ")]
+    expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
+    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console))]
 
 
-def unsent(log: cldiff.Log) -> list[str]:
-    """the scripted clients that were in the game for ten server frames and were sent no datagram in them"""
+def exempt_clients(scenario: Path) -> set[str]:
+    """the scripted clients the scenario's "expect N gaps" lines exempt from unsent"""
+    lines = (x.split() for x in scenario.read_text().splitlines() if x.startswith("expect "))
+    return {w[1] for w in lines if len(w) == 3 and w[2] == "gaps"}  # noqa: PLR2004
+
+
+def unsent(log: cldiff.Log, exempt: set[str]) -> list[str]:
+    """the scripted clients, but those in exempt, that were in the game for ten server frames and were sent no datagram
+    in them"""
     clients, spawned, failed = Clients(), list[set[str]](), list[str]()
     for g in log.groups:
         for line in g.state:
@@ -143,7 +182,7 @@ def unsent(log: cldiff.Log) -> list[str]:
         sent = {cldiff.wire_client(x) for g in block for x in g.wire if x.startswith("out ")}
         failed.extend(
             f"client {c} was sent nothing in frames {block[0].frame}..{block[-1].frame}"
-            for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent)
+            for c in sorted(set.intersection(*spawned[i : i + cldiff.BLOCK]) - sent - exempt)
         )
     return failed
 
@@ -152,26 +191,54 @@ def unsent(log: cldiff.Log) -> list[str]:
 
 
 def hash_lines(log: cldiff.Log) -> dict[str, str]:
-    """a play's wire and state lines"""
+    """a play's wire, state and trace lines"""
     h = cldiff.server_hashes(log)
     return {
         "wire": f"wire clients={h['clients']} ticks={h['ticks']} all={h['all']} per={h['per']} "
         f"blocks={h['wire_blocks']}",
         "state": f"state ticks={h['ticks']} q={h['q']} ev={h['ev']} blocks={h['state_blocks']}",
+        "trace": f"trace ticks={h['ticks']} calls={h['calls']} ge={h['ge']} gi={h['gi']} blocks={h['game_blocks']}",
     }
 
 
-def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
-    """checks (or blesses) a play's log against the scenario's hash file; returns "ok" or a failure"""
+def line_key(line: str) -> str:
+    """what a hash file line is found by: its first word, and for a file line the path after it too"""
+    words = line.split()
+    return " ".join(words[:2]) if words[0] == "file" else words[0]
+
+
+def written_files(scenario: Path, out: Path, folders: list[str]) -> tuple[dict[str, str], str]:
+    """the files the scenario's file lines name, by path, with the 16 hex digits of the SHA-256 of their bytes, read
+    from the home folders of the plays in out; and why not, when a file is missing from a play or differs between
+    them"""
+    paths = [x.split(None, 1)[1] for x in scenario.read_text().splitlines() if x.startswith("file ")]
+    found: dict[str, str] = {}
+    for path in paths:
+        sums = set()
+        for folder in folders:
+            f = out / folder / "home" / ".kingpin" / "main" / path
+            if not f.is_file():
+                return {}, f"the file {path} is missing from the play {folder}"
+            sums.add(hashlib.sha256(f.read_bytes()).hexdigest()[:16])
+        if len(sums) != 1:
+            return {}, f"the file {path} differs between plays"
+        found[path] = sums.pop()
+    return found, ""
+
+
+def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes, files: dict[str, str]) -> str:
+    """checks (or blesses) a play's log and the files it wrote against the scenario's hash file; returns "ok" or a
+    failure"""
     path = hashes.folder / f"{name}.svhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != SVHASH:
         return f"{path} is not a {SVHASH} file"
-    held = {x.split()[0]: x for x in old[1:]}
+    held = {line_key(x): x for x in old[1:]}
     new = {"scenario": scenario_line(name), "content": "content generated", "game": "game stub"}
     new["reference"] = held.get("reference", play.reference_line(log.host))
     new["set"] = f"set profile={PROFILE} wake=any"
     new.update(hash_lines(log))
+    new.update({f"file {p}": f"file {p} sha256={h}" for p, h in files.items()})
     if hashes.bless:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([SVHASH, *new.values()]) + "\n")
@@ -183,6 +250,8 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
             return f"{key} differs: {held.get(key)} in the hash file, {line} now" + play.first_block(
                 held.get(key, ""), line
             )
+    for key in held.keys() - new.keys():
+        return f"the hash file has a line {held[key]} that this play does not give"
     return "ok"
 
 
@@ -190,15 +259,18 @@ def check_hashes(name: str, log: cldiff.Log, hashes: play.Hashes) -> str:
 
 
 def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Hashes | None) -> str:
-    """plays the scenario twice under --wake every and once under --wake events, each in a new home folder: every play
-    must end without an error and meet the scenario's expect lines, the two plays under the same schedule must give
-    the same log, each client in the game must be sent a datagram in every ten server frames, the two schedules must
-    give the same hashes, and those must be the hash file's. Returns "ok" or "fail"."""
+    """plays the scenario twice under --wake every and once under --wake events, each in a new home folder, and once
+    more under --wake every without the game-interface trace: every play must end without an error and meet the
+    scenario's expect lines, the plays must write the same bytes in each file of the scenario's file lines, the two
+    plays under the same schedule must give the same log, each client in the game must be sent a datagram in every ten
+    server frames, the two schedules must give the same hashes, the play without the trace must give the same wire and
+    state hashes as with it and hold no trace line, and the hashes (and the files') must be the hash file's. Returns
+    "ok" or "fail"."""
     scenario = write_scenario(name, out)
-    plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1]}
+    plays = {"play1": WAKES[0], "play2": WAKES[0], "events": WAKES[1], "untraced": WAKES[0]}
     times = []
     for folder, wake in plays.items():
-        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder)
+        code, seconds = play_scenario(a.kphost, a.game, scenario, wake, out / folder, trace=folder != "untraced")
         times.append(seconds)
         failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
         if code or failed:
@@ -212,16 +284,32 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
         cldiff.report(both[0], both[1], [], 10, lines)
         print("\n".join("  " + x for x in lines))
         return "fail"
-    logs = {wake: cldiff.read_log(out / folder / "svrec.txt") for folder, wake in plays.items() if folder != "play2"}
+    logs = {
+        wake: cldiff.read_log(out / folder / "svrec.txt")
+        for folder, wake in plays.items()
+        if folder in ("play1", "events")
+    }
+    untraced = hash_lines(cldiff.read_log(out / "untraced" / "svrec.txt"))
     versions = {logged_version(log) for log in logs.values()}
     failed = [] if versions == {release_version()} else [f"the logs' version is {versions}, not {release_version()}"]
-    failed += unsent(logs[WAKES[0]])
+    files, why = written_files(scenario, out, list(plays))
+    failed += [why] if why else []
+    failed += unsent(logs[WAKES[0]], exempt_clients(scenario))
     if hash_lines(logs[WAKES[0]]) != hash_lines(logs[WAKES[1]]):
         failed.append("the wake schedules give different hashes (svplay.py wakes shows the difference)")
+    if {k: v for k, v in untraced.items() if k != "trace"} != {
+        k: v for k, v in hash_lines(logs[WAKES[0]]).items() if k != "trace"
+    }:
+        failed.append(
+            "the trace changes the wire or the state (svplay.py hashes on the play1 and untraced logs shows the "
+            "difference)"
+        )
+    if " calls=0 " not in untraced["trace"]:
+        failed.append("the play without the trace holds trace lines")
     if failed:
         print(f"{name}: FAIL: {'; '.join(failed)}")
         return "fail"
-    result = check_hashes(name, logs[WAKES[0]], hashes) if hashes else "ok"
+    result = check_hashes(name, logs[WAKES[0]], hashes, files) if hashes else "ok"
     if result != "ok":
         print(f"{name}: FAIL: {result}")
         print(f"  svplay.py explain --kphost KPHOST --game DIR --scenario {name} --hashes {a.hashes} --out DIR")
@@ -232,8 +320,9 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
         return "fail"
     blessed = " (blessed)" if hashes and hashes.bless else ""
     print(
-        f"{name}: ok{blessed}: played twice and once under each wake schedule, {logs[WAKES[0]].frames} frames, same "
-        f"log, the same hashes under both schedules, {took} at most"
+        f"{name}: ok{blessed}: played twice and once under each wake schedule and once without the trace, "
+        f"{logs[WAKES[0]].frames} frames, same log, the same hashes under both schedules and without the trace, "
+        f"{took} at most"
     )
     return "ok"
 
@@ -341,7 +430,8 @@ def cmd_wakes(a: argparse.Namespace) -> int:
 
 
 def cmd_hashes(a: argparse.Namespace) -> int:
-    """prints the wire and state lines of server logs, of the logs as they are or normalised (cldiff.normalised)"""
+    """prints the wire, state and trace lines of server logs, of the logs as they are or normalised
+    (cldiff.normalised)"""
     for path in a.logs:
         log = cldiff.read_log(Path(path))
         for line in hash_lines(cldiff.normalised(log) if a.normalise else log).values():

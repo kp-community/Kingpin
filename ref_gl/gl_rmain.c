@@ -1359,8 +1359,8 @@ void R_RenderView (refdef_t *refdef)
 		// the fps is an average over 15 frames, refreshed every 16th
 		static float	fps_sum, fps_avg;
 		static int		fps_count;
-		int				type, sprites = 0;
-		spr_t			*sp;
+		static char		last[128];		// the line printed last: the same line is not printed again
+		char			line[128];
 
 		if (fps_count == 15)
 		{
@@ -1374,17 +1374,18 @@ void R_RenderView (refdef_t *refdef)
 			fps_count++;
 		}
 
-		for (type = 0; type < MAX_SPR_TYPES; type++)
-			for (sp = spr_lists[type]; sp; sp = sp->next)
-				sprites++;
-
-		ri.Con_Printf (PRINT_ALL, "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
+		Com_sprintf (line, sizeof(line), "%4i wpoly %4i epoly %i tex %i lmaps %i sprt %i fps\n",
 			c_brush_polys,
 			c_alias_polys,
 			c_visible_textures,
 			c_visible_lightmaps,
-			sprites,
+			SPR_Count (),
 			(int)fps_avg);
+		if (strcmp (line, last))
+		{
+			ri.Con_Printf (PRINT_ALL, "%s", line);
+			strcpy (last, line);
+		}
 	}
 }
 
@@ -1590,6 +1591,7 @@ static const struct
 	{ &r_painskins,					"r_painskins",				"1",		CVAR_ARCHIVE },
 	{ &gl_maxtexsize,				"gl_maxtexsize",			"256",		0 },
 	{ &r_hires,						"r_hires",					"1",		CVAR_ARCHIVE },	// the hires/ overlay (vid_restart)
+	{ &r_async,						"r_async",					"1",		CVAR_ARCHIVE },	// images (but pictures) load on a thread, except while a map registers (gl_imgasync.c)
 	{ &gl_pow2,						"gl_pow2",					"0",		CVAR_ARCHIVE },	// 0: images at their own size (GL 2.0); 1: every image rescaled to a power of two (vid_restart)
 
 	// Kingpin: burn_pickcolor swatch
@@ -1862,6 +1864,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	Mod_Init ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
+	GL_ImageAsyncRegistering (false);
 
 	gl_error = qglGetError();
 	if ( gl_error != GL_NO_ERROR )
@@ -1932,6 +1935,7 @@ void R_BeginFrame (float camera_separation)
 
 	GL_ClarityCheckCvars ();
 	glimp->CheckResize ();
+	GL_ImageAsyncUpdate ();
 
 	/*
 	** change modes if necessary
@@ -1985,6 +1989,9 @@ void R_BeginFrame (float camera_separation)
 	if ( glcaps.entry_points )
 		GLV_Reset ();
 	GL_SelectTexture( GL_TEXTURE0_SGIS );
+	// no texture bound on unit 0 at the start of a frame: its first picture is always bound
+	qglBindTexture (GL_TEXTURE_2D, 0);
+	gl_state.currenttextures[0] = 0;
 
 	/*
 	** draw buffer stuff
@@ -2346,7 +2353,7 @@ GetRefVersion
 
 Exported by name so a host or a loader can identify this renderer without filling in an import table: returns
 REF_VERSION_NUMBER ((major << 16) | (minor << 8) | patch) and, when text is not NULL, points it at a string such as
-"kp-refgl 1.1.2". The retail ref_gl.dll has no such export.
+"Community Kingpin 1.3.0". The retail ref_gl.dll has no such export.
 @@@@@@@@@@@@@@@@@@@@@
 */
 int GetRefVersion (const char **text)

@@ -661,10 +661,11 @@ static void Con_PrintRaw (const char *txt, int flags, int level, qboolean notify
 	}
 }
 
-// which new lines flash in the notify area: problems, and what the game says (chat has its own overlay there)
+// which new lines flash in the notify area: problems, what the game says (chat has its own overlay there), and lines
+// printed for it (LF_NOTIFY: cl_stats)
 static qboolean Con_Notifies (int area, int level, int flags)
 {
-	return level <= LL_WARN || area == LA_GAME || (flags & LF_CHAT);
+	return level <= LL_WARN || area == LA_GAME || (flags & (LF_CHAT | LF_NOTIFY));
 }
 
 // the start of a structured event's line: "[area] " (the event text follows)

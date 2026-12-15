@@ -61,7 +61,7 @@ void *Hunk_Alloc (int size)
 #ifdef VIRTUAL_ALLOC
 	// commit pages as needed
 //	buf = VirtualAlloc (membase+cursize, size, MEM_COMMIT, PAGE_READWRITE);
-	buf = VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE);
+	buf = cursize + size ? VirtualAlloc (membase, cursize+size, MEM_COMMIT, PAGE_READWRITE) : membase;	// nothing to commit for an empty first block
 	if (!buf)
 	{
 		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM, NULL, GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR) &buf, 0, NULL);
@@ -157,6 +157,41 @@ double Sys_Seconds (void)
 		return Sys_Milliseconds () * 0.001;		// no counter: the millisecond clock
 
 	return start_seconds + (double)(now.QuadPart - start.QuadPart) * seconds_per_count;
+}
+
+typedef struct
+{
+	void	(*func) (void);
+} threadstart_t;
+
+static DWORD WINAPI ThreadMain (LPVOID p)
+{
+	threadstart_t	ts = *(threadstart_t *)p;
+
+	free (p);
+	ts.func ();
+	return 0;
+}
+
+void *GL_ThreadStart (void (*func) (void))
+{
+	threadstart_t	*ts;
+	HANDLE			h;
+
+	ts = malloc (sizeof(*ts));
+	if (!ts)
+		return NULL;
+	ts->func = func;
+	h = CreateThread (NULL, 0, ThreadMain, ts, 0, NULL);
+	if (!h)
+		free (ts);
+	return h;
+}
+
+void GL_ThreadJoin (void *thread)
+{
+	WaitForSingleObject (thread, INFINITE);
+	CloseHandle (thread);
 }
 
 void Sys_Mkdir (char *path)

@@ -430,14 +430,14 @@ static int Md3_FramePlan (const char *name, const md3view_t *v, int orignf, md3p
 	float			dur = (v->nframes - 1) * 0.1f;		// the clip md3: frame i at i / 10 s
 
 	memset (pl, 0, sizeof(*pl));
-	text = (char *)malloc (MORPH_MAX_TEXT);
+	text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 	lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 	if (!text || !lines)
 	{
 		Md3_Fail (err, name, "out of memory");
 		goto done;
 	}
-	have = Gltf_MappingText (name, NULL, text, MORPH_MAX_TEXT, msg, sizeof(msg));
+	have = Gltf_MappingText (name, NULL, text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have < 0 || (have && !Skel_ParseMapping (text, lines, &nlines, msg, sizeof(msg))))
 	{
 		Md3_Fail (err, name, "%s", msg);

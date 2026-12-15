@@ -918,7 +918,7 @@ Mod_FaceSamples
 
 The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when its
 extents do not fit the lightmap pages, or its lightmap (one for each of its styles) is not inside the lighting. A surface
-without a lightmap has no samples when its offset is outside the lighting.
+without a lightmap has no samples when its offset is outside the lighting. A map without lighting has no samples on any face.
 =================
 */
 static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceNum)
@@ -932,6 +932,8 @@ static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceN
 
 	if (surf->extents[0] < 0 || surf->extents[1] < 0 || !GL_LightmapFits ((surf->extents[0] >> 4) + 1, (surf->extents[1] >> 4) + 1))
 		ri.Sys_Error (ERR_DROP, "Bad surface extents of face %i in %s", faceNum, loadmodel->name);
+	if (!loadmodel->lightdata)
+		return NULL;
 	luxels = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1);
 	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)
 		;
@@ -1329,7 +1331,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		inlineModel->firstmodelsurface = submodel->firstface;
 		inlineModel->nummodelsurfaces = submodel->numfaces;
 		inlineModel->firstnode = submodel->headnode;
-		if (inlineModel->firstnode >= loadmodel->numnodes)
+		if (inlineModel->firstnode >= loadmodel->numnodes || (inlineModel->firstnode < 0 && -1 - inlineModel->firstnode >= loadmodel->numleafs))
 			ri.Sys_Error (ERR_DROP, "Inline model %i has bad firstnode", subNum);
 		if (submodel->firstface < 0 || submodel->numfaces < 0 || submodel->firstface > loadmodel->numsurfaces - submodel->numfaces)
 			ri.Sys_Error (ERR_DROP, "Inline model %i has bad faces", subNum);
@@ -1934,7 +1936,7 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 				continue;
 			found++;
 			// reflection = auto follows the model's own skin when it has one: a developer note when that changes the decision
-			if (m == 0 && mod->skins[0] && mp->image->has_alpha != mod->skins[0]->has_alpha)
+			if (m == 0 && mod->skins[0] && !mp->image->pending && !mod->skins[0]->pending && mp->image->has_alpha != mod->skins[0]->has_alpha)
 				R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s: the own skin %s alpha, the original's skin %s: the two-pass reflection follows the own skin (reflection = auto)\n",
 					mod->name, mp->image->has_alpha ? "has" : "has no", mod->skins[0]->has_alpha ? "has" : "has none");
 		}
@@ -2277,6 +2279,7 @@ void R_BeginRegistration (char *mapName)
 	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
 	r_worldmodel = NULL;
+	GL_ImageAsyncRegistering (true);
 
 	// "pawn" maps keep the images of the previous sequence
 	if (!strstr (mapName, "pawn"))
@@ -2488,6 +2491,7 @@ void R_EndRegistration (void)
 	}
 
 	GL_FreeUnusedImages ();
+	GL_ImageAsyncRegistering (false);
 	RMG_PrintTotals ();
 }
 

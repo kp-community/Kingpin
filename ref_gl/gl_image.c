@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_prof.h"
 #include "gl_crash.h"
 #include "gl_imgdec.h"
+#include "gl_imgasync.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures;
@@ -568,6 +569,98 @@ typedef struct _TargaHeader {
 
 /*
 =============
+Files for the image loads
+
+The load of an image (GL_ResolveImage and what it calls) runs on the main thread, or on the loader thread of gl_imgasync.c
+for the job it was given. On the thread there is no engine to ask: the files are the ones the main thread read into the job,
+and what the load prints is kept in the job.
+=============
+*/
+static _Thread_local gl_imgjob_t	*gl_tjob;		// the job this thread is loading, NULL on the main thread
+
+// ri.FS_LoadFile, or the job's buffer of the file (valid until the job is freed)
+static int GL_ReadFile (const char *path, void **buf)
+{
+	int		i;
+
+	if (!gl_tjob)
+		return ri.FS_LoadFile ((char *)path, buf);
+	if (buf)
+		*buf = NULL;
+	for (i = 0 ; i < gl_tjob->nfiles ; i++)
+		if (!strcmp (gl_tjob->files[i].path, path))
+		{
+			if (buf && gl_tjob->files[i].len >= 0)
+				*buf = gl_tjob->files[i].data;
+			return gl_tjob->files[i].len;
+		}
+	return -1;
+}
+
+static void GL_FreeFileBuf (void *buf)
+{
+	if (!gl_tjob)
+		ri.FS_FreeFile (buf);
+}
+
+// ri.FS_FileGamedir
+static int GL_FileRank (const char *path)
+{
+	int		i;
+
+	if (!gl_tjob)
+		return ri.FS_FileGamedir ((char *)path);
+	for (i = 0 ; i < gl_tjob->nfiles ; i++)
+		if (!strcmp (gl_tjob->files[i].path, path))
+			return gl_tjob->files[i].rank;
+	return -1;
+}
+
+// R_Printf, or a line for the job
+static void GL_Printf (int level, const char *fmt, ...) KP_PRINTF (2, 3);
+static void GL_Printf (int level, const char *fmt, ...)
+{
+	char		text[1024];
+	gl_joblog_t	*log;
+	va_list		args;
+
+	va_start (args, fmt);
+	if (!gl_tjob)
+	{
+		_vsnprintf (text, sizeof(text) - 1, fmt, args);
+		text[sizeof(text) - 1] = 0;
+		R_Printf (level, "%s", text);
+	}
+	else if (gl_tjob->nlogs < GLJ_LOGS)
+	{
+		log = &gl_tjob->logs[gl_tjob->nlogs++];
+		log->level = level;
+		_vsnprintf (log->text, sizeof(log->text) - 1, fmt, args);
+		log->text[sizeof(log->text) - 1] = 0;
+	}
+	va_end (args);
+}
+
+// the cvar developer
+static int GL_Developer (void)
+{
+	static cvar_t	*cvar;
+
+	if (gl_tjob)
+		return gl_tjob->developer;
+	if (!cvar)
+		cvar = ri.Cvar_Get ("developer", "0", 0);
+	return cvar->value != 0;
+}
+
+// the load on the loader thread found a file it cannot read: it stops, and the main thread loads the image
+static qboolean GL_LoadGaveUp (void)
+{
+	return gl_tjob && gl_tjob->failed;
+}
+
+/*
+=============
 LoadTGA
 =============
 */
@@ -768,21 +861,30 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 
 	*pic = NULL;
 
-	filelen = ri.FS_LoadFile (name, (void **)&filedata);
+	filelen = GL_ReadFile (name, (void **)&filedata);
 	if (!filedata)
 	{
-		R_Printf (PRINT_DEVELOPER, "Bad tga file %s\n", name);
+		GL_Printf (PRINT_DEVELOPER, "Bad tga file %s\n", name);
 		return;
 	}
 	skinpart = strstr (name, "legs_") || strstr (name, "body_") || strstr (name, "head_");
 	status = TGA_Decode (filedata, filelen, skinpart, pic, &w, &h, &info);
-	ri.FS_FreeFile (filedata);
+	GL_FreeFileBuf (filedata);
 	if (width)
 		*width = w;
 	if (height)
 		*height = h;
 	if (status == TGA_OK)
 		return;
+
+	if (gl_tjob)
+	{
+		// the main thread loads it, and says what is wrong with it
+		gl_tjob->failed = 1;
+		free (*pic);
+		*pic = NULL;
+		return;
+	}
 
 	switch (status)
 	{
@@ -1437,19 +1539,29 @@ This is also used as an entry point for the generated r_notexture
 ================
 */
 // a free image_t, named and typed for a new upload; caller is the function name used in the error
+static image_t	*gl_upload_into;		// the image the next GL_NewImage fills in, once (a pending one that has loaded), else a free one
+
 static image_t *GL_NewImage (char *caller, char *name, int width, int height, imagetype_t type)
 {
 	image_t	*image;
 	int		slot;
 
-	for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
-		if (!image->texnum)
-			break;
-	if (slot == numgltextures)
+	if (gl_upload_into)
 	{
-		if (numgltextures == MAX_GLTEXTURES)
-			ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
-		numgltextures++;
+		slot = (int)(gl_upload_into - gltextures);
+		gl_upload_into = NULL;
+	}
+	else
+	{
+		for (slot = 0, image = gltextures ; slot < numgltextures ; slot++, image++)
+			if (!image->texnum)
+				break;
+		if (slot == numgltextures)
+		{
+			if (numgltextures == MAX_GLTEXTURES)
+				ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
+			numgltextures++;
+		}
 	}
 	image = &gltextures[slot];
 
@@ -1623,6 +1735,17 @@ static int GL_DecodedCap (void)
 	return m;
 }
 
+// any texel of the RGBA pixels that is not opaque
+static qboolean GL_HasAlpha (const byte *rgba, int count)
+{
+	int		i;
+
+	for (i = 0 ; i < count ; i++)
+		if (rgba[i * 4 + 3] != 255)
+			return true;
+	return false;
+}
+
 // The original TGA / PCX named `name`: does it exist, its size and whether it has any non-opaque texel.
 // (alpha decides has_alpha, which selects the translucent / reflective rendering paths.)
 static qboolean GL_OriginalInfo (char *name, int *w, int *h, qboolean *has_alpha)
@@ -1630,7 +1753,7 @@ static qboolean GL_OriginalInfo (char *name, int *w, int *h, qboolean *has_alpha
 	byte	*pic, *palette;
 	int		i, c;
 
-	if (ri.FS_LoadFile (name, NULL) <= 0)
+	if (GL_ReadFile (name, NULL) <= 0)
 		return false;
 
 	pic = palette = NULL;
@@ -1653,13 +1776,7 @@ static qboolean GL_OriginalInfo (char *name, int *w, int *h, qboolean *has_alpha
 		LoadTGA (name, &pic, w, h);
 		if (!pic)
 			return false;
-		c = *w * *h;
-		for (i=0 ; i<c ; i++)
-			if (pic[i*4+3] != 255)
-			{
-				*has_alpha = true;
-				break;
-			}
+		*has_alpha = GL_HasAlpha (pic, *w * *h);
 	}
 	free (pic);
 	if (palette)
@@ -1674,85 +1791,144 @@ static byte *GL_DecodeFile (char *path, int *w, int *h)
 	int			len;
 	const char	*reason;
 
-	len = ri.FS_LoadFile (path, (void **)&buf);
+	len = GL_ReadFile (path, (void **)&buf);
 	if (len <= 0 || !buf)
 		return NULL;
 	pixels = GL_DecodeImage (buf, len, w, h, &reason);
-	ri.FS_FreeFile (buf);
+	GL_FreeFileBuf (buf);
 	if (!pixels)
-		R_Printf (PRINT_ALL, "GL_FindImage: can't decode %s: %s\n", path, reason ? reason : "unknown error");
+		GL_Printf (PRINT_ALL, "GL_FindImage: can't decode %s: %s\n", path, reason ? reason : "unknown error");
 	return pixels;
 }
 
 /*
-For a requested X.tga / X.pcx: X.png, then X.jpg. Returns the decoded RGBA pixels, or NULL to use the original.
-*logw / *logh get the size the image reports (image->width / height): the original's when it exists, so world
-texture coordinates and HUD layout keep their alignment, else the decoded size.
-A replacement is only taken from the same or a higher-priority game directory than the original (a mod's own file
-always wins over main's replacement); a JPEG never replaces an original that has alpha.
+The files that can stand in for a requested X.tga / X.pcx, in the order they are tried: X.png and X.jpg beside it, then (with
+the hires overlay of the community patch) hires/X.tga, hires/X.png and hires/X.jpg.
 */
-static byte *GL_FindReplacement (char *name, int len, int *w, int *h, int *logw, int *logh)
+typedef struct
 {
-	static const char	*exts[2] = { ".png", ".jpg" };
-	static cvar_t		*developer;
-	char		alt[MAX_QPATH + 8];
-	int			k, orank, rrank;
-	byte		*pixels;
-	int			ow, oh, i, c;
-	qboolean	oalpha, have_orig, alpha;
+	char	path[GLJ_PATH];
+	int		hires;			// under hires/
+	int		jpeg;			// a JPEG never replaces an original that has alpha
+	int		tga;			// read as any TGA (LoadTGA), not decoded by GL_DecodeImage
+} gl_overlay_t;
 
-	if (len >= (int)sizeof(alt))
-		return NULL;
-	if (!developer)
-		developer = ri.Cvar_Get ("developer", "0", 0);
+static int GL_OverlayPaths (const char *name, int len, int hires, gl_overlay_t *list)
+{
+	static const char	*exts[3] = { ".tga", ".png", ".jpg" };
+	int		k, n = 0;
 
-	for (k=0 ; k<2 ; k++)
+	if (len + 6 >= GLJ_PATH)
+		return 0;
+	for (k = 1 ; k < 3 ; k++)
 	{
-		memcpy (alt, name, len - 4);
-		strcpy (alt + len - 4, exts[k]);
-		if (ri.FS_LoadFile (alt, NULL) <= 0)
+		memcpy (list[n].path, name, len - 4);
+		strcpy (list[n].path + len - 4, exts[k]);
+		list[n].hires = list[n].tga = 0;
+		list[n].jpeg = k == 2;
+		n++;
+	}
+	if (!hires || !strncmp (name, "hires/", 6))
+		return n;
+	for (k = 0 ; k < 3 ; k++)
+	{
+		strcpy (list[n].path, "hires/");
+		memcpy (list[n].path + 6, name, len - 4);
+		strcpy (list[n].path + 6 + len - 4, exts[k]);
+		list[n].hires = 1;
+		list[n].tga = k == 0;
+		list[n].jpeg = k == 2;
+		n++;
+	}
+	return n;
+}
+
+cvar_t	*r_hires;		// the hires/ overlay: r_hires 0 skips it (takes effect for images loaded afterwards: vid_restart)
+
+/*
+For a requested X.tga / X.pcx, the first of its replacements (GL_OverlayPaths) that exists and decodes. A replacement is only
+taken from the same or a higher-priority game directory than the original (a mod's own file always wins over main's
+replacement or hires/ file); a JPEG never replaces an original that has alpha.
+res->logw / logh get the size the image reports (image->width / height): the original's when it exists, so world texture
+coordinates and HUD layout keep their alignment, else the decoded size. False: use the original.
+*/
+static qboolean GL_FindOverlay (char *name, int len, int hires, gl_imgres_t *res)
+{
+	gl_overlay_t	list[GLJ_OVERLAYS];
+	int			n, k, orank, rrank, w, h, ow = 0, oh = 0;
+	byte		*pixels;
+	qboolean	oalpha = false, have_orig = false, alpha, known = false;
+
+	n = GL_OverlayPaths (name, len, hires, list);
+	for (k = 0 ; k < n ; k++)
+	{
+		if (GL_ReadFile (list[k].path, NULL) <= 0)
 			continue;
 
-		orank = ri.FS_FileGamedir (name);
-		rrank = ri.FS_FileGamedir (alt);
+		orank = GL_FileRank (name);
+		rrank = GL_FileRank (list[k].path);
 		if (orank >= 0 && rrank < orank)
 		{
-			R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored, %s comes from a higher-priority game directory\n", alt, name);
+			GL_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored, %s comes from a higher-priority game directory\n", list[k].path, name);
 			continue;
 		}
 
-		have_orig = GL_OriginalInfo (name, &ow, &oh, &oalpha);
-		if (k == 1 && have_orig && oalpha)
+		if (!known)
 		{
-			R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored: JPEG cannot replace %s, which has alpha\n", alt, name);
+			have_orig = GL_OriginalInfo (name, &ow, &oh, &oalpha);
+			known = true;
+			if (GL_LoadGaveUp ())
+				return false;
+		}
+		if (list[k].jpeg && have_orig && oalpha)
+		{
+			GL_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored: JPEG cannot replace %s, which has alpha\n", list[k].path, name);
 			continue;
 		}
 
-		pixels = GL_DecodeFile (alt, w, h);
+		pixels = NULL;
+		if (list[k].tga)
+			LoadTGA (list[k].path, &pixels, &w, &h);		// the original loader: a hires TGA is read as any TGA
+		else
+			pixels = GL_DecodeFile (list[k].path, &w, &h);
+		if (GL_LoadGaveUp ())
+			return false;
 		if (!pixels)
 			continue;
 
-		if (developer->value && have_orig)
+		if (GL_Developer () && have_orig)
 		{
-			alpha = false;
-			c = *w * *h;
-			for (i=0 ; i<c ; i++)
-				if (pixels[i*4+3] != 255)
-				{
-					alpha = true;
-					break;
-				}
+			alpha = GL_HasAlpha (pixels, w * h);
 			if (alpha != oalpha)
-				R_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
-					alt, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
+				GL_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
+					list[k].path, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
 		}
 
-		*logw = have_orig ? ow : *w;
-		*logh = have_orig ? oh : *h;
-		R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (decoded %ix%i, reported %ix%i)\n", alt, name, *w, *h, *logw, *logh);
-		return pixels;
+		res->kind = !list[k].hires ? GLR_DECODED : list[k].tga ? GLR_HIRES_TGA : GLR_HIRES_DECODED;
+		res->pixels = pixels;
+		res->w = w;
+		res->h = h;
+		res->logw = have_orig ? ow : w;
+		res->logh = have_orig ? oh : h;
+		GL_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (decoded %ix%i, reported %ix%i)\n", list[k].path, name, w, h, res->logw, res->logh);
+		return true;
 	}
-	return NULL;
+	return false;
+}
+
+// the replacement beside the original (no hires/) as decoded RGBA, for GL_DecodePath; NULL: use the original
+static byte *GL_FindReplacement (char *name, int len, int *w, int *h, int *logw, int *logh)
+{
+	gl_imgres_t	res;
+
+	memset (&res, 0, sizeof(res));
+	if (!GL_FindOverlay (name, len, 0, &res))
+		return NULL;
+	*w = res.w;
+	*h = res.h;
+	*logw = res.logw;
+	*logh = res.logh;
+	return res.pixels;
 }
 
 // Uploads decoded RGBA pixels through GL_LoadPic (the TGA path) with the raised size cap
@@ -1772,89 +1948,79 @@ static image_t *GL_LoadDecoded (char *name, byte *pixels, int w, int h, int logw
 }
 
 /*
-The community patch's hires/ overlay. For a requested X.tga / X.pcx, after X.png / X.jpg beside the original and
-before the original: hires/X.tga, hires/X.png (the patch's order), hires/X.jpg. Registered under the requested name with the original's
-size as the logical size; the same game-directory rank rule (a mod's own original beats main/hires) and JPEG rule as GL_FindReplacement.
-r_hires 0 skips it (takes effect for images loaded afterwards: vid_restart). NULL: use the original.
+Finds the file an image is loaded from (the name's own PNG / JPEG, a replacement of a TGA / PCX, the hires/ overlay, then the
+file itself) and decodes it into res. The loader thread runs this too (GL_ImageJobRun), which is why it uses GL_ReadFile and
+its kin. False: nothing to load.
 */
-cvar_t	*r_hires;
-
-static image_t *GL_FindHires (char *name, int len, imagetype_t type)
+static qboolean GL_ResolveImage (char *name, int namelen, gl_imgres_t *res)
 {
-	static const char	*exts[3] = { ".tga", ".png", ".jpg" };
-	static cvar_t		*developer;
-	char		alt[MAX_QPATH + 16];
-	int			k, orank, rrank, w, h, ow, oh, i, c;
-	byte		*pixels;
-	qboolean	oalpha, have_orig, alpha;
-	image_t		*image;
+	char	*extension = name + namelen - 4;
 
-	if (!r_hires || !r_hires->value || len + 6 >= (int)sizeof(alt) || !strncmp (name, "hires/", 6))
-		return NULL;
-	if (!developer)
-		developer = ri.Cvar_Get ("developer", "0", 0);
-
-	for (k=0 ; k<3 ; k++)
+	memset (res, 0, sizeof(*res));
+	if (!strcmp (extension, ".pcx") || !strcmp (extension, ".tga"))
 	{
-		strcpy (alt, "hires/");
-		memcpy (alt + 6, name, len - 4);
-		strcpy (alt + 6 + len - 4, exts[k]);
-		if (ri.FS_LoadFile (alt, NULL) <= 0)
-			continue;
-
-		orank = ri.FS_FileGamedir (name);
-		rrank = ri.FS_FileGamedir (alt);
-		if (orank >= 0 && rrank < orank)
-		{
-			R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored, %s comes from a higher-priority game directory\n", alt, name);
-			continue;
-		}
-
-		have_orig = GL_OriginalInfo (name, &ow, &oh, &oalpha);
-		if (k == 2 && have_orig && oalpha)
-		{
-			R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s ignored: JPEG cannot replace %s, which has alpha\n", alt, name);
-			continue;
-		}
-
-		pixels = NULL;
-		if (k == 0)
-			LoadTGA (alt, &pixels, &w, &h);		// the original loader: a hires TGA is read as any TGA
-		else
-			pixels = GL_DecodeFile (alt, &w, &h);
-		if (!pixels)
-			continue;
-
-		if (developer->value && have_orig)
-		{
-			alpha = false;
-			c = w * h;
-			for (i=0 ; i<c ; i++)
-				if (pixels[i*4+3] != 255)
-				{
-					alpha = true;
-					break;
-				}
-			if (alpha != oalpha)
-				R_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
-					alt, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
-		}
-
-		gl_upload_hires = 1;
-		if (k == 0)
-			image = GL_LoadPic (name, pixels, w, h, type, 32);
-		else
-			image = GL_LoadDecoded (name, pixels, w, h, w, h, type);
-		gl_upload_hires = 0;
-		free (pixels);
-		image->hires = true;
-		image->width = have_orig ? ow : w;
-		image->height = have_orig ? oh : h;
-		R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s replaces %s (uploaded at %ix%i, reported %ix%i)\n", alt, name,
-			image->upload_width, image->upload_height, image->width, image->height);
-		return image;
+		if (GL_FindOverlay (name, namelen, gl_tjob ? gl_tjob->hires : r_hires && r_hires->value, res))
+			return true;
+		if (GL_LoadGaveUp ())
+			return false;
 	}
-	return NULL;
+	if (!strcmp (extension, ".png") || !strcmp (extension, ".jpg"))
+	{
+		res->pixels = GL_DecodeFile (name, &res->w, &res->h);
+		res->kind = GLR_DECODED;
+		res->logw = res->w;
+		res->logh = res->h;
+	}
+	else if (!strcmp (extension, ".pcx"))
+	{
+		LoadPCX (name, &res->pixels, &res->palette, &res->w, &res->h);
+		res->kind = GLR_PCX;
+	}
+	else if (!strcmp (extension, ".tga"))
+	{
+		LoadTGA (name, &res->pixels, &res->w, &res->h);
+		res->kind = GLR_TGA;
+	}
+	return res->pixels != NULL;
+}
+
+static void GL_FreeResult (gl_imgres_t *res)
+{
+	free (res->pixels);
+	free (res->palette);
+	memset (res, 0, sizeof(*res));
+}
+
+// Uploads what GL_ResolveImage found as the image `name`
+static image_t *GL_FinishLoad (const gl_imgres_t *res, char *name, imagetype_t type)
+{
+	image_t	*image;
+
+	switch (res->kind)
+	{
+	case GLR_TGA:
+		return GL_LoadPic (name, res->pixels, res->w, res->h, type, 32);
+	case GLR_PCX:
+		return GL_LoadPicPalette (name, res->pixels, res->w, res->h, type, 8, res->palette);
+	case GLR_DECODED:
+		return GL_LoadDecoded (name, res->pixels, res->w, res->h, res->logw, res->logh, type);
+	case GLR_HIRES_TGA:
+		gl_upload_hires = 1;
+		image = GL_LoadPic (name, res->pixels, res->w, res->h, type, 32);
+		gl_upload_hires = 0;
+		image->hires = true;
+		image->width = res->logw;
+		image->height = res->logh;
+		return image;
+	case GLR_HIRES_DECODED:
+		gl_upload_hires = 1;
+		image = GL_LoadDecoded (name, res->pixels, res->w, res->h, res->logw, res->logh, type);
+		gl_upload_hires = 0;
+		image->hires = true;
+		return image;
+	default:
+		return NULL;
+	}
 }
 
 /*
@@ -2303,6 +2469,57 @@ byte *GL_DecodePath (const char *path, int *w, int *h, const char **reason)
 	return NULL;
 }
 
+// The upload settings of an image, from its own .props and the texture clarity settings: set before it is uploaded, cleared after
+static void GL_UploadSetup (rm_propset_t *props, imagetype_t type)
+{
+	int		clarityset;
+
+	// the image's own .props: upload scaling and size
+	if (props)
+	{
+		RM_ImagePropsUpload (props, &gl_upload_scale, &gl_upload_maxsize);
+		if (gl_upload_maxsize)
+			gl_upload_cap = gl_upload_maxsize;
+	}
+
+	// texture clarity: the session's values, unless the .props sets them
+	gl_upload_clarity_scope = 0;
+	gl_upload_clarity = gl_clarity_value;
+	gl_upload_clarity_radius = gl_clarity_radius;
+	gl_upload_clarity_sharpen = gl_clarity_sharpen;
+	if (props)
+	{
+		clarityset = RM_ImagePropsClarity (props, &gl_upload_clarity, &gl_upload_clarity_radius, &gl_upload_clarity_sharpen);
+		if (clarityset)
+		{
+			if (!(clarityset & 1) && gl_upload_clarity <= 0)
+				gl_upload_clarity = GL_CLARITY_PRESET;
+			gl_upload_clarity_scope = gl_upload_clarity > 0 ? 2 : 0;	// a strength of 0 opts the image out
+		}
+	}
+	if (!gl_upload_clarity_scope && type == it_wall && gl_upload_clarity > 0)
+		gl_upload_clarity_scope = 1;
+}
+
+static void GL_UploadClear (void)
+{
+	gl_upload_scale = 0;
+	gl_upload_maxsize = 0;
+	gl_upload_cap = 256;
+	gl_upload_clarity_scope = 0;
+}
+
+// the image's own .props can make its texture repeat or clamp
+static void GL_ImageWrap (image_t *image)
+{
+	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))
+	{
+		GL_Bind (image->texnum);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+	}
+}
+
 /*
 ===============
 GL_FindImage
@@ -2311,6 +2528,7 @@ Finds or loads the given image
 ===============
 */
 static image_t *GL_FindImage_ (char *name, imagetype_t type);
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props);
 image_t	*GL_FindImage (char *name, imagetype_t type)
 {
 	image_t	*r, *im;
@@ -2340,9 +2558,9 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 {
 	image_t			*image;
 	rm_propset_t	*props;
-	byte			*pic, *palette;
-	char			*extension;
-	int				slot, namelen, width, height, logical_width, logical_height, clarityset;
+	gl_imgres_t		res;
+	gl_imgjob_t		*job;
+	int				slot, namelen;
 
 	if (!name)
 		return NULL;
@@ -2367,74 +2585,30 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 	}
 
 	CR_Asset (name);
-	if (type == it_sprite)
-		gl_load_scaled = 0;
-
-	// the image's own .props: upload scaling and size
 	props = RM_ImagePropsLoad (name);
-	if (props)
-	{
-		RM_ImagePropsUpload (props, &gl_upload_scale, &gl_upload_maxsize);
-		if (gl_upload_maxsize)
-			gl_upload_cap = gl_upload_maxsize;
-	}
 
-	// texture clarity: the session's values, unless the .props sets them
-	gl_upload_clarity_scope = 0;
-	gl_upload_clarity = gl_clarity_value;
-	gl_upload_clarity_radius = gl_clarity_radius;
-	gl_upload_clarity_sharpen = gl_clarity_sharpen;
-	if (props)
+	// r_async: the loader thread decodes the file, R_BeginFrame uploads it (a picture is loaded at once)
+	if (type != it_pic && GL_ImageAsyncWanted () && (job = GL_ImageAsyncSlot ()) != NULL)
 	{
-		clarityset = RM_ImagePropsClarity (props, &gl_upload_clarity, &gl_upload_clarity_radius, &gl_upload_clarity_sharpen);
-		if (clarityset)
+		image = GL_ImagePending (job, name, namelen, type, props);
+		if (image)
 		{
-			if (!(clarityset & 1) && gl_upload_clarity <= 0)
-				gl_upload_clarity = GL_CLARITY_PRESET;
-			gl_upload_clarity_scope = gl_upload_clarity > 0 ? 2 : 0;	// a strength of 0 opts the image out
+			GL_ImageAsyncSubmit ();
+			return image;
 		}
 	}
-	if (!gl_upload_clarity_scope && type == it_wall && gl_upload_clarity > 0)
-		gl_upload_clarity_scope = 1;
+
+	if (type == it_sprite)
+		gl_load_scaled = 0;
+	GL_UploadSetup (props, type);
 
 	// load it: a PNG / JPEG standing in for the file, the hires overlay, then the file itself
 	image = NULL;
-	pic = palette = NULL;
-	extension = name + namelen - 4;
-	if ((!strcmp (extension, ".pcx") || !strcmp (extension, ".tga"))
-		&& (pic = GL_FindReplacement (name, namelen, &width, &height, &logical_width, &logical_height)) != NULL)
-		image = GL_LoadDecoded (name, pic, width, height, logical_width, logical_height, type);
-	else if ((!strcmp (extension, ".pcx") || !strcmp (extension, ".tga"))
-		&& (image = GL_FindHires (name, namelen, type)) != NULL)
-		;
-	else if (!strcmp (extension, ".png") || !strcmp (extension, ".jpg"))
-	{
-		pic = GL_DecodeFile (name, &width, &height);
-		if (pic)
-			image = GL_LoadDecoded (name, pic, width, height, width, height, type);
-	}
-	else if (!strcmp (extension, ".pcx"))
-	{
-		LoadPCX (name, &pic, &palette, &width, &height);
-		if (pic)
-			image = GL_LoadPicPalette (name, pic, width, height, type, 8, palette);
-	}
-	else if (!strcmp (extension, ".tga"))
-	{
-		LoadTGA (name, &pic, &width, &height);
-		if (pic)
-			image = GL_LoadPic (name, pic, width, height, type, 32);
-	}
+	if (GL_ResolveImage (name, namelen, &res))
+		image = GL_FinishLoad (&res, name, type);
 
-	gl_upload_scale = 0;
-	gl_upload_maxsize = 0;
-	gl_upload_cap = 256;
-	gl_upload_clarity_scope = 0;
-
-	if (pic)
-		free (pic);
-	if (palette)
-		free (palette);
+	GL_UploadClear ();
+	GL_FreeResult (&res);
 
 	if (!image)
 	{
@@ -2444,16 +2618,10 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 	}
 
 	image->props = props;
-	if (props && RM_ImagePropsWrap (props))
-	{
-		GL_Bind (image->texnum);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
-	}
+	GL_ImageWrap (image);
 	gl_load_scaled = 1;
 	return image;
 }
-
 
 
 /*
@@ -2464,6 +2632,160 @@ R_RegisterSkin
 struct image_s *R_RegisterSkin (char *name)
 {
 	return GL_FindImage (name, it_sprite);
+}
+
+
+/*
+================
+Images on the loader thread (gl_imgasync.c)
+
+A request that r_async lets through gets its image at once (GL_ImagePending): the image of its name with the missing-texture
+picture in it and pending set, the size the file reports, the files it may read in a job. What is known only once the pixels
+are (has_alpha, the upload size) is set by the upload; the code that reads it is the drawing, which shows the missing-texture
+picture until then. The thread runs GL_ImageJobRun on the job; R_BeginFrame
+(GL_ImageJobDone) uploads the result into that image, or loads the image as GL_FindImage does when the thread could not.
+================
+*/
+
+/*
+Reads the files a job may need (the main thread's: the engine's file system is not thread safe). False: the image is loaded at
+once, as before: the original is not there, or a TGA among the files has a header LoadTGA refuses.
+*/
+static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
+{
+	gl_overlay_t	list[GLJ_OVERLAYS];
+	int				n, k;
+	gl_jobfile_t	*f;
+	TargaHeader		header;
+	unsigned		info;
+
+	n = GL_OverlayPaths (name, namelen, job->hires, list);
+	for (k = 0 ; k <= n ; k++)
+	{
+		// the original first, then the files that can stand in for it
+		f = &job->files[job->nfiles++];
+		strcpy (f->path, k ? list[k - 1].path : name);
+		f->rank = ri.FS_FileGamedir (f->path);
+		f->len = ri.FS_LoadFile (f->path, (void **)&f->data);
+		if (!k && f->len <= 0)
+			return false;
+		if (!f->data)
+		{
+			f->len = -1;
+			continue;
+		}
+		if (f->len > 0 && (!k || list[k - 1].tga))
+		{
+			if (TGA_Header (f->data, f->len, &header, &info) != TGA_OK)
+				return false;
+			if (!k)
+			{
+				job->width = header.width;		// the size the image reports, whichever file replaces the original
+				job->height = header.height;
+			}
+		}
+	}
+	return true;
+}
+
+void GL_ImageJobFree (gl_imgjob_t *job)
+{
+	int		i;
+
+	for (i = 0 ; i < job->nfiles ; i++)
+		if (job->files[i].data)
+			ri.FS_FreeFile (job->files[i].data);
+	job->nfiles = 0;
+	GL_FreeResult (&job->res);
+}
+
+/*
+The request: the placeholder image for `name`, ready for GL_ImageAsyncSubmit; NULL (nothing to undo) when the image is to load
+as before: the name is not a TGA (the community patch's loader takes the TGAs), it does not fit an image name (GL_NewImage
+refuses it), or GL_ImageJobFiles says so.
+*/
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props)
+{
+	image_t	*image;
+
+	if (namelen >= (int)sizeof(job->name) || strcmp (name + namelen - 4, ".tga"))
+		return NULL;
+	strcpy (job->name, name);
+	job->developer = GL_Developer ();
+	job->hires = r_hires && r_hires->value != 0;
+	if (!GL_ImageJobFiles (job, name, namelen))
+	{
+		GL_ImageJobFree (job);
+		return NULL;
+	}
+
+	image = GL_NewImage ("GL_FindImage", name, job->width, job->height, type);
+	image->texnum = r_notexture->texnum;		// the slot is taken, and it draws the missing-texture picture meanwhile
+	image->scrap = false;
+	image->has_alpha = false;
+	image->upload_width = r_notexture->upload_width;
+	image->upload_height = r_notexture->upload_height;
+	image->sl = 0;
+	image->sh = 1;
+	image->tl = 0;
+	image->th = 1;
+	image->props = props;
+	image->pending = true;
+	job->spec_alpha = tex_spec_alpha;
+	job->image = image;
+	return image;
+}
+
+// on the loader thread
+void GL_ImageJobRun (gl_imgjob_t *job)
+{
+	gl_tjob = job;
+	GL_ResolveImage (job->name, (int)strlen (job->name), &job->res);
+	gl_tjob = NULL;
+}
+
+// the job is taken back: its files and pixels are freed and the image no longer waits
+void GL_ImageJobDiscard (gl_imgjob_t *job)
+{
+	job->image->pending = false;
+	GL_ImageJobFree (job);
+}
+
+// the main thread takes a finished job back: what the thread printed, then the upload into the image
+void GL_ImageJobDone (gl_imgjob_t *job)
+{
+	image_t	*image = job->image;
+	int		i, sequence, spec_alpha;
+
+	R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s %s\n", image->name, job->failed || !job->res.pixels ? "was not decoded on the loader thread" : "decoded on the loader thread");
+	image->pending = false;
+	for (i = 0 ; i < job->nlogs ; i++)
+		R_Printf (job->logs[i].level, "%s", job->logs[i].text);
+
+	if (job->failed || !job->res.pixels)
+	{
+		// a file the thread could not decode: loaded here, which says what is wrong with it
+		GL_ImageJobFree (job);
+		GL_ResolveImage (image->name, (int)strlen (image->name), &job->res);
+	}
+
+	if (job->res.pixels)
+	{
+		sequence = image->registration_sequence;
+		spec_alpha = tex_spec_alpha;
+		if (image->type == it_sprite)
+			gl_load_scaled = 0;
+		GL_UploadSetup ((rm_propset_t *)image->props, image->type);
+		tex_spec_alpha = job->spec_alpha;
+		gl_upload_into = image;
+		GL_FinishLoad (&job->res, image->name, image->type);
+		tex_spec_alpha = spec_alpha;
+		GL_UploadClear ();
+		gl_load_scaled = 1;
+		GL_ImageWrap (image);
+		image->registration_sequence = sequence;
+	}
+	GL_ImageJobFree (job);
 }
 
 
@@ -2574,7 +2896,8 @@ static void GL_FreeImage (image_t *image)
 		GL_FreeImage (image->tint);
 		image->tint = NULL;
 	}
-	qglDeleteTextures (1, (GLuint *)&image->texnum);
+	if (image == r_notexture || image->texnum != r_notexture->texnum)		// an image that did not load shows the missing-texture picture
+		qglDeleteTextures (1, (GLuint *)&image->texnum);
 	if (image->props)
 		free (image->props);
 	memset (image, 0, sizeof(*image));
@@ -2593,6 +2916,8 @@ void GL_FreeUnusedImages (void)
 {
 	int		i;
 	image_t	*image;
+
+	GL_ImageAsyncFlush (true);		// the images the loader thread has in hand are loaded before any is freed
 
 	// never free r_notexture, the particle texture or the rail trail texture
 	r_notexture->registration_sequence = registration_sequence;
@@ -2625,6 +2950,7 @@ void GL_FreeImages (void)
 	int		i;
 	image_t	*image;
 
+	GL_ImageAsyncFlush (false);		// the images the loader thread has in hand are dropped with the rest
 	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
 	{
 		if (!image->registration_sequence)
@@ -2706,6 +3032,7 @@ void	GL_InitImages (void)
 	float	g;
 
 	registration_sequence = 1;
+	GL_ImageAsyncRegistering (true);
 
 	GL_ClarityLatch ();
 
@@ -2748,6 +3075,8 @@ void	GL_ShutdownImages (void)
 {
 	int		i;
 	image_t	*image;
+
+	GL_ImageAsyncFlush (false);
 
 	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
 	{

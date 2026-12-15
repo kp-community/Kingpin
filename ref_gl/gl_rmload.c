@@ -339,9 +339,9 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		return NULL;
 	}
 
-	// Hunk_Begin (0x200000): a bigger Hunk_Alloc is a Sys_Error in retail
-	if (ofs_end <= 0 || ofs_end > 0x200000)
-		return Ld_Fail (err, name, "REJECTED: ofs_end %i (retail's hunk block is 0x200000)", ofs_end, "Hunk_Alloc overflow (model %s, ofs_end %i)");
+	// the image is at most 2 MB (retail's hunk block), or at most the file when the file is bigger
+	if (ofs_end <= 0 || (ofs_end > 0x200000 && ofs_end > len))
+		return Ld_Fail (err, name, "REJECTED: ofs_end %i (over 2 MB and past the end of the file)", ofs_end, "Hunk_Alloc overflow (model %s, ofs_end %i)");
 	if (skinheight > MAX_LBM_HEIGHT)
 	{
 		Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "REJECTED: skin taller than %d", MAX_LBM_HEIGHT);

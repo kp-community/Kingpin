@@ -72,6 +72,7 @@ typedef enum
 #define LF_HEADER	8		// a fact about the run (process, system, modules): always in the log file, debug on the console
 #define LF_COLOR_MASK	0xF0	// bits 4..7: the colour of a server print's lines (an index into the console's table), 0: none
 #define LF_COLOR_SHIFT	4
+#define LF_NOTIFY	0x100	// the line also flashes in the notify area (console sink only: a record keeps the low 8 bits)
 
 #ifndef KPLOG_REF
 // ---- kingpin.exe side ----

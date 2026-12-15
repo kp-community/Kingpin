@@ -35,7 +35,7 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT	16
+#define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
 int		alias_count;		// for detecting runaway loops
 
 
@@ -1030,6 +1030,22 @@ void	Cmd_ExecuteString (char *text)
 	if (Cmd_LocalOnly (cmd_argv[0]))
 		return;
 
+	// a first word longer than a token comes back empty: the line goes out whole as chat
+	if (!cmd_argv[0][0] && !cmd_from_server)
+	{
+		char	*s = text;
+		char	line[MAX_STRING_CHARS];
+
+		while (*s && *s <= ' ')
+			s++;
+		if (*s && *s != '\"')
+		{
+			Com_sprintf (line, sizeof(line), "say %s", s);
+			Cmd_ExecuteString (line);
+			return;
+		}
+	}
+
 	// check functions
 	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
 	{
@@ -1050,7 +1066,7 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			if (++alias_count == ALIAS_LOOP_COUNT)
+			if (++alias_count >= ALIAS_LOOP_COUNT)
 			{
 				Com_Printf ("ALIAS_LOOP_COUNT\n");
 				return;

@@ -287,6 +287,9 @@ static int Skel_FrameClip (const rm_skel_t *s, int f)
 
 void RM_SkelPose (const rm_skel_t *s, int frame, int oldframe, float backlerp, int same, float *out)
 {
+	// a frame outside the mapping is the last one (or the first)
+	frame = frame < 0 ? 0 : frame >= s->num_frames ? s->num_frames - 1 : frame;
+	oldframe = oldframe < 0 ? 0 : oldframe >= s->num_frames ? s->num_frames - 1 : oldframe;
 	if (same || frame == oldframe || backlerp <= 0)
 	{
 		RM_SkelPoseClip (s, Skel_FrameClip (s, frame), s->frame_t[frame], out);

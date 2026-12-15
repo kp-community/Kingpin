@@ -174,5 +174,5 @@ typedef struct
 } refdef_t;
 
 // The interface tables (the original GetRefAPI: refexport_retail_t / refimport_retail_t; the extended GetRefAPIEx:
-// refexport_t / refimport_t, size-prefixed, append-only) are in kp-refgl's ref_ex.h.
+// refexport_t / refimport_t, size-prefixed, append-only) are in ref_gl/ref_ex.h.
 #include "../ref_gl/ref_ex.h"

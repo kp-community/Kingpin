@@ -25,6 +25,7 @@ See the GNU General Public License for more details.
 #undef Sys_Milliseconds
 
 #include "host.h"
+#include "../server/gitrace.h"
 
 const char	host_os[] = "linux";
 int			host_time;
@@ -90,7 +91,7 @@ void Sys_ConsoleOutput (char *string)
 
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
 {
-	return Game_GetAPI (parms);
+	return Host_Traced () ? Gitrace_Wrap (parms, Game_GetAPI, Svrec_Trace) : Game_GetAPI (parms);
 }
 
 void Sys_UnloadGame (void)

@@ -1,4 +1,4 @@
-# kp-refgl: an OpenGL renderer for Kingpin: Life of Crime
+# Community Kingpin's OpenGL renderer for Kingpin: Life of Crime
 
 A replacement `ref_gl.dll` for *Kingpin: Life of Crime* (Xatrix, 1999; Quake II engine), under the GNU General Public
 License, version 2 or later (`LICENSE`). Based on id Software's Quake II 3.19 renderer; the Kingpin-specific rendering is
@@ -57,7 +57,7 @@ repository's README; `cmake --build --preset linux-gcc --target ref_gl` builds j
 
 Players send the report folders described in Players > Problem reports on the [documentation site](https://kp-community.github.io/kp-docs).
 The `build` line of `report.txt` names the release, the commit and the PDB id. With a player's `ref_gl.pdb` beside the DLL, `symbols.txt`
-already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the kp-engine release zip,
+already names the renderer's addresses. Otherwise take the `ref_gl.dll` and `ref_gl.pdb` of that build (the release zip,
 or `build\win32-release` after building that commit) and open `crash.dmp` in WinDbg or `cdb -z crash.dmp` with that folder on the
 symbol path (`.ecxr`, `kv`, `!analyze -v`); an address `ref_gl.dll+0xOFFSET` from `report.txt` is `ref_gl+0xOFFSET` there.
 

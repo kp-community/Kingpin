@@ -104,6 +104,7 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
     write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
     write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
+    write(root, "maps/gen_unlit.bsp", bsp.two_rooms("gen", lit=False))
 
 
 def _models(root: Path) -> None:
@@ -153,6 +154,23 @@ def _models(root: Path) -> None:
         root,
         "models/gen/md3box.frames",
         b"# generated: the MD3's four frames as game frames 0..3\nrange 0 4 md3 0 0.3\n",
+    )
+    # replacement images of the original files: a hires/ TGA, a hires/ PNG and a PNG beside the original, each a
+    # different colour and size so the picture shows which file was taken (the images keep the 32 x 32 of their
+    # originals)
+    red = texture((200, 60, 60), (240, 220, 220), 32, 32, cell=4)
+    for k in "abc":
+        write(root, f"models/gen/hskin_{k}.tga", red)
+    write(root, "hires/models/gen/hskin_a.tga", texture((60, 60, 200), (220, 220, 240), 128, 128, cell=8))
+    write(
+        root,
+        "hires/models/gen/hskin_b.png",
+        formats.png(128, 128, formats.checker(128, 128, (60, 200, 60), (220, 240, 220), cell=8)),
+    )
+    write(
+        root,
+        "models/gen/hskin_c.png",
+        formats.png(64, 64, formats.checker(64, 64, (230, 200, 40), (240, 240, 200), cell=8)),
     )
     # glTF replacement (static) with a .props file, and one refused for a documented reason
     one = formats.AliasMesh.boxes([(0, (-10, -10, 0), (10, 10, 20))], [[(0, 0, 0)]])
@@ -227,6 +245,12 @@ def _damaged(root: Path) -> None:
     struct.pack_into("<i", outside, 8 + lump_planes * 8, len(rooms) + 100)  # the planes lump starts past the file's end
     write(root, "maps/gen_bad_lump.bsp", bytes(outside))
     write(root, "maps/gen_bad_short.bsp", rooms[:100])
+    lump_faces, lightofs_at = 6, 16
+    faces_ofs = struct.unpack_from("<i", rooms, 8 + lump_faces * 8)[0]
+    badlight = bytearray(rooms)
+    # the first face's lightmap starts past the lighting
+    struct.pack_into("<i", badlight, faces_ofs + lightofs_at, len(rooms))
+    write(root, "maps/gen_bad_lighting.bsp", bytes(badlight))
     nodes_ofs = struct.unpack_from("<i", rooms, 8 + lump_nodes * 8)[0]
     loop = bytearray(rooms)
     struct.pack_into("<i", loop, nodes_ofs + 4, 0)  # the first node's first child is the first node

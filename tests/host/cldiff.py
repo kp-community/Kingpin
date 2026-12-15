@@ -21,7 +21,9 @@ change, by how often the number came before), entities by number. Each differenc
 `field ps.fov`, `field base.modelindex`, `field frame.delta`, `cs 33`, `pkt len`, `out angles`, `event print`,
 `tick view_org`, ...; in a server log also `field cl.rate`, `field sv.spawncount`, and for the datagrams of each
 scripted client `out len`, `in hex`, `oob out text` (the report names the client: `out 2.len`; for the bytes, the
-first that differs). Verdicts, as for the game-state logs:
+first that differs), and for the game-interface trace `gi trace.frac`, `ge ClientThink.forwardmove` (the call, then
+the field) and `game order` (the calls came in another order: the first that differs). Verdicts, as for the
+game-state logs:
 
   SAME       the same lines in every frame
   TINY       the state and the events are the same; only tick lines differ (what the client computes in floating
@@ -37,8 +39,10 @@ with * and ? as wildcards. A rule without a reason is refused; a rule that match
 
 Also the hashes of a log, which the hash files hold: for a client-state log (`state_hashes`, clhash) q (every state
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
-(`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's. A
-server log's version line, like its host line, is in no hash: a release does not move them.
+(`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's, and
+of its trace (the game-interface calls of its ge and gi lines: how many, each kind's hash, blocks of ten frames). A
+server log's version line, like its host line, is in no hash: a release does not move them. A datagram that holds
+the version text (a status reply) is hashed with the symbol <version> in its place.
 
 With --normalise two server logs are compared with their challenges and spawn counts as symbols (`normalised`), so
 what is left differs only where the server did something else.
@@ -63,6 +67,7 @@ HEADERS = ("clrec 1", "svrec 1")
 EVENTS = ("print", "layout", "inv", "con")
 DATAGRAMS = ("pkt", "out")
 WIRE = ("in", "out", "oob")  # a server log's datagrams
+TRACE = ("ge", "gi")  # a server log's game-interface trace: a call into the game, a call the game made
 BLOCK = 10  # frames per block hash
 
 
@@ -75,6 +80,7 @@ class Group:
     events: list[str] = field(default_factory=list)
     ticks: list[str] = field(default_factory=list)
     wire: list[str] = field(default_factory=list)  # a server log's datagrams
+    game: list[str] = field(default_factory=list)  # a server log's trace lines
 
 
 @dataclass
@@ -91,7 +97,8 @@ class Log:
 
 def read_log(path: Path) -> Log:
     """reads a log; refuses one of another kind or version. A server log's wake lines are left out: they say when the
-    server woke, which the wake schedule decides; its version line is kept apart, as the host line is."""
+    server woke, which the wake schedule decides; its version line is kept apart, as the host line is; its ge and gi
+    lines (the trace of the game interface) are kept apart from its datagrams and its state."""
     group = Group(None)
     with path.open(encoding="latin-1") as f:
         first = f.readline().rstrip("\n")
@@ -109,8 +116,8 @@ def read_log(path: Path) -> Log:
                 log.version = line
             elif server and tag == "wake":
                 continue
-            elif server and tag in WIRE:
-                group.wire.append(line)
+            elif server and tag in WIRE + TRACE:
+                (group.game if tag in TRACE else group.wire).append(line)
             elif tag == "tick":
                 group.ticks.append(line)
             elif tag in EVENTS:
@@ -146,20 +153,37 @@ def wire_client(line: str) -> str:
     return words[2] if words[0] == "oob" else words[1]
 
 
+def version_text(log: Log) -> str:
+    """the text of a server log's version line ("" when it has none)"""
+    words = split_quoted(log.version)
+    return words[1].strip('"') if len(words) > 1 else ""
+
+
 def server_hashes(log: Log) -> dict[str, str]:
     """a server log's hashes: of its datagrams (all, each client's as "<client>:<hash>", blocks) and of its state (q:
-    the state lines, ev: the console lines, blocks of both)"""
-    wire = [x for g in log.groups for x in g.wire]
+    the state lines, ev: the console lines, blocks of both) and of its trace (calls: how many lines, ge and gi: each
+    kind's lines, game_blocks)"""
+    version = version_text(log)
+
+    def symbolic(lines: list[str]) -> list[str]:
+        return [x.replace(version, "<version>") for x in lines] if version else lines
+
+    wire = symbolic([x for g in log.groups for x in g.wire])
+    trace = [x for g in log.groups for x in g.game]
     clients = sorted({wire_client(x) for x in wire}, key=int)
     return {
         "ticks": str(log.frames),
         "clients": str(len(clients)),
         "all": sha_lines(wire, 16),
         "per": ",".join(f"{n}:{sha_lines([x for x in wire if wire_client(x) == n], 16)}" for n in clients),
-        "wire_blocks": blocks_of(log, lambda g: g.wire),
+        "wire_blocks": blocks_of(log, lambda g: symbolic(g.wire)),
         "q": sha_lines([x for g in log.groups for x in g.state], 16),
         "ev": sha_lines([x for g in log.groups for x in g.events], 16),
         "state_blocks": blocks_of(log, lambda g: g.state + g.events),
+        "calls": str(len(trace)),
+        "ge": sha_lines([x for x in trace if x.startswith("ge ")], 16),
+        "gi": sha_lines([x for x in trace if x.startswith("gi ")], 16),
+        "game_blocks": blocks_of(log, lambda g: g.game),
     }
 
 
@@ -299,7 +323,14 @@ def normalised(log: Log) -> Log:
         return re.sub(r"\bspawncount=(\d+)", lambda m: f"spawncount={spawncounts[int(m[1])]}", line)
 
     groups = [
-        Group(g.frame, [state_line(x) for x in g.state], list(g.events), list(g.ticks), [wire_line(x) for x in g.wire])
+        Group(
+            g.frame,
+            [state_line(x) for x in g.state],
+            list(g.events),
+            list(g.ticks),
+            [wire_line(x) for x in g.wire],
+            list(g.game),
+        )
         for g in log.groups
     ]
     return Log(log.kind, log.host, log.version, groups)
@@ -536,6 +567,38 @@ def _of(lines: list[str], tag: str) -> list[str]:
     return [s for s in lines if s.startswith(tag + " ")]
 
 
+def _call(line: str) -> str:
+    """a trace line's call: "gi trace", "ge ClientThink" """
+    return " ".join(line.split(" ", 2)[:2])
+
+
+def compare_game(c: Comparison, frame: int | None, a: list[str], b: list[str]) -> None:
+    """compares one frame's trace lines: the order of the calls (the first that differs, as "ge ClientBegin #3"), then
+    each call's lines in order, field by field"""
+    na, nb = [_call(s) for s in a], [_call(s) for s in b]
+    if na != nb:
+        i = next((i for i in range(min(len(na), len(nb))) if na[i] != nb[i]), min(len(na), len(nb)))
+        c.note(
+            frame,
+            "game order",
+            "game order",
+            f"{na[i]} #{i + 1}" if i < len(na) else None,
+            f"{nb[i]} #{i + 1}" if i < len(nb) else None,
+        )
+    for name in sorted(set(na) | set(nb)):
+        c.lines(frame, name, [s for s in a if _call(s) == name], [s for s in b if _call(s) == name], name)
+
+
+def compare_server(c: Comparison, frame: int | None, x: Group, y: Group) -> None:
+    """compares one frame's datagrams, client by client, and its trace lines"""
+    if x.wire != y.wire:
+        pa, pb = _wire_parts(x.wire), _wire_parts(y.wire)
+        for kind, client in sorted(pa.keys() | pb.keys()):
+            c.lines(frame, f"{kind} {client}", pa.get((kind, client), []), pb.get((kind, client), []), kind)
+    if x.game != y.game:
+        compare_game(c, frame, x.game, y.game)
+
+
 def compare_frame(c: Comparison, frame: int | None, x: Group, y: Group) -> None:
     """compares one frame both logs have, after the frames before it"""
     for line in x.state + x.events:
@@ -544,10 +607,7 @@ def compare_frame(c: Comparison, frame: int | None, x: Group, y: Group) -> None:
         c.b.apply(line)
     if x.ticks != y.ticks:
         c.lines(frame, "tick", x.ticks, y.ticks)
-    if x.wire != y.wire:
-        pa, pb = _wire_parts(x.wire), _wire_parts(y.wire)
-        for kind, client in sorted(pa.keys() | pb.keys()):
-            c.lines(frame, f"{kind} {client}", pa.get((kind, client), []), pb.get((kind, client), []), kind)
+    compare_server(c, frame, x, y)
     if x.state + x.events == y.state + y.events and c.equal:
         return
     snap_a, snap_b = c.a.snapshot(), c.b.snapshot()

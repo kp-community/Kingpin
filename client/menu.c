@@ -135,10 +135,6 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
 	int		i;
 
-	if (Cvar_VariableValue ("maxclients") == 1 
-		&& Com_ServerState ())
-		Cvar_Set ("paused", "1");
-
 	// if this menu is already present, drop back to that level
 	// to avoid stacking menus by hotkeys
 	for (i=0 ; i<m_menudepth ; i++)
@@ -151,11 +147,18 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	if (i == m_menudepth)
 	{
 		if (m_menudepth >= MAX_MENU_DEPTH)
-			Com_Error (ERR_FATAL, "M_PushMenu: MAX_MENU_DEPTH");
+		{
+			Com_Printf ("M_PushMenu: more than %i menus stacked, this one is not opened\n", MAX_MENU_DEPTH);
+			return;
+		}
 		m_layers[m_menudepth].draw = m_drawfunc;
 		m_layers[m_menudepth].key = m_keyfunc;
 		m_menudepth++;
 	}
+
+	if (Cvar_VariableValue ("maxclients") == 1 
+		&& Com_ServerState ())
+		Cvar_Set ("paused", "1");
 
 	m_drawfunc = draw;
 	m_keyfunc = key;
@@ -1046,6 +1049,9 @@ static int M_CrosshairColorEntry( const char *value )
 	return CHCOLOR_PRESETS;
 }
 
+#ifdef _MSC_VER
+#pragma optimize( "", off )
+#endif
 static void CrosshairColorFunc( void *unused )
 {
 	if ( s_options_chcolor_box.curvalue < (int)CHCOLOR_PRESETS )
@@ -1053,6 +1059,9 @@ static void CrosshairColorFunc( void *unused )
 	else
 		Cvar_Set( "crosshaircolor", s_chcolor_custom );
 }
+#ifdef _MSC_VER
+#pragma optimize( "", on )
+#endif
 
 static void CrosshairNamesFunc( void *unused )
 {
@@ -3697,8 +3706,9 @@ static char **PlayerConfig_ScanSkins( const char *modeldir, const char *skindir,
    playermodelinfo_s.kp_rest holds the body, head and legs skin directories, the extras (4 groups of 8 names: the first
    entry "N/A", then "none" for a selected group) and the 4 extras group titles ("(unused)"). */
 #define PMI_BODYDIR( p )	( ( p )->kp_rest )
-#define PMI_HEADDIR( p )	( ( p )->kp_rest + 0x40 )
-#define PMI_LEGSDIR( p )	( ( p )->kp_rest + 0x80 )
+#define PMI_DIRLEN	0x40		// the room of each of the three skin folder names
+#define PMI_HEADDIR( p )	( ( p )->kp_rest + PMI_DIRLEN )
+#define PMI_LEGSDIR( p )	( ( p )->kp_rest + 2 * PMI_DIRLEN )
 #define PMI_EXTRAS( p, e, n )	( ( p )->kp_rest + 0xC0 + ( e ) * 0x80 + ( n ) * 0x10 )
 #define PMI_EXTRATITLE( p, e )	( ( p )->kp_rest + 0x2C0 + ( e ) * 0x10 )
 
@@ -3872,20 +3882,33 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		else
 			c = b;
 
-		strncpy( s_pmi[s_numplayermodels].displayname, c + 1, 15 );
-		strcpy( s_pmi[s_numplayermodels].directory, c + 1 );
+		// the folders the skins are looked in (the model's own when there are no skin folders): a model whose folder
+		// names do not fit their fields is left out, not cut
+		{
+			const char	*own = strstr( dirnames[i], "players" );
+			const char	*dirs[3] = { own, own, own };
+			int			k, fits = (int)strlen( c + 1 ) < (int)sizeof( s_pmi[0].directory );
 
-		if ( *body_dir )
-		{
-			strcpy( PMI_BODYDIR( &s_pmi[s_numplayermodels] ), body_dir );
-			strcpy( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), head_dir );
-			strcpy( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), legs_dir );
-		}
-		else
-		{
-			strcpy( PMI_BODYDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
-			strcpy( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
-			strcpy( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), strstr( dirnames[i], "players" ) );
+			if ( *body_dir )
+			{
+				dirs[0] = body_dir;
+				dirs[1] = head_dir;
+				dirs[2] = legs_dir;
+			}
+			for ( k = 0; k < 3; k++ )
+				fits = fits && dirs[k] && strlen( dirs[k] ) < PMI_DIRLEN;
+			if ( !fits )
+			{
+				free( dirnames[i] );
+				dirnames[i] = 0;
+				continue;
+			}
+
+			strncpy( s_pmi[s_numplayermodels].displayname, c + 1, 15 );
+			snprintf( s_pmi[s_numplayermodels].directory, sizeof( s_pmi[s_numplayermodels].directory ), "%s", c + 1 );
+			snprintf( PMI_BODYDIR( &s_pmi[s_numplayermodels] ), PMI_DIRLEN, "%s", dirs[0] );
+			snprintf( PMI_HEADDIR( &s_pmi[s_numplayermodels] ), PMI_DIRLEN, "%s", dirs[1] );
+			snprintf( PMI_LEGSDIR( &s_pmi[s_numplayermodels] ), PMI_DIRLEN, "%s", dirs[2] );
 		}
 
 		s_numplayermodels++;
@@ -4102,7 +4125,7 @@ static int s_anim_end = 31;							// last frame of the running sequence
 static int s_anim_table[4][2] = { { 0, 31 }, { 37, 46 }, { 47, 62 }, { 63, 77 } };	// idle loop, then three random sequences
 
 int	m_mainmenu_active;
-static char	*s_accessory_items[32];		// 4 groups x 8
+static char	*s_accessory_items[4 * 9];		// 4 groups x (8 names and the NULL that ends the list)
 
 void PlayerConfig_FillExtrasLists( void )
 {
@@ -4110,15 +4133,17 @@ void PlayerConfig_FillExtrasLists( void )
 
 	for ( g = 0; g < 4; g++ )
 	{
-		memset( &s_accessory_items[g * 8], 0, 8 * sizeof( char * ) );
+		memset( &s_accessory_items[g * 9], 0, 9 * sizeof( char * ) );
 		for ( n = 0; n < 8; n++ )
 		{
 			if ( !*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n ) )
 				break;
-			s_accessory_items[g * 8 + n] = PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n );
+			s_accessory_items[g * 9 + n] = PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, n );
 		}
-		s_extra_box_control[g].itemnames = ( const char ** ) &s_accessory_items[g * 8];
-		if ( !*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), 0, s_extra_box_control[g].curvalue + g * 8 ) )
+		s_extra_box_control[g].itemnames = ( const char ** ) &s_accessory_items[g * 9];
+		// the current value comes from a cvar: outside the group's names it is none
+		if ( s_extra_box_control[g].curvalue < 0 || s_extra_box_control[g].curvalue > 7 ||
+			!*PMI_EXTRAS( (&s_pmi[s_player_model_box.curvalue]), g, s_extra_box_control[g].curvalue ) )
 			s_extra_box_control[g].curvalue = 0;
 		s_player_extras_titles[g].generic.name = PMI_EXTRATITLE( (&s_pmi[s_player_model_box.curvalue]), g );
 	}
@@ -4275,9 +4300,9 @@ void PlayerConfig_MenuDraw( void )
 	n = 4;
 	for ( j = 0; j < 4; j++ )
 	{
-		if ( s_extra_box_control[j].curvalue >= 1 )
+		if ( s_extra_box_control[j].curvalue >= 1 && s_extra_box_control[j].curvalue <= 7 )
 		{
-			Com_sprintf( buf, sizeof( buf ), "players/%s/%s.mdx", s_pmi[s_player_model_box.curvalue].directory, s_accessory_items[s_extra_box_control[j].curvalue + j * 8] );
+			Com_sprintf( buf, sizeof( buf ), "players/%s/%s.mdx", s_pmi[s_player_model_box.curvalue].directory, s_accessory_items[s_extra_box_control[j].curvalue + j * 9] );
 			ents[n].model = re.RegisterModel( buf );
 			ents[n].skinnum = 0;
 			ents[n].flags = RF_DIMLIGHT;
@@ -4403,7 +4428,7 @@ void CL_DrawInventoryPlayerModel( void )
 	{
 		Com_sprintf( buf, sizeof( buf ), "players/%s/head.mdx", s_pmi[s_player_model_box.curvalue].directory );
 		ents[2].model = re.RegisterModel( buf );
-		Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", (char *)s_pmi[s_player_model_box.curvalue].kp_rest + 0x40, s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue] );
+		Com_sprintf( buf, sizeof( buf ), "%s/%s.tga", PMI_HEADDIR( &s_pmi[s_player_model_box.curvalue] ), s_pmi[s_player_model_box.curvalue].skindisplaynames_head[s_player_head_skin_list.curvalue] );
 	}
 	else
 	{

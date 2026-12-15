@@ -27,6 +27,7 @@ See the GNU General Public License for more details.
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
 // the messages the game writes itself (qcommon/qcommon.h): the layout string, the inventory's counts and text for the
 // client's command buffer
+#define SVC_TEMP_ENTITY	4
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
 #define SVC_STUFFTEXT	13
@@ -60,6 +61,18 @@ static int				ammo_icon;
 static game_client_t *Client (edict_t *ent)
 {
 	return &clients[ent - edicts - 1];
+}
+
+// where a client starts: the origin and the move type
+static void Place (edict_t *ent)
+{
+	gclient_t	*client = ent->client;
+
+	VectorSet (ent->s.origin, 128, 128, 32);
+	client->ps.pmove.pm_type = PM_SPECTATOR;
+	client->ps.pmove.origin[0] = 128 * 8;
+	client->ps.pmove.origin[1] = 128 * 8;
+	client->ps.pmove.origin[2] = 32 * 8;
 }
 
 /*
@@ -96,6 +109,7 @@ static scene_line_t	scene_lines[MAX_SCENE_LINES];
 static int		scene_count, scene_next, scene_line;	// the lines, the next to run, the one running (for errors)
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
 static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
+static int		scene_player = 1;	// the client the player verbs address (player)
 static glide_t	glides[MAX_EDICTS];
 static short	inventory[MAX_ITEMS];
 
@@ -204,12 +218,33 @@ static edict_t *Scene_Entity (const char *s)
 	return ent;
 }
 
-// the client a scene's ps, print and layout lines are for: the first, once it is in the game
+// the client a scene's ps, print and layout lines are for: the first unless player says another, once it is in the
+// game
 static edict_t *Scene_Player (const char *verb)
 {
-	if (!edicts[1].inuse)
+	if (!edicts[scene_player].inuse)
 		Scene_Error ("the client is not in the game for", verb);
-	return &edicts[1];
+	return &edicts[scene_player];
+}
+
+// an entity that is in use, a client or not
+static edict_t *Scene_Any (const char *s)
+{
+	edict_t	*ent = &edicts[Scene_Int (s, 1, ge.num_edicts - 1)];
+
+	if (!ent->inuse)
+		Scene_Error ("the entity is not in use:", s);
+	return ent;
+}
+
+// a client that is in the game, by its slot
+static edict_t *Scene_Slot (const char *s)
+{
+	edict_t	*ent = &edicts[Scene_Int (s, 1, maxclients)];
+
+	if (!ent->inuse)
+		Scene_Error ("the client is not in the game:", s);
+	return ent;
 }
 
 static int Scene_Model (const char *name)
@@ -217,6 +252,23 @@ static int Scene_Model (const char *name)
 	if (!name[0] || name[0] == '*' || strlen (name) >= MAX_QPATH)
 		Scene_Error ("not a model name:", name);
 	return gi.modelindex ((char *)name);
+}
+
+static int Scene_Sound (const char *name)
+{
+	if (!name[0] || strlen (name) >= MAX_QPATH)
+		Scene_Error ("not a sound name:", name);
+	return gi.soundindex ((char *)name);
+}
+
+// a number from lo to hi
+static float Scene_Range (const char *s, float lo, float hi)
+{
+	float	v = Scene_Float (s);
+
+	if (v < lo || v > hi)
+		Scene_Error ("number out of range:", s);
+	return v;
 }
 
 // the configstrings a scene may set, by name and number: the level's name, the fog, the sky, the status bar, the
@@ -368,6 +420,72 @@ static void Scene_Inventory (int argc, char **argv)
 	gi.unicast (Scene_Player ("inventory"), true);
 }
 
+// a temporary entity (an explosion) at a point, sent to the clients its target names
+static void Scene_TempEntity (int argc, char **argv)
+{
+	static const struct
+	{
+		const char	*name;
+		int			to;			// a multicast_t, or -1 for a unicast to the player
+		qboolean	reliable;
+	} targets[] =
+	{
+		{ "all", MULTICAST_ALL, false }, { "phs", MULTICAST_PHS, false }, { "pvs", MULTICAST_PVS, false },
+		{ "all_r", MULTICAST_ALL_R, true }, { "phs_r", MULTICAST_PHS_R, true }, { "pvs_r", MULTICAST_PVS_R, true },
+		{ "unicast", -1, false }, { "unicast_r", -1, true }
+	};
+	vec3_t	origin, up = { 0, 0, 1 };
+	int		i;
+
+	Scene_Need (argc, 4, "tent");
+	for (i = 0; i < (int)(sizeof(targets) / sizeof(targets[0])) && strcmp (argv[3], targets[i].name); i++)
+		;
+	if (i == (int)(sizeof(targets) / sizeof(targets[0])))
+		Scene_Error ("not a target of tent:", argv[3]);
+	Scene_Vector (argv + 4, origin);
+	gi.WriteByte (SVC_TEMP_ENTITY);
+	gi.WriteByte (TE_EXPLOSION1);
+	gi.WritePosition (origin);
+	gi.WriteDir (up);
+	gi.WriteByte (10);		// the client reads a count and a size after the direction
+	gi.WriteByte (10);
+	if (targets[i].to < 0)
+		gi.unicast (Scene_Player ("tent"), targets[i].reliable);
+	else
+		gi.multicast (origin, (multicast_t)targets[i].to);
+}
+
+// a client's health goes down; at 0 it is dead, with the print and a frag for the one that did it
+static void Scene_Damage (int argc, char **argv)
+{
+	edict_t	*ent, *by;
+	short	*stats;
+
+	Scene_Need (argc, 3, "damage");
+	ent = Scene_Slot (argv[3]);
+	stats = ent->client->ps.stats;
+	stats[STAT_HEALTH] -= (short)Scene_Int (argv[4], 0, 1000);
+	by = Scene_Slot (argv[5]);
+	if (stats[STAT_HEALTH] > 0 || ent->client->ps.pmove.pm_type == PM_DEAD)
+		return;
+	stats[STAT_HEALTH] = 0;
+	ent->client->ps.pmove.pm_type = PM_DEAD;
+	gi.bprintf (PRINT_MEDIUM, "%s was killed by %s\n", Client (ent)->name, Client (by)->name);
+	by->client->ps.stats[STAT_FRAGS]++;
+}
+
+static void Scene_Respawn (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 1, "respawn");
+	ent = Scene_Slot (argv[3]);
+	Place (ent);
+	ent->client->ps.stats[STAT_HEALTH] = 100;
+	gi.linkentity (ent);
+	gi.bprintf (PRINT_MEDIUM, "%s respawned\n", Client (ent)->name);
+}
+
 // runs one sv line; false when it ends the map
 static qboolean Scene_Run (int argc, char **argv)
 {
@@ -430,6 +548,16 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Need (argc, 1, verb);
 		gi.cprintf (Scene_Player (verb), PRINT_HIGH, "%.200s\n", argv[3]);
 	}
+	else if (!strcmp (verb, "flood"))
+	{
+		int		i, count;
+
+		Scene_Need (argc, 3, verb);
+		ent = Scene_Slot (argv[3]);
+		count = Scene_Int (argv[4], 1, 200);
+		for (i = 0; i < count; i++)
+			gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
+	}
 	else if (!strcmp (verb, "center"))
 	{
 		Scene_Need (argc, 1, verb);
@@ -450,6 +578,38 @@ static qboolean Scene_Run (int argc, char **argv)
 		gi.WriteByte (SVC_STUFFTEXT);
 		gi.WriteString (argv[3]);
 		gi.unicast (Scene_Player (verb), true);
+	}
+	else if (!strcmp (verb, "player"))
+	{
+		Scene_Need (argc, 1, verb);
+		scene_player = Scene_Int (argv[3], 1, maxclients);
+	}
+	else if (!strcmp (verb, "sound"))
+	{
+		Scene_Need (argc, 6, verb);
+		ent = Scene_Any (argv[3]);
+		gi.sound (ent, Scene_Int (argv[4], 0, 255), Scene_Sound (argv[5]), Scene_Range (argv[6], 0, 1),
+			Scene_Range (argv[7], 0, 4), Scene_Range (argv[8], 0, 0.255f));
+	}
+	else if (!strcmp (verb, "psound"))
+	{
+		vec3_t	origin;
+
+		Scene_Need (argc, 7, verb);
+		Scene_Vector (argv + 3, origin);
+		gi.positioned_sound (origin, &edicts[0], Scene_Int (argv[6], 0, 255), Scene_Sound (argv[7]),
+			Scene_Range (argv[8], 0, 1), Scene_Range (argv[9], 0, 4), 0);
+	}
+	else if (!strcmp (verb, "tent"))
+		Scene_TempEntity (argc, argv);
+	else if (!strcmp (verb, "damage"))
+		Scene_Damage (argc, argv);
+	else if (!strcmp (verb, "respawn"))
+		Scene_Respawn (argc, argv);
+	else if (!strcmp (verb, "idle"))
+	{
+		Scene_Need (argc, 0, verb);
+		gi.cvar_forceset ("g_idle", "1");
 	}
 	else if (!strcmp (verb, "ps"))
 		Scene_Ps (argc, argv);
@@ -587,11 +747,7 @@ static void Game_ClientBegin (edict_t *ent)
 	ent->clipmask = MASK_PLAYERSOLID;
 	VectorSet (ent->mins, -16, -16, -24);
 	VectorSet (ent->maxs, 16, 16, 48);
-	VectorSet (ent->s.origin, 128, 128, 32);
-	client->ps.pmove.pm_type = PM_SPECTATOR;
-	client->ps.pmove.origin[0] = 128 * 8;
-	client->ps.pmove.origin[1] = 128 * 8;
-	client->ps.pmove.origin[2] = 32 * 8;
+	Place (ent);
 	client->ps.fov = 90;
 	gi.linkentity (ent);
 	gi.bprintf (PRINT_HIGH, "%s entered the game\n", Client (ent)->name);
@@ -640,9 +796,16 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 static void Game_ClientCommand (edict_t *ent)
 {
 	char	*cmd = gi.argv (0);
+	int		i;
 
 	if (!strcmp (cmd, "say") || !strcmp (cmd, "say_team"))
 		gi.bprintf (PRINT_CHAT, "%s: %s\n", Client (ent)->name, gi.args ());
+	else if (!strcmp (cmd, "players"))
+	{
+		for (i = 1; i <= maxclients; i++)
+			if (edicts[i].inuse)
+				gi.cprintf (ent, PRINT_HIGH, "%d %s\n", i, Client (&edicts[i])->name);
+	}
 	else
 		gi.cprintf (ent, PRINT_HIGH, "Unknown command \"%s\"\n", cmd);
 }
@@ -680,6 +843,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 
 	memset (glides, 0, sizeof(glides));
 	scene_halted = false;
+	scene_player = 1;
 	if (scene_on)
 		Scene_Frame ();
 }
@@ -750,6 +914,7 @@ static void Game_NoFile (char *filename)
 
 static void Game_ServerCommand (void)
 {
+	gi.cprintf (NULL, PRINT_HIGH, "sv %s\n", gi.args ());
 }
 
 static int *Game_GetNumObjectBounds (void)
