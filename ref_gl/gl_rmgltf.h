@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * gl_rmgltf.h (include after gl_rmodel.h and gl_rmshare.h): what the glTF replacement loader's two files share, the morph and
- * common part (gl_rmgltf.c) and the skeletal part (gl_rmgltfskin.c). Nothing else includes it.
+ * gl_rmgltf.h (include after gl_rmodel.h and gl_rmshare.h): what the glTF replacement loader's files share: the common part
+ * (gl_rmgltf.c), the morph targets (gl_rmgltfmorph.c), the materials (gl_rmgltfmat.c) and the skeletal part (gl_rmgltfskin.c).
+ * Nothing else includes it.
  */
 #ifndef GL_RMGLTF_H
 #define GL_RMGLTF_H
@@ -34,6 +35,7 @@ See the GNU General Public License for more details.
 
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
 #define GLTF_MAX_COORD		1e7f					// a position beyond this (or not finite) rejects the file
+#define GLTF_MAX_MATERIALS	64
 
 // the engine's keys in the extras
 enum { GK_MODEL, GK_SUBOBJECT, GK_EMITTER, GK_FRAMES, GK_WINDING, GK_MORPH, GK_DRAW, GK_SHADING, GK_EMITTER_FRAMES, GK_NUM };
@@ -46,6 +48,9 @@ const cgltf_accessor	*Gltf_PrimUv (const cgltf_primitive *p);			// the TEXCOORD 
 int		Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p);	// 1 + the index of the primitive's material in the file, 0 for none
 int		Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *obj);	// 1 and *obj: the number the primitive or its material gives; 0 (*obj 0): none
 void	Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, const byte *glb, int len);	// rm->materials from the file
+int		Gltf_ImagePath (const char *uri, char *out, int outsize);			// the game path of an image uri (relative to the model's file); 0 refused
+int		Gltf_ViewSet (const cgltf_texture_view *tv);						// the TEXCOORD set a texture view samples
+const cgltf_animation_channel	*Gltf_WeightsChannel (const cgltf_animation *an, const cgltf_node *node);	// the node's weights channel (NULL: none)
 
 // what the pbr rules need to know of the vertices and triangles (rmodel_t.bad_normals, zero_uv_tris)
 void	Gltf_NoteNormal (const float *n, int v, int *count, char *msg, int size);
@@ -59,6 +64,37 @@ int		Gltf_NodeTangents (const float *pos, const float *nrm, const float *uv, con
 	float **vt, int **src, int *corner, char *msg, int size);
 void	Gltf_TangentToQuake (const float *t, const float *M3, int detneg, float *out);
 void	Gltf_FreeCorners (int **pc, int nparts);
+
+// gl_rmgltfmorph.c: the morph targets, the node transforms and the tangents of RM_LoadGltf's morph replacements
+typedef struct
+{
+	const cgltf_primitive	*prim;			// representative primitive of this vertex set
+	int						dn;				// the drawn mesh node it belongs to
+	int						base, count;
+} gvset_t;
+
+// per drawn mesh node of a morph replacement
+typedef struct
+{
+	int		nt;							// morph targets of the node's mesh
+	float	*mw;						// "animation": [frames][nt] weights (malloc'd), NULL: target k is frame k (or a static node)
+	int		manim;
+	float	M[16], M3[9], N3[9];		// world matrix (column-major), its linear part [row][col], the normal matrix (inverse transpose)
+	int		identity;					// the world matrix is the identity (mdx2gltf output: no arithmetic touches the values)
+	int		flip;						// emit triangles (a, c, b): the file's counter-clockwise faces become the engine's clockwise ones
+	int		detneg;						// the linear part has a negative determinant (a mirrored node: tangent w flips)
+} gmorph_t;
+
+const cgltf_accessor	*Gltf_TargetAttr (const cgltf_primitive *prim, int k, cgltf_attribute_type type);
+float	*Gltf_Unpack (const cgltf_accessor *a, int comps);
+void	Gltf_FreeDeltas (float ***tdp, float ***tdn, int n);
+int		Gltf_MorphPlan (const char *name, const cgltf_data *data, const cgltf_node *node, int nf, int nt, float **wout, int *animated, rm_error_t *err);
+void	Gltf_NodeXform (const cgltf_node *node, gmorph_t *P);
+void	Gltf_FreePlans (gmorph_t *pl, int n);
+int		Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn, const gvset_t *vsets, int nvsets, const int *pset, int nv,
+	float **btan_out, int **xsrc_out, int ***pcorner_out, int *nextra_out, int *gen_out, int *deltas_out, rm_error_t *err);
+int		Gltf_MorphTangentFrames (rmodel_t *rm, const gvset_t *vsets, int nvsets, const gmorph_t *pl, const float *btan, const int *xsrc,
+	int nv0, int nextra, int tframes, int deltas);
 
 // what RM_LoadGltf hands the skeletal loader: its own arguments and the parsed file's drawn mesh nodes
 typedef struct
