@@ -292,11 +292,7 @@ void Com_Error (int code, char *fmt, ...)
 
 	Com_EndRedirect ();		// the error leaves the command that began a redirect; later output is not its reply
 
-#ifdef _WIN32
-	// give Alt+Tab back while the error is shown (win32/win_focus.c)
-	if (win_allowalttab && !win_allowalttab->value)
-		WIN_EnableAltTab ();
-#endif
+	Sys_AllowTaskSwitch ();
 
 	va_start (argptr1,fmt);
 	vsnprintf (msg, sizeof(msg), fmt, argptr1);

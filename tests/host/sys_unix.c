@@ -98,6 +98,10 @@ void Sys_UnloadGame (void)
 {
 }
 
+void Sys_AllowTaskSwitch (void)
+{
+}
+
 void Sys_CopyProtect (void)
 {
 }

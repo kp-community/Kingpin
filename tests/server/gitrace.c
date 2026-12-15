@@ -269,7 +269,7 @@ static void Gi_dprintf (char *fmt, ...)
 	va_start (ap, fmt);
 	vsnprintf (msg, sizeof(msg), fmt, ap);
 	va_end (ap);
-	engine.dprintf ("%s", msg);
+	(engine.dprintf) ("%s", msg);		// in parentheses: with _FORTIFY_SOURCE, glibc may define dprintf as a macro
 	RR_Printf (&line, "gi dprintf");
 	Str (&line, "text", msg);
 	Emit (&line);

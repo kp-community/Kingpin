@@ -304,9 +304,17 @@ static void WIN_DisableAltTab( void )
 	s_alttab_disabled = true;
 }
 
-void WIN_EnableAltTab( void )
+static void WIN_EnableAltTab( void )
 {
 	s_alttab_disabled = false;
+}
+
+/*
+** Com_Error: Alt+Tab works again, even with win_allowalttab 0, until the game is next activated.
+*/
+void Sys_AllowTaskSwitch( void )
+{
+	WIN_EnableAltTab();
 }
 
 /* minimize: minimise the game window (as the community patch) */

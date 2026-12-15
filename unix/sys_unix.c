@@ -296,6 +296,11 @@ void Sys_CopyProtect (void)
 {
 }
 
+// nothing blocks switching away from the game
+void Sys_AllowTaskSwitch (void)
+{
+}
+
 /*
 ================
 Sys_MicroSeconds

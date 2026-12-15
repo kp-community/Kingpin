@@ -235,6 +235,9 @@ class Scene:
     def skin(self, name: str) -> str:
         return self.pic(name, "RegisterSkin")
 
+    def missing_skin(self, name: str) -> None:
+        self.x(f"RegisterSkin {q(name)} -> 0")
+
     def model_skin(self, handle: str, name: str) -> None:
         self.x(f"RegisterModelSkin {handle} {q(name)}")
 
