@@ -3,7 +3,7 @@ recording sha256=0f39b580c69cf888631b1563b05ece369c3621dd994557cb7f22f8f5aa9ba23
 data pak0.pak sha256=3624ded71d7acf9a6b7670c38e4898d05700b03046d0ea20cc94bc860a49ac43
 reference preset=linux-gcc
 set msec=10
-state frames=80 q=b7f0e7475c17ee6f ev=233927a8e287f3f8 blocks=8c0188223665748b3bc7af6c0afccceaabb5
+state frames=80 q=a88b9dbb77845235 ev=233927a8e287f3f8 blocks=9abf88223665748b3bc7af6c0afccceaabb5
 digest frames=822 from=23 refdef=17ec634c9f7d0d7f ents=d9672f693a4709c0 dlights=932e9a2fa1cb3624 particles=7d0706e3441d644d 2d=2169da30b9319996 anims=abf4f6401395cfc7
-raw os=linux arch=x86_64 cc=clang ticks=955984050b0e1e07 calls=09f0b28ee98c6cd1
-raw os=linux arch=x86_64 cc=gcc ticks=955984050b0e1e07 calls=09f0b28ee98c6cd1
+raw os=linux arch=x86_64 cc=clang ticks=1877095d9f9af69c calls=09f0b28ee98c6cd1
+raw os=linux arch=x86_64 cc=gcc ticks=1877095d9f9af69c calls=09f0b28ee98c6cd1

@@ -432,6 +432,14 @@ static qboolean CheckFrame (int frame)
 	return true;
 }
 
+// moves the virtual clock to ms and sets curtime, the netchan's clock, from it, as the engine's main loop does before
+// each frame
+static void SetClock (int ms)
+{
+	host_time = ms;
+	Sys_Milliseconds ();
+}
+
 // the frames, until Sys_Quit; false when the run failed first
 static qboolean Run (void)
 {
@@ -448,7 +456,7 @@ static qboolean Run (void)
 				Cbuf_AddText ("\n");
 			}
 
-		host_time += msec;
+		SetClock (host_time + msec);
 		sys_frame_exact_ms = msec;
 		Qcommon_Frame (msec);
 		Clrec_Tick ();
@@ -493,8 +501,7 @@ static qboolean RunServer (void)
 			return false;
 		}
 
-		host_time = next;
-		Sys_Milliseconds ();		// curtime, the netchan's clock, as the engine's main loop sets it before each frame
+		SetClock (next);
 		Svrec_Wake (next, next - now);
 		Host_Release (next);
 		Svclient_Frame (next);
