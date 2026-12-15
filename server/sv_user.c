@@ -131,9 +131,19 @@ void SV_New_f (void)
 		sv_client->edict = ent;
 		memset (&sv_client->lastcmd, 0, sizeof(sv_client->lastcmd));
 
-		// begin fetching configstrings
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("cmd configstrings %i 0\n",svs.spawncount) );
+		sv_client->spawn_stage = spawn_configstrings;
+		sv_client->spawn_next = 0;
+
+		// Kingpin: single player hands the client in this process the configstring table by pointer. The message carries
+		// 32 bits, so where a pointer is wider the configstrings are sent one by one, as to any other client.
+#if UINTPTR_MAX == 0xffffffffu
+		if (!deathmatch->value && NET_IsLocalAddress (sv_client->netchan.remote_address))
+		{
+			MSG_WriteByte (&sv_client->netchan.message, svc_configstring_pointer);
+			MSG_WriteLong (&sv_client->netchan.message, (int)sv.configstrings);
+			sv_client->spawn_stage = spawn_baselines;
+		}
+#endif
 	}
 
 }
@@ -163,19 +173,6 @@ void SV_Configstrings_f (void)
 		return;
 	}
 
-	// Kingpin: single player hands the client in this process the configstring table by pointer. The message carries
-	// 32 bits, so where a pointer is wider the configstrings are sent one by one, as to any other client.
-#if UINTPTR_MAX == 0xffffffffu
-	if (!deathmatch->value && NET_IsLocalAddress (sv_client->netchan.remote_address))
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_configstring_pointer);
-		MSG_WriteLong (&sv_client->netchan.message, (int)sv.configstrings);
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("cmd baselines %i 0\n",svs.spawncount) );
-		return;
-	}
-#endif
-
 	start = atoi(Cmd_Argv(2));
 	if (start < 0 || start > MAX_CONFIGSTRINGS)
 	{
@@ -183,44 +180,10 @@ void SV_Configstrings_f (void)
 		return;
 	}
 
-	// write a packet full of data
-
-	while ( sv_client->netchan.message.cursize < MAX_MSGLEN/2 
-		&& start < MAX_CONFIGSTRINGS)
+	if (sv_client->spawn_stage == spawn_none)
 	{
-		if (sv.num_dlnames && start >= CS_IMAGES && start < CS_IMAGES + MAX_IMAGES)
-		{	// kpded2's download list (SV_DownloadIndex) in place of the image names, which follow at begin (SV_Begin_f)
-			if (start - CS_IMAGES >= sv.num_dlnames)
-			{
-				start = CS_IMAGES + MAX_IMAGES;
-				continue;
-			}
-			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
-			MSG_WriteShort (&sv_client->netchan.message, start);
-			MSG_WriteString (&sv_client->netchan.message, sv.dlnames[start - CS_IMAGES]);
-			start++;
-			continue;
-		}
-		if (sv.configstrings[start][0])
-		{
-			MSG_WriteByte (&sv_client->netchan.message, svc_configstring);
-			MSG_WriteShort (&sv_client->netchan.message, start);
-			MSG_WriteString (&sv_client->netchan.message, sv.configstrings[start]);
-		}
-		start++;
-	}
-
-	// send next command
-
-	if (start == MAX_CONFIGSTRINGS)
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("cmd baselines %i 0\n",svs.spawncount) );
-	}
-	else
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("cmd configstrings %i %i\n",svs.spawncount, start) );
+		sv_client->spawn_stage = spawn_configstrings;
+		sv_client->spawn_next = start;
 	}
 }
 
@@ -232,8 +195,6 @@ SV_Baselines_f
 void SV_Baselines_f (void)
 {
 	int		start;
-	entity_state_t	nullstate;
-	entity_state_t	*base;
 
 	Com_DPrintf ("Baselines() from %s\n", sv_client->name);
 
@@ -258,34 +219,155 @@ void SV_Baselines_f (void)
 		return;
 	}
 
-	memset (&nullstate, 0, sizeof(nullstate));
-
-	// write a packet full of data
-
-	while ( sv_client->netchan.message.cursize <  MAX_MSGLEN/2
-		&& start < MAX_EDICTS)
+	if (sv_client->spawn_stage == spawn_none)
 	{
-		base = &sv.baselines[start];
-		if (base->modelindex || base->sound || base->effects)
+		sv_client->spawn_stage = spawn_baselines;
+		sv_client->spawn_next = start;
+	}
+}
+
+/*
+==================
+SV_WriteSpawnItem
+
+Appends item to the client's reliable message if the message then holds at most end bytes, or if the message is empty.
+False when it does not fit.
+==================
+*/
+static qboolean SV_WriteSpawnItem (client_t *cl, sizebuf_t *item, int end)
+{
+	if (cl->netchan.message.cursize && cl->netchan.message.cursize + item->cursize > end)
+		return false;
+	SZ_Write (&cl->netchan.message, item->data, item->cursize);
+	return true;
+}
+
+/*
+==================
+SV_WriteConfigstrings
+
+Writes the configstrings from start on into the client's reliable message while they fit in end bytes, and returns the
+next one to write (MAX_CONFIGSTRINGS: all are written). kpded2's download list (SV_DownloadIndex) takes the place of the
+image names, which follow at begin (SV_Begin_f).
+==================
+*/
+static int SV_WriteConfigstrings (client_t *cl, int start, int end)
+{
+	byte		buf[MAX_MSGLEN];
+	sizebuf_t	item;
+	char		*s;
+
+	SZ_Init (&item, buf, sizeof(buf));
+	while (start < MAX_CONFIGSTRINGS)
+	{
+		s = sv.configstrings[start];
+		if (sv.num_dlnames && start >= CS_IMAGES && start < CS_IMAGES + MAX_IMAGES)
 		{
-			MSG_WriteByte (&sv_client->netchan.message, svc_spawnbaseline);
-			MSG_WriteDeltaEntity (&nullstate, base, &sv_client->netchan.message, true, true, 0, 100);
+			if (start - CS_IMAGES >= sv.num_dlnames)
+			{
+				start = CS_IMAGES + MAX_IMAGES;
+				continue;
+			}
+			s = sv.dlnames[start - CS_IMAGES];
 		}
+		else if (!s[0])
+		{
+			start++;
+			continue;
+		}
+
+		SZ_Clear (&item);
+		MSG_WriteByte (&item, svc_configstring);
+		MSG_WriteShort (&item, start);
+		MSG_WriteString (&item, s);
+		if (!SV_WriteSpawnItem (cl, &item, end))
+			break;
 		start++;
 	}
+	return start;
+}
 
-	// send next command
+/*
+==================
+SV_WriteBaselines
 
-	if (start == MAX_EDICTS)
+As SV_WriteConfigstrings for the entity baselines.
+==================
+*/
+static int SV_WriteBaselines (client_t *cl, int start, int end)
+{
+	byte			buf[MAX_MSGLEN];
+	sizebuf_t		item;
+	entity_state_t	nullstate;
+	entity_state_t	*base;
+
+	SZ_Init (&item, buf, sizeof(buf));
+	memset (&nullstate, 0, sizeof(nullstate));
+	for ( ; start < MAX_EDICTS; start++)
 	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("precache %i\n", svs.spawncount) );
+		base = &sv.baselines[start];
+		if (!base->modelindex && !base->sound && !base->effects)
+			continue;
+
+		SZ_Clear (&item);
+		MSG_WriteByte (&item, svc_spawnbaseline);
+		MSG_WriteDeltaEntity (&nullstate, base, &item, true, true, 0, 100);
+		if (!SV_WriteSpawnItem (cl, &item, end))
+			break;
 	}
+	return start;
+}
+
+// the room the command that ends a datagram of spawn data takes: its svc_stufftext and its longest text
+#define SPAWN_CLOSE		(1 + (int)sizeof("precache -2147483648\n"))
+
+/*
+==================
+SV_PushSpawn
+
+Sends the spawn data of a connecting client that sent new: whenever its last reliable message has been acknowledged, the
+next configstrings, then baselines, that fit in a datagram, ending in cmd spawnack, and after the last of them precache.
+==================
+*/
+void SV_PushSpawn (client_t *cl)
+{
+	int		end = cl->netchan.message.maxsize - SPAWN_CLOSE;
+
+	if (cl->state != cs_connected || cl->spawn_stage == spawn_none || !Netchan_CanReliable (&cl->netchan))
+		return;
+
+	if (cl->spawn_stage == spawn_configstrings)
+	{
+		cl->spawn_next = SV_WriteConfigstrings (cl, cl->spawn_next, end);
+		if (cl->spawn_next == MAX_CONFIGSTRINGS)
+		{
+			cl->spawn_stage = spawn_baselines;
+			cl->spawn_next = 0;
+		}
+	}
+	if (cl->spawn_stage == spawn_baselines)
+	{
+		cl->spawn_next = SV_WriteBaselines (cl, cl->spawn_next, end);
+		if (cl->spawn_next == MAX_EDICTS)
+			cl->spawn_stage = spawn_none;
+	}
+
+	MSG_WriteByte (&cl->netchan.message, svc_stufftext);
+	if (cl->spawn_stage == spawn_none)
+		MSG_WriteString (&cl->netchan.message, va("precache %i\n", svs.spawncount));
 	else
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
-		MSG_WriteString (&sv_client->netchan.message, va("cmd baselines %i %i\n",svs.spawncount, start) );
-	}
+		MSG_WriteString (&cl->netchan.message, "cmd spawnack\n");
+}
+
+/*
+==================
+SV_SpawnAck_f
+
+The answer to the cmd spawnack that ends a datagram of spawn data: nothing to do.
+==================
+*/
+static void SV_SpawnAck_f (void)
+{
 }
 
 /*
@@ -688,6 +770,7 @@ ucmd_t ucmds[] =
 	{"configstrings", SV_Configstrings_f},
 	{"baselines", SV_Baselines_f},
 	{"begin", SV_Begin_f},
+	{"spawnack", SV_SpawnAck_f},
 
 	{"nextserver", SV_Nextserver_f},
 

@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
  * svclient.c: the scripted clients (tests/README.md, "The server scenarios"). Each is a protocol 32 client: at its join
  * time it asks for a challenge, connects, and follows the handshake by the command the server stuffs at the end of each
- * chunk (cmd configstrings, cmd baselines, precache, reconnect, changing). It asks again every SVCLIENT_RESEND
+ * chunk (cmd spawnack, precache, reconnect, changing). It asks again every SVCLIENT_RESEND
  * milliseconds until the challenge, and then the connection, is answered, as the engine's client does. Once the first
  * frame after its begin arrives it plays its input file (svin.c): a move command in each datagram, with the two before
  * it as the engine's client sends them, string commands and userinfo changes with the next move. It leaves at its

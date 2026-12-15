@@ -574,13 +574,13 @@ wait 500
   hold quotes in pairs; `$` is allowed): a scripted client sends only what the engine's client writes.
 
 A scripted client asks for a challenge at its join time, connects, and follows the handshake by the command the server
-stuffs at the end of each chunk (`cmd configstrings`, `cmd baselines`, `precache`, and on a map change `changing` and
-`reconnect`); after `svc_reconnect` (the server was restarted) it starts again from the challenge. Once the first frame
-after its `begin` arrives it sends a move command in each datagram with the two before it, as the engine's client
-does, and the move checksum, with the engine's own netchan, move writer and checksum. It acknowledges the frame number
-that opens a datagram without a reliable part, and keeps the last one otherwise. It leaves with the engine's three
-`disconnect` datagrams. As the engine's client does, it asks again for a challenge, or for the connection, every three
-seconds until it is answered (the scenarios so far are answered at once, so it never does).
+stuffs at the end of each chunk (`cmd spawnack`, `precache`, and on a map change `changing` and `reconnect`); after
+`svc_reconnect` (the server was restarted) it starts again from the challenge. Once the first frame after its `begin`
+arrives it sends a move command in each datagram with the two before it, as the engine's client does, and the move
+checksum, with the engine's own netchan, move writer and checksum. It acknowledges the frame number that opens a
+datagram without a reliable part, and keeps the last one otherwise. It leaves with the engine's three `disconnect`
+datagrams. As the engine's client does, it asks again for a challenge, or for the connection, every three seconds until
+it is answered (the scenarios so far are answered at once, so it never does).
 
 The scenarios are functions in `server/svscenes.py`; each writes a scenario file and its input files:
 
