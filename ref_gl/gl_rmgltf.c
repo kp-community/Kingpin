@@ -200,6 +200,16 @@ rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
 	return NULL;
 }
 
+int Gltf_LoadFail (const gltf_load_t *in, const char *fmt, ...)
+{
+	va_list		ap;
+
+	va_start (ap, fmt);
+	Gltf_VFail (in->err, in->name, fmt, ap);
+	va_end (ap);
+	return 0;
+}
+
 // [offset, offset + size) inside total bytes, without overflow
 static int Gltf_RangeFits (cgltf_size offset, cgltf_size size, cgltf_size total)
 {
@@ -1676,8 +1686,6 @@ int Gltf_TanAlloc (gltf_tan_t *t)
 void Gltf_TanFree (gltf_tan_t *t)
 {
 	free (t->pos); free (t->nrm); free (t->uv); free (t->given); free (t->tris); free (t->corner); free (t->vt); free (t->src);
-	t->pos = t->nrm = t->uv = t->given = t->vt = NULL;
-	t->tris = t->corner = t->src = NULL;
 }
 
 // Gltf_NodeTangents' working state

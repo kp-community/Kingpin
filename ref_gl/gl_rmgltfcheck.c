@@ -32,23 +32,6 @@ enum { TS_BASE, TS_MR, TS_EMISSIVE, TS_NORMAL, TS_OCCLUSION, TS_NUM };
 static const char *const check_slotname[TS_NUM] = { "baseColorTexture", "metallicRoughnessTexture", "emissiveTexture", "normalTexture", "occlusionTexture" };
 static const char *const check_imageslot[TS_NUM] = { "base colour", "metallic-roughness", "emissive", "normal", "occlusion" };
 
-static int Check_Fail (const gltf_load_t *in, const char *fmt, ...) KP_PRINTF (2, 3);
-
-static int Check_Fail (const gltf_load_t *in, const char *fmt, ...)
-{
-	va_list	ap;
-
-	va_start (ap, fmt);
-	Gltf_VFail (in->err, in->name, fmt, ap);
-	va_end (ap);
-	return 0;
-}
-
-static const char *Check_Name (const char *name, const char *none)
-{
-	return name ? name : none;
-}
-
 //=============================================================================
 // limits
 
@@ -59,12 +42,12 @@ static int Check_Limits (const gltf_load_t *in)
 	int					d, skinned = 0;
 
 	if (data->materials_count > GLTF_MAX_MATERIALS)
-		return Check_Fail (in, "the file has %u materials, the limit is %i", (unsigned)data->materials_count, GLTF_MAX_MATERIALS);
+		return Gltf_LoadFail (in, "the file has %u materials, the limit is %i", (unsigned)data->materials_count, GLTF_MAX_MATERIALS);
 	for (d = 0; d < in->ndn; d++)
 		if (in->dnl[d]->skin)
 			skinned = 1;
 	if (skinned && data->animations_count > RM_MAX_CLIPS)
-		return Check_Fail (in, "the file has %u animation clips, the limit is %i", (unsigned)data->animations_count, RM_MAX_CLIPS);
+		return Gltf_LoadFail (in, "the file has %u animation clips, the limit is %i", (unsigned)data->animations_count, RM_MAX_CLIPS);
 	for (d = 0; d < in->ndn; d++)
 		for (pi = 0; pi < in->dnl[d]->mesh->primitives_count; pi++)
 		{
@@ -73,7 +56,7 @@ static int Check_Limits (const gltf_load_t *in)
 			cgltf_size				count = p->indices ? p->indices->count : pa ? pa->count : 0;
 
 			if (count > GLTF_MAX_INDICES - total)
-				return Check_Fail (in, "too many indices (more than %i)", GLTF_MAX_INDICES);
+				return Gltf_LoadFail (in, "too many indices (more than %i)", GLTF_MAX_INDICES);
 			total += count;
 		}
 	return 1;
@@ -91,14 +74,14 @@ static int Check_Extras (const gltf_load_t *in)
 
 	for (ci = 0; ci < data->nodes_count; ci++)
 	{
-		_snprintf (what, sizeof(what) - 1, "node '%s'", Check_Name (data->nodes[ci].name, "(unnamed)"));
+		_snprintf (what, sizeof(what) - 1, "node '%s'", data->nodes[ci].name ? data->nodes[ci].name : "(unnamed)");
 		what[sizeof(what) - 1] = 0;
 		if (!Gltf_CheckExtrasOf (&data->nodes[ci].extras, what, in->err, in->name))
 			return 0;
 	}
 	for (ci = 0; ci < data->materials_count; ci++)
 	{
-		_snprintf (what, sizeof(what) - 1, "material '%s'", Check_Name (data->materials[ci].name, "(unnamed)"));
+		_snprintf (what, sizeof(what) - 1, "material '%s'", data->materials[ci].name ? data->materials[ci].name : "(unnamed)");
 		what[sizeof(what) - 1] = 0;
 		if (!Gltf_CheckExtrasOf (&data->materials[ci].extras, what, in->err, in->name))
 			return 0;
@@ -137,7 +120,7 @@ static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 	const cgltf_data	*data = in->data;
 	const rmodel_t		*orig = in->orig;
 	const cgltf_node	*n = &data->nodes[ci];
-	const char			*nn = Check_Name (n->name, "(unnamed)");
+	const char			*nn = n->name ? n->name : "(unnamed)";
 	char				fv[GLTF_EMITTER_FRAMES_MAX + 1], msg[160];
 	byte				mask[128];
 	int					k, e;
@@ -147,18 +130,18 @@ static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 		return 1;
 	k = Check_EmitterEntry (n);
 	if (k < 0 || n->mesh)
-		return Check_Fail (in, "node '%s': extras.kingpin.emitter_frames belongs on an emitter node (an empty named emitter_<n>, or with extras.kingpin.emitter = n)", nn);
+		return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames belongs on an emitter node (an empty named emitter_<n>, or with extras.kingpin.emitter = n)", nn);
 	for (e = 0; e < orig->num_emitters; e++)
 		if (orig->emitters[e].entry == k)
 			break;
 	if (e == orig->num_emitters)
-		return Check_Fail (in, "node '%s': extras.kingpin.emitter_frames: the original has no sfx entry %i (%i usable entries)", nn, k, orig->num_emitters);
+		return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames: the original has no sfx entry %i (%i usable entries)", nn, k, orig->num_emitters);
 	for (cj = 0; cj < ci; cj++)
 		if (!data->nodes[cj].mesh && Check_EmitterEntry (&data->nodes[cj]) == k)
-			return Check_Fail (in, "node '%s': extras.kingpin.emitter_frames: node '%s' comes first and marks sfx entry %i (the first one counts): put the key there or remove one",
-				nn, Check_Name (data->nodes[cj].name, "(unnamed)"), k);
+			return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames: node '%s' comes first and marks sfx entry %i (the first one counts): put the key there or remove one",
+				nn, data->nodes[cj].name ? data->nodes[cj].name : "(unnamed)", k);
 	if (!Gltf_FrameList (fv, orig->num_frames, mask, msg, sizeof(msg)))
-		return Check_Fail (in, "node '%s': extras.kingpin.emitter_frames \"%s\": %s", nn, fv, msg);
+		return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames \"%s\": %s", nn, fv, msg);
 	return 1;
 }
 
@@ -191,7 +174,7 @@ static int Check_Subobjects (const gltf_load_t *in)
 			if (Gltf_PrimSubobject (in->data, p, &obj))
 			{
 				if (obj < 0 || obj > 31)
-					return Check_Fail (in, "primitive %u: sub-object number %i is out of range (0 to 31)", (unsigned)pi, obj);
+					return Gltf_LoadFail (in, "primitive %u: sub-object number %i is out of range (0 to 31)", (unsigned)pi, obj);
 				continue;
 			}
 			if (in->orig->num_objects <= 1 || ++nmissing > 4)
@@ -203,7 +186,7 @@ static int Check_Subobjects (const gltf_load_t *in)
 			missing[sizeof(missing) - 1] = 0;
 		}
 	if (nmissing)
-		return Check_Fail (in, "the original has %i sub-objects but %i part(s) of the replacement have no sub-object number (%s%s): set extras.kingpin.subobject on the primitive or its material, or end the material's name in .sub<N>",
+		return Gltf_LoadFail (in, "the original has %i sub-objects but %i part(s) of the replacement have no sub-object number (%s%s): set extras.kingpin.subobject on the primitive or its material, or end the material's name in .sub<N>",
 			in->orig->num_objects, nmissing, missing, nmissing > 4 ? ", ..." : "");
 	return 1;
 }
@@ -221,7 +204,7 @@ static int Check_DataUri (const gltf_load_t *in, const cgltf_image *im, const ch
 	else
 		*mt = "of another type";
 	if (!strstr (im->uri, ";base64,"))
-		return Check_Fail (in, "image '%s' (%s of material '%s'): a data: URI must be base64", Check_Name (im->name, "?"), slot, Check_Name (m->name, "?"));
+		return Gltf_LoadFail (in, "image '%s' (%s of material '%s'): a data: URI must be base64", im->name ? im->name : "?", slot, m->name ? m->name : "?");
 	return 1;
 }
 
@@ -232,12 +215,12 @@ static int Check_ImageFile (const gltf_load_t *in, const cgltf_image *im, const 
 	const char	*dot;
 
 	if (!Gltf_ImagePath (in->gpath, im->uri, gp, sizeof(gp), msg, sizeof(msg)))
-		return Check_Fail (in, "image '%s' (%s of material '%s'): %s", Check_Name (im->name, "?"), slot, Check_Name (m->name, "?"), msg);
+		return Gltf_LoadFail (in, "image '%s' (%s of material '%s'): %s", im->name ? im->name : "?", slot, m->name ? m->name : "?", msg);
 	dot = strrchr (gp, '.');
 	if (!im->mime_type)
 		*mt = dot && !_stricmp (dot, ".png") ? "image/png" : dot && (!_stricmp (dot, ".jpg") || !_stricmp (dot, ".jpeg")) ? "image/jpeg" : NULL;
 	if (ri.FS_LoadFile (gp, NULL) <= 0)
-		return Check_Fail (in, "image '%s' (%s of material '%s'): %s not found", Check_Name (im->name, "?"), slot, Check_Name (m->name, "?"), gp);
+		return Gltf_LoadFail (in, "image '%s' (%s of material '%s'): %s not found", im->name ? im->name : "?", slot, m->name ? m->name : "?", gp);
 	return 1;
 }
 
@@ -252,7 +235,7 @@ static int Check_Image (const gltf_load_t *in, const cgltf_texture_view *tv, int
 		return 1;
 	im = tv->texture->image;
 	if (!im)
-		return Check_Fail (in, "material '%s': the %s texture has no PNG or JPEG image source (WebP, KTX2 and other sources are not supported)", Check_Name (m->name, "?"), slot);
+		return Gltf_LoadFail (in, "material '%s': the %s texture has no PNG or JPEG image source (WebP, KTX2 and other sources are not supported)", m->name ? m->name : "?", slot);
 	mt = im->mime_type;
 	if (im->uri && !strncmp (im->uri, "data:", 5))
 	{
@@ -265,9 +248,9 @@ static int Check_Image (const gltf_load_t *in, const cgltf_texture_view *tv, int
 			return 0;
 	}
 	else if (!im->buffer_view)
-		return Check_Fail (in, "image '%s' (%s of material '%s') has no data", Check_Name (im->name, "?"), slot, Check_Name (m->name, "?"));
+		return Gltf_LoadFail (in, "image '%s' (%s of material '%s') has no data", im->name ? im->name : "?", slot, m->name ? m->name : "?");
 	if (!mt || (strcmp (mt, "image/png") && strcmp (mt, "image/jpeg")))
-		return Check_Fail (in, "image '%s' (%s of material '%s') is %s: only PNG and JPEG are supported", Check_Name (im->name, "?"), slot, Check_Name (m->name, "?"),
+		return Gltf_LoadFail (in, "image '%s' (%s of material '%s') is %s: only PNG and JPEG are supported", im->name ? im->name : "?", slot, m->name ? m->name : "?",
 			mt ? mt : "of an unknown type");
 	return 1;
 }
@@ -275,7 +258,7 @@ static int Check_Image (const gltf_load_t *in, const cgltf_texture_view *tv, int
 // texture coordinates (glTF 2.0 3.9.x textureInfo.texCoord, KHR_texture_transform texCoord): one set per material, and the primitive must have it
 static int Check_TexCoords (const gltf_load_t *in, const cgltf_primitive *p, cgltf_size pi, const cgltf_material *m, const cgltf_texture_view *const *tv)
 {
-	const char	*mn = Check_Name (m->name, "(unnamed)");
+	const char	*mn = m->name ? m->name : "(unnamed)";
 	int			t, s, set = -1, set_slot = -1;
 
 	for (t = 0; t < TS_NUM; t++)
@@ -284,22 +267,22 @@ static int Check_TexCoords (const gltf_load_t *in, const cgltf_primitive *p, cgl
 			continue;
 		s = Gltf_ViewSet (tv[t]);
 		if (s < 0 || s > 1)
-			return Check_Fail (in, "material '%s': %s uses TEXCOORD_%i: only TEXCOORD_0 and TEXCOORD_1 are read", mn, check_slotname[t], s);
+			return Gltf_LoadFail (in, "material '%s': %s uses TEXCOORD_%i: only TEXCOORD_0 and TEXCOORD_1 are read", mn, check_slotname[t], s);
 		if (set >= 0 && s != set)
-			return Check_Fail (in, "material '%s': %s uses TEXCOORD_%i but %s uses TEXCOORD_%i: the textures of one material must use one set",
+			return Gltf_LoadFail (in, "material '%s': %s uses TEXCOORD_%i but %s uses TEXCOORD_%i: the textures of one material must use one set",
 				mn, check_slotname[set_slot], set, check_slotname[t], s);
 		set = s;
 		set_slot = t;
 	}
 	if (set >= 0 && !cgltf_find_accessor (p, cgltf_attribute_type_texcoord, set))
-		return Check_Fail (in, "primitive %u: its material '%s' samples TEXCOORD_%i, which the primitive does not have", (unsigned)pi, mn, set);
+		return Gltf_LoadFail (in, "primitive %u: its material '%s' samples TEXCOORD_%i, which the primitive does not have", (unsigned)pi, mn, set);
 	return 1;
 }
 
 // KHR_texture_transform of each slot: finite, and on the normalTexture only an offset and a positive scale
 static int Check_Transforms (const gltf_load_t *in, const cgltf_material *m, const cgltf_texture_view *const *tv)
 {
-	const char	*mn = Check_Name (m->name, "(unnamed)");
+	const char	*mn = m->name ? m->name : "(unnamed)";
 	int			t;
 
 	for (t = 0; t < TS_NUM; t++)
@@ -310,10 +293,10 @@ static int Check_Transforms (const gltf_load_t *in, const cgltf_material *m, con
 			continue;
 		x = &tv[t]->transform;
 		if (!(fabs (x->offset[0]) < 1e6 && fabs (x->offset[1]) < 1e6 && fabs (x->rotation) < 1e6 && fabs (x->scale[0]) < 1e6 && fabs (x->scale[1]) < 1e6))
-			return Check_Fail (in, "material '%s': KHR_texture_transform of %s has a value that is not finite or absurd", mn, check_slotname[t]);
+			return Gltf_LoadFail (in, "material '%s': KHR_texture_transform of %s has a value that is not finite or absurd", mn, check_slotname[t]);
 		// a rotated or mirrored normal texture would need its sampled vector turned as well, which the tangent frame does not provide
 		if (t == TS_NORMAL && (x->rotation != 0 || x->scale[0] <= 0 || x->scale[1] <= 0))
-			return Check_Fail (in, "material '%s': KHR_texture_transform on the normalTexture may only offset and scale (positive): a rotation or a negative scale would turn the normals; rotate or mirror the image instead",
+			return Gltf_LoadFail (in, "material '%s': KHR_texture_transform on the normalTexture may only offset and scale (positive): a rotation or a negative scale would turn the normals; rotate or mirror the image instead",
 				mn);
 	}
 	return 1;
@@ -322,22 +305,22 @@ static int Check_Transforms (const gltf_load_t *in, const cgltf_material *m, con
 // the material's factors and strengths: finite, in their ranges
 static int Check_Factors (const gltf_load_t *in, const cgltf_material *m)
 {
-	const char	*mn = Check_Name (m->name, "(unnamed)");
+	const char	*mn = m->name ? m->name : "(unnamed)";
 	int			t;
 
 	if (m->normal_texture.texture && !(fabs (m->normal_texture.scale) < 1e6))
-		return Check_Fail (in, "material '%s': normalTexture.scale is not finite (or absurdly large)", mn);
+		return Gltf_LoadFail (in, "material '%s': normalTexture.scale is not finite (or absurdly large)", mn);
 	if (m->occlusion_texture.texture && !(m->occlusion_texture.scale >= 0 && m->occlusion_texture.scale <= 1))
-		return Check_Fail (in, "material '%s': occlusionTexture.strength must be 0 to 1", mn);
+		return Gltf_LoadFail (in, "material '%s': occlusionTexture.strength must be 0 to 1", mn);
 	for (t = 0; t < 3; t++)
 		if (!(m->emissive_factor[t] >= 0 && m->emissive_factor[t] <= 1))
-			return Check_Fail (in, "material '%s': emissiveFactor must be 0 to 1", mn);
+			return Gltf_LoadFail (in, "material '%s': emissiveFactor must be 0 to 1", mn);
 	if (m->has_emissive_strength && !(m->emissive_strength.emissive_strength >= 0 && m->emissive_strength.emissive_strength < 1e6))
-		return Check_Fail (in, "material '%s': KHR_materials_emissive_strength must be 0 or more", mn);
+		return Gltf_LoadFail (in, "material '%s': KHR_materials_emissive_strength must be 0 or more", mn);
 	if (m->has_pbr_metallic_roughness)
 		for (t = 0; t < 4; t++)
 			if (!(m->pbr_metallic_roughness.base_color_factor[t] >= 0 && m->pbr_metallic_roughness.base_color_factor[t] <= 1))
-				return Check_Fail (in, "material '%s': baseColorFactor must be 0 to 1", mn);
+				return Gltf_LoadFail (in, "material '%s': baseColorFactor must be 0 to 1", mn);
 	return 1;
 }
 

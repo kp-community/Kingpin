@@ -346,7 +346,7 @@ static void Gltf_NodeXform (const cgltf_node *node, gmorphnode_t *P)
 
 //=============================================================================
 // the morph replacement: one model frame per game frame, from the base vertices and the morph targets of the drawn mesh nodes, through
-// each node's transform. Gltf_LoadMorph is a sequence of steps over one gmorph_t; each returns 0 after Morph_Fail, and Morph_Free
+// each node's transform. Gltf_LoadMorph is a sequence of steps over one gmorph_t; each returns 0 after Gltf_LoadFail, and Morph_Free
 // releases the scratch buffers on success and failure alike (what outlives the load comes from the caller's arena).
 
 // one vertex set's scratch arrays while its frames are built
@@ -395,23 +395,6 @@ typedef struct
 	int				ntri, nidx, nmesh, maxobj;
 } gmorph_t;
 
-static int Morph_Fail (const gmorph_t *m, const char *fmt, ...) KP_PRINTF (2, 3);
-
-static int Morph_Fail (const gmorph_t *m, const char *fmt, ...)
-{
-	va_list	ap;
-
-	va_start (ap, fmt);
-	Gltf_VFail (m->in.err, m->in.name, fmt, ap);
-	va_end (ap);
-	return 0;
-}
-
-static const char *Morph_NodeName (const cgltf_node *n)
-{
-	return n->name ? n->name : "(unnamed)";
-}
-
 static void Morph_SetFree (gmorphset_t *s)
 {
 	int		k;
@@ -451,7 +434,7 @@ static int Morph_Plans (gmorph_t *m)
 
 	m->pl = (gmorphnode_t *)calloc ((unsigned)in->ndn, sizeof(gmorphnode_t));		// ndn > 0 here
 	if (!m->pl)
-		return Morph_Fail (m, "out of memory");
+		return Gltf_LoadFail (&m->in, "out of memory");
 	m->nframes = in->orig->num_frames;
 	for (d = 0; d < in->ndn; d++)
 	{
@@ -459,13 +442,13 @@ static int Morph_Plans (gmorph_t *m)
 		gmorphnode_t		*P = &m->pl[d];
 
 		if (node->mesh->primitives_count == 0)
-			return Morph_Fail (m, "node '%s': mesh without primitives", Morph_NodeName (node));
+			return Gltf_LoadFail (&m->in, "node '%s': mesh without primitives", node->name ? node->name : "(unnamed)");
 		P->nt = (int)node->mesh->primitives[0].targets_count;
 		if (!Gltf_MorphPlan (in->name, in->data, node, m->nframes, P->nt, &P->mw, &P->manim, in->err))
 			return 0;
 		if (!P->manim && P->nt > 0 && P->nt != m->nframes)
-			return Morph_Fail (m, "node '%s' has %i morph targets (one per frame), the original %i frames: give one target per frame, or a weights animation",
-				Morph_NodeName (node), P->nt, m->nframes);
+			return Gltf_LoadFail (&m->in, "node '%s' has %i morph targets (one per frame), the original %i frames: give one target per frame, or a weights animation",
+				node->name ? node->name : "(unnamed)", P->nt, m->nframes);
 		if (P->manim || P->nt > 0)
 			any_frames = 1;
 		if (P->manim)
@@ -474,9 +457,9 @@ static int Morph_Plans (gmorph_t *m)
 		m->nparts += (int)node->mesh->primitives_count;
 	}
 	if (!any_frames && m->nframes != 1)
-		return Morph_Fail (m, "the replacement has 1 frame (no morph targets, no weights animation), the original %i", m->nframes);
+		return Gltf_LoadFail (&m->in, "the replacement has 1 frame (no morph targets, no weights animation), the original %i", m->nframes);
 	if (m->nframes > RM_MAX_FRAMES)
-		return Morph_Fail (m, "too many frames (%i)", m->nframes);
+		return Gltf_LoadFail (&m->in, "too many frames (%i)", m->nframes);
 	return 1;
 }
 
@@ -489,26 +472,26 @@ static int Morph_CheckPrim (const gmorph_t *m, const cgltf_primitive *p, int ci,
 	int						k;
 
 	if (p->type != cgltf_primitive_type_triangles)
-		return Morph_Fail (m, "primitive %i is not a triangle list", ci);
+		return Gltf_LoadFail (&m->in, "primitive %i is not a triangle list", ci);
 	if (p->has_draco_mesh_compression)
-		return Morph_Fail (m, "Draco compression is not supported");
+		return Gltf_LoadFail (&m->in, "Draco compression is not supported");
 	if (cgltf_find_accessor (p, cgltf_attribute_type_joints, 0) || cgltf_find_accessor (p, cgltf_attribute_type_weights, 0))
-		return Morph_Fail (m, "the primitive has JOINTS_0 / WEIGHTS_0 but its mesh node has no skin: a skeletal replacement needs the node to use a skin (in Blender, parent the mesh to the armature with an Armature modifier); a morph replacement must not have joint weights");
+		return Gltf_LoadFail (&m->in, "the primitive has JOINTS_0 / WEIGHTS_0 but its mesh node has no skin: a skeletal replacement needs the node to use a skin (in Blender, parent the mesh to the armature with an Armature modifier); a morph replacement must not have joint weights");
 	if (!pa || pa->type != cgltf_type_vec3)
-		return Morph_Fail (m, "primitive %i has no POSITION (vec3)", ci);
+		return Gltf_LoadFail (&m->in, "primitive %i has no POSITION (vec3)", ci);
 	if (!na || na->type != cgltf_type_vec3)
-		return Morph_Fail (m, "primitive %i has no NORMAL (vec3)", ci);
+		return Gltf_LoadFail (&m->in, "primitive %i has no NORMAL (vec3)", ci);
 	if (ta && ta->type != cgltf_type_vec2)
-		return Morph_Fail (m, "primitive %i: its TEXCOORD set is not a vec2", ci);
+		return Gltf_LoadFail (&m->in, "primitive %i: its TEXCOORD set is not a vec2", ci);
 	if (p->targets_count != first->targets_count)
-		return Morph_Fail (m, "primitives disagree on the number of morph targets");
+		return Gltf_LoadFail (&m->in, "primitives disagree on the number of morph targets");
 	for (k = 0; k < (int)p->targets_count; k++)
 	{
 		const cgltf_accessor	*tp = Gltf_TargetAttr (p, k, cgltf_attribute_type_position);
 		const cgltf_accessor	*tn = Gltf_TargetAttr (p, k, cgltf_attribute_type_normal);
 
 		if ((tp && tp->type != cgltf_type_vec3) || (tn && tn->type != cgltf_type_vec3))
-			return Morph_Fail (m, "morph target %i: POSITION / NORMAL are not vec3", k);
+			return Gltf_LoadFail (&m->in, "morph target %i: POSITION / NORMAL are not vec3", k);
 	}
 	return 1;
 }
@@ -529,7 +512,7 @@ static int Morph_SameVertices (const cgltf_primitive *p, const cgltf_primitive *
 	return 1;
 }
 
-// the vertex set of a primitive of node d: an earlier set of the node with the same vertices, else a new one; -1 after Morph_Fail
+// the vertex set of a primitive of node d: an earlier set of the node with the same vertices, else a new one; -1 after Gltf_LoadFail
 static int Morph_SetOf (gmorph_t *m, int d, const cgltf_primitive *p)
 {
 	const cgltf_accessor	*pa = cgltf_find_accessor (p, cgltf_attribute_type_position, 0);
@@ -546,7 +529,7 @@ static int Morph_SetOf (gmorph_t *m, int d, const cgltf_primitive *p)
 	vs->count = (int)pa->count;
 	if ((int64_t)m->nv + (int64_t)pa->count > RM_MAX_POSEVERTS)
 	{
-		Morph_Fail (m, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
+		Gltf_LoadFail (&m->in, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
 		return -1;
 	}
 	m->nv += (int)pa->count;
@@ -564,7 +547,7 @@ static int Morph_VertexSets (gmorph_t *m)
 	m->vsets = (gvset_t *)calloc (m->nparts, sizeof(gvset_t));
 	m->pset = (int *)calloc (m->nparts, sizeof(int));
 	if (!m->vsets || !m->pset)
-		return Morph_Fail (m, "out of memory");
+		return Gltf_LoadFail (&m->in, "out of memory");
 	for (d = 0; d < in->ndn; d++)
 		for (ci = 0; ci < in->dnl[d]->mesh->primitives_count; ci++, part++)
 		{
@@ -733,7 +716,7 @@ static int Morph_NodeTangents (gmorph_t *m, int d, int *part0)
 	if (!Gltf_TanAlloc (&tn))
 	{
 		Gltf_TanFree (&tn);
-		return Morph_Fail (m, "out of memory (tangents)");
+		return Gltf_LoadFail (&m->in, "out of memory (tangents)");
 	}
 	if (!Morph_TanInput (m, d, g0, &tn))
 		goto bad;
@@ -747,14 +730,14 @@ static int Morph_NodeTangents (gmorph_t *m, int d, int *part0)
 	ok = Morph_TanOutput (m, d, g0, *part0, &tn, nx);
 	Gltf_TanFree (&tn);
 	if (!ok)
-		return Morph_Fail (m, "out of memory (tangents)");
+		return Gltf_LoadFail (&m->in, "out of memory (tangents)");
 	m->nextra += nx;
 	*part0 += (int)node->mesh->primitives_count;
 	return 1;
 
 bad:
 	Gltf_TanFree (&tn);
-	return Morph_Fail (m, "node '%s': %s", Morph_NodeName (node), tn.msg);
+	return Gltf_LoadFail (&m->in, "node '%s': %s", node->name ? node->name : "(unnamed)", tn.msg);
 }
 
 // does some morph target of a drawn primitive have NORMAL deltas
@@ -783,12 +766,12 @@ static int Morph_Tangents (gmorph_t *m)
 	m->btan = (float *)malloc ((size_t)(m->nv + 1) * 4 * sizeof(float));
 	m->pcorner = (int **)calloc ((size_t)m->nparts + 1, sizeof(int *));
 	if (!m->btan || !m->pcorner)
-		return Morph_Fail (m, "out of memory (tangents)");
+		return Gltf_LoadFail (&m->in, "out of memory (tangents)");
 	for (d = 0; d < m->in.ndn; d++)
 		if (!Morph_NodeTangents (m, d, &part0))
 			return 0;
 	if (m->nv + m->nextra > RM_MAX_POSEVERTS || m->nv + m->nextra > 65535)
-		return Morph_Fail (m, "%i render vertices after the tangent split (%i added where the tangents of one vertex differ): the limit is %i",
+		return Gltf_LoadFail (&m->in, "%i render vertices after the tangent split (%i added where the tangents of one vertex differ): the limit is %i",
 			m->nv + m->nextra, m->nextra, RM_MAX_POSEVERTS < 65535 ? RM_MAX_POSEVERTS : 65535);
 	m->nv += m->nextra;
 	m->tan_nd = !m->tan_deltas && Morph_NormalDeltas (m);
@@ -807,7 +790,7 @@ static int Morph_Model (gmorph_t *m)
 	int					f;
 
 	if ((size_t)nframes * (size_t)nv * (sizeof(float) * 3 + sizeof(dtrivertx_t)) > GLTF_MAX_BYTES)
-		return Morph_Fail (m, "model too large (%i frames x %i vertices)", nframes, nv);
+		return Gltf_LoadFail (&m->in, "model too large (%i frames x %i vertices)", nframes, nv);
 	rm = m->rm = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
 	Gltf_CopyOriginal (arena, rm, m->in.orig);
 	rm->gltf = 1;
@@ -860,7 +843,7 @@ static int Morph_SetBase (gmorph_t *m, const gvset_t *vs)
 	s->tpos = (float *)malloc ((size_t)cnt * 3 * sizeof(float));
 	s->tnrm = (float *)malloc ((size_t)cnt * 3 * sizeof(float));
 	if (!s->bpos || !s->bnrm || (ta && !s->buv) || !s->tpos || !s->tnrm)
-		return Morph_Fail (m, "out of memory or unreadable vertex data");
+		return Gltf_LoadFail (&m->in, "out of memory or unreadable vertex data");
 	if (!m->in.arena->sizing)
 	{
 		s->prev_n = (float *)calloc ((size_t)cnt * 3, sizeof(float));
@@ -894,7 +877,7 @@ static int Morph_SetDeltas (gmorph_t *m, const gvset_t *vs, int nt)
 	s->tdp = (float **)calloc ((size_t)nt, sizeof(float *));
 	s->tdn = (float **)calloc ((size_t)nt, sizeof(float *));
 	if (!s->tdp || !s->tdn)
-		return Morph_Fail (m, "out of memory");
+		return Gltf_LoadFail (&m->in, "out of memory");
 	s->nt = nt;
 	for (k = 0; k < nt; k++)
 	{
@@ -904,7 +887,7 @@ static int Morph_SetDeltas (gmorph_t *m, const gvset_t *vs, int nt)
 		s->tdp[k] = tp ? Gltf_Unpack (tp, 3) : NULL;
 		s->tdn[k] = tn ? Gltf_Unpack (tn, 3) : NULL;
 		if ((tp && !s->tdp[k]) || (tn && !s->tdn[k]))
-			return Morph_Fail (m, "out of memory or unreadable morph target");
+			return Gltf_LoadFail (&m->in, "out of memory or unreadable morph target");
 	}
 	return 1;
 }
@@ -1167,10 +1150,10 @@ static int Morph_Vertices (gmorph_t *m)
 	}
 	Morph_SplitCopies (m);
 	if (m->need_tan && !m->in.arena->sizing && !Morph_TangentFrames (m))
-		return Morph_Fail (m, "out of memory (tangent frames)");
+		return Gltf_LoadFail (&m->in, "out of memory (tangent frames)");
 	Gltf_FitShadowZ (m->rm, m->in.orig, m->nv, m->in.arena->sizing);
 	if (m->bad_value)
-		return Morph_Fail (m, "a vertex position is not finite or out of range");
+		return Gltf_LoadFail (&m->in, "a vertex position is not finite or out of range");
 	return 1;
 }
 
@@ -1208,7 +1191,7 @@ static int Morph_PrimTriangles (gmorph_t *m, int d, cgltf_size ci, int part)
 		{
 			ix[k] = p->indices ? cgltf_accessor_read_index (p->indices, t + k) : t + k;
 			if (ix[k] >= vcount)
-				return Morph_Fail (m, "index %u outside the vertex array", (unsigned)ix[k]);
+				return Gltf_LoadFail (&m->in, "index %u outside the vertex array", (unsigned)ix[k]);
 		}
 		m->zuv += Gltf_ZeroUvTri (p, ix);
 		if (pc)
@@ -1242,13 +1225,13 @@ static int Morph_Triangles (gmorph_t *m)
 	m->indexes = (unsigned short *)malloc ((total_idx + 3) * sizeof(unsigned short));
 	m->meshes = (rm_mesh_t *)calloc (m->nparts + 1, sizeof(rm_mesh_t));
 	if (!m->indexes || !m->meshes)
-		return Morph_Fail (m, "out of memory");
+		return Gltf_LoadFail (&m->in, "out of memory");
 	for (d = 0; d < in->ndn; d++)
 		for (ci = 0; ci < in->dnl[d]->mesh->primitives_count; ci++, part++)
 			if (!Morph_PrimTriangles (m, d, ci, part))
 				return 0;
 	if (m->ntri == 0)
-		return Morph_Fail (m, "no triangles");
+		return Gltf_LoadFail (&m->in, "no triangles");
 	return 1;
 }
 

@@ -104,6 +104,8 @@ typedef struct
 	int					ndn;
 } gltf_load_t;
 
+int		Gltf_LoadFail (const gltf_load_t *in, const char *fmt, ...) KP_PRINTF (2, 3);	// Gltf_Fail for in's model; returns 0
+
 // gl_rmgltfcheck.c: what the loaders cannot honour is refused (0, in->err filled), what is not drawn announced
 int		Gltf_Preflight (const gltf_load_t *in);
 
