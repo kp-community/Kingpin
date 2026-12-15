@@ -26,27 +26,13 @@ See the GNU General Public License for more details.
 #include "../../ref_gl/gl_rmodel.h"
 #include "../../ref_gl/gl_rmshare.h"
 #include "gltf.h"
+#include "sidecar.h"
 
 static FILE	*out;
 
 static void Put (const char *s)
 {
-	size_t	i;
-
-	if (!s[0])
-	{
-		fputc ('%', out);
-		return;
-	}
-	for (i = 0; s[i]; i++)
-	{
-		unsigned char	c = (unsigned char)s[i];
-
-		if (isalnum (c) || strchr ("_./-", c))
-			fputc (c, out);
-		else
-			fprintf (out, "%%%02x", c);
-	}
+	Side_PutName (out, s);
 }
 
 // the lines the loader prints through RM_Diag: severity and text

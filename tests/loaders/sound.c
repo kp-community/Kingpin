@@ -30,17 +30,7 @@ static void Flush (int target, char *buffer)
 	(void)buffer;
 }
 
-// a message with the quotes and line ends made harmless
-static const char *Quoted (const char *text)
-{
-	static char	quoted[1100];
-	size_t		i;
-
-	for (i = 0; text[i] && i + 1 < sizeof (quoted); i++)
-		quoted[i] = (text[i] == '"' || text[i] == '\\' || text[i] == '\n') ? ' ' : text[i];
-	quoted[i] = 0;
-	return quoted;
-}
+const char *QuotedText (const char *text);	// engine.c: a message with the quotes and line ends made harmless
 
 // file: sound/NAME; the results file gets one line
 void Loader_RunSound (FILE *results, const char *name, const char *file)
@@ -56,7 +46,7 @@ void Loader_RunSound (FILE *results, const char *name, const char *file)
 	Com_EndRedirect ();
 	if (!sc)
 	{
-		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, Quoted (console));
+		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
 		return;
 	}
 	fprintf (results, "result %s verdict=ok length=%d width=%d loopstart=%d speed=%d stereo=%d dmaspeed=%d\n", name,

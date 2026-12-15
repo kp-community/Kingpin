@@ -111,7 +111,7 @@ static const char *ArgOf (const char *line, const char *name)
 }
 
 // a message with the quotes and line ends made harmless
-static const char *QuotedText (const char *text)
+const char *QuotedText (const char *text)
 {
 	static char	quoted[2048];
 	size_t		i;

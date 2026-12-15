@@ -32,13 +32,13 @@ See the GNU General Public License for more details.
 static FILE	*out;
 
 // a name or message as a result line holds it
-static void Put (const char *s)
+void Side_PutName (FILE *f, const char *s)
 {
 	size_t	i;
 
 	if (!s[0])
 	{
-		fputc ('%', out);
+		fputc ('%', f);
 		return;
 	}
 	for (i = 0; s[i]; i++)
@@ -46,9 +46,9 @@ static void Put (const char *s)
 		unsigned char	c = (unsigned char)s[i];
 
 		if (isalnum (c) || strchr ("_./-", c))
-			fputc (c, out);
+			fputc (c, f);
 		else
-			fprintf (out, "%%%02x", c);
+			fprintf (f, "%%%02x", c);
 	}
 }
 
@@ -87,9 +87,9 @@ void Side_Props (FILE *results, const char *name, const char *text, int kind)
 		if (!l->n)
 			fputc ('-', out);
 		fputc (':', out);
-		Put (l->path);
+		Side_PutName (out, l->path);
 		fprintf (out, ":%d:%d:%d:", l->line, l->block, l->mat_num);
-		Put (l->mat_name);
+		Side_PutName (out, l->mat_name);
 	}
 	if (!set.num)
 		fputc ('-', out);
@@ -97,7 +97,7 @@ void Side_Props (FILE *results, const char *name, const char *text, int kind)
 	for (i = 0; i < set.nerr; i++)
 	{
 		fprintf (out, "%s%d:", i ? ";" : "", set.err[i].line);
-		Put (set.err[i].msg);
+		Side_PutName (out, set.err[i].msg);
 	}
 	if (!set.nerr)
 		fputc ('-', out);
@@ -151,7 +151,7 @@ void Side_Frames (FILE *results, const char *name, const char *text, int num_fra
 		const ranim_state_t	*s = &d->states[i];
 
 		fprintf (out, "%s", i ? ";" : "");
-		Put (s->name);
+		Side_PutName (out, s->name);
 		fprintf (out, ":%d:%d:%d:%g", s->first, s->count, s->flags, s->period);
 	}
 	if (!d->num_states)
@@ -168,7 +168,7 @@ void Side_Frames (FILE *results, const char *name, const char *text, int num_fra
 		const ranim_layer_t	*l = &d->layers[i];
 
 		fprintf (out, "%s", i ? ";" : "");
-		Put (l->name);
+		Side_PutName (out, l->name);
 		fprintf (out, ":%d:%d:%g,%g,%g:%g,%g,%g:%d:%d:", l->payload, l->control, l->offset[0], l->offset[1], l->offset[2],
 			l->angles[0], l->angles[1], l->angles[2], l->trigger, l->enter_state);
 		for (j = 0; j < l->num_frames; j++)
@@ -185,11 +185,11 @@ void Side_Frames (FILE *results, const char *name, const char *text, int num_fra
 		const ranim_event_t	*e = &d->events[i];
 
 		fprintf (out, "%s%g:%g:", i ? ";" : "", e->pos, e->volume);
-		Put (e->sound);
+		Side_PutName (out, e->sound);
 		fputc (':', out);
-		Put (e->clip);
+		Side_PutName (out, e->clip);
 		fprintf (out, ":%g:%d:%d:", e->seconds, e->line, e->kind);
-		Put (e->file);
+		Side_PutName (out, e->file);
 	}
 	if (!d->num_events)
 		fputc ('-', out);
@@ -198,7 +198,7 @@ void Side_Frames (FILE *results, const char *name, const char *text, int num_fra
 	{
 		if (i)
 			fputc (';', out);
-		Put (d->mutes[i].sound);
+		Side_PutName (out, d->mutes[i].sound);
 	}
 	if (!d->num_mutes)
 		fputc ('-', out);
@@ -214,7 +214,7 @@ static void Findings (const char *key, int n, int (*line) (int), int (*warn) (in
 	for (i = 0; i < n; i++)
 	{
 		fprintf (out, "%s%d:%d:", i ? ";" : "", line (i), warn (i));
-		Put (text (i));
+		Side_PutName (out, text (i));
 	}
 	if (!n)
 		fputc ('-', out);
@@ -261,9 +261,9 @@ void Side_Eject (FILE *results, const char *name, const unsigned char *text, int
 		reports, def.keys);
 	Findings ("findings", def.nmsg, CasLine, CasWarn, CasText);
 	fprintf (out, " model=");
-	Put (def.model);
+	Side_PutName (out, def.model);
 	fprintf (out, " hide=");
-	Put (def.hide_model);
+	Side_PutName (out, def.hide_model);
 	fprintf (out, " port=%g,%g,%g speed=%g,%g yaw=%g,%g pitch=%g,%g", def.port[0], def.port[1], def.port[2], def.speed.mean,
 		def.speed.sd, def.yaw.mean, def.yaw.sd, def.pitch.mean, def.pitch.sd);
 	fprintf (out, " spin=%g,%g;%g,%g;%g,%g", def.spin[0].mean, def.spin[0].sd, def.spin[1].mean, def.spin[1].sd,
@@ -275,7 +275,7 @@ void Side_Eject (FILE *results, const char *name, const unsigned char *text, int
 	{
 		if (i)
 			fputc (';', out);
-		Put (def.sound[i]);
+		Side_PutName (out, def.sound[i]);
 	}
 	fprintf (out, " soundspeed=%g,%g soundvolume=%g soundbounces=%d", def.sound_min, def.sound_full, def.sound_volume,
 		def.sound_bounces);
@@ -309,20 +309,20 @@ void Side_Sset (FILE *results, const char *name, const unsigned char *text, int 
 		reports, set.keys);
 	Findings ("findings", set.nmsg, SsLine, SsWarn, SsText);
 	fprintf (out, " use=");
-	Put (set.use);
+	Side_PutName (out, set.use);
 	fprintf (out, " useline=%d variation=%d layers=", set.use_line, set.variation);
 	for (i = 0; i < set.nlayers; i++)
 	{
 		const ss_layer_t	*l = &set.layers[i];
 
 		fprintf (out, "%s", i ? ";" : "");
-		Put (l->name);
+		Side_PutName (out, l->name);
 		fprintf (out, ":%d:", l->line);
 		for (j = 0; j < l->nfiles; j++)
 		{
 			if (j)
 				fputc (',', out);
-			Put (l->files[j]);
+			Side_PutName (out, l->files[j]);
 		}
 		if (!l->nfiles)
 			fputc ('-', out);
