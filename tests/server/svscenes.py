@@ -457,6 +457,50 @@ def handshake() -> Scenario:
     return s
 
 
+def slow_handshake(f: Callable[[], Scenario], lost: int = 0) -> Scenario:
+    """One client joins a level that takes several reliable datagrams over a link with a round trip of 300 ms (150 ms
+    each way for the first sixty datagrams in each direction), and the datagram of the server at position lost, if any,
+    is lost (a datagram that is delayed is delivered whatever else the scenario says of it). It writes the line of the
+    handshake scenario."""
+    s = new(f, 8000)
+    for i in range(100):
+        s.sv(0, "model", f"models/gen/hs{i:03d}.md2")
+        s.sv(0, "image", f"pics/gen/hs{i:03d}.tga")
+    for i in range(50):
+        s.sv(0, "cs", "general", i, f'"handshake string number {i:03d}, a general string"')
+    for i in range(80):
+        s.sv(0, "set", 20 + i, "model", f"models/gen/hs{i:03d}.md2")
+        s.sv(0, "set", 20 + i, "origin", 16 * (i % 20), 16 * (i // 20), 32)
+    s.client(500, options=("handshake",)).move(MOVE_MSEC)
+    s.net("delay c2s 1 1..60 by 150")
+    if lost:
+        s.net(f"delay s2c 1 1..{lost - 1} by 150")
+        s.net(f"drop s2c 1 {lost}")
+        s.net(f"delay s2c 1 {lost + 1}..60 by 150")
+    else:
+        s.net("delay s2c 1 1..60 by 150")
+    return s
+
+
+@scenario
+def handshake_delay() -> Scenario:
+    """A client joins over a link with a round trip of 300 ms and no loss. Its spawn data takes several reliable
+    datagrams, and the server sends each once: nothing is sent again before its acknowledgement can have arrived."""
+    s = slow_handshake(handshake_delay)
+    s.expect(1, "spawned", 7000)
+    return s
+
+
+@scenario
+def handshake_resend() -> Scenario:
+    """The same join, and the fifth datagram of the server to the client, the third of its spawn data, is lost. The
+    server sends it again after the round trip of the link and a margin, not after a second, so the client is in the
+    game sooner."""
+    s = slow_handshake(handshake_resend, 5)
+    s.expect(1, "spawned", 5000)		# with the fixed second of the server it is in the game at 5400
+    return s
+
+
 @scenario
 def handshake_cmp() -> Scenario:
     """The level of the handshake scenario, and a client that sent the connect word cmp=1 (kpded2): the server sends
