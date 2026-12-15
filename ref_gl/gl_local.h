@@ -530,6 +530,7 @@ void REFL_DrawWindows (void);
 void SPR_Init (void);
 void SPR_Shutdown (void);
 void SPR_DrawAll (void);
+int SPR_Count (void);
 void R_DrawViewFlash (void);
 void R_BurnPickColor_f (void);
 float R_GunNear (void);					// r_gunnear, checked

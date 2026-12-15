@@ -336,12 +336,14 @@ def two_rooms(
     window: bool = True,
     glass_door: bool = False,
     left: str = "wall",
+    lit: bool = True,
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
     "wall", "panes" (two translucent panes: a plain one, and one with the map author's baked-light flag) or "fences"
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
-    texture has a transparent border)"""
+    texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
+    compiled without lighting)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -399,4 +401,7 @@ def two_rooms(
     areas = [(0, 0), (1, 0), (1, 1)]
     portals = [(1, 2), (1, 1)]  # the doorway, for the collision code: the renderer reads leaf areas only
     ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n{\n"classname" "func_door"\n"model" "*1"\n}\n'
+    if not lit:
+        b.lighting.clear()
+        b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
     return b.pack(ents, vis, areas, portals)

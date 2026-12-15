@@ -312,14 +312,14 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 			return true;
 	}
 
-	if (strstr (filename, ".."))
-	{
-		Com_Printf ("Refusing to download a path with ..\n");
+	if (CL_DownloadHaveFile (filename))
+	{	// it exists, no need to download
 		return true;
 	}
 
-	if (CL_DownloadHaveFile (filename))
-	{	// it exists, no need to download
+	if (strstr (filename, ".."))
+	{
+		Com_Printf ("Refusing to download a path with ..\n");
 		return true;
 	}
 
@@ -1717,7 +1717,8 @@ struct image_s *CL_RegisterConfigImage (char *name)
 
 /*
 The configstrings that name a file (the sky, the map and the models, sounds and images, the player models) are looked up in the game
-folders by whatever registers them. True unless the name leaves them (FS_NameInGame). A leading '*' or '#' (an inline model, a sexed or
+folders by whatever registers them. True unless the name leaves them (FS_NameInGame; a sky and a sound, read under env/ and sound/,
+may use ".." while the name stays inside: FS_NameInGameUnder). A leading '*' or '#' (an inline model, a sexed or
 full-path sound) and the '/' an image starts with are not part of the name; a player's configstring is the player's name, a backslash
 and the model and skins, and only that part is a name of files.
 */
@@ -1732,7 +1733,11 @@ static qboolean CL_ConfigNameInGame (int i)
 		if (t)
 			s = t + 1;
 	}
-	else if (i == CS_SKY || (i >= CS_MODELS && i < CS_MODELS+MAX_MODELS) || (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
+	else if (i == CS_SKY)
+		return FS_NameInGameUnder ("env/", s);
+	else if ((i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS) && *s != '*' && *s != '#')
+		return FS_NameInGameUnder ("sound/", s);
+	else if ((i >= CS_MODELS && i < CS_MODELS+MAX_MODELS) || (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
 		|| (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))
 	{
 		if (*s == '*' || *s == '#' || (*s == '/' && i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))

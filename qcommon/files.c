@@ -1026,6 +1026,43 @@ qboolean FS_NameInGame (const char *name)
 	return true;
 }
 
+/*
+================
+FS_NameInGameUnder
+
+As FS_NameInGame for a name that is read under a folder (prefix, with its slash: "env/" for a sky): ".." is allowed when the name
+joined to the prefix never climbs above the game folder ("../textures/sky/x" under "env/" is "textures/sky/x"). A ':', a backslash,
+a leading slash and a component of three or more dots are never allowed. Otherwise prints why and returns false.
+================
+*/
+qboolean FS_NameInGameUnder (const char *prefix, const char *name)
+{
+	char		path[MAX_OSPATH];
+	const char	*p;
+	int			depth = 0, len;
+
+	if (name[0] != '/' && !strchr (name, '\\') && !strchr (name, ':')
+		&& snprintf (path, sizeof(path), "%s%s", prefix, name) < (int)sizeof(path))
+	{
+		for (p = path ; *p ; p += len + (p[len] == '/'))
+		{
+			len = strcspn (p, "/");
+			if (len == 2 && p[0] == '.' && p[1] == '.')
+				depth--;
+			else if (len > 2 && strspn (p, ".") == len)
+				depth = -1;
+			else if (len && !(len == 1 && p[0] == '.'))
+				depth++;
+			if (depth < 0)
+				break;
+		}
+		if (!*p)
+			return true;
+	}
+	Com_Printf ("%s: a name that leaves the game folders, or with \":\", a backslash or a leading slash, is not allowed\n", name);
+	return false;
+}
+
 // the folders a type of downloaded file belongs in (a NULL list: the root of the game folder, a name without a slash)
 static const char *const fs_dl_maps[] = {"maps/", NULL};
 static const char *const fs_dl_models[] = {"models/", "players/", "sprites/", NULL};

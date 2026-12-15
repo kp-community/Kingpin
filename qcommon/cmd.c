@@ -1030,6 +1030,22 @@ void	Cmd_ExecuteString (char *text)
 	if (Cmd_LocalOnly (cmd_argv[0]))
 		return;
 
+	// a first word longer than a token comes back empty: the line goes out whole as chat
+	if (!cmd_argv[0][0] && !cmd_from_server)
+	{
+		char	*s = text;
+		char	line[MAX_STRING_CHARS];
+
+		while (*s && *s <= ' ')
+			s++;
+		if (*s && *s != '\"')
+		{
+			Com_sprintf (line, sizeof(line), "say %s", s);
+			Cmd_ExecuteString (line);
+			return;
+		}
+	}
+
 	// check functions
 	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
 	{

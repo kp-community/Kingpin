@@ -1046,6 +1046,9 @@ static int M_CrosshairColorEntry( const char *value )
 	return CHCOLOR_PRESETS;
 }
 
+#ifdef _MSC_VER
+#pragma optimize( "", off )
+#endif
 static void CrosshairColorFunc( void *unused )
 {
 	if ( s_options_chcolor_box.curvalue < (int)CHCOLOR_PRESETS )
@@ -1053,6 +1056,9 @@ static void CrosshairColorFunc( void *unused )
 	else
 		Cvar_Set( "crosshaircolor", s_chcolor_custom );
 }
+#ifdef _MSC_VER
+#pragma optimize( "", on )
+#endif
 
 static void CrosshairNamesFunc( void *unused )
 {
