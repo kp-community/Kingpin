@@ -22,33 +22,12 @@ See the GNU General Public License for more details.
  * The log file (last-run.log by default) is in Sys_LogDir, beside crash/. It holds one run: the file of the run before
  * is kept as last-run.prev.log, and the new one says how that run ended (log.prev).
  */
-#ifndef _WIN32
-#define _GNU_SOURCE		// dladdr, dlinfo
-#endif
 #include "qcommon.h"
 #include "kplog.h"
+#include "kplog_os.h"
 #include "sha256.h"
 #include <ctype.h>
 #include <inttypes.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <intrin.h>		// __cpuid
-#else
-#include <dlfcn.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <link.h>
-#include <pthread.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/utsname.h>
-#include <time.h>
-#include <unistd.h>
-#if defined __i386__ || defined __x86_64__
-#include <cpuid.h>
-#endif
-#endif
 
 unsigned char	kplog_max[LA_NUM];
 const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client", "game", "sound", "input", "video", "render", "model", "map", "perf" };
@@ -58,154 +37,10 @@ static unsigned char	lv_keep[LA_NUM], lv_con[LA_NUM], lv_file[LA_NUM];
 static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
 static int		log_inited;
 
-// ---------------------------------------------------------------------------------------------------------------------
-// the operating system: the lock, the clock and the file. The rest of the file calls only these, except the facts about
-// the machine further down, which are gathered differently on each system.
-//
-// The crash path (KPLog_CrashLine, KPLog_DumpRing) uses OsTryLock, KPLog_Time, OsFileWrite, FileText and FormatLine.
-// None of them allocates or waits: the lock is only tried, a file write is a system call, and no line formatted there is
-// truncated (the line buffers hold MAX_LINE + 256 characters, a crash line and the ring's text less than MAX_LINE), so
-// the MSVC-style _snprintf of q_platform.h never takes its allocating path.
-
-#ifdef _WIN32
-
-typedef HANDLE	osfile_t;
-#define OSFILE_NONE			INVALID_HANDLE_VALUE
-#define OS_HOME_VAR			"USERPROFILE"	// the environment variables of the player's home folder and user name
-#define OS_USER_VAR			"USERNAME"
-
-static CRITICAL_SECTION	log_cs;		// a thread that holds it can take it again
-static LARGE_INTEGER	log_t0, log_freq;
-
-static void OsLockInit (void)	{ InitializeCriticalSection (&log_cs); }
-static void Lock (void)		{ EnterCriticalSection (&log_cs); }
-static void Unlock (void)	{ LeaveCriticalSection (&log_cs); }
-static int OsTryLock (void)	{ return TryEnterCriticalSection (&log_cs); }
-
-static void OsClockStart (void)
-{
-	QueryPerformanceFrequency (&log_freq);
-	QueryPerformanceCounter (&log_t0);
-}
-
 double KPLog_Time (void)
 {
-	LARGE_INTEGER	t;
-
-	if (!log_inited)
-		return 0;
-	QueryPerformanceCounter (&t);
-	return (double)(t.QuadPart - log_t0.QuadPart) / (double)log_freq.QuadPart;
+	return log_inited ? KPLog_OsClock () : 0;
 }
-
-// an empty file at path; OSFILE_NONE when another process has the file open
-static osfile_t OsFileCreate (const char *path)
-{
-	return CreateFileA (path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-}
-
-// renames the file at path to to, replacing to; 0 when another process has the file at path open
-static int OsFileRename (const char *path, const char *to)
-{
-	return MoveFileExA (path, to, MOVEFILE_REPLACE_EXISTING) || GetLastError () != ERROR_SHARING_VIOLATION;
-}
-
-static void OsFileWrite (osfile_t f, const char *s, int len)
-{
-	DWORD	written;
-
-	WriteFile (f, s, len, &written, NULL);
-}
-
-static void OsFileClose (osfile_t f)	{ CloseHandle (f); }
-static unsigned OsLastError (void)		{ return (unsigned)GetLastError (); }
-
-#else	// !_WIN32
-
-typedef int		osfile_t;
-#define OSFILE_NONE			(-1)
-#define OS_HOME_VAR			"HOME"		// the environment variables of the player's home folder and user name
-#define OS_USER_VAR			"USER"
-
-static pthread_mutex_t	log_mutex;	// recursive, as Windows' critical section
-static struct timespec	log_t0;
-
-static void OsLockInit (void)
-{
-	pthread_mutexattr_t	attr;
-
-	pthread_mutexattr_init (&attr);
-	pthread_mutexattr_settype (&attr, PTHREAD_MUTEX_RECURSIVE);
-	pthread_mutex_init (&log_mutex, &attr);
-	pthread_mutexattr_destroy (&attr);
-}
-
-static void Lock (void)		{ pthread_mutex_lock (&log_mutex); }
-static void Unlock (void)	{ pthread_mutex_unlock (&log_mutex); }
-static int OsTryLock (void)	{ return pthread_mutex_trylock (&log_mutex) == 0; }
-
-static void OsClockStart (void)	{ clock_gettime (CLOCK_MONOTONIC, &log_t0); }
-
-double KPLog_Time (void)
-{
-	struct timespec	t;
-
-	if (!log_inited)
-		return 0;
-	clock_gettime (CLOCK_MONOTONIC, &t);
-	return (double)(t.tv_sec - log_t0.tv_sec) + (double)(t.tv_nsec - log_t0.tv_nsec) * 1e-9;
-}
-
-// an empty file at path, locked while it is open; OSFILE_NONE when another process holds the lock
-static osfile_t OsFileCreate (const char *path)
-{
-	int		f = open (path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-
-	if (f < 0)
-		return OSFILE_NONE;
-	if (flock (f, LOCK_EX | LOCK_NB) || ftruncate (f, 0))
-	{
-		close (f);
-		return OSFILE_NONE;
-	}
-	return f;
-}
-
-// renames the file at path to to, replacing to; 0 when another process holds the file at path locked
-static int OsFileRename (const char *path, const char *to)
-{
-	int			f = open (path, O_RDONLY | O_CLOEXEC), ok;
-	struct stat	locked, now;
-
-	if (f < 0)
-		return 1;
-	ok = !flock (f, LOCK_EX | LOCK_NB) && !fstat (f, &locked) && !stat (path, &now)
-		&& locked.st_dev == now.st_dev && locked.st_ino == now.st_ino;
-	if (ok)
-		rename (path, to);
-	close (f);
-	return ok;
-}
-
-static void OsFileWrite (osfile_t f, const char *s, int len)
-{
-	while (len > 0)
-	{
-		ssize_t	n = write (f, s, (size_t)len);
-
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			return;
-		s += n;
-		len -= (int)n;
-	}
-}
-
-static void OsFileClose (osfile_t f)	{ close (f); }
-static unsigned OsLastError (void)		{ return (unsigned)errno; }
-
-#endif	// !_WIN32
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -246,7 +81,7 @@ static char		pend[MAX_LINE];
 static int		pend_len, pend_active, pend_area, pend_level, pend_flags;
 
 // the file sink
-static osfile_t	file_h = OSFILE_NONE;
+static kplog_file_t	*file_h;
 static char		file_name[MAX_LOGPATH];
 static char		file_buf[65536];
 static int		file_len;
@@ -281,11 +116,11 @@ unsigned KPLog_First (void)
 {
 	unsigned	seq;
 
-	Lock ();
+	KPLog_OsLock ();
 	seq = rec_next > RING_RECS ? rec_next - RING_RECS : 0;
 	while (seq != rec_next && !RecValid (seq))
 		seq++;
-	Unlock ();
+	KPLog_OsUnlock ();
 	return seq;
 }
 
@@ -315,10 +150,10 @@ int KPLog_Record (unsigned seq, logrecord_t *out, char *buf, int bufsize)
 	rec_t	*r;
 	int		len;
 
-	Lock ();
+	KPLog_OsLock ();
 	if (!RecValid (seq))
 	{
-		Unlock ();
+		KPLog_OsUnlock ();
 		return 0;
 	}
 	r = &ring_recs[seq & (RING_RECS - 1)];
@@ -333,7 +168,7 @@ int KPLog_Record (unsigned seq, logrecord_t *out, char *buf, int bufsize)
 	out->flags = r->flags;
 	out->len = len;
 	out->text = buf;
-	Unlock ();
+	KPLog_OsUnlock ();
 	return 1;
 }
 
@@ -524,7 +359,7 @@ static int AddressPublic (const int *a)
 
 static void PrivacyInit (void)
 {
-	const char	*home = getenv (OS_HOME_VAR), *user = getenv (OS_USER_VAR);
+	const char	*home = KPLog_OsHome (), *user = KPLog_OsUser ();
 	int			n;
 
 	if (home)
@@ -549,25 +384,25 @@ static void PrivacyFrame (void)
 	on = log_private->value != 0;
 	if (on != priv_on)
 	{
-		Lock ();
+		KPLog_OsLock ();
 		priv_on = on;
-		Unlock ();
+		KPLog_OsUnlock ();
 	}
 	if (!(log_frame & 63))
 	{
-		Lock ();
+		KPLog_OsLock ();
 		priv_numvars = 0;
 		for (var = cvar_vars ; var && priv_numvars < PRIV_SECRETS ; var = var->next)
 			if (FindWord (var->name, "password"))
 				priv_vars[priv_numvars++] = var;
-		Unlock ();
+		KPLog_OsUnlock ();
 	}
 	for (i = 0 ; i < priv_numvars ; i++)
 		if (strncmp (priv_secret[i], priv_vars[i]->string, sizeof(priv_secret[i]) - 1))
 		{
-			Lock ();
+			KPLog_OsLock ();
 			CopyText (priv_secret[i], sizeof(priv_secret[i]), priv_vars[i]->string);
-			Unlock ();
+			KPLog_OsUnlock ();
 		}
 }
 
@@ -699,8 +534,8 @@ static const char *FileText (int flags, const char *text, char *buf, int size)
 
 static void FileWriteRaw (const char *s, int len)
 {
-	if (file_h != OSFILE_NONE)
-		OsFileWrite (file_h, s, len);
+	if (file_h)
+		KPLog_OsFileWrite (file_h, s, len);
 }
 
 void KPLog_Flush (void)
@@ -714,7 +549,7 @@ void KPLog_Flush (void)
 
 static void FileAppend (const char *s, int len)
 {
-	if (file_h == OSFILE_NONE)
+	if (!file_h)
 		return;
 	if (file_len + len > (int)sizeof(file_buf))
 		KPLog_Flush ();
@@ -790,7 +625,7 @@ static void FileRepeats (void)
 
 static void FileRecord (double t, int frame, int level, int area, int flags, const char *text)
 {
-	if (file_h == OSFILE_NONE || (level > lv_file[area] && !(flags & LF_HEADER)))
+	if (!file_h || (level > lv_file[area] && !(flags & LF_HEADER)))
 		return;
 	if (!(flags & LF_EVENT) && !text[0])
 		return;		// the console's spacing lines say nothing in a file
@@ -871,7 +706,7 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 		flags |= LF_ALT;		// the console draws every line of the print in the alternate characters
 		s++;
 	}
-	Lock ();
+	KPLog_OsLock ();
 	while (*s)
 	{
 		const char	*e;
@@ -929,7 +764,7 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 			pend_active = 0;		// the line is overwritten on screen (a progress line); it makes no record
 		s = e;
 	}
-	Unlock ();
+	KPLog_OsUnlock ();
 }
 
 void KPLog_Printf (int area, int level, const char *fmt, ...)
@@ -971,7 +806,7 @@ static void EventFlagsV (int area, int level, int flags, const char *event, cons
 		n = k < 0 ? (int)sizeof(msg) - 2 : n + k;
 	}
 	msg[n] = 0;
-	Lock ();
+	KPLog_OsLock ();
 	if (log_consink && KPLog_ConsoleWants (area, level, flags))
 	{
 		msg[n] = '\n';
@@ -981,7 +816,7 @@ static void EventFlagsV (int area, int level, int flags, const char *event, cons
 	}
 	if (level <= kplog_max[area] || (flags & LF_HEADER))
 		Commit (area, level, flags, msg, n);
-	Unlock ();
+	KPLog_OsUnlock ();
 }
 
 void KPLog_EventV (int area, int level, const char *event, const char *fmt, va_list args)
@@ -989,17 +824,7 @@ void KPLog_EventV (int area, int level, const char *event, const char *fmt, va_l
 	EventFlagsV (area, level, 0, event, fmt, args);
 }
 
-// a fact about the run: kept whatever log_keep says, always written to the log file, at debug on the console
-static void HeaderEvent (const char *event, const char *fmt, ...)
-{
-	va_list	args;
-
-	va_start (args, fmt);
-	EventFlagsV (LA_CORE, LL_DEBUG, LF_HEADER, event, fmt, args);
-	va_end (args);
-}
-
-// a header event from elsewhere in the engine (a fact about the run that must reach the log file whatever the levels)
+// a fact about the run, kept whatever log_keep says and always written to the log file, at debug on the console
 void KPLog_Header (const char *event, const char *fmt, ...)
 {
 	va_list	args;
@@ -1089,7 +914,7 @@ static void Recompute (void)
 
 		if (lv_con[i] > m)
 			m = lv_con[i];
-		if (file_h != OSFILE_NONE && lv_file[i] > m)
+		if (file_h && lv_file[i] > m)
 			m = lv_file[i];
 		kplog_max[i] = m;
 	}
@@ -1144,224 +969,13 @@ static void Sha256File (const char *path, char *hex)
 	fclose (f);
 }
 
-static void ModuleEvent (const char *what, const char *path, uintptr_t base)
+void KPLog_ModuleEvent (const char *what, const char *path, uintptr_t base)
 {
 	char	hex[SHA256_HEX];
 
 	Sha256File (path, hex);
-	HeaderEvent ("module", "name=%s base=0x%08" PRIxPTR " sha256=%s path=%s", what, base, hex, KPLog_Q (path));
+	KPLog_Header ("module", "name=%s base=0x%08" PRIxPTR " sha256=%s path=%s", what, base, hex, KPLog_Q (path));
 }
-
-#ifdef _WIN32
-
-// Windows' compatibility fixes are DLLs it loads into a process it has an entry for (chosen by executable name and the
-// files beside it); which of them are loaded, comma separated, or "-"
-const char *KPLog_ShimDlls (void)
-{
-	static const char	*dlls[] = { "AcGenral", "AcSpecfc", "AcLayers", "AcXtrnal", "AcWinRT" };
-	static char			list[80];
-	char				name[32];
-	int					i;
-
-	list[0] = 0;
-	for (i = 0; i < (int)(sizeof(dlls) / sizeof(dlls[0])); i++)
-	{
-		sprintf (name, "%s.dll", dlls[i]);
-		if (!GetModuleHandleA (name))
-			continue;
-		if (list[0])
-			strcat (list, ",");
-		strcat (list, dlls[i]);
-	}
-	if (!list[0])
-		strcpy (list, "-");
-	return list;
-}
-
-void KPLog_Module (const char *what, void *module)
-{
-	char	path[MAX_PATH];
-
-	if (GetModuleFileNameA ((HMODULE)module, path, sizeof(path)))
-		ModuleEvent (what, path, module ? (uintptr_t)module : (uintptr_t)GetModuleHandle (NULL));
-}
-
-int KPLog_OsVersion (OSVERSIONINFOW *v)
-{
-	typedef LONG (WINAPI *rtlgetversion_t) (OSVERSIONINFOW *);
-	rtlgetversion_t	rgv = (rtlgetversion_t)GetProcAddress (GetModuleHandleA ("ntdll.dll"), "RtlGetVersion");
-
-	memset (v, 0, sizeof(*v));
-	v->dwOSVersionInfoSize = sizeof(*v);
-	return rgv && rgv (v) == 0;
-}
-
-static void SystemFacts (void)
-{
-	OSVERSIONINFOW		ov;
-	MEMORYSTATUSEX		ms;
-	SYSTEM_INFO			si;
-	int					regs[4];
-	char				brand[49];
-	char				cmdline[1000];
-	SYSTEMTIME			lt;
-
-	GetLocalTime (&lt);
-	// the wide copy: WinMain's ParseCommandLine cuts the narrow one into arguments with NULs in place
-	cmdline[0] = 0;
-	WideCharToMultiByte (CP_ACP, 0, GetCommandLineW (), -1, cmdline, sizeof(cmdline) - 1, NULL, NULL);
-	cmdline[sizeof(cmdline) - 1] = 0;
-	HeaderEvent ("process", "date=%04d-%02d-%02dT%02d:%02d:%02d pid=%u cmdline=%s", lt.wYear, lt.wMonth, lt.wDay,
-		lt.wHour, lt.wMinute, lt.wSecond, (unsigned)GetCurrentProcessId (), KPLog_Q (cmdline));
-
-	KPLog_OsVersion (&ov);
-
-	memset (brand, 0, sizeof(brand));
-	__cpuid (regs, 0x80000000);
-	if ((unsigned)regs[0] >= 0x80000004)
-	{
-		__cpuid ((int *)(brand + 0), 0x80000002);
-		__cpuid ((int *)(brand + 16), 0x80000003);
-		__cpuid ((int *)(brand + 32), 0x80000004);
-	}
-	GetSystemInfo (&si);
-	ms.dwLength = sizeof(ms);
-	GlobalMemoryStatusEx (&ms);
-	HeaderEvent ("system", "os=%u.%u.%u cpu=%s threads=%u ram_mb=%u", (unsigned)ov.dwMajorVersion, (unsigned)ov.dwMinorVersion,
-		(unsigned)ov.dwBuildNumber, KPLog_Q (brand), (unsigned)si.dwNumberOfProcessors, (unsigned)(ms.ullTotalPhys >> 20));
-
-	// Windows' compatibility fixes, which it applies by executable name (and files beside it): the original game's entry
-	// blocks Alt+Tab and changes raw input and OpenGL, so a log should say whether they are in this process
-	{
-		char	exe[MAX_PATH], layer[256], *base;
-		DWORD	n;
-
-		exe[0] = 0;
-		GetModuleFileNameA (NULL, exe, sizeof(exe));
-		exe[sizeof(exe) - 1] = 0;
-		base = strrchr (exe, '\\');
-		base = base ? base + 1 : exe;
-		n = GetEnvironmentVariableA ("__COMPAT_LAYER", layer, sizeof(layer));
-		if (!n || n >= sizeof(layer))
-			strcpy (layer, "-");
-		HeaderEvent ("compat", "exe=%s shim_dlls=%s compat_layer=%s", KPLog_Q (base), KPLog_ShimDlls (), KPLog_Q (layer));
-	}
-	KPLog_Module ("kingpin.exe", NULL);
-}
-
-#else	// !_WIN32
-
-// no compatibility fix DLLs outside Windows
-const char *KPLog_ShimDlls (void)
-{
-	return "-";
-}
-
-// a loaded module's file (module: a dlopen handle; NULL: the executable) and the address it is loaded at; 0 when unknown
-static int ModuleFile (void *module, char *path, int size, uintptr_t *base)
-{
-	struct link_map	*lm;
-	Dl_info			info;
-	ssize_t			n;
-
-	if (module)
-	{
-		if (dlinfo (module, RTLD_DI_LINKMAP, &lm) || !lm->l_name || !lm->l_name[0])
-			return 0;
-		Com_sprintf (path, size, "%s", lm->l_name);
-		*base = (uintptr_t)lm->l_addr;
-		return 1;
-	}
-	n = readlink ("/proc/self/exe", path, (size_t)size - 1);
-	if (n <= 0)
-		return 0;
-	path[n] = 0;
-	*base = dladdr ((void *)ModuleFile, &info) ? (uintptr_t)info.dli_fbase : 0;
-	return 1;
-}
-
-void KPLog_Module (const char *what, void *module)
-{
-	char		path[PATH_MAX];
-	uintptr_t	base;
-
-	if (ModuleFile (module, path, sizeof(path), &base))
-		ModuleEvent (what, path, base);
-}
-
-// the command line, the arguments joined by spaces
-static void CommandLine (char *cmdline, int size)
-{
-	int		fd, n, i;
-
-	cmdline[0] = 0;
-	fd = open ("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return;
-	n = (int)read (fd, cmdline, (size_t)size - 1);
-	close (fd);
-	if (n < 0)
-		n = 0;
-	while (n > 0 && !cmdline[n - 1])
-		n--;
-	for (i = 0 ; i < n ; i++)
-		if (!cmdline[i])
-			cmdline[i] = ' ';
-	cmdline[n] = 0;
-}
-
-// the processor's brand string, empty when it has none
-static void CpuBrand (char *brand, int size)
-{
-	memset (brand, 0, size);
-#if defined __i386__ || defined __x86_64__
-	{
-		unsigned	r[4], i;
-
-		if (size >= 49 && __get_cpuid (0x80000000, &r[0], &r[1], &r[2], &r[3]) && r[0] >= 0x80000004)
-			for (i = 0 ; i < 3 ; i++)
-			{
-				__get_cpuid (0x80000002 + i, &r[0], &r[1], &r[2], &r[3]);
-				memcpy (brand + i * 16, r, 16);
-			}
-	}
-#endif
-}
-
-// os= is the kernel release; there is no compat line (Windows' compatibility fixes)
-static void SystemFacts (void)
-{
-	struct utsname	u;
-	struct tm		lt;
-	time_t			now;
-	unsigned		ver[3] = { 0, 0, 0 };
-	long			threads, pages, pagesize;
-	char			brand[49], cmdline[1000], exe[PATH_MAX], *name;
-	uintptr_t		base;
-
-	now = time (NULL);
-	if (!localtime_r (&now, &lt))
-		memset (&lt, 0, sizeof(lt));
-	CommandLine (cmdline, sizeof(cmdline));
-	HeaderEvent ("process", "date=%04d-%02d-%02dT%02d:%02d:%02d pid=%u cmdline=%s", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday,
-		lt.tm_hour, lt.tm_min, lt.tm_sec, (unsigned)getpid (), KPLog_Q (cmdline));
-
-	if (!uname (&u))
-		sscanf (u.release, "%u.%u.%u", &ver[0], &ver[1], &ver[2]);
-	CpuBrand (brand, sizeof(brand));
-	threads = sysconf (_SC_NPROCESSORS_ONLN);
-	pages = sysconf (_SC_PHYS_PAGES);
-	pagesize = sysconf (_SC_PAGESIZE);
-	HeaderEvent ("system", "os=%u.%u.%u cpu=%s threads=%u ram_mb=%u", ver[0], ver[1], ver[2], KPLog_Q (brand),
-		threads > 0 ? (unsigned)threads : 0, pages > 0 && pagesize > 0 ? (unsigned)(((uint64_t)pages * (uint64_t)pagesize) >> 20) : 0);
-
-	if (!ModuleFile (NULL, exe, sizeof(exe), &base))
-		return;
-	name = strrchr (exe, '/');
-	ModuleEvent (name ? name + 1 : exe, exe, base);
-}
-
-#endif	// !_WIN32
 
 // ---------------------------------------------------------------------------------------------------------------------
 // setup
@@ -1370,8 +984,8 @@ void KPLog_Init (void)
 {
 	if (log_inited)
 		return;
-	OsLockInit ();
-	OsClockStart ();
+	KPLog_OsLockInit ();
+	KPLog_OsClockStart ();
 	log_inited = 1;
 	// until the cvars exist: keep debug in the ring, show info on the console, no file
 	memset (lv_keep, LL_DEBUG, LA_NUM);
@@ -1380,18 +994,18 @@ void KPLog_Init (void)
 	memset (lv_file, LL_OFF, LA_NUM);
 	Recompute ();
 	PrivacyInit ();
-	SystemFacts ();
+	KPLog_OsFacts ();
 }
 
 static void FileClose (void)
 {
-	if (file_h == OSFILE_NONE)
+	if (!file_h)
 		return;
 	FileRepeats ();
 	FileControl ("log.end", "bytes=%d", file_size);
 	KPLog_Flush ();
-	OsFileClose (file_h);
-	file_h = OSFILE_NONE;
+	KPLog_OsFileClose (file_h);
+	file_h = NULL;
 	file_name[0] = 0;
 }
 
@@ -1430,7 +1044,7 @@ static void FileOpen (void)
 	int			len = (int)strlen (name);
 	unsigned	seq;
 	logrecord_t	r;
-	osfile_t	f;
+	kplog_file_t	*f;
 
 	if (!len)
 		return;
@@ -1444,20 +1058,20 @@ static void FileOpen (void)
 	FS_CreatePath (path);
 
 	end = FileEnd (path);
-	if (end && !OsFileRename (path, prev))
+	if (end && !KPLog_OsFileRename (path, prev))
 	{
 		Com_Printf ("WARNING: log_file: %s is in use by another program\n", path);
 		return;
 	}
-	f = OsFileCreate (path);
-	if (f == OSFILE_NONE)
+	f = KPLog_OsFileCreate (path);
+	if (!f)
 	{
-		Com_Printf ("WARNING: log_file: cannot open %s (error %u)\n", path, OsLastError ());
+		Com_Printf ("WARNING: log_file: cannot open %s (error %u)\n", path, KPLog_OsLastError ());
 		return;
 	}
 	PrivacyFrame ();
 
-	Lock ();
+	KPLog_OsLock ();
 	file_h = f;
 	Com_sprintf (file_name, sizeof(file_name), "%s", path);
 	file_size = file_full = 0;
@@ -1469,9 +1083,9 @@ static void FileOpen (void)
 	for (seq = KPLog_First () ; seq != rec_next ; seq++)
 		if (KPLog_Record (seq, &r, text, sizeof(text)))
 			FileRecord (r.t, r.frame, r.level, r.area, r.flags, r.text);
-	HeaderEvent ("log.prev", "end=%s", end ? end : "none");
+	KPLog_Header ("log.prev", "end=%s", end ? end : "none");
 	KPLog_Flush ();
-	Unlock ();
+	KPLog_OsUnlock ();
 }
 
 void KPLog_InitCvars (void)
@@ -1514,9 +1128,9 @@ void KPLog_Frame (void)
 	if (log_file->modified)
 	{
 		log_file->modified = false;
-		Lock ();
+		KPLog_OsLock ();
 		FileClose ();
-		Unlock ();
+		KPLog_OsUnlock ();
 		FileOpen ();
 	}
 	if (con_loglevel->modified || (developer && developer->value != dev_was) || (verbose && verbose->value != verbose_was))
@@ -1532,9 +1146,9 @@ void KPLog_Frame (void)
 		Con_LogLevelsChanged ();
 	if (file_len)
 	{
-		Lock ();
+		KPLog_OsLock ();
 		KPLog_Flush ();
-		Unlock ();
+		KPLog_OsUnlock ();
 	}
 }
 
@@ -1542,9 +1156,9 @@ void KPLog_Shutdown (void)
 {
 	if (!log_inited)
 		return;
-	Lock ();
+	KPLog_OsLock ();
 	FileClose ();
-	Unlock ();
+	KPLog_OsUnlock ();
 }
 
 void KPLog_SetConsoleSink (kplog_consink_t sink)
@@ -1553,9 +1167,11 @@ void KPLog_SetConsoleSink (kplog_consink_t sink)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// crash reports (sys_crash.c). No lock waits here: the crash may have happened while the lock was held
+// crash reports (sys_crash.c). No lock waits here: the crash may have happened while the lock was held. No line
+// formatted here is truncated (the line buffers hold MAX_LINE + 256 characters, a crash line and the ring's text less
+// than MAX_LINE), so the MSVC-style _snprintf of q_platform.h never takes its allocating path
 
-void KPLog_DumpRing (kplog_file_t file)
+void KPLog_DumpRing (kplog_file_t *file)
 {
 	char		line[MAX_LINE + 256], text[MAX_LINE], buf[MAX_LINE];
 	const char	*shown;
@@ -1575,7 +1191,7 @@ void KPLog_DumpRing (kplog_file_t file)
 		if (!shown)
 			continue;
 		n = FormatLine (r->t, r->frame, r->level, r->area, r->flags, shown, line, sizeof(line));
-		OsFileWrite (file, line, n);
+		KPLog_OsFileWrite (file, line, n);
 	}
 }
 
@@ -1585,11 +1201,11 @@ void KPLog_CrashLine (const char *text)
 
 	if (!log_inited)
 		return;
-	locked = OsTryLock ();
+	locked = KPLog_OsTryLock ();
 	Commit (LA_CORE, LL_ERROR, LF_EVENT, text, (int)strlen (text));
 	KPLog_Flush ();
 	if (locked)
-		Unlock ();
+		KPLog_OsUnlock ();
 }
 
 const char *KPLog_FileName (void)

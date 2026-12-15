@@ -92,8 +92,10 @@ static int Crash_Open (const char *line)
 // the log ring at the end of the report, which it closes
 static void Crash_Close (int fd)
 {
+	kplog_file_t	report = { fd };
+
 	Crash_Write (fd, "--- log ring, oldest first ---\n");
-	KPLog_DumpRing (fd);
+	KPLog_DumpRing (&report);
 	close (fd);
 }
 
