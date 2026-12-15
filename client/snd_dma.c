@@ -81,7 +81,6 @@ cvar_t		*s_loadas8bit;
 cvar_t		*s_khz;
 cvar_t		*s_show;
 cvar_t		*s_mixahead;
-cvar_t		*s_primary;
 cvar_t		*s_reverb_delay;
 cvar_t		*s_reverb_count;
 cvar_t		*s_reverb_volscale;
@@ -343,7 +342,6 @@ void S_Init (void)
 		s_mixahead = Cvar_Get ("s_mixahead", "0.2", CVAR_ARCHIVE);
 		s_show = Cvar_Get ("s_show", "0", 0);
 		s_testsound = Cvar_Get ("s_testsound", "0", 0);
-		s_primary = Cvar_Get ("s_primary", "0", 0);	// win32 specific
 		s_reverb_delay = Cvar_Get ("s_reverb_delay", "1500", 0);
 		s_reverb_count = Cvar_Get ("s_reverb_count", "4", 0);
 		s_reverb_volscale = Cvar_Get ("s_reverb_volscale", "0.4", 0);

@@ -609,6 +609,8 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 
 	memset (&table, 0, sizeof(table));
 	Null_FillExports (&table);
+	if (ri.caps & REFEX_HOST_SDL)
+		table.caps = REFEX_REF_SDL;		// it opens no window, so it needs none of its own
 	size = (size_t)exports->size < sizeof(table) ? (size_t)exports->size : sizeof(table);
 	table.size = (int)size;
 	memcpy (exports, &table, size);

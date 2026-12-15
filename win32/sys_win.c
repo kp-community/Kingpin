@@ -42,8 +42,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 //#define DEMO
 
-qboolean s_win95;
-
 int			starttime;
 qboolean	ActiveApp;
 qboolean	Minimized;
@@ -52,7 +50,6 @@ static HANDLE		hinput, houtput;
 static atomic_int	console_quit;		// the console control handler's thread asks the main thread to quit (Sys_ConsoleInput)
 static atomic_int	console_closing;	// that thread is waiting for the process to exit
 
-unsigned	sys_msg_time;
 unsigned	sys_frame_time;
 
 
@@ -417,11 +414,12 @@ static BOOL WINAPI Sys_ConsoleCtrlHandler (DWORD ctrl_type)
 ================
 Sys_SessionWndProc
 
-The window procedure of the dedicated server's hidden window. The system tells a process with a window that the user
-is logging off or Windows is shutting down by sending it WM_QUERYENDSESSION and then WM_ENDSESSION, and ends the
-process as soon as the second returns. Agree to the first, and on the second quit in the usual order (clients are
-told, the game library shuts down, the logs are closed). Sys_PumpSessionMessages runs this on the main thread, so
-Com_Quit is called there, as the "quit" command is, and does not return.
+The window procedure of the hidden window. The system tells a process with a window that the user is logging off or
+Windows is shutting down by sending it WM_QUERYENDSESSION and then WM_ENDSESSION, and ends the process as soon as the
+second returns. Agree to the first, and on the second run the "quit" command at once, which quits in the usual order
+(the client leaves its server, clients are told, the game library shuts down, the config and the logs are written)
+and does not return. The main thread's message pump runs this: Sys_PumpSessionMessages on a dedicated server, SDL's
+otherwise.
 ================
 */
 static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -433,7 +431,7 @@ static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam,
 
 	case WM_ENDSESSION:
 		if (wParam)
-			Com_Quit ();
+			Cmd_ExecuteString ("quit");
 		return 0;
 	}
 
@@ -444,23 +442,24 @@ static LRESULT CALLBACK Sys_SessionWndProc (HWND hWnd, UINT uMsg, WPARAM wParam,
 ================
 Sys_CreateSessionWindow
 
-A hidden top-level window for the dedicated server's main thread, which only receives the end of the session (see
-Sys_SessionWndProc). A message-only window would not be sent WM_QUERYENDSESSION and WM_ENDSESSION.
+A hidden top-level window for the main thread, which only receives the end of the session (see Sys_SessionWndProc):
+SDL's game window does not pass it on. A message-only window would not be sent WM_QUERYENDSESSION and WM_ENDSESSION.
+A client makes it once SDL3's video has started (VID_Init), after SDL3 has set the process's DPI awareness.
 ================
 */
-static void Sys_CreateSessionWindow (void)
+void Sys_CreateSessionWindow (void)
 {
 	WNDCLASSA	wc;
 
 	memset (&wc, 0, sizeof(wc));
 	wc.lpfnWndProc = Sys_SessionWndProc;
 	wc.hInstance = global_hInstance;
-	wc.lpszClassName = "KingpinDedicatedSession";
+	wc.lpszClassName = "KingpinSession";
 
 	if (!RegisterClassA (&wc)
-		|| !CreateWindowExA (0, wc.lpszClassName, "Kingpin dedicated server", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
+		|| !CreateWindowExA (0, wc.lpszClassName, "Kingpin session", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL,
 							global_hInstance, NULL))
-		Com_Printf ("Couldn't create the window that receives logoff and shutdown: the server will not quit in order then\n");
+		Com_Printf ("Couldn't create the window that receives logoff and shutdown: the game will not quit in order then\n");
 }
 
 /*
@@ -520,8 +519,6 @@ void Sys_Init (void)
 		Sys_Error ("Kingpin requires windows version 4 or greater");
 	if (vinfo.dwPlatformId == VER_PLATFORM_WIN32s)
 		Sys_Error ("Kingpin doesn't run on Win32s");
-	else if ( vinfo.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS )
-		s_win95 = true;
 
 	if (dedicated->value)
 	{

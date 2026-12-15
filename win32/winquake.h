@@ -27,22 +27,17 @@ extern	HINSTANCE	global_hInstance;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
-extern unsigned		sys_msg_time;	// the time of the window message being handled (sys_win.c)
-extern qboolean		s_win95;
 extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
-
-void IN_Activate (qboolean active);
-void IN_MouseEvent (int mstate);
-void IN_RawInput (HRAWINPUT hri);
-void IN_RawShutdown (void);
 
 // win_focus.c: the game window's focus (keyboard hook, Alt+Tab, focus log events)
 void WIN_FocusInit (void);				// win_allowalttab, vid_front, vid_winstate, minimize; installs the keyboard hook
 void WIN_FocusShutdown (void);			// removes the keyboard hook
 void WIN_FocusFrame (void);				// once a frame: a pending Alt+Tab's outcome, a changed win_allowalttab
 void WIN_FocusActivate (qboolean active);	// after the game became active or inactive (blocks Alt+Tab while active)
-void WIN_FocusEvent (int change, HWND other, DWORD now);	// WM_ACTIVATE's "win.focus" event (change: WA_*)
+void WIN_FocusEvent (int change, HWND other, DWORD now);	// the "win.focus" event of a focus change (change: WA_*)
 void VID_WinState (int level);			// the "win.state" event at that log level
+
+void Sys_CreateSessionWindow (void);	// sys_win.c: the hidden window that receives logoff and shutdown
 
 LONG CDAudio_MessageHandler (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);	// cd_win.c: MM_MCINOTIFY
 

@@ -2861,7 +2861,7 @@ typedef struct
 	double	t_swap0, t_present;					// before and after the renderer's end of frame (the buffer swap); 0 = none this frame
 	double	t_top, t_pump0, t_pump1, t_wait;	// the main loop before this frame: its top, the message pump's start and end, the end of the wait for the frame's time
 	float	pump2_ms;							// the message pumps inside the frame
-	int		msgs, raw_msgs, move_msgs, key_msgs;	// window messages since the frame before: dispatched by the pumps, WM_INPUT, WM_MOUSEMOVE, key and character
+	int		msgs, move_msgs, key_msgs;	// window events since the frame before: dispatched by the pumps, mouse motion, key and text
 } lagfrec_t;
 typedef struct { double t; int frame; float ms; char kind[8]; char name[64]; } lagfev_t;
 
@@ -2875,7 +2875,7 @@ static lagfev_t	*lag_ev;
 static int		lag_sndloads;
 static float	lag_sndload_ms;
 static double	lag_pump2_us;		// perf_pump2_us at the frame's start
-static unsigned	lag_msgs[4];		// the message totals at the end of the frame before
+static unsigned	lag_msgs[3];		// the message totals at the end of the frame before
 
 double CL_LagMs (void)
 {
@@ -2937,7 +2937,7 @@ void CL_LagDump (const char *why)
 	f = FS_fopen (path, "w");
 	if (f)
 	{
-		fprintf (f, "frame,t0_ms,t1_ms,period_ms,work_ms,msec,ran,state,framecount,cl_time,sv_ms,game_ms,net_ms,prep_ms,scr_ms,snd_ms,tail_ms,ents,snd_loads,snd_load_ms,msg_ms,late_ms,waited,sent,pend_ms,cmd_msec,time_frac,lerp,clamp,yaw,pitch,dyaw,org_x,org_y,org_z,dorg,slew_ms,snapshot,clock_err_ms,resync,swap_ms,t_present_ms,present_period_ms,post_ms,pump_ms,wait_ms,pre_ms,pump2_ms,msgs,raw_msgs,move_msgs,key_msgs\n");
+		fprintf (f, "frame,t0_ms,t1_ms,period_ms,work_ms,msec,ran,state,framecount,cl_time,sv_ms,game_ms,net_ms,prep_ms,scr_ms,snd_ms,tail_ms,ents,snd_loads,snd_load_ms,msg_ms,late_ms,waited,sent,pend_ms,cmd_msec,time_frac,lerp,clamp,yaw,pitch,dyaw,org_x,org_y,org_z,dorg,slew_ms,snapshot,clock_err_ms,resync,swap_ms,t_present_ms,present_period_ms,post_ms,pump_ms,wait_ms,pre_ms,pump2_ms,msgs,move_msgs,key_msgs\n");
 		for (k = 0; k < lag_n; k++)
 		{
 			lagfrec_t	*r = &lag_rec[k];
@@ -2990,9 +2990,9 @@ void CL_LagDump (const char *why)
 			// ran no frame is in here too); pump: the main loop's message pump; wait: the wait for the frame's time (and the
 			// sleep of a minimized window); pre: from there to this frame's start (the perf window's report). pump2 is the
 			// message pumps inside this frame (part of net_ms), and the messages are those since the end of the frame before
-			fprintf (f, ",%.4f,%.4f,%.4f,%.4f,%.4f,%i,%i,%i,%i\n", k ? r->t_top - lag_rec[k-1].t1 : 0.0, r->t_pump1 - r->t_pump0,
+			fprintf (f, ",%.4f,%.4f,%.4f,%.4f,%.4f,%i,%i,%i\n", k ? r->t_top - lag_rec[k-1].t1 : 0.0, r->t_pump1 - r->t_pump0,
 				(r->t_pump0 - r->t_top) + (r->t_wait - r->t_pump1), r->t0 - r->t_wait, r->pump2_ms,
-				r->msgs, r->raw_msgs, r->move_msgs, r->key_msgs);
+				r->msgs, r->move_msgs, r->key_msgs);
 		}
 		fclose (f);
 	}
@@ -3047,9 +3047,8 @@ void CL_LagFrameBegin (int msec)
 		{
 			lag_n = lag_nev = lag_active_frames = lag_inactive_run = 0;
 			lag_msgs[0] = perf_msgs;
-			lag_msgs[1] = perf_msgs_raw;
-			lag_msgs[2] = perf_msgs_move;
-			lag_msgs[3] = perf_msgs_key;
+			lag_msgs[1] = perf_msgs_move;
+			lag_msgs[2] = perf_msgs_key;
 			cl_lag_on = 1;
 			Com_Printf ("kplag: engine trace of up to %i frames\n", lag_max);
 		}
@@ -3095,13 +3094,11 @@ void CL_LagFrameEnd (void)
 	lag_cur.clamp = cl_lag_clamp;
 	lag_cur.pump2_ms = (float)((perf_pump2_us - lag_pump2_us) * 0.001);
 	lag_cur.msgs = (int)(perf_msgs - lag_msgs[0]);
-	lag_cur.raw_msgs = (int)(perf_msgs_raw - lag_msgs[1]);
-	lag_cur.move_msgs = (int)(perf_msgs_move - lag_msgs[2]);
-	lag_cur.key_msgs = (int)(perf_msgs_key - lag_msgs[3]);
+	lag_cur.move_msgs = (int)(perf_msgs_move - lag_msgs[1]);
+	lag_cur.key_msgs = (int)(perf_msgs_key - lag_msgs[2]);
 	lag_msgs[0] = perf_msgs;
-	lag_msgs[1] = perf_msgs_raw;
-	lag_msgs[2] = perf_msgs_move;
-	lag_msgs[3] = perf_msgs_key;
+	lag_msgs[1] = perf_msgs_move;
+	lag_msgs[2] = perf_msgs_key;
 	lag_cur.time_frac = cl_time_frac;
 	if (cls.state == ca_active)
 	{

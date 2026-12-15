@@ -625,6 +625,7 @@ def run_engine(kingpin: str, renderer: str, game: str, demo: Path, play: Path) -
         (root / "main" / "demos").mkdir(parents=True)
         shutil.copyfile(kingpin, root / "kingpin.exe")
         shutil.copyfile(renderer, root / "ref_gl.dll")
+        shutil.copyfile(Path(kingpin).with_name("SDL3.dll"), root / "SDL3.dll")
         shutil.copyfile(demo, root / "main" / "demos" / demo.name)
         # demomap clears nextserver, so it is set after it
         (root / "main" / "play.cfg").write_text(f"demomap {demo.name}\nset nextserver quit\n")

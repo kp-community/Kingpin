@@ -17,10 +17,9 @@ See the GNU General Public License for more details.
  * in_sdl.c: the SDL3 keyboard and mouse.
  *
  * sdl/vid_sdl.c's pump hands every keyboard and mouse event to IN_Event. Keys, mouse buttons and the wheel go to
- * Key_Event at once, in the order SDL delivers them (as the Windows window procedure does), with the event's own time
- * moved onto the clock of the frame time. Keys are mapped by physical position (SDL scancodes) to the key numbers the
- * Windows layer gives the same keys, keypad included. Typed characters come from SDL's text input events, as the
- * keyboard layout makes them, and go to Key_Char; the console key types nothing.
+ * Key_Event at once, in the order SDL delivers them, with the event's own time moved onto the clock of the frame time.
+ * Keys are mapped by physical position (SDL scancodes) to the key numbers, keypad included. Typed characters come from
+ * SDL's text input events, as the keyboard layout makes them, and go to Key_Char; the console key types nothing.
  *
  * While the game has the mouse, the window is in SDL's relative mouse mode (cursor hidden and held, unscaled device
  * counts); the motion is summed until IN_ReadMouse reads it.
@@ -41,8 +40,8 @@ static struct
 } in_sdl;
 
 /*
- * SDL scancode to key number: the keys of the Windows layer's scan code table (win32/vid_dll.c, scantokey and MapKey)
- * at the same physical places. Keys that table has no number for give 0, as there (Caps Lock, Scroll Lock, the
+ * SDL scancode to key number: the keys of Quake II's scan code table at the same
+ * physical places. Keys that table has no number for give 0, as there (Caps Lock, Scroll Lock, the
  * Windows and menu keys, the extra ISO key, F13 and up). The keypad keys are always the keypad numbers, whatever Num
  * Lock says; Num Lock is K_PAUSE, as on Windows, where it shares Pause's scan code.
  */
@@ -89,7 +88,7 @@ static const byte in_sdl_keymap[SDL_SCANCODE_COUNT] =
 	[SDL_SCANCODE_RCTRL] = K_CTRL, [SDL_SCANCODE_RSHIFT] = K_SHIFT, [SDL_SCANCODE_RALT] = K_ALT,
 };
 
-// SDL mouse button to key number (SDL_BUTTON_LEFT is 1); 0 for the buttons the Windows layer does not read
+// SDL mouse button to key number (SDL_BUTTON_LEFT is 1); 0 for the buttons the game has no key for
 static const byte in_sdl_buttonmap[] = { 0, K_MOUSE1, K_MOUSE3, K_MOUSE2, K_MOUSE4, K_MOUSE5 };
 
 // an event's time (nanoseconds on SDL's clock) on the clock of the frame time and of key event times
@@ -163,7 +162,7 @@ void IN_Event (const SDL_Event *event)
 		break;
 
 	case SDL_EVENT_MOUSE_MOTION:
-		// relative motion of a mouse while the window holds it (touch and pen are not mice: the Windows layer never saw them)
+		// relative motion of a mouse while the window holds it (touch and pen are not mice)
 		if (in_sdl.grabbed && event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID)
 		{
 			in_sdl.dx += event->motion.xrel;

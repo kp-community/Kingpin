@@ -31,7 +31,7 @@ typedef struct
 } viddef_t;
 
 extern	viddef_t	viddef;				// global video state
-extern	cvar_t		*vid_ref, *vid_fullscreen, *vid_gamma, *vid_nativefs;	// the video menu's settings (win32/vid_dll.c, sdl/vid_sdl.c)
+extern	cvar_t		*vid_ref, *vid_fullscreen, *vid_gamma, *vid_nativefs;	// the video menu's settings (sdl/vid_sdl.c)
 
 // Video module initialisation etc
 void	VID_Init (void);
@@ -49,7 +49,6 @@ typedef struct
 int		VID_BuildModeList( void );
 const vidlistmode_t *VID_ListMode( int i );
 qboolean VID_ParseSize( const char *s, int *width, int *height );
-qboolean VID_DesktopSize( int *width, int *height );
 
 void	VID_MenuInit( void );
 void	VID_MenuDraw( void );
