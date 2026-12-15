@@ -85,6 +85,9 @@ typedef struct searchpath_s
 	char	filename[MAX_OSPATH];
 	pack_t	*pack;		// only one of filename / pack will be used
 	int		gamedir_rank;	// which game directory added this entry (higher = later = higher priority)
+	const char	*root;		// where that game directory is: "install", "home" or "cd" (the file service's source names)
+	char	gamedir[MAX_OSPATH];	// its name as the server spells it: "main", or what the game setting gives
+	int		pakindex;	// N of the pakN.pak this entry is, -1 for the directory
 	struct searchpath_s *next;
 } searchpath_t;
 
@@ -264,36 +267,47 @@ a seperate file.
 int file_from_pak = 0;
 
 /*
-The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
-a pak file (2: one of a downloaded pak's config files, which are found only when config is set), and msg gets the debug
-line to print ("" for none). Prints nothing and writes no global: the sound loader thread runs it. -1: not found, -2: the
-pak file cannot be opened again (msg is its name).
+Where the search found a file: the link that maps the name, or the search path entry that holds it (and the file's
+index in a pak file's table); a loose file or a link's target is open in file, a pak file is not opened.
 */
-static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config)
+typedef struct
+{
+	filelink_t		*link;
+	searchpath_t	*search;
+	int				packfile;
+	char			netpath[MAX_OSPATH];
+	FILE			*file;
+} fs_found_t;
+
+/*
+The search of FS_FOpenFile, FS_LoadFileThread and the file service (FS_ModuleOpen, FS_ModuleSource): links first, then
+the search path in order. config says a downloaded pak's config files are found too. regular skips a loose file that is a
+folder or a device (a name that is not a file). Prints nothing and writes no global: the sound loader thread runs it.
+When a link maps the name but its target cannot be opened, found->link is set and nothing is found.
+*/
+static qboolean FS_FindFile (const char *filename, qboolean config, qboolean regular, fs_found_t *found)
 {
 	searchpath_t	*search;
-	char			netpath[MAX_OSPATH];
 	pack_t			*pak;
 	int				i;
 	filelink_t		*link;
 
-	*file = NULL;
-	*frompak = 0;
-	msg[0] = 0;
+	memset (found, 0, sizeof(*found));
 
 	// check for links first
 	for (link = fs_links ; link ; link=link->next)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			*file = FS_fopen (netpath, "rb");
-			if (*file)
-			{		
-				snprintf (msg, msgsize, "link file: %s\n", netpath);
-				return FS_filelength (*file);
+			found->link = link;
+			snprintf (found->netpath, sizeof(found->netpath), "%s%s",link->to, filename+link->fromlength);
+			found->file = FS_fopen (found->netpath, "rb");
+			if (found->file && regular && !Sys_FileIsRegular (found->file, NULL))
+			{
+				fclose (found->file);
+				found->file = NULL;
 			}
-			return -1;
+			return found->file != NULL;
 		}
 	}
 
@@ -308,41 +322,81 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 		// look through all the pak file elements
 			pak = search->pack;
 			for (i=0 ; i<pak->numfiles ; i++)
-				if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
+				if (!Q_strcasecmp (pak->files[i].name, (char *)filename) && (config || !pak->files[i].config))
 				{	// found it!
-					*frompak = pak->files[i].config ? 2 : 1;
-				// open a new file on the pakfile
-					*file = fopen (pak->filename, "rb");
-					if (!*file)
-					{
-						snprintf (msg, msgsize, "%s", pak->filename);
-						return -2;
-					}
-					snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
-					fseek (*file, pak->files[i].filepos, SEEK_SET);
-					return pak->files[i].filelen;
+					found->search = search;
+					found->packfile = i;
+					return true;
 				}
 		}
 		else
 		{		
 	// check a file in the directory tree
 			
-			if (snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename) >= (int)sizeof(netpath)
-				|| !FS_FileExists (netpath))
+			if (snprintf (found->netpath, sizeof(found->netpath), "%s/%s",search->filename, filename) >= (int)sizeof(found->netpath)
+				|| !FS_FileExists (found->netpath))
 				continue;
 
-			*file = FS_fopen (netpath, "rb");
-			if (!*file)
+			found->file = FS_fopen (found->netpath, "rb");
+			if (found->file && regular && !Sys_FileIsRegular (found->file, NULL))
+			{
+				fclose (found->file);
+				found->file = NULL;
+			}
+			if (!found->file)
 				continue;
-			
-			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
-			return FS_filelength (*file);
+			found->search = search;
+			return true;
 		}
 		
 	}
+	return false;
+}
 
-	snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
-	return -1;
+/*
+FS_FindFile and the opening: *file is the open file (NULL when none), *frompak says whether it is in a pak file (2: one
+of a downloaded pak's config files), and msg gets the debug line to print ("" for none). Prints nothing and writes no
+global: the sound loader thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name).
+*/
+static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config, qboolean regular)
+{
+	fs_found_t		found;
+	pack_t			*pak;
+
+	*file = NULL;
+	*frompak = 0;
+	msg[0] = 0;
+
+	if (!FS_FindFile (filename, config, regular, &found))
+	{
+		if (!found.link)
+			snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
+		return -1;
+	}
+	if (found.link)
+	{
+		*file = found.file;
+		snprintf (msg, msgsize, "link file: %s\n", found.netpath);
+		return FS_filelength (*file);
+	}
+	if (found.search->pack)
+	{
+		pak = found.search->pack;
+		*frompak = pak->files[found.packfile].config ? 2 : 1;
+	// open a new file on the pakfile
+		*file = fopen (pak->filename, "rb");
+		if (!*file)
+		{
+			snprintf (msg, msgsize, "%s", pak->filename);
+			return -2;
+		}
+		snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
+		fseek (*file, pak->files[found.packfile].filepos, SEEK_SET);
+		return pak->files[found.packfile].filelen;
+	}
+	*file = found.file;
+	snprintf (msg, msgsize, "FindFile: %s\n", found.netpath);
+	return FS_filelength (*file);
 }
 
 int FS_FOpenFile (char *filename, FILE **file, int warn)
@@ -354,7 +408,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
 	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
-	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false, false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len >= 0 || warn)
@@ -474,9 +528,9 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 	int		len, pak;
 
 	*buffer = NULL;
-	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false, false);
 	if (len < 0)
-		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true);
+		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true, false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len < 0)
@@ -508,7 +562,7 @@ int FS_LoadFileThread (char *path, void **buffer)
 	byte	*buf;
 
 	*buffer = NULL;
-	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false, false);
 	if (len < 0)
 		return -1;
 	buf = malloc (len ? len : 1);
@@ -533,6 +587,57 @@ FS_FreeFile
 void FS_FreeFile (void *buffer)
 {
 	Z_Free (buffer);
+}
+
+/*
+=============
+FS_ModuleOpen
+
+The file service extension for game modules (server/sv_file.c): the file the server would read for the name, open at
+its first byte, and its length. A name that is a folder is not found. Returns FS_MODULE_OK, FS_MODULE_NOT_FOUND
+when there is none or FS_MODULE_IO_ERROR when its pak file cannot be opened again; *len is the length, negative when it does not fit an
+int (a file of 2 GiB or more). Prints nothing and changes nothing.
+=============
+*/
+int FS_ModuleOpen (const char *path, FILE **file, int *len)
+{
+	char		msg[MAX_OSPATH * 2 + 64];
+	int			frompak;
+	long long	size;
+
+	*len = FS_OpenFile ((char *)path, file, &frompak, msg, sizeof(msg), false, true);
+	if (!*file)
+		return *len == -2 ? FS_MODULE_IO_ERROR : FS_MODULE_NOT_FOUND;
+	// FS_filelength is an int of a long: a loose file's length is taken from the system, and one of 2 GiB or more is -1
+	if (!frompak && Sys_FileIsRegular (*file, &size))
+		*len = size > 0x7fffffff ? -1 : (int)size;
+	return FS_MODULE_OK;
+}
+
+/*
+=============
+FS_ModuleSource
+
+Which game directory and pak file supply the file FS_ModuleOpen would open, for the file service's source names: "root:gamedir/container", the
+container "-" for a loose file and pakN.pak for a pak file, or "link:-/-" for a file read through a link. The file is not read.
+False when it is not found. source holds FS_MODULE_SOURCE_BYTES.
+=============
+*/
+qboolean FS_ModuleSource (const char *path, char *source)
+{
+	fs_found_t	found;
+
+	if (!FS_FindFile (path, false, true, &found))
+		return false;
+	if (found.file)
+		fclose (found.file);
+	if (found.link)
+		Com_sprintf (source, FS_MODULE_SOURCE_BYTES, "link:-/-");
+	else if (found.search->pack)
+		Com_sprintf (source, FS_MODULE_SOURCE_BYTES, "%s:%s/pak%i.pak", found.search->root, found.search->gamedir, found.search->pakindex);
+	else
+		Com_sprintf (source, FS_MODULE_SOURCE_BYTES, "%s:%s/-", found.search->root, found.search->gamedir);
+	return true;
 }
 
 /*
@@ -692,7 +797,7 @@ refused:
 
 /*
 ================
-FS_AddGameDirectory
+FS_AddGameDirectoryAs
 
 Sets fs_gamedir, adds the directory to the head of the path,
 then loads and adds pak1.pak pak2.pak ... 
@@ -728,7 +833,7 @@ True when NAME is a Windows device name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, CO
 or 3 in Windows-1252 or UTF-8), with or without an extension and trailing spaces: such a name opens the device, not a file or folder.
 ================
 */
-static qboolean FS_ReservedDeviceName (const char *name)
+qboolean FS_ReservedDeviceName (const char *name)
 {
 	static const char	*const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$"};
 	const unsigned char	*d;
@@ -831,9 +936,9 @@ static void FS_ApplyPendingPak (const char *pakfile)
 
 /*
 Adds DIR, with the names of its folders on disk, and its pak files to the head of the search path with the rank
-fs_gamedir_rank, and makes it fs_gamedir.
+fs_gamedir_rank, and makes it fs_gamedir. root ("install", "home" or "cd") and gamedir (its name) say what it is.
 */
-static void FS_AddSearchDirectory (char *dir)
+static void FS_AddSearchDirectory (char *dir, const char *root, const char *gamedir)
 {
 	int				i;
 	searchpath_t	*search;
@@ -851,6 +956,9 @@ static void FS_AddSearchDirectory (char *dir)
 	search = Z_Malloc (sizeof(searchpath_t));
 	strcpy (search->filename, path);
 	search->gamedir_rank = fs_gamedir_rank;
+	search->root = root;
+	Com_sprintf (search->gamedir, sizeof(search->gamedir), "%s", gamedir);
+	search->pakindex = -1;
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
 
@@ -868,6 +976,9 @@ static void FS_AddSearchDirectory (char *dir)
 		search = Z_Malloc (sizeof(searchpath_t));
 		search->pack = pak;
 		search->gamedir_rank = fs_gamedir_rank;
+		search->root = root;
+		Com_sprintf (search->gamedir, sizeof(search->gamedir), "%s", gamedir);
+		search->pakindex = i;
 		search->next = fs_searchpaths;
 		fs_searchpaths = search;		
 	}
@@ -875,10 +986,18 @@ static void FS_AddSearchDirectory (char *dir)
 
 }
 
-void FS_AddGameDirectory (char *dir)
+static void FS_AddGameDirectoryAs (char *dir, const char *root, const char *gamedir)
 {
 	fs_gamedir_rank++;
-	FS_AddSearchDirectory (dir);
+	FS_AddSearchDirectory (dir, root, gamedir);
+}
+
+// the install folder's game directory DIR, named by the last part of its path (tests/loaders mounts a folder so)
+void FS_AddGameDirectory (char *dir)
+{
+	const char	*slash = strrchr (dir, '/');
+
+	FS_AddGameDirectoryAs (dir, "install", slash ? slash + 1 : dir);
 }
 
 /*
@@ -902,7 +1021,7 @@ static void FS_AddHomeDirectory (char *dir)
 	Com_sprintf (path, sizeof(path), "%s/%s/", home, dir);
 	FS_CreatePath (path);
 	path[strlen (path) - 1] = 0;
-	FS_AddSearchDirectory (path);
+	FS_AddSearchDirectory (path, "home", dir);
 }
 
 /*
@@ -1271,8 +1390,8 @@ void FS_SetGamedir (char *dir)
 	{
 		Cvar_FullSet ("gamedir", dir, CVAR_SERVERINFO|CVAR_NOSET);
 		if (fs_cddir->string[0])
-			FS_AddGameDirectory (va("%s/%s", fs_cddir->string, dir) );
-		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
+			FS_AddGameDirectoryAs (va("%s/%s", fs_cddir->string, dir), "cd", dir);
+		FS_AddGameDirectoryAs (va("%s/%s", fs_basedir->string, dir), "install", dir);
 		FS_AddHomeDirectory (dir);
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
@@ -1502,12 +1621,12 @@ void FS_InitFilesystem (void)
 	if (fs_cddir->string[0])
 		FS_CheckPathLength ("cddir", fs_cddir->string, 5);
 	if (fs_cddir->string[0])
-		FS_AddGameDirectory (va("%s/main", fs_cddir->string) );
+		FS_AddGameDirectoryAs (va("%s/main", fs_cddir->string), "cd", BASEDIRNAME);
 
 	//
 	// start up with baseq2 by default
 	//
-	FS_AddGameDirectory (va("%s/main", fs_basedir->string) );
+	FS_AddGameDirectoryAs (va("%s/main", fs_basedir->string), "install", BASEDIRNAME);
 
 	FS_AddHomeDirectory (BASEDIRNAME);
 

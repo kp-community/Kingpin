@@ -780,6 +780,15 @@ char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
 void	FS_FCloseFile (FILE *f);
 int		FS_filelength (FILE *f);
+
+// the file service extension for game modules (server/sv_file.c)
+#define FS_MODULE_SOURCE_BYTES	160		// room for any source name FS_ModuleSource writes
+#define FS_MODULE_OK		0
+#define FS_MODULE_NOT_FOUND	1
+#define FS_MODULE_IO_ERROR	2
+int		FS_ModuleOpen (const char *path, FILE **file, int *len);	// the file the server would read, open, and its length
+qboolean	FS_ModuleSource (const char *path, char *source);	// "root:gamedir/container" of that file (not read), false if not found
+qboolean	FS_ReservedDeviceName (const char *name);	// a Windows device name (CON, NUL, COM1...), with or without an extension
 // note: this can't be called from another DLL, due to MS libc issues
 
 int		FS_LoadFile (char *path, void **buffer);
@@ -968,6 +977,7 @@ void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception 
 void	Sys_Quit (void);
 char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
+qboolean	Sys_FileIsRegular (FILE *f, long long *size);	// an open file is a regular file, not a folder or a device; *size (if not NULL) is its length
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
 void	Sys_CopyProtect (void);
