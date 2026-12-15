@@ -561,11 +561,12 @@ cmd "say hello"
 wait 500
 ```
 
-- `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a
-  move command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value).
-  `cmd`: a string command (`say`, `say_team`, `players`, `score`, `info`, `download`, `nextdl`, `download5` or
-  `nextdl2`, with its arguments). `wait MSEC`: nothing is sent. A file holds at least one move; at its end the client
-  sends its last move again until it leaves.
+- `info`: the first is the userinfo the client connects with, a later one a userinfo change. `u MSEC field=...`: a move
+  command lasting MSEC milliseconds (the names of `usercmd_t`; a field it does not name keeps the last value). `cmd`: a
+  string command (`say`, `say_team`, `players`, `score`, `info`, `download`, `nextdl`, `download5`, `nextdl2`, and the
+  item and weapon commands `kill`, `use`, `drop`, `give`, `inven`, `invnext`, `invprev`, `invuse`, `invdrop`, `weapnext`
+  or `weapprev`, with its arguments). `wait MSEC`: nothing is sent. A file holds at least one move; at its end the
+  client sends its last move again until it leaves.
 - A file whose first line is `oob "TEXT"` is a query client's: it holds `oob` and `wait` lines only, at least one
   `oob`. At its join time it sends each text as a connectionless datagram, in order (the first word is `status`,
   `info`, `ping`, `ack` or `rcon`), and it never connects. A player's file has no `oob` line.

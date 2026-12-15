@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  *   info "<userinfo>"                      the first: the userinfo it connects with; later: a userinfo change
  *   u <msec> [field=value...]              a move command lasting msec milliseconds (rrfields.h's usercmd_t names);
  *                                          the fields it does not name keep the last move's values
- *   cmd "<command>"                        a string command a player's client sends (say, say_team, players, ...)
+ *   cmd "<command>"                        a string command a player's client sends (say, players, kill, use, ...)
  *   wait <msec>                            nothing is sent for msec milliseconds
  *   oob "<text>"                           a connectionless datagram (status, info, ping, ack, rcon)
  * A file whose first line is oob is a query client's: it holds oob and wait lines only and never connects; any other
@@ -36,7 +36,8 @@ See the GNU General Public License for more details.
 #define SVIN_LONGEST	600000	// the longest silence
 
 static const char	*commands[] = { "say", "say_team", "players", "score", "info", "download", "nextdl", "download5",
-	"nextdl2", NULL };
+	"nextdl2", "kill", "use", "drop", "give", "inven", "invnext", "invprev", "invuse", "invdrop", "weapnext", "weapprev",
+	NULL };
 static const char	*queries[] = { "status", "info", "ping", "ack", "rcon", NULL };
 
 // a string a client may send: no semicolon or control character, shorter than size, and no quote unless pairs allows
