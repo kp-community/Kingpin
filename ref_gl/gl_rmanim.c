@@ -250,8 +250,12 @@ static int Anim_ParseEvent (anim_parse_t *P, char **tok, int ntok, const char *l
 	k += 2;
 	if (k < ntok)
 	{
-		if (_stricmp (tok[k], "volume") || k + 1 >= ntok || !Anim_Number (tok[k + 1], &v) || v < -60 || v > 6)
+		if (_stricmp (tok[k], "volume"))
 			return Anim_Fail (P, label, lineno, "event: expected 'volume DB' (-60 to 6) after the sound, not '%s'", tok[k]);
+		if (k + 1 >= ntok)
+			return Anim_Fail (P, label, lineno, "event: volume needs a number of dB between -60 and 6");
+		if (!Anim_Number (tok[k + 1], &v) || v < -60 || v > 6)
+			return Anim_Fail (P, label, lineno, "event: '%s' is not a volume between -60 and 6 dB", tok[k + 1]);
 		e->volume = v == 0 ? 1.0f : (float)pow (10.0, v / 20.0);
 		k += 2;
 	}
@@ -498,8 +502,10 @@ static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *l
 		}
 		else if (!_stricmp (tok[k], "while") && L->control == RANIM_SHOT)
 		{
-			if (k + 1 >= ntok || !Anim_StateList (P, tok[k + 1], L->statemask, bad, sizeof(bad)))
-				return Anim_Fail (P, label, lineno, "layer '%s': while needs known states%s%s", tok[1], k + 1 < ntok ? ", not " : "", k + 1 < ntok ? bad : "");
+			if (k + 1 >= ntok)
+				return Anim_Fail (P, label, lineno, "layer '%s': while needs a state list", tok[1]);
+			if (!Anim_StateList (P, tok[k + 1], L->statemask, bad, sizeof(bad)))
+				return Anim_Fail (P, label, lineno, "layer '%s': unknown state '%s'", tok[1], bad);
 			k += 2;
 		}
 		else
