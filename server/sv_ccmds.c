@@ -423,6 +423,7 @@ void SV_ReadServerFile (void)
 	char	name[MAX_OSPATH], string[128];
 	char	comment[32];
 	char	mapcmd[MAX_TOKEN_CHARS];
+	cvar_t	*var;
 
 	Com_DPrintf("SV_ReadServerFile()\n");
 
@@ -438,6 +439,11 @@ void SV_ReadServerFile (void)
 
 	// read the mapcmd
 	FS_Read (mapcmd, sizeof(mapcmd), f);
+	mapcmd[sizeof(mapcmd) - 1] = 0;
+
+	// the running server goes first: its client table is sized by the maxclients in force now, and the saved cvars change that
+	if (svs.initialized)
+		SV_Shutdown ("Server restarted\n", true);
 
 	// read all CVAR_LATCH cvars
 	// these will be things like coop, skill, deathmatch, etc
@@ -445,7 +451,13 @@ void SV_ReadServerFile (void)
 	{
 		if (!fread (name, 1, sizeof(name), f))
 			break;
-		FS_Read (string, sizeof(string), f);
+		if (fread (string, 1, sizeof(string), f) != sizeof(string))
+			break;		// a record cut short ends the list
+		name[sizeof(name) - 1] = 0;
+		string[sizeof(string) - 1] = 0;
+		var = Cvar_FindVar (name);
+		if (var && !(var->flags & CVAR_LATCH))
+			continue;		// a save holds latched cvars only
 		Com_DPrintf ("Set %s = %s\n", name, string);
 		Cvar_ForceSet (name, string);
 	}

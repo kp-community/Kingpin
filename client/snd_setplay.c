@@ -296,10 +296,10 @@ void S_SetAttach (sfx_t *s)
 				SS_Finding (def, path, def->use_line, 0, S_SetReport, NULL, "'use': sound/%s is itself a 'use' of another sound (no chains: name the sound that holds the set)", def->use);
 			else
 			{
+				Com_DPrintf ("%s: plays the set of sound/%s\n", path, def->use);
 				Z_Free (set);
 				s->kp_set = t->kp_set;
 				s->kp_set->users++;
-				Com_DPrintf ("%s: plays the set of sound/%s\n", path, def->use);
 				return;
 			}
 		}

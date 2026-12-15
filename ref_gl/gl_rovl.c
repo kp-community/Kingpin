@@ -4427,6 +4427,8 @@ static float OVL_RayFrac (const mnode_t *node, const float *p1, const float *p2,
 // the first solid fraction of the segment p1..p2 in the world BSP, > 1 when none
 float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2)
 {
+	if (mod->submodels[0].headnode < 0)		// a world that is a single leaf has no nodes
+		return (mod->leafs[-1 - mod->submodels[0].headnode].contents & CONTENTS_SOLID) ? 0.0f : 2.0f;
 	return OVL_RayFrac (mod->nodes + mod->submodels[0].headnode, p1, p2, 0, 1);
 }
 
@@ -5381,7 +5383,8 @@ void OVL_Finish (model_t *mod)
 			mx[k] = in->maxs[k] + OVL_LEAF_EPS;
 		}
 		in->firstleaf = ovl.nleafs;
-		OVL_BoxLeafs (mod, mod->nodes + mod->submodels[0].headnode, mn, mx, &cap);
+		if (mod->submodels[0].headnode >= 0)
+			OVL_BoxLeafs (mod, mod->nodes + mod->submodels[0].headnode, mn, mx, &cap);
 		nbox = ovl.nleafs - in->firstleaf;
 		// surfaces on a hidden face are drawn in its place (OVL_DrawHosted); the others are seen through their piece's hidden faces, or
 		// (inside solid, a piece without a hide list) through the overlay's

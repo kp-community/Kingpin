@@ -42,7 +42,6 @@ typedef struct
 }	skel_mapline_t;
 
 #define SKEL_MAX_MAPLINES	1024
-#define MORPH_MAX_TEXT		65536			// the largest mapping text (X.frames) read
 
 // the range lines of a mapping text (other .frames keywords skipped): 1, else 0 and msg
 int			Skel_ParseMapping (const char *text, skel_mapline_t *lines, int *nlines, char *msg, int msgsize);

@@ -1331,7 +1331,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		inlineModel->firstmodelsurface = submodel->firstface;
 		inlineModel->nummodelsurfaces = submodel->numfaces;
 		inlineModel->firstnode = submodel->headnode;
-		if (inlineModel->firstnode >= loadmodel->numnodes)
+		if (inlineModel->firstnode >= loadmodel->numnodes || (inlineModel->firstnode < 0 && -1 - inlineModel->firstnode >= loadmodel->numleafs))
 			ri.Sys_Error (ERR_DROP, "Inline model %i has bad firstnode", subNum);
 		if (submodel->firstface < 0 || submodel->numfaces < 0 || submodel->firstface > loadmodel->numsurfaces - submodel->numfaces)
 			ri.Sys_Error (ERR_DROP, "Inline model %i has bad faces", subNum);

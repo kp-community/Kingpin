@@ -26,7 +26,6 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_rmodel.h"
 
-#define ANIM_MAX_TEXT		65536
 #define ANIM_MAX_TOKENS		64
 #define ANIM_MAX_USE_DEPTH	4
 #define ANIM_MIN_PERIOD		0.001f		// a free state's period, seconds: event times are stepped by it
@@ -57,13 +56,10 @@ static int Anim_Fail (anim_parse_t *P, const char *label, int lineno, const char
 	va_list	ap;
 
 	va_start (ap, fmt);
-	_vsnprintf (buf, sizeof(buf), fmt, ap);
+	vsnprintf (buf, sizeof(buf), fmt, ap);
 	va_end (ap);
-	buf[sizeof(buf) - 1] = 0;
 	if (P->msgsize > 0)
-		_snprintf (P->msg, P->msgsize, "%s line %i: %s", label, lineno, buf);
-	if (P->msgsize > 0)
-		P->msg[P->msgsize - 1] = 0;
+		snprintf (P->msg, P->msgsize, "%s line %i: %s", label, lineno, buf);
 	return 0;
 }
 
@@ -109,8 +105,7 @@ static int Anim_StateList (const anim_parse_t *P, const char *list, unsigned *ma
 {
 	char	buf[256], *p, *q;
 
-	_snprintf (buf, sizeof(buf), "%s", list);
-	buf[sizeof(buf) - 1] = 0;
+	snprintf (buf, sizeof(buf), "%s", list);
 	memset (mask, 0, sizeof(unsigned) * (RANIM_MAX_STATES / 32));
 	for (p = buf; *p; p = q)
 	{
@@ -124,8 +119,7 @@ static int Anim_StateList (const anim_parse_t *P, const char *list, unsigned *ma
 		s = Anim_FindState (P, p);
 		if (s < 0)
 		{
-			_snprintf (bad, badsize, "%s", p);
-			bad[badsize - 1] = 0;
+			snprintf (bad, badsize, "%s", p);
 			return 0;
 		}
 		mask[s >> 5] |= 1u << (s & 31);
@@ -180,8 +174,7 @@ static int Anim_SoundExists (const char *s)
 
 	if (!ri.FS_FileGamedir)
 		return 1;
-	_snprintf (p, sizeof(p), "sound/%s", s);
-	p[sizeof(p) - 1] = 0;
+	snprintf (p, sizeof(p), "sound/%s", s);
 	if (ri.FS_FileGamedir (p) >= 0)
 		return 1;
 	n = (int)strlen (p);
@@ -244,7 +237,7 @@ static int Anim_ParseEvent (anim_parse_t *P, char **tok, int ntok, const char *l
 		if (k + 1 < ntok)
 			return Anim_Fail (P, label, lineno, "event eject: unexpected '%s' (an eject event takes no sound and no volume)", tok[k + 1]);
 		e->kind = RANIM_EV_EJECT;
-		_snprintf (e->file, sizeof(e->file), "%s", P->file);
+		snprintf (e->file, sizeof(e->file), "%s", P->file);
 		e->volume = 0;
 		P->ne++;
 		return 1;
@@ -279,8 +272,7 @@ int RM_AnimResolveEject (ranim_def_t *def, const char *frames_path, char *msg, i
 	char	*slash;
 
 	def->eject[0] = 0;
-	strncpy (dir, frames_path, sizeof(dir) - 1);
-	dir[sizeof(dir) - 1] = 0;
+	snprintf (dir, sizeof(dir), "%s", frames_path);
 	slash = strrchr (dir, '/');
 	if (slash)
 		slash[1] = 0;
@@ -294,28 +286,27 @@ int RM_AnimResolveEject (ranim_def_t *def, const char *frames_path, char *msg, i
 		if (e->kind != RANIM_EV_EJECT)
 			continue;
 		if (!e->file[0])
-			_snprintf (full, sizeof(full), "%s", frames_path);
+			snprintf (full, sizeof(full), "%s", frames_path);
 		else if (strchr (e->file, '/') || strchr (e->file, '\\'))
-			_snprintf (full, sizeof(full), "%s", e->file);
+			snprintf (full, sizeof(full), "%s", e->file);
 		else
-			_snprintf (full, sizeof(full), "%s%s", dir, e->file);
-		full[sizeof(full) - 1] = 0;
+			snprintf (full, sizeof(full), "%s%s", dir, e->file);
 		n = (int)strlen (full);
 		if (n <= 7 || _stricmp (full + n - 7, ".frames") || n - 7 + 6 >= (int)sizeof(want))
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event eject: the line is written in '%s', which is not an X.frames file (the casing numbers are in the X.eject beside it)", e->line, full);
+			snprintf (msg, msgsize, "sidecar line %i: event eject: the line is written in '%s', which is not an X.frames file (the casing numbers are in the X.eject beside it)", e->line, full);
 			return 0;
 		}
 		memcpy (want, full, n - 7);
 		strcpy (want + n - 7, ".eject");
 		if (def->eject[0] && _stricmp (def->eject, want))
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event eject: the eject events of one declaration must come from one file (%s and %s)", e->line, def->eject, want);
+			snprintf (msg, msgsize, "sidecar line %i: event eject: the eject events of one declaration must come from one file (%s and %s)", e->line, def->eject, want);
 			return 0;
 		}
 		if (!def->eject[0] && ri.FS_FileGamedir && ri.FS_FileGamedir (want) < 0)
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event eject: %s does not exist (an eject event needs the X.eject beside the X.frames it is written in)", e->line, want);
+			snprintf (msg, msgsize, "sidecar line %i: event eject: %s does not exist (an eject event needs the X.eject beside the X.frames it is written in)", e->line, want);
 			return 0;
 		}
 		strcpy (def->eject, want);
@@ -336,7 +327,7 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 			continue;
 		if (!s)
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event clip '%s': this model has no clips (an original MD2 / MDX, or a replacement that is not skeletal): use 'event frame'",
+			snprintf (msg, msgsize, "sidecar line %i: event clip '%s': this model has no clips (an original MD2 / MDX, or a replacement that is not skeletal): use 'event frame'",
 				e->line, e->clip);
 			return 0;
 		}
@@ -345,7 +336,7 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 				break;
 		if (c == s->num_clips)
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event clip: unknown clip '%s'", e->line, e->clip);
+			snprintf (msg, msgsize, "sidecar line %i: event clip: unknown clip '%s'", e->line, e->clip);
 			return 0;
 		}
 		for (r = 0; r < s->num_ranges; r++)
@@ -360,7 +351,7 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 		}
 		if (r == s->num_ranges)
 		{
-			_snprintf (msg, msgsize, "sidecar line %i: event clip '%s' %g s: no range line maps that time", e->line, e->clip, e->seconds);
+			snprintf (msg, msgsize, "sidecar line %i: event clip '%s' %g s: no range line maps that time", e->line, e->clip, e->seconds);
 			return 0;
 		}
 	}
@@ -580,8 +571,7 @@ static int Anim_AutoStates (anim_parse_t *P, int loop, const char *label, int li
 			base[26] = 0;
 			for (i = 2; i < 1000; i++)
 			{
-				_snprintf (name, sizeof(name), "%s~%d", base, i);
-				name[sizeof(name) - 1] = 0;
+				snprintf (name, sizeof(name), "%s~%d", base, i);
 				if (Anim_FindState (P, name) < 0)
 					break;
 			}
@@ -666,10 +656,12 @@ static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label,
 				return Anim_Fail (P, label, lineno, "use is not available here");
 			if (depth >= ANIM_MAX_USE_DEPTH)
 				return Anim_Fail (P, label, lineno, "use nested more than %i deep", ANIM_MAX_USE_DEPTH);
-			buf = (char *)malloc (ANIM_MAX_TEXT + 1);
+			if (strlen (tok[1]) >= sizeof(P->file))
+				return Anim_Fail (P, label, lineno, "use: the path is %i characters or more", (int)sizeof(P->file));
+			buf = (char *)malloc (MAPPING_MAX_TEXT + 1);
 			if (!buf)
 				return Anim_Fail (P, label, lineno, "out of memory");
-			len = P->use (P->ctx, tok[1], buf, ANIM_MAX_TEXT);
+			len = P->use (P->ctx, tok[1], buf, MAPPING_MAX_TEXT);
 			if (len < 0)
 			{
 				free (buf);
@@ -680,7 +672,7 @@ static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label,
 				char	saved[RANIM_MAX_SOUND];
 
 				strcpy (saved, P->file);
-				_snprintf (P->file, sizeof(P->file), "%s", tok[1]);
+				snprintf (P->file, sizeof(P->file), "%s", tok[1]);
 				ok = Anim_ParseText (P, buf, tok[1], depth + 1);
 				strcpy (P->file, saved);
 			}
@@ -842,7 +834,7 @@ ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_n
 	P = (anim_parse_t *)calloc (1, sizeof(*P));
 	if (!P)
 	{
-		_snprintf (msg, msgsize, "out of memory");
+		snprintf (msg, msgsize, "out of memory");
 		return NULL;
 	}
 	P->num_frames = num_frames;
@@ -868,7 +860,7 @@ ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_n
 	mem = (char *)calloc (1, sz);
 	if (!mem)
 	{
-		_snprintf (msg, msgsize, "out of memory");
+		snprintf (msg, msgsize, "out of memory");
 		free (P);
 		return NULL;
 	}
@@ -944,10 +936,9 @@ static int Anim_LoadUse (void *ctx, const char *path, char *buf, int bufsize)
 	int					n;
 
 	if (strchr (path, '/') || strchr (path, '\\'))
-		_snprintf (full, sizeof(full), "%s", path);
+		snprintf (full, sizeof(full), "%s", path);
 	else
-		_snprintf (full, sizeof(full), "%s%s", c->dir, path);
-	full[sizeof(full) - 1] = 0;
+		snprintf (full, sizeof(full), "%s%s", c->dir, path);
 	if (!ri.FS_LoadFile || strstr (full, ".."))
 		return -1;
 	n = ri.FS_LoadFile (full, &data);
@@ -983,14 +974,14 @@ static int Anim_CheckSkeletal (const rmodel_t *rm, const ranim_def_t *def, char 
 				r = NULL;
 		if (!r)
 		{
-			_snprintf (msg, msgsize, "loop state '%s' must lie in one range of the skeletal mapping", st->name);
+			snprintf (msg, msgsize, "loop state '%s' must lie in one range of the skeletal mapping", st->name);
 			return 0;
 		}
 		step = r->count > 1 ? (r->t1 - r->t0) / (r->count - 1) : 0.1f;
 		tend = s->frame_t[st->first] + step * st->count;
 		if (tend > s->clips[r->clip].duration + 1e-3f)
 		{
-			_snprintf (msg, msgsize, "loop state '%s' needs the clip '%s' to run to %.3f s (the loop point), it is %.3f s long",
+			snprintf (msg, msgsize, "loop state '%s' needs the clip '%s' to run to %.3f s (the loop point), it is %.3f s long",
 				st->name, s->clips[r->clip].name, tend, s->clips[r->clip].duration);
 			return 0;
 		}
@@ -1029,10 +1020,10 @@ int RM_AnimAttach (rmodel_t *rm, const char *name, char *msg, int msgsize)
 			ri.FS_FreeFile (buf);
 		return 0;
 	}
-	if (n > ANIM_MAX_TEXT)
+	if (n > MAPPING_MAX_TEXT)
 	{
 		ri.FS_FreeFile (buf);
-		_snprintf (msg, msgsize, "%s is larger than %i bytes", side, ANIM_MAX_TEXT);
+		snprintf (msg, msgsize, "%s is larger than %i bytes", side, MAPPING_MAX_TEXT);
 		return -1;
 	}
 	text = (char *)malloc (n + 1);
