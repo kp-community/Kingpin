@@ -104,7 +104,6 @@ const char	*KPLog_Q (const char *s);				// s quoted for logfmt (8 rotating buffe
 // executable). The SHA-256 is computed on Windows only for now ("unknown" elsewhere)
 void		KPLog_Module (const char *what, void *module);
 void		KPLog_Header (const char *event, const char *fmt, ...) KP_PRINTF (2, 3);	// always in the log file, debug on the console
-const char	*KPLog_ShimDlls (void);					// Windows compatibility fix DLLs in this process ("AcGenral,AcSpecfc" or "-")
 int			KPLog_FrameCount (void);
 unsigned	KPLog_Count (int level);				// records of that level made so far (an event's warnings=N: the difference)
 double		KPLog_Time (void);						// seconds since KPLog_Init
@@ -132,21 +131,13 @@ int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 
 // the crash report (sys_crash.c). Neither allocates or waits for the lock.
-// KPLog_DumpRing writes the whole ring to file (a HANDLE on Windows, a file descriptor elsewhere),
-// oldest first, in the file format and through its privacy filter. KPLog_CrashLine writes an error record (text shorter
-// than 4096 characters) and flushes the log file at once.
-#ifdef _WIN32
-typedef void	*kplog_file_t;
-#else
-typedef int		kplog_file_t;
-#endif
-void		KPLog_DumpRing (kplog_file_t file);
+// KPLog_DumpRing writes the whole ring to file (kplog_file_t: defined by each platform, in win32/winquake.h and
+// unix/unix_local.h), oldest first, in the file format and through its privacy filter. KPLog_CrashLine writes an error
+// record (text shorter than 4096 characters) and flushes the log file at once.
+typedef struct kplog_file_s	kplog_file_t;
+void		KPLog_DumpRing (kplog_file_t *file);
 void		KPLog_CrashLine (const char *text);
 const char	*KPLog_FileName (void);					// the open log file's path, "" when there is none
-#ifdef _WIN32
-struct _OSVERSIONINFOW;
-int			KPLog_OsVersion (struct _OSVERSIONINFOW *v);
-#endif
 
 #endif	// KPLOG_REF
 

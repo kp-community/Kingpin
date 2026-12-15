@@ -21,4 +21,10 @@ See the GNU General Public License for more details.
 int		Sys_ConsoleInputFd (void);	// the descriptor console input is read from, -1 when there is none; NET_Sleep wakes on it
 int		Sys_QuitSignal (void);		// the termination signal received (SIGTERM, SIGINT, SIGHUP), 0 when none
 
+// a file the log writes to (kplog.h)
+struct kplog_file_s
+{
+	int		fd;
+};
+
 #endif	// UNIX_LOCAL_H

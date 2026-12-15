@@ -29,6 +29,16 @@ extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
 extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
 
+// a file the log writes to (kplog.h)
+struct kplog_file_s
+{
+	HANDLE	h;
+};
+
+// kplog_win.c: facts about the Windows the game runs on
+const char	*KPLog_ShimDlls (void);		// compatibility fix DLLs in this process ("AcGenral,AcSpecfc" or "-")
+int			KPLog_OsVersion (OSVERSIONINFOW *v);	// the real version (RtlGetVersion); 0 when it cannot be read
+
 // win_focus.c: the game window's focus (keyboard hook, Alt+Tab, focus log events)
 void WIN_FocusInit (void);				// win_allowalttab, vid_front, vid_winstate, minimize; installs the keyboard hook
 void WIN_FocusShutdown (void);			// removes the keyboard hook
