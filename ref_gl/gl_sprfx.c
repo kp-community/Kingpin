@@ -663,6 +663,24 @@ void SPR_SetBlend (spr_t *sprite)
 
 /*
 =================
+SPR_Count
+
+The number of live sprites (r_speeds, and the engine's cl_stats through LogFields)
+=================
+*/
+int SPR_Count (void)
+{
+	int		type, count = 0;
+	spr_t	*sprite;
+
+	for (type = 0; type < MAX_SPR_TYPES; type++)
+		for (sprite = spr_lists[type]; sprite; sprite = sprite->next)
+			count++;
+	return count;
+}
+
+/*
+=================
 SPR_DrawAll
 
 Every live sprite, type by type: one texture and blend function per type.

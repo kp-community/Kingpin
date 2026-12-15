@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from loaders.cases import Case, Ok, Refuse
 from loaders.cases.pak import TYPES
 
-REFUSED = r"a name with .* not allowed"
+REFUSED = r"a name that leaves the game folders, or with .*, a backslash or a leading slash, is not allowed"
 
 INSIDE = (
     ("none", "", "no sky"),

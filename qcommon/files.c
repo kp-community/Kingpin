@@ -1059,7 +1059,7 @@ qboolean FS_NameInGameUnder (const char *prefix, const char *name)
 		if (!*p)
 			return true;
 	}
-	Com_Printf ("%s: a name with \"..\", \":\" or a leading slash is not allowed\n", name);
+	Com_Printf ("%s: a name that leaves the game folders, or with \":\", a backslash or a leading slash, is not allowed\n", name);
 	return false;
 }
 

@@ -33,7 +33,7 @@ from loaders.formats.text import (
     lines,
 )
 
-NOT_ALLOWED = r"a name with .* not allowed"
+NOT_ALLOWED = r"a name that leaves the game folders, or with .*, a backslash or a leading slash, is not allowed"
 
 
 def make(
@@ -633,7 +633,10 @@ def command_cases() -> Iterator[Case]:
             f"exec of {name!r}: {doc}",
             f"exec {name}\nkprec after\n".encode(),
             calls(local("after")),
-            printed=console(f'{name}: a name with "..", ":" or a leading slash is not allowed'),
+            printed=console(
+                f'{name}: a name that leaves the game folders, or with ":", a backslash or a leading slash, '
+                "is not allowed"
+            ),
             was="accept-unsafe",
             more=nested,
         )
