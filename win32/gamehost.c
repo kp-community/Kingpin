@@ -703,10 +703,11 @@ THE ENGINE'S CALLS
 */
 
 // the results follow
-static void Host_BeginReturn (void)
+static void Host_BeginReturn (qboolean edicts)
 {
 	Host_PutCvarWrites ();
-	Host_PutAllEdicts ();
+	if (edicts)
+		Host_PutAllEdicts ();
 	GH_PutInt (&out, GH_OP_END);
 }
 
@@ -858,7 +859,7 @@ static void Host_RunCall (void)
 	{
 	case GH_LOAD:
 		error = Host_LoadGame ();
-		Host_BeginReturn ();
+		Host_BeginReturn (true);
 		GH_PutString (&out, error);
 		GH_PutInt (&out, error ? 0 : ge->apiversion);
 		Host_Send (GH_RETURN);
@@ -901,7 +902,7 @@ static void Host_RunCall (void)
 			result = ge->ClientConnect (ent, string);
 		else
 			ge->ClientUserinfoChanged (ent, string);
-		Host_BeginReturn ();
+		Host_BeginReturn (true);
 		GH_PutString (&out, string);
 		GH_PutInt (&out, result);
 		Host_Send (GH_RETURN);
@@ -921,14 +922,7 @@ static void Host_RunCall (void)
 		pm_snap_nearest = GH_GetInt (&in);
 		ge->ClientThink (ent, &cmd);
 		pm_snap_nearest = false;
-		// A player's command returns no edicts (there are many a second, from every player, and comparing every edict
-		// after each is most of the host's work). The engine uses the edicts to build the frames, after RunFrame returns
-		// them; what the game changed here goes with the next call that returns edicts, and the clients' edicts go before
-		// any sound or multicast (Host_PutClientEdicts).
-		Host_PutCvarWrites ();
-		GH_PutInt (&out, GH_OP_END);
-		Host_Send (GH_RETURN);
-		return;
+		break;
 
 	case GH_RUNFRAME:
 		ge->RunFrame ();
@@ -939,7 +933,11 @@ static void Host_RunCall (void)
 	default:
 		Com_Error (ERR_FATAL, "Game host: bad call %i", call);
 	}
-	Host_BeginReturn ();
+	// A player's command returns no edicts: there are many a second, from every player, and comparing every edict after
+	// each is most of the host's work. The engine uses the edicts to build the frames, after RunFrame returns them; what
+	// the game changed here goes with the next call that returns edicts, and the clients' edicts go before any sound or
+	// multicast (Host_PutClientEdicts).
+	Host_BeginReturn (call != GH_CLIENTTHINK);
 	Host_Send (GH_RETURN);
 }
 
