@@ -412,9 +412,9 @@ def props_value_cases() -> Iterator[Case]:
     yield value_case("count_one_two", "PROPS-16", "lighting ambient = 1, 2\n", why="expected one number")
     yield value_case("count_rgb_two", "PROPS-16", "lighting rgb = 1, 2\n", why="expected three numbers")
     yield value_case("count_lights_three", "PROPS-16", "lighting lights = 1, 1, 1\n", why="wrong count of numbers")
-    yield value_case("count_frames_one", "PROPS-16", "frames = 2\n", "effects", why="expected three numbers")
+    yield value_case("count_frames_one", "PROPS-16", "frames = 2\n", "effects", why="expected two numbers")
     yield value_case(
-        "count_ramp_nine", "PROPS-16", "ramp = 1, 2, 3, 4, 5, 6, 7, 8, 9\n", "effects", why="expected three numbers"
+        "count_ramp_nine", "PROPS-16", "ramp = 1, 2, 3, 4, 5, 6, 7, 8, 9\n", "effects", why="expected ten numbers"
     )
     # ranges, both ends
     ranges = (
@@ -1115,7 +1115,7 @@ def props_effect_cases() -> Iterator[Case]:
         ("nine", "ramp = 1, 2, 3, 4, 5, 6, 7, 8, 9\n"),
         ("eleven", "ramp = 1, 2, 3, 4, 5, 6, 7, 8, 9, 0.5, 1\n"),
     ):
-        yield value_case(f"ramp_{label}", "PROPS-39", text, "effects", why="expected three numbers")
+        yield value_case(f"ramp_{label}", "PROPS-39", text, "effects", why="expected ten numbers")
     for label, v in (("zero", "0"), ("one", "1"), ("above", "1.5")):
         yield value_case(
             f"ramp_threshold_{label}",
