@@ -653,10 +653,8 @@ static void Morph_TanTris (const gmorph_t *m, int d, int g0, int part0, gltf_tan
 // the node's tangents and its nx split copies into btan and xsrc, the global vertex of each of its corners into pcorner: 0 out of memory
 static int Morph_TanOutput (gmorph_t *m, int d, int g0, int part0, const gltf_tan_t *tn, int nx)
 {
-	const cgltf_mesh	*mesh = m->in.dnl[d]->mesh;
-	const int			nv = m->nv, nd = tn->n;
-	cgltf_size			ci, q;
-	int					t = 0, part, k;
+	const int	nv = m->nv, nd = tn->n;
+	int			k;
 
 	if (nx)
 	{
@@ -676,23 +674,7 @@ static int Morph_TanOutput (gmorph_t *m, int d, int g0, int part0, const gltf_ta
 		memcpy (m->btan + (size_t)(nv + m->nextra + k) * 4, tn->vt + (size_t)(nd + k) * 4, 4 * sizeof(float));
 		m->xsrc[m->nextra + k] = g0 + tn->src[nd + k];
 	}
-	for (ci = 0, part = part0; ci < mesh->primitives_count; ci++, part++)
-	{
-		const cgltf_size	count = Gltf_PrimIndices (&mesh->primitives[ci]);
-		int					*pc = (int *)malloc (((size_t)count + 1) * sizeof(int));
-
-		m->pcorner[part] = pc;
-		if (!pc)
-			return 0;
-		for (q = 0; q + 2 < count; q += 3, t++)
-			for (k = 0; k < 3; k++)
-			{
-				int		c = tn->corner[t * 3 + k];
-
-				pc[q + k] = c < nd ? g0 + c : nv + m->nextra + (c - nd);
-			}
-	}
-	return 1;
+	return Gltf_TanCorners (tn, m->in.dnl[d]->mesh, g0, nv + m->nextra, m->pcorner + part0);
 }
 
 // node d's tangents; *part0: the node's first primitive, then the next node's

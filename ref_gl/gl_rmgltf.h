@@ -82,6 +82,7 @@ typedef struct
 int		Gltf_TanAlloc (gltf_tan_t *t);										// 0: out of memory
 void	Gltf_TanFree (gltf_tan_t *t);
 int		Gltf_NodeTangents (gltf_tan_t *t);									// the number of split copies, -1 with t->msg
+int		Gltf_TanCorners (const gltf_tan_t *t, const cgltf_mesh *mesh, int g0, int xbase, int **pc);	// corners -> model vertices; 0: out of memory
 
 // what RM_LoadGltf hands the checks and the loaders: its own arguments, the file's names and the parsed file's drawn mesh nodes
 typedef struct

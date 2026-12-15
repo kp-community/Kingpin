@@ -577,8 +577,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 {
 	const cgltf_mesh	*mesh = gs->in.dnl[tn->d]->mesh;
-	cgltf_size			ci, q;
-	int					v, t = 0;
+	int					v;
 
 	if (nx)
 	{
@@ -595,22 +594,9 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 	}
 	for (v = 0; v < tn->t.n; v++)
 		memcpy (gs->gv[tn->g0 + v].tan, tn->t.vt + v * 4, 4 * sizeof(float));
-	for (ci = 0; ci < mesh->primitives_count; ci++, (*part)++)
-	{
-		const cgltf_size	count = Gltf_PrimIndices (&mesh->primitives[ci]);
-		int					*pc = (int *)malloc (((size_t)count + 1) * sizeof(int));
-
-		gs->pcs[*part] = pc;
-		if (!pc)
-			return 0;
-		for (q = 0; q + 2 < count; q += 3, t++)
-			for (v = 0; v < 3; v++)
-			{
-				int		c = tn->t.corner[t * 3 + v];
-
-				pc[q + v] = c < tn->t.n ? tn->g0 + c : gs->ngv + (c - tn->t.n);
-			}
-	}
+	if (!Gltf_TanCorners (&tn->t, mesh, tn->g0, gs->ngv, gs->pcs + *part))
+		return 0;
+	*part += (int)mesh->primitives_count;
 	return 1;
 }
 

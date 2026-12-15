@@ -1998,6 +1998,31 @@ int Gltf_NeedTangents (const cgltf_node *const *dnl, int ndn)
 	return 0;
 }
 
+// the model vertex of every triangle corner of a mesh node's primitives after its tangent split, into pc[0 .. primitives): the node's
+// vertices are numbered from g0, its split copies from xbase. 0: out of memory
+int Gltf_TanCorners (const gltf_tan_t *t, const cgltf_mesh *mesh, int g0, int xbase, int **pc)
+{
+	cgltf_size	ci, q;
+	int			tri = 0, k;
+
+	for (ci = 0; ci < mesh->primitives_count; ci++)
+	{
+		const cgltf_size	count = Gltf_PrimIndices (&mesh->primitives[ci]);
+
+		pc[ci] = (int *)malloc (((size_t)count + 1) * sizeof(int));
+		if (!pc[ci])
+			return 0;
+		for (q = 0; q + 2 < count; q += 3, tri++)
+			for (k = 0; k < 3; k++)
+			{
+				const int	c = t->corner[tri * 3 + k];
+
+				pc[ci][q + k] = c < t->n ? g0 + c : xbase + (c - t->n);
+			}
+	}
+	return 1;
+}
+
 void Gltf_FreeCorners (int **pc, int nparts)
 {
 	int		k;
