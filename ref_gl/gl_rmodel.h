@@ -105,6 +105,7 @@ typedef struct rm_skel_s
 	float			*k;						// [nj][16] inverse bind matrix times (Quake -> glTF axes): what the pose multiplies the bind vertex by
 	int				num_clips;				rm_clip_t		*clips;
 	int				num_ranges;				rm_range_t		*ranges;
+	int				num_frames;				// the frames of frame_range and frame_t
 	int				*frame_range;			// [num_frames] index into ranges, -1 = frame not covered (rest pose)
 	float			*frame_t;				// [num_frames] clip time of the frame
 	int				num_palettes;

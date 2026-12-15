@@ -1084,6 +1084,7 @@ static int Skin_Skeleton (gskin_t *gs)
 	memcpy (sk->pal_first, gs->palfirst, (size_t)gs->npal * sizeof(int));
 	memcpy (sk->pal_count, gs->palcount, (size_t)gs->npal * sizeof(int));
 	memcpy (sk->pal_joints, gs->palj, (size_t)gs->pjn);
+	sk->num_frames = nf;
 	sk->frame_range = (int *)RM_AllocArray (arena, nf, sizeof(int));
 	sk->frame_t = (float *)RM_AllocArray (arena, nf, sizeof(float));
 	if (gs->has_static_free)
