@@ -13,17 +13,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 
-// ref_version.h -- the renderer's version and name: the one place to change them (the version resource, the start-up console
-// line, GetRefVersion and the problem reports read them)
+// ref_version.h -- the project's name and the renderer's version: the one place to change them (the version
+// resources, the start-up console line, GetRefVersion and the problem reports read them)
 
 #ifndef REF_VERSION_H
 #define REF_VERSION_H
 
 #define REF_PRODUCT_NAME		"Community Kingpin"
-// the folders of the problem reports (gl_crash.c): in the game folder, and under %LOCALAPPDATA% when that cannot be written;
-// a folder name has no spaces
-#define REF_REPORTS_DIR			"community-kingpin-reports"
+// problem reports go to REF_REPORTS_DIR in the game folder, or to REF_LOCAL_DIR\reports under %LOCALAPPDATA%
 #define REF_LOCAL_DIR			"community-kingpin"
+#define REF_REPORTS_DIR			REF_LOCAL_DIR "-reports"
 #define REF_VERSION_MAJOR		1
 #define REF_VERSION_MINOR		3
 #define REF_VERSION_PATCH		0

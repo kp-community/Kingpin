@@ -16,8 +16,9 @@ See the GNU General Public License for more details.
 /*
  * gl_crash.c: problem reports.
  *
- * Reports go to <gamedir>/community-kingpin-reports/<date-time>-<kind>/ (or %LOCALAPPDATA%\community-kingpin\reports when the game
- * folder cannot be written), one folder per problem, for the player to attach to a bug report. Nothing is sent anywhere.
+ * Reports go to <gamedir>/community-kingpin-reports/<date-time>-<kind>/ (or %LOCALAPPDATA%\community-kingpin\reports
+ * when the game folder cannot be written), one folder per problem, for the player to attach to a bug report. Nothing is
+ * sent anywhere.
  *
  *  - The session record: a small file mapped into memory while the renderer runs (session.dat). It holds the build,
  *    the host, Windows and GL versions, what the renderer is doing (stage, console command, map, last asset, frame
@@ -892,8 +893,7 @@ static void CR_Previous (const char *file)
 }
 
 static const char cr_readme[] =
-	REF_PRODUCT_NAME " problem reports\r\n"
-	"=================================\r\n\r\n"
+	REF_PRODUCT_NAME " problem reports\r\n\r\n"
 	"Each folder here is one problem: a crash, a fatal error, a session that ended unexpectedly, or a report made\r\n"
 	"with the r_bugreport console command. To report a problem, zip the folder and attach it to your bug report, with what\r\n"
 	"you were doing. Nothing is ever sent anywhere by the renderer.\r\n\r\n"

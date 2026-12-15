@@ -1,4 +1,4 @@
-# The Community Kingpin renderer: an OpenGL renderer for Kingpin: Life of Crime
+# Community Kingpin's OpenGL renderer for Kingpin: Life of Crime
 
 A replacement `ref_gl.dll` for *Kingpin: Life of Crime* (Xatrix, 1999; Quake II engine), under the GNU General Public
 License, version 2 or later (`LICENSE`). Based on id Software's Quake II 3.19 renderer; the Kingpin-specific rendering is
