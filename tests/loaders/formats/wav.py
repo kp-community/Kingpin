@@ -158,7 +158,7 @@ def u32(d: bytes, p: int) -> int:
 def check(d: bytes) -> Info | str:  # noqa: C901, PLR0911, PLR0912, PLR0915
     """the values the check gives a file, or the key of the reason it refuses it: not_wav, length, truncated, no_fmt,
     short_fmt, extensible, codec, valid_bits, channels, bits, align, rate, no_data, whole, no_samples, frames, cue,
-    loop_start, loop_end"""
+    loop_start, loop_end, riff_size"""
     n = len(d)
     if n < 12 or d[:4] != b"RIFF" or d[8:12] != b"WAVE":
         return "not_wav"
@@ -236,6 +236,8 @@ def check(d: bytes) -> Info | str:  # noqa: C901, PLR0911, PLR0912, PLR0915
             if loopstart + looplen > 0:
                 frames = loopstart + looplen
     retail = int(plain == PCM and channels == 1 and bits in (8, 16) and rate <= SND_RETAIL_MAX_RATE)
+    if retail and u32(d, 4) >= 2**31:
+        return "riff_size"
     return Info(tag, channels, rate, bits, frames, loopstart, datapos, retail)
 
 
@@ -260,6 +262,7 @@ REASONS = {
     "cue": r"^the cue chunk is \d+ bytes, a cue point needs 28$",
     "loop_start": r"^loop start -?\d+ \(cue point\) is not inside the \d+ sample frames$",
     "loop_end": r"^loop end -?\d+ \(cue point \+ LIST mark length\) is past the end",
+    "riff_size": r"^the RIFF size \(\d+\) is 0x80000000 or more: a mono 8 or 16 bit file with it cannot be read$",
 }
 
 

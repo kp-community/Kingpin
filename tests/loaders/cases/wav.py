@@ -149,16 +149,15 @@ def header_cases() -> Iterator[Case]:
             f"a file whose RIFF size is {size}",
             wav.wav([wav.fmt(), wav.data(wav.pcm_data(8))], riff_size=size),
         )
-    # the whole-file check does not read the RIFF size; the 1999 walk of a mono 8 or 16 bit file reads it as a signed
-    # length
+    # the 1999 walk of a mono 8 or 16 bit file reads the RIFF size as a signed length, so the check refuses it there;
+    # a file the float path plays does not read it
     for size in (0x80000000, 0xFFFFFFFF):
         yield sound(
             f"wav.header.riff_size_{size:x}",
             "WAV-01",
-            f"a mono 16-bit file whose RIFF size is {size:#x}: the check takes it, the 1999 walk does not",
+            f"a mono 16-bit file whose RIFF size is {size:#x}: refused",
             wav.wav([wav.fmt(), wav.data(wav.pcm_data(8))], riff_size=size),
             "drop",
-            engine_is=Refuse(r"Missing RIFF/WAVE chunks"),
         )
         yield sound(
             f"wav.header.riff_size_{size:x}_stereo",
