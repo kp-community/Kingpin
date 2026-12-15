@@ -36,12 +36,16 @@ SV_FindIndex
 int SV_FindIndex (char *name, int start, int max, qboolean create)
 {
 	int		i;
+	char	key[MAX_QPATH];
 	
 	if (!name || !name[0])
 		return 0;
 
+	// a configstring holds MAX_QPATH - 1 characters: a longer name is cut the same way to look it up and to store it
+	snprintf (key, sizeof(key), "%s", name);
+
 	for (i=1 ; i<max && sv.configstrings[start+i][0] ; i++)
-		if (!strcmp(sv.configstrings[start+i], name))
+		if (!strcmp(sv.configstrings[start+i], key))
 			return i;
 
 	if (!create)
@@ -50,7 +54,7 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 	if (i == max)
 		Com_Error (ERR_DROP, "*Index: overflow [%i]", start);
 
-	strncpy (sv.configstrings[start+i], name, sizeof(sv.configstrings[i]));
+	snprintf (sv.configstrings[start+i], sizeof(sv.configstrings[i]), "%s", key);
 
 	if (sv.state != ss_loading)
 	{	// send the update to everyone

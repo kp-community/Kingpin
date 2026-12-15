@@ -55,8 +55,7 @@ static void CL_AnimPrint (const char *fmt, ...)
 	va_list		ap;
 
 	va_start (ap, fmt);
-	_vsnprintf (text, sizeof(text), fmt, ap);
-	text[sizeof(text) - 1] = 0;
+	vsnprintf (text, sizeof(text), fmt, ap);
 	va_end (ap);
 	if (cl_animlog && cl_animlog->string[0])
 	{
@@ -116,8 +115,13 @@ static void CL_AnimDebugReq (int handle, const char *who, float T, const ranim_r
 	char	s[256];
 	int		i, n = 0;
 
-	for (i = 0; i < rq->num_samples; i++)
-		n += _snprintf (s + n, sizeof(s) - n, " s%i=%.6f/%.6f/%i+%i%s", i, rq->samples[i].pos, rq->samples[i].weight, rq->samples[i].first, rq->samples[i].count, (rq->samples[i].flags & RANIM_LOOP) ? "L" : "");
+	s[0] = 0;
+	for (i = 0; i < rq->num_samples && n < (int)sizeof(s) - 1; i++)
+	{
+		int		k = snprintf (s + n, sizeof(s) - n, " s%i=%.6f/%.6f/%i+%i%s", i, rq->samples[i].pos, rq->samples[i].weight, rq->samples[i].first, rq->samples[i].count, (rq->samples[i].flags & RANIM_LOOP) ? "L" : "");
+
+		n = k < 0 || k >= (int)sizeof(s) - n ? (int)sizeof(s) - 1 : n + k;		// a cut-off sample list ends the text
+	}
 	CL_AnimPrint ("anim req h=%i %sT=%.3f u=%.4f n=%i%s off=%.6f,%.6f,%.6f ang=%.6f,%.6f,%.6f", handle, who, T, cl.lerpfrac, rq->num_samples, s,
 		rq->offset[0], rq->offset[1], rq->offset[2], rq->angles[0], rq->angles[1], rq->angles[2]);
 }

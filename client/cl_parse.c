@@ -1971,7 +1971,7 @@ void CL_ParseStartSoundPacket(void)
 	{	// entity reletive
 		channel = MSG_ReadShort(&net_message); 
 		ent = channel>>3;
-		if (ent > MAX_EDICTS)
+		if (ent < 0 || ent >= MAX_EDICTS)
 			Com_Error (ERR_DROP,"CL_ParseStartSoundPacket: ent = %i", ent);
 
 		channel &= 7;

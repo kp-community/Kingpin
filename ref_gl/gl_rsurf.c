@@ -1955,7 +1955,7 @@ void GL_CreateSurfaceLightmap (msurface_t *surf)
 		LM_InitBlock();
 		if ( !LM_AllocBlock( smax, tmax, &surf->light_s, &surf->light_t ) )
 		{
-			ri.Sys_Error( ERR_FATAL, "Consecutive calls to LM_AllocBlock(%d,%d) failed\n", smax, tmax );
+			ri.Sys_Error( ERR_DROP, "Consecutive calls to LM_AllocBlock(%d,%d) failed\n", smax, tmax );
 			return;
 		}
 	}

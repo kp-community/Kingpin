@@ -25,6 +25,7 @@ See the GNU General Public License for more details.
 
 #define RM_MAX_FRAMES	1024			// sfxentry_t.framemask is 128 bytes; the largest model in the install has 930 frames
 #define RM_MAX_RENDERVERTS	65535		// 16-bit indices
+#define MAPPING_MAX_TEXT	65536		// the largest mapping text (X.frames or extras.kingpin.frames), in bytes
 
 typedef enum { RM_SRC_MD2, RM_SRC_MDX } rm_source_t;
 
@@ -71,9 +72,11 @@ typedef struct
 	float	*times, *vals;
 } rm_track_t;
 
+#define RM_CLIP_NAME	32					// a clip's name, with its end
+
 typedef struct
 {
-	char		name[32];
+	char		name[RM_CLIP_NAME];
 	float		duration;				// last key time of any channel
 	rm_track_t	*tracks;				// [num_joints][3]: translation, rotation, scale
 } rm_clip_t;
@@ -105,6 +108,7 @@ typedef struct rm_skel_s
 	float			*k;						// [nj][16] inverse bind matrix times (Quake -> glTF axes): what the pose multiplies the bind vertex by
 	int				num_clips;				rm_clip_t		*clips;
 	int				num_ranges;				rm_range_t		*ranges;
+	int				num_frames;				// the frames of frame_range and frame_t
 	int				*frame_range;			// [num_frames] index into ranges, -1 = frame not covered (rest pose)
 	float			*frame_t;				// [num_frames] clip time of the frame
 	int				num_palettes;
@@ -135,7 +139,7 @@ void	RM_Mat4Mul (const float *a, const float *b, float *out);	// column-major 4x
 void	RM_SkelSkinVert (const rm_skinvert_t *v, const float *mats, float *pos, float *nrm);		// nrm may be NULL; unnormalised
 
 
-// glTF material (gl_rmgltf.c): what the shader path uses of it. A material without an explicit metallic factor above zero (the
+// glTF material (gl_rmgltfmat.c): what the shader path uses of it. A material without an explicit metallic factor above zero (the
 // unchanged mdx2gltf conversions write 0) adds nothing: the model looks exactly as the original's art.
 typedef struct
 {

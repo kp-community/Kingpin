@@ -23,8 +23,8 @@ endif()
 # stands in for the system layer (unix/sys_tcp.c's threads and TCP connection are the engine's own)
 set(_engine ${KP_ENGINE_SOURCES})
 list(REMOVE_ITEM _engine unix/q_shunix.c unix/net_udp.c unix/sys_signal.c unix/sys_unix.c)
-# client.c, snd_null.c and ref_null.c stand in for the platform's window, input and sound
-list(REMOVE_ITEM _engine ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE})
+# client.c, snd_null.c and ref_null.c stand in for the SDL3 layer's window, input and sound
+list(REMOVE_ITEM _engine ${KP_SDL_SOURCES})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost

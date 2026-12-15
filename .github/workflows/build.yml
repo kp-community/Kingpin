@@ -24,9 +24,6 @@ jobs:
           - preset: win32-release
             vcarch: x64_x86
             mesa: x86
-          - preset: win32-sdl
-            vcarch: x64_x86
-            mesa: x86
           - preset: win64
             vcarch: x64
             mesa: x64

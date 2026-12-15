@@ -309,7 +309,7 @@ void VID_MenuInit( void )
 	s_vid_apply_changes_action.generic.name = "accept changes";
 	s_vid_apply_changes_action.generic.callback = ApplyChanges;
 
-	// the current values; the defaults are those the engine registers (vid_dll.c, cl_main.c, cl_view.c, the renderer)
+	// the current values; the defaults are those the engine registers (vid_sdl.c, cl_main.c, cl_view.c, the renderer)
 	s_vid_init.fsres = Cvar_Get( "vid_nativefs", "1", CVAR_ARCHIVE )->value != 0;
 	s_vid_init.fovauto = Cvar_Get( "cl_adjustfov", "1", CVAR_ARCHIVE )->value != 0;
 	v = Cvar_Get( "gl_swapinterval", "0", CVAR_ARCHIVE )->value;

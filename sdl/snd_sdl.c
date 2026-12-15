@@ -54,7 +54,6 @@ qboolean SNDDMA_Init (void)
 	SDL_AudioSpec	spec, device;
 	int				period = 0;
 
-	Cvar_Get ("s_wavonly", "0", 0);		// kept for the settings of the Windows sound code; does nothing here
 	s_focus = Cvar_Get ("s_focus", "1", CVAR_ARCHIVE);
 
 	memset (&dma, 0, sizeof (dma));

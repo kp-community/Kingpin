@@ -424,8 +424,9 @@ static void VID_WindowEvent (const SDL_WindowEvent *w)
 ================
 VID_MessageHook
 
-SDL's message loop makes the characters of every key press. The console key's are not made: it opens and closes the
-console, so it types nothing (not even a dead key) whatever the keyboard layout puts on it, as in win32/vid_dll.c.
+Each message SDL's message loop takes from the queue, before SDL handles it. SDL makes the characters of every key
+press; the console key's are not made: it opens and closes the console, so it types nothing (not even a dead key)
+whatever the keyboard layout puts on it. The CD's notifications go to cd_win.c, which loops its tracks on them.
 ================
 */
 static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
@@ -434,6 +435,11 @@ static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
 	{
 		DispatchMessage (msg);
 		return false;	// SDL does not translate or dispatch it
+	}
+	if (msg->message == MM_MCINOTIFY)
+	{
+		CDAudio_MessageHandler (msg->hwnd, msg->message, msg->wParam, msg->lParam);
+		return false;
 	}
 	return true;
 }
@@ -836,6 +842,9 @@ void VID_Init (void)
 	if (!SDL_Init (SDL_INIT_VIDEO))
 		Com_Error (ERR_FATAL, "SDL3 video could not start: %s", SDL_GetError ());
 	vid_started = true;
+#ifdef _WIN32
+	Sys_CreateSessionWindow ();
+#endif
 	v = SDL_GetVersion ();
 	Com_Printf ("SDL3 %d.%d.%d (built with %d.%d.%d), video driver %s\n", SDL_VERSIONNUM_MAJOR (v), SDL_VERSIONNUM_MINOR (v),
 		SDL_VERSIONNUM_MICRO (v), SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_MICRO_VERSION, SDL_GetCurrentVideoDriver ());

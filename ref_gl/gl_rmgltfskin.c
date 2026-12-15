@@ -29,7 +29,6 @@ See the GNU General Public License for more details.
 // The frame mapping (which clip time a game frame stands for) comes from X.frames or the mesh node's extras.kingpin_frames.
 
 #define SKEL_MAX_KEYS		(1 << 21)
-#define SKEL_MAX_TEXT		65536
 
 static const float skel_cinv[16] = { 1, 0, 0, 0,   0, 0, -1, 0,   0, 1, 0, 0,   0, 0, 0, 1 };		// Quake axes -> glTF axes (column-major)
 
@@ -41,12 +40,6 @@ static int Skel_JointIndex (const cgltf_skin *skin, const cgltf_node *n)
 		if (skin->joints[i] == n)
 			return (int)i;
 	return -1;
-}
-
-// the value of extras.kingpin.frames, a JSON string (escapes resolved)
-static int Skel_ExtrasText (const cgltf_extras *x, char *out, int size)
-{
-	return Gltf_KpString (x, GK_FRAMES, out, size) > 0;
 }
 
 static void Skel_MeshBounds (const rm_skel_t *sk, int nv, const float *mats, float *mins, float *maxs)
@@ -118,18 +111,30 @@ static int Gltf_Mat4Inverse (const float *m, float *out)
 	return 1;
 }
 
+// the nearest joint above node n into *j (-1: none); 0 when GLTF_MAX_NODE_DEPTH ancestors pass without one
+static int Skel_JointAbove (const cgltf_skin *skin, const cgltf_node *n, int *j)
+{
+	const cgltf_node	*a;
+	int					depth = 0;
+
+	*j = -1;
+	for (a = n->parent; a; a = a->parent, depth++)
+	{
+		if (depth == GLTF_MAX_NODE_DEPTH)
+			return 0;
+		if ((*j = Skel_JointIndex (skin, a)) >= 0)
+			break;
+	}
+	return 1;
+}
+
 // a static mesh node in a skeletal model hangs under joint J (nearest joint ancestor): its vertices get weight 1 on J and the bind
 // position inverse(IBM_J) * inverse(G_J at rest) * G_node at rest * v, so that the pose C * G_J(t) * IBM_J * bind = C * G_J(t) * (G_J^-1 G_node) * v follows
 // the joint rigidly; a static node under no joint gets the extra "static" joint (identity in every pose) and its world position. *joint: the joint
-static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int static_joint, float *B, int *joint)
+static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int j, int static_joint, float *B, int *joint)
 {
-	const cgltf_node	*a;
-	int					depth = 0, j = -1;
 	float				gn[16], gj[16], ibm[16], t1[16], t2[16];
 
-	for (a = n->parent; a && depth < 64; a = a->parent, depth++)
-		if ((j = Skel_JointIndex (skin, a)) >= 0)
-			break;
 	cgltf_node_transform_world (n, gn);
 	if (j < 0)
 	{
@@ -138,7 +143,8 @@ static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int sta
 		return 1;
 	}
 	cgltf_node_transform_world (skin->joints[j], gj);
-	if (!skin->inverse_bind_matrices || !cgltf_accessor_read_float (skin->inverse_bind_matrices, j, ibm, 16))
+	if (!skin->inverse_bind_matrices || skin->inverse_bind_matrices->type != cgltf_type_mat4 || (cgltf_size)j >= skin->inverse_bind_matrices->count ||
+		!cgltf_accessor_read_float (skin->inverse_bind_matrices, j, ibm, 16))
 		return 0;
 	if (!Gltf_Mat4Inverse (gj, t1))
 		return 0;
@@ -152,7 +158,7 @@ static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int sta
 
 //=============================================================================
 // one skeletal load: Gltf_LoadSkinned runs the steps below in order on one gskin_t. Each step returns 1, or 0 with err filled
-// (Skin_Fail); Skin_Free releases the scratch buffers either way. What outlives the load is allocated from the arena.
+// (Gltf_LoadFail); Skin_Free releases the scratch buffers either way. What outlives the load is allocated from the arena.
 
 typedef struct
 {
@@ -162,6 +168,7 @@ typedef struct
 	const cgltf_node	*node;				// the first skinned node: its skin is the model's, its extras may hold the frame mapping
 	const cgltf_skin	*skin;
 	int					nskin;				// the skin's joints
+	int					ibm_ok;				// the skin has mat4 inverse bind matrices, one for each joint
 	int					has_static_free;	// some static node hangs under no joint: it gets the extra "static" joint
 	int					nj;					// nskin, plus the static joint
 	int					nf;					// frames (the original's)
@@ -216,18 +223,6 @@ typedef struct
 	int						obj, mat, flip;
 } gskinprim_t;
 
-static int Skin_Fail (const gskin_t *gs, const char *fmt, ...) KP_PRINTF (2, 3);
-
-static int Skin_Fail (const gskin_t *gs, const char *fmt, ...)
-{
-	va_list	ap;
-
-	va_start (ap, fmt);
-	Gltf_VFail (gs->in.err, gs->in.name, fmt, ap);
-	va_end (ap);
-	return 0;
-}
-
 static void Skin_Free (gskin_t *gs)
 {
 	free (gs->pjoint); free (gs->pbind); free (gs->gv); Gltf_FreeCorners (gs->pcs, gs->nparts);
@@ -257,14 +252,17 @@ static void Skin_Prim (const gskin_t *gs, int d, cgltf_size ci, int base, gskinp
 static int Skin_CheckNode (gskin_t *gs, int d)
 {
 	const cgltf_node	*n = gs->in.dnl[d];
+	int					j;
 
 	gs->nparts += (int)n->mesh->primitives_count;
 	if (n->skin && n->skin != gs->skin)
-		return Skin_Fail (gs, "mesh nodes '%s' and '%s' use different skins: one skeleton per model", gs->node->name ? gs->node->name : "(unnamed)", n->name ? n->name : "(unnamed)");
-	if (n->skin)
+		return Gltf_LoadFail (&gs->in, "mesh nodes '%s' and '%s' use different skins: one skeleton per model", gs->node->name ? gs->node->name : "(unnamed)", n->name ? n->name : "(unnamed)");
+	if (n->skin || !gs->ibm_ok)		// without usable inverse bind matrices the skin is refused in Skin_Check
 		return 1;
-	if (!Gltf_StaticBind (gs->skin, n, gs->nskin, gs->pbind + d * 16, &gs->pjoint[d]))
-		return Skin_Fail (gs, "static mesh node '%s': its joint's transform cannot be inverted", n->name ? n->name : "(unnamed)");
+	if (!Skel_JointAbove (gs->skin, n, &j))
+		return Gltf_LoadFail (&gs->in, "static mesh node '%s': node hierarchy too deep (more than %i levels above it)", n->name ? n->name : "(unnamed)", GLTF_MAX_NODE_DEPTH);
+	if (!Gltf_StaticBind (gs->skin, n, j, gs->nskin, gs->pbind + d * 16, &gs->pjoint[d]))
+		return Gltf_LoadFail (&gs->in, "static mesh node '%s': its joint's transform cannot be inverted", n->name ? n->name : "(unnamed)");
 	if (gs->pjoint[d] == gs->nskin)
 		gs->has_static_free = 1;
 	return 1;
@@ -272,34 +270,34 @@ static int Skin_CheckNode (gskin_t *gs, int d)
 
 static int Skin_Check (gskin_t *gs)
 {
-	const cgltf_accessor	*ibm;
 	int						d;
 
 	for (d = 0; d < gs->in.ndn; d++)
 		if (gs->in.dnl[d]->skin && !gs->node)
 			gs->node = gs->in.dnl[d];
 	if (!gs->node)
-		return Skin_Fail (gs, "no skinned node");
+		return Gltf_LoadFail (&gs->in, "no skinned node");
 	gs->skin = gs->node->skin;
 	gs->nskin = (int)gs->skin->joints_count;
+	gs->ibm_ok = gs->skin->inverse_bind_matrices && gs->skin->inverse_bind_matrices->type == cgltf_type_mat4
+		&& (int)gs->skin->inverse_bind_matrices->count >= gs->nskin;
 	gs->pjoint = (int *)calloc (gs->in.ndn, sizeof(int));
 	gs->pbind = (float *)calloc ((size_t)gs->in.ndn * 16, sizeof(float));
 	if (!gs->pjoint || !gs->pbind)
-		return Skin_Fail (gs, "out of memory");
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (d = 0; d < gs->in.ndn; d++)
 		if (!Skin_CheckNode (gs, d))
 			return 0;
 	gs->nj = gs->nskin + gs->has_static_free;		// one more joint (identity in every pose) for static nodes under no joint
 	if (gs->nskin < 1 || gs->nj > RM_MAX_JOINTS)
-		return Skin_Fail (gs, "the skin has %i joints (1 to %i supported%s)", gs->nskin, RM_MAX_JOINTS, gs->has_static_free ? ", one used by the static mesh nodes" : "");
-	ibm = gs->skin->inverse_bind_matrices;
-	if (!ibm || ibm->type != cgltf_type_mat4 || (int)ibm->count < gs->nskin)
-		return Skin_Fail (gs, "the skin has no inverse bind matrices (export the armature with its bind pose; identity binds are not supported)");
+		return Gltf_LoadFail (&gs->in, "the skin has %i joints (1 to %i supported%s)", gs->nskin, RM_MAX_JOINTS, gs->has_static_free ? ", one used by the static mesh nodes" : "");
+	if (!gs->ibm_ok)
+		return Gltf_LoadFail (&gs->in, "the skin has no inverse bind matrices (export the armature with its bind pose; identity binds are not supported)");
 	if (gs->nf > RM_MAX_FRAMES || gs->nf < 1)
-		return Skin_Fail (gs, "bad frame count %i", gs->nf);
+		return Gltf_LoadFail (&gs->in, "bad frame count %i", gs->nf);
 	for (d = 0; d < gs->in.ndn; d++)
 		if (gs->in.dnl[d]->mesh->primitives_count == 0)
-			return Skin_Fail (gs, "node '%s': mesh without primitives", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)");
+			return Gltf_LoadFail (&gs->in, "node '%s': mesh without primitives", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)");
 	return 1;
 }
 
@@ -312,15 +310,15 @@ static int Skin_CheckInfluences (const gskin_t *gs, const gskinprim_t *pr)
 	const cgltf_node	*n = gs->in.dnl[pr->d];
 
 	if (!n->skin && (pr->ja || pr->wa))
-		return Skin_Fail (gs, "node '%s' has JOINTS_0 / WEIGHTS_0 but no skin: skin it, or remove the weights", n->name ? n->name : "(unnamed)");
+		return Gltf_LoadFail (&gs->in, "node '%s' has JOINTS_0 / WEIGHTS_0 but no skin: skin it, or remove the weights", n->name ? n->name : "(unnamed)");
 	if (n->skin && (!pr->ja || !pr->wa))
-		return Skin_Fail (gs, "primitive %i of a skinned mesh has no JOINTS_0 / WEIGHTS_0", pr->index);
+		return Gltf_LoadFail (&gs->in, "primitive %i of a skinned mesh has no JOINTS_0 / WEIGHTS_0", pr->index);
 	if (n->skin && (pr->ja->type != cgltf_type_vec4 || pr->wa->type != cgltf_type_vec4))
-		return Skin_Fail (gs, "primitive %i: JOINTS_0 / WEIGHTS_0 are not vec4", pr->index);
+		return Gltf_LoadFail (&gs->in, "primitive %i: JOINTS_0 / WEIGHTS_0 are not vec4", pr->index);
 	if (n->skin && pr->ja->component_type != cgltf_component_type_r_8u && pr->ja->component_type != cgltf_component_type_r_16u)
-		return Skin_Fail (gs, "primitive %i: JOINTS_0 is not unsigned byte or short", pr->index);
+		return Gltf_LoadFail (&gs->in, "primitive %i: JOINTS_0 is not unsigned byte or short", pr->index);
 	if (cgltf_find_accessor (pr->p, cgltf_attribute_type_joints, 1) || cgltf_find_accessor (pr->p, cgltf_attribute_type_weights, 1))
-		return Skin_Fail (gs, "more than %i joint influences per vertex (JOINTS_1) are not supported", RM_MAX_INFLUENCE);
+		return Gltf_LoadFail (&gs->in, "more than %i joint influences per vertex (JOINTS_1) are not supported", RM_MAX_INFLUENCE);
 	return 1;
 }
 
@@ -332,27 +330,27 @@ static int Skin_CheckPrim (gskin_t *gs, const gskinprim_t *pr)
 	const int				ci = pr->index;
 
 	if (p->type != cgltf_primitive_type_triangles)
-		return Skin_Fail (gs, "primitive %i is not a triangle list", ci);
+		return Gltf_LoadFail (&gs->in, "primitive %i is not a triangle list", ci);
 	if (p->has_draco_mesh_compression)
-		return Skin_Fail (gs, "Draco compression is not supported");
+		return Gltf_LoadFail (&gs->in, "Draco compression is not supported");
 	if (!pa || pa->type != cgltf_type_vec3)
-		return Skin_Fail (gs, "primitive %i has no POSITION (vec3)", ci);
+		return Gltf_LoadFail (&gs->in, "primitive %i has no POSITION (vec3)", ci);
 	if (!pr->na || pr->na->type != cgltf_type_vec3)
-		return Skin_Fail (gs, "primitive %i has no NORMAL (vec3)", ci);
+		return Gltf_LoadFail (&gs->in, "primitive %i has no NORMAL (vec3)", ci);
 	if (pr->ta && pr->ta->type != cgltf_type_vec2)
-		return Skin_Fail (gs, "primitive %i: its TEXCOORD set is not a vec2", ci);
+		return Gltf_LoadFail (&gs->in, "primitive %i: its TEXCOORD set is not a vec2", ci);
 	if (!Skin_CheckInfluences (gs, pr))
 		return 0;
 	ja = n->skin ? pr->ja : pa;		// (a static node has none: only the counts below)
 	wa = n->skin ? pr->wa : pa;
 	if (p->targets_count > 0)
-		return Skin_Fail (gs, "a skinned mesh with morph targets is not supported");
+		return Gltf_LoadFail (&gs->in, "a skinned mesh with morph targets is not supported");
 	if (pa->count != pr->na->count || pa->count != ja->count || pa->count != wa->count || (pr->ta && pa->count != pr->ta->count))
-		return Skin_Fail (gs, "primitive %i: attribute counts differ", ci);
+		return Gltf_LoadFail (&gs->in, "primitive %i: attribute counts differ", ci);
 	if ((int64_t)gs->ngv + (int64_t)pa->count > RM_MAX_POSEVERTS)
-		return Skin_Fail (gs, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
+		return Gltf_LoadFail (&gs->in, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
 	gs->ngv += (int)pa->count;
-	gs->total_idx += p->indices ? p->indices->count : pa->count;
+	gs->total_idx += Gltf_PrimIndices (p);
 	return 1;
 }
 
@@ -384,13 +382,13 @@ static int Skin_Weights (const gskin_t *gs, const gskinprim_t *pr, int v, const 
 	for (k = 0; k < 4; k++)
 	{
 		if (jj[k] >= (cgltf_uint)(gs->in.dnl[pr->d]->skin ? gs->nskin : gs->nj))
-			return Skin_Fail (gs, "vertex %i: joint index %u is outside the skin (%i joints)", pr->base + v, (unsigned)jj[k], gs->nskin);
+			return Gltf_LoadFail (&gs->in, "vertex %i: joint index %u is outside the skin (%i joints)", pr->base + v, (unsigned)jj[k], gs->nskin);
 		if (!(w[k] >= 0 && w[k] <= 1.0001f))
-			return Skin_Fail (gs, "vertex %i: weight %g is not in 0..1", pr->base + v, w[k]);
+			return Gltf_LoadFail (&gs->in, "vertex %i: weight %g is not in 0..1", pr->base + v, w[k]);
 		sum += w[k];
 	}
 	if (!(sum > 0.99f && sum < 1.01f))
-		return Skin_Fail (gs, "vertex %i: the weights sum to %g, not 1", pr->base + v, sum);
+		return Gltf_LoadFail (&gs->in, "vertex %i: the weights sum to %g, not 1", pr->base + v, sum);
 	for (k = 0; k < 4; k++)
 	{
 		q8[k] = (int)(w[k] / sum * 255.0f + 0.5f);
@@ -400,7 +398,7 @@ static int Skin_Weights (const gskin_t *gs, const gskinprim_t *pr, int v, const 
 	}
 	q8[best] += 255 - tot;		// the weights sum to 255 exactly
 	if (q8[best] < 0 || q8[best] > 255)
-		return Skin_Fail (gs, "vertex %i: weights cannot be quantised", pr->base + v);
+		return Gltf_LoadFail (&gs->in, "vertex %i: weights cannot be quantised", pr->base + v);
 	for (k = 0; k < 4; k++)
 	{
 		g->w[k] = (byte)q8[k];
@@ -418,7 +416,7 @@ static int Skin_Vertex (gskin_t *gs, const gskinprim_t *pr, int v)
 
 	if (!cgltf_accessor_read_float (pr->pa, v, gp, 3) || !cgltf_accessor_read_float (pr->na, v, gn, 3)
 		|| (n->skin && (!cgltf_accessor_read_uint (pr->ja, v, jj, 4) || !cgltf_accessor_read_float (pr->wa, v, w, 4))))
-		return Skin_Fail (gs, "primitive %i: unreadable vertex data", pr->index);
+		return Gltf_LoadFail (&gs->in, "primitive %i: unreadable vertex data", pr->index);
 	Gltf_NoteNormal (gn, pr->base + v, &gs->badn, gs->badmsg, sizeof(gs->badmsg));
 	if (!n->skin)
 	{
@@ -432,12 +430,12 @@ static int Skin_Vertex (gskin_t *gs, const gskinprim_t *pr, int v)
 	if (pr->ta)
 	{
 		cgltf_accessor_read_float (pr->ta, v, g->st, 2);
-		if (!(fabs (g->st[0]) < GLTF_MAX_COORD && fabs (g->st[1]) < GLTF_MAX_COORD))
-			g->st[0] = g->st[1] = 0;
+		if (!Gltf_CheckTexCoord (&gs->in, g->st, n, pr->index, v))
+			return 0;
 	}
 	Gltf_ToQuake (gp, q);
 	if (!(fabs (q[0]) < GLTF_MAX_COORD && fabs (q[1]) < GLTF_MAX_COORD && fabs (q[2]) < GLTF_MAX_COORD))
-		return Skin_Fail (gs, "a vertex position is not finite or out of range");
+		return Gltf_LoadFail (&gs->in, "a vertex position is not finite or out of range");
 	VectorCopy (q, g->pos);
 	Gltf_ToQuake (gn, q);
 	l = (float)sqrt ((double)q[0] * q[0] + (double)q[1] * q[1] + (double)q[2] * q[2]);
@@ -469,11 +467,8 @@ static int Skin_Vertices (gskin_t *gs)
 	gs->indexes = (unsigned short *)calloc (gs->total_idx + 3, sizeof(unsigned short));
 	gs->meshes = (rm_mesh_t *)calloc (gs->total_idx / 3 + gs->nparts + 2, sizeof(rm_mesh_t));		// a palette split starts a mesh in the middle of a primitive
 	gs->vmap = (int *)malloc (((size_t)gs->ngv + 1) * sizeof(int));
-	gs->nfvcap = gs->ngv + 16;
-	gs->fv = (rm_skinvert_t *)malloc ((size_t)gs->nfvcap * sizeof(rm_skinvert_t));
-	gs->fsrc = (int *)calloc ((size_t)gs->nfvcap, sizeof(int));
-	if (!gs->gv || !gs->indexes || !gs->meshes || !gs->vmap || !gs->fv || !gs->fsrc)
-		return Skin_Fail (gs, "out of memory");
+	if (!gs->gv || !gs->indexes || !gs->meshes || !gs->vmap)
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (d = 0; d < gs->in.ndn; d++)
 		for (ci = 0; ci < gs->in.dnl[d]->mesh->primitives_count; ci++)
 		{
@@ -492,61 +487,38 @@ static int Skin_Vertices (gskin_t *gs)
 // determinant); a skinned node's vertices are in the mesh's space (glTF 2.0 3.7.3.2). Split copies are appended to gv; pcs[part]: the gv
 // vertex of every triangle corner.
 
-// one node's arrays for Gltf_NodeTangents (glTF axes)
+// one node's tangent work: where its vertices are and how a static node's TANGENT turns
 typedef struct
 {
 	int				d;					// the node, dnl[d]
 	int				g0;					// the gv number of its first vertex
-	int				nd, ntri;			// its vertices and triangles
 	const float		*B;					// a static node's bind transform (NULL: skinned)
 	double			bdet;				// its determinant
-	float			*pos, *nrm, *uv, *given, *vt;
-	int				*tris, *corner, *src;
-	char			*msg;				// [SKIN_TANMSG] why the node's tangents are refused
+	gltf_tan_t		t;					// its arrays (glTF axes)
 } gskintan_t;
-
-#define SKIN_TANMSG		200
-
-static void Skin_TanFree (gskintan_t *tn)
-{
-	free (tn->vt); free (tn->src);
-	free (tn->pos); free (tn->nrm); free (tn->uv); free (tn->given); free (tn->tris); free (tn->corner);
-}
-
-static cgltf_size Skin_PrimIndices (const cgltf_primitive *p)
-{
-	return p->indices ? p->indices->count : cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count;
-}
 
 // the node's vertices and triangles, the arrays for them, and the vertices in glTF axes
 static int Skin_TanInput (const gskin_t *gs, gskintan_t *tn)
 {
 	const cgltf_mesh	*mesh = gs->in.dnl[tn->d]->mesh;
 	cgltf_size			ci;
-	int					v, nd;
+	int					v;
 
 	for (ci = 0; ci < mesh->primitives_count; ci++)
 	{
-		tn->nd += (int)cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
-		tn->ntri += (int)(Skin_PrimIndices (&mesh->primitives[ci]) / 3);
+		tn->t.n += (int)cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
+		tn->t.ntri += (int)(Gltf_PrimIndices (&mesh->primitives[ci]) / 3);
 	}
-	nd = tn->nd;
-	tn->pos = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-	tn->nrm = (float *)malloc ((size_t)(nd + 1) * 3 * sizeof(float));
-	tn->uv = (float *)malloc ((size_t)(nd + 1) * 2 * sizeof(float));
-	tn->given = (float *)calloc ((size_t)(nd + 1) * 4, sizeof(float));
-	tn->tris = (int *)malloc (((size_t)tn->ntri * 3 + 1) * sizeof(int));
-	tn->corner = (int *)malloc (((size_t)tn->ntri * 3 + 1) * sizeof(int));
-	if (!tn->pos || !tn->nrm || !tn->uv || !tn->given || !tn->tris || !tn->corner)
+	if (!Gltf_TanAlloc (&tn->t))
 		return 0;
-	for (v = 0; v < nd; v++)
+	for (v = 0; v < tn->t.n; v++)
 	{
 		const skel_gvert_t	*g = &gs->gv[tn->g0 + v];
 
 		// Quake (x, y, z) -> glTF (x, z, -y): exact
-		tn->pos[v * 3] = g->pos[0]; tn->pos[v * 3 + 1] = g->pos[2]; tn->pos[v * 3 + 2] = -g->pos[1];
-		tn->nrm[v * 3] = g->nrm[0]; tn->nrm[v * 3 + 1] = g->nrm[2]; tn->nrm[v * 3 + 2] = -g->nrm[1];
-		tn->uv[v * 2] = g->st[0]; tn->uv[v * 2 + 1] = g->st[1];
+		tn->t.pos[v * 3] = g->pos[0]; tn->t.pos[v * 3 + 1] = g->pos[2]; tn->t.pos[v * 3 + 2] = -g->pos[1];
+		tn->t.nrm[v * 3] = g->nrm[0]; tn->t.nrm[v * 3 + 1] = g->nrm[2]; tn->t.nrm[v * 3 + 2] = -g->nrm[1];
+		tn->t.uv[v * 2] = g->st[0]; tn->t.uv[v * 2 + 1] = g->st[1];
 	}
 	return 1;
 }
@@ -561,14 +533,14 @@ static int Skin_PrimGiven (gskintan_t *tn, const cgltf_primitive *p, int k)
 
 	if (!tg)
 		return 1;
-	if (!Gltf_TangentAttrOk (tg, pa, tn->msg, SKIN_TANMSG))
+	if (!Gltf_TangentAttrOk (tg, pa, tn->t.msg, sizeof(tn->t.msg)))
 		return 0;
 	for (v = 0; v < (int)pa->count; v++)
 	{
-		float	*o = tn->given + (k + v) * 4, tt[3];
+		float	*o = tn->t.given + (k + v) * 4, tt[3];
 
 		cgltf_accessor_read_float (tg, v, o, 4);
-		if (!Gltf_TangentValueOk (o, tn->g0 + k + v, tn->msg, SKIN_TANMSG))
+		if (!Gltf_TangentValueOk (o, tn->g0 + k + v, tn->t.msg, sizeof(tn->t.msg)))
 			return 0;
 		if (!B)
 			continue;
@@ -591,7 +563,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 	for (ci = 0; ci < mesh->primitives_count; ci++)
 	{
 		const cgltf_primitive	*p = &mesh->primitives[ci];
-		const cgltf_size		vcount = cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count, count = Skin_PrimIndices (p);
+		const cgltf_size		vcount = cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count, count = Gltf_PrimIndices (p);
 
 		if (!Skin_PrimGiven (tn, p, k))
 			return 0;
@@ -600,7 +572,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 			{
 				cgltf_size	ix = p->indices ? cgltf_accessor_read_index (p->indices, q + v) : q + v;
 
-				tn->tris[t * 3 + v] = k + (int)(ix < vcount ? ix : 0);
+				tn->t.tris[t * 3 + v] = k + (int)(ix < vcount ? ix : 0);
 			}
 		k += (int)vcount;
 	}
@@ -612,8 +584,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 {
 	const cgltf_mesh	*mesh = gs->in.dnl[tn->d]->mesh;
-	cgltf_size			ci, q;
-	int					v, t = 0;
+	int					v;
 
 	if (nx)
 	{
@@ -624,28 +595,15 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 		gs->gv = g2;
 		for (v = 0; v < nx; v++)
 		{
-			gs->gv[gs->ngv + v] = gs->gv[tn->g0 + tn->src[tn->nd + v]];
-			memcpy (gs->gv[gs->ngv + v].tan, tn->vt + (tn->nd + v) * 4, 4 * sizeof(float));
+			gs->gv[gs->ngv + v] = gs->gv[tn->g0 + tn->t.src[tn->t.n + v]];
+			memcpy (gs->gv[gs->ngv + v].tan, tn->t.vt + (tn->t.n + v) * 4, 4 * sizeof(float));
 		}
 	}
-	for (v = 0; v < tn->nd; v++)
-		memcpy (gs->gv[tn->g0 + v].tan, tn->vt + v * 4, 4 * sizeof(float));
-	for (ci = 0; ci < mesh->primitives_count; ci++, (*part)++)
-	{
-		const cgltf_size	count = Skin_PrimIndices (&mesh->primitives[ci]);
-		int					*pc = (int *)malloc (((size_t)count + 1) * sizeof(int));
-
-		gs->pcs[*part] = pc;
-		if (!pc)
-			return 0;
-		for (q = 0; q + 2 < count; q += 3, t++)
-			for (v = 0; v < 3; v++)
-			{
-				int		c = tn->corner[t * 3 + v];
-
-				pc[q + v] = c < tn->nd ? tn->g0 + c : gs->ngv + (c - tn->nd);
-			}
-	}
+	for (v = 0; v < tn->t.n; v++)
+		memcpy (gs->gv[tn->g0 + v].tan, tn->t.vt + v * 4, 4 * sizeof(float));
+	if (!Gltf_TanCorners (&tn->t, mesh, tn->g0, gs->ngv, gs->pcs + *part))
+		return 0;
+	*part += (int)mesh->primitives_count;
 	return 1;
 }
 
@@ -653,12 +611,9 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 static int Skin_NodeTangents (gskin_t *gs, int d, int *pb, int *part)
 {
 	gskintan_t	tn;
-	float		*vt;
-	int			*src, nx, v;
-	char		msg[SKIN_TANMSG];
+	int			nx, v;
 
 	memset (&tn, 0, sizeof(tn));
-	tn.msg = msg;
 	tn.d = d;
 	tn.g0 = *pb;
 	tn.B = gs->in.dnl[d]->skin ? NULL : gs->pbind + d * 16;
@@ -669,27 +624,25 @@ static int Skin_NodeTangents (gskin_t *gs, int d, int *pb, int *part)
 		goto nomem;
 	if (!Skin_TanGiven (gs, &tn))
 		goto bad;
-	for (v = 0; v < tn.nd; v++)
-		if (tn.given[v * 4 + 3] == 0)
+	for (v = 0; v < tn.t.n; v++)
+		if (tn.t.given[v * 4 + 3] == 0)
 			gs->tan_gen = 1;
-	nx = Gltf_NodeTangents (tn.pos, tn.nrm, tn.uv, tn.given, tn.nd, tn.tris, tn.ntri, &vt, &src, tn.corner, msg, sizeof(msg));
-	tn.vt = vt;
-	tn.src = src;
+	nx = Gltf_NodeTangents (&tn.t);
 	if (nx < 0)
 		goto bad;
 	if (!Skin_TanOutput (gs, &tn, nx, part))
 		goto nomem;
 	gs->ngv += nx;
-	*pb += tn.nd;
-	Skin_TanFree (&tn);
+	*pb += tn.t.n;
+	Gltf_TanFree (&tn.t);
 	return 1;
 
 bad:
-	Skin_TanFree (&tn);
-	return Skin_Fail (gs, "node '%s': %s", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)", msg);
+	Gltf_TanFree (&tn.t);
+	return Gltf_LoadFail (&gs->in, "node '%s': %s", gs->in.dnl[d]->name ? gs->in.dnl[d]->name : "(unnamed)", tn.t.msg);
 nomem:
-	Skin_TanFree (&tn);
-	return Skin_Fail (gs, "out of memory (tangents)");
+	Gltf_TanFree (&tn.t);
+	return Gltf_LoadFail (&gs->in, "out of memory (tangents)");
 }
 
 // tangents for a model whose materials have a normal map (split copies of vertices are appended to gv)
@@ -703,7 +656,7 @@ static int Skin_Tangents (gskin_t *gs)
 		return 1;
 	gs->pcs = (int **)calloc ((size_t)gs->nparts + 1, sizeof(int *));
 	if (!gs->pcs)
-		return Skin_Fail (gs, "out of memory (tangents)");
+		return Gltf_LoadFail (&gs->in, "out of memory (tangents)");
 	for (d = 0; d < gs->in.ndn; d++)
 		if (!Skin_NodeTangents (gs, d, &pb, &part))
 			return 0;
@@ -716,10 +669,10 @@ static int Skin_Tangents (gskin_t *gs)
 		memcpy (gs->gv[v].tan, q, sizeof(q));
 	}
 	if (gs->ngv > RM_MAX_POSEVERTS || gs->ngv > 65535)
-		return Skin_Fail (gs, "%i vertices after the tangent split (%i added where the tangents of one vertex differ): the limit is %i", gs->ngv, gs->ngv - gs->ngv0, RM_MAX_POSEVERTS < 65535 ? RM_MAX_POSEVERTS : 65535);
+		return Gltf_LoadFail (&gs->in, "%i vertices after the tangent split (%i added where the tangents of one vertex differ): the limit is %i", gs->ngv, gs->ngv - gs->ngv0, RM_MAX_POSEVERTS < 65535 ? RM_MAX_POSEVERTS : 65535);
 	vm = (int *)realloc (gs->vmap, ((size_t)gs->ngv + 1) * sizeof(int));
 	if (!vm)
-		return Skin_Fail (gs, "out of memory");
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	gs->vmap = vm;
 	return 1;
 }
@@ -730,7 +683,7 @@ static int Skin_Tangents (gskin_t *gs)
 static int Skin_StartPalette (gskin_t *gs)
 {
 	if (gs->npal >= RM_MAX_PALETTES)
-		return Skin_Fail (gs, "too many joint palettes (more than %i)", RM_MAX_PALETTES);
+		return Gltf_LoadFail (&gs->in, "too many joint palettes (more than %i)", RM_MAX_PALETTES);
 	if (gs->npal == gs->palcap)
 	{
 		int		*pf, *pc;
@@ -743,7 +696,7 @@ static int Skin_StartPalette (gskin_t *gs)
 		if (pc)
 			gs->palcount = pc;
 		if (!pf || !pc)
-			return Skin_Fail (gs, "out of memory");
+			return Gltf_LoadFail (&gs->in, "out of memory");
 	}
 	gs->curpal = gs->npal++;
 	gs->curcount = 0;
@@ -772,7 +725,7 @@ static int Skin_FitPalette (gskin_t *gs, const unsigned char *uj, int nu)
 			continue;
 		pj = (unsigned char *)realloc (gs->palj, (size_t)gs->pjn + 1);
 		if (!pj)
-			return Skin_Fail (gs, "out of memory");
+			return Gltf_LoadFail (&gs->in, "out of memory");
 		gs->palj = pj;
 		gs->palj[gs->pjn++] = uj[a];
 		gs->slot[uj[a]] = gs->curcount++;
@@ -791,7 +744,7 @@ static int Skin_RenderVert (gskin_t *gs, int src)
 	if (gs->vmap[src] >= 0)
 		return 1;
 	if (gs->nfv >= RM_MAX_POSEVERTS)
-		return Skin_Fail (gs, "too many vertices after splitting for palettes (limit %i)", RM_MAX_POSEVERTS);
+		return Gltf_LoadFail (&gs->in, "too many vertices after splitting for palettes (limit %i)", RM_MAX_POSEVERTS);
 	if (gs->nfv == gs->nfvcap)
 	{
 		rm_skinvert_t	*f2;
@@ -805,7 +758,7 @@ static int Skin_RenderVert (gskin_t *gs, int src)
 		if (s2)
 			gs->fsrc = s2;
 		if (!f2 || !s2)
-			return Skin_Fail (gs, "out of memory");
+			return Gltf_LoadFail (&gs->in, "out of memory");
 	}
 	o = &gs->fv[gs->nfv];
 	memset (o, 0, sizeof(*o));
@@ -854,7 +807,7 @@ static int Skin_Triangle (gskin_t *gs, const gskinprim_t *pr, cgltf_size t)
 	{
 		ix[k] = pr->p->indices ? cgltf_accessor_read_index (pr->p->indices, t + k) : t + k;
 		if (ix[k] >= pr->pa->count)
-			return Skin_Fail (gs, "index %u outside the vertex array", (unsigned)ix[k]);
+			return Gltf_LoadFail (&gs->in, "index %u outside the vertex array", (unsigned)ix[k]);
 	}
 	gs->zuv += Gltf_ZeroUvTri (pr->p, ix);
 	nu = Skin_TriJoints (gs, pr, ix, uj);
@@ -880,7 +833,7 @@ static int Skin_Triangle (gskin_t *gs, const gskinprim_t *pr, cgltf_size t)
 		ix[k] = (cgltf_size)gs->vmap[src];
 	}
 	if (gs->nfv > 65535)
-		return Skin_Fail (gs, "too many vertices (%i)", gs->nfv);
+		return Gltf_LoadFail (&gs->in, "too many vertices (%i)", gs->nfv);
 	gs->indexes[gs->nidx++] = (unsigned short)ix[0];
 	gs->indexes[gs->nidx++] = (unsigned short)ix[pr->flip ? 2 : 1];
 	gs->indexes[gs->nidx++] = (unsigned short)ix[pr->flip ? 1 : 2];
@@ -897,7 +850,7 @@ static int Skin_OnePalette (gskin_t *gs)
 	int				i, k;
 
 	if (!fv2)
-		return Skin_Fail (gs, "out of memory");
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (i = 0; i < gs->ngv; i++)
 	{
 		const skel_gvert_t	*g = &gs->gv[i];
@@ -930,6 +883,11 @@ static int Skin_Triangles (gskin_t *gs)
 	cgltf_size	ci, t, count;
 	int			d, have_flag, flag_value, base = 0, part = 0;
 
+	gs->nfvcap = gs->ngv + 16;
+	gs->fv = (rm_skinvert_t *)malloc ((size_t)gs->nfvcap * sizeof(rm_skinvert_t));
+	gs->fsrc = (int *)calloc ((size_t)gs->nfvcap, sizeof(int));
+	if (!gs->fv || !gs->fsrc)
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (d = 0; d < gs->in.ndn; d++)
 		for (ci = 0; ci < gs->in.dnl[d]->mesh->primitives_count; ci++, part++)
 		{
@@ -941,7 +899,7 @@ static int Skin_Triangles (gskin_t *gs)
 			Gltf_PrimSubobject (gs->in.data, pr.p, &pr.obj);
 			if (pr.obj > gs->maxobj)
 				gs->maxobj = pr.obj;
-			count = Skin_PrimIndices (pr.p);
+			count = Gltf_PrimIndices (pr.p);
 			count -= count % 3;
 			for (t = 0; t < count; t += 3)
 				if (!Skin_Triangle (gs, &pr, t))
@@ -949,7 +907,7 @@ static int Skin_Triangles (gskin_t *gs)
 			base += (int)pr.pa->count;
 		}
 	if (gs->ntri == 0)
-		return Skin_Fail (gs, "no triangles");
+		return Gltf_LoadFail (&gs->in, "no triangles");
 	return gs->npal == 1 ? Skin_OnePalette (gs) : 1;
 }
 
@@ -972,7 +930,7 @@ static int Skin_Model (gskin_t *gs)
 	rm->verts = (rm_vert_t *)RM_AllocArray (arena, nfv, sizeof(rm_vert_t));
 	rm->frames = (rm_frame_t *)RM_AllocArray (arena, nf, sizeof(rm_frame_t));
 	if ((double)nf * nfv * sizeof(dtrivertx_t) > (double)GLTF_MAX_BYTES)
-		return Skin_Fail (gs, "model too large (%i frames x %i vertices)", nf, nfv);
+		return Gltf_LoadFail (&gs->in, "model too large (%i frames x %i vertices)", nf, nfv);
 	rm->vframes = (dtrivertx_t *)RM_AllocArray (arena, (size_t)nf * nfv, sizeof(dtrivertx_t));
 	for (i = 0; i < nfv; i++)
 	{
@@ -1007,7 +965,7 @@ static int Skin_Model (gskin_t *gs)
 	rm->bad_normals = gs->badn;
 	strcpy (rm->bad_normal_msg, gs->badmsg);
 	rm->zero_uv_tris = gs->zuv;
-	Gltf_Materials (arena, rm, gs->in.data, gs->in.glb, gs->in.len);		// (skeletal replacements carry materials too: the base-colour image for skin = embedded, the specular term)
+	Gltf_Materials (&gs->in, rm);		// (skeletal replacements carry materials too: the base-colour image for skin = embedded, the specular term)
 	return 1;
 }
 
@@ -1025,9 +983,13 @@ static int Skin_JointParent (gskin_t *gs, int j)
 	sk->parent[j] = -1;
 	for (i = 0; i < 16; i++)
 		pre[i] = (i % 5) == 0 ? 1.0f : 0.0f;
-	for (a = gs->skin->joints[j]->parent; a && depth < 64; a = a->parent, depth++)
+	for (a = gs->skin->joints[j]->parent; a; a = a->parent, depth++)
 	{
-		int		pj = Skel_JointIndex (gs->skin, a);
+		int		pj;
+
+		if (depth == GLTF_MAX_NODE_DEPTH)
+			return Gltf_LoadFail (&gs->in, "joint %i: node hierarchy too deep (more than %i levels above it)", j, GLTF_MAX_NODE_DEPTH);
+		pj = Skel_JointIndex (gs->skin, a);
 
 		if (pj >= 0)
 		{
@@ -1037,8 +999,6 @@ static int Skin_JointParent (gskin_t *gs, int j)
 		cgltf_node_transform_local (a, loc);
 		RM_Mat4Mul (loc, pre, pre);			// the node is outside what is already collected
 	}
-	if (depth >= 64)
-		return Skin_Fail (gs, "joint %i: node hierarchy too deep", j);
 	memcpy (sk->pre + j * 16, pre, sizeof(pre));
 	return 1;
 }
@@ -1052,12 +1012,12 @@ static int Skin_Joint (gskin_t *gs, int j)
 	int					i;
 
 	if (jn->has_matrix)
-		return Skin_Fail (gs, "joint %i (%s) is placed by a matrix (use translation / rotation / scale)", j, jn->name ? jn->name : "unnamed");
+		return Gltf_LoadFail (&gs->in, "joint %i (%s) is placed by a matrix (use translation / rotation / scale)", j, jn->name ? jn->name : "unnamed");
 	if (!cgltf_accessor_read_float (gs->skin->inverse_bind_matrices, j, ibm, 16))
-		return Skin_Fail (gs, "unreadable inverse bind matrix %i", j);
+		return Gltf_LoadFail (&gs->in, "unreadable inverse bind matrix %i", j);
 	for (i = 0; i < 16; i++)
 		if (!(fabs (ibm[i]) < 1e7f))
-			return Skin_Fail (gs, "inverse bind matrix %i is not finite", j);
+			return Gltf_LoadFail (&gs->in, "inverse bind matrix %i is not finite", j);
 	RM_Mat4Mul (ibm, skel_cinv, sk->k + j * 16);
 	for (i = 0; i < 3; i++)
 	{
@@ -1068,7 +1028,7 @@ static int Skin_Joint (gskin_t *gs, int j)
 		q[i] = jn->has_rotation ? jn->rotation[i] : (i == 3);
 	l = (float)sqrt ((double)q[0] * q[0] + (double)q[1] * q[1] + (double)q[2] * q[2] + (double)q[3] * q[3]);
 	if (!(l > 1e-6f && l < 1e6f))
-		return Skin_Fail (gs, "joint %i has a rotation that is not a quaternion", j);
+		return Gltf_LoadFail (&gs->in, "joint %i has a rotation that is not a quaternion", j);
 	q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l;
 	return Skin_JointParent (gs, j);
 }
@@ -1080,7 +1040,7 @@ static int Skin_JointOrder (gskin_t *gs)
 	int			nj = gs->nj, *depth = (int *)calloc (nj, sizeof(int)), n = 0, d, j, any;
 
 	if (!depth)
-		return Skin_Fail (gs, "out of memory");
+		return Gltf_LoadFail (&gs->in, "out of memory");
 	for (j = 0; j < nj; j++)
 	{
 		int		p = sk->parent[j], dd = 0;
@@ -1093,7 +1053,7 @@ static int Skin_JointOrder (gskin_t *gs)
 		if (dd > nj)
 		{
 			free (depth);
-			return Skin_Fail (gs, "the joint hierarchy has a cycle");
+			return Gltf_LoadFail (&gs->in, "the joint hierarchy has a cycle");
 		}
 		depth[j] = dd;
 	}
@@ -1136,6 +1096,7 @@ static int Skin_Skeleton (gskin_t *gs)
 	memcpy (sk->pal_first, gs->palfirst, (size_t)gs->npal * sizeof(int));
 	memcpy (sk->pal_count, gs->palcount, (size_t)gs->npal * sizeof(int));
 	memcpy (sk->pal_joints, gs->palj, (size_t)gs->pjn);
+	sk->num_frames = nf;
 	sk->frame_range = (int *)RM_AllocArray (arena, nf, sizeof(int));
 	sk->frame_t = (float *)RM_AllocArray (arena, nf, sizeof(float));
 	if (gs->has_static_free)
@@ -1166,10 +1127,10 @@ static int Skin_Keys (const gskin_t *gs, const char *clip, const rm_track_t *tr,
 
 	for (k = 0; k < tr->count; k++)
 		if (!(fabs (tr->times[k]) < 1e6f) || tr->times[k] < 0 || (k && tr->times[k] < tr->times[k - 1]))
-			return Skin_Fail (gs, "animation %s: keyframe times are not increasing", clip);
+			return Gltf_LoadFail (&gs->in, "animation %s: keyframe times are not increasing", clip);
 	for (k = 0; k < nout * comps; k++)
 		if (!(fabs (tr->vals[k]) < 1e7f))
-			return Skin_Fail (gs, "animation %s: a keyframe value is not finite", clip);
+			return Gltf_LoadFail (&gs->in, "animation %s: a keyframe value is not finite", clip);
 	if (comps != 4)
 		return 1;
 	for (k = 0; k < nout; k++)
@@ -1180,7 +1141,7 @@ static int Skin_Keys (const gskin_t *gs, const char *clip, const rm_track_t *tr,
 			continue;			// tangents are not normalised
 		l = (float)sqrt ((double)q[0] * q[0] + (double)q[1] * q[1] + (double)q[2] * q[2] + (double)q[3] * q[3]);
 		if (!(l > 1e-6f))
-			return Skin_Fail (gs, "animation %s: a rotation key is not a quaternion", clip);
+			return Gltf_LoadFail (&gs->in, "animation %s: a rotation key is not a quaternion", clip);
 		q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l;
 	}
 	return 1;
@@ -1221,13 +1182,13 @@ static int Skin_Channel (gskin_t *gs, rm_clip_t *cl, const cgltf_animation_chann
 	cubic = sm->interpolation == cgltf_interpolation_type_cubic_spline;
 	nk = (int)sm->input->count;
 	if (sm->input->type != cgltf_type_scalar || nk < 1 || sm->output->type != (comps == 4 ? cgltf_type_vec4 : cgltf_type_vec3))
-		return Skin_Fail (gs, "animation %s: a channel has the wrong accessor types", cl->name);
+		return Gltf_LoadFail (&gs->in, "animation %s: a channel has the wrong accessor types", cl->name);
 	nout = (int)sm->output->count;
 	if (nout != (cubic ? 3 * nk : nk))
-		return Skin_Fail (gs, "animation %s: a sampler's input and output counts disagree", cl->name);
+		return Gltf_LoadFail (&gs->in, "animation %s: a sampler's input and output counts disagree", cl->name);
 	*nkeys += nk;
 	if (*nkeys > SKEL_MAX_KEYS)
-		return Skin_Fail (gs, "too many animation keys");
+		return Gltf_LoadFail (&gs->in, "too many animation keys");
 	tr = &cl->tracks[jn * 3 + path];
 	if (tr->count)
 		return 1;
@@ -1237,7 +1198,7 @@ static int Skin_Channel (gskin_t *gs, rm_clip_t *cl, const cgltf_animation_chann
 	read.vals = (float *)RM_AllocArray (gs->in.arena, (size_t)nout * comps, sizeof(float));
 	if (cgltf_accessor_unpack_floats (sm->input, read.times, nk) != (cgltf_size)nk
 		|| cgltf_accessor_unpack_floats (sm->output, read.vals, (cgltf_size)nout * comps) != (cgltf_size)nout * comps)
-		return Skin_Fail (gs, "animation %s: unreadable keyframes", cl->name);
+		return Gltf_LoadFail (&gs->in, "animation %s: unreadable keyframes", cl->name);
 	if (!Skin_Keys (gs, cl->name, &read, comps, nout))
 		return 0;
 	*tr = read;
@@ -1255,19 +1216,18 @@ static int Skin_Clips (gskin_t *gs)
 	sk->clips = NULL;
 	if (gs->in.data->animations_count > 0)
 	{
-		nclips = (int)gs->in.data->animations_count > RM_MAX_CLIPS ? RM_MAX_CLIPS : (int)gs->in.data->animations_count;
+		nclips = (int)gs->in.data->animations_count;		// (Check_Limits refuses more than RM_MAX_CLIPS)
 		sk->clips = (rm_clip_t *)RM_AllocArray (gs->in.arena, nclips, sizeof(rm_clip_t));
 	}
 	sk->num_clips = nclips;
+	if (!Gltf_CheckClipNames (&gs->in, nclips))
+		return 0;
 	for (i = 0; i < nclips; i++)
 	{
 		const cgltf_animation	*an = &gs->in.data->animations[i];
 		rm_clip_t				*cl = &sk->clips[i];
 
-		if (an->name && an->name[0])
-			strncpy (cl->name, an->name, sizeof(cl->name) - 1);
-		else
-			_snprintf (cl->name, sizeof(cl->name) - 1, "clip%d", i);
+		Gltf_ClipName (gs->in.data, i, cl->name, sizeof(cl->name));
 		cl->tracks = (rm_track_t *)RM_AllocArray (gs->in.arena, (size_t)gs->nj * 3, sizeof(rm_track_t));
 		for (ci = 0; ci < an->channels_count; ci++)
 			if (!Skin_Channel (gs, cl, &an->channels[ci], &nkeys))
@@ -1291,20 +1251,20 @@ static int Skin_Range (gskin_t *gs, int i)
 		if (!_stricmp (sk->clips[c].name, m->clip))
 			break;
 	if (c == sk->num_clips)
-		return Skin_Fail (gs, "frame mapping names the clip '%s', which the file does not have", m->clip);
+		return Gltf_LoadFail (&gs->in, "frame mapping names the clip '%s', which the file does not have", m->clip);
 	if (m->first + m->count > gs->nf)
-		return Skin_Fail (gs, "frame mapping: frames %i to %i, the original has %i", m->first, m->first + m->count - 1, gs->nf);
+		return Gltf_LoadFail (&gs->in, "frame mapping: frames %i to %i, the original has %i", m->first, m->first + m->count - 1, gs->nf);
 	r->first = m->first;
 	r->count = m->count;
 	r->clip = c;
 	r->t0 = m->t0;
 	r->t1 = m->t1;
 	if (r->t0 > sk->clips[c].duration + 1e-3f || r->t1 > sk->clips[c].duration + 1e-3f)
-		return Skin_Fail (gs, "frame mapping: '%s' ends at %.3f s, the clip is %.3f s long", m->clip, r->t0 > r->t1 ? r->t0 : r->t1, sk->clips[c].duration);
+		return Gltf_LoadFail (&gs->in, "frame mapping: '%s' ends at %.3f s, the clip is %.3f s long", m->clip, r->t0 > r->t1 ? r->t0 : r->t1, sk->clips[c].duration);
 	for (f = m->first; f < m->first + m->count; f++)
 	{
 		if (sk->frame_range[f] >= 0)
-			return Skin_Fail (gs, "frame mapping: frame %i is in two ranges", f);
+			return Gltf_LoadFail (&gs->in, "frame mapping: frame %i is in two ranges", f);
 		sk->frame_range[f] = i;
 		sk->frame_t[f] = m->count > 1 ? m->t0 + (m->t1 - m->t0) * (f - m->first) / (m->count - 1) : m->t0;
 	}
@@ -1317,17 +1277,15 @@ static int Skin_Mapping (gskin_t *gs)
 	char		msg[160];
 	int			have_text, i, f;
 
-	gs->text = (char *)malloc (SKEL_MAX_TEXT + 1);
+	gs->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
 	gs->maplines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
 	if (!gs->text || !gs->maplines)
-		return Skin_Fail (gs, "out of memory");
-	have_text = Gltf_MappingText (gs->in.name, NULL, gs->text, SKEL_MAX_TEXT + 1, msg, sizeof(msg));
+		return Gltf_LoadFail (&gs->in, "out of memory");
+	have_text = Gltf_MappingText (gs->in.name, gs->node, gs->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have_text < 0)
-		return Skin_Fail (gs, "%s", msg);
-	if (!have_text && Skel_ExtrasText (&gs->node->extras, gs->text, SKEL_MAX_TEXT))
-		have_text = 1;
+		return Gltf_LoadFail (&gs->in, "%s", msg);
 	if (have_text && !Skel_ParseMapping (gs->text, gs->maplines, &gs->nmap, msg, sizeof(msg)))
-		return Skin_Fail (gs, "%s", msg);
+		return Gltf_LoadFail (&gs->in, "%s", msg);
 	if (!have_text && sk->num_clips > 0)
 	{
 		// no mapping: frame k plays the first clip at k / 10 s
@@ -1434,7 +1392,7 @@ static int Skin_Posed (gskin_t *gs)
 	{
 		gs->fmats = (float *)malloc ((size_t)nf * nj * 12 * sizeof(float));
 		if (!gs->fmats)
-			return Skin_Fail (gs, "out of memory");
+			return Gltf_LoadFail (&gs->in, "out of memory");
 		for (f = 0; f < nf; f++)
 			RM_SkelPose (gs->sk, f, f, 0, 1, gs->fmats + (size_t)f * nj * 12);
 	}
@@ -1443,10 +1401,10 @@ static int Skin_Posed (gskin_t *gs)
 		size_t	nbytes = (size_t)nf * nfv * 3 * sizeof(float);
 
 		if (nbytes > (size_t)GLTF_MAX_BYTES)
-			return Skin_Fail (gs, "model too large (%i frames x %i vertices)", nf, nfv);
+			return Gltf_LoadFail (&gs->in, "model too large (%i frames x %i vertices)", nf, nfv);
 		gs->tpos = (float *)malloc (nbytes);
 		if (!gs->tpos)
-			return Skin_Fail (gs, "out of memory");
+			return Gltf_LoadFail (&gs->in, "out of memory");
 		for (f = 0; f < nf; f++)
 			for (i = 0; i < nfv; i++)
 				RM_SkelSkinVert (&gs->sk->verts[i], gs->fmats + (size_t)f * nj * 12, gs->tpos + ((size_t)f * nfv + i) * 3, NULL);

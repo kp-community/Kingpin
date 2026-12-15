@@ -35,7 +35,7 @@ cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
 
-#define	ALIAS_LOOP_COUNT	16
+#define	ALIAS_LOOP_COUNT	1024		// alias expansions in one Cbuf_Execute: the one that reaches it and every later one is refused
 int		alias_count;		// for detecting runaway loops
 
 
@@ -1066,7 +1066,7 @@ void	Cmd_ExecuteString (char *text)
 	{
 		if (!Q_strcasecmp (cmd_argv[0], a->name))
 		{
-			if (++alias_count == ALIAS_LOOP_COUNT)
+			if (++alias_count >= ALIAS_LOOP_COUNT)
 			{
 				Com_Printf ("ALIAS_LOOP_COUNT\n");
 				return;

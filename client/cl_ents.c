@@ -965,6 +965,8 @@ void CL_ParseFrame (void)
 
 	// read areabits
 	len = MSG_ReadByte (&net_message);
+	if (len > (int)sizeof(cl.frame.areabits))
+		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
 	MSG_ReadData (&net_message, &cl.frame.areabits, len);
 
 	// read playerinfo

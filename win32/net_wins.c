@@ -364,6 +364,8 @@ qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 
 			if (err == WSAEWOULDBLOCK)
 				continue;
+			if (err == WSAECONNRESET && sock == NS_SERVER)
+				continue;		// an earlier reply reached a closed port: not an error of the server
 			if (dedicated->value)	// let dedicated servers continue after errors
 				Com_Printf ("NET_GetPacket: %s", NET_ErrorString());
 			else
