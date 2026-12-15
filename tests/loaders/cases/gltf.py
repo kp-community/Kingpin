@@ -1162,9 +1162,9 @@ def static_cases() -> Iterator[Case]:  # noqa: PLR0915
     yield case(
         "gltf.mesh.texcoord_bad_value",
         "GLTF-S04",
-        "a NaN and a 1e7 texture coordinate become 0, 0",
+        "a NaN texture coordinate is refused (it used to become 0, 0)",
         prim_attr(tri(), "TEXCOORD_0", [(float("nan"), 0.0), (1e7, 0.0), (0.0, 1.0)], typ="VEC2"),
-        built(),
+        refuse("node 'tri' primitive 0: vertex 0 has a texture coordinate that is not finite or out of range"),
     )
     g = prim_attr(tri(), "JOINTS_0", [(0, 0, 0, 0)] * 3, gltf.UBYTE, "VEC4")
     prim_attr(g, "WEIGHTS_0", [(1.0, 0.0, 0.0, 0.0)] * 3, gltf.FLOAT, "VEC4")

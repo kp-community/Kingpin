@@ -524,7 +524,7 @@ def command_cases() -> Iterator[Case]:
         "CFG-04",
         "two aliases that run each other",
         b'alias cfgc_p1 "kprec p ; cfgc_p2"\nalias cfgc_p2 "kprec q ; cfgc_p1"\ncfgc_p1\n',
-        calls(*[local("p"), local("q")] * 7, local("p")),
+        calls(*[local("p"), local("q")] * ((ALIAS_LOOP_COUNT - 1) // 2), local("p")),
         printed=console("ALIAS_LOOP_COUNT"),
     )
     yield make(

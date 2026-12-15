@@ -21,7 +21,7 @@ MAX_STRING_CHARS = 1024  # a line of text, and a line after the macros are expan
 MAX_STRING_TOKENS = 80  # the tokens of a line, the command's name too
 MAX_TOKEN_CHARS = 128  # a word of this many characters comes out empty; a quoted string is cut to one less
 BUFFER_SIZE = 16384  # the command buffer
-ALIAS_LOOP_COUNT = 16  # the sixteenth run of an alias in one pass of the buffer is refused
+ALIAS_LOOP_COUNT = 1024  # the 1024th run of an alias in one pass of the buffer, and every later one, is refused
 
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./$:=@+*-")
 

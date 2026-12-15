@@ -333,6 +333,7 @@ static void Start (void)
 	imports.Con_PrintfArea = Imp_Con_PrintfArea;
 
 	CvarSet ("flushmap", "1");
+	CvarSet ("r_async", "0");		// images load at once, not on the loader thread r_async starts (as in the renderer tests)
 	re.size = sizeof (re);
 	if (GetRefAPIEx (&imports, &re) != REFEX_ABI || !re.Init (NULL, NULL))
 	{
