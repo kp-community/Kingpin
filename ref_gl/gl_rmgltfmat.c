@@ -25,8 +25,9 @@ See the GNU General Public License for more details.
 
 // where the PNG / JPEG image of a texture view is: a byte range of the .glb (*ofs), else bytes copied into the arena (*ptr: an image
 // in an external .bin or a data: URI), else a file beside the model (path). 0 when there is none
-static int Gltf_ImageSource (rm_arena_t *arena, const cgltf_texture_view *tv, const byte *glb, int len, int *ofs, int *n, const byte **ptr, char *path)
+static int Gltf_ImageSource (const gltf_load_t *in, const cgltf_texture_view *tv, int *ofs, int *n, const byte **ptr, char *path)
 {
+	rm_arena_t			*arena = in->arena;
 	const cgltf_image	*im = tv && tv->texture ? tv->texture->image : NULL;
 	const byte			*d;
 
@@ -71,7 +72,9 @@ static int Gltf_ImageSource (rm_arena_t *arena, const cgltf_texture_view *tv, co
 	}
 	if (im->uri)
 	{
-		if (!Gltf_ImagePath (im->uri, path, MAX_QPATH))
+		char	msg[200];
+
+		if (!Gltf_ImagePath (in->gpath, im->uri, path, MAX_QPATH, msg, sizeof(msg)))
 		{
 			path[0] = 0;
 			return 0;
@@ -84,9 +87,9 @@ static int Gltf_ImageSource (rm_arena_t *arena, const cgltf_texture_view *tv, co
 	if (!d || im->buffer_view->size <= 8)
 		return 0;
 	*n = (int)im->buffer_view->size;
-	if (d >= glb && d + im->buffer_view->size <= glb + len)
+	if (d >= in->glb && d + im->buffer_view->size <= in->glb + in->len)
 	{
-		*ofs = (int)(d - glb);
+		*ofs = (int)(d - in->glb);
 		return 1;
 	}
 	// an external buffer (freed after the load): the image's bytes go into the arena
@@ -133,16 +136,17 @@ static void Gltf_ViewInfo (rm_material_t *dst, int slot, const cgltf_texture_vie
 }
 
 // the materials of the file (all of them: a model has a handful): factors, the embedded images as byte ranges of the .glb, samplers,
-// texture transforms, emission, double-sidedness, the texture coordinate set (Gltf_Preflight rejected what cannot be honoured)
-void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, const byte *glb, int len)
+// texture transforms, emission, double-sidedness, the texture coordinate set (Gltf_Preflight, gl_rmgltfcheck.c, rejected what cannot be honoured)
+void Gltf_Materials (const gltf_load_t *in, rmodel_t *rm)
 {
-	cgltf_size	i;
-	int			m;
+	const cgltf_data	*data = in->data;
+	cgltf_size			i;
+	int					m;
 
 	if (data->materials_count == 0 || data->materials_count > GLTF_MAX_MATERIALS)
 		return;			// (more than the limit was rejected by Gltf_Preflight)
 	rm->num_materials = (int)data->materials_count;
-	rm->materials = (rm_material_t *)RM_AllocArray (arena, data->materials_count, sizeof(rm_material_t));
+	rm->materials = (rm_material_t *)RM_AllocArray (in->arena, data->materials_count, sizeof(rm_material_t));
 	for (i = 0; i < data->materials_count; i++)
 	{
 		const cgltf_material	*src = &data->materials[i];
@@ -188,7 +192,7 @@ void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, co
 		{
 			dst->has_nrm = 1;
 			dst->nrm_scale = src->normal_texture.scale;
-			Gltf_ImageSource (arena, &src->normal_texture, glb, len, &dst->nrm_ofs, &dst->nrm_len, &dst->src_ptr[RM_TEX_NORMAL], dst->src_path[RM_TEX_NORMAL]);
+			Gltf_ImageSource (in, &src->normal_texture, &dst->nrm_ofs, &dst->nrm_len, &dst->src_ptr[RM_TEX_NORMAL], dst->src_path[RM_TEX_NORMAL]);
 		}
 		if (src->occlusion_texture.texture)
 		{
@@ -199,7 +203,7 @@ void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, co
 			// the same image as the metallic-roughness texture with the same sampler, set and transform (glTF's ORM packing): one texture unit
 			dst->occ_same = mv && mv->texture && (mv->texture == o->texture || (mv->texture->image == o->texture->image && mv->texture->sampler == o->texture->sampler))
 				&& Gltf_ViewSet (mv) == Gltf_ViewSet (o) && !memcmp (dst->xf[RM_TEX_MR], dst->xf[RM_TEX_OCCL], sizeof(dst->xf[0]));
-			Gltf_ImageSource (arena, o, glb, len, &dst->occ_ofs, &dst->occ_len, &dst->src_ptr[RM_TEX_OCCL], dst->src_path[RM_TEX_OCCL]);
+			Gltf_ImageSource (in, o, &dst->occ_ofs, &dst->occ_len, &dst->src_ptr[RM_TEX_OCCL], dst->src_path[RM_TEX_OCCL]);
 		}
 		dst->uvset = 0;
 		if (bv && bv->texture)
@@ -214,7 +218,7 @@ void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, co
 			dst->uvset = Gltf_ViewSet (&src->occlusion_texture);
 		for (k = 0; k < 3; k++)
 			dst->emis[k] = src->emissive_factor[k] * strength;
-		Gltf_ImageSource (arena, &src->emissive_texture, glb, len, &dst->emis_ofs, &dst->emis_len, &dst->src_ptr[RM_TEX_EMIS], dst->src_path[RM_TEX_EMIS]);
+		Gltf_ImageSource (in, &src->emissive_texture, &dst->emis_ofs, &dst->emis_len, &dst->src_ptr[RM_TEX_EMIS], dst->src_path[RM_TEX_EMIS]);
 		if (!src->has_pbr_metallic_roughness)
 			continue;
 		dst->metallic = src->pbr_metallic_roughness.metallic_factor;
@@ -226,8 +230,8 @@ void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, co
 			dst->roughness = 1;
 		dst->spec = dst->metallic > 0.01f;
 		// the metallicRoughness texture (G = roughness * roughnessFactor, B = metallic * metallicFactor) and the base colour texture
-		Gltf_ImageSource (arena, mv, glb, len, &dst->mr_ofs, &dst->mr_len, &dst->src_ptr[RM_TEX_MR], dst->src_path[RM_TEX_MR]);
-		Gltf_ImageSource (arena, bv, glb, len, &dst->image_ofs, &dst->image_len, &dst->src_ptr[RM_TEX_BASE], dst->src_path[RM_TEX_BASE]);
+		Gltf_ImageSource (in, mv, &dst->mr_ofs, &dst->mr_len, &dst->src_ptr[RM_TEX_MR], dst->src_path[RM_TEX_MR]);
+		Gltf_ImageSource (in, bv, &dst->image_ofs, &dst->image_len, &dst->src_ptr[RM_TEX_BASE], dst->src_path[RM_TEX_BASE]);
 	}
 	for (m = 0; m < rm->num_meshes; m++)
 		if (rm->meshes[m].material > 0 && rm->materials[rm->meshes[m].material - 1].spec)

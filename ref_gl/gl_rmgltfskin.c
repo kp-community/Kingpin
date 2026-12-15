@@ -984,7 +984,7 @@ static int Skin_Model (gskin_t *gs)
 	rm->bad_normals = gs->badn;
 	strcpy (rm->bad_normal_msg, gs->badmsg);
 	rm->zero_uv_tris = gs->zuv;
-	Gltf_Materials (arena, rm, gs->in.data, gs->in.glb, gs->in.len);		// (skeletal replacements carry materials too: the base-colour image for skin = embedded, the specular term)
+	Gltf_Materials (&gs->in, rm);		// (skeletal replacements carry materials too: the base-colour image for skin = embedded, the specular term)
 	return 1;
 }
 

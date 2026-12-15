@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
  * gl_rmgltf.h (include after gl_rmodel.h and gl_rmshare.h): what the glTF replacement loader's files share: the common part
- * (gl_rmgltf.c), the morph targets (gl_rmgltfmorph.c), the materials (gl_rmgltfmat.c) and the skeletal part (gl_rmgltfskin.c).
- * Nothing else includes it.
+ * (gl_rmgltf.c), the checks (gl_rmgltfcheck.c), the morph targets (gl_rmgltfmorph.c), the materials (gl_rmgltfmat.c) and the skeletal
+ * part (gl_rmgltfskin.c). Nothing else includes it.
  */
 #ifndef GL_RMGLTF_H
 #define GL_RMGLTF_H
@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
 #define GLTF_MAX_COORD		1e7f					// a position beyond this (or not finite) rejects the file
 #define GLTF_MAX_MATERIALS	64
+#define GLTF_EMITTER_FRAMES_MAX	256			// characters of extras.kingpin.emitter_frames
 
 // the engine's keys in the extras
 enum { GK_MODEL, GK_SUBOBJECT, GK_EMITTER, GK_FRAMES, GK_WINDING, GK_MORPH, GK_DRAW, GK_SHADING, GK_EMITTER_FRAMES, GK_NUM };
@@ -43,12 +44,15 @@ enum { GK_MODEL, GK_SUBOBJECT, GK_EMITTER, GK_FRAMES, GK_WINDING, GK_MORPH, GK_D
 void	Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap);	// Gltf_Fail with the arguments as a va_list
 void	Gltf_ToQuake (const float *g, float *q);								// glTF axes -> Quake axes
 int		Gltf_KpBool (const cgltf_extras *x, int k, int *out);					// extras.kingpin.KEY (k: GK_*): 1 found, 0 absent, -1 not a boolean
+int		Gltf_KpInt (const cgltf_extras *x, int k, int *out);					// 1 found, 0 absent, -1 not a whole number
 int		Gltf_KpString (const cgltf_extras *x, int k, char *out, int size);	// 1 found, 0 absent, -1 not a string (or too long)
 const cgltf_accessor	*Gltf_PrimUv (const cgltf_primitive *p);			// the TEXCOORD set the primitive's material samples (NULL: none)
 int		Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p);	// 1 + the index of the primitive's material in the file, 0 for none
 int		Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *obj);	// 1 and *obj: the number the primitive or its material gives; 0 (*obj 0): none
-void	Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *data, const byte *glb, int len);	// rm->materials from the file
-int		Gltf_ImagePath (const char *uri, char *out, int outsize);			// the game path of an image uri (relative to the model's file); 0 refused
+int		Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name);	// unknown keys, wrong types: 0 after Gltf_Fail
+int		Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, int msgsize);	// an emitter_frames list into a frame mask: 1, else 0 and msg
+int		Gltf_ExtensionSupported (const char *ext);
+int		Gltf_ImagePath (const char *gpath, const char *uri, char *out, int outsize, char *msg, int msgsize);	// an image uri's game path (gpath: the model's): 0 refused
 int		Gltf_ViewSet (const cgltf_texture_view *tv);						// the TEXCOORD set a texture view samples
 const cgltf_animation_channel	*Gltf_WeightsChannel (const cgltf_animation *an, const cgltf_node *node);	// the node's weights channel (NULL: none)
 
@@ -112,7 +116,7 @@ int		Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn
 int		Gltf_MorphTangentFrames (rmodel_t *rm, const gvset_t *vsets, int nvsets, const gmorph_t *pl, const float *btan, const int *xsrc,
 	int nv0, int nextra, int tframes, int deltas);
 
-// what RM_LoadGltf hands the skeletal loader: its own arguments and the parsed file's drawn mesh nodes
+// what RM_LoadGltf hands the checks and the loaders: its own arguments, the file's names and the parsed file's drawn mesh nodes
 typedef struct
 {
 	rm_arena_t			*arena;
@@ -122,10 +126,19 @@ typedef struct
 	int					len;
 	int					verbose;
 	rm_error_t			*err;
+	const char			*label;				// the file's name in diagnostics
+	const char			*gpath;				// the file's game path (external files are resolved against its folder)
+	int					report;				// diagnostics are printed (the real pass, not the sizing pass)
 	const cgltf_data	*data;
 	const cgltf_node	*const *dnl;		// the mesh nodes drawn
 	int					ndn;
 } gltf_load_t;
+
+// gl_rmgltfcheck.c: what the loaders cannot honour is refused (0, in->err filled), what is not drawn announced
+int		Gltf_Preflight (const gltf_load_t *in);
+
+// gl_rmgltfmat.c: rm->materials from the file
+void	Gltf_Materials (const gltf_load_t *in, rmodel_t *rm);
 
 // gl_rmgltfskin.c: the model of a file with a skinned mesh node; NULL and in->err filled when it is refused
 rmodel_t	*Gltf_LoadSkinned (const gltf_load_t *in);

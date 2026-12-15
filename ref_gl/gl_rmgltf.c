@@ -51,7 +51,6 @@ See the GNU General Public License for more details.
 #include "mikktspace.h"
 
 #define GLTF_MAX_FILE		(256 << 20)
-#define GLTF_MAX_INDICES	3000000				// of all drawn primitives together
 #define GLTF_MAX_ELEMENTS	(1 << 24)			// of one accessor: count * 16 floats stays below 2^30 bytes
 #define GLTF_POS_TOL		1e-4					// units: what RM_GltfCompare accepts as the same position (float rounding of base + delta is ~2e-6)
 #define GLTF_POS_ULPS		2.0					// ... or this many float ulps of the model's largest coordinate, whichever is larger (one ulp is 1.2e-4 at a coordinate of 1000 or more, as in the car and helicopter models)
@@ -68,8 +67,8 @@ cvar_t	*r_gltf;
 static char		gl_io_msg[200];
 
 // path: the uri already joined to the model's folder and percent-decoded (cgltf_combine_paths, cgltf_decode_uri). out: the normalised game path.
-// 1 ok, 0 refused (gl_io_msg)
-static int Gltf_SafePath (const char *path, char *out, int outsize)
+// 1 ok, 0 refused (msg)
+static int Gltf_SafePath (const char *path, char *out, int outsize, char *msg, int msgsize)
 {
 	char		tmp[MAX_QPATH * 2];
 	char		*seg[64];
@@ -78,12 +77,12 @@ static int Gltf_SafePath (const char *path, char *out, int outsize)
 
 	if ((int)strlen (path) >= (int)sizeof(tmp))
 	{
-		_snprintf (gl_io_msg, sizeof(gl_io_msg) - 1, "the path %.60s... is too long", path);
+		_snprintf (msg, msgsize - 1, "the path %.60s... is too long", path);
 		return 0;
 	}
 	if (path[0] == '/' || strchr (path, ':') || strchr (path, '\\'))
 	{
-		_snprintf (gl_io_msg, sizeof(gl_io_msg) - 1, "'%s': only relative paths with '/' are allowed (no drive, scheme or leading '/')", path);
+		_snprintf (msg, msgsize - 1, "'%s': only relative paths with '/' are allowed (no drive, scheme or leading '/')", path);
 		return 0;
 	}
 	strcpy (tmp, path);
@@ -98,7 +97,7 @@ static int Gltf_SafePath (const char *path, char *out, int outsize)
 		{
 			if (!nseg)
 			{
-				_snprintf (gl_io_msg, sizeof(gl_io_msg) - 1, "'%s' leaves the game directory", path);
+				_snprintf (msg, msgsize - 1, "'%s' leaves the game directory", path);
 				return 0;
 			}
 			nseg--;
@@ -115,7 +114,7 @@ static int Gltf_SafePath (const char *path, char *out, int outsize)
 
 		if (l + n + 2 > outsize)
 		{
-			_snprintf (gl_io_msg, sizeof(gl_io_msg) - 1, "'%s': the path is too long", path);
+			_snprintf (msg, msgsize - 1, "'%s': the path is too long", path);
 			return 0;
 		}
 		if (i)
@@ -134,7 +133,7 @@ static cgltf_result Gltf_FsRead (const struct cgltf_memory_options *m, const str
 	int		n;
 
 	(void)m; (void)f;
-	if (!Gltf_SafePath (path, gp, sizeof(gp)))
+	if (!Gltf_SafePath (path, gp, sizeof(gp), gl_io_msg, sizeof(gl_io_msg)))
 		return cgltf_result_io_error;
 	n = ri.FS_LoadFile (gp, &buf);
 	if (n <= 0 || !buf)
@@ -460,12 +459,9 @@ static int Json_Bool (const char *v, int *out)
 static const char *const gk_name[GK_NUM] = { "model", "subobject", "emitter", "frames", "winding_reversed", "morph", "draw", "shading", "emitter_frames" };
 static const char *const gk_flat[GK_NUM] = { "kingpin_model", "kingpin_subobject", "kingpin_emitter", "kingpin_frames", "winding_reversed", NULL, NULL, NULL, NULL };
 
-static int	Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, int msgsize);
 static void	Gltf_FrameText (const byte *mask, int nframes, char *out, int size);
-#define GLTF_EMITTER_FRAMES_MAX	256		// characters of extras.kingpin.emitter_frames
 
 static const char	*gl_label = "";			// the file's name in messages
-static const char	*gl_gpath = "";			// the file's game path (external files are resolved against its folder)
 static int			gl_report;				// diagnostics are printed (the real pass, not the sizing pass)
 static unsigned		gl_depr_seen;			// deprecation lines already given for this file (bit per GK_*)
 
@@ -500,7 +496,7 @@ static const char *Gltf_KpValue (const cgltf_extras *x, int k, int *flat)
 }
 
 // 1 found, 0 absent, -1 present but not an integer
-static int Gltf_KpInt (const cgltf_extras *x, int k, int *out)
+int Gltf_KpInt (const cgltf_extras *x, int k, int *out)
 {
 	int			flat;
 	const char	*v = Gltf_KpValue (x, k, &flat);
@@ -981,7 +977,7 @@ int Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *o
 // extras.kingpin.emitter_frames, "4 5", "0-3 30" or "all": the frames (below nframes) into a 128-byte frame mask (bit 0x80 >> (f & 7)
 // of byte f >> 3). Returns 1, or 0 with a message (the value is quoted by the caller).
 
-static int Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, int msgsize)
+int Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, int msgsize)
 {
 	const char	*p = s;
 	int			any = 0;
@@ -1098,7 +1094,7 @@ static void Gltf_FrameText (const byte *mask, int nframes, char *out, int size)
 }
 
 // the extras of one glTF object: unknown keys, wrong types. Returns 0 after Gltf_Fail
-static int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name)
+int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name)
 {
 	char		buf[200];
 	const char	*bad;
@@ -1151,7 +1147,7 @@ static int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error
 		}
 	}
 	{
-		// extras.kingpin.emitter_frames, a string frame list (the frame count is checked against the original in Gltf_Preflight)
+		// extras.kingpin.emitter_frames, a string frame list (the frame count is checked against the original in Gltf_Preflight, gl_rmgltfcheck.c)
 		char	fv[GLTF_EMITTER_FRAMES_MAX + 1], msg[160];
 		byte	mask[128];
 		int		r = Gltf_KpString (x, GK_EMITTER_FRAMES, fv, sizeof(fv));
@@ -1192,85 +1188,22 @@ static int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error
 	return 1;
 }
 
-// the game path of an image referenced by uri (relative to the model's file); 0 refused (gl_io_msg)
-int Gltf_ImagePath (const char *uri, char *out, int outsize)
+// the game path of an image referenced by uri, relative to the model's file (its game path gpath); 0 refused (msg)
+int Gltf_ImagePath (const char *gpath, const char *uri, char *out, int outsize, char *msg, int msgsize)
 {
 	char		joined[MAX_QPATH * 2];
-	const char	*slash = strrchr (gl_gpath, '/');
-	int			dl = slash ? (int)(slash - gl_gpath) + 1 : 0;
+	const char	*slash = strrchr (gpath, '/');
+	int			dl = slash ? (int)(slash - gpath) + 1 : 0;
 
 	if ((int)strlen (uri) + dl >= (int)sizeof(joined))
 	{
-		_snprintf (gl_io_msg, sizeof(gl_io_msg) - 1, "the image uri is too long");
+		_snprintf (msg, msgsize - 1, "the image uri is too long");
 		return 0;
 	}
-	memcpy (joined, gl_gpath, dl);
+	memcpy (joined, gpath, dl);
 	strcpy (joined + dl, uri);
 	cgltf_decode_uri (joined + dl);
-	return Gltf_SafePath (joined, out, outsize);
-}
-
-static int Gltf_ImageOk (const cgltf_texture_view *tv, const char *slot, const cgltf_material *m, rm_error_t *err, const char *name)
-{
-	const cgltf_image	*im;
-	const char			*mt;
-
-	if (!tv->texture)
-		return 1;
-	im = tv->texture->image;
-	if (!im)
-	{
-		Gltf_Fail (err, name, "material '%s': the %s texture has no PNG or JPEG image source (WebP, KTX2 and other sources are not supported)", m->name ? m->name : "?", slot);
-		return 0;
-	}
-	mt = im->mime_type;
-	if (im->uri && !strncmp (im->uri, "data:", 5))
-	{
-		// a data: URI; its media type says what it is
-		if (!strncmp (im->uri, "data:image/png;", 15))
-			mt = "image/png";
-		else if (!strncmp (im->uri, "data:image/jpeg;", 16))
-			mt = "image/jpeg";
-		else
-			mt = "of another type";
-		if (!strstr (im->uri, ";base64,"))
-		{
-			Gltf_Fail (err, name, "image '%s' (%s of material '%s'): a data: URI must be base64", im->name ? im->name : "?", slot, m->name ? m->name : "?");
-			return 0;
-		}
-	}
-	else if (im->uri)
-	{
-		// a file beside the model, through the file system
-		char		gp[MAX_QPATH];
-		const char	*dot;
-
-		if (!Gltf_ImagePath (im->uri, gp, sizeof(gp)))
-		{
-			Gltf_Fail (err, name, "image '%s' (%s of material '%s'): %s", im->name ? im->name : "?", slot, m->name ? m->name : "?", gl_io_msg);
-			return 0;
-		}
-		dot = strrchr (gp, '.');
-		if (!im->mime_type)
-			mt = dot && !_stricmp (dot, ".png") ? "image/png" : dot && (!_stricmp (dot, ".jpg") || !_stricmp (dot, ".jpeg")) ? "image/jpeg" : NULL;
-		if (ri.FS_LoadFile (gp, NULL) <= 0)
-		{
-			Gltf_Fail (err, name, "image '%s' (%s of material '%s'): %s not found", im->name ? im->name : "?", slot, m->name ? m->name : "?", gp);
-			return 0;
-		}
-	}
-	else if (!im->buffer_view)
-	{
-		Gltf_Fail (err, name, "image '%s' (%s of material '%s') has no data", im->name ? im->name : "?", slot, m->name ? m->name : "?");
-		return 0;
-	}
-	if (!mt || (strcmp (mt, "image/png") && strcmp (mt, "image/jpeg")))
-	{
-		Gltf_Fail (err, name, "image '%s' (%s of material '%s') is %s: only PNG and JPEG are supported", im->name ? im->name : "?", slot, m->name ? m->name : "?",
-			mt ? mt : "of an unknown type");
-		return 0;
-	}
-	return 1;
+	return Gltf_SafePath (joined, out, outsize, msg, msgsize);
 }
 
 // the TEXCOORD set a texture view samples: KHR_texture_transform's texCoord overrides the textureInfo's (KHR_texture_transform, "texCoord")
@@ -1304,7 +1237,7 @@ const cgltf_accessor *Gltf_PrimUv (const cgltf_primitive *p)
 }
 
 // the extensions the loader implements; a required extension outside this list rejects the file, a used one is announced
-static int Gltf_ExtensionSupported (const char *ext)
+int Gltf_ExtensionSupported (const char *ext)
 {
 	return !strcmp (ext, "KHR_texture_transform") || !strcmp (ext, "KHR_materials_emissive_strength");
 }
@@ -1370,222 +1303,6 @@ static int Gltf_DrawNodes (const char *name, const cgltf_data *data, const cgltf
 	}
 	*out = list;
 	return n;
-}
-
-static int Gltf_Preflight (const char *name, const rmodel_t *orig, const cgltf_data *data, const cgltf_node *const *dn, int ndn, rm_error_t *err)
-{
-	cgltf_size		ci, pi;
-	const cgltf_mesh	*mesh;
-	char			what[96];
-	int				d, skinned = 0, color0 = 0;
-
-	// ---- limits
-	if (data->materials_count > GLTF_MAX_MATERIALS)
-		return Gltf_Fail (err, name, "the file has %u materials, the limit is %i", (unsigned)data->materials_count, GLTF_MAX_MATERIALS) != NULL;
-	for (d = 0; d < ndn; d++)
-		if (dn[d]->skin)
-			skinned = 1;
-	if (skinned && data->animations_count > RM_MAX_CLIPS)
-		return Gltf_Fail (err, name, "the file has %u animation clips, the limit is %i", (unsigned)data->animations_count, RM_MAX_CLIPS) != NULL;
-	{
-		cgltf_size	total = 0;
-
-		for (d = 0; d < ndn; d++)
-			for (pi = 0; pi < dn[d]->mesh->primitives_count; pi++)
-			{
-				const cgltf_primitive	*p = &dn[d]->mesh->primitives[pi];
-				const cgltf_accessor	*pa = cgltf_find_accessor (p, cgltf_attribute_type_position, 0);
-				cgltf_size				count = p->indices ? p->indices->count : pa ? pa->count : 0;
-
-				if (count > GLTF_MAX_INDICES - total)
-					return Gltf_Fail (err, name, "too many indices (more than %i)", GLTF_MAX_INDICES) != NULL;
-				total += count;
-			}
-	}
-
-	// ---- extras: keys and types, on every object that can carry them
-	for (ci = 0; ci < data->nodes_count; ci++)
-	{
-		_snprintf (what, sizeof(what) - 1, "node '%s'", data->nodes[ci].name ? data->nodes[ci].name : "(unnamed)");
-		what[sizeof(what) - 1] = 0;
-		if (!Gltf_CheckExtrasOf (&data->nodes[ci].extras, what, err, name))
-			return 0;
-	}
-	for (ci = 0; ci < data->materials_count; ci++)
-	{
-		_snprintf (what, sizeof(what) - 1, "material '%s'", data->materials[ci].name ? data->materials[ci].name : "(unnamed)");
-		what[sizeof(what) - 1] = 0;
-		if (!Gltf_CheckExtrasOf (&data->materials[ci].extras, what, err, name))
-			return 0;
-	}
-	for (d = 0; d < ndn; d++)
-	{
-	mesh = dn[d]->mesh;
-	if (!Gltf_CheckExtrasOf (&mesh->extras, "the mesh", err, name))
-		return 0;
-	for (pi = 0; pi < mesh->primitives_count; pi++)
-	{
-		_snprintf (what, sizeof(what) - 1, "primitive %u", (unsigned)pi);
-		if (!Gltf_CheckExtrasOf (&mesh->primitives[pi].extras, what, err, name))
-			return 0;
-	}
-	}
-
-	// ---- emitter_frames on an emitter node, for an sfx entry the original has, within its frames
-	for (ci = 0; ci < data->nodes_count; ci++)
-	{
-		const cgltf_node	*n = &data->nodes[ci];
-		const char			*nn = n->name ? n->name : "(unnamed)";
-		char				fv[GLTF_EMITTER_FRAMES_MAX + 1], msg[160];
-		byte				mask[128];
-		int					k = -1, e;
-		cgltf_size			cj;
-
-		if (Gltf_KpString (&n->extras, GK_EMITTER_FRAMES, fv, sizeof(fv)) <= 0)
-			continue;
-		if (Gltf_KpInt (&n->extras, GK_EMITTER, &k) != 1)
-			k = Gltf_EmitterNodeNumber (n->name);
-		if (k < 0 || n->mesh)
-			return Gltf_Fail (err, name, "node '%s': extras.kingpin.emitter_frames belongs on an emitter node (an empty named emitter_<n>, or with extras.kingpin.emitter = n)", nn) != NULL;
-		for (e = 0; e < orig->num_emitters; e++)
-			if (orig->emitters[e].entry == k)
-				break;
-		if (e == orig->num_emitters)
-			return Gltf_Fail (err, name, "node '%s': extras.kingpin.emitter_frames: the original has no sfx entry %i (%i usable entries)", nn, k, orig->num_emitters) != NULL;
-		for (cj = 0; cj < ci; cj++)
-		{
-			int		k2 = -1;
-
-			if (data->nodes[cj].mesh)
-				continue;
-			if (Gltf_KpInt (&data->nodes[cj].extras, GK_EMITTER, &k2) != 1)
-				k2 = Gltf_EmitterNodeNumber (data->nodes[cj].name);
-			if (k2 == k)
-				return Gltf_Fail (err, name, "node '%s': extras.kingpin.emitter_frames: node '%s' comes first and marks sfx entry %i (the first one counts): put the key there or remove one",
-					nn, data->nodes[cj].name ? data->nodes[cj].name : "(unnamed)", k) != NULL;
-		}
-		if (!Gltf_FrameList (fv, orig->num_frames, mask, msg, sizeof(msg)))
-			return Gltf_Fail (err, name, "node '%s': extras.kingpin.emitter_frames \"%s\": %s", nn, fv, msg) != NULL;
-	}
-
-	// ---- sub-objects: a multi-object original needs a number on every part of the replacement
-	{
-		char	missing[120];
-		int		nmissing = 0;
-
-		missing[0] = 0;
-		for (d = 0; d < ndn; d++)
-		for (mesh = dn[d]->mesh, pi = 0; pi < mesh->primitives_count; pi++)
-		{
-			const cgltf_primitive	*p = &mesh->primitives[pi];
-			int						obj;
-
-			if (!Gltf_PrimSubobject (data, p, &obj))
-			{
-				if (orig->num_objects > 1)
-				{
-					int		l = (int)strlen (missing);
-
-					nmissing++;
-					if (nmissing <= 4)
-					{
-						if (p->material && p->material->name)
-							_snprintf (missing + l, sizeof(missing) - 1 - l, "%s'%s'", l ? ", " : "", p->material->name);
-						else
-							_snprintf (missing + l, sizeof(missing) - 1 - l, "%sprimitive %u", l ? ", " : "", (unsigned)pi);
-						missing[sizeof(missing) - 1] = 0;
-					}
-				}
-			}
-			else if (obj < 0 || obj > 31)
-				return Gltf_Fail (err, name, "primitive %u: sub-object number %i is out of range (0 to 31)", (unsigned)pi, obj) != NULL;
-		}
-		if (nmissing)
-			return Gltf_Fail (err, name, "the original has %i sub-objects but %i part(s) of the replacement have no sub-object number (%s%s): set extras.kingpin.subobject on the primitive or its material, or end the material's name in .sub<N>",
-				orig->num_objects, nmissing, missing, nmissing > 4 ? ", ..." : "") != NULL;
-	}
-
-	// ---- materials of the parts that are used: images and texture coordinates (rejected when they cannot be honoured), the features that
-	// are not drawn yet (announced: normal and occlusion maps; deferred with the linear-colour pipeline)
-	for (d = 0; d < ndn; d++)
-	for (mesh = dn[d]->mesh, pi = 0; pi < mesh->primitives_count; pi++)
-	{
-		const cgltf_material	*m = mesh->primitives[pi].material;
-		const cgltf_texture_view	*tv[5];
-		static const char		*slotname[5] = { "baseColorTexture", "metallicRoughnessTexture", "emissiveTexture", "normalTexture", "occlusionTexture" };
-		cgltf_size				k;
-		int						t, set = -1, set_slot = -1;
-
-		if (cgltf_find_accessor (&mesh->primitives[pi], cgltf_attribute_type_color, 0))
-			color0++;
-		if (!m)
-			continue;
-		tv[0] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.base_color_texture : NULL;
-		tv[1] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.metallic_roughness_texture : NULL;
-		tv[2] = &m->emissive_texture;
-		tv[3] = &m->normal_texture;			// honoured with shading = pbr (Gltf_Materials; RM_PbrCheck rejects them without it)
-		tv[4] = &m->occlusion_texture;
-		// texture coordinates (glTF 2.0 3.9.x textureInfo.texCoord, KHR_texture_transform texCoord): one set per material, and the primitive must have it
-		for (t = 0; t < 5; t++)
-		{
-			int		s;
-
-			if (!tv[t] || !tv[t]->texture)
-				continue;
-			s = Gltf_ViewSet (tv[t]);
-			if (s < 0 || s > 1)
-				return Gltf_Fail (err, name, "material '%s': %s uses TEXCOORD_%i: only TEXCOORD_0 and TEXCOORD_1 are read", m->name ? m->name : "(unnamed)", slotname[t], s) != NULL;
-			if (set >= 0 && s != set)
-				return Gltf_Fail (err, name, "material '%s': %s uses TEXCOORD_%i but %s uses TEXCOORD_%i: the textures of one material must use one set",
-					m->name ? m->name : "(unnamed)", slotname[set_slot], set, slotname[t], s) != NULL;
-			set = s;
-			set_slot = t;
-		}
-		if (set >= 0 && !cgltf_find_accessor (&mesh->primitives[pi], cgltf_attribute_type_texcoord, set))
-			return Gltf_Fail (err, name, "primitive %u: its material '%s' samples TEXCOORD_%i, which the primitive does not have", (unsigned)pi, m->name ? m->name : "(unnamed)", set) != NULL;
-		for (k = 0; k < pi; k++)
-			if (mesh->primitives[k].material == m)
-				break;
-		if (k < pi)
-			continue;			// the rest was checked for this material already
-		if ((tv[0] && !Gltf_ImageOk (tv[0], "base colour", m, err, name)) || (tv[1] && !Gltf_ImageOk (tv[1], "metallic-roughness", m, err, name))
-			|| !Gltf_ImageOk (tv[2], "emissive", m, err, name) || !Gltf_ImageOk (tv[3], "normal", m, err, name) || !Gltf_ImageOk (tv[4], "occlusion", m, err, name))
-			return 0;
-		for (t = 0; t < 5; t++)
-		{
-			const cgltf_texture_transform	*x;
-
-			if (!tv[t] || !tv[t]->texture || !tv[t]->has_transform)
-				continue;
-			x = &tv[t]->transform;
-			if (!(fabs (x->offset[0]) < 1e6 && fabs (x->offset[1]) < 1e6 && fabs (x->rotation) < 1e6 && fabs (x->scale[0]) < 1e6 && fabs (x->scale[1]) < 1e6))
-				return Gltf_Fail (err, name, "material '%s': KHR_texture_transform of %s has a value that is not finite or absurd", m->name ? m->name : "(unnamed)", slotname[t]) != NULL;
-			// a rotated or mirrored normal texture would need its sampled vector turned as well, which the tangent frame does not provide
-			if (t == 3 && (x->rotation != 0 || x->scale[0] <= 0 || x->scale[1] <= 0))
-				return Gltf_Fail (err, name, "material '%s': KHR_texture_transform on the normalTexture may only offset and scale (positive): a rotation or a negative scale would turn the normals; rotate or mirror the image instead",
-					m->name ? m->name : "(unnamed)") != NULL;
-		}
-		if (m->normal_texture.texture && !(fabs (m->normal_texture.scale) < 1e6))
-			return Gltf_Fail (err, name, "material '%s': normalTexture.scale is not finite (or absurdly large)", m->name ? m->name : "(unnamed)") != NULL;
-		if (m->occlusion_texture.texture && !(m->occlusion_texture.scale >= 0 && m->occlusion_texture.scale <= 1))
-			return Gltf_Fail (err, name, "material '%s': occlusionTexture.strength must be 0 to 1", m->name ? m->name : "(unnamed)") != NULL;
-		for (t = 0; t < 3; t++)
-			if (!(m->emissive_factor[t] >= 0 && m->emissive_factor[t] <= 1))
-				return Gltf_Fail (err, name, "material '%s': emissiveFactor must be 0 to 1", m->name ? m->name : "(unnamed)") != NULL;
-		if (m->has_emissive_strength && !(m->emissive_strength.emissive_strength >= 0 && m->emissive_strength.emissive_strength < 1e6))
-			return Gltf_Fail (err, name, "material '%s': KHR_materials_emissive_strength must be 0 or more", m->name ? m->name : "(unnamed)") != NULL;
-		if (m->has_pbr_metallic_roughness)
-			for (t = 0; t < 4; t++)
-				if (!(m->pbr_metallic_roughness.base_color_factor[t] >= 0 && m->pbr_metallic_roughness.base_color_factor[t] <= 1))
-					return Gltf_Fail (err, name, "material '%s': baseColorFactor must be 0 to 1", m->name ? m->name : "(unnamed)") != NULL;
-	}
-	if (color0 && gl_report)
-		RM_Diag (RMD_IGNORED, gl_label, 0, "COLOR_0 (vertex colours) on %i primitive(s): not drawn (glTF multiplies the base colour by it; this engine does not)", color0);
-	// extensions the file uses that the loader does not implement: announced (a required one was rejected before)
-	for (ci = 0; ci < data->extensions_used_count; ci++)
-		if (data->extensions_used[ci] && !Gltf_ExtensionSupported (data->extensions_used[ci]) && gl_report)
-			RM_Diag (RMD_IGNORED, gl_label, 0, "extension %s (not supported)", data->extensions_used[ci]);
-	return 1;
 }
 
 // shadow_z (the MDX shadow polygons' z offset, pose vertex number % 10): the number of the original pose vertex nearest to the
@@ -2316,6 +2033,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	int				need_tan = 0, nv0 = 0, nextra = 0, tan_deltas = 0, tan_gen = 0, tan_nd = 0, nparts_all = 0;	// tangents
 	float			*btan = NULL;
 	int				*xsrc = NULL, **pcorner = NULL;
+	gltf_load_t		in = { .arena = arena, .name = name, .orig = orig, .glb = glb, .len = len, .verbose = verbose, .err = err };
 
 	memset (err, 0, sizeof(*err));
 	{
@@ -2345,14 +2063,16 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 			Com_sprintf (gpath, sizeof(gpath), "%s", name);
 		else if (opt.type == cgltf_file_type_gltf)
 			strcpy (gpath + strlen (gpath) - 4, ".gltf");
-		gl_gpath = gpath;
+		in.gpath = gpath;
 		if (opt.type == cgltf_file_type_gltf)
 			gl_label = gpath;
 	}
+	in.label = gl_label;
+	in.report = gl_report;
 	res = cgltf_parse (&opt, glb, (cgltf_size)len, &data);
 	if (res != cgltf_result_success)
 		return Gltf_Fail (err, name, "glTF parse: %s", Gltf_ResultName (res));
-	res = cgltf_load_buffers (&opt, data, gl_gpath);		// the GLB's BIN chunk, base64 data: URIs, files beside the model
+	res = cgltf_load_buffers (&opt, data, in.gpath);		// the GLB's BIN chunk, base64 data: URIs, files beside the model
 	if (res != cgltf_result_success)
 	{
 		if (gl_io_msg[0])
@@ -2398,7 +2118,10 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	gl_dn = dnl;
 	gl_ndn = ndn;
 	node = dnl[0];
-	if (!Gltf_Preflight (name, orig, data, dnl, ndn, err))
+	in.data = data;
+	in.dnl = dnl;
+	in.ndn = ndn;
+	if (!Gltf_Preflight (&in))
 		goto fail;
 	for (d = 0; d < ndn; d++)
 		if (dnl[d]->skin)
@@ -2406,7 +2129,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	if (d < ndn)
 	{
 		// skeletal replacement
-		rm = Gltf_LoadSkinned (&(const gltf_load_t){ .arena = arena, .name = name, .orig = orig, .glb = glb, .len = len, .verbose = verbose, .err = err, .data = data, .dnl = dnl, .ndn = ndn });
+		rm = Gltf_LoadSkinned (&in);
 		if (!rm)
 			goto fail;
 		free (dnl);
@@ -2943,7 +2666,7 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	rm->bad_normals = badn;
 	strcpy (rm->bad_normal_msg, badmsg);
 	rm->zero_uv_tris = zuv;
-	Gltf_Materials (arena, rm, data, glb, len);
+	Gltf_Materials (&in, rm);
 
 	Gltf_AttachEmitters (arena, rm, orig, data, node, name, verbose && !arena->sizing);
 
@@ -3209,11 +2932,10 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 		Com_sprintf (gpath, sizeof(gpath), "%s", name);
 	else if (opt.type == cgltf_file_type_gltf)
 		strcpy (gpath + strlen (gpath) - 4, ".gltf");
-	gl_gpath = gpath;
 	res = cgltf_parse (&opt, glb, (cgltf_size)len, &data);
 	if (res != cgltf_result_success)
 		return Gltf_Fail (err, name, "glTF parse: %s", Gltf_ResultName (res));
-	res = cgltf_load_buffers (&opt, data, gl_gpath);
+	res = cgltf_load_buffers (&opt, data, gpath);
 	if (res == cgltf_result_success)
 		res = cgltf_validate (data);
 	if (res != cgltf_result_success)
