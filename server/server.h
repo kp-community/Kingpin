@@ -315,6 +315,9 @@ void SV_PrepWorldFrame (void);
 typedef enum {RD_NONE, RD_CLIENT, RD_PACKET} redirect_t;
 #define	SV_OUTPUTBUF_LENGTH	(MAX_MSGLEN - 16)
 
+// the longest configstring that fits an empty reliable message, with svc_configstring, a 2-byte index and the NUL
+#define	SV_MAX_CONFIGSTRING	(MAX_MSGLEN - 16 - 4)
+
 extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 
 void SV_FlushRedirect (int sv_redirected, char *outputbuf);
