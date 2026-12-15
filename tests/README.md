@@ -232,7 +232,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
-| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library`): its `GetGameAPI`, and a scene without `sv` lines |
+| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `server.extension_*`): its `GetGameAPI`, a scene without `sv` lines, and a `GetGameExtensions` that is the module's side of the extension interface's probe (`KP-RFC 0001`; `KP_EXTPROBE=large` answers a table larger than the revision's, `decline` answers NULL) |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
@@ -285,7 +285,9 @@ The tests:
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
-| `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server` |
+| `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server`. The library exports `GetGameExtensions`, so this is also the extension interface's probe: `kphost` registers the extension `KP_DRAFT_TEST_1`, and the library's `Init` ends the scenario if its lookups gave a wrong answer |
+| `server.extension_large`, `server.extension_decline` | the same, with a module that answers a base table larger than this revision's, and one that declines: the hashes do not change |
+| `server.extensions` | `svext`: the server's side of the extension interface (`server/sv_ext.c`) with a module written in the test: the names the registry takes and refuses, the exchange, `GetExtension`'s rules (an unknown name, a name with no end within 64 bytes, the same pointer for the same name, no table before the exchange, after a decline or after `ShutdownGame`) and the one line about a table the server rejects; label `server` |
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |

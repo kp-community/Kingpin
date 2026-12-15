@@ -31,4 +31,23 @@ add_test(NAME server.game_library
 	COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/out/game_library" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
 		--only join_leave --game-library $<TARGET_FILE:kpgame>)
-set_tests_properties(server.game_library PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
+set_tests_properties(server.game_library PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60
+	ENVIRONMENT_MODIFICATION "KP_EXTPROBE=unset:")
+# the same game library is the probe of the extension interface (KP-RFC 0001): the exchange changes nothing the scenario
+# sees, whether the module answers a larger table or declines; the module's Init ends the scenario if a check failed
+foreach(_mode large decline)
+	add_test(NAME server.extension_${_mode}
+		COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/out/extension_${_mode}" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
+			--only join_leave --game-library $<TARGET_FILE:kpgame>)
+	set_tests_properties(server.extension_${_mode} PROPERTIES ENVIRONMENT KP_EXTPROBE=${_mode}
+		FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
+endforeach()
+# the server's side: the registry, the names, the exchange and what the server says about a table it rejects
+add_executable(svext svext.c ../../server/sv_ext.c)
+target_compile_definitions(svext PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(svext PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+add_dependencies(svext kp_buildid)
+set_target_properties(svext PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME server.extensions COMMAND svext)
+set_tests_properties(server.extensions PROPERTIES LABELS "server" TIMEOUT 60)

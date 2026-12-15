@@ -99,6 +99,11 @@ void Sys_UnloadGame (void)
 	game_library = NULL;
 }
 
+void *Sys_GetGameProc (const char *name)
+{
+	return game_library ? dlsym (game_library, name) : NULL;
+}
+
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
 {
 	gitrace_getapi_t	get_api = Game_GetAPI;
