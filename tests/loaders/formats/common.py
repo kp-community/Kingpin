@@ -142,3 +142,11 @@ def block_checksum(data: bytes) -> int:
     """Com_BlockChecksum: the MD4 digest's four little-endian words exclusive-ored, unsigned"""
     w = struct.unpack("<4I", md4(data))
     return int(w[0] ^ w[1] ^ w[2] ^ w[3])
+
+
+def pixel_hash(data: bytes) -> str:
+    """the 64-bit FNV-1a hash of bytes as kploader writes it (16 hex digits): a decoded picture as one value"""
+    h = 14695981039346656037
+    for b in data:
+        h = ((h ^ b) * 1099511628211) % 0x10000000000000000
+    return f"{h:016x}"

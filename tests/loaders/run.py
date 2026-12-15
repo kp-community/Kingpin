@@ -30,7 +30,7 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
 from loaders.cases import Case, Drop, Refuse  # noqa: E402
-from loaders.formats import alias, bsp, sp2  # noqa: E402
+from loaders.formats import alias, bsp, pcx, sp2, tga  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
 # RFC 1320's test suite
@@ -164,9 +164,38 @@ def check_models() -> list[str]:
     return problems
 
 
+def check_pictures() -> list[str]:
+    """the pictures the replay tests generate (PCX and TGA) decode, by the formats' own decoders, to the pixels they
+    were made from, and the formats' builders make files those decoders read the same way"""
+    problems = []
+    pal = formats.palette()
+    indexes = [(x * 7 + y * 13) % 256 for y in range(6) for x in range(9)]
+    d = pcx.decode(formats.pcx(9, 6, indexes, pal))
+    if isinstance(d, str) or d.pixels != bytes(indexes) or d.palette != b"".join(bytes(c) for c in pal):
+        problems.append("the generated PCX does not decode to its indexes and palette")
+    mine = pcx.decode(pcx.make(9, 6, bytes(indexes)).build())
+    if isinstance(mine, str) or mine.pixels != bytes(indexes):
+        problems.append("pcx.make() does not decode to its indexes")
+    rgba = [
+        ((x * 37 + y * 11) % 256, (x * 5 + y * 71) % 256, (x * 3) % 256, 255 - x) for y in range(5) for x in range(7)
+    ]
+    t = tga.decode(formats.tga(7, 5, rgba))
+    if t.status != "ok" or t.pixels != b"".join(bytes(p) for p in rgba):
+        problems.append("the generated TGA does not decode to its pixels")
+    for rle in (False, True):
+        for bits in (24, 32):
+            made = tga.decode(tga.make(7, 5, rgba, bits=bits, rle=rle).build())
+            want = b"".join(bytes(p if bits == 32 else (*p[:3], 255)) for p in rgba)  # noqa: PLR2004
+            if made.status != "ok" or made.pixels != want:
+                problems.append(f"tga.make(bits={bits}, rle={rle}) does not decode to its pixels")
+    return problems
+
+
 def selftest() -> int:
     """the formats against the generated maps and models and against known values; 0 when all hold"""
-    problems = check_checksums() + check_minimal() + check_layouts() + check_generated() + check_models()
+    problems = (
+        check_checksums() + check_minimal() + check_layouts() + check_generated() + check_models() + check_pictures()
+    )
     for line in problems:
         print(f"FAIL {line}")
     return 1 if problems else 0
@@ -185,14 +214,19 @@ def write_cases(out: Path) -> list[Case]:
     (main / "pics" / "colormap.pcx").write_bytes(formats.pcx(256, 1, list(range(256)), formats.palette()))
     cases = case_list.all_cases()
     files = case_list.file_names(cases)
+    asked = case_list.asked_names(cases)
     lines = ["loadercases 1"]
     for c in cases:
         path = main / files[c.name]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(c.data)
+        for ext, extra in c.extras.items():
+            path.with_suffix("." + ext).write_bytes(extra)
         for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):
             if c.expect(side) is not None:
-                line = f"case {c.name} side={side} loader={loader} file={files[c.name]} group={c.group}"
+                line = f"case {c.name} side={side} loader={loader} file={asked[c.name]} group={c.group}"
+                if c.itype:
+                    line += f" itype={c.itype}"
                 if c.cvars and side == "ref":
                     line += " cvars=" + ",".join(f"{k}:{v}" for k, v in c.cvars.items())
                 lines.append(line)
@@ -233,6 +267,9 @@ def nothing_difference(want: Refuse, result: dict[str, str]) -> str:
         return f"expected the loader to give nothing back ({want.msg}), it gave: {result.get('verdict')}"
     if not re.search(want.msg, result.get("msg", "")):
         return f"the loader said: {result.get('msg')} (expected: {want.msg})"
+    for key, value in want.fields.items():
+        if result.get(key) != value:
+            return f"{key}: the loader says {result.get(key)}, expected {value}"
     return ""
 
 

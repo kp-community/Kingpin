@@ -99,6 +99,23 @@ DECLARED_PARTS = (
     "SP2-01",
     "SP2-02",
     "SP2-03",
+    "PCX-01",
+    "PCX-02",
+    "PCX-03",
+    "PCX-04",
+    "PCX-05",
+    "TGA-01",
+    "TGA-02",
+    "TGA-03",
+    "TGA-04",
+    "TGA-05",
+    "TGA-06",
+    "WAL-01",
+    "WAL-02",
+    "IMG-01",
+    "IMG-02",
+    "IMG-03",
+    "IMG-REP",
 )
 
 
@@ -124,6 +141,7 @@ class Refuse:
     """the loader gives nothing back and says why, in a line that matches msg (a name the engine will not look up)"""
 
     msg: str
+    fields: Mapping[str, str] = field(default_factory=dict)  # other values the result must have
 
 
 Expect = Ok | Drop | Refuse
@@ -137,7 +155,11 @@ class Case:
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
     id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads.
     model: the model or sprite the file is made from (its values are what an Ok result must have); leaf: the file's name
-    in a folder of its own, for a loader that looks at the name (the folder is then the one the name must contain)"""
+    in a folder of its own, for a loader that looks at the name (the folder is then the one the name must contain).
+    itype: the image type an image lookup is made with (skin, wall, pic, sky, sprite);
+    ask: the extension of the name the loader is given when it is not the file's (a replacement
+    with no original); extras: files written beside the
+    case's, with the same name and the extension given (a PNG beside the original it may replace)"""
 
     name: str
     part: str
@@ -150,6 +172,9 @@ class Case:
     bsp: Bsp | None = None
     model: Alias | Sprite | None = None
     leaf: str = ""
+    itype: str = ""
+    ask: str = ""
+    extras: Mapping[str, bytes] = field(default_factory=dict)
     loader: str = "map"
     engine_loader: str = "cmap"
     folder: str = "maps"
@@ -209,6 +234,12 @@ def all_cases() -> list[Case]:
                 msg = f"{c.name}: 1.21 accepts the file and the loader refuses it: say why, or the id of the difference"
                 raise ValueError(msg)
     return out
+
+
+def asked_names(cases: list[Case]) -> dict[str, str]:
+    """the name each case's loader is given: its file's, or with the extension the case asks for"""
+    names = file_names(cases)
+    return {c.name: names[c.name].rsplit(".", 1)[0] + "." + c.ask if c.ask else names[c.name] for c in cases}
 
 
 def file_names(cases: list[Case]) -> dict[str, str]:

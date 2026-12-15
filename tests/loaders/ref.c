@@ -27,19 +27,32 @@ See the GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
+#ifdef _WIN32
+#include <direct.h>
+#define MKDIR(path)		_mkdir (path)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define MKDIR(path)		mkdir (path, 0777)
+#endif
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
+#include "../../ref_gl/gl_imgdec.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
+void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
+image_t *GL_LoadWal (char *name);
 
 #define MAX_CASE_NAME	128
 #define MAX_TEXT		1024
 #define MAX_PATH_TEXT	1024
+#define MAX_CASE_FILE	160		// a case file's path, below main
 
 // ---- the case being run ----
 
 static const char	*case_dir;				// --cases
-static char			case_file[MAX_QPATH];	// the file the case is about: read in a block of exactly its size
+static char			case_home[4096 + 8];	// its home folder
+static char			case_file[MAX_CASE_FILE];	// the file the case is about: read in a block of exactly its size
 static jmp_buf		drop_jump;
 static qboolean		armed;
 static FILE			*results;
@@ -216,12 +229,33 @@ static void Imp_Sys_Error (int level, char *fmt, ...)
 	exit (3);
 }
 
+// what the renderer printed (at the default level, not the developer's lines) since the case began
+static char	console[MAX_TEXT];
+
+static void Console_Add (int level, const char *fmt, va_list ap)
+{
+	size_t	n = strlen (console);
+
+	if (level == PRINT_ALL && n + 1 < sizeof (console))
+		vsnprintf (console + n, sizeof (console) - n, fmt, ap);
+}
+
 static void Imp_Con_Printf (int level, char *fmt, ...)
 {
+	va_list	ap;
+
+	va_start (ap, fmt);
+	Console_Add (level, fmt, ap);
+	va_end (ap);
 }
 
 static void Imp_Con_PrintfArea (int area, int level, char *fmt, ...)
 {
+	va_list	ap;
+
+	va_start (ap, fmt);
+	Console_Add (level, fmt, ap);
+	va_end (ap);
 }
 
 static void Imp_Log_Event (int area, int level, const char *event, const char *fmt, ...)
@@ -680,6 +714,204 @@ static void Run_Map (const char *file)
 	Map_Report ();
 }
 
+// ---- images ----
+
+static const char	*case_itype = "";		// the image type a case asks for (itype=)
+
+// FNV-1a over bytes: the pixels of a decoded picture as one number
+static unsigned long long Hash (const byte *data, size_t size)
+{
+	unsigned long long	h = 14695981039346656037ULL;
+	size_t				i;
+
+	for (i = 0; i < size; i++)
+		h = (h ^ data[i]) * 1099511628211ULL;
+	return h;
+}
+
+// the console text of the case as a message: line ends and quotes made harmless, no trailing space
+static void PrintConsole (const char *verdict)
+{
+	char	quoted[MAX_TEXT];
+	size_t	n;
+
+	Quote (quoted, sizeof (quoted), console);
+	n = strlen (quoted);
+	while (n && quoted[n - 1] == ' ')
+		quoted[--n] = 0;
+	fprintf (results, "result %s verdict=%s msg=\"%s\"", case_name, verdict, quoted);
+}
+
+static imagetype_t ImageType (void)
+{
+	static const char *const	names[] = { "skin", "", "wall", "pic", "sky", "", "sprite" };
+	int							i;
+
+	for (i = 0; i < 7; i++)
+		if (names[i][0] && !strcmp (names[i], case_itype))
+			return (imagetype_t)i;
+	fprintf (stderr, "case %s: no image type %s\n", case_name, case_itype);
+	exit (2);
+}
+
+static void Run_Pcx (const char *file)
+{
+	byte	*pic, *palette;
+	int		w = 0, h = 0;
+
+	LoadPCX ((char *)file, &pic, &palette, &w, &h);
+	if (!pic)
+	{
+		PrintConsole ("none");
+		return;
+	}
+	fprintf (results, "result %s verdict=ok width=%d height=%d pixels=%016llx palette=%016llx", case_name, w, h,
+		Hash (pic, (size_t)w * h), Hash (palette, 768));
+	free (pic);
+	free (palette);
+}
+
+// where LoadTGA removes a player skin part that ended early: in the home folder of the case only (on Windows, which has
+// no home folder, the path is relative and the program runs in that folder; elsewhere HOME is that folder)
+static void SkinPartPath (const char *name, char *out, size_t size)
+{
+	if (!strncmp (name, "players", 7))
+	{
+#ifdef _WIN32
+		snprintf (out, size, "main/%s", name);
+#else
+		snprintf (out, size, "%s/home/.kingpin/main/%s", case_dir, name);
+#endif
+	}
+	else
+		snprintf (out, size, "%s/home/%s", case_dir, name);
+}
+
+static void MakeDirs (char *path)
+{
+	char	*p;
+
+	for (p = path + 1; *p; p++)
+		if (*p == '/')
+		{
+			*p = 0;
+			MKDIR (path);
+			*p = '/';
+		}
+}
+
+// puts a file where the removal will look for it; 0 when it cannot be written
+static int PlantSkinPart (const char *path)
+{
+	char	copy[MAX_PATH_TEXT];
+	FILE	*f;
+
+	snprintf (copy, sizeof (copy), "%s", path);
+	MakeDirs (copy);
+	f = fopen (path, "wb");
+	if (!f)
+		return 0;
+	fputs ("x", f);
+	fclose (f);
+	return 1;
+}
+
+static void Run_Tga (const char *file)
+{
+	byte	*pic = NULL;
+	int		w = 0, h = 0, skinpart = strstr (file, "legs_") || strstr (file, "body_") || strstr (file, "head_");
+	char	removal[MAX_PATH_TEXT];
+	FILE	*f;
+
+	removal[0] = 0;
+	if (skinpart)
+	{
+		SkinPartPath (file, removal, sizeof (removal));
+		if (!PlantSkinPart (removal))
+		{
+			fprintf (stderr, "case %s: cannot write %s\n", case_name, removal);
+			exit (2);
+		}
+	}
+	LoadTGA ((char *)file, &pic, &w, &h);
+	if (pic)
+		fprintf (results, "result %s verdict=ok width=%d height=%d pixels=%016llx", case_name, w, h,
+			Hash (pic, (size_t)w * h * 4));
+	else
+		PrintConsole ("none");
+	if (removal[0])
+	{
+		f = fopen (removal, "rb");
+		fprintf (results, " removed=%d", f ? 0 : 1);
+		if (f)
+		{
+			fclose (f);
+			remove (removal);
+		}
+	}
+	free (pic);
+}
+
+static void Image_Report (const image_t *image)
+{
+	fprintf (results, " width=%d height=%d upload=%dx%d alpha=%d type=%d", image->width, image->height,
+		image->upload_width, image->upload_height, image->has_alpha ? 1 : 0, (int)image->type);
+}
+
+static void Run_Wal (const char *file)
+{
+	image_t	*image = GL_LoadWal ((char *)file);
+
+	if (image == r_notexture)
+	{
+		PrintConsole ("none");
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", case_name);
+	Image_Report (image);
+}
+
+// GL_FindImage as the registration calls it: the type a case names; the images of the case before are freed first
+static void Run_Find (const char *file)
+{
+	char	name[MAX_CASE_FILE];
+	image_t	*image;
+
+	registration_sequence++;
+	GL_FreeUnusedImages ();
+	snprintf (name, sizeof (name), "%s", file);
+	image = GL_FindImage (name, ImageType ());
+	if (!image)
+	{
+		PrintConsole ("none");
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", case_name);
+	Image_Report (image);
+}
+
+// the PNG and JPEG decoder on the file: the pixels, or the reason it gives
+static void Run_Decode (const char *file)
+{
+	byte		*buf, *pixels;
+	int			len = Imp_FS_LoadFile ((char *)file, (void **)&buf), w = 0, h = 0;
+	const char	*reason = NULL;
+
+	pixels = GL_DecodeImage (buf, len, &w, &h, &reason);
+	if (!pixels)
+	{
+		snprintf (console, sizeof (console), "%s", reason ? reason : "no reason");
+		PrintConsole ("none");
+	}
+	else
+	{
+		fprintf (results, "result %s verdict=ok width=%d height=%d pixels=%016llx", case_name, w, h,
+			Hash (pixels, (size_t)w * h * 4));
+		free (pixels);
+	}
+	Imp_FS_FreeFile (buf);
+}
+
 // ---- the cases ----
 
 // the renderer's variables a case sets ("name:value,name:value"), and the values they had
@@ -726,6 +958,7 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	snprintf (case_name, sizeof (case_name), "%s", name);
 	snprintf (case_file, sizeof (case_file), "%s", file);
 	error_text[0] = 0;
+	console[0] = 0;
 	num_asked = 0;
 	if (setjmp (drop_jump))
 	{
@@ -746,6 +979,16 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		Run_Map (file);
 	else if (!strcmp (loader, "model"))
 		Run_Model (file);
+	else if (!strcmp (loader, "pcx"))
+		Run_Pcx (file);
+	else if (!strcmp (loader, "tga"))
+		Run_Tga (file);
+	else if (!strcmp (loader, "wal"))
+		Run_Wal (file);
+	else if (!strcmp (loader, "find"))
+		Run_Find (file);
+	else if (!strcmp (loader, "decode"))
+		Run_Decode (file);
 	else
 	{
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);
@@ -780,7 +1023,7 @@ static const char *Field (const char *line, const char *key)
 int main (int argc, char **argv)
 {
 	const char	*group = NULL, *only = NULL, *out = NULL;
-	char		path[MAX_PATH_TEXT], line[2048], name[MAX_CASE_NAME], loader[64], file[MAX_QPATH];
+	char		path[MAX_PATH_TEXT], line[2048], name[MAX_CASE_NAME], loader[64], file[MAX_CASE_FILE];
 	FILE		*manifest;
 	int			i, ran = 0;
 
@@ -802,6 +1045,28 @@ int main (int argc, char **argv)
 		fprintf (stderr, "usage: kploader --cases DIR [--group NAME] [--only CASE] [--out FILE]\n");
 		return 2;
 	}
+	// the case folder in full (a player skin part that ended early is removed from its home folder: HOME there)
+	{
+		static char	full[4096];		// realpath wants PATH_MAX
+
+#ifdef _WIN32
+		char	*c;
+
+		if (!_fullpath (full, case_dir, sizeof (full)))
+			return 2;
+		for (c = full; *c; c++)
+			if (*c == '\\')
+				*c = '/';
+#else
+		if (!realpath (case_dir, full))
+			return 2;
+#endif
+		case_dir = full;
+		snprintf (case_home, sizeof (case_home), "%s/home", case_dir);
+#ifndef _WIN32
+		setenv ("HOME", case_home, 1);
+#endif
+	}
 	snprintf (path, sizeof (path), "%s/cases.txt", case_dir);
 	manifest = fopen (path, "r");
 	if (!manifest)
@@ -821,6 +1086,11 @@ int main (int argc, char **argv)
 		return 2;
 	}
 
+	// a player skin part that ended early is removed from the home folder: on Windows the folder the program runs in
+#ifdef _WIN32
+	_chdir (case_home);
+#endif
+
 	Start ();
 	while (fgets (line, sizeof (line), manifest))
 	{
@@ -835,6 +1105,7 @@ int main (int argc, char **argv)
 			continue;
 		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
 		snprintf (file, sizeof (file), "%s", Field (line, "file"));
+		case_itype = (v = Field (line, "itype")) ? strdup (v) : "";
 		v = Field (line, "cvars");
 		Run_Case (name, loader, file, v);
 		fflush (results);

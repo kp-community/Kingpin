@@ -849,6 +849,23 @@ whose sections are outside the file is checked on the values it reports (`Ok(der
 zeros there. `cases/sp2.py` has the sprite's header, frame count and frame names. A case with a `leaf` is written
 as `<folder>/c<number>/<leaf>`, for the loader that looks at a model's name.
 
+**Pictures** (`formats/pcx.py`, `tga.py`, `wal.py`, `png.py`). Each format module builds files (the PCX run-length packer, the
+TGA raw and run-length packers, the WAL header with its four mip levels, PNGs of every colour type and depth with the
+standard library's `zlib`, a baseline JPEG of flat grey blocks written from its bytes) and has a decoder, `pcx.decode()`
+and `tga.decode()`, that states what the loader must make of a file (a refusal, or the pixels); `loader.selftest` checks
+the decoders against the pictures the replay tests generate. A picture is compared as its size and a 64-bit hash of its
+pixels (`pixel_hash()`, FNV-1a; kploader writes the same). There is no JPEG encoder: the JPEG cases are the decoder's
+refusals and the flat grey files, and real JPEG decoding is left to fuzzing.
+
+`kploader` has five image loaders: `pcx` (`LoadPCX`: size, pixel and palette hashes, or the line it printed), `tga`
+(`LoadTGA`; for a skin part `removed` says whether the loader removed the file, which kploader put in the home folder of
+the case first: HOME on Linux, the program's own folder on Windows, so no other file is touched), `wal` (`GL_LoadWal`),
+`decode` (the PNG and JPEG decoder: pixels, or its reason) and `find` (`GL_FindImage` with the image type a case names
+in `itype`: size, upload size, alpha and type of the image, with a PNG or JPEG beside an original, or alone when the case
+`ask`s for another extension than its file's). The groups: `pcx`, `tga`, `wal` (the formats' headers, sizes, packed
+data, palettes and the pixel data), `images` (PNG and JPEG decoding and refusals, the length of a file name, small and
+large pictures, the types the folders give, and replacements).
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
