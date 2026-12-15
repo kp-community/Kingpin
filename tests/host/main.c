@@ -197,10 +197,11 @@ static qboolean Number (const char *word, int *v)
 }
 
 // a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]", the input file in the scenario's folder;
-// the options are challenge=wrong, rejoin=T and silent (svclient.c)
+// the options are challenge=wrong, rejoin=T and silent (svclient.c). The folder is a build folder, which can be deep:
+// the path is not held to MAX_OSPATH.
 static qboolean AddClient (const char *path, char *line)
 {
-	char		*address, *input, file[MAX_OSPATH], error[MAX_OSPATH + 128];
+	char		*address, *input, file[1024], error[1024 + 128];
 	const char	*slash = strrchr (path, '/');
 	int			number, qport, join, leave;
 
