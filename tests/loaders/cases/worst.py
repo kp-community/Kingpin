@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterator
 
 from loaders.cases import Case, Ok
 from loaders.cases import bsp_collision as bc
+from loaders.cases import pak as pakcases
 from loaders.cases.entities import WORLD
 from loaders.cases.wav import LOADAS8, SPEED, engine_fields
 from loaders.formats import alias, bsp, tga, wav
@@ -257,6 +258,26 @@ def render_cases() -> Iterator[Case]:
     )
 
 
+# ---- worst.pak_4096 ----
+
+
+def pak_cases() -> Iterator[Case]:
+    """a downloaded pak of 4096 files (the most): one file of each type FS_DownloadAllowed takes in each of its folders
+    (maps, models, images, sounds, a pak in the root, the two player text files), the rest ordinary model names"""
+    names = [f"{folder}/gen/x{ext}" for ext, folders in pakcases.TYPES for folder in folders]
+    names += ["x.pak", "players/male_x/skinfolder.txt", "players/male_x/extras.txt"]
+    names += [f"models/gen/n{i:04d}.md2" for i in range(4096 - len(names))]
+    p = pakcases.entries(names, 16)
+    c = pakcases.downloaded(
+        "worst.pak_4096.downloaded",
+        "a downloaded pak of 4096 files, every kind of download in it",
+        p,
+        p.names(),
+        pakcases.ok(pakcases.kept(p)),
+    )
+    yield c
+
+
 # the files, in the order of the design: each makes only its own cases
 FILES: dict[str, Callable[[], Iterator[Case]]] = {
     "map_render": render_cases,
@@ -265,6 +286,7 @@ FILES: dict[str, Callable[[], Iterator[Case]]] = {
     "mdx_frames": lambda: model_cases("mdx_frames"),
     "tga_rle": tga_cases,
     "wav_long": wav_cases,
+    "pak_4096": pak_cases,
 }
 
 

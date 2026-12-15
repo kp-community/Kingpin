@@ -945,7 +945,7 @@ tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps fu
 lighting at four times Quake II's limit, 1024 models, visibility at its limit), `map_collision` (every count at the most the
 collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 4096 triangles, 64 skins, 9 sub-objects,
 effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
-rows, 8192 by 1, 1 by 8192) and `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono). Nothing large is
+rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), and `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only). Nothing large is
 committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
 is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with a timeout of three times the
 longest run. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
