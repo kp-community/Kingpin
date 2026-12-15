@@ -502,11 +502,6 @@ typedef struct
 	gltf_tan_t		t;					// its arrays (glTF axes)
 } gskintan_t;
 
-static cgltf_size Skin_PrimIndices (const cgltf_primitive *p)
-{
-	return p->indices ? p->indices->count : cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count;
-}
-
 // the node's vertices and triangles, the arrays for them, and the vertices in glTF axes
 static int Skin_TanInput (const gskin_t *gs, gskintan_t *tn)
 {
@@ -517,7 +512,7 @@ static int Skin_TanInput (const gskin_t *gs, gskintan_t *tn)
 	for (ci = 0; ci < mesh->primitives_count; ci++)
 	{
 		tn->t.n += (int)cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
-		tn->t.ntri += (int)(Skin_PrimIndices (&mesh->primitives[ci]) / 3);
+		tn->t.ntri += (int)(Gltf_PrimIndices (&mesh->primitives[ci]) / 3);
 	}
 	if (!Gltf_TanAlloc (&tn->t))
 		return 0;
@@ -573,7 +568,7 @@ static int Skin_TanGiven (const gskin_t *gs, gskintan_t *tn)
 	for (ci = 0; ci < mesh->primitives_count; ci++)
 	{
 		const cgltf_primitive	*p = &mesh->primitives[ci];
-		const cgltf_size		vcount = cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count, count = Skin_PrimIndices (p);
+		const cgltf_size		vcount = cgltf_find_accessor (p, cgltf_attribute_type_position, 0)->count, count = Gltf_PrimIndices (p);
 
 		if (!Skin_PrimGiven (tn, p, k))
 			return 0;
@@ -614,7 +609,7 @@ static int Skin_TanOutput (gskin_t *gs, gskintan_t *tn, int nx, int *part)
 		memcpy (gs->gv[tn->g0 + v].tan, tn->t.vt + v * 4, 4 * sizeof(float));
 	for (ci = 0; ci < mesh->primitives_count; ci++, (*part)++)
 	{
-		const cgltf_size	count = Skin_PrimIndices (&mesh->primitives[ci]);
+		const cgltf_size	count = Gltf_PrimIndices (&mesh->primitives[ci]);
 		int					*pc = (int *)malloc (((size_t)count + 1) * sizeof(int));
 
 		gs->pcs[*part] = pc;
@@ -918,7 +913,7 @@ static int Skin_Triangles (gskin_t *gs)
 			Gltf_PrimSubobject (gs->in.data, pr.p, &pr.obj);
 			if (pr.obj > gs->maxobj)
 				gs->maxobj = pr.obj;
-			count = Skin_PrimIndices (pr.p);
+			count = Gltf_PrimIndices (pr.p);
 			count -= count % 3;
 			for (t = 0; t < count; t += 3)
 				if (!Skin_Triangle (gs, &pr, t))

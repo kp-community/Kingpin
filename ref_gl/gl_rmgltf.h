@@ -47,6 +47,7 @@ int		Gltf_KpBool (const cgltf_extras *x, int k, int *out);					// extras.kingpin
 int		Gltf_KpInt (const cgltf_extras *x, int k, int *out);					// 1 found, 0 absent, -1 not a whole number
 int		Gltf_KpString (const cgltf_extras *x, int k, char *out, int size);	// 1 found, 0 absent, -1 not a string (or too long)
 const cgltf_accessor	*Gltf_PrimUv (const cgltf_primitive *p);			// the TEXCOORD set the primitive's material samples (NULL: none)
+cgltf_size	Gltf_PrimIndices (const cgltf_primitive *p);					// the primitive's index count (its vertex count when it has no indices)
 int		Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p);	// 1 + the index of the primitive's material in the file, 0 for none
 int		Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *obj);	// 1 and *obj: the number the primitive or its material gives; 0 (*obj 0): none
 int		Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name);	// unknown keys, wrong types: 0 after Gltf_Fail
@@ -85,37 +86,6 @@ int		Gltf_TanAlloc (gltf_tan_t *t);										// 0: out of memory
 void	Gltf_TanFree (gltf_tan_t *t);
 int		Gltf_NodeTangents (gltf_tan_t *t);									// the number of split copies, -1 with t->msg
 
-// gl_rmgltfmorph.c: the morph targets, the node transforms and the tangents of RM_LoadGltf's morph replacements
-typedef struct
-{
-	const cgltf_primitive	*prim;			// representative primitive of this vertex set
-	int						dn;				// the drawn mesh node it belongs to
-	int						base, count;
-} gvset_t;
-
-// per drawn mesh node of a morph replacement
-typedef struct
-{
-	int		nt;							// morph targets of the node's mesh
-	float	*mw;						// "animation": [frames][nt] weights (malloc'd), NULL: target k is frame k (or a static node)
-	int		manim;
-	float	M[16], M3[9], N3[9];		// world matrix (column-major), its linear part [row][col], the normal matrix (inverse transpose)
-	int		identity;					// the world matrix is the identity (mdx2gltf output: no arithmetic touches the values)
-	int		flip;						// emit triangles (a, c, b): the file's counter-clockwise faces become the engine's clockwise ones
-	int		detneg;						// the linear part has a negative determinant (a mirrored node: tangent w flips)
-} gmorph_t;
-
-const cgltf_accessor	*Gltf_TargetAttr (const cgltf_primitive *prim, int k, cgltf_attribute_type type);
-float	*Gltf_Unpack (const cgltf_accessor *a, int comps);
-void	Gltf_FreeDeltas (float ***tdp, float ***tdn, int n);
-int		Gltf_MorphPlan (const char *name, const cgltf_data *data, const cgltf_node *node, int nf, int nt, float **wout, int *animated, rm_error_t *err);
-void	Gltf_NodeXform (const cgltf_node *node, gmorph_t *P);
-void	Gltf_FreePlans (gmorph_t *pl, int n);
-int		Gltf_MorphTangents (const char *name, const cgltf_node *const *dnl, int ndn, const gvset_t *vsets, int nvsets, const int *pset, int nv,
-	float **btan_out, int **xsrc_out, int ***pcorner_out, int *nextra_out, int *gen_out, int *deltas_out, rm_error_t *err);
-int		Gltf_MorphTangentFrames (rmodel_t *rm, const gvset_t *vsets, int nvsets, const gmorph_t *pl, const float *btan, const int *xsrc,
-	int nv0, int nextra, int tframes, int deltas);
-
 // what RM_LoadGltf hands the checks and the loaders: its own arguments, the file's names and the parsed file's drawn mesh nodes
 typedef struct
 {
@@ -142,5 +112,8 @@ void	Gltf_Materials (const gltf_load_t *in, rmodel_t *rm);
 
 // gl_rmgltfskin.c: the model of a file with a skinned mesh node; NULL and in->err filled when it is refused
 rmodel_t	*Gltf_LoadSkinned (const gltf_load_t *in);
+
+// gl_rmgltfmorph.c: the model of a file whose mesh nodes have no skin; NULL and in->err filled when it is refused
+rmodel_t	*Gltf_LoadMorph (const gltf_load_t *in);
 
 #endif
