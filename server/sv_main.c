@@ -324,9 +324,9 @@ void SVC_GetChallenge (void)
 		Sys_RandomBytes (&svs.challenges[oldest].challenge, sizeof(svs.challenges[oldest].challenge));
 		svs.challenges[oldest].challenge &= 0x7fffffff;
 		svs.challenges[oldest].adr = net_from;
-		svs.challenges[oldest].time = curtime;
 		i = oldest;
 	}
+	svs.challenges[i].time = curtime;		// the latest request's, also when the address asks again
 
 	// send it back
 	Netchan_OutOfBandPrint (NS_SERVER, net_from, "challenge %i", svs.challenges[i].challenge);
