@@ -10,11 +10,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""worst.py: files at the loaders' limits (section 6 of the design). Each file sits on as many upper boundaries of the
-tables as fit at once, and is checked as a normal case: its derived values and a time budget (the test of each file,
-tests/README.md). They are made when their test runs, in a folder of their own, and are not a group of the unit tests.
-Held back on purpose: a file that would reach a bug that is not fixed yet (see the local log) is built on the safe side
-of it."""
+"""worst.py: files at the loaders' limits. Each file sits on as many upper boundaries of the tables as fit at once, and
+is checked as a normal case: its derived values (the test of each file, tests/README.md). They are made when their test
+runs, in a folder of their own, and are not a group of the unit tests."""
 
 import struct
 from collections.abc import Callable, Iterator
@@ -278,7 +276,7 @@ def pak_cases() -> Iterator[Case]:
     yield c
 
 
-# the files, in the order of the design: each makes only its own cases
+# the files: each makes only its own cases
 FILES: dict[str, Callable[[], Iterator[Case]]] = {
     "map_render": render_cases,
     "map_collision": map_cases,

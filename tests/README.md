@@ -769,8 +769,7 @@ write the generated content with `tests\replay\run.py content DIR`, and run `pla
 ## The loader tests
 
 Unit tests for the loaders (maps, models, pictures, sounds, paks and the rest), on files made when the tests run: the
-real loader functions get one crafted input each and the test says what they must make of it. They are built up in
-stages; this section describes what is in place.
+real loader functions get one crafted input each and the test says what they must make of it.
 
 **Construct.** The files are described, built and parsed with [Construct](https://construct.readthedocs.io/) (MIT) and
 its type stubs `construct-typing`: the one dependency beyond the standard library in `tests/`, and only `tests/loaders`
@@ -817,11 +816,24 @@ is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`),
 compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case states what it
 changes in the file and not every number that follows.
 
+The known differences from Kingpin 1.21 that cases mark (each is the behaviour today, kept until it is decided):
+
+| Id | The file |
+|---|---|
+| D-3 | a map lump of no bytes whose offset is past the end of the file |
+| D-4 | counts above Quake II's limits in the lumps only the renderer reads |
+| D-5 | a WAV with no samples |
+| D-10 | a WAV whose `fmt` chunk, block alignment, rate or data length the 1999 reader ignored |
+| D-11 | a TGA wider or taller than 8192 |
+| D-12 | a pak whose directory is not a whole number of entries, or has an entry outside the file |
+| D-13 | a sprite of no frames |
+
 `loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
-manifest `DIR/cases.txt`; `check --cases DIR --group G --side ref|engine --exe EXE` runs the program on a group and compares its
-results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
-`FIXED` lines; `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
-(`cases/__init__.py`, `DECLARED_PARTS`: the tables of the design, each stage adds its own) has no case;
+manifest `DIR/cases.txt`; `check --cases DIR --group G --side ref|engine --exe EXE [--timeout S]` runs the program on a group and compares
+its results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+`FIXED` lines; a program stopped at `--timeout` leaves the cases after the one it was on without a result, and a group
+with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
+(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
 `rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
@@ -992,9 +1004,9 @@ In the headless host the `sound` loader (`sound.c`) runs `S_LoadSound` on a `sou
 sound, and reports the cache: length, sample width, loop start, rate and stereo (the 1999 path for a mono 8 or 16 bit file,
 the float path with the band-limited resampler for the rest), or the line the engine printed when it refused the file; the
 host's mixer rate (22050 Hz) and its 16-bit sound width are what `cases/wav.py` expects. The group `wav` has every row
-of table 2.12 (the RIFF header, the chunk walk, the fmt chunk, format tags, channels, sample sizes, block align, rates
+(WAV-01 to WAV-10: the RIFF header, the chunk walk, the fmt chunk, format tags, channels, sample sizes, block align, rates
 with the `retail` flag at 44100 and 44101 Hz, data lengths, cue and LIST loop marks) and the refusals of the Ogg Vorbis
-reader (not Ogg, cut short, another codec, a damaged page). A valid Ogg Vorbis file cannot be written without an encoder:
+reader (WAV-11: not Ogg, cut short, another codec, a damaged page). A valid Ogg Vorbis file cannot be written without an encoder:
 decoding is left to the kp-tools tests and to fuzzing.
 
 **This project's own text files** (`formats/sidecar.py`, `sidecar.c`, `cases/sidecars.py`). `kploader` compiles the
@@ -1021,8 +1033,8 @@ collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 
 effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
 rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), and `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only). Nothing large is
 committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
-is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with a timeout of three times the
-longest run. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
+is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with the timeout of the
+groups. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
 left out (the hash is computed in Python and takes minutes there); their sizes and the format's own values are checked.
 
 **glTF replacement models** (`formats/gltf.py`, `gltf.c`, `cases/gltf.py`). `formats/gltf.py` writes a `.glb` (or a
@@ -1035,12 +1047,12 @@ the clips and the frame to range mapping) or the refusal's text, and the lines t
 `gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`Skel_ParseMapping`,
 `Gltf_NameSubobject`, `Gltf_EmitterNodeNumber`) on a text, and the loader `model` registers the original model with a file
 beside it as the client does, for the lookup, the order and the fall back to the original with its console line. The
-cases follow table 2.18 of the design: the container and the buffers (the sizes, the chunks, the paths and URIs), the
+cases cover the container and the buffers (the sizes, the chunks, the paths and URIs), the
 checks behind the parser (`extras.kingpin` keys, sub-object numbers, texture coordinate sets, material values, images),
 static and morph models, the emitters, the skinned models (joints, weights, clips, key times, the mapping) and the
 lookup. A message that the vendored parser's validation always reaches first is not a case of its own (the loader's own
 check behind it cannot be reached). Not covered here: the checks whose inputs are a size or a count of hostile scale
-(they are listed in the design as resource rows), and the comparison of a replacement with its original
+and the comparison of a replacement with its original
 (`r_modeldigest`, the kp-tools corpus).
 
 ## Python checks

@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""bsp_collision.py: every lump of a map in the collision map loader (table 2.3 of the design, and the collision side
+"""bsp_collision.py: every lump of a map in the collision map loader (and the collision side
 of the lumps the renderer reads too): the counts at their limits (and at the box hull's room), brushes and their sides,
 brush side planes and texinfo, areas and area portals, the contents bits of a leaf, leaf 0 and the empty leaf, leaf
 brushes, then the nodes, the visibility lump and the models. These run on the collision loader only (the headless

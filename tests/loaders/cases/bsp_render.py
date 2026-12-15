@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""bsp_render.py: every lump of a map in the renderer's map loader (the renderer's lumps of the design's table 2.2):
+"""bsp_render.py: every lump of a map in the renderer's map loader:
 vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, extents, styles, light offsets), leaf
 faces, visibility, leafs, nodes and models, each at the boundaries of its values. The collision loader is not run on
 these maps (tests/README.md, "The loader tests")."""

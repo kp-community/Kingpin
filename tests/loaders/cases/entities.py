@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""entities.py: the entity string of a map (table 2.4 of the design): the collision map keeps it and hands it to the
+"""entities.py: the entity string of a map: the collision map keeps it and hands it to the
 game as it is, up to its first zero byte: entity text the engine never reads, bytes it does not look at, the size."""
 
 from collections.abc import Iterator

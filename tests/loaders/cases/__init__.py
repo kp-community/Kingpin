@@ -29,7 +29,7 @@ ERR_DROP = 1  # the engine's levels of an error
 # a key of Case.files that starts with this is in the folder of the case's own file (whose name has the case's number)
 BESIDE = "{dir}/"
 
-# the partition ids the cases cover so far (loader.coverage fails when one has no case); a stage adds its own
+# the partition ids of the formats' tables (loader.coverage fails when one has no case)
 DECLARED_PARTS = (
     "BSP-HDR-01",
     "BSP-HDR-02",
@@ -399,7 +399,7 @@ Expect = Ok | Drop | Refuse
 @dataclass
 class Case:
     """one generated file and what the renderer's loader (ref) must do with it. name: format.area.what; part: the id of
-    the partition it is a case of (tables of the design); was: what Kingpin 1.21 does with the file ("accept",
+    the partition it is a case of; was: what Kingpin 1.21 does with the file ("accept",
     "accept-unsafe", "hang", "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
     id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads.
@@ -475,7 +475,7 @@ def worst_cases(name: str) -> list[Case]:
 
 
 def worst_names() -> list[str]:
-    """the names of the worst-case files, in the order of the design"""
+    """the names of the worst-case files"""
     return list(importlib.import_module(f"loaders.cases.{WORST}").FILES)
 
 

@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""names.py: the file name rules. The sky's name (SKY-01 of the design): the client asks `FS_NameInGameUnder ("env/",
+"""names.py: the file name rules. The sky's name (SKY-01): the client asks `FS_NameInGameUnder ("env/",
 name)` before it registers the sky named in the game's configstring. A name that stays inside the game folders is
 taken, even with ".." in it; a name that leaves them, or that names a drive or starts at the root, is refused with a
 line on the console. NAME-01 to NAME-03: the same rule for the names commands are given (`FS_NameInGame`, which allows

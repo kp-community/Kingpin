@@ -10,14 +10,12 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""gltf.py: glTF replacement models on the renderer's loader (tables 2.18.1 to 2.18.3 of the design): the container and
+"""gltf.py: glTF replacement models on the renderer's loader: the container and
 its buffers, the loader's own checks and the `extras.kingpin` keys, static meshes, morph targets and emitters, skinned
 meshes with their clips and frame mapping, and the model-level lookup and fallback. A case is a .glb or .gltf made by
 formats/gltf.py and the original model beside it; the loader is RM_LoadGltf as Mod_LoadAliasModelEx calls it (a sizing
 pass, then the real one), or the whole model registration. Where the code does something the kp-docs pages do not say,
-the case says what the code does. Not here, by design: a skin accessor that is short or not MAT4 under a static node's
-joint, morph target counts near the wrap of a 32-bit size, a frame past the pose function's range, and a palette
-triangle with more joints than the palette holds (held back; see the design)."""
+the case says what the code does."""
 
 import base64
 import hashlib

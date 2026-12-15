@@ -11,7 +11,7 @@
 #
 # See the GNU General Public License for more details.
 # ruff: noqa: C901, PLR0912, PLR0915, PLR2004, B007, PERF102, E501
-"""sidecars.py: this project's own text files on their parsers (tables 2.17.1 to 2.17.4 of the design): `.props` of the
+"""sidecars.py: this project's own text files on their parsers: `.props` of the
 four kinds (RM_PropsParse), `.frames` (RM_AnimParse), `.eject` (CAS_Parse) and sound sets (SS_Parse). A case is the text
 of a file and what its parser returns, reports and holds. The parsers have no 1.21 counterpart (was is n/a). Where the
 code does something the kp-docs pages do not say, or something odd, the case says what the code does."""

@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""config.py: config text on the engine's command buffer (CFG-01 to CFG-05 of the design): the line ends, the length of
+"""config.py: config text on the engine's command buffer (CFG-01 to CFG-05): the line ends, the length of
 a line, the tokenizer and the macros, the commands a file may hold (set, alias, nested exec, bind) and where the text
 comes from: a loose file, a pak, a downloaded pak, whose config files run as the server's text and may not use the
 commands only the player may. A case's folder is mounted as a game folder and the text run with `exec`; the test
