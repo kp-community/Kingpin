@@ -497,7 +497,7 @@ def handshake_resend() -> Scenario:
     server sends it again after the round trip of the link and a margin, not after a second, so the client is in the
     game sooner."""
     s = slow_handshake(handshake_resend, 5)
-    s.expect(1, "spawned", 5000)		# with the fixed second of the server it is in the game at 5400
+    s.expect(1, "spawned", 5000)  # with the fixed second of the server it is in the game at 5400
     return s
 
 
