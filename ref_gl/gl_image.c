@@ -1994,6 +1994,21 @@ static void GL_FreeResult (gl_imgres_t *res)
 	memset (res, 0, sizeof(*res));
 }
 
+/*
+What GL_FindImage_ is loading: the image's .props and its decoded pixels. An error during the load leaves it with a long jump,
+past the frees after it, so they are kept here, and the next load (GL_LoadRelease at its start) and the shutdown free what
+the last one left.
+*/
+static rm_propset_t	*gl_load_props;
+static gl_imgres_t	gl_load_res;
+
+static void GL_LoadRelease (void)
+{
+	free (gl_load_props);
+	gl_load_props = NULL;
+	GL_FreeResult (&gl_load_res);
+}
+
 // Uploads what GL_ResolveImage found as the image `name`
 static image_t *GL_FinishLoad (const gl_imgres_t *res, char *name, imagetype_t type)
 {
@@ -2564,8 +2579,6 @@ image_t	*GL_FindImage (char *name, imagetype_t type)
 static image_t *GL_FindImage_ (char *name, imagetype_t type)
 {
 	image_t			*image;
-	rm_propset_t	*props;
-	gl_imgres_t		res;
 	gl_imgjob_t		*job;
 	int				slot, namelen;
 
@@ -2591,38 +2604,40 @@ static image_t *GL_FindImage_ (char *name, imagetype_t type)
 		}
 	}
 
+	GL_LoadRelease ();
 	CR_Asset (name);
-	props = RM_ImagePropsLoad (name);
+	gl_load_props = RM_ImagePropsLoad (name);
 
 	// r_async: the loader thread decodes the file, R_BeginFrame uploads it (a picture is loaded at once)
 	if (type != it_pic && GL_ImageAsyncWanted () && (job = GL_ImageAsyncSlot ()) != NULL)
 	{
-		image = GL_ImagePending (job, name, namelen, type, props);
+		image = GL_ImagePending (job, name, namelen, type, gl_load_props);
 		if (image)
 		{
+			gl_load_props = NULL;		// the image has it
 			GL_ImageAsyncSubmit ();
 			return image;
 		}
 	}
 
-	GL_UploadSetup (props, type);
+	GL_UploadSetup (gl_load_props, type);
 
 	// load it: a PNG / JPEG standing in for the file, the hires overlay, then the file itself
 	image = NULL;
-	if (GL_ResolveImage (name, namelen, &res))
-		image = GL_FinishLoad (&res, name, type);
+	if (GL_ResolveImage (name, namelen, &gl_load_res))
+		image = GL_FinishLoad (&gl_load_res, name, type);
 
 	GL_UploadClear ();
-	GL_FreeResult (&res);
+	GL_FreeResult (&gl_load_res);
 
 	if (!image)
 	{
-		if (props)
-			free (props);
+		GL_LoadRelease ();
 		return NULL;
 	}
 
-	image->props = props;
+	image->props = gl_load_props;
+	gl_load_props = NULL;
 	GL_ImageWrap (image);
 	return image;
 }
@@ -3078,6 +3093,7 @@ void	GL_ShutdownImages (void)
 	image_t	*image;
 
 	GL_ImageAsyncFlush (false);
+	GL_LoadRelease ();
 
 	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
 	{
