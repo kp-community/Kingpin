@@ -49,6 +49,14 @@ add_test(NAME server.file_probe
 		--kphost $<TARGET_FILE:kphost> --kpgame $<TARGET_FILE:kpgame> --game "${_game}"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/out/file_probe")
 set_tests_properties(server.file_probe PROPERTIES FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 120)
+# the entity collision query extension on the generated map, probed by the same library in its first frame; the entities it
+# adds are in the snapshots, so the scenario's hashes are not compared
+add_test(NAME server.collision_probe
+	COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/out/collision_probe"
+		--only join_leave --game-library $<TARGET_FILE:kpgame>)
+set_tests_properties(server.collision_probe PROPERTIES ENVIRONMENT KP_EXTPROBE=collision
+	FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
 # the server's side: the registry, the names, the exchange and what the server says about a table it rejects
 add_executable(svext svext.c ../../server/sv_ext.c)
 target_compile_definitions(svext PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
@@ -57,6 +65,14 @@ add_dependencies(svext kp_buildid)
 set_target_properties(svext PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME server.extensions COMMAND svext)
 set_tests_properties(server.extensions PROPERTIES LABELS "server" TIMEOUT 60)
+# the entity collision query extension: sv_collision.c over a world made up in the test
+add_executable(svcollision svcollision.c ../../server/sv_collision.c ../../server/sv_ext.c)
+target_compile_definitions(svcollision PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(svcollision PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+add_dependencies(svcollision kp_buildid)
+set_target_properties(svcollision PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME server.entity_collision COMMAND svcollision)
+set_tests_properties(server.entity_collision PROPERTIES LABELS "server" TIMEOUT 60)
 # the file service extension: sv_file.c over a search path made up in the test
 add_executable(svfile svfile.c ../../server/sv_file.c ../../server/sv_ext.c)
 target_compile_definitions(svfile PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)

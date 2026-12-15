@@ -24,6 +24,8 @@ See the GNU General Public License for more details.
 #include "../../game/game.h"
 #include "../../game/kp_ext.h"
 #include "../../game/kp_file.h"
+#include "../../game/kp_collision.h"
+#include <math.h>
 #include "../host/host.h"
 
 const char *Host_Scene (void)
@@ -202,6 +204,242 @@ static void ProbeInit (void)
 	game_init ();
 }
 
+
+/*
+The entity collision query extension on the generated map, whose one inline model *1 is a door (a solid brush
+from (248, 96, 0) to (264, 160, 96)): the probe sets up entities from it, in the first frame, and sweeps through each with
+TraceEntity, comparing with gi.trace where the entity is the nearest thing. The stub game's own mover is put out of the way.
+*/
+static game_import_t	probe_gi;
+static game_export_t	*probe_game;
+static void				(*game_runframe) (void);
+static int				collision_done;
+
+static edict_t *SpawnProbe (solid_t solid, int svflags, const char *model, float x, float y, float z, float yaw)
+{
+	edict_t	*e = (edict_t *)((byte *)probe_game->edicts + probe_game->edict_size * probe_game->num_edicts);
+
+	memset (e, 0, probe_game->edict_size);
+	e->inuse = true;
+	e->s.number = probe_game->num_edicts;
+	e->solid = solid;
+	e->svflags = svflags;
+	VectorSet (e->s.origin, x, y, z);
+	VectorSet (e->s.angles, 0, yaw, 0);
+	if (model)
+		probe_gi.setmodel (e, (char *)model);
+	else
+	{
+		VectorSet (e->mins, -16, -16, -24);
+		VectorSet (e->maxs, 16, 16, 32);
+	}
+	probe_game->num_edicts++;
+	if (solid != SOLID_NOT || model)
+		probe_gi.linkentity (e);
+	return e;
+}
+
+static int Near (float a, float b)
+{
+	return fabsf (a - b) < 0.05f;		// the clip stops 1/32 of a unit short of a surface
+}
+
+#define	COLL_CHECK(cond, text)	do { if (!(cond)) return text; } while (0)
+
+static int32_t			last_status;
+static kp_trace_v1_t	last_trace;		// the last sweep's result, for the message when a check fails
+
+// a sweep of a point from s to e
+static int32_t Sweep (const kp_collision_v1_t *c, int entity, int mask, const float *s, const float *e, kp_trace_v1_t *r)
+{
+	last_status = c->TraceEntity (s, NULL, NULL, e, entity, mask, r);
+	last_trace = *r;
+	return last_status;
+}
+
+static trace_t WorldTrace (vec3_t s, vec3_t e, int mask)
+{
+	return probe_gi.trace (s, NULL, NULL, e, NULL, mask);
+}
+
+#define	VEC(x, y, z)	((float[3]){x, y, z})
+
+// the solid entities: the geometry, and gi.trace where the entity is the nearest thing; started inside, wholly inside, and a
+// sweep that crosses the world first
+static const char *ProbeSolid (const kp_collision_v1_t *c, const edict_t *box)
+{
+	kp_trace_v1_t	r;
+	trace_t			t;
+	edict_t			*brush, *rotated, *floor_box;
+	int				number;
+	float			mn[3] = {-1, -1, -1}, mx[3] = {1, 1, 1}, in[3] = {400, 128, 200}, out[3] = {405, 128, 200};
+
+	brush = SpawnProbe (SOLID_BSP, 0, "*1", 0, 0, 0, 0);
+	rotated = SpawnProbe (SOLID_BSP, 0, "*1", 256, 0, 0, 90);
+	floor_box = SpawnProbe (SOLID_BBOX, 0, NULL, 128, 128, 60, 0);
+
+	number = brush->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (200, 128, 48), VEC (300, 128, 48), &r) == KP_COLLISION_TRACED, "a brush entity: traced");
+	COLL_CHECK (Near (r.fraction, 0.48f) && Near (r.endpos[0], 248) && Near (r.plane_normal[0], -1) && r.entity == number
+		&& r.contents == CONTENTS_SOLID && !r.allsolid && !r.startsolid, "a brush entity: the hit");
+	t = WorldTrace (VEC (200, 128, 48), VEC (300, 128, 48), MASK_ALL);
+	COLL_CHECK (t.ent == brush && Near (t.fraction, r.fraction) && Near (t.plane.normal[0], r.plane_normal[0]), "a brush entity: as gi.trace");
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (200, 128, 48), VEC (220, 128, 48), &r) == KP_COLLISION_TRACED && r.fraction == 1 && r.entity == -1
+		&& Near (r.endpos[0], 220), "a brush entity: a miss");
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (256, 128, 48), VEC (300, 128, 48), &r) == KP_COLLISION_TRACED && r.startsolid == 1
+		&& !r.allsolid && r.entity == number, "a brush entity: started inside");
+
+	number = rotated->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (128, 200, 48), VEC (128, 300, 48), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.48f)
+		&& Near (r.endpos[1], 248) && Near (r.plane_normal[1], -1) && Near (r.plane_normal[0], 0) && r.entity == number,
+		"a rotated brush entity: turned by its angles, the normal in the world frame");
+	t = WorldTrace (VEC (128, 200, 48), VEC (128, 300, 48), MASK_ALL);
+	COLL_CHECK (t.ent == rotated && Near (t.fraction, r.fraction), "a rotated brush entity: as gi.trace");
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (200, 128, 48), VEC (300, 128, 48), &r) == KP_COLLISION_TRACED && r.fraction == 1,
+		"a rotated brush entity: not where it was before it turned");
+
+	number = box->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (300, 128, 200), VEC (500, 128, 200), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.42f)
+		&& Near (r.plane_normal[0], -1) && r.contents == CONTENTS_MONSTER && r.surface_name[0] == 0 && r.surface_flags == 0
+		&& r.entity == number, "a box entity: the hit");
+	t = WorldTrace (VEC (300, 128, 200), VEC (500, 128, 200), MASK_ALL);
+	COLL_CHECK (t.ent == box && Near (t.fraction, r.fraction), "a box entity: as gi.trace");
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (300, 128, 100), VEC (500, 128, 100), &r) == KP_COLLISION_TRACED && r.fraction == 1 && r.entity == -1,
+		"a box entity: a miss");
+
+	COLL_CHECK (c->TraceEntity (in, NULL, NULL, VEC (500, 128, 200), number, MASK_ALL, &r) == KP_COLLISION_TRACED
+		&& r.startsolid == 1 && !r.allsolid && r.entity == number, "a box entity: started inside");
+	COLL_CHECK (c->TraceEntity (in, mn, mx, out, number, MASK_ALL, &r) == KP_COLLISION_TRACED && r.allsolid == 1 && r.startsolid == 1
+		&& r.fraction == 0 && r.entity == number && r.plane_normal[0] == 0 && r.contents == 0, "a box entity: wholly inside");
+	number = floor_box->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (128, 128, -50), VEC (128, 128, 100), &r) == KP_COLLISION_TRACED && Near (r.fraction, 86.0f / 150.0f)
+		&& r.entity == number, "a sweep that crosses the floor of the world first still hits the entity");
+	t = WorldTrace (VEC (128, 128, -50), VEC (128, 128, 100), MASK_ALL);
+	COLL_CHECK (t.ent == probe_game->edicts, "gi.trace stops at the world");
+	return NULL;
+}
+
+// a trigger volume: gi.trace passes through, the mask decides, the angles do not matter; no special case for a dead body
+static const char *ProbeTriggers (const kp_collision_v1_t *c)
+{
+	kp_trace_v1_t	r;
+	trace_t			t;
+	edict_t			*trigger, *trigger_rot, *trigger_box, *dead;
+	int				number;
+
+	trigger = SpawnProbe (SOLID_TRIGGER, 0, "*1", 0, 0, 300, 0);
+	trigger_rot = SpawnProbe (SOLID_TRIGGER, 0, "*1", 0, 0, 500, 45);
+	trigger_box = SpawnProbe (SOLID_TRIGGER, 0, NULL, 400, 128, 600, 0);
+	dead = SpawnProbe (SOLID_BBOX, SVF_DEADMONSTER, NULL, 400, 128, 800, 0);
+
+	number = trigger->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (200, 128, 348), VEC (300, 128, 348), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.48f)
+		&& r.entity == number && r.contents == CONTENTS_SOLID, "a trigger volume: hit with MASK_ALL");
+	t = WorldTrace (VEC (200, 128, 348), VEC (300, 128, 348), MASK_ALL);
+	COLL_CHECK (t.fraction == 1.0f, "a trigger volume: gi.trace passes through it");
+	COLL_CHECK (Sweep (c, number, MASK_PLAYERSOLID, VEC (200, 128, 348), VEC (300, 128, 348), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.48f),
+		"a trigger volume: hit with MASK_PLAYERSOLID");
+	COLL_CHECK (Sweep (c, number, CONTENTS_WATER, VEC (200, 128, 348), VEC (300, 128, 348), &r) == KP_COLLISION_TRACED && r.fraction == 1 && r.entity == -1,
+		"a trigger volume: not hit with a mask that does not match");
+	number = trigger_rot->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (200, 128, 548), VEC (300, 128, 548), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.48f)
+		&& Near (r.plane_normal[0], -1), "a trigger volume whose angles are not zero is hit as if they were");
+	number = trigger_box->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (300, 128, 600), VEC (500, 128, 600), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.42f)
+		&& r.contents == CONTENTS_MONSTER, "a trigger volume with no model is hit as a box");
+
+	number = dead->s.number;
+	COLL_CHECK (Sweep (c, number, CONTENTS_MONSTER, VEC (300, 128, 800), VEC (500, 128, 800), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.42f),
+		"a dead body: hit with CONTENTS_MONSTER and not CONTENTS_DEADMONSTER");
+	t = WorldTrace (VEC (300, 128, 800), VEC (500, 128, 800), CONTENTS_MONSTER);
+	COLL_CHECK (t.fraction == 1.0f, "a dead body: gi.trace leaves it out with that mask");
+	COLL_CHECK (Sweep (c, number, CONTENTS_DEADMONSTER, VEC (300, 128, 800), VEC (500, 128, 800), &r) == KP_COLLISION_TRACED && r.fraction == 1
+		&& r.entity == -1, "a dead body: not hit with CONTENTS_DEADMONSTER alone, whose contents are CONTENTS_MONSTER");
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (300, 128, 800), VEC (500, 128, 800), &r) == KP_COLLISION_TRACED && Near (r.fraction, 0.42f),
+		"a dead body: hit with MASK_ALL");
+	return NULL;
+}
+
+// the entities that are skipped and the arguments that are refused, each with a clear trace
+static const char *ProbeRefused (const kp_collision_v1_t *c, const edict_t *box)
+{
+	kp_trace_v1_t	r, z;
+	edict_t			*e;
+	int				number;
+	float			nan = (float)NAN, bad[3] = {0, 0, 0}, zero[3] = {0, 0, 0}, mn[3] = {-1, -1, -1}, mx[3] = {1, 1, 1};
+	float			in[3] = {400, 128, 200}, out[3] = {405, 128, 200};
+
+	e = SpawnProbe (SOLID_BBOX, 0, NULL, 700, 128, 200, 0);
+	e->inuse = false;
+	number = e->s.number;
+	COLL_CHECK (Sweep (c, number, MASK_ALL, VEC (600, 128, 200), VEC (800, 128, 200), &r) == KP_COLLISION_SKIPPED && r.fraction == 1 && r.entity == -1
+		&& Near (r.endpos[0], 800), "a free entity is skipped");
+	e = SpawnProbe (SOLID_BBOX, 0, NULL, 700, 128, 200, 0);
+	probe_gi.unlinkentity (e);
+	COLL_CHECK (Sweep (c, e->s.number, MASK_ALL, VEC (600, 128, 200), VEC (800, 128, 200), &r) == KP_COLLISION_SKIPPED, "an unlinked entity is skipped");
+	e = SpawnProbe (SOLID_NOT, 0, NULL, 700, 128, 200, 0);
+	probe_gi.linkentity (e);
+	COLL_CHECK (Sweep (c, e->s.number, MASK_ALL, VEC (600, 128, 200), VEC (800, 128, 200), &r) == KP_COLLISION_SKIPPED, "a SOLID_NOT entity is skipped");
+	e = SpawnProbe (SOLID_BSP, 0, NULL, 700, 128, 200, 0);
+	COLL_CHECK (Sweep (c, e->s.number, MASK_ALL, VEC (600, 128, 200), VEC (800, 128, 200), &r) == KP_COLLISION_SKIPPED, "a SOLID_BSP entity with no model is skipped");
+	COLL_CHECK (Sweep (c, 0, MASK_ALL, VEC (600, 128, 200), VEC (800, 128, 200), &r) == KP_COLLISION_SKIPPED && r.entity == -1, "entity 0 is skipped");
+
+	number = box->s.number;
+	COLL_CHECK (c->TraceEntity (NULL, NULL, NULL, out, number, MASK_ALL, &r) == KP_COLLISION_INVALID && r.fraction == 1, "a NULL start");
+	bad[1] = nan;
+	COLL_CHECK (c->TraceEntity (bad, NULL, NULL, out, number, MASK_ALL, &r) == KP_COLLISION_INVALID, "a NaN coordinate");
+	COLL_CHECK (c->TraceEntity (in, mx, mn, out, number, MASK_ALL, &r) == KP_COLLISION_INVALID, "an inverted box");
+	COLL_CHECK (Sweep (c, -1, MASK_ALL, VEC (0, 0, 0), VEC (1, 1, 1), &r) == KP_COLLISION_INVALID, "a negative entity number");
+	COLL_CHECK (Sweep (c, probe_game->num_edicts, MASK_ALL, VEC (0, 0, 0), VEC (1, 1, 1), &r) == KP_COLLISION_INVALID, "a number past num_edicts");
+	COLL_CHECK (c->TraceEntity (in, NULL, NULL, out, number, MASK_ALL, &r) == KP_COLLISION_TRACED && r.startsolid == 1, "NULL mins and maxs");
+	COLL_CHECK (c->TraceEntity (in, zero, zero, out, number, MASK_ALL, &z) == KP_COLLISION_TRACED && !memcmp (&r, &z, sizeof(r)),
+		"NULL mins and maxs are a box of zeros");
+	return NULL;
+}
+
+static const char *CollisionProbe (void)
+{
+	const kp_collision_v1_t	*c = (const kp_collision_v1_t *)engine->GetExtension (KP_COLLISION_EXTENSION);
+	const char		*failed;
+	edict_t			*box, *e;
+	int				maxclients = (int)probe_gi.cvar ("maxclients", "1", 0)->value;
+
+	COLL_CHECK (c && c->TraceEntity, "the collision table");
+	COLL_CHECK (engine->GetExtension (KP_COLLISION_EXTENSION) == (const void *)c, "the same collision table twice");
+	// the stub game's mover (a SOLID_BSP entity of the same model) is out of the way
+	e = (edict_t *)((byte *)probe_game->edicts + probe_game->edict_size * (maxclients + 1));
+	if (e->solid == SOLID_BSP)
+	{
+		e->solid = SOLID_NOT;
+		probe_gi.unlinkentity (e);
+	}
+
+	box = SpawnProbe (SOLID_BBOX, 0, NULL, 400, 128, 200, 0);
+	failed = ProbeSolid (c, box);
+	if (!failed)
+		failed = ProbeTriggers (c);
+	if (!failed)
+		failed = ProbeRefused (c, box);
+	return failed;
+}
+
+static void ProbeRunFrame (void)
+{
+	const char	*mode = getenv ("KP_EXTPROBE");
+
+	if (!collision_done && engine && mode && !strcmp (mode, "collision") && probe_game->num_edicts > 1)
+	{
+		collision_done = 1;
+		probe_file = CollisionProbe ();
+		if (probe_file)
+			probe_error ("collision probe failed: %s (the last sweep: status %d, allsolid %d, startsolid %d, fraction %g, endpos %g %g %g, normal %g %g %g, contents %d, entity %d, surface \"%s\")",
+				probe_file, (int)last_status, last_trace.allsolid, last_trace.startsolid, last_trace.fraction, last_trace.endpos[0], last_trace.endpos[1],
+				last_trace.endpos[2], last_trace.plane_normal[0], last_trace.plane_normal[1], last_trace.plane_normal[2], last_trace.contents, last_trace.entity,
+				last_trace.surface_name);
+	}
+	game_runframe ();
+}
+
 // the server's table is gone when it calls Shutdown (KP-RFC 0001, Section 5)
 static void ProbeShutdown (void)
 {
@@ -215,6 +453,10 @@ game_export_t *GetGameAPI (game_import_t *import)
 	game_export_t	*game = Game_GetAPI (import);
 
 	probe_error = import->error;
+	probe_gi = *import;
+	probe_game = game;
+	game_runframe = game->RunFrame;
+	game->RunFrame = ProbeRunFrame;
 	game_init = game->Init;
 	game->Init = ProbeInit;
 	game_shutdown = game->Shutdown;
