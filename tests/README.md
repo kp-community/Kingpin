@@ -827,6 +827,16 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   was printed. `verdict=none` and the console line when a pak was refused and nothing was found. Names with a `..` in
   them are never looked up (a lookup of one would leave the case's folder); that a downloaded pak ignores them shows in
   the count.
+- `config`: config text run through `exec`, in a game folder of its own as for `pak`. The case's file is the text (a loose
+  file), or a pak that holds it (the entry is the name `exec=` gives), or a downloaded pak (`marker=pak0.pak`, whose
+  config files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
+  that line as the server's text, `then=WORDS` (a `+` for each space) is a command line the player's text runs after it
+  (`thenfrom=server`: the server's), and the buffer is run until it is empty (`wait` leaves the rest for the next run).
+  The test command `kprec` records each call as `source[rest](arguments)`, the source `L` (the player's text) or `S`
+  (the server's), the text after the command's name and each argument written with every character outside letters,
+  digits and `_./$:=@+*-` as `%XX` (`formats/text.py` writes the same). The result: `calls`, `console` (what was printed),
+  `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
+  keys stay set from case to case, so each case names its own.
 
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
@@ -847,8 +857,14 @@ the entries (names in every folder and in upper case, a name that fills its fiel
 arrived by download (each type of file in each of its folders is kept, what only `exec` may read is kept for it, programs
 and names that leave the game folders are ignored) and the order the search path reads paks and loose files in (`pak9`
 first, then down to `pak0`, then the loose files). A refusal of the pak as a whole when one entry is outside it, or when
-the directory is not a whole number of entries, is the known difference `D-12`. These four run on the engine's loaders
-only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+the directory is not a whole number of entries, is the known difference `D-12`.
+`config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
+does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
+line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
+one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+downloaded pak, whose config files run as the server's text, which may not use `unbind`, `map` and the other commands
+only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
 folder) and `args` (`key=value` words the manifest line hands the loader).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,

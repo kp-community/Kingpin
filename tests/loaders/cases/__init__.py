@@ -107,6 +107,11 @@ DECLARED_PARTS = (
     "NAME-01",
     "NAME-02",
     "NAME-03",
+    "CFG-01",
+    "CFG-02",
+    "CFG-03",
+    "CFG-04",
+    "CFG-05",
 )
 
 

@@ -22,6 +22,9 @@ See the GNU General Public License for more details.
 //             printed
 // nameingame  FS_NameInGame on the name the file holds; nameunder: FS_NameInGameUnder (prefix=, "env/" when not given);
 //             namedl: FS_DownloadAllowed (it prints nothing)
+// config      exec of the case's config text (a loose file, a pak, a downloaded pak: marker=) in a game folder of its own:
+//             the calls of a test command with the source of the text that ran them (the player's or the server's), and
+//             what was printed
 // pak         the case's pak (its file) in a game folder of its own, with the files the case holds beside it (more paks,
 //             loose files, look.txt: the names to look up, a line each): marker= names the paks written as downloaded
 //             (FS_MarkDownloadedPak); FS_AddGameDirectory mounts the folder as the engine does, the names are looked up
@@ -30,6 +33,7 @@ See the GNU General Public License for more details.
 // A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
 // engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
 // alone, --loader-only).
+#include <ctype.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +76,7 @@ static const char *Field (const char *line, const char *key)
 // a message with the quotes and line ends made harmless
 static const char *QuotedText (const char *text)
 {
-	static char	quoted[512];
+	static char	quoted[2048];
 	size_t		i;
 
 	for (i = 0; text[i] && i + 1 < sizeof (quoted); i++)
@@ -286,16 +290,17 @@ static void IgnoredLine (char *console, int *ignored, int *of)
 // name=length:sha8, a name only exec finds (a downloaded pak's config file) in exec; ignored and of are the numbers a
 // downloaded pak prints, refused the number of paks it refused. verdict=none when a pak was refused and nothing was
 // found.
-static void Run_Pak (const char *name, const char *file, const char *line)
+// The case's folder (dir: the folder of its file in the game folder) with the paks markers names (a comma-separated list
+// of file names in it) marked as downloaded, mounted as the engine mounts a game directory, with what it printed in
+// console. False when a marker could not be written (the result line is written).
+static qboolean MountFolder (const char *name, const char *file, const char *markers, char *dir, size_t size,
+	char *console, int console_size)
 {
-	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], marker[MAX_OSPATH], marks[MAX_LINE], *slash, *names, *n, *files = NULL, *exec = NULL;
-	size_t		files_size = 0, exec_size = 0;
-	int			count, i, ignored, of, refused = 0;
-	const char	*v = Field (line, "marker");
+	char	marker[MAX_OSPATH], marks[MAX_LINE], *slash;
+	const char	*v;
 
-	snprintf (marks, sizeof (marks), "%s", v ? v : "");
-	Com_sprintf (dir, sizeof (dir), "main/%s", file);
+	snprintf (marks, sizeof (marks), "%s", markers ? markers : "");
+	Com_sprintf (dir, size, "main/%s", file);
 	slash = strrchr (dir, '/');
 	*slash = 0;
 	for (v = strtok (marks, ","); v; v = strtok (NULL, ","))
@@ -304,14 +309,27 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 		if (!FS_MarkDownloadedPak (marker))
 		{
 			fprintf (results, "result %s verdict=harness msg=\"cannot mark %s\"\n", name, v);
-			return;
+			return false;
 		}
 	}
-	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
-	names = ReadLines (path, &count);
-	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	Com_BeginRedirect (1, console, console_size, NamesFlush);
 	FS_AddGameDirectory (dir);
 	Com_EndRedirect ();
+	return true;
+}
+
+static void Run_Pak (const char *name, const char *file, const char *line)
+{
+	static char	console[4096];
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *files = NULL, *exec = NULL;
+	size_t		files_size = 0, exec_size = 0;
+	int			count, i, ignored, of, refused = 0;
+	const char	*v = Field (line, "marker");
+
+	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
+	names = ReadLines (path, &count);
 	for (v = console; (v = strstr (v, "is not used")) != NULL; v++)
 		refused++;
 	IgnoredLine (console, &ignored, &of);
@@ -348,6 +366,101 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 	free (files);
 	free (exec);
 	free (names);
+	FS_SetGamedir ("");
+}
+
+// the calls of the test command: its calls, each as source[rest](arguments), the source L (the player's text) or S (the
+// server's), the text after the command's name and each argument written with the characters outside letters, digits and
+// _./$:=@+*- as %XX
+static char		*calls;
+static size_t	calls_size;
+
+static char *Escaped (char *out, const char *s)
+{
+	for ( ; *s; s++)
+		if (isalnum ((unsigned char)*s) || strchr ("_./$:=@+*-", *s))
+			*out++ = *s;
+		else
+			out += sprintf (out, "%%%02X", (unsigned char)*s);
+	return out;
+}
+
+static void Record_f (void)
+{
+	static char	item[65536];
+	char		*p = item;
+	int			i;
+
+	*p++ = Cmd_FromServer () ? 'S' : 'L';
+	*p++ = '[';
+	p = Escaped (p, Cmd_Args ());
+	*p++ = ']';
+	*p++ = '(';
+	for (i = 1; i < Cmd_Argc (); i++)
+	{
+		if (i > 1)
+			*p++ = ',';
+		p = Escaped (p, Cmd_Argv (i));
+	}
+	*p++ = ')';
+	*p = 0;
+	Append (&calls, &calls_size, item);
+}
+
+extern sizebuf_t	cmd_text;
+
+// Config text through exec, as the engine runs it: the case's folder is mounted (its file may be a loose file, a pak, a
+// downloaded pak: marker=), exec= is the name the command line "exec NAME" gets (from=server: as the server's text),
+// then= is a command line (a + for each space) the player's text, or with thenfrom=server the server's, runs after it, and the buffer is run until it is empty (wait runs the rest
+// in the next one). The test command "kprec" records its calls; the result has calls, console (what was printed),
+// executes (how many times the buffer was run) and after (the text's source when it ended: L).
+static void Run_Config (const char *name, const char *file, const char *line)
+{
+	static char	console[8192];
+	char		dir[MAX_OSPATH], text[MAX_QPATH + 16], exec[MAX_QPATH], then[MAX_QPATH], markers[MAX_LINE];
+	const char	*v;
+	int			executes = 0, i;
+	static qboolean	added;
+
+	snprintf (exec, sizeof (exec), "%s", (v = Field (line, "exec")) ? v : "");
+	snprintf (then, sizeof (then), "%s", (v = Field (line, "then")) ? v : "");
+	snprintf (markers, sizeof (markers), "%s", (v = Field (line, "marker")) ? v : "");
+	if (!added)
+	{
+		Cmd_AddCommand ("kprec", Record_f);
+		added = true;
+	}
+	if (!MountFolder (name, file, markers, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	free (calls);
+	calls = NULL;
+	calls_size = 0;
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	if (exec[0])
+	{
+		Com_sprintf (text, sizeof (text), "exec %s\n", exec);
+		if ((v = Field (line, "from")) && !strcmp (v, "server"))
+			Cbuf_AddServerText (text);
+		else
+			Cbuf_AddText (text);
+	}
+	if (then[0])
+	{
+		for (i = 0; then[i]; i++)
+			if (then[i] == '+')
+				then[i] = ' ';		// the manifest has no spaces in a word
+		Com_sprintf (text, sizeof (text), "%s\n", then);
+		if ((v = Field (line, "thenfrom")) && !strcmp (v, "server"))
+			Cbuf_AddServerText (text);
+		else
+			Cbuf_AddLocalText (text);
+	}
+	do
+		Cbuf_Execute ();
+	while (cmd_text.cursize && ++executes < 8);
+	Com_EndRedirect ();
+	fprintf (results, "result %s verdict=ok calls=\"%s\" executes=%d after=%c console=\"%s\"\n", name, calls ? calls : "-",
+		executes + 1, Cmd_FromServer () ? 'S' : 'L', QuotedText (console));
 	FS_SetGamedir ("");
 }
 
@@ -431,6 +544,8 @@ int Loader_RunCases (const char *manifest_path, const char *out_path, const char
 			Run_NameDownload (name, file);
 		else if (!strcmp (loader, "pak"))
 			Run_Pak (name, file, line);
+		else if (!strcmp (loader, "config"))
+			Run_Config (name, file, line);
 		else
 		{
 			fprintf (stderr, "case %s: no loader %s\n", name, loader);
