@@ -2472,10 +2472,23 @@ byte *GL_DecodePath (const char *path, int *w, int *h, const char **reason)
 	return NULL;
 }
 
+// the upload settings between loads: what GL_UploadSetup starts from, and what the uploads that do not go through it use
+// (a glTF image, a map overlay's wall)
+static void GL_UploadClear (void)
+{
+	gl_upload_scale = 0;
+	gl_upload_maxsize = 0;
+	gl_upload_cap = 256;
+	gl_upload_clarity_scope = 0;
+	gl_upload_decoded = gl_upload_hires = gl_upload_raw = 0;
+}
+
 // The upload settings of an image, from its own .props and the texture clarity settings: set before it is uploaded, cleared after
 static void GL_UploadSetup (rm_propset_t *props, imagetype_t type)
 {
 	int		clarityset;
+
+	GL_UploadClear ();
 
 	// the image's own .props: upload scaling and size
 	if (props)
@@ -2486,7 +2499,6 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type)
 	}
 
 	// texture clarity: the session's values, unless the .props sets them
-	gl_upload_clarity_scope = 0;
 	gl_upload_clarity = gl_clarity_value;
 	gl_upload_clarity_radius = gl_clarity_radius;
 	gl_upload_clarity_sharpen = gl_clarity_sharpen;
@@ -2502,14 +2514,6 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type)
 	}
 	if (!gl_upload_clarity_scope && type == it_wall && gl_upload_clarity > 0)
 		gl_upload_clarity_scope = 1;
-}
-
-static void GL_UploadClear (void)
-{
-	gl_upload_scale = 0;
-	gl_upload_maxsize = 0;
-	gl_upload_cap = 256;
-	gl_upload_clarity_scope = 0;
 }
 
 // the image's own .props can make its texture repeat or clamp
