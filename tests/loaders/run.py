@@ -366,15 +366,14 @@ def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
     """the program of the side on the group (kploader, or kphost from the game folder); what to say when it
     leaves no result"""
     if args.side == "ref":
-        command = [args.exe, "--cases", str(out), "--group", args.group, "--out", str(results)]
-        cwd = None
-    else:
-        home = out / "engine-home"
-        home.mkdir(exist_ok=True)
+        return run_program(args, [args.exe, "--cases", str(out), "--group", args.group, "--out", str(results)], None)
+    # the engine refuses a long home folder, so it gets a short one of its own in the temporary folder, whatever the
+    # depth of the build tree, and a different one for each run
+    with tempfile.TemporaryDirectory(prefix="kpl") as home:
         command = [
             args.exe,
             "--home",
-            str(home),
+            home,
             "--loader-cases",
             str(out / "cases.txt"),
             "--loader-out",
@@ -382,7 +381,11 @@ def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
             "--loader-group",
             args.group,
         ]
-        cwd = out / "game"
+        return run_program(args, command, out / "game")
+
+
+def run_program(args: argparse.Namespace, command: list[str], cwd: Path | None) -> str:
+    """runs the loader's command; what to say when it leaves no result"""
     try:
         run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=args.timeout)  # noqa: S603
     except subprocess.TimeoutExpired:
