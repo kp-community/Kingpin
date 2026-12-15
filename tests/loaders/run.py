@@ -52,6 +52,7 @@ MD4_VECTORS = (
 
 # the generated maps the format refuses: a header cut short, a lump that starts past the end
 UNREADABLE = ("gen_bad_short.bsp", "gen_bad_lump.bsp")
+SKIPPED = 77  # check and worst: no case of the group or file is for the side (CTest's SKIP_RETURN_CODE)
 
 
 def first_difference(a: bytes, b: bytes) -> str:
@@ -382,7 +383,10 @@ def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
             args.group,
         ]
         cwd = out / "game"
-    run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=900)  # noqa: S603
+    try:
+        run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=args.timeout)  # noqa: S603
+    except subprocess.TimeoutExpired:
+        return f"{Path(args.exe).name} did not finish in {args.timeout:g} s"
     print(run.stdout.strip().splitlines()[-1] if run.stdout.strip() else "")
     return f"{Path(args.exe).name} exited with {run.returncode}: {run.stderr.strip()[-300:]}"
 
@@ -390,6 +394,9 @@ def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
 def check(args: argparse.Namespace) -> int:
     """the loader of a side (--exe) on a group, then its results against the cases; or the results of an earlier run"""
     cases = case_list.load(args.group)
+    if not any(c.expect(args.side) is not None for c in cases):
+        print(f"{args.group}: no case for the {args.side} side")
+        return SKIPPED
     out = Path(args.cases)
     results = out / f"results-{args.side}-{args.group}.txt"
     status = "no results file"
@@ -407,7 +414,7 @@ def worst(args: argparse.Namespace) -> int:
         return 1
     if not any(c.expect(args.side) is not None for c in cases):
         print(f"{args.name}: nothing to load on the {args.side} side")
-        return 0
+        return SKIPPED
     out = Path(args.dir)
     t0 = time.monotonic()
     write_cases(out, cases)
@@ -471,9 +478,12 @@ def coverage() -> int:
     for p in missing:
         print(f"FAIL {p}: no case")
     for p in undeclared:
-        print(f"FAIL {p}: a case of a partition no stage declares")
+        print(f"FAIL {p}: a case of a partition DECLARED_PARTS does not list")
     print(f"{len(case_list.DECLARED_PARTS)} partitions, {len(missing)} without a case")
     return 1 if missing or undeclared else 0
+
+
+TIMEOUT_HELP = "seconds the program may run (default: no limit); the cases it did not reach then have no result"
 
 
 def main() -> int:  # noqa: PLR0911
@@ -487,11 +497,13 @@ def main() -> int:  # noqa: PLR0911
     k.add_argument("--group", required=True)
     k.add_argument("--side", choices=["ref", "engine"], default="ref", help="ref: kploader, engine: kphost")
     k.add_argument("--exe", help="kploader or kphost; without it the results of an earlier run are read")
+    k.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
     w = sub.add_parser("worst", help="make, load and check one file at the loaders' limits")
     w.add_argument("name")
     w.add_argument("--dir", required=True, help="the folder to make it in (emptied first)")
     w.add_argument("--side", choices=["ref", "engine"], default="ref")
     w.add_argument("--exe", required=True)
+    w.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
     li = sub.add_parser("list", help="list the groups")
     li.add_argument("--names", action="store_true", help="the names only")
     li.add_argument("--worst", action="store_true", help="the names of the files at the limits")
