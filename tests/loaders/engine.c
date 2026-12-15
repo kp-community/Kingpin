@@ -78,34 +78,35 @@ static const char *Field (const char *line, const char *key)
 static const char *ArgOf (const char *line, const char *name)
 {
 	static char	value[MAX_LINE];
-	const char	*list = Field (line, "args"), *p;
+	char		raw[MAX_LINE];
+	const char	*p = Field (line, "args");
 	size_t		n = strlen (name);
 
-	for (p = list; p && *p; p += strcspn (p, ",") + (p[strcspn (p, ",")] ? 1 : 0))
+	for (; p && *p; p = strchr (p, ',') ? strchr (p, ',') + 1 : NULL)
 	{
-		size_t	len = strcspn (p, ","), i, o = 0;
+		size_t	len = strcspn (p, ","), i, k;
 
-		if (len <= n || strncmp (p, name, n) || p[n] != ':')
-			continue;
-		if (len == n + 2 && p[n + 1] == '%')		// "%" alone is the empty value
+		if (len > n && !strncmp (p, name, n) && p[n] == ':')
 		{
-			value[0] = 0;
+			snprintf (raw, sizeof (raw), "%.*s", (int)(len - n - 1), p + n + 1);
+			if (!strcmp (raw, "%"))		// "%" alone is the empty value
+				raw[0] = 0;
+			for (i = 0, k = 0; raw[i] && k + 1 < sizeof (value); i++, k++)
+			{
+				unsigned	c;
+
+				if (raw[i] == '%' && isxdigit ((unsigned char)raw[i + 1]) && isxdigit ((unsigned char)raw[i + 2])
+					&& sscanf (raw + i + 1, "%2x", &c) == 1)
+				{
+					value[k] = (char)c;
+					i += 2;
+				}
+				else
+					value[k] = raw[i];
+			}
+			value[k] = 0;
 			return value;
 		}
-		for (i = n + 1; i < len && o + 1 < sizeof (value); i++)
-		{
-			unsigned	c;
-
-			if (p[i] == '%' && i + 2 < len + 1 && sscanf (p + i + 1, "%2x", &c) == 1)
-			{
-				value[o++] = (char)c;
-				i += 2;
-			}
-			else
-				value[o++] = p[i];
-		}
-		value[o] = 0;
-		return value;
 	}
 	return NULL;
 }
@@ -254,7 +255,7 @@ static char *ReadLines (const char *path, int *count)
 	FILE	*f = fopen (path, "rb");
 	char	*text;
 	long	size = 0;
-	int		i;
+	size_t	got = 0, i;
 
 	*count = 0;
 	if (f)
@@ -270,15 +271,13 @@ static char *ReadLines (const char *path, int *count)
 		Sys_Error ("ReadLines: out of memory");
 	if (f)
 	{
-		if (fread (text, 1, size, f) != (size_t)size)
-			size = 0;
+		got = fread (text, 1, (size_t)size, f);
 		fclose (f);
 	}
-	text[size] = 0;
-	for (i = 0; text[i]; i++)
+	for (i = 0; i < got; i++)
 		if (text[i] == '\n' || text[i] == '\r')
 			text[i] = 0;
-	for (i = 0; i < size; i++)
+	for (i = 0; i < got; i++)
 		if (text[i] && (i == 0 || !text[i - 1]))
 			(*count)++;
 	return text;
