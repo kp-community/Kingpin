@@ -340,7 +340,7 @@ static int Skin_CheckPrim (gskin_t *gs, const gskinprim_t *pr)
 	if ((int64_t)gs->ngv + (int64_t)pa->count > RM_MAX_POSEVERTS)
 		return Gltf_LoadFail (&gs->in, "too many vertices (limit %i)", RM_MAX_POSEVERTS);
 	gs->ngv += (int)pa->count;
-	gs->total_idx += p->indices ? p->indices->count : pa->count;
+	gs->total_idx += Gltf_PrimIndices (p);
 	return 1;
 }
 

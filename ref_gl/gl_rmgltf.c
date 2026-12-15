@@ -180,7 +180,7 @@ static const char *Gltf_ResultName (cgltf_result r)
 	}
 }
 
-void Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap)
+static void Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap)
 {
 	char		msg[240];
 
@@ -507,7 +507,7 @@ static const char *Gltf_KpValue (const cgltf_extras *x, int k, int *flat)
 }
 
 // 1 found, 0 absent, -1 present but not an integer
-int Gltf_KpInt (const cgltf_extras *x, int k, int *out)
+static int Gltf_KpInt (const cgltf_extras *x, int k, int *out)
 {
 	int			flat;
 	const char	*v = Gltf_KpValue (x, k, &flat);
@@ -793,6 +793,16 @@ static int Gltf_IsDrawn (const cgltf_node *n)
 }
 
 // a node counts for the model unless it hangs under a mesh node the model does not draw (a .glb may carry several models)
+// the sfx entry a node marks (extras.kingpin.emitter, else its emitter_<n> name), -1: none
+int Gltf_EmitterEntry (const cgltf_node *n)
+{
+	int		k = -1;
+
+	if (Gltf_KpInt (&n->extras, GK_EMITTER, &k) != 1)
+		k = Gltf_EmitterNodeNumber (n->name);
+	return k;
+}
+
 static int Gltf_BelongsTo (const cgltf_node *n, const cgltf_node *mesh_node)
 {
 	const cgltf_node	*a;
@@ -811,12 +821,9 @@ static const cgltf_node *Gltf_FindEmitterNode (const cgltf_data *data, const cgl
 	for (i = 0; i < data->nodes_count; i++)
 	{
 		const cgltf_node	*n = &data->nodes[i];
-		int					k = -1;
 		float				m[16], g[3];
 
-		if (Gltf_KpInt (&n->extras, GK_EMITTER, &k) != 1)
-			k = Gltf_EmitterNodeNumber (n->name);
-		if (k != entry || n == mesh_node || !Gltf_BelongsTo (n, mesh_node))
+		if (Gltf_EmitterEntry (n) != entry || n == mesh_node || !Gltf_BelongsTo (n, mesh_node))
 			continue;
 		cgltf_node_transform_world (n, m);
 		g[0] = m[12]; g[1] = m[13]; g[2] = m[14];
@@ -986,9 +993,7 @@ int Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *o
 }
 
 //=============================================================================
-// fail early: what the loader cannot honour is rejected with one message naming the problem, or, for features that are only not
-// drawn yet, announced once with one console line each. Nothing is silently dropped.
-
+// what the checks (gl_rmgltfcheck.c) and the loaders read of the extras, the images, the texture sets and the extensions
 
 // extras.kingpin.emitter_frames, "4 5", "0-3 30" or "all": the frames (below nframes) into a 128-byte frame mask (bit 0x80 >> (f & 7)
 // of byte f >> 3). Returns 1, or 0 with a message (the value is quoted by the caller).
@@ -1109,8 +1114,8 @@ static void Gltf_FrameText (const byte *mask, int nframes, char *out, int size)
 		_snprintf (out, size - 1, "none");
 }
 
-// the extras of one glTF object: unknown keys, wrong types. Returns 0 after Gltf_Fail
-int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name)
+// the extras of one glTF object: unknown keys, wrong types. Returns 0 after Gltf_LoadFail
+int Gltf_CheckExtrasOf (const gltf_load_t *in, const cgltf_extras *x, const char *what)
 {
 	char		buf[200];
 	const char	*bad;
@@ -1122,35 +1127,29 @@ int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err
 	bad = Gltf_CheckExtras (x, what, buf, sizeof(buf));
 	if (bad)
 	{
-		Gltf_Fail (err, name, "%s", bad);
-		return 0;
+		return Gltf_LoadFail (in, "%s", bad);
 	}
 	if (Gltf_KpInt (x, GK_SUBOBJECT, &v) < 0 || Gltf_KpInt (x, GK_EMITTER, &v) < 0)
 	{
-		Gltf_Fail (err, name, "%s: extras.kingpin.subobject / emitter must be a whole number", what);
-		return 0;
+		return Gltf_LoadFail (in, "%s: extras.kingpin.subobject / emitter must be a whole number", what);
 	}
 	if (Gltf_KpBool (x, GK_WINDING, &v) < 0)
 	{
-		Gltf_Fail (err, name, "%s: extras.kingpin.winding_reversed must be true or false", what);
-		return 0;
+		return Gltf_LoadFail (in, "%s: extras.kingpin.winding_reversed must be true or false", what);
 	}
 	if (Gltf_KpBool (x, GK_DRAW, &v) < 0)
 	{
-		Gltf_Fail (err, name, "%s: extras.kingpin.draw must be true or false", what);
-		return 0;
+		return Gltf_LoadFail (in, "%s: extras.kingpin.draw must be true or false", what);
 	}
 	sv = Gltf_KpValue (x, GK_MODEL, &v);
 	if (sv && *sv != '"')
 	{
-		Gltf_Fail (err, name, "%s: extras.kingpin.model must be a string", what);
-		return 0;
+		return Gltf_LoadFail (in, "%s: extras.kingpin.model must be a string", what);
 	}
 	sv = Gltf_KpValue (x, GK_FRAMES, &v);
 	if (sv && *sv != '"')
 	{
-		Gltf_Fail (err, name, "%s: extras.kingpin.frames must be a string", what);
-		return 0;
+		return Gltf_LoadFail (in, "%s: extras.kingpin.frames must be a string", what);
 	}
 	{
 		char	mv[32];
@@ -1158,8 +1157,7 @@ int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err
 
 		if (r < 0 || (r > 0 && strcmp (mv, "frames") && strcmp (mv, "animation")))
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.morph must be \"frames\" or \"animation\"", what);
-			return 0;
+			return Gltf_LoadFail (in, "%s: extras.kingpin.morph must be \"frames\" or \"animation\"", what);
 		}
 	}
 	{
@@ -1170,14 +1168,12 @@ int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err
 
 		if (r < 0)
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.emitter_frames must be a string of at most %i characters: frame numbers and ranges (\"4 5\", \"0-3 30\") or \"all\"",
+			return Gltf_LoadFail (in, "%s: extras.kingpin.emitter_frames must be a string of at most %i characters: frame numbers and ranges (\"4 5\", \"0-3 30\") or \"all\"",
 				what, GLTF_EMITTER_FRAMES_MAX);
-			return 0;
 		}
 		if (r > 0 && !Gltf_FrameList (fv, 1024, mask, msg, sizeof(msg)))
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.emitter_frames \"%s\": %s", what, fv, msg);
-			return 0;
+			return Gltf_LoadFail (in, "%s: extras.kingpin.emitter_frames \"%s\": %s", what, fv, msg);
 		}
 	}
 	{
@@ -1187,18 +1183,15 @@ int Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err
 
 		if (r < 0)
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.shading must be a string, \"retail\" or \"pbr\"", what);
-			return 0;
+			return Gltf_LoadFail (in, "%s: extras.kingpin.shading must be a string, \"retail\" or \"pbr\"", what);
 		}
 		if (r > 0 && strcmp (sv2, "retail") && strcmp (sv2, "pbr"))
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.shading is \"%s\": the values are \"retail\" and \"pbr\"", what, sv2);
-			return 0;
+			return Gltf_LoadFail (in, "%s: extras.kingpin.shading is \"%s\": the values are \"retail\" and \"pbr\"", what, sv2);
 		}
 		if (r > 0 && strncmp (what, "material '", 10))
 		{
-			Gltf_Fail (err, name, "%s: extras.kingpin.shading belongs on a material (Blender: a custom property of the material)", what);
-			return 0;
+			return Gltf_LoadFail (in, "%s: extras.kingpin.shading belongs on a material (Blender: a custom property of the material)", what);
 		}
 	}
 	return 1;
@@ -1230,26 +1223,33 @@ int Gltf_ViewSet (const cgltf_texture_view *tv)
 	return tv->texcoord;
 }
 
-// the texture coordinates a primitive is drawn with: the set its material's textures sample (one set per material, checked by Gltf_Preflight)
+// a material's texture views, in RM_TEX_* order (NULL: a slot the material cannot have)
+void Gltf_MaterialViews (const cgltf_material *m, const cgltf_texture_view **tv)
+{
+	tv[RM_TEX_BASE] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.base_color_texture : NULL;
+	tv[RM_TEX_MR] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.metallic_roughness_texture : NULL;
+	tv[RM_TEX_EMIS] = &m->emissive_texture;
+	tv[RM_TEX_NORMAL] = &m->normal_texture;
+	tv[RM_TEX_OCCL] = &m->occlusion_texture;
+}
+
+// the TEXCOORD set a material's textures sample: the first textured slot's (one set per material, checked by Gltf_Preflight); 0 without
+int Gltf_MaterialSet (const cgltf_material *m)
+{
+	const cgltf_texture_view	*tv[RM_TEX_SLOTS];
+	int							t;
+
+	Gltf_MaterialViews (m, tv);
+	for (t = 0; t < RM_TEX_SLOTS; t++)
+		if (tv[t] && tv[t]->texture)
+			return Gltf_ViewSet (tv[t]);
+	return 0;
+}
+
+// the texture coordinates a primitive is drawn with: the set its material's textures sample
 const cgltf_accessor *Gltf_PrimUv (const cgltf_primitive *p)
 {
-	const cgltf_material	*m = p->material;
-	int						set = 0;
-
-	if (m)
-	{
-		if (m->has_pbr_metallic_roughness && m->pbr_metallic_roughness.base_color_texture.texture)
-			set = Gltf_ViewSet (&m->pbr_metallic_roughness.base_color_texture);
-		else if (m->has_pbr_metallic_roughness && m->pbr_metallic_roughness.metallic_roughness_texture.texture)
-			set = Gltf_ViewSet (&m->pbr_metallic_roughness.metallic_roughness_texture);
-		else if (m->emissive_texture.texture)
-			set = Gltf_ViewSet (&m->emissive_texture);
-		else if (m->normal_texture.texture)
-			set = Gltf_ViewSet (&m->normal_texture);			// the normal and occlusion textures are on the same set
-		else if (m->occlusion_texture.texture)
-			set = Gltf_ViewSet (&m->occlusion_texture);
-	}
-	return cgltf_find_accessor (p, cgltf_attribute_type_texcoord, set);
+	return cgltf_find_accessor (p, cgltf_attribute_type_texcoord, p->material ? Gltf_MaterialSet (p->material) : 0);
 }
 
 // the extensions the loader implements; a required extension outside this list rejects the file, a used one is announced
@@ -1918,13 +1918,6 @@ static int Gtan_Assign (gtan_work_t *w)
 	return 1;
 }
 
-static int Gtan_Generate (gtan_work_t *w)
-{
-	if (!w->ngt)
-		return 1;
-	return Gtan_Finite (w) && Gtan_Shared (w) && Gtan_Mikk (w) && Gtan_Assign (w);
-}
-
 // vertices no triangle uses: any unit tangent perpendicular to the normal (never drawn)
 static void Gtan_Unused (gtan_work_t *w)
 {
@@ -1953,7 +1946,7 @@ int Gltf_NodeTangents (gltf_tan_t *t)
 
 	memset (&w, 0, sizeof(w));
 	w.t = t;
-	if (!Gtan_Alloc (&w) || !Gtan_Given (&w) || !Gtan_Generate (&w))
+	if (!Gtan_Alloc (&w) || !Gtan_Given (&w) || (w.ngt && !(Gtan_Finite (&w) && Gtan_Shared (&w) && Gtan_Mikk (&w) && Gtan_Assign (&w))))
 	{
 		Gtan_Free (&w);
 		return -1;
@@ -2031,40 +2024,40 @@ static cgltf_data *Gltf_ParseFile (const gltf_load_t *in, const cgltf_options *o
 	res = cgltf_parse (opt, in->glb, (cgltf_size)in->len, &data);
 	if (res != cgltf_result_success)
 	{
-		Gltf_Fail (in->err, in->name, "glTF parse: %s", Gltf_ResultName (res));
+		Gltf_LoadFail (in, "glTF parse: %s", Gltf_ResultName (res));
 		goto fail;
 	}
 	res = cgltf_load_buffers (opt, data, in->gpath);		// the GLB's BIN chunk, base64 data: URIs, files beside the model
 	if (res != cgltf_result_success)
 	{
 		if (gl_io_msg[0])
-			Gltf_Fail (in->err, in->name, "glTF buffers: %s", gl_io_msg);
+			Gltf_LoadFail (in, "glTF buffers: %s", gl_io_msg);
 		else
-			Gltf_Fail (in->err, in->name, "glTF buffers: %s", Gltf_ResultName (res));
+			Gltf_LoadFail (in, "glTF buffers: %s", Gltf_ResultName (res));
 		goto fail;
 	}
 	res = cgltf_validate (data);
 	if (res != cgltf_result_success)
 	{
-		Gltf_Fail (in->err, in->name, "glTF validation: %s", Gltf_ResultName (res));
+		Gltf_LoadFail (in, "glTF validation: %s", Gltf_ResultName (res));
 		goto fail;
 	}
 	// unsupported required features
 	for (ci = 0; ci < data->extensions_required_count; ci++)
 		if (!data->extensions_required[ci] || !Gltf_ExtensionSupported (data->extensions_required[ci]))
 		{
-			Gltf_Fail (in->err, in->name, "required extension %s is not supported", data->extensions_required[ci] ? data->extensions_required[ci] : "?");
+			Gltf_LoadFail (in, "required extension %s is not supported", data->extensions_required[ci] ? data->extensions_required[ci] : "?");
 			goto fail;
 		}
 	for (ci = 0; ci < data->buffer_views_count; ci++)
 		if (data->buffer_views[ci].has_meshopt_compression)
 		{
-			Gltf_Fail (in->err, in->name, "meshopt compression is not supported");
+			Gltf_LoadFail (in, "meshopt compression is not supported");
 			goto fail;
 		}
 	if (!Gltf_AccessorsFit (data, msg, sizeof(msg)))
 	{
-		Gltf_Fail (in->err, in->name, "%s", msg);
+		Gltf_LoadFail (in, "%s", msg);
 		goto fail;
 	}
 	return data;
@@ -2109,7 +2102,6 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 		gl_label = gpath;
 	in.label = gl_label;
 	in.gpath = gpath;
-	in.report = gl_report;
 	data = Gltf_ParseFile (&in, &opt);
 	if (!data)
 		return NULL;

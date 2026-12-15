@@ -135,7 +135,7 @@ void	RM_Mat4Mul (const float *a, const float *b, float *out);	// column-major 4x
 void	RM_SkelSkinVert (const rm_skinvert_t *v, const float *mats, float *pos, float *nrm);		// nrm may be NULL; unnormalised
 
 
-// glTF material (gl_rmgltf.c): what the shader path uses of it. A material without an explicit metallic factor above zero (the
+// glTF material (gl_rmgltfmat.c): what the shader path uses of it. A material without an explicit metallic factor above zero (the
 // unchanged mdx2gltf conversions write 0) adds nothing: the model looks exactly as the original's art.
 typedef struct
 {

@@ -434,7 +434,7 @@ static int Morph_Plans (gmorph_t *m)
 
 	m->pl = (gmorphnode_t *)calloc ((unsigned)in->ndn, sizeof(gmorphnode_t));		// ndn > 0 here
 	if (!m->pl)
-		return Gltf_LoadFail (&m->in, "out of memory");
+		return Gltf_LoadFail (in, "out of memory");
 	m->nframes = in->orig->num_frames;
 	for (d = 0; d < in->ndn; d++)
 	{
@@ -442,12 +442,12 @@ static int Morph_Plans (gmorph_t *m)
 		gmorphnode_t		*P = &m->pl[d];
 
 		if (node->mesh->primitives_count == 0)
-			return Gltf_LoadFail (&m->in, "node '%s': mesh without primitives", node->name ? node->name : "(unnamed)");
+			return Gltf_LoadFail (in, "node '%s': mesh without primitives", node->name ? node->name : "(unnamed)");
 		P->nt = (int)node->mesh->primitives[0].targets_count;
 		if (!Gltf_MorphPlan (in->name, in->data, node, m->nframes, P->nt, &P->mw, &P->manim, in->err))
 			return 0;
 		if (!P->manim && P->nt > 0 && P->nt != m->nframes)
-			return Gltf_LoadFail (&m->in, "node '%s' has %i morph targets (one per frame), the original %i frames: give one target per frame, or a weights animation",
+			return Gltf_LoadFail (in, "node '%s' has %i morph targets (one per frame), the original %i frames: give one target per frame, or a weights animation",
 				node->name ? node->name : "(unnamed)", P->nt, m->nframes);
 		if (P->manim || P->nt > 0)
 			any_frames = 1;
@@ -457,9 +457,9 @@ static int Morph_Plans (gmorph_t *m)
 		m->nparts += (int)node->mesh->primitives_count;
 	}
 	if (!any_frames && m->nframes != 1)
-		return Gltf_LoadFail (&m->in, "the replacement has 1 frame (no morph targets, no weights animation), the original %i", m->nframes);
+		return Gltf_LoadFail (in, "the replacement has 1 frame (no morph targets, no weights animation), the original %i", m->nframes);
 	if (m->nframes > RM_MAX_FRAMES)
-		return Gltf_LoadFail (&m->in, "too many frames (%i)", m->nframes);
+		return Gltf_LoadFail (in, "too many frames (%i)", m->nframes);
 	return 1;
 }
 
@@ -547,7 +547,7 @@ static int Morph_VertexSets (gmorph_t *m)
 	m->vsets = (gvset_t *)calloc (m->nparts, sizeof(gvset_t));
 	m->pset = (int *)calloc (m->nparts, sizeof(int));
 	if (!m->vsets || !m->pset)
-		return Gltf_LoadFail (&m->in, "out of memory");
+		return Gltf_LoadFail (in, "out of memory");
 	for (d = 0; d < in->ndn; d++)
 		for (ci = 0; ci < in->dnl[d]->mesh->primitives_count; ci++, part++)
 		{
@@ -1238,13 +1238,13 @@ static int Morph_Triangles (gmorph_t *m)
 	m->indexes = (unsigned short *)malloc ((total_idx + 3) * sizeof(unsigned short));
 	m->meshes = (rm_mesh_t *)calloc (m->nparts + 1, sizeof(rm_mesh_t));
 	if (!m->indexes || !m->meshes)
-		return Gltf_LoadFail (&m->in, "out of memory");
+		return Gltf_LoadFail (in, "out of memory");
 	for (d = 0; d < in->ndn; d++)
 		for (ci = 0; ci < in->dnl[d]->mesh->primitives_count; ci++, part++)
 			if (!Morph_PrimTriangles (m, d, ci, part))
 				return 0;
 	if (m->ntri == 0)
-		return Gltf_LoadFail (&m->in, "no triangles");
+		return Gltf_LoadFail (in, "no triangles");
 	return 1;
 }
 

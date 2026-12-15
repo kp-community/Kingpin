@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rmgltfmat.c: the materials of a glTF replacement (gl_rmgltf.c, gl_rmgltfskin.c): factors, samplers, texture transforms and where
+ * gl_rmgltfmat.c: the materials of a glTF replacement (both loaders: gl_rmgltfmorph.c, gl_rmgltfskin.c): factors, samplers, texture transforms and where
  * each texture's image is.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
@@ -216,17 +216,7 @@ void Gltf_Materials (const gltf_load_t *in, rmodel_t *rm)
 				&& Gltf_ViewSet (mv) == Gltf_ViewSet (o) && Gltf_SameTransform (dst->xf[RM_TEX_MR], dst->xf[RM_TEX_OCCL]);
 			Gltf_ImageSource (in, o, &dst->occ_ofs, &dst->occ_len, &dst->src_ptr[RM_TEX_OCCL], dst->src_path[RM_TEX_OCCL]);
 		}
-		dst->uvset = 0;
-		if (bv && bv->texture)
-			dst->uvset = Gltf_ViewSet (bv);
-		else if (mv && mv->texture)
-			dst->uvset = Gltf_ViewSet (mv);
-		else if (src->emissive_texture.texture)
-			dst->uvset = Gltf_ViewSet (&src->emissive_texture);
-		else if (src->normal_texture.texture)
-			dst->uvset = Gltf_ViewSet (&src->normal_texture);
-		else if (src->occlusion_texture.texture)
-			dst->uvset = Gltf_ViewSet (&src->occlusion_texture);
+		dst->uvset = Gltf_MaterialSet (src);
 		for (k = 0; k < 3; k++)
 			dst->emis[k] = src->emissive_factor[k] * strength;
 		Gltf_ImageSource (in, &src->emissive_texture, &dst->emis_ofs, &dst->emis_len, &dst->src_ptr[RM_TEX_EMIS], dst->src_path[RM_TEX_EMIS]);

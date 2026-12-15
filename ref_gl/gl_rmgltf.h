@@ -41,16 +41,13 @@ See the GNU General Public License for more details.
 // the engine's keys in the extras
 enum { GK_MODEL, GK_SUBOBJECT, GK_EMITTER, GK_FRAMES, GK_WINDING, GK_MORPH, GK_DRAW, GK_SHADING, GK_EMITTER_FRAMES, GK_NUM };
 
-void	Gltf_VFail (rm_error_t *err, const char *name, const char *fmt, va_list ap);	// Gltf_Fail with the arguments as a va_list
 void	Gltf_ToQuake (const float *g, float *q);								// glTF axes -> Quake axes
 int		Gltf_KpBool (const cgltf_extras *x, int k, int *out);					// extras.kingpin.KEY (k: GK_*): 1 found, 0 absent, -1 not a boolean
-int		Gltf_KpInt (const cgltf_extras *x, int k, int *out);					// 1 found, 0 absent, -1 not a whole number
 int		Gltf_KpString (const cgltf_extras *x, int k, char *out, int size);	// 1 found, 0 absent, -1 not a string (or too long)
 const cgltf_accessor	*Gltf_PrimUv (const cgltf_primitive *p);			// the TEXCOORD set the primitive's material samples (NULL: none)
 cgltf_size	Gltf_PrimIndices (const cgltf_primitive *p);					// the primitive's index count (its vertex count when it has no indices)
 int		Gltf_PrimMaterial (const cgltf_data *data, const cgltf_primitive *p);	// 1 + the index of the primitive's material in the file, 0 for none
 int		Gltf_PrimSubobject (const cgltf_data *data, const cgltf_primitive *p, int *obj);	// 1 and *obj: the number the primitive or its material gives; 0 (*obj 0): none
-int		Gltf_CheckExtrasOf (const cgltf_extras *x, const char *what, rm_error_t *err, const char *name);	// unknown keys, wrong types: 0 after Gltf_Fail
 int		Gltf_FrameList (const char *s, int nframes, byte *mask, char *msg, int msgsize);	// an emitter_frames list into a frame mask: 1, else 0 and msg
 int		Gltf_ExtensionSupported (const char *ext);
 int		Gltf_ImagePath (const char *gpath, const char *uri, char *out, int outsize, char *msg, int msgsize);	// an image uri's game path (gpath: the model's): 0 refused
@@ -98,13 +95,16 @@ typedef struct
 	rm_error_t			*err;
 	const char			*label;				// the file's name in diagnostics
 	const char			*gpath;				// the file's game path (external files are resolved against its folder)
-	int					report;				// diagnostics are printed (the real pass, not the sizing pass)
 	const cgltf_data	*data;
 	const cgltf_node	*const *dnl;		// the mesh nodes drawn
 	int					ndn;
 } gltf_load_t;
 
 int		Gltf_LoadFail (const gltf_load_t *in, const char *fmt, ...) KP_PRINTF (2, 3);	// Gltf_Fail for in's model; returns 0
+int		Gltf_CheckExtrasOf (const gltf_load_t *in, const cgltf_extras *x, const char *what);	// unknown keys, wrong types: 0 after Gltf_LoadFail
+int		Gltf_EmitterEntry (const cgltf_node *n);							// the sfx entry an emitter node marks, -1: none
+void	Gltf_MaterialViews (const cgltf_material *m, const cgltf_texture_view **tv);	// tv[RM_TEX_SLOTS], in RM_TEX_* order
+int		Gltf_MaterialSet (const cgltf_material *m);						// the TEXCOORD set its textures sample
 
 // gl_rmgltfcheck.c: what the loaders cannot honour is refused (0, in->err filled), what is not drawn announced
 int		Gltf_Preflight (const gltf_load_t *in);

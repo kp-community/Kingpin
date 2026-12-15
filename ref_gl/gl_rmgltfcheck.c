@@ -26,11 +26,8 @@ See the GNU General Public License for more details.
 
 #define GLTF_MAX_INDICES	3000000				// of all drawn primitives together
 
-// the texture slots of a material, in the order they are checked
-enum { TS_BASE, TS_MR, TS_EMISSIVE, TS_NORMAL, TS_OCCLUSION, TS_NUM };
-
-static const char *const check_slotname[TS_NUM] = { "baseColorTexture", "metallicRoughnessTexture", "emissiveTexture", "normalTexture", "occlusionTexture" };
-static const char *const check_imageslot[TS_NUM] = { "base colour", "metallic-roughness", "emissive", "normal", "occlusion" };
+static const char *const check_slotname[RM_TEX_SLOTS] = { "baseColorTexture", "metallicRoughnessTexture", "emissiveTexture", "normalTexture", "occlusionTexture" };
+static const char *const check_imageslot[RM_TEX_SLOTS] = { "base colour", "metallic-roughness", "emissive", "normal", "occlusion" };
 
 //=============================================================================
 // limits
@@ -76,26 +73,26 @@ static int Check_Extras (const gltf_load_t *in)
 	{
 		_snprintf (what, sizeof(what) - 1, "node '%s'", data->nodes[ci].name ? data->nodes[ci].name : "(unnamed)");
 		what[sizeof(what) - 1] = 0;
-		if (!Gltf_CheckExtrasOf (&data->nodes[ci].extras, what, in->err, in->name))
+		if (!Gltf_CheckExtrasOf (in, &data->nodes[ci].extras, what))
 			return 0;
 	}
 	for (ci = 0; ci < data->materials_count; ci++)
 	{
 		_snprintf (what, sizeof(what) - 1, "material '%s'", data->materials[ci].name ? data->materials[ci].name : "(unnamed)");
 		what[sizeof(what) - 1] = 0;
-		if (!Gltf_CheckExtrasOf (&data->materials[ci].extras, what, in->err, in->name))
+		if (!Gltf_CheckExtrasOf (in, &data->materials[ci].extras, what))
 			return 0;
 	}
 	for (d = 0; d < in->ndn; d++)
 	{
 		const cgltf_mesh	*mesh = in->dnl[d]->mesh;
 
-		if (!Gltf_CheckExtrasOf (&mesh->extras, "the mesh", in->err, in->name))
+		if (!Gltf_CheckExtrasOf (in, &mesh->extras, "the mesh"))
 			return 0;
 		for (pi = 0; pi < mesh->primitives_count; pi++)
 		{
 			_snprintf (what, sizeof(what) - 1, "primitive %u", (unsigned)pi);
-			if (!Gltf_CheckExtrasOf (&mesh->primitives[pi].extras, what, in->err, in->name))
+			if (!Gltf_CheckExtrasOf (in, &mesh->primitives[pi].extras, what))
 				return 0;
 		}
 	}
@@ -104,16 +101,6 @@ static int Check_Extras (const gltf_load_t *in)
 
 //=============================================================================
 // emitter_frames on an emitter node, for an sfx entry the original has, within its frames
-
-// the sfx entry an empty node marks (extras.kingpin.emitter, else its emitter_<n> name), -1: none
-static int Check_EmitterEntry (const cgltf_node *n)
-{
-	int		k = -1;
-
-	if (Gltf_KpInt (&n->extras, GK_EMITTER, &k) != 1)
-		k = Gltf_EmitterNodeNumber (n->name);
-	return k;
-}
 
 static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 {
@@ -128,7 +115,7 @@ static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 
 	if (Gltf_KpString (&n->extras, GK_EMITTER_FRAMES, fv, sizeof(fv)) <= 0)
 		return 1;
-	k = Check_EmitterEntry (n);
+	k = Gltf_EmitterEntry (n);
 	if (k < 0 || n->mesh)
 		return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames belongs on an emitter node (an empty named emitter_<n>, or with extras.kingpin.emitter = n)", nn);
 	for (e = 0; e < orig->num_emitters; e++)
@@ -137,7 +124,7 @@ static int Check_EmitterFrames (const gltf_load_t *in, cgltf_size ci)
 	if (e == orig->num_emitters)
 		return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames: the original has no sfx entry %i (%i usable entries)", nn, k, orig->num_emitters);
 	for (cj = 0; cj < ci; cj++)
-		if (!data->nodes[cj].mesh && Check_EmitterEntry (&data->nodes[cj]) == k)
+		if (!data->nodes[cj].mesh && Gltf_EmitterEntry (&data->nodes[cj]) == k)
 			return Gltf_LoadFail (in, "node '%s': extras.kingpin.emitter_frames: node '%s' comes first and marks sfx entry %i (the first one counts): put the key there or remove one",
 				nn, data->nodes[cj].name ? data->nodes[cj].name : "(unnamed)", k);
 	if (!Gltf_FrameList (fv, orig->num_frames, mask, msg, sizeof(msg)))
@@ -261,7 +248,7 @@ static int Check_TexCoords (const gltf_load_t *in, const cgltf_primitive *p, cgl
 	const char	*mn = m->name ? m->name : "(unnamed)";
 	int			t, s, set = -1, set_slot = -1;
 
-	for (t = 0; t < TS_NUM; t++)
+	for (t = 0; t < RM_TEX_SLOTS; t++)
 	{
 		if (!tv[t] || !tv[t]->texture)
 			continue;
@@ -285,7 +272,7 @@ static int Check_Transforms (const gltf_load_t *in, const cgltf_material *m, con
 	const char	*mn = m->name ? m->name : "(unnamed)";
 	int			t;
 
-	for (t = 0; t < TS_NUM; t++)
+	for (t = 0; t < RM_TEX_SLOTS; t++)
 	{
 		const cgltf_texture_transform	*x;
 
@@ -295,7 +282,7 @@ static int Check_Transforms (const gltf_load_t *in, const cgltf_material *m, con
 		if (!(fabs (x->offset[0]) < 1e6 && fabs (x->offset[1]) < 1e6 && fabs (x->rotation) < 1e6 && fabs (x->scale[0]) < 1e6 && fabs (x->scale[1]) < 1e6))
 			return Gltf_LoadFail (in, "material '%s': KHR_texture_transform of %s has a value that is not finite or absurd", mn, check_slotname[t]);
 		// a rotated or mirrored normal texture would need its sampled vector turned as well, which the tangent frame does not provide
-		if (t == TS_NORMAL && (x->rotation != 0 || x->scale[0] <= 0 || x->scale[1] <= 0))
+		if (t == RM_TEX_NORMAL && (x->rotation != 0 || x->scale[0] <= 0 || x->scale[1] <= 0))
 			return Gltf_LoadFail (in, "material '%s': KHR_texture_transform on the normalTexture may only offset and scale (positive): a rotation or a negative scale would turn the normals; rotate or mirror the image instead",
 				mn);
 	}
@@ -328,23 +315,19 @@ static int Check_Factors (const gltf_load_t *in, const cgltf_material *m)
 static int Check_PrimMaterial (const gltf_load_t *in, const cgltf_mesh *mesh, cgltf_size pi)
 {
 	const cgltf_material		*m = mesh->primitives[pi].material;
-	const cgltf_texture_view	*tv[TS_NUM];
+	const cgltf_texture_view	*tv[RM_TEX_SLOTS];
 	cgltf_size					k;
 	int							t;
 
 	if (!m)
 		return 1;
-	tv[TS_BASE] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.base_color_texture : NULL;
-	tv[TS_MR] = m->has_pbr_metallic_roughness ? &m->pbr_metallic_roughness.metallic_roughness_texture : NULL;
-	tv[TS_EMISSIVE] = &m->emissive_texture;
-	tv[TS_NORMAL] = &m->normal_texture;			// honoured with shading = pbr (Gltf_Materials; RM_PbrCheck rejects them without it)
-	tv[TS_OCCLUSION] = &m->occlusion_texture;
+	Gltf_MaterialViews (m, tv);			// the normal texture is honoured with shading = pbr (RM_PbrCheck refuses it without)
 	if (!Check_TexCoords (in, &mesh->primitives[pi], pi, m, tv))
 		return 0;
 	for (k = 0; k < pi; k++)
 		if (mesh->primitives[k].material == m)
 			return 1;			// the rest was checked for this material already
-	for (t = 0; t < TS_NUM; t++)
+	for (t = 0; t < RM_TEX_SLOTS; t++)
 		if (!Check_Image (in, tv[t], t, m))
 			return 0;
 	return Check_Transforms (in, m, tv) && Check_Factors (in, m);
@@ -372,8 +355,8 @@ static void Check_Notes (const gltf_load_t *in)
 	cgltf_size			ci, pi;
 	int					d, color0 = 0;
 
-	if (!in->report)
-		return;
+	if (in->arena->sizing)
+		return;			// the console lines are given by the real pass only
 	for (d = 0; d < in->ndn; d++)
 		for (pi = 0; pi < in->dnl[d]->mesh->primitives_count; pi++)
 			if (cgltf_find_accessor (&in->dnl[d]->mesh->primitives[pi], cgltf_attribute_type_color, 0))
