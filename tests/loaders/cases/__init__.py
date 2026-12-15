@@ -26,6 +26,9 @@ from loaders.formats.sp2 import Sprite
 
 ERR_DROP = 1  # the engine's levels of an error
 
+# a key of Case.files that starts with this is in the folder of the case's own file (whose name has the case's number)
+BESIDE = "{dir}/"
+
 # the partition ids the cases cover so far (loader.coverage fails when one has no case); a stage adds its own
 DECLARED_PARTS = (
     "BSP-HDR-01",
@@ -349,6 +352,19 @@ DECLARED_PARTS = (
     "GLTF-S36",
     "GLTF-S37",
     "GLTF-S38",
+    "PAK-01",
+    "PAK-02",
+    "PAK-03",
+    "PAK-04",
+    "PAK-05",
+    "NAME-01",
+    "NAME-02",
+    "NAME-03",
+    "CFG-01",
+    "CFG-02",
+    "CFG-03",
+    "CFG-04",
+    "CFG-05",
 )
 
 
@@ -392,7 +408,7 @@ class Case:
     itype: the image type an image lookup is made with (skin, wall, pic, sky, sprite);
     args: the arguments of a loader that needs them (name: value; written %XX where a byte is not a letter, a
     digit or one of _ . / -); files: files written below main beside the folders' (a sound a text names, a file it
-    uses);
+    uses; a path below main, or BESIDE and a name for a file in the folder of the case's own file);
     path: the file's whole name below main, for a loader that needs to know it (the glTF loader's model
     names); ask: the extension of the name the loader is given when it is not the file's (a replacement
     with no original); extras: files written beside the

@@ -31,8 +31,8 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
-from loaders.cases import Case, Drop, Refuse  # noqa: E402
-from loaders.formats import alias, bsp, pcx, sidecar, sp2, tga  # noqa: E402
+from loaders.cases import BESIDE, Case, Drop, Refuse  # noqa: E402
+from loaders.formats import alias, bsp, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 
@@ -194,10 +194,37 @@ def check_pictures() -> list[str]:
     return problems
 
 
+def check_paks() -> list[str]:
+    """build(parse(file)) is the file for paks of no files, one and several, and the lookup rules the cases rely on"""
+    problems = []
+    for label, p in (
+        ("empty", pak.Pak()),
+        ("one file", pak.minimal()),
+        ("three files", pak.minimal(["a", "b/c.txt", "MODELS/D.MD2"])),
+    ):
+        data = p.build()
+        if pak.parse(data).build() != data:
+            problems.append(f"pak ({label}): build(parse(file)) differs from the file")
+    p = pak.minimal(["MODELS/D.MD2"])
+    if p.lookup("models/d.md2") is None or p.names() != ["MODELS/D.MD2"]:
+        problems.append("pak: a lookup of a name in other letters does not find its entry")
+    cut = pak.Pak([pak.Entry("", raw=bytes(range(0x41, 0x41 + pak.NAME_SIZE)))])
+    if len(cut.names()[0]) != pak.NAME_SIZE - 1:
+        problems.append("pak: a name field with no zero is not cut to 55 characters")
+    print("3 generated paks")
+    return problems
+
+
 def selftest() -> int:
     """the formats against the generated maps and models and against known values; 0 when all hold"""
     problems = (
-        check_checksums() + check_minimal() + check_layouts() + check_generated() + check_models() + check_pictures()
+        check_checksums()
+        + check_minimal()
+        + check_layouts()
+        + check_generated()
+        + check_models()
+        + check_pictures()
+        + check_paks()
     )
     for line in problems:
         print(f"FAIL {line}")
@@ -227,8 +254,9 @@ def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(c.data)
         for rel, body in c.files.items():
-            (main / rel).parent.mkdir(parents=True, exist_ok=True)
-            (main / rel).write_bytes(body)
+            dest = path.parent / rel[len(BESIDE) :] if rel.startswith(BESIDE) else main / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
         for ext, extra in c.extras.items():
             path.with_suffix("." + ext).write_bytes(extra)
         for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):

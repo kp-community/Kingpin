@@ -798,7 +798,7 @@ kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group G] [--lo
 started in the case folder's `game` folder, with no sockets, like the other host tests. The engine starts as for any
 host test (`Qcommon_Init`), then the lines of side `engine` of the manifest run instead of the frames, and the results
 file has the same form as `kploader`'s. A refused load leaves through the engine's own `abortframe` (an `ERR_DROP`) and
-the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. Three loaders so far:
+the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. The loaders:
 
 - `cmap`: `CM_LoadMap` with `flushmap 1`, then the counts of the collision map (`numtexinfo`, `numplanes`,
   `numbrushsides`, `numbrushes`, `numleafbrushes`, `numareaportals`, `numareas`, `numvisibility`, `numleafs`,
@@ -812,6 +812,31 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   with what it prints captured (`Com_BeginRedirect`). The result is `verdict=ok` with `console=""` for a name that
   stays inside the game folders, `verdict=none` and `msg=` the line it printed for one that does not (`Refuse` in a
   case). No game data is read.
+- `nameingame`, `nameunder`, `namedl`: the other file name rules on the name the case's file holds. `FS_NameInGame` (the
+  names of commands), `FS_NameInGameUnder` with the folder the case's `prefix=` gives (`env/` when it gives none), and
+  `FS_DownloadAllowed` (the names a server may send; it prints nothing, so a refusal is `verdict=none msg=""`).
+- `pak`: a pak and the files beside it, mounted the way the engine mounts a game folder. The case's file is a pak (its
+  leaf is the pak's name, `pak0.pak` unless the case says), and the case's `files` are the others in the same folder:
+  more paks, loose files, and `look.txt`, the names to look up, one a line. `marker=` names the paks that are marked as
+  downloaded (`FS_MarkDownloadedPak`, which writes the marker file beside the pak, in the case's own folder of the
+  build). The folder is mounted with `FS_AddGameDirectory` (a refused pak says so on the console), each name is looked
+  up through the search path, and `FS_SetGamedir ("")` takes the folder away. The result: `files`, each file `FS_LoadFile`
+  finds as `name=length:sha8` (the first eight digits of the SHA-256 of its bytes); `exec`, the names only `exec` finds
+  (a downloaded pak's config files, `FS_LoadExecFile`); `ignored` and `of`, the numbers a downloaded pak prints
+  ("N of M files ignored"); `refused`, the number of paks the console said are not used; `console`, the rest of what
+  was printed. `verdict=none` and the console line when a pak was refused and nothing was found. Names with a `..` in
+  them are never looked up (a lookup of one would leave the case's folder); that a downloaded pak ignores them shows in
+  the count.
+- `config`: config text run through `exec`, in a game folder of its own as for `pak`. The case's file is the text (a loose
+  file), or a pak that holds it (the entry is the name `exec=` gives), or a downloaded pak (`marker=pak0.pak`, whose
+  config files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
+  that line as the server's text, `then=WORDS` (a `+` for each space) is a command line the player's text runs after it
+  (`thenfrom=server`: the server's), and the buffer is run until it is empty (`wait` leaves the rest for the next run).
+  The test command `kprec` records each call as `source[rest](arguments)`, the source `L` (the player's text) or `S`
+  (the server's), the text after the command's name and each argument written with every character outside letters,
+  digits and `_./$:=@+*-` as `%XX` (`formats/text.py` writes the same). The result: `calls`, `console` (what was printed),
+  `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
+  keys stay set from case to case, so each case names its own.
 
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
@@ -825,8 +850,22 @@ loading a map again. `bsp_collision` has every lump of the collision map at the 
 the format's limits and at the room the box hull needs, brushes and their sides, brush side planes and texinfo, areas
 and area portals, the contents bits, leaf 0 and the empty leaf, leaf brushes, then nodes, visibility and models);
 `entities` the entity string (content the engine never reads, bytes it does not look at, the size at the limit);
-`names` the sky's name (`names` loader). These three run on the collision loader only, so on Windows their
-`loader.ref.<group>` tests have no case to run.
+`names` the file name rules: the sky's name (`names` loader), the names of commands, the other folders a name is read
+under and the length of the joined path, and the names a server may send as downloads; `pak` the pak file: the header,
+the directory (0 to 4096 files, one more, a length that is not a whole number of entries, a directory outside the file),
+the entries (names in every folder and in upper case, a name that fills its field, a file outside the pak), a pak that
+arrived by download (each type of file in each of its folders is kept, what only `exec` may read is kept for it, programs
+and names that leave the game folders are ignored) and the order the search path reads paks and loose files in (`pak9`
+first, then down to `pak0`, then the loose files). A refusal of the pak as a whole when one entry is outside it, or when
+the directory is not a whole number of entries, is the known difference `D-12`.
+`config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
+does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
+line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
+one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+downloaded pak, whose config files run as the server's text, which may not use `unbind`, `map` and the other commands
+only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+folder) and `args` (`key=value` words the manifest line hands the loader).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
 version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section
