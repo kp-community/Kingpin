@@ -391,10 +391,11 @@ double			sys_frame_exact_ms;	// the time of this pass of the frame loop from the
 ==================
 main
 
-The frame loop is Windows' (win32/sys_win.c), with the same waits: a dedicated server or a minimised window sleeps
-1 ms per pass; a download is not paced; sys_precisetiming paces to the frame rate limit, sleeping for the long part and
-spinning for the last 2 ms (cpusleep 1: sleeping to the end); otherwise the loop waits for the millisecond clock to
-move.
+The frame loop is Windows' (win32/sys_win.c), with the same waits: a minimised window sleeps 1 ms per pass; a
+dedicated server does not wait here, it runs the frame with the time that passed (0 ms included) and waits in NET_Sleep
+(SV_Frame) for a datagram, a console line or its next frame; a download is not paced; sys_precisetiming paces to the
+frame rate limit, sleeping for the long part and spinning for the last 2 ms (cpusleep 1: sleeping to the end);
+otherwise the loop waits for the millisecond clock to move.
 ==================
 */
 int main (int argc, char **argv)
@@ -423,7 +424,7 @@ int main (int argc, char **argv)
 		}
 
 		// if at a full screen console, don't update unless needed
-		if (Minimized || (dedicated && dedicated->value))
+		if (Minimized)
 		{
 			Sys_SleepMs (1);
 			lag_t0 = Sys_MicroSeconds ();
@@ -436,6 +437,14 @@ int main (int argc, char **argv)
 		perf_pump_us += cl_lag_loop_us[2] - lag_t0;
 		cl_lag_msg_ms = (cl_lag_loop_us[2] - lag_t0) * 0.001;		// event pump time (read by the frame trace)
 
+		if (dedicated && dedicated->value)
+		{
+			// a dedicated server waits in NET_Sleep (SV_Frame) for a datagram, a console line or its next frame
+			Sys_FramePaced = 0;
+			newtime = Sys_Milliseconds ();
+			time = newtime - oldtime;
+		}
+		else
 #ifdef KP_TIMEDEMO_UNCAPPED
 		// during a timedemo, do not wait for the millisecond clock to tick (that caps the frame rate at 1000 fps and
 		// makes the benchmark measure the wait); the engine still gets at least 1 ms per frame
