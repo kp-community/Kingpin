@@ -102,7 +102,9 @@ typedef enum
 {
 	spawn_none,
 	spawn_configstrings,
-	spawn_baselines
+	spawn_baselines,
+	spawn_images,		// the image names that follow kpded2's download list, sent to a client that sent begin
+	spawn_begin			// the last datagram of them is written: it ends in cmd begin
 } spawn_stage_t;
 
 /* as Quake II 3.19 */
