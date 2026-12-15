@@ -138,7 +138,8 @@ static int Gltf_StaticBind (const cgltf_skin *skin, const cgltf_node *n, int sta
 		return 1;
 	}
 	cgltf_node_transform_world (skin->joints[j], gj);
-	if (!skin->inverse_bind_matrices || !cgltf_accessor_read_float (skin->inverse_bind_matrices, j, ibm, 16))
+	if (!skin->inverse_bind_matrices || skin->inverse_bind_matrices->type != cgltf_type_mat4 || (cgltf_size)j >= skin->inverse_bind_matrices->count ||
+		!cgltf_accessor_read_float (skin->inverse_bind_matrices, j, ibm, 16))
 		return 0;
 	if (!Gltf_Mat4Inverse (gj, t1))
 		return 0;
@@ -162,6 +163,7 @@ typedef struct
 	const cgltf_node	*node;				// the first skinned node: its skin is the model's, its extras may hold the frame mapping
 	const cgltf_skin	*skin;
 	int					nskin;				// the skin's joints
+	int					ibm_ok;				// the skin has mat4 inverse bind matrices, one for each joint
 	int					has_static_free;	// some static node hangs under no joint: it gets the extra "static" joint
 	int					nj;					// nskin, plus the static joint
 	int					nf;					// frames (the original's)
@@ -249,7 +251,7 @@ static int Skin_CheckNode (gskin_t *gs, int d)
 	gs->nparts += (int)n->mesh->primitives_count;
 	if (n->skin && n->skin != gs->skin)
 		return Gltf_LoadFail (&gs->in, "mesh nodes '%s' and '%s' use different skins: one skeleton per model", gs->node->name ? gs->node->name : "(unnamed)", n->name ? n->name : "(unnamed)");
-	if (n->skin)
+	if (n->skin || !gs->ibm_ok)		// without usable inverse bind matrices the skin is refused in Skin_Check
 		return 1;
 	if (!Gltf_StaticBind (gs->skin, n, gs->nskin, gs->pbind + d * 16, &gs->pjoint[d]))
 		return Gltf_LoadFail (&gs->in, "static mesh node '%s': its joint's transform cannot be inverted", n->name ? n->name : "(unnamed)");
@@ -260,7 +262,6 @@ static int Skin_CheckNode (gskin_t *gs, int d)
 
 static int Skin_Check (gskin_t *gs)
 {
-	const cgltf_accessor	*ibm;
 	int						d;
 
 	for (d = 0; d < gs->in.ndn; d++)
@@ -270,6 +271,8 @@ static int Skin_Check (gskin_t *gs)
 		return Gltf_LoadFail (&gs->in, "no skinned node");
 	gs->skin = gs->node->skin;
 	gs->nskin = (int)gs->skin->joints_count;
+	gs->ibm_ok = gs->skin->inverse_bind_matrices && gs->skin->inverse_bind_matrices->type == cgltf_type_mat4
+		&& (int)gs->skin->inverse_bind_matrices->count >= gs->nskin;
 	gs->pjoint = (int *)calloc (gs->in.ndn, sizeof(int));
 	gs->pbind = (float *)calloc ((size_t)gs->in.ndn * 16, sizeof(float));
 	if (!gs->pjoint || !gs->pbind)
@@ -280,8 +283,7 @@ static int Skin_Check (gskin_t *gs)
 	gs->nj = gs->nskin + gs->has_static_free;		// one more joint (identity in every pose) for static nodes under no joint
 	if (gs->nskin < 1 || gs->nj > RM_MAX_JOINTS)
 		return Gltf_LoadFail (&gs->in, "the skin has %i joints (1 to %i supported%s)", gs->nskin, RM_MAX_JOINTS, gs->has_static_free ? ", one used by the static mesh nodes" : "");
-	ibm = gs->skin->inverse_bind_matrices;
-	if (!ibm || ibm->type != cgltf_type_mat4 || (int)ibm->count < gs->nskin)
+	if (!gs->ibm_ok)
 		return Gltf_LoadFail (&gs->in, "the skin has no inverse bind matrices (export the armature with its bind pose; identity binds are not supported)");
 	if (gs->nf > RM_MAX_FRAMES || gs->nf < 1)
 		return Gltf_LoadFail (&gs->in, "bad frame count %i", gs->nf);
