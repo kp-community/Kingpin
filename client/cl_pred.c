@@ -352,7 +352,8 @@ static qboolean CL_StepSmooth (const predin_t *in, int step, const pmove_t *pm)
 CL_Predict
 
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and sets
-cl.predicted_origin and cl.predicted_angles. What it reads is in in; it prints only the "exceeded CMD_BACKUP" line.
+cl.predicted_origin and cl.predicted_angles. Besides in and Pmove's results, it reads only the origins it predicted
+before and cl_showmiss (for its one print, "exceeded CMD_BACKUP").
 =================
 */
 static void CL_Predict (const predin_t *in)
