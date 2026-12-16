@@ -394,8 +394,6 @@ extern	int			cl_async_on;		// this frame took the cl_async path
 extern	int			cl_pending_msec;	// the time the pending command covers; 0 = none
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
 
-extern	int			pm_trace_mask_extra;	// nonzero: CL_PMTrace also stops at water, slime and lava
-
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
 extern	int			precache_spawncount;	// spawncount sent with "precache <n>"
 extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
@@ -885,4 +883,5 @@ void CL_DrawInventory (void);
 //
 void CL_PredictMovement (void);
 trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
+trace_t CL_PMTraceMask (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int world_mask);	// (cl_pred.c)
 trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);	// (cl_pred.c)
