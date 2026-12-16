@@ -1290,9 +1290,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 				dst = s_rawend&(MAX_RAW_SAMPLES-1);
 				s_rawend++;
 				s_rawsamples[dst].left =
-				    ((short *)data)[i*2] << 8;
+				    ((short *)data)[i*2] * 256;
 				s_rawsamples[dst].right =
-				    ((short *)data)[i*2+1] << 8;
+				    ((short *)data)[i*2+1] * 256;
 			}
 		}
 		else
@@ -1305,9 +1305,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 				dst = s_rawend&(MAX_RAW_SAMPLES-1);
 				s_rawend++;
 				s_rawsamples[dst].left =
-				    ((short *)data)[src*2] << 8;
+				    ((short *)data)[src*2] * 256;
 				s_rawsamples[dst].right =
-				    ((short *)data)[src*2+1] << 8;
+				    ((short *)data)[src*2+1] * 256;
 			}
 		}
 	}
@@ -1321,9 +1321,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 			dst = s_rawend&(MAX_RAW_SAMPLES-1);
 			s_rawend++;
 			s_rawsamples[dst].left =
-			    ((short *)data)[src] << 8;
+			    ((short *)data)[src] * 256;
 			s_rawsamples[dst].right =
-			    ((short *)data)[src] << 8;
+			    ((short *)data)[src] * 256;
 		}
 	}
 	else if (channels == 2 && width == 1)
@@ -1336,9 +1336,9 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 			dst = s_rawend&(MAX_RAW_SAMPLES-1);
 			s_rawend++;
 			s_rawsamples[dst].left =
-			    ((char *)data)[src*2] << 16;
+			    ((char *)data)[src*2] * 65536;
 			s_rawsamples[dst].right =
-			    ((char *)data)[src*2+1] << 16;
+			    ((char *)data)[src*2+1] * 65536;
 		}
 	}
 	else if (channels == 1 && width == 1)
@@ -1351,8 +1351,8 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 			dst = s_rawend&(MAX_RAW_SAMPLES-1);
 			s_rawend++;
 			s_rawsamples[dst].left =
-			    (((byte *)data)[src]-128) << 16;
-			s_rawsamples[dst].right = (((byte *)data)[src]-128) << 16;
+			    (((byte *)data)[src]-128) * 65536;
+			s_rawsamples[dst].right = (((byte *)data)[src]-128) * 65536;
 		}
 	}
 }

@@ -355,7 +355,7 @@ enum clc_ops_e
 #define	U_NUMPARTS		(1<<28)	// num_parts (byte)
 #define	U_MODELPARTS	(1<<29)	// part mask byte; per part: sub-mask 1 modelindex (byte), 2 invisible_objects (byte), 4 skinnum mask + bytes
 #define	U_MODELLIGHTING	(1<<30)	// long with up to three 10-bit (index+1) fields -> model_lighting_t light_indexes/vecs/colors/...
-#define	U_SCALE			(1<<31)	// byte b -> scale = b*0.007874016 - 1.0
+#define	U_SCALE			(1u<<31)	// byte b -> scale = b*0.007874016 - 1.0
 
 
 /*
