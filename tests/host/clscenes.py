@@ -1256,3 +1256,41 @@ def anim_events_sound() -> Scene:
         "view weapon: tracked; 0 other entities tracked",
     ]
     return s
+
+
+# ---- the demo player (client/cl_demoplay.c) ----
+
+
+@scene
+def demo_rewind() -> Scene:
+    """A demo recorded in the session is played back and the mouse wheel controls it: a notch slows it to half speed,
+    and it stops at its end (cl_demowait); a notch on the stopped demo goes back a second (the server reads the demo
+    again up to the earlier message, and the client takes the messages in), another goes back to the first message,
+    Ctrl goes back a message (there is none before the first) or plays one and stops, Shift with a notch down on the
+    stopped demo plays it again from its start, and notches up double its speed."""
+    s = new(demo_rewind, frames=700)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
+    s.cl(30, "set cl_demowait 1")
+    s.cl(60, "record rw")
+    s.cl(190, "stop")
+    s.cl(200, "demomap rw.dm2")
+    # at normal speed, a message every 100 ms (10 host frames)
+    for frame in range(205, 330, 10):
+        s.cl(frame, "host_demo")
+    s.prints += ["host_demo playing 1 speed 1 messages 1", "host_demo playing 1 speed 1 messages 12"]
+    # a notch is taken a frame at a time; one that goes back needs 200 ms (20 host frames) since the speed changed
+    for frame, key, after in (
+        (330, "mwheel_d", "speed 0.5 messages 13"),  # half speed, and stopped at the last message (13) by 360
+        (360, "mwheel_d", "speed 0 messages 3"),  # back one second (10 messages)
+        (400, "mwheel_d", "speed 0 messages 1"),  # back to the first message
+        (440, "ctrl+mwheel_d", "speed 0 messages 1"),  # back one message: there is none
+        (470, "ctrl+mwheel_u", "speed 0 messages 2"),  # one message on, and stopped
+        (500, "shift+mwheel_d", "speed 1 messages 0"),  # from the start again
+        (540, "mwheel_u", "speed 2 messages 5"),  # double speed
+        (560, "mwheel_u", "speed 4 messages 11"),  # double again
+    ):
+        s.cl(frame, f"host_key {key}")
+        s.cl(frame + 8, "host_demo")
+        s.prints.append(f"host_demo playing 1 {after}")
+    return s

@@ -30,6 +30,7 @@ See the GNU General Public License for more details.
  *   x <number>                                 an entity of the last frame that is not in this one
  *   c <serverframe>                            the end of the frame
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
+ *                                              (out oob "<text>": out of band; in both the userinfo "ver" is '#'s)
  *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [refdef= ... calls=]
  *                                              after each frame; the null renderer's section hashes of the frame drawn
  * Fields are written by name from the tables of rrfields.h (rrtext.h's form: floats with %.9g, which gives the bits
@@ -84,13 +85,31 @@ static void Flush (void)
 	buf.len = 0;
 }
 
-// the text of an out-of-band datagram (after its 0xffffffff), as far as its first zero byte
-static void OobText (const byte *data, int len, char *text)
+// the text of an out-of-band datagram (after its 0xffffffff), as far as its first zero byte; returns how many bytes
+// it copied
+static int OobText (const byte *data, int len, char *text)
 {
 	int		n = len - 4 < OOB_TEXT - 1 ? len - 4 : OOB_TEXT - 1;
 
-	memcpy (text, data + 4, n > 0 ? n : 0);
-	text[n > 0 ? n : 0] = 0;
+	if (n < 0)
+		n = 0;
+	memcpy (text, data + 4, n);
+	text[n] = 0;
+	return n;
+}
+
+// The digits of the userinfo "ver" (the client's release, \ver\122) in what the client sends, as '#': the log is the
+// same for every release.
+static void MaskVersion (byte *data, int len)
+{
+	static const char	key[] = "\\ver\\";
+	const int			n = (int)sizeof (key) - 1;
+	int					i, j;
+
+	for (i = 0; i + n <= len; i++)
+		if (!memcmp (data + i, key, n))
+			for (j = i + n; j < len && data[j] >= '0' && data[j] <= '9'; j++)
+				data[j] = '#';
 }
 
 // " <seq> rel= ack= relack=" from a sequenced datagram's header
@@ -284,14 +303,15 @@ void Clrec_Received (const void *data, int len)
 void Clrec_Sent (const void *data, int len)
 {
 	const byte	*d = data;
+	byte		masked[MAX_MSGLEN];
 	char		hex[SHA256_HEX], text[OOB_TEXT];
-	int			at;
+	int			at, n;
 
 	if (!out)
 		return;
 	if (len >= 4 && Long (d) == -1)
 	{
-		OobText (d, len, text);
+		MaskVersion ((byte *)text, OobText (d, len, text));
 		RR_Printf (&buf, "out oob ");
 		RR_PutString (&buf, text);
 		RR_Printf (&buf, "\n");
@@ -301,7 +321,10 @@ void Clrec_Sent (const void *data, int len)
 	if (len < 10)
 		return;
 
-	SHA256_Of (data, len, hex);
+	n = len < MAX_MSGLEN ? len : MAX_MSGLEN;	// the netchan sends no more
+	memcpy (masked, data, n);
+	MaskVersion (masked, n);
+	SHA256_Of (masked, n, hex);
 	hex[16] = 0;
 	RR_Printf (&buf, "out");
 	SequenceNumbers (d);

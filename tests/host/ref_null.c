@@ -55,6 +55,10 @@ static FILE				*digest, *trace;
 static int				frames, world_frames;
 static char				frame_digest[NUM_SECTIONS * (16 + DIGEST_HEX)];	// " <section>=<hex>" for each section
 static qboolean			frame_digested;
+// MaskRelease's run: the characters matched so far, where the first one's line starts and the last one's ends in the
+// 2d section, and the first one's position
+static int				release_run, run_x, run_y;
+static size_t			run_start, run_end;
 
 static int HandleOf (rr_type_t type, const void *pointer)
 {
@@ -395,9 +399,38 @@ static void Null_DrawStretchPicAlpha (int x, int y, int w, int h, char *name, fl
 	EndName (SEC_2D, name);
 }
 
+// The release the client draws ("v" and KP_RELEASE, a character every 8 pixels: the console's bottom right, the
+// menus' bottom left) as one line "release <y>", so the 2d section is the same for every release. Called after each
+// character's line, with where that line starts.
+static void MaskRelease (int x, int y, int c, size_t start)
+{
+	static const char	text[] = "v" KP_RELEASE;
+	rr_buf_t			*b = &sections[SEC_2D];
+
+	if (release_run && (start != run_end || y != run_y || x != run_x + 8 * release_run || c != text[release_run]))
+		release_run = 0;
+	if (!release_run)
+	{
+		if (c != text[0])
+			return;
+		run_start = start;
+		run_x = x;
+		run_y = y;
+	}
+	run_end = b->len;
+	if (++release_run < (int)sizeof (text) - 1)
+		return;
+	b->len = run_start;
+	RR_Printf (b, "release %d\n", y);
+	release_run = 0;
+}
+
 static void Null_DrawChar (int x, int y, int c)
 {
+	size_t	start = sections[SEC_2D].len;
+
 	RR_Printf (&sections[SEC_2D], "DrawChar %d %d %d\n", x, y, c);
+	MaskRelease (x, y, c, start);
 }
 
 static void Null_DrawNewChar (int x, int y, int c)
@@ -412,8 +445,11 @@ static void Null_DrawCharNote (int x, int y, int c)
 
 static void Null_DrawCharScoreboard (int x, int y, int c, const float *color, float scale, float alpha)
 {
+	size_t	start = sections[SEC_2D].len;
+
 	RR_Printf (&sections[SEC_2D], "DrawCharScoreboard %d %d %d %.9g,%.9g,%.9g %.9g %.9g\n", x, y, c, color[0], color[1],
 		color[2], scale, alpha);
+	MaskRelease (x, y, c, start);
 }
 
 static void Null_DrawTileClear (int x, int y, int w, int h, char *name)
@@ -484,6 +520,7 @@ static void Null_EndFrame (void)
 		n += snprintf (frame_digest + n, sizeof (frame_digest) - n, " %s=%s", section_names[i], hex);
 		sections[i].len = 0;
 	}
+	release_run = 0;
 	if (digest)
 		fprintf (digest, "frame %d world=%d%s\n", frames, world_frames, frame_digest);
 	frame_digested = true;
