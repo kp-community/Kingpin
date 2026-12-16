@@ -42,6 +42,7 @@ DECLARED_PARTS = (
     "BSP-LUMP-06",
     "BSP-LUMP-07",
     "BSP-CM-08",
+    "BSP-OVL-01",
     "BSP-VERT-01",
     "BSP-EDGE-01",
     "BSP-EDGE-02",

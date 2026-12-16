@@ -13,8 +13,9 @@
 """bsp_header.py: the map's header and the places of its lumps, on the renderer's map loader and the collision map
 loader: the file's length, the ident and version, a lump inside the file or not, a lump that is not a whole number of
 records, an empty lump's offset, the lumps in another order or off a 4-byte boundary, the lumps one loader does not
-read, the checksum, and loading a map again."""
+read, the checksum, loading a map again, and a map with an overlay."""
 
+import hashlib
 import random
 import struct
 from collections.abc import Iterator
@@ -23,6 +24,7 @@ from gen import bsp as gen_bsp
 from loaders.cases import Case, Drop, Expect, Ok
 from loaders.formats import bsp
 from loaders.formats.common import Layout, block_checksum
+from loaders.formats.gltf import triangle
 
 FUNNY = r"funny lump size in maps/c\d+\.bsp"  # the renderer's message names the file
 FUNNY_CM = r"funny lump size"  # the collision loader's does not
@@ -376,6 +378,45 @@ def cache_cases() -> Iterator[Case]:
     )
 
 
+def overlay_for(data: bytes, hide: tuple[int, ...] = (0,)) -> bytes:
+    """a map overlay (maps/NAME.overlay.glb) made for exactly these bytes of the map: one triangle that hides faces"""
+    g = triangle(name="piece", extras={"kingpin": {"hide_faces": list(hide)}})
+    g.doc["asset"]["extras"] = {"kingpin": {"map_sha256": hashlib.sha256(data).hexdigest()}}
+    return g.glb()
+
+
+def overlay_cases() -> Iterator[Case]:
+    """a map with an overlay: the overlay reads the faces, texinfo and models lumps before the map's own loader has
+    checked them, so it checks them first. The overlay carries the map's hash, which says only that it was made for this
+    file. A lump past the end of the file is refused by the map's loader as it is without an overlay; the case fails (or
+    a sanitizer reports) if the overlay reads the lump first"""
+    b = base()
+    data = b.build()
+    yield Case(
+        "bsp.ovl.valid",
+        "BSP-OVL-01",
+        "a map with an overlay made for it that hides its one face",
+        data,
+        Ok(),
+        "n/a",
+        bsp=b,
+        extras={"overlay.glb": overlay_for(data)},
+    )
+    for lump in (bsp.LUMP_FACES, bsp.LUMP_TEXINFO, bsp.LUMP_MODELS):
+        n = name_of(lump)
+        past = b.build(fileofs={lump: 0x40000000})
+        yield Case(
+            f"bsp.ovl.{n}_offset_past_the_end",
+            "BSP-OVL-01",
+            f"a map whose {n} lump starts far past the end of the file, with an overlay made for it that hides a face",
+            past,
+            Drop(FUNNY),
+            "n/a",
+            bsp=b,
+            extras={"overlay.glb": overlay_for(past)},
+        )
+
+
 def cases() -> Iterator[Case]:
     yield from length_cases()
     yield from ident_cases()
@@ -387,3 +428,4 @@ def cases() -> Iterator[Case]:
     yield from unread_cases()
     yield from checksum_cases()
     yield from cache_cases()
+    yield from overlay_cases()

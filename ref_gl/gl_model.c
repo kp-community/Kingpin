@@ -446,6 +446,20 @@ byte	*mod_base;
 
 /*
 =================
+Mod_LumpFits
+
+A lump (offset and length in native byte order) of a file filesize bytes long: inside the file and a whole number of
+items of size bytes. The overlay checks the lumps it reads with this before the map's own loaders run.
+=================
+*/
+qboolean Mod_LumpFits (int fileofs, int filelen, int size, int filesize)
+{
+	return fileofs >= 0 && filelen >= 0 && fileofs <= filesize - filelen && !(filelen % size);
+}
+
+
+/*
+=================
 Mod_LumpItems
 
 The count items of size bytes in a lump of the map being loaded (modfilelen: the file's length). A lump that is not inside
@@ -457,7 +471,7 @@ kept until the next call or the end of the load.
 static void *Mod_LumpItems (const lump_t *l, int size, int max, const char *what, int *count)
 {
 	Mod_FreeLumpCopy ();
-	if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > modfilelen - l->filelen || l->filelen % size)
+	if (!Mod_LumpFits (l->fileofs, l->filelen, size, modfilelen))
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s", loadmodel->name);
 	*count = l->filelen / size;
 	if (*count > max)
