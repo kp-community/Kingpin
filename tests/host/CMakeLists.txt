@@ -80,7 +80,7 @@ set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_da
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
 add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")
-set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated" TIMEOUT 60)
+set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated;selftest" TIMEOUT 60)
 # one test per client scene (clscenes.py); a scene added or removed configures again
 execute_process(COMMAND ${_play} scene --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clscenes.py")

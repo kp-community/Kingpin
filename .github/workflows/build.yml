@@ -21,12 +21,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # every test
           - preset: win32-release
             vcarch: x64_x86
             mesa: x86
+            tests: ''
+          # the same on x64; the test scripts' own tests (label selftest: Python only) run in win32-release
           - preset: win64
             vcarch: x64
             mesa: x64
+            tests: -LE selftest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +99,7 @@ jobs:
 
       - name: Renderer tests
         shell: cmd
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
 
       - name: clang-tidy on the lines the pull request changes
         if: github.event_name == 'pull_request' && matrix.preset == 'win32-release'
@@ -166,8 +170,22 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # the suites each job runs, by ctest label: the tests that can fail there for a reason of their own
+      # (tests/README.md, "CI", says why for each job)
       matrix:
-        preset: [linux-gcc, linux-clang, linux-asan, linux-tsan]
+        include:
+          # every test
+          - preset: linux-gcc
+            tests: ''
+          # the engine as clang optimises it, uninstrumented; the loader tests run in linux-gcc and linux-asan
+          - preset: linux-clang
+            tests: -LE 'loader|worst|selftest'
+          # the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included
+          - preset: linux-asan
+            tests: -LE selftest
+          # the engine's threads run in the host's tests and the scenes; the loader tests run on one thread
+          - preset: linux-tsan
+            tests: -LE 'loader|worst|selftest'
     steps:
       # the whole history: a failed client scene or server scenario is explained against the commit that last changed
       # its hash file
@@ -213,10 +231,11 @@ jobs:
         if: matrix.preset == 'linux-asan' || matrix.preset == 'linux-tsan'
         run: sudo sysctl vm.mmap_rnd_bits=28
 
-      # the headless test host on the generated content, the client scenes and the server scenarios included
+      # the headless test host on the generated content, the client scenes and the server scenarios included, side by
+      # side (-j 4, the runner's cores): each test writes files of its own and none opens a socket
       - name: Tests
         id: tests
-        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
 
       # a client scene that failed: its field diff against kphost built at the commit of its hash file
       # (tests/README.md, "The client scenes"), in the log and as an artifact

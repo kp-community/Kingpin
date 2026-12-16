@@ -62,9 +62,10 @@ set(_skipped 77)
 add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest)
 add_test(NAME loader.cases COMMAND "${Python3_EXECUTABLE}" -B "${_run}" cases "${_cases}")
 add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage)
-set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES LABELS "loader;generated"
-	TIMEOUT ${_test_seconds})
-set_tests_properties(loader.cases PROPERTIES FIXTURES_SETUP loader_cases)
+set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES TIMEOUT ${_test_seconds})
+set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_SETUP loader_cases)
+# the two that run no loader, only Python (tests/README.md, "CI")
+set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest")
 
 # one test for each group (a cases/<group>.py file); a group added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)

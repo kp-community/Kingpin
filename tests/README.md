@@ -292,10 +292,10 @@ The tests:
 | `host.content` | writes the generated game folder (the renderer tests' `content`) |
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
-| `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
+| `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs; label `selftest` |
 | `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
 | `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): `kingpin.exe` with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
-| `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
+| `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); labels `server` and `selftest` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server` |
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
@@ -836,8 +836,8 @@ smallest map both loaders take; `bsp.parse()` reads any map file back into the c
 a loader's answer with. `loaders/formats/common.py` holds what the formats share: the layout engine and the engine's
 block checksum (MD4, its four words exclusive-ored).
 
-**`loaders/run.py selftest`** (CTest `loader.selftest`, label `loader`) checks the formats: the MD4 test vectors of RFC
-1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
+**`loaders/run.py selftest`** (CTest `loader.selftest`, labels `loader` and `selftest`) checks the formats: the MD4
+test vectors of RFC 1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
 with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
 of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
 tests; there is no loader and no game data in this one.
@@ -971,7 +971,8 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
 
 CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
 `kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
-kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions. `bsp_header` has
+kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions (label
+`selftest`). `bsp_header` has
 the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
 one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
 loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
@@ -1152,11 +1153,29 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
-retail scenes and `host.engine_demos` show as skipped there. The four Linux jobs (`linux-gcc`, `linux-clang`,
-`linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the build: the headless test
-host's generated demo (with its hash file), the client scenes, the server scenarios, `host.casepath_threads`
-and `cldiff.py`'s tests; the retail demos show as skipped. The two sanitizer jobs first limit the kernel's mmap
-randomisation to 28 bits, which their runtimes need. When a test fails in `linux-gcc`, the job plays the client scenes
-again with `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the
-artifact `client-scene-field-diffs`, and does the same for the server scenarios (`server-scenario-field-diffs`). The
-`Python (tests)` job runs the three Python checks on Linux.
+retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. The four Linux jobs
+(`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
+build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
+find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,
+`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code.
+
+| Job | ctest | Why |
+|---|---|---|
+| `win32-release` | every test | the renderer tests on the shipped build, the loaders on x86 |
+| `win64` | `-LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
+| `linux-gcc` | every test | the reference: the loaders, the unit tests, the host's tests, the client scenes, the server scenarios and the `selftest` tests |
+| `linux-clang` | `-LE 'loader\|worst\|selftest'` | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
+| `linux-asan` | `-LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
+| `linux-tsan` | `-LE 'loader\|worst\|selftest'` | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
+
+The same run by hand, in a build configured with `-DKP_BUILD_TESTS=ON`, for example
+`ctest --test-dir build/linux-tsan -j 4 --output-on-failure -LE 'loader|worst|selftest'`. The tests can run side by
+side: each writes files of its own (a folder of its own under `build/<preset>/tests/`, or for a loader group its own
+results file in the shared cases folder) and the host plays in a new home folder; on Linux none opens a socket (the
+host's packet queue; the dedicated server starts with `noudp 1`). On Windows only `host.engine_download_loss` opens
+sockets, on 127.0.0.1 (the server's 27940, the relay's 27941 and the clients' own).
+
+The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test
+fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)
+and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same for the
+server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on Linux.

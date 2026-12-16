@@ -11,7 +11,7 @@ set(_svplay "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svplay.py")
 set(_game "${CMAKE_CURRENT_BINARY_DIR}/../host/game")
 
 add_test(NAME server.diff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_svdiff.py")
-set_tests_properties(server.diff PROPERTIES LABELS "server;generated" TIMEOUT 60)
+set_tests_properties(server.diff PROPERTIES LABELS "server;generated;selftest" TIMEOUT 60)
 # one test per scenario (svscenes.py); a scenario added or removed configures again
 execute_process(COMMAND ${_svplay} scenario --names OUTPUT_VARIABLE _scenarios COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/svscenes.py")
