@@ -47,7 +47,7 @@ static const entry_t	entries[] = {
 	{"kp_probe/empty.txt", "", 0, FS_MODULE_OK, "install:main/-"},
 	{"kp_probe/max.bin", NULL, MAX, FS_MODULE_OK, "install:main/-"},
 	{"kp_probe/big.bin", "never read", MAX + 1, FS_MODULE_OK, "install:main/-"},
-	{"kp_probe/huge.bin", "never read", -1, FS_MODULE_OK, "install:main/-"},
+	{"kp_probe/huge.bin", "never read", -1, FS_MODULE_TOO_LARGE, "install:main/-"},
 	{"kp_probe/short.txt", "abc", 10, FS_MODULE_OK, "install:main/-"},
 	{"kp_probe/broken.pak", "", 0, FS_MODULE_IO_ERROR, "install:main/pak1.pak"},
 	{"kp_probe/home.txt", "home", 4, FS_MODULE_OK, "home:mymod/-"},

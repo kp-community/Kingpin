@@ -11,7 +11,7 @@ file, one call per line, every structure written field by field; `replay/refrec.
 it is asked for. The recordings are written by a scene generator, on maps, models and pictures that are made when the
 tests run, so nothing generated is committed. Each scene checks one part of the interface: the list limits, entity
 flags, the animation layer, the model formats, the view, the 2D calls, map changes, the damaged files the renderer
-refuses and a video restart. The retail scenes name the original game's maps, models and pictures and play only when
+refuses, a video restart, map overlays and image uploads. The retail scenes name the original game's maps, models and pictures and play only when
 the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 
 | Path | What |
@@ -205,6 +205,15 @@ docstring says what it sends. The file's name is the scene's name, unique over a
 `replay.<scene>` and its hash file `<scene>.refhash`. A new group is a new folder with an `__init__.py` (the licence
 header). The scenes run by group, then by name. A new picture scene needs a bless.
 
+A picture scene fails when its replay log says the renderer did not use a file or a line of one (an overlay or a
+replacement refused, a .props file or key rejected or ignored; `REFUSAL` in `run.py` lists the wordings): the picture
+would show the fallback, and its hash would prove nothing. A scene that draws a fallback on purpose names the refusal
+as the log says it, `refuses="hires/models/gen/hiresbad.mdx rejected"`; any other refusal still fails it.
+
+A scene with `game="effects"` plays on a second generated game folder, a copy of the first with a
+`sprites/effects.props`. The renderer reads that file at `SetEnvironmentMap`, which the engine sends for every map, so
+in the first folder it would change the effects of every scene that sends it.
+
 A scene calls `gen/scene.py`'s `Scene` in the order an engine would: `start()`, registration, frames. The engine side is
 fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGetTime` and the performance counter fed
 per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
@@ -232,9 +241,10 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
-| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library` and `server.extension_*`): its `GetGameAPI`, a scene without `sv` lines, and a `GetGameExtensions` that is the module's side of the extension interface's probe (`KP-RFC 0001`; `KP_EXTPROBE=large` answers a table larger than the revision's, `decline` answers NULL) |
+| `game/gamelib.c` | the stub game as a game library of its own (`kpgame`, for `server.game_library`, `host.dedicated_console` and `server.extension_*`): its `GetGameAPI`, a scene without `sv` lines, and a `GetGameExtensions` that is the module's side of the extension interface's probe (`KP-RFC 0001`; `KP_EXTPROBE=large` answers a table larger than the revision's, `decline` answers NULL) |
 | `host/play.py` | plays demos and client scenes in `kphost` and checks them |
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
+| `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
@@ -272,8 +282,9 @@ kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [-
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
 - The host starts the engine with `noudp 1` (no socket), `con_loglevel warn` (the log's records carry real time,
-  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame) and
-  `sv_seed 1` (the server's random numbers repeat). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame),
+  `sv_seed 1` (the server's random numbers repeat), and `cl_master ""` and `cl_serverlist ""` (the join-server menu
+  asks no master server and reads no server list, so no host outside the machine is looked up). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
 
 The tests:
 
@@ -283,6 +294,7 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
+| `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, exit status 1) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server`. The library exports `GetGameExtensions`, so this is also the extension interface's probe: `kphost` registers the extension `KP_DRAFT_TEST_1`, and the library's `Init` ends the scenario if its lookups gave a wrong answer |
@@ -295,6 +307,7 @@ The tests:
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
+| `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -458,6 +471,7 @@ cl 140 +forward
   `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its arguments.
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
+Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
@@ -784,6 +798,17 @@ the same way: copy it from a Linux build (`tests/host/out/generated/record/home/
 write the generated content with `tests\replay\run.py content DIR`, and run `play.py engine --generated --game DIR
 --demos <the demo's folder> --hashes tests\host\hashes`.
 
+## The download test
+
+`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (`kingpin.exe` with
+the null renderer, the retail game) runs a deathmatch on a copy, under another name, of the retail map kpdm1, which the test takes out of
+`Pak0.pak` (a map in a pak is not sent; the copy lies in the server's own `main/maps`). The client has not got it and connects through
+`host/udprelay.py`, a relay on 127.0.0.1 that drops the one datagram from the server that carries the last 1 KB chunk of the file (a
+`svc_pushdownload` message), once. The client asks for the chunk again (`nextdl2 N`, after the scheduler's
+timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
+file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
+27940 and the relay 27941.
+
 ## The loader tests
 
 Unit tests for the loaders (maps, models, pictures, sounds, paks and the rest), on files made when the tests run: the
@@ -827,12 +852,12 @@ tests; there is no loader and no game data in this one.
 the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
 that says what the input is, the file's bytes, the expectation (`Ok`: the loader takes the file, with the values it must
 report; `Drop`: it refuses with an error whose text matches a regular expression), and `was`: what Kingpin 1.21 does with
-the file (`accept`, `accept-unsafe`, `hang`, `n/a`, `?`). A file that 1.21 accepts and this loader refuses names why
-(`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader changes (a mismatch is
-reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n` expects the behaviour as it
-is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok` case built from one is
-compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case states what it
-changes in the file and not every number that follows.
+the file (`accept`, `accept-unsafe`, `hang`, `drop`, `fatal`, `n/a`, `?`). A file that 1.21 accepts and this loader
+refuses names why (`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader
+changes (a mismatch is reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n`
+expects the behaviour as it is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok`
+case built from one is compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case
+states what it changes in the file and not every number that follows.
 
 The known differences from Kingpin 1.21 that cases mark (each is the behaviour today, kept until it is decided):
 

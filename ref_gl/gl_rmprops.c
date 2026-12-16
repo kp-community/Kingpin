@@ -579,7 +579,16 @@ static const char *Props_Value (rm_propline_t *pl, const rmp_keydef_t *kd, char 
 		if (n < 0)
 			return "expected numbers";
 		if (n < kd->min_n || n > kd->max_n)
-			return kd->min_n == kd->max_n ? (kd->min_n == 1 ? "expected one number" : "expected three numbers") : "wrong count of numbers";
+		{
+			switch (kd->min_n == kd->max_n ? kd->min_n : 0)
+			{
+			case 1:		return "expected one number";
+			case 2:		return "expected two numbers";
+			case 3:		return "expected three numbers";
+			case 10:	return "expected ten numbers";
+			default:	return "wrong count of numbers";
+			}
+		}
 		for (w = 0; w < n; w++)
 			if (pl->f[w] < kd->lo || pl->f[w] > kd->hi)
 				return "number out of range";

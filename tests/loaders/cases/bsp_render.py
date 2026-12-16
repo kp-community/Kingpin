@@ -15,6 +15,7 @@ vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, exte
 faces, visibility, leafs, nodes and models, each at the boundaries of its values. The collision loader is not run on
 these maps (tests/README.md, "The loader tests")."""
 
+import math
 import struct
 from collections.abc import Callable, Iterator, Mapping
 
@@ -457,11 +458,12 @@ def face_edge_cases() -> Iterator[Case]:
     last.faces[0].firstedge = first
     yield loads("bsp.face.edges_end_the_lump", "BSP-FACE-01", "a face whose edges end with the surfedges", last)
     surfedges = len(base().surfedges)
-    for label, numedges, firstedge, doc in (
-        ("negative", -1, 0, "a face of -1 edges"),
-        ("first_negative", 4, -1, "a face whose first edge is -1"),
-        ("one_past", 4, surfedges - 3, "a face whose edges end one past the surfedges"),
-        ("first_far", 4, INT_MAX, "a face whose first edge is INT_MAX"),
+    # 1.21 gives a face of -1 edges a lightmap of hundreds of luxels: the fatal "Consecutive calls to LM_AllocBlock"
+    for label, numedges, firstedge, doc, was in (
+        ("negative", -1, 0, "a face of -1 edges", "fatal"),
+        ("first_negative", 4, -1, "a face whose first edge is -1", "accept-unsafe"),
+        ("one_past", 4, surfedges - 3, "a face whose edges end one past the surfedges", "accept-unsafe"),
+        ("first_far", 4, INT_MAX, "a face whose first edge is INT_MAX", "accept-unsafe"),
     ):
         b = base()
         b.faces[0].numedges, b.faces[0].firstedge = numedges, firstedge
@@ -471,7 +473,7 @@ def face_edge_cases() -> Iterator[Case]:
             doc,
             b,
             rf"bad edges of face 0 in {NAME}",
-            was="accept-unsafe",
+            was=was,
         )
 
 
@@ -535,6 +537,7 @@ def extent_cases() -> Iterator[Case]:
         (17, most // 17, "all_luxels_tall"),
     ):
         yield loads(f"bsp.extents.fits_{label}", "BSP-FACE-03", f"a lightmap of {s} by {t} luxels", lit_quad_map(s, t))
+    # 1.21 finds such a lightmap no place on the page, nor on a new one: the fatal "Consecutive calls to LM_AllocBlock"
     for s, t, label in (
         (wide + 1, 1, "too_wide"),
         (1, tall + 1, "too_tall"),
@@ -546,7 +549,7 @@ def extent_cases() -> Iterator[Case]:
             f"a lightmap of {s} by {t} luxels: not a place on a page",
             lit_quad_map(s, t),
             rf"Bad surface extents of face 1 in {NAME}",
-            was="accept-unsafe",
+            was="fatal",
         )
     for s, t, label in (
         (wide, tall, "page_fit"),
@@ -594,7 +597,13 @@ def extent_shape_cases() -> Iterator[Case]:
         "inf_vertex": points(inf, 1),
         "huge_vertex": points(-3.0e9, 1),
     }
+    # In 1.21 a coordinate that is not a number takes the place of the lowest value of its axis and never of the
+    # highest, and a conversion of one, or of an infinite one, to int gives INT_MIN (undefined in C). Each shape but an
+    # infinite vertex leaves a lightmap of hundreds of luxels, with or without a lightmap offset, which no page takes:
+    # the fatal "Consecutive calls to LM_AllocBlock". An infinite vertex leaves a lightmap of 1 by 1 luxels.
     for label, edit in shapes.items():
+        was = "accept" if label == "inf_vertex" else "fatal"
+        why = "1.21's lightmap of 1 by 1 luxels comes from an undefined conversion" if was == "accept" else ""
         # the face is the second: the first, on texinfo 0 too, would show a changed axis; so it gets texinfo 1
         b = base()
         bsp.add_texinfo(b, "gen/fine")
@@ -609,17 +618,44 @@ def extent_shape_cases() -> Iterator[Case]:
             f"a lit face with {label.replace('_', ' ')}",
             b,
             bad_extents,
-            was="accept-unsafe",
+            was=was,
+            why=why,
         )
-        # without a lightmap offset the face is not refused (it has no lightmap to size)
+        # with no lightmap offset the face has no samples, but it still gets a place on a lightmap page
         u = base()
         bsp.add_texinfo(u, "gen/fine")
         u.faces[0].texinfo = 1
         bsp.add_quad(u, 3, 3, lightofs=-1)
         edit(u)
         u.faces[0].lightofs = -1
-        yield loads(
-            f"bsp.extents.unlit_{label}", "BSP-FACE-03", f"a face with no lightmap and {label.replace('_', ' ')}", u
+        yield refuses(
+            f"bsp.extents.unlit_{label}",
+            "BSP-FACE-03",
+            f"a face with no lightmap offset and {label.replace('_', ' ')}",
+            u,
+            bad_extents,
+            was=was,
+            why=why,
+        )
+    # a lightmap wider than the page with no height was given columns past the end of the page's allocation table; in
+    # 1.21 neither lightmap has a place on a page (the axis that is not a number gives hundreds of luxels)
+    wide = bsp.BLOCK_WIDTH + 32
+    for label, t_axis in (
+        ("no_height", [0.0, nan, 0.0, 0.0]),
+        ("tall_enough", [0.0, -1.0, 0.0, 0.0]),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/wide", vecs=[[wide / 64.0 * 16.0, 0.0, 0.0, 0.0], t_axis])
+        bsp.add_polygon(
+            b, [[0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [64.0, 64.0, 0.0], [64.0, 0.0, 0.0]], texinfo=tex, lightofs=-1
+        )
+        yield refuses(
+            f"bsp.extents.unlit_wide_{label}",
+            "BSP-FACE-03",
+            f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
+            b,
+            bad_extents,
+            was="fatal",
         )
     # one coordinate that is not a number is left out of the extents, the others give them
     skip = lit_quad_map(3, 3)
@@ -1052,6 +1088,113 @@ def node_face_cases() -> Iterator[Case]:
             )
 
 
+def ngon_points(n: int, radius: float = 64.0, at: tuple[float, float] = (0.0, 0.0)) -> list[list[float]]:
+    return [
+        [at[0] + radius * math.cos(2 * math.pi * i / n), at[1] + radius * math.sin(2 * math.pi * i / n), 0.0]
+        for i in range(n)
+    ]
+
+
+def warp_cases() -> Iterator[Case]:
+    """a warped face is cut into pieces of 64 units: how many edges it may have (BSP-WARP-01), where its vertexes may be
+    (BSP-WARP-02)"""
+    for n, ok, was in (
+        (3, True, "accept"),
+        (60, True, "accept"),
+        (61, False, "drop"),
+        (64, False, "drop"),
+        (65, False, "accept-unsafe"),
+        (100, False, "accept-unsafe"),
+        (1000, False, "accept-unsafe"),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        bsp.add_polygon(b, ngon_points(n), texinfo=tex)
+        doc = f"a warped face of {n} edges"
+        if ok:
+            yield loads(f"bsp.warp.edges_{n}", "BSP-WARP-01", doc, b)
+        else:
+            yield refuses(
+                f"bsp.warp.edges_{n}",
+                "BSP-WARP-01",
+                doc,
+                b,
+                rf"GL_SubdivideSurface: a warped face has {n} edges in {NAME}",
+                was=was,
+            )
+    for label, centre, ok in (
+        ("near", 100.0, True),
+        ("beyond_9999", 12000.0, True),
+        ("beyond_9999_negative", -12000.0, True),
+        ("limit", 16300.0, True),
+        ("past_the_limit", 20000.0, False),
+        ("far", 1.0e9, False),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        bsp.add_polygon(b, ngon_points(4, 16.0, (centre, 0.0)), texinfo=tex)
+        doc = f"a warped face of 32 units across around x = {centre:g}"
+        if ok:
+            yield loads(
+                f"bsp.warp.where_{label}", "BSP-WARP-02", doc, b, was="hang" if label.startswith("beyond") else "accept"
+            )
+        else:
+            yield refuses(
+                f"bsp.warp.where_{label}",
+                "BSP-WARP-02",
+                doc,
+                b,
+                rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}",
+                was="hang",
+            )
+    for label, value in (("infinity", math.inf), ("minus_infinity", -math.inf), ("nan", math.nan)):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        points = ngon_points(4, 16.0)
+        points[1][0] = value
+        bsp.add_polygon(b, points, texinfo=tex)
+        yield refuses(
+            f"bsp.warp.where_{label}",
+            "BSP-WARP-02",
+            f"a warped face with a vertex at x = {label.replace('_', ' ')}",
+            b,
+            rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}",
+            was="hang",
+        )
+
+
+def node_claim_cases() -> Iterator[Case]:
+    """a face belongs to one node (BSP-NODE-04)"""
+    b = base()
+    bsp.node_chain(b, 2)
+    b.nodes[1].numfaces = 1
+    yield refuses(
+        "bsp.node.face_claimed_twice",
+        "BSP-NODE-04",
+        "a face that two nodes hold",
+        b,
+        rf"face 0 of {NAME} belongs to more than one node",
+        was="hang",
+    )
+    c = lit_quad_map(2, 2)
+    bsp.node_chain(c, 2)
+    c.nodes[0].firstface, c.nodes[0].numfaces = 0, 2
+    c.nodes[1].firstface, c.nodes[1].numfaces = 1, 1
+    yield refuses(
+        "bsp.node.face_claimed_overlap",
+        "BSP-NODE-04",
+        "two nodes whose faces overlap in one face",
+        c,
+        rf"face 1 of {NAME} belongs to more than one node",
+        was="hang",
+    )
+    d = lit_quad_map(2, 2)
+    bsp.node_chain(d, 2)
+    d.nodes[0].firstface, d.nodes[0].numfaces = 0, 1
+    d.nodes[1].firstface, d.nodes[1].numfaces = 1, 1
+    yield loads("bsp.node.faces_one_each", "BSP-NODE-04", "two nodes with a face each", d)
+
+
 def model_count_cases() -> Iterator[Case]:
     for n in (2, 64, 65, 200, 201, bsp.MAX_MAP_MODELS):
         b = base()
@@ -1149,6 +1292,8 @@ def cases() -> Iterator[Case]:
         node_plane_cases,
         node_tree_cases,
         node_face_cases,
+        node_claim_cases,
+        warp_cases,
         model_count_cases,
         model_range_cases,
     ):

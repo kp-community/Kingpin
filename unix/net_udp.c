@@ -538,7 +538,7 @@ void NET_Sleep(int msec)
 		return; // we're not a server, just run full speed
 
 	FD_ZERO(&fdset);
-	if (ip_sockets[NS_SERVER] != -1)
+	if (ip_sockets[NS_SERVER] != -1 && ip_sockets[NS_SERVER] < FD_SETSIZE)
 	{
 		FD_SET(ip_sockets[NS_SERVER], &fdset); // network socket
 		highest = ip_sockets[NS_SERVER];

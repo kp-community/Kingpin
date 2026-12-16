@@ -14,6 +14,8 @@
 scenes"). The stub game plays a scene's sv lines on the server, the client runs its cl lines; the engine's own server
 writes the stream the client reads. Each scene sends well-formed messages only, on the generated content."""
 
+import math
+import struct
 import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -60,6 +62,9 @@ class Scene:
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
     downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
+    home_files: dict[str, str | bytes] = field(
+        default_factory=dict
+    )  # files in the home folder's main folder (maps.lst, .frames)
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -578,4 +583,635 @@ def player_turn() -> Scene:
     s.cl(215, "-lookup")
     s.cl(220, "+lookdown")
     s.cl(240, "-lookdown")
+    return s
+
+
+# ---- input and the console (host_key, host_char and the host_con... commands: host/client.c) ----
+
+
+def con(s: Scene, frame: int, *lines: str) -> None:
+    """console commands on consecutive frames from FRAME"""
+    for i, line in enumerate(lines):
+        s.cl(frame + i, line)
+
+
+@scene
+def console_editing() -> Scene:
+    """The console line is typed and edited: text typed, the cursor moved by character, to the start and the end and
+    by word (Ctrl), characters inserted, deleted (Delete, Backspace, Ctrl+H) and the line sent with Enter."""
+    s = new(console_editing, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        "host_keydest",
+        'host_char "echo abd"',
+        "host_conline",
+        "host_key l_arrow",
+        "host_char c",
+        "host_conline",
+        "host_key home",
+        "host_conline",
+        "host_key del",
+        "host_conline",
+        "host_key end b_space",
+        "host_conline",
+        "host_key ctrl+l_arrow",
+        "host_conline",
+        "host_key ctrl+r_arrow",
+        "host_conline",
+        "host_key ctrl+h",
+        "host_conline",
+        "host_key home",
+        "host_char e",
+        "host_conline",
+        "host_key enter",
+        "host_conline",
+    )
+    s.prints += [
+        "host_keydest console",
+        "host_conline [echo abd] 8",
+        "host_conline [echo abcd] 8",
+        "host_conline [echo abcd] 0",
+        "host_conline [cho abcd] 0",
+        "host_conline [cho abc] 7",
+        "host_conline [cho abc] 4",
+        "host_conline [cho abc] 7",
+        "host_conline [cho ab] 6",
+        "host_conline [echo ab] 1",
+        "]echo ab",
+        "ab ",
+        "host_conline [] 0",
+    ]
+    return s
+
+
+@scene
+def console_history() -> Scene:
+    """Three lines are sent; Up and Down (and Ctrl+P and Ctrl+N) walk the history back and forward to the empty line;
+    a line sent twice is kept once, at its latest use."""
+    s = new(console_history, frames=170)
+    s.cl(120, "toggleconsole")
+    for i, word in enumerate(("one", "two", "three")):
+        con(s, 121 + 3 * i, f'host_char "echo {word}"', "host_key enter")
+    con(
+        s,
+        131,
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key d_arrow",
+        "host_conline",
+        "host_key d_arrow",
+        "host_conline",
+        "host_key ctrl+p",
+        "host_conline",
+        "host_key ctrl+p",
+        "host_key ctrl+n",
+        "host_conline",
+        "host_key enter",
+        'host_char "echo one"',
+        "host_key enter",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+    )
+    s.prints += [
+        "]echo one",
+        "]echo two",
+        "]echo three",
+        "host_conline [echo three] 10",
+        "host_conline [echo two] 8",
+        "host_conline [] 0",
+        "host_conline [echo one] 8",
+    ]
+    return s
+
+
+@scene
+def console_completion() -> Scene:
+    """Tab completes the word typed to a command, or to a cvar when no command starts with it; a word nothing starts
+    with is left as it is. The completed line is sent with Enter."""
+    s = new(console_completion, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        'host_char "toggleco"',
+        "host_key tab",
+        "host_conline",
+        "host_key enter",
+        "host_keydest",
+        "toggleconsole",
+        'host_char "cl_predi"',
+        "host_key tab",
+        "host_conline",
+        "host_key enter",
+        'host_char "zzzz"',
+        "host_key tab",
+        "host_conline",
+    )
+    s.prints += [
+        "host_conline [/toggleconsole ] 15",
+        "host_keydest game",
+        "host_conline [/cl_predict ] 12",
+        '"cl_predict" is "1"',
+        "host_conline [zzzz] 4",
+    ]
+    return s
+
+
+@scene
+def console_keypad() -> Scene:
+    """The keypad in the console: with Num Lock on its number keys type their digits (the text input sends them) and its
+    cursor keys do nothing; with Num Lock off they move the cursor, delete and go to the ends;
+    Keypad Enter sends the line."""
+    s = new(console_keypad, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        'host_char "echo 123"',
+        "host_conline",
+        "host_key kp_leftarrow kp_home kp_del",
+        "host_char X",
+        "host_conline",
+        "host_key b_space",
+        "host_numlock 0",
+        "host_key kp_leftarrow",
+        "host_key kp_del",
+        "host_conline",
+        "host_key kp_home",
+        "host_conline",
+        "host_key kp_end",
+        "host_conline",
+        "host_key kp_enter",
+    )
+    s.prints += [
+        "host_conline [echo 123] 8",
+        "host_conline [echo 123X] 9",
+        "host_conline [echo 12] 7",
+        "host_conline [echo 12] 0",
+        "host_conline [echo 12] 7",
+        "]echo 12",
+        "12 ",
+    ]
+    return s
+
+
+@scene
+def console_clear() -> Scene:
+    """Ctrl+L clears the console: the text of an earlier line is in it before, and gone after; a line sent after
+    it shows."""
+    s = new(console_clear, frames=150)
+    con(
+        s,
+        120,
+        "set con_loglevel info",
+        "toggleconsole",
+        "echo before the clear",
+        "host_conhas before",
+        "host_key ctrl+l",
+        "host_conhas before",
+        "echo after the clear",
+        "host_conhas after",
+    )
+    s.prints += ["host_conhas [before] 1", "host_conhas [before] 0", "host_conhas [after] 1"]
+    return s
+
+
+@scene
+def chat_messagemode() -> Scene:
+    """Chat is typed after messagemode: the line is edited (cursor, Backspace), a quote becomes a ~, Escape drops the
+    line, and Enter says it to everyone; messagemode2 says it to the team."""
+    s = new(chat_messagemode, frames=200)
+    s.sv(0, "cmdlog", 1)
+    con(
+        s,
+        130,
+        "messagemode",
+        "host_keydest",
+        'host_char "helo there"',
+        "host_chatline",
+        "host_key home",
+        "host_key r_arrow r_arrow r_arrow",
+        "host_char l",
+        "host_chatline",
+        "host_key end",
+        'host_char "!"',
+        "host_key b_space",
+        "host_key enter",
+        "host_keydest",
+        "host_chatline",
+        "messagemode",
+        "host_char a",
+        "host_charcode 34",
+        "host_char b",
+        "host_charcode 34",
+        "host_chatline",
+        "host_key esc",
+        "host_keydest",
+        "host_chatline",
+        "messagemode2",
+        'host_char "team talk"',
+        "host_key enter",
+    )
+    s.prints += [
+        "host_keydest message",
+        "host_chatline [helo there] 10",
+        "host_chatline [hello there] 4",
+        "host_keydest game",
+        "host_chatline [] 0",
+        "host_chatline [a~b~] 4",
+        'unnamed: "hello there"',
+        '(team) unnamed: "team talk"',
+    ]
+    s.never.append('unnamed: "a')
+    return s
+
+
+@scene
+def move_keys() -> Scene:
+    """The movement keys are bound and held: forward, back, strafe left and right, jump and crouch, and forward with
+    the run key. The game is told each change of the command's moves."""
+    s = new(move_keys, frames=420)
+    s.sv(0, "cmdlog", 1)
+    for key, cmd in (
+        ("w", "+forward"),
+        ("s", "+back"),
+        ("a", "+moveleft"),
+        ("d", "+moveright"),
+        ("j", "+moveup"),
+        ("c", "+movedown"),
+        ("r", "+speed"),
+    ):
+        s.cl(30, f"bind {key} {cmd}")
+    frame = 140
+    for keys in (("w",), ("s",), ("a",), ("d",), ("j",), ("c",), ("r", "w"), ("r", "d")):
+        for k in keys:
+            s.cl(frame, f"host_keydown {k}")
+        for k in keys:
+            s.cl(frame + 25, f"host_keyup {k}")
+        frame += 35
+    s.prints += [
+        "move 160 0 0 128",
+        "move -160 0 0 128",
+        "move 0 -160 0 128",
+        "move 0 160 0 128",
+        "move 0 0 200 128",
+        "move 0 0 -200 128",
+        "move 400 0 0 128",
+        "move 0 400 0 128",
+        "move 0 0 0 0",
+    ]
+    return s
+
+
+@scene
+def impulse_bind() -> Scene:
+    """A key bound to an impulse: pressing it sends the impulse in the next command, once; the impulse
+    command does the same."""
+    s = new(impulse_bind, frames=220)
+    s.sv(0, "cmdlog", 1)
+    s.cl(30, 'bind i "impulse 5"')
+    s.cl(31, 'bind o "impulse 2; impulse 7"')
+    s.cl(140, "host_key i")
+    s.cl(160, "impulse 9")
+    s.cl(180, "host_key o")
+    # one impulse goes in a command: of two in the same frame the last one is sent
+    s.prints += ["impulse 5", "impulse 9", "impulse 7"]
+    s.never.append("impulse 2")
+    return s
+
+
+# ---- the menus (keys through host_key; host_menu says how many are open) ----
+
+
+@scene
+def menu_main_walk() -> Scene:
+    """Escape opens the main menu in a game; Down and Enter open the options menu, Escape goes back one menu at a time
+    and closes the last one. The list remembers its place: Enter opens the options menu again (Right raises the effects
+    volume there). The quit menu opens from the end of the list and N leaves it."""
+    s = new(menu_main_walk, frames=260)
+    con(
+        s,
+        140,
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow d_arrow enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    con(
+        s,
+        170,
+        "host_key esc enter r_arrow",
+        "s_volume",
+        "host_key esc",
+        "host_key d_arrow d_arrow enter",
+        "host_menu",
+        "host_key n",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        "host_menu depth 0 keys game",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 2 keys menu",
+        '"s_volume" is "0.800000"',
+    ]
+    return s
+
+
+@scene
+def menu_multiplayer_walk() -> Scene:
+    """From the main menu to the multiplayer menu: the join-server screen opens and searches (the host asks no master
+    server), the start-server screen opens, player setup stays shut (the content has no player models); Escape goes
+    back one menu at a time."""
+    s = new(menu_multiplayer_walk, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    con(
+        s,
+        140,
+        "host_key esc",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        "host_menu depth 2 keys menu",
+        "host_menu depth 3 keys menu",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+        "pinging broadcast...",
+        'Unknown command "downarrow"',
+    ]
+    s.never.append("master server")
+    return s
+
+
+@scene
+def menu_options_walk() -> Scene:
+    """The options menu: a slider, lists and toggles are moved with the arrow keys and each sets its cvar; Enter on the
+    console item opens the console; Escape leaves the menu."""
+    s = new(menu_options_walk, frames=300)
+    con(
+        s,
+        140,
+        "menu_options",
+        "host_menu",
+        "host_key r_arrow",
+        "s_volume",
+        "host_key d_arrow d_arrow d_arrow d_arrow d_arrow r_arrow",
+        "m_pitch",
+        "host_key d_arrow r_arrow",
+        "freelook",
+        "host_key d_arrow d_arrow d_arrow r_arrow",
+        "cl_run",
+        "host_key d_arrow d_arrow d_arrow d_arrow d_arrow d_arrow l_arrow",
+        "hudtalk",
+        "host_key d_arrow d_arrow d_arrow l_arrow",
+        "con_brightness",
+        "host_key " + " ".join(["d_arrow"] * 13) + " enter",
+        "host_menu",
+        "host_keydest",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        '"s_volume" is "0.800000"',
+        '"m_pitch" is "-0.022000"',
+        '"freelook" is "1"',
+        '"cl_run" is "1"',
+        '"hudtalk" is "0"',
+        '"con_brightness" is "0.900000"',
+        "host_menu depth 0 keys console",
+        "host_keydest console",
+    ]
+    return s
+
+
+@scene
+def menu_keys_bind() -> Scene:
+    """The controls menu: Enter on an action then a key binds the key to it; another key for the next action; a new key
+    for an action replaces its old one; Backspace clears an action's key."""
+    s = new(menu_keys_bind, frames=300)
+    con(
+        s,
+        140,
+        "menu_keys",
+        "host_key enter",
+        "host_key x",
+        "bind x",
+        "host_key d_arrow",
+        "host_key enter",
+        "host_key y",
+        "bind y",
+        "host_key enter",
+        "host_key z",
+        "bind y",
+        "bind z",
+        "host_key b_space",
+        "bind z",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        '"x" = "+attack"',
+        '"y" = "+forward"',
+        '"y" = ""',
+        '"z" = "+forward"',
+        '"z" = ""',
+        "host_menu depth 0 keys game",
+    ]
+    return s
+
+
+@scene
+def menu_addressbook_fields() -> Scene:
+    """The address book: text typed into its fields (digits, a dot and the keypad's keys, which a field reads as
+    digits), Backspace, the cursor to another field with Down, and Escape, which stores the fields in the adr cvars."""
+    s = new(menu_addressbook_fields, frames=300)
+    con(
+        s,
+        140,
+        "menu_addressbook",
+        "host_key 1 2 7 . 0 . 0 . 1",
+        "host_key b_space b_space",
+        "host_key d_arrow",
+        "host_key 1 0 . kp_home kp_end kp_pgdn kp_del kp_ins",
+        "host_key esc",
+        "adr0",
+        "adr1",
+        "host_menu",
+    )
+    s.prints += ['"adr0" is "127.0.0"', '"adr1" is "10.713.0"', "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_dmoptions_toggles() -> Scene:
+    """The deathmatch options menu: a toggle changes the dmflags cvar by its own bit and back again (falling damage is
+    stored the other way round: the bit means no falling damage)."""
+    s = new(menu_dmoptions_toggles, frames=300)
+    con(
+        s,
+        140,
+        "set dmflags 0",
+        "menu_dmoptions",
+        "host_key l_arrow",
+        "dmflags",
+        "host_key r_arrow",
+        "dmflags",
+        "host_key d_arrow r_arrow",
+        "dmflags",
+        "host_key l_arrow",
+        "dmflags",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ['"dmflags" is "8"', '"dmflags" is "0"', '"dmflags" is "4"', "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_load_save_start() -> Scene:
+    """The load, save and start-server menus open from the console and close with Escape; the start-server menu reads
+    the map list and its keys move over the map and the rules."""
+    s = new(menu_load_save_start, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    con(
+        s,
+        140,
+        "menu_loadgame",
+        "host_menu",
+        "host_key d_arrow d_arrow",
+        "host_key esc",
+        "menu_savegame",
+        "host_menu",
+        "host_key d_arrow",
+        "host_key esc",
+        "menu_startserver",
+        "host_menu",
+        "host_key r_arrow l_arrow d_arrow d_arrow r_arrow",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_maps_missing() -> Scene:
+    """With no map list, the start-server screen cannot open: the error ("couldn't find maps.lst") drops the game and
+    closes every menu."""
+    s = new(menu_maps_missing, frames=200)
+    con(s, 140, "host_key esc d_arrow enter d_arrow", "host_menu", "host_key enter", "host_menu")
+    s.prints += ["host_menu depth 2 keys menu", "ERROR: couldn't find maps.lst", "host_menu depth 0 keys game"]
+    return s
+
+
+# ---- casings and the view weapon's animation events (client/cl_casings.c, cl_anim.c, cl_animcore.c) ----
+
+BOX_FRAMES, BOX_EJECT = BOX.removesuffix(".md2") + ".frames", BOX.removesuffix(".md2") + ".eject"
+EJECT_FILE = f"model = {CUBE}\nport = 8, -4, 0\nspeed = 120, 10\nlife = 2\nfade = 0.5\n"
+
+
+def casing_counts(events: int, ejected: int, expired: int, impacts: int, rests: int) -> str:
+    """cl_casinglist's counters line, with nothing dropped, evicted, sounded or hidden"""
+    return (
+        f"events {events}, ejected {ejected}, dropped (no weapon) 0, dropped/removed in solid 0, evicted 0, "
+        f"expired {expired}, impacts {impacts}, sounds 0, rests {rests}, hitch steps dropped 0, hidden shells 0"
+    )
+
+
+@scene
+def casings_eject() -> Scene:
+    """The view weapon's eject events: the weapon (a model whose .frames has two eject events) steps through its frames;
+    each event throws a casing from the port, the casings fall, hit the floor and come to rest; cl_casinglist counts
+    them. A debug ejection adds more."""
+    s = new(casings_eject, frames=420)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.sv(0, "model", BOX)  # registered with the map: the casings are loaded then, for the models it holds
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)  # (the client takes the view weapon's declaration from its first model part)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_casinglist")
+    s.cl(305, "cl_casingeject 3")
+    s.cl(380, "cl_casinglist")
+    s.prints += [
+        "casings: on; 1 loaded, 0 pending",
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
+        casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 17 ejected, 13 live",
+        casing_counts(events=14, ejected=17, expired=4, impacts=21, rests=3),
+    ]
+    return s
+
+
+def wav(ms: int = 40, rate: int = 11025) -> bytes:
+    """a mono 16-bit sound of a tone, as a .wav file"""
+    n = rate * ms // 1000
+    data = b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.3))) for i in range(n))
+    head = (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(data))
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+    )
+    return head + b"data" + struct.pack("<I", len(data)) + data
+
+
+@scene
+def anim_events_sound() -> Scene:
+    """The view weapon's sound events: a model whose .frames has a sound event and a quieter one; the server steps its
+    frames, the client starts each sound at the sample the frame names, before the frame is on screen where the mixer is
+    ahead (predicted from the frames so far), and confirms it when the frame arrives. The animation tracker counts what
+    it saw."""
+    s = new(anim_events_sound, frames=420)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 sound gen/tick.wav\nevent frame 2.5 sound gen/tick.wav volume -6\n"
+    s.home_files["sound/gen/tick.wav"] = wav()
+    s.cl(20, "set cl_animdebug 1")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_animstats")
+    s.prints += [
+        "anim event obs sf=11 cl=1000 gen/tick.wav T=1050.000 pos=0.500 shift=3087",
+        "anim event obs sf=13 cl=1200 gen/tick.wav T=1250.000 pos=2.500 shift=3087",
+        "animation tracker: 23 observations (8 resets, 0 server-frame gaps), 0 triggers (0 catch-ups), 0 requests",
+        "view weapon: tracked; 0 other entities tracked",
+    ]
     return s

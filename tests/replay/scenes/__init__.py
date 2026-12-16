@@ -24,7 +24,7 @@ from gen.scene import Scene
 Expect = str | tuple[str, str]
 Shots = Sequence[int] | Literal["marked"]
 Build = Callable[[Scene], None]
-Game = Literal["generated", "retail"]
+Game = Literal["generated", "retail", "effects"]
 Api = Literal["ex", "retail"]
 
 RETAIL_DATA = Path(__file__).parent / "retail" / "data.txt"  # the Kingpin 1.21 files the retail scenes read
@@ -39,6 +39,7 @@ class SceneSpec:
     caps: int
     game: Game
     api: Api
+    refuses: str
     build: Build
     doc: str
 

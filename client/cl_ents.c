@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_ents.c -- entity parsing and management
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "client.h"
 
 /* Data of this file */
@@ -306,7 +307,7 @@ int CL_ParseEntityBits (unsigned *bits)
 
 	// count the bits for net profiling
 	for (i=0 ; i<32 ; i++)
-		if (total&(1<<i))
+		if (total&(1u<<i))
 			bitcounts[i]++;
 
 	if (total & U_NUMBER16)
@@ -844,7 +845,7 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 	// parse stats
 	statbits = MSG_ReadLong (&net_message);
 	for (i=0 ; i<MAX_STATS ; i++)
-		if (statbits & (1<<i) )
+		if (statbits & (1u<<i) )
 			state->stats[i] = MSG_ReadShort(&net_message);
 }
 
@@ -893,6 +894,8 @@ void CL_ParseFrame (void)
 
 	cl.frame.serverframe = MSG_ReadLong (&net_message);
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
+	if (cl.frame.serverframe < 0 || (cls.frame_msec > 0 && cl.frame.serverframe > INT_MAX / cls.frame_msec))
+		Com_Error (ERR_DROP, "CL_ParseFrame: server frame %i", cl.frame.serverframe);
 	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
 
 	// BIG HACK to let old demos continue to work
@@ -1834,7 +1837,7 @@ void CL_AddPacketEntities (frame_t *frame)
 	autorotate = anglemod(spin);
 
 	// brush models can auto animate their frames
-	autoanim = 2*cl.time/1000;
+	autoanim = cl.time/500;
 
 	memset (&ent, 0, sizeof(ent));
 

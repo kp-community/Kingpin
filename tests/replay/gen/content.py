@@ -12,10 +12,11 @@
 # See the GNU General Public License for more details.
 """content.py: writes the generated game folder (DIR/main) the synthetic scenes play on."""
 
+import shutil
 import struct
 from pathlib import Path
 
-from gen import bsp, formats
+from gen import bsp, formats, overlay
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -105,6 +106,36 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
     write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
     write(root, "maps/gen_unlit.bsp", bsp.two_rooms("gen", lit=False))
+    _overlays(root)
+    _images(root)
+
+
+def _images(root: Path) -> None:
+    """gen_img: the two-room map whose floor is a 48 x 40 TGA (not a power of two) with a .props that turns on the
+    clarity filter"""
+    _textures(root, "genimg", (0, 0, 0))
+    write(root, "textures/genimg/floor.tga", texture((90, 110, 90), (60, 80, 60), 48, 40, cell=6))
+    props = b"texture clarity = 1.5\ntexture clarity radius = 1.5\ntexture sharpen = 0.5\n"
+    write(root, "textures/genimg/floor.tga.props", props)
+    write(root, "maps/gen_img.bsp", bsp.two_rooms("genimg"))
+
+
+def _overlays(root: Path) -> None:
+    """maps with an overlay (maps/NAME.overlay.glb) and the files it names: each is the two-room map under its own
+    name, so that no other scene gets an overlay"""
+    m = bsp.two_rooms("gen")
+    makers = {
+        "gen_ovl": overlay.basic,
+        "gen_ovl_fx": overlay.effects,
+        "gen_ovl_lm": overlay.lit,
+        "gen_ovl_rw": overlay.relief,
+    }
+    for name, make in makers.items():
+        write(root, f"maps/{name}.bsp", m)
+        glb, files = make(m)
+        write(root, f"maps/{name}.overlay.glb", glb)
+        for rel, data in files.items():
+            write(root, rel, data)
 
 
 def _models(root: Path) -> None:
@@ -190,6 +221,44 @@ def _models(root: Path) -> None:
     ]
     write(root, "sprites/gen_flare.tga", formats.tga(32, 32, flare))
     write(root, "sprites/gen_flare.sp2", formats.sp2([(32, 32, 16, 16, "sprites/gen_flare.tga")]))
+    _props_models(root, ball, one, skin_a, png_a)
+
+
+def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, skin: bytes, png: bytes) -> None:
+    """the ball with a .props that sets the model keys (lighting, glow, normals, shadow), and a glTF replacement with
+    the PBR shading keys and a material block"""
+    write(root, "models/gen/propsball.tga", skin)
+    write(root, "models/gen/propsball.mdx", formats.mdx(ball, ["models/gen/propsball.tga"]))
+    write(
+        root,
+        "models/gen/propsball.mdx.props",
+        b"# generated: the model keys\n"
+        b"lighting = directional\n"
+        b"lighting directional = vertex3\n"
+        b"lighting ambient = 0.3\n"
+        b"lighting min = 0.1\n"
+        b"lighting point scale = 1.5\n"
+        b"lighting lights = 4, 2\n"
+        b"glow = 0.2, 0.1, 0\n"
+        b"normals = smooth\n"
+        b"shadow = mdx\n",
+    )
+    write(root, "models/gen/pbrbox.tga", skin)
+    write(root, "models/gen/pbrbox.mdx", formats.mdx(box, ["models/gen/pbrbox.tga"]))
+    write(root, "models/gen/pbrbox.glb", formats.glb_box((-14, -14, 0), (14, 14, 28), png))
+    write(
+        root,
+        "models/gen/pbrbox.mdx.props",
+        b"# generated: PBR shading of a glTF model\n"
+        b"shading = pbr\n"
+        b"metallic = 0.6\n"
+        b"roughness = 0.35\n"
+        b"env = none\n"
+        b"reflection strength = 0.5\n"
+        b"material 0:\n"
+        b"roughness = 0.8\n"
+        b"metallic = 0.1\n",
+    )
 
 
 def _replacements(root: Path) -> None:
@@ -260,6 +329,54 @@ def _damaged(root: Path) -> None:
     write(root, "textures/gen/damaged_props.tga", texture((200, 60, 60), (240, 220, 220))[:200])
     write(root, "textures/gen/damaged_props.tga.props", b"texture scale = raw\ntexture max size = 16\n")
     write(root, "sprites/gen_damaged.sp2", formats.sp2([(16, 16, 8, 8, "sprites/gen_flare.tga")] * 2)[:100])
+
+
+def effects_folder(root: Path) -> Path:
+    """the second generated game folder, for the scenes with game="effects": the first folder's files and a
+    sprites/effects.props"""
+    return root.with_name(root.name + "-effects")
+
+
+EFFECTS_PROPS = b"""effect particle:
+blend = add
+color = 255, 220, 160
+intensity = 1.5
+size = 1.5
+fog = off
+soft = 32
+fade near = 10, 40
+
+effect particle 50:
+ramp = 255, 255, 200, 255, 160, 40, 120, 20, 0, 0.5
+
+effect particle 51:
+size = 2
+color = 200, 255, 255
+
+effect particle 52:
+size = 0.5
+alpha = mask 0.4
+
+effect weather:
+blend = add
+color = 200, 200, 255
+size = 2
+
+effect beam:
+width = 2
+color = 255, 100, 100
+"""
+
+
+def build_effects(root: Path) -> None:
+    """the folder of effects_folder: a copy of the generated folder with sprites/effects.props. The renderer reads that
+    file at SetEnvironmentMap, which the engine sends for every map, so in the first folder it would change the effects
+    of every scene that sends it"""
+    out = effects_folder(root)
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(root, out)
+    write(out, "sprites/effects.props", EFFECTS_PROPS)
 
 
 def build(root: Path) -> None:

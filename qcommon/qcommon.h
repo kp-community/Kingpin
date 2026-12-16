@@ -355,7 +355,7 @@ enum clc_ops_e
 #define	U_NUMPARTS		(1<<28)	// num_parts (byte)
 #define	U_MODELPARTS	(1<<29)	// part mask byte; per part: sub-mask 1 modelindex (byte), 2 invisible_objects (byte), 4 skinnum mask + bytes
 #define	U_MODELLIGHTING	(1<<30)	// long with up to three 10-bit (index+1) fields -> model_lighting_t light_indexes/vecs/colors/...
-#define	U_SCALE			(1<<31)	// byte b -> scale = b*0.007874016 - 1.0
+#define	U_SCALE			(1u<<31)	// byte b -> scale = b*0.007874016 - 1.0
 
 
 /*
@@ -635,6 +635,7 @@ typedef struct
 	int			incoming_reliable_acknowledged;	// single bit
 
 	int			incoming_reliable_sequence;		// single bit, maintained local
+	int			incoming_reliable_sent;			// incoming_reliable_sequence in the last packet sent; -1 before the first
 
 	int			outgoing_sequence;
 	int			reliable_sequence;			// single bit
@@ -786,6 +787,7 @@ int		FS_filelength (FILE *f);
 #define FS_MODULE_OK		0
 #define FS_MODULE_NOT_FOUND	1
 #define FS_MODULE_IO_ERROR	2
+#define FS_MODULE_TOO_LARGE	3
 int		FS_ModuleOpen (const char *path, FILE **file, int *len);	// the file the server would read, open, and its length
 qboolean	FS_ModuleSource (const char *path, char *source);	// "root:gamedir/container" of that file (not read), false if not found
 qboolean	FS_ReservedDeviceName (const char *name);	// a Windows device name (CON, NUL, COM1...), with or without an extension

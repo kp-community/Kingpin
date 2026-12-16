@@ -6,9 +6,15 @@ set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench
 set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
 set(_work "${CMAKE_CURRENT_BINARY_DIR}")
 
+# nullanim.c reads a model's X.frames with the renderer's parser (gl_rmanim.c); both are compiled as the renderer is
+set(_null_anim nullanim.c "${PROJECT_SOURCE_DIR}/ref_gl/gl_rmanim.c")
+set_source_files_properties(${_null_anim} PROPERTIES
+	INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>"
+	COMPILE_DEFINITIONS "$<TARGET_PROPERTY:ref_gl,COMPILE_DEFINITIONS>")
+
 if(WIN32)
 	# the engine loads it as ref_gl.dll; its one export is GetRefAPIEx
-	add_library(ref_null SHARED ref_null.c ../replay/refrec.c ../../qcommon/sha256.c)
+	add_library(ref_null SHARED ref_null.c ${_null_anim} ../replay/refrec.c ../../qcommon/sha256.c)
 	target_link_options(ref_null PRIVATE /EXPORT:GetRefAPIEx)
 	set_target_properties(ref_null PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 	add_test(NAME host.engine_demos
@@ -16,6 +22,11 @@ if(WIN32)
 			--demos "${KP_DEMO_DIR}" --out "${_work}/out/engine" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail"
 			--rules "${CMAKE_CURRENT_SOURCE_DIR}/engine.rules")
 	set_tests_properties(host.engine_demos PROPERTIES LABELS "host;retail" TIMEOUT 3600 SKIP_RETURN_CODE 77)
+	# a map download that loses the datagram with its last chunk, through a relay (dlloss.py): the client must get the whole file
+	add_test(NAME host.engine_download_loss
+		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/dlloss.py" --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}")
+	set_tests_properties(host.engine_download_loss PROPERTIES LABELS "host;retail" TIMEOUT 300 SKIP_RETURN_CODE 77)
 	return()
 endif()
 
@@ -28,7 +39,7 @@ list(REMOVE_ITEM _engine ${KP_SDL_SOURCES})
 list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
-	main.c client.c clrec.c net_unix.c ref_null.c snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c
+	main.c client.c clrec.c net_unix.c ref_null.c ${_null_anim} snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c
 	../replay/rrfields.c ../server/svrec.c ../server/gitrace.c ../loaders/engine.c ../loaders/sound.c ${_engine})
 # compiled as the engine is: its definitions, its generated headers and hidden symbols
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
@@ -36,7 +47,7 @@ target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRE
 add_dependencies(kphost kp_buildid)
 target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-# the stub game as a game library of its own, which the server scenario test server.game_library loads
+# the stub game as a game library of its own, which server.game_library and host.dedicated_console load
 add_library(kpgame MODULE ../game/game.c ../game/gamelib.c ../../game/q_shared.c)
 target_compile_definitions(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
@@ -49,6 +60,11 @@ add_test(NAME host.generated_demo
 	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
 		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")
 set_tests_properties(host.generated_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 120)
+# the dedicated server's console: the engine's own program, the stub game its game library, commands piped in
+add_test(NAME host.dedicated_console
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/dedicated.py" --kingpin $<TARGET_FILE:kingpin>
+		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated")
+set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 180)
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
 add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")

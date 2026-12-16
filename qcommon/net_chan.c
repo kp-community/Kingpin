@@ -160,6 +160,7 @@ void Netchan_Setup (netsrc_t sock, netchan_t *chan, netadr_t adr, int qport)
 	chan->last_received = curtime;
 	chan->incoming_sequence = 0;
 	chan->outgoing_sequence = 1;
+	chan->incoming_reliable_sent = -1;
 
 	SZ_Init (&chan->message, chan->message_buf, sizeof(chan->message_buf));
 	SZ_Init (&chan->message2, chan->message2_buf, sizeof(chan->message2_buf));
@@ -243,11 +244,12 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 // write the packet header
 	SZ_Init (&send, send_buf, sizeof(send_buf));
 
-	w1 = ( chan->outgoing_sequence & ~(1<<31) ) | (send_reliable<<31);
-	w2 = ( chan->incoming_sequence & ~(1<<31) ) | (chan->incoming_reliable_sequence<<31);
+	w1 = ( chan->outgoing_sequence & ~(1u<<31) ) | ((unsigned)send_reliable<<31);
+	w2 = ( chan->incoming_sequence & ~(1u<<31) ) | ((unsigned)chan->incoming_reliable_sequence<<31);
 
 	chan->outgoing_sequence++;
 	chan->last_sent = curtime;
+	chan->incoming_reliable_sent = chan->incoming_reliable_sequence;
 
 	MSG_WriteLong (&send, w1);
 	MSG_WriteLong (&send, w2);
@@ -315,8 +317,8 @@ qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg)
 	reliable_message = sequence >> 31;
 	reliable_ack = sequence_ack >> 31;
 
-	sequence &= ~(1<<31);
-	sequence_ack &= ~(1<<31);	
+	sequence &= ~(1u<<31);
+	sequence_ack &= ~(1u<<31);	
 
 	if (showpackets->value)
 	{

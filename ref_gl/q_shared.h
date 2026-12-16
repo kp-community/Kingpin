@@ -321,7 +321,7 @@ void	Hunk_Free (void *buf);
 int		Hunk_End (void);
 
 // this is only here so the functions in q_shared.c and q_shwin.c can link
-void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+_Noreturn void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void Com_Printf (char *msg, ...) KP_PRINTF (1, 2);
 
 

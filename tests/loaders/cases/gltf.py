@@ -2486,6 +2486,25 @@ def more_cases() -> Iterator[Case]:  # noqa: PLR0915
     yield case(
         "gltf.skin.reference", "GLTF-K20", "the same skinned strip without a transform", sk(), skel(pos0=sk_pos0())
     )
+    # a triangle whose three vertices use 12 different joints needs a palette of 12
+    g = sk_attr(sk(joints=12), "JOINTS_0", [(0, 1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11), (0, 1, 2, 3)], gltf.UBYTE)
+    sk_attr(g, "WEIGHTS_0", [(0.25, 0.25, 0.25, 0.25)] * 4)
+    yield case(
+        "gltf.skin.palette_triangle_12_in_8",
+        "GLTF-K34",
+        "a triangle with 12 different joints, a palette of 8",
+        g,
+        Refuse(r"primitive 0: triangle 0 uses 12 joints, but a palette holds 8"),
+        args={"palette": "8"},
+    )
+    yield case(
+        "gltf.skin.palette_triangle_12_in_12",
+        "GLTF-K34",
+        "the same triangle, a palette of 12",
+        g,
+        skel(joints="12", palettes="1"),
+        args={"palette": "12"},
+    )
     g = sk(joints=150)
     yield case(
         "gltf.skin.palettes_chain_150",

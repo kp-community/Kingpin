@@ -93,7 +93,7 @@ set(KP_ENGINE_SOURCES
 	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	qcommon/zone.c
 	server/sv_ccmds.c server/sv_collision.c server/sv_demo.c server/sv_ext.c server/sv_file.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c server/sv_gameworld.c
-	server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
+	server/sv_deflate.c server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_SDL_SOURCES} client/vid_menu.c
 	${KP_PLATFORM_SOURCES}
 	game/m_flash.c game/q_shared.c

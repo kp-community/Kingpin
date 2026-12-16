@@ -18,6 +18,7 @@ See the GNU General Public License for more details.
 #include "../replay/refrec.h"
 #include "../../qcommon/sha256.h"
 #include "host.h"
+#include "nullanim.h"
 
 #define MAX_HANDLES		4096
 #define DIGEST_HEX		8
@@ -26,7 +27,8 @@ See the GNU General Public License for more details.
 
 struct model_s
 {
-	char	name[MAX_QPATH];
+	char				name[MAX_QPATH];
+	const ranim_def_t	*anim;			// its animation declaration (NullAnim_Read), NULL without
 };
 
 struct image_s
@@ -101,6 +103,7 @@ static struct model_s *Model (char *name)
 	if (num_models == MAX_HANDLES || (name[0] != '*' && !Exists (name)))
 		return NULL;
 	snprintf (models[num_models].name, sizeof(models[0].name), "%s", name);
+	models[num_models].anim = name[0] == '*' ? NULL : NullAnim_Read (name);
 	return &models[num_models++];
 }
 
@@ -520,7 +523,7 @@ static void Null_Set2DScale (float s)
 
 static const ranim_def_t *Null_ModelAnimDef (struct model_s *model)
 {
-	return NULL;
+	return model ? model->anim : NULL;
 }
 
 static void Null_SetEntityAnims (const ranim_req_t *reqs, int count)
@@ -606,6 +609,7 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 	size = (size_t)imports->size < sizeof(ri) ? (size_t)imports->size : sizeof(ri);
 	memcpy (&ri, imports, size);
 	RefEx_Clip (&ri, size);
+	NullAnim_Init (&ri);
 
 	memset (&table, 0, sizeof(table));
 	Null_FillExports (&table);

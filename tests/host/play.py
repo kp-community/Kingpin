@@ -84,21 +84,29 @@ def run_host(
     demo: Path | None = None,
     *,
     downloaded: dict[str, str] | None = None,
+    home_files: dict[str, str | bytes] | None = None,
 ) -> int:
     """runs kphost from the game folder (the engine's basedir), its output in out/console.log, with a new home folder
     (holding the demo, if one is given) in the system's temporary folder: the engine cuts its paths at 128
     characters, so a home folder in out would make what it finds depend on where out is. The home folder is moved to
     out/home after the run. downloaded: text files for a pak that arrived by download (marked as one, as the engine
-    marks it). The program's own name is "kphost" (the engine refuses longer arguments than 127
+    marks it). home_files: files written to the home folder's main folder (a map list, a model's .frames).
+    The program's own name is "kphost" (the engine refuses longer arguments than 127
     characters, its first too)."""
     with tempfile.TemporaryDirectory(prefix="kphost-") as home:
+        main = Path(home) / ".kingpin" / "main"
         if demo:
-            demos = Path(home) / ".kingpin" / "main" / "demos"
-            demos.mkdir(parents=True)
-            shutil.copyfile(demo, demos / demo.name)
-        if downloaded:
-            main = Path(home) / ".kingpin" / "main"
+            (main / "demos").mkdir(parents=True)
+            shutil.copyfile(demo, main / "demos" / demo.name)
+        if home_files or downloaded:
             main.mkdir(parents=True, exist_ok=True)
+        for name, data in (home_files or {}).items():
+            (main / name).parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(data, bytes):
+                (main / name).write_bytes(data)
+            else:
+                (main / name).write_text(data)
+        if downloaded:
             (main / "pak1.pak").write_bytes(downloaded_pak(downloaded))
             (main / "pak1.pak.dl").write_text("downloaded\n")
         with (out / "console.log").open("w") as f:
@@ -497,7 +505,8 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, fl
     for setting in SCENE_PROFILE:
         args += ["+set", *setting.split()]
     start = time.monotonic()
-    code = run_host(kphost, game, args, play, downloaded=clscenes.SCENES[scene.stem]().downloaded)
+    sc = clscenes.SCENES[scene.stem]()
+    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=sc.home_files)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():

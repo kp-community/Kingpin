@@ -18,6 +18,7 @@ host, outside Windows)."""
 
 import struct
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 
 from loaders.cases import Case, Drop, Ok
 from loaders.formats import bsp
@@ -49,7 +50,7 @@ def grow_planes(b: bsp.Bsp, n: int) -> None:
 
 
 def grow_nodes(b: bsp.Bsp, n: int) -> None:
-    b.nodes = [b.nodes[0]] * n
+    b.nodes = [b.nodes[0]] + [replace(b.nodes[0], numfaces=0) for _ in range(n - 1)]  # the face belongs to the first
 
 
 def grow_brushes(b: bsp.Bsp, n: int) -> None:
@@ -339,13 +340,22 @@ def contents_cases() -> Iterator[Case]:
         "several": 0x80C00A31,
     }
     for label, value in values.items():
-        yield loads(
+        c = loads(
             f"bsp.cm.contents_{label}",
             "BSP-CM-05",
             f"a leaf of contents {value:#x}, passed through unchanged",
             contents_map(value),
             fields={"contents_above": "0", "contents_below": f"{value:x}"},
         )
+        if value == MASK32:
+            # the renderer's walks of the node tree take a leaf of contents -1 for an inner node
+            c = replace(
+                c,
+                ref=Drop(r"Mod_LoadLeafs: bad contents of leaf 2 in "),
+                was="accept-unsafe",
+                why="a leaf of contents -1 is walked as a node, and the tree walk then writes through its fields",
+            )
+        yield c
 
 
 def leaf_cases() -> Iterator[Case]:

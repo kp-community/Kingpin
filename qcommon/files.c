@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "qcommon.h"
 
 /* data defined in this file */
@@ -199,19 +200,24 @@ The "game directory" is the first tree on the search path and directory that all
 /*
 ================
 FS_filelength
+
+The length of the open file, or -1 when it cannot be told or does not fit an int (the callers read the whole file into a block
+sized by it, and ftell's long is 32 bits on Windows and carries more than an int on 64-bit Unix).
 ================
 */
 int FS_filelength (FILE *f)
 {
-	int		pos;
-	int		end;
+	long	pos;
+	long	end;
 
 	pos = ftell (f);
 	fseek (f, 0, SEEK_END);
 	end = ftell (f);
 	fseek (f, pos, SEEK_SET);
 
-	return end;
+	if (end < 0 || end > INT_MAX)
+		return -1;
+	return (int)end;
 }
 
 
@@ -265,6 +271,15 @@ a seperate file.
 ===========
 */
 int file_from_pak = 0;
+
+// FS_OpenFile's answer for a file it opened whose length FS_filelength cannot give: the file is closed and not used
+static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpath)
+{
+	fclose (*file);
+	*file = NULL;
+	snprintf (msg, msgsize, "WARNING: %s is 2 GB or more, or its length cannot be told: it is not used\n", netpath);
+	return -3;
+}
 
 /*
 Where the search found a file: the link that maps the name, or the search path entry that holds it (and the file's
@@ -356,12 +371,14 @@ static qboolean FS_FindFile (const char *filename, qboolean config, qboolean reg
 /*
 FS_FindFile and the opening: *file is the open file (NULL when none), *frompak says whether it is in a pak file (2: one
 of a downloaded pak's config files), and msg gets the debug line to print ("" for none). Prints nothing and writes no
-global: the sound loader thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name).
+global: the sound loader thread runs it. -1: not found, -2: the pak file cannot be opened again (msg is its name), -3: the
+file is there but cannot be read (msg is the warning).
 */
 static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config, qboolean regular)
 {
 	fs_found_t		found;
 	pack_t			*pak;
+	int				len;
 
 	*file = NULL;
 	*frompak = 0;
@@ -377,7 +394,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 	{
 		*file = found.file;
 		snprintf (msg, msgsize, "link file: %s\n", found.netpath);
-		return FS_filelength (*file);
+		len = FS_filelength (*file);
+		if (len < 0)
+			return FS_RefuseFile (file, msg, msgsize, found.netpath);
+		return len;
 	}
 	if (found.search->pack)
 	{
@@ -396,7 +416,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 	}
 	*file = found.file;
 	snprintf (msg, msgsize, "FindFile: %s\n", found.netpath);
-	return FS_filelength (*file);
+	len = FS_filelength (*file);
+	if (len < 0)
+		return FS_RefuseFile (file, msg, msgsize, found.netpath);
+	return len;
 }
 
 int FS_FOpenFile (char *filename, FILE **file, int warn)
@@ -411,6 +434,11 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false, false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len == -3)
+	{
+		Com_Printf ("%s", msg);
+		return -1;
+	}
 	if (len >= 0 || warn)
 		Com_DPrintf ("%s", msg);
 	return len;
@@ -533,6 +561,8 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true, false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len == -3)
+		Com_Printf ("%s", msg);
 	if (len < 0)
 		return -1;
 	Com_DPrintf ("%s", msg);
@@ -595,23 +625,21 @@ FS_ModuleOpen
 
 The file service extension for game modules (server/sv_file.c): the file the server would read for the name, open at
 its first byte, and its length. A name that is a folder is not found. Returns FS_MODULE_OK, FS_MODULE_NOT_FOUND
-when there is none or FS_MODULE_IO_ERROR when its pak file cannot be opened again; *len is the length, negative when it does not fit an
-int (a file of 2 GiB or more). Prints nothing and changes nothing.
+when there is none, FS_MODULE_IO_ERROR when its pak file cannot be opened again, or FS_MODULE_TOO_LARGE when its length
+does not fit an int (a file of 2 GiB or more). Prints nothing and changes nothing.
 =============
 */
 int FS_ModuleOpen (const char *path, FILE **file, int *len)
 {
 	char		msg[MAX_OSPATH * 2 + 64];
 	int			frompak;
-	long long	size;
 
 	*len = FS_OpenFile ((char *)path, file, &frompak, msg, sizeof(msg), false, true);
-	if (!*file)
-		return *len == -2 ? FS_MODULE_IO_ERROR : FS_MODULE_NOT_FOUND;
-	// FS_filelength is an int of a long: a loose file's length is taken from the system, and one of 2 GiB or more is -1
-	if (!frompak && Sys_FileIsRegular (*file, &size))
-		*len = size > 0x7fffffff ? -1 : (int)size;
-	return FS_MODULE_OK;
+	if (*file)
+		return FS_MODULE_OK;
+	if (*len == -2)
+		return FS_MODULE_IO_ERROR;
+	return *len == -3 ? FS_MODULE_TOO_LARGE : FS_MODULE_NOT_FOUND;
 }
 
 /*
@@ -700,6 +728,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 	// the header, and the directory it names, inside the file
 	newfiles = NULL;
 	packlen = FS_filelength (packhandle);
+	if (packlen < 0)
+	{
+		refusal = "is too large";
+		goto refused;
+	}
 	if (fread (&header, 1, sizeof(header), packhandle) != sizeof(header) || LittleLong(header.ident) != IDPAKHEADER)
 	{
 		refusal = "is not a packfile";

@@ -577,16 +577,6 @@ void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
 void R_MarkLights (dlight_t *light, const vec3_t origin, unsigned bit, mnode_t *node);
 
-#if 0
-short LittleShort (short l);
-short BigShort (short l);
-int	LittleLong (int l);
-float LittleFloat (float f);
-
-char	*va(char *format, ...) KP_PRINTF (1, 2);
-// does a varargs printf into a temp buffer
-#endif
-
 void COM_StripExtension (char *in, char *out);
 
 void	Draw_GetPicSize (int *w, int *h, char *name);
@@ -646,6 +636,7 @@ extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfa
 void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out);
 void R_DlightOrigin (const dlight_t *light, vec3_t origin);
 void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
+int R_TexAxisInt (double value);
 void R_MarkLineLight (dlight_t *light, unsigned bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 

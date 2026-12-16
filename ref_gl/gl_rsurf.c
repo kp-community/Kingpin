@@ -38,6 +38,22 @@ vec3_t		forward;		// the view direction, set by R_DrawWorld and R_BlendLightmaps
 
 msurface_t	*r_alpha_surfaces;
 
+/*
+The translucent faces of the frame are one chain (r_alpha_surfaces, sorted and drawn after the opaque ones). A face goes on it once a
+frame, for whoever has it first (the world, a map overlay, a brush entity): a second visit, from a second entity with the same inline
+model or from a map whose world and inline model hold one face, would chain the face to itself, and the walk of the chain would
+never end. ent: the brush entity the face is drawn for, NULL for the world.
+*/
+static void R_ChainAlphaSurface (msurface_t *surf, struct entity_s *ent)
+{
+	if (surf->alpha_frame == r_framecount)
+		return;
+	surf->alpha_frame = r_framecount;
+	surf->alpha_entity = ent;
+	surf->texturechain = r_alpha_surfaces;
+	r_alpha_surfaces = surf;
+}
+
 #define DYNAMIC_LIGHT_WIDTH  128
 #define DYNAMIC_LIGHT_HEIGHT 128
 
@@ -103,6 +119,8 @@ image_t *R_TextureAnimation (mtexinfo_t *tex)
 		return tex->image;
 
 	c = currententity->frame % tex->numframes;
+	if (c < 0)
+		c += tex->numframes;		// a frame number from the server can be negative
 	while (c)
 	{
 		tex = tex->next;
@@ -1128,9 +1146,7 @@ void R_DrawInlineBModel (void)
 		{
 			if (R_SurfaceIsTranslucent (surf))
 			{
-				surf->alpha_entity = currententity;
-				surf->texturechain = r_alpha_surfaces;
-				r_alpha_surfaces = surf;
+				R_ChainAlphaSurface (surf, currententity);
 			}
 			else if (qglMTexCoord2fSGIS && !(surf->flags & SURF_DRAWTURB))
 			{
@@ -1175,11 +1191,7 @@ void R_DrawOverlaySurface (msurface_t *surf)
 	{
 		// the overlay's translucent group (sorted, no depth writes); the map's chain only if the group cannot take it
 		if ( !OVL_QueueAlpha( surf ) )
-		{
-			surf->alpha_entity = NULL;
-			surf->texturechain = r_alpha_surfaces;
-			r_alpha_surfaces = surf;
-		}
+			R_ChainAlphaSurface (surf, NULL);
 	}
 	else
 		GL_RenderLightmappedPoly( surf );
@@ -1513,9 +1525,7 @@ void R_RecursiveWorldNode (mnode_t *node)
 		}
 		else if (R_SurfaceIsTranslucent (surf))
 		{
-			surf->alpha_entity = NULL;
-			surf->texturechain = r_alpha_surfaces;
-			r_alpha_surfaces = surf;
+			R_ChainAlphaSurface (surf, NULL);
 		}
 		else if (qglMTexCoord2fSGIS && !(surf->flags & SURF_DRAWTURB))
 		{

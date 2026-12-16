@@ -43,6 +43,12 @@ LLVMPIPE = {
 TGA_HEADER = 18
 FLAT_SHARE = 0.98  # a frame with more of its pixels in one colour is not blessed (a broken picture)
 
+# what the renderer says when it does not use a file, or a line of one
+REFUSAL = re.compile(
+    r"^.*(?:refused|rejected|NOT USED|neither is used|none is read|is not read|is not applied|can't decode|\bignored\b)"
+    r".*$",
+    re.MULTILINE,
+)
 REPLAY_SKIPPED = 7  # kpreplay: the game folder is not the data the recording was made on
 ALL_SKIPPED = 77  # run.py: every scene was skipped (CTest's SKIP_RETURN_CODE)
 OK, FAIL, SKIP = "ok", "FAIL", "skip"
@@ -203,15 +209,32 @@ def bless(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[i
     return True, "blessed", ""
 
 
-def play_picture(play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int]) -> tuple[str, str, str]:
+def refusals(log: str, expected: str) -> str:
+    """what is wrong with the refusals in a picture scene's log: one the scene does not name in refuses=, or the one it
+    names missing ("" when neither). A picture of what the renderer refused shows the fallback, and its hash proves
+    nothing"""
+    for m in REFUSAL.finditer(log):
+        if not expected or expected not in m.group(0):
+            return f"the renderer refused something: {m.group(0).strip()} (a scene that expects it names it)"
+    if expected and expected not in log:
+        return f"'{expected}' not in the log"
+    return ""
+
+
+def play_picture(
+    play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, refuses: str
+) -> tuple[str, str, str]:
     """checks or blesses a picture scene; returns its status, why and the output"""
     if play.bless and "--pictures" not in args:
         args = [*args, "--pictures"]
-    code, text, _ = kpreplay(play, args, out)
+    code, text, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:
         return SKIP, "other game data", text
     if code != 0:
         return FAIL, f"exit {code}", text
+    why = refusals(log, refuses)
+    if why:
+        return FAIL, why, text
     if play.bless:
         ok, why, report = bless(play, args, out, hashfile, frames)
         return OK if ok else FAIL, why, text + report
@@ -244,13 +267,15 @@ def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
         if not play.retail_game:
             return SKIP, "no Kingpin 1.21 folder (--retail-game; CMake: KP_GAME_DIR)", ""
         game, hashes = play.retail_game, play.retail_hashes
+    elif spec.game == "effects":
+        game = str(content.effects_folder(Path(play.game)))
     args = ["--renderer", play.renderer, "--recording", str(recording), "--game", game, *play.options]
     if spec.api == "retail":
         args.append("--guard")
     frames, frame_options = saved_frames(play, spec)
     args += frame_options
     if kind == "picture":
-        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames)
+        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, refuses=spec.refuses)
 
     code, text_out, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:
@@ -371,6 +396,7 @@ def main() -> int:
         p.error("--retail-game needs --retail-hashes")
     if a.cmd == "content":
         content.build(Path(a.dir))
+        content.build_effects(Path(a.dir))
     elif a.cmd == "scenes":
         cmd_scenes(a.outdir)
     elif a.cmd == "play":

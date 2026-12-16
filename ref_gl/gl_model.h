@@ -163,6 +163,7 @@ typedef struct msurface_s
 	struct	msurface_s	*texturechain;
 	struct  msurface_s	*lightmapchain;
 	struct entity_s	*alpha_entity;		// on the translucent chain: the brush entity it belongs to (NULL = the world)
+	int			alpha_frame;		// the frame (r_framecount) a brush entity put it on the chain
 
 	mtexinfo_t	*texinfo;
 
@@ -311,16 +312,12 @@ void	Mod_ClearAll (void);
 model_t *Mod_ForName (char *name, qboolean crash);
 extern model_t	*loadmodel;				// the model being loaded (gl_model.c)
 float	Mod_LinearToSrgb (float x);
+qboolean Mod_LumpFits (int fileofs, int filelen, int size, int filesize);	// a lump inside a file of filesize bytes, in whole items
 void	LP_LoadMapFile (model_t *map);		// the map's light paint file (maps/NAME.pnt)
 mleaf_t *Mod_PointInLeaf (vec3_t p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);
 
 void	Mod_Modellist_f (void);
-
-void	*Hunk_Begin (int maxsize);
-void	*Hunk_Alloc (int size);
-int		Hunk_End (void);
-void	Hunk_Free (void *base);
 
 void	Mod_FreeAll (void);
 void	Mod_Shutdown (void);

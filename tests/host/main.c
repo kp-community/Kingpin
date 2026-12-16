@@ -386,9 +386,11 @@ static void Options (int argc, char **argv)
 	}
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
-	// null renderer draws; a demo ends at its end instead of holding its last frame; the server's random numbers repeat
+	// null renderer draws; a demo ends at its end instead of holding its last frame; the server's random numbers repeat;
+	// the join-server menu neither asks the master server nor reads the base folder's server list, which name hosts
+	// outside the machine
 	AddArgs (argv[0], "+set", "noudp", "1", "+set", "con_loglevel", "warn", "+set", "cl_demowait", "0", "+set", "sv_seed", "1",
-		NULL);
+		"+set", "cl_master", "\"\"", "+set", "cl_serverlist", "\"\"", NULL);
 	// server mode: a dedicated server that is not public, so it opens no socket of its own (GameSpy's)
 	if (server)
 		AddArgs ("+set", "dedicated", "1", "+set", "public", "0", NULL);
@@ -432,6 +434,14 @@ static qboolean CheckFrame (int frame)
 	return true;
 }
 
+// moves the virtual clock to ms and sets curtime, the netchan's clock, from it, as the engine's main loop does before
+// each frame
+static void SetClock (int ms)
+{
+	host_time = ms;
+	Sys_Milliseconds ();
+}
+
 // the frames, until Sys_Quit; false when the run failed first
 static qboolean Run (void)
 {
@@ -448,7 +458,7 @@ static qboolean Run (void)
 				Cbuf_AddText ("\n");
 			}
 
-		host_time += msec;
+		SetClock (host_time + msec);
 		sys_frame_exact_ms = msec;
 		Qcommon_Frame (msec);
 		Clrec_Tick ();
@@ -493,7 +503,7 @@ static qboolean RunServer (void)
 			return false;
 		}
 
-		host_time = next;
+		SetClock (next);
 		Svrec_Wake (next, next - now);
 		Host_Release (next);
 		Svclient_Frame (next);

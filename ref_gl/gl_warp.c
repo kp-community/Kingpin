@@ -31,6 +31,8 @@ image_t	*sky_images[6];
 msurface_t	*warpface;
 
 #define	SUBDIVIDE_SIZE	64
+#define	MAX_WARP_VERTS	60		// the most vertexes SubdividePolygon takes (its arrays have room for 64)
+#define	WARP_RANGE		16384.0		// the largest coordinate of a vertex of a warped face (the retail maps' are within 4100)
 //#define	SUBDIVIDE_SIZE	1024
 
 void BoundPoly (int numverts, float *verts, vec3_t mins, vec3_t maxs)
@@ -38,8 +40,13 @@ void BoundPoly (int numverts, float *verts, vec3_t mins, vec3_t maxs)
 	int		i, j;
 	float	*v;
 
-	mins[0] = mins[1] = mins[2] = 9999;
-	maxs[0] = maxs[1] = maxs[2] = -9999;
+	VectorClear (mins);
+	VectorClear (maxs);
+	if (numverts > 0)
+	{
+		VectorCopy (verts, mins);
+		VectorCopy (verts, maxs);
+	}
 	v = verts;
 	for (i=0 ; i<numverts ; i++)
 		for (j=0 ; j<3 ; j++, v++)
@@ -59,7 +66,7 @@ void SubdividePolygon (int numverts, float *verts)
 	float		*vert;
 	glpoly_t	*poly;
 
-	if (numverts > 60)
+	if (numverts > MAX_WARP_VERTS)
 		ri.Sys_Error (ERR_DROP, "numverts = %i", numverts);
 
 	BoundPoly (numverts, verts, mins, maxs);
@@ -156,6 +163,10 @@ void GL_SubdivideSurface (msurface_t *fa)
 
 	warpface = fa;
 
+	if (fa->numedges > MAX_WARP_VERTS)
+		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a warped face has %i edges in %s (at most %i)", fa->numedges, loadmodel->name,
+			MAX_WARP_VERTS);
+
 	//
 	// convert edges back to a normal polygon
 	//
@@ -168,6 +179,9 @@ void GL_SubdivideSurface (msurface_t *fa)
 			vec = loadmodel->vertexes[loadmodel->edges[lindex].v[0]].position;
 		else
 			vec = loadmodel->vertexes[loadmodel->edges[-lindex].v[1]].position;
+		// a face is cut into pieces of 64 units, so a vertex far outside any map (or not a number) would make millions of them
+		if (!(fabs (vec[0]) <= WARP_RANGE && fabs (vec[1]) <= WARP_RANGE && fabs (vec[2]) <= WARP_RANGE))
+			ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a vertex of a warped face is out of range in %s", loadmodel->name);
 		VectorCopy (vec, verts[numverts]);
 		numverts++;
 	}
@@ -448,6 +462,9 @@ void R_AddSkySurface (msurface_t *fa)
 	// calculate vertex values for sky box
 	for (p=fa->polys ; p ; p=p->next)
 	{
+		if (p->numverts > MAX_CLIP_VERTS - 2)
+			ri.Sys_Error (ERR_DROP, "R_AddSkySurface: a sky face has %i edges in %s (at most %i)", p->numverts, r_worldmodel->name,
+				MAX_CLIP_VERTS - 2);
 		for (i=0 ; i<p->numverts ; i++)
 		{
 			VectorSubtract (p->verts[i], r_origin, verts[i]);

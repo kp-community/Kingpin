@@ -30,6 +30,7 @@ See the GNU General Public License for more details.
 static short			snd_sdl_ring[SNDDMA_BUFFER_SIZE / sizeof (short)];
 static atomic_int		snd_sdl_pos;		// the play position in the ring, in bytes
 static SDL_AudioStream	*snd_sdl_stream;
+static qboolean			snd_sdl_locked;		// the main thread holds the stream's lock
 static cvar_t			*s_focus;
 
 // SDL's audio thread: gives the stream the BYTES it needs (whole sample frames). What was taken is cleared: when the mixer
@@ -99,6 +100,7 @@ void SNDDMA_Shutdown (void)
 	dma.buffer = NULL;
 	if (!snd_sdl_stream)
 		return;
+	SNDDMA_Submit ();		// not left locked by an error in the middle of painting
 	SDL_DestroyAudioStream (snd_sdl_stream);
 	snd_sdl_stream = NULL;
 	SDL_QuitSubSystem (SDL_INIT_AUDIO);
@@ -110,13 +112,24 @@ int SNDDMA_GetDMAPos (void)
 	return snd_sdl_pos / (dma.samplebits / 8);
 }
 
-// the ring is always there to paint into, and the mixer paints where the device has not come to yet: nothing to lock
+// the mixer and the clear write the ring between these two. SDL runs the callback with the stream's lock held, so the
+// callback waits for the mixer. Nothing in between may call an SDL function that takes the device's lock: the audio
+// thread takes that lock before the stream's. An engine error between the two (a longjmp) leaves the lock held; the
+// next SNDDMA_BeginPainting does not take it again (it is recursive, so one Submit would not release it), and its
+// Submit does
 void SNDDMA_BeginPainting (void)
 {
+	if (snd_sdl_stream && !snd_sdl_locked)
+		snd_sdl_locked = SDL_LockAudioStream (snd_sdl_stream);
 }
 
 void SNDDMA_Submit (void)
 {
+	if (snd_sdl_locked)
+	{
+		SDL_UnlockAudioStream (snd_sdl_stream);
+		snd_sdl_locked = false;
+	}
 }
 
 // the device goes on playing while the window is not active: muted then, unless s_focus is 0

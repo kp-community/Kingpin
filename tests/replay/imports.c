@@ -473,6 +473,11 @@ static void Imp_Log_Event (int area, int level, const char *event, const char *f
 
 static void Imp_Log_Printf (int area, int level, const char *fmt, ...)
 {
+	va_list		ap;
+
+	va_start (ap, fmt);
+	Rec_LogV (fmt, ap);
+	va_end (ap);
 }
 
 static unsigned char	log_max[LA_NUM];	// all zero: the renderer formats no log records

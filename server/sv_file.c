@@ -125,10 +125,12 @@ static int32_t KP_EXT_CALL SV_FileLoad (const char *path, void **data, uint32_t 
 		break;
 	case FS_MODULE_IO_ERROR:
 		return KP_FILE_IO_ERROR;
+	case FS_MODULE_TOO_LARGE:
+		return KP_FILE_TOO_LARGE;
 	default:
 		return KP_FILE_NOT_FOUND;
 	}
-	if (len < 0 || (unsigned)len > KP_FILE_MAX_SIZE)		// before anything is read; a negative length is a file of 2 GiB or more
+	if (len < 0 || (unsigned)len > KP_FILE_MAX_SIZE)		// before anything is read
 	{
 		fclose (f);
 		return KP_FILE_TOO_LARGE;
