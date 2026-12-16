@@ -26,6 +26,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/hashes/windows/` | the picture scenes' hash files, one per scene, for x86 and x64 |
 | `replay/hashes/windows-retail/` | the retail scenes' hash files |
 | `host/`, `game/` | the headless test host and its stub game (see "The headless test host") |
+| `unit/` | the unit tests, one program per unit, with Acutest (see "Unit tests") |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
@@ -1073,6 +1074,44 @@ lookup. A message that the vendored parser's validation always reaches first is 
 check behind it cannot be reached). Not covered here: the checks whose inputs are a size or a count of hostile scale
 and the comparison of a replacement with its original
 (`r_modeldigest`, the kp-tools corpus).
+
+## Unit tests
+
+A unit test checks one source file of the engine on its own, without the engine around it: `tests/unit/test_<unit>.c` is a
+program that links the unit's `.c` file (or the few it needs) with `fakes.c`, which stands in for the engine services the unit
+calls, and the test controls those fakes. The unit's own code is the engine's, not a copy. The tests are written with
+[Acutest](https://github.com/mity/acutest) (`tests/unit/acutest.h`, one header, MIT licence kept in its header: the version
+of commit `31751b4089c93b46a9fd8a8183a695f772de66de`, 2024-01-24, SHA-256
+`dd7be5716a7811ae2d967c0e6e660393291583ba3e1712d4083570337ab3f619`; Acutest has no tagged releases). They build and run
+on every platform and every compiler of CI, with the sanitizers. Their CTest names start with `unit.`; they carry the label
+`unit`, which the loader tests (see "The loader tests") also carry, so `-L ^unit$` runs both and `-R ^unit\.` only these:
+
+```
+ctest --test-dir build/linux-gcc -R ^unit\. --output-on-failure
+build/linux-gcc/tests/unit/test_netchan --list              # the tests of a program
+build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, or part of it)
+```
+
+| Path | What |
+|---|---|
+| `unit/acutest.h` | the test framework (not changed) |
+| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`), and the few functions of `q_shared.c` the units use |
+| `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
+
+To add a unit test:
+
+1. Write `tests/unit/test_<unit>.c`: `#include "acutest.h"` and `"fakes.h"`, one `static void test_...(void)` per case with
+   `TEST_CHECK` (the test goes on after a failure) or `TEST_ASSERT` (it stops), and a `TEST_LIST` at the end. Start every
+   case with `Fake_Reset ()`, so it does not depend on the one before; each case also runs in its own process.
+2. Add one line to `tests/unit/CMakeLists.txt`: `kp_unit_test(<unit> <the unit's .c files, relative to tests/unit>)`.
+3. When the unit calls an engine function `fakes.c` lacks, the link fails and names it: add the fake to `fakes.c` (keep
+   it small, with the test's view in `fakes.h`), not a second copy of the engine's code. A unit that needs a lot of the engine
+   is not ready for a unit test: split the part that does not need it into its own file first (as `msg.c` was from
+   `common.c`).
+4. Seed any randomness (`test_netchan.c` has a seeded generator): a run must give the same result every time.
+
+The program is built as the engine is (its compiler flags, `-Werror` where CI sets it), so a warning in a test fails the
+build.
 
 ## Python checks
 
