@@ -1179,6 +1179,21 @@ def menu_maps_missing() -> Scene:
     return s
 
 
+@scene
+def menu_maplist_lf() -> Scene:
+    """The start-server menu reads a maps.lst whose lines end with line feeds only, the last one all in capitals, and
+    offers every map of it: the first, the second and the third, which is the last, are each chosen and started (the
+    maps are not on disk, so each start ends in a message naming the map)."""
+    s = new(menu_maplist_lf)
+    s.home_files["maps.lst"] = 'aaa "Alpha"\nbbb "Beta"\nCCC "GAMMA"\n'
+    for n in range(3):
+        # the menu keeps its cursor on "begin" from the round before: Down from there wraps to the map list
+        keys = ["d_arrow"] * (n > 0) + ["r_arrow"] * n + ["d_arrow"] * 9 + ["enter"]
+        con(s, 140 + 20 * n, "menu_startserver", "host_key " + " ".join(keys))
+    s.prints += ["Can't find maps/AAA.bsp", "Can't find maps/BBB.bsp", "Can't find maps/CCC.bsp"]
+    return s
+
+
 # ---- casings and the view weapon's animation events (client/cl_casings.c, cl_anim.c, cl_animcore.c) ----
 
 BOX_FRAMES, BOX_EJECT = BOX.removesuffix(".md2") + ".frames", BOX.removesuffix(".md2") + ".eject"
