@@ -36,8 +36,6 @@ typedef struct
 	HINSTANCE hinstOpenGL;	// HINSTANCE for the OpenGL library
 
 	qboolean minidriver;
-
-	FILE *log_fp;
 } glwstate_t;
 
 extern glwstate_t glw_state;

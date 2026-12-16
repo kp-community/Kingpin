@@ -111,7 +111,6 @@ cvar_t	*gl_ext_multitexture;
 cvar_t	*gl_ext_pointparameters;
 cvar_t	*gl_ext_compiled_vertex_array;
 
-cvar_t	*gl_log;
 cvar_t	*gl_bitdepth;
 cvar_t	*gl_drawbuffer;
 cvar_t  *gl_driver;
@@ -1532,7 +1531,7 @@ static const struct
 
 	// drawing
 	{ &gl_modulate,					"gl_modulate",				"1",		0 },
-	{ &gl_log,						"gl_log",					"0",		0 },
+	{ &gl_debug,					"gl_debug",					"0",		0 },
 	{ &gl_bitdepth,					"gl_bitdepth",				"0",		0 },
 	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
@@ -1852,6 +1851,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 
 	// the GL 2.1 core entry points, buffers and programs
 	GLC_Init ();
+	GLD_Init ();
 	if ( !GLC_OkForGpuPath () )
 	{
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
@@ -1903,6 +1903,7 @@ void R_Shutdown (void)
 		"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
 		glb_stats.buffers, glb_stats.static_bytes, glb_stats.stream_bytes);
 
+	GLD_Shutdown ();
 	GLC_Shutdown ();
 
 	GL_ShutdownImages ();
@@ -1943,17 +1944,6 @@ void R_BeginFrame (float camera_separation)
 	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified || gl_multisample->modified )
 	{	// FIXME: only restart if CDS is required
 		vid_ref->modified = true;
-	}
-
-	if ( gl_log->modified )
-	{
-		GLimp_EnableLogging( gl_log->value );
-		gl_log->modified = false;
-	}
-
-	if ( gl_log->value )
-	{
-		GLimp_LogNewFrame();
 	}
 
 	vid_gamma->modified = false;

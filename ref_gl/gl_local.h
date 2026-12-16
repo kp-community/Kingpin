@@ -254,7 +254,7 @@ extern cvar_t	*gl_particle_att_c;
 extern	cvar_t	*gl_nosubimage;
 extern	cvar_t	*gl_bitdepth;
 extern	cvar_t	*gl_mode;
-extern	cvar_t	*gl_log;
+extern	cvar_t	*gl_debug;		// 1: the driver's debug messages of severity high and medium go to the log, 2: all (gl_debug.c)
 extern	cvar_t	*gl_lightmap;
 extern	cvar_t	*gl_shadows;
 extern	cvar_t	*gl_shadowstyle;		// 0 = Kingpin 1.21 shadows (opaque), 1 = the community patch's (blended, fading with height)
@@ -862,7 +862,4 @@ extern const glimp_t	glimp_wgl;
 extern const glimp_t	glimp_sdl;
 qboolean	GLimp_SDLUsable (void);		// glw_sdl.c: SDL3 is in the process, new enough for this renderer
 void		R_WindowResized (int w, int h);	// gl_rmain.c: CheckResize found a new client size
-
-void		GLimp_EnableLogging( qboolean enable );
-void		GLimp_LogNewFrame( void );
 

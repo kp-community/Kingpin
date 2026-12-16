@@ -295,7 +295,8 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs |
-| `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), and in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
+| `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
+| `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): `kingpin.exe` with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); label `server` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server`. The library exports `GetGameExtensions`, so this is also the extension interface's probe: `kphost` registers the extension `KP_DRAFT_TEST_1`, and the library's `Init` ends the scenario if its lookups gave a wrong answer |
@@ -379,10 +380,13 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   the client's own scratch fields (`flamejunc_head`, `last_time`...) and the server's are left out.
 - `pkt` is a datagram the client read (`refused=1` when the netchan's incoming sequence is not the datagram's after it; `pkt oob "..."` for an
   out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
-  command.
+  command. In what the client sends (`out` and `out oob`) the digits of the userinfo `ver` (the client's release,
+  `\ver\122`) are `#`s, so a release or a branch with another release number gives the same log.
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
   prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
-  It is what the client computes in floating point from the state.
+  It is what the client computes in floating point from the state. The null renderer writes the release the client
+  draws (`v` and `KP_RELEASE`: the console's bottom right while it loads, the menus' bottom left) as one line
+  `release Y` in place of its characters, so the `2d` section is the same for every release.
 
 **The hash file** (`host/hashes/<demo>.clhash`) is what `--bless` writes from the first play's log:
 
@@ -703,7 +707,8 @@ file demos/rigdemo.dm2 sha256=<16 hex>
   says where it starts. It is the check that what the clients receive did not change. A datagram that holds the
   server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
   not move it.
-- `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames. A console line that holds the
+  version text (the output of `serverinfo`) is hashed with `<version>` in its place, as a datagram is.
 - `file PATH sha256=`: one line for each `file` line of the scenario (a `serverrecord` scenario has one), the first 16
   hex digits of the SHA-256 of the file every play wrote.
 - `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the

@@ -131,10 +131,6 @@ void Sys_AllowTaskSwitch (void)
 {
 }
 
-void Sys_CopyProtect (void)
-{
-}
-
 void Sys_CrashReport (const char *why, void *exception_pointers)
 {
 }

@@ -42,7 +42,7 @@ cvar_t		*vid_size;			// "WxH": a size of the player's choosing; when valid it ov
 cvar_t		*vid_nativefs;		// 1: fullscreen at the desktop's size (no display mode change), and the window is resizable
 
 #ifdef _WIN32
-HWND		cl_hwnd;			// the game window (CD audio's notifications, cd_win.c); NULL while there is none
+HWND		cl_hwnd;			// the game window; NULL while there is none
 #endif
 
 static SDL_SharedObject	*reflib_library;	// the renderer
@@ -311,7 +311,7 @@ static void VID_ForgetWindow (void)
 ** VID_Activate
 **
 ** The window gained or lost the focus, or was minimised or restored: the game is active while the window has the
-** focus and is not minimised. Input, CD audio and sound follow; while inactive the mouse is released at once.
+** focus and is not minimised. Input and sound follow; while inactive the mouse is released at once.
 */
 static void VID_Activate (qboolean focused, qboolean minimized)
 {
@@ -325,13 +325,11 @@ static void VID_Activate (qboolean focused, qboolean minimized)
 	{
 		IN_Activate (false);
 		IN_DeactivateMouse ();		// release the mouse now, not at the next frame
-		CDAudio_Activate (false);
 		S_Activate (false);
 	}
 	else
 	{
 		IN_Activate (true);
-		CDAudio_Activate (true);
 		S_Activate (true);
 	}
 #ifdef _WIN32
@@ -426,7 +424,7 @@ VID_MessageHook
 
 Each message SDL's message loop takes from the queue, before SDL handles it. SDL makes the characters of every key
 press; the console key's are not made: it opens and closes the console, so it types nothing (not even a dead key)
-whatever the keyboard layout puts on it. The CD's notifications go to cd_win.c, which loops its tracks on them.
+whatever the keyboard layout puts on it.
 ================
 */
 static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
@@ -435,11 +433,6 @@ static bool SDLCALL VID_MessageHook (void *userdata, MSG *msg)
 	{
 		DispatchMessage (msg);
 		return false;	// SDL does not translate or dispatch it
-	}
-	if (msg->message == MM_MCINOTIFY)
-	{
-		CDAudio_MessageHandler (msg->hwnd, msg->message, msg->wParam, msg->lParam);
-		return false;
 	}
 	return true;
 }

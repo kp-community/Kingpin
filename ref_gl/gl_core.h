@@ -34,6 +34,8 @@ See the GNU General Public License for more details.
 
 typedef ptrdiff_t	glc_sizeiptr;		/* GLsizeiptr */
 typedef char		glc_char;			/* GLchar */
+typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
+	const glc_char *message, const void *user);	/* GLDEBUGPROC */
 
 #define GLC_ARRAY_BUFFER				0x8892
 #define GLC_ELEMENT_ARRAY_BUFFER		0x8893
@@ -111,6 +113,8 @@ qboolean GLC_Extension (const char *name);			// the driver lists the extension (
 qboolean GLC_NameInList (const char *list, const char *name);	// name is a whole word of the space-separated list (an extension string)
 void     GLC_SelfTest_Register (void);			// used by GLC_Init / GLC_Shutdown (gl_selftest.c)
 void     GLC_SelfTest_Unregister (void);
+void     GLD_Init (void);						// gl_debug.c: the driver's debug messages to the log, when gl_debug asks for them (after GLC_Init)
+void     GLD_Shutdown (void);					// before the context goes: unhooks them and logs the totals
 
 /* ---- entry points (GL 2.1 core names, loaded by GLC_Init; NULL when absent) --------------------------------- */
 

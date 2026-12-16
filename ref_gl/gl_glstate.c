@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  *
  * A glGet* makes a threaded driver finish the work it has queued (the lag trace found 68-100 ms stalls inside
  * glGetFloatv (GL_MODELVIEW_MATRIX) in R_SetupGL). The qgl entry points of the matrix calls, glBlendFunc, glEnable /
- * glDisable and glFogfv are wrapped once after QGL_Init (and again after GLimp_EnableLogging swaps the pointers): every
+ * glDisable and glFogfv are wrapped once after QGL_Init: every
  * call still goes to GL, and a copy of the matrix stacks, the blend function, the fog switch and the fog colour is kept
  * here. The matrices are multiplied in double and stored as float, in the order the code issues the calls (GL
  * post-multiplies). Where the renderer builds a matrix itself (the view in R_SetupGL, the perspective of MYgluPerspective)

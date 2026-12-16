@@ -579,7 +579,7 @@ NET
 #define	MAX_MSGLEN		1400		// max length of a message
 #define	PACKET_HEADER	10			// two ints and a short
 
-typedef enum {NA_LOOPBACK, NA_BROADCAST, NA_IP, NA_IPX, NA_BROADCAST_IPX} netadrtype_t;
+typedef enum {NA_LOOPBACK, NA_BROADCAST, NA_IP} netadrtype_t;
 
 typedef enum {NS_CLIENT, NS_SERVER} netsrc_t;
 
@@ -588,7 +588,6 @@ typedef struct
 	netadrtype_t	type;
 
 	byte	ip[4];
-	byte	ipx[10];
 
 	unsigned short	port;
 } netadr_t;
@@ -982,7 +981,6 @@ qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 qboolean	Sys_FileIsRegular (FILE *f, long long *size);	// an open file is a regular file, not a folder or a device; *size (if not NULL) is its length
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
-void	Sys_CopyProtect (void);
 void	Sys_AllowTaskSwitch (void);	// Com_Error calls it: the player can switch away from the game again (Windows: Alt+Tab, even with win_allowalttab 0)
 extern	cvar_t	*win_allowalttab;	// the options menu's Alt+Tab setting (win32/win_focus.c, unix/sys_unix.c)
 extern	unsigned	sys_frame_time;	// the time of the message pump's latest pass, in milliseconds

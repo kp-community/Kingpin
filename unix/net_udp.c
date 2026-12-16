@@ -21,7 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /*
  * net_udp.c: the network layer of qcommon.h on BSD sockets, the Linux side of win32/net_wins.c: the loopback buffers
  * of the local player, UDP with broadcast, and the same cvars (ip, ip_hostport / hostport / port, ip_clientport /
- * clientport, noudp, net_shownet). There is no IPX. Errors are reported as on Windows, with the system's text.
+ * clientport, noudp, net_shownet). Errors are reported as on Windows, with the system's text.
  */
 
 #define KPLOG_AREA	LA_NET		// this file's prints are in this log area (qcommon.h, kplog.h)
@@ -128,7 +128,7 @@ char	*NET_AdrToString (netadr_t a)
 	else if (a.type == NA_IP)
 		Com_sprintf (s, sizeof(s), "%i.%i.%i.%i:%i", a.ip[0], a.ip[1], a.ip[2], a.ip[3], ntohs(a.port));
 	else
-		Com_sprintf (s, sizeof(s), "%02x%02x%02x%02x:%02x%02x%02x%02x%02x%02x:%i", a.ipx[0], a.ipx[1], a.ipx[2], a.ipx[3], a.ipx[4], a.ipx[5], a.ipx[6], a.ipx[7], a.ipx[8], a.ipx[9], ntohs(a.port));
+		Com_sprintf (s, sizeof(s), "broadcast:%i", ntohs(a.port));
 
 	return s;
 }
@@ -335,8 +335,6 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 		return;
 	}
 
-	if (to.type == NA_IPX || to.type == NA_BROADCAST_IPX)
-		return;		// no IPX
 	if (to.type != NA_BROADCAST && to.type != NA_IP)
 		Com_Error (ERR_FATAL, "NET_SendPacket: bad address type");
 

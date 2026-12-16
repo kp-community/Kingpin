@@ -27,6 +27,13 @@ if(WIN32)
 		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/dlloss.py" --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}")
 	set_tests_properties(host.engine_download_loss PROPERTIES LABELS "host;retail" TIMEOUT 300 SKIP_RETURN_CODE 77)
+	# the crash report (win32/sys_crash.c): the engine with the null renderer, started with sys_testcrash 1 and +crash, on the
+	# generated content the replay tests write; no retail data
+	add_test(NAME host.crash_report
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/crash.py" --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game "${CMAKE_CURRENT_BINARY_DIR}/../replay/game"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/out/crash")
+	set_tests_properties(host.crash_report PROPERTIES FIXTURES_REQUIRED replay_data LABELS "host;generated" TIMEOUT 300)
 	return()
 endif()
 

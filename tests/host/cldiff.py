@@ -41,8 +41,9 @@ Also the hashes of a log, which the hash files hold: for a client-state log (`st
 line), ev (the events), ticks (the tick lines) and 16 bits per ten frames of state and events; for a server log
 (`server_hashes`, svhash) the same of its state and events, and of its datagrams, all of them and each client's, and
 of its trace (the game-interface calls of its ge and gi lines: how many, each kind's hash, blocks of ten frames). A
-server log's version line, like its host line, is in no hash: a release does not move them. A datagram that holds
-the version text (a status reply) is hashed with the symbol <version> in its place.
+server log's version line, like its host line, is in no hash: a release does not move them. A datagram or a console
+line that holds the version text (a status reply, serverinfo's output) is hashed with the symbol <version> in its
+place.
 
 With --normalise two server logs are compared with their challenges and spawn counts as symbols (`normalised`), so
 what is left differs only where the server did something else.
@@ -169,6 +170,7 @@ def server_hashes(log: Log) -> dict[str, str]:
         return [x.replace(version, "<version>") for x in lines] if version else lines
 
     wire = symbolic([x for g in log.groups for x in g.wire])
+    events = symbolic([x for g in log.groups for x in g.events])
     trace = [x for g in log.groups for x in g.game]
     clients = sorted({wire_client(x) for x in wire}, key=int)
     return {
@@ -178,8 +180,8 @@ def server_hashes(log: Log) -> dict[str, str]:
         "per": ",".join(f"{n}:{sha_lines([x for x in wire if wire_client(x) == n], 16)}" for n in clients),
         "wire_blocks": blocks_of(log, lambda g: symbolic(g.wire)),
         "q": sha_lines([x for g in log.groups for x in g.state], 16),
-        "ev": sha_lines([x for g in log.groups for x in g.events], 16),
-        "state_blocks": blocks_of(log, lambda g: g.state + g.events),
+        "ev": sha_lines(events, 16),
+        "state_blocks": blocks_of(log, lambda g: g.state + symbolic(g.events)),
         "calls": str(len(trace)),
         "ge": sha_lines([x for x in trace if x.startswith("ge ")], 16),
         "gi": sha_lines([x for x in trace if x.startswith("gi ")], 16),

@@ -27,7 +27,6 @@ extern	HINSTANCE	global_hInstance;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
-extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
 
 // a file the log writes to (kplog.h)
 struct kplog_file_s
@@ -48,6 +47,3 @@ void WIN_FocusEvent (int change, HWND other, DWORD now);	// the "win.focus" even
 void VID_WinState (int level);			// the "win.state" event at that log level
 
 void Sys_CreateSessionWindow (void);	// sys_win.c: the hidden window that receives logoff and shutdown
-
-LONG CDAudio_MessageHandler (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);	// cd_win.c: MM_MCINOTIFY
-

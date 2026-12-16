@@ -989,7 +989,7 @@ qboolean Cmd_LocalOnly (char *name)
 		"gl_driver", "vid_ref",
 		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
 		"r_modeltest", "r_fxtest", "r_pbrtest",
-		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap"
+		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap", "crash"
 	};
 	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];
 	int		i;

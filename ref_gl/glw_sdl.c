@@ -25,7 +25,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #ifdef _WIN32
-#include "glw_win.h"				// glw_state.log_fp: qgl_win.c's gl_log file, closed with the window as glw_imp.c does
+#include "glw_win.h"
 #endif
 #include <SDL3/SDL.h>
 
@@ -83,11 +83,6 @@ static void GLimp_Shutdown_sdl( void )
 		SDL_GL_UnloadLibrary();
 		glw_libloaded = false;
 	}
-	if ( glw_state.log_fp )
-	{
-		fclose( glw_state.log_fp );
-		glw_state.log_fp = NULL;
-	}
 #endif
 	gl_state.fullscreen = false;
 }
@@ -118,6 +113,8 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
+		if ( gl_debug && gl_debug->value > 0 )
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG );	// the driver reports more in a debug context (gl_debug.c)
 
 		if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
 			continue;		// where the window's pixel format is chosen with it (X11)

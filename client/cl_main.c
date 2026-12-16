@@ -1345,7 +1345,6 @@ void CL_PingServers_f (void)
 	char		name[32];
 	char		*adrstring;
 	cvar_t		*noudp;
-	cvar_t		*noipx;
 
 	NET_Config (true);		// allow remote
 
@@ -1361,14 +1360,6 @@ void CL_PingServers_f (void)
 	if (!noudp->value)
 	{
 		adr.type = NA_BROADCAST;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
-	}
-
-	noipx = Cvar_Get ("noipx", "0", CVAR_NOSET);
-	if (!noipx->value)
-	{
-		adr.type = NA_BROADCAST_IPX;
 		adr.port = BigShort(PORT_SERVER);
 		Netchan_OutOfBandPrint (NS_CLIENT, adr, "info %i", PROTOCOL_VERSION);
 	}
@@ -3480,7 +3471,6 @@ void CL_Frame (int msec)
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
 	LAG_T (t_snd1);
 
-	CDAudio_Update();
 	S_MusicUpdate ();
 
 	// advance local effects for next frame

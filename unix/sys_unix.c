@@ -303,11 +303,6 @@ SERVICES OF THE WINDOWS VERSION
 ========================================================================
 */
 
-// no CD check: the game data is all on disk
-void Sys_CopyProtect (void)
-{
-}
-
 // nothing blocks switching away from the game
 void Sys_AllowTaskSwitch (void)
 {
