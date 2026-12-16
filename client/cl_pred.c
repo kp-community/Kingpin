@@ -21,6 +21,38 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 
+// what one prediction reads. Everything pointed to is borrowed for the call
+typedef struct
+{
+	// from the last snapshot
+	pmove_state_t	base;			// the server's player movement state
+
+	// from the channel
+	int				ack;			// last command the server has run
+	int				current;		// sequence the next command will get
+	qboolean		snap_nearest;	// the server rounds positions to the nearest eighth
+
+	// from input
+	const usercmd_t	*cmds;			// ring of CMD_BACKUP commands, by sequence
+	usercmd_t		pending;		// the command that would be sent now (cl_async)
+	int				pending_msec;	// the time it covers; 0 = none
+	vec3_t			viewangles;		// the client's own view angles
+
+	// from the frame loop
+	int				realtime;		// milliseconds
+	float			frametime;		// seconds
+	float			move_frac;		// the part of this frame's time the commands do not cover, in milliseconds
+	qboolean		async;			// several frames are drawn per command
+
+	// settings
+	qboolean		predict;		// cl_predict
+
+	// the world, as pmove_t takes it
+	trace_t			(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
+	int				(*pointcontents) (vec3_t point);
+} predin_t;
+
+
 
 /*
 ===================
@@ -286,11 +318,15 @@ int		CL_PMpointcontents (vec3_t point)
 
 /*
 =================
-CL_PredictMovement
+CL_PmVehicle
 
-Sets cl.predicted_origin and cl.predicted_angles
+The vehicles' movement carries state from one Pmove to the next, so they are predicted from the commands sent only
 =================
 */
+static qboolean CL_PmVehicle (int pm_type)
+{
+	return pm_type >= PM_HOVERCAR && pm_type <= PM_CAR;
+}
 
 /*
 =================
@@ -300,51 +336,47 @@ A rise of step (in 1/8 units) on the ground by one command is a stair step: the 
 the next frames. Returns whether it was one.
 =================
 */
-// the vehicles' movement carries state from one Pmove to the next, so they are predicted from the commands sent only
-static qboolean CL_PmVehicle (int pm_type)
-{
-	return pm_type >= PM_HOVERCAR && pm_type <= PM_CAR;
-}
-
-static qboolean CL_StepSmooth (int step, const pmove_t *pm)
+static qboolean CL_StepSmooth (const predin_t *in, int step, const pmove_t *pm)
 {
 	if (step > 63 && step < 160 && (pm->s.pm_flags & PMF_ON_GROUND) )
 	{
 		cl.predicted_step = step * 0.125;
-		cl.predicted_step_time = cls.realtime - cls.frametime * 500;
+		cl.predicted_step_time = in->realtime - in->frametime * 500;
 		return true;
 	}
 	return false;
 }
 
-void CL_PredictMovement (void)
+/*
+=================
+CL_Predict
+
+Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and sets
+cl.predicted_origin and cl.predicted_angles. What it reads is in in; it prints only the "exceeded CMD_BACKUP" line.
+=================
+*/
+static void CL_Predict (const predin_t *in)
 {
 	int			ack, current;
 	int			frame;
-	usercmd_t	*cmd;
+	const usercmd_t	*cmd;
 	pmove_t		pm;
 	int			i;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
 	static int	step_seq, pending_step_seq;	// the commands whose stair step has been taken (sent, pending)
 
-	if (cls.state != ca_active)
-		return;
-
-	if (cl_paused->value)
-		return;
-
-	if (!cl_predict->value || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
+	if (!in->predict || (in->base.pm_flags & PMF_NO_PREDICTION))
 	{	// just set angles
 		for (i=0 ; i<3 ; i++)
 		{
-			cl.predicted_angles[i] = cl.viewangles[i] + SHORT2ANGLE(cl.frame.playerstate.pmove.delta_angles[i]);
+			cl.predicted_angles[i] = in->viewangles[i] + SHORT2ANGLE(in->base.delta_angles[i]);
 		}
 		return;
 	}
 
-	ack = cls.netchan.incoming_acknowledged;
-	current = cls.netchan.outgoing_sequence;
+	ack = in->ack;
+	current = in->current;
 
 	// if we are too far out of date, just freeze
 	if (current - ack >= CMD_BACKUP)
@@ -356,22 +388,22 @@ void CL_PredictMovement (void)
 
 	// copy current state to pmove
 	memset (&pm, 0, sizeof(pm));
-	pm.trace = CL_PMTrace;
-	pm.pointcontents = CL_PMpointcontents;
+	pm.trace = in->trace;
+	pm.pointcontents = in->pointcontents;
 
-	pm.s = cl.frame.playerstate.pmove;
+	pm.s = in->base;
 
 //	SCR_DebugGraph (current - ack - 1, 0);
 
 	frame = 0;
 
-	pm_snap_nearest = cls.snapfix;	// the server rounds this client's position the same way (kpded2's "snp")
+	pm_snap_nearest = in->snap_nearest;	// the server rounds this client's position the same way (kpded2's "snp")
 
 	// run frames
 	while (++ack < current)
 	{
 		frame = ack & (CMD_BACKUP-1);
-		cmd = &cl.cmds[frame];
+		cmd = &in->cmds[frame];
 
 		pm.cmd = *cmd;
 		Pmove (&pm);
@@ -391,29 +423,26 @@ void CL_PredictMovement (void)
 	// the stair step of the last command sent. With cl_async several frames are drawn per command: the step is taken once
 	// per command (it restarted the smoothing on each of those frames), and not again if it was taken while the command
 	// was pending
-	if (!cl_async_on || (step_seq != current - 1 && pending_step_seq != current - 1))
+	if (!in->async || (step_seq != current - 1 && pending_step_seq != current - 1))
 	{
 		int		oldframe = (ack-2) & (CMD_BACKUP-1);
 
 		oldz = cl.predicted_origins[oldframe][2];
-		CL_StepSmooth (pm.s.origin[2] - oldz, &pm);
+		CL_StepSmooth (in, pm.s.origin[2] - oldz, &pm);
 	}
 	step_seq = current - 1;
 
 	// cl_async: the time since the last command, as the command that would be sent now. Without it the view only moved when
 	// a command went out (cl_maxfps, or about 20 a second while idle) however many frames were drawn. Vehicles keep the commands
 	// sent: their movement carries state from one Pmove to the next.
-	if (cl_pending_msec >= 1 && !CL_PmVehicle (pm.s.pm_type))
+	if (in->pending_msec >= 1 && !CL_PmVehicle (pm.s.pm_type))
 	{
-		usercmd_t	pending;
-
-		CL_PendingCmd (&pending, cl_pending_msec);
 		oldz = pm.s.origin[2];
-		pm.cmd = pending;
+		pm.cmd = in->pending;
 		Pmove (&pm);
 		frame_ran = 1;
 
-		if (pending_step_seq != current && CL_StepSmooth (pm.s.origin[2] - oldz, &pm))
+		if (pending_step_seq != current && CL_StepSmooth (in, pm.s.origin[2] - oldz, &pm))
 			pending_step_seq = current;
 	}
 	pm_snap_nearest = false;
@@ -427,10 +456,10 @@ void CL_PredictMovement (void)
 	// the commands cover whole milliseconds; the rest of the frame's exact time (under a millisecond either way, cl_main.c)
 	// is covered by the velocity, so the view moves by the same distance in every frame of a steady run. The same movement
 	// types as the pending command (spectators too), except frozen: Pmove does not move it, but keeps the server's velocity
-	if (cl_move_frac && !CL_PmVehicle (pm.s.pm_type) && pm.s.pm_type != PM_FREEZE)
+	if (in->move_frac && !CL_PmVehicle (pm.s.pm_type) && pm.s.pm_type != PM_FREEZE)
 	{
 		for (i=0 ; i<3 ; i++)
-			cl.predicted_origin[i] += pm.s.velocity[i] * 0.125 * (cl_move_frac * 0.001);
+			cl.predicted_origin[i] += pm.s.velocity[i] * 0.125 * (in->move_frac * 0.001);
 	}
 
 	if (frame_ran)
@@ -442,7 +471,7 @@ void CL_PredictMovement (void)
 		// out at cl_maxfps and frames are drawn in between, and those frames looked north (yaw 0) until the next command: the view
 		// alternated between two directions at a high frame rate. The angles are those of the last command sent, as PM_ClampAngles
 		// makes them (the origin above is the server's, which has run that command).
-		cmd = &cl.cmds[(current - 1) & (CMD_BACKUP-1)];
+		cmd = &in->cmds[(current - 1) & (CMD_BACKUP-1)];
 		if (pm.s.pm_flags & PMF_TIME_TELEPORT)
 		{
 			cl.predicted_angles[YAW] = SHORT2ANGLE(cmd->angles[YAW] + pm.s.delta_angles[YAW]);
@@ -459,4 +488,42 @@ void CL_PredictMovement (void)
 				cl.predicted_angles[PITCH] = 271;
 		}
 	}
+}
+
+/*
+=================
+CL_PredictMovement
+
+Fills in what the prediction reads and runs it. Called once per drawn frame
+=================
+*/
+void CL_PredictMovement (void)
+{
+	predin_t	in;
+
+	if (cls.state != ca_active)
+		return;
+
+	if (cl_paused->value)
+		return;
+
+	memset (&in, 0, sizeof(in));
+	in.base = cl.frame.playerstate.pmove;
+	in.ack = cls.netchan.incoming_acknowledged;
+	in.current = cls.netchan.outgoing_sequence;
+	in.snap_nearest = cls.snapfix;
+	in.cmds = cl.cmds;
+	in.pending_msec = cl_pending_msec;
+	if (in.pending_msec >= 1)
+		CL_PendingCmd (&in.pending, in.pending_msec);
+	VectorCopy (cl.viewangles, in.viewangles);
+	in.realtime = cls.realtime;
+	in.frametime = cls.frametime;
+	in.move_frac = cl_move_frac;
+	in.async = cl_async_on;
+	in.predict = cl_predict->value != 0;
+	in.trace = CL_PMTrace;
+	in.pointcontents = CL_PMpointcontents;
+
+	CL_Predict (&in);
 }
