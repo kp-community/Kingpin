@@ -43,12 +43,12 @@ kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 # the platform's system layer and the version resource
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
-		win32/cd_win.c win32/conproc.c win32/in_joy.c win32/kplog_win.c win32/net_wins.c win32/q_shwin.c win32/sys_crash.c
+		win32/conproc.c win32/in_joy.c win32/kplog_win.c win32/net_wins.c win32/q_shwin.c win32/sys_crash.c
 		win32/sys_tcp.c win32/sys_win.c win32/win_focus.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
 	set(KP_PLATFORM_SOURCES
-		unix/cd_null.c unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
+		unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
 		unix/sys_unix.c)
 endif()
 
@@ -57,7 +57,7 @@ set(KP_SDL_SOURCES sdl/in_sdl.c sdl/snd_sdl.c sdl/vid_sdl.c)
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
 set(KP_ENGINE_SOURCES
-	client/cl_anim.c client/cl_animcore.c client/cl_casingcore.c client/cl_casings.c client/cl_cin.c
+	client/cdaudio.c client/cl_anim.c client/cl_animcore.c client/cl_casingcore.c client/cl_casings.c client/cl_cin.c
 	client/cl_demoplay.c client/cl_dlsched.c client/cl_ents.c client/cl_fx.c client/cl_inflate.c client/cl_input.c
 	client/cl_inv.c client/cl_main.c client/cl_master.c client/cl_movecore.c client/cl_netstats.c client/cl_parse.c
 	client/cl_pred.c client/cl_scrn.c client/cl_srvlist.c client/cl_tent.c client/cl_view.c

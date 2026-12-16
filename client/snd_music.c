@@ -15,17 +15,17 @@ See the GNU General Public License for more details.
 /*
 snd_music.c: CD tracks as Ogg Vorbis files.
 
-When the server asks for CD track N (configstring CS_CDTRACK, or the `cd` / `ogg` commands), CDAudio_Play first asks S_MusicPlay: it plays
+When the server asks for CD track N (configstring CS_CDTRACK, or the `ogg` command), CDAudio_Play (cdaudio.c) calls S_MusicPlay: it plays
 music/TrackNN.ogg or music/NN.ogg (two digits) from the game directories, ranked as every other replacement (a file in a higher-priority game
-directory wins whatever its name; at the same rank TrackNN.ogg wins), and only when neither exists the CD code runs as it always did. The
+directory wins whatever its name; at the same rank TrackNN.ogg wins). There is no audio-CD playback. The
 file is decoded as the mixer needs it (stb_vorbis through snd_codec.c), resampled to the mixer rate with the band-limited resampler and written
 into the raw-sample stream the mixer copies into its paint buffer (the path cinematics use), scaled by ogg_volume.
 
-Looping is the CD code's: a looping track repeats cd_loopcount times, then cd_looptrack loops for ever (CDAudio_MessageHandler). The track
+Looping follows the CD's rules: a looping track repeats cd_loopcount times, then cd_looptrack loops for ever. The track
 is decoded again from the start through the same resampler, so the loop is gapless.
 
 Cvars (the names Yamagi Quake II uses): ogg_enable (1), ogg_volume (0.7), ogg_pausewithgame (0). Command: ogg play|loop N, stop, pause, resume,
-info; the `cd` command's play / loop / stop / pause / resume / info act on the music when an Ogg track is playing or exists for the track.
+info.
 */
 
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
@@ -130,8 +130,7 @@ static qboolean S_MusicOpen (char *name, int track)
 }
 
 /*
-CDAudio_Play's first step. True: an Ogg track plays (or keeps playing), the CD stays silent. False: no Ogg music for this track, the CD
-code runs as before.
+CDAudio_Play's job. True: an Ogg track plays (or keeps playing). False: there is no Ogg music for this track (or ogg_enable is 0).
 */
 qboolean S_MusicPlay (int track, qboolean looping)
 {
@@ -146,12 +145,12 @@ qboolean S_MusicPlay (int track, qboolean looping)
 	}
 	if (track < 1)
 	{
-		S_MusicStop ();		// track 0: no music (as the CD code)
+		S_MusicStop ();		// track 0: no music
 		return false;
 	}
 	if (mus.ogg && mus.track == track && !mus.ending)
 	{
-		mus.looping = looping;	// already playing this track: carry on (the CD code returns too)
+		mus.looping = looping;	// already playing this track: carry on
 		mus.paused = false;
 		return true;
 	}
@@ -173,7 +172,7 @@ qboolean S_MusicPlay (int track, qboolean looping)
 	return true;
 }
 
-// the end of the file: loop as the CD code does, or let the tail play out
+// the end of the file: loop (cd_loopcount, cd_looptrack), or let the tail play out
 static void S_MusicEnd (void)
 {
 	char	name[MAX_QPATH];
@@ -197,7 +196,7 @@ static void S_MusicEnd (void)
 		}
 		return;
 	}
-	// the CD code switches to cd_looptrack for good (looping); without a file for it the music ends
+	// after cd_loopcount plays cd_looptrack takes over for good (looping); without a file for it the music ends
 	S_MusicFind (next, name, sizeof(name));
 	if (!name[0] || !S_MusicOpen (name, next))
 	{
@@ -300,7 +299,7 @@ void S_MusicUpdate (void)
 }
 
 /*
-The music part of the `cd` and `ogg` commands. True: handled (the CD code does nothing more).
+The `ogg` command's work. True: handled.
 */
 qboolean S_MusicCommand (char *command, char *arg)
 {

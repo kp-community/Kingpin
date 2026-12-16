@@ -47,6 +47,3 @@ void WIN_FocusEvent (int change, HWND other, DWORD now);	// the "win.focus" even
 void VID_WinState (int level);			// the "win.state" event at that log level
 
 void Sys_CreateSessionWindow (void);	// sys_win.c: the hidden window that receives logoff and shutdown
-
-LONG CDAudio_MessageHandler (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);	// cd_win.c: MM_MCINOTIFY
-

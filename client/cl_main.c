@@ -3471,7 +3471,6 @@ void CL_Frame (int msec)
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
 	LAG_T (t_snd1);
 
-	CDAudio_Update();
 	S_MusicUpdate ();
 
 	// advance local effects for next frame

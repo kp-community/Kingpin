@@ -69,10 +69,10 @@ struct sfx_s *S_ScaleSfx (struct sfx_s *sfx, float scale);	// pitch-scaled priva
 
 // snd_music.c: CD tracks as music/TrackNN.ogg or music/NN.ogg
 void		S_MusicInit (void);
-qboolean	S_MusicPlay (int track, qboolean looping);	// CDAudio_Play's first step: true = an Ogg track plays, the CD stays silent
+qboolean	S_MusicPlay (int track, qboolean looping);	// CDAudio_Play's job: true = an Ogg track plays
 void		S_MusicStop (void);
 void		S_MusicUpdate (void);
-qboolean	S_MusicCommand (char *command, char *arg);	// the music part of the cd / ogg commands
+qboolean	S_MusicCommand (char *command, char *arg);	// the ogg command's work
 
 // the sound code makes callbacks to the client for entitiy position
 // information, so entities can be dynamically re-spatialized
