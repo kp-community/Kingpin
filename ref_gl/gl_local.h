@@ -646,6 +646,7 @@ extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfa
 void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out);
 void R_DlightOrigin (const dlight_t *light, vec3_t origin);
 void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
+int R_TexAxisInt (double value);
 void R_MarkLineLight (dlight_t *light, unsigned bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 
