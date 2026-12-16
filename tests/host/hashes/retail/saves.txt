@@ -1,0 +1,27 @@
+saves 1
+new place start=(-1787 2720 60) : -135
+new place settle1=(-1817 2483 60) : -135
+new place save1=(-1817 2483 60) : -135
+new place sr2=(1578 -873 665) : 158
+new place sr2b=(1574 -882 664) : 153
+new place return=(-1787 2720 60) : -135
+new tail frames=4411 last50=4fea2d9123824a51
+load_hub place loaded=(1569 -891 663) : 148
+load_hub place return=(-1787 2720 60) : -135
+load_hub tail frames=279 last50=3e8f4d0b0bf57ee7
+load_level place loaded=(-1817 2483 60) : -135
+load_level place played=(-1903 2406 64) : -135
+load_level tail frames=305 last50=73bec61ce88bd034
+new_noreload place start=(-1787 2720 60) : -135
+new_noreload place settle1=(-1817 2483 60) : -135
+new_noreload place save1=(-1817 2483 60) : -135
+new_noreload place sr2=(1578 -873 665) : 158
+new_noreload place sr2b=(1574 -882 664) : 153
+new_noreload place return=(-2070 2534 263) : 36
+new_noreload tail frames=4411 last50=eed83742cac4903b
+load_hub_noreload place loaded=(1584 -823 672) : -175
+load_hub_noreload place return=(-2070 2534 263) : 36
+load_hub_noreload tail frames=279 last50=9f7ef0bfdaa899ec
+load_original place loaded=(-1851 2448 60) : -135
+load_original place played=(-1903 2359 64) : -135
+load_original tail frames=305 last50=73bec61ce88bd034

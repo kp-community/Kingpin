@@ -302,6 +302,7 @@ The tests:
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
+| `host.engine_saves` | Windows: saves, a level change and loads in `kingpin.exe` on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -806,6 +807,41 @@ the null renderer, the retail game) runs a deathmatch on a copy, under another n
 timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
 file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
 27940 and the relay 27941.
+
+## The save test
+
+`host.engine_saves` (`host/saveplay.py`, Windows, retail data) plays the retail game in `kingpin.exe` with the null
+renderer as its `ref_gl.dll`, the way `host.engine_demos` does (`play.py`'s `run_engine`), but from a console script:
+`in_script 1` and `fixedtime 10`, so a held key lasts a counted number of frames and a play repeats to the byte. A session
+is one run of the engine in a new folder; the next session starts with the save folders of the one before (`main/save`).
+What a session shows is the player's place (`viewpos`, read from the console log at the script's `echo @name` markers)
+and the null renderer's digest of the entities for the last 50 frames of the session (`ents`: the section that does not
+depend on the time a process has run). The sessions, on the hub of sr1 and sr2 (sr1 opens with a scene, so the script
+waits 4100 frames first):
+
+| Session | What |
+|---|---|
+| `new` | `map sr1`, walk, `save s1`, `gamemap sr2`, `save s2` (sr1's state is in that save), `gamemap sr1` |
+| `load_level` | a new process: `load s1`, the player is where it was saved and walks on |
+| `load_hub` | a new process: `load s2`, then `gamemap sr1`: the same place on arrival as without the restart |
+| `new_noreload`, `load_hub_noreload` | the same with `sv_noreload 1`, which stops the server reading a level's saved state back: the entities in sr1 on the way back must differ from the sessions above, with and without a restart, so a lost state would be seen |
+| `load_original` | a new process loads a save made by Kingpin 1.21 itself (only with `KP_SAVE121_DIR`): the player is where it was saved and walks on |
+
+sr2 also opens with a scene, still running when `s2` is saved, so the place in sr2 is the scene's camera. A load puts the
+camera about one 40-frame step (10 units) further along its path than play without the restart, so `load_hub` checks
+the place only to within 20 units; the hash file holds it exactly.
+
+Each session is played twice and must show the same both times. The places and the entity digests are in
+`host/hashes/retail/saves.txt`; `--bless` rewrites the lines of the sessions it played.
+
+The save made by Kingpin 1.21 is retail data and is not in the repository. It is made once with `host/mksave121.py` and
+kept: point `KP_SAVE121_DIR` at the folder it writes (`save/orig1` and `place.txt`). The helper runs Kingpin 1.21's
+`kingpin.exe` and `gamex86.dll` from the retail folder (only as the `cddir`, so the folder stays as it is) in a folder of
+its own, plays sr1 as `new` does and saves. The stock renderer does not start on a current OpenGL library, so it uses
+this tree's `ref_gl.dll` on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
+renderer loading in Kingpin 1.21's `kingpin.exe`, which the renderer keeps doing for the project's own test tools only
+(it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes input from
+that window, so leave it alone while it plays. Nothing in the build or CI runs it.
 
 ## The loader tests
 

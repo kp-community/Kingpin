@@ -34,6 +34,18 @@ if(WIN32)
 			--renderer $<TARGET_FILE:ref_null> --game "${CMAKE_CURRENT_BINARY_DIR}/../replay/game"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/out/crash")
 	set_tests_properties(host.crash_report PROPERTIES FIXTURES_REQUIRED replay_data LABELS "host;generated" TIMEOUT 300)
+	# saves, a level change and a load in the engine on the retail game (saveplay.py): the Kingpin 1.21 save (KP_SAVE121_DIR,
+	# made once by mksave121.py) is played too when it is there
+	set(KP_SAVE121_DIR "" CACHE PATH "A save made by Kingpin 1.21 (mksave121.py): the save test loads it")
+	set(_orig)
+	if(KP_SAVE121_DIR)
+		set(_orig --original "${KP_SAVE121_DIR}")
+	endif()
+	add_test(NAME host.engine_saves
+		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/saveplay.py" --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}" --out "${_work}/out/saves"
+			--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail" ${_orig})
+	set_tests_properties(host.engine_saves PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)
 	return()
 endif()
 

@@ -623,23 +623,38 @@ def cmd_scene(a: argparse.Namespace) -> int:
 # ---- the real engine ----
 
 
-def run_engine(kingpin: str, renderer: str, game: str, demo: Path, play: Path) -> int:
-    """plays the demo in the engine with the null renderer as its ref_gl, from a new folder in the system's temporary
-    folder (the engine's basedir: it writes its files to its main folder) with the game folder as cddir, as kphost
-    plays it (ENGINE_SET), then quits (nextserver). The renderer digest, the console log and the engine's exit code
-    (-1 when it took longer than ENGINE_TIMEOUT: an error box waits for an answer) go to play."""
+def run_engine(
+    kingpin: str,
+    renderer: str,
+    game: str,
+    cfg: str,
+    play: Path,
+    *,
+    files: tuple[tuple[Path, str], ...] = (),
+    settings: tuple[str, ...] = (),
+    keep: tuple[str, ...] = (),
+) -> int:
+    """runs the console script cfg in the engine with the null renderer as its ref_gl, from a new folder in the system's
+    temporary folder (the engine's basedir: it writes its files to its main folder) with the game folder as cddir and
+    ENGINE_SET and settings set. files are copied in first (a source and its path in the folder; a folder is copied
+    whole). The renderer digest, the console log, the folders of main named in keep and the engine's exit code (-1
+    when it took longer than ENGINE_TIMEOUT: an error box waits for an answer) go to play."""
     play.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="kphost-engine-", ignore_cleanup_errors=True) as base:
         root = Path(base)
-        (root / "main" / "demos").mkdir(parents=True)
+        (root / "main").mkdir()
         shutil.copyfile(kingpin, root / "kingpin.exe")
         shutil.copyfile(renderer, root / "ref_gl.dll")
         shutil.copyfile(Path(kingpin).with_name("SDL3.dll"), root / "SDL3.dll")
-        shutil.copyfile(demo, root / "main" / "demos" / demo.name)
-        # demomap clears nextserver, so it is set after it
-        (root / "main" / "play.cfg").write_text(f"demomap {demo.name}\nset nextserver quit\n")
+        for source, to in files:
+            (root / to).parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, root / to)
+            else:
+                shutil.copyfile(source, root / to)
+        (root / "main" / "play.cfg").write_text(cfg)
         args = [str(root / "kingpin.exe"), "+set", "cddir", str(Path(game).resolve())]
-        for setting in (*ENGINE_SET, "null_digest digest.txt"):
+        for setting in (*ENGINE_SET, *settings, "null_digest digest.txt"):
             args += ["+set", *setting.split()]
         try:
             p = subprocess.run([*args, "+exec", "play.cfg"], cwd=root, timeout=ENGINE_TIMEOUT, check=False)  # noqa: S603
@@ -649,6 +664,10 @@ def run_engine(kingpin: str, renderer: str, game: str, demo: Path, play: Path) -
         for name, to in (("digest.txt", "digest.txt"), ("qconsole.log", "console.log")):
             if (root / "main" / name).is_file():
                 shutil.copyfile(root / "main" / name, play / to)
+        for name in keep:
+            if (root / "main" / name).is_dir():
+                shutil.rmtree(play / name, ignore_errors=True)
+                shutil.copytree(root / "main" / name, play / name)
         return code
 
 
@@ -682,7 +701,9 @@ def engine_plays(a: argparse.Namespace, demo: Path, out: Path) -> Digest | None:
     digests = []
     for n in (1, 2):
         play = out / f"play{n}"
-        code = run_engine(a.kingpin, a.renderer, a.game, demo, play)
+        # demomap clears nextserver, so it is set after it
+        cfg = f"demomap {demo.name}\nset nextserver quit\n"
+        code = run_engine(a.kingpin, a.renderer, a.game, cfg, play, files=((demo, f"main/demos/{demo.name}"),))
         if code or not (play / "digest.txt").is_file():
             print(f"{demo.name}: FAIL: play {n} in the engine ended with {code} (see {play / 'console.log'})")
             return None
