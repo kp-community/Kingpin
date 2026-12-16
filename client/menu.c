@@ -3806,9 +3806,8 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		}
 		if ( fp )
 		{
-			while ( !feof( fp ) )
+			while ( fscanf( fp, "%c", &ch ) == 1 )
 			{
-				(void)!fscanf( fp, "%c", &ch );
 				if ( ch >= '1' && ch <= '9' )
 				{
 					k = ch - '1';
