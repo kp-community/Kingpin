@@ -819,12 +819,12 @@ tests; there is no loader and no game data in this one.
 the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
 that says what the input is, the file's bytes, the expectation (`Ok`: the loader takes the file, with the values it must
 report; `Drop`: it refuses with an error whose text matches a regular expression), and `was`: what Kingpin 1.21 does with
-the file (`accept`, `accept-unsafe`, `hang`, `n/a`, `?`). A file that 1.21 accepts and this loader refuses names why
-(`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader changes (a mismatch is
-reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n` expects the behaviour as it
-is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok` case built from one is
-compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case states what it
-changes in the file and not every number that follows.
+the file (`accept`, `accept-unsafe`, `hang`, `drop`, `fatal`, `n/a`, `?`). A file that 1.21 accepts and this loader
+refuses names why (`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader
+changes (a mismatch is reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n`
+expects the behaviour as it is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok`
+case built from one is compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case
+states what it changes in the file and not every number that follows.
 
 The known differences from Kingpin 1.21 that cases mark (each is the behaviour today, kept until it is decided):
 

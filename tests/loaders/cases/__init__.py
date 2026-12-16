@@ -404,8 +404,8 @@ Expect = Ok | Drop | Refuse
 @dataclass
 class Case:
     """one generated file and what the renderer's loader (ref) must do with it. name: format.area.what; part: the id of
-    the partition it is a case of; was: what Kingpin 1.21 does with the file ("accept",
-    "accept-unsafe", "hang", "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
+    the partition it is a case of; was: what Kingpin 1.21 does with the file ("accept", "accept-unsafe", "hang", "drop",
+    "fatal" (ends the game), "n/a", "?"). why: for a file 1.21 accepts and this loader refuses on purpose, the reason.
     open: the id of a known difference the loader is to lose (the case expects 1.21's behaviour until then). known: the
     id of a known difference that is expected as it is today. cvars: renderer variables the case sets while it loads.
     model: the model or sprite the file is made from (its values are what an Ok result must have); leaf: the file's name

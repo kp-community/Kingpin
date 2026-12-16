@@ -458,11 +458,12 @@ def face_edge_cases() -> Iterator[Case]:
     last.faces[0].firstedge = first
     yield loads("bsp.face.edges_end_the_lump", "BSP-FACE-01", "a face whose edges end with the surfedges", last)
     surfedges = len(base().surfedges)
-    for label, numedges, firstedge, doc in (
-        ("negative", -1, 0, "a face of -1 edges"),
-        ("first_negative", 4, -1, "a face whose first edge is -1"),
-        ("one_past", 4, surfedges - 3, "a face whose edges end one past the surfedges"),
-        ("first_far", 4, INT_MAX, "a face whose first edge is INT_MAX"),
+    # 1.21 gives a face of -1 edges a lightmap of hundreds of luxels: the fatal "Consecutive calls to LM_AllocBlock"
+    for label, numedges, firstedge, doc, was in (
+        ("negative", -1, 0, "a face of -1 edges", "fatal"),
+        ("first_negative", 4, -1, "a face whose first edge is -1", "accept-unsafe"),
+        ("one_past", 4, surfedges - 3, "a face whose edges end one past the surfedges", "accept-unsafe"),
+        ("first_far", 4, INT_MAX, "a face whose first edge is INT_MAX", "accept-unsafe"),
     ):
         b = base()
         b.faces[0].numedges, b.faces[0].firstedge = numedges, firstedge
@@ -472,7 +473,7 @@ def face_edge_cases() -> Iterator[Case]:
             doc,
             b,
             rf"bad edges of face 0 in {NAME}",
-            was="accept-unsafe",
+            was=was,
         )
 
 
@@ -536,6 +537,7 @@ def extent_cases() -> Iterator[Case]:
         (17, most // 17, "all_luxels_tall"),
     ):
         yield loads(f"bsp.extents.fits_{label}", "BSP-FACE-03", f"a lightmap of {s} by {t} luxels", lit_quad_map(s, t))
+    # 1.21 finds such a lightmap no place on the page, nor on a new one: the fatal "Consecutive calls to LM_AllocBlock"
     for s, t, label in (
         (wide + 1, 1, "too_wide"),
         (1, tall + 1, "too_tall"),
@@ -547,7 +549,7 @@ def extent_cases() -> Iterator[Case]:
             f"a lightmap of {s} by {t} luxels: not a place on a page",
             lit_quad_map(s, t),
             rf"Bad surface extents of face 1 in {NAME}",
-            was="accept-unsafe",
+            was="fatal",
         )
     for s, t, label in (
         (wide, tall, "page_fit"),
@@ -595,7 +597,13 @@ def extent_shape_cases() -> Iterator[Case]:
         "inf_vertex": points(inf, 1),
         "huge_vertex": points(-3.0e9, 1),
     }
+    # In 1.21 a coordinate that is not a number takes the place of the lowest value of its axis and never of the
+    # highest, and a conversion of one, or of an infinite one, to int gives INT_MIN (undefined in C). Each shape but an
+    # infinite vertex leaves a lightmap of hundreds of luxels, with or without a lightmap offset, which no page takes:
+    # the fatal "Consecutive calls to LM_AllocBlock". An infinite vertex leaves a lightmap of 1 by 1 luxels.
     for label, edit in shapes.items():
+        was = "accept" if label == "inf_vertex" else "fatal"
+        why = "1.21's lightmap of 1 by 1 luxels comes from an undefined conversion" if was == "accept" else ""
         # the face is the second: the first, on texinfo 0 too, would show a changed axis; so it gets texinfo 1
         b = base()
         bsp.add_texinfo(b, "gen/fine")
@@ -610,7 +618,8 @@ def extent_shape_cases() -> Iterator[Case]:
             f"a lit face with {label.replace('_', ' ')}",
             b,
             bad_extents,
-            was="accept-unsafe",
+            was=was,
+            why=why,
         )
         # with no lightmap offset the face has no samples, but it still gets a place on a lightmap page
         u = base()
@@ -625,14 +634,15 @@ def extent_shape_cases() -> Iterator[Case]:
             f"a face with no lightmap offset and {label.replace('_', ' ')}",
             u,
             bad_extents,
-            was="accept",
-            why="its lightmap has no place on a lightmap page: it is refused as a face with a lightmap offset is",
+            was=was,
+            why=why,
         )
-    # a lightmap wider than the page with no height was given columns past the end of the page's allocation table
+    # a lightmap wider than the page with no height was given columns past the end of the page's allocation table; in
+    # 1.21 neither lightmap has a place on a page (the axis that is not a number gives hundreds of luxels)
     wide = bsp.BLOCK_WIDTH + 32
-    for label, t_axis, was in (
-        ("no_height", [0.0, nan, 0.0, 0.0], "accept-unsafe"),
-        ("tall_enough", [0.0, -1.0, 0.0, 0.0], "drop"),
+    for label, t_axis in (
+        ("no_height", [0.0, nan, 0.0, 0.0]),
+        ("tall_enough", [0.0, -1.0, 0.0, 0.0]),
     ):
         b = base()
         tex = bsp.add_texinfo(b, "gen/wide", vecs=[[wide / 64.0 * 16.0, 0.0, 0.0, 0.0], t_axis])
@@ -645,7 +655,7 @@ def extent_shape_cases() -> Iterator[Case]:
             f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
             b,
             bad_extents,
-            was=was,
+            was="fatal",
         )
     # one coordinate that is not a number is left out of the extents, the others give them
     skip = lit_quad_map(3, 3)
