@@ -39,6 +39,7 @@ int		history_line=0;
 
 char	*keybindings[256];
 static qboolean	key_server[256];	// the binding came from text the server sent: it runs as server text and is not saved
+static char		*key_player[256];	// where key_server is set, the player's own binding, kept until the server is left
 qboolean	consolekeys[256];	// if true, can't be rebound while in console
 qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
@@ -604,18 +605,13 @@ char *Key_KeynumToString (int keynum)
 
 /*
 ===================
-Key_SetBinding
+Key_StoreBinding
 ===================
 */
-void Key_SetBinding (int keynum, char *binding)
+static void Key_StoreBinding (int keynum, char *binding)
 {
 	char	*new;
 	int		l;
-			
-	if (keynum == -1)
-		return;
-
-	key_server[keynum] = false;
 
 // free old bindings
 	if (keybindings[keynum])
@@ -630,6 +626,71 @@ void Key_SetBinding (int keynum, char *binding)
 	strcpy (new, binding);
 	new[l] = 0;
 	keybindings[keynum] = new;	
+}
+
+/*
+===================
+Key_SetBinding
+
+The player's binding of a key (a bind, an unbind or a config). It replaces what a server bound to the key, and the player's
+own binding the server's was keeping aside.
+===================
+*/
+void Key_SetBinding (int keynum, char *binding)
+{
+	if (keynum == -1)
+		return;
+
+	if (key_server[keynum])
+	{
+		if (key_player[keynum])
+			Z_Free (key_player[keynum]);
+		key_player[keynum] = NULL;
+		key_server[keynum] = false;
+	}
+	Key_StoreBinding (keynum, binding);
+}
+
+/*
+===================
+Key_SetServerBinding
+
+A binding from text the server sent: it keeps the player's own binding aside, for Key_RestoreServerBindings, and is not
+saved in the config file.
+===================
+*/
+static void Key_SetServerBinding (int keynum, char *binding)
+{
+	if (!key_server[keynum])
+	{
+		key_player[keynum] = keybindings[keynum];
+		keybindings[keynum] = NULL;
+		key_server[keynum] = true;
+	}
+	Key_StoreBinding (keynum, binding);
+}
+
+/*
+===================
+Key_RestoreServerBindings
+
+Gives every key a server bound its player's own binding back (none if it had none): the player has left the server.
+===================
+*/
+void Key_RestoreServerBindings (void)
+{
+	int		i;
+
+	for (i=0 ; i<256 ; i++)
+	{
+		if (!key_server[i])
+			continue;
+		if (keybindings[i])
+			Z_Free (keybindings[i]);
+		keybindings[i] = key_player[i];
+		key_player[i] = NULL;
+		key_server[i] = false;
+	}
 }
 
 /*
@@ -728,10 +789,9 @@ void Key_Bind_f (void)
 	{
 		char	shown[256];
 
-		if (!cmd[0])
+		if (!cmd[0] || cls.state < ca_connected)
 			return;
-		Key_SetBinding (b, cmd);
-		key_server[b] = true;
+		Key_SetServerBinding (b, cmd);
 		Cmd_PrintableText (shown, sizeof(shown), cmd);
 		Com_Printf ("Server bound %s to \"%s\"\n", Key_KeynumToString (b), shown);
 		KPLOG (LA_CLIENT, LL_INFO, "bind.server", "key=%s cmd=%s", KPLog_Q (Key_KeynumToString (b)), KPLog_Q (shown));
@@ -744,16 +804,20 @@ void Key_Bind_f (void)
 ============
 Key_WriteBindings
 
-Writes lines containing "bind key value"
+Writes lines containing "bind key value" for the player's own bindings, never a server's
 ============
 */
 void Key_WriteBindings (FILE *f)
 {
 	int		i;
+	char	*binding;
 
 	for (i=0 ; i<256 ; i++)
-		if (keybindings[i] && keybindings[i][0] && !key_server[i])
-			fprintf (f, "bind %s \"%s\"\n", Key_KeynumToString(i), keybindings[i]);
+	{
+		binding = key_server[i] ? key_player[i] : keybindings[i];
+		if (binding && binding[0])
+			fprintf (f, "bind %s \"%s\"\n", Key_KeynumToString(i), binding);
+	}
 }
 
 

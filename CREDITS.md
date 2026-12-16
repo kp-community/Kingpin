@@ -36,6 +36,7 @@ These files are included unchanged and keep their own licences, which are compat
 | File | Project | Licence |
 |---|---|---|
 | `client/stb_vorbis.c` | stb_vorbis 1.25, an Ogg Vorbis decoder, by Sean Barrett and contributors | MIT or public domain (your choice) |
+| `tests/unit/acutest.h` | Acutest (commit 31751b4, 2024-01-24), a unit test header, by Martin Mitáš and Garrett D'Amore; used by the tests only, not shipped (it carries its own licence text) | MIT |
 
 The full licence text is at the end of the file.
 

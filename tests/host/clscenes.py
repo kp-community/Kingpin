@@ -426,6 +426,36 @@ def stuff_bind() -> Scene:
 
 
 @scene
+def stuff_bind_restore() -> Scene:
+    """The player binds three keys, then the server binds the first two and a fourth, and the player binds the
+    second again (that bind replaces the server's). The server then disconnects the player and, after that, binds the
+    third key, which is refused: the player is no longer on that server. After leaving, the keys have the player's own
+    bindings: the first its own again, the second the player's later bind, the third untouched and the fourth none."""
+    s = new(stuff_bind_restore)
+    s.cl(1, "bind 8 +attack")
+    s.cl(1, "bind 7 +moveup")
+    s.cl(1, "bind 5 +movedown")
+    s.sv(ENTER, "stuff", "bind 8 use harpoon\nbind 7 use fist\nbind 6 use bat\n")
+    s.cl(150, "bind 7 +moveright")
+    s.cl(160, "bindlist")
+    s.sv(20, "stuff", "disconnect\nbind 5 use crowbar\n")
+    s.cl(240, "bind 8")
+    s.cl(240, "bind 7")
+    s.cl(240, "bind 6")
+    s.cl(240, "bind 5")
+    s.prints += [
+        '6 "use bat" (server)',
+        '7 "+moveright"',
+        '8 "use harpoon" (server)',
+        '"8" = "+attack"',
+        '"7" = "+moveright"',
+        '"6" is not bound',
+        '"5" = "+movedown"',
+    ]
+    return s
+
+
+@scene
 def exec_downloaded() -> Scene:
     """The client execs a config file of a downloaded pak, as a mod's server asks for its client files. The file runs
     as the server's text: its set of an ordinary cvar works, its bind is a server bind and its set of a cvar only the

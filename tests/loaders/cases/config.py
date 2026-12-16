@@ -888,12 +888,12 @@ def source_cases() -> Iterator[Case]:
     yield make(
         "cfg.source.server_bind",
         "CFG-05",
-        "a bind in a downloaded pak's text: made, and said to be the server's",
+        "a bind in a downloaded pak's text with no server connected: refused, as a server's binding lasts only while "
+        "the player is on that server (the client scenes have the binds a connected server makes)",
         b'bind F8 "kprec b"\nbind F8\n',
         "-",
-        printed=console('Server bound F8 to "kprec b"', '"F8" = "kprec b"'),
+        printed=console('"F8" is not bound'),
         mode="dl",
-        then="unbind F8",
     )
     yield make(
         "cfg.source.server_bind_empty",

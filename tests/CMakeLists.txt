@@ -19,6 +19,7 @@ if(_construct)
 		"with -DPython3_EXECUTABLE=<its python>")
 endif()
 
+add_subdirectory(unit)
 add_subdirectory(host)
 add_subdirectory(loaders)
 if(NOT WIN32)
