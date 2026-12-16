@@ -778,6 +778,21 @@ void Com_Error_f (void)
 	Com_Error (ERR_FATAL, "%s", Cmd_Argv(1));
 }
 
+/*
+=============
+Com_Crash_f
+
+Writes through a null pointer, to test the crash reports. Both the pointer and what it points to are volatile:
+a compiler that sees the pointer can only be null may otherwise drop the write (GCC 13 does)
+=============
+*/
+static void Com_Crash_f (void)
+{
+	volatile int *volatile	where = NULL;
+
+	*where = 1;		// NOLINT(clang-analyzer-core.NullDereference)
+}
+
 
 /*
 =================
@@ -813,6 +828,10 @@ void Qcommon_Init (int argc, char **argv)
 	// the settings of the config files
 	Cbuf_AddEarlyCommands (false);
 	Cbuf_Execute ();
+
+	// read before the config files run, so only the command line can turn it on
+	if (Cvar_Get ("sys_testcrash", "0", CVAR_NOSET)->value)
+		Cmd_AddCommand ("crash", Com_Crash_f);
 
 	FS_InitFilesystem ();
 
