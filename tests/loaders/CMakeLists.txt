@@ -50,19 +50,21 @@ set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURR
 
 # ---- the tests ----
 
-add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest)
-add_test(NAME loader.cases COMMAND "${Python3_EXECUTABLE}" -B "${_run}" cases "${_cases}")
-add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage)
-set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES LABELS "loader;generated" TIMEOUT 120)
-set_tests_properties(loader.cases PROPERTIES FIXTURES_SETUP loader_cases)
-
 # a loader program still running after this long is stopped by run.py, which then reports the cases it did not reach; the
 # test's own timeout leaves room for the interpreter, making a worst-case file and the check. Generous: a group takes
 # seconds alone, but tens of seconds on a loaded machine or under a sanitizer. A group or file with no case for the side is
-# reported as skipped (run.py exits with its SKIPPED).
+# reported as skipped (run.py exits with its SKIPPED). The three tests below take the same timeout: loader.cases and
+# loader.coverage take about a minute alone, and more than two beside the rest of the suite under ctest -j 8.
 set(_loader_seconds 300)
 math(EXPR _test_seconds "${_loader_seconds} + 60")
 set(_skipped 77)
+
+add_test(NAME loader.selftest COMMAND "${Python3_EXECUTABLE}" -B "${_run}" selftest)
+add_test(NAME loader.cases COMMAND "${Python3_EXECUTABLE}" -B "${_run}" cases "${_cases}")
+add_test(NAME loader.coverage COMMAND "${Python3_EXECUTABLE}" -B "${_run}" coverage)
+set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES LABELS "loader;generated"
+	TIMEOUT ${_test_seconds})
+set_tests_properties(loader.cases PROPERTIES FIXTURES_SETUP loader_cases)
 
 # one test for each group (a cases/<group>.py file); a group added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)
