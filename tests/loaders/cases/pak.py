@@ -91,7 +91,8 @@ def entries(names: Sequence[str], size: int = 8) -> Pak:
 
 def kept(p: Pak, names: Sequence[str] | None = None) -> list[tuple[str, bytes]]:
     """the files a lookup of the names (all of the pak's) finds in the pak as built"""
-    return [(n, e.data) for n in (names or p.names()) if (e := p.lookup(n))]
+    found = p.found_entries()
+    return [(n, e.data) for n in (names or p.names()) if (e := found.get(n.lower()))]
 
 
 # ---- PAK-01: the header ----

@@ -53,6 +53,7 @@ MD4_VECTORS = (
 # the generated maps the format refuses: a header cut short, a lump that starts past the end
 UNREADABLE = ("gen_bad_short.bsp", "gen_bad_lump.bsp")
 SKIPPED = 77  # check and worst: no case of the group or file is for the side (CTest's SKIP_RETURN_CODE)
+FILES_JSON = "files.json"  # in the cases folder: each case's file, which a case's fields may name ({file})
 
 
 def first_difference(a: bytes, b: bytes) -> str:
@@ -240,7 +241,8 @@ def selftest() -> int:
 
 def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
     """OUT/game/main/<folder>/c<number>.<ext> for each case, the files the renderer needs to start (the palette), the
-    home folder the loaders may write to, and OUT/cases.txt: a line for each case and side"""
+    home folder the loaders may write to, OUT/cases.txt: a line for each case and side, and OUT/files.json: each case's
+    file, which check reads"""
     shutil.rmtree(out, ignore_errors=True)
     main = out / "game" / "main"
     (out / "home").mkdir(parents=True)
@@ -274,6 +276,7 @@ def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
                     line += " cvars=" + ",".join(f"{k}:{v}" for k, v in c.cvars.items())
                 lines.append(line)
     (out / "cases.txt").write_text("\n".join(lines) + "\n", newline="\n")
+    (out / FILES_JSON).write_text(json.dumps({c.name: files[c.name] for c in cases}), newline="\n")
     return cases
 
 
@@ -336,10 +339,9 @@ def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
 
 
 def compare(
-    side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str, files: dict[str, str] | None = None
+    side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str, files: dict[str, str]
 ) -> int:
     """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed"""
-    files = files or case_list.file_names(case_list.all_cases())
     failed = known = 0
     cases = [c for c in cases if c.expect(side) is not None]
     for c in cases:
@@ -396,17 +398,18 @@ def run_program(args: argparse.Namespace, command: list[str], cwd: Path | None) 
 
 def check(args: argparse.Namespace) -> int:
     """the loader of a side (--exe) on a group, then its results against the cases; or the results of an earlier run"""
-    cases = case_list.load(args.group)
-    if not any(c.expect(args.side) is not None for c in cases):
+    out = Path(args.cases)
+    line = f"^case .* side={re.escape(args.side)} .* group={re.escape(args.group)}( |$)"
+    if not re.search(line, (out / "cases.txt").read_text(), re.MULTILINE):
         print(f"{args.group}: no case for the {args.side} side")
         return SKIPPED
-    out = Path(args.cases)
+    cases = case_list.load(args.group)
     results = out / f"results-{args.side}-{args.group}.txt"
     status = "no results file"
     if args.exe:
         status = run_loader(args, out, results)
     parsed = parse_results(results.read_text()) if results.exists() else {}
-    return compare(args.side, cases, parsed, status)
+    return compare(args.side, cases, parsed, status, read_files(out))
 
 
 def worst(args: argparse.Namespace) -> int:
@@ -430,6 +433,12 @@ def worst(args: argparse.Namespace) -> int:
     print(f"loaded in {time.monotonic() - t0:.1f} s")
     parsed = parse_results(results.read_text()) if results.exists() else {}
     return compare(args.side, cases, parsed, status, case_list.file_names(cases))
+
+
+def read_files(folder: Path) -> dict[str, str]:
+    """each case's file, as write_cases wrote them into the cases folder"""
+    files: dict[str, str] = json.loads((folder / FILES_JSON).read_text())
+    return files
 
 
 def game_files(cases: Path) -> dict[str, bytes]:

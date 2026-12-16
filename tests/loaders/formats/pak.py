@@ -126,12 +126,16 @@ class Pak:
         """the names the loader keeps, in directory order"""
         return [e.stored() for e in self.entries]
 
+    def found_entries(self) -> dict[str, Entry]:
+        """the entry a lookup of each name finds, by the name in lower case: the first with that name"""
+        found: dict[str, Entry] = {}
+        for e in self.entries:
+            found.setdefault(e.stored().lower(), e)
+        return found
+
     def lookup(self, name: str) -> Entry | None:
         """the first entry a lookup of this name finds (names match without regard to case)"""
-        for e in self.entries:
-            if e.stored().lower() == name.lower():
-                return e
-        return None
+        return self.found_entries().get(name.lower())
 
 
 def found(items: Sequence[tuple[str, bytes]]) -> str:

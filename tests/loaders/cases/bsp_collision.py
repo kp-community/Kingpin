@@ -50,7 +50,7 @@ def grow_planes(b: bsp.Bsp, n: int) -> None:
 
 
 def grow_nodes(b: bsp.Bsp, n: int) -> None:
-    b.nodes = [b.nodes[0]] + [replace(b.nodes[0], numfaces=0) for _ in range(n - 1)]  # the face belongs to the first
+    b.nodes = [b.nodes[0]] + [replace(b.nodes[0], numfaces=0)] * (n - 1)  # the face belongs to the first
 
 
 def grow_brushes(b: bsp.Bsp, n: int) -> None:

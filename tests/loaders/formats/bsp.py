@@ -324,7 +324,12 @@ class Bsp:
         item = LUMP_ITEMS[lump]
         if item is None:
             return bytes(value)
-        return bytes(GreedyRange(item).build(value))
+        # each record object is built once, however often the list holds it (a lump at its limit repeats one record)
+        built: dict[int, bytes] = {}
+        for r in value:
+            if id(r) not in built:
+                built[id(r)] = bytes(item.build(r))
+        return b"".join(built[id(r)] for r in value)
 
     def build(
         self,
