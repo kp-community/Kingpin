@@ -14,6 +14,8 @@
 scenes"). The stub game plays a scene's sv lines on the server, the client runs its cl lines; the engine's own server
 writes the stream the client reads. Each scene sends well-formed messages only, on the generated content."""
 
+import math
+import struct
 import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -60,7 +62,9 @@ class Scene:
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
     downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
-    home_files: dict[str, str] = field(default_factory=dict)  # text files in the home folder's main folder (maps.lst)
+    home_files: dict[str, str | bytes] = field(
+        default_factory=dict
+    )  # files in the home folder's main folder (maps.lst, .frames)
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -1131,4 +1135,83 @@ def menu_maps_missing() -> Scene:
     s = new(menu_maps_missing, frames=200)
     con(s, 140, "host_key esc d_arrow enter d_arrow", "host_menu", "host_key enter", "host_menu")
     s.prints += ["host_menu depth 2 keys menu", "ERROR: couldn't find maps.lst", "host_menu depth 0 keys game"]
+    return s
+
+
+# ---- casings and the view weapon's animation events (client/cl_casings.c, cl_anim.c, cl_animcore.c) ----
+
+BOX_FRAMES, BOX_EJECT = BOX.removesuffix(".md2") + ".frames", BOX.removesuffix(".md2") + ".eject"
+EJECT_FILE = f"model = {CUBE}\nport = 8, -4, 0\nspeed = 120, 10\nlife = 2\nfade = 0.5\n"
+
+
+def casing_counts(events: int, ejected: int, expired: int, impacts: int, rests: int) -> str:
+    """cl_casinglist's counters line, with nothing dropped, evicted, sounded or hidden"""
+    return (
+        f"events {events}, ejected {ejected}, dropped (no weapon) 0, dropped/removed in solid 0, evicted 0, "
+        f"expired {expired}, impacts {impacts}, sounds 0, rests {rests}, hitch steps dropped 0, hidden shells 0"
+    )
+
+
+@scene
+def casings_eject() -> Scene:
+    """The view weapon's eject events: the weapon (a model whose .frames has two eject events) steps through its frames;
+    each event throws a casing from the port, the casings fall, hit the floor and come to rest; cl_casinglist counts
+    them. A debug ejection adds more."""
+    s = new(casings_eject, frames=420)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.sv(0, "model", BOX)  # registered with the map: the casings are loaded then, for the models it holds
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)  # (the client takes the view weapon's declaration from its first model part)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_casinglist")
+    s.cl(305, "cl_casingeject 3")
+    s.cl(380, "cl_casinglist")
+    s.prints += [
+        "casings: on; 1 loaded, 0 pending",
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
+        casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 17 ejected, 13 live",
+        casing_counts(events=14, ejected=17, expired=4, impacts=21, rests=3),
+    ]
+    return s
+
+
+def wav(ms: int = 40, rate: int = 11025) -> bytes:
+    """a mono 16-bit sound of a tone, as a .wav file"""
+    n = rate * ms // 1000
+    data = b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.3))) for i in range(n))
+    head = (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(data))
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+    )
+    return head + b"data" + struct.pack("<I", len(data)) + data
+
+
+@scene
+def anim_events_sound() -> Scene:
+    """The view weapon's sound events: a model whose .frames has a sound event and a quieter one; the server steps its
+    frames, the client starts each sound at the sample the frame names, before the frame is on screen where the mixer is
+    ahead (predicted from the frames so far), and confirms it when the frame arrives. The animation tracker counts what
+    it saw."""
+    s = new(anim_events_sound, frames=420)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 sound gen/tick.wav\nevent frame 2.5 sound gen/tick.wav volume -6\n"
+    s.home_files["sound/gen/tick.wav"] = wav()
+    s.cl(20, "set cl_animdebug 1")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_animstats")
+    s.prints += [
+        "anim event obs sf=11 cl=1000 gen/tick.wav T=1050.000 pos=0.500 shift=3087",
+        "anim event obs sf=13 cl=1200 gen/tick.wav T=1250.000 pos=2.500 shift=3087",
+        "animation tracker: 23 observations (8 resets, 0 server-frame gaps), 0 triggers (0 catch-ups), 0 requests",
+        "view weapon: tracked; 0 other entities tracked",
+    ]
     return s
