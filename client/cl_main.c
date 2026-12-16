@@ -790,6 +790,8 @@ void CL_Disconnect (void)
 
 	M_ForceMenuOff ();
 
+	Key_RestoreServerBindings ();
+
 	cls.connect_time = 0;
 
 	SCR_StopCinematic ();
