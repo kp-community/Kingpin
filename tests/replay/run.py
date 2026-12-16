@@ -244,6 +244,8 @@ def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
         if not play.retail_game:
             return SKIP, "no Kingpin 1.21 folder (--retail-game; CMake: KP_GAME_DIR)", ""
         game, hashes = play.retail_game, play.retail_hashes
+    elif spec.game == "effects":
+        game = str(content.effects_folder(Path(play.game)))
     args = ["--renderer", play.renderer, "--recording", str(recording), "--game", game, *play.options]
     if spec.api == "retail":
         args.append("--guard")
@@ -371,6 +373,7 @@ def main() -> int:
         p.error("--retail-game needs --retail-hashes")
     if a.cmd == "content":
         content.build(Path(a.dir))
+        content.build_effects(Path(a.dir))
     elif a.cmd == "scenes":
         cmd_scenes(a.outdir)
     elif a.cmd == "play":

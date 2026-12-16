@@ -25,7 +25,8 @@ ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 132, 104
 
 Colour = tuple[float, float, float]
 Light = tuple[Vec, Vec, float]
-Particle = tuple[Vec, int, float]
+# origin, colour, alpha and the particle type (0, plain, when left out)
+Particle = tuple[Vec, int, float] | tuple[Vec, int, float, int]
 Lightpaint = tuple[Vec, float, Vec]  # origin, radius, (intensity, red, green, blue)
 Sample = tuple[float, int, int, int, float]
 
@@ -356,8 +357,9 @@ class Scene:
             self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext=0,0,0,0")
 
     def particles(self, tag: str, particles: Sequence[Particle]) -> None:
-        for k, p in enumerate(particles):
-            self.line(f"{tag} {k} origin={vec(p[0])} color={p[1]} alpha={f(p[2])} kp_type=0 kp_extra=0")
+        for k, (origin, colour, alpha, *kind) in enumerate(particles):
+            ptype = kind[0] if kind else 0
+            self.line(f"{tag} {k} origin={vec(origin)} color={colour} alpha={f(alpha)} kp_type={ptype} kp_extra=0")
 
     def lightpaints(self, lightpaints: Sequence[Lightpaint]) -> None:
         for k, lp in enumerate(lightpaints):
