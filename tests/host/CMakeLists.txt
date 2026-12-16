@@ -60,10 +60,15 @@ add_test(NAME host.generated_demo
 	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
 		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")
 set_tests_properties(host.generated_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 120)
-# the dedicated server's console: the engine's own program, the stub game its game library, commands piped in
+# the dedicated server's console and its exits: the engine's own program, the stub game its game library, commands piped
+# in, the error command, a crash signal. As unix/sys_signal.c, an address, memory or thread sanitizer keeps the signals
+set(_ded_sanitizer)
+if(CMAKE_C_FLAGS MATCHES "-fsanitize=[^ ]*(address|memory|thread)")
+	set(_ded_sanitizer --sanitizer)
+endif()
 add_test(NAME host.dedicated_console
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/dedicated.py" --kingpin $<TARGET_FILE:kingpin>
-		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated")
+		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated" ${_ded_sanitizer})
 set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 180)
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)

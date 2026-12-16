@@ -19,8 +19,10 @@ line at a time (tests/README.md, "The headless test host"). Linux only: the Wind
 
 Each step sends a line and waits for the text it must show: `status` with no server, `map`, then `status` (asked again
 until the server answers it: lines read with `map` wait for a client) and `serverinfo` with one, `quit` (the program
-ends with status 0); and in a program of its own the `error` command (a fatal error: the message on standard error and
-exit status 1). The program starts with noudp 1, ip 127.0.0.1 and public 0 (no GameSpy socket, no master server looked
+ends with status 0); in a program of its own the `error` command (a fatal error: the message on standard error, its
+crash report, exit status 1); and in a third a SIGSEGV sent to the program (the crash report with its call stack and log
+ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there).
+The program starts with noudp 1, ip 127.0.0.1 and public 0 (no GameSpy socket, no master server looked
 up), from a copy of the game folder in the system's temporary folder (the engine cuts its paths at 128 characters), with
 a home folder of its own.
 Each program's output goes to out/<run>.log."""
@@ -29,6 +31,7 @@ import argparse
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -50,6 +53,7 @@ class Console:
     """a running dedicated server: its output as lines, its input a pipe"""
 
     def __init__(self, kingpin: str, game: Path, home: Path) -> None:
+        self.home = home
         args = [kingpin]
         for setting in SETTINGS:
             args += ["+set", *setting.split()]
@@ -131,7 +135,7 @@ def fail(c: Console, message: str) -> int:
     return 1
 
 
-def operator(c: Console) -> int:
+def operator(c: Console, _: argparse.Namespace) -> int:
     c.send("status")
     if not c.wait_for("No server running."):
         return fail(c, "status did not show 'No server running.'")
@@ -150,14 +154,60 @@ def operator(c: Console) -> int:
     return 0
 
 
-def fatal(c: Console) -> int:
+def fatal(c: Console, _: argparse.Namespace) -> int:
     c.send('error "forced test error"')
     code = c.finish()
     if code != 1:
         return fail(c, f"error: the program ended with status {code}, not 1")
     if not any("Error: forced test error" in line for line in c.errors):
         return fail(c, "error: its message is not on standard error")
-    print("dedicated: error command ok (message on standard error, status 1)")
+    reports = crash_reports(c.home)
+    if len(reports) != 1 or 'fatal msg="forced test error"' not in reports[0].read_text(errors="replace"):
+        return fail(c, "error: no crash report holds the fatal message")
+    print("dedicated: error command ok (message on standard error, status 1, the report names it)")
+    return 0
+
+
+def crash_reports(home: Path) -> list[Path]:
+    """the crash reports of a run: crash/kingpin-<date>-<time>.log of its home folder"""
+    return sorted((home / ".kingpin" / "crash").glob("kingpin-*.log"))
+
+
+def report_problem(c: Console) -> str:
+    """what is wrong with the crash report of a run ended by SIGSEGV, "" when nothing"""
+    reports = crash_reports(c.home)
+    if len(reports) != 1:
+        return f"{len(reports)} crash reports, not 1"
+    text = reports[0].read_text(errors="replace")
+    first = text.splitlines()[0] if text else ""
+    stack = text.partition("--- call stack, newest first ---")[2].partition("--- log ring")[0]
+    if "crash signal=11 kind=SIGSEGV" not in first:
+        return f"the report's first line is {first!r}"
+    if "kingpin(+0x" not in stack:
+        return "the call stack has no line of the program (module and offset)"
+    if "--- log ring, oldest first ---" not in text or "ev=crash signal=11" not in text:
+        return "the log ring or its crash record is missing"
+    if not any("crash signal=11" in line for line in c.errors):
+        return "the crash line is not on standard error"
+    return ""
+
+
+def segv(c: Console, a: argparse.Namespace) -> int:
+    """a crash: the program is sent SIGSEGV. Its handler (unix/sys_signal.c) writes the report and raises the signal
+    again with the system's own action, so the program ends by the signal. A sanitizer reports the fault itself and ends
+    the program with its own status: no report is looked for there."""
+    c.send("status")
+    if not c.wait_for("No server running."):
+        return fail(c, "the console did not answer before the signal")
+    c.proc.send_signal(signal.SIGSEGV)
+    code = c.finish()
+    ended = code not in (None, 0) if a.sanitizer else code == -signal.SIGSEGV
+    problem = "" if ended else f"the program ended with status {code}, not by the signal"
+    if not problem and not a.sanitizer:
+        problem = report_problem(c)
+    if problem:
+        return fail(c, f"SIGSEGV: {problem}")
+    print(f"dedicated: crash signal ok (the program ends by it{'' if a.sanitizer else ', the report is whole'})")
     return 0
 
 
@@ -167,6 +217,7 @@ def main() -> int:
     p.add_argument("--game-library", required=True)
     p.add_argument("--game", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--sanitizer", action="store_true", help="a sanitizer build: it keeps the crash signals")
     a = p.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -174,12 +225,12 @@ def main() -> int:
         game = Path(t) / "game"
         shutil.copytree(a.game, game)
         shutil.copyfile(a.game_library, game / "main" / "gamex86_64.so")
-        for run, check in (("operator", operator), ("error", fatal)):
+        for run, check in (("operator", operator), ("error", fatal), ("segv", segv)):
             home = Path(t) / run
             home.mkdir()
             c = Console(a.kingpin, game, home)
             try:
-                result = check(c) if c.wait_for(STARTED) else fail(c, "the server did not start")
+                result = check(c, a) if c.wait_for(STARTED) else fail(c, "the server did not start")
             finally:
                 c.finish(0)  # killed if it still runs
                 c.save(out / f"{run}.log")
