@@ -269,20 +269,20 @@ a seperate file.
 */
 int file_from_pak = 0;
 
-// FS_OpenFile's answer for a file it opened whose length FS_filelength cannot give: the file is closed and not found
+// FS_OpenFile's answer for a file it opened whose length FS_filelength cannot give: the file is closed and not used
 static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpath)
 {
 	fclose (*file);
 	*file = NULL;
-	snprintf (msg, msgsize, "FindFile: %s is 2 GB or more, or its length cannot be told\n", netpath);
-	return -1;
+	snprintf (msg, msgsize, "WARNING: %s is 2 GB or more, or its length cannot be told: it is not used\n", netpath);
+	return -3;
 }
 
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
 a pak file (2: one of a downloaded pak's config files, which are found only when config is set), and msg gets the debug
 line to print ("" for none). Prints nothing and writes no global: the sound loader thread runs it. -1: not found, -2: the
-pak file cannot be opened again (msg is its name).
+pak file cannot be opened again (msg is its name), -3: the file is there but cannot be read (msg is the warning).
 */
 static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config)
 {
@@ -378,6 +378,11 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len == -3)
+	{
+		Com_Printf ("%s", msg);
+		return -1;
+	}
 	if (len >= 0 || warn)
 		Com_DPrintf ("%s", msg);
 	return len;
@@ -500,6 +505,8 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
+	if (len == -3)
+		Com_Printf ("%s", msg);
 	if (len < 0)
 		return -1;
 	Com_DPrintf ("%s", msg);
