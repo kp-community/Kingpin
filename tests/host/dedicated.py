@@ -20,8 +20,10 @@ line at a time (tests/README.md, "The headless test host"). Linux only: the Wind
 Each step sends a line and waits for the text it must show: `status` with no server, `map`, then `status` (asked again
 until the server answers it: lines read with `map` wait for a client) and `serverinfo` with one, `quit` (the program
 ends with status 0); in a program of its own the `error` command (a fatal error: the message on standard error, its
-crash report, exit status 1); and in a third a SIGSEGV sent to the program (the crash report with its call stack and log
-ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there).
+crash report, exit status 1); in a third a SIGSEGV sent to the program (the crash report with its call stack and log
+ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there);
+and in a fourth the `crash` command of a program started with sys_testcrash 1 (the same, from inside; without the cvar
+on the command line the command is not there: the game folder's default.cfg sets it and is refused).
 The program starts with noudp 1, ip 127.0.0.1 and public 0 (no GameSpy socket, no master server looked
 up), from a copy of the game folder in the system's temporary folder (the engine cuts its paths at 128 characters), with
 a home folder of its own.
@@ -52,10 +54,10 @@ SETTINGS = ("dedicated 1", "noudp 1", "ip 127.0.0.1", "public 0")
 class Console:
     """a running dedicated server: its output as lines, its input a pipe"""
 
-    def __init__(self, kingpin: str, game: Path, home: Path) -> None:
+    def __init__(self, kingpin: str, game: Path, home: Path, extra: tuple[str, ...] = ()) -> None:
         self.home = home
         args = [kingpin]
-        for setting in SETTINGS:
+        for setting in (*SETTINGS, *extra):
             args += ["+set", *setting.split()]
         env = dict(os.environ, HOME=str(home), LD_LIBRARY_PATH=str(Path(kingpin).parent))
         self.proc = subprocess.Popen(  # noqa: S603
@@ -146,6 +148,9 @@ def operator(c: Console, _: argparse.Namespace) -> int:
     c.send("serverinfo")
     if not c.wait_for(GENERATED_MAP):
         return fail(c, f"serverinfo did not show {GENERATED_MAP!r}")
+    c.send("crash")  # the command of the crash test: not there without sys_testcrash 1 on the command line
+    if not c.wait_for('Unknown command "crash"') or "sys_testcrash is write protected." not in c.output:
+        return fail(c, "crash is a command, or default.cfg set sys_testcrash, without it on the command line")
     c.send("quit")
     code = c.finish()
     if code != 0:
@@ -211,6 +216,30 @@ def segv(c: Console, a: argparse.Namespace) -> int:
     return 0
 
 
+def testcrash(c: Console, a: argparse.Namespace) -> int:
+    """a crash on purpose: the program started with sys_testcrash 1 has the `crash` command, which writes through a null
+    pointer: the fault the SIGSEGV test sends from outside, but from inside the program (target 0x0)."""
+    c.send("status")
+    if not c.wait_for("No server running."):
+        return fail(c, "the console did not answer before the crash")
+    c.send("crash")
+    code = c.finish()
+    ended = code not in (None, 0) if a.sanitizer else code == -signal.SIGSEGV
+    problem = "" if ended else f"the program ended with status {code}, not by the signal"
+    if not problem and not a.sanitizer:
+        problem = report_problem(c)
+        if (
+            not problem
+            and "target=0x0 " not in (crash_reports(c.home)[0].read_text(errors="replace").splitlines() or [""])[0]
+        ):
+            problem = "the report's fault is not at address 0"
+    if problem:
+        return fail(c, f"crash command: {problem}")
+    named = "" if a.sanitizer else ", the report names address 0"
+    print(f"dedicated: crash command ok (the program ends by the signal{named})")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--kingpin", required=True)
@@ -225,10 +254,16 @@ def main() -> int:
         game = Path(t) / "game"
         shutil.copytree(a.game, game)
         shutil.copyfile(a.game_library, game / "main" / "gamex86_64.so")
-        for run, check in (("operator", operator), ("error", fatal), ("segv", segv)):
+        (game / "main" / "default.cfg").write_text("set sys_testcrash 1\n")  # a config file cannot turn the crash on
+        for run, check, extra in (
+            ("operator", operator, ()),
+            ("error", fatal, ()),
+            ("segv", segv, ()),
+            ("crash", testcrash, ("sys_testcrash 1",)),
+        ):
             home = Path(t) / run
             home.mkdir()
-            c = Console(a.kingpin, game, home)
+            c = Console(a.kingpin, game, home, extra)
             try:
                 result = check(c, a) if c.wait_for(STARTED) else fail(c, "the server did not start")
             finally:

@@ -616,6 +616,17 @@ def player_turn() -> Scene:
     return s
 
 
+@scene
+def stuff_crash_refused() -> Scene:
+    """The server sends the client the crash command, which only the player may use (the crash tests' command): it is
+    refused as server text, with the message the other player-only commands get, and the client goes on."""
+    s = new(stuff_crash_refused)
+    s.sv(ENTER, "stuff", "crash" + chr(10))
+    s.cl(150, "echo still here")
+    s.prints += ["crash can only be used locally: crash", "still here "]
+    return s
+
+
 # ---- input and the console (host_key, host_char and the host_con... commands: host/client.c) ----
 
 
