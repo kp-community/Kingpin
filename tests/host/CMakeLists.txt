@@ -36,7 +36,7 @@ target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRE
 add_dependencies(kphost kp_buildid)
 target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-# the stub game as a game library of its own, which the server scenario test server.game_library loads
+# the stub game as a game library of its own, which server.game_library and host.dedicated_console load
 add_library(kpgame MODULE ../game/game.c ../game/gamelib.c ../../game/q_shared.c)
 target_compile_definitions(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpgame PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
@@ -49,6 +49,11 @@ add_test(NAME host.generated_demo
 	COMMAND ${_play} generated --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/generated"
 		--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes")
 set_tests_properties(host.generated_demo PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 120)
+# the dedicated server's console: the engine's own program, the stub game its game library, commands piped in
+add_test(NAME host.dedicated_console
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/dedicated.py" --kingpin $<TARGET_FILE:kingpin>
+		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated")
+set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 180)
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
 add_test(NAME host.cldiff COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_cldiff.py")
