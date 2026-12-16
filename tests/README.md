@@ -459,11 +459,12 @@ cl 140 +forward
   spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
   map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
-  `effects`, `renderfx`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL FRAMES` (moves
-  and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`, `fogval2`, `sky`,
-  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`,
-  `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
-  `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
+  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL
+  FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
+  `fogval2`, `sky`, `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
+  `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
+  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`, `pm_flags`, `gravity`,
+  `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
   that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent` address; 1 until it says
   otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME ATTENUATION`,
