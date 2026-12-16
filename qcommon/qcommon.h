@@ -965,7 +965,6 @@ char	*Sys_GetClipboardData( void );
 qboolean	Sys_FileExists (const char *path);	// path names a file or a directory
 FILE	*Sys_FOpenShared (const char *path, const char *mode);	// fopen that lets other programs read the file meanwhile (Windows: not write it)
 void	Sys_RandomBytes (void *buffer, size_t size);	// fills buffer from the system's random source
-void	Sys_CopyProtect (void);
 void	Sys_AllowTaskSwitch (void);	// Com_Error calls it: the player can switch away from the game again (Windows: Alt+Tab, even with win_allowalttab 0)
 extern	cvar_t	*win_allowalttab;	// the options menu's Alt+Tab setting (win32/win_focus.c, unix/sys_unix.c)
 extern	unsigned	sys_frame_time;	// the time of the message pump's latest pass, in milliseconds

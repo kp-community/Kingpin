@@ -80,7 +80,7 @@ else()
 	add_executable(kingpin ${KP_ENGINE_SOURCES})
 endif()
 add_dependencies(kingpin kp_buildid)
-target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
+target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 # SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
 target_link_libraries(kingpin PRIVATE SDL3::SDL3)

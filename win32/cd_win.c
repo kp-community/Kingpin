@@ -32,7 +32,6 @@ static qboolean	wasPlaying = false;
 static qboolean	initialized = false;
 static qboolean	enabled = false;
 static qboolean playLooping = false;
-int	cd_check_skip = 0;		// after the file's zero-initialised statics; read by sys_win.c
 static byte 	remap[100];
 static byte		cdrom;
 static byte		playTrack;

@@ -508,14 +508,10 @@ void SV_InitGame (qboolean nogame)
 	{
 		if (maxclients->value <= 1 || maxclients->value > 4)
 			Cvar_FullSet ("maxclients", "4", CVAR_SERVERINFO | CVAR_LATCH);
-		if (!sv.attractloop && !dedicated->value)
-			Sys_CopyProtect ();
 	}
 	else	// non-deathmatch, non-coop is one player
 	{
 		Cvar_FullSet ("maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH);
-		if (!sv.attractloop)
-			Sys_CopyProtect ();
 	}
 
 	SV_StepClientRand ();

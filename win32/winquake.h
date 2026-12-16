@@ -27,7 +27,6 @@ extern	HINSTANCE	global_hInstance;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
-extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
 
 // a file the log writes to (kplog.h)
 struct kplog_file_s
