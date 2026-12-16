@@ -12,8 +12,8 @@
 # See the GNU General Public License for more details.
 """bsp_header.py: the map's header and the places of its lumps, on the renderer's map loader and the collision map
 loader: the file's length, the ident and version, a lump inside the file or not, a lump that is not a whole number of
-records, an empty lump's offset, the lumps in another order, the lumps one loader does not read, the checksum, and
-loading a map again."""
+records, an empty lump's offset, the lumps in another order or off a 4-byte boundary, the lumps one loader does not
+read, the checksum, and loading a map again."""
 
 import random
 import struct
@@ -276,6 +276,26 @@ def layout_cases() -> Iterator[Case]:
     }
     for label, (doc, layout) in layouts.items():
         yield ok(f"bsp.lump.layout_{label}", "BSP-LUMP-05", doc, b, b.build(layout))
+    yield ok(
+        "bsp.lump.layout_unaligned",
+        "BSP-LUMP-04",
+        "every lump one byte past a multiple of 4, as in some community maps",
+        b,
+        b.build(off_four(b)),
+    )
+
+
+def off_four(b: bsp.Bsp) -> Layout:
+    """the lumps in order, each with data one byte past a multiple of 4"""
+    gaps: dict[int, bytes] = {}
+    pos = bsp.HEADER_SIZE
+    for i in range(bsp.HEADER_LUMPS):
+        length = len(b.lump_bytes(i))
+        if length:
+            gaps[i] = bytes(-(pos - 1) % 4)
+            pos += len(gaps[i])
+        pos += length
+    return Layout(align=1, gaps=gaps)
 
 
 def unread_cases() -> Iterator[Case]:

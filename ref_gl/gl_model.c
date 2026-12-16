@@ -284,10 +284,18 @@ Mod_DiscardRefused
 
 A load that a loader refuses leaves the model's slot (named, no size recorded) and the file's block taken, because the
 refusal does not return. Whatever asks for models next gives them back first, so that a refused model is not found as loaded.
+A map refused while one of its lumps was copied (Mod_LumpItems) leaves the copy too.
 ===============
 */
 static model_t	*mod_loading;			// the model of a load that has not finished
 static void		*mod_loadingfile;		// its file, until a loader takes it over
+static void		*mod_lumpcopy;			// the map lump being loaded, copied when it does not start on a 4-byte boundary
+
+static void Mod_FreeLumpCopy (void)
+{
+	free (mod_lumpcopy);
+	mod_lumpcopy = NULL;
+}
 
 static void Mod_DiscardRefused (void)
 {
@@ -299,6 +307,7 @@ static void Mod_DiscardRefused (void)
 	if (mod_loadingfile)
 		ri.FS_FreeFile (mod_loadingfile);
 	mod_loadingfile = NULL;
+	Mod_FreeLumpCopy ();
 	Mod_Free (model);
 }
 
@@ -440,16 +449,27 @@ byte	*mod_base;
 Mod_LumpItems
 
 The count items of size bytes in a lump of the map being loaded (modfilelen: the file's length). A lump that is not inside
-the file, is not a whole number of items, or holds more than max items (what: of these) refuses the map.
+the file, is not a whole number of items, or holds more than max items (what: of these) refuses the map. Records (items of
+more than one byte) at an offset that is not a multiple of 4, as some community maps have them, are returned in a copy,
+kept until the next call or the end of the load.
 =================
 */
 static void *Mod_LumpItems (const lump_t *l, int size, int max, const char *what, int *count)
 {
+	Mod_FreeLumpCopy ();
 	if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > modfilelen - l->filelen || l->filelen % size)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s", loadmodel->name);
 	*count = l->filelen / size;
 	if (*count > max)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many %s in %s: %i", what, loadmodel->name, *count);
+	if (size > 1 && *count && (l->fileofs & 3))
+	{
+		mod_lumpcopy = malloc (l->filelen);
+		if (!mod_lumpcopy)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no memory for the %s of %s", what, loadmodel->name);
+		memcpy (mod_lumpcopy, mod_base + l->fileofs, l->filelen);
+		return mod_lumpcopy;
+	}
 	return mod_base + l->fileofs;
 }
 
@@ -1313,6 +1333,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadLeafs (&header->lumps[LUMP_LEAFS]);
 	Mod_LoadNodes (&header->lumps[LUMP_NODES]);
 	Mod_LoadSubmodels (&header->lumps[LUMP_MODELS]);
+	Mod_FreeLumpCopy ();
 	mod->numframes = 2;		// regular and alternate animation
 
 	// each submodel becomes an inline model sharing the world's data
