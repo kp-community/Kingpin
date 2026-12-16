@@ -60,6 +60,7 @@ class Scene:
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
     downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
+    home_files: dict[str, str] = field(default_factory=dict)  # text files in the home folder's main folder (maps.lst)
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -880,4 +881,254 @@ def impulse_bind() -> Scene:
     # one impulse goes in a command: of two in the same frame the last one is sent
     s.prints += ["impulse 5", "impulse 9", "impulse 7"]
     s.never.append("impulse 2")
+    return s
+
+
+# ---- the menus (keys through host_key; host_menu says how many are open) ----
+
+
+@scene
+def menu_main_walk() -> Scene:
+    """Escape opens the main menu in a game; Down and Enter open the options menu, Escape goes back one menu at a time
+    and closes the last one. The list remembers its place: Enter opens the options menu again (Right raises the effects
+    volume there). The quit menu opens from the end of the list and N leaves it."""
+    s = new(menu_main_walk, frames=260)
+    con(
+        s,
+        140,
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow d_arrow enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    con(
+        s,
+        170,
+        "host_key esc enter r_arrow",
+        "s_volume",
+        "host_key esc",
+        "host_key d_arrow d_arrow enter",
+        "host_menu",
+        "host_key n",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        "host_menu depth 0 keys game",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 2 keys menu",
+        '"s_volume" is "0.800000"',
+    ]
+    return s
+
+
+@scene
+def menu_multiplayer_walk() -> Scene:
+    """From the main menu to the multiplayer menu: the join-server screen opens and searches (the host asks no master
+    server), the start-server screen opens, player setup stays shut (the content has no player models); Escape goes
+    back one menu at a time."""
+    s = new(menu_multiplayer_walk, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    con(
+        s,
+        140,
+        "host_key esc",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key d_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        "host_menu depth 2 keys menu",
+        "host_menu depth 3 keys menu",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+        "pinging broadcast...",
+        'Unknown command "downarrow"',
+    ]
+    s.never.append("master server")
+    return s
+
+
+@scene
+def menu_options_walk() -> Scene:
+    """The options menu: a slider, lists and toggles are moved with the arrow keys and each sets its cvar; Enter on the
+    console item opens the console; Escape leaves the menu."""
+    s = new(menu_options_walk, frames=300)
+    con(
+        s,
+        140,
+        "menu_options",
+        "host_menu",
+        "host_key r_arrow",
+        "s_volume",
+        "host_key d_arrow d_arrow d_arrow d_arrow d_arrow r_arrow",
+        "m_pitch",
+        "host_key d_arrow r_arrow",
+        "freelook",
+        "host_key d_arrow d_arrow d_arrow r_arrow",
+        "cl_run",
+        "host_key d_arrow d_arrow d_arrow d_arrow d_arrow d_arrow l_arrow",
+        "hudtalk",
+        "host_key d_arrow d_arrow d_arrow l_arrow",
+        "con_brightness",
+        "host_key " + " ".join(["d_arrow"] * 13) + " enter",
+        "host_menu",
+        "host_keydest",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        '"s_volume" is "0.800000"',
+        '"m_pitch" is "-0.022000"',
+        '"freelook" is "1"',
+        '"cl_run" is "1"',
+        '"hudtalk" is "0"',
+        '"con_brightness" is "0.900000"',
+        "host_menu depth 0 keys console",
+        "host_keydest console",
+    ]
+    return s
+
+
+@scene
+def menu_keys_bind() -> Scene:
+    """The controls menu: Enter on an action then a key binds the key to it; another key for the next action; a new key
+    for an action replaces its old one; Backspace clears an action's key."""
+    s = new(menu_keys_bind, frames=300)
+    con(
+        s,
+        140,
+        "menu_keys",
+        "host_key enter",
+        "host_key x",
+        "bind x",
+        "host_key d_arrow",
+        "host_key enter",
+        "host_key y",
+        "bind y",
+        "host_key enter",
+        "host_key z",
+        "bind y",
+        "bind z",
+        "host_key b_space",
+        "bind z",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        '"x" = "+attack"',
+        '"y" = "+forward"',
+        '"y" = ""',
+        '"z" = "+forward"',
+        '"z" = ""',
+        "host_menu depth 0 keys game",
+    ]
+    return s
+
+
+@scene
+def menu_addressbook_fields() -> Scene:
+    """The address book: text typed into its fields (digits, a dot and the keypad's keys, which a field reads as
+    digits), Backspace, the cursor to another field with Down, and Escape, which stores the fields in the adr cvars."""
+    s = new(menu_addressbook_fields, frames=300)
+    con(
+        s,
+        140,
+        "menu_addressbook",
+        "host_key 1 2 7 . 0 . 0 . 1",
+        "host_key b_space b_space",
+        "host_key d_arrow",
+        "host_key 1 0 . kp_home kp_end kp_pgdn kp_del kp_ins",
+        "host_key esc",
+        "adr0",
+        "adr1",
+        "host_menu",
+    )
+    s.prints += ['"adr0" is "127.0.0"', '"adr1" is "10.713.0"', "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_dmoptions_toggles() -> Scene:
+    """The deathmatch options menu: a toggle changes the dmflags cvar by its own bit and back again (falling damage is
+    stored the other way round: the bit means no falling damage)."""
+    s = new(menu_dmoptions_toggles, frames=300)
+    con(
+        s,
+        140,
+        "set dmflags 0",
+        "menu_dmoptions",
+        "host_key l_arrow",
+        "dmflags",
+        "host_key r_arrow",
+        "dmflags",
+        "host_key d_arrow r_arrow",
+        "dmflags",
+        "host_key l_arrow",
+        "dmflags",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ['"dmflags" is "8"', '"dmflags" is "0"', '"dmflags" is "4"', "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_load_save_start() -> Scene:
+    """The load, save and start-server menus open from the console and close with Escape; the start-server menu reads
+    the map list and its keys move over the map and the rules."""
+    s = new(menu_load_save_start, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    con(
+        s,
+        140,
+        "menu_loadgame",
+        "host_menu",
+        "host_key d_arrow d_arrow",
+        "host_key esc",
+        "menu_savegame",
+        "host_menu",
+        "host_key d_arrow",
+        "host_key esc",
+        "menu_startserver",
+        "host_menu",
+        "host_key r_arrow l_arrow d_arrow d_arrow r_arrow",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game"]
+    return s
+
+
+@scene
+def menu_maps_missing() -> Scene:
+    """With no map list, the start-server screen cannot open: the error ("couldn't find maps.lst") drops the game and
+    closes every menu."""
+    s = new(menu_maps_missing, frames=200)
+    con(s, 140, "host_key esc d_arrow enter d_arrow", "host_menu", "host_key enter", "host_menu")
+    s.prints += ["host_menu depth 2 keys menu", "ERROR: couldn't find maps.lst", "host_menu depth 0 keys game"]
     return s

@@ -386,9 +386,11 @@ static void Options (int argc, char **argv)
 	}
 
 	// the engine's command line: no sockets; the log's records carry real time, so they stay off the console, which the
-	// null renderer draws; a demo ends at its end instead of holding its last frame; the server's random numbers repeat
+	// null renderer draws; a demo ends at its end instead of holding its last frame; the server's random numbers repeat;
+	// the join-server menu neither asks the master server nor reads the base folder's server list, which name hosts
+	// outside the machine
 	AddArgs (argv[0], "+set", "noudp", "1", "+set", "con_loglevel", "warn", "+set", "cl_demowait", "0", "+set", "sv_seed", "1",
-		NULL);
+		"+set", "cl_master", "\"\"", "+set", "cl_serverlist", "\"\"", NULL);
 	// server mode: a dedicated server that is not public, so it opens no socket of its own (GameSpy's)
 	if (server)
 		AddArgs ("+set", "dedicated", "1", "+set", "public", "0", NULL);

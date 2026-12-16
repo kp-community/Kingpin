@@ -270,8 +270,9 @@ kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [-
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
 - The host starts the engine with `noudp 1` (no socket), `con_loglevel warn` (the log's records carry real time,
-  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame) and
-  `sv_seed 1` (the server's random numbers repeat). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame),
+  `sv_seed 1` (the server's random numbers repeat), and `cl_master ""` and `cl_serverlist ""` (the join-server menu
+  asks no master server and reads no server list, so no host outside the machine is looked up). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
 
 The tests:
 
@@ -450,6 +451,7 @@ cl 140 +forward
   `SLOT NAME` for each client in the game, and the operator's `sv` line with `sv` and its arguments.
 
 A scene may also hold text files of a pak that arrived by download (`Scene.downloaded`): `play.py` writes them as `pak1.pak` in the home folder with the marker the engine writes, so the scene can `exec` them.
+Text files of `Scene.home_files` are written to the home folder's `main` folder (a `maps.lst` for the start-server menu).
 
 A scene's check: it is played twice, each time in a new home folder, with the scene profile (`play.py`'s
 `SCENE_PROFILE`: `cl_async 0`, `cl_maxfps 100`, `cl_updaterate 0`, `cl_predict 1`, `cl_nodelta 0`, `cl_footsteps 0`,
