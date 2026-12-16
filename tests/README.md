@@ -372,10 +372,13 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   the client's own scratch fields (`flamejunc_head`, `last_time`...) and the server's are left out.
 - `pkt` is a datagram the client read (`refused=1` when the netchan's incoming sequence is not the datagram's after it; `pkt oob "..."` for an
   out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
-  command.
+  command. In what the client sends (`out` and `out oob`) the digits of the userinfo `ver` (the client's release,
+  `\ver\122`) are `#`s, so a release or a branch with another release number gives the same log.
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
   prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
-  It is what the client computes in floating point from the state.
+  It is what the client computes in floating point from the state. The null renderer writes the release the client
+  draws (`v` and `KP_RELEASE`: the console's bottom right while it loads, the menus' bottom left) as one line
+  `release Y` in place of its characters, so the `2d` section is the same for every release.
 
 **The hash file** (`host/hashes/<demo>.clhash`) is what `--bless` writes from the first play's log:
 
@@ -696,7 +699,8 @@ file demos/rigdemo.dm2 sha256=<16 hex>
   says where it starts. It is the check that what the clients receive did not change. A datagram that holds the
   server's version text (a status reply) is hashed with `<version>` in its place, so a release or another platform does
   not move it.
-- `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
+- `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames. A console line that holds the
+  version text (the output of `serverinfo`) is hashed with `<version>` in its place, as a datagram is.
 - `file PATH sha256=`: one line for each `file` line of the scenario (a `serverrecord` scenario has one), the first 16
   hex digits of the SHA-256 of the file every play wrote.
 - `trace` hashes the game-interface trace: `calls` the number of its lines, `ge` the calls into the game, `gi` the
