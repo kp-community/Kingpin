@@ -1081,6 +1081,24 @@ void CL_CheckUpdateRate (void)
 
 /*
 =====================
+CL_DemoStuffAllowed
+
+True when a demo's stuffed text may run: "play ..." (as in the community patch, MonkeyHarris) or "precache", which
+starts the load of the demo's map. The text must be one plain command: no ';', quote, '$' (a cvar's value), carriage
+return or line break before its end.
+=====================
+*/
+static qboolean CL_DemoStuffAllowed (const char *s)
+{
+	qboolean	play = !strncmp (s, "play ", 5);
+	qboolean	precache = !strncmp (s, "precache", 8) && (!s[8] || s[8] == ' ' || s[8] == '\n');
+	const char	*nl = strchr (s, '\n');
+
+	return (play || precache) && !strpbrk (s, ";\"$\r") && (!nl || !nl[1]);
+}
+
+/*
+=====================
 CL_ParsePatchCmd
 
 "\x7Fp ..." text a kpded2 server stuffs to a client that announced "cmp=1", "fps" or "snp" (cl_xdl.h). Never put in the command buffer:
@@ -2174,8 +2192,16 @@ static void CL_ParseMessages (void)
 				cl_soundload.trips++;
 			if (!strncmp (s, "precache", 8))
 				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
-			if (!CL_ParsePatchCmd (s) && !SV_DemoRewinding ())		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
-				Cbuf_AddServerText (s);
+			if (CL_ParsePatchCmd (s))		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
+				break;
+			if (SV_DemoRewinding ())		// going back reads the frames again: nothing runs twice
+				break;
+			if ((cl.attractloop || SV_DemoPlaying ()) && !CL_DemoStuffAllowed (s))
+			{
+				Com_DPrintf ("demo: stuffed command not run: %s\n", s);
+				break;
+			}
+			Cbuf_AddServerText (s);
 			break;
 			
 		case svc_serverdata:
