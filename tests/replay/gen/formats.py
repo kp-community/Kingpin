@@ -509,6 +509,75 @@ class Glb:
         self.textures: list[Json] = []
         self.materials: list[Json] = []
         self.bin = bytearray()
+        self.extensions: list[str] = []  # extensionsUsed
+        self.lights: list[Json] = []  # KHR_lights_punctual
+
+    def use(self, name: str) -> None:
+        if name not in self.extensions:
+            self.extensions.append(name)
+
+    def texture(self, name: str, png_bytes: bytes) -> int:
+        """an embedded PNG as a texture of the file; returns the texture index"""
+        self.images.append({"bufferView": self.view(png_bytes), "mimeType": "image/png", "name": name})
+        self.textures.append({"source": len(self.images) - 1})
+        return len(self.textures) - 1
+
+    def material_pbr(
+        self,
+        name: str,
+        *,
+        base: int | None = None,
+        factor: Sequence[float] | None = None,
+        normal: int | None = None,
+        normal_scale: float = 1.0,
+        roughness: float | None = None,
+        emissive: Sequence[float] | None = None,
+        strength: float | None = None,
+        mode: str | None = None,
+        extras: Json | None = None,
+    ) -> int:
+        """a material from textures of the file (texture()) and factors: a base colour, a normal map, a roughness, an
+        emissive colour with its strength (KHR_materials_emissive_strength)"""
+        pbr: Json = {}
+        if base is not None:
+            pbr["baseColorTexture"] = {"index": base}
+        if factor is not None:
+            pbr["baseColorFactor"] = list(factor)
+        if roughness is not None:
+            pbr["roughnessFactor"] = roughness
+        m: Json = {"name": name, "pbrMetallicRoughness": pbr}
+        if normal is not None:
+            m["normalTexture"] = {"index": normal, "scale": normal_scale}
+        if emissive is not None:
+            m["emissiveFactor"] = list(emissive)
+        if strength is not None:
+            m["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": strength}}
+            self.use("KHR_materials_emissive_strength")
+        if mode:
+            m["alphaMode"] = mode
+        if extras:
+            m["extras"] = extras
+        self.materials.append(m)
+        return len(self.materials) - 1
+
+    def point_light(
+        self,
+        name: str,
+        position: Vec,
+        *,
+        colour: Sequence[float] = (1.0, 0.9, 0.7),
+        intensity: float = 4000.0,
+        rng: float = 400.0,
+    ) -> None:
+        """a KHR_lights_punctual point light at a game position (candela, game units)"""
+        self.use("KHR_lights_punctual")
+        self.lights.append({"type": "point", "name": name, "color": list(colour), "intensity": intensity, "range": rng})
+        light = {"KHR_lights_punctual": {"light": len(self.lights) - 1}}
+        self.nodes.append({"name": name, "translation": list(from_game(position)), "extensions": light})
+
+    def empty(self, name: str, position: Vec, extras: Json) -> None:
+        """a node without a mesh at a game position (a drip emitter)"""
+        self.nodes.append({"name": name, "translation": list(from_game(position)), "extras": extras})
 
     def view(self, data: bytes) -> int:
         while len(self.bin) % 4:
@@ -534,13 +603,7 @@ class Glb:
         return len(self.accessors) - 1
 
     def material_png(self, name: str, png_bytes: bytes, factor: Sequence[float] | None = None) -> int:
-        self.images.append({"bufferView": self.view(png_bytes), "mimeType": "image/png", "name": name})
-        self.textures.append({"source": len(self.images) - 1})
-        pbr: Json = {"baseColorTexture": {"index": len(self.textures) - 1}}
-        if factor is not None:
-            pbr["baseColorFactor"] = factor
-        self.materials.append({"name": name, "pbrMetallicRoughness": pbr})
-        return len(self.materials) - 1
+        return self.material_pbr(name, base=self.texture(name, png_bytes), factor=factor)
 
     def mesh(
         self,
@@ -552,8 +615,9 @@ class Glb:
         *,
         name: str = "m",
         extras: Json | None = None,
+        uv1: Sequence[UV] | None = None,
     ) -> None:
-        """positions in glTF axes (x, y up, z): use from_game()"""
+        """positions in glTF axes (x, y up, z): use from_game(); uv1: the second texture set (a lightmap's)"""
         p: Json = {
             "attributes": {
                 "POSITION": self.accessor(
@@ -569,6 +633,9 @@ class Glb:
             },
             "indices": self.accessor(b"".join(struct.pack("<H", i) for i in indices), 5123, len(indices), "SCALAR"),
         }
+        if uv1 is not None:
+            uv1_data = b"".join(struct.pack("<2f", *v) for v in uv1)
+            p["attributes"]["TEXCOORD_1"] = self.accessor(uv1_data, 5126, len(uv1), "VEC2")  # type: ignore[index]
         if material is not None:
             p["material"] = material
         self.meshes.append({"primitives": [p]})
@@ -577,11 +644,27 @@ class Glb:
             n["extras"] = extras
         self.nodes.append(n)
 
-    def pack(self) -> bytes:
+    def box(self, mn: Vec, mx: Vec, material: int, *, name: str = "m") -> None:
+        """a box between two game positions, its faces outward (counter-clockwise from outside in glTF terms)"""
+        pos: list[Vec] = []
+        nrm: list[Vec] = []
+        uvs: list[UV] = []
+        idx: list[int] = []
+        for n, pts, uv in box_faces(mn, mx):
+            base = len(pos)
+            # box_faces winds into the solid; glTF wants counter-clockwise from outside: reverse
+            for p, t in zip(reversed(pts), reversed(uv), strict=True):
+                pos.append(from_game(p))
+                nrm.append(from_game(n))
+                uvs.append(t)
+            idx += [base, base + 1, base + 2]
+        self.mesh(pos, nrm, uvs, idx, material, name=name)
+
+    def pack(self, asset_extras: Json | None = None) -> bytes:
         while len(self.bin) % 4:
             self.bin.append(0)
         j: Json = {
-            "asset": {"version": "2.0"},
+            "asset": {"version": "2.0", **({"extras": asset_extras} if asset_extras else {})},
             "scene": 0,
             "scenes": [{"nodes": list(range(len(self.nodes)))}],
             "nodes": self.nodes,
@@ -590,6 +673,10 @@ class Glb:
             "bufferViews": self.views,
             "accessors": self.accessors,
         }
+        if self.extensions:
+            j["extensionsUsed"] = self.extensions
+        if self.lights:
+            j["extensions"] = {"KHR_lights_punctual": {"lights": self.lights}}
         for key, items in (("images", self.images), ("textures", self.textures), ("materials", self.materials)):
             if items:
                 j[key] = items
@@ -613,20 +700,7 @@ def from_game(p: Vec) -> tuple[float, float, float]:
 def glb_box(mn: Vec, mx: Vec, png_bytes: bytes, factor: Sequence[float] | None = None) -> bytes:
     """a static glTF box (outward faces, counter-clockwise from outside in glTF terms)"""
     g = Glb()
-    mat = g.material_png("box", png_bytes, factor)
-    pos: list[Vec] = []
-    nrm: list[Vec] = []
-    uvs: list[UV] = []
-    idx: list[int] = []
-    for n, pts, uv in box_faces(mn, mx):
-        base = len(pos)
-        # box_faces winds into the solid; glTF wants counter-clockwise from outside: reverse
-        for p, t in zip(reversed(pts), reversed(uv), strict=True):
-            pos.append(from_game(p))
-            nrm.append(from_game(n))
-            uvs.append(t)
-        idx += [base, base + 1, base + 2]
-    g.mesh(pos, nrm, uvs, idx, mat)
+    g.box(mn, mx, g.material_png("box", png_bytes, factor))
     return g.pack()
 
 

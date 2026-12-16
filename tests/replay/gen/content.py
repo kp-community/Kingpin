@@ -15,7 +15,7 @@
 import struct
 from pathlib import Path
 
-from gen import bsp, formats
+from gen import bsp, formats, overlay
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -105,6 +105,36 @@ def _world(root: Path) -> None:
     write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
     write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
     write(root, "maps/gen_unlit.bsp", bsp.two_rooms("gen", lit=False))
+    _overlays(root)
+    _images(root)
+
+
+def _images(root: Path) -> None:
+    """gen_img: the two-room map whose floor is a 48 x 40 TGA (not a power of two) with a .props that turns on the
+    clarity filter"""
+    _textures(root, "genimg", (0, 0, 0))
+    write(root, "textures/genimg/floor.tga", texture((90, 110, 90), (60, 80, 60), 48, 40, cell=6))
+    props = b"texture clarity = 1.5\ntexture clarity radius = 1.5\ntexture sharpen = 0.5\n"
+    write(root, "textures/genimg/floor.tga.props", props)
+    write(root, "maps/gen_img.bsp", bsp.two_rooms("genimg"))
+
+
+def _overlays(root: Path) -> None:
+    """maps with an overlay (maps/NAME.overlay.glb) and the files it names: each is the two-room map under its own
+    name, so that no other scene gets an overlay"""
+    m = bsp.two_rooms("gen")
+    makers = {
+        "gen_ovl": overlay.basic,
+        "gen_ovl_fx": overlay.effects,
+        "gen_ovl_lm": overlay.lit,
+        "gen_ovl_rw": overlay.relief,
+    }
+    for name, make in makers.items():
+        write(root, f"maps/{name}.bsp", m)
+        glb, files = make(m)
+        write(root, f"maps/{name}.overlay.glb", glb)
+        for rel, data in files.items():
+            write(root, rel, data)
 
 
 def _models(root: Path) -> None:
