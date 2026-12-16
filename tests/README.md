@@ -287,6 +287,7 @@ The tests:
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
+| `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -775,6 +776,17 @@ digest files to `play.py digests A B`; it lists, for each section, the frames th
 the same way: copy it from a Linux build (`tests/host/out/generated/record/home/.kingpin/main/demos/generated.dm2`),
 write the generated content with `tests\replay\run.py content DIR`, and run `play.py engine --generated --game DIR
 --demos <the demo's folder> --hashes tests\host\hashes`.
+
+## The download test
+
+`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (`kingpin.exe` with
+the null renderer, the retail game) runs a deathmatch on a copy, under another name, of the retail map kpdm1, which the test takes out of
+`Pak0.pak` (a map in a pak is not sent; the copy lies in the server's own `main/maps`). The client has not got it and connects through
+`host/udprelay.py`, a relay on 127.0.0.1 that drops the one datagram from the server that carries the last 1 KB chunk of the file (a
+`svc_pushdownload` message), once. The client asks for the chunk again (`nextdl2 N`, after the scheduler's
+timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
+file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
+27940 and the relay 27941.
 
 ## The loader tests
 

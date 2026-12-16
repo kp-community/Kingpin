@@ -543,6 +543,9 @@ void SV_Begin_f (void)
 
 	sv_client->state = cs_spawned;
 
+	// the file of a finished download stays loaded until here, for a chunk the client asks for again
+	SV_FreeDownload (sv_client);
+
 	// call the game begin function
 	ge->ClientBegin (sv_player);
 
@@ -605,12 +608,6 @@ void SV_NextDownloadChunk_f (void)
 		Netchan_Transmit (&sv_client->netchan, sv_client->netchan.message2.cursize, sv_client->netchan.message2_buf);
 		SZ_Clear (&sv_client->netchan.message2);
 	}
-
-	if (sv_client->downloadcount != sv_client->downloadsize)
-		return;
-
-	FS_FreeFile (sv_client->download);
-	sv_client->download = NULL;
 }
 
 /*
@@ -661,8 +658,7 @@ void SV_BeginDownload5_f (void)
 		return;
 	}
 
-	if (sv_client->download)
-		FS_FreeFile (sv_client->download);
+	SV_FreeDownload (sv_client);
 
 	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	sv_client->downloadid = kpval;
@@ -673,10 +669,7 @@ void SV_BeginDownload5_f (void)
 		|| (SV_NameInDir (name, "maps/") && file_from_pak))
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
-		if (sv_client->download) {
-			FS_FreeFile (sv_client->download);
-			sv_client->download = NULL;
-		}
+		SV_FreeDownload (sv_client);
 
 		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
@@ -724,8 +717,7 @@ void SV_NextDownload_f (void)
 	if (sv_client->downloadcount != sv_client->downloadsize)
 		return;
 
-	FS_FreeFile (sv_client->download);
-	sv_client->download = NULL;
+	SV_FreeDownload (sv_client);
 }
 
 /*
@@ -769,8 +761,7 @@ void SV_BeginDownload_f(void)
 	}
 
 
-	if (sv_client->download)
-		FS_FreeFile (sv_client->download);
+	SV_FreeDownload (sv_client);
 
 	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	sv_client->downloadcount = offset;
@@ -783,10 +774,7 @@ void SV_BeginDownload_f(void)
 		|| offset < 0 || offset > sv_client->downloadsize)
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
-		if (sv_client->download) {
-			FS_FreeFile (sv_client->download);
-			sv_client->download = NULL;
-		}
+		SV_FreeDownload (sv_client);
 
 		MSG_WriteByte (&sv_client->netchan.message, svc_download);
 		MSG_WriteShort (&sv_client->netchan.message, -1);

@@ -284,6 +284,7 @@ extern	char		sv_demopath[MAX_OSPATH];
 //
 void SV_FinalMessage (char *message, qboolean reconnect);
 void SV_DropClient (client_t *drop);
+void SV_FreeDownload (client_t *cl);
 int SV_Rand (void);
 void SV_StepClientRand (void);
 

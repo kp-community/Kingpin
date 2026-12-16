@@ -74,6 +74,22 @@ void Master_Shutdown (void);
 
 /*
 =====================
+SV_FreeDownload
+
+Frees the file the client is being sent, if there is one
+=====================
+*/
+void SV_FreeDownload (client_t *cl)
+{
+	if (cl->download)
+	{
+		FS_FreeFile (cl->download);
+		cl->download = NULL;
+	}
+}
+
+/*
+=====================
 SV_DropClient
 
 Called when the player is totally leaving the server, either willingly
@@ -95,11 +111,7 @@ void SV_DropClient (client_t *drop)
 		ge->ClientDisconnect (drop->edict);
 	}
 
-	if (drop->download)
-	{
-		FS_FreeFile (drop->download);
-		drop->download = NULL;
-	}
+	SV_FreeDownload (drop);
 
 	drop->state = cs_zombie;		// become free in a few seconds
 	drop->name[0] = 0;
@@ -431,6 +443,7 @@ void SVC_DirectConnect (void)
 				cl->edict->client->ping = -1;
 				ge->ClientDisconnect (cl->edict);
 			}
+			SV_FreeDownload (cl);
 			newcl = cl;
 			goto gotnewcl;
 		}
@@ -1260,6 +1273,8 @@ before Sys_Quit or Sys_Error
 */
 void SV_Shutdown (char *finalmsg, qboolean reconnect)
 {
+	int		i;
+
 	SV_GameSpyShutdown ();
 
 	if (svs.clients)
@@ -1276,7 +1291,11 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 
 	// free server static data
 	if (svs.clients)
+	{
+		for (i = 0; i < maxclients->value; i++)
+			SV_FreeDownload (&svs.clients[i]);
 		Z_Free (svs.clients);
+	}
 	if (svs.client_entities)
 		Z_Free (svs.client_entities);
 	if (svs.demofile)

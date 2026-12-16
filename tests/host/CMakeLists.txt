@@ -16,6 +16,11 @@ if(WIN32)
 			--demos "${KP_DEMO_DIR}" --out "${_work}/out/engine" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail"
 			--rules "${CMAKE_CURRENT_SOURCE_DIR}/engine.rules")
 	set_tests_properties(host.engine_demos PROPERTIES LABELS "host;retail" TIMEOUT 3600 SKIP_RETURN_CODE 77)
+	# a map download that loses the datagram with its last chunk, through a relay (dlloss.py): the client must get the whole file
+	add_test(NAME host.engine_download_loss
+		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/dlloss.py" --kingpin $<TARGET_FILE:kingpin>
+			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}")
+	set_tests_properties(host.engine_download_loss PROPERTIES LABELS "host;retail" TIMEOUT 300 SKIP_RETURN_CODE 77)
 	return()
 endif()
 
