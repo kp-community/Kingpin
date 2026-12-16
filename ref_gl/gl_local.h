@@ -254,6 +254,7 @@ extern cvar_t	*gl_particle_att_c;
 extern	cvar_t	*gl_nosubimage;
 extern	cvar_t	*gl_bitdepth;
 extern	cvar_t	*gl_mode;
+extern	cvar_t	*gl_debug;		// 1: the driver's debug messages of severity high and medium go to the log, 2: all (gl_debug.c)
 extern	cvar_t	*gl_lightmap;
 extern	cvar_t	*gl_shadows;
 extern	cvar_t	*gl_shadowstyle;		// 0 = Kingpin 1.21 shadows (opaque), 1 = the community patch's (blended, fading with height)

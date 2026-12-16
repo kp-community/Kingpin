@@ -113,6 +113,8 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
+		if ( gl_debug && gl_debug->value > 0 )
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG );	// the driver reports more in a debug context (gl_debug.c)
 
 		if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
 			continue;		// where the window's pixel format is chosen with it (X11)

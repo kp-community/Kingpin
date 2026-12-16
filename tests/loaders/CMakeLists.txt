@@ -23,7 +23,7 @@ foreach(_s IN LISTS _ref_sources)
 endforeach()
 
 # the entry points beyond OpenGL 1.1 the renderer declares, as stubs
-file(GLOB _ref_headers CONFIGURE_DEPENDS "${_ref_dir}/*.h" "${_ref_dir}/gl_caps.c" "${_ref_dir}/gl_fx.c")
+file(GLOB _ref_headers CONFIGURE_DEPENDS "${_ref_dir}/*.h" "${_ref_dir}/gl_caps.c" "${_ref_dir}/gl_debug.c" "${_ref_dir}/gl_fx.c")
 set(_glstubs "${CMAKE_CURRENT_BINARY_DIR}/gen/loader_glstubs.h")
 add_custom_command(OUTPUT "${_glstubs}"
 	COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/gen"

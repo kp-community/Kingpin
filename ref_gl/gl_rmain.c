@@ -1531,6 +1531,7 @@ static const struct
 
 	// drawing
 	{ &gl_modulate,					"gl_modulate",				"1",		0 },
+	{ &gl_debug,					"gl_debug",					"0",		0 },
 	{ &gl_bitdepth,					"gl_bitdepth",				"0",		0 },
 	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
@@ -1850,6 +1851,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 
 	// the GL 2.1 core entry points, buffers and programs
 	GLC_Init ();
+	GLD_Init ();
 	if ( !GLC_OkForGpuPath () )
 	{
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
@@ -1901,6 +1903,7 @@ void R_Shutdown (void)
 		"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
 		glb_stats.buffers, glb_stats.static_bytes, glb_stats.stream_bytes);
 
+	GLD_Shutdown ();
 	GLC_Shutdown ();
 
 	GL_ShutdownImages ();
