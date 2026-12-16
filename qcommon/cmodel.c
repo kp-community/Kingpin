@@ -137,19 +137,38 @@ int		c_traces, c_brush_traces;
 byte	*cmod_base;
 int		cmod_length;			// the bytes of the map file at cmod_base
 static void	*cmod_file;			// the map file, while a load of it has not finished (a refused load does not return)
+static void	*cmod_copy;			// the lump being loaded, copied when it does not start on a 4-byte boundary
+
+static void CMod_FreeCopy (void)
+{
+	if (cmod_copy)
+	{
+		Z_Free (cmod_copy);
+		cmod_copy = NULL;
+	}
+}
 
 /*
 =================
 CMod_LumpItems
 
-The count items of size bytes in a lump: the lump must be inside the map file and a whole number of items.
+The count items of size bytes in a lump: the lump must be inside the map file and a whole number of items. Records
+(items of more than one byte) at an offset that is not a multiple of 4, as some community maps have them, are returned
+in a copy, kept until the next call or the end of the load.
 =================
 */
 static void *CMod_LumpItems (const lump_t *l, int size, int *count)
 {
+	CMod_FreeCopy ();
 	if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > cmod_length - l->filelen || l->filelen % size)
 		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
 	*count = l->filelen / size;
+	if (size > 1 && *count && (l->fileofs & 3))
+	{
+		cmod_copy = Z_Malloc (l->filelen);
+		memcpy (cmod_copy, cmod_base + l->fileofs, l->filelen);
+		return cmod_copy;
+	}
 	return cmod_base + l->fileofs;
 }
 
@@ -638,6 +657,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	}
 
 	// the file of a load that was refused
+	CMod_FreeCopy ();
 	if (cmod_file)
 	{
 		FS_FreeFile (cmod_file);
@@ -707,6 +727,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	CMod_LoadSubmodels (&header.lumps[LUMP_MODELS]);
 	CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES]);
 
+	CMod_FreeCopy ();
 	FS_FreeFile (buf);
 	cmod_file = NULL;
 
