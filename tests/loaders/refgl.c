@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
 #include "../../ref_gl/gl_core.h"
 
 // OpenGL 1.1, from qgl_funcs.h: each pointer starts out on a stub of its own type
-#define QGL_PROC(ret, name, params, args, logline)	static void APIENTRY stub_##name params { } void (APIENTRY *qgl##name) params = stub_##name;
-#define QGL_FUNC(ret, name, params, args, logline)	static ret APIENTRY stub_##name params { return (ret)0; } ret (APIENTRY *qgl##name) params = stub_##name;
+#define QGL_PROC(ret, name, params, args)	static void APIENTRY stub_##name params { } void (APIENTRY *qgl##name) params = stub_##name;
+#define QGL_FUNC(ret, name, params, args)	static ret APIENTRY stub_##name params { return (ret)0; } ret (APIENTRY *qgl##name) params = stub_##name;
 #include "../../ref_gl/qgl_funcs.h"
 
 // the later ones, from the renderer's declarations (glstubs.py)
@@ -223,8 +223,6 @@ qboolean QGL_Init (const char *dllname)
 }
 
 void QGL_Shutdown (void) { }
-void GLimp_EnableLogging (qboolean enable) { }
-void GLimp_LogNewFrame (void) { }
 
 // ---- the window ----
 

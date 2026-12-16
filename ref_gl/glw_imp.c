@@ -353,12 +353,6 @@ static void GLimp_Shutdown_wgl( void )
 		glw_state.hWnd = NULL;
 	}
 
-	if ( glw_state.log_fp )
-	{
-		fclose( glw_state.log_fp );
-		glw_state.log_fp = 0;
-	}
-
 	UnregisterClass (WINDOW_CLASS_NAME, glw_state.hInstance);
 
 	if ( s_modeChanged )

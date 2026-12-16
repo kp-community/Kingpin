@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
 #ifndef GL_GLSTATE_H
 #define GL_GLSTATE_H
 
-void		GLS_Install (void);			// after QGL_Init and after GLimp_EnableLogging: wraps the qgl matrix / blend / fog entry points
+void		GLS_Install (void);			// after QGL_Init: wraps the qgl matrix / blend / fog entry points
 void		GLS_Reset (void);			// a new context: GL's initial state
 const float	*GLS_Matrix (GLenum which);	// GL_MODELVIEW(_MATRIX) / GL_PROJECTION(_MATRIX): the current matrix, as GL holds it
 void		GLS_BlendFunc (GLenum *src, GLenum *dst);

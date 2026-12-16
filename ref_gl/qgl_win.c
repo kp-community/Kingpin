@@ -32,7 +32,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <float.h>
 #include "gl_local.h"
 #include "glw_win.h"
-#include "gl_glstate.h"
 
 int   ( WINAPI * qwglChoosePixelFormat )(HDC, CONST PIXELFORMATDESCRIPTOR *);
 int   ( WINAPI * qwglDescribePixelFormat) (HDC, int, UINT, LPPIXELFORMATDESCRIPTOR);
@@ -63,8 +62,8 @@ int  ( WINAPI * qwglGetLayerPaletteEntries)(HDC, int, int, int,
 BOOL ( WINAPI * qwglRealizeLayerPalette)(HDC, int, BOOL);
 BOOL ( WINAPI * qwglSwapLayerBuffers)(HDC, UINT);
 
-// OpenGL 1.1 entry points: what the renderer calls (the driver's functions, or the logging wrappers below)
-#define QGL_PROC( ret, name, params, args, logline )	ret ( APIENTRY * qgl##name ) params;
+// OpenGL 1.1 entry points: what the renderer calls (the driver's functions)
+#define QGL_PROC( ret, name, params, args )	ret ( APIENTRY * qgl##name ) params;
 #include "qgl_funcs.h"
 
 BOOL ( WINAPI * qwglSwapIntervalEXT)( int interval );
@@ -75,22 +74,6 @@ void ( APIENTRY * qglPointParameterfvEXT)( GLenum param, const GLfloat *value );
 void ( APIENTRY * qglSelectTextureSGIS)( GLenum );
 void ( APIENTRY * qglClientActiveTextureARB)( GLenum );		// the world vertex buffer sets two texcoord arrays
 void ( APIENTRY * qglMTexCoord2fSGIS)( GLenum, GLfloat, GLfloat );
-
-// the driver's own OpenGL 1.1 entry points, kept so the qgl pointers can go back to them when logging stops
-#define QGL_PROC( ret, name, params, args, logline )	static ret ( APIENTRY * dll##name ) params;
-#include "qgl_funcs.h"
-
-/*
-** Logging wrappers (gl_log): each writes its line to the log file, then calls the driver's function.
-** The wrapper for glColor4ub forwards to glColor4b.
-*/
-#define QGL_WRITE_LOG( ... )	fprintf( glw_state.log_fp, __VA_ARGS__ )
-#define QGL_PROC( ret, name, params, args, logline )	static ret APIENTRY log##name params { QGL_WRITE_LOG logline; dll##name args; }
-#define QGL_FUNC( ret, name, params, args, logline )	static ret APIENTRY log##name params { QGL_WRITE_LOG logline; return dll##name args; }
-#define dllColor4ub	dllColor4b
-#include "qgl_funcs.h"
-#undef dllColor4ub
-#undef QGL_WRITE_LOG
 
 /*
 ** QGL_Shutdown
@@ -107,7 +90,7 @@ void QGL_Shutdown( void )
 
 	glw_state.hinstOpenGL = NULL;
 
-#define QGL_PROC( ret, name, params, args, logline )	qgl##name = NULL;
+#define QGL_PROC( ret, name, params, args )	qgl##name = NULL;
 #include "qgl_funcs.h"
 
 	qwglCopyContext              = NULL;
@@ -169,7 +152,7 @@ qboolean QGL_Init( const char *dllname )
 		return false;
 	}
 
-#define QGL_PROC( ret, name, params, args, logline )	qgl##name = dll##name = GPA( "gl" #name );
+#define QGL_PROC( ret, name, params, args )	qgl##name = ( ret ( APIENTRY * ) params ) GPA( "gl" #name );
 #include "qgl_funcs.h"
 
 	qwglCopyContext              = GPA( "wglCopyContext" );
@@ -227,44 +210,6 @@ void *QGL_GetProcAddress( const char *name )
 qboolean QGL_SetSwapInterval( int interval )
 {
 	return !qwglSwapIntervalEXT || qwglSwapIntervalEXT( interval );
-}
-
-void GLimp_EnableLogging( qboolean enable )
-{
-	if ( enable )
-	{
-		if ( !glw_state.log_fp )
-		{
-			struct tm *newtime;
-			time_t aclock;
-			char buffer[1024];
-
-			time( &aclock );
-			newtime = localtime( &aclock );
-
-			asctime( newtime );
-
-			Com_sprintf( buffer, sizeof(buffer), "%s/gl.log", ri.FS_Gamedir() ); 
-			glw_state.log_fp = fopen( buffer, "wt" );
-
-			fprintf( glw_state.log_fp, "%s\n", asctime( newtime ) );
-		}
-
-#define QGL_PROC( ret, name, params, args, logline )	qgl##name = log##name;
-#include "qgl_funcs.h"
-	}
-	else
-	{
-#define QGL_PROC( ret, name, params, args, logline )	qgl##name = dll##name;
-#include "qgl_funcs.h"
-	}
-	GLS_Install ();		// the pointers were reassigned: wrap them again (gl_glstate.c)
-}
-
-
-void GLimp_LogNewFrame( void )
-{
-	fprintf( glw_state.log_fp, "*** R_BeginFrame ***\n" );
 }
 
 #pragma warning (default : 4113 4133 4047 )

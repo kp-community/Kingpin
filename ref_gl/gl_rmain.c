@@ -111,7 +111,6 @@ cvar_t	*gl_ext_multitexture;
 cvar_t	*gl_ext_pointparameters;
 cvar_t	*gl_ext_compiled_vertex_array;
 
-cvar_t	*gl_log;
 cvar_t	*gl_bitdepth;
 cvar_t	*gl_drawbuffer;
 cvar_t  *gl_driver;
@@ -1532,7 +1531,6 @@ static const struct
 
 	// drawing
 	{ &gl_modulate,					"gl_modulate",				"1",		0 },
-	{ &gl_log,						"gl_log",					"0",		0 },
 	{ &gl_bitdepth,					"gl_bitdepth",				"0",		0 },
 	{ &gl_mode,						"gl_mode",					"3",		0 },
 	{ &gl_lightmap,					"gl_lightmap",				"0",		0 },
@@ -1943,17 +1941,6 @@ void R_BeginFrame (float camera_separation)
 	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified || gl_multisample->modified )
 	{	// FIXME: only restart if CDS is required
 		vid_ref->modified = true;
-	}
-
-	if ( gl_log->modified )
-	{
-		GLimp_EnableLogging( gl_log->value );
-		gl_log->modified = false;
-	}
-
-	if ( gl_log->value )
-	{
-		GLimp_LogNewFrame();
 	}
 
 	vid_gamma->modified = false;

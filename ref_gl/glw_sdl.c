@@ -25,7 +25,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #ifdef _WIN32
-#include "glw_win.h"				// glw_state.log_fp: qgl_win.c's gl_log file, closed with the window as glw_imp.c does
+#include "glw_win.h"
 #endif
 #include <SDL3/SDL.h>
 
@@ -82,11 +82,6 @@ static void GLimp_Shutdown_sdl( void )
 	{
 		SDL_GL_UnloadLibrary();
 		glw_libloaded = false;
-	}
-	if ( glw_state.log_fp )
-	{
-		fclose( glw_state.log_fp );
-		glw_state.log_fp = NULL;
 	}
 #endif
 	gl_state.fullscreen = false;

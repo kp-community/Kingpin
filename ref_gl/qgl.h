@@ -59,7 +59,7 @@ qboolean QGL_SetSwapInterval( int interval );
 #endif
 
 // OpenGL 1.1 entry points, listed in qgl_funcs.h
-#define QGL_PROC( ret, name, params, args, logline )	extern ret ( APIENTRY * qgl##name ) params;
+#define QGL_PROC( ret, name, params, args )	extern ret ( APIENTRY * qgl##name ) params;
 #include "qgl_funcs.h"
 
 extern	void ( APIENTRY * qglPointParameterfEXT)( GLenum param, GLfloat value );
