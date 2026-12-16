@@ -131,23 +131,35 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 
 /*
 ================
+CL_PMTraceMask
+
+A trace through the map, which stops it at the contents in world_mask, and through the solid entities other than the
+local player, which stop it at MASK_PLAYERSOLID.
+================
+*/
+trace_t		CL_PMTraceMask (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int world_mask)
+{
+	trace_t	t;
+
+	// check against world
+	t = CM_BoxTrace (start, end, mins, maxs, 0, world_mask);
+	if (t.fraction < 1.0)
+		t.ent = (struct edict_s *)1;
+
+	// check all other solid models
+	CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
+
+	return t;
+}
+
+/*
+================
 CL_PMTrace
 ================
 */
 trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
-	trace_t	t;
-
-	// check against world
-	t = CM_BoxTrace (start, end, mins, maxs, 0, MASK_PLAYERSOLID | (pm_trace_mask_extra * 0x38));
-	if (t.fraction < 1.0)
-		t.ent = (struct edict_s *)1;
-
-	// check all other solid models
-	if (pm_trace_clip_ents)
-		CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
-
-	return t;
+	return CL_PMTraceMask (start, mins, maxs, end, MASK_PLAYERSOLID);
 }
 
 #define FLAME_ALPHA_STEP		4	// units the world trace moves on to leave a see-through brush

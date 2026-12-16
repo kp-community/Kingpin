@@ -48,7 +48,6 @@ float	wobble_old_viewangles[3] = {0, 0, 0};
 int		last_burnmark_time = 0;
 float	cam_offset[3] = {0, 0, 0};
 int		view_flame_active = 0;
-int		pm_trace_mask_extra = 0;
 float	wobble_angles[3] = {0, 0, 0};
 float	wobble_velocity[3] = {0, 0, 0};
 float	wobble_target[3] = {0, 0, 0};
@@ -1517,9 +1516,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	VectorCopy (start2, start);
 
 	VectorMA (start, 30, forward, end);
-	pm_trace_mask_extra = 1;
-	trace = CL_PMTrace (start, flame_muzzle_mins, flame_muzzle_maxs, end);
-	pm_trace_mask_extra = 0;
+	trace = CL_PMTraceMask (start, flame_muzzle_mins, flame_muzzle_maxs, end, MASK_PLAYERSOLID|MASK_WATER);
 
 	if (s1->last_time != cl.time)
 	{
@@ -1591,11 +1588,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 			{
 				junc->aged = junc->fadein_time;
 				VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+				trace = CM_BoxTrace (oldorg, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID|MASK_WATER);
 				VectorCopy (trace.endpos, junc->org);
 				junc->alpha = 0;
 			}
@@ -1603,11 +1596,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 			{
 				VectorMA (junc->org, dt, junc->vel, junc->org);
 				junc->aged += dt;
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+				trace = CM_BoxTrace (oldorg, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID|MASK_WATER);
 
 				if (trace.fraction < 1)
 				{
@@ -1626,10 +1615,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 						{
 							if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
 								break;
-							pm_trace_clip_ents = 0;
-							trace = CL_PMTrace (trailpos, flame_junc_mins, flame_junc_maxs, junc->org);
+							trace = CM_BoxTrace (trailpos, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID);
 							f += 4;
-							pm_trace_clip_ents = 1;
 							VectorMA (trailpos, 4, junc->unitvel, trailpos);
 						}
 						if (!(f < fx) || trace.fraction == 1)
@@ -2755,8 +2742,6 @@ void CL_CalcViewValues (void)
 	{	// Kingpin: third person chase camera
 		float	dist = cam_dist->value;
 
-		pm_trace_clip_ents = 0;
-
 		if (ps->pmove.pm_type == PM_HOVERCAR_GROUND
 			|| ps->pmove.pm_type == PM_BIKE)
 		{
@@ -2804,9 +2789,7 @@ void CL_CalcViewValues (void)
 		VectorMA (cl.refdef.vieworg, dist, dir, endpt);
 		endpt[2] += cam_zofs->value + -12.0;
 
-		pm_trace_clip_ents = 0;
-		trace = CL_PMTrace (cl.refdef.vieworg, cam_hull_mins, cam_hull_maxs, endpt);
-		pm_trace_clip_ents = 1;
+		trace = CM_BoxTrace (cl.refdef.vieworg, endpt, cam_hull_mins, cam_hull_maxs, 0, MASK_PLAYERSOLID);
 
 		VectorMA (cl.refdef.vieworg, 64, fwd, target);
 		VectorMA (target, -12, up, target);
