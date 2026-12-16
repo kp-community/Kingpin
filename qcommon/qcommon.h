@@ -635,6 +635,7 @@ typedef struct
 	int			incoming_reliable_acknowledged;	// single bit
 
 	int			incoming_reliable_sequence;		// single bit, maintained local
+	int			incoming_reliable_sent;			// incoming_reliable_sequence in the last packet sent; -1 before the first
 
 	int			outgoing_sequence;
 	int			reliable_sequence;			// single bit
