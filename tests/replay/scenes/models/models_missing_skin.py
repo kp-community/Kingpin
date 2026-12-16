@@ -15,9 +15,10 @@ from gen.scene import Entity, Scene
 from scenes.common import EYE, caption, room, scene
 
 
-@scene("picture", [2])
+@scene("picture", [2], refuses="hires/models/gen/hiresbad.mdx rejected")
 def models_missing_skin(s: Scene) -> None:
-    """a model whose skin file does not exist, beside the same shape with its skin"""
+    """a model whose skin file does not exist, beside the same shape with its skin (that model has a hires replacement
+    that the renderer refuses, so it draws the original)"""
     (bad, good), _ = room(s, models=["models/gen/noskin.mdx", "models/gen/hiresbad.mdx"])
     e: list[Entity] = [
         {"model": bad, "origin": (180, 160, 0), "angles": (0, 30, 0)},

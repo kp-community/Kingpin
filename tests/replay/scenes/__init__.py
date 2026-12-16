@@ -39,6 +39,7 @@ class SceneSpec:
     caps: int
     game: Game
     api: Api
+    refuses: str
     build: Build
     doc: str
 

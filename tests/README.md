@@ -203,6 +203,15 @@ docstring says what it sends. The file's name is the scene's name, unique over a
 `replay.<scene>` and its hash file `<scene>.refhash`. A new group is a new folder with an `__init__.py` (the licence
 header). The scenes run by group, then by name. A new picture scene needs a bless.
 
+A picture scene fails when its replay log says the renderer did not use a file or a line of one (an overlay or a
+replacement refused, a .props file or key rejected or ignored; `REFUSAL` in `run.py` lists the wordings): the picture
+would show the fallback, and its hash would prove nothing. A scene that draws a fallback on purpose names the refusal
+as the log says it, `refuses="hires/models/gen/hiresbad.mdx rejected"`; any other refusal still fails it.
+
+A scene with `game="effects"` plays on a second generated game folder, a copy of the first with a
+`sprites/effects.props`. The renderer reads that file at `SetEnvironmentMap`, which the engine sends for every map, so
+in the first folder it would change the effects of every scene that sends it.
+
 A scene calls `gen/scene.py`'s `Scene` in the order an engine would: `start()`, registration, frames. The engine side is
 fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGetTime` and the performance counter fed
 per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
