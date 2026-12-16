@@ -47,7 +47,8 @@ void Com_Printf (char *msg, ...)
 The probe of KP-RFC 0001, the module's side. GetGameExtensions checks what the server's table gives and may not call
 the game's imports, so it records the first check that failed; the game's Init then reports it with the import error,
 which ends the scenario. The environment variable KP_EXTPROBE chooses what the module answers: nothing (a valid table),
-"large" (a valid table larger than the revision's) or "decline" (NULL).
+"large" (a valid table larger than the revision's) or "decline" (NULL); "off" answers a valid table and probes nothing,
+for the engine's own program, which has no test extension (host.dedicated_console).
 ===============
 */
 static const kp_engine_base_t	*engine;
@@ -165,6 +166,8 @@ const kp_game_base_t *KP_EXT_CALL GetGameExtensions (const kp_engine_base_t *e)
 	char		unterminated[KP_EXT_NAME_BYTES];
 	const host_test_extension_t	*table;
 
+	if (mode && !strcmp (mode, "off"))
+		return &valid_base;
 	engine = e;
 	Probe (e && e->struct_size >= sizeof(kp_engine_base_t) && e->spec_version == KP_EXT_SPEC_VERSION && e->GetExtension,
 		"the server's base table");

@@ -203,7 +203,7 @@ static void TestLoad (void)
 	reads = 0;
 	LoadFails ("kp_probe/big.bin", KP_FILE_TOO_LARGE, "a file of 64 MiB and a byte");
 	LoadFails ("kp_probe/huge.bin", KP_FILE_TOO_LARGE, "a file whose length does not fit an int");
-	Check (reads == 2, "the large files were opened");
+	Check (reads == 1, "the file of 64 MiB and a byte was opened (the search refuses the other)");
 
 	LoadFails ("kp_probe/nothing.txt", KP_FILE_NOT_FOUND, "a file that is not there");
 	LoadFails ("kp_probe", KP_FILE_NOT_FOUND, "a folder");
