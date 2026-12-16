@@ -1490,7 +1490,10 @@ void S_Update_(void)
 	SNDDMA_BeginPainting ();
 
 	if (!dma.buffer)
+	{
+		SNDDMA_Submit ();
 		return;
+	}
 
 // Updates DMA time
 	GetSoundtime();
