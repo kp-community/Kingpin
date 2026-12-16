@@ -934,22 +934,21 @@ static void Mod_FitFenceTile (msurface_t *surf)
 Mod_FaceSamples
 
 The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when its
-extents do not fit the lightmap pages, or its lightmap (one for each of its styles) is not inside the lighting. A surface
-without a lightmap has no samples when its offset is outside the lighting. A map without lighting has no samples on any face.
+extents do not fit the lightmap pages, with or without samples, or its lightmap (one for each of its styles) is not inside the
+lighting. A surface without a lightmap has no samples when its offset is outside the lighting. A map without lighting has no
+samples on any face.
 =================
 */
 static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceNum)
 {
 	int		nummaps, luxels;
 
-	if (lightOffset == -1)
-		return NULL;
 	if (surf->texinfo->flags & SURF_NOLIGHTMAP)
 		return (lightOffset >= 0 && lightOffset <= loadmodel->lightsize) ? loadmodel->lightdata + lightOffset : NULL;
 
 	if (surf->extents[0] < 0 || surf->extents[1] < 0 || !GL_LightmapFits ((surf->extents[0] >> 4) + 1, (surf->extents[1] >> 4) + 1))
 		ri.Sys_Error (ERR_DROP, "Bad surface extents of face %i in %s", faceNum, loadmodel->name);
-	if (!loadmodel->lightdata)
+	if (lightOffset == -1 || !loadmodel->lightdata)
 		return NULL;
 	luxels = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1);
 	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)

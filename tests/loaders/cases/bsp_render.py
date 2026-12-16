@@ -611,15 +611,40 @@ def extent_shape_cases() -> Iterator[Case]:
             bad_extents,
             was="accept-unsafe",
         )
-        # without a lightmap offset the face is not refused (it has no lightmap to size)
+        # with no lightmap offset the face has no samples, but it still gets a place on a lightmap page
         u = base()
         bsp.add_texinfo(u, "gen/fine")
         u.faces[0].texinfo = 1
         bsp.add_quad(u, 3, 3, lightofs=-1)
         edit(u)
         u.faces[0].lightofs = -1
-        yield loads(
-            f"bsp.extents.unlit_{label}", "BSP-FACE-03", f"a face with no lightmap and {label.replace('_', ' ')}", u
+        yield refuses(
+            f"bsp.extents.unlit_{label}",
+            "BSP-FACE-03",
+            f"a face with no lightmap offset and {label.replace('_', ' ')}",
+            u,
+            bad_extents,
+            was="accept",
+            why="its lightmap has no place on a lightmap page: it is refused as a face with a lightmap offset is",
+        )
+    # a lightmap wider than the page with no height was given columns past the end of the page's allocation table
+    wide = bsp.BLOCK_WIDTH + 32
+    for label, t_axis, was in (
+        ("no_height", [0.0, nan, 0.0, 0.0], "accept-unsafe"),
+        ("tall_enough", [0.0, -1.0, 0.0, 0.0], "drop"),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/wide", vecs=[[wide / 64.0 * 16.0, 0.0, 0.0, 0.0], t_axis])
+        bsp.add_polygon(
+            b, [[0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [64.0, 64.0, 0.0], [64.0, 0.0, 0.0]], texinfo=tex, lightofs=-1
+        )
+        yield refuses(
+            f"bsp.extents.unlit_wide_{label}",
+            "BSP-FACE-03",
+            f"a face with no lightmap offset and a lightmap {wide + 1} luxels wide ({label.replace('_', ' ')})",
+            b,
+            bad_extents,
+            was=was,
         )
     # one coordinate that is not a number is left out of the extents, the others give them
     skip = lit_quad_map(3, 3)
