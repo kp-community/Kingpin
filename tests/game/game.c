@@ -49,6 +49,9 @@ typedef struct
 
 static game_import_t	gi;
 static game_export_t	ge;
+// what cmdlog told of each client (not in game_client_t: the engine's trace holds the size the game allocates for it)
+static struct { short forward, side, up; byte buttons; } cmdlast[64];
+static int				cmdlog;			// the scene's `cmdlog 1` line: the moves and impulses of the client's commands are told to it and team chat is marked
 static edict_t			*edicts;
 static game_client_t	*clients;
 static int				maxclients;
@@ -606,6 +609,11 @@ static qboolean Scene_Run (int argc, char **argv)
 		Scene_Damage (argc, argv);
 	else if (!strcmp (verb, "respawn"))
 		Scene_Respawn (argc, argv);
+	else if (!strcmp (verb, "cmdlog"))
+	{
+		Scene_Need (argc, 1, verb);
+		cmdlog = Scene_Int (argv[3], 0, 1);
+	}
 	else if (!strcmp (verb, "idle"))
 	{
 		Scene_Need (argc, 0, verb);
@@ -771,6 +779,24 @@ static trace_t Game_PmTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return gi.trace (start, mins, maxs, end, pm_passent, MASK_PLAYERSOLID);
 }
 
+// cmdlog: a line when the moves of a client's command change (`move FORWARD SIDE UP BUTTONS`) and for each impulse (`impulse N`)
+static void Game_LogCommand (edict_t *ent, usercmd_t *ucmd)
+{
+	int		n = (int)(ent - edicts) & 63;
+
+	if (ucmd->forwardmove != cmdlast[n].forward || ucmd->sidemove != cmdlast[n].side || ucmd->upmove != cmdlast[n].up ||
+		ucmd->buttons != cmdlast[n].buttons)
+	{
+		cmdlast[n].forward = ucmd->forwardmove;
+		cmdlast[n].side = ucmd->sidemove;
+		cmdlast[n].up = ucmd->upmove;
+		cmdlast[n].buttons = ucmd->buttons;
+		gi.cprintf (ent, PRINT_HIGH, "move %d %d %d %d\n", ucmd->forwardmove, ucmd->sidemove, ucmd->upmove, ucmd->buttons);
+	}
+	if (ucmd->impulse)
+		gi.cprintf (ent, PRINT_HIGH, "impulse %d\n", ucmd->impulse);
+}
+
 static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 {
 	gclient_t	*client = ent->client;
@@ -784,6 +810,8 @@ static void Game_ClientThink (edict_t *ent, usercmd_t *ucmd)
 	pm.pointcontents = gi.pointcontents;
 	pm_passent = ent;
 	gi.Pmove (&pm);
+	if (cmdlog)
+		Game_LogCommand (ent, ucmd);
 
 	client->ps.pmove = pm.s;
 	for (i = 0; i < 3; i++)
@@ -801,7 +829,7 @@ static void Game_ClientCommand (edict_t *ent)
 	int		i;
 
 	if (!strcmp (cmd, "say") || !strcmp (cmd, "say_team"))
-		gi.bprintf (PRINT_CHAT, "%s: %s\n", Client (ent)->name, gi.args ());
+		gi.bprintf (PRINT_CHAT, "%s%s: %s\n", cmdlog && cmd[3] == '_' ? "(team) " : "", Client (ent)->name, gi.args ());
 	else if (!strcmp (cmd, "players"))
 	{
 		for (i = 1; i <= maxclients; i++)
@@ -891,6 +919,7 @@ static void Game_RunFrame (void)
 static void Game_Init (void)
 {
 	maxclients = (int)gi.cvar ("maxclients", "1", 0)->value;
+	cmdlog = 0;
 	ge.max_edicts = MAX_EDICTS;
 	ge.edict_size = sizeof(edict_t);
 	edicts = gi.TagMalloc (ge.max_edicts * sizeof(edict_t), TAG_GAME);

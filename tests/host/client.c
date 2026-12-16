@@ -30,15 +30,131 @@ static void VID_NewWindow (int width, int height)
 	viddef.height = height;
 }
 
-// host_key C: the key C (one character) goes down and up, as the keyboard would send it
+int Key_StringToKeynum (char *str);		// keys.c
+
+static int	host_numlock = 1;
+
+// the key a word names as bind knows it (a character, or a name: L_ARROW, KP_LEFTARROW, F1, ...); 0 when none is
+static int Host_KeyNum (char *name)
+{
+	int		key = Key_StringToKeynum (name);
+
+	if (key > 0)
+		return key;
+	Com_Printf ("%s: no key named %s\n", Cmd_Argv (0), name);
+	return 0;
+}
+
+// host_key KEY...: each KEY (a character or a key's name, with CTRL+, SHIFT+ and ALT+ in front to hold those keys around it)
+// goes down and up, as the keyboard would send it. Text is not typed this way: host_char does that.
 static void Host_Key_f (void)
 {
-	int		key = (unsigned char)Cmd_Argv (1)[0];
+	static const struct { char *prefix; int key; } mods[] = { { "ctrl+", K_CTRL }, { "shift+", K_SHIFT }, { "alt+", K_ALT } };
+	int		i, m, held[3], key;
+	char	*name;
 
-	if (!key)
-		return;
-	Key_Event (key, true, (unsigned)host_time);
-	Key_Event (key, false, (unsigned)host_time);
+	for (i = 1; i < Cmd_Argc (); i++)
+	{
+		name = Cmd_Argv (i);
+		memset (held, 0, sizeof(held));
+		for (m = 0; m < 3; m++)
+			if (!Q_strncasecmp (name, mods[m].prefix, (int)strlen (mods[m].prefix)) && name[strlen (mods[m].prefix)])
+			{
+				held[m] = 1;
+				name += strlen (mods[m].prefix);
+				m = -1;		// another modifier may follow
+			}
+		key = Host_KeyNum (name);
+		if (!key)
+			continue;
+		for (m = 0; m < 3; m++)
+			if (held[m])
+				Key_Event (mods[m].key, true, (unsigned)host_time);
+		Key_Event (key, true, (unsigned)host_time);
+		Key_Event (key, false, (unsigned)host_time);
+		for (m = 2; m >= 0; m--)
+			if (held[m])
+				Key_Event (mods[m].key, false, (unsigned)host_time);
+	}
+}
+
+// host_keydown KEY / host_keyup KEY: a key held for a while (movement keys)
+static void Host_KeyDown_f (void)
+{
+	int		key = Host_KeyNum (Cmd_Argv (1));
+
+	if (key)
+		Key_Event (key, true, (unsigned)host_time);
+}
+
+static void Host_KeyUp_f (void)
+{
+	int		key = Host_KeyNum (Cmd_Argv (1));
+
+	if (key)
+		Key_Event (key, false, (unsigned)host_time);
+}
+
+// host_char TEXT: the characters TEXT holds are typed, as the keyboard layout makes them (the system layer's text input); the
+// words after the first are typed after a space each
+static void Host_Char_f (void)
+{
+	char	*c;
+	int		i;
+
+	for (i = 1; i < Cmd_Argc (); i++)
+	{
+		if (i > 1)
+			Key_Char (' ');
+		for (c = Cmd_Argv (i); *c; c++)
+			Key_Char ((unsigned char)*c);
+	}
+}
+
+// host_charcode N: the character with the code N is typed (one a command line cannot hold, such as the double quote)
+static void Host_CharCode_f (void)
+{
+	Key_Char (atoi (Cmd_Argv (1)));
+}
+
+// host_conhas TEXT: in how many lines of the console's text TEXT is found
+static void Host_ConHas_f (void)
+{
+	char	line[512];
+	int		l, n = 0, width = con.linewidth < (int)sizeof(line) - 1 ? con.linewidth : (int)sizeof(line) - 1;
+
+	for (l = 0; l < con.totallines; l++)
+	{
+		memcpy (line, con.text + l * con.linewidth, width);
+		line[width] = 0;
+		if (strstr (line, Cmd_Argv (1)))
+			n++;
+	}
+	Com_Printf ("host_conhas [%s] %d\n", Cmd_Argv (1), n);
+}
+
+// host_numlock 0|1: what Sys_NumLockOn says
+static void Host_NumLock_f (void)
+{
+	host_numlock = atoi (Cmd_Argv (1));
+}
+
+// host_conline, host_chatline, host_keydest: what the typed lines hold, and where the keys go, written to the console
+static void Host_ConLine_f (void)
+{
+	Com_Printf ("host_conline [%s] %d\n", key_lines[edit_line] + 1, key_linepos - 1);
+}
+
+static void Host_ChatLine_f (void)
+{
+	Com_Printf ("host_chatline [%s] %d\n", chat_buffer, chat_bufferpos);
+}
+
+static void Host_KeyDest_f (void)
+{
+	static const char	*names[] = { "game", "console", "message", "menu" };
+
+	Com_Printf ("host_keydest %s\n", names[cls.key_dest]);
 }
 
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with
@@ -52,6 +168,15 @@ void VID_Init (void)
 	vid_gamma = Cvar_Get ("vid_gamma", "0.5", CVAR_ARCHIVE);
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", CVAR_ARCHIVE);
 	Cmd_AddCommand ("host_key", Host_Key_f);
+	Cmd_AddCommand ("host_keydown", Host_KeyDown_f);
+	Cmd_AddCommand ("host_keyup", Host_KeyUp_f);
+	Cmd_AddCommand ("host_char", Host_Char_f);
+	Cmd_AddCommand ("host_numlock", Host_NumLock_f);
+	Cmd_AddCommand ("host_charcode", Host_CharCode_f);
+	Cmd_AddCommand ("host_conhas", Host_ConHas_f);
+	Cmd_AddCommand ("host_conline", Host_ConLine_f);
+	Cmd_AddCommand ("host_chatline", Host_ChatLine_f);
+	Cmd_AddCommand ("host_keydest", Host_KeyDest_f);
 
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);
@@ -112,7 +237,7 @@ char *Sys_GetClipboardData (void)
 
 int Sys_NumLockOn (void)
 {
-	return 1;
+	return host_numlock;
 }
 
 void IN_GrabMouse (qboolean grab)

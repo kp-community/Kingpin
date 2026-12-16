@@ -579,3 +579,305 @@ def player_turn() -> Scene:
     s.cl(220, "+lookdown")
     s.cl(240, "-lookdown")
     return s
+
+
+# ---- input and the console (host_key, host_char and the host_con... commands: host/client.c) ----
+
+
+def con(s: Scene, frame: int, *lines: str) -> None:
+    """console commands on consecutive frames from FRAME"""
+    for i, line in enumerate(lines):
+        s.cl(frame + i, line)
+
+
+@scene
+def console_editing() -> Scene:
+    """The console line is typed and edited: text typed, the cursor moved by character, to the start and the end and
+    by word (Ctrl), characters inserted, deleted (Delete, Backspace, Ctrl+H) and the line sent with Enter."""
+    s = new(console_editing, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        "host_keydest",
+        'host_char "echo abd"',
+        "host_conline",
+        "host_key l_arrow",
+        "host_char c",
+        "host_conline",
+        "host_key home",
+        "host_conline",
+        "host_key del",
+        "host_conline",
+        "host_key end b_space",
+        "host_conline",
+        "host_key ctrl+l_arrow",
+        "host_conline",
+        "host_key ctrl+r_arrow",
+        "host_conline",
+        "host_key ctrl+h",
+        "host_conline",
+        "host_key home",
+        "host_char e",
+        "host_conline",
+        "host_key enter",
+        "host_conline",
+    )
+    s.prints += [
+        "host_keydest console",
+        "host_conline [echo abd] 8",
+        "host_conline [echo abcd] 8",
+        "host_conline [echo abcd] 0",
+        "host_conline [cho abcd] 0",
+        "host_conline [cho abc] 7",
+        "host_conline [cho abc] 4",
+        "host_conline [cho abc] 7",
+        "host_conline [cho ab] 6",
+        "host_conline [echo ab] 1",
+        "]echo ab",
+        "ab ",
+        "host_conline [] 0",
+    ]
+    return s
+
+
+@scene
+def console_history() -> Scene:
+    """Three lines are sent; Up and Down (and Ctrl+P and Ctrl+N) walk the history back and forward to the empty line;
+    a line sent twice is kept once, at its latest use."""
+    s = new(console_history, frames=170)
+    s.cl(120, "toggleconsole")
+    for i, word in enumerate(("one", "two", "three")):
+        con(s, 121 + 3 * i, f'host_char "echo {word}"', "host_key enter")
+    con(
+        s,
+        131,
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key d_arrow",
+        "host_conline",
+        "host_key d_arrow",
+        "host_conline",
+        "host_key ctrl+p",
+        "host_conline",
+        "host_key ctrl+p",
+        "host_key ctrl+n",
+        "host_conline",
+        "host_key enter",
+        'host_char "echo one"',
+        "host_key enter",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+        "host_key u_arrow",
+        "host_conline",
+    )
+    s.prints += [
+        "]echo one",
+        "]echo two",
+        "]echo three",
+        "host_conline [echo three] 10",
+        "host_conline [echo two] 8",
+        "host_conline [] 0",
+        "host_conline [echo one] 8",
+    ]
+    return s
+
+
+@scene
+def console_completion() -> Scene:
+    """Tab completes the word typed to a command, or to a cvar when no command starts with it; a word nothing starts
+    with is left as it is. The completed line is sent with Enter."""
+    s = new(console_completion, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        'host_char "toggleco"',
+        "host_key tab",
+        "host_conline",
+        "host_key enter",
+        "host_keydest",
+        "toggleconsole",
+        'host_char "cl_predi"',
+        "host_key tab",
+        "host_conline",
+        "host_key enter",
+        'host_char "zzzz"',
+        "host_key tab",
+        "host_conline",
+    )
+    s.prints += [
+        "host_conline [/toggleconsole ] 15",
+        "host_keydest game",
+        "host_conline [/cl_predict ] 12",
+        '"cl_predict" is "1"',
+        "host_conline [zzzz] 4",
+    ]
+    return s
+
+
+@scene
+def console_keypad() -> Scene:
+    """The keypad in the console: with Num Lock on its number keys type their digits (the text input sends them) and its
+    cursor keys do nothing; with Num Lock off they move the cursor, delete and go to the ends;
+    Keypad Enter sends the line."""
+    s = new(console_keypad, frames=150)
+    con(
+        s,
+        120,
+        "toggleconsole",
+        'host_char "echo 123"',
+        "host_conline",
+        "host_key kp_leftarrow kp_home kp_del",
+        "host_char X",
+        "host_conline",
+        "host_key b_space",
+        "host_numlock 0",
+        "host_key kp_leftarrow",
+        "host_key kp_del",
+        "host_conline",
+        "host_key kp_home",
+        "host_conline",
+        "host_key kp_end",
+        "host_conline",
+        "host_key kp_enter",
+    )
+    s.prints += [
+        "host_conline [echo 123] 8",
+        "host_conline [echo 123X] 9",
+        "host_conline [echo 12] 7",
+        "host_conline [echo 12] 0",
+        "host_conline [echo 12] 7",
+        "]echo 12",
+        "12 ",
+    ]
+    return s
+
+
+@scene
+def console_clear() -> Scene:
+    """Ctrl+L clears the console: the text of an earlier line is in it before, and gone after; a line sent after
+    it shows."""
+    s = new(console_clear, frames=150)
+    con(
+        s,
+        120,
+        "set con_loglevel info",
+        "toggleconsole",
+        "echo before the clear",
+        "host_conhas before",
+        "host_key ctrl+l",
+        "host_conhas before",
+        "echo after the clear",
+        "host_conhas after",
+    )
+    s.prints += ["host_conhas [before] 1", "host_conhas [before] 0", "host_conhas [after] 1"]
+    return s
+
+
+@scene
+def chat_messagemode() -> Scene:
+    """Chat is typed after messagemode: the line is edited (cursor, Backspace), a quote becomes a ~, Escape drops the
+    line, and Enter says it to everyone; messagemode2 says it to the team."""
+    s = new(chat_messagemode, frames=200)
+    s.sv(0, "cmdlog", 1)
+    con(
+        s,
+        130,
+        "messagemode",
+        "host_keydest",
+        'host_char "helo there"',
+        "host_chatline",
+        "host_key home",
+        "host_key r_arrow r_arrow r_arrow",
+        "host_char l",
+        "host_chatline",
+        "host_key end",
+        'host_char "!"',
+        "host_key b_space",
+        "host_key enter",
+        "host_keydest",
+        "host_chatline",
+        "messagemode",
+        "host_char a",
+        "host_charcode 34",
+        "host_char b",
+        "host_charcode 34",
+        "host_chatline",
+        "host_key esc",
+        "host_keydest",
+        "host_chatline",
+        "messagemode2",
+        'host_char "team talk"',
+        "host_key enter",
+    )
+    s.prints += [
+        "host_keydest message",
+        "host_chatline [helo there] 10",
+        "host_chatline [hello there] 4",
+        "host_keydest game",
+        "host_chatline [] 0",
+        "host_chatline [a~b~] 4",
+        'unnamed: "hello there"',
+        '(team) unnamed: "team talk"',
+    ]
+    s.never.append('unnamed: "a')
+    return s
+
+
+@scene
+def move_keys() -> Scene:
+    """The movement keys are bound and held: forward, back, strafe left and right, jump and crouch, and forward with
+    the run key. The game is told each change of the command's moves."""
+    s = new(move_keys, frames=420)
+    s.sv(0, "cmdlog", 1)
+    for key, cmd in (
+        ("w", "+forward"),
+        ("s", "+back"),
+        ("a", "+moveleft"),
+        ("d", "+moveright"),
+        ("j", "+moveup"),
+        ("c", "+movedown"),
+        ("r", "+speed"),
+    ):
+        s.cl(30, f"bind {key} {cmd}")
+    frame = 140
+    for keys in (("w",), ("s",), ("a",), ("d",), ("j",), ("c",), ("r", "w"), ("r", "d")):
+        for k in keys:
+            s.cl(frame, f"host_keydown {k}")
+        for k in keys:
+            s.cl(frame + 25, f"host_keyup {k}")
+        frame += 35
+    s.prints += [
+        "move 160 0 0 128",
+        "move -160 0 0 128",
+        "move 0 -160 0 128",
+        "move 0 160 0 128",
+        "move 0 0 200 128",
+        "move 0 0 -200 128",
+        "move 400 0 0 128",
+        "move 0 400 0 128",
+        "move 0 0 0 0",
+    ]
+    return s
+
+
+@scene
+def impulse_bind() -> Scene:
+    """A key bound to an impulse: pressing it sends the impulse in the next command, once; the impulse
+    command does the same."""
+    s = new(impulse_bind, frames=220)
+    s.sv(0, "cmdlog", 1)
+    s.cl(30, 'bind i "impulse 5"')
+    s.cl(31, 'bind o "impulse 2; impulse 7"')
+    s.cl(140, "host_key i")
+    s.cl(160, "impulse 9")
+    s.cl(180, "host_key o")
+    # one impulse goes in a command: of two in the same frame the last one is sent
+    s.prints += ["impulse 5", "impulse 9", "impulse 7"]
+    s.never.append("impulse 2")
+    return s
