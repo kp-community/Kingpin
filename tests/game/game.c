@@ -394,6 +394,8 @@ static void Scene_Ps (int argc, char **argv)
 		ps->gunindex = argv[4][0] ? Scene_Model (argv[4]) : 0;
 	else if (!strcmp (field, "gunframe") && argc == 5)
 		ps->gunframe = Scene_Int (argv[4], 0, 255);
+	else if (!strcmp (field, "part") && argc == 6)
+		ps->model_parts[Scene_Int (argv[4], 0, MAX_MODEL_PARTS - 1)].modelindex = argv[5][0] ? Scene_Model (argv[5]) : 0;
 	else if (!strcmp (field, "blend") && argc == 8)
 	{
 		for (i = 0; i < 4; i++)
