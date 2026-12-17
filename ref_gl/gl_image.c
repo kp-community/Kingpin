@@ -1571,7 +1571,8 @@ static image_t *GL_NewImage (char *caller, char *name, int width, int height, im
 
 	if (strlen (name) >= sizeof(image->name))
 		ri.Sys_Error (ERR_DROP, "%s: \"%s\" is too long", caller, name);
-	strcpy (image->name, name);
+	if (name != image->name)		// an image loaded on the loader thread comes back with its own name
+		strcpy (image->name, name);
 	image->registration_sequence = registration_sequence;
 	image->filter_min = image->filter_mag = 0;
 	image->single_level = false;
