@@ -300,17 +300,13 @@ typedef struct
 CL_AddBeam
 =================
 */
-static int CL_AddBeam (const tent_t *te, struct model_s *model)
+static void CL_AddBeam (const tent_t *te, struct model_s *model)
 {
 	int		ent;
-	vec3_t	start, end;
 	beam_t	*b;
 	int		i;
 	
 	ent = te->arg[0];
-	
-	VectorCopy (te->pos[0], start);
-	VectorCopy (te->pos[1], end);
 
 // override any beam with the same entity
 	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
@@ -319,10 +315,10 @@ static int CL_AddBeam (const tent_t *te, struct model_s *model)
 			b->entity = ent;
 			b->model = model;
 			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorClear (b->offset);
-			return ent;
+			VectorCopy (te->pos[0], b->start);
+			VectorCopy (te->pos[1], b->end);
+			VectorCopy (te->pos[2], b->offset);
+			return;
 		}
 
 // find a free beam
@@ -333,66 +329,13 @@ static int CL_AddBeam (const tent_t *te, struct model_s *model)
 			b->entity = ent;
 			b->model = model;
 			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorClear (b->offset);
-			return ent;
+			VectorCopy (te->pos[0], b->start);
+			VectorCopy (te->pos[1], b->end);
+			VectorCopy (te->pos[2], b->offset);
+			return;
 		}
 	}
 	Com_Printf ("beam list overflow!\n");	
-	return ent;
-}
-
-/*
-=================
-CL_AddBeam2
-=================
-*/
-static int CL_AddBeam2 (const tent_t *te, struct model_s *model)
-{
-	int		ent;
-	vec3_t	start, end, offset;
-	beam_t	*b;
-	int		i;
-	
-	ent = te->arg[0];
-	
-	VectorCopy (te->pos[0], start);
-	VectorCopy (te->pos[1], end);
-	VectorCopy (te->pos[2], offset);
-
-//	Com_Printf ("end- %f %f %f\n", end[0], end[1], end[2]);
-
-// override any beam with the same entity
-
-	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
-		if (b->entity == ent)
-		{
-			b->entity = ent;
-			b->model = model;
-			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorCopy (offset, b->offset);
-			return ent;
-		}
-
-// find a free beam
-	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
-	{
-		if (!b->model || b->endtime < cl.time)
-		{
-			b->entity = ent;
-			b->model = model;
-			b->endtime = cl.time + 200;	
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorCopy (offset, b->offset);
-			return ent;
-		}
-	}
-	Com_Printf ("beam list overflow!\n");	
-	return ent;
 }
 
 /*
@@ -1348,7 +1291,7 @@ static void CL_TEntEffect (const tent_t *te)
 		break;
 
 	case TE_GRAPPLE_CABLE:
-		CL_AddBeam2 (te, cl_mod_grapple_cable);
+		CL_AddBeam (te, cl_mod_grapple_cable);
 		break;
 
 	// RAFAEL
