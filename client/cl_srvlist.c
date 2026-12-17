@@ -628,12 +628,17 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 		val[ve - vs] = 0;
 		{
 			const char	*why = CheckAddr (val);
+			const char	*colon = strchr (val, ':');
 
-			if (why || !strchr (val, ':'))
+			if (!why && !colon)
+				why = "no port";
+			else if (!why && strspn (val, "0123456789.") != (size_t)(colon - val))
+				why = "a host name, not an IPv4 address";
+			if (why)
 			{
 				char	msg[200];
 
-				sprintf (msg, "\"%.64s\": %s; ignored", val, why ? why : "no port");
+				sprintf (msg, "\"%.64s\": %s; ignored", val, why);
 				Say (report, ctx, item, msg);
 				continue;
 			}

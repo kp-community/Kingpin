@@ -181,6 +181,22 @@ static void test_list_long_address (void)
 	}
 }
 
+// the list holds IPv4 addresses with a port: a host name would be looked up when the list is searched
+static void test_list_ipv4_only (void)
+{
+	srvl_entry_t	e[4];
+	char			reply[256];
+	int				n;
+
+	snprintf (reply, sizeof(reply), "\\ip\\ok.example.com:31500\\ip\\1.2.3.4:31500\\ip\\1a.example:5\\ip\\%.*s:5\\final\\", 63 - 2, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop");
+	n = parse (reply, e, 4, NULL, NULL);
+	TEST_CHECK (n == 1 && !strcmp (e[0].text, "1.2.3.4:31500") && e[0].line == 2);
+	TEST_CHECK (rep.count == 3);
+	TEST_CHECK (said (0, 1, "a host name, not an IPv4 address"));
+	TEST_CHECK (said (1, 3, "a host name, not an IPv4 address"));
+	TEST_CHECK (said (2, 4, "a host name, not an IPv4 address"));
+}
+
 static void test_list_key_too_long (void)
 {
 	srvl_entry_t	e[2];
@@ -421,6 +437,7 @@ TEST_LIST = {
 	{ "list_empty_value", test_list_empty_value },
 	{ "list_long_value", test_list_long_value },
 	{ "list_long_address", test_list_long_address },
+	{ "list_ipv4_only", test_list_ipv4_only },
 	{ "list_key_too_long", test_list_key_too_long },
 	{ "list_ipv4_shapes", test_list_ipv4_shapes },
 	{ "list_zero_byte", test_list_zero_byte },

@@ -126,8 +126,8 @@ int SRVL_MasterChallenge (const char *data, int len, char *out, int outsize);
 int SRVL_MasterHello (char *out, int outsize, const char *gamename, const char *gamever, const char *validate);
 int SRVL_MasterListQuery (char *out, int outsize, const char *gamename);
 
-/* the list reply (all of it, in one buffer). Entries "host:port" are stored like SRVL_Parse does (an entry without a port, a bad address or a
-   repeat is reported and skipped). *final tells that "\final\" was seen: a reply without it was cut off. Returns the stored count. */
+/* the list reply (all of it, in one buffer). Entries are "a.b.c.d:port", an IPv4 address and a port; anything
+   else, a repeat included, is reported and skipped. *final tells that "\final\" was seen: a reply without it was cut off. Returns the stored count. */
 int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxout, int *total, int *final, srvl_report_t report, void *ctx);
 
 /* "host[:port]" -> host and port (defport when none); returns 0 when it is not valid */
