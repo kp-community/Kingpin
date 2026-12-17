@@ -120,8 +120,6 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 			else
 				*tr = trace;
 		}
-		else if (trace.startsolid)
-			tr->startsolid = true;
 	}
 }
 
