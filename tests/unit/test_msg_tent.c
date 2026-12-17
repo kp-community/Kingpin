@@ -100,6 +100,7 @@ static void check_types (const int *types, int count, wire_t *w, const tent_t *e
 
 	for (i = 0; i < count; i++)
 	{
+		TEST_CASE_ ("type %d", types[i]);
 		w->data[0] = (byte)types[i];
 		wire_read (w);
 		exp = *expected;
@@ -107,7 +108,6 @@ static void check_types (const int *types, int count, wire_t *w, const tent_t *e
 		TEST_CHECK (MSG_ReadTEnt (&w->sb, &got));
 		TEST_CHECK (tent_equal (&got, &exp));
 		TEST_CHECK (w->sb.readcount == w->sb.cursize);
-		TEST_MSG ("type %d", types[i]);
 	}
 }
 
@@ -447,7 +447,7 @@ static void test_every_type_byte (void)
 		w.sb.cursize = 64;
 		MSG_BeginReading (&w.sb);
 		refused = type >= NUM_NAMED_TYPES;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < (int)(sizeof(not_taken) / sizeof(not_taken[0])); i++)
 			refused |= type == not_taken[i];
 		TEST_CHECK (MSG_ReadTEnt (&w.sb, &te) == !refused);
 		TEST_MSG ("type %d", type);
@@ -464,6 +464,7 @@ static void test_every_type_byte (void)
 	MSG_BeginReading (&w.sb);
 	TEST_CHECK (!MSG_ReadTEnt (&w.sb, &te));
 	TEST_CHECK (te.type == -1);
+	TEST_CHECK (w.sb.readcount == 1);
 }
 
 // ---- case 3: the extremes of every kind of value ----
@@ -608,11 +609,54 @@ static void write_full (wire_t *w, int type)
 	w->sb.cursize = 64;
 }
 
+// the values of write_full's bytes: a byte 5, a short 0x0505, a coordinate 0x0505 / 8, an angle 5 * 360 / 256 degrees
+#define FULL_BYTE	5
+#define FULL_SHORT	1285
+#define FULL_COORD	160.625f
+#define FULL_ANGLE	7.03125f
+
+// an event of write_full's bytes, read from a message cut to k bytes: each value that lies wholly before the cut reads as
+// written, each other one as the reader gives a missing value
+static void check_cut_fields (const char *layout, int k, const tent_t *te)
+{
+	const char	*f;
+	int			o = 1, npos = 0, narg = 0, nang = 0, i;
+
+	for (f = layout; *f; o += field_size (*f), f++)
+	{
+		int		missing = o + field_size (*f) > k;
+
+		switch (*f)
+		{
+		case 'p':
+			for (i = 0; i < 3; i++)
+				TEST_CHECK (te->pos[npos][i] == (o + 2 * i + 2 <= k ? FULL_COORD : -0.125f));
+			npos++;
+			break;
+		case 'd':
+			TEST_CHECK (vec_equal (te->dir, dir_up));
+			break;
+		case 'a':
+			TEST_CHECK (te->angles[nang] == (missing ? -1.40625f : FULL_ANGLE));
+			nang++;
+			break;
+		case 'b':
+			TEST_CHECK (te->arg[narg] == (missing ? -1 : FULL_BYTE));
+			narg++;
+			break;
+		case 's':
+			TEST_CHECK (te->arg[narg] == (missing ? -1 : FULL_SHORT));
+			narg++;
+			break;
+		}
+	}
+}
+
 static void test_cut_message (void)
 {
 	wire_t	w;
-	tent_t	full, cut;
-	int		n, k, length, i, o, dir_at;
+	tent_t	te;
+	int		n, k, length, dir_at;
 	const char	*f;
 
 	TEST_CHECK (NUM_KINDS == 55);
@@ -627,61 +671,22 @@ static void test_cut_message (void)
 			length += field_size (*f);
 		}
 		Fake_Reset ();
-		write_full (&w, kinds[n].type);
-		w.sb.cursize = length;
-		MSG_BeginReading (&w.sb);
-		TEST_CHECK (MSG_ReadTEnt (&w.sb, &full));
-		TEST_CHECK (w.sb.readcount == length);
-		for (k = 1; k < length; k++)
+		for (k = 1; k <= length; k++)
 		{
+			TEST_CASE_ ("type %d, %d of %d bytes", kinds[n].type, k, length);
 			write_full (&w, kinds[n].type);
 			w.sb.cursize = k;
 			MSG_BeginReading (&w.sb);
 			if (dir_at >= 0 && k <= dir_at)
 			{
 				// the direction byte is missing: -1, out of range
-				TEST_CHECK (decode_raises (&w, &cut));
+				TEST_CHECK (decode_raises (&w, &te));
 				TEST_CHECK (fake_error_code == ERR_DROP && !strcmp (fake_error_text, "MSG_ReadDir: out of range"));
-				TEST_MSG ("type %d cut at %d", kinds[n].type, k);
 				continue;
 			}
-			TEST_CHECK (MSG_ReadTEnt (&w.sb, &cut));
+			TEST_CHECK (MSG_ReadTEnt (&w.sb, &te));
 			TEST_CHECK (w.sb.readcount == length);
-			TEST_MSG ("type %d cut at %d", kinds[n].type, k);
-			// each field that does not lie wholly before the cut reads as the reader gives a missing value
-			{
-				int		npos = 0, narg = 0, nang = 0;
-
-				o = 1;
-				for (f = kinds[n].layout; *f; f++)
-				{
-					int		missing = o + field_size (*f) > k;
-
-					if (*f == 'p')
-					{
-						for (i = 0; i < 3; i++)
-						{
-							int		present = o + 2 * i + 2 <= k;
-
-							TEST_CHECK (cut.pos[npos][i] == (present ? full.pos[npos][i] : -0.125f));
-						}
-						npos++;
-					}
-					else if (*f == 'b' || *f == 's')
-					{
-						TEST_CHECK (cut.arg[narg] == (missing ? -1 : full.arg[narg]));
-						narg++;
-					}
-					else if (*f == 'a')
-					{
-						TEST_CHECK (cut.angles[nang] == (missing ? -1.40625f : full.angles[nang]));
-						nang++;
-					}
-					else if (*f == 'd')
-						TEST_CHECK (vec_equal (cut.dir, full.dir));
-					o += field_size (*f);
-				}
-			}
+			check_cut_fields (kinds[n].layout, k, &te);
 		}
 	}
 }

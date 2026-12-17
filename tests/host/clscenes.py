@@ -1354,8 +1354,8 @@ def demo_rewind() -> Scene:
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
 # p position (three words), d direction (an index of the normal table, one word), a angle in degrees. Written here by
-# hand from the cases of CL_TEntEffect, not read from the C, so that a decoder that disagrees with the code fails the
-# scenes.
+# hand, not read from the decoder's table (qcommon/msg_tent.c), so that a table that disagrees with the message fails
+# the scenes.
 TE = {
     "GUNSHOT": 0, "GUNSHOT_VISIBLE": 1, "BLOOD": 2, "BLASTER": 3, "RAILTRAIL": 4, "SHOTGUN": 5, "EXPLOSION1": 6,
     "EXPLOSION2": 7, "ROCKET_EXPLOSION": 8, "GRENADE_EXPLOSION": 9, "METAL_SPARKS": 10, "SPARKS": 11, "SPLASH": 12,
