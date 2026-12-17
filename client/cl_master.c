@@ -66,6 +66,23 @@ static int SendAll (sys_socket_t s, const char *data, int len)
 	return 1;
 }
 
+// true when "\final\" ends in data[start..len), the bytes just read (it may begin in the read before)
+static int HasFinal (const char *data, int start, int len)
+{
+	static const char	mark[] = "\\final\\";
+	const int			n = (int)sizeof(mark) - 1;
+	int					i = start - (n - 1);
+
+	if (i < 0)
+		i = 0;
+	for ( ; i + n <= len ; i++)
+	{
+		if (!memcmp (data + i, mark, n))
+			return 1;
+	}
+	return 0;
+}
+
 static void MasterThread (void *arg)
 {
 	char			host[96], challenge[16], validate[40], hello[256], query[128], greeting[256];
@@ -149,8 +166,7 @@ static void MasterThread (void *arg)
 		if (r <= 0)
 			break;				// closed by the master: the end of the reply
 		m_len += r;
-		m_data[m_len] = 0;
-		if (m_len >= 7 && strstr (m_data, "\\final\\"))
+		if (HasFinal (m_data, m_len - r, m_len))
 			break;
 	}
 	Sys_TcpClose (s);

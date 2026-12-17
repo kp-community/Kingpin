@@ -257,6 +257,38 @@ static void test_reply_chunks (void)
 	finish (r);
 }
 
+// the end mark is found after a zero byte, and the reader does not wait for more
+static void test_reply_zero_byte (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, GREETING), DATA (10, "\\ip\\1.2.3.4:5\\" "\0" "x\\final\\") };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == 1 && len == (int)sizeof("\\ip\\1.2.3.4:5\\" "\0" "x\\final\\") - 1);
+	TEST_CHECK (len > 0 && !memcmp (data, "\\ip\\1.2.3.4:5\\" "\0" "x\\final\\", len));
+	TEST_CHECK (fake_tcp_numwaits == 2 && fake_tick == START + 10);
+	finish (r);
+}
+
+// the end mark in two reads, also with only its last byte in the second
+static void test_reply_final_split (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, GREETING), DATA (10, "\\ip\\1.2.3.4:5\\fin"), DATA (10, "al\\") };
+	fake_tcp_step_t	last[] = { DATA (0, GREETING), DATA (10, "\\ip\\1.2.3.4:5\\final"), DATA (10, "\\") };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == 1 && len == (int)strlen ("\\ip\\1.2.3.4:5\\final\\") && fake_tcp_numwaits == 3 && fake_tick == START + 20);
+	finish (r);
+
+	open_test ();
+	r = exchange ("m.example.com", last, COUNT (last));
+	TEST_CHECK (r == 1 && len == (int)strlen ("\\ip\\1.2.3.4:5\\final\\") && fake_tcp_numwaits == 3 && fake_tick == START + 20);
+	finish (r);
+}
+
 static void test_reply_close (void)
 {
 	fake_tcp_step_t	steps[] = { DATA (0, GREETING), DATA (10, "\\ip\\1.2.3.4:31500\\ip\\5.6.7.8"), CLOSE (10) };
@@ -395,6 +427,8 @@ TEST_LIST = {
 	{ "greeting_with_more_after_the_challenge", test_greeting_with_more_after_the_challenge },
 	{ "sends", test_sends },
 	{ "reply_chunks", test_reply_chunks },
+	{ "reply_zero_byte", test_reply_zero_byte },
+	{ "reply_final_split", test_reply_final_split },
 	{ "reply_close", test_reply_close },
 	{ "reply_full", test_reply_full },
 	{ "reply_deadline", test_reply_deadline },
