@@ -2625,7 +2625,7 @@ void SCR_DrawCrosshairName (void)
 		if (!cl.configstrings[CS_PLAYERSKINS + ent->number - 1][0])
 			continue;
 
-		VectorSubtract (ent->origin, cl.predicted_origin, dir);
+		VectorSubtract (ent->origin, cl.pred.origin, dir);
 		dist = VectorNormalize (dir);
 		if (dist > best_dist)
 			continue;
@@ -2638,7 +2638,7 @@ void SCR_DrawCrosshairName (void)
 		if (!(dot > d * 0.0001171875 + 0.9))
 			continue;
 
-		tr = CL_PMTrace (cl.predicted_origin, vec3_origin, vec3_origin, ent->origin);
+		tr = CL_PMTrace (cl.pred.origin, vec3_origin, vec3_origin, ent->origin);
 		if (!(tr.fraction * dist > dist - 64))
 			continue;
 

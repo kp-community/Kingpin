@@ -75,13 +75,13 @@ void CL_CheckPredictionError (void)
 	frame &= (CMD_BACKUP-1);
 
 	// compare what the server returned with what we had predicted it to be
-	VectorSubtract (cl.frame.playerstate.pmove.origin, cl.predicted_origins[frame], delta);
+	VectorSubtract (cl.frame.playerstate.pmove.origin, cl.pred.origins[frame], delta);
 
 	// save the prediction error for interpolation
 	len = abs(delta[0]) + abs(delta[1]) + abs(delta[2]);
 	if (len > 640)	// 80 world units
 	{	// a teleport or something
-		VectorClear (cl.prediction_error);
+		VectorClear (cl.pred.error);
 	}
 	else
 	{
@@ -91,16 +91,16 @@ void CL_CheckPredictionError (void)
 
 		if (len)
 			CL_NetStats_PredictionMiss (len);		// net.window (cl_netstats.c)
-		VectorCopy (cl.frame.playerstate.pmove.origin, cl.predicted_origins[frame]);
+		VectorCopy (cl.frame.playerstate.pmove.origin, cl.pred.origins[frame]);
 
 		// save for error itnerpolation
 		for (i=0 ; i<3 ; i++)
-			cl.prediction_error[i] = delta[i]*0.125;
+			cl.pred.error[i] = delta[i]*0.125;
 	}
 
 	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
 	if (oldframe->serverframe == cl.frame.serverframe - 1 && (oldframe->playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
-		VectorClear (cl.prediction_error);
+		VectorClear (cl.pred.error);
 }
 
 
@@ -336,12 +336,12 @@ A rise of step (in 1/8 units) on the ground by one command is a stair step: the 
 the next frames. Returns whether it was one.
 =================
 */
-static qboolean CL_StepSmooth (const predin_t *in, int step, const pmove_t *pm)
+static qboolean CL_StepSmooth (const predin_t *in, prediction_t *p, int step, const pmove_t *pm)
 {
 	if (step > 63 && step < 160 && (pm->s.pm_flags & PMF_ON_GROUND) )
 	{
-		cl.predicted_step = step * 0.125;
-		cl.predicted_step_time = in->realtime - in->frametime * 500;
+		p->step = step * 0.125;
+		p->step_time = in->realtime - in->frametime * 500;
 		return true;
 	}
 	return false;
@@ -352,11 +352,11 @@ static qboolean CL_StepSmooth (const predin_t *in, int step, const pmove_t *pm)
 CL_Predict
 
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and sets
-cl.predicted_origin and cl.predicted_angles. Besides in and Pmove's results, it reads only the origins it predicted
+p->origin and p->angles. Besides in and Pmove's results, it reads only the origins it predicted
 before and cl_showmiss (for its one print, "exceeded CMD_BACKUP").
 =================
 */
-static void CL_Predict (const predin_t *in)
+static void CL_Predict (const predin_t *in, prediction_t *p)
 {
 	int			ack, current;
 	int			frame;
@@ -371,7 +371,7 @@ static void CL_Predict (const predin_t *in)
 	{	// just set angles
 		for (i=0 ; i<3 ; i++)
 		{
-			cl.predicted_angles[i] = in->viewangles[i] + SHORT2ANGLE(in->base.delta_angles[i]);
+			p->angles[i] = in->viewangles[i] + SHORT2ANGLE(in->base.delta_angles[i]);
 		}
 		return;
 	}
@@ -411,13 +411,13 @@ static void CL_Predict (const predin_t *in)
 		frame_ran = 1;
 
 		// save for debug checking
-		VectorCopy (pm.s.origin, cl.predicted_origins[frame]);
+		VectorCopy (pm.s.origin, p->origins[frame]);
 
 		if (pm.s.pm_type == PM_HOVERCAR_GROUND || pm.s.pm_type == PM_BIKE)
 		{
-			cl.kp_vehicle_vec[0] = pm_vehicle_vec[0];
-			cl.kp_vehicle_vec[1] = pm_vehicle_vec[1];
-			cl.kp_vehicle_vec[2] = pm_vehicle_vec[2];
+			p->vehicle_vec[0] = pm_vehicle_vec[0];
+			p->vehicle_vec[1] = pm_vehicle_vec[1];
+			p->vehicle_vec[2] = pm_vehicle_vec[2];
 		}
 	}
 
@@ -428,8 +428,8 @@ static void CL_Predict (const predin_t *in)
 	{
 		int		oldframe = (ack-2) & (CMD_BACKUP-1);
 
-		oldz = cl.predicted_origins[oldframe][2];
-		CL_StepSmooth (in, pm.s.origin[2] - oldz, &pm);
+		oldz = p->origins[oldframe][2];
+		CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm);
 	}
 	step_seq = current - 1;
 
@@ -443,16 +443,16 @@ static void CL_Predict (const predin_t *in)
 		Pmove (&pm);
 		frame_ran = 1;
 
-		if (pending_step_seq != current && CL_StepSmooth (in, pm.s.origin[2] - oldz, &pm))
+		if (pending_step_seq != current && CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm))
 			pending_step_seq = current;
 	}
 	pm_snap_nearest = false;
 
 
 	// copy results out for rendering
-	cl.predicted_origin[0] = pm.s.origin[0]*0.125;
-	cl.predicted_origin[1] = pm.s.origin[1]*0.125;
-	cl.predicted_origin[2] = pm.s.origin[2]*0.125;
+	p->origin[0] = pm.s.origin[0]*0.125;
+	p->origin[1] = pm.s.origin[1]*0.125;
+	p->origin[2] = pm.s.origin[2]*0.125;
 
 	// the commands cover whole milliseconds; the rest of the frame's exact time (under a millisecond either way, cl_main.c)
 	// is covered by the velocity, so the view moves by the same distance in every frame of a steady run. The same movement
@@ -460,11 +460,11 @@ static void CL_Predict (const predin_t *in)
 	if (in->move_frac && !CL_PmVehicle (pm.s.pm_type) && pm.s.pm_type != PM_FREEZE)
 	{
 		for (i=0 ; i<3 ; i++)
-			cl.predicted_origin[i] += pm.s.velocity[i] * 0.125 * (in->move_frac * 0.001);
+			p->origin[i] += pm.s.velocity[i] * 0.125 * (in->move_frac * 0.001);
 	}
 
 	if (frame_ran)
-		VectorCopy (pm.viewangles, cl.predicted_angles);
+		VectorCopy (pm.viewangles, p->angles);
 	else
 	{
 		// every command sent has been acknowledged, so no Pmove ran and pm.viewangles is the memset's
@@ -475,18 +475,18 @@ static void CL_Predict (const predin_t *in)
 		cmd = &in->cmds[(current - 1) & (CMD_BACKUP-1)];
 		if (pm.s.pm_flags & PMF_TIME_TELEPORT)
 		{
-			cl.predicted_angles[YAW] = SHORT2ANGLE(cmd->angles[YAW] + pm.s.delta_angles[YAW]);
-			cl.predicted_angles[PITCH] = 0;
-			cl.predicted_angles[ROLL] = 0;
+			p->angles[YAW] = SHORT2ANGLE(cmd->angles[YAW] + pm.s.delta_angles[YAW]);
+			p->angles[PITCH] = 0;
+			p->angles[ROLL] = 0;
 		}
 		else
 		{
 			for (i=0 ; i<3 ; i++)
-				cl.predicted_angles[i] = SHORT2ANGLE((short)(cmd->angles[i] + pm.s.delta_angles[i]));
-			if (cl.predicted_angles[PITCH] > 89 && cl.predicted_angles[PITCH] < 180)
-				cl.predicted_angles[PITCH] = 89;
-			else if (cl.predicted_angles[PITCH] < 271 && cl.predicted_angles[PITCH] >= 180)
-				cl.predicted_angles[PITCH] = 271;
+				p->angles[i] = SHORT2ANGLE((short)(cmd->angles[i] + pm.s.delta_angles[i]));
+			if (p->angles[PITCH] > 89 && p->angles[PITCH] < 180)
+				p->angles[PITCH] = 89;
+			else if (p->angles[PITCH] < 271 && p->angles[PITCH] >= 180)
+				p->angles[PITCH] = 271;
 		}
 	}
 }
@@ -526,5 +526,5 @@ void CL_PredictMovement (void)
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
 
-	CL_Predict (&in);
+	CL_Predict (&in, &cl.pred);
 }
