@@ -14,10 +14,10 @@
 """fileprobe.py: the conformance probe of the file service extension on the real search path.
 
 It copies the generated game folder, adds a pak file (pak9.pak) and the folder kp_probe to its main game directory (the
-files tests/game/gamelib.c's FileProbe expects, among them sparse loose files of 64 MiB, of 64 MiB and a byte and of 4 GiB
-and 5 bytes) and plays the scenario join_leave against the stub game library with KP_EXTPROBE=file. The library's Init runs the
-checks and ends the scenario with an error if one fails; kphost fails if a buffer the library left outstanding is still
-there when the game ends."""
+files tests/game/gamelib.c's FileProbe expects, among them sparse loose files of 64 MiB, of 64 MiB and a byte and of
+4 GiB and 5 bytes) and plays the scenario join_leave against the stub game library with KP_EXTPROBE=file. The library's
+Init runs the checks and ends the scenario with an error if one fails; kphost fails if a buffer the library left
+outstanding is still there when the game ends."""
 
 import argparse
 import os
