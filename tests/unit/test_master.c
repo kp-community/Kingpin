@@ -176,6 +176,43 @@ static void test_greeting_deadline (void)
 	finish (r);
 }
 
+// the 6 seconds are used up by the time the first bytes arrive: the reader gives up without another wait
+static void test_greeting_time_used_up (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (6000, "\\basic\\"), DATA (10, "\\secure\\TXKOAT") };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == -1 && !strcmp (err, "the master's greeting has no challenge (unknown protocol)"));
+	TEST_CHECK (fake_tcp_numwaits == 1 && fake_tcp_waits[0] == 6000 && fake_tick == START + 6000);
+	TEST_CHECK (fake_tcp_recvs == 1 && fake_tcp_sentlen == 0 && fake_tcp_closes == 1);
+	finish (r);
+}
+
+// a greeting that fills the buffer of 255 bytes has no challenge in it: the reader stops reading
+static void test_greeting_fills_the_buffer (void)
+{
+	static char		big[300];
+	fake_tcp_step_t	steps[2];
+	int				r;
+
+	memset (big, 'x', sizeof(big));
+	steps[0].kind = FAKE_TCP_DATA;
+	steps[0].delay_ms = 0;
+	steps[0].data = big;
+	steps[0].len = (int)sizeof(big);
+	steps[1].kind = FAKE_TCP_DATA;
+	steps[1].delay_ms = 10;
+	steps[1].data = "\\secure\\TXKOAT";
+	steps[1].len = (int)strlen ("\\secure\\TXKOAT");
+	open_test ();
+	r = exchange ("m.example.com", steps, 2);
+	TEST_CHECK (r == -1 && !strcmp (err, "the master's greeting has no challenge (unknown protocol)"));
+	TEST_CHECK (fake_tcp_numwaits == 1 && fake_tcp_recvs == 1 && fake_tcp_sentlen == 0 && fake_tcp_closes == 1);
+	finish (r);
+}
+
 static void test_no_challenge (void)
 {
 	fake_tcp_step_t	steps[] = { DATA (0, "\\basic\\"), CLOSE (10) };
@@ -359,6 +396,19 @@ static void test_reply_deadline (void)
 	finish (r);
 }
 
+// the 12 seconds are used up by the time the first bytes of the reply arrive: what came is the reply, and no other wait follows
+static void test_reply_time_used_up (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, GREETING), DATA (12000, "\\ip\\1.2.3.4:31500"), DATA (10, "\\ip\\5.6.7.8:31501\\final\\") };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == 1 && len == (int)strlen ("\\ip\\1.2.3.4:31500"));
+	TEST_CHECK (fake_tcp_numwaits == 2 && fake_tcp_waits[1] == 12000 && fake_tick == START + 12000 && fake_tcp_closes == 1);
+	finish (r);
+}
+
 static void test_reply_error (void)
 {
 	fake_tcp_step_t	later[] = { DATA (0, GREETING), DATA (10, "\\ip\\1.2.3.4:31500"), ERROR_ (10) };
@@ -438,6 +488,8 @@ TEST_LIST = {
 	{ "connect_results", test_connect_results },
 	{ "no_greeting", test_no_greeting },
 	{ "greeting_deadline", test_greeting_deadline },
+	{ "greeting_time_used_up", test_greeting_time_used_up },
+	{ "greeting_fills_the_buffer", test_greeting_fills_the_buffer },
 	{ "no_challenge", test_no_challenge },
 	{ "greeting_split", test_greeting_split },
 	{ "challenge_split", test_challenge_split },
@@ -450,6 +502,7 @@ TEST_LIST = {
 	{ "reply_close", test_reply_close },
 	{ "reply_full", test_reply_full },
 	{ "reply_deadline", test_reply_deadline },
+	{ "reply_time_used_up", test_reply_time_used_up },
 	{ "reply_error", test_reply_error },
 	{ "clock_wrap", test_clock_wrap },
 	{ "thread_defer", test_thread_defer },
