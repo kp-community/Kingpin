@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the temporary entity decoder (qcommon/msg_tent.c, with qcommon/msg.c): every type the client takes is written byte
+// unit tests of the temporary entity and muzzle flash decoders (qcommon/msg_tent.c, with qcommon/msg.c): every type the client takes is written byte
 // by byte as the message holds it and must come back as the values written, in the slots its layout names. The expected values
 // are written here by hand; nothing is read from the decoder's table.
 #include "acutest.h"
@@ -749,6 +749,74 @@ static void test_decoding_is_pure (void)
 	TEST_CHECK (!memcmp (copy, w.data, sizeof(copy)));
 }
 
+// ---- the muzzle flash messages ----
+
+static void test_muzzle_flash_entity_range (void)
+{
+	// the entity numbers 1 and 2047 (MAX_EDICTS - 1) are the ends of what is taken; the short 0xFFFF is -1
+	static const int	taken[] = { 1, 2, 2047 };
+	static const int	refused[] = { 0, 2048, 4095, -1 };
+	wire_t		w;
+	mflash_t	mf;
+	int			i;
+
+	Fake_Reset ();
+	TEST_CHECK (MAX_EDICTS == 2048);
+	for (i = 0; i < (int)(sizeof(taken) / sizeof(taken[0])); i++)
+	{
+		wire_open (&w);
+		MSG_WriteShort (&w.sb, taken[i]);
+		MSG_WriteByte (&w.sb, 6);
+		wire_read (&w);
+		TEST_CHECK (MSG_ReadMuzzleFlash (&w.sb, &mf));
+		TEST_CHECK (mf.entity == taken[i] && mf.weapon == 6 && w.sb.readcount == 3);
+		TEST_MSG ("entity %d", taken[i]);
+	}
+	for (i = 0; i < (int)(sizeof(refused) / sizeof(refused[0])); i++)
+	{
+		wire_open (&w);
+		MSG_WriteShort (&w.sb, refused[i]);
+		MSG_WriteByte (&w.sb, 6);
+		wire_read (&w);
+		TEST_CHECK (!MSG_ReadMuzzleFlash (&w.sb, &mf));
+		TEST_CHECK (mf.entity == refused[i] && mf.weapon == 0 && w.sb.readcount == 2);
+		TEST_MSG ("entity %d", refused[i]);
+	}
+}
+
+static void test_muzzle_flash_weapon (void)
+{
+	wire_t		w;
+	mflash_t	mf;
+
+	Fake_Reset ();
+	// the weapon byte is stored as sent: the silenced flag (128) stays in it
+	wire_open (&w);
+	MSG_WriteShort (&w.sb, 7);
+	MSG_WriteByte (&w.sb, 19);
+	MSG_WriteShort (&w.sb, 7);
+	MSG_WriteByte (&w.sb, 19 + 128);
+	MSG_WriteShort (&w.sb, 7);
+	MSG_WriteByte (&w.sb, 255);
+	wire_read (&w);
+	TEST_CHECK (MSG_ReadMuzzleFlash (&w.sb, &mf) && mf.weapon == 19);
+	TEST_CHECK (MSG_ReadMuzzleFlash (&w.sb, &mf) && mf.weapon == 147);
+	TEST_CHECK (MSG_ReadMuzzleFlash (&w.sb, &mf) && mf.weapon == 255);
+	TEST_CHECK (w.sb.readcount == w.sb.cursize);
+	// a message that ends after the entity: the weapon is -1
+	wire_open (&w);
+	MSG_WriteShort (&w.sb, 7);
+	wire_read (&w);
+	TEST_CHECK (MSG_ReadMuzzleFlash (&w.sb, &mf));
+	TEST_CHECK (mf.entity == 7 && mf.weapon == -1 && w.sb.readcount == 3);
+	// a message that ends inside the entity: -1, refused
+	wire_open (&w);
+	MSG_WriteByte (&w.sb, 7);
+	wire_read (&w);
+	TEST_CHECK (!MSG_ReadMuzzleFlash (&w.sb, &mf));
+	TEST_CHECK (mf.entity == -1 && w.sb.readcount == 2);
+}
+
 TEST_LIST = {
 	{ "position_direction", test_position_direction },
 	{ "count_position_direction_kind", test_count_position_direction_kind },
@@ -767,5 +835,7 @@ TEST_LIST = {
 	{ "cut_message", test_cut_message },
 	{ "two_events_in_a_row", test_two_events_in_a_row },
 	{ "decoding_is_pure", test_decoding_is_pure },
+	{ "muzzle_flash_entity_range", test_muzzle_flash_entity_range },
+	{ "muzzle_flash_weapon", test_muzzle_flash_weapon },
 	{ NULL, NULL }
 };
