@@ -38,7 +38,7 @@ ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game 
 
 
 def release_version() -> str:
-    """the version cvar's first word for this tree's KP_RELEASE (qcommon/qcommon.h): 1.22 for 1.22.0-rc.3"""
+    """the version cvar's first word for this tree's KP_RELEASE (qcommon/qcommon.h): 1.22 for 1.22.0"""
     m = re.search(r'#define\s+KP_RELEASE\s+"(\d+)\.(\d+)', (play.REPO / "qcommon" / "qcommon.h").read_text())
     return f"{int(m[1])}.{int(m[2]):02d}" if m else "?"
 
