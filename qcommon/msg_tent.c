@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 #include "msg_tent.h"
 
 // what each temporary entity carries after its type, in message order: p a position, d a direction, b a byte, s a short,
-// a an angle. No row: not one that is taken
+// a an angle. No row: a type the decoder refuses
 static const char *const te_layout[] =
 {
 	[TE_GUNSHOT] = "pd", [TE_GUNSHOT_VISIBLE] = "pd", [TE_BLOOD] = "pb", [TE_BLASTER] = "pd",
@@ -37,7 +37,7 @@ static const char *const te_layout[] =
 	[TE_CONCUSSION_EXPLOSION_BIG] = "pdb", [TE_SFXFIRET] = "pbb"
 };
 
-// reads one temporary entity, from its type byte on. false: the type is not one that is taken, and only the type byte was read
+// reads one temporary entity, from its type byte on. false: a type with no row, and only the type byte was read
 qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te)
 {
 	const char	*f;
