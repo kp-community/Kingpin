@@ -152,6 +152,35 @@ static void test_list_long_value (void)
 	TEST_CHECK (parse (reply, e, 2, NULL, NULL) == 0 && said (0, 1, "address missing or too long"));
 }
 
+// an address that does not fit an entry is refused, and nothing is written past the entry (the canary after it is the proof)
+static void test_list_long_address (void)
+{
+	static const int	sizes[] = { 64, 71 };
+	int					i, j;
+
+	for (i = 0 ; i < 2 ; i++)
+	{
+		struct
+		{
+			srvl_entry_t	e[1];
+			char			after[16];
+		}		out;
+		char	reply[256], addr[96];
+		int		n;
+
+		memset (&out, 0, sizeof(out));
+		memset (out.after, 0x5A, sizeof(out.after));
+		snprintf (addr, sizeof(addr), "%.*s:31500", sizes[i] - 6, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+		TEST_CHECK ((int)strlen (addr) == sizes[i]);
+		snprintf (reply, sizeof(reply), "\\ip\\%s\\final\\", addr);
+		n = parse (reply, out.e, 1, NULL, NULL);
+		TEST_CHECK (n == 0 && rep.count == 1 && said (0, 1, "address missing or too long"));
+		for (j = 0 ; j < (int)sizeof(out.after) ; j++)
+			TEST_CHECK (out.after[j] == 0x5A);
+		TEST_MSG ("%d characters", sizes[i]);
+	}
+}
+
 static void test_list_key_too_long (void)
 {
 	srvl_entry_t	e[2];
@@ -391,6 +420,7 @@ TEST_LIST = {
 	{ "list_repeat", test_list_repeat },
 	{ "list_empty_value", test_list_empty_value },
 	{ "list_long_value", test_list_long_value },
+	{ "list_long_address", test_list_long_address },
 	{ "list_key_too_long", test_list_key_too_long },
 	{ "list_ipv4_shapes", test_list_ipv4_shapes },
 	{ "list_zero_byte", test_list_zero_byte },

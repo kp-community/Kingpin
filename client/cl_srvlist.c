@@ -589,7 +589,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 	pos = 1;
 	while (pos < len)
 	{
-		char	key[24], val[SRVL_MAX_ADDR + 8];
+		char	key[24], val[SRVL_MAX_ADDR];
 		int		ks = pos, ke, vs, ve;
 
 		item++;
