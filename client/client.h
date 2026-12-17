@@ -105,9 +105,11 @@ typedef struct
 	vec3_t		error;				// the last miss, eased out by the view over one snapshot interval
 	float		step;				// stair step the view is lowered by
 	unsigned	step_time;			// when it was taken
-	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last Pmove
+	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last Pmove; written only for a hovercar on the ground or a bike
 
 	short		origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
+	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)
+	int			pending_step_seq;	// the same for the pending command
 } prediction_t;
 
 //

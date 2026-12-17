@@ -353,8 +353,8 @@ CL_Predict
 
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and writes
 the result to p: the view origin and angles, the stair step, the vehicle angles and the origin after each command. Besides
-in and Pmove's results, it reads only the origins it predicted before and cl_showmiss (for its one print, "exceeded
-CMD_BACKUP").
+in and Pmove's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
+has taken) and cl_showmiss (for its one print, "exceeded CMD_BACKUP").
 =================
 */
 static void CL_Predict (const predin_t *in, prediction_t *p)
@@ -366,7 +366,6 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 	int			i;
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
-	static int	step_seq, pending_step_seq;	// the commands whose stair step has been taken (sent, pending)
 
 	if (!in->predict || (in->base.pm_flags & PMF_NO_PREDICTION))
 	{	// just set angles
@@ -425,14 +424,14 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 	// the stair step of the last command sent. With cl_async several frames are drawn per command: the step is taken once
 	// per command (it restarted the smoothing on each of those frames), and not again if it was taken while the command
 	// was pending
-	if (!in->async || (step_seq != current - 1 && pending_step_seq != current - 1))
+	if (!in->async || (p->step_seq != current - 1 && p->pending_step_seq != current - 1))
 	{
 		int		oldframe = (ack-2) & (CMD_BACKUP-1);
 
 		oldz = p->origins[oldframe][2];
 		CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm);
 	}
-	step_seq = current - 1;
+	p->step_seq = current - 1;
 
 	// cl_async: the time since the last command, as the command that would be sent now. Without it the view only moved when
 	// a command went out (cl_maxfps, or about 20 a second while idle) however many frames were drawn. Vehicles keep the commands
@@ -444,8 +443,8 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 		Pmove (&pm);
 		frame_ran = 1;
 
-		if (pending_step_seq != current && CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm))
-			pending_step_seq = current;
+		if (p->pending_step_seq != current && CL_StepSmooth (in, p, pm.s.origin[2] - oldz, &pm))
+			p->pending_step_seq = current;
 	}
 	pm_snap_nearest = false;
 
