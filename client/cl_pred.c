@@ -72,14 +72,41 @@ void CL_CheckPredictionError (void)
 }
 
 
+#define TRACE_SKIP_MAX	8
+
+// what stops the clip against the entities and what it leaves out
+typedef struct
+{
+	int		mask;					// contents the solid entities stop the trace at
+	int		ignore;					// entity number left out (the local player, the shooter); 0 = none
+	int		skip[TRACE_SKIP_MAX];	// more entity numbers left out
+	int		num_skip;
+} entclip_t;
+
+// true when the clip leaves out the entity with this number
+static qboolean CL_ClipLeavesOut (const entclip_t *clip, int number)
+{
+	int		i;
+
+	if (number == clip->ignore)
+		return true;
+	for (i = 0 ; i < clip->num_skip ; i++)
+	{
+		if (number == clip->skip[i])
+			return true;
+	}
+	return false;
+}
+
 /*
 ====================
 CL_ClipMoveToEntities
 
-Clips the trace against the solid entities, under the contents mask given and leaving out the entity numbered ignore.
+Clips the trace against the solid entities, under the contents mask given and leaving out the entity numbered ignore
+and those in the skip list.
 ====================
 */
-static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, trace_t *tr, int mask, int ignore )
+static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const entclip_t *clip, trace_t *tr )
 {
 	int			i, x, zd, zu;
 	trace_t		trace;
@@ -98,7 +125,7 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 		if (!ent->solid)
 			continue;
 
-		if (ent->number == ignore)
+		if (CL_ClipLeavesOut (clip, ent->number))
 			continue;
 
 		if (ent->solid == 31)
@@ -128,7 +155,7 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 			return;
 
 		trace = CM_TransformedBoxTrace (start, end,
-			mins, maxs, headnode,  mask,
+			mins, maxs, headnode,  clip->mask,
 			ent->origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
@@ -160,6 +187,7 @@ local player, which stop it at MASK_PLAYERSOLID.
 trace_t		CL_PMTraceMask (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int world_mask)
 {
 	trace_t	t;
+	entclip_t	clip = {MASK_PLAYERSOLID, cl.playernum+1};
 
 	// check against world
 	t = CM_BoxTrace (start, end, mins, maxs, 0, world_mask);
@@ -167,7 +195,7 @@ trace_t		CL_PMTraceMask (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int
 		t.ent = (struct edict_s *)1;
 
 	// check all other solid models
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
+	CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
 
 	return t;
 }
@@ -229,40 +257,29 @@ the solid entities, under the contents mask given, leaving out the entity number
 entities that are drawn with alpha surfaces (up to TRACE_SKIP_MAX of them).
 ================
 */
-#define TRACE_SKIP_MAX	8
-
 trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
 {
-	entity_state_t	*skipped[TRACE_SKIP_MAX];
-	int				skipped_solid[TRACE_SKIP_MAX];
-	entity_state_t	*ent;
+	entclip_t		clip = {mask, ignore};
+	const entity_state_t	*ent;
 	trace_t			world, t;
-	int				i, num;
 
 	world = CL_FlameWorldTrace (start, mins, maxs, end, mask);
 	t = world;
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
+	CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
 
-	num = 0;
 	while (t.ent)
 	{
-		ent = (entity_state_t *)t.ent;
+		ent = (const entity_state_t *)t.ent;
 		if (ent->renderfx2 & RF2_SURF_ALPHA)
 			t.contents |= CONTENTS_ALPHA;
-		if (!(t.contents & CONTENTS_ALPHA) || num == TRACE_SKIP_MAX)
+		if (!(t.contents & CONTENTS_ALPHA) || clip.num_skip == TRACE_SKIP_MAX)
 			break;
 
 		// leave this entity out and trace again
-		skipped[num] = ent;
-		skipped_solid[num] = ent->solid;
-		ent->solid = 0;
-		num++;
+		clip.skip[clip.num_skip++] = ent->number;
 		t = world;
-		CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
+		CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
 	}
-
-	for (i = 0 ; i < num ; i++)
-		skipped[i]->solid = skipped_solid[i];
 
 	return t;
 }
