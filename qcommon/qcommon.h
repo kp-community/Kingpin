@@ -747,6 +747,7 @@ extern float pm_airaccelerate;
 extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the nearest eighth instead of towards 0 (kpded2's "snp")
 
 void Pmove (pmove_t *pmove);
+float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) limited to +-89, the limit of Pmove, the client's view and its prediction
 
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.pred.vehicle_vec
 

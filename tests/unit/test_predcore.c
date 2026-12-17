@@ -202,12 +202,12 @@ static void test_nothing_outstanding (void)
 	TEST_CHECK (p.step == 0 && p.error[0] == 0);
 }
 
-// the angles come out between -180 and 180 (through a short, as PM_ClampAngles makes them), so only the clamp to 89 applies
+// the angles come out between -180 and 180 (through a short, as PM_ClampAngles makes them) and are limited to +-89
 static void test_pitch_clamp (void)
 {
 	predin_t		in = in_default ();
 	prediction_t	p = pred_default ();
-	static const float pitches[][2] = { { 120, 89 }, { 45, 45 }, { 89, 89 }, { 200, -160 }, { 300, -60 } };
+	static const float pitches[][2] = { { 120, 89 }, { 45, 45 }, { 89, 89 }, { 200, -89 }, { 300, -60 }, { -100, -89 }, { -89, -89 } };
 	size_t			i;
 
 	for (i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++)
@@ -216,6 +216,67 @@ static void test_pitch_clamp (void)
 		TEST_CHECK (CL_Predict (&in, &p));
 		TEST_CHECK (near_f (p.angles[PITCH], pitches[i][1]));
 		TEST_MSG ("pitch %g gives %g, wanted %g", pitches[i][0], p.angles[PITCH], pitches[i][1]);
+	}
+}
+
+// a command that ran: Pmove limits the pitch the same way (the angles are Pmove's)
+static void test_pitch_clamp_in_pmove (void)
+{
+	static const float pitches[][2] = { { 120, 89 }, { 45, 45 }, { -100, -89 }, { -60, -60 } };
+	size_t	i;
+
+	for (i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++)
+	{
+		predin_t		in = in_default ();
+		prediction_t	p = pred_default ();
+
+		commands (&in, 1, 0, 10);
+		ring[11].angles[PITCH] = ANGLE2SHORT (pitches[i][0]);
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK (near_f (p.angles[PITCH], pitches[i][1]));
+		TEST_MSG ("pitch %g gives %g, wanted %g", pitches[i][0], p.angles[PITCH], pitches[i][1]);
+	}
+}
+
+// the server's delta angle is added before the limit, and the sum wraps through a short (-100 and -100 give 160, looking
+// down), with no command outstanding and with one that ran
+static void test_pitch_clamp_with_delta (void)
+{
+	static const float cases[][3] = { { 60, 60, 89 }, { -60, -60, -89 }, { -100, -100, 89 }, { 100, 100, -89 }, { 10, -30, -20 } };
+	size_t	i;
+	int		ran;
+
+	for (ran = 0; ran < 2; ran++)
+	{
+		for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+		{
+			predin_t		in = in_default ();
+			prediction_t	p = pred_default ();
+
+			if (ran)
+				commands (&in, 1, 0, 10);
+			in.base.delta_angles[PITCH] = ANGLE2SHORT (cases[i][1]);
+			ring[in.current - 1].angles[PITCH] = ANGLE2SHORT (cases[i][0]);
+			TEST_CHECK (CL_Predict (&in, &p));
+			TEST_CHECK (near_f (p.angles[PITCH], cases[i][2]));
+			TEST_MSG ("pitch %g with delta %g (%s) gives %g, wanted %g", cases[i][0], cases[i][1], ran ? "ran" : "idle",
+				p.angles[PITCH], cases[i][2]);
+		}
+	}
+}
+
+// the limit of looking up and down, as movement owns it: what the prediction and Pmove both use
+static void test_clamp_pitch_edges (void)
+{
+	static const float edges[][2] = {
+		{ 0, 0 }, { 45.5f, 45.5f }, { 89, 89 }, { 89.1f, 89 }, { -89, -89 }, { -89.1f, -89 }, { 180, 89 }, { -180, -89 },
+	};
+	size_t	i;
+
+	for (i = 0; i < sizeof(edges) / sizeof(edges[0]); i++)
+	{
+		TEST_CHECK (PM_ClampPitch (edges[i][0]) == edges[i][1]);
+		TEST_MSG ("pitch %g gives %g, wanted %g", edges[i][0], PM_ClampPitch (edges[i][0]), edges[i][1]);
 	}
 }
 
@@ -698,6 +759,9 @@ static void test_check_then_predict (void)
 TEST_LIST = {
 	{ "nothing_outstanding", test_nothing_outstanding },
 	{ "pitch_clamp", test_pitch_clamp },
+	{ "pitch_clamp_in_pmove", test_pitch_clamp_in_pmove },
+	{ "pitch_clamp_with_delta", test_pitch_clamp_with_delta },
+	{ "clamp_pitch_edges", test_clamp_pitch_edges },
 	{ "teleport_angles", test_teleport_angles },
 	{ "prediction_off", test_prediction_off },
 	{ "too_many_outstanding", test_too_many_outstanding },
