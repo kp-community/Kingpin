@@ -226,3 +226,8 @@ void CL_MasterDone (void)
 {
 	atomic_store (&m_state, 0);
 }
+
+const char *CL_MasterSpec (void)
+{
+	return m_spec;
+}

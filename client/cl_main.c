@@ -1265,7 +1265,7 @@ static void CL_MasterPoll (void)
 	r = CL_MasterResult (&data, &len, err, sizeof(err));
 	if (!r)
 		return;
-	spec = cl_master ? cl_master->string : "";
+	spec = CL_MasterSpec ();
 	if (r < 0)
 	{
 		Com_Printf ("master server %s: %s; the saved list is used\n", spec, err);

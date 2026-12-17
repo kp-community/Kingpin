@@ -101,6 +101,23 @@ static void test_spec (void)
 	finish (r);
 }
 
+// the master a result is about is the one the fetch was started for
+static void test_spec_getter (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, GREETING), DATA (0, LIST) };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com:1234", steps, COUNT (steps));
+	TEST_CHECK (r == 1 && !strcmp (CL_MasterSpec (), "m.example.com:1234"));
+	finish (r);
+
+	open_test ();
+	r = exchange ("other.example.com", NULL, 0);
+	TEST_CHECK (r == -1 && !strcmp (CL_MasterSpec (), "other.example.com"));
+	finish (r);
+}
+
 static void test_connect_results (void)
 {
 	static const struct
@@ -417,6 +434,7 @@ static void test_err_small (void)
 TEST_LIST = {
 	{ "exchange_ok", test_exchange_ok },
 	{ "spec", test_spec },
+	{ "spec_getter", test_spec_getter },
 	{ "connect_results", test_connect_results },
 	{ "no_greeting", test_no_greeting },
 	{ "greeting_deadline", test_greeting_deadline },
