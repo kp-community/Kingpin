@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * msg_tent.h: the temporary entity message (svc_temp_entity) read into a structure of the message's own values, without building
- * the effect. The effect of each event is built from it. Needs qcommon.h first.
+ * msg_tent.h: the temporary entity message (svc_temp_entity) and the muzzle flash messages (svc_muzzleflash, svc_muzzleflash2,
+ * svc_muzzleflash3) read into structures of the messages' own values, without building the effect. The effect of each
+ * event is built from its structure. Needs qcommon.h first.
  */
 #ifndef MSG_TENT_H
 #define MSG_TENT_H
@@ -35,5 +36,16 @@ typedef struct
 // of range, or a message that ends before the direction, raises ERR_DROP as MSG_ReadDir does. A message that ends later gives -1
 // for each byte and short, -0.125 for each coordinate and -1.40625 for each angle that is missing, as the MSG_Read functions do.
 qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te);
+
+// one muzzle flash (svc_muzzleflash, svc_muzzleflash2, svc_muzzleflash3) as the server sent it
+typedef struct
+{
+	int		entity;		// 1 .. MAX_EDICTS-1
+	int		weapon;		// the byte as sent: an MZ_ number with MZ_SILENCED, or the kind of svc_muzzleflash3
+} mflash_t;
+
+// Reads the entity and the weapon byte of one muzzle flash into mf. Returns false if the entity number is out of range, and then the
+// weapon byte was not read. A message that ends early gives -1 for what is missing, as the MSG_Read functions do.
+qboolean MSG_ReadMuzzleFlash (sizebuf_t *msg, mflash_t *mf);
 
 #endif

@@ -60,3 +60,14 @@ qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te)
 	}
 	return true;
 }
+
+// reads one muzzle flash. false: the entity number is out of range, and the weapon byte was not read
+qboolean MSG_ReadMuzzleFlash (sizebuf_t *msg, mflash_t *mf)
+{
+	memset (mf, 0, sizeof(*mf));
+	mf->entity = MSG_ReadShort (msg);
+	if (mf->entity < 1 || mf->entity >= MAX_EDICTS)
+		return false;
+	mf->weapon = MSG_ReadByte (msg);
+	return true;
+}
