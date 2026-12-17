@@ -14,6 +14,7 @@ See the GNU General Public License for more details.
 */
 // unit tests of the client's world queries (client/cl_world.c): traces and point contents against the map and the solid
 // entities of a snapshot, over a collision model of one wall and boxes (fakes_cm.c)
+#include <math.h>
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -374,6 +375,85 @@ static void test_point_contents_skips_boxes (void)
 	TEST_CHECK (CL_WorldPointContents (&w, p) == 0);
 }
 
+// the flame's trace goes on past a see-through brush of the map, 4 units on from where it hit, and takes what it reaches next
+static void test_flame_walks_through_a_see_through_brush (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	fake_wall_x = 150;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (fabs (t.fraction - 0.75) < 1e-5 && fabs (t.endpos[0] - 150) < 1e-3);		// 100 + 4 = 104 on, then 46 of the 96 left to the wall
+	TEST_CHECK (!(t.contents & CONTENTS_ALPHA) && t.ent == NULL);
+	t = trace_x (&w, &player_clip);		// the ordinary trace stops at the see-through brush
+	TEST_CHECK (t.fraction == 0.5f && t.contents == (CONTENTS_SOLID | CONTENTS_ALPHA));
+}
+
+// nothing behind it: the trace goes the whole way
+static void test_flame_through_a_see_through_brush_to_the_end (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (fabs (t.fraction - 1) < 1e-5 && t.endpos[0] == 200);
+}
+
+// the 4 units on are past the end of the trace: it reaches the end, with nothing hit
+static void test_flame_brush_at_the_end (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 197;
+	fake_slab_x2 = 199.5f;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.endpos[0] == 200 && t.contents == 0 && !t.startsolid && !t.allsolid);
+}
+
+// a trace of no length is the trace of the map and nothing more
+static void test_flame_trace_of_no_length (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		p = {50, 0, 0}, none = {0, 0, 0};
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = CL_WorldTraceThroughAlpha (&w, p, none, none, p, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.endpos[0] == 50 && t.ent == NULL);
+}
+
+// an entity whose model is missing adds nothing to the contents of a point
+static void test_point_contents_missing_model (void)
+{
+	cl_world_t	w;
+	vec3_t		p = {50, 0, 0};
+
+	world_open ();
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (0, 1);
+	TEST_CHECK (CL_WorldPointContents (&w, p) == CONTENTS_WATER);
+	model_ptrs[1] = NULL;
+	TEST_CHECK (CL_WorldPointContents (&w, p) == 0);
+}
+
 static void test_ring_wrap (void)
 {
 	cl_world_t	w;
@@ -413,6 +493,11 @@ TEST_LIST = {
 	{ "point_contents", test_point_contents },
 	{ "point_contents_adds_the_map_and_the_model", test_point_contents_adds_the_map_and_the_model },
 	{ "point_contents_skips_boxes", test_point_contents_skips_boxes },
+	{ "flame_walks_through_a_see_through_brush", test_flame_walks_through_a_see_through_brush },
+	{ "flame_through_a_see_through_brush_to_the_end", test_flame_through_a_see_through_brush_to_the_end },
+	{ "flame_brush_at_the_end", test_flame_brush_at_the_end },
+	{ "flame_trace_of_no_length", test_flame_trace_of_no_length },
+	{ "point_contents_missing_model", test_point_contents_missing_model },
 	{ "ring_wrap", test_ring_wrap },
 	{ NULL, NULL }
 };

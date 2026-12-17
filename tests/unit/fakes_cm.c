@@ -30,6 +30,8 @@ typedef struct
 
 float		fake_wall_x;
 int			fake_wall_contents;
+float		fake_slab_x, fake_slab_x2;
+int			fake_slab_contents;
 vec3_t		fake_box_mins, fake_box_maxs;
 
 static fake_box_t	fake_boxes[FAKE_MAX_BOXES];
@@ -39,6 +41,8 @@ void FakeCM_Reset (void)
 {
 	fake_wall_x = 1e9f;
 	fake_wall_contents = CONTENTS_SOLID;
+	fake_slab_x = fake_slab_x2 = 1e9f;
+	fake_slab_contents = CONTENTS_SOLID;
 	VectorClear (fake_box_mins);
 	VectorClear (fake_box_maxs);
 	memset (fake_boxes, 0, sizeof(fake_boxes));
@@ -158,10 +162,16 @@ int CM_HeadnodeForBox (vec3_t mins, vec3_t maxs)
 
 trace_t CM_BoxTrace (vec3_t start, vec3_t end, vec3_t mins, vec3_t maxs, int headnode, int brushmask)
 {
-	fake_box_t	wall = fake_wall_box ();
+	fake_box_t	wall = fake_wall_box (), slab;
+	trace_t		t, ts;
 
 	(void)headnode;
-	return fake_box_trace (start, end, mins, maxs, &wall, vec3_origin, brushmask);
+	VectorSet (slab.mins, fake_slab_x, -1e6f, -1e6f);
+	VectorSet (slab.maxs, fake_slab_x2, 1e6f, 1e6f);
+	slab.contents = fake_slab_contents;
+	t = fake_box_trace (start, end, mins, maxs, &wall, vec3_origin, brushmask);
+	ts = fake_box_trace (start, end, mins, maxs, &slab, vec3_origin, brushmask);
+	return ts.fraction < t.fraction ? ts : t;
 }
 
 trace_t CM_TransformedBoxTrace (vec3_t start, vec3_t end, vec3_t mins, vec3_t maxs, int headnode, int brushmask, vec3_t origin, vec3_t angles)

@@ -20,6 +20,10 @@ See the GNU General Public License for more details.
 extern float	fake_wall_x;
 extern int		fake_wall_contents;
 
+// a slab in front of it: the contents fake_slab_contents where fake_slab_x <= x <= fake_slab_x2; a trace hits what it reaches first
+extern float	fake_slab_x, fake_slab_x2;
+extern int		fake_slab_contents;
+
 // the last box CM_HeadnodeForBox was given
 extern vec3_t	fake_box_mins, fake_box_maxs;
 
