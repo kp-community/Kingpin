@@ -95,22 +95,7 @@ typedef struct
 extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
-#define	CMD_BACKUP		64	// allow a lot of command backups for very fast systems
-
-// what prediction keeps: its result, read by the view, and the origins it predicted for the commands sent. Values only
-typedef struct
-{
-	vec3_t		origin;				// predicted view origin, world units
-	vec3_t		angles;
-	vec3_t		error;				// the last miss, eased out by the view over one snapshot interval
-	float		step;				// stair step the view is lowered by
-	unsigned	step_time;			// when it was taken
-	vec3_t		vehicle_vec;		// vehicle pitch and roll from the last Pmove; written only for a hovercar on the ground or a bike
-
-	short		origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
-	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)
-	int			pending_step_seq;	// the same for the pending command
-} prediction_t;
+#include "cl_predcore.h"
 
 //
 // the client_state_t structure is wiped completely at every
