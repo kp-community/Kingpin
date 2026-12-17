@@ -132,7 +132,7 @@ typedef struct
 	usercmd_t	cmds[CMD_BACKUP];	// each mesage will send several old cmds
 	int			cmd_time[CMD_BACKUP];	// time sent, for calculating pings
 
-	prediction_t	pred;				// written by CL_PredictMovement; CL_CheckPredictionError keeps its ring
+	prediction_t	pred;				// written by CL_PredictMovement; CL_CheckPredictionError sets the error and corrects the ring
 
 	frame_t		frame;				// received from server
 	int			surpressCount;		// number of messages rate supressed

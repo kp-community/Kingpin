@@ -2689,7 +2689,7 @@ void CL_CalcViewValues (void)
 		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
 		for (i=0 ; i<3 ; i++)
 		{
-			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i] 
+			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i]
 				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
 				- backlerp * cl.pred.error[i];
 		}
