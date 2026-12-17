@@ -248,3 +248,54 @@ void CL_PredictMovement (void)
 		}
 	}
 }
+
+
+/*
+=================
+CL_WorldView
+
+The one place the world queries read the client: the solid entities of the current snapshot and the inline models.
+=================
+*/
+void CL_WorldView (cl_world_t *w)
+{
+	w->ents = cl_parse_entities;
+	w->ring_mask = MAX_PARSE_ENTITIES - 1;
+	w->first = cl.frame.parse_entities;
+	w->count = cl.frame.num_entities;
+	w->models = cl.model_clip;
+}
+
+/*
+================
+CL_PMTrace
+
+The map and the solid entities other than the local player, both stopping the trace at MASK_PLAYERSOLID.
+================
+*/
+trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, cl.playernum+1};
+
+	CL_WorldView (&w);
+	return CL_WorldTrace (&w, start, mins, maxs, end, &clip);
+}
+
+int		CL_PMpointcontents (vec3_t point)
+{
+	cl_world_t	w;
+
+	CL_WorldView (&w);
+	return CL_WorldPointContents (&w, point);
+}
+
+// the flame and the railgun's hit point: through see-through brushes and entities (cl_world.c), leaving out the entity numbered ignore
+trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {mask, mask, ignore};
+
+	CL_WorldView (&w);
+	return CL_WorldTraceThroughAlpha (&w, start, mins, maxs, end, &clip);
+}

@@ -1502,6 +1502,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	flamejunc_t	**head;
 	flamejunc_t	*junc, *next;
 	trace_t		trace;
+	cl_world_t	view;
+	cl_clip_t	clip = {MASK_PLAYERSOLID|MASK_WATER, MASK_PLAYERSOLID, cl.playernum+1};
 	vec3_t		forward, right, vup;
 	vec3_t		start, start2, end, oldorg, dir, vec, trailpos, pos;
 	float		scale, dt, f, dot, fx, len, dist, size, t, a, w, h, half;
@@ -1516,7 +1518,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	VectorCopy (start2, start);
 
 	VectorMA (start, 30, forward, end);
-	trace = CL_PMTraceMask (start, flame_muzzle_mins, flame_muzzle_maxs, end, MASK_PLAYERSOLID|MASK_WATER);
+	CL_WorldView (&view);
+	trace = CL_WorldTrace (&view, start, flame_muzzle_mins, flame_muzzle_maxs, end, &clip);
 
 	if (s1->last_time != cl.time)
 	{
