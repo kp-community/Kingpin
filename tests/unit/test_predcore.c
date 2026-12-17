@@ -44,7 +44,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	trace_t	tr;
 	vec3_t	pos, last;
 	float	lo, hi, mid;
-	int		i;
+	int		i, j;
 
 	memset (&tr, 0, sizeof(tr));
 	tr.fraction = 1;
@@ -70,7 +70,7 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 			VectorCopy (pos, last);
 			continue;
 		}
-		for (i = 0; i < 24; i++)
+		for (j = 0; j < 24; j++)
 		{
 			mid = (lo + hi) / 2;
 			VectorSubtract (end, start, pos);
@@ -177,8 +177,9 @@ static int same_in (const predin_t *a, const predin_t *b)
 		&& a->base.gravity == b->base.gravity && a->base.runscale == b->base.runscale
 		&& !memcmp (a->base.origin, b->base.origin, sizeof(a->base.origin))
 		&& !memcmp (a->base.velocity, b->base.velocity, sizeof(a->base.velocity))
-		&& !memcmp (a->base.delta_angles, b->base.delta_angles, sizeof(a->base.delta_angles)) && a->ack == b->ack && a->current == b->current
-		&& a->snap_nearest == b->snap_nearest && a->cmds == b->cmds && !memcmp (&a->pending, &b->pending, sizeof(a->pending))
+		&& !memcmp (a->base.delta_angles, b->base.delta_angles, sizeof(a->base.delta_angles))
+		&& a->ack == b->ack && a->current == b->current && a->snap_nearest == b->snap_nearest && a->cmds == b->cmds
+		&& !memcmp (&a->pending, &b->pending, sizeof(a->pending))
 		&& a->pending_msec == b->pending_msec && same_vec (a->viewangles, b->viewangles) && a->realtime == b->realtime
 		&& a->frametime == b->frametime && a->move_frac == b->move_frac && a->async == b->async && a->predict == b->predict
 		&& a->trace == b->trace && a->pointcontents == b->pointcontents;
@@ -201,6 +202,7 @@ static void test_nothing_outstanding (void)
 	TEST_CHECK (p.step == 0 && p.error[0] == 0);
 }
 
+// the angles come out between -180 and 180 (through a short, as PM_ClampAngles makes them), so only the clamp to 89 applies
 static void test_pitch_clamp (void)
 {
 	predin_t		in = in_default ();
@@ -397,6 +399,7 @@ static void test_stair_step (void)
 		TEST_MSG ("height %g: step %g", heights[i], p.step);
 	}
 }
+
 static void test_no_step_for_other_rises (void)
 {
 	static const float heights[] = { 7, 20 };
@@ -523,15 +526,13 @@ static void test_move_frac (void)
 {
 	predin_t		in = in_default ();
 	prediction_t	p = pred_default ();
-	float			expect = 0;
 	static const int types[] = { PM_FREEZE, PM_HOVERCAR, PM_BIKE, PM_CAR };
 	size_t			i;
 
-	in.base.velocity[0] = 1600;
+	in.base.velocity[0] = 1600;			// 200 units a second: half a millisecond is 0.1 units
 	in.move_frac = 0.5f;
 	CL_Predict (&in, &p);
-	expect += 1600 * 0.125 * (0.5f * 0.001);
-	TEST_CHECK (p.origin[0] == expect);
+	TEST_CHECK (p.origin[0] == 0.1f);
 	// not for a frozen player or a vehicle
 	for (i = 0; i < sizeof(types) / sizeof(types[0]); i++)
 	{
@@ -596,6 +597,7 @@ static void test_check_exact (void)
 	short			server[3] = { 40, 50, 60 };
 	int				delta[3];
 
+	Fake_Reset ();
 	memcpy (p.origins[10], server, sizeof(server));
 	p.error[0] = 9;
 	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 0);
@@ -609,6 +611,7 @@ static void test_check_miss (void)
 	short			server[3] = { 48, 50, 60 }, predicted[3] = { 40, 50, 60 };
 	int				delta[3];
 
+	Fake_Reset ();
 	memcpy (p.origins[10 & (CMD_BACKUP - 1)], predicted, sizeof(predicted));
 	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 8);
 	TEST_CHECK (delta[0] == 8 && p.error[0] == 1 && p.error[1] == 0);
@@ -624,6 +627,7 @@ static void test_check_teleport (void)
 	short			predicted[3] = { 0, 0, 0 }, server[3];
 	int				delta[3];
 
+	Fake_Reset ();
 	// 640 is still a miss, 641 is a teleport: the error is cleared and the ring is left alone
 	server[0] = 640; server[1] = 0; server[2] = 0;
 	memcpy (p.origins[10], predicted, sizeof(predicted));
@@ -643,6 +647,7 @@ static void test_clear_error (void)
 {
 	prediction_t	p = pred_default ();
 
+	Fake_Reset ();
 	p.error[0] = 1; p.error[1] = 2; p.error[2] = 3;
 	CL_PredictClearError (&p);
 	TEST_CHECK (p.error[0] == 0 && p.error[1] == 0 && p.error[2] == 0);
@@ -655,7 +660,7 @@ static void test_check_then_predict (void)
 	prediction_t	p = pred_default ();
 	pmove_t			srv;
 	int				k, delta[3];
-	float			worst = 0;
+	int				worst = 0;
 
 	memset (&srv, 0, sizeof(srv));
 	srv.s = in.base;
@@ -680,12 +685,14 @@ static void test_check_then_predict (void)
 		Pmove (&srv);
 		if (k > 10)
 		{
-			CL_PredictCheck (&p, ack, srv.s.origin, delta);
-			worst = fmaxf (worst, (float)(abs (delta[0]) + abs (delta[1]) + abs (delta[2])));
+			int len = CL_PredictCheck (&p, ack, srv.s.origin, delta);
+
+			if (len > worst)
+				worst = len;
 		}
 	}
 	TEST_CHECK (worst == 0 && p.error[0] == 0 && p.error[1] == 0 && p.error[2] == 0);
-	TEST_MSG ("worst miss %g", worst);
+	TEST_MSG ("worst miss %d", worst);
 }
 
 TEST_LIST = {
