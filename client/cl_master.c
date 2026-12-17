@@ -137,15 +137,15 @@ static void MasterThread (void *arg)
 		Fail (glen ? "the master's greeting has no challenge (unknown protocol)" : "the master sent no greeting");
 		return;
 	}
-	if (!SRVL_GSSecKey (validate, sizeof(validate), challenge, MASTER_GAMEKEY))
-	{
-		Sys_TcpClose (s);
-		Fail ("cannot answer the master's challenge");
-		return;
-	}
+	// a challenge has 1 to sizeof(challenge) - 1 letters (SRVL_MasterChallenge), so the answer and the two requests fit their buffers
+	_Static_assert (sizeof(validate) >= 4 * ((sizeof(challenge) - 1 + 2) / 3) + 1, "the answer to a challenge fits validate");
+	_Static_assert (sizeof("\\gamename\\" MASTER_GAMENAME "\\gamever\\\\location\\0\\validate\\\\final\\") + sizeof(m_gamever) - 1 + sizeof(validate) - 1 <= sizeof(hello),
+		"the hello fits its buffer");
+	_Static_assert (sizeof("\\list\\\\gamename\\" MASTER_GAMENAME "\\final\\") <= sizeof(query), "the list request fits its buffer");
+	SRVL_GSSecKey (validate, sizeof(validate), challenge, MASTER_GAMEKEY);
 	r = SRVL_MasterHello (hello, sizeof(hello), MASTER_GAMENAME, m_gamever, validate);
 	i = SRVL_MasterListQuery (query, sizeof(query), MASTER_GAMENAME);
-	if (r < 0 || i < 0 || !SendAll (s, hello, r) || !SendAll (s, query, i))
+	if (!SendAll (s, hello, r) || !SendAll (s, query, i))
 	{
 		Sys_TcpClose (s);
 		Fail ("cannot send the list request to the master");

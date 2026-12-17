@@ -119,7 +119,7 @@ void SRVL_FormatRow (char *out, int outsize, const srvl_layout_t *lay, const cha
 /* the validate string for a challenge; dstsize >= 4 * ((strlen(challenge) + 2) / 3) + 1. Returns the length, 0 on a bad challenge (empty or over 65). */
 int SRVL_GSSecKey (char *dst, int dstsize, const char *challenge, const char *key);
 
-/* the 6 letters after "\secure\" in the master's first message; returns 1 and fills out, or 0 when the greeting has no challenge yet:
+/* the 6 letters after "\secure\" in the master's first message; returns 1 and fills out with 1 to outsize - 1 letters (at most 65), or 0 when the greeting has no challenge yet:
    letters that run to the end of the data are taken only once there are 6 */
 int SRVL_MasterChallenge (const char *data, int len, char *out, int outsize);
 
