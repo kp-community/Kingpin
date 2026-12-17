@@ -1156,6 +1156,9 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/acutest.h` | the test framework (not changed) |
 | `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`), and the few functions of `q_shared.c` the units use |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
+| `unit/fake_tcp.h`, `unit/fake_tcp.c` | the platform's TCP and thread services as the tests control them (`Sys_Tcp*`, `Sys_ThreadStart`, `Sys_TickMs`): a scripted peer (data, a close or an error, each a given time after the step before), a clock that only the waits move, and threads that run at once, later or not at all; no socket, thread or real time. A use the engine must not make ends the program |
+| `unit/test_master.c` | the master server query (`client/cl_master.c`, with `client/cl_srvlist.c`) against the scripted peer: the exchange, the spec, every result of the connect, a missing or split greeting, the requests, the reply in chunks, closed, full, late and failed, the wrap of the clock and the thread |
+| `unit/test_srvlist.c` | the master's side of the list parser (`client/cl_srvlist.c`): the list reply, the challenge and its answer, the two requests, the master's host and port and the saved list; the expectations are written by hand |
 
 To add a unit test:
 
