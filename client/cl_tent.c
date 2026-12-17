@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "../qcommon/msg_tent.h"
 
 /* Data of this file */
 struct model_s	*cl_mod_gib[5];
@@ -285,16 +286,6 @@ explosion_t *CL_AllocExplosion (void)
 	return &cl_explosions[index];
 }
 
-// one temporary entity as the server sent it: the message's own values, nothing worked out from them
-typedef struct
-{
-	int		type;			// temp_event_t
-	vec3_t	pos[3];			// its positions, in message order
-	vec3_t	dir;			// its direction (from the normal table)
-	float	angles[2];		// TE_SURFACE_SPRITE_ENTITY's pitch and yaw
-	int		arg[5];			// its bytes and shorts, in message order
-} tent_t;
-
 /*
 =================
 CL_AddBeam
@@ -412,52 +403,6 @@ static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
 	VectorCopy (end, r->end);
 	VectorCopy (tr.plane.normal, r->normal);
 	cl_rail_next = (cl_rail_next + 1) % MAX_RAILS;
-}
-
-// what each temporary entity carries after its type, in message order: p a position, d a direction, b a byte, s a short,
-// a an angle. No row: not one this client takes
-static const char *const te_layout[] =
-{
-	[TE_GUNSHOT] = "pd", [TE_GUNSHOT_VISIBLE] = "pd", [TE_BLOOD] = "pb", [TE_BLASTER] = "pd",
-	[TE_RAILTRAIL] = "ppd", [TE_SHOTGUN] = "pd", [TE_EXPLOSION1] = "pdbb", [TE_EXPLOSION2] = "p",
-	[TE_ROCKET_EXPLOSION] = "p", [TE_GRENADE_EXPLOSION] = "p", [TE_METAL_SPARKS] = "pd", [TE_SPARKS] = "pd",
-	[TE_SPLASH] = "bpdb", [TE_BUBBLETRAIL] = "pp", [TE_SCREEN_SPARKS] = "pd", [TE_SHIELD_SPARKS] = "pd",
-	[TE_BULLET_SPARKS] = "pd", [TE_LASER_SPARKS] = "bpdb", [TE_PARASITE_ATTACK] = "spp",
-	[TE_ROCKET_EXPLOSION_WATER] = "p", [TE_GRENADE_EXPLOSION_WATER] = "p", [TE_MEDIC_CABLE_ATTACK] = "spp",
-	[TE_BFG_EXPLOSION] = "p", [TE_BFG_BIGEXPLOSION] = "p", [TE_BOSSTPORT] = "p", [TE_BFG_LASER] = "pp",
-	[TE_GRAPPLE_CABLE] = "sppp", [TE_WELDING_SPARKS] = "bpdb", [TE_GREENBLOOD] = "pd",
-	[TE_BLUEHYPERBLASTER] = "pd", [TE_PLASMA_EXPLOSION] = "p", [TE_TUNNEL_SPARKS] = "bpdb",
-	[TE_SFXFIRE] = "pbb", [TE_SFXSMOKE] = "pbb", [TE_SFXFIREGO] = "pb", [TE_SNOW] = "pssss",
-	[TE_RAIN] = "psssss", [TE_BLOOD_DRIP] = "", [TE_BLOOD_SPLAT] = "", [TE_BLOOD_POOL] = "pd",
-	[TE_SURFACE_SPRITE_ENTITY] = "bbbpaa", [TE_BURN_TO_A_CRISP] = "p", [TE_CONCUSSION_EXPLOSION] = "pdb",
-	[TE_CONCUSSION_EXPLOSION_WATER] = "pdb", [TE_EXPLOSION1B] = "pdbb", [TE_IMPACT] = "pd",
-	[TE_EXPLOSION1C] = "pdbb", [TE_SFXSTEAM] = "pdbbbbb", [TE_SFXSMOKE2] = "ppbbbb",
-	[TE_IMPACT_CONCUSSION] = "pd", [TE_ART_BURN] = "psbbbb", [TE_FOG_BRUSH] = "pp", [TE_GIBS] = "pdbbbb",
-	[TE_CONCUSSION_EXPLOSION_BIG] = "pdb", [TE_SFXFIRET] = "pbb"
-};
-
-// reads one temporary entity, from its type byte on. false: the type is not one this client takes, and only the type byte was read
-static qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te)
-{
-	const char	*f;
-	int			npos = 0, nang = 0, narg = 0;
-
-	memset (te, 0, sizeof(*te));
-	te->type = MSG_ReadByte (msg);
-	if (te->type < 0 || te->type >= (int)(sizeof(te_layout) / sizeof(te_layout[0])) || !te_layout[te->type])
-		return false;
-	for (f = te_layout[te->type]; *f; f++)
-	{
-		switch (*f)
-		{
-		case 'p':	MSG_ReadPos (msg, te->pos[npos++]);	break;
-		case 'd':	MSG_ReadDir (msg, te->dir);			break;
-		case 'a':	te->angles[nang++] = MSG_ReadAngle (msg);	break;
-		case 'b':	te->arg[narg++] = MSG_ReadByte (msg);	break;
-		case 's':	te->arg[narg++] = MSG_ReadShort (msg);	break;
-		}
-	}
-	return true;
 }
 
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
