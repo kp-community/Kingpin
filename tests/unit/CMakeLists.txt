@@ -4,7 +4,7 @@
 
 # a unit test program: kp_unit_test(NAME UNIT_SOURCES...); the test file is test_<NAME>.c, the CTest name unit.<NAME>
 function(kp_unit_test name)
-	add_executable(test_${name} test_${name}.c fakes.c ${ARGN})
+	add_executable(test_${name} test_${name}.c fakes.c ../../game/q_shared.c ${ARGN})
 	# compiled as the engine is: its definitions and its include folders
 	target_compile_definitions(test_${name} PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 	target_include_directories(test_${name} PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
