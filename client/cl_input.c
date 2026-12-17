@@ -412,6 +412,7 @@ void CL_ClampPitch (void)
 		&& cl.frame.playerstate.pmove.pm_type != PM_BIKE)
 	{
 		float	sum = cl.viewangles[PITCH] + pitch;
+		float	limited;
 
 		if (CL_ViewDragging ())
 			return;		// the view is turned by hand in a demo: CL_CalcViewValues holds it to +-89
@@ -422,10 +423,10 @@ void CL_ClampPitch (void)
 			cl.viewangles[PITCH] -= 360 * ceil ((sum - 180) / 360);
 		else if (sum < -180)
 			cl.viewangles[PITCH] += 360 * ceil ((-180 - sum) / 360);
-		if (cl.viewangles[PITCH] + pitch > 89)
-			cl.viewangles[PITCH] = 89 - pitch;
-		if (cl.viewangles[PITCH] + pitch < -89)
-			cl.viewangles[PITCH] = -89 - pitch;
+		sum = cl.viewangles[PITCH] + pitch;
+		limited = PM_ClampPitch (sum);
+		if (limited != sum)
+			cl.viewangles[PITCH] = limited - pitch;
 		return;
 	}
 
