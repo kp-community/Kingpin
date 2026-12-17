@@ -23,9 +23,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "server.h"
 #include <stddef.h>
 
-/* data defined in this file */
-int		pm_trace_clip_ents = 1;
-
 /*
 ===============================================================================
 
@@ -464,12 +461,6 @@ int SV_PointContents (vec3_t p)
 		// might intersect, so do an exact clip
 		if (!SV_HullForEntity (hit, &headnode))
 			continue;
-		// a box (not SOLID_BSP) is tested with the entity's angles too, as in Quake II
-		if (hit->solid != SOLID_BSP)
-		{
-			if (!pm_trace_clip_ents)
-				continue;
-		}
 
 		c2 = CM_TransformedPointContents (p, headnode, hit->s.origin, hit->s.angles);
 

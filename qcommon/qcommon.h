@@ -748,7 +748,6 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 
 void Pmove (pmove_t *pmove);
 
-extern int pm_trace_clip_ents;	// nonzero: SV_PointContents counts non-BSP entities
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.kp_vehicle_vec
 
 /*
