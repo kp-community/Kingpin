@@ -101,7 +101,11 @@ static void MasterThread (void *arg)
 	// the master speaks first: "\basic\\secure\<challenge>"
 	while (!got && glen < (int)sizeof(greeting) - 1)
 	{
-		r = Sys_TcpWaitRead (s, MASTER_GREETING_MS);
+		int		left = MASTER_GREETING_MS - (int)(Sys_TickMs () - t0);
+
+		if (left <= 0)
+			break;
+		r = Sys_TcpWaitRead (s, left);
 		if (r <= 0)
 			break;
 		r = Sys_TcpRecv (s, greeting + glen, sizeof(greeting) - 1 - glen);

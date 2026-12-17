@@ -145,6 +145,20 @@ static void test_no_greeting (void)
 	finish (r);
 }
 
+// the greeting has 6 seconds in all: a master that sends a byte every 5 seconds is given up on after the second wait
+static void test_greeting_deadline (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (5000, "\\"), DATA (5000, "b"), DATA (5000, "a"), DATA (5000, "s") };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == -1 && !strcmp (err, "the master's greeting has no challenge (unknown protocol)"));
+	TEST_CHECK (fake_tcp_numwaits == 2 && fake_tcp_waits[0] == 6000 && fake_tcp_waits[1] == 1000);
+	TEST_CHECK (fake_tick == START + 6000 && fake_tcp_closes == 1 && fake_tcp_sentlen == 0);
+	finish (r);
+}
+
 static void test_no_challenge (void)
 {
 	fake_tcp_step_t	steps[] = { DATA (0, "\\basic\\"), CLOSE (10) };
@@ -373,6 +387,7 @@ TEST_LIST = {
 	{ "spec", test_spec },
 	{ "connect_results", test_connect_results },
 	{ "no_greeting", test_no_greeting },
+	{ "greeting_deadline", test_greeting_deadline },
 	{ "no_challenge", test_no_challenge },
 	{ "greeting_split", test_greeting_split },
 	{ "challenge_split", test_challenge_split },
