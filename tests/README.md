@@ -1132,6 +1132,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/acutest.h` | the test framework (not changed) |
 | `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
+| `unit/test_msg_tent.c` | the temporary entity decoder (`qcommon/msg_tent.c`, with `qcommon/msg.c`): every type written as the message holds it, every type byte, the extremes, the direction, a message cut at every byte, two events in a row |
 
 To add a unit test:
 
