@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the engine services the unit tests' units call (fakes.h): a datagram transport the test controls, a table of cvars, the
-// console text and the error call, the clock and the few helpers of q_shared.c
+// console text and the error call, the clock
 #include "fakes.h"
 
 fake_packet_t	fake_sent[FAKE_MAX_PACKETS];
@@ -45,6 +45,7 @@ void Fake_Reset (void)
 	fake_error_armed = 0;
 	memset (fake_cvars, 0, sizeof(fake_cvars));
 	fake_cvar_count = 0;
+	Swap_Init ();		// the byte order functions of q_shared.c, which every unit links
 }
 
 netadr_t Fake_Address (int last_byte, int port)
@@ -110,6 +111,15 @@ void Com_Printf (char *fmt, ...)
 	va_end (argptr);
 }
 
+void Com_DPrintf (char *fmt, ...)
+{
+	va_list	argptr;
+
+	va_start (argptr, fmt);
+	fake_log_add (fmt, argptr);
+	va_end (argptr);
+}
+
 _Noreturn void Com_Error (int code, char *fmt, ...)
 {
 	va_list	argptr;
@@ -152,30 +162,4 @@ int Sys_Milliseconds (void)
 {
 	curtime = fake_ms;
 	return curtime;
-}
-
-// ---- q_shared.c ----
-
-int LittleLong (int l)
-{
-	return l;
-}
-
-float VectorDistance (vec3_t vec1, vec3_t vec2)
-{
-	vec3_t	d;
-
-	VectorSubtract (vec1, vec2, d);
-	return (float)sqrt (DotProduct (d, d));
-}
-
-char *va (char *format, ...)
-{
-	va_list		argptr;
-	static char	string[1024];
-
-	va_start (argptr, format);
-	vsnprintf (string, sizeof(string), format, argptr);
-	va_end (argptr);
-	return string;
 }
