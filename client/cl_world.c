@@ -18,8 +18,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-// the client's queries on its copy of the world: traces against the map and the solid entities of the frame, and the contents of a point
-#include "client.h"
+// the client's queries on its copy of the world (cl_world.h): it reads nothing of the client; the snapshot comes in as a view
+#include "../qcommon/qcommon.h"
+#include "cl_world.h"
 
 #define TRACE_SKIP_MAX	8
 
@@ -55,21 +56,21 @@ Clips the trace against the solid entities, under the contents mask given and le
 and those in the skip list.
 ====================
 */
-static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const entclip_t *clip, trace_t *tr )
+static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const entclip_t *clip, trace_t *tr)
 {
 	int			i, x, zd, zu;
 	trace_t		trace;
 	int			headnode;
 	float		*angles;
-	entity_state_t	*ent;
+	const entity_state_t	*ent;
 	int			num;
 	cmodel_t		*cmodel;
 	vec3_t		bmins, bmaxs;
 
-	for (i=0 ; i<cl.frame.num_entities ; i++)
+	for (i=0 ; i<w->count ; i++)
 	{
-		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
-		ent = &cl_parse_entities[num];
+		num = (w->first + i)&w->ring_mask;
+		ent = &w->ents[num];
 
 		if (!ent->solid)
 			continue;
@@ -79,11 +80,11 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 
 		if (ent->solid == 31)
 		{	// special value for bmodel
-			cmodel = cl.model_clip[ent->modelindex];
+			cmodel = w->models[ent->modelindex];
 			if (!cmodel)
 				continue;
 			headnode = cmodel->headnode;
-			angles = ent->angles;
+			angles = (float *)ent->angles;
 		}
 		else
 		{	// encoded bbox
@@ -105,7 +106,7 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 
 		trace = CM_TransformedBoxTrace (start, end,
 			mins, maxs, headnode,  clip->mask,
-			ent->origin, angles);
+			(float *)ent->origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < tr->fraction)
@@ -127,36 +128,26 @@ static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3
 
 /*
 ================
-CL_PMTraceMask
+CL_WorldTrace
 
-A trace through the map, which stops it at the contents in world_mask, and through the solid entities other than the
-local player, which stop it at MASK_PLAYERSOLID.
+A trace through the map, which stops it at the contents in clip->world_mask, and through the solid entities other than the
+one numbered clip->ignore, which stop it at clip->ent_mask.
 ================
 */
-trace_t		CL_PMTraceMask (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int world_mask)
+trace_t		CL_WorldTrace (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip)
 {
 	trace_t	t;
-	entclip_t	clip = {MASK_PLAYERSOLID, cl.playernum+1};
+	entclip_t	ec = {clip->ent_mask, clip->ignore};
 
 	// check against world
-	t = CM_BoxTrace (start, end, mins, maxs, 0, world_mask);
+	t = CM_BoxTrace (start, end, mins, maxs, 0, clip->world_mask);
 	if (t.fraction < 1.0)
 		t.ent = (struct edict_s *)1;
 
 	// check all other solid models
-	CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
+	CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
 
 	return t;
-}
-
-/*
-================
-CL_PMTrace
-================
-*/
-trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
-{
-	return CL_PMTraceMask (start, mins, maxs, end, MASK_PLAYERSOLID);
 }
 
 #define FLAME_ALPHA_STEP		4	// units the world trace moves on to leave a see-through brush
@@ -198,64 +189,64 @@ static trace_t	CL_FlameWorldTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_
 
 /*
 ================
-CL_TraceThroughAlpha
+CL_WorldTraceThroughAlpha
 
 A trace for the weapon effects that stop at what is solid to the eye (the flame, the railgun's hit point): the world and
-the solid entities, under the contents mask given, leaving out the entity numbered ignore (the shooter). As in Kingpin
+the solid entities, under the contents masks given, leaving out the entity numbered clip->ignore (the shooter). As in Kingpin
 1.21, it passes through the world's see-through brushes (fences, grates) and, as in the community patch, through the
 entities that are drawn with alpha surfaces (up to TRACE_SKIP_MAX of them).
 ================
 */
-trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
+trace_t		CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, const cl_clip_t *clip)
 {
-	entclip_t		clip = {mask, ignore};
+	entclip_t		ec = {clip->ent_mask, clip->ignore};
 	const entity_state_t	*ent;
 	trace_t			world, t;
 
-	world = CL_FlameWorldTrace (start, mins, maxs, end, mask);
+	world = CL_FlameWorldTrace (start, mins, maxs, end, clip->world_mask);
 	t = world;
-	CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
+	CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
 
 	while (t.ent)
 	{
 		ent = (const entity_state_t *)t.ent;
 		if (ent->renderfx2 & RF2_SURF_ALPHA)
 			t.contents |= CONTENTS_ALPHA;
-		if (!(t.contents & CONTENTS_ALPHA) || clip.num_skip == TRACE_SKIP_MAX)
+		if (!(t.contents & CONTENTS_ALPHA) || ec.num_skip == TRACE_SKIP_MAX)
 			break;
 
 		// leave this entity out and trace again
-		clip.skip[clip.num_skip++] = ent->number;
+		ec.skip[ec.num_skip++] = ent->number;
 		t = world;
-		CL_ClipMoveToEntities (start, mins, maxs, end, &clip, &t);
+		CL_ClipMoveToEntities (w, start, mins, maxs, end, &ec, &t);
 	}
 
 	return t;
 }
 
-int		CL_PMpointcontents (vec3_t point)
+int		CL_WorldPointContents (const cl_world_t *w, vec3_t point)
 {
 	int			i;
-	entity_state_t	*ent;
+	const entity_state_t	*ent;
 	int			num;
 	cmodel_t		*cmodel;
 	int			contents;
 
 	contents = CM_PointContents (point, 0);
 
-	for (i=0 ; i<cl.frame.num_entities ; i++)
+	for (i=0 ; i<w->count ; i++)
 	{
-		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
-		ent = &cl_parse_entities[num];
+		num = (w->first + i)&w->ring_mask;
+		ent = &w->ents[num];
 
 		if (ent->solid != 31) // special value for bmodel
 			continue;
 
-		cmodel = cl.model_clip[ent->modelindex];
+		cmodel = w->models[ent->modelindex];
 		if (!cmodel)
 			continue;
 
-		contents |= CM_TransformedPointContents (point, cmodel->headnode, ent->origin, ent->angles);
+		contents |= CM_TransformedPointContents (point, cmodel->headnode, (float *)ent->origin, (float *)ent->angles);
 	}
 
 	return contents;
