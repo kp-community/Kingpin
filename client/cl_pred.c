@@ -54,6 +54,52 @@ typedef struct
 
 
 
+#define PRED_TELEPORT	640		// a miss over this (80 world units, in 1/8 units) is a teleport: the error is cleared instead
+
+/*
+===================
+CL_PredictCheck
+
+The server's origin after command ack, against what was predicted for it: delta gets the difference in 1/8 units, the
+error the view eases out is set from it and the ring is corrected. Over PRED_TELEPORT the error is cleared instead.
+Returns the sum of the absolute values of delta.
+===================
+*/
+static int CL_PredictCheck (prediction_t *p, int ack, const short origin[3], int delta[3])
+{
+	int		frame;
+	int		i;
+	int		len;
+
+	// the last usercmd_t we sent that the server has processed
+	frame = ack & (CMD_BACKUP-1);
+
+	// compare what the server returned with what we had predicted it to be
+	VectorSubtract (origin, p->origins[frame], delta);
+
+	// save the prediction error for interpolation
+	len = abs(delta[0]) + abs(delta[1]) + abs(delta[2]);
+	if (len > PRED_TELEPORT)
+	{	// a teleport or something
+		VectorClear (p->error);
+	}
+	else
+	{
+		VectorCopy (origin, p->origins[frame]);
+
+		// save for error interpolation
+		for (i=0 ; i<3 ; i++)
+			p->error[i] = delta[i]*0.125;
+	}
+	return len;
+}
+
+// the player was placed by the server: there is no miss to ease out
+static void CL_PredictClearError (prediction_t *p)
+{
+	VectorClear (p->error);
+}
+
 /*
 ===================
 CL_CheckPredictionError
@@ -61,29 +107,15 @@ CL_CheckPredictionError
 */
 void CL_CheckPredictionError (void)
 {
-	int		frame;
 	int		delta[3];
-	int		i;
 	int		len;
 	frame_t	*oldframe;
 
 	if (!cl_predict->value || (cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
 		return;
 
-	// calculate the last usercmd_t we sent that the server has processed
-	frame = cls.netchan.incoming_acknowledged;
-	frame &= (CMD_BACKUP-1);
-
-	// compare what the server returned with what we had predicted it to be
-	VectorSubtract (cl.frame.playerstate.pmove.origin, cl.pred.origins[frame], delta);
-
-	// save the prediction error for interpolation
-	len = abs(delta[0]) + abs(delta[1]) + abs(delta[2]);
-	if (len > 640)	// 80 world units
-	{	// a teleport or something
-		VectorClear (cl.pred.error);
-	}
-	else
+	len = CL_PredictCheck (&cl.pred, cls.netchan.incoming_acknowledged, cl.frame.playerstate.pmove.origin, delta);
+	if (len <= PRED_TELEPORT)
 	{
 		if (cl_showmiss->value && (delta[0] || delta[1] || delta[2]) )
 			Com_Printf ("prediction miss on %i: %i %i %i\n", cl.frame.serverframe,
@@ -91,16 +123,11 @@ void CL_CheckPredictionError (void)
 
 		if (len)
 			CL_NetStats_PredictionMiss (len);		// net.window (cl_netstats.c)
-		VectorCopy (cl.frame.playerstate.pmove.origin, cl.pred.origins[frame]);
-
-		// save for error itnerpolation
-		for (i=0 ; i<3 ; i++)
-			cl.pred.error[i] = delta[i]*0.125;
 	}
 
 	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
 	if (oldframe->serverframe == cl.frame.serverframe - 1 && (oldframe->playerstate.pmove.pm_flags & PMF_NO_PREDICTION))
-		VectorClear (cl.pred.error);
+		CL_PredictClearError (&cl.pred);
 }
 
 
@@ -354,10 +381,10 @@ CL_Predict
 Runs the commands the server has not acknowledged yet (and the pending one) from the server's movement state, and writes
 the result to p: the view origin and angles, the stair step, the vehicle angles and the origin after each command. Besides
 in and Pmove's results, it reads only what it wrote to p before (the origins, and the commands whose stair step it
-has taken) and cl_showmiss (for its one print, "exceeded CMD_BACKUP").
+has taken). Returns false when more than CMD_BACKUP commands are outstanding: p is left as it was.
 =================
 */
-static void CL_Predict (const predin_t *in, prediction_t *p)
+static qboolean CL_Predict (const predin_t *in, prediction_t *p)
 {
 	int			ack, current;
 	int			frame;
@@ -373,7 +400,7 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 		{
 			p->angles[i] = in->viewangles[i] + SHORT2ANGLE(in->base.delta_angles[i]);
 		}
-		return;
+		return true;
 	}
 
 	ack = in->ack;
@@ -381,11 +408,7 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 
 	// if we are too far out of date, just freeze
 	if (current - ack >= CMD_BACKUP)
-	{
-		if (cl_showmiss->value)
-			Com_Printf ("exceeded CMD_BACKUP\n");
-		return;	
-	}
+		return false;
 
 	// copy current state to pmove
 	memset (&pm, 0, sizeof(pm));
@@ -489,6 +512,7 @@ static void CL_Predict (const predin_t *in, prediction_t *p)
 				p->angles[PITCH] = 271;
 		}
 	}
+	return true;
 }
 
 /*
@@ -526,5 +550,6 @@ void CL_PredictMovement (void)
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
 
-	CL_Predict (&in, &cl.pred);
+	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
+		Com_Printf ("exceeded CMD_BACKUP\n");
 }
