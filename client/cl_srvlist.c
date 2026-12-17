@@ -518,6 +518,8 @@ int SRVL_GSSecKey (char *dst, int dstsize, const char *challenge, const char *ke
 	return o;
 }
 
+#define MASTER_CHALLENGE_LEN	6
+
 int SRVL_MasterChallenge (const char *data, int len, char *out, int outsize)
 {
 	int		i, n = 0;
@@ -534,7 +536,7 @@ int SRVL_MasterChallenge (const char *data, int len, char *out, int outsize)
 				n++;
 			}
 			out[n] = 0;
-			return n > 0;
+			return n >= MASTER_CHALLENGE_LEN || (n > 0 && i + n < len);
 		}
 	return 0;
 }

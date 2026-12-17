@@ -313,6 +313,19 @@ static void test_challenge_stops_at_a_non_letter (void)
 	TEST_CHECK (challenge ("\\secure\\TXK OAT", ch, sizeof(ch)) == 1 && !strcmp (ch, "TXK"));
 }
 
+// letters that run to the end of the data may be the start of a longer challenge: they are the challenge once there are six, or
+// once something follows them
+static void test_challenge_at_the_end (void)
+{
+	char	ch[16];
+
+	TEST_CHECK (!challenge ("\\basic\\\\secure\\TXK", ch, sizeof(ch)));
+	TEST_CHECK (!challenge ("\\basic\\\\secure\\TXKOA", ch, sizeof(ch)));
+	TEST_CHECK (challenge ("\\basic\\\\secure\\TXKOAT", ch, sizeof(ch)) == 1 && !strcmp (ch, "TXKOAT"));
+	TEST_CHECK (challenge ("\\basic\\\\secure\\TXK\\", ch, sizeof(ch)) == 1 && !strcmp (ch, "TXK"));
+	TEST_CHECK (challenge ("\\basic\\\\secure\\TXKOA\\", ch, sizeof(ch)) == 1 && !strcmp (ch, "TXKOA"));
+}
+
 static void test_challenge_room (void)
 {
 	char	ch[4];
@@ -445,6 +458,7 @@ TEST_LIST = {
 	{ "challenge_found", test_challenge_found },
 	{ "challenge_absent", test_challenge_absent },
 	{ "challenge_stops_at_a_non_letter", test_challenge_stops_at_a_non_letter },
+	{ "challenge_at_the_end", test_challenge_at_the_end },
 	{ "challenge_room", test_challenge_room },
 	{ "seckey_observed", test_seckey_observed },
 	{ "seckey_refused", test_seckey_refused },

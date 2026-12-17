@@ -168,6 +168,32 @@ static void test_greeting_split (void)
 	finish (r);
 }
 
+// the challenge arrives in two reads: it is answered whole, not by its first letters
+static void test_challenge_split (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, "\\basic\\\\secure\\TXK"), DATA (10, "OAT"), DATA (10, LIST) };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == 1 && len == (int)strlen (LIST));
+	TEST_CHECK (fake_tcp_sentlen == (int)strlen (HELLO QUERY) && !memcmp (fake_tcp_sent, HELLO QUERY, fake_tcp_sentlen));
+	finish (r);
+}
+
+// the master closes after the first letters of a challenge: there is no challenge to answer
+static void test_challenge_short_close (void)
+{
+	fake_tcp_step_t	steps[] = { DATA (0, "\\basic\\\\secure\\TXK"), CLOSE (10) };
+	int				r;
+
+	open_test ();
+	r = exchange ("m.example.com", steps, COUNT (steps));
+	TEST_CHECK (r == -1 && !strcmp (err, "the master's greeting has no challenge (unknown protocol)"));
+	TEST_CHECK (fake_tcp_sentlen == 0 && fake_tcp_closes == 1);
+	finish (r);
+}
+
 static void test_greeting_with_more_after_the_challenge (void)
 {
 	fake_tcp_step_t	steps[] = { DATA (0, GREETING "\\final\\"), DATA (10, LIST) };
@@ -349,6 +375,8 @@ TEST_LIST = {
 	{ "no_greeting", test_no_greeting },
 	{ "no_challenge", test_no_challenge },
 	{ "greeting_split", test_greeting_split },
+	{ "challenge_split", test_challenge_split },
+	{ "challenge_short_close", test_challenge_short_close },
 	{ "greeting_with_more_after_the_challenge", test_greeting_with_more_after_the_challenge },
 	{ "sends", test_sends },
 	{ "reply_chunks", test_reply_chunks },

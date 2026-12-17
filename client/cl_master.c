@@ -69,7 +69,7 @@ static int SendAll (sys_socket_t s, const char *data, int len)
 static void MasterThread (void *arg)
 {
 	char			host[96], challenge[16], validate[40], hello[256], query[128], greeting[256];
-	int				port, glen = 0, r, i;
+	int				port, glen = 0, got = 0, r, i;
 	sys_socket_t	s;
 	unsigned		t0;
 
@@ -99,8 +99,7 @@ static void MasterThread (void *arg)
 	t0 = Sys_TickMs ();
 
 	// the master speaks first: "\basic\\secure\<challenge>"
-	challenge[0] = 0;
-	while (glen < (int)sizeof(greeting) - 1)
+	while (!got && glen < (int)sizeof(greeting) - 1)
 	{
 		r = Sys_TcpWaitRead (s, MASTER_GREETING_MS);
 		if (r <= 0)
@@ -109,10 +108,9 @@ static void MasterThread (void *arg)
 		if (r <= 0)
 			break;
 		glen += r;
-		if (SRVL_MasterChallenge (greeting, glen, challenge, sizeof(challenge)))
-			break;
+		got = SRVL_MasterChallenge (greeting, glen, challenge, sizeof(challenge));
 	}
-	if (!challenge[0])
+	if (!got)
 	{
 		Sys_TcpClose (s);
 		Fail (glen ? "the master's greeting has no challenge (unknown protocol)" : "the master sent no greeting");
