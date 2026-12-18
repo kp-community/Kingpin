@@ -27,6 +27,8 @@ FIRST = 3  # the first entity number a scene uses (1 is the client, 2 the map's 
 EF_ROTATE, EF_COLOR_SHELL, EF_ANIM01, EF_ANIM23, EF_ANIM_ALL, EF_ANIM_ALLFAST = 1, 0x100, 0x400, 0x800, 0x1000, 0x2000
 RF_MINLIGHT, RF_FULLBRIGHT, RF_TRANSLUCENT, RF_GLOW = 1, 8, 32, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
+RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
+PMF_CHASECAM = 128
 RDF_UNDERWATER = 1
 STAT_HEALTH, STAT_AMMO_ICON, STAT_AMMO, STAT_LAYOUTS, STAT_FRAGS, STAT_CASH = 1, 2, 3, 13, 14, 16
 PRINT_LOW, PRINT_MEDIUM, PRINT_HIGH, PRINT_CHAT = 0, 1, 2, 3
@@ -165,6 +167,23 @@ def entity_effects() -> Scene:
     s.sv(8, "set", 8, "renderfx", RF_SHELL_GREEN)
     s.sv(18, "set", 8, "effects", 0)
     s.sv(18, "set", 8, "renderfx", 0)
+    return s
+
+
+@scene
+def entity_flameshooter() -> Scene:
+    """Flame shooters and a flamethrower: one shooter faces a wall a few units away and one stands in the open, so
+    the client's trace from the muzzle hits the wall for the first and nothing for the second; one with the
+    pass-light flag gets no flame from the client; an entity with the client-side flamethrower effect gets its own."""
+    s = new(entity_flameshooter)
+    s.sv(0, "spawn", FIRST, BALL, 240, 128, 40)
+    s.sv(0, "set", FIRST, "renderfx2", RF2_FLAMESHOOTER)
+    s.sv(0, "spawn", FIRST + 1, BALL, 100, 60, 40)
+    s.sv(0, "set", FIRST + 1, "renderfx2", RF2_FLAMESHOOTER)
+    s.sv(0, "spawn", FIRST + 2, BALL, 180, 60, 40)
+    s.sv(0, "set", FIRST + 2, "renderfx2", RF2_FLAMESHOOTER | RF2_PASSLIGHT)
+    s.sv(0, "spawn", FIRST + 3, BALL, 120, 200, 40)
+    s.sv(0, "set", FIRST + 3, "renderfx2", RF2_FLAMETHROWER)
     return s
 
 
@@ -577,6 +596,41 @@ def player_walk() -> Scene:
     s.cl(195, "+forward")
     s.cl(215, "-moveright")
     s.cl(225, "-forward")
+    return s
+
+
+@scene
+def player_walk_async() -> Scene:
+    """The player walks as in player_walk with cl_async on and commands sent every 25 ms, so the frames between two
+    commands predict the pending command."""
+    s = new(player_walk_async)
+    s.cl(1, "set cl_async 1")
+    s.cl(1, "set cl_maxfps 40")
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.cl(140, "+forward")
+    s.cl(170, "-forward")
+    s.cl(175, "+moveright")
+    s.cl(195, "+forward")
+    s.cl(215, "-moveright")
+    s.cl(225, "-forward")
+    return s
+
+
+@scene
+def player_chasecam() -> Scene:
+    """The player, with the chase camera on, starts with its back to a wall, walks away from it and backs into it
+    again: the view is behind and above the player, and the wall holds the camera back at the start and the end."""
+    s = new(player_chasecam)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 40, 128, 40)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(140, "+forward")
+    s.cl(180, "-forward")
+    s.cl(185, "+back")
+    s.cl(245, "-back")
     return s
 
 
@@ -1293,4 +1347,301 @@ def demo_rewind() -> Scene:
         s.cl(frame, f"host_key {key}")
         s.cl(frame + 8, "host_demo")
         s.prints.append(f"host_demo playing 1 {after}")
+    return s
+
+
+# ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
+
+# The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
+# p position (three words), d direction (an index of the normal table, one word), a angle in degrees. Written here by
+# hand, not read from the decoder's table (qcommon/msg_tent.c), so that a table that disagrees with the message fails
+# the scenes.
+TE = {
+    "GUNSHOT": 0, "GUNSHOT_VISIBLE": 1, "BLOOD": 2, "BLASTER": 3, "RAILTRAIL": 4, "SHOTGUN": 5, "EXPLOSION1": 6,
+    "EXPLOSION2": 7, "ROCKET_EXPLOSION": 8, "GRENADE_EXPLOSION": 9, "METAL_SPARKS": 10, "SPARKS": 11, "SPLASH": 12,
+    "BUBBLETRAIL": 13, "SCREEN_SPARKS": 14, "SHIELD_SPARKS": 15, "BULLET_SPARKS": 16, "LASER_SPARKS": 17,
+    "PARASITE_ATTACK": 18, "ROCKET_EXPLOSION_WATER": 19, "GRENADE_EXPLOSION_WATER": 20, "MEDIC_CABLE_ATTACK": 21,
+    "BFG_EXPLOSION": 22, "BFG_BIGEXPLOSION": 23, "BOSSTPORT": 24, "BFG_LASER": 25, "GRAPPLE_CABLE": 26,
+    "WELDING_SPARKS": 27, "GREENBLOOD": 28, "BLUEHYPERBLASTER": 29, "PLASMA_EXPLOSION": 30, "TUNNEL_SPARKS": 31,
+    "SFXFIRE": 32, "SFXSMOKE": 33, "SFXFIREGO": 34, "SNOW": 37, "RAIN": 38, "BLOOD_DRIP": 40, "BLOOD_SPLAT": 41,
+    "BLOOD_POOL": 42, "SURFACE_SPRITE_ENTITY": 43, "BURN_TO_A_CRISP": 44, "CONCUSSION_EXPLOSION": 45,
+    "CONCUSSION_EXPLOSION_WATER": 46, "EXPLOSION1B": 47, "IMPACT": 48, "EXPLOSION1C": 49, "SFXSTEAM": 50,
+    "SFXSMOKE2": 51, "IMPACT_CONCUSSION": 52, "ART_BURN": 53, "FOG_BRUSH": 54, "GIBS": 55,
+    "CONCUSSION_EXPLOSION_BIG": 56, "SFXFIRET": 58,
+}  # fmt: skip
+IMPACTS = (
+    "GUNSHOT", "GUNSHOT_VISIBLE", "SPARKS", "BULLET_SPARKS", "IMPACT", "IMPACT_CONCUSSION", "SCREEN_SPARKS",
+    "SHIELD_SPARKS", "SHOTGUN", "METAL_SPARKS", "BLASTER", "BLUEHYPERBLASTER", "GREENBLOOD", "BLOOD_POOL",
+)  # fmt: skip
+EXPLOSIONS = (
+    "EXPLOSION2", "ROCKET_EXPLOSION", "ROCKET_EXPLOSION_WATER", "GRENADE_EXPLOSION", "GRENADE_EXPLOSION_WATER",
+    "PLASMA_EXPLOSION", "BFG_EXPLOSION", "BFG_BIGEXPLOSION", "BOSSTPORT",
+)  # fmt: skip
+TE_LAYOUT = {
+    **dict.fromkeys(IMPACTS, "bpd"),  # position, direction
+    # count, position, direction, kind
+    **dict.fromkeys(("SPLASH", "LASER_SPARKS", "WELDING_SPARKS", "TUNNEL_SPARKS"), "bbpdb"),
+    **dict.fromkeys((*EXPLOSIONS, "BURN_TO_A_CRISP"), "bp"),  # a position only
+    **dict.fromkeys(("EXPLOSION1", "EXPLOSION1B", "EXPLOSION1C"), "bpdbb"),  # position, direction, count, size
+    **dict.fromkeys(("CONCUSSION_EXPLOSION", "CONCUSSION_EXPLOSION_WATER", "CONCUSSION_EXPLOSION_BIG"), "bpdb"),
+    "BLOOD": "bpb",
+    "GIBS": "bpdbbbb",
+    "RAILTRAIL": "bppd",
+    "BUBBLETRAIL": "bpp",
+    "BFG_LASER": "bpp",
+    **dict.fromkeys(("PARASITE_ATTACK", "MEDIC_CABLE_ATTACK"), "bspp"),  # entity, start, end
+    "GRAPPLE_CABLE": "bsppp",  # entity, start, end, offset
+    "SNOW": "bpssss",  # position, count, spread x, spread y, height
+    "RAIN": "bpsssss",  # position, count, spread x, spread y, height, kind
+    **dict.fromkeys(("SFXFIRE", "SFXFIRET", "SFXSMOKE"), "bpbb"),
+    "SFXFIREGO": "bpb",
+    "SFXSMOKE2": "bppbbbb",
+    "SFXSTEAM": "bpdbbbbb",
+    "SURFACE_SPRITE_ENTITY": "bbbbpaa",  # id, width, height, position, two angles
+    "ART_BURN": "bpsbbbb",
+    "FOG_BRUSH": "bpp",
+    "BLOOD_DRIP": "b",
+    "BLOOD_SPLAT": "b",
+}  # fmt: skip
+UP, DOWN = 5, 84  # the indices of (0, 0, 1) and (0, 0, -1) in the normal table (client/anorms.h)
+MZ_BLASTER, MZ_MACHINEGUN, MZ_SHOTGUN, MZ_CHAINGUN1, MZ_CHAINGUN2, MZ_CHAINGUN3, MZ_RAILGUN, MZ_ROCKET = range(8)
+MZ_GRENADE, MZ_LOGIN, MZ_LOGOUT, MZ_RESPAWN, MZ_BFG, MZ_SSHOTGUN, MZ_HYPERBLASTER, MZ_ITEMRESPAWN = range(8, 16)
+MZ_IONRIPPER, MZ_BLUEHYPERBLASTER, MZ_PHALANX, MZ_PISTOL, MZ_BLACKJACK_SWING, MZ_BLACKJACK_HIT = range(16, 22)
+MZ_SPISTOL, MZ_PISTOL_DAMAGE_MOD, MZ_CROWBAR_SWING, MZ_CROWBAR_HIT, MZ_BARMACHINEGUN, MZ_BARMACHINEGUN2 = range(22, 28)
+MZ_SILENCED = 128
+
+
+def te(s: Scene, frame: int, name: str, *values: float, target: str = "all") -> None:
+    """a temporary entity, to every client unless target names others: the values are those of the layout of its
+    type, in order"""
+    layout = TE_LAYOUT[name]
+    if len(values) != sum(3 if c == "p" else 1 for c in layout[1:]):
+        msg = f"{name} writes {layout[1:]}, not {len(values)} words"
+        raise ValueError(msg)
+    s.sv(frame, "te", target, layout, TE[name], *values)
+
+
+def flare(s: Scene, frame: int, x: float = 120, y: float = 128) -> None:
+    """an event that makes sprites, so that the random draws of the sound-only events before it show in the
+    hashes"""
+    te(s, frame, "SFXFIRE", x, y, 30, 2, 0)
+
+
+def mflash(s: Scene, frame: int, kind: int, ent: int, weapon: int, *, target: str = "all") -> None:
+    s.sv(frame, "mflash", target, kind, ent, weapon)
+
+
+@scene
+def tent_impacts() -> Scene:
+    """The 14 temporary entities of a position and a direction (bullet impacts, sparks, blaster hits, blood),
+    each with the direction up and the direction down; the metal sparks five more times, for their random sound;
+    every frame ends with a fire, which makes sprites."""
+    s = new(tent_impacts, frames=450)
+    for k, name in enumerate(IMPACTS):
+        f = ENTER + 1 + k
+        te(s, f, name, 100 + 6 * k, 90, 40, UP)
+        te(s, f, name, 100 + 6 * k, 170, 3, DOWN)
+        flare(s, f)
+    for k in range(5):
+        te(s, ENTER + 16 + k, "METAL_SPARKS", 140 + 5 * k, 128, 60, UP + k)
+        flare(s, ENTER + 16 + k)
+    return s
+
+
+@scene
+def tent_splash() -> Scene:
+    """Splashes of every kind (0 to 7, and 9, which the client treats as colour 0), the laser, welding and
+    tunnel sparks, and blood."""
+    s = new(tent_splash, frames=450)
+    for k, kind in enumerate((0, 1, 2, 3, 4, 5, 6, 7, 9)):
+        te(s, ENTER + 1 + k, "SPLASH", 6, 128, 120, 30, UP, kind)
+        flare(s, ENTER + 1 + k)
+    for k, name in enumerate(("LASER_SPARKS", "WELDING_SPARKS", "TUNNEL_SPARKS")):
+        te(s, ENTER + 11 + k, name, 8, 130 + 8 * k, 100, 50, UP, k + 1)
+        flare(s, ENTER + 11 + k)
+    for k in range(3):
+        te(s, ENTER + 15 + k, "BLOOD", 120, 90 + 20 * k, 50, 4 + 4 * k)
+        flare(s, ENTER + 15 + k)
+    return s
+
+
+@scene
+def tent_explosions() -> Scene:
+    """The ten explosions of a position only (the boss teleport among them), the burn to a crisp once a frame
+    after the client is in the game, and the three explosions of a count and a size with a count of 10 and one
+    over the limit of 30, three sizes, and both directions."""
+    s = new(tent_explosions, frames=700)
+    for k, name in enumerate(EXPLOSIONS):
+        te(s, ENTER + 1 + k, name, 90 + 12 * k, 128, 40)
+    for k in range(3):
+        te(s, ENTER + 12 + k, "BURN_TO_A_CRISP", 100 + 20 * k, 128, 30)
+    f = ENTER + 16
+    for name in ("EXPLOSION1", "EXPLOSION1B", "EXPLOSION1C"):
+        for cnt in (10, 40):
+            for size, d in ((0, UP), (50, DOWN), (150, UP)):
+                te(s, f, name, 128, 128, 50, d, cnt, size)
+                f += 1
+    return s
+
+
+@scene
+def tent_concussion() -> Scene:
+    """The three concussion explosions with the view near (under 128 units), far with a clear line to the point
+    (the flare sprite is made), and far with the floor between the view and the point (the trace hits and no
+    flare is made)."""
+    s = new(tent_concussion, frames=450)
+    s.sv(ENTER, "ps", "origin", 40, 128, 40)
+    f = ENTER + 1
+    for name in ("CONCUSSION_EXPLOSION", "CONCUSSION_EXPLOSION_WATER", "CONCUSSION_EXPLOSION_BIG"):
+        te(s, f, name, 60, 128, 40, UP, 10)  # near
+        te(s, f + 1, name, 200, 128, 60, UP, 40)  # far, clear
+        te(s, f + 2, name, 200, 128, -80, UP, 12)  # far, under the floor
+        f += 3
+    return s
+
+
+@scene
+def tent_weather() -> Scene:
+    """Rain and snow with small counts and wide spreads, over the floor and past its edge (the trace down hits
+    nothing, so no drop is made)."""
+    s = new(tent_weather, frames=450)
+    for k in range(3):
+        te(s, ENTER + 1 + k, "RAIN", 120 + 30 * k, 128, 100, 30, 32, 32, 64, 1 + k)
+        te(s, ENTER + 5 + k, "SNOW", 120 + 30 * k, 128, 100, 30, 32, 32, 64)
+    te(s, ENTER + 4, "RAIN", 700, 128, 100, 30, 32, 32, 64, 1)
+    flare(s, ENTER + 4)
+    te(s, ENTER + 8, "SNOW", 700, 128, 100, 30, 32, 32, 64)
+    flare(s, ENTER + 8)
+    return s
+
+
+@scene
+def tent_sprites() -> Scene:
+    """The temporary entities that make sprites directly: fire, hot fire and smoke with no delay and with one,
+    the second smoke with a zero and a non-zero second position, the fire that goes out, steam, the surface
+    sprites (five ids), a fog brush, the art burn once a frame, gibs and the blood drip and splat."""
+    s = new(tent_sprites, frames=700)
+    f = ENTER + 1
+    for name in ("SFXFIRE", "SFXFIRET", "SFXSMOKE"):
+        for tt in (0, 25):
+            te(s, f, name, 120, 90 + 15 * (f - ENTER), 20, 3, tt)
+            f += 1
+    for dir2 in ((0, 0, 0), (30, 40, 50)):
+        te(s, f, "SFXSMOKE2", 120, 128, 30, *dir2, 3, 40, 2, 10)
+        f += 1
+    te(s, f, "SFXFIREGO", 120, 128, 20, 30)
+    f += 1
+    for n, k in ((0, 2), (2, 2), (4, 4)):
+        te(s, f, "SFXSTEAM", 120, 128, 30, UP, n, k, 20, 30, 5)
+        f += 1
+    for ident in (0, 1, 2, 5, 7):
+        te(s, f, "SURFACE_SPRITE_ENTITY", ident, 16, 16, 120, 128 + 4 * ident, 50, 0, 90)
+        f += 1
+    te(s, f, "FOG_BRUSH", 120, 128, 50, 0.5, 0, 0)
+    f += 1
+    for k in range(3):
+        te(s, f + k, "ART_BURN", 100 + 20 * k, 128, 40, 80, 128, 128, 200, 127)
+    f += 3
+    for r in (0, 16):
+        te(s, f, "GIBS", 120, 128, 40, UP, 4, 2, r, 5)
+        f += 1
+    te(s, f, "BLOOD_DRIP")
+    te(s, f, "BLOOD_SPLAT")
+    flare(s, f)
+    return s
+
+
+@scene
+def tent_parental() -> Scene:
+    """With the parental lock on, the surface sprites 0 and 5 and the gibs (the branches the lock changes)."""
+    s = new(tent_parental, frames=450)
+    s.home_files["config.cfg"] = "set cl_parental_lock 1\n"  # run before the client makes it write protected
+    s.cl(5, "cl_parental_lock")
+    s.prints.append('"cl_parental_lock" is "1"')
+    for k, ident in enumerate((0, 5)):
+        te(s, ENTER + 1 + k, "SURFACE_SPRITE_ENTITY", ident, 16, 16, 120, 128, 50, 0, 90)
+    te(s, ENTER + 3, "GIBS", 120, 128, 40, UP, 4, 2, 16, 5)
+    flare(s, ENTER + 3)
+    return s
+
+
+@scene
+def tent_beams() -> Scene:
+    """Beams (the parasite, the medic cable, the grapple cable with an offset), the same entity twice, 33 entities in
+    one frame (the client registers no beam model, so a beam is never drawn, every slot counts as free and the list
+    never overflows), 33 lasers (the list holds 32: the last is dropped without a word), the rail trail and the bubble
+    trail."""
+    s = new(tent_beams, frames=700)
+    te(s, ENTER + 1, "PARASITE_ATTACK", 5, 40, 40, 40, 200, 100, 80)
+    te(s, ENTER + 1, "MEDIC_CABLE_ATTACK", 6, 40, 60, 40, 200, 120, 80)
+    te(s, ENTER + 2, "GRAPPLE_CABLE", 7, 40, 80, 40, 200, 140, 80, 4, 4, 4)
+    te(s, ENTER + 3, "PARASITE_ATTACK", 5, 40, 40, 40, 200, 100, 120)  # the same entity: it replaces its beam
+    for k in range(33):
+        te(s, ENTER + 5, "PARASITE_ATTACK", 20 + k, 30, 20 + 5 * k, 30, 220, 20 + 5 * k, 90)
+    for k in range(33):
+        te(s, ENTER + 9, "BFG_LASER", 30, 20 + 5 * k, 100, 220, 20 + 5 * k, 100)
+    te(s, ENTER + 12, "RAILTRAIL", 40, 40, 50, 220, 200, 50, UP)
+    te(s, ENTER + 13, "BUBBLETRAIL", 40, 220, 20, 220, 40, 20)
+    return s
+
+
+@scene
+def tent_explosion_recycle() -> Scene:
+    """49 explosions in five frames, inside the life of one: the oldest explosion slot is taken again."""
+    s = new(tent_explosion_recycle, frames=450)
+    for k in range(49):
+        te(s, ENTER + 1 + k // 10, "EXPLOSION2", 60 + 3 * k, 60 + 2 * k, 40)
+    return s
+
+
+@scene
+def tent_reliable_order() -> Scene:
+    """Two explosions in one server frame, one sent reliably to the client (it arrives ahead of the frame) and
+    one not (after it): their start times differ."""
+    s = new(tent_reliable_order, frames=450)
+    te(s, ENTER + 1, "EXPLOSION2", 100, 90, 40, target="unicast_r")
+    te(s, ENTER + 1, "EXPLOSION2", 140, 150, 40, target="unicast")
+    return s
+
+
+@scene
+def mflash_player() -> Scene:
+    """The muzzle flash of a player (svc_muzzleflash) with every weapon the client knows and some it does not
+    (the light only), loud and silenced, each frame ending with a fire."""
+    s = new(mflash_player, frames=700)
+    known = (
+        MZ_BLACKJACK_SWING, MZ_CROWBAR_SWING, MZ_BLACKJACK_HIT, MZ_CROWBAR_HIT, MZ_SPISTOL, MZ_PISTOL,
+        MZ_PISTOL_DAMAGE_MOD, MZ_BLASTER, MZ_BLUEHYPERBLASTER, MZ_HYPERBLASTER, MZ_MACHINEGUN, MZ_SHOTGUN, MZ_SSHOTGUN,
+        MZ_CHAINGUN1, MZ_CHAINGUN2, MZ_CHAINGUN3, MZ_BARMACHINEGUN, MZ_BARMACHINEGUN2, MZ_RAILGUN, MZ_ROCKET,
+        MZ_GRENADE, MZ_LOGIN, MZ_LOGOUT, MZ_RESPAWN, MZ_ITEMRESPAWN, MZ_BFG, MZ_IONRIPPER, MZ_PHALANX,
+    )  # fmt: skip
+    for k, weapon in enumerate(known):
+        f = ENTER + 1 + k
+        mflash(s, f, 1, 1, weapon)
+        flare(s, f)
+    for k, weapon in enumerate((MZ_PISTOL, MZ_MACHINEGUN, MZ_SHOTGUN, MZ_BARMACHINEGUN)):
+        f = ENTER + 1 + len(known) + k
+        mflash(s, f, 1, 1, weapon | MZ_SILENCED)
+        flare(s, f)
+    return s
+
+
+@scene
+def mflash_monster_rail() -> Scene:
+    """The monster flash (svc_muzzleflash2), svc_muzzleflash3's ricochet sound (its kind 1) six times, and the rail
+    colour: its kind 2 sets the colour of the rail trails and railgun flashes after it, so a colour, a rail trail,
+    another colour, a railgun flash and a rail trail."""
+    s = new(mflash_monster_rail, frames=700)
+    for k in range(3):
+        mflash(s, ENTER + 1 + k, 2, 3 + k, 10 + k)
+        flare(s, ENTER + 1 + k)
+    for k in range(6):
+        mflash(s, ENTER + 4 + k, 3, 3 + k, 1)
+        flare(s, ENTER + 4 + k)
+    f = ENTER + 11
+    mflash(s, f, 3, 913, 2)  # the colour 912
+    te(s, f, "RAILTRAIL", 40, 40, 50, 220, 200, 50, UP)
+    mflash(s, f + 1, 3, 201, 2)  # the colour 200
+    mflash(s, f + 1, 1, 1, MZ_RAILGUN)
+    te(s, f + 1, "RAILTRAIL", 40, 60, 50, 220, 220, 50, UP)
     return s

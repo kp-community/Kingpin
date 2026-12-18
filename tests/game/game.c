@@ -25,8 +25,11 @@ See the GNU General Public License for more details.
 #define TAG_GAME	765		// freed when the game ends
 #define TAG_LEVEL	766		// freed at each map
 #define CENTER_FRAMES	20		// a centre print every 20 server frames
-// the messages the game writes itself (qcommon/qcommon.h): the layout string, the inventory's counts and text for the
-// client's command buffer
+// the messages the game writes itself (qcommon/qcommon.h): the muzzle flashes, a temporary entity, the layout string,
+// the inventory's counts and text for the client's command buffer
+#define SVC_MUZZLEFLASH	1
+#define SVC_MUZZLEFLASH2	2
+#define SVC_MUZZLEFLASH3	3
 #define SVC_TEMP_ENTITY	4
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
@@ -337,6 +340,8 @@ static void Scene_Set (int argc, char **argv)
 	else if (!strcmp (field, "renderfx") && argc == 6)
 		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_GLOW | RF_SHELL_RED
 			| RF_SHELL_GREEN | RF_SHELL_BLUE);
+	else if (!strcmp (field, "renderfx2") && argc == 6)
+		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER);
 	else if (!strcmp (field, "alpha") && argc == 6)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
@@ -380,6 +385,8 @@ static void Scene_Ps (int argc, char **argv)
 		ps->pmove.pm_type = PM_SPECTATOR;
 	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "freeze"))
 		ps->pmove.pm_type = PM_FREEZE;
+	else if (!strcmp (field, "pm_flags") && argc == 5)
+		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
 	else if (!strcmp (field, "gravity") && argc == 5)
 		ps->pmove.gravity = (short)Scene_Int (argv[4], 0, 2000);
 	else if (!strcmp (field, "fov") && argc == 5)
@@ -425,8 +432,8 @@ static void Scene_Inventory (int argc, char **argv)
 	gi.unicast (Scene_Player ("inventory"), true);
 }
 
-// a temporary entity (an explosion) at a point, sent to the clients its target names
-static void Scene_TempEntity (int argc, char **argv)
+// sends the message just written to the clients a target names: a multicast_t from the origin, or the player alone
+static void Scene_Send (const char *target, vec3_t origin, const char *verb)
 {
 	static const struct
 	{
@@ -439,14 +446,24 @@ static void Scene_TempEntity (int argc, char **argv)
 		{ "all_r", MULTICAST_ALL_R, true }, { "phs_r", MULTICAST_PHS_R, true }, { "pvs_r", MULTICAST_PVS_R, true },
 		{ "unicast", -1, false }, { "unicast_r", -1, true }
 	};
-	vec3_t	origin, up = { 0, 0, 1 };
 	int		i;
 
-	Scene_Need (argc, 4, "tent");
-	for (i = 0; i < (int)(sizeof(targets) / sizeof(targets[0])) && strcmp (argv[3], targets[i].name); i++)
+	for (i = 0; i < (int)(sizeof(targets) / sizeof(targets[0])) && strcmp (target, targets[i].name); i++)
 		;
 	if (i == (int)(sizeof(targets) / sizeof(targets[0])))
-		Scene_Error ("not a target of tent:", argv[3]);
+		gi.error ("scene line %d: not a target of %s: %s", scene_line, verb, target);
+	if (targets[i].to < 0)
+		gi.unicast (Scene_Player (verb), targets[i].reliable);
+	else
+		gi.multicast (origin, (multicast_t)targets[i].to);
+}
+
+// a temporary entity (an explosion) at a point, sent to the clients its target names
+static void Scene_TempEntity (int argc, char **argv)
+{
+	vec3_t	origin, up = { 0, 0, 1 };
+
+	Scene_Need (argc, 4, "tent");
 	Scene_Vector (argv + 4, origin);
 	gi.WriteByte (SVC_TEMP_ENTITY);
 	gi.WriteByte (TE_EXPLOSION1);
@@ -454,10 +471,85 @@ static void Scene_TempEntity (int argc, char **argv)
 	gi.WriteDir (up);
 	gi.WriteByte (10);		// the client reads a count and a size after the direction
 	gi.WriteByte (10);
-	if (targets[i].to < 0)
-		gi.unicast (Scene_Player ("tent"), targets[i].reliable);
-	else
-		gi.multicast (origin, (multicast_t)targets[i].to);
+	Scene_Send (argv[3], origin, "tent");
+}
+
+// a temporary entity of any layout: after the message number, one field for each letter of the layout, from the words
+// that follow (b byte, s short, p position (three words), d normal table index (a byte), a angle in degrees). The first
+// letter is a b, the type.
+static void Scene_TEvent (int argc, char **argv)
+{
+	const char	*layout;
+	edict_t		*player;
+	vec3_t		origin, v;
+	qboolean	placed = false;
+	int			word = 5, i;
+
+	if (argc < 6)
+		Scene_Error ("not the number of words for", "te");
+	layout = argv[4];
+	if (layout[0] != 'b')
+		Scene_Error ("a layout starts with b (the type), not:", layout);
+	player = Scene_Player ("te");
+	VectorCopy (player->s.origin, origin);
+	gi.WriteByte (SVC_TEMP_ENTITY);
+	for (i = 0; layout[i]; i++)
+	{
+		if (word >= argc)
+			Scene_Error ("the layout has more fields than words:", layout);
+		switch (layout[i])
+		{
+		case 'b':
+			gi.WriteByte (Scene_Int (argv[word++], 0, 255));
+			break;
+		case 's':
+			gi.WriteShort (Scene_Int (argv[word++], -32768, 32767));
+			break;
+		case 'd':
+			gi.WriteByte (Scene_Int (argv[word++], 0, 161));
+			break;
+		case 'a':
+			gi.WriteAngle (Scene_Float (argv[word++]));
+			break;
+		case 'p':
+			if (word + 3 > argc)
+				Scene_Error ("the layout has more fields than words:", layout);
+			Scene_Vector (argv + word, v);
+			word += 3;
+			if (v[0] < -4095 || v[0] > 4095 || v[1] < -4095 || v[1] > 4095 || v[2] < -4095 || v[2] > 4095)
+				Scene_Error ("a position outside +-4095 in", layout);
+			gi.WritePosition (v);
+			if (!placed)
+				VectorCopy (v, origin);
+			placed = true;
+			break;
+		default:
+			Scene_Error ("not a letter of a layout:", layout);
+		}
+	}
+	if (word != argc)
+		Scene_Error ("the layout has fewer fields than words:", layout);
+	Scene_Send (argv[3], origin, "te");
+}
+
+// a muzzle flash (kind 1 svc_muzzleflash, 2 svc_muzzleflash2, 3 svc_muzzleflash3) of an entity: its number and a
+// weapon byte
+static void Scene_MuzzleFlash (int argc, char **argv)
+{
+	static const int	svc[] = { SVC_MUZZLEFLASH, SVC_MUZZLEFLASH2, SVC_MUZZLEFLASH3 };
+	vec3_t	origin;
+	edict_t	*from;
+	int		kind, ent;
+
+	Scene_Need (argc, 4, "mflash");
+	kind = Scene_Int (argv[4], 1, 3);
+	ent = Scene_Int (argv[5], 1, MAX_EDICTS - 1);
+	from = ent < ge.num_edicts ? &edicts[ent] : Scene_Player ("mflash");
+	VectorCopy (from->s.origin, origin);
+	gi.WriteByte (svc[kind - 1]);
+	gi.WriteShort (ent);
+	gi.WriteByte (Scene_Int (argv[6], 0, 255));
+	Scene_Send (argv[3], origin, "mflash");
 }
 
 // a client's health goes down; at 0 it is dead, with the print and a frag for the one that did it
@@ -607,6 +699,10 @@ static qboolean Scene_Run (int argc, char **argv)
 	}
 	else if (!strcmp (verb, "tent"))
 		Scene_TempEntity (argc, argv);
+	else if (!strcmp (verb, "te"))
+		Scene_TEvent (argc, argv);
+	else if (!strcmp (verb, "mflash"))
+		Scene_MuzzleFlash (argc, argv);
 	else if (!strcmp (verb, "damage"))
 		Scene_Damage (argc, argv);
 	else if (!strcmp (verb, "respawn"))

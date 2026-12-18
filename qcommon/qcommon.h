@@ -749,7 +749,6 @@ extern qboolean pm_snap_nearest;	// Pmove rounds the final position to the neare
 void Pmove (pmove_t *pmove);
 float PM_ClampPitch (float pitch);		// a pitch (-180 to 180, negative looks up) limited to +-89, the limit of Pmove, the client's view and its prediction
 
-extern int pm_trace_clip_ents;	// nonzero: CL_PMTrace clips against entities and SV_PointContents counts non-BSP entities
 extern vec3_t pm_vehicle_vec;	// vehicle pitch (0) and roll (2) from the ground probes; the client copies it to cl.pred.vehicle_vec
 
 /*

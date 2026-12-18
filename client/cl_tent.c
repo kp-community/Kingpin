@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "../qcommon/msg_tent.h"
 
 /* Data of this file */
 struct model_s	*cl_mod_gib[5];
@@ -35,7 +36,7 @@ struct sfx_s	*cl_sfx_jibs;
 struct sfx_s	*cl_sfx_falls[9];
 struct sfx_s	*cl_sfx_electrica;
 struct sfx_s	*cl_sfx_footsteps[9][4];
-/* cl_sustain_list[] element: CL_SustainParse and CL_ParseTEnt's light-paint effect use it (was a function-local type) */
+/* cl_sustain_list[] element: CL_SustainParse and CL_TEntEffect's light-paint effect use it (was a function-local type) */
 typedef struct
 {
 	int		id;
@@ -287,20 +288,16 @@ explosion_t *CL_AllocExplosion (void)
 
 /*
 =================
-CL_ParseBeam
+CL_AddBeam
 =================
 */
-int CL_ParseBeam (struct model_s *model)
+static void CL_AddBeam (const tent_t *te, struct model_s *model)
 {
 	int		ent;
-	vec3_t	start, end;
 	beam_t	*b;
 	int		i;
 	
-	ent = MSG_ReadShort (&net_message);
-	
-	MSG_ReadPos (&net_message, start);
-	MSG_ReadPos (&net_message, end);
+	ent = te->arg[0];
 
 // override any beam with the same entity
 	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
@@ -309,10 +306,10 @@ int CL_ParseBeam (struct model_s *model)
 			b->entity = ent;
 			b->model = model;
 			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorClear (b->offset);
-			return ent;
+			VectorCopy (te->pos[0], b->start);
+			VectorCopy (te->pos[1], b->end);
+			VectorCopy (te->pos[2], b->offset);
+			return;
 		}
 
 // find a free beam
@@ -323,82 +320,29 @@ int CL_ParseBeam (struct model_s *model)
 			b->entity = ent;
 			b->model = model;
 			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorClear (b->offset);
-			return ent;
+			VectorCopy (te->pos[0], b->start);
+			VectorCopy (te->pos[1], b->end);
+			VectorCopy (te->pos[2], b->offset);
+			return;
 		}
 	}
 	Com_Printf ("beam list overflow!\n");	
-	return ent;
 }
 
 /*
 =================
-CL_ParseBeam2
+CL_AddLaser
 =================
 */
-int CL_ParseBeam2 (struct model_s *model)
-{
-	int		ent;
-	vec3_t	start, end, offset;
-	beam_t	*b;
-	int		i;
-	
-	ent = MSG_ReadShort (&net_message);
-	
-	MSG_ReadPos (&net_message, start);
-	MSG_ReadPos (&net_message, end);
-	MSG_ReadPos (&net_message, offset);
-
-//	Com_Printf ("end- %f %f %f\n", end[0], end[1], end[2]);
-
-// override any beam with the same entity
-
-	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
-		if (b->entity == ent)
-		{
-			b->entity = ent;
-			b->model = model;
-			b->endtime = cl.time + 200;
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorCopy (offset, b->offset);
-			return ent;
-		}
-
-// find a free beam
-	for (i=0, b=cl_beams ; i< MAX_BEAMS ; i++, b++)
-	{
-		if (!b->model || b->endtime < cl.time)
-		{
-			b->entity = ent;
-			b->model = model;
-			b->endtime = cl.time + 200;	
-			VectorCopy (start, b->start);
-			VectorCopy (end, b->end);
-			VectorCopy (offset, b->offset);
-			return ent;
-		}
-	}
-	Com_Printf ("beam list overflow!\n");	
-	return ent;
-}
-
-/*
-=================
-CL_ParseLaser
-=================
-*/
-void CL_ParseLaser (int colors)
+static void CL_AddLaser (const tent_t *te, int colors)
 {
 	vec3_t	start;
 	vec3_t	end;
 	laser_t	*l;
 	int		i;
 
-	MSG_ReadPos (&net_message, start);
-	MSG_ReadPos (&net_message, end);
+	VectorCopy (te->pos[0], start);
+	VectorCopy (te->pos[1], end);
 
 	for (i=0, l=cl_lasers ; i< MAX_LASERS ; i++, l++)
 	{
@@ -461,18 +405,13 @@ static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
 	cl_rail_next = (cl_rail_next + 1) % MAX_RAILS;
 }
 
-/*
-=================
-CL_ParseTEnt
-=================
-*/
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
 
-/* Kingpin's CL_ParseTEnt: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
+/* Kingpin's CL_TEntEffect: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
    re.SFXSpritesNew (13 stack arguments).
    Notes: TE_BLOOD and TE_SFXFIRE/TE_SFXFIRET use `dir` without reading it (as the original game does); TE_SFXFIRE and TE_SFXFIRET
    are two copies that differ only in the sprite id (as in the original game). */
-void CL_ParseTEnt (void)
+static void CL_TEntEffect (const tent_t *te)
 {
 	int		type;
 	/* scratch locals shared by several Kingpin cases: shf0 = ART_BURN radius + SFXFIREGO life, shf1 = `life` of the SFX
@@ -484,7 +423,7 @@ void CL_ParseTEnt (void)
 	explosion_t	*ex;
 	int		cnt, r;
 
-	type = MSG_ReadByte (&net_message);
+	type = te->type;
 
 	switch (type)
 	{
@@ -493,8 +432,8 @@ void CL_ParseTEnt (void)
 			vec3_t		ang, tmp;
 			double		d;
 
-			MSG_ReadPos (&net_message, tmp);
-			MSG_ReadPos (&net_message, ang);
+			VectorCopy (te->pos[0], tmp);
+			VectorCopy (te->pos[1], ang);
 			// the density goes through a double on its way to the renderer
 			if (re.AddFogBrush)		// ref-ex: NULL for the 1.21 renderer (its slot 32 is stack garbage)
 				re.AddFogBrush (tmp, (d = ang[0]));
@@ -507,12 +446,12 @@ void CL_ParseTEnt (void)
 			vec3_t		vel;
 			float		b;
 
-			MSG_ReadPos (&net_message, pos);
-			shf0 = (float)MSG_ReadShort (&net_message);
-			vel[0] = MSG_ReadByte (&net_message) * 0.00392156862745098;
-			vel[1] = MSG_ReadByte (&net_message) * 0.00392156862745098;
-			vel[2] = MSG_ReadByte (&net_message) * 0.00392156862745098;
-			b = (MSG_ReadByte (&net_message) - 127.0) * 0.007874015748031496;
+			VectorCopy (te->pos[0], pos);
+			shf0 = (float)te->arg[0];
+			vel[0] = te->arg[1] * 0.00392156862745098;
+			vel[1] = te->arg[2] * 0.00392156862745098;
+			vel[2] = te->arg[3] * 0.00392156862745098;
+			b = (te->arg[4] - 127.0) * 0.007874015748031496;
 			s = CL_AllocSustain ();
 			VectorCopy (pos, s->org);
 			s->arg[2] = vel[0];
@@ -529,8 +468,8 @@ void CL_ParseTEnt (void)
 			vec3_t		vel;
 			int			r1, r2, r3;
 
-			MSG_ReadPos (&net_message, pos);
-			shf0 = MSG_ReadByte (&net_message) * 0.1;
+			VectorCopy (te->pos[0], pos);
+			shf0 = te->arg[0] * 0.1;
 			shi0 = Q_rand () % 10 + 20;
 			vel[0] = vel[1] = 0;
 			vel[2] = 0;
@@ -549,11 +488,11 @@ void CL_ParseTEnt (void)
 			int		i, k, nx, nz;
 			trace_t		tr;
 
-			MSG_ReadPos (&net_message, tmp);
-			cnt = MSG_ReadShort (&net_message);
-			nx = MSG_ReadShort (&net_message);
-			shi0 = MSG_ReadShort (&net_message);
-			nz = MSG_ReadShort (&net_message);
+			VectorCopy (te->pos[0], tmp);
+			cnt = te->arg[0];
+			nx = te->arg[1];
+			shi0 = te->arg[2];
+			nz = te->arg[3];
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (tmp, p);
@@ -582,12 +521,12 @@ void CL_ParseTEnt (void)
 			int		i, k, nx, ny, nz, rainarg;
 			trace_t		tr;
 
-			MSG_ReadPos (&net_message, ang);
-			cnt = MSG_ReadShort (&net_message);
-			nx = MSG_ReadShort (&net_message);
-			ny = MSG_ReadShort (&net_message);
-			nz = MSG_ReadShort (&net_message);
-			rainarg = MSG_ReadShort (&net_message);
+			VectorCopy (te->pos[0], ang);
+			cnt = te->arg[0];
+			nx = te->arg[1];
+			ny = te->arg[2];
+			nz = te->arg[3];
+			rainarg = te->arg[4];
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (ang, p);
@@ -617,9 +556,9 @@ void CL_ParseTEnt (void)
 			vec3_t		ang, vel;
 			int		tt, r1, r2;
 
-			MSG_ReadPos (&net_message, pos);
-			shi1 = MSG_ReadByte (&net_message);
-			tt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			shi1 = te->arg[0];
+			tt = te->arg[1];
 			if (tt)
 				shf1 = tt * 0.1f;
 			else
@@ -644,9 +583,9 @@ void CL_ParseTEnt (void)
 			vec3_t		ang, vel;
 			int		tt, r1, r2;
 
-			MSG_ReadPos (&net_message, pos);
-			shi1 = MSG_ReadByte (&net_message);
-			tt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			shi1 = te->arg[0];
+			tt = te->arg[1];
 			if (tt)
 				shf1 = tt * 0.1f;
 			else
@@ -671,9 +610,9 @@ void CL_ParseTEnt (void)
 			float	f;
 			int		tt, r1, r2;
 
-			MSG_ReadPos (&net_message, pos);
-			shi1 = MSG_ReadByte (&net_message);
-			tt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			shi1 = te->arg[0];
+			tt = te->arg[1];
 			if (tt)
 				shf1 = tt * 0.1f;
 			else
@@ -698,12 +637,12 @@ void CL_ParseTEnt (void)
 			float	a, f;
 			int		tt, n, r1, r2;
 
-			MSG_ReadPos (&net_message, pos);
-			MSG_ReadPos (&net_message, dir);
-			shi1 = MSG_ReadByte (&net_message);
-			a = (float)MSG_ReadByte (&net_message);
-			n = (int)(float)MSG_ReadByte (&net_message);
-			tt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			VectorCopy (te->pos[1], dir);
+			shi1 = te->arg[0];
+			a = (float)te->arg[1];
+			n = (int)(float)te->arg[2];
+			tt = te->arg[3];
 			if (tt)
 				shf1 = tt * 0.1f;
 			else
@@ -736,13 +675,13 @@ void CL_ParseTEnt (void)
 			double		d;
 			int		i, j, k, n, tt, r1, r2, r3, r4, r5;
 
-			MSG_ReadPos (&net_message, pos);
-			MSG_ReadDir (&net_message, dir);
-			n = MSG_ReadByte (&net_message);
-			k = MSG_ReadByte (&net_message);
-			a = (float)MSG_ReadByte (&net_message);
-			b = (float)MSG_ReadByte (&net_message);
-			tt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			VectorCopy (te->dir, dir);
+			n = te->arg[0];
+			k = te->arg[1];
+			a = (float)te->arg[2];
+			b = (float)te->arg[3];
+			tt = te->arg[4];
 			if (tt)
 				shf1 = tt * 0.1f;
 			else
@@ -782,12 +721,12 @@ void CL_ParseTEnt (void)
 			float		h, w;
 			int		id;
 
-			id = MSG_ReadByte (&net_message);
-			w = (float)MSG_ReadByte (&net_message);
-			h = (float)MSG_ReadByte (&net_message);
-			MSG_ReadPos (&net_message, pos);
-			ang[0] = MSG_ReadAngle (&net_message);
-			ang[1] = MSG_ReadAngle (&net_message);
+			id = te->arg[0];
+			w = (float)te->arg[1];
+			h = (float)te->arg[2];
+			VectorCopy (te->pos[0], pos);
+			ang[0] = te->angles[0];
+			ang[1] = te->angles[1];
 			ang[2] = 0;
 			AngleVectors (ang, dir, NULL, NULL);
 			if (id == 1)
@@ -817,20 +756,20 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_BLOOD_POOL:			// bullet hitting flesh
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		CL_BloodImpact (pos, dir, 5, 1);
 		break;
 
 	case TE_BLOOD:
-		MSG_ReadPos (&net_message, pos);
-		cnt = MSG_ReadByte (&net_message);
+		VectorCopy (te->pos[0], pos);
+		cnt = te->arg[0];
 		CL_BloodImpact (pos, dir, 7, cnt);	// `dir` is passed unread, as in the original game
 		break;
 
 	case TE_METAL_SPARKS:
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		CL_MetalSparks (pos, dir, Q_rand () % 6 + 1);
 		cnt = Q_rand () & 8;
 		if (cnt == 0)
@@ -852,8 +791,8 @@ void CL_ParseTEnt (void)
 			float		f, g, life;
 			int		i;
 
-			MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+			VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		if (type == TE_GUNSHOT || type == TE_IMPACT || type == TE_GUNSHOT_VISIBLE || type == TE_IMPACT_CONCUSSION)
 			{
 				if (type == TE_IMPACT)
@@ -904,8 +843,8 @@ void CL_ParseTEnt (void)
 		
 	case TE_SCREEN_SPARKS:
 	case TE_SHIELD_SPARKS:
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		if (type == TE_SCREEN_SPARKS)
 			CL_ParticleEffect (pos, dir, 0xd0, 40);
 		else
@@ -913,8 +852,6 @@ void CL_ParseTEnt (void)
 		break;
 		
 	case TE_SHOTGUN:			// bullet hitting wall
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
 		break;
 
 	case TE_SPLASH:			// bullet hitting water
@@ -923,10 +860,10 @@ void CL_ParseTEnt (void)
 			cspark_t	*sp;
 			vec3_t		vel;
 
-			cnt = MSG_ReadByte (&net_message);
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
-		r = MSG_ReadByte (&net_message);
+			cnt = te->arg[0];
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
+		r = te->arg[1];
 		if (r == SPLASH_SPARKS || r == SPLASH_SPARKS_P)
 			{
 				for (i=cnt ; i>0 ; i--)
@@ -952,17 +889,17 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_LASER_SPARKS:
-		cnt = MSG_ReadByte (&net_message);
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
-		r = MSG_ReadByte (&net_message);
+		cnt = te->arg[0];
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
+		r = te->arg[1];
 		CL_ParticleEffect2 (pos, dir, r, cnt);
 		break;
 
 	// RAFAEL
 	case TE_BLUEHYPERBLASTER:
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		CL_BlasterParticles (pos, dir);
 		break;
 
@@ -971,12 +908,12 @@ void CL_ParseTEnt (void)
 			int		i, k, n, z;
 			float		w;
 
-			MSG_ReadPos (&net_message, pos);
-			MSG_ReadDir (&net_message, dir);
-			cnt = MSG_ReadByte (&net_message);
-			k = MSG_ReadByte (&net_message);
-			r = MSG_ReadByte (&net_message);
-			w = (float)MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			VectorCopy (te->dir, dir);
+			cnt = te->arg[0];
+			k = te->arg[1];
+			r = te->arg[2];
+			w = (float)te->arg[3];
 			if (cl_parental_lock->value && !cl_parental_override->value)
 				break;
 			S_StartSound (pos, 0, 0, cl_sfx_jibs, 1, ATTN_NORM, 0);
@@ -1018,8 +955,8 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_BLASTER:			// blaster hitting wall
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		CL_BlasterParticles (pos, dir);
 
 		ex = CL_AllocExplosion ();
@@ -1038,16 +975,16 @@ void CL_ParseTEnt (void)
 		break;
 		
 	case TE_RAILTRAIL:			// railgun effect
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadPos (&net_message, pos2);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->pos[1], pos2);
+		VectorCopy (te->dir, dir);
 		CL_AddRail (pos, pos2, dir);
 		break;
 
 	case TE_EXPLOSION2:
 	case TE_GRENADE_EXPLOSION:
 	case TE_GRENADE_EXPLOSION_WATER:
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 
 		ex = CL_AllocExplosion ();
 		VectorCopy (pos, ex->ent.origin);
@@ -1071,7 +1008,7 @@ void CL_ParseTEnt (void)
 
 	// RAFAEL
 	case TE_PLASMA_EXPLOSION:
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 		ex = CL_AllocExplosion ();
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
@@ -1093,7 +1030,7 @@ void CL_ParseTEnt (void)
 		{
 			kp_lightpaint_t	*s;
 
-			MSG_ReadPos (&net_message, pos);
+			VectorCopy (te->pos[0], pos);
 			s = CL_AllocSustain ();
 			VectorCopy (pos, s->org);
 			s->arg[2] = 1.0f;
@@ -1106,7 +1043,7 @@ void CL_ParseTEnt (void)
 
 	case TE_ROCKET_EXPLOSION:
 	case TE_ROCKET_EXPLOSION_WATER:						// PMM
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 
 		ex = CL_AllocExplosion ();
 		VectorCopy (pos, ex->ent.origin);
@@ -1133,10 +1070,10 @@ void CL_ParseTEnt (void)
 			float		f, h1, sc, w1, w2;
 			vec3_t		p;
 
-			MSG_ReadPos (&net_message, pos);
-			MSG_ReadDir (&net_message, dir);
-			cnt = MSG_ReadByte (&net_message);
-			r = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			VectorCopy (te->dir, dir);
+			cnt = te->arg[0];
+			r = te->arg[1];
 			if (cnt > 30)
 				cnt = 30;
 			VectorClear (p);
@@ -1193,9 +1130,9 @@ void CL_ParseTEnt (void)
 			vec3_t		p;
 			trace_t		tr;
 
-			MSG_ReadPos (&net_message, pos);
-			MSG_ReadDir (&net_message, dir);
-			cnt = MSG_ReadByte (&net_message);
+			VectorCopy (te->pos[0], pos);
+			VectorCopy (te->dir, dir);
+			cnt = te->arg[0];
 			if (cnt > 30)
 				cnt = 30;
 			VectorClear (p);
@@ -1256,7 +1193,7 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_BFG_EXPLOSION:
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 		ex = CL_AllocExplosion ();
 		VectorCopy (pos, ex->ent.origin);
 		ex->type = ex_poly;
@@ -1273,41 +1210,41 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_BFG_BIGEXPLOSION:
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 		CL_BFGExplosionParticles (pos);
 		break;
 
 	case TE_BFG_LASER:
-		CL_ParseLaser (0xd0d1d2d3);
+		CL_AddLaser (te, 0xd0d1d2d3);
 		break;
 
 	case TE_BUBBLETRAIL:
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadPos (&net_message, pos2);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->pos[1], pos2);
 		CL_BubbleTrail (pos, pos2);
 		break;
 
 	case TE_PARASITE_ATTACK:
 	case TE_MEDIC_CABLE_ATTACK:
-		CL_ParseBeam (cl_mod_parasite_segment);
+		CL_AddBeam (te, cl_mod_parasite_segment);
 		break;
 
 	case TE_BOSSTPORT:			// boss teleporting to station
-		MSG_ReadPos (&net_message, pos);
+		VectorCopy (te->pos[0], pos);
 		CL_BigTeleportParticles (pos);
 		S_StartSound (pos, 0, 0, S_RegisterSound ("misc/bigtele.wav"), 1, ATTN_NONE, 0);
 		break;
 
 	case TE_GRAPPLE_CABLE:
-		CL_ParseBeam2 (cl_mod_grapple_cable);
+		CL_AddBeam (te, cl_mod_grapple_cable);
 		break;
 
 	// RAFAEL
 	case TE_WELDING_SPARKS:
-		cnt = MSG_ReadByte (&net_message);
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
-		r = MSG_ReadByte (&net_message);
+		cnt = te->arg[0];
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
+		r = te->arg[1];
 		CL_ParticleEffect2 (pos, dir, r, cnt);
 
 		ex = CL_AllocExplosion ();
@@ -1326,40 +1263,42 @@ void CL_ParseTEnt (void)
 		break;
 
 	case TE_GREENBLOOD:
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
 		CL_ParticleEffect2 (pos, dir, 0xdf, 30);
 		break;
 
 	// RAFAEL
 	case TE_TUNNEL_SPARKS:
-		cnt = MSG_ReadByte (&net_message);
-		MSG_ReadPos (&net_message, pos);
-		MSG_ReadDir (&net_message, dir);
-		r = MSG_ReadByte (&net_message);
+		cnt = te->arg[0];
+		VectorCopy (te->pos[0], pos);
+		VectorCopy (te->dir, dir);
+		r = te->arg[1];
 		CL_ParticleEffect3 (pos, dir, r, cnt);
 		break;
 
 //=============
 //PGM
-		// PMM -following code integrated for flechette (different color)
-	case TE_SUN_FLARE:
-	case TE_GUN_FLARE:
-	case TE_LIGHT_FLARE:
-	case TE_BARMACHINGUN:
-		Com_Error (ERR_DROP, "CL_ParseTEnt: bad type");
-		break;
-
-
 	case TE_BLOOD_DRIP:
 	case TE_BLOOD_SPLAT:
 		break;
 //PGM
 //==============
-
-	default:
-		Com_Error (ERR_DROP, "CL_ParseTEnt: bad type");
 	}
+}
+
+/*
+=================
+CL_ParseTEnt
+=================
+*/
+void CL_ParseTEnt (void)
+{
+	tent_t	te;
+
+	if (!MSG_ReadTEnt (&net_message, &te))
+		Com_Error (ERR_DROP, "CL_ParseTEnt: bad type");
+	CL_TEntEffect (&te);
 }
 
 /*

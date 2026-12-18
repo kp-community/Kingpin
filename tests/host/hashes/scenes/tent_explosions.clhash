@@ -1,0 +1,9 @@
+clhash 1
+recording sha256=962fa4a6e5adc924c11c1698d7a5fc02b20c82c3a96c859979541931fd8847a9
+content generated
+reference preset=linux-gcc
+set msec=10 profile=5c2c8951c45ef369
+state frames=68 q=7d83887b9a726838 ev=0a6dd646f9b46902 blocks=38a6a39a633be5de82e7d0807a62
+digest frames=688 from=10 refdef=b7eca359108cba05 ents=eb06a2d08a2e13a5 dlights=a5623f4fe47034d2 particles=70bea70c0020d9cf 2d=6fea000c56ddb3e1 anims=c7b291ea2a889db1
+raw os=linux arch=x86_64 cc=clang ticks=c646e16f4f1299be calls=e58f273e917936ab
+raw os=linux arch=x86_64 cc=gcc ticks=c646e16f4f1299be calls=e58f273e917936ab
