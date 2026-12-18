@@ -24,6 +24,9 @@ See the GNU General Public License for more details.
  * change forces one rebuild), twice in a stereo frame (eye 0 and 1), never during a loading plaque, a cinematic or
  * the main menu. FrameEnd also runs while disconnected and in menus.
  *
+ * Entities: KP_SceneAddEntity adds a whole entity to the scene in SceneBegin and SceneEnd; no index is returned (the
+ * list is sorted after SceneEnd), and models and skins must come from the current renderer.
+ *
  * Registration: KP_FrameEventsAdd, from a module's start-up call or upstream's own initialisation. The table keeps
  * a copy of the struct; any member may be NULL.
  * Order: the order of registration. A registrant cannot stop the frame or the registrants after it.
@@ -77,6 +80,9 @@ typedef struct
 
 int		KP_FrameEventsAdd (const kpframeevents_t *events, void *user);	// a handle above 0; 0 when the table is full
 void	KP_FrameEventsRemove (int handle);	// not called again; a handle that is not registered is ignored
+
+struct entity_s;
+int		KP_SceneAddEntity (const struct entity_s *ent);	// SceneBegin and SceneEnd only: a copy goes into the scene's list, its anim and drawn cleared; 1 added, 0 refused (outside those events, or the list is full)
 
 // the client's side: the moments that fire the events (cl_view.c, cl_main.c); not for modules
 typedef enum { KP_SCENEBEGIN, KP_SCENEEND, KP_FRAMEEND, KP_NUMFRAMEEVENTS } kpframeevent_t;

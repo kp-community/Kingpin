@@ -83,6 +83,7 @@ static void CL_DemoRewind (int back)
 	CL_ClearDlights ();
 	CL_ClearTEnts ();
 	CL_CasingsRemove ();
+	cls.epoch++;
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
 	Con_ClearNotify ();

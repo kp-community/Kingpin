@@ -100,6 +100,58 @@ void V_AddEntity (entity_t *ent)
 	r_entities[r_numentities++] = *ent;
 }
 
+int KP_SceneAddEntity (const entity_t *ent)
+{
+	if (!KP_FrameEventsInScene () || r_numentities >= MAX_ENTITIES)
+		return 0;
+	r_entities[r_numentities] = *ent;
+	r_entities[r_numentities].anim = 0;
+	r_entities[r_numentities].drawn = 0;
+	r_numentities++;
+	return 1;
+}
+
+static int	v_eye;		// the eye of the scene being built (stereo: 1 for the second)
+
+static void V_SceneValues (kpframe_t *f)
+{
+	CL_FrameValues (f);
+	f->eye = v_eye;
+	f->lerpfrac = cl.lerpfrac;
+	f->gravity = cl.frame.playerstate.pmove.gravity;
+}
+
+void V_SceneBegin (void)
+{
+	kpframe_t	f;
+
+	V_SceneValues (&f);
+	KP_FrameEventsFire (KP_SCENEBEGIN, &f);
+}
+
+static void V_SceneEnd (void)
+{
+	kpframe_t	f;
+	int			i;
+
+	V_SceneValues (&f);
+	VectorCopy (cl.refdef.vieworg, f.vieworg);
+	VectorCopy (cl.v_forward, f.forward);
+	VectorCopy (cl.v_right, f.right);
+	VectorCopy (cl.v_up, f.up);
+	f.fov_x = cl.refdef.fov_x;
+	f.fov_y = cl.refdef.fov_y;
+	f.gun_fov_y = cl.refdef.gun_fov_y;
+	f.x = cl.refdef.x;
+	f.y = cl.refdef.y;
+	f.width = cl.refdef.width;
+	f.height = cl.refdef.height;
+	for (i = 0; i < r_numentities; i++)
+		if (r_entities[i].flags & RF_WEAPONMODEL)
+			f.flags |= KPF_VIEWWEAPON;
+	KP_FrameEventsFire (KP_SCENEEND, &f);
+}
+
 
 /*
 =====================
@@ -1234,6 +1286,8 @@ void V_RenderView( float stereo_separation )
 		}
 	}
 
+	v_eye = stereo_separation > 0;
+
 	// an invalid frame will just use the exact previous refdef
 	// we can't use the old frame if the video mode has changed, though...
 	if ( cl.frame.valid && (cl.force_refdef || !cl_paused->value) )
@@ -1282,6 +1336,7 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
 		CL_AddCasings ();
+		V_SceneEnd ();
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
 		if (cl_time_frac)
