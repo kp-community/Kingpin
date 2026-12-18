@@ -1060,14 +1060,14 @@ void Com_sprintf (char *dest, int size, char *fmt, ...)
 }
 
 // lower-cases the ASCII letters of a string in place; returns it
-char *kp_strlwr (char *str)
+char *kp_strlwr (char *name)
 {
-	char	*ch;
+	char	*c;
 
-	for (ch = str; *ch; ch++)
-		if (*ch >= 'A' && *ch <= 'Z')
-			*ch += 'a' - 'A';
-	return str;
+	for (c = name ; *c ; c++)
+		if (*c >= 'A' && *c <= 'Z')
+			*c += 'a' - 'A';
+	return name;
 }
 
 /*
