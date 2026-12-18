@@ -1045,7 +1045,7 @@ void V_RenderView( float stereo_separation )
 			}
 
 			AngleVectors (cl.refdef.viewangles, fwd, NULL, NULL);
-			dot = DotProduct (fwd, dir);	// the x87 DotProduct of game/q_shared.h
+			dot = DotProduct (fwd, dir);
 
 			if (fl->type == FLARE_SUN)
 			{
