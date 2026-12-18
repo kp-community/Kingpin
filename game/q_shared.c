@@ -1034,7 +1034,7 @@ char *COM_Parse256 (char **data_p)
 
 	while (1)
 	{
-		while (*p && *p <= ' ')			// white space
+		while (*p && (unsigned char)*p <= ' ')	// white space
 			p++;
 		if (!*p)
 		{
@@ -1063,7 +1063,7 @@ char *COM_Parse256 (char **data_p)
 		return token;
 	}
 
-	for ( ; *p > ' ' ; p++)
+	for ( ; (unsigned char)*p > ' ' ; p++)
 		if (n < 256)
 			token[n++] = *p;
 	if (n == 256)

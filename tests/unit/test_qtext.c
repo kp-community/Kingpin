@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 //                       quoted token                   "", with spaces, // inside, unterminated    parse256_quoted
 //                       quoted token length            256 fits; 257 and 300 are cut to 256        parse256_quoted_limit
 //                       own buffer                     returns it, com_token is left as it was     parse256_own_buffer
+//                       bytes 0x80 and over            part of a word, as in UTF-8 text            parse256_high_bytes
 //   Q_strcasecmp        equal ignoring case            "Kingpin" "kINGPIN"                         strcasecmp_equal
 //                       one a prefix of the other      "ab" "abc", both ways                       strcasecmp_prefix
 //                       different                      the result is -1 both ways                  strcasecmp_differs
@@ -322,6 +323,14 @@ static void test_parse256_own_buffer (void)
 	TEST_CHECK (token != com_token);
 	TEST_CHECK (strcmp (com_token, "keep") == 0);
 	TEST_CHECK (strcmp (token, "word") == 0);
+}
+
+static void test_parse256_high_bytes (void)
+{
+	const char	*want[] = { "caf\xc3\xa9", "\x80x", "\xff y", NULL };
+
+	Fake_Reset ();
+	check_sequence (COM_Parse256, "caf\xc3\xa9 \x80x \"\xff y\"", want);
 }
 
 static void test_strcasecmp_equal (void)
@@ -656,6 +665,7 @@ TEST_LIST = {
 	{ "parse256_quoted", test_parse256_quoted },
 	{ "parse256_quoted_limit", test_parse256_quoted_limit },
 	{ "parse256_own_buffer", test_parse256_own_buffer },
+	{ "parse256_high_bytes", test_parse256_high_bytes },
 	{ "strcasecmp_equal", test_strcasecmp_equal },
 	{ "strcasecmp_prefix", test_strcasecmp_prefix },
 	{ "strcasecmp_differs", test_strcasecmp_differs },
