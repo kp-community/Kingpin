@@ -30,7 +30,7 @@ See the GNU General Public License for more details.
 // FRM-11 adjacency and overlap           state_overlap
 // FRM-12 state flags                     state_flags
 // FRM-13 `states` syntax                 states_syntax
-// FRM-14 `states auto` grouping          auto_runs, auto_names, auto_limits
+// FRM-14 `states auto` grouping          auto_runs, auto_names, auto_limits, auto_spaces
 // FRM-15 blend                           blend_lines, blend_limits
 // FRM-16 blendmode                       blendmode
 // FRM-17 layer head                      layer_head
@@ -45,14 +45,14 @@ See the GNU General Public License for more details.
 // FRM-26 sound name rule                 sound_names
 // FRM-27 eject events                    eject_events
 // FRM-28 mute                            mute_lines
-// FRM-29 the recorded names              recorded_names
-// FRM-31 use                             use_lines, use_limits
+// FRM-29 the recorded names              recorded_names, recorded_names_most, sound_missing
+// FRM-31 use                             use_lines, use_limits, use_buffers
 // FRM-32 message buffer                  message_buffer
-// FRM-33 the declaration block           definition_block
+// FRM-33 the declaration block           definition_block, definition_names, definition_hashes
 // FRM-34 workspace reuse                 workspace_reuse
-// FRM-35 range lines                     range_lines, range_limits
+// FRM-35 range lines                     range_lines, range_limits, range_message_size, range_names
 // FRM-36 queries                         state_of, blend_for
-// FRM-37 input contract                  input_contract
+// FRM-37 input contract                  input_contract, use_buffers
 // FRM-38 damaged text                    damaged_text
 #include <stdio.h>
 #include <stdlib.h>
@@ -588,6 +588,9 @@ static void test_auto_runs (void)	// FRM-14
 	REFUSED (n, "state x 0 4\nstates auto", "sidecar line 2: 'states auto' found no frame names to group");
 	n = names ("a1 a2");
 	REFUSED (n, "states auto\nstates auto", "sidecar line 2: 'states auto' found no frame names to group");
+	n = names ("run8 run9 run10 x0");						// every trailing digit goes, 0 and 9 too
+	DECLARES (n, "states auto");
+	STATES ("run:0+3 x:3+1");
 }
 
 static void test_auto_names (void)	// FRM-14
@@ -1258,6 +1261,56 @@ static void test_definition_block (void)	// FRM-33
 	free (b);
 }
 
+// the arrays of the declaration of text when the workspace held the byte fill before the parse (the caller frees them)
+static char *arrays_after (int fill, int nf, const char *text, size_t *size)
+{
+	char	*copy;
+
+	memset (work, fill, FRM_WorkSize ());
+	DECLARES (nf, text);
+	*size = FRM_DefSize (work) - sizeof(ranim_def_t);
+	copy = (char *)malloc (*size);
+	memcpy (copy, (const char *)def + sizeof(ranim_def_t), *size);
+	return copy;
+}
+
+// every name field of the declaration, from a workspace that held anything: what follows the name is zero, and the
+// file of an eject event is the one it was written in
+static void test_definition_names (void)	// FRM-33
+{
+	static const char	*text = "state fire 5 3 loop\nstates auto\nlayer lean rigid hold fire\nevent frame 0 sound gen/a.wav\n"
+		"event clip shoot 0.5 sound gen/b.wav volume -6\nevent frame 1 eject\nuse u.frames\nevent clip c 0 eject";
+	char	*a, *b;
+	size_t	size_a, size_b;
+	int		n, i;
+
+	reset ();
+	use_file ("u.frames", "event frame 2 eject\nmute sound gen/c.wav");
+	n = names ("walk01 walk02 idle01 idle02 walk03 x1 x2 x3");
+	a = arrays_after (0x5A, n, text, &size_a);
+	b = arrays_after (0xA5, n, text, &size_b);
+	TEST_CHECK (size_a == size_b && !memcmp (a, b, size_a));
+	STATES ("fire:5+3,loop walk:0+2 idle:2+2 walk~2:4+1");
+	for (i = 0; i < def->num_states; i++)
+		TEST_CHECK_ (zero_after (def->states[i].name, sizeof(def->states[i].name)), "state %d", i);
+	TEST_CHECK (zero_after (def->layers[0].name, sizeof(def->layers[0].name)));
+	TEST_CHECK (def->num_events == 5 && def->num_mutes == 1);
+	for (i = 0; i < def->num_events; i++)
+	{
+		TEST_CHECK_ (zero_after (event (i)->sound, sizeof(event (i)->sound)), "event %d sound", i);
+		TEST_CHECK_ (zero_after (event (i)->clip, sizeof(event (i)->clip)), "event %d clip", i);
+		TEST_CHECK_ (zero_after (event (i)->file, sizeof(event (i)->file)), "event %d file", i);
+	}
+	TEST_CHECK (!strcmp (event (1)->clip, "shoot") && !strcmp (event (1)->sound, "gen/b.wav"));
+	TEST_CHECK (!event (2)->file[0] && !strcmp (event (3)->file, "u.frames") && !event (4)->file[0]);
+	TEST_CHECK (zero_after (def->mutes[0].sound, sizeof(def->mutes[0].sound)) && !strcmp (def->mutes[0].sound, "gen/c.wav"));
+	free (a);
+	free (b);
+	// the line of the first mute line
+	memset (work, 0x5A, FRM_WorkSize ());
+	REFUSED (5, "\n\nmute sound a.wav", "sidecar line 3: 'mute sound' needs at least one 'event' in the same declaration (the events replace the muted sound)");
+}
+
 // ---- the range lines ----
 
 static frm_range_t	ranges[FRM_MAX_RANGES + 1];
@@ -1383,6 +1436,20 @@ static void test_range_limits (void)	// FRM-35
 	ranges_refused ("\xEF\xBB\xBFrange 0 1 a 0", RANGE_USAGE);								// a byte order mark is not skipped here
 	free (many);
 	free (more);
+}
+
+// the clip names of ranges written over memory that held anything: what follows the name is zero
+static void test_range_names (void)	// FRM-35
+{
+	static const char	*text = "range 0 1 a 0\nrange 1 2 ccccccccccccccccccccccccccccccccccccccc 0\nrange 3 1 bb 0";
+	int					i;
+
+	reset ();
+	memset (ranges, 0x5A, sizeof(ranges));
+	TEST_CHECK (FRM_ParseRanges (text, ranges, &range_count, msg, MSG_SIZE) == 1 && range_count == 3);
+	for (i = 0; i < range_count; i++)
+		TEST_CHECK_ (zero_after (ranges[i].clip, sizeof(ranges[i].clip)), "range %d", i);
+	TEST_CHECK (!strcmp (ranges[2].clip, "bb") && strlen (ranges[1].clip) == 31);
 }
 
 // ---- the queries ----
@@ -1816,9 +1883,11 @@ TEST_LIST = {
 	{ "use_buffers", test_use_buffers },
 	{ "message_buffer", test_message_buffer },
 	{ "definition_block", test_definition_block },
+	{ "definition_names", test_definition_names },
 	{ "workspace_reuse", test_workspace_reuse },
 	{ "range_lines", test_range_lines },
 	{ "range_limits", test_range_limits },
+	{ "range_names", test_range_names },
 	{ "state_of", test_state_of },
 	{ "blend_for", test_blend_for },
 	{ "input_contract", test_input_contract },
