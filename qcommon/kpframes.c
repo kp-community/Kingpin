@@ -666,12 +666,10 @@ static void Frm_AutoName (const frm_work_t *w, const char *key, char *name)
 	if (Frm_FindState (w, name) < 0)
 		return;
 	strcpy (base, name);
-	for (i = 2; i < 1000; i++)
-	{
-		snprintf (name, 32, "%s~%d", base, i);
-		if (Frm_FindState (w, name) < 0)
-			break;
-	}
+	i = 1;
+	do		// at most RANIM_MAX_STATES names are taken, so a free one is found by ~129
+		snprintf (name, 32, "%s~%d", base, ++i);
+	while (Frm_FindState (w, name) >= 0);
 }
 
 // states auto [loop]: one state per run of consecutive frames whose names agree once the trailing digits are taken off (stand01, stand02 ... -> "stand";
