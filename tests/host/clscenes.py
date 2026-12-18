@@ -1552,6 +1552,45 @@ def tent_weather() -> Scene:
 
 
 @scene
+def tent_spread_zero() -> Scene:
+    """Rain and snow from clouds with no width, no depth, or neither (a spread of 0 across, along, or both): the drops
+    fall on the cloud's line or point."""
+    s = new(tent_spread_zero, frames=450)
+    for k, (sx, sy) in enumerate(((0, 32), (32, 0), (0, 0))):
+        te(s, ENTER + 1 + k, "SNOW", 120 + 30 * k, 128, 100, 20, sx, sy, 64)
+        te(s, ENTER + 4 + k, "RAIN", 120 + 30 * k, 128, 100, 20, sx, sy, 64, 1)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_counts() -> Scene:
+    """Rain and snow of 1000 drops (the most the original game sends) and of 1500, and steam of 100 steps of 10 puffs
+    (its most) and of 120 steps of 12: the larger counts are cut to the game's most."""
+    s = new(tent_counts, frames=450)
+    for k, cnt in enumerate((1000, 1500)):
+        te(s, ENTER + 1 + k, "SNOW", 128, 128, 100, cnt, 64, 64, 64)
+        te(s, ENTER + 3 + k, "RAIN", 128, 128, 100, cnt, 64, 64, 64, 1)
+    for k, (n, puffs) in enumerate(((100, 10), (120, 12))):
+        te(s, ENTER + 5 + k, "SFXSTEAM", 120, 128, 30, UP, n, puffs, 2, 3, 5)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_sustain_full() -> Scene:
+    """33 art burns and a burn to a crisp in one frame, then one more art burn in the next: the client keeps 32 of
+    these lights at a time, so the last two of the first frame are dropped."""
+    s = new(tent_sustain_full, frames=450)
+    for k in range(33):
+        te(s, ENTER + 1, "ART_BURN", 40 + 6 * k, 128, 40, 80, 128, 128, 200, 127)
+    te(s, ENTER + 1, "BURN_TO_A_CRISP", 120, 128, 30)
+    te(s, ENTER + 2, "ART_BURN", 120, 128, 40, 80, 128, 128, 200, 127)
+    flare(s, ENTER + 2)
+    return s
+
+
+@scene
 def tent_sprites() -> Scene:
     """The temporary entities that make sprites directly: fire, hot fire and smoke with no delay and with one,
     the second smoke with a zero and a non-zero second position, the fire that goes out, steam, the surface
