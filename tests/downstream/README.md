@@ -29,3 +29,6 @@ that no call is made and the example's command is unknown. A build with other mo
 | `downstream.renderer` | Windows, `KP_MESA_DIR` | `ref_gl.dll` played through the replay scene `state_vid_restart`: the renderer parts' start-up, shutdown in reverse order, start-up again |
 
 The renderer parts are not run on Linux: `kpreplay` is Windows only.
+
+Only the `downstream` tests are meant for a build with modules. The others expect upstream's program: the client
+scenes and the null renderer, for example, read the release drawn on the console without a version suffix.
