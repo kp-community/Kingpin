@@ -432,8 +432,8 @@ static int S_FreeSlot (void)
 	return num_sfx < MAX_SFX ? num_sfx : -1;
 }
 
-// frees every sound the current registration has not registered, with the sets (they are read again as the sounds
-// load); only the sounds of an earlier map are left so, until a registration ends
+// frees every sound the current registration has not registered (while a map registers its sounds: the earlier map's)
+// and detaches every set, which is read again as its sound loads
 static void S_DropUnregistered (void)
 {
 	int		i;
@@ -486,9 +486,8 @@ sfx_t *S_FindName (char *name, qboolean create)
 	if (!create)
 		return NULL;
 
-	// a full table while a map registers its sounds first drops the sounds of the map before that this one has not
-	// registered (S_EndRegistration would drop them at its end). A name from a server or a demo (a `play` line, a sound
-	// configstring during the game) can fill it: the name is then not loaded, and the game goes on
+	// a full table while a map registers its sounds first drops the earlier map's sounds, as the end of the registration
+	// does; a name that still does not fit is not loaded
 	i = S_FreeSlot ();
 	if (i < 0 && s_registering)
 	{
