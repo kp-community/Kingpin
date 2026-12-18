@@ -15,6 +15,8 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
   documentation: https://kp-community.github.io/kp-docs
 
+Report a security problem privately, as [SECURITY.md](SECURITY.md) says; other bugs go to the issues.
+
 ## History
 
 - **First commit** (tag `quake2-3.19`): id Software's Quake II 3.19 source as released under the GPL on December 21,
