@@ -70,7 +70,7 @@ static void test_table_md2 (void)
 	int		len = (int)sizeof(dmdl_t) + 3 * MAX_SKINNAME;
 
 	Fake_Reset ();
-	TEST_CHECK (table (0, len, 3, sizeof(dmdl_t), &ofs) == 3);
+	TEST_CHECK (table (0, len, 3, (int)sizeof(dmdl_t), &ofs) == 3);
 	TEST_CHECK (ofs == (int)sizeof(dmdl_t));
 }
 
@@ -80,7 +80,7 @@ static void test_table_mdx (void)
 	int		len = (int)sizeof(dmdx_t) + 5 * MAX_SKINNAME;
 
 	Fake_Reset ();
-	TEST_CHECK (table (1, len, 5, sizeof(dmdx_t), &ofs) == 5);
+	TEST_CHECK (table (1, len, 5, (int)sizeof(dmdx_t), &ofs) == 5);
 	TEST_CHECK (ofs == (int)sizeof(dmdx_t));
 }
 
@@ -113,21 +113,27 @@ static void test_count_small (void)
 	int		len = (int)sizeof(dmdl_t) + MAX_SKINNAME;
 
 	Fake_Reset ();
-	TEST_CHECK (table (0, len, -1, sizeof(dmdl_t), &ofs) == 0);
-	TEST_CHECK (table (0, len, 0, sizeof(dmdl_t), &ofs) == 0);
-	TEST_CHECK (table (0, len, 1, sizeof(dmdl_t), &ofs) == 1);
+	TEST_CHECK (table (0, len, -1, (int)sizeof(dmdl_t), &ofs) == 0);
+	TEST_CHECK (table (0, len, 0, (int)sizeof(dmdl_t), &ofs) == 0);
+	TEST_CHECK (table (0, len, 1, (int)sizeof(dmdl_t), &ofs) == 1);
 }
 
-// the counts either side of the limit, in files that are long enough for them
+// the counts either side of the limit, in files of both kinds that are long enough for them
 static void test_count_limit (void)
 {
-	int		ofs, n;
-	int		len = (int)sizeof(dmdl_t) + 80 * MAX_SKINNAME;
-	int		want[] = { 32, 32, 33, 33, 64, 64, 65, 0, 2147483647, 0 };
+	static const struct { int num, want; } cases[] = { { 32, 32 }, { 33, 33 }, { 64, 64 }, { 65, 0 }, { 2147483647, 0 } };
+	int		ofs, mdx, i, len;
 
 	Fake_Reset ();
-	for (n = 0; n < 10; n += 2)
-		TEST_CHECK (table (0, len, want[n], sizeof(dmdl_t), &ofs) == want[n + 1]);
+	for (mdx = 0; mdx < 2; mdx++)
+	{
+		len = (mdx ? (int)sizeof(dmdx_t) : (int)sizeof(dmdl_t)) + 80 * MAX_SKINNAME;
+		for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+		{
+			TEST_CHECK (table (mdx, len, cases[i].num, len - 80 * MAX_SKINNAME, &ofs) == cases[i].want);
+			TEST_MSG ("%s, %d skins", mdx ? "MDX" : "MD2", cases[i].num);
+		}
+	}
 }
 
 static void test_offset_values (void)
@@ -137,7 +143,7 @@ static void test_offset_values (void)
 
 	Fake_Reset ();
 	TEST_CHECK (table (0, len, 1, -1, &ofs) == 0);
-	TEST_CHECK (table (0, len, 1, sizeof(dmdl_t), &ofs) == 1);
+	TEST_CHECK (table (0, len, 1, (int)sizeof(dmdl_t), &ofs) == 1);
 	TEST_CHECK (table (0, len, 1, 0, &ofs) == 1);
 }
 
@@ -147,7 +153,7 @@ static void test_table_fits (void)
 	int		len = (int)sizeof(dmdl_t) + 4 * MAX_SKINNAME;
 
 	Fake_Reset ();
-	TEST_CHECK (table (0, len, 4, sizeof(dmdl_t), &ofs) == 4);
+	TEST_CHECK (table (0, len, 4, (int)sizeof(dmdl_t), &ofs) == 4);
 }
 
 static void test_table_one_past (void)
@@ -156,8 +162,8 @@ static void test_table_one_past (void)
 	int		len = (int)sizeof(dmdl_t) + 4 * MAX_SKINNAME;
 
 	Fake_Reset ();
-	TEST_CHECK (table (0, len, 4, sizeof(dmdl_t) + 1, &ofs) == 0);
-	TEST_CHECK (table (0, len - 1, 4, sizeof(dmdl_t), &ofs) == 0);
+	TEST_CHECK (table (0, len, 4, (int)sizeof(dmdl_t) + 1, &ofs) == 0);
+	TEST_CHECK (table (0, len - 1, 4, (int)sizeof(dmdl_t), &ofs) == 0);
 }
 
 TEST_LIST = {

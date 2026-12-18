@@ -211,7 +211,7 @@ typedef struct
 } dmdxbbox_t;
 
 // SFX_FLAG_*: the bits of sfxdef_t.flags that are values stored in a model file (the rest are in game/q_shared.h)
-#define	SFX_FLAG_GRAVITY					1		// falls; leaves out the offset
+#define	SFX_FLAG_GRAVITY					1		// falls
 #define	SFX_FLAG_LIGHTFLARE					8		// no depth test, faces the view
 #define	SFX_FLAG_VEL_IS_COLOR_MODULATION	512
 
@@ -566,7 +566,7 @@ typedef struct
 } darea_t;
 
 // the structures above are read from and written to files as they are: their sizes are the file formats' and must
-// not depend on the compiler or the architecture
+// not depend on the compiler or the architecture (the renderer's alias loader also reads a triangle as 12 bytes)
 _Static_assert (sizeof (dpackfile_t) == 64, "dpackfile_t_size");
 _Static_assert (sizeof (dpackheader_t) == 12, "dpackheader_t_size");
 _Static_assert (sizeof (pcx_t) == 130, "pcx_t_size");
