@@ -7,6 +7,7 @@
 #include "ref_version.h"
 #include "ref_build.h"
 #include "kp_files.h"
+#include "../qcommon/kpidentity.h"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION		REF_VERSION_MAJOR, REF_VERSION_MINOR, REF_VERSION_PATCH, 0
@@ -21,7 +22,11 @@ BEGIN
 	BEGIN
 		BLOCK "040904B0"
 		BEGIN
+#ifdef KP_ID_NAME
+			VALUE "ProductName",		KP_ID_NAME
+#else
 			VALUE "ProductName",		REF_PRODUCT_NAME
+#endif
 			VALUE "ProductVersion",		REF_VERSION_STRING "+" REF_BUILD_REVISION
 			VALUE "FileVersion",		REF_VERSION_STRING
 			VALUE "FileDescription",	"OpenGL renderer for Kingpin: Life of Crime"

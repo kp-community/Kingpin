@@ -115,6 +115,8 @@ target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 set_target_properties(kingpin PROPERTIES OUTPUT_NAME "${KP_ENGINE_NAME}")
 # the downstream modules' engine files, and the list of their calls (kp_modules.h, for qcommon/kpmodule.c)
 kp_downstream_program(ENGINE "${KP_GEN_DIR}/kp_modules.h")
+# the downstream build's identity (kp_identity.h, for qcommon/kpidentity.h; the renderer reads it here too)
+kp_downstream_identity_header("${KP_GEN_DIR}/kp_identity.h" "${CMAKE_CURRENT_SOURCE_DIR}/win32/kingpin.rc")
 # SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
 target_link_libraries(kingpin PRIVATE SDL3::SDL3)
 if(WIN32)

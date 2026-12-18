@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "glw_win.h"
 #include "winquake.h"
 #include "../win32/resource.h"
+#include "../qcommon/kpidentity.h"
 
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
 
@@ -109,7 +110,7 @@ qboolean VID_CreateWindow( int width, int height, qboolean fullscreen )
 		top = (int)yposCvar->value;
 	}
 
-	glw_state.hWnd = CreateWindowEx( exStyle, WINDOW_CLASS_NAME, "Kingpin", style,
+	glw_state.hWnd = CreateWindowEx( exStyle, WINDOW_CLASS_NAME, KP_ID_WINDOW_TITLE, style,
 		left, top, outerWidth, outerHeight, NULL, NULL, glw_state.hInstance, NULL );
 
 	if ( !glw_state.hWnd )

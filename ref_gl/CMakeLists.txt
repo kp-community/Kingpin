@@ -40,7 +40,7 @@ set(REF_GL_SOURCES
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})
 add_dependencies(ref_gl ref_buildid)
-# KP_GEN_DIR: kp_files.h, the Windows file names (../CMakeLists.txt)
+# KP_GEN_DIR: kp_files.h, the Windows file names (../CMakeLists.txt), and kp_identity.h (cmake/downstream.cmake)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}"
 	"${KP_GEN_DIR}")
 # the downstream modules' renderer files, and the list of their calls (ref_modules.h, for gl_module.c)

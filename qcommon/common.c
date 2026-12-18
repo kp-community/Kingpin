@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qcommon.h"
 #include "kptimescale.h"
 #include "kp_build.h"	// build\gen: the commit this build comes from
+#include "kpidentity.h"
 #include <setjmp.h>
 
 /* data defined in this file */
@@ -404,6 +405,12 @@ int Com_VersionNumber (void)
 	const char	*dot = strchr (KP_RELEASE, '.');
 
 	return atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0);
+}
+
+// the release as players see it: KP_RELEASE, and a downstream build's version suffix after a space (kpidentity.h)
+const char *Com_ReleaseText (void)
+{
+	return KP_ID_VERSION_SUFFIX[0] ? KP_RELEASE " " KP_ID_VERSION_SUFFIX : KP_RELEASE;
 }
 
 const char *Com_VersionString (void)
@@ -869,7 +876,10 @@ void Qcommon_Init (int argc, char **argv)
 
 	s = va("%s %s %s %s", Com_VersionString (), CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
-	Com_Printf ("Kingpin release %s+%s (version %s)\n", KP_RELEASE, KP_BUILD_REVISION, s);
+#ifdef KP_ID_NAME
+	Com_Printf ("%s: ", KP_ID_NAME);		// a downstream build's name before upstream's release
+#endif
+	Com_Printf ("Kingpin release %s+%s (version %s)\n", Com_ReleaseText (), KP_BUILD_REVISION, s);
 
 
 	if (dedicated->value)

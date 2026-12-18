@@ -893,6 +893,7 @@ void 		Com_Quit (void);
 int			Com_ServerState (void);		// this should have just been a cvar...
 int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 122 for "1.22.x"
 const char	*Com_VersionString (void);	// the same as text: "1.22"
+const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
 
 unsigned	Com_BlockChecksum (void *buffer, int length);
