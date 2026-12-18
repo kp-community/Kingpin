@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_fx.c -- entity effects parsing and management
 
 #include "client.h"
+#include "../qcommon/msg_tent.h"
 
 /* Data of this file */
 cparticle2_t	weather_particles[6000];				// cl_numparticles2 entries
@@ -255,10 +256,10 @@ int		cl_numparticles2 = 6000;
 
 /*
 ==============
-CL_ParseMuzzleFlash
+CL_MuzzleFlashEffect
 ==============
 */
-void CL_ParseMuzzleFlash (void)
+static void CL_MuzzleFlashEffect (const mflash_t *mf)
 {
 	vec3_t		fv, rv, end;
 	cdlight_t	*dl;
@@ -269,11 +270,9 @@ void CL_ParseMuzzleFlash (void)
 	float		volume;
 	char		soundname[64];
 
-	i = MSG_ReadShort (&net_message);
-	if (i < 1 || i >= MAX_EDICTS)
-		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash: bad entity");
+	i = mf->entity;
 
-	weapon = MSG_ReadByte (&net_message);
+	weapon = mf->weapon;
 	silenced = weapon & MZ_SILENCED;
 	weapon &= ~MZ_SILENCED;
 
@@ -428,21 +427,31 @@ void CL_ParseMuzzleFlash (void)
 
 /*
 ==============
-CL_ParseMuzzleFlash2
+CL_ParseMuzzleFlash
 ==============
 */
-void CL_ParseMuzzleFlash2 (void) 
+void CL_ParseMuzzleFlash (void)
+{
+	mflash_t	mf;
+
+	if (!MSG_ReadMuzzleFlash (&net_message, &mf))
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash: bad entity");
+	CL_MuzzleFlashEffect (&mf);
+}
+
+/*
+==============
+CL_MuzzleFlash2Effect
+==============
+*/
+static void CL_MuzzleFlash2Effect (const mflash_t *mf)
 {
 	int			ent;
 	vec3_t		origin;
 	cdlight_t	*dl;
 	vec3_t		forward, right;
 
-	ent = MSG_ReadShort (&net_message);
-	if (ent < 1 || ent >= MAX_EDICTS)
-		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash2: bad entity");
-
-	MSG_ReadByte (&net_message);
+	ent = mf->entity;
 
 	// locate the origin
 	AngleVectors (cl_entities[ent].current.angles, forward, right, NULL);
@@ -457,16 +466,23 @@ void CL_ParseMuzzleFlash2 (void)
 	dl->color[0] = 1.0 - Q_rand() * (0.1 / Q_RAND_MAX);dl->color[1] = Q_rand() * (0.2 / Q_RAND_MAX) + 0.4;dl->color[2] = 0;
 }
 
-void CL_ParseMuzzleFlash3 (void)
+void CL_ParseMuzzleFlash2 (void)
+{
+	mflash_t	mf;
+
+	if (!MSG_ReadMuzzleFlash (&net_message, &mf))
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash2: bad entity");
+	CL_MuzzleFlash2Effect (&mf);
+}
+
+static void CL_MuzzleFlash3Effect (const mflash_t *mf)
 {
 	int		i;
 	char	name[128];
 
-	i = MSG_ReadShort (&net_message);
-	if (i < 1 || i >= MAX_EDICTS)
-		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash3: bad entity");
+	i = mf->entity;
 
-	switch (MSG_ReadByte (&net_message))
+	switch (mf->weapon)
 	{
 	case 2:		// the railgun's colour for this frame: the entity number is the colour plus 1
 		cl_rail_color = i - 1;
@@ -490,6 +506,15 @@ void CL_ParseMuzzleFlash3 (void)
 		}
 		break;
 	}
+}
+
+void CL_ParseMuzzleFlash3 (void)
+{
+	mflash_t	mf;
+
+	if (!MSG_ReadMuzzleFlash (&net_message, &mf))
+		Com_Error (ERR_DROP, "CL_ParseMuzzleFlash3: bad entity");
+	CL_MuzzleFlash3Effect (&mf);
 }
 
 
