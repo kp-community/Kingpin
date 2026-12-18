@@ -1,0 +1,210 @@
+# Downstream modules: code of another project built into the engine and the renderer without editing their files.
+#
+# The build input KP_DOWNSTREAM_DIRS is a list of outside folders (relative entries are relative to this source
+# folder), read in order; empty by default, and then nothing below adds a file or makes a call. Each folder holds a
+# build file, kp-downstream.cmake, that calls kp_downstream_module() once:
+#
+#   kp_downstream_module(<name>                  lower case, digits and _; unique across the folders
+#       ENGINE          <file>...               the module's files in the engine
+#       ENGINE_CALLS    <identifier>            a const kpmodule_t in those files (qcommon/kpmodule.h)
+#       RENDERER        <file>...               the module's files in the renderer
+#       RENDERER_CALLS  <identifier>            a const refmodule_t in those files
+#       INCLUDE_DIRS    <folder>...             for the module's own files only
+#       DEFINITIONS     <name[=value]>...       for the module's own files only
+#       LIBRARIES       <library>...)           linked into each program the module has files in
+#
+# File and folder paths are relative to the module's folder. A module's files are compiled as the program's own
+# (its definitions and include folders, with this source folder added for "qcommon/kpmodule.h"), and its own
+# INCLUDE_DIRS, DEFINITIONS and LIBRARIES reach only its files. The build generates, for each program, the list of
+# the modules' calls in the order of the build input: kp_modules.h (engine, KP_ENGINE_MODULE_LIST) and ref_modules.h
+# (renderer, REF_MODULE_LIST), read by qcommon/kpmodule.c and ref_gl/gl_module.c.
+#
+# Used by CMakeLists.txt (kp_downstream_read, then kp_downstream_program for kingpin), ref_gl/CMakeLists.txt
+# (kp_downstream_program for ref_gl) and tests/host/CMakeLists.txt (kp_downstream_link for the test host). The
+# reading and checking also run under cmake -P (the tests of the checks), with no targets.
+
+set(KP_DOWNSTREAM_DIRS "" CACHE STRING
+	"Outside folders with downstream modules, each with a kp-downstream.cmake (a list; relative to the source folder)")
+
+set(_kp_dm_build_file "kp-downstream.cmake")
+
+# the program target, its list header and the list macro, by part
+set(_kp_dm_ENGINE_target kingpin)
+set(_kp_dm_ENGINE_type kpmodule_t)
+set(_kp_dm_ENGINE_macro KP_ENGINE_MODULE_LIST)
+set(_kp_dm_RENDERER_target ref_gl)
+set(_kp_dm_RENDERER_type refmodule_t)
+set(_kp_dm_RENDERER_macro REF_MODULE_LIST)
+
+# an error in a build file: the folder and the reason
+function(_kp_dm_fail)
+	get_property(_dir GLOBAL PROPERTY KP_DM_CURRENT_DIR)
+	list(JOIN ARGN "" _msg)
+	message(FATAL_ERROR "Downstream folder ${_dir}: ${_msg}")
+endfunction()
+
+# <out>: the files or folders <paths>, made absolute against the module's folder and required to be inside it
+function(_kp_dm_paths out what)
+	get_property(_dir GLOBAL PROPERTY KP_DM_CURRENT_DIR)
+	set(_abs)
+	foreach(_p IN LISTS ARGN)
+		cmake_path(ABSOLUTE_PATH _p BASE_DIRECTORY "${_dir}" NORMALIZE OUTPUT_VARIABLE _a)
+		cmake_path(IS_PREFIX _dir "${_a}" NORMALIZE _inside)
+		if(NOT _inside)
+			_kp_dm_fail("${what} ${_p} is outside the folder")
+		endif()
+		if(NOT EXISTS "${_a}")
+			_kp_dm_fail("${what} ${_p} does not exist")
+		endif()
+		list(APPEND _abs "${_a}")
+	endforeach()
+	set(${out} "${_abs}" PARENT_SCOPE)
+endfunction()
+
+# one part of a module: its files and its calls
+function(_kp_dm_part name part sources calls)
+	if(calls AND NOT sources)
+		_kp_dm_fail("${part}_CALLS without ${part} files")
+	endif()
+	if(calls AND NOT calls MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+		_kp_dm_fail("${part}_CALLS ${calls} is not a C identifier")
+	endif()
+	_kp_dm_paths(_files "${part} file" ${sources})
+	set_property(GLOBAL PROPERTY KP_DM_${name}_${part} "${_files}")
+	set_property(GLOBAL PROPERTY KP_DM_${name}_${part}_CALLS "${calls}")
+endfunction()
+
+function(kp_downstream_module name)
+	cmake_parse_arguments(PARSE_ARGV 1 _a "" "ENGINE_CALLS;RENDERER_CALLS"
+		"ENGINE;RENDERER;INCLUDE_DIRS;DEFINITIONS;LIBRARIES")
+	get_property(_count GLOBAL PROPERTY KP_DM_CURRENT_COUNT)
+	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
+	if(_count)
+		_kp_dm_fail("${_kp_dm_build_file} calls kp_downstream_module more than once")
+	endif()
+	if(_a_UNPARSED_ARGUMENTS)
+		_kp_dm_fail("kp_downstream_module: unknown arguments ${_a_UNPARSED_ARGUMENTS}")
+	endif()
+	if(NOT name MATCHES "^[a-z][a-z0-9_]*$")
+		_kp_dm_fail("module name \"${name}\": lower-case letters, digits and _, starting with a letter")
+	endif()
+	if(name IN_LIST _names)
+		_kp_dm_fail("module name ${name} is already used by another folder")
+	endif()
+	_kp_dm_part(${name} ENGINE "${_a_ENGINE}" "${_a_ENGINE_CALLS}")
+	_kp_dm_part(${name} RENDERER "${_a_RENDERER}" "${_a_RENDERER_CALLS}")
+	_kp_dm_paths(_inc "include folder" ${_a_INCLUDE_DIRS})
+	set_property(GLOBAL PROPERTY KP_DM_${name}_INCLUDE_DIRS "${_inc}")
+	set_property(GLOBAL PROPERTY KP_DM_${name}_DEFINITIONS "${_a_DEFINITIONS}")
+	set_property(GLOBAL PROPERTY KP_DM_${name}_LIBRARIES "${_a_LIBRARIES}")
+	set_property(GLOBAL APPEND PROPERTY KP_DM_NAMES ${name})
+	set_property(GLOBAL PROPERTY KP_DM_CURRENT_COUNT 1)
+endfunction()
+
+# the build file runs in this function's scope: the variables it sets stay here
+function(_kp_dm_include file)
+	include("${file}")
+endfunction()
+
+# Reads every folder of KP_DOWNSTREAM_DIRS (relative to <base>, default this source folder) in order.
+function(kp_downstream_read)
+	set(_base "${CMAKE_SOURCE_DIR}")
+	if(ARGC GREATER 0)
+		set(_base "${ARGV0}")
+	endif()
+	set_property(GLOBAL PROPERTY KP_DM_NAMES "")
+	foreach(_d IN LISTS KP_DOWNSTREAM_DIRS)
+		cmake_path(ABSOLUTE_PATH _d BASE_DIRECTORY "${_base}" NORMALIZE OUTPUT_VARIABLE _dir)
+		string(REGEX REPLACE "/$" "" _dir "${_dir}")
+		set_property(GLOBAL PROPERTY KP_DM_CURRENT_DIR "${_dir}")
+		set_property(GLOBAL PROPERTY KP_DM_CURRENT_COUNT 0)
+		if(NOT IS_DIRECTORY "${_dir}")
+			_kp_dm_fail("not a folder")
+		endif()
+		if(NOT EXISTS "${_dir}/${_kp_dm_build_file}")
+			_kp_dm_fail("no ${_kp_dm_build_file}")
+		endif()
+		_kp_dm_include("${_dir}/${_kp_dm_build_file}")
+		get_property(_count GLOBAL PROPERTY KP_DM_CURRENT_COUNT)
+		if(NOT _count)
+			_kp_dm_fail("${_kp_dm_build_file} does not call kp_downstream_module")
+		endif()
+		get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
+		list(GET _names -1 _name)
+		message(STATUS "Downstream module ${_name}: ${_dir}")
+	endforeach()
+endfunction()
+
+# writes <text> to <file>, as buildid.cmake does: CRLF on Windows (the PDB records a header's checksum), and an
+# unchanged file is left untouched
+function(_kp_dm_write file text)
+	set(_style UNIX)
+	if(CMAKE_HOST_WIN32)
+		set(_style CRLF)
+	endif()
+	file(CONFIGURE OUTPUT "${file}" CONTENT "${text}" @ONLY NEWLINE_STYLE ${_style})
+endfunction()
+
+# <part>'s object library for module <name>, made once: compiled as the program's own files, with the module's own
+# include folders and definitions on it alone
+function(_kp_dm_objects name part out)
+	set(_lib kpdm_${name}_${part})
+	string(TOLOWER "${_lib}" _lib)
+	if(NOT TARGET ${_lib})
+		set(_prog ${_kp_dm_${part}_target})
+		get_property(_files GLOBAL PROPERTY KP_DM_${name}_${part})
+		get_property(_inc GLOBAL PROPERTY KP_DM_${name}_INCLUDE_DIRS)
+		get_property(_defs GLOBAL PROPERTY KP_DM_${name}_DEFINITIONS)
+		get_property(_libs GLOBAL PROPERTY KP_DM_${name}_LIBRARIES)
+		add_library(${_lib} OBJECT ${_files})
+		target_compile_definitions(${_lib} PRIVATE "$<TARGET_PROPERTY:${_prog},COMPILE_DEFINITIONS>" ${_defs})
+		target_include_directories(${_lib} PRIVATE "$<TARGET_PROPERTY:${_prog},INCLUDE_DIRECTORIES>" "${PROJECT_SOURCE_DIR}"
+			${_inc})
+		target_link_libraries(${_lib} PRIVATE ${_libs})
+		if(part STREQUAL "ENGINE")
+			add_dependencies(${_lib} kp_buildid)
+			set_target_properties(${_lib} PROPERTIES C_VISIBILITY_PRESET hidden)
+		else()
+			add_dependencies(${_lib} ref_buildid)
+			set_target_properties(${_lib} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+		endif()
+	endif()
+	set(${out} ${_lib} PARENT_SCOPE)
+endfunction()
+
+# Adds the <part> (ENGINE or RENDERER) files of every module to <target>, with the modules' libraries.
+function(kp_downstream_link target part)
+	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
+	foreach(_name IN LISTS _names)
+		get_property(_files GLOBAL PROPERTY KP_DM_${_name}_${part})
+		if(_files)
+			_kp_dm_objects(${_name} ${part} _lib)
+			get_property(_libs GLOBAL PROPERTY KP_DM_${_name}_LIBRARIES)
+			target_sources(${target} PRIVATE "$<TARGET_OBJECTS:${_lib}>")
+			foreach(_l IN LISTS _libs)
+				target_link_libraries(${target} PRIVATE "$<LINK_ONLY:${_l}>")
+			endforeach()
+		endif()
+	endforeach()
+endfunction()
+
+# For the program of <part> (ENGINE: kingpin, RENDERER: ref_gl): writes its list of calls to <header> and adds the
+# modules' files to it.
+function(kp_downstream_program part header)
+	set(_decl "")
+	set(_list "")
+	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
+	foreach(_name IN LISTS _names)
+		get_property(_calls GLOBAL PROPERTY KP_DM_${_name}_${part}_CALLS)
+		if(_calls)
+			string(APPEND _decl "extern const ${_kp_dm_${part}_type}\t${_calls};\t// module ${_name}\n")
+			string(APPEND _list " &${_calls},")
+		endif()
+	endforeach()
+	string(CONCAT _text
+		"// generated by the build from KP_DOWNSTREAM_DIRS (cmake/downstream.cmake): do not edit\n"
+		"${_decl}"
+		"#define ${_kp_dm_${part}_macro}${_list}\n")
+	_kp_dm_write("${header}" "${_text}")
+	kp_downstream_link(${_kp_dm_${part}_target} ${part})
+endfunction()

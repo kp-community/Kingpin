@@ -32,7 +32,7 @@ set(REF_GL_SOURCES
 	gl_imgenc.c gl_rmload.c gl_rmhd.c gl_rmgltf.c gl_rmgltfcheck.c gl_rmgltfmat.c gl_rmgltfmorph.c gl_rmgltfskin.c gl_rmmd3.c gl_rmskel.c gl_rmanim.c gl_rmprops.c
 	gl_cgltf.c gl_rmdraw.c gl_rmgpu.c gl_rworld.c gl_rovl.c gl_rdrip.c
 	gl_post.c gl_rmtest.c gl_caps.c gl_buffer.c gl_program.c gl_vstate.c
-	gl_selftest.c mikktspace.c gl_logstats.c gl_debug.c gl_clarity.c gl_crash.c gl_imgasync.c
+	gl_selftest.c mikktspace.c gl_logstats.c gl_debug.c gl_clarity.c gl_crash.c gl_imgasync.c gl_module.c
 	${REF_GL_RESOURCE}
 	# the engine's SHA-256 (qcommon/sha256.c), for gl_rovl.c's check of the map the overlay was made for
 	../qcommon/sha256.c
@@ -43,6 +43,8 @@ add_dependencies(ref_gl ref_buildid)
 # KP_GEN_DIR: kp_files.h, the Windows file names (../CMakeLists.txt)
 target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}"
 	"${KP_GEN_DIR}")
+# the downstream modules' renderer files, and the list of their calls (ref_modules.h, for gl_module.c)
+kp_downstream_program(RENDERER "${REF_GEN_DIR}/ref_modules.h")
 if(WIN32)
 	target_link_libraries(ref_gl PRIVATE kernel32 user32 gdi32 winmm)
 	# SDL3 is delay-loaded, under its new name (../win32/sys_sdldll.c): the renderer loads without it (the original

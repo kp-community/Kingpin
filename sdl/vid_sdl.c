@@ -723,6 +723,7 @@ void VID_CheckChanges (void)
 {
 	char		name[MAX_OSPATH];
 	qboolean	triedogl = false;
+	qboolean	loaded = false;		// a renderer was loaded in this call
 
 #ifdef _WIN32
 	WIN_FocusFrame ();
@@ -787,8 +788,12 @@ void VID_CheckChanges (void)
 			if (cls.state == ca_active && cls.key_dest != key_console)
 				Con_ToggleConsole_f ();
 		}
+		else
+			loaded = true;
 		cls.disable_screen = false;
 	}
+	if (loaded)
+		KP_ModulesRendererLoaded ();	// downstream modules take what they need from the new renderer
 
 	/*
 	** update our window position

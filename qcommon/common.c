@@ -364,6 +364,7 @@ void Com_Quit (void)
 {
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
+	KP_ModulesShutdown ();	// downstream modules, while the server and the client still run
 	SV_Shutdown ("Server quit\n", false);
 	CL_Shutdown ();
 
@@ -834,6 +835,8 @@ void Qcommon_Init (int argc, char **argv)
 		Cmd_AddCommand ("crash", Com_Crash_f);
 
 	FS_InitFilesystem ();
+
+	KP_ModulesStartup ();	// downstream modules: their commands and cvars exist before the config files run
 
 	Cbuf_AddText ("exec default.cfg\n");
 	Cbuf_AddText ("exec config.cfg\n");

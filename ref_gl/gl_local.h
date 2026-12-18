@@ -515,6 +515,8 @@ void V_AddBlend (float r, float g, float b, float a, float *v_blend);
 
 qboolean R_Init( void *hinstance, void *hWnd );
 void	R_Shutdown( void );
+void	R_ModulesStartup (void);		// the renderer parts of the downstream modules (gl_module.c)
+void	R_ModulesShutdown (void);
 
 void R_RenderView (refdef_t *fd);
 

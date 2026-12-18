@@ -13,6 +13,8 @@
 # top of the build tree with the SDL3 library both load (libSDL3.so.0, found through the run path $ORIGIN).
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
 # builds file for file). -DKP_BUILD_TESTS=ON builds the tests (tests/CMakeLists.txt); ctest runs them.
+# -DKP_DOWNSTREAM_DIRS=<folder>[;<folder>...] builds the modules of another project into both programs
+# (cmake/downstream.cmake); empty by default.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -21,6 +23,8 @@ option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OF
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
+include(cmake/downstream.cmake)
+kp_downstream_read()
 
 # 3.2.12 is the first SDL3 whose wheel events count whole clicks
 find_package(SDL3 3.2.12 CONFIG COMPONENTS SDL3-shared)
@@ -91,7 +95,7 @@ set(KP_ENGINE_SOURCES
 	client/snd_async.c client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
 	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c
-	qcommon/kplog.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
+	qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_deflate.c server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_SDL_SOURCES} client/vid_menu.c
@@ -109,6 +113,8 @@ add_dependencies(kingpin kp_buildid)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 set_target_properties(kingpin PROPERTIES OUTPUT_NAME "${KP_ENGINE_NAME}")
+# the downstream modules' engine files, and the list of their calls (kp_modules.h, for qcommon/kpmodule.c)
+kp_downstream_program(ENGINE "${KP_GEN_DIR}/kp_modules.h")
 # SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
 target_link_libraries(kingpin PRIVATE SDL3::SDL3)
 if(WIN32)
