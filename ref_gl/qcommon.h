@@ -22,13 +22,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // qcommon.h -- the declarations of the engine's qcommon/qcommon.h that the renderer compiles against
 
 #include "q_shared.h"
-#include "qfiles.h"
+#include "../qcommon/qfiles.h"
 
 extern	qboolean		bigendien;
 
 float	frand(void);	// 0 ti 1
-
-#define NUMVERTEXNORMALS	162
 
 _Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 qboolean	Sys_CasePath (char *path, int keep);	// path after its first keep characters: the names on disk, whatever their case (-1: none)

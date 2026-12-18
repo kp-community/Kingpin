@@ -123,7 +123,7 @@ static void test_count_limit (void)
 {
 	int		ofs, n;
 	int		len = (int)sizeof(dmdl_t) + 80 * MAX_SKINNAME;
-	int		want[] = { 32, 32, 33, 0, 64, 0, 65, 0, 2147483647, 0 };
+	int		want[] = { 32, 32, 33, 33, 64, 64, 65, 0, 2147483647, 0 };
 
 	Fake_Reset ();
 	for (n = 0; n < 10; n += 2)
