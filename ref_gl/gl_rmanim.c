@@ -16,155 +16,16 @@ See the GNU General Public License for more details.
 /*
  * gl_rmanim.c: the renderer's half of the animation layer.
  *
- *   - the parser of the sidecar's state / blend / layer lines (RM_AnimParse): a model opts into the layer by declaring them in X.frames;
+ *   - RM_AnimParse: the shell round the sidecar parser (qcommon/kpframes.c): a model opts into the layer by declaring state / blend / layer lines in
+ *     X.frames; the sound names the text gives are looked up here;
  *   - RM_AnimAttach: reads the sidecar of a model at load time into rm->anim (what refexport_t.ModelAnimDef hands the client);
  *   - the per-frame request table (refexport_t.SetEntityAnims) and the pose of a request (stage A1, below).
  *
- * The skeletal loader (gl_rmgltf.c) reads the "range" lines of the same file and ignores the lines this file reads; this parser ignores
- * "range" lines. A file with none of the new lines declares nothing: the model takes today's path.
+ * The loaders of the replacement models read the "range" lines of the same file (FRM_ParseRanges) and ignore the lines the declaration parser
+ * reads; the declaration parser ignores "range" lines. A file with none of the new lines declares nothing: the model takes today's path.
  */
 #include "gl_local.h"
 #include "gl_rmodel.h"
-
-#define ANIM_MAX_TOKENS		64
-#define ANIM_MAX_USE_DEPTH	4
-#define ANIM_MIN_PERIOD		0.001f		// a free state's period, seconds: event times are stepped by it
-
-typedef struct
-{
-	ranim_state_t	states[RANIM_MAX_STATES];	int ns;
-	ranim_blend_t	blends[RANIM_MAX_BLENDS];	int nb;
-	ranim_layer_t	layers[RANIM_MAX_LAYERS];	int nl;
-	ranim_event_t	events[RANIM_MAX_EVENTS];	int ne;		// animation events
-	ranim_mute_t	mutes[RANIM_MAX_MUTES];		int nm;
-	int				mute_line;
-	int				nsound;						// sound events (a mute needs one; eject events do not count)
-	char			file[RANIM_MAX_SOUND];		// the file being parsed, as a `use` line named it ("" for the declaration's own X.frames): where an eject event was written
-	int				blendmode;
-	int				declared;					// some new line was seen
-	int				num_frames;
-	const char		*frame_names;				// num_frames entries of 16 bytes (the model's frame names), or NULL: `states auto` needs them
-	rm_anim_use_t	use;
-	void			*ctx;
-	char			*msg;
-	int				msgsize;
-} anim_parse_t;
-
-static int Anim_Fail (anim_parse_t *P, const char *label, int lineno, const char *fmt, ...)
-{
-	char	buf[160];
-	va_list	ap;
-
-	va_start (ap, fmt);
-	vsnprintf (buf, sizeof(buf), fmt, ap);
-	va_end (ap);
-	if (P->msgsize > 0)
-		snprintf (P->msg, P->msgsize, "%s line %i: %s", label, lineno, buf);
-	return 0;
-}
-
-static int Anim_Number (const char *s, double *v)
-{
-	char	*end;
-
-	*v = strtod (s, &end);
-	return end != s && !*end && *v == *v;
-}
-
-static int Anim_Int (const char *s, long *v)
-{
-	char	*end;
-
-	*v = strtol (s, &end, 10);
-	return end != s && !*end;
-}
-
-static int Anim_FindState (const anim_parse_t *P, const char *name)
-{
-	int		i;
-
-	for (i = 0; i < P->ns; i++)
-		if (!_stricmp (P->states[i].name, name))
-			return i;
-	return -1;
-}
-
-// the declared state that holds frame f, or -1
-static int Anim_FindStateAt (const anim_parse_t *P, int f)
-{
-	int		i;
-
-	for (i = 0; i < P->ns; i++)
-		if (f >= P->states[i].first && f < P->states[i].first + P->states[i].count)
-			return i;
-	return -1;
-}
-
-// "a,b,c" -> mask bits; 0 on an unknown name (the failing name goes to *bad)
-static int Anim_StateList (const anim_parse_t *P, const char *list, unsigned *mask, char *bad, int badsize)
-{
-	char	buf[256], *p, *q;
-
-	snprintf (buf, sizeof(buf), "%s", list);
-	memset (mask, 0, sizeof(unsigned) * (RANIM_MAX_STATES / 32));
-	for (p = buf; *p; p = q)
-	{
-		int		s;
-
-		q = strchr (p, ',');
-		if (q)
-			*q++ = 0;
-		else
-			q = p + strlen (p);
-		s = Anim_FindState (P, p);
-		if (s < 0)
-		{
-			snprintf (bad, badsize, "%s", p);
-			return 0;
-		}
-		mask[s >> 5] |= 1u << (s & 31);
-	}
-	return 1;
-}
-
-static int Anim_Curve (const char *s)
-{
-	if (!_stricmp (s, "linear"))
-		return RANIM_LINEAR;
-	if (!_stricmp (s, "smooth"))
-		return RANIM_SMOOTH;
-	return -1;
-}
-
-// time in seconds 0..limit
-static int Anim_Seconds (const char *s, float limit, float *out)
-{
-	double	v;
-
-	if (!Anim_Number (s, &v) || v < 0 || v > limit)
-		return 0;
-	*out = (float)v;
-	return 1;
-}
-
-static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label, int depth);
-
-//=============================================================================
-// animation events
-
-// a sound name below sound/: relative, no "..", drive, '*' or '#', printable, a .wav or .ogg name, under 64 characters
-static int Anim_SoundName (const char *s)
-{
-	const char	*p;
-	int			n = (int)strlen (s);
-
-	if (!n || n >= RANIM_MAX_SOUND || strstr (s, "..") || s[0] == '/' || s[0] == '\\' || strchr (s, ':'))
-		return 0;
-	for (p = s; *p; p++)
-		if ((unsigned char)*p < 32 || (unsigned char)*p > 126 || *p == '"' || *p == '*' || *p == '?' || *p == '<' || *p == '>' || *p == '|' || *p == '#')
-			return 0;
-	return n > 4 && (!_stricmp (s + n - 4, ".wav") || !_stricmp (s + n - 4, ".ogg"));
-}
 
 // the sound exists (sound/NAME, or the NAME.ogg beside a .wav name); without a file system (an offline test) it is not checked
 static int Anim_SoundExists (const char *s)
@@ -186,85 +47,6 @@ static int Anim_SoundExists (const char *s)
 	return 0;
 }
 
-static int Anim_CheckSound (anim_parse_t *P, const char *what, const char *s, const char *label, int lineno)
-{
-	if (!Anim_SoundName (s))
-		return Anim_Fail (P, label, lineno, "%s: '%s' is not a sound name (a .wav or .ogg name below sound/, relative, no '..', drive, '*' or '#', under %i characters)",
-			what, s, RANIM_MAX_SOUND);
-	if (!Anim_SoundExists (s))
-		return Anim_Fail (P, label, lineno, "%s: sound/%s does not exist", what, s);
-	return 1;
-}
-
-// event frame POS sound NAME [volume DB]  |  event clip CLIP SECONDS sound NAME [volume DB]  |  event frame POS eject  |  event clip CLIP SECONDS eject
-static int Anim_ParseEvent (anim_parse_t *P, char **tok, int ntok, const char *label, int lineno)
-{
-	ranim_event_t	*e;
-	int				k;
-	double			v;
-
-	if (P->ne >= RANIM_MAX_EVENTS)
-		return Anim_Fail (P, label, lineno, "more than %i events", RANIM_MAX_EVENTS);
-	e = &P->events[P->ne];
-	memset (e, 0, sizeof(*e));
-	e->volume = 1.0f;
-	e->line = lineno;
-	if (ntok >= 3 && !_stricmp (tok[1], "frame"))
-	{
-		if (!Anim_Number (tok[2], &v))
-			return Anim_Fail (P, label, lineno, "event frame: '%s' is not a position (a frame number, decimals allowed)", tok[2]);
-		if (v < 0 || v >= P->num_frames)
-			return Anim_Fail (P, label, lineno, "event frame: position %s is outside the model's %i frames (0 to below %i)", tok[2], P->num_frames, P->num_frames);
-		e->pos = (float)v;
-		k = 3;
-	}
-	else if (ntok >= 4 && !_stricmp (tok[1], "clip"))
-	{
-		if (strlen (tok[2]) >= sizeof(e->clip))
-			return Anim_Fail (P, label, lineno, "event clip: the clip name is too long");
-		if (!Anim_Number (tok[3], &v) || v < 0 || v > 3600)
-			return Anim_Fail (P, label, lineno, "event clip: '%s' is not a time in seconds (0 or more)", tok[3]);
-		strcpy (e->clip, tok[2]);
-		e->seconds = (float)v;
-		e->pos = -1;			// resolved at load through the range lines (RM_AnimResolveEvents)
-		k = 4;
-	}
-	else
-		return Anim_Fail (P, label, lineno, "expected 'event frame POS sound NAME [volume DB]' or 'event clip CLIP SECONDS sound NAME [volume DB]' (or 'eject' in place of the sound)");
-	if (k < ntok && !_stricmp (tok[k], "eject"))
-	{
-		// a casing leaves the ejection port; the numbers are in X.eject beside the file this line is written in (checked by RM_AnimResolveEject)
-		if (k + 1 < ntok)
-			return Anim_Fail (P, label, lineno, "event eject: unexpected '%s' (an eject event takes no sound and no volume)", tok[k + 1]);
-		e->kind = RANIM_EV_EJECT;
-		snprintf (e->file, sizeof(e->file), "%s", P->file);
-		e->volume = 0;
-		P->ne++;
-		return 1;
-	}
-	if (k + 1 >= ntok || _stricmp (tok[k], "sound"))
-		return Anim_Fail (P, label, lineno, "event: expected 'sound NAME' after the position (or 'eject')");
-	if (!Anim_CheckSound (P, "event", tok[k + 1], label, lineno))
-		return 0;
-	strcpy (e->sound, tok[k + 1]);
-	k += 2;
-	if (k < ntok)
-	{
-		if (_stricmp (tok[k], "volume"))
-			return Anim_Fail (P, label, lineno, "event: expected 'volume DB' (-60 to 6) after the sound, not '%s'", tok[k]);
-		if (k + 1 >= ntok)
-			return Anim_Fail (P, label, lineno, "event: volume needs a number of dB between -60 and 6");
-		if (!Anim_Number (tok[k + 1], &v) || v < -60 || v > 6)
-			return Anim_Fail (P, label, lineno, "event: '%s' is not a volume between -60 and 6 dB", tok[k + 1]);
-		e->volume = v == 0 ? 1.0f : (float)pow (10.0, v / 20.0);
-		k += 2;
-	}
-	if (k < ntok)
-		return Anim_Fail (P, label, lineno, "event: unexpected '%s'", tok[k]);
-	P->nsound++;
-	P->ne++;
-	return 1;
-}
 
 // the eject events refer to the X.eject beside the X.frames they are written in (a `use`d file's own: the hands that `use tomgun.frames`
 // take tomgun.eject). frames_path: the game-relative name of the declaration's own X.frames. Fills def->eject; fails when the file is not named X.frames or X.eject
@@ -362,568 +144,52 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 	return 1;
 }
 
-// layer NAME rigid [offset X Y Z] [angles P Y R] hold STATES [in S] [out S] [linear|smooth]
-//                                                 shot TRIGGER [in S] [out S] [jitter J] [max N] [while STATES] [linear|smooth]
-static int Anim_ParseLayer (anim_parse_t *P, char **tok, int ntok, const char *label, int lineno)
+// the first sound of the declaration that does not exist, worded as the refusal in msg: 1 when there is one (without a file system none is missing)
+static int Anim_SoundMissing (const frm_sounds_t *sounds, char *msg, int msgsize)
 {
-	ranim_layer_t	*L;
-	int				i, k;
-	char			bad[64];
+	int		i;
 
-	if (ntok < 4)
-		return Anim_Fail (P, label, lineno, "layer: expected 'layer NAME rigid ... hold|shot ...'");
-	if (P->nl >= RANIM_MAX_LAYERS)
-		return Anim_Fail (P, label, lineno, "more than %i layers", RANIM_MAX_LAYERS);
-	if (strlen (tok[1]) >= sizeof(L->name))
-		return Anim_Fail (P, label, lineno, "layer name too long");
-	for (i = 0; i < P->nl; i++)
-		if (!_stricmp (P->layers[i].name, tok[1]))
-			return Anim_Fail (P, label, lineno, "layer '%s' is declared twice", tok[1]);
-	if (!_stricmp (tok[2], "add"))
-		return Anim_Fail (P, label, lineno, "additive clip layers are not supported");
-	if (_stricmp (tok[2], "rigid"))
-		return Anim_Fail (P, label, lineno, "layer '%s': expected 'rigid', not '%s'", tok[1], tok[2]);
-
-	L = &P->layers[P->nl];
-	memset (L, 0, sizeof(*L));
-	strcpy (L->name, tok[1]);
-	L->payload = RANIM_RIGID;
-	L->max_instances = 4;
-	k = 3;
-	while (k < ntok && (!_stricmp (tok[k], "offset") || !_stricmp (tok[k], "angles")))
-	{
-		float	*dst = !_stricmp (tok[k], "offset") ? L->offset : L->angles;
-		float	limit = dst == L->offset ? 64.0f : 45.0f;
-		int		c;
-
-		if (k + 3 >= ntok)
-			return Anim_Fail (P, label, lineno, "layer '%s': %s needs three numbers", tok[1], tok[k]);
-		for (c = 0; c < 3; c++)
+	for (i = 0; i < sounds->count; i++)
+		if (!Anim_SoundExists (sounds->list[i].name))
 		{
-			double	v;
-
-			if (!Anim_Number (tok[k + 1 + c], &v) || fabs (v) > limit)
-				return Anim_Fail (P, label, lineno, "layer '%s': '%s' is not a valid %s (at most %g)", tok[1], tok[k + 1 + c], tok[k], limit);
-			dst[c] = (float)v;
+			FRM_SoundMissing (&sounds->list[i], msg, msgsize);
+			return 1;
 		}
-		k += 4;
-	}
-	if (k >= ntok)
-		return Anim_Fail (P, label, lineno, "layer '%s': expected 'hold' or 'shot'", tok[1]);
-
-	if (!_stricmp (tok[k], "hold"))
-	{
-		L->control = RANIM_HOLD;
-		L->in = L->out = 0.1f;
-		if (k + 1 >= ntok)
-			return Anim_Fail (P, label, lineno, "layer '%s': hold needs a state list", tok[1]);
-		if (!Anim_StateList (P, tok[k + 1], L->statemask, bad, sizeof(bad)))
-			return Anim_Fail (P, label, lineno, "layer '%s': unknown state '%s'", tok[1], bad);
-		k += 2;
-	}
-	else if (!_stricmp (tok[k], "shot"))
-	{
-		L->control = RANIM_SHOT;
-		L->in = 0.02f;
-		L->out = 0.1f;
-		memset (L->statemask, 0xFF, sizeof(L->statemask));
-		if (k + 1 >= ntok)
-			return Anim_Fail (P, label, lineno, "layer '%s': shot needs a trigger", tok[1]);
-		if (!_stricmp (tok[k + 1], "enter"))
-		{
-			int		s;
-
-			if (k + 2 >= ntok || (s = Anim_FindState (P, tok[k + 2])) < 0)
-				return Anim_Fail (P, label, lineno, "layer '%s': enter needs a known state", tok[1]);
-			L->trigger = RANIM_ON_ENTER;
-			L->enter_state = s;
-			k += 3;
-		}
-		else if (!_stricmp (tok[k + 1], "frame"))
-		{
-			L->trigger = RANIM_ON_FRAME;
-			k += 2;
-			while (k < ntok)
-			{
-				long	v;
-
-				if (!Anim_Int (tok[k], &v))
-					break;
-				if (v < 0 || v >= P->num_frames)
-					return Anim_Fail (P, label, lineno, "layer '%s': frame %ld is outside the model's %i frames", tok[1], v, P->num_frames);
-				if (L->num_frames >= 8)
-					return Anim_Fail (P, label, lineno, "layer '%s': at most 8 frame numbers", tok[1]);
-				L->frames[L->num_frames++] = (short)v;
-				k++;
-			}
-			if (!L->num_frames)
-				return Anim_Fail (P, label, lineno, "layer '%s': frame needs at least one number", tok[1]);
-		}
-		else if (!_stricmp (tok[k + 1], "muzzleflash"))
-			return Anim_Fail (P, label, lineno, "layer '%s': the muzzleflash trigger is not supported", tok[1]);
-		else
-			return Anim_Fail (P, label, lineno, "layer '%s': unknown trigger '%s'", tok[1], tok[k + 1]);
-	}
-	else
-		return Anim_Fail (P, label, lineno, "layer '%s': expected 'hold' or 'shot', not '%s'", tok[1], tok[k]);
-
-	// options (both controls)
-	while (k < ntok)
-	{
-		int		cv = Anim_Curve (tok[k]);
-
-		if (cv >= 0)
-		{
-			L->curve = cv;
-			k++;
-		}
-		else if (!_stricmp (tok[k], "in") || !_stricmp (tok[k], "out"))
-		{
-			float	*dst = !_stricmp (tok[k], "in") ? &L->in : &L->out;
-
-			if (k + 1 >= ntok || !Anim_Seconds (tok[k + 1], 10, dst))
-				return Anim_Fail (P, label, lineno, "layer '%s': %s needs seconds between 0 and 10", tok[1], tok[k]);
-			k += 2;
-		}
-		else if (!_stricmp (tok[k], "jitter") && L->control == RANIM_SHOT)
-		{
-			if (k + 1 >= ntok || !Anim_Seconds (tok[k + 1], 1, &L->jitter))
-				return Anim_Fail (P, label, lineno, "layer '%s': jitter needs a number between 0 and 1", tok[1]);
-			k += 2;
-		}
-		else if (!_stricmp (tok[k], "max") && L->control == RANIM_SHOT)
-		{
-			long	v;
-
-			if (k + 1 >= ntok || !Anim_Int (tok[k + 1], &v) || v < 1 || v > RANIM_MAX_INST)
-				return Anim_Fail (P, label, lineno, "layer '%s': max needs a number between 1 and %i", tok[1], RANIM_MAX_INST);
-			L->max_instances = (int)v;
-			k += 2;
-		}
-		else if (!_stricmp (tok[k], "while") && L->control == RANIM_SHOT)
-		{
-			if (k + 1 >= ntok)
-				return Anim_Fail (P, label, lineno, "layer '%s': while needs a state list", tok[1]);
-			if (!Anim_StateList (P, tok[k + 1], L->statemask, bad, sizeof(bad)))
-				return Anim_Fail (P, label, lineno, "layer '%s': unknown state '%s'", tok[1], bad);
-			k += 2;
-		}
-		else
-			return Anim_Fail (P, label, lineno, "layer '%s': unexpected '%s'", tok[1], tok[k]);
-	}
-	if (L->control == RANIM_SHOT && L->in + L->out <= 0)
-		return Anim_Fail (P, label, lineno, "layer '%s': in + out must be above 0", tok[1]);
-	P->nl++;
-	return 1;
+	return 0;
 }
 
-// states auto [loop]: one state per run of consecutive frames whose names agree once the trailing digits are taken off (stand01, stand02 ... -> "stand";
-// "amb_stand_000" -> "amb_stand"). Frames already in a declared state are left alone (the run is cut there), so explicit `state` lines written before
-// this line take precedence. A name that is taken gets "~2", "~3" ... (the same animation name used in two places). `loop` marks all of them looping:
-// harmless for the ones that never wrap (a death), and the wrap of the ones that do is then a neighbour step, as the game's own looped animations are.
-static int Anim_AutoStates (anim_parse_t *P, int loop, const char *label, int lineno)
+// the declaration of a sidecar's text (the parser is qcommon/kpframes.c, which does no I/O): the sounds it names are looked up here, in the
+// order of the lines, and the first missing one is the refusal; else the parser's own verdict stands. One block, released with free
+ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_names, frm_read_t use, void *ctx, char *msg, int msgsize)
 {
-	int		f, nf = P->num_frames, made = 0;
-
-	if (!P->frame_names)
-		return Anim_Fail (P, label, lineno, "'states auto' needs frame names, and this model has none (an original MD2 / MDX has them, a replacement does not)");
-	for (f = 0; f < nf; )
-	{
-		char	key[32], name[32];
-		int		len, end, k, n;
-
-		memcpy (key, P->frame_names + f * 16, 16);
-		key[16] = 0;
-		len = (int)strlen (key);
-		while (len > 0 && key[len - 1] >= '0' && key[len - 1] <= '9')
-			len--;
-		key[len] = 0;
-		if (!len || Anim_FindStateAt (P, f) >= 0)
-		{
-			f++;
-			continue;
-		}
-		end = f + 1;
-		while (end < nf && Anim_FindStateAt (P, end) < 0)
-		{
-			char	k2[17];
-			int		l2;
-
-			memcpy (k2, P->frame_names + end * 16, 16);
-			k2[16] = 0;
-			l2 = (int)strlen (k2);
-			while (l2 > 0 && k2[l2 - 1] >= '0' && k2[l2 - 1] <= '9')
-				l2--;
-			k2[l2] = 0;
-			if (strcmp (k2, key))
-				break;
-			end++;
-		}
-		// a state name: the key without trailing underscores / spaces, only plain characters
-		strcpy (name, key);
-		for (n = (int)strlen (name); n > 0 && (name[n - 1] == '_' || name[n - 1] == ' '); n--)
-			name[n - 1] = 0;
-		if (!name[0])
-			strcpy (name, "state");
-		for (k = 0; name[k]; k++)
-			if (name[k] == ',' || name[k] == ' ' || name[k] == '\t' || name[k] == '#' || name[k] == ';' || name[k] == '*' || (unsigned char)name[k] < 32)
-				name[k] = '_';
-		if (Anim_FindState (P, name) >= 0)
-		{
-			char	base[32];
-			int		i;
-
-			strcpy (base, name);
-			base[26] = 0;
-			for (i = 2; i < 1000; i++)
-			{
-				snprintf (name, sizeof(name), "%s~%d", base, i);
-				if (Anim_FindState (P, name) < 0)
-					break;
-			}
-		}
-		if (P->ns >= RANIM_MAX_STATES)
-			return Anim_Fail (P, label, lineno, "'states auto' makes more than %i states (the frame names have more distinct runs than that)", RANIM_MAX_STATES);
-		{
-			ranim_state_t	*s = &P->states[P->ns++];
-
-			memset (s, 0, sizeof(*s));
-			strcpy (s->name, name);
-			s->first = (short)f;
-			s->count = (short)(end - f);
-			if (loop)
-				s->flags |= RANIM_LOOP;
-		}
-		made++;
-		f = end;
-	}
-	if (!made)
-		return Anim_Fail (P, label, lineno, "'states auto' found no frame names to group");
-	return 1;
-}
-
-static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label, int depth)
-{
-	const char	*p = text;
-	int			lineno = 0;
-
-	if (!depth && (unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
-		p += 3;		// a UTF-8 byte order mark (an editor's) is not part of the first line
-	while (*p)
-	{
-		char	line[512], *tok[ANIM_MAX_TOKENS];
-		int		n = 0, ntok = 0, comment = 0;
-		char	*q;
-
-		while (*p && *p != '\n' && (*p != ';' || comment))		// ';' ends an item, except inside a '#' comment (which runs to the end of the line)
-		{
-			if (*p == '#')
-				comment = 1;
-			if (n < (int)sizeof(line) - 1)
-				line[n++] = *p;
-			p++;
-		}
-		if (*p)
-			p++;
-		line[n] = 0;
-		lineno++;
-		q = strchr (line, '#');
-		if (q)
-			*q = 0;
-		for (q = line; *q; )
-		{
-			while (*q == ' ' || *q == '\t' || *q == '\r')
-				*q++ = 0;
-			if (!*q)
-				break;
-			if (ntok >= ANIM_MAX_TOKENS)
-				return Anim_Fail (P, label, lineno, "too many items");
-			tok[ntok++] = q;
-			while (*q && *q != ' ' && *q != '\t' && *q != '\r')
-				q++;
-		}
-		if (!ntok)
-			continue;
-
-		if (!_stricmp (tok[0], "skin"))
-			return Anim_Fail (P, label, lineno, "the 'skin' line was removed (format version 1): write 'skin = embedded' (or 'skin = PATH', 'skin = engine') in the model's X.mdx.props");
-		if (!_stricmp (tok[0], "range"))
-			continue;												// the skeletal loader's line
-		if (!_stricmp (tok[0], "use"))
-		{
-			char	*buf;
-			int		len;
-			int		ok;
-
-			P->declared = 1;
-			if (ntok != 2)
-				return Anim_Fail (P, label, lineno, "expected 'use PATH'");
-			if (!P->use)
-				return Anim_Fail (P, label, lineno, "use is not available here");
-			if (depth >= ANIM_MAX_USE_DEPTH)
-				return Anim_Fail (P, label, lineno, "use nested more than %i deep", ANIM_MAX_USE_DEPTH);
-			if (strlen (tok[1]) >= sizeof(P->file))
-				return Anim_Fail (P, label, lineno, "use: the path is %i characters or more", (int)sizeof(P->file));
-			buf = (char *)malloc (MAPPING_MAX_TEXT + 1);
-			if (!buf)
-				return Anim_Fail (P, label, lineno, "out of memory");
-			len = P->use (P->ctx, tok[1], buf, MAPPING_MAX_TEXT);
-			if (len < 0)
-			{
-				free (buf);
-				return Anim_Fail (P, label, lineno, "cannot read '%s'", tok[1]);
-			}
-			buf[len] = 0;
-			{
-				char	saved[RANIM_MAX_SOUND];
-
-				strcpy (saved, P->file);
-				snprintf (P->file, sizeof(P->file), "%s", tok[1]);
-				ok = Anim_ParseText (P, buf, tok[1], depth + 1);
-				strcpy (P->file, saved);
-			}
-			free (buf);
-			if (!ok)
-				return 0;
-			continue;
-		}
-		if (!_stricmp (tok[0], "states"))
-		{
-			P->declared = 1;
-			if (ntok < 2 || ntok > 3 || _stricmp (tok[1], "auto") || (ntok == 3 && _stricmp (tok[2], "loop")))
-				return Anim_Fail (P, label, lineno, "expected 'states auto [loop]'");
-			if (!Anim_AutoStates (P, ntok == 3, label, lineno))
-				return 0;
-			continue;
-		}
-		if (!_stricmp (tok[0], "state"))
-		{
-			ranim_state_t	*s;
-			long			first, count;
-			int				i, k;
-
-			P->declared = 1;
-			if (ntok < 4)
-				return Anim_Fail (P, label, lineno, "expected 'state NAME FIRST COUNT [loop] [free SECONDS]'");
-			if (P->ns >= RANIM_MAX_STATES)
-				return Anim_Fail (P, label, lineno, "more than %i states", RANIM_MAX_STATES);
-			if (strlen (tok[1]) >= sizeof(s->name) || strchr (tok[1], ',') || !strcmp (tok[1], "*"))
-				return Anim_Fail (P, label, lineno, "'%s' is not a valid state name", tok[1]);
-			if (Anim_FindState (P, tok[1]) >= 0)
-				return Anim_Fail (P, label, lineno, "state '%s' is declared twice", tok[1]);
-			if (!Anim_Int (tok[2], &first) || !Anim_Int (tok[3], &count))
-				return Anim_Fail (P, label, lineno, "state '%s': FIRST and COUNT must be numbers", tok[1]);
-			if (first < 0 || count < 1 || first > P->num_frames || count > P->num_frames - first)
-				return Anim_Fail (P, label, lineno, "state '%s': frames %ld + %ld do not fit the model's %i frames", tok[1], first, count, P->num_frames);
-			for (i = 0; i < P->ns; i++)
-				if (first < P->states[i].first + P->states[i].count && P->states[i].first < first + count)
-					return Anim_Fail (P, label, lineno, "state '%s' overlaps state '%s'", tok[1], P->states[i].name);
-			s = &P->states[P->ns];
-			memset (s, 0, sizeof(*s));
-			strcpy (s->name, tok[1]);
-			s->first = (short)first;
-			s->count = (short)count;
-			for (k = 4; k < ntok; k++)
-			{
-				if (!_stricmp (tok[k], "loop"))
-					s->flags |= RANIM_LOOP;
-				else if (!_stricmp (tok[k], "free"))
-				{
-					if (k + 1 >= ntok || !Anim_Seconds (tok[k + 1], 60, &s->period) || s->period <= 0)
-						return Anim_Fail (P, label, lineno, "state '%s': free needs seconds above 0", tok[1]);
-					if (s->period < ANIM_MIN_PERIOD)
-						return Anim_Fail (P, label, lineno, "state '%s': free period %s is below the minimum of %g seconds", tok[1], tok[k + 1], (double)ANIM_MIN_PERIOD);
-					s->flags |= RANIM_FREE;
-					k++;
-				}
-				else
-					return Anim_Fail (P, label, lineno, "state '%s': unexpected '%s'", tok[1], tok[k]);
-			}
-			P->ns++;
-			continue;
-		}
-		if (!_stricmp (tok[0], "blend"))
-		{
-			ranim_blend_t	*b;
-			int				e;
-
-			P->declared = 1;
-			if (ntok < 4 || ntok > 5)
-				return Anim_Fail (P, label, lineno, "expected 'blend FROM TO SECONDS [linear|smooth]'");
-			if (P->nb >= RANIM_MAX_BLENDS)
-				return Anim_Fail (P, label, lineno, "more than %i blend lines", RANIM_MAX_BLENDS);
-			b = &P->blends[P->nb];
-			memset (b, 0, sizeof(*b));
-			for (e = 0; e < 2; e++)
-			{
-				const char	*nm = tok[1 + e];
-				int			s = !strcmp (nm, "*") ? RANIM_ANY : Anim_FindState (P, nm);
-
-				if (s == -1 && strcmp (nm, "*"))
-					return Anim_Fail (P, label, lineno, "blend: unknown state '%s'", nm);
-				if (e == 0)
-					b->from = (short)s;
-				else
-					b->to = (short)s;
-			}
-			if (!Anim_Seconds (tok[3], 10, &b->seconds))
-				return Anim_Fail (P, label, lineno, "blend: '%s' is not a time between 0 and 10 seconds", tok[3]);
-			if (ntok == 5)
-			{
-				b->curve = Anim_Curve (tok[4]);
-				if (b->curve < 0)
-					return Anim_Fail (P, label, lineno, "blend: expected linear or smooth, not '%s'", tok[4]);
-			}
-			P->nb++;
-			continue;
-		}
-		if (!_stricmp (tok[0], "blendmode"))
-		{
-			P->declared = 1;
-			if (ntok != 2 || (_stricmp (tok[1], "local") && _stricmp (tok[1], "linear")))
-				return Anim_Fail (P, label, lineno, "expected 'blendmode local|linear'");
-			P->blendmode = !_stricmp (tok[1], "linear") ? RANIM_BLEND_LINEAR : RANIM_BLEND_LOCAL;
-			continue;
-		}
-		if (!_stricmp (tok[0], "layer"))
-		{
-			P->declared = 1;
-			if (!Anim_ParseLayer (P, tok, ntok, label, lineno))
-				return 0;
-			continue;
-		}
-		if (!_stricmp (tok[0], "event"))
-		{
-			P->declared = 1;
-			if (!Anim_ParseEvent (P, tok, ntok, label, lineno))
-				return 0;
-			continue;
-		}
-		if (!_stricmp (tok[0], "mute"))
-		{
-			P->declared = 1;
-			if (ntok != 3 || _stricmp (tok[1], "sound"))
-				return Anim_Fail (P, label, lineno, "expected 'mute sound NAME'");
-			if (P->nm >= RANIM_MAX_MUTES)
-				return Anim_Fail (P, label, lineno, "more than %i mute lines", RANIM_MAX_MUTES);
-			if (!Anim_CheckSound (P, "mute sound", tok[2], label, lineno))
-				return 0;
-			strcpy (P->mutes[P->nm++].sound, tok[2]);
-			if (!P->mute_line)
-				P->mute_line = lineno;
-			continue;
-		}
-		return Anim_Fail (P, label, lineno, "unknown keyword '%s'", tok[0]);
-	}
-	return 1;
-}
-
-static unsigned Anim_HashBytes (unsigned h, const void *data, int n)
-{
-	const unsigned char	*p = (const unsigned char *)data;
-
-	while (n-- > 0)
-		h = (h ^ *p++) * 16777619u;
-	return h;
-}
-
-ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_names, rm_anim_use_t use, void *ctx, char *msg, int msgsize)
-{
-	anim_parse_t	*P;
-	ranim_def_t		*def;
-	char			*mem;
-	size_t			sz;
-	unsigned		h;
+	frm_work_t		*w = (frm_work_t *)malloc (FRM_WorkSize ());
+	frm_sounds_t	*sounds = (frm_sounds_t *)malloc (sizeof(*sounds));
+	frm_input_t		in = {text, num_frames, frame_names, use, ctx};
+	ranim_def_t		*def = NULL;
+	int				r;
 
 	if (msgsize > 0)
 		msg[0] = 0;
-	P = (anim_parse_t *)calloc (1, sizeof(*P));
-	if (!P)
+	if (!w || !sounds)
 	{
 		snprintf (msg, msgsize, "out of memory");
-		return NULL;
+		goto done;
 	}
-	P->num_frames = num_frames;
-	P->frame_names = frame_names;
-	P->use = use;
-	P->ctx = ctx;
-	P->msg = msg;
-	P->msgsize = msgsize;
-	if (!Anim_ParseText (P, text, "sidecar", 0) || !P->declared)
-	{
-		free (P);
-		return NULL;
-	}
-	if (P->nm && !P->nsound)
-	{
-		// a mute without events would make the sound go missing (the events are what replaces it)
-		Anim_Fail (P, "sidecar", P->mute_line, "'mute sound' needs at least one 'event' in the same declaration (the events replace the muted sound)");
-		free (P);
-		return NULL;
-	}
-	sz = sizeof(ranim_def_t) + P->ns * sizeof(ranim_state_t) + P->nb * sizeof(ranim_blend_t) + P->nl * sizeof(ranim_layer_t)
-		+ P->ne * sizeof(ranim_event_t) + P->nm * sizeof(ranim_mute_t);
-	mem = (char *)calloc (1, sz);
-	if (!mem)
+	r = FRM_Parse (w, &in, sounds, msg, msgsize);
+	if (Anim_SoundMissing (sounds, msg, msgsize) || r < 1)
+		goto done;
+	def = (ranim_def_t *)malloc (FRM_DefSize (w));
+	if (!def)
 	{
 		snprintf (msg, msgsize, "out of memory");
-		free (P);
-		return NULL;
+		goto done;
 	}
-	def = (ranim_def_t *)mem;
-	mem += sizeof(ranim_def_t);
-	def->num_states = P->ns;
-	def->states = (const ranim_state_t *)mem;
-	memcpy (mem, P->states, P->ns * sizeof(ranim_state_t));
-	mem += P->ns * sizeof(ranim_state_t);
-	def->num_blends = P->nb;
-	def->blends = (const ranim_blend_t *)mem;
-	memcpy (mem, P->blends, P->nb * sizeof(ranim_blend_t));
-	mem += P->nb * sizeof(ranim_blend_t);
-	def->num_layers = P->nl;
-	def->layers = (const ranim_layer_t *)mem;
-	memcpy (mem, P->layers, P->nl * sizeof(ranim_layer_t));
-	mem += P->nl * sizeof(ranim_layer_t);
-	def->num_events = P->ne;
-	def->events = (const ranim_event_t *)mem;
-	memcpy (mem, P->events, P->ne * sizeof(ranim_event_t));
-	mem += P->ne * sizeof(ranim_event_t);
-	def->num_mutes = P->nm;
-	def->mutes = (const ranim_mute_t *)mem;
-	memcpy (mem, P->mutes, P->nm * sizeof(ranim_mute_t));
-	def->blendmode = P->blendmode;
+	FRM_DefWrite (w, def);
 	def->max_samples = 3;				// vertex models (RM_AnimAttach: skeletal ones 4)
-	h = RANIM_HASH_INIT;
-	h = Anim_HashBytes (h, P->states, P->ns * sizeof(ranim_state_t));
-	h = Anim_HashBytes (h, P->blends, P->nb * sizeof(ranim_blend_t));
-	h = Anim_HashBytes (h, P->layers, P->nl * sizeof(ranim_layer_t));
-	h = Anim_HashBytes (h, &P->blendmode, sizeof(P->blendmode));
-	def->hash = h ? h : 1;
-	free (P);
+done:
+	free (w);
+	free (sounds);
 	return def;
-}
-
-void RM_AnimBlend (const ranim_def_t *def, int from, int to, float *seconds, int *curve)
-{
-	int		i, best = -1;
-
-	*seconds = 0.1f;
-	*curve = RANIM_LINEAR;
-	for (i = 0; i < def->num_blends; i++)
-	{
-		const ranim_blend_t	*b = &def->blends[i];
-		int					rank;
-
-		if ((b->from != RANIM_ANY && b->from != from) || (b->to != RANIM_ANY && b->to != to))
-			continue;
-		rank = (b->from != RANIM_ANY ? 2 : 0) + (b->to != RANIM_ANY ? 1 : 0);
-		if (rank >= best)					// the most specific wins; of equals, the later line
-		{
-			best = rank;
-			*seconds = b->seconds;
-			*curve = b->curve;
-		}
-	}
 }
 
 //=============================================================================
@@ -1026,10 +292,10 @@ int RM_AnimAttach (rmodel_t *rm, const char *name, char *msg, int msgsize)
 			ri.FS_FreeFile (buf);
 		return 0;
 	}
-	if (n > MAPPING_MAX_TEXT)
+	if (n > FRM_MAX_TEXT)
 	{
 		ri.FS_FreeFile (buf);
-		snprintf (msg, msgsize, "%s is larger than %i bytes", side, MAPPING_MAX_TEXT);
+		snprintf (msg, msgsize, "%s is larger than %i bytes", side, FRM_MAX_TEXT);
 		return -1;
 	}
 	text = (char *)malloc (n + 1);

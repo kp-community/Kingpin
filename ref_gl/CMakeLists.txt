@@ -41,6 +41,8 @@ set(REF_GL_SOURCES
 	../qcommon/fmt_image.c
 	# the header and lump facts of a map file (qcommon/bsplump.c), the same source the engine's collision loader reads
 	../qcommon/bsplump.c
+	# the X.frames parser (qcommon/kpframes.c), which the engine compiles too
+	../qcommon/kpframes.c
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})

@@ -224,11 +224,12 @@ one header of the file formats), `win32/` (Windows platform code), `unix/` (Linu
 and sound through SDL3), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`,
 `m_flash.c`; the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
-`CMakeLists.txt`; its documentation is on the kp-docs site). The renderer also compiles `game/q_shared.c` and the
-platform file `win32/q_shwin.c` or `unix/q_shunix.c` (beside its own `q_shwin.c` or `q_shunix.c`: the hunk, the clock
-in seconds and the loader thread), and includes `game/q_shared.h` and `qcommon/qfiles.h`. `thirdparty/wamr/` is WAMR,
-the WebAssembly runtime the movement modules run in: the files of its release that the build uses, unchanged (its
-README says which release and how to update it).
+`CMakeLists.txt`; its documentation is on the kp-docs site). The renderer also compiles `game/q_shared.c`,
+`qcommon/kpframes.c` (the parser of a model's `.frames` file) and the platform file `win32/q_shwin.c` or
+`unix/q_shunix.c` (beside its own `q_shwin.c` or `q_shunix.c`: the hunk, the clock in seconds and the loader thread),
+and includes `game/q_shared.h` and `qcommon/qfiles.h`. `thirdparty/wamr/` is WAMR, the WebAssembly runtime the
+movement modules run in: the files of its release that the build uses, unchanged (its README says which release and
+how to update it).
 
 ## Licence
 
