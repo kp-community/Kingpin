@@ -1201,6 +1201,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/fakes_cm.h`, `unit/fakes_cm.c` | the collision model of a unit that calls it: the map is one wall, the head nodes are boxes, and the traces are the swept box against an axis aligned box that the test works out by hand (a box is never turned); linked by the tests that name it |
 | `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
 | `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
+| `unit/test_kpframes.c` | the sidecar parser (`qcommon/kpframes.c`): every keyword and its limits, the items and comments, the line and word limits, the byte order marks, `states auto`, `use` through a fake reader, the sound names the text gives, the message cuts, the declaration block, the range lines and the two queries; every refusal is checked by its whole message, the text is a heap copy of exactly its length, and damaged texts (every truncation, byte values, seeded edits) must give the same answer twice and a declaration within every limit |
 
 To add a unit test:
 

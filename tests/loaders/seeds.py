@@ -25,10 +25,12 @@ MAX_SEED = 1024 * 1024  # a harness reads no more than this
 
 NO_ORIGINAL = struct.pack("<H", 0)  # [short n][n bytes: the original]: n = 0, no original model
 RIMAGE_BYTE = {"pcx": 0, "tga": 1, "wal": 2}  # the name the image harness loads the file under
+# the kpframes harness: [frame count / 4][flags: 1 names present, 2 files for `use`], then the text, a zero byte, the used files
+KPFRAMES_HEAD = bytes([12, 3])
 RMODEL_BYTE = {"md2": 0, "mdx": 1, "sp2": 2}  # the same for the model harness
 
 TARGETS = (
-    "wav", "ogg", "image", "rimage", "cmap", "rmap", "rmodel", "mdx", "md3", "gltf", "props", "frames", "sndset", "casing",
+    "wav", "ogg", "image", "rimage", "cmap", "rmap", "rmodel", "mdx", "md3", "gltf", "props", "frames", "kpframes", "sndset", "casing",
 )  # fmt: skip
 
 
@@ -61,6 +63,7 @@ def seeds_of(rel: str, data: bytes) -> list[tuple[str, bytes]]:
             out.append(("props", NO_ORIGINAL + data))
     elif kind == "frames":
         out.append(("frames", NO_ORIGINAL + data))
+        out.append(("kpframes", KPFRAMES_HEAD + data + b"\0"))
     elif kind == "eject":
         out.append(("casing", data))
     return [(target, blob) for target, blob in out if len(blob) <= MAX_SEED]
