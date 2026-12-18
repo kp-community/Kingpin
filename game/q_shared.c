@@ -627,7 +627,7 @@ void VectorScale (vec3_t in, vec_t scale, vec3_t out)
 
 int Q_log2(int val)
 {
-	unsigned	bits = (unsigned)val;	// a shift of a negative int keeps its sign, so the loop would not end
+	unsigned	bits = (unsigned)val;
 	int			answer=0;
 
 	while (bits>>=1)

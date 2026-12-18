@@ -610,7 +610,7 @@ void VectorInverse (vec3_t v)
 
 int Q_log2(int val)
 {
-	unsigned	bits = (unsigned)val;	// a shift of a negative int keeps its sign, so the loop would not end
+	unsigned	bits = (unsigned)val;
 	int			answer=0;
 
 	while (bits>>=1)
