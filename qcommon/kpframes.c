@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.c: the parser of a model's X.frames file (kpframes.h), compiled into the renderer.
+// kpframes.c: the parser of a model's X.frames file (kpframes.h), compiled into the engine and the renderer.
 //
 // The text is split into items (a line, or the part of a line before a ';' that is outside a '#' comment), and each item
 // into words. A keyword table gives each item's first word its handler. The parser stops at its first error, and records

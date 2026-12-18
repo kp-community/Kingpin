@@ -12,10 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.h: the parser of a model's X.frames file (kpframes.c), compiled into the renderer. It reads the animation
-// declaration and the range lines, and says which state holds a frame and which blend a transition uses. It does no I/O
-// and allocates nothing: the caller gives it memory and a reader for the files `use` lines name, and checks that the
-// sound names it returns exist.
+// kpframes.h: the parser of a model's X.frames file (kpframes.c), compiled into the engine and the renderer. It reads
+// the animation declaration and the range lines, and says which state holds a frame and which blend a transition uses.
+// It does no I/O and allocates nothing: the caller gives it memory and a reader for the files `use` lines name, and
+// checks that the sound names it returns exist.
 #ifndef KPFRAMES_H
 #define KPFRAMES_H
 
