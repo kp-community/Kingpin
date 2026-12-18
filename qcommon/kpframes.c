@@ -245,7 +245,7 @@ static int Frm_SoundName (const char *s)
 	const char	*p;
 	int			n = (int)strlen (s);
 
-	if (!n || n >= RANIM_MAX_SOUND || strstr (s, "..") || s[0] == '/' || s[0] == '\\' || strchr (s, ':'))
+	if (n >= RANIM_MAX_SOUND || strstr (s, "..") || s[0] == '/' || s[0] == '\\' || strchr (s, ':'))
 		return 0;
 	for (p = s; *p; p++)
 		if (Frm_BadNameChar ((unsigned char)*p))
