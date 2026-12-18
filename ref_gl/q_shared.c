@@ -1157,7 +1157,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1168,7 +1171,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < value[valueindex] + sizeof(value[valueindex]) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1204,7 +1210,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1214,7 +1223,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < value + sizeof(value) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 

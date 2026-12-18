@@ -23,11 +23,13 @@ See the GNU General Public License for more details.
 //                       empty value                     "\a\\b\2" a is ""                       value_empty
 //                       two calls keep both results     the first pointer is still valid        value_two_buffers
 //                       a third call overwrites the 1st the third pointer is the first          value_third_overwrites
+//                       key and value of 700 chars      cut to the buffer, not copied past it   value_overlong
 //   Info_RemoveKey      present first, last, then only  the rest is kept in order               remove_positions
 //                       present in the middle           "\a\1\c\3" is left                      remove_middle
 //                       missing                         unchanged                               remove_missing
 //                       key is a prefix of another      removes only the whole key              remove_prefix
 //                       key contains '\'                ignored, unchanged                      remove_backslash_key
+//                       key and value of 700 chars      cut to the buffer, not copied past it   remove_overlong
 //   Info_SetValueForKey new key                         "" + a=1 is "\a\1"                      set_new_key
 //                       replace an existing key         removed, then appended at the end       set_replace_moves_to_end
 //                       empty value                     removes the key, writes nothing         set_empty_value_removes
@@ -155,6 +157,41 @@ static void test_value_third_overwrites (void)
 	TEST_CHECK (third == first);
 	TEST_CHECK (same (first, "three"));
 	TEST_CHECK (same (second, "two"));
+}
+
+// a key or a value longer than the readers' buffers (a string from outside the 512-byte arrays): cut, not copied past them
+static void build_overlong (char *s, const char *tail)
+{
+	strcpy (s, "\\");
+	memset (s + 1, 'k', 700);
+	strcpy (s + 701, "\\");
+	memset (s + 702, 'v', 700);
+	strcpy (s + 1402, tail);
+}
+
+static void test_value_overlong (void)
+{
+	static char	s[2048];
+
+	Fake_Reset ();
+	build_overlong (s, "\134a\134one");
+	TEST_CHECK (same (Info_ValueForKey (s, "a"), "one"));
+	TEST_CHECK (same (Info_ValueForKey (s, "missing"), ""));
+	build_overlong (s, "");
+	TEST_CHECK (same (Info_ValueForKey (s, "a"), ""));
+}
+
+static void test_remove_overlong (void)
+{
+	static char	s[2048];
+
+	Fake_Reset ();
+	build_overlong (s, "\134a\134one");
+	Info_RemoveKey (s, "a");
+	TEST_CHECK (strlen (s) == 1402);
+	build_overlong (s, "");
+	Info_RemoveKey (s, "a");
+	TEST_CHECK (strlen (s) == 1402);
 }
 
 static void test_remove_positions (void)
@@ -350,11 +387,13 @@ TEST_LIST = {
 	{ "value_empty", test_value_empty },
 	{ "value_two_buffers", test_value_two_buffers },
 	{ "value_third_overwrites", test_value_third_overwrites },
+	{ "value_overlong", test_value_overlong },
 	{ "remove_positions", test_remove_positions },
 	{ "remove_middle", test_remove_middle },
 	{ "remove_missing", test_remove_missing },
 	{ "remove_prefix", test_remove_prefix },
 	{ "remove_backslash_key", test_remove_backslash_key },
+	{ "remove_overlong", test_remove_overlong },
 	{ "set_new_key", test_set_new_key },
 	{ "set_replace_moves_to_end", test_set_replace_moves_to_end },
 	{ "set_empty_value_removes", test_set_empty_value_removes },
