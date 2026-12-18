@@ -47,7 +47,6 @@ static int Anim_SoundExists (const char *s)
 	return 0;
 }
 
-
 // the eject events refer to the X.eject beside the X.frames they are written in (a `use`d file's own: the hands that `use tomgun.frames`
 // take tomgun.eject). frames_path: the game-relative name of the declaration's own X.frames. Fills def->eject; fails when the file is not named X.frames or X.eject
 // does not exist (checked through ri.FS_FileGamedir; without a file system, as in the offline test, only the name is derived), or when the events come from two files.
@@ -145,7 +144,7 @@ int RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int m
 }
 
 // the first sound of the declaration that does not exist, worded as the refusal in msg: 1 when there is one (without a file system none is missing)
-static int Anim_SoundMissing (const frm_sounds_t *sounds, char *msg, int msgsize)
+static int Anim_FirstMissing (const frm_sounds_t *sounds, char *msg, int msgsize)
 {
 	int		i;
 
@@ -176,7 +175,7 @@ ranim_def_t *RM_AnimParse (const char *text, int num_frames, const char *frame_n
 		goto done;
 	}
 	r = FRM_Parse (w, &in, sounds, msg, msgsize);
-	if (Anim_SoundMissing (sounds, msg, msgsize) || r < 1)
+	if (Anim_FirstMissing (sounds, msg, msgsize) || r < 1)
 		goto done;
 	def = (ranim_def_t *)malloc (FRM_DefSize (w));
 	if (!def)
