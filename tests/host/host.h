@@ -67,6 +67,7 @@ const char	*Host_GameLibrary (void);	// server mode: the game library played in 
 // client.c
 void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its configstrings, one cs line each
 int		Host_ClientActive (void);
+void	Host_FrameEventsInit (void);	// frameevents.c: the command host_frameevents
 
 // ref_null.c: the null renderer; the cvars null_digest and null_trace name the files it writes each frame's section
 // hashes and its sections in full to

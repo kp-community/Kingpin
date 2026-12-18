@@ -237,6 +237,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
+| `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
@@ -493,6 +494,11 @@ python3 tests/host/play.py scenes --kphost build/linux-gcc/tests/host/kphost --g
 `--explain` explains each failed scene at once (as `play.py explain --scene NAME`): it builds `kphost` at the commit
 that last changed the scene's hash file, plays the scene in both and writes the field diff to
 `<out>/explain/<scene>.txt`. `ctest -L scenes` runs only the scenes.
+
+The console command `host_frameevents` (`host/frameevents.c`) is the host's own: `on` registers two observers of the client's
+frame events (`client/kpframe.h`) that count the events and check their order, `off` removes the first, and with no
+argument it prints what they saw since the last print (the scenes `frame_events`, `frame_events_demo` and `casings_pause`
+use it); no scene registers them otherwise, and the command is not in the game itself.
 
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it

@@ -1498,6 +1498,136 @@ def demo_rewind() -> Scene:
     return s
 
 
+# ---- the frame events (client/kpframe.c; host_frameevents: host/frameevents.c) ----
+
+
+def events_line(begin: int, end: int, frameend: int, flags: int, epoch: int, *, added: int | None = None) -> str:
+    """host_frameevents' summary of an interval: two observers saw the same counts in the order they registered, the
+    first added an entity at each SceneEnd, the events of one frame shared one framecount, and the add from the command
+    itself, outside the events, was refused"""
+    return (
+        f"host_frameevents begin {begin} end {end} frameend {frameend} flags {flags} epoch {epoch} eyes 0 order ab "
+        f"added {end if added is None else added} refused 0 outside 0"
+    )
+
+
+KPF_ACTIVE, KPF_PAUSED, KPF_DEMO = 1, 2, 4
+
+
+@scene
+def frame_events() -> Scene:
+    """The client's frame events: two observers registered by host_frameevents are called, A before B, at each scene
+    built (SceneBegin and SceneEnd) and after each frame drawn (FrameEnd). While the game is paused (the pause command
+    takes in kphost) no scene is built and FrameEnd still comes with the paused flag; so it does in the main menu, which
+    also pauses a single-player game; a map change raises the epoch; once A is removed B goes on alone; with no game
+    FrameEnd comes with no flags. A adds a box in front of the view at each SceneEnd."""
+    s = new(frame_events, frames=700)
+    s.cl(150, "host_frameevents on")
+    s.cl(200, "host_frameevents")
+    s.cl(210, "pause")
+    s.cl(211, "host_frameevents")
+    s.cl(260, "host_frameevents")
+    s.cl(270, "pause")
+    s.cl(271, "host_frameevents")
+    s.cl(320, "host_frameevents")
+    s.cl(330, "map gen_rooms2")
+    s.cl(450, "host_frameevents")
+    s.cl(460, "host_key esc")
+    s.cl(461, "host_frameevents")
+    s.cl(510, "host_frameevents")
+    s.cl(520, "host_key esc")
+    s.cl(530, "host_frameevents off")
+    s.cl(531, "host_frameevents")
+    s.cl(580, "host_frameevents")
+    s.cl(590, "disconnect")
+    s.cl(591, "host_frameevents")
+    s.cl(640, "host_frameevents")
+    # one line for each print above: the interval since the print before it. The epoch is 1 from the connection, 2 after
+    # the map change and 3 after the disconnect. The frame of the disconnect does not run (the rate limit of a client
+    # with no server), so that interval has 10 frames of the 11.
+    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
+    s.prints += [
+        events_line(50, 50, 50, on, 1),  # 50 frames, each a scene
+        events_line(10, 10, 11, paused, 1),  # the pause comes in the 11th frame: no scene in it
+        events_line(0, 0, 49, paused, 1),  # paused: FrameEnd only
+        events_line(1, 1, 11, paused, 1),  # unpaused in the 11th frame
+        events_line(49, 49, 49, on, 1),
+        events_line(109, 109, 112, on, 2),  # the map change: frames of the loading plaque have no scene
+        events_line(10, 10, 11, paused, 2),  # the menu pauses a single-player game
+        events_line(0, 0, 49, paused, 2),  # in the menu: FrameEnd only
+        events_line(11, 11, 21, paused, 2, added=10),  # the menu closes; A is removed before the last frame
+        events_line(49, 49, 49, on, 2, added=0),  # B alone
+        events_line(10, 10, 10, on, 2, added=0),
+        events_line(0, 0, 49, 0, 3),  # no game: FrameEnd with no flags
+    ]
+    return s
+
+
+@scene
+def frame_events_demo() -> Scene:
+    """The frame events in a demo: the same observers are called with the demo flag while a recording made in the
+    session is played, and a notch of the wheel that goes back a second raises the epoch."""
+    s = new(frame_events_demo, frames=700)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
+    s.cl(30, "set cl_demowait 1")
+    s.cl(40, "host_frameevents on")
+    s.cl(60, "record rw")
+    s.cl(190, "stop")
+    s.cl(200, "demomap rw.dm2")
+    s.cl(201, "host_frameevents")
+    s.cl(260, "host_frameevents")
+    s.cl(330, "host_key mwheel_d")  # half speed
+    s.cl(359, "host_frameevents")
+    s.cl(360, "host_key mwheel_d")  # back one second
+    s.cl(380, "host_frameevents")
+    # kphost's demo playback draws no scene (the screen stays disabled, as in demo_rewind), so only FrameEnd comes, with
+    # the demo flag; the epoch goes up at the demo's start and with the notch that goes back
+    demo = KPF_ACTIVE | KPF_DEMO
+    s.prints += [
+        events_line(161, 161, 161, KPF_ACTIVE, 1),
+        events_line(0, 0, 50, demo, 2),
+        events_line(0, 0, 99, demo, 2),
+        events_line(0, 0, 21, demo, 3),
+    ]
+    return s
+
+
+@scene
+def casings_pause() -> Scene:
+    """The casings through a pause: the view weapon's eject events throw casings as in casings_eject; the game is paused
+    while they are in the air and cl_casinglist shows the same counts before and during the pause; after the pause
+    the ejections go on."""
+    s = new(casings_pause, frames=480)
+    s.home_files[BOX_FRAMES] = "event frame 0.5 eject\nevent frame 2.5 eject\n"
+    s.home_files[BOX_EJECT] = EJECT_FILE
+    s.cl(20, "set cl_casingseed 7")
+    s.sv(0, "model", BOX)
+    s.sv(ENTER, "ps", "gun", BOX)
+    s.sv(ENTER, "ps", "part", 0, BOX)
+    for k in range(40):
+        s.sv(ENTER + 2 + k, "ps", "gunframe", k % 4)
+    s.cl(300, "cl_casinglist")
+    s.cl(300, "pause")
+    s.cl(360, "cl_casinglist")
+    s.cl(361, "pause")
+    s.cl(430, "cl_casinglist")
+    held = [
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 10 ejected, 10 live",
+        casing_counts(events=10, ejected=10, expired=0, impacts=11, rests=1),
+    ]
+    # after the pause the ejections go on (14 events, 7 casings gone); the counters line also shows the pause counted
+    # as 405 dropped steps of the casings' clock (a hitch)
+    s.prints += [
+        *held,
+        f"{BOX_EJECT}: model {CUBE}, port 8 -4 0, 14 ejected, 7 live",
+        casing_counts(events=14, ejected=14, expired=7, impacts=19, rests=2).replace(
+            "hitch steps dropped 0", "hitch steps dropped 405"
+        ),
+    ]
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
