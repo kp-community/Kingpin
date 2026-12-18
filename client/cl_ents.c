@@ -2642,10 +2642,7 @@ qboolean CL_ViewDragging (void)
 // the view looks where the hand-turned angles say
 static void CL_ViewDragAngles (void)
 {
-	if (cl.viewangles[PITCH] > 89)
-		cl.viewangles[PITCH] = 89;
-	if (cl.viewangles[PITCH] < -89)
-		cl.viewangles[PITCH] = -89;
+	cl.viewangles[PITCH] = PM_ClampPitch (cl.viewangles[PITCH]);
 	VectorCopy (cl.viewangles, cl.refdef.viewangles);
 }
 

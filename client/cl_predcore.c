@@ -228,10 +228,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 		{
 			for (i=0 ; i<3 ; i++)
 				p->angles[i] = SHORT2ANGLE((short)(cmd->angles[i] + pm.s.delta_angles[i]));
-			if (p->angles[PITCH] > 89 && p->angles[PITCH] < 180)
-				p->angles[PITCH] = 89;
-			else if (p->angles[PITCH] < 271 && p->angles[PITCH] >= 180)
-				p->angles[PITCH] = 271;
+			p->angles[PITCH] = PM_ClampPitch (p->angles[PITCH]);
 		}
 	}
 	return true;
