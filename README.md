@@ -74,7 +74,7 @@ same build) are at its top, side by side as in the game folder, each with its sy
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
 
-The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.0+<commit>`,
+The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.1+<commit>`,
 with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
 only, to compare two builds file for file.
 

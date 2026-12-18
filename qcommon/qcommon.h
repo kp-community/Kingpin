@@ -26,7 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log; its major.minor (Com_VersionNumber) is the version cvar, the userinfo "ver" and the GameSpy gamever.
-#define	KP_RELEASE	"1.22.0"
+#define	KP_RELEASE	"1.22.1"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
