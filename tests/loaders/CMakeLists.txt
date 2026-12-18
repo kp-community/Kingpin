@@ -131,7 +131,7 @@ endforeach()
 
 # the collision answers on the original game's maps (retail.py, tests/README.md): kpcmodel on every platform and kphost
 # where it builds; skipped without a game folder holding the retail pak
-set(_retail "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}"
+set(_retail "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check "--game=${KP_GAME_DIR}"
 	--timeout ${_loader_seconds})
 add_test(NAME loader.retail.ctrace COMMAND ${_retail} --exe $<TARGET_FILE:kpcmodel> --out "${CMAKE_CURRENT_BINARY_DIR}/retail")
 set_tests_properties(loader.retail.ctrace PROPERTIES LABELS "loader;retail" TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
