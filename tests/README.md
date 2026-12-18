@@ -1086,10 +1086,6 @@ x86, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors
 gives the same bits. Where a platform's arithmetic would give other bits, its own line is kept after the common one as
 `CASE N@PLATFORM answer` (for example `@msvc-x86`), and that platform is held to it.
 
-The coverage of `cmodel.c` by these groups was measured with clang's source-based coverage (not part of the tests): every
-region and every branch outcome of the query functions, but the unreachable ones (an axial plane given
-to the full side test, a clamp both of whose ends are caught earlier).
-
 `check` fails on a hand value that is not the answer's (with the decimals beside the bits), on a changed or missing
 pinned line, and on a pinned line no query makes. `check --bless --exe PROGRAM` writes the group's file, only when every
 hand value holds and a second run gives the same lines; it keeps the platform lines already there. `check --bless

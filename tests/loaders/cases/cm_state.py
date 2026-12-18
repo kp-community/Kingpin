@@ -91,8 +91,8 @@ def null_name_cases() -> Iterator[Case]:
     yield room_case(
         "cm.nm.null_name",
         "CM-NM-1",
-        "a NULL name loaded after a map (the cinematic servers' call): the same empty map as the name '', whatever "
-        "map and cache the call finds, with checksum 0",
+        "a NULL name loaded after a map: the empty map, as for the name '' (a NULL name is not compared with the "
+        "cached map's), with checksum 0",
         [
             Query("load NULL", golden="the empty map", setup=True),
             Query(trace((0, 0, 0), (100, 0, 0)), q.nohit((0, 0, 0))),

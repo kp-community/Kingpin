@@ -1594,7 +1594,7 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 
 	if (rotated && trace.fraction != 1.0)
 	{
-		// turn the normal back with the inverse of the rotation above (its transpose), for any combination of angles
+		// turn the normal back into the world: the inverse of the rotation above is its transpose
 		VectorCopy (trace.plane.normal, temp);
 		for (i=0 ; i<3 ; i++)
 			trace.plane.normal[i] = temp[0]*forward[i] - temp[1]*right[i] + temp[2]*up[i];
