@@ -87,6 +87,22 @@ def empty_cases() -> Iterator[Case]:
     )
 
 
+def null_name_cases() -> Iterator[Case]:
+    yield room_case(
+        "cm.nm.null_name",
+        "CM-NM-1",
+        "a NULL name loaded after a map (the cinematic servers' call): the same empty map as the name '', whatever "
+        "map and cache the call finds, with checksum 0",
+        [
+            Query("load NULL", golden="the empty map", setup=True),
+            Query(trace((0, 0, 0), (100, 0, 0)), q.nohit((0, 0, 0))),
+            Query("pvs 0", {"row": "ff"}),
+            Query("inline *1", {"drop": "1", "msg": "CM_InlineModel: bad number: *1, map '' has 0 brush models"}),
+            Query("counts", {"clusters": "1", "models": "0", "entlen": "0"}),
+        ],
+    )
+
+
 def order_cases() -> Iterator[Case]:
     hit_nx = hit(fr(2047, 8192), (255.96875, 0, 0), ("nx", -256), S["nx"], 1)
     hit_box = hit(fr(1535, 8192), (239.96875, 0, 0), ("nx", -256), S["nx"], 1)
@@ -267,6 +283,7 @@ def extra_cases() -> Iterator[Case]:
 def cases() -> Iterator[Case]:
     yield from hull_cases()
     yield from empty_cases()
+    yield from null_name_cases()
     yield from order_cases()
     yield from map_cases()
     yield from extra_cases()

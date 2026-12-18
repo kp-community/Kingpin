@@ -15,13 +15,14 @@ solid, x -32..32, y -8..8, z -64..64, in its own frame). A model is moved by its
 (pitch, yaw, roll in degrees); a trace is made in the model's frame and its end point is worked out again in the
 world's from the fraction. A sweep that is exact in the model's frame (a power of two long, from a multiple of 1/32)
 is worked out here as in cm_trace.py; one through a turned model is near its answer by the tolerances of
-cm_trace2.py (the angles' sines and cosines are not exact). The normal of a hit is turned back with the negated
-angles, which is the inverse for a turn about one axis only; the plane's distance stays the model's own."""
+cm_trace2.py (the angles' sines and cosines are not exact). The normal of a hit is turned back with the inverse of
+the rotation that brought the trace into the model's frame (for any pitch, yaw and roll); the plane's distance stays the
+model's own."""
 
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Query
-from loaders.cases.cm_trace import BOX, PLAYER_BOX, SHOT, fr, hit, lined, room_case, trace
+from loaders.cases.cm_trace import BOX, PLAYER_BOX, fr, hit, lined, room_case, trace
 from loaders.cases.cm_trace2 import POS, UNIT, F
 from loaders.formats import cmgeom as geom
 from loaders.formats import cmquery as q
@@ -85,8 +86,9 @@ def plain_cases() -> Iterator[Case]:
 
 
 def turn_cases() -> Iterator[Case]:
-    # a sweep along the model's x axis (the world's direction depends on the angles), 96 before the door's -x face: d1 =
-    # 64 to the face at -32 and a sweep of 256 give f = (64 - 1/32) / 256 and a stop at -32.03125 in the model's frame
+    # a sweep along the model's x axis (the world's direction depends on the angles), 96 before the door's -x face:
+    # d1 = 64 to the face at -32 and a sweep of 256 give f = (64 - 1/32) / 256 and a stop at -32.03125 in the model's
+    # frame
     f_x = 2047 / 8192
     nx = ("nx", 32)
     d = ("t2/d_nx", 0, 0)
@@ -122,7 +124,8 @@ def turn_cases() -> Iterator[Case]:
         ),
     )
     # yaw 30: the sweep (-96, 0, 0) to (160, 0, 0) of the model's frame is, in the world's, the same turned by 30
-    # degrees about z: (x, y) -> (x cos 30 - y sin 30, x sin 30 + y cos 30)
+    # degrees
+    # about z: (x, y) -> (x cos 30 - y sin 30, x sin 30 + y cos 30)
     yaw = geom.matrix(0, 30, 0)
     start_w = geom.unapply(yaw, (-96, 0, 0))
     end_w = geom.unapply(yaw, (160, 0, 0))
@@ -138,24 +141,20 @@ def turn_cases() -> Iterator[Case]:
         "turned by the same angle (the inputs are the nearest floats to it)",
         lined([(trace(s30, e30, head="model:1", org=ORG, ang=(0, 30, 0)), turned(f_x, at, normal_w, nx, d))]),
     )
-    # about all three axes: the positions are those of the turned sweep; the normal is the engine's own turning back by
-    # the negated angles, which for a turn about more than one axis is not the face's normal in the world, so its answer
-    # has no hand value
+    # about all three axes: the positions and the normal are those of the turned sweep and face
     angles = (20, 40, 10)
     mat = geom.matrix(*angles)
     s3 = tuple(q.f32(ORG[i] + geom.unapply(mat, (-96, 0, 0))[i]) for i in range(3))
     e3 = tuple(q.f32(ORG[i] + geom.unapply(mat, (160, 0, 0))[i]) for i in range(3))
     at3 = tuple(ORG[i] + geom.unapply(mat, (-32.03125, 0, 0))[i] for i in range(3))
-    got = turned(f_x, at3, (0, 0, 0), nx, d)
-    near = {k: v for k, v in got.near.items() if k != "pn"}
+    normal3 = geom.unapply(mat, (-1, 0, 0))
     yield room_case(
         "cm.tt.all_angles",
         "CM-TT-4",
-        "the door turned by pitch 20, yaw 40, roll 10, swept along its own x axis: the fraction and the end point are "
-        "near the model's sweep turned the same way; the normal is the face's turned back with the negated angles, "
-        "which is the inverse only for a turn about one axis, so for these angles it is not the face's normal in the "
-        "world (a pinned quirk: -0.72 -0.68 0.15 where the face's is -0.72 -0.60 0.34)",
-        lined([(trace(s3, e3, head="model:1", org=ORG, ang=angles), Query("", got.hand, near=near))]),
+        "the door turned by pitch 20, yaw 40, roll 10, swept along its own x axis: the fraction, the end point and the "
+        "normal are near the model's sweep and -x face turned the same way (the normal is turned back with the inverse "
+        "of the rotation that brought the trace into the model's frame: -0.72 -0.60 0.34)",
+        lined([(trace(s3, e3, head="model:1", org=ORG, ang=angles), turned(f_x, at3, normal3, nx, d))]),
     )
 
 
@@ -163,8 +162,8 @@ def plane_cases() -> Iterator[Case]:
     yield room_case(
         "cm.tt.plane_distance",
         "CM-TT-5",
-        "a hit on the turned door (yaw 90): the plane's distance stays the door's own (32 for its -x face, not moved "
-        "by its origin or its turn), its type and sign bits are the door's, and the normal is turned back",
+        "a hit on the turned door (yaw 90): the plane's distance stays the door's own (32 for its -x face, not "
+        "moved by its origin or its turn), its type and sign bits are the door's, and the normal is turned back",
         lined(
             [
                 (
@@ -203,7 +202,7 @@ def miss_cases() -> Iterator[Case]:
         [
             Query(box, {"head": str(nodes)}),
             Query(
-                trace((-64, 0, 0), (64, 0, 0), mask=SHOT, head="box", org=(0, 0, 0), ang=(0, 90, 0)),
+                trace((-64, 0, 0), (64, 0, 0), mask=0x6000003, head="box", org=(0, 0, 0), ang=(0, 90, 0)),
                 hull,
             ),
         ],
@@ -233,8 +232,8 @@ def point_cases() -> Iterator[Case]:
         "cm.tp.door",
         "CM-TP-1",
         "the contents of a point in the door moved to (512, 512, 0), and turned by yaw 90 there: a point 20 along the "
-        "world's y is inside the turned door (its x axis) and one 20 along the world's x is not (the door is 8 wide in "
-        "its y); unturned it is the other way",
+        "world's y is inside the turned door (its x axis) and one 20 along the world's x is not (the door is 8 wide "
+        "in its y); unturned it is the other way",
         [
             Query(tpoint((512, 512, 0), "model:1", ORG, (0, 0, 0)), {"ct": "1"}),
             Query(tpoint((552, 512, 0), "model:1", ORG, (0, 0, 0)), {"ct": "0"}),

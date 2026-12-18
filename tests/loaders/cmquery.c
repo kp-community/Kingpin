@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
 // answered "KIND drop=1 msg=..." and the next query runs on what the drop left. The language (the first word of a line;
 // # starts a comment):
 //
-//   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name) or a name
+//   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name), NULL (no name) or a name
 //   trace S E MINS MAXS head=H mask=M      CM_BoxTrace         ttrace: the same with org=O ang=A (CM_TransformedBoxTrace)
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
@@ -450,6 +450,8 @@ static void Load (void)
 		name = case_map;
 	else if (!strcmp (name, "-"))
 		name = "";
+	else if (!strcmp (name, "NULL"))
+		name = NULL;
 	world = CM_LoadMap ((char *)name, KeyInt ("cl", 0) != 0, &checksum);
 	fprintf (out, "load ok checksum=%u\n", checksum);
 }

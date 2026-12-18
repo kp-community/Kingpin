@@ -20,6 +20,12 @@ cm.nm.empty_map 7 conn c=1
 cm.nm.empty_map 8 areabits n=1 bits=01 guard=ok
 cm.nm.empty_map 9 inline drop=1 msg="CM_InlineModel: bad number: *1, map '' has 0 brush models"
 cm.nm.empty_map 10 counts clusters=1 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=107
+cm.nm.null_name 0 load ok checksum=1852309126
+cm.nm.null_name 1 load ok checksum=0
+cm.nm.null_name 2 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.nm.null_name 3 pvs row=ff
+cm.nm.null_name 4 inline drop=1 msg="CM_InlineModel: bad number: *1, map '' has 0 brush models"
+cm.nm.null_name 5 counts clusters=1 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=107
 cm.st.twice 0 load ok checksum=1852309126
 cm.st.twice 1 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
 cm.st.twice 2 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0

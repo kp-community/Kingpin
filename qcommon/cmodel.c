@@ -645,7 +645,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 	map_noareas = Cvar_Get ("map_noareas", "0", 0);
 
-	if (  !strcmp (map_name, name) && (clientload || !Cvar_VariableValue ("flushmap")) )
+	if (  name && !strcmp (map_name, name) && (clientload || !Cvar_VariableValue ("flushmap")) )
 	{
 		*checksum = last_checksum;
 		if (!clientload)
@@ -1558,10 +1558,10 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 {
 	trace_t		trace;
 	vec3_t		start_l, end_l;
-	vec3_t		a;
 	vec3_t		forward, right, up;
 	vec3_t		temp;
 	qboolean	rotated;
+	int			i;
 
 	// subtract origin offset
 	VectorSubtract (start, origin, start_l);
@@ -1594,14 +1594,10 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 
 	if (rotated && trace.fraction != 1.0)
 	{
-		// FIXME: figure out how to do this with existing angles
-		VectorNegate (angles, a);
-		AngleVectors (a, forward, right, up);
-
+		// turn the normal back with the inverse of the rotation above (its transpose), for any combination of angles
 		VectorCopy (trace.plane.normal, temp);
-		trace.plane.normal[0] = DotProduct (temp, forward);
-		trace.plane.normal[1] = -DotProduct (temp, right);
-		trace.plane.normal[2] = DotProduct (temp, up);
+		for (i=0 ; i<3 ; i++)
+			trace.plane.normal[i] = temp[0]*forward[i] - temp[1]*right[i] + temp[2]*up[i];
 	}
 
 	trace.endpos[0] = start[0] + trace.fraction * (end[0] - start[0]);

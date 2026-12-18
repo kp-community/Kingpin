@@ -9,12 +9,12 @@ cm.tt.single_angles 0 load ok checksum=1852309126
 cm.tt.single_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,43effc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.single_angles 2 ttrace ss=0 as=0 fr=3e7fe000 end=44080200,44000000,00000000 pn=3f800000,33bbbd2e,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.single_angles 3 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,44080200,00000000 pn=b24cde2e,3f800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
-cm.tt.single_angles 4 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,44000000,42002000 pn=333bbd2e,80000000,3f800000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 4 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,44000000,42002000 pn=333bbd2e,00000000,3f800000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.single_angles 5 ttrace ss=0 as=0 fr=3efff000 end=44000000,43dffc00,00000000 pn=00000000,bf800000,b33bbd2e pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/d_pz" sf=0 sv=0 ct=1 ent=0
 cm.tt.yaw_30 0 load ok checksum=1852309126
 cm.tt.yaw_30 1 ttrace ss=0 as=0 fr=3e7fdffe end=43f2214c,43f7fe00,00000000 pn=bf5db3d7,bf000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.all_angles 0 load ok checksum=1852309126
-cm.tt.all_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=43f478a1,43f65382,412f490c pn=bf3847d9,bf2db363,3e15eabf pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.all_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=43f478a1,43f65382,412f490c pn=bf3847d9,bf1aa13c,3eaf1d43 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.plane_distance 0 load ok checksum=1852309126
 cm.tt.plane_distance 1 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,43effc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.no_hit_turned 0 load ok checksum=1852309126
