@@ -1358,8 +1358,8 @@ def sound_loop_empty() -> Scene:
 def sound_table_full() -> Scene:
     """The server sends `play` lines with 1600 new sound names, more than the client's sound table holds (1536 with
     the map's own), then changes ten sound configstrings to new names: each name the table has no room for is not
-    loaded, with a line saying so, and the game goes on. The map then changes to one with a loop sound of its own,
-    which the client registers in place of the sounds of the map before."""
+    loaded, with a line saying so, and the game goes on. The map then changes to one with a sound of its own (an
+    entity's sound as the map spawns), which the client registers in place of the sounds of the map before."""
     s = new(sound_table_full, frames=700)
     names = [f"z{k:04d}" for k in range(1600)]
     for k in range(0, len(names), 35):  # (a scene line holds at most 255 characters)
@@ -1368,7 +1368,7 @@ def sound_table_full() -> Scene:
         s.sv(ENTER + 25, "cs", "sound", 300 + k, f"gen/cs{k}.wav")
     s.sv(ENTER + 30, "changemap", MAP)
     s.sv(0, "spawn", 3, BOX, 128, 128, 24)
-    s.sv(0, "set", 3, "sound", "gen/fresh.wav")
+    s.sv(0, "sound", 3, 0, "gen/fresh.wav", 1, 0, 0)
     s.cl(640, "soundlist")
     s.prints += [
         "WARNING: the sound table is full (1536 sounds), z1599.wav is not loaded",
