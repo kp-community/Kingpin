@@ -1124,8 +1124,9 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | Path | What |
 |---|---|
 | `unit/acutest.h` | the test framework (not changed) |
-| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`), and the few functions of `q_shared.c` the units use |
+| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
+| `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
 
 To add a unit test:
 
