@@ -1085,7 +1085,7 @@ static void Run_Sidecar (const char *loader, const char *file)
 			}
 		}
 		text = TextOf (file, &len);
-		Side_Frames (results, case_name, text, frames, frame_names, ArgInt ("use", 0));
+		Side_Frames (results, case_name, text, frames, frame_names, ArgInt ("use", 0), ArgInt ("files", 1));
 		free (text);
 		free (frame_names);
 	}
