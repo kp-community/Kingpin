@@ -20,7 +20,8 @@
 # (renderer, REF_MODULE_LIST), read by qcommon/kpmodule.c and ref_gl/gl_module.c.
 #
 # Used by CMakeLists.txt (kp_downstream_read, then kp_downstream_program for kingpin), ref_gl/CMakeLists.txt
-# (kp_downstream_program for ref_gl) and tests/host/CMakeLists.txt (kp_downstream_link for the test host). The
+# (kp_downstream_program for ref_gl), tests/host/CMakeLists.txt and tests/loaders/CMakeLists.txt (kp_downstream_link for
+# the test host and the loader tests' renderer, which compile the programs' sources again). The
 # reading and checking also run under cmake -P (the tests of the checks), with no targets.
 
 set(KP_DOWNSTREAM_DIRS "" CACHE STRING
@@ -118,7 +119,7 @@ function(kp_downstream_identity)
 	get_property(_set GLOBAL PROPERTY KP_DM_ID_DIR SET)
 	if(_set)
 		get_property(_other GLOBAL PROPERTY KP_DM_ID_DIR)
-		_kp_dm_fail("a second identity block (the first is in ${_other}); a build has at most one")
+		_kp_dm_fail("a second identity block, after the one in ${_other}: a build has at most one")
 	endif()
 	if(_a_UNPARSED_ARGUMENTS)
 		_kp_dm_fail("kp_downstream_identity: unknown arguments ${_a_UNPARSED_ARGUMENTS}")
@@ -247,7 +248,8 @@ function(kp_downstream_link target part)
 		if(_files)
 			_kp_dm_objects(${_name} ${part} _lib)
 			get_property(_libs GLOBAL PROPERTY KP_DM_${_name}_LIBRARIES)
-			target_sources(${target} PRIVATE "$<TARGET_OBJECTS:${_lib}>")
+			# link items, not sources: the program's SOURCES stay its own files (tests/loaders compiles ref_gl's again)
+			target_link_libraries(${target} PRIVATE "$<TARGET_OBJECTS:${_lib}>")
 			foreach(_l IN LISTS _libs)
 				target_link_libraries(${target} PRIVATE "$<LINK_ONLY:${_l}>")
 			endforeach()

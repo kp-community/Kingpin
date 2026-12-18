@@ -27,6 +27,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/hashes/windows-retail/` | the retail scenes' hash files |
 | `host/`, `game/` | the headless test host and its stub game (see "The headless test host") |
 | `unit/` | the unit tests, one program per unit, with Acutest (see "Unit tests") |
+| `downstream/` | the build entry for downstream projects and its example downstream (`downstream/README.md`) |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
