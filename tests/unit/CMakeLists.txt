@@ -16,6 +16,7 @@ function(kp_unit_test name)
 	set_tests_properties(unit.${name} PROPERTIES LABELS unit TIMEOUT 60)
 endfunction()
 
+kp_unit_test(qmath)
 kp_unit_test(netchan ../../qcommon/net_chan.c ../../qcommon/msg.c)
 kp_unit_test(master ../../client/cl_master.c ../../client/cl_srvlist.c fake_tcp.c)
 kp_unit_test(srvlist ../../client/cl_srvlist.c)
