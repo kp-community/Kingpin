@@ -454,7 +454,7 @@ cl 140 +forward
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
   `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound), `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
-  `fogval2`, `sky`, `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
+  `fogval2`, `sky`, `statusbar`, `light`, `sound`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
   `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`, `pm_flags`, `gravity`,
   `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
