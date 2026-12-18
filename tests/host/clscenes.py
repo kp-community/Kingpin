@@ -27,6 +27,8 @@ FIRST = 3  # the first entity number a scene uses (1 is the client, 2 the map's 
 EF_ROTATE, EF_COLOR_SHELL, EF_ANIM01, EF_ANIM23, EF_ANIM_ALL, EF_ANIM_ALLFAST = 1, 0x100, 0x400, 0x800, 0x1000, 0x2000
 RF_MINLIGHT, RF_FULLBRIGHT, RF_TRANSLUCENT, RF_GLOW = 1, 8, 32, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
+RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
+PMF_CHASECAM = 128
 RDF_UNDERWATER = 1
 STAT_HEALTH, STAT_AMMO_ICON, STAT_AMMO, STAT_LAYOUTS, STAT_FRAGS, STAT_CASH = 1, 2, 3, 13, 14, 16
 PRINT_LOW, PRINT_MEDIUM, PRINT_HIGH, PRINT_CHAT = 0, 1, 2, 3
@@ -165,6 +167,23 @@ def entity_effects() -> Scene:
     s.sv(8, "set", 8, "renderfx", RF_SHELL_GREEN)
     s.sv(18, "set", 8, "effects", 0)
     s.sv(18, "set", 8, "renderfx", 0)
+    return s
+
+
+@scene
+def entity_flameshooter() -> Scene:
+    """Flame shooters and a flamethrower: one shooter faces a wall a few units away and one stands in the open, so
+    the client's trace from the muzzle hits the wall for the first and nothing for the second; one with the
+    pass-light flag gets no flame from the client; an entity with the client-side flamethrower effect gets its own."""
+    s = new(entity_flameshooter)
+    s.sv(0, "spawn", FIRST, BALL, 240, 128, 40)
+    s.sv(0, "set", FIRST, "renderfx2", RF2_FLAMESHOOTER)
+    s.sv(0, "spawn", FIRST + 1, BALL, 100, 60, 40)
+    s.sv(0, "set", FIRST + 1, "renderfx2", RF2_FLAMESHOOTER)
+    s.sv(0, "spawn", FIRST + 2, BALL, 180, 60, 40)
+    s.sv(0, "set", FIRST + 2, "renderfx2", RF2_FLAMESHOOTER | RF2_PASSLIGHT)
+    s.sv(0, "spawn", FIRST + 3, BALL, 120, 200, 40)
+    s.sv(0, "set", FIRST + 3, "renderfx2", RF2_FLAMETHROWER)
     return s
 
 
@@ -598,6 +617,41 @@ def player_walk() -> Scene:
     s.cl(195, "+forward")
     s.cl(215, "-moveright")
     s.cl(225, "-forward")
+    return s
+
+
+@scene
+def player_walk_async() -> Scene:
+    """The player walks as in player_walk with cl_async on and commands sent every 25 ms, so the frames between two
+    commands predict the pending command."""
+    s = new(player_walk_async)
+    s.cl(1, "set cl_async 1")
+    s.cl(1, "set cl_maxfps 40")
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.cl(140, "+forward")
+    s.cl(170, "-forward")
+    s.cl(175, "+moveright")
+    s.cl(195, "+forward")
+    s.cl(215, "-moveright")
+    s.cl(225, "-forward")
+    return s
+
+
+@scene
+def player_chasecam() -> Scene:
+    """The player, with the chase camera on, starts with its back to a wall, walks away from it and backs into it
+    again: the view is behind and above the player, and the wall holds the camera back at the start and the end."""
+    s = new(player_chasecam)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 40, 128, 40)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(140, "+forward")
+    s.cl(180, "-forward")
+    s.cl(185, "+back")
+    s.cl(245, "-back")
     return s
 
 

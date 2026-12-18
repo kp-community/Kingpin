@@ -53,218 +53,6 @@ void CL_CheckPredictionError (void)
 
 
 /*
-====================
-CL_ClipMoveToEntities
-
-Clips the trace against the solid entities, under the contents mask given and leaving out the entity numbered ignore.
-====================
-*/
-static void CL_ClipMoveToEntities ( vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, trace_t *tr, int mask, int ignore )
-{
-	int			i, x, zd, zu;
-	trace_t		trace;
-	int			headnode;
-	float		*angles;
-	entity_state_t	*ent;
-	int			num;
-	cmodel_t		*cmodel;
-	vec3_t		bmins, bmaxs;
-
-	for (i=0 ; i<cl.frame.num_entities ; i++)
-	{
-		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
-		ent = &cl_parse_entities[num];
-
-		if (!ent->solid)
-			continue;
-
-		if (ent->number == ignore)
-			continue;
-
-		if (ent->solid == 31)
-		{	// special value for bmodel
-			cmodel = cl.model_clip[ent->modelindex];
-			if (!cmodel)
-				continue;
-			headnode = cmodel->headnode;
-			angles = ent->angles;
-		}
-		else
-		{	// encoded bbox
-			x = 8*(ent->solid & 31);
-			zd = 8*((ent->solid>>5) & 31);
-			zu = 8*((ent->solid>>10) & 63) - 32;
-
-			bmins[0] = bmins[1] = -x;
-			bmaxs[0] = bmaxs[1] = x;
-			bmins[2] = -zd;
-			bmaxs[2] = zu;
-
-			headnode = CM_HeadnodeForBox (bmins, bmaxs);
-			angles = vec3_origin;	// boxes don't rotate
-		}
-
-		if (tr->allsolid)
-			return;
-
-		trace = CM_TransformedBoxTrace (start, end,
-			mins, maxs, headnode,  mask,
-			ent->origin, angles);
-
-		if (trace.allsolid || trace.startsolid ||
-		trace.fraction < tr->fraction)
-		{
-			trace.ent = (struct edict_s *)ent;
-		 	if (tr->startsolid)
-			{
-				*tr = trace;
-				tr->startsolid = true;
-			}
-			else
-				*tr = trace;
-		}
-		else if (trace.startsolid)
-			tr->startsolid = true;
-	}
-}
-
-
-/*
-================
-CL_PMTrace
-================
-*/
-trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
-{
-	trace_t	t;
-
-	// check against world
-	t = CM_BoxTrace (start, end, mins, maxs, 0, MASK_PLAYERSOLID | (pm_trace_mask_extra * 0x38));
-	if (t.fraction < 1.0)
-		t.ent = (struct edict_s *)1;
-
-	// check all other solid models
-	if (pm_trace_clip_ents)
-		CL_ClipMoveToEntities (start, mins, maxs, end, &t, MASK_PLAYERSOLID, cl.playernum+1);
-
-	return t;
-}
-
-#define FLAME_ALPHA_STEP		4	// units the world trace moves on to leave a see-through brush
-
-// the world trace of the flame: it goes on past each see-through brush it hits
-static trace_t	CL_FlameWorldTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask)
-{
-	vec3_t	dir, from;
-	float	len, travelled;
-	trace_t	t;
-
-	t = CM_BoxTrace (start, end, mins, maxs, 0, mask);
-	VectorSubtract (end, start, dir);
-	len = VectorNormalize (dir);
-	if (len <= 0)
-		return t;
-
-	// each time a see-through brush is hit, trace on from just past it
-	travelled = 0;
-	while (t.fraction < 1 && (t.contents & CONTENTS_ALPHA))
-	{
-		travelled += t.fraction * (len - travelled) + FLAME_ALPHA_STEP;
-		if (travelled >= len)
-		{
-			t.fraction = 1;
-			VectorCopy (end, t.endpos);
-			t.startsolid = t.allsolid = false;
-			t.contents = 0;
-			return t;
-		}
-		VectorMA (start, travelled, dir, from);
-		t = CM_BoxTrace (from, end, mins, maxs, 0, mask);
-	}
-
-	// the fraction is of the whole trace
-	t.fraction = (travelled + t.fraction * (len - travelled)) / len;
-	return t;
-}
-
-/*
-================
-CL_TraceThroughAlpha
-
-A trace for the weapon effects that stop at what is solid to the eye (the flame, the railgun's hit point): the world and
-the solid entities, under the contents mask given, leaving out the entity numbered ignore (the shooter). As in Kingpin
-1.21, it passes through the world's see-through brushes (fences, grates) and, as in the community patch, through the
-entities that are drawn with alpha surfaces (up to TRACE_SKIP_MAX of them).
-================
-*/
-#define TRACE_SKIP_MAX	8
-
-trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
-{
-	entity_state_t	*skipped[TRACE_SKIP_MAX];
-	int				skipped_solid[TRACE_SKIP_MAX];
-	entity_state_t	*ent;
-	trace_t			world, t;
-	int				i, num;
-
-	world = CL_FlameWorldTrace (start, mins, maxs, end, mask);
-	t = world;
-	CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
-
-	num = 0;
-	while (t.ent)
-	{
-		ent = (entity_state_t *)t.ent;
-		if (ent->renderfx2 & RF2_SURF_ALPHA)
-			t.contents |= CONTENTS_ALPHA;
-		if (!(t.contents & CONTENTS_ALPHA) || num == TRACE_SKIP_MAX)
-			break;
-
-		// leave this entity out and trace again
-		skipped[num] = ent;
-		skipped_solid[num] = ent->solid;
-		ent->solid = 0;
-		num++;
-		t = world;
-		CL_ClipMoveToEntities (start, mins, maxs, end, &t, mask, ignore);
-	}
-
-	for (i = 0 ; i < num ; i++)
-		skipped[i]->solid = skipped_solid[i];
-
-	return t;
-}
-
-int		CL_PMpointcontents (vec3_t point)
-{
-	int			i;
-	entity_state_t	*ent;
-	int			num;
-	cmodel_t		*cmodel;
-	int			contents;
-
-	contents = CM_PointContents (point, 0);
-
-	for (i=0 ; i<cl.frame.num_entities ; i++)
-	{
-		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);
-		ent = &cl_parse_entities[num];
-
-		if (ent->solid != 31) // special value for bmodel
-			continue;
-
-		cmodel = cl.model_clip[ent->modelindex];
-		if (!cmodel)
-			continue;
-
-		contents |= CM_TransformedPointContents (point, cmodel->headnode, ent->origin, ent->angles);
-	}
-
-	return contents;
-}
-
-
-/*
 =================
 CL_PredictMovement
 
@@ -301,4 +89,55 @@ void CL_PredictMovement (void)
 
 	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");
+}
+
+
+/*
+=================
+CL_WorldView
+
+The one place the world queries read the client: the solid entities of the current snapshot and the inline models.
+=================
+*/
+void CL_WorldView (cl_world_t *w)
+{
+	w->ents = cl_parse_entities;
+	w->ring_mask = MAX_PARSE_ENTITIES - 1;
+	w->first = cl.frame.parse_entities;
+	w->count = cl.frame.num_entities;
+	w->models = cl.model_clip;
+}
+
+/*
+================
+CL_PMTrace
+
+The map and the solid entities other than the local player, both stopping the trace at MASK_PLAYERSOLID.
+================
+*/
+trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, cl.playernum+1};
+
+	CL_WorldView (&w);
+	return CL_WorldTrace (&w, start, mins, maxs, end, &clip);
+}
+
+int		CL_PMpointcontents (vec3_t point)
+{
+	cl_world_t	w;
+
+	CL_WorldView (&w);
+	return CL_WorldPointContents (&w, point);
+}
+
+// the flame and the railgun's hit point: through see-through brushes and entities (cl_world.c), leaving out the entity numbered ignore
+trace_t		CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {mask, mask, ignore};
+
+	CL_WorldView (&w);
+	return CL_WorldTraceThroughAlpha (&w, start, mins, maxs, end, &clip);
 }
