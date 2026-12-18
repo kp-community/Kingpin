@@ -219,11 +219,9 @@ static void test_parse_quoted_unterminated (void)
 static void test_parse_quoted_limit (void)
 {
 	Fake_Reset ();
-#ifndef KP_UNIT_REF_COPY	// differs until COM_Parse converges
 	check_length (COM_Parse, 1, 127, 127);
 	check_length (COM_Parse, 1, 128, 127);
 	check_length (COM_Parse, 1, 300, 127);
-#endif
 }
 
 static void test_parse_quote_in_word (void)
