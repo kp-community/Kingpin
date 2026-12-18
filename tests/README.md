@@ -947,8 +947,8 @@ already hold.
 **`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
 every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
-declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context, shaders that
-compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context with
+`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
 import table that gives files from the case folder only: the case's own file in a block of exactly its size, so that a
 read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP` leaves the load with a `longjmp`; the
 next `R_BeginRegistration` frees what the refused load left. The manifest, one line for each case and side
@@ -983,6 +983,15 @@ luxels, `add_texinfo` and the texinfo chains, `visibility`, `node_chain`, `pack_
 value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the lightmap page, the
 most luxels the renderer's light map builder holds) are named once, in `formats/bsp.py`. The collision loader is not
 run on them.
+
+The `draw` loader draws a map: the renderer is started again (as `vid_restart` starts it) with the case's variables,
+which matters for those it reads only when it starts (`gl_ext_multitexture`), the map is loaded as the `map` loader
+loads it with its inline models registered, and one frame is drawn from above the floor (z = 0), looking down, with
+each inline model at the origin, every light style at full and no dynamic light. The result is `verdict=ok` when
+nothing refused the frame; after the case the renderer is started again with the variables restored. `cases/bsp_draw.py`
+draws an inline model with a lit face and a sky face, which has no lightmap, with multitexture and without: a sky face
+a lightmap page holds, one wider and one taller than a page, and one 2048 luxels wide (the most a face's extents hold)
+whose T axis is out of range.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 

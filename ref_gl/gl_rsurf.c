@@ -417,7 +417,7 @@ void R_BlendLightmaps (void)
 
 				if (!LM_AllocBlock (lm_width, lm_height, &surf->dlight_s, &surf->dlight_t))
 				{
-					ri.Sys_Error (ERR_FATAL, "Consecutive calls to LM_AllocBlock(%d,%d) failed (dynamic)\n", lm_width, lm_height);
+					ri.Sys_Error (ERR_DROP, "Consecutive calls to LM_AllocBlock(%d,%d) failed (dynamic)\n", lm_width, lm_height);
 					return;
 				}
 			}
@@ -463,6 +463,12 @@ static int R_StyleAt (const msurface_t *surf, int slot)
 	return slot < MAXLIGHTMAPS ? surf->styles[slot] : 255;
 }
 
+// a face with a lightmap of its own: not sky or warped, and not a translucent face left unlit (Mod_LoadFaces)
+static qboolean R_SurfaceHasLightmap (const msurface_t *surf)
+{
+	return !(surf->texinfo->flags & SURF_NOLIGHTMAP) && !(surf->flags & SURF_UNLIT);
+}
+
 void R_RenderBrushPoly (msurface_t *surf)
 {
 	int				slot, style;
@@ -501,6 +507,10 @@ void R_RenderBrushPoly (msurface_t *surf)
 	else
 		DrawGLPoly (surf->polys);
 
+	// a face without a lightmap (a brush model's sky face) is its texture alone: it goes on no lightmap chain
+	if (!R_SurfaceHasLightmap (surf))
+		return;
+
 	// does the lightmap need work?
 	slot = R_ChangedStyleSlot (surf);
 
@@ -514,8 +524,7 @@ void R_RenderBrushPoly (msurface_t *surf)
 		}
 		is_dynamic = true;
 	}
-	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value
-		&& !(surf->texinfo->flags & SURF_NOLIGHTMAP))
+	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value)
 		is_dynamic = true;
 
 	if (!is_dynamic)
@@ -807,7 +816,7 @@ static qboolean	alpha_multitexture;
 // a translucent surface with a lightmap is drawn lit (texture x translucency x lightmap in one pass)
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
-	return qglMTexCoord2fSGIS && !(surf->flags & (SURF_OVERLAY | SURF_UNLIT)) && !(surf->texinfo->flags & SURF_NOLIGHTMAP);
+	return qglMTexCoord2fSGIS && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
 // the texture units for a lit translucent surface (lit) or an unlit one
@@ -1820,11 +1829,15 @@ static void LM_UploadBlock( qboolean dynamic )
 	}
 }
 
-// returns a texture number and the position inside it
+// the position of a block of w by h luxels on the page being filled; false when the page has no room for it, or a page
+// could never hold it
 static qboolean LM_AllocBlock (int w, int h, int *x, int *y)
 {
 	int		i, j;
 	int		best, best2;
+
+	if (!GL_LightmapFits (w, h))
+		return false;
 
 	best = BLOCK_HEIGHT;
 

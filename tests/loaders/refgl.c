@@ -178,6 +178,10 @@ static void APIENTRY Null_GetBufferSubData (GLenum target, glc_sizeiptr offset, 
 
 static GLenum APIENTRY Null_CheckFramebufferStatus (GLenum target) { return 0x8CD5; }	// GL_FRAMEBUFFER_COMPLETE
 
+// GL_ARB_multitexture, which the extension string names
+static void APIENTRY Null_MultiTexCoord2f (GLenum unit, GLfloat s, GLfloat t) { }
+static void APIENTRY Null_SelectUnit (GLenum unit) { }
+
 static const struct { const char *name; void *fn; } answers[] =
 {
 	{ "glGenBuffers", (void *)Null_GenNames }, { "glGenFramebuffers", (void *)Null_GenNames },
@@ -189,6 +193,8 @@ static const struct { const char *name; void *fn; } answers[] =
 	{ "glMapBufferRange", (void *)Null_MapBufferRange }, { "glUnmapBuffer", (void *)Null_UnmapBuffer },
 	{ "glGetBufferSubData", (void *)Null_GetBufferSubData },
 	{ "glCheckFramebufferStatus", (void *)Null_CheckFramebufferStatus },
+	{ "glMultiTexCoord2fARB", (void *)Null_MultiTexCoord2f }, { "glActiveTextureARB", (void *)Null_SelectUnit },
+	{ "glClientActiveTextureARB", (void *)Null_SelectUnit },
 	{ NULL, NULL }
 };
 
@@ -219,6 +225,13 @@ qboolean QGL_Init (const char *dllname)
 	qglGetTexImage = Null_GetTexImage;
 	qglReadPixels = Null_ReadPixels;
 	qglGenTextures = Null_GenNames;
+
+	// the extensions: R_Init looks them up, as after qgl_sdl.c's QGL_Init (a restart with gl_ext_multitexture 0 has none)
+	qglPointParameterfEXT = NULL;
+	qglPointParameterfvEXT = NULL;
+	qglSelectTextureSGIS = NULL;
+	qglClientActiveTextureARB = NULL;
+	qglMTexCoord2fSGIS = NULL;
 	return true;
 }
 

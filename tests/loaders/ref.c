@@ -734,6 +734,61 @@ static void Run_Map (const char *file)
 	Map_Report ();
 }
 
+// ---- a frame of a map ----
+
+#define DRAW_MODELS		8		// the inline models a frame draws, at most
+
+// the renderer started again, as vid_restart starts it: what it reads only when it starts (gl_ext_multitexture) takes
+// the variables' values now
+static void Restart (void)
+{
+	re.Shutdown ();
+	if (!re.Init (NULL, NULL))
+	{
+		fprintf (stderr, "the renderer did not start again\n");
+		exit (2);
+	}
+}
+
+// the map loaded on a renderer started with the case's variables, then one frame from above its floor (z = 0), looking
+// down, with its inline models at the origin, every light style at full and no dynamic light; the result line is
+// written when nothing refused it (EndCase starts the renderer again after it)
+static void Run_Draw (const char *file)
+{
+	static lightstyle_t	styles[MAX_LIGHTSTYLES];
+	static entity_t		ents[DRAW_MODELS];
+	static refdef_t		fd;
+	char				name[16];
+	int					i, num;
+
+	Restart ();
+	Map_Load (file);
+	for (num = 0; num + 1 < r_worldmodel->numsubmodels && num < DRAW_MODELS; num++)
+	{
+		snprintf (name, sizeof (name), "*%d", num + 1);
+		memset (&ents[num], 0, sizeof (ents[num]));
+		ents[num].model = re.RegisterModel (name);
+	}
+	re.EndRegistration ();
+
+	for (i = 0; i < MAX_LIGHTSTYLES; i++)
+		styles[i].rgb[0] = styles[i].rgb[1] = styles[i].rgb[2] = styles[i].white = 1.0f;
+	memset (&fd, 0, sizeof (fd));
+	fd.width = 640;
+	fd.height = 480;
+	fd.fov_x = 90.0f;
+	fd.fov_y = 73.74f;
+	VectorSet (fd.vieworg, 32.0f, 32.0f, 64.0f);
+	fd.viewangles[PITCH] = 90.0f;
+	fd.lightstyles = styles;
+	fd.num_entities = num;
+	fd.entities = ents;
+	re.BeginFrame (0.0f);
+	re.RenderFrame (&fd);
+	re.EndFrame ();
+	fprintf (results, "result %s verdict=ok", case_name);
+}
+
 // ---- images ----
 
 static const char	*case_itype = "";		// the image type a case asks for (itype=)
@@ -1212,6 +1267,15 @@ static void RestoreCaseCvars (void)
 	}
 }
 
+// the end of a case: the variables back as they were, and after a frame the renderer started again with them
+static void EndCase (const char *loader)
+{
+	armed = false;
+	RestoreCaseCvars ();
+	if (!strcmp (loader, "draw"))
+		Restart ();
+}
+
 static void Run_Case (const char *name, const char *loader, const char *file, const char *cvars)
 {
 	snprintf (case_name, sizeof (case_name), "%s", name);
@@ -1224,9 +1288,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	{
 		char	quoted[MAX_TEXT];
 
-		armed = false;
+		EndCase (loader);
 		asked_skins = 0;
-		RestoreCaseCvars ();
 		Quote (quoted, sizeof (quoted), error_text);
 		fprintf (results, "result %s verdict=drop level=%d msg=\"%s\"\n", name, error_level, quoted);
 		return;
@@ -1237,6 +1300,8 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	asked_skins = !strcmp (loader, "model");
 	if (!strcmp (loader, "map"))
 		Run_Map (file);
+	else if (!strcmp (loader, "draw"))
+		Run_Draw (file);
 	else if (!strcmp (loader, "model"))
 		Run_Model (file);
 	else if (!strcmp (loader, "pcx"))
@@ -1260,8 +1325,7 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 		fprintf (stderr, "case %s: no loader %s\n", name, loader);
 		exit (2);
 	}
-	armed = false;
-	RestoreCaseCvars ();
+	EndCase (loader);
 	fprintf (results, "\n");
 }
 
