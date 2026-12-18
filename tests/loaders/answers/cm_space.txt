@@ -85,14 +85,8 @@ cm.bl.sign_bits 23 leafs n=1 top=-1 list=16
 cm.bl.sign_bits 24 leafs n=1 top=-1 list=17
 cm.bl.near_plane 0 load ok checksum=3654369359
 cm.bl.near_plane 1 leafs n=2 top=10 list=2,3
-cm.bl.near_plane 1@msvc-x86 leafs n=1 top=-1 list=3
 cm.bl.near_plane 2 leafs n=2 top=9 list=4,5
-cm.bl.near_plane 2@msvc-x86 leafs n=1 top=-1 list=5
 cm.bl.near_plane 3 leafs n=2 top=8 list=6,7
-cm.bl.near_plane 3@msvc-x86 leafs n=1 top=-1 list=7
 cm.bl.near_plane 4 leafs n=2 top=7 list=8,9
-cm.bl.near_plane 4@msvc-x86 leafs n=1 top=-1 list=9
 cm.bl.near_plane 5 leafs n=2 top=6 list=10,11
-cm.bl.near_plane 5@msvc-x86 leafs n=1 top=-1 list=11
 cm.bl.near_plane 6 leafs n=2 top=5 list=12,13
-cm.bl.near_plane 6@msvc-x86 leafs n=1 top=-1 list=13

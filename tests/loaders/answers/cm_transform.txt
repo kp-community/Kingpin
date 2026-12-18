@@ -15,7 +15,6 @@ cm.tt.yaw_30 0 load ok checksum=1852309126
 cm.tt.yaw_30 1 ttrace ss=0 as=0 fr=3e7fdffe end=43f2214c,43f7fe00,00000000 pn=bf5db3d7,bf000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.all_angles 0 load ok checksum=1852309126
 cm.tt.all_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=43f478a1,43f65382,412f490c pn=bf3847d9,bf2db363,3e15eabf pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
-cm.tt.all_angles 1@msvc-x86 ttrace ss=0 as=0 fr=3e7fe001 end=43f478a1,43f65382,412f490a pn=bf3847d9,bf2db363,3e15eabf pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.plane_distance 0 load ok checksum=1852309126
 cm.tt.plane_distance 1 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,43effc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
 cm.tt.no_hit_turned 0 load ok checksum=1852309126

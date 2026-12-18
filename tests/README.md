@@ -1081,10 +1081,10 @@ leaves in clusters, with the visibility lump's own bytes) and `cma_*` (area grap
 
 The cases run in `kphost` (Linux) and in `kpcmodel` (`loaders/cmrun.c`), a program of its own on every platform and
 compiler: the engine's `cmodel.c`, `md4.c`, `sha256.c` and `game/q_shared.c` as they are compiled for the engine (MSVC
-x86 with its x87 `BoxOnPlaneSide`, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors of the
-rest of the engine. CTest has `loader.cmodel.GROUP` for each `cm_*` group. Every platform must give the group's pinned
-lines; where a platform's arithmetic gives other bits (MSVC x86, the shipped build, does for a few slanted and turned
-answers) its own line is kept after the common one as `CASE N@msvc-x86 answer`, and that platform is held to it.
+x86, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors of the rest of the engine. CTest has
+`loader.cmodel.GROUP` for each `cm_*` group. Every platform must give the group's pinned lines, and today every platform
+gives the same bits. Where a platform's arithmetic would give other bits, its own line is kept after the common one as
+`CASE N@PLATFORM answer` (for example `@msvc-x86`), and that platform is held to it.
 
 `check` fails on a hand value that is not the answer's (with the decimals beside the bits), on a changed or missing
 pinned line, and on a pinned line no query makes. `check --bless --exe PROGRAM` writes the group's file, only when every
