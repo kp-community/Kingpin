@@ -407,9 +407,8 @@ static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
 
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
 
-// the largest counts the original game sends: a rain or snow cloud holds at most 1000 drops, a steam jet at most 100
-// steps of 10 puffs. Larger counts from a server or a demo are cut to these, so that one message cannot hold the
-// client for seconds
+// the largest counts the original game sends, which larger counts are cut to: a rain or snow cloud holds at most 1000
+// drops, a steam jet at most 100 steps of 10 puffs
 #define TE_MAX_DROPS		1000
 #define TE_MAX_STEAM_STEPS	100
 #define TE_MAX_STEAM_PUFFS	10
@@ -425,6 +424,22 @@ static int CL_SpreadOffset (int spread)
 	if (!spread)
 		return 0;
 	return Q_rand () % spread - (spread >> 1);
+}
+
+// a light painted on the surfaces around org for a moment (the art burn and burn-to-a-crisp effects): radius, then a
+// brightness bias and a colour. Dropped when every sustain slot is taken at this time
+static void CL_AddLightPaint (const vec3_t org, float radius, float bias, const vec3_t color)
+{
+	kp_lightpaint_t	*s = CL_AllocSustain ();
+
+	if (!s)
+		return;
+	VectorCopy (org, s->org);
+	s->arg[0] = radius;
+	s->arg[1] = bias;
+	s->arg[2] = color[0];
+	s->arg[3] = color[1];
+	s->arg[4] = color[2];
 }
 
 /* Kingpin's CL_TEntEffect: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
@@ -462,25 +477,12 @@ static void CL_TEntEffect (const tent_t *te)
 
 	case TE_ART_BURN:			// used to mark surfaces by artists
 		{
-			kp_lightpaint_t	*s;
-			vec3_t		vel;
-			float		b;
+			vec3_t		color;
 
-			VectorCopy (te->pos[0], pos);
-			shf0 = (float)te->arg[0];
-			vel[0] = te->arg[1] * 0.00392156862745098;
-			vel[1] = te->arg[2] * 0.00392156862745098;
-			vel[2] = te->arg[3] * 0.00392156862745098;
-			b = (te->arg[4] - 127.0) * 0.007874015748031496;
-			s = CL_AllocSustain ();
-			if (!s)
-				break;		// every slot is taken at this time: the mark is dropped
-			VectorCopy (pos, s->org);
-			s->arg[2] = vel[0];
-			s->arg[3] = vel[1];
-			s->arg[4] = vel[2];
-			s->arg[0] = shf0;
-			s->arg[1] = b;
+			color[0] = te->arg[1] * 0.00392156862745098;
+			color[1] = te->arg[2] * 0.00392156862745098;
+			color[2] = te->arg[3] * 0.00392156862745098;
+			CL_AddLightPaint (te->pos[0], (float)te->arg[0], (te->arg[4] - 127.0) * 0.007874015748031496, color);
 		}
 		break;
 
@@ -1050,18 +1052,9 @@ static void CL_TEntEffect (const tent_t *te)
 
 	case TE_BURN_TO_A_CRISP:
 		{
-			kp_lightpaint_t	*s;
+			static const vec3_t	white = {1.0f, 1.0f, 1.0f};
 
-			VectorCopy (te->pos[0], pos);
-			s = CL_AllocSustain ();
-			if (!s)
-				break;		// every slot is taken at this time: the light is dropped
-			VectorCopy (pos, s->org);
-			s->arg[2] = 1.0f;
-			s->arg[3] = 1.0f;
-			s->arg[4] = 1.0f;
-			s->arg[1] = -1.0f;
-			s->arg[0] = 96.0f;
+			CL_AddLightPaint (te->pos[0], 96.0f, -1.0f, white);
 		}
 		break;
 
