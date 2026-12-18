@@ -1125,7 +1125,13 @@ definition holds (a `.props` line's key number, number values, path, block; a `.
 layers, events and mutes; an `.eject` definition's values; a set's layers). A text is judged without regard to what the
 caller does with the errors: whole-file refusal is the caller's. A case compares a value exactly or, for the findings, as
 a regular expression over the text (`re:` at the start of the expected value, `formats/sidecar.py` `findings()`). The
-sounds, the model and the used files a text names are in the case folder (`sidecar.fixtures()`, and `Case.files`). Not
+sounds, the model and the used files a text names are in the case folder (`sidecar.fixtures()`, and `Case.files`; all the
+cases of a run share the folder, so a file one case adds has a path no other case uses). The `.frames` partition is
+FRAMES-01 to FRAMES-27 (the text's items, comments, white space, line length, byte order marks and byte values; the
+`state`, `states auto`, `blend`, `blendmode`, `layer`, `event` (with its sound names and eject form), `mute` and `use` lines;
+the declaration's counts and hash) and FRAMES-28, the order of refusals: a sound a line names is looked for where that
+line is read, so a missing sound ends the parse before any later error, in the file the line is in. The range lines the
+glTF, morph and MD3 loaders read from the same text are GLTF-K30 (`cases/gltf.py`, `mapping`). Not
 covered here, each by what covers it: the 64 KB limit of a `.props` file and its blocks that select no material of a
 model (the loaders, which need a model and a file system: kp-tools `corpus.py` cases `props-too-large` and
 `props-block-no-material`); `event clip` and `eject` events resolved against a model (`RM_AnimResolveEvents`,
