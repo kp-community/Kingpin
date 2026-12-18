@@ -24,7 +24,7 @@ Abstract
    commands run from server text, for sources of assets, and for the
    few edits to upstream files that are tolerated for a time.  Nothing
    released changes: Kingpin 1.21 clients and servers, existing mods,
-   game libraries, demos and protocol 32 see what they see today, and
+   game libraries, demos and protocol 32 see no difference, and
    a build that names no downstream folder is the build it was before.
 
 Status of This Memo
@@ -305,11 +305,11 @@ Table of Contents
    file in which a declaration lives beyond what Section 4.5 says of a
    move, or compatibility between separately compiled binaries.
 
-   The list starts empty, except for the extension points present on
-   the main line when this document is published that upstream decides
-   to keep.  Which those are is an open issue (Appendix B).  A
-   function enters the list only by a change to the downstream guide
-   merged upstream.
+   The list starts empty, except for the functions and extension
+   points present on the main line when this document is published
+   that upstream decides to keep.  Which those are is an open issue
+   (Appendix B).  A function enters the list only by a change to the
+   downstream guide merged upstream.
 
    Upstream publishes one interface number for the whole source-stable
    level, as a macro in a public header.  Upstream MUST raise the
@@ -387,8 +387,9 @@ Table of Contents
    For a provisional extension point, upstream MUST add the entry of
    step 1.  Step 2 does not apply.
 
-   A change to a frozen interface is not made, so it has no notice.  A
-   change to internal source has none either.
+   A frozen interface changes only by the additions Section 4.1
+   allows, and they need no notice.  A change to internal source has
+   none either.
 
 5.  Frozen Interfaces in a Downstream Build
 
@@ -579,8 +580,7 @@ Table of Contents
    Absence:  A module MUST work, without the feature that needs it,
       when an extension point it would use is absent from the upstream
       revision it is built with.  A provisional point can be withdrawn
-      (Section 4.4), and the interface number and the change section
-      tell a downstream when.
+      (Section 4.4), and the change section tells a downstream when.
 
 7.3.  The Initial Provisional Set
 
@@ -684,8 +684,8 @@ Table of Contents
 
 8.3.  Identity
 
-   A build file MAY carry an identity block.  At most one outside
-   folder of a build carries one.  The block gives:
+   A build file MAY carry an identity block.  A build MUST NOT name
+   more than one outside folder that carries one.  The block gives:
 
    name:  The product name of the downstream build.
 
@@ -693,8 +693,9 @@ Table of Contents
 
    window title:  The title of the game window.
 
-   version suffix:  A short text appended to the version line that
-      the console and the "about" text show.
+   version suffix:  A short text appended to the release that the
+      engine prints at start-up and shows on the console and the main
+      menu.
 
    A downstream build that reaches players SHOULD carry an identity
    block, because otherwise players and server operators take it for
@@ -755,13 +756,13 @@ Table of Contents
 
 10.  Server Text
 
-   The engine runs text a server sends as commands, and refuses such
-   text the commands and console variables on its local-only refusal
-   list.  A command or console variable that a downstream registers
-   is treated as any other: it runs from server text unless it is on
-   that list.  The default is to allow.  A downstream has no
-   registration of its own with the refusal list; the list is
-   upstream's.
+   The engine runs text a server sends as commands, except the
+   commands and console variables on its local-only refusal list,
+   which it refuses to run from such text.  A command or console
+   variable that a downstream registers is treated as any other: it
+   runs from server text unless it is on that list.  The default is
+   to allow.  A downstream has no registration of its own with the
+   refusal list; the list is upstream's.
 
    A downstream MUST NOT catch words of server text below the command
    system, that is, before the engine's command dispatch has applied
@@ -1077,8 +1078,9 @@ Appendix A.  Example
          WINDOW_TITLE    "Example Kingpin"
          VERSION_SUFFIX  "example 0.1")
 
-   The engine part of the module registers one console variable and
-   one command at start-up, and announces itself to servers:
+   The engine part of the module registers two console variables and
+   one command at start-up; the second variable announces the module
+   to servers:
 
      static void EXAMPLE_Hello_f (void)
      {
@@ -1147,15 +1149,16 @@ Appendix B.  Open Issues
    publication.  Each issue carries a recommendation.
 
    B.1.  Initial source-stable list.  Section 4.2 starts the list
-         empty except for extension points on the main line that the
-         project keeps, without saying which.  Recommendation: list
-         the candidates from the main line and confirm them one by
-         one before publication.  Candidates: the calls any module
-         needs in order to exist (registering and removing a command,
-         obtaining a console variable, printing); the console sink of
-         the log; and the client-side calls for prediction, world
-         queries and temporary entities.  Without the first group even
-         the example of Appendix A stands on internal source.
+         empty except for functions and extension points on the main
+         line that the project keeps, without saying which.
+         Recommendation: list the candidates from the main line and
+         confirm them one by one before publication.  Candidates: the
+         calls any module needs in order to exist (registering and
+         removing a command, obtaining a console variable, printing);
+         the console sink of the log; and the client-side calls for
+         prediction, world queries and temporary entities.  Without
+         the first group even the example of Appendix A stands on
+         internal source.
 
    B.2.  Names of the build input and the build file.  Section 8.1
          fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
@@ -1172,6 +1175,7 @@ Appendix B.  Open Issues
          per module and program, named in the build file, because a
          missing call is then a null member and not a missing symbol,
          and a later call can be added without breaking modules.
+         Appendix A shows fixed names and will follow the outcome.
 
    B.4.  Declarations of the initial extension points.  Section 7.3
          describes screen layers, frame events, entity pose data and
@@ -1191,12 +1195,11 @@ Appendix B.  Open Issues
          downstream guide.  Recommendation: keep it there, where a
          downstream already looks.
 
-   B.7.  Command names in the frozen level.  The owner's list of
-         frozen interfaces names console variable names; Section 4.1
-         also freezes released command names.  Recommendation: keep
-         both, because configuration files and key bindings written
-         for Kingpin 1.21 depend on command names as much as on
-         variable names.
+   B.7.  Command names in the frozen level.  Section 4.1 freezes
+         released command names as well as console variable names.
+         Recommendation: keep both, because configuration files and
+         key bindings written for Kingpin 1.21 depend on command names
+         as much as on variable names.
 
    B.8.  The interface number.  Section 4.2 gives the source-stable
          level one number in a macro; the macro's name and header are
@@ -1207,13 +1210,13 @@ Appendix B.  Open Issues
 
    B.9.  Refusing server text for a downstream command.  Section 10
          allows by default and gives a downstream no way to put its
-         own command on the refusal list.  The target design of the
-         command system has each command declare who can run it, with
-         local-only as the default, which is the opposite default.
-         Recommendation: keep default allow in this document, as
-         decided; when the command system gains that declaration,
-         offer it to downstreams as a source-stable call and give
-         the change of default the notice of Section 4.5.
+         own command on the refusal list.  A later command system in
+         which each command declares who can run it, with local-only
+         as its default, would reverse that default.  Recommendation:
+         keep default allow in this document; if the command system
+         gains such a declaration, offer it to downstreams as a
+         source-stable call and give the change of default the notice
+         of Section 4.5.
 
    B.10. Origin a source can declare.  Section 11 lets a source
          declare origin and bounds it by the least trusted data
@@ -1255,6 +1258,32 @@ Appendix B.  Open Issues
          module's calls, because that form carries over to a plug-in
          and a fixed symbol name does not.
 
+   B.16. Build file name and build functions.  Section 8.1 makes the
+         build input the only source-stable part of the build files,
+         yet every outside folder depends on the build file's fixed
+         name and on the build functions it calls.  Recommendation:
+         promise those as source-stable together with the build
+         input, once their names are settled (B.2).
+
+   B.17. Detecting a withdrawn provisional point at compile time.
+         Section 7.2 requires a module to work when a point it uses is
+         absent, but the interface number of Section 4.2 does not move
+         for provisional points.  Recommendation: one macro per
+         provisional point, defined by its public header while the
+         point exists, so that a module can test for it.
+
+   B.18. Released names without an underscore.  Section 16 reserves
+         the text before the first underscore of released command and
+         variable names; a name such as "fov" has none.
+         Recommendation: such a name counts whole, so "FOV" cannot be
+         registered as a prefix.
+
+   B.19. Game-folder change in the renderer.  Section 8.2 marks the
+         renderer restart call as engine only but says nothing of the
+         game-folder change call.  Recommendation: engine only too;
+         the renderer part reloads what it needs in its own start-up
+         call when the renderer restarts.
+
 Appendix C.  Change Log
 
    Draft -00 (2026-12-18): first draft for owner review.
@@ -1265,4 +1294,10 @@ Appendix C.  Change Log
    to unpublished documents removed (Sections 1, 4.1, 7.3, 14.2, 16,
    17.2, B.6).  The term for where an asset came from is now "origin"
    (Sections 2, 11, 15, B.10).  Status of This Memo opens the draft to
-   review by downstream projects.
+   review by downstream projects.  Review fixes: the initial
+   source-stable list can hold functions as well as extension points,
+   as B.1 recommends (Section 4.2, B.1); a withdrawn provisional point
+   is announced by the change section, not the interface number
+   (Section 7.2); at most one identity block per build is a
+   requirement (Section 8.3); the version suffix names where the
+   release is shown (Section 8.3).  New open issues B.16 to B.19.
