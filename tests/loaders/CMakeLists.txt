@@ -5,6 +5,7 @@
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
+#   loader.retail.ctrace the collision answers on the original game's maps (with KP_GAME_DIR)
 # kploader and kpcmodel build on every platform.
 
 set(_run "${CMAKE_CURRENT_SOURCE_DIR}/run.py")
@@ -127,3 +128,16 @@ foreach(_name IN LISTS _worst)
 			SKIP_RETURN_CODE ${_skipped})
 	endif()
 endforeach()
+
+# the collision answers on the original game's maps (retail.py, tests/README.md): the digests of blocks of answers, from
+# kpcmodel on every platform and from kphost where it builds; skipped without a game folder holding the retail pak
+if(KP_GAME_DIR)
+	add_test(NAME loader.retail.ctrace
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}" --exe $<TARGET_FILE:kpcmodel> --out "${CMAKE_CURRENT_BINARY_DIR}/retail")
+	set_tests_properties(loader.retail.ctrace PROPERTIES LABELS "loader;retail" TIMEOUT 900 SKIP_RETURN_CODE ${_skipped})
+	if(NOT WIN32)
+		add_test(NAME loader.retail.ctrace.engine
+			COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}" --exe $<TARGET_FILE:kphost> --out "${CMAKE_CURRENT_BINARY_DIR}/retail-engine")
+		set_tests_properties(loader.retail.ctrace.engine PROPERTIES LABELS "loader;retail" TIMEOUT 900 SKIP_RETURN_CODE ${_skipped})
+	endif()
+endif()

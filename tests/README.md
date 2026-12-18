@@ -1093,6 +1093,27 @@ hand value holds and a second run gives the same lines; it keeps the platform li
 `cases --hand-only` writes each collision case's queries file with only the queries that have a hand value (and the
 actions they need), to see what the hand-worked answers alone reach; their numbers then no longer match the pinned file.
 
+**The collision answers on the original game's maps** (`loaders/retail.py`, `loader.retail.ctrace`) use the maps of
+Kingpin 1.21's `Pak0.pak` (kpdm1, sr1, sy1 and ty1: `retail.py survey` lists what each map of the pak has, and ty1 has the
+most water, ladders, slanted brush sides and models of those the other three lack). A fixed set of about 7,000 to 10,000 queries
+a map, made with a generator of its own (xorshift32), sweeps of a point and of the standing, crouching and projectile
+boxes under four masks, position tests, point contents, each inline model through the origin and angles of its entity,
+every cluster's visibility rows, and the connections and bit rows of the areas with the portals closed, each opened alone
+and all open. The program's answer lines are compared as digests of blocks of 64 lines with the ones committed in
+`answers/retail/MAP.txt` (`BLOCK SHA` or `BLOCK@platform SHA`), so none of the game's data is in the repository; the test
+is skipped without `KP_GAME_DIR` or with another pak (its SHA-256 is the one the retail scenes name).
+
+`retail.py bless --game DIR --exe PROGRAM --out DIR --store DIR` writes the digests, and refuses to when a check finds
+something: the second run of the program gives other answers; an answer breaks a property it must have (the end point is
+the start plus the fraction of the way, the plane of a hit is one of the map's and its contents are in the mask, a
+point 1/8 back from a point sweep's hit is in no brush of the mask, a point sweep that starts solid starts in a brush of the
+mask, a cluster sees itself, a connection is the same each way and is what the area's bit row says); or the sweeps
+disagree with `formats/cmoracle.py`, which clips each brush the world's tree reaches against the sweep directly, without
+a tree. It explains an answer only by what the engine's way of looking at a brush does: a brush listed in leaves of other
+contents than its own is not seen through them, a start exactly on a brush's face may be put in the neighbouring leaf, a
+box that starts touching a brush is stopped by the first the walk finds. It prints a sample for a person to read, and
+writes every answer, the sample and the map's name to the folder `--store` names (outside the repository).
+
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
 
