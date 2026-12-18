@@ -20,6 +20,8 @@ See the GNU General Public License for more details.
  *   KP_ID_WINDOW_TITLE     the game window's title
  *   KP_ID_VERSION_SUFFIX   appended, after a space, to the release shown at start-up, on the console and in the menus
  *   KP_ID_ICON             the program's icon file; defined only when the downstream build gives one
+ *   KP_ID_NAME_PREFIX      the name and ": ", put before this project's product or release where the build is
+ *                          named (the start-up line, the crash and problem reports); empty in upstream's build
  * The version cvar and the userinfo "ver" are never changed by it.
  */
 #ifndef KPIDENTITY_H
@@ -32,6 +34,11 @@ See the GNU General Public License for more details.
 #endif
 #ifndef KP_ID_VERSION_SUFFIX
 #define KP_ID_VERSION_SUFFIX	""
+#endif
+#ifdef KP_ID_NAME
+#define KP_ID_NAME_PREFIX		KP_ID_NAME ": "
+#else
+#define KP_ID_NAME_PREFIX		""
 #endif
 
 #endif	// KPIDENTITY_H

@@ -40,7 +40,7 @@ static void EXAMPLE_Shutdown (void)
 	Cmd_RemoveCommand ("example_hello");
 }
 
-static void EXAMPLE_RendererRestart (void)
+static void EXAMPLE_RendererLoaded (void)
 {
 	Com_Printf ("downstream: example renderer\n");
 }
@@ -53,6 +53,6 @@ static void EXAMPLE_GameFolderChange (void)
 const kpmodule_t	EXAMPLE_EngineModule = {
 	.Startup = EXAMPLE_Startup,
 	.Shutdown = EXAMPLE_Shutdown,
-	.RendererRestart = EXAMPLE_RendererRestart,
+	.RendererLoaded = EXAMPLE_RendererLoaded,
 	.GameFolderChange = EXAMPLE_GameFolderChange,
 };

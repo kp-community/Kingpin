@@ -876,10 +876,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	s = va("%s %s %s %s", Com_VersionString (), CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
-#ifdef KP_ID_NAME
-	Com_Printf ("%s: ", KP_ID_NAME);		// a downstream build's name before upstream's release
-#endif
-	Com_Printf ("Kingpin release %s+%s (version %s)\n", Com_ReleaseText (), KP_BUILD_REVISION, s);
+	Com_Printf ("%sKingpin release %s+%s (version %s)\n", KP_ID_NAME_PREFIX, Com_ReleaseText (), KP_BUILD_REVISION, s);
 
 
 	if (dedicated->value)

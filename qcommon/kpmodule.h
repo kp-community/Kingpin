@@ -38,9 +38,10 @@ typedef struct
 	// its commands. Not called after a fatal error or a crash.
 	void	(*Shutdown) (void);
 
-	// After each load of the renderer, the first one included (never on a dedicated server). Obtain here what the
-	// module needs from the renderer, such as registered images: those of an earlier renderer are gone.
-	void	(*RendererRestart) (void);
+	// After each load of the renderer: the first, and again after every video restart (never on a dedicated server).
+	// Obtain here what the module needs from the renderer, such as registered images: those of an earlier renderer
+	// are gone.
+	void	(*RendererLoaded) (void);
 
 	// After the game folder has changed. Every image and sound was freed before the change: drop what was loaded from
 	// the old folder and register again what is still needed. A module whose start-up changes the game folder gets

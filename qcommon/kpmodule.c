@@ -49,8 +49,8 @@ void KP_ModulesRendererLoaded (void)
 	int		i;
 
 	for (i = 0 ; i < started && modules[i] ; i++)	// started never passes the list's end
-		if (modules[i]->RendererRestart)
-			modules[i]->RendererRestart ();
+		if (modules[i]->RendererLoaded)
+			modules[i]->RendererLoaded ();
 }
 
 void KP_ModulesGameFolderChange (void)
