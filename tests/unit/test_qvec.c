@@ -667,10 +667,8 @@ static void test_diff_nan (void)
 // the engine's form takes a1 - a2 first and rounds once; the renderer's copy rounds after the wrap as well
 static void test_diff_engine_rounding (void)
 {
-#ifndef KP_UNIT_REF_COPY		// differs until AngleDiff converges
 	Fake_Reset ();
 	TEST_CHECK (float_to_bits (AngleDiff (bits_to_float (0x43ad2465), bits_to_float (0x42681b1c))) == 0x428f7bf8);
-#endif
 }
 
 static void check_angles (float x, float y, float z, float pitch, float yaw)

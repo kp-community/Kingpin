@@ -325,13 +325,16 @@ float LerpAngle (float a2, float a1, float frac)
 }
 
 // signed shortest turn from one angle to another, in degrees
-float AngleDiff (float from, float to)
+float AngleDiff (float a2, float a1)
 {
-	if (to - from > 180)
-		to -= 360;
-	if (to - from < -180)
-		to += 360;
-	return to - from;
+	float	d;
+
+	d = a1 - a2;
+	if (d > 180)
+		d -= 360;
+	if (d < -180)
+		d += 360;
+	return d;
 }
 
 
