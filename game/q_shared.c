@@ -749,6 +749,12 @@ void COM_DefaultExtension (char *path, char *extension)
 // if path doesn't have a .EXT, append extension
 // (extension should include the .)
 //
+	if (!path[0])
+	{
+		strcat (path, extension);
+		return;
+	}
+
 	src = path + strlen(path) - 1;
 
 	while (*src != '/' && src != path)

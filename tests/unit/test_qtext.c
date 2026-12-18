@@ -72,7 +72,7 @@ See the GNU General Public License for more details.
 //                       keeps when present             "q2dm1.bsp"                                 path_default_extension
 //                       dot in a folder name           "a.b/c"                                     path_default_extension
 //                       dot at the first position      ".c": not seen                              path_default_extension
-//                       empty input                    outside the contract, not run
+//                       empty input                    "" gets the extension                       path_default_extension
 #include <string.h>
 
 #include "acutest.h"
@@ -629,6 +629,7 @@ static void test_path_default_extension (void)
 	TEST_CHECK (strcmp (defaulted ("a.b/c"), "a.b/c.x") == 0);
 	TEST_CHECK (strcmp (defaulted ("a"), "a.x") == 0);
 	TEST_CHECK (strcmp (defaulted (".c"), ".c.x") == 0);
+	TEST_CHECK (strcmp (defaulted (""), ".x") == 0);
 }
 
 TEST_LIST = {
