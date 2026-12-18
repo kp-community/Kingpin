@@ -27,10 +27,15 @@ vec3_t vec3_origin = {0,0,0};
 // the Windows C runtime's rand and srand: its generator, results 0 to Q_RAND_MAX, seed 1
 static unsigned int	q_holdrand = 1;
 
+int Q_rand_r (unsigned int *seed)
+{
+	*seed = *seed * 214013u + 2531011u;
+	return (int)((*seed >> 16) & Q_RAND_MAX);
+}
+
 int Q_rand (void)
 {
-	q_holdrand = q_holdrand * 214013u + 2531011u;
-	return (int)((q_holdrand >> 16) & Q_RAND_MAX);
+	return Q_rand_r (&q_holdrand);
 }
 
 void Q_srand (unsigned int seed)
@@ -292,15 +297,12 @@ void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4])
 
 float Q_fabs (float f)
 {
-#if 0
-	if (f >= 0)
-		return f;
-	return -f;
-#else
-	int tmp = * ( int * ) &f;
-	tmp &= 0x7FFFFFFF;
-	return * ( float * ) &tmp;
-#endif
+	unsigned int	bits;
+
+	memcpy (&bits, &f, sizeof(bits));
+	bits &= 0x7FFFFFFF;
+	memcpy (&f, &bits, sizeof(f));
+	return f;
 }
 
 
@@ -320,13 +322,16 @@ float LerpAngle (float a2, float a1, float frac)
 }
 
 // signed shortest turn from one angle to another, in degrees
-float AngleDiff (float from, float to)
+float AngleDiff (float a2, float a1)
 {
-	if (to - from > 180)
-		to -= 360;
-	if (to - from < -180)
-		to += 360;
-	return to - from;
+	float	d;
+
+	d = a1 - a2;
+	if (d > 180)
+		d -= 360;
+	if (d < -180)
+		d += 360;
+	return d;
 }
 
 
@@ -531,11 +536,11 @@ void VectorMA (vec3_t veca, float scale, vec3_t vecb, vec3_t vecc)
 }
 
 
-void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
+void VectorScale (vec3_t in, vec_t scale, vec3_t out)
 {
-	dst[0] = src[0] * factor;
-	dst[1] = src[1] * factor;
-	dst[2] = src[2] * factor;
+	out[0] = in[0]*scale;
+	out[1] = in[1]*scale;
+	out[2] = in[2]*scale;
 }
 
 vec_t _DotProduct (vec3_t v1, vec3_t v2)
@@ -586,11 +591,11 @@ vec_t VectorLength(vec3_t v)
 	return length;
 }
 
-float VectorDistance (vec3_t from, vec3_t to)
+float VectorDistance (vec3_t vec1, vec3_t vec2)
 {
 	vec3_t	delta;
 
-	VectorSubtract (from, to, delta);
+	VectorSubtract (vec1, vec2, delta);
 	return VectorLength (delta);
 }
 
@@ -605,8 +610,10 @@ void VectorInverse (vec3_t v)
 
 int Q_log2(int val)
 {
-	int answer=0;
-	while (val>>=1)
+	unsigned	bits = (unsigned)val;
+	int			answer=0;
+
+	while (bits>>=1)
 		answer++;
 	return answer;
 }
@@ -674,24 +681,15 @@ COM_FileBase
 */
 void COM_FileBase (char *in, char *out)
 {
-	char *s, *s2;
-	
-	s = in + strlen(in) - 1;
-	
-	while (s != in && *s != '.')
-		s--;
-	
-	for (s2 = s ; s2 != in && *s2 != '/' ; s2--)
-	;
-	
-	if (s-s2 < 2)
-		out[0] = 0;
-	else
-	{
-		s--;
-		strncpy (out,s2+1, s-s2);
-		out[s-s2] = 0;
-	}
+	char	*name, *dot;
+	size_t	length;
+
+	name = strrchr (in, '/');
+	name = name ? name + 1 : in;
+	dot = strrchr (name, '.');
+	length = dot ? (size_t)(dot - name) : strlen (name);
+	memcpy (out, name, length);
+	out[length] = 0;
 }
 
 /*
@@ -733,6 +731,12 @@ void COM_DefaultExtension (char *path, char *extension)
 // if path doesn't have a .EXT, append extension
 // (extension should include the .)
 //
+	if (!path[0])
+	{
+		strcat (path, extension);
+		return;
+	}
+
 	src = path + strlen(path) - 1;
 
 	while (*src != '/' && src != path)
@@ -881,8 +885,7 @@ char	*va(char *format, ...)
 }
 
 
-// token buffer of COM_Parse and COM_Parse256 (sized for either)
-char	com_token[MAX_TOKEN_CHARS * 2 + 2];
+char	com_token[MAX_TOKEN_CHARS];
 
 // flare count, declared with the shared definitions (not used by the renderer itself)
 char	num_flares;
@@ -894,94 +897,140 @@ COM_Parse
 Parse a token out of a string
 ==============
 */
-/*
-Reads the next token of at most max_len characters into com_token. A quoted token keeps its spaces;
-a plain word of exactly max_len characters comes back empty. *text_p is set to NULL at the end of the text.
-*/
-static char *COM_ParseLimited (char **text_p, int max_len)
+char *COM_Parse (char **data_p)
 {
-	int		ch;
-	int		token_len;
-	char	*cursor;
+	int		c;
+	int		len;
+	char	*data;
 
-	cursor = *text_p;
-	token_len = 0;
+	data = *data_p;
+	len = 0;
 	com_token[0] = 0;
-
-	if (!cursor)
+	
+	if (!data)
 	{
-		*text_p = NULL;
+		*data_p = NULL;
 		return "";
 	}
-
-	// skip whitespace and // comments
-	for (;;)
+		
+// skip whitespace
+skipwhite:
+	while ( (c = (unsigned char)*data) <= ' ')
 	{
-		while ((ch = *cursor) <= ' ')
+		if (c == 0)
 		{
-			if (!ch)
-			{
-				*text_p = NULL;
-				return "";
-			}
-			cursor++;
+			*data_p = NULL;
+			return "";
 		}
-		if (ch == '/' && cursor[1] == '/')
+		data++;
+	}
+	
+// skip // comments
+	if (c=='/' && data[1] == '/')
+	{
+		while (*data && *data != '\n')
+			data++;
+		goto skipwhite;
+	}
+
+// handle quoted strings specially
+	if (c == '\"')
+	{
+		data++;
+		while (1)
 		{
-			while (*cursor && *cursor != '\n')
-				cursor++;
+			c = (unsigned char)*data++;
+			if (c=='\"' || !c)
+			{
+				com_token[len] = 0;
+				if (!c)
+					data--;		// no closing quote: stay on the terminator
+				*data_p = data;
+				return com_token;
+			}
+			if (len < MAX_TOKEN_CHARS - 1)	// room for the terminator; a longer quoted token is cut
+			{
+				com_token[len] = c;
+				len++;
+			}
+		}
+	}
+
+// parse a regular word
+	do
+	{
+		if (len < MAX_TOKEN_CHARS)
+		{
+			com_token[len] = c;
+			len++;
+		}
+		data++;
+		c = (unsigned char)*data;
+	} while (c>32);
+
+	if (len == MAX_TOKEN_CHARS)
+	{
+//		Com_Printf ("Token exceeded %i chars, discarded.\n", MAX_TOKEN_CHARS);
+		len = 0;
+	}
+	com_token[len] = 0;
+
+	*data_p = data;
+	return com_token;
+}
+
+
+// as COM_Parse, for tokens of up to 256 characters
+char *COM_Parse256 (char **data_p)
+{
+	static char	token[256 + 1];
+	char		*p;
+	int			n;
+
+	p = *data_p;
+	token[0] = 0;
+	if (!p)
+		return token;
+
+	while (1)
+	{
+		while (*p && (unsigned char)*p <= ' ')	// white space
+			p++;
+		if (!*p)
+		{
+			*data_p = NULL;
+			return token;
+		}
+		if (p[0] == '/' && p[1] == '/')	// a comment runs to the end of the line
+		{
+			while (*p && *p != '\n')
+				p++;
 			continue;
 		}
 		break;
 	}
 
-	// quoted: up to the closing quote or the end of the text
-	if (ch == '\"')
+	n = 0;
+	if (*p == '\"')
 	{
-		cursor++;
-		for (;;)
-		{
-			ch = *cursor++;
-			if (ch == '\"' || !ch)
-			{
-				com_token[token_len] = 0;
-				if (!ch)
-					cursor--;	// no closing quote: stay on the terminator
-				*text_p = cursor;
-				return com_token;
-			}
-			if (token_len < max_len)
-				com_token[token_len++] = ch;
-		}
+		for (p++ ; *p && *p != '\"' ; p++)
+			if (n < 256)
+				token[n++] = *p;
+		if (*p)
+			p++;					// the closing quote
+		token[n] = 0;
+		*data_p = p;
+		return token;
 	}
 
-	// a plain word: up to the next whitespace or control character
-	do
-	{
-		if (token_len < max_len)
-			com_token[token_len++] = ch;
-		cursor++;
-		ch = *cursor;
-	} while (ch > 32);
-
-	if (token_len == max_len)
-		token_len = 0;
-	com_token[token_len] = 0;
-
-	*text_p = cursor;
-	return com_token;
-}
-
-char *COM_Parse (char **text_p)
-{
-	return COM_ParseLimited (text_p, MAX_TOKEN_CHARS);
-}
-
-
-// as COM_Parse, for tokens of up to 256 characters
-char *COM_Parse256 (char **text_p)
-{
-	return COM_ParseLimited (text_p, 256);
+	for ( ; (unsigned char)*p > ' ' ; p++)
+		if (n < 256)
+			token[n++] = *p;
+	if (n == 256)
+		n = 0;
+	token[n] = 0;
+	*data_p = p;
+	return token;
 }
 
 
@@ -1019,8 +1068,8 @@ int Q_strncasecmp (char *s1, char *s2, int n)
 	
 	do
 	{
-		c1 = *s1++;
-		c2 = *s2++;
+		c1 = (unsigned char)*s1++;
+		c2 = (unsigned char)*s2++;
 
 		if (!n--)
 			return 0;		// strings are equal until end point
@@ -1061,14 +1110,14 @@ void Com_sprintf (char *dest, int size, char *fmt, ...)
 }
 
 // lower-cases the ASCII letters of a string in place; returns it
-char *kp_strlwr (char *str)
+char *kp_strlwr (char *name)
 {
-	char	*ch;
+	char	*c;
 
-	for (ch = str; *ch; ch++)
-		if (*ch >= 'A' && *ch <= 'Z')
-			*ch += 'a' - 'A';
-	return str;
+	for (c = name ; *c ; c++)
+		if (*c >= 'A' && *c <= 'Z')
+			*c += 'a' - 'A';
+	return name;
 }
 
 /*
@@ -1105,7 +1154,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1116,7 +1168,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < value[valueindex] + sizeof(value[valueindex]) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1152,7 +1207,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1162,7 +1220,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < value + sizeof(value) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1178,34 +1239,6 @@ void Info_RemoveKey (char *s, char *key)
 
 }
 
-
-/*
-==================
-Info_Validate
-
-Some characters are illegal in info strings because they
-can mess up the server's parsing
-==================
-*/
-qboolean Info_Validate (char *info)
-{
-	char	*skin, *first_slash;
-
-	if (strstr (info, "\""))
-		return false;
-	if (strstr (info, ";"))
-		return false;
-
-	// the skin must be "model/" followed by an 11 character name
-	skin = Info_ValueForKey (info, "skin");
-	first_slash = strchr (skin, '/');
-	if (!first_slash || first_slash == skin)
-		return false;
-	if (strlen (strrchr (skin, '/')) != 12)
-		return false;
-
-	return true;
-}
 
 void Info_SetValueForKey (char *s, char *key, char *value)
 {
@@ -1242,7 +1275,7 @@ void Info_SetValueForKey (char *s, char *key, char *value)
 
 	Com_sprintf (newi, sizeof(newi), "\\%s\\%s", key, value);
 
-	if (strlen(newi) + strlen(s) > maxsize)
+	if (strlen(newi) + strlen(s) >= maxsize)
 	{
 		Com_Printf ("Info string length exceeded\n");
 		return;
@@ -1253,7 +1286,7 @@ void Info_SetValueForKey (char *s, char *key, char *value)
 	v = newi;
 	while (*v)
 	{
-		c = *v++;
+		c = (unsigned char)*v++;
 		c &= 127;		// strip high bits
 		if (c >= 32 && c < 127)
 			*s++ = c;

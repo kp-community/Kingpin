@@ -187,6 +187,7 @@ int Q_log2(int val);
 
 #define Q_RAND_MAX	0x7fff
 int Q_rand (void);
+int Q_rand_r (unsigned int *seed);
 void Q_srand (unsigned int seed);
 
 void R_ConcatRotations (float in1[3][3], float in2[3][3], float out[3][3]);
@@ -282,7 +283,6 @@ char *kp_strlwr (char *name);
 char *Info_ValueForKey (char *s, char *key);
 void Info_RemoveKey (char *s, char *key);
 void Info_SetValueForKey (char *s, char *key, char *value);
-qboolean Info_Validate (char *s);
 
 /*
 ==============================================================
