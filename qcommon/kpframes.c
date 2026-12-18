@@ -236,10 +236,10 @@ static int Frm_NextItem (const char **pp, char *line, char **tok)
 
 static int Frm_BadNameChar (unsigned char c)
 {
-	return c < 32 || c > 126 || c == '"' || c == '*' || c == '?' || c == '<' || c == '>' || c == '|' || c == '#';
+	return c < 32 || c > 126 || c == '"' || c == '*' || c == '?' || c == '<' || c == '>' || c == '|';
 }
 
-// a sound name below sound/: relative, no "..", drive, '*' or '#', printable, a .wav or .ogg name, under RANIM_MAX_SOUND characters
+// a sound name below sound/: relative, no "..", drive, '*', printable (a '#' never reaches here: it starts a comment), a .wav or .ogg name, under RANIM_MAX_SOUND characters
 static int Frm_SoundName (const char *s)
 {
 	const char	*p;
