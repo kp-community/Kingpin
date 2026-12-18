@@ -388,6 +388,7 @@ static void test_byte_order_marks (void)	// FRM-06
 	DECLARES (4, "\xEF\xBB\xBFstate a 0 1");
 	STATES ("a:0+1");
 	NOTHING (4, "\xEF\xBB\xBF");
+	REFUSED (4, "\xEFstate a 0 1", "sidecar line 1: unknown keyword '\xEFstate'");
 	REFUSED (4, "\xEF\xBB", "sidecar line 1: unknown keyword '\xEF\xBB'");
 	REFUSED (4, "\xEF\xBB\xBF\xEF\xBB\xBFstate a 0 1", "sidecar line 1: unknown keyword '\xEF\xBB\xBFstate'");
 	REFUSED (4, "\xFF\xFEs", "sidecar line 1: unknown keyword '\xFF\xFEs'");			// UTF-16: a zero byte ends the text after one character
@@ -1262,7 +1263,7 @@ static void test_definition_block (void)	// FRM-33
 static frm_range_t	ranges[FRM_MAX_RANGES + 1];
 static int			range_count;
 
-static int ranges_of (const char *text, char *outmsg)
+static int ranges_with (const char *text, char *outmsg, int outsize)
 {
 	size_t	len = strlen (text);
 	char	*copy = (char *)malloc (len + 1);
@@ -1270,10 +1271,16 @@ static int ranges_of (const char *text, char *outmsg)
 
 	memcpy (copy, text, len + 1);
 	memset (ranges, 0, sizeof(ranges));
-	outmsg[0] = 0;
-	r = FRM_ParseRanges (copy, ranges, &range_count, outmsg, MSG_SIZE);
+	if (outsize > 0)
+		outmsg[0] = 0;
+	r = FRM_ParseRanges (copy, ranges, &range_count, outmsg, outsize);
 	free (copy);
 	return r;
+}
+
+static int ranges_of (const char *text, char *outmsg)
+{
+	return ranges_with (text, outmsg, MSG_SIZE);
 }
 
 static void ranges_refused (const char *text, const char *want)
@@ -1667,6 +1674,104 @@ static void test_workspace_reuse (void)	// FRM-34
 	free (fresh);
 }
 
+static void test_range_message_size (void)	// FRM-35
+{
+	char	tiny[8];
+	char	*many = repeat ("range 0 1 a 0\n", FRM_MAX_RANGES);
+	char	*more = (char *)malloc (strlen (many) + 40);
+
+	reset ();
+	memset (tiny, 'X', sizeof(tiny));
+	TEST_CHECK (ranges_with ("range x 1 a 0", tiny, 0) == 0 && tiny[0] == 'X');			// no room: nothing is written
+	TEST_CHECK (ranges_with ("range", tiny, 0) == 0 && tiny[0] == 'X');
+	TEST_CHECK (ranges_with ("foo bar", tiny, 0) == 0 && tiny[0] == 'X');
+	TEST_CHECK (ranges_with ("range x 1 a 0", tiny, sizeof(tiny)) == 0 && !strcmp (tiny, "frame m"));
+	sprintf (more, "%srange 0 1 a 0", many);
+	TEST_CHECK (ranges_with (more, tiny, 0) == 0 && range_count == FRM_MAX_RANGES);
+	memset (tiny, 'X', sizeof(tiny));
+	TEST_CHECK (ranges_with ("range 0 0 a 0", tiny, 0) == 0 && tiny[0] == 'X');
+	free (many);
+	free (more);
+}
+
+static void test_sound_missing (void)	// FRM-29
+{
+	frm_sound_t	s;
+	char		out[100];
+
+	reset ();
+	memset (&s, 0, sizeof(s));
+	strcpy (s.label, "sidecar");
+	strcpy (s.name, "gen/a.wav");
+	s.line = 3;
+	FRM_SoundMissing (&s, out, sizeof(out));
+	TEST_CHECK_ (!strcmp (out, "sidecar line 3: event: sound/gen/a.wav does not exist"), "'%s'", out);
+	s.mute = 1;
+	strcpy (s.label, "u.frames");
+	FRM_SoundMissing (&s, out, sizeof(out));
+	TEST_CHECK_ (!strcmp (out, "u.frames line 3: mute sound: sound/gen/a.wav does not exist"), "'%s'", out);
+	memset (out, 'X', sizeof(out));
+	FRM_SoundMissing (&s, out, 0);
+	TEST_CHECK (out[0] == 'X');
+	FRM_SoundMissing (&s, out, 20);
+	TEST_CHECK_ (!strcmp (out, "u.frames line 3: mu"), "'%s'", out);
+	// the name a text gives is the one reported
+	use_file ("u.frames", "event frame 0 sound gen/b.ogg");
+	DECLARES (5, "mute sound gen/a.wav\nuse u.frames");
+	FRM_SoundMissing (&snd.list[1], out, sizeof(out));
+	TEST_CHECK_ (!strcmp (out, "u.frames line 1: event: sound/gen/b.ogg does not exist"), "'%s'", out);
+	FRM_SoundMissing (&snd.list[0], out, sizeof(out));
+	TEST_CHECK_ (!strcmp (out, "sidecar line 1: mute sound: sound/gen/a.wav does not exist"), "'%s'", out);
+}
+
+// frame names that hold a space
+static void test_auto_spaces (void)	// FRM-14
+{
+	reset ();
+	memset (frame_names, 0, sizeof(frame_names));
+	memcpy (frame_names, "a b1", 4);
+	memcpy (frame_names + 16, "a b2", 4);
+	memcpy (frame_names + 32, "x  1", 4);
+	memcpy (frame_names + 48, "y_ _2", 5);
+	names_arg = frame_names;
+	DECLARES (4, "states auto");
+	STATES ("a_b:0+2 x:2+1 y:3+1");														// a space inside becomes '_', trailing ones and underscores go
+}
+
+// the hash of a declaration as the parser first made it (recorded from the code this one replaced, one declaration each), and the one
+// text whose hash is 0 and is stored as 1
+static void test_definition_hashes (void)	// FRM-33
+{
+	static const struct
+	{
+		int				nf;
+		const char		*text;
+		unsigned		hash;
+	} want[] =
+	{
+		{8, "state a 0 1\n", 1112329917u},
+		{8, "state idle 0 4 loop\nstate walk 4 4 free 0.25\n", 1757895571u},
+		{8, "# generated: states, blends and a rigid layer\nstate idle 0 4 loop\nstate walk 4 4 loop\nblend * * 0.2 smooth\nblend idle walk 0.3\n"
+			"layer lean rigid offset 0 0 4 angles 0 10 0 hold walk in 0.1 out 0.2 smooth\n", 2625421114u},
+		{47, "# Tommy gun, Weapon_Generic (ent, 3, 29, 40, 46)\nstate draw    0  4\nstate fire    4  2  free 0.1\nstate reload  6  24\n"
+			"state idle    30 11 loop\nstate putaway 41 6\nblend idle fire 0.05\nblend fire idle 0.25 smooth\n"
+			"layer settle rigid offset -1 0 0                    hold fire in 0.08 out 0.30 smooth\n"
+			"layer judder rigid offset -0.12 0 0.03 angles -0.35 0 0   shot frame 4 5 in 0.015 out 0.085 jitter 0.35 while fire\n", 4058502672u},
+		{8, "blendmode linear\nstate a 0 1\n", 4062220204u},
+		{8, "event frame 1 sound gen/a.wav\nmute sound gen/b.wav\n", 1268118805u},
+		{8, "state ex1drg 0 1\n", 604477703u},
+		{8, "state ex1drf 0 1\n", 1u},				// the hash of the bytes is 0
+	};
+	int		i;
+
+	reset ();
+	for (i = 0; i < (int)(sizeof(want) / sizeof(want[0])); i++)
+	{
+		DECLARES (want[i].nf, want[i].text);
+		TEST_CHECK_ (def->hash == want[i].hash, "hash %u, wanted %u for '%s'", def->hash, want[i].hash, want[i].text);
+	}
+}
+
 TEST_LIST = {
 	{ "declares_nothing", test_declares_nothing },
 	{ "line_ends", test_line_ends },
@@ -1714,5 +1819,9 @@ TEST_LIST = {
 	{ "blend_for", test_blend_for },
 	{ "input_contract", test_input_contract },
 	{ "damaged_text", test_damaged_text },
+	{ "sound_missing", test_sound_missing },
+	{ "auto_spaces", test_auto_spaces },
+	{ "definition_hashes", test_definition_hashes },
+	{ "range_message_size", test_range_message_size },
 	{ NULL, NULL }
 };
