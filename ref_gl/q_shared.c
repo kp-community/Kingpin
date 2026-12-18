@@ -888,8 +888,7 @@ char	*va(char *format, ...)
 }
 
 
-// token buffer of COM_Parse and COM_Parse256 (sized for either)
-char	com_token[MAX_TOKEN_CHARS * 2 + 2];
+char	com_token[MAX_TOKEN_CHARS];
 
 // flare count, declared with the shared definitions (not used by the renderer itself)
 char	num_flares;
@@ -901,84 +900,6 @@ COM_Parse
 Parse a token out of a string
 ==============
 */
-/*
-Reads the next token of at most max_len characters into com_token. A quoted token keeps its spaces;
-a plain word of exactly max_len characters comes back empty. *text_p is set to NULL at the end of the text.
-*/
-static char *COM_ParseLimited (char **text_p, int max_len)
-{
-	int		ch;
-	int		token_len;
-	char	*cursor;
-
-	cursor = *text_p;
-	token_len = 0;
-	com_token[0] = 0;
-
-	if (!cursor)
-	{
-		*text_p = NULL;
-		return "";
-	}
-
-	// skip whitespace and // comments
-	for (;;)
-	{
-		while ((ch = *cursor) <= ' ')
-		{
-			if (!ch)
-			{
-				*text_p = NULL;
-				return "";
-			}
-			cursor++;
-		}
-		if (ch == '/' && cursor[1] == '/')
-		{
-			while (*cursor && *cursor != '\n')
-				cursor++;
-			continue;
-		}
-		break;
-	}
-
-	// quoted: up to the closing quote or the end of the text
-	if (ch == '\"')
-	{
-		cursor++;
-		for (;;)
-		{
-			ch = *cursor++;
-			if (ch == '\"' || !ch)
-			{
-				com_token[token_len] = 0;
-				if (!ch)
-					cursor--;	// no closing quote: stay on the terminator
-				*text_p = cursor;
-				return com_token;
-			}
-			if (token_len < max_len)
-				com_token[token_len++] = ch;
-		}
-	}
-
-	// a plain word: up to the next whitespace or control character
-	do
-	{
-		if (token_len < max_len)
-			com_token[token_len++] = ch;
-		cursor++;
-		ch = *cursor;
-	} while (ch > 32);
-
-	if (token_len == max_len)
-		token_len = 0;
-	com_token[token_len] = 0;
-
-	*text_p = cursor;
-	return com_token;
-}
-
 char *COM_Parse (char **data_p)
 {
 	int		c;
@@ -1063,9 +984,56 @@ skipwhite:
 
 
 // as COM_Parse, for tokens of up to 256 characters
-char *COM_Parse256 (char **text_p)
+char *COM_Parse256 (char **data_p)
 {
-	return COM_ParseLimited (text_p, 256);
+	static char	token[256 + 1];
+	char		*p;
+	int			n;
+
+	p = *data_p;
+	token[0] = 0;
+	if (!p)
+		return token;
+
+	while (1)
+	{
+		while (*p && *p <= ' ')			// white space
+			p++;
+		if (!*p)
+		{
+			*data_p = NULL;
+			return token;
+		}
+		if (p[0] == '/' && p[1] == '/')	// a comment runs to the end of the line
+		{
+			while (*p && *p != '\n')
+				p++;
+			continue;
+		}
+		break;
+	}
+
+	n = 0;
+	if (*p == '\"')
+	{
+		for (p++ ; *p && *p != '\"' ; p++)
+			if (n < 256)
+				token[n++] = *p;
+		if (*p)
+			p++;					// the closing quote
+		token[n] = 0;
+		*data_p = p;
+		return token;
+	}
+
+	for ( ; *p > ' ' ; p++)
+		if (n < 256)
+			token[n++] = *p;
+	if (n == 256)
+		n = 0;
+	token[n] = 0;
+	*data_p = p;
+	return token;
 }
 
 

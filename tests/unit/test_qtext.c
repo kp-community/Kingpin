@@ -311,10 +311,8 @@ static void test_parse256_own_buffer (void)
 	Fake_Reset ();
 	strcpy (com_token, "keep");
 	token = COM_Parse256 (&p);
-#ifndef KP_UNIT_REF_COPY	// differs until COM_Parse256 converges
 	TEST_CHECK (token != com_token);
 	TEST_CHECK (strcmp (com_token, "keep") == 0);
-#endif
 	TEST_CHECK (strcmp (token, "word") == 0);
 }
 
