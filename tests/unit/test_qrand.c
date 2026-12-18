@@ -24,7 +24,6 @@ See the GNU General Public License for more details.
 //                the same seed twice                 the same sequence again                        rand_reseed_repeats
 //   Q_rand       range                               100,000 draws, each in 0..0x7fff               rand_range
 //   Q_rand_r     its own state, the same seed        the sequence of Q_rand, Q_rand untouched       rand_r_own_state
-//                (the renderer's copy has no Q_rand_r: this case is not built there)
 #include "acutest.h"
 #include "fakes.h"
 
@@ -103,7 +102,6 @@ static void test_rand_range (void)
 	TEST_CHECK (bad == 0);
 }
 
-#ifndef KP_UNIT_REF_COPY // differs until Q_rand converges
 static void test_rand_r_own_state (void)
 {
 	static const int	want[4] = { 41, 18467, 6334, 26500 };
@@ -119,7 +117,6 @@ static void test_rand_r_own_state (void)
 	TEST_CHECK (Q_rand () == 13891);	// Q_rand's state was not moved by Q_rand_r
 	TEST_CHECK (Q_rand () == 22171);
 }
-#endif
 
 TEST_LIST = {
 	{ "rand_default_seed", test_rand_default_seed },
@@ -128,8 +125,6 @@ TEST_LIST = {
 	{ "rand_seed_max", test_rand_seed_max },
 	{ "rand_reseed_repeats", test_rand_reseed_repeats },
 	{ "rand_range", test_rand_range },
-#ifndef KP_UNIT_REF_COPY // differs until Q_rand converges
 	{ "rand_r_own_state", test_rand_r_own_state },
-#endif
 	{ NULL, NULL }
 };
