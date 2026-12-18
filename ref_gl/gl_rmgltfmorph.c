@@ -165,7 +165,7 @@ typedef struct
 	int					nf, nt;			// the frames the model must have, the morph targets of the node's mesh
 	int					first;			// the first clip with a weights channel for the node
 	char				*text;			// the frame mapping's text (X.frames or extras.kingpin.frames)
-	skel_mapline_t		*lines;
+	frm_range_t			*lines;
 	int					nlines;
 	int					*fclip;			// [nf] the clip each game frame samples, -1: none
 	float				*ft;			// [nf] its time in the clip
@@ -180,8 +180,8 @@ static void Plan_Free (gplan_t *pl)
 
 static int Plan_Alloc (gplan_t *pl)
 {
-	pl->text = (char *)malloc (MAPPING_MAX_TEXT + 1);
-	pl->lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
+	pl->text = (char *)malloc (FRM_MAX_TEXT + 1);
+	pl->lines = (frm_range_t *)malloc (FRM_MAX_RANGES * sizeof(frm_range_t));
 	pl->fclip = (int *)malloc ((size_t)pl->nf * sizeof(int));
 	pl->ft = (float *)malloc ((size_t)pl->nf * sizeof(float));
 	pl->W = (float *)malloc ((size_t)pl->nf * pl->nt * sizeof(float));
@@ -212,7 +212,7 @@ static int Plan_Clip (const gltf_load_t *in, const char *name, int *clip)
 }
 
 // one range line of the frame mapping: its frames sample its clip, evenly from t0 to t1
-static int Plan_Range (gplan_t *pl, const skel_mapline_t *ml)
+static int Plan_Range (gplan_t *pl, const frm_range_t *ml)
 {
 	const cgltf_data	*data = pl->in->data;
 	int					c, f;
@@ -244,10 +244,10 @@ static int Plan_FrameTimes (gplan_t *pl)
 	char	msg[200];
 	int		have, f, i;
 
-	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
+	have = Gltf_MappingText (pl->in->name, pl->node, pl->text, FRM_MAX_TEXT + 1, msg, sizeof(msg));
 	if (have < 0)
 		return Gltf_LoadFail (pl->in, "%s", msg);
-	if (have && !Skel_ParseMapping (pl->text, pl->lines, &pl->nlines, msg, sizeof(msg)))
+	if (have && !FRM_ParseRanges (pl->text, pl->lines, &pl->nlines, msg, sizeof(msg)))
 		return Gltf_LoadFail (pl->in, "%s", msg);
 	for (f = 0; f < pl->nf; f++)
 	{

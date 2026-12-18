@@ -941,7 +941,7 @@ its results with the cases (without `--exe` it compares the results of an earlie
 with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
 (`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
-`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
+`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `kpframes`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
 already hold.
 
@@ -1161,7 +1161,7 @@ containers. `kploader` runs `RM_LoadGltf` the way the engine does (a sizing pass
 original model made by `RM_Load` from the generated `.md2` or `.mdx` beside it (loader `gltf`), reports the model it
 built (counts, the first positions, the indexes, the parts, the materials, the emitters, and for a skeleton the joints,
 the clips and the frame to range mapping) or the refusal's text, and the lines the loader printed through `rm_diag`.
-`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`Skel_ParseMapping`,
+`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`FRM_ParseRanges`,
 `Gltf_NameSubobject`, `Gltf_EmitterNodeNumber`) on a text, and the loader `model` registers the original model with a file
 beside it as the client does, for the lookup, the order and the fall back to the original with its console line. The
 cases cover the container and the buffers (the sizes, the chunks, the paths and URIs), the
@@ -1201,6 +1201,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/fakes_cm.h`, `unit/fakes_cm.c` | the collision model of a unit that calls it: the map is one wall, the head nodes are boxes, and the traces are the swept box against an axis aligned box that the test works out by hand (a box is never turned); linked by the tests that name it |
 | `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
 | `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
+| `unit/test_kpframes.c` | the sidecar parser (`qcommon/kpframes.c`): every keyword and its limits, the items and comments, the line and word limits, the byte order marks, `states auto`, `use` through a fake reader, the sound names the text gives, the message cuts, the declaration block, the range lines and the two queries; every refusal is checked by its whole message, the text is a heap copy of exactly its length, and damaged texts (every truncation, byte values, seeded edits) must give the same answer twice and a declaration within every limit |
 
 To add a unit test:
 

@@ -1392,109 +1392,6 @@ int Gltf_FitShadowZ (rmodel_t *rm, const rmodel_t *orig, int nv, int sizing)
 //=============================================================================
 // the frame mapping, read by the skeletal (gl_rmgltfskin.c) and morph replacements and by the MD3 loader
 
-// skel_mapline_t, SKEL_MAX_MAPLINES: gl_rmshare.h (the MD3 loader reads the same lines)
-
-// the text of the mapping: lines (or ';'-separated items) "range FIRST COUNT CLIP START [END]", '#' starts a comment. Times in seconds;
-// END defaults to START + (COUNT - 1) / 10 (the game's frame rate); "-" also means the default.
-int Skel_ParseMapping (const char *text, skel_mapline_t *lines, int *nlines, char *msg, int msgsize)
-{
-	const char	*p = text;
-	int			lineno = 0;
-
-	*nlines = 0;
-	while (*p)
-	{
-		char	line[512], *tok[64];
-		int		n = 0, ntok = 0, comment = 0;
-		char	*q;
-
-		while (*p && *p != '\n' && (*p != ';' || comment))		// ';' ends an item, except inside a '#' comment (which runs to the end of the line)
-		{
-			if (*p == '#')
-				comment = 1;
-			if (n < (int)sizeof(line) - 1)
-				line[n++] = *p;
-			p++;
-		}
-		if (*p)
-			p++;
-		line[n] = 0;
-		lineno++;
-		q = strchr (line, '#');
-		if (q)
-			*q = 0;
-		for (q = line; *q; )
-		{
-			while (*q == ' ' || *q == '\t' || *q == '\r')
-				*q++ = 0;
-			if (!*q)
-				break;
-			if (ntok < 64)
-				tok[ntok++] = q;
-			else
-			{
-				_snprintf (msg, msgsize, "frame mapping line %i: too many items", lineno);
-				return 0;
-			}
-			while (*q && *q != ' ' && *q != '\t' && *q != '\r')
-				q++;
-		}
-		if (!ntok)
-			continue;
-		if (!_stricmp (tok[0], "use") || !_stricmp (tok[0], "states") || !_stricmp (tok[0], "state") || !_stricmp (tok[0], "blend")
-			|| !_stricmp (tok[0], "blendmode") || !_stricmp (tok[0], "layer") || !_stricmp (tok[0], "skin")
-			|| !_stricmp (tok[0], "event") || !_stricmp (tok[0], "mute"))
-			continue;							// the animation layer's lines (gl_rmanim.c, which rejects a removed 'skin' line with the message; events are its lines too)
-		if (_stricmp (tok[0], "range") || ntok < 5 || ntok > 7 - 0)
-		{
-			_snprintf (msg, msgsize, "frame mapping line %i: expected 'range FIRST COUNT CLIP START [END]'", lineno);
-			return 0;
-		}
-		{
-			skel_mapline_t	*m;
-			char			*end;
-			long			first, count;
-
-			if (*nlines >= SKEL_MAX_MAPLINES)
-			{
-				_snprintf (msg, msgsize, "frame mapping: too many ranges");
-				return 0;
-			}
-			m = &lines[(*nlines)++];
-			first = strtol (tok[1], &end, 10);
-			if (*end || end == tok[1])
-				goto bad;
-			count = strtol (tok[2], &end, 10);
-			if (*end || end == tok[2])
-				goto bad;
-			if (first < 0 || count < 1 || first > RM_MAX_FRAMES || count > RM_MAX_FRAMES)
-			{
-				_snprintf (msg, msgsize, "frame mapping line %i: frames %ld + %ld out of range", lineno, first, count);
-				return 0;
-			}
-			m->first = (int)first;
-			m->count = (int)count;
-			strncpy (m->clip, tok[3], sizeof(m->clip) - 1);
-			m->clip[sizeof(m->clip) - 1] = 0;
-			m->t0 = (float)strtod (tok[4], &end);
-			if (*end || end == tok[4] || !(m->t0 >= 0 && m->t0 < 1e6f))
-				goto bad;
-			m->t1 = m->t0 + (count - 1) * 0.1f;
-			if (ntok >= 6 && strcmp (tok[5], "-"))
-			{
-				m->t1 = (float)strtod (tok[5], &end);
-				if (*end || end == tok[5] || !(m->t1 >= 0 && m->t1 < 1e6f))
-					goto bad;
-			}
-			continue;
-bad:
-			_snprintf (msg, msgsize, "frame mapping line %i: a number is not valid", lineno);
-			return 0;
-		}
-	}
-	return 1;
-}
-
 // the frame mapping text of a model: X.frames beside the original, else extras.kingpin.frames of the node (node NULL: X.frames only, as for an
 // MD3). 1 found, 0 none, -1 error (msg)
 int Gltf_MappingText (const char *name, const cgltf_node *node, char *text, int size, char *msg, int msgsize)
@@ -2406,7 +2303,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 	const cgltf_node	*wnode = NULL;
 	cgltf_size			ci, pi;
 	char				*text = NULL, msg[200];
-	skel_mapline_t		*lines = NULL;
+	frm_range_t			*lines = NULL;
 	int					nlines = 0, have;
 	static char			gpath[MAX_QPATH + 8];
 
@@ -2475,15 +2372,15 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 			nf = maxt > 0 ? maxt : 1;
 		else
 		{
-			text = (char *)malloc (MAPPING_MAX_TEXT + 1);
-			lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
+			text = (char *)malloc (FRM_MAX_TEXT + 1);
+			lines = (frm_range_t *)malloc (FRM_MAX_RANGES * sizeof(frm_range_t));
 			if (!text || !lines)
 			{
 				Gltf_Fail (err, name, "out of memory");
 				goto fail;
 			}
-			have = Gltf_MappingText (name, dnl[0], text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
-			if (have < 0 || (have && !Skel_ParseMapping (text, lines, &nlines, msg, sizeof(msg))))
+			have = Gltf_MappingText (name, dnl[0], text, FRM_MAX_TEXT + 1, msg, sizeof(msg));
+			if (have < 0 || (have && !FRM_ParseRanges (text, lines, &nlines, msg, sizeof(msg))))
 			{
 				Gltf_Fail (err, name, "%s", msg);
 				goto fail;

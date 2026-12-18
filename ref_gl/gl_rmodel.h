@@ -23,9 +23,10 @@ See the GNU General Public License for more details.
 #ifndef GL_RMODEL_H
 #define GL_RMODEL_H
 
+#include "../qcommon/kpframes.h"
+
 #define RM_MAX_FRAMES	1024			// sfxentry_t.framemask is 128 bytes; the largest model in the install has 930 frames
 #define RM_MAX_RENDERVERTS	65535		// 16-bit indices
-#define MAPPING_MAX_TEXT	65536		// the largest mapping text (X.frames or extras.kingpin.frames), in bytes
 
 typedef enum { RM_SRC_MD2, RM_SRC_MDX } rm_source_t;
 
@@ -548,13 +549,10 @@ int		RM_AnimTouched (const rmodel_t *rm, const ranim_req_t *rq, int *frames, int
 int		RM_AnimFrameDrops (void);										// frames dropped for lack of streams (counter)
 int		RM_AnimDebug (void);											// r_animdebug
 const ranim_req_t	*RM_AnimRequest (const entity_t *e);				// the request of this frame an entity refers to (entity_t.anim), or NULL
-// the parser behind it, without any file system: text -> a malloc'd definition (free () it). use: loads the text of a sidecar named by a use line (NULL: use lines are an error).
-typedef int	(*rm_anim_use_t) (void *ctx, const char *path, char *buf, int bufsize);	// returns the length, or -1
-ranim_def_t	*RM_AnimParse (const char *text, int num_frames, const char *frame_names, rm_anim_use_t use, void *ctx, char *msg, int msgsize);	// NULL + msg[0] = declares nothing; NULL + msg = error
+// the parser behind it (qcommon/kpframes.c), without any file system: text -> a malloc'd definition (free () it). use: loads the text of a sidecar named by a use line (NULL: use lines are an error).
+ranim_def_t	*RM_AnimParse (const char *text, int num_frames, const char *frame_names, frm_read_t use, void *ctx, char *msg, int msgsize);	// NULL + msg[0] = declares nothing; NULL + msg = error
 int		RM_AnimResolveEvents (ranim_def_t *def, const rm_skel_t *s, char *msg, int msgsize);	// `event clip` -> frame-line positions
 int		RM_AnimResolveEject (ranim_def_t *def, const char *frames_path, char *msg, int msgsize);	// def->eject = the X.eject beside the X.frames the eject events are written in; 0 + msg when it does not exist
-// the fade a transition from state `from` to state `to` uses (the most specific blend line, default 0.1 s linear)
-void	RM_AnimBlend (const ranim_def_t *def, int from, int to, float *seconds, int *curve);
 
 
 // gl_rmprops.c: the property model

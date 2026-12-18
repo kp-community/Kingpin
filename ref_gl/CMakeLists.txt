@@ -36,6 +36,8 @@ set(REF_GL_SOURCES
 	${REF_GL_RESOURCE}
 	# the engine's SHA-256 (qcommon/sha256.c), for gl_rovl.c's check of the map the overlay was made for
 	../qcommon/sha256.c
+	# the X.frames parser (qcommon/kpframes.c)
+	../qcommon/kpframes.c
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})

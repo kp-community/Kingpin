@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 // the glTF replacement loader on a file, in kploader (tests/README.md, "The loader tests"): `gltf` calls RM_LoadGltf
 // the way Mod_LoadAliasModelEx does (a sizing pass, then the real one) on a .glb or .gltf with the original model made
 // by RM_Load, and writes what it refused with or what it built; `gltffn` calls the plain functions of the loader
-// (Skel_ParseMapping, Gltf_NameSubobject, Gltf_EmitterNodeNumber) on lines of text. A value is text without spaces:
+// (FRM_ParseRanges, Gltf_NameSubobject, Gltf_EmitterNodeNumber) on lines of text. A value is text without spaces:
 // names and messages as %XX where a byte is not a letter, a digit or one of _ . / -, lists joined with ';', the parts of
 // an item with ':'.
 #include <ctype.h>
@@ -244,11 +244,11 @@ void Gltf_Functions (FILE *results, const char *name, const char *fn, const char
 	out = results;
 	if (!strcmp (fn, "mapping"))
 	{
-		static skel_mapline_t	lines[SKEL_MAX_MAPLINES];
+		static frm_range_t		lines[FRM_MAX_RANGES];
 		int						n = 0;
 		char					msg[160];
 
-		if (!Skel_ParseMapping (text, lines, &n, msg, sizeof (msg)))
+		if (!FRM_ParseRanges (text, lines, &n, msg, sizeof (msg)))
 		{
 			size_t	k;
 

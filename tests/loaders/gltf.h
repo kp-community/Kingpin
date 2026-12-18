@@ -23,7 +23,7 @@ void Gltf_Case (FILE *results, const char *name, const char *model_name, const u
 	const unsigned char *orig_file, int orig_len, int verbose);
 // RM_GltfOrigin on the file: the frame count and sub-object count of the original it makes
 void Gltf_Origin (FILE *results, const char *name, const char *model_name, const unsigned char *glb, int glblen);
-// Skel_ParseMapping ("mapping"), Gltf_NameSubobject ("subobject") or Gltf_EmitterNodeNumber ("emitter") on the text
+// FRM_ParseRanges ("mapping"), Gltf_NameSubobject ("subobject") or Gltf_EmitterNodeNumber ("emitter") on the text
 void Gltf_Functions (FILE *results, const char *name, const char *fn, const char *text);
 
 #endif
