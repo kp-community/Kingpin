@@ -707,7 +707,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 		((int *)&header)[i] = LittleLong ( ((int *)&header)[i]);
 
 	if (header.ident != IDBSPHEADER)
-		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is not an IBSP map", name);
+		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is not an IBSP map (its identifier is \"%.4s\")", name, (char *)buf);
 	if (header.version != BSPVERSION)
 		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s has wrong version number (%i should be %i)"
 		, name, header.version, BSPVERSION);
