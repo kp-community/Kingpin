@@ -340,6 +340,8 @@ static void Scene_Set (int argc, char **argv)
 	else if (!strcmp (field, "renderfx") && argc == 6)
 		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_GLOW | RF_SHELL_RED
 			| RF_SHELL_GREEN | RF_SHELL_BLUE);
+	else if (!strcmp (field, "renderfx2") && argc == 6)
+		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER);
 	else if (!strcmp (field, "alpha") && argc == 6)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
@@ -383,6 +385,8 @@ static void Scene_Ps (int argc, char **argv)
 		ps->pmove.pm_type = PM_SPECTATOR;
 	else if (!strcmp (field, "pm_type") && argc == 5 && !strcmp (argv[4], "freeze"))
 		ps->pmove.pm_type = PM_FREEZE;
+	else if (!strcmp (field, "pm_flags") && argc == 5)
+		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
 	else if (!strcmp (field, "gravity") && argc == 5)
 		ps->pmove.gravity = (short)Scene_Int (argv[4], 0, 2000);
 	else if (!strcmp (field, "fov") && argc == 5)

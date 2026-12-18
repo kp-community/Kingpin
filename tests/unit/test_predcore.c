@@ -1,0 +1,726 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the client's movement prediction (client/cl_predcore.c) with the engine's own Pmove (qcommon/pmove.c) on small
+// fake worlds: a floor at z = 0, and a floor with one step in it
+#include "acutest.h"
+#include "fakes.h"
+#include "../../client/cl_predcore.h"
+
+#define FLOOR_Z		192			// the origin of a standing player on the floor, in 1/8 units (24 world units)
+#define RING_Z		FLOOR_Z		// what the ring holds for every command: the player stands on the floor
+
+// ---- the worlds ----
+
+static float	stair_x = 1e9f;	// the floor is stair_h higher from this x on
+static float	stair_h;
+static csurface_t	null_surface;
+
+static float floor_at (float x)
+{
+	return x >= stair_x ? stair_h : 0;
+}
+
+static int box_solid (vec3_t pos, vec3_t mins)
+{
+	return pos[2] + mins[2] < floor_at (pos[0]);
+}
+
+// solid below the floor, as a height field of the box's origin; a step in it is a wall (normal along x) where the trace
+// crosses it, the rest of the floor has the normal (0, 0, 1)
+static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	trace_t	tr;
+	vec3_t	pos, last;
+	float	lo, hi, mid;
+	int		i, j;
+
+	memset (&tr, 0, sizeof(tr));
+	tr.fraction = 1;
+	tr.surface = &null_surface;
+	VectorCopy (end, tr.endpos);
+	if (box_solid (start, mins))
+	{
+		tr.allsolid = tr.startsolid = true;
+		tr.fraction = 0;
+		VectorCopy (start, tr.endpos);
+		tr.ent = (struct edict_s *)1;
+		return tr;
+	}
+	VectorCopy (start, last);
+	for (i = 1; i <= 64; i++)
+	{
+		lo = (i - 1) / 64.0f;
+		hi = i / 64.0f;
+		VectorSubtract (end, start, pos);
+		VectorMA (start, hi, pos, pos);
+		if (!box_solid (pos, mins))
+		{
+			VectorCopy (pos, last);
+			continue;
+		}
+		for (j = 0; j < 24; j++)
+		{
+			mid = (lo + hi) / 2;
+			VectorSubtract (end, start, pos);
+			VectorMA (start, mid, pos, pos);
+			if (box_solid (pos, mins))
+				hi = mid;
+			else
+				lo = mid;
+		}
+		VectorSubtract (end, start, pos);
+		VectorMA (start, lo, pos, tr.endpos);
+		tr.fraction = lo;
+		tr.plane.normal[2] = 1;
+		if (floor_at (last[0]) != floor_at (start[0] + hi * (end[0] - start[0])) && end[0] != start[0])
+		{
+			tr.plane.normal[2] = 0;
+			tr.plane.normal[0] = end[0] > start[0] ? -1.0f : 1.0f;
+		}
+		tr.ent = (struct edict_s *)1;
+		return tr;
+	}
+	return tr;
+}
+
+static int no_contents (vec3_t point)
+{
+	return 0;
+}
+
+// ---- the input ----
+
+static usercmd_t	ring[CMD_BACKUP];
+
+static predin_t in_default (void)
+{
+	predin_t	in;
+
+	Fake_Reset ();
+	stair_x = 1e9f;
+	stair_h = 0;
+	memset (ring, 0, sizeof(ring));
+	memset (&in, 0, sizeof(in));
+	in.base.pm_type = PM_NORMAL;
+	in.base.origin[2] = FLOOR_Z;
+	in.base.gravity = 800;
+	in.ack = 10;
+	in.current = 11;
+	in.cmds = ring;
+	in.realtime = 1000;
+	in.frametime = 0.01f;
+	in.predict = true;
+	in.trace = floor_trace;
+	in.pointcontents = no_contents;
+	return in;
+}
+
+// a state as the client keeps it after some commands: the ring holds the standing origin for every command
+static prediction_t pred_default (void)
+{
+	prediction_t	p;
+	int				i;
+
+	memset (&p, 0, sizeof(p));
+	for (i = 0; i < CMD_BACKUP; i++)
+		p.origins[i][2] = RING_Z;
+	return p;
+}
+
+// n commands to run after in->ack, each one forward for msec
+static void commands (predin_t *in, int n, int forward, int msec)
+{
+	int		i;
+
+	in->current = in->ack + n + 1;
+	for (i = 1; i <= n; i++)
+	{
+		ring[(in->ack + i) & (CMD_BACKUP - 1)].forwardmove = (short)forward;
+		ring[(in->ack + i) & (CMD_BACKUP - 1)].msec = (byte)msec;
+	}
+}
+
+static int near_f (float a, float b)
+{
+	return fabs (a - b) < 0.01;
+}
+
+// the members compared one by one (the structures hold floats, and the ring)
+static int same_vec (const vec3_t a, const vec3_t b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+static int same_pred (const prediction_t *a, const prediction_t *b)
+{
+	return same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles) && same_vec (a->error, b->error)
+		&& a->step == b->step && a->step_time == b->step_time && same_vec (a->vehicle_vec, b->vehicle_vec)
+		&& !memcmp (a->origins, b->origins, sizeof(a->origins))
+		&& a->step_seq == b->step_seq && a->pending_step_seq == b->pending_step_seq;
+}
+
+static int same_in (const predin_t *a, const predin_t *b)
+{
+	return a->base.pm_type == b->base.pm_type && a->base.pm_flags == b->base.pm_flags && a->base.pm_time == b->base.pm_time
+		&& a->base.gravity == b->base.gravity && a->base.runscale == b->base.runscale
+		&& !memcmp (a->base.origin, b->base.origin, sizeof(a->base.origin))
+		&& !memcmp (a->base.velocity, b->base.velocity, sizeof(a->base.velocity))
+		&& !memcmp (a->base.delta_angles, b->base.delta_angles, sizeof(a->base.delta_angles))
+		&& a->ack == b->ack && a->current == b->current && a->snap_nearest == b->snap_nearest && a->cmds == b->cmds
+		&& !memcmp (&a->pending, &b->pending, sizeof(a->pending))
+		&& a->pending_msec == b->pending_msec && same_vec (a->viewangles, b->viewangles) && a->realtime == b->realtime
+		&& a->frametime == b->frametime && a->move_frac == b->move_frac && a->async == b->async && a->predict == b->predict
+		&& a->trace == b->trace && a->pointcontents == b->pointcontents;
+}
+
+// ---- no command outstanding ----
+
+static void test_nothing_outstanding (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+
+	in.base.origin[0] = 800;
+	in.base.origin[1] = -80;
+	in.base.delta_angles[YAW] = ANGLE2SHORT (10.0f);
+	ring[10].angles[YAW] = ANGLE2SHORT (90.0f);
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (p.origin[0] == 100 && p.origin[1] == -10 && p.origin[2] == 24);
+	TEST_CHECK (near_f (p.angles[YAW], 100) && near_f (p.angles[PITCH], 0));
+	TEST_CHECK (p.step == 0 && p.error[0] == 0);
+}
+
+// the angles come out between -180 and 180 (through a short, as PM_ClampAngles makes them), so only the clamp to 89 applies
+static void test_pitch_clamp (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	static const float pitches[][2] = { { 120, 89 }, { 45, 45 }, { 89, 89 }, { 200, -160 }, { 300, -60 } };
+	size_t			i;
+
+	for (i = 0; i < sizeof(pitches) / sizeof(pitches[0]); i++)
+	{
+		ring[10].angles[PITCH] = ANGLE2SHORT (pitches[i][0]);
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK (near_f (p.angles[PITCH], pitches[i][1]));
+		TEST_MSG ("pitch %g gives %g, wanted %g", pitches[i][0], p.angles[PITCH], pitches[i][1]);
+	}
+}
+
+static void test_teleport_angles (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+
+	in.base.pm_flags = PMF_TIME_TELEPORT;
+	in.base.delta_angles[YAW] = ANGLE2SHORT (20.0f);
+	ring[10].angles[YAW] = ANGLE2SHORT (90.0f);
+	ring[10].angles[PITCH] = ANGLE2SHORT (30.0f);
+	ring[10].angles[ROLL] = ANGLE2SHORT (10.0f);
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (near_f (p.angles[YAW], 110) && p.angles[PITCH] == 0 && p.angles[ROLL] == 0);
+}
+
+static void test_prediction_off (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default (), before;
+	int				k;
+
+	for (k = 0; k < 2; k++)
+	{
+		in = in_default ();
+		commands (&in, 3, 400, 10);
+		in.viewangles[YAW] = 50;
+		in.base.delta_angles[YAW] = ANGLE2SHORT (10.0f);
+		if (k)
+			in.base.pm_flags = PMF_NO_PREDICTION;
+		else
+			in.predict = false;
+		p = pred_default ();
+		p.origin[0] = 99;
+		before = p;
+		TEST_CHECK (CL_Predict (&in, &p));
+		// only the angles are set: the view angles of the client and the server's change
+		TEST_CHECK (near_f (p.angles[YAW], 60));
+		p.angles[YAW] = before.angles[YAW];
+		TEST_CHECK (same_pred (&p, &before));
+	}
+}
+
+static void test_too_many_outstanding (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default (), before;
+
+	p.origin[0] = 5;
+	before = p;
+	in.ack = 20;
+	in.current = 20 + CMD_BACKUP;
+	TEST_CHECK (!CL_Predict (&in, &p));
+	TEST_CHECK (same_pred (&p, &before));
+	in.current = 20 + CMD_BACKUP - 1;
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (!same_pred (&p, &before));
+}
+
+// ---- the ring ----
+
+static void test_commands_fill_their_slots (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	int				i;
+
+	commands (&in, 3, 400, 10);
+	TEST_CHECK (CL_Predict (&in, &p));
+	for (i = 0; i < CMD_BACKUP; i++)
+	{
+		int ran = i >= 11 && i <= 13;
+
+		TEST_CHECK (ran == (p.origins[i][0] != 0 || p.origins[i][1] != 0 || p.origins[i][2] != RING_Z));
+		TEST_MSG ("slot %d", i);
+	}
+	TEST_CHECK (p.origins[13][0] > p.origins[12][0] && p.origins[12][0] > p.origins[11][0] && p.origins[11][0] > 0);
+}
+
+static void test_ring_wraps (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	int				i;
+
+	in.ack = 62;
+	commands (&in, 4, 400, 10);		// commands 63, 64, 65, 66: slots 63, 0, 1, 2
+	TEST_CHECK (in.current == 67);
+	TEST_CHECK (CL_Predict (&in, &p));
+	for (i = 0; i < CMD_BACKUP; i++)
+	{
+		int ran = i == 63 || i <= 2;
+
+		TEST_CHECK (ran == (p.origins[i][0] != 0));
+		TEST_MSG ("slot %d", i);
+	}
+}
+
+static void test_deterministic (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	a = pred_default (), b = pred_default ();
+
+	commands (&in, 5, 400, 12);
+	ring[12].sidemove = 200;
+	ring[13].angles[YAW] = ANGLE2SHORT (30.0f);
+	TEST_CHECK (CL_Predict (&in, &a));
+	TEST_CHECK (CL_Predict (&in, &b));
+	TEST_CHECK (same_pred (&a, &b));
+}
+
+static void test_two_instances (void)
+{
+	predin_t		ia = in_default (), ib;
+	prediction_t	a = pred_default (), b = pred_default (), alone_a = pred_default (), alone_b = pred_default ();
+	int				i;
+
+	commands (&ia, 4, 400, 10);
+	ib = ia;
+	ib.base.origin[1] = 400;
+	ib.base.velocity[0] = 800;
+	CL_Predict (&ia, &alone_a);
+	CL_Predict (&ib, &alone_b);
+	for (i = 0; i < 3; i++)
+	{
+		CL_Predict (&ia, &a);
+		CL_Predict (&ib, &b);
+	}
+	TEST_CHECK (same_pred (&a, &alone_a));
+	TEST_CHECK (same_pred (&b, &alone_b));
+	TEST_CHECK (!same_pred (&a, &b));
+}
+
+static void test_input_is_not_changed (void)
+{
+	predin_t		in = in_default (), copy;
+	prediction_t	p = pred_default ();
+	usercmd_t		ring_copy[CMD_BACKUP];
+
+	commands (&in, 6, 400, 10);
+	in.pending_msec = 10;
+	in.pending.forwardmove = 100;
+	copy = in;
+	memcpy (ring_copy, ring, sizeof(ring));
+	CL_Predict (&in, &p);
+	TEST_CHECK (same_in (&in, &copy));
+	TEST_CHECK (!memcmp (ring, ring_copy, sizeof(ring)));
+}
+
+// ---- stair steps ----
+
+// one command of 20 ms at 300 units a second along x; the step in the floor is 3 units ahead (a longer command lets gravity pull the
+// raised slide down into the step)
+static predin_t stair_input (float height)
+{
+	predin_t	in = in_default ();
+
+	stair_x = 3;
+	stair_h = height;
+	in.base.velocity[0] = 2400;
+	commands (&in, 1, 0, 20);
+	return in;
+}
+
+static void test_stair_step (void)
+{
+	static const float heights[] = { 8, 16 };		// 8 units is the smallest rise that is a step (64 in 1/8 units)
+	int		i;
+
+	for (i = 0; i < 2; i++)
+	{
+		predin_t		in = stair_input (heights[i]);
+		prediction_t	p = pred_default ();
+		unsigned		expect_time = in.realtime - in.frametime * 500;
+
+		TEST_CHECK (CL_Predict (&in, &p));
+		TEST_CHECK (p.origins[11][2] == FLOOR_Z + (int)heights[i] * 8);
+		TEST_CHECK (p.step == heights[i]);
+		TEST_CHECK (p.step_time == expect_time);
+		TEST_MSG ("height %g: step %g", heights[i], p.step);
+	}
+}
+
+static void test_no_step_for_other_rises (void)
+{
+	static const float heights[] = { 7, 20 };
+	int		i;
+
+	for (i = 0; i < 2; i++)
+	{
+		predin_t		in = stair_input (heights[i]);
+		prediction_t	p = pred_default ();
+
+		CL_Predict (&in, &p);
+		TEST_CHECK (p.origins[11][2] == FLOOR_Z + (i == 0 ? 56 : 0));	// a step over 18 units is a wall
+		TEST_MSG ("rise %g: z %d", heights[i], p.origins[11][2]);
+		TEST_CHECK (p.step == 0 && p.step_time == 0);
+	}
+}
+
+// a rise of the right size in the air is not a step: the player is going up with no floor near
+static void test_no_step_in_the_air (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	int				rise;
+
+	in.base.origin[2] = FLOOR_Z + 1600;
+	in.base.velocity[2] = 2080;				// 260 units a second up
+	commands (&in, 2, 0, 100);
+	CL_Predict (&in, &p);
+	rise = p.origins[12][2] - p.origins[11][2];
+	TEST_CHECK (rise > 63 && rise < 160);
+	TEST_MSG ("rise %d", rise);
+	TEST_CHECK (p.step == 0);
+}
+
+static void test_async_step_once_per_command (void)
+{
+	predin_t		in = stair_input (16);
+	prediction_t	p = pred_default ();
+	unsigned		first;
+
+	in.async = true;
+	CL_Predict (&in, &p);
+	first = p.step_time;
+	TEST_CHECK (p.step == 16 && first != 0);
+	in.realtime += 10;
+	CL_Predict (&in, &p);
+	in.realtime += 10;
+	CL_Predict (&in, &p);
+	TEST_CHECK (p.step_time == first);
+}
+
+// the step taken by the pending command; then the command is sent
+static void pending_then_sent (int async, prediction_t *p, unsigned *first)
+{
+	predin_t	in = stair_input (16);
+
+	in.current = in.ack + 1;			// no command outstanding: the player is at the server's origin
+	in.pending_msec = 20;
+	in.pending.msec = 20;
+	in.async = async;
+	CL_Predict (&in, p);
+	*first = p->step_time;
+	// the pending command is sent: it is command ack + 1 now, and a later frame
+	in = stair_input (16);
+	in.async = async;
+	in.realtime += 50;
+	CL_Predict (&in, p);
+}
+
+static void test_async_step_of_pending_not_taken_again (void)
+{
+	prediction_t	p = pred_default ();
+	unsigned		first;
+
+	pending_then_sent (true, &p, &first);
+	TEST_CHECK (p.step == 16 && first != 0);
+	TEST_CHECK (p.step_time == first);
+}
+
+static void test_not_async_step_taken_twice (void)
+{
+	prediction_t	p = pred_default ();
+	unsigned		first;
+
+	pending_then_sent (false, &p, &first);
+	TEST_CHECK (p.step == 16 && first != 0);
+	TEST_CHECK (p.step_time == first + 50);
+}
+
+// ---- the pending command ----
+
+static void test_pending_command (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	none = pred_default (), zero = pred_default (), ten = pred_default ();
+
+	commands (&in, 2, 400, 10);
+	CL_Predict (&in, &none);
+	in.pending.forwardmove = 400;			// not used: no time
+	in.pending.msec = 10;
+	CL_Predict (&in, &zero);
+	TEST_CHECK (same_pred (&none, &zero));
+	in.pending_msec = 10;
+	CL_Predict (&in, &ten);
+	TEST_CHECK (ten.origin[0] > none.origin[0]);
+}
+
+static void test_pending_ignored_for_vehicles (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	a = pred_default (), b = pred_default ();
+
+	in.base.pm_type = PM_BIKE;
+	commands (&in, 2, 400, 10);
+	CL_Predict (&in, &a);
+	in.pending.forwardmove = 400;
+	in.pending.msec = 50;
+	in.pending_msec = 50;
+	CL_Predict (&in, &b);
+	TEST_CHECK (same_pred (&a, &b));
+}
+
+static void test_move_frac (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	static const int types[] = { PM_FREEZE, PM_HOVERCAR, PM_BIKE, PM_CAR };
+	size_t			i;
+
+	in.base.velocity[0] = 1600;			// 200 units a second: half a millisecond is 0.1 units
+	in.move_frac = 0.5f;
+	CL_Predict (&in, &p);
+	TEST_CHECK (p.origin[0] == 0.1f);
+	// not for a frozen player or a vehicle
+	for (i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+	{
+		p = pred_default ();
+		in.base.pm_type = types[i];
+		CL_Predict (&in, &p);
+		TEST_CHECK (p.origin[0] == 0);
+		TEST_MSG ("type %d: %g", types[i], p.origin[0]);
+	}
+}
+
+static void test_snap_nearest (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	a = pred_default (), b = pred_default ();
+	int				i, differ = 0;
+
+	pm_snap_nearest = false;
+	for (i = 0; i < 12 && !differ; i++)
+	{
+		in = in_default ();
+		commands (&in, 1, 100 + i * 17, 7 + i);
+		in.base.velocity[1] = 100 * i;
+		in.snap_nearest = false;
+		CL_Predict (&in, &a);
+		in.snap_nearest = true;
+		CL_Predict (&in, &b);
+		TEST_CHECK (!pm_snap_nearest);
+		differ = a.origins[11][0] != b.origins[11][0] || a.origins[11][1] != b.origins[11][1];
+	}
+	TEST_CHECK (differ);
+}
+
+static void test_vehicle_vec (void)
+{
+	static const int types[] = { PM_HOVERCAR_GROUND, PM_BIKE, PM_NORMAL, PM_HOVERCAR };
+	size_t			i;
+
+	for (i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+	{
+		predin_t		in = in_default ();
+		prediction_t	p = pred_default ();
+
+		in.base.pm_type = types[i];
+		commands (&in, 2, 200, 10);
+		p.vehicle_vec[0] = 77;
+		pm_vehicle_vec[0] = pm_vehicle_vec[1] = pm_vehicle_vec[2] = 55;
+		CL_Predict (&in, &p);
+		if (types[i] == PM_HOVERCAR_GROUND || types[i] == PM_BIKE)
+			TEST_CHECK (p.vehicle_vec[0] == pm_vehicle_vec[0] && p.vehicle_vec[2] == pm_vehicle_vec[2] && p.vehicle_vec[0] != 77);
+		else
+			TEST_CHECK (p.vehicle_vec[0] == 77 && p.vehicle_vec[2] == 0);
+		TEST_MSG ("type %d: %g %g", types[i], p.vehicle_vec[0], p.vehicle_vec[2]);
+	}
+}
+
+// ---- the snapshot check ----
+
+static void test_check_exact (void)
+{
+	prediction_t	p = pred_default ();
+	short			server[3] = { 40, 50, 60 };
+	int				delta[3];
+
+	Fake_Reset ();
+	memcpy (p.origins[10], server, sizeof(server));
+	p.error[0] = 9;
+	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 0);
+	TEST_CHECK (p.error[0] == 0 && p.error[1] == 0 && p.error[2] == 0);
+	TEST_CHECK (delta[0] == 0 && delta[1] == 0 && delta[2] == 0);
+}
+
+static void test_check_miss (void)
+{
+	prediction_t	p = pred_default ();
+	short			server[3] = { 48, 50, 60 }, predicted[3] = { 40, 50, 60 };
+	int				delta[3];
+
+	Fake_Reset ();
+	memcpy (p.origins[10 & (CMD_BACKUP - 1)], predicted, sizeof(predicted));
+	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 8);
+	TEST_CHECK (delta[0] == 8 && p.error[0] == 1 && p.error[1] == 0);
+	TEST_CHECK (!memcmp (p.origins[10], server, sizeof(server)));	// the ring is corrected
+	// the acknowledged number is taken modulo the ring
+	memcpy (p.origins[10], predicted, sizeof(predicted));
+	TEST_CHECK (CL_PredictCheck (&p, 10 + CMD_BACKUP, server, delta) == 8);
+}
+
+static void test_check_teleport (void)
+{
+	prediction_t	p = pred_default ();
+	short			predicted[3] = { 0, 0, 0 }, server[3];
+	int				delta[3];
+
+	Fake_Reset ();
+	// 640 is still a miss, 641 is a teleport: the error is cleared and the ring is left alone
+	server[0] = 640; server[1] = 0; server[2] = 0;
+	memcpy (p.origins[10], predicted, sizeof(predicted));
+	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 640);
+	TEST_CHECK (p.error[0] == 80 && p.origins[10][0] == 640);
+	server[0] = 641;
+	memcpy (p.origins[10], predicted, sizeof(predicted));
+	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 641);
+	TEST_CHECK (p.error[0] == 0 && p.origins[10][0] == 0);
+	// the sum of the three
+	server[0] = 300; server[1] = -300; server[2] = 50;
+	TEST_CHECK (CL_PredictCheck (&p, 10, server, delta) == 650);
+	TEST_CHECK (p.error[0] == 0);
+}
+
+static void test_clear_error (void)
+{
+	prediction_t	p = pred_default ();
+
+	Fake_Reset ();
+	p.error[0] = 1; p.error[1] = 2; p.error[2] = 3;
+	CL_PredictClearError (&p);
+	TEST_CHECK (p.error[0] == 0 && p.error[1] == 0 && p.error[2] == 0);
+}
+
+// a server running the same commands: the client's prediction is checked against it for a hundred commands
+static void test_check_then_predict (void)
+{
+	predin_t		in = in_default ();
+	prediction_t	p = pred_default ();
+	pmove_t			srv;
+	int				k, delta[3];
+	int				worst = 0;
+
+	memset (&srv, 0, sizeof(srv));
+	srv.s = in.base;
+	srv.trace = floor_trace;
+	srv.pointcontents = no_contents;
+	for (k = 10; k < 110; k++)
+	{
+		int ack = k + 1;
+
+		ring[ack & (CMD_BACKUP - 1)].forwardmove = (short)(k % 3 ? 400 : -200);
+		ring[ack & (CMD_BACKUP - 1)].sidemove = (short)(k % 5 ? 0 : 150);
+		ring[ack & (CMD_BACKUP - 1)].msec = (byte)(8 + k % 7);
+		ring[ack & (CMD_BACKUP - 1)].angles[YAW] = (short)(k * 400);
+		// the server runs command ack from its state; the client, which has this command and two more, predicts them
+		in.base = srv.s;
+		in.ack = k;
+		in.current = k + 4;
+		ring[(k + 2) & (CMD_BACKUP - 1)] = ring[ack & (CMD_BACKUP - 1)];
+		ring[(k + 3) & (CMD_BACKUP - 1)] = ring[ack & (CMD_BACKUP - 1)];
+		TEST_ASSERT (CL_Predict (&in, &p));
+		srv.cmd = ring[ack & (CMD_BACKUP - 1)];
+		Pmove (&srv);
+		if (k > 10)
+		{
+			int len = CL_PredictCheck (&p, ack, srv.s.origin, delta);
+
+			if (len > worst)
+				worst = len;
+		}
+	}
+	TEST_CHECK (worst == 0 && p.error[0] == 0 && p.error[1] == 0 && p.error[2] == 0);
+	TEST_MSG ("worst miss %d", worst);
+}
+
+TEST_LIST = {
+	{ "nothing_outstanding", test_nothing_outstanding },
+	{ "pitch_clamp", test_pitch_clamp },
+	{ "teleport_angles", test_teleport_angles },
+	{ "prediction_off", test_prediction_off },
+	{ "too_many_outstanding", test_too_many_outstanding },
+	{ "commands_fill_their_slots", test_commands_fill_their_slots },
+	{ "ring_wraps", test_ring_wraps },
+	{ "deterministic", test_deterministic },
+	{ "two_instances", test_two_instances },
+	{ "input_is_not_changed", test_input_is_not_changed },
+	{ "stair_step", test_stair_step },
+	{ "no_step_for_other_rises", test_no_step_for_other_rises },
+	{ "no_step_in_the_air", test_no_step_in_the_air },
+	{ "async_step_once_per_command", test_async_step_once_per_command },
+	{ "async_step_of_pending_not_taken_again", test_async_step_of_pending_not_taken_again },
+	{ "not_async_step_taken_twice", test_not_async_step_taken_twice },
+	{ "pending_command", test_pending_command },
+	{ "pending_ignored_for_vehicles", test_pending_ignored_for_vehicles },
+	{ "move_frac", test_move_frac },
+	{ "snap_nearest", test_snap_nearest },
+	{ "vehicle_vec", test_vehicle_vec },
+	{ "check_exact", test_check_exact },
+	{ "check_miss", test_check_miss },
+	{ "check_teleport", test_check_teleport },
+	{ "clear_error", test_clear_error },
+	{ "check_then_predict", test_check_then_predict },
+	{ NULL, NULL }
+};

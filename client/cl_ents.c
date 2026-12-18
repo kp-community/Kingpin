@@ -48,7 +48,6 @@ float	wobble_old_viewangles[3] = {0, 0, 0};
 int		last_burnmark_time = 0;
 float	cam_offset[3] = {0, 0, 0};
 int		view_flame_active = 0;
-int		pm_trace_mask_extra = 0;
 float	wobble_angles[3] = {0, 0, 0};
 float	wobble_velocity[3] = {0, 0, 0};
 float	wobble_target[3] = {0, 0, 0};
@@ -1001,10 +1000,10 @@ void CL_ParseFrame (void)
 		{
 			cls.state = ca_active;
 			cl.force_refdef = true;
-			cl.predicted_origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
-			cl.predicted_origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
-			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
-			VectorCopy (cl.frame.playerstate.viewangles, cl.predicted_angles);
+			cl.pred.origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
+			cl.pred.origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
+			cl.pred.origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
+			VectorCopy (cl.frame.playerstate.viewangles, cl.pred.angles);
 			if (cls.disable_servercount != cl.servercount
 				&& cl.refresh_prepped)
 				SCR_EndLoadingPlaque ();	// get rid of loading plaque
@@ -1503,6 +1502,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	flamejunc_t	**head;
 	flamejunc_t	*junc, *next;
 	trace_t		trace;
+	cl_world_t	view;
+	cl_clip_t	clip = {MASK_PLAYERSOLID|MASK_WATER, MASK_PLAYERSOLID, cl.playernum+1};
 	vec3_t		forward, right, vup;
 	vec3_t		start, start2, end, oldorg, dir, vec, trailpos, pos;
 	float		scale, dt, f, dot, fx, len, dist, size, t, a, w, h, half;
@@ -1517,9 +1518,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 	VectorCopy (start2, start);
 
 	VectorMA (start, 30, forward, end);
-	pm_trace_mask_extra = 1;
-	trace = CL_PMTrace (start, flame_muzzle_mins, flame_muzzle_maxs, end);
-	pm_trace_mask_extra = 0;
+	CL_WorldView (&view);
+	trace = CL_WorldTrace (&view, start, flame_muzzle_mins, flame_muzzle_maxs, end, &clip);
 
 	if (s1->last_time != cl.time)
 	{
@@ -1591,11 +1591,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 			{
 				junc->aged = junc->fadein_time;
 				VectorMA (junc->org, junc->fadein_time, junc->vel, junc->org);
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+				trace = CM_BoxTrace (oldorg, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID|MASK_WATER);
 				VectorCopy (trace.endpos, junc->org);
 				junc->alpha = 0;
 			}
@@ -1603,11 +1599,7 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 			{
 				VectorMA (junc->org, dt, junc->vel, junc->org);
 				junc->aged += dt;
-				pm_trace_clip_ents = 0;
-				pm_trace_mask_extra = 1;
-				trace = CL_PMTrace (oldorg, flame_junc_mins, flame_junc_maxs, junc->org);
-				pm_trace_mask_extra = 0;
-				pm_trace_clip_ents = 1;
+				trace = CM_BoxTrace (oldorg, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID|MASK_WATER);
 
 				if (trace.fraction < 1)
 				{
@@ -1626,10 +1618,8 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 						{
 							if (!trace.startsolid || !(trace.contents & CONTENTS_ALPHA))
 								break;
-							pm_trace_clip_ents = 0;
-							trace = CL_PMTrace (trailpos, flame_junc_mins, flame_junc_maxs, junc->org);
+							trace = CM_BoxTrace (trailpos, junc->org, flame_junc_mins, flame_junc_maxs, 0, MASK_PLAYERSOLID);
 							f += 4;
-							pm_trace_clip_ents = 1;
 							VectorMA (trailpos, 4, junc->unitvel, trailpos);
 						}
 						if (!(f < fx) || trace.fraction == 1)
@@ -2106,7 +2096,7 @@ void CL_AddPacketEntities (frame_t *frame)
 				ramp = wobble_kick_time;
 				for (i=0 ; i<3 ; i++)
 				{
-					nv = wobble_target[i] + cl.kp_vehicle_vec[i];
+					nv = wobble_target[i] + cl.pred.vehicle_vec[i];
 					wobble_target[i] = nv;
 					diff = nv - wobble_angles[i];
 					if (pm_type == PM_BIKE)
@@ -2122,7 +2112,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						sp = amp;
 					else
 					{
-						sp = fabs (wobble_angles[i] - cl.kp_vehicle_vec[i]);
+						sp = fabs (wobble_angles[i] - cl.pred.vehicle_vec[i]);
 						if (amp * 0.25 < sp)
 							sp = (sp / amp) * 5.0;
 						else if (sp < 3.0 && fabs (wobble_angles[i]) < 1.5)
@@ -2171,7 +2161,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					else
 						wobble_angles[i] = cls.frametime * wobble_velocity[i] + wobble_angles[i];
 					ent.angles[i] = wobble_angles[i] + ent.angles[i];
-					wobble_target[i] = nv - cl.kp_vehicle_vec[i];
+					wobble_target[i] = nv - cl.pred.vehicle_vec[i];
 				}
 				if (cls.frametime > 0)
 					VectorCopy (va, wobble_old_viewangles);
@@ -2689,15 +2679,15 @@ void CL_CalcViewValues (void)
 		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
 		for (i=0 ; i<3 ; i++)
 		{
-			cl.refdef.vieworg[i] = cl.predicted_origin[i] + ops->viewoffset[i] 
+			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i]
 				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
-				- backlerp * cl.prediction_error[i];
+				- backlerp * cl.pred.error[i];
 		}
 
 		// smooth out stair climbing
-		delta = cls.realtime - cl.predicted_step_time;
+		delta = cls.realtime - cl.pred.step_time;
 		if (delta < 100)
-			cl.refdef.vieworg[2] -= cl.predicted_step * (100 - delta) * 0.01;
+			cl.refdef.vieworg[2] -= cl.pred.step * (100 - delta) * 0.01;
 	}
 	else
 	{	// just use interpolated values
@@ -2711,7 +2701,7 @@ void CL_CalcViewValues (void)
 	if ( ps->pmove.pm_type < PM_DEAD && !cl.attractloop )
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
-			cl.refdef.viewangles[i] = cl.predicted_angles[i];
+			cl.refdef.viewangles[i] = cl.pred.angles[i];
 	}
 	else
 	{	// just use interpolated values
@@ -2754,8 +2744,6 @@ void CL_CalcViewValues (void)
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
 	{	// Kingpin: third person chase camera
 		float	dist = cam_dist->value;
-
-		pm_trace_clip_ents = 0;
 
 		if (ps->pmove.pm_type == PM_HOVERCAR_GROUND
 			|| ps->pmove.pm_type == PM_BIKE)
@@ -2804,9 +2792,7 @@ void CL_CalcViewValues (void)
 		VectorMA (cl.refdef.vieworg, dist, dir, endpt);
 		endpt[2] += cam_zofs->value + -12.0;
 
-		pm_trace_clip_ents = 0;
-		trace = CL_PMTrace (cl.refdef.vieworg, cam_hull_mins, cam_hull_maxs, endpt);
-		pm_trace_clip_ents = 1;
+		trace = CM_BoxTrace (cl.refdef.vieworg, endpt, cam_hull_mins, cam_hull_maxs, 0, MASK_PLAYERSOLID);
 
 		VectorMA (cl.refdef.vieworg, 64, fwd, target);
 		VectorMA (target, -12, up, target);

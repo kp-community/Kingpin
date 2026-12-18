@@ -359,11 +359,10 @@ void Clrec_Tick (void)
 		return;
 	Changes ();
 	RR_Printf (&buf, "tick %d state=%d time=%d lerp=%.9g", ++ticks, cls.state, cl.time, cl.lerpfrac);
-	RR_Printf (&buf, " pred_org=%.9g,%.9g,%.9g", cl.predicted_origin[0], cl.predicted_origin[1], cl.predicted_origin[2]);
-	RR_Printf (&buf, " pred_ang=%.9g,%.9g,%.9g", cl.predicted_angles[0], cl.predicted_angles[1], cl.predicted_angles[2]);
-	RR_Printf (&buf, " pred_err=%.9g,%.9g,%.9g", cl.prediction_error[0], cl.prediction_error[1],
-		cl.prediction_error[2]);
-	RR_Printf (&buf, " step=%.9g view_org=%.9g,%.9g,%.9g", cl.predicted_step, cl.refdef.vieworg[0],
+	RR_Printf (&buf, " pred_org=%.9g,%.9g,%.9g", cl.pred.origin[0], cl.pred.origin[1], cl.pred.origin[2]);
+	RR_Printf (&buf, " pred_ang=%.9g,%.9g,%.9g", cl.pred.angles[0], cl.pred.angles[1], cl.pred.angles[2]);
+	RR_Printf (&buf, " pred_err=%.9g,%.9g,%.9g", cl.pred.error[0], cl.pred.error[1], cl.pred.error[2]);
+	RR_Printf (&buf, " step=%.9g view_org=%.9g,%.9g,%.9g", cl.pred.step, cl.refdef.vieworg[0],
 		cl.refdef.vieworg[1], cl.refdef.vieworg[2]);
 	RR_Printf (&buf, " view_ang=%.9g,%.9g,%.9g%s\n", cl.refdef.viewangles[0], cl.refdef.viewangles[1],
 		cl.refdef.viewangles[2], ref ? ref : "");

@@ -459,11 +459,12 @@ cl 140 +forward
   spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
   map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
-  `effects`, `renderfx`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL FRAMES` (moves
-  and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`, `fogval2`, `sky`,
-  `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`, `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`,
-  `layout TEXT`, `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`,
-  `gravity`, `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
+  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL
+  FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
+  `fogval2`, `sky`, `statusbar`, `light`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
+  `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
+  `inventory ITEM COUNT...`, `ps FIELD VALUE...` (`origin`, `pm_type normal|spectator|freeze`, `pm_flags`, `gravity`,
+  `fov`, `kick`, `gunoffset`, `gunangles`, `gun`, `gunframe`, `blend`, `rdflags`, `stat I V`), `portal N
   open|closed`, `stuff TEXT` (text for the client's command buffer, as a game's stuffcmd), `player SLOT` (the client
   that `ps`, `cprint`, `center`, `layout`, `inventory`, `stuff` and a unicast `tent`, `te` or `mflash` address; 1
   until it says otherwise), `sound ENT CHANNEL NAME VOLUME ATTENUATION TIMEOFS`, `psound X Y Z CHANNEL NAME VOLUME
@@ -1133,6 +1134,9 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
 | `unit/test_msg_tent.c` | the temporary entity and muzzle flash decoders (`qcommon/msg_tent.c`, with `qcommon/msg.c`): every type written as the message holds it, every type byte, the extremes, the direction, a message cut at every byte, two events in a row, the muzzle flash entity range and weapon byte |
+| `unit/fakes_cm.h`, `unit/fakes_cm.c` | the collision model of a unit that calls it: the map is one wall, the head nodes are boxes, and the traces are the swept box against an axis aligned box that the test works out by hand (a box is never turned); linked by the tests that name it |
+| `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
+| `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
 
 To add a unit test:
 
