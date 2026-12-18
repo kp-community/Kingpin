@@ -526,7 +526,7 @@ static int Frm_LayerFade (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, 
 	return k + 2;
 }
 
-// the options of a shot layer at word k: jitter J, max N, while STATES; 0 for another word
+// the option of a shot layer at word k, which is jitter J, max N or while STATES: the index of the next word, or 0 after a message
 static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L, int k)
 {
 	char	**tok = l->tok;
@@ -546,15 +546,11 @@ static int Frm_ShotOption (frm_work_t *w, const frm_line_t *l, ranim_layer_t *L,
 		L->max_instances = (int)v;
 		return k + 2;
 	}
-	if (!_stricmp (tok[k], "while"))
-	{
-		if (k + 1 >= l->ntok)
-			return Frm_Fail (w, l, "layer '%s': while needs a state list", tok[1]);
-		if (!Frm_StateList (w, tok[k + 1], L->statemask, bad, sizeof(bad)))
-			return Frm_Fail (w, l, "layer '%s': unknown state '%s'", tok[1], bad);
-		return k + 2;
-	}
-	return 0;
+	if (k + 1 >= l->ntok)
+		return Frm_Fail (w, l, "layer '%s': while needs a state list", tok[1]);
+	if (!Frm_StateList (w, tok[k + 1], L->statemask, bad, sizeof(bad)))
+		return Frm_Fail (w, l, "layer '%s': unknown state '%s'", tok[1], bad);
+	return k + 2;
 }
 
 // the option at word k, for both controls: the index of the next word, or 0 after a message
@@ -1042,7 +1038,7 @@ static int Frm_RangeTime (const char *s, float *t)
 	char	*end;
 
 	*t = (float)strtod (s, &end);
-	return !*end && end != s && *t >= 0 && *t < 1e6f;
+	return end != s && !*end && *t >= 0 && *t < 1e6f;
 }
 
 // range FIRST COUNT CLIP START [END]: one line's words into *m
@@ -1053,10 +1049,10 @@ static int Frm_RangeLine (frm_range_t *m, const frm_line_t *l, char *msg, int ms
 	long	first, count;
 
 	first = strtol (tok[1], &end, 10);
-	if (*end || end == tok[1])
+	if (end == tok[1] || *end)
 		return Frm_RangeFail (msg, msgsize, l->lineno, "a number is not valid");
 	count = strtol (tok[2], &end, 10);
-	if (*end || end == tok[2])
+	if (end == tok[2] || *end)
 		return Frm_RangeFail (msg, msgsize, l->lineno, "a number is not valid");
 	if (first < 0 || count < 1 || first > RANIM_MAX_FRAMES || count > RANIM_MAX_FRAMES)
 	{
