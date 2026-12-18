@@ -15,13 +15,14 @@ See the GNU General Public License for more details.
 /*
  * cl_animcore.h: the animation tracker's core.
  *
- * No engine dependency (only ranim.h and qcommon/kpframes.c, which answers which state holds a frame and which blend applies): it takes the frame numbers the server sent, one observation per server frame, and the display clock,
- * and gives the request the renderer poses from. cl_anim.c connects it to the client (the view weapon).
+ * No engine dependency (only ranim.h, and qcommon/kpframes.c for which state holds a frame and which blend applies): it takes the frame
+ * numbers the server sent, one observation per server frame, and the display clock, and gives the request the renderer poses from.
+ * cl_anim.c connects it to the client (the view weapon).
  */
 #ifndef CL_ANIMCORE_H
 #define CL_ANIMCORE_H
 
-#include "../qcommon/kpframes.h"
+#include "../ref_gl/ranim.h"
 
 #define CLA_MAX_FIRE	32		// events one observation can fire
 #define CLA_MAXSTEP		2		// frames a step may advance and still be "the same animation continuing" (deathmatch draw / putaway: two per server frame)

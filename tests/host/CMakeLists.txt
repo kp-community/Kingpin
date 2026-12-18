@@ -6,8 +6,8 @@ set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench
 set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
 set(_work "${CMAKE_CURRENT_BINARY_DIR}")
 
-# nullanim.c reads a model's X.frames with the renderer's shell (gl_rmanim.c) round the shared parser (qcommon/kpframes.c, which kphost
-# has among the engine's sources and ref_null is given below); both are compiled as the renderer is
+# nullanim.c reads a model's X.frames with the renderer's shell (gl_rmanim.c), both compiled as the renderer is; the shared parser
+# under the shell (qcommon/kpframes.c) is one of the engine's sources in kphost, and ref_null is given it below
 set(_null_anim nullanim.c "${PROJECT_SOURCE_DIR}/ref_gl/gl_rmanim.c")
 set_source_files_properties(${_null_anim} PROPERTIES
 	INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>"
