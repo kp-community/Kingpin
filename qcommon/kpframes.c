@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.c: the parser of the model sidecar X.frames (kpframes.h), one source for the engine and the renderer.
+// kpframes.c: the parser of the model sidecar X.frames (kpframes.h), shared source that the renderer compiles.
 //
 // A text is split into items (a line, or a ';' outside a '#' comment) of words. One keyword table gives each first word its
 // handler; the range reader skips the words of the table that are not `range`. The parser stops at its first error, as the
@@ -659,7 +659,7 @@ static void Frm_CleanName (const char *key, char *name)
 // the state name of a run: its clean name, "~2", "~3" ... after a name that is taken (the same animation name used in two places)
 static void Frm_AutoName (const frm_work_t *w, const char *key, char *name)
 {
-	char	base[32];
+	char	base[17];
 	int		i;
 
 	Frm_CleanName (key, name);
@@ -668,7 +668,7 @@ static void Frm_AutoName (const frm_work_t *w, const char *key, char *name)
 	strcpy (base, name);
 	i = 1;
 	do		// at most RANIM_MAX_STATES names are taken, so a free one is found by ~129
-		snprintf (name, 32, "%s~%d", base, ++i);
+		snprintf (name, sizeof(w->states[0].name), "%s~%d", base, ++i);
 	while (Frm_FindState (w, name) >= 0);
 }
 

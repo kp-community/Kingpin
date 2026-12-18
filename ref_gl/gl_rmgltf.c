@@ -2303,7 +2303,7 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 	const cgltf_node	*wnode = NULL;
 	cgltf_size			ci, pi;
 	char				*text = NULL, msg[200];
-	frm_range_t		*lines = NULL;
+	frm_range_t			*lines = NULL;
 	int					nlines = 0, have;
 	static char			gpath[MAX_QPATH + 8];
 

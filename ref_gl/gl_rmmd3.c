@@ -425,7 +425,7 @@ static void Md3_FreePlan (md3plan_t *pl)
 static int Md3_FramePlan (const char *name, const md3view_t *v, int orignf, md3plan_t *pl, rm_error_t *err)
 {
 	char			*text = NULL, msg[200];
-	frm_range_t	*lines = NULL;
+	frm_range_t		*lines = NULL;
 	int				nlines = 0, have, f, i, ok = 0, nf;
 	float			dur = (v->nframes - 1) * 0.1f;		// the clip md3: frame i at i / 10 s
 

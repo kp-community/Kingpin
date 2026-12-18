@@ -165,7 +165,7 @@ typedef struct
 	int					nf, nt;			// the frames the model must have, the morph targets of the node's mesh
 	int					first;			// the first clip with a weights channel for the node
 	char				*text;			// the frame mapping's text (X.frames or extras.kingpin.frames)
-	frm_range_t		*lines;
+	frm_range_t			*lines;
 	int					nlines;
 	int					*fclip;			// [nf] the clip each game frame samples, -1: none
 	float				*ft;			// [nf] its time in the clip

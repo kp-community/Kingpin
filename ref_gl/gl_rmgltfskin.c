@@ -205,7 +205,7 @@ typedef struct
 	rmodel_t			*rm;
 	rm_skel_t			*sk;
 	char				*text;				// the frame mapping's text
-	frm_range_t		*maplines;
+	frm_range_t			*maplines;
 	int					nmap;
 	float				*fmats;				// [nf][nj * 12] the pose of every frame
 	float				*tpos;				// [nf][nfv][3] the posed positions
@@ -1245,7 +1245,7 @@ static int Skin_Clips (gskin_t *gs)
 static int Skin_Range (gskin_t *gs, int i)
 {
 	rm_skel_t				*sk = gs->sk;
-	const frm_range_t	*m = &gs->maplines[i];
+	const frm_range_t		*m = &gs->maplines[i];
 	rm_range_t				*r = &sk->ranges[i];
 	int						c, f;
 

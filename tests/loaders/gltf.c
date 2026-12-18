@@ -244,7 +244,7 @@ void Gltf_Functions (FILE *results, const char *name, const char *fn, const char
 	out = results;
 	if (!strcmp (fn, "mapping"))
 	{
-		static frm_range_t	lines[FRM_MAX_RANGES];
+		static frm_range_t		lines[FRM_MAX_RANGES];
 		int						n = 0;
 		char					msg[160];
 
