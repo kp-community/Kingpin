@@ -29,7 +29,7 @@ See the GNU General Public License for more details.
 //   Q_fabs            normal values                     -2.5 -> 2.5; 2.5 -> 2.5; 0 -> 0                fabs_normal
 //                     negative zero, infinity, NaN      the sign bit is cleared                        fabs_special
 //   Q_log2            0, 1, 2, 3, 0x7fffffff            0, 0, 1, 1, 30                                 log2_values
-//                     a negative value                  never returns, not tested
+//                     a negative value                  -1 and INT_MIN as unsigned: 31                 log2_negative
 //   Com_PageInMemory  one byte per 4096 from the end    sums buffer[size-1], size-1-4096, ...          page_in_sums
 //                     a size of 0 or 1, and 4097        nothing read; only buffer[4096]                page_in_small
 #include "acutest.h"
@@ -140,6 +140,13 @@ static void test_fabs_special (void)
 	TEST_CHECK (float_bits (Q_fabs (bits_float (0xffc12345u))) == 0x7fc12345u);	// NaN
 }
 
+static void test_log2_negative (void)
+{
+	Fake_Reset ();
+	TEST_CHECK (Q_log2 (-1) == 31);
+	TEST_CHECK (Q_log2 (-2147483647 - 1) == 31);
+}
+
 static void test_log2_values (void)
 {
 	Fake_Reset ();
@@ -194,6 +201,7 @@ TEST_LIST = {
 	{ "fabs_normal", test_fabs_normal },
 	{ "fabs_special", test_fabs_special },
 	{ "log2_values", test_log2_values },
+	{ "log2_negative", test_log2_negative },
 	{ "page_in_sums", test_page_in_sums },
 	{ "page_in_small", test_page_in_small },
 	{ NULL, NULL }
