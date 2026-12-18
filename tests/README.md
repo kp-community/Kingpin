@@ -848,8 +848,9 @@ kept: point `KP_SAVE121_DIR` at the folder it writes (`save/orig1` and `place.tx
 its own, plays sr1 as `new` does and saves. The stock renderer does not start on a current OpenGL library, so it uses
 this tree's renderer, as `ref_gl.dll`, on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
 renderer loading in Kingpin 1.21's `kingpin.exe`, which the renderer keeps doing for the project's own test tools only
-(it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes input from
-that window, so leave it alone while it plays. Nothing in the build or CI runs it.
+(it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes keyboard input
+from that window, so do not type in it while it plays; the mouse is not started (`in_initmouse 0`), so the desktop's
+mouse does not turn the player. Nothing in the build or CI runs it.
 
 ## The loader tests
 
