@@ -212,6 +212,8 @@ const char *SND_WavInfo (const unsigned char *d, int len, snd_wavinfo_t *w)
 			if (w->loopstart + looplen > 0)
 				frames = w->loopstart + looplen;
 		}
+		if (w->loopstart >= frames)
+			w->loopstart = -1;		// a loop of no samples (a mark of length 0): the sound plays once
 	}
 	w->frames = frames;
 	w->dataofs = datapos;

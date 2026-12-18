@@ -1323,6 +1323,37 @@ def wav(ms: int = 40, rate: int = 11025) -> bytes:
     return head + b"data" + struct.pack("<I", len(data)) + data
 
 
+def cued_wav(frames: int, rate: int, start: int | None, length: int | None = None) -> bytes:
+    """a mono 16-bit sound of a tone, FRAMES samples long, as a .wav file with a cue point at START (none: no cue
+    chunk) and, with LENGTH, a LIST "mark" chunk holding the loop's length (as the 1999 loader reads one)"""
+    data = b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.3))) for i in range(frames))
+    chunks = [b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)]
+    if start is not None:
+        chunks.append(b"cue " + struct.pack("<IIIIIIII", 28, 1, 1, start, 0x61746164, 0, 0, start))
+    if length is not None:
+        mark = b"adtl" + b"ltxt" + struct.pack("<III", 20, 1, length) + b"mark" + bytes(12)
+        chunks.append(b"LIST" + struct.pack("<I", len(mark)) + mark)
+    chunks.append(b"data" + struct.pack("<I", len(data)) + data)
+    body = b"WAVE" + b"".join(chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+@scene
+def sound_loop_empty() -> Scene:
+    """Sounds left with a loop of no samples: one whose loop starts at its end (a mark of length 0) and one whose loop
+    start halving from 44100 Hz rounds to its end, each played on an entity, play once; an entity's loop sound of one
+    sample at 44100 Hz, which halving leaves with none, is not played."""
+    s = new(sound_loop_empty, frames=300)
+    s.home_files["sound/gen/mark0.wav"] = cued_wav(16, 22050, 4, 0)
+    s.home_files["sound/gen/halved.wav"] = cued_wav(15, 44100, 14)
+    s.home_files["sound/gen/one.wav"] = cued_wav(1, 44100, None)
+    s.sv(0, "spawn", 3, BOX, 128, 128, 24)
+    s.sv(0, "set", 3, "sound", "gen/one.wav")
+    s.sv(ENTER, "sound", 3, 0, "gen/mark0.wav", 1, 0, 0)
+    s.sv(ENTER + 5, "sound", 3, 0, "gen/halved.wav", 1, 0, 0)
+    return s
+
+
 @scene
 def anim_events_sound() -> Scene:
     """The view weapon's sound events: a model whose .frames has a sound event and a quieter one; the server steps its

@@ -346,6 +346,8 @@ static void Scene_Set (int argc, char **argv)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
 		s->scale = Scene_Float (argv[5]);
+	else if (!strcmp (field, "sound") && argc == 6)
+		s->sound = Scene_Sound (argv[5]);
 	else if (!strcmp (field, "part") && argc == 8)
 	{
 		int		i = Scene_Int (argv[5], 0, MAX_MODEL_PARTS - 1);

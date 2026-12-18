@@ -1209,8 +1209,8 @@ void S_AddLoopSounds (void)
 		if (!sfx->cache)
 			S_LoadSound (sfx);	// Kingpin: load the loop sound on demand
 		sc = sfx->cache;
-		if (!sc)
-			continue;
+		if (!sc || sc->length <= 0)
+			continue;		// (a sound of no samples, which resampling can leave, cannot loop)
 		if (sfx->kp_set)
 			S_SetLoopNote (sfx);	// an entity loop sound plays its plain file
 
