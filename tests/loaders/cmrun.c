@@ -22,35 +22,22 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "../../qcommon/qcommon.h"
 #include "cmquery.h"
+#include "manifest.h"
 
 #define MAX_LINE	2048
 
-// the value of "key=value" in a manifest line (a word of the line), or NULL
-static const char *Field (const char *line, const char *key)
-{
-	static char	value[MAX_LINE];
-	size_t		n = strlen (key);
-	const char	*p = line;
-
-	while ((p = strstr (p, key)) != NULL)
-	{
-		if ((p == line || p[-1] == ' ') && p[n] == '=')
-		{
-			snprintf (value, sizeof (value), "%.*s", (int)strcspn (p + n + 1, " \r\n"), p + n + 1);
-			return value;
-		}
-		p += n;
-	}
-	return NULL;
-}
-
-// the options of the command line; false (and a message) when one is not known or one is missing
+// the options of the command line; false (and a message) when one is not known, has no value or is missing
 static qboolean ParseOptions (int argc, char **argv, const char **manifest_path, const char **out_path, const char **group)
 {
 	int	i;
 
-	for (i = 1; i + 1 < argc; i += 2)
+	for (i = 1; i < argc; i += 2)
 	{
+		if (i + 1 == argc)
+		{
+			fprintf (stderr, "kpcmodel: %s has no value\n", argv[i]);
+			return false;
+		}
 		if (!strcmp (argv[i], "--loader-cases"))
 			*manifest_path = argv[i + 1];
 		else if (!strcmp (argv[i], "--loader-out"))
@@ -81,13 +68,13 @@ static int RunManifest (FILE *manifest, FILE *results, const char *group)
 
 	while (fgets (line, sizeof (line), manifest))
 	{
-		if (strncmp (line, "case ", 5) || !(v = Field (line, "side")) || strcmp (v, "engine"))
+		if (strncmp (line, "case ", 5) || !(v = Manifest_Field (line, "side")) || strcmp (v, "engine"))
 			continue;
-		if (!(v = Field (line, "loader")) || strcmp (v, "ctrace"))
+		if (!(v = Manifest_Field (line, "loader")) || strcmp (v, "ctrace"))
 			continue;
-		if (group && (!(v = Field (line, "group")) || strcmp (v, group)))
+		if (group && (!(v = Manifest_Field (line, "group")) || strcmp (v, group)))
 			continue;
-		if (sscanf (line, "case %127s", name) != 1 || !(v = Field (line, "file")))
+		if (sscanf (line, "case %127s", name) != 1 || !(v = Manifest_Field (line, "file")))
 		{
 			fprintf (stderr, "kpcmodel: no name or file in: %s", line);
 			return -1;

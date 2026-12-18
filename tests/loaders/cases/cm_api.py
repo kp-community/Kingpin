@@ -35,6 +35,13 @@ def clustered() -> bsp.Bsp:
     return b
 
 
+def counts(b: bsp.Bsp) -> Query:
+    """the counts query on the map b: its counts as the loader cases' oracle has them (Bsp.cm_fields)"""
+    fields = b.cm_fields(b.build())
+    keys = {"clusters": "numclusters", "models": "numcmodels", "entlen": "entlen", "entsha": "entsha"}
+    return Query("counts", {**{k: fields[v] for k, v in keys.items()}, "texinfo": fields["numtexinfo"]})
+
+
 def contents_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.api.point_floor",
@@ -147,24 +154,12 @@ def model_cases() -> Iterator[Case]:
         ],
     )
     b = base()
-    fields = b.cm_fields(b.build())
     yield ctrace(
         "cm.api.counts",
         "CM-CNT-1",
         "the counts of the map: no cluster, one model, its entity string, one texinfo",
         b,
-        [
-            Query(
-                "counts",
-                {
-                    "clusters": fields["numclusters"],
-                    "models": fields["numcmodels"],
-                    "entlen": fields["entlen"],
-                    "entsha": fields["entsha"],
-                    "texinfo": fields["numtexinfo"],
-                },
-            )
-        ],
+        [counts(b)],
     )
 
 

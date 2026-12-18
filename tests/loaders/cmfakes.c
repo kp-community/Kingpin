@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include "../../qcommon/qcommon.h"
+#include "cmquery.h"
 
 jmp_buf	abortframe;
 char	com_drop_msg[256];

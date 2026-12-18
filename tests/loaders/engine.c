@@ -42,9 +42,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
 #include "cmquery.h"
-
-extern jmp_buf	abortframe;
-extern char		com_drop_msg[256];
+#include "manifest.h"
 
 void FS_AddGameDirectory (char *dir);		// files.c; not in qcommon.h
 
@@ -56,32 +54,13 @@ extern int	numtexinfo, numbrushsides, numbrushes, numleafbrushes, numvisibility;
 
 static FILE	*results;
 
-// "key=value" of a manifest line; NULL when the line has no such key
-static const char *Field (const char *line, const char *key)
-{
-	static char	value[MAX_LINE];
-	size_t		n = strlen (key);
-	const char	*p = line;
-
-	while ((p = strstr (p, key)) != NULL)
-	{
-		if ((p == line || p[-1] == ' ') && p[n] == '=')
-		{
-			snprintf (value, sizeof (value), "%.*s", (int)strcspn (p + n + 1, " \r\n"), p + n + 1);
-			return value;
-		}
-		p += n;
-	}
-	return NULL;
-}
-
 // the value of an argument in the manifest line's args=name:value,... (a value has %XX where a byte is not a letter, a
 // digit or one of _ . / -; "%" alone is an empty value); NULL when the line has no such argument
 static const char *ArgOf (const char *line, const char *name)
 {
 	static char	value[MAX_LINE];
 	char		raw[MAX_LINE];
-	const char	*p = Field (line, "args");
+	const char	*p = Manifest_Field (line, "args");
 	size_t		n = strlen (name);
 
 	for (; p && *p; p = strchr (p, ',') ? strchr (p, ',') + 1 : NULL)
@@ -537,10 +516,44 @@ static void Run_CmapCache (const char *name, const char *file)
 // the sound loader (sound.c)
 void Loader_RunSound (FILE *results, const char *name, const char *file);
 
+// one case of the manifest line by its loader; false when the loader is not one of kphost's
+static qboolean RunCase (const char *line, const char *loader, const char *name, const char *file)
+{
+	char		text[64];
+	const char	*v;
+
+	if (!strcmp (loader, "cmap"))
+		Run_Cmap (name, file);
+	else if (!strcmp (loader, "cmap_cache"))
+		Run_CmapCache (name, file);
+	else if (!strcmp (loader, "ctrace"))
+		CmQuery_RunCase (results, name, file);
+	else if (!strcmp (loader, "names"))
+		Run_NameUnder (name, file, "env/");
+	else if (!strcmp (loader, "nameunder"))
+	{
+		snprintf (text, sizeof (text), "%s", (v = ArgOf (line, "prefix")) ? v : "env/");
+		Run_NameUnder (name, file, text);
+	}
+	else if (!strcmp (loader, "nameingame"))
+		Run_NameInGame (name, file);
+	else if (!strcmp (loader, "namedl"))
+		Run_NameDownload (name, file);
+	else if (!strcmp (loader, "pak"))
+		Run_Pak (name, file, line);
+	else if (!strcmp (loader, "config"))
+		Run_Config (name, file, line);
+	else if (!strcmp (loader, "sound"))
+		Loader_RunSound (results, name, file);
+	else
+		return false;
+	return true;
+}
+
 // the cases of the manifest that are side engine (of the group, or the one named): 0 when all ran
 int Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only)
 {
-	char	line[MAX_LINE], name[128], loader[64], file[MAX_QPATH], text[64];
+	char	line[MAX_LINE], name[128], loader[64], file[MAX_QPATH];
 	FILE	*manifest = fopen (manifest_path, "r");
 	const char	*v;
 	int		ran = 0;
@@ -559,39 +572,16 @@ int Loader_RunCases (const char *manifest_path, const char *out_path, const char
 	}
 	while (fgets (line, sizeof (line), manifest))
 	{
-		if (strncmp (line, "case ", 5) || !(v = Field (line, "side")) || strcmp (v, "engine"))
+		if (strncmp (line, "case ", 5) || !(v = Manifest_Field (line, "side")) || strcmp (v, "engine"))
 			continue;
-		if (group && (!(v = Field (line, "group")) || strcmp (v, group)))
+		if (group && (!(v = Manifest_Field (line, "group")) || strcmp (v, group)))
 			continue;
 		sscanf (line, "case %127s", name);
 		if (only && strcmp (only, name))
 			continue;
-		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
-		snprintf (file, sizeof (file), "%s", Field (line, "file"));
-		if (!strcmp (loader, "cmap"))
-			Run_Cmap (name, file);
-		else if (!strcmp (loader, "cmap_cache"))
-			Run_CmapCache (name, file);
-		else if (!strcmp (loader, "ctrace"))
-			CmQuery_RunCase (results, name, file);
-		else if (!strcmp (loader, "names"))
-			Run_NameUnder (name, file, "env/");
-		else if (!strcmp (loader, "nameunder"))
-		{
-			snprintf (text, sizeof (text), "%s", (v = ArgOf (line, "prefix")) ? v : "env/");
-			Run_NameUnder (name, file, text);
-		}
-		else if (!strcmp (loader, "nameingame"))
-			Run_NameInGame (name, file);
-		else if (!strcmp (loader, "namedl"))
-			Run_NameDownload (name, file);
-		else if (!strcmp (loader, "pak"))
-			Run_Pak (name, file, line);
-		else if (!strcmp (loader, "config"))
-			Run_Config (name, file, line);
-		else if (!strcmp (loader, "sound"))
-			Loader_RunSound (results, name, file);
-				else
+		snprintf (loader, sizeof (loader), "%s", Manifest_Field (line, "loader"));
+		snprintf (file, sizeof (file), "%s", Manifest_Field (line, "file"));
+		if (!RunCase (line, loader, name, file))
 		{
 			fprintf (stderr, "case %s: no loader %s\n", name, loader);
 			fclose (manifest);

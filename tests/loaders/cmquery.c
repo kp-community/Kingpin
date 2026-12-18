@@ -13,12 +13,12 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // The collision map's queries on a case (tests/README.md, "The loader tests": the ctrace kind). The case's queries file
-// holds one query a line; each is run through the public interface of qcommon/cmodel.c (qcommon.h and the counters and
-// surface table it declares) and answered with one line, "KIND key=value ...". Floats are written as the bits of the
-// IEEE single (%08x, a word for each component), so the answer shows every bit; integers are decimal, contents and
-// flags hex. The counters the queries move (c_traces and the others) are not part of an answer. A query that ends in
-// ERR_DROP is answered "KIND drop msg=..." and the next query runs on what the drop left. The language (the first word
-// of a line; # starts a comment):
+// holds one query a line; each is run through the public interface of qcommon/cmodel.c (qcommon.h and the surface table
+// it declares) and answered with one line, "KIND key=value ...". Floats are written as the bits of the IEEE single
+// (%08x, a word for each component), so the answer shows every bit; integers are decimal, contents and flags hex. The
+// counters the queries move (c_traces and the others) are not part of an answer. A query that ends in ERR_DROP is
+// answered "KIND drop=1 msg=..." and the next query runs on what the drop left. The language (the first word of a line;
+// # starts a comment):
 //
 //   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name) or a name
 //   trace S E MINS MAXS head=H mask=M      CM_BoxTrace         ttrace: the same with org=O ang=A (CM_TransformedBoxTrace)
@@ -48,12 +48,10 @@ See the GNU General Public License for more details.
 #include "../../qcommon/sha256.h"
 #include "cmquery.h"
 
-extern jmp_buf	abortframe;
-extern char		com_drop_msg[256];
-
 #define MAX_WORDS	24
 
 static FILE			*out;
+static const char	*query_line;	// the query being run, for the messages of a broken queries file
 static const char	*case_map;		// the name the case's map is loaded under
 static cmodel_t		*world;
 static int			box_head;
@@ -61,9 +59,9 @@ static char			*words[MAX_WORDS];
 static char			empty_word[] = "";
 static int			nwords;
 
-static void Fail (const char *what, const char *line)
+static void Fail (const char *what)
 {
-	Sys_Error ("cmquery: %s in: %s", what, line);
+	Sys_Error ("cmquery: %s in: %s", what, query_line);
 }
 
 // ---- reading arguments ----
@@ -119,12 +117,12 @@ static int KeyInt (const char *key, int fallback)
 	return v ? (int)strtol (v, NULL, 0) : fallback;
 }
 
-static int Head (const char *line)
+static int Head (void)
 {
 	const char	*v = Key ("head");
 
 	if (!v)
-		Fail ("no head=", line);
+		Fail ("no head=");
 	if (!strcmp (v, "world"))
 		return world->headnode;
 	if (!strncmp (v, "model:", 6))
@@ -210,15 +208,16 @@ static const char *Quote (const char *s)
 
 // ---- the queries ----
 
-static void Trace (const char *line, qboolean transformed)
+static void Trace (qboolean transformed)
 {
 	vec3_t	start, end, mins, maxs, origin = {0, 0, 0}, angles = {0, 0, 0};
-	int		head = Head (line), mask = KeyInt ("mask", 0);
+	int		head, mask = KeyInt ("mask", 0);
 	trace_t	tr;
 	const cplane_t	*p;
 
 	if (nwords < 5)
-		Fail ("a trace needs S E MINS MAXS", line);
+		Fail ("a trace needs S E MINS MAXS");
+	head = Head ();
 	ParseVec (words[1], start);
 	ParseVec (words[2], end);
 	ParseVec (words[3], mins);
@@ -247,10 +246,10 @@ static void Trace (const char *line, qboolean transformed)
 		tr.ent != NULL);
 }
 
-static void Point (const char *line, qboolean transformed)
+static void Point (qboolean transformed)
 {
 	vec3_t	p, origin = {0, 0, 0}, angles = {0, 0, 0};
-	int		head = Head (line), c;
+	int		head = Head (), c;
 
 	ParseVec (words[1], p);
 	if (transformed)
@@ -267,15 +266,15 @@ static void Point (const char *line, qboolean transformed)
 static void Leafs (void)
 {
 	vec3_t	mins, maxs;
-	int		list[1100], n = KeyInt ("n", 0), top = -99, count, i, shown;
+	int		list[1100], n = KeyInt ("n", 0), top = 0, count, i, shown;
 
 	if (n > (int)(sizeof (list) / sizeof (list[0])))
-		Sys_Error ("cmquery: leafs n=%d is too many", n);
+		Fail ("leafs n= is more than the list holds");
 	ParseVec (words[1], mins);
 	ParseVec (words[2], maxs);
 	count = CM_BoxLeafnums (mins, maxs, list, n, KeyInt ("top", 1) ? &top : NULL);
 	shown = count < n ? count : n;
-	fprintf (out, "leafs n=%d top=%d list=", count, KeyInt ("top", 1) ? top : 0);
+	fprintf (out, "leafs n=%d top=%d list=", count, top);
 	for (i = 0; i < shown; i++)
 		fprintf (out, "%s%d", i ? "," : "", list[i]);
 	if (!shown)
@@ -311,9 +310,10 @@ static void AreaBits (void)
 	fprintf (out, " guard=%s\n", untouched ? "ok" : "written");
 }
 
+// the visibility row given in hex (the clusters past its end are not visible)
 static void HeadnodeVisible (void)
 {
-	byte	bits[4096];
+	byte	bits[4096] = {0};
 	int		n = 0;
 	const char	*s = words[2];
 
@@ -454,106 +454,87 @@ static void Load (void)
 	fprintf (out, "load ok checksum=%u\n", checksum);
 }
 
-static void Leaf (const char *line)
+static void Leaf (void)
 {
 	vec3_t	p;
 
-	(void)line;
 	ParseVec (words[1], p);
 	fprintf (out, "leaf n=%d\n", CM_PointLeafnum (p));
 }
 
-static void BoxHull (const char *line)
+static void BoxHull (void)
 {
 	vec3_t	mins, maxs;
 
-	(void)line;
 	ParseVec (words[1], mins);
 	ParseVec (words[2], maxs);
 	box_head = CM_HeadnodeForBox (mins, maxs);
 	fprintf (out, "box head=%d\n", box_head);
 }
 
-static void LeafCluster (const char *line)
+static void LeafCluster (void)
 {
-	(void)line;
 	fprintf (out, "cluster n=%d\n", CM_LeafCluster (atoi (words[1])));
 }
 
-static void LeafArea (const char *line)
+static void LeafArea (void)
 {
-	(void)line;
 	fprintf (out, "area n=%d\n", CM_LeafArea (atoi (words[1])));
 }
 
-static void Connected (const char *line)
+static void Connected (void)
 {
-	(void)line;
 	fprintf (out, "conn c=%d\n", CM_AreasConnected (atoi (words[1]), atoi (words[2])));
 }
 
-static void SetPortal (const char *line)
+static void SetPortal (void)
 {
-	(void)line;
 	CM_SetAreaPortalState (atoi (words[1]), atoi (words[2]));
 	fprintf (out, "portal ok\n");
 }
 
-static void SetCvar (const char *line)
+static void SetCvar (void)
 {
-	(void)line;
 	Cvar_Set (words[1], words[2]);
 	fprintf (out, "cvar ok\n");
 }
 
-// the adapters of the queries that are not written with the line as their argument
-static void LoadQuery (const char *line) { (void)line; Load (); }
-static void TraceQuery (const char *line) { Trace (line, false); }
-static void TransformedTrace (const char *line) { Trace (line, true); }
-static void PointQuery (const char *line) { Point (line, false); }
-static void TransformedPoint (const char *line) { Point (line, true); }
-static void LeafsQuery (const char *line) { (void)line; Leafs (); }
-static void PvsQuery (const char *line) { (void)line; Visibility ("pvs"); }
-static void PhsQuery (const char *line) { (void)line; Visibility ("phs"); }
-static void RowsQuery (const char *line) { (void)line; Rows (); }
-static void AreaBitsQuery (const char *line) { (void)line; AreaBits (); }
-static void HeadnodeVisibleQuery (const char *line) { (void)line; HeadnodeVisible (); }
-static void InlineQuery (const char *line) { (void)line; Inline (); }
-static void CountsQuery (const char *line) { (void)line; Counts (); }
-static void SurfacesQuery (const char *line) { (void)line; Surfaces (); }
-static void WritePortalsQuery (const char *line) { (void)line; WritePortals (); }
-static void ReadPortalsQuery (const char *line) { (void)line; ReadPortals (); }
+static void TraceQuery (void) { Trace (false); }
+static void TransformedTrace (void) { Trace (true); }
+static void PointQuery (void) { Point (false); }
+static void TransformedPoint (void) { Point (true); }
+static void PvsQuery (void) { Visibility ("pvs"); }
+static void PhsQuery (void) { Visibility ("phs"); }
 
 static const struct
 {
 	const char	*name;
-	void		(*run) (const char *line);
+	void		(*run) (void);
 } queries[] =
 {
-	{"load", LoadQuery}, {"trace", TraceQuery}, {"ttrace", TransformedTrace}, {"point", PointQuery},
-	{"tpoint", TransformedPoint}, {"leaf", Leaf}, {"leafs", LeafsQuery}, {"box", BoxHull}, {"pvs", PvsQuery},
-	{"phs", PhsQuery}, {"rows", RowsQuery}, {"cluster", LeafCluster}, {"area", LeafArea}, {"conn", Connected},
-	{"portal", SetPortal}, {"areabits", AreaBitsQuery}, {"hvis", HeadnodeVisibleQuery}, {"inline", InlineQuery},
-	{"counts", CountsQuery}, {"surfaces", SurfacesQuery}, {"wportal", WritePortalsQuery},
-	{"rportal", ReadPortalsQuery}, {"cvar", SetCvar},
+	{"load", Load}, {"trace", TraceQuery}, {"ttrace", TransformedTrace}, {"point", PointQuery},
+	{"tpoint", TransformedPoint}, {"leaf", Leaf}, {"leafs", Leafs}, {"box", BoxHull}, {"pvs", PvsQuery},
+	{"phs", PhsQuery}, {"rows", Rows}, {"cluster", LeafCluster}, {"area", LeafArea}, {"conn", Connected},
+	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
+	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller
-static void Query (const char *line)
+static void Query (void)
 {
 	size_t	i;
 
 	for (i = 0; i < sizeof (queries) / sizeof (queries[0]); i++)
 		if (!strcmp (words[0], queries[i].name))
 		{
-			queries[i].run (line);
+			queries[i].run ();
 			return;
 		}
-	Fail ("unknown query", line);
+	Fail ("unknown query");
 }
 
-// one query with its drop caught; false when it ended in ERR_DROP (the answer is written)
-static qboolean Guarded (const char *line)
+// one query with its drop caught (the answer then says so)
+static void Guarded (void)
 {
 	int	i;
 
@@ -562,15 +543,51 @@ static qboolean Guarded (const char *line)
 	if (setjmp (abortframe))
 	{
 		fprintf (out, "%s drop=1 msg=\"%s\"\n", words[0], Quote (com_drop_msg));
-		return false;
+		return;
 	}
-	Query (line);
-	return true;
+	Query ();
 }
 
-int CmQuery_Run (FILE *results, const char *name, const char *map, const char *queries_path)
+// the words of a query line into words (the line is copied)
+static void Split (const char *line)
 {
-	char	line[512], copy[512];
+	static char	copy[512];
+	char		*p;
+
+	snprintf (copy, sizeof (copy), "%s", line);
+	query_line = line;
+	nwords = 0;
+	for (p = copy; *p && nwords < MAX_WORDS; )
+	{
+		words[nwords++] = p;
+		p += strcspn (p, " ");
+		if (*p)
+			*p++ = 0;
+	}
+}
+
+// "repeat N QUERY ...": the query N - 1 times with its answers going nowhere, and the words left as those of the query,
+// whose last run is answered
+static void Repeat (void)
+{
+	FILE	*sink = tmpfile (), *real = out;
+	int		count = atoi (words[1]), k;
+
+	if (!sink)
+		Sys_Error ("cmquery: no temporary file");
+	memmove (words, words + 2, (size_t)(nwords - 2) * sizeof (words[0]));
+	nwords -= 2;
+	out = sink;
+	for (k = 1; k < count; k++)
+		Guarded ();
+	out = real;
+	fclose (sink);
+}
+
+// the queries of the file on the map, an answer line each; the number of queries, or -1 when there is no such file
+static int Run (FILE *results, const char *name, const char *map, const char *queries_path)
+{
+	char	line[512];
 	FILE	*f = fopen (queries_path, "r");
 	int		ran = 0;
 
@@ -583,46 +600,22 @@ int CmQuery_Run (FILE *results, const char *name, const char *map, const char *q
 	Cvar_Set ("map_noareas", "0");		// a case that sets it does not leave it set for the next one
 	while (fgets (line, sizeof (line), f))
 	{
-		char	*p;
-
 		line[strcspn (line, "\r\n")] = 0;
 		if (line[0] == '#' || !line[0])
 			continue;
-		snprintf (copy, sizeof (copy), "%s", line);
-		nwords = 0;
-		for (p = copy; *p && nwords < MAX_WORDS; )
-		{
-			words[nwords++] = p;
-			p += strcspn (p, " ");
-			if (*p)
-				*p++ = 0;
-		}
+		Split (line);
 		if (nwords > 2 && !strcmp (words[0], "repeat"))
-		{
-			// "repeat N query ...": the query N times, and the last answer (the others go nowhere)
-			FILE	*sink = tmpfile (), *real = out;
-			int		count = atoi (words[1]), k;
-
-			if (!sink)
-				Sys_Error ("cmquery: no temporary file");
-			memmove (words, words + 2, (size_t)(nwords - 2) * sizeof (words[0]));
-			nwords -= 2;
-			out = sink;
-			for (k = 1; k < count; k++)
-				Guarded (line);
-			out = real;
-			fclose (sink);
-		}
+			Repeat ();
 		fprintf (out, "answer %s %d ", name, ran);
-		Guarded (line);
+		Guarded ();
 		ran++;
 	}
 	fclose (f);
 	return ran;
 }
 
-// the compiler and architecture this program was built for: the answers pinned for one platform are the ones of the
-// build the engine ships where a platform's arithmetic differs from the others' in a bit (tests/README.md)
+// the compiler and architecture this program was built for: the name of a platform's own pinned answers, where its
+// arithmetic gives other bits than the common answer's (CASE N@PLATFORM in the answers file, tests/README.md)
 static const char *Platform (void)
 {
 #if defined(_MSC_VER) && defined(_M_IX86)
@@ -638,16 +631,16 @@ static const char *Platform (void)
 #endif
 }
 
-// the case's queries file (its map's name with the extension queries, in the game folder main) on its map: the answer
-// lines and the case's result line
+// the queries file is the map's name with the extension queries, in the game folder main
 void CmQuery_RunCase (FILE *results, const char *name, const char *file)
 {
-	char	queries[512];
-	int		n;
+	char		queries[512];
+	const char	*dot = strrchr (file, '.');
+	int			n;
 
-	snprintf (queries, sizeof (queries), "main/%s", file);		// the program runs in the game folder
-	strcpy (strrchr (queries, '.') + 1, "queries");
-	n = CmQuery_Run (results, name, file, queries);
+	// the program runs in the game folder
+	snprintf (queries, sizeof (queries), "main/%.*s.queries", dot ? (int)(dot - file) : (int)strlen (file), file);
+	n = Run (results, name, file, queries);
 	if (n < 0)
 		fprintf (results, "result %s verdict=harness msg=\"no queries file\"\n", name);
 	else

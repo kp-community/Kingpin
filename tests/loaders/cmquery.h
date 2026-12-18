@@ -12,18 +12,19 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the collision queries of a case (cmquery.c)
+// the collision queries of a case (cmquery.c), and the error exit the loader programs catch an ERR_DROP with
 #ifndef KP_CMQUERY_H
 #define KP_CMQUERY_H
 
+#include <setjmp.h>
 #include <stdio.h>
 
-// runs the queries file of the case NAME on the map the case's file is loaded as (map); one "answer NAME N ..." line each
-// into results.
-// Returns the number of queries run, or -1 when the queries file is missing
-int CmQuery_Run (FILE *results, const char *name, const char *map, const char *queries_path);
+// where Com_Error's ERR_DROP jumps to: common.c's in kphost, cmfakes.c's in kpcmodel (qcommon.h declares com_drop_msg,
+// the error's message)
+extern jmp_buf	abortframe;
 
-// one case of the manifest: its queries file on its map (the file's name), the result line written after the answers
+// one case of the manifest: the queries file beside its file (the map) run on that map, an "answer NAME N ..." line for
+// each query into results, then the case's result line
 void CmQuery_RunCase (FILE *results, const char *name, const char *file);
 
 #endif

@@ -116,8 +116,8 @@ def inside(end: Vec, contents: int) -> dict[str, str]:
 
 
 def stuck(end: Vec, *, all_solid: int) -> dict[str, str]:
-    """a sweep that starts inside a brush: start solid, fraction 1, the end point, nothing else (all_solid: it ends "
-    "inside)"""
+    """a sweep that starts inside a brush: start solid, fraction 1, the end point, nothing else (all_solid: it ends
+    inside)"""
     got = q.nohit(end)
     got.update({"ss": "1", "as": str(all_solid)})
     return got
@@ -148,9 +148,8 @@ def position_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.position_test",
         "CM-TR-A1",
-        "start == end: inside s (a point, a box, a point on its -x face: touching counts as inside), 1/32 outside "
-        "it (a "
-        "point, and a box that touches it only if it were 1/32 closer), in water with a mask that has no water, in "
+        "start == end: inside s (a point, a box, a point on its -x face: touching counts as inside), 1/32 outside it "
+        "(a point, and a box that touches it only if it were 1/32 closer), in water with a mask that has no water, in "
         "empty space, in the void (no brush there), in the floor slab",
         [
             Query(trace((320, 0, 0), (320, 0, 0)), inside((320, 0, 0), 1)),
@@ -177,8 +176,7 @@ def position_cases() -> Iterator[Case]:
                 hit(fr(2047, 8192), (255.96875, 16, 0), ("nx", -256), S["nx"], 1),
             ),
             # from (192, -96) with a step of 256 in x and y: -x is entered at 1/4 - 1/8192 (d1 = 64, d1 - d2 = 256) and
-            # the
-            # -y plane earlier, the +y plane left later, so -x is the hit; y there is -96 + 63.96875
+            # the -y plane earlier, the +y plane left later, so -x is the hit; y there is -96 + 63.96875
             Query(
                 trace((192, -96, 0), (448, 160, 0)),
                 hit(fr(2047, 8192), (255.96875, -32.03125, 0), ("nx", -256), S["nx"], 1),
@@ -205,9 +203,8 @@ def position_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.player_box",
         "CM-TR-A4",
-        "the player's box, -16 -16 -24 to 16 16 48: each plane takes the corner on its side, so s's top plane moves "
-        "up by "
-        "24 and its bottom plane down by 48",
+        "the player's box, -16 -16 -24 to 16 16 48: each plane takes the corner on its side, so s's top plane moves up "
+        "by 24 and its bottom plane down by 48",
         [
             Query(
                 trace((192, 0, 0), (448, 0, 0), PLAYER_BOX),
@@ -229,8 +226,7 @@ def position_cases() -> Iterator[Case]:
         "cm.trace.degenerate_box",
         "CM-TR-A5",
         "a box that is not a point but has no size: mins == maxs = 8 (a point 8 units off the path), and a flat box "
-        "with "
-        "no thickness in z",
+        "with no thickness in z",
         [
             # -x: dist -256 - (8 * -1) = -248, d1 = 248 - 192 = 56
             Query(
@@ -275,8 +271,8 @@ def sweep_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.long_sweep",
         "CM-TR-A7",
-        "sweeps of 1024 units across the room, through many nodes and leaves: the first brush they meet is hit "
-        "(water, then the ladder brush with a solid mask), and one 100 units off the lane hits nothing",
+        "sweeps of 1024 units across the room, through many nodes and leaves: the first brush they meet is hit (water, "
+        "then the ladder brush with a solid mask), and one 100 units off the lane hits nothing",
         [
             # -x face of w at -384: d1 = 496 - 384 = 112, d1 - d2 = 1024
             Query(
@@ -397,8 +393,7 @@ def face_cases() -> Iterator[Case]:
         "cm.trace.oblique",
         "CM-TR-C2",
         "an oblique sweep (256 in x and y) onto s's -x face: a point and a box of -16..16; the -y plane is entered "
-        "earlier "
-        "and the +y plane left later, so -x is the hit",
+        "earlier and the +y plane left later, so -x is the hit",
         [
             Query(
                 trace((192, -96, 0), (448, 160, 0)),
@@ -425,10 +420,9 @@ def contents_cases() -> Iterator[Case]:
         "cm.trace.leaf_matches_brush_does_not",
         "CM-TR-D2",
         "a leaf of contents solid + playerclip that lists q1 (solid) and q2 (playerclip): a sweep along q2 with the "
-        "solid "
-        "mask enters the leaf but skips q2; with the playerclip mask q2 is hit",
+        "solid mask enters the leaf but skips q2; with the playerclip mask q2 is hit",
         [
-            Query(trace((-64, 352, 0), (192, 352, 0), mask=1), q.nohit((192, 352, 0))),
+            Query(trace((-64, 352, 0), (192, 352, 0), mask=w.SOLID), q.nohit((192, 352, 0))),
             # q2's -x face at 0: d1 = 64, d1 - d2 = 256
             Query(
                 trace((-64, 352, 0), (192, 352, 0), mask=w.PLAYERCLIP),
@@ -458,8 +452,7 @@ def contents_cases() -> Iterator[Case]:
             ),
         ],
     )
-    # from x = -192 with a step of 1024, the face of the first brush each mask has: d1 is the distance to it along the
-    # lane
+    # from x = -192 with a step of 1024, the face of the first brush each mask has (d1: the distance to it)
     p_hit = hit(fr(2047, 32768), (-128.03125, 0, 0), ("nx", 128), ("t2/p_nx", 0, 0), w.PLAYERCLIP)  # d1 = 64
     m_hit = hit(fr(4095, 32768), (-64.03125, 0, 0), ("nx", 64), ("t2/m_nx", 0, 0), w.MONSTERCLIP)  # d1 = 128
     x_hit = hit(fr(7167, 32768), (31.96875, 0, 0), ("nx", -32), ("t2/x_nx", 0, 0), 0x80000001)  # d1 = 224
@@ -489,9 +482,8 @@ def contents_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.alpha",
         "CM-TR-D5",
-        "Kingpin's alpha contents (a fence, a): the solid and shot masks pass through it, the all mask and its own "
-        "bit stop "
-        "at it",
+        "Kingpin's alpha contents (a fence, a): the solid and shot masks pass through it, the all mask and its own bit "
+        "stop at it",
         [
             # s's -x face: d1 = 256 - 100 = 156, d1 - d2 = 256
             Query(
@@ -508,7 +500,7 @@ def contents_cases() -> Iterator[Case]:
                 hit(fr(895, 8192), (127.96875, 0, 0), ("nx", -128), ("t2/a_nx", 0, 0), 0x80),
             ),
             Query(
-                trace((100, 0, 0), (356, 0, 0), mask=0x80),
+                trace((100, 0, 0), (356, 0, 0), mask=w.ALPHA),
                 hit(fr(895, 8192), (127.96875, 0, 0), ("nx", -128), ("t2/a_nx", 0, 0), 0x80),
             ),
         ],
@@ -527,8 +519,7 @@ def surface_cases() -> Iterator[Case]:
         "cm.trace.surfaces",
         "CM-TR-D6",
         "the surface of a hit: s's flags and values (metal, wood, specular, metal + specular) in a lane off the "
-        "centre, the "
-        "null surface of a side with texinfo -1, and names of 15, 16, 31 and 32 characters cut to 15",
+        "centre, the null surface of a side with texinfo -1, and names of 15, 16, 31 and 32 characters cut to 15",
         [
             Query(
                 trace((448, 32, 32), (192, 32, 32)),
@@ -588,9 +579,8 @@ def head_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.head_model",
         "CM-TR-E2",
-        "the head node of an inline model, untransformed: the door *1 (a node chain of its own, in its own frame) "
-        "and *2 (a "
-        "leaf, whose brush is a cube of 32)",
+        "the head node of an inline model, untransformed: the door *1 (a node chain of its own, in its own frame) and "
+        "*2 (a leaf, whose brush is a cube of 32)",
         [
             # d's -x face at -32: d1 = 96 - 32 = 64
             Query(
@@ -663,9 +653,9 @@ def short_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.very_short",
         "CM-TR-A6",
-        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face: one that would "
-        "enter at "
-        "a fraction between -1 and 0 (here -2/3: the hit is at fraction 0) and one that enters at exactly -1 (no hit)",
+        "sweeps shorter than the 1/32 the engine stops short by, from 1/64 outside s's -x face: one that would enter "
+        "at a fraction between -1 and 0 (here -2/3: the hit is at fraction 0) and one that enters at exactly -1 "
+        "(no hit)",
         [
             # d1 = 1/64, d2 = -1/128: f = (1/64 - 1/32) / (3/128) = -2/3
             Query(
@@ -680,8 +670,7 @@ def short_cases() -> Iterator[Case]:
         "cm.trace.start_on_face",
         "CM-TR-B6",
         "start on s's -x face (d1 = 0 is not in front of it, so the start is inside s): moving in, moving out and "
-        "moving "
-        "along the face",
+        "moving along the face",
         [
             Query(trace((256, 0, 0), (320, 0, 0)), stuck((320, 0, 0), all_solid=1)),
             Query(trace((256, 0, 0), (192, 0, 0)), stuck((192, 0, 0), all_solid=0)),
@@ -713,8 +702,7 @@ def graze_cases() -> Iterator[Case]:
         "cm.trace.grazing",
         "CM-TR-C4",
         "a sweep along s's -x face's plane is inside s (d = 0 is not in front), 1/64 outside the face it is not "
-        "blocked "
-        "by it (d1 = d2 > 0 is completely in front), 1 unit outside the same",
+        "blocked by it (d1 = d2 > 0 is completely in front), 1 unit outside the same",
         [
             Query(trace((256, -32, 0), (256, 32, 0)), stuck((256, 32, 0), all_solid=1)),
             Query(trace((255.984375, -32, 0), (255.984375, 32, 0)), q.nohit((255.984375, 32, 0))),
@@ -724,10 +712,9 @@ def graze_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.edge_corner",
         "CM-TR-C5",
-        "a sweep across the edge x = 256, y = -64 of s (and its vertex x = 256, y = -64, z = -64): the -x and -y "
-        "(and -z) "
-        "planes are entered at the same fraction and the first of them, -x, is the hit (a side must be strictly later "
-        "to replace it)",
+        "a sweep across the edge x = 256, y = -64 of s (and its vertex x = 256, y = -64, z = -64): the -x and -y (and "
+        "-z) planes are entered at the same fraction and the first of them, -x, is the hit (a side must be strictly "
+        "later to replace it)",
         [
             # -x and -y: d1 = 64 and d1 - d2 = 128, f = (64 - 1/32) / 128
             Query(
@@ -744,16 +731,14 @@ def graze_cases() -> Iterator[Case]:
         "cm.trace.corner_miss",
         "CM-TR-C6",
         "a sweep that passes s's corner outside: it leaves the -y plane (at 0.06) before it enters the -x plane (at "
-        "0.5), "
-        "so it misses",
+        "0.5), so it misses",
         [Query(trace((192, -56, 0), (320, -184, 0)), q.nohit((320, -184, 0)))],
     )
     yield room_case(
         "cm.trace.corner_miss_in_leaf",
         "CM-TR-C6",
         "a sweep through the leaf that q1 and q2 share, past q1's corner: it would enter q1's +y plane (at 0.9998) "
-        "after "
-        "it leaves its +x plane (at 0.75), so q1 is missed; q2's +y face is hit (d1 = 64, d1 - d2 = 128)",
+        "after it leaves its +x plane (at 0.75), so q1 is missed; q2's +y face is hit (d1 = 64, d1 - d2 = 128)",
         [
             Query(
                 trace((-32, 448, 0), (96, 320, 0)),
@@ -766,8 +751,7 @@ def graze_cases() -> Iterator[Case]:
         "CM-TR-C10",
         "box sweeps near the node plane x = 200 between a and s, none of them near a brush: parallel to it inside the "
         "box's offset, across it, ending 1/64 inside the offset, starting just inside the offset, and along it with "
-        "the "
-        "box wholly on one side",
+        "the box wholly on one side",
         [
             Query(trace((200, -32, 0), (200, 32, 0), BOX), q.nohit((200, 32, 0))),
             Query(trace((190, 0, 0), (210, 0, 0), BOX), q.nohit((210, 0, 0))),
@@ -782,14 +766,21 @@ def graze_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.hit_at_zero",
         "CM-TR-C13",
-        "a hit at fraction 0 in the leaf q1 and q2 share (the sweep starts 1/64 outside q1's -x face): the rest of the "
-        "leaf's brushes are not looked at",
+        "a hit at fraction 0 in the leaf q1 and q2 share, which lists q1 first: the leaf's brushes after the hit one "
+        "are not looked at. A sweep from 1/64 outside q1's -x face; and one from inside q2, 1/64 above q1's +y face, "
+        "down onto q1: q1 is hit at fraction 0 and q2 is passed over, so the trace does not start solid (looked at, q2 "
+        "would make it)",
         [
             # d1 = 1/64, d2 = -63.984375, f = (1/64 - 1/32) / 64 = -1/4096, clamped to 0
             Query(
                 trace((-0.015625, 288, 0), (63.984375, 288, 0)),
                 hit(q.bits(0.0), (-0.015625, 288, 0), ("nx", 0), ("t2/q1_nx", 0, 0), 1),
-            )
+            ),
+            # q1's +y face at 320: d1 = 1/64, d2 = -63.984375, f = -1/4096, clamped to 0
+            Query(
+                trace((32, 320.015625, 0), (32, 256.015625, 0)),
+                hit(q.bits(0.0), (32, 320.015625, 0), ("py", 320), ("t2/q1_py", 0, 0), 1),
+            ),
         ],
     )
 
@@ -804,8 +795,7 @@ def hull_cases() -> Iterator[Case]:
         "CM-TR-E3",
         "the box hull of a box of -16..16: its head node is the map's node count; a sweep with a mask that has monster "
         "contents (the shot mask) hits it, one with the solid mask passes through; the planes of the -x, -y and -z "
-        "faces "
-        "have types 3, 4, 5 and sign bits 0; its surface is the null surface",
+        "faces have types 3, 4, 5 and sign bits 0; its surface is the null surface",
         [
             Query(box, h),
             Query(
@@ -831,9 +821,8 @@ def hull_cases() -> Iterator[Case]:
     yield room_case(
         "cm.pc.box_hull",
         "CM-PC-4",
-        "the contents of a point in the box hull (the monster contents of its leaf), outside it (the empty leaf), "
-        "and in "
-        "a model's tree",
+        "the contents of a point in the box hull (the monster contents of its leaf), outside it (the empty leaf), and "
+        "in a model's tree",
         [
             Query(box, h),
             Query(q.point((0, 0, 0), head="box"), {"ct": "2000000"}),
@@ -844,9 +833,8 @@ def hull_cases() -> Iterator[Case]:
     yield room_case(
         "cm.hb.head_node",
         "CM-HB-2",
-        "the box hull as a head node: the node count again for another box, and a trace through the new box (the "
-        "hull is "
-        "the one shared structure, rewritten for each box)",
+        "the box hull as a head node: the node count again for another box, and a trace through the new box (the hull "
+        "is the one shared structure, rewritten for each box)",
         [
             Query(q.box((-32, -8, -8), (32, 8, 8)), h),
             Query(
@@ -858,9 +846,8 @@ def hull_cases() -> Iterator[Case]:
     yield room_case(
         "cm.trace.head_leaf",
         "CM-TR-E4",
-        "a model whose head node is a leaf (*2, a cube of 32): the sweep goes straight to that leaf, and the "
-        "position test "
-        "tests the cube whatever the point (outside it nothing is hit)",
+        "a model whose head node is a leaf (*2, a cube of 32): the sweep goes straight to that leaf, and the position "
+        "test tests the cube whatever the point (outside it nothing is hit)",
         [
             Query(
                 trace((-64, 0, 0), (64, 0, 0), head="model:2"),

@@ -28,12 +28,12 @@ from dataclasses import dataclass
 from loaders.formats import bsp
 from loaders.formats.common import FormatError
 
-AXES = "xyz"
 SIDES = ("px", "nx", "py", "ny", "pz", "nz")  # the order of a box brush's sides
-SOLID, WINDOW, WATER, ALPHA = 1, 2, 32, 128
+SOLID, SURF_SPECULAR, SURF_METAL = bsp.CONTENTS_SOLID, bsp.SURF_SPECULAR, bsp.SURF_METAL
+WATER, ALPHA = 32, 128
 PLAYERCLIP, MONSTERCLIP, CURRENT_90, LADDER = 0x10000, 0x20000, 0x80000, 0x20000000
 BIT31 = 0x80000000
-SURF_SPECULAR, SURF_METAL, SURF_WOOD = 0x400, 0x800000, 0x8000000
+SURF_WOOD = 0x8000000
 
 EMPTY = -2  # the child that is the empty leaf (leaf 1)
 VOID = -1  # and the solid leaf outside the map (leaf 0)
@@ -371,8 +371,7 @@ def quirk() -> bsp.Bsp:
           the x coordinate and ignores the normal; in front a leaf of contents playerclip, behind a leaf of water"""
     w = World()
     # the world: the plane with the normal 0 1 0 whose type says x, leaf 2 in front and leaf 3 behind (tests of the
-    # point
-    # lookup, which starts at node 0)
+    # point lookup, which starts at node 0)
     w.model(w.node((0.0, 1.0, 0.0), 0.0, w.leaf(0, []), w.leaf(0, []), 0), (-64, -64, -64), (1000, 64, 64))
     box = ((0, 0, -32), (64, 64, 32))
     q = w.brush(box_brush(*box, SOLID, "q"))
@@ -444,15 +443,14 @@ def edge_planes(planes: Sequence[tuple[tuple[float, float, float], float]]) -> b
     return w.b
 
 
-def balanced(w: World, refs: Sequence[int], axis: int = 0, spacing: float = 1.0) -> int:
-    """a balanced tree of axial nodes over these children, the first at the lowest coordinate along the axis, child k
-    from spacing * k to spacing * (k + 1)"""
+def balanced(w: World, refs: Sequence[int]) -> int:
+    """a balanced tree of axial nodes over these children, the first child behind every plane and the last in front of
+    every plane (each node's plane is x = half its children's count: only the tree's shape and the children's order
+    count)"""
     if len(refs) == 1:
         return refs[0]
     half = len(refs) // 2
-    return w.separator(
-        axis, spacing * half, balanced(w, refs[half:], axis, spacing), balanced(w, refs[:half], axis, spacing)
-    )
+    return w.separator(0, float(half), balanced(w, refs[half:]), balanced(w, refs[:half]))
 
 
 def visibility(

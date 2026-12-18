@@ -20,7 +20,7 @@ oddities are pinned as the engine has them today."""
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Query, ctrace
-from loaders.cases.cm_trace import BOX, fr, hit, inside, lined, stuck, trace
+from loaders.cases.cm_trace import BOX, SOLID_MASK, fr, hit, inside, lined, stuck, trace
 from loaders.formats import cmquery as q
 from loaders.formats import cmworld as w
 
@@ -66,18 +66,16 @@ def wedge_cases() -> Iterator[Case]:
         ],
     )
     # a box of -16..16 swept down at x = 150, wholly right of the wedge's corner at x = 128 (the box's left side is at
-    # 134):
-    # with the plane that is moved out by 22.4 the box meets it at z = 11.54 though no part of the wedge is below it;
-    # the
-    # extra plane x = 128 (model *2) keeps it away
+    # 134): with the plane that is moved out by 22.4 the box meets it at z = 11.54 though no part of the wedge is below
+    # it; the extra plane x = 128 (model *2) keeps it away
     phantom_f = 41.96875 / 204.8
     phantom_z = 11.5390625
     yield wedge_case(
         "cm.trace.wedge_bevel",
         "CM-TR-C7",
         "a box swept down beside the wedge's corner: a hit on the slanted plane where the box has not reached the "
-        "wedge "
-        "without the plane x = 128 (*1), none with it (*2); and the same hit on both where the box is over the wedge",
+        "wedge without the plane x = 128 (*1), none with it (*2); and the same hit on both where the box is over "
+        "the wedge",
         [
             (
                 trace((150, 0, 64), (150, 0, -192), BOX, head="model:1"),
@@ -123,9 +121,8 @@ def split_cases() -> Iterator[Case]:
     yield split_case(
         "cm.trace.brush_in_two_leaves",
         "CM-TR-C9",
-        "a brush in two leaves (t, split by the plane x = -300) and a brush listed twice in one leaf (u): the hit "
-        "is the "
-        "same as for one listing; a sweep from inside t out through the second leaf is start solid only",
+        "a brush in two leaves (t, split by the plane x = -300) and a brush listed twice in one leaf (u): the hit is "
+        "the same as for one listing; a sweep from inside t out through the second leaf is start solid only",
         [
             # t's -x face at -332: d1 = 364 - 332 = 32, d1 - d2 = 128
             Query(
@@ -133,8 +130,7 @@ def split_cases() -> Iterator[Case]:
                 hit(fr(1023, 4096), (-332.03125, 0, 0), ("nx", 332), ("t2/t_nx", 0, 0), 1),
             ),
             Query(trace((-310, 0, 0), (-250, 0, 0)), stuck((-250, 0, 0), all_solid=0)),
-            # a position test 1/2 beside t, on the plane that splits it: both leaves are listed, t is looked at in the
-            # first
+            # a position test 1/2 beside t, on the plane that splits it: both leaves are listed, t is looked at once
             Query(trace((-300, 32.5, 0), (-300, 32.5, 0)), q.nohit((-300, 32.5, 0))),
             # u's -x face at -532: d1 = 32
             Query(
@@ -147,8 +143,7 @@ def split_cases() -> Iterator[Case]:
         "cm.trace.overlapping_brushes",
         "CM-TR-D7",
         "a point (start == end) inside two overlapping brushes of one leaf: the answer is the first the leaf lists "
-        "that "
-        "the mask lets through (o1 solid, o2 playerclip in g3; o4, o3 in g4)",
+        "that the mask lets through (o1 solid, o2 playerclip in g3; o4, o3 in g4)",
         [
             Query(trace((448, 32, 0), (448, 32, 0), mask=mask["all"]), inside((448, 32, 0), 1)),
             Query(trace((448, 32, 0), (448, 32, 0), mask=mask["playerclip"]), inside((448, 32, 0), w.PLAYERCLIP)),
@@ -168,14 +163,14 @@ def quirk_cases() -> Iterator[Case]:
         "cm.trace.leaf_gates_brush",
         "CM-TR-D1",
         "a leaf of playerclip contents that lists a solid brush (model *1, x 0..64, y 0..64): the brush is met only "
-        "with a mask that has both the leaf's and the brush's contents; a solid mask and a playerclip mask pass "
-        "through",
+        "with a mask that has both the leaf's and the brush's contents; a solid mask and a playerclip mask "
+        "pass through",
         [
             Query(
                 trace((-64, 32, 0), (192, 32, 0), head="model:1"),
                 hit(fr(2047, 8192), (-0.03125, 32, 0), ("nx", 0), ("t2/q_nx", 0, 0), 1),
             ),
-            Query(trace((-64, 32, 0), (192, 32, 0), mask=3, head="model:1"), q.nohit((192, 32, 0))),
+            Query(trace((-64, 32, 0), (192, 32, 0), mask=SOLID_MASK, head="model:1"), q.nohit((192, 32, 0))),
             Query(trace((-64, 32, 0), (192, 32, 0), mask=w.PLAYERCLIP, head="model:1"), q.nohit((192, 32, 0))),
         ],
     )
@@ -223,10 +218,9 @@ def many_cases() -> Iterator[Case]:
         yield ctrace(
             f"cm.trace.many_leaves_{slot}",
             "CM-TR-F1",
-            f"a position test over 1,100 leaves in a row, the brush in leaf {slot} (the {slot + 1}th the walk "
-            f"lists): the "
-            "position test lists at most 1,024 leaves, so it finds the brush in the 1,024th and misses it in the "
-            "1,025th",
+            f"a position test over 1,100 leaves in a row, the brush in leaf {slot} (the {slot + 1}th the walk lists): "
+            "the position test lists at most 1,024 leaves, so it finds the brush in the 1,024th and misses it in "
+            "the 1,025th",
             w.many(slot),
             [Query(trace(start, start, wide), inside(start, 1) if found else q.nohit(start))],
         )

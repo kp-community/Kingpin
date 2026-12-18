@@ -88,11 +88,6 @@ def box(mins: Sequence[float], maxs: Sequence[float]) -> str:
     return f"box {vec(*mins)} {vec(*maxs)}"
 
 
-def load(name: str = ".", *, cl: int = 0, flush: int = 1) -> str:
-    """the map load every case starts with: the case's own map (.), flushed from the cache"""
-    return f"load {name} cl={cl} flush={flush}"
-
-
 def nohit(end: Sequence[float]) -> dict[str, str]:
     """the answer of a trace that hits nothing: fraction 1, the end point, no plane, the null surface, no contents"""
     return {

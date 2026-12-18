@@ -32,15 +32,6 @@ def matrix(pitch: float, yaw: float, roll: float) -> Matrix:
     return forward, (-right[0], -right[1], -right[2]), up
 
 
-def apply(m: Matrix, v: Sequence[float]) -> Vec3:
-    """the vector in the model's frame"""
-    return (
-        sum(a * b for a, b in zip(m[0], v, strict=True)),
-        sum(a * b for a, b in zip(m[1], v, strict=True)),
-        sum(a * b for a, b in zip(m[2], v, strict=True)),
-    )
-
-
 def unapply(m: Matrix, v: Sequence[float]) -> Vec3:
     """the world vector of a vector in the model's frame (the rows are an orthonormal basis, so the inverse is the
     transpose)"""

@@ -594,8 +594,7 @@ def hand_difference(i: int, query: Query, answer: str) -> str:
     kind, fields = cmquery.parse_answer(answer)
     for key, value in query.hand.items():
         have = fields.get(key)
-        ok = have is not None and re.search(value[3:], have) if value.startswith("re:") else have == value
-        if not ok:
+        if have != value:
             got_text, want_text = cmquery.decimal(have or "nothing"), cmquery.decimal(value)
             return f"query {i} ({query.line}): {kind} {key} is {got_text}, expected {want_text}"
     for key, (floats, tolerance) in query.near.items():

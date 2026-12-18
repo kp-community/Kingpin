@@ -41,6 +41,7 @@ See the GNU General Public License for more details.
 #include "../../client/snd_codec.h"
 #include "sidecar.h"
 #include "gltf.h"
+#include "manifest.h"
 
 int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);		// gl_rmain.c
 void LoadTGA (char *name, byte **pic, int *width, int *height);			// gl_image.c, whose header declares only LoadPCX
@@ -1265,27 +1266,6 @@ static void Run_Case (const char *name, const char *loader, const char *file, co
 	fprintf (results, "\n");
 }
 
-// "key=value" of a manifest line: the value, in a static buffer; NULL when the line has no such key
-static const char *Field (const char *line, const char *key)
-{
-	static char	value[MAX_PATH_TEXT];
-	size_t		n = strlen (key);
-	const char	*p = line;
-
-	while ((p = strstr (p, key)) != NULL)
-	{
-		if ((p == line || p[-1] == ' ') && p[n] == '=')
-		{
-			size_t	len = strcspn (p + n + 1, " \r\n");
-
-			snprintf (value, sizeof (value), "%.*s", (int)len, p + n + 1);
-			return value;
-		}
-		p += n;
-	}
-	return NULL;
-}
-
 int main (int argc, char **argv)
 {
 	const char	*group = NULL, *only = NULL, *out = NULL;
@@ -1362,18 +1342,18 @@ int main (int argc, char **argv)
 	{
 		const char	*v;
 
-		if (strncmp (line, "case ", 5) || !(v = Field (line, "side")) || strcmp (v, "ref"))
+		if (strncmp (line, "case ", 5) || !(v = Manifest_Field (line, "side")) || strcmp (v, "ref"))
 			continue;
-		if (group && (!(v = Field (line, "group")) || strcmp (v, group)))
+		if (group && (!(v = Manifest_Field (line, "group")) || strcmp (v, group)))
 			continue;
 		sscanf (line, "case %127s", name);
 		if (only && strcmp (only, name))
 			continue;
-		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
-		snprintf (file, sizeof (file), "%s", Field (line, "file"));
-		case_itype = (v = Field (line, "itype")) ? strdup (v) : "";
-		case_args = (v = Field (line, "args")) ? strdup (v) : "";
-		v = Field (line, "cvars");
+		snprintf (loader, sizeof (loader), "%s", Manifest_Field (line, "loader"));
+		snprintf (file, sizeof (file), "%s", Manifest_Field (line, "file"));
+		case_itype = (v = Manifest_Field (line, "itype")) ? strdup (v) : "";
+		case_args = (v = Manifest_Field (line, "args")) ? strdup (v) : "";
+		v = Manifest_Field (line, "cvars");
 		Run_Case (name, loader, file, v);
 		fflush (results);
 		ran++;

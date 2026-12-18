@@ -521,8 +521,9 @@ class Refuse:
 @dataclass(frozen=True)
 class Query:
     """one query of a collision case (loaders/cmquery.c): its line, the fields of its answer a person worked out (hand:
-    an answer's key and the value it must have, a value that starts with re: a regular expression), or the reason it
-    has no such value (golden). The whole answer line is also pinned in the group's answers file (tests/README.md)"""
+    an answer's key and the value it must have; near: an answer's key, the real numbers its floats are near and how
+    near), or the reason it has no such value (golden). The whole answer line is also pinned in the group's answers
+    file (tests/README.md)"""
 
     line: str
     hand: Mapping[str, str] = field(default_factory=dict)

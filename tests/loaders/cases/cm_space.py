@@ -74,7 +74,8 @@ def leaf_cases() -> Iterator[Case]:
         "cm.pl.slanted_plane",
         "CM-PL-2",
         "a point on a slanted node plane (the dot product is exactly the plane's distance) is in front of it: the "
-        "regions' centres are in leaf 2 + 2 k; a point 1/8 along the normal's sign-flipped corner is behind",
+        "regions' centres are in leaf 2 + 2 k; a point moved 1/2 in x against the sign of the normal's x (its dot "
+        "product 1/4 less) is behind",
         oct_map,
         [Query(q.leaf(p), {"n": str(2 + 2 * k)}) for k, p in enumerate(on)]
         + [Query(q.leaf((on[k][0] - (0.5 if not k & 1 else -0.5), 0, 0)), {"n": str(3 + 2 * k)}) for k in range(8)],
@@ -175,8 +176,7 @@ def box_cases() -> Iterator[Case]:
         "cm.bl.sign_bits",
         "CM-BL-5",
         "a box of -8..8 on each of eight slanted planes, one for each of the sign bits 0 to 7 of its normal (0.5, "
-        "0.25, "
-        "0.125 with the signs): across the plane (its centre on it) both leaves, front first; 16 units along the "
+        "0.25, 0.125 with the signs): across the plane (its centre on it) both leaves, front first; 16 units along the "
         "normal's signs wholly in front; the other way wholly behind (every number is exact in a float)",
         oct_map,
         queries,

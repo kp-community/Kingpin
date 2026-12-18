@@ -30,14 +30,12 @@ def hull_cases() -> Iterator[Case]:
         "cm.hb.shared",
         "CM-HB-3",
         "there is one box hull: the head node of a second box is the first's, and a trace through the first's head "
-        "node "
-        "meets the second box (32 each way, not 16)",
+        "node meets the second box (32 each way, not 16)",
         [
             Query(q.box((-16, -16, -16), (16, 16, 16)), {"head": str(nodes)}),
             Query(q.box((-32, -32, -32), (32, 32, 32)), {"head": str(nodes)}),
             Query(
-                f"trace {q.vec(-64, 0, 0)} {q.vec(64, 0, 0)} {q.vec(0, 0, 0)} {q.vec(0, 0, 0)} head={nodes} "
-                f"mask={SHOT}",
+                trace((-64, 0, 0), (64, 0, 0), mask=SHOT, head=str(nodes)),
                 hit(fr(1023, 4096), (-32.03125, 0, 0), ("nx", 32), None, 0x2000000, plane=(3, 0)),
             ),
         ],
@@ -46,20 +44,18 @@ def hull_cases() -> Iterator[Case]:
         "cm.hb.after_empty",
         "CM-HB-4",
         "the box hull after the map was replaced by the empty one: the hull is still the earlier map's, at the node "
-        "number "
-        "the earlier map's count gave (pinned as it is)",
+        "number the earlier map's count gave (pinned as it is)",
         [
             Query("load -", golden="the empty map", setup=True),
             Query(q.box((-16, -16, -16), (16, 16, 16)), golden="the hull of the map that was replaced"),
         ],
     )
-    nine = cm_vis.nine()[0]
+    nine = cm_vis.nine()
     yield ctrace(
         "cm.vis.buffers",
         "CM-VIS-9",
-        "the rows are in two buffers, one for PVS and one for PHS: two PVS rows asked for in a row are the same "
-        "memory (the "
-        "first is overwritten by the second), a PVS row and a PHS row are not",
+        "the rows are in two buffers, one for PVS and one for PHS: two PVS rows asked for in a row are the same memory "
+        "(the first is overwritten by the second), a PVS row and a PHS row are not",
         nine,
         [
             Query("rows pvs 0 pvs 1", {"same": "1", "first": "ccdd", "second": "ccdd"}),
@@ -75,8 +71,8 @@ def empty_cases() -> Iterator[Case]:
         "CM-NM-1",
         "the empty map (the name '') loaded after a map: a trace has fraction 1 and the end point ZERO (the early "
         "return does not set it), a transformed trace the end point (it is worked out again), a point is in leaf 0 and "
-        "has no contents, the one cluster has an all-ones row, area 0 is connected to itself and has one bit, and no "
-        "model",
+        "has no contents, the one cluster has an all-ones row, area 0 is connected to itself and has one bit, and "
+        "no model",
         [
             Query("load -", golden="the empty map", setup=True),
             Query(trace((0, 0, 0), (100, 0, 0)), q.nohit((0, 0, 0))),
@@ -121,9 +117,8 @@ def order_cases() -> Iterator[Case]:
     yield room_case(
         "cm.st.many_traces",
         "CM-ST-3",
-        "a thousand traces and then one: the hit is the same (the count the engine keeps to look at a brush once "
-        "only goes on "
-        "growing)",
+        "a thousand traces and then one: the hit is the same (the count the engine keeps to look at a brush once only "
+        "goes on growing)",
         [
             Query("repeat 1000 " + trace((192, 0, 0), (448, 0, 0)), hit_nx),
             sweep,
@@ -139,8 +134,8 @@ def map_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.st.portals_between",
         "CM-ST-6",
-        "door state between queries: each step changes the answers of the connection test and the area row, and only "
-        "those",
+        "door state between queries: each step changes the answers of the connection test and the area row, and "
+        "only those",
         base,
         [
             bits(1, 1, "02"),
@@ -159,9 +154,8 @@ def map_cases() -> Iterator[Case]:
         "cm.st.cached_map",
         "CM-ST-7",
         "a map loaded again: with flushmap 0 for the server the cached map answers and the doors are closed; for a "
-        "client the "
-        "map is kept as it is, doors and all, even with flushmap 1; for the server with flushmap 1 it is read "
-        "again, closed",
+        "client the map is kept as it is, doors and all, even with flushmap 1; for the server with flushmap 1 it is "
+        "read again, closed",
         base,
         [
             portal(0),
@@ -181,8 +175,7 @@ def map_cases() -> Iterator[Case]:
         "cm.st.map_replaced",
         "CM-ST-8",
         "map A with a door open, then map B (9 areas), then map A again: A is closed again, and the box hull's head "
-        "node is "
-        "the node count of the map loaded",
+        "node is the node count of the map loaded",
         base,
         [
             Query("load . cl=0 flush=1", golden="the map", setup=True),
@@ -201,9 +194,8 @@ def map_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.st.after_error",
         "CM-ST-9",
-        "after an error in a query (a one-way portal that refloods): the portal stays open, the flood is as far as "
-        "it got, "
-        "and the next queries run on that",
+        "after an error in a query (a one-way portal that refloods): the portal stays open, the flood is as far as it "
+        "got, and the next queries run on that",
         w.areas(3, {2: [(0, 1)]}),
         [
             drops("portal 0 1", "FloodArea_r: reflooded"),
@@ -219,16 +211,14 @@ def extra_cases() -> Iterator[Case]:
     yield room_case(
         "cm.st.box_reused",
         "CM-ST-4",
-        "the box hull is shared by every box: three boxes in a row (16, 48, 8 each way) and a sweep by the head "
-        "node they all "
-        "return meets only the last",
+        "the box hull is shared by every box: three boxes in a row (16, 48, 8 each way) and a sweep by the head node "
+        "they all return meets only the last",
         [
             Query(q.box((-16, -16, -16), (16, 16, 16)), {"head": str(nodes)}),
             Query(q.box((-48, -48, -48), (48, 48, 48)), {"head": str(nodes)}),
             Query(q.box((-8, -8, -8), (8, 8, 8)), {"head": str(nodes)}),
             Query(
-                f"trace {q.vec(-96, 0, 0)} {q.vec(160, 0, 0)} {q.vec(0, 0, 0)} {q.vec(0, 0, 0)} head={nodes} "
-                f"mask={SHOT}",
+                trace((-96, 0, 0), (160, 0, 0), mask=SHOT, head=str(nodes)),
                 hit(fr(2815, 8192), (-8.03125, 0, 0), ("nx", 8), None, 0x2000000, plane=(3, 0)),
             ),
         ],
@@ -236,10 +226,9 @@ def extra_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.st.row_buffers",
         "CM-ST-5",
-        "a PHS row asked for between two PVS rows does not disturb the first: the PVS buffer is the first row's "
-        "until the "
-        "second PVS row is asked for",
-        cm_vis.nine()[0],
+        "a PHS row asked for between two PVS rows does not disturb the first: the PVS buffer is the first row's until "
+        "the second PVS row is asked for",
+        cm_vis.nine(),
         [
             Query("rows pvs 2 phs 1", {"same": "0", "first": "00ee", "second": "3344"}),
             Query("rows pvs 2 pvs 3", {"same": "1", "first": "0000", "second": "0000"}),

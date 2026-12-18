@@ -36,9 +36,8 @@ def refusal_cases() -> Iterator[Case]:
         "cm.lm.refusals",
         "CM-LM-1",
         "a map that is not there, one shorter than the header, one of version 37, and one with a lump that is not a "
-        "whole "
-        "number of records (the file stays read until the next load, which frees it); the load that follows is as if "
-        "nothing had happened",
+        "whole number of records (the file stays read until the next load, which frees it); the load that follows is "
+        "as if nothing had happened",
         small,
         [
             Query("load maps/cm_nothere.bsp", {"drop": "1", "msg": "Couldn't load maps/cm_nothere.bsp"}),
@@ -89,9 +88,8 @@ def limit_cases() -> Iterator[Case]:
         yield ctrace(
             f"cm.hb.full_{kind}",
             "CM-HB-5",
-            f"a map whose {kind} are at the limit: the box hull does not fit after them, and the load that builds "
-            f"it is "
-            "refused",
+            f"a map whose {kind} are at the limit: the box hull does not fit after them, and the load that builds it "
+            "is refused",
             full(kind),
             [Query("load . cl=0 flush=1", {"drop": "1", "msg": "Not enough room for box tree"})],
             load=False,

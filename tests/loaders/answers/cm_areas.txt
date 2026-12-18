@@ -25,6 +25,11 @@ cm.ar.area_zero_joined 2 portal ok
 cm.ar.area_zero_joined 3 conn c=1
 cm.ar.area_zero_joined 4 areabits n=1 bits=03 guard=ok
 cm.ar.area_zero_joined 5 areabits n=1 bits=03 guard=ok
+cm.ar.area_zero_one_way 0 load ok checksum=3947995219
+cm.ar.area_zero_one_way 1 conn c=0
+cm.ar.area_zero_one_way 2 portal ok
+cm.ar.area_zero_one_way 3 conn c=1
+cm.ar.area_zero_one_way 4 areabits n=1 bits=03 guard=ok
 cm.ar.range 0 load ok checksum=1133820288
 cm.ar.range 1 conn drop=1 msg="area > numareas"
 cm.ar.range 2 conn drop=1 msg="area > numareas"

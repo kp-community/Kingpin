@@ -5,7 +5,7 @@
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
-# kploader builds on every platform.
+# kploader and kpcmodel build on every platform.
 
 set(_run "${CMAKE_CURRENT_SOURCE_DIR}/run.py")
 set(_cases "${CMAKE_CURRENT_BINARY_DIR}/cases")
@@ -33,7 +33,7 @@ add_custom_command(OUTPUT "${_glstubs}"
 	VERBATIM)
 
 # codec.c and the engine's sound file readers (client/snd_codec.c, with no engine dependencies) are the wav and ogg loaders
-add_executable(kploader ref.c refgl.c codec.c sidecar.c gltf.c "${CMAKE_CURRENT_SOURCE_DIR}/../../client/cl_casingcore.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_set.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_codec.c" ${_kploader_sources} "${_glstubs}")
+add_executable(kploader ref.c refgl.c codec.c sidecar.c gltf.c manifest.c "${CMAKE_CURRENT_SOURCE_DIR}/../../client/cl_casingcore.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_set.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_codec.c" ${_kploader_sources} "${_glstubs}")
 add_dependencies(kploader ref_buildid)
 target_include_directories(kploader PRIVATE "${_ref_dir}" "${CMAKE_CURRENT_BINARY_DIR}/gen"
 	$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>)
@@ -49,11 +49,11 @@ if(NOT MSVC)
 endif()
 set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
-# ---- kpcmodel: the collision cases (cm_* groups) on the engine's collision map and shared code, on every platform and compiler.
-# kphost runs the same cases on Linux; this is the one that runs where the engine ships (MSVC x86 included). cmfakes.c stands in
-# for the files, variables and errors of the rest of the engine; the engine's own files are compiled as the engine's ----
+# ---- kpcmodel: the collision cases (cm_* groups) on the engine's own cmodel.c, md4.c, sha256.c and q_shared.c, compiled as
+# the engine's (kphost runs the same cases, on Linux only); cmfakes.c stands in for the files, variables and errors of the
+# rest of the engine ----
 
-add_executable(kpcmodel cmrun.c cmfakes.c cmquery.c "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
+add_executable(kpcmodel cmrun.c cmfakes.c cmquery.c manifest.c "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
 	"${PROJECT_SOURCE_DIR}/qcommon/sha256.c" "${PROJECT_SOURCE_DIR}/game/q_shared.c")
 target_compile_definitions(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)

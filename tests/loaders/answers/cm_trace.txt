@@ -163,6 +163,7 @@ cm.trace.node_planes 7 trace ss=0 as=0 fr=3f800000 end=432a0000,42000000,0000000
 cm.trace.node_planes 8 trace ss=0 as=0 fr=3f800000 end=437a0000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
 cm.trace.hit_at_zero 0 load ok checksum=1852309126
 cm.trace.hit_at_zero 1 trace ss=0 as=0 fr=00000000 end=bc800000,43900000,00000000 pn=bf800000,00000000,00000000 pd=00000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/q1_nx" sf=0 sv=0 ct=1 ent=0
+cm.trace.hit_at_zero 2 trace ss=0 as=0 fr=00000000 end=42000000,43a00200,00000000 pn=00000000,3f800000,00000000 pd=43a00000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/q1_py" sf=0 sv=0 ct=1 ent=0
 cm.trace.box_hull 0 load ok checksum=1852309126
 cm.trace.box_hull 1 box head=116
 cm.trace.box_hull 2 trace ss=0 as=0 fr=3ebfe000 end=c1804000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0

@@ -28,8 +28,7 @@ def cases() -> Iterator[Case]:
         "cm.nm.never_loaded",
         "CM-NM-2",
         "before any map: the head node of a box is node 0 (there are no nodes), a trace has fraction 1 and the end "
-        "point "
-        "zero, a point has no contents",
+        "point zero, a point has no contents",
         bsp.minimal(),
         [
             Query(q.box((-16, -16, -16), (16, 16, 16)), {"head": "0"}),

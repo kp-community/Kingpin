@@ -20,6 +20,7 @@ import hashlib
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Query, ctrace
+from loaders.cases.cm_api import counts
 from loaders.cases.cm_trace import room_case
 from loaders.formats import bsp
 from loaders.formats import cmquery as q
@@ -31,10 +32,6 @@ def lump(clusters: int, rows: Sequence[tuple[int, int]], data: bytes) -> bytes:
     (offsets into `data`, which follows the table of offsets)"""
     table = 4 + 8 * clusters
     return bsp.visibility(clusters, data=data, offsets=[(table + p, table + h) for p, h in rows])
-
-
-def hexrow(data: bytes) -> str:
-    return data.hex()
 
 
 # nine clusters (a row of two bytes), the rows and runs of VIS-3 to VIS-5 and VIS-8, in one lump
@@ -52,7 +49,8 @@ ROWS = [
 ]
 
 
-def nine() -> tuple[bsp.Bsp, dict[str, int]]:
+def nine() -> bsp.Bsp:
+    """cmv_rows: nine clusters, leaf 2 + k in cluster k, whose rows are those of ROWS"""
     offsets = [0]
     for row in ROWS:
         offsets.append(offsets[-1] + len(row))
@@ -71,15 +69,11 @@ def nine() -> tuple[bsp.Bsp, dict[str, int]]:
         (at["pair"], at["phs"]),
         (at["pair"], at["phs"]),
     ]
-    return w_vis(list(range(9)), lump(9, rows, b"".join(ROWS))), at
-
-
-def w_vis(clusters: Sequence[int], data: bytes, models: Sequence[Sequence[int]] = ()) -> bsp.Bsp:
-    return w.visibility(clusters, data, models=models)
+    return w.visibility(list(range(9)), lump(9, rows, b"".join(ROWS)))
 
 
 def row_cases() -> Iterator[Case]:
-    b, _ = nine()
+    b = nine()
     yield ctrace(
         "cm.vis.out_of_range",
         "CM-VIS-1",
@@ -112,8 +106,7 @@ def row_cases() -> Iterator[Case]:
         "cm.vis.lump_end",
         "CM-VIS-5",
         "a row the lump ends in the middle of (one byte of two left: the rest is zero) and a zero byte that is the "
-        "lump's "
-        "last (no count after it: the rest is zero)",
+        "lump's last (no count after it: the rest is zero)",
         b,
         [Query("pvs 5", {"row": "aa00"}), Query("pvs 6", {"row": "0000"})],
     )
@@ -122,7 +115,7 @@ def row_cases() -> Iterator[Case]:
         "cm.vis.lump_ends_after_literal",
         "CM-VIS-5",
         "a row whose first byte is the lump's last: the lump has no more bytes, so the rest of the row is zero",
-        w_vis(list(range(9)), ends),
+        w.visibility(list(range(9)), ends),
         [Query("pvs 0", {"row": "aa00"}), Query("phs 8", {"row": "aa00"})],
     )
     yield ctrace(
@@ -138,12 +131,9 @@ def length_cases() -> Iterator[Case]:
     for count, query, name in ((1, 0, "one"), (8, 7, "eight"), (9, 8, "nine"), (32767, 32766, "most")):
         size = (count + 7) >> 3
         row = bytes(7 * i % 255 + 1 for i in range(size))  # no zero byte: a zero starts a run
-        table = 4 + 8 * count
-        data = lump(count, [(0, 0)] * count, row)
-        del table
-        b = w_vis([0, count - 1], data)
+        b = w.visibility([0, count - 1], lump(count, [(0, 0)] * count, row))
         if size <= 64:  # noqa: PLR2004 (cmquery.c writes a longer row as its length, digest and ends)
-            want = hexrow(row)
+            want = row.hex()
         else:
             want = f"len{size}:{hashlib.sha256(row).hexdigest()[:16]}:{row[:16].hex()}.{row[-16:].hex()}"
         yield ctrace(
@@ -159,16 +149,15 @@ def length_cases() -> Iterator[Case]:
         "cm.vis.fewer_clusters",
         "CM-VIS-7",
         "leaves that use 3 clusters of the 16 the lump has: a row is 1 byte, not 2",
-        w_vis([0, 2], rows),
+        w.visibility([0, 2], rows),
         [Query("pvs 0", {"row": "a5"}), Query("pvs 2", {"row": "a5"}), Query("pvs 3", {"row": "00"})],
     )
 
 
 def head_cases() -> Iterator[Case]:
-    b = w_vis([0, 1, 2, -1], b"")
+    b = w.visibility([0, 1, 2, -1])
     # nodes: 0 is the root (children 1 and 2); 1 has leaf 5 (cluster -1) in front and leaf 4 (cluster 2) behind; 2 has
-    # leaf 3
-    # (cluster 1) in front and leaf 2 (cluster 0) behind
+    # leaf 3 (cluster 1) in front and leaf 2 (cluster 0) behind
     assert [n.children for n in b.nodes] == [[1, 2], [-6, -5], [-4, -3]]  # noqa: S101
     yield ctrace(
         "cm.hv.leaf",
@@ -196,8 +185,7 @@ def head_cases() -> Iterator[Case]:
             Query("hvis 0 04", {"vis": "1"}),
         ],
     )
-    nine_map, _ = nine()
-    with_models = w.visibility(list(range(9)), nine_map.visibility, models=[[4, 6], [5, 6]])
+    with_models = w.visibility(list(range(9)), nine().visibility, models=[[4, 6], [5, 6]])
     heads = [m.headnode for m in with_models.models]
     yield ctrace(
         "cm.hv.world_model",
@@ -214,7 +202,7 @@ def head_cases() -> Iterator[Case]:
 
 
 def leaf_cases() -> Iterator[Case]:
-    b, _ = nine()
+    b = nine()
     yield ctrace(
         "cm.lc.leaves",
         "CM-LC-1",
@@ -240,28 +228,24 @@ def leaf_cases() -> Iterator[Case]:
 
 def model_cases() -> Iterator[Case]:
     room = w.room()
-    got = []
-    for number, model in enumerate(room.models[1:], start=1):
-        lo, hi = (v - 1 for v in model.mins), (v + 1 for v in model.maxs)
-        del lo, hi
-        got.append(
-            Query(
-                f"inline *{number}",
-                {
-                    "mins": q.vbits(*(v - 1 for v in model.mins)),
-                    "maxs": q.vbits(*(v + 1 for v in model.maxs)),
-                    "origin": q.vbits(0, 0, 0),
-                    "head": str(model.headnode),
-                },
-            )
-        )
+
+    def model(number: int) -> dict[str, str]:
+        """what CM_InlineModel answers for the room's model: the file's box a unit larger each way, no origin, the
+        head node"""
+        m = room.models[number]
+        return {
+            "mins": q.vbits(*(v - 1 for v in m.mins)),
+            "maxs": q.vbits(*(v + 1 for v in m.maxs)),
+            "origin": q.vbits(0, 0, 0),
+            "head": str(m.headnode),
+        }
+
     yield room_case(
         "cm.im.models",
         "CM-IM-1",
-        "the room's models *1 and *2: the box a pixel larger than the file's, the origin, the head node (a node for "
-        "*1, a "
-        "leaf for *2)",
-        got,
+        "the room's models *1 and *2: the box a unit larger each way than the file's, the origin, the head node (a "
+        "node for *1, a leaf for *2)",
+        [Query(f"inline *{n}", model(n)) for n in range(1, len(room.models))],
     )
     msg = "CM_InlineModel: bad number: {}, map 'MAP' has 3 brush models"
     bad = "CM_InlineModel: bad name"
@@ -269,8 +253,7 @@ def model_cases() -> Iterator[Case]:
         "cm.im.refused",
         "CM-IM-2",
         "names that are not an inline model of the room: NULL, no star, a star and nothing, *0, *3 (the count), *-1 "
-        "and "
-        "*abc",
+        "and *abc",
         [
             Query("inline -", {"drop": "1", "msg": bad}),
             Query("inline 1", {"drop": "1", "msg": bad}),
@@ -281,37 +264,18 @@ def model_cases() -> Iterator[Case]:
             Query("inline *abc", {"drop": "1", "msg": msg.format("*abc")}),
         ],
     )
-    one = room.models[1]
-    same = {
-        "mins": q.vbits(*(v - 1 for v in one.mins)),
-        "maxs": q.vbits(*(v + 1 for v in one.maxs)),
-        "origin": q.vbits(0, 0, 0),
-        "head": str(one.headnode),
-    }
     yield room_case(
         "cm.im.atoi",
         "CM-IM-3",
-        "the number is read as C's atoi reads it: a name that goes on after the number, a leading zero and a plus sign "
-        "are model 1",
-        [Query("inline *1x", same), Query("inline *01", same), Query("inline *+1", same), Query("inline *1.9", same)],
+        "the number is read as C's atoi reads it: a name that goes on after the number (a letter, a decimal point), a "
+        "leading zero and a plus sign are model 1",
+        [Query(f"inline {name}", model(1)) for name in ("*1x", "*01", "*+1", "*1.9")],
     )
-    fields = room.cm_fields(room.build())
     yield room_case(
         "cm.cnt.room",
         "CM-CNT-1",
         "the room's counts: no cluster, three models, its entity string, 107 texinfos",
-        [
-            Query(
-                "counts",
-                {
-                    "clusters": fields["numclusters"],
-                    "models": fields["numcmodels"],
-                    "entlen": fields["entlen"],
-                    "entsha": fields["entsha"],
-                    "texinfo": fields["numtexinfo"],
-                },
-            )
-        ],
+        [counts(room)],
     )
     surface = {"n": str(len(room.texinfo))}
     for i, t in enumerate(room.texinfo):

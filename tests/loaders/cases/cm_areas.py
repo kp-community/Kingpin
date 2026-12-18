@@ -30,8 +30,8 @@ def conn(a: int, b: int, *, want: bool) -> Query:
 
 
 def done(line: str) -> Query:
-    """a query that changes the map's state and answers only that it did: what it did is what the queries after it "
-    "show"""
+    """a query that changes the map's state and answers only that it did: what it did is what the queries after it
+    show"""
     return Query(line, golden="an action: its effect is what the following queries show", setup=True)
 
 
@@ -65,9 +65,8 @@ def flood_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.ar.chain",
         "CM-AR-1",
-        "areas 1, 2 and 3 in a chain: connected to themselves, not to each other while the portals are closed, "
-        "joined by "
-        "an open portal, transitive through two, and apart again when one closes",
+        "areas 1, 2 and 3 in a chain: connected to themselves, not to each other while the portals are closed, joined "
+        "by an open portal, transitive through two, and apart again when one closes",
         chain(),
         [
             conn(1, 1, want=True),
@@ -102,6 +101,15 @@ def flood_cases() -> Iterator[Case]:
         [conn(0, 1, want=False), portal(0), conn(0, 1, want=True), bits(0, 1, "03"), bits(1, 1, "03")],
     )
     yield ctrace(
+        "cm.ar.area_zero_one_way",
+        "CM-AR-2",
+        "a portal listed only in area 1's records, leading into area 0: open, the flood from area 1 reaches area 0 and "
+        "joins it, with no error (a flood started from area 0 would have numbered it first, and the one from area 1 "
+        "would then be refused as a reflood)",
+        w.areas(2, {1: [(0, 0)]}),
+        [conn(0, 1, want=False), portal(0), conn(0, 1, want=True), bits(1, 1, "03")],
+    )
+    yield ctrace(
         "cm.ar.range",
         "CM-AR-3",
         "an area that is not one (-1, the count) is refused, as is a connection test of it; with map_noareas set every "
@@ -123,8 +131,8 @@ def flood_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.ar.set_state",
         "CM-AR-4",
-        "opening and closing: open, close, open twice, close an open one; a value of 2 is stored as 2 (any non-zero "
-        "opens)",
+        "opening and closing: open, close, open twice, close an open one; a value of 2 is stored as 2 (any "
+        "non-zero opens)",
         chain(),
         [
             portal(0),
@@ -146,8 +154,7 @@ def flood_cases() -> Iterator[Case]:
         "cm.ar.set_range",
         "CM-AR-5",
         "a portal number outside the records' count (4: two portals of two records each) is refused, -1 too; one "
-        "inside it "
-        "is taken though no area uses it",
+        "inside it is taken though no area uses it",
         chain(),
         [
             drops("portal -1 1", "areaportal > numareaportals"),
@@ -209,9 +216,8 @@ def shape_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.ar.one_way_up",
         "CM-AR-7",
-        "a portal that is listed only in area 1's records, leading to area 2 (higher): the flood from 1 reaches 2 "
-        "and the "
-        "areas are joined, no error",
+        "a portal that is listed only in area 1's records, leading to area 2 (higher): the flood from 1 reaches 2 and "
+        "the areas are joined, no error",
         w.areas(3, {1: [(0, 2)]}),
         [portal(0), conn(1, 2, want=True)],
     )
@@ -219,8 +225,7 @@ def shape_cases() -> Iterator[Case]:
         "cm.ar.one_way_down",
         "CM-AR-7",
         "a portal listed only in area 2's records, leading to area 1 (lower, flooded first): opening it is refused "
-        "with a "
-        "reflooded error, the portal stays open, and the areas are as the partial flood left them (not joined)",
+        "with a reflooded error, the portal stays open, and the areas are as the partial flood left them (not joined)",
         w.areas(3, {2: [(0, 1)]}),
         [
             drops("portal 0 1", "FloodArea_r: reflooded"),
@@ -235,9 +240,8 @@ def shape_cases() -> Iterator[Case]:
     yield ctrace(
         "cm.ar.number_high",
         "CM-AR-8",
-        "area portal records numbered 5 with only 2 records: opening 5 is refused, but a portal state read from a "
-        "file that "
-        "has it open floods it",
+        "area portal records numbered 5 with only 2 records: opening 5 is refused, but a portal state read from a file "
+        "that has it open floods it",
         w.areas(3, {1: [(5, 2)], 2: [(5, 1)]}),
         [
             drops("portal 5 1", "areaportal > numareaportals"),
