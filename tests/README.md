@@ -935,7 +935,8 @@ The known differences from Kingpin 1.21 that cases mark (each is the behaviour t
 `loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
 manifest `DIR/cases.txt`, with `DIR/files.json` (each case's file); `check` reads both and makes only its group's
 cases; `check --cases DIR --group G --side ref|engine --exe EXE [--timeout S]` runs the program on a group and compares
-its results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+its results with the cases (each program writes its own `results-PROGRAM-GROUP.txt` in the cases folder; without `--exe`
+it compares the results of an earlier run of the side's own program, `kploader` or `kphost`), printing `FAIL`, `KNOWN` and
 `FIXED` lines; a program stopped at `--timeout` leaves the cases after the one it was on without a result, and a group
 with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
 (`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;

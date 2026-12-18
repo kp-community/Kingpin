@@ -713,6 +713,14 @@ def compare(
     return 1 if failed else 0
 
 
+def results_file(args: argparse.Namespace, out: Path) -> Path:
+    """the results file of a program on a group: one for each program, as two programs run a side's group at once
+    (kphost and kpcmodel the engine side of a cm_* group, in their CTest tests), and a file the other also wrote would
+    lose results. Without --exe the side's own program's (kploader, kphost) of an earlier run"""
+    program = Path(args.exe).stem if args.exe else {"ref": "kploader", "engine": "kphost"}[args.side]
+    return out / f"results-{program}-{args.group}.txt"
+
+
 def run_loader(args: argparse.Namespace, out: Path, results: Path) -> str:
     """the program of the side on the group (kploader, or kphost from the game folder); what to say when it
     leaves no result"""
@@ -741,8 +749,9 @@ def run_program(args: argparse.Namespace, command: list[str], cwd: Path | None) 
         run = subprocess.run(command, capture_output=True, text=True, check=False, cwd=cwd, timeout=args.timeout)  # noqa: S603
     except subprocess.TimeoutExpired:
         return f"{Path(args.exe).name} did not finish in {args.timeout:g} s"
-    print(run.stdout.strip().splitlines()[-1] if run.stdout.strip() else "")
-    return f"{Path(args.exe).name} exited with {run.returncode}: {run.stderr.strip()[-300:]}"
+    said = run.stdout.strip().splitlines()[-1] if run.stdout.strip() else ""  # the program's count of the cases it ran
+    print(said)
+    return f"{Path(args.exe).name} exited with {run.returncode} ({said or 'no count'}): {run.stderr.strip()[-300:]}"
 
 
 def check(args: argparse.Namespace) -> int:
@@ -753,7 +762,7 @@ def check(args: argparse.Namespace) -> int:
         print(f"{args.group}: no case for the {args.side} side")
         return SKIPPED
     cases = case_list.load(args.group)
-    results = out / f"results-{args.side}-{args.group}.txt"
+    results = results_file(args, out)
     status = "no results file"
     if args.exe:
         status = run_loader(args, out, results)
@@ -831,7 +840,7 @@ def worst(args: argparse.Namespace) -> int:
     print(f"made {len(cases)} cases in {time.monotonic() - t0:.1f} s, {sum(len(c.data) for c in cases)} bytes")
     args.group = case_list.WORST
     args.cases = str(out)
-    results = out / f"results-{args.side}-{args.group}.txt"
+    results = results_file(args, out)
     t0 = time.monotonic()
     status = run_loader(args, out, results)
     print(f"loaded in {time.monotonic() - t0:.1f} s")
@@ -913,7 +922,10 @@ def main() -> int:  # noqa: C901, PLR0911
     k.add_argument("--cases", required=True, help="the folder run.py cases wrote")
     k.add_argument("--group", required=True)
     k.add_argument("--side", choices=["ref", "engine"], default="ref", help="ref: kploader, engine: kphost")
-    k.add_argument("--exe", help="kploader or kphost; without it the results of an earlier run are read")
+    k.add_argument(
+        "--exe",
+        help="kploader, kphost or kpcmodel; without it the results of kploader's or kphost's earlier run are read",
+    )
     k.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
     k.add_argument("--bless", action="store_true", help="write the group's pinned collision answers from this run")
     k.add_argument(
