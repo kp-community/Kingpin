@@ -8,14 +8,8 @@ Both are drafts under review.
 
 ## Source-stable functions
 
-Interface number: none yet; it is published as a macro in a public header with the first release that carries this
-list.
-
-| Header | Functions | Types |
-|---|---|---|
-| `client/cl_predcore.h` | `CL_Predict`, `CL_PredictCheck`, `CL_PredictClearError` | `predin_t`, `prediction_t` |
-| `client/cl_world.h` | `CL_WorldTrace`, `CL_WorldTraceThroughAlpha`, `CL_WorldPointContents` | `cl_world_t`, `cl_clip_t` |
-| `qcommon/msg_tent.h` | `MSG_ReadTEnt`, `MSG_ReadMuzzleFlash` | `tent_t`, `mflash_t` |
+None yet. Interface number: none yet; it is published as a macro in a public header with the first release that
+carries an entry.
 
 ## Provisional extension points
 
