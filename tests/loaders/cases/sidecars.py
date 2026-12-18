@@ -1648,10 +1648,6 @@ def frames_state_cases() -> Iterator[Case]:
         ("free_small", "state a 0 1 free 0.0005", "state 'a': free period"),
     ):
         yield frames(f"frames.state.flag_{label}", "FRAMES-09", text, text + "\n", ferr(1, why))
-    big = "".join(f"state s{i} {i % 8} 1\n" for i in range(0))
-    del big
-    many = "".join(f"state s{i} 0 1\n" for i in range(1))
-    del many
     states_128 = "".join(f"state s{i} {i} 1\n" for i in range(128))
     yield frames("frames.state.count_128", "FRAMES-10", "128 states", states_128, Ok({"declared": "1"}), n=128)
     yield frames(
