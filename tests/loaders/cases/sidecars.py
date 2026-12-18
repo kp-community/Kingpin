@@ -20,9 +20,9 @@ import re
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Ok, Refuse
-from loaders.formats import sidecar
+from loaders.formats import sidecar, wav
 from loaders.formats.alias import quote
-from loaders.formats.sidecar import KINDS, Found, blend, findings, keys, names_arg, pline, plines, state
+from loaders.formats.sidecar import KINDS, Found, blend, findings, g, keys, names_arg, pline, plines, state
 
 FIX = sidecar.fixtures()
 Item = tuple[str, int]  # a key and its line
@@ -1179,9 +1179,10 @@ def frames(
     n: int = 8,
     names: Sequence[str] | None = None,
     use: dict[str, str] | None = None,
+    sounds: Sequence[str] = (),
 ) -> Case:
     """a .frames text of a model of n frames (with these frame names), and what RM_AnimParse makes of it. use: files a
-    `use` line may name (path: text)"""
+    `use` line may name (path: text); sounds: more sound files (paths below main) than sidecar.fixtures() has"""
     args = {"frames": str(n)}
     if names is not None:
         args["names"] = names_arg(names)
@@ -1198,7 +1199,8 @@ def frames(
         folder="models/gen",
         ext="frames",
         args=args,
-        files={path: body.encode("latin-1") for path, body in (use or {}).items()},
+        files={path: body.encode("latin-1") for path, body in (use or {}).items()}
+        | {path: wav.simple(8) for path in sounds},
     )
 
 
@@ -2105,6 +2107,863 @@ def frames_use_cases() -> Iterator[Case]:
     )
 
 
+def ev(
+    pos: float,
+    vol: float,
+    sound: str,
+    *,
+    clip: str = "",
+    seconds: float = 0.0,
+    line: int = 1,
+    kind: int = 0,
+    file: str = "",
+) -> str:
+    """one event as kploader writes it: pos:volume:sound:clip:seconds:line:kind:file"""
+    return f"{g(pos)}:{g(vol)}:{quote(sound)}:{quote(clip)}:{g(seconds)}:{line}:{kind}:{quote(file)}"
+
+
+def lay(
+    name: str,
+    *,
+    control: int = 1,
+    trigger: int = 0,
+    enter: int = 0,
+    frames_: str = "-",
+    io: str = "0.1,0.1,0",
+    curve: int = 0,
+    mx: int = 4,
+    mask: str = "1",
+    off: str = "0,0,0",
+    ang: str = "0,0,0",
+) -> str:
+    """one layer as kploader writes it"""
+    return f"{name}:1:{control}:{off}:{ang}:{trigger}:{enter}:{frames_}:{io}:{curve}:{mx}:{mask}"
+
+
+def shot(name: str, *, io: str = "0.02,0.1,0", **kw: object) -> str:
+    """a shot layer with the shot's defaults (in 0.02 s, out 0.1 s, every state)"""
+    kw.setdefault("mask", "ffffffff")
+    return lay(name, control=2, io=io, **kw)  # type: ignore[arg-type]
+
+
+def frames_text_cases() -> Iterator[Case]:
+    """the item splitter, white space, line length, byte order marks and byte values (classes: items and comments,
+    white space, line length and words, byte order marks, encodings in words)"""
+    two = state("a", 0, 1) + ";" + state("b", 1, 1)
+    yield frames(
+        "frames.items.empty_items",
+        "FRAMES-02",
+        "items and comments: ;; is an empty item, and it counts as a line",
+        "state a 0 1;;bogus\n",
+        ferr(3, "unknown keyword 'bogus'"),
+    )
+    yield frames(
+        "frames.items.comment_first",
+        "FRAMES-02",
+        "items and comments: a line that starts with # declares nothing",
+        "# state a 0 1\nstate b 1 1\n",
+        Ok({"states": state("b", 1, 1)}),
+    )
+    yield frames(
+        "frames.items.comment_hides_semicolon",
+        "FRAMES-02",
+        "items and comments: a ; inside a # comment does not end the item",
+        "state a 0 1 # note ; bogus\nstate b 1 1\n",
+        Ok({"states": two}),
+    )
+    yield frames(
+        "frames.items.comment_past_511",
+        "FRAMES-02",
+        "items and comments: a # past column 511 still makes a later ; part of the comment",
+        "state a 0 1" + " " * 600 + "# x;bogus\nstate b 1 1\n",
+        Ok({"states": two}),
+    )
+    yield frames(
+        "frames.items.semicolon_past_511",
+        "FRAMES-02",
+        "items and comments: a ; past column 511 and no # ends the item",
+        "state a 0 1" + " " * 600 + ";bogus\n",
+        ferr(2, "unknown keyword 'bogus'"),
+    )
+    for label, sep, why in (
+        ("vtab", "\v", "unknown keyword 'state a'"),
+        ("formfeed", "\f", "unknown keyword 'state a'"),
+        ("nbsp_latin1", "\xa0", "unknown keyword 'state a'"),
+        ("nbsp_utf8", "\xc2\xa0", "unknown keyword 'state  a'"),
+    ):
+        yield frames(
+            f"frames.white.{label}",
+            "FRAMES-04",
+            f"white space: {label} is part of the word, not a separator",
+            f"state{sep}a 0 1\n",
+            ferr(1, why),
+        )
+    yield frames(
+        "frames.white.vtab_in_name",
+        "FRAMES-04",
+        "white space: a vertical tab inside a state name is kept",
+        "state a\vb 0 1\n",
+        Ok({"states": state("a\vb", 0, 1)}),
+    )
+    yield frames(
+        "frames.white.cr_separates",
+        "FRAMES-04",
+        "white space: a CR between words separates them",
+        "state\ra\r0\r1\n",
+        Ok({"states": state("a", 0, 1)}),
+    )
+    fill = " " * (511 - len("state a 0 1") - len("loop"))
+    yield frames(
+        "frames.length.line_511",
+        "FRAMES-04",
+        "line length: a line of 511 characters is read whole",
+        "state a 0 1" + fill + "loop\n",
+        Ok({"states": state("a", 0, 1, 1)}),
+    )
+    yield frames(
+        "frames.length.line_512",
+        "FRAMES-04",
+        "line length: the 512th character is cut (loop is read as loo)",
+        "state a 0 1" + fill + " loop\n",
+        ferr(1, "state 'a': unexpected 'loo'"),
+    )
+    yield frames(
+        "frames.length.number_cut",
+        "FRAMES-04",
+        "line length: a number cut at column 511 is the shorter number",
+        "state a 0" + " " * 501 + "12\n",
+        Ok({"states": state("a", 0, 1)}),
+    )
+    words64 = "state a 0 1 " + " ".join(["loop"] * 60)
+    yield frames(
+        "frames.length.word_65_past_cut",
+        "FRAMES-04",
+        "line length: a 65th word past column 511 is cut, not counted",
+        words64 + " " * 300 + "loop\n",
+        Ok({"states": state("a", 0, 1, 1)}),
+    )
+    yield frames(
+        "frames.bom.alone",
+        "FRAMES-03",
+        "byte order marks: the BOM alone declares nothing",
+        "\xef\xbb\xbf",
+        NOTHING,
+    )
+    yield frames(
+        "frames.bom.two_bytes",
+        "FRAMES-03",
+        "byte order marks: its first two bytes only are a word",
+        "\xef\xbb",
+        ferr(1, "unknown keyword '  '"),
+    )
+    yield frames(
+        "frames.bom.twice",
+        "FRAMES-03",
+        "byte order marks: only one BOM is skipped",
+        "\xef\xbb\xbf\xef\xbb\xbfstate a 0 1\n",
+        ferr(1, "unknown keyword '   state'"),
+    )
+    yield frames(
+        "frames.bom.after_blank_line",
+        "FRAMES-03",
+        "byte order marks: a BOM after the first byte is part of the word",
+        "\n\xef\xbb\xbfstate a 0 1\n",
+        ferr(2, "unknown keyword '   state'"),
+    )
+    yield frames(
+        "frames.bom.utf16_le",
+        "FRAMES-03",
+        "byte order marks: a UTF-16 LE file ends at its first NUL, after one character",
+        "\xff\xfes\0t\0a\0t\0e\0",
+        ferr(1, "unknown keyword '  s'"),
+    )
+    yield frames(
+        "frames.bom.utf16_be",
+        "FRAMES-03",
+        "byte order marks: a UTF-16 BE file ends at its first NUL, after the BOM",
+        "\xfe\xff\0s\0t",
+        ferr(1, "unknown keyword '  '"),
+    )
+    yield frames(
+        "frames.bytes.name_latin1",
+        "FRAMES-04",
+        "encodings in words: a Latin-1 byte in a state name is kept",
+        "state caf\xe9 0 1\n",
+        Ok({"states": state("caf\xe9", 0, 1)}),
+    )
+    yield frames(
+        "frames.bytes.name_utf8",
+        "FRAMES-04",
+        "encodings in words: UTF-8 bytes in a state name are kept as bytes",
+        "state caf\xc3\xa9 0 1\n",
+        Ok({"states": state("caf\xc3\xa9", 0, 1)}),
+    )
+    yield frames(
+        "frames.bytes.keyword",
+        "FRAMES-05",
+        "encodings in words: a byte above 127 in a keyword is an unknown keyword",
+        "st\xe9te a 0 1\n",
+        ferr(1, "unknown keyword 'st te'"),
+    )
+    yield frames(
+        "frames.bytes.sound_utf8",
+        "FRAMES-23",
+        "encodings in words: UTF-8 bytes in a sound name are not a sound name",
+        "event frame 1 sound gen/\xc3\xa9.wav\n",
+        Refuse(r"^sidecar line 1: event: '.*' is not a sound name"),
+        n=5,
+    )
+
+
+def frames_number_cases() -> Iterator[Case]:
+    """state numbers, and the numbers of blend lines (classes: state numbers, blend)"""
+    for label, text, why in (
+        ("exp", "state a 1e2 1", "state 'a': FIRST and COUNT must be numbers"),
+        ("last_plus_one", "state a 7 2", "state 'a': frames 7 + 2 do not fit the model's 8 frames"),
+        ("first_n", "state a 8 1", "state 'a': frames 8 + 1 do not fit the model's 8 frames"),
+        ("first_negative", "state a -1 2", "state 'a': frames -1 + 2 do not fit the model's 8 frames"),
+        ("count_zero", "state a 0 0", "state 'a': frames 0 + 0 do not fit the model's 8 frames"),
+        ("first_long_max", "state a 2147483647 1", "state 'a': frames 2147483647 + 1 do not fit the model's 8 frames"),
+        ("count_long_max", "state a 0 2147483647", "state 'a': frames 0 + 2147483647 do not fit the model's 8 frames"),
+    ):
+        yield frames(f"frames.number.{label}", "FRAMES-06", f"state numbers: {text}", text + "\n", ferr(1, why))
+    yield frames(
+        "frames.number.count_rest",
+        "FRAMES-06",
+        "state numbers: COUNT up to the end of the model",
+        "state a 5 3\n",
+        Ok({"states": state("a", 5, 3)}),
+    )
+    yield frames(
+        "frames.number.last_frame_of_one",
+        "FRAMES-06",
+        "state numbers: a model of one frame, FIRST 0 COUNT 1",
+        "state a 0 1\n",
+        Ok({"states": state("a", 0, 1)}),
+        n=1,
+    )
+    base = "state a 0 1\nstate b 1 1\n"
+    yield frames(
+        "frames.blend.state_case",
+        "FRAMES-13",
+        "blend: state names in another case are found",
+        base + "blend A B 1\n",
+        Ok({"blends": blend(0, 1, 1)}),
+    )
+    yield frames(
+        "frames.blend.star_named",
+        "FRAMES-13",
+        "blend: * for the first and for the second state",
+        base + "blend * b 1\nblend a * 1\n",
+        Ok({"blends": blend(-1, 1, 1) + ";" + blend(0, -1, 1)}),
+    )
+    yield frames(
+        "frames.blend.seconds_10",
+        "FRAMES-13",
+        "blend: 10 seconds, and 1e1",
+        base + "blend a b 10\nblend b a 1e1\n",
+        Ok({"blends": blend(0, 1, 10) + ";" + blend(1, 0, 10)}),
+    )
+    yield frames(
+        "frames.blend.seconds_negative_zero",
+        "FRAMES-13",
+        "blend: -0 seconds is accepted",
+        base + "blend a b -0\n",
+        Ok({"blends": blend(0, 1, -0.0)}),
+    )
+    yield frames(
+        "frames.blend.seconds_over_by_a_little",
+        "FRAMES-13",
+        "blend: 10.0001 seconds",
+        base + "blend a b 10.0001\n",
+        ferr(3, "blend: '10.0001' is not a time between 0 and 10 seconds"),
+    )
+    yield frames(
+        "frames.blend.curve_capitals",
+        "FRAMES-13",
+        "blend: SMOOTH in capitals",
+        base + "blend a b 1 SMOOTH\n",
+        Ok({"blends": blend(0, 1, 1, 1)}),
+    )
+
+
+def frames_auto_pin_cases() -> Iterator[Case]:
+    """`states auto`'s grouping and naming (class: states auto grouping)"""
+
+    def auto(name: str, doc: str, names: Sequence[str], want: Ok | Refuse, text: str = "states auto\n") -> Case:
+        return frames(
+            f"frames.auto.{name}", "FRAMES-11", f"states auto grouping: {doc}", text, want, n=len(names), names=names
+        )
+
+    yield auto(
+        "third_base",
+        "a base that comes back twice gets ~2 and ~3",
+        ["a1", "b1", "a2", "c1", "a3"],
+        Ok(
+            {
+                "states": ";".join(
+                    (state("a", 0, 1), state("b", 1, 1), state("a~2", 2, 1), state("c", 3, 1), state("a~3", 4, 1))
+                )
+            }
+        ),
+    )
+    yield auto(
+        "case_differs",
+        "runs that differ only in case are two runs, the second renamed",
+        ["Run01", "run02"],
+        Ok({"states": state("Run", 0, 1) + ";" + state("run~2", 1, 1)}),
+    )
+    yield auto(
+        "declared_cuts_run",
+        "a frame in a declared state cuts a run",
+        ["a1", "a2", "a3"],
+        Ok({"states": ";".join((state("mid", 1, 1), state("a", 0, 1), state("a~2", 2, 1)))}),
+        "state mid 1 1\nstates auto\n",
+    )
+    yield auto(
+        "strip_trailing",
+        "a trailing _ and space are taken off the name",
+        ["walk_ 1"],
+        Ok({"states": state("walk", 0, 1)}),
+    )
+    yield auto("empty_after_strip", "a name with nothing left is state", ["_1"], Ok({"states": state("state", 0, 1)}))
+    yield auto(
+        "odd_bytes",
+        "a comma, # ; * space and tab in a name become _",
+        ["a,b#c*d;e\tf g1"],
+        Ok({"states": state("a_b_c_d_e_f_g", 0, 1)}),
+    )
+    yield auto("control_byte", "a control byte becomes _", ["x\x01y1"], Ok({"states": state("x_y", 0, 1)}))
+    yield auto("high_bytes", "a byte above 127 is kept", ["caf\xe91"], Ok({"states": state("caf\xe9", 0, 1)}))
+    runs = [chr(97 + i // 26) + chr(97 + i % 26) + "1" for i in range(128)]
+    yield auto("runs_128", "128 runs make 128 states", runs, Ok({"declared": "1"}))
+    yield auto(
+        "none_left",
+        "every frame in a declared state: no run",
+        ["a1", "a2"],
+        ferr(2, "'states auto' found no frame names to group"),
+        "state all 0 2\nstates auto\n",
+    )
+    yield auto(
+        "twice",
+        "a second states auto finds no frame left",
+        ["a1", "a2"],
+        ferr(2, "'states auto' found no frame names to group"),
+        "states auto\nstates auto\n",
+    )
+
+
+def frames_layer_pin_cases() -> Iterator[Case]:
+    """hold lists, shot triggers and layer options (classes: hold, shot triggers, layer options)"""
+    base = "state a 0 2\nstate b 2 2\n"
+    base2 = "state a 0 1\nstate bbbb 1 1\n"
+    yield frames(
+        "frames.hold.two_states",
+        "FRAMES-17",
+        "hold: a list of two states",
+        base + "layer k rigid hold a,b\n",
+        Ok({"layers": lay("k", mask="3")}),
+    )
+    yield frames(
+        "frames.hold.list_255",
+        "FRAMES-17",
+        "hold: a list of 255 characters is read whole",
+        base2 + "layer k rigid hold " + ",".join(["a"] * 128) + "\n",
+        Ok({"layers": lay("k")}),
+    )
+    yield frames(
+        "frames.hold.list_cut_silently",
+        "FRAMES-17",
+        "hold: a list is cut at 255 characters, and the names after the cut are not read",
+        base2 + "layer k rigid hold " + ",".join(["a"] * 128) + ",bbbb\n",
+        Ok({"layers": lay("k")}),
+    )
+    yield frames(
+        "frames.hold.list_cut_name",
+        "FRAMES-17",
+        "hold: a name cut by the 255 characters is looked up as cut",
+        base2 + "layer k rigid hold " + "a," * 126 + "bbbb\n",
+        ferr(3, "layer 'k': unknown state 'bbb'"),
+    )
+    yield frames(
+        "frames.hold.unknown_name_63",
+        "FRAMES-17",
+        "hold: an unknown name of 70 characters is shown cut at 63",
+        base + "layer k rigid hold " + "z" * 70 + "\n",
+        ferr(3, "layer 'k': unknown state '" + "z" * 63 + "'"),
+    )
+    yield frames(
+        "frames.shot.frame_then_option",
+        "FRAMES-18",
+        "shot triggers: a word that is not an integer ends the frame list and is read as an option",
+        base + "layer k rigid shot frame 0 1 in 0.5\n",
+        Ok({"layers": shot("k", trigger=2, frames_="0,1", io="0.5,0.1,0")}),
+        n=4,
+    )
+    yield frames(
+        "frames.shot.frame_hex_option",
+        "FRAMES-18",
+        "shot triggers: 0x2 is not an integer here, so it is read as an option",
+        base + "layer k rigid shot frame 1 0x2\n",
+        ferr(3, "layer 'k': unexpected '0x2'"),
+        n=4,
+    )
+    yield frames(
+        "frames.shot.enter_missing",
+        "FRAMES-18",
+        "shot triggers: enter with no state",
+        base + "layer k rigid shot enter\n",
+        ferr(3, "layer 'k': enter needs a known state"),
+    )
+    yield frames(
+        "frames.opts.hold_in_out_zero",
+        "FRAMES-19",
+        "layer options: a hold with in and out 0 is accepted",
+        base + "layer k rigid hold a in 0 out 0\n",
+        Ok({"layers": lay("k", io="0,0,0")}),
+    )
+    yield frames(
+        "frames.opts.in_out_ten",
+        "FRAMES-19",
+        "layer options: in and out at 10",
+        base + "layer k rigid hold a in 10 out 10\n",
+        Ok({"layers": lay("k", io="10,10,0")}),
+    )
+    yield frames(
+        "frames.opts.in_over",
+        "FRAMES-19",
+        "layer options: in 10.1",
+        base + "layer k rigid hold a in 10.1\n",
+        ferr(3, "layer 'k': in needs seconds between 0 and 10"),
+    )
+    yield frames(
+        "frames.opts.out_word",
+        "FRAMES-19",
+        "layer options: out with a word",
+        base + "layer k rigid hold a out soon\n",
+        ferr(3, "layer 'k': out needs seconds between 0 and 10"),
+    )
+    yield frames(
+        "frames.opts.jitter_ends",
+        "FRAMES-19",
+        "layer options: jitter 0 and 1 on shots",
+        base + "layer k rigid shot enter b jitter 0\nlayer j rigid shot enter b jitter 1\n",
+        Ok(
+            {
+                "layers": shot("k", trigger=1, enter=1, io="0.02,0.1,0")
+                + ";"
+                + shot("j", trigger=1, enter=1, io="0.02,0.1,1")
+            }
+        ),
+    )
+    yield frames(
+        "frames.opts.jitter_over",
+        "FRAMES-19",
+        "layer options: jitter 1.1",
+        base + "layer k rigid shot enter b jitter 1.1\n",
+        ferr(3, "layer 'k': jitter needs a number between 0 and 1"),
+    )
+    yield frames(
+        "frames.opts.max_ends",
+        "FRAMES-19",
+        "layer options: max 1 and 8 on shots",
+        base + "layer k rigid shot enter b max 1\nlayer j rigid shot enter b max 8\n",
+        Ok({"layers": shot("k", trigger=1, enter=1, mx=1) + ";" + shot("j", trigger=1, enter=1, mx=8)}),
+    )
+    yield frames(
+        "frames.opts.max_fraction",
+        "FRAMES-19",
+        "layer options: max 2.5 is not an integer",
+        base + "layer k rigid shot enter b max 2.5\n",
+        ferr(3, "layer 'k': max needs a number between 1 and 8"),
+    )
+    yield frames(
+        "frames.opts.repeats_last_wins",
+        "FRAMES-19",
+        "layer options: repeated options, the last one wins",
+        base + "layer k rigid hold a in 0.5 in 0.7 linear smooth\n",
+        Ok({"layers": lay("k", io="0.7,0.1,0", curve=1)}),
+    )
+    yield frames(
+        "frames.opts.while_replaces_mask",
+        "FRAMES-19",
+        "layer options: while replaces the mask of every state",
+        base + "layer k rigid shot enter b while a\n",
+        Ok({"layers": shot("k", trigger=1, enter=1, mask="1")}),
+    )
+
+
+def frames_event_pin_cases() -> Iterator[Case]:
+    """events: head, position, clip, tail, sound names, eject (classes: event head, event frame position, event clip, event
+    tail, sound name rule, eject events)"""
+    for label, text, why in (
+        ("bare", "event", "expected 'event frame POS"),
+        ("frame_only", "event frame", "expected 'event frame POS"),
+        ("clip_one", "event clip fire", "expected 'event frame POS"),
+        ("clip_no_sound", "event clip fire 0.5", "event: expected 'sound NAME' after the position"),
+        ("frame_no_sound", "event frame 1", "event: expected 'sound NAME' after the position"),
+    ):
+        yield frames(
+            f"frames.event.few_{label}",
+            "FRAMES-20",
+            f"event head: {text}",
+            text + "\n",
+            Refuse(r"^sidecar line 1: " + re.escape(why)),
+            n=5,
+        )
+    yield frames(
+        "frames.event.capitals",
+        "FRAMES-20",
+        "event head: EVENT FRAME and SOUND in capitals",
+        "EVENT FRAME 1 SOUND gen/a.wav\n",
+        Ok({"events": ev(1, 1, "gen/a.wav")}),
+        n=5,
+    )
+    for label, pos, want in (
+        ("zero", "0", 0.0),
+        ("two", "2", 2.0),
+        ("fraction", "2.5", 2.5),
+        ("almost_n", "4.999", 4.999),
+        ("negative_zero", "-0", -0.0),
+        ("hex_float", "0x1p1", 2.0),
+        ("rounds_to_n", "4.99999999", 5.0),
+    ):
+        yield frames(
+            f"frames.event.pos_{label}",
+            "FRAMES-20",
+            f"event frame position: {pos}",
+            f"event frame {pos} sound gen/a.wav\n",
+            Ok({"events": ev(want, 1, "gen/a.wav")}),
+            n=5,
+        )
+    yield frames(
+        "frames.event.pos_inf",
+        "FRAMES-20",
+        "event frame position: inf is outside the model",
+        "event frame inf sound gen/a.wav\n",
+        ferr(1, "event frame: position inf is outside the model's 5 frames (0 to below 5)"),
+        n=5,
+    )
+    yield frames(
+        "frames.event.clip_name_31",
+        "FRAMES-21",
+        "event clip: a clip name of 31 characters, the position left for the loader",
+        "event clip " + "c" * 31 + " 0.25 sound gen/a.wav\n",
+        Ok({"events": ev(-1, 1, "gen/a.wav", clip="c" * 31, seconds=0.25)}),
+    )
+    yield frames(
+        "frames.event.clip_seconds_over",
+        "FRAMES-21",
+        "event clip: 3600.1 seconds",
+        "event clip fire 3600.1 sound gen/a.wav\n",
+        ferr(1, "event clip: '3600.1' is not a time in seconds (0 or more)"),
+    )
+    for label, vol, want in (
+        ("min", "-60", 10 ** (-60 / 20)),
+        ("max", "6", 10 ** (6 / 20)),
+        ("zero", "0", 1.0),
+        ("negative_zero", "-0", 1.0),
+    ):
+        yield frames(
+            f"frames.event.volume_{label}",
+            "FRAMES-20",
+            f"event tail: volume {vol}",
+            f"event frame 1 sound gen/a.wav volume {vol}\n",
+            Ok({"events": ev(1, want, "gen/a.wav")}),
+            n=5,
+        )
+    for label, vol in (("under", "-60.1"), ("over", "6.1"), ("nan", "nan")):
+        yield frames(
+            f"frames.event.volume_{label}",
+            "FRAMES-20",
+            f"event tail: volume {vol}",
+            f"event frame 1 sound gen/a.wav volume {vol}\n",
+            ferr(1, f"event: '{vol}' is not a volume between -60 and 6 dB"),
+            n=5,
+        )
+    n63 = "gen/" + "m" * 55 + ".wav"
+    yield frames(
+        "frames.sound.name_63_present",
+        "FRAMES-23",
+        "sound name rule: a name of 63 bytes that is there",
+        f"event frame 1 sound {n63}\n",
+        Ok({"events": ev(1, 1, n63)}),
+        n=5,
+        sounds=("sound/" + n63,),
+    )
+    for label, name_ in (
+        ("question", "gen/a?.wav"),
+        ("less", "gen/a<.wav"),
+        ("greater", "gen/a>.wav"),
+        ("bar", "gen/a|.wav"),
+        ("control", "gen/a\x01.wav"),
+        ("bare_ogg", ".ogg"),
+    ):
+        yield frames(
+            f"frames.sound.bad_{label}",
+            "FRAMES-23",
+            f"sound name rule: {name_!r} is not a sound name",
+            f"event frame 1 sound {name_}\n",
+            Refuse(r"^sidecar line 1: event: '.*' is not a sound name"),
+            n=5,
+        )
+    yield frames(
+        "frames.sound.name_five_bytes",
+        "FRAMES-23",
+        "sound name rule: a.wav, five bytes",
+        "event frame 1 sound a.wav\n",
+        Ok({"events": ev(1, 1, "a.wav")}),
+        n=5,
+        sounds=("sound/a.wav",),
+    )
+    yield frames(
+        "frames.eject.clip",
+        "FRAMES-22",
+        "eject events: an eject event written against a clip",
+        "event clip fire 0.5 eject\n",
+        Ok({"events": ev(-1, 0, "", clip="fire", seconds=0.5, kind=1)}),
+    )
+    use_ej = {
+        "frames_use/ej1.frames": "event frame 3 eject\nuse frames_use/ej2.frames\nevent frame 4 eject\n",
+        "frames_use/ej2.frames": "event frame 5 eject\n",
+    }
+    yield frames(
+        "frames.eject.file_recorded",
+        "FRAMES-22",
+        "eject events: the file an eject line is written in is recorded, and restored after a used file (nested two deep)",
+        "event frame 1 eject\nuse frames_use/ej1.frames\nevent frame 2 eject\n",
+        Ok(
+            {
+                "events": ";".join(
+                    (
+                        ev(1, 0, "", kind=1, line=1),
+                        ev(3, 0, "", kind=1, line=1, file="frames_use/ej1.frames"),
+                        ev(5, 0, "", kind=1, line=1, file="frames_use/ej2.frames"),
+                        ev(4, 0, "", kind=1, line=3, file="frames_use/ej1.frames"),
+                        ev(2, 0, "", kind=1, line=3),
+                    )
+                )
+            }
+        ),
+        use=use_ej,
+    )
+    yield frames(
+        "frames.mute.two_words",
+        "FRAMES-24",
+        "mute: mute sound with no name",
+        "event frame 1 sound gen/a.wav\nmute sound\n",
+        ferr(2, "expected 'mute sound NAME'"),
+        n=5,
+    )
+    yield frames(
+        "frames.mute.four_words",
+        "FRAMES-24",
+        "mute: mute sound with two names",
+        "event frame 1 sound gen/a.wav\nmute sound gen/b.wav gen/c.wav\n",
+        ferr(2, "expected 'mute sound NAME'"),
+        n=5,
+    )
+    yield frames(
+        "frames.mute.not_sound",
+        "FRAMES-24",
+        "mute: mute x y",
+        "event frame 1 sound gen/a.wav\nmute x y\n",
+        ferr(2, "expected 'mute sound NAME'"),
+        n=5,
+    )
+    yield frames(
+        "frames.mute.first_line_named",
+        "FRAMES-24",
+        "mute: with no sound event the message names the first mute line",
+        "# a\n\nmute sound gen/b.wav\nmute sound gen/c.wav\n",
+        Refuse(r"^sidecar line 3: 'mute sound' needs at least one 'event'"),
+        n=5,
+    )
+    yield frames(
+        "frames.mute.before_event",
+        "FRAMES-24",
+        "mute: a mute line before its event is accepted",
+        "mute sound gen/b.wav\nevent frame 1 sound gen/a.wav\n",
+        Ok({"mutes": "gen/b.wav"}),
+        n=5,
+    )
+
+
+def frames_use_pin_cases() -> Iterator[Case]:
+    """used files (class: use)"""
+    big, over = "frames_use/big.frames", "frames_use/over.frames"
+    yield frames(
+        "frames.use.file_65536",
+        "FRAMES-25",
+        "use: a used file of 65536 bytes is read",
+        f"use {big}\nstate a 0 1\n",
+        Ok({"states": state("a", 0, 1)}),
+        use={big: "# " + "x" * 65533 + "\n"},
+    )
+    yield frames(
+        "frames.use.file_65537",
+        "FRAMES-25",
+        "use: a used file of 65537 bytes is not read",
+        f"use {over}\nstate a 0 1\n",
+        ferr(1, f"cannot read '{over}'"),
+        use={over: "# " + "x" * 65534 + "\n"},
+    )
+    yield frames(
+        "frames.use.empty_file",
+        "FRAMES-25",
+        "use: an empty used file still makes a declaration",
+        "use frames_use/none.frames\n",
+        Ok({"declared": "1", "states": "-"}),
+        use={"frames_use/none.frames": ""},
+    )
+    long_path = f"{'p' * 40}/{'q' * 16}.frames"
+    yield frames(
+        "frames.use.path_64",
+        "FRAMES-25",
+        "use: a path of 64 characters is refused before it is read",
+        f"use {long_path}\n",
+        ferr(1, "use: the path is 64 characters or more"),
+        use={long_path: "state a 0 1\n"},
+    )
+
+
+def frames_order_cases() -> Iterator[Case]:
+    """the refusal order: a missing sound stops the parse where it is checked, before any later error, and the first
+    refusal in the text is the one given (class: the refusal order). The sounds are the case folder's (sidecar.fixtures)."""
+
+    def order(name: str, doc: str, text: str, want: Refuse, **kw: object) -> Case:
+        return frames(f"frames.order.{name}", "FRAMES-28", f"refusal order: {doc}", text, want, n=5, **kw)  # type: ignore[arg-type]
+
+    def uses(label: str) -> str:
+        return f"frames_use/{label}.frames"
+
+    yield order(
+        "missing_then_syntax",
+        "a missing sound before a later syntax error",
+        "event frame 1 sound gen/zzz.wav\nbogus\n",
+        ferr(1, "event: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "syntax_then_missing",
+        "a syntax error before a later missing sound",
+        "bogus\nevent frame 1 sound gen/zzz.wav\n",
+        ferr(1, "unknown keyword 'bogus'"),
+    )
+    yield order(
+        "missing_with_bad_volume",
+        "a missing sound on the line of a bad volume: the sound is checked first",
+        "event frame 1 sound gen/zzz.wav volume 99\n",
+        ferr(1, "event: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "present_with_bad_volume",
+        "a sound that is there and a bad volume: the volume is refused",
+        "event frame 1 sound gen/a.wav volume 99\n",
+        ferr(1, "event: '99' is not a volume between -60 and 6 dB"),
+    )
+    yield order(
+        "not_a_name_before_missing",
+        "a name that fails the rule is refused as a name, before the file is looked for",
+        "event frame 1 sound ../zzz.wav\n",
+        Refuse(r"^sidecar line 1: event: '\.\./zzz\.wav' is not a sound name"),
+    )
+    yield order(
+        "in_used_file",
+        "a missing sound in a used file carries that file's name",
+        f"use {uses('m1')}\nbogus\n",
+        Refuse(r"^" + re.escape(uses("m1")) + r" line 1: event: sound/gen/zzz\.wav does not exist"),
+        use={uses("m1"): "event frame 1 sound gen/zzz.wav\n"},
+    )
+    yield order(
+        "used_file_later",
+        "a missing sound in a used file read after a missing sound of the text: the text's",
+        f"event frame 1 sound gen/zzz.wav\nuse {uses('m2')}\n",
+        ferr(1, "event: sound/gen/zzz.wav does not exist"),
+        use={uses("m2"): "event frame 1 sound gen/yyy.wav\n"},
+    )
+    yield order(
+        "used_file_error_first",
+        "a syntax error in a used file before a missing sound of the text",
+        f"use {uses('m3')}\nevent frame 1 sound gen/zzz.wav\n",
+        Refuse(r"^" + re.escape(uses("m3")) + r" line 1: unknown keyword 'bogus'"),
+        use={uses("m3"): "bogus\n"},
+    )
+    yield order(
+        "lone_mute",
+        "a lone mute of a missing sound: the sound is missing, before the rule that a mute needs an event",
+        "mute sound gen/zzz.wav\n",
+        ferr(1, "mute sound: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "mute_present_no_event",
+        "a lone mute of a sound that is there: the rule that a mute needs an event",
+        "mute sound gen/a.wav\n",
+        Refuse(r"^sidecar line 1: 'mute sound' needs at least one 'event'"),
+    )
+    yield order(
+        "two_missing",
+        "two missing sounds: the first",
+        "event frame 1 sound gen/zzz.wav\nevent frame 1 sound gen/yyy.wav\n",
+        ferr(1, "event: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "second_missing",
+        "a present sound, then a missing one, then a syntax error",
+        "event frame 1 sound gen/a.wav\nevent frame 2 sound gen/yyy.wav\nbogus\n",
+        ferr(2, "event: sound/gen/yyy.wav does not exist"),
+    )
+    yield order(
+        "mute_missing_after_event",
+        "a mute of a missing sound after a present event and before a later error",
+        "event frame 1 sound gen/a.wav\nmute sound gen/zzz.wav\nbogus\n",
+        ferr(2, "mute sound: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "ogg_beside_wav_then_error",
+        "a .wav name with only the .ogg there is present: the later syntax error is the refusal",
+        "event frame 1 sound gen/only.wav\nbogus\n",
+        ferr(2, "unknown keyword 'bogus'"),
+    )
+    yield order(
+        "neither_wav_nor_ogg",
+        "a .wav name with neither file there is missing",
+        "event frame 1 sound gen/nothing.wav\nbogus\n",
+        ferr(1, "event: sound/gen/nothing.wav does not exist"),
+    )
+    yield order(
+        "all_present_then_error",
+        "every sound present and a syntax error",
+        "event frame 1 sound gen/a.wav\nmute sound gen/b.wav\nbogus\n",
+        ferr(3, "unknown keyword 'bogus'"),
+    )
+    yield order(
+        "eject_then_missing",
+        "an eject event does not look for a sound: the missing sound after it is refused",
+        "event frame 1 eject\nevent frame 1 sound gen/zzz.wav\n",
+        ferr(2, "event: sound/gen/zzz.wav does not exist"),
+    )
+    yield order(
+        "missing_before_use_error",
+        "a missing sound before a use line that cannot be read",
+        "event frame 1 sound gen/zzz.wav\nuse frames_use/gone.frames\n",
+        ferr(1, "event: sound/gen/zzz.wav does not exist"),
+        use={uses("m4"): ""},
+    )
+    long_name = "gen/" + "z" * 55 + ".wav"
+    yield order(
+        "long_name_message",
+        "a missing sound of 63 bytes: the message is whole",
+        f"event frame 1 sound {long_name}\n",
+        ferr(1, f"event: sound/{long_name} does not exist"),
+    )
+    yield order(
+        "wav_count_before_missing",
+        "the 65th event is refused for its count before its sound is looked for",
+        "".join("event frame 0 sound gen/a.wav\n" for _ in range(64)) + "event frame 0 sound gen/zzz.wav\n",
+        ferr(65, "more than 64 events"),
+    )
+
+
 def frames_cases() -> Iterator[Case]:
     yield from frames_basic_cases()
     yield from frames_state_cases()
@@ -2113,6 +2972,13 @@ def frames_cases() -> Iterator[Case]:
     yield from frames_layer_cases()
     yield from frames_event_cases()
     yield from frames_use_cases()
+    yield from frames_text_cases()
+    yield from frames_number_cases()
+    yield from frames_auto_pin_cases()
+    yield from frames_layer_pin_cases()
+    yield from frames_event_pin_cases()
+    yield from frames_use_pin_cases()
+    yield from frames_order_cases()
 
 
 BASE = "model = models/gen/m.md2\nport = 1, 2, 3\n"
