@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "keys.h"
 #include "console.h"
 #include "cdaudio.h"
+#include "cl_world.h"
 
 //=============================================================================
 
@@ -383,8 +384,6 @@ extern	int			cl_lag_clamp;		// cl.time was clamped to the snapshot this frame (-
 extern	int			cl_async_on;		// this frame took the cl_async path
 extern	int			cl_pending_msec;	// the time the pending command covers; 0 = none
 extern	entity_t	*cl_player_entity_ptr;	// entity_t built for the local player in CL_AddPacketEntities (view code reads it)
-
-extern	int			pm_trace_mask_extra;	// nonzero: CL_PMTrace also stops at water, slime and lava
 
 extern	int			precache_check;		// download/precache state machine (CL_RequestNextDownload, CL_Precache_f)
 extern	int			precache_spawncount;	// spawncount sent with "precache <n>"
@@ -874,5 +873,7 @@ void CL_DrawInventory (void);
 // cl_pred.c
 //
 void CL_PredictMovement (void);
-trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);	// (cl_pred.c)
-trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);	// (cl_pred.c)
+void CL_WorldView (cl_world_t *w);
+trace_t CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end);
+trace_t CL_TraceThroughAlpha (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int mask, int ignore);
+int CL_PMpointcontents (vec3_t point);

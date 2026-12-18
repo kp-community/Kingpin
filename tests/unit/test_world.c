@@ -1,0 +1,503 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the client's world queries (client/cl_world.c): traces and point contents against the map and the solid
+// entities of a snapshot, over a collision model of one wall and boxes (fakes_cm.c)
+#include <math.h>
+#include "acutest.h"
+#include "fakes.h"
+#include "fakes_cm.h"
+#include "../../client/cl_world.h"
+
+#define RING		16
+#define PLAYER		1		// the entity number a trace leaves out for the local player
+
+static entity_state_t	ents[RING];
+static cmodel_t			models[4];
+static cmodel_t			*model_ptrs[4];
+
+static void world_open (void)
+{
+	int		i;
+
+	Fake_Reset ();
+	FakeCM_Reset ();
+	memset (ents, 0, sizeof(ents));
+	memset (models, 0, sizeof(models));
+	for (i = 0 ; i < 4 ; i++)
+		model_ptrs[i] = NULL;
+}
+
+// a view of the first count states of the ring
+static cl_world_t view (int first, int count)
+{
+	cl_world_t	w;
+
+	w.ents = ents;
+	w.ring_mask = RING - 1;
+	w.first = first;
+	w.count = count;
+	w.models = model_ptrs;
+	return w;
+}
+
+// an entity whose bounding box is the packed form of half_width, below and above (all multiples of 8) at x, y 0, z 0
+static void ent_box (int slot, int number, float x, int half_width, int below, int above)
+{
+	ents[slot].number = number;
+	ents[slot].origin[0] = x;
+	ents[slot].solid = (half_width / 8) | ((below / 8) << 5) | (((above + 32) / 8) << 10);
+}
+
+// an entity that is an inline model: a box of these bounds with these contents, as model number 1
+static void ent_model (int slot, int number, float x, float half, int contents)
+{
+	vec3_t	mins = {-half, -half, -half}, maxs = {half, half, half};
+
+	models[1].headnode = FakeCM_Box (mins, maxs, contents);
+	model_ptrs[1] = &models[1];
+	ents[slot].number = number;
+	ents[slot].origin[0] = x;
+	ents[slot].solid = 31;
+	ents[slot].modelindex = 1;
+}
+
+static const cl_clip_t	player_clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, PLAYER};
+
+// a trace along x from 0 to 200 of a point
+static trace_t trace_x (const cl_world_t *w, const cl_clip_t *clip)
+{
+	vec3_t	start = {0, 0, 0}, end = {200, 0, 0}, none = {0, 0, 0};
+
+	return CL_WorldTrace (w, start, none, none, end, clip);
+}
+
+static trace_t alpha_x (const cl_world_t *w, const cl_clip_t *clip)
+{
+	vec3_t	start = {0, 0, 0}, end = {200, 0, 0}, none = {0, 0, 0};
+
+	return CL_WorldTraceThroughAlpha (w, start, none, none, end, clip);
+}
+
+static void test_map_only_hit (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_wall_x = 100;
+	w = view (0, 0);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 0.5f);
+	TEST_CHECK (t.endpos[0] == 100);
+	TEST_CHECK (t.plane.normal[0] == -1);
+	TEST_CHECK (t.ent == (struct edict_s *)1);
+	TEST_CHECK (!t.startsolid && !t.allsolid);
+}
+
+static void test_no_hit_leaves_the_trace_alone (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	w = view (0, 0);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.ent == NULL && t.endpos[0] == 200);
+}
+
+static void test_inline_model_nearer_than_the_wall (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_wall_x = 150;
+	ent_model (0, 7, 50, 8, CONTENTS_SOLID);
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 0.21f);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0]);
+	TEST_CHECK (t.endpos[0] == 42);
+}
+
+static void test_inline_model_behind_the_wall_is_not_hit (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_wall_x = 100;
+	ent_model (0, 7, 150, 8, CONTENTS_SOLID);
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 0.5f && t.ent == (struct edict_s *)1);
+}
+
+static void test_missing_model_is_skipped (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_model (0, 7, 50, 8, CONTENTS_SOLID);
+	model_ptrs[1] = NULL;
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1);
+}
+
+static void test_packed_box_entity (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (fake_box_mins[0] == -16 && fake_box_mins[1] == -16 && fake_box_mins[2] == -24);
+	TEST_CHECK (fake_box_maxs[0] == 16 && fake_box_maxs[1] == 16 && fake_box_maxs[2] == 40);
+	TEST_CHECK (t.endpos[0] == 84);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0]);
+}
+
+static void test_entity_that_is_not_solid_is_skipped (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	ents[0].solid = 0;
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1);
+}
+
+static void test_ignore_leaves_the_player_out (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_wall_x = 150;
+	ent_box (0, PLAYER, 50, 16, 24, 40);
+	w = view (0, 1);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 0.75f && t.ent == (struct edict_s *)1);
+	ents[0].number = 9;
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.endpos[0] == 34 && t.ent == (struct edict_s *)&ents[0]);
+}
+
+static void test_the_masks_are_separate (void)
+{
+	cl_world_t		w;
+	trace_t			t;
+	cl_clip_t		clip = {CONTENTS_WATER, MASK_PLAYERSOLID, PLAYER};
+
+	world_open ();
+	fake_wall_x = 100;
+	fake_wall_contents = CONTENTS_WATER;
+	w = view (0, 0);
+	t = trace_x (&w, &clip);
+	TEST_CHECK (t.fraction == 0.5f);
+	clip.world_mask = MASK_PLAYERSOLID;
+	t = trace_x (&w, &clip);
+	TEST_CHECK (t.fraction == 1);
+
+	// an inline model of water: the entity mask decides, not the world mask
+	world_open ();
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (0, 1);
+	clip.world_mask = CONTENTS_WATER;
+	clip.ent_mask = MASK_PLAYERSOLID;
+	t = trace_x (&w, &clip);
+	TEST_CHECK (t.fraction == 1);
+	clip.ent_mask = CONTENTS_WATER;
+	t = trace_x (&w, &clip);
+	TEST_CHECK (t.fraction == 0.21f && t.ent == (struct edict_s *)&ents[0]);
+}
+
+static void test_start_solid_stays_when_a_later_entity_is_nearer (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (0, 5, 0, 16, 24, 40);		// the trace starts inside it
+	ent_box (1, 6, 100, 16, 24, 40);
+	w = view (0, 2);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.startsolid);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[1]);
+	TEST_CHECK (t.endpos[0] == 84);
+}
+
+static void test_all_solid_ends_the_clip (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		start = {0, 0, 0}, end = {4, 0, 0}, none = {0, 0, 0};
+
+	world_open ();
+	ent_box (0, 5, 0, 16, 24, 40);
+	ent_box (1, 6, 100, 16, 24, 40);
+	w = view (0, 2);
+	t = CL_WorldTrace (&w, start, none, none, end, &player_clip);
+	TEST_CHECK (t.allsolid && t.fraction == 0);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0]);
+}
+
+static void test_alpha_entity_is_passed (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (0, 5, 50, 8, 24, 40);
+	ents[0].renderfx2 = RF2_SURF_ALPHA;
+	ent_box (1, 6, 120, 8, 24, 40);
+	w = view (0, 2);
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0]);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[1] && t.endpos[0] == 112);
+}
+
+static void test_alpha_entity_alone_lets_the_trace_through (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (0, 5, 50, 8, 24, 40);
+	ents[0].renderfx2 = RF2_SURF_ALPHA;
+	w = view (0, 1);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.ent == NULL);
+}
+
+static void test_alpha_stops_at_the_ninth (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	int			i;
+
+	world_open ();
+	for (i = 0 ; i < 8 ; i++)
+	{
+		ent_box (i, 10 + i, 20 + 16 * i, 8, 24, 40);
+		ents[i].renderfx2 = RF2_SURF_ALPHA;
+	}
+	w = view (0, 8);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.ent == NULL);		// eight alpha entities are all passed
+
+	ent_box (8, 18, 20 + 16 * 8, 8, 24, 40);
+	ents[8].renderfx2 = RF2_SURF_ALPHA;
+	w = view (0, 9);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[8]);		// the ninth is not passed
+	TEST_CHECK (t.contents & CONTENTS_ALPHA);
+}
+
+static void test_the_entities_are_not_written (void)
+{
+	cl_world_t		w;
+	entity_state_t	before[RING];
+	int				i;
+
+	world_open ();
+	ent_box (0, 5, 50, 8, 24, 40);
+	ents[0].renderfx2 = RF2_SURF_ALPHA;
+	ent_box (1, 6, 120, 8, 24, 40);
+	ent_model (2, 7, 160, 8, CONTENTS_SOLID);
+	memcpy (before, ents, sizeof(ents));
+	w = view (0, 3);
+	alpha_x (&w, &player_clip);
+	trace_x (&w, &player_clip);
+	CL_WorldPointContents (&w, ents[2].origin);
+	for (i = 0 ; i < RING ; i++)
+	{
+		TEST_CHECK (before[i].number == ents[i].number && before[i].solid == ents[i].solid && before[i].modelindex == ents[i].modelindex);
+		TEST_CHECK (before[i].renderfx2 == ents[i].renderfx2 && VectorCompare (before[i].origin, ents[i].origin)
+			&& VectorCompare (before[i].angles, ents[i].angles));
+	}
+}
+
+static void test_point_contents (void)
+{
+	cl_world_t	w;
+	vec3_t		in_water = {50, 0, 0}, in_wall = {150, 0, 0}, dry = {10, 0, 0};
+
+	world_open ();
+	fake_wall_x = 100;
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (0, 1);
+	TEST_CHECK (CL_WorldPointContents (&w, in_water) == CONTENTS_WATER);
+	TEST_CHECK (CL_WorldPointContents (&w, in_wall) == CONTENTS_SOLID);
+	TEST_CHECK (CL_WorldPointContents (&w, dry) == 0);
+}
+
+static void test_point_contents_adds_the_map_and_the_model (void)
+{
+	cl_world_t	w;
+	vec3_t		p = {50, 0, 0};
+
+	world_open ();
+	fake_wall_x = 40;
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (0, 1);
+	TEST_CHECK (CL_WorldPointContents (&w, p) == (CONTENTS_SOLID | CONTENTS_WATER));
+}
+
+static void test_point_contents_skips_boxes (void)
+{
+	cl_world_t	w;
+	vec3_t		p = {100, 0, 0};
+
+	world_open ();
+	ent_box (0, 5, 100, 16, 24, 40);
+	w = view (0, 1);
+	TEST_CHECK (CL_WorldPointContents (&w, p) == 0);
+}
+
+// the flame's trace goes on past a see-through brush of the map, 4 units on from where it hit, and takes what it reaches next
+static void test_flame_walks_through_a_see_through_brush (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	fake_wall_x = 150;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (fabs (t.fraction - 0.75) < 1e-5 && fabs (t.endpos[0] - 150) < 1e-3);		// 100 + 4 = 104 on, then 46 of the 96 left to the wall
+	TEST_CHECK (!(t.contents & CONTENTS_ALPHA) && t.ent == NULL);
+	t = trace_x (&w, &player_clip);		// the ordinary trace stops at the see-through brush
+	TEST_CHECK (t.fraction == 0.5f && t.contents == (CONTENTS_SOLID | CONTENTS_ALPHA));
+}
+
+// nothing behind it: the trace goes the whole way
+static void test_flame_through_a_see_through_brush_to_the_end (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (fabs (t.fraction - 1) < 1e-5 && t.endpos[0] == 200);
+}
+
+// the 4 units on are past the end of the trace: it reaches the end, with nothing hit
+static void test_flame_brush_at_the_end (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	fake_slab_x = 197;
+	fake_slab_x2 = 199.5f;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = alpha_x (&w, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.endpos[0] == 200 && t.contents == 0 && !t.startsolid && !t.allsolid);
+}
+
+// a trace of no length is the trace of the map and nothing more
+static void test_flame_trace_of_no_length (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+	vec3_t		p = {50, 0, 0}, none = {0, 0, 0};
+
+	world_open ();
+	fake_slab_x = 100;
+	fake_slab_x2 = 102;
+	fake_slab_contents = CONTENTS_SOLID | CONTENTS_ALPHA;
+	w = view (0, 0);
+	t = CL_WorldTraceThroughAlpha (&w, p, none, none, p, &player_clip);
+	TEST_CHECK (t.fraction == 1 && t.endpos[0] == 50 && t.ent == NULL);
+}
+
+// an entity whose model is missing adds nothing to the contents of a point
+static void test_point_contents_missing_model (void)
+{
+	cl_world_t	w;
+	vec3_t		p = {50, 0, 0};
+
+	world_open ();
+	ent_model (0, 7, 50, 8, CONTENTS_WATER);
+	w = view (0, 1);
+	TEST_CHECK (CL_WorldPointContents (&w, p) == CONTENTS_WATER);
+	model_ptrs[1] = NULL;
+	TEST_CHECK (CL_WorldPointContents (&w, p) == 0);
+}
+
+static void test_ring_wrap (void)
+{
+	cl_world_t	w;
+	trace_t		t;
+
+	world_open ();
+	ent_box (RING - 2, 5, 120, 8, 24, 40);
+	ent_box (RING - 1, 6, 60, 8, 24, 40);
+	ent_box (0, 7, 90, 8, 24, 40);
+	w = view (RING - 2, 3);		// the last two slots and the first
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 1] && t.endpos[0] == 52);
+	ents[RING - 1].solid = 0;
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[0] && t.endpos[0] == 82);
+	w = view (RING - 2, 2);		// slot 0 is outside the snapshot
+	t = trace_x (&w, &player_clip);
+	TEST_CHECK (t.ent == (struct edict_s *)&ents[RING - 2] && t.endpos[0] == 112);
+}
+
+TEST_LIST = {
+	{ "map_only_hit", test_map_only_hit },
+	{ "no_hit_leaves_the_trace_alone", test_no_hit_leaves_the_trace_alone },
+	{ "inline_model_nearer_than_the_wall", test_inline_model_nearer_than_the_wall },
+	{ "inline_model_behind_the_wall_is_not_hit", test_inline_model_behind_the_wall_is_not_hit },
+	{ "missing_model_is_skipped", test_missing_model_is_skipped },
+	{ "packed_box_entity", test_packed_box_entity },
+	{ "entity_that_is_not_solid_is_skipped", test_entity_that_is_not_solid_is_skipped },
+	{ "ignore_leaves_the_player_out", test_ignore_leaves_the_player_out },
+	{ "the_masks_are_separate", test_the_masks_are_separate },
+	{ "start_solid_stays_when_a_later_entity_is_nearer", test_start_solid_stays_when_a_later_entity_is_nearer },
+	{ "all_solid_ends_the_clip", test_all_solid_ends_the_clip },
+	{ "alpha_entity_is_passed", test_alpha_entity_is_passed },
+	{ "alpha_entity_alone_lets_the_trace_through", test_alpha_entity_alone_lets_the_trace_through },
+	{ "alpha_stops_at_the_ninth", test_alpha_stops_at_the_ninth },
+	{ "the_entities_are_not_written", test_the_entities_are_not_written },
+	{ "point_contents", test_point_contents },
+	{ "point_contents_adds_the_map_and_the_model", test_point_contents_adds_the_map_and_the_model },
+	{ "point_contents_skips_boxes", test_point_contents_skips_boxes },
+	{ "flame_walks_through_a_see_through_brush", test_flame_walks_through_a_see_through_brush },
+	{ "flame_through_a_see_through_brush_to_the_end", test_flame_through_a_see_through_brush_to_the_end },
+	{ "flame_brush_at_the_end", test_flame_brush_at_the_end },
+	{ "flame_trace_of_no_length", test_flame_trace_of_no_length },
+	{ "point_contents_missing_model", test_point_contents_missing_model },
+	{ "ring_wrap", test_ring_wrap },
+	{ NULL, NULL }
+};
