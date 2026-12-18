@@ -1326,12 +1326,16 @@ static void test_range_lines (void)	// FRM-35
 	ranges_refused ("range 0 1025 a 0", "frame mapping line 1: frames 0 + 1025 out of range");
 	ranges_refused ("range x 1 a 0", RANGE_BAD);
 	ranges_refused ("range 0 1.5 a 0", RANGE_BAD);
+	ranges_refused ("range 1.5 1 a 0", RANGE_BAD);
+	ranges_refused ("range 0 x a 0", RANGE_BAD);
 	// START and END
 	ranges_ok ("range 0 1 a 999999\nrange 0 1 a 0 999999\nrange 0 1 a 0 0", 3);
 	ranges_refused ("range 0 1 a -1", RANGE_BAD);
 	ranges_refused ("range 0 1 a 1e6", RANGE_BAD);
 	ranges_refused ("range 0 1 a nan", RANGE_BAD);
 	ranges_refused ("range 0 1 a x", RANGE_BAD);
+	ranges_refused ("range 0 1 a 1x", RANGE_BAD);
+	ranges_refused ("range 0 1 a 0 1x", RANGE_BAD);
 	ranges_refused ("range 0 1 a 0 -1", RANGE_BAD);
 	ranges_refused ("range 0 1 a 0 1e6", RANGE_BAD);
 	ranges_refused ("range 0 1 a 0 nan", RANGE_BAD);
@@ -1729,10 +1733,10 @@ static void test_auto_spaces (void)	// FRM-14
 {
 	reset ();
 	memset (frame_names, 0, sizeof(frame_names));
-	memcpy (frame_names, "a b1", 4);
-	memcpy (frame_names + 16, "a b2", 4);
-	memcpy (frame_names + 32, "x  1", 4);
-	memcpy (frame_names + 48, "y_ _2", 5);
+	put_bytes (frame_names, "a b1", 4);
+	put_bytes (frame_names + 16, "a b2", 4);
+	put_bytes (frame_names + 32, "x  1", 4);
+	put_bytes (frame_names + 48, "y_ _2", 5);
 	names_arg = frame_names;
 	DECLARES (4, "states auto");
 	STATES ("a_b:0+2 x:2+1 y:3+1");														// a space inside becomes '_', trailing ones and underscores go
