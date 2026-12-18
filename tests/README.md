@@ -1631,7 +1631,7 @@ with no case for the side exits with 77, which CTest reports as skipped (the tes
 (`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case (with `--cases`, from
 `DIR/index.json`);
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
-`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
+`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `kpframes`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
 already hold.
 
