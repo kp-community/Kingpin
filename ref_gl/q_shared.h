@@ -210,6 +210,8 @@ static inline int AngleToInt(double v)
 float LerpAngle (float a1, float a2, float frac);
 float AngleDiff (float a2, float a1);
 
+// BoxOnPlaneSide with the axial case inline: a plane of type 0, 1 or 2 is taken as the plane of that axis facing +axis,
+// and its normal is not read
 #define BOX_ON_PLANE_SIDE(emins, emaxs, p)	\
 	(((p)->type < 3)?						\
 	(										\

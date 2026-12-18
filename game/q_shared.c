@@ -400,7 +400,9 @@ int BoxOnPlaneSide2 (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
 ==================
 BoxOnPlaneSide
 
-Returns 1, 2, or 1 + 2
+Returns 1 (the box is in front of the plane), 2 (behind it) or 1 + 2 (across it). The general case returns 0 (neither
+side) for an inverted box, sign bits that do not match the normal, or a NaN; the callers treat 0 as both sides. A plane
+of type 0, 1 or 2 is taken as the plane of that axis facing +axis: its normal is not read.
 ==================
 */
 int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
