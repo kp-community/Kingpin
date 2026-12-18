@@ -706,6 +706,20 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	for (i=0 ; i<sizeof(dheader_t)/4 ; i++)
 		((int *)&header)[i] = LittleLong ( ((int *)&header)[i]);
 
+	// the extended-limits QBSP format has version 38 too, with wider records: only IBSP is read here
+	if (header.ident != IDBSPHEADER)
+	{
+		char	found[5];
+		int		k;
+
+		for (k=0 ; k<4 ; k++)
+		{
+			int c = (header.ident >> (8*k)) & 0xff;
+			found[k] = (c >= ' ' && c < 127) ? (char)c : '?';
+		}
+		found[4] = 0;
+		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is not an IBSP map (its identifier is %s)", name, found);
+	}
 	if (header.version != BSPVERSION)
 		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s has wrong version number (%i should be %i)"
 		, name, header.version, BSPVERSION);

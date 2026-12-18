@@ -28,6 +28,7 @@ from loaders.formats.gltf import triangle
 
 FUNNY = r"funny lump size in maps/c\d+\.bsp"  # the renderer's message names the file
 FUNNY_CM = r"funny lump size"  # the collision loader's does not
+NOT_IBSP = r"maps/c\d+\.bsp is not an IBSP map"  # the collision loader checks the ident first
 SHORT = r"maps/c\d+\.bsp is shorter than a map's header"
 UNKNOWN = r"unknown fileid for maps/c\d+\.bsp"
 
@@ -140,6 +141,7 @@ def ident_cases() -> Iterator[Case]:
         ("ibsq", b"IBSQ", UNKNOWN),
         ("zeros", bytes(4), UNKNOWN),
         ("idp2", b"IDP2", r"maps/c\d+\.bsp has wrong version number \(38 should be 8\)"),  # the ident of a model
+        ("qbsp", b"QBSP", UNKNOWN),  # the extended-limits format: version 38 too, wider records
     ):
         b = base()
         b.ident = ident
@@ -150,7 +152,7 @@ def ident_cases() -> Iterator[Case]:
             b.build(),
             msg,
             was="drop",
-            engine=Ok(),  # the collision loader does not read the ident: the version decides
+            engine=Drop(NOT_IBSP),
             b=b,
         )
 
