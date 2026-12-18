@@ -531,11 +531,11 @@ void VectorMA (vec3_t veca, float scale, vec3_t vecb, vec3_t vecc)
 }
 
 
-void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
+void VectorScale (vec3_t in, vec_t scale, vec3_t out)
 {
-	dst[0] = src[0] * factor;
-	dst[1] = src[1] * factor;
-	dst[2] = src[2] * factor;
+	out[0] = in[0]*scale;
+	out[1] = in[1]*scale;
+	out[2] = in[2]*scale;
 }
 
 vec_t _DotProduct (vec3_t v1, vec3_t v2)
