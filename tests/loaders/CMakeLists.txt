@@ -129,15 +129,15 @@ foreach(_name IN LISTS _worst)
 	endif()
 endforeach()
 
-# the collision answers on the original game's maps (retail.py, tests/README.md): the digests of blocks of answers, from
-# kpcmodel on every platform and from kphost where it builds; skipped without a game folder holding the retail pak
-if(KP_GAME_DIR)
-	add_test(NAME loader.retail.ctrace
-		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}" --exe $<TARGET_FILE:kpcmodel> --out "${CMAKE_CURRENT_BINARY_DIR}/retail")
-	set_tests_properties(loader.retail.ctrace PROPERTIES LABELS "loader;retail" TIMEOUT 900 SKIP_RETURN_CODE ${_skipped})
-	if(NOT WIN32)
-		add_test(NAME loader.retail.ctrace.engine
-			COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}" --exe $<TARGET_FILE:kphost> --out "${CMAKE_CURRENT_BINARY_DIR}/retail-engine")
-		set_tests_properties(loader.retail.ctrace.engine PROPERTIES LABELS "loader;retail" TIMEOUT 900 SKIP_RETURN_CODE ${_skipped})
-	endif()
+# the collision answers on the original game's maps (retail.py, tests/README.md): kpcmodel on every platform and kphost
+# where it builds; skipped without a game folder holding the retail pak
+set(_retail "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check --game "${KP_GAME_DIR}"
+	--timeout ${_loader_seconds})
+add_test(NAME loader.retail.ctrace COMMAND ${_retail} --exe $<TARGET_FILE:kpcmodel> --out "${CMAKE_CURRENT_BINARY_DIR}/retail")
+set_tests_properties(loader.retail.ctrace PROPERTIES LABELS "loader;retail" TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
+if(NOT WIN32)
+	add_test(NAME loader.retail.ctrace.engine
+		COMMAND ${_retail} --exe $<TARGET_FILE:kphost> --out "${CMAKE_CURRENT_BINARY_DIR}/retail-engine")
+	set_tests_properties(loader.retail.ctrace.engine PROPERTIES LABELS "loader;retail" TIMEOUT ${_test_seconds}
+		SKIP_RETURN_CODE ${_skipped})
 endif()

@@ -11,9 +11,10 @@
 #
 # See the GNU General Public License for more details.
 """cmoracle.py: a second opinion on the collision map's traces, made another way: no tree and no leaf lists, every
-brush the world's tree reaches clipped against the sweep directly, in double precision. A box sweeps through a brush
+brush a model's tree reaches clipped against the sweep directly, in double precision. A box sweeps through a brush
 by the plane offsets (each plane moved out by the box's corner on its side) and a point by the planes as they are:
-this is the definition the engine's sweep stops 1/32 unit before a face by, written out for one brush at a time."""
+this is the definition the engine's sweep stops 1/32 unit before a face by, written out for one brush at a time. A
+moved or turned model is swept in its own frame, the start and end taken into it as the engine takes them."""
 
 import math
 from collections.abc import Sequence
@@ -39,23 +40,18 @@ class Brush:
 @dataclass
 class Result:
     fraction: float = 1.0
-    normal: Vec | None = None
-    contents: int = 0
     startsolid: bool = False
-    allsolid: bool = False
     tied: list[int] = field(default_factory=list)  # the contents of every brush that gave the hit at its fraction
     hit_brushes: list["Brush"] = field(default_factory=list)  # those brushes
     inside_brushes: list["Brush"] = field(default_factory=list)  # the brushes the start is inside
-    touching: bool = (
-        False  # the start is on a face of every brush it is inside (a point the engine's tree may put outside)
-    )
+    touching: bool = False  # the start is on a face of every brush it is inside (a point the tree may put outside)
 
 
-def world_brushes(b: bsp.Bsp) -> list[Brush]:
-    """the brushes the world's tree reaches (not the inline models'), with the bounds of the leaves that list them"""
+def brushes(b: bsp.Bsp, model: int = 0) -> list[Brush]:
+    """the brushes the tree of a model reaches (0: the world), with the bounds of the leaves that list them"""
     seen: set[int] = set()
     leaves: set[int] = set()
-    stack = [b.models[0].headnode]
+    stack = [b.models[model].headnode]
     while stack:
         ref = stack.pop()
         if ref < 0:
@@ -63,14 +59,14 @@ def world_brushes(b: bsp.Bsp) -> list[Brush]:
         elif ref not in seen:
             seen.add(ref)
             stack += list(b.nodes[ref].children)
-    bounds: dict[int, tuple[list[int], list[int]]] = {}
+    bounds: dict[int, tuple[list[float], list[float]]] = {}
     listed: dict[int, list[tuple[Vec, Vec, int]]] = {}
     for leaf_number in leaves:
         leaf = b.leafs[leaf_number]
         for k in range(leaf.numleafbrushes):
             number = b.leafbrushes[leaf.firstleafbrush + k]
             listed.setdefault(number, []).append((tuple(leaf.mins), tuple(leaf.maxs), leaf.contents & 0xFFFFFFFF))
-            lo, hi = bounds.setdefault(number, (list(leaf.mins), list(leaf.maxs)))
+            lo, hi = bounds.setdefault(number, ([float(v) for v in leaf.mins], [float(v) for v in leaf.maxs]))
             for i in range(3):
                 lo[i], hi[i] = min(lo[i], leaf.mins[i]), max(hi[i], leaf.maxs[i])
     out = []
@@ -87,19 +83,34 @@ def world_brushes(b: bsp.Bsp) -> list[Brush]:
             Brush(
                 planes,
                 brush.contents & 0xFFFFFFFF,
-                (float(lo[0]), float(lo[1]), float(lo[2])),
-                (float(hi[0]), float(hi[1]), float(hi[2])),
+                (lo[0], lo[1], lo[2]),
+                (hi[0], hi[1], hi[2]),
                 listed[number],
             )
         )
     return out
 
 
-def seen_through(brush: Brush, low: Vec, high: Vec, mask: int) -> bool:
-    """whether a leaf that lists the brush, in the sweep's bounds, has the mask in its contents"""
-    return any(
-        contents & mask and all(hi[i] >= low[i] and lo[i] <= high[i] for i in range(3))
-        for lo, hi, contents in brush.leaves
+def axes(angles: Vec) -> tuple[Vec, Vec, Vec]:
+    """forward, right and up of the angles (pitch, yaw, roll in degrees), as the engine's AngleVectors makes them"""
+    sp, sy, sr = (math.sin(math.radians(a)) for a in angles)
+    cp, cy, cr = (math.cos(math.radians(a)) for a in angles)
+    forward = (cp * cy, cp * sy, -sp)
+    right = (-sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp)
+    up = (cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp)
+    return forward, right, up
+
+
+def to_model(p: Vec, origin: Vec, angles: Vec) -> tuple[float, float, float]:
+    """a point in the frame of a model at the origin, turned by the angles"""
+    d = [p[i] - origin[i] for i in range(3)]
+    if not any(angles):
+        return d[0], d[1], d[2]
+    forward, right, up = axes(angles)
+    return (
+        sum(d[i] * forward[i] for i in range(3)),
+        -sum(d[i] * right[i] for i in range(3)),
+        sum(d[i] * up[i] for i in range(3)),
     )
 
 
@@ -123,39 +134,37 @@ def on_face(brush: Brush, p: Vec, mins: Vec, maxs: Vec) -> bool:
 
 
 def clip(
-    brush: Brush, p1: Vec, p2: Vec, box: tuple[Vec, Vec], *, epsilon: float = EPSILON
-) -> tuple[float, Vec | None, bool, bool]:
-    """the sweep against one brush: (enter fraction, its plane's normal, starts inside, ends inside) with the fraction
+    brush: Brush, p1: Vec, p2: Vec, box: tuple[Vec, Vec], *, epsilon: float = EPSILON, grow: float = 0.0
+) -> tuple[float, bool]:
+    """the sweep against one brush (each plane moved out by grow): (enter fraction, starts inside) with the fraction
     -1 when the sweep does not enter"""
     mins, maxs = box
     enter, leave = -1.0, 1.0
-    normal = None
-    startout = getout = False
+    entered = startout = False
     point = not any(mins) and not any(maxs)
     for n, d in brush.planes:
-        dist = d
+        dist = d + grow
         if not point:
             ofs = [maxs[i] if n[i] < 0 else mins[i] for i in range(3)]
-            dist = d - sum(ofs[i] * n[i] for i in range(3))
+            dist -= sum(ofs[i] * n[i] for i in range(3))
         d1 = sum(p1[i] * n[i] for i in range(3)) - dist
         d2 = sum(p2[i] * n[i] for i in range(3)) - dist
-        getout = getout or d2 > 0
         startout = startout or d1 > 0
         if d1 > 0 and d2 >= d1:
-            return -1.0, None, False, False
+            return -1.0, False
         if d1 <= 0 and d2 <= 0:
             continue
         if d1 > d2:
             f = (d1 - epsilon) / (d1 - d2)
             if f > enter:
-                enter, normal = f, n
+                enter, entered = f, True
         else:
             leave = min(leave, (d1 + epsilon) / (d1 - d2))
     if not startout:
-        return -1.0, None, True, not getout
-    if enter < leave and enter > -1:
-        return max(enter, 0.0), normal, False, False
-    return -1.0, None, False, False
+        return -1.0, True
+    if entered and enter < leave:
+        return max(enter, 0.0), False
+    return -1.0, False
 
 
 def trace(
@@ -165,36 +174,29 @@ def trace(
     box: tuple[Vec, Vec],
     mask: int,
     *,
-    gated: bool = False,
     epsilon: float = EPSILON,
+    grow: float = 0.0,
 ) -> Result:
-    """the sweep of a box through the brushes whose contents the mask has: the nearest entry, and whether it starts or
-    ends inside one. gated: only the brushes whose leaves' contents have the mask too (as the engine, which looks at a
-    brush only through a leaf that passes the mask); epsilon: the distance stopped short of a face (0: the true
-    geometry)"""
+    """the sweep of a box through the brushes whose contents the mask has: the nearest entry, and whether it starts
+    inside one. epsilon: the distance stopped short of a face (0: the true geometry); grow: how far every plane is
+    moved out"""
     mins, maxs = box
     r = Result()
     low = [min(start[i], end[i]) + mins[i] - 1 for i in range(3)]
     high = [max(start[i], end[i]) + maxs[i] + 1 for i in range(3)]
     for brush in brushes:
-        if not brush.contents & mask or (gated and not seen_through(brush, low, high, mask)):
+        if not brush.contents & mask:
             continue
         if any(brush.hi[i] < low[i] or brush.lo[i] > high[i] for i in range(3)):
             continue
-        fraction, normal, inside, all_in = clip(brush, start, end, box, epsilon=epsilon)
+        fraction, inside = clip(brush, start, end, box, epsilon=epsilon, grow=grow)
         if inside:
             r.startsolid = True
-            r.allsolid = r.allsolid or all_in
             r.inside_brushes.append(brush)
-        elif 0 <= fraction < r.fraction and normal is not None:
-            r.fraction, r.normal, r.contents, r.tied = fraction, normal, brush.contents, [brush.contents]
-            r.hit_brushes = [brush]
-        elif abs(fraction - r.fraction) < 1e-9 and normal is not None:  # noqa: PLR2004
+        elif 0 <= fraction < r.fraction:
+            r.fraction, r.tied, r.hit_brushes = fraction, [brush.contents], [brush]
+        elif fraction >= 0 and abs(fraction - r.fraction) < 1e-9:  # noqa: PLR2004
             r.tied.append(brush.contents)
             r.hit_brushes.append(brush)
     r.touching = bool(r.inside_brushes) and all(on_face(b, start, mins, maxs) for b in r.inside_brushes)
     return r
-
-
-def length(a: Sequence[float], b: Sequence[float]) -> float:
-    return math.dist(a, b)
