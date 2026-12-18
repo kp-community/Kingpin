@@ -941,7 +941,7 @@ its results with the cases (without `--exe` it compares the results of an earlie
 with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
 (`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
 `seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
-`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
+`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `kpframes`, `sndset`, `casing`), each file in the framing its
 harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
 already hold.
 
