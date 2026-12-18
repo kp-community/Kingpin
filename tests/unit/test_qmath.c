@@ -82,9 +82,7 @@ static void test_dot_order (void)
 	vec3_t	b = { bits_to_float (0x42b0fae9), bits_to_float (0x423feb3a), bits_to_float (0x42a8ee14) };
 
 	Fake_Reset ();
-#if !KP_MSVC_X86	// the x87 routine at the default precision gives 0x42bda3cf
 	TEST_CHECK (float_to_bits (DotProduct (a, b)) == 0x42bda3d0);
-#endif
 }
 
 static void test_dot_signs_and_zero (void)
@@ -103,11 +101,14 @@ static void test_dot_signs_and_zero (void)
 
 static void test_dot_overflow (void)
 {
-	vec3_t	big = { 3e38f, 3e38f, 0 };
-	vec3_t	ten = { 10, 10, 0 };
+	volatile float	scale = 10;		// not a constant, so the compiler does not report the overflow
+	vec3_t			big = { 3e38f, 3e38f, 0 };
+	vec3_t			ten = { scale, scale, 0 };
+	float			d;
 
 	Fake_Reset ();
-	TEST_CHECK (isinf (DotProduct (big, ten)) && DotProduct (big, ten) > 0);
+	d = DotProduct (big, ten);
+	TEST_CHECK (isinf (d) && d > 0);
 }
 
 static void test_box_axial (void)
@@ -160,18 +161,13 @@ static void test_box_axial_direct (void)
 		cplane_t	behind = make_plane (t == 0, t == 1, t == 2, maxs[t] + 5);
 		cplane_t	across = make_plane (t == 0, t == 1, t == 2, 0);
 		cplane_t	min_face = make_plane (t == 0, t == 1, t == 2, mins[t]);
+		cplane_t	max_face = make_plane (t == 0, t == 1, t == 2, maxs[t]);
 
 		TEST_CHECK (BoxOnPlaneSide (mins, maxs, &in_front) == 1);
 		TEST_CHECK (BoxOnPlaneSide (mins, maxs, &behind) == 2);
 		TEST_CHECK (BoxOnPlaneSide (mins, maxs, &across) == 3);
 		TEST_CHECK (BoxOnPlaneSide (mins, maxs, &min_face) == 1);
-#if !KP_MSVC_X86	// the x87 routine has no axial shortcut and answers 3 for a max face on the plane
-		{
-			cplane_t	max_face = make_plane (t == 0, t == 1, t == 2, maxs[t]);
-
-			TEST_CHECK (BoxOnPlaneSide (mins, maxs, &max_face) == 2);
-		}
-#endif
+		TEST_CHECK (BoxOnPlaneSide (mins, maxs, &max_face) == 2);
 	}
 }
 
@@ -234,9 +230,7 @@ static void test_box_general_rounding (void)
 	TEST_CHECK (p.signbits == 5);
 	mins[1] = bits_to_float (0x4257cc48) - 2;
 	VectorSet (maxs, mins[0] + 2, bits_to_float (0x4257cc48), mins[2] + 2);
-#if !KP_MSVC_X86	// the x87 routine rounds once at the end of the sum and answers 3
 	TEST_CHECK (BoxOnPlaneSide (mins, maxs, &p) == 2);
-#endif
 }
 
 static void test_box_slow_version (void)
