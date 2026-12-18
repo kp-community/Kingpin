@@ -30,6 +30,17 @@ foreach(copy game ref_gl)
 	target_include_directories(test_qmath_${copy} PRIVATE ../../${copy})
 endforeach()
 
+# the rest of the shared base (the vector, text, info string and random functions) against each copy of q_shared.c the same
+# way: each case where the copies differ is left out of the renderer's (#ifndef KP_UNIT_REF_COPY) until the function converges
+foreach(_t qvec qtext qinfo qrand)
+	foreach(copy game ref_gl)
+		kp_unit_program(${_t}_${copy} test_${_t}.c ${copy})
+		target_include_directories(test_${_t}_${copy} PRIVATE ../../${copy})
+	endforeach()
+	target_compile_definitions(test_${_t}_ref_gl PRIVATE KP_UNIT_REF_COPY)
+endforeach()
+kp_unit_test(qbytes)
+
 kp_unit_test(netchan ../../qcommon/net_chan.c ../../qcommon/msg.c)
 kp_unit_test(master ../../client/cl_master.c ../../client/cl_srvlist.c fake_tcp.c)
 kp_unit_test(srvlist ../../client/cl_srvlist.c)

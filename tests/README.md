@@ -1251,6 +1251,15 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/fakes_cm.h`, `unit/fakes_cm.c` | the collision model of a unit that calls it: the map is one wall, the head nodes are boxes, and the traces are the swept box against an axis aligned box that the test works out by hand (a box is never turned); linked by the tests that name it |
 | `unit/test_world.c` | the client's world queries (`client/cl_world.c`): traces and point contents over the fake collision model, with a ring of entity states the test builds: the map, an inline model, a packed box, the entity left out, the start inside a solid, the entities that are passed, the limit of eight, the ring's wrap |
 | `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
+| `unit/test_qvec.c` | the shared vector, angle and rotation maths, built twice as `test_qmath.c` is (`unit.qvec_game`, `unit.qvec_ref_gl`): angle differences, `vectoangles`, `VectorScale`, `VectorDistance`, normalising, cross products, bounds, `AngleVectors`, rotations and planes |
+| `unit/test_qtext.c` | the shared text functions: the two tokenizers (limits, comments, quotes), the case-folding comparisons, `Com_sprintf`, `va`, `kp_strlwr` and the path functions (`unit.qtext_game`, `unit.qtext_ref_gl`) |
+| `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer) and `Info_Validate` (`unit.qinfo_game`, `unit.qinfo_ref_gl`) |
+| `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence (`unit.qrand_game`, `unit.qrand_ref_gl`), and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
+
+A test file starts with its partition table, a comment listing each function, each partition of its inputs, a representative
+input and the case that covers it, so a reviewer can check the table against the cases. The `_ref_gl` programs build the same
+test files against `ref_gl/q_shared.c` with `KP_UNIT_REF_COPY`, and a case where the two copies differ is left out of them
+with `#ifndef KP_UNIT_REF_COPY`, a comment naming the function that has to converge.
 
 To add a unit test:
 
