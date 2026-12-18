@@ -1,0 +1,98 @@
+cm.pl.room 0 load ok checksum=1852309126
+cm.pl.room 1 leaf n=1
+cm.pl.room 2 leaf n=0
+cm.pl.room 3 leaf n=2
+cm.pl.room 4 leaf n=3
+cm.pl.room 5 leaf n=4
+cm.pl.room 6 leaf n=5
+cm.pl.room 7 leaf n=6
+cm.pl.room 8 leaf n=7
+cm.pl.room 9 leaf n=8
+cm.pl.room 10 leaf n=9
+cm.pl.room 11 leaf n=10
+cm.pl.room 12 leaf n=11
+cm.pl.room 13 leaf n=12
+cm.pl.room 14 leaf n=13
+cm.pl.room 15 leaf n=14
+cm.pl.room 16 leaf n=15
+cm.pl.room 17 leaf n=16
+cm.pl.axial_plane 0 load ok checksum=1852309126
+cm.pl.axial_plane 1 leaf n=14
+cm.pl.axial_plane 2 leaf n=1
+cm.pl.axial_plane 3 leaf n=1
+cm.pl.slanted_plane 0 load ok checksum=1570447066
+cm.pl.slanted_plane 1 leaf n=2
+cm.pl.slanted_plane 2 leaf n=4
+cm.pl.slanted_plane 3 leaf n=6
+cm.pl.slanted_plane 4 leaf n=8
+cm.pl.slanted_plane 5 leaf n=10
+cm.pl.slanted_plane 6 leaf n=12
+cm.pl.slanted_plane 7 leaf n=14
+cm.pl.slanted_plane 8 leaf n=16
+cm.pl.slanted_plane 9 leaf n=3
+cm.pl.slanted_plane 10 leaf n=5
+cm.pl.slanted_plane 11 leaf n=7
+cm.pl.slanted_plane 12 leaf n=9
+cm.pl.slanted_plane 13 leaf n=11
+cm.pl.slanted_plane 14 leaf n=13
+cm.pl.slanted_plane 15 leaf n=15
+cm.pl.slanted_plane 16 leaf n=17
+cm.pl.type_disagrees 0 load ok checksum=869506104
+cm.pl.type_disagrees 1 leaf n=2
+cm.pl.type_disagrees 2 leaf n=3
+cm.bl.room 0 load ok checksum=1852309126
+cm.bl.room 1 leafs n=1 top=-1 list=14
+cm.bl.room 2 leafs n=2 top=51 list=14,1
+cm.bl.room 3 leafs n=4 top=49 list=14,1,1,13
+cm.bl.list_size 0 load ok checksum=1852309126
+cm.bl.list_size 1 leafs n=0 top=49 list=-
+cm.bl.list_size 2 leafs n=1 top=49 list=14
+cm.bl.list_size 3 leafs n=3 top=49 list=14,1,1
+cm.bl.list_size 4 leafs n=4 top=49 list=14,1,1,13
+cm.bl.list_size 5 leafs n=4 top=49 list=14,1,1,13
+cm.bl.top_node 0 load ok checksum=1852309126
+cm.bl.top_node 1 leafs n=1 top=-1 list=14
+cm.bl.top_node 2 leafs n=4 top=49 list=14,1,1,13
+cm.bl.top_node 3 leafs n=4 top=0 list=14,1,1,13
+cm.bl.touching_plane 0 load ok checksum=1852309126
+cm.bl.touching_plane 1 leafs n=1 top=-1 list=14
+cm.bl.touching_plane 2 leafs n=1 top=-1 list=1
+cm.bl.touching_plane 3 leafs n=1 top=-1 list=14
+cm.bl.sign_bits 0 load ok checksum=1570447066
+cm.bl.sign_bits 1 leafs n=2 top=14 list=2,3
+cm.bl.sign_bits 2 leafs n=1 top=-1 list=2
+cm.bl.sign_bits 3 leafs n=1 top=-1 list=3
+cm.bl.sign_bits 4 leafs n=2 top=13 list=4,5
+cm.bl.sign_bits 5 leafs n=1 top=-1 list=4
+cm.bl.sign_bits 6 leafs n=1 top=-1 list=5
+cm.bl.sign_bits 7 leafs n=2 top=12 list=6,7
+cm.bl.sign_bits 8 leafs n=1 top=-1 list=6
+cm.bl.sign_bits 9 leafs n=1 top=-1 list=7
+cm.bl.sign_bits 10 leafs n=2 top=11 list=8,9
+cm.bl.sign_bits 11 leafs n=1 top=-1 list=8
+cm.bl.sign_bits 12 leafs n=1 top=-1 list=9
+cm.bl.sign_bits 13 leafs n=2 top=10 list=10,11
+cm.bl.sign_bits 14 leafs n=1 top=-1 list=10
+cm.bl.sign_bits 15 leafs n=1 top=-1 list=11
+cm.bl.sign_bits 16 leafs n=2 top=9 list=12,13
+cm.bl.sign_bits 17 leafs n=1 top=-1 list=12
+cm.bl.sign_bits 18 leafs n=1 top=-1 list=13
+cm.bl.sign_bits 19 leafs n=2 top=8 list=14,15
+cm.bl.sign_bits 20 leafs n=1 top=-1 list=14
+cm.bl.sign_bits 21 leafs n=1 top=-1 list=15
+cm.bl.sign_bits 22 leafs n=2 top=7 list=16,17
+cm.bl.sign_bits 23 leafs n=1 top=-1 list=16
+cm.bl.sign_bits 24 leafs n=1 top=-1 list=17
+cm.bl.near_plane 0 load ok checksum=3654369359
+cm.bl.near_plane 1 leafs n=2 top=10 list=2,3
+cm.bl.near_plane 1@msvc-x86 leafs n=1 top=-1 list=3
+cm.bl.near_plane 2 leafs n=2 top=9 list=4,5
+cm.bl.near_plane 2@msvc-x86 leafs n=1 top=-1 list=5
+cm.bl.near_plane 3 leafs n=2 top=8 list=6,7
+cm.bl.near_plane 3@msvc-x86 leafs n=1 top=-1 list=7
+cm.bl.near_plane 4 leafs n=2 top=7 list=8,9
+cm.bl.near_plane 4@msvc-x86 leafs n=1 top=-1 list=9
+cm.bl.near_plane 5 leafs n=2 top=6 list=10,11
+cm.bl.near_plane 5@msvc-x86 leafs n=1 top=-1 list=11
+cm.bl.near_plane 6 leafs n=2 top=5 list=12,13
+cm.bl.near_plane 6@msvc-x86 leafs n=1 top=-1 list=13

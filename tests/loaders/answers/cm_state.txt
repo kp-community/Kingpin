@@ -1,0 +1,97 @@
+cm.hb.shared 0 load ok checksum=1852309126
+cm.hb.shared 1 box head=116
+cm.hb.shared 2 box head=116
+cm.hb.shared 3 trace ss=0 as=0 fr=3e7fc000 end=c2002000,00000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.hb.after_empty 0 load ok checksum=1852309126
+cm.hb.after_empty 1 load ok checksum=0
+cm.hb.after_empty 2 box head=0
+cm.vis.buffers 0 load ok checksum=3255993950
+cm.vis.buffers 1 rows same=1 first=ccdd second=ccdd
+cm.vis.buffers 2 rows same=0 first=aaff second=3344
+cm.vis.buffers 3 rows same=1 first=3344 second=3344
+cm.nm.empty_map 0 load ok checksum=1852309126
+cm.nm.empty_map 1 load ok checksum=0
+cm.nm.empty_map 2 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.nm.empty_map 3 ttrace ss=0 as=0 fr=3f800000 end=42c80000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.nm.empty_map 4 leaf n=0
+cm.nm.empty_map 5 point ct=0
+cm.nm.empty_map 6 pvs row=ff
+cm.nm.empty_map 7 conn c=1
+cm.nm.empty_map 8 areabits n=1 bits=01 guard=ok
+cm.nm.empty_map 9 inline drop=1 msg="CM_InlineModel: bad number: *1, map '' has 0 brush models"
+cm.nm.empty_map 10 counts clusters=1 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=107
+cm.st.twice 0 load ok checksum=1852309126
+cm.st.twice 1 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.twice 2 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.twice 3 trace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.twice 4 trace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.twice 5 trace ss=1 as=1 fr=00000000 end=43a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.st.twice 6 trace ss=1 as=1 fr=00000000 end=43a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.st.interleaved 0 load ok checksum=1852309126
+cm.st.interleaved 1 trace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.interleaved 2 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.interleaved 3 trace ss=1 as=1 fr=00000000 end=43a00000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.st.interleaved 4 leafs n=2 top=51 list=14,1
+cm.st.interleaved 5 trace ss=0 as=0 fr=3e3fe000 end=436ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.interleaved 6 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.many_traces 0 load ok checksum=1852309126
+cm.st.many_traces 1 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.many_traces 2 trace ss=0 as=0 fr=3e7fe000 end=437ff800,00000000,00000000 pn=bf800000,00000000,00000000 pd=c3800000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/s_nx" sf=8000000 sv=0 ct=1 ent=0
+cm.st.portals_between 0 load ok checksum=1133820288
+cm.st.portals_between 1 areabits n=1 bits=02 guard=ok
+cm.st.portals_between 2 portal ok
+cm.st.portals_between 3 areabits n=1 bits=06 guard=ok
+cm.st.portals_between 4 conn c=1
+cm.st.portals_between 5 portal ok
+cm.st.portals_between 6 areabits n=1 bits=0e guard=ok
+cm.st.portals_between 7 portal ok
+cm.st.portals_between 8 areabits n=1 bits=02 guard=ok
+cm.st.portals_between 9 areabits n=1 bits=0c guard=ok
+cm.st.portals_between 10 conn c=0
+cm.st.cached_map 0 load ok checksum=1133820288
+cm.st.cached_map 1 portal ok
+cm.st.cached_map 2 conn c=1
+cm.st.cached_map 3 load ok checksum=1133820288
+cm.st.cached_map 4 conn c=0
+cm.st.cached_map 5 portal ok
+cm.st.cached_map 6 load ok checksum=1133820288
+cm.st.cached_map 7 conn c=1
+cm.st.cached_map 8 load ok checksum=1133820288
+cm.st.cached_map 9 conn c=1
+cm.st.cached_map 10 load ok checksum=1133820288
+cm.st.cached_map 11 conn c=0
+cm.st.map_replaced 0 load ok checksum=1133820288
+cm.st.map_replaced 1 load ok checksum=1133820288
+cm.st.map_replaced 2 portal ok
+cm.st.map_replaced 3 conn c=1
+cm.st.map_replaced 4 box head=1
+cm.st.map_replaced 5 load ok checksum=4072353661
+cm.st.map_replaced 6 box head=1
+cm.st.map_replaced 7 conn c=0
+cm.st.map_replaced 8 load ok checksum=1133820288
+cm.st.map_replaced 9 conn c=0
+cm.st.map_replaced 10 box head=1
+cm.st.after_error 0 load ok checksum=1380130783
+cm.st.after_error 1 portal drop=1 msg="FloodArea_r: reflooded"
+cm.st.after_error 2 conn c=0
+cm.st.after_error 3 areabits n=1 bits=04 guard=ok
+cm.st.after_error 4 wportal sha=f0c500e2401e1aee nz=0:1
+cm.st.box_reused 0 load ok checksum=1852309126
+cm.st.box_reused 1 box head=116
+cm.st.box_reused 2 box head=116
+cm.st.box_reused 3 box head=116
+cm.st.box_reused 4 trace ss=0 as=0 fr=3eaff000 end=c1008000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41000000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.st.row_buffers 0 load ok checksum=3255993950
+cm.st.row_buffers 1 rows same=0 first=00ee second=3344
+cm.st.row_buffers 2 rows same=1 first=0000 second=0000
+cm.pc.no_map 0 load ok checksum=1852309126
+cm.pc.no_map 1 load ok checksum=0
+cm.pc.no_map 2 point ct=0
+cm.pc.no_map 3 point ct=0
+cm.pl.no_map 0 load ok checksum=1852309126
+cm.pl.no_map 1 load ok checksum=0
+cm.pl.no_map 2 leaf n=0
+cm.pl.no_map 3 leaf n=0
+cm.cnt.empty_map 0 load ok checksum=1852309126
+cm.cnt.empty_map 1 load ok checksum=0
+cm.cnt.empty_map 2 counts clusters=1 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=107

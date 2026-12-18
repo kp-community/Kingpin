@@ -1,0 +1,149 @@
+cm.ar.chain 0 load ok checksum=1133820288
+cm.ar.chain 1 conn c=1
+cm.ar.chain 2 conn c=0
+cm.ar.chain 3 portal ok
+cm.ar.chain 4 conn c=1
+cm.ar.chain 5 conn c=0
+cm.ar.chain 6 conn c=0
+cm.ar.chain 7 portal ok
+cm.ar.chain 8 conn c=1
+cm.ar.chain 9 conn c=1
+cm.ar.chain 10 portal ok
+cm.ar.chain 11 conn c=0
+cm.ar.chain 12 conn c=1
+cm.ar.chain 13 portal ok
+cm.ar.chain 14 conn c=0
+cm.ar.area_zero 0 load ok checksum=1133820288
+cm.ar.area_zero 1 conn c=1
+cm.ar.area_zero 2 conn c=0
+cm.ar.area_zero 3 portal ok
+cm.ar.area_zero 4 portal ok
+cm.ar.area_zero 5 conn c=0
+cm.ar.area_zero_joined 0 load ok checksum=2030795497
+cm.ar.area_zero_joined 1 conn c=0
+cm.ar.area_zero_joined 2 portal ok
+cm.ar.area_zero_joined 3 conn c=1
+cm.ar.area_zero_joined 4 areabits n=1 bits=03 guard=ok
+cm.ar.area_zero_joined 5 areabits n=1 bits=03 guard=ok
+cm.ar.range 0 load ok checksum=1133820288
+cm.ar.range 1 conn drop=1 msg="area > numareas"
+cm.ar.range 2 conn drop=1 msg="area > numareas"
+cm.ar.range 3 conn drop=1 msg="area > numareas"
+cm.ar.range 4 conn drop=1 msg="area > numareas"
+cm.ar.range 5 cvar ok
+cm.ar.range 6 conn c=1
+cm.ar.range 7 conn c=1
+cm.ar.range 8 conn c=1
+cm.ar.range 9 cvar ok
+cm.ar.range 10 conn c=0
+cm.ar.set_state 0 load ok checksum=1133820288
+cm.ar.set_state 1 portal ok
+cm.ar.set_state 2 conn c=1
+cm.ar.set_state 3 portal ok
+cm.ar.set_state 4 conn c=0
+cm.ar.set_state 5 portal ok
+cm.ar.set_state 6 portal ok
+cm.ar.set_state 7 conn c=1
+cm.ar.set_state 8 portal ok
+cm.ar.set_state 9 conn c=1
+cm.ar.set_state 10 wportal sha=b6b1081bf355e544 nz=0:1,1:2
+cm.ar.set_state 11 portal ok
+cm.ar.set_state 12 portal ok
+cm.ar.set_state 13 conn c=0
+cm.ar.set_range 0 load ok checksum=1133820288
+cm.ar.set_range 1 portal drop=1 msg="areaportal > numareaportals"
+cm.ar.set_range 2 portal drop=1 msg="areaportal > numareaportals"
+cm.ar.set_range 3 portal ok
+cm.ar.set_range 4 wportal sha=2f6c7831c6525864 nz=3:1
+cm.ar.star 0 load ok checksum=2309244898
+cm.ar.star 1 portal ok
+cm.ar.star 2 conn c=1
+cm.ar.star 3 conn c=0
+cm.ar.star 4 portal ok
+cm.ar.star 5 conn c=1
+cm.ar.star 6 conn c=0
+cm.ar.star 7 portal ok
+cm.ar.star 8 conn c=1
+cm.ar.cycle 0 load ok checksum=2865367758
+cm.ar.cycle 1 portal ok
+cm.ar.cycle 2 portal ok
+cm.ar.cycle 3 portal ok
+cm.ar.cycle 4 conn c=1
+cm.ar.cycle 5 conn c=1
+cm.ar.cycle 6 portal ok
+cm.ar.cycle 7 conn c=1
+cm.ar.self_portal 0 load ok checksum=4120094622
+cm.ar.self_portal 1 portal ok
+cm.ar.self_portal 2 conn c=1
+cm.ar.self_portal 3 conn c=0
+cm.ar.shared_number 0 load ok checksum=2376657
+cm.ar.shared_number 1 conn c=0
+cm.ar.shared_number 2 conn c=0
+cm.ar.shared_number 3 portal ok
+cm.ar.shared_number 4 conn c=1
+cm.ar.shared_number 5 conn c=1
+cm.ar.one_way_up 0 load ok checksum=1233697264
+cm.ar.one_way_up 1 portal ok
+cm.ar.one_way_up 2 conn c=1
+cm.ar.one_way_down 0 load ok checksum=1380130783
+cm.ar.one_way_down 1 portal drop=1 msg="FloodArea_r: reflooded"
+cm.ar.one_way_down 2 conn c=0
+cm.ar.one_way_down 3 wportal sha=f0c500e2401e1aee nz=0:1
+cm.ar.one_way_down 4 portal drop=1 msg="FloodArea_r: reflooded"
+cm.ar.one_way_down 5 portal ok
+cm.ar.one_way_down 6 conn c=0
+cm.ar.one_way_down 7 wportal sha=ad7facb2586fc6e9 nz=-
+cm.ar.number_high 0 load ok checksum=825857037
+cm.ar.number_high 1 portal drop=1 msg="areaportal > numareaportals"
+cm.ar.number_high 2 conn c=0
+cm.ar.number_high 3 rportal ok
+cm.ar.number_high 4 conn c=1
+cm.ar.number_high 5 wportal sha=0de9b3b5d16b1c5b nz=5:1
+cm.ab.area_zero 0 load ok checksum=1133820288
+cm.ab.area_zero 1 areabits n=1 bits=0f guard=ok
+cm.ab.area_zero 2 portal ok
+cm.ab.area_zero 3 areabits n=1 bits=0f guard=ok
+cm.ab.area_zero_nine 0 load ok checksum=4072353661
+cm.ab.area_zero_nine 1 areabits n=2 bits=ff01 guard=ok
+cm.ab.area_zero_256 0 load ok checksum=3777352100
+cm.ab.area_zero_256 1 areabits n=32 bits=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff guard=ok
+cm.ab.flood 0 load ok checksum=1133820288
+cm.ab.flood 1 portal ok
+cm.ab.flood 2 areabits n=1 bits=06 guard=ok
+cm.ab.flood 3 areabits n=1 bits=06 guard=ok
+cm.ab.flood 4 areabits n=1 bits=08 guard=ok
+cm.ab.flood 5 portal ok
+cm.ab.flood 6 areabits n=1 bits=0e guard=ok
+cm.ab.count_1 0 load ok checksum=2118609831
+cm.ab.count_1 1 areabits n=1 bits=01 guard=ok
+cm.ab.count_8 0 load ok checksum=2866728170
+cm.ab.count_8 1 areabits n=1 bits=ff guard=ok
+cm.ab.count_9 0 load ok checksum=4072353661
+cm.ab.count_9 1 areabits n=2 bits=ff01 guard=ok
+cm.ab.count_256 0 load ok checksum=3777352100
+cm.ab.count_256 1 areabits n=32 bits=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff guard=ok
+cm.ab.no_areas 0 load ok checksum=4072353661
+cm.ab.no_areas 1 cvar ok
+cm.ab.no_areas 2 areabits n=2 bits=ffff guard=ok
+cm.ab.no_areas 3 areabits n=2 bits=ffff guard=ok
+cm.ps.toggles 0 load ok checksum=1133820288
+cm.ps.toggles 1 portal ok
+cm.ps.toggles 2 portal ok
+cm.ps.toggles 3 wportal sha=b6b1081bf355e544 nz=0:1,1:2
+cm.ps.toggles 4 portal ok
+cm.ps.toggles 5 wportal sha=8a6157229c9f9a66 nz=1:2
+cm.ps.read 0 load ok checksum=1133820288
+cm.ps.read 1 rportal ok
+cm.ps.read 2 conn c=1
+cm.ps.read 3 wportal sha=253d6a5f2098fea3 nz=0:1,1:1
+cm.ps.read 4 rportal ok
+cm.ps.read 5 conn c=0
+cm.ps.read 6 wportal sha=ad7facb2586fc6e9 nz=-
+cm.ar.areas_9 0 load ok checksum=4072353661
+cm.ar.areas_9 1 conn c=1
+cm.ar.areas_9 2 conn c=0
+cm.ar.areas_9 3 conn c=0
+cm.ar.areas_256 0 load ok checksum=3777352100
+cm.ar.areas_256 1 conn c=1
+cm.ar.areas_256 2 conn c=0
+cm.ar.areas_256 3 conn c=0

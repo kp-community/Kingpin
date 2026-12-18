@@ -1,0 +1,46 @@
+cm.api.point_floor 0 load ok checksum=148676455
+cm.api.point_floor 1 point ct=0
+cm.api.point_floor 2 point ct=1
+cm.api.leaf_floor 0 load ok checksum=148676455
+cm.api.leaf_floor 1 leaf n=1
+cm.api.leaf_floor 2 leaf n=0
+cm.api.trace_position_test 0 load ok checksum=148676455
+cm.api.trace_position_test 1 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,42000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_position_test 2 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_position_test 3 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,c2000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_point_sweep 0 load ok checksum=148676455
+cm.api.trace_point_sweep 1 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_point_sweep 2 trace ss=0 as=0 fr=3f800000 end=42800000,42800000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_empty 0 load ok checksum=148676455
+cm.api.trace_empty 1 trace ss=0 as=0 fr=3f800000 end=42800000,00000000,42000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.trace_empty 2 trace ss=0 as=0 fr=3f800000 end=00000000,00000000,c2000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.api.leafs_box 0 load ok checksum=148676455
+cm.api.leafs_box 1 leafs n=1 top=-1 list=1
+cm.api.leafs_box 2 leafs n=1 top=-1 list=0
+cm.api.leafs_box 3 leafs n=2 top=0 list=1,0
+cm.api.leafs_box 4 leafs n=2 top=0 list=1,0
+cm.api.pvs_no_lump 0 load ok checksum=1609313749
+cm.api.pvs_no_lump 1 pvs row=ff
+cm.api.pvs_no_lump 2 phs row=ff
+cm.api.pvs_no_lump 3 pvs row=00
+cm.api.leaf_cluster_area 0 load ok checksum=1609313749
+cm.api.leaf_cluster_area 1 cluster n=-1
+cm.api.leaf_cluster_area 2 cluster n=0
+cm.api.leaf_cluster_area 3 area n=0
+cm.api.leaf_cluster_area 4 area n=0
+cm.api.inline_refused 0 load ok checksum=148676455
+cm.api.inline_refused 1 inline drop=1 msg="CM_InlineModel: bad name"
+cm.api.inline_refused 2 inline drop=1 msg="CM_InlineModel: bad name"
+cm.api.inline_refused 3 inline drop=1 msg="CM_InlineModel: bad number: *0, map 'MAP' has 1 brush models"
+cm.api.inline_refused 4 inline drop=1 msg="CM_InlineModel: bad number: *1, map 'MAP' has 1 brush models"
+cm.api.inline_refused 5 inline drop=1 msg="CM_InlineModel: bad number: *-1, map 'MAP' has 1 brush models"
+cm.api.counts 0 load ok checksum=148676455
+cm.api.counts 1 counts clusters=0 models=1 entlen=29 entsha=793936e8d0fb2772 texinfo=1
+cm.api.area_connected 0 load ok checksum=148676455
+cm.api.area_connected 1 conn c=1
+cm.api.areabits_area0 0 load ok checksum=148676455
+cm.api.areabits_area0 1 areabits n=1 bits=01 guard=ok
+cm.api.portal_state_closed 0 load ok checksum=148676455
+cm.api.portal_state_closed 1 wportal sha=ad7facb2586fc6e9 nz=-
+cm.api.box_head_node 0 load ok checksum=148676455
+cm.api.box_head_node 1 box head=1

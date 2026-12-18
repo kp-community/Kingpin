@@ -1,0 +1,340 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""cm_areas.py: the areas and their portals (CM_AreasConnected, CM_SetAreaPortalState, CM_WriteAreaBits, the portal
+state file), on the cma_* maps of formats/cmworld.py: areas 0 to n - 1, each with the area portal records its list
+holds (a portal joining two areas has a record in each list, with the same number). Every portal starts closed. A
+flood number is given to each area that is not 0 when the portals are flooded, and two areas are connected when
+theirs are the same; area 0 is never started from, so it has its own number, 0, unless a flood reaches it."""
+
+import hashlib
+import struct
+from collections.abc import Iterator
+
+from loaders.cases import Case, Query, ctrace
+from loaders.formats import bsp
+from loaders.formats import cmworld as w
+
+
+def conn(a: int, b: int, *, want: bool) -> Query:
+    return Query(f"conn {a} {b}", {"c": "1" if want else "0"})
+
+
+def done(line: str) -> Query:
+    """a query that changes the map's state and answers only that it did: what it did is what the queries after it "
+    "show"""
+    return Query(line, golden="an action: its effect is what the following queries show", setup=True)
+
+
+def portal(number: int, value: int = 1) -> Query:
+    return done(f"portal {number} {value}")
+
+
+def bits(area: int, count: int, row: str) -> Query:
+    return Query(f"areabits {area}", {"n": str(count), "bits": row, "guard": "ok"})
+
+
+def block(words: dict[int, int]) -> dict[str, str]:
+    """what the portal state's answer holds for these nonzero words: the digest of the 1,024 words and the list"""
+    data = bytearray(4096)
+    for index, value in words.items():
+        struct.pack_into("<i", data, 4 * index, value)
+    listed = ",".join(f"{i}:{v}" for i, v in sorted(words.items())) or "-"
+    return {"sha": hashlib.sha256(bytes(data)).hexdigest()[:16], "nz": listed}
+
+
+def drops(line: str, msg: str) -> Query:
+    return Query(line, {"drop": "1", "msg": msg})
+
+
+def chain() -> bsp.Bsp:
+    """cma_chain: areas 0 to 3; portal 0 joins 1 and 2, portal 1 joins 2 and 3 (area 0 has none)"""
+    return w.areas(4, w.both([(0, 1, 2), (1, 2, 3)]))
+
+
+def flood_cases() -> Iterator[Case]:
+    yield ctrace(
+        "cm.ar.chain",
+        "CM-AR-1",
+        "areas 1, 2 and 3 in a chain: connected to themselves, not to each other while the portals are closed, "
+        "joined by "
+        "an open portal, transitive through two, and apart again when one closes",
+        chain(),
+        [
+            conn(1, 1, want=True),
+            conn(1, 2, want=False),
+            portal(0),
+            conn(1, 2, want=True),
+            conn(2, 3, want=False),
+            conn(1, 3, want=False),
+            portal(1),
+            conn(1, 3, want=True),
+            conn(3, 1, want=True),
+            portal(0, 0),
+            conn(1, 2, want=False),
+            conn(2, 3, want=True),
+            portal(1, 0),
+            conn(2, 3, want=False),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.area_zero",
+        "CM-AR-2",
+        "area 0 is never started from: it is connected to itself and to no other area while no portal leads into it, "
+        "whatever is open; a portal that leads into it joins it to the area the flood came from",
+        chain(),
+        [conn(0, 0, want=True), conn(0, 1, want=False), portal(0), portal(1), conn(0, 3, want=False)],
+    )
+    yield ctrace(
+        "cm.ar.area_zero_joined",
+        "CM-AR-2",
+        "areas 0 and 1 with a portal listed in both: open, area 0 is joined to area 1",
+        w.areas(2, w.both([(0, 0, 1)])),
+        [conn(0, 1, want=False), portal(0), conn(0, 1, want=True), bits(0, 1, "03"), bits(1, 1, "03")],
+    )
+    yield ctrace(
+        "cm.ar.range",
+        "CM-AR-3",
+        "an area that is not one (-1, the count) is refused, as is a connection test of it; with map_noareas set every "
+        "pair is connected and nothing is refused",
+        chain(),
+        [
+            drops("conn -1 0", "area > numareas"),
+            drops("conn 0 4", "area > numareas"),
+            drops("conn 4 0", "area > numareas"),
+            drops("conn 0 -1", "area > numareas"),
+            done("cvar map_noareas 1"),
+            conn(-1, 0, want=True),
+            conn(99, 100, want=True),
+            conn(1, 2, want=True),
+            done("cvar map_noareas 0"),
+            conn(1, 2, want=False),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.set_state",
+        "CM-AR-4",
+        "opening and closing: open, close, open twice, close an open one; a value of 2 is stored as 2 (any non-zero "
+        "opens)",
+        chain(),
+        [
+            portal(0),
+            conn(1, 2, want=True),
+            portal(0, 0),
+            conn(1, 2, want=False),
+            portal(0),
+            portal(0),
+            conn(1, 2, want=True),
+            portal(1, 2),
+            conn(2, 3, want=True),
+            Query("wportal", block({0: 1, 1: 2})),
+            portal(0, 0),
+            portal(0, 0),
+            conn(1, 2, want=False),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.set_range",
+        "CM-AR-5",
+        "a portal number outside the records' count (4: two portals of two records each) is refused, -1 too; one "
+        "inside it "
+        "is taken though no area uses it",
+        chain(),
+        [
+            drops("portal -1 1", "areaportal > numareaportals"),
+            drops("portal 4 1", "areaportal > numareaportals"),
+            portal(3),
+            Query("wportal", block({3: 1})),
+        ],
+    )
+
+
+def shape_cases() -> Iterator[Case]:
+    yield ctrace(
+        "cm.ar.star",
+        "CM-AR-6",
+        "a star: area 1 joined to areas 2, 3 and 4 by portals 0, 1 and 2; each opened in turn joins its area to the "
+        "centre, and the leaves are joined through it",
+        w.areas(5, w.both([(0, 1, 2), (1, 1, 3), (2, 1, 4)])),
+        [
+            portal(0),
+            conn(1, 2, want=True),
+            conn(2, 3, want=False),
+            portal(1),
+            conn(2, 3, want=True),
+            conn(2, 4, want=False),
+            portal(2),
+            conn(3, 4, want=True),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.cycle",
+        "CM-AR-6",
+        "a cycle of areas 1, 2, 3 with all three portals open: the flood reaches an area it has been to and goes on "
+        "(it is the same flood), so no error",
+        w.areas(4, w.both([(0, 1, 2), (1, 2, 3), (2, 3, 1)])),
+        [
+            portal(0),
+            portal(1),
+            portal(2),
+            conn(1, 3, want=True),
+            conn(2, 3, want=True),
+            portal(1, 0),
+            conn(2, 3, want=True),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.self_portal",
+        "CM-AR-6",
+        "a portal that leads to its own area: open, nothing changes",
+        w.areas(3, {1: [(0, 1)]}),
+        [portal(0), conn(1, 1, want=True), conn(1, 2, want=False)],
+    )
+    yield ctrace(
+        "cm.ar.shared_number",
+        "CM-AR-6",
+        "one portal number in the records of two pairs of areas: opening it joins both pairs",
+        w.areas(5, {1: [(0, 2)], 2: [(0, 1)], 3: [(0, 4)], 4: [(0, 3)]}),
+        [conn(1, 2, want=False), conn(3, 4, want=False), portal(0), conn(1, 2, want=True), conn(3, 4, want=True)],
+    )
+    yield ctrace(
+        "cm.ar.one_way_up",
+        "CM-AR-7",
+        "a portal that is listed only in area 1's records, leading to area 2 (higher): the flood from 1 reaches 2 "
+        "and the "
+        "areas are joined, no error",
+        w.areas(3, {1: [(0, 2)]}),
+        [portal(0), conn(1, 2, want=True)],
+    )
+    yield ctrace(
+        "cm.ar.one_way_down",
+        "CM-AR-7",
+        "a portal listed only in area 2's records, leading to area 1 (lower, flooded first): opening it is refused "
+        "with a "
+        "reflooded error, the portal stays open, and the areas are as the partial flood left them (not joined)",
+        w.areas(3, {2: [(0, 1)]}),
+        [
+            drops("portal 0 1", "FloodArea_r: reflooded"),
+            conn(1, 2, want=False),
+            Query("wportal", block({0: 1})),
+            drops("portal 0 1", "FloodArea_r: reflooded"),
+            portal(0, 0),
+            conn(1, 2, want=False),
+            Query("wportal", block({})),
+        ],
+    )
+    yield ctrace(
+        "cm.ar.number_high",
+        "CM-AR-8",
+        "area portal records numbered 5 with only 2 records: opening 5 is refused, but a portal state read from a "
+        "file that "
+        "has it open floods it",
+        w.areas(3, {1: [(5, 2)], 2: [(5, 1)]}),
+        [
+            drops("portal 5 1", "areaportal > numareaportals"),
+            conn(1, 2, want=False),
+            done("rportal 5:1"),
+            conn(1, 2, want=True),
+            Query("wportal", block({5: 1})),
+        ],
+    )
+
+
+def bit_cases() -> Iterator[Case]:
+    yield ctrace(
+        "cm.ab.area_zero",
+        "CM-AB-1",
+        "the bit row of area 0 has every area's bit, joined or not: 4 areas, one byte; 9 areas, two; 256 areas, 32",
+        chain(),
+        [bits(0, 1, "0f"), portal(0), bits(0, 1, "0f")],
+    )
+    yield ctrace(
+        "cm.ab.area_zero_nine",
+        "CM-AB-1",
+        "area 0's row of a map of 9 areas",
+        w.areas(9),
+        [bits(0, 2, "ff01")],
+    )
+    yield ctrace(
+        "cm.ab.area_zero_256",
+        "CM-AB-1",
+        "area 0's row of a map of 256 areas: 32 bytes, all set",
+        w.areas(256),
+        [bits(0, 32, "ff" * 32)],
+    )
+    yield ctrace(
+        "cm.ab.flood",
+        "CM-AB-2",
+        "the row of area k has the bits of the areas in its flood: with portal 0 open, area 1's has 1 and 2; area 3's "
+        "has 3; area 0's bit is in area 0's row only",
+        chain(),
+        [portal(0), bits(1, 1, "06"), bits(2, 1, "06"), bits(3, 1, "08"), portal(1), bits(3, 1, "0e")],
+    )
+    for count, size in ((1, 1), (8, 1), (9, 2), (256, 32)):
+        full = "ff" * size if count in (8, 256) else ("01" if count == 1 else "ff01")
+        yield ctrace(
+            f"cm.ab.count_{count}",
+            "CM-AB-3",
+            f"{count} areas: the row is {size} byte(s) long and nothing after it is written",
+            w.areas(count),
+            [bits(0, size, full)],
+        )
+    yield ctrace(
+        "cm.ab.no_areas",
+        "CM-AB-4",
+        "with map_noareas set every byte of the row is 255, the bits past the last area too",
+        w.areas(9),
+        [done("cvar map_noareas 1"), bits(0, 2, "ffff"), bits(1, 2, "ffff")],
+    )
+
+
+def file_cases() -> Iterator[Case]:
+    yield ctrace(
+        "cm.ps.toggles",
+        "CM-PS-2",
+        "the portal state after toggles: the words of the opened portals (a value of 2 as 2), the closed ones zero",
+        chain(),
+        [portal(0), portal(1, 2), Query("wportal", block({0: 1, 1: 2})), portal(0, 0), Query("wportal", block({1: 2}))],
+    )
+    yield ctrace(
+        "cm.ps.read",
+        "CM-PS-3",
+        "a portal state block read from a file: the areas are flooded from it, and written back it is the same words",
+        chain(),
+        [
+            done("rportal 0:1,1:1"),
+            conn(1, 3, want=True),
+            Query("wportal", block({0: 1, 1: 1})),
+            done("rportal -"),
+            conn(1, 3, want=False),
+            Query("wportal", block({})),
+        ],
+    )
+
+
+def count_cases() -> Iterator[Case]:
+    for count in (9, 256):
+        yield ctrace(
+            f"cm.ar.areas_{count}",
+            "CM-AR-9",
+            f"a map of {count} areas, none joined: each is connected to itself and, area 0 apart, to no other",
+            w.areas(count),
+            [conn(count - 1, count - 1, want=True), conn(1, count - 1, want=False), conn(0, count - 1, want=False)],
+        )
+
+
+def cases() -> Iterator[Case]:
+    yield from flood_cases()
+    yield from shape_cases()
+    yield from bit_cases()
+    yield from file_cases()
+    yield from count_cases()

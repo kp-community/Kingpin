@@ -3,6 +3,7 @@
 #   loader.cases         writes the cases (the files and the manifest) into the build folder
 #   loader.ref.<group>   kploader (the renderer's loaders on an OpenGL that draws nothing) on a group, then the check
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
+#   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
 # kploader builds on every platform.
 
@@ -48,6 +49,20 @@ if(NOT MSVC)
 endif()
 set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
+# ---- kpcmodel: the collision cases (cm_* groups) on the engine's collision map and shared code, on every platform and compiler.
+# kphost runs the same cases on Linux; this is the one that runs where the engine ships (MSVC x86 included). cmfakes.c stands in
+# for the files, variables and errors of the rest of the engine; the engine's own files are compiled as the engine's ----
+
+add_executable(kpcmodel cmrun.c cmfakes.c cmquery.c "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
+	"${PROJECT_SOURCE_DIR}/qcommon/sha256.c" "${PROJECT_SOURCE_DIR}/game/q_shared.c")
+target_compile_definitions(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+add_dependencies(kpcmodel kp_buildid)
+if(NOT WIN32)
+	target_link_libraries(kpcmodel PRIVATE m)
+endif()
+set_target_properties(kpcmodel PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
 # ---- the tests ----
 
 # a loader program still running after this long is stopped by run.py, which then reports the cases it did not reach; the
@@ -78,6 +93,13 @@ foreach(_group IN LISTS _groups)
 		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side ref --exe $<TARGET_FILE:kploader> --cases "${_cases}" --group ${_group} --timeout ${_loader_seconds})
 	set_tests_properties(loader.ref.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT ${_test_seconds}
 		SKIP_RETURN_CODE ${_skipped})
+	# the collision cases (cm_*) run in kpcmodel on every platform
+	if(_group MATCHES "^cm_")
+		add_test(NAME loader.cmodel.${_group}
+			COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side engine --exe $<TARGET_FILE:kpcmodel> --cases "${_cases}" --group ${_group} --timeout ${_loader_seconds})
+		set_tests_properties(loader.cmodel.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
+			TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
+	endif()
 	# the engine's loaders run in the headless test host, which builds outside Windows
 	if(NOT WIN32)
 		add_test(NAME loader.engine.${_group}

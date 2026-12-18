@@ -17,6 +17,7 @@ See the GNU General Public License for more details.
 // (Qcommon_Init, no sockets); the case's file is in the game folder kphost runs from.
 //
 // cmap        CM_LoadMap on the file, then the collision map's counts, its checksum and its entity string
+// ctrace      the collision queries of the case's queries file (cmquery.c) on its map: an answer line for each
 // cmap_cache  the same map loaded again with flushmap 0 (the cached map, though its file is gone), then with flushmap 1
 // names       FS_NameInGameUnder ("env/", name) on the name the case's file holds (a sky's name): the answer and what it
 //             printed
@@ -40,6 +41,7 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
+#include "cmquery.h"
 
 extern jmp_buf	abortframe;
 extern char		com_drop_msg[256];
@@ -570,6 +572,8 @@ int Loader_RunCases (const char *manifest_path, const char *out_path, const char
 			Run_Cmap (name, file);
 		else if (!strcmp (loader, "cmap_cache"))
 			Run_CmapCache (name, file);
+		else if (!strcmp (loader, "ctrace"))
+			CmQuery_RunCase (results, name, file);
 		else if (!strcmp (loader, "names"))
 			Run_NameUnder (name, file, "env/");
 		else if (!strcmp (loader, "nameunder"))

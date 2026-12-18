@@ -22,6 +22,7 @@ from pathlib import Path
 
 from loaders.formats.alias import Alias
 from loaders.formats.bsp import Bsp
+from loaders.formats.common import block_checksum
 from loaders.formats.sp2 import Sprite
 
 ERR_DROP = 1  # the engine's levels of an error
@@ -370,6 +371,125 @@ DECLARED_PARTS = (
     "CFG-03",
     "CFG-04",
     "CFG-05",
+    "CM-TR-A1",
+    "CM-TR-A2",
+    "CM-TR-B1",
+    "CM-PC-1",
+    "CM-PL-1",
+    "CM-BL-1",
+    "CM-VIS-2",
+    "CM-LC-1",
+    "CM-IM-2",
+    "CM-CNT-1",
+    "CM-AR-1",
+    "CM-AB-1",
+    "CM-PS-1",
+    "CM-HB-1",
+    "CM-TR-A3",
+    "CM-TR-A4",
+    "CM-TR-A5",
+    "CM-TR-A7",
+    "CM-TR-B2",
+    "CM-TR-B3",
+    "CM-TR-B4",
+    "CM-TR-B5",
+    "CM-TR-B8",
+    "CM-TR-C1",
+    "CM-TR-C2",
+    "CM-TR-D2",
+    "CM-TR-D3",
+    "CM-TR-D4",
+    "CM-TR-D5",
+    "CM-TR-D6",
+    "CM-TR-E1",
+    "CM-TR-E2",
+    "CM-PC-2",
+    "CM-TR-A6",
+    "CM-TR-B6",
+    "CM-TR-B7",
+    "CM-TR-C4",
+    "CM-TR-C5",
+    "CM-TR-C6",
+    "CM-TR-C10",
+    "CM-TR-C13",
+    "CM-TR-E3",
+    "CM-PC-4",
+    "CM-HB-2",
+    "CM-BL-6",
+    "CM-TR-C3",
+    "CM-TR-C7",
+    "CM-TR-C8",
+    "CM-TR-C9",
+    "CM-TR-C11",
+    "CM-TR-C12",
+    "CM-TR-D1",
+    "CM-TR-D7",
+    "CM-TR-F1",
+    "CM-PC-3",
+    "CM-TT-1",
+    "CM-TT-2",
+    "CM-TT-3",
+    "CM-TT-4",
+    "CM-TT-6",
+    "CM-TT-7",
+    "CM-TT-8",
+    "CM-TP-1",
+    "CM-TP-2",
+    "CM-PL-2",
+    "CM-PL-3",
+    "CM-BL-2",
+    "CM-BL-3",
+    "CM-BL-4",
+    "CM-BL-5",
+    "CM-BL-7",
+    "CM-VIS-1",
+    "CM-VIS-3",
+    "CM-VIS-4",
+    "CM-VIS-5",
+    "CM-VIS-6",
+    "CM-VIS-7",
+    "CM-VIS-8",
+    "CM-HV-1",
+    "CM-HV-2",
+    "CM-HV-3",
+    "CM-LC-2",
+    "CM-IM-1",
+    "CM-IM-3",
+    "CM-SF-1",
+    "CM-AR-2",
+    "CM-AR-3",
+    "CM-AR-4",
+    "CM-AR-5",
+    "CM-AR-6",
+    "CM-AR-7",
+    "CM-AR-8",
+    "CM-AB-2",
+    "CM-AB-3",
+    "CM-AB-4",
+    "CM-PS-2",
+    "CM-PS-3",
+    "CM-HB-3",
+    "CM-HB-4",
+    "CM-VIS-9",
+    "CM-NM-1",
+    "CM-ST-1",
+    "CM-ST-2",
+    "CM-ST-3",
+    "CM-ST-6",
+    "CM-ST-7",
+    "CM-ST-8",
+    "CM-ST-9",
+    "CM-NM-2",
+    "CM-LM-1",
+    "CM-HB-5",
+    "CM-AR-9",
+    "CM-CNT-2",
+    "CM-PC-5",
+    "CM-PL-4",
+    "CM-ST-4",
+    "CM-ST-5",
+    "CM-TR-E4",
+    "CM-TT-5",
 )
 
 
@@ -398,7 +518,32 @@ class Refuse:
     fields: Mapping[str, str] = field(default_factory=dict)  # other values the result must have
 
 
-Expect = Ok | Drop | Refuse
+@dataclass(frozen=True)
+class Query:
+    """one query of a collision case (loaders/cmquery.c): its line, the fields of its answer a person worked out (hand:
+    an answer's key and the value it must have, a value that starts with re: a regular expression), or the reason it
+    has no such value (golden). The whole answer line is also pinned in the group's answers file (tests/README.md)"""
+
+    line: str
+    hand: Mapping[str, str] = field(default_factory=dict)
+    golden: str = ""
+    near: Mapping[str, tuple[tuple[float, ...], float]] = field(default_factory=dict)
+    setup: bool = False  # an action (opening a portal, loading a map): its effect is what the later queries show
+
+    def __post_init__(self) -> None:
+        if not self.hand and not self.golden and not self.near:
+            msg = f"{self.line}: a query has a hand value or says why it has none (golden=)"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class Answers:
+    """the collision queries of the case's queries file run in order on its map, each answered as its Query says"""
+
+    queries: tuple[Query, ...]
+
+
+Expect = Ok | Drop | Refuse | Answers
 
 
 @dataclass
@@ -462,6 +607,37 @@ class Case:
         elif self.model and side == "ref" and want.derive:
             derived = self.model.render_fields()
         return {**derived, **{k: v.replace("{file}", file) for k, v in want.fields.items()}}
+
+
+def ctrace(
+    name: str,
+    part: str,
+    doc: str,
+    b: Bsp,
+    queries: list[Query],
+    *,
+    files: Mapping[str, bytes] | None = None,
+    load: bool = True,
+) -> Case:
+    """a collision case: the map b, then its queries after the load of the map (whose checksum is the file's);
+    load=False: the queries only (a case that runs on the engine before any map was loaded)"""
+    data = b.build()
+    first = Query("load . cl=0 flush=1", {"checksum": str(block_checksum(data))})
+    every = (first, *queries) if load else tuple(queries)
+    text = "\n".join(q.line for q in every) + "\n"
+    return Case(
+        name,
+        part,
+        doc,
+        data,
+        None,
+        "n/a",
+        engine=Answers(every),
+        bsp=b,
+        engine_loader="ctrace",
+        extras={"queries": text.encode()},
+        files=files or {},
+    )
 
 
 _loaded: dict[str, list[Case]] = {}  # a group is made once (some cases are big)

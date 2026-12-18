@@ -1033,6 +1033,54 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
   keys stay set from case to case, so each case names its own.
 
+**The collision answers** (`ctrace` cases, `cases/cm_*.py`) pin what `qcommon/cmodel.c` answers, whatever it does
+today: a case is a map and a queries file beside it (`cmquery.c` describes the language: traces, point contents, leaves,
+visibility rows, areas, the portal state, the box hull), run in order by `kphost` after the map's load, one answer line
+each. Floats in an answer are the eight hex digits of the IEEE single, so a change of one bit shows; integers are
+decimal, contents and flags hex. Each query states the fields of its answer a person worked out (`Query(line, hand)`;
+a value that cannot be worked out by hand says why with `golden=`), and the whole line is also pinned in
+`loaders/answers/GROUP.txt`, one line `CASE N answer` for each query. `check` fails on a hand value that is not the
+answer's (with the decimals beside the bits), on a changed or missing pinned line, and on a pinned line no query
+makes. `check --bless` writes the file for a group, only when every hand value holds and a second run gives the same
+lines; run it where the loader tests run (on Linux, with `--exe` the `kphost` of the build). Inputs are decimals that
+are exactly floats (`formats/cmquery.py` checks it), so every C library reads them the same.
+
+The maps are built in Python (`loaders/formats/cmworld.py`; its docstrings describe each, so a person can work out
+an answer from the description): `cmw_room` (a room in a shell, seven brushes along an axis, a door and a cube as
+models), `cmw_wedge` (a slanted face, with and without the plane that keeps a box off its corner), `cmw_split` (brushes
+that share a leaf or sit in two, overlapping brushes), `cmw_quirk` (leaves and brushes that disagree, node planes whose
+type is not their normal's axis) and `cmw_many` (1,100 leaves in a row). The groups are `cm_api` (one query of each
+kind on the smallest map), `cm_trace` and `cm_trace2` (traces and point contents) and `cm_transform` (turned and moved
+models). An answer is worked out by hand: a sweep from a multiple of 1/32 whose distances differ by a power of two
+stops at a fraction that is a whole number over a power of two (`fr(2047, 8192)`), and the end point is written as the
+decimal it is. What rounding in the engine's own arithmetic moves by a bit (a slanted plane, a turned model) is stated
+as `near=` with a tolerance, and the pinned line fixes the bits. Where a platform's arithmetic gives other bits (MSVC
+x86, the shipped build, does for a few of them) its line is kept beside the common one, as `CASE N@msvc-x86 answer`;
+`check --bless --variants`, run with that platform's `kpcmodel`, writes them.
+
+| Group | Asks |
+|---|---|
+| `cm_api` | one query of each kind on the smallest map |
+| `cm_trace` | `CM_BoxTrace` and `CM_PointContents` on the room: positions, sweeps, boxes, masks, contents, surfaces, the world's, a model's and the box hull's head nodes |
+| `cm_trace2` | the wedge's slanted face, brushes that share leaves, leaves that disagree with their brushes, node plane types, the 1,024-leaf limit |
+| `cm_transform` | `CM_TransformedBoxTrace` and `CM_TransformedPointContents`: moved and turned models |
+| `cm_space` | `CM_PointLeafnum` and `CM_BoxLeafnums`, down to a rounding step from a slanted plane |
+| `cm_vis` | visibility rows (PVS and PHS), `CM_HeadnodeVisible`, leaf clusters and areas, inline models, counts, surfaces |
+| `cm_areas` | area portals, the flood, area bit rows, the portal state |
+| `cm_state` | what answers depend on besides the map: the shared box hull, the row buffers, a map loaded again or replaced, the empty map |
+| `cm_nomap` | the engine before any map was loaded (a group of its own, so that it runs first) |
+| `cm_limits` | `CM_LoadMap`'s refusals, and the box hull where a map's arrays are full |
+
+The coverage of `cmodel.c` by these groups was measured with clang's source-based coverage (not part of the tests): every
+region and every branch outcome of the query functions, but the unreachable ones (a NULL name, an axial plane given
+to the full side test, a clamp both of whose ends are caught earlier).
+
+`kphost` builds on Linux only, so the same cases also run in `kpcmodel` (`loaders/cmrun.c`), a program of its own on every
+platform and compiler: the engine's `cmodel.c`, `md4.c`, `sha256.c` and `game/q_shared.c` as they are compiled for the
+engine (MSVC x86 with its x87 `BoxOnPlaneSide`, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and
+errors of the rest of the engine. CTest has `loader.cmodel.GROUP` for each `cm_*` group; every compiler must give the
+answers the group's pinned file holds, so one file serves them all.
+
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
 

@@ -1,0 +1,47 @@
+cm.trace.wedge_slanted 0 load ok checksum=1233600894
+cm.trace.wedge_slanted 1 trace ss=0 as=0 fr=3effe555 end=42801aab,00000000,42400000 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_slanted 2 trace ss=0 as=0 fr=3eb53aab end=42cac555,00000000,42400000 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 0 load ok checksum=1233600894
+cm.trace.wedge_bevel 1 trace ss=0 as=0 fr=3e51d7fc end=43160000,00000000,4138a010 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 1@msvc-x86 trace ss=0 as=0 fr=3e51d7fe end=43160000,00000000,4138a008 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 2 trace ss=0 as=0 fr=3f800000 end=43160000,00000000,c3400000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.wedge_bevel 3 trace ss=0 as=0 fr=3d6f5fff end=42c80000,00000000,42442800 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 3@msvc-x86 trace ss=0 as=0 fr=3d6f6000 end=42c80000,00000000,42442800 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wd_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 4 trace ss=0 as=0 fr=3d6f5fff end=42c80000,00000000,42442800 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wb_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.wedge_bevel 4@msvc-x86 trace ss=0 as=0 fr=3d6f6000 end=42c80000,00000000,42442800 pn=3f19999a,00000000,3f4ccccd pd=4299999a pt=5 ps=0 pr=0000:0:0:0000 sn="t2/wb_sl" sf=0 sv=0 ct=1 ent=0
+cm.trace.equal_fractions 0 load ok checksum=487288529
+cm.trace.equal_fractions 1 trace ss=0 as=0 fr=3e7fe000 end=bd000000,42800000,00000000 pn=bf800000,00000000,00000000 pd=00000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/b1_nx" sf=0 sv=0 ct=1 ent=0
+cm.trace.equal_fractions 2 trace ss=0 as=0 fr=3e7fe000 end=4347f800,42800000,00000000 pn=bf800000,00000000,00000000 pd=c3480000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/b4_nx" sf=0 sv=0 ct=10000 ent=0
+cm.trace.brush_in_two_leaves 0 load ok checksum=487288529
+cm.trace.brush_in_two_leaves 1 trace ss=0 as=0 fr=3e7fc000 end=c3a60400,00000000,00000000 pn=bf800000,00000000,00000000 pd=43a60000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/t_nx" sf=0 sv=0 ct=1 ent=0
+cm.trace.brush_in_two_leaves 2 trace ss=1 as=0 fr=3f800000 end=c37a0000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.brush_in_two_leaves 3 trace ss=0 as=0 fr=3f800000 end=c3960000,42020000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.brush_in_two_leaves 4 trace ss=0 as=0 fr=3e7fc000 end=c4050200,00000000,00000000 pn=bf800000,00000000,00000000 pd=44050000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/u_nx" sf=0 sv=0 ct=1 ent=0
+cm.trace.overlapping_brushes 0 load ok checksum=487288529
+cm.trace.overlapping_brushes 1 trace ss=1 as=1 fr=00000000 end=43e00000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.trace.overlapping_brushes 2 trace ss=1 as=1 fr=00000000 end=43e00000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=10000 ent=0
+cm.trace.overlapping_brushes 3 trace ss=1 as=1 fr=00000000 end=44220000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=10000 ent=0
+cm.trace.overlapping_brushes 4 trace ss=1 as=1 fr=00000000 end=44220000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.trace.leaf_gates_brush 0 load ok checksum=869506104
+cm.trace.leaf_gates_brush 1 trace ss=0 as=0 fr=3e7fe000 end=bd000000,42000000,00000000 pn=bf800000,00000000,00000000 pd=00000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/q_nx" sf=0 sv=0 ct=1 ent=0
+cm.trace.leaf_gates_brush 2 trace ss=0 as=0 fr=3f800000 end=43400000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.leaf_gates_brush 3 trace ss=0 as=0 fr=3f800000 end=43400000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.pc.leaf_not_brush 0 load ok checksum=869506104
+cm.pc.leaf_not_brush 1 point ct=10000
+cm.trace.brush_without_sides 0 load ok checksum=869506104
+cm.trace.brush_without_sides 1 trace ss=0 as=0 fr=3f800000 end=43400000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.brush_without_sides 2 trace ss=0 as=0 fr=3f800000 end=42000000,42000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.brush_without_sides 3 point ct=1
+cm.trace.node_plane_type 0 load ok checksum=869506104
+cm.trace.node_plane_type 1 point ct=10000
+cm.trace.node_plane_type 2 point ct=0
+cm.trace.node_plane_type 3 point ct=10000
+cm.trace.node_plane_type 4 point ct=0
+cm.trace.node_plane_type 5 point ct=10000
+cm.trace.node_plane_type 6 point ct=0
+cm.trace.node_plane_type 7 point ct=10000
+cm.trace.node_plane_type 8 point ct=20
+cm.trace.many_leaves_1023 0 load ok checksum=529051605
+cm.trace.many_leaves_1023 1 trace ss=1 as=1 fr=00000000 end=45898000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
+cm.trace.many_leaves_1024 0 load ok checksum=588126720
+cm.trace.many_leaves_1024 1 trace ss=0 as=0 fr=3f800000 end=45898000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0

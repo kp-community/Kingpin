@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -36,8 +36,8 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 from gen import bsp as gen_bsp  # noqa: E402
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
-from loaders.cases import BESIDE, Case, Drop, Ok, Refuse  # noqa: E402
-from loaders.formats import alias, bsp, pak, pcx, sidecar, sp2, tga  # noqa: E402
+from loaders.cases import BESIDE, Answers, Case, Drop, Ok, Query, Refuse  # noqa: E402
+from loaders.formats import alias, bsp, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
 from loaders.seeds import write_seeds  # noqa: E402
@@ -57,6 +57,7 @@ MD4_VECTORS = (
 # the generated maps the format refuses: a header cut short, a lump that starts past the end
 UNREADABLE = ("gen_bad_short.bsp", "gen_bad_lump.bsp")
 SKIPPED = 77  # check and worst: no case of the group or file is for the side (CTest's SKIP_RETURN_CODE)
+ANSWERS = Path(__file__).resolve().parent / "answers"  # the collision answers each group pins, GROUP.txt
 FILES_JSON = "files.json"  # in the cases folder: each case's file, which a case's fields may name ({file})
 
 
@@ -500,10 +501,20 @@ def selftest() -> int:
 # ---- cases: the files, and the manifest kploader reads ----
 
 
-def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
+def case_extras(c: Case, *, hand_only: bool) -> Mapping[str, bytes]:
+    """the files written beside a case's: with hand_only, a collision case's queries are the ones with a hand value (and
+    the load that starts them)"""
+    if not (hand_only and isinstance(c.engine, Answers)):
+        return c.extras
+    kept = [q.line for i, q in enumerate(c.engine.queries) if q.hand or q.near or q.setup or i == 0]
+    return {**c.extras, "queries": ("\n".join(kept) + "\n").encode()}
+
+
+def write_cases(out: Path, only: list[Case] | None = None, *, hand_only: bool = False) -> list[Case]:
     """OUT/game/main/<folder>/c<number>.<ext> for each case, the files the renderer needs to start (the palette), the
     home folder the loaders may write to, OUT/cases.txt: a line for each case and side, and OUT/files.json: each case's
-    file, which check reads"""
+    file, which check reads. hand_only: a collision case's queries file keeps only the queries that have a hand value
+    (to measure what the hand-worked answers alone reach; the answers then do not match their numbers)"""
     shutil.rmtree(out, ignore_errors=True)
     main = out / "game" / "main"
     (out / "home").mkdir(parents=True)
@@ -524,7 +535,7 @@ def write_cases(out: Path, only: list[Case] | None = None) -> list[Case]:
             dest = path.parent / rel[len(BESIDE) :] if rel.startswith(BESIDE) else main / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(body)
-        for ext, extra in c.extras.items():
+        for ext, extra in case_extras(c, hand_only=hand_only).items():
             path.with_suffix("." + ext).write_bytes(extra)
         for side, loader in (("ref", c.loader), ("engine", c.engine_loader)):
             if c.expect(side) is not None:
@@ -555,6 +566,70 @@ def parse_results(text: str) -> dict[str, dict[str, str]]:
             fields = words[2] if len(words) > 2 else ""  # noqa: PLR2004
             out[words[1]] = {k: v.strip('"') for k, v in FIELD.findall(fields)}
     return out
+
+
+def parse_answers(text: str) -> dict[str, dict[int, str]]:
+    """the lines "answer NAME N KIND key=value ..." of a collision case: what follows the number, by case and number"""
+    out: dict[str, dict[int, str]] = {}
+    for line in text.splitlines():
+        words = line.split(" ", 3)
+        if len(words) == 4 and words[0] == "answer":  # noqa: PLR2004 (the word, the name, the number and the answer)
+            out.setdefault(words[1], {})[int(words[2])] = words[3]
+    return out
+
+
+def read_golden(group: str) -> dict[str, str]:
+    """the answers a group pins: "NAME N answer" lines of answers/GROUP.txt, by "NAME N" """
+    path = ANSWERS / f"{group}.txt"
+    out: dict[str, str] = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            name, number, rest = line.split(" ", 2)
+            out[f"{name} {number}"] = rest  # a number may carry @platform: that platform's answer
+    return out
+
+
+def hand_difference(i: int, query: Query, answer: str) -> str:
+    """what the answer to query number i has that the query's hand values do not expect (empty: nothing)"""
+    kind, fields = cmquery.parse_answer(answer)
+    for key, value in query.hand.items():
+        have = fields.get(key)
+        ok = have is not None and re.search(value[3:], have) if value.startswith("re:") else have == value
+        if not ok:
+            got_text, want_text = cmquery.decimal(have or "nothing"), cmquery.decimal(value)
+            return f"query {i} ({query.line}): {kind} {key} is {got_text}, expected {want_text}"
+    for key, (floats, tolerance) in query.near.items():
+        far = cmquery.far_from(fields.get(key), floats, tolerance)
+        if far:
+            return f"query {i} ({query.line}): {kind} {key} {far}"
+    return ""
+
+
+def pinned_answer(golden: dict[str, str], name: str, i: int, platform: str) -> str | None:
+    """the answer pinned for query i of a case: this platform's own if the file has one, else the common one"""
+    return golden.get(f"{name} {i}@{platform}", golden.get(f"{name} {i}"))
+
+
+def answer_difference(
+    want: Answers, got: dict[int, str], name: str, golden: dict[str, str] | None, platform: str = ""
+) -> str:
+    """what the answers of a case have that its queries do not expect: a missing answer, a hand value that is not the
+    answer's, then (with golden) a line that is not the pinned one"""
+    for i, query in enumerate(want.queries):
+        if i not in got:
+            return f"query {i} ({query.line}) has no answer"
+        why = hand_difference(i, query, got[i])
+        if why:
+            return why
+    if golden is not None:
+        for i, query in enumerate(want.queries):
+            pinned = pinned_answer(golden, name, i, platform)
+            if pinned is None:
+                return f"query {i} ({query.line}) has no pinned answer (bless the group)"
+            if pinned != got[i]:
+                return f"query {i} ({query.line}): the answer changed ({cmquery.differences(pinned, got[i])})"
+    extra = sorted(k for k in got if k >= len(want.queries))
+    return f"answers {extra} have no query" if extra else ""
 
 
 def refusal_difference(want: Drop, result: dict[str, str]) -> str:
@@ -600,14 +675,28 @@ def difference(case: Case, side: str, file: str, result: dict[str, str]) -> str:
 
 
 def compare(
-    side: str, cases: list[Case], results: dict[str, dict[str, str]], status: str, files: dict[str, str]
+    side: str,
+    cases: list[Case],
+    results: dict[str, dict[str, str]],
+    status: str,
+    files: dict[str, str],
+    *,
+    answers: dict[str, dict[int, str]] | None = None,
+    golden: dict[str, str] | None = None,
 ) -> int:
-    """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed"""
+    """prints FAIL, KNOWN and FIXED lines and a summary; 1 when something failed. answers: the answer lines of the
+    collision cases; golden: the lines they must be (None: only their hand values are checked)"""
     failed = known = 0
     cases = [c for c in cases if c.expect(side) is not None]
     for c in cases:
         result = results.get(c.name)
-        why = f"no result ({status})" if result is None else difference(c, side, files[c.name], result)
+        want = c.expect(side)
+        if result is None:
+            why = f"no result ({status})"
+        elif isinstance(want, Answers):
+            why = answer_difference(want, (answers or {}).get(c.name, {}), c.name, golden, result.get("platform", ""))
+        else:
+            why = difference(c, side, files[c.name], result)
         if c.open and result is not None:
             if why:
                 known += 1
@@ -669,8 +758,63 @@ def check(args: argparse.Namespace) -> int:
     status = "no results file"
     if args.exe:
         status = run_loader(args, out, results)
-    parsed = parse_results(results.read_text()) if results.exists() else {}
-    return compare(args.side, cases, parsed, status, read_files(out))
+    text = results.read_text() if results.exists() else ""
+    parsed = parse_results(text)
+    answers = parse_answers(text)
+    if args.bless:
+        return bless(args, out, cases, results)
+    golden = read_golden(args.group) if any(isinstance(c.expect(args.side), Answers) for c in cases) else None
+    code = compare(args.side, cases, parsed, status, read_files(out), answers=answers, golden=golden)
+    return code or stale_golden(args.group, cases, golden)
+
+
+def stale_golden(group: str, cases: list[Case], golden: dict[str, str] | None) -> int:
+    """a pinned answer of a case or query the group no longer has"""
+    if golden is None:
+        return 0
+    have = {f"{c.name} {i}" for c in cases if isinstance(c.engine, Answers) for i in range(len(c.engine.queries))}
+    stale = sorted(k for k in golden if k.split("@")[0] not in have)
+    for key in stale:
+        print(f"FAIL {group}.txt: {key} is pinned and no query makes it")
+    return 1 if stale else 0
+
+
+def bless(args: argparse.Namespace, out: Path, cases: list[Case], results: Path) -> int:
+    """writes the group's answers file from this run, when every hand value holds and a second run gives the same
+    answers. With --variants only this platform's own lines are written: for each query whose answer is not the common
+    one, the line of this platform (and none for a query whose answer is the common one)"""
+    if not args.exe:
+        print("bless needs --exe")
+        return 1
+    answers = parse_answers(results.read_text())
+    parsed = parse_results(results.read_text())
+    if compare(args.side, cases, parsed, "bless", read_files(out), answers=answers):
+        print("not blessed: a hand value fails")
+        return 1
+    run_loader(args, out, results)
+    if parse_answers(results.read_text()) != answers:
+        print("not blessed: a second run gave other answers")
+        return 1
+    platform = next((r["platform"] for r in parsed.values() if "platform" in r), "")
+    pinned = read_golden(args.group)
+    lines = []
+    for c in cases:
+        if not isinstance(c.engine, Answers):
+            continue
+        for i in range(len(c.engine.queries)):
+            key, answer = f"{c.name} {i}", answers[c.name][i]
+            if args.variants:
+                if pinned.get(key) != answer:
+                    pinned[f"{key}@{platform}"] = answer
+                else:
+                    pinned.pop(f"{key}@{platform}", None)
+            else:
+                pinned[key] = answer
+            lines += [f"{k} {pinned[k]}" for k in sorted(pinned) if k.split("@")[0] == key]  # the common line first
+    ANSWERS.mkdir(exist_ok=True)
+    (ANSWERS / f"{args.group}.txt").write_text("\n".join(lines) + "\n", newline="\n")
+    print(f"blessed {len(lines)} answers of {args.group}")
+    return 0
 
 
 def worst(args: argparse.Namespace) -> int:
@@ -765,12 +909,17 @@ def main() -> int:  # noqa: C901, PLR0911
     sub.add_parser("selftest", help="check the formats against the generated maps")
     c = sub.add_parser("cases", help="write the case files and the manifest")
     c.add_argument("dir")
+    c.add_argument("--hand-only", action="store_true", help="collision cases: only the queries with a hand value")
     k = sub.add_parser("check", help="run a loader program on a group and compare its results")
     k.add_argument("--cases", required=True, help="the folder run.py cases wrote")
     k.add_argument("--group", required=True)
     k.add_argument("--side", choices=["ref", "engine"], default="ref", help="ref: kploader, engine: kphost")
     k.add_argument("--exe", help="kploader or kphost; without it the results of an earlier run are read")
     k.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
+    k.add_argument("--bless", action="store_true", help="write the group's pinned collision answers from this run")
+    k.add_argument(
+        "--variants", action="store_true", help="with --bless: write only this platform's lines where it differs"
+    )
     w = sub.add_parser("worst", help="make, load and check one file at the loaders' limits")
     w.add_argument("name")
     w.add_argument("--dir", required=True, help="the folder to make it in (emptied first)")
@@ -793,7 +942,7 @@ def main() -> int:  # noqa: C901, PLR0911
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "cases":
-        print(f"{len(write_cases(Path(a.dir)))} cases in {a.dir}")
+        print(f"{len(write_cases(Path(a.dir), hand_only=a.hand_only))} cases in {a.dir}")
         return 0
     if a.cmd == "check":
         return check(a)

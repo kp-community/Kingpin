@@ -1,0 +1,43 @@
+cm.tt.identity 0 load ok checksum=1852309126
+cm.tt.identity 1 ttrace ss=0 as=0 fr=3e7fe000 end=c2002000,00000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.identity 2 ttrace ss=0 as=0 fr=3f800000 end=43283ae2,42c80000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.tt.translation 0 load ok checksum=1852309126
+cm.tt.translation 1 ttrace ss=0 as=0 fr=3e7fe000 end=43effc00,44000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.translation 2 ttrace ss=0 as=0 fr=3e3fe000 end=43e7fc00,44000000,00000000 pn=bf800000,00000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.translation 3 ttrace ss=0 as=0 fr=3e8ff000 end=44000000,44060200,00000000 pn=00000000,3f800000,00000000 pd=41000000 pt=1 ps=0 pr=0000:0:0:0000 sn="t2/d_py" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 0 load ok checksum=1852309126
+cm.tt.single_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,43effc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 2 ttrace ss=0 as=0 fr=3e7fe000 end=44080200,44000000,00000000 pn=3f800000,33bbbd2e,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 3 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,44080200,00000000 pn=b24cde2e,3f800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 4 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,44000000,42002000 pn=333bbd2e,80000000,3f800000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.single_angles 5 ttrace ss=0 as=0 fr=3efff000 end=44000000,43dffc00,00000000 pn=00000000,bf800000,b33bbd2e pd=42800000 pt=2 ps=0 pr=0000:0:0:0000 sn="t2/d_pz" sf=0 sv=0 ct=1 ent=0
+cm.tt.yaw_30 0 load ok checksum=1852309126
+cm.tt.yaw_30 1 ttrace ss=0 as=0 fr=3e7fdffe end=43f2214c,43f7fe00,00000000 pn=bf5db3d7,bf000000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.all_angles 0 load ok checksum=1852309126
+cm.tt.all_angles 1 ttrace ss=0 as=0 fr=3e7fe000 end=43f478a1,43f65382,412f490c pn=bf3847d9,bf2db363,3e15eabf pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.all_angles 1@msvc-x86 ttrace ss=0 as=0 fr=3e7fe001 end=43f478a1,43f65382,412f490a pn=bf3847d9,bf2db363,3e15eabf pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.plane_distance 0 load ok checksum=1852309126
+cm.tt.plane_distance 1 ttrace ss=0 as=0 fr=3e7fe000 end=44000000,43effc00,00000000 pn=333bbd2e,bf800000,00000000 pd=42000000 pt=0 ps=1 pr=0000:0:0:0000 sn="t2/d_nx" sf=0 sv=0 ct=1 ent=0
+cm.tt.no_hit_turned 0 load ok checksum=1852309126
+cm.tt.no_hit_turned 1 ttrace ss=0 as=0 fr=3f800000 end=44000000,44280000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.tt.box_hull_turned 0 load ok checksum=1852309126
+cm.tt.box_hull_turned 1 box head=116
+cm.tt.box_hull_turned 2 ttrace ss=0 as=0 fr=3ebfe000 end=c1804000,00000000,00000000 pn=bf800000,00000000,00000000 pd=41800000 pt=3 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=2000000 ent=0
+cm.tt.start_inside_turned 0 load ok checksum=1852309126
+cm.tt.start_inside_turned 1 ttrace ss=1 as=0 fr=3f800000 end=44000000,44320000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.tt.start_inside_turned 2 ttrace ss=1 as=1 fr=3f800000 end=44000000,44020000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.tp.door 0 load ok checksum=1852309126
+cm.tp.door 1 tpoint ct=1
+cm.tp.door 2 tpoint ct=0
+cm.tp.door 3 tpoint ct=1
+cm.tp.door 4 tpoint ct=0
+cm.tp.door 5 tpoint ct=1
+cm.tp.door 6 tpoint ct=0
+cm.tp.door 7 tpoint ct=0
+cm.tp.door 8 tpoint ct=1
+cm.tp.door 9 tpoint ct=1
+cm.tp.door 10 tpoint ct=0
+cm.tp.box_hull_turned 0 load ok checksum=1852309126
+cm.tp.box_hull_turned 1 box head=116
+cm.tp.box_hull_turned 2 tpoint ct=2000000
+cm.tp.box_hull_turned 3 tpoint ct=0

@@ -1,0 +1,12 @@
+cm.lm.refusals 0 load ok checksum=2118609831
+cm.lm.refusals 1 load drop=1 msg="Couldn't load maps/cm_nothere.bsp"
+cm.lm.refusals 2 load drop=1 msg="CMod_LoadBrushModel: maps/cm_short.bsp is shorter than a map's header"
+cm.lm.refusals 3 load drop=1 msg="CMod_LoadBrushModel: maps/cm_old.bsp has wrong version number (37 should be 38)"
+cm.lm.refusals 4 load drop=1 msg="MOD_LoadBmodel: funny lump size"
+cm.lm.refusals 5 load ok checksum=2118609831
+cm.hb.full_nodes 0 load drop=1 msg="Not enough room for box tree"
+cm.hb.full_brushes 0 load drop=1 msg="Not enough room for box tree"
+cm.hb.full_leafbrushes 0 load drop=1 msg="Not enough room for box tree"
+cm.hb.full_brushsides 0 load drop=1 msg="Not enough room for box tree"
+cm.hb.full_planes 0 load drop=1 msg="Not enough room for box tree"
+cm.hb.full_leafs 0 load drop=1 msg="Not enough room for box tree"
