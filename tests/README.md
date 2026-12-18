@@ -886,22 +886,28 @@ block checksum (MD4, its four words exclusive-ored).
 **`loaders/run.py selftest`** (CTest `loader.selftest`, labels `loader` and `selftest`) checks the formats: the MD4
 test vectors of RFC 1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
 with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
-of those are damaged so that the format cannot describe them, and must be refused). The replay generator also writes
-the two-room maps in the QBSP map layout (32-bit fields, which other Quake II engines and compilers use; `two_rooms(qbsp=True)`);
-the selftest checks that `widen()` of each IBSP variant is the generator's QBSP file. The formats module has the QBSP records too (`QNode`, `QLeaf`, `QFace`, `QEdge`, `QBrushside`, the same field names as
-the IBSP ones; a container's `records` says which set it holds, apart from its `ident`), `widen()` (an IBSP map as the QBSP
-layout: the same values, the same lump order, alignment, gaps and trailing bytes; a map with a lump that is not whole
-records, or with lumps that share bytes, is refused), `narrow()` (the way back, which refuses a value the IBSP field cannot
-hold and names it, and a lump that is not whole records), `lossless()` (the twin's header and layout, the twelve unchanged lumps byte for byte, every value of
-the seven widened ones read from the bytes, the record sizes, and both round trips) and `extremes()` (a map with the
-boundary values of every widened field). The selftest runs `lossless()` on the minimal maps, the layouts, the extremes and
-every generated map, checks that `widen()` writes the same file as the generator's own QBSP writer (the two are written apart, so each checks the other), and that `narrow()`
-refuses each field out of range; it also reads and writes each QBSP field at its 32-bit boundary values with
-the struct formats (width, sign and order of every field), and runs `lossless()` on deliberately wrong widenings to see that it reports them. The selftest also checks that the QBSP twin of every valid map case up to 16 KiB is lossless (the larger ones
-are slow in Construct). `loaders/run.py twins DIR` writes the twins of all of them, of any size, as `DIR/NAME.qbsp.bsp`, each
-checked lossless first (a few minutes): QBSP files for work that needs them. No loader reads them yet.
-`ctest -L loader` runs the loader
+of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
 tests; there is no loader and no game data in this one.
+
+**The QBSP map layout** (32-bit fields, which other Quake II engines and compilers use) has the header and the 19 lumps
+of IBSP with the ident `QBSP`, and wider records in seven lumps: nodes, leafs, faces, edges, brush sides, leaf faces and
+leaf brushes. `bsp.py` has those records (`QNode`, `QLeaf`, `QFace`, `QEdge`, `QBrushside`, with the field names of the
+IBSP ones), and `parse()` reads a `QBSP` file with them; a container's `records` names the set it holds, apart from its
+`ident`, so that a damaged map can carry any ident. `widen()` makes an IBSP map's twin in the QBSP layout (the same
+values in the same layout: lump order, alignment, gaps and trailing bytes; a map with a widened lump that is not whole
+records, or with lumps that share bytes, has none) and `twin()` does it to a file; `narrow()` is the way back and
+refuses, naming the field, a value the IBSP field cannot hold. `lossless(ibsp, qbsp)` lists what keeps a file from being
+a map's lossless twin: every value of the seven lumps, read from both files with the struct formats of `WIDENED` rather
+than the Construct records, and `narrow()` of it, which must build the map byte for byte. The replay generator writes
+the two-room maps (`gen/content.py`, `ROOMS`) in the QBSP layout too, with its own writer (`two_rooms(qbsp=True)`). The
+selftest checks that the twins of the minimal maps, its layouts, `extremes()` (a map with the boundary values of every
+narrower field) and every generated map are lossless; that `widen()` gives the generator's QBSP file for each two-room
+map, so that each writer checks the other (the overlay maps are copies of a two-room map; the damaged ones, `gen_bad_*`,
+are bytes changed after packing, which the generator has no QBSP form of); that the records of the seven lumps, in both
+layouts, have the sizes and the field widths, signs and order of `WIDENED`; that `lossless()` reports every one-byte
+change of a twin; that `narrow()` refuses each field out of range; and that the twins of the valid map cases (maps a
+loader takes) up to 16 KiB are lossless. `loaders/run.py twins DIR` writes the twin of every valid map case, of any
+size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits).
 
 **The cases.** A case (`loaders/cases/<group>.py`, a `cases()` function that yields them) is one generated file and what
 the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line

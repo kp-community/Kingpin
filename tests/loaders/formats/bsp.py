@@ -16,7 +16,6 @@ its builder and parser, the smallest map both map loaders take, and the values a
 map layout (32-bit fields, which other Quake II engines and compilers use) has its own records for the seven lumps that
 widen (nodes, leafs, faces, edges, brush sides, leaf faces and leaf brushes), and widen() and narrow() convert."""
 
-import copy
 import hashlib
 import math
 import struct
@@ -341,14 +340,9 @@ LUMP_ITEMS_QBSP: "tuple[Construct[Any, Any] | None, ...]" = tuple(
 RECORDS = {"IBSP": LUMP_ITEMS, "QBSP": LUMP_ITEMS_QBSP}  # a container's record set by name
 
 
-def lump_items(records: str = "IBSP") -> "tuple[Construct[Any, Any] | None, ...]":
-    """each lump's record in a record set ("IBSP" or "QBSP"; None: the lump is bytes)"""
-    return RECORDS[records]
-
-
 def item_size(lump: int, records: str = "IBSP") -> int:
     """the size of one record of a lump (1 for the lumps of bytes)"""
-    item = lump_items(records)[lump]
+    item = RECORDS[records][lump]
     return 1 if item is None else int(item.sizeof())
 
 
@@ -402,7 +396,7 @@ class Bsp:
         if lump in self.raw:
             return self.raw[lump]
         value = getattr(self, LUMP_NAMES[lump])
-        item = lump_items(self.records)[lump]
+        item = RECORDS[self.records][lump]
         if item is None:
             return bytes(value)
         # each record object is built once, however often the list holds it (a lump at its limit repeats one record)
@@ -663,19 +657,24 @@ def plane_text(p: Plane) -> str:
     )  # the renderer keeps a plane's type in a byte
 
 
+def _entries(data: bytes) -> list[tuple[int, int]]:
+    """each lump's offset and length, as the header gives them"""
+    return [(lump.fileofs, lump.filelen) for lump in dheader_t.parse(data[:HEADER_SIZE]).lumps]
+
+
 def parse(data: bytes) -> Bsp:
     """a map file into a Bsp, with the file's layout; a lump that is not a whole number of records is kept raw"""
     if len(data) < HEADER_SIZE:
         msg = f"{len(data)} bytes is shorter than a map's header ({HEADER_SIZE})"
         raise FormatError(msg)
     header = dheader_t.parse(data[:HEADER_SIZE])
-    entries = [(lump.fileofs, lump.filelen) for lump in header.lumps]
+    entries = _entries(data)
     records = "QBSP" if header.ident == QBSP_IDENT else "IBSP"
     layout = read_layout(data, HEADER_SIZE, entries)
     b = Bsp(ident=header.ident, version=header.version, layout=layout, records=records)
     for i, (ofs, length) in enumerate(entries):
         chunk = data[ofs : ofs + length]
-        item = lump_items(records)[i]
+        item = RECORDS[records][i]
         if item is None:
             setattr(b, LUMP_NAMES[i], chunk)
         elif length % item_size(i, records):
@@ -817,8 +816,8 @@ def node_chain(b: Bsp, n: int) -> None:
 
 # ---- the QBSP map layout: widen, narrow, and the check that a conversion loses nothing ----
 
-# the seven lumps that widen, with the struct format of each lump's record in both layouts (the lossless check reads
-# the files' bytes with these, apart from the Construct structs it checks)
+# the seven lumps that widen: the struct format of each lump's record in the IBSP and the QBSP layout. lossless() reads
+# the files' values with these, apart from the Construct records, and the selftest checks the records against them.
 WIDENED = {
     LUMP_NODES: ("<3i6h2H", "<3i6f2I"),
     LUMP_FACES: ("<Hhihh4Bi", "<Iiiii4Bi"),
@@ -828,14 +827,22 @@ WIDENED = {
     LUMP_EDGES: ("<HH", "<II"),
     LUMP_BRUSHSIDES: ("<Hh", "<Ii"),
 }
-QBSP_RECORD_SIZES = {LUMP_NODES: 44, LUMP_FACES: 28, LUMP_LEAFS: 52, LUMP_LEAFFACES: 4, LUMP_LEAFBRUSHES: 4}
-QBSP_RECORD_SIZES |= {LUMP_EDGES: 8, LUMP_BRUSHSIDES: 8}
-U16, S16 = (0, 0xFFFF), (-0x8000, 0x7FFF)  # the IBSP fields' ranges
-# the IBSP fields whose range a QBSP value must be inside to narrow ("bound": a float that must be a whole number
-# inside the signed range); the other fields of a record keep their width
-KINDS: dict[type, dict[str, str]] = {
-    Node: {"mins": "bound", "maxs": "bound", "firstface": "u16", "numfaces": "u16"},
-    Leaf: {
+UNCHANGED = tuple(i for i in range(HEADER_LUMPS) if i not in WIDENED)
+NUMBER_LUMPS = (LUMP_LEAFFACES, LUMP_LEAFBRUSHES)  # the two widened lumps of plain numbers, not records
+# the other five: the IBSP and the QBSP record
+RECORD_PAIRS: dict[int, tuple[type[DataclassMixin], type[DataclassMixin]]] = {
+    LUMP_NODES: (Node, QNode),
+    LUMP_FACES: (Face, QFace),
+    LUMP_LEAFS: (Leaf, QLeaf),
+    LUMP_EDGES: (Edge, QEdge),
+    LUMP_BRUSHSIDES: (Brushside, QBrushside),
+}
+# the fields of those records that are narrower in IBSP: u16 and s16 (unsigned and signed 16-bit numbers, which widen
+# to 32 bits) and bound (a signed 16-bit number that becomes a float); the other fields have one width in both layouts
+KINDS: dict[int, dict[str, str]] = {
+    LUMP_NODES: {"mins": "bound", "maxs": "bound", "firstface": "u16", "numfaces": "u16"},
+    LUMP_FACES: {"planenum": "u16", "side": "s16", "numedges": "s16", "texinfo": "s16"},
+    LUMP_LEAFS: {
         "cluster": "s16",
         "area": "s16",
         "mins": "bound",
@@ -845,22 +852,17 @@ KINDS: dict[type, dict[str, str]] = {
         "firstleafbrush": "u16",
         "numleafbrushes": "u16",
     },
-    Face: {"planenum": "u16", "side": "s16", "numedges": "s16", "texinfo": "s16"},
-    Edge: {"v": "u16"},
-    Brushside: {"planenum": "u16", "texinfo": "s16"},
+    LUMP_EDGES: {"v": "u16"},
+    LUMP_BRUSHSIDES: {"planenum": "u16", "texinfo": "s16"},
 }
-KIND_RANGES = {"u16": U16, "s16": S16, "bound": S16}
-QBSP_OF = {Node: QNode, Leaf: QLeaf, Face: QFace, Edge: QEdge, Brushside: QBrushside}
-IBSP_OF = {q: i for i, q in QBSP_OF.items()}
-LUMP_OF = {LUMP_NODES: Node, LUMP_FACES: Face, LUMP_LEAFS: Leaf, LUMP_EDGES: Edge, LUMP_BRUSHSIDES: Brushside}
-BARE_LUMPS = (LUMP_LEAFFACES, LUMP_LEAFBRUSHES)  # lumps of plain 16-bit (32-bit) numbers
-UNCHANGED = tuple(i for i in range(HEADER_LUMPS) if i not in WIDENED)
+KIND_RANGES = {"u16": (0, 0xFFFF), "s16": (-0x8000, 0x7FFF), "bound": (-0x8000, 0x7FFF)}
 
 
 R = TypeVar("R", bound=DataclassMixin)
 
 
-def _in_range(kind: str, value: float) -> bool:
+def _fits(kind: str, value: float) -> bool:
+    """an IBSP field of this kind can hold the value"""
     lo, hi = KIND_RANGES[kind]
     return lo <= value <= hi and (kind != "bound" or float(value).is_integer())
 
@@ -873,10 +875,10 @@ def _convert(record: DataclassMixin, target: type[R], kinds: Mapping[str, str], 
         value = getattr(record, f.name)
         kind = kinds.get(f.name)
         many = isinstance(value, list)
-        items = value if many else [value]
+        items = list(value) if many else [value]
         if kind is not None and narrowing:
             for k, v in enumerate(items):
-                if not _in_range(kind, v):
+                if not _fits(kind, v):
                     msg = f"{where}, field {f.name}{f'[{k}]' if many else ''}: {v} does not fit the IBSP field"
                     raise FormatError(msg)
             items = [int(v) for v in items]
@@ -886,83 +888,77 @@ def _convert(record: DataclassMixin, target: type[R], kinds: Mapping[str, str], 
     return target(**values)
 
 
-def _shared_unchanged(b: Bsp, c: Bsp) -> None:
-    """the lumps that keep their records, as the same objects (a container is not edited after it is made)"""
+def _start_twin(b: Bsp, into: str) -> Bsp:
+    """a new container for the record set `into` ("IBSP" or "QBSP"; the map holds the other), with the lumps that keep
+    their records (as the same objects: a container is not edited after it is made); FormatError when a widened lump is
+    not whole records"""
+    if b.records == into:
+        msg = f"the map holds {into} records already"
+        raise FormatError(msg)
+    raw = sorted(set(b.raw) & set(WIDENED))
+    if raw:
+        msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no {into} twin"
+        raise FormatError(msg)
+    c = Bsp(ident=QBSP_IDENT if into == "QBSP" else IDENT, version=b.version, layout=b.layout, records=into)
     for lump in UNCHANGED:
         name = LUMP_NAMES[lump]
         setattr(c, name, getattr(b, name))
         if lump in b.raw:
             c.raw[lump] = b.raw[lump]
+    return c
 
 
 def widen(b: Bsp) -> Bsp:
     """an IBSP map as the QBSP map layout: the same values in the seven wider lumps, the other twelve as they are, the
-    header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes). FormatError for a lump that is
-    raw (not whole records) and for a layout with lumps that share bytes (neither can have a twin)"""
-    if b.records != "IBSP":
-        msg = f"widen() takes an IBSP record set, not {b.records}"
-        raise FormatError(msg)
-    raw = sorted(set(b.raw) & set(WIDENED))
-    if raw:
-        msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no QBSP twin"
-        raise FormatError(msg)
+    header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes). FormatError for a widened lump
+    that is not whole records and for a layout with lumps that share bytes (neither can have a twin)"""
+    c = _start_twin(b, "QBSP")
     if b.layout.at:
         msg = f"lumps {sorted(b.layout.at)} share bytes: the map has no QBSP twin"
         raise FormatError(msg)
-    c = Bsp(ident=QBSP_IDENT, version=b.version, layout=b.layout, records="QBSP")
-    _shared_unchanged(b, c)
-    for lump, cls in LUMP_OF.items():
+    for lump, (_, qbsp) in RECORD_PAIRS.items():
         name = LUMP_NAMES[lump]
+        records = getattr(b, name)
         setattr(
-            c,
-            name,
-            [
-                _convert(r, QBSP_OF[cls], KINDS[cls], f"{name} {k}", narrowing=False)
-                for k, r in enumerate(getattr(b, name))
-            ],
+            c, name, [_convert(r, qbsp, KINDS[lump], f"{name} {k}", narrowing=False) for k, r in enumerate(records)]
         )
-    c.leaffaces, c.leafbrushes = list(b.leaffaces), list(b.leafbrushes)
+    for lump in NUMBER_LUMPS:
+        setattr(c, LUMP_NAMES[lump], list(getattr(b, LUMP_NAMES[lump])))
     return c
 
 
 def narrow(b: Bsp) -> Bsp:
-    """the inverse of widen(), for tests: a QBSP map as IBSP. FormatError names the lump, the record and the field of
-    a value that does not fit the IBSP field (a bound that is not a whole number, an index above 65535, a signed value
-    outside 16 bits), and for a lump that is raw (not whole records)"""
-    if b.records != "QBSP":
-        msg = f"narrow() takes a QBSP record set, not {b.records}"
-        raise FormatError(msg)
-    raw = sorted(set(b.raw) & set(WIDENED))
-    if raw:
-        msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no IBSP twin"
-        raise FormatError(msg)
-    c = Bsp(ident=IDENT, version=b.version, layout=b.layout)
-    _shared_unchanged(b, c)
-    for lump, cls in LUMP_OF.items():
+    """a QBSP map as IBSP, the inverse of widen(). FormatError names the lump, the record and the field of a value the
+    IBSP field cannot hold (a bound that is not a whole number, an index above 65535, a signed value outside 16 bits),
+    and a widened lump that is not whole records"""
+    c = _start_twin(b, "IBSP")
+    for lump, (ibsp, _) in RECORD_PAIRS.items():
         name = LUMP_NAMES[lump]
-        setattr(
-            c,
-            name,
-            [_convert(r, cls, KINDS[cls], f"{name} {k}", narrowing=True) for k, r in enumerate(getattr(b, name))],
-        )
-    for lump in BARE_LUMPS:
+        records = getattr(b, name)
+        setattr(c, name, [_convert(r, ibsp, KINDS[lump], f"{name} {k}", narrowing=True) for k, r in enumerate(records)])
+    for lump in NUMBER_LUMPS:
         name = LUMP_NAMES[lump]
         for k, v in enumerate(getattr(b, name)):
-            if not _in_range("u16", v):
+            if not _fits("u16", v):
                 msg = f"{name} {k}: {v} does not fit the IBSP field"
                 raise FormatError(msg)
         setattr(c, name, list(getattr(b, name)))
     return c
 
 
-def _lump_slices(data: bytes) -> list[bytes]:
-    """a file's lumps, cut by its header"""
-    return [data[ofs : ofs + length] for ofs, length in (struct.unpack_from("<2i", data, 8 + 8 * i) for i in range(19))]
+def twin(ibsp: bytes) -> bytes:
+    """the QBSP twin of an IBSP map file: widen() of it, built"""
+    return widen(parse(ibsp)).build()
+
+
+def _lumps(data: bytes) -> list[bytes]:
+    """a file's lumps, cut where its header says"""
+    return [data[ofs : ofs + length] for ofs, length in _entries(data)]
 
 
 def _values_differ(lump: int, old: bytes, new: bytes) -> str:
-    """the first record whose values differ between a widened lump and its IBSP one (read with the lump's struct
-    formats, an int16 bound compared as the float it became), or a message on the counts; empty when all equal"""
+    """the first record whose values differ between an IBSP lump and its widened one (read with the lump's struct
+    formats; a 16-bit bound equals the float it became), or the counts when they differ; empty when all are equal"""
     old_fmt, new_fmt = WIDENED[lump]
     old_size, new_size = struct.calcsize(old_fmt), struct.calcsize(new_fmt)
     if len(old) % old_size or len(new) % new_size or len(old) // old_size != len(new) // new_size:
@@ -971,57 +967,46 @@ def _values_differ(lump: int, old: bytes, new: bytes) -> str:
         want = struct.unpack_from(old_fmt, old, k * old_size)
         got = struct.unpack_from(new_fmt, new, k * new_size)
         if want != got:
-            return f"record {k} is {got}, IBSP's is {want}"
+            return f"record {k} is {got}, the map's is {want}"
     return ""
 
 
-def lossless(ibsp: bytes) -> list[str]:
-    """the problems with the QBSP twin of an IBSP map file (empty: it is lossless): the header and the layout, the
-    twelve unchanged lumps byte for byte, the values of every record of the seven widened ones (read from the bytes
-    with the struct formats of the lumps, not through the container), the QBSP record sizes, the way back (narrow()
-    then build() is the file) and parse() then build() of the twin is the twin"""
-    problems: list[str] = []
-    twin = widen(parse(ibsp)).build()
-    old, new = _lump_slices(ibsp), _lump_slices(twin)
-    if twin[:4] != QBSP_IDENT or twin[4:8] != ibsp[4:8]:
-        problems.append("the twin's header is not QBSP and the map's version")
-    if parse(twin).layout != parse(ibsp).layout:
-        problems.append("the twin's layout (order, alignment, gaps, trailing bytes) is not the map's")
-    problems += [f"lump {LUMP_NAMES[i]} is not the map's bytes" for i in UNCHANGED if old[i] != new[i]]
-    for lump, size in QBSP_RECORD_SIZES.items():
-        if struct.calcsize(WIDENED[lump][1]) != size or item_size(lump, "QBSP") != size:
-            problems.append(f"lump {LUMP_NAMES[lump]}'s QBSP record is not {size} bytes")
-        message = _values_differ(lump, old[lump], new[lump])
-        if message:
-            problems.append(f"lump {LUMP_NAMES[lump]}: {message}")
-    if narrow(parse(twin)).build() != ibsp:
-        problems.append("narrow(parse(twin)).build() is not the map")
-    if parse(twin).build() != twin:
-        problems.append("build(parse(twin)) is not the twin")
+def lossless(ibsp: bytes, qbsp: bytes) -> list[str]:
+    """what keeps a QBSP file from being the lossless twin of an IBSP map file (empty: it is one): every value of the
+    seven widened lumps, read from both files with WIDENED's formats (apart from the Construct records, so that a
+    record whose fields are in the wrong order shows), and narrow() of it builds the map byte for byte, which covers
+    the header, the layout and the twelve unchanged lumps"""
+    try:
+        q = parse(qbsp)
+    except FormatError as e:
+        return [f"parse() refuses it: {e}"]
+    old, new = _lumps(ibsp), _lumps(qbsp)
+    differ = {lump: _values_differ(lump, old[lump], new[lump]) for lump in WIDENED}
+    problems = [f"lump {LUMP_NAMES[lump]}: {message}" for lump, message in differ.items() if message]
+    try:
+        if narrow(q).build() != ibsp:
+            problems.append("narrow() of it does not build the map")
+    except FormatError as e:
+        problems.append(f"narrow() refuses it: {e}")
     return problems
 
 
 def extremes() -> Bsp:
-    """a map (it need not load) with a record of each widened lump for each boundary value of each of its fields, the
+    """a map (it need not load) with a record of each widened lump for each boundary value of each narrower field, the
     other fields zero: 0, 1, 32767, 32768 and 65535 for an unsigned field, -32768, -1, 0 and 32767 for a signed one and
     a bound"""
     unsigned, signed = (0, 1, 0x7FFF, 0x8000, 0xFFFF), (-0x8000, -1, 0, 0x7FFF)
     values = {"u16": unsigned, "s16": signed, "bound": signed}
-    zero: dict[type, Any] = {
-        Node: Node(0, [0, 0], [0] * 3, [0] * 3, 0, 0),
-        Leaf: Leaf(0, 0, 0, [0] * 3, [0] * 3, 0, 0, 0, 0),
-        Face: Face(0, 0, 0, 0, 0, [0] * MAXLIGHTMAPS, 0),
-        Edge: Edge([0, 0]),
-        Brushside: Brushside(0, 0),
-    }
     b = Bsp()
-    for lump, cls in LUMP_OF.items():
+    for lump, (ibsp, _) in RECORD_PAIRS.items():
+        item = DataclassStruct(ibsp)
         records = getattr(b, LUMP_NAMES[lump])
-        for name, kind in KINDS[cls].items():
-            width = len(getattr(zero[cls], name)) if isinstance(getattr(zero[cls], name), list) else 0
+        for name, kind in KINDS[lump].items():
+            zero = getattr(item.parse(bytes(item.sizeof())), name)
+            width = len(zero) if isinstance(zero, list) else 0
             for v in values[kind]:
                 for k in range(max(width, 1)):
-                    r: DataclassMixin = copy.deepcopy(zero[cls])
+                    r = item.parse(bytes(item.sizeof()))
                     if width:
                         getattr(r, name)[k] = v
                     else:

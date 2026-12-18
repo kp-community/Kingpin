@@ -120,7 +120,7 @@ def _world(root: Path) -> None:
 
 
 def _images(root: Path) -> None:
-    """gen_img: the two-room map whose floor is a 48 x 40 TGA (not a power of two) with a .props that turns on the
+    """the textures of gen_img (ROOMS): its floor is a 48 x 40 TGA (not a power of two) with a .props that turns on the
     clarity filter"""
     _textures(root, "genimg", (0, 0, 0))
     write(root, "textures/genimg/floor.tga", texture((90, 110, 90), (60, 80, 60), 48, 40, cell=6))
