@@ -3098,7 +3098,7 @@ void CL_LagFrameEnd (void)
 		lag_cur.lerp = cl.lerpfrac;
 		lag_cur.yaw = cl.refdef.viewangles[YAW];
 		lag_cur.pitch = cl.refdef.viewangles[PITCH];
-		VectorCopy (cl.predicted_origin, lag_cur.org);
+		VectorCopy (cl.pred.origin, lag_cur.org);
 	}
 	lag_rec[lag_n++] = lag_cur;
 	if (lag_cur.ran && cls.state == ca_active)

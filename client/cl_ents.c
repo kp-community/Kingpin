@@ -1000,10 +1000,10 @@ void CL_ParseFrame (void)
 		{
 			cls.state = ca_active;
 			cl.force_refdef = true;
-			cl.predicted_origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
-			cl.predicted_origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
-			cl.predicted_origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
-			VectorCopy (cl.frame.playerstate.viewangles, cl.predicted_angles);
+			cl.pred.origin[0] = cl.frame.playerstate.pmove.origin[0]*0.125;
+			cl.pred.origin[1] = cl.frame.playerstate.pmove.origin[1]*0.125;
+			cl.pred.origin[2] = cl.frame.playerstate.pmove.origin[2]*0.125;
+			VectorCopy (cl.frame.playerstate.viewangles, cl.pred.angles);
 			if (cls.disable_servercount != cl.servercount
 				&& cl.refresh_prepped)
 				SCR_EndLoadingPlaque ();	// get rid of loading plaque
@@ -2096,7 +2096,7 @@ void CL_AddPacketEntities (frame_t *frame)
 				ramp = wobble_kick_time;
 				for (i=0 ; i<3 ; i++)
 				{
-					nv = wobble_target[i] + cl.kp_vehicle_vec[i];
+					nv = wobble_target[i] + cl.pred.vehicle_vec[i];
 					wobble_target[i] = nv;
 					diff = nv - wobble_angles[i];
 					if (pm_type == PM_BIKE)
@@ -2112,7 +2112,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						sp = amp;
 					else
 					{
-						sp = fabs (wobble_angles[i] - cl.kp_vehicle_vec[i]);
+						sp = fabs (wobble_angles[i] - cl.pred.vehicle_vec[i]);
 						if (amp * 0.25 < sp)
 							sp = (sp / amp) * 5.0;
 						else if (sp < 3.0 && fabs (wobble_angles[i]) < 1.5)
@@ -2161,7 +2161,7 @@ void CL_AddPacketEntities (frame_t *frame)
 					else
 						wobble_angles[i] = cls.frametime * wobble_velocity[i] + wobble_angles[i];
 					ent.angles[i] = wobble_angles[i] + ent.angles[i];
-					wobble_target[i] = nv - cl.kp_vehicle_vec[i];
+					wobble_target[i] = nv - cl.pred.vehicle_vec[i];
 				}
 				if (cls.frametime > 0)
 					VectorCopy (va, wobble_old_viewangles);
@@ -2679,15 +2679,15 @@ void CL_CalcViewValues (void)
 		backlerp = 1.0 - cl.lerpfrac;		// the prediction error runs out within the interval
 		for (i=0 ; i<3 ; i++)
 		{
-			cl.refdef.vieworg[i] = cl.predicted_origin[i] + ops->viewoffset[i] 
+			cl.refdef.vieworg[i] = cl.pred.origin[i] + ops->viewoffset[i]
 				+ lerp * (ps->viewoffset[i] - ops->viewoffset[i])
-				- backlerp * cl.prediction_error[i];
+				- backlerp * cl.pred.error[i];
 		}
 
 		// smooth out stair climbing
-		delta = cls.realtime - cl.predicted_step_time;
+		delta = cls.realtime - cl.pred.step_time;
 		if (delta < 100)
-			cl.refdef.vieworg[2] -= cl.predicted_step * (100 - delta) * 0.01;
+			cl.refdef.vieworg[2] -= cl.pred.step * (100 - delta) * 0.01;
 	}
 	else
 	{	// just use interpolated values
@@ -2701,7 +2701,7 @@ void CL_CalcViewValues (void)
 	if ( ps->pmove.pm_type < PM_DEAD && !cl.attractloop )
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
-			cl.refdef.viewangles[i] = cl.predicted_angles[i];
+			cl.refdef.viewangles[i] = cl.pred.angles[i];
 	}
 	else
 	{	// just use interpolated values
