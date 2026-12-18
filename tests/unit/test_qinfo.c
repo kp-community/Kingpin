@@ -41,19 +41,11 @@ See the GNU General Public License for more details.
 //                       total 512 refused               the message, unchanged (engine form)    set_total_512_refused
 //                       total 513 refused               the message, unchanged                  set_total_513_refused
 //                       high bit, control characters    bit 7 cleared; below 32 and 127 dropped set_characters_filtered
-//   Info_Validate       contains '"'; contains ';'      false                                   validate_quote_semicolon
-//                       no "skin" key                   false                                   validate_no_skin
-//                       skin without '/'                false                                   validate_no_slash
-//                       skin starts with '/'            false                                   validate_leading_slash
-//                       last part 11, 10, 12 characters true; false; false                      validate_last_part_length
-//                       two slashes, valid last part    true                                    validate_two_slashes
 //
 // The renderer's copy (ref_gl/q_shared.c) is tested with this file too (KP_UNIT_REF_COPY). Its Info_SetValueForKey refuses
 // only above 512, so a total of 512 writes one byte past the end of the string; that check is not run on that copy.
 #include "acutest.h"
 #include "fakes.h"
-
-#define SKIN_OK	"male_thug/018 016 010"
 
 static int same (const char *a, const char *b)
 {
@@ -353,62 +345,6 @@ static void test_set_characters_filtered (void)
 	TEST_CHECK (same (s, "\\a\\xyz\\b\\piqr s"));
 }
 
-static void test_validate_quote_semicolon (void)
-{
-	char	quote[] = "\\skin\\" SKIN_OK "\\n\\a\"b";
-	char	semi[] = "\\skin\\" SKIN_OK "\\n\\a;b";
-
-	Fake_Reset ();
-	TEST_CHECK (!Info_Validate (quote));
-	TEST_CHECK (!Info_Validate (semi));
-}
-
-static void test_validate_no_skin (void)
-{
-	char	s[] = "\\name\\player";
-	char	empty[] = "";
-
-	Fake_Reset ();
-	TEST_CHECK (!Info_Validate (s));
-	TEST_CHECK (!Info_Validate (empty));
-}
-
-static void test_validate_no_slash (void)
-{
-	char	s[] = "\\skin\\male_thug_018 016 010";
-
-	Fake_Reset ();
-	TEST_CHECK (!Info_Validate (s));
-}
-
-static void test_validate_leading_slash (void)
-{
-	char	s[] = "\\skin\\/018 016 010";
-
-	Fake_Reset ();
-	TEST_CHECK (!Info_Validate (s));
-}
-
-static void test_validate_last_part_length (void)
-{
-	char	ok[] = "\\skin\\" SKIN_OK;
-	char	ten[] = "\\skin\\male_thug/018 016 01";
-	char	twelve[] = "\\skin\\male_thug/018 016 0101";
-
-	Fake_Reset ();
-	TEST_CHECK (Info_Validate (ok));
-	TEST_CHECK (!Info_Validate (ten));
-	TEST_CHECK (!Info_Validate (twelve));
-}
-
-static void test_validate_two_slashes (void)
-{
-	char	s[] = "\\skin\\male/thug/018 016 010";
-
-	Fake_Reset ();
-	TEST_CHECK (Info_Validate (s));
-}
-
 TEST_LIST = {
 	{ "value_positions", test_value_positions },
 	{ "value_missing", test_value_missing },
@@ -437,11 +373,5 @@ TEST_LIST = {
 #endif
 	{ "set_total_513_refused", test_set_total_513_refused },
 	{ "set_characters_filtered", test_set_characters_filtered },
-	{ "validate_quote_semicolon", test_validate_quote_semicolon },
-	{ "validate_no_skin", test_validate_no_skin },
-	{ "validate_no_slash", test_validate_no_slash },
-	{ "validate_leading_slash", test_validate_leading_slash },
-	{ "validate_last_part_length", test_validate_last_part_length },
-	{ "validate_two_slashes", test_validate_two_slashes },
 	{ NULL, NULL }
 };

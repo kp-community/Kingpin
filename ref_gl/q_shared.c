@@ -1178,34 +1178,6 @@ void Info_RemoveKey (char *s, char *key)
 }
 
 
-/*
-==================
-Info_Validate
-
-Some characters are illegal in info strings because they
-can mess up the server's parsing
-==================
-*/
-qboolean Info_Validate (char *info)
-{
-	char	*skin, *first_slash;
-
-	if (strstr (info, "\""))
-		return false;
-	if (strstr (info, ";"))
-		return false;
-
-	// the skin must be "model/" followed by an 11 character name
-	skin = Info_ValueForKey (info, "skin");
-	first_slash = strchr (skin, '/');
-	if (!first_slash || first_slash == skin)
-		return false;
-	if (strlen (strrchr (skin, '/')) != 12)
-		return false;
-
-	return true;
-}
-
 void Info_SetValueForKey (char *s, char *key, char *value)
 {
 	char	newi[MAX_INFO_STRING], *v;
