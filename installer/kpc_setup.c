@@ -22,15 +22,13 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 #include <wchar.h>
 
-#define DIR_CHARS	MAX_PATH
-
 // a game folder holds kingpin.exe and main\pak0.pak
 static BOOL IsKingpinDir (const wchar_t *dir)
 {
 	static const wchar_t *const files[] = { L"kingpin.exe", L"main\\pak0.pak" };
 	const size_t	len = wcslen (dir);
 	const wchar_t	*sep = (len && dir[len - 1] == L'\\') ? L"" : L"\\";
-	wchar_t			path[DIR_CHARS];
+	wchar_t			path[MAX_PATH];
 	DWORD			attr;
 	int				i;
 
@@ -38,7 +36,7 @@ static BOOL IsKingpinDir (const wchar_t *dir)
 		return FALSE;
 	for (i = 0; i < ARRAYSIZE (files); i++)
 	{
-		if (swprintf (path, DIR_CHARS, L"%s%s%s", dir, sep, files[i]) < 0)
+		if (swprintf (path, MAX_PATH, L"%s%s%s", dir, sep, files[i]) < 0)
 			return FALSE;
 		attr = GetFileAttributesW (path);
 		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
@@ -51,7 +49,7 @@ static BOOL IsKingpinDir (const wchar_t *dir)
 static BOOL FromRegistry (const wchar_t *key, const wchar_t *name, REGSAM view, wchar_t *dir)
 {
 	HKEY	h;
-	DWORD	bytes = DIR_CHARS * sizeof (wchar_t);
+	DWORD	bytes = MAX_PATH * sizeof (wchar_t);
 	LSTATUS	r;
 
 	if (RegOpenKeyExW (HKEY_LOCAL_MACHINE, key, 0, KEY_QUERY_VALUE | view, &h) != ERROR_SUCCESS)
@@ -73,7 +71,7 @@ static BOOL FromGog (wchar_t *dir)
 		return FALSE;
 	for (i = 0; !found; i++)
 	{
-		DWORD bytes = DIR_CHARS * sizeof (wchar_t);
+		DWORD bytes = MAX_PATH * sizeof (wchar_t);
 
 		len = ARRAYSIZE (id);
 		if (RegEnumKeyExW (games, i, id, &len, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
@@ -102,7 +100,7 @@ static BOOL FromDrives (wchar_t *dir)
 		if (GetDriveTypeW (root) != DRIVE_FIXED)
 			continue;
 		for (f = 0; f < ARRAYSIZE (folders); f++)
-			if (swprintf (dir, DIR_CHARS, L"%s%s", root, folders[f]) >= 0 && IsKingpinDir (dir))
+			if (swprintf (dir, MAX_PATH, L"%s%s", root, folders[f]) >= 0 && IsKingpinDir (dir))
 				return TRUE;
 	}
 	return FALSE;
@@ -112,7 +110,7 @@ static BOOL FromDrives (wchar_t *dir)
 UINT __stdcall FindKingpin (MSIHANDLE install)
 {
 	static const wchar_t steam[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App 38430";
-	wchar_t	dir[DIR_CHARS];
+	wchar_t	dir[MAX_PATH];
 	DWORD	len = ARRAYSIZE (dir);
 	UINT	r = MsiGetPropertyW (install, L"KINGPINDIR", dir, &len);
 
@@ -128,7 +126,7 @@ UINT __stdcall FindKingpin (MSIHANDLE install)
 
 UINT __stdcall CheckKingpin (MSIHANDLE install)
 {
-	wchar_t	dir[DIR_CHARS];
+	wchar_t	dir[MAX_PATH];
 	DWORD	len = ARRAYSIZE (dir);
 	const BOOL ok = MsiGetPropertyW (install, L"KINGPINDIR", dir, &len) == ERROR_SUCCESS && IsKingpinDir (dir);
 

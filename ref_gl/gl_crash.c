@@ -722,6 +722,22 @@ typedef BOOL (WINAPI *symfromaddr_t) (HANDLE, DWORD64, DWORD64 *, void *);
 typedef BOOL (WINAPI *symline_t) (HANDLE, DWORD64, DWORD *, void *);
 typedef BOOL (WINAPI *symcleanup_t) (HANDLE);
 
+// the prefix of this DLL's addresses in a report ("<name>+0x", the name it was linked as) and the name of its PDB
+static qboolean CR_OwnNames (char *prefix, int prefixsize, char *pdb, int pdbsize)
+{
+	DWORD_PTR	base;
+	char		module[64], *ext;
+
+	if (!CR_ModuleOf (cr_base, &base, module, sizeof (module)))
+		return false;
+	Com_sprintf (prefix, prefixsize, "%s+0x", module);
+	ext = strrchr (module, '.');
+	if (ext)
+		*ext = 0;
+	Com_sprintf (pdb, pdbsize, "%s.pdb", module);
+	return true;
+}
+
 // names for the renderer addresses of a crash report written by this same build (needs the PDB beside the DLL)
 static void CR_Symbolise (const char *folder)
 {
@@ -732,9 +748,7 @@ static void CR_Symbolise (const char *folder)
 	symline_t		sym_line;
 	symcleanup_t	sym_clean;
 	HANDLE			h = (HANDLE)(INT_PTR)0x4B505247;
-	char			path[MAX_PATH], dir[MAX_PATH], pdb[64], module[64], prefix[72], *data, *p, *slash, *ext;
-	DWORD_PTR		base;
-	size_t			prefixlen;
+	char			path[MAX_PATH], dir[MAX_PATH], pdb[64], prefix[72], *data, *p, *slash;
 	FILE			*f;
 	long			len;
 	int				n = 0;
@@ -768,24 +782,13 @@ static void CR_Symbolise (const char *folder)
 	data[len] = 0;
 	fclose (f);
 
-	// only a report of this exact build: another build's addresses mean other functions
-	if (!strstr (data, CR_BuildString ()))
+	// only a report of this exact build: another build's addresses mean other functions. Without the PDB beside the
+	// DLL dbghelp would fall back to the export names, which name the wrong functions
+	if (!strstr (data, CR_BuildString ()) || !CR_OwnNames (prefix, sizeof (prefix), pdb, sizeof (pdb)))
 	{
 		free (data);
 		return;
 	}
-
-	// the DLL's name as the report writes it ("<name>+0x...", the name it was linked as), and the PDB of that name
-	// beside it: without the PDB dbghelp would fall back to the export names, which name the wrong functions
-	if (!CR_ModuleOf (cr_base, &base, module, sizeof (module)))
-	{
-		free (data);
-		return;
-	}
-	Com_sprintf (prefix, sizeof (prefix), "%s+0x", module);
-	prefixlen = strlen (prefix);
-	ext = strrchr (module, '.');
-	Com_sprintf (pdb, sizeof (pdb), "%.*s.pdb", ext ? (int)(ext - module) : (int)strlen (module), module);
 	Cpy (dir, cr_dllpath, sizeof (dir));
 	slash = strrchr (dir, '\\');
 	if (slash)
@@ -813,7 +816,7 @@ static void CR_Symbolise (const char *folder)
 				DWORD64 value, address; DWORD reg, scope, tag, namelen, maxnamelen; char name[256]; } sym;
 			struct { DWORD size; void *key; DWORD line; char *file; DWORD64 address; } line;
 			DWORD64	disp = 0;
-			DWORD	off = strtoul (p + prefixlen, NULL, 16), ldisp = 0;
+			DWORD	off = strtoul (p + strlen (prefix), NULL, 16), ldisp = 0;
 			int		k;
 
 			for (k = 0; k < n && seen[k] != off; k++)
@@ -827,16 +830,16 @@ static void CR_Symbolise (const char *folder)
 			memset (&line, 0, sizeof (line));
 			line.size = sizeof (line);
 			if (!sym_from (h, cr_base + off, &disp, &sym))
-				CR_Text ("%s+0x%08lX  ?\r\n", module, off);
+				CR_Text ("%s%08lX  ?\r\n", prefix, off);
 			else if (sym_line (h, cr_base + off, &ldisp, &line))
 			{
 				// the file name only: the folders are those of the computer that built the DLL
 				const char	*file = strrchr (line.file, '\\') ? strrchr (line.file, '\\') + 1 : line.file;
 
-				CR_Text ("%s+0x%08lX  %s+0x%lX  %s:%lu\r\n", module, off, sym.name, (DWORD)disp, file, line.line);
+				CR_Text ("%s%08lX  %s+0x%lX  %s:%lu\r\n", prefix, off, sym.name, (DWORD)disp, file, line.line);
 			}
 			else
-				CR_Text ("%s+0x%08lX  %s+0x%lX\r\n", module, off, sym.name, (DWORD)disp);
+				CR_Text ("%s%08lX  %s+0x%lX\r\n", prefix, off, sym.name, (DWORD)disp);
 			if (++n >= 64)
 				break;
 		}
