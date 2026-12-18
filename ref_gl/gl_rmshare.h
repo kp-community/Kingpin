@@ -33,18 +33,6 @@ int			Gltf_AccessorsFit (const struct cgltf_data *data, char *msg, int msgsize);
 // the original's sfx entries attached to the replacement's vertices: data == NULL (an MD3) uses the automatic rule only (nearest vertex)
 void		Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig, const struct cgltf_data *data, const struct cgltf_node *mesh_node, const char *name, int verbose);
 
-// the frame mapping (X.frames, kp-docs, Modding > Animation, "Mapping game frames to clips"): one `range FIRST COUNT CLIP START [END]` line
-typedef struct
-{
-	int		first, count;
-	char	clip[32];
-	float	t0, t1;
-}	skel_mapline_t;
-
-#define SKEL_MAX_MAPLINES	1024
-
-// the range lines of a mapping text (other .frames keywords skipped): 1, else 0 and msg
-int			Skel_ParseMapping (const char *text, skel_mapline_t *lines, int *nlines, char *msg, int msgsize);
 // X.frames beside the model name (X.mdx -> X.frames), else extras.kingpin.frames of node (NULL: X.frames only): 1 found, 0 none, -1 error (msg)
 int			Gltf_MappingText (const char *name, const struct cgltf_node *node, char *text, int size, char *msg, int msgsize);
 

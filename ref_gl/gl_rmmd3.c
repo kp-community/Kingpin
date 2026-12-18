@@ -425,20 +425,20 @@ static void Md3_FreePlan (md3plan_t *pl)
 static int Md3_FramePlan (const char *name, const md3view_t *v, int orignf, md3plan_t *pl, rm_error_t *err)
 {
 	char			*text = NULL, msg[200];
-	skel_mapline_t	*lines = NULL;
+	frm_range_t	*lines = NULL;
 	int				nlines = 0, have, f, i, ok = 0, nf;
 	float			dur = (v->nframes - 1) * 0.1f;		// the clip md3: frame i at i / 10 s
 
 	memset (pl, 0, sizeof(*pl));
-	text = (char *)malloc (MAPPING_MAX_TEXT + 1);
-	lines = (skel_mapline_t *)malloc (SKEL_MAX_MAPLINES * sizeof(skel_mapline_t));
+	text = (char *)malloc (FRM_MAX_TEXT + 1);
+	lines = (frm_range_t *)malloc (FRM_MAX_RANGES * sizeof(frm_range_t));
 	if (!text || !lines)
 	{
 		Md3_Fail (err, name, "out of memory");
 		goto done;
 	}
-	have = Gltf_MappingText (name, NULL, text, MAPPING_MAX_TEXT + 1, msg, sizeof(msg));
-	if (have < 0 || (have && !Skel_ParseMapping (text, lines, &nlines, msg, sizeof(msg))))
+	have = Gltf_MappingText (name, NULL, text, FRM_MAX_TEXT + 1, msg, sizeof(msg));
+	if (have < 0 || (have && !FRM_ParseRanges (text, lines, &nlines, msg, sizeof(msg))))
 	{
 		Md3_Fail (err, name, "%s", msg);
 		goto done;
@@ -483,7 +483,7 @@ static int Md3_FramePlan (const char *name, const md3view_t *v, int orignf, md3p
 	}
 	for (i = 0; i < nlines; i++)
 	{
-		const skel_mapline_t	*m = &lines[i];
+		const frm_range_t	*m = &lines[i];
 
 		if (_stricmp (m->clip, "md3"))
 		{

@@ -1161,7 +1161,7 @@ containers. `kploader` runs `RM_LoadGltf` the way the engine does (a sizing pass
 original model made by `RM_Load` from the generated `.md2` or `.mdx` beside it (loader `gltf`), reports the model it
 built (counts, the first positions, the indexes, the parts, the materials, the emitters, and for a skeleton the joints,
 the clips and the frame to range mapping) or the refusal's text, and the lines the loader printed through `rm_diag`.
-`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`Skel_ParseMapping`,
+`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`FRM_ParseRanges`,
 `Gltf_NameSubobject`, `Gltf_EmitterNodeNumber`) on a text, and the loader `model` registers the original model with a file
 beside it as the client does, for the lookup, the order and the fall back to the original with its console line. The
 cases cover the container and the buffers (the sizes, the chunks, the paths and URIs), the
