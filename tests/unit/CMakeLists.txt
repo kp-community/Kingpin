@@ -30,6 +30,7 @@ foreach(copy game ref_gl)
 	target_include_directories(test_qmath_${copy} PRIVATE ../../${copy})
 endforeach()
 
+kp_unit_test(skins ../../client/cl_skins.c)
 kp_unit_test(netchan ../../qcommon/net_chan.c ../../qcommon/msg.c)
 kp_unit_test(master ../../client/cl_master.c ../../client/cl_srvlist.c fake_tcp.c)
 kp_unit_test(srvlist ../../client/cl_srvlist.c)

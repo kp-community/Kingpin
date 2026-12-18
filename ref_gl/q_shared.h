@@ -890,16 +890,13 @@ extern	vec3_t monster_flash_offset [];
 #define	SFX_RIPPLE_WIDTH	8
 #define	SFX_RIPPLE_HEIGHT	8
 
-#define	SFX_FLAG_GRAVITY					1		// falls
 #define	SFX_FLAG_SURFACE_EFFECT				2		// velocity holds the surface normal; full alpha while fading in
 #define	SFX_FLAG_NO_FLIP					4		// never mirror the S coordinate
-#define	SFX_FLAG_LIGHTFLARE					8		// no depth test, faces the view
 #define	SFX_FLAG_DEPTHHACK					16
 #define	SFX_FLAG_UPRIGHT					32		// e.g. barrel fire
 #define	SFX_FLAG_VEL_IS_ANGLES				64
 #define	SFX_FLAG_ADDITIVE_BLEND				128
 #define	SFX_FLAG_ALPHA_IS_FRAME				256
-#define	SFX_FLAG_VEL_IS_COLOR_MODULATION	512
 #define	SFX_FLAG_CLOSE_CULL					1024
 
 #define	SFX_GRAVITY		100.0
