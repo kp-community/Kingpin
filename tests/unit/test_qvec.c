@@ -50,7 +50,7 @@ See the GNU General Public License for more details.
 //   PerpendicularVector of each axis                    x gives y, y and z give x               perpendicular_axes
 //                       of a diagonal                   (1,1,1) / sqrt 3: unit and orthogonal   perpendicular_diagonal
 //   ProjectPointOnPlane a point off the plane           along z, a unit diagonal                project_off_plane
-//                       a normal that is not a unit     (0,0,2); (1,1,1): off the plane, as written  project_non_unit
+//                       a normal that is not a unit     (0,0,2); (1,1,1): outside the contract  project_non_unit
 //                       a point on the plane            unchanged                               project_on_plane
 //   R_ConcatRotations   identity on each side           M * I = I * M = M                       concat_rotations_identity
 //                       a product, the order            M * M; A * B and B * A                  concat_rotations_order
@@ -62,13 +62,15 @@ See the GNU General Public License for more details.
 //                       angles from the network short   multiples of 360/65536, exact           diff_network_shorts
 //                       one operand outside 0..360      (-720,0); (0,540): one wrap only        diff_outside_range
 //                       NaN in                          either operand, NaN out                 diff_nan
-//                       the rounding of the engine form the pair of bits below, 0x428f7bf8      diff_engine_rounding
+//                       one rounding, not two           the pair of bits below, 0x428f7bf8      diff_engine_rounding
 //   vectoangles         the four horizontal axes        yaw 0, 180, 90, 270, pitch 0            angles_axes
 //                       straight up, down, the zero     pitch -90, -270, -270, yaw 0            angles_vertical
 //                       negative yaw wraps              (1,-1,0), (-1,-1,0)                     angles_yaw_wraps
 //                       the eight diagonal octants      yaw 45..315, pitch -35.26 or -324.74    angles_octants
 //                       nearly vertical                 tiny x, y; x and y that square to zero  angles_nearly_vertical
 //                       length does not matter          (10,10,10); (1000,0,1000)               angles_length_ignored
+//                       computed in double, then stored (1,8,9): yaw 0x42a5bffe, pitch          angles_double
+//                       as a float                      0xc2409550; in float each is a step off
 //   VectorScale         by 0, 1, -1, 0.5                (1,-2,3)                                scale_factors
 //                       in place                        in == out                               scale_in_place
 //                       infinity and NaN pass through   scale inf, scale NaN, input inf         scale_not_finite
@@ -134,7 +136,7 @@ static void test_normalize_lengths (void)
 }
 
 // the squares are summed in float: 1e19 squared fits, 1e30 squared is infinity, so the length is infinity and the
-// vector is scaled by 0
+// vector is scaled by 0: a zero direction rather than NaN (the original game's formula; no map coordinate comes near)
 static void test_normalize_huge (void)
 {
 	vec3_t	big = { 1e19f, 0, 0 };
@@ -146,6 +148,8 @@ static void test_normalize_huge (void)
 	TEST_CHECK (isinf (VectorNormalize (too_big)) && same3 (too_big, 0, 0, 0));
 }
 
+// the zero vector leaves the output as it was, as in the original game: the callers check the length returned, or
+// keep the direction they had (pmove's steering)
 static void test_normalize2_zero (void)
 {
 	vec3_t	v = { 0, 0, 0 };
@@ -393,7 +397,7 @@ static void test_anglemod_steps (void)
 	Fake_Reset ();
 	TEST_CHECK (anglemod (0) == 0);
 	TEST_CHECK (anglemod (360) == 0);
-	TEST_CHECK (anglemod (-0.001f) == 0);						// truncated toward zero: 0 and not 360
+	TEST_CHECK (anglemod (-0.001f) == 0);						// truncated toward zero: 0, the same angle as 360
 	TEST_CHECK (anglemod (-0.01f) == 65535 * (45.0f / 8192));	// -1 step is 359.99451
 	TEST_CHECK (anglemod (720.5f) == 91 * (45.0f / 8192));
 	TEST_CHECK (anglemod (0.5f) == 91 * (45.0f / 8192));
@@ -404,7 +408,7 @@ static void test_lerp_seam (void)
 	Fake_Reset ();
 	TEST_CHECK (LerpAngle (170, -170, 0) == 170);
 	TEST_CHECK (LerpAngle (170, -170, 0.5f) == 180);
-	TEST_CHECK (LerpAngle (170, -170, 1) == 190);		// not -170: the result is not wrapped
+	TEST_CHECK (LerpAngle (170, -170, 1) == 190);		// not wrapped: 190 is the same direction as -170
 	TEST_CHECK (LerpAngle (-170, 170, 0) == -170);
 	TEST_CHECK (LerpAngle (-170, 170, 0.5f) == -180);
 	TEST_CHECK (LerpAngle (-170, 170, 1) == -190);
@@ -511,8 +515,9 @@ static void test_project_off_plane (void)
 	TEST_CHECK (near3 (out, 2, -1, -1));
 }
 
-// the normal is divided by its squared length twice (once in the distance, once in the normal), so a normal that is
-// not a unit vector gives a point that is not on the plane: (1,2,3) on the plane of (0,0,2) is (1,2,2.25), not (1,2,0)
+// the function takes a unit normal: its one caller, PerpendicularVector, passes one (a normalised direction). A longer
+// normal is divided by its squared length twice, so the point does not land on the plane: (1,2,3) on the plane of
+// (0,0,2) is (1,2,2.25). The original game's formula, kept; the case shows any change to it
 static void test_project_non_unit (void)
 {
 	vec3_t	long_z = { 0, 0, 2 }, diagonal = { 1, 1, 1 };
@@ -664,7 +669,8 @@ static void test_diff_nan (void)
 	TEST_CHECK (isnan (AngleDiff (0, NAN)));
 }
 
-// the engine's form takes a1 - a2 first and rounds once; the renderer's copy rounds after the wrap as well
+// a1 - a2 is taken first and the difference wrapped: one rounding. Wrapping a1 before subtracting rounds twice and
+// gives 0x428f7bfc for this pair
 static void test_diff_engine_rounding (void)
 {
 	Fake_Reset ();
@@ -743,6 +749,21 @@ static void test_angles_length_ignored (void)
 	check_angles (10, 10, 10, -35.2643897f, 45);
 	check_angles (1000, 0, 1000, -45, 0);
 	check_angles (0.001f, 0, 0.001f, -45, 0);
+}
+
+// the angles are worked out in double and stored as floats: for (1,8,9) the yaw is 82.8749837 (0x42a5bffe) and the
+// pitch -48.145813 (0xc2409550), each well inside its float's rounding interval, so any C library gives them; worked
+// out in float each would be a neighbouring float
+static void test_angles_double (void)
+{
+	vec3_t	dir = { 1, 8, 9 };
+	vec3_t	angles;
+
+	Fake_Reset ();
+	vectoangles (dir, angles);
+	TEST_CHECK (float_to_bits (angles[YAW]) == 0x42a5bffe);
+	TEST_CHECK (float_to_bits (angles[PITCH]) == 0xc2409550);
+	TEST_CHECK (angles[ROLL] == 0);
 }
 
 static void test_scale_factors (void)
@@ -868,6 +889,7 @@ TEST_LIST = {
 	{ "angles_octants", test_angles_octants },
 	{ "angles_nearly_vertical", test_angles_nearly_vertical },
 	{ "angles_length_ignored", test_angles_length_ignored },
+	{ "angles_double", test_angles_double },
 	{ "scale_factors", test_scale_factors },
 	{ "scale_in_place", test_scale_in_place },
 	{ "scale_not_finite", test_scale_not_finite },

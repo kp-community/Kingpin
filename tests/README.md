@@ -1254,7 +1254,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_qvec.c` | the shared vector, angle and rotation maths, built twice as `test_qmath.c` is (`unit.qvec_game`, `unit.qvec_ref_gl`): angle differences, `vectoangles`, `VectorScale`, `VectorDistance`, normalising, cross products, bounds, `AngleVectors`, rotations and planes |
 | `unit/test_qtext.c` | the shared text functions: the two tokenizers (limits, comments, quotes), the case-folding comparisons, `Com_sprintf`, `va`, `kp_strlwr` and the path functions (`unit.qtext_game`, `unit.qtext_ref_gl`) |
 | `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer; `unit.qinfo_game`, `unit.qinfo_ref_gl`) |
-| `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence (`unit.qrand_game`, `unit.qrand_ref_gl`), and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
+| `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence, and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` (`unit.qrand_game`, `unit.qrand_ref_gl`, `unit.qbytes_game`, `unit.qbytes_ref_gl`) |
 
 A test file starts with its partition table, a comment listing each function, each partition of its inputs, a representative
 input and the case that covers it, so a reviewer can check the table against the cases. The `_ref_gl` programs build the same

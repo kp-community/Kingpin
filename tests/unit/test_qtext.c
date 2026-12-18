@@ -29,9 +29,10 @@ See the GNU General Public License for more details.
 //                       quote inside a word            ab"c is one word                            parse_quote_in_word
 //                       the text pointer               just past the token, on the separator       parse_advances
 //                       com_token                      holds the result, is the result             parse_com_token
-//                       bytes 0x80 and over            part of a word, as in UTF-8 text        parse_high_bytes
+//                       bytes 0x80 and over            part of a word, as in UTF-8 text            parse_high_bytes
 //   COM_Parse256        NULL text                      returns "", the text stays NULL             parse256_null
 //                       empty, white space, comment    the text becomes NULL                       parse256_blank_and_comments
+//                       "/" and "/x"                   words                                       parse256_slash_words
 //                       plain word length              255 fits; 256 and 257 come back empty       parse256_word_limit
 //                       quoted token                   "", with spaces, // inside, unterminated    parse256_quoted
 //                       quoted token length            256 fits; 257 and 300 are cut to 256        parse256_quoted_limit
@@ -39,10 +40,11 @@ See the GNU General Public License for more details.
 //                       bytes 0x80 and over            part of a word, as in UTF-8 text            parse256_high_bytes
 //   Q_strcasecmp        equal ignoring case            "Kingpin" "kINGPIN"                         strcasecmp_equal
 //                       one a prefix of the other      "ab" "abc", both ways                       strcasecmp_prefix
-//                       different                      the result is -1 both ways                  strcasecmp_differs
+//                       different                      -1 both ways (callers test only for 0)      strcasecmp_differs
 //                       '_' against a letter           "_" "a" and "a" "_": -1 both ways           strcasecmp_underscore
 //   Q_strncasecmp       n = 0                          different strings are equal                 strncasecmp_limit
 //                       n cuts the compare             "abcd" "ABxy" with 2 and 3                  strncasecmp_limit
+//                       past 'z', bytes 0x80 and over  '{' '[' and 0xe9 0xc9 differ: only A-Z fold  strncasecmp_not_letters
 //   Q_stricmp           equal ignoring case            "Kingpin" "kINGPIN"                         stricmp_equal
 //                       sign of the result             "a" "b" negative, "b" "a" positive          stricmp_sign
 //                       one a prefix of the other      "ab" "abc"                                  stricmp_sign
@@ -73,7 +75,7 @@ See the GNU General Public License for more details.
 //                       keeps when present             "q2dm1.bsp"                                 path_default_extension
 //                       dot in a folder name           "a.b/c"                                     path_default_extension
 //                       dot at the first position      ".c": not seen                              path_default_extension
-//                       empty input                    "" gets the extension                       path_default_extension
+//                       empty input                    "" gets the extension, even after a dot     path_default_extension_empty
 #include <string.h>
 
 #include "acutest.h"
@@ -311,6 +313,22 @@ static void test_parse256_quoted_limit (void)
 	check_length (COM_Parse256, 1, 300, 256);
 }
 
+static void test_parse256_slash_words (void)
+{
+	const char	*want[] = { "/", "/x", "y", NULL };
+
+	Fake_Reset ();
+	check_sequence (COM_Parse256, "/ /x y", want);
+}
+
+static void test_parse256_high_bytes (void)
+{
+	const char	*want[] = { "caf\xc3\xa9", "\x80x", "\xff y", NULL };
+
+	Fake_Reset ();
+	check_sequence (COM_Parse256, "caf\xc3\xa9 \x80x \"\xff y\"", want);
+}
+
 static void test_parse256_own_buffer (void)
 {
 	char	src[] = "word";
@@ -323,14 +341,6 @@ static void test_parse256_own_buffer (void)
 	TEST_CHECK (token != com_token);
 	TEST_CHECK (strcmp (com_token, "keep") == 0);
 	TEST_CHECK (strcmp (token, "word") == 0);
-}
-
-static void test_parse256_high_bytes (void)
-{
-	const char	*want[] = { "caf\xc3\xa9", "\x80x", "\xff y", NULL };
-
-	Fake_Reset ();
-	check_sequence (COM_Parse256, "caf\xc3\xa9 \x80x \"\xff y\"", want);
 }
 
 static void test_strcasecmp_equal (void)
@@ -347,6 +357,7 @@ static void test_strcasecmp_prefix (void)
 	TEST_CHECK (Q_strcasecmp ("abc", "ab") == -1);
 }
 
+// any difference gives -1, whichever string sorts first, as in the original game: every caller tests only for 0
 static void test_strcasecmp_differs (void)
 {
 	Fake_Reset ();
@@ -368,6 +379,17 @@ static void test_strncasecmp_limit (void)
 	TEST_CHECK (Q_strncasecmp ("abcd", "ABxy", 2) == 0);
 	TEST_CHECK (Q_strncasecmp ("abcd", "ABxy", 3) == -1);
 	TEST_CHECK (Q_strncasecmp ("ab", "AB", 99) == 0);
+}
+
+// '{' and '[' are 32 apart, as 'a' and 'A' are, and so are 0xe9 and 0xc9 (Latin-1 e and E acute): none of them is folded
+static void test_strncasecmp_not_letters (void)
+{
+	Fake_Reset ();
+	TEST_CHECK (Q_strncasecmp ("{", "[", 1) == -1);
+	TEST_CHECK (Q_strncasecmp ("[", "{", 1) == -1);
+	TEST_CHECK (Q_strncasecmp ("\xe9", "\xc9", 1) == -1);
+	TEST_CHECK (Q_strncasecmp ("\xc9", "\xe9", 1) == -1);
+	TEST_CHECK (Q_strncasecmp ("\xe9", "\xe9", 1) == 0);
 }
 
 #ifndef KP_UNIT_REF_COPY	// the renderer's copy has no Q_stricmp function
@@ -587,8 +609,7 @@ static void test_path_base (void)
 	TEST_CHECK (strcmp (base_of ("maps/a.b.c"), "a.b") == 0);
 }
 
-// a name without a folder keeps its first character, a name without an extension is its own base, and a base of one
-// character or none comes back as it is
+// a name with no folder, a name with no extension (the whole name is the base), a base of one character or none
 static void test_path_base_edges (void)
 {
 	Fake_Reset ();
@@ -642,7 +663,18 @@ static void test_path_default_extension (void)
 	TEST_CHECK (strcmp (defaulted ("a.b/c"), "a.b/c.x") == 0);
 	TEST_CHECK (strcmp (defaulted ("a"), "a.x") == 0);
 	TEST_CHECK (strcmp (defaulted (".c"), ".c.x") == 0);
+}
+
+// an empty path gets the extension; the byte before it, a dot here, is not read as the path's own
+static void test_path_default_extension_empty (void)
+{
+	char	buf[8] = ".";
+	char	*path = buf + 1;
+
+	Fake_Reset ();
 	TEST_CHECK (strcmp (defaulted (""), ".x") == 0);
+	COM_DefaultExtension (path, ".x");
+	TEST_CHECK (strcmp (path, ".x") == 0);
 }
 
 TEST_LIST = {
@@ -664,6 +696,7 @@ TEST_LIST = {
 	{ "parse256_word_limit", test_parse256_word_limit },
 	{ "parse256_quoted", test_parse256_quoted },
 	{ "parse256_quoted_limit", test_parse256_quoted_limit },
+	{ "parse256_slash_words", test_parse256_slash_words },
 	{ "parse256_own_buffer", test_parse256_own_buffer },
 	{ "parse256_high_bytes", test_parse256_high_bytes },
 	{ "strcasecmp_equal", test_strcasecmp_equal },
@@ -671,6 +704,7 @@ TEST_LIST = {
 	{ "strcasecmp_differs", test_strcasecmp_differs },
 	{ "strcasecmp_underscore", test_strcasecmp_underscore },
 	{ "strncasecmp_limit", test_strncasecmp_limit },
+	{ "strncasecmp_not_letters", test_strncasecmp_not_letters },
 #ifndef KP_UNIT_REF_COPY
 	{ "stricmp_equal", test_stricmp_equal },
 	{ "stricmp_sign", test_stricmp_sign },
@@ -695,5 +729,6 @@ TEST_LIST = {
 	{ "path_base_edges", test_path_base_edges },
 	{ "path_dir", test_path_dir },
 	{ "path_default_extension", test_path_default_extension },
+	{ "path_default_extension_empty", test_path_default_extension_empty },
 	{ NULL, NULL }
 };

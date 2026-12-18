@@ -23,13 +23,13 @@ See the GNU General Public License for more details.
 //                       empty value                     "\a\\b\2" a is ""                       value_empty
 //                       two calls keep both results     the first pointer is still valid        value_two_buffers
 //                       a third call overwrites the 1st the third pointer is the first          value_third_overwrites
-//                       key and value of 700 chars      cut to the buffer, not copied past it   value_overlong
+//                       key and value of 700 chars      both cut to 511, not copied past them   value_overlong
 //   Info_RemoveKey      present first, last, then only  the rest is kept in order               remove_positions
 //                       present in the middle           "\a\1\c\3" is left                      remove_middle
 //                       missing                         unchanged                               remove_missing
 //                       key is a prefix of another      removes only the whole key              remove_prefix
 //                       key contains '\'                ignored, unchanged                      remove_backslash_key
-//                       key and value of 700 chars      cut to the buffer, not copied past it   remove_overlong
+//                       key and value of 700 chars      cut to 511, not copied past them        remove_overlong
 //   Info_SetValueForKey new key                         "" + a=1 is "\a\1"                      set_new_key
 //                       replace an existing key         removed, then appended at the end       set_replace_moves_to_end
 //                       empty value                     removes the key, writes nothing         set_empty_value_removes
@@ -159,7 +159,8 @@ static void test_value_third_overwrites (void)
 	TEST_CHECK (same (second, "two"));
 }
 
-// a key or a value longer than the readers' buffers (a string from outside the 512-byte arrays): cut, not copied past them
+// a key and a value of 700 characters, longer than the readers' 512-byte buffers (the engine passes only strings of a
+// 512-byte array, so only a direct caller can pass one): each is kept to its first 511 characters
 static void build_overlong (char *s, const char *tail)
 {
 	strcpy (s, "\\");
@@ -172,11 +173,13 @@ static void build_overlong (char *s, const char *tail)
 static void test_value_overlong (void)
 {
 	static char	s[2048];
+	char		key[512], value[512];
 
 	Fake_Reset ();
 	build_overlong (s, "\134a\134one");
 	TEST_CHECK (same (Info_ValueForKey (s, "a"), "one"));
 	TEST_CHECK (same (Info_ValueForKey (s, "missing"), ""));
+	TEST_CHECK (same (Info_ValueForKey (s, fill (key, 'k', 511)), fill (value, 'v', 511)));
 	build_overlong (s, "");
 	TEST_CHECK (same (Info_ValueForKey (s, "a"), ""));
 }
@@ -184,11 +187,15 @@ static void test_value_overlong (void)
 static void test_remove_overlong (void)
 {
 	static char	s[2048];
+	char		key[512];
 
 	Fake_Reset ();
 	build_overlong (s, "\134a\134one");
 	Info_RemoveKey (s, "a");
 	TEST_CHECK (strlen (s) == 1402);
+	build_overlong (s, "\134a\134one");
+	Info_RemoveKey (s, fill (key, 'k', 511));
+	TEST_CHECK (same (s, "\134a\134one"));
 	build_overlong (s, "");
 	Info_RemoveKey (s, "a");
 	TEST_CHECK (strlen (s) == 1402);
@@ -368,6 +375,7 @@ static void test_set_total_513_refused (void)
 	TEST_CHECK (set_refused (s, "k", "v", "Info string length exceeded\n"));
 }
 
+// only printable ASCII is written, as in the original game, so a server sees the userinfo Kingpin 1.21 would send
 static void test_set_characters_filtered (void)
 {
 	char	s[512] = "";
