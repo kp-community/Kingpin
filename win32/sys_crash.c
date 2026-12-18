@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
  * sys_crash.c: crash reports (new in this engine, not in the original game).
  *
- * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to kingpin.exe (Sys_LogDir,
+ * An unhandled exception, or a fatal Com_Error, writes crash\kingpin-<date>-<time>.log next to the engine (Sys_LogDir,
  * beside the log file): what happened, then the whole log ring (every record still in memory, debug included, whatever
  * log_file says; private details taken out as in the log file). An exception also writes a minidump (.dmp, dbghelp.dll
  * loaded at run time) and a list of the return-address candidates on the stack as module+offset, which the build's .map
@@ -38,7 +38,7 @@ See the GNU General Public License for more details.
 typedef BOOL (WINAPI *minidumpwrite_t) (HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
 	PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 
-// "ref_gl.dll+0x1a2b3" for a code address, or "0x12345678" outside every module
+// "ref_kpc.dll+0x1a2b3" for a code address, or "0x12345678" outside every module
 static void Crash_Where (DWORD_PTR addr, char *out, int size)
 {
 	HMODULE	mod = NULL;

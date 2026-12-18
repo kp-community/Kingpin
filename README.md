@@ -1,7 +1,7 @@
 # Kingpin: the engine and renderer of Kingpin: Life of Crime
 
-Community Kingpin: the engine (`kingpin.exe`; `kingpin` on Linux) and OpenGL renderer (`ref_gl.dll`; `ref_gl.so` on
-Linux; in `ref_gl/`) of *Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with
+Community Kingpin: the engine (`kingpin_kpc.exe`, `kingpin_kpc64.exe` for x64, `kingpin_kpc64` on Linux) and OpenGL
+renderer (`ref_kpc.dll`, `ref_kpc64.dll`, `ref_kpc64.so`; in `ref_gl/`) of *Kingpin: Life of Crime* (Xatrix, 1999): the Quake II engine as Kingpin 1.21 shipped it, with
 modern work on top, for Windows and Linux. Under the GNU General Public License, version 2 or later (`LICENSE`,
 `gnu.txt`).
 
@@ -34,12 +34,14 @@ README and credits in `ref_gl/` and is a target of the same build; the engine us
 
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
-- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
-  `ref_gl.dll` 1.21 does not work with this engine: it cannot draw in an SDL3 window.
+- The renderer and SDL3 built with it: `ref_kpc.dll` and `SDL3_kpc.dll` (`ref_kpc64.dll` and `SDL3_kpc64.dll` for
+  x64), from a release of this project or built here.
 
-Copy the built `kingpin.exe`, `ref_gl.dll` and `SDL3.dll` into the game folder, next to the original `kingpin.exe` (or
-install them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch
-with this engine: it patches the original executable and does not apply to this one (the features it adds are built in).
+Copy the built engine, renderer and SDL3 into the game folder (or install them there, see [Build](#build)). Their names
+differ from the original game's `kingpin.exe` and `ref_gl.dll`, and the x86 and x64 builds differ from each other, so
+all of them sit side by side and the player starts the one they want; nothing of the original is replaced. They share
+the game's settings (`main\config.cfg`). The community `wsock32.dll` patch can stay in the folder for the original
+executable: this engine never loads it (the features it adds are built in).
 
 ## Build
 
@@ -63,8 +65,9 @@ cmake --build --preset win32-release
 `tools\vc14env.cmd` puts the x86 compiler, the SDK and the Build Tools' CMake and Ninja on that prompt's path. In
 PowerShell, run the three in one `cmd /c "tools\vc14env.cmd && cmake --preset ... && cmake --build --preset ..."`.
 
-The build tree is `build\win32-release`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
-build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and `SDL3.dll`.
+The build tree is `build\win32-release`. `kingpin_kpc.exe` and the renderer `ref_kpc.dll` (`ref_gl/`, a target of the
+same build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and
+`SDL3_kpc.dll` (SDL's `SDL3.dll`, renamed; the engine and the renderer load it by that name).
 `--target kingpin` or `--target ref_gl` builds one of them. Options go to the configure step:
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
@@ -74,11 +77,11 @@ with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` wri
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin.exe`, `ref_gl.dll`, `SDL3.dll` with its licence, and `main\retail.cfg`. Keep a backup of the original
-`kingpin.exe` and `ref_gl.dll` first.
+`kingpin_kpc.exe`, `ref_kpc.dll`, `SDL3_kpc.dll` with its licence, and `main\retail.cfg`. It replaces none of the
+original game's files.
 
-For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`). That
-engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
+For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`, with
+`kingpin_kpc64.exe`, `ref_kpc64.dll` and `SDL3_kpc64.dll`). That engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
 this repository; the original game's `gamex86.dll` needs the x86 build.
 
 For another installation, set these before running `tools\vc14env.cmd`:
@@ -115,24 +118,40 @@ cmake --install build/linux-gcc --prefix <game folder>
 ```
 
 `linux-clang` builds with Clang (package `clang`), `linux-asan` with Clang, AddressSanitizer and UBSan. The build tree
-`build/<preset>` has `kingpin`, `ref_gl.so` and the SDL3 library both load (`libSDL3.so.0`, a copy of the system's) at its
+`build/<preset>` has `kingpin_kpc64`, `ref_kpc64.so` and the SDL3 library both load (`libSDL3.so.0`, a copy of the system's) at its
 top. The three belong side by side in the game folder; the install step copies them there, with `main/retail.cfg`.
 
-Start `./kingpin` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
+Start `./kingpin_kpc64` from the game folder, a copy of the Windows game's data (names are matched without regard to case).
 The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it is not part of this repository and is
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
 `~/.kingpin`.
 
 ## Release
 
+The Windows installer, `community-kingpin.msi`, holds both Windows builds and installs them into the player's Kingpin
+folder beside the original game, with optional desktop and Start menu shortcuts; uninstalling removes only its own
+files. Its name carries no version, so `releases/latest/download/community-kingpin.msi` always fetches the latest
+release's. A version tag (`v*`) builds it in CI (`.github/workflows/release.yml`) and attaches it to that tag's draft
+release. To build it locally, after building both presets (WiX 5: `dotnet tool install --global wix --version 5.0.2`
+and `wix extension add -g WixToolset.UI.wixext/5.0.2`):
+
+```
+powershell -File installer\build-msi.ps1 -Version <major.minor.patch>
+```
+
+It writes `dist\community-kingpin.msi` from `build\win32-release` and `build\win64` (`installer\community-kingpin.wxs`).
+The installer finds the Kingpin folder with its own custom actions (`installer\kpc_setup.c`, built by the x86 preset as
+`kpc_setup.dll`); its pictures, `installer\banner.bmp` and `installer\dialog.bmp`, are drawn by
+`installer\make-branding.ps1`.
+
 The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
-be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from
-`ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
+be extracted into the Kingpin folder: the engine and its `.pdb`, the renderer and its `.pdb` built from `ref_gl/` at the
+same commit, the SDL3 DLL with `SDL3-LICENSE.txt`, `main\retail.cfg`, this README, `LICENSE`,
 `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names
 the place of the complete corresponding source. Both programs are built from a clean working tree at the release's
 commit.
 
-The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin` and `ref_gl.so`, each with
+The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin_kpc64` and `ref_kpc64.so`, each with
 its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
 release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
 libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and

@@ -4,7 +4,7 @@ Two sets of tests, both built with the CMake option `KP_BUILD_TESTS` and run wit
 (below), elsewhere the headless test host (see "The headless test host") and its server scenarios (see "The server
 scenarios"). On Windows the option also builds the host's null renderer for the real engine (see "The real engine").
 
-The renderer tests check `ref_gl.dll` through its interface with the engine, without the game, and without game data except in
+The renderer tests check the renderer (`ref_kpc.dll`, `ref_kpc64.dll` on x64) through its interface with the engine, without the game, and without game data except in
 the retail scenes, which draw your own Kingpin 1.21 data.
 `kpreplay` (in `replay/`) loads the renderer as the engine does, plays a recording of an engine's calls into it (a text
 file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
@@ -45,7 +45,7 @@ For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
 
 - They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
   which CMake looks for only when `KP_BUILD_TESTS` is on.
-  The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
+  The option changes nothing in the engine or the renderer, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
   `351FC8C8B695878FFB3EAA044B3EAD08672A48B1A045E3C3E3975811DF0F6695`), its `x86` folder for `win32-release` and its
@@ -137,7 +137,7 @@ For example, to look at one scene of a `win32-release` build (CTest has made the
 
 ```
 set B=build\win32-release
-python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%\ref_gl.dll --game %B%\tests\replay\game ^
+python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%\ref_kpc.dll --game %B%\tests\replay\game ^
   --scenes %B%\tests\replay\scenes --hashes tests\replay\hashes\windows --gl-driver C:\mesa\x86\opengl32.dll ^
   --only view_areabits --pictures
 ```
@@ -293,16 +293,16 @@ The tests:
 | `host.generated_demo` | records a demo with `record` in a session on the generated map `gen_rooms` (the stub game's server, the client connected through the packet queue), in which the client says a chat line, then checks it. The client draws its HUD in it (the crosshair, which the generated `default.cfg` turns on, the status bar, the centre print and the chat line), so a change to that drawing changes the demo's `2d` digest |
 | `host.casepath_threads` | four threads look up names without regard to case (`Sys_CasePath`, as the sound loader thread and the main thread do) in a folder made a moment ago, whose cached listing is read again on every lookup; every answer must be the name on disk. Only the ThreadSanitizer build (`linux-tsan`) reports a lookup without the cache's lock; there the generated demo also checks the sound loader thread |
 | `host.cldiff` | `cldiff.py`'s verdicts, keys, rules and hashes on hand-written logs; label `selftest` |
-| `host.dedicated_console` | Linux: the engine's own program (`kingpin`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
-| `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): `kingpin.exe` with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
+| `host.dedicated_console` | Linux: the engine's own program (`kingpin_kpc64`) as a dedicated server on the generated content, the stub game its game library (`gamex86_64.so`), `status`, `map`, `status`, `serverinfo` and `quit` piped to its standard input a line at a time, each line sent once the one before has shown its text (after `map`, `status` is asked again until the server answers it: lines read in the same frame as `map` wait for a client to enter the game), then, in a program of its own, the `error` command (the message on standard error, its crash report, exit status 1), in a third a SIGSEGV sent to it (the crash report with the signal, the call stack and the log ring, the program ending by the signal; a sanitizer build keeps the crash signals, so only the ending is checked there), and in a fourth the `crash` command of a program started with `+set sys_testcrash 1` (the same ending, the fault at address 0; in the first program, whose `default.cfg` sets the cvar, the cfg's `set` is refused and `crash` is an unknown command) (`dedicated.py`); it starts with `noudp 1`, `ip 127.0.0.1` and `public 0` (no GameSpy socket, no master server looked up); each program's output is in `out/dedicated/` |
+| `host.crash_report` | Windows: the crash report (`win32/sys_crash.c`): the engine (`kingpin_kpc.exe`) with the null renderer, started with `+set sys_testcrash 1 +crash` (the command that writes through a null pointer; it exists only when the cvar is set on the command line, and `Cmd_LocalOnly` refuses it as server text), on the generated content; the exit code is the access violation's and `crash/kingpin-*.log` has the exception, the call stack and the log ring (`crash.py`); no retail data |
 | `server.diff` | `cldiff.py`'s server keys, verdicts and hashes on hand-written server logs (see "The server scenarios"); labels `server` and `selftest` |
 | `server.scenario.<scenario>` | checks one server scenario (see "The server scenarios"); labels `server` and `scenarios` |
 | `server.game_library` | checks `join_leave` against the stub game built as a game library of its own (`kphost --game-library`): the same hashes as with the stub game linked in; label `server` |
 | `host.scene.<scene>` | checks one client scene (see "The client scenes"); label `scenes` |
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
-| `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in `kingpin.exe` and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
+| `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in the engine (`kingpin_kpc.exe`) and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
-| `host.engine_saves` | Windows: saves, a level change and loads in `kingpin.exe` on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
+| `host.engine_saves` | Windows: saves, a level change and loads in the engine on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
 same digest and the same client-state log, the configstrings the client holds once it is active must be those the demo
@@ -767,11 +767,12 @@ keys changed and why, from `svplay.py explain`. `ctest -L server` runs the scena
 ## The real engine
 
 The host compiles the engine's sources with its own system files; `host.engine_demos` checks that the engine itself,
-`kingpin.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null renderer
-as a library, `ref_null.dll`, and `play.py engine` plays each demo in `kingpin.exe` with it in place of `ref_gl.dll`:
+`kingpin_kpc.exe`, makes the same renderer calls for the same demo. On Windows `KP_BUILD_TESTS` builds the null
+renderer as a library named as the engine loads its renderer (`ref_kpc.dll`, in `tests\host`), and `play.py engine`
+plays each demo in the engine with it in place of the renderer:
 
-- from a new folder in the system's temporary folder, which holds a copy of `kingpin.exe` with its `SDL3.dll`, the
-  null renderer as `ref_gl.dll` (the engine always loads that name) and the demo; the engine's `basedir` is that folder (it writes its
+- from a new folder in the system's temporary folder, which holds a copy of the engine with its SDL3 DLL, the null
+  renderer and the demo; the engine's `basedir` is that folder (it writes its
   config and the digest to its `main` folder), and `cddir` is `KP_GAME_DIR`;
 - with the host's frame time (`fixedtime 10`: each frame is 10 milliseconds of game time, however long it takes), no
   frame rate limit (`r_maxfps 0`), no sound or CD device (`s_initsound 0`, `cd_nocd 1`), no socket (`noudp 1`), the log
@@ -806,7 +807,7 @@ write the generated content with `tests\replay\run.py content DIR`, and run `pla
 
 ## The download test
 
-`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (`kingpin.exe` with
+`host.engine_download_loss` (`host/dlloss.py`, Windows, retail data) is a map download that loses one datagram. A listen server (the engine with
 the null renderer, the retail game) runs a deathmatch on a copy, under another name, of the retail map kpdm1, which the test takes out of
 `Pak0.pak` (a map in a pak is not sent; the copy lies in the server's own `main/maps`). The client has not got it and connects through
 `host/udprelay.py`, a relay on 127.0.0.1 that drops the one datagram from the server that carries the last 1 KB chunk of the file (a
@@ -817,8 +818,8 @@ file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new
 
 ## The save test
 
-`host.engine_saves` (`host/saveplay.py`, Windows, retail data) plays the retail game in `kingpin.exe` with the null
-renderer as its `ref_gl.dll`, the way `host.engine_demos` does (`play.py`'s `run_engine`), but from a console script:
+`host.engine_saves` (`host/saveplay.py`, Windows, retail data) plays the retail game in the engine with the null
+renderer as its renderer, the way `host.engine_demos` does (`play.py`'s `run_engine`), but from a console script:
 `in_script 1` and `fixedtime 10`, so a held key lasts a counted number of frames and a play repeats to the byte. A session
 is one run of the engine in a new folder; the next session starts with the save folders of the one before (`main/save`).
 What a session shows is the player's place (`viewpos`, read from the console log at the script's `echo @name` markers)
@@ -845,7 +846,7 @@ The save made by Kingpin 1.21 is retail data and is not in the repository. It is
 kept: point `KP_SAVE121_DIR` at the folder it writes (`save/orig1` and `place.txt`). The helper runs Kingpin 1.21's
 `kingpin.exe` and `gamex86.dll` from the retail folder (only as the `cddir`, so the folder stays as it is) in a folder of
 its own, plays sr1 as `new` does and saves. The stock renderer does not start on a current OpenGL library, so it uses
-this tree's `ref_gl.dll` on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
+this tree's renderer, as `ref_gl.dll`, on Mesa's software OpenGL (with the replay tests' llvmpipe settings). It relies on our
 renderer loading in Kingpin 1.21's `kingpin.exe`, which the renderer keeps doing for the project's own test tools only
 (it is not supported for players). It opens a window on the desktop for about a minute, and 1.21 takes input from
 that window, so leave it alone while it plays. Nothing in the build or CI runs it.

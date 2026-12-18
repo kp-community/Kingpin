@@ -1,0 +1,81 @@
+name: Release
+
+# A version tag (v1.22.1, v1.23.0-rc.1) builds the Windows installer, community-kingpin.msi, from both Windows builds and
+# attaches it to that tag's release: to the release when one exists (a draft made by hand with the other packages), or
+# to a new draft. Nothing is published here: the maintainers check the draft and publish it.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    name: Windows installer
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      # as in build.yml: SDL3's development archive for Visual C, checked by its SHA-256, unpacked into deps/
+      - name: SDL3
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP\SDL3-devel-3.4.20-VC.zip"
+          curl.exe -sSfL -o $archive https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-devel-3.4.20-VC.zip
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "1EC3009655EE37B1F73E52B3B120ACC5AFD8ABAF9532F3303B1BF1DFE91B5969") {
+            throw "the SDL3 archive's SHA-256 is not the pinned one"
+          }
+          Expand-Archive $archive -DestinationPath deps
+
+      # each build in its own compiler environment
+      - name: Build x86 and x64
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          setlocal
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64_x86 || exit /b 1
+          cmake --preset win32-release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON || exit /b 1
+          cmake --build --preset win32-release || exit /b 1
+          endlocal
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cmake --preset win64 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON || exit /b 1
+          cmake --build --preset win64 || exit /b 1
+
+      - name: WiX 5
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE) { exit 1 }
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE) { exit 1 }
+
+      # the tag must name the release the engine was built as; the installer's version is its major.minor.patch
+      # (KP_RELEASE 1.23.0-rc.1 gives 1.23.0)
+      - name: Installer
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $line = Select-String -Path qcommon/qcommon.h -Pattern '^#define\s+KP_RELEASE\s+"([^"]+)"'
+          if (-not $line -or "v$($line.Matches[0].Groups[1].Value)" -ne $env:TAG) {
+            throw "$env:TAG is not v followed by KP_RELEASE (qcommon/qcommon.h)"
+          }
+          ./installer/build-msi.ps1 -Out dist/community-kingpin.msi -SourceUrl "${{ github.server_url }}/${{ github.repository }}"
+
+      - name: Attach to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG dist/community-kingpin.msi --clobber
+          } else {
+            $pre = if ($env:TAG.Contains('-')) { '--prerelease' } else { $null }
+            gh release create $env:TAG dist/community-kingpin.msi --draft --verify-tag --title "Community Kingpin $($env:TAG.TrimStart('v'))" --notes "Draft: the Windows installer. Add the other packages and the notes, then publish." $pre
+          }
+          if ($LASTEXITCODE) { exit 1 }

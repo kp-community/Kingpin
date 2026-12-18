@@ -1,6 +1,6 @@
 # kphost, the headless test host: the engine's own sources (KP_ENGINE_SOURCES) with the host's system layer, and its
 # tests (tests/README.md, "The headless test host"). On Windows: the host's null renderer as a renderer library for
-# kingpin.exe, and its test (tests/README.md, "The real engine").
+# the engine, and its test (tests/README.md, "The real engine").
 
 set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench's): the retail demo tests play them")
 set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
@@ -13,25 +13,28 @@ set_source_files_properties(${_null_anim} PROPERTIES
 	COMPILE_DEFINITIONS "$<TARGET_PROPERTY:ref_gl,COMPILE_DEFINITIONS>")
 
 if(WIN32)
-	# the engine loads it as ref_gl.dll; its one export is GetRefAPIEx
+	# named as the engine loads its renderer, in a folder of its own; its one export is GetRefAPIEx
 	add_library(ref_null SHARED ref_null.c ${_null_anim} ../replay/refrec.c ../../qcommon/sha256.c)
 	target_link_options(ref_null PRIVATE /EXPORT:GetRefAPIEx)
-	set_target_properties(ref_null PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+	set_target_properties(ref_null PROPERTIES OUTPUT_NAME "${KP_REF_NAME}"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+	# the engine's files for each test: the engine, the null renderer and the SDL3 library the engine loads
+	set(_engine_files --kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null>
+		--sdl "$<TARGET_FILE_DIR:kingpin>/${KP_SDL_NAME}.dll")
 	add_test(NAME host.engine_demos
-		COMMAND ${_play} engine --kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}"
+		COMMAND ${_play} engine ${_engine_files} --game "${KP_GAME_DIR}"
 			--demos "${KP_DEMO_DIR}" --out "${_work}/out/engine" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail"
 			--rules "${CMAKE_CURRENT_SOURCE_DIR}/engine.rules")
 	set_tests_properties(host.engine_demos PROPERTIES LABELS "host;retail" TIMEOUT 3600 SKIP_RETURN_CODE 77)
 	# a map download that loses the datagram with its last chunk, through a relay (dlloss.py): the client must get the whole file
 	add_test(NAME host.engine_download_loss
-		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/dlloss.py" --kingpin $<TARGET_FILE:kingpin>
-			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}")
+		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/dlloss.py" ${_engine_files} --game "${KP_GAME_DIR}")
 	set_tests_properties(host.engine_download_loss PROPERTIES LABELS "host;retail" TIMEOUT 300 SKIP_RETURN_CODE 77)
 	# the crash report (win32/sys_crash.c): the engine with the null renderer, started with sys_testcrash 1 and +crash, on the
 	# generated content the replay tests write; no retail data
 	add_test(NAME host.crash_report
-		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/crash.py" --kingpin $<TARGET_FILE:kingpin>
-			--renderer $<TARGET_FILE:ref_null> --game "${CMAKE_CURRENT_BINARY_DIR}/../replay/game"
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/crash.py" ${_engine_files}
+			--game "${CMAKE_CURRENT_BINARY_DIR}/../replay/game"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/out/crash")
 	set_tests_properties(host.crash_report PROPERTIES FIXTURES_REQUIRED replay_data LABELS "host;generated" TIMEOUT 300)
 	# saves, a level change and a load in the engine on the retail game (saveplay.py): the Kingpin 1.21 save (KP_SAVE121_DIR,
@@ -42,8 +45,8 @@ if(WIN32)
 		set(_orig --original "${KP_SAVE121_DIR}")
 	endif()
 	add_test(NAME host.engine_saves
-		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/saveplay.py" --kingpin $<TARGET_FILE:kingpin>
-			--renderer $<TARGET_FILE:ref_null> --game "${KP_GAME_DIR}" --out "${_work}/out/saves"
+		COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/saveplay.py" ${_engine_files} --game "${KP_GAME_DIR}"
+			--out "${_work}/out/saves"
 			--hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes/retail" ${_orig})
 	set_tests_properties(host.engine_saves PROPERTIES LABELS "host;retail" TIMEOUT 1800 SKIP_RETURN_CODE 77)
 	return()

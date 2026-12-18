@@ -1,0 +1,4 @@
+LIBRARY kpc_setup
+EXPORTS
+	FindKingpin
+	CheckKingpin

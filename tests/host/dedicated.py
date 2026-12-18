@@ -11,9 +11,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""dedicated.py: the dedicated server's console, as an operator uses it: the engine's own program (kingpin), a dedicated
-server on the generated content with the stub game as its game library, its commands piped to its standard input, one
-line at a time (tests/README.md, "The headless test host"). Linux only: the Windows console is a window's.
+"""dedicated.py: the dedicated server's console, as an operator uses it: the engine's own program (kingpin_kpc64), a
+dedicated server on the generated content with the stub game as its game library, its commands piped to its standard
+input, one line at a time (tests/README.md, "The headless test host"). Linux only: the Windows console is a window's.
 
   dedicated.py --kingpin EXE --game-library SO --game DIR --out DIR
 
@@ -178,8 +178,8 @@ def crash_reports(home: Path) -> list[Path]:
     return sorted((home / ".kingpin" / "crash").glob("kingpin-*.log"))
 
 
-def report_problem(c: Console) -> str:
-    """what is wrong with the crash report of a run ended by SIGSEGV, "" when nothing"""
+def report_problem(c: Console, program: str) -> str:
+    """what is wrong with the crash report of a run of program (its path) ended by SIGSEGV, "" when nothing"""
     reports = crash_reports(c.home)
     if len(reports) != 1:
         return f"{len(reports)} crash reports, not 1"
@@ -188,7 +188,7 @@ def report_problem(c: Console) -> str:
     stack = text.partition("--- call stack, newest first ---")[2].partition("--- log ring")[0]
     if "crash signal=11 kind=SIGSEGV" not in first:
         return f"the report's first line is {first!r}"
-    if "kingpin(+0x" not in stack:
+    if f"{Path(program).name}(+0x" not in stack:
         return "the call stack has no line of the program (module and offset)"
     if "--- log ring, oldest first ---" not in text or "ev=crash signal=11" not in text:
         return "the log ring or its crash record is missing"
@@ -209,7 +209,7 @@ def segv(c: Console, a: argparse.Namespace) -> int:
     ended = code not in (None, 0) if a.sanitizer else code == -signal.SIGSEGV
     problem = "" if ended else f"the program ended with status {code}, not by the signal"
     if not problem and not a.sanitizer:
-        problem = report_problem(c)
+        problem = report_problem(c, a.kingpin)
     if problem:
         return fail(c, f"SIGSEGV: {problem}")
     print(f"dedicated: crash signal ok (the program ends by it{'' if a.sanitizer else ', the report is whole'})")
@@ -227,7 +227,7 @@ def testcrash(c: Console, a: argparse.Namespace) -> int:
     ended = code not in (None, 0) if a.sanitizer else code == -signal.SIGSEGV
     problem = "" if ended else f"the program ended with status {code}, not by the signal"
     if not problem and not a.sanitizer:
-        problem = report_problem(c)
+        problem = report_problem(c, a.kingpin)
         if (
             not problem
             and "target=0x0 " not in (crash_reports(c.home)[0].read_text(errors="replace").splitlines() or [""])[0]

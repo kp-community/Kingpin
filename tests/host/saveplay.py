@@ -10,8 +10,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""saveplay.py: saves, a level change and a load in the real engine (kingpin.exe on Windows, the null renderer as its
-ref_gl.dll) with the retail game library, played by a console script (in_script, a fixed frame time). tests/README.md,
+"""saveplay.py: saves, a level change and a load in the real engine (on Windows, with the null renderer as its
+renderer) with the retail game library, played by a console script (in_script, a fixed frame time). tests/README.md,
 "The save test".
 
 A session is one run of the engine in a new folder, a script that starts or loads a game, plays it for a number of
@@ -140,9 +140,7 @@ def run_session(a: argparse.Namespace, text: str, out: Path, *, saves: Path | No
     """one session in the engine (play.run_engine): the console log, the digest and the save folders in out; saves is
     the folder whose save folders the session starts with"""
     files = ((saves, "main/save"),) if saves is not None else ()
-    return play.run_engine(
-        a.kingpin, a.renderer, a.game, text, out, files=files, settings=(*SAVE_SET, *extra), keep=("save",)
-    )
+    return play.run_engine(a, text, out, files=files, settings=(*SAVE_SET, *extra), keep=("save",))
 
 
 def distance(a: str, b: str) -> float:
@@ -323,8 +321,9 @@ def bless_or_compare(a: argparse.Namespace, results: list[Result]) -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--kingpin", required=True, help="the engine (kingpin.exe)")
-    p.add_argument("--renderer", required=True, help="the null renderer (ref_null.dll)")
+    p.add_argument("--kingpin", required=True, help="the engine")
+    p.add_argument("--renderer", required=True, help="the null renderer, named as the engine's renderer")
+    p.add_argument("--sdl", required=True, help="the SDL3 library the engine loads")
     p.add_argument("--game", required=True, help="the retail game folder")
     p.add_argument("--out", required=True)
     p.add_argument("--hashes", required=True, help="the folder of saves.txt")

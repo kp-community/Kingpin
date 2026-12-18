@@ -25,7 +25,7 @@ RUN : "${COMMIT:?}" && cmake --preset linux-gcc -DCMAKE_C_COMPILER=$CC -DSDL3_RO
 	&& cmake --build --preset linux-gcc && cmake --install build/linux-gcc --prefix /package
 
 # the symbols beside the programs, as the PDBs in the Windows zip
-RUN cd /package && for f in kingpin ref_gl.so; do \
+RUN cd /package && for f in kingpin_kpc64 ref_kpc64.so; do \
 		objcopy --only-keep-debug $f $f.debug && objcopy --strip-debug --add-gnu-debuglink=$f.debug $f && chmod -x $f.debug; \
 	done
 

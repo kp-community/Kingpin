@@ -42,7 +42,7 @@ NAME = "orig1"
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--game", required=True, help="the retail game folder (kingpin.exe 1.21, gamex86.dll, the data)")
-    p.add_argument("--renderer", required=True, help="this tree's ref_gl.dll (32-bit)")
+    p.add_argument("--renderer", required=True, help="this tree's 32-bit renderer, copied in as ref_gl.dll")
     p.add_argument("--mesa", required=True, help="Mesa's 32-bit OpenGL (opengl32.dll and what it loads)")
     p.add_argument("--out", required=True)
     a = p.parse_args()

@@ -623,10 +623,16 @@ def cmd_scene(a: argparse.Namespace) -> int:
 # ---- the real engine ----
 
 
+def engine_into(root: Path, a: argparse.Namespace) -> Path:
+    """copies the engine (a.kingpin), the null renderer (a.renderer) and SDL3 (a.sdl) into root, each under its own name
+    (the build names the null renderer as the engine loads its renderer): the engine's path in root"""
+    for f in (a.kingpin, a.renderer, a.sdl):
+        shutil.copyfile(f, root / Path(f).name)
+    return root / Path(a.kingpin).name
+
+
 def run_engine(
-    kingpin: str,
-    renderer: str,
-    game: str,
+    a: argparse.Namespace,
     cfg: str,
     play: Path,
     *,
@@ -634,18 +640,16 @@ def run_engine(
     settings: tuple[str, ...] = (),
     keep: tuple[str, ...] = (),
 ) -> int:
-    """runs the console script cfg in the engine with the null renderer as its ref_gl, from a new folder in the system's
-    temporary folder (the engine's basedir: it writes its files to its main folder) with the game folder as cddir and
-    ENGINE_SET and settings set. files are copied in first (a source and its path in the folder; a folder is copied
-    whole). The renderer digest, the console log, the folders of main named in keep and the engine's exit code (-1
-    when it took longer than ENGINE_TIMEOUT: an error box waits for an answer) go to play."""
+    """runs the console script cfg in the engine with the null renderer and SDL3 (engine_into), from a new folder in the
+    system's temporary folder (the engine's basedir: it writes its files to its main folder) with the game folder
+    (a.game) as cddir and ENGINE_SET and settings set. files are copied in first (a source and its path in the folder;
+    a folder is copied whole). The renderer digest, the console log, the folders of main named in keep and the engine's
+    exit code (-1 when it took longer than ENGINE_TIMEOUT: an error box waits for an answer) go to play."""
     play.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="kphost-engine-", ignore_cleanup_errors=True) as base:
         root = Path(base)
         (root / "main").mkdir()
-        shutil.copyfile(kingpin, root / "kingpin.exe")
-        shutil.copyfile(renderer, root / "ref_gl.dll")
-        shutil.copyfile(Path(kingpin).with_name("SDL3.dll"), root / "SDL3.dll")
+        exe = engine_into(root, a)
         for source, to in files:
             (root / to).parent.mkdir(parents=True, exist_ok=True)
             if source.is_dir():
@@ -653,7 +657,7 @@ def run_engine(
             else:
                 shutil.copyfile(source, root / to)
         (root / "main" / "play.cfg").write_text(cfg)
-        args = [str(root / "kingpin.exe"), "+set", "cddir", str(Path(game).resolve())]
+        args = [str(exe), "+set", "cddir", str(Path(a.game).resolve())]
         for setting in (*ENGINE_SET, *settings, "null_digest digest.txt"):
             args += ["+set", *setting.split()]
         try:
@@ -703,7 +707,7 @@ def engine_plays(a: argparse.Namespace, demo: Path, out: Path) -> Digest | None:
         play = out / f"play{n}"
         # demomap clears nextserver, so it is set after it
         cfg = f"demomap {demo.name}\nset nextserver quit\n"
-        code = run_engine(a.kingpin, a.renderer, a.game, cfg, play, files=((demo, f"main/demos/{demo.name}"),))
+        code = run_engine(a, cfg, play, files=((demo, f"main/demos/{demo.name}"),))
         if code or not (play / "digest.txt").is_file():
             print(f"{demo.name}: FAIL: play {n} in the engine ended with {code} (see {play / 'console.log'})")
             return None
@@ -954,8 +958,9 @@ def main() -> int:
     e.set_defaults(run=cmd_explain)
     add_scene_commands(sub)
     n = sub.add_parser("engine", help="check every demo of a folder in the engine (Windows)")
-    n.add_argument("--kingpin", required=True, help="the engine (kingpin.exe)")
-    n.add_argument("--renderer", required=True, help="the null renderer library (ref_null.dll)")
+    n.add_argument("--kingpin", required=True, help="the engine")
+    n.add_argument("--renderer", required=True, help="the null renderer, named as the engine's renderer")
+    n.add_argument("--sdl", required=True, help="the SDL3 library the engine loads")
     n.add_argument("--game", default="", help="the game folder (with main/)")
     n.add_argument("--demos", default="", help="a folder of .dm2 files")
     n.add_argument("--out", required=True, help="where the plays' files go")

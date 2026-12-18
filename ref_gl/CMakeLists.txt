@@ -1,5 +1,6 @@
-# Community Kingpin's renderer (ref_gl.dll; ref_gl.so outside Windows) for Kingpin: Life of Crime. A target of the
-# repository's top-level CMakeLists.txt (add_subdirectory(ref_gl)), which puts the library beside the engine.
+# Community Kingpin's renderer for Kingpin: Life of Crime (KP_REF_NAME: ref_kpc.dll, ref_kpc64.dll, ref_kpc64.so). A
+# target of the repository's top-level CMakeLists.txt (add_subdirectory(ref_gl)), which names the files and puts the
+# library beside the engine.
 
 set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
@@ -12,7 +13,7 @@ kp_buildid_target(ref_buildid ref "${REF_GEN_DIR}/ref_build.h")
 # (qgl_sdl.c), and the engine's q_shunix.c beside the renderer's own
 if(WIN32)
 	set(REF_GL_WINDOW_SOURCES glw_imp.c glw_sdl.c)
-	set(REF_GL_PLATFORM_SOURCES q_shwin.c qgl_win.c)
+	set(REF_GL_PLATFORM_SOURCES q_shwin.c qgl_win.c ../win32/sys_sdldll.c)
 	set(REF_GL_RESOURCE ref_gl.rc ref_gl.def)
 else()
 	set(REF_GL_WINDOW_SOURCES glw_sdl.c)
@@ -39,15 +40,17 @@ set(REF_GL_SOURCES
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})
 add_dependencies(ref_gl ref_buildid)
-target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}")
+# KP_GEN_DIR: kp_files.h, the Windows file names (../CMakeLists.txt)
+target_include_directories(ref_gl PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${CMAKE_CURRENT_SOURCE_DIR}>" "${REF_GEN_DIR}"
+	"${KP_GEN_DIR}")
 if(WIN32)
 	target_link_libraries(ref_gl PRIVATE kernel32 user32 gdi32 winmm)
-	# SDL3.dll is delay-loaded: ref_gl.dll loads without it (the original kingpin.exe has none), and glw_sdl.c calls it
-	# only after finding the host's copy in the process
+	# SDL3 is delay-loaded, under its new name (../win32/sys_sdldll.c): the renderer loads without it (the original
+	# kingpin.exe has none), and glw_sdl.c calls it only after finding the host's copy in the process
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 delayimp)
 	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
 else()
-	# ref_gl.so exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
+	# The library exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
 	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3
 	# load it. SDL3 is found beside the library first (the run path $ORIGIN): the library is beside the engine, where the
 	# build copies libSDL3.so.0 for both, and the engine has already loaded it when it loads the renderer. The threads
@@ -69,8 +72,9 @@ else()
 		BUILD_RPATH "$ORIGIN"
 		INSTALL_RPATH "$ORIGIN")
 endif()
-# ref_gl.dll / ref_gl.so (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def or ref_gl.ver names the exports
+# no "lib" prefix, and no ref_gl_EXPORTS define: ref_gl.def or ref_gl.ver names the exports
 set_target_properties(ref_gl PROPERTIES
+	OUTPUT_NAME "${KP_REF_NAME}"
 	PREFIX ""
 	DEFINE_SYMBOL "")
 if(NOT MSVC)

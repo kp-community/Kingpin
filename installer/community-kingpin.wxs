@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The Community Kingpin contributors
+  GNU General Public License, version 2 or later (see LICENSE).
+
+  The Windows installer (WiX 5): both engines, x86 and x64, into the player's Kingpin folder beside the original game's
+  kingpin.exe and ref_gl.dll, which it never touches. Uninstalling removes exactly what it added; the game's settings,
+  saved games and demos stay. installer/build-msi.ps1 builds it from the two build trees (see README.md, "Release").
+
+  Variables (from build-msi.ps1): Version (major.minor.patch), X86 and X64 (each a `cmake -\-install` of that build,
+  with the .pdb files beside the programs), Docs (the documents), Icon (win32/kingpin.ico), SetupDll (kpc_setup.dll from
+  the x86 build: the custom actions).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+	<Package Name="Kingpin – Community Edition" Manufacturer="The Community Kingpin contributors" Version="$(var.Version)"
+			UpgradeCode="9E5A7033-C3C4-455C-AC90-F9FE1EC46662" Scope="perMachine" Language="1033" Codepage="1252">
+		<!-- a release candidate and its release have the same major.minor.patch: the release replaces it -->
+		<MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Kingpin – Community Edition is already installed." />
+		<MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+		<Icon Id="kingpin.ico" SourceFile="$(var.Icon)" />
+		<Property Id="ARPPRODUCTICON" Value="kingpin.ico" />
+		<Property Id="ARPURLINFOABOUT" Value="https://kp-community.github.io/kp-docs" />
+
+		<!-- The Kingpin folder: the one given on the command line, else the last install's (remembered below), else the
+		     one FindKingpin finds (kpc_setup.c: Steam's, GOG's, then the usual folders on each fixed drive). The player
+		     can change it; Next on the folder page, and the install itself, go on only when CheckKingpin finds the game
+		     there (kingpin.exe and main\pak0.pak). -->
+		<Property Id="KINGPINDIR" Secure="yes">
+			<RegistrySearch Id="LastFolder" Root="HKLM" Key="Software\Community Kingpin" Name="InstallDir" Type="directory" />
+		</Property>
+		<Binary Id="KpcSetup" SourceFile="$(var.SetupDll)" />
+		<CustomAction Id="FindKingpin" BinaryRef="KpcSetup" DllEntry="FindKingpin" />
+		<CustomAction Id="CheckKingpin" BinaryRef="KpcSetup" DllEntry="CheckKingpin" />
+		<CustomAction Id="NotKingpin"
+				Error="[KINGPINDIR] does not hold Kingpin (kingpin.exe and main\pak0.pak). Install the game first, or give its folder as KINGPINDIR." />
+		<InstallUISequence>
+			<Custom Action="FindKingpin" After="AppSearch" Condition="NOT Installed" />
+		</InstallUISequence>
+		<InstallExecuteSequence>
+			<Custom Action="FindKingpin" After="AppSearch" Condition="NOT Installed" />
+			<Custom Action="CheckKingpin" After="CostFinalize" Condition="NOT Installed" />
+			<Custom Action="NotKingpin" After="CheckKingpin" Condition="NOT Installed AND NOT KPC_GAME_OK" />
+		</InstallExecuteSequence>
+
+		<StandardDirectory Id="ProgramFilesFolder">
+			<Directory Id="KINGPINDIR" Name="Kingpin">
+				<Directory Id="MainDir" Name="main" />
+				<Directory Id="DocsDir" Name="Community Kingpin" />
+			</Directory>
+		</StandardDirectory>
+		<StandardDirectory Id="DesktopFolder" />
+		<StandardDirectory Id="ProgramMenuFolder" />
+
+		<ComponentGroup Id="Engine32" Directory="KINGPINDIR">
+			<Component>
+				<File Source="$(var.X86)\kingpin_kpc.exe" KeyPath="yes" />
+			</Component>
+			<Component><File Source="$(var.X86)\kingpin_kpc.pdb" /></Component>
+			<Component><File Source="$(var.X86)\ref_kpc.dll" /></Component>
+			<Component><File Source="$(var.X86)\ref_kpc.pdb" /></Component>
+			<Component><File Source="$(var.X86)\SDL3_kpc.dll" /></Component>
+		</ComponentGroup>
+
+		<!-- the x64 engine only on 64-bit Windows -->
+		<ComponentGroup Id="Engine64" Directory="KINGPINDIR">
+			<Component Condition="VersionNT64">
+				<File Source="$(var.X64)\kingpin_kpc64.exe" KeyPath="yes" />
+			</Component>
+			<Component Condition="VersionNT64"><File Source="$(var.X64)\kingpin_kpc64.pdb" /></Component>
+			<Component Condition="VersionNT64"><File Source="$(var.X64)\ref_kpc64.dll" /></Component>
+			<Component Condition="VersionNT64"><File Source="$(var.X64)\ref_kpc64.pdb" /></Component>
+			<Component Condition="VersionNT64"><File Source="$(var.X64)\SDL3_kpc64.dll" /></Component>
+		</ComponentGroup>
+
+		<ComponentGroup Id="Shared">
+			<Component Directory="MainDir"><File Source="$(var.X86)\main\retail.cfg" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.Docs)\README.md" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.Docs)\LICENSE" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.Docs)\CREDITS.md" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.Docs)\ref_gl-CREDITS.md" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.X86)\SDL3-LICENSE.txt" /></Component>
+			<Component Directory="DocsDir"><File Source="$(var.Docs)\SOURCE.txt" /></Component>
+			<Component Directory="KINGPINDIR">
+				<RegistryValue Root="HKLM" Key="Software\Community Kingpin" Name="InstallDir" Type="string" Value="[KINGPINDIR]" KeyPath="yes" />
+			</Component>
+		</ComponentGroup>
+
+		<!-- Shortcuts start the engine in the Kingpin folder, the game's base folder. Each has a per-user registry value
+		     as its key path, as Windows Installer wants for a file in a profile folder. -->
+		<Component Id="DesktopShortcut" Directory="DesktopFolder">
+			<Shortcut Name="Kingpin – Community Edition" Target="[KINGPINDIR]kingpin_kpc.exe" WorkingDirectory="KINGPINDIR" />
+			<RegistryValue Root="HKCU" Key="Software\Community Kingpin" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+		</Component>
+		<Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+			<Shortcut Name="Kingpin – Community Edition" Target="[KINGPINDIR]kingpin_kpc.exe" WorkingDirectory="KINGPINDIR" />
+			<RegistryValue Root="HKCU" Key="Software\Community Kingpin" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+		</Component>
+		<Component Id="DesktopShortcut64" Directory="DesktopFolder" Condition="VersionNT64">
+			<Shortcut Name="Kingpin – Community Edition (64-bit)" Target="[KINGPINDIR]kingpin_kpc64.exe" WorkingDirectory="KINGPINDIR" />
+			<RegistryValue Root="HKCU" Key="Software\Community Kingpin" Name="DesktopShortcut64" Type="integer" Value="1" KeyPath="yes" />
+		</Component>
+		<Component Id="StartMenuShortcut64" Directory="ProgramMenuFolder" Condition="VersionNT64">
+			<Shortcut Name="Kingpin – Community Edition (64-bit)" Target="[KINGPINDIR]kingpin_kpc64.exe" WorkingDirectory="KINGPINDIR" />
+			<RegistryValue Root="HKCU" Key="Software\Community Kingpin" Name="StartMenuShortcut64" Type="integer" Value="1" KeyPath="yes" />
+		</Component>
+
+		<!-- by default the shortcuts start the x86 engine (the original game's gamex86.dll); the x64 engine's are asked for
+		     (Level 2: above the default INSTALLLEVEL of 1, so a quiet install leaves them out) -->
+		<Feature Id="Game" Title="Kingpin – Community Edition" AllowAbsent="no">
+			<ComponentGroupRef Id="Engine32" />
+			<ComponentGroupRef Id="Engine64" />
+			<ComponentGroupRef Id="Shared" />
+		</Feature>
+		<Feature Id="DesktopShortcut" Title="Desktop shortcut">
+			<ComponentRef Id="DesktopShortcut" />
+		</Feature>
+		<Feature Id="StartMenuShortcut" Title="Start menu shortcut">
+			<ComponentRef Id="StartMenuShortcut" />
+		</Feature>
+		<Feature Id="DesktopShortcut64" Title="Desktop shortcut, 64-bit" Level="2">
+			<ComponentRef Id="DesktopShortcut64" />
+		</Feature>
+		<Feature Id="StartMenuShortcut64" Title="Start menu shortcut, 64-bit" Level="2">
+			<ComponentRef Id="StartMenuShortcut64" />
+		</Feature>
+
+		<!-- The dialogs: WiX's WixUI_InstallDir sequence with three changes. No licence page (the GPL asks for no
+		     acceptance; LICENSE is installed), the folder page goes on only to a folder that holds the game, and a page
+		     for the shortcuts follows it. -->
+		<Property Id="WIXUI_INSTALLDIR" Value="KINGPINDIR" />
+		<Property Id="KPC_DESKTOP" Value="1" />
+		<Property Id="KPC_STARTMENU" Value="1" />
+		<!-- the pictures: the banner across the top of the inner pages, and the left of the welcome and finish pages -->
+		<WixVariable Id="WixUIBannerBmp" Value="$(sys.SOURCEFILEDIR)banner.bmp" />
+		<WixVariable Id="WixUIDialogBmp" Value="$(sys.SOURCEFILEDIR)dialog.bmp" />
+		<UIRef Id="WixUI_Common" />
+		<UI>
+			<TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+			<TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+			<TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+			<Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+			<Property Id="ARPNOMODIFY" Value="1" />
+
+			<DialogRef Id="BrowseDlg" />
+			<DialogRef Id="DiskCostDlg" />
+			<DialogRef Id="ErrorDlg" />
+			<DialogRef Id="FatalError" />
+			<DialogRef Id="FilesInUse" />
+			<DialogRef Id="MsiRMFilesInUse" />
+			<DialogRef Id="PrepareDlg" />
+			<DialogRef Id="ProgressDlg" />
+			<DialogRef Id="ResumeDlg" />
+			<DialogRef Id="UserExit" />
+
+			<Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+			<Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+			<Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+			<Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+			<Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+			<Publish Dialog="InstallDirDlg" Control="Next" Event="DoAction" Value="CheckKingpin" Order="2" />
+			<Publish Dialog="InstallDirDlg" Control="Next" Event="SpawnDialog" Value="NotKingpinDlg" Order="3" Condition="NOT KPC_GAME_OK" />
+			<Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="ShortcutsDlg" Order="4" Condition="KPC_GAME_OK" />
+			<Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+			<Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+			<Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ShortcutsDlg" Order="1" Condition="NOT Installed" />
+			<Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+			<Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+			<Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+			<Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+			<Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+			<Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+			<Dialog Id="NotKingpinDlg" Width="260" Height="85" Title="[ProductName] Setup">
+				<Control Id="Text" Type="Text" X="15" Y="12" Width="230" Height="36" NoPrefix="yes"
+						Text="This folder does not hold Kingpin. Choose the folder the game is installed in: the one with kingpin.exe and the main folder." />
+				<Control Id="OK" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
+					<Publish Event="EndDialog" Value="Return" />
+				</Control>
+			</Dialog>
+
+			<Dialog Id="ShortcutsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+				<Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+				<Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+				<Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Shortcuts" />
+				<Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+						Text="Where should Kingpin – Community Edition have shortcuts?" />
+				<Control Id="Desktop" Type="CheckBox" X="20" Y="60" Width="330" Height="18" Property="KPC_DESKTOP" CheckBoxValue="1"
+						Text="On the &amp;desktop" />
+				<Control Id="StartMenu" Type="CheckBox" X="20" Y="82" Width="330" Height="18" Property="KPC_STARTMENU" CheckBoxValue="1"
+						Text="In the &amp;Start menu" />
+				<Control Id="Shortcut64" Type="CheckBox" X="20" Y="112" Width="330" Height="18" Property="KPC_SHORTCUT64" CheckBoxValue="1"
+						HideCondition="NOT VersionNT64" Text="Also for the &amp;64-bit engine (for a 64-bit game library)" />
+				<Control Id="Note" Type="Text" X="20" Y="140" Width="330" Height="40" NoPrefix="yes"
+						Text="The shortcuts start the 32-bit engine, which runs the original game and its mods." />
+				<Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+				<Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+					<Publish Event="NewDialog" Value="InstallDirDlg" />
+				</Control>
+				<Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+					<Publish Event="AddLocal" Value="DesktopShortcut" Condition="KPC_DESKTOP" Order="1" />
+					<Publish Event="Remove" Value="DesktopShortcut" Condition="NOT KPC_DESKTOP" Order="2" />
+					<Publish Event="AddLocal" Value="StartMenuShortcut" Condition="KPC_STARTMENU" Order="3" />
+					<Publish Event="Remove" Value="StartMenuShortcut" Condition="NOT KPC_STARTMENU" Order="4" />
+					<Publish Event="AddLocal" Value="DesktopShortcut64" Condition="KPC_DESKTOP AND KPC_SHORTCUT64" Order="5" />
+					<Publish Event="Remove" Value="DesktopShortcut64" Condition="NOT (KPC_DESKTOP AND KPC_SHORTCUT64)" Order="6" />
+					<Publish Event="AddLocal" Value="StartMenuShortcut64" Condition="KPC_STARTMENU AND KPC_SHORTCUT64" Order="7" />
+					<Publish Event="Remove" Value="StartMenuShortcut64" Condition="NOT (KPC_STARTMENU AND KPC_SHORTCUT64)" Order="8" />
+					<Publish Event="NewDialog" Value="VerifyReadyDlg" Order="9" />
+				</Control>
+				<Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+					<Publish Event="SpawnDialog" Value="CancelDlg" />
+				</Control>
+			</Dialog>
+		</UI>
+	</Package>
+</Wix>

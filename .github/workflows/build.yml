@@ -126,7 +126,7 @@ jobs:
                   changed[path].update(range(start, start + count))
 
           sources = sorted(p for p in changed
-                           if re.match(r"(client|server|qcommon|win32|sdl|game|ref_gl|tests/replay|tests/loaders|tests/unit)/[^/]+\.c$", p)
+                           if re.match(r"(client|server|qcommon|win32|sdl|game|ref_gl|installer|tests/replay|tests/loaders|tests/unit)/[^/]+\.c$", p)
                            and not re.search(r"stb_|cgltf|mikktspace|unix", p))   # unix: Linux-only files, which the Windows target cannot compile
           if not sources:
               print("No changed .c files.")

@@ -2372,7 +2372,7 @@ int GetRefAPIEx (const refimport_t *imports, refexport_t *exports)
 	RefEx_FillImports ();
 	CR_HookImports ();
 
-	// an SDL3 window when the host offers it; on Windows the SDL3 calls are made only then (SDL3.dll is delay-loaded)
+	// an SDL3 window when the host offers it; on Windows the SDL3 calls are made only then (SDL3 is delay-loaded)
 	sdl = (ri.caps & REFEX_HOST_SDL) && GLimp_SDLUsable ();
 #ifdef _WIN32
 	glimp = sdl ? &glimp_sdl : &glimp_wgl;
