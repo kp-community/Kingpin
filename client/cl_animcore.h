@@ -15,13 +15,13 @@ See the GNU General Public License for more details.
 /*
  * cl_animcore.h: the animation tracker's core.
  *
- * No engine dependency (only ranim.h): it takes the frame numbers the server sent, one observation per server frame, and the display clock,
+ * No engine dependency (only ranim.h and qcommon/kpframes.c, which answers which state holds a frame and which blend applies): it takes the frame numbers the server sent, one observation per server frame, and the display clock,
  * and gives the request the renderer poses from. cl_anim.c connects it to the client (the view weapon).
  */
 #ifndef CL_ANIMCORE_H
 #define CL_ANIMCORE_H
 
-#include "../ref_gl/ranim.h"
+#include "../qcommon/kpframes.h"
 
 #define CLA_MAX_FIRE	32		// events one observation can fire
 #define CLA_MAXSTEP		2		// frames a step may advance and still be "the same animation continuing" (deathmatch draw / putaway: two per server frame)
@@ -97,8 +97,6 @@ extern cla_stats_t	cla_stats;
 void		CLA_Clear (cla_t *a);
 void		CLA_Observe (cla_t *a, const ranim_def_t *def, const cla_obs_t *o);
 void		CLA_Evaluate (const cla_t *a, float T, ranim_req_t *req);		// T: the display clock in ms (servertime - (1 - lerpfrac) * 100)
-int			CLA_StateOf (const ranim_def_t *def, int frame);
-void		CLA_BlendFor (const ranim_def_t *def, int from, int to, float *seconds, int *curve);	// the fade of a transition from state `from` to `to`
 const char	*CLA_ClassName (int cls);
 // one line: "class=transition state=fire frame=5 prev=33 gap=1 snap=0 fired=judder" (what cl_animdebug prints)
 void		CLA_Describe (const cla_t *a, char *buf, int size);

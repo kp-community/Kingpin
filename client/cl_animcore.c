@@ -41,18 +41,6 @@ void CLA_Clear (cla_t *a)
 	memset (a, 0, sizeof(*a));
 }
 
-int CLA_StateOf (const ranim_def_t *def, int frame)
-{
-	int		i;
-
-	if (!def)
-		return -1;
-	for (i = 0; i < def->num_states; i++)
-		if (frame >= def->states[i].first && frame < def->states[i].first + def->states[i].count)
-			return i;
-	return -1;
-}
-
 static int InMask (const unsigned *mask, int state)
 {
 	return state >= 0 && (mask[state >> 5] & (1u << (state & 31))) != 0;
@@ -80,31 +68,6 @@ unsigned CLA_Hash3 (unsigned a, unsigned b, unsigned c)
 	h *= 0xC2B2AE35u;
 	h ^= h >> 16;
 	return h;
-}
-
-// the fade a transition from state `from` to state `to` uses: the most specific blend line (a named state beats *, `from` counts more than `to`; of equals the
-// later line), else 0.1 s linear (what the game always did). -1 is a frame in no declared state: it only matches *.
-void CLA_BlendFor (const ranim_def_t *def, int from, int to, float *seconds, int *curve)
-{
-	int		i, best = -1;
-
-	*seconds = 0.1f;
-	*curve = RANIM_LINEAR;
-	for (i = 0; i < def->num_blends; i++)
-	{
-		const ranim_blend_t	*b = &def->blends[i];
-		int					rank;
-
-		if ((b->from != RANIM_ANY && b->from != from) || (b->to != RANIM_ANY && b->to != to))
-			continue;
-		rank = (b->from != RANIM_ANY ? 2 : 0) + (b->to != RANIM_ANY ? 1 : 0);
-		if (rank >= best)
-		{
-			best = rank;
-			*seconds = b->seconds;
-			*curve = b->curve;
-		}
-	}
 }
 
 // the fade-in of stack sample k at the clock T (0..1); the bottom sample has none (1)
@@ -276,7 +239,7 @@ static void PushTransition (cla_t *a, const ranim_def_t *def, int from, int to, 
 		a->nst = 1;
 		return;
 	}
-	CLA_BlendFor (def, from, to, &seconds, &curve);
+	FRM_BlendFor (def, from, to, &seconds, &curve);
 	cla_stats.fades++;
 	// freeze the old live sample
 	a->st[a->nst - 1].pos = pos;
@@ -438,7 +401,7 @@ void CLA_Observe (cla_t *a, const ranim_def_t *def, const cla_obs_t *o)
 		a->serverframe = o->serverframe;
 		a->servertime = o->servertime;
 		a->frame = a->pframe = f;
-		a->state = a->pstate = CLA_StateOf (def, f);
+		a->state = a->pstate = FRM_StateOf (def, f);
 		a->cls = CLA_RESET;
 		a->nst = 1;
 		a->gap = 0;
@@ -459,7 +422,7 @@ void CLA_Observe (cla_t *a, const ranim_def_t *def, const cla_obs_t *o)
 
 	p = a->frame;
 	sp = a->state;
-	sf = CLA_StateOf (def, f);
+	sf = FRM_StateOf (def, f);
 	a->gap = o->serverframe - a->serverframe;
 	if (a->gap >= 2)
 		cla_stats.gaps++;

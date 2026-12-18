@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.c: the parser of the model sidecar X.frames (kpframes.h), shared source that the renderer compiles.
+// kpframes.c: the parser of the model sidecar X.frames (kpframes.h), shared source that the engine and the renderer both compile.
 //
 // A text is split into items (a line, or a ';' outside a '#' comment) of words. One keyword table gives each first word its
 // handler; the range reader skips the words of the table that are not `range`. The parser stops at its first error, as the

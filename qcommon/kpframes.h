@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpframes.h: the parser of the model sidecar X.frames (kpframes.c), shared source that the renderer compiles.
+// kpframes.h: the parser of the model sidecar X.frames (kpframes.c), shared source that the engine and the renderer both compile.
 // It reads the animation declaration (state, states, blend, blendmode, layer, event, mute and use lines) and the range
 // lines, and answers two questions about a declaration. It does no I/O and allocates nothing: the caller gives it the
 // memory it works in and the reader of the files a `use` line names, and checks the sound names it returns.

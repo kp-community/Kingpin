@@ -168,7 +168,7 @@ the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`; the
 interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
 `CMakeLists.txt`; its documentation is on the kp-docs site).
-The renderer compiles two `qcommon/` files too: `sha256.c` and `kpframes.c`, the parser of a model's `.frames` file.
+Two `qcommon/` files are compiled into the engine and into the renderer: `sha256.c` and `kpframes.c` (the parser of a model's `.frames` file).
 
 ## Licence
 

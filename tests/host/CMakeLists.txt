@@ -6,15 +6,16 @@ set(KP_DEMO_DIR "" CACHE PATH "Demos recorded on the Kingpin 1.21 data (kp-bench
 set(_play "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/play.py")
 set(_work "${CMAKE_CURRENT_BINARY_DIR}")
 
-# nullanim.c reads a model's X.frames with the renderer's shell (gl_rmanim.c) round the shared parser; all are compiled as the renderer is
-set(_null_anim nullanim.c "${PROJECT_SOURCE_DIR}/ref_gl/gl_rmanim.c" "${PROJECT_SOURCE_DIR}/qcommon/kpframes.c")
+# nullanim.c reads a model's X.frames with the renderer's shell (gl_rmanim.c) round the shared parser (qcommon/kpframes.c, which kphost
+# has among the engine's sources and ref_null is given below); both are compiled as the renderer is
+set(_null_anim nullanim.c "${PROJECT_SOURCE_DIR}/ref_gl/gl_rmanim.c")
 set_source_files_properties(${_null_anim} PROPERTIES
 	INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>"
 	COMPILE_DEFINITIONS "$<TARGET_PROPERTY:ref_gl,COMPILE_DEFINITIONS>")
 
 if(WIN32)
 	# named as the engine loads its renderer, in a folder of its own; its one export is GetRefAPIEx
-	add_library(ref_null SHARED ref_null.c ${_null_anim} ../replay/refrec.c ../../qcommon/sha256.c)
+	add_library(ref_null SHARED ref_null.c ${_null_anim} ../replay/refrec.c ../../qcommon/sha256.c ../../qcommon/kpframes.c)
 	target_link_options(ref_null PRIVATE /EXPORT:GetRefAPIEx)
 	set_target_properties(ref_null PROPERTIES OUTPUT_NAME "${KP_REF_NAME}"
 		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
