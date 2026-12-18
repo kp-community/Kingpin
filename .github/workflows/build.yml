@@ -101,6 +101,15 @@ jobs:
         shell: cmd
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
 
+      # the example downstream built in through the build entry, and the order of its modules' calls
+      # (tests/downstream/README.md)
+      - name: Example downstream
+        shell: cmd
+        run: |
+          cmake --preset ${{ matrix.preset }} -B build/${{ matrix.preset }}-downstream -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DKP_MESA_DIR=%RUNNER_TEMP%\mesa\${{ matrix.mesa }}" "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
+          cmake --build build/${{ matrix.preset }}-downstream || exit /b 1
+          ctest --test-dir build/${{ matrix.preset }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
+
       - name: clang-tidy on the lines the pull request changes
         if: github.event_name == 'pull_request' && matrix.preset == 'win32-release'
         shell: python
@@ -236,6 +245,14 @@ jobs:
       - name: Tests
         id: tests
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error -j 4 ${{ matrix.tests }}
+
+      # the example downstream built in through the build entry, and the order of its modules' calls
+      # (tests/downstream/README.md)
+      - name: Example downstream
+        run: |
+          cmake --preset ${{ matrix.preset }} -B build/${{ matrix.preset }}-downstream -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DKP_BUILD_TESTS=ON "-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second" "-DSDL3_ROOT=$RUNNER_TEMP/sdl3" "-DPython3_EXECUTABLE=$RUNNER_TEMP/loader-venv/bin/python"
+          cmake --build build/${{ matrix.preset }}-downstream
+          ctest --test-dir build/${{ matrix.preset }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
 
       # a client scene that failed: its field diff against kphost built at the commit of its hash file
       # (tests/README.md, "The client scenes"), in the log and as an artifact

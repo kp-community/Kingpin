@@ -1315,3 +1315,8 @@ The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, w
 fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)
 and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same for the
 server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on Linux.
+
+Every Windows and Linux job then configures a second build tree, `build/<preset>-downstream`, with the example
+downstream built in (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with
+warnings as errors and runs `ctest -L downstream` there: the modules' calls on that compiler and platform
+(`downstream/README.md`).
