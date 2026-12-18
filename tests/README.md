@@ -948,11 +948,12 @@ already hold.
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
 every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
 declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context with
-`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
-import table that gives files from the case folder only: the case's own file in a block of exactly its size, so that a
-read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP` leaves the load with a `longjmp`; the
-next `R_BeginRegistration` frees what the refused load left. The manifest, one line for each case and side
-(`ref` here; the engine's loaders come later):
+`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads as it does in
+the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
+it (`GetRefAPIEx`, `Init`) with an import table that gives files from the case folder only: the case's own file in a
+block of exactly its size, so that a read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP`
+leaves the load with a `longjmp`; the next `R_BeginRegistration` frees what the refused load left. The manifest, one
+line for each case and side (`ref` here; the engine's loaders come later):
 
 ```
 loadercases 1
@@ -990,8 +991,8 @@ loads it with its inline models registered, and one frame is drawn from above th
 each inline model at the origin, every light style at full and no dynamic light. The result is `verdict=ok` when
 nothing refused the frame; after the case the renderer is started again with the variables restored. `cases/bsp_draw.py`
 draws an inline model with a lit face and a sky face, which has no lightmap, with multitexture and without: a sky face
-a lightmap page holds, one wider and one taller than a page, and one 2048 luxels wide (the most a face's extents hold)
-whose T axis is out of range.
+a lightmap page holds, one 2048 luxels wide (the most a face's extents hold) whose T axis is out of range, and one wider
+and one taller than a page.
 
 **The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
 

@@ -157,7 +157,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 			continue;
 
 		// no lightmap: sky, water, and translucent faces drawn flat
-		if ((surf->texinfo->flags & SURF_NOLIGHTMAP) || (surf->flags & SURF_UNLIT))
+		if (!R_SurfaceHasLightmap (surf))
 			continue;
 
 		if (LP_PaintSurface (paint, surf, planeDist, model->lightsize))

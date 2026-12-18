@@ -464,7 +464,7 @@ static int R_StyleAt (const msurface_t *surf, int slot)
 }
 
 // a face with a lightmap of its own: not sky or warped, and not a translucent face left unlit (Mod_LoadFaces)
-static qboolean R_SurfaceHasLightmap (const msurface_t *surf)
+qboolean R_SurfaceHasLightmap (const msurface_t *surf)
 {
 	return !(surf->texinfo->flags & SURF_NOLIGHTMAP) && !(surf->flags & SURF_UNLIT);
 }
@@ -1306,8 +1306,7 @@ static void GL_RenderLightmappedPoly_( msurface_t *surf, image_t *image )
 			surf->cached_light[slot] = -99999.0;
 		is_dynamic = true;
 	}
-	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value
-		&& !(surf->texinfo->flags & SURF_NOLIGHTMAP))
+	else if ((R_StyleAt (surf, slot) != 255 || surf->dlightframe == r_framecount) && gl_dynamic->value && R_SurfaceHasLightmap (surf))
 		is_dynamic = true;
 
 	if (!is_dynamic)

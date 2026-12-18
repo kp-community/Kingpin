@@ -12,9 +12,10 @@
 # See the GNU General Public License for more details.
 """bsp_draw.py: a map drawn for one frame (kploader's "draw" loader), with its inline model in view, with and without
 multitexture (gl_ext_multitexture, which the renderer reads when it starts). The model has a lit face and a sky face,
-which has no lightmap: one a lightmap page could hold, one wider and one taller than a page, and one whose texture's T
-axis is out of the range the renderer gives extents in, so that its lightmap would be no luxel high and as wide as a
-face's extents can be. The collision loader is not run on these maps (tests/README.md, "The loader tests")."""
+which has no lightmap: one a lightmap page could hold, one whose texture's T axis is out of the range the renderer gives
+extents in, so that its lightmap would be no luxel high and as wide as a face's extents can be, and one wider and one
+taller than a page. A face that ended the game in 1.21 comes last, so that the cases before it still run when one
+does. The collision loader is not run on these maps (tests/README.md, "The loader tests")."""
 
 from collections.abc import Iterator
 
@@ -28,9 +29,9 @@ WIDEST = 2048
 # the sky faces: (name, what it is, s and t luxels, the T axis out of range, what 1.21 does without multitexture)
 SKY_FACES = (
     ("sky_small", "a sky face of 3 by 3 luxels", 3, 3, False, "drop"),
+    ("sky_no_height", f"a sky face {WIDEST} luxels wide, its T axis out of range", WIDEST, 3, True, "accept-unsafe"),
     ("sky_wide", f"a sky face of {bsp.BLOCK_WIDTH} by 3 luxels, wider than a page", bsp.BLOCK_WIDTH, 3, False, "fatal"),
     ("sky_tall", f"a sky face of 3 by {bsp.BLOCK_HEIGHT + 1} luxels", 3, bsp.BLOCK_HEIGHT + 1, False, "fatal"),
-    ("sky_no_height", f"a sky face {WIDEST} luxels wide, its T axis out of range", WIDEST, 3, True, "accept-unsafe"),
 )
 
 

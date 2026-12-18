@@ -432,6 +432,7 @@ int LM_NumPages (void);
 void GL_BuildPolygonFromSurface (msurface_t *fa);
 void GL_CreateSurfaceLightmap (msurface_t *surf);
 qboolean GL_LightmapFits (int w, int h);
+qboolean R_SurfaceHasLightmap (const msurface_t *surf);
 void GL_BeginBuildingLightmaps (model_t *m);
 void GL_EndBuildingLightmaps (void);
 void R_SetCacheState (msurface_t *surf);		// gl_light.c
