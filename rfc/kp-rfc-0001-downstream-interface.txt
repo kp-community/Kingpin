@@ -1,0 +1,1268 @@
+
+
+
+
+Community Kingpin                                            KP-RFC 0001
+Category: Standards Track                                      Draft -01
+Updates: none                                              December 2026
+
+
+      Building on the Engine: Promise Levels and Extension Points
+                        for Downstream Projects
+
+Abstract
+
+   This document specifies how a project builds its own Kingpin engine
+   and renderer from the Community Kingpin source together with source
+   files of its own, and what the Community Kingpin project promises
+   such a project.  Every part of the source belongs to one of three
+   promise levels: frozen, source-stable or internal.  A downstream
+   project keeps its code in its own folders, which one build input
+   names; a generated start-up list attaches each of its modules, and
+   the modules register with extension points that the engine and the
+   renderer offer.  The document also gives the rules for names, for
+   commands run from server text, for sources of assets, and for the
+   few edits to upstream files that are tolerated for a time.  Nothing
+   released changes: Kingpin 1.21 clients and servers, existing mods,
+   game libraries, demos and protocol 32 see what they see today, and
+   a build that names no downstream folder is the build it was before.
+
+Status of This Memo
+
+   This is a working draft for review by the Community Kingpin project
+   owner and by the downstream projects that build on the Community
+   Kingpin source.  It is not a published specification.  It may be
+   updated, replaced or withdrawn at any time.
+
+   Comments are welcome on the pull request that carries this draft.
+   A comment on an open issue quotes its number (for example "B.3");
+   any other comment quotes the section and the sentence it concerns.
+
+   Appendix B lists the issues that must be settled before this
+   document can leave draft status.  Appendices B and C will be
+   removed on publication.
+
+Table of Contents
+
+   1.  Introduction
+     1.1.  Requirements Language
+     1.2.  Scope
+   2.  Terminology
+   3.  The Downstream Model
+   4.  Promise Levels
+     4.1.  Frozen
+     4.2.  Source-Stable
+     4.3.  Internal
+     4.4.  Provisional Extension Points
+     4.5.  Change Notice
+   5.  Frozen Interfaces in a Downstream Build
+     5.1.  Slot Order of the Renderer Tables
+     5.2.  Unused Bits and Values
+     5.3.  Renderer Capabilities
+   6.  Upstream Files
+     6.1.  No Edits
+     6.2.  Tolerated Edits
+   7.  Extension Points
+     7.1.  When an Extension Point Is Offered
+     7.2.  Contract Shape
+     7.3.  The Initial Provisional Set
+   8.  The Build Entry
+     8.1.  Outside Folders
+     8.2.  The Start-Up List
+     8.3.  Identity
+   9.  Naming
+   10. Server Text
+   11. Asset Sources
+   12. Proof
+   13. Documents
+   14. Backward Compatibility
+     14.1.  Clients and Servers
+     14.2.  Game Libraries
+     14.3.  Renderers and Engines of Other Builds
+     14.4.  Demos, Saved Games and Files
+     14.5.  Builds Without Downstream Modules
+   15. Security Considerations
+   16. Registry Considerations
+   17. References
+     17.1.  Normative References
+     17.2.  Informative References
+   Appendix A.  Example
+   Appendix B.  Open Issues
+   Appendix C.  Change Log
+
+1.  Introduction
+
+   The Community Kingpin source builds two programs: the engine and
+   the renderer library it loads.  Other projects build on that source.
+   Such a project compiles the same two programs with features of its
+   own added.  Without an agreed interface, the only way to add a
+   feature is to edit the engine's files: its build file, its start-up
+   code, its input, screen and file handling.  Every such edit sits
+   among lines the engine's own development keeps changing, so the two
+   projects conflict at each merge, and neither can tell which
+   differences are deliberate.
+
+   What exists does not solve this.  The interfaces that are already
+   fixed (the network protocol, the file formats, the game library
+   interface, the tables between engine and renderer) exist for
+   separately built binaries, and they stay as they are.  They say
+   nothing to code that is compiled into the engine.
+
+   This document adds an interface at source level.  It sorts the
+   source into three promise levels, so that a downstream project
+   knows what never changes, what changes only with notice, and what
+   it uses at its own risk.  It gives a downstream project one build
+   input through which its own folders enter the build, and a
+   generated start-up list through which its code is called.  It
+   states when the engine offers an extension point, the form every
+   extension point takes, and the kinds offered first.  It states the
+   rules a downstream project keeps in return, so that players,
+   servers and mods cannot be harmed by a build they did not choose
+   and can tell whose build they are running.
+
+1.1.  Requirements Language
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals, as shown here.
+
+1.2.  Scope
+
+   This document specifies the promise levels and the notice given
+   when promised source changes; the rules for the frozen interfaces
+   in a downstream build; the rule against editing upstream files and
+   its transitional exception; the rule for offering an extension
+   point, the contract every extension point follows, and the kinds
+   in the initial provisional set; the build entry, the start-up list
+   and the identity of a downstream build; naming; commands run from
+   server text; sources of assets; and how the interface is proved and
+   documented.
+
+   It does not give the C declarations of the extension points.  Each
+   is declared in a public header when its design exists, and
+   Appendix B lists what is still to be designed.  It does not define
+   any feature of the engine or of any downstream project.
+
+   It specifies building from source.  It does not specify binary
+   plug-ins loaded at run time; a later document can add them
+   (Section 3).  It does not cover game libraries or the network
+   protocol.  It changes none of the frozen interfaces; it only names
+   them.  The promise applies to the main line (Section 3) and to no
+   other line of development.
+
+2.  Terminology
+
+   Upstream:  The Community Kingpin project, and the source of the
+      engine and the renderer that it publishes.
+
+   Downstream:  A project that builds the engine and the renderer from
+      upstream source together with source files of its own.
+
+   Downstream build:  The pair of programs a downstream produces.
+
+   Main line:  The main branch of the upstream repository and the
+      releases made from it.
+
+   Upstream file:  Any file of the upstream source, build files
+      included.
+
+   Own file:  A file a downstream keeps in an outside folder.
+
+   Outside folder:  A folder outside the upstream source tree, named
+      by the build input, holding a downstream's own files
+      (Section 8.1).
+
+   Downstream module:  The unit an outside folder contributes: a named
+      set of own files with the calls of Section 8.2.  One module can
+      have a part in the engine, a part in the renderer, or both.
+
+   Promise level:  One of frozen, source-stable or internal
+      (Section 4).
+
+   Extension point:  A place where upstream code calls code that a
+      module registered, under a stated contract (Section 7).
+
+   Registrant:  A module's registration with an extension point: its
+      functions and its user pointer.
+
+   Provisional:  The state of an extension point that is offered and
+      usable but can still change (Section 4.4).
+
+   Renderer tables:  The tables of functions exchanged between the
+      engine and the renderer through GetRefAPI and GetRefAPIEx
+      [REFAPI].
+
+   Game library:  The shared library that holds the game, such as
+      "gamex86.dll", loaded through the interface of [GAMEAPI].
+
+   Untrusted party:  A party whose input the engine does not trust: a
+      server, a client, another host on the network, or a file that
+      one of them supplied [SECURITY].
+
+   Trust-boundary check:  Upstream code that decides whether input
+      from an untrusted party is accepted: for example which commands
+      server text can run, where a downloaded file can be written,
+      which names a download can have, and the checks of sizes, counts
+      and offsets read from the network or from a file.
+
+   Origin:  Where an asset came from, as the engine's checks need
+      to know it: for example the installed game, the user's own
+      files, or a server.
+
+   Prefix:  The short name, registered under Section 16, with which
+      every name a downstream introduces begins (Section 9).
+
+   Public header:  An upstream header that the downstream guide lists
+      as declaring something source-stable or provisional.
+
+   Downstream guide:  The public page for downstreams in the upstream
+      repository (Section 13).
+
+3.  The Downstream Model
+
+   A downstream builds both programs, the engine and the renderer,
+   from one revision of the upstream source and its own files, in one
+   build.  The two programs of a downstream build are a pair.  Between
+   a downstream's program and a program of any other build, only the
+   frozen level holds.
+
+   This document specifies downstream modules compiled from source.
+   It defines no interface through which a compiled library is loaded
+   into an upstream program at run time.  A later KP-RFC can define
+   one; it would state its own promise level and how its plug-ins
+   reach the extension points of Section 7.  Until then a downstream
+   module is compiled into the build.  The game library, loaded as in
+   Kingpin 1.21, is not a downstream module and is outside this
+   document.
+
+   The promise attaches to the main line.  A promise made in this
+   document holds from one release of the main line to the next, as
+   Section 4 states for each level.  Between releases the main branch
+   can be ahead of its documentation; a downstream that builds from an
+   unreleased revision takes what it finds.  Other branches and other
+   lines of development carry no promise.
+
+   A downstream build conforms to this document when it keeps the
+   rules this document places on a downstream.  Upstream's promises
+   are made to conforming downstream builds.  Upstream owes nothing
+   under this document to a build that does not conform, and such a
+   build MUST NOT be presented as conforming.
+
+   Upstream does not build, test or support any downstream build other
+   than the example of Section 12.
+
+4.  Promise Levels
+
+   Every function, type, variable, macro, file and behaviour of the
+   upstream source belongs to exactly one promise level.  What is not
+   listed as frozen (Section 4.1), source-stable (Section 4.2) or
+   provisional (Section 4.4) is internal.
+
+4.1.  Frozen
+
+   The frozen level holds the interfaces that never change, because
+   released programs and files on the other side depend on them:
+
+   o  the network protocol, version 32, with its connectionless
+      messages;
+
+   o  the file formats the engine and the renderer read and write,
+      demos and saved games included;
+
+   o  the names of the engine's and the renderer's console variables
+      and commands as released;
+
+   o  the game library interface [GAMEAPI], so that the original game
+      library and existing mods keep working;
+
+   o  the renderer tables [REFAPI]: the table GetRefAPI returns, which
+      is the Kingpin 1.21 table, and the extended tables GetRefAPIEx
+      returns, with the order and the meaning of their slots.
+
+   Upstream MUST NOT change a frozen interface in a way that a
+   released program or file on the other side could observe.  Upstream
+   adds to a frozen interface only where the interface's own rules
+   allow it (a slot appended to an extended table, a protocol change
+   that both ends opt into), and only upstream does so (Section 5).
+
+   A downstream build MUST present every frozen interface exactly as
+   the upstream revision it was built from presents it.
+
+4.2.  Source-Stable
+
+   The source-stable level is a list of functions, with the types
+   their declarations need, that upstream promises not to change
+   without notice.  The downstream guide carries the list.
+
+   The promise is at source level.  For a source-stable function,
+   upstream MUST keep its name, its argument list, its return type and
+   its documented behaviour from one release to the next on every
+   compiler and platform upstream supports, unless it gives the notice
+   of Section 4.5.  The promise does not cover structure layouts,
+   sizes, the values of constants not named in the list, the header
+   file in which a declaration lives beyond what Section 4.5 says of a
+   move, or compatibility between separately compiled binaries.
+
+   The list starts empty, except for the extension points present on
+   the main line when this document is published that upstream decides
+   to keep.  Which those are is an open issue (Appendix B).  A
+   function enters the list only by a change to the downstream guide
+   merged upstream.
+
+   Upstream publishes one interface number for the whole source-stable
+   level, as a macro in a public header.  Upstream MUST raise the
+   number in any release that changes or removes a source-stable
+   function incompatibly, so that a downstream can test at compile
+   time which form it is building against.
+
+4.3.  Internal
+
+   Everything else is internal: every function and variable not
+   listed, every structure layout, the boundaries between upstream's
+   own components, the names and layout of files, build files other
+   than the documented build input, generated headers, and the test
+   tree.  Internal source can change in any commit, with no notice.
+
+   A downstream's own files MAY call internal functions and read
+   internal structures.  Upstream promises nothing about them: such a
+   use can stop compiling, or change behaviour, at any upstream
+   commit, and the downstream carries that risk alone.  A function
+   that has internal linkage in an upstream file stays out of reach;
+   making it reachable is an edit of an upstream file (Section 6).
+
+   A downstream MUST NOT use internal source to get round a
+   trust-boundary check: its own files MUST NOT hand upstream code
+   input from an untrusted party by a path that skips the check
+   upstream code applies to that input.
+
+4.4.  Provisional Extension Points
+
+   A new extension point enters as provisional.  A provisional
+   extension point is listed in the downstream guide, declared in a
+   public header, and usable by any downstream.  Upstream MAY change
+   or remove it in any release, with the notice Section 4.5 requires
+   for a provisional point.
+
+   Upstream offers extension points early and provisional, before the
+   upstream component behind them is built, because an extension
+   point that exists removes the conflicts that edits in the same
+   place cause.  Upstream SHOULD offer them roughly in the order of
+   the conflicts they remove, because that order gives downstreams the
+   most relief for each point upstream has to keep.
+
+   Upstream promotes a provisional extension point to source-stable
+   when all of the following hold:
+
+   o  the upstream component the point belongs to (Section 7.1) has
+      reached the shape of its design;
+
+   o  the contract test of Section 12 covers the point;
+
+   o  one release has passed in which the point did not change.
+
+   Promotion is a change to the list in the downstream guide.  A
+   provisional point MAY also be withdrawn instead of promoted.
+
+4.5.  Change Notice
+
+   When upstream changes or removes something source-stable in a way
+   that could stop a downstream's own file compiling or change what it
+   does, upstream MUST, in the release that carries the change:
+
+   1.  add an entry to the change section of the downstream guide
+       (Section 13) that names what changed and gives the steps a
+       downstream takes to move to the new form;
+
+   2.  keep the old name working for that one release, where doing so
+       takes one line (a macro, a forwarding function or a forwarding
+       include), and remove it no earlier than the release after.
+
+   Where keeping the old name would take more than one line, the entry
+   alone is the notice, and it says so.  Moving a source-stable
+   declaration to another header is a change under this section; the
+   one line is an include in the old header.
+
+   For a provisional extension point, upstream MUST add the entry of
+   step 1.  Step 2 does not apply.
+
+   A change to a frozen interface is not made, so it has no notice.  A
+   change to internal source has none either.
+
+5.  Frozen Interfaces in a Downstream Build
+
+5.1.  Slot Order of the Renderer Tables
+
+   The order of the slots in the renderer tables is upstream's alone.
+   Upstream appends slots to the extended tables in its own order and
+   documents each in [REFAPI].
+
+   A downstream MUST NOT append a slot to a renderer table, remove or
+   reorder slots, or change the meaning of a slot, in the engine or in
+   the renderer.  A downstream build's renderer MUST export GetRefAPI
+   and GetRefAPIEx with the tables of the upstream revision it was
+   built from, and a downstream build's engine MUST accept a renderer
+   that offers exactly those tables.
+
+5.2.  Unused Bits and Values
+
+   The unused bits and unassigned values of the frozen interfaces are
+   reserved for upstream.  This covers flag bits, enumeration values,
+   message numbers, configuration string indexes and every other
+   unassigned value in the headers of [GAMEAPI] and [REFAPI], in
+   protocol 32 and in the file formats.
+
+   A downstream MUST NOT give a meaning to any of them.  Upstream MAY
+   assign any of them at any time.  Nothing is reserved on account of
+   a downstream: a bit or value that some downstream build once used
+   is free for upstream to assign, and upstream keeps no list of such
+   uses.
+
+5.3.  Renderer Capabilities
+
+   A downstream's own files in the engine sometimes need something
+   from the renderer that the renderer tables do not offer.  The
+   engine and the renderer of a downstream build MUST NOT talk to each
+   other through any channel other than the renderer tables: no
+   further exported function, no slot that looks up functions by name,
+   no symbol lookup through the platform's library loader, and no
+   shared memory.  A later plug-in specification can define another
+   channel; this section binds builds made under this document.
+
+   Where a downstream has a real need for a renderer capability,
+   upstream adds a general capability to its own extended table, in
+   its own order, documented in [REFAPI].  A request for one is stated
+   as the general capability, not as the downstream's feature, and
+   upstream decides on each as it decides on any feature.  A slot
+   added this way is frozen from the release that carries it.
+
+   Inside one program this section places no limit: a downstream's own
+   files in the renderer call the renderer's source, and its own files
+   in the engine call the engine's source, under the promise levels of
+   Section 4.
+
+6.  Upstream Files
+
+6.1.  No Edits
+
+   A downstream MUST NOT edit an upstream file.  Its code lives in its
+   own files, enters the build through the build entry (Section 8),
+   and reaches upstream code by calling it (Section 4) or by
+   registering with an extension point (Section 7).
+
+   A change that every user of the engine would want, a fix above all,
+   is proposed to upstream as a change to upstream, not kept as an
+   edit.
+
+6.2.  Tolerated Edits
+
+   For a time a downstream can keep edits to upstream files that no
+   extension point or upstream feature yet replaces.  The downstream
+   guide carries one written list of tolerated edits.  An edit is
+   tolerated only while it is on that list.
+
+   Each entry of the list states:
+
+   o  the downstream, by its prefix;
+
+   o  the upstream file and function edited, and what the edit does;
+
+   o  the reason the downstream needs it;
+
+   o  the extension point or upstream feature that will retire it.
+
+   The following rules bind the list:
+
+   o  An entry MUST name what will retire it.  An edit that nothing
+      planned will retire is not listed.
+
+   o  The list holds edits to internal source only.  An edit that
+      changes a frozen interface, or what a released program on the
+      other side of one receives, MUST NOT be listed.
+
+   o  An edit to code that holds a trust-boundary check MUST NOT be
+      listed.
+
+   o  An entry is added or changed only by a change to the downstream
+      guide merged upstream.
+
+   o  When the extension point or feature an entry names is in a
+      release, upstream removes the entry with the following release,
+      and the downstream MUST have dropped the edit by then.
+
+   The list exists to shrink.  It reaches zero when every entry has
+   been retired, and this section is then without effect.
+
+   Edits to the engine's built-in server MAY be listed until upstream
+   offers extension points for the client and for the server through
+   which a module attaches to each.  Each such entry names those
+   extension points as what retires it.  The rules above still bind
+   it: an edit that changes what a released client receives, or that
+   touches a trust-boundary check, is not listable.
+
+   A downstream that keeps a tolerated edit SHOULD run upstream's
+   tests for the files it edited, because upstream's own test runs
+   say nothing about an upstream file that has been changed.
+
+7.  Extension Points
+
+7.1.  When an Extension Point Is Offered
+
+   An extension point belongs to an upstream component.  Upstream
+   offers an extension point when it intends to build a component of
+   its own behind the point and has a provisional design for that
+   component.  The component need not be built: the intent and the
+   design are what is needed.  A downstream's wish alone does not
+   justify a point, and neither does a test fake; the fake of
+   Section 12 proves that a point works, not that it is wanted.
+
+   Before an extension point is considered, a need is met by the
+   first of the following that fits:
+
+   1.  upstream takes the feature, so that nothing crosses;
+
+   2.  data answers it (a console variable, a file, a folder), so that
+       no code crosses;
+
+   3.  a function the downstream calls, declared in a public header;
+
+   4.  an extension point with which the downstream registers.
+
+   A downstream that asks for an extension point states the place,
+   what would be registered there, and the general capability it
+   gives, without reference to its own feature.
+
+7.2.  Contract Shape
+
+   Every extension point follows the contract of this section.  The
+   comment on its declaration in the public header states each item
+   for that point.
+
+   Registration:  A module registers by calling a function of the
+      extension point from one of its calls of Section 8.2, passing
+      its functions and a user pointer that upstream hands back
+      unchanged on every call.  Under this document there is no other
+      way to attach: upstream offers no variable holding a function
+      pointer that users save and chain, no registration that runs
+      before the program's main function, and no preprocessor block in
+      an upstream file for a downstream to fill.
+
+   Order:  Where an extension point admits several registrants,
+      upstream fixes the order in which they are called and documents
+      it.  Unless the point states another rule, registrants are
+      called in the order they registered, which follows the order of
+      the outside folders in the build input.  The point states
+      whether a registrant can stop those after it from seeing an
+      event.
+
+   Threads:  The point states on which thread each registered function
+      is called.  Unless it states otherwise, that is the program's
+      main thread.  A function called on another thread MUST NOT call
+      upstream code other than what the point names as allowed there.
+
+   Arguments:  The point states, for each argument, who owns what a
+      pointer refers to and how long it lives, and which arguments
+      carry values that came from an untrusted party.
+
+   Cost when unused:  An extension point with no registrant costs the
+      program no more than a test of an empty list for each event.
+      Upstream MUST NOT place an extension point inside a loop over
+      samples, vertices or particles.
+
+   Detach:  A registrant can be removed by the module that made it.
+      At the module's shutdown call upstream removes every registrant
+      the module still has.  A registrant in the renderer does not
+      outlive the renderer library: when the renderer restarts, the
+      module's renderer part registers again in its own start-up call.
+
+   Absence:  A module MUST work, without the feature that needs it,
+      when an extension point it would use is absent from the upstream
+      revision it is built with.  A provisional point can be withdrawn
+      (Section 4.4), and the interface number and the change section
+      tell a downstream when.
+
+7.3.  The Initial Provisional Set
+
+   The first extension points are of the four kinds below.  Each is
+   provisional when it is first offered.  The components named are
+   those of upstream's target design; the description here is complete
+   without it.  The C declarations are not part of this document
+   (Appendix B).
+
+   Screen layers:  A module registers a layer on the engine's menu
+      stack, the same stack upstream's own menus use.  While a layer
+      is on top of the stack it receives key, character, mouse
+      movement, mouse button and mouse wheel input in place of the
+      game, and it draws after the game's view each frame through the
+      renderer tables' 2D drawing.  The layer is pushed and popped as
+      a menu is; the engine decides where input goes, and a layer
+      claims input only by being on the stack.  Component: the
+      client's screen component, with the client's input component
+      owning the decision of where a key goes.  All calls are on the
+      main thread.
+
+   Frame events:  A module registers to be called at fixed moments of
+      the client's frame: at least once before the scene of the frame
+      is assembled and once after the frame has been drawn.  A frame
+      event is a notification; the registrant cannot stop the frame
+      or other registrants.  Component: the client's scene component.
+      All calls are on the main thread.
+
+   Entity pose data:  A module supplies the pose of a model for an
+      entity in place of the pose the renderer would compute from the
+      entity's animation frames.  The renderer stays in charge of
+      drawing: it asks for the pose, checks what it is given against
+      the model, and draws as it draws any entity.  Component: the
+      renderer's pose component, with the engine's scene component
+      carrying the request across the renderer tables.
+
+   Asset sources:  A module inserts a source into the resolution of
+      assets by name, as Section 11 specifies.  Component: the
+      virtual file system.
+
+8.  The Build Entry
+
+8.1.  Outside Folders
+
+   The upstream build takes one build input, a cache variable with
+   upstream's "KP_" prefix, whose value is a list of outside folders.
+   Its default is the empty list.  It is the only build input a
+   downstream needs in order to add code, and the only part of the
+   upstream build files that is source-stable.  The variable's name is
+   an open issue (Appendix B).
+
+   Each outside folder holds one small build file with a fixed name.
+   The build file names the downstream module, lists the module's own
+   files for the engine and for the renderer, and MAY give the include
+   folders, definitions and libraries that those own files need.  It
+   MAY give the identity block of Section 8.3.
+
+   A build file MUST NOT remove or replace an upstream source file,
+   change the compiler or linker settings of upstream's files, or
+   alter another module.  Doing any of these through the build is an
+   edit of upstream files by other means (Section 6).
+
+   Several outside folders MAY be named, from one downstream or from
+   several.  The upstream build processes them in the order given.
+
+8.2.  The Start-Up List
+
+   From the build input the upstream build generates, for each of the
+   two programs, a start-up list: the modules with a part in that
+   program, in the order of the build input.  Upstream code calls each
+   module through the list.  Under this document a module does not
+   attach itself in any other way.
+
+   A module provides, for each program it has a part in, up to four
+   calls.  Each is OPTIONAL.
+
+   Start-up:  Called once, at one documented point of the program's
+      start: in the engine, after the command, console variable and
+      file services exist and before the first frame; in the
+      renderer, each time the renderer library is initialised.  In
+      this call the module registers its commands, console variables
+      and registrants.
+
+   Shutdown:  Called once when the program shuts down; in the
+      renderer, each time the renderer library is shut down.  The
+      module releases what it holds.
+
+   Renderer restart:  Engine part only.  Called after the renderer has
+      been restarted, so that the module can obtain again what it
+      held from the renderer, such as registered images.
+
+   Game-folder change:  Called after the game folder has changed, so
+      that the module can drop what it loaded from the old folder.
+
+   Upstream calls start-up and the two notifications in list order
+   and shutdown in reverse list order, all on the main thread.
+
+   The generated list is the whole mechanism.  With the build input
+   empty, the list is empty, upstream code makes no call through it,
+   and Section 14.5 applies.
+
+8.3.  Identity
+
+   A build file MAY carry an identity block.  At most one outside
+   folder of a build carries one.  The block gives:
+
+   name:  The product name of the downstream build.
+
+   icon:  The icon of the program and its window.
+
+   window title:  The title of the game window.
+
+   version suffix:  A short text appended to the version line that
+      the console and the "about" text show.
+
+   A downstream build that reaches players SHOULD carry an identity
+   block, because otherwise players and server operators take it for
+   upstream's build and report its faults to upstream.
+
+   The identity block changes nothing that a program on the other
+   side of a frozen interface reads.  The "version" console variable
+   and the "ver" key of the client's userinfo stay upstream's, with
+   the values of the upstream revision the build was made from; a
+   downstream MUST NOT change either.
+
+   A downstream that wants servers to recognise its client announces
+   itself with one userinfo key under its own prefix (Section 9), and
+   in no other way.  The key and its value SHOULD be short, because
+   the userinfo string has a fixed maximum length that the player's
+   own settings share.
+
+9.  Naming
+
+   Every name a downstream introduces begins with its prefix.  In
+   ABNF [RFC5234]:
+
+     prefix   = ALPHA 1*7(ALPHA / DIGIT)
+     ds-name  = prefix "_" 1*(ALPHA / DIGIT / "_")
+
+   A prefix is 2 to 8 characters.  It is registered in upper case
+   (Section 16) and compared without regard to case, so a downstream
+   writes it in the case the surrounding names use.
+
+   A downstream MUST give a name of the form ds-name to:
+
+   o  every function, variable and type with external linkage, and
+      every macro in a header, in its own files;
+
+   o  every command and console variable it registers;
+
+   o  every userinfo key it sets;
+
+   o  every other word it adds to a namespace it shares with upstream
+      or with another downstream.
+
+   A file that a downstream build reads from or writes to a game
+   folder or the user's folder, and that upstream's build does not
+   use, MUST have a base name that begins with the prefix followed by
+   "_" or ".", or lie in a folder so named.
+
+   A downstream MUST NOT use a prefix registered to another party, and
+   MUST NOT use the prefix "KP", which is upstream's.
+
+   Examples, for the prefix "EXAMPLE": "example_hello" (a command),
+   "example_greeting" (a console variable), "EXAMPLE_Startup" (a
+   function), "example.cfg" (a file).  Not conforming: "hello_example"
+   (the prefix is not first), "examplehello" (no underscore).
+
+   The names upstream has released are frozen (Section 4.1), so a
+   clash with a downstream's name cannot be undone later; the prefix
+   prevents it.
+
+10.  Server Text
+
+   The engine runs text a server sends as commands, and refuses such
+   text the commands and console variables on its local-only refusal
+   list.  A command or console variable that a downstream registers
+   is treated as any other: it runs from server text unless it is on
+   that list.  The default is to allow.  A downstream has no
+   registration of its own with the refusal list; the list is
+   upstream's.
+
+   A downstream MUST NOT catch words of server text below the command
+   system, that is, before the engine's command dispatch has applied
+   the refusal list.  What a server is to say to a downstream's client
+   it says as an ordinary command under the downstream's prefix.
+
+   A downstream MUST write every command it registers so that running
+   it is safe when any server sends it with any arguments.
+   Section 15 says what this means in practice.
+
+11.  Asset Sources
+
+   The engine resolves an asset (a map, model, image, sound, script or
+   any other file it loads by name) by asking a list of sources in
+   order; the first source that has the name supplies the asset.
+   Upstream's sources are the folders and pack files of the search
+   path.
+
+   A downstream module MAY insert sources of its own into that list
+   and MAY reorder the list, its own sources and upstream's alike.  A
+   source MAY supply assets of any type, and MAY supply an asset built
+   in memory that exists in no file.  A downstream source placed
+   before an upstream source overrides the files of that source.
+
+   Every source declares, for each asset it supplies, the origin
+   of that asset.  The engine's checks act on the declared origin
+   exactly as they act on the origin of an asset from upstream's
+   own sources: an asset declared as supplied by a server is refused
+   what a server's file is refused, wherever its bytes were held.
+
+   The downstream is responsible for the origin its sources
+   declare.  A source MUST NOT declare for an asset an origin more
+   trusted than that of the least trusted data the asset was made
+   from.  An asset built from, or copied out of, what a server sent
+   has the origin of a server's file.
+
+   The bytes a source supplies are read by upstream's loaders with
+   the same checks as bytes from a file.  A source gains no shorter
+   path into a loader.
+
+   The registration, the order rule and the threads on which a source
+   is asked follow Section 7.2.  The declaration, and the set of
+   origin values a source can declare, are open issues
+   (Appendix B).
+
+12.  Proof
+
+   Upstream keeps one example downstream in its test tree.  It is a
+   downstream in every respect of this document: an outside folder
+   with a build file, a module with the calls of Section 8.2, and
+   names under the reserved prefix "EXAMPLE" (Section 16).
+
+   Upstream's continuous integration MUST, on every compiler and
+   platform upstream supports:
+
+   o  build the example downstream through the build entry;
+
+   o  run it, with a recording registrant on every extension point
+      that checks when, in what order and with what arguments the
+      point calls it;
+
+   o  compile every public header alone, as the only header of a
+      source file.
+
+   Upstream SHOULD measure once, for each extension point on a path
+   that runs every frame, what the point costs with no registrant,
+   because the bound of Section 7.2 is otherwise only asserted.
+
+   The example downstream is the contract test of every extension
+   point and the worked example of the downstream guide.
+
+   A downstream that changes no upstream file need not run upstream's
+   tests: upstream's own runs cover upstream's side, and the example
+   covers the interface.  Building and testing a downstream against
+   the main line is that downstream's work.
+
+13.  Documents
+
+   The interface is documented in three places and no others:
+
+   o  The comment on each source-stable or provisional declaration in
+      its public header is the reference for that declaration.  It
+      states the promise level and the items of Section 7.2.
+
+   o  One downstream guide, a public page beside "README.md" in the
+      upstream repository.  It carries the three levels; the
+      source-stable list and the interface number; the provisional
+      extension points; the build input and the layout of an outside
+      folder; the list of tolerated edits (Section 6.2); the prefix
+      registry (Section 16); and how to ask for an extension point
+      (Section 7.1).
+
+   o  One change section in the downstream guide, with a heading for
+      each release.  Every entry Section 4.5 requires goes there,
+      with the interface number of that release.
+
+   The project's documentation site for players and mod authors
+   carries a pointer to the guide and nothing more.
+
+14.  Backward Compatibility
+
+   Everything already released stays untouched.  This document changes
+   no interface; it adds a build input that is empty by default and
+   places rules on builds that use it.
+
+14.1.  Clients and Servers
+
+   Nothing in this document changes protocol 32.  A Kingpin 1.21
+   client or server, a client or server with the community patch, an
+   existing kpded2 server and an upstream build are each treated by a
+   downstream build exactly as the upstream build of the same revision
+   treats them.  A downstream build MUST NOT change anything such a
+   party receives or is expected to send because of a downstream
+   module, apart from the one userinfo key of Section 8.3.
+
+   A downstream build MUST work as a client of a server, and as a
+   server of clients, that know nothing of the downstream: the
+   Kingpin 1.21 server and client, existing kpded2 releases, and
+   upstream builds.  A feature of a downstream that needs the other
+   side to take part MUST be off until the other side has shown, by a
+   command under the downstream's prefix or by the userinfo key, that
+   it takes part.
+
+14.2.  Game Libraries
+
+   Nothing in this document changes [GAMEAPI].  The original game
+   library and existing mods are loaded and called by a downstream
+   build exactly as by the upstream build of the same revision.  A
+   downstream module MUST NOT change any behaviour visible to a game
+   library through [GAMEAPI].
+
+14.3.  Renderers and Engines of Other Builds
+
+   Nothing in this document changes [REFAPI].  The renderer of a
+   downstream build offers upstream's tables (Section 5.1), so an
+   engine that loads it finds what it finds in upstream's renderer of
+   the same revision, and the engine of a downstream build accepts
+   upstream's renderer of the same revision.  A downstream feature
+   that needs both of its own programs MUST be off when the other
+   program is not its own.
+
+14.4.  Demos, Saved Games and Files
+
+   Nothing in this document changes a file format.  A downstream build
+   MUST read every demo, saved game, map, model, image, sound, pack
+   file and configuration file that the upstream build of the same
+   revision reads, with the same result, and MUST write demos and
+   configuration files that the upstream build and Kingpin 1.21 read.
+   Settings of a downstream are written under its prefix (Section 9),
+   so that a configuration file it wrote is still read by other
+   builds, which ignore what they do not know.
+
+14.5.  Builds Without Downstream Modules
+
+   The build input is the opt-in, and the party that opts in is
+   whoever configures the build.  A build configured with the build
+   input empty MUST behave exactly as a build of the same revision
+   made without the build entry: the same commands and console
+   variables, the same output, and no call through the start-up list.
+   An extension point with no registrant MUST NOT change the program's
+   behaviour.
+
+15.  Security Considerations
+
+   A downstream module is native code compiled into the engine or the
+   renderer.  It runs with everything the program has, and this
+   document does not attempt to protect the program from it.  It is
+   trusted as upstream's own code is, by whoever chooses to run that
+   build.  Upstream's security policy [SECURITY] covers upstream's
+   source; a fault in a downstream's own files, or in an upstream file
+   a downstream edited, is that downstream's.  The identity block of
+   Section 8.3 exists so that a player can tell whose build is
+   running.
+
+   The untrusted parties are unchanged: a server, a client, another
+   host on the network, and files that came from them.  This document
+   adds nothing to the network protocol and no file format, so it
+   creates no new input from them by itself.  What it does is let
+   more code stand behind the existing inputs, and its rules keep the
+   checks on those inputs in upstream code:
+
+   o  No edit to code that holds a trust-boundary check is tolerated,
+      and no edit to a frozen interface (Section 6.2).
+
+   o  A downstream's own files do not hand upstream code untrusted
+      input by a path that skips the check (Section 4.3).
+
+   o  Server text reaches a downstream only through the command
+      system, after the refusal list has been applied (Section 10).
+
+   o  Assets from a downstream's source pass through upstream's
+      loaders and their checks (Section 11).
+
+   Server text is allowed by default.  A command a downstream
+   registers can therefore be run by any server the player connects
+   to, and by a demo, with arguments of the server's choosing, at any
+   time.  Section 10 requires each such command to be safe under
+   that.  In practice a downstream's command that writes or deletes a
+   file, loads a library, starts a program, changes a setting the
+   player owns, or sends data off the machine is written to do nothing
+   harmful when a server asks for it, and its arguments are checked as
+   network input.  The engine gives a downstream no means of its own
+   to refuse server text for a command; whether it will is an open
+   issue (Appendix B).
+
+   Declared origin moves a decision from upstream to the
+   downstream.  The engine's checks act on what a source declares
+   (Section 11), so a source that declares a server's data as the
+   installed game's removes the protection those checks give, and the
+   engine cannot detect it.  Section 11 forbids that declaration and
+   makes the downstream answerable for it.
+
+   Each extension point states which arguments of a registered
+   function carry values from an untrusted party (Section 7.2).
+   Entity and pose data in particular come from a server; a registrant
+   checks them as it would check a network message.
+
+   The userinfo key of Section 8.3 tells every server the player joins
+   which downstream build the player runs.  A downstream weighs that
+   before setting it.
+
+   What remains unprotected: everything a downstream's own code does.
+   Conformance to this document is a statement by the downstream; the
+   engine does not verify it, and neither a player nor a server can
+   check it from outside.
+
+16.  Registry Considerations
+
+   This document creates the registry "Downstream Prefixes".  It is
+   kept as a section of the downstream guide in the upstream
+   repository (Section 13).  Each entry records:
+
+   o  the prefix, in upper case;
+   o  the party that holds it;
+   o  where that party's source is published;
+   o  the date it was added.
+
+   Registration policies:
+
+   o  A prefix for a downstream: a change to the registry merged
+      upstream.  The first request for a prefix receives it.
+      Registration is REQUIRED before a downstream build that uses
+      the prefix is given to anyone outside the downstream.
+
+   o  A prefix MUST NOT equal, without regard to case, the text
+      before the first underscore of any command or console variable
+      name that upstream has released; such prefixes are upstream's.
+
+   o  An entry is never reassigned to another party.  An entry whose
+      holder has ended its project is marked as retired and stays.
+
+   Initial contents:
+
+     Prefix    Holder               Note
+     KP        Community Kingpin    upstream's own names
+     EXAMPLE   Community Kingpin    the example downstream (Section 12)
+                                    and examples in documents
+
+   The registry holds no downstream entry when it is created.
+
+17.  References
+
+17.1.  Normative References
+
+   [GAMEAPI]  Kingpin 1.21 game interface, as described by the headers
+              "game/game.h" and "game/q_shared.h" of the Community
+              Kingpin source (apiversion 3).
+
+   [REFAPI]   Kingpin renderer interface, as described by the headers
+              "client/ref.h" and "ref_gl/ref_ex.h" of the Community
+              Kingpin source (GetRefAPI and GetRefAPIEx).
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119, March 1997.
+
+   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for
+              Syntax Specifications: ABNF", STD 68, RFC 5234,
+              January 2008.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, May 2017.
+
+17.2.  Informative References
+
+   [SECURITY] Community Kingpin security policy, "SECURITY.md" of the
+              Community Kingpin source.
+
+Appendix A.  Example
+
+   A downstream holding the prefix "EXAMPLE" keeps one outside folder
+   beside its copy of the upstream source:
+
+     example/
+         kp-downstream.cmake      the build file
+         example_main.c           engine part
+         example_r_main.c         renderer part
+
+   The build input and the build file below use placeholder names;
+   the real names are settled in Appendix B.  The downstream
+   configures the upstream build with its folder named:
+
+     cmake --preset win32-release -DKP_DOWNSTREAM_DIRS=../example
+
+   The build file names the module, lists its own files for each
+   program, and gives the identity block:
+
+     kp_downstream_module (example
+         ENGINE    example_main.c
+         RENDERER  example_r_main.c)
+
+     kp_downstream_identity (
+         NAME            "Example Kingpin"
+         WINDOW_TITLE    "Example Kingpin"
+         VERSION_SUFFIX  "example 0.1")
+
+   The engine part of the module registers one console variable and
+   one command at start-up, and announces itself to servers:
+
+     static void EXAMPLE_Hello_f (void)
+     {
+         /* Any server can send "example_hello": print only. */
+         Com_Printf ("hello from the example module\n");
+     }
+
+     void EXAMPLE_Startup (void)
+     {
+         Cvar_Get ("example_greeting", "1", CVAR_ARCHIVE);
+         Cvar_Get ("example_ver", "0.1", CVAR_USERINFO | CVAR_NOSET);
+         Cmd_AddCommand ("example_hello", EXAMPLE_Hello_f);
+     }
+
+     void EXAMPLE_Shutdown (void)
+     {
+         Cmd_RemoveCommand ("example_hello");
+     }
+
+   Cvar_Get, Cmd_AddCommand, Cmd_RemoveCommand and Com_Printf are the
+   engine's existing functions.  Unless the source-stable list names
+   them they are internal, and the module uses them at its own risk.
+   Every name the module introduces begins with its prefix.  The
+   module edits no upstream file.
+
+   The start of a downstream build's engine, with the modules
+   "example" and "second" named in that order:
+
+     Engine                                 Modules
+       |                                       |
+       |  (1) command, cvar, file services up  |
+       |--(2) EXAMPLE_Startup ---------------->| example
+       |<-(3) Cvar_Get, Cmd_AddCommand --------|
+       |--(4) start-up call of "second" ------>| second
+       |      ... frames ...                   |
+       |--(5) renderer restart notification -->| example, second
+       |      ... frames ...                   |
+       |--(6) shutdown call of "second" ------>| second
+       |--(7) EXAMPLE_Shutdown --------------->| example
+
+   In (1) the engine starts as it always does, up to the documented
+   point.  In (2) it calls the first module of the generated start-up
+   list; in (3) that module registers its console variables and its
+   command, and would register with extension points here.  In (4)
+   the engine calls the second module, in the order of the build
+   input.  In (5), after the player restarts the renderer, each module
+   that provides the notification is called in list order, and
+   obtains again what it held from the renderer.  At exit the engine
+   calls the shutdown calls in reverse order: (6), then (7).
+
+   The same engine source configured with the build input empty has
+   an empty start-up list.  Steps (2) to (7) do not happen, the
+   commands and console variables are upstream's alone, and the
+   program is the one upstream builds.
+
+   When the player of the example build joins a Kingpin 1.21 server,
+   the server receives the userinfo key "example_ver" with the other
+   keys and ignores it, as it ignores any key it does not know.  The
+   "ver" key carries upstream's value.  Nothing else in the exchange
+   differs from an upstream client's, and the module's command simply
+   never arrives.
+
+Appendix B.  Open Issues
+
+   This appendix is for the project owner and is removed on
+   publication.  Each issue carries a recommendation.
+
+   B.1.  Initial source-stable list.  Section 4.2 starts the list
+         empty except for extension points on the main line that the
+         project keeps, without saying which.  Recommendation: list
+         the candidates from the main line and confirm them one by
+         one before publication.  Candidates: the calls any module
+         needs in order to exist (registering and removing a command,
+         obtaining a console variable, printing); the console sink of
+         the log; and the client-side calls for prediction, world
+         queries and temporary entities.  Without the first group even
+         the example of Appendix A stands on internal source.
+
+   B.2.  Names of the build input and the build file.  Section 8.1
+         fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
+         "kp-downstream.cmake" and two build functions as
+         placeholders.  Recommendation: adopt those names when the
+         build entry is written, since they follow the build's
+         existing "KP_" options.
+
+   B.3.  Declaration of a module's calls.  Section 8.2 gives the four
+         calls in prose.  Whether a module provides them as functions
+         with fixed names derived from its prefix (as Appendix A
+         shows) or as one structure of function pointers named in the
+         build file is not designed.  Recommendation: one structure
+         per module and program, named in the build file, because a
+         missing call is then a null member and not a missing symbol,
+         and a later call can be added without breaking modules.
+
+   B.4.  Declarations of the initial extension points.  Section 7.3
+         describes screen layers, frame events, entity pose data and
+         asset sources without C declarations.  Recommendation: write
+         each declaration with its component's provisional design,
+         in the order frame events, screen layers, asset sources,
+         pose data, and settle the pose contract against two real
+         users before it is declared.
+
+   B.5.  Promotion criteria.  Section 4.4 promotes a provisional point
+         when its component has reached its designed shape, the
+         contract test covers it and one release has passed without
+         change.  Recommendation: adopt these three; they tie the
+         promise to the moment the code under the point stops moving.
+
+   B.6.  Home of the prefix registry.  Section 16 keeps it in the
+         downstream guide.  Recommendation: keep it there, where a
+         downstream already looks.
+
+   B.7.  Command names in the frozen level.  The owner's list of
+         frozen interfaces names console variable names; Section 4.1
+         also freezes released command names.  Recommendation: keep
+         both, because configuration files and key bindings written
+         for Kingpin 1.21 depend on command names as much as on
+         variable names.
+
+   B.8.  The interface number.  Section 4.2 gives the source-stable
+         level one number in a macro; the macro's name and header are
+         not chosen.  Recommendation: one number, not one per
+         extension point, because both programs of a downstream build
+         come from one upstream revision; name it with the first
+         public header.
+
+   B.9.  Refusing server text for a downstream command.  Section 10
+         allows by default and gives a downstream no way to put its
+         own command on the refusal list.  The target design of the
+         command system has each command declare who can run it, with
+         local-only as the default, which is the opposite default.
+         Recommendation: keep default allow in this document, as
+         decided; when the command system gains that declaration,
+         offer it to downstreams as a source-stable call and give
+         the change of default the notice of Section 4.5.
+
+   B.10. Origin a source can declare.  Section 11 lets a source
+         declare origin and bounds it by the least trusted data
+         the asset was made from, but does not list the values.
+         Recommendation: the values the virtual file system itself
+         uses for upstream's sources, no more; a downstream that
+         needs another value asks for it as a general capability.
+
+   B.11. Errors raised inside registered functions.  The engine's
+         error routine leaves the current frame by a non-local jump.
+         Section 7.2 does not say whether a registered function can
+         end that way.  Recommendation: add an item to Section 7.2
+         under which each point states it; allowed on the main
+         thread by default, as for upstream's own code, and never on
+         another thread.
+
+   B.12. Dropping a tolerated edit.  Section 6.2 gives a downstream
+         until the release after the one that carries the retiring
+         extension point or feature.  Recommendation: adopt it; one
+         release is the same period Section 4.5 gives an old name.
+
+   B.13. Running upstream's tests with tolerated edits.  Section 6.2
+         asks this of a downstream as a SHOULD.  Recommendation: keep
+         it a SHOULD; upstream cannot check it, and the list's own
+         rules already keep edits away from frozen interfaces and
+         trust-boundary checks.
+
+   B.14. Name of the downstream guide.  Section 13 says only "beside
+         README.md".  Recommendation: "DOWNSTREAM.md" at the top of
+         the repository.
+
+   B.15. Binary plug-ins later.  Section 3 leaves a plug-in interface
+         to a later document.  The contract of Section 7.2
+         (registration with functions and a user pointer, a fixed
+         order, stated threads, detach) is meant to carry over, so
+         that a later plug-in loader can offer the same extension
+         points unchanged.  Recommendation: keep the contract so, and
+         adopt the structure of function pointers of B.3 for a
+         module's calls, because that form carries over to a plug-in
+         and a fixed symbol name does not.
+
+Appendix C.  Change Log
+
+   Draft -00 (2026-12-18): first draft for owner review.
+
+   Draft -01 (2026-12-18): binary plug-ins are no longer ruled out:
+   Sections 1.2, 3, 5.3, 7.2 and 8.2 say this document does not
+   specify them and a later one can; new open issue B.15.  References
+   to unpublished documents removed (Sections 1, 4.1, 7.3, 14.2, 16,
+   17.2, B.6).  The term for where an asset came from is now "origin"
+   (Sections 2, 11, 15, B.10).  Status of This Memo opens the draft to
+   review by downstream projects.
