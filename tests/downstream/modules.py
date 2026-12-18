@@ -20,7 +20,7 @@ must make no call and know none of their commands).
       Linux: a dedicated server (tests/host/dedicated.py's console) whose default.cfg runs a module's command; then a
       game-folder change, the command again and quit. Start-up, the command from the config file, game folder,
       shutdown in reverse order; with the example's identity, its name and version suffix on the start-up line.
-  modules.py engine --kingpin EXE --renderer DLL --game DIR --out DIR [--modules a,b]
+  modules.py engine --kingpin EXE --renderer DLL --sdl DLL --game DIR --out DIR [--modules a,b]
       Windows: the engine with the null renderer (tests/host/play.py's engine runs): the renderer's first load, the
       command, vid_restart, a game-folder change and quit, read from qconsole.log (start-up comes before the log
       file is open, and is the dedicated test's).
@@ -123,7 +123,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
 
     out = Path(a.out)
     cfg = f"{COMMAND}\nvid_restart\nwait\nwait\ngame kpdm_other\nwait\nquit\n"
-    code = run_engine(a.kingpin, a.renderer, a.game, cfg, out, settings=("ip 127.0.0.1",))
+    code = run_engine(a, cfg, out, settings=("ip 127.0.0.1",))
     log = out / "console.log"
     lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
     if code != 0:
@@ -176,6 +176,7 @@ def main() -> int:
     p.add_argument("run", choices=("dedicated", "engine", "renderer"))
     p.add_argument("--kingpin")
     p.add_argument("--renderer")
+    p.add_argument("--sdl")
     p.add_argument("--kpreplay")
     p.add_argument("--scenes")
     p.add_argument("--gl-driver")

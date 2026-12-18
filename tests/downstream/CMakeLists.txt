@@ -47,8 +47,9 @@ endif()
 # the engine with the null renderer, and the renderer through the recorded video restart, on the replay tests' content
 set(_replay "${CMAKE_BINARY_DIR}/tests/replay")
 add_test(NAME downstream.engine
-	COMMAND ${_run} engine --kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null> --game "${_replay}/game"
-		--out "${_out}/engine" --modules "${_modules}")
+	COMMAND ${_run} engine --kingpin $<TARGET_FILE:kingpin> --renderer $<TARGET_FILE:ref_null>
+		--sdl "$<TARGET_FILE_DIR:kingpin>/${KP_SDL_NAME}.dll" --game "${_replay}/game" --out "${_out}/engine"
+		--modules "${_modules}")
 set_tests_properties(downstream.engine PROPERTIES FIXTURES_REQUIRED replay_data LABELS "downstream;host;generated"
 	TIMEOUT 300)
 if(KP_MESA_DIR)
