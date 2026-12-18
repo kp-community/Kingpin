@@ -159,8 +159,21 @@ class Bsp:
 
     # ---- the file ----
     def pack(
-        self, entities: str, visibility: bytes, areas: Sequence[tuple[int, int]], areaportals: Sequence[tuple[int, int]]
+        self,
+        entities: str,
+        visibility: bytes,
+        areas: Sequence[tuple[int, int]],
+        areaportals: Sequence[tuple[int, int]],
+        *,
+        qbsp: bool = False,
     ) -> bytes:
+        """the file; qbsp: the QBSP map layout (32-bit fields, which other Quake II engines and compilers use) for the
+        seven lumps that widen (nodes, leafs, faces, edges, brush sides, leaf faces, leaf brushes), the same values"""
+        node_fmt, leaf_fmt, face_fmt = (
+            ("<3i6f2I", "<3i6f4I", "<Iiiii4Bi") if qbsp else ("<3i6h2H", "<ihh6hHHHH", "<Hhihh4Bi")
+        )
+        edge_fmt, side_fmt, index_fmt = ("<II", "<Ii", "<I") if qbsp else ("<HH", "<Hh", "<H")
+        bound: Callable[[float], float] = float if qbsp else int
         lumps = [b""] * 19
         lumps[0] = entities.encode() + b"\0"
         lumps[1] = b"".join(struct.pack("<3ffi", *n, d, t) for n, d, t in self.planes)
@@ -174,12 +187,12 @@ class Bsp:
                 msg = "a node's faces must be consecutive"
                 raise ValueError(msg)
             out += struct.pack(
-                "<3i6h2H",
+                node_fmt,
                 node.plane,
                 node.children[0],
                 node.children[1],
-                *[int(v) for v in node.mins],
-                *[int(v) for v in node.maxs],
+                *[bound(v) for v in node.mins],
+                *[bound(v) for v in node.maxs],
                 first,
                 len(fl),
             )
@@ -188,30 +201,30 @@ class Bsp:
             struct.pack("<8fii32si", *s, 0, *t, 0, f, v, n.encode(), -1) for s, t, f, v, n in self.texinfo
         )
         lumps[6] = b"".join(
-            struct.pack("<Hhihh4Bi", p, side, first, n, ti, *st, lo) for p, side, first, n, ti, st, lo in self.faces
+            struct.pack(face_fmt, p, side, first, n, ti, *st, lo) for p, side, first, n, ti, st, lo in self.faces
         )
         lumps[7] = bytes(self.lighting)
         leafbrushes: list[int] = []
         out = b""
         for k, (c, cl, ar, mn, mx, ff, nf) in enumerate(self.leafs):
             lb = self.leaf_brushes.get(k, [])
-            dims = [int(v) for v in (*mn, *mx)]
-            out += struct.pack("<ihh6hHHHH", c, cl, ar, *dims, ff, nf, len(leafbrushes), len(lb))
+            dims = [bound(v) for v in (*mn, *mx)]
+            out += struct.pack(leaf_fmt, c, cl, ar, *dims, ff, nf, len(leafbrushes), len(lb))
             leafbrushes += lb
         lumps[8] = out
-        lumps[9] = b"".join(struct.pack("<H", f) for f in self.leaffaces)
-        lumps[10] = b"".join(struct.pack("<H", n) for n in leafbrushes)
-        lumps[11] = b"".join(struct.pack("<HH", *e) for e in self.edges)
+        lumps[9] = b"".join(struct.pack(index_fmt, f) for f in self.leaffaces)
+        lumps[10] = b"".join(struct.pack(index_fmt, n) for n in leafbrushes)
+        lumps[11] = b"".join(struct.pack(edge_fmt, *e) for e in self.edges)
         lumps[12] = b"".join(struct.pack("<i", s) for s in self.surfedges)
         lumps[13] = b"".join(
             struct.pack("<9fiii", *mn, *mx, *org, head, ff, nf) for mn, mx, org, head, ff, nf in self.models
         )
         lumps[14] = b"".join(struct.pack("<iii", first, 6, CONTENTS_SOLID) for first in self.brushes)
-        lumps[15] = b"".join(struct.pack("<Hh", p, 0) for p in self.brushsides)
+        lumps[15] = b"".join(struct.pack(side_fmt, p, 0) for p in self.brushsides)
         lumps[17] = b"".join(struct.pack("<ii", n, f) for n, f in areas)
         lumps[18] = b"".join(struct.pack("<ii", p, a) for p, a in areaportals)
         ofs = 8 + 19 * 8
-        head = b"IBSP" + struct.pack("<i", 38)
+        head = (b"QBSP" if qbsp else b"IBSP") + struct.pack("<i", 38)
         body = b""
         for lump in lumps:
             head += struct.pack("<ii", ofs + len(body), len(lump))
@@ -337,13 +350,14 @@ def two_rooms(
     glass_door: bool = False,
     left: str = "wall",
     lit: bool = True,
+    qbsp: bool = False,
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
     "wall", "panes" (two translucent panes: a plain one, and one with the map author's baked-light flag) or "fences"
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
     texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
-    compiled without lighting)"""
+    compiled without lighting). qbsp: the file in the QBSP map layout (Bsp.pack)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -404,4 +418,4 @@ def two_rooms(
     if not lit:
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
-    return b.pack(ents, vis, areas, portals)
+    return b.pack(ents, vis, areas, portals, qbsp=qbsp)

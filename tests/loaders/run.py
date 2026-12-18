@@ -16,6 +16,8 @@ manifest. check: runs kploader on a group of them (or reads its results) and com
 every partition id of the tables has a case."""
 
 import argparse
+import copy
+import dataclasses
 import json
 import re
 import shutil
@@ -30,9 +32,10 @@ from urllib.parse import unquote
 TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of the replay tests
 
+from gen import bsp as gen_bsp  # noqa: E402
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
-from loaders.cases import BESIDE, Case, Drop, Refuse  # noqa: E402
+from loaders.cases import BESIDE, Case, Drop, Ok, Refuse  # noqa: E402
 from loaders.formats import alias, bsp, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
@@ -142,6 +145,247 @@ def check_generated() -> list[str]:
     return problems
 
 
+# the variants of the two-room map that replay/gen/content.py writes
+ROOMS_VARIANTS: dict[str, dict[str, object]] = {
+    "default": {},
+    "gen2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
+    "glass_door": {"glass_door": True},
+    "dry": {"sky": False, "water": False, "window": False},
+    "panes": {"left": "panes"},
+    "fences": {"left": "fences"},
+    "unlit": {"lit": False},
+    "genimg": {"texset": "genimg"},
+}
+
+
+def check_lossless_twins() -> list[str]:
+    """the QBSP twin of each map is lossless (bsp.lossless): the minimal maps, the maps laid out in other ways (two
+    lumps that share bytes have no twin: widen() must refuse), the extremes of every widened field and every map the
+    replay tests generate; and the converter writes what the generator's independent writer writes"""
+    problems = []
+    small = bsp.minimal(lit=True)
+    small.pop = small.lump_bytes(bsp.LUMP_PLANES)[:8]
+    planes_at = int.from_bytes(small.build()[8 + bsp.LUMP_PLANES * 8 :][:4], "little")
+    layouts = {
+        "reversed": Layout(order=list(reversed(range(bsp.HEADER_LUMPS)))),
+        "unaligned": Layout(align=1),
+        "gaps": Layout(gaps={bsp.LUMP_NODES: bytes([7]) * 5, bsp.LUMP_FACES: bytes([255]) * 3}),
+        "trailing": Layout(trailing=b"trailing bytes"),
+    }
+    files = {"minimal(lit=False)": bsp.minimal(lit=False).build(), "minimal(lit=True)": small.build()}
+    files |= {f"minimal, layout {name}": small.build(layout) for name, layout in layouts.items()}
+    files["extremes"] = bsp.extremes().build()
+    damaged = bsp.minimal(lit=True)  # a lump of the twelve that is not whole records, and another version
+    damaged.raw[bsp.LUMP_PLANES] = b"123"
+    damaged.version = 39
+    files["minimal, damaged planes, version 39"] = damaged.build()
+    with tempfile.TemporaryDirectory() as tmp:
+        content.build(Path(tmp))
+        for path in sorted(Path(tmp, "main", "maps").glob("*.bsp")):
+            if path.name not in UNREADABLE:
+                files[path.name] = path.read_bytes()
+    for name, data in files.items():
+        problems += [f"{name}: {p}" for p in bsp.lossless(data)]
+    try:
+        bsp.widen(bsp.parse(small.build(Layout(at={bsp.LUMP_POP: planes_at}))))
+        problems.append("widen() takes a map with two lumps that share bytes")
+    except FormatError:
+        pass
+    for name, kwargs in ROOMS_VARIANTS.items():
+        want = gen_bsp.two_rooms(**kwargs, qbsp=True)  # type: ignore[arg-type]
+        got = bsp.widen(bsp.parse(gen_bsp.two_rooms(**kwargs))).build()  # type: ignore[arg-type]
+        if got != want:
+            problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
+    print(f"{len(files)} QBSP twins")
+    return problems
+
+
+def flat(value: object) -> list[object]:
+    """a record's values in field order (lists flattened)"""
+    out: list[object] = []
+    for f in dataclasses.fields(value):  # type: ignore[arg-type]
+        v = getattr(value, f.name)
+        out += v if isinstance(v, list) else [v]
+    return out
+
+
+def check_qbsp_widths() -> list[str]:
+    """each QBSP record's Construct struct reads and writes the table's field widths, signs and order: for each field
+    of each widened lump, a record of zeros but that field at its boundary values (the 32-bit ones too, which an IBSP
+    map cannot hold) is packed with the struct formats, parsed by the struct, and must give the packed values"""
+    problems = []
+    boundary = {"i": (-(2**31), -1, 2**31 - 1), "I": (0, 2**31 - 1, 2**31, 2**32 - 1), "B": (0, 255), "f": (-1.5, 2.0)}
+    for lump, fmt in ((k, v[1]) for k, v in bsp.WIDENED.items()):
+        item = bsp.LUMP_ITEMS_QBSP[lump]
+        if item is None:
+            continue
+        codes = re.findall(r"(\d*)([a-zA-Z])", fmt)
+        slots = [c for n, c in codes for _ in range(int(n or 1))]
+        for at, code in enumerate(slots):
+            for v in boundary[code]:
+                values: list[float] = [0] * len(slots)
+                values[at] = v
+                packed = struct.pack(fmt, *values)
+                if len(packed) != item.sizeof():
+                    problems.append(f"lump {bsp.LUMP_NAMES[lump]}: the QBSP record is {item.sizeof()} bytes")
+                    break
+                parsed = item.parse(packed)
+                got = [parsed] if lump in bsp.BARE_LUMPS else flat(parsed)
+                if got != values or item.build(parsed) != packed:
+                    problems.append(f"lump {bsp.LUMP_NAMES[lump]}, value {at} ({code}) = {v}: read as {got}")
+    return problems
+
+
+def check_lossless_detects() -> list[str]:
+    """lossless() reports a twin that loses something: a widen() that changes a widened value, one that changes an
+    unchanged lump, and one that loses a leaf face"""
+    problems = []
+    extremes, small = bsp.extremes().build(), bsp.minimal(lit=True).build()
+    real = bsp.widen
+
+    def bad_node(b: bsp.Bsp) -> bsp.Bsp:
+        c = real(b)
+        c.nodes[0].firstface += 1
+        return c
+
+    def bad_plane(b: bsp.Bsp) -> bsp.Bsp:
+        c = real(b)
+        c.planes = copy.deepcopy(c.planes)
+        c.planes[0].dist += 1
+        return c
+
+    def bad_leafface(b: bsp.Bsp) -> bsp.Bsp:
+        c = real(b)
+        c.leaffaces = c.leaffaces[::-1]
+        return c
+
+    try:
+        for name, wrong, data in (
+            ("a node value", bad_node, extremes),
+            ("an unchanged lump", bad_plane, small),
+            ("a leaf face", bad_leafface, extremes),
+        ):
+            bsp.widen = wrong
+            if not bsp.lossless(data):
+                problems.append(f"lossless() does not see a widen() that changes {name}")
+    finally:
+        bsp.widen = real
+    return problems
+
+
+TWIN_LIMIT = 16 * 1024  # the selftest checks the twins of the cases up to this size (Construct is slow on big maps)
+
+
+def twinned(limit: int | None = None) -> tuple[list[Case], int]:
+    """the loader cases that have a QBSP twin: a map some loader takes (an Ok result), IBSP, in whole records and with
+    no lumps sharing bytes, of at most `limit` bytes; and how many valid maps have none"""
+    valid = [
+        c for c in case_list.all_cases() if c.bsp is not None and (isinstance(c.ref, Ok) or isinstance(c.engine, Ok))
+    ]
+    out = []
+    for c in valid:
+        if c.data[:4] != bsp.IDENT or (limit is not None and len(c.data) > limit):
+            continue
+        try:
+            bsp.widen(bsp.parse(c.data))
+        except FormatError:
+            continue
+        out.append(c)
+    return out, len(valid) - len(out)
+
+
+def check_case_twins() -> list[str]:
+    """the QBSP twin of each valid map case (up to TWIN_LIMIT bytes) is lossless"""
+    twins, others = twinned(TWIN_LIMIT)
+    problems = [f"{c.name}: {p}" for c in twins for p in bsp.lossless(c.data)]
+    if not twins:
+        problems.append("no valid map case has a QBSP twin")
+    print(f"{len(twins)} case twins ({others} valid cases have none or are larger)")
+    return problems
+
+
+def write_twins(out: Path) -> int:
+    """the QBSP twins of every valid map case, of any size, as OUT/NAME.qbsp.bsp, each checked lossless first"""
+    out.mkdir(parents=True, exist_ok=True)
+    twins, _ = twinned()
+    failed = 0
+    for c in twins:
+        problems = bsp.lossless(c.data)
+        failed += bool(problems)
+        for line in problems:
+            print(f"FAIL {c.name}: {line}")
+        (out / f"{c.name}.qbsp.bsp").write_bytes(bsp.widen(bsp.parse(c.data)).build())
+    print(f"{len(twins)} twins in {out}")
+    return 1 if failed else 0
+
+
+def qbsp_minimal() -> bsp.Bsp:
+    """the QBSP twin of minimal(), with a brush side (which minimal() has none of)"""
+    twin = bsp.widen(bsp.minimal(lit=True))
+    twin.brushsides = [bsp.QBrushside(0, 0)]
+    return twin
+
+
+def check_narrow_refusals() -> list[str]:
+    """narrow() refuses a value outside the IBSP field (one per field), and it and widen() a lump that is not whole
+    records"""
+    problems = []
+    cases = {  # lump, record, field, a value the IBSP field cannot hold
+        "nodes.mins": (0, "mins", [0.5, 0.0, 0.0]),
+        "nodes.maxs": (0, "maxs", [0.0, 32768.0, 0.0]),
+        "nodes.firstface": (0, "firstface", 65536),
+        "nodes.numfaces": (0, "numfaces", 65536),
+        "leafs.cluster": (0, "cluster", 32768),
+        "leafs.area": (0, "area", -32769),
+        "leafs.mins": (0, "mins", [-32769.0, 0.0, 0.0]),
+        "leafs.maxs": (0, "maxs", [0.0, 0.0, 32768.0]),
+        "leafs.firstleafface": (0, "firstleafface", 65536),
+        "leafs.numleaffaces": (0, "numleaffaces", 65536),
+        "leafs.firstleafbrush": (0, "firstleafbrush", 65536),
+        "leafs.numleafbrushes": (0, "numleafbrushes", 65536),
+        "faces.planenum": (0, "planenum", 65536),
+        "faces.side": (0, "side", 32768),
+        "faces.numedges": (0, "numedges", -32769),
+        "faces.texinfo": (0, "texinfo", 32768),
+        "edges.v": (1, "v", [65536, 0]),
+        "brushsides.planenum": (0, "planenum", 65536),
+        "brushsides.texinfo": (0, "texinfo", 32768),
+    }
+    for name, (k, field_name, value) in cases.items():
+        lump = name.split(".")[0]
+        twin = qbsp_minimal()
+        setattr(getattr(twin, lump)[k], field_name, value)
+        try:
+            bsp.narrow(twin)
+            problems.append(f"{name}: narrow() takes {value}")
+        except FormatError as e:
+            if field_name not in str(e) or lump not in str(e):
+                problems.append(f"{name}: the refusal does not name the lump and field: {e}")
+    for lump in ("leaffaces", "leafbrushes"):
+        twin = qbsp_minimal()
+        getattr(twin, lump)[0] = 65536
+        try:
+            bsp.narrow(twin)
+            problems.append(f"{lump}: narrow() takes 65536")
+        except FormatError:
+            pass
+    short = bsp.minimal(lit=True)
+    short.raw[bsp.LUMP_NODES] = short.lump_bytes(bsp.LUMP_NODES)[:-1]
+    try:
+        bsp.widen(bsp.parse(short.build()))
+        problems.append("widen() takes a nodes lump that is not whole records")
+    except FormatError:
+        pass
+    twin = bsp.parse(bsp.widen(bsp.minimal(lit=True)).build())
+    twin.raw[bsp.LUMP_NODES] = twin.lump_bytes(bsp.LUMP_NODES)[:-1]
+    try:
+        bsp.narrow(bsp.parse(twin.build()))
+        problems.append("narrow() takes a QBSP nodes lump that is not whole records")
+    except FormatError:
+        pass
+    return problems
+
+
 def check_models() -> list[str]:
     """the smallest models, and every model and sprite the replay tests generate: build(parse(file)) is the file"""
     problems = []
@@ -227,6 +471,11 @@ def selftest() -> int:
         + check_minimal()
         + check_layouts()
         + check_generated()
+        + check_lossless_twins()
+        + check_qbsp_widths()
+        + check_lossless_detects()
+        + check_narrow_refusals()
+        + check_case_twins()
         + check_models()
         + check_pictures()
         + check_paks()
@@ -498,7 +747,7 @@ def coverage() -> int:
 TIMEOUT_HELP = "seconds the program may run (default: no limit); the cases it did not reach then have no result"
 
 
-def main() -> int:  # noqa: PLR0911
+def main() -> int:
     p = argparse.ArgumentParser(description="The loader tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest", help="check the formats against the generated maps")
@@ -525,29 +774,30 @@ def main() -> int:  # noqa: PLR0911
     sd = sub.add_parser("seeds", help="the case files as inputs for a fuzzer")
     sd.add_argument("dir")
     sd.add_argument("--cases", help="the folder run.py cases wrote (default: made for the run)")
+    tw = sub.add_parser("twins", help="the QBSP twins of the valid map cases, as files")
+    tw.add_argument("dir")
     sub.add_parser("coverage", help="every declared partition has a case")
     a = p.parse_args()
-    if a.cmd == "selftest":
-        return selftest()
+    simple = {
+        "selftest": selftest,
+        "check": lambda: check(a),
+        "worst": lambda: worst(a),
+        "twins": lambda: write_twins(Path(a.dir)),
+        "tags": lambda: tags(Path(a.out), Path(a.cases) if a.cases else None),
+        "seeds": lambda: seeds(Path(a.dir), Path(a.cases) if a.cases else None),
+        "coverage": coverage,
+    }
+    if a.cmd in simple:
+        return simple[a.cmd]()
     if a.cmd == "cases":
         print(f"{len(write_cases(Path(a.dir)))} cases in {a.dir}")
         return 0
-    if a.cmd == "check":
-        return check(a)
-    if a.cmd == "worst":
-        return worst(a)
-    if a.cmd == "tags":
-        return tags(Path(a.out), Path(a.cases) if a.cases else None)
-    if a.cmd == "seeds":
-        return seeds(Path(a.dir), Path(a.cases) if a.cases else None)
-    if a.cmd == "list":
-        if a.worst:
-            print(chr(10).join(case_list.worst_names()))
-            return 0
-        for g in case_list.groups():
-            print(g if a.names else f"{g}: {len(case_list.load(g))} cases")
+    if a.worst:
+        print(chr(10).join(case_list.worst_names()))
         return 0
-    return coverage()
+    for g in case_list.groups():
+        print(g if a.names else f"{g}: {len(case_list.load(g))} cases")
+    return 0
 
 
 if __name__ == "__main__":

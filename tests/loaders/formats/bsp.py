@@ -12,21 +12,25 @@
 # See the GNU General Public License for more details.
 """bsp.py: the map format (IBSP version 38): the header and the 19 lumps, each lump's record as qcommon/qfiles.h has it
 (the Construct structs are named as the C structs, their fields as the C fields), a Bsp container with a list per lump,
-its builder and parser, the smallest map both map loaders take, and the values a loader computes from a map."""
+its builder and parser, the smallest map both map loaders take, and the values a loader computes from a map. The QBSP
+map layout (32-bit fields, which other Quake II engines and compilers use) has its own records for the seven lumps that
+widen (nodes, leafs, faces, edges, brush sides, leaf faces and leaf brushes), and widen() and narrow() convert."""
 
+import copy
 import hashlib
 import math
 import struct
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, fields
+from typing import Any, TypeVar
 
-from construct import Array, Bytes, Construct, Float32l, GreedyRange, Int8ul, Int16sl, Int16ul, Int32sl
+from construct import Array, Bytes, Construct, Float32l, GreedyRange, Int8ul, Int16sl, Int16ul, Int32sl, Int32ul
 from construct_typed import DataclassMixin, DataclassStruct, csfield
 
 from loaders.formats.common import MASK32, FormatError, Layout, block_checksum, f32, place, read_layout
 
 IDENT = b"IBSP"
+QBSP_IDENT = b"QBSP"
 VERSION = 38
 HEADER_LUMPS = 19
 HEADER_SIZE = 8 + HEADER_LUMPS * 8
@@ -211,6 +215,54 @@ class Brushside(DataclassMixin):
     texinfo: int = csfield(Int16sl)
 
 
+# the QBSP map layout's records: the same fields as the IBSP ones above, wider
+
+
+@dataclass
+class QNode(DataclassMixin):
+    planenum: int = csfield(Int32sl)
+    children: list[int] = csfield(Array(2, Int32sl))
+    mins: list[float] = csfield(Array(3, Float32l))
+    maxs: list[float] = csfield(Array(3, Float32l))
+    firstface: int = csfield(Int32ul)
+    numfaces: int = csfield(Int32ul)
+
+
+@dataclass
+class QEdge(DataclassMixin):
+    v: list[int] = csfield(Array(2, Int32ul))
+
+
+@dataclass
+class QFace(DataclassMixin):
+    planenum: int = csfield(Int32ul)
+    side: int = csfield(Int32sl)
+    firstedge: int = csfield(Int32sl)
+    numedges: int = csfield(Int32sl)
+    texinfo: int = csfield(Int32sl)
+    styles: list[int] = csfield(Array(MAXLIGHTMAPS, Int8ul))
+    lightofs: int = csfield(Int32sl)
+
+
+@dataclass
+class QLeaf(DataclassMixin):
+    contents: int = csfield(Int32sl)
+    cluster: int = csfield(Int32sl)
+    area: int = csfield(Int32sl)
+    mins: list[float] = csfield(Array(3, Float32l))
+    maxs: list[float] = csfield(Array(3, Float32l))
+    firstleafface: int = csfield(Int32ul)
+    numleaffaces: int = csfield(Int32ul)
+    firstleafbrush: int = csfield(Int32ul)
+    numleafbrushes: int = csfield(Int32ul)
+
+
+@dataclass
+class QBrushside(DataclassMixin):
+    planenum: int = csfield(Int32ul)
+    texinfo: int = csfield(Int32sl)
+
+
 @dataclass
 class Brush(DataclassMixin):
     firstside: int = csfield(Int32sl)
@@ -240,6 +292,11 @@ dedge_t = DataclassStruct(Edge)
 dface_t = DataclassStruct(Face)
 dleaf_t = DataclassStruct(Leaf)
 dbrushside_t = DataclassStruct(Brushside)
+dnode_q_t = DataclassStruct(QNode)
+dedge_q_t = DataclassStruct(QEdge)
+dface_q_t = DataclassStruct(QFace)
+dleaf_q_t = DataclassStruct(QLeaf)
+dbrushside_q_t = DataclassStruct(QBrushside)
 dbrush_t = DataclassStruct(Brush)
 darea_t = DataclassStruct(Area)
 dareaportal_t = DataclassStruct(Areaportal)
@@ -268,9 +325,30 @@ LUMP_ITEMS: "tuple[Construct[Any, Any] | None, ...]" = (
 )
 
 
-def item_size(lump: int) -> int:
+# the same, for the QBSP map layout: the seven lumps that widen have other records
+_QBSP_ITEMS: "dict[int, Construct[Any, Any]]" = {
+    LUMP_NODES: dnode_q_t,
+    LUMP_FACES: dface_q_t,
+    LUMP_LEAFS: dleaf_q_t,
+    LUMP_LEAFFACES: Int32ul,
+    LUMP_LEAFBRUSHES: Int32ul,
+    LUMP_EDGES: dedge_q_t,
+    LUMP_BRUSHSIDES: dbrushside_q_t,
+}
+LUMP_ITEMS_QBSP: "tuple[Construct[Any, Any] | None, ...]" = tuple(
+    _QBSP_ITEMS.get(lump, item) for lump, item in enumerate(LUMP_ITEMS)
+)
+RECORDS = {"IBSP": LUMP_ITEMS, "QBSP": LUMP_ITEMS_QBSP}  # a container's record set by name
+
+
+def lump_items(records: str = "IBSP") -> "tuple[Construct[Any, Any] | None, ...]":
+    """each lump's record in a record set ("IBSP" or "QBSP"; None: the lump is bytes)"""
+    return RECORDS[records]
+
+
+def item_size(lump: int, records: str = "IBSP") -> int:
     """the size of one record of a lump (1 for the lumps of bytes)"""
-    item = LUMP_ITEMS[lump]
+    item = lump_items(records)[lump]
     return 1 if item is None else int(item.sizeof())
 
 
@@ -290,7 +368,9 @@ def texname(name: str) -> bytes:
 class Bsp:
     """a map: the header's ident and version, a list of records per lump (bytes for the lumps of bytes), lumps given
     as raw bytes instead (raw: by lump number; parse() puts there a lump whose length is not a whole number of
-    records), and the layout build() uses by default (parse() keeps the file's)"""
+    records), and the layout build() uses by default (parse() keeps the file's). records: the record set of the seven
+    lumps that widen ("IBSP" or "QBSP"), apart from the ident so that a damaged map can carry any ident over any
+    records"""
 
     ident: bytes = IDENT
     version: int = VERSION
@@ -298,30 +378,31 @@ class Bsp:
     planes: list[Plane] = field(default_factory=list)
     vertexes: list[Vertex] = field(default_factory=list)
     visibility: bytes = b""
-    nodes: list[Node] = field(default_factory=list)
+    nodes: list[Node | QNode] = field(default_factory=list)
     texinfo: list[Texinfo] = field(default_factory=list)
-    faces: list[Face] = field(default_factory=list)
+    faces: list[Face | QFace] = field(default_factory=list)
     lighting: bytes = b""
-    leafs: list[Leaf] = field(default_factory=list)
+    leafs: list[Leaf | QLeaf] = field(default_factory=list)
     leaffaces: list[int] = field(default_factory=list)
     leafbrushes: list[int] = field(default_factory=list)
-    edges: list[Edge] = field(default_factory=list)
+    edges: list[Edge | QEdge] = field(default_factory=list)
     surfedges: list[int] = field(default_factory=list)
     models: list[Model] = field(default_factory=list)
     brushes: list[Brush] = field(default_factory=list)
-    brushsides: list[Brushside] = field(default_factory=list)
+    brushsides: list[Brushside | QBrushside] = field(default_factory=list)
     pop: bytes = b""
     areas: list[Area] = field(default_factory=list)
     areaportals: list[Areaportal] = field(default_factory=list)
     raw: dict[int, bytes] = field(default_factory=dict)
     layout: Layout = field(default_factory=Layout)
+    records: str = "IBSP"
 
     def lump_bytes(self, lump: int) -> bytes:
         """a lump's contents as the file holds them"""
         if lump in self.raw:
             return self.raw[lump]
         value = getattr(self, LUMP_NAMES[lump])
-        item = LUMP_ITEMS[lump]
+        item = lump_items(self.records)[lump]
         if item is None:
             return bytes(value)
         # each record object is built once, however often the list holds it (a lump at its limit repeats one record)
@@ -353,7 +434,7 @@ class Bsp:
 
     def count(self, lump: int) -> int:
         """the number of records in a lump (bytes for the lumps of bytes)"""
-        return len(self.lump_bytes(lump)) // item_size(lump)
+        return len(self.lump_bytes(lump)) // item_size(lump, self.records)
 
     def numclusters(self) -> int:
         """the visibility lump's cluster count (0 without visibility)"""
@@ -589,13 +670,15 @@ def parse(data: bytes) -> Bsp:
         raise FormatError(msg)
     header = dheader_t.parse(data[:HEADER_SIZE])
     entries = [(lump.fileofs, lump.filelen) for lump in header.lumps]
-    b = Bsp(ident=header.ident, version=header.version, layout=read_layout(data, HEADER_SIZE, entries))
+    records = "QBSP" if header.ident == QBSP_IDENT else "IBSP"
+    layout = read_layout(data, HEADER_SIZE, entries)
+    b = Bsp(ident=header.ident, version=header.version, layout=layout, records=records)
     for i, (ofs, length) in enumerate(entries):
         chunk = data[ofs : ofs + length]
-        item = LUMP_ITEMS[i]
+        item = lump_items(records)[i]
         if item is None:
             setattr(b, LUMP_NAMES[i], chunk)
-        elif length % item_size(i):
+        elif length % item_size(i, records):
             b.raw[i] = chunk
         else:
             setattr(b, LUMP_NAMES[i], list(GreedyRange(item).parse(chunk)))
@@ -730,3 +813,220 @@ def node_chain(b: Bsp, n: int) -> None:
         for i in range(n)
     ]
     b.leafs = [b.leafs[0], b.leafs[1]] + [leaf() for _ in range(n)]
+
+
+# ---- the QBSP map layout: widen, narrow, and the check that a conversion loses nothing ----
+
+# the seven lumps that widen, with the struct format of each lump's record in both layouts (the lossless check reads
+# the files' bytes with these, apart from the Construct structs it checks)
+WIDENED = {
+    LUMP_NODES: ("<3i6h2H", "<3i6f2I"),
+    LUMP_FACES: ("<Hhihh4Bi", "<Iiiii4Bi"),
+    LUMP_LEAFS: ("<ihh6hHHHH", "<3i6f4I"),
+    LUMP_LEAFFACES: ("<H", "<I"),
+    LUMP_LEAFBRUSHES: ("<H", "<I"),
+    LUMP_EDGES: ("<HH", "<II"),
+    LUMP_BRUSHSIDES: ("<Hh", "<Ii"),
+}
+QBSP_RECORD_SIZES = {LUMP_NODES: 44, LUMP_FACES: 28, LUMP_LEAFS: 52, LUMP_LEAFFACES: 4, LUMP_LEAFBRUSHES: 4}
+QBSP_RECORD_SIZES |= {LUMP_EDGES: 8, LUMP_BRUSHSIDES: 8}
+U16, S16 = (0, 0xFFFF), (-0x8000, 0x7FFF)  # the IBSP fields' ranges
+# the IBSP fields whose range a QBSP value must be inside to narrow ("bound": a float that must be a whole number
+# inside the signed range); the other fields of a record keep their width
+KINDS: dict[type, dict[str, str]] = {
+    Node: {"mins": "bound", "maxs": "bound", "firstface": "u16", "numfaces": "u16"},
+    Leaf: {
+        "cluster": "s16",
+        "area": "s16",
+        "mins": "bound",
+        "maxs": "bound",
+        "firstleafface": "u16",
+        "numleaffaces": "u16",
+        "firstleafbrush": "u16",
+        "numleafbrushes": "u16",
+    },
+    Face: {"planenum": "u16", "side": "s16", "numedges": "s16", "texinfo": "s16"},
+    Edge: {"v": "u16"},
+    Brushside: {"planenum": "u16", "texinfo": "s16"},
+}
+KIND_RANGES = {"u16": U16, "s16": S16, "bound": S16}
+QBSP_OF = {Node: QNode, Leaf: QLeaf, Face: QFace, Edge: QEdge, Brushside: QBrushside}
+IBSP_OF = {q: i for i, q in QBSP_OF.items()}
+LUMP_OF = {LUMP_NODES: Node, LUMP_FACES: Face, LUMP_LEAFS: Leaf, LUMP_EDGES: Edge, LUMP_BRUSHSIDES: Brushside}
+BARE_LUMPS = (LUMP_LEAFFACES, LUMP_LEAFBRUSHES)  # lumps of plain 16-bit (32-bit) numbers
+UNCHANGED = tuple(i for i in range(HEADER_LUMPS) if i not in WIDENED)
+
+
+R = TypeVar("R", bound=DataclassMixin)
+
+
+def _in_range(kind: str, value: float) -> bool:
+    lo, hi = KIND_RANGES[kind]
+    return lo <= value <= hi and (kind != "bound" or float(value).is_integer())
+
+
+def _convert(record: DataclassMixin, target: type[R], kinds: Mapping[str, str], where: str, *, narrowing: bool) -> R:
+    """a record as another class's, field by field (the fields have the same names); narrowing: each value must fit
+    the IBSP field, or FormatError names it"""
+    values = {}
+    for f in fields(record):
+        value = getattr(record, f.name)
+        kind = kinds.get(f.name)
+        many = isinstance(value, list)
+        items = value if many else [value]
+        if kind is not None and narrowing:
+            for k, v in enumerate(items):
+                if not _in_range(kind, v):
+                    msg = f"{where}, field {f.name}{f'[{k}]' if many else ''}: {v} does not fit the IBSP field"
+                    raise FormatError(msg)
+            items = [int(v) for v in items]
+        elif kind == "bound":
+            items = [float(v) for v in items]
+        values[f.name] = items if many else items[0]
+    return target(**values)
+
+
+def _shared_unchanged(b: Bsp, c: Bsp) -> None:
+    """the lumps that keep their records, as the same objects (a container is not edited after it is made)"""
+    for lump in UNCHANGED:
+        name = LUMP_NAMES[lump]
+        setattr(c, name, getattr(b, name))
+        if lump in b.raw:
+            c.raw[lump] = b.raw[lump]
+
+
+def widen(b: Bsp) -> Bsp:
+    """an IBSP map as the QBSP map layout: the same values in the seven wider lumps, the other twelve as they are, the
+    header's ident QBSP and the file's layout (order, alignment, gaps, trailing bytes). FormatError for a lump that is
+    raw (not whole records) and for a layout with lumps that share bytes (neither can have a twin)"""
+    if b.records != "IBSP":
+        msg = f"widen() takes an IBSP record set, not {b.records}"
+        raise FormatError(msg)
+    raw = sorted(set(b.raw) & set(WIDENED))
+    if raw:
+        msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no QBSP twin"
+        raise FormatError(msg)
+    if b.layout.at:
+        msg = f"lumps {sorted(b.layout.at)} share bytes: the map has no QBSP twin"
+        raise FormatError(msg)
+    c = Bsp(ident=QBSP_IDENT, version=b.version, layout=b.layout, records="QBSP")
+    _shared_unchanged(b, c)
+    for lump, cls in LUMP_OF.items():
+        name = LUMP_NAMES[lump]
+        setattr(
+            c,
+            name,
+            [
+                _convert(r, QBSP_OF[cls], KINDS[cls], f"{name} {k}", narrowing=False)
+                for k, r in enumerate(getattr(b, name))
+            ],
+        )
+    c.leaffaces, c.leafbrushes = list(b.leaffaces), list(b.leafbrushes)
+    return c
+
+
+def narrow(b: Bsp) -> Bsp:
+    """the inverse of widen(), for tests: a QBSP map as IBSP. FormatError names the lump, the record and the field of
+    a value that does not fit the IBSP field (a bound that is not a whole number, an index above 65535, a signed value
+    outside 16 bits), and for a lump that is raw (not whole records)"""
+    if b.records != "QBSP":
+        msg = f"narrow() takes a QBSP record set, not {b.records}"
+        raise FormatError(msg)
+    raw = sorted(set(b.raw) & set(WIDENED))
+    if raw:
+        msg = f"lump {LUMP_NAMES[raw[0]]} is not whole records: it has no IBSP twin"
+        raise FormatError(msg)
+    c = Bsp(ident=IDENT, version=b.version, layout=b.layout)
+    _shared_unchanged(b, c)
+    for lump, cls in LUMP_OF.items():
+        name = LUMP_NAMES[lump]
+        setattr(
+            c,
+            name,
+            [_convert(r, cls, KINDS[cls], f"{name} {k}", narrowing=True) for k, r in enumerate(getattr(b, name))],
+        )
+    for lump in BARE_LUMPS:
+        name = LUMP_NAMES[lump]
+        for k, v in enumerate(getattr(b, name)):
+            if not _in_range("u16", v):
+                msg = f"{name} {k}: {v} does not fit the IBSP field"
+                raise FormatError(msg)
+        setattr(c, name, list(getattr(b, name)))
+    return c
+
+
+def _lump_slices(data: bytes) -> list[bytes]:
+    """a file's lumps, cut by its header"""
+    return [data[ofs : ofs + length] for ofs, length in (struct.unpack_from("<2i", data, 8 + 8 * i) for i in range(19))]
+
+
+def _values_differ(lump: int, old: bytes, new: bytes) -> str:
+    """the first record whose values differ between a widened lump and its IBSP one (read with the lump's struct
+    formats, an int16 bound compared as the float it became), or a message on the counts; empty when all equal"""
+    old_fmt, new_fmt = WIDENED[lump]
+    old_size, new_size = struct.calcsize(old_fmt), struct.calcsize(new_fmt)
+    if len(old) % old_size or len(new) % new_size or len(old) // old_size != len(new) // new_size:
+        return f"{len(old)} bytes of {old_size}-byte records became {len(new)} bytes of {new_size}-byte ones"
+    for k in range(len(old) // old_size):
+        want = struct.unpack_from(old_fmt, old, k * old_size)
+        got = struct.unpack_from(new_fmt, new, k * new_size)
+        if want != got:
+            return f"record {k} is {got}, IBSP's is {want}"
+    return ""
+
+
+def lossless(ibsp: bytes) -> list[str]:
+    """the problems with the QBSP twin of an IBSP map file (empty: it is lossless): the header and the layout, the
+    twelve unchanged lumps byte for byte, the values of every record of the seven widened ones (read from the bytes
+    with the struct formats of the lumps, not through the container), the QBSP record sizes, the way back (narrow()
+    then build() is the file) and parse() then build() of the twin is the twin"""
+    problems: list[str] = []
+    twin = widen(parse(ibsp)).build()
+    old, new = _lump_slices(ibsp), _lump_slices(twin)
+    if twin[:4] != QBSP_IDENT or twin[4:8] != ibsp[4:8]:
+        problems.append("the twin's header is not QBSP and the map's version")
+    if parse(twin).layout != parse(ibsp).layout:
+        problems.append("the twin's layout (order, alignment, gaps, trailing bytes) is not the map's")
+    problems += [f"lump {LUMP_NAMES[i]} is not the map's bytes" for i in UNCHANGED if old[i] != new[i]]
+    for lump, size in QBSP_RECORD_SIZES.items():
+        if struct.calcsize(WIDENED[lump][1]) != size or item_size(lump, "QBSP") != size:
+            problems.append(f"lump {LUMP_NAMES[lump]}'s QBSP record is not {size} bytes")
+        message = _values_differ(lump, old[lump], new[lump])
+        if message:
+            problems.append(f"lump {LUMP_NAMES[lump]}: {message}")
+    if narrow(parse(twin)).build() != ibsp:
+        problems.append("narrow(parse(twin)).build() is not the map")
+    if parse(twin).build() != twin:
+        problems.append("build(parse(twin)) is not the twin")
+    return problems
+
+
+def extremes() -> Bsp:
+    """a map (it need not load) with a record of each widened lump for each boundary value of each of its fields, the
+    other fields zero: 0, 1, 32767, 32768 and 65535 for an unsigned field, -32768, -1, 0 and 32767 for a signed one and
+    a bound"""
+    unsigned, signed = (0, 1, 0x7FFF, 0x8000, 0xFFFF), (-0x8000, -1, 0, 0x7FFF)
+    values = {"u16": unsigned, "s16": signed, "bound": signed}
+    zero: dict[type, Any] = {
+        Node: Node(0, [0, 0], [0] * 3, [0] * 3, 0, 0),
+        Leaf: Leaf(0, 0, 0, [0] * 3, [0] * 3, 0, 0, 0, 0),
+        Face: Face(0, 0, 0, 0, 0, [0] * MAXLIGHTMAPS, 0),
+        Edge: Edge([0, 0]),
+        Brushside: Brushside(0, 0),
+    }
+    b = Bsp()
+    for lump, cls in LUMP_OF.items():
+        records = getattr(b, LUMP_NAMES[lump])
+        for name, kind in KINDS[cls].items():
+            width = len(getattr(zero[cls], name)) if isinstance(getattr(zero[cls], name), list) else 0
+            for v in values[kind]:
+                for k in range(max(width, 1)):
+                    r: DataclassMixin = copy.deepcopy(zero[cls])
+                    if width:
+                        getattr(r, name)[k] = v
+                    else:
+                        setattr(r, name, v)
+                    records.append(r)
+    b.leaffaces = list(unsigned)
+    b.leafbrushes = list(unsigned)
+    return b
