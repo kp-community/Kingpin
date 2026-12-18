@@ -2586,6 +2586,103 @@ def extra_part_cases() -> Iterator[Case]:
     )
 
 
+def mapping_pin_cases() -> Iterator[Case]:
+    """range lines of the frame mapping: byte order mark, clip name length, word count, number limits"""
+    yield mapping(
+        "gltf.mapping.bom",
+        "GLTF-K30",
+        "range lines: a BOM before the first range line is part of its word, not skipped",
+        "﻿range 0 3 a 0",
+        Refuse(r"frame mapping line 1: expected 'range FIRST COUNT CLIP START \[END\]'"),
+    )
+    yield mapping(
+        "gltf.mapping.bom_second_line",
+        "GLTF-K30",
+        "range lines: a BOM on the second line",
+        "# x\n﻿range 0 3 a 0",
+        Refuse(r"frame mapping line 2: expected"),
+    )
+    for n in (31, 40):
+        yield mapping(
+            f"gltf.mapping.clip_{n}",
+            "GLTF-K30",
+            f"range lines: a clip name of {n} bytes is kept as its first 31",
+            f"range 0 3 {'c' * n} 0",
+            Ok({"n": "1", "ranges": f"0:3:{'c' * 31}:0:0.2"}),
+        )
+    yield mapping(
+        "gltf.mapping.words_64",
+        "GLTF-K30",
+        "range lines: 64 words are counted, and refused as a range line",
+        "range 0 3 a 0" + " x" * 59,
+        Refuse(r"frame mapping line 1: expected"),
+    )
+    yield mapping(
+        "gltf.mapping.words_65",
+        "GLTF-K30",
+        "range lines: the 65th word is too many items",
+        "range 0 3 a 0" + " x" * 60,
+        Refuse(r"frame mapping line 1: too many items"),
+    )
+    yield mapping(
+        "gltf.mapping.word_65_past_cut",
+        "GLTF-K30",
+        "range lines: a word past column 511 is cut, not counted",
+        "range 0 3 a 0" + " " * 600 + "x",
+        Ok({"n": "1"}),
+    )
+    yield mapping(
+        "gltf.mapping.capitals",
+        "GLTF-K30",
+        "range lines: RANGE and a skipped keyword in capitals",
+        "STATE a b\nRANGE 0 3 a 0",
+        Ok({"n": "1"}),
+    )
+    yield mapping(
+        "gltf.mapping.count_1024",
+        "GLTF-K30",
+        "range lines: COUNT 1024",
+        "range 0 1024 a 0",
+        Ok({"n": "1", "ranges": "0:1024:a:0:102.3"}),
+    )
+    for label, text, why in (
+        ("first_1025", "range 1025 1 a 0", "frames 1025 + 1 out of range"),
+        ("count_0", "range 0 0 a 0", "frames 0 + 0 out of range"),
+        ("count_negative", "range 0 -1 a 0", "frames 0 + -1 out of range"),
+        ("count_1025", "range 0 1025 a 0", "frames 0 + 1025 out of range"),
+        ("first_word", "range x 1 a 0", "a number is not valid"),
+        ("count_word", "range 0 x a 0", "a number is not valid"),
+        ("start_negative", "range 0 1 a -1", "a number is not valid"),
+        ("start_nan", "range 0 1 a nan", "a number is not valid"),
+        ("start_exp", "range 0 1 a 1e6", "a number is not valid"),
+        ("start_word", "range 0 1 a soon", "a number is not valid"),
+        ("end_negative", "range 0 1 a 0 -1", "a number is not valid"),
+        ("end_nan", "range 0 1 a 0 nan", "a number is not valid"),
+        ("end_exp", "range 0 1 a 0 1e6", "a number is not valid"),
+        ("end_word", "range 0 1 a 0 soon", "a number is not valid"),
+    ):
+        yield mapping(
+            f"gltf.mapping.pin_{label}",
+            "GLTF-K30",
+            f"range lines: {text}",
+            text,
+            Refuse(r"^frame mapping line 1: " + re.escape(why)),
+        )
+    for label, text, ranges in (
+        ("start_0", "range 0 1 a 0", "0:1:a:0:0"),
+        ("start_999999", "range 0 1 a 999999", "0:1:a:999999:999999"),
+        ("end_0", "range 0 1 a 0 0", "0:1:a:0:0"),
+        ("end_999999", "range 0 1 a 0 999999", "0:1:a:0:999999"),
+    ):
+        yield mapping(
+            f"gltf.mapping.pin_{label}",
+            "GLTF-K30",
+            f"range lines: {text}",
+            text,
+            Ok({"n": "1", "ranges": ranges}),
+        )
+
+
 def cases() -> Iterator[Case]:
     yield from container_cases()
     yield from external_cases()
@@ -2593,6 +2690,7 @@ def cases() -> Iterator[Case]:
     yield from static_cases()
     yield from skinned_cases()
     yield from mapping_cases()
+    yield from mapping_pin_cases()
     yield from emitter_cases()
     yield from fallback_cases()
     yield from lookup_cases()
