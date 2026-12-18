@@ -932,7 +932,7 @@ char *COM_Parse (char **data_p)
 		
 // skip whitespace
 skipwhite:
-	while ( (c = *data) <= ' ')
+	while ( (c = (unsigned char)*data) <= ' ')
 	{
 		if (c == 0)
 		{
@@ -956,7 +956,7 @@ skipwhite:
 		data++;
 		while (1)
 		{
-			c = *data++;
+			c = (unsigned char)*data++;
 			if (c=='\"' || !c)
 			{
 				com_token[len] = 0;
@@ -982,7 +982,7 @@ skipwhite:
 			len++;
 		}
 		data++;
-		c = *data;
+		c = (unsigned char)*data;
 	} while (c>32);
 
 	if (len == MAX_TOKEN_CHARS)
@@ -1119,8 +1119,8 @@ int Q_strncasecmp (char *s1, char *s2, int n)
 	
 	do
 	{
-		c1 = *s1++;
-		c2 = *s2++;
+		c1 = (unsigned char)*s1++;
+		c2 = (unsigned char)*s2++;
 
 		if (!n--)
 			return 0;		// strings are equal until end point
@@ -1314,7 +1314,7 @@ void Info_SetValueForKey (char *s, char *key, char *value)
 	v = newi;
 	while (*v)
 	{
-		c = *v++;
+		c = (unsigned char)*v++;
 		c &= 127;		// strip high bits
 		if (c >= 32 && c < 127)
 			*s++ = c;

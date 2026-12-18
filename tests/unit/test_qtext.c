@@ -29,7 +29,7 @@ See the GNU General Public License for more details.
 //                       quote inside a word            ab"c is one word                            parse_quote_in_word
 //                       the text pointer               just past the token, on the separator       parse_advances
 //                       com_token                      holds the result, is the result             parse_com_token
-//                       bytes 0x80 and over            outside the contract (char is signed), not tested
+//                       bytes 0x80 and over            part of a word, as in UTF-8 text        parse_high_bytes
 //   COM_Parse256        NULL text                      returns "", the text stays NULL             parse256_null
 //                       empty, white space, comment    the text becomes NULL                       parse256_blank_and_comments
 //                       plain word length              255 fits; 256 and 257 come back empty       parse256_word_limit
@@ -230,6 +230,14 @@ static void test_parse_quote_in_word (void)
 
 	Fake_Reset ();
 	check_sequence (COM_Parse, "ab\"c d", want);
+}
+
+static void test_parse_high_bytes (void)
+{
+	const char	*want[] = { "caf\xc3\xa9", "\x80x", "\xff y", NULL };
+
+	Fake_Reset ();
+	check_sequence (COM_Parse, "caf\xc3\xa9 \x80x \"\xff y\"", want);
 }
 
 static void test_parse_advances (void)
@@ -639,6 +647,7 @@ TEST_LIST = {
 	{ "parse_quoted_unterminated", test_parse_quoted_unterminated },
 	{ "parse_quoted_limit", test_parse_quoted_limit },
 	{ "parse_quote_in_word", test_parse_quote_in_word },
+	{ "parse_high_bytes", test_parse_high_bytes },
 	{ "parse_advances", test_parse_advances },
 	{ "parse_com_token", test_parse_com_token },
 	{ "parse256_null", test_parse256_null },
