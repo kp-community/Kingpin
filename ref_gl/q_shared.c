@@ -586,11 +586,11 @@ vec_t VectorLength(vec3_t v)
 	return length;
 }
 
-float VectorDistance (vec3_t from, vec3_t to)
+float VectorDistance (vec3_t vec1, vec3_t vec2)
 {
 	vec3_t	delta;
 
-	VectorSubtract (from, to, delta);
+	VectorSubtract (vec1, vec2, delta);
 	return VectorLength (delta);
 }
 
