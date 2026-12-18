@@ -38,12 +38,11 @@ See the GNU General Public License for more details.
 //                       value 63 and 64 characters      63 written; 64 refused with message     set_value_length_limit
 //                       a refusal that follows removal  the old key is removed before the check set_refusal_after_removal
 //                       total 511 accepted              strlen(new) + strlen(s) = 511           set_total_511_accepted
-//                       total 512 refused               the message, unchanged (engine form)    set_total_512_refused
+//                       total 512 refused               the message, unchanged                  set_total_512_refused
 //                       total 513 refused               the message, unchanged                  set_total_513_refused
 //                       high bit, control characters    bit 7 cleared; below 32 and 127 dropped set_characters_filtered
 //
-// The renderer's copy (ref_gl/q_shared.c) is tested with this file too (KP_UNIT_REF_COPY). Its Info_SetValueForKey refuses
-// only above 512, so a total of 512 writes one byte past the end of the string; that check is not run on that copy.
+// The renderer's copy (ref_gl/q_shared.c) is tested with this file too (KP_UNIT_REF_COPY).
 #include "acutest.h"
 #include "fakes.h"
 
@@ -315,8 +314,7 @@ static void test_set_total_511_accepted (void)
 	TEST_CHECK (fake_log[0] == 0);
 }
 
-// the renderer's copy accepts this one and writes a byte past the end of the string
-#ifndef KP_UNIT_REF_COPY	// differs until Info_SetValueForKey converges
+// a total of 512 would write the terminator one byte past the end of the string
 static void test_set_total_512_refused (void)
 {
 	char	s[512];
@@ -324,7 +322,6 @@ static void test_set_total_512_refused (void)
 	make_info (s, 508);
 	TEST_CHECK (set_refused (s, "k", "v", "Info string length exceeded\n"));
 }
-#endif
 
 static void test_set_total_513_refused (void)
 {
@@ -368,9 +365,7 @@ TEST_LIST = {
 	{ "set_value_length_limit", test_set_value_length_limit },
 	{ "set_refusal_after_removal", test_set_refusal_after_removal },
 	{ "set_total_511_accepted", test_set_total_511_accepted },
-#ifndef KP_UNIT_REF_COPY	// differs until Info_SetValueForKey converges
 	{ "set_total_512_refused", test_set_total_512_refused },
-#endif
 	{ "set_total_513_refused", test_set_total_513_refused },
 	{ "set_characters_filtered", test_set_characters_filtered },
 	{ NULL, NULL }
