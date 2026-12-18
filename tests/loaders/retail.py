@@ -143,12 +143,13 @@ def numbers(ent: dict[str, str], key: str, fallback: str) -> list[float]:
 
 
 def move_dir(yaw: float) -> Vec3:
-    """the direction a door or button moves (the angle key: -1 up, -2 down, else a yaw)"""
+    """the direction a door or button moves (the angle key: -1 up, -2 down, else a yaw), with what rounding leaves of
+    a zero along an axis made 0"""
     if yaw == -1:
         return 0.0, 0.0, 1.0
     if yaw == -2:  # noqa: PLR2004
         return 0.0, 0.0, -1.0
-    return math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), 0.0
+    return round(math.cos(math.radians(yaw)), 9) + 0.0, round(math.sin(math.radians(yaw)), 9) + 0.0, 0.0
 
 
 def placements(ent: dict[str, str], m: bsp.Model) -> list[tuple[Vec3, Vec3]]:
@@ -184,17 +185,11 @@ def placements(ent: dict[str, str], m: bsp.Model) -> list[tuple[Vec3, Vec3]]:
 
 def brush_bounds(brush: cmoracle.Brush) -> tuple[list[float], list[float]] | None:
     """the bounds of a brush from its six axial sides (None when it lacks one)"""
-    lo: list[float | None] = [None] * 3
-    hi: list[float | None] = [None] * 3
-    for n, d in brush.planes:
-        for i in range(3):
-            if n[i] == 1.0:
-                hi[i] = d
-            elif n[i] == -1.0:
-                lo[i] = -d
-    if None in lo or None in hi:
+    hi = {i: d for n, d in brush.planes for i in range(3) if n[i] == 1.0}
+    lo = {i: -d for n, d in brush.planes for i in range(3) if n[i] == -1.0}
+    if len(lo) < 3 or len(hi) < 3:  # noqa: PLR2004
         return None
-    return [float(v) for v in lo], [float(v) for v in hi]  # type: ignore[arg-type]
+    return [lo[i] for i in range(3)], [hi[i] for i in range(3)]
 
 
 def face_point(brush: cmoracle.Brush, n: Sequence[float], d: float) -> Vec3 | None:
