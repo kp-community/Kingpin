@@ -183,7 +183,7 @@ def box_cases() -> Iterator[Case]:
     )
 
 
-def _is_plane(b: bsp.Bsp, node: bsp.Node, normal: tuple[float, ...], dist: float | None) -> bool:
+def _is_plane(b: bsp.Bsp, node: bsp.Node | bsp.QNode, normal: tuple[float, ...], dist: float | None) -> bool:
     """whether the node is on the plane with this normal (and distance, unless None)"""
     plane = b.planes[node.planenum]
     return tuple(plane.normal) == tuple(float(v) for v in normal) and (dist is None or plane.dist == dist)
