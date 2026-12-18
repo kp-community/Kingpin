@@ -1255,7 +1255,7 @@ Wrap-up
 =============================================================================
 */
 
-// the sound names the client starts on its own (cl_fx.c: muzzle flashes, CL_ParseMuzzleFlash3; cl_tent.c registers the temp-entity table at map load
+// the sound names the client starts on its own (cl_fx.c: muzzle flashes, CL_MuzzleFlash3Effect; cl_tent.c registers the temp-entity table at map load
 // already): the ones that have a set are registered with the map, so a set never decodes its files at the first shot. A stock install has no .props:
 // nothing is registered and nothing changes.
 static const char *const s_client_sounds[] =

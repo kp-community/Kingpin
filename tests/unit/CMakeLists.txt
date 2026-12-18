@@ -17,5 +17,6 @@ function(kp_unit_test name)
 endfunction()
 
 kp_unit_test(netchan ../../qcommon/net_chan.c ../../qcommon/msg.c)
+kp_unit_test(msg_tent ../../qcommon/msg_tent.c ../../qcommon/msg.c)
 kp_unit_test(world ../../client/cl_world.c fakes_cm.c)
 kp_unit_test(predcore ../../client/cl_predcore.c ../../qcommon/pmove.c)
