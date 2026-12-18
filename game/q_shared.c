@@ -50,23 +50,23 @@ Kingpin: the pitch and yaw (in degrees, 0 to 360) of a direction; unlike the gam
 not rounded to whole degrees
 =================
 */
-void vectoangles (vec3_t value1, vec3_t angles)
+void vectoangles (vec3_t dir, vec3_t angles)
 {
-	float	yaw, pitch, flat;
+	float	yaw, pitch, ground_len;
 
-	if (value1[0] == 0 && value1[1] == 0)
+	if (dir[0] == 0 && dir[1] == 0)
 	{
-		// straight up or down
 		yaw = 0;
-		pitch = (value1[2] > 0) ? 90 : 270;
+		pitch = (dir[2] > 0) ? 90 : 270;
 	}
 	else
 	{
-		yaw = atan2 (value1[1], value1[0]) * 180 / M_PI;
+		yaw = atan2 (dir[1], dir[0]) * (180 / M_PI);
 		if (yaw < 0)
 			yaw += 360;
-		flat = sqrt (value1[0]*value1[0] + value1[1]*value1[1]);
-		pitch = atan2 (value1[2], flat) * 180 / M_PI;
+
+		ground_len = sqrt (dir[0]*dir[0] + dir[1]*dir[1]);
+		pitch = atan2 (dir[2], ground_len) * (180 / M_PI);
 		if (pitch < 0)
 			pitch += 360;
 	}
