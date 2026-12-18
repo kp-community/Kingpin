@@ -561,13 +561,10 @@ def sweep_properties(
     fraction = bits_float(f["fr"])
     endpos = vec_floats(f["end"])
     if fraction == 1.0 and meta["kind"] == "sweep":
-        wanted = [tuple(q.f32(v) for v in end)]
-    else:  # each step rounded to a float, or (x87) only the end point; a model's sweep works it out even at 1
-        wanted = [
-            tuple(q.f32(start[k] + q.f32(fraction * q.f32(end[k] - start[k]))) for k in range(3)),
-            tuple(q.f32(start[k] + fraction * (end[k] - start[k])) for k in range(3)),
-        ]
-    if tuple(q.f32(v) for v in endpos) not in wanted:
+        wanted = tuple(q.f32(v) for v in end)
+    else:  # each step rounded to a float; a model's sweep works it out even at fraction 1
+        wanted = tuple(q.f32(start[k] + q.f32(fraction * q.f32(end[k] - start[k]))) for k in range(3))
+    if tuple(q.f32(v) for v in endpos) != wanted:
         problems.append(f"the end point is not start + fraction * (end - start): {endpos} against {wanted}")
     point = meta["box"] == POINT_BOX
     turned = any(meta["place"][1])
@@ -593,7 +590,8 @@ def oracle_problems(plan: Plan, answers: Sequence[str]) -> tuple[list[str], int,
     explains. It explains an answer that misses a brush which a leaf listing it does not show to the mask (a brush the
     compiler listed in leaves of other contents), a start the clip calls inside a brush only because it is on the
     brush's face or because that brush is hidden so, a sweep that only grazes a brush within the 1/32 the engine
-    stops short by, and a sweep along a face that the brush with its planes 1/1024 further out gives"""
+    stops short by, and a sweep along a face that the brush with its planes 1/1024 further out gives. The contents and
+    the normal of a hit whose fraction and start agree are not explained"""
     by_model = {0: plan.world}
     problems = []
     explained = done = 0
@@ -607,7 +605,7 @@ def oracle_problems(plan: Plan, answers: Sequence[str]) -> tuple[list[str], int,
         f = q.parse_answer(answer)[1]
         mask = meta["mask"]
         r = cmoracle.trace(brushes, start, end, meta["box"], mask)
-        wrong = disagreement(f, r)
+        wrong = disagreement(f, r, meta["place"][1])
         if not wrong:
             continue
         fraction = bits_float(f["fr"])
@@ -623,16 +621,20 @@ def oracle_problems(plan: Plan, answers: Sequence[str]) -> tuple[list[str], int,
             >= cmoracle.trace(brushes, start, end, meta["box"], mask, epsilon=0.0).fraction
         )  # the sweep reaches no brush the 1/32 adds
         face = cmoracle.trace(brushes, start, end, meta["box"], mask, grow=FACE)
-        along = not disagreement(f, face)  # a sweep along a face, which the engine's rounding puts inside the brush
-        if along or ((missed or started or grazed) and fraction + ORACLE_TOLERANCE >= r.fraction):
+        # a sweep along a face, which the engine's rounding puts inside the brush
+        along = not disagreement(f, face, meta["place"][1])
+        # where the fraction and the start agree, a hit's contents or normal is never explained
+        moved = abs(fraction - r.fraction) > ORACLE_TOLERANCE or (f["ss"] == "1") != r.startsolid
+        if along or (moved and (missed or started or grazed) and fraction + ORACLE_TOLERANCE >= r.fraction):
             explained += 1
         else:
             problems.append(f"{i}: {plan.lines[i]}: {wrong}")
     return problems, done, explained
 
 
-def disagreement(f: dict[str, str], r: cmoracle.Result) -> str:
-    """how the engine's answer differs from the clip's (empty: it does not)"""
+def disagreement(f: dict[str, str], r: cmoracle.Result, angles: Sequence[float]) -> str:
+    """how the engine's answer differs from the clip's (empty: it does not); the normal of a hit is compared in the
+    world, the clip's turned back by the model's angles"""
     fraction = bits_float(f["fr"])
     wrong = []
     if abs(fraction - r.fraction) > ORACLE_TOLERANCE:
@@ -641,6 +643,11 @@ def disagreement(f: dict[str, str], r: cmoracle.Result) -> str:
         wrong.append(f"start solid {f['ss']} against {int(r.startsolid)}")
     if f["ss"] == "0" and fraction < 1 and r.fraction < 1 and not wrong and int(f["ct"], 16) not in r.tied:
         wrong.append(f"contents {f['ct']} against {[hex(c) for c in r.tied]}")
+    if f["ss"] == "0" and fraction < 1 and r.fraction < 1 and not wrong:
+        normal = vec_floats(f["pn"])
+        world = [cmoracle.to_world(n, angles) for n in r.normals]
+        if not any(max(abs(normal[i] - w[i]) for i in range(3)) <= ORACLE_TOLERANCE for w in world):
+            wrong.append(f"normal {normal} against {world}")
     return "; ".join(wrong)
 
 

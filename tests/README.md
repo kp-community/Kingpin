@@ -1114,27 +1114,28 @@ written to the game folder. The test is skipped (exit 77) without `KP_GAME_DIR` 
 - the connections and bit rows of the areas with the portals closed, each opened alone, all open, all open but each in
   turn, and closed again, opening and closing from one state to the next only the portals that differ.
 
-The answer lines are compared as digests of blocks of 64 lines with `answers/retail/MAP.txt` (`BLOCK SHA`, and `BLOCK@msvc-x86
-SHA` where MSVC x86's x87 arithmetic gives other bits), so none of the game's data is in the repository. A block that
-differs is named with its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
+The answer lines are compared as digests of blocks of 64 lines with `answers/retail/MAP.txt` (`BLOCK SHA`), so none of
+the game's data is in the repository; every platform gives the same answers today. A block that differs is named with
+its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
 `build/<preset>/tests/loaders/retail`), to compare with the answers of a build that passes.
 
-`retail.py bless --game DIR --exe PROGRAM --out DIR` writes the digests, run with a 64-bit build (MSVC x64, GCC or Clang,
-which give the same answers), then `bless --variants` with MSVC x86's `kpcmodel` for its own blocks. It refuses to bless
-when a check finds something: a second run of the program gives other answers; an answer breaks a property it must have
-(the end point is the start plus the fraction of the way, the plane of a hit is one of the map's unless the model is
-turned and its contents are in the mask, a point 1/8 back from the hit of a point sweep from the open is in no brush of
-the mask, a point sweep from the open that starts solid starts in a brush of the mask, a cluster sees itself, a
-connection is the same each way and is what the area's bit row says, the connections with every portal closed again
-are those before any opened); or a sweep, of the world or of a model taken into its own frame, disagrees with
-`formats/cmoracle.py`, which clips each brush the model's tree reaches against the sweep directly, without a tree. It
-explains a difference only by what the engine's way of looking at a brush does: a brush listed in leaves of other
-contents than its own is not seen through them, a start exactly on a brush's face may be put in the neighbouring leaf, a
-box that starts touching a brush is stopped by the first the walk finds, a sweep that only grazes a brush within the
-1/32 the engine stops short by, and a sweep along a face that the engine's single-precision arithmetic puts inside the
-brush (the brush with its planes 1/1024 further out gives the engine's answer). It prints how many sweeps gave each kind
-of answer (a wall, a floor, a slope, water, a ladder, a model, a turned model) with one of each for a person to read,
-also in `OUT/MAP.sample.txt`.
+`retail.py bless --game DIR --exe PROGRAM --out DIR` writes the digests. Where a platform's arithmetic would give other
+bits, `bless --variants` run with its `kpcmodel` writes only its own blocks, `BLOCK@PLATFORM SHA` after the common one,
+and that platform is held to them. It refuses to bless when a check finds something: a second run of the program gives
+other answers; an answer breaks a property it must have (the end point is the start plus the fraction of the way, the
+plane of a hit is one of the map's unless the model is turned and its contents are in the mask, a point 1/8 back from
+the hit of a point sweep from the open is in no brush of the mask, a point sweep from the open that starts solid starts
+in a brush of the mask, a cluster sees itself, a connection is the same each way and is what the area's bit row says,
+the connections with every portal closed again are those before any opened); or a sweep, of the world or of a model
+taken into its own frame, disagrees with `formats/cmoracle.py`, which clips each brush the model's tree reaches against
+the sweep directly, without a tree, in the fraction, the start in a brush, the contents of a hit and its normal (the
+clip's turned back into the world for a turned model). It explains a difference in the fraction or the start only by
+what the engine's way of looking at a brush does: a brush listed in leaves of other contents than its own is not seen
+through them, a start exactly on a brush's face may be put in the neighbouring leaf, a box that starts touching a brush
+is stopped by the first the walk finds, a sweep that only grazes a brush within the 1/32 the engine stops short by, and
+a sweep along a face that the engine's single-precision arithmetic puts inside the brush (the brush with its planes
+1/1024 further out gives the engine's answer). It prints how many sweeps gave each kind of answer (a wall, a floor, a
+slope, water, a ladder, a model, a turned model) with one of each for a person to read, also in `OUT/MAP.sample.txt`.
 
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.

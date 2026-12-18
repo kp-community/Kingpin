@@ -43,6 +43,7 @@ class Result:
     startsolid: bool = False
     tied: list[int] = field(default_factory=list)  # the contents of every brush that gave the hit at its fraction
     hit_brushes: list["Brush"] = field(default_factory=list)  # those brushes
+    normals: list[Vec] = field(default_factory=list)  # the normals of the planes they were entered by (a corner: each)
     inside_brushes: list["Brush"] = field(default_factory=list)  # the brushes the start is inside
     touching: bool = False  # the start is on a face of every brush it is inside (a point the tree may put outside)
 
@@ -114,6 +115,15 @@ def to_model(p: Vec, origin: Vec, angles: Vec) -> tuple[float, float, float]:
     )
 
 
+def to_world(n: Vec, angles: Vec) -> tuple[float, float, float]:
+    """a direction in the frame of a model turned by the angles, back in the world's"""
+    if not any(angles):
+        return n[0], n[1], n[2]
+    forward, right, up = axes(angles)
+    w = [n[0] * forward[i] - n[1] * right[i] + n[2] * up[i] for i in range(3)]
+    return w[0], w[1], w[2]
+
+
 def hidden(brush: Brush, mask: int) -> bool:
     """whether a leaf that lists the brush has contents without the mask: the engine, which looks at a brush only
     through a leaf that has the mask, may not see it"""
@@ -135,12 +145,13 @@ def on_face(brush: Brush, p: Vec, mins: Vec, maxs: Vec) -> bool:
 
 def clip(
     brush: Brush, p1: Vec, p2: Vec, box: tuple[Vec, Vec], *, epsilon: float = EPSILON, grow: float = 0.0
-) -> tuple[float, bool]:
-    """the sweep against one brush (each plane moved out by grow): (enter fraction, starts inside) with the fraction
-    -1 when the sweep does not enter"""
+) -> tuple[float, bool, list[Vec]]:
+    """the sweep against one brush (each plane moved out by grow): (enter fraction, starts inside, the normals of the
+    planes it enters by at that fraction) with the fraction -1 when the sweep does not enter"""
     mins, maxs = box
     enter, leave = -1.0, 1.0
-    entered = startout = False
+    startout = False
+    normals: list[Vec] = []
     point = not any(mins) and not any(maxs)
     for n, d in brush.planes:
         dist = d + grow
@@ -151,20 +162,22 @@ def clip(
         d2 = sum(p2[i] * n[i] for i in range(3)) - dist
         startout = startout or d1 > 0
         if d1 > 0 and d2 >= d1:
-            return -1.0, False
+            return -1.0, False, []
         if d1 <= 0 and d2 <= 0:
             continue
         if d1 > d2:
             f = (d1 - epsilon) / (d1 - d2)
-            if f > enter:
-                enter, entered = f, True
+            if f > enter + 1e-9:
+                enter, normals = f, [n]
+            elif abs(f - enter) <= 1e-9:  # noqa: PLR2004
+                normals.append(n)
         else:
             leave = min(leave, (d1 + epsilon) / (d1 - d2))
     if not startout:
-        return -1.0, True
-    if entered and enter < leave:
-        return max(enter, 0.0), False
-    return -1.0, False
+        return -1.0, True, []
+    if normals and enter < leave:
+        return max(enter, 0.0), False, normals
+    return -1.0, False, []
 
 
 def trace(
@@ -189,14 +202,15 @@ def trace(
             continue
         if any(brush.hi[i] < low[i] or brush.lo[i] > high[i] for i in range(3)):
             continue
-        fraction, inside = clip(brush, start, end, box, epsilon=epsilon, grow=grow)
+        fraction, inside, normals = clip(brush, start, end, box, epsilon=epsilon, grow=grow)
         if inside:
             r.startsolid = True
             r.inside_brushes.append(brush)
         elif 0 <= fraction < r.fraction:
-            r.fraction, r.tied, r.hit_brushes = fraction, [brush.contents], [brush]
+            r.fraction, r.tied, r.hit_brushes, r.normals = fraction, [brush.contents], [brush], normals
         elif fraction >= 0 and abs(fraction - r.fraction) < 1e-9:  # noqa: PLR2004
             r.tied.append(brush.contents)
             r.hit_brushes.append(brush)
+            r.normals += normals
     r.touching = bool(r.inside_brushes) and all(on_face(b, start, mins, maxs) for b in r.inside_brushes)
     return r
