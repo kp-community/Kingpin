@@ -131,6 +131,32 @@ The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
 `~/.kingpin`.
 
+### Downstream builds
+
+Another project can build its own code into both programs without editing this repository's files. The configure
+option `KP_DOWNSTREAM_DIRS` names its folders, in order (relative to this repository's root, or absolute):
+
+```
+cmake --preset win32-release "-DKP_DOWNSTREAM_DIRS=../mymod;../mymod-extra"
+```
+
+Each folder holds a `kp-downstream.cmake` that calls `kp_downstream_module()` once: the module's name, its source files
+for the engine (`ENGINE`) and for the renderer (`RENDERER`), and for each program the name of a constant of the calls
+it provides (`ENGINE_CALLS`, a `kpmodule_t`; `RENDERER_CALLS`, a `refmodule_t`; both in `qcommon/kpmodule.h`, which
+says when each call is made). `INCLUDE_DIRS`, `DEFINITIONS` and `LIBRARIES` apply to the module's own files only.
+The build generates the list of those constants in the order of the folders and calls each module through it: in the
+engine, start-up before the configuration files run, a call after each renderer load and after each game-folder change,
+and shutdown in reverse order on quit; in the renderer, start-up and shutdown with the renderer. With the option empty,
+which is the default, nothing is added and no call is made.
+
+One folder may also call `kp_downstream_identity()` with the build's `NAME`, an `ICON` (`.ico`, Windows), a
+`WINDOW_TITLE` (the name if not given) and a `VERSION_SUFFIX`. They show on the start-up line, the window, the
+programs' version resources, and after the release on the console and in the menus, so players can tell whose build
+they run. The `version` cvar and the `ver` userinfo key stay this project's.
+
+`tests/downstream/` holds an example downstream and its tests (`tests/downstream/README.md`). The interface is
+provisional and may still change.
+
 ## Release
 
 The Windows installer, `community-kingpin.msi`, holds both Windows builds and installs them into the player's Kingpin
