@@ -61,15 +61,14 @@ def refusal_cases() -> Iterator[Case]:
 
 def full(kind: str) -> bsp.Bsp:
     """a map with one array at the size the box hull cannot be added to"""
-    b = w.areas(1)
     if kind == "nodes":
-        w2 = w.World()
-        w2.filler()
-        root = w.balanced(w2, [w.EMPTY] * 65532)
-        w2.model(root, (0, 0, 0), (1, 1, 1))
-        w2.renumber(root)
-        w2.b.areas = [bsp.Area(0, 0)]
-        return w2.b
+        world = w.World()
+        world.filler()
+        root = w.balanced(world, [w.EMPTY] * 65532)
+        world.model(root, (0, 0, 0), (1, 1, 1))
+        world.renumber(root)
+        return world.b
+    b = w.areas(1)
     if kind == "brushes":
         b.brushes += [bsp.Brush(0, 0, 1)] * (8192 - len(b.brushes))
     elif kind == "leafbrushes":

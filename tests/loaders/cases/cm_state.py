@@ -12,8 +12,7 @@
 # See the GNU General Public License for more details.
 """cm_state.py: what the collision map's answers depend on besides the map: the one box hull everyone shares, the two
 row buffers, the map loaded again (cached, kept for a client, flushed, replaced by another), a query that ends in an
-error, and no map at all. These are the answers the rewrite of the map's storage changes on purpose, kept in one
-group."""
+error, and no map at all: the answers that depend on what the calls before them left, in one group."""
 
 from collections.abc import Iterator
 
