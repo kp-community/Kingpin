@@ -65,8 +65,8 @@ See the GNU General Public License for more details.
 //   COM_FileExtension   none, one, a dot in a folder   "abc", "a.tga", "a.b/c"                     path_ext
 //                       longer than 7 characters       "a.abcdefghij": cut to 7                    path_ext_cut
 //   COM_FileBase        folder and extension           "maps/q2dm1.bsp"                            path_base
-//                       no folder, no extension, short the code's own results                      path_base_quirks
-//                       empty input                    outside the contract, not run
+//                       no folder, no extension, short "name.ext", "a.b", "maps/abc", "a/.c"       path_base_edges
+//                       empty input                    ""                                          path_base_edges
 //   COM_FilePath        folder, none, trailing /, empty "a/b/c.txt", "file", "a/", ""              path_dir
 //   COM_DefaultExtension adds when missing             "maps/q2dm1" + ".bsp"                       path_default_extension
 //                       keeps when present             "q2dm1.bsp"                                 path_default_extension
@@ -574,17 +574,19 @@ static void test_path_base (void)
 	TEST_CHECK (strcmp (base_of ("maps/a.b.c"), "a.b") == 0);
 }
 
-// the results of the code as it is: the first character is lost when there is no folder, a name without an extension or
-// of one character has no base
-static void test_path_base_quirks (void)
+// a name without a folder keeps its first character, a name without an extension is its own base, and a base of one
+// character or none comes back as it is
+static void test_path_base_edges (void)
 {
 	Fake_Reset ();
-	TEST_CHECK (strcmp (base_of ("name.ext"), "ame") == 0);
-	TEST_CHECK (strcmp (base_of ("ab.c"), "b") == 0);
-	TEST_CHECK (strcmp (base_of ("a.b"), "") == 0);
-	TEST_CHECK (strcmp (base_of ("maps/abc"), "") == 0);
+	TEST_CHECK (strcmp (base_of ("name.ext"), "name") == 0);
+	TEST_CHECK (strcmp (base_of ("ab.c"), "ab") == 0);
+	TEST_CHECK (strcmp (base_of ("a.b"), "a") == 0);
+	TEST_CHECK (strcmp (base_of ("maps/abc"), "abc") == 0);
 	TEST_CHECK (strcmp (base_of ("a/b.c"), "b") == 0);
 	TEST_CHECK (strcmp (base_of ("a/.c"), "") == 0);
+	TEST_CHECK (strcmp (base_of ("a.b/c"), "c") == 0);
+	TEST_CHECK (strcmp (base_of (""), "") == 0);
 }
 
 // COM_FilePath of `in`, as a string
@@ -674,7 +676,7 @@ TEST_LIST = {
 	{ "path_ext", test_path_ext },
 	{ "path_ext_cut", test_path_ext_cut },
 	{ "path_base", test_path_base },
-	{ "path_base_quirks", test_path_base_quirks },
+	{ "path_base_edges", test_path_base_edges },
 	{ "path_dir", test_path_dir },
 	{ "path_default_extension", test_path_default_extension },
 	{ NULL, NULL }

@@ -699,24 +699,15 @@ COM_FileBase
 */
 void COM_FileBase (char *in, char *out)
 {
-	char *s, *s2;
-	
-	s = in + strlen(in) - 1;
-	
-	while (s != in && *s != '.')
-		s--;
-	
-	for (s2 = s ; s2 != in && *s2 != '/' ; s2--)
-	;
-	
-	if (s-s2 < 2)
-		out[0] = 0;
-	else
-	{
-		s--;
-		strncpy (out,s2+1, s-s2);
-		out[s-s2] = 0;
-	}
+	char	*name, *dot;
+	size_t	length;
+
+	name = strrchr (in, '/');
+	name = name ? name + 1 : in;
+	dot = strrchr (name, '.');
+	length = dot ? (size_t)(dot - name) : strlen (name);
+	memcpy (out, name, length);
+	out[length] = 0;
 }
 
 /*
