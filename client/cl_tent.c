@@ -407,6 +407,41 @@ static void CL_AddRail (vec3_t start, vec3_t end, vec3_t dir)
 
 static byte splash_color[] = {0x00, 0xe0, 0xb0, 0x50, 0xd0, 0xe0, 0xe8};
 
+// the largest counts the original game sends, which larger counts are cut to: a rain or snow cloud holds at most 1000
+// drops, a steam jet at most 100 steps of 10 puffs
+#define TE_MAX_DROPS		1000
+#define TE_MAX_STEAM_STEPS	100
+#define TE_MAX_STEAM_PUFFS	10
+
+static int CL_TEntCount (int n, int max)
+{
+	return n < max ? n : max;
+}
+
+// a random offset across a rain or snow cloud's spread, centred on 0; a spread of 0 is no offset
+static int CL_SpreadOffset (int spread)
+{
+	if (!spread)
+		return 0;
+	return Q_rand () % spread - (spread >> 1);
+}
+
+// a light painted on the surfaces around org for a moment (the art burn and burn-to-a-crisp effects): radius, then a
+// brightness bias and a colour. Dropped when every sustain slot is taken at this time
+static void CL_AddLightPaint (const vec3_t org, float radius, float bias, const vec3_t color)
+{
+	kp_lightpaint_t	*s = CL_AllocSustain ();
+
+	if (!s)
+		return;
+	VectorCopy (org, s->org);
+	s->arg[0] = radius;
+	s->arg[1] = bias;
+	s->arg[2] = color[0];
+	s->arg[3] = color[1];
+	s->arg[4] = color[2];
+}
+
 /* Kingpin's CL_TEntEffect: Quake II's switch with Kingpin's own TE_ events (temp_event_t, game/q_shared.h). Effects go through
    re.SFXSpritesNew (13 stack arguments).
    Notes: TE_BLOOD and TE_SFXFIRE/TE_SFXFIRET use `dir` without reading it (as the original game does); TE_SFXFIRE and TE_SFXFIRET
@@ -442,23 +477,12 @@ static void CL_TEntEffect (const tent_t *te)
 
 	case TE_ART_BURN:			// used to mark surfaces by artists
 		{
-			kp_lightpaint_t	*s;
-			vec3_t		vel;
-			float		b;
+			vec3_t		color;
 
-			VectorCopy (te->pos[0], pos);
-			shf0 = (float)te->arg[0];
-			vel[0] = te->arg[1] * 0.00392156862745098;
-			vel[1] = te->arg[2] * 0.00392156862745098;
-			vel[2] = te->arg[3] * 0.00392156862745098;
-			b = (te->arg[4] - 127.0) * 0.007874015748031496;
-			s = CL_AllocSustain ();
-			VectorCopy (pos, s->org);
-			s->arg[2] = vel[0];
-			s->arg[3] = vel[1];
-			s->arg[4] = vel[2];
-			s->arg[0] = shf0;
-			s->arg[1] = b;
+			color[0] = te->arg[1] * 0.00392156862745098;
+			color[1] = te->arg[2] * 0.00392156862745098;
+			color[2] = te->arg[3] * 0.00392156862745098;
+			CL_AddLightPaint (te->pos[0], (float)te->arg[0], (te->arg[4] - 127.0) * 0.007874015748031496, color);
 		}
 		break;
 
@@ -489,15 +513,15 @@ static void CL_TEntEffect (const tent_t *te)
 			trace_t		tr;
 
 			VectorCopy (te->pos[0], tmp);
-			cnt = te->arg[0];
+			cnt = CL_TEntCount (te->arg[0], TE_MAX_DROPS);
 			nx = te->arg[1];
 			shi0 = te->arg[2];
 			nz = te->arg[3];
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (tmp, p);
-				p[0] += Q_rand () % nx - (nx >> 1);
-				p[1] += Q_rand () % shi0 - (shi0 >> 1);
+				p[0] += CL_SpreadOffset (nx);
+				p[1] += CL_SpreadOffset (shi0);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, ang);
 				ang[2] -= 8192.0f;
@@ -522,7 +546,7 @@ static void CL_TEntEffect (const tent_t *te)
 			trace_t		tr;
 
 			VectorCopy (te->pos[0], ang);
-			cnt = te->arg[0];
+			cnt = CL_TEntCount (te->arg[0], TE_MAX_DROPS);
 			nx = te->arg[1];
 			ny = te->arg[2];
 			nz = te->arg[3];
@@ -530,8 +554,8 @@ static void CL_TEntEffect (const tent_t *te)
 			for (i=0 ; i<cnt ; i++)
 			{
 				VectorCopy (ang, p);
-				p[0] += Q_rand () % nx - (nx >> 1);
-				p[1] += Q_rand () % ny - (ny >> 1);
+				p[0] += CL_SpreadOffset (nx);
+				p[1] += CL_SpreadOffset (ny);
 				p[2] += (nz >> 1) + 1;
 				VectorCopy (p, tmp);
 				tmp[2] -= 8192.0f;
@@ -677,8 +701,8 @@ static void CL_TEntEffect (const tent_t *te)
 
 			VectorCopy (te->pos[0], pos);
 			VectorCopy (te->dir, dir);
-			n = te->arg[0];
-			k = te->arg[1];
+			n = CL_TEntCount (te->arg[0], TE_MAX_STEAM_STEPS);
+			k = CL_TEntCount (te->arg[1], TE_MAX_STEAM_PUFFS);
 			a = (float)te->arg[2];
 			b = (float)te->arg[3];
 			tt = te->arg[4];
@@ -1028,16 +1052,9 @@ static void CL_TEntEffect (const tent_t *te)
 
 	case TE_BURN_TO_A_CRISP:
 		{
-			kp_lightpaint_t	*s;
+			static const vec3_t	white = {1.0f, 1.0f, 1.0f};
 
-			VectorCopy (te->pos[0], pos);
-			s = CL_AllocSustain ();
-			VectorCopy (pos, s->org);
-			s->arg[2] = 1.0f;
-			s->arg[3] = 1.0f;
-			s->arg[4] = 1.0f;
-			s->arg[1] = -1.0f;
-			s->arg[0] = 96.0f;
+			CL_AddLightPaint (te->pos[0], 96.0f, -1.0f, white);
 		}
 		break;
 

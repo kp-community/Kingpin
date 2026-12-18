@@ -32,6 +32,8 @@ def engine_fields(info: Info, rate: int, *, loadas8: bool) -> dict[str, str]:
         step = f32(info.rate / rate)  # the 1999 path: float arithmetic, 8 bit when s_loadas8bit says so
         length = int(f32(info.frames / step))
         loop = info.loopstart if info.loopstart == -1 else int(f32(info.loopstart / step))
+        if loop >= length:
+            loop = -1  # rounding left the loop no samples: it is dropped
         return {
             "length": str(length),
             "width": "1" if loadas8 else str(info.bits // 8),
@@ -517,9 +519,20 @@ def loop_cases() -> Iterator[Case]:
     yield sound(
         "wav.loop.mark_zero_from_4",
         "WAV-10",
-        "a cue point at 4 and a mark of length 0: the sound ends at 4",
+        "a cue point at 4 and a mark of length 0: the sound ends at 4 and plays once (its loop has no samples)",
         file(wav.cue(4), wav.list_mark(0)),
+        "accept-unsafe",
     )
+    # the 1999 path at 44100 Hz is halved to the mixer's 22050: a loop start on the last of an odd number of samples
+    # rounds to the new length, and a sound of one sample to a length of 0; the loop is then dropped
+    for frames, start in ((15, 14), (1, 0)):
+        yield sound(
+            f"wav.loop.halved_{frames}_from_{start}",
+            "WAV-10",
+            f"{frames} samples at 44100 Hz with a cue point at {start}: halving leaves the loop no samples",
+            wav.wav([wav.fmt(rate=44100, bits=16), wav.cue(start), wav.data(wav.pcm_data(frames))]),
+            "accept-unsafe",
+        )
     yield sound(
         "wav.loop.mark_after_data",
         "WAV-10",

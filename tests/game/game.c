@@ -278,7 +278,7 @@ static float Scene_Range (const char *s, float lo, float hi)
 }
 
 // the configstrings a scene may set, by name and number: the level's name, the fog, the sky, the status bar, the
-// light styles and the general strings
+// light styles, the sounds and the general strings
 static const struct
 {
 	const char	*name;
@@ -293,6 +293,7 @@ static const struct
 	{ "sky", CS_SKY, 1 },
 	{ "statusbar", CS_STATUSBAR, 1 },
 	{ "light", CS_LIGHTS, MAX_LIGHTSTYLES },
+	{ "sound", CS_SOUNDS, MAX_SOUNDS },
 	{ "general", CS_GENERAL, MAX_GENERAL }
 };
 
@@ -346,6 +347,8 @@ static void Scene_Set (int argc, char **argv)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
 		s->scale = Scene_Float (argv[5]);
+	else if (!strcmp (field, "sound") && argc == 6)
+		s->sound = Scene_Sound (argv[5]);
 	else if (!strcmp (field, "part") && argc == 8)
 	{
 		int		i = Scene_Int (argv[5], 0, MAX_MODEL_PARTS - 1);

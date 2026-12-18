@@ -1323,6 +1323,62 @@ def wav(ms: int = 40, rate: int = 11025) -> bytes:
     return head + b"data" + struct.pack("<I", len(data)) + data
 
 
+def cued_wav(frames: int, rate: int, start: int | None, length: int | None = None) -> bytes:
+    """a mono 16-bit sound of a tone, FRAMES samples long, as a .wav file with a cue point at START (none: no cue
+    chunk) and, with LENGTH, a LIST "mark" chunk holding the loop's length (as the 1999 loader reads one)"""
+    data = b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.3))) for i in range(frames))
+    chunks = [b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)]
+    if start is not None:
+        chunks.append(b"cue " + struct.pack("<IIIIIIII", 28, 1, 1, start, 0x61746164, 0, 0, start))
+    if length is not None:
+        mark = b"adtl" + b"ltxt" + struct.pack("<III", 20, 1, length) + b"mark" + bytes(12)
+        chunks.append(b"LIST" + struct.pack("<I", len(mark)) + mark)
+    chunks.append(b"data" + struct.pack("<I", len(data)) + data)
+    body = b"WAVE" + b"".join(chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+@scene
+def sound_loop_empty() -> Scene:
+    """Sounds left with a loop of no samples: one whose loop starts at its end (a mark of length 0) and one whose loop
+    start halving from 44100 Hz rounds to its end, each played on an entity, play once; an entity's loop sound of one
+    sample at 44100 Hz, which halving leaves with none, is not played."""
+    s = new(sound_loop_empty, frames=300)
+    s.home_files["sound/gen/mark0.wav"] = cued_wav(16, 22050, 4, 0)
+    s.home_files["sound/gen/halved.wav"] = cued_wav(15, 44100, 14)
+    s.home_files["sound/gen/one.wav"] = cued_wav(1, 44100, None)
+    s.sv(0, "spawn", 3, BOX, 128, 128, 24)
+    s.sv(0, "set", 3, "sound", "gen/one.wav")
+    s.sv(ENTER, "sound", 3, 0, "gen/mark0.wav", 1, 0, 0)
+    s.sv(ENTER + 5, "sound", 3, 0, "gen/halved.wav", 1, 0, 0)
+    return s
+
+
+@scene
+def sound_table_full() -> Scene:
+    """The server sends `play` lines with 1600 new sound names, more than the client's sound table holds (1536 with
+    the map's own), then changes ten sound configstrings to new names: each name the table has no room for is not
+    loaded, with a line saying so, and the game goes on. The map then changes to one with a sound of its own (an
+    entity's sound as the map spawns), which the client registers in place of the sounds of the map before."""
+    s = new(sound_table_full, frames=700)
+    names = [f"z{k:04d}" for k in range(1600)]
+    for k in range(0, len(names), 35):  # (a scene line holds at most 255 characters)
+        s.sv(ENTER + k // 70, "stuff", "play " + " ".join(names[k : k + 35]) + "\n")
+    for k in range(10):
+        s.sv(ENTER + 25, "cs", "sound", 300 + k, f"gen/cs{k}.wav")
+    s.sv(ENTER + 30, "changemap", MAP)
+    s.sv(0, "spawn", 3, BOX, 128, 128, 24)
+    s.sv(0, "sound", 3, 0, "gen/fresh.wav", 1, 0, 0)
+    s.cl(640, "soundlist")
+    s.prints += [
+        "WARNING: the sound table is full (1536 sounds), z1599.wav is not loaded",
+        "WARNING: the sound table is full (1536 sounds), gen/cs9.wav is not loaded",
+        "  not loaded  : gen/fresh.wav",  # (the file does not exist: the name is registered)
+    ]
+    s.never += ["out of sfx_t", "gen/fresh.wav is not loaded"]
+    return s
+
+
 @scene
 def anim_events_sound() -> Scene:
     """The view weapon's sound events: a model whose .frames has a sound event and a quieter one; the server steps its
@@ -1548,6 +1604,45 @@ def tent_weather() -> Scene:
     flare(s, ENTER + 4)
     te(s, ENTER + 8, "SNOW", 700, 128, 100, 30, 32, 32, 64)
     flare(s, ENTER + 8)
+    return s
+
+
+@scene
+def tent_spread_zero() -> Scene:
+    """Rain and snow from clouds with no width, no depth, or neither (a spread of 0 across, along, or both): the drops
+    fall on the cloud's line or point."""
+    s = new(tent_spread_zero, frames=450)
+    for k, (sx, sy) in enumerate(((0, 32), (32, 0), (0, 0))):
+        te(s, ENTER + 1 + k, "SNOW", 120 + 30 * k, 128, 100, 20, sx, sy, 64)
+        te(s, ENTER + 4 + k, "RAIN", 120 + 30 * k, 128, 100, 20, sx, sy, 64, 1)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_counts() -> Scene:
+    """Rain and snow of 1000 drops (the most the original game sends) and of 1500, and steam of 100 steps of 10 puffs
+    (its most) and of 120 steps of 12: the larger counts are cut to the game's most."""
+    s = new(tent_counts, frames=450)
+    for k, cnt in enumerate((1000, 1500)):
+        te(s, ENTER + 1 + k, "SNOW", 128, 128, 100, cnt, 64, 64, 64)
+        te(s, ENTER + 3 + k, "RAIN", 128, 128, 100, cnt, 64, 64, 64, 1)
+    for k, (n, puffs) in enumerate(((100, 10), (120, 12))):
+        te(s, ENTER + 5 + k, "SFXSTEAM", 120, 128, 30, UP, n, puffs, 2, 3, 5)
+    flare(s, ENTER + 7)
+    return s
+
+
+@scene
+def tent_sustain_full() -> Scene:
+    """33 art burns and a burn to a crisp in one frame, then one more art burn in the next: the client keeps 32 of
+    these lights at a time, so the last two of the first frame are dropped."""
+    s = new(tent_sustain_full, frames=450)
+    for k in range(33):
+        te(s, ENTER + 1, "ART_BURN", 40 + 6 * k, 128, 40, 80, 128, 128, 200, 127)
+    te(s, ENTER + 1, "BURN_TO_A_CRISP", 120, 128, 30)
+    te(s, ENTER + 2, "ART_BURN", 120, 128, 40, 80, 128, 128, 200, 127)
+    flare(s, ENTER + 2)
     return s
 
 
