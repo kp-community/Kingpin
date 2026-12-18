@@ -15,6 +15,7 @@
 import shutil
 import struct
 from pathlib import Path
+from typing import Any
 
 from gen import bsp, formats, overlay
 from gen.formats import RGB
@@ -96,16 +97,24 @@ def _textures(root: Path, ts: str, tint: RGB) -> None:
         write(root, f"env/{ts}{suf}.tga", sky)
 
 
+# the two-room maps by file name: the arguments of bsp.two_rooms (the texture set, and what differs from the default)
+ROOMS: dict[str, dict[str, Any]] = {
+    "gen_rooms": {"texset": "gen"},
+    "gen_rooms2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
+    "gen_glassdoor": {"texset": "gen", "glass_door": True},
+    "gen_dry": {"texset": "gen", "sky": False, "water": False, "window": False},
+    "gen_panes": {"texset": "gen", "left": "panes"},
+    "gen_fences": {"texset": "gen", "left": "fences"},
+    "gen_unlit": {"texset": "gen", "lit": False},
+    "gen_img": {"texset": "genimg"},
+}
+
+
 def _world(root: Path) -> None:
     _textures(root, "gen", (0, 0, 0))
     _textures(root, "gen2", (60, -20, -40))
-    write(root, "maps/gen_rooms.bsp", bsp.two_rooms("gen"))
-    write(root, "maps/gen_rooms2.bsp", bsp.two_rooms("gen2", light=(120, 140, 190), styles_a=(0, 255, 255, 255)))
-    write(root, "maps/gen_glassdoor.bsp", bsp.two_rooms("gen", glass_door=True))
-    write(root, "maps/gen_dry.bsp", bsp.two_rooms("gen", sky=False, water=False, window=False))
-    write(root, "maps/gen_panes.bsp", bsp.two_rooms("gen", left="panes"))
-    write(root, "maps/gen_fences.bsp", bsp.two_rooms("gen", left="fences"))
-    write(root, "maps/gen_unlit.bsp", bsp.two_rooms("gen", lit=False))
+    for name, kwargs in ROOMS.items():
+        write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
     _overlays(root)
     _images(root)
 
@@ -117,7 +126,6 @@ def _images(root: Path) -> None:
     write(root, "textures/genimg/floor.tga", texture((90, 110, 90), (60, 80, 60), 48, 40, cell=6))
     props = b"texture clarity = 1.5\ntexture clarity radius = 1.5\ntexture sharpen = 0.5\n"
     write(root, "textures/genimg/floor.tga.props", props)
-    write(root, "maps/gen_img.bsp", bsp.two_rooms("genimg"))
 
 
 def _overlays(root: Path) -> None:

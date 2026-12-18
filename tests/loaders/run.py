@@ -145,19 +145,6 @@ def check_generated() -> list[str]:
     return problems
 
 
-# the variants of the two-room map that replay/gen/content.py writes
-ROOMS_VARIANTS: dict[str, dict[str, object]] = {
-    "default": {},
-    "gen2": {"texset": "gen2", "light": (120, 140, 190), "styles_a": (0, 255, 255, 255)},
-    "glass_door": {"glass_door": True},
-    "dry": {"sky": False, "water": False, "window": False},
-    "panes": {"left": "panes"},
-    "fences": {"left": "fences"},
-    "unlit": {"lit": False},
-    "genimg": {"texset": "genimg"},
-}
-
-
 def check_lossless_twins() -> list[str]:
     """the QBSP twin of each map is lossless (bsp.lossless): the minimal maps, the maps laid out in other ways (two
     lumps that share bytes have no twin: widen() must refuse), the extremes of every widened field and every map the
@@ -191,9 +178,9 @@ def check_lossless_twins() -> list[str]:
         problems.append("widen() takes a map with two lumps that share bytes")
     except FormatError:
         pass
-    for name, kwargs in ROOMS_VARIANTS.items():
-        want = gen_bsp.two_rooms(**kwargs, qbsp=True)  # type: ignore[arg-type]
-        got = bsp.widen(bsp.parse(gen_bsp.two_rooms(**kwargs))).build()  # type: ignore[arg-type]
+    for name, kwargs in content.ROOMS.items():
+        want = gen_bsp.two_rooms(**kwargs, qbsp=True)
+        got = bsp.widen(bsp.parse(gen_bsp.two_rooms(**kwargs))).build()
         if got != want:
             problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
     print(f"{len(files)} QBSP twins")
