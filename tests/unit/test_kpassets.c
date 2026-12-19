@@ -1,0 +1,1311 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the asset sources (qcommon/kpassets.c): the registrations, the assembled list and its operations, the
+// ranks, the lookups and what a source's answers are held to, the read of the sources after one, the guard, the change
+// hook and the detach. Upstream's folders and packs are a table of fakes
+#include "acutest.h"
+#include "fakes.h"
+#include "../../qcommon/kpassets.h"
+
+// ---- upstream's side: a table of entries, each with at most one file ----
+
+typedef struct
+{
+	kpupstreamentry_t	u;
+	const char			*file;
+	int					length;
+	int					file_origin;
+} fakeentry_t;
+
+static fakeentry_t	fup[600];
+static int			fup_n;
+static int			fup_reads;
+
+static int Up_Count (void)
+{
+	return fup_n;
+}
+
+static void Up_Get (int index, kpupstreamentry_t *e)
+{
+	*e = fup[index].u;
+	e->entry = &fup[index];
+}
+
+static int Up_Has (void *entry, const char *name, int *length)
+{
+	const fakeentry_t	*f = entry;
+
+	if (!f->file || strcmp (f->file, name))
+		return 0;
+	*length = f->length;
+	return f->file_origin;
+}
+
+static int Up_Read (void *entry, const char *name, kpasset_t *asset)
+{
+	const fakeentry_t	*f = entry;
+	void	*p = malloc ((size_t)f->length + 1);
+
+	fup_reads++;
+	memset (p, 'u', (size_t)f->length + 1);
+	asset->data = p;
+	asset->length = f->length;
+	asset->origin = f->file_origin;
+	return 1;
+}
+
+static const fsupstream_t	fake_upstream = { Up_Count, Up_Get, Up_Has, Up_Read };
+
+// upstream's list from a text: "p2 f2 p1": a pack or a folder, then its game folder's number
+static void Up_Set (const char *spec)
+{
+	int		n = 0;
+
+	memset (fup, 0, sizeof(fup));
+	while (*spec)
+	{
+		kpupstreamentry_t	*u = &fup[n].u;
+
+		if (*spec == ' ')
+		{
+			spec++;
+			continue;
+		}
+		u->kind = *spec == 'p' ? KP_ASSETSOURCE_PACK : KP_ASSETSOURCE_FOLDER;
+		u->group = spec[1] - '0';
+		u->origin = KP_ORIGIN_LOCAL;
+		snprintf (u->folder, sizeof(u->folder), "game%d", u->group);
+		if (u->kind == KP_ASSETSOURCE_PACK)
+			snprintf (u->name, sizeof(u->name), "pak%d.pak", n);
+		n++;
+		spec += 2;
+	}
+	fup_n = n;
+}
+
+static void Up_File (int index, const char *name, int length, int origin)
+{
+	fup[index].file = name;
+	fup[index].length = length;
+	fup[index].file_origin = origin;
+}
+
+// ---- the log of what ran ----
+
+static char	ev[512];
+
+static void Logf (const char *fmt, const char *arg)
+{
+	size_t	n = strlen (ev);
+
+	snprintf (ev + n, sizeof(ev) - n, fmt, arg);
+}
+
+// ---- a module source whose answers the test sets ----
+
+typedef struct
+{
+	const char	*tag;			// its label
+	const char	*name;			// the one asset it has
+	int			length, origin;	// what Has says
+	int			load_ok;
+	int			out_length, out_origin;	// what Load fills in
+	const void	*out_data;
+	int			has_calls, load_calls, release_calls;
+	const char	*read_name;		// Has, asked for its own name, tests this through its read (KP_AssetHas)
+	int			read_result, read_length, read_origin;	// what the read gave
+	const kpassetread_t	*kept;	// the read of the last call
+} msrc_t;
+
+static const char	bytes[] = "0123456789";
+
+static void M_Set (msrc_t *m, const char *tag, const char *name, int length, int origin)
+{
+	memset (m, 0, sizeof(*m));
+	m->tag = tag;
+	m->name = name;
+	m->length = m->out_length = length;
+	m->origin = m->out_origin = origin;
+	m->load_ok = 1;
+	m->out_data = bytes;
+}
+
+static int M_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	msrc_t	*m = user;
+
+	Logf ("H%s ", m->tag);
+	m->has_calls++;
+	m->kept = read;
+	if (strcmp (name, m->name))
+		return 0;
+	if (m->read_name)	// asked for its own asset, it makes it from another
+		m->read_result = KP_AssetHas (read, m->read_name, &m->read_length);
+	*length = m->length;
+	return m->origin;
+}
+
+static int M_Load (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	msrc_t	*m = user;
+
+	Logf ("L%s ", m->tag);
+	m->load_calls++;
+	if (!m->load_ok)
+		return 0;
+	asset->data = m->out_data;
+	asset->length = m->out_length;
+	asset->origin = m->out_origin;
+	return 1;
+}
+
+static void M_Release (void *user, kpasset_t *asset)
+{
+	((msrc_t *)user)->release_calls++;
+}
+
+static int Ins (int index, msrc_t *m)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = m->tag, .Has = M_Has, .Load = M_Load, .Release = M_Release };
+
+	return KP_AssetSourceInsert (index, &s, m);
+}
+
+// ---- the registrations: each runs the script of the test ----
+
+static void	(*script) (void);
+static int	handles[16];
+static int	num_handles;
+
+static void Asm_Run (void *user)
+{
+	Logf ("A%s ", user);
+	if (script)
+		script ();
+}
+
+static int Reg (const char *tag)
+{
+	kpassetsources_t	r = { KPASSETSOURCES_INIT, .AssetSourcesAssembling = Asm_Run };
+	int		h = KP_AssetSourcesAdd (&r, (void *)tag);
+
+	if (h)
+		handles[num_handles++] = h;
+	return h;
+}
+
+static void Assemble (void (*s) (void))
+{
+	script = s;
+	ev[0] = 0;
+	FS_AssembleSources ();
+	script = NULL;
+}
+
+static int	hook_calls;
+
+static void Hook (void)
+{
+	hook_calls++;
+}
+
+static void Setup (void)
+{
+	Fake_Reset ();
+	ev[0] = 0;
+	hook_calls = 0;
+	fup_reads = 0;
+	FS_SourcesReset ();
+	FS_SourcesSetUpstream (&fake_upstream);
+	FS_SourcesSetChangeHook (NULL);
+	Up_Set ("");
+}
+
+// removes what the test registered, and the list
+static void Clean (void)
+{
+	int		i;
+
+	for (i = 0; i < num_handles; i++)
+		KP_AssetSourcesRemove (handles[i]);
+	num_handles = 0;
+	FS_SourcesDrop ();
+	FS_SourcesSetChangeHook (NULL);
+}
+
+// what KP_AssetSourceInfo said of each entry, taken in a script
+static kpassetsourceinfo_t	seen[600];
+static int					seen_count;
+
+static void Snap (void)
+{
+	int		i;
+
+	seen_count = KP_AssetSourceCount ();
+	for (i = 0; i < seen_count; i++)
+	{
+		memset (&seen[i], 0, sizeof(seen[i]));
+		seen[i].size = (int)sizeof (seen[i]);
+		KP_AssetSourceInfo (i, &seen[i]);
+	}
+}
+
+// the ranks of the snapshot as a text of digits, front first
+static const char *Ranks (void)
+{
+	static char	text[64];
+	int		i;
+
+	for (i = 0; i < seen_count && i < 60; i++)
+		text[i] = (char)('0' + seen[i].rank);
+	text[i] = 0;
+	return text;
+}
+
+// a script that runs for the first registration only (the second one's call is the one that has "AB " in the log)
+static int FirstOnly (void)
+{
+	return !strstr (ev, "AB ");
+}
+
+static msrc_t	ma, mb;
+static msrc_t	many[40];
+
+// ---- registration ----
+
+static void test_registration (void)
+{
+	kpassetsources_t	r = { KPASSETSOURCES_INIT, .AssetSourcesAssembling = Asm_Run };
+	kpassetsources_t	none = { KPASSETSOURCES_INIT };
+	kpassetsources_t	copy;
+	int		h, i, last;
+
+	Setup ();
+	TEST_CHECK (KP_AssetSourcesAdd (NULL, NULL) == 0);
+	TEST_CHECK (KP_AssetSourcesAdd (&none, NULL) == 0);		// no AssetSourcesAssembling
+	copy = r;
+	copy.size = 3;
+	TEST_CHECK (KP_AssetSourcesAdd (&copy, NULL) == 0);
+	copy.size = (int)sizeof (r) + 4;
+	TEST_CHECK (KP_AssetSourcesAdd (&copy, NULL) == 0);
+	TEST_CHECK (strstr (fake_log, "refused"));
+	for (i = 0; i < 8; i++)
+	{
+		h = KP_AssetSourcesAdd (&r, NULL);
+		TEST_CHECK (h > 0);
+		handles[num_handles++] = h;
+	}
+	TEST_CHECK (KP_AssetSourcesAdd (&r, NULL) == 0);			// the table is full
+	last = handles[7];
+	KP_AssetSourcesRemove (9999);							// unknown
+	KP_AssetSourcesRemove (0);
+	KP_AssetSourcesRemove (handles[3]);
+	h = KP_AssetSourcesAdd (&r, NULL);
+	TEST_CHECK (h > last);									// handles are never reused
+	handles[3] = h;
+	Clean ();
+}
+
+static void test_no_registration (void)
+{
+	Setup ();
+	FS_SourcesSetChangeHook (Hook);
+	Assemble (NULL);
+	TEST_CHECK (!FS_SourcesActive () && hook_calls == 0 && ev[0] == 0);
+	TEST_CHECK (KP_AssetSourceCount () == 0);
+	Clean ();
+}
+
+// ---- the list ----
+
+static void Script_Order (void)
+{
+	if (FirstOnly ())
+	{
+		TEST_CHECK (KP_AssetSourceCount () == 3);
+		TEST_CHECK (!Ins (4, &ma));						// past the count
+		TEST_CHECK (!Ins (-1, &ma));
+		TEST_CHECK (Ins (0, &ma));
+		TEST_CHECK (Ins (4, &mb));						// the count is last
+	}
+	else
+	{
+		TEST_CHECK (KP_AssetSourceCount () == 5);		// the first registration's inserts
+		Snap ();
+	}
+}
+
+static void test_order (void)
+{
+	Setup ();
+	Up_Set ("p2 f2 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Order);
+	TEST_CHECK (!strcmp (ev, "AA AB "));
+	TEST_CHECK (FS_SourcesActive ());
+	TEST_CHECK (seen_count == 5);
+	TEST_CHECK (seen[0].kind == KP_ASSETSOURCE_MODULE && !strcmp (seen[0].name, "a_one") && seen[0].owner == handles[0]);
+	TEST_CHECK (seen[1].kind == KP_ASSETSOURCE_PACK && !strcmp (seen[1].name, "pak0.pak") && !strcmp (seen[1].folder, "game2"));
+	TEST_CHECK (seen[2].kind == KP_ASSETSOURCE_FOLDER && seen[2].owner == 0 && seen[2].name[0] == 0);
+	TEST_CHECK (seen[4].kind == KP_ASSETSOURCE_MODULE && !strcmp (seen[4].name, "b_two") && seen[4].owner == handles[0]);
+	TEST_CHECK (seen[1].origin == KP_ORIGIN_LOCAL && seen[0].origin == 0);
+	// a module source has the rank of the group after it, of the group before it when last
+	TEST_CHECK (!strcmp (Ranks (), "22211"));
+	// the list is built again: the second assembly starts from upstream's list
+	Assemble (Script_Order);
+	TEST_CHECK (seen_count == 5 && !strcmp (ev, "AA AB "));
+	Clean ();
+}
+
+static void Script_Info (void)
+{
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+
+	TEST_CHECK (KP_AssetSourceCount () == 3);
+	TEST_CHECK (!KP_AssetSourceInfo (3, &info) && !KP_AssetSourceInfo (-1, &info));
+	TEST_CHECK (KP_AssetSourceInfo (0, &info) && info.kind == KP_ASSETSOURCE_PACK);
+	info.size = 4;													// below the end of kind: nothing is filled
+	info.kind = 77;
+	TEST_CHECK (!KP_AssetSourceInfo (0, &info) && info.kind == 77);
+	info.size = (int)(offsetof (kpassetsourceinfo_t, rank) + sizeof (info.rank));
+	info.kind = info.rank = info.origin = 77;
+	TEST_CHECK (KP_AssetSourceInfo (1, &info));
+	TEST_CHECK (info.kind == KP_ASSETSOURCE_FOLDER && info.rank > 0 && info.origin == 77);	// past its size: left
+}
+
+static void test_info_and_outside (void)
+{
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+
+	Setup ();
+	Up_Set ("p1 f1 f0");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	// outside AssetSourcesAssembling every operation does nothing and answers 0
+	TEST_CHECK (KP_AssetSourceCount () == 0);
+	TEST_CHECK (!Ins (0, &ma) && !KP_AssetSourceMove (0, 1) && !KP_AssetSourceInfo (0, &info));
+	TEST_CHECK (!KP_AssetSourceInsertFolder (0, "x", KP_ORIGIN_LOCAL) && !KP_AssetSourceInsertPack (0, "x", KP_ORIGIN_LOCAL));
+	TEST_CHECK (Reg ("A") > 0);
+	TEST_CHECK (!Ins (0, &ma) && KP_AssetSourceCount () == 0);			// registered, not assembling
+	Assemble (Script_Info);
+	TEST_CHECK (KP_AssetSourceCount () == 0 && !Ins (0, &ma));		// after the call
+	Clean ();
+}
+
+static void Script_Stubs (void)
+{
+	TEST_CHECK (!KP_AssetSourceInsertFolder (0, "x", KP_ORIGIN_LOCAL));		// not offered yet
+	TEST_CHECK (!KP_AssetSourceInsertPack (0, "x", KP_ORIGIN_LOCAL));
+	TEST_CHECK (KP_AssetSourceCount () == 1);
+}
+
+static void test_insert_stubs (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Stubs);
+	TEST_CHECK (strstr (fake_log, "not offered"));
+	Clean ();
+}
+
+static void Script_Source (void)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = "a_one", .Has = M_Has, .Load = M_Load };
+	kpassetsource_t	t;
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL));					// no Release is fine
+	TEST_CHECK (!KP_AssetSourceInsert (0, NULL, NULL));
+	t = s;
+	t.size = 8;															// below the end of Load
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t.size = (int)sizeof (t) + 4;
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t = s;
+	t.Has = NULL;
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t = s;
+	t.Load = NULL;
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t = s;
+	t.label = NULL;
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t.label = "";
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t.label = "has space";
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t.label = "tab\there";
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	t.label = "0123456789012345678901234567890";		// 31
+	TEST_CHECK (KP_AssetSourceInsert (0, &t, NULL));
+	t.label = "01234567890123456789012345678901";	// 32
+	TEST_CHECK (!KP_AssetSourceInsert (0, &t, NULL));
+	TEST_CHECK (KP_AssetSourceCount () == 3);
+}
+
+static void test_source_refused (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Source);
+	Clean ();
+}
+
+// ---- the caps ----
+
+static void Script_ModuleCap (void)
+{
+	int		i, ok = 0;
+
+	for (i = 0; i < 40; i++)
+		ok += Ins (KP_AssetSourceCount (), &many[i]);
+	TEST_CHECK (ok == 32);
+	TEST_CHECK (KP_AssetSourceCount () == 32 + 2);
+}
+
+static void test_module_cap (void)
+{
+	int		i;
+
+	Setup ();
+	Up_Set ("p1 p1");
+	for (i = 0; i < 40; i++)
+		M_Set (&many[i], "m_x", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_ModuleCap);
+	Clean ();
+}
+
+static void Script_ListCap (void)
+{
+	kpupstreamentry_t	m;
+	int		i, ok = 0;
+
+	memset (&m, 0, sizeof(m));
+	m.kind = KP_ASSETSOURCE_PACK;
+	m.origin = KP_ORIGIN_LOCAL;
+	for (i = 0; i < 20; i++)
+		ok += FS_SourcesInsertMounted (KP_AssetSourceCount (), &m, KP_ORIGIN_LOCAL);
+	TEST_CHECK (ok == 12 && KP_AssetSourceCount () == 512);
+	TEST_CHECK (!Ins (0, &many[0]));
+	TEST_CHECK (KP_AssetSourceCount () == 512);
+}
+
+static void test_list_cap (void)
+{
+	Setup ();
+	for (fup_n = 0; fup_n < 500; fup_n++)
+	{
+		fup[fup_n].u.kind = KP_ASSETSOURCE_PACK;
+		fup[fup_n].u.group = fup_n / 10;
+		fup[fup_n].u.origin = KP_ORIGIN_LOCAL;
+	}
+	M_Set (&many[0], "m_x", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_ListCap);
+	// upstream with more entries than the list holds: no list is made
+	fup_n = 513;
+	Assemble (NULL);
+	TEST_CHECK (!FS_SourcesActive () && strstr (fake_log, "no list is made"));
+	fup_n = 0;
+	Clean ();
+}
+
+// ---- move ----
+
+static void Script_Move (void)
+{
+	if (!FirstOnly ())
+		return;
+	TEST_CHECK (Ins (0, &ma) && Ins (1, &mb));			// a b p p p
+	TEST_CHECK (KP_AssetSourceMove (0, 4));				// b p p p a
+	Snap ();
+	TEST_CHECK (!strcmp (seen[0].name, "b_two") && !strcmp (seen[4].name, "a_one") && seen[4].kind == KP_ASSETSOURCE_MODULE);
+	TEST_CHECK (KP_AssetSourceMove (4, 1));				// b a p p p
+	Snap ();
+	TEST_CHECK (!strcmp (seen[0].name, "b_two") && !strcmp (seen[1].name, "a_one") && seen[2].kind == KP_ASSETSOURCE_PACK);
+	TEST_CHECK (KP_AssetSourceMove (3, 3));
+	TEST_CHECK (!KP_AssetSourceMove (5, 0) && !KP_AssetSourceMove (0, 5) && !KP_AssetSourceMove (-1, 0));
+	TEST_CHECK (KP_AssetSourceMove (2, 0));				// upstream's entry in front: its own are moved too
+	Snap ();
+	TEST_CHECK (seen[0].kind == KP_ASSETSOURCE_PACK && seen_count == 5);
+}
+
+static void test_move (void)
+{
+	Setup ();
+	Up_Set ("p1 p1 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Move);
+	Clean ();
+}
+
+// ---- ranks ----
+
+static void Script_Snap (void)
+{
+	Snap ();
+}
+
+static void test_ranks_today (void)
+{
+	Setup ();
+	// two game folders and the base: each with its packs and its loose folder, the later first
+	Up_Set ("p2 p2 f2 p1 p1 f1 f0");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Snap);
+	TEST_CHECK (!strcmp (Ranks (), "3332221"));
+	Clean ();
+}
+
+static kpupstreamentry_t	mounted_a;
+
+static void Script_Mount (void)
+{
+	if (!FirstOnly ())
+		return;
+	mounted_a.kind = KP_ASSETSOURCE_PACK;
+	mounted_a.origin = KP_ORIGIN_LOCAL;
+	// between a game folder's packs and its loose folder: it joins that group (no split)
+	TEST_CHECK (FS_SourcesInsertMounted (2, &mounted_a, KP_ORIGIN_LOCAL));
+	// in front of everything, and behind everything: a group of their own
+	TEST_CHECK (FS_SourcesInsertMounted (0, &mounted_a, KP_ORIGIN_LOCAL));
+	TEST_CHECK (FS_SourcesInsertMounted (KP_AssetSourceCount (), &mounted_a, KP_ORIGIN_SERVER));
+	Snap ();
+}
+
+static void test_ranks_mounted (void)
+{
+	Setup ();
+	Up_Set ("p2 p2 f2 p1 f1");
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Mount);
+	// m p2 p2 m f2 p1 f1 m: the front one is a group, game 2 holds the one between its entries, game 1, the back one
+	TEST_CHECK (seen_count == 8);
+	TEST_CHECK (!strcmp (Ranks (), "43333221"));
+	TEST_CHECK (seen[7].origin == KP_ORIGIN_SERVER && seen[0].origin == KP_ORIGIN_LOCAL);
+	Clean ();
+}
+
+static void Script_Moved (void)
+{
+	if (!FirstOnly ())
+		return;
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "22111"));
+	TEST_CHECK (KP_AssetSourceMove (0, 2));							// f2 p1 p2 p1 f1: game 2's pack stands among game 1's
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "43211"));
+	TEST_CHECK (KP_AssetSourceMove (2, 1));							// f2 p2 p1 p1 f1: next to its group's entry again
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "22111"));
+}
+
+static void test_ranks_moved (void)
+{
+	Setup ();
+	Up_Set ("p2 f2 p1 p1 f1");
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Moved);
+	Clean ();
+}
+
+// a module source: the rank of the group after it, the group before it when last
+static void Script_ModRanks (void)
+{
+	if (!FirstOnly ())
+		return;
+	TEST_CHECK (Ins (0, &ma) && Ins (3, &mb) && Ins (5, &many[0]));		// a p2 p2 b p1 c
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "222111"));
+}
+
+static void test_ranks_modules (void)
+{
+	Setup ();
+	Up_Set ("p2 p2 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&many[0], "c_three", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_ModRanks);
+	Clean ();
+}
+
+// ---- lookups ----
+
+static void Script_Two (void)
+{
+	if (FirstOnly ())
+		TEST_CHECK (Ins (0, &ma) && Ins (1, &mb));
+}
+
+static void test_lookup_order (void)
+{
+	fssourcehit_t	hit;
+	kpasset_t		asset = { NULL, 0, 0 };
+
+	Setup ();
+	Up_Set ("p2 p1");
+	Up_File (0, "late.cfg", 5, KP_ORIGIN_LOCAL);
+	Up_File (1, "old.cfg", 7, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "a_one", "same.cfg", 3, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "same.cfg", 4, KP_ORIGIN_SERVER);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Two);
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("same.cfg", &hit) && hit.index == 0 && hit.length == 3 && hit.origin == KP_ORIGIN_LOCAL);
+	TEST_CHECK (hit.kind == KP_ASSETSOURCE_MODULE && !strcmp (ev, "Ha_one "));	// the first source with the name wins
+	TEST_CHECK (ma.load_calls == 0);												// a length-only lookup does not Load
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("old.cfg", &hit) && hit.index == 3 && hit.kind == KP_ASSETSOURCE_PACK && hit.length == 7);
+	TEST_CHECK (!strcmp (ev, "Ha_one Hb_two "));									// Has 0 goes on
+	TEST_CHECK (!FS_SourcesLookup ("nothing.cfg", &hit));
+	TEST_CHECK (FS_SourcesLookup ("same.cfg", &hit) && FS_SourcesLoad (&hit, "same.cfg", &asset));
+	TEST_CHECK (asset.length == 3 && !memcmp (asset.data, bytes, 3) && asset.origin == KP_ORIGIN_LOCAL);
+	TEST_CHECK (ma.release_calls == 1 && asset.data != bytes);					// copied, then released
+	KP_AssetFree (&asset);
+	TEST_CHECK (asset.data == NULL);
+	// an upstream hit is read through upstream's own read
+	TEST_CHECK (FS_SourcesLookup ("old.cfg", &hit) && FS_SourcesLoad (&hit, "old.cfg", &asset) && asset.length == 7);
+	TEST_CHECK (fup_reads == 1);
+	KP_AssetFree (&asset);
+	// names a module source is not asked
+	ev[0] = 0;
+	TEST_CHECK (!FS_SourcesLookup ("../x.cfg", &hit) && !FS_SourcesLookup ("/x.cfg", &hit) && !FS_SourcesLookup ("c:x.cfg", &hit)
+		&& !FS_SourcesLookup ("a\\x.cfg", &hit) && !FS_SourcesLookup ("", &hit));
+	TEST_CHECK (ev[0] == 0);
+	Clean ();
+}
+
+static void test_lookup_name_length (void)
+{
+	fssourcehit_t	hit;
+	char			name[80], longer[80];
+
+	Setup ();
+	Up_Set ("p1");
+	memset (name, 'a', sizeof(name));
+	name[63] = 0;
+	memset (longer, 'a', sizeof(longer));
+	longer[64] = 0;
+	M_Set (&ma, "a_one", name, 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", longer, 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Two);
+	TEST_CHECK (FS_SourcesLookup (name, &hit) && hit.kind == KP_ASSETSOURCE_MODULE);	// 63 characters
+	TEST_CHECK (!FS_SourcesLookup (longer, &hit));										// 64
+	Clean ();
+}
+
+// ---- what a source's answers are held to ----
+
+static void Script_One (void)
+{
+	Ins (0, &ma);
+}
+
+static int Load_Of (msrc_t *m, kpasset_t *asset)
+{
+	fssourcehit_t	hit;
+
+	if (!FS_SourcesLookup (m->name, &hit))
+		return -1;
+	return FS_SourcesLoad (&hit, m->name, asset);
+}
+
+static void test_agreement (void)
+{
+	kpasset_t	asset = { NULL, 0, 0 };
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "x", 9, KP_ORIGIN_LOCAL);			// the later source must not be asked when a Load disagrees
+	M_Set (&ma, "a_one", "x", 4, KP_ORIGIN_SERVER);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_One);
+	TEST_CHECK (Load_Of (&ma, &asset) == 1 && asset.origin == KP_ORIGIN_SERVER && asset.length == 4);
+	KP_AssetFree (&asset);
+	ma.load_ok = 0;										// Load cannot after all
+	fake_log[0] = 0;
+	TEST_CHECK (Load_Of (&ma, &asset) == 0 && strstr (fake_log, "cannot load") && asset.data == NULL);
+	ma.load_ok = 1;
+	ma.out_length = 5;									// another length
+	fake_log[0] = 0;
+	TEST_CHECK (Load_Of (&ma, &asset) == 0 && strstr (fake_log, "refused") && ma.release_calls == 2 && fup_reads == 0);
+	ma.out_length = 4;
+	ma.out_origin = KP_ORIGIN_LOCAL;					// another origin
+	TEST_CHECK (Load_Of (&ma, &asset) == 0);
+	ma.out_origin = 0;									// no origin
+	TEST_CHECK (Load_Of (&ma, &asset) == 0);
+	ma.out_origin = 3;									// an unknown one
+	TEST_CHECK (Load_Of (&ma, &asset) == 0);
+	ma.out_origin = KP_ORIGIN_SERVER;
+	ma.out_data = NULL;									// no data with a length
+	TEST_CHECK (Load_Of (&ma, &asset) == 0);
+	ma.out_data = bytes;
+	TEST_CHECK (Load_Of (&ma, &asset) == 1);
+	KP_AssetFree (&asset);
+	Clean ();
+}
+
+static void test_has_refused (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "x", 9, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "a_one", "x", 4, 3);					// origin 3: refused, and the later source is not asked
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_One);
+	fake_log[0] = 0;
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit) && strstr (fake_log, "refused"));
+	ma.origin = KP_ORIGIN_LOCAL;
+	ma.length = -1;
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit));
+	ma.length = KP_ASSET_MAX_LENGTH + 1;
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit));
+	ma.length = KP_ASSET_MAX_LENGTH;
+	TEST_CHECK (FS_SourcesLookup ("x", &hit) && hit.length == KP_ASSET_MAX_LENGTH);
+	ma.length = 0;
+	TEST_CHECK (FS_SourcesLookup ("x", &hit) && hit.length == 0);
+	ma.origin = KP_ORIGIN_SERVER;
+	TEST_CHECK (FS_SourcesLookup ("x", &hit) && hit.origin == KP_ORIGIN_SERVER);
+	Clean ();
+}
+
+// a mounted entry inserted as a server's: every asset of it is, whatever upstream says of the file
+static void Script_MountServer (void)
+{
+	kpupstreamentry_t	m;
+
+	memset (&m, 0, sizeof(m));
+	m.kind = KP_ASSETSOURCE_FOLDER;
+	m.origin = KP_ORIGIN_LOCAL;
+	m.entry = &fup[1];
+	TEST_CHECK (FS_SourcesInsertMounted (0, &m, KP_ORIGIN_SERVER));
+	TEST_CHECK (!FS_SourcesInsertMounted (0, &m, 0));			// 0 is no origin
+	TEST_CHECK (!FS_SourcesInsertMounted (0, &m, 3));
+	TEST_CHECK (KP_AssetSourceCount () == 3);
+	Snap ();
+}
+
+static void test_mounted_origin (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1 p1");
+	Up_File (0, "x", 9, KP_ORIGIN_LOCAL);
+	Up_File (1, "y", 2, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_MountServer);
+	TEST_CHECK (seen[0].origin == KP_ORIGIN_SERVER);
+	TEST_CHECK (FS_SourcesLookup ("y", &hit) && hit.origin == KP_ORIGIN_SERVER && hit.index == 0);
+	TEST_CHECK (FS_SourcesLookup ("x", &hit) && hit.origin == KP_ORIGIN_LOCAL && hit.index == 1);
+	Clean ();
+}
+
+// ---- the read of the sources after one ----
+
+static void Script_Three (void)
+{
+	if (FirstOnly ())
+		TEST_CHECK (Ins (0, &ma) && Ins (1, &mb) && Ins (2, &many[0]));
+}
+
+// a makes "top" from "mid", b makes "mid" from "deep", c has "deep": a read asks the sources after the asker, never it
+static void test_read_chain (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	M_Set (&ma, "a_one", "top", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "mid", 1, KP_ORIGIN_LOCAL);
+	M_Set (&many[0], "c_three", "deep", 6, KP_ORIGIN_SERVER);
+	ma.read_name = "mid";
+	mb.read_name = "deep";
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Three);
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("top", &hit) && hit.index == 0 && hit.origin == KP_ORIGIN_LOCAL);
+	TEST_CHECK (!strcmp (ev, "Ha_one Hb_two Hc_three "));
+	TEST_CHECK (ma.has_calls == 1 && mb.has_calls == 1 && many[0].has_calls == 1);
+	TEST_CHECK (ma.read_result == KP_ORIGIN_LOCAL && mb.read_result == KP_ORIGIN_SERVER && mb.read_length == 6);
+	// a read of its own name finds nothing before or at the asker: a asks for "top" through its read
+	ma.read_name = "top";
+	ma.read_result = 77;
+	TEST_CHECK (FS_SourcesLookup ("top", &hit));
+	TEST_CHECK (ma.read_result == 0);
+	Clean ();
+}
+
+// the longest chain there can be: every module source reads the one after it, the last reads upstream's entry
+static char	chain_names[32][8];
+
+static void Script_Max (void)
+{
+	int		i;
+
+	if (!FirstOnly ())
+		return;
+	for (i = 0; i < 32; i++)
+		TEST_CHECK (Ins (i, &many[i]));
+}
+
+static void test_read_chain_max (void)
+{
+	fssourcehit_t	hit;
+	int		i;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_LOCAL);
+	for (i = 0; i < 32; i++)
+	{
+		snprintf (chain_names[i], sizeof(chain_names[i]), "s%d", i);
+		M_Set (&many[i], "m_x", chain_names[i], 1, KP_ORIGIN_LOCAL);
+		many[i].read_name = i < 31 ? chain_names[i + 1] : "end";
+	}
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Max);
+	TEST_CHECK (FS_SourcesLookup ("s0", &hit) && hit.index == 0);
+	for (i = 0; i < 32; i++)
+		TEST_CHECK (many[i].has_calls == 1 && many[i].read_result == KP_ORIGIN_LOCAL);
+	TEST_CHECK (many[31].read_length == 3);
+	Clean ();
+}
+
+// a read kept from one call is refused in a later one; an outer call's read is refused in an inner call
+static const kpassetread_t	*kept_read;
+static const kpassetread_t	*outer_read;
+static int	stale_result, own_result, outer_result, inner_own_result;
+
+static int Keep_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	int		l;
+
+	if (!kept_read)
+		kept_read = read;
+	else
+	{
+		stale_result = KP_AssetHas (kept_read, "end", &l);
+		own_result = KP_AssetHas (read, "end", &l);
+	}
+	return 0;
+}
+
+static int Keep_Load (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	return 0;
+}
+
+static int Outer_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	int		l;
+
+	if (strcmp (name, "go"))
+		return 0;
+	outer_read = read;
+	KP_AssetHas (read, "go2", &l);		// asks the inner source, which gets a read of its own
+	return 0;
+}
+
+static int Inner_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	int		l;
+
+	if (!strcmp (name, "go2"))
+	{
+		outer_result = KP_AssetHas (outer_read, "end", &l);
+		inner_own_result = KP_AssetHas (read, "end", &l);
+	}
+	return 0;
+}
+
+static void Script_Keep (void)
+{
+	kpassetsource_t	k = { KPASSETSOURCE_INIT, .label = "k_keep", .Has = Keep_Has, .Load = Keep_Load };
+	kpassetsource_t	o = { KPASSETSOURCE_INIT, .label = "o_outer", .Has = Outer_Has, .Load = Keep_Load };
+	kpassetsource_t	i = { KPASSETSOURCE_INIT, .label = "i_inner", .Has = Inner_Has, .Load = Keep_Load };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &k, NULL));
+	TEST_CHECK (KP_AssetSourceInsert (1, &o, NULL));
+	TEST_CHECK (KP_AssetSourceInsert (2, &i, NULL));
+}
+
+static void test_read_stale (void)
+{
+	fssourcehit_t	hit;
+	int		l;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Keep);
+	kept_read = NULL;
+	FS_SourcesLookup ("zz", &hit);					// the first call keeps its read
+	TEST_CHECK (kept_read != NULL);
+	TEST_CHECK (KP_AssetHas (kept_read, "end", &l) == 0);			// outside every call
+	fake_log[0] = 0;
+	FS_SourcesLookup ("zz", &hit);					// a later call: the kept read is refused, its own is not
+	TEST_CHECK (stale_result == 0 && own_result == KP_ORIGIN_LOCAL && strstr (fake_log, "not the one given"));
+	FS_SourcesLookup ("go", &hit);
+	TEST_CHECK (outer_result == 0 && inner_own_result == KP_ORIGIN_LOCAL);
+	Clean ();
+}
+
+// KP_AssetRead and KP_AssetHas with no read, and the real read
+static int	forge_result[4];
+
+static int Forge_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	kpasset_t	a = { NULL, 0, 0 };
+	int		l;
+
+	forge_result[0] = KP_AssetHas (NULL, "end", &l);
+	forge_result[1] = KP_AssetRead (NULL, "end", &a);
+	forge_result[2] = KP_AssetRead (read, "end", &a);
+	if (forge_result[2])
+		KP_AssetFree (&a);
+	forge_result[3] = a.length;
+	return 0;
+}
+
+static void Script_Forge (void)
+{
+	kpassetsource_t	f = { KPASSETSOURCE_INIT, .label = "f_forge", .Has = Forge_Has, .Load = Keep_Load };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &f, NULL));
+}
+
+static void test_read_none (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Forge);
+	FS_SourcesLookup ("zz", &hit);
+	TEST_CHECK (forge_result[0] == 0 && forge_result[1] == 0);
+	TEST_CHECK (forge_result[2] == 1 && fup_reads == 1);		// the real read gives the bytes of upstream's entry
+	TEST_CHECK (forge_result[3] == 0);						// and KP_AssetFree cleared the asset
+	Clean ();
+}
+
+// a Load that passes on a read's bytes and frees them in its Release
+static kpasset_t	pass_read;
+static int			pass_freed;
+
+static int Pass_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	if (strcmp (name, "end"))
+		return 0;
+	return KP_AssetHas (read, "end", length);
+}
+
+static int Pass_Load (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	if (!KP_AssetRead (read, "end", &pass_read))
+		return 0;
+	*asset = pass_read;
+	return 1;
+}
+
+static void Pass_Release (void *user, kpasset_t *asset)
+{
+	KP_AssetFree (&pass_read);
+	pass_freed++;
+}
+
+static void Script_Pass (void)
+{
+	kpassetsource_t	p = { KPASSETSOURCE_INIT, .label = "p_pass", .Has = Pass_Has, .Load = Pass_Load, .Release = Pass_Release };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &p, NULL));
+}
+
+static void test_read_passed_on (void)
+{
+	fssourcehit_t	hit;
+	kpasset_t		asset = { NULL, 0, 0 };
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_SERVER);
+	pass_freed = 0;
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Pass);
+	TEST_CHECK (FS_SourcesLookup ("end", &hit) && hit.kind == KP_ASSETSOURCE_MODULE && hit.origin == KP_ORIGIN_SERVER);
+	TEST_CHECK (FS_SourcesLoad (&hit, "end", &asset) && asset.length == 3 && asset.origin == KP_ORIGIN_SERVER);
+	TEST_CHECK (pass_freed == 1 && pass_read.data == NULL);
+	KP_AssetFree (&asset);
+	Clean ();
+}
+
+// ---- the guard ----
+
+static int	guard_lookup, guard_nest, guard_busy, guard_refuse;
+
+static int Guard_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	fssourcehit_t	hit;
+
+	guard_busy = FS_SourcesBusy ();
+	guard_lookup = FS_SourcesLookup ("x", &hit);			// a lookup of the engine's during a source's call
+	guard_refuse = FS_SourcesRefuse ("x");
+	FS_AssembleSources ();									// an assembly does not nest
+	KP_AssetSourcesRemove (handles[0]);						// a removal is refused
+	return 0;
+}
+
+static void Script_Guard (void)
+{
+	kpassetsource_t	g = { KPASSETSOURCE_INIT, .label = "g_guard", .Has = Guard_Has, .Load = Keep_Load };
+	fssourcehit_t	hit;
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &g, NULL));
+	TEST_CHECK (FS_SourcesBusy ());
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit));				// during an assembly too
+	guard_nest = FS_SourcesRefuse ("y");
+}
+
+static void test_guard (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "x", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	TEST_CHECK (!FS_SourcesBusy ());
+	Assemble (Script_Guard);
+	TEST_CHECK (guard_nest == 1 && strstr (fake_log, "during a call of an assembly"));
+	TEST_CHECK (!FS_SourcesBusy () && !FS_SourcesRefuse ("x"));
+	fake_log[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("x", &hit));				// the module's Has runs with the guard on
+	TEST_CHECK (guard_busy == 1 && guard_lookup == 0 && guard_refuse == 1);
+	TEST_CHECK (strstr (fake_log, "during a call of g_guard"));
+	TEST_CHECK (strstr (fake_log, "is not started during") && strstr (fake_log, "is not removed during"));
+	TEST_CHECK (FS_SourcesActive ());						// the registration stands
+	Clean ();
+}
+
+// a source whose Has leaves by Com_Error: the reset after the jump clears the guard and the stack
+static int Error_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	Com_Error (ERR_DROP, "from a source");
+}
+
+static void Script_Error (void)
+{
+	kpassetsource_t	e = { KPASSETSOURCE_INIT, .label = "e_err", .Has = Error_Has, .Load = Keep_Load };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &e, NULL));
+}
+
+static void test_reset_after_jump (void)
+{
+	fssourcehit_t	hit;
+	int		l;
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "x", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Error);
+	fake_error_armed = 1;
+	if (setjmp (fake_error_jump) == 0)
+		FS_SourcesLookup ("x", &hit);
+	TEST_CHECK (FS_SourcesBusy ());
+	FS_SourcesReset ();
+	TEST_CHECK (!FS_SourcesBusy () && !FS_SourcesRefuse ("x"));
+	TEST_CHECK (KP_AssetHas (NULL, "x", &l) == 0);
+	Clean ();
+}
+
+// an error inside an assembly: the reset clears the assembling state, and an assembly runs again
+static void Script_ErrorInAssembly (void)
+{
+	Com_Error (ERR_DROP, "from an assembly");
+}
+
+static void test_reset_after_assembly_jump (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	fake_error_armed = 1;
+	script = Script_ErrorInAssembly;
+	if (setjmp (fake_error_jump) == 0)
+		FS_AssembleSources ();
+	script = NULL;
+	FS_SourcesReset ();
+	TEST_CHECK (!FS_SourcesBusy () && KP_AssetSourceCount () == 0);
+	Assemble (Script_Snap);
+	TEST_CHECK (seen_count == 1);
+	Clean ();
+}
+
+// ---- removal, detach, the change hook ----
+
+static void Script_Own (void)
+{
+	if (!strcmp (ev, "AA "))
+		TEST_CHECK (Ins (0, &ma) && Ins (1, &mb));
+	else if (!strcmp (ev, "AA AB "))
+		TEST_CHECK (Ins (0, &many[0]));
+}
+
+static void test_remove (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p2 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
+	M_Set (&many[0], "c_three", "z", 1, KP_ORIGIN_LOCAL);
+	FS_SourcesSetChangeHook (Hook);
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Own);
+	TEST_CHECK (hook_calls == 1);							// before the assembly
+	TEST_CHECK (FS_SourcesLookup ("x", &hit) && FS_SourcesLookup ("z", &hit));
+	// the entries of the first registration go at once; the second's stay; the list stands
+	KP_AssetSourcesRemove (handles[0]);
+	TEST_CHECK (hook_calls == 2);
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit) && !FS_SourcesLookup ("y", &hit));
+	TEST_CHECK (FS_SourcesLookup ("z", &hit) && hit.index == 0);
+	TEST_CHECK (FS_SourcesActive ());
+	// the last registration going: the list stands, with upstream's entries, until the next assembly
+	KP_AssetSourcesRemove (handles[1]);
+	TEST_CHECK (hook_calls == 3 && FS_SourcesActive () && !FS_SourcesLookup ("z", &hit));
+	num_handles = 0;
+	Assemble (NULL);										// none registered: no list
+	TEST_CHECK (hook_calls == 4 && !FS_SourcesActive () && ev[0] == 0);
+	Assemble (NULL);
+	TEST_CHECK (hook_calls == 4);							// nothing to change
+	Clean ();
+}
+
+static void test_hook_null (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Snap);									// a NULL hook: no call, nothing breaks
+	KP_AssetSourcesRemove (handles[0]);
+	FS_SourcesDrop ();
+	num_handles = 0;
+	TEST_CHECK (hook_calls == 0 && !FS_SourcesActive ());
+	Clean ();
+}
+
+static void test_hook_drop (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	FS_SourcesSetChangeHook (Hook);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Snap);
+	FS_SourcesDrop ();										// the list stops existing: the thread is waited for
+	TEST_CHECK (hook_calls == 2 && !FS_SourcesActive ());
+	FS_SourcesDrop ();
+	TEST_CHECK (hook_calls == 2);
+	Clean ();
+}
+
+static void test_detach (void)
+{
+	fssourcehit_t	hit;
+	int		h1, h2, h3;
+
+	Setup ();
+	Up_Set ("p2 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
+	M_Set (&many[0], "c_three", "z", 1, KP_ORIGIN_LOCAL);
+	fake_module_calling = 0;
+	h1 = Reg ("A");
+	fake_module_calling = 1;
+	h2 = Reg ("B");
+	fake_module_calling = -1;
+	h3 = Reg ("C");											// upstream's own: belongs to no module
+	TEST_CHECK (h1 > 0 && h2 > 0 && h3 > 0);
+	TEST_CHECK (fake_detach != NULL);
+	FS_SourcesSetChangeHook (Hook);
+	Assemble (Script_Own);									// A inserts a and b, B inserts c
+	hook_calls = 0;
+	fake_log[0] = 0;
+	fake_detach (0);										// module 0's Shutdown has ended
+	TEST_CHECK (hook_calls == 1 && strstr (fake_log, "1 registrations of module 0 removed"));
+	TEST_CHECK (!FS_SourcesLookup ("x", &hit) && FS_SourcesLookup ("z", &hit) && FS_SourcesActive ());
+	fake_log[0] = 0;
+	fake_detach (7);										// a module with none: no line, no change
+	TEST_CHECK (!fake_log[0] && hook_calls == 1);
+	fake_detach (1);
+	TEST_CHECK (hook_calls == 2 && !FS_SourcesLookup ("z", &hit));
+	TEST_CHECK (FS_SourcesActive ());						// the list stands until the next assembly
+	Assemble (Script_Snap);
+	TEST_CHECK (!strcmp (ev, "AC "));						// only the registration of no module is called
+	KP_AssetSourcesRemove (h3);								// it is removed by its own handle only
+	Assemble (NULL);
+	TEST_CHECK (!FS_SourcesActive ());
+	Clean ();
+}
+
+TEST_LIST = {
+	{ "registration", test_registration },
+	{ "no_registration", test_no_registration },
+	{ "order", test_order },
+	{ "info_and_outside", test_info_and_outside },
+	{ "insert_stubs", test_insert_stubs },
+	{ "source_refused", test_source_refused },
+	{ "module_cap", test_module_cap },
+	{ "list_cap", test_list_cap },
+	{ "move", test_move },
+	{ "ranks_today", test_ranks_today },
+	{ "ranks_mounted", test_ranks_mounted },
+	{ "ranks_moved", test_ranks_moved },
+	{ "ranks_modules", test_ranks_modules },
+	{ "lookup_order", test_lookup_order },
+	{ "lookup_name_length", test_lookup_name_length },
+	{ "agreement", test_agreement },
+	{ "has_refused", test_has_refused },
+	{ "mounted_origin", test_mounted_origin },
+	{ "read_chain", test_read_chain },
+	{ "read_chain_max", test_read_chain_max },
+	{ "read_stale", test_read_stale },
+	{ "read_none", test_read_none },
+	{ "read_passed_on", test_read_passed_on },
+	{ "guard", test_guard },
+	{ "reset_after_jump", test_reset_after_jump },
+	{ "reset_after_assembly_jump", test_reset_after_assembly_jump },
+	{ "remove", test_remove },
+	{ "hook_null", test_hook_null },
+	{ "hook_drop", test_hook_drop },
+	{ "detach", test_detach },
+	{ NULL, NULL }
+};

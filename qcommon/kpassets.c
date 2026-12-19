@@ -1,0 +1,839 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// the asset sources (kpassets.h): the registrations, the assembled list of upstream's entries and the modules' sources, its
+// ranks, and the reads a source makes of the sources after it. It does no file I/O and calls no client code: upstream's
+// folders and packs are reached through the fsupstream_t that files.c sets
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "qcommon.h"
+#include "kpmodule.h"
+#include "kpassets.h"
+
+#define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
+
+#define MAX_REGISTRATIONS	8
+#define MAX_ENTRIES			512
+#define MAX_MODULE_SOURCES	32
+#define MAX_READS			(MAX_MODULE_SOURCES + 1)	// a chain of reads holds each module source once, plus the lookup's own
+#define MAX_NAME			63
+#define MAX_LABEL			31
+
+// the end of a member in a struct: a struct of at least this size has the member
+#define MEMBER_END(type, m)	(offsetof (type, m) + sizeof (((type *)0)->m))
+
+typedef struct
+{
+	int		handle;			// 0: removed
+	int		module;			// the module whose call registered it (KP_ModuleCalling), -1 for none
+	void	(*Assembling) (void *user);
+	void	*user;
+} registration_t;
+
+typedef struct
+{
+	int		kind;			// KP_ASSETSOURCE_*
+	int		owner;			// the handle of the registration that inserted it, 0 for upstream's own
+	int		key;			// the group: upstream's own entries have their game folder's (0 or more), inserted ones a negative
+	int		joins;			// inserted folder or pack: takes the group of its neighbours when both are of one group
+	int		rank;
+	int		origin;			// as KP_AssetSourceInfo says
+	int		all_server;		// inserted as a server's: every asset of it is
+	void	*entry;			// upstream's own record
+	kpassetsource_t	source;	// a module source
+	char	label[MAX_LABEL + 1];
+	void	*user;
+	char	folder[sizeof(((kpassetsourceinfo_t *)0)->folder)];
+	char	name[sizeof(((kpassetsourceinfo_t *)0)->name)];
+} entry_t;
+
+// what a read is: the sources from index start on. The pointer a source holds is the serial, never dereferenced
+typedef struct
+{
+	int		start;
+	uintptr_t	serial;
+} readframe_t;
+
+static registration_t		regs[MAX_REGISTRATIONS];
+static int					num_regs;
+static int					last_handle;		// handles are never reused
+static int					detach_added;		// KP_ModulesAddDetach has been called
+
+static entry_t				entries[MAX_ENTRIES];
+static int					num_entries;
+static int					num_module_sources;
+static int					assembled;			// there is an assembled list
+static int					assembling;			// AssetSourcesAssembling calls are running
+static int					assembling_handle;	// the registration being called, 0 when none
+static int					last_group;			// the negative keys of inserted entries count down from here
+
+static readframe_t			reads[MAX_READS];
+static int					read_depth;
+static uintptr_t			last_serial;
+static int					calls;				// module calls running (assembly, Has, Load, Release)
+static const char			*calling_label;		// the source being asked, for the line a refused lookup prints
+
+static const fsupstream_t	*upstream;
+static void					(*before_change) (void);
+
+// ---- the guard ----
+
+int FS_SourcesBusy (void)
+{
+	return calls > 0;
+}
+
+int FS_SourcesRefuse (const char *name)
+{
+	if (calls == 0)
+		return 0;
+	Com_DPrintf ("asset sources: a lookup of %s during a call of %s finds nothing; read through the read the call was given\n",
+		name ? name : "(null)", calling_label ? calling_label : "an assembly");
+	return 1;
+}
+
+void FS_SourcesReset (void)
+{
+	read_depth = 0;
+	calls = 0;
+	assembling = 0;
+	assembling_handle = 0;
+	calling_label = NULL;
+}
+
+int FS_SourcesActive (void)
+{
+	return assembled;
+}
+
+void FS_SourcesSetChangeHook (void (*hook) (void))
+{
+	before_change = hook;
+}
+
+void FS_SourcesSetUpstream (const fsupstream_t *up)
+{
+	upstream = up;
+}
+
+// the list is about to change, or stop existing: the thread that reads it is waited for
+static void Changing (void)
+{
+	if (before_change)
+		before_change ();
+}
+
+// ---- the table of registrations ----
+
+// drops the removed registrations, keeping the order
+static void CompactRegs (void)
+{
+	int		i, n;
+
+	for (i = n = 0; i < num_regs; i++)
+	{
+		if (regs[i].handle)
+			regs[n++] = regs[i];
+	}
+	num_regs = n;
+}
+
+// takes the entries out of the list that the registration inserted; the rest of the order stands
+static void DropEntries (int handle)
+{
+	int		i, n;
+
+	for (i = n = 0; i < num_entries; i++)
+	{
+		if (entries[i].owner == handle)
+		{
+			if (entries[i].kind == KP_ASSETSOURCE_MODULE)
+				num_module_sources--;
+			continue;
+		}
+		entries[n++] = entries[i];
+	}
+	num_entries = n;
+}
+
+// the effective group of the entry at i: an inserted folder or pack between two entries of one group joins it (so an
+// insert does not split a group); the nearest entries of upstream's own, not the modules' sources or other inserts, count
+static int GroupKey (int i)
+{
+	int		before, after;
+
+	if (!entries[i].joins)
+		return entries[i].key;
+	for (before = i - 1; before >= 0; before--)
+	{
+		if (entries[before].kind != KP_ASSETSOURCE_MODULE && !entries[before].joins)
+			break;
+	}
+	for (after = i + 1; after < num_entries; after++)
+	{
+		if (entries[after].kind != KP_ASSETSOURCE_MODULE && !entries[after].joins)
+			break;
+	}
+	if (before >= 0 && after < num_entries && entries[before].key == entries[after].key)
+		return entries[before].key;
+	return entries[i].key;
+}
+
+// numbers the ranks again: a group is a run of entries of one key, the last gets 1 and each group before it one more; a
+// module source has the rank of the group after it, the group before it at the end of the list
+static void Renumber (void)
+{
+	int		i, rank = 0, key = 0, have = 0, last_rank = 1;
+
+	for (i = num_entries - 1; i >= 0; i--)
+	{
+		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
+		{
+			entries[i].rank = have ? rank : 0;
+			continue;
+		}
+		if (!have || GroupKey (i) != key)
+		{
+			rank++;
+			key = GroupKey (i);
+			have = 1;
+		}
+		entries[i].rank = rank;
+	}
+	for (i = 0; i < num_entries; i++)	// a module source at the end of the list, and a list of module sources only
+	{
+		if (entries[i].kind != KP_ASSETSOURCE_MODULE)
+			last_rank = entries[i].rank;
+		else if (entries[i].rank == 0)
+			entries[i].rank = last_rank;
+	}
+}
+
+// removes a registration: it is not called again and its entries are out of the list; a game-folder change cannot be
+// running, the sound thread is waited for first
+static void RemoveRegistration (registration_t *r)
+{
+	if (assembled)
+	{
+		Changing ();
+		DropEntries (r->handle);
+		Renumber ();
+	}
+	r->handle = 0;
+}
+
+// a module's Shutdown has ended: its registrations and their entries are removed (KP_ModulesAddDetach)
+static void RemoveModule (int module)
+{
+	int		i, n = 0;
+
+	for (i = 0; i < num_regs; i++)
+	{
+		if (regs[i].handle && regs[i].module == module)
+		{
+			RemoveRegistration (&regs[i]);
+			n++;
+		}
+	}
+	if (!calls)
+		CompactRegs ();
+	if (n > 0)
+		Com_DPrintf ("asset sources: %d registrations of module %d removed\n", n, module);
+}
+
+int KP_AssetSourcesAdd (const kpassetsources_t *reg, void *user)
+{
+	registration_t	*r;
+
+	if (!reg)
+	{
+		Com_Printf ("asset sources: a registration of no call is refused\n");
+		return 0;
+	}
+	if (reg->size < (int)MEMBER_END (kpassetsources_t, AssetSourcesAssembling) || reg->size > (int)sizeof (*reg))
+	{
+		Com_Printf ("asset sources: a registration of size %i is refused (%i to %i)\n", reg->size,
+			(int)MEMBER_END (kpassetsources_t, AssetSourcesAssembling), (int)sizeof (*reg));
+		return 0;
+	}
+	if (!reg->AssetSourcesAssembling)
+	{
+		Com_Printf ("asset sources: a registration with no AssetSourcesAssembling is refused\n");
+		return 0;
+	}
+	if (!calls)		// an assembly or a call counts on the indexes staying put
+		CompactRegs ();
+	if (num_regs == MAX_REGISTRATIONS)
+	{
+		Com_Printf ("asset sources: the table holds %i registrations, one more is not added\n", MAX_REGISTRATIONS);
+		return 0;
+	}
+	if (!detach_added)
+	{
+		KP_ModulesAddDetach (RemoveModule);
+		detach_added = 1;
+	}
+	r = &regs[num_regs++];
+	r->Assembling = reg->AssetSourcesAssembling;
+	r->user = user;
+	r->module = KP_ModuleCalling ();
+	r->handle = ++last_handle;
+	return r->handle;
+}
+
+void KP_AssetSourcesRemove (int handle)
+{
+	int		i;
+
+	if (calls)
+	{
+		Com_Printf ("asset sources: a registration is not removed during an assembly or a source's call\n");
+		return;
+	}
+	for (i = 0; i < num_regs; i++)
+	{
+		if (handle && regs[i].handle == handle)
+		{
+			RemoveRegistration (&regs[i]);
+			CompactRegs ();
+			return;
+		}
+	}
+}
+
+// ---- the assembled list ----
+
+// the list, as upstream has laid it down; 0 when it does not fit
+static int LoadUpstream (void)
+{
+	kpupstreamentry_t	u;
+	entry_t				*e;
+	int		i, n = upstream ? upstream->Count () : 0;
+
+	if (n > MAX_ENTRIES)
+	{
+		Com_Printf ("asset sources: upstream has %d entries, more than the list's %d: no list is made\n", n, MAX_ENTRIES);
+		return 0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		memset (&u, 0, sizeof(u));
+		upstream->Get (i, &u);
+		e = &entries[i];
+		memset (e, 0, sizeof(*e));
+		e->kind = u.kind;
+		e->key = u.group;
+		e->origin = u.origin;
+		e->entry = u.entry;
+		memcpy (e->folder, u.folder, sizeof(e->folder));
+		memcpy (e->name, u.name, sizeof(e->name));
+		e->folder[sizeof(e->folder) - 1] = 0;
+		e->name[sizeof(e->name) - 1] = 0;
+	}
+	num_entries = n;
+	num_module_sources = 0;
+	return 1;
+}
+
+// calls one registration's AssetSourcesAssembling
+static void CallAssembling (const registration_t *r)
+{
+	assembling_handle = r->handle;
+	calling_label = NULL;
+	calls++;
+	r->Assembling (r->user);
+	calls--;
+	assembling_handle = 0;
+}
+
+void FS_AssembleSources (void)
+{
+	int		i, n;
+
+	if (calls)
+	{
+		Com_Printf ("asset sources: an assembly is not started during an assembly or a source's call\n");
+		return;
+	}
+	CompactRegs ();
+	if (!num_regs && !assembled)
+		return;
+	Changing ();
+	assembled = 0;
+	num_entries = 0;
+	num_module_sources = 0;
+	if (!num_regs || !LoadUpstream ())
+		return;
+	Renumber ();
+	assembled = 1;
+	// a registration made during the calls takes part at the next assembly; none is removed during them
+	n = num_regs;
+	assembling = 1;
+	for (i = 0; i < n; i++)
+		CallAssembling (&regs[i]);
+	assembling = 0;
+}
+
+void FS_SourcesDrop (void)
+{
+	if (!assembled)
+		return;
+	Changing ();
+	assembled = 0;
+	num_entries = 0;
+	num_module_sources = 0;
+}
+
+// ---- the operations of AssetSourcesAssembling ----
+
+// 1 when the call is made inside AssetSourcesAssembling; else a developer line
+static int InAssembly (const char *what)
+{
+	if (assembling && assembling_handle)
+		return 1;
+	Com_DPrintf ("asset sources: %s is refused outside AssetSourcesAssembling\n", what);
+	return 0;
+}
+
+// 1 when an entry may go in at index
+static int RoomAt (int index)
+{
+	if (index < 0 || index > num_entries)
+	{
+		Com_Printf ("asset sources: index %d is outside the list (0 to %d)\n", index, num_entries);
+		return 0;
+	}
+	if (num_entries == MAX_ENTRIES)
+	{
+		Com_Printf ("asset sources: the list holds %d entries, one more is not added\n", MAX_ENTRIES);
+		return 0;
+	}
+	return 1;
+}
+
+// puts the entry in at index
+static void PutIn (int index, const entry_t *e)
+{
+	memmove (&entries[index + 1], &entries[index], (size_t)(num_entries - index) * sizeof(entries[0]));
+	entries[index] = *e;
+	entries[index].owner = assembling_handle;
+	if (e->kind == KP_ASSETSOURCE_MODULE)
+	{
+		num_module_sources++;
+		entries[index].source.label = entries[index].label;
+	}
+	num_entries++;
+	Renumber ();
+}
+
+int KP_AssetSourceCount (void)
+{
+	return assembling && assembling_handle ? num_entries : 0;
+}
+
+// the member of info, when its size reaches it
+#define INFO_FILL(info, m, value)	do { if ((info)->size >= (int)MEMBER_END (kpassetsourceinfo_t, m)) (info)->m = (value); } while (0)
+
+int KP_AssetSourceInfo (int index, kpassetsourceinfo_t *info)
+{
+	const entry_t	*e;
+
+	if (!InAssembly ("KP_AssetSourceInfo") || !info || index < 0 || index >= num_entries)
+		return 0;
+	if (info->size < (int)MEMBER_END (kpassetsourceinfo_t, kind))
+		return 0;
+	e = &entries[index];
+	INFO_FILL (info, kind, e->kind);
+	INFO_FILL (info, rank, e->rank);
+	INFO_FILL (info, origin, e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin);
+	INFO_FILL (info, owner, e->owner);
+	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, folder))
+		memcpy (info->folder, e->folder, sizeof(info->folder));
+	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, name))
+		memcpy (info->name, e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name, sizeof(info->name));
+	return 1;
+}
+
+// 1 when label is 1 to MAX_LABEL printable characters without spaces
+static int LabelOK (const char *label)
+{
+	size_t	i, n;
+
+	if (!label)
+		return 0;
+	n = strlen (label);
+	if (n == 0 || n > MAX_LABEL)
+		return 0;
+	for (i = 0; i < n; i++)
+	{
+		if ((unsigned char)label[i] <= ' ' || (unsigned char)label[i] >= 127)
+			return 0;
+	}
+	return 1;
+}
+
+// the source struct as the module built it: members past its size read as NULL; 0 when refused
+static int CopySource (entry_t *e, const kpassetsource_t *source)
+{
+	if (!source)
+	{
+		Com_Printf ("asset sources: a source of no struct is refused\n");
+		return 0;
+	}
+	if (source->size < (int)MEMBER_END (kpassetsource_t, Load) || source->size > (int)sizeof (*source))
+	{
+		Com_Printf ("asset sources: a source of size %i is refused (%i to %i)\n", source->size,
+			(int)MEMBER_END (kpassetsource_t, Load), (int)sizeof (*source));
+		return 0;
+	}
+	memcpy (&e->source, source, (size_t)source->size);
+	if (source->size < (int)MEMBER_END (kpassetsource_t, Release))
+		e->source.Release = NULL;
+	if (!e->source.Has || !e->source.Load)
+	{
+		Com_Printf ("asset sources: a source with no Has or no Load is refused\n");
+		return 0;
+	}
+	if (!LabelOK (e->source.label))
+	{
+		Com_Printf ("asset sources: a source's label must be 1 to %d printable characters without spaces\n", MAX_LABEL);
+		return 0;
+	}
+	e->source.size = (int)sizeof (e->source);
+	snprintf (e->label, sizeof(e->label), "%s", e->source.label);
+	return 1;
+}
+
+int KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
+{
+	entry_t	e;
+
+	if (!InAssembly ("KP_AssetSourceInsert") || !RoomAt (index))
+		return 0;
+	memset (&e, 0, sizeof(e));
+	e.kind = KP_ASSETSOURCE_MODULE;
+	if (!CopySource (&e, source))
+		return 0;
+	if (num_module_sources == MAX_MODULE_SOURCES)
+	{
+		Com_Printf ("asset sources: the list holds %d modules' sources, one more is not added\n", MAX_MODULE_SOURCES);
+		return 0;
+	}
+	e.user = user;
+	PutIn (index, &e);
+	return 1;
+}
+
+int FS_SourcesInsertMounted (int index, const kpupstreamentry_t *mounted, int origin)
+{
+	entry_t	e;
+
+	if (!InAssembly ("KP_AssetSourceInsertFolder or KP_AssetSourceInsertPack") || !RoomAt (index))
+		return 0;
+	if (origin != KP_ORIGIN_SERVER && origin != KP_ORIGIN_LOCAL)
+	{
+		Com_Printf ("asset sources: origin %d is refused (%d server, %d local)\n", origin, KP_ORIGIN_SERVER, KP_ORIGIN_LOCAL);
+		return 0;
+	}
+	memset (&e, 0, sizeof(e));
+	e.kind = mounted->kind;
+	e.key = --last_group;
+	e.joins = 1;
+	e.entry = mounted->entry;
+	e.all_server = origin == KP_ORIGIN_SERVER;
+	e.origin = e.all_server ? KP_ORIGIN_SERVER : mounted->origin;
+	snprintf (e.name, sizeof(e.name), "%s", mounted->name);
+	PutIn (index, &e);
+	return 1;
+}
+
+// a folder or a pack file is read by upstream's own code, which lands with the file system's side of the point
+int KP_AssetSourceInsertFolder (int index, const char *path, int origin)
+{
+	Com_Printf ("asset sources: inserting a folder is not offered yet\n");
+	return 0;
+}
+
+int KP_AssetSourceInsertPack (int index, const char *path, int origin)
+{
+	Com_Printf ("asset sources: inserting a pack is not offered yet\n");
+	return 0;
+}
+
+int KP_AssetSourceMove (int from, int to)
+{
+	entry_t	e;
+
+	if (!InAssembly ("KP_AssetSourceMove"))
+		return 0;
+	if (from < 0 || from >= num_entries || to < 0 || to >= num_entries)
+	{
+		Com_Printf ("asset sources: a move from %d to %d is outside the list (0 to %d)\n", from, to, num_entries - 1);
+		return 0;
+	}
+	if (from == to)
+		return 1;
+	e = entries[from];
+	if (from < to)
+		memmove (&entries[from], &entries[from + 1], (size_t)(to - from) * sizeof(entries[0]));
+	else
+		memmove (&entries[to + 1], &entries[to], (size_t)(from - to) * sizeof(entries[0]));
+	entries[to] = e;
+	Renumber ();
+	return 1;
+}
+
+// ---- lookups ----
+
+// 1 when name is one a module source may be asked: relative, '/' between folders, no "..", ':' or '\', 1 to MAX_NAME long
+static int NameOK (const char *name)
+{
+	size_t	n;
+
+	if (!name || !name[0] || name[0] == '/')
+		return 0;
+	n = strlen (name);
+	if (n > MAX_NAME || strstr (name, "..") || strchr (name, ':') || strchr (name, '\\'))
+		return 0;
+	return 1;
+}
+
+static int OriginOK (int origin)
+{
+	return origin == KP_ORIGIN_SERVER || origin == KP_ORIGIN_LOCAL;
+}
+
+// the read a call is given: the sources from start on. The pointer is the serial, which only the top of the stack matches
+static const kpassetread_t *PushRead (int start)
+{
+	readframe_t	*f;
+
+	if (read_depth == MAX_READS)
+	{
+		Com_Printf ("asset sources: a chain of reads of %d is refused\n", MAX_READS);
+		return NULL;
+	}
+	f = &reads[read_depth++];
+	f->start = start;
+	if (++last_serial == 0)
+		last_serial = 1;
+	f->serial = last_serial;
+	return (const kpassetread_t *)f->serial;
+}
+
+static void PopRead (void)
+{
+	read_depth--;
+}
+
+// the entry's Has, with the read of the sources after it
+static int CallHas (int index, const char *name, int *length)
+{
+	const entry_t	*e = &entries[index];
+	const kpassetread_t	*read = PushRead (index + 1);
+	const char		*was = calling_label;
+	int		origin;
+
+	if (!read)
+		return -1;
+	calling_label = e->label;
+	calls++;
+	origin = e->source.Has (e->user, name, read, length);
+	calls--;
+	calling_label = was;
+	PopRead ();
+	return origin;
+}
+
+// the answer of a module source's Has: 1 it has the name, 0 it has not, -1 the answer is refused
+static int HasModule (int index, const char *name, fssourcehit_t *hit)
+{
+	int		length = 0;
+	int		origin = CallHas (index, name, &length);
+
+	if (origin == 0)
+		return 0;
+	if (origin < 0 || !OriginOK (origin) || length < 0 || length > KP_ASSET_MAX_LENGTH)
+	{
+		Com_Printf ("asset sources: %s answered origin %d and length %d for %s: refused\n", entries[index].label, origin,
+			length, name);
+		return -1;
+	}
+	hit->length = length;
+	hit->origin = origin;
+	return 1;
+}
+
+// the answer of one of upstream's entries
+static int HasUpstream (int index, const char *name, fssourcehit_t *hit)
+{
+	const entry_t	*e = &entries[index];
+	int		length = 0;
+	int		origin = upstream->Has (e->entry, name, &length);
+
+	if (origin == 0)
+		return 0;
+	hit->length = length;
+	hit->origin = e->all_server ? KP_ORIGIN_SERVER : origin;
+	return 1;
+}
+
+// the first source from start on that has name
+static int LookupFrom (int start, const char *name, fssourcehit_t *hit)
+{
+	int		i, r;
+	int		ok = NameOK (name);
+
+	for (i = start; i < num_entries; i++)
+	{
+		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
+			r = ok ? HasModule (i, name, hit) : 0;
+		else
+			r = upstream ? HasUpstream (i, name, hit) : 0;
+		if (r < 0)
+			return 0;
+		if (r > 0)
+		{
+			hit->index = i;
+			hit->kind = entries[i].kind;
+			hit->rank = entries[i].rank;
+			hit->entry = entries[i].kind == KP_ASSETSOURCE_MODULE ? NULL : entries[i].entry;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int FS_SourcesLookup (const char *name, fssourcehit_t *hit)
+{
+	if (!assembled || FS_SourcesRefuse (name))
+		return 0;
+	return LookupFrom (0, name, hit);
+}
+
+// the bytes of a module's asset, as Load gives them: checked against what Has said, copied, released
+static int LoadModule (const fssourcehit_t *hit, const char *name, kpasset_t *asset)
+{
+	const entry_t	*e = &entries[hit->index];
+	const kpassetread_t	*read = PushRead (hit->index + 1);
+	const char		*was = calling_label;
+	kpasset_t		given;
+	void	*copy = NULL;
+	int		ok;
+
+	if (!read)
+		return 0;
+	memset (&given, 0, sizeof(given));
+	calling_label = e->label;
+	calls++;
+	ok = e->source.Load (e->user, name, read, &given);
+	calls--;
+	calling_label = was;
+	PopRead ();
+	if (!ok)
+	{
+		Com_Printf ("asset sources: %s has %s but cannot load it\n", e->label, name);
+		return 0;
+	}
+	if (given.length != hit->length || given.origin != hit->origin || !OriginOK (given.origin)
+		|| (given.length > 0 && !given.data))
+	{
+		Com_Printf ("asset sources: %s loaded %s as length %d origin %d, not the length %d origin %d it had: refused\n",
+			e->label, name, given.length, given.origin, hit->length, hit->origin);
+		ok = 0;
+	}
+	else
+	{
+		copy = malloc ((size_t)given.length + 1);
+		if (copy)
+			memcpy (copy, given.data, (size_t)given.length);
+		else
+			Com_Printf ("asset sources: no memory for %d bytes of %s\n", given.length, name);
+		ok = copy != NULL;
+	}
+	if (e->source.Release)
+	{
+		calls++;
+		e->source.Release (e->user, &given);
+		calls--;
+	}
+	if (!ok)
+		return 0;
+	asset->data = copy;
+	asset->length = hit->length;
+	asset->origin = hit->origin;
+	return 1;
+}
+
+int FS_SourcesLoad (const fssourcehit_t *hit, const char *name, kpasset_t *asset)
+{
+	kpasset_t	got;
+
+	memset (asset, 0, sizeof(*asset));
+	if (hit->index < 0 || hit->index >= num_entries)
+		return 0;
+	if (hit->kind == KP_ASSETSOURCE_MODULE)
+		return LoadModule (hit, name, asset);
+	memset (&got, 0, sizeof(got));
+	if (!upstream || !upstream->Read (hit->entry, name, &got))
+		return 0;
+	got.origin = hit->origin;
+	*asset = got;
+	return 1;
+}
+
+// ---- the read of the sources after the one asked ----
+
+// the frame of the read when it is the one given to the call now running, else NULL
+static const readframe_t *TopRead (const kpassetread_t *read, const char *what)
+{
+	if (read_depth > 0 && (uintptr_t)read == reads[read_depth - 1].serial)
+		return &reads[read_depth - 1];
+	Com_DPrintf ("asset sources: %s with a read that is not the one given to the call now running finds nothing\n", what);
+	return NULL;
+}
+
+int KP_AssetHas (const kpassetread_t *read, const char *name, int *length)
+{
+	const readframe_t	*f = TopRead (read, "KP_AssetHas");
+	fssourcehit_t		hit;
+
+	if (!f || !length || !LookupFrom (f->start, name, &hit))
+		return 0;
+	*length = hit.length;
+	return hit.origin;
+}
+
+int KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset)
+{
+	const readframe_t	*f = TopRead (read, "KP_AssetRead");
+	fssourcehit_t		hit;
+
+	if (!asset)
+		return 0;
+	memset (asset, 0, sizeof(*asset));
+	if (!f || !LookupFrom (f->start, name, &hit))
+		return 0;
+	return FS_SourcesLoad (&hit, name, asset);
+}
+
+void KP_AssetFree (kpasset_t *asset)
+{
+	if (!asset)
+		return;
+	free ((void *)asset->data);
+	memset (asset, 0, sizeof(*asset));
+}
