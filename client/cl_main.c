@@ -3222,15 +3222,6 @@ void CL_FrameValues (kpframe_t *f)
 	f->frame_exact_ms = cl_frame_exact_ms;
 }
 
-// fires the FrameEnd frame event
-static void CL_FrameEnd (void)
-{
-	kpframe_t	frame;
-
-	CL_FrameValues (&frame);
-	KP_FrameEventsFire (KP_FRAMEEND, &frame);
-}
-
 #define CL_DL_RENDER_MS		50		// while downloading: the screen is drawn every 50 ms (20 fps), the network every pass
 
 void CL_Frame (int msec)
@@ -3505,7 +3496,6 @@ void CL_Frame (int msec)
 
 	// update audio
 	CL_AnimEventsFrame ();
-	CL_FrameEnd ();
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
 	LAG_T (t_snd1);
 

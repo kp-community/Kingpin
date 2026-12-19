@@ -1501,13 +1501,13 @@ def demo_rewind() -> Scene:
 # ---- the frame events (client/kpframe.c; host_frameevents: host/frameevents.c) ----
 
 
-def events_line(begin: int, end: int, frameend: int, flags: int, epoch: int, *, added: int | None = None) -> str:
+def events_line(assembling: int, assembled: int, flags: int, epoch: int, *, added: int | None = None) -> str:
     """host_frameevents' summary of an interval: two observers saw the same counts in the order they registered, the
-    first added an entity at each SceneEnd, the events of one frame shared one framecount, and the add from the command
+    first added an entity at each SceneAssembled, the events of one frame shared one framecount, and the add from the command
     itself, outside the events, was refused"""
     return (
-        f"host_frameevents begin {begin} end {end} frameend {frameend} flags {flags} epoch {epoch} eyes 0 order ab "
-        f"added {end if added is None else added} refused 0 outside 0"
+        f"host_frameevents assembling {assembling} assembled {assembled} flags {flags} epoch {epoch} eyes 0 order ab "
+        f"added {assembled if added is None else added} refused 0 outside 0"
     )
 
 
@@ -1517,10 +1517,9 @@ KPF_ACTIVE, KPF_PAUSED, KPF_DEMO = 1, 2, 4
 @scene
 def frame_events() -> Scene:
     """The client's frame events: two observers registered by host_frameevents are called, A before B, at each scene
-    built (SceneBegin and SceneEnd) and after each frame drawn (FrameEnd). While the game is paused (the pause command
-    takes in kphost) no scene is built and FrameEnd still comes with the paused flag; so it does in the main menu, which
-    also pauses a single-player game; a map change raises the epoch; once A is removed B goes on alone; with no game
-    FrameEnd comes with no flags. A adds a box in front of the view at each SceneEnd."""
+    built (SceneAssembling and SceneAssembled). While the game is paused (the pause command takes in kphost) no scene is
+    built; nor is one in the main menu, which also pauses a single-player game, or with no game; a map change raises the
+    epoch; once A is removed B goes on alone. A adds a box in front of the view at each SceneAssembled."""
     s = new(frame_events, frames=700)
     s.cl(150, "host_frameevents on")
     s.cl(200, "host_frameevents")
@@ -1543,30 +1542,30 @@ def frame_events() -> Scene:
     s.cl(591, "host_frameevents")
     s.cl(640, "host_frameevents")
     # one line for each print above: the interval since the print before it. The epoch is 1 from the connection, 2 after
-    # the map change and 3 after the disconnect. The frame of the disconnect does not run (the rate limit of a client
-    # with no server), so that interval has 10 frames of the 11.
-    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
+    # the map change; it prints -1 for an interval with no event. The frame of the disconnect does not run (the rate limit
+    # of a client with no server).
+    on = KPF_ACTIVE
     s.prints += [
-        events_line(50, 50, 50, on, 1),  # 50 frames, each a scene
-        events_line(10, 10, 11, paused, 1),  # the pause comes in the 11th frame: no scene in it
-        events_line(0, 0, 49, paused, 1),  # paused: FrameEnd only
-        events_line(1, 1, 11, paused, 1),  # unpaused in the 11th frame
-        events_line(49, 49, 49, on, 1),
-        events_line(109, 109, 112, on, 2),  # the map change: frames of the loading plaque have no scene
-        events_line(10, 10, 11, paused, 2),  # the menu pauses a single-player game
-        events_line(0, 0, 49, paused, 2),  # in the menu: FrameEnd only
-        events_line(11, 11, 21, paused, 2, added=10),  # the menu closes; A is removed before the last frame
-        events_line(49, 49, 49, on, 2, added=0),  # B alone
-        events_line(10, 10, 10, on, 2, added=0),
-        events_line(0, 0, 49, 0, 3),  # no game: FrameEnd with no flags
+        events_line(50, 50, on, 1),  # 50 frames, each a scene
+        events_line(10, 10, on, 1),  # the pause comes in the 11th frame: no scene in it
+        events_line(0, 0, 0, -1),  # paused: no scene
+        events_line(1, 1, on, 1),  # unpaused in the 11th frame
+        events_line(49, 49, on, 1),
+        events_line(109, 109, on, 2),  # the map change: frames of the loading plaque have no scene
+        events_line(10, 10, on, 2),  # the menu pauses a single-player game
+        events_line(0, 0, 0, -1),  # in the menu: no scene
+        events_line(11, 11, on, 2, added=10),  # the menu closes; A is removed before the last frame
+        events_line(49, 49, on, 2, added=0),  # B alone
+        events_line(10, 10, on, 2, added=0),
+        events_line(0, 0, 0, -1),  # no game: no scene
     ]
     return s
 
 
 @scene
 def frame_events_demo() -> Scene:
-    """The frame events in a demo: the same observers are called with the demo flag while a recording made in the
-    session is played, and a notch of the wheel that goes back a second raises the epoch."""
+    """The frame events in a demo: the same observers are called while the game is recorded and none is called while the
+    recording made in the session is played, through its start and a notch of the wheel that goes back a second."""
     s = new(frame_events_demo, frames=700)
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
     s.sv(ENTER, "glide", 3, 0, 8, 0, 0, 0, 0, 40)
@@ -1581,14 +1580,13 @@ def frame_events_demo() -> Scene:
     s.cl(359, "host_frameevents")
     s.cl(360, "host_key mwheel_d")  # back one second
     s.cl(380, "host_frameevents")
-    # kphost's demo playback draws no scene (the screen stays disabled, as in demo_rewind), so only FrameEnd comes, with
-    # the demo flag; the epoch goes up at the demo's start and with the notch that goes back
-    demo = KPF_ACTIVE | KPF_DEMO
+    # kphost's demo playback draws no scene (the screen stays disabled, as in demo_rewind), so after the first interval
+    # no event comes: the scene shows that none does through a demo's start and a rewind
     s.prints += [
-        events_line(161, 161, 161, KPF_ACTIVE, 1),
-        events_line(0, 0, 50, demo, 2),
-        events_line(0, 0, 99, demo, 2),
-        events_line(0, 0, 21, demo, 3),
+        events_line(161, 161, KPF_ACTIVE, 1),
+        events_line(0, 0, 0, -1),
+        events_line(0, 0, 0, -1),
+        events_line(0, 0, 0, -1),
     ]
     return s
 

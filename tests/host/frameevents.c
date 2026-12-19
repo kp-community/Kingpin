@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
 // what an observer counts
 typedef struct
 {
-	int		begin, end, frameend;
+	int		assembling, assembled;
 } counts_t;
 
 static int			handle_a, handle_b;
@@ -38,10 +38,8 @@ static int				box_epoch = -1;
 
 // the checks of B, which stays registered; the first break is printed and the checks stop
 static int	broken;
-static int	open_eye = -1;			// the eye whose SceneBegin has no SceneEnd yet
+static int	open_eye = -1;			// the eye whose SceneAssembling has no SceneAssembled yet
 static int	scene_framecount = -1;	// the framecount of the last scene event
-static int	scenes_this_frame;		// scenes begun since the last FrameEnd
-static int	last_frameend = -1;
 
 static void Fail (const char *what)
 {
@@ -66,51 +64,35 @@ static void CheckOrder (kpframeevent_t event)
 	a_called[event] = 0;
 }
 
-static void SceneBegin_B (void *user, const kpframe_t *frame)
+static void SceneAssembling_B (void *user, const kpframe_t *frame)
 {
-	CheckOrder (KP_SCENEBEGIN);
-	count_b.begin++;
+	CheckOrder (KP_SCENEASSEMBLING);
+	count_b.assembling++;
 	Note (frame);
 	if (frame->eye)
 		eyes_seen++;
 	if (open_eye >= 0)
-		Fail ("SceneBegin inside a scene");
+		Fail ("SceneAssembling inside a scene");
 	open_eye = frame->eye;
 	scene_framecount = frame->framecount;
-	scenes_this_frame++;
 }
 
-static void SceneEnd_B (void *user, const kpframe_t *frame)
+static void SceneAssembled_B (void *user, const kpframe_t *frame)
 {
-	CheckOrder (KP_SCENEEND);
-	count_b.end++;
+	CheckOrder (KP_SCENEASSEMBLED);
+	count_b.assembled++;
 	Note (frame);
 	if (open_eye != frame->eye)
-		Fail ("SceneEnd without its SceneBegin");
+		Fail ("SceneAssembled without its SceneAssembling");
 	if (frame->framecount != scene_framecount)
 		Fail ("framecount changed within a scene");
 	open_eye = -1;
 }
 
-static void FrameEnd_B (void *user, const kpframe_t *frame)
+static void SceneAssembling_A (void *user, const kpframe_t *frame)
 {
-	CheckOrder (KP_FRAMEEND);
-	count_b.frameend++;
-	Note (frame);
-	if (open_eye >= 0)
-		Fail ("FrameEnd inside a scene");
-	if (scenes_this_frame && frame->framecount != scene_framecount)
-		Fail ("framecount of FrameEnd differs from its scene's");
-	if (frame->framecount <= last_frameend)
-		Fail ("framecount did not go up");
-	last_frameend = frame->framecount;
-	scenes_this_frame = 0;
-}
-
-static void SceneBegin_A (void *user, const kpframe_t *frame)
-{
-	a_called[KP_SCENEBEGIN] = 1;
-	count_a.begin++;
+	a_called[KP_SCENEASSEMBLING] = 1;
+	count_a.assembling++;
 }
 
 // a box 64 units in front of the view
@@ -131,10 +113,10 @@ static void AddBox (const kpframe_t *frame)
 		refused++;
 }
 
-static void SceneEnd_A (void *user, const kpframe_t *frame)
+static void SceneAssembled_A (void *user, const kpframe_t *frame)
 {
-	a_called[KP_SCENEEND] = 1;
-	count_a.end++;
+	a_called[KP_SCENEASSEMBLED] = 1;
+	count_a.assembled++;
 	if (box_epoch != frame->epoch)
 	{
 		box_model = re.RegisterModel (BOX_MODEL);
@@ -143,14 +125,8 @@ static void SceneEnd_A (void *user, const kpframe_t *frame)
 	AddBox (frame);
 }
 
-static void FrameEnd_A (void *user, const kpframe_t *frame)
-{
-	a_called[KP_FRAMEEND] = 1;
-	count_a.frameend++;
-}
-
-static const kpframeevents_t	events_a = { SceneBegin_A, SceneEnd_A, FrameEnd_A };
-static const kpframeevents_t	events_b = { SceneBegin_B, SceneEnd_B, FrameEnd_B };
+static const kpframeevents_t	events_a = { KPFRAMEEVENTS_INIT, .SceneAssembling = SceneAssembling_A, .SceneAssembled = SceneAssembled_A };
+static const kpframeevents_t	events_b = { KPFRAMEEVENTS_INIT, .SceneAssembling = SceneAssembling_B, .SceneAssembled = SceneAssembled_B };
 
 static void Reset (void)
 {
@@ -158,6 +134,7 @@ static void Reset (void)
 	memset (&count_b, 0, sizeof(count_b));
 	memset (a_called, 0, sizeof(a_called));
 	flags_seen = eyes_seen = 0;
+	epoch_seen = -1;		// -1 for an interval with no event
 	order_bad = added = refused = outside = 0;
 }
 
@@ -167,8 +144,7 @@ static void Observers_On (void)
 	KP_FrameEventsRemove (handle_b);
 	Reset ();
 	broken = 0;
-	open_eye = last_frameend = scene_framecount = -1;
-	scenes_this_frame = 0;
+	open_eye = scene_framecount = -1;
 	box_model = re.RegisterModel (BOX_MODEL);
 	box_epoch = cls.epoch;
 	handle_a = KP_FrameEventsAdd (&events_a, NULL);
@@ -184,10 +160,10 @@ static void Observers_Off (void)
 // the summary of the interval since the last print: B's counts, and A's when A is on, which must agree
 static void Summary (void)
 {
-	if (handle_a && (count_a.begin != count_b.begin || count_a.end != count_b.end || count_a.frameend != count_b.frameend))
+	if (handle_a && (count_a.assembling != count_b.assembling || count_a.assembled != count_b.assembled))
 		Fail ("A and B were called a different number of times");
-	Com_Printf ("host_frameevents begin %d end %d frameend %d flags %d epoch %d eyes %d order %s added %d refused %d outside %d\n",
-		count_b.begin, count_b.end, count_b.frameend, flags_seen, epoch_seen, eyes_seen,
+	Com_Printf ("host_frameevents assembling %d assembled %d flags %d epoch %d eyes %d order %s added %d refused %d outside %d\n",
+		count_b.assembling, count_b.assembled, flags_seen, epoch_seen, eyes_seen,
 		order_bad ? "bad" : "ab", added, refused, outside);
 	Reset ();
 }

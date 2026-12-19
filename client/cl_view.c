@@ -126,7 +126,7 @@ void V_SceneBegin (void)
 	kpframe_t	f;
 
 	V_SceneValues (&f);
-	KP_FrameEventsFire (KP_SCENEBEGIN, &f);
+	KP_FrameEventsFire (KP_SCENEASSEMBLING, &f);
 }
 
 static void V_SceneEnd (void)
@@ -149,7 +149,7 @@ static void V_SceneEnd (void)
 	for (i = 0; i < r_numentities; i++)
 		if (r_entities[i].flags & RF_WEAPONMODEL)
 			f.flags |= KPF_VIEWWEAPON;
-	KP_FrameEventsFire (KP_SCENEEND, &f);
+	KP_FrameEventsFire (KP_SCENEASSEMBLED, &f);
 }
 
 

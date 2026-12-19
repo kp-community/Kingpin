@@ -674,7 +674,7 @@ static void CL_CasingEject_f (void)
 	}
 }
 
-static const kpframeevents_t cas_events = { .SceneBegin = CL_CasingsHideBegin, .SceneEnd = CL_AddCasings };
+static const kpframeevents_t cas_events = { KPFRAMEEVENTS_INIT, .SceneAssembling = CL_CasingsHideBegin, .SceneAssembled = CL_AddCasings };
 
 void CL_CasingsInit (void)
 {

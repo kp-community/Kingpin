@@ -18,6 +18,9 @@ See the GNU General Public License for more details.
 
 #define MAX_REGISTRANTS		16
 
+// the end of a member in the struct, as REFEX_END in ref_ex.h: a registration of at least this size has the member
+#define CALL_END(m)		(offsetof (kpframeevents_t, m) + sizeof (((kpframeevents_t *)0)->m))
+
 typedef struct
 {
 	int		handle;			// 0: removed
@@ -43,10 +46,28 @@ static void Compact (void)
 	num_regs = n;
 }
 
+// the member's value when the registration's size reaches it, else NULL
+#define CALL_OF(events, m)	((events)->size >= (int)CALL_END (m) ? (events)->m : NULL)
+
 int KP_FrameEventsAdd (const kpframeevents_t *events, void *user)
 {
 	registrant_t	*r;
+	void	(*hud) (void *, const kpframe_t *);
+	int		side;
 
+	if (events->size < (int)CALL_END (SceneAssembling) || events->size > (int)sizeof (*events))
+	{
+		Com_Printf ("frame events: a registration of size %i is refused (%i to %i)\n", events->size,
+			(int)CALL_END (SceneAssembling), (int)sizeof (*events));
+		return 0;
+	}
+	hud = CALL_OF (events, HudDrawing);
+	side = events->size >= (int)CALL_END (hudside) ? events->hudside : KP_HUD_BEFORESTATUS;
+	if (hud && side != KP_HUD_BEFORESTATUS && side != KP_HUD_AFTERSTATUS)
+	{
+		Com_Printf ("frame events: hudside %i is refused (0 before the status display, 1 after it)\n", side);
+		return 0;
+	}
 	// an event in progress counts on the indexes staying put
 	if (!running)
 		Compact ();
@@ -56,9 +77,10 @@ int KP_FrameEventsAdd (const kpframeevents_t *events, void *user)
 		return 0;
 	}
 	r = &regs[num_regs++];
-	r->call[KP_SCENEBEGIN] = events->SceneBegin;
-	r->call[KP_SCENEEND] = events->SceneEnd;
-	r->call[KP_FRAMEEND] = events->FrameEnd;
+	r->call[KP_SCENEASSEMBLING] = CALL_OF (events, SceneAssembling);
+	r->call[KP_SCENEASSEMBLED] = CALL_OF (events, SceneAssembled);
+	r->call[KP_HUDDRAWING_BEFORESTATUS] = side == KP_HUD_BEFORESTATUS ? hud : NULL;
+	r->call[KP_HUDDRAWING_AFTERSTATUS] = side == KP_HUD_AFTERSTATUS ? hud : NULL;
 	r->user = user;
 	r->handle = ++last_handle;
 	return r->handle;
@@ -95,9 +117,21 @@ void KP_FrameEventsFire (kpframeevent_t event, const kpframe_t *frame)
 	running = outer;
 }
 
+int KP_FrameEventsHas (kpframeevent_t event)
+{
+	int		i;
+
+	for (i = 0; i < num_regs; i++)
+	{
+		if (regs[i].handle && regs[i].call[event])
+			return 1;
+	}
+	return 0;
+}
+
 int KP_FrameEventsInScene (void)
 {
-	return running == KP_SCENEBEGIN + 1 || running == KP_SCENEEND + 1;
+	return running == KP_SCENEASSEMBLING + 1 || running == KP_SCENEASSEMBLED + 1;
 }
 
 void KP_FrameEventsReset (void)
