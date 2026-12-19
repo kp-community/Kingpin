@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0001
-Category: Standards Track                                      Draft -01
+Category: Standards Track                                      Draft -02
 Updates: none                                              December 2026
 
 
@@ -555,7 +555,39 @@ Table of Contents
       called in the order they registered, which follows the order of
       the outside folders in the build input.  The point states
       whether a registrant can stop those after it from seeing an
-      event.
+      event.  Where upstream does work of its own for the same event,
+      the point states whether registrants are called before or after
+      that work.  A point that needs both offers two calls, each named
+      for the fact that holds on its side of upstream's work (for
+      example "SceneAssembling", while the scene is built, and
+      "EntitiesAdded", once the client's entities are in it), or,
+      where no fact separates the two moments, one call with the side
+      given as an argument of the registration.
+
+   Names:  Each call a module receives, through an extension point or
+      through the start-up list of Section 8.2, is named for one
+      moment.  The name is a subject and one verb form, and the form
+      alone says when the call comes:
+
+      o  a past participle ("RendererLoaded", "AssetSourcesChanged")
+         is called after the event: the new state is in place, and
+         the module can read it, load and register;
+
+      o  a present participle ("MapRegistering", "HudDrawing") is
+         called during a phase: the module acts inside it;
+
+      o  "Startup" and "Shutdown" are the module's own start and end
+         in a program.
+
+      The subject is the upstream term for what changed or is under
+      way (the renderer, the asset sources, the map, the scene, the
+      frame), never the mechanism upstream uses for it or one of its
+      causes.  A name carries no other word of time, such as "Begin",
+      "End", "Before" or "After": where in a phase a call comes is
+      stated by its contract.  An event that both programs see has the
+      same name in the engine and in the renderer, and its calls come
+      at the same moment.  The prose of this document and the public
+      headers use the same names.
 
    Threads:  The point states on which thread each registered function
       is called.  Unless it states otherwise, that is the program's
@@ -1301,3 +1333,8 @@ Appendix C.  Change Log
    (Section 7.2); at most one identity block per build is a
    requirement (Section 8.3); the version suffix names where the
    release is shown (Section 8.3).  New open issues B.16 to B.19.
+
+   Draft -02 (2026-12-19, in progress): from the first downstream
+   review.  Calls are named for one moment, a subject and one verb
+   form, with the side of upstream's own work stated by the point
+   (Section 7.2, Names and Order).
