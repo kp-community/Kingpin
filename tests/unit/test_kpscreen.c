@@ -633,6 +633,104 @@ static void test_draw_over_changes (void)
 	KP_ScreenLayerRemove (c);
 }
 
+// a KeyCancelled and LayerPopped that change the stack while a layer is being pushed
+static int	cancel_push_handle, popped_remove_handle, popped_pop_handle;
+
+static void Cancelled_Pushes_Other (void *user, int key)
+{
+	Cancelled (user, key);
+	KP_ScreenLayerPush (cancel_push_handle, KP_POINTER_SYSTEM);
+}
+
+static void Popped_Pushes_Self_Always (void *user)
+{
+	Popped (user);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+}
+
+static void Popped_Removes_Handle (void *user)
+{
+	Popped (user);
+	KP_ScreenLayerRemove (popped_remove_handle);
+}
+
+static void Popped_Pops_Handle (void *user)
+{
+	Popped (user);
+	KP_ScreenLayerPop (popped_pop_handle);
+}
+
+static void test_push_during_calls (void)
+{
+	kpscreenlayer_t	l = full;
+	int		h[14], p, x, r, i;
+
+	// the top's KeyCancelled fills the stack before the push puts its layer on: refused, no write past the end
+	Start ();
+	for (i = 0; i < 14; i++)
+		h[i] = Add_Letter (i);
+	l.KeyCancelled = Cancelled_Pushes_Other;
+	p = KP_ScreenLayerAdd (&l, &letters[14]);
+	x = KP_ScreenLayerAddUpstream (&full, &letters[15]);
+	r = KP_ScreenLayerAddUpstream (&full, &letters[16]);
+	cancel_push_handle = x;
+	for (i = 0; i < 14; i++)
+		KP_ScreenLayerPush (h[i], KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (p, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerDepth () == 15);
+	KP_ScreenLayersKey ('k', 1, 0);
+	TEST_CHECK (KP_ScreenLayerPush (r, KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (strstr (fake_log, "more than 16") != NULL);
+	TEST_CHECK (KP_ScreenLayerDepth () == 16 && KP_ScreenLayerTop () == x && !KP_ScreenLayerStacked (r));
+	KP_ScreenLayersClear ();
+	Remove_All (h, 14);
+	KP_ScreenLayerRemove (p);
+	KP_ScreenLayerRemove (x);
+	KP_ScreenLayerRemove (r);
+
+	// a layer that pushes itself again whenever it is popped: bringing a layer under it up ends, says so, refuses
+	Start ();
+	l = full;
+	l.LayerPopped = Popped_Pushes_Self_Always;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	x = Add_Letter (1);
+	KP_ScreenLayerPush (x, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerPush (x, KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
+	TEST_CHECK (KP_ScreenLayerOnTop (self_handle) && KP_ScreenLayerDepth () == 2);
+	KP_ScreenLayerRemove (self_handle);
+	KP_ScreenLayersClear ();
+	KP_ScreenLayerRemove (x);
+
+	// the layer above removes the one being pushed when it is popped: nothing is stacked for a handle that is gone
+	Start ();
+	l = full;
+	l.LayerPopped = Popped_Removes_Handle;
+	p = KP_ScreenLayerAdd (&l, &letters[0]);
+	x = Add_Letter (1);
+	popped_remove_handle = x;
+	KP_ScreenLayerPush (x, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (p, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerPush (x, KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game && !KP_ScreenLayerStacked (x));
+	TEST_CHECK (KP_ScreenLayerTop () == 0);
+	KP_ScreenLayerRemove (p);
+
+	// the one above pops the one being pushed when it is popped: it is pushed again, on top
+	l.LayerPopped = Popped_Pops_Handle;
+	p = KP_ScreenLayerAdd (&l, &letters[2]);
+	x = Add_Letter (3);
+	popped_pop_handle = x;
+	KP_ScreenLayerPush (x, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (p, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerPush (x, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (x));
+	KP_ScreenLayersClear ();
+	KP_ScreenLayerRemove (p);
+	KP_ScreenLayerRemove (x);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -645,5 +743,6 @@ TEST_LIST = {
 	{ "flags_refused", test_flags_refused },
 	{ "changes_during_calls", test_changes_during_calls },
 	{ "draw_over_changes", test_draw_over_changes },
+	{ "push_during_calls", test_push_during_calls },
 	{ NULL, NULL }
 };

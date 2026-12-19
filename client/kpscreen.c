@@ -171,6 +171,25 @@ void KP_ScreenLayerRemove (int handle)
 	r->handle = 0;
 }
 
+// takes layers off the stack, the top first, until r is on top (r is NULL: until the stack is empty). Each
+// LayerPopped may push again, so this stops after MAX_STACK * 4 pops: false then. true as well when r left the
+// stack, which the caller finds out for itself
+static qboolean PopDownTo (const registrant_t *r)
+{
+	int		guard;
+
+	for (guard = 0; ; guard++)
+	{
+		int		keep = r ? StackIndex (r) + 1 : 0;
+
+		if ((r && !keep) || depth <= keep)
+			return true;
+		if (guard == MAX_STACK * 4)
+			return false;
+		Unstack (depth - 1, true);
+	}
+}
+
 int KP_ScreenLayerPush (int handle, int flags)
 {
 	registrant_t	*r = Find (handle);
@@ -192,14 +211,29 @@ int KP_ScreenLayerPush (int handle, int flags)
 		Com_Printf ("screen layers: pointer %i is refused (1 the system's, 2 the layer's own)\n", pointer);
 		return 0;
 	}
-	// a layer already on the stack comes back to the top: those above it are popped, the top first
-	i = StackIndex (r);
-	if (i >= 0)
+	// a layer not on the stack takes the top's keys first: a KeyCancelled may change the stack, the layer's own
+	// registration and place in it included
+	if (StackIndex (r) < 0)
 	{
-		while (depth > i + 1)
-			Unstack (depth - 1, true);
-		i = StackIndex (r);		// a LayerPopped may have changed the stack
+		KP_ScreenLayersCancel ();
+		r = Find (handle);
 	}
+	// a layer already on the stack comes back to the top: those above it are popped, the top first
+	if (r && StackIndex (r) >= 0)
+	{
+		if (!PopDownTo (r))
+		{
+			Com_Printf ("screen layers: the layers keep pushing while this one is brought up, it is not pushed\n");
+			return 0;
+		}
+		r = Find (handle);		// a LayerPopped may have removed it
+	}
+	if (!r)
+	{
+		Com_Printf ("screen layers: push of %i, which was removed meanwhile, is refused\n", handle);
+		return 0;
+	}
+	i = StackIndex (r);
 	if (i < 0)
 	{
 		if (depth == MAX_STACK)
@@ -207,7 +241,6 @@ int KP_ScreenLayerPush (int handle, int flags)
 			Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
 			return 0;
 		}
-		KP_ScreenLayersCancel ();
 		stack[depth++].reg = r;
 		i = depth - 1;
 	}
@@ -258,12 +291,7 @@ int KP_ScreenLayerPointer (void)
 
 void KP_ScreenLayersClear (void)
 {
-	int		guard;
-
-	// each LayerPopped may push again: the stack is cleared at most this many times over
-	for (guard = 0; depth && guard < MAX_STACK * 4; guard++)
-		Unstack (depth - 1, true);
-	if (depth)
+	if (!PopDownTo (NULL))
 	{
 		Com_Printf ("screen layers: the layers keep pushing while the stack is cleared; %i are dropped\n", depth);
 		memset (held, 0, sizeof(held));
