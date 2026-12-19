@@ -265,6 +265,15 @@ qboolean IN_ReadMouse (int *mx, int *my)
 	return false;
 }
 
+void IN_LayerPointer (int mode)
+{
+}
+
+qboolean IN_PointerPosition (float *x, float *y)
+{
+	return false;
+}
+
 void IN_Stats_f (void)
 {
 }

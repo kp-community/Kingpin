@@ -1878,7 +1878,7 @@ def screen_layers() -> Scene:
         "host_keydown x",
         "host_layer push b own",
         "host_keyup x",
-        "host_layer mouse 3 1 0 0",
+        "host_layer mouse 3 1 40 20",
         "host_key f5",
         "f5ran",
         "host_key esc",
@@ -1932,7 +1932,7 @@ def screen_layers() -> Scene:
         '"f5ran" is "0"',  # F5 went to b
         # a draws until b is pushed and again once b is popped
         layer_line(
-            " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,0,0"
+            " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,40,20"
             " b:press F5 b:release F5 b:press ESC b:cancel ESC b:popped",
             (7, 5),
             "a",
