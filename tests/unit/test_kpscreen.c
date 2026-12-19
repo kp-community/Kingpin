@@ -1013,10 +1013,52 @@ static void test_null_layer (void)
 	TEST_CHECK (Count_Lines ("no layer is refused") == 2);
 }
 
+// key_menu exactly while a layer is stacked: after every push, pop, remove and clear
+static void test_key_dest_follows_stack (void)
+{
+	int		a, b;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	TEST_CHECK (cls.key_dest == key_game);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (cls.key_dest == key_menu);
+	TEST_CHECK (KP_ScreenLayerPush (b, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (cls.key_dest == key_menu);
+	KP_ScreenLayerPop (b);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_menu);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+
+	// a removal of one of two leaves key_menu, of the last leaves it
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_menu);
+	KP_ScreenLayerRemove (b);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+
+	// a pop of the bottom layer, with another above it
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_menu);
+	KP_ScreenLayersClear ();
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	KP_ScreenLayersClear ();		// nothing stacked: nothing changes
+	TEST_CHECK (cls.key_dest == key_game);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
 	{ "stack", test_stack },
+	{ "key_dest_follows_stack", test_key_dest_follows_stack },
 	{ "full_stack", test_full_stack },
 	{ "keys", test_keys },
 	{ "declined_not_held", test_declined_not_held },

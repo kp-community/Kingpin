@@ -164,20 +164,39 @@ void KP_ScreenLayersCancel (void)
 	CancelKeys (true);
 }
 
+// whether the layer takes the keys and the mouse (every layer does for now)
+static qboolean TakesInput (const layer_t *l)
+{
+	(void)l;
+	return true;
+}
+
+// how many layers at the bottom of the stack take no input (none for now)
+static int GameLayers (void)
+{
+	int		n = 0;
+
+	while (n < depth && !TakesInput (&stack[n]))
+		n++;
+	return n;
+}
+
 // takes the entry at index i off the stack; the top's keys are cancelled first when it is the top (the layer is
 // called for each only when call is set)
 static void Unstack (int i, qboolean popped, qboolean call)
 {
 	registrant_t	*r = stack[i].reg;
+	qboolean	took_input;
 
 	if (i == depth - 1)
 		CancelKeys (call);
 	i = StackIndex (r);		// a KeyCancelled may have changed the stack
 	if (i < 0)
 		return;
+	took_input = TakesInput (&stack[i]);
 	memmove (&stack[i], &stack[i + 1], (depth - i - 1) * sizeof(stack[0]));
 	depth--;
-	if (!depth)
+	if (took_input && depth == GameLayers ())
 		cls.key_dest = key_game;
 	if (popped && r->calls.LayerPopped)
 		r->calls.LayerPopped (r->user);
@@ -306,7 +325,7 @@ int KP_ScreenLayerPush (int handle, int flags)
 		i = depth - 1;
 	}
 	stack[i].flags = flags;
-	cls.key_dest = key_menu;
+	cls.key_dest = key_menu;	// the only write into key_menu in the client: it holds exactly while a layer that takes input is stacked
 	return 1;
 }
 

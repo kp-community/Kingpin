@@ -190,7 +190,7 @@ void Con_ToggleChat_f (void)
 	}
 	else
 	{
-		if (KP_ScreenLayerDepth ())
+		if (cls.key_dest == key_menu)
 			M_ForceMenuOff ();
 		cls.key_dest = key_console;
 	}
@@ -398,7 +398,7 @@ Con_MessageMode_f
 void Con_MessageMode_f (void)
 {
 	chat_team = false;
-	if (KP_ScreenLayerDepth ())
+	if (cls.key_dest == key_menu)
 		M_ForceMenuOff ();
 	cls.key_dest = key_message;
 }
@@ -411,7 +411,7 @@ Con_MessageMode2_f
 void Con_MessageMode2_f (void)
 {
 	chat_team = true;
-	if (KP_ScreenLayerDepth ())
+	if (cls.key_dest == key_menu)
 		M_ForceMenuOff ();
 	cls.key_dest = key_message;
 }

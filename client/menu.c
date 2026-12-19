@@ -242,7 +242,7 @@ void M_ForceMenuOff (void)
 			S_StartLocalSound( menu_exit_sound );
 	}
 	KP_ScreenLayersClear ();
-	cls.key_dest = key_game;
+	cls.key_dest = key_game;	// the one write out of key_menu outside kpscreen.c: after the layers are cleared
 	Key_ClearStates ();
 	Cvar_Set ("paused", "0");
 }
@@ -256,7 +256,7 @@ void M_PopMenu (void)
 
 	if (!M_MenuStacked ())
 	{
-		if (!KP_ScreenLayerDepth ())
+		if (cls.key_dest != key_menu)
 			M_ForceMenuOff ();
 		S_StartLocalSound( menu_exit_sound );
 	}
@@ -4817,7 +4817,7 @@ The layer on top of the menu stack, a menu or a module's
 void M_Draw (void)
 {
 	m_mainmenu_active = 0;		// the menus drawn this frame set it again
-	if (cls.key_dest != key_menu)
+	if (!KP_ScreenLayerDepth ())
 		return;
 
 	// repaint everything next frame
