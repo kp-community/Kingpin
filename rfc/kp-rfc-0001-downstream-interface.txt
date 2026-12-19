@@ -721,8 +721,11 @@ Table of Contents
    the module's own files for the engine and for the renderer, names
    the structure of calls of each part (Section 8.2), and MAY give
    the include folders, definitions and libraries that those own
-   files need.  It MAY call the build function kp_downstream_identity
-   to give the identity block of Section 8.3.
+   files need.  It MAY name a defaults file of the module: a
+   configuration file, found by name in the game folders, that gives
+   the module's starting values for console variables, upstream's
+   among them (Section 9).  It MAY call the build function
+   kp_downstream_identity to give the identity block of Section 8.3.
 
    The build input, the build file's name and the two build functions
    are source-stable (Section 4.2); no other part of the upstream
@@ -803,6 +806,11 @@ Table of Contents
    routine's jump (Section 7.2, Errors), which during the program's
    start ends the program with the error's message.
 
+   The engine runs the modules' defaults files (Section 8.1), in list
+   order, after upstream's default configuration file and before the
+   player's saved configuration, so that a downstream's starting
+   values hold until the player chooses others.
+
    Upstream calls Startup and the notifications in list order and
    Shutdown in reverse list order, all on the main thread.  When the
    game folder changes, the renderer parts' AssetSourcesChanged comes
@@ -862,8 +870,9 @@ Table of Contents
    Every name a downstream introduces begins with its prefix.  In
    ABNF [RFC5234]:
 
-     prefix   = ALPHA 1*7(ALPHA / DIGIT)
-     ds-name  = prefix "_" 1*(ALPHA / DIGIT / "_")
+     prefix       = ALPHA 1*7(ALPHA / DIGIT)
+     ds-name      = prefix "_" 1*(ALPHA / DIGIT / "_")
+     button-name  = ("+" / "-") ds-name
 
    A prefix is 2 to 8 characters.  It is registered in upper case
    (Section 16) and compared without regard to case, so a downstream
@@ -874,7 +883,9 @@ Table of Contents
    o  every function, variable and type with external linkage, and
       every macro in a header, in its own files;
 
-   o  every command and console variable it registers;
+   o  every command and console variable it registers, where the pair
+      of commands for a key held down (run on its press and on its
+      release) takes the form button-name;
 
    o  every userinfo key it sets;
 
@@ -890,13 +901,25 @@ Table of Contents
    MUST NOT use the prefix "KP", which is upstream's.
 
    Examples, for the prefix "EXAMPLE": "example_hello" (a command),
-   "example_greeting" (a console variable), "EXAMPLE_Startup" (a
-   function), "example.cfg" (a file).  Not conforming: "hello_example"
-   (the prefix is not first), "examplehello" (no underscore).
+   "+example_zoom" and "-example_zoom" (the pair for a key held
+   down), "example_greeting" (a console variable), "EXAMPLE_Startup"
+   (a function), "example.cfg" (a file).  Not conforming:
+   "hello_example" (the prefix is not first), "examplehello" (no
+   underscore).
 
    The names upstream has released are frozen (Section 4.1), so a
    clash with a downstream's name cannot be undone later; the prefix
    prevents it.
+
+   A downstream uses the commands and console variables that upstream
+   or the game library registered under their own names; this section
+   governs only the names a downstream introduces.  It reads such a
+   variable with the source-stable function Cvar_FindVar.  It gives
+   such a variable a starting value of its own only through its
+   defaults file (Section 8.1), and MUST NOT register the variable
+   itself, because registering a variable that exists merges the
+   registrant's flags into it, and registering it before upstream
+   does fixes its default.
 
 10.  Server Text
 
@@ -1323,7 +1346,8 @@ Appendix B.  Open Issues
          internal source.
          Resolved in part (2026-12-19): Cmd_FromServer, Cbuf_AddText,
          Key_KeynumToString and Key_StringToKeynum are on the list;
-         the other candidates are still open.
+         the other candidates are still open.  Cvar_FindVar joins
+         them (Section 9).
 
    B.2.  Names of the build input and the build file.  Section 8.1
          fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
@@ -1540,4 +1564,9 @@ Appendix C.  Change Log
    client's status display as the registrant chooses (Section 7.3).
    A screen layer receives the release of every press it received, or
    a cancel, and says when it is pushed whether it uses the system's
-   pointer (Section 7.3).
+   pointer (Section 7.3).  A module MAY name a defaults file, run
+   after upstream's default configuration and before the player's
+   (Sections 8.1 and 8.2); a downstream uses upstream's names, reads
+   their variables with Cvar_FindVar and sets their starting values
+   only through its defaults file, and names a held-key command pair
+   as button-name (Section 9).
