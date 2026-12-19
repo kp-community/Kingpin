@@ -27,7 +27,8 @@ See the GNU General Public License for more details.
  *                   centre print, the pause picture, the FPS counter, the graphs and the console: its notify lines,
  *                   or the whole console while the client is disconnected or connecting), before the loading
  *                   plaque, the lowest layer first. Also while a cinematic plays (then there is no game view under
- *                   it), but not on the loading plaque's black frame. The registrant draws in two dimensions through
+ *                   it), but not on the loading plaque's black frame, and (a game-mode layer, the only one then) not
+ *                   while the console covers a cinematic. The registrant draws in two dimensions through
  *                   the renderer's table, in the layer's units (the menus' scale, set around the call); the game goes
  *                   on underneath (a layer does not pause it, nor dim it).
  *   KeyPressed      a key, mouse button or wheel notch went down; repeat is 0, then 1, 2... for the auto-repeats of
@@ -44,7 +45,9 @@ See the GNU General Public License for more details.
  *                   binding of a key it declines runs while the character still arrives. Every auto-repeat is offered
  *                   too, and a declined repeat is dropped (it does not run the binding again). A declined press is
  *                   not held: it gets no KeyReleased and no KeyCancelled; a declined repeat of a press the layer
- *                   took leaves that press held.
+ *                   took leaves that press held. A KeyPressed that pushes a layer (another, or itself again) takes the
+ *                   layer off the top: the KeyCancelled calls for the keys it holds, this key's among them, arrive
+ *                   inside that KeyPressed, before it returns, whether it returns 1 or 0.
  *   KeyReleased     a key went up that this layer took the press of.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it), or the
@@ -55,7 +58,8 @@ See the GNU General Public License for more details.
  *                   far it moved, all in the layer's units (the system's own acceleration applies). Never the raw
  *                   counts the game turns the view by. Not called for a game-mode layer.
  *   LayerPopped     the layer left the stack: popped by its module, by a push of a layer below it, or cleared with
- *                   the rest of the stack (the console or the chat prompt opened, which clear the layers that take
+ *                   the rest of the stack (the console or the chat prompt opened over it, or one of upstream's menus
+ *                   started or loaded a game, saved one, or joined or started a server: these clear the layers that take
  *                   input only; the client disconnected, which clears every layer). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
  * Input: the engine decides where input goes, and a layer claims input only by being on the stack: every key,
@@ -75,7 +79,8 @@ See the GNU General Public License for more details.
  * converted with screen->scale (pixels divided by it gives the layer's units); each layer starts in
  * screen->scale (a layer that set its own does not leave it to the next), and the scale is 1 after the last.
  *
- * Registration: KP_ScreenLayerAdd, with the struct begun by KPSCREENLAYER_INIT. A module registers its layer in its
+ * Registration: KP_ScreenLayerAdd, with the struct begun by KPSCREENLAYER_INIT. The table holds 16 registrations of
+ * modules (upstream's own menus have places apart from them). A module registers its layer in its
  * start-up list calls (KP-RFC 0001 section 8.2) and pushes or pops it later through the handle; a push from a key
  * binding or a command is a use, not a registration. The table keeps a copy. A registration made outside the modules'
  * calls is upstream's own: it belongs to no module and is not removed at a module's Shutdown call (the test host's
@@ -105,17 +110,24 @@ See the GNU General Public License for more details.
  * is a layer for the game's screen, as a heads-up display's overlay is. While the game has the keys (the console, the
  * chat prompt and the menus do not) and the client is active, it is asked for keys first, before the key's binding;
  * a key it declines goes to the game as with no layer: the engine's own work for the key, the game's Escape (puts the
- * inventory or help computer away, or else opens the main menu over the layer) and the binding or the console. It
- * leaves the mouse, the characters, the pause, cinematics and demos to the game: no MouseMoved or CharacterTyped call,
- * the mouse mode is the game's own and a menu over it pauses the game as without it. It is always
+ * inventory or help computer away, or else opens the main menu over the layer) and the binding or the console; its
+ * release is not delivered to the layer, and a declined auto-repeat is dropped (KeyPressed). It leaves the mouse, the
+ * characters and the pause to the game: no MouseMoved or CharacterTyped call, the mouse mode is the game's own and a
+ * menu over it pauses the game as without it. A demo is a running game for it (the client is active): its keys are
+ * offered to the layer during playback, and only the mouse wheel is kept back, which controls the demo before any
+ * layer; a cinematic plays under it and the layer is drawn over it, except while the console covers the cinematic. It
+ * is always
  * below the layers that take input, which a push of a layer without the flag puts above it, and it never changes
  * where the keys go (key_dest). A push of a game-mode layer puts it just above the other game-mode layers; the top's
  * keys are cancelled only when the new layer becomes the top. Pushing a game-mode layer that is on the stack leaves
  * it where it is and pops nothing. Only the top game-mode layer is asked, and a key it declines goes to the game, not
  * to the game-mode layer below it: a second module's game-mode layer gets no keys while another is above it. The
- * console key and the chat prompt take the layers that take input off the stack and leave a game-mode layer, which
- * gets no keys while they are open (its held keys get KeyCancelled, as Key_ClearStates lets every key go) and is
- * still drawn; a disconnect removes every layer, each with LayerPopped. When a game-mode layer pushes a menu from its
+ * console key takes the layers that take input off the stack and leaves a game-mode layer, which gets no keys while
+ * the console is open (its held keys get KeyCancelled, as Key_ClearStates lets every key go) and is still drawn. The
+ * chat prompt opened from the game (messagemode, messagemode2) cancels no key: the layer gets no new press while it is
+ * open, and a key it holds gets its KeyReleased as the key goes up, Escape's included, whatever key_dest is by then
+ * (the chat prompt opened over a menu is the console's case, through M_ForceMenuOff); a disconnect removes every
+ * layer, each with LayerPopped. When a game-mode layer pushes a menu from its
  * KeyPressed (for F4, say) the layer's own KeyCancelled(F4) arrives inside that KeyPressed, and the layer pushed gets
  * F4's auto-repeats (repeat above 0): a layer that toggles on a key tests repeat == 0. A key that the layer declined,
  * whose binding pushes a layer, gets no KeyCancelled: the layer never held it.
@@ -131,15 +143,19 @@ See the GNU General Public License for more details.
  *     on top and whether or not the layer received the press;
  *   - the first press of a key numbered 200 or above that has no binding prints "is unbound, hit F4 to set.", and
  *     the left mouse button's press starts a demo's view drag, but only for a key no module's layer takes;
- *   - with in_script set no key and no mouse motion reaches a layer (held keys get no release or KeyCancelled: a layer
- *     that is on the stack then sees nothing), and a layer's pointer mode is not applied (the game's applies); typed
- *     characters still arrive;
+ *   - with in_script set no key and no mouse motion reaches a layer, and a layer's pointer mode is not applied (the
+ *     game's applies); typed characters still arrive. A key a layer holds is not released by the script's keys; the
+ *     usual events still cancel it (KeyCancelled): the window losing the input focus, the console key, the layer
+ *     leaving the top;
  *   - the arrow keys are sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a server
  *     runs in this process, but only when no module's layer takes the key;
  *   - the mouse wheel scrolls the console while it is shown, and controls a demo that plays (before any layer);
  *   - F12 quits when win_f12quit is set;
- *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) take every layer that
- *     takes input off the stack, as the console does.
+ *   - upstream's menus take every layer that takes input off the stack, each with LayerPopped, as the console does
+ *     (M_ForceMenuOff): when one starts a game, loads or saves one, joins or starts a server, or opens the console; a
+ *     game-mode layer stays, and its held keys are cancelled;
+ *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) do the same when a layer
+ *     that takes input or a menu is on the stack. From the game they take no layer off and cancel no key.
  * Names: LayerDrawing is called during the drawing of the screen; the other calls once their event has happened.
  * Threads: the main thread only, for the calls and for the functions below.
  * Errors: a registrant never ends by Com_Error, its own or one raised by an upstream function it calls; it prints its
@@ -160,7 +176,8 @@ See the GNU General Public License for more details.
  * Layers stay registered, and on the stack, across a renderer restart and a map change. A disconnect clears every layer,
  * but not when the client is already disconnected: a game-mode layer pushed then stays until the next disconnect.
  * A push may come from server text: it can come from the module's own command run by the server's text (KP-RFC 0001
- * section 10). A layer meant to open only at the player's request checks Cmd_FromServer () first.
+ * section 10). A module pushes a layer meant for the player alone from a command, which asks Cmd_FromServer (), not
+ * from the value of a console variable: server text can set a variable.
  * Cost when unused: while no layer is on the stack, a test of the stack for each key, character, mouse motion and
  * frame.
  * Absence: KP_HAVE_SCREEN_LAYERS is defined while screen layers exist.
@@ -194,7 +211,7 @@ typedef struct
 	float	pointer_x, pointer_y;			// where the pointer is, in the layer's units; -1, -1 when not known
 	// read-only, from here on (the engine fills them in; a module built with an older header does not see them)
 	float	console_scale;					// pixels per unit of the console's text (con_scale, 1 or more): the console's own scale, not the layer's
-	float	chat_top_y;						// the y of the top of the chat lines now drawn, in the layer's units; where a new line would start when none is shown; -1 when the chat is part of the notify lines (cl_oldchat)
+	float	chat_top_y;						// the y of the top of the chat lines now drawn, in the layer's units; where a new line would start when none is shown; -1 when the chat is part of the notify lines (cl_oldchat); every other value, a negative one too, is the position, divided by the scale
 } kpscreen_t;
 
 typedef struct
