@@ -687,50 +687,53 @@ Table of Contents
       input component owning the decision of where a key goes.  All
       calls are on the main thread.
 
-   Frame events:  A module registers to be called at four moments of
-      the client's frame, named as Section 7.2 requires.
-      SceneAssembling comes after the scene of the frame is cleared
-      and before the client adds its entities, particles and lights,
-      so that the module adds its own.  SceneAssembled comes once the
-      client's entities are in the scene and before the scene is
-      sorted and rendered, so that the module inspects, changes or
-      adds entries.  HudDrawing comes after the view is drawn and
-      before the console and the menus, so that the module draws in
-      two dimensions through the renderer tables; a registrant gives,
-      as an argument of its registration, whether it is called before
-      the client's own status display, which then draws over it, or
-      after it (Section 7.2, Order).  FrameDrawn comes once in every
-      client frame, after the frame is drawn and before the sound is
-      mixed, also when no game is shown.  The three scene events come
-      once for each scene the client builds: none while a game is
-      paused, two in a stereo frame.  A frame event is a notification:
-      the registrant cannot stop the frame or other registrants, and
-      none ends by the error routine's jump (Section 7.2, Errors).
-      The entities of the scene came from a server.  Component: the
-      client's scene component.  All calls are on the main thread.
+   Frame events:  A module registers to be called at four moments of the
+      client's frame, named as Section 7.2 requires.  SceneAssembling
+      comes after the scene of the frame is cleared and before the
+      client adds its entities, particles and lights, so that the module
+      adds its own.  SceneAssembled comes once the client's entities are
+      in the scene and before the scene is sorted and rendered, so that
+      the module inspects, changes or adds entries.  HudDrawing comes
+      after the view is drawn and before the console and the menus, so
+      that the module draws in two dimensions through the renderer
+      tables; a registrant gives, as an argument of its registration,
+      whether it is called before the client's own status display, which
+      then draws over it, or after it (Section 7.2, Order).  FrameDrawn
+      comes once in every client frame, after the frame is drawn and
+      before the sound is mixed, also when no game is shown.
+      SceneAssembling and SceneAssembled come once for each scene the
+      client builds: none while a game is paused, two in a stereo frame.
+      HudDrawing comes each time the view is drawn, a paused game
+      included.  A frame event is a notification: the registrant cannot
+      stop the frame or other registrants, and none ends by the error
+      routine's jump (Section 7.2, Errors).  The entities of the scene
+      came from a server.  Component: the client's scene component.  All
+      calls are on the main thread.
 
    Entity pose data:  A module supplies the pose of a model for an
       entity in place of the pose the renderer would compute from the
       entity's animation frames.  The renderer stays in charge of
-      drawing: it asks for the pose, checks what it is given against
-      the model, and draws as it draws any entity.  A pose says where
-      each rigid piece or bone of the model has moved: a transform
-      from the model's space in a source frame, the frame the body
-      was frozen in or one that still advances, to the entity's space.
-      A model MAY carry a binding of each vertex to at most four
-      pieces with weights, given once and kept until the asset
-      sources change or the next map registration; without one, each
-      vertex goes with its own piece.  The pose MAY give a lighting
-      origin.  The renderer derives normals and culling bounds from
-      the pose, leaving out the parts the entity hides, and uses the
-      pose in every pass that draws the entity.  A module that needs
-      the model as a frame shows it (its points, the piece each
-      belongs to, and a handle that changes when the model does) asks
-      for it, whether or not the entity is drawn.  Bounds and other
-      geometry of a model at a frame are a separate capability
-      (Section 5.3).  Component: the renderer's pose component, with
-      the engine's scene component carrying the request across the
-      renderer tables.
+      drawing: it asks for the pose, checks what it is given against the
+      model, and draws as it draws any entity.  A pose says where each
+      rigid piece or bone of a body has moved, and one pose MAY serve
+      the several entities that make up one body, so that a vertex of
+      one model can follow a piece of another: a transform from the
+      model's space in a source frame, the frame the body was frozen in
+      or one that still advances, to the entity's space.  A module MAY
+      give, for a model, a binding of each vertex to at most four pieces
+      with weights, given once and kept until the asset sources change
+      or the next map registration; without one, each vertex goes with
+      its own piece.  The pose MAY give a lighting origin, which the
+      renderer then uses wherever it lights the entity.  The renderer
+      derives normals and culling bounds from the pose, leaving out the
+      parts the entity hides, and uses the pose in every pass that draws
+      the entity.  A module that needs the model as a frame shows it
+      (its points, the piece each belongs to, and a handle that changes
+      when the model does) asks for it, whether or not the entity is
+      drawn.  Bounds and other geometry of a model at a frame are a
+      separate capability (Section 5.3).  Component: the renderer's pose
+      component, with the engine's scene component carrying the request
+      across the renderer tables.
 
    Asset sources:  A module inserts a source into the resolution of
       assets by name, as Section 11 specifies.  Component: the
@@ -869,10 +872,13 @@ Table of Contents
       and the main menu, and gives in the version information of both
       programs.
 
-   file tag:  At most 8 lower-case letters and digits that replace
-      upstream's tag in the file names of the two programs and of the
-      library the build places beside them, so that the downstream
-      build can be installed beside upstream's in one game folder.
+   file tag:  At most 8 lower-case letters and digits, normally the
+      downstream's prefix in lower case, that replace upstream's own tag
+      ("kpc") in the file names of the two programs and of the library
+      the build places beside them, so that the downstream build can be
+      installed beside upstream's in one game folder.  A downstream MUST
+      NOT use upstream's tag.  Section 9's rule for file names does not
+      apply to these files.
 
    A downstream build that reaches players SHOULD carry an identity
    block, because otherwise players and server operators take it for
@@ -1648,16 +1654,17 @@ Appendix C.  Change Log
    (Section 11); B.10 resolved.  B.4 to B.7, B.12 to B.15 and B.18
    resolved as recommended.
 
-   Draft -03 (2026-12-19): from the downstream's second review.  A
-   fourth frame event, FrameDrawn, after the frame is drawn, and the
-   scene events once per scene built (Section 7.3).  What a pose
-   gives: transforms of pieces or bones from a source frame, an
-   optional binding of vertices to up to four pieces, an optional
-   lighting origin, normals and bounds derived by the renderer, and
-   the model as a frame shows it on request (Section 7.3).  The
-   identity block gains a file tag for the programs' file names, and
-   the version suffix takes up to 24 characters and shows in the
-   programs' version information (Section 8.3, Appendix A).
-   Libraries are given per program (Section 8.1).  A module reads a
-   console variable's value when it uses it, not at start-up
-   (Section 8.2).
+   Draft -03 (2026-12-19): from the downstream's second review, and a
+   fourth frame event, FrameDrawn, after the frame is drawn; the scene
+   events come once per scene built, HudDrawing whenever the view is
+   drawn (Section 7.3).  One pose can serve the several entities of one
+   body (Section 7.3).  What a pose gives: transforms of pieces or bones
+   from a source frame, an optional binding of vertices to up to four
+   pieces, an optional lighting origin, normals and bounds derived by
+   the renderer, and the model as a frame shows it on request
+   (Section 7.3).  The identity block gains a file tag for the programs'
+   file names, and the version suffix takes up to 24 characters and
+   shows in the programs' version information (Section 8.3, Appendix A).
+   Include folders, definitions and libraries are given per program
+   (Section 8.1).  A module reads a console variable's value when it
+   uses it, not at start-up (Section 8.2).
