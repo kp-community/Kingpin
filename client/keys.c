@@ -993,37 +993,54 @@ void Key_Init (void)
 
 /*
 ===================
-Key_Event
+Key_WheelScroll
 
-Called by the system between frames for both key up and key down events
-Should NOT be called during an interrupt!
+The mouse wheel scrolls the console; true when it did
 ===================
 */
-void Key_Event (int key, qboolean down, unsigned time)
+static qboolean Key_WheelScroll (int key, qboolean down)
 {
-	char	*kb;
-	char	cmd[1024];
-
-	if (in_script->value)
-		return;
-
 	// the wheel scrolls the console like PgUp and PgDn whenever the console is shown
 	if ((key == K_MWHEELUP || key == K_MWHEELDOWN)
 		&& (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active)))
 	{
 		if (down)
 			Key_Console (key == K_MWHEELUP ? K_PGUP : K_PGDN);
-		return;
+		return true;
 	}
 
+	return false;
+}
+
+/*
+===================
+Key_WheelDemo
+
+While a demo plays the mouse wheel controls it; true when it did
+===================
+*/
+static qboolean Key_WheelDemo (int key, qboolean down)
+{
 	// while a demo plays the wheel controls it (cl_demoplay.c)
 	if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && cls.key_dest == key_game && SV_DemoPlaying ())
 	{
 		if (down)
 			CL_DemoWheel (key == K_MWHEELUP ? 1 : -1, keydown[K_SHIFT], keydown[K_CTRL]);
-		return;
+		return true;
 	}
 
+	return false;
+}
+
+/*
+===================
+Key_Repeat
+
+Counts the key's presses; true when it is an auto-repeat the game ignores
+===================
+*/
+static qboolean Key_Repeat (int key, qboolean down)
+{
 	// update auto-repeat status
 	if (down)
 	{
@@ -1031,29 +1048,34 @@ void Key_Event (int key, qboolean down, unsigned time)
 		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
 		if (cls.key_dest == key_game && cls.state == ca_active
 			&& key_repeats[key] > 1)
-			return;
-			
-		if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
-			Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
+			return true;
 	}
 	else
 	{
 		key_repeats[key] = 0;
+		if (key == K_MOUSE1)
+			CL_ViewDrag (false);		// a demo's view is turned by hand while the left button is held
 	}
 
-	if (key == K_MOUSE1)
-		CL_ViewDrag (down);		// a demo's view is turned by hand while the left button is held
+	return false;
+}
 
-	if (key == K_SHIFT)
-		shift_down = down;
+/*
+===================
+Key_EngineKey
 
+The keys the engine keeps for itself, the console key and win_f12quit's F12; true when it took the event
+===================
+*/
+static qboolean Key_EngineKey (int key, qboolean down)
+{
 	// console key is hardcoded, so the user can never unbind it
 	if (key == '`' || key == '~')
 	{
 		if (!down)
-			return;
+			return true;
 		Con_ToggleConsole_f ();
-		return;
+		return true;
 	}
 
 	// win_f12quit (as the community patch's "allow f12 to quit"; the patch's cvar name is not known): F12 quits whatever it is bound to
@@ -1066,12 +1088,24 @@ void Key_Event (int key, qboolean down, unsigned time)
 		if (win_f12quit->value)
 		{
 			Cbuf_AddText ("quit\n");
-			return;
+			return true;
 		}
 	}
 
+	return false;
+}
+
+/*
+===================
+Key_SendArrow
+
+An arrow key reaches the game as a command
+===================
+*/
+static void Key_SendArrow (int key)
+{
 	// the arrow keys reach the game as commands when cl_sendarrows is set or a server runs in this process
-	if (down && key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
+	if (key_repeats[key] == 1 && (cl_sendarrows->value || Com_ServerState ()))
 	{
 		if (key == K_LEFTARROW)
 			Cbuf_AddText ("cmd leftarrow\n");
@@ -1082,52 +1116,93 @@ void Key_Event (int key, qboolean down, unsigned time)
 		else if (key == K_DOWNARROW)
 			Cbuf_AddText ("cmd downarrow\n");
 	}
+}
 
-	// menu key is hardcoded, so the user can never unbind it
-	if (key == K_ESCAPE)
-	{
-		if (cls.key_dest == key_menu)
-		{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
-			KP_ScreenLayersKey (key, down, key_repeats[key] - 1);
-			return;
-		}
-		if (!down)
-			return;
+/*
+===================
+Key_Extras
 
-		// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
-		if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
-		{	// put away help computer / inventory
-			Cbuf_AddText ("cmd putaway\n");
-			return;
-		}
-		switch (cls.key_dest)
-		{
-		case key_message:
-			Key_Message (key);
-			break;
-		case key_game:
-		case key_console:
-			M_Menu_Main_f ();
-			break;
-		default:
-			Com_Error (ERR_FATAL, "Bad cls.key_dest");
-		}
+What a key press does besides its binding: names an unbound mouse button, starts a demo's view drag, sends an arrow key
+===================
+*/
+static void Key_Extras (int key)
+{
+	if (key >= 200 && !keybindings[key] && key_repeats[key] == 1)
+		Com_Printf ("%s is unbound, hit F4 to set.\n", Key_KeynumToString (key) );
+
+	if (key == K_MOUSE1)
+		CL_ViewDrag (true);		// a demo's view is turned by hand while the left button is held
+
+	Key_SendArrow (key);
+}
+
+/*
+===================
+Key_EscapePressed
+
+The menu key pressed with no menu open: puts away the inventory or help computer, or opens the main menu
+===================
+*/
+static void Key_EscapePressed (void)
+{
+	// layout bit 1 is the scoreboard; 2 and 4 are the inventory and the help computer
+	if ((cl.frame.playerstate.stats[STAT_LAYOUTS] & (2 | 4)) && cls.key_dest == key_game)
+	{	// put away help computer / inventory
+		Cbuf_AddText ("cmd putaway\n");
 		return;
 	}
+	switch (cls.key_dest)
+	{
+	case key_message:
+		Key_Message (K_ESCAPE);
+		break;
+	case key_game:
+	case key_console:
+		M_Menu_Main_f ();
+		break;
+	default:
+		Com_Error (ERR_FATAL, "Bad cls.key_dest");
+	}
+}
+
+/*
+===================
+Key_Escape
+
+The menu key's press or release: the menu on top gets both
+===================
+*/
+static void Key_Escape (qboolean down)
+{
+	// menu key is hardcoded, so the user can never unbind it
+	if (cls.key_dest == key_menu)
+	{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
+		KP_ScreenLayersKey (K_ESCAPE, down, key_repeats[K_ESCAPE] - 1);
+		return;
+	}
+	if (!down)
+		return;
+
+	Key_EscapePressed ();
+}
+
+/*
+===================
+Key_Released
+
+A key's release: the top layer's, then the -command of a + binding (and of the shifted key's), even in console mode
+===================
+*/
+static void Key_Released (int key, unsigned time)
+{
+	char	*kb;
+	char	cmd[1024];
 
 	// track if any key is down for BUTTON_ANY
-	keydown[key] = down;
-	if (down)
-	{
-		if (key_repeats[key] == 1)
-			anykeydown++;
-	}
-	else
-	{
-		anykeydown--;
-		if (anykeydown < 0)
-			anykeydown = 0;
-	}
+	keydown[key] = false;
+	anykeydown--;
+	if (anykeydown < 0)
+		anykeydown = 0;
 
 //
 // key up events only generate commands if the game key binding is
@@ -1136,56 +1211,78 @@ void Key_Event (int key, qboolean down, unsigned time)
 // switch.  Button commands include the kenum as a parameter, so multiple
 // downs can be matched with ups
 //
-	if (!down)
+	KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
+	kb = keybindings[key];
+	if (kb && kb[0] == '+')
 	{
-		KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
-		kb = keybindings[key];
+		Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
+		Key_AddBindingText (key, cmd);
+	}
+	if (keyshift[key] != key)
+	{
+		kb = keybindings[keyshift[key]];
 		if (kb && kb[0] == '+')
 		{
 			Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-			Key_AddBindingText (key, cmd);
+			Key_AddBindingText (keyshift[key], cmd);
 		}
-		if (keyshift[key] != key)
-		{
-			kb = keybindings[keyshift[key]];
-			if (kb && kb[0] == '+')
-			{
-				Com_sprintf (cmd, sizeof(cmd), "-%s %i %i\n", kb+1, key, time);
-				Key_AddBindingText (keyshift[key], cmd);
-			}
-		}
-		return;
 	}
+}
 
-//
-// if not a consolekey, send to the interpreter no matter what mode is
-//
-	if ( (cls.key_dest == key_menu && menubound[key] && M_MenuShown ())
+/*
+===================
+Key_BindingRuns
+
+Whether a pressed key goes to the interpreter instead of the menu, the console or the chat prompt
+===================
+*/
+static qboolean Key_BindingRuns (int key)
+{
+	// if not a consolekey, send to the interpreter no matter what mode is
+	return (cls.key_dest == key_menu && menubound[key] && M_MenuShown ())
 	|| (cls.key_dest == key_console && !consolekeys[key])
-	|| (cls.key_dest == key_game && ( cls.state == ca_active || !consolekeys[key] ) ) )
+	|| (cls.key_dest == key_game && ( cls.state == ca_active || !consolekeys[key] ) );
+}
+
+/*
+===================
+Key_RunBinding
+
+Queues a pressed key's binding; a + command gets the key number and the time as parameters
+===================
+*/
+static void Key_RunBinding (int key, unsigned time)
+{
+	char	*kb;
+	char	cmd[1024];
+
+	kb = keybindings[key];
+	if (kb)
 	{
-		kb = keybindings[key];
-		if (kb)
-		{
-			if (kb[0] == '+')
-			{	// button commands add keynum and time as a parm
-				Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
-				Key_AddBindingText (key, cmd);
-				if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
-					CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
-			}
-			else
-			{
-				Key_AddBindingText (key, kb);
-				Key_AddBindingText (key, "\n");
-			}
+		if (kb[0] == '+')
+		{	// button commands add keynum and time as a parm
+			Com_sprintf (cmd, sizeof(cmd), "%s %i %i\n", kb, key, time);
+			Key_AddBindingText (key, cmd);
+			if (!strncmp (kb, "+attack", 7) && cls.key_dest == key_game)
+				CL_NetStats_FirePressed (true);		// net.shot times the press from the key event (cl_netstats.c)
 		}
-		return;
+		else
+		{
+			Key_AddBindingText (key, kb);
+			Key_AddBindingText (key, "\n");
+		}
 	}
+}
 
-	if (!down)
-		return;		// other systems only care about key down events
+/*
+===================
+Key_Typed
 
+A pressed key no binding took: the menu on top, the chat prompt or the console gets it
+===================
+*/
+static void Key_Typed (int key)
+{
 	if (cls.key_dest == key_menu)
 	{	// the key as the keyboard's place gives it: a menu applies shift itself (Key_Shifted)
 		KP_ScreenLayersKey (key, true, key_repeats[key] - 1);
@@ -1208,6 +1305,54 @@ void Key_Event (int key, qboolean down, unsigned time)
 	default:
 		Com_Error (ERR_FATAL, "Bad cls.key_dest");
 	}
+}
+
+/*
+===================
+Key_Event
+
+Called by the system between frames for both key up and key down events
+Should NOT be called during an interrupt!
+===================
+*/
+void Key_Event (int key, qboolean down, unsigned time)
+{
+	if (in_script->value || Key_WheelScroll (key, down) || Key_WheelDemo (key, down))
+		return;
+
+	if (Key_Repeat (key, down))
+		return;
+
+	if (key == K_SHIFT)
+		shift_down = down;
+
+	if (Key_EngineKey (key, down))
+		return;
+
+	if (down)
+		Key_Extras (key);
+
+	if (key == K_ESCAPE)
+	{
+		Key_Escape (down);
+		return;
+	}
+
+	if (!down)
+	{
+		Key_Released (key, time);
+		return;
+	}
+
+	// track if any key is down for BUTTON_ANY
+	keydown[key] = true;
+	if (key_repeats[key] == 1)
+		anykeydown++;
+
+	if (Key_BindingRuns (key))
+		Key_RunBinding (key, time);
+	else
+		Key_Typed (key);
 }
 
 /*
