@@ -1335,7 +1335,6 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
-		CL_AddCasings ();
 		V_SceneEnd ();
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;

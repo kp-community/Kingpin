@@ -1820,8 +1820,6 @@ void CL_AddPacketEntities (frame_t *frame)
 	int pt1;
 	int					anim_handle;
 
-	CL_CasingsHideBegin ();
-
 	// bonus items rotate at a fixed rate
 	spin = cl.time/10;
 	autorotate = anglemod(spin);

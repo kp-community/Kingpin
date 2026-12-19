@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  *     with its casing model and impact sounds (a rejected file prints its errors and one summary line, and its events then do nothing);
  *   - CL_CasingEvent (CL_AnimFireEvents): an eject event of the view weapon becomes a pending ejection at its display time;
  *   - CL_CasingsGun (CL_AddViewWeapon): what the weapon looked like this frame (the port is mapped from it);
- *   - CL_AddCasings (V_RenderView, after the field of view is known): the pending ejections become casings, every casing advances on its own fixed
+ *   - CL_AddCasings (SceneEnd, registered in CL_CasingsInit; the field of view is known): the pending ejections become casings, every casing advances on its own fixed
  *     steps (the trace is the world and the frame's brush models), impacts make sounds, and the casings are drawn as ordinary entities, last in the list.
  * No casing exists without an X.eject: every hook is a test of a count.
  */
@@ -293,7 +293,7 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 }
 
 // the model index the packet entities skip while the view weapon has an ejector with `hide model`
-void CL_CasingsHideBegin (void)
+static void CL_CasingsHideBegin (void *user, const kpframe_t *frame)
 {
 	const ranim_def_t			*d;
 	ejector_t					*e;
@@ -503,7 +503,7 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk)
 }
 
 // V_RenderView, after V_AdjustFov: the casings of this frame
-void CL_AddCasings (void)
+static void CL_AddCasings (void *user, const kpframe_t *frame)
 {
 	cas_view_t	view;
 	int			have_view = 0, i, k, gravity;
@@ -676,6 +676,8 @@ static void CL_CasingEject_f (void)
 	}
 }
 
+static const kpframeevents_t cas_events = { .SceneBegin = CL_CasingsHideBegin, .SceneEnd = CL_AddCasings };
+
 void CL_CasingsInit (void)
 {
 	cl_casings = Cvar_Get ("cl_casings", "1", CVAR_ARCHIVE);
@@ -686,4 +688,5 @@ void CL_CasingsInit (void)
 	cl_casinghandoff = Cvar_Get ("cl_casinghandoff", "250", CVAR_ARCHIVE);	// ms from the weapon's projection to the world's; 0 = in the world's projection from the start
 	Cmd_AddCommand ("cl_casingeject", CL_CasingEject_f);
 	Cmd_AddCommand ("cl_casinglist", CL_CasingList_f);
+	KP_FrameEventsAdd (&cas_events, NULL);
 }

@@ -603,10 +603,8 @@ void CL_CasingsInit (void);
 void CL_CasingsLoad (void);				// the X.eject files of the map's weapons, with the map
 void CL_CasingEvent (const char *eject_name, int t_ms);
 void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);
-void CL_CasingsHideBegin (void);
 extern	int		ej_hide_active;			// a model index to skip (0: none)
 int CL_CasingHidden (int modelindex);
-void CL_AddCasings (void);				// after the fovs are known, last in the entity list
 
 //
 // cl_main
