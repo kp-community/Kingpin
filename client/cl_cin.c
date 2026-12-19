@@ -594,8 +594,8 @@ qboolean SCR_DrawCinematic (void)
 		return false;
 	}
 
-	if (cls.key_dest == key_menu)
-	{	// blank screen and pause if menu is up
+	if (M_MenuShown ())
+	{	// blank screen and pause if one of upstream's menus is up (a module's layer does not pause the game)
 		re.CinematicSetPalette(NULL);
 		cl.cinematicpalette_active = false;
 		return true;

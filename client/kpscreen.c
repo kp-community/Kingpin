@@ -18,11 +18,10 @@ See the GNU General Public License for more details.
 #include "kpscreen.h"
 
 #define MAX_REGISTRANTS		16	// modules'
-#define MAX_UPSTREAM		32	// upstream's own (the menus), apart from the modules' so that a full table cannot refuse them
 #define MAX_STACK			16
 
-// the end of a member in the struct, as REFEX_END in ref_ex.h: a registration of at least this size has the member
-#define CALL_END(m)		(offsetof (kpscreenlayer_t, m) + sizeof (((kpscreenlayer_t *)0)->m))
+// a registration of at least this size has the member (ref_ex.h)
+#define CALL_END(m)		REFEX_END (kpscreenlayer_t, m)
 
 typedef struct
 {
@@ -38,7 +37,7 @@ typedef struct
 	int				flags;		// the pointer mode (kppointer_t, or KP_POINTER_GAME) and KP_LAYER_OVER
 } layer_t;
 
-static registrant_t	regs[MAX_UPSTREAM + MAX_REGISTRANTS];	// upstream's first
+static registrant_t	regs[KP_MAX_UPSTREAM_LAYERS + MAX_REGISTRANTS];	// upstream's first
 static int			last_handle;	// handles are never reused
 static layer_t		stack[MAX_STACK];
 static int			depth;
@@ -115,12 +114,12 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 
 int KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user)
 {
-	return Add (layer, user, MAX_UPSTREAM, MAX_REGISTRANTS);
+	return Add (layer, user, KP_MAX_UPSTREAM_LAYERS, MAX_REGISTRANTS);
 }
 
 int KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user)
 {
-	return Add (layer, user, 0, MAX_UPSTREAM);
+	return Add (layer, user, 0, KP_MAX_UPSTREAM_LAYERS);
 }
 
 // the top layer lets go of every key it holds: KeyCancelled for each

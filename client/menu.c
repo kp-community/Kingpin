@@ -95,9 +95,7 @@ typedef struct
 	int			handle;
 } menulayer_t;
 
-#define	MAX_MENUS	24
-
-static menulayer_t	m_menus[MAX_MENUS];
+static menulayer_t	m_menus[KP_MAX_UPSTREAM_LAYERS];
 static int			m_nummenus;
 
 static void M_LayerDrawing (void *user, const kpscreen_t *screen);
@@ -172,9 +170,9 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	m = &m_menus[i];
 	if (i == m_nummenus)
 	{
-		if (m_nummenus == MAX_MENUS)
+		if (m_nummenus == KP_MAX_UPSTREAM_LAYERS)
 		{
-			Com_Printf ("M_PushMenu: more than %i menus, this one is not opened\n", MAX_MENUS);
+			Com_Printf ("M_PushMenu: more than %i menus, this one is not opened\n", KP_MAX_UPSTREAM_LAYERS);
 			return;
 		}
 		m->draw = draw;
@@ -219,12 +217,8 @@ layer leaves the stack, modules' included.
 */
 void M_ForceMenuOff (void)
 {
-	static qboolean	closing;	// the escape key below pops the menu, which comes back here when it was the last
 	const menulayer_t	*top = M_TopMenu ();
 
-	if (closing)
-		return;
-	closing = true;
 	m_mainmenu_active = 0;
 	if (top)
 	{
@@ -236,7 +230,6 @@ void M_ForceMenuOff (void)
 	cls.key_dest = key_game;
 	Key_ClearStates ();
 	Cvar_Set ("paused", "0");
-	closing = false;
 }
 
 void M_PopMenu (void)

@@ -137,9 +137,10 @@ int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
 
 // the client's side: not for modules.
-// Upstream's own layers (the menus, up to 32 apart from the modules' 16, so a full table of modules cannot refuse them)
-// are registered as a module's are; they alone may be pushed with KP_POINTER_GAME, which leaves the mouse as the game
-// has it under a menu.
+// Upstream's own layers (the menus, KP_MAX_UPSTREAM_LAYERS of them, apart from the modules' 16, so a full table of
+// modules cannot refuse them) are registered as a module's are; they alone may be pushed with KP_POINTER_GAME, which
+// leaves the mouse as the game has it under a menu.
+#define KP_MAX_UPSTREAM_LAYERS	32
 #define KP_POINTER_GAME		0
 int		KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user);
 int		KP_ScreenLayerDepth (void);		// how many layers are on the stack
