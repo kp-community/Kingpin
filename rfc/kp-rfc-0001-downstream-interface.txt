@@ -1034,8 +1034,8 @@ Table of Contents
       its public header is the reference for that declaration.  It
       states the promise level and the items of Section 7.2.
 
-   o  One downstream guide, a public page beside "README.md" in the
-      upstream repository.  It carries the three levels; the
+   o  One downstream guide, "DOWNSTREAM.md", a public page beside
+      "README.md" in the upstream repository.  It carries the three levels; the
       source-stable list and the interface number; the provisional
       extension points; the build input and the layout of an outside
       folder; the list of tolerated edits (Section 6.2); the prefix
@@ -1194,7 +1194,8 @@ Table of Contents
 
    o  A prefix MUST NOT equal, without regard to case, the text
       before the first underscore of any command or console variable
-      name that upstream has released; such prefixes are upstream's.
+      name that upstream has released, or the whole of such a name
+      that has no underscore ("fov"); such prefixes are upstream's.
 
    o  An entry is never reassigned to another party.  An entry whose
       holder has ended its project is marked as retired and stays.
@@ -1393,22 +1394,27 @@ Appendix B.  Open Issues
          in the order frame events, screen layers, asset sources,
          pose data, and settle the pose contract against two real
          users before it is declared.
+         Resolved (2026-12-19): as recommended; the pose contract is
+         settled with the downstream that reviewed this draft.
 
    B.5.  Promotion criteria.  Section 4.4 promotes a provisional point
          when its component has reached its designed shape, the
          contract test covers it and one release has passed without
          change.  Recommendation: adopt these three; they tie the
          promise to the moment the code under the point stops moving.
+         Resolved (2026-12-19): as recommended.
 
    B.6.  Home of the prefix registry.  Section 16 keeps it in the
          downstream guide.  Recommendation: keep it there, where a
          downstream already looks.
+         Resolved (2026-12-19): as recommended.
 
    B.7.  Command names in the frozen level.  Section 4.1 freezes
          released command names as well as console variable names.
          Recommendation: keep both, because configuration files and
          key bindings written for Kingpin 1.21 depend on command names
          as much as on variable names.
+         Resolved (2026-12-19): as recommended.
 
    B.8.  The interface number.  Section 4.2 gives the source-stable
          level one number in a macro; the macro's name and header are
@@ -1463,16 +1469,20 @@ Appendix B.  Open Issues
          until the release after the one that carries the retiring
          extension point or feature.  Recommendation: adopt it; one
          release is the same period Section 4.5 gives an old name.
+         Resolved (2026-12-19): as recommended.
 
    B.13. Running upstream's tests with tolerated edits.  Section 6.2
          asks this of a downstream as a SHOULD.  Recommendation: keep
          it a SHOULD; upstream cannot check it, and the list's own
          rules already keep edits away from frozen interfaces and
          trust-boundary checks.
+         Resolved (2026-12-19): as recommended.
 
    B.14. Name of the downstream guide.  Section 13 says only "beside
          README.md".  Recommendation: "DOWNSTREAM.md" at the top of
          the repository.
+         Resolved (2026-12-19): as recommended; the guide is
+         "DOWNSTREAM.md".
 
    B.15. Binary plug-ins later.  Section 3 leaves a plug-in interface
          to a later document.  The contract of Section 7.2
@@ -1483,6 +1493,8 @@ Appendix B.  Open Issues
          adopt the structure of function pointers of B.3 for a
          module's calls, because that form carries over to a plug-in
          and a fixed symbol name does not.
+         Resolved (2026-12-19): as recommended; B.3's size member
+         serves it.
 
    B.16. Build file name and build functions.  Section 8.1 makes the
          build input the only source-stable part of the build files,
@@ -1509,6 +1521,7 @@ Appendix B.  Open Issues
          variable names; a name such as "fov" has none.
          Recommendation: such a name counts whole, so "FOV" cannot be
          registered as a prefix.
+         Resolved (2026-12-19): as recommended.
 
    B.19. Game-folder change in the renderer.  Section 8.2 marks the
          renderer restart call as engine only but says nothing of the
@@ -1583,4 +1596,5 @@ Appendix C.  Change Log
    only through its defaults file, and names a held-key command pair
    as button-name (Section 9).  A source reads another asset from the
    sources after it, with its origin; the origin values are the
-   virtual file system's own (Section 11); B.10 resolved.
+   virtual file system's own (Section 11); B.10 resolved.  B.4 to
+   B.7, B.12 to B.15 and B.18 resolved as recommended.
