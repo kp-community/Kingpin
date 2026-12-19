@@ -39,8 +39,8 @@ See the GNU General Public License for more details.
  *                   the rest of the stack (the console opened, the client disconnected). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
  * The engine decides where input goes, before any layer: the console key opens the console (which clears the stack),
- * F1 to F12 run their bindings as they do in upstream's menus, and a key released that was pressed for the game
- * still ends its binding (-attack). Every other key, character and mouse motion goes to the top layer only. Escape
+ * F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any other
+ * key), and a key released that was pressed for the game still ends its binding (-attack). Every other key, character and mouse motion goes to the top layer only. Escape
  * goes to the layer too: a layer that should close on it pops itself.
  *
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. KP_POINTER_SYSTEM shows the
