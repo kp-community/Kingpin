@@ -104,9 +104,10 @@ See the GNU General Public License for more details.
  * Detach: KP_ScreenLayerRemove with the handle KP_ScreenLayerAdd returned; the layer leaves the stack if it is on it
  * (cancelling its keys, without LayerPopped) and is not called again. Upstream's own layers (the menus) cannot be
  * removed: a call with their handle is ignored, as one with a handle that is not registered. After a module's
- * Shutdown call upstream removes the layers the module registered, taking any that are on the stack off it in the same
- * way, so that a module need not remove them there; with the log at debug level it prints one line for each module
- * that had any. A layer that belongs to no module is removed only by KP_ScreenLayerRemove.
+ * Shutdown call upstream removes the layers the module registered, taking any that are on the stack off it (their held
+ * keys are let go without a call: a module is not called after its Shutdown), so that a module need not remove them
+ * there; with the log at debug level it prints one line for each module that had any. A layer that belongs to no
+ * module is removed only by KP_ScreenLayerRemove.
  * Layers stay registered, and on the stack, across a renderer restart and a map change.
  * Cost when unused: while no layer is on the stack, a test of the stack for each key, character, mouse motion and
  * frame.

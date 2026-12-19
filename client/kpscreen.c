@@ -45,6 +45,8 @@ static int			depth;
 static int			detach_added;	// KP_ModulesAddDetach has been called
 static byte			held[256];		// the keys whose press the top layer received and whose release it has not
 
+static void RemoveModule (int module);
+
 static registrant_t *Find (int handle)
 {
 	int		i;
@@ -75,23 +77,6 @@ static int StackIndex (const registrant_t *r)
 static registrant_t *Top (void)
 {
 	return depth ? stack[depth - 1].reg : NULL;
-}
-
-// a module's Shutdown has ended: its layers are removed (KP_ModulesAddDetach)
-static void RemoveModule (int module)
-{
-	int		i, n = 0;
-
-	for (i = KP_MAX_UPSTREAM_LAYERS; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
-	{
-		if (regs[i].handle && regs[i].module == module)
-		{
-			KP_ScreenLayerRemove (regs[i].handle);
-			n++;
-		}
-	}
-	if (n)
-		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
 }
 
 // the member's value when the registration's size reaches it, else NULL
@@ -157,8 +142,8 @@ int KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user)
 	return Add (layer, user, 0, KP_MAX_UPSTREAM_LAYERS);
 }
 
-// the top layer lets go of every key it holds: KeyCancelled for each
-void KP_ScreenLayersCancel (void)
+// the top layer lets go of every key it holds: KeyCancelled for each when call is set
+static void CancelKeys (qboolean call)
 {
 	registrant_t	*r = Top ();
 	int		key;
@@ -169,18 +154,24 @@ void KP_ScreenLayersCancel (void)
 			continue;
 		held[key] = 0;
 		// looked up each time: a KeyCancelled may change the stack
-		if (r && r == Top () && r->calls.KeyCancelled)
+		if (call && r && r == Top () && r->calls.KeyCancelled)
 			r->calls.KeyCancelled (r->user, key);
 	}
 }
 
-// takes the entry at index i off the stack; the top's keys are cancelled first when it is the top
-static void Unstack (int i, qboolean popped)
+void KP_ScreenLayersCancel (void)
+{
+	CancelKeys (true);
+}
+
+// takes the entry at index i off the stack; the top's keys are cancelled first when it is the top (the layer is
+// called for each only when call is set)
+static void Unstack (int i, qboolean popped, qboolean call)
 {
 	registrant_t	*r = stack[i].reg;
 
 	if (i == depth - 1)
-		KP_ScreenLayersCancel ();
+		CancelKeys (call);
 	i = StackIndex (r);		// a KeyCancelled may have changed the stack
 	if (i < 0)
 		return;
@@ -192,17 +183,39 @@ static void Unstack (int i, qboolean popped)
 		r->calls.LayerPopped (r->user);
 }
 
+// takes a module's layer off the stack and out of the table; call: the layer's KeyCancelled is called
+static void Detach (registrant_t *r, qboolean call)
+{
+	int		i = StackIndex (r);
+
+	if (i >= 0)
+		Unstack (i, false, call);
+	r->handle = 0;
+}
+
 void KP_ScreenLayerRemove (int handle)
 {
 	registrant_t	*r = Find (handle);
-	int		i;
 
-	if (!r || r->upstream)		// upstream's own layers are not removed
-		return;
-	i = StackIndex (r);
-	if (i >= 0)
-		Unstack (i, false);
-	r->handle = 0;
+	if (r && !r->upstream)		// upstream's own layers are not removed
+		Detach (r, true);
+}
+
+// a module's Shutdown has ended: its layers are removed, and the module is not called any more (KP_ModulesAddDetach)
+static void RemoveModule (int module)
+{
+	int		i, n = 0;
+
+	for (i = KP_MAX_UPSTREAM_LAYERS; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
+	{
+		if (regs[i].handle && regs[i].module == module)
+		{
+			Detach (&regs[i], false);
+			n++;
+		}
+	}
+	if (n)
+		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
 }
 
 // takes layers off the stack, the top first, until r is on top (r is NULL: until the stack is empty). Each
@@ -220,7 +233,7 @@ static qboolean PopDownTo (const registrant_t *r)
 			return true;
 		if (guard == MAX_STACK * 4)
 			return false;
-		Unstack (depth - 1, true);
+		Unstack (depth - 1, true, true);
 	}
 }
 
@@ -294,7 +307,7 @@ void KP_ScreenLayerPop (int handle)
 	int		i = r ? StackIndex (r) : -1;
 
 	if (i >= 0 && !(r->upstream && KP_ModuleCalling () >= 0))		// upstream pops its own layers
-		Unstack (i, true);
+		Unstack (i, true, true);
 }
 
 int KP_ScreenLayerStacked (int handle)

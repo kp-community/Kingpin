@@ -798,7 +798,7 @@ static void test_push_during_calls (void)
 }
 
 // a registration made during module m's call (-1: none) is removed by that module's detach, off the stack with its keys
-// cancelled and no LayerPopped, and only by it
+// let go and no call to the module (no KeyCancelled, no LayerPopped), and only by it
 static void test_detach (void)
 {
 	int		h[4];
@@ -821,9 +821,10 @@ static void test_detach (void)
 	fake_detach (7);									// a module with no layer
 	TEST_CHECK (KP_ScreenLayerDepth () == 4 && !ev_log[0]);
 	fake_detach (0);
-	TEST_CHECK (!strcmp (ev_log, "bc106 "));				// the top's key cancelled, no LayerPopped
+	TEST_CHECK (!ev_log[0]);								// the module is not called: no KeyCancelled, no LayerPopped
+	KP_ScreenLayersKey ('j', 0, 0);							// the key was let go: its release goes to nobody
 	TEST_CHECK (KP_ScreenLayerDepth () == 2 && KP_ScreenLayerStacked (h[2]) && KP_ScreenLayerStacked (h[3]));
-	TEST_CHECK (!KP_ScreenLayerStacked (h[0]) && !KP_ScreenLayerStacked (h[1]));
+	TEST_CHECK (!ev_log[0] && !KP_ScreenLayerStacked (h[0]) && !KP_ScreenLayerStacked (h[1]));
 	TEST_CHECK (KP_ScreenLayerPush (h[0], KP_POINTER_SYSTEM) == 0);		// no longer registered
 	fake_detach (1);
 	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (h[3]));		// the unattached stays
