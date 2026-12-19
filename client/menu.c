@@ -102,8 +102,10 @@ static int			m_nummenus;
 
 static void M_LayerDrawing (void *user, const kpscreen_t *screen);
 static void M_KeyPressed (void *user, int key, int repeat);
+static void M_LayerPopped (void *user);
 
-static const kpscreenlayer_t	m_layer = { KPSCREENLAYER_INIT, .LayerDrawing = M_LayerDrawing, .KeyPressed = M_KeyPressed };
+static const kpscreenlayer_t	m_layer = { KPSCREENLAYER_INIT, .LayerDrawing = M_LayerDrawing, .KeyPressed = M_KeyPressed,
+	.LayerPopped = M_LayerPopped };
 
 // the menu on top of the stack, NULL when the top is not a menu or the stack is empty
 static const menulayer_t *M_TopMenu (void)
@@ -195,6 +197,20 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 }
 
 /*
+M_LayerPopped
+
+A menu left the stack, by whatever route (closed, or taken off by a module's layer pushed below it): once no menu is
+left on it, the main menu no longer covers the screen and the game it paused goes on
+*/
+static void M_LayerPopped (void *user)
+{
+	if (M_MenuStacked ())
+		return;
+	m_mainmenu_active = 0;
+	Cvar_Set ("paused", "0");
+}
+
+/*
 M_ForceMenuOff
 
 As in MonkeyHarris's community patch, the menu on screen gets its escape key first (so it can apply or write what it holds,
@@ -230,16 +246,10 @@ void M_PopMenu (void)
 		Com_Error (ERR_FATAL, "M_PopMenu: depth < 1");
 	KP_ScreenLayerPop (KP_ScreenLayerTop ());
 
-	if (!KP_ScreenLayerDepth ())
+	if (!M_MenuStacked ())
 	{
-		M_ForceMenuOff ();
-		m_mainmenu_active = 0;
-		S_StartLocalSound( menu_exit_sound );
-	}
-	else if (!M_MenuStacked ())
-	{	// the last menu closed over a module's layer: the game it paused goes on
-		m_mainmenu_active = 0;
-		Cvar_Set ("paused", "0");
+		if (!KP_ScreenLayerDepth ())
+			M_ForceMenuOff ();
 		S_StartLocalSound( menu_exit_sound );
 	}
 }
@@ -4792,6 +4802,7 @@ The layer on top of the menu stack, a menu or a module's
 */
 void M_Draw (void)
 {
+	m_mainmenu_active = 0;		// the main menu's drawing sets it again
 	if (cls.key_dest != key_menu)
 		return;
 
