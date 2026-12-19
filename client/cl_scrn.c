@@ -2868,7 +2868,7 @@ void SCR_UpdateScreen (void)
 			// clear any dirty part of the background
 			SCR_TileClear ();
 
-			V_RenderView ( separation[i] );
+			V_RenderView ( separation[i], i );
 
 			SCR_DrawStats ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)

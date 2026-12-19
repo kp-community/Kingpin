@@ -746,7 +746,7 @@ extern	struct model_s	*gun_model;
 
 void V_Init (void);
 void cam_pos_f (void);			// command "cam_pos", prints view origin / angles
-void V_RenderView( float stereo_separation );
+void V_RenderView( float stereo_separation, int eye );	// eye: 0; 1 for the second of a stereo frame
 void V_AddEntity (entity_t *ent);
 void V_SceneBegin (void);	// fires the SceneBegin frame event
 void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin

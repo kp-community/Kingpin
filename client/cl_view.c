@@ -1023,7 +1023,7 @@ V_RenderView
 
 ==================
 */
-void V_RenderView( float stereo_separation )
+void V_RenderView( float stereo_separation, int eye )
 {
 	int			i;
 	kp_lightflare_t	*fl;
@@ -1286,7 +1286,7 @@ void V_RenderView( float stereo_separation )
 		}
 	}
 
-	v_eye = stereo_separation > 0;
+	v_eye = eye;
 
 	// an invalid frame will just use the exact previous refdef
 	// we can't use the old frame if the video mode has changed, though...
