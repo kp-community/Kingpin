@@ -801,7 +801,8 @@ int		FS_LoadFile (char *path, void **buffer);
 #define	FS_HIT_NONE		0	// where a search of the path found a file: not found,
 #define	FS_HIT_LINK		1	// in the file a link names,
 #define	FS_HIT_FOLDER	2	// loose in a game folder,
-#define	FS_HIT_PACK		3	// in a pak file
+#define	FS_HIT_PACK		3	// in a pak file,
+#define	FS_HIT_MODULE	4	// supplied by a module (qcommon/kpassets.h)
 typedef struct
 {
 	int		kind;	// FS_HIT_*

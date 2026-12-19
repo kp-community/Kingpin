@@ -2230,10 +2230,14 @@ static int CL_RedlMove (const char *relname)
 	}
 	if (!found)
 	{
-		if (FS_LoadFile ((char *)relname, NULL) != -1)
-			Com_Printf ("redownload: %s is inside a .pak file; it cannot be replaced by a download\n", relname);
-		else
+		fsfrom_t	from;
+
+		if (FS_LoadFileFrom ((char *)relname, NULL, &from) == -1)
 			Com_Printf ("redownload: %s is not on disk\n", relname);
+		else if (from.kind == FS_HIT_MODULE)
+			Com_Printf ("redownload: %s is supplied by a module; it cannot be replaced by a download\n", relname);
+		else
+			Com_Printf ("redownload: %s is inside a .pak file; it cannot be replaced by a download\n", relname);
 	}
 	return found;
 }

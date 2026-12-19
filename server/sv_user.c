@@ -667,6 +667,7 @@ void SV_BeginDownload5_f (void)
 	if (!sv_client->download
 		|| !sv_client->downloadsize
 		|| offset < 0 || offset > sv_client->downloadsize / 1024
+		|| from.kind == FS_HIT_MODULE		// a module's asset is never sent
 		|| (SV_NameInDir (name, "maps/") && from.kind == FS_HIT_PACK))
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
@@ -772,6 +773,8 @@ void SV_BeginDownload_f(void)
 		// special check for maps, if it came from a pak file, don't allow
 		// download  ZOID
 		|| (SV_NameInDir (name, "maps/") && from.kind == FS_HIT_PACK)
+		// a module's asset is never sent
+		|| from.kind == FS_HIT_MODULE
 		// the resume offset must be inside the file
 		|| offset < 0 || offset > sv_client->downloadsize)
 	{
