@@ -312,7 +312,8 @@ Table of Contents
    downstream guide merged upstream.
 
    Upstream publishes one interface number for the whole source-stable
-   level, as a macro in a public header.  Upstream MUST raise the
+   level, the macro KP_DOWNSTREAM_API_VERSION in the public header
+   "qcommon/kpmodule.h", starting at 1.  Upstream MUST raise the
    number in any release that changes or removes a source-stable
    function incompatibly, so that a downstream can test at compile
    time which form it is building against.
@@ -344,6 +345,15 @@ Table of Contents
    public header, and usable by any downstream.  Upstream MAY change
    or remove it in any release, with the notice Section 4.5 requires
    for a provisional point.
+
+   The public header of an extension point defines, for as long as
+   the point exists, a macro named "KP_HAVE_" followed by the point's
+   name in capitals, so that a module can test for the point at
+   compile time and build without the feature when the point is
+   absent (Section 7.2, Absence).  Upstream removes the macro when it
+   withdraws the point, and keeps it when it promotes the point to
+   source-stable, because a module that tests for the point would
+   otherwise take it for withdrawn.
 
    Upstream offers extension points early and provisional, before the
    upstream component behind them is built, because an extension
@@ -1297,6 +1307,9 @@ Appendix B.  Open Issues
          extension point, because both programs of a downstream build
          come from one upstream revision; name it with the first
          public header.
+         Resolved (2026-12-19): one number,
+         KP_DOWNSTREAM_API_VERSION in "qcommon/kpmodule.h", starting
+         at 1, added with that header (Section 4.2).
 
    B.9.  Refusing server text for a downstream command.  Section 10
          allows by default and gives a downstream no way to put its
@@ -1361,6 +1374,10 @@ Appendix B.  Open Issues
          for provisional points.  Recommendation: one macro per
          provisional point, defined by its public header while the
          point exists, so that a module can test for it.
+         Resolved (2026-12-19): "KP_HAVE_" and the point's name,
+         defined with the point, removed if it is withdrawn and kept if
+         it is promoted (Section 4.4).  The calls of the start-up list
+         have none: a module cannot be built without them.
 
    B.18. Released names without an underscore.  Section 16 reserves
          the text before the first underscore of released command and
@@ -1413,3 +1430,6 @@ Appendix C.  Change Log
    (Section 8.2, Appendix A).  B.19 resolved.  A module's calls are
    one structure per part, named in the build file, its size as the
    first member (Sections 8.1 and 8.2, Appendix A); B.3 resolved.
+   The interface number is KP_DOWNSTREAM_API_VERSION (Section 4.2),
+   and each extension point has a "KP_HAVE_" macro while it exists
+   (Section 4.4); B.8 and B.17 resolved.
