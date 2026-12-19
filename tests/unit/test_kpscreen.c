@@ -129,6 +129,17 @@ static void Start (void)
 	ev_log[0] = 0;
 }
 
+// how many times the fake log has the text
+static int Count_Lines (const char *what)
+{
+	const char	*p;
+	int		n = 0;
+
+	for (p = fake_log; (p = strstr (p, what)) != NULL; p++)
+		n++;
+	return n;
+}
+
 static void Remove_All (const int *h, int n)
 {
 	int		i;
@@ -820,6 +831,28 @@ static void test_detach (void)
 	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
 }
 
+// KP_ScreenLayerRemove with the handle of one of upstream's layers is ignored: it stays registered and on the stack
+static void test_remove_not_upstream (void)
+{
+	int		u, m;
+
+	Start ();
+	u = KP_ScreenLayerAddUpstream (&full, &letters[0]);
+	m = Add_Letter (1);
+	TEST_CHECK (u > 0 && m > u);
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_GAME) == 1);
+	fake_module_calling = 0;
+	KP_ScreenLayerRemove (u);
+	fake_module_calling = -1;
+	KP_ScreenLayerRemove (u);
+	TEST_CHECK (KP_ScreenLayerOnTop (u));
+	TEST_CHECK (!Count_Lines ("screen layers"));
+	KP_ScreenLayerRemove (m);
+	TEST_CHECK (KP_ScreenLayerPush (m, KP_POINTER_SYSTEM) == 0);	// a module's own is removed
+	KP_ScreenLayerPop (u);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -835,5 +868,6 @@ TEST_LIST = {
 	{ "draw_over_changes", test_draw_over_changes },
 	{ "push_during_calls", test_push_during_calls },
 	{ "detach", test_detach },
+	{ "remove_not_upstream", test_remove_not_upstream },
 	{ NULL, NULL }
 };

@@ -187,7 +187,7 @@ void KP_ScreenLayerRemove (int handle)
 	registrant_t	*r = Find (handle);
 	int		i;
 
-	if (!r)
+	if (!r || r->upstream)		// upstream's own layers are not removed
 		return;
 	i = StackIndex (r);
 	if (i >= 0)

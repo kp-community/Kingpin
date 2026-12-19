@@ -97,7 +97,8 @@ See the GNU General Public License for more details.
  * Changes during a call: a registrant may push, pop, add and remove layers from any of its calls, its own included;
  * the call that is running ends normally, and the next event goes to whichever layer is then on top.
  * Detach: KP_ScreenLayerRemove with the handle KP_ScreenLayerAdd returned; the layer leaves the stack if it is on it
- * (cancelling its keys, without LayerPopped) and is not called again. After a module's Shutdown call upstream removes
+ * (cancelling its keys, without LayerPopped) and is not called again. Upstream's own layers (the menus) cannot be
+ * removed: a call with their handle is ignored, as one with a handle that is not registered. After a module's Shutdown call upstream removes
  * the layers the module registered, taking any that are on the stack off it in the same way, so that a module need
  * not remove them there. A layer that belongs to no module is removed only by KP_ScreenLayerRemove.
  * Layers stay registered, and on the stack, across a renderer restart and a map change.
@@ -150,7 +151,7 @@ typedef struct
 
 // a handle above 0; 0 when refused (a line is printed)
 int		KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user);
-// off the stack and not called again; a handle that is not registered is ignored
+// off the stack and not called again; a handle that is not registered, or is upstream's own, is ignored
 void	KP_ScreenLayerRemove (int handle);
 // flags: a kppointer_t, with KP_LAYER_OVER or not. 1 on top; 0 refused (a line is printed)
 int		KP_ScreenLayerPush (int handle, int flags);
