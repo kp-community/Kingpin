@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0001
-Category: Standards Track                                      Draft -02
+Category: Standards Track                                      Draft -03
 Updates: none                                              December 2026
 
 
@@ -687,7 +687,7 @@ Table of Contents
       input component owning the decision of where a key goes.  All
       calls are on the main thread.
 
-   Frame events:  A module registers to be called at three moments of
+   Frame events:  A module registers to be called at four moments of
       the client's frame, named as Section 7.2 requires.
       SceneAssembling comes after the scene of the frame is cleared
       and before the client adds its entities, particles and lights,
@@ -699,7 +699,11 @@ Table of Contents
       two dimensions through the renderer tables; a registrant gives,
       as an argument of its registration, whether it is called before
       the client's own status display, which then draws over it, or
-      after it (Section 7.2, Order).  A frame event is a notification:
+      after it (Section 7.2, Order).  FrameDrawn comes once in every
+      client frame, after the frame is drawn and before the sound is
+      mixed, also when no game is shown.  The three scene events come
+      once for each scene the client builds: none while a game is
+      paused, two in a stereo frame.  A frame event is a notification:
       the registrant cannot stop the frame or other registrants, and
       none ends by the error routine's jump (Section 7.2, Errors).
       The entities of the scene came from a server.  Component: the
@@ -709,9 +713,24 @@ Table of Contents
       entity in place of the pose the renderer would compute from the
       entity's animation frames.  The renderer stays in charge of
       drawing: it asks for the pose, checks what it is given against
-      the model, and draws as it draws any entity.  Component: the
-      renderer's pose component, with the engine's scene component
-      carrying the request across the renderer tables.
+      the model, and draws as it draws any entity.  A pose says where
+      each rigid piece or bone of the model has moved: a transform
+      from the model's space in a source frame, the frame the body
+      was frozen in or one that still advances, to the entity's space.
+      A model MAY carry a binding of each vertex to at most four
+      pieces with weights, given once and kept until the asset
+      sources change or the next map registration; without one, each
+      vertex goes with its own piece.  The pose MAY give a lighting
+      origin.  The renderer derives normals and culling bounds from
+      the pose, leaving out the parts the entity hides, and uses the
+      pose in every pass that draws the entity.  A module that needs
+      the model as a frame shows it (its points, the piece each
+      belongs to, and a handle that changes when the model does) asks
+      for it, whether or not the entity is drawn.  Bounds and other
+      geometry of a model at a frame are a separate capability
+      (Section 5.3).  Component: the renderer's pose component, with
+      the engine's scene component carrying the request across the
+      renderer tables.
 
    Asset sources:  A module inserts a source into the resolution of
       assets by name, as Section 11 specifies.  Component: the
@@ -728,13 +747,13 @@ Table of Contents
 
    Each outside folder holds one small build file, named
    "kp-downstream.cmake".  The build file calls the build function
-   kp_downstream_module once: it names the downstream module, lists
-   the module's own files for the engine and for the renderer, names
-   the structure of calls of each part (Section 8.2), and MAY give
-   the include folders, definitions and libraries that those own
-   files need.  It MAY name a defaults file of the module: a
-   configuration file, found by name in the game folders, that gives
-   the module's starting values for console variables, upstream's
+   kp_downstream_module once: it names the downstream module, lists the
+   module's own files for the engine and for the renderer, names the
+   structure of calls of each part (Section 8.2), and MAY give the
+   include folders, definitions and libraries that those own files need,
+   for each program separately.  It MAY name a defaults file of the
+   module: a configuration file, found by name in the game folders, that
+   gives the module's starting values for console variables, upstream's
    among them (Section 9).  It MAY call the build function
    kp_downstream_identity to give the identity block of Section 8.3.
 
@@ -777,7 +796,9 @@ Table of Contents
       files are read; the client, the server and the renderer are not
       started yet.  In the renderer, called each time the renderer
       library is initialised.  In this call the module registers its
-      commands, console variables and registrants.
+      commands, console variables and registrants.  The player's
+      configuration has not been read yet, so a module reads the
+      value of a console variable when it uses it, not here.
 
    Shutdown:  In the engine, called once, on an orderly quit, before
       the server and the client shut down; it is not called after a
@@ -843,13 +864,21 @@ Table of Contents
 
    window title:  The title of the game window.
 
-   version suffix:  A short text appended to the release that the
-      engine prints at start-up and shows on the console and the main
-      menu.
+   version suffix:  A text of at most 24 characters appended to the
+      release that the engine prints at start-up, shows on the console
+      and the main menu, and gives in the version information of both
+      programs.
+
+   file tag:  At most 8 lower-case letters and digits that replace
+      upstream's tag in the file names of the two programs and of the
+      library the build places beside them, so that the downstream
+      build can be installed beside upstream's in one game folder.
 
    A downstream build that reaches players SHOULD carry an identity
    block, because otherwise players and server operators take it for
-   upstream's build and report its faults to upstream.
+   upstream's build and report its faults to upstream, and SHOULD
+   give a file tag, because otherwise installing it replaces
+   upstream's programs in the same game folder.
 
    The identity block changes nothing that a program on the other
    side of a frozen interface reads.  The "version" console variable
@@ -1274,7 +1303,8 @@ Appendix A.  Example
      kp_downstream_identity (
          NAME            "Example Kingpin"
          WINDOW_TITLE    "Example Kingpin"
-         VERSION_SUFFIX  "example 0.1")
+         VERSION_SUFFIX  "example 0.1"
+         FILE_TAG        "example")
 
    The engine part of the module registers two console variables and
    one command at start-up; the second variable announces the module
@@ -1617,3 +1647,17 @@ Appendix C.  Change Log
    origin; the origin values are the virtual file system's own
    (Section 11); B.10 resolved.  B.4 to B.7, B.12 to B.15 and B.18
    resolved as recommended.
+
+   Draft -03 (2026-12-19): from the downstream's second review.  A
+   fourth frame event, FrameDrawn, after the frame is drawn, and the
+   scene events once per scene built (Section 7.3).  What a pose
+   gives: transforms of pieces or bones from a source frame, an
+   optional binding of vertices to up to four pieces, an optional
+   lighting origin, normals and bounds derived by the renderer, and
+   the model as a frame shows it on request (Section 7.3).  The
+   identity block gains a file tag for the programs' file names, and
+   the version suffix takes up to 24 characters and shows in the
+   programs' version information (Section 8.3, Appendix A).
+   Libraries are given per program (Section 8.1).  A module reads a
+   console variable's value when it uses it, not at start-up
+   (Section 8.2).
