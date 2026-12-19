@@ -1501,13 +1501,17 @@ def demo_rewind() -> Scene:
 # ---- the frame events (client/kpframe.c; host_frameevents: host/frameevents.c) ----
 
 
-def events_line(assembling: int, assembled: int, flags: int, epoch: int, *, added: int | None = None) -> str:
-    """host_frameevents' summary of an interval: two observers saw the same counts in the order they registered, the
-    first added an entity at each SceneAssembled, the events of one frame shared one framecount, and the add from the command
-    itself, outside the events, was refused"""
+def events_line(
+    assembling: int, assembled: int, hud: int, flags: int, epoch: int, *, added: int | None = None, eyes: int = 0
+) -> str:
+    """host_frameevents' summary of an interval: two observers saw the same counts, the scene events in the order they
+    registered and HudDrawing in the order of its sides, the first added an entity at each SceneAssembled, the events
+    of one frame shared one framecount, and the add from the command itself, outside the events, was refused. The sizes
+    are those of the host's last HudDrawing (none: 0)"""
+    size = "screen 640x480 hud 640x480 scale 1" if hud else "screen 0x0 hud 0x0 scale 0"
     return (
-        f"host_frameevents assembling {assembling} assembled {assembled} flags {flags} epoch {epoch} eyes 0 order ab "
-        f"added {assembled if added is None else added} refused 0 outside 0"
+        f"host_frameevents assembling {assembling} assembled {assembled} hud {hud} flags {flags} epoch {epoch} "
+        f"eyes {eyes} order ab added {assembled if added is None else added} refused 0 outside 0 {size}"
     )
 
 
@@ -1541,23 +1545,24 @@ def frame_events() -> Scene:
     s.cl(590, "disconnect")
     s.cl(591, "host_frameevents")
     s.cl(640, "host_frameevents")
-    # one line for each print above: the interval since the print before it. The epoch is 1 from the connection, 2 after
-    # the map change; it prints -1 for an interval with no event. The frame of the disconnect does not run (the rate limit
-    # of a client with no server).
-    on = KPF_ACTIVE
+    # one line for each print above: the interval since the print before it. The epoch is 1 from the connection, 2
+    # after the map change; it prints -1 for an interval with no event. The frame of the disconnect does not run (the
+    # rate limit of a client with no server). The HUD is drawn in the frames a pause leaves with no scene, and in the
+    # frame the pause or the menu comes in.
+    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
     s.prints += [
-        events_line(50, 50, on, 1),  # 50 frames, each a scene
-        events_line(10, 10, on, 1),  # the pause comes in the 11th frame: no scene in it
-        events_line(0, 0, 0, -1),  # paused: no scene
-        events_line(1, 1, on, 1),  # unpaused in the 11th frame
-        events_line(49, 49, on, 1),
-        events_line(109, 109, on, 2),  # the map change: frames of the loading plaque have no scene
-        events_line(10, 10, on, 2),  # the menu pauses a single-player game
-        events_line(0, 0, 0, -1),  # in the menu: no scene
-        events_line(11, 11, on, 2, added=10),  # the menu closes; A is removed before the last frame
-        events_line(49, 49, on, 2, added=0),  # B alone
-        events_line(10, 10, on, 2, added=0),
-        events_line(0, 0, 0, -1),  # no game: no scene
+        events_line(50, 50, 50, on, 1),  # 50 frames, each a scene
+        events_line(10, 10, 11, paused, 1),  # the pause comes in the 11th frame: no scene in it, but the HUD is drawn
+        events_line(0, 0, 49, paused, 1),  # paused: no scene, and the HUD is drawn
+        events_line(1, 1, 11, paused, 1),  # unpaused in the 11th frame
+        events_line(49, 49, 49, on, 1),
+        events_line(109, 109, 109, on, 2),  # the map change: frames of the loading plaque have no scene
+        events_line(10, 10, 11, paused, 2),  # the menu pauses a single-player game in the 11th frame
+        events_line(0, 0, 0, 0, -1),  # in the menu: no scene
+        events_line(11, 11, 11, on, 2, added=10),  # the menu closes; A is removed before the last frame
+        events_line(49, 49, 49, on, 2, added=0),  # B alone
+        events_line(10, 10, 10, on, 2, added=0),
+        events_line(0, 0, 0, 0, -1),  # no game: no scene
     ]
     return s
 
@@ -1583,10 +1588,60 @@ def frame_events_demo() -> Scene:
     # kphost's demo playback draws no scene (the screen stays disabled, as in demo_rewind), so after the first interval
     # no event comes: the scene shows that none does through a demo's start and a rewind
     s.prints += [
-        events_line(161, 161, KPF_ACTIVE, 1),
-        events_line(0, 0, 0, -1),
-        events_line(0, 0, 0, -1),
-        events_line(0, 0, 0, -1),
+        events_line(161, 161, 161, KPF_ACTIVE, 1),
+        events_line(0, 0, 0, 0, -1),
+        events_line(0, 0, 0, 0, -1),
+        events_line(0, 0, 0, 0, -1),
+    ]
+    return s
+
+
+@scene
+def frame_events_hud() -> Scene:
+    """The client's HudDrawing event: the two observers of host_frameevents each draw a fill in it, B's before the
+    status display (which has a picture at the same place) and A's after it, though A is registered first. It is called
+    once for each frame that draws the game: also while the game is paused and with the console open over it; with
+    cl_stereo on, once for each eye."""
+    s = new(frame_events_hud, frames=520)
+    s.sv(ENTER, "cs", "statusbar", 0, "xl 4 yt 0 picn /pics/gen_icon.tga")
+    s.cl(30, "host_frameevents draw")
+    s.cl(100, "host_frameevents")
+    s.cl(110, "pause")
+    s.cl(111, "host_frameevents")
+    s.cl(160, "host_frameevents")
+    s.cl(170, "toggleconsole")
+    s.cl(171, "host_frameevents")
+    s.cl(220, "host_frameevents")
+    s.cl(230, "toggleconsole")
+    s.cl(232, "host_frameevents")
+    s.cl(280, "host_frameevents")
+    s.cl(290, "set cl_stereo 1")
+    s.cl(291, "host_frameevents")
+    s.cl(340, "host_frameevents")
+    s.cl(350, "pause")
+    s.cl(351, "host_frameevents")
+    s.cl(400, "host_frameevents")
+    s.cl(410, "set cl_stereo 0")
+    s.cl(411, "host_frameevents")
+    s.cl(460, "host_frameevents")
+    # one line for each print above: the interval since the print before it. The HUD is drawn in every frame (once
+    # for each eye with cl_stereo), the scenes in the frames not paused; closing the console unpauses a single-player
+    # game, so the game runs again for the stereo intervals
+    on, paused = KPF_ACTIVE, KPF_ACTIVE | KPF_PAUSED
+    s.prints += [
+        events_line(70, 70, 70, on, 1),
+        events_line(10, 10, 11, paused, 1),  # the pause comes in the 11th frame
+        events_line(0, 0, 49, paused, 1),  # paused: no scene, and the HUD is drawn
+        events_line(0, 0, 11, paused, 1),  # the console opens
+        events_line(0, 0, 49, paused, 1),  # the console over the paused game
+        events_line(2, 2, 12, paused, 1),  # the console closes, which unpauses the game
+        events_line(48, 48, 48, on, 1),
+        events_line(12, 12, 12, on, 1, eyes=1),  # cl_stereo 1 comes in the last frame: one frame with two scenes
+        events_line(98, 98, 98, on, 1, eyes=49),  # stereo: two scenes and two HUD calls a frame, eye 1 in the second
+        events_line(20, 20, 22, paused, 1, eyes=11),  # paused in the 11th frame
+        events_line(0, 0, 98, paused, 1, eyes=49),  # stereo and paused: the HUD of both eyes, no scene
+        events_line(0, 0, 21, paused, 1, eyes=10),  # cl_stereo 0 comes in the 11th frame
+        events_line(0, 0, 49, paused, 1),
     ]
     return s
 

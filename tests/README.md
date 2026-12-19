@@ -497,8 +497,9 @@ that last changed the scene's hash file, plays the scene in both and writes the 
 
 The console command `host_frameevents` (`host/frameevents.c`) is the host's own: `on` registers two observers of the client's
 frame events (`client/kpframe.h`) that count the events and check their order, `off` removes the first, and with no
-argument it prints what they saw since the last print (the scenes `frame_events`, `frame_events_demo` and `casings_pause`
-use it); no scene registers them otherwise, and the command is not in the game itself.
+argument it prints what they saw since the last print (the scenes `frame_events`, `frame_events_demo`, `frame_events_hud` and
+`casings_pause` use it; `draw` instead of `on` has each observer also draw a fill in HudDrawing, as `frame_events_hud` does,
+once without and once with `cl_stereo`); no scene registers them otherwise, and the command is not in the game itself.
 
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
