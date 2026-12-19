@@ -107,6 +107,10 @@ Each folder holds `kp-downstream.cmake`, which calls `kp_downstream_module` once
 | `VERSION_SUFFIX` | `kp_downstream_identity` | Up to 24 characters after the release, at start-up, on the console, in the menus and in the programs' version information. |
 | `FILE_TAG` | `kp_downstream_identity` | Up to 8 lower-case letters and digits in place of `kpc` in the programs' file names (`kingpin_<tag>`, `ref_<tag>`, and `SDL3_<tag>` on Windows). |
 
+Paths in a build file are relative to its folder; a relative entry of `KP_DOWNSTREAM_DIRS` is relative to the upstream
+source folder. `NAME`, `WINDOW_TITLE` and `VERSION_SUFFIX` are printable ASCII without `"`, `\`, `@`; a `DEFAULTS` name
+is letters, digits, `_`, `.` and `-`, not starting with `.` or `-`.
+
 A worked example, built and tested in CI, is `tests/downstream/example`. A folder that breaks a rule is refused at
 configure time with the folder and the reason.
 

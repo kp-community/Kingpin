@@ -715,14 +715,15 @@ Table of Contents
    Each outside folder holds one small build file, named
    "kp-downstream.cmake".  The build file calls the build function
    kp_downstream_module once: it names the downstream module, lists the
-   module's own files for the engine and for the renderer, names the
-   structure of calls of each part (Section 8.2), and MAY give the
-   include folders, definitions and libraries that those own files need,
-   for each program separately.  It MAY name a defaults file of the
-   module: a configuration file, found by name in the game folders, that
-   gives the module's starting values for console variables, upstream's
-   among them (Section 9).  It MAY call the build function
-   kp_downstream_identity to give the identity block of Section 8.3.
+   module's own files for the engine and for the renderer, names by its
+   C identifier the structure of calls of each part (Section 8.2), and
+   MAY give the include folders, definitions and libraries that those
+   own files need, for each program separately.  It MAY name a defaults
+   file of the module: a configuration file, found by name in the game
+   folders, that gives the module's starting values for console
+   variables, upstream's among them (Section 9).  It MAY call the build
+   function kp_downstream_identity to give the identity block of
+   Section 8.3.
 
    A module's name MUST be the downstream's prefix, or a name of the
    form ds-name (Section 9), in lower case, and no two outside folders
@@ -737,11 +738,12 @@ Table of Contents
    relative path is found from the upstream source folder.
 
    The upstream build refuses, naming the folder and the reason, an
-   outside folder without a build file, a build file that does not call
-   kp_downstream_module or calls it twice, an argument it does not know,
-   a structure of calls named without files for that program, and a
-   build file that breaks a rule above or of Section 8.3 where the build
-   can tell; of a module's name it checks only that it is lower-case
+   outside folder that does not exist or has no build file, a build file
+   that does not call kp_downstream_module or calls it twice, an
+   argument it does not know, a structure of calls named without files
+   for that program or by a name that is not a C identifier, and a build
+   file that breaks a rule above or of Section 8.3 where the build can
+   tell; of a module's name it checks only that it is lower-case
    letters, digits and "_", beginning with a letter, and unique.
 
    The build input, the build file's name and the two build functions
@@ -801,11 +803,13 @@ Table of Contents
       as registered images.  What it held from an earlier
       initialisation is gone.
 
-   GameFolderChanged:  Engine part only.  Called after the game
-      folder has changed, once its files are in place.  By then every
-      sound and every image a module registered is freed,
-      two-dimensional pictures included.  The module drops what it
-      loaded or registered from the old folder, and can load again.
+   GameFolderChanged:  Engine part only.  Called after the game folder
+      has changed, once its files are in place.  By then every sound and
+      every image a module registered is freed, two-dimensional pictures
+      included.  The module drops what it loaded or registered from the
+      old folder, and can load again.  A change of the game folder
+      during the start-up calls reaches only the modules whose Startup
+      has been called, the one making the change included.
 
    AssetSourcesChanged:  Renderer part only.  Called after the
       sources the renderer reads its assets from have changed, once
@@ -1685,5 +1689,7 @@ Appendix C.  Change Log
    required, the limits of its texts are stated, and the icon and the
    library's file name apply where the system has them (Section 8.3).
    The engine's Startup ending by the error routine's jump ends the
-   program after the message (Section 8.2).  The second module of
-   Appendix A has a name under the prefix.
+   program after the message (Section 8.2).  A structure of calls is
+   named by its C identifier, and a game-folder change during the
+   start-up calls reaches only the modules started (Sections 8.1 and
+   8.2).  The second module of Appendix A has a name under the prefix.
