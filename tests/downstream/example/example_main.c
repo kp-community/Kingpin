@@ -45,14 +45,21 @@ static void EXAMPLE_RendererLoaded (void)
 	Com_Printf ("downstream: example renderer\n");
 }
 
-static void EXAMPLE_GameFolderChange (void)
+static void EXAMPLE_GameFolderChanged (void)
 {
 	Com_Printf ("downstream: example gamefolder\n");
 }
 
+static void EXAMPLE_MapRegistering (void)
+{
+	Com_Printf ("downstream: example mapregistering\n");
+}
+
 const kpmodule_t	EXAMPLE_EngineModule = {
+	KPMODULE_INIT,
 	.Startup = EXAMPLE_Startup,
 	.Shutdown = EXAMPLE_Shutdown,
 	.RendererLoaded = EXAMPLE_RendererLoaded,
-	.GameFolderChange = EXAMPLE_GameFolderChange,
+	.GameFolderChanged = EXAMPLE_GameFolderChanged,
+	.MapRegistering = EXAMPLE_MapRegistering,
 };

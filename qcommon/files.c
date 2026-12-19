@@ -1401,7 +1401,7 @@ void FS_SetGamedir (char *dir)
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
 	CL_GamedirChanged ();
-	KP_ModulesGameFolderChange ();
+	KP_ModulesGameFolderChanged ();
 }
 
 

@@ -18,7 +18,10 @@ See the GNU General Public License for more details.
  */
 #include "qcommon/kpmodule.h"
 
+static const kpmodule_t	KP_HeaderAloneEngine = { KPMODULE_INIT };
+static const refmodule_t	KP_HeaderAloneRef = { REFMODULE_INIT };
+
 int KP_HeaderAloneSize (void)
 {
-	return (int)(sizeof (kpmodule_t) + sizeof (refmodule_t));
+	return KP_DOWNSTREAM_API_VERSION + KP_HeaderAloneEngine.size + KP_HeaderAloneRef.size;
 }

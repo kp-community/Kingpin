@@ -2543,6 +2543,7 @@ void R_EndRegistration (void)
 	int		slot;
 	model_t	*model;
 
+	R_ModulesMapRegistering ();		// the downstream modules register again what they keep, before anything is freed
 	Mod_DiscardRefused ();
 	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{

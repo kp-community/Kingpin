@@ -29,7 +29,20 @@ static void EXAMPLE_RefShutdown (void)
 	ri.Con_Printf (PRINT_ALL, "downstream: example r_shutdown\n");
 }
 
+static void EXAMPLE_RefAssetSourcesChanged (void)
+{
+	ri.Con_Printf (PRINT_ALL, "downstream: example r_assetsources\n");
+}
+
+static void EXAMPLE_RefMapRegistering (void)
+{
+	ri.Con_Printf (PRINT_ALL, "downstream: example r_mapregistering\n");
+}
+
 const refmodule_t	EXAMPLE_RefModule = {
+	REFMODULE_INIT,
 	.Startup = EXAMPLE_RefStartup,
 	.Shutdown = EXAMPLE_RefShutdown,
+	.AssetSourcesChanged = EXAMPLE_RefAssetSourcesChanged,
+	.MapRegistering = EXAMPLE_RefMapRegistering,
 };

@@ -26,7 +26,8 @@ must make no call and know none of their commands).
       file is open, and is the dedicated test's).
   modules.py renderer --kpreplay EXE --renderer DLL --scenes DIR --game DIR --out DIR [--gl-driver DLL] [--modules a,b]
       Windows: the renderer played through the recorded video restart (the replay scene state_vid_restart): the
-      renderer parts' start-up, shutdown in reverse order, start-up again.
+      renderer parts' start-up and MapRegistering (the scene registers a map), shutdown in reverse order, and both
+      again.
 
 Every engine process runs with noudp 1 and ip 127.0.0.1."""
 
@@ -45,7 +46,8 @@ COMMAND = "example_hello"  # the example module's command
 IDENTITY = ("Example Kingpin: Kingpin release", " example 0.1+")  # the example's identity on the start-up line
 UPSTREAM = "Kingpin release"
 RESTART_SCENE = "state_vid_restart"
-NO_RENDERER_CALL = {"example_second"}  # modules whose engine part leaves out the renderer-load call
+# the calls each module leaves out (a member may be NULL)
+LEFT_OUT = {"example_second": {"renderer", "mapregistering", "r_assetsources", "r_mapregistering"}}
 
 
 def unknown(lines: list[str]) -> bool:
@@ -61,7 +63,7 @@ def calls(lines: list[str]) -> list[str]:
 def each(modules: list[str], call: str, *, reverse: bool = False) -> list[str]:
     """call in every module that has it, in list order or reversed"""
     order = list(reversed(modules)) if reverse else modules
-    return [f"{m} {call}" for m in order if not (call == "renderer" and m in NO_RENDERER_CALL)]
+    return [f"{m} {call}" for m in order if call not in LEFT_OUT.get(m, set())]
 
 
 def compare(what: str, got: list[str], want: list[str], log: Path) -> int:
@@ -167,7 +169,9 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         print(f"modules renderer: FAIL: kpreplay ended with {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
         return 1
     lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
-    want = [*each(modules, "r_startup"), *each(modules, "r_shutdown", reverse=True), *each(modules, "r_startup")]
+    # the recording registers a map after each start
+    starts = [*each(modules, "r_startup"), *each(modules, "r_mapregistering")]
+    want = [*starts, *each(modules, "r_shutdown", reverse=True), *starts]
     return compare("renderer", calls(lines), want, log)
 
 

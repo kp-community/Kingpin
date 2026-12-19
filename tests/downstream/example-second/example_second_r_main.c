@@ -29,6 +29,7 @@ static void EXAMPLE_SecondRefShutdown (void)
 }
 
 const refmodule_t	EXAMPLE_SecondRefModule = {
+	REFMODULE_INIT,
 	.Startup = EXAMPLE_SecondRefStartup,
 	.Shutdown = EXAMPLE_SecondRefShutdown,
 };

@@ -869,7 +869,8 @@ void		Perf_FrameParts (double sv, double cl);
 void		KP_ModulesStartup (void);
 void		KP_ModulesShutdown (void);
 void		KP_ModulesRendererLoaded (void);
-void		KP_ModulesGameFolderChange (void);
+void		KP_ModulesGameFolderChanged (void);
+void		KP_ModulesMapRegistering (void);
 extern double	perf_real_ms, perf_clock_ms;	// cl_main.c, frames of a running game at the real clock: their time by the performance counter, and by the client's clock
 extern double	perf_cmd_real_ms, perf_cmd_ms;	// the same for the frames that send commands, and the time the commands cover
 void		Perf_Present (double ms);		// the screen's buffer swap is over (cl_scrn.c); ms: a performance counter time

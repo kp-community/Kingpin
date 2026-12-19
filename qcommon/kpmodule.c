@@ -16,48 +16,72 @@ See the GNU General Public License for more details.
  * kpmodule.c: calls the engine parts of the downstream modules (kpmodule.h) through the list the build generates
  * (kp_modules.h, KP_ENGINE_MODULE_LIST; empty unless the build input names outside folders).
  */
+#include <stddef.h>
 #include "qcommon.h"
 #include "kpmodule.h"
 #include "kp_modules.h"
 
+typedef void	(*kpcall_t) (void);
+
 static const kpmodule_t	*const modules[] = { KP_ENGINE_MODULE_LIST NULL };
 static int				started;		// modules[0 .. started-1] have had their start-up call
 
+// the call at offset in module m: NULL when the module was built without that member, or left it out
+static kpcall_t KP_ModuleCall (const kpmodule_t *m, size_t offset)
+{
+	kpcall_t	call = NULL;
+
+	if (m->size > 0 && (size_t)m->size >= offset + sizeof (call))
+		memcpy (&call, (const char *)m + offset, sizeof (call));
+	return call;
+}
+
+// the call at offset in every started module, in list order
+static void KP_ModulesNotify (size_t offset)
+{
+	int			i;
+	kpcall_t	call;
+
+	for (i = 0 ; i < started && modules[i] ; i++)	// started never passes the list's end
+		if ((call = KP_ModuleCall (modules[i], offset)) != NULL)
+			call ();
+}
+
 void KP_ModulesStartup (void)
 {
+	kpcall_t	call;
+
 	while (modules[started])
 	{
-		started++;		// first: a module whose start-up ends in an error still gets its shutdown call
-		if (modules[started - 1]->Startup)
-			modules[started - 1]->Startup ();
+		started++;		// first: a game-folder change the start-up makes reaches this module too
+		if ((call = KP_ModuleCall (modules[started - 1], offsetof (kpmodule_t, Startup))) != NULL)
+			call ();
 	}
 }
 
 // in reverse order; the count is cleared first, so a second call (or one from inside a module's shutdown) does nothing
 void KP_ModulesShutdown (void)
 {
-	int		i = started;
+	int			i = started;
+	kpcall_t	call;
 
 	started = 0;
 	while (i-- > 0)
-		if (modules[i]->Shutdown)
-			modules[i]->Shutdown ();
+		if ((call = KP_ModuleCall (modules[i], offsetof (kpmodule_t, Shutdown))) != NULL)
+			call ();
 }
 
 void KP_ModulesRendererLoaded (void)
 {
-	int		i;
-
-	for (i = 0 ; i < started && modules[i] ; i++)	// started never passes the list's end
-		if (modules[i]->RendererLoaded)
-			modules[i]->RendererLoaded ();
+	KP_ModulesNotify (offsetof (kpmodule_t, RendererLoaded));
 }
 
-void KP_ModulesGameFolderChange (void)
+void KP_ModulesGameFolderChanged (void)
 {
-	int		i;
+	KP_ModulesNotify (offsetof (kpmodule_t, GameFolderChanged));
+}
 
-	for (i = 0 ; i < started && modules[i] ; i++)
-		if (modules[i]->GameFolderChange)
-			modules[i]->GameFolderChange ();
+void KP_ModulesMapRegistering (void)
+{
+	KP_ModulesNotify (offsetof (kpmodule_t, MapRegistering));
 }
