@@ -78,7 +78,7 @@ Table of Contents
    14. Backward Compatibility
      14.1.  Clients and Servers
      14.2.  Game Libraries
-     14.3.  Renderers and Engines of Other Builds
+     14.3.  Mixed Builds
      14.4.  Demos, Saved Games and Files
      14.5.  Builds Without Downstream Modules
    15. Security Considerations
@@ -447,6 +447,16 @@ Table of Contents
    as the general capability, not as the downstream's feature, and
    upstream decides on each as it decides on any feature.  A slot
    added this way is frozen from the release that carries it.
+
+   Drawing that a downstream wants for particular entities or places
+   in the world, such as an outline around an entity or a marker
+   drawn in the view at a point of the world, is such a capability:
+   the engine side says through the renderer tables what to draw and
+   where, and the renderer draws it.  Upstream implements these
+   capabilities in its own renderer, because deciding what to draw is
+   the engine's part and drawing it is the renderer's.  A downstream
+   does not carry such information between its own programs by any
+   other means, such as bits of an entity's fields (Section 5.2).
 
    Inside one program this section places no limit: a downstream's own
    files in the renderer call the renderer's source, and its own files
@@ -1021,15 +1031,13 @@ Table of Contents
    downstream module MUST NOT change any behaviour visible to a game
    library through [GAMEAPI].
 
-14.3.  Renderers and Engines of Other Builds
+14.3.  Mixed Builds
 
-   Nothing in this document changes [REFAPI].  The renderer of a
-   downstream build offers upstream's tables (Section 5.1), so an
-   engine that loads it finds what it finds in upstream's renderer of
-   the same revision, and the engine of a downstream build accepts
-   upstream's renderer of the same revision.  A downstream feature
-   that needs both of its own programs MUST be off when the other
-   program is not its own.
+   A downstream ships the engine and the renderer it builds together.
+   An engine and a renderer from different builds, or from different
+   revisions, are not a pair this document covers, and what such a
+   pair does is not specified.  The renderer tables themselves do not
+   change (Section 5.1).
 
 14.4.  Demos, Saved Games and Files
 
@@ -1505,4 +1513,7 @@ Appendix C.  Change Log
    resolved in part.  A module's function or call does not end by the
    error routine's jump unless its point or call allows it; of the
    start-up list only the engine's Startup does (Sections 7.2 and
-   8.2); B.11 resolved.
+   8.2); B.11 resolved.  Drawing a downstream wants for particular
+   entities or places crosses only as a general capability that
+   upstream implements (Section 5.3); a mixed pair of builds is out of
+   scope, and the requirement on it is withdrawn (Section 14.3).
