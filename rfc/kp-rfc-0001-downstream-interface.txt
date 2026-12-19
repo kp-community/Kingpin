@@ -569,7 +569,7 @@ Table of Contents
       moment.  The name is a subject and one verb form, and the form
       alone says when the call comes:
 
-      o  a past participle ("RendererLoaded", "AssetSourcesChanged")
+      o  a past participle ("RendererLoaded", "GameFolderChanged")
          is called after the event: the new state is in place, and
          the module can read it, load and register;
 
@@ -584,10 +584,12 @@ Table of Contents
       frame), never the mechanism upstream uses for it or one of its
       causes.  A name carries no other word of time, such as "Begin",
       "End", "Before" or "After": where in a phase a call comes is
-      stated by its contract.  An event that both programs see has the
-      same name in the engine and in the renderer, and its calls come
-      at the same moment.  The prose of this document and the public
-      headers use the same names.
+      stated by its contract.  Each program names an event in the
+      richest terms it can observe: the engine knows that the game
+      folder changed, the renderer only that the sources of its assets
+      did.  Where both programs are told of one event, the point
+      states the order of the two calls.  The prose of this document
+      and the public headers use the same names.
 
    Threads:  The point states on which thread each registered function
       is called.  Unless it states otherwise, that is the program's
@@ -686,8 +688,9 @@ Table of Contents
    module through the list.  Under this document a module does not
    attach itself in any other way.
 
-   A module provides, for each program it has a part in, up to five
-   calls, named as Section 7.2 requires.  Each is OPTIONAL.
+   A module provides, for its engine part, up to five calls and, for
+   its renderer part, up to four, named as Section 7.2 requires.
+   Each is OPTIONAL.
 
    Startup:  In the engine, called once, after the command, console
       variable and file services exist and before the configuration
@@ -709,12 +712,19 @@ Table of Contents
       as registered images.  What it held from an earlier
       initialisation is gone.
 
-   AssetSourcesChanged:  Both parts.  Called after the sources that
-      assets are read from have changed, as when the game folder
-      changes, once the new sources are in place.  By then the
-      renderer has freed every image but its fonts, two-dimensional
-      pictures included.  The module drops what it loaded or
-      registered from the old sources, and can load again.
+   GameFolderChanged:  Engine part only.  Called after the game
+      folder has changed, once its files are in place.  By then every
+      sound and every image but the renderer's fonts is freed,
+      two-dimensional pictures included.  The module drops what it
+      loaded or registered from the old folder, and can load again.
+
+   AssetSourcesChanged:  Renderer part only.  Called after the
+      sources the renderer reads its assets from have changed, once
+      the new sources are in place, which is the renderer's view of a
+      change of the game folder.  By then the renderer has freed every
+      image but its fonts, two-dimensional pictures included.  The
+      module drops what it loaded or registered from the old sources,
+      and can load again.
 
    MapRegistering:  Both parts.  Called during the registration of a
       map's assets: in the engine, after the client has registered
@@ -725,10 +735,11 @@ Table of Contents
       two-dimensional pictures survive a map registration without
       being registered again.
 
-   Upstream calls Startup and the three notifications in list order
-   and Shutdown in reverse list order, all on the main thread.  Where
-   both parts see an event, the renderer parts are called first for
-   AssetSourcesChanged and the engine parts first for MapRegistering.
+   Upstream calls Startup and the notifications in list order and
+   Shutdown in reverse list order, all on the main thread.  When the
+   game folder changes, the renderer parts' AssetSourcesChanged comes
+   before the engine parts' GameFolderChanged; in a map registration,
+   the engine parts' MapRegistering comes before the renderer parts'.
 
    The generated list is the whole mechanism.  With the build input
    empty, the list is empty, upstream code makes no call through it,
@@ -1340,8 +1351,10 @@ Appendix B.  Open Issues
          frees the renderer's images while the renderer library stays
          initialised, and a map registration frees what was not
          registered again, so the renderer part's start-up call does
-         not come.  Both parts receive AssetSourcesChanged, after the
-         new sources are in place, and MapRegistering (Section 8.2).
+         not come.  The renderer part receives AssetSourcesChanged,
+         after the new sources are in place and before the engine
+         part's GameFolderChanged, and both parts receive
+         MapRegistering (Section 8.2).
 
 Appendix C.  Change Log
 
@@ -1366,7 +1379,9 @@ Appendix C.  Change Log
    form, with the side of upstream's own work stated by the point
    (Section 7.2, Names and Order).  The calls of the start-up list
    are Startup, Shutdown, RendererLoaded (after every initialisation
-   of the renderer library), AssetSourcesChanged and MapRegistering,
-   the last two for both parts; the engine's Startup comes before the
+   of the renderer library), GameFolderChanged for the engine part,
+   AssetSourcesChanged for the renderer part, and MapRegistering for
+   both; each program names an event in the richest terms it can
+   observe (Section 7.2); the engine's Startup comes before the
    configuration files run, and its Shutdown only on an orderly quit
    (Section 8.2, Appendix A).  B.19 resolved.
