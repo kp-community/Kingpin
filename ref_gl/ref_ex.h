@@ -189,9 +189,12 @@ typedef struct refexport_s
 	// next drawn or registered
 	void	(*FreeImages) (void);
 	// count quads (4 vertices each, in order around the quad) in the 2D screen (Set2DScale applies), blended; each is the
-	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours alone (solid or gradient). s and t run 0..1
-	// across the picture, and sampling is clamped to its edges: outside 0..1 it gives the picture's edge texels, never a
-	// repeat. flags: 0 or R2D_ADDITIVE. A missing picture, verts NULL, count below 1 or a flag bit not defined here draws
+	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours
+	// alone (solid or gradient). s and t run 0..1 across the picture. Outside 0..1 a picture gives its edge texels,
+	// never a repeat. Except a small picture the renderer keeps in a shared sheet (an 8-bit picture under 64 by 64
+	// texels): there s and t are clamped to 0..1 at each vertex, before they are interpolated, so a vertex outside the
+	// range gets the picture's edge and the quad's texels in between are interpolated from the clamped values.
+	// flags: 0 or R2D_ADDITIVE. A missing picture, verts NULL, count below 1 or a flag bit not defined here draws
 	// nothing
 	void	(*Draw2DQuads) (char *name, const r2dvert_t *verts, int count, unsigned flags);
 	// DrawChar in a colour (rgba, 0..1; rgba[3] multiplies the font's alpha) and a style (0 or R2D_CHAR_ITALIC). rgba NULL
@@ -245,6 +248,7 @@ typedef int	(*GetRefVersion_t) (const char **text);
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
 _Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
+_Static_assert (sizeof (r2dvert_t) == 32, "r2dvert_t size");
 
 // the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
 // Kingpin 1.21) and on 64-bit ones. The engine and the renderer define them in their own copies of ref.h and
