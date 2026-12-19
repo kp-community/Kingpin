@@ -2608,8 +2608,7 @@ void CL_WriteConfiguration (void)
 CL_GamedirChange
 
 Before the game directory changes: the binds go back to those of main's config.cfg (after the commands already in
-the buffer), the sounds stop, and the sounds and images are freed so that they load again from the new game
-directory (the fonts stay); a map in play is registered again before it is next drawn
+the buffer), and the sounds stop and are freed so that they load again from the new game directory
 ===============
 */
 void CL_GamedirChange (void)
@@ -2621,6 +2620,21 @@ void CL_GamedirChange (void)
 		Com_Printf ("Reloaded binds\n");
 	S_StopAllSounds ();
 	S_FreeSounds ();
+}
+
+/*
+===============
+CL_GamedirChanged
+
+After the game directory has changed: the images are freed (the fonts stay), so that they load again from the new
+one; a map in play is registered again before it is next drawn
+===============
+*/
+void CL_GamedirChanged (void)
+{
+	if (cls.state == ca_uninitialized)
+		return;
+
 	if (re.FreeImages)
 		re.FreeImages ();
 	cl.refresh_prepped = false;

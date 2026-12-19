@@ -992,6 +992,7 @@ CLIENT / SERVER SYSTEMS
 void CL_Init (void);
 void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
 void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
+void CL_GamedirChanged (void);		// after it has: frees the images
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);
