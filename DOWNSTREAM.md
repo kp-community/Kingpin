@@ -8,8 +8,15 @@ Both are drafts under review.
 
 ## Source-stable functions
 
-None yet. Interface number: none yet; it is published as a macro in a public header with the first release that
-carries an entry.
+Interface number: `KP_DOWNSTREAM_API_VERSION` in `qcommon/kpmodule.h`, 1 (KP-RFC 0001 section 4.2), from the release
+that carries the build entry.
+
+| Function | Declared in | What it is for |
+|---|---|---|
+| `void Cbuf_AddText (char *text)` | `qcommon/qcommon.h` | Adds text to the end of the command buffer. Text added while a line of server text runs is server text too. |
+| `qboolean Cmd_FromServer (void)` | `qcommon/qcommon.h` | True while a line of server text runs, including what it runs or queues (an alias, an exec, added text). A command only the player may use asks it each time it is called (KP-RFC 0001 section 10). |
+| `char *Key_KeynumToString (int keynum)` | `client/client.h` | A key's name; a one-character name is in a static buffer, valid until the next call. |
+| `int Key_StringToKeynum (char *str)` | `client/client.h` | A key name's number, -1 when there is none. |
 
 ## Provisional extension points
 
@@ -37,4 +44,4 @@ None.
 
 ### Next release
 
-None yet.
+Interface number 1. Source-stable: `Cbuf_AddText`, `Cmd_FromServer`, `Key_KeynumToString`, `Key_StringToKeynum`.
