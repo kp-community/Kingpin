@@ -606,6 +606,19 @@ Table of Contents
       main thread.  A function called on another thread MUST NOT call
       upstream code other than what the point names as allowed there.
 
+   Errors:  The engine's error routine leaves the code that raised the
+      error by a non-local jump to the top of the engine's frame, or,
+      during the program's start, to its end; the renderer's error
+      call reaches the same routine.  The code between is abandoned,
+      with the rest of the command buffer.  A function a module
+      registers, and a call of the start-up list (Section 8.2), MUST
+      NOT end that way unless its point or call states that it may.
+      A point states that it may only where upstream's own code at
+      that place can end that way and the code around the call
+      recovers.  No function called on another thread ends that way.
+      A function that is not allowed to end that way reports a problem
+      by printing it and leaving its feature off.
+
    Arguments:  The point states, for each argument, who owns what a
       pointer refers to and how long it lives, and which arguments
       carry values that came from an untrusted party.
@@ -757,6 +770,10 @@ Table of Contents
       registers again every model and image it keeps.  Only
       two-dimensional pictures survive a map registration without
       being registered again.
+
+   Of these calls only the engine's Startup MAY end by the error
+   routine's jump (Section 7.2, Errors), which during the program's
+   start ends the program with the error's message.
 
    Upstream calls Startup and the notifications in list order and
    Shutdown in reverse list order, all on the main thread.  When the
@@ -1373,6 +1390,12 @@ Appendix B.  Open Issues
          under which each point states it; allowed on the main
          thread by default, as for upstream's own code, and never on
          another thread.
+         Resolved (2026-12-19): an Errors item in Section 7.2, with
+         the default the other way: not allowed unless the point or
+         call states that it may, which it does only where the code
+         around the call recovers, because the jump abandons whatever
+         the caller has not finished.  Never on another thread.  Of
+         the start-up list only the engine's Startup may (Section 8.2).
 
    B.12. Dropping a tolerated edit.  Section 6.2 gives a downstream
          until the release after the one that carries the retiring
@@ -1479,4 +1502,7 @@ Appendix C.  Change Log
    functions are named and source-stable (Section 8.1, Appendix A);
    B.2 and B.16 resolved.  A downstream's player-only command refuses
    server text with Cmd_FromServer (Section 10); B.9 resolved, B.1
-   resolved in part.
+   resolved in part.  A module's function or call does not end by the
+   error routine's jump unless its point or call allows it; of the
+   start-up list only the engine's Startup does (Sections 7.2 and
+   8.2); B.11 resolved.
