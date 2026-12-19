@@ -502,7 +502,7 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk, const kpframe_t *fr
 	VectorCopy (ent->origin, ent->oldorigin);
 }
 
-// V_RenderView, after V_AdjustFov: the casings of this frame
+// SceneEnd: the casings of this scene
 static void CL_AddCasings (void *user, const kpframe_t *frame)
 {
 	cas_view_t	view;
