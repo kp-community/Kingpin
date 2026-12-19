@@ -968,7 +968,7 @@ static qboolean SCR_CrosshairColor (float rgba[4])
 			int		health;
 			float	w1, w2, c;
 
-			if (cls.key_dest == key_menu)
+			if (M_MenuShown ())
 				health = 100 - (Sys_Milliseconds () % 4000) / 40;
 			else
 				health = cl.frame.playerstate.stats[STAT_HEALTH];

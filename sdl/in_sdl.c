@@ -22,7 +22,8 @@ See the GNU General Public License for more details.
  * SDL's text input events, as the keyboard layout makes them, and go to Key_Char; the console key types nothing.
  *
  * While the game has the mouse, the window is in SDL's relative mouse mode (cursor hidden and held, unscaled device
- * counts); the motion is summed until IN_ReadMouse reads it.
+ * counts); the motion is summed until IN_ReadMouse reads it. A module's screen layer on top of the menu stack gets the
+ * motion instead, at once, so that it comes in order with the buttons (IN_LayerMotion).
  */
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "../client/client.h"
@@ -121,6 +122,37 @@ static void IN_Wheel (const SDL_MouseWheelEvent *w)
 }
 
 /*
+ * The motion for a module's screen layer on top of the menu stack (kpscreen.h), true when it took it: with the system's
+ * pointer, the pointer's motion and place in the window's pixels; with its own, the mouse's counts while the window
+ * holds it. Either way the view does not turn.
+ */
+static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
+{
+	SDL_Window	*window;
+	float		density;
+
+	switch (KP_ScreenLayerPointer ())
+	{
+	case KP_POINTER_SYSTEM:
+		if (in_sdl.grabbed)
+			return false;	// IN_Frame lets the mouse go in this frame
+		window = SDL_GetWindowFromID (m->windowID);
+		density = window ? SDL_GetWindowPixelDensity (window) : 1.0f;
+		if (density <= 0)
+			density = 1.0f;
+		KP_ScreenLayersMouse (m->xrel * density, m->yrel * density, m->x * density, m->y * density);
+		return true;
+	case KP_POINTER_OWN:
+		if (!in_sdl.grabbed)
+			return false;	// IN_Frame takes the mouse in this frame
+		KP_ScreenLayersMouse (m->xrel, m->yrel, 0, 0);
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
 ===========
 IN_Event
 
@@ -162,8 +194,12 @@ void IN_Event (const SDL_Event *event)
 		break;
 
 	case SDL_EVENT_MOUSE_MOTION:
-		// relative motion of a mouse while the window holds it (touch and pen are not mice)
-		if (in_sdl.grabbed && event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID)
+		if (event->motion.which == SDL_TOUCH_MOUSEID || event->motion.which == SDL_PEN_MOUSEID)
+			break;		// touch and pen are not mice
+		if (IN_LayerMotion (&event->motion))
+			break;
+		// relative motion of a mouse while the window holds it
+		if (in_sdl.grabbed)
 		{
 			in_sdl.dx += event->motion.xrel;
 			in_sdl.dy += event->motion.yrel;

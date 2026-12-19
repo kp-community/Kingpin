@@ -538,9 +538,25 @@ void Key_Char (int key)
 	else if (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active))
 		Key_InsertChar (key_lines[edit_line], &key_linepos, MAXCMDLINE-1, key);
 	else
+	{
+		if (cls.key_dest == key_menu)
+			KP_ScreenLayersCharacter (key);
 		return;
+	}
 
 	key_edittime = cls.realtime;
+}
+
+/*
+===================
+Key_Shifted
+
+A key as shift makes it while shift is held ('a' gives 'A', '1' gives '!'); the key itself otherwise
+===================
+*/
+int Key_Shifted (int key)
+{
+	return shift_down && key >= 0 && key < 256 ? keyshift[key] : key;
 }
 
 //============================================================================
@@ -1070,6 +1086,11 @@ void Key_Event (int key, qboolean down, unsigned time)
 	// menu key is hardcoded, so the user can never unbind it
 	if (key == K_ESCAPE)
 	{
+		if (cls.key_dest == key_menu)
+		{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
+			KP_ScreenLayersKey (key, down, key_repeats[key] - 1);
+			return;
+		}
 		if (!down)
 			return;
 
@@ -1083,9 +1104,6 @@ void Key_Event (int key, qboolean down, unsigned time)
 		{
 		case key_message:
 			Key_Message (key);
-			break;
-		case key_menu:
-			M_Keydown (key);
 			break;
 		case key_game:
 		case key_console:
@@ -1120,6 +1138,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 //
 	if (!down)
 	{
+		if (cls.key_dest == key_menu)
+			KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
 		kb = keybindings[key];
 		if (kb && kb[0] == '+')
 		{
@@ -1167,6 +1187,12 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (!down)
 		return;		// other systems only care about key down events
 
+	if (cls.key_dest == key_menu)
+	{	// the key as the keyboard's place gives it: a menu applies shift itself (Key_Shifted)
+		KP_ScreenLayersKey (key, true, key_repeats[key] - 1);
+		return;
+	}
+
 	if (shift_down)
 		key = keyshift[key];
 
@@ -1174,9 +1200,6 @@ void Key_Event (int key, qboolean down, unsigned time)
 	{
 	case key_message:
 		Key_Message (key);
-		break;
-	case key_menu:
-		M_Keydown (key);
 		break;
 
 	case key_game:
@@ -1197,6 +1220,7 @@ void Key_ClearStates (void)
 {
 	int		i;
 
+	KP_ScreenLayersCancel ();	// the top layer's presses are cancelled, not released
 	anykeydown = false;
 
 	for (i=0 ; i<256 ; i++)

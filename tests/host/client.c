@@ -31,7 +31,6 @@ static void VID_NewWindow (int width, int height)
 }
 
 int Key_StringToKeynum (char *str);		// keys.c
-extern int	m_menudepth;					// menu.c
 
 static int	host_numlock = 1;
 
@@ -158,10 +157,10 @@ static void Host_KeyDest_f (void)
 	Com_Printf ("host_keydest %s\n", keydest_names[cls.key_dest]);
 }
 
-// host_menu: how many menus are open (M_PushMenu's stack) and where the keys go
+// host_menu: how many menus are open (the screen layers' stack) and where the keys go
 static void Host_Menu_f (void)
 {
-	Com_Printf ("host_menu depth %d keys %s\n", m_menudepth, keydest_names[cls.key_dest]);
+	Com_Printf ("host_menu depth %d keys %s\n", KP_ScreenLayerDepth (), keydest_names[cls.key_dest]);
 }
 
 // host_demo: whether a demo is playing, at what speed (0 is stopped) and how many of its messages have been played
@@ -193,6 +192,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_menu", Host_Menu_f);
 	Cmd_AddCommand ("host_demo", Host_Demo_f);
 	Host_FrameEventsInit ();
+	Host_ScreenLayersInit ();
 
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);

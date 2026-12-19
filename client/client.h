@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "ref.h"
 #include "kpframe.h"
+#include "kpscreen.h"
 
 #include "vid.h"
 #include "screen.h"
@@ -857,8 +858,8 @@ void CL_TrapParticles (entity_t *ent);
 // menus
 //
 void M_Init (void);
-void M_Keydown (int key);
 void M_Draw (void);
+qboolean M_MenuShown (void);	// one of upstream's menus is on top of the menu stack (not a module's layer)
 int M_VW (void);	// menu screen size (virtual, see menusize)
 int M_VH (void);
 void M_Menu_Main_f (void);

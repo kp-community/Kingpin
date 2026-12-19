@@ -155,6 +155,7 @@ extern	int chat_bufferpos;
 extern	qboolean	chat_team;
 
 void Key_Event (int key, qboolean down, unsigned time);
+int Key_Shifted (int key);	// the key as shift makes it while shift is held ('a' gives 'A'), else the key
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
 void Key_WriteBindings (FILE *f);

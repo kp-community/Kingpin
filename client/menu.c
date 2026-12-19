@@ -84,23 +84,52 @@ void M_Menu_Main_f (void);
 qboolean	m_entersound;		// play after drawing a frame, so caching
 								// won't disrupt the sound
 
-void	(*m_drawfunc) (void);
-const char *(*m_keyfunc) (int key);
-
 //=============================================================================
 /* Support Routines */
 
-#define	MAX_MENU_DEPTH	8
-
-
+// each menu is a screen layer (kpscreen.h), registered when it is first opened
 typedef struct
 {
-	void	(*draw) (void);
-	const char *(*key) (int k);
+	void		(*draw) (void);
+	const char	*(*key) (int k);
+	int			handle;
 } menulayer_t;
 
-menulayer_t	m_layers[MAX_MENU_DEPTH];
-int		m_menudepth;
+#define	MAX_MENUS	24
+
+static menulayer_t	m_menus[MAX_MENUS];
+static int			m_nummenus;
+
+static void M_LayerDrawing (void *user, const kpscreen_t *screen);
+static void M_KeyPressed (void *user, int key, int repeat);
+
+static const kpscreenlayer_t	m_layer = { KPSCREENLAYER_INIT, .LayerDrawing = M_LayerDrawing, .KeyPressed = M_KeyPressed };
+
+// the menu on top of the stack, NULL when the top is not a menu or the stack is empty
+static const menulayer_t *M_TopMenu (void)
+{
+	int		i, top = KP_ScreenLayerTop ();
+
+	for (i = 0; i < m_nummenus; i++)
+	{
+		if (m_menus[i].handle == top)
+			return &m_menus[i];
+	}
+	return NULL;
+}
+
+// whether any menu is on the stack (a module's layer may be over it, or left once the menus are closed)
+static qboolean M_MenuStacked (void)
+{
+	int		i;
+
+	for (i = 0; i < m_nummenus; i++)
+	{
+		if (KP_ScreenLayerStacked (m_menus[i].handle))
+			return true;
+	}
+	return false;
+}
 
 void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, defined after Multiplayer_MenuDraw) */
 
@@ -133,81 +162,84 @@ static int pmicmpfnc( const void *_a, const void *_b );
 
 void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
+	menulayer_t	*m;
 	int		i;
 
-	// if this menu is already present, drop back to that level
-	// to avoid stacking menus by hotkeys
-	for (i=0 ; i<m_menudepth ; i++)
-		if (m_layers[i].draw == draw &&
-			m_layers[i].key == key)
-		{
-			m_menudepth = i;
-		}
-
-	if (i == m_menudepth)
+	for (i = 0; i < m_nummenus && (m_menus[i].draw != draw || m_menus[i].key != key); i++)
+		;
+	m = &m_menus[i];
+	if (i == m_nummenus)
 	{
-		if (m_menudepth >= MAX_MENU_DEPTH)
+		if (m_nummenus == MAX_MENUS)
 		{
-			Com_Printf ("M_PushMenu: more than %i menus stacked, this one is not opened\n", MAX_MENU_DEPTH);
+			Com_Printf ("M_PushMenu: more than %i menus, this one is not opened\n", MAX_MENUS);
 			return;
 		}
-		m_layers[m_menudepth].draw = m_drawfunc;
-		m_layers[m_menudepth].key = m_keyfunc;
-		m_menudepth++;
+		m->draw = draw;
+		m->key = key;
+		m->handle = KP_ScreenLayerAddUpstream (&m_layer, m);
+		if (!m->handle)
+			return;
+		m_nummenus++;
 	}
+
+	// a menu already open drops back to its level, so hotkeys do not stack menus
+	if (!KP_ScreenLayerPush (m->handle, KP_POINTER_GAME))
+		return;
 
 	if (Cvar_VariableValue ("maxclients") == 1 
 		&& Com_ServerState ())
 		Cvar_Set ("paused", "1");
 
-	m_drawfunc = draw;
-	m_keyfunc = key;
-
 	m_entersound = true;
-
-	cls.key_dest = key_menu;
 }
 
 /*
 M_ForceMenuOff
 
 As in MonkeyHarris's community patch, the menu on screen gets its escape key first (so it can apply or write what it holds,
-as the player setup and options menus do), and the leave sound plays when the enter sound has not been played yet.
+as the player setup and options menus do), and the leave sound plays when the enter sound has not been played yet. Every
+layer leaves the stack, modules' included.
 */
 void M_ForceMenuOff (void)
 {
-	const char *(*keyfunc) (int key) = m_keyfunc;
+	static qboolean	closing;	// the escape key below pops the menu, which comes back here when it was the last
+	const menulayer_t	*top = M_TopMenu ();
 
+	if (closing)
+		return;
+	closing = true;
 	m_mainmenu_active = 0;
-	m_keyfunc = 0;
-	if (keyfunc)
+	if (top)
 	{
-		keyfunc (K_ESCAPE);
+		top->key (K_ESCAPE);
 		if (m_entersound)
 			S_StartLocalSound( menu_exit_sound );
 	}
-	m_drawfunc = 0;
-	m_keyfunc = 0;
+	KP_ScreenLayersClear ();
 	cls.key_dest = key_game;
-	m_menudepth = 0;
 	Key_ClearStates ();
 	Cvar_Set ("paused", "0");
+	closing = false;
 }
 
 void M_PopMenu (void)
 {
 	S_StartLocalSound( menu_out_sound );
-	if (m_menudepth < 1)
+	if (KP_ScreenLayerDepth () < 1)
 		Com_Error (ERR_FATAL, "M_PopMenu: depth < 1");
-	m_menudepth--;
+	KP_ScreenLayerPop (KP_ScreenLayerTop ());
 
-	m_drawfunc = m_layers[m_menudepth].draw;
-	m_keyfunc = m_layers[m_menudepth].key;
-
-	if (!m_menudepth)
+	if (!KP_ScreenLayerDepth ())
 	{
 		M_ForceMenuOff ();
 		m_mainmenu_active = 0;
+		S_StartLocalSound( menu_exit_sound );
+	}
+	else if (!M_MenuStacked ())
+	{	// the last menu closed over a module's layer: the game it paused goes on
+		m_mainmenu_active = 0;
+		Cvar_Set ("paused", "0");
 		S_StartLocalSound( menu_exit_sound );
 	}
 }
@@ -4683,7 +4715,7 @@ Once the game directory has changed, the menus whose settings are saved in confi
 player setup) say above the version that their changes are not saved.
 =================
 */
-static void M_DrawGamedirNote (void)
+static void M_DrawGamedirNote (void (*draw) (void))
 {
 	static const char	*const note[] = {
 		"Note: Changes made now will be lost the next",
@@ -4694,8 +4726,7 @@ static void M_DrawGamedirNote (void)
 
 	if (!fs_gamedir_changed)
 		return;
-	if (m_drawfunc != Options_MenuDraw && m_drawfunc != Keys_MenuDraw && m_drawfunc != VID_MenuDraw
-		&& m_drawfunc != PlayerConfig_MenuDraw)
+	if (draw != Options_MenuDraw && draw != Keys_MenuDraw && draw != VID_MenuDraw && draw != PlayerConfig_MenuDraw)
 		return;
 
 	for (i = 0; i < (int)(sizeof(note) / sizeof(note[0])); i++)
@@ -4704,35 +4735,27 @@ static void M_DrawGamedirNote (void)
 
 /*
 =================
-M_Draw
+M_LayerDrawing
+
+A menu's screen: the screen behind it dimmed, the menu, the version and the note on changes that are not saved. The
+screen layers have set the menus' scale.
 =================
 */
-float menu_scale_drawn = 1;
-
-void M_Draw (void)
+static void M_LayerDrawing (void *user, const kpscreen_t *screen)
 {
-	if (cls.key_dest != key_menu)
-		return;
+	const menulayer_t	*m = user;
 
-	// repaint everything next frame
-	SCR_DirtyScreen ();
-
-	// dim everything behind it down (real screen)
+	// dim everything behind it down
 	if (cl.cinematictime > 0)
 		re.DrawFill (0,0,viddef.width, viddef.height, 0);
 	else
 		re.DrawFadeScreen ();
 
-	menu_scale_drawn = SCR_MenuScale ();
-	if (menu_scale_drawn > 1.0f)
-		re.Set2DScale (menu_scale_drawn);
-	m_drawfunc ();
-	if (menu_scale_drawn > 1.0f)
-		re.Set2DScale (menu_scale_drawn);	// a menu that draws a model (player setup) ran re.RenderFrame, which sets the 2D scale back to 1
+	m->draw ();
+	if (screen->scale > 1.0f)
+		re.Set2DScale (screen->scale);	// a menu that draws a model (player setup) ran re.RenderFrame, which sets the 2D scale back to 1
 	M_DrawVersion ();
-	M_DrawGamedirNote ();
-	if (menu_scale_drawn > 1.0f)
-		re.Set2DScale (1);
+	M_DrawGamedirNote (m->draw);
 
 	// delay playing the enter sound until after the
 	// menu has been drawn, to avoid delay while
@@ -4744,19 +4767,48 @@ void M_Draw (void)
 	}
 }
 
+/*
+=================
+M_KeyPressed
+
+A key for the menu on top: as shift makes it, and the sound the menu answers with
+=================
+*/
+static void M_KeyPressed (void *user, int key, int repeat)
+{
+	const menulayer_t	*m = user;
+	const char *s;
+
+	if ( ( s = m->key( Key_Shifted (key) ) ) != 0 )
+		S_StartLocalSound( ( char * ) s );
+}
 
 /*
 =================
-M_Keydown
+M_Draw
+
+The layer on top of the menu stack, a menu or a module's
 =================
 */
-void M_Keydown (int key)
+void M_Draw (void)
 {
-	const char *s;
+	if (cls.key_dest != key_menu)
+		return;
 
-	if (m_keyfunc)
-		if ( ( s = m_keyfunc( key ) ) != 0 )
-			S_StartLocalSound( ( char * ) s );
+	// repaint everything next frame
+	SCR_DirtyScreen ();
+
+	KP_ScreenLayersDraw ();
 }
 
+/*
+=================
+M_MenuShown
 
+Whether one of upstream's menus is on top of the menu stack (a module's layer may be instead)
+=================
+*/
+qboolean M_MenuShown (void)
+{
+	return cls.key_dest == key_menu && M_TopMenu () != NULL;
+}

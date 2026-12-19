@@ -161,6 +161,19 @@ void IN_Frame (void)
 		return;
 	}
 
+	// a module's screen layer on top of the menu stack says how it uses the mouse (kpscreen.h)
+	switch (KP_ScreenLayerPointer ())
+	{
+	case KP_POINTER_SYSTEM:
+		IN_DeactivateMouse ();
+		return;
+	case KP_POINTER_OWN:
+		IN_ActivateMouse ();
+		return;
+	default:
+		break;
+	}
+
 	if ( !cl.refresh_prepped
 		|| cls.key_dest == key_console
 		|| cls.key_dest == key_menu)
