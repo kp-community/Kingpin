@@ -49,13 +49,14 @@ static void LayerDrawing (void *user, const kpscreen_t *screen)
 	re.DrawFillRGBAlpha (8, 8, 16, 16, 1, 0, 0, 0.5f);
 }
 
-static void KeyPressed (void *user, int key, int repeat)
+static int KeyPressed (void *user, int key, int repeat)
 {
 	Log (" %c:press %s", Letter (user), Key_KeynumToString (key));
 	if (repeat)
 		Log (".%d", repeat);
 	if (key == K_ESCAPE)
 		KP_ScreenLayerPop (*(int *)user);
+	return 1;
 }
 
 static void KeyReleased (void *user, int key)

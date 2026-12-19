@@ -76,9 +76,10 @@ static void Drawing (void *user, const kpscreen_t *screen)
 	seen_screen = *screen;
 }
 
-static void Pressed (void *user, int key, int repeat)
+static int Pressed (void *user, int key, int repeat)
 {
 	Log ("%cp%d.%d ", *(char *)user, key, repeat);
+	return 1;
 }
 
 static void Released (void *user, int key)
@@ -534,22 +535,25 @@ static void test_flags_refused (void)
 
 static int	other_handle, self_handle;
 
-static void Pressed_Pops_Self (void *user, int key, int repeat)
+static int Pressed_Pops_Self (void *user, int key, int repeat)
 {
 	Pressed (user, key, repeat);
 	KP_ScreenLayerPop (self_handle);
+	return 1;
 }
 
-static void Pressed_Pushes_Other (void *user, int key, int repeat)
+static int Pressed_Pushes_Other (void *user, int key, int repeat)
 {
 	Pressed (user, key, repeat);
 	KP_ScreenLayerPush (other_handle, KP_POINTER_SYSTEM);
+	return 1;
 }
 
-static void Pressed_Removes_Self (void *user, int key, int repeat)
+static int Pressed_Removes_Self (void *user, int key, int repeat)
 {
 	Pressed (user, key, repeat);
 	KP_ScreenLayerRemove (self_handle);
+	return 1;
 }
 
 // LayerDrawing calls that change the stack

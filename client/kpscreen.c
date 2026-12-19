@@ -399,24 +399,25 @@ void KP_ScreenLayersDraw (void)
 		re.Set2DScale (1);
 }
 
-void KP_ScreenLayersKey (int key, int down, int repeat)
+int KP_ScreenLayersKey (int key, int down, int repeat)
 {
 	registrant_t	*r = Top ();
 
 	if (!r || key < 0 || key >= (int)sizeof(held))
-		return;
+		return 0;
 	if (down)
 	{
 		held[key] = 1;
 		if (r->calls.KeyPressed)
 			r->calls.KeyPressed (r->user, key, repeat);
+		return 1;
 	}
-	else if (held[key])
-	{
-		held[key] = 0;
-		if (r->calls.KeyReleased)
-			r->calls.KeyReleased (r->user, key);
-	}
+	if (!held[key])
+		return 0;
+	held[key] = 0;
+	if (r->calls.KeyReleased)
+		r->calls.KeyReleased (r->user, key);
+	return 1;
 }
 
 void KP_ScreenLayersCharacter (int c)

@@ -122,16 +122,17 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 		EXAMPLE_Pointer (screen->pointer_x, screen->pointer_y);
 }
 
-static void EXAMPLE_KeyPressed (void *user, int key, int repeat)
+static int EXAMPLE_KeyPressed (void *user, int key, int repeat)
 {
 	if (key == K_ESCAPE)
 	{
 		KP_ScreenLayerPop (example_layer);
-		return;
+		return 1;
 	}
 	example_seen.pressed = key;
 	if (!repeat)
 		example_seen.held++;
+	return 1;
 }
 
 static void EXAMPLE_KeyReleased (void *user, int key)

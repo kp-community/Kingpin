@@ -99,7 +99,7 @@ static menulayer_t	m_menus[KP_MAX_UPSTREAM_LAYERS];
 static int			m_nummenus;
 
 static void M_LayerDrawing (void *user, const kpscreen_t *screen);
-static void M_KeyPressed (void *user, int key, int repeat);
+static int M_KeyPressed (void *user, int key, int repeat);
 static void M_LayerPopped (void *user);
 
 static const kpscreenlayer_t	m_layer = { KPSCREENLAYER_INIT, .LayerDrawing = M_LayerDrawing, .KeyPressed = M_KeyPressed,
@@ -4797,13 +4797,14 @@ M_KeyPressed
 A key for the menu on top: as shift makes it, and the sound the menu answers with
 =================
 */
-static void M_KeyPressed (void *user, int key, int repeat)
+static int M_KeyPressed (void *user, int key, int repeat)
 {
 	const menulayer_t	*m = user;
 	const char *s;
 
 	if ( ( s = m->key( Key_Shifted (key) ) ) != 0 )
 		S_StartLocalSound( ( char * ) s );
+	return 1;
 }
 
 /*

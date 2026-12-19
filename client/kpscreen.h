@@ -154,7 +154,7 @@ typedef struct
 {
 	int		size;				// sizeof as the module was built: KPSCREENLAYER_INIT sets it
 	void	(*LayerDrawing) (void *user, const kpscreen_t *screen);
-	void	(*KeyPressed) (void *user, int key, int repeat);
+	int		(*KeyPressed) (void *user, int key, int repeat);
 	void	(*KeyReleased) (void *user, int key);
 	void	(*KeyCancelled) (void *user, int key);
 	void	(*CharacterTyped) (void *user, int c);
@@ -189,7 +189,7 @@ int		KP_ScreenLayerTop (void);		// the handle of the layer on top, 0 when the st
 int		KP_ScreenLayerPointer (void);	// the top's kppointer_t; KP_POINTER_GAME when the stack is empty
 void	KP_ScreenLayersClear (void);	// every layer off, the top first (cancels, LayerPopped)
 void	KP_ScreenLayersDraw (void);		// LayerDrawing of the top and the layers under it, lowest first, in the menus' scale
-void	KP_ScreenLayersKey (int key, int down, int repeat);	// for the top layer (a release only if it holds the press)
+int		KP_ScreenLayersKey (int key, int down, int repeat);	// for the top layer (a release only if it holds the press)
 void	KP_ScreenLayersCharacter (int c);
 void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// pixels, divided by the scale
 void	KP_ScreenLayersCancel (void);	// the top layer's held keys cancelled
