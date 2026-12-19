@@ -106,6 +106,15 @@ static registrant_t *Top (void)
 // the member's value when the registration's size reaches it, else NULL
 #define CALL_OF(layer, m)	((layer)->size >= (int)CALL_END (m) ? (layer)->m : NULL)
 
+// the first registration of a module, of any kind, has upstream remove what the module leaves after its Shutdown
+static void EnsureDetach (void)
+{
+	if (detach_added)
+		return;
+	KP_ModulesAddDetach (RemoveModule);
+	detach_added = 1;
+}
+
 static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 {
 	registrant_t	*r;
@@ -129,11 +138,8 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 		Com_Printf ("screen layers: the table holds %i layers, one more is not added\n", count);
 		return 0;
 	}
-	if (first && !detach_added)
-	{
-		KP_ModulesAddDetach (RemoveModule);
-		detach_added = 1;
-	}
+	if (first)
+		EnsureDetach ();
 	r = &regs[i];
 	memset (&r->calls, 0, sizeof(r->calls));
 	r->calls.size = (int)sizeof (r->calls);
@@ -521,21 +527,58 @@ void KP_ScreenLayerRemove (int handle)
 		CallEnd (false, "call=remove handle=%d", handle);
 }
 
-// a module's Shutdown has ended: its layers are removed, and the module is not called any more (KP_ModulesAddDetach)
+// the module's controls leave the menu: how many
+static int RemoveControlsOf (int module)
+{
+	int		i, n = 0;
+
+	for (i = num_controls - 1; i >= 0; i--)
+	{
+		if (controls[i].module == module)
+		{
+			DropControl (i);
+			n++;
+		}
+	}
+	return n;
+}
+
+// the module's entries leave the menu: how many
+static int RemoveEntriesOfModule (int module)
+{
+	int		i, n = 0;
+
+	for (i = num_entries - 1; i >= 0; i--)
+	{
+		if (entries[i].module == module)
+		{
+			DropEntry (i);
+			n++;
+		}
+	}
+	return n;
+}
+
+// a module's Shutdown has ended: its controls, entries and layers are removed, and the module is not called any more
+// (KP_ModulesAddDetach)
 static void RemoveModule (int module)
 {
-	int		i, n = 0, opened = KP_ScreenLayersNoteBegin ();
+	int		i, layers = 0, opened = KP_ScreenLayersNoteBegin ();
+	int		removed_controls = RemoveControlsOf (module), removed_entries = RemoveEntriesOfModule (module);
 
 	for (i = KP_MAX_UPSTREAM_LAYERS; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
 	{
 		if (regs[i].handle && regs[i].module == module)
 		{
 			Detach (&regs[i], false);
-			n++;
+			layers++;
 		}
 	}
-	if (n)
-		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
+	if (removed_entries || removed_controls)
+		Com_DPrintf ("screen layers: %d layers, %d menu entries, %d controls of module %d removed\n", layers,
+			removed_entries, removed_controls, module);
+	else if (layers)
+		Com_DPrintf ("screen layers: %d layers of module %d removed\n", layers, module);
 	if (opened)
 		CallEnd (false, "call=detach handle=%d", module);
 }
@@ -1076,6 +1119,7 @@ int KP_MenuEntryAdd (const kpmenuentry_t *entry)
 
 	if (EntryRefused (entry))
 		return 0;
+	EnsureDetach ();
 	e = &entries[num_entries++];
 	e->handle = ++last_handle;
 	e->module = KP_ModuleCalling ();
@@ -1122,6 +1166,7 @@ int KP_ControlAdd (const kpcontrol_t *control)
 
 	if (ControlRefused (control))
 		return 0;
+	EnsureDetach ();
 	c = &controls[num_controls++];
 	c->handle = ++last_handle;
 	c->module = KP_ModuleCalling ();

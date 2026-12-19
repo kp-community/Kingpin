@@ -2290,6 +2290,72 @@ static void test_menu_entry_push (void)
 	TEST_CHECK (KP_MenuEntryPush (eh) == 0);
 }
 
+// a module's Shutdown has ended: upstream removes its controls, entries and layers, and the lines of other modules and
+// of upstream's own stay; the debug line has two forms
+static void test_menu_lines_detach (void)
+{
+	static const char *const known[] = { "ex_a", "ex_b", "ex_c", "ex_d", "ex_e", NULL };
+	kpmenuentry_t	e = { KPMENUENTRY_INIT, .label = "e", .pointer = KP_POINTER_SYSTEM };
+	kpcontrol_t		c = { KPCONTROL_INIT, .label = "c", .command = "ex_a" };
+	kpentryline_t	el;
+	kpcontrolline_t	cl;
+	int		layer[3], own, eh_own, ch_own;
+
+	Start ();
+	known_commands = known;
+	// module 0: a layer, an entry and a control; module 1: the same; upstream's own: an entry and a control
+	fake_module_calling = 0;
+	layer[0] = Add_Letter (0);
+	e.layer = layer[0];
+	KP_MenuEntryAdd (&e);
+	KP_ControlAdd (&c);
+	fake_module_calling = 1;
+	layer[1] = Add_Letter (1);
+	e.layer = layer[1];
+	KP_MenuEntryAdd (&e);
+	c.command = "ex_b";
+	KP_ControlAdd (&c);
+	fake_module_calling = -1;
+	own = Add_Letter (2);
+	e.layer = own;
+	eh_own = KP_MenuEntryAdd (&e);
+	c.command = "ex_c";
+	ch_own = KP_ControlAdd (&c);
+	fake_module_calling = 2;			// a module with a control and no layer
+	c.command = "ex_d";
+	KP_ControlAdd (&c);
+	fake_module_calling = 3;			// a module with a layer only
+	layer[2] = Add_Letter (3);
+	fake_module_calling = -1;
+	TEST_CHECK (fake_detach != NULL && !Layer_Lines ());
+
+	KP_ScreenLayerPush (layer[0], KP_POINTER_SYSTEM);
+	fake_detach (7);					// a module with nothing
+	TEST_CHECK (!Count_Lines (" removed") && KP_MenuEntryLine (2, &el) && KP_ControlLine (3, &cl));
+	fake_detach (0);
+	TEST_CHECK (strcmp (fake_log, "screen layers: 1 layers, 1 menu entries, 1 controls of module 0 removed\n") == 0);
+	TEST_CHECK (!KP_ScreenLayerStacked (layer[0]) && KP_MenuEntryLine (1, &el) && !KP_MenuEntryLine (2, &el));
+	TEST_CHECK (KP_ControlLine (2, &cl) && !KP_ControlLine (3, &cl));
+	TEST_CHECK (KP_MenuEntryLine (0, &el) && !strcmp (el.label, "e") && KP_ControlLine (0, &cl) && !strcmp (cl.command, "ex_b"));
+	fake_log[0] = 0;
+	fake_detach (2);
+	TEST_CHECK (strcmp (fake_log, "screen layers: 0 layers, 0 menu entries, 1 controls of module 2 removed\n") == 0);
+	fake_log[0] = 0;
+	fake_detach (3);
+	TEST_CHECK (strcmp (fake_log, "screen layers: 1 layers of module 3 removed\n") == 0);
+	fake_log[0] = 0;
+	fake_detach (1);
+	TEST_CHECK (strcmp (fake_log, "screen layers: 1 layers, 1 menu entries, 1 controls of module 1 removed\n") == 0);
+	// upstream's own lines stay, with their layer
+	TEST_CHECK (KP_MenuEntryLine (0, &el) && el.handle == eh_own && !KP_MenuEntryLine (1, &el));
+	TEST_CHECK (KP_ControlLine (0, &cl) && cl.handle == ch_own && !KP_ControlLine (1, &cl));
+	TEST_CHECK (KP_ScreenLayerPush (own, KP_POINTER_SYSTEM) == 1);
+	KP_ScreenLayerRemove (own);
+	KP_MenuEntryRemove (eh_own);
+	KP_ControlRemove (ch_own);
+	known_commands = NULL;
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -2343,5 +2409,6 @@ TEST_LIST = {
 	{ "menu_handles", test_menu_handles },
 	{ "entries_leave_with_layer", test_entries_leave_with_layer },
 	{ "menu_entry_push", test_menu_entry_push },
+	{ "menu_lines_detach", test_menu_lines_detach },
 	{ NULL, NULL }
 };
