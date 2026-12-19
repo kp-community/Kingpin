@@ -349,11 +349,12 @@ static void test_drawing (void)
 	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
 	cls.realtime = 1234;
 	KP_ScreenLayersDraw ();
-	TEST_CHECK (num_scales_set == 0);
+	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 1 && scales_set[1] == 1);	// before the layer, after the loop
 	TEST_CHECK (seen_screen.time == 1234 && seen_screen.screen_width == 640 && seen_screen.screen_height == 480);
 	TEST_CHECK (seen_screen.width == 640 && seen_screen.height == 480 && seen_screen.scale == 1);
 
 	menu_scale = 2;
+	num_scales_set = 0;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 2 && scales_set[1] == 1);
 	TEST_CHECK (seen_screen.width == 320 && seen_screen.height == 240 && seen_screen.scale == 2);
@@ -373,6 +374,44 @@ static void test_drawing (void)
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.pointer_x == -1 && seen_screen.pointer_y == -1);
 	KP_ScreenLayerRemove (a);
+}
+
+static void Drawing_Sets_Scale (void *user, const kpscreen_t *screen)
+{
+	Drawing (user, screen);
+	re.Set2DScale (3);
+}
+
+// the scale is set before each layer draws, whatever it is, and back to 1 after the last
+static void test_drawing_scale (void)
+{
+	kpscreenlayer_t	l = full;
+	int		a, b;
+
+	Start ();
+	l.LayerDrawing = Drawing_Sets_Scale;
+	a = KP_ScreenLayerAdd (&l, &letters[0]);
+	b = Add_Letter (1);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM | KP_LAYER_OVER);
+	menu_scale = 2;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad bd ") == 0);
+	TEST_CHECK (num_scales_set == 4 && scales_set[0] == 2 && scales_set[1] == 3 && scales_set[2] == 2
+		&& scales_set[3] == 1);
+	TEST_MSG ("%d scales, %g %g %g", num_scales_set, scales_set[0], scales_set[1], scales_set[2]);
+
+	// a renderer without the slot: every layer draws, in the scale 1
+	re.Set2DScale = NULL;
+	menu_scale = 1;
+	KP_ScreenLayersClear ();
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "bd ") == 0 && seen_screen.scale == 1);
+	KP_ScreenLayersClear ();
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
 }
 
 // a layer pushed with KP_LAYER_OVER is drawn over the one below it: the drawing starts at the lowest layer that every
@@ -739,6 +778,7 @@ TEST_LIST = {
 	{ "keys", test_keys },
 	{ "characters_and_mouse", test_characters_and_mouse },
 	{ "drawing", test_drawing },
+	{ "drawing_scale", test_drawing_scale },
 	{ "draw_over", test_draw_over },
 	{ "flags_refused", test_flags_refused },
 	{ "changes_during_calls", test_changes_during_calls },

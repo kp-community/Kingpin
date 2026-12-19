@@ -331,15 +331,17 @@ void KP_ScreenLayersDraw (void)
 	}
 	else
 		screen.pointer_x = screen.pointer_y = -1;
-	if (screen.scale > 1.0f)
-		re.Set2DScale (screen.scale);
 	for (i = 0; i < n; i++)
 	{
 		// a layer that an earlier one popped or removed is not drawn
-		if (shown[i]->handle == handles[i] && StackIndex (shown[i]) >= 0 && shown[i]->calls.LayerDrawing)
-			shown[i]->calls.LayerDrawing (shown[i]->user, &screen);
+		if (shown[i]->handle != handles[i] || StackIndex (shown[i]) < 0 || !shown[i]->calls.LayerDrawing)
+			continue;
+		// each layer starts in the screen's scale: the layer before it may have set its own
+		if (re.Set2DScale)
+			re.Set2DScale (screen.scale);
+		shown[i]->calls.LayerDrawing (shown[i]->user, &screen);
 	}
-	if (screen.scale > 1.0f)
+	if (re.Set2DScale)
 		re.Set2DScale (1);
 }
 
