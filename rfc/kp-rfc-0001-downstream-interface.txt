@@ -348,9 +348,10 @@ Table of Contents
 
    The public header of an extension point defines, for as long as
    the point exists, a macro named "KP_HAVE_" followed by the point's
-   name in capitals, so that a module can test for the point at
-   compile time and build without the feature when the point is
-   absent (Section 7.2, Absence).  Upstream removes the macro when it
+   name in capitals with its words joined by underscores (for frame
+   events, "KP_HAVE_FRAME_EVENTS"), so that a module can test for the
+   point at compile time and build without the feature when the point
+   is absent (Section 7.2, Absence).  Upstream removes the macro when it
    withdraws the point, and keeps it when it promotes the point to
    source-stable, because a module that tests for the point would
    otherwise take it for withdrawn.
@@ -454,9 +455,8 @@ Table of Contents
    the engine side says through the renderer tables what to draw and
    where, and the renderer draws it.  Upstream implements these
    capabilities in its own renderer, because deciding what to draw is
-   the engine's part and drawing it is the renderer's.  A downstream
-   does not carry such information between its own programs by any
-   other means, such as bits of an entity's fields (Section 5.2).
+   the engine's part and drawing it is the renderer's.  Section 5.2
+   and the first paragraph of this section rule out any other way.
 
    Inside one program this section places no limit: a downstream's own
    files in the renderer call the renderer's source, and its own files
