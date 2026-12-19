@@ -696,7 +696,8 @@ qboolean CL_InputIdle (void);			// nothing to tell the server: no movement, turn
 extern	int		in_moveleft_down, in_moveright_down;	// 0/1 copies of the move left / move right button state
 void CL_ViewDrag (qboolean down);	// cl_ents.c, from Key_Event: the left mouse button went down / up (turns a demo's view by hand)
 qboolean CL_ViewDragging (void);
-char *Key_KeynumToString (int keynum);
+char *Key_KeynumToString (int keynum);	// source-stable (DOWNSTREAM.md): a key's name; one character is in a static buffer
+int Key_StringToKeynum (char *str);		// source-stable (DOWNSTREAM.md): a name's key number, -1 for none
 
 //
 // cl_demo.c

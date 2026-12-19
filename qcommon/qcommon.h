@@ -390,6 +390,7 @@ void Cbuf_Init (void);
 void Cbuf_AddText (char *text);
 // as new commands are generated from the console or keybindings,
 // the text is added to the end of the command buffer.
+// Source-stable (DOWNSTREAM.md). Text added while a line of server text runs is server text too.
 
 void Cbuf_AddServerText (char *text);
 // the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
@@ -403,7 +404,8 @@ void Cbuf_AddLocalText (char *text);
 // as the player's text even when server text adds it.
 
 qboolean Cmd_FromServer (void);
-// true while a line of server text runs
+// true while a line of server text runs: what it runs or queues (an alias, an exec, added text) counts too.
+// Source-stable (DOWNSTREAM.md): a command only the player may use asks it each time it is called.
 
 void Cmd_PrintableText (char *dst, int size, const char *src);
 // src into dst (size characters) without its control characters, cut to fit
