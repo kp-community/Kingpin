@@ -746,9 +746,10 @@ extern	struct model_s	*gun_model;
 
 void V_Init (void);
 void cam_pos_f (void);			// command "cam_pos", prints view origin / angles
-void V_RenderView( float stereo_separation, int eye );	// eye: 0; 1 for the second of a stereo frame
+qboolean V_RenderView( float stereo_separation, int eye );	// eye: 0; 1 for the second of a stereo frame; false when no view was drawn
 void V_AddEntity (entity_t *ent);
-void V_SceneBegin (void);	// fires the SceneBegin frame event
+void V_SceneAssembling (void);	// fires the SceneAssembling frame event
+void V_HudValues (kpframe_t *f);	// the view just drawn, for the HudDrawing frame events
 void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5);	// same args, second particle array (6000 entries, r_weather_particles)
 void CL_UpdateSparks (void);			// Kingpin flame update, called first by CL_AddParticles

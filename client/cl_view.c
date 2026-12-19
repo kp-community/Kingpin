@@ -121,7 +121,23 @@ static void V_SceneValues (kpframe_t *f)
 	f->gravity = cl.frame.playerstate.pmove.gravity;
 }
 
-void V_SceneBegin (void)
+// the view as last rendered: the point of view, its axes and fields of view, and its rectangle in pixels
+static void V_ViewValues (kpframe_t *f)
+{
+	VectorCopy (cl.refdef.vieworg, f->vieworg);
+	VectorCopy (cl.v_forward, f->forward);
+	VectorCopy (cl.v_right, f->right);
+	VectorCopy (cl.v_up, f->up);
+	f->fov_x = cl.refdef.fov_x;
+	f->fov_y = cl.refdef.fov_y;
+	f->gun_fov_y = cl.refdef.gun_fov_y;
+	f->x = cl.refdef.x;
+	f->y = cl.refdef.y;
+	f->width = cl.refdef.width;
+	f->height = cl.refdef.height;
+}
+
+void V_SceneAssembling (void)
 {
 	kpframe_t	f;
 
@@ -129,27 +145,24 @@ void V_SceneBegin (void)
 	KP_FrameEventsFire (KP_SCENEASSEMBLING, &f);
 }
 
-static void V_SceneEnd (void)
+static void V_SceneAssembled (void)
 {
 	kpframe_t	f;
 	int			i;
 
 	V_SceneValues (&f);
-	VectorCopy (cl.refdef.vieworg, f.vieworg);
-	VectorCopy (cl.v_forward, f.forward);
-	VectorCopy (cl.v_right, f.right);
-	VectorCopy (cl.v_up, f.up);
-	f.fov_x = cl.refdef.fov_x;
-	f.fov_y = cl.refdef.fov_y;
-	f.gun_fov_y = cl.refdef.gun_fov_y;
-	f.x = cl.refdef.x;
-	f.y = cl.refdef.y;
-	f.width = cl.refdef.width;
-	f.height = cl.refdef.height;
+	V_ViewValues (&f);
 	for (i = 0; i < r_numentities; i++)
 		if (r_entities[i].flags & RF_WEAPONMODEL)
 			f.flags |= KPF_VIEWWEAPON;
 	KP_FrameEventsFire (KP_SCENEASSEMBLED, &f);
+}
+
+// the values of HudDrawing: the scene's, with the view just drawn (the last scene's when it was shown again)
+void V_HudValues (kpframe_t *f)
+{
+	V_SceneValues (f);
+	V_ViewValues (f);
 }
 
 
@@ -1023,20 +1036,20 @@ V_RenderView
 
 ==================
 */
-void V_RenderView( float stereo_separation, int eye )
+qboolean V_RenderView( float stereo_separation, int eye )
 {
 	int			i;
 	kp_lightflare_t	*fl;
 	vec3_t p;
 
 	if (cls.state != ca_active)
-		return;
+		return false;
 
 	if (!cl.refresh_prepped)
-		return;			// still loading
+		return false;		// still loading
 
 	if (m_mainmenu_active)	// Kingpin: no refdef while the main menu covers the screen
-		return;			// still loading
+		return false;
 
 	if (cl_timedemo->value)
 	{
@@ -1335,7 +1348,7 @@ void V_RenderView( float stereo_separation, int eye )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
-		V_SceneEnd ();
+		V_SceneAssembled ();
 		cl.refdef.areabits = cl.frame.areabits;
 		cl.refdef.time = cl.time*0.001;
 		if (cl_time_frac)
@@ -1388,6 +1401,7 @@ void V_RenderView( float stereo_separation, int eye )
 		scr_vrect.y+scr_vrect.height-1);
 
 	SCR_DrawCrosshair ();
+	return true;
 }
 
 

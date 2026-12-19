@@ -2915,7 +2915,7 @@ void CL_AddEntities (void)
 //	CL_AddDLights ();
 //	CL_AddLightStyles ();
 
-	V_SceneBegin ();
+	V_SceneAssembling ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();
 	CL_AddParticles ();

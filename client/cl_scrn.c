@@ -1428,6 +1428,24 @@ static void SCR_HudEnd (void)
 	re.Set2DScale (1);
 }
 
+// HudDrawing on one side of the status display, when this eye's view was drawn; the drawing is in the HUD's units
+static void SCR_HudDrawing (qboolean view, kpframeevent_t event)
+{
+	kpframe_t	f;
+
+	if (!view || !KP_FrameEventsHas (event))
+		return;		// nothing is set up for a side no one draws on
+	V_HudValues (&f);
+	f.screen_width = viddef.width;
+	f.screen_height = viddef.height;
+	SCR_HudBegin ();
+	f.hud_width = viddef.width;
+	f.hud_height = viddef.height;
+	f.hud_scale = SCR_Active2DScale ();
+	KP_FrameEventsFire (event, &f);
+	SCR_HudEnd ();
+}
+
 /* hudsize -1: the HUD is laid out as in kingpin.exe (also used by console.c for the chat lines) */
 qboolean SCR_HudClassic (void)
 {
@@ -2750,12 +2768,13 @@ This is called every frame, and can also be called explicitly to flush
 text to the screen.
 ==================
 */
-/* Quake II 3.19 code, kept as it is. */
+/* Quake II 3.19's, with Kingpin's HUD layers and the frame events' HudDrawing. */
 void SCR_UpdateScreen (void)
 {
 	int numframes;
 	int i;
 	float separation[2] = { 0, 0 };
+	qboolean view;
 
 	// if the screen is disabled (loading plaque is up, or vid mode changing)
 	// do nothing at all
@@ -2868,7 +2887,8 @@ void SCR_UpdateScreen (void)
 			// clear any dirty part of the background
 			SCR_TileClear ();
 
-			V_RenderView ( separation[i], i );
+			view = V_RenderView ( separation[i], i );
+			SCR_HudDrawing (view, KP_HUDDRAWING_BEFORESTATUS);
 
 			SCR_DrawStats ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
@@ -2879,6 +2899,7 @@ void SCR_UpdateScreen (void)
 				CL_DrawInventory ();
 				SCR_HudEnd ();
 			}
+			SCR_HudDrawing (view, KP_HUDDRAWING_AFTERSTATUS);
 
 			SCR_DrawNet ();
 			SCR_CheckDrawCenterString ();
