@@ -279,40 +279,52 @@ static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpa
 	return -3;
 }
 
+// where a search of the path found a file
+#define FS_HIT_NONE		0
+#define FS_HIT_LINK		1
+#define FS_HIT_FOLDER	2
+#define FS_HIT_PACK		3
+
+typedef struct
+{
+	int					kind;		// FS_HIT_*
+	qboolean			linked;		// the name is a link's, whether its file is there or not
+	int					rank;		// the game directory's (0 for a link's file)
+	char				path[MAX_OSPATH];	// a link's or a folder's file on disk
+	const char			*folder;	// a folder's: the folder
+	const pack_t		*pack;		// a pak's: the pak and the file in it
+	const packfile_t	*entry;
+} fshit_t;
+
 /*
-The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
-a pak file (2: in a pak that arrived by download; its config files are found only when config is set), and msg gets the debug
-line to print ("" for none). Prints nothing and writes no global: the sound loader thread runs it. -1: not found, -2: the
-pak file cannot be opened again (msg is its name), -3: the file is there but cannot be read (msg is the warning).
+The one search of the path by name (FS_OpenFile, FS_FileGamedir): links first, then each folder and pak in turn. The hit says
+which of them has the file. *file is a folder's or link's file, open (the caller closes it), else NULL. config: the config files
+of a downloaded pak are found too. Prints nothing and writes no global: the sound loader thread runs it.
 */
-static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, int msgsize, qboolean config)
+static qboolean FS_Search (char *filename, qboolean config, fshit_t *hit, FILE **file)
 {
 	searchpath_t	*search;
-	char			netpath[MAX_OSPATH];
 	pack_t			*pak;
-	int				i, len;
 	filelink_t		*link;
+	int				i;
 
+	hit->kind = FS_HIT_NONE;
+	hit->linked = false;
 	*file = NULL;
-	*frompak = 0;
-	msg[0] = 0;
 
 	// check for links first
 	for (link = fs_links ; link ; link=link->next)
 	{
 		if (!strncmp (filename, link->from, link->fromlength))
 		{
-			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			*file = FS_fopen (netpath, "rb");
-			if (*file)
-			{		
-				snprintf (msg, msgsize, "link file: %s\n", netpath);
-				len = FS_filelength (*file);
-				if (len < 0)
-					return FS_RefuseFile (file, msg, msgsize, netpath);
-				return len;
-			}
-			return -1;
+			hit->linked = true;
+			snprintf (hit->path, sizeof(hit->path), "%s%s",link->to, filename+link->fromlength);
+			*file = FS_fopen (hit->path, "rb");
+			if (!*file)
+				return false;
+			hit->kind = FS_HIT_LINK;
+			hit->rank = 0;
+			return true;
 		}
 	}
 
@@ -329,54 +341,95 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 			for (i=0 ; i<pak->numfiles ; i++)
 				if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
 				{	// found it!
-					*frompak = pak->downloaded ? 2 : 1;
-				// open a new file on the pakfile
-					*file = fopen (pak->filename, "rb");
-					if (!*file)
-					{
-						snprintf (msg, msgsize, "%s", pak->filename);
-						return -2;
-					}
-					snprintf (msg, msgsize, "PackFile: %s : %s\n", pak->filename, filename);
-					fseek (*file, pak->files[i].filepos, SEEK_SET);
-					return pak->files[i].filelen;
+					hit->kind = FS_HIT_PACK;
+					hit->rank = search->gamedir_rank;
+					hit->pack = pak;
+					hit->entry = &pak->files[i];
+					return true;
 				}
 		}
 		else
-		{		
+		{
 	// check a file in the directory tree
-			
-			if (snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename) >= (int)sizeof(netpath)
-				|| !FS_FileExists (netpath))
+			if (snprintf (hit->path, sizeof(hit->path), "%s/%s",search->filename, filename) >= (int)sizeof(hit->path)
+				|| !FS_FileExists (hit->path))
 				continue;
 
-			*file = FS_fopen (netpath, "rb");
+			*file = FS_fopen (hit->path, "rb");
 			if (!*file)
 				continue;
-			
-			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
-			len = FS_filelength (*file);
-			if (len < 0)
-				return FS_RefuseFile (file, msg, msgsize, netpath);
-			return len;
+			hit->kind = FS_HIT_FOLDER;
+			hit->rank = search->gamedir_rank;
+			hit->folder = search->filename;
+			return true;
 		}
-		
+	}
+	return false;
+}
+
+// 1 or 2 when the file is in a pak (2: in a pak that arrived by download), else 0
+static int FS_HitInPak (const fshit_t *hit)
+{
+	if (hit->kind != FS_HIT_PACK)
+		return 0;
+	return hit->pack->downloaded ? 2 : 1;
+}
+
+/*
+The open of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), hit says where it was found, and msg
+gets the debug line to print ("" for none). config: see FS_Search. Prints nothing and writes no global: the sound loader thread runs
+it. -1: not found, -2: the pak file cannot be opened again (msg is its name), -3: the file is there but cannot be read (msg is the
+warning).
+*/
+static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, int msgsize, qboolean config)
+{
+	int		len;
+
+	msg[0] = 0;
+
+	if (!FS_Search (filename, config, hit, file))
+	{
+		if (!hit->linked)
+			snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
+		return -1;
 	}
 
-	snprintf (msg, msgsize, "FindFile: can't find %s\n", filename);
-	return -1;
+	if (hit->kind == FS_HIT_PACK)
+	{
+	// open a new file on the pakfile
+		*file = fopen (hit->pack->filename, "rb");
+		if (!*file)
+		{
+			snprintf (msg, msgsize, "%s", hit->pack->filename);
+			return -2;
+		}
+		snprintf (msg, msgsize, "PackFile: %s : %s\n", hit->pack->filename, filename);
+		fseek (*file, hit->entry->filepos, SEEK_SET);
+		return hit->entry->filelen;
+	}
+
+	if (hit->kind == FS_HIT_LINK)
+		snprintf (msg, msgsize, "link file: %s\n", hit->path);
+	else
+		snprintf (msg, msgsize, "FindFile: %s\n", hit->path);
+	len = FS_filelength (*file);
+	if (len < 0)
+		return FS_RefuseFile (file, msg, msgsize, hit->path);
+	return len;
 }
 
 int FS_FOpenFile (char *filename, FILE **file, int warn)
 {
 	char	msg[MAX_OSPATH * 2 + 64];
+	fshit_t	hit;
 	int		len;
 
 	fs_lastfile_set = 1;
 	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
 	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
-	len = FS_OpenFile (filename, file, &file_from_pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (filename, file, &hit, msg, sizeof(msg), false);
+	file_from_pak = FS_HitInPak (&hit);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len == -3)
@@ -510,29 +563,29 @@ static qboolean FS_CleanName (const char *name, char *out, int outsize)
 	return true;
 }
 
-// the last part of name (a clean name of a loose file) as the first folder of the search path that holds the file lists
-// it: Windows also opens a file by its short name. false: that name does not fit
-static qboolean FS_ListedName (char *name, int size)
+// the last part of name (a clean name of a loose file) as the folder the file was found in (the hit's) lists it: Windows also
+// opens a file by its short name. false: that name does not fit
+static qboolean FS_ListedName (char *name, int size, const fshit_t *hit)
 {
 	char			netpath[MAX_OSPATH * 2], *file = strrchr (name, '/');
 	const char		*found;
-	searchpath_t	*search;
 	int				room;
+	qboolean		fits;
 
 	file = file ? file + 1 : name;
 	room = size - (int)(file - name);
-	for (search = fs_searchpaths ; search ; search = search->next)
+	if (hit->kind == FS_HIT_FOLDER)
+		fits = snprintf (netpath, sizeof(netpath), "%s/%s", hit->folder, name) < (int)sizeof(netpath);
+	else
+		fits = snprintf (netpath, sizeof(netpath), "%s", hit->path) < (int)sizeof(netpath);
+	if (fits && FS_FileExists (netpath))
 	{
-		if (search->pack || snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, name) >= (int)sizeof(netpath)
-			|| !FS_FileExists (netpath))
-			continue;
 		FS_CasePath (netpath);
 		found = Sys_FindFirst (netpath, 0, SFF_SUBDIR);
 		found = found ? strrchr (found, '/') : NULL;
 		if (found && snprintf (file, room, "%s", found + 1) >= room)
 			room = 0;
 		Sys_FindClose ();
-		break;
 	}
 	return room > 0;
 }
@@ -541,14 +594,14 @@ static qboolean FS_ListedName (char *name, int size)
 True when a loose file exec found by path is one a download writes: a type the game downloads (FS_DownloadAllowed), the
 file a download writes while it arrives (its name with .tmp or .tm2 for its type, kept when it stops), a pak waiting for
 the next start (.new) and a file a redownload moved aside (.bak, .bak1 to .bak99). The name is the file's own, however
-path spells it (FS_CleanName, FS_ListedName); one too long to tell counts as a download's.
+path spells it (FS_CleanName, FS_ListedName); one too long to tell counts as a download's. hit is where the search found it.
 */
-static qboolean FS_DownloadWrote (const char *path)
+static qboolean FS_DownloadWrote (const char *path, const fshit_t *hit)
 {
 	char		name[MAX_OSPATH], beside[MAX_OSPATH];
 	const char	*file, *ext;
 
-	if (!FS_CleanName (path, name, sizeof(name)) || !FS_ListedName (name, sizeof(name)) || FS_DownloadAllowed (name))
+	if (!FS_CleanName (path, name, sizeof(name)) || !FS_ListedName (name, sizeof(name), hit) || FS_DownloadAllowed (name))
 		return true;
 	file = strrchr (name, '/');
 	ext = strrchr (file ? file : name, '.');
@@ -560,6 +613,15 @@ static qboolean FS_DownloadWrote (const char *path)
 		return false;
 	snprintf (beside, sizeof(beside), "%.*s", (int)(ext - name), name);
 	return FS_DownloadAllowed (beside);
+}
+
+// whether a server could have sent the file the hit found: any file of a pak that arrived by download, a loose or link file a
+// download writes
+static qboolean FS_HitFromServer (const fshit_t *hit, const char *path)
+{
+	if (hit->kind == FS_HIT_PACK)
+		return hit->pack->downloaded;
+	return FS_DownloadWrote (path, hit);
 }
 
 /*
@@ -576,13 +638,14 @@ are neither.
 int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 {
 	char	msg[MAX_OSPATH * 2 + 64];
+	fshit_t	hit;
 	FILE	*h;
-	int		len, pak;
+	int		len;
 
 	*buffer = NULL;
-	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), false);
 	if (len < 0)
-		len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), true);
+		len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), true);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len == -3)
@@ -590,7 +653,7 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 	if (len < 0)
 		return -1;
 	Com_DPrintf ("%s", msg);
-	*fromserver = pak == 2 || (!pak && FS_DownloadWrote (path));
+	*fromserver = FS_HitFromServer (&hit, path);
 	*buffer = Z_Malloc (len);
 	FS_Read (*buffer, len, h);
 	fclose (h);
@@ -611,12 +674,13 @@ folder-name cache on Unix is locked (unix/q_shunix.c). -1 (and NULL) when the fi
 int FS_LoadFileThread (char *path, void **buffer)
 {
 	char	msg[MAX_OSPATH * 2 + 64];
+	fshit_t	hit;
 	FILE	*h;
-	int		len, pak;
+	int		len;
 	byte	*buf;
 
 	*buffer = NULL;
-	len = FS_OpenFile (path, &h, &pak, msg, sizeof(msg), false);
+	len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), false);
 	if (len < 0)
 		return -1;
 	buf = malloc (len ? len : 1);
@@ -1040,48 +1104,14 @@ game directory share one rank, although the .paks are searched first. -1 when th
 */
 int FS_FileGamedir (char *filename)
 {
-	searchpath_t	*search;
-	char			netpath[MAX_OSPATH];
-	pack_t			*pak;
-	filelink_t		*link;
-	FILE			*f;
-	int				i;
+	fshit_t	hit;
+	FILE	*f;
 
-	for (link = fs_links ; link ; link=link->next)
-	{
-		if (!strncmp (filename, link->from, link->fromlength))
-		{
-			snprintf (netpath, sizeof(netpath), "%s%s",link->to, filename+link->fromlength);
-			f = FS_fopen (netpath, "rb");
-			if (!f)
-				return -1;
-			fclose (f);
-			return 0;
-		}
-	}
-
-	for (search = fs_searchpaths ; search ; search = search->next)
-	{
-		if (search->pack)
-		{
-			pak = search->pack;
-			for (i=0 ; i<pak->numfiles ; i++)
-				if (!Q_strcasecmp (pak->files[i].name, filename) && !pak->files[i].config)
-					return search->gamedir_rank;
-		}
-		else
-		{
-			if (snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, filename) >= (int)sizeof(netpath)
-				|| !FS_FileExists (netpath))
-				continue;
-			f = FS_fopen (netpath, "rb");
-			if (!f)
-				continue;
-			fclose (f);
-			return search->gamedir_rank;
-		}
-	}
-	return -1;
+	if (!FS_Search (filename, false, &hit, &f))
+		return -1;
+	if (f)
+		fclose (f);
+	return hit.rank;
 }
 
 /*
