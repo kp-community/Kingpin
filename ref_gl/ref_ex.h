@@ -190,10 +190,8 @@ typedef struct refexport_s
 	void	(*FreeImages) (void);
 	// count quads (4 vertices each, in order around the quad) in the 2D screen (Set2DScale applies), blended; each is the
 	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours
-	// alone (solid or gradient). s and t run 0..1 across the picture. Outside 0..1 a picture gives its edge texels,
-	// never a repeat. Except a small picture the renderer keeps in a shared sheet (an 8-bit picture under 64 by 64
-	// texels): there s and t are clamped to 0..1 at each vertex, before they are interpolated, so a vertex outside the
-	// range gets the picture's edge and the quad's texels in between are interpolated from the clamped values.
+	// alone (solid or gradient). s and t run 0..1 across the picture. A picture is always clamped to its own edges:
+	// outside 0..1, s and t give its edge texels, and it is never repeated.
 	// flags: 0 or R2D_ADDITIVE. A missing picture, verts NULL, count below 1 or a flag bit not defined here draws
 	// nothing
 	void	(*Draw2DQuads) (char *name, const r2dvert_t *verts, int count, unsigned flags);

@@ -344,7 +344,6 @@ void GL_EnableMultitexture( qboolean enable );
 // gl_image.c: the picture scrap, the loading cvars, and the images the overlay and the model loaders make from decoded pixels
 extern qboolean	scrap_dirty;			// a picture was added to the scrap since Scrap_Upload
 void Scrap_Upload (void);
-void Scrap_TexelRange (const image_t *image, float *s0, float *s1, float *t0, float *t1);
 extern cvar_t	*gl_pow2;				// 0: textures upload at their own size (GL 2.0)
 extern cvar_t	*r_hires;				// the hires/ overlay of the community patch
 image_t *GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);
