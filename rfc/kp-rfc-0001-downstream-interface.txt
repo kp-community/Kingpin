@@ -1571,8 +1571,9 @@ Appendix C.  Change Log
    requirement (Section 8.3); the version suffix names where the
    release is shown (Section 8.3).  New open issues B.16 to B.19.
 
-   Draft -02 (2026-12-19): from the first downstream review.  Calls are named for one moment, a subject and one verb
-   form, with the side of upstream's own work stated by the point
+   Draft -02 (2026-12-19): from the first downstream review.  Calls
+   are named for one moment, a subject and one verb form, with the
+   side of upstream's own work stated by the point
    (Section 7.2, Names and Order).  The calls of the start-up list
    are Startup, Shutdown, RendererLoaded (after every initialisation
    of the renderer library), GameFolderChanged for the engine part,
