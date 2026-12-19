@@ -292,16 +292,20 @@ Table of Contents
 
 4.2.  Source-Stable
 
-   The source-stable level is a list of functions, with the types
-   their declarations need, that upstream promises not to change
-   without notice.  The downstream guide carries the list.
+   The source-stable level is a list of functions and types that
+   upstream promises not to change without notice.  For each type the
+   list says what is promised: its name only, or also the members it
+   names, with their meaning.  The downstream guide carries the list.
 
    The promise is at source level.  For a source-stable function,
    upstream MUST keep its name, its argument list, its return type and
    its documented behaviour from one release to the next on every
    compiler and platform upstream supports, unless it gives the notice
-   of Section 4.5.  The promise does not cover structure layouts,
-   sizes, the values of constants not named in the list, the header
+   of Section 4.5.  For a listed type, upstream keeps its name and the
+   members the list names, with their meaning, in the same way.  The
+   promise does not cover the layout of a structure beyond the
+   members the list names, sizes, the values of constants not named
+   in the list, the header
    file in which a declaration lives beyond what Section 4.5 says of a
    move, or compatibility between separately compiled binaries.
 
@@ -320,14 +324,19 @@ Table of Contents
 
 4.3.  Internal
 
-   Everything else is internal: every function and variable not
-   listed, every structure layout, the boundaries between upstream's
-   own components, the names and layout of files, build files other
-   than the documented build input, generated headers, and the test
-   tree.  Internal source can change in any commit, with no notice.
+   Everything that is neither frozen (Section 4.1) nor on the
+   source-stable list (Section 4.2) is internal: every other function,
+   variable, type, structure member, macro and constant, the layout
+   of every structure beyond what those two levels promise, the
+   boundaries between upstream's own components, the names and layout
+   of files, build files other than what Section 8.1 makes
+   source-stable, generated headers, and the test tree.  Internal
+   source can change in any commit, with no notice.
 
-   A downstream's own files MAY call internal functions and read
-   internal structures.  Upstream promises nothing about them: such a
+   A downstream's own files MAY use internal declarations: call
+   internal functions, read internal variables and members, and use
+   internal types, macros and constants.  Upstream promises nothing
+   about them: such a
    use can stop compiling, or change behaviour, at any upstream
    commit, and the downstream carries that risk alone.  A function
    that has internal linkage in an upstream file stays out of reach;
@@ -1361,7 +1370,8 @@ Appendix B.  Open Issues
          Resolved in part (2026-12-19): Cmd_FromServer, Cbuf_AddText,
          Key_KeynumToString and Key_StringToKeynum are on the list;
          the other candidates are still open.  Cvar_FindVar joins
-         them (Section 9).
+         them (Section 9), with the type cvar_t and its members
+         string and value.
 
    B.2.  Names of the build input and the build file.  Section 8.1
          fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
@@ -1598,7 +1608,10 @@ Appendix C.  Change Log
    (Sections 8.1 and 8.2); a downstream uses upstream's names, reads
    their variables with Cvar_FindVar and sets their starting values
    only through its defaults file, and names a held-key command pair
-   as button-name (Section 9).  A source reads another asset from the
-   sources after it, with its origin; the origin values are the
-   virtual file system's own (Section 11); B.10 resolved.  B.4 to
-   B.7, B.12 to B.15 and B.18 resolved as recommended.
+   as button-name (Section 9).  The source-stable list holds types as
+   well as functions, each with the members it promises; everything
+   neither frozen nor listed is internal (Sections 4.2 and 4.3).  A
+   source reads another asset from the sources after it, with its
+   origin; the origin values are the virtual file system's own
+   (Section 11); B.10 resolved.  B.4 to B.7, B.12 to B.15 and B.18
+   resolved as recommended.
