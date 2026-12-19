@@ -305,22 +305,22 @@ Table of Contents
    members the list names, with their meaning, in the same way.  The
    promise does not cover the layout of a structure beyond the
    members the list names, sizes, the values of constants not named
-   in the list, the header
-   file in which a declaration lives beyond what Section 4.5 says of a
-   move, or compatibility between separately compiled binaries.
+   in the list, the header file in which a declaration lives beyond
+   what Section 4.5 says of a move, or compatibility between
+   separately compiled binaries.
 
    The list starts empty, except for the functions and extension
    points present on the main line when this document is published
    that upstream decides to keep.  Which those are is an open issue
-   (Appendix B).  A function enters the list only by a change to the
-   downstream guide merged upstream.
+   (Appendix B).  A function or type enters the list only by a change
+   to the downstream guide merged upstream.
 
    Upstream publishes one interface number for the whole source-stable
    level, the macro KP_DOWNSTREAM_API_VERSION in the public header
    "qcommon/kpmodule.h", starting at 1.  Upstream MUST raise the
    number in any release that changes or removes a source-stable
-   function incompatibly, so that a downstream can test at compile
-   time which form it is building against.
+   function or type incompatibly, so that a downstream can test at
+   compile time which form it is building against.
 
 4.3.  Internal
 
