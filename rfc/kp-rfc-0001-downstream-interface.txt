@@ -726,14 +726,15 @@ Table of Contents
 
    A module's name MUST be the downstream's prefix, or a name of the
    form ds-name (Section 9), in lower case, and no two outside folders
-   of one build give the same name.  The files and include folders a
-   build file lists, and its icon (Section 8.3), MUST exist and lie
-   inside its outside folder.  A defaults file is named by a file name
-   alone, beginning with a letter, a digit or "_", of letters, digits,
-   "_", "." and "-", ending in ".cfg", and MUST NOT be one of upstream's
-   own configuration files ("default.cfg", "config.cfg" and
-   "autoexec.cfg", compared without regard to case).  An outside folder
-   named by a relative path is found from the upstream source folder.
+   of one build give the same name.  The files a build file lists, and
+   its icon (Section 8.3), MUST exist and lie inside its outside folder;
+   its include folders MUST exist and MAY lie elsewhere, such as a
+   library's headers.  A defaults file is named by a file name alone,
+   beginning with a letter, a digit or "_", of letters, digits, "_", "."
+   and "-", ending in ".cfg", and MUST NOT be one of upstream's own
+   configuration files ("default.cfg", "config.cfg" and "autoexec.cfg",
+   compared without regard to case).  An outside folder named by a
+   relative path is found from the upstream source folder.
 
    The upstream build refuses, naming the folder and the reason, an
    outside folder without a build file, a build file that does not call
@@ -1678,11 +1679,11 @@ Appendix C.  Change Log
    start-up list's structures and initialisers are source-stable, and
    the source-stable list can hold macros and state the order of members
    (Sections 4.2 and 8.2).  The rules the build entry enforces on a
-   module's name, its files, include folders and icon, its defaults file
-   and relative folders are stated, with what the build refuses
-   (Section 8.1).  The identity block's name is required, the limits of
-   its texts are stated, and the icon and the library's file name apply
-   where the system has them (Section 8.3).  The engine's Startup ending
-   by the error routine's jump ends the program after the message
-   (Section 8.2).  The second module of Appendix A has a name under the
-   prefix.
+   module's name, its files and icon inside the folder, its include
+   folders, its defaults file and relative folders are stated, with what
+   the build refuses (Section 8.1).  The identity block's name is
+   required, the limits of its texts are stated, and the icon and the
+   library's file name apply where the system has them (Section 8.3).
+   The engine's Startup ending by the error routine's jump ends the
+   program after the message (Section 8.2).  The second module of
+   Appendix A has a name under the prefix.

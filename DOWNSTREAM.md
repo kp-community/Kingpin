@@ -99,7 +99,7 @@ Each folder holds `kp-downstream.cmake`, which calls `kp_downstream_module` once
 | first argument | `kp_downstream_module` | The module's name: the prefix, or `prefix_name`, in lower case; unique in the build. |
 | `ENGINE`, `RENDERER` | `kp_downstream_module` | The module's own files for each program, inside the folder. Only a program with files may have `..._CALLS`. |
 | `ENGINE_CALLS`, `RENDERER_CALLS` | `kp_downstream_module` | The `kpmodule_t` / `refmodule_t` constant of each part. |
-| `INCLUDE_DIRS`, `DEFINITIONS`, `LIBRARIES` | `kp_downstream_module` | What the module's files need, for both programs; `ENGINE_...` and `RENDERER_...` for one. They reach only the module's files. Include folders lie inside the folder. |
+| `INCLUDE_DIRS`, `DEFINITIONS`, `LIBRARIES` | `kp_downstream_module` | What the module's files need, for both programs; `ENGINE_...` and `RENDERER_...` for one. They reach only the module's files. Include folders may lie outside the folder. |
 | `DEFAULTS` | `kp_downstream_module` | A defaults file, by file name (`.cfg`, not `default.cfg`, `config.cfg` or `autoexec.cfg`), run after `default.cfg` and before `config.cfg`. |
 | `NAME` | `kp_downstream_identity` | Required: the product name (up to 63 characters). |
 | `ICON` | `kp_downstream_identity` | An `.ico` file inside the folder, for the programs (Windows). |
