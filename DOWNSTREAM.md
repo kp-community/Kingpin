@@ -6,13 +6,14 @@ levels (section 4), editing upstream files (section 6), extension points and how
 entry (section 8), naming (section 9) and the registry (section 16). This guide holds the lists those rules refer to.
 Both are drafts under review.
 
-## Source-stable functions
+## Source-stable functions and types
 
 Interface number: `KP_DOWNSTREAM_API_VERSION` in `qcommon/kpmodule.h`, 1 (KP-RFC 0001 section 4.2), from the release
 that carries the build entry.
 
-| Function | Declared in | What it is for |
+| Function or type | Declared in | What it is for |
 |---|---|---|
+| `cvar_t`, members `string` and `value` | `game/q_shared.h` | A console variable: `string` is its value as text, `value` the same as a number. The structure is also part of the frozen game interface (KP-RFC 0001 section 4.1); these two members are the ones a downstream reads. |
 | `cvar_t *Cvar_FindVar (char *var_name)` | `qcommon/qcommon.h` | The console variable of that name, NULL when there is none. Reads upstream's and the game's variables; a downstream gives them starting values only through its defaults file (KP-RFC 0001 section 9). |
 | `void Cbuf_AddText (char *text)` | `qcommon/qcommon.h` | Adds text to the end of the command buffer. Text added while a line of server text runs is server text too. |
 | `qboolean Cmd_FromServer (void)` | `qcommon/qcommon.h` | True while a line of server text runs, including what it runs or queues (an alias, an exec, added text). A command only the player may use asks it each time it is called (KP-RFC 0001 section 10). |
@@ -45,5 +46,5 @@ None.
 
 ### Next release
 
-Interface number 1. Source-stable: `Cbuf_AddText`, `Cmd_FromServer`, `Cvar_FindVar`, `Key_KeynumToString`,
-`Key_StringToKeynum`.
+Interface number 1. Source-stable: `Cbuf_AddText`, `Cmd_FromServer`, `Cvar_FindVar` with `cvar_t` (`string`,
+`value`), `Key_KeynumToString`, `Key_StringToKeynum`.
