@@ -2126,6 +2126,112 @@ def screen_layers_cinematic() -> Scene:
     return s
 
 
+@scene
+def screen_layers_game() -> Scene:
+    """A module's layer pushed in game mode (KP_LAYER_GAME) while the game has the keys. The keys go to it first and the
+    mouse, the characters and the pause stay the game's. A key it takes reaches no binding and no arrow command; a key
+    it declines runs its binding; a declined Escape does what the game does, which opens the main menu over the layer.
+    A layer that takes input pushed over it gets the keys, and the game has them again once it is popped. The console
+    and the disconnect: the console leaves the layer, the disconnect removes it."""
+    s = new(screen_layers_game, frames=300)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_keydest",
+        "paused",
+        # taken: no arrow command; the mouse and the characters are the game's
+        "host_key d_arrow",
+        "host_layer mouse 4 -2 100 50",
+        "host_char hi",
+        "host_layer",
+        # declined F6: its binding runs; the layer sees the press and no release
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a layer that takes input over it: it gets the keys, and the game again when it is popped
+        "host_layer decline none",
+        "host_layer push b system",
+        "host_menu",
+        "host_key k",
+        "host_layer",
+        "host_layer pop b",
+        "host_menu",
+        "host_layer",
+        # the console leaves the layer on the stack
+        "toggleconsole",
+        "host_menu",
+        "toggleconsole",
+        "host_menu",
+        # declined Escape: the main menu opens over the layer, and Escape closes it
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        # the disconnect removes every layer
+        "disconnect",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_keydest game",
+        '"paused" is "0"',
+        # taken: the layer sees the press and the release; it sees no mouse and no character
+        layer_line(" a:press D_ARROW a:release D_ARROW", (6, 0), "a", 1, 0),
+        '"f6ran" is "1"',
+        layer_line(" a:press F6", (4, 0), "a", 1, 0),
+        # b over a: the keys go to b, a draws as well, and the game has the keys again once b is popped
+        "host_menu depth 2 keys menu",
+        layer_line(" b:press k b:release k", (5, 3), "b", 2, 1),
+        "host_menu depth 1 keys game",
+        layer_line(" b:popped", (3, 1), "a", 1, 0),
+        "host_menu depth 1 keys console",
+        "host_menu depth 2 keys menu",
+        layer_line(" a:press ESC", (10, 0), "a", 1, 0),
+        "host_menu depth 0 keys game",
+        layer_line(" a:popped", (1, 0), "-", 0, 0),
+    ]
+    s.never += ['Unknown command "downarrow"', "a:mouse", "a:char", "b:mouse"]
+    return s
+
+
+@scene
+def screen_layers_game_cinematic() -> Scene:
+    """A cinematic plays and a layer is pushed over it in game mode: the cinematic goes on (its frame number goes up)
+    while the layer is on the stack and draws over it, as a layer that takes input does not pause it either. A menu
+    over the layer pauses it, and it goes on when the menu is closed."""
+    s = new(screen_layers_game_cinematic, frames=420)
+    s.home_files["video/gen.cin"] = cinematic_file(200)
+    s.sv(12, "changemap", "gen.cin")
+    s.cl(100, "host_layer add")
+    con(s, 150, "host_layer cinematic", "host_layer push a game", "host_layer")
+    con(s, 200, "host_layer cinematic", "host_layer")
+    con(s, 250, "host_layer cinematic", "menu_main", "host_layer")
+    con(s, 300, "host_layer cinematic", "host_key esc", "host_menu")
+    con(s, 350, "host_layer cinematic", "host_layer")
+    con(s, 400, "host_layer cinematic")
+    # the frame number goes up from 6 to 13 under the layer (drawn in each of the 49 frames) and to 20 by the main menu,
+    # stays at 20 under the menu, and goes on after the menu is closed
+    s.prints += [
+        "host_layer cinematic playing frame 6",
+        "host_layer cinematic playing frame 13",
+        "host_layer [ ] draws 49 0 top a depth 1 pointer 0 screen 640x480 scale 1",
+        "host_layer cinematic playing frame 20",
+        "host_menu depth 1 keys game",
+        "host_layer cinematic playing frame 26",
+        "host_layer cinematic playing frame 33",
+    ]
+    s.never += ["host_layer cinematic off"]
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
