@@ -29,7 +29,6 @@ See the GNU General Public License for more details.
 #define MAX_ENTRIES			512
 #define MAX_MODULE_SOURCES	32
 #define MAX_READS			(MAX_MODULE_SOURCES + 1)	// a chain of reads holds each module source once, plus the lookup's own
-#define MAX_NAME			63
 #define MAX_LABEL			31
 
 // the end of a member in a struct: a struct of at least this size has the member
@@ -52,7 +51,7 @@ typedef struct
 	int		rank;
 	int		origin;			// as KP_AssetSourceInfo says
 	int		all_server;		// inserted as a server's: every asset of it is
-	void	*entry;			// upstream's own record
+	void	*entry;			// upstream's own record; an inserted folder or pack's, which the list owns (Unmount)
 	kpassetsource_t	source;	// a module source
 	char	label[MAX_LABEL + 1];
 	void	*user;
@@ -151,6 +150,13 @@ static void CompactRegs (void)
 	num_regs = n;
 }
 
+// a folder or pack a module inserted is the list's: it is closed and freed when it leaves the list
+static void Unmount (const entry_t *e)
+{
+	if (e->kind != KP_ASSETSOURCE_MODULE && e->owner && e->entry && upstream && upstream->Unmount)
+		upstream->Unmount (e->entry);
+}
+
 // takes the entries out of the list that the registration inserted; the rest of the order stands
 static void DropEntries (int handle)
 {
@@ -162,11 +168,23 @@ static void DropEntries (int handle)
 		{
 			if (entries[i].kind == KP_ASSETSOURCE_MODULE)
 				num_module_sources--;
+			Unmount (&entries[i]);
 			continue;
 		}
 		entries[n++] = entries[i];
 	}
 	num_entries = n;
+}
+
+// empties the list: what modules mounted is unmounted
+static void ClearEntries (void)
+{
+	int		i;
+
+	for (i = 0; i < num_entries; i++)
+		Unmount (&entries[i]);
+	num_entries = 0;
+	num_module_sources = 0;
 }
 
 // the effective group of the entry at i: an inserted folder or pack between two entries of one group joins it (so an
@@ -373,8 +391,7 @@ void FS_AssembleSources (void)
 		return;
 	Changing ();
 	assembled = 0;
-	num_entries = 0;
-	num_module_sources = 0;
+	ClearEntries ();
 	if (!num_regs || !LoadUpstream ())
 		return;
 	Renumber ();
@@ -393,11 +410,15 @@ void FS_SourcesDrop (void)
 		return;
 	Changing ();
 	assembled = 0;
-	num_entries = 0;
-	num_module_sources = 0;
+	ClearEntries ();
 }
 
 // ---- the operations of AssetSourcesAssembling ----
+
+static int OriginOK (int origin)
+{
+	return origin == KP_ORIGIN_SERVER || origin == KP_ORIGIN_LOCAL;
+}
 
 // 1 when the call is made inside AssetSourcesAssembling; else a developer line
 static int InAssembly (const char *what)
@@ -555,22 +576,50 @@ int FS_SourcesInsertMounted (int index, const kpupstreamentry_t *mounted, int or
 	e.entry = mounted->entry;
 	e.all_server = origin == KP_ORIGIN_SERVER;
 	e.origin = e.all_server ? KP_ORIGIN_SERVER : mounted->origin;
-	snprintf (e.name, sizeof(e.name), "%s", mounted->name);
+	if (mounted->kind == KP_ASSETSOURCE_PACK)
+		snprintf (e.name, sizeof(e.name), "%s", mounted->name);
 	PutIn (index, &e);
 	return 1;
 }
 
-// a folder or a pack file is read by upstream's own code, which lands with the file system's side of the point
+// a folder or a pack file, opened by upstream's own code with its own checks (the path's too), and put in at index
+static int InsertPath (int kind, int index, const char *path, int origin)
+{
+	kpupstreamentry_t	u;
+	const char			*what = kind == KP_ASSETSOURCE_PACK ? "KP_AssetSourceInsertPack" : "KP_AssetSourceInsertFolder";
+
+	if (!InAssembly (what) || !RoomAt (index))
+		return 0;
+	if (!OriginOK (origin))
+	{
+		Com_Printf ("asset sources: origin %d is refused (%d server, %d local)\n", origin, KP_ORIGIN_SERVER, KP_ORIGIN_LOCAL);
+		return 0;
+	}
+	if (!path || !upstream || !upstream->Mount)
+	{
+		Com_Printf ("asset sources: %s has no path to open\n", what);
+		return 0;
+	}
+	memset (&u, 0, sizeof(u));
+	if (!upstream->Mount (kind, path, origin == KP_ORIGIN_SERVER, &u))
+		return 0;
+	u.kind = kind;
+	if (!FS_SourcesInsertMounted (index, &u, origin))
+	{
+		upstream->Unmount (u.entry);
+		return 0;
+	}
+	return 1;
+}
+
 int KP_AssetSourceInsertFolder (int index, const char *path, int origin)
 {
-	Com_Printf ("asset sources: inserting a folder is not offered yet\n");
-	return 0;
+	return InsertPath (KP_ASSETSOURCE_FOLDER, index, path, origin);
 }
 
 int KP_AssetSourceInsertPack (int index, const char *path, int origin)
 {
-	Com_Printf ("asset sources: inserting a pack is not offered yet\n");
-	return 0;
+	return InsertPath (KP_ASSETSOURCE_PACK, index, path, origin);
 }
 
 int KP_AssetSourceMove (int from, int to)
@@ -597,24 +646,6 @@ int KP_AssetSourceMove (int from, int to)
 }
 
 // ---- lookups ----
-
-// 1 when name is one a module source may be asked: relative, '/' between folders, no "..", ':' or '\', 1 to MAX_NAME long
-static int NameOK (const char *name)
-{
-	size_t	n;
-
-	if (!name || !name[0] || name[0] == '/')
-		return 0;
-	n = strlen (name);
-	if (n > MAX_NAME || strstr (name, "..") || strchr (name, ':') || strchr (name, '\\'))
-		return 0;
-	return 1;
-}
-
-static int OriginOK (int origin)
-{
-	return origin == KP_ORIGIN_SERVER || origin == KP_ORIGIN_LOCAL;
-}
 
 // the read a call is given: the sources from start on. The pointer is the serial, which only the top of the stack matches
 static const kpassetread_t *PushRead (int start)
@@ -658,8 +689,9 @@ static int CallHas (int index, const char *name, int *length)
 	return origin;
 }
 
-// the answer of a module source's Has: 1 it has the name, 0 it has not, -1 the answer is refused
-static int HasModule (int index, const char *name, fssourcehit_t *hit)
+// the answer of a module source's Has: 1 it has the name, 0 it has not (or it is a server's asset of a name that is not seen),
+// -1 the answer is refused
+static int HasModule (int index, const char *name, int flags, fssourcehit_t *hit)
 {
 	int		length = 0;
 	int		origin = CallHas (index, name, &length);
@@ -672,17 +704,19 @@ static int HasModule (int index, const char *name, fssourcehit_t *hit)
 			length, name);
 		return -1;
 	}
+	if (origin == KP_ORIGIN_SERVER && !upstream->ServerSeen (name, (flags & FS_SRC_CONFIG) != 0))
+		return 0;
 	hit->length = length;
 	hit->origin = origin;
 	return 1;
 }
 
 // the answer of one of upstream's entries
-static int HasUpstream (int index, const char *name, fssourcehit_t *hit)
+static int HasUpstream (int index, const char *name, int flags, fssourcehit_t *hit)
 {
 	const entry_t	*e = &entries[index];
 	int		length = 0;
-	int		origin = upstream->Has (e->entry, name, &length);
+	int		origin = upstream->Has (e->entry, name, (flags & FS_SRC_CONFIG) != 0, &length);
 
 	if (origin == 0)
 		return 0;
@@ -691,18 +725,28 @@ static int HasUpstream (int index, const char *name, fssourcehit_t *hit)
 	return 1;
 }
 
-// the first source from start on that has name
-static int LookupFrom (int start, const char *name, fssourcehit_t *hit)
+// 1 when name is one a module source may be asked
+static int NameOK (const char *name)
+{
+	return upstream && upstream->NameOK && upstream->NameOK (name);
+}
+
+// the first source from start on that has name (FS_SRC_*): 1 found, 0 not, FS_SRC_ONMAIN: the thread meets a module source first
+static int LookupFrom (int start, const char *name, int flags, fssourcehit_t *hit)
 {
 	int		i, r;
-	int		ok = NameOK (name);
+	int		ok = !(flags & FS_SRC_NOMODULE) && NameOK (name);
 
 	for (i = start; i < num_entries; i++)
 	{
 		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
-			r = ok ? HasModule (i, name, hit) : 0;
+		{
+			if (ok && (flags & FS_SRC_THREAD))
+				return FS_SRC_ONMAIN;
+			r = ok && upstream ? HasModule (i, name, flags, hit) : 0;
+		}
 		else
-			r = upstream ? HasUpstream (i, name, hit) : 0;
+			r = upstream ? HasUpstream (i, name, flags, hit) : 0;
 		if (r < 0)
 			return 0;
 		if (r > 0)
@@ -717,39 +761,43 @@ static int LookupFrom (int start, const char *name, fssourcehit_t *hit)
 	return 0;
 }
 
-int FS_SourcesLookup (const char *name, fssourcehit_t *hit)
-{
-	if (!assembled || FS_SourcesRefuse (name))
-		return 0;
-	return LookupFrom (0, name, hit);
-}
-
 /*
-The sound loader thread's question: does the walk of the list for name reach a module source before an entry that has the
-name? 1: yes, the sound is loaded on the main thread; 0: no (an upstream entry has it, or nothing does, or there is no list).
-It calls no module code and reads or sets neither the guard, the read stack nor the debug line: it prints nothing.
-It reads assembled, num_entries, upstream and each entry's kind and record. The main thread changes those only after
-Changing () has waited for this thread (assembly, a registration's removal, the drop of the list), and upstream's list
-is set once; upstream->Has is silent and writes nothing, as FS_LoadFileThread's own search is.
+The first source with name. With FS_SRC_THREAD (the sound loader thread) the walk calls no module code and reads or sets neither
+the guard, the read stack nor the debug line: it prints nothing. It reads assembled, num_entries, upstream and each entry's kind
+and record. The main thread changes those only after Changing () has waited for the thread (assembly, a registration's removal,
+the drop of the list), and upstream's list is set once; upstream->Has is silent and writes nothing.
 */
-int FS_SourcesThreadStop (const char *name)
+int FS_SourcesLookup (const char *name, int flags, fssourcehit_t *hit)
 {
-	int		i, length = 0;
-	int		ok = NameOK (name);
-
 	if (!assembled)
 		return 0;
-	for (i = 0; i < num_entries; i++)
-	{
-		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
-		{
-			if (ok)
-				return 1;
-		}
-		else if (upstream && upstream->Has (entries[i].entry, name, &length))
-			return 0;
-	}
-	return 0;
+	if (!(flags & FS_SRC_THREAD) && FS_SourcesRefuse (name))
+		return 0;
+	return LookupFrom (0, name, flags, hit);
+}
+
+int FS_SourcesOrigin (const fssourcehit_t *hit, const char *name)
+{
+	if (hit->kind != KP_ASSETSOURCE_FOLDER || hit->origin == KP_ORIGIN_SERVER || !upstream || !upstream->Origin)
+		return hit->origin;
+	return upstream->Origin (hit->entry, name);
+}
+
+int FS_SourcesAt (int index, fssourcehit_t *at, const char **label)
+{
+	const entry_t	*e;
+
+	if (!assembled || index < 0 || index >= num_entries)
+		return 0;
+	e = &entries[index];
+	memset (at, 0, sizeof(*at));
+	at->index = index;
+	at->kind = e->kind;
+	at->rank = e->rank;
+	at->origin = e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin;
+	at->entry = e->kind == KP_ASSETSOURCE_MODULE ? NULL : e->entry;
+	*label = e->kind == KP_ASSETSOURCE_MODULE ? e->label : NULL;
+	return 1;
 }
 
 // the bytes of a module's asset, as Load gives them: checked against what Has said, copied, released
@@ -818,7 +866,7 @@ int FS_SourcesLoad (const fssourcehit_t *hit, const char *name, kpasset_t *asset
 	memset (&got, 0, sizeof(got));
 	if (!upstream || !upstream->Read (hit->entry, name, &got))
 		return 0;
-	got.origin = hit->origin;
+	got.origin = FS_SourcesOrigin (hit, name);
 	*asset = got;
 	return 1;
 }
@@ -839,10 +887,10 @@ int KP_AssetHas (const kpassetread_t *read, const char *name, int *length)
 	const readframe_t	*f = TopRead (read, "KP_AssetHas");
 	fssourcehit_t		hit;
 
-	if (!f || !length || !LookupFrom (f->start, name, &hit))
+	if (!f || !length || !LookupFrom (f->start, name, 0, &hit) || hit.length < 0)
 		return 0;
 	*length = hit.length;
-	return hit.origin;
+	return FS_SourcesOrigin (&hit, name);
 }
 
 int KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset)
@@ -853,7 +901,7 @@ int KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset)
 	if (!asset)
 		return 0;
 	memset (asset, 0, sizeof(*asset));
-	if (!f || !LookupFrom (f->start, name, &hit))
+	if (!f || LookupFrom (f->start, name, 0, &hit) != 1)
 		return 0;
 	return FS_SourcesLoad (&hit, name, asset);
 }

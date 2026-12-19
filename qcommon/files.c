@@ -290,6 +290,45 @@ typedef struct
 } fshit_t;
 
 /*
+The name in one entry of the path: a folder's file (the hit's *file is open: the caller closes it) or a pak's file. Prints nothing and
+writes no global: the sound loader thread runs it.
+*/
+static qboolean FS_SearchEntry (const searchpath_t *search, char *filename, qboolean config, fshit_t *hit, FILE **file)
+{
+	const pack_t	*pak;
+	int				i;
+
+	// is the element a pak file?
+	if (search->pack)
+	{
+	// look through all the pak file elements
+		pak = search->pack;
+		for (i=0 ; i<pak->numfiles ; i++)
+			if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
+			{	// found it!
+				hit->kind = FS_HIT_PACK;
+				hit->rank = search->gamedir_rank;
+				hit->pack = pak;
+				hit->entry = &pak->files[i];
+				return true;
+			}
+		return false;
+	}
+
+	// check a file in the directory tree
+	if (snprintf (hit->path, sizeof(hit->path), "%s/%s",search->filename, filename) >= (int)sizeof(hit->path)
+		|| !FS_FileExists (hit->path))
+		return false;
+	*file = FS_fopen (hit->path, "rb");
+	if (!*file)
+		return false;
+	hit->kind = FS_HIT_FOLDER;
+	hit->rank = search->gamedir_rank;
+	hit->folder = search->filename;
+	return true;
+}
+
+/*
 The one search of the path by name (FS_OpenFile, FS_FileGamedir): links first, then each folder and pak in turn. The hit says
 which of them has the file. *file is a folder's or link's file, open (the caller closes it), else NULL. config: the config files
 of a downloaded pak are found too. Prints nothing and writes no global: the sound loader thread runs it.
@@ -297,9 +336,7 @@ of a downloaded pak are found too. Prints nothing and writes no global: the soun
 static qboolean FS_Search (char *filename, qboolean config, fshit_t *hit, FILE **file)
 {
 	searchpath_t	*search;
-	pack_t			*pak;
 	filelink_t		*link;
-	int				i;
 
 	hit->kind = FS_HIT_NONE;
 	hit->linked = false;
@@ -325,38 +362,8 @@ static qboolean FS_Search (char *filename, qboolean config, fshit_t *hit, FILE *
 // search through the path, one element at a time
 //
 	for (search = fs_searchpaths ; search ; search = search->next)
-	{
-	// is the element a pak file?
-		if (search->pack)
-		{
-		// look through all the pak file elements
-			pak = search->pack;
-			for (i=0 ; i<pak->numfiles ; i++)
-				if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
-				{	// found it!
-					hit->kind = FS_HIT_PACK;
-					hit->rank = search->gamedir_rank;
-					hit->pack = pak;
-					hit->entry = &pak->files[i];
-					return true;
-				}
-		}
-		else
-		{
-	// check a file in the directory tree
-			if (snprintf (hit->path, sizeof(hit->path), "%s/%s",search->filename, filename) >= (int)sizeof(hit->path)
-				|| !FS_FileExists (hit->path))
-				continue;
-
-			*file = FS_fopen (hit->path, "rb");
-			if (!*file)
-				continue;
-			hit->kind = FS_HIT_FOLDER;
-			hit->rank = search->gamedir_rank;
-			hit->folder = search->filename;
+		if (FS_SearchEntry (search, filename, config, hit, file))
 			return true;
-		}
-	}
 	return false;
 }
 
@@ -668,7 +675,9 @@ FS_LOAD_ON_MAIN then and does not read the file. Links come before every source.
 */
 static qboolean FS_ThreadMeetsModule (const fshit_t *hit, const char *name)
 {
-	return !hit->linked && FS_SourcesActive () && FS_SourcesThreadStop (name);
+	fssourcehit_t	found;
+
+	return !hit->linked && FS_SourcesActive () && FS_SourcesLookup (name, FS_SRC_THREAD, &found) == FS_SRC_ONMAIN;
 }
 
 /*
@@ -783,9 +792,11 @@ Takes an explicit (not game tree related) path to a pak file.
 
 Loads the header and directory, adding the files at the beginning
 of the list so they override previous pack files.
+
+asdownload: the pak is filtered as one that arrived by download (its .dl marker is not needed on disk).
 =================
 */
-pack_t *FS_LoadPackFile (char *packfile)
+pack_t *FS_LoadPackFile (char *packfile, qboolean asdownload)
 {
 	dpackheader_t	header;
 	int				i, packlen;
@@ -869,10 +880,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 	// a pak that arrived by download: only the types of file that can be downloaded are kept, and every file of it runs as
 	// the server's text when exec'd
 	FS_PakMarkerName (marker, sizeof(marker), packfile);
-	markerfile = FS_fopen (marker, "rb");
-	if (markerfile)
+	markerfile = asdownload ? NULL : FS_fopen (marker, "rb");
+	if (asdownload || markerfile)
 	{
-		fclose (markerfile);
+		if (markerfile)
+			fclose (markerfile);
 		downloaded = true;
 		numpackfiles = FS_KeepDownloadTypes (packfile, newfiles, numpackfiles);
 	}
@@ -1035,6 +1047,18 @@ static void FS_ApplyPendingPak (const char *pakfile)
 		Com_Printf ("%s is now in use (downloaded earlier)\n", pakfile);
 }
 
+// closes the pak of the entry and frees it
+static void FS_FreeSearchPath (searchpath_t *s)
+{
+	if (s->pack)
+	{
+		fclose (s->pack->handle);
+		Z_Free (s->pack->files);
+		Z_Free (s->pack);
+	}
+	Z_Free (s);
+}
+
 /*
 Adds DIR, with the names of its folders on disk, and its pak files to the head of the search path with the rank
 fs_gamedir_rank, and makes it fs_gamedir.
@@ -1068,7 +1092,7 @@ static void FS_AddSearchDirectory (char *dir)
 		Com_sprintf (pakfile, sizeof(pakfile), "%s/pak%i.pak", path, i);
 		FS_CasePath (pakfile);
 		FS_ApplyPendingPak (pakfile);
-		pak = FS_LoadPackFile (pakfile);
+		pak = FS_LoadPackFile (pakfile, false);
 		if (!pak)
 			continue;
 		search = Z_Malloc (sizeof(searchpath_t));
@@ -1344,6 +1368,201 @@ qboolean FS_DownloadAllowed (const char *name)
 }
 
 /*
+=============================================================================
+
+The file system's side of the asset sources (qcommon/kpassets.h): upstream's list as the sources see it, the reads of one entry
+of it, and the folders and paks a module names. The entries a module inserts are searchpath_t blocks that are not on fs_searchpaths
+(FS_SetGamedir does not free them, FS_NextPath, FS_HasFiles and the game library's search do not see them): the assembled list
+owns them and hands each to FS_UpUnmount when it leaves the list (the next assembly, FS_SourcesDrop, its registration's removal).
+
+=============================================================================
+*/
+
+#define FS_SOURCE_NAME_MAX	63		// the longest name a module source is asked for
+
+// a game name a module source may be asked for: relative, '/' between folders, no "..", ':' or backslash, 1 to 63 characters
+static int FS_SourceNameOK (const char *name)
+{
+	size_t	len = strlen (name);
+
+	return len && len <= FS_SOURCE_NAME_MAX && !FS_NameLeavesGame (name) && !strchr (name, '\\');
+}
+
+// 1 when a server-origin module asset of this name is found: a type the game downloads, with config a config file too
+static int FS_SourceServerSeen (const char *name, int config)
+{
+	return FS_DownloadAllowed (name) || (config && FS_ConfigAllowed (name));
+}
+
+static int FS_UpCount (void)
+{
+	const searchpath_t	*s;
+	int		n = 0;
+
+	for (s = fs_searchpaths ; s ; s = s->next)
+		n++;
+	return n;
+}
+
+// the game folder's name and a pak's file name, from the entry's path
+static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
+{
+	char		dir[MAX_OSPATH];
+	const char	*last;
+
+	snprintf (dir, sizeof(dir), "%s", s->pack ? s->pack->filename : s->filename);
+	last = strrchr (dir, '/');
+	if (s->pack)
+	{
+		snprintf (e->name, sizeof(e->name), "%s", last ? last + 1 : dir);
+		if (last)
+			dir[last - dir] = 0;
+		last = strrchr (dir, '/');
+	}
+	snprintf (e->folder, sizeof(e->folder), "%s", last ? last + 1 : dir);
+}
+
+static void FS_UpGet (int index, kpupstreamentry_t *e)
+{
+	const searchpath_t	*s = fs_searchpaths;
+
+	while (index-- > 0 && s)
+		s = s->next;
+	if (!s)
+		return;
+	e->kind = s->pack ? KP_ASSETSOURCE_PACK : KP_ASSETSOURCE_FOLDER;
+	e->group = s->gamedir_rank;
+	e->origin = s->pack && s->pack->downloaded ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
+	e->entry = (void *)s;
+	FS_UpNames (s, e);
+}
+
+// whether the entry has the file: silent, and it writes no global (the sound loader thread calls it)
+static int FS_UpHas (void *entry, const char *name, int config, int *length)
+{
+	const searchpath_t	*s = entry;
+	fshit_t		hit;
+	FILE		*f = NULL;
+
+	if (!FS_SearchEntry (s, (char *)name, config != 0, &hit, &f))
+		return 0;
+	if (f)
+	{
+		*length = FS_filelength (f);
+		fclose (f);
+	}
+	else
+		*length = hit.entry->filelen;
+	return s->pack && s->pack->downloaded ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
+}
+
+// the origin of the file the entry has: a loose file by the rule of a download's names
+static int FS_UpOrigin (void *entry, const char *name)
+{
+	fshit_t		hit;
+	FILE		*f = NULL;
+
+	if (!FS_SearchEntry (entry, (char *)name, false, &hit, &f))
+		return KP_ORIGIN_LOCAL;
+	if (f)
+		fclose (f);
+	return FS_HitFromServer (&hit, name) ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
+}
+
+// the file's bytes in malloc'ed memory
+static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
+{
+	fshit_t		hit;
+	FILE		*f = NULL;
+	byte		*buf;
+	int			len;
+	qboolean	ok;
+
+	if (!FS_SearchEntry (entry, (char *)name, false, &hit, &f))
+		return 0;
+	if (hit.kind == FS_HIT_PACK)
+	{
+		f = fopen (hit.pack->filename, "rb");
+		if (!f)
+			return 0;
+		fseek (f, hit.entry->filepos, SEEK_SET);
+		len = hit.entry->filelen;
+	}
+	else
+		len = FS_filelength (f);
+	if (len < 0 || len > KP_ASSET_MAX_LENGTH)
+	{
+		fclose (f);
+		return 0;
+	}
+	buf = malloc ((size_t)len + 1);
+	ok = buf && (int)fread (buf, 1, len, f) == len;
+	fclose (f);
+	if (!ok)
+	{
+		free (buf);
+		return 0;
+	}
+	asset->data = buf;
+	asset->length = len;
+	return 1;
+}
+
+// opens the folder or pak a module named: the path as the game's own are (the names on disk, no longer than a game folder's, no
+// control characters), a pak by FS_LoadPackFile with its checks. A line says why not
+static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t *e)
+{
+	char			disk[MAX_OSPATH];
+	searchpath_t	*search;
+	pack_t			*pak = NULL;
+	const char		*c;
+
+	if (!path[0] || FS_PathTooLong (path, 0))
+	{
+		Com_Printf ("asset sources: the path \"%s\" is empty or longer than %i characters\n", path, MAX_OSPATH - 11);
+		return 0;
+	}
+	for (c = path ; *c ; c++)
+		if ((unsigned char)*c < ' ' || *c == 0x7f)
+		{
+			Com_Printf ("asset sources: a path with control characters is refused\n");
+			return 0;
+		}
+	strcpy (disk, path);
+	FS_CasePath (disk);
+	if (!FS_FileExists (disk))
+	{
+		Com_Printf ("asset sources: %s does not exist\n", disk);
+		return 0;
+	}
+	if (kind == KP_ASSETSOURCE_PACK)
+	{
+		pak = FS_LoadPackFile (disk, server != 0);
+		if (!pak)
+		{
+			Com_Printf ("asset sources: %s is not a pack file\n", disk);
+			return 0;
+		}
+	}
+	search = Z_Malloc (sizeof(searchpath_t));
+	search->pack = pak;
+	strcpy (search->filename, disk);
+	e->kind = kind;
+	e->origin = server || (pak && pak->downloaded) ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
+	e->entry = search;
+	FS_UpNames (search, e);
+	return 1;
+}
+
+static void FS_UpUnmount (void *entry)
+{
+	FS_FreeSearchPath (entry);
+}
+
+static const fsupstream_t	fs_upstream = {FS_UpCount, FS_UpGet, FS_UpHas, FS_UpOrigin, FS_UpRead, FS_SourceNameOK, FS_SourceServerSeen,
+	FS_UpMount, FS_UpUnmount};
+
+/*
 ============
 FS_Gamedir
 
@@ -1435,14 +1654,8 @@ void FS_SetGamedir (char *dir)
 	//
 	while (fs_searchpaths != fs_base_searchpaths)
 	{
-		if (fs_searchpaths->pack)
-		{
-			fclose (fs_searchpaths->pack->handle);
-			Z_Free (fs_searchpaths->pack->files);
-			Z_Free (fs_searchpaths->pack);
-		}
 		next = fs_searchpaths->next;
-		Z_Free (fs_searchpaths);
+		FS_FreeSearchPath (fs_searchpaths);
 		fs_searchpaths = next;
 	}
 
@@ -1682,6 +1895,7 @@ void FS_InitFilesystem (void)
 	Cmd_AddCommand ("path", FS_Path_f);
 	Cmd_AddCommand ("link", FS_Link_f);
 	Cmd_AddCommand ("dir", FS_Dir_f );
+	FS_SourcesSetUpstream (&fs_upstream);
 
 	//
 	// basedir <path>
