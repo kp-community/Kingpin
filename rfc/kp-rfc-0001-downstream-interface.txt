@@ -355,15 +355,17 @@ Table of Contents
    or remove it in any release, with the notice Section 4.5 requires
    for a provisional point.
 
-   The public header of an extension point defines, for as long as
-   the point exists, a macro named "KP_HAVE_" followed by the point's
-   name in capitals with its words joined by underscores (for frame
-   events, "KP_HAVE_FRAME_EVENTS"), so that a module can test for the
-   point at compile time and build without the feature when the point
-   is absent (Section 7.2, Absence).  Upstream removes the macro when it
-   withdraws the point, and keeps it when it promotes the point to
-   source-stable, because a module that tests for the point would
-   otherwise take it for withdrawn.
+   Each extension point has one macro, named "KP_HAVE_" and the
+   point's name as Section 7.3 gives it, in capitals with its words
+   joined by underscores: "KP_HAVE_FRAME_EVENTS" for frame events,
+   whatever the number of calls the point makes.  The point's public
+   header defines the macro from the release that offers the point,
+   provisional or promoted, and upstream removes it only when it
+   withdraws the point, so that a module can test for the point at
+   compile time and build without the feature when the point is
+   absent (Section 7.2, Absence).  The calls of the start-up list
+   (Section 8.2) have no such macro: a module cannot be built without
+   them.
 
    Upstream offers extension points early and provisional, before the
    upstream component behind them is built, because an extension
@@ -1398,7 +1400,7 @@ Appendix B.  Open Issues
          header, as each table of the extended renderer interface
          starts with its size.  Upstream calls a member only within
          that size, which lets the same structure serve a module that
-         is not compiled with the program (B.15) (Section 8.2,
+         is not compiled with the program (B.15; Section 8.2,
          Appendix A).
 
    B.4.  Declarations of the initial extension points.  Section 7.3
@@ -1569,8 +1571,7 @@ Appendix C.  Change Log
    requirement (Section 8.3); the version suffix names where the
    release is shown (Section 8.3).  New open issues B.16 to B.19.
 
-   Draft -02 (2026-12-19, in progress): from the first downstream
-   review.  Calls are named for one moment, a subject and one verb
+   Draft -02 (2026-12-19): from the first downstream review.  Calls are named for one moment, a subject and one verb
    form, with the side of upstream's own work stated by the point
    (Section 7.2, Names and Order).  The calls of the start-up list
    are Startup, Shutdown, RendererLoaded (after every initialisation
