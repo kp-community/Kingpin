@@ -202,6 +202,49 @@ See the GNU General Public License for more details.
  * frame.
  * Absence: KP_HAVE_SCREEN_LAYERS is defined while screen layers exist.
  *
+ * Menu entries and controls: a module adds lines to two of upstream's menus. KP_MenuEntryAdd adds a line to the Options
+ * menu; choosing it pushes the entry's layer with its pointer mode and KP_LAYER_OVER, so that the Options menu is drawn
+ * under the layer and is on top again when the layer pops itself. KP_ControlAdd adds a line to Customize Controls for
+ * one of the module's commands; the player binds and clears keys for it there as for upstream's lines, and the
+ * bindings are the player's own (bind, unbind, the config file). Neither registration has calls or a user pointer:
+ * upstream never calls the module through them (choosing an entry pushes the module's layer, whose own calls then run,
+ * and choosing a control writes a binding).
+ *   Where and order: upstream's lines first, unchanged; then, after one empty line, the registered lines in the order
+ *   they were registered. With no line registered both menus are exactly as before. Up to 3 entries and 6 controls,
+ *   the modules' and upstream's own together; one more is refused. A layer may have more than one entry; labels are
+ *   not checked for duplicates.
+ *   Registration: in the module's start-up-list calls, as layers are; each line records the module whose call made it
+ *   (KP_ModuleCalling), and one made outside the modules' calls is upstream's own and belongs to no module. The table
+ *   keeps a copy of the label and the command. Refused, with one line printed and 0 returned: no struct (NULL), a size
+ *   below the end of the last member or above sizeof, a label that is empty, longer than 24 characters or has a
+ *   character outside 32 to 126, an entry whose layer is not a layer the same registrant registered (upstream's menus
+ *   never are) or whose pointer is not KP_POINTER_SYSTEM or KP_POINTER_OWN, a command that is not of the form
+ *   prefix_name or +prefix_name (KP-RFC 0001 section 9: a prefix of 2 to 8 letters and digits, the first a letter,
+ *   that is not KP in any case, then _, then letters, digits and _), is longer than 31 characters, is not a registered
+ *   command (for +prefix_name: both +prefix_name and -prefix_name), or is already a control, and a full table.
+ *   Upstream does not check that the prefix is the module's (KP-RFC 0001 section 9 binds the module). A module
+ *   removes only the handles it was given.
+ *   The entry's layer: it is pushed from the Options menu's key, as any push from a key; it takes Escape and pops
+ *   itself to return to the Options menu (an Escape it declines runs Escape's binding, which opens the main menu). If
+ *   the player holds the key that chose the entry, the layer receives that key's auto-repeats (repeat above 0), and
+ *   its release only if it got such a KeyPressed; a mouse button that chose the entry does not reach the layer. A
+ *   layer acts on repeat 0. If the layer is already on the stack under the menus, it is popped first (LayerPopped) and
+ *   then pushed over the menu that chose it, so that it is always over that menu. The layer is a layer like any
+ *   other: the console, the chat prompt and a disconnect take it off the stack, with LayerPopped. Removing a layer
+ *   removes the entries that name it.
+ *   Names: none of these is a call. Threads: the main thread only. Errors: nothing here ends by Com_Error.
+ *   Arguments: label and command are the registrant's and are copied; the registrant may free or change them once the
+ *   call returns. Nothing here comes from a server.
+ *   Detach: KP_MenuEntryRemove and KP_ControlRemove with the handle; handles are never reused, and one sequence serves
+ *   layers, entries and controls, so a handle of one kind given to another kind's function is ignored. After a
+ *   module's Shutdown call upstream removes its controls, its entries and its layers, and with the log at debug level
+ *   prints one line for each module that had any of them. A menu that is open keeps showing a removed line until it is
+ *   opened again; choosing it then does nothing, and binding or clearing keys on a removed control's line does
+ *   nothing. Entries and controls stay registered across a renderer restart and a map change.
+ *   Cost when unused: a test of a count when the Options menu or Customize Controls is built; nothing per frame or per
+ *   key.
+ *   Absence: KP_HAVE_SCREEN_LAYERS covers them.
+ *
  * Provisional: the declarations above the block marked internal can change with an entry in the change section of
  * DOWNSTREAM.md and no transition period.
  */
@@ -270,6 +313,42 @@ int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the sta
 // module's layer on the stack never has 0: its push names a pointer mode or KP_LAYER_GAME)
 int		KP_ScreenLayerFlags (int handle);
 
+// a line of upstream's Options menu that pushes a module's layer over the menu when chosen
+typedef struct
+{
+	int			size;		// sizeof as the module was built: KPMENUENTRY_INIT sets it
+	const char	*label;		// the line's text: 1 to 24 printable ASCII characters; copied
+	int			layer;		// a handle KP_ScreenLayerAdd returned to the same registrant
+	kppointer_t	pointer;	// how the layer is pushed: KP_POINTER_SYSTEM or KP_POINTER_OWN; the push adds KP_LAYER_OVER
+} kpmenuentry_t;
+
+// begins a kpmenuentry_t: { KPMENUENTRY_INIT, .label = "my features", .layer = h, .pointer = KP_POINTER_SYSTEM }
+#define KPMENUENTRY_INIT	.size = (int)sizeof (kpmenuentry_t)
+
+// a handle above 0; 0 when refused (a line is printed), also for no entry (NULL)
+int		KP_MenuEntryAdd (const kpmenuentry_t *entry);
+// the line leaves the Options menu; a handle that is not registered is ignored
+void	KP_MenuEntryRemove (int handle);
+
+// a line of Customize Controls that binds keys to a module's command, as upstream's lines do
+typedef struct
+{
+	int			size;		// sizeof as the module was built: KPCONTROL_INIT sets it
+	const char	*label;		// the line's text: 1 to 24 printable ASCII characters; copied
+	// the module's own command, one word: prefix_name, or +prefix_name for a key held down (both +prefix_name and
+	// -prefix_name registered); letters, digits and _ after the prefix; at most 31 characters; copied
+	const char	*command;
+} kpcontrol_t;
+
+// begins a kpcontrol_t: { KPCONTROL_INIT, .label = "vote yes", .command = "example_vote_yes" }
+#define KPCONTROL_INIT		.size = (int)sizeof (kpcontrol_t)
+
+// a handle above 0; 0 when refused (a line is printed), also for no control (NULL)
+int		KP_ControlAdd (const kpcontrol_t *control);
+// the line leaves Customize Controls; the keys bound to the command stay bound; a handle that is not registered is
+// ignored
+void	KP_ControlRemove (int handle);
+
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
 
 // The client's side. Upstream's own layers (the menus, KP_MAX_UPSTREAM_LAYERS of them, apart from the modules' 16, so a
@@ -310,5 +389,29 @@ void	KP_ScreenLayerName (int handle, const char *name);
 int		KP_ScreenLayersNoteBegin (void);
 int		KP_ScreenLayersNoted (void);
 int		KP_ScreenLayersNoteEnd (char *out, int size);
+
+// The menus' side: the lines as they are now, in registration order, copied out. The limits are stated in the contract
+// above as numbers, so that these names are not part of it.
+#define KP_MAX_MENU_ENTRIES		3
+#define KP_MAX_CONTROLS			6
+#define KP_MAX_LINE_LABEL		24
+#define KP_MAX_CONTROL_COMMAND	31
+typedef struct
+{
+	int		handle;
+	char	label[KP_MAX_LINE_LABEL + 1];
+} kpentryline_t;
+typedef struct
+{
+	int		handle;
+	char	label[KP_MAX_LINE_LABEL + 1];
+	char	command[KP_MAX_CONTROL_COMMAND + 1];
+} kpcontrolline_t;
+int		KP_MenuEntryLine (int i, kpentryline_t *line);		// the i-th entry (0 up): 1 and *line filled; 0 past the end
+int		KP_ControlLine (int i, kpcontrolline_t *line);		// the same for the controls
+// the entry's layer on top over the menu (popped first when it is stacked, pushed with its pointer and KP_LAYER_OVER);
+// 0 when the entry is gone or the push is refused
+int		KP_MenuEntryPush (int handle);
+int		KP_ControlListed (int handle);	// 1 while the control is registered
 
 #endif	// KPSCREEN_H

@@ -25,6 +25,8 @@ See the GNU General Public License for more details.
 int KP_HeaderAlone_kpscreen (void)
 {
 	kpscreenlayer_t	layer = { KPSCREENLAYER_INIT };
+	kpmenuentry_t	entry = { KPMENUENTRY_INIT };
+	kpcontrol_t		control = { KPCONTROL_INIT };
 
-	return layer.size + KP_POINTER_OWN;
+	return layer.size + entry.size + control.size + KP_POINTER_OWN;
 }
