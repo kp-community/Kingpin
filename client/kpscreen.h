@@ -20,12 +20,14 @@ See the GNU General Public License for more details.
  * LayerDrawing, KeyPressed, KeyReleased, KeyCancelled, CharacterTyped, MouseMoved and LayerPopped; a call that is NULL
  * is not made. While any layer is on the stack the keys go to the menus (key_dest is key_menu), and the layer on top
  * receives the input and draws, over the layers below it that it is pushed over (KP_LAYER_OVER):
- *   LayerDrawing    once per screen drawn while the layer is on top, or under layers pushed over it: after the game's
- *                   view, the status display and the console's notify lines, before the loading plaque, the lowest
- *                   layer first. Also while a cinematic plays (then there is no game view under it), but not on the
- *                   loading plaque's black frame. The registrant draws in two dimensions through the renderer's
- *                   table, in the layer's units (the menus' scale, set around the call); the game goes on underneath
- *                   (a layer does not pause it, nor dim it).
+ *   LayerDrawing    once per screen drawn while the layer is on top, or under layers pushed over it: after everything
+ *                   else the client draws in two dimensions in that frame (the game's view, the status display, the
+ *                   centre print, the pause picture, the FPS counter, the graphs and the console: its notify lines,
+ *                   or the whole console while the client is disconnected or connecting), before the loading
+ *                   plaque, the lowest layer first. Also while a cinematic plays (then there is no game view under
+ *                   it), but not on the loading plaque's black frame. The registrant draws in two dimensions through
+ *                   the renderer's table, in the layer's units (the menus' scale, set around the call); the game goes
+ *                   on underneath (a layer does not pause it, nor dim it).
  *   KeyPressed      a key, mouse button or wheel notch went down; repeat is 0, then 1, 2... for the auto-repeats of
  *                   a key held down. Keys are the engine's key numbers (keys.h, K_*), as the keyboard's places give
  *                   them: shift is a key of its own, and typed text comes as characters. A wheel notch is K_MWHEELUP
@@ -87,7 +89,11 @@ See the GNU General Public License for more details.
  *   - the console key: it opens the console (or closes it), which takes every layer off the stack;
  *   - F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any
  *     other key);
- *   - a key's release still ends the binding of a key pressed for the game (-attack), whichever layer is on top;
+ *   - a key's release sends the - command of a binding that starts with + (-attack) for any key, whichever layer is
+ *     on top and whether or not the layer received the press;
+ *   - the first press of a key numbered 200 or above that has no binding prints "is unbound, hit F4 to set." even when
+ *     a layer receives it;
+ *   - with in_script set no key reaches a layer, and a layer's pointer mode is not applied (the game's applies);
  *   - the arrow keys are also sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a
  *     server runs in this process; the layer gets them as well;
  *   - F12 quits when win_f12quit is set;
@@ -99,8 +105,10 @@ See the GNU General Public License for more details.
  * problem once and leaves its feature off.
  * Arguments: user is the registrant's, handed back unchanged. screen is the caller's and valid for the call only. Keys,
  * characters and the mouse are the local player's input, never a server's.
- * Changes during a call: a registrant may push, pop, add and remove layers from any of its calls, its own included;
- * the call that is running ends normally, and the next event goes to whichever layer is then on top.
+ * Changes during a call: a registrant may push, pop and remove layers from any of its calls, its own included; a
+ * module adds layers only in its start-up-list calls (one added elsewhere belongs to no module and is not removed
+ * at the module's Shutdown). The call that is running ends normally, and the next event goes to whichever layer is
+ * then on top.
  * Detach: KP_ScreenLayerRemove with the handle KP_ScreenLayerAdd returned; the layer leaves the stack if it is on it
  * (cancelling its keys, without LayerPopped) and is not called again. Upstream's own layers (the menus) cannot be
  * removed: a call with their handle is ignored, as one with a handle that is not registered. After a module's

@@ -125,4 +125,7 @@ none while a game is paused, except the one rebuild a video change forces. It al
 info record `kpsceneentity_t` and `KPSCENEENTITY_INIT`, and `KP_SCENE_*` and `KP_SCENE_PART_*` for what an entry is),
 and `playernum` at the end of `kpframe_t` (in SceneAssembling, SceneAssembled and HudDrawing).
 
-Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`).
+Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`); the header adds to the agreed text: LayerDrawing
+is not called on the loading plaque's black frame; layers under KP_LAYER_OVER layers are drawn while they are not on top; the
+own-pointer mode also gives the pointer's positions and holds the pointer inside the window; the console key and the chat
+commands (messagemode, messagemode2, togglechat) take every layer off the stack.
