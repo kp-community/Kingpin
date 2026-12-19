@@ -1035,12 +1035,12 @@ Table of Contents
       states the promise level and the items of Section 7.2.
 
    o  One downstream guide, "DOWNSTREAM.md", a public page beside
-      "README.md" in the upstream repository.  It carries the three levels; the
-      source-stable list and the interface number; the provisional
-      extension points; the build input and the layout of an outside
-      folder; the list of tolerated edits (Section 6.2); the prefix
-      registry (Section 16); and how to ask for an extension point
-      (Section 7.1).
+      "README.md" in the upstream repository.  It carries the three
+      levels; the source-stable list and the interface number; the
+      provisional extension points; the build input and the layout of
+      an outside folder; the list of tolerated edits (Section 6.2);
+      the prefix registry (Section 16); and how to ask for an
+      extension point (Section 7.1).
 
    o  One change section in the downstream guide, with a heading for
       each release.  Every entry Section 4.5 requires goes there,
