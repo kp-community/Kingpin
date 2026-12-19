@@ -349,7 +349,7 @@ static void test_drawing (void)
 	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
 	cls.realtime = 1234;
 	KP_ScreenLayersDraw ();
-	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 1 && scales_set[1] == 1);	// before the layer, after the loop
+	TEST_CHECK (num_scales_set == 1 && scales_set[0] == 1);		// after the module's layer, which may have set its own
 	TEST_CHECK (seen_screen.time == 1234 && seen_screen.screen_width == 640 && seen_screen.screen_height == 480);
 	TEST_CHECK (seen_screen.width == 640 && seen_screen.height == 480 && seen_screen.scale == 1);
 
@@ -386,7 +386,7 @@ static void Drawing_Sets_Scale (void *user, const kpscreen_t *screen)
 static void test_drawing_scale (void)
 {
 	kpscreenlayer_t	l = full;
-	int		a, b;
+	int		a, b, x;
 
 	Start ();
 	l.LayerDrawing = Drawing_Sets_Scale;
@@ -402,8 +402,21 @@ static void test_drawing_scale (void)
 	TEST_MSG ("%d scales, %g %g %g", num_scales_set, scales_set[0], scales_set[1], scales_set[2]);
 
 	// a renderer without the slot: every layer draws, in the scale 1
-	re.Set2DScale = NULL;
+	// upstream's layers (the menus) never change the scale: at the scale 1 nothing is set for them
+	KP_ScreenLayersClear ();
+	x = KP_ScreenLayerAddUpstream (&full, &letters[2]);
+	KP_ScreenLayerPush (x, KP_POINTER_GAME);
 	menu_scale = 1;
+	num_scales_set = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (num_scales_set == 0);
+	menu_scale = 2;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 2 && scales_set[1] == 1);
+	KP_ScreenLayerRemove (x);
+	menu_scale = 1;
+
+	re.Set2DScale = NULL;
 	KP_ScreenLayersClear ();
 	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
 	ev_log[0] = 0;

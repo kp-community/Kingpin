@@ -305,6 +305,7 @@ void KP_ScreenLayersDraw (void)
 	int				handles[MAX_STACK];
 	kpscreen_t		screen;
 	int		i, n = 0;
+	qboolean	module_drew = false;	// a layer that may have changed the 2D scale has drawn
 
 	if (!depth)
 		return;
@@ -335,12 +336,13 @@ void KP_ScreenLayersDraw (void)
 		// a layer that an earlier one popped or removed is not drawn
 		if (shown[i]->handle != handles[i] || StackIndex (shown[i]) < 0 || !shown[i]->calls.LayerDrawing)
 			continue;
-		// each layer starts in the screen's scale: the layer before it may have set its own
-		if (re.Set2DScale)
+		// each layer starts in the screen's scale: a module's layer before it may have set its own (the menus do not)
+		if (re.Set2DScale && (screen.scale > 1.0f || module_drew))
 			re.Set2DScale (screen.scale);
 		shown[i]->calls.LayerDrawing (shown[i]->user, &screen);
+		module_drew |= !shown[i]->upstream;
 	}
-	if (re.Set2DScale)
+	if (re.Set2DScale && (screen.scale > 1.0f || module_drew))
 		re.Set2DScale (1);
 }
 

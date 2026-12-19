@@ -65,8 +65,8 @@ See the GNU General Public License for more details.
  * centre; otherwise it stays where it is. The mode of the layer on top applies; when no layer is left the game's own
  * mouse mode is back (it depends on the window and the console). The pointer is shown and released whenever the
  * window is not active. A layer may set its own 2D scale inside LayerDrawing: a position in the screen's pixels is
- * converted with screen->scale (pixels divided by it gives the layer's units); the scale is set again before each
- * layer draws, and back to 1 after the last.
+ * converted with screen->scale (pixels divided by it gives the layer's units); each layer starts in
+ * screen->scale (a layer that set its own does not leave it to the next), and the scale is 1 after the last.
  *
  * Registration: KP_ScreenLayerAdd, from one of its start-up list calls (Startup), with the struct begun by
  * KPSCREENLAYER_INIT. The table keeps a copy. A member that does not lie within size reads as NULL, and a NULL call is
