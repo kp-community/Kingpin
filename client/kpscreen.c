@@ -1,0 +1,326 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// the client's screen layers: the registered layers, the menu stack they are pushed on and the input of its top
+// (kpscreen.h)
+#include "client.h"
+#include "kpscreen.h"
+
+#define MAX_REGISTRANTS		16	// modules'
+#define MAX_UPSTREAM		32	// upstream's own (the menus), apart from the modules' so that a full table cannot refuse them
+#define MAX_STACK			16
+
+// the end of a member in the struct, as REFEX_END in ref_ex.h: a registration of at least this size has the member
+#define CALL_END(m)		(offsetof (kpscreenlayer_t, m) + sizeof (((kpscreenlayer_t *)0)->m))
+
+typedef struct
+{
+	int				handle;		// 0: a free entry
+	qboolean		upstream;
+	kpscreenlayer_t	calls;		// a full struct: the members past the registrant's size are NULL
+	void			*user;
+} registrant_t;
+
+typedef struct
+{
+	registrant_t	*reg;
+	int				pointer;	// kppointer_t, or KP_POINTER_GAME
+} layer_t;
+
+static registrant_t	regs[MAX_UPSTREAM + MAX_REGISTRANTS];	// upstream's first
+static int			last_handle;	// handles are never reused
+static layer_t		stack[MAX_STACK];
+static int			depth;
+static byte			held[256];		// the keys whose press the top layer received and whose release it has not
+
+static registrant_t *Find (int handle)
+{
+	int		i;
+
+	if (handle <= 0)
+		return NULL;
+	for (i = 0; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
+	{
+		if (regs[i].handle == handle)
+			return &regs[i];
+	}
+	return NULL;
+}
+
+// the place of the registrant on the stack, -1 when it is not on it
+static int StackIndex (const registrant_t *r)
+{
+	int		i;
+
+	for (i = 0; i < depth; i++)
+	{
+		if (stack[i].reg == r)
+			return i;
+	}
+	return -1;
+}
+
+static registrant_t *Top (void)
+{
+	return depth ? stack[depth - 1].reg : NULL;
+}
+
+// the member's value when the registration's size reaches it, else NULL
+#define CALL_OF(layer, m)	((layer)->size >= (int)CALL_END (m) ? (layer)->m : NULL)
+
+static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
+{
+	registrant_t	*r;
+	int		i;
+
+	if (layer->size < (int)CALL_END (LayerDrawing) || layer->size > (int)sizeof (*layer))
+	{
+		Com_Printf ("screen layers: a registration of size %i is refused (%i to %i)\n", layer->size,
+			(int)CALL_END (LayerDrawing), (int)sizeof (*layer));
+		return 0;
+	}
+	for (i = first; i < first + count && regs[i].handle; i++)
+		;
+	if (i == first + count)
+	{
+		Com_Printf ("screen layers: the table holds %i layers, one more is not added\n", count);
+		return 0;
+	}
+	r = &regs[i];
+	memset (&r->calls, 0, sizeof(r->calls));
+	r->calls.size = (int)sizeof (r->calls);
+	r->calls.LayerDrawing = layer->LayerDrawing;
+	r->calls.KeyPressed = CALL_OF (layer, KeyPressed);
+	r->calls.KeyReleased = CALL_OF (layer, KeyReleased);
+	r->calls.KeyCancelled = CALL_OF (layer, KeyCancelled);
+	r->calls.CharacterTyped = CALL_OF (layer, CharacterTyped);
+	r->calls.MouseMoved = CALL_OF (layer, MouseMoved);
+	r->calls.LayerPopped = CALL_OF (layer, LayerPopped);
+	r->user = user;
+	r->upstream = first == 0;
+	r->handle = ++last_handle;
+	return r->handle;
+}
+
+int KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user)
+{
+	return Add (layer, user, MAX_UPSTREAM, MAX_REGISTRANTS);
+}
+
+int KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user)
+{
+	return Add (layer, user, 0, MAX_UPSTREAM);
+}
+
+// the top layer lets go of every key it holds: KeyCancelled for each
+void KP_ScreenLayersCancel (void)
+{
+	registrant_t	*r = Top ();
+	int		key;
+
+	for (key = 0; key < (int)sizeof(held); key++)
+	{
+		if (!held[key])
+			continue;
+		held[key] = 0;
+		// looked up each time: a KeyCancelled may change the stack
+		if (r && r == Top () && r->calls.KeyCancelled)
+			r->calls.KeyCancelled (r->user, key);
+	}
+}
+
+// takes the entry at index i off the stack; the top's keys are cancelled first when it is the top
+static void Unstack (int i, qboolean popped)
+{
+	registrant_t	*r = stack[i].reg;
+
+	if (i == depth - 1)
+		KP_ScreenLayersCancel ();
+	i = StackIndex (r);		// a KeyCancelled may have changed the stack
+	if (i < 0)
+		return;
+	memmove (&stack[i], &stack[i + 1], (depth - i - 1) * sizeof(stack[0]));
+	depth--;
+	if (!depth)
+		cls.key_dest = key_game;
+	if (popped && r->calls.LayerPopped)
+		r->calls.LayerPopped (r->user);
+}
+
+void KP_ScreenLayerRemove (int handle)
+{
+	registrant_t	*r = Find (handle);
+	int		i;
+
+	if (!r)
+		return;
+	i = StackIndex (r);
+	if (i >= 0)
+		Unstack (i, false);
+	r->handle = 0;
+}
+
+int KP_ScreenLayerPush (int handle, int pointer)
+{
+	registrant_t	*r = Find (handle);
+	int		i;
+
+	if (!r)
+	{
+		Com_Printf ("screen layers: push of %i, which is not a registered layer, is refused\n", handle);
+		return 0;
+	}
+	if (pointer != KP_POINTER_SYSTEM && pointer != KP_POINTER_OWN && !(pointer == KP_POINTER_GAME && r->upstream))
+	{
+		Com_Printf ("screen layers: pointer %i is refused (1 the system's, 2 the layer's own)\n", pointer);
+		return 0;
+	}
+	// a layer already on the stack comes back to the top: those above it are popped, the top first
+	i = StackIndex (r);
+	if (i >= 0)
+	{
+		while (depth > i + 1)
+			Unstack (depth - 1, true);
+		i = StackIndex (r);		// a LayerPopped may have changed the stack
+	}
+	if (i < 0)
+	{
+		if (depth == MAX_STACK)
+		{
+			Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
+			return 0;
+		}
+		KP_ScreenLayersCancel ();
+		stack[depth++].reg = r;
+		i = depth - 1;
+	}
+	stack[i].pointer = pointer;
+	cls.key_dest = key_menu;
+	return 1;
+}
+
+void KP_ScreenLayerPop (int handle)
+{
+	registrant_t	*r = Find (handle);
+	int		i = r ? StackIndex (r) : -1;
+
+	if (i >= 0)
+		Unstack (i, true);
+}
+
+int KP_ScreenLayerStacked (int handle)
+{
+	registrant_t	*r = Find (handle);
+
+	return r && StackIndex (r) >= 0;
+}
+
+int KP_ScreenLayerOnTop (int handle)
+{
+	registrant_t	*r = Top ();
+
+	return r && handle > 0 && r->handle == handle;
+}
+
+int KP_ScreenLayerDepth (void)
+{
+	return depth;
+}
+
+int KP_ScreenLayerTop (void)
+{
+	registrant_t	*r = Top ();
+
+	return r ? r->handle : 0;
+}
+
+int KP_ScreenLayerPointer (void)
+{
+	return depth ? stack[depth - 1].pointer : KP_POINTER_GAME;
+}
+
+void KP_ScreenLayersClear (void)
+{
+	int		guard;
+
+	// each LayerPopped may push again: the stack is cleared at most this many times over
+	for (guard = 0; depth && guard < MAX_STACK * 4; guard++)
+		Unstack (depth - 1, true);
+	if (depth)
+	{
+		Com_Printf ("screen layers: the layers keep pushing while the stack is cleared; %i are dropped\n", depth);
+		memset (held, 0, sizeof(held));
+		depth = 0;
+		cls.key_dest = key_game;
+	}
+}
+
+void KP_ScreenLayersDraw (void)
+{
+	registrant_t	*r = Top ();
+	kpscreen_t		screen;
+
+	if (!r || !r->calls.LayerDrawing)
+		return;
+	screen.time = cls.realtime;
+	screen.screen_width = viddef.width;
+	screen.screen_height = viddef.height;
+	screen.scale = SCR_MenuScale ();
+	screen.width = (int)(viddef.width / screen.scale);
+	screen.height = (int)(viddef.height / screen.scale);
+	if (screen.scale > 1.0f)
+		re.Set2DScale (screen.scale);
+	r->calls.LayerDrawing (r->user, &screen);
+	if (screen.scale > 1.0f)
+		re.Set2DScale (1);
+}
+
+void KP_ScreenLayersKey (int key, int down, int repeat)
+{
+	registrant_t	*r = Top ();
+
+	if (!r || key < 0 || key >= (int)sizeof(held))
+		return;
+	if (down)
+	{
+		held[key] = 1;
+		if (r->calls.KeyPressed)
+			r->calls.KeyPressed (r->user, key, repeat);
+	}
+	else if (held[key])
+	{
+		held[key] = 0;
+		if (r->calls.KeyReleased)
+			r->calls.KeyReleased (r->user, key);
+	}
+}
+
+void KP_ScreenLayersCharacter (int c)
+{
+	registrant_t	*r = Top ();
+
+	if (r && r->calls.CharacterTyped)
+		r->calls.CharacterTyped (r->user, c);
+}
+
+void KP_ScreenLayersMouse (float dx, float dy, float x, float y)
+{
+	registrant_t	*r = Top ();
+	float			scale;
+
+	if (!r || !r->calls.MouseMoved)
+		return;
+	scale = stack[depth - 1].pointer == KP_POINTER_SYSTEM ? SCR_MenuScale () : 1.0f;
+	r->calls.MouseMoved (r->user, dx / scale, dy / scale, x / scale, y / scale);
+}

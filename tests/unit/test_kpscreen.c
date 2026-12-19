@@ -1,0 +1,446 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the client's screen layers (client/kpscreen.c): registration, the stack, where input goes, the
+// release or cancel of every press, and what a layer may do from its own calls
+#include "acutest.h"
+#include "../../client/client.h"
+
+// fakes.h (which includes qcommon.h, as client.h does)
+extern char	fake_log[8192];
+void Fake_Reset (void);
+
+// what kpscreen.c reads of the client
+client_static_t	cls;
+viddef_t		viddef;
+refexport_t		re;
+static float	menu_scale = 1;
+static float	scales_set[8];
+static int		num_scales_set;
+
+float SCR_MenuScale (void)
+{
+	return menu_scale;
+}
+
+static void Set2DScale (float s)
+{
+	if (num_scales_set < 8)
+		scales_set[num_scales_set++] = s;
+}
+
+// each call a layer gets is logged as its letter (the user pointer is the letter), what came and its key or values
+static char		ev_log[512];
+static kpscreen_t	seen_screen;
+
+static void Log (const char *fmt, ...)
+{
+	va_list	ap;
+	size_t	n = strlen (ev_log);
+
+	va_start (ap, fmt);
+	vsnprintf (ev_log + n, sizeof(ev_log) - n, fmt, ap);
+	va_end (ap);
+}
+
+static char	letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+static void Drawing (void *user, const kpscreen_t *screen)
+{
+	Log ("%cd ", *(char *)user);
+	seen_screen = *screen;
+}
+
+static void Pressed (void *user, int key, int repeat)
+{
+	Log ("%cp%d.%d ", *(char *)user, key, repeat);
+}
+
+static void Released (void *user, int key)
+{
+	Log ("%cr%d ", *(char *)user, key);
+}
+
+static void Cancelled (void *user, int key)
+{
+	Log ("%cc%d ", *(char *)user, key);
+}
+
+static void Typed (void *user, int c)
+{
+	Log ("%ct%c ", *(char *)user, c);
+}
+
+static void Moved (void *user, float dx, float dy, float x, float y)
+{
+	Log ("%cm%g,%g,%g,%g ", *(char *)user, dx, dy, x, y);
+}
+
+static void Popped (void *user)
+{
+	Log ("%cx ", *(char *)user);
+}
+
+static const kpscreenlayer_t	full = { KPSCREENLAYER_INIT, .LayerDrawing = Drawing, .KeyPressed = Pressed,
+	.KeyReleased = Released, .KeyCancelled = Cancelled, .CharacterTyped = Typed, .MouseMoved = Moved,
+	.LayerPopped = Popped };
+
+static int Add_Letter (int i)
+{
+	return KP_ScreenLayerAdd (&full, &letters[i]);
+}
+
+static void Start (void)
+{
+	Fake_Reset ();
+	KP_ScreenLayersClear ();
+	memset (&cls, 0, sizeof(cls));
+	memset (&re, 0, sizeof(re));
+	re.Set2DScale = Set2DScale;
+	viddef.width = 640;
+	viddef.height = 480;
+	menu_scale = 1;
+	num_scales_set = 0;
+	ev_log[0] = 0;
+}
+
+static void Remove_All (const int *h, int n)
+{
+	int		i;
+
+	for (i = 0; i < n; i++)
+		KP_ScreenLayerRemove (h[i]);
+}
+
+static void test_registration (void)
+{
+	kpscreenlayer_t	l = full;
+	int		h[17], i;
+
+	Start ();
+	l.size = (int)offsetof (kpscreenlayer_t, LayerDrawing);
+	TEST_CHECK (KP_ScreenLayerAdd (&l, NULL) == 0);
+	TEST_CHECK (strstr (fake_log, "size") != NULL);
+	l.size = (int)sizeof(l) + 4;
+	TEST_CHECK (KP_ScreenLayerAdd (&l, NULL) == 0);
+
+	// sixteen modules' layers, the seventeenth refused; upstream's still taken
+	for (i = 0; i < 16; i++)
+	{
+		h[i] = Add_Letter (i);
+		TEST_CHECK (h[i] > 0);
+		TEST_CHECK (i == 0 || h[i] > h[i - 1]);
+	}
+	TEST_CHECK (Add_Letter (16) == 0);
+	TEST_CHECK (strstr (fake_log, "holds 16") != NULL);
+	h[16] = KP_ScreenLayerAddUpstream (&full, &letters[16]);
+	TEST_CHECK (h[16] > h[15]);
+	Remove_All (h, 17);
+
+	// a freed entry is taken again, with a new handle; the old handle is no longer a layer
+	i = Add_Letter (0);
+	TEST_CHECK (i > h[16]);
+	TEST_CHECK (KP_ScreenLayerPush (h[0], KP_POINTER_SYSTEM) == 0);
+	KP_ScreenLayerRemove (i);
+}
+
+// a registration as a module built before the input calls: only LayerDrawing lies within its size
+static void test_short_registration (void)
+{
+	kpscreenlayer_t	l = full;
+	int		h;
+
+	Start ();
+	l.size = (int)(offsetof (kpscreenlayer_t, LayerDrawing) + sizeof(l.LayerDrawing));
+	h = KP_ScreenLayerAdd (&l, &letters[0]);
+	TEST_CHECK (h > 0);
+	TEST_CHECK (KP_ScreenLayerPush (h, KP_POINTER_OWN) == 1);
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 0, 0);
+	KP_ScreenLayersCharacter ('k');
+	KP_ScreenLayersMouse (1, 2, 0, 0);
+	KP_ScreenLayersDraw ();
+	KP_ScreenLayerPop (h);
+	TEST_CHECK (strcmp (ev_log, "ad ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	KP_ScreenLayerRemove (h);
+}
+
+static void test_stack (void)
+{
+	int		a, b, c;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	c = Add_Letter (2);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_GAME);
+
+	// a module's layer cannot take the game's mouse; upstream's can
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_GAME) == 0);
+	TEST_CHECK (KP_ScreenLayerPush (a, 3) == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	TEST_CHECK (cls.key_dest == key_game);
+
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (cls.key_dest == key_menu);
+	TEST_CHECK (KP_ScreenLayerPush (b, KP_POINTER_OWN) == 1);
+	TEST_CHECK (KP_ScreenLayerPush (c, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3);
+	TEST_CHECK (KP_ScreenLayerTop () == c && KP_ScreenLayerOnTop (c) && !KP_ScreenLayerOnTop (a));
+	TEST_CHECK (KP_ScreenLayerStacked (a) && KP_ScreenLayerStacked (b));
+
+	// pushed again, a comes back to the top: c then b are popped
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_OWN) == 1);
+	TEST_CHECK (strcmp (ev_log, "cx bx ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerPointer () == KP_POINTER_OWN);
+
+	// a pop below the top leaves the top as it is
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	ev_log[0] = 0;
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (strcmp (ev_log, "ax ") == 0);
+	TEST_CHECK (KP_ScreenLayerTop () == b && KP_ScreenLayerDepth () == 1);
+	KP_ScreenLayerPop (a);		// not on the stack: nothing
+	KP_ScreenLayerPop (b);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	TEST_CHECK (KP_ScreenLayerTop () == 0 && !KP_ScreenLayerOnTop (0));
+
+	// a removed layer leaves the stack without LayerPopped
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	ev_log[0] = 0;
+	KP_ScreenLayerRemove (b);
+	TEST_CHECK (ev_log[0] == 0);
+	TEST_CHECK (KP_ScreenLayerTop () == a);
+	KP_ScreenLayersClear ();
+	TEST_CHECK (strcmp (ev_log, "ax ") == 0);
+	TEST_CHECK (cls.key_dest == key_game);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (c);
+}
+
+static void test_full_stack (void)
+{
+	int		h[17], i;
+
+	Start ();
+	for (i = 0; i < 17; i++)
+		h[i] = i < 16 ? Add_Letter (i) : KP_ScreenLayerAddUpstream (&full, &letters[i]);
+	for (i = 0; i < 16; i++)
+		TEST_CHECK (KP_ScreenLayerPush (h[i], KP_POINTER_SYSTEM) == 1);
+	ev_log[0] = 0;
+	TEST_CHECK (KP_ScreenLayerPush (h[16], KP_POINTER_GAME) == 0);
+	TEST_CHECK (strstr (fake_log, "more than 16") != NULL);
+	TEST_CHECK (ev_log[0] == 0);		// the top kept its keys
+	TEST_CHECK (KP_ScreenLayerTop () == h[15]);
+	KP_ScreenLayersClear ();
+	Remove_All (h, 17);
+}
+
+// every press the top layer received gets its release or a cancel
+static void test_keys (void)
+{
+	int		a, b;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+
+	// no layer: nothing is called
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersCharacter ('k');
+	KP_ScreenLayersMouse (1, 1, 1, 1);
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (ev_log[0] == 0);
+
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 1, 1);
+	KP_ScreenLayersKey ('k', 0, 0);
+	KP_ScreenLayersKey ('k', 0, 0);		// a second release: not the layer's
+	KP_ScreenLayersKey ('j', 0, 0);		// pressed for the game: not the layer's
+	KP_ScreenLayersKey (-1, 1, 0);		// not a key
+	KP_ScreenLayersKey (256, 1, 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ap107.1 ar107 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// another layer pushed over it: its keys are cancelled, and the release goes to nobody
+	ev_log[0] = 0;
+	KP_ScreenLayersKey (K_MOUSE1, 1, 0);
+	KP_ScreenLayersKey (K_SHIFT, 1, 0);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey (K_MOUSE1, 0, 0);
+	TEST_CHECK (strcmp (ev_log, va ("ap%d.0 ap%d.0 ac%d ac%d ", K_MOUSE1, K_SHIFT, K_SHIFT, K_MOUSE1)) == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// the top popped: cancel, then LayerPopped
+	ev_log[0] = 0;
+	KP_ScreenLayersKey ('q', 1, 0);
+	KP_ScreenLayerPop (b);
+	KP_ScreenLayersKey ('q', 0, 0);
+	TEST_CHECK (strcmp (ev_log, "bp113.0 bc113 bx ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// the focus lost (Key_ClearStates): cancel, the layer stays
+	ev_log[0] = 0;
+	KP_ScreenLayersKey ('q', 1, 0);
+	KP_ScreenLayersCancel ();
+	KP_ScreenLayersKey ('q', 0, 0);
+	TEST_CHECK (strcmp (ev_log, "ap113.0 ac113 ") == 0);
+	TEST_CHECK (KP_ScreenLayerTop () == a);
+
+	// removed while it holds a key: cancelled, no LayerPopped
+	ev_log[0] = 0;
+	KP_ScreenLayersKey ('q', 1, 0);
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (strcmp (ev_log, "ap113.0 ac113 ") == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	KP_ScreenLayerRemove (b);
+}
+
+static void test_characters_and_mouse (void)
+{
+	int		a;
+
+	Start ();
+	menu_scale = 2;
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayersCharacter ('Q');
+	KP_ScreenLayersMouse (4, -2, 100, 50);		// pixels: the layer gets its units
+	KP_ScreenLayerPush (a, KP_POINTER_OWN);
+	KP_ScreenLayersMouse (4, -2, 0, 0);			// counts: as they are
+	TEST_CHECK (strcmp (ev_log, "atQ am2,-1,50,25 am4,-2,0,0 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	KP_ScreenLayerRemove (a);
+}
+
+static void test_drawing (void)
+{
+	int		a;
+
+	Start ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	cls.realtime = 1234;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (num_scales_set == 0);
+	TEST_CHECK (seen_screen.time == 1234 && seen_screen.screen_width == 640 && seen_screen.screen_height == 480);
+	TEST_CHECK (seen_screen.width == 640 && seen_screen.height == 480 && seen_screen.scale == 1);
+
+	menu_scale = 2;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 2 && scales_set[1] == 1);
+	TEST_CHECK (seen_screen.width == 320 && seen_screen.height == 240 && seen_screen.scale == 2);
+	TEST_CHECK (strcmp (ev_log, "ad ad ") == 0);
+	KP_ScreenLayerRemove (a);
+}
+
+// ---- what a layer does from its own calls ----
+
+static int	other_handle, self_handle;
+
+static void Pressed_Pops_Self (void *user, int key, int repeat)
+{
+	Pressed (user, key, repeat);
+	KP_ScreenLayerPop (self_handle);
+}
+
+static void Pressed_Pushes_Other (void *user, int key, int repeat)
+{
+	Pressed (user, key, repeat);
+	KP_ScreenLayerPush (other_handle, KP_POINTER_SYSTEM);
+}
+
+static void Pressed_Removes_Self (void *user, int key, int repeat)
+{
+	Pressed (user, key, repeat);
+	KP_ScreenLayerRemove (self_handle);
+}
+
+static void Popped_Pushes_Self (void *user)
+{
+	Popped (user);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+}
+
+static void test_changes_during_calls (void)
+{
+	kpscreenlayer_t	l = full;
+
+	Start ();
+	other_handle = Add_Letter (1);
+
+	// popping itself from KeyPressed: the press it was given is cancelled before LayerPopped
+	l.KeyPressed = Pressed_Pops_Self;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 0, 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ac107 ax ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	KP_ScreenLayerRemove (self_handle);
+
+	// pushing another from KeyPressed: the press is cancelled, the release goes to nobody
+	ev_log[0] = 0;
+	l.KeyPressed = Pressed_Pushes_Other;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 0, 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ac107 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	TEST_CHECK (KP_ScreenLayerTop () == other_handle);
+	KP_ScreenLayersClear ();
+	KP_ScreenLayerRemove (self_handle);
+
+	// removing itself from KeyPressed
+	ev_log[0] = 0;
+	l.KeyPressed = Pressed_Removes_Self;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 0, 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ac107 ") == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+
+	// a layer that pushes itself again whenever it is popped: the clear ends, and says so
+	ev_log[0] = 0;
+	fake_log[0] = 0;
+	l.KeyPressed = Pressed;
+	l.LayerPopped = Popped_Pushes_Self;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	KP_ScreenLayersClear ();
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
+	KP_ScreenLayerRemove (self_handle);
+	KP_ScreenLayerRemove (other_handle);
+}
+
+TEST_LIST = {
+	{ "registration", test_registration },
+	{ "short_registration", test_short_registration },
+	{ "stack", test_stack },
+	{ "full_stack", test_full_stack },
+	{ "keys", test_keys },
+	{ "characters_and_mouse", test_characters_and_mouse },
+	{ "drawing", test_drawing },
+	{ "changes_during_calls", test_changes_during_calls },
+	{ NULL, NULL }
+};
