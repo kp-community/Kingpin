@@ -9,7 +9,7 @@
 #       ENGINE_CALLS    <identifier>            a const kpmodule_t in those files (qcommon/kpmodule.h)
 #       RENDERER        <file>...               the module's files in the renderer
 #       RENDERER_CALLS  <identifier>            a const refmodule_t in those files
-#       INCLUDE_DIRS    <folder>...             for the module's own files only
+#       INCLUDE_DIRS    <folder>...             for the module's own files only; may lie outside the folder
 #       DEFINITIONS     <name[=value]>...       for the module's own files only
 #       LIBRARIES       <library>...            linked into each program the module has files in
 #       ENGINE_INCLUDE_DIRS, ENGINE_DEFINITIONS, ENGINE_LIBRARIES, RENDERER_INCLUDE_DIRS, RENDERER_DEFINITIONS,
@@ -29,7 +29,8 @@
 # The build input, the build file's name and kp_downstream_module and kp_downstream_identity are source-stable (KP-RFC
 # 0001, section 8.1); the other functions here are internal to this project's build.
 #
-# File and folder paths are relative to the module's folder. A module's files are compiled as the program's own
+# File and folder paths are relative to the module's folder. Files and the icon lie inside it; include folders may lie
+# anywhere (a library's headers), and must exist. A module's files are compiled as the program's own
 # (its definitions and include folders, with this source folder added for "qcommon/kpmodule.h"), and its own
 # INCLUDE_DIRS, DEFINITIONS and LIBRARIES reach only its files. The build generates, for each program, the list of
 # the modules' calls in the order of the build input: kp_modules.h (engine, KP_ENGINE_MODULE_LIST) and ref_modules.h
@@ -60,7 +61,7 @@ function(_kp_dm_fail)
 	message(FATAL_ERROR "Downstream folder ${_dir}: ${_msg}")
 endfunction()
 
-# <out>: the files or folders <paths>, made absolute against the module's folder and required to be inside it
+# <out>: the files <paths>, made absolute against the module's folder and required to exist inside it
 function(_kp_dm_paths out what)
 	get_property(_dir GLOBAL PROPERTY KP_DM_CURRENT_DIR)
 	set(_abs)
@@ -72,6 +73,20 @@ function(_kp_dm_paths out what)
 		endif()
 		if(NOT EXISTS "${_a}")
 			_kp_dm_fail("${what} ${_p} does not exist")
+		endif()
+		list(APPEND _abs "${_a}")
+	endforeach()
+	set(${out} "${_abs}" PARENT_SCOPE)
+endfunction()
+
+# the absolute paths of include folders, relative to the module's folder; each must be a folder, anywhere
+function(_kp_dm_folders out)
+	get_property(_dir GLOBAL PROPERTY KP_DM_CURRENT_DIR)
+	set(_abs)
+	foreach(_p IN LISTS ARGN)
+		cmake_path(ABSOLUTE_PATH _p BASE_DIRECTORY "${_dir}" NORMALIZE OUTPUT_VARIABLE _a)
+		if(NOT IS_DIRECTORY "${_a}")
+			_kp_dm_fail("include folder ${_p} is not a folder")
 		endif()
 		list(APPEND _abs "${_a}")
 	endforeach()
@@ -113,7 +128,7 @@ function(kp_downstream_module name)
 	_kp_dm_part(${name} RENDERER "${_a_RENDERER}" "${_a_RENDERER_CALLS}")
 	# each program's include folders, definitions and libraries: those for both, then its own
 	foreach(_part ENGINE RENDERER)
-		_kp_dm_paths(_inc "include folder" ${_a_INCLUDE_DIRS} ${_a_${_part}_INCLUDE_DIRS})
+		_kp_dm_folders(_inc ${_a_INCLUDE_DIRS} ${_a_${_part}_INCLUDE_DIRS})
 		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_INCLUDE_DIRS "${_inc}")
 		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_DEFINITIONS "${_a_DEFINITIONS};${_a_${_part}_DEFINITIONS}")
 		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_LIBRARIES "${_a_LIBRARIES};${_a_${_part}_LIBRARIES}")

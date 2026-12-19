@@ -23,6 +23,8 @@ kp_downstream_check(same_name example,example "is already used by another folder
 kp_downstream_check(bad_text bad/bad-text "printable ASCII only")
 kp_downstream_check(calls_only bad/calls-only "ENGINE_CALLS without ENGINE files")
 kp_downstream_check(outside bad/outside "is outside the folder")
+kp_downstream_check(include_missing bad/include-missing "include folder no-such-folder is not a folder")
+kp_downstream_check(include_outside include-outside "Downstream module include_outside:")
 kp_downstream_check(defaults_upstream bad/defaults-upstream "is one of upstream's own configuration files")
 kp_downstream_check(defaults_path bad/defaults-path "a file name ending in .cfg")
 kp_downstream_check(file_tag_upstream bad/file-tag-upstream "FILE_TAG kpc is upstream's own")
