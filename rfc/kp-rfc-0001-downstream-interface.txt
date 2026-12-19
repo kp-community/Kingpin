@@ -669,12 +669,23 @@ Table of Contents
       owning the decision of where a key goes.  All calls are on the
       main thread.
 
-   Frame events:  A module registers to be called at fixed moments of
-      the client's frame: at least once before the scene of the frame
-      is assembled and once after the frame has been drawn.  A frame
-      event is a notification; the registrant cannot stop the frame
-      or other registrants.  Component: the client's scene component.
-      All calls are on the main thread.
+   Frame events:  A module registers to be called at three moments of
+      the client's frame, named as Section 7.2 requires.
+      SceneAssembling comes after the scene of the frame is cleared
+      and before the client adds its entities, particles and lights,
+      so that the module adds its own.  SceneAssembled comes once the
+      client's entities are in the scene and before the scene is
+      sorted and rendered, so that the module inspects, changes or
+      adds entries.  HudDrawing comes after the view is drawn and
+      before the console and the menus, so that the module draws in
+      two dimensions through the renderer tables; a registrant gives,
+      as an argument of its registration, whether it is called before
+      the client's own status display, which then draws over it, or
+      after it (Section 7.2, Order).  A frame event is a notification:
+      the registrant cannot stop the frame or other registrants, and
+      none ends by the error routine's jump (Section 7.2, Errors).
+      The entities of the scene came from a server.  Component: the
+      client's scene component.  All calls are on the main thread.
 
    Entity pose data:  A module supplies the pose of a model for an
       entity in place of the pose the renderer would compute from the
@@ -1517,3 +1528,6 @@ Appendix C.  Change Log
    entities or places crosses only as a general capability that
    upstream implements (Section 5.3); a mixed pair of builds is out of
    scope, and the requirement on it is withdrawn (Section 14.3).
+   Frame events are three named moments, SceneAssembling,
+   SceneAssembled and HudDrawing, the last before or after the
+   client's status display as the registrant chooses (Section 7.3).
