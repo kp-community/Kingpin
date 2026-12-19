@@ -1521,9 +1521,11 @@ KPF_ACTIVE, KPF_PAUSED, KPF_DEMO = 1, 2, 4
 @scene
 def frame_events() -> Scene:
     """The client's frame events: two observers registered by host_frameevents are called, A before B, at each scene
-    built (SceneAssembling and SceneAssembled). While the game is paused (the pause command takes in kphost) no scene is
-    built; nor is one in the main menu, which also pauses a single-player game, or with no game; a map change raises the
-    epoch; once A is removed B goes on alone. A adds a box in front of the view at each SceneAssembled."""
+    built (SceneAssembling and SceneAssembled), and in HudDrawing at each view drawn, B before the status display and A
+    after it. While the game is paused (the pause command takes in kphost) no scene is built but the view is still
+    drawn, so HudDrawing goes on; in the main menu, which also pauses a single-player game, and with no game, neither
+    comes. A map change raises the epoch; once A is removed B goes on alone. A adds a box in front of the view at each
+    SceneAssembled."""
     s = new(frame_events, frames=700)
     s.cl(150, "host_frameevents on")
     s.cl(200, "host_frameevents")
