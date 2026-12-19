@@ -579,8 +579,8 @@ Table of Contents
       the point states whether registrants are called before or after
       that work.  A point that needs both offers two calls, each named
       for the fact that holds on its side of upstream's work (for
-      example "SceneAssembling", while the scene is built, and
-      "EntitiesAdded", once the client's entities are in it), or,
+      example "SceneAssembling", before the client adds its entities
+      to the scene, and "SceneAssembled", once they are in it), or,
       where no fact separates the two moments, one call with the side
       given as an argument of the registration.
 
@@ -625,9 +625,9 @@ Table of Contents
       NOT end that way unless its point or call states that it may.
       A point states that it may only where upstream's own code at
       that place can end that way and the code around the call
-      recovers.  No function called on another thread ends that way.
-      A function that is not allowed to end that way reports a problem
-      by printing it and leaving its feature off.
+      recovers, and never for a function called on another thread.  A
+      function that is not allowed to end that way reports a problem
+      instead by printing it and leaving its feature off.
 
    Arguments:  The point states, for each argument, who owns what a
       pointer refers to and how long it lives, and which arguments
