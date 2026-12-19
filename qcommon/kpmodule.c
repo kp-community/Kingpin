@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 typedef void	(*kpcall_t) (void);
 
 static const kpmodule_t	*const modules[] = { KP_ENGINE_MODULE_LIST NULL };
+static const char		*const defaults[] = { KP_ENGINE_MODULE_DEFAULTS NULL };	// the modules' defaults files
 static int				started;		// modules[0 .. started-1] have had their start-up call
 
 // the call at offset in module m: NULL when the module was built without that member, or left it out
@@ -69,6 +70,15 @@ void KP_ModulesShutdown (void)
 	while (i-- > 0)
 		if ((call = KP_ModuleCall (modules[i], offsetof (kpmodule_t, Shutdown))) != NULL)
 			call ();
+}
+
+// queues the modules' defaults files, in list order (Qcommon_Init: after default.cfg, before config.cfg)
+void KP_ModulesDefaults (void)
+{
+	int		i;
+
+	for (i = 0 ; defaults[i] ; i++)
+		Cbuf_AddText (va ("exec %s\n", defaults[i]));
 }
 
 void KP_ModulesRendererLoaded (void)

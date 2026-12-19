@@ -846,6 +846,7 @@ void Qcommon_Init (int argc, char **argv)
 	KP_ModulesStartup ();	// downstream modules: their commands and cvars exist before the config files run
 
 	Cbuf_AddText ("exec default.cfg\n");
+	KP_ModulesDefaults ();	// the downstream modules' defaults files, before the player's config.cfg
 	Cbuf_AddText ("exec config.cfg\n");
 
 	Cbuf_AddEarlyCommands (true);

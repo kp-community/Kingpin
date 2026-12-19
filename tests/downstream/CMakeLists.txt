@@ -23,6 +23,8 @@ kp_downstream_check(same_name example,example "is already used by another folder
 kp_downstream_check(bad_text bad/bad-text "printable ASCII only")
 kp_downstream_check(calls_only bad/calls-only "ENGINE_CALLS without ENGINE files")
 kp_downstream_check(outside bad/outside "is outside the folder")
+kp_downstream_check(defaults_upstream bad/defaults-upstream "is one of upstream's own configuration files")
+kp_downstream_check(defaults_path bad/defaults-path "a file name ending in .cfg")
 
 # The calls, run when the build has the example downstream (both its folders, in order) or no modules at all; any other
 # set of modules is not the example's.

@@ -46,8 +46,19 @@ COMMAND = "example_hello"  # the example module's command
 IDENTITY = ("Example Kingpin: Kingpin release", " example 0.1+")  # the example's identity on the start-up line
 UPSTREAM = "Kingpin release"
 RESTART_SCENE = "state_vid_restart"
+GREETING = "example_greeting"  # the example module's console variable
+DEFAULTS = ("example_default.cfg", f"set {GREETING} 7\n")  # its defaults file and what it sets
+PLAYER = 9  # what the player's config.cfg sets, which wins over the defaults file
 # the calls each module leaves out (a member may be NULL)
 LEFT_OUT = {"example_second": {"renderer", "mapregistering", "r_assetsources", "r_mapregistering"}}
+
+
+def greeting(lines: list[str]) -> str | None:
+    """the value the engine printed for the example's variable, None when it printed none"""
+    for line in lines:
+        if line.startswith(f'"{GREETING}" is "'):
+            return line.split('"')[3]
+    return None
 
 
 def unknown(lines: list[str]) -> bool:
@@ -76,6 +87,21 @@ def compare(what: str, got: list[str], want: list[str], log: Path) -> int:
     return 1
 
 
+def dedicated_problem(output: list[str], modules: list[str]) -> str | None:
+    """what is wrong with the dedicated server's output besides the order of the calls, None when nothing"""
+    start = next(line for line in output if UPSTREAM in line)
+    named = all(text in start for text in IDENTITY)
+    if modules and not named:
+        return f"no identity on the start-up line: {start}"
+    if not modules and named:
+        return f"a build without modules shows the example's identity: {start}"
+    if not modules and not unknown(output):
+        return f"a build without modules knows {COMMAND}"
+    if modules and greeting(output) != str(PLAYER):
+        return f"{GREETING} is {greeting(output)!r}: the player's config.cfg must win over the defaults file"
+    return None
+
+
 def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
     from dedicated import Console  # noqa: PLC0415  (Linux only: it reads the server's standard output)
 
@@ -85,29 +111,24 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         shutil.copytree(a.game, game)
         home.mkdir()
         (game / "main" / "default.cfg").write_text(f"{COMMAND}\n")  # runs after the modules' start-up
+        (game / "main" / DEFAULTS[0]).write_text(DEFAULTS[1])
+        (game / "main" / "config.cfg").write_text(f"set {GREETING} {PLAYER}\n")  # the player's own
         c = Console(a.kingpin, game, home)  # dedicated 1, noudp 1, ip 127.0.0.1, public 0
         if not c.wait_for(UPSTREAM):
             c.finish(0)
             c.save(out / "dedicated.log")
             print("modules dedicated: FAIL: no start-up line")
             return 1
-        for line in ("game kpdm_other", COMMAND, "quit"):
+        for line in (GREETING, "game kpdm_other", COMMAND, "quit"):
             c.send(line)
         code = c.finish()
         c.save(out / "dedicated.log")
     if code != 0:
         print(f"modules dedicated: FAIL: the server ended with {code!r}, not 0")
         return 1
-    start = next(line for line in c.output if UPSTREAM in line)
-    named = all(text in start for text in IDENTITY)
-    if modules and not named:
-        print(f"modules dedicated: FAIL: no identity on the start-up line: {start}")
-        return 1
-    if not modules and named:
-        print(f"modules dedicated: FAIL: a build without modules shows the example's identity: {start}")
-        return 1
-    if not modules and not unknown(c.output):
-        print(f"modules dedicated: FAIL: a build without modules knows {COMMAND}")
+    problem = dedicated_problem(c.output, modules)
+    if problem:
+        print(f"modules dedicated: FAIL: {problem}")
         return 1
     hello = ["example hello"] if modules else []
     want = [
@@ -124,8 +145,10 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
     from play import run_engine  # noqa: PLC0415
 
     out = Path(a.out)
-    cfg = f"{COMMAND}\nvid_restart\nwait\nwait\ngame kpdm_other\nwait\nquit\n"
-    code = run_engine(a, cfg, out, settings=("ip 127.0.0.1",))
+    cfg = f"{COMMAND}\n{GREETING}\nvid_restart\nwait\nwait\ngame kpdm_other\nwait\nquit\n"
+    defaults = out / DEFAULTS[0]  # no config.cfg: the defaults file's value holds
+    defaults.write_text(DEFAULTS[1])
+    code = run_engine(a, cfg, out, files=((defaults, f"main/{DEFAULTS[0]}"),), settings=("ip 127.0.0.1",))
     log = out / "console.log"
     lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
     if code != 0:
@@ -133,6 +156,9 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         return 1
     if not modules and not unknown(lines):
         print(f"modules engine: FAIL: a build without modules knows {COMMAND} (see {log})")
+        return 1
+    if modules and greeting(lines) != "7":
+        print(f"modules engine: FAIL: {GREETING} is {greeting(lines)!r}, not the defaults file's 7 (see {log})")
         return 1
     hello = ["example hello"] if modules else []
     want = [

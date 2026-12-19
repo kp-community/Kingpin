@@ -6,7 +6,8 @@ kp_downstream_module(example
 	ENGINE          example_main.c
 	ENGINE_CALLS    EXAMPLE_EngineModule
 	RENDERER        example_r_main.c
-	RENDERER_CALLS  EXAMPLE_RefModule)
+	RENDERER_CALLS  EXAMPLE_RefModule
+	DEFAULTS        example_default.cfg)
 
 kp_downstream_identity(
 	NAME            "Example Kingpin"

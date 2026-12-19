@@ -868,6 +868,7 @@ void		Perf_FrameParts (double sv, double cl);
 // the engine parts of the downstream modules (kpmodule.c; kpmodule.h for what each call is for)
 void		KP_ModulesStartup (void);
 void		KP_ModulesShutdown (void);
+void		KP_ModulesDefaults (void);
 void		KP_ModulesRendererLoaded (void);
 void		KP_ModulesGameFolderChanged (void);
 void		KP_ModulesMapRegistering (void);
