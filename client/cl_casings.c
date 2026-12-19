@@ -460,7 +460,7 @@ the world object the physics moves (the depth is never changed, so the depth tes
 The entity scale of Kingpin's renderer is s = scale + 1 with a model-space z offset of scale x 24 after the scale (gl_rmdraw.c, for 1999's
 characters); that offset is taken back here along the casing's own z axis (the renderer's rotation: yaw about z, pitch about y, -roll about x).
 */
-static void CasHandoff (entity_t *ent, int age_ms, float kk)
+static void CasHandoff (entity_t *ent, int age_ms, float kk, const kpframe_t *frame)
 {
 	float	b, sc, d[3], x, l, u, ax[3], cy, sy, cp, sp, cr, sr;
 	int		i;
@@ -474,12 +474,12 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk)
 		b = 0;
 	b = b * b * (3 - 2 * b);
 	sc = kk + (1 - kk) * b;
-	VectorSubtract (ent->origin, cl.refdef.vieworg, d);
-	x = DotProduct (d, cl.v_forward);
-	l = -DotProduct (d, cl.v_right);
-	u = DotProduct (d, cl.v_up);
+	VectorSubtract (ent->origin, frame->vieworg, d);
+	x = DotProduct (d, frame->forward);
+	l = -DotProduct (d, frame->right);
+	u = DotProduct (d, frame->up);
 	for (i = 0; i < 3; i++)
-		ent->origin[i] = cl.refdef.vieworg[i] + cl.v_forward[i] * x + (-cl.v_right[i] * l + cl.v_up[i] * u) * sc;
+		ent->origin[i] = frame->vieworg[i] + frame->forward[i] * x + (-frame->right[i] * l + frame->up[i] * u) * sc;
 	cy = (float)cos (ent->angles[YAW] * M_PI / 180.0);
 	sy = (float)sin (ent->angles[YAW] * M_PI / 180.0);
 	cp = (float)cos (ent->angles[PITCH] * M_PI / 180.0);
@@ -511,19 +511,19 @@ static void CL_AddCasings (void *user, const kpframe_t *frame)
 
 	if (!ej_loaded)
 		return;
-	if (cl.refdef.gun_fov_y > 0 && cl.refdef.gun_fov_y != cl.refdef.fov_y)
-		kk = (float)(tan (cl.refdef.fov_y * M_PI / 360.0) / tan (cl.refdef.gun_fov_y * M_PI / 360.0));
-	if (cl.frame.playerstate.pmove.gravity)
-		gravity = cl.frame.playerstate.pmove.gravity;
+	if (frame->gun_fov_y > 0 && frame->gun_fov_y != frame->fov_y)
+		kk = (float)(tan (frame->fov_y * M_PI / 360.0) / tan (frame->gun_fov_y * M_PI / 360.0));
+	if (frame->gravity)
+		gravity = frame->gravity;
 	else
 		gravity = 800;
 	if (gun.valid)
 	{
 		memset (&view, 0, sizeof(view));
-		VectorCopy (cl.refdef.vieworg, view.vieworg);
-		VectorCopy (cl.v_forward, view.fwd);
-		VectorScale (cl.v_right, -1, view.left);
-		VectorCopy (cl.v_up, view.up);
+		VectorCopy (frame->vieworg, view.vieworg);
+		VectorCopy (frame->forward, view.fwd);
+		VectorNegate (frame->right, view.left);
+		VectorCopy (frame->up, view.up);
 		VectorCopy (gun.origin, view.gun_origin);
 		VectorCopy (gun.angles, view.gun_angles);
 		view.has_rigid = gun.has_rigid;
@@ -531,15 +531,13 @@ static void CL_AddCasings (void *user, const kpframe_t *frame)
 		VectorCopy (gun.rig_ang, view.rig_ang);
 		VectorCopy (gun.vel, view.player_vel);
 		view.lefthand = gun.lefthand;
-		if (cl.refdef.gun_fov_y > 0 && cl.refdef.gun_fov_y != cl.refdef.fov_y)
-			kk = (float)(tan (cl.refdef.fov_y * M_PI / 360.0) / tan (cl.refdef.gun_fov_y * M_PI / 360.0));
 		view.k = kk;
 		have_view = 1;
 	}
 	// the pending ejections that are due
 	for (i = 0; i < npend; )
 	{
-		if (pend[i].t > cl.time)
+		if (pend[i].t > frame->time)
 		{
 			i++;
 			continue;
@@ -563,7 +561,7 @@ static void CL_AddCasings (void *user, const kpframe_t *frame)
 			entity_t		ent;
 			float			alpha;
 
-			CAS_Advance (c, &e->def, cl.time, (float)gravity, CasTrace, NULL, imp, CAS_MAX_IMPACTS, &nimp);
+			CAS_Advance (c, &e->def, frame->time, (float)gravity, CasTrace, NULL, imp, CAS_MAX_IMPACTS, &nimp);
 			st.hitch += c->dropped - dropped0;
 			for (j = 0; j < nimp; j++)
 			{
@@ -587,22 +585,22 @@ static void CL_AddCasings (void *user, const kpframe_t *frame)
 						CasPrint ("R %i t=%i pos=%.3f,%.3f,%.3f", e->serial[i], imp[j].t_ms, c->pos[0], c->pos[1], c->pos[2]);
 				}
 			}
-			if (CAS_Done (c, cl.time))
+			if (CAS_Done (c, frame->time))
 			{
 				if (c->state == CAS_DEAD)
 					st.drop_solid++;
 				else
 					st.expired++;
 				if (CasLogging ())
-					CasPrint ("X %i t=%i %s pos=%.3f,%.3f,%.3f vel=%.3f,%.3f,%.3f%s", e->serial[i], cl.time, c->state == CAS_DEAD ? "removed: in solid" : "life over", c->pos[0], c->pos[1], c->pos[2], c->vel[0], c->vel[1], c->vel[2], c->state == CAS_DEAD ? cas_last_solid : "");
+					CasPrint ("X %i t=%i %s pos=%.3f,%.3f,%.3f vel=%.3f,%.3f,%.3f%s", e->serial[i], frame->time, c->state == CAS_DEAD ? "removed: in solid" : "life over", c->pos[0], c->pos[1], c->pos[2], c->vel[0], c->vel[1], c->vel[2], c->state == CAS_DEAD ? cas_last_solid : "");
 				CasRemove (e, i);
 				continue;
 			}
 			memset (&ent, 0, sizeof(ent));
 			ent.model = e->model;
-			CAS_Sample (c, cl.time, ent.origin, ent.angles, &alpha);
+			CAS_Sample (c, frame->time, ent.origin, ent.angles, &alpha);
 			VectorCopy (ent.origin, ent.oldorigin);
-			CasHandoff (&ent, cl.time - c->t0, kk);		// the weapon's projection first, the world's after
+			CasHandoff (&ent, frame->time - c->t0, kk, frame);		// the weapon's projection first, the world's after
 			ent.backlerp = 0;
 			ent.renderfx2 = RF2_NOSHADOW;
 			if (alpha < 1)
@@ -610,7 +608,7 @@ static void CL_AddCasings (void *user, const kpframe_t *frame)
 				ent.flags |= RF_TRANSLUCENT;
 				ent.alpha = alpha;
 			}
-			V_AddEntity (&ent);
+			KP_SceneAddEntity (&ent);
 			i++;
 		}
 	}
