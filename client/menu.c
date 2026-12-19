@@ -118,29 +118,15 @@ static const menulayer_t *M_TopMenu (void)
 	return NULL;
 }
 
-// whether any menu is on the stack (a module's layer may be over it, or left once the menus are closed)
-static qboolean M_MenuStacked (void)
+// whether the menu drawn by draw is on the stack, under other menus or not; with draw NULL, whether any menu is (a
+// module's layer may be over it, or left once the menus are closed)
+static qboolean M_MenuStacked (void (*draw) (void))
 {
 	int		i;
 
 	for (i = 0; i < m_nummenus; i++)
 	{
-		if (KP_ScreenLayerStacked (m_menus[i].handle))
-			return true;
-	}
-	return false;
-}
-
-void M_Main_Draw (void);
-
-// whether the main menu is on the stack, under other menus or not
-static qboolean M_MainMenuStacked (void)
-{
-	int		i;
-
-	for (i = 0; i < m_nummenus; i++)
-	{
-		if (m_menus[i].draw == M_Main_Draw && KP_ScreenLayerStacked (m_menus[i].handle))
+		if ((!draw || m_menus[i].draw == draw) && KP_ScreenLayerStacked (m_menus[i].handle))
 			return true;
 	}
 	return false;
@@ -217,7 +203,7 @@ left on it, the main menu no longer covers the screen and the game it paused goe
 */
 static void M_LayerPopped (void *user)
 {
-	if (M_MenuStacked ())
+	if (M_MenuStacked (NULL))
 		return;
 	m_mainmenu_active = 0;
 	Cvar_Set ("paused", "0");
@@ -254,7 +240,7 @@ void M_PopMenu (void)
 		Com_Error (ERR_FATAL, "M_PopMenu: depth < 1");
 	KP_ScreenLayerPop (KP_ScreenLayerTop ());
 
-	if (!M_MenuStacked ())
+	if (!M_MenuStacked (NULL))
 	{
 		if (cls.key_dest != key_menu)
 			M_ForceMenuOff ();
@@ -4765,7 +4751,7 @@ static void M_LayerDrawing (void *user, const kpscreen_t *screen)
 
 	// a menu opened from the main menu keeps it covering the game's view (V_RenderView) in the next frame, as the
 	// menus that draw the main menu's backdrop (M_Main_Draw) do
-	if (M_MainMenuStacked ())
+	if (M_MenuStacked (M_Main_Draw))
 		m_mainmenu_active = 1;
 
 	// dim everything behind it down
