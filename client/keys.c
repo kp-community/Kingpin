@@ -1138,8 +1138,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 //
 	if (!down)
 	{
-		if (cls.key_dest == key_menu)
-			KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
+		KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
 		kb = keybindings[key];
 		if (kb && kb[0] == '+')
 		{

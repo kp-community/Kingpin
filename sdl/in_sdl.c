@@ -122,9 +122,9 @@ static void IN_Wheel (const SDL_MouseWheelEvent *w)
 }
 
 /*
- * The motion for a module's screen layer on top of the menu stack (kpscreen.h), true when it took it: with the system's
- * pointer, the pointer's motion and place in the window's pixels; with its own, the mouse's counts while the window
- * holds it. Either way the view does not turn.
+ * The motion for a module's screen layer on top of the menu stack (kpscreen.h), true when such a layer is there: with
+ * the system's pointer, the pointer's motion and place in the window's pixels; with its own, the mouse's counts while
+ * the window holds it. Until IN_Frame has applied the layer's mode the motion goes to nobody; the view never turns.
  */
 static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
 {
@@ -135,7 +135,7 @@ static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
 	{
 	case KP_POINTER_SYSTEM:
 		if (in_sdl.grabbed)
-			return false;	// IN_Frame lets the mouse go in this frame
+			return true;
 		window = SDL_GetWindowFromID (m->windowID);
 		density = window ? SDL_GetWindowPixelDensity (window) : 1.0f;
 		if (density <= 0)
@@ -143,13 +143,25 @@ static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
 		KP_ScreenLayersMouse (m->xrel * density, m->yrel * density, m->x * density, m->y * density);
 		return true;
 	case KP_POINTER_OWN:
-		if (!in_sdl.grabbed)
-			return false;	// IN_Frame takes the mouse in this frame
-		KP_ScreenLayersMouse (m->xrel, m->yrel, 0, 0);
+		if (in_sdl.grabbed)
+			KP_ScreenLayersMouse (m->xrel, m->yrel, 0, 0);
 		return true;
 	default:
 		return false;
 	}
+}
+
+// a mouse's motion (touch and pen are not mice): a module's screen layer's, or summed for the view while the window
+// holds the mouse
+static void IN_Motion (const SDL_MouseMotionEvent *m)
+{
+	if (m->which == SDL_TOUCH_MOUSEID || m->which == SDL_PEN_MOUSEID || IN_LayerMotion (m) || !in_sdl.grabbed)
+		return;
+	in_sdl.dx += m->xrel;
+	in_sdl.dy += m->yrel;
+	in_sdl.total_x += m->xrel;
+	in_sdl.total_y += m->yrel;
+	in_sdl.motions++;
 }
 
 /*
@@ -194,19 +206,7 @@ void IN_Event (const SDL_Event *event)
 		break;
 
 	case SDL_EVENT_MOUSE_MOTION:
-		if (event->motion.which == SDL_TOUCH_MOUSEID || event->motion.which == SDL_PEN_MOUSEID)
-			break;		// touch and pen are not mice
-		if (IN_LayerMotion (&event->motion))
-			break;
-		// relative motion of a mouse while the window holds it
-		if (in_sdl.grabbed)
-		{
-			in_sdl.dx += event->motion.xrel;
-			in_sdl.dy += event->motion.yrel;
-			in_sdl.total_x += event->motion.xrel;
-			in_sdl.total_y += event->motion.yrel;
-			in_sdl.motions++;
-		}
+		IN_Motion (&event->motion);
 		break;
 
 	default:
