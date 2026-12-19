@@ -609,6 +609,33 @@ static void Null_DrawPicColor (int x, int y, char *name, const float *rgba)
 	EndName (SEC_2D, name);
 }
 
+// "Draw2DQuads <name> <count> <flags>", then a "q2d <i> x,y s,t r,g,b,a" line for each vertex; verts NULL is null
+static void Null_Draw2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
+{
+	const r2dvert_t	*v;
+	int				i;
+
+	RR_Printf (&sections[SEC_2D], "Draw2DQuads ");
+	RR_PutString (&sections[SEC_2D], name);
+	RR_Printf (&sections[SEC_2D], " %d %u%s\n", count, flags, verts ? "" : " null");
+	for (i = 0; verts && i / 4 < count; i++)
+	{
+		v = &verts[i];
+		RR_Printf (&sections[SEC_2D], "q2d %d %.9g,%.9g %.9g,%.9g %.9g,%.9g,%.9g,%.9g\n", i, v->x, v->y, v->s, v->t,
+			v->rgba[0], v->rgba[1], v->rgba[2], v->rgba[3]);
+	}
+}
+
+// rgba NULL is null
+static void Null_DrawCharStyle (int x, int y, int num, const float *rgba, unsigned style)
+{
+	RR_Printf (&sections[SEC_2D], "DrawCharStyle %d %d %d ", x, y, num);
+	if (rgba)
+		RR_Printf (&sections[SEC_2D], "%.9g,%.9g,%.9g,%.9g %u\n", rgba[0], rgba[1], rgba[2], rgba[3], style);
+	else
+		RR_Printf (&sections[SEC_2D], "null %u\n", style);
+}
+
 static void Null_FillExports (refexport_t *re)
 {
 	re->abi = REFEX_ABI;
@@ -651,6 +678,8 @@ static void Null_FillExports (refexport_t *re)
 	re->LogFields = Null_LogFields;
 	re->DrawPicColor = Null_DrawPicColor;
 	re->FreeImages = Null_FreeImages;
+	re->Draw2DQuads = Null_Draw2DQuads;
+	re->DrawCharStyle = Null_DrawCharStyle;
 }
 
 // the extended interface's entry point (ref_ex.h), as the engine loads a renderer; kphost calls it too

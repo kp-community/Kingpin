@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
 
 #define MAX_HANDLES		8192
 #define PALETTE_SIZE	768
+#define MAX_QUAD_VERTS	65536		// the most q2d lines one Draw2DQuads takes
 
 typedef struct
 {
@@ -50,6 +51,8 @@ static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
 static ranim_req_t		*anims;
 static int				num_anims;
+static r2dvert_t		*quad_verts;	// the q2d lines read since the last Draw2DQuads
+static int				num_quad_verts;
 static void				*ents_block;	// --guard: the entities' pages
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
@@ -79,6 +82,13 @@ static char *Arg (const call_t *c, int k)
 static int IArg (const call_t *c, int k)
 {
 	return RR_Int (c->t, k);
+}
+
+static unsigned UArg (const call_t *c, int k)
+{
+	const char	*s = Arg (c, k);
+
+	return s ? (unsigned)strtoul (s, NULL, 0) : 0;
 }
 
 // a float of the recording, read in the host's floating-point state
@@ -223,6 +233,37 @@ static void ReadAnim (const char *line)
 	ReadItem (line, rr_anim_fields, anims, sizeof (*anims), num_anims);
 }
 
+// "q2d <i> x,y s,t r,g,b,a": vertex i of the next Draw2DQuads
+static void ReadQuadVert (const char *line)
+{
+	char		*s;
+	int			i = (int)strtol (line + 4, &s, 10), k;
+	float		f[8];
+	r2dvert_t	*grown;
+
+	if (i < 0 || i >= MAX_QUAD_VERTS)
+	{
+		printf ("line %d: vertex %d outside the list (%d)\n", rec_line + 1, i, MAX_QUAD_VERTS);
+		return;
+	}
+	if (i >= num_quad_verts)
+	{
+		grown = realloc (quad_verts, (i + 1) * sizeof (*quad_verts));
+		if (!grown)
+			return;
+		quad_verts = grown;
+		memset (quad_verts + num_quad_verts, 0, (i + 1 - num_quad_verts) * sizeof (*quad_verts));
+		num_quad_verts = i + 1;
+	}
+	for (k = 0; k < 8; k++)
+	{
+		while (*s == ' ' || *s == ',')
+			s++;
+		f[k] = HostFloat (s, &s);
+	}
+	quad_verts[i] = (r2dvert_t){ f[0], f[1], f[2], f[3], { f[4], f[5], f[6], f[7] } };
+}
+
 static void ReadFrameData (const char *l)
 {
 	if (RR_StartsWith (l, "refdef "))
@@ -243,6 +284,8 @@ static void ReadFrameData (const char *l)
 		ReadItem (l, rr_lightpaint_fields, lps, sizeof (lightpaint_t), rd.num_lightpaints);
 	else if (RR_StartsWith (l, "anim "))
 		ReadAnim (l);
+	else if (RR_StartsWith (l, "q2d "))
+		ReadQuadVert (l);
 }
 
 // ---- the calls ----
@@ -538,6 +581,26 @@ static void SetEntityAnims (const call_t *c)
 	num_anims = 0;
 }
 
+// "Draw2DQuads <name> <count> <flags> [null]" with the q2d lines read before it (null: verts NULL). The count is passed
+// as recorded, for the renderer to refuse a bad one, but never more quads than the lines hold
+static void Draw2DQuads (const call_t *c)
+{
+	static r2dvert_t	none;
+	int					count = IArg (c, 3);
+	const r2dvert_t		*verts = quad_verts ? quad_verts : &none;
+
+	if (c->t->n > 5 && !Arg (c, 5))
+		verts = NULL;
+	else if (count > num_quad_verts / 4)
+	{
+		Rec_Mismatch ("Draw2DQuads %d: %d vertex lines", count, num_quad_verts);
+		count = num_quad_verts / 4;
+	}
+	if (re.Draw2DQuads)
+		re.Draw2DQuads (Arg (c, 2), verts, count, UArg (c, 4));
+	num_quad_verts = 0;
+}
+
 static qboolean PlayExtended (const call_t *c)
 {
 	char	buf[4096];
@@ -571,6 +634,13 @@ static qboolean PlayExtended (const call_t *c)
 	{
 		if (re.FreeImages)
 			re.FreeImages ();
+	}
+	else if (!strcmp (c->name, "Draw2DQuads"))
+		Draw2DQuads (c);
+	else if (!strcmp (c->name, "DrawCharStyle"))
+	{
+		if (re.DrawCharStyle)
+			re.DrawCharStyle (IArg (c, 2), IArg (c, 3), IArg (c, 4), VArg (c, 5, v, 4), UArg (c, 6));
 	}
 	else
 		return false;
