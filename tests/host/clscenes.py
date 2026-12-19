@@ -1088,8 +1088,15 @@ def key_event_pins() -> Scene:
         "host_menu depth 0 keys game",
         '"pinrun" is "0"',
     ]
-    s.never += ['"f7n" is "2"', '"pinrun" is "1"', '"pinrun" is "2"', "host_anykey w 2", "host_anykey menu 2",
-                "host_anykey closed 1", "host_anykey up 1"]
+    s.never += [
+        '"f7n" is "2"',
+        '"pinrun" is "1"',
+        '"pinrun" is "2"',
+        "host_anykey w 2",
+        "host_anykey menu 2",
+        "host_anykey closed 1",
+        "host_anykey up 1",
+    ]
     return s
 
 
