@@ -160,6 +160,8 @@ def read_log(path: Path) -> tuple[dict[str, str], list[str]]:
         elif marker and line.startswith("("):
             places[marker] = line.strip()
             marker = ""
+        elif line.startswith("joystick not found"):
+            continue  # Kingpin 1.21 says so at start-up on a machine with no joystick
         elif any(w in line for w in ("rror", "Failed", "Can't", "No such", "Bad save", "not found")):
             problems.append(line.strip())
     return places, problems
