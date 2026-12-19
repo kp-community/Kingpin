@@ -195,9 +195,9 @@ void IN_Frame (void)
 IN_LayerMouseMoved
 
 The mouse moved (pixels). False when no module's screen layer on top uses the mouse, or with in_script set (the pointer
-mode of a layer is not applied then, as for the keys): the motion is the view's. Otherwise
-true: the motion goes to the layer, except while the mouse is still held for the view (IN_Frame has not yet let it go
-for the layer), when it goes to nobody and the view never turns
+mode of a layer is not applied then, as for the keys): the motion is the view's. Otherwise true: the motion goes to the
+layer, except while the mouse is still held for the view (IN_Frame has not yet let it go for the layer), when it goes to
+nobody and the view never turns
 ===========
 */
 qboolean IN_LayerMouseMoved (float dx, float dy, float x, float y)

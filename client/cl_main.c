@@ -790,8 +790,9 @@ void CL_Disconnect (void)
 	re.CinematicSetPalette(NULL);
 
 	M_ForceMenuOff ();
-	KP_ScreenLayersClear (true);	// the game-mode layers too: none outlives the connection (one pushed while
-								// disconnected stays, as the menus do, until a connection is dropped)
+	// every layer, the game-mode ones too: none outlives the connection (one pushed while disconnected stays, as the
+	// menus do, until a connection is dropped)
+	KP_ScreenLayersClear (true);
 
 	Key_RestoreServerBindings ();
 

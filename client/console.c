@@ -1004,13 +1004,6 @@ static void Con_DrawChat (void)
 	Con_LayoutChat (true);
 }
 
-/*
-================
-Con_DrawClassicChat
-
-The chat lines of the original game (hudsize -1): scaled by width / 640, word-wrapped at fixed columns, bottom anchored.
-================
-*/
 // the number of wrapped rows of the chat lines that are still visible, and the line of the oldest of them
 static int Con_ClassicChatRows (int *first)
 {
@@ -1064,6 +1057,13 @@ static int Con_ClassicChatTop (int *rows, int *first)
 	return (int)(scale * 360.0f) - (int)(scale * 9.0) * *rows;
 }
 
+/*
+================
+Con_DrawClassicChat
+
+The chat lines of the original game (hudsize -1): scaled by width / 640, word-wrapped at fixed columns, bottom anchored.
+================
+*/
 static void Con_DrawClassicChat (void)
 {
 	char	*text;

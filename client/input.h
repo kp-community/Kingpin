@@ -57,7 +57,7 @@ void IN_LayerPointer (int mode);
 // view with the first two. Does nothing when called again with the mode already applied
 
 qboolean IN_PointerPosition (float *x, float *y);
-// where the pointer is in the window, in pixels; false when it is not known (no window)
+// where the pointer is in the window, in pixels; false when it is not known (no window, or the pointer is not over it)
 
 qboolean IN_LayerMouseMoved (float dx, float dy, float x, float y);
 // the mouse's motion and place, in pixels, from the platform: false when no module's screen layer takes the mouse
