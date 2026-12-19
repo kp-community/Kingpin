@@ -604,10 +604,10 @@ Table of Contents
       samples, vertices or particles.
 
    Detach:  A registrant can be removed by the module that made it.
-      At the module's shutdown call upstream removes every registrant
+      At the module's Shutdown call upstream removes every registrant
       the module still has.  A registrant in the renderer does not
       outlive the renderer library: when the renderer restarts, the
-      module's renderer part registers again in its own start-up call.
+      module's renderer part registers again in its own Startup call.
 
    Absence:  A module MUST work, without the feature that needs it,
       when an extension point it would use is absent from the upstream
@@ -686,29 +686,49 @@ Table of Contents
    module through the list.  Under this document a module does not
    attach itself in any other way.
 
-   A module provides, for each program it has a part in, up to four
-   calls.  Each is OPTIONAL.
+   A module provides, for each program it has a part in, up to five
+   calls, named as Section 7.2 requires.  Each is OPTIONAL.
 
-   Start-up:  Called once, at one documented point of the program's
-      start: in the engine, after the command, console variable and
-      file services exist and before the first frame; in the
-      renderer, each time the renderer library is initialised.  In
-      this call the module registers its commands, console variables
-      and registrants.
+   Startup:  In the engine, called once, after the command, console
+      variable and file services exist and before the configuration
+      files and the first frame run, so that the module's commands
+      and console variables exist when the player's configuration
+      files are read; the client, the server and the renderer are not
+      started yet.  In the renderer, called each time the renderer
+      library is initialised.  In this call the module registers its
+      commands, console variables and registrants.
 
-   Shutdown:  Called once when the program shuts down; in the
-      renderer, each time the renderer library is shut down.  The
-      module releases what it holds.
+   Shutdown:  In the engine, called once, on an orderly quit, before
+      the server and the client shut down; it is not called after a
+      fatal error.  In the renderer, called each time the renderer
+      library is shut down.  The module releases what it holds.
 
-   Renderer restart:  Engine part only.  Called after the renderer has
-      been restarted, so that the module can obtain again what it
-      held from the renderer, such as registered images.
+   RendererLoaded:  Engine part only.  Called after each
+      initialisation of the renderer library, the first included, so
+      that the module obtains what it needs from the renderer, such
+      as registered images.  What it held from an earlier
+      initialisation is gone.
 
-   Game-folder change:  Called after the game folder has changed, so
-      that the module can drop what it loaded from the old folder.
+   AssetSourcesChanged:  Both parts.  Called after the sources that
+      assets are read from have changed, as when the game folder
+      changes, once the new sources are in place.  By then the
+      renderer has freed every image but its fonts, two-dimensional
+      pictures included.  The module drops what it loaded or
+      registered from the old sources, and can load again.
 
-   Upstream calls start-up and the two notifications in list order
-   and shutdown in reverse list order, all on the main thread.
+   MapRegistering:  Both parts.  Called during the registration of a
+      map's assets: in the engine, after the client has registered
+      the map's models, skins and pictures; in the renderer, after
+      the world and the models are loaded; in both, before the
+      renderer frees what was not registered for the map.  The module
+      registers again every model and image it keeps.  Only
+      two-dimensional pictures survive a map registration without
+      being registered again.
+
+   Upstream calls Startup and the three notifications in list order
+   and Shutdown in reverse list order, all on the main thread.  Where
+   both parts see an event, the renderer parts are called first for
+   AssetSourcesChanged and the engine parts first for MapRegistering.
 
    The generated list is the whole mechanism.  With the build input
    empty, the list is empty, upstream code makes no call through it,
@@ -1146,11 +1166,11 @@ Appendix A.  Example
        |  (1) command, cvar, file services up  |
        |--(2) EXAMPLE_Startup ---------------->| example
        |<-(3) Cvar_Get, Cmd_AddCommand --------|
-       |--(4) start-up call of "second" ------>| second
+       |--(4) Startup call of "second" ------->| second
+       |      ... renderer initialised ...     |
+       |--(5) RendererLoaded ----------------->| example, second
        |      ... frames ...                   |
-       |--(5) renderer restart notification -->| example, second
-       |      ... frames ...                   |
-       |--(6) shutdown call of "second" ------>| second
+       |--(6) Shutdown call of "second" ------>| second
        |--(7) EXAMPLE_Shutdown --------------->| example
 
    In (1) the engine starts as it always does, up to the documented
@@ -1158,10 +1178,11 @@ Appendix A.  Example
    list; in (3) that module registers its console variables and its
    command, and would register with extension points here.  In (4)
    the engine calls the second module, in the order of the build
-   input.  In (5), after the player restarts the renderer, each module
-   that provides the notification is called in list order, and
-   obtains again what it held from the renderer.  At exit the engine
-   calls the shutdown calls in reverse order: (6), then (7).
+   input.  In (5), once the renderer library is initialised, each
+   module that provides RendererLoaded is called in list order and
+   obtains what it needs from the renderer; the same call comes again
+   after each restart of the renderer.  At exit the engine calls the
+   Shutdown calls in reverse order: (6), then (7).
 
    The same engine source configured with the build input empty has
    an empty start-up list.  Steps (2) to (7) do not happen, the
@@ -1315,6 +1336,12 @@ Appendix B.  Open Issues
          game-folder change call.  Recommendation: engine only too;
          the renderer part reloads what it needs in its own start-up
          call when the renderer restarts.
+         Resolved (2026-12-19): not engine only.  A game-folder change
+         frees the renderer's images while the renderer library stays
+         initialised, and a map registration frees what was not
+         registered again, so the renderer part's start-up call does
+         not come.  Both parts receive AssetSourcesChanged, after the
+         new sources are in place, and MapRegistering (Section 8.2).
 
 Appendix C.  Change Log
 
@@ -1337,4 +1364,9 @@ Appendix C.  Change Log
    Draft -02 (2026-12-19, in progress): from the first downstream
    review.  Calls are named for one moment, a subject and one verb
    form, with the side of upstream's own work stated by the point
-   (Section 7.2, Names and Order).
+   (Section 7.2, Names and Order).  The calls of the start-up list
+   are Startup, Shutdown, RendererLoaded (after every initialisation
+   of the renderer library), AssetSourcesChanged and MapRegistering,
+   the last two for both parts; the engine's Startup comes before the
+   configuration files run, and its Shutdown only on an orderly quit
+   (Section 8.2, Appendix A).  B.19 resolved.
