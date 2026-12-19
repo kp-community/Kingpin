@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stddef.h>
 
 #include "ref.h"
+#include "kpframe.h"
 
 #include "vid.h"
 #include "screen.h"
@@ -265,6 +266,8 @@ typedef struct
 	int			update_fps;			// snapshots a second sent to this client ("\x7Fp upd"); 10 until told
 	int			frame_msec;			// milliseconds between two snapshots (XDL_UpdateMsec); 100 until told
 	qboolean	snapfix;			// "\x7Fp snp": prediction rounds the position to the nearest eighth, as the server does
+
+	int			epoch;				// the frame events' epoch: CL_ClearState and a demo going back change it
 } client_static_t;
 
 extern client_static_t	cls;
@@ -600,10 +603,8 @@ void CL_CasingsInit (void);
 void CL_CasingsLoad (void);				// the X.eject files of the map's weapons, with the map
 void CL_CasingEvent (const char *eject_name, int t_ms);
 void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, const player_state_t *ps, const player_state_t *ops);
-void CL_CasingsHideBegin (void);
 extern	int		ej_hide_active;			// a model index to skip (0: none)
 int CL_CasingHidden (int modelindex);
-void CL_AddCasings (void);				// after the fovs are known, last in the entity list
 
 //
 // cl_main
@@ -681,6 +682,7 @@ void CL_SendCmd (void);
 void CL_SendMove (usercmd_t *cmd);
 
 void CL_ClearState (void);
+void CL_FrameValues (kpframe_t *f);	// cl_main.c: the values every frame event has
 
 int  CL_ReadFromServer (void);
 void CL_WriteToServer (usercmd_t *cmd);
@@ -744,8 +746,10 @@ extern	struct model_s	*gun_model;
 
 void V_Init (void);
 void cam_pos_f (void);			// command "cam_pos", prints view origin / angles
-void V_RenderView( float stereo_separation );
+qboolean V_RenderView( float stereo_separation, int eye );	// eye: 0; 1 for the second of a stereo frame; false when no view was drawn
 void V_AddEntity (entity_t *ent);
+void V_SceneAssembling (void);	// fires the SceneAssembling frame event
+void V_HudValues (kpframe_t *f);	// the view just drawn, for the HudDrawing frame events
 void V_AddParticle (vec3_t org, int color, float alpha, int type, int param5);	// 5 args in Kingpin
 void V_AddParticle2 (vec3_t org, int color, float alpha, int type, int param5);	// same args, second particle array (6000 entries, r_weather_particles)
 void CL_UpdateSparks (void);			// Kingpin flame update, called first by CL_AddParticles

@@ -192,6 +192,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_keydest", Host_KeyDest_f);
 	Cmd_AddCommand ("host_menu", Host_Menu_f);
 	Cmd_AddCommand ("host_demo", Host_Demo_f);
+	Host_FrameEventsInit ();
 
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);
