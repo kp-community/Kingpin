@@ -1840,6 +1840,101 @@ def casings_pause() -> Scene:
     return s
 
 
+
+# ---- the screen layers (client/kpscreen.c; host_layer: host/screenlayers.c) ----
+
+
+def layer_line(calls: str, draws: tuple[int, int], top: str, depth: int, pointer: int) -> str:
+    """host_layer's summary of an interval: the calls the layers a and b got, how many times each drew, the layer on
+    top (- for neither), the stack's depth (the menus included) and the top's pointer mode (0 the game's, 1 the
+    system's, 2 the layer's own); the last screen drawn was 640 by 480 at scale 1"""
+    return (
+        f"host_layer [{calls} ] draws {draws[0]} {draws[1]} top {top} depth {depth} pointer {pointer} "
+        "screen 640x480 scale 1"
+    )
+
+
+@scene
+def screen_layers() -> Scene:
+    """Two layers registered by host_layer, a and b, on the menu stack in a game. The top layer gets the keys, the
+    typed characters and the mouse, and draws; a key it holds is cancelled when another layer is pushed over it and
+    its release goes to nobody; F5 runs its binding instead; Escape pops b, which pops itself on it, and a is on top
+    again. The main menu pushed over a pauses the game, and Escape there brings a back and the game on; the console
+    clears the stack. A removed layer leaves without LayerPopped; a key held when the focus goes is cancelled; a layer
+    removed cannot be pushed; the disconnect clears the stack."""
+    s = new(screen_layers, frames=260)
+    s.cl(30, 'bind F5 "echo f5 ran"')
+    s.cl(140, "host_layer add")
+    con(
+        s,
+        150,
+        "host_layer push a system",
+        "host_menu",
+        "host_key k",
+        "host_char hi",
+        "host_layer mouse 4 -2 100 50",
+        "host_keydown x",
+        "host_layer push b own",
+        "host_keyup x",
+        "host_layer mouse 3 1 0 0",
+        "host_key f5",
+        "host_key esc",
+        "host_layer",
+    )
+    con(
+        s,
+        170,
+        "menu_main",
+        "host_menu",
+        "host_key k",
+        "host_key esc",
+        "paused",
+        "host_menu",
+        "host_layer",
+    )
+    con(
+        s,
+        190,
+        "toggleconsole",
+        "host_menu",
+        "toggleconsole",
+        "host_layer push a own",
+        "host_layer remove a",
+        "host_menu",
+        "host_layer push b system",
+        "host_keydown y",
+        "host_layer focus",
+        "host_keyup y",
+        "host_layer pop b",
+        "host_layer push a system",
+        "host_layer push b system",
+        "disconnect",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        "f5 ran",
+        # a draws until b is pushed and again once b is popped
+        layer_line(
+            " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,0,0"
+            " b:press ESCAPE b:cancel ESCAPE b:popped",
+            (7, 4),
+            "a",
+            1,
+            1,
+        ),
+        "host_menu depth 2 keys menu",
+        '"paused" is "0"',
+        layer_line("", (12, 0), "a", 1, 1),  # a draws, except while the main menu is over it
+        "host_menu depth 0 keys console",
+        "host_menu depth 0 keys game",
+        # a draws until the console, and once more in its frame before it is removed; b until it is popped, and
+        # again in the frame before the disconnect
+        layer_line(" a:popped b:press y b:cancel y b:popped refused b:popped", (15, 5), "-", 0, 0),
+    ]
+    return s
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
