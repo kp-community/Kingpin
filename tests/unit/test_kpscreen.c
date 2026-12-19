@@ -76,10 +76,12 @@ static void Drawing (void *user, const kpscreen_t *screen)
 	seen_screen = *screen;
 }
 
+static int	pressed_answer = 1;		// what Pressed answers: 1 takes the key, 0 declines it
+
 static int Pressed (void *user, int key, int repeat)
 {
 	Log ("%cp%d.%d ", *(char *)user, key, repeat);
-	return 1;
+	return pressed_answer;
 }
 
 static void Released (void *user, int key)
@@ -128,6 +130,7 @@ static void Start (void)
 	menu_scale = 1;
 	num_scales_set = 0;
 	ev_log[0] = 0;
+	pressed_answer = 1;
 }
 
 // how many times the fake log has the text
@@ -338,6 +341,76 @@ static void test_keys (void)
 	KP_ScreenLayerRemove (b);
 }
 
+// a layer that declines a key does not hold it: no release, no cancel; the answers are the ones the engine reads
+static void test_declined_not_held (void)
+{
+	int		a;
+
+	Start ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+
+	pressed_answer = 0;
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	ev_log[0] = 0;
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersCancel ();
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// taken: the press and the release both answer 1
+	ev_log[0] = 0;
+	pressed_answer = 1;
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	KP_ScreenLayerRemove (a);
+}
+
+// a declined auto-repeat leaves a taken press held; a declined first press stays not held through its repeats
+static void test_declined_repeat (void)
+{
+	int		a;
+
+	Start ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+
+	KP_ScreenLayersKey ('k', 1, 0);
+	pressed_answer = 0;
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 1) == 0);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ap107.1 ar107 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	ev_log[0] = 0;
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 1, 1);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ap107.1 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	KP_ScreenLayerRemove (a);
+}
+
+// a layer with no KeyPressed declines every key
+static void test_null_pressed_declines (void)
+{
+	kpscreenlayer_t	l = full;
+	int		a;
+
+	Start ();
+	l.KeyPressed = NULL;
+	a = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	TEST_CHECK (ev_log[0] == 0);
+	KP_ScreenLayerRemove (a);
+}
+
 static void test_characters_and_mouse (void)
 {
 	int		a;
@@ -537,23 +610,26 @@ static int	other_handle, self_handle;
 
 static int Pressed_Pops_Self (void *user, int key, int repeat)
 {
-	Pressed (user, key, repeat);
+	int		answer = Pressed (user, key, repeat);
+
 	KP_ScreenLayerPop (self_handle);
-	return 1;
+	return answer;
 }
 
 static int Pressed_Pushes_Other (void *user, int key, int repeat)
 {
-	Pressed (user, key, repeat);
+	int		answer = Pressed (user, key, repeat);
+
 	KP_ScreenLayerPush (other_handle, KP_POINTER_SYSTEM);
-	return 1;
+	return answer;
 }
 
 static int Pressed_Removes_Self (void *user, int key, int repeat)
 {
-	Pressed (user, key, repeat);
+	int		answer = Pressed (user, key, repeat);
+
 	KP_ScreenLayerRemove (self_handle);
-	return 1;
+	return answer;
 }
 
 // LayerDrawing calls that change the stack
@@ -630,6 +706,31 @@ static void test_changes_during_calls (void)
 	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
 	KP_ScreenLayerRemove (self_handle);
 	KP_ScreenLayerRemove (other_handle);
+}
+
+// a layer that pops itself and declines leaves nothing held for the layer under it
+static void test_declined_pop_self (void)
+{
+	kpscreenlayer_t	l = full;
+	int		b;
+
+	Start ();
+	b = Add_Letter (1);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	l.KeyPressed = Pressed_Pops_Self;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+
+	pressed_answer = 0;
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	TEST_CHECK (KP_ScreenLayerTop () == b);
+	ev_log[0] = 0;
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	KP_ScreenLayersCancel ();
+	TEST_CHECK (ev_log[0] == 0);
+	TEST_MSG ("log: %s", ev_log);
+	KP_ScreenLayerRemove (self_handle);
+	KP_ScreenLayerRemove (b);
 }
 
 // a LayerDrawing that changes the stack while the layers over each other are drawn
@@ -918,6 +1019,10 @@ TEST_LIST = {
 	{ "stack", test_stack },
 	{ "full_stack", test_full_stack },
 	{ "keys", test_keys },
+	{ "declined_not_held", test_declined_not_held },
+	{ "declined_repeat", test_declined_repeat },
+	{ "declined_pop_self", test_declined_pop_self },
+	{ "null_pressed_declines", test_null_pressed_declines },
 	{ "characters_and_mouse", test_characters_and_mouse },
 	{ "drawing", test_drawing },
 	{ "drawing_scale", test_drawing_scale },

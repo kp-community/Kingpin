@@ -124,6 +124,8 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 
 static int EXAMPLE_KeyPressed (void *user, int key, int repeat)
 {
+	if (key == K_F11)
+		return 0;		// the screenshot key's binding runs
 	if (key == K_ESCAPE)
 	{
 		KP_ScreenLayerPop (example_layer);

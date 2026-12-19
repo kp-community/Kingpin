@@ -402,15 +402,18 @@ void KP_ScreenLayersDraw (void)
 int KP_ScreenLayersKey (int key, int down, int repeat)
 {
 	registrant_t	*r = Top ();
+	int				had, taken;
 
 	if (!r || key < 0 || key >= (int)sizeof(held))
 		return 0;
 	if (down)
 	{
+		had = held[key];
 		held[key] = 1;
-		if (r->calls.KeyPressed)
-			r->calls.KeyPressed (r->user, key, repeat);
-		return 1;
+		taken = r->calls.KeyPressed && r->calls.KeyPressed (r->user, key, repeat);
+		if (!taken)		// declined: not held, unless an earlier press of it was taken (a layer that popped itself leaves nothing)
+			held[key] = held[key] && had;
+		return taken;
 	}
 	if (!held[key])
 		return 0;

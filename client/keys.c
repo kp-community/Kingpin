@@ -45,6 +45,7 @@ qboolean	menubound[256];	// if true, can't be rebound while in menu
 int		keyshift[256];		// key to map to if shift held down in console
 int		key_repeats[256];	// if > 1, it is autorepeating
 qboolean	keydown[256];
+static qboolean	key_layer[256];	// a module's screen layer took the press: BUTTON_ANY does not count it
 cvar_t	*cl_sendarrows;	// 1: the arrow keys always send their commands to the game (0: only with a local server)
 
 typedef struct
@@ -1062,6 +1063,40 @@ static qboolean Key_Repeat (int key, qboolean down)
 
 /*
 ===================
+Key_LayerAsked
+
+Whether a module's screen layer gets the key first: its layer is on top (the menus' own layers take every key)
+===================
+*/
+static qboolean Key_LayerAsked (void)
+{
+	return cls.key_dest == key_menu && !M_MenuShown ();
+}
+
+/*
+===================
+Key_LayerTook
+
+Offers a pressed key to the module's layer on top; true when the key is done with: the layer took it, or it declined
+an auto-repeat, which the game ignores. A declined first press goes on as if no layer were there.
+===================
+*/
+static qboolean Key_LayerTook (int key)
+{
+	if (!KP_ScreenLayersKey (key, true, key_repeats[key] - 1))
+		return key_repeats[key] > 1;
+
+	if (key != K_ESCAPE)	// the menu key's release never clears these
+	{
+		keydown[key] = true;
+		if (key_repeats[key] == 1)
+			key_layer[key] = true;
+	}
+	return true;
+}
+
+/*
+===================
 Key_EngineKey
 
 The keys the engine keeps for itself, the console key and win_f12quit's F12; true when it took the event
@@ -1156,6 +1191,7 @@ static void Key_EscapePressed (void)
 	case key_message:
 		Key_Message (K_ESCAPE);
 		break;
+	case key_menu:		// a module's layer declined it
 	case key_game:
 	case key_console:
 		M_Menu_Main_f ();
@@ -1169,13 +1205,14 @@ static void Key_EscapePressed (void)
 ===================
 Key_Escape
 
-The menu key's press or release: the menu on top gets both
+The menu key's press or release: the menu on top gets both. A module's layer that declined the press leaves it to
+open the main menu over the layer; the release still goes to the layer, if it holds one.
 ===================
 */
-static void Key_Escape (qboolean down)
+static void Key_Escape (qboolean down, qboolean layer)
 {
 	// menu key is hardcoded, so the user can never unbind it
-	if (cls.key_dest == key_menu)
+	if (cls.key_dest == key_menu && (!layer || !down))
 	{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
 		KP_ScreenLayersKey (K_ESCAPE, down, key_repeats[K_ESCAPE] - 1);
 		return;
@@ -1184,6 +1221,26 @@ static void Key_Escape (qboolean down)
 		return;
 
 	Key_EscapePressed ();
+}
+
+/*
+===================
+Key_Uncount
+
+A key goes up: it no longer counts for BUTTON_ANY, unless a module's layer took its press, which was not counted
+===================
+*/
+static void Key_Uncount (int key)
+{
+	keydown[key] = false;
+	if (key_layer[key])
+	{
+		key_layer[key] = false;
+		return;
+	}
+	anykeydown--;
+	if (anykeydown < 0)
+		anykeydown = 0;
 }
 
 /*
@@ -1198,11 +1255,7 @@ static void Key_Released (int key, unsigned time)
 	char	*kb;
 	char	cmd[1024];
 
-	// track if any key is down for BUTTON_ANY
-	keydown[key] = false;
-	anykeydown--;
-	if (anykeydown < 0)
-		anykeydown = 0;
+	Key_Uncount (key);
 
 //
 // key up events only generate commands if the game key binding is
@@ -1233,13 +1286,14 @@ static void Key_Released (int key, unsigned time)
 ===================
 Key_BindingRuns
 
-Whether a pressed key goes to the interpreter instead of the menu, the console or the chat prompt
+Whether a pressed key goes to the interpreter instead of the menu, the console or the chat prompt. layer: a module's
+layer declined the key, so its binding runs, as with no layer.
 ===================
 */
-static qboolean Key_BindingRuns (int key)
+static qboolean Key_BindingRuns (int key, qboolean layer)
 {
 	// if not a consolekey, send to the interpreter no matter what mode is
-	return (cls.key_dest == key_menu && menubound[key] && M_MenuShown ())
+	return (cls.key_dest == key_menu && (layer || (menubound[key] && M_MenuShown ())))
 	|| (cls.key_dest == key_console && !consolekeys[key])
 	|| (cls.key_dest == key_game && ( cls.state == ca_active || !consolekeys[key] ) );
 }
@@ -1317,6 +1371,8 @@ Should NOT be called during an interrupt!
 */
 void Key_Event (int key, qboolean down, unsigned time)
 {
+	qboolean	layer;
+
 	if (in_script->value || Key_WheelScroll (key, down) || Key_WheelDemo (key, down))
 		return;
 
@@ -1329,12 +1385,16 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (Key_EngineKey (key, down))
 		return;
 
+	layer = Key_LayerAsked ();
+	if (down && layer && Key_LayerTook (key))
+		return;
+
 	if (down)
 		Key_Extras (key);
 
 	if (key == K_ESCAPE)
 	{
-		Key_Escape (down);
+		Key_Escape (down, layer);
 		return;
 	}
 
@@ -1349,7 +1409,7 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (key_repeats[key] == 1)
 		anykeydown++;
 
-	if (Key_BindingRuns (key))
+	if (Key_BindingRuns (key, layer))
 		Key_RunBinding (key, time);
 	else
 		Key_Typed (key);

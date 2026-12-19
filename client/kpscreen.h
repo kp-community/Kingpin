@@ -33,8 +33,17 @@ See the GNU General Public License for more details.
  *                   them: shift is a key of its own, and typed text comes as characters. A wheel notch is K_MWHEELUP
  *                   or K_MWHEELDOWN (K_MWHEELLEFT, K_MWHEELRIGHT), pressed and released at once. A layer pushed while
  *                   a key is held does not see that key's press: it gets the key's next auto-repeat, with repeat
- *                   above 0, and the release after it (KeyReleased) only if it got such a KeyPressed.
- *   KeyReleased     a key this layer received the press of went up.
+ *                   above 0, and the release after it (KeyReleased) only if it got such a KeyPressed. Returns 1 when the
+ *                   layer takes the key and 0 to decline it; a NULL KeyPressed declines every key. A declined key
+ *                   behaves as with no layer on the stack, except that its character still arrives (CharacterTyped):
+ *                   its binding runs (+attack for a key bound to it, and the - command at its release), the engine's
+ *                   own work for a key press happens (see below), and a declined Escape opens the main menu over the
+ *                   layer. A layer takes the keys whose characters it uses and the mouse buttons it uses, because the
+ *                   binding of a key it declines runs while the character still arrives. Every auto-repeat is offered
+ *                   too, and a declined repeat is dropped (it does not run the binding again). A declined press is
+ *                   not held: it gets no KeyReleased and no KeyCancelled; a declined repeat of a press the layer
+ *                   took leaves that press held.
+ *   KeyReleased     a key went up that this layer took the press of.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it), or the
  *                   engine let every key go (Key_ClearStates). The press is to be undone, not acted on.
@@ -46,8 +55,8 @@ See the GNU General Public License for more details.
  *                   the rest of the stack (the console opened, the client disconnected). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
  * Input: the engine decides where input goes, and a layer claims input only by being on the stack: every key,
- * character and mouse motion goes to the top layer only, which cannot hand it on to the layers below it. A layer is
- * pushed and popped as a menu is. Escape goes to the layer too: a layer that should close on it pops itself. A layer
+ * character and mouse motion goes to the top layer only. A key it declines goes to the key's binding, never to the
+ * layers below it. A layer is pushed and popped as a menu is. Escape goes to the layer too: a layer that should close on it pops itself. A layer
  * that received the press of a key or mouse button receives its release, or a KeyCancelled when the window loses the
  * input focus or the layer leaves the top of the stack, so that no press is left held.
  *
@@ -84,7 +93,9 @@ See the GNU General Public License for more details.
  * KP_LAYER_OVER: a layer pushed with it is drawn over the layer below it, which is drawn first, and that one over the
  * one below it if it was pushed so too: the drawing starts at the lowest layer that every layer above it is pushed
  * over, and goes up to the top. Input goes to the top only.
- * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack.
+ * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack. A
+ * registrant cannot pass an event on to the registrants after it (KP-RFC 0001 section 7.2): a key is offered to the
+ * layer on top and to no other, and upstream's work for a key the layer declines comes after the call.
  * What the engine keeps for itself, before any layer (the layer on top gets the input in place of the game, except
  * this):
  *   - the console key: it opens the console (or closes it), which takes every layer off the stack;
@@ -92,11 +103,12 @@ See the GNU General Public License for more details.
  *     other key);
  *   - a key's release sends the - command of a binding that starts with + (-attack) for any key, whichever layer is
  *     on top and whether or not the layer received the press;
- *   - the first press of a key numbered 200 or above that has no binding prints "is unbound, hit F4 to set." even when
- *     a layer receives it;
+ *   - the first press of a key numbered 200 or above that has no binding prints "is unbound, hit F4 to set.", and
+ *     the left mouse button's press starts a demo's view drag, but only for a key no module's layer takes;
  *   - with in_script set no key reaches a layer, and a layer's pointer mode is not applied (the game's applies);
- *   - the arrow keys are also sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a
- *     server runs in this process; the layer gets them as well;
+ *   - the arrow keys are sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a server
+ *     runs in this process, but only when no module's layer takes the key;
+ *   - the mouse wheel scrolls the console while it is shown, and controls a demo that plays (before any layer);
  *   - F12 quits when win_f12quit is set;
  *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) take every layer off the
  *     stack, as the console does.

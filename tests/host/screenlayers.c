@@ -23,6 +23,7 @@ static int		handles[2];
 static char		calls_log[1024];
 static int		draws[2];			// LayerDrawing calls since the last print
 static kpscreen_t	last_screen;
+static int		declined_key;		// the key both layers decline (0: none)
 
 static void Log (const char *fmt, ...)
 {
@@ -54,6 +55,8 @@ static int KeyPressed (void *user, int key, int repeat)
 	Log (" %c:press %s", Letter (user), Key_KeynumToString (key));
 	if (repeat)
 		Log (".%d", repeat);
+	if (key == declined_key)
+		return 0;
 	if (key == K_ESCAPE)
 		KP_ScreenLayerPop (*(int *)user);
 	return 1;
@@ -96,17 +99,18 @@ static int *LayerNamed (const char *name)
 	return NULL;
 }
 
-// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic | (none):
-// add registers a and b; push with over draws the layer over the one below it; focus lets every key go as a window
-// that loses the input focus does (Key_ClearStates); mouse gives the top layer a motion as the system layer does (X and
-// Y in pixels); cinematic prints whether a cinematic plays and the frame it is at. With no argument: the calls logged
-// since the last print, the draws of each layer, the stack and the size of the last screen drawn.
+// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic |
+// decline KEY|none | (none): add registers a and b; push with over draws the layer over the one below it; focus lets
+// every key go as a window that loses the input focus does (Key_ClearStates); mouse gives the top layer a motion as the
+// system layer does (X and Y in pixels); cinematic prints whether a cinematic plays and the frame it is at; decline
+// makes both layers decline KEY (they log it and return 0; every other key is taken). With no argument: the calls
+// logged since the last print, the draws of each layer, the stack and the size of the last screen drawn.
 static void Host_Layer_f (void)
 {
 	const char	*what = Cmd_Argv (1);
 	int			*h = NULL;
 
-	if (Cmd_Argc () > 2 && strcmp (what, "mouse"))
+	if (Cmd_Argc () > 2 && strcmp (what, "mouse") && strcmp (what, "decline"))
 	{
 		h = LayerNamed (Cmd_Argv (2));
 		if (!h)
@@ -133,6 +137,8 @@ static void Host_Layer_f (void)
 	else if (!strcmp (what, "mouse") && Cmd_Argc () == 6)
 		KP_ScreenLayersMouse ((float)atof (Cmd_Argv (2)), (float)atof (Cmd_Argv (3)), (float)atof (Cmd_Argv (4)),
 			(float)atof (Cmd_Argv (5)));
+	else if (!strcmp (what, "decline") && Cmd_Argc () == 3)
+		declined_key = strcmp (Cmd_Argv (2), "none") ? Key_StringToKeynum (Cmd_Argv (2)) : 0;
 	else if (!strcmp (what, "focus"))
 		Key_ClearStates ();
 	else if (!strcmp (what, "cinematic"))
@@ -147,7 +153,7 @@ static void Host_Layer_f (void)
 	}
 	else
 		Com_Printf ("usage: host_layer [add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y "
-			"| focus]\n");
+			"| focus | decline KEY|none]\n");
 }
 
 void Host_ScreenLayersInit (void)

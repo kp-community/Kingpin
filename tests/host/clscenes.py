@@ -2003,6 +2003,91 @@ def screen_layers() -> Scene:
     return s
 
 
+@scene
+def screen_layers_keys() -> Scene:
+    """A module's layer on top takes or declines keys. A key it takes reaches no binding and none of the engine's extras
+    (an arrow command, the unbound line) and is not counted for BUTTON_ANY. A key it declines behaves as with no layer:
+    its binding runs, the arrow command and the extras happen, its auto-repeat is dropped, it is counted, and the layer
+    gets no release; a declined Escape opens the main menu over the layer, and the next Escape closes it."""
+    s = new(screen_layers_keys, frames=300)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    s.cl(33, "set f7n 0")
+    s.cl(34, 'alias f7step "set f7n 1; alias f7step f7two"')
+    s.cl(35, 'alias f7two "set f7n 2"')
+    s.cl(36, "bind f7 f7step")
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a system",
+        "host_layer",
+        # taken: no arrow command, no unbound line
+        "host_key l_arrow",
+        "host_key aux2",
+        "host_layer",
+        # declined F6: its binding runs; the layer sees the press and no release
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # declined up arrow: the arrow command is sent
+        "host_layer decline u_arrow",
+        "host_key u_arrow",
+        "host_layer",
+        # declined F7: the binding runs once, the repeat is dropped
+        "host_layer decline f7",
+        "host_keydown f7",
+        "host_keydown f7",
+        "host_keyup f7",
+        "f7n",
+        "host_layer",
+        # declined Escape: the main menu opens over the layer, and Escape closes it
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        # BUTTON_ANY: two taken keys are not counted, a declined one is
+        "host_layer decline f6",
+        "host_keydown x",
+        "host_keydown y",
+        "host_anykey",
+        "host_keyup x",
+        "host_keyup y",
+        "host_keydown f6",
+        "host_anykey",
+        "host_keyup f6",
+        "host_anykey",
+    )
+    s.prints += [
+        layer_line("", (1, 0), "a", 1, 1),
+        # taken: the layer sees the presses and releases, and nothing else does
+        layer_line(" a:press L_ARROW a:release L_ARROW a:press AUX2 a:release AUX2", (3, 0), "a", 1, 1),
+        # declined: the binding runs and the layer holds nothing, so no release
+        '"f6ran" is "1"',
+        layer_line(" a:press F6", (4, 0), "a", 1, 1),
+        layer_line(" a:press U_ARROW", (3, 0), "a", 1, 1),
+        'Unknown command "uparrow"',
+        '"f7n" is "1"',
+        layer_line(" a:press F7 a:press F7.1", (6, 0), "a", 1, 1),
+        "host_menu depth 2 keys menu",
+        "host_menu depth 1 keys menu",
+        layer_line(" a:press ESC", (4, 0), "a", 1, 1),
+        "host_anykey 0",
+        "host_anykey 1",
+    ]
+    s.never += [
+        'Unknown command "leftarrow"',
+        "AUX2 is unbound",
+        '"f7n" is "2"',
+        "host_anykey 2",
+    ]
+    return s
+
+
 def cinematic_file(frames: int) -> bytes:
     """a cinematic of 8 by 8 pixels with no sound: the header, a counts table that gives every pixel one bit (the
     values 0 and 1), then FRAMES frames (the first with a grey palette) and the end marker"""
