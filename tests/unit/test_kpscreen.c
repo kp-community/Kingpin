@@ -44,16 +44,20 @@ float SCR_MenuScale (void)
 
 // the console's scale, and the top of the chat lines in pixels (-1: none drawn apart from the notify lines)
 static float	con_scale_now = 1;
-static int		chat_top_px = -1;
+static int		chat_top_px;
+static int		chat_top_none = 1;		// the chat is part of the notify lines
 
 float SCR_ConScale (void)
 {
 	return con_scale_now;
 }
 
-int Con_ChatTopY (void)
+int Con_ChatTopY (int *y)
 {
-	return chat_top_px;
+	if (chat_top_none)
+		return 0;
+	*y = chat_top_px;
+	return 1;
 }
 
 static void Set2DScale (float s)
@@ -280,10 +284,14 @@ static void test_full_stack (void)
 	for (i = 0; i < 16; i++)
 		TEST_CHECK (KP_ScreenLayerPush (h[i], KP_POINTER_SYSTEM) == 1);
 	ev_log[0] = 0;
+	KP_ScreenLayersKey ('k', 1, 0);		// held by the top while the push is refused
 	TEST_CHECK (KP_ScreenLayerPush (h[16], KP_POINTER_GAME) == 0);
 	TEST_CHECK (strstr (fake_log, "more than 16") != NULL);
-	TEST_CHECK (ev_log[0] == 0);		// the top kept its keys
+	TEST_CHECK (strchr (ev_log, 'c') == NULL);		// no KeyCancelled: nothing changed
 	TEST_CHECK (KP_ScreenLayerTop () == h[15]);
+	KP_ScreenLayersKey ('k', 0, 0);
+	TEST_CHECK (strcmp (ev_log, va ("%cp107.0 %cr107 ", letters[15], letters[15])) == 0);		// the release reached it
+	TEST_MSG ("log: %s", ev_log);
 	KP_ScreenLayersClear (1);
 	Remove_All (h, 17);
 }
@@ -473,12 +481,23 @@ static void test_drawing (void)
 	// the read-only members: the console's scale as it is, the chat's top in the layer's units
 	TEST_CHECK (seen_screen.console_scale == 1 && seen_screen.chat_top_y == -1);
 	con_scale_now = 2.5f;
+	chat_top_none = 0;
 	chat_top_px = 300;
 	menu_scale = 2;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.console_scale == 2.5f && seen_screen.chat_top_y == 150);
 	con_scale_now = 1;
-	chat_top_px = -1;
+	chat_top_px = -20;		// a real value is divided by the scale, a negative one too: -1 is not special
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.chat_top_y == -10);
+	chat_top_px = -2;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.chat_top_y == -1);
+	chat_top_px = -4;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.chat_top_y == -2);
+	chat_top_none = 1;
+	chat_top_px = 400;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.chat_top_y == -1);
 	menu_scale = 1;

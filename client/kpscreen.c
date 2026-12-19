@@ -204,11 +204,12 @@ static void Unstack (int i, qboolean popped, qboolean call)
 // takes a module's layer off the stack and out of the table; call: the layer's KeyCancelled is called
 static void Detach (registrant_t *r, qboolean call)
 {
-	int		i = StackIndex (r);
+	int		i = StackIndex (r), handle = r->handle;
 
 	if (i >= 0)
 		Unstack (i, false, call);
-	r->handle = 0;
+	if (r->handle == handle)		// a KeyCancelled may have registered into the slot again
+		r->handle = 0;
 }
 
 void KP_ScreenLayerRemove (int handle)
@@ -308,6 +309,15 @@ static qboolean PushRefused (const registrant_t *r, int handle, int flags)
 	return FlagsRefused (r, flags) || KindRefused (r, flags);
 }
 
+// whether the stack has no place for one more layer: the line says so
+static qboolean StackFull (void)
+{
+	if (depth < MAX_STACK)
+		return false;
+	Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
+	return true;
+}
+
 // puts the layer on the stack when it is not there: a game-mode layer just above the others, any other on top; the
 // flags apply, and a layer that takes input has the keys
 static int Place (registrant_t *r, int flags)
@@ -316,11 +326,8 @@ static int Place (registrant_t *r, int flags)
 
 	if (i < 0)
 	{
-		if (depth == MAX_STACK)
-		{
-			Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
+		if (StackFull ())
 			return 0;
-		}
 		at = flags & KP_LAYER_GAME ? GameLayers () : depth;
 		memmove (&stack[at + 1], &stack[at], (depth - at) * sizeof(stack[0]));
 		stack[at].reg = r;
@@ -340,7 +347,7 @@ int KP_ScreenLayerPush (int handle, int flags)
 	registrant_t	*r = Find (handle);
 	qboolean	game = (flags & KP_LAYER_GAME) != 0;
 
-	if (PushRefused (r, handle, flags))
+	if (PushRefused (r, handle, flags) || (StackIndex (r) < 0 && StackFull ()))		// refused before anything changes
 		return 0;
 	// a layer not on the stack that becomes the top takes the top's keys first: a KeyCancelled may change the stack,
 	// the layer's own registration and place in it included
@@ -424,6 +431,8 @@ void KP_ScreenLayersClear (int game_layers)
 // the frame's size, scale and pointer position, as the layers draw in them
 static void ScreenSetup (kpscreen_t *s)
 {
+	int		chat_top;
+
 	s->time = cls.realtime;
 	s->screen_width = viddef.width;
 	s->screen_height = viddef.height;
@@ -438,9 +447,10 @@ static void ScreenSetup (kpscreen_t *s)
 	else
 		s->pointer_x = s->pointer_y = -1;
 	s->console_scale = SCR_ConScale ();
-	s->chat_top_y = Con_ChatTopY ();
-	if (s->chat_top_y >= 0)
-		s->chat_top_y /= s->scale;
+	if (Con_ChatTopY (&chat_top))
+		s->chat_top_y = chat_top / s->scale;
+	else
+		s->chat_top_y = -1;
 }
 
 // every game-mode layer, then the top layer that takes input and the layers it is drawn over (they stop at the last

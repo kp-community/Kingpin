@@ -1209,22 +1209,24 @@ static void Key_EscapePressed (void)
 ===================
 Key_Escape
 
-The menu key's press or release: the menu on top gets both. A module's layer that declined the press leaves it to
-open the main menu over the layer (a game-mode layer: to do what the game does); the release still goes to the layer,
-if it holds one.
+The menu key's press or release. The release goes to the layer that holds the press, whatever key_dest is by then (a
+no-op when none does). A press goes to the menu on top; a module's layer that declined it leaves it to open the main
+menu over the layer (a game-mode layer: to do what the game does).
 ===================
 */
 static void Key_Escape (qboolean down, qboolean layer)
 {
 	// menu key is hardcoded, so the user can never unbind it
-	if ((cls.key_dest == key_menu || layer) && (!layer || !down))
-	{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
-		KP_ScreenLayersKey (K_ESCAPE, down, key_repeats[K_ESCAPE] - 1);
+	if (!down)
+	{
+		KP_ScreenLayersKey (K_ESCAPE, false, 0);
 		return;
 	}
-	if (!down)
+	if (cls.key_dest == key_menu && !layer)
+	{	// to the menu on top of the stack: it goes back
+		KP_ScreenLayersKey (K_ESCAPE, true, key_repeats[K_ESCAPE] - 1);
 		return;
-
+	}
 	Key_EscapePressed ();
 }
 
@@ -1434,6 +1436,7 @@ void Key_ClearStates (void)
 
 	for (i=0 ; i<256 ; i++)
 	{
+		key_layer[i] = false;
 		if ( keydown[i] || key_repeats[i] )
 			Key_Event( i, false, 0 );
 		keydown[i] = 0;

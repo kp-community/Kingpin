@@ -1247,18 +1247,17 @@ Con_ChatTopY
 
 The y, in pixels of the real screen, of the top of the chat lines: the top of the lowest rows of the chat as
 drawn now (the original game's layout with SCR_HudClassic), or where a new line would start when there are none.
--1 when the chat is not drawn apart from the notify lines (cl_oldchat).
+Returns 0, and leaves *y alone, when the chat is not drawn apart from the notify lines (cl_oldchat); else 1.
 ================
 */
-int Con_ChatTopY (void)
+int Con_ChatTopY (int *y)
 {
 	int		rows, first;
 
 	if (cl_oldchat->value != 0)
-		return -1;
-	if (SCR_HudClassic ())
-		return Con_ClassicChatTop (&rows, &first);
-	return Con_LayoutChat (false);
+		return 0;
+	*y = SCR_HudClassic () ? Con_ClassicChatTop (&rows, &first) : Con_LayoutChat (false);
+	return 1;
 }
 
 /*
