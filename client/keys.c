@@ -1037,17 +1037,18 @@ static qboolean Key_WheelDemo (int key, qboolean down)
 ===================
 Key_Repeat
 
-Counts the key's presses; true when it is an auto-repeat the game ignores
+Counts the key's presses; true when it is an auto-repeat the game ignores (a layer that is asked gets every
+auto-repeat)
 ===================
 */
-static qboolean Key_Repeat (int key, qboolean down)
+static qboolean Key_Repeat (int key, qboolean down, qboolean layer)
 {
 	// update auto-repeat status
 	if (down)
 	{
 		key_repeats[key]++;
 		// autorepeats are ignored in the game; menus, the console and the chat prompt take them all
-		if (cls.key_dest == key_game && cls.state == ca_active
+		if (cls.key_dest == key_game && cls.state == ca_active && !layer
 			&& key_repeats[key] > 1)
 			return true;
 	}
@@ -1065,12 +1066,15 @@ static qboolean Key_Repeat (int key, qboolean down)
 ===================
 Key_LayerAsked
 
-Whether a module's screen layer gets the key first: its layer is on top (the menus' own layers take every key)
+Whether a module's screen layer gets the key first: its layer takes input and is on top (the menus' own layers take
+every key), or the game has the keys in a running game and a game-mode layer is stacked (the top is then one: the
+layers that take input are above them, and key_menu holds while any is stacked)
 ===================
 */
 static qboolean Key_LayerAsked (void)
 {
-	return cls.key_dest == key_menu && !M_MenuShown ();
+	return (cls.key_dest == key_menu && !M_MenuShown ())
+		|| (cls.key_dest == key_game && cls.state == ca_active && KP_ScreenLayerDepth ());
 }
 
 /*
@@ -1206,13 +1210,14 @@ static void Key_EscapePressed (void)
 Key_Escape
 
 The menu key's press or release: the menu on top gets both. A module's layer that declined the press leaves it to
-open the main menu over the layer; the release still goes to the layer, if it holds one.
+open the main menu over the layer (a game-mode layer: to do what the game does); the release still goes to the layer,
+if it holds one.
 ===================
 */
 static void Key_Escape (qboolean down, qboolean layer)
 {
 	// menu key is hardcoded, so the user can never unbind it
-	if (cls.key_dest == key_menu && (!layer || !down))
+	if ((cls.key_dest == key_menu || layer) && (!layer || !down))
 	{	// to the layer on top of the menu stack: a menu goes back on it, a module's layer does as it decides
 		KP_ScreenLayersKey (K_ESCAPE, down, key_repeats[K_ESCAPE] - 1);
 		return;
@@ -1376,7 +1381,8 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (in_script->value || Key_WheelScroll (key, down) || Key_WheelDemo (key, down))
 		return;
 
-	if (Key_Repeat (key, down))
+	layer = Key_LayerAsked ();
+	if (Key_Repeat (key, down, layer))
 		return;
 
 	if (key == K_SHIFT)
@@ -1385,7 +1391,6 @@ void Key_Event (int key, qboolean down, unsigned time)
 	if (Key_EngineKey (key, down))
 		return;
 
-	layer = Key_LayerAsked ();
 	if (down && layer && Key_LayerTook (key))
 		return;
 

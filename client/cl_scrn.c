@@ -2873,8 +2873,7 @@ void SCR_UpdateScreen (void)
 					SCR_DrawCinematic();
 				else
 					SCR_DrawCinematicImage ();
-				if (cls.key_dest == key_menu)
-					M_Draw ();	// a module's layer
+				M_Draw ();	// a module's layer, or a game-mode layer
 			}
 		}
 		else 

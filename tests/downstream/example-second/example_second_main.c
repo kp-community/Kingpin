@@ -18,7 +18,8 @@ See the GNU General Public License for more details.
  * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
  *
  * For a play-test of the screen layers: a player who sets the console variable example_layer ("set example_layer own")
- * pushes that layer, which shows what it receives; see EXAMPLE_LayerCheck.
+ * pushes that layer, which shows what it receives; see EXAMPLE_LayerCheck. In "game" mode the layer is a game-mode layer
+ * (KP_LAYER_GAME): it takes F9 and F10 only, and the game has every other key, Escape included.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -101,10 +102,14 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 	char	line[96];
 	int		x = 20, y = 20;
 	const char	*pointer = (example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN ? "own" : "system";
+	const char	*mode = example_seen.mode & KP_LAYER_GAME ? "game" : "";
 
 	EXAMPLE_Panel (x - 8, y - 8, 360, 100);
-	Com_sprintf (line, sizeof (line), "example_layer: %s pointer%s", pointer,
-		example_seen.mode & KP_LAYER_OVER ? ", over" : "");
+	if (*mode)
+		Com_sprintf (line, sizeof (line), "example_layer: %s, takes F9 and F10", mode);
+	else
+		Com_sprintf (line, sizeof (line), "example_layer: %s pointer%s", pointer,
+			example_seen.mode & KP_LAYER_OVER ? ", over" : "");
 	EXAMPLE_Line (x, y, line, 1);
 	Com_sprintf (line, sizeof (line), "pressed %s, released %s",
 		example_seen.pressed ? Key_KeynumToString (example_seen.pressed) : "-",
@@ -116,7 +121,7 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 	Com_sprintf (line, sizeof (line), "moved %.1f %.1f  screen %.1f %.1f", example_seen.move_x, example_seen.move_y,
 		screen->pointer_x, screen->pointer_y);
 	EXAMPLE_Text (x, y + 30, line);
-	Com_sprintf (line, sizeof (line), "time %d ms  Escape pops it", screen->time);
+	Com_sprintf (line, sizeof (line), "time %d ms  %s", screen->time, *mode ? "example_layer 0 pops it" : "Escape pops it");
 	EXAMPLE_Text (x, y + 40, line);
 	if ((example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN && screen->pointer_x >= 0)
 		EXAMPLE_Pointer (screen->pointer_x, screen->pointer_y);
@@ -126,6 +131,8 @@ static int EXAMPLE_KeyPressed (void *user, int key, int repeat)
 {
 	if (key == K_F11)
 		return 0;		// the screenshot key's binding runs
+	if ((example_seen.mode & KP_LAYER_GAME) && key != K_F9 && key != K_F10)
+		return 0;		// a game-mode layer takes two keys: the game has the others, Escape's menu included
 	if (key == K_ESCAPE)
 	{
 		KP_ScreenLayerPop (example_layer);
@@ -171,7 +178,7 @@ static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
 	.MouseMoved = EXAMPLE_MouseMoved };
 
 // the player's example_layer: "system" or "own" pushes the layer with that pointer, "over" after it ("own over",
-// "own_over") adds KP_LAYER_OVER, and "" or "0" pops it. Acts only when the value has changed
+// "own_over") adds KP_LAYER_OVER, "game" pushes it as a game-mode layer, and "" or "0" pops it. Acts only when the value has changed
 static void EXAMPLE_LayerCheck (void *user, const kpframe_t *frame)
 {
 	static char	last[64];
@@ -193,6 +200,8 @@ static void EXAMPLE_LayerCheck (void *user, const kpframe_t *frame)
 		flags = KP_POINTER_SYSTEM;
 	else if (!strncmp (s, "own", 3))
 		flags = KP_POINTER_OWN;
+	else if (!strncmp (s, "game", 4))
+		flags = KP_LAYER_GAME;
 	else
 		return;
 	if (strstr (s, "over"))

@@ -228,7 +228,7 @@ M_ForceMenuOff
 
 As in MonkeyHarris's community patch, the menu on screen gets its escape key first (so it can apply or write what it holds,
 as the player setup and options menus do), and the leave sound plays when the enter sound has not been played yet. Every
-layer leaves the stack, modules' included.
+layer that takes input leaves the stack, modules' included; game-mode layers stay (a disconnect removes them).
 */
 void M_ForceMenuOff (void)
 {
@@ -241,7 +241,7 @@ void M_ForceMenuOff (void)
 		if (m_entersound)
 			S_StartLocalSound( menu_exit_sound );
 	}
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (false);
 	cls.key_dest = key_game;	// the one write out of key_menu outside kpscreen.c: after the layers are cleared
 	Key_ClearStates ();
 	Cvar_Set ("paused", "0");

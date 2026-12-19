@@ -38,7 +38,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 | Extension point | Header | Macro | What it is for |
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
-| Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top. |
+| Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). |
 
 ### Agreed, not yet offered
 
@@ -128,6 +128,9 @@ and `playernum` at the end of `kpframe_t` (in SceneAssembling, SceneAssembled an
 Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`); the header adds to the agreed text: LayerDrawing
 is not called on the loading plaque's black frame; layers under KP_LAYER_OVER layers are drawn while they are not on top; the
 own-pointer mode also gives the pointer's positions and holds the pointer inside the window; the console key and the chat
-commands (messagemode, messagemode2, togglechat) take every layer off the stack; KeyPressed returns whether the layer
+commands (messagemode, messagemode2, togglechat) take every layer that takes input off the stack, and a disconnect takes
+every layer off; KeyPressed returns whether the layer
 takes the key, and a key it declines (or a NULL KeyPressed) behaves as with no layer: its binding runs, the engine's
-work for a key press happens, and a declined Escape opens the main menu over the layer.
+work for a key press happens, and a declined Escape opens the main menu over the layer; a layer pushed with KP_LAYER_GAME (game mode) is asked for the
+keys it accepts while the game has them and the client is active, stays below every layer that takes input and is always
+drawn, and leaves the mouse, the characters, the pause, cinematics and demos to the game.

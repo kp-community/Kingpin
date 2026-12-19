@@ -121,7 +121,7 @@ static int Add_Letter (int i)
 static void Start (void)
 {
 	Fake_Reset ();
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	memset (&cls, 0, sizeof(cls));
 	memset (&re, 0, sizeof(re));
 	re.Set2DScale = Set2DScale;
@@ -255,7 +255,7 @@ static void test_stack (void)
 	KP_ScreenLayerRemove (b);
 	TEST_CHECK (ev_log[0] == 0);
 	TEST_CHECK (KP_ScreenLayerTop () == a);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	TEST_CHECK (strcmp (ev_log, "ax ") == 0);
 	TEST_CHECK (cls.key_dest == key_game);
 	KP_ScreenLayerRemove (a);
@@ -276,7 +276,7 @@ static void test_full_stack (void)
 	TEST_CHECK (strstr (fake_log, "more than 16") != NULL);
 	TEST_CHECK (ev_log[0] == 0);		// the top kept its keys
 	TEST_CHECK (KP_ScreenLayerTop () == h[15]);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	Remove_All (h, 17);
 }
 
@@ -491,7 +491,7 @@ static void test_drawing_scale (void)
 
 	// a renderer without the slot: every layer draws, in the scale 1
 	// upstream's layers (the menus) never change the scale: at the scale 1 nothing is set for them
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	x = KP_ScreenLayerAddUpstream (&full, &letters[2]);
 	KP_ScreenLayerPush (x, KP_POINTER_GAME);
 	menu_scale = 1;
@@ -505,12 +505,12 @@ static void test_drawing_scale (void)
 	menu_scale = 1;
 
 	re.Set2DScale = NULL;
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
 	ev_log[0] = 0;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (strcmp (ev_log, "bd ") == 0 && seen_screen.scale == 1);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 	KP_ScreenLayerRemove (b);
 }
@@ -543,7 +543,7 @@ static void test_draw_over (void)
 	TEST_MSG ("log: %s", ev_log);
 
 	// a layer that is not over the one below it stops the descent
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
 	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
 	KP_ScreenLayerPush (c, KP_POINTER_SYSTEM | KP_LAYER_OVER);
@@ -553,7 +553,7 @@ static void test_draw_over (void)
 	TEST_MSG ("log: %s", ev_log);
 
 	// a layer over the one below it that is itself not over: the top alone when it is not over
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
 	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM | KP_LAYER_OVER);
 	KP_ScreenLayerPush (c, KP_POINTER_SYSTEM);
@@ -563,7 +563,7 @@ static void test_draw_over (void)
 	TEST_MSG ("log: %s", ev_log);
 
 	// the bottom layer over nothing: drawn alone
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | KP_LAYER_OVER);
 	ev_log[0] = 0;
 	KP_ScreenLayersDraw ();
@@ -575,7 +575,7 @@ static void test_draw_over (void)
 	ev_log[0] = 0;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (strcmp (ev_log, "bd ") == 0);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 	KP_ScreenLayerRemove (b);
 	KP_ScreenLayerRemove (c);
@@ -589,8 +589,8 @@ static void test_flags_refused (void)
 	a = Add_Letter (0);
 	u = KP_ScreenLayerAddUpstream (&full, &letters[1]);
 
-	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | 0x200) == 0);
-	TEST_CHECK (strstr (fake_log, "flags 0x201 are refused") != NULL);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | 0x400) == 0);
+	TEST_CHECK (strstr (fake_log, "flags 0x401 are refused") != NULL);
 	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | 0x10000) == 0);
 	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_OVER | 0x1000000) == 0);
 	TEST_CHECK (KP_ScreenLayerPush (a, -1) == 0);
@@ -599,7 +599,7 @@ static void test_flags_refused (void)
 	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
 	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_GAME | KP_LAYER_OVER) == 1);
 	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_GAME);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 	KP_ScreenLayerRemove (u);
 }
@@ -681,7 +681,7 @@ static void test_changes_during_calls (void)
 	TEST_CHECK (strcmp (ev_log, "ap107.0 ac107 ") == 0);
 	TEST_MSG ("log: %s", ev_log);
 	TEST_CHECK (KP_ScreenLayerTop () == other_handle);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (self_handle);
 
 	// removing itself from KeyPressed
@@ -701,7 +701,7 @@ static void test_changes_during_calls (void)
 	l.LayerPopped = Popped_Pushes_Self;
 	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
 	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
 	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
 	KP_ScreenLayerRemove (self_handle);
@@ -754,7 +754,7 @@ static void test_draw_over_changes (void)
 	TEST_CHECK (strcmp (ev_log, "ad bd bx cd ") == 0);
 	TEST_MSG ("log: %s", ev_log);
 	TEST_CHECK (KP_ScreenLayerDepth () == 2 && KP_ScreenLayerTop () == c);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (b);
 
 	// the bottom layer pops the top: it is not called after
@@ -770,7 +770,7 @@ static void test_draw_over_changes (void)
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (strcmp (ev_log, "ad cx bd ") == 0);
 	TEST_MSG ("log: %s", ev_log);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 
 	// the bottom layer removes the middle: it is not called after, and gets no LayerPopped
@@ -787,7 +787,7 @@ static void test_draw_over_changes (void)
 	TEST_CHECK (KP_ScreenLayerDepth () == 2 && !KP_ScreenLayerStacked (b));
 
 	// the only layer pops itself: the stack is empty and the draw ends
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 	l.LayerDrawing = Drawing_Pops_Handle;
 	a = KP_ScreenLayerAdd (&l, &letters[0]);
@@ -798,7 +798,7 @@ static void test_draw_over_changes (void)
 	TEST_CHECK (strcmp (ev_log, "ad ax ") == 0);
 	TEST_MSG ("log: %s", ev_log);
 	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (a);
 	KP_ScreenLayerRemove (b);
 	KP_ScreenLayerRemove (c);
@@ -853,7 +853,7 @@ static void test_push_during_calls (void)
 	TEST_CHECK (KP_ScreenLayerPush (r, KP_POINTER_SYSTEM) == 0);
 	TEST_CHECK (strstr (fake_log, "more than 16") != NULL);
 	TEST_CHECK (KP_ScreenLayerDepth () == 16 && KP_ScreenLayerTop () == x && !KP_ScreenLayerStacked (r));
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	Remove_All (h, 14);
 	KP_ScreenLayerRemove (p);
 	KP_ScreenLayerRemove (x);
@@ -871,7 +871,7 @@ static void test_push_during_calls (void)
 	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
 	TEST_CHECK (KP_ScreenLayerOnTop (self_handle) && KP_ScreenLayerDepth () == 2);
 	KP_ScreenLayerRemove (self_handle);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (x);
 
 	// the layer above removes the one being pushed when it is popped: nothing is stacked for a handle that is gone
@@ -897,7 +897,7 @@ static void test_push_during_calls (void)
 	KP_ScreenLayerPush (p, KP_POINTER_SYSTEM);
 	TEST_CHECK (KP_ScreenLayerPush (x, KP_POINTER_SYSTEM) == 1);
 	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (x));
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	KP_ScreenLayerRemove (p);
 	KP_ScreenLayerRemove (x);
 }
@@ -1013,10 +1013,10 @@ static void test_null_layer (void)
 	TEST_CHECK (Count_Lines ("no layer is refused") == 2);
 }
 
-// key_menu exactly while a layer is stacked: after every push, pop, remove and clear
+// key_menu exactly while a layer that takes input is stacked: after every push, pop, remove and clear
 static void test_key_dest_follows_stack (void)
 {
-	int		a, b;
+	int		a, b, g;
 
 	Start ();
 	a = Add_Letter (0);
@@ -1046,12 +1046,243 @@ static void test_key_dest_follows_stack (void)
 	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
 	KP_ScreenLayerPop (a);
 	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_menu);
-	KP_ScreenLayersClear ();
+	KP_ScreenLayersClear (1);
 	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
-	KP_ScreenLayersClear ();		// nothing stacked: nothing changes
+	KP_ScreenLayersClear (1);		// nothing stacked: nothing changes
 	TEST_CHECK (cls.key_dest == key_game);
+
+	// a game-mode layer never changes it, and it goes back to the game when the last input layer goes
+	g = Add_Letter (2);
+	KP_ScreenLayerPush (g, KP_LAYER_GAME);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_game);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && cls.key_dest == key_menu);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerDepth () == 2 && cls.key_dest == key_menu);
+	KP_ScreenLayerPop (b);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_game);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPop (g);		// the game-mode layer goes from under the input layer
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && cls.key_dest == key_menu);
+	KP_ScreenLayerPush (g, KP_LAYER_GAME);
+	KP_ScreenLayersClear (0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (g) && cls.key_dest == key_game);
+	cls.key_dest = key_console;		// under the console a game-mode layer is pushed and removed without a change
+	KP_ScreenLayerPop (g);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_console);
+	KP_ScreenLayerPush (g, KP_LAYER_GAME);
+	KP_ScreenLayerRemove (g);
+	TEST_CHECK (cls.key_dest == key_console);
+	cls.key_dest = key_game;
 	KP_ScreenLayerRemove (a);
 	KP_ScreenLayerRemove (b);
+}
+
+// ---- game-mode layers (KP_LAYER_GAME) ----
+
+// a game-mode layer leaves where the keys go to the game, and the mouse and the characters too
+static void test_game_mode (void)
+{
+	int		a, b;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME) == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (a));
+	TEST_CHECK (cls.key_dest == key_game);
+	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_GAME);
+
+	// the keys go to it, the characters and the mouse do not
+	KP_ScreenLayersMouse (4, -2, 100, 50);
+	KP_ScreenLayersCharacter ('k');
+	TEST_CHECK (ev_log[0] == 0);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	TEST_CHECK (strcmp (ev_log, "ap107.0 ar107 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// it is drawn, and the pop leaves where the keys go as it was
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad ") == 0);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME | KP_LAYER_OVER) == 1);		// KP_LAYER_OVER has no effect
+
+	// under the console the keys stay there, and the layer pushed last is on top of the game-mode layers
+	cls.key_dest = key_console;
+	TEST_CHECK (KP_ScreenLayerPush (b, KP_LAYER_GAME) == 1);
+	TEST_CHECK (cls.key_dest == key_console && KP_ScreenLayerOnTop (b));
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad bd ") == 0);
+	KP_ScreenLayerPop (b);
+	TEST_CHECK (cls.key_dest == key_console && KP_ScreenLayerOnTop (a));
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+}
+
+// a game-mode layer is below every layer that takes input, whatever the order of the pushes
+static void test_game_under_input (void)
+{
+	int		a, b, c, d;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	c = Add_Letter (2);
+	d = Add_Letter (3);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	KP_ScreenLayersKey ('k', 1, 0);
+	ev_log[0] = 0;
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME) == 1);
+	TEST_CHECK (!KP_ScreenLayerOnTop (a) && KP_ScreenLayerStacked (a) && KP_ScreenLayerOnTop (b));
+	TEST_CHECK (KP_ScreenLayerDepth () == 2 && cls.key_dest == key_menu);
+	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_SYSTEM);
+	TEST_CHECK (ev_log[0] == 0);		// the top's key is not cancelled: the new layer is not the top
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	TEST_CHECK (strcmp (ev_log, "br107 ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// the game-mode layer is drawn, then the layer over it, which is not drawn over it
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad bd ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// a second game-mode layer goes above the first and below b; the chain of layers pushed over one another stops
+	// at it
+	TEST_CHECK (KP_ScreenLayerPush (c, KP_LAYER_GAME) == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && KP_ScreenLayerTop () == b);
+	KP_ScreenLayerPush (d, KP_POINTER_SYSTEM | KP_LAYER_OVER);
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad cd bd dd ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// the layers that take input go, and the game has the keys with the game-mode layers still stacked
+	ev_log[0] = 0;
+	KP_ScreenLayerPop (b);
+	TEST_CHECK (cls.key_dest == key_menu && KP_ScreenLayerDepth () == 3);
+	KP_ScreenLayerPop (d);
+	TEST_CHECK (cls.key_dest == key_game && KP_ScreenLayerDepth () == 2);
+	TEST_CHECK (KP_ScreenLayerOnTop (c) && KP_ScreenLayerStacked (a));
+	TEST_CHECK (strcmp (ev_log, "bx dx ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+	KP_ScreenLayerRemove (c);
+	KP_ScreenLayerRemove (d);
+}
+
+static void test_game_repush (void)
+{
+	int		a, b, c;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	c = Add_Letter (2);
+	KP_ScreenLayerPush (a, KP_LAYER_GAME);
+	KP_ScreenLayerPush (b, KP_LAYER_GAME);
+	KP_ScreenLayerPush (c, KP_POINTER_SYSTEM);
+	ev_log[0] = 0;
+
+	// pushed again, a game-mode layer stays where it is and nothing is popped
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME) == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && KP_ScreenLayerOnTop (c));
+	TEST_CHECK (ev_log[0] == 0);
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "ad bd cd ") == 0);
+	TEST_MSG ("log: %s", ev_log);
+
+	// the other kind is refused, with a line, in both directions, and nothing changes
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (strstr (fake_log, "pop it first") != NULL);
+	TEST_CHECK (KP_ScreenLayerPush (c, KP_LAYER_GAME) == 0);
+	TEST_CHECK (Count_Lines ("pop it first") == 2);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && KP_ScreenLayerOnTop (c) && cls.key_dest == key_menu);
+
+	// popped, it is pushed as the other kind
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM) == 1 && KP_ScreenLayerOnTop (a));
+	TEST_CHECK (KP_ScreenLayerDepth () == 3);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+	KP_ScreenLayerRemove (c);
+}
+
+static void test_game_flags_refused (void)
+{
+	int		a, u;
+
+	Start ();
+	a = Add_Letter (0);
+	u = KP_ScreenLayerAddUpstream (&full, &letters[1]);
+
+	// a pointer mode with the flag is refused, for a module's layer and for upstream's
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME | KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (strstr (fake_log, "KP_LAYER_GAME is refused") != NULL);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME | KP_POINTER_OWN | KP_LAYER_OVER) == 0);
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_LAYER_GAME | KP_POINTER_OWN) == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	// no pointer mode without the flag stays refused for a module
+	TEST_CHECK (KP_ScreenLayerPush (a, 0) == 0);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_OVER) == 0);
+	TEST_CHECK (strstr (fake_log, "pointer 0 is refused") != NULL);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME) == 1);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (u);
+}
+
+// Clear (0) takes the layers that take input off and leaves the game-mode layers, Clear (1) takes every layer off
+static void test_clear_game_layers (void)
+{
+	kpscreenlayer_t	l = full;
+	int		a, b, p;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	KP_ScreenLayerPush (a, KP_LAYER_GAME);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM);
+	ev_log[0] = 0;
+	KP_ScreenLayersClear (0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (a) && cls.key_dest == key_game);
+	TEST_CHECK (strcmp (ev_log, "bx ") == 0);
+	KP_ScreenLayersClear (0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1);
+	ev_log[0] = 0;
+	KP_ScreenLayersClear (1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+	TEST_CHECK (strcmp (ev_log, "ax ") == 0);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+
+	// a layer that pushes itself when it is popped: the layers still stacked are dropped, the game-mode one stays
+	Start ();
+	l.LayerPopped = Popped_Pushes_Self_Always;
+	self_handle = KP_ScreenLayerAdd (&l, &letters[0]);
+	a = Add_Letter (1);
+	p = Add_Letter (2);
+	KP_ScreenLayerPush (a, KP_LAYER_GAME);
+	KP_ScreenLayerPush (self_handle, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (p, KP_POINTER_SYSTEM);
+	KP_ScreenLayersClear (0);
+	TEST_CHECK (strstr (fake_log, "keep pushing") != NULL);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (a) && cls.key_dest == key_game);
+	KP_ScreenLayersClear (1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	KP_ScreenLayerRemove (self_handle);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (p);
 }
 
 TEST_LIST = {
@@ -1078,5 +1309,10 @@ TEST_LIST = {
 	{ "upstream_push_pop_in_module", test_upstream_push_pop_in_module },
 	{ "upstream_refused_in_module", test_upstream_refused_in_module },
 	{ "null_layer", test_null_layer },
+	{ "game_mode", test_game_mode },
+	{ "game_under_input", test_game_under_input },
+	{ "game_repush", test_game_repush },
+	{ "game_flags_refused", test_game_flags_refused },
+	{ "clear_game_layers", test_clear_game_layers },
 	{ NULL, NULL }
 };

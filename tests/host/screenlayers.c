@@ -99,8 +99,9 @@ static int *LayerNamed (const char *name)
 	return NULL;
 }
 
-// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic |
-// decline KEY|none | (none): add registers a and b; push with over draws the layer over the one below it; focus lets
+// host_layer add | push a|b system|own|game [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic |
+// decline KEY|none | (none): add registers a and b; push with over draws the layer over the one below it, and with game
+// pushes it as a game-mode layer (KP_LAYER_GAME); focus lets
 // every key go as a window that loses the input focus does (Key_ClearStates); mouse gives the top layer a motion as the
 // system layer does (X and Y in pixels); cinematic prints whether a cinematic plays and the frame it is at; decline
 // makes both layers decline KEY (they log it and return 0; every other key is taken). With no argument: the calls
@@ -123,7 +124,8 @@ static void Host_Layer_f (void)
 	}
 	else if (!strcmp (what, "push") && h)
 	{
-		int		flags = !strcmp (Cmd_Argv (3), "own") ? KP_POINTER_OWN : KP_POINTER_SYSTEM;
+		int		flags = !strcmp (Cmd_Argv (3), "game") ? KP_LAYER_GAME
+			: !strcmp (Cmd_Argv (3), "own") ? KP_POINTER_OWN : KP_POINTER_SYSTEM;
 
 		if (!strcmp (Cmd_Argv (4), "over"))
 			flags |= KP_LAYER_OVER;
@@ -152,7 +154,7 @@ static void Host_Layer_f (void)
 		draws[0] = draws[1] = 0;
 	}
 	else
-		Com_Printf ("usage: host_layer [add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y "
+		Com_Printf ("usage: host_layer [add | push a|b system|own|game [over] | pop a|b | remove a|b | mouse DX DY X Y "
 			"| focus | decline KEY|none]\n");
 }
 

@@ -35,7 +35,7 @@ typedef struct
 typedef struct
 {
 	registrant_t	*reg;
-	int				flags;		// the pointer mode (kppointer_t, or KP_POINTER_GAME) and KP_LAYER_OVER
+	int				flags;		// the pointer mode (kppointer_t, or KP_POINTER_GAME), KP_LAYER_OVER and KP_LAYER_GAME
 } layer_t;
 
 static registrant_t	regs[KP_MAX_UPSTREAM_LAYERS + MAX_REGISTRANTS];	// upstream's first
@@ -164,14 +164,13 @@ void KP_ScreenLayersCancel (void)
 	CancelKeys (true);
 }
 
-// whether the layer takes the keys and the mouse (every layer does for now)
+// whether the layer takes the keys and the mouse: a game-mode layer is asked for keys only while the game has them
 static qboolean TakesInput (const layer_t *l)
 {
-	(void)l;
-	return true;
+	return !(l->flags & KP_LAYER_GAME);
 }
 
-// how many layers at the bottom of the stack take no input (none for now)
+// how many layers at the bottom of the stack take no input: the game-mode layers, which Push keeps below the others
 static int GameLayers (void)
 {
 	int		n = 0;
@@ -237,16 +236,16 @@ static void RemoveModule (int module)
 		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
 }
 
-// takes layers off the stack, the top first, until r is on top (r is NULL: until the stack is empty). Each
-// LayerPopped may push again, so this stops after MAX_STACK * 4 pops: false then. true as well when r left the
-// stack, which the caller finds out for itself
-static qboolean PopDownTo (const registrant_t *r)
+// takes layers off the stack, the top first, until r is on top (r is NULL: until the stack is empty, or holds only
+// the game-mode layers when keep_game is set). Each LayerPopped may push again, so this stops after MAX_STACK * 4
+// pops: false then. true as well when r left the stack, which the caller finds out for itself
+static qboolean PopDownTo (const registrant_t *r, qboolean keep_game)
 {
 	int		guard;
 
 	for (guard = 0; ; guard++)
 	{
-		int		keep = r ? StackIndex (r) + 1 : 0;
+		int		keep = r ? StackIndex (r) + 1 : keep_game ? GameLayers () : 0;
 
 		if ((r && !keep) || depth <= keep)
 			return true;
@@ -256,11 +255,46 @@ static qboolean PopDownTo (const registrant_t *r)
 	}
 }
 
-// whether a push of the registrant with these flags is refused: the line says why
-static qboolean PushRefused (const registrant_t *r, int handle, int flags)
+// whether the flags are refused for the registrant: the line says why. Upstream's own layers (the menus) alone may
+// have no pointer mode, which leaves the mouse as the game has it under a menu
+static qboolean FlagsRefused (const registrant_t *r, int flags)
 {
 	int		pointer = flags & KP_LAYER_POINTERMASK;
 
+	if (flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER | KP_LAYER_GAME))
+	{
+		Com_Printf ("screen layers: flags %#x are refused (only a pointer mode, KP_LAYER_OVER and KP_LAYER_GAME)\n", flags);
+		return true;
+	}
+	if (flags & KP_LAYER_GAME)
+	{
+		if (pointer)
+			Com_Printf ("screen layers: a pointer mode with KP_LAYER_GAME is refused (the game keeps the mouse)\n");
+		return pointer != 0;
+	}
+	if (pointer != KP_POINTER_SYSTEM && pointer != KP_POINTER_OWN && !(pointer == KP_POINTER_GAME && r->upstream))
+	{
+		Com_Printf ("screen layers: pointer %i is refused (1 the system's, 2 the layer's own)\n", pointer);
+		return true;
+	}
+	return false;
+}
+
+// whether a layer on the stack would change between game mode and taking input with these flags, which would break
+// the stack's order: refused, with a line
+static qboolean KindRefused (const registrant_t *r, int flags)
+{
+	int		i = StackIndex (r);
+
+	if (i < 0 || TakesInput (&stack[i]) == ((flags & KP_LAYER_GAME) == 0))
+		return false;
+	Com_Printf ("screen layers: a layer on the stack is not pushed again as the other kind of layer, pop it first\n");
+	return true;
+}
+
+// whether a push of the registrant with these flags is refused: the line says why
+static qboolean PushRefused (const registrant_t *r, int handle, int flags)
+{
 	if (!r)
 	{
 		Com_Printf ("screen layers: push of %i, which is not a registered layer, is refused\n", handle);
@@ -271,37 +305,55 @@ static qboolean PushRefused (const registrant_t *r, int handle, int flags)
 		Com_Printf ("screen layers: push of %i, one of upstream's layers, is refused inside a module's call\n", handle);
 		return true;
 	}
-	if (flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER))
+	return FlagsRefused (r, flags) || KindRefused (r, flags);
+}
+
+// puts the layer on the stack when it is not there: a game-mode layer just above the others, any other on top; the
+// flags apply, and a layer that takes input has the keys
+static int Place (registrant_t *r, int flags)
+{
+	int		i = StackIndex (r), at;
+
+	if (i < 0)
 	{
-		Com_Printf ("screen layers: flags %#x are refused (only a pointer mode and KP_LAYER_OVER)\n", flags);
-		return true;
+		if (depth == MAX_STACK)
+		{
+			Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
+			return 0;
+		}
+		at = flags & KP_LAYER_GAME ? GameLayers () : depth;
+		memmove (&stack[at + 1], &stack[at], (depth - at) * sizeof(stack[0]));
+		stack[at].reg = r;
+		depth++;
+		i = at;
 	}
-	if (pointer != KP_POINTER_SYSTEM && pointer != KP_POINTER_OWN && !(pointer == KP_POINTER_GAME && r->upstream))
-	{
-		Com_Printf ("screen layers: pointer %i is refused (1 the system's, 2 the layer's own)\n", pointer);
-		return true;
-	}
-	return false;
+	else if (KindRefused (r, flags))		// a KeyCancelled has pushed it meanwhile
+		return 0;
+	stack[i].flags = flags;
+	if (!(flags & KP_LAYER_GAME))
+		cls.key_dest = key_menu;	// the only write into key_menu in the client: it holds exactly while a layer that takes input is stacked
+	return 1;
 }
 
 int KP_ScreenLayerPush (int handle, int flags)
 {
 	registrant_t	*r = Find (handle);
-	int		i;
+	qboolean	game = (flags & KP_LAYER_GAME) != 0;
 
 	if (PushRefused (r, handle, flags))
 		return 0;
-	// a layer not on the stack takes the top's keys first: a KeyCancelled may change the stack, the layer's own
-	// registration and place in it included
-	if (StackIndex (r) < 0)
+	// a layer not on the stack that becomes the top takes the top's keys first: a KeyCancelled may change the stack,
+	// the layer's own registration and place in it included
+	if (StackIndex (r) < 0 && (!game || depth == GameLayers ()))
 	{
 		KP_ScreenLayersCancel ();
 		r = Find (handle);
 	}
-	// a layer already on the stack comes back to the top: those above it are popped, the top first
-	if (r && StackIndex (r) >= 0)
+	// a layer that takes input and is already on the stack comes back to the top: those above it are popped, the top
+	// first (a game-mode layer stays where it is)
+	if (r && !game && StackIndex (r) >= 0)
 	{
-		if (!PopDownTo (r))
+		if (!PopDownTo (r, false))
 		{
 			Com_Printf ("screen layers: the layers keep pushing while this one is brought up, it is not pushed\n");
 			return 0;
@@ -313,20 +365,7 @@ int KP_ScreenLayerPush (int handle, int flags)
 		Com_Printf ("screen layers: push of %i, which was removed meanwhile, is refused\n", handle);
 		return 0;
 	}
-	i = StackIndex (r);
-	if (i < 0)
-	{
-		if (depth == MAX_STACK)
-		{
-			Com_Printf ("screen layers: more than %i layers stacked, this one is not pushed\n", MAX_STACK);
-			return 0;
-		}
-		stack[depth++].reg = r;
-		i = depth - 1;
-	}
-	stack[i].flags = flags;
-	cls.key_dest = key_menu;	// the only write into key_menu in the client: it holds exactly while a layer that takes input is stacked
-	return 1;
+	return Place (r, flags);
 }
 
 void KP_ScreenLayerPop (int handle)
@@ -369,13 +408,15 @@ int KP_ScreenLayerPointer (void)
 	return depth ? stack[depth - 1].flags & KP_LAYER_POINTERMASK : KP_POINTER_GAME;
 }
 
-void KP_ScreenLayersClear (void)
+void KP_ScreenLayersClear (int game_layers)
 {
-	if (!PopDownTo (NULL))
+	if (!PopDownTo (NULL, !game_layers))
 	{
-		Com_Printf ("screen layers: the layers keep pushing while the stack is cleared; %i are dropped\n", depth);
+		int		keep = game_layers ? 0 : GameLayers ();
+
+		Com_Printf ("screen layers: the layers keep pushing while the stack is cleared; %i are dropped\n", depth - keep);
 		memset (held, 0, sizeof(held));
-		depth = 0;
+		depth = keep;
 		cls.key_dest = key_game;
 	}
 }
@@ -398,18 +439,24 @@ static void ScreenSetup (kpscreen_t *s)
 		s->pointer_x = s->pointer_y = -1;
 }
 
-// the top layer and the layers it is drawn over, the lowest first, and how many they are; the list is made before any
-// layer draws, as a LayerDrawing may change the stack
+// every game-mode layer, then the top layer that takes input and the layers it is drawn over (they stop at the last
+// game-mode layer), the lowest first, and how many they are; the list is made before any layer draws, as a
+// LayerDrawing may change the stack
 static int ShownLayers (registrant_t **shown, int *handles)
 {
-	int		i, n = 0;
+	int		i, n = 0, games = GameLayers (), first = depth - 1;
 
-	for (i = depth - 1; i > 0 && (stack[i].flags & KP_LAYER_OVER); i--)
-		;
-	for (; i < depth; i++, n++)
+	while (first > games && (stack[first].flags & KP_LAYER_OVER))
+		first--;
+	if (first < games)		// no layer takes input
+		first = depth;
+	for (i = 0; i < depth; i++)
 	{
+		if (i >= games && i < first)
+			continue;
 		shown[n] = stack[i].reg;
 		handles[n] = shown[n]->handle;
+		n++;
 	}
 	return n;
 }
@@ -474,7 +521,7 @@ void KP_ScreenLayersCharacter (int c)
 {
 	registrant_t	*r = Top ();
 
-	if (r && r->calls.CharacterTyped)
+	if (r && TakesInput (&stack[depth - 1]) && r->calls.CharacterTyped)
 		r->calls.CharacterTyped (r->user, c);
 }
 
@@ -483,7 +530,7 @@ void KP_ScreenLayersMouse (float dx, float dy, float x, float y)
 	registrant_t	*r = Top ();
 	float			scale;
 
-	if (!r || !r->calls.MouseMoved)
+	if (!r || !TakesInput (&stack[depth - 1]) || !r->calls.MouseMoved)
 		return;
 	scale = SCR_MenuScale ();
 	r->calls.MouseMoved (r->user, dx / scale, dy / scale, x / scale, y / scale);
