@@ -16,13 +16,7 @@ See the GNU General Public License for more details.
 // release or cancel of every press, and what a layer may do from its own calls
 #include "acutest.h"
 #include "../../client/client.h"
-
-// fakes.h (which includes qcommon.h, as client.h does)
-extern char	fake_log[8192];
-extern int	fake_module_calling;
-extern void	(*fake_detach) (int module);
-extern int	fake_detach_count;
-void Fake_Reset (void);
+#include "fakes.h"
 
 // what kpscreen.c reads of the client
 client_static_t	cls;
@@ -42,6 +36,12 @@ qboolean IN_PointerPosition (float *x, float *y)
 	*y = pointer_py;
 	return pointer_known;
 }
+
+float SCR_MenuScale (void)
+{
+	return menu_scale;
+}
+
 // the console's scale, and the top of the chat lines in pixels (-1: none drawn apart from the notify lines)
 static float	con_scale_now = 1;
 static int		chat_top_px = -1;
@@ -54,12 +54,6 @@ float SCR_ConScale (void)
 int Con_ChatTopY (void)
 {
 	return chat_top_px;
-}
-
-
-float SCR_MenuScale (void)
-{
-	return menu_scale;
 }
 
 static void Set2DScale (float s)
@@ -469,6 +463,12 @@ static void test_drawing (void)
 	pointer_py = 50;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.pointer_x == 50 && seen_screen.pointer_y == 25);
+	menu_scale = 1;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.pointer_x == 100 && seen_screen.pointer_y == 50);
+	pointer_known = false;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.pointer_x == -1 && seen_screen.pointer_y == -1);
 
 	// the read-only members: the console's scale as it is, the chat's top in the layer's units
 	TEST_CHECK (seen_screen.console_scale == 1 && seen_screen.chat_top_y == -1);
@@ -482,12 +482,6 @@ static void test_drawing (void)
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.chat_top_y == -1);
 	menu_scale = 1;
-	menu_scale = 1;
-	KP_ScreenLayersDraw ();
-	TEST_CHECK (seen_screen.pointer_x == 100 && seen_screen.pointer_y == 50);
-	pointer_known = false;
-	KP_ScreenLayersDraw ();
-	TEST_CHECK (seen_screen.pointer_x == -1 && seen_screen.pointer_y == -1);
 	KP_ScreenLayerRemove (a);
 }
 
