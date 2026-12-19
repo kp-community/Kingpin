@@ -131,7 +131,9 @@ See the GNU General Public License for more details.
  *     on top and whether or not the layer received the press;
  *   - the first press of a key numbered 200 or above that has no binding prints "is unbound, hit F4 to set.", and
  *     the left mouse button's press starts a demo's view drag, but only for a key no module's layer takes;
- *   - with in_script set no key reaches a layer, and a layer's pointer mode is not applied (the game's applies);
+ *   - with in_script set no key and no mouse motion reaches a layer (held keys get no release or KeyCancelled: a layer
+ *     that is on the stack then sees nothing), and a layer's pointer mode is not applied (the game's applies); typed
+ *     characters still arrive;
  *   - the arrow keys are sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a server
  *     runs in this process, but only when no module's layer takes the key;
  *   - the mouse wheel scrolls the console while it is shown, and controls a demo that plays (before any layer);
@@ -155,7 +157,10 @@ See the GNU General Public License for more details.
  * keys are let go without a call: a module is not called after its Shutdown), so that a module need not remove them
  * there; with the log at debug level it prints one line for each module that had any. A layer that belongs to no
  * module is removed only by KP_ScreenLayerRemove.
- * Layers stay registered, and on the stack, across a renderer restart and a map change.
+ * Layers stay registered, and on the stack, across a renderer restart and a map change. A disconnect clears every layer,
+ * but not when the client is already disconnected: a game-mode layer pushed then stays until the next disconnect.
+ * A push may come from server text: it can come from the module's own command run by the server's text (KP-RFC 0001
+ * section 10). A layer meant to open only at the player's request checks Cmd_FromServer () first.
  * Cost when unused: while no layer is on the stack, a test of the stack for each key, character, mouse motion and
  * frame.
  * Absence: KP_HAVE_SCREEN_LAYERS is defined while screen layers exist.
@@ -187,14 +192,14 @@ typedef struct
 	int		width, height;					// the screen in the layer's units, which this call's 2D drawing uses
 	float	scale;							// pixels per unit, 1 or more
 	float	pointer_x, pointer_y;			// where the pointer is, in the layer's units; -1, -1 when not known
+	// read-only, from here on (the engine fills them in; a module built with an older header does not see them)
+	float	console_scale;					// pixels per unit of the console's text (con_scale, 1 or more): the console's own scale, not the layer's
+	float	chat_top_y;						// the y of the top of the chat lines now drawn, in the layer's units; where a new line would start when none is shown; -1 when the chat is part of the notify lines (cl_oldchat)
 } kpscreen_t;
 
 typedef struct
 {
 	int		size;				// sizeof as the module was built: KPSCREENLAYER_INIT sets it
-	// read-only, from here on (the engine fills them in; a module built with an older header does not see them)
-	float	console_scale;					// pixels per unit of the console's text (con_scale, 1 or more): the console's own scale, not the layer's
-	float	chat_top_y;						// the y of the top of the chat lines now drawn, in the layer's units; where a new line would start when none is shown; -1 when the chat is part of the notify lines (cl_oldchat)
 	void	(*LayerDrawing) (void *user, const kpscreen_t *screen);
 	int		(*KeyPressed) (void *user, int key, int repeat);
 	void	(*KeyReleased) (void *user, int key);
