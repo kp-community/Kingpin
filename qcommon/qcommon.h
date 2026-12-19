@@ -809,7 +809,9 @@ typedef struct
 } fsfrom_t;
 int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
 int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
-int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
+#define	FS_LOAD_ON_MAIN	(-2)	// the answer of the two thread lookups when the search meets a module source before a hit: the main thread loads
+int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent; -1 not there, FS_LOAD_ON_MAIN
+int		FS_FileGamedirThread (char *filename);	// FS_FileGamedir for the sound loader thread: silent; FS_LOAD_ON_MAIN as above
 void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
 
 void	FS_Read (void *buffer, int len, FILE *f);

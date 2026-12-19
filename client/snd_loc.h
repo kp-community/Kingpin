@@ -175,6 +175,7 @@ typedef struct
 	char	log[1024];
 	int		loglen;
 	int		cachesize;		// the size of the cache the load made
+	qboolean	onmain;		// a lookup met a module source before a hit: the load is void, the main thread loads the sound
 } snd_load_t;
 
 wavinfo_t GetWavinfo (snd_load_t *ld, char *name, byte *wav, int wavlength);

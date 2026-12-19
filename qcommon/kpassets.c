@@ -724,6 +724,34 @@ int FS_SourcesLookup (const char *name, fssourcehit_t *hit)
 	return LookupFrom (0, name, hit);
 }
 
+/*
+The sound loader thread's question: does the walk of the list for name reach a module source before an entry that has the
+name? 1: yes, the sound is loaded on the main thread; 0: no (an upstream entry has it, or nothing does, or there is no list).
+It calls no module code and reads or sets neither the guard, the read stack nor the debug line: it prints nothing.
+It reads assembled, num_entries, upstream and each entry's kind and record. The main thread changes those only after
+Changing () has waited for this thread (assembly, a registration's removal, the drop of the list), and upstream's list
+is set once; upstream->Has is silent and writes nothing, as FS_LoadFileThread's own search is.
+*/
+int FS_SourcesThreadStop (const char *name)
+{
+	int		i, length = 0;
+	int		ok = NameOK (name);
+
+	if (!assembled)
+		return 0;
+	for (i = 0; i < num_entries; i++)
+	{
+		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
+		{
+			if (ok)
+				return 1;
+		}
+		else if (upstream && upstream->Has (entries[i].entry, name, &length))
+			return 0;
+	}
+	return 0;
+}
+
 // the bytes of a module's asset, as Load gives them: checked against what Has said, copied, released
 static int LoadModule (const fssourcehit_t *hit, const char *name, kpasset_t *asset)
 {

@@ -20,11 +20,14 @@ by S_StartSound but queued with the way it was to start; the loader thread loads
 there. Sounds the map registers while it loads (S_EndRegistration), the sounds of the menus and the demos' loading screens
 (the client is not in the game yet), and the sounds of model sets and loops are loaded when they are needed, as before.
 
-What the loader thread may touch: nothing of the engine's but malloc and FS_LoadFileThread (files.c), which reads the search
+What the loader thread may touch: nothing of the engine's but malloc, FS_LoadFileThread and FS_FileGamedirThread (files.c), which read the search
 path. The sounds, the zone, the console, the cvars and the game state stay the main thread's: the thread loads by name into
 malloc'ed memory and the main thread moves the result into the zone (S_LoadSoundDone). The search path changes only while
 the thread is idle (FS_SetGamedir and FS_Link_f call S_AsyncWait), the sounds are freed or renumbered only after S_AsyncFlush
 (S_StopAllSounds, S_BeginRegistration, S_EndRegistration, S_Shutdown).
+
+A lookup of a load that meets a module source before a hit (FS_LOAD_ON_MAIN) marks the load (ld.onmain): the main thread drops all of it
+when it takes the slot back and loads the sound itself.
 
 The queue is a ring of 32 slots, three counters: sa_head (the main thread queued up to here), sa_loaded (the thread has gone
 through the slots before this one) and sa_done (the main thread has taken them back). The thread runs only while there is
@@ -79,6 +82,7 @@ static void SA_Work (void)
 		sl->cache = NULL;
 		sl->ld.loglen = 0;
 		sl->ld.cachesize = 0;
+		sl->ld.onmain = false;
 		if (sl->load && !atomic_load (&sa_stop))
 			sl->cache = S_LoadSoundThread (&sl->ld, sl->name, &sl->refused);
 		atomic_store (&sa_loaded, i + 1);
@@ -184,7 +188,13 @@ void S_AsyncUpdate (void)
 	while (sa_done != atomic_load (&sa_loaded))
 	{
 		sl = &sa_slots[sa_done++ & SA_MASK];
-		if (sl->load)
+		if (sl->load && sl->ld.onmain)
+		{
+			// a lookup met a module source: the whole load is dropped (cache, refused flag, kept lines), the sound loads here
+			free (sl->cache);
+			S_LoadSound (sl->sfx);
+		}
+		else if (sl->load)
 			S_LoadSoundDone (sl->sfx, sl->cache, sl->refused, &sl->ld);
 		sl->cache = NULL;
 		if (!sl->sfx->cache)

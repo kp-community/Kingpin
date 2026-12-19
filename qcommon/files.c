@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "qcommon.h"
+#include "kpassets.h"
 
 /* data defined in this file */
 
@@ -662,13 +663,24 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 
 
 /*
+Whether the sound loader thread's search for name, which found no link, would reach a module source before a hit: it answers
+FS_LOAD_ON_MAIN then and does not read the file. Links come before every source. Prints nothing and writes no global.
+*/
+static qboolean FS_ThreadMeetsModule (const fshit_t *hit, const char *name)
+{
+	return !hit->linked && FS_SourcesActive () && FS_SourcesThreadStop (name);
+}
+
+/*
 =============
 FS_LoadFileThread
 
 FS_LoadFile for the sound loader thread (client/snd_async.c): the file in malloc'ed memory, to be freed with free. It
 prints nothing and writes no engine state of its own; it reads the search path, which FS_SetGamedir and FS_Link_f change
 only after S_AsyncWait, and the file names it opens are matched without regard to case through Sys_CasePath, whose
-folder-name cache on Unix is locked (unix/q_shunix.c). -1 (and NULL) when the file is not there or cannot be read.
+folder-name cache on Unix is locked (unix/q_shunix.c). -1 (and NULL) when the file is not there or cannot be read;
+FS_LOAD_ON_MAIN (and NULL) when the name's search meets a module source before a hit (qcommon/kpassets.h): the main thread loads
+the sound.
 =============
 */
 int FS_LoadFileThread (char *path, void **buffer)
@@ -681,6 +693,12 @@ int FS_LoadFileThread (char *path, void **buffer)
 
 	*buffer = NULL;
 	len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), false);
+	if (FS_ThreadMeetsModule (&hit, path))
+	{
+		if (h)
+			fclose (h);
+		return FS_LOAD_ON_MAIN;
+	}
 	if (len < 0)
 		return -1;
 	buf = malloc (len ? len : 1);
@@ -1112,6 +1130,27 @@ int FS_FileGamedir (char *filename)
 	if (f)
 		fclose (f);
 	return hit.rank;
+}
+
+/*
+===========
+FS_FileGamedirThread
+
+FS_FileGamedir for the sound loader thread: prints nothing and writes no global. FS_LOAD_ON_MAIN when the search meets a module
+source before a hit (see FS_LoadFileThread).
+===========
+*/
+int FS_FileGamedirThread (char *filename)
+{
+	fshit_t	hit;
+	FILE	*f;
+	qboolean found = FS_Search (filename, false, &hit, &f);
+
+	if (f)
+		fclose (f);
+	if (FS_ThreadMeetsModule (&hit, filename))
+		return FS_LOAD_ON_MAIN;
+	return found ? hit.rank : -1;
 }
 
 /*

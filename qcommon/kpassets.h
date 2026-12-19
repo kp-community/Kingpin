@@ -240,7 +240,8 @@ typedef struct
 {
 	int		(*Count) (void);										// the entries, in the order they are searched
 	void	(*Get) (int index, kpupstreamentry_t *entry);			// entry 0 to Count () - 1
-	int		(*Has) (void *entry, const char *name, int *length);	// 0, or the origin of the file; *length set
+	int		(*Has) (void *entry, const char *name, int *length);	// 0, or the origin of the file; *length set. The sound
+																	// loader thread calls it too: it prints nothing and writes no global
 	int		(*Read) (void *entry, const char *name, kpasset_t *asset);	// 1: asset holds a malloc block, the caller's to free
 } fsupstream_t;
 
@@ -266,6 +267,9 @@ void	FS_SourcesReset (void);		// no lookup or assembly is running (after an erro
 
 // the first source with name, from the front of the list; 1 and hit, or 0 (not found, busy, or a source's answer refused)
 int		FS_SourcesLookup (const char *name, fssourcehit_t *hit);
+// the sound loader thread's lookup: 1 when the walk of the assembled list for name reaches a module source before an entry
+// that has the name (the sound is then loaded on the main thread); 0 otherwise. Prints nothing, calls no module code
+int		FS_SourcesThreadStop (const char *name);
 // the bytes of a hit: asset holds a malloc block, the caller's to free (KP_AssetFree); 0 when the source cannot give them
 // as it said (a line is printed)
 int		FS_SourcesLoad (const fssourcehit_t *hit, const char *name, kpasset_t *asset);

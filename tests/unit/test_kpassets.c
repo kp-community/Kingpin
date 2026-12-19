@@ -715,6 +715,54 @@ static void test_lookup_name_length (void)
 	Clean ();
 }
 
+// ---- the sound loader thread's lookup ----
+
+static void Script_ThreadFront (void)
+{
+	if (FirstOnly ())
+		TEST_CHECK (Ins (0, &ma));
+}
+
+static void Script_ThreadBack (void)
+{
+	if (FirstOnly ())
+		TEST_CHECK (Ins (KP_AssetSourceCount (), &ma));
+}
+
+static void test_thread_stop (void)
+{
+	Setup ();
+	Up_Set ("p2 p1");
+	Up_File (0, "late.ogg", 5, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "a_one", "mod.wav", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (!FS_SourcesThreadStop ("late.ogg"));		// no assembled list: nothing stops the thread
+	TEST_CHECK (Reg ("A") > 0);
+	TEST_CHECK (!FS_SourcesThreadStop ("late.ogg"));		// a registration alone is not a list
+	Assemble (Script_ThreadFront);
+	fake_log[0] = 0;
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesThreadStop ("late.ogg"));			// a module source at the front, before upstream's hit
+	TEST_CHECK (FS_SourcesThreadStop ("mod.wav"));
+	TEST_CHECK (FS_SourcesThreadStop ("nothing.wav"));		// the source is reached before the end of the list
+	TEST_CHECK (!FS_SourcesThreadStop ("../x.wav") && !FS_SourcesThreadStop ("a\\x.wav") && !FS_SourcesThreadStop (""));	// names it is not asked
+	TEST_CHECK (ma.has_calls == 0 && ma.load_calls == 0);	// no module code
+	TEST_CHECK (fake_log[0] == 0 && ev[0] == 0);			// nothing printed
+	Assemble (Script_ThreadBack);
+	TEST_CHECK (!FS_SourcesThreadStop ("late.ogg"));		// an upstream entry has the name before the source
+	TEST_CHECK (FS_SourcesThreadStop ("mod.wav"));			// none does, and the source comes next
+	TEST_CHECK (FS_SourcesThreadStop ("nothing.wav"));
+	TEST_CHECK (ma.has_calls == 0 && fake_log[0] == 0);
+	Clean ();
+	TEST_CHECK (!FS_SourcesThreadStop ("mod.wav"));			// the list is gone
+	// no module source in the list: folders and packs only are read on the thread
+	Setup ();
+	Up_Set ("p2 p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (NULL);
+	TEST_CHECK (!FS_SourcesThreadStop ("late.ogg") && !FS_SourcesThreadStop ("nothing.wav"));
+	Clean ();
+}
+
 // ---- what a source's answers are held to ----
 
 static void Script_One (void)
@@ -1292,6 +1340,7 @@ TEST_LIST = {
 	{ "ranks_modules", test_ranks_modules },
 	{ "lookup_order", test_lookup_order },
 	{ "lookup_name_length", test_lookup_name_length },
+	{ "thread_stop", test_thread_stop },
 	{ "agreement", test_agreement },
 	{ "has_refused", test_has_refused },
 	{ "mounted_origin", test_mounted_origin },
