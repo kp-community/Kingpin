@@ -110,8 +110,8 @@ See the GNU General Public License for more details.
  * frame.
  * Absence: KP_HAVE_SCREEN_LAYERS is defined while screen layers exist.
  *
- * Provisional: these declarations can change with an entry in the change section of DOWNSTREAM.md and no transition
- * period.
+ * Provisional: the declarations above the block marked internal can change with an entry in the change section of
+ * DOWNSTREAM.md and no transition period.
  */
 #ifndef KPSCREEN_H
 #define KPSCREEN_H
@@ -163,11 +163,12 @@ void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a la
 int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
 
-// The client's side: internal, not part of the point (not for modules). These declarations may change at any time,
-// without an entry in DOWNSTREAM.md.
-// Upstream's own layers (the menus, KP_MAX_UPSTREAM_LAYERS of them, apart from the modules' 16, so a full table of
-// modules cannot refuse them) are registered as a module's are; they alone may be pushed with KP_POINTER_GAME, which
-// leaves the mouse as the game has it under a menu.
+// ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
+
+// The client's side. Upstream's own layers (the menus, KP_MAX_UPSTREAM_LAYERS of them, apart from the modules' 16, so a
+// full table of modules cannot refuse them) are registered as a module's are, and refused, with one line printed and 0
+// returned, inside a module's call, so that a module cannot take upstream's places; they alone may be pushed with
+// KP_POINTER_GAME, which leaves the mouse as the game has it under a menu.
 #define KP_MAX_UPSTREAM_LAYERS	32
 #define KP_POINTER_GAME		0
 int		KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user);

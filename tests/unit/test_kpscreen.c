@@ -881,6 +881,22 @@ static void test_upstream_push_pop_in_module (void)
 	KP_ScreenLayerRemove (m);
 }
 
+// a module's call cannot register upstream's layer: refused with one line, nothing registered
+static void test_upstream_refused_in_module (void)
+{
+	int		u;
+
+	Start ();
+	fake_module_calling = 2;
+	TEST_CHECK (KP_ScreenLayerAddUpstream (&full, &letters[0]) == 0);
+	TEST_CHECK (Count_Lines ("upstream's registration is refused") == 1);
+	fake_module_calling = -1;
+	u = KP_ScreenLayerAddUpstream (&full, &letters[0]);
+	TEST_CHECK (u > 0);
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_GAME) == 1);
+	KP_ScreenLayerPop (u);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -898,5 +914,6 @@ TEST_LIST = {
 	{ "detach", test_detach },
 	{ "remove_not_upstream", test_remove_not_upstream },
 	{ "upstream_push_pop_in_module", test_upstream_push_pop_in_module },
+	{ "upstream_refused_in_module", test_upstream_refused_in_module },
 	{ NULL, NULL }
 };

@@ -144,6 +144,11 @@ int KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user)
 
 int KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user)
 {
+	if (KP_ModuleCalling () >= 0)
+	{
+		Com_Printf ("screen layers: upstream's registration is refused inside a module's call\n");
+		return 0;
+	}
 	return Add (layer, user, 0, KP_MAX_UPSTREAM_LAYERS);
 }
 
