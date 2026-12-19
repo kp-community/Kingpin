@@ -853,6 +853,34 @@ static void test_remove_not_upstream (void)
 	TEST_CHECK (KP_ScreenLayerDepth () == 0);
 }
 
+// inside a module's call, a push of one of upstream's layers is refused with one line and a pop of it is ignored; its
+// own layers and upstream's own calls are not affected
+static void test_upstream_push_pop_in_module (void)
+{
+	int		u, m;
+
+	Start ();
+	u = KP_ScreenLayerAddUpstream (&full, &letters[0]);
+	m = Add_Letter (1);
+	fake_module_calling = 0;
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_SYSTEM) == 0);
+	TEST_CHECK (Count_Lines ("one of upstream's layers, is refused") == 1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	TEST_CHECK (KP_ScreenLayerPush (m, KP_POINTER_SYSTEM) == 1);
+	fake_module_calling = -1;
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_GAME) == 1);
+	fake_module_calling = 0;
+	KP_ScreenLayerPop (u);
+	TEST_CHECK (KP_ScreenLayerOnTop (u));
+	TEST_CHECK (Count_Lines ("screen layers") == 1);	// the pop printed nothing
+	KP_ScreenLayerPop (m);
+	TEST_CHECK (KP_ScreenLayerStacked (u) && !KP_ScreenLayerStacked (m));
+	fake_module_calling = -1;
+	KP_ScreenLayerPop (u);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0);
+	KP_ScreenLayerRemove (m);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -869,5 +897,6 @@ TEST_LIST = {
 	{ "push_during_calls", test_push_during_calls },
 	{ "detach", test_detach },
 	{ "remove_not_upstream", test_remove_not_upstream },
+	{ "upstream_push_pop_in_module", test_upstream_push_pop_in_module },
 	{ NULL, NULL }
 };

@@ -225,6 +225,11 @@ int KP_ScreenLayerPush (int handle, int flags)
 		Com_Printf ("screen layers: push of %i, which is not a registered layer, is refused\n", handle);
 		return 0;
 	}
+	if (r->upstream && KP_ModuleCalling () >= 0)
+	{
+		Com_Printf ("screen layers: push of %i, one of upstream's layers, is refused inside a module's call\n", handle);
+		return 0;
+	}
 	if (flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER))
 	{
 		Com_Printf ("screen layers: flags %#x are refused (only a pointer mode and KP_LAYER_OVER)\n", flags);
@@ -278,7 +283,7 @@ void KP_ScreenLayerPop (int handle)
 	registrant_t	*r = Find (handle);
 	int		i = r ? StackIndex (r) : -1;
 
-	if (i >= 0)
+	if (i >= 0 && !(r->upstream && KP_ModuleCalling () >= 0))		// upstream pops its own layers
 		Unstack (i, true);
 }
 

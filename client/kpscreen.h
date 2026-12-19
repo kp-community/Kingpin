@@ -73,6 +73,10 @@ See the GNU General Public License for more details.
  * a handle that is not registered, flags or a pointer mode that are not defined, a full stack (nothing changes), a
  * layer that a call made during the push has removed, and layers that keep pushing themselves from LayerPopped (the
  * pops stop after a bounded number).
+ * A module pushes and pops its own layers only: upstream's layers (the menus) are pushed and popped by upstream, which
+ * never gives a module their handles. Inside a module's start-up-list call, a push of one of upstream's layers is
+ * refused (a line is printed, 0 returned) and a pop is ignored; a handle that is not the module's own is never to be
+ * used.
  * KP_LAYER_OVER: a layer pushed with it is drawn over the layer below it, which is drawn first, and that one over the
  * one below it if it was pushed so too: the drawing starts at the lowest layer that every layer above it is pushed
  * over, and goes up to the top. Input goes to the top only.
@@ -155,7 +159,7 @@ int		KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user);
 void	KP_ScreenLayerRemove (int handle);
 // flags: a kppointer_t, with KP_LAYER_OVER or not. 1 on top; 0 refused (a line is printed)
 int		KP_ScreenLayerPush (int handle, int flags);
-void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a layer not on the stack is ignored
+void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a layer not on the stack, or the menus', is ignored
 int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
 
