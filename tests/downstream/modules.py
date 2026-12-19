@@ -40,6 +40,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "host"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "replay"))
 
 TAG = "downstream: "
 COMMAND = "example_hello"  # the example module's command
@@ -172,6 +173,8 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
 
 
 def renderer(a: argparse.Namespace, modules: list[str]) -> int:
+    from run import LLVMPIPE  # noqa: PLC0415  (the replay suite's runner, Windows only here)
+
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
     args = [
@@ -185,7 +188,7 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         "--game",
         a.game,
     ]
-    env = dict(os.environ)
+    env = {**LLVMPIPE, **os.environ}  # Mesa as the replay suite runs it: llvmpipe, never a hardware driver
     if a.gl_driver:
         args += ["--gl-driver", a.gl_driver]
         env["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + env.get("PATH", "")
