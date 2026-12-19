@@ -572,13 +572,17 @@ Table of Contents
    for that point.
 
    Registration:  A module registers by calling a function of the
-      extension point from one of its calls of Section 8.2, passing
-      its functions and a user pointer that upstream hands back
-      unchanged on every call.  Under this document there is no other
-      way to attach: upstream offers no variable holding a function
-      pointer that users save and chain, no registration that runs
-      before the program's main function, and no preprocessor block in
-      an upstream file for a downstream to fill.
+      extension point from one of its calls of Section 8.2, passing its
+      functions and a user pointer that upstream hands back unchanged on
+      every call.  Under this document there is no other way to attach:
+      upstream offers no variable holding a function pointer that users
+      save and chain, no registration that runs before the program's
+      main function, and no preprocessor block in an upstream file for a
+      downstream to fill.  A module MUST make its registrations in its
+      calls of Section 8.2, and uses what it registered at any later
+      time through what the registration returned.  A registration made
+      outside the modules' calls is upstream's own: it belongs to no
+      module and is not removed at a module's Shutdown call.
 
    Order:  Where an extension point admits several registrants, upstream
       fixes the order in which they are called and documents it.  Unless
@@ -591,12 +595,11 @@ Table of Contents
       offers two calls, each named for the fact that holds on its side
       of upstream's work (for example "SceneAssembling", before the
       client adds its entities to the scene, and "SceneAssembled", once
-      they are in it, the names agreed for frame events, which the
-      downstream guide records), or, where no fact separates the two
-      moments, one call with the side given as an argument of the
-      registration.  The point lists what upstream keeps for itself
-      while the point is in use, such as input that upstream handles
-      before any registrant sees it.
+      they are in it), or, where no fact separates the two moments, one
+      call with the side given as an argument of the registration.  The
+      point lists what upstream keeps for itself while the point is in
+      use, such as input that upstream handles before any registrant
+      sees it.
 
    Names:  Each call a module receives, through an extension point or
       through the start-up list of Section 8.2, is named for one
@@ -1052,9 +1055,14 @@ Table of Contents
 
    o  build the example downstream through the build entry;
 
-   o  run it, with a recording registrant on every extension point
-      that checks when, in what order and with what arguments the
-      point calls it;
+   o  run it, with a recording registrant on every extension point that
+      checks when, in what order and with what arguments the point calls
+      it; where the example cannot run a point in full, such as a point
+      of a drawn game in a build whose engine runs with no renderer, the
+      recording registrant MAY be built into upstream's test host
+      through the same public header, and the example then registers
+      with the point and CI checks that its registration is made and
+      removed at its Shutdown call;
 
    o  compile every public header alone, as the only header of a
       source file.
@@ -1692,4 +1700,8 @@ Appendix C.  Change Log
    program after the message (Section 8.2).  A structure of calls is
    named by its C identifier, and a game-folder change during the
    start-up calls reaches only the modules started (Sections 8.1 and
-   8.2).  The second module of Appendix A has a name under the prefix.
+   8.2).  A module registers only in its calls; a registration outside
+   them is upstream's own (Section 7.2, Registration).  A recording
+   registrant MAY live in upstream's test host where the example cannot
+   run a point (Section 12).  The second module of Appendix A has a name
+   under the prefix.
