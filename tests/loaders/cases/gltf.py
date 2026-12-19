@@ -2005,24 +2005,34 @@ def mapping_cases() -> Iterator[Case]:
         "walk 0 3 a 0",
         Refuse(r"frame mapping line 1: expected"),
     )
-    yield mapping(
-        "gltf.mapping.not_a_number",
-        "GLTF-K30",
-        "a word for a number",
-        "range x 3 a 0",
-        Refuse(r"frame mapping line 1: a number is not valid"),
-    )
-    for label, text in (
-        ("first_1025", "range 1025 1 a 0"),
-        ("count_0", "range 0 0 a 0"),
-        ("count_1025", "range 0 1025 a 0"),
-        ("start_1e6", "range 0 1 a 1000000"),
-        ("first_negative", "range -1 1 a 0"),
+    for label, text, why in (
+        ("not_a_number", "range x 3 a 0", "a number is not valid"),
+        ("first_1025", "range 1025 1 a 0", "frames 1025 + 1 out of range"),
+        ("count_0", "range 0 0 a 0", "frames 0 + 0 out of range"),
+        ("count_negative", "range 0 -1 a 0", "frames 0 + -1 out of range"),
+        ("count_1025", "range 0 1025 a 0", "frames 0 + 1025 out of range"),
+        ("count_word", "range 0 x a 0", "a number is not valid"),
+        ("first_negative", "range -1 1 a 0", "frames -1 + 1 out of range"),
+        ("start_1e6", "range 0 1 a 1000000", "a number is not valid"),
+        ("start_negative", "range 0 1 a -1", "a number is not valid"),
+        ("start_nan", "range 0 1 a nan", "a number is not valid"),
+        ("start_word", "range 0 1 a soon", "a number is not valid"),
+        ("end_1e6", "range 0 1 a 0 1e6", "a number is not valid"),
+        ("end_negative", "range 0 1 a 0 -1", "a number is not valid"),
+        ("end_nan", "range 0 1 a 0 nan", "a number is not valid"),
+        ("end_word", "range 0 1 a 0 soon", "a number is not valid"),
     ):
         yield mapping(
-            f"gltf.mapping.{label}", "GLTF-K30", label.replace("_", " "), text, Refuse(r"frame mapping line 1")
+            f"gltf.mapping.{label}", "GLTF-K30", text, text, Refuse("^" + re.escape(f"frame mapping line 1: {why}"))
         )
-    yield mapping("gltf.mapping.first_1024", "GLTF-K30", "FIRST 1024 is accepted", "range 1024 1 a 0", Ok({"n": "1"}))
+    for label, text, ranges in (
+        ("first_1024", "range 1024 1 a 0", "1024:1:a:0:0"),
+        ("count_1024", "range 0 1024 a 0", "0:1024:a:0:102.3"),
+        ("start_999999", "range 0 1 a 999999", "0:1:a:999999:999999"),
+        ("end_0", "range 0 1 a 0 0", "0:1:a:0:0"),
+        ("end_999999", "range 0 1 a 0 999999", "0:1:a:0:999999"),
+    ):
+        yield mapping(f"gltf.mapping.{label}", "GLTF-K30", text, text, Ok({"n": "1", "ranges": ranges}))
     yield mapping(
         "gltf.mapping.ranges_1024",
         "GLTF-K30",
@@ -2033,11 +2043,61 @@ def mapping_cases() -> Iterator[Case]:
     yield mapping(
         "gltf.mapping.ranges_1025",
         "GLTF-K30",
-        "1025 ranges",
+        "1025 ranges: refused with no line number",
         ";".join("range 0 1 a 0" for _ in range(1025)),
-        Refuse(r"frame mapping"),
+        Refuse(r"^frame mapping: too many ranges$"),
     )
     yield mapping("gltf.mapping.empty", "GLTF-K30", "empty text: no ranges", "", Ok({"n": "0"}))
+    yield mapping(
+        "gltf.mapping.bom",
+        "GLTF-K30",
+        "a BOM before the first range line is part of its word, not skipped",
+        "﻿range 0 3 a 0",
+        Refuse(r"^frame mapping line 1: expected 'range FIRST COUNT CLIP START \[END\]'"),
+    )
+    yield mapping(
+        "gltf.mapping.bom_second_line",
+        "GLTF-K30",
+        "a BOM on the second line",
+        "# x\n﻿range 0 3 a 0",
+        Refuse(r"^frame mapping line 2: expected"),
+    )
+    for n in (31, 40):
+        yield mapping(
+            f"gltf.mapping.clip_{n}",
+            "GLTF-K30",
+            f"a clip name of {n} bytes is kept as its first 31",
+            f"range 0 3 {'c' * n} 0",
+            Ok({"n": "1", "ranges": f"0:3:{'c' * 31}:0:0.2"}),
+        )
+    yield mapping(
+        "gltf.mapping.words_64",
+        "GLTF-K30",
+        "64 words are counted, and refused as a range line",
+        "range 0 3 a 0" + " x" * 59,
+        Refuse(r"^frame mapping line 1: expected"),
+    )
+    yield mapping(
+        "gltf.mapping.words_65",
+        "GLTF-K30",
+        "the 65th word is too many items",
+        "range 0 3 a 0" + " x" * 60,
+        Refuse(r"^frame mapping line 1: too many items"),
+    )
+    yield mapping(
+        "gltf.mapping.word_past_cut",
+        "GLTF-K30",
+        "a word past column 511 is cut, not read",
+        "range 0 3 a 0" + " " * 600 + "x",
+        Ok({"n": "1"}),
+    )
+    yield mapping(
+        "gltf.mapping.capitals",
+        "GLTF-K30",
+        "RANGE and a skipped keyword in capitals",
+        "STATE a b\nRANGE 0 3 a 0",
+        Ok({"n": "1"}),
+    )
     yield names(
         "gltf.names.subobject",
         "GLTF-C43",

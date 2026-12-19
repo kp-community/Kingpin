@@ -1179,18 +1179,26 @@ decoding is left to the kp-tools tests and to fuzzing.
 parsers of `.props` (`RM_PropsParse`, of the four kinds: model, image, effects, sprite), `.frames` (`RM_AnimParse`),
 `.eject` (`CAS_Parse` and `CAS_CheckFiles`) and sound sets (`SS_Parse` and `SS_CheckFiles`) and runs them on a file with
 the loaders `props`, `frames`, `eject` and `sset`; a case gives the kind or the arguments in `args` (the model's frame
-count and names, whether a `use` may read files, `self`, whether the second pass of files runs). The result is what the
-parser returned, what it reported (the findings with their lines, as `line:text` or `line:warn:text`) and what the
-definition holds (a `.props` line's key number, number values, path, block; a `.frames` declaration's states, blends,
-layers, events and mutes; an `.eject` definition's values; a set's layers). A text is judged without regard to what the
-caller does with the errors: whole-file refusal is the caller's. A case compares a value exactly or, for the findings, as
-a regular expression over the text (`re:` at the start of the expected value, `formats/sidecar.py` `findings()`). The
-sounds, the model and the used files a text names are in the case folder (`sidecar.fixtures()`, and `Case.files`). Not
-covered here, each by what covers it: the 64 KB limit of a `.props` file and its blocks that select no material of a
-model (the loaders, which need a model and a file system: kp-tools `corpus.py` cases `props-too-large` and
+count and names, whether a `use` may read files, whether a `.frames` text's sounds are looked for, `self`, whether the
+second pass of files runs). The result is what the parser returned, what it reported (the findings with their lines, as
+`line:text` or `line:warn:text`) and what the definition holds (a `.props` line's key number, number values, path,
+block; a `.frames` declaration's states, blends, layers, events and mutes; an `.eject` definition's values; a set's
+layers). A text is judged without regard to what the caller does with the errors: whole-file refusal is the caller's. A
+case compares a value exactly or, for the findings, as a regular expression over the text (`re:` at the start of the
+expected value, `formats/sidecar.py` `findings()`). The sounds, the model and the used files a text names are in the
+case folder (`sidecar.fixtures()`, and `Case.files`; all the cases of a run share the folder, so a file one case adds
+has a path no other case uses). The `.frames` partition is FRAMES-01 to FRAMES-27 (the text's items, comments, white
+space, line length, byte order marks and byte values; the `state`, `states auto`, `blend`, `blendmode`, `layer`, `event`
+(with its sound names and eject form), `mute` and `use` lines; the declaration's counts and hash) and FRAMES-28, the
+order of refusals: a sound a line names is looked for while that line is read (an event's after its count, position and
+`sound` word, before its volume; a mute's after its syntax and count), so a missing sound ends the parse before any
+later error, in the file the line is in, and before the rule that a `mute` needs an event; with no file system no sound
+is looked for. The range lines the glTF, morph and MD3 loaders read from the same text are GLTF-K30 (`cases/gltf.py`,
+`mapping`). Not covered here, each by what covers it: the 64 KB limit of a `.props` file and its blocks that select no
+material of a model (the loaders, which need a model and a file system: kp-tools `corpus.py` cases `props-too-large` and
 `props-block-no-material`); `event clip` and `eject` events resolved against a model (`RM_AnimResolveEvents`,
-`RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set players
-and the reading of the files from the file system (the replay scenes).
+`RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set
+players and the reading of the files from the file system (the replay scenes).
 
 **Files at the loaders' limits** (`cases/worst.py`, label `worst`). Each file sits on as many upper boundaries of the
 tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps full, four light styles on every face,
