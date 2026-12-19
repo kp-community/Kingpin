@@ -163,14 +163,11 @@ static void Host_Menu_f (void)
 	Com_Printf ("host_menu depth %d keys %s\n", KP_ScreenLayerDepth (), keydest_names[cls.key_dest]);
 }
 
-// host_anykey [LABEL]: how many keys are held down (BUTTON_ANY's count), after the label when there is one: a scene
-// gives each check its own label, so that an earlier line with the same count does not stand for a later check
+// host_anykey LABEL: how many keys are held down (BUTTON_ANY's count), after the label: a scene gives each check its
+// own label, so that an earlier line with the same count does not stand for a later check
 static void Host_AnyKey_f (void)
 {
-	if (Cmd_Argc () > 1)
-		Com_Printf ("host_anykey %s %d\n", Cmd_Argv (1), anykeydown);
-	else
-		Com_Printf ("host_anykey %d\n", anykeydown);
+	Com_Printf ("host_anykey %s %d\n", Cmd_Argv (1), anykeydown);
 }
 
 // host_demo: whether a demo is playing, at what speed (0 is stopped) and how many of its messages have been played

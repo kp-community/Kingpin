@@ -171,7 +171,7 @@ static void Host_Layer_f (void)
 		Host_LayerSummary ();
 	else
 		Com_Printf ("usage: host_layer [add | push a|b system|own|game [over] | pop a|b | remove a|b | mouse DX DY X Y "
-			"| focus | decline KEY|none | keep KEY|none]\n");
+			"| focus | cinematic | decline KEY|none | keep KEY|none]\n");
 }
 
 void Host_ScreenLayersInit (void)

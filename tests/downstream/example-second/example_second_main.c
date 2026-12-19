@@ -54,15 +54,18 @@ static void EXAMPLE_Text (int x, int y, const char *s)
 		re.DrawChar (x, y, *s);
 }
 
-static void EXAMPLE_Line (int x, int y, const char *s, int italic)
+// a line in italics, or upright with a renderer that has no DrawCharStyle
+static void EXAMPLE_Italic (int x, int y, const char *s)
 {
 	static const float	white[4] = { 1, 1, 1, 1 };
 
-	if (italic && re.DrawCharStyle)
-		for ( ; *s; s++, x += 8)
-			re.DrawCharStyle (x, y, *s, white, R2D_CHAR_ITALIC);
-	else
+	if (!re.DrawCharStyle)
+	{
 		EXAMPLE_Text (x, y, s);
+		return;
+	}
+	for ( ; *s; s++, x += 8)
+		re.DrawCharStyle (x, y, *s, white, R2D_CHAR_ITALIC);
 }
 
 static void EXAMPLE_Panel (int x, int y, int w, int h)
@@ -115,7 +118,7 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 	else
 		Com_sprintf (line, sizeof (line), "example_layer: %s pointer%s", pointer,
 			example_seen.mode & KP_LAYER_OVER ? ", over" : "");
-	EXAMPLE_Line (x, y, line, 1);
+	EXAMPLE_Italic (x, y, line);
 	Com_sprintf (line, sizeof (line), "pressed %s, released %s",
 		example_seen.pressed ? Key_KeynumToString (example_seen.pressed) : "-",
 		example_seen.released ? Key_KeynumToString (example_seen.released) : "-");
@@ -214,13 +217,13 @@ static void EXAMPLE_Layer_f (void)
 		Com_Printf ("usage: example_layer system|own|game [over] | 0\n");
 		return;
 	}
-	if (strstr (s, "over"))
+	if (strstr (Cmd_Args (), "over"))		// "own over" is two arguments, "own_over" one
 		flags |= KP_LAYER_OVER;
 	if (!KP_ScreenLayerPush (example_layer, flags))
 		return;
 	memset (&example_seen, 0, sizeof (example_seen));
 	example_seen.mode = flags;
-	Com_Printf ("downstream: example_layer pushed (%s)\n", s);
+	Com_Printf ("downstream: example_layer pushed (%s)\n", Cmd_Args ());
 }
 #endif
 
