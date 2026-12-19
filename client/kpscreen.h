@@ -63,9 +63,10 @@ See the GNU General Public License for more details.
  * Registration: KP_ScreenLayerAdd, with the struct begun by KPSCREENLAYER_INIT. A module registers its layer in its
  * start-up list calls (KP-RFC 0001 section 8.2) and pushes or pops it later through the handle; a push from a key
  * binding or a command is a use, not a registration. The table keeps a copy. A registration made outside the modules'
- * calls is upstream's own: it belongs to no module and is not removed at a module's Shutdown call. A member that does
- * not lie within size reads as NULL, and a NULL call is not made. Refused, with one line printed and 0 returned: a
- * size below the end of LayerDrawing or above sizeof (kpscreenlayer_t), and any registration while the table is full.
+ * calls belongs to no module and is not removed at a module's Shutdown call. A member that does
+ * not lie within size reads as NULL, and a NULL call is not made. Refused, with one line printed and 0 returned: no
+ * layer (NULL), a size below the end of LayerDrawing or above sizeof (kpscreenlayer_t), and any registration while the
+ * table is full.
  * Stack: KP_ScreenLayerPush puts the layer on top and returns 1 only when the layer is on top as it returns. A layer
  * is on the stack at most once: pushing one that is already there takes off the layers above it (each gets
  * LayerPopped), and its new pointer mode applies. KP_ScreenLayerPop takes the layer off wherever it is; the layers
@@ -153,7 +154,7 @@ typedef struct
 // begins a kpscreenlayer_t: { KPSCREENLAYER_INIT, .LayerDrawing = F }
 #define KPSCREENLAYER_INIT	.size = (int)sizeof (kpscreenlayer_t)
 
-// a handle above 0; 0 when refused (a line is printed)
+// a handle above 0; 0 when refused (a line is printed), also for no layer (NULL)
 int		KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user);
 // off the stack and not called again; a handle that is not registered, or is upstream's own, is ignored
 void	KP_ScreenLayerRemove (int handle);

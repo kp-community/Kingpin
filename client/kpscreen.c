@@ -102,6 +102,11 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 	registrant_t	*r;
 	int		i;
 
+	if (!layer)
+	{
+		Com_Printf ("screen layers: a registration of no layer is refused\n");
+		return 0;
+	}
 	if (layer->size < (int)CALL_END (LayerDrawing) || layer->size > (int)sizeof (*layer))
 	{
 		Com_Printf ("screen layers: a registration of size %i is refused (%i to %i)\n", layer->size,

@@ -897,6 +897,16 @@ static void test_upstream_refused_in_module (void)
 	KP_ScreenLayerPop (u);
 }
 
+// a registration of no layer is refused with one line, a module's or upstream's
+static void test_null_layer (void)
+{
+	Start ();
+	TEST_CHECK (KP_ScreenLayerAdd (NULL, NULL) == 0);
+	TEST_CHECK (Count_Lines ("no layer is refused") == 1);
+	TEST_CHECK (KP_ScreenLayerAddUpstream (NULL, NULL) == 0);
+	TEST_CHECK (Count_Lines ("no layer is refused") == 2);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -915,5 +925,6 @@ TEST_LIST = {
 	{ "remove_not_upstream", test_remove_not_upstream },
 	{ "upstream_push_pop_in_module", test_upstream_push_pop_in_module },
 	{ "upstream_refused_in_module", test_upstream_refused_in_module },
+	{ "null_layer", test_null_layer },
 	{ NULL, NULL }
 };
