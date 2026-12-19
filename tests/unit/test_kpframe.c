@@ -285,6 +285,38 @@ static void test_in_scene (void)
 	}
 }
 
+static int	nested_fired;
+
+// fires a FrameEnd from inside SceneEnd, once, as a registrant that draws a frame of its own would
+static void Fire_Nested (void *user, const kpframe_t *frame)
+{
+	if (nested_fired++)
+		return;
+	KP_FrameEventsFire (KP_FRAMEEND, frame);
+}
+
+static void test_nested_event (void)
+{
+	kpframeevents_t	outer = { NULL, Fire_Nested, NULL };
+	kpframeevents_t	note = { NULL, Note_Scene, NULL };
+	kpframe_t	f;
+	int		ev = KP_SCENEEND;
+	int		h1, h2;
+
+	Fake_Reset ();
+	memset (&f, 0, sizeof(f));
+	nested_fired = 0;
+	h1 = KP_FrameEventsAdd (&outer, NULL);
+	h2 = KP_FrameEventsAdd (&note, &ev);
+	in_scene_seen[KP_SCENEEND] = -1;
+	KP_FrameEventsFire (KP_SCENEEND, &f);
+	TEST_CHECK (nested_fired == 1);
+	TEST_CHECK (in_scene_seen[KP_SCENEEND] == 1);	// the registrant after the nested event is still in the scene
+	TEST_CHECK (!KP_FrameEventsInScene ());
+	KP_FrameEventsRemove (h1);
+	KP_FrameEventsRemove (h2);
+}
+
 static jmp_buf	jump;
 
 static void Jump (void *user, const kpframe_t *frame)
@@ -324,6 +356,7 @@ TEST_LIST = {
 	{ "remove_during_event", test_remove_during_event },
 	{ "handles_not_reused", test_handles_not_reused },
 	{ "in_scene", test_in_scene },
+	{ "nested_event", test_nested_event },
 	{ "reset_after_jump", test_reset_after_jump },
 	{ NULL, NULL }
 };

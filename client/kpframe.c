@@ -82,16 +82,17 @@ void KP_FrameEventsRemove (int handle)
 
 void KP_FrameEventsFire (kpframeevent_t event, const kpframe_t *frame)
 {
-	int		i, n;
+	int		i, n, outer;
 
 	n = num_regs;		// a registrant added meanwhile is first called at the next event
+	outer = running;	// an event fired from inside a registrant returns to the one that called it
 	running = event + 1;
 	for (i = 0; i < n; i++)
 	{
 		if (regs[i].handle && regs[i].call[event])
 			regs[i].call[event] (regs[i].user, frame);
 	}
-	running = 0;
+	running = outer;
 }
 
 int KP_FrameEventsInScene (void)
