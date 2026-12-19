@@ -53,8 +53,9 @@ See the GNU General Public License for more details.
  * the client's own.
  * Changes during an event: a registrant added during an event is first called at the next event; one removed is not
  * called again, in this event or later.
- * Detach: KP_FrameEventsRemove with the handle KP_FrameEventsAdd returned; a module removes its registrants in its
- * Shutdown call. Registrants stay across a renderer restart and a map change.
+ * Detach: KP_FrameEventsRemove with the handle KP_FrameEventsAdd returned. Upstream is to remove a module's remaining
+ * registrants at its Shutdown call once the start-up list calls modules; until then a module removes its own there.
+ * Registrants stay across a renderer restart and a map change.
  * Cost when unused: one test of the count for each event; a side of HudDrawing with no registrant sets up nothing.
  * Absence: KP_HAVE_FRAME_EVENTS is defined while these events exist.
  *
