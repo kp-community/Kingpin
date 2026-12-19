@@ -918,7 +918,7 @@ Table of Contents
    such a variable a starting value of its own only through its
    defaults file (Section 8.1), and MUST NOT register the variable
    itself, because registering a variable that exists merges the
-   registrant's flags into it, and registering it before upstream
+   registrant's flags into it, and registering it before its owner
    does fixes its default.
 
 10.  Server Text
@@ -933,10 +933,10 @@ Table of Contents
 
    A command of a downstream that only the player may use (one that
    opens the downstream's own windows, writes the player's files or
-   controls a demo, for example) asks, each time it is called,
+   controls a demo, for example) MUST ask, each time it is called,
    whether the line that runs it is server text, with the
-   source-stable function Cmd_FromServer, and does nothing but say so
-   when it is.  Text that server text runs or queues counts as server
+   source-stable function Cmd_FromServer, and MUST do nothing but say
+   so when it is.  Text that server text runs or queues counts as server
    text too: an alias it runs, a file it executes and text a command
    it runs adds to the command buffer.  Cmd_FromServer describes the
    line that runs at the moment it is called, so a command asks it
@@ -992,8 +992,8 @@ Table of Contents
    The registration, the order rule and the threads on which a source
    is asked follow Section 7.2.  The origin values a source can
    declare are those the virtual file system uses for upstream's own
-   sources.  The declaration of a source is an open issue
-   (Appendix B).
+   sources.  The declaration of a source is given in its public
+   header when the point is offered (B.4).
 
 12.  Proof
 
