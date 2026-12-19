@@ -31,12 +31,13 @@ See the GNU General Public License for more details.
  * Every other call must not: it reports a problem by printing it and leaves its feature off.
  *
  * Source-stable (KP-RFC 0001, section 4.2): kpmodule_t, refmodule_t, their members, KPMODULE_INIT and REFMODULE_INIT.
- * A call added later is a new member at the end.
+ * A call added later is a new member at the end. The timing stated at each member is part of the promise.
  */
 #ifndef KPMODULE_H
 #define KPMODULE_H
 
-// the source-stable interface's number (KP-RFC 0001, section 4.2): raised when a source-stable declaration changes
+// the source-stable interface's number (KP-RFC 0001, section 4.2): raised when a source-stable declaration changes or
+// goes incompatibly
 #define KP_DOWNSTREAM_API_VERSION	1
 
 // a module's engine part
@@ -79,7 +80,7 @@ typedef struct
 	// renderer's import table (ri) here.
 	void	(*Startup) (void);
 
-	// Each time the renderer library shuts down, first.
+	// Each time the renderer library shuts down, first. Release what the module holds.
 	void	(*Shutdown) (void);
 
 	// After the sources the renderer reads its assets from have changed (the renderer's view of a change of the game

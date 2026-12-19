@@ -10,7 +10,8 @@ list the build generates.
 | `modules.py` | runs a program of the build and checks the order of those lines (below) |
 | `check.cmake` | reads downstream folders as the build does, under `cmake -P`, for the tests of its checks |
 | `bad/` | folders the build must refuse, one reason each |
-| `header_alone.c` | `qcommon/kpmodule.h` compiled as the only header of a source file |
+| `include-outside/` | a folder the build accepts: its include folder lies outside it |
+| `header_alone*.c` | each public header `DOWNSTREAM.md` lists, compiled as the only header of a source file |
 
 ## The example build
 
@@ -28,7 +29,9 @@ that no call is made and the example's command is unknown. A build with other mo
 | `downstream.engine` | Windows | the engine with the host's null renderer: `RendererLoaded` after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, the defaults file's value with no `config.cfg`, `GameFolderChanged`, `Shutdown`; read from `qconsole.log`, which opens after start-up |
 | `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again |
 
-The renderer parts are not run on Linux: `kpreplay` is Windows only.
+The renderer parts are not run on Linux: `kpreplay` is Windows only. Not recorded yet: the engine part's
+`MapRegistering` and the renderer part's `AssetSourcesChanged`, and so the order between the two programs' calls
+(KP-RFC 0001 section 8.2), which need the engine with the real renderer loading a map and changing the game folder.
 
 Only the `downstream` tests are meant for a build with modules. The others expect upstream's program: the client
 scenes and the null renderer, for example, read the release drawn on the console without a version suffix.

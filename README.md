@@ -155,7 +155,7 @@ freed) and `Shutdown` (on quit, in reverse order). The renderer part gets `Start
 `AssetSourcesChanged` (its view of a game-folder change, before the engine part's call) and `MapRegistering`. With the
 option empty, which is the default, nothing is added and no call is made.
 
-One folder may also call `kp_downstream_identity()` with the build's `NAME`, an `ICON` (`.ico`, Windows), a
+One folder may also call `kp_downstream_identity()` with the build's `NAME` (required), an `ICON` (`.ico`, Windows), a
 `WINDOW_TITLE` (the name if not given), a `VERSION_SUFFIX` of up to 24 characters and a `FILE_TAG`. The first four show
 on the start-up line, the window, the programs' version resources, and after the release on the console and in the
 menus, so players can tell whose build they run. The file tag (up to 8 lower-case letters and digits) replaces this
@@ -164,8 +164,9 @@ The `version` cvar and the `ver` userinfo key stay this project's.
 
 The rules are KP-RFC 0001 (`rfc/kp-rfc-0001-downstream-interface.txt`, a draft). `tests/downstream/` holds an example
 downstream and its tests (`tests/downstream/README.md`). The build input, the build file's name and the two build
-functions are source-stable; the calls in `qcommon/kpmodule.h` are provisional and may still change, with an entry in
-the change section of `DOWNSTREAM.md`.
+functions and the calls in `qcommon/kpmodule.h` (`kpmodule_t`, `refmodule_t`, `KPMODULE_INIT`, `REFMODULE_INIT`) are
+source-stable: a change comes with an entry in the change section of `DOWNSTREAM.md`. A module's files and icon lie
+inside its folder; its include folders may lie anywhere.
 
 ## Release
 
