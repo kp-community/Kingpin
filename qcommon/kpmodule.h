@@ -27,10 +27,11 @@ See the GNU General Public License for more details.
  * AssetSourcesChanged comes before the engine parts' GameFolderChanged; in a map registration the engine parts'
  * MapRegistering comes before the renderer parts'.
  *
- * Errors: only the engine part's Startup may end by Com_Error (the program then ends with its message). Every other
- * call must not: it reports a problem by printing it and leaves its feature off.
+ * Errors: only the engine part's Startup may end by Com_Error (the program then ends, after the message is printed).
+ * Every other call must not: it reports a problem by printing it and leaves its feature off.
  *
- * Provisional: these declarations can change in any release, with an entry in the change section of DOWNSTREAM.md.
+ * Source-stable (KP-RFC 0001, section 4.2): kpmodule_t, refmodule_t, their members, KPMODULE_INIT and REFMODULE_INIT.
+ * A call added later is a new member at the end.
  */
 #ifndef KPMODULE_H
 #define KPMODULE_H
