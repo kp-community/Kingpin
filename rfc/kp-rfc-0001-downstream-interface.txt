@@ -977,13 +977,22 @@ Table of Contents
    from.  An asset built from, or copied out of, what a server sent
    has the origin of a server's file.
 
+   A source that makes an asset from another reads the other from
+   the sources after it in the list, through a read that upstream
+   gives the source when it asks it.  That read never asks the source
+   itself or any source before it, so a source cannot be asked again
+   by its own read, and it returns the bytes with their origin, so
+   that the source can declare for what it makes the least trusted
+   origin it read.
+
    The bytes a source supplies are read by upstream's loaders with
    the same checks as bytes from a file.  A source gains no shorter
    path into a loader.
 
    The registration, the order rule and the threads on which a source
-   is asked follow Section 7.2.  The declaration, and the set of
-   origin values a source can declare, are open issues
+   is asked follow Section 7.2.  The origin values a source can
+   declare are those the virtual file system uses for upstream's own
+   sources.  The declaration of a source is an open issue
    (Appendix B).
 
 12.  Proof
@@ -1432,6 +1441,9 @@ Appendix B.  Open Issues
          Recommendation: the values the virtual file system itself
          uses for upstream's sources, no more; a downstream that
          needs another value asks for it as a general capability.
+         Resolved (2026-12-19): as recommended (Section 11).  A source
+         that makes an asset from another reads it from the sources
+         after it, with its origin.
 
    B.11. Errors raised inside registered functions.  The engine's
          error routine leaves the current frame by a non-local jump.
@@ -1569,4 +1581,6 @@ Appendix C.  Change Log
    (Sections 8.1 and 8.2); a downstream uses upstream's names, reads
    their variables with Cvar_FindVar and sets their starting values
    only through its defaults file, and names a held-key command pair
-   as button-name (Section 9).
+   as button-name (Section 9).  A source reads another asset from the
+   sources after it, with its origin; the origin values are the
+   virtual file system's own (Section 11); B.10 resolved.
