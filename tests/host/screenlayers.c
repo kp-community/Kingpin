@@ -95,10 +95,11 @@ static int *LayerNamed (const char *name)
 	return NULL;
 }
 
-// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | (none): add registers a and
-// b (over: drawn over the layer below); focus lets every key go as a window that loses the input focus does (Key_ClearStates); mouse gives the top layer
-// a motion as the system layer does (X and Y in pixels). With no argument: the calls logged since the last print, the
-// draws of each layer, the stack and the size of the last screen drawn.
+// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | (none): add registers
+// a and b; push with over draws the layer over the one below it; focus lets every key go as a window that loses the
+// input focus does (Key_ClearStates); mouse gives the top layer a motion as the system layer does (X and Y in pixels).
+// With no argument: the calls logged since the last print, the draws of each layer, the stack and the size of the last
+// screen drawn.
 static void Host_Layer_f (void)
 {
 	const char	*what = Cmd_Argv (1);
@@ -142,7 +143,8 @@ static void Host_Layer_f (void)
 		draws[0] = draws[1] = 0;
 	}
 	else
-		Com_Printf ("usage: host_layer [add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus]\n");
+		Com_Printf ("usage: host_layer [add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y "
+			"| focus]\n");
 }
 
 void Host_ScreenLayersInit (void)

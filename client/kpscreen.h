@@ -17,11 +17,13 @@ See the GNU General Public License for more details.
  *
  * A screen layer is an entry on the engine's menu stack, the stack upstream's own menus are on (each of them is a
  * layer too). A module registers a layer once and pushes it when it is to be shown; while any layer is on the stack
- * the keys go to the menus (key_dest is key_menu), and the layer on top receives the input and draws, with the layers below it that it is drawn over (KP_LAYER_OVER):
- *   LayerDrawing    once per screen drawn while the layer is on top or shown under layers drawn over it: after the game's view, the status display and
- *                   the console's notify lines, before the loading plaque. The registrant draws in two dimensions
- *                   through the renderer's table, in the layer's units (the menus' scale, set around the call); the
- *                   game goes on underneath (a layer does not pause it, nor dim it). A layer under others is drawn first, the top last.
+ * the keys go to the menus (key_dest is key_menu), and the layer on top receives the input and draws, over the layers
+ * below it that it is pushed over (KP_LAYER_OVER):
+ *   LayerDrawing    once per screen drawn while the layer is on top, or under layers pushed over it: after the game's
+ *                   view, the status display and the console's notify lines, before the loading plaque, the lowest
+ *                   layer first. The registrant draws in two dimensions through the renderer's table, in the layer's
+ *                   units (the menus' scale, set around the call); the game goes on underneath (a layer does not pause
+ *                   it, nor dim it).
  *   KeyPressed      a key, mouse button or wheel notch went down; repeat is 0, then 1, 2... for the auto-repeats of
  *                   a key held down. Keys are the engine's key numbers (keys.h, K_*), as the keyboard's places give
  *                   them: shift is a key of its own, and typed text comes as characters. A wheel notch is K_MWHEELUP
@@ -40,8 +42,9 @@ See the GNU General Public License for more details.
  *                   KP_ScreenLayerRemove takes off.
  * The engine decides where input goes, before any layer: the console key opens the console (which clears the stack),
  * F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any other
- * key), and a key released that was pressed for the game still ends its binding (-attack). Every other key, character and mouse motion goes to the top layer only. Escape
- * goes to the layer too: a layer that should close on it pops itself.
+ * key), and a key released that was pressed for the game still ends its binding (-attack). Every other key, character
+ * and mouse motion goes to the top layer only. Escape goes to the layer too: a layer that should close on it pops
+ * itself.
  *
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. KP_POINTER_SYSTEM shows the
  * system's pointer and gives its positions on the screen; KP_POINTER_OWN hides it and holds the mouse in the window,
@@ -54,13 +57,13 @@ See the GNU General Public License for more details.
  * sizeof (kpscreenlayer_t), and any registration while the table is full.
  * Stack: KP_ScreenLayerPush puts the layer on top. A layer is on the stack at most once: pushing one that is already
  * there takes off the layers above it (each gets LayerPopped), and its new pointer mode applies. KP_ScreenLayerPop
- * takes the layer off wherever it is; the layers above it stay. A layer pushed with KP_LAYER_OVER is drawn over the layer
- * below it: the drawing starts at the lowest layer that every layer above it is over, and goes up to the top; a layer
- * pushed without KP_LAYER_OVER is drawn alone, with the layers over it. The stack holds 16 layers, the menus included; a push
- * onto a full stack is refused (a line is printed, 0 returned) and changes nothing.
- * Order: only the top layer gets input (the layers shown under it get LayerDrawing only); it cannot hand an event on to
- * the layers below it. The layer leaving the top
- * gets KeyCancelled for each key it holds, then LayerPopped if it left the stack.
+ * takes the layer off wherever it is; the layers above it stay. A layer pushed with KP_LAYER_OVER is drawn over the
+ * layer below it: the drawing starts at the lowest layer that every layer above it is pushed over, and goes up to the
+ * top. The stack holds 16 layers, the menus included; a push onto a full stack is refused (a line is printed, 0
+ * returned) and changes nothing.
+ * Order: only the top layer gets input (the layers drawn under it get LayerDrawing only); it cannot hand an event on to
+ * the layers below it. The layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left
+ * the stack.
  * Names: LayerDrawing is called during the drawing of the screen; the other calls once their event has happened.
  * Threads: the main thread only, for the calls and for the functions below.
  * Errors: a registrant never ends by Com_Error, its own or one raised by an upstream function it calls; it prints its
@@ -93,7 +96,7 @@ typedef enum
 } kppointer_t;
 
 #define KP_LAYER_POINTERMASK	0xff
-#define KP_LAYER_OVER			0x100	// drawn over the layer below it (which is drawn too), as the top and the layers over it
+#define KP_LAYER_OVER			0x100	// drawn over the layer below it, which is drawn first
 
 typedef struct
 {
@@ -118,9 +121,12 @@ typedef struct
 // begins a kpscreenlayer_t: { KPSCREENLAYER_INIT, .LayerDrawing = F }
 #define KPSCREENLAYER_INIT	.size = (int)sizeof (kpscreenlayer_t)
 
-int		KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user);	// a handle above 0; 0 when refused (a line is printed)
-void	KP_ScreenLayerRemove (int handle);	// off the stack and not called again; a handle that is not registered is ignored
-int		KP_ScreenLayerPush (int handle, int flags);	// flags: a kppointer_t, with KP_LAYER_OVER or not. 1 on top; 0 refused (a line is printed)
+// a handle above 0; 0 when refused (a line is printed)
+int		KP_ScreenLayerAdd (const kpscreenlayer_t *layer, void *user);
+// off the stack and not called again; a handle that is not registered is ignored
+void	KP_ScreenLayerRemove (int handle);
+// flags: a kppointer_t, with KP_LAYER_OVER or not. 1 on top; 0 refused (a line is printed)
+int		KP_ScreenLayerPush (int handle, int flags);
 void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a layer not on the stack is ignored
 int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
@@ -135,8 +141,8 @@ int		KP_ScreenLayerDepth (void);		// how many layers are on the stack
 int		KP_ScreenLayerTop (void);		// the handle of the layer on top, 0 when the stack is empty
 int		KP_ScreenLayerPointer (void);	// the top's kppointer_t; KP_POINTER_GAME when the stack is empty
 void	KP_ScreenLayersClear (void);	// every layer off, the top first (cancels, LayerPopped)
-void	KP_ScreenLayersDraw (void);		// LayerDrawing of the top layer and the layers it is over, lowest first, in the menus' scale
-void	KP_ScreenLayersKey (int key, int down, int repeat);	// a key event for the top layer (a release only if it holds the press)
+void	KP_ScreenLayersDraw (void);		// LayerDrawing of the top and the layers under it, lowest first, in the menus' scale
+void	KP_ScreenLayersKey (int key, int down, int repeat);	// for the top layer (a release only if it holds the press)
 void	KP_ScreenLayersCharacter (int c);
 void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// x, y in pixels (KP_POINTER_SYSTEM; else 0)
 void	KP_ScreenLayersCancel (void);	// the top layer's held keys cancelled
