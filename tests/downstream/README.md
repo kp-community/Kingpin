@@ -27,7 +27,7 @@ that no call is made and the example's command is unknown. A build with other mo
 |---|---|---|
 | `downstream.check.*` | every build | each refusal of `cmake/downstream.cmake` by its message, and the example folders read |
 | `downstream.dedicated` | Linux | a dedicated server: `Startup` in list order, the module's command from `default.cfg`, `GameFolderChanged`, the command again, `Shutdown` in reverse order; the example's name and version suffix on the start-up line; the player's `config.cfg` wins over the module's defaults file |
-| `downstream.engine` | Windows | the engine with the host's null renderer: `RendererLoaded` after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, the defaults file's value with no `config.cfg`, `MapRegistering` when a demo of one map (written by `modules.py`, on the replay tests' content) registers that map, `GameFolderChanged`, `Shutdown`; read from `qconsole.log`, which opens after start-up |
+| `downstream.engine` | Windows | the engine with the host's null renderer: `RendererLoaded` after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, the defaults file's value with no `config.cfg`, `MapRegistering` when a demo of one map (written by `modules.py`, on the replay tests' content) registers that map, `GameFolderChanged`, `Shutdown`; the calls read from `qconsole.log`, which opens after start-up, upstream's developer lines from `last-run.log` |
 | `downstream.engine_gl` | Windows, `KP_MESA_DIR` | the same run with the real renderer on Mesa: the renderer parts' calls among the engine parts', and the two orders of KP-RFC 0001 section 8.2: the engine parts' `MapRegistering` before the renderer parts', the renderer parts' `AssetSourcesChanged` (from the images freed at the game-folder change) before the engine parts' `GameFolderChanged` |
 | `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again |
 
@@ -41,10 +41,10 @@ The first module's frame event also has a SceneAssembled call that reads each of
 `KP_SceneEntityCount` and `KP_SceneEntity` (with its info) and calls `KP_SceneEntityHide` with no entry, which does
 nothing: a link check, so that the build shows the three compile and link for a module; no test reads the result.
 
-The second module also registers a screen layer in `Startup` and leaves it at `Shutdown`. `downstream.dedicated` runs
-with `developer 1` and `log_level debug`, and checks in the log file that upstream's line
-`screen layers: 1 layers of module 1 removed` comes after the second module's `Shutdown` line and before the first
-module's. (The Windows engine test reads `qconsole.log`, which has no debug lines.)
+The second module also registers a screen layer in `Startup` and leaves it at `Shutdown`. `downstream.dedicated` and
+`downstream.engine` read the same `last-run.log` and check that upstream's line `screen layers: 1 layers of module 1
+removed` comes after the second module's `Shutdown` line and before the first module's; a build without modules prints
+none.
 
 The renderer parts and the client's calls are not run on Linux: `kpreplay` is Windows only, and the Linux test is a
 dedicated server. Without `KP_MESA_DIR` the renderer parts' `AssetSourcesChanged` and the order between the two

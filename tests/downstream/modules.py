@@ -257,7 +257,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         return 1
     structured = out / LOG
     log_lines = structured.read_text(errors="replace").splitlines() if structured.is_file() else []
-    problem = frame_problem(log_lines, modules)
+    problem = frame_problem(log_lines, modules) or layer_problem(log_lines, modules)
     if problem:
         print(f"modules engine: FAIL: {problem} (see {structured})")
         return 1
