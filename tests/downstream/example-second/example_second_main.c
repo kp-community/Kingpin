@@ -20,6 +20,11 @@ See the GNU General Public License for more details.
  * For a play-test of the screen layers: a player who sets the console variable example_layer ("set example_layer own")
  * pushes that layer, which shows what it receives; see EXAMPLE_LayerCheck. In "game" mode the layer is a game-mode layer
  * (KP_LAYER_GAME): it takes F9 and F10 only, and the game has every other key, Escape included.
+ *
+ * Not on DOWNSTREAM.md's source-stable list, and used here at the module's own risk: Com_sprintf, and the renderer's
+ * extended slots re.Draw2DQuads and re.DrawCharStyle with r2dvert_t and R2D_CHAR_ITALIC (the table's retail slots are
+ * stable; they come from ref_ex.h and are tested for NULL before use). They can change without an entry
+ * in DOWNSTREAM.md.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
