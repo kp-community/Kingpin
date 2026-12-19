@@ -25,65 +25,53 @@ See the GNU General Public License for more details.
 #define REF_MODULE_LIST
 #endif
 
-typedef void	(*refcall_t) (void);
-
 static const refmodule_t	*const modules[] = { REF_MODULE_LIST NULL };
 static int					started;		// modules[0 .. started-1] have had their start-up call
 
-// the call at offset in module m: NULL when the module was built without that member, or left it out
-static refcall_t R_ModuleCall (const refmodule_t *m, size_t offset)
-{
-	refcall_t	call = NULL;
+// true when module m was built with the member and gave it
+#define R_HAS(m, member)	((m)->size > 0 && (size_t)(m)->size >= offsetof (refmodule_t, member) + sizeof ((m)->member) \
+								&& (m)->member)
 
-	if (m->size > 0 && (size_t)m->size >= offset + sizeof (call))
-		memcpy (&call, (const char *)m + offset, sizeof (call));
-	return call;
-}
-
-// the call at offset in every started module, in list order
-static void R_ModulesNotify (size_t offset)
-{
-	int			i;
-	refcall_t	call;
-
-	for (i = 0 ; i < started && modules[i] ; i++)	// started never passes the list's end
-		if ((call = R_ModuleCall (modules[i], offset)) != NULL)
-			call ();
-}
+// the member in every started module, in list order (started never passes the list's end)
+#define R_NOTIFY(member) \
+	do { \
+		int	i_; \
+		for (i_ = 0 ; i_ < started && modules[i_] ; i_++) \
+			if (R_HAS (modules[i_], member)) \
+				modules[i_]->member (); \
+	} while (0)
 
 // at the end of a successful R_Init
 void R_ModulesStartup (void)
 {
-	refcall_t	call;
-
 	while (modules[started])
 	{
-		started++;
-		if ((call = R_ModuleCall (modules[started - 1], offsetof (refmodule_t, Startup))) != NULL)
-			call ();
+		const refmodule_t	*m = modules[started++];
+
+		if (R_HAS (m, Startup))
+			m->Startup ();
 	}
 }
 
 // first in R_Shutdown, in reverse order; nothing after a failed R_Init
 void R_ModulesShutdown (void)
 {
-	int			i = started;
-	refcall_t	call;
+	int		i = started;
 
 	started = 0;
 	while (i-- > 0)
-		if ((call = R_ModuleCall (modules[i], offsetof (refmodule_t, Shutdown))) != NULL)
-			call ();
+		if (R_HAS (modules[i], Shutdown))
+			modules[i]->Shutdown ();
 }
 
 // at the end of GL_FreeImages: the asset sources have changed
 void R_ModulesAssetSourcesChanged (void)
 {
-	R_ModulesNotify (offsetof (refmodule_t, AssetSourcesChanged));
+	R_NOTIFY (AssetSourcesChanged);
 }
 
 // first in R_EndRegistration, before anything unregistered is freed
 void R_ModulesMapRegistering (void)
 {
-	R_ModulesNotify (offsetof (refmodule_t, MapRegistering));
+	R_NOTIFY (MapRegistering);
 }

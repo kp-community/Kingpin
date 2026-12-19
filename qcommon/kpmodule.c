@@ -26,55 +26,43 @@ See the GNU General Public License for more details.
 #define KP_ENGINE_MODULE_DEFAULTS
 #endif
 
-typedef void	(*kpcall_t) (void);
-
 static const kpmodule_t	*const modules[] = { KP_ENGINE_MODULE_LIST NULL };
 static const char		*const defaults[] = { KP_ENGINE_MODULE_DEFAULTS NULL };	// the modules' defaults files
 static int				started;		// modules[0 .. started-1] have had their start-up call
 
-// the call at offset in module m: NULL when the module was built without that member, or left it out
-static kpcall_t KP_ModuleCall (const kpmodule_t *m, size_t offset)
-{
-	kpcall_t	call = NULL;
+// true when module m was built with the member and gave it
+#define KP_HAS(m, member)	((m)->size > 0 && (size_t)(m)->size >= offsetof (kpmodule_t, member) + sizeof ((m)->member) \
+								&& (m)->member)
 
-	if (m->size > 0 && (size_t)m->size >= offset + sizeof (call))
-		memcpy (&call, (const char *)m + offset, sizeof (call));
-	return call;
-}
-
-// the call at offset in every started module, in list order
-static void KP_ModulesNotify (size_t offset)
-{
-	int			i;
-	kpcall_t	call;
-
-	for (i = 0 ; i < started && modules[i] ; i++)	// started never passes the list's end
-		if ((call = KP_ModuleCall (modules[i], offset)) != NULL)
-			call ();
-}
+// the member in every started module, in list order (started never passes the list's end)
+#define KP_NOTIFY(member) \
+	do { \
+		int	i_; \
+		for (i_ = 0 ; i_ < started && modules[i_] ; i_++) \
+			if (KP_HAS (modules[i_], member)) \
+				modules[i_]->member (); \
+	} while (0)
 
 void KP_ModulesStartup (void)
 {
-	kpcall_t	call;
-
 	while (modules[started])
 	{
-		started++;		// first: a game-folder change the start-up makes reaches this module too
-		if ((call = KP_ModuleCall (modules[started - 1], offsetof (kpmodule_t, Startup))) != NULL)
-			call ();
+		const kpmodule_t	*m = modules[started++];	// first: a game-folder change the start-up makes reaches it too
+
+		if (KP_HAS (m, Startup))
+			m->Startup ();
 	}
 }
 
 // in reverse order; the count is cleared first, so a second call (or one from inside a module's shutdown) does nothing
 void KP_ModulesShutdown (void)
 {
-	int			i = started;
-	kpcall_t	call;
+	int		i = started;
 
 	started = 0;
 	while (i-- > 0)
-		if ((call = KP_ModuleCall (modules[i], offsetof (kpmodule_t, Shutdown))) != NULL)
-			call ();
+		if (KP_HAS (modules[i], Shutdown))
+			modules[i]->Shutdown ();
 }
 
 // queues the modules' defaults files, in list order (Qcommon_Init: after default.cfg, before config.cfg)
@@ -88,15 +76,15 @@ void KP_ModulesDefaults (void)
 
 void KP_ModulesRendererLoaded (void)
 {
-	KP_ModulesNotify (offsetof (kpmodule_t, RendererLoaded));
+	KP_NOTIFY (RendererLoaded);
 }
 
 void KP_ModulesGameFolderChanged (void)
 {
-	KP_ModulesNotify (offsetof (kpmodule_t, GameFolderChanged));
+	KP_NOTIFY (GameFolderChanged);
 }
 
 void KP_ModulesMapRegistering (void)
 {
-	KP_ModulesNotify (offsetof (kpmodule_t, MapRegistering));
+	KP_NOTIFY (MapRegistering);
 }
