@@ -1326,8 +1326,9 @@ Appendix A.  Example
    input.  In (5), once the renderer library is initialised, the
    modules that provide RendererLoaded, here only "second", are
    called in list order and obtain what they need from the renderer;
-   the same call comes again after each restart of the renderer.  At exit the engine calls the
-   Shutdown calls in reverse order: (6), then (7).
+   the same call comes again after each restart of the renderer.  At
+   exit the engine calls the Shutdown calls in reverse order: (6),
+   then (7).
 
    The same engine source configured with the build input empty has
    an empty start-up list.  Steps (2) to (7) do not happen, the
