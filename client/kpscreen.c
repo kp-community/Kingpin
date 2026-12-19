@@ -237,32 +237,41 @@ static qboolean PopDownTo (const registrant_t *r)
 	}
 }
 
-int KP_ScreenLayerPush (int handle, int flags)
+// whether a push of the registrant with these flags is refused: the line says why
+static qboolean PushRefused (const registrant_t *r, int handle, int flags)
 {
-	registrant_t	*r = Find (handle);
 	int		pointer = flags & KP_LAYER_POINTERMASK;
-	int		i;
 
 	if (!r)
 	{
 		Com_Printf ("screen layers: push of %i, which is not a registered layer, is refused\n", handle);
-		return 0;
+		return true;
 	}
 	if (r->upstream && KP_ModuleCalling () >= 0)
 	{
 		Com_Printf ("screen layers: push of %i, one of upstream's layers, is refused inside a module's call\n", handle);
-		return 0;
+		return true;
 	}
 	if (flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER))
 	{
 		Com_Printf ("screen layers: flags %#x are refused (only a pointer mode and KP_LAYER_OVER)\n", flags);
-		return 0;
+		return true;
 	}
 	if (pointer != KP_POINTER_SYSTEM && pointer != KP_POINTER_OWN && !(pointer == KP_POINTER_GAME && r->upstream))
 	{
 		Com_Printf ("screen layers: pointer %i is refused (1 the system's, 2 the layer's own)\n", pointer);
-		return 0;
+		return true;
 	}
+	return false;
+}
+
+int KP_ScreenLayerPush (int handle, int flags)
+{
+	registrant_t	*r = Find (handle);
+	int		i;
+
+	if (PushRefused (r, handle, flags))
+		return 0;
 	// a layer not on the stack takes the top's keys first: a KeyCancelled may change the stack, the layer's own
 	// registration and place in it included
 	if (StackIndex (r) < 0)
@@ -352,18 +361,30 @@ void KP_ScreenLayersClear (void)
 	}
 }
 
-void KP_ScreenLayersDraw (void)
+// the frame's size, scale and pointer position, as the layers draw in them
+static void ScreenSetup (kpscreen_t *s)
 {
-	registrant_t	*shown[MAX_STACK];
-	int				handles[MAX_STACK];
-	kpscreen_t		screen;
-	int		i, n = 0;
-	qboolean	module_drew = false;	// a layer that may have changed the 2D scale has drawn
+	s->time = cls.realtime;
+	s->screen_width = viddef.width;
+	s->screen_height = viddef.height;
+	s->scale = SCR_MenuScale ();
+	s->width = (int)(viddef.width / s->scale);
+	s->height = (int)(viddef.height / s->scale);
+	if (IN_PointerPosition (&s->pointer_x, &s->pointer_y))
+	{
+		s->pointer_x /= s->scale;
+		s->pointer_y /= s->scale;
+	}
+	else
+		s->pointer_x = s->pointer_y = -1;
+}
 
-	if (!depth)
-		return;
-	// the top layer and the layers it is drawn over, the lowest first; the list is made before any layer draws, as a
-	// LayerDrawing may change the stack
+// the top layer and the layers it is drawn over, the lowest first, and how many they are; the list is made before any
+// layer draws, as a LayerDrawing may change the stack
+static int ShownLayers (registrant_t **shown, int *handles)
+{
+	int		i, n = 0;
+
 	for (i = depth - 1; i > 0 && (stack[i].flags & KP_LAYER_OVER); i--)
 		;
 	for (; i < depth; i++, n++)
@@ -371,23 +392,30 @@ void KP_ScreenLayersDraw (void)
 		shown[n] = stack[i].reg;
 		handles[n] = shown[n]->handle;
 	}
-	screen.time = cls.realtime;
-	screen.screen_width = viddef.width;
-	screen.screen_height = viddef.height;
-	screen.scale = SCR_MenuScale ();
-	screen.width = (int)(viddef.width / screen.scale);
-	screen.height = (int)(viddef.height / screen.scale);
-	if (IN_PointerPosition (&screen.pointer_x, &screen.pointer_y))
-	{
-		screen.pointer_x /= screen.scale;
-		screen.pointer_y /= screen.scale;
-	}
-	else
-		screen.pointer_x = screen.pointer_y = -1;
+	return n;
+}
+
+// a layer that an earlier one popped or removed is not drawn
+static qboolean CanDraw (const registrant_t *r, int handle)
+{
+	return r->handle == handle && StackIndex (r) >= 0 && r->calls.LayerDrawing;
+}
+
+void KP_ScreenLayersDraw (void)
+{
+	registrant_t	*shown[MAX_STACK];
+	int				handles[MAX_STACK];
+	kpscreen_t		screen;
+	int		i, n;
+	qboolean	module_drew = false;	// a layer that may have changed the 2D scale has drawn
+
+	if (!depth)
+		return;
+	n = ShownLayers (shown, handles);
+	ScreenSetup (&screen);
 	for (i = 0; i < n; i++)
 	{
-		// a layer that an earlier one popped or removed is not drawn
-		if (shown[i]->handle != handles[i] || StackIndex (shown[i]) < 0 || !shown[i]->calls.LayerDrawing)
+		if (!CanDraw (shown[i], handles[i]))
 			continue;
 		// each layer starts in the screen's scale: a module's layer before it may have set its own (the menus do not)
 		if (re.Set2DScale && (screen.scale > 1.0f || module_drew))
