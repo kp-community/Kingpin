@@ -95,8 +95,8 @@ static int *LayerNamed (const char *name)
 	return NULL;
 }
 
-// host_layer add | push a|b system|own | pop a|b | remove a|b | mouse DX DY X Y | focus | (none): add registers a and
-// b; focus lets every key go as a window that loses the input focus does (Key_ClearStates); mouse gives the top layer
+// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | (none): add registers a and
+// b (over: drawn over the layer below); focus lets every key go as a window that loses the input focus does (Key_ClearStates); mouse gives the top layer
 // a motion as the system layer does (X and Y in pixels). With no argument: the calls logged since the last print, the
 // draws of each layer, the stack and the size of the last screen drawn.
 static void Host_Layer_f (void)
@@ -117,7 +117,11 @@ static void Host_Layer_f (void)
 	}
 	else if (!strcmp (what, "push") && h)
 	{
-		if (!KP_ScreenLayerPush (*h, !strcmp (Cmd_Argv (3), "own") ? KP_POINTER_OWN : KP_POINTER_SYSTEM))
+		int		flags = !strcmp (Cmd_Argv (3), "own") ? KP_POINTER_OWN : KP_POINTER_SYSTEM;
+
+		if (!strcmp (Cmd_Argv (4), "over"))
+			flags |= KP_LAYER_OVER;
+		if (!KP_ScreenLayerPush (*h, flags))
 			Log (" refused");
 	}
 	else if (!strcmp (what, "pop") && h)
@@ -138,7 +142,7 @@ static void Host_Layer_f (void)
 		draws[0] = draws[1] = 0;
 	}
 	else
-		Com_Printf ("usage: host_layer [add | push a|b system|own | pop a|b | remove a|b | mouse DX DY X Y | focus]\n");
+		Com_Printf ("usage: host_layer [add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus]\n");
 }
 
 void Host_ScreenLayersInit (void)

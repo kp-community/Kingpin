@@ -1858,12 +1858,14 @@ def layer_line(calls: str, draws: tuple[int, int], top: str, depth: int, pointer
 def screen_layers() -> Scene:
     """Two layers registered by host_layer, a and b, on the menu stack in a game. The top layer gets the keys, the
     typed characters and the mouse, and draws; a key it holds is cancelled when another layer is pushed over it and
-    its release goes to nobody; F5 runs its binding instead; Escape pops b, which pops itself on it, and a is on top
-    again. The main menu pushed over a pauses the game, and Escape there brings a back and the game on; the console
+    its release goes to nobody; F5 goes to the layer on top and runs no binding; Escape pops b, which pops itself on it, and a is on top
+    again. The main menu pushed over a pauses the game, F5 runs its binding there, and Escape brings a back and the game
+    on; b pushed over a (a drawn too) gets the keys alone, and a draws alone again once b is popped; the console
     clears the stack. A removed layer leaves without LayerPopped; a key held when the focus goes is cancelled; a layer
     removed cannot be pushed; the disconnect clears the stack."""
     s = new(screen_layers, frames=260)
     s.cl(30, 'bind F5 "set f5ran 1"')
+    s.cl(31, "set f5ran 0")
     s.cl(140, "host_layer add")
     con(
         s,
@@ -1888,9 +1890,21 @@ def screen_layers() -> Scene:
         "menu_main",
         "host_menu",
         "host_key k",
+        "host_key f5",
+        "f5ran",
         "host_key esc",
         "paused",
         "host_menu",
+        "host_layer",
+    )
+    con(
+        s,
+        180,
+        "host_layer push b system over",
+        "host_layer",
+        "host_key k",
+        "host_layer",
+        "host_layer pop b",
         "host_layer",
     )
     con(
@@ -1915,24 +1929,29 @@ def screen_layers() -> Scene:
     )
     s.prints += [
         "host_menu depth 1 keys menu",
-        '"f5ran" is "1"',
+        '"f5ran" is "0"',  # F5 went to b
         # a draws until b is pushed and again once b is popped
         layer_line(
             " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,0,0"
-            " b:press ESC b:cancel ESC b:popped",
+            " b:press F5 b:release F5 b:press ESC b:cancel ESC b:popped",
             (7, 5),
             "a",
             1,
             1,
         ),
         "host_menu depth 2 keys menu",
+        '"f5ran" is "1"',  # F5 ran its binding under the main menu
         '"paused" is "0"',
         layer_line("", (11, 0), "a", 1, 1),  # a draws, except while the main menu is over it
+        # b over a: both draw in each frame, a in its frames until b is pushed and in the push's own
+        layer_line("", (3, 1), "b", 2, 1),
+        layer_line(" b:press k b:release k", (2, 2), "b", 2, 1),
+        layer_line(" b:popped", (2, 1), "a", 1, 1),  # b is popped before its frame's draw
         "host_menu depth 0 keys console",
         "host_menu depth 0 keys game",
         # a draws until the console, and once more in its frame before it is removed; b until it is popped, and
         # again in the frame before the disconnect
-        layer_line(" a:popped b:press y b:cancel y b:popped refused b:popped", (15, 5), "-", 0, 0),
+        layer_line(" a:popped b:press y b:cancel y b:popped refused b:popped", (6, 5), "-", 0, 0),
     ]
     return s
 
