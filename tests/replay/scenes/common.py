@@ -16,7 +16,7 @@ import math
 from collections.abc import Callable, Sequence
 
 from gen.formats import Vec
-from gen.scene import Entity, Scene, View
+from gen.scene import Entity, Scene, View, q, vec
 from scenes import SCENES, Api, Build, Expect, Game, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
@@ -82,6 +82,35 @@ def fov_y(fov_x: float) -> float:
 def chars(x: int, y: int, text: str, call: str = "DrawChar") -> list[str]:
     """a line of text, one character call each (8 pixels apart; spaces are not drawn)"""
     return [f"{call} {x + 8 * k} {y} {ord(c)}" for k, c in enumerate(text) if c != " "]
+
+
+Rgba = tuple[float, float, float, float]
+Vert2D = tuple[float, float, float, float, Rgba]  # a Draw2DQuads vertex: x, y, s, t, colour
+WHITE: Rgba = (1, 1, 1, 1)
+R2D_ADDITIVE = 1
+
+
+def rect(
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    colours: Sequence[Rgba] = (WHITE,),
+    *,
+    st: tuple[float, float, float, float] = (0, 0, 1, 1),
+) -> list[Vert2D]:
+    """a quad's four vertices clockwise from the top left: colours is one colour or one for each corner in that order,
+    st the picture's s, t at the top left and at the bottom right"""
+    c = list(colours) * 4 if len(colours) == 1 else list(colours)
+    s0, t0, s1, t1 = st
+    at = ((x, y, s0, t0), (x + w, y, s1, t0), (x + w, y + h, s1, t1), (x, y + h, s0, t1))
+    return [(*p, k) for p, k in zip(at, c, strict=True)]
+
+
+def quads(name: str | None, verts: Sequence[Vert2D], flags: int = 0) -> list[str]:
+    """a Draw2DQuads call: its q2d vertex lines, then the call (name None: the colours alone)"""
+    lines = [f"q2d {k} {vec((x, y))} {vec((s, t))} {vec(c)}" for k, (x, y, s, t, c) in enumerate(verts)]
+    return [*lines, f"Draw2DQuads {q(name) if name else 'null'} {len(verts) // 4} {flags}"]
 
 
 def caption(text: str, *, bottom: bool = False) -> list[str]:

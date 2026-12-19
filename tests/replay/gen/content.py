@@ -60,6 +60,9 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
     # the client's crosshair 1, which default.cfg turns on as the original game's does
     write(root, "pics/ch1.pcx", formats.pcx(16, 16, cross, pal))
+    # a small 8-bit picture framed by its edge texels: red edge, blue inside
+    framed = [15 if x in (0, 7) or y in (0, 7) else 95 for y in range(8) for x in range(8)]
+    write(root, "pics/gen_framed.pcx", formats.pcx(8, 8, framed, pal))
     write(root, "default.cfg", b"set crosshair 1\n")
 
 

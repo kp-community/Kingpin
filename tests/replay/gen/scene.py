@@ -280,8 +280,8 @@ class Scene:
         shot: bool = False,
     ) -> None:
         """one frame: view = dict(org, ang, fov_x, fov_y, x, y, w, h, blend); ents: dicts of entity fields; twod:
-        x-line texts drawn after RenderFrame; anims: a list of request dicts (SetEntityAnims before RenderFrame) or
-        None"""
+        x-line texts drawn after RenderFrame, with the q2d data lines of Draw2DQuads before their call; anims: a list of
+        request dicts (SetEntityAnims before RenderFrame) or None"""
         self.time += dt
         self.frame_no += 1
         self.clock()
@@ -327,7 +327,10 @@ class Scene:
             if not rdflags & RDF_NOWORLDMODEL:
                 self.world += 1
         for c in twod:
-            self.x(c)
+            if c.startswith("q2d "):
+                self.line(c)  # a vertex of the next Draw2DQuads (a data line)
+            else:
+                self.x(c)
         self.x(f"EndFrame world={self.world}")
         self.ends += 1
         if shot:
