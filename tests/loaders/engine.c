@@ -38,6 +38,11 @@ See the GNU General Public License for more details.
 //             loose files, look.txt: the names to look up, a line each): marker= names the paks written as downloaded
 //             (FS_MarkDownloadedPak); FS_AddGameDirectory mounts the folder as the engine does, the names are looked up
 //             through the search path (FS_LoadFile, then FS_LoadExecFile), and FS_SetGamedir ("") takes the folder away
+// vfs         the same folder (and over=NAME, a folder of it mounted as a later game folder, and link=FROM, a link from the
+//             name FROM to the folder's linked/ folder), then for each name of look.txt: FS_FileGamedir (the rank, 1 for
+//             the case's folder, 2 for over, 0 for a link, -1 for none), FS_LoadFile's length and what FS_LoadExecFile
+//             says of where the file came from (S: a server could have sent it, L: not, -: no such file), as
+//             name=rank:length:origin
 //
 // A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
 // engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
@@ -53,6 +58,7 @@ See the GNU General Public License for more details.
 #include "manifest.h"
 
 void FS_AddGameDirectory (char *dir);		// files.c; not in qcommon.h
+extern int	fs_gamedir_rank;				// files.c; the rank the last game directory got
 
 // the collision map's counts (cmodel.c)
 extern int	numplanes, numnodes, numleafs, numclusters, numareas, numareaportals, numcmodels;
@@ -394,6 +400,57 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 	FS_SetGamedir ("");
 }
 
+// The case's folder mounted (marker= as for pak) with over=NAME mounted after it, and link=FROM linked to the folder's
+// linked/ folder; each name look.txt holds is asked for its rank, its length and the origin exec gives it.
+static void Run_Vfs (const char *name, const char *file, const char *line)
+{
+	static char	console[4096];
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL;
+	size_t		found_size = 0;
+	int			count, i, base = fs_gamedir_rank;
+	const char	*v = ArgOf (line, "marker");
+
+	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	if ((v = ArgOf (line, "over")) != NULL)
+	{
+		Com_sprintf (path, sizeof (path), "%s/%s", dir, v);
+		FS_AddGameDirectory (path);
+	}
+	if ((v = ArgOf (line, "link")) != NULL)
+	{
+		Com_sprintf (path, sizeof (path), "link %s %s/linked/", v, dir);
+		Cmd_ExecuteString (path);
+	}
+	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
+	names = ReadLines (path, &count);
+	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	{
+		void		*buf;
+		qboolean	fromserver = false;
+		char		item[MAX_OSPATH + 64];
+		int			rank, len, exec;
+
+		while (!*n)
+			n++;
+		rank = FS_FileGamedir (n);
+		if (rank > 0)
+			rank -= base;
+		len = FS_LoadFile (n, &buf);
+		if (len >= 0)
+			FS_FreeFile (buf);
+		exec = FS_LoadExecFile (n, &buf, &fromserver);
+		if (exec >= 0)
+			FS_FreeFile (buf);
+		snprintf (item, sizeof (item), "%s=%d:%d:%c", n, rank, len, exec < 0 ? '-' : fromserver ? 'S' : 'L');
+		Append (&found, &found_size, item);
+	}
+	fprintf (results, "result %s verdict=ok found=\"%s\"\n", name, found ? found : "-");
+	free (found);
+	free (names);
+	FS_SetGamedir ("");
+}
+
 // the calls of the test command: its calls, each as source[rest](arguments), the source L (the player's text) or S (the
 // server's), the text after the command's name and each argument written with the characters outside letters, digits and
 // _./$:=@+*- as %XX
@@ -684,6 +741,8 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 		Run_NameDownload (name, file);
 	else if (!strcmp (loader, "pak"))
 		Run_Pak (name, file, line);
+	else if (!strcmp (loader, "vfs"))
+		Run_Vfs (name, file, line);
 	else if (!strcmp (loader, "config"))
 		Run_Config (name, file, line);
 	else if (!strcmp (loader, "sound"))

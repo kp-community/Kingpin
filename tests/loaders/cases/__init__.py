@@ -375,6 +375,8 @@ DECLARED_PARTS = (
     "CFG-03",
     "CFG-04",
     "CFG-05",
+    "VFS-01",
+    "VFS-02",
     "CM-TR-A1",
     "CM-TR-A2",
     "CM-TR-B1",

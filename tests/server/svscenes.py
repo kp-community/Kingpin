@@ -639,6 +639,34 @@ def downloads() -> Scenario:
 
 
 @scenario
+def download_maps() -> Scenario:
+    """One client asks, with download and with download5, for the map of the server's folder, for a map and a picture
+    in a pak (the map is refused, the picture is sent) and for a map that is not there."""
+    s = new(download_maps, 6000)
+    s.set("allow_download", "1")
+    c = s.client(500)
+    c.move(1000)
+    for text in (
+        f"download maps/{MAP}.bsp",
+        "nextdl",
+        "download maps/gen_dlpak.bsp",
+        "download pics/gen_dlpak.tga",
+        "nextdl",
+        f"download5 maps/{MAP}.bsp 0",
+        "nextdl2 1",
+        "download5 maps/gen_dlpak.bsp 0",
+        "download5 pics/gen_dlpak.tga 0",
+        "nextdl2 1",
+        "download maps/nothere.bsp",
+    ):
+        c.move(100)
+        c.cmd(text)
+    c.move(100)
+    s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
 def loss() -> Scenario:
     """Two clients walk for ten seconds while datagrams are lost, repeated, swapped and delayed in both directions, and
     all the datagrams of the server to one client are lost for three seconds, more than the frames the server keeps.

@@ -397,6 +397,24 @@ def build_effects(root: Path) -> None:
     write(out, "sprites/effects.props", EFFECTS_PROPS)
 
 
+def _pak(files: dict[str, bytes]) -> bytes:
+    """a pak file of the files: the header, the files one after the other, the directory"""
+    body = b"".join(files.values())
+    directory = b""
+    pos = 12
+    for name, data in files.items():
+        directory += struct.pack("<56sii", name.encode(), pos, len(data))
+        pos += len(data)
+    return b"PACK" + struct.pack("<ii", 12 + len(body), len(directory)) + body + directory
+
+
+def _download_pak(root: Path) -> None:
+    """a pak with a map and a picture: the server's download checks refuse the map (it is not sent from a pak) and send
+    the picture"""
+    files = {"maps/gen_dlpak.bsp": b"a map in a pak", "pics/gen_dlpak.tga": b"a picture in a pak"}
+    write(root, "pak9.pak", _pak(files))
+
+
 def build(root: Path) -> None:
     pal = formats.palette()
     _pictures(root, pal)
@@ -405,3 +423,4 @@ def build(root: Path) -> None:
     _replacements(root)
     _many(root)
     _damaged(root)
+    _download_pak(root)
