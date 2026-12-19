@@ -1053,11 +1053,7 @@ static qboolean Key_Repeat (int key, qboolean down, qboolean layer)
 			return true;
 	}
 	else
-	{
 		key_repeats[key] = 0;
-		if (key == K_MOUSE1)
-			CL_ViewDrag (false);		// a demo's view is turned by hand while the left button is held
-	}
 
 	return false;
 }
@@ -1254,7 +1250,8 @@ static void Key_Uncount (int key)
 ===================
 Key_Released
 
-A key's release: the top layer's, then the -command of a + binding (and of the shifted key's), even in console mode
+A key's release: ends a demo's view drag, the top layer's release, then the -command of a + binding (and of the shifted
+key's), even in console mode
 ===================
 */
 static void Key_Released (int key, unsigned time)
@@ -1263,6 +1260,8 @@ static void Key_Released (int key, unsigned time)
 	char	cmd[1024];
 
 	Key_Uncount (key);
+	if (key == K_MOUSE1)
+		CL_ViewDrag (false);		// a demo's view is turned by hand while the left button is held
 
 //
 // key up events only generate commands if the game key binding is
