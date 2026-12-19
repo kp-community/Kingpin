@@ -13,6 +13,7 @@ that carries the build entry.
 
 | Function | Declared in | What it is for |
 |---|---|---|
+| `cvar_t *Cvar_FindVar (char *var_name)` | `qcommon/qcommon.h` | The console variable of that name, NULL when there is none. Reads upstream's and the game's variables; a downstream gives them starting values only through its defaults file (KP-RFC 0001 section 9). |
 | `void Cbuf_AddText (char *text)` | `qcommon/qcommon.h` | Adds text to the end of the command buffer. Text added while a line of server text runs is server text too. |
 | `qboolean Cmd_FromServer (void)` | `qcommon/qcommon.h` | True while a line of server text runs, including what it runs or queues (an alias, an exec, added text). A command only the player may use asks it each time it is called (KP-RFC 0001 section 10). |
 | `char *Key_KeynumToString (int keynum)` | `client/client.h` | A key's name; a one-character name is in a static buffer, valid until the next call. |
@@ -44,4 +45,5 @@ None.
 
 ### Next release
 
-Interface number 1. Source-stable: `Cbuf_AddText`, `Cmd_FromServer`, `Key_KeynumToString`, `Key_StringToKeynum`.
+Interface number 1. Source-stable: `Cbuf_AddText`, `Cmd_FromServer`, `Cvar_FindVar`, `Key_KeynumToString`,
+`Key_StringToKeynum`.
