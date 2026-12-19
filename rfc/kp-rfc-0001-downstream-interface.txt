@@ -309,11 +309,11 @@ Table of Contents
    what Section 4.5 says of a move, or compatibility between
    separately compiled binaries.
 
-   The list starts empty, except for the functions and extension
-   points present on the main line when this document is published
-   that upstream decides to keep.  Which those are is an open issue
-   (Appendix B).  A function or type enters the list only by a change
-   to the downstream guide merged upstream.
+   The list starts empty, except for the functions, types and extension
+   points present on the main line when this document is published that
+   upstream decides to keep.  Which those are is an open issue
+   (Appendix B).  A function or type enters the list only by a change to
+   the downstream guide merged upstream.
 
    Upstream publishes one interface number for the whole source-stable
    level, the macro KP_DOWNSTREAM_API_VERSION in the public header
@@ -610,17 +610,17 @@ Table of Contents
       o  "Startup" and "Shutdown" are the module's own start and end
          in a program.
 
-      The subject is the upstream term for what changed or is under
-      way (the renderer, the asset sources, the map, the scene, the
-      frame), never the mechanism upstream uses for it or one of its
-      causes.  A name carries no other word of time, such as "Begin",
-      "End", "Before" or "After": where in a phase a call comes is
-      stated by its contract.  Each program names an event in the
+      The subject is the upstream term for what changed or is under way
+      (the renderer, the game folder, the asset sources, the map, the
+      scene, the HUD), never the mechanism upstream uses for it or one
+      of its causes.  A name carries no other word of time, such as
+      "Begin", "End", "Before" or "After": where in a phase a call comes
+      is stated by its contract.  Each program names an event in the
       richest terms it can observe: the engine knows that the game
       folder changed, the renderer only that the sources of its assets
-      did.  Where both programs are told of one event, the point
-      states the order of the two calls.  The prose of this document
-      and the public headers use the same names.
+      did.  Where both programs are told of one event, the point states
+      the order of the two calls.  The prose of this document and the
+      public headers use the same names.
 
    Threads:  The point states on which thread each registered function
       is called.  Unless it states otherwise, that is the program's
@@ -1160,9 +1160,9 @@ Table of Contents
    file, loads a library, starts a program, changes a setting the
    player owns, or sends data off the machine is written to do nothing
    harmful when a server asks for it, and its arguments are checked as
-   network input.  The engine gives a downstream no means of its own
-   to refuse server text for a command; whether it will is an open
-   issue (Appendix B).
+   network input.  A command that only the player may use refuses
+   server text itself, by asking Cmd_FromServer (Section 10); the
+   engine does not put a downstream's command on its refusal list.
 
    Declared origin moves a decision from upstream to the
    downstream.  The engine's checks act on what a source declares
@@ -1370,10 +1370,10 @@ Appendix B.  Open Issues
          the first group even the example of Appendix A stands on
          internal source.
          Resolved in part (2026-12-19): Cmd_FromServer, Cbuf_AddText,
-         Key_KeynumToString and Key_StringToKeynum are on the list;
-         the other candidates are still open.  Cvar_FindVar joins
-         them (Section 9), with the type cvar_t and its members
-         string and value.
+         Cvar_FindVar (Section 9; with the type cvar_t and its
+         members string and value), Key_KeynumToString and
+         Key_StringToKeynum are on the list; the other candidates are
+         still open.
 
    B.2.  Names of the build input and the build file.  Section 8.1
          fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
@@ -1547,7 +1547,7 @@ Appendix B.  Open Issues
          Resolved (2026-12-19): not engine only.  A game-folder change
          frees the renderer's images while the renderer library stays
          initialised, and a map registration frees what was not
-         registered again, so the renderer part's start-up call does
+         registered again, so the renderer part's Startup call does
          not come.  The renderer part receives AssetSourcesChanged,
          after the new sources are in place and before the engine
          part's GameFolderChanged, and both parts receive
