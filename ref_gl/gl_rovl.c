@@ -67,7 +67,7 @@ See the GNU General Public License for more details.
 #endif
 #include "mikktspace.h"
 
-// stb_image's Radiance .hdr reader only, private to this file (gl_imgdec.c keeps its own PNG / JPEG decoder: the dispatch of those is unchanged)
+// stb_image's Radiance .hdr reader only, private to this file (qcommon/fmt_image.c keeps the PNG / JPEG decoder)
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_HDR
@@ -79,7 +79,7 @@ See the GNU General Public License for more details.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
-#include "stb_image.h"
+#include "../qcommon/stb_image.h"
 #if defined _MSC_VER
 #pragma warning (pop)
 #elif defined __GNUC__

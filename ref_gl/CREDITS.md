@@ -29,7 +29,7 @@ the GPL:
 | File | Project | Licence |
 |---|---|---|
 | `ref_gl/cgltf.h` | cgltf 1.15, a glTF 2.0 parser. Copyright (c) 2018-2021 Johannes Kuhlmann; includes jsmn, Copyright (c) 2010 Serge A. Zaitsev | MIT |
-| `ref_gl/stb_image.h` | stb_image 2.34 by Sean Barrett and contributors | MIT or public domain (your choice) |
+| `qcommon/stb_image.h` | stb_image 2.34 by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `ref_gl/stb_image_write.h` | stb_image_write 1.19 by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `ref_gl/mikktspace.c`, `mikktspace.h` | MikkTSpace tangent space generator. Copyright (C) 2011 Morten S. Mikkelsen | zlib |
 
