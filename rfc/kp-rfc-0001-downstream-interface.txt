@@ -1269,6 +1269,9 @@ Appendix A.  Example
    one command at start-up; the second variable announces the module
    to servers:
 
+     #include "qcommon/qcommon.h"
+     #include "qcommon/kpmodule.h"
+
      static void EXAMPLE_Hello_f (void)
      {
          /* Any server can send "example_hello": print only. */
@@ -1310,7 +1313,7 @@ Appendix A.  Example
        |<-(3) Cvar_Get, Cmd_AddCommand --------|
        |--(4) Startup call of "second" ------->| second
        |      ... renderer initialised ...     |
-       |--(5) RendererLoaded ----------------->| example, second
+       |--(5) RendererLoaded ----------------->| second
        |      ... frames ...                   |
        |--(6) Shutdown call of "second" ------>| second
        |--(7) EXAMPLE_Shutdown --------------->| example
@@ -1320,10 +1323,10 @@ Appendix A.  Example
    list; in (3) that module registers its console variables and its
    command, and would register with extension points here.  In (4)
    the engine calls the second module, in the order of the build
-   input.  In (5), once the renderer library is initialised, each
-   module that provides RendererLoaded is called in list order and
-   obtains what it needs from the renderer; the same call comes again
-   after each restart of the renderer.  At exit the engine calls the
+   input.  In (5), once the renderer library is initialised, the
+   modules that provide RendererLoaded, here only "second", are
+   called in list order and obtain what they need from the renderer;
+   the same call comes again after each restart of the renderer.  At exit the engine calls the
    Shutdown calls in reverse order: (6), then (7).
 
    The same engine source configured with the build input empty has
