@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  *     with its casing model and impact sounds (a rejected file prints its errors and one summary line, and its events then do nothing);
  *   - CL_CasingEvent (CL_AnimFireEvents): an eject event of the view weapon becomes a pending ejection at its display time;
  *   - CL_CasingsGun (CL_AddViewWeapon): what the weapon looked like this frame (the port is mapped from it);
- *   - CL_AddCasings (SceneEnd, registered in CL_CasingsInit; the field of view is known): the pending ejections become casings, every casing advances on its own fixed
+ *   - CL_AddCasings (SceneAssembled, registered in CL_CasingsInit; the field of view is known): the pending ejections become casings, every casing advances on its own fixed
  *     steps (the trace is the world and the frame's brush models), impacts make sounds, and the casings are drawn as ordinary entities, last in the list.
  * No casing exists without an X.eject: every hook is a test of a count.
  */
@@ -502,7 +502,7 @@ static void CasHandoff (entity_t *ent, int age_ms, float kk, const kpframe_t *fr
 	VectorCopy (ent->origin, ent->oldorigin);
 }
 
-// SceneEnd: the casings of this scene
+// SceneAssembled: the casings of this scene
 static void CL_AddCasings (void *user, const kpframe_t *frame)
 {
 	cas_view_t	view;
