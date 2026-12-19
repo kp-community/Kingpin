@@ -35,7 +35,7 @@ typedef struct
 typedef struct
 {
 	registrant_t	*reg;
-	int				pointer;	// kppointer_t, or KP_POINTER_GAME
+	int				flags;		// the pointer mode (kppointer_t, or KP_POINTER_GAME) and KP_LAYER_OVER
 } layer_t;
 
 static registrant_t	regs[MAX_UPSTREAM + MAX_REGISTRANTS];	// upstream's first
@@ -171,14 +171,20 @@ void KP_ScreenLayerRemove (int handle)
 	r->handle = 0;
 }
 
-int KP_ScreenLayerPush (int handle, int pointer)
+int KP_ScreenLayerPush (int handle, int flags)
 {
 	registrant_t	*r = Find (handle);
+	int		pointer = flags & KP_LAYER_POINTERMASK;
 	int		i;
 
 	if (!r)
 	{
 		Com_Printf ("screen layers: push of %i, which is not a registered layer, is refused\n", handle);
+		return 0;
+	}
+	if (flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER))
+	{
+		Com_Printf ("screen layers: flags %#x are refused (only a pointer mode and KP_LAYER_OVER)\n", flags);
 		return 0;
 	}
 	if (pointer != KP_POINTER_SYSTEM && pointer != KP_POINTER_OWN && !(pointer == KP_POINTER_GAME && r->upstream))
@@ -205,7 +211,7 @@ int KP_ScreenLayerPush (int handle, int pointer)
 		stack[depth++].reg = r;
 		i = depth - 1;
 	}
-	stack[i].pointer = pointer;
+	stack[i].flags = flags;
 	cls.key_dest = key_menu;
 	return 1;
 }
@@ -247,7 +253,7 @@ int KP_ScreenLayerTop (void)
 
 int KP_ScreenLayerPointer (void)
 {
-	return depth ? stack[depth - 1].pointer : KP_POINTER_GAME;
+	return depth ? stack[depth - 1].flags & KP_LAYER_POINTERMASK : KP_POINTER_GAME;
 }
 
 void KP_ScreenLayersClear (void)
@@ -268,11 +274,22 @@ void KP_ScreenLayersClear (void)
 
 void KP_ScreenLayersDraw (void)
 {
-	registrant_t	*r = Top ();
+	registrant_t	*shown[MAX_STACK];
+	int				handles[MAX_STACK];
 	kpscreen_t		screen;
+	int		i, n = 0;
 
-	if (!r || !r->calls.LayerDrawing)
+	if (!depth)
 		return;
+	// the top layer and the layers it is drawn over, the lowest first; the list is made before any layer draws, as a
+	// LayerDrawing may change the stack
+	for (i = depth - 1; i > 0 && (stack[i].flags & KP_LAYER_OVER); i--)
+		;
+	for (; i < depth; i++, n++)
+	{
+		shown[n] = stack[i].reg;
+		handles[n] = shown[n]->handle;
+	}
 	screen.time = cls.realtime;
 	screen.screen_width = viddef.width;
 	screen.screen_height = viddef.height;
@@ -281,7 +298,12 @@ void KP_ScreenLayersDraw (void)
 	screen.height = (int)(viddef.height / screen.scale);
 	if (screen.scale > 1.0f)
 		re.Set2DScale (screen.scale);
-	r->calls.LayerDrawing (r->user, &screen);
+	for (i = 0; i < n; i++)
+	{
+		// a layer that an earlier one popped or removed is not drawn
+		if (shown[i]->handle == handles[i] && StackIndex (shown[i]) >= 0 && shown[i]->calls.LayerDrawing)
+			shown[i]->calls.LayerDrawing (shown[i]->user, &screen);
+	}
 	if (screen.scale > 1.0f)
 		re.Set2DScale (1);
 }
@@ -321,6 +343,6 @@ void KP_ScreenLayersMouse (float dx, float dy, float x, float y)
 
 	if (!r || !r->calls.MouseMoved)
 		return;
-	scale = stack[depth - 1].pointer == KP_POINTER_SYSTEM ? SCR_MenuScale () : 1.0f;
+	scale = KP_ScreenLayerPointer () == KP_POINTER_SYSTEM ? SCR_MenuScale () : 1.0f;
 	r->calls.MouseMoved (r->user, dx / scale, dy / scale, x / scale, y / scale);
 }
