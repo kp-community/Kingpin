@@ -452,6 +452,18 @@ int Scrap_AllocBlock (int w, int h, int *x, int *y)
 //	Sys_Error ("Scrap_AllocBlock: full");
 }
 
+// the texture coordinates of a scrap picture's first and last texel centres: its rectangle in the block, inset half a texel
+// (image->sl and tl are its left and top edges plus 0.01 texel)
+void Scrap_TexelRange (const image_t *image, float *s0, float *s1, float *t0, float *t1)
+{
+	*s0 = floorf (image->sl * BLOCK_WIDTH) + 0.5f;
+	*t0 = floorf (image->tl * BLOCK_HEIGHT) + 0.5f;
+	*s1 = (*s0 + image->width - 1) / BLOCK_WIDTH;
+	*t1 = (*t0 + image->height - 1) / BLOCK_HEIGHT;
+	*s0 /= BLOCK_WIDTH;
+	*t0 /= BLOCK_HEIGHT;
+}
+
 int	scrap_uploads;
 
 void Scrap_Upload (void)

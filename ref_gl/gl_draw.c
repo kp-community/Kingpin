@@ -427,9 +427,9 @@ Draw_2DQuads
 Refexport slot 40: count quads of four vertices, blended (added with R2D_ADDITIVE), in one batch. Each is drawn as the
 triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. A picture is sampled clamped to its
 edges, and its texture's own wrap mode is put back afterwards (a .props file or a glTF sampler may have set one;
-Draw_TileClear counts on repeat). s and t are the texture's own coordinates: no picture is in the scrap (only
-GL_LoadPic's 8-bit pictures go there, and pictures load as 32-bit or with their own palette). NULL name draws the
-colours alone. A missing picture, verts NULL, count below 1 or a flag bit not defined draws nothing.
+Draw_TileClear counts on repeat). s and t run 0..1 across the picture; a picture in the scrap is sampled inside its
+own rectangle, inset half a texel, with s and t clamped to 0..1 at each vertex. NULL name draws the colours alone.
+A missing picture, verts NULL, count below 1 or a flag bit not defined draws nothing.
 ================
 */
 void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
@@ -438,6 +438,7 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 	image_t				*image = NULL;
 	const r2dvert_t		*quad, *end, *v;
 	GLint				wrap_s = 0, wrap_t = 0;
+	float				s0 = 0, s1 = 1, t0 = 0, t1 = 1, s, t;
 	int					k;
 
 	if (!verts || count < 1 || (flags & ~R2D_ADDITIVE))
@@ -448,6 +449,12 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 		image = Draw_FindPic (name);
 		if (!image)
 			return;
+		if (image->scrap)
+		{
+			if (scrap_dirty)
+				Scrap_Upload ();
+			Scrap_TexelRange (image, &s0, &s1, &t0, &t1);
+		}
 		GL_Bind (image->texnum);
 		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
 		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
@@ -468,7 +475,14 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 		{
 			v = &quad[corners[k]];
 			qglColor4fv (v->rgba);
-			qglTexCoord2f (v->s, v->t);
+			s = v->s;
+			t = v->t;
+			if (image && image->scrap)
+			{
+				s = s0 + (s < 0 ? 0 : s > 1 ? 1 : s) * (s1 - s0);
+				t = t0 + (t < 0 ? 0 : t > 1 ? 1 : t) * (t1 - t0);
+			}
+			qglTexCoord2f (s, t);
 			qglVertex2f (v->x, v->y);
 		}
 	qglEnd ();
