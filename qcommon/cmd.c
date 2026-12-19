@@ -941,6 +941,21 @@ void	Cmd_RemoveCommand (char *cmd_name)
 
 /*
 ============
+Cmd_Exists
+============
+*/
+qboolean Cmd_Exists (char *cmd_name)
+{
+	cmd_function_t	*cmd;
+
+	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
+		if (!strcmp (cmd_name, cmd->name))
+			return true;
+	return false;
+}
+
+/*
+============
 Cmd_CompleteCommand
 ============
 */

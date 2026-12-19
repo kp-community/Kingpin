@@ -60,6 +60,21 @@ int Con_ChatTopY (int *y)
 	return 1;
 }
 
+// the registered commands: the names the test sets (a list ending in NULL)
+static const char	*const *known_commands;
+
+qboolean Cmd_Exists (char *name)
+{
+	int		i;
+
+	for (i = 0; known_commands && known_commands[i]; i++)
+	{
+		if (!strcmp (known_commands[i], name))
+			return true;
+	}
+	return false;
+}
+
 static void Set2DScale (float s)
 {
 	if (num_scales_set < 8)
@@ -1975,6 +1990,306 @@ static void test_log_stale_note (void)
 	KP_ScreenLayerRemove (a);
 }
 
+// ---- menu entries and controls ----
+
+// how many lines the fake log holds from the screen layers
+static int Layer_Lines (void)
+{
+	return Count_Lines ("screen layers: ");
+}
+
+// the registration is refused with one line printed and 0 returned
+static int Entry_Refused (const kpmenuentry_t *e)
+{
+	int		before = Layer_Lines ();
+
+	return KP_MenuEntryAdd (e) == 0 && Layer_Lines () == before + 1;
+}
+
+// the entry with a pointer that is not a kppointer_t is refused
+static int Entry_Refused_Pointer (const kpmenuentry_t *e, int pointer)
+{
+	kpmenuentry_t	copy = *e;
+
+	memcpy (&copy.pointer, &pointer, sizeof(copy.pointer));
+	return Entry_Refused (&copy);
+}
+
+static int Control_Refused (const kpcontrol_t *c)
+{
+	int		before = Layer_Lines ();
+
+	return KP_ControlAdd (c) == 0 && Layer_Lines () == before + 1;
+}
+
+static void test_menu_entry_registration (void)
+{
+	kpmenuentry_t	e;
+	char		label[40];
+	int			a, other, up, h[4], i;
+
+	Start ();
+	fake_module_calling = 0;
+	a = Add_Letter (0);
+	fake_module_calling = 1;
+	other = Add_Letter (1);
+	fake_module_calling = -1;
+	up = KP_ScreenLayerAddUpstream (&full, &letters[2]);
+	fake_module_calling = 0;
+	e = (kpmenuentry_t){ KPMENUENTRY_INIT, .label = "my features", .layer = a, .pointer = KP_POINTER_SYSTEM };
+
+	TEST_CHECK (Entry_Refused (NULL));
+	e.size = (int)offsetof (kpmenuentry_t, pointer);
+	TEST_CHECK (Entry_Refused (&e));
+	e.size = (int)sizeof(e) + 4;
+	TEST_CHECK (Entry_Refused (&e));
+	e.size = (int)sizeof(e);
+	e.label = NULL;
+	TEST_CHECK (Entry_Refused (&e));
+	e.label = "";
+	TEST_CHECK (Entry_Refused (&e));
+	memset (label, 'x', 25);
+	label[25] = 0;
+	e.label = label;
+	TEST_CHECK (Entry_Refused (&e));		// 25 characters
+	label[24] = 0;
+	label[3] = 31;
+	TEST_CHECK (Entry_Refused (&e));
+	label[3] = 127;
+	TEST_CHECK (Entry_Refused (&e));
+	label[3] = 'y';
+	e.layer = 0;
+	TEST_CHECK (Entry_Refused (&e));
+	e.layer = a + 1000;
+	TEST_CHECK (Entry_Refused (&e));
+	e.layer = up;							// upstream's layer is never an entry's
+	TEST_CHECK (Entry_Refused (&e));
+	e.layer = other;						// another module's
+	TEST_CHECK (Entry_Refused (&e));
+	e.layer = a;
+	TEST_CHECK (Entry_Refused_Pointer (&e, 0));
+	TEST_CHECK (Entry_Refused_Pointer (&e, 3));
+	TEST_CHECK (Entry_Refused_Pointer (&e, KP_POINTER_GAME));
+	e.pointer = KP_POINTER_OWN;
+	TEST_CHECK (Layer_Lines () == 15);		// each refusal printed one line
+
+	// accepted: 24 characters is the longest label; the strings are copied
+	for (i = 0; i < 3; i++)
+	{
+		h[i] = KP_MenuEntryAdd (&e);
+		TEST_CHECK (h[i] > 0 && (i == 0 || h[i] > h[i - 1]));
+		label[0] = (char)('A' + i);			// changed after the call
+	}
+	TEST_CHECK (Entry_Refused (&e));		// the fourth
+	TEST_CHECK (strstr (fake_log, "holds 3 entries") != NULL);
+	{
+		kpentryline_t	line;
+
+		TEST_CHECK (KP_MenuEntryLine (0, &line) == 1 && line.handle == h[0]);
+		TEST_CHECK (line.label[0] == 'x' && line.label[3] == 'y' && strlen (line.label) == 24);
+		TEST_CHECK (KP_MenuEntryLine (3, &line) == 0 && KP_MenuEntryLine (-1, &line) == 0);
+	}
+	for (i = 0; i < 3; i++)
+		KP_MenuEntryRemove (h[i]);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (other);
+}
+
+static void test_control_registration (void)
+{
+	static const char *const known[] = { "ex_a", "kpx_a", "+ex_b", "-ex_b", "+ex_c", "kp_x", "KP_x", "x_a", "ex",
+		"exampleab_c", "ex_a b", "ex_a;b", "ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"-ex_d", "ex_e", "ex_f", "ex_g", "ex_h", "ex_i", "ex_", "1x_a", NULL };
+	static const char *const bad[] = { "-ex_b", "kp_x", "KP_x", "x_a", "ex", "exampleab_c", "ex_a b", "ex_a;b",
+		"ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "+ex_c", "-ex_d", "ex_", "1x_a", "ex_zz", "+ex_zz",
+		"", NULL };
+	kpcontrol_t	c = { KPCONTROL_INIT, .label = "vote yes", .command = "ex_a" };
+	char		command[16] = "ex_a";
+	int			h[8], i;
+
+	Start ();
+	known_commands = known;
+	TEST_CHECK (Control_Refused (NULL));
+	c.size = (int)offsetof (kpcontrol_t, command);
+	TEST_CHECK (Control_Refused (&c));
+	c.size = (int)sizeof(c) + 4;
+	TEST_CHECK (Control_Refused (&c));
+	c.size = (int)sizeof(c);
+	c.label = "";
+	TEST_CHECK (Control_Refused (&c));
+	c.label = "vote yes";
+	c.command = NULL;
+	TEST_CHECK (Control_Refused (&c));
+	for (i = 0; bad[i]; i++)
+	{
+		c.command = bad[i];
+		TEST_CHECK_ (Control_Refused (&c), "%s refused", bad[i]);
+	}
+
+	// accepted; the command is copied; one name is a control once, whatever its case
+	c.command = command;
+	h[0] = KP_ControlAdd (&c);
+	TEST_CHECK (h[0] > 0);
+	strcpy (command, "zzzzz");
+	c.command = "EX_A";
+	TEST_CHECK (Control_Refused (&c));
+	TEST_CHECK (strstr (fake_log, "is already a control") != NULL);
+	c.command = "kpx_a";
+	h[1] = KP_ControlAdd (&c);
+	c.command = "+ex_b";					// a pair: +ex_b with -ex_b
+	h[2] = KP_ControlAdd (&c);
+	TEST_CHECK (h[1] > h[0] && h[2] > h[1]);
+	{
+		kpcontrolline_t	line;
+
+		TEST_CHECK (KP_ControlLine (0, &line) == 1 && line.handle == h[0] && !strcmp (line.command, "ex_a")
+			&& !strcmp (line.label, "vote yes"));
+		TEST_CHECK (KP_ControlLine (2, &line) == 1 && !strcmp (line.command, "+ex_b"));
+		TEST_CHECK (KP_ControlLine (3, &line) == 0);
+	}
+	c.command = "ex_e";
+	h[3] = KP_ControlAdd (&c);
+	c.command = "ex_f";
+	h[4] = KP_ControlAdd (&c);
+	c.command = "ex_g";
+	h[5] = KP_ControlAdd (&c);
+	TEST_CHECK (h[3] > 0 && h[4] > 0 && h[5] > 0);
+	c.command = "ex_h";
+	TEST_CHECK (Control_Refused (&c));		// the seventh
+	TEST_CHECK (strstr (fake_log, "holds 6 controls") != NULL);
+	for (i = 0; i < 6; i++)
+		KP_ControlRemove (h[i]);
+	TEST_CHECK (!KP_ControlListed (h[0]));
+	known_commands = NULL;
+}
+
+// one sequence of handles for layers, entries and controls: a handle of one kind given to another kind's function is
+// ignored; registration order survives a removal in the middle, and a handle is not reused
+static void test_menu_handles (void)
+{
+	static const char *const known[] = { "ex_a", "ex_b", "ex_c", "ex_d", NULL };
+	kpmenuentry_t	e = { KPMENUENTRY_INIT, .label = "a", .layer = 0, .pointer = KP_POINTER_SYSTEM };
+	kpcontrol_t		c = { KPCONTROL_INIT, .label = "c", .command = "ex_a" };
+	kpentryline_t	el;
+	kpcontrolline_t	cl;
+	int		layer, eh[3], ch[3], i;
+
+	Start ();
+	known_commands = known;
+	layer = Add_Letter (0);
+	e.layer = layer;
+	eh[0] = KP_MenuEntryAdd (&e);
+	ch[0] = KP_ControlAdd (&c);
+	TEST_CHECK (eh[0] > layer && ch[0] > eh[0]);
+	KP_ScreenLayerRemove (eh[0]);			// not a layer: ignored
+	KP_ScreenLayerRemove (ch[0]);
+	KP_MenuEntryRemove (layer);				// not an entry
+	KP_MenuEntryRemove (ch[0]);
+	KP_ControlRemove (layer);
+	KP_ControlRemove (eh[0]);
+	KP_ControlRemove (0);
+	KP_MenuEntryRemove (-1);
+	TEST_CHECK (KP_ScreenLayerPush (layer, KP_POINTER_SYSTEM) == 1);		// the layer is still registered
+	TEST_CHECK (KP_MenuEntryLine (0, &el) && KP_ControlLine (0, &cl));
+	TEST_CHECK (!KP_ControlListed (eh[0]) && !KP_ControlListed (layer) && KP_ControlListed (ch[0]));
+	TEST_CHECK (!Layer_Lines ());
+
+	e.label = "b";
+	eh[1] = KP_MenuEntryAdd (&e);
+	e.label = "c";
+	eh[2] = KP_MenuEntryAdd (&e);
+	c.command = "ex_b";
+	ch[1] = KP_ControlAdd (&c);
+	c.command = "ex_c";
+	ch[2] = KP_ControlAdd (&c);
+	KP_MenuEntryRemove (eh[1]);
+	KP_ControlRemove (ch[0]);
+	TEST_CHECK (KP_MenuEntryLine (0, &el) && el.handle == eh[0] && KP_MenuEntryLine (1, &el) && el.handle == eh[2]);
+	TEST_CHECK (!KP_MenuEntryLine (2, &el));
+	TEST_CHECK (KP_ControlLine (0, &cl) && cl.handle == ch[1] && KP_ControlLine (1, &cl) && cl.handle == ch[2]);
+	TEST_CHECK (!KP_ControlLine (2, &cl));
+	e.label = "d";
+	i = KP_MenuEntryAdd (&e);
+	TEST_CHECK (i > ch[2]);					// never an old handle
+	KP_MenuEntryRemove (i);
+	KP_MenuEntryRemove (eh[0]);
+	KP_MenuEntryRemove (eh[2]);
+	KP_ControlRemove (ch[1]);
+	KP_ControlRemove (ch[2]);
+	KP_ScreenLayerRemove (layer);
+	known_commands = NULL;
+}
+
+// removing a layer removes the entries that name it, and only them
+static void test_entries_leave_with_layer (void)
+{
+	kpmenuentry_t	e = { KPMENUENTRY_INIT, .label = "one", .pointer = KP_POINTER_SYSTEM };
+	kpentryline_t	line;
+	int		a, b, ea, ea2, eb;
+
+	Start ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	e.layer = a;
+	ea = KP_MenuEntryAdd (&e);
+	e.layer = b;
+	eb = KP_MenuEntryAdd (&e);
+	e.layer = a;
+	ea2 = KP_MenuEntryAdd (&e);
+	TEST_CHECK (ea > 0 && eb > 0 && ea2 > 0);
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (KP_MenuEntryLine (0, &line) && line.handle == eb && !KP_MenuEntryLine (1, &line));
+	TEST_CHECK (KP_MenuEntryPush (ea) == 0 && KP_MenuEntryPush (ea2) == 0);
+	TEST_CHECK (!Layer_Lines ());
+	KP_ScreenLayerRemove (b);
+	TEST_CHECK (!KP_MenuEntryLine (0, &line));
+}
+
+// choosing an entry pushes its layer over the menu; a layer stacked under the menus leaves first (LayerPopped once)
+static void test_menu_entry_push (void)
+{
+	kpmenuentry_t	e = { KPMENUENTRY_INIT, .label = "feat", .pointer = KP_POINTER_OWN };
+	int		a, u1, u2, eh;
+
+	Start ();
+	fake_module_calling = 0;
+	a = Add_Letter (0);
+	e.layer = a;
+	eh = KP_MenuEntryAdd (&e);
+	fake_module_calling = -1;
+	u1 = KP_ScreenLayerAddUpstream (&full, &letters[1]);
+	u2 = KP_ScreenLayerAddUpstream (&full, &letters[2]);
+	TEST_CHECK (KP_MenuEntryPush (0) == 0 && KP_MenuEntryPush (a) == 0);
+
+	KP_ScreenLayerPush (u1, KP_POINTER_GAME);
+	TEST_CHECK (KP_MenuEntryPush (eh) == 1);
+	TEST_CHECK (KP_ScreenLayerOnTop (a) && KP_ScreenLayerDepth () == 2);
+	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_OWN);
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "bd ad ") == 0);		// the menu under it is drawn first
+
+	// the layer stacked lower, under two of upstream's layers: popped, then over the one that chose it
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (u1, KP_POINTER_GAME);
+	KP_ScreenLayerPush (u2, KP_POINTER_GAME);
+	ev_log[0] = 0;
+	TEST_CHECK (KP_MenuEntryPush (eh) == 1);
+	TEST_CHECK (strcmp (ev_log, "ax ") == 0);
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && KP_ScreenLayerOnTop (a) && KP_ScreenLayerStacked (u1) &&
+		KP_ScreenLayerStacked (u2));
+	TEST_CHECK (KP_ScreenLayerPointer () == KP_POINTER_OWN);
+	ev_log[0] = 0;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (strcmp (ev_log, "cd ad ") == 0);
+	KP_ScreenLayersClear (1);
+
+	// the entry left with its layer
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (KP_MenuEntryPush (eh) == 0);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -2022,5 +2337,11 @@ TEST_LIST = {
 	{ "log_note_game_band", test_log_note_game_band },
 	{ "log_steps_full", test_log_steps_full },
 	{ "log_stale_note", test_log_stale_note },
+
+	{ "menu_entry_registration", test_menu_entry_registration },
+	{ "control_registration", test_control_registration },
+	{ "menu_handles", test_menu_handles },
+	{ "entries_leave_with_layer", test_entries_leave_with_layer },
+	{ "menu_entry_push", test_menu_entry_push },
 	{ NULL, NULL }
 };
