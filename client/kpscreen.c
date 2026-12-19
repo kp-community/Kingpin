@@ -27,6 +27,7 @@ typedef struct
 {
 	int				handle;		// 0: a free entry
 	qboolean		upstream;
+	int				module;		// the module whose call registered it (KP_ModuleCalling), -1 for none
 	kpscreenlayer_t	calls;		// a full struct: the members past the registrant's size are NULL
 	void			*user;
 } registrant_t;
@@ -41,6 +42,7 @@ static registrant_t	regs[KP_MAX_UPSTREAM_LAYERS + MAX_REGISTRANTS];	// upstream'
 static int			last_handle;	// handles are never reused
 static layer_t		stack[MAX_STACK];
 static int			depth;
+static int			detach_added;	// KP_ModulesAddDetach has been called
 static byte			held[256];		// the keys whose press the top layer received and whose release it has not
 
 static registrant_t *Find (int handle)
@@ -75,6 +77,23 @@ static registrant_t *Top (void)
 	return depth ? stack[depth - 1].reg : NULL;
 }
 
+// a module's Shutdown has ended: its layers are removed (KP_ModulesAddDetach)
+static void RemoveModule (int module)
+{
+	int		i, n = 0;
+
+	for (i = KP_MAX_UPSTREAM_LAYERS; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
+	{
+		if (regs[i].handle && regs[i].module == module)
+		{
+			KP_ScreenLayerRemove (regs[i].handle);
+			n++;
+		}
+	}
+	if (n)
+		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
+}
+
 // the member's value when the registration's size reaches it, else NULL
 #define CALL_OF(layer, m)	((layer)->size >= (int)CALL_END (m) ? (layer)->m : NULL)
 
@@ -96,6 +115,11 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 		Com_Printf ("screen layers: the table holds %i layers, one more is not added\n", count);
 		return 0;
 	}
+	if (first && !detach_added)
+	{
+		KP_ModulesAddDetach (RemoveModule);
+		detach_added = 1;
+	}
 	r = &regs[i];
 	memset (&r->calls, 0, sizeof(r->calls));
 	r->calls.size = (int)sizeof (r->calls);
@@ -108,6 +132,7 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 	r->calls.LayerPopped = CALL_OF (layer, LayerPopped);
 	r->user = user;
 	r->upstream = first == 0;
+	r->module = r->upstream ? -1 : KP_ModuleCalling ();		// upstream's own belong to no module
 	r->handle = ++last_handle;
 	return r->handle;
 }

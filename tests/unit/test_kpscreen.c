@@ -19,6 +19,9 @@ See the GNU General Public License for more details.
 
 // fakes.h (which includes qcommon.h, as client.h does)
 extern char	fake_log[8192];
+extern int	fake_module_calling;
+extern void	(*fake_detach) (int module);
+extern int	fake_detach_count;
 void Fake_Reset (void);
 
 // what kpscreen.c reads of the client
@@ -783,6 +786,40 @@ static void test_push_during_calls (void)
 	KP_ScreenLayerRemove (x);
 }
 
+// a registration made during module m's call (-1: none) is removed by that module's detach, off the stack with its keys
+// cancelled and no LayerPopped, and only by it
+static void test_detach (void)
+{
+	int		h[4];
+
+	Start ();
+	fake_module_calling = 0;
+	h[0] = Add_Letter (0);
+	h[1] = Add_Letter (1);
+	fake_module_calling = 1;
+	h[2] = Add_Letter (2);
+	fake_module_calling = -1;
+	h[3] = Add_Letter (3);
+	TEST_CHECK (fake_detach_count == 1 && fake_detach);		// once, with the first registration of the process
+	KP_ScreenLayerPush (h[3], KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (h[2], KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (h[0], KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (h[1], KP_POINTER_SYSTEM);		// module 0's layers on top
+	KP_ScreenLayersKey ('j', 1, 0);						// held by the top
+	ev_log[0] = 0;
+	fake_detach (7);									// a module with no layer
+	TEST_CHECK (KP_ScreenLayerDepth () == 4 && !ev_log[0]);
+	fake_detach (0);
+	TEST_CHECK (!strcmp (ev_log, "bc106 "));				// the top's key cancelled, no LayerPopped
+	TEST_CHECK (KP_ScreenLayerDepth () == 2 && KP_ScreenLayerStacked (h[2]) && KP_ScreenLayerStacked (h[3]));
+	TEST_CHECK (!KP_ScreenLayerStacked (h[0]) && !KP_ScreenLayerStacked (h[1]));
+	TEST_CHECK (KP_ScreenLayerPush (h[0], KP_POINTER_SYSTEM) == 0);		// no longer registered
+	fake_detach (1);
+	TEST_CHECK (KP_ScreenLayerDepth () == 1 && KP_ScreenLayerOnTop (h[3]));		// the unattached stays
+	KP_ScreenLayerRemove (h[3]);
+	TEST_CHECK (KP_ScreenLayerDepth () == 0 && cls.key_dest == key_game);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -797,5 +834,6 @@ TEST_LIST = {
 	{ "changes_during_calls", test_changes_during_calls },
 	{ "draw_over_changes", test_draw_over_changes },
 	{ "push_during_calls", test_push_during_calls },
+	{ "detach", test_detach },
 	{ NULL, NULL }
 };

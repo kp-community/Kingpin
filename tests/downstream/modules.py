@@ -49,6 +49,8 @@ TAG = "downstream: "
 DEBUG = "log_level debug"  # the structured log (last-run.log) holds upstream's developer lines
 LOG = "last-run.log"
 REMOVED = "frame events: "  # upstream's developer line when it removes what a module left at its Shutdown call
+# upstream's line (developer 1) for the second module's layer
+LAYER_REMOVED = "screen layers: 1 layers of module 1 removed"
 COMMAND = "example_hello"  # the example module's command
 IDENTITY = ("Example Kingpin: Kingpin release", " example 0.1+")  # the example's identity on the start-up line
 UPSTREAM = "Kingpin release"
@@ -106,6 +108,19 @@ def frame_problem(lines: list[str], modules: list[str]) -> str | None:
     return "Shutdown calls and what was removed after them: want " + " | ".join(want) + ", got " + " | ".join(got)
 
 
+def layer_problem(lines: list[str], modules: list[str]) -> str | None:
+    """None when upstream removed the second module's screen layer right after its Shutdown call (the line comes between
+    the second module's Shutdown line and the first's); a build without modules prints no such line"""
+    got = [i for i, line in enumerate(lines) if LAYER_REMOVED in line]
+    if not modules:
+        return None if not got else "a build without modules removed a screen layer"
+    shut = [i for i, line in enumerate(lines) if TAG + "example_second shutdown" in line]
+    first = [i for i, line in enumerate(lines) if TAG + "example shutdown" in line]
+    if len(got) == 1 and shut and first and shut[0] < got[0] < first[0]:
+        return None
+    return f"the screen layer's removal ({LAYER_REMOVED!r}) is not between the modules' Shutdown lines"
+
+
 def each(modules: list[str], call: str, *, reverse: bool = False) -> list[str]:
     """call in every module that has it, in list order or reversed"""
     order = list(reversed(modules)) if reverse else modules
@@ -159,7 +174,7 @@ def dedicated_problem(output: list[str], log: list[str], modules: list[str]) -> 
         return f"a build without modules knows {COMMAND}"
     if modules and greeting(output) != str(PLAYER):
         return f"{GREETING} is {greeting(output)!r}: the player's config.cfg must win over the defaults file"
-    return frame_problem(log, modules)
+    return frame_problem(log, modules) or layer_problem(log, modules)
 
 
 def dedicated(a: argparse.Namespace, modules: list[str]) -> int:

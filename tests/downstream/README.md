@@ -41,6 +41,11 @@ The first module's frame event also has a SceneAssembled call that reads each of
 `KP_SceneEntityCount` and `KP_SceneEntity` (with its info) and calls `KP_SceneEntityHide` with no entry, which does
 nothing: a link check, so that the build shows the three compile and link for a module; no test reads the result.
 
+The second module also registers a screen layer in `Startup` and leaves it at `Shutdown`. `downstream.dedicated` runs
+with `developer 1` and `log_level debug`, and checks in the log file that upstream's line
+`screen layers: 1 layers of module 1 removed` comes after the second module's `Shutdown` line and before the first
+module's. (The Windows engine test reads `qconsole.log`, which has no debug lines.)
+
 The renderer parts and the client's calls are not run on Linux: `kpreplay` is Windows only, and the Linux test is a
 dedicated server. Without `KP_MESA_DIR` the renderer parts' `AssetSourcesChanged` and the order between the two
 programs' calls are not recorded.

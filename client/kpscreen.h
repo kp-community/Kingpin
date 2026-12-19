@@ -43,19 +43,11 @@ See the GNU General Public License for more details.
  *   LayerPopped     the layer left the stack: popped by its module, by a push of a layer below it, or cleared with
  *                   the rest of the stack (the console opened, the client disconnected). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
- * Input: every key, character and mouse motion goes to the top layer only, which cannot hand it on to the layers
- * below it. Escape goes to the layer too: a layer that should close on it pops itself.
- *
- * What the engine keeps for itself, before any layer:
- *   - the console key: it opens the console (or closes it), which takes every layer off the stack;
- *   - F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any
- *     other key);
- *   - a key's release still ends the binding of a key pressed for the game (-attack), whichever layer is on top;
- *   - the arrow keys are also sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a
- *     server runs in this process; the layer gets them as well;
- *   - F12 quits when win_f12quit is set;
- *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) take every layer off the
- *     stack, as the console does.
+ * Input: the engine decides where input goes, and a layer claims input only by being on the stack: every key,
+ * character and mouse motion goes to the top layer only, which cannot hand it on to the layers below it. A layer is
+ * pushed and popped as a menu is. Escape goes to the layer too: a layer that should close on it pops itself. A layer
+ * that received the press of a key or mouse button receives its release, or a KeyCancelled when the window loses the
+ * input focus or the layer leaves the top of the stack, so that no press is left held.
  *
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. In both modes the mouse is free
  * (the game does not turn the view by it) and the layer gets the system pointer's positions (MouseMoved, and
@@ -68,10 +60,12 @@ See the GNU General Public License for more details.
  * converted with screen->scale (pixels divided by it gives the layer's units); each layer starts in
  * screen->scale (a layer that set its own does not leave it to the next), and the scale is 1 after the last.
  *
- * Registration: KP_ScreenLayerAdd, from one of its start-up list calls (Startup), with the struct begun by
- * KPSCREENLAYER_INIT. The table keeps a copy. A member that does not lie within size reads as NULL, and a NULL call is
- * not made. Refused, with one line printed and 0 returned: a size below the end of LayerDrawing or above
- * sizeof (kpscreenlayer_t), and any registration while the table is full.
+ * Registration: KP_ScreenLayerAdd, with the struct begun by KPSCREENLAYER_INIT. A module registers its layer in its
+ * start-up list calls (KP-RFC 0001 section 8.2) and pushes or pops it later through the handle; a push from a key
+ * binding or a command is a use, not a registration. The table keeps a copy. A registration made outside the modules'
+ * calls is upstream's own: it belongs to no module and is not removed at a module's Shutdown call. A member that does
+ * not lie within size reads as NULL, and a NULL call is not made. Refused, with one line printed and 0 returned: a
+ * size below the end of LayerDrawing or above sizeof (kpscreenlayer_t), and any registration while the table is full.
  * Stack: KP_ScreenLayerPush puts the layer on top and returns 1 only when the layer is on top as it returns. A layer
  * is on the stack at most once: pushing one that is already there takes off the layers above it (each gets
  * LayerPopped), and its new pointer mode applies. KP_ScreenLayerPop takes the layer off wherever it is; the layers
@@ -83,6 +77,17 @@ See the GNU General Public License for more details.
  * one below it if it was pushed so too: the drawing starts at the lowest layer that every layer above it is pushed
  * over, and goes up to the top. Input goes to the top only.
  * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack.
+ * What the engine keeps for itself, before any layer (the layer on top gets the input in place of the game, except
+ * this):
+ *   - the console key: it opens the console (or closes it), which takes every layer off the stack;
+ *   - F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any
+ *     other key);
+ *   - a key's release still ends the binding of a key pressed for the game (-attack), whichever layer is on top;
+ *   - the arrow keys are also sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a
+ *     server runs in this process; the layer gets them as well;
+ *   - F12 quits when win_f12quit is set;
+ *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) take every layer off the
+ *     stack, as the console does.
  * Names: LayerDrawing is called during the drawing of the screen; the other calls once their event has happened.
  * Threads: the main thread only, for the calls and for the functions below.
  * Errors: a registrant never ends by Com_Error, its own or one raised by an upstream function it calls; it prints its
@@ -92,8 +97,9 @@ See the GNU General Public License for more details.
  * Changes during a call: a registrant may push, pop, add and remove layers from any of its calls, its own included;
  * the call that is running ends normally, and the next event goes to whichever layer is then on top.
  * Detach: KP_ScreenLayerRemove with the handle KP_ScreenLayerAdd returned; the layer leaves the stack if it is on it
- * (cancelling its keys, without LayerPopped) and is not called again. Upstream is to remove a module's remaining
- * registrants at its Shutdown call once the start-up list calls modules; until then a module removes its own there.
+ * (cancelling its keys, without LayerPopped) and is not called again. After a module's Shutdown call upstream removes
+ * the layers the module registered, taking any that are on the stack off it in the same way, so that a module need
+ * not remove them there. A layer that belongs to no module is removed only by KP_ScreenLayerRemove.
  * Layers stay registered, and on the stack, across a renderer restart and a map change.
  * Cost when unused: while no layer is on the stack, a test of the stack for each key, character, mouse motion and
  * frame.

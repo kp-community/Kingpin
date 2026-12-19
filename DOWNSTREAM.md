@@ -38,6 +38,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 | Extension point | Header | Macro | What it is for |
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
+| Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top. |
 
 ### Agreed, not yet offered
 
@@ -45,21 +46,6 @@ What upstream and downstreams have agreed for the initial points before their he
 Upstream changes an entry only with an entry in the change section below. When a point is offered, its header carries
 the agreement and the entry here is removed. The fourth initial point, asset sources, is specified in KP-RFC 0001
 section 11.
-
-**Screen layers** (`KP_HAVE_SCREEN_LAYERS`). A module registers a layer on the engine's menu stack, the same stack
-upstream's own menus use.
-
-- While a layer is on top of the stack it receives key, character, mouse movement, mouse button and mouse wheel input
-  in place of the game, except what the engine keeps for itself, which the header lists. It draws after the game's
-  view each frame through the renderer tables' 2D drawing.
-- The layer is pushed and popped as a menu is; the engine decides where input goes, and a layer claims input only by
-  being on the stack.
-- A layer that received the press of a key or mouse button receives its release, or a cancel when the window loses
-  the input focus or the layer leaves the top of the stack, so that no press is left held.
-- When it is pushed a layer says whether it uses the system's pointer, shown, with mouse positions on the screen, or
-  draws its own, with the system's pointer hidden; the engine applies that while the layer is on top and restores the
-  game's mouse mode when it leaves.
-- All calls are on the main thread.
 
 **Entity pose data** (`KP_HAVE_ENTITY_POSE_DATA`). A module supplies the pose of a model for an entity in place of the pose the renderer would
 compute from the entity's animation frames.
@@ -138,3 +124,5 @@ none while a game is paused, except the one rebuild a video change forces. It al
 `KP_SceneEntityCount`, `KP_SceneEntity` and `KP_SceneEntityHide` (read, change and hide the scene's entries, with the
 info record `kpsceneentity_t` and `KPSCENEENTITY_INIT`, and `KP_SCENE_*` and `KP_SCENE_PART_*` for what an entry is),
 and `playernum` at the end of `kpframe_t` (in SceneAssembling, SceneAssembled and HudDrawing).
+
+Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`).

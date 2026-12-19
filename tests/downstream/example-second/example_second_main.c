@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 /*
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
- * registers a frame event and does not remove it at Shutdown, which upstream does.
+ * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -30,11 +30,24 @@ static void EXAMPLE_SecondHudDrawing (void *user, const kpframe_t *frame)
 static const kpframeevents_t	EXAMPLE_SecondFrameEvents = { KPFRAMEEVENTS_INIT, .HudDrawing = EXAMPLE_SecondHudDrawing };
 #endif
 
+#ifdef KP_HAVE_SCREEN_LAYERS
+// does nothing: the test looks at the registration
+static void EXAMPLE_SecondLayerDrawing (void *user, const kpscreen_t *screen)
+{
+}
+
+static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
+	.LayerDrawing = EXAMPLE_SecondLayerDrawing };
+#endif
+
 static void EXAMPLE_SecondStartup (void)
 {
 	Com_Printf ("downstream: example_second startup\n");
 #ifdef KP_HAVE_FRAME_EVENTS
 	KP_FrameEventsAdd (&EXAMPLE_SecondFrameEvents, NULL);
+#endif
+#ifdef KP_HAVE_SCREEN_LAYERS
+	KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
 #endif
 }
 
