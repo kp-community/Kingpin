@@ -17,6 +17,9 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
 
 Report a security problem privately, as [SECURITY.md](SECURITY.md) says; other bugs go to the issues.
 
+Building your own project on this engine: [DOWNSTREAM.md](DOWNSTREAM.md) says what is frozen, what is promised and
+how to add your own code.
+
 ## History
 
 - **First commit** (tag `quake2-3.19`): id Software's Quake II 3.19 source as released under the GPL on December 21,
