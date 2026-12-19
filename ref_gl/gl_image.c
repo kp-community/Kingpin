@@ -2998,6 +2998,7 @@ void GL_FreeImages (void)
 	}
 	memset (scrap_allocated, 0, sizeof(scrap_allocated));
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+	R_ModulesAssetSourcesChanged ();	// the downstream modules drop what they held of the old folder's images
 }
 
 

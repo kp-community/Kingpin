@@ -1870,6 +1870,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	if ( gl_error != GL_NO_ERROR )
 		ri.Con_Printf (PRINT_ALL, "glGetError() = 0x%x\n", gl_error);
 
+	R_ModulesStartup ();
+
 	return true;
 }
 
@@ -1882,6 +1884,7 @@ Models release their GL buffers before the GL layer goes; the context goes last.
 */
 void R_Shutdown (void)
 {
+	R_ModulesShutdown ();
 	Prof_Shutdown ();
 	FX_Shutdown ();
 	POST_Shutdown ();

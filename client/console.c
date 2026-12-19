@@ -1270,8 +1270,8 @@ void Con_DrawConsole (float frac)
 			lines = ConVH ();
 	}
 
-	// the release (qcommon.h KP_RELEASE), right-aligned where the original's five-character "v1.21" ended
-	Com_sprintf (version, sizeof(version), "v%s", KP_RELEASE);
+	// the release (Com_ReleaseText), right-aligned where the original's five-character "v1.21" ended
+	Com_sprintf (version, sizeof(version), "v%s", Com_ReleaseText ());
 	for (x=0 ; x<strlen(version) ; x++)
 		Con_DrawGlyph ((int)(ConVW()*(1.0/con_mul) - con_mul*20 + 8 - 8*(int)strlen(version) +x*8), (int)(lines*(1.0/con_mul) - con_mul*4 - 8), version[x], CON_COLOR_ALT, CON_GLYPH_SCALE, 1.0f);
 

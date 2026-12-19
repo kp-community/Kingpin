@@ -8,8 +8,13 @@
 #include "kp_files.h"
 #include "resource.h"
 #include "../ref_gl/ref_version.h"
+#include "../qcommon/kpidentity.h"
 
+#ifdef KP_ID_ICON
+IDI_ICON1 ICON KP_ID_ICON
+#else
 IDI_ICON1 ICON "kingpin.ico"
+#endif
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION		KP_BUILD_MAJOR, KP_BUILD_MINOR, KP_BUILD_PATCH, 0
@@ -24,8 +29,12 @@ BEGIN
 	BEGIN
 		BLOCK "040904B0"
 		BEGIN
+#ifdef KP_ID_NAME
+			VALUE "ProductName",		KP_ID_NAME
+#else
 			VALUE "ProductName",		REF_PRODUCT_NAME
-			VALUE "ProductVersion",		KP_BUILD_RELEASE "+" KP_BUILD_REVISION
+#endif
+			VALUE "ProductVersion",		KP_BUILD_RELEASE KP_ID_RELEASE_TAIL "+" KP_BUILD_REVISION
 			VALUE "FileVersion",		KP_BUILD_RELEASE
 			VALUE "FileDescription",	"Engine for Kingpin: Life of Crime"
 			VALUE "InternalName",		"kingpin"

@@ -1,0 +1,2 @@
+kp_downstream_module(twice)
+kp_downstream_module(twice_again)

@@ -41,6 +41,7 @@ See the GNU General Public License for more details.
 #include "gl_imgenc.h"
 #include "gl_crash.h"
 #include "ref_build.h"
+#include "../qcommon/kpidentity.h"
 
 #ifdef _WIN32	// the whole of the problem reports is Windows-only; other platforms get the entry points at the end, doing nothing
 
@@ -168,7 +169,7 @@ const char *CR_BuildString (void)
 		char	pdb[64];
 
 		CR_PdbId (pdb, sizeof (pdb));
-		wsprintfA (cr_build, REF_PRODUCT_NAME " " REF_VERSION_STRING " (%s, MSVC %lu, pdb %s)", REF_BUILD_REVISION,
+		wsprintfA (cr_build, KP_ID_NAME_PREFIX REF_PRODUCT_NAME " " REF_VERSION_STRING " (%s, MSVC %lu, pdb %s)", REF_BUILD_REVISION,
 			(DWORD)_MSC_FULL_VER, pdb);
 	}
 	return cr_build;
@@ -585,7 +586,7 @@ static void CR_WriteCrash (int inline_write)
 
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text (REF_PRODUCT_NAME " crash report\r\n\r\n");
+	CR_Text (KP_ID_NAME_PREFIX REF_PRODUCT_NAME " crash report\r\n\r\n");
 	CR_Text ("exception  %08lX %s\r\n", er->ExceptionCode, CR_CodeName (er->ExceptionCode));
 	if (CR_ModuleOf ((DWORD_PTR)er->ExceptionAddress, &base, name, sizeof (name)))
 		CR_Text ("address    %s+0x%08lX\r\n", name, (DWORD)((DWORD_PTR)er->ExceptionAddress - base));
@@ -894,7 +895,7 @@ static void CR_Previous (const char *file)
 		return;
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text (REF_PRODUCT_NAME " report: the previous session ended unexpectedly\r\n\r\n");
+	CR_Text (KP_ID_NAME_PREFIX REF_PRODUCT_NAME " report: the previous session ended unexpectedly\r\n\r\n");
 	CR_Text ("The game stopped without shutting the renderer down and the renderer saw no crash of its own. ");
 	if (old.exitnote[0])
 		CR_Text ("It exited normally from Windows' point of view (see \"exit\" below and the stack at exit).\r\n\r\n");
@@ -908,7 +909,7 @@ static void CR_Previous (const char *file)
 }
 
 static const char cr_readme[] =
-	REF_PRODUCT_NAME " problem reports\r\n\r\n"
+	KP_ID_NAME_PREFIX REF_PRODUCT_NAME " problem reports\r\n\r\n"
 	"Each folder here is one problem: a crash, a fatal error, a session that ended unexpectedly, or a report made\r\n"
 	"with the r_bugreport console command. To report a problem, zip the folder and attach it to your bug report, with what\r\n"
 	"you were doing. Nothing is ever sent anywhere by the renderer.\r\n\r\n"
@@ -1050,7 +1051,7 @@ static void CR_SysError (int err_level, char *fmt, ...)
 		{
 			cr_textlen = 0;
 			cr_text[0] = 0;
-			CR_Text (REF_PRODUCT_NAME " report: a fatal error ended the game\r\n\r\n");
+			CR_Text (KP_ID_NAME_PREFIX REF_PRODUCT_NAME " report: a fatal error ended the game\r\n\r\n");
 			CR_Text ("error      %s\r\n", text);
 			CR_Text ("\r\nstack at the error (code addresses, newest first; * = renderer):\r\n");
 			CR_StackList (0, &here, (const DWORD_PTR *)((NT_TIB *)NtCurrentTeb ())->StackBase, cr_stack, sizeof (cr_stack));
@@ -1309,7 +1310,7 @@ static void CR_BugReport_f (void)
 
 	cr_textlen = 0;
 	cr_text[0] = 0;
-	CR_Text (REF_PRODUCT_NAME " problem report (r_bugreport)\r\n\r\n");
+	CR_Text (KP_ID_NAME_PREFIX REF_PRODUCT_NAME " problem report (r_bugreport)\r\n\r\n");
 	if (ri.Cmd_Argc () > 1)
 	{
 		CR_Text ("note      ");
@@ -1509,7 +1510,7 @@ void CR_Stop (void)
 		{
 			cr_textlen = 0;
 			cr_text[0] = 0;
-			CR_Text (REF_PRODUCT_NAME " report: the game shut down after an exception the renderer did not count as its own crash\r\n\r\n");
+			CR_Text (KP_ID_NAME_PREFIX REF_PRODUCT_NAME " report: the game shut down after an exception the renderer did not count as its own crash\r\n\r\n");
 			CR_TextRecord (cr);
 			Com_sprintf (path, sizeof (path), "%s\\report.txt", dir);
 			CR_WriteFile (path, cr_text, cr_textlen);
@@ -1592,7 +1593,7 @@ BOOL WINAPI DllMain (HINSTANCE inst, DWORD reason, LPVOID reserved)
 
 const char *CR_BuildString (void)
 {
-	return REF_PRODUCT_NAME " " REF_VERSION_STRING " (" REF_BUILD_REVISION ", " CR_COMPILER ")";
+	return KP_ID_NAME_PREFIX REF_PRODUCT_NAME " " REF_VERSION_STRING " (" REF_BUILD_REVISION ", " CR_COMPILER ")";
 }
 
 void CR_HookImports (void)

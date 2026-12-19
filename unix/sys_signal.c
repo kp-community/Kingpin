@@ -42,6 +42,7 @@ See the GNU General Public License for more details.
 #include <unistd.h>
 #include "../qcommon/qcommon.h"
 #include "kp_build.h"
+#include "../qcommon/kpidentity.h"
 #include "unix_local.h"
 
 // GCC defines a macro for each sanitizer, Clang answers __has_feature
@@ -84,7 +85,7 @@ static int Crash_Open (const char *line)
 	if (fd >= 0)
 	{
 		Crash_Write (fd, line);
-		Crash_Write (fd, "\nbuild " KP_RELEASE "+" KP_BUILD_REVISION "\n");
+		Crash_Write (fd, "\nbuild " KP_ID_NAME_PREFIX KP_RELEASE "+" KP_BUILD_REVISION "\n");
 	}
 	return fd;
 }

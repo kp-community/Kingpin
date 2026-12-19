@@ -512,6 +512,7 @@ void CL_PrepRefresh (void)
 	re.SetEnvironmentMap (density, fogval, density2, fogval2);
 
 	CL_CasingsLoad ();		// the X.eject files of the map's weapons, with the map
+	KP_ModulesMapRegistering ();	// the downstream modules register again what they keep
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();

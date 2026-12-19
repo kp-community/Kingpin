@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qcommon.h"
 #include "kptimescale.h"
 #include "kp_build.h"	// build\gen: the commit this build comes from
+#include "kpidentity.h"
 #include <setjmp.h>
 
 /* data defined in this file */
@@ -364,6 +365,7 @@ void Com_Quit (void)
 {
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
+	KP_ModulesShutdown ();	// downstream modules, while the server and the client still run
 	SV_Shutdown ("Server quit\n", false);
 	CL_Shutdown ();
 
@@ -403,6 +405,12 @@ int Com_VersionNumber (void)
 	const char	*dot = strchr (KP_RELEASE, '.');
 
 	return atoi (KP_RELEASE) * 100 + (dot ? atoi (dot + 1) : 0);
+}
+
+// the release as players see it: KP_RELEASE, and a downstream build's version suffix after a space (kpidentity.h)
+const char *Com_ReleaseText (void)
+{
+	return KP_RELEASE KP_ID_RELEASE_TAIL;
 }
 
 const char *Com_VersionString (void)
@@ -835,7 +843,10 @@ void Qcommon_Init (int argc, char **argv)
 
 	FS_InitFilesystem ();
 
+	KP_ModulesStartup ();	// downstream modules: their commands and cvars exist before the config files run
+
 	Cbuf_AddText ("exec default.cfg\n");
+	KP_ModulesDefaults ();	// the downstream modules' defaults files, before the player's config.cfg
 	Cbuf_AddText ("exec config.cfg\n");
 
 	Cbuf_AddEarlyCommands (true);
@@ -866,7 +877,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	s = va("%s %s %s %s", Com_VersionString (), CPUSTRING, "Sep  5 1999", BUILDSTRING);
 	Cvar_Get ("version", s, CVAR_SERVERINFO|CVAR_NOSET);
-	Com_Printf ("Kingpin release %s+%s (version %s)\n", KP_RELEASE, KP_BUILD_REVISION, s);
+	Com_Printf ("%sKingpin release %s+%s (version %s)\n", KP_ID_NAME_PREFIX, Com_ReleaseText (), KP_BUILD_REVISION, s);
 
 
 	if (dedicated->value)

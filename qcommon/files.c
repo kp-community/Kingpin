@@ -1339,7 +1339,7 @@ void FS_ExecAutoexec (void)
 FS_SetGamedir
 
 Sets the gamedir and path to a different directory, after writing the configuration to the one being left and
-CL_GamedirChange.
+CL_GamedirChange; then CL_GamedirChanged.
 ================
 */
 void FS_SetGamedir (char *dir)
@@ -1400,6 +1400,8 @@ void FS_SetGamedir (char *dir)
 		FS_AddHomeDirectory (dir);
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
+	CL_GamedirChanged ();
+	KP_ModulesGameFolderChanged ();
 }
 
 

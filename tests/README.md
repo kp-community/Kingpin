@@ -27,6 +27,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 | `replay/hashes/windows-retail/` | the retail scenes' hash files |
 | `host/`, `game/` | the headless test host and its stub game (see "The headless test host") |
 | `unit/` | the unit tests, one program per unit, with Acutest (see "Unit tests") |
+| `downstream/` | the build entry for downstream projects and its example downstream (`downstream/README.md`) |
 | `pyproject.toml` | the settings of the Python checks |
 
 ## Building and running
@@ -1314,3 +1315,8 @@ The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, w
 fails in `linux-gcc`, the job plays the client scenes again with `--explain` (it checks out the whole history for that)
 and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same for the
 server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on Linux.
+
+Every Windows and Linux job then configures a second build tree, `build/<preset>-downstream`, with the example
+downstream built in (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with
+warnings as errors and runs `ctest -L downstream` there: the modules' calls on that compiler and platform
+(`downstream/README.md`).

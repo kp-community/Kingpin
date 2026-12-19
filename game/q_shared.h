@@ -331,6 +331,7 @@ CVARS (console variables)
 #define	CVAR_LATCH		16	// save changes until server restart
 
 // nothing outside the Cvar_*() functions should modify these fields!
+// Source-stable (DOWNSTREAM.md): string and value, with their meaning; the layout is frozen with the game interface.
 typedef struct cvar_s
 {
 	char		*name;

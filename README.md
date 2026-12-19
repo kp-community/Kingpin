@@ -131,6 +131,43 @@ The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
 `~/.kingpin`.
 
+### Downstream builds
+
+Another project can build its own code into both programs without editing this repository's files. The configure
+option `KP_DOWNSTREAM_DIRS` names its folders, in order (relative to this repository's root, or absolute):
+
+```
+cmake --preset win32-release "-DKP_DOWNSTREAM_DIRS=../mymod;../mymod-extra"
+```
+
+Each folder holds a `kp-downstream.cmake` that calls `kp_downstream_module()` once: the module's name, its source files
+for the engine (`ENGINE`) and for the renderer (`RENDERER`), and for each program the name of a constant of the calls
+it provides (`ENGINE_CALLS`, a `kpmodule_t`; `RENDERER_CALLS`, a `refmodule_t`; both in `qcommon/kpmodule.h`, which
+says when each call is made, and set up with `KPMODULE_INIT` / `REFMODULE_INIT`). `INCLUDE_DIRS`, `DEFINITIONS` and
+`LIBRARIES` apply to the module's own files in both programs, and `ENGINE_...` / `RENDERER_...` versions of each to one
+program only. `DEFAULTS` names a configuration file of the module's starting values, which the engine runs after
+`default.cfg` and before the player's `config.cfg`.
+
+The build generates the list of those constants in the order of the folders and calls each module through it. The engine
+part gets `Startup` (before the configuration files run), `RendererLoaded` (after each load of the renderer, the first
+included), `GameFolderChanged`, `MapRegistering` (in each map's registration, before what was not registered again is
+freed) and `Shutdown` (on quit, in reverse order). The renderer part gets `Startup` and `Shutdown` with the renderer,
+`AssetSourcesChanged` (its view of a game-folder change, before the engine part's call) and `MapRegistering`. With the
+option empty, which is the default, nothing is added and no call is made.
+
+One folder may also call `kp_downstream_identity()` with the build's `NAME` (required), an `ICON` (`.ico`, Windows), a
+`WINDOW_TITLE` (the name if not given), a `VERSION_SUFFIX` of up to 24 characters and a `FILE_TAG`. The first four show
+on the start-up line, the window, the programs' version resources, and after the release on the console and in the
+menus, so players can tell whose build they run. The file tag (up to 8 lower-case letters and digits) replaces this
+project's `kpc` in the file names (`kingpin_<tag>`, `ref_<tag>`, `SDL3_<tag>`), so both builds can share a game folder.
+The `version` cvar and the `ver` userinfo key stay this project's.
+
+The rules are KP-RFC 0001 (`rfc/kp-rfc-0001-downstream-interface.txt`, a draft). `tests/downstream/` holds an example
+downstream and its tests (`tests/downstream/README.md`). The build input, the build file's name and the two build
+functions and the calls in `qcommon/kpmodule.h` (`kpmodule_t`, `refmodule_t`, `KPMODULE_INIT`, `REFMODULE_INIT`) are
+source-stable: a change comes with an entry in the change section of `DOWNSTREAM.md`. A module's files and icon lie
+inside its folder; its include folders may lie anywhere.
+
 ## Release
 
 The Windows installer, `community-kingpin.msi`, holds both Windows builds and installs them into the player's Kingpin

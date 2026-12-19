@@ -707,6 +707,7 @@ static qboolean VID_LoadRefresh (const char *name)
 		VID_WinState (LL_DEBUG);		// the new window: styles, fullscreen, the monitor it covers
 #endif
 
+	KP_ModulesRendererLoaded ();	// downstream modules take what they need from the new renderer
 	return true;
 }
 
