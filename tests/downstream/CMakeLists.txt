@@ -1,7 +1,7 @@
 # The downstream modules (cmake/downstream.cmake) and the example downstream (tests/downstream/README.md).
 
-# the public header compiled alone, as the only header of a source file
-add_library(kpmodule_header OBJECT header_alone.c)
+# each public header (those DOWNSTREAM.md lists) compiled alone, as the only header of a source file
+add_library(kpmodule_header OBJECT header_alone.c header_alone_q_shared.c header_alone_qcommon.c header_alone_client.c)
 target_include_directories(kpmodule_header PRIVATE "${PROJECT_SOURCE_DIR}")
 
 # the build's checks of downstream folders, under cmake -P: each refusal matched on its message (CMake wraps a long

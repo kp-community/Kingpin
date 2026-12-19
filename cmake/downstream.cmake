@@ -23,8 +23,11 @@
 #       ICON            <file>.ico              the programs' icon (Windows)
 #       WINDOW_TITLE    <text>                  the game window's title; the name when not given
 #       VERSION_SUFFIX  <text>                  up to 24 characters, after the release where it is shown
-#       FILE_TAG        <tag>)                  up to 8 lower-case letters and digits, in place of "kpc" in the file names
-#                                               of the programs and of the SDL3 library (kp_downstream_file_tag)
+#       FILE_TAG        <tag>)                  up to 8 lower-case letters and digits, in place of "kpc" in the
+#                                               file names of the programs and of the SDL3 library
+#
+# The build input, the build file's name and kp_downstream_module and kp_downstream_identity are source-stable (KP-RFC
+# 0001, section 8.1); the other functions here are internal to this project's build.
 #
 # File and folder paths are relative to the module's folder. A module's files are compiled as the program's own
 # (its definitions and include folders, with this source folder added for "qcommon/kpmodule.h"), and its own
@@ -89,8 +92,9 @@ function(_kp_dm_part name part sources calls)
 endfunction()
 
 function(kp_downstream_module name)
-	cmake_parse_arguments(PARSE_ARGV 1 _a "" "ENGINE_CALLS;RENDERER_CALLS;DEFAULTS"
-		"ENGINE;RENDERER;INCLUDE_DIRS;DEFINITIONS;LIBRARIES;ENGINE_INCLUDE_DIRS;ENGINE_DEFINITIONS;ENGINE_LIBRARIES;RENDERER_INCLUDE_DIRS;RENDERER_DEFINITIONS;RENDERER_LIBRARIES")
+	set(_lists ENGINE RENDERER INCLUDE_DIRS DEFINITIONS LIBRARIES ENGINE_INCLUDE_DIRS ENGINE_DEFINITIONS ENGINE_LIBRARIES
+		RENDERER_INCLUDE_DIRS RENDERER_DEFINITIONS RENDERER_LIBRARIES)
+	cmake_parse_arguments(PARSE_ARGV 1 _a "" "ENGINE_CALLS;RENDERER_CALLS;DEFAULTS" "${_lists}")
 	get_property(_count GLOBAL PROPERTY KP_DM_CURRENT_COUNT)
 	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
 	if(_count)
