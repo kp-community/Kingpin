@@ -95,11 +95,11 @@ static int *LayerNamed (const char *name)
 	return NULL;
 }
 
-// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | (none): add registers
-// a and b; push with over draws the layer over the one below it; focus lets every key go as a window that loses the
-// input focus does (Key_ClearStates); mouse gives the top layer a motion as the system layer does (X and Y in pixels).
-// With no argument: the calls logged since the last print, the draws of each layer, the stack and the size of the last
-// screen drawn.
+// host_layer add | push a|b system|own [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic | (none):
+// add registers a and b; push with over draws the layer over the one below it; focus lets every key go as a window
+// that loses the input focus does (Key_ClearStates); mouse gives the top layer a motion as the system layer does (X and
+// Y in pixels); cinematic prints whether a cinematic plays and the frame it is at. With no argument: the calls logged
+// since the last print, the draws of each layer, the stack and the size of the last screen drawn.
 static void Host_Layer_f (void)
 {
 	const char	*what = Cmd_Argv (1);
@@ -134,6 +134,8 @@ static void Host_Layer_f (void)
 			(float)atof (Cmd_Argv (5)));
 	else if (!strcmp (what, "focus"))
 		Key_ClearStates ();
+	else if (!strcmp (what, "cinematic"))
+		Com_Printf ("host_layer cinematic %s frame %d\n", cl.cinematictime > 0 ? "playing" : "off", cl.cinematicframe);
 	else if (!*what)
 	{
 		Com_Printf ("host_layer [%s ] draws %d %d top %c depth %d pointer %d screen %dx%d scale %g\n", calls_log,

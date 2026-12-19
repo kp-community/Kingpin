@@ -1955,6 +1955,44 @@ def screen_layers() -> Scene:
     return s
 
 
+def cinematic_file(frames: int) -> bytes:
+    """a cinematic of 8 by 8 pixels with no sound: the header, a counts table that gives every pixel one bit (the
+    values 0 and 1), then FRAMES frames (the first with a grey palette) and the end marker"""
+    out = struct.pack("<5i", 8, 8, 0, 0, 0) + bytes([1, 1] + [0] * 254) * 256
+    for i in range(frames):
+        pixels = struct.pack("<I", 64) + bytes([0x0F << (i % 2) * 4] * 8)
+        palette = bytes(c for g in range(256) for c in (g, g, g)) if i == 0 else b""
+        out += struct.pack("<i", 1 if i == 0 else 0) + palette + struct.pack("<i", len(pixels)) + pixels
+    return out + struct.pack("<i", 2)
+
+
+@scene
+def screen_layers_cinematic() -> Scene:
+    """A cinematic plays and a layer is pushed over it: the cinematic goes on (its frame number goes up) while the layer
+    is on top and draws, and it goes on after the layer is popped. The main menu pauses it, and so does the console."""
+    s = new(screen_layers_cinematic, frames=420)
+    s.home_files["video/gen.cin"] = cinematic_file(200)
+    s.sv(12, "changemap", "gen.cin")
+    s.cl(100, "host_layer add")
+    con(s, 150, "host_layer cinematic", "host_layer push a system", "host_layer")
+    con(s, 200, "host_layer cinematic", "host_layer", "host_layer pop a", "host_layer")
+    con(s, 250, "host_layer cinematic", "menu_main", "host_layer")
+    con(s, 300, "host_layer cinematic", "toggleconsole")
+    con(s, 350, "host_layer cinematic", "toggleconsole")
+    con(s, 400, "host_layer cinematic")
+    # the frame number goes up from 6 to 13 under the layer (drawn in each of the 49 frames) and to 20 after it; it
+    # stays at 20 under the main menu and the console, then goes on
+    s.prints += [
+        "host_layer cinematic playing frame 6",
+        "host_layer cinematic playing frame 13",
+        "host_layer [ ] draws 49 0 top a depth 1 pointer 1 screen 640x480 scale 1",
+        "host_layer cinematic playing frame 20",
+        "host_layer cinematic playing frame 26",
+    ]
+    s.never += ["host_layer cinematic off"]
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
