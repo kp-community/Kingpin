@@ -268,8 +268,6 @@ Used for streaming data out of either a pak file or
 a seperate file.
 ===========
 */
-int file_from_pak = 0;
-
 // FS_OpenFile's answer for a file it opened whose length FS_filelength cannot give: the file is closed and not used
 static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpath)
 {
@@ -278,12 +276,6 @@ static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpa
 	snprintf (msg, msgsize, "WARNING: %s is 2 GB or more, or its length cannot be told: it is not used\n", netpath);
 	return -3;
 }
-
-// where a search of the path found a file
-#define FS_HIT_NONE		0
-#define FS_HIT_LINK		1
-#define FS_HIT_FOLDER	2
-#define FS_HIT_PACK		3
 
 typedef struct
 {
@@ -367,14 +359,6 @@ static qboolean FS_Search (char *filename, qboolean config, fshit_t *hit, FILE *
 	return false;
 }
 
-// 1 or 2 when the file is in a pak (2: in a pak that arrived by download), else 0
-static int FS_HitInPak (const fshit_t *hit)
-{
-	if (hit->kind != FS_HIT_PACK)
-		return 0;
-	return hit->pack->downloaded ? 2 : 1;
-}
-
 /*
 The open of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), hit says where it was found, and msg
 gets the debug line to print ("" for none). config: see FS_Search. Prints nothing and writes no global: the sound loader thread runs
@@ -418,7 +402,8 @@ static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, in
 	return len;
 }
 
-int FS_FOpenFile (char *filename, FILE **file, int warn)
+// FS_FOpenFile that also says where it found the file (from: NULL for no answer)
+static int FS_OpenFileFrom (char *filename, FILE **file, int warn, fsfrom_t *from)
 {
 	char	msg[MAX_OSPATH * 2 + 64];
 	fshit_t	hit;
@@ -429,7 +414,11 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
 	len = FS_OpenFile (filename, file, &hit, msg, sizeof(msg), false);
-	file_from_pak = FS_HitInPak (&hit);
+	if (from)
+	{
+		from->kind = hit.kind;
+		from->rank = hit.kind == FS_HIT_NONE ? -1 : hit.rank;
+	}
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
 	if (len == -3)
@@ -440,6 +429,11 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 	if (len >= 0 || warn)
 		Com_DPrintf ("%s", msg);
 	return len;
+}
+
+int FS_FOpenFile (char *filename, FILE **file, int warn)
+{
+	return FS_OpenFileFrom (filename, file, warn, NULL);
 }
 
 
@@ -498,13 +492,14 @@ void FS_Read (void *buffer, int len, FILE *f)
 
 /*
 ============
-FS_LoadFile
+FS_LoadFile, FS_LoadFileFrom
 
 Filename are reletive to the quake search path
 a null buffer will just return the file length without loading
+from (not NULL) says where the file was found: its kind (FS_HIT_*) and rank (-1 when it is not there)
 ============
 */
-int FS_LoadFile (char *path, void **buffer)
+int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
 {
 	byte	*buf;
 	FILE	*h;
@@ -513,7 +508,7 @@ int FS_LoadFile (char *path, void **buffer)
 	buf = NULL;	// quiet compiler warning
 
 // look for it in the filesystem or pack files
-	len = FS_FOpenFile (path, &h, 1);
+	len = FS_OpenFileFrom (path, &h, 1, from);
 	if (!h)
 	{
 		if (buffer)
@@ -535,6 +530,11 @@ int FS_LoadFile (char *path, void **buffer)
 	fclose (h);
 
 	return len;
+}
+
+int FS_LoadFile (char *path, void **buffer)
+{
+	return FS_LoadFileFrom (path, buffer, NULL);
 }
 
 

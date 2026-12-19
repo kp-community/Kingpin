@@ -633,6 +633,7 @@ second argument is stored in the Kingpin client_t member.
 void SV_BeginDownload5_f (void)
 {
 	char	*name;
+	fsfrom_t	from;
 	int		offset = 0;
 	int		kpval;
 
@@ -660,13 +661,13 @@ void SV_BeginDownload5_f (void)
 
 	SV_FreeDownload (sv_client);
 
-	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
+	sv_client->downloadsize = FS_LoadFileFrom (name, (void **)&sv_client->download, &from);
 	sv_client->downloadid = kpval;
 
 	if (!sv_client->download
 		|| !sv_client->downloadsize
 		|| offset < 0 || offset > sv_client->downloadsize / 1024
-		|| (SV_NameInDir (name, "maps/") && file_from_pak))
+		|| (SV_NameInDir (name, "maps/") && from.kind == FS_HIT_PACK))
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
 		SV_FreeDownload (sv_client);
@@ -728,6 +729,7 @@ SV_BeginDownload_f
 void SV_BeginDownload_f(void)
 {
 	char	*name;
+	fsfrom_t	from;
 	int offset = 0;
 
 	name = Cmd_Argv(1);
@@ -763,13 +765,13 @@ void SV_BeginDownload_f(void)
 
 	SV_FreeDownload (sv_client);
 
-	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
+	sv_client->downloadsize = FS_LoadFileFrom (name, (void **)&sv_client->download, &from);
 	sv_client->downloadcount = offset;
 
 	if (!sv_client->download
 		// special check for maps, if it came from a pak file, don't allow
 		// download  ZOID
-		|| (SV_NameInDir (name, "maps/") && file_from_pak)
+		|| (SV_NameInDir (name, "maps/") && from.kind == FS_HIT_PACK)
 		// the resume offset must be inside the file
 		|| offset < 0 || offset > sv_client->downloadsize)
 	{

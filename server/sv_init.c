@@ -112,6 +112,7 @@ SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed:
 */
 static void SV_DownloadIndex (const char *name)
 {
+	fsfrom_t		from;
 	int				i;
 
 	if (sv.state != ss_loading || !allow_download->value || !name[0])
@@ -121,7 +122,7 @@ static void SV_DownloadIndex (const char *name)
 		Com_Printf ("WARNING: %s will not be offered for download\n", name);
 		return;
 	}
-	if (FS_LoadFile ((char *)name, NULL) > 0 && file_from_pak)
+	if (FS_LoadFileFrom ((char *)name, NULL, &from) > 0 && from.kind == FS_HIT_PACK)
 		return;		// every client has the PAKs it needs or downloads them first
 	for (i = 0; i < sv.num_dlnames; i++)
 		if (!strcmp (sv.dlnames[i], name))

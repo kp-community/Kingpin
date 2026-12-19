@@ -788,7 +788,6 @@ qboolean	FS_HasFiles (char *dir, char *ext);	// a file DIR*EXT exists in some ga
 char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 extern	cvar_t	*fs_basedir;	// the folder the game directories are in
-extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
 char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
@@ -799,6 +798,16 @@ int		FS_filelength (FILE *f);
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present
+#define	FS_HIT_NONE		0	// where a search of the path found a file: not found,
+#define	FS_HIT_LINK		1	// in the file a link names,
+#define	FS_HIT_FOLDER	2	// loose in a game folder,
+#define	FS_HIT_PACK		3	// in a pak file
+typedef struct
+{
+	int		kind;	// FS_HIT_*
+	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
+} fsfrom_t;
+int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
 int		FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver);	// the file exec reads; *fromserver: one a server could have sent, run as server text
 int		FS_LoadFileThread (char *path, void **buffer);	// FS_LoadFile for the sound loader thread: malloc'ed, silent
 void	S_AsyncWait (void);	// client/snd_async.c: waits until the sound loader thread is idle (it reads the search path)
