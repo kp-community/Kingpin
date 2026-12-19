@@ -163,6 +163,12 @@ static void Host_Menu_f (void)
 	Com_Printf ("host_menu depth %d keys %s\n", KP_ScreenLayerDepth (), keydest_names[cls.key_dest]);
 }
 
+// host_anykey: how many keys are held down (BUTTON_ANY's count)
+static void Host_AnyKey_f (void)
+{
+	Com_Printf ("host_anykey %d\n", anykeydown);
+}
+
 // host_demo: whether a demo is playing, at what speed (0 is stopped) and how many of its messages have been played
 static void Host_Demo_f (void)
 {
@@ -190,6 +196,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_chatline", Host_ChatLine_f);
 	Cmd_AddCommand ("host_keydest", Host_KeyDest_f);
 	Cmd_AddCommand ("host_menu", Host_Menu_f);
+	Cmd_AddCommand ("host_anykey", Host_AnyKey_f);
 	Cmd_AddCommand ("host_demo", Host_Demo_f);
 	Host_FrameEventsInit ();
 	Host_ScreenLayersInit ();

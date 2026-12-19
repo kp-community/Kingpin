@@ -1040,6 +1040,54 @@ def impulse_bind() -> Scene:
     return s
 
 
+@scene
+def key_event_pins() -> Scene:
+    """What the key handler does to a key with no screen layer pushed: an unbound mouse button names itself once, an
+    arrow key reaches the game as a command when cl_sendarrows is set, a held key's auto-repeat is dropped in the game
+    (a binding runs once), and Escape opens the menu without running its +/- binding or counting as a key held down."""
+    s = new(key_event_pins, frames=300)
+    s.sv(0, "cmdlog", 1)
+    s.cl(30, "set cl_sendarrows 1")
+    s.cl(31, "set f7n 0")
+    s.cl(32, 'alias f7step "set f7n 1; alias f7step f7two"')
+    s.cl(33, 'alias f7two "set f7n 2"')
+    s.cl(34, "bind f7 f7step")
+    s.cl(35, "set pinrun 0")
+    s.cl(36, 'alias +pin "set pinrun 1"')
+    s.cl(37, 'alias -pin "set pinrun 2"')
+    s.cl(38, 'bind escape "+pin"')
+    s.cl(140, "host_key aux1")
+    s.cl(141, "host_key r_arrow")
+    s.cl(150, "host_keydown f7")
+    s.cl(151, "host_keydown f7")
+    s.cl(152, "host_keyup f7")
+    s.cl(160, "f7n")
+    s.cl(170, "host_anykey")
+    s.cl(171, "host_keydown w")
+    s.cl(172, "host_anykey")
+    s.cl(173, "host_key esc")
+    s.cl(174, "host_menu")
+    s.cl(175, "host_anykey")
+    s.cl(176, "host_key esc")
+    s.cl(177, "host_menu")
+    s.cl(178, "host_anykey")
+    s.cl(179, "host_keyup w")
+    s.cl(180, "host_anykey")
+    s.cl(190, "pinrun")
+    s.prints += [
+        "AUX1 is unbound, hit F4 to set.",
+        'Unknown command "rightarrow"',
+        '"f7n" is "1"',
+        "host_anykey 0",
+        "host_anykey 1",
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+        '"pinrun" is "0"',
+    ]
+    s.never += ['"f7n" is "2"', '"pinrun" is "1"', '"pinrun" is "2"', "host_anykey 2"]
+    return s
+
+
 # ---- the menus (keys through host_key; host_menu says how many are open) ----
 
 
