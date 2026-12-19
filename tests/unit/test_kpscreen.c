@@ -42,6 +42,20 @@ qboolean IN_PointerPosition (float *x, float *y)
 	*y = pointer_py;
 	return pointer_known;
 }
+// the console's scale, and the top of the chat lines in pixels (-1: none drawn apart from the notify lines)
+static float	con_scale_now = 1;
+static int		chat_top_px = -1;
+
+float SCR_ConScale (void)
+{
+	return con_scale_now;
+}
+
+int Con_ChatTopY (void)
+{
+	return chat_top_px;
+}
+
 
 float SCR_MenuScale (void)
 {
@@ -455,6 +469,19 @@ static void test_drawing (void)
 	pointer_py = 50;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.pointer_x == 50 && seen_screen.pointer_y == 25);
+
+	// the read-only members: the console's scale as it is, the chat's top in the layer's units
+	TEST_CHECK (seen_screen.console_scale == 1 && seen_screen.chat_top_y == -1);
+	con_scale_now = 2.5f;
+	chat_top_px = 300;
+	menu_scale = 2;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.console_scale == 2.5f && seen_screen.chat_top_y == 150);
+	con_scale_now = 1;
+	chat_top_px = -1;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.chat_top_y == -1);
+	menu_scale = 1;
 	menu_scale = 1;
 	KP_ScreenLayersDraw ();
 	TEST_CHECK (seen_screen.pointer_x == 100 && seen_screen.pointer_y == 50);

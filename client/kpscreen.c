@@ -437,6 +437,10 @@ static void ScreenSetup (kpscreen_t *s)
 	}
 	else
 		s->pointer_x = s->pointer_y = -1;
+	s->console_scale = SCR_ConScale ();
+	s->chat_top_y = Con_ChatTopY ();
+	if (s->chat_top_y >= 0)
+		s->chat_top_y /= s->scale;
 }
 
 // every game-mode layer, then the top layer that takes input and the layers it is drawn over (they stop at the last

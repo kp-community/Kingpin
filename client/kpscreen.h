@@ -192,6 +192,9 @@ typedef struct
 typedef struct
 {
 	int		size;				// sizeof as the module was built: KPSCREENLAYER_INIT sets it
+	// read-only, from here on (the engine fills them in; a module built with an older header does not see them)
+	float	console_scale;					// pixels per unit of the console's text (con_scale, 1 or more): the console's own scale, not the layer's
+	float	chat_top_y;						// the y of the top of the chat lines now drawn, in the layer's units; where a new line would start when none is shown; -1 when the chat is part of the notify lines (cl_oldchat)
 	void	(*LayerDrawing) (void *user, const kpscreen_t *screen);
 	int		(*KeyPressed) (void *user, int key, int repeat);
 	void	(*KeyReleased) (void *user, int key);
