@@ -34,7 +34,7 @@ BEGIN
 #else
 			VALUE "ProductName",		REF_PRODUCT_NAME
 #endif
-			VALUE "ProductVersion",		KP_BUILD_RELEASE "+" KP_BUILD_REVISION
+			VALUE "ProductVersion",		KP_BUILD_RELEASE KP_ID_RELEASE_TAIL "+" KP_BUILD_REVISION
 			VALUE "FileVersion",		KP_BUILD_RELEASE
 			VALUE "FileDescription",	"Engine for Kingpin: Life of Crime"
 			VALUE "InternalName",		"kingpin"

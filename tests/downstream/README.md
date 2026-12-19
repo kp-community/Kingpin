@@ -24,9 +24,9 @@ that no call is made and the example's command is unknown. A build with other mo
 | Test | Where | What |
 |---|---|---|
 | `downstream.check.*` | every build | each refusal of `cmake/downstream.cmake` by its message, and the example folders read |
-| `downstream.dedicated` | Linux | a dedicated server: start-up in list order, the module's command from `default.cfg`, a game-folder change, the command again, shutdown in reverse order; the example's name and version suffix on the start-up line |
-| `downstream.engine` | Windows | `kingpin.exe` with the host's null renderer: the call after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, a game-folder change, shutdown; read from `qconsole.log`, which opens after start-up |
-| `downstream.renderer` | Windows, `KP_MESA_DIR` | `ref_gl.dll` played through the replay scene `state_vid_restart`: the renderer parts' start-up, shutdown in reverse order, start-up again |
+| `downstream.dedicated` | Linux | a dedicated server: `Startup` in list order, the module's command from `default.cfg`, `GameFolderChanged`, the command again, `Shutdown` in reverse order; the example's name and version suffix on the start-up line; the player's `config.cfg` wins over the module's defaults file |
+| `downstream.engine` | Windows | the engine with the host's null renderer: `RendererLoaded` after the renderer's first load and after `vid_restart` (the second module leaves that call out), the command, the defaults file's value with no `config.cfg`, `GameFolderChanged`, `Shutdown`; read from `qconsole.log`, which opens after start-up |
+| `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again |
 
 The renderer parts are not run on Linux: `kpreplay` is Windows only.
 

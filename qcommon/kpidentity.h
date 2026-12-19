@@ -18,7 +18,9 @@ See the GNU General Public License for more details.
  *   KP_ID_NAME             the downstream build's product name; defined only in a downstream build (upstream's name
  *                          is REF_PRODUCT_NAME, ref_gl/ref_version.h)
  *   KP_ID_WINDOW_TITLE     the game window's title
- *   KP_ID_VERSION_SUFFIX   appended, after a space, to the release shown at start-up, on the console and in the menus
+ *   KP_ID_VERSION_SUFFIX   the downstream build's version suffix; defined only when it gives one
+ *   KP_ID_RELEASE_TAIL     " " and the suffix, or empty: appended to the release shown at start-up, on the console, in
+ *                          the menus and in both programs' version resources
  *   KP_ID_ICON             the program's icon file; defined only when the downstream build gives one
  *   KP_ID_NAME_PREFIX      the name and ": ", put before this project's product or release where the build is
  *                          named (the start-up line, the crash and problem reports); empty in upstream's build
@@ -32,8 +34,10 @@ See the GNU General Public License for more details.
 #ifndef KP_ID_WINDOW_TITLE
 #define KP_ID_WINDOW_TITLE		"Kingpin"
 #endif
-#ifndef KP_ID_VERSION_SUFFIX
-#define KP_ID_VERSION_SUFFIX	""
+#ifdef KP_ID_VERSION_SUFFIX
+#define KP_ID_RELEASE_TAIL		" " KP_ID_VERSION_SUFFIX
+#else
+#define KP_ID_RELEASE_TAIL		""
 #endif
 #ifdef KP_ID_NAME
 #define KP_ID_NAME_PREFIX		KP_ID_NAME ": "

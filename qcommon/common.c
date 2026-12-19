@@ -410,7 +410,7 @@ int Com_VersionNumber (void)
 // the release as players see it: KP_RELEASE, and a downstream build's version suffix after a space (kpidentity.h)
 const char *Com_ReleaseText (void)
 {
-	return KP_ID_VERSION_SUFFIX[0] ? KP_RELEASE " " KP_ID_VERSION_SUFFIX : KP_RELEASE;
+	return KP_RELEASE KP_ID_RELEASE_TAIL;
 }
 
 const char *Com_VersionString (void)

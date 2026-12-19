@@ -19,7 +19,11 @@ See the GNU General Public License for more details.
 #include <stddef.h>
 #include "gl_local.h"
 #include "../qcommon/kpmodule.h"
+#ifndef KP_NO_DOWNSTREAM_MODULES
 #include "ref_modules.h"
+#else				// a test host built without the modules' files (cmake/downstream.cmake, kp_downstream_test_host)
+#define REF_MODULE_LIST
+#endif
 
 typedef void	(*refcall_t) (void);
 

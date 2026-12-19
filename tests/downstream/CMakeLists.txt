@@ -25,6 +25,10 @@ kp_downstream_check(calls_only bad/calls-only "ENGINE_CALLS without ENGINE files
 kp_downstream_check(outside bad/outside "is outside the folder")
 kp_downstream_check(defaults_upstream bad/defaults-upstream "is one of upstream's own configuration files")
 kp_downstream_check(defaults_path bad/defaults-path "a file name ending in .cfg")
+kp_downstream_check(file_tag_upstream bad/file-tag-upstream "FILE_TAG kpc is upstream's own")
+kp_downstream_check(file_tag_long bad/file-tag-long "1 to 8 lower-case letters and digits")
+kp_downstream_check(icon_type bad/icon-type "is not an .ico file")
+kp_downstream_check(icon_upper_case bad/icon-upper-case "ICON missing.ICO does not exist")
 
 # The calls, run when the build has the example downstream (both its folders, in order) or no modules at all; any other
 # set of modules is not the example's.

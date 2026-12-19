@@ -11,4 +11,5 @@ kp_downstream_module(example
 
 kp_downstream_identity(
 	NAME            "Example Kingpin"
-	VERSION_SUFFIX  "example 0.1")
+	VERSION_SUFFIX  "example 0.1"
+	FILE_TAG        example)

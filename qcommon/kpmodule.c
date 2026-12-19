@@ -19,7 +19,12 @@ See the GNU General Public License for more details.
 #include <stddef.h>
 #include "qcommon.h"
 #include "kpmodule.h"
+#ifndef KP_NO_DOWNSTREAM_MODULES
 #include "kp_modules.h"
+#else				// a test host built without the modules' files (cmake/downstream.cmake, kp_downstream_test_host)
+#define KP_ENGINE_MODULE_LIST
+#define KP_ENGINE_MODULE_DEFAULTS
+#endif
 
 typedef void	(*kpcall_t) (void);
 

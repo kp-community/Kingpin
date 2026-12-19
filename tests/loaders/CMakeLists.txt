@@ -36,7 +36,7 @@ add_custom_command(OUTPUT "${_glstubs}"
 add_executable(kploader ref.c refgl.c codec.c sidecar.c gltf.c manifest.c "${CMAKE_CURRENT_SOURCE_DIR}/../../client/cl_casingcore.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_set.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../client/snd_codec.c" ${_kploader_sources} "${_glstubs}")
 add_dependencies(kploader ref_buildid)
 # the downstream modules' renderer files, which the renderer's list of calls (gl_module.c) names
-kp_downstream_link(kploader RENDERER)
+kp_downstream_test_host(kploader RENDERER)
 target_include_directories(kploader PRIVATE "${_ref_dir}" "${CMAKE_CURRENT_BINARY_DIR}/gen"
 	$<TARGET_PROPERTY:ref_gl,INCLUDE_DIRECTORIES>)
 target_compile_definitions(kploader PRIVATE $<TARGET_PROPERTY:ref_gl,COMPILE_DEFINITIONS>)

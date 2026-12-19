@@ -27,7 +27,7 @@ BEGIN
 #else
 			VALUE "ProductName",		REF_PRODUCT_NAME
 #endif
-			VALUE "ProductVersion",		REF_VERSION_STRING "+" REF_BUILD_REVISION
+			VALUE "ProductVersion",		REF_VERSION_STRING KP_ID_RELEASE_TAIL "+" REF_BUILD_REVISION
 			VALUE "FileVersion",		REF_VERSION_STRING
 			VALUE "FileDescription",	"OpenGL renderer for Kingpin: Life of Crime"
 			VALUE "InternalName",		"ref_gl"

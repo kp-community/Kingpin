@@ -12,7 +12,19 @@
 #       INCLUDE_DIRS    <folder>...             for the module's own files only
 #       DEFINITIONS     <name[=value]>...       for the module's own files only
 #       LIBRARIES       <library>...            linked into each program the module has files in
+#       ENGINE_INCLUDE_DIRS, ENGINE_DEFINITIONS, ENGINE_LIBRARIES, RENDERER_INCLUDE_DIRS, RENDERER_DEFINITIONS,
+#       RENDERER_LIBRARIES                      the same for one program only, after those for both
 #       DEFAULTS        <file>.cfg)             its defaults file: run after default.cfg, before config.cfg
+#
+# One build file may also call kp_downstream_identity() (a second is refused):
+#
+#   kp_downstream_identity(
+#       NAME            <text>                  the product name (required)
+#       ICON            <file>.ico              the programs' icon (Windows)
+#       WINDOW_TITLE    <text>                  the game window's title; the name when not given
+#       VERSION_SUFFIX  <text>                  up to 24 characters, after the release where it is shown
+#       FILE_TAG        <tag>)                  up to 8 lower-case letters and digits, in place of "kpc" in the file names
+#                                               of the programs and of the SDL3 library (kp_downstream_file_tag)
 #
 # File and folder paths are relative to the module's folder. A module's files are compiled as the program's own
 # (its definitions and include folders, with this source folder added for "qcommon/kpmodule.h"), and its own
@@ -78,7 +90,7 @@ endfunction()
 
 function(kp_downstream_module name)
 	cmake_parse_arguments(PARSE_ARGV 1 _a "" "ENGINE_CALLS;RENDERER_CALLS;DEFAULTS"
-		"ENGINE;RENDERER;INCLUDE_DIRS;DEFINITIONS;LIBRARIES")
+		"ENGINE;RENDERER;INCLUDE_DIRS;DEFINITIONS;LIBRARIES;ENGINE_INCLUDE_DIRS;ENGINE_DEFINITIONS;ENGINE_LIBRARIES;RENDERER_INCLUDE_DIRS;RENDERER_DEFINITIONS;RENDERER_LIBRARIES")
 	get_property(_count GLOBAL PROPERTY KP_DM_CURRENT_COUNT)
 	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
 	if(_count)
@@ -95,10 +107,13 @@ function(kp_downstream_module name)
 	endif()
 	_kp_dm_part(${name} ENGINE "${_a_ENGINE}" "${_a_ENGINE_CALLS}")
 	_kp_dm_part(${name} RENDERER "${_a_RENDERER}" "${_a_RENDERER_CALLS}")
-	_kp_dm_paths(_inc "include folder" ${_a_INCLUDE_DIRS})
-	set_property(GLOBAL PROPERTY KP_DM_${name}_INCLUDE_DIRS "${_inc}")
-	set_property(GLOBAL PROPERTY KP_DM_${name}_DEFINITIONS "${_a_DEFINITIONS}")
-	set_property(GLOBAL PROPERTY KP_DM_${name}_LIBRARIES "${_a_LIBRARIES}")
+	# each program's include folders, definitions and libraries: those for both, then its own
+	foreach(_part ENGINE RENDERER)
+		_kp_dm_paths(_inc "include folder" ${_a_INCLUDE_DIRS} ${_a_${_part}_INCLUDE_DIRS})
+		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_INCLUDE_DIRS "${_inc}")
+		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_DEFINITIONS "${_a_DEFINITIONS};${_a_${_part}_DEFINITIONS}")
+		set_property(GLOBAL PROPERTY KP_DM_${name}_${_part}_LIBRARIES "${_a_LIBRARIES};${_a_${_part}_LIBRARIES}")
+	endforeach()
 	_kp_dm_defaults("${_a_DEFAULTS}")
 	set_property(GLOBAL PROPERTY KP_DM_${name}_DEFAULTS "${_a_DEFAULTS}")
 	set_property(GLOBAL APPEND PROPERTY KP_DM_NAMES ${name})
@@ -132,7 +147,7 @@ function(_kp_dm_text field value max)
 endfunction()
 
 function(kp_downstream_identity)
-	cmake_parse_arguments(PARSE_ARGV 0 _a "" "NAME;ICON;WINDOW_TITLE;VERSION_SUFFIX" "")
+	cmake_parse_arguments(PARSE_ARGV 0 _a "" "NAME;ICON;WINDOW_TITLE;VERSION_SUFFIX;FILE_TAG" "")
 	get_property(_set GLOBAL PROPERTY KP_DM_ID_DIR SET)
 	if(_set)
 		get_property(_other GLOBAL PROPERTY KP_DM_ID_DIR)
@@ -149,10 +164,18 @@ function(kp_downstream_identity)
 	endif()
 	_kp_dm_text(NAME "${_a_NAME}" 63)
 	_kp_dm_text(WINDOW_TITLE "${_a_WINDOW_TITLE}" 63)
-	_kp_dm_text(VERSION_SUFFIX "${_a_VERSION_SUFFIX}" 16)
+	_kp_dm_text(VERSION_SUFFIX "${_a_VERSION_SUFFIX}" 24)
+	if(NOT "${_a_FILE_TAG}" STREQUAL "")
+		if(NOT _a_FILE_TAG MATCHES "^[a-z0-9]+$" OR _a_FILE_TAG MATCHES "^.........")
+			_kp_dm_fail("FILE_TAG ${_a_FILE_TAG}: 1 to 8 lower-case letters and digits")
+		endif()
+		if(_a_FILE_TAG STREQUAL "kpc")
+			_kp_dm_fail("FILE_TAG kpc is upstream's own")
+		endif()
+	endif()
 	set(_icon "")
 	if(_a_ICON)
-		if(NOT _a_ICON MATCHES "[.]ico$")
+		if(NOT _a_ICON MATCHES "[.][iI][cC][oO]$")
 			_kp_dm_fail("ICON ${_a_ICON} is not an .ico file")
 		endif()
 		_kp_dm_paths(_icon "ICON" "${_a_ICON}")
@@ -160,10 +183,19 @@ function(kp_downstream_identity)
 	endif()
 	get_property(_dir GLOBAL PROPERTY KP_DM_CURRENT_DIR)
 	set_property(GLOBAL PROPERTY KP_DM_ID_DIR "${_dir}")
-	foreach(_f NAME WINDOW_TITLE VERSION_SUFFIX)
+	foreach(_f NAME WINDOW_TITLE VERSION_SUFFIX FILE_TAG)
 		set_property(GLOBAL PROPERTY KP_DM_ID_${_f} "${_a_${_f}}")
 	endforeach()
 	set_property(GLOBAL PROPERTY KP_DM_ID_ICON "${_icon}")
+endfunction()
+
+# <out>: the identity block's file tag, or upstream's own ("kpc"), for the programs' file names (CMakeLists.txt)
+function(kp_downstream_file_tag out)
+	get_property(_tag GLOBAL PROPERTY KP_DM_ID_FILE_TAG)
+	if("${_tag}" STREQUAL "")
+		set(_tag kpc)
+	endif()
+	set(${out} ${_tag} PARENT_SCOPE)
 endfunction()
 
 # Writes the identity block to <header> (kp_identity.h, read through qcommon/kpidentity.h): a comment alone when no
@@ -174,7 +206,7 @@ function(kp_downstream_identity_header header rc)
 	if(_dir)
 		foreach(_f NAME WINDOW_TITLE VERSION_SUFFIX ICON)
 			get_property(_v GLOBAL PROPERTY KP_DM_ID_${_f})
-			if(NOT _f STREQUAL "ICON" OR _v)
+			if(NOT "${_v}" STREQUAL "")
 				string(APPEND _text "#define KP_ID_${_f}\t\"${_v}\"\n")
 			endif()
 		endforeach()
@@ -239,9 +271,9 @@ function(_kp_dm_objects name part out)
 	if(NOT TARGET ${_lib})
 		set(_prog ${_kp_dm_${part}_target})
 		get_property(_files GLOBAL PROPERTY KP_DM_${name}_${part})
-		get_property(_inc GLOBAL PROPERTY KP_DM_${name}_INCLUDE_DIRS)
-		get_property(_defs GLOBAL PROPERTY KP_DM_${name}_DEFINITIONS)
-		get_property(_libs GLOBAL PROPERTY KP_DM_${name}_LIBRARIES)
+		get_property(_inc GLOBAL PROPERTY KP_DM_${name}_${part}_INCLUDE_DIRS)
+		get_property(_defs GLOBAL PROPERTY KP_DM_${name}_${part}_DEFINITIONS)
+		get_property(_libs GLOBAL PROPERTY KP_DM_${name}_${part}_LIBRARIES)
 		add_library(${_lib} OBJECT ${_files})
 		target_compile_definitions(${_lib} PRIVATE "$<TARGET_PROPERTY:${_prog},COMPILE_DEFINITIONS>" ${_defs})
 		target_include_directories(${_lib} PRIVATE "$<TARGET_PROPERTY:${_prog},INCLUDE_DIRECTORIES>" "${PROJECT_SOURCE_DIR}"
@@ -252,7 +284,7 @@ function(_kp_dm_objects name part out)
 			set_target_properties(${_lib} PROPERTIES C_VISIBILITY_PRESET hidden)
 		else()
 			add_dependencies(${_lib} ref_buildid)
-			set_target_properties(${_lib} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+			set_target_properties(${_lib} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 		endif()
 	endif()
 	set(${out} ${_lib} PARENT_SCOPE)
@@ -265,7 +297,7 @@ function(kp_downstream_link target part)
 		get_property(_files GLOBAL PROPERTY KP_DM_${_name}_${part})
 		if(_files)
 			_kp_dm_objects(${_name} ${part} _lib)
-			get_property(_libs GLOBAL PROPERTY KP_DM_${_name}_LIBRARIES)
+			get_property(_libs GLOBAL PROPERTY KP_DM_${_name}_${part}_LIBRARIES)
 			# link items, not sources: the program's SOURCES stay its own files (tests/loaders compiles ref_gl's again)
 			target_link_libraries(${target} PRIVATE "$<TARGET_OBJECTS:${_lib}>")
 			foreach(_l IN LISTS _libs)
@@ -273,6 +305,19 @@ function(kp_downstream_link target part)
 			endforeach()
 		endif()
 	endforeach()
+endfunction()
+
+# For a test host that compiles the <part> program's sources again (tests/host's kphost, tests/loaders' kploader): the
+# modules' files when the build has the example downstream (tests/downstream), whose files use only what the test hosts
+# have; with any other modules, none, and the host is built with KP_NO_DOWNSTREAM_MODULES (no list of calls), so a real
+# downstream's files need not link into the test hosts.
+function(kp_downstream_test_host target part)
+	get_property(_names GLOBAL PROPERTY KP_DM_NAMES)
+	if(_names STREQUAL "" OR _names STREQUAL "example;example_second")
+		kp_downstream_link(${target} ${part})
+	else()
+		target_compile_definitions(${target} PRIVATE KP_NO_DOWNSTREAM_MODULES)
+	endif()
 endfunction()
 
 # For the program of <part> (ENGINE: kingpin, RENDERER: ref_gl): writes its list of calls to <header> and adds the

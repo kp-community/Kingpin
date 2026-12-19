@@ -4669,7 +4669,7 @@ screen, in the console font: "v" and the release (Com_ReleaseText), e.g. "v1.22.
 */
 static void M_DrawVersion (void)
 {
-	char	text[32];
+	char	text[64];		// "v", the release and a downstream's suffix of up to 24 characters
 
 	Com_sprintf (text, sizeof(text), "v%s", Com_ReleaseText ());
 	M_DrawText (2, M_VH () - 10, text);
