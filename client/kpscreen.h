@@ -65,8 +65,9 @@ See the GNU General Public License for more details.
  * Registration: KP_ScreenLayerAdd, with the struct begun by KPSCREENLAYER_INIT. A module registers its layer in its
  * start-up list calls (KP-RFC 0001 section 8.2) and pushes or pops it later through the handle; a push from a key
  * binding or a command is a use, not a registration. The table keeps a copy. A registration made outside the modules'
- * calls belongs to no module and is not removed at a module's Shutdown call. A member that does
- * not lie within size reads as NULL, and a NULL call is not made. Refused, with one line printed and 0 returned: no
+ * calls is upstream's own: it belongs to no module and is not removed at a module's Shutdown call (the test host's
+ * host_layer layers, registered by a console command, are upstream's own in this sense). A member that does not lie
+ * within size reads as NULL, and a NULL call is not made. Refused, with one line printed and 0 returned: no
  * layer (NULL), a size below the end of LayerDrawing or above sizeof (kpscreenlayer_t), and any registration while the
  * table is full.
  * Stack: KP_ScreenLayerPush puts the layer on top and returns 1 only when the layer is on top as it returns. A layer
@@ -106,9 +107,9 @@ See the GNU General Public License for more details.
  * Arguments: user is the registrant's, handed back unchanged. screen is the caller's and valid for the call only. Keys,
  * characters and the mouse are the local player's input, never a server's.
  * Changes during a call: a registrant may push, pop and remove layers from any of its calls, its own included; a
- * module adds layers only in its start-up-list calls (one added elsewhere belongs to no module and is not removed
- * at the module's Shutdown). The call that is running ends normally, and the next event goes to whichever layer is
- * then on top.
+ * module adds layers only in its start-up-list calls (one added elsewhere is upstream's own: it belongs to no module
+ * and is not removed at the module's Shutdown). The call that is running ends normally, and the next event goes to
+ * whichever layer is then on top.
  * Detach: KP_ScreenLayerRemove with the handle KP_ScreenLayerAdd returned; the layer leaves the stack if it is on it
  * (cancelling its keys, without LayerPopped) and is not called again. Upstream's own layers (the menus) cannot be
  * removed: a call with their handle is ignored, as one with a handle that is not registered. After a module's
