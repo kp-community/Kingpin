@@ -2305,6 +2305,8 @@ static void R_FillExports (refexport_t *exports)
 	exports->LogFields = R_LogFields;
 	exports->DrawPicColor = Draw_PicColor;
 	exports->FreeImages = GL_FreeImages;
+	exports->Draw2DQuads = Draw_2DQuads;
+	exports->DrawCharStyle = Draw_CharStyle;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

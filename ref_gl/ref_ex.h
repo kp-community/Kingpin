@@ -148,6 +148,20 @@ typedef refexport_retail_t	(*GetRefAPI_t) (refimport_retail_t);
 
 // ---- the extended interface (GetRefAPIEx) ----
 
+// a vertex of Draw2DQuads: a point of the 2D screen, the picture's coordinates there (0..1 across it) and a colour (0..1)
+typedef struct
+{
+	float	x, y;
+	float	s, t;
+	float	rgba[4];
+} r2dvert_t;
+
+// Draw2DQuads flags
+#define R2D_ADDITIVE			0x00000001	// added to what is under it (its colour times its alpha) instead of blended over it
+
+// DrawCharStyle styles
+#define R2D_CHAR_ITALIC			0x00000001	// slanted: the character's top edge is moved right by a quarter of its height
+
 typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
@@ -174,6 +188,15 @@ typedef struct refexport_s
 	// frees every image but the fonts and the renderer's own; each loads again from the game directories when it is
 	// next drawn or registered
 	void	(*FreeImages) (void);
+	// count quads (4 vertices each, in order around the quad) in the 2D screen (Set2DScale applies), blended; each is the
+	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours alone (solid or gradient). s and t run 0..1
+	// across the picture, and sampling is clamped to its edges: outside 0..1 it gives the picture's edge texels, never a
+	// repeat. flags: 0 or R2D_ADDITIVE. A missing picture, verts NULL, count below 1 or a flag bit not defined here draws
+	// nothing
+	void	(*Draw2DQuads) (char *name, const r2dvert_t *verts, int count, unsigned flags);
+	// DrawChar in a colour (rgba, 0..1; rgba[3] multiplies the font's alpha) and a style (0 or R2D_CHAR_ITALIC). rgba NULL
+	// or a style bit not defined here draws nothing
+	void	(*DrawCharStyle) (int x, int y, int num, const float *rgba, unsigned style);
 } refexport_t;
 
 typedef struct refimport_s

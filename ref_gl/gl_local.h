@@ -587,9 +587,11 @@ void COM_StripExtension (char *in, char *out);
 void	Draw_GetPicSize (int *w, int *h, char *name);
 void	Draw_Pic (int x, int y, char *name);
 void	Draw_PicColor (int x, int y, char *name, const float *rgba);	// refexport slot 38
+void	Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags);	// refexport slot 40
 void	Draw_StretchPic (int x, int y, int w, int h, char *name);
 void	Draw_Char (int x, int y, int c);
 void	Draw_CharColor (int x, int y, int num, const float *rgb);	// refexport slot 36
+void	Draw_CharStyle (int x, int y, int num, const float *rgba, unsigned style);	// refexport slot 41
 void	Draw_TileClear (int x, int y, int w, int h, char *name);
 void	Draw_Fill (int x, int y, int w, int h, int c);
 void	Draw_FadeScreen (void);
