@@ -2842,10 +2842,10 @@ void SCR_UpdateScreen (void)
 //			return;
 		} 
 		// if a cinematic is supposed to be running, handle menus
-		// and console specially
+		// and console specially (a module's layer is drawn over the cinematic)
 		else if (cl.cinematictime > 0)
 		{
-			if (cls.key_dest == key_menu)
+			if (M_MenuShown ())
 			{
 				if (cl.cinematicpalette_active)
 				{
@@ -2867,15 +2867,14 @@ void SCR_UpdateScreen (void)
 //				re.EndFrame();
 //				return;
 			}
-			else if (cin_video_playing)
-			{
-				SCR_DrawCinematic();
-			}
 			else
 			{
-				SCR_DrawCinematicImage ();
-//				re.EndFrame();
-//				return;
+				if (cin_video_playing)
+					SCR_DrawCinematic();
+				else
+					SCR_DrawCinematicImage ();
+				if (cls.key_dest == key_menu)
+					M_Draw ();	// a module's layer
 			}
 		}
 		else 

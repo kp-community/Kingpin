@@ -549,8 +549,8 @@ void SCR_RunCinematic (void)
 	if (cl.cinematicframe == -1)
 		return;		// static image
 
-	if (cls.key_dest != key_game)
-	{	// pause if menu or console is up
+	if (cls.key_dest != key_game && !(cls.key_dest == key_menu && !M_MenuShown ()))
+	{	// pause if one of upstream's menus or the console is up (a module's layer does not pause it)
 		cl.cinematictime = cls.realtime - cl.cinematicframe*1000/14;
 		return;
 	}
@@ -592,13 +592,6 @@ qboolean SCR_DrawCinematic (void)
 	if (cl.cinematictime <= 0)
 	{
 		return false;
-	}
-
-	if (M_MenuShown ())
-	{	// blank screen and pause if one of upstream's menus is up (a module's layer does not pause the game)
-		re.CinematicSetPalette(NULL);
-		cl.cinematicpalette_active = false;
-		return true;
 	}
 
 	if (!cl.cinematicpalette_active)
