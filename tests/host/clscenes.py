@@ -1062,29 +1062,34 @@ def key_event_pins() -> Scene:
     s.cl(151, "host_keydown f7")
     s.cl(152, "host_keyup f7")
     s.cl(160, "f7n")
-    s.cl(170, "host_anykey")
+    s.cl(170, "host_anykey none")
     s.cl(171, "host_keydown w")
-    s.cl(172, "host_anykey")
+    s.cl(172, "host_anykey w")
     s.cl(173, "host_key esc")
     s.cl(174, "host_menu")
-    s.cl(175, "host_anykey")
+    s.cl(175, "host_anykey menu")
     s.cl(176, "host_key esc")
     s.cl(177, "host_menu")
-    s.cl(178, "host_anykey")
+    # closing the menu lets every key go (Key_ClearStates), the held w too, so the count is 0 here
+    s.cl(178, "host_anykey closed")
     s.cl(179, "host_keyup w")
-    s.cl(180, "host_anykey")
+    s.cl(180, "host_anykey up")
     s.cl(190, "pinrun")
     s.prints += [
         "AUX1 is unbound, hit F4 to set.",
         'Unknown command "rightarrow"',
         '"f7n" is "1"',
-        "host_anykey 0",
-        "host_anykey 1",
+        "host_anykey none 0",
+        "host_anykey w 1",
+        "host_anykey menu 1",
+        "host_anykey closed 0",
+        "host_anykey up 0",
         "host_menu depth 1 keys menu",
         "host_menu depth 0 keys game",
         '"pinrun" is "0"',
     ]
-    s.never += ['"f7n" is "2"', '"pinrun" is "1"', '"pinrun" is "2"', "host_anykey 2"]
+    s.never += ['"f7n" is "2"', '"pinrun" is "1"', '"pinrun" is "2"', "host_anykey w 2", "host_anykey menu 2",
+                "host_anykey closed 1", "host_anykey up 1"]
     return s
 
 
@@ -2054,13 +2059,13 @@ def screen_layers_keys() -> Scene:
         "host_layer decline f6",
         "host_keydown x",
         "host_keydown y",
-        "host_anykey",
+        "host_anykey taken",
         "host_keyup x",
         "host_keyup y",
         "host_keydown f6",
-        "host_anykey",
+        "host_anykey declined",
         "host_keyup f6",
-        "host_anykey",
+        "host_anykey released",
     )
     s.prints += [
         layer_line("", (1, 0), "a", 1, 1),
@@ -2076,14 +2081,17 @@ def screen_layers_keys() -> Scene:
         "host_menu depth 2 keys menu",
         "host_menu depth 1 keys menu",
         layer_line(" a:press ESC", (4, 0), "a", 1, 1),
-        "host_anykey 0",
-        "host_anykey 1",
+        "host_anykey taken 0",
+        "host_anykey declined 1",
+        "host_anykey released 0",
     ]
     s.never += [
         'Unknown command "leftarrow"',
         "AUX2 is unbound",
         '"f7n" is "2"',
-        "host_anykey 2",
+        "host_anykey taken 1",
+        "host_anykey declined 2",
+        "host_anykey released 1",
     ]
     return s
 
@@ -2229,6 +2237,31 @@ def screen_layers_game_cinematic() -> Scene:
         "host_layer cinematic playing frame 33",
     ]
     s.never += ["host_layer cinematic off"]
+    return s
+
+
+@scene
+def screen_layers_escape_release() -> Scene:
+    """A game-mode layer takes Escape and keeps it held, and messagemode (a server's text may run it) moves the keys to
+    the chat prompt before Escape is released: the release still reaches the layer, whatever key_dest is by then."""
+    s = new(screen_layers_escape_release, frames=240)
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_layer keep esc",
+        "host_keydown esc",
+        "messagemode",
+        "host_keydest",
+        "host_keyup esc",
+        "host_layer",
+    )
+    s.prints += [
+        "host_keydest message",
+        layer_line(" a:press ESC a:release ESC", (6, 0), "a", 1, 0),
+    ]
+    s.never += ["a:cancel ESC", "host_menu depth 1"]
     return s
 
 
