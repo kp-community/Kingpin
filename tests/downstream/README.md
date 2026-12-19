@@ -44,8 +44,10 @@ nothing: a link check, so that the build shows the three compile and link for a 
 The second module also registers a screen layer in `Startup` and leaves it at `Shutdown`. `downstream.dedicated` and
 `downstream.engine` read the same `last-run.log` and check that upstream's line `screen layers: 1 layers of module 1
 removed` comes after the second module's `Shutdown` line and before the first module's; a build without modules prints
-none. For a play-test the layer is pushed on demand: with `set example_layer own` (or `system`, each also with `over` after it, as in `own_over`)
-in the console it shows a panel of what it receives, and `set example_layer 0` or Escape pops it; unset, nothing changes.
+none. For a play-test the layer is pushed on demand: the console command `example_layer own` (or `system`, `game`, each of the
+first two also with `over` after it, as in `own_over`) shows a panel of what it receives, and `example_layer 0` or Escape
+pops it. The command is the module's own and refuses when the server's text runs it (`Cmd_FromServer ()`); nothing runs
+until it is used.
 
 The renderer parts and the client's calls are not run on Linux: `kpreplay` is Windows only, and the Linux test is a
 dedicated server. Without `KP_MESA_DIR` the renderer parts' `AssetSourcesChanged` and the order between the two

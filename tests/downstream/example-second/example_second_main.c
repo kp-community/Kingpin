@@ -17,27 +17,25 @@ See the GNU General Public License for more details.
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
  * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
  *
- * For a play-test of the screen layers: a player who sets the console variable example_layer ("set example_layer own")
- * pushes that layer, which shows what it receives; see EXAMPLE_LayerCheck. In "game" mode the layer is a game-mode layer
- * (KP_LAYER_GAME): it takes F9 and F10 only, and the game has every other key, Escape included.
+ * For a play-test of the screen layers: the console command example_layer ("example_layer own") pushes that layer,
+ * which shows what it receives; see EXAMPLE_Layer_f. In "game" mode the layer is a game-mode layer (KP_LAYER_GAME): it
+ * takes F9 and F10 only, and the game has every other key, Escape included. The command pushes the layer at once and
+ * refuses when the server's text runs it (Cmd_FromServer), as a layer meant for the player alone does (KP-RFC 0001
+ * section 10).
  *
- * Not on DOWNSTREAM.md's source-stable list, and used here at the module's own risk: Com_sprintf, and the renderer's
- * extended slots re.Draw2DQuads and re.DrawCharStyle with r2dvert_t and R2D_CHAR_ITALIC (the table's retail slots are
- * stable; they come from ref_ex.h and are tested for NULL before use). They can change without an entry
- * in DOWNSTREAM.md.
+ * Not on DOWNSTREAM.md's source-stable list, and used here at the module's own risk: Com_sprintf, which is an internal
+ * use and can change without an entry in DOWNSTREAM.md. The renderer's slots re.Draw2DQuads and re.DrawCharStyle (with
+ * r2dvert_t and R2D_CHAR_ITALIC) are extended slots, frozen from the release that carries them (KP-RFC 0001 section
+ * 5.3), and NULL in an older renderer, which is why the example tests them before use. The table's retail slots are
+ * stable.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
 #include "client/client.h"	// every point the engine offers, with its KP_HAVE_ macro (KP-RFC 0001 section 4.4)
 
-#if defined(KP_HAVE_FRAME_EVENTS) && defined(KP_HAVE_SCREEN_LAYERS)
-#define EXAMPLE_PLAYTEST	1
-#endif
-
 #ifdef KP_HAVE_SCREEN_LAYERS
 static int		example_layer;			// the handle of the layer
 
-#ifdef EXAMPLE_PLAYTEST
 // what the layer last received, for its panel
 static struct
 {
@@ -50,6 +48,8 @@ static struct
 
 static void EXAMPLE_Text (int x, int y, const char *s)
 {
+	if (!re.DrawChar)
+		return;
 	for ( ; *s; s++, x += 8)
 		re.DrawChar (x, y, *s);
 }
@@ -182,19 +182,21 @@ static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
 	.CharacterTyped = EXAMPLE_CharacterTyped,
 	.MouseMoved = EXAMPLE_MouseMoved };
 
-// the player's example_layer: "system" or "own" pushes the layer with that pointer, "over" after it ("own over",
-// "own_over") adds KP_LAYER_OVER, "game" pushes it as a game-mode layer, and "" or "0" pops it. Acts only when the value has changed
-static void EXAMPLE_LayerCheck (void *user, const kpframe_t *frame)
+// example_layer MODE: "system" or "own" pushes the layer with that pointer, "over" after it ("own over", "own_over")
+// adds KP_LAYER_OVER, "game" pushes it as a game-mode layer, and "0" pops it. Not for the server's text
+static void EXAMPLE_Layer_f (void)
 {
-	static char	last[64];
-	cvar_t		*var = Cvar_FindVar ("example_layer");
-	const char	*s = var ? var->string : "";
+	const char	*s = Cmd_Argv (1);
 	int			flags;
 
-	if (!example_layer || !strcmp (s, last))
+	if (Cmd_FromServer ())
+	{
+		Com_Printf ("example_layer: not run from the server's text\n");
 		return;
-	Com_sprintf (last, sizeof (last), "%s", s);
-	if (!*s || !strcmp (s, "0"))
+	}
+	if (!example_layer)
+		return;
+	if (!strcmp (s, "0"))
 	{
 		if (KP_ScreenLayerStacked (example_layer))
 			Com_Printf ("downstream: example_layer popped\n");
@@ -208,23 +210,18 @@ static void EXAMPLE_LayerCheck (void *user, const kpframe_t *frame)
 	else if (!strncmp (s, "game", 4))
 		flags = KP_LAYER_GAME;
 	else
+	{
+		Com_Printf ("usage: example_layer system|own|game [over] | 0\n");
 		return;
+	}
 	if (strstr (s, "over"))
 		flags |= KP_LAYER_OVER;
+	if (!KP_ScreenLayerPush (example_layer, flags))
+		return;
 	memset (&example_seen, 0, sizeof (example_seen));
 	example_seen.mode = flags;
-	if (KP_ScreenLayerPush (example_layer, flags))
-		Com_Printf ("downstream: example_layer pushed (%s)\n", s);
+	Com_Printf ("downstream: example_layer pushed (%s)\n", s);
 }
-#else
-// does nothing: the test looks at the registration
-static void EXAMPLE_SecondLayerDrawing (void *user, const kpscreen_t *screen)
-{
-}
-
-static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
-	.LayerDrawing = EXAMPLE_SecondLayerDrawing };
-#endif
 #endif
 
 #ifdef KP_HAVE_FRAME_EVENTS
@@ -234,11 +231,7 @@ static void EXAMPLE_SecondHudDrawing (void *user, const kpframe_t *frame)
 }
 
 static const kpframeevents_t	EXAMPLE_SecondFrameEvents = { KPFRAMEEVENTS_INIT,
-	.HudDrawing = EXAMPLE_SecondHudDrawing,
-#ifdef EXAMPLE_PLAYTEST
-	.FrameDrawn = EXAMPLE_LayerCheck
-#endif
-};
+	.HudDrawing = EXAMPLE_SecondHudDrawing };
 #endif
 
 static void EXAMPLE_SecondStartup (void)
@@ -249,12 +242,16 @@ static void EXAMPLE_SecondStartup (void)
 #endif
 #ifdef KP_HAVE_SCREEN_LAYERS
 	example_layer = KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
+	Cmd_AddCommand ("example_layer", EXAMPLE_Layer_f);
 #endif
 }
 
 static void EXAMPLE_SecondShutdown (void)
 {
 	Com_Printf ("downstream: example_second shutdown\n");
+#ifdef KP_HAVE_SCREEN_LAYERS
+	Cmd_RemoveCommand ("example_layer");
+#endif
 }
 
 static void EXAMPLE_SecondGameFolderChanged (void)
