@@ -1840,7 +1840,6 @@ def casings_pause() -> Scene:
     return s
 
 
-
 # ---- the screen layers (client/kpscreen.c; host_layer: host/screenlayers.c) ----
 
 
@@ -1858,11 +1857,11 @@ def layer_line(calls: str, draws: tuple[int, int], top: str, depth: int, pointer
 def screen_layers() -> Scene:
     """Two layers registered by host_layer, a and b, on the menu stack in a game. The top layer gets the keys, the
     typed characters and the mouse, and draws; a key it holds is cancelled when another layer is pushed over it and
-    its release goes to nobody; F5 goes to the layer on top and runs no binding; Escape pops b, which pops itself on it, and a is on top
-    again. The main menu pushed over a pauses the game, F5 runs its binding there, and Escape brings a back and the game
-    on; b pushed over a (a drawn too) gets the keys alone, and a draws alone again once b is popped; the console
-    clears the stack. A removed layer leaves without LayerPopped; a key held when the focus goes is cancelled; a layer
-    removed cannot be pushed; the disconnect clears the stack."""
+    its release goes to nobody; F5 goes to the layer on top and runs no binding; Escape pops b, which pops itself on
+    it, and a is on top again. The main menu pushed over a pauses the game, F5 runs its binding there, and Escape
+    brings a back and the game on; b pushed over a (a drawn too) gets the keys alone, and a draws alone again once b
+    is popped; the console clears the stack. A removed layer leaves without LayerPopped; a key held when the focus
+    goes is cancelled; a layer removed cannot be pushed; the disconnect clears the stack."""
     s = new(screen_layers, frames=260)
     s.cl(30, 'bind F5 "set f5ran 1"')
     s.cl(31, "set f5ran 0")
@@ -1954,6 +1953,7 @@ def screen_layers() -> Scene:
         layer_line(" a:popped b:press y b:cancel y b:popped refused b:popped", (6, 5), "-", 0, 0),
     ]
     return s
+
 
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 

@@ -16,18 +16,22 @@ See the GNU General Public License for more details.
  * kpscreen.h: the client's screen layers (provisional).
  *
  * A screen layer is an entry on the engine's menu stack, the stack upstream's own menus are on (each of them is a
- * layer too). A module registers a layer once and pushes it when it is to be shown; while any layer is on the stack
- * the keys go to the menus (key_dest is key_menu), and the layer on top receives the input and draws, over the layers
- * below it that it is pushed over (KP_LAYER_OVER):
+ * layer too). A module registers a layer once and pushes it when it is to be shown. A layer has seven calls:
+ * LayerDrawing, KeyPressed, KeyReleased, KeyCancelled, CharacterTyped, MouseMoved and LayerPopped; a call that is NULL
+ * is not made. While any layer is on the stack the keys go to the menus (key_dest is key_menu), and the layer on top
+ * receives the input and draws, over the layers below it that it is pushed over (KP_LAYER_OVER):
  *   LayerDrawing    once per screen drawn while the layer is on top, or under layers pushed over it: after the game's
  *                   view, the status display and the console's notify lines, before the loading plaque, the lowest
- *                   layer first. The registrant draws in two dimensions through the renderer's table, in the layer's
- *                   units (the menus' scale, set around the call); the game goes on underneath (a layer does not pause
- *                   it, nor dim it).
+ *                   layer first. Also while a cinematic plays (then there is no game view under it), but not on the
+ *                   loading plaque's black frame. The registrant draws in two dimensions through the renderer's
+ *                   table, in the layer's units (the menus' scale, set around the call); the game goes on underneath
+ *                   (a layer does not pause it, nor dim it).
  *   KeyPressed      a key, mouse button or wheel notch went down; repeat is 0, then 1, 2... for the auto-repeats of
  *                   a key held down. Keys are the engine's key numbers (keys.h, K_*), as the keyboard's places give
  *                   them: shift is a key of its own, and typed text comes as characters. A wheel notch is K_MWHEELUP
- *                   or K_MWHEELDOWN (K_MWHEELLEFT, K_MWHEELRIGHT), pressed and released at once.
+ *                   or K_MWHEELDOWN (K_MWHEELLEFT, K_MWHEELRIGHT), pressed and released at once. A layer pushed while
+ *                   a key is held does not see that key's press: it gets the key's next auto-repeat, with repeat
+ *                   above 0, and the release after it (KeyReleased) only if it got such a KeyPressed.
  *   KeyReleased     a key this layer received the press of went up.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it), or the
@@ -39,35 +43,46 @@ See the GNU General Public License for more details.
  *   LayerPopped     the layer left the stack: popped by its module, by a push of a layer below it, or cleared with
  *                   the rest of the stack (the console opened, the client disconnected). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
- * The engine decides where input goes, before any layer: the console key opens the console (which clears the stack),
- * F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any other
- * key), and a key released that was pressed for the game still ends its binding (-attack). Every other key, character
- * and mouse motion goes to the top layer only. Escape goes to the layer too: a layer that should close on it pops
- * itself.
+ * Input: every key, character and mouse motion goes to the top layer only, which cannot hand it on to the layers
+ * below it. Escape goes to the layer too: a layer that should close on it pops itself.
+ *
+ * What the engine keeps for itself, before any layer:
+ *   - the console key: it opens the console (or closes it), which takes every layer off the stack;
+ *   - F1 to F12 run their bindings while one of upstream's menus is on top (a module's layer on top gets them as any
+ *     other key);
+ *   - a key's release still ends the binding of a key pressed for the game (-attack), whichever layer is on top;
+ *   - the arrow keys are also sent to the server as commands (cmd leftarrow, ...) when cl_sendarrows is set or a
+ *     server runs in this process; the layer gets them as well;
+ *   - F12 quits when win_f12quit is set;
+ *   - the commands messagemode, messagemode2 and togglechat (a server's text may run them) take every layer off the
+ *     stack, as the console does.
  *
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. In both modes the mouse is free
  * (the game does not turn the view by it) and the layer gets the system pointer's positions (MouseMoved, and
- * pointer_x and pointer_y of kpscreen_t). KP_POINTER_SYSTEM shows the system's pointer; KP_POINTER_OWN hides it and
- * holds it inside the window, for a layer that draws its own. When a layer comes to the top and the game had the mouse
- * just before, or the pointer is outside the window, the pointer is placed at the window's centre; otherwise it stays
- * where it is. A layer may set its own 2D scale inside LayerDrawing: a position in the screen's pixels is converted
- * with screen->scale (pixels divided by it gives the layer's units). When the layer leaves the top the engine applies
- * the mode of the new top, or the game's own (which depends on the window and the console) when none is left; the
- * pointer is shown and released whenever the window is not active.
+ * pointer_x and pointer_y of kpscreen_t, -1, -1 while the pointer is not over the window). KP_POINTER_SYSTEM shows the
+ * system's pointer; KP_POINTER_OWN hides it and holds it inside the window, for a layer that draws its own. When a
+ * layer takes the mouse from the game, or the pointer is outside the window, the pointer is put at the window's
+ * centre; otherwise it stays where it is. The mode of the layer on top applies; when no layer is left the game's own
+ * mouse mode is back (it depends on the window and the console). The pointer is shown and released whenever the
+ * window is not active. A layer may set its own 2D scale inside LayerDrawing: a position in the screen's pixels is
+ * converted with screen->scale (pixels divided by it gives the layer's units); the scale is set again before each
+ * layer draws, and back to 1 after the last.
  *
  * Registration: KP_ScreenLayerAdd, from one of its start-up list calls (Startup), with the struct begun by
  * KPSCREENLAYER_INIT. The table keeps a copy. A member that does not lie within size reads as NULL, and a NULL call is
  * not made. Refused, with one line printed and 0 returned: a size below the end of LayerDrawing or above
  * sizeof (kpscreenlayer_t), and any registration while the table is full.
- * Stack: KP_ScreenLayerPush puts the layer on top. A layer is on the stack at most once: pushing one that is already
- * there takes off the layers above it (each gets LayerPopped), and its new pointer mode applies. KP_ScreenLayerPop
- * takes the layer off wherever it is; the layers above it stay. A layer pushed with KP_LAYER_OVER is drawn over the
- * layer below it: the drawing starts at the lowest layer that every layer above it is pushed over, and goes up to the
- * top. The stack holds 16 layers, the menus included; a push onto a full stack is refused (a line is printed, 0
- * returned) and changes nothing.
- * Order: only the top layer gets input (the layers drawn under it get LayerDrawing only); it cannot hand an event on to
- * the layers below it. The layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left
- * the stack.
+ * Stack: KP_ScreenLayerPush puts the layer on top and returns 1 only when the layer is on top as it returns. A layer
+ * is on the stack at most once: pushing one that is already there takes off the layers above it (each gets
+ * LayerPopped), and its new pointer mode applies. KP_ScreenLayerPop takes the layer off wherever it is; the layers
+ * above it stay. The stack holds 16 layers, the menus included. Push is refused (a line is printed, 0 returned) for
+ * a handle that is not registered, flags or a pointer mode that are not defined, a full stack (nothing changes), a
+ * layer that a call made during the push has removed, and layers that keep pushing themselves from LayerPopped (the
+ * pops stop after a bounded number).
+ * KP_LAYER_OVER: a layer pushed with it is drawn over the layer below it, which is drawn first, and that one over the
+ * one below it if it was pushed so too: the drawing starts at the lowest layer that every layer above it is pushed
+ * over, and goes up to the top. Input goes to the top only.
+ * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack.
  * Names: LayerDrawing is called during the drawing of the screen; the other calls once their event has happened.
  * Threads: the main thread only, for the calls and for the functions below.
  * Errors: a registrant never ends by Com_Error, its own or one raised by an upstream function it calls; it prints its
@@ -80,7 +95,8 @@ See the GNU General Public License for more details.
  * (cancelling its keys, without LayerPopped) and is not called again. Upstream is to remove a module's remaining
  * registrants at its Shutdown call once the start-up list calls modules; until then a module removes its own there.
  * Layers stay registered, and on the stack, across a renderer restart and a map change.
- * Cost when unused: while no layer is on the stack, one test of the key destination for each input event.
+ * Cost when unused: while no layer is on the stack, a test of the stack for each key, character, mouse motion and
+ * frame.
  * Absence: KP_HAVE_SCREEN_LAYERS is defined while screen layers exist.
  *
  * Provisional: these declarations can change with an entry in the change section of DOWNSTREAM.md and no transition
@@ -136,7 +152,8 @@ void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a la
 int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
 
-// the client's side: not for modules.
+// The client's side: internal, not part of the point (not for modules). These declarations may change at any time,
+// without an entry in DOWNSTREAM.md.
 // Upstream's own layers (the menus, KP_MAX_UPSTREAM_LAYERS of them, apart from the modules' 16, so a full table of
 // modules cannot refuse them) are registered as a module's are; they alone may be pushed with KP_POINTER_GAME, which
 // leaves the mouse as the game has it under a menu.
