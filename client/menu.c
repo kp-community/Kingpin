@@ -131,6 +131,21 @@ static qboolean M_MenuStacked (void)
 	return false;
 }
 
+void M_Main_Draw (void);
+
+// whether the main menu is on the stack, under other menus or not
+static qboolean M_MainMenuStacked (void)
+{
+	int		i;
+
+	for (i = 0; i < m_nummenus; i++)
+	{
+		if (m_menus[i].draw == M_Main_Draw && KP_ScreenLayerStacked (m_menus[i].handle))
+			return true;
+	}
+	return false;
+}
+
 void M_Banner( char *name );	/* Kingpin's M_Banner draws nothing (empty body, defined after Multiplayer_MenuDraw) */
 
 /* prototypes for functions defined after their first use */
@@ -4748,6 +4763,11 @@ static void M_LayerDrawing (void *user, const kpscreen_t *screen)
 {
 	const menulayer_t	*m = user;
 
+	// a menu opened from the main menu keeps it covering the game's view (V_RenderView) in the next frame, as the
+	// menus that draw the main menu's backdrop (M_Main_Draw) do
+	if (M_MainMenuStacked ())
+		m_mainmenu_active = 1;
+
 	// dim everything behind it down
 	if (cl.cinematictime > 0)
 		re.DrawFill (0,0,viddef.width, viddef.height, 0);
@@ -4795,7 +4815,7 @@ The layer on top of the menu stack, a menu or a module's
 */
 void M_Draw (void)
 {
-	m_mainmenu_active = 0;		// the main menu's drawing sets it again
+	m_mainmenu_active = 0;		// the menus drawn this frame set it again
 	if (cls.key_dest != key_menu)
 		return;
 
