@@ -668,7 +668,8 @@ Table of Contents
 
    Each outside folder holds one small build file with a fixed name.
    The build file names the downstream module, lists the module's own
-   files for the engine and for the renderer, and MAY give the include
+   files for the engine and for the renderer, names the structure of
+   calls of each part (Section 8.2), and MAY give the include
    folders, definitions and libraries that those own files need.  It
    MAY give the identity block of Section 8.3.
 
@@ -690,7 +691,15 @@ Table of Contents
 
    A module provides, for its engine part, up to five calls and, for
    its renderer part, up to four, named as Section 7.2 requires.
-   Each is OPTIONAL.
+   Each is OPTIONAL.  A module provides the calls of each part as one
+   constant structure of function pointers, declared in the public
+   header and named in the build file.  The structure's first member
+   is its size as the module was built; the module sets it with the
+   initialiser the header provides.  Upstream calls a member only
+   when it lies within that size and is not null, so a call added by
+   a later revision is absent, not wrong, in a module built before
+   it, and the same structure can later be offered by a module that
+   is not compiled with the program (Section 3).
 
    Startup:  In the engine, called once, after the command, console
       variable and file services exist and before the configuration
@@ -1133,8 +1142,10 @@ Appendix A.  Example
    program, and gives the identity block:
 
      kp_downstream_module (example
-         ENGINE    example_main.c
-         RENDERER  example_r_main.c)
+         ENGINE          example_main.c
+         ENGINE_CALLS    EXAMPLE_EngineModule
+         RENDERER        example_r_main.c
+         RENDERER_CALLS  EXAMPLE_RefModule)
 
      kp_downstream_identity (
          NAME            "Example Kingpin"
@@ -1151,23 +1162,30 @@ Appendix A.  Example
          Com_Printf ("hello from the example module\n");
      }
 
-     void EXAMPLE_Startup (void)
+     static void EXAMPLE_Startup (void)
      {
          Cvar_Get ("example_greeting", "1", CVAR_ARCHIVE);
          Cvar_Get ("example_ver", "0.1", CVAR_USERINFO | CVAR_NOSET);
          Cmd_AddCommand ("example_hello", EXAMPLE_Hello_f);
      }
 
-     void EXAMPLE_Shutdown (void)
+     static void EXAMPLE_Shutdown (void)
      {
          Cmd_RemoveCommand ("example_hello");
      }
 
-   Cvar_Get, Cmd_AddCommand, Cmd_RemoveCommand and Com_Printf are the
-   engine's existing functions.  Unless the source-stable list names
-   them they are internal, and the module uses them at its own risk.
-   Every name the module introduces begins with its prefix.  The
-   module edits no upstream file.
+     const kpmodule_t EXAMPLE_EngineModule = {
+         KPMODULE_INIT,
+         .Startup = EXAMPLE_Startup,
+         .Shutdown = EXAMPLE_Shutdown,
+     };
+
+   KPMODULE_INIT sets the structure's size; the calls the module does
+   not provide are null.  Cvar_Get, Cmd_AddCommand, Cmd_RemoveCommand
+   and Com_Printf are the engine's existing functions.  Unless the
+   source-stable list names them they are internal, and the module
+   uses them at its own risk.  Every name the module introduces
+   begins with its prefix.  The module edits no upstream file.
 
    The start of a downstream build's engine, with the modules
    "example" and "second" named in that order:
@@ -1240,6 +1258,14 @@ Appendix B.  Open Issues
          missing call is then a null member and not a missing symbol,
          and a later call can be added without breaking modules.
          Appendix A shows fixed names and will follow the outcome.
+         Resolved (2026-12-19): one structure per module and part,
+         named in the build file, whose first member is its size as
+         the module was built, set by an initialiser of the public
+         header, as each table of the extended renderer interface
+         starts with its size.  Upstream calls a member only within
+         that size, which lets the same structure serve a module that
+         is not compiled with the program (B.15) (Section 8.2,
+         Appendix A).
 
    B.4.  Declarations of the initial extension points.  Section 7.3
          describes screen layers, frame events, entity pose data and
@@ -1384,4 +1410,6 @@ Appendix C.  Change Log
    both; each program names an event in the richest terms it can
    observe (Section 7.2); the engine's Startup comes before the
    configuration files run, and its Shutdown only on an orderly quit
-   (Section 8.2, Appendix A).  B.19 resolved.
+   (Section 8.2, Appendix A).  B.19 resolved.  A module's calls are
+   one structure per part, named in the build file, its size as the
+   first member (Sections 8.1 and 8.2, Appendix A); B.3 resolved.
