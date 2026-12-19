@@ -791,9 +791,22 @@ Table of Contents
 
    A downstream that wants servers to recognise its client announces
    itself with one userinfo key under its own prefix (Section 9), and
-   in no other way.  The key and its value SHOULD be short, because
-   the userinfo string has a fixed maximum length that the player's
-   own settings share.
+   in no other way.
+
+   A Kingpin 1.21 server, and upstream's, reads the userinfo that a
+   client sends when it connects as one token of at most 127
+   characters, and drops the rest without a message; a later change
+   of the userinfo can be longer.  A key lost at connect is missing
+   for the whole connection unless the player changes a userinfo
+   setting.  The downstream's key and its value, with their two
+   separators, SHOULD take at most 16 characters, because the room
+   that upstream's own keys leave is shared with the player's own
+   settings.
+
+   Upstream keeps the userinfo its own client sends at connect, with
+   a name of 15 characters, at least 24 characters below that limit,
+   so that one downstream key and some of the player's settings
+   always fit.
 
 9.  Naming
 
@@ -1432,4 +1445,7 @@ Appendix C.  Change Log
    first member (Sections 8.1 and 8.2, Appendix A); B.3 resolved.
    The interface number is KP_DOWNSTREAM_API_VERSION (Section 4.2),
    and each extension point has a "KP_HAVE_" macro while it exists
-   (Section 4.4); B.8 and B.17 resolved.
+   (Section 4.4); B.8 and B.17 resolved.  The userinfo a client sends
+   at connect is limited to 127 characters by Kingpin 1.21 servers: a
+   downstream's key takes at most 16, and upstream keeps 24 free
+   (Section 8.3).
