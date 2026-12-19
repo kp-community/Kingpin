@@ -863,6 +863,17 @@ Table of Contents
    to allow.  A downstream has no registration of its own with the
    refusal list; the list is upstream's.
 
+   A command of a downstream that only the player may use (one that
+   opens the downstream's own windows, writes the player's files or
+   controls a demo, for example) asks, each time it is called,
+   whether the line that runs it is server text, with the
+   source-stable function Cmd_FromServer, and does nothing but say so
+   when it is.  Text that server text runs or queues counts as server
+   text too: an alias it runs, a file it executes and text a command
+   it runs adds to the command buffer.  Cmd_FromServer describes the
+   line that runs at the moment it is called, so a command asks it
+   before it defers any work.
+
    A downstream MUST NOT catch words of server text below the command
    system, that is, before the engine's command dispatch has applied
    the refusal list.  What a server is to say to a downstream's client
@@ -1267,6 +1278,9 @@ Appendix B.  Open Issues
          prediction, world queries and temporary entities.  Without
          the first group even the example of Appendix A stands on
          internal source.
+         Resolved in part (2026-12-19): Cmd_FromServer, Cbuf_AddText,
+         Key_KeynumToString and Key_StringToKeynum are on the list;
+         the other candidates are still open.
 
    B.2.  Names of the build input and the build file.  Section 8.1
          fixes neither; Appendix A uses "KP_DOWNSTREAM_DIRS",
@@ -1339,6 +1353,11 @@ Appendix B.  Open Issues
          gains such a declaration, offer it to downstreams as a
          source-stable call and give the change of default the notice
          of Section 4.5.
+         Resolved (2026-12-19): default allow is kept.  A downstream's
+         command that only the player may use refuses server text by
+         asking the source-stable Cmd_FromServer (Section 10, B.1); a
+         registration flag waits for a command system that declares
+         who can run each command.
 
    B.10. Origin a source can declare.  Section 11 lets a source
          declare origin and bounds it by the least trusted data
@@ -1458,4 +1477,6 @@ Appendix C.  Change Log
    downstream's key takes at most 16, and upstream keeps 24 free
    (Section 8.3).  The build input, the build file and the build
    functions are named and source-stable (Section 8.1, Appendix A);
-   B.2 and B.16 resolved.
+   B.2 and B.16 resolved.  A downstream's player-only command refuses
+   server text with Cmd_FromServer (Section 10); B.9 resolved, B.1
+   resolved in part.
