@@ -16,21 +16,190 @@ See the GNU General Public License for more details.
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
  * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
+ *
+ * For a play-test of the screen layers: a player who sets the console variable example_layer ("set example_layer own")
+ * pushes that layer, which shows what it receives; see EXAMPLE_LayerCheck.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
 #include "client/client.h"	// every point the engine offers, with its KP_HAVE_ macro (KP-RFC 0001 section 4.4)
 
-#ifdef KP_HAVE_FRAME_EVENTS
-// does nothing: the test looks at the registration
-static void EXAMPLE_SecondHudDrawing (void *user, const kpframe_t *frame)
-{
-}
-
-static const kpframeevents_t	EXAMPLE_SecondFrameEvents = { KPFRAMEEVENTS_INIT, .HudDrawing = EXAMPLE_SecondHudDrawing };
+#if defined(KP_HAVE_FRAME_EVENTS) && defined(KP_HAVE_SCREEN_LAYERS)
+#define EXAMPLE_PLAYTEST	1
 #endif
 
 #ifdef KP_HAVE_SCREEN_LAYERS
+static int		example_layer;			// the handle of the layer
+
+#ifdef EXAMPLE_PLAYTEST
+// what the layer last received, for its panel
+static struct
+{
+	int		mode;						// the flags it was pushed with
+	int		pressed, released;			// the last key pressed and released
+	int		character;					// the last character typed
+	int		held, cancelled;			// keys held, KeyCancelled calls
+	float	move_x, move_y;				// MouseMoved's position
+} example_seen;
+
+static void EXAMPLE_Text (int x, int y, const char *s)
+{
+	for ( ; *s; s++, x += 8)
+		re.DrawChar (x, y, *s);
+}
+
+static void EXAMPLE_Line (int x, int y, const char *s, int italic)
+{
+	static const float	white[4] = { 1, 1, 1, 1 };
+
+	if (italic && re.DrawCharStyle)
+		for ( ; *s; s++, x += 8)
+			re.DrawCharStyle (x, y, *s, white, R2D_CHAR_ITALIC);
+	else
+		EXAMPLE_Text (x, y, s);
+}
+
+static void EXAMPLE_Panel (int x, int y, int w, int h)
+{
+	if (re.Draw2DQuads)
+	{
+		// a gradient, bluer at the top
+		r2dvert_t	v[4] = {
+			{ x, y, 0, 0, { 0.1f, 0.2f, 0.5f, 0.75f } },
+			{ x + w, y, 1, 0, { 0.1f, 0.2f, 0.5f, 0.75f } },
+			{ x + w, y + h, 1, 1, { 0, 0, 0.1f, 0.75f } },
+			{ x, y + h, 0, 1, { 0, 0, 0.1f, 0.75f } },
+		};
+		re.Draw2DQuads (NULL, v, 1, 0);
+	}
+	else if (re.DrawFillRGBAlpha)
+		re.DrawFillRGBAlpha (x, y, w, h, 0, 0.1f, 0.3f, 0.7f);
+}
+
+static void EXAMPLE_Pointer (float x, float y)
+{
+	// a triangle: a quad with a repeated vertex
+	static const float	c[4] = { 1, 0.9f, 0.2f, 1 };
+	r2dvert_t	v[4];
+	int			i;
+	const float	px[4] = { 0, 0, 7, 7 }, py[4] = { 0, 12, 8, 8 };
+
+	if (!re.Draw2DQuads)
+		return;
+	for (i = 0; i < 4; i++)
+	{
+		v[i].x = x + px[i];
+		v[i].y = y + py[i];
+		v[i].s = v[i].t = 0;
+		memcpy (v[i].rgba, c, sizeof (c));
+	}
+	re.Draw2DQuads (NULL, v, 1, 0);
+}
+
+static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
+{
+	char	line[96];
+	int		x = 20, y = 20;
+	const char	*pointer = (example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN ? "own" : "system";
+
+	EXAMPLE_Panel (x - 8, y - 8, 360, 100);
+	Com_sprintf (line, sizeof (line), "example_layer: %s pointer%s", pointer,
+		example_seen.mode & KP_LAYER_OVER ? ", over" : "");
+	EXAMPLE_Line (x, y, line, 1);
+	Com_sprintf (line, sizeof (line), "pressed %s, released %s",
+		example_seen.pressed ? Key_KeynumToString (example_seen.pressed) : "-",
+		example_seen.released ? Key_KeynumToString (example_seen.released) : "-");
+	EXAMPLE_Text (x, y + 10, line);
+	Com_sprintf (line, sizeof (line), "typed %c  held %d  cancelled %d",
+		example_seen.character ? example_seen.character : '-', example_seen.held, example_seen.cancelled);
+	EXAMPLE_Text (x, y + 20, line);
+	Com_sprintf (line, sizeof (line), "moved %.1f %.1f  screen %.1f %.1f", example_seen.move_x, example_seen.move_y,
+		screen->pointer_x, screen->pointer_y);
+	EXAMPLE_Text (x, y + 30, line);
+	Com_sprintf (line, sizeof (line), "time %d ms  Escape pops it", screen->time);
+	EXAMPLE_Text (x, y + 40, line);
+	if ((example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN && screen->pointer_x >= 0)
+		EXAMPLE_Pointer (screen->pointer_x, screen->pointer_y);
+}
+
+static void EXAMPLE_KeyPressed (void *user, int key, int repeat)
+{
+	if (key == K_ESCAPE)
+	{
+		KP_ScreenLayerPop (example_layer);
+		return;
+	}
+	example_seen.pressed = key;
+	if (!repeat)
+		example_seen.held++;
+}
+
+static void EXAMPLE_KeyReleased (void *user, int key)
+{
+	example_seen.released = key;
+	if (example_seen.held > 0)
+		example_seen.held--;
+}
+
+static void EXAMPLE_KeyCancelled (void *user, int key)
+{
+	example_seen.cancelled++;
+	if (example_seen.held > 0)
+		example_seen.held--;
+}
+
+static void EXAMPLE_CharacterTyped (void *user, int c)
+{
+	example_seen.character = c;
+}
+
+static void EXAMPLE_MouseMoved (void *user, float dx, float dy, float x, float y)
+{
+	example_seen.move_x = x;
+	example_seen.move_y = y;
+}
+
+static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
+	.LayerDrawing = EXAMPLE_LayerDrawing,
+	.KeyPressed = EXAMPLE_KeyPressed,
+	.KeyReleased = EXAMPLE_KeyReleased,
+	.KeyCancelled = EXAMPLE_KeyCancelled,
+	.CharacterTyped = EXAMPLE_CharacterTyped,
+	.MouseMoved = EXAMPLE_MouseMoved };
+
+// the player's example_layer: "system" or "own" pushes the layer with that pointer, "over" after it ("own over",
+// "own_over") adds KP_LAYER_OVER, and "" or "0" pops it. Acts only when the value has changed
+static void EXAMPLE_LayerCheck (void *user, const kpframe_t *frame)
+{
+	static char	last[64];
+	cvar_t		*var = Cvar_FindVar ("example_layer");
+	const char	*s = var ? var->string : "";
+	int			flags;
+
+	if (!example_layer || !strcmp (s, last))
+		return;
+	Com_sprintf (last, sizeof (last), "%s", s);
+	if (!*s || !strcmp (s, "0"))
+	{
+		if (KP_ScreenLayerStacked (example_layer))
+			Com_Printf ("downstream: example_layer popped\n");
+		KP_ScreenLayerPop (example_layer);
+		return;
+	}
+	if (!strncmp (s, "system", 6))
+		flags = KP_POINTER_SYSTEM;
+	else if (!strncmp (s, "own", 3))
+		flags = KP_POINTER_OWN;
+	else
+		return;
+	if (strstr (s, "over"))
+		flags |= KP_LAYER_OVER;
+	memset (&example_seen, 0, sizeof (example_seen));
+	example_seen.mode = flags;
+	if (KP_ScreenLayerPush (example_layer, flags))
+		Com_Printf ("downstream: example_layer pushed (%s)\n", s);
+}
+#else
 // does nothing: the test looks at the registration
 static void EXAMPLE_SecondLayerDrawing (void *user, const kpscreen_t *screen)
 {
@@ -38,6 +207,21 @@ static void EXAMPLE_SecondLayerDrawing (void *user, const kpscreen_t *screen)
 
 static const kpscreenlayer_t	EXAMPLE_SecondLayerCalls = { KPSCREENLAYER_INIT,
 	.LayerDrawing = EXAMPLE_SecondLayerDrawing };
+#endif
+#endif
+
+#ifdef KP_HAVE_FRAME_EVENTS
+// does nothing: the test looks at the registration
+static void EXAMPLE_SecondHudDrawing (void *user, const kpframe_t *frame)
+{
+}
+
+static const kpframeevents_t	EXAMPLE_SecondFrameEvents = { KPFRAMEEVENTS_INIT,
+	.HudDrawing = EXAMPLE_SecondHudDrawing,
+#ifdef EXAMPLE_PLAYTEST
+	.FrameDrawn = EXAMPLE_LayerCheck
+#endif
+};
 #endif
 
 static void EXAMPLE_SecondStartup (void)
@@ -47,7 +231,7 @@ static void EXAMPLE_SecondStartup (void)
 	KP_FrameEventsAdd (&EXAMPLE_SecondFrameEvents, NULL);
 #endif
 #ifdef KP_HAVE_SCREEN_LAYERS
-	KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
+	example_layer = KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
 #endif
 }
 
