@@ -781,15 +781,15 @@ Table of Contents
 
    GameFolderChanged:  Engine part only.  Called after the game
       folder has changed, once its files are in place.  By then every
-      sound and every image but the renderer's fonts is freed,
+      sound and every image a module registered is freed,
       two-dimensional pictures included.  The module drops what it
       loaded or registered from the old folder, and can load again.
 
    AssetSourcesChanged:  Renderer part only.  Called after the
       sources the renderer reads its assets from have changed, once
       the new sources are in place, which is the renderer's view of a
-      change of the game folder.  By then the renderer has freed every
-      image but its fonts, two-dimensional pictures included.  The
+      change of the game folder.  By then every image a module
+      registered is freed, two-dimensional pictures included.  The
       module drops what it loaded or registered from the old sources,
       and can load again.
 
@@ -861,9 +861,9 @@ Table of Contents
    settings.
 
    Upstream keeps the userinfo its own client sends at connect, with
-   a name of 15 characters, at least 24 characters below that limit,
-   so that one downstream key and some of the player's settings
-   always fit.
+   a name of 20 characters, the longest its menus accept, at least 20
+   characters below that limit, so that one downstream key and some
+   of the player's settings always fit.
 
 9.  Naming
 
@@ -1572,7 +1572,7 @@ Appendix C.  Change Log
    and each extension point has a "KP_HAVE_" macro while it exists
    (Section 4.4); B.8 and B.17 resolved.  The userinfo a client sends
    at connect is limited to 127 characters by Kingpin 1.21 servers: a
-   downstream's key takes at most 16, and upstream keeps 24 free
+   downstream's key takes at most 16, and upstream keeps 20 free
    (Section 8.3).  The build input, the build file and the build
    functions are named and source-stable (Section 8.1, Appendix A);
    B.2 and B.16 resolved.  A downstream's player-only command refuses
