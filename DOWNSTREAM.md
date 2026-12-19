@@ -126,11 +126,18 @@ info record `kpsceneentity_t` and `KPSCENEENTITY_INIT`, and `KP_SCENE_*` and `KP
 and `playernum` at the end of `kpframe_t` (in SceneAssembling, SceneAssembled and HudDrawing).
 
 Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`); the header adds to the agreed text: LayerDrawing
-is not called on the loading plaque's black frame; layers under KP_LAYER_OVER layers are drawn while they are not on top; the
+is not called on the loading plaque's black frame, and does come while a cinematic plays; layers under KP_LAYER_OVER layers are drawn while they are not on top; the
 own-pointer mode also gives the pointer's positions and holds the pointer inside the window; the console key and the chat
 commands (messagemode, messagemode2, togglechat) take every layer that takes input off the stack, and a disconnect takes
-every layer off; KeyPressed returns whether the layer
+every layer off (not one pushed while already disconnected, until the next disconnect); KeyPressed returns whether the layer
 takes the key, and a key it declines (or a NULL KeyPressed) behaves as with no layer: its binding runs, the engine's
-work for a key press happens, and a declined Escape opens the main menu over the layer; a layer pushed with KP_LAYER_GAME (game mode) is asked for the
+work for a key press happens, and a declined Escape opens the main menu over the layer; a layer pushed while a key is
+held does not see that key's press but gets its auto-repeats (repeat above 0) and, if it got one, the release; a layer
+that the engine removes after its module's Shutdown call has its held keys let go without KeyCancelled (no call is made
+after Shutdown); with in_script set no key and no mouse motion reaches a layer, and its pointer mode is not applied (typed
+characters still arrive); a layer pushed with KP_LAYER_GAME (game mode) is asked for the
 keys it accepts while the game has them and the client is active, stays below every layer that takes input and is always
-drawn, and leaves the mouse, the characters, the pause, cinematics and demos to the game.
+drawn, and leaves the mouse, the characters, the pause, cinematics and demos to the game. The structure `kpscreen_t` ends with
+two read-only members, `console_scale` and `chat_top_y`, for a module that places its own items by the console's text and
+the chat lines. A push can come from server text through the module's own command; a layer meant to open only at the
+player's request tests `Cmd_FromServer`.
