@@ -268,14 +268,19 @@ window's centre. Does nothing when the mode is the one applied to the window alr
 */
 void IN_LayerPointer (int mode)
 {
-	SDL_Window	*window = SDL_GL_GetCurrentWindow ();
-	SDL_Window	*applied = SDL_GetWindowFromID (in_sdl.layerwindow);	// NULL when that window is gone (vid_restart)
+	SDL_Window	*window, *applied;
 	qboolean	hadmouse = in_sdl.hadmouse;
 	int			w, h;
 
 	if (mode == KP_POINTER_GAME)
+	{
 		in_sdl.hadmouse = false;
-	if (mode == in_sdl.layermode && (mode == KP_POINTER_GAME || window == applied))
+		if (in_sdl.layermode == KP_POINTER_GAME)
+			return;		// no layer, none applied: no SDL call
+	}
+	window = SDL_GL_GetCurrentWindow ();
+	applied = SDL_GetWindowFromID (in_sdl.layerwindow);	// NULL when that window is gone (vid_restart)
+	if (mode == in_sdl.layermode && window == applied)
 		return;
 
 	if (in_sdl.layermode != KP_POINTER_GAME)
@@ -312,7 +317,8 @@ void IN_LayerPointer (int mode)
 ===========
 IN_PointerPosition
 
-Where the pointer is in the renderer's window, in its pixels; false when there is no window
+Where the pointer is in the renderer's window, in its pixels; false when there is no window or the pointer is not
+over it
 ===========
 */
 qboolean IN_PointerPosition (float *x, float *y)
@@ -320,7 +326,7 @@ qboolean IN_PointerPosition (float *x, float *y)
 	SDL_Window	*window = SDL_GL_GetCurrentWindow ();
 	float		density;
 
-	if (!window)
+	if (!window || SDL_GetMouseFocus () != window)
 		return false;
 	density = IN_WindowDensity (window);
 	SDL_GetMouseState (x, y);
