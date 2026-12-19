@@ -664,10 +664,17 @@ Table of Contents
       game, and it draws after the game's view each frame through the
       renderer tables' 2D drawing.  The layer is pushed and popped as
       a menu is; the engine decides where input goes, and a layer
-      claims input only by being on the stack.  Component: the
-      client's screen component, with the client's input component
-      owning the decision of where a key goes.  All calls are on the
-      main thread.
+      claims input only by being on the stack.  A layer that received
+      the press of a key or mouse button receives its release, or a
+      cancel when the window loses the input focus or the layer leaves
+      the top of the stack, so that no press is left held.  When it is
+      pushed a layer says whether it uses the system's pointer, shown,
+      with mouse positions on the screen, or draws its own, with the
+      system's pointer hidden; the engine applies that while the layer
+      is on top and restores the game's mouse mode when it leaves.
+      Component: the client's screen component, with the client's
+      input component owning the decision of where a key goes.  All
+      calls are on the main thread.
 
    Frame events:  A module registers to be called at three moments of
       the client's frame, named as Section 7.2 requires.
@@ -1531,3 +1538,6 @@ Appendix C.  Change Log
    Frame events are three named moments, SceneAssembling,
    SceneAssembled and HudDrawing, the last before or after the
    client's status display as the registrant chooses (Section 7.3).
+   A screen layer receives the release of every press it received, or
+   a cancel, and says when it is pushed whether it uses the system's
+   pointer (Section 7.3).
