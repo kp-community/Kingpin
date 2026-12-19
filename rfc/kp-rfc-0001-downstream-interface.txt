@@ -669,19 +669,23 @@ Table of Contents
 
 8.1.  Outside Folders
 
-   The upstream build takes one build input, a cache variable with
-   upstream's "KP_" prefix, whose value is a list of outside folders.
+   The upstream build takes one build input, the cache variable
+   "KP_DOWNSTREAM_DIRS", whose value is a list of outside folders.
    Its default is the empty list.  It is the only build input a
-   downstream needs in order to add code, and the only part of the
-   upstream build files that is source-stable.  The variable's name is
-   an open issue (Appendix B).
+   downstream needs in order to add code.
 
-   Each outside folder holds one small build file with a fixed name.
-   The build file names the downstream module, lists the module's own
-   files for the engine and for the renderer, names the structure of
-   calls of each part (Section 8.2), and MAY give the include
-   folders, definitions and libraries that those own files need.  It
-   MAY give the identity block of Section 8.3.
+   Each outside folder holds one small build file, named
+   "kp-downstream.cmake".  The build file calls the build function
+   kp_downstream_module once: it names the downstream module, lists
+   the module's own files for the engine and for the renderer, names
+   the structure of calls of each part (Section 8.2), and MAY give
+   the include folders, definitions and libraries that those own
+   files need.  It MAY call the build function kp_downstream_identity
+   to give the identity block of Section 8.3.
+
+   The build input, the build file's name and the two build functions
+   are source-stable (Section 4.2); no other part of the upstream
+   build files is.
 
    A build file MUST NOT remove or replace an upstream source file,
    change the compiler or linker settings of upstream's files, or
@@ -1155,9 +1159,8 @@ Appendix A.  Example
          example_main.c           engine part
          example_r_main.c         renderer part
 
-   The build input and the build file below use placeholder names;
-   the real names are settled in Appendix B.  The downstream
-   configures the upstream build with its folder named:
+   The downstream configures the upstream build with its folder
+   named:
 
      cmake --preset win32-release -DKP_DOWNSTREAM_DIRS=../example
 
@@ -1271,6 +1274,9 @@ Appendix B.  Open Issues
          placeholders.  Recommendation: adopt those names when the
          build entry is written, since they follow the build's
          existing "KP_" options.
+         Resolved (2026-12-19): adopted, with the build functions
+         kp_downstream_module and kp_downstream_identity
+         (Section 8.1).
 
    B.3.  Declaration of a module's calls.  Section 8.2 gives the four
          calls in prose.  Whether a module provides them as functions
@@ -1380,6 +1386,8 @@ Appendix B.  Open Issues
          name and on the build functions it calls.  Recommendation:
          promise those as source-stable together with the build
          input, once their names are settled (B.2).
+         Resolved (2026-12-19): the build input, the build file's name
+         and the two build functions are source-stable (Section 8.1).
 
    B.17. Detecting a withdrawn provisional point at compile time.
          Section 7.2 requires a module to work when a point it uses is
@@ -1448,4 +1456,6 @@ Appendix C.  Change Log
    (Section 4.4); B.8 and B.17 resolved.  The userinfo a client sends
    at connect is limited to 127 characters by Kingpin 1.21 servers: a
    downstream's key takes at most 16, and upstream keeps 24 free
-   (Section 8.3).
+   (Section 8.3).  The build input, the build file and the build
+   functions are named and source-stable (Section 8.1, Appendix A);
+   B.2 and B.16 resolved.
