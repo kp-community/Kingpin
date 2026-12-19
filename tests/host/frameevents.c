@@ -68,7 +68,6 @@ static void CheckOrder (kpframeevent_t event)
 
 static void SceneBegin_B (void *user, const kpframe_t *frame)
 {
-	(void)user;
 	CheckOrder (KP_SCENEBEGIN);
 	count_b.begin++;
 	Note (frame);
@@ -83,7 +82,6 @@ static void SceneBegin_B (void *user, const kpframe_t *frame)
 
 static void SceneEnd_B (void *user, const kpframe_t *frame)
 {
-	(void)user;
 	CheckOrder (KP_SCENEEND);
 	count_b.end++;
 	Note (frame);
@@ -96,7 +94,6 @@ static void SceneEnd_B (void *user, const kpframe_t *frame)
 
 static void FrameEnd_B (void *user, const kpframe_t *frame)
 {
-	(void)user;
 	CheckOrder (KP_FRAMEEND);
 	count_b.frameend++;
 	Note (frame);
@@ -112,7 +109,6 @@ static void FrameEnd_B (void *user, const kpframe_t *frame)
 
 static void SceneBegin_A (void *user, const kpframe_t *frame)
 {
-	(void)user; (void)frame;
 	a_called[KP_SCENEBEGIN] = 1;
 	count_a.begin++;
 }
@@ -137,7 +133,6 @@ static void AddBox (const kpframe_t *frame)
 
 static void SceneEnd_A (void *user, const kpframe_t *frame)
 {
-	(void)user;
 	a_called[KP_SCENEEND] = 1;
 	count_a.end++;
 	if (box_epoch != frame->epoch)
@@ -150,7 +145,6 @@ static void SceneEnd_A (void *user, const kpframe_t *frame)
 
 static void FrameEnd_A (void *user, const kpframe_t *frame)
 {
-	(void)user; (void)frame;
 	a_called[KP_FRAMEEND] = 1;
 	count_a.frameend++;
 }

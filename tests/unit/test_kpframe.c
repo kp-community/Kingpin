@@ -40,7 +40,6 @@ static void Fire_Clear (kpframeevent_t event, const kpframe_t *frame)
 // a registrant that logs its letter (the user pointer is the letter)
 static void Letter (void *user, const kpframe_t *frame)
 {
-	(void)frame;
 	Log (*(char *)user);
 }
 
@@ -163,7 +162,6 @@ static void Add_C (void *user, const kpframe_t *frame)
 {
 	kpframeevents_t	e = { Letter, Letter, Letter };
 
-	(void)frame;
 	Log (*(char *)user);
 	if (!adder_handle)
 		adder_handle = KP_FrameEventsAdd (&e, &letters[2]);
@@ -194,7 +192,6 @@ static int	victim, remove_self, self_handle;
 
 static void Remover (void *user, const kpframe_t *frame)
 {
-	(void)frame;
 	Log (*(char *)user);
 	KP_FrameEventsRemove (victim);
 	if (remove_self)
@@ -251,7 +248,6 @@ static void test_handles_not_reused (void)
 
 static void Note_Scene (void *user, const kpframe_t *frame)
 {
-	(void)frame;
 	in_scene_seen[*(int *)user] = KP_FrameEventsInScene ();
 }
 
@@ -321,8 +317,6 @@ static jmp_buf	jump;
 
 static void Jump (void *user, const kpframe_t *frame)
 {
-	(void)user;
-	(void)frame;
 	longjmp (jump, 1);
 }
 
