@@ -43,6 +43,10 @@ See the GNU General Public License for more details.
 //             the case's folder, 2 for over, 0 for a link, -1 for none), FS_LoadFile's length and what FS_LoadExecFile
 //             says of where the file came from (S: a server could have sent it, L: not, -: no such file), as
 //             name=rank:length:origin
+// lookupbench the folders dirs=A,B,C (below the host's folder) mounted as game folders, then count= lookups of the name
+//             the case's file holds (a name that is not there), by FS_LoadFile with no buffer and by FS_FileGamedir: the
+//             processor time of each in milliseconds. Not a test: no case asks for it; a manifest line of its own measures
+//             the cost of an existence test over a full search path
 //
 // A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
 // engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
@@ -52,6 +56,7 @@ See the GNU General Public License for more details.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
 #include "cmquery.h"
@@ -451,6 +456,36 @@ static void Run_Vfs (const char *name, const char *file, const char *line)
 	FS_SetGamedir ("");
 }
 
+// processor time in milliseconds
+static int Millis (void)
+{
+	return (int)(clock () * 1000 / CLOCKS_PER_SEC);
+}
+
+// The time of count lookups of a missing name over the search path the folders dirs= make, by FS_LoadFile and by
+// FS_FileGamedir (the existence tests the engine makes)
+static void Run_LookupBench (const char *name, const char *line)
+{
+	char		dirs[MAX_LINE], missing[MAX_QPATH], *d;
+	const char	*v = ArgOf (line, "count");
+	int			count = v ? atoi (v) : 100000, i, found = 0, load_ms, rank_ms, start;
+
+	snprintf (dirs, sizeof (dirs), "%s", (v = ArgOf (line, "dirs")) ? v : "");
+	snprintf (missing, sizeof (missing), "%s", (v = ArgOf (line, "name")) ? v : "maps/not_there.bsp");
+	for (d = strtok (dirs, ","); d; d = strtok (NULL, ","))
+		FS_AddGameDirectory (d);
+	start = Millis ();
+	for (i = 0; i < count; i++)
+		found += FS_LoadFile (missing, NULL) != -1;
+	load_ms = Millis () - start;
+	start = Millis ();
+	for (i = 0; i < count; i++)
+		found += FS_FileGamedir (missing) != -1;
+	rank_ms = Millis () - start;
+	fprintf (results, "result %s verdict=ok count=%d found=%d load_ms=%d rank_ms=%d\n", name, count, found, load_ms, rank_ms);
+	FS_SetGamedir ("");
+}
+
 // the calls of the test command: its calls, each as source[rest](arguments), the source L (the player's text) or S (the
 // server's), the text after the command's name and each argument written with the characters outside letters, digits and
 // _./$:=@+*- as %XX
@@ -741,6 +776,8 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 		Run_NameDownload (name, file);
 	else if (!strcmp (loader, "pak"))
 		Run_Pak (name, file, line);
+	else if (!strcmp (loader, "lookupbench"))
+		Run_LookupBench (name, line);
 	else if (!strcmp (loader, "vfs"))
 		Run_Vfs (name, file, line);
 	else if (!strcmp (loader, "config"))
