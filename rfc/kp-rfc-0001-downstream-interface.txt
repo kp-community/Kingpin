@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0001
-Category: Standards Track                                      Draft -03
+Category: Standards Track                                      Draft -04
 Updates: none                                              December 2026
 
 
@@ -292,7 +292,7 @@ Table of Contents
 
 4.2.  Source-Stable
 
-   The source-stable level is a list of functions and types that
+   The source-stable level is a list of functions, types and macros that
    upstream promises not to change without notice.  For each type the
    list says what is promised: its name only, or also the members it
    names, with their meaning.  The downstream guide carries the list.
@@ -303,11 +303,11 @@ Table of Contents
    compiler and platform upstream supports, unless it gives the notice
    of Section 4.5.  For a listed type, upstream keeps its name and the
    members the list names, with their meaning, in the same way.  The
-   promise does not cover the layout of a structure beyond the
-   members the list names, sizes, the values of constants not named
-   in the list, the header file in which a declaration lives beyond
-   what Section 4.5 says of a move, or compatibility between
-   separately compiled binaries.
+   promise does not cover the layout of a structure beyond the members
+   the list names and what the list states of their order, sizes, the
+   values of constants not named in the list, the header file in which a
+   declaration lives beyond what Section 4.5 says of a move, or
+   compatibility between separately compiled binaries.
 
    The list starts empty, except for the functions, types and extension
    points present on the main line when this document is published that
@@ -580,20 +580,23 @@ Table of Contents
       before the program's main function, and no preprocessor block in
       an upstream file for a downstream to fill.
 
-   Order:  Where an extension point admits several registrants,
-      upstream fixes the order in which they are called and documents
-      it.  Unless the point states another rule, registrants are
-      called in the order they registered, which follows the order of
-      the outside folders in the build input.  The point states
-      whether a registrant can stop those after it from seeing an
-      event.  Where upstream does work of its own for the same event,
-      the point states whether registrants are called before or after
-      that work.  A point that needs both offers two calls, each named
-      for the fact that holds on its side of upstream's work (for
-      example "SceneAssembling", before the client adds its entities
-      to the scene, and "SceneAssembled", once they are in it), or,
-      where no fact separates the two moments, one call with the side
-      given as an argument of the registration.
+   Order:  Where an extension point admits several registrants, upstream
+      fixes the order in which they are called and documents it.  Unless
+      the point states another rule, registrants are called in the order
+      they registered, which follows the order of the outside folders in
+      the build input.  The point states whether a registrant can stop
+      those after it from seeing an event.  Where upstream does work of
+      its own for the same event, the point states whether registrants
+      are called before or after that work.  A point that needs both
+      offers two calls, each named for the fact that holds on its side
+      of upstream's work (for example "SceneAssembling", before the
+      client adds its entities to the scene, and "SceneAssembled", once
+      they are in it, the names agreed for frame events, which the
+      downstream guide records), or, where no fact separates the two
+      moments, one call with the side given as an argument of the
+      registration.  The point lists what upstream keeps for itself
+      while the point is in use, such as input that upstream handles
+      before any registrant sees it.
 
    Names:  Each call a module receives, through an extension point or
       through the start-up list of Section 8.2, is named for one
@@ -663,77 +666,38 @@ Table of Contents
 7.3.  The Initial Provisional Set
 
    The first extension points are of the four kinds below.  Each is
-   provisional when it is first offered.  The components named are
-   those of upstream's target design; the description here is complete
-   without it.  The C declarations are not part of this document
-   (Appendix B).
+   provisional when it is first offered.  This section says what each
+   point is for.  The components named are those of upstream's target
+   design; the description here is complete without it.
 
-   Screen layers:  A module registers a layer on the engine's menu
-      stack, the same stack upstream's own menus use.  While a layer
-      is on top of the stack it receives key, character, mouse
-      movement, mouse button and mouse wheel input in place of the
-      game, and it draws after the game's view each frame through the
-      renderer tables' 2D drawing.  The layer is pushed and popped as
-      a menu is; the engine decides where input goes, and a layer
-      claims input only by being on the stack.  A layer that received
-      the press of a key or mouse button receives its release, or a
-      cancel when the window loses the input focus or the layer leaves
-      the top of the stack, so that no press is left held.  When it is
-      pushed a layer says whether it uses the system's pointer, shown,
-      with mouse positions on the screen, or draws its own, with the
-      system's pointer hidden; the engine applies that while the layer
-      is on top and restores the game's mouse mode when it leaves.
-      Component: the client's screen component, with the client's
-      input component owning the decision of where a key goes.  All
-      calls are on the main thread.
+   A point's calls, what each guarantees, and the items of Section 7.2
+   are stated by the comment on its declaration in its public header,
+   which is the point's contract (Section 13).  They change as a
+   provisional point changes, with the notice of Section 4.5, and not by
+   a revision of this document.  Until a point is offered, the
+   downstream guide records what upstream and downstreams have agreed
+   for it.  Upstream changes that record only with an entry in the
+   change section of the guide (Section 13), and the point's header MUST
+   carry the agreement when the point is offered.
 
-   Frame events:  A module registers to be called at four moments of the
-      client's frame, named as Section 7.2 requires.  SceneAssembling
-      comes after the scene of the frame is cleared and before the
-      client adds its entities, particles and lights, so that the module
-      adds its own.  SceneAssembled comes once the client's entities are
-      in the scene and before the scene is sorted and rendered, so that
-      the module inspects, changes or adds entries.  HudDrawing comes
-      after the view is drawn and before the console and the menus, so
-      that the module draws in two dimensions through the renderer
-      tables; a registrant gives, as an argument of its registration,
-      whether it is called before the client's own status display, which
-      then draws over it, or after it (Section 7.2, Order).  FrameDrawn
-      comes once in every client frame, after the frame is drawn and
-      before the sound is mixed, also when no game is shown.
-      SceneAssembling and SceneAssembled come once for each scene the
-      client builds: none while a game is paused, two in a stereo frame.
-      HudDrawing comes each time the view is drawn, a paused game
-      included.  A frame event is a notification: the registrant cannot
-      stop the frame or other registrants, and none ends by the error
-      routine's jump (Section 7.2, Errors).  The entities of the scene
-      came from a server.  Component: the client's scene component.  All
-      calls are on the main thread.
+   Screen layers:  A module puts a layer of its own on the engine's
+      menu stack, the stack upstream's own menus use, so that the
+      layer takes the player's keyboard and mouse input while it is on
+      top and draws over the game's view.  Component: the client's
+      screen component, with the client's input component owning the
+      decision of where input goes.
+
+   Frame events:  A module is called at named moments of the client's
+      frame, so that it adds to or changes the scene before it is
+      drawn, draws in two dimensions over the view, and acts once the
+      frame is drawn.  Component: the client's scene component.
 
    Entity pose data:  A module supplies the pose of a model for an
       entity in place of the pose the renderer would compute from the
-      entity's animation frames.  The renderer stays in charge of
-      drawing: it asks for the pose, checks what it is given against the
-      model, and draws as it draws any entity.  A pose says where each
-      rigid piece or bone of a body has moved, and one pose MAY serve
-      the several entities that make up one body, so that a vertex of
-      one model can follow a piece of another: a transform from the
-      model's space in a source frame, the frame the body was frozen in
-      or one that still advances, to the entity's space.  A module MAY
-      give, for a model, a binding of each vertex to at most four pieces
-      with weights, given once and kept until the asset sources change
-      or the next map registration; without one, each vertex goes with
-      its own piece.  The pose MAY give a lighting origin, which the
-      renderer then uses wherever it lights the entity.  The renderer
-      derives normals and culling bounds from the pose, leaving out the
-      parts the entity hides, and uses the pose in every pass that draws
-      the entity.  A module that needs the model as a frame shows it
-      (its points, the piece each belongs to, and a handle that changes
-      when the model does) asks for it, whether or not the entity is
-      drawn.  Bounds and other geometry of a model at a frame are a
-      separate capability (Section 5.3).  Component: the renderer's pose
-      component, with the engine's scene component carrying the request
-      across the renderer tables.
+      entity's animation frames, and the renderer stays in charge of
+      drawing it.  Component: the renderer's pose component, with the
+      engine's scene component carrying the request across the
+      renderer tables.
 
    Asset sources:  A module inserts a source into the resolution of
       assets by name, as Section 11 specifies.  Component: the
@@ -760,6 +724,25 @@ Table of Contents
    among them (Section 9).  It MAY call the build function
    kp_downstream_identity to give the identity block of Section 8.3.
 
+   A module's name MUST be the downstream's prefix, or a name of the
+   form ds-name (Section 9), in lower case, and no two outside folders
+   of one build give the same name.  The files and include folders a
+   build file lists, and its icon (Section 8.3), MUST exist and lie
+   inside its outside folder.  A defaults file is named by a file name
+   alone, beginning with a letter, a digit or "_", of letters, digits,
+   "_", "." and "-", ending in ".cfg", and MUST NOT be one of upstream's
+   own configuration files ("default.cfg", "config.cfg" and
+   "autoexec.cfg", compared without regard to case).  An outside folder
+   named by a relative path is found from the upstream source folder.
+
+   The upstream build refuses, naming the folder and the reason, an
+   outside folder without a build file, a build file that does not call
+   kp_downstream_module or calls it twice, an argument it does not know,
+   a structure of calls named without files for that program, and a
+   build file that breaks a rule above or of Section 8.3 where the build
+   can tell; of a module's name it checks only that it is lower-case
+   letters, digits and "_", beginning with a letter, and unique.
+
    The build input, the build file's name and the two build functions
    are source-stable (Section 4.2); no other part of the upstream
    build files is.
@@ -780,17 +763,20 @@ Table of Contents
    module through the list.  Under this document a module does not
    attach itself in any other way.
 
-   A module provides, for its engine part, up to five calls and, for
-   its renderer part, up to four, named as Section 7.2 requires.
-   Each is OPTIONAL.  A module provides the calls of each part as one
-   constant structure of function pointers, declared in the public
-   header and named in the build file.  The structure's first member
-   is its size as the module was built; the module sets it with the
-   initialiser the header provides.  Upstream calls a member only
-   when it lies within that size and is not null, so a call added by
-   a later revision is absent, not wrong, in a module built before
-   it, and the same structure can later be offered by a module that
-   is not compiled with the program (Section 3).
+   A module provides, for its engine part, up to five calls and, for its
+   renderer part, up to four, named as Section 7.2 requires.  Each is
+   OPTIONAL.  A module provides the calls of each part as one constant
+   structure of function pointers, declared in the public header and
+   named in the build file.  The two structures, their members and their
+   initialisers are source-stable (Section 4.2), as the calls' names and
+   timing in this section are; a call added later is a new member at the
+   end.  Each structure's first member is its size as the module was
+   built; the module sets it with the initialiser the header provides.
+   Upstream calls a member only when it lies within that size and is
+   not null, so a call added by a later revision is absent, not wrong,
+   in a module built before it, and the same structure can later be
+   offered by a module that is not compiled with the program
+   (Section 3).
 
    Startup:  In the engine, called once, after the command, console
       variable and file services exist and before the configuration
@@ -838,8 +824,8 @@ Table of Contents
       being registered again.
 
    Of these calls only the engine's Startup MAY end by the error
-   routine's jump (Section 7.2, Errors), which during the program's
-   start ends the program with the error's message.
+   routine's jump (Section 7.2, Errors); during the program's start the
+   jump ends the program, after the error's message is printed.
 
    The engine runs the modules' defaults files (Section 8.1), in list
    order, after upstream's default configuration file and before the
@@ -861,11 +847,15 @@ Table of Contents
    A build file MAY carry an identity block.  A build MUST NOT name
    more than one outside folder that carries one.  The block gives:
 
-   name:  The product name of the downstream build.
+   name:  REQUIRED.  The product name of the downstream build, at most
+      63 characters.
 
-   icon:  The icon of the program and its window.
+   icon:  An icon file (".ico") for the program and its window, on
+      systems where a program file carries its icon.  Its full path is
+      at most 260 characters, under the rule for texts below.
 
-   window title:  The title of the game window.
+   window title:  The title of the game window, at most 63
+      characters; the name when none is given.
 
    version suffix:  A text of at most 24 characters appended to the
       release that the engine prints at start-up, shows on the console
@@ -874,11 +864,15 @@ Table of Contents
 
    file tag:  At most 8 lower-case letters and digits, normally the
       downstream's prefix in lower case, that replace upstream's own tag
-      ("kpc") in the file names of the two programs and of the library
-      the build places beside them, so that the downstream build can be
-      installed beside upstream's in one game folder.  A downstream MUST
-      NOT use upstream's tag.  Section 9's rule for file names does not
-      apply to these files.
+      ("kpc") in the file names of the two programs and, where the
+      build places a library beside them, of that library, so that the
+      downstream build can be installed beside upstream's in one game
+      folder.  A downstream MUST NOT use upstream's tag.  Section 9's
+      rule for file names does not apply to these files.
+
+   The name, the window title and the version suffix are printable ASCII
+   characters other than '"', '\' and '@'.  The items other than the
+   name are OPTIONAL.
 
    A downstream build that reaches players SHOULD carry an identity
    block, because otherwise players and server operators take it for
@@ -1083,10 +1077,11 @@ Table of Contents
    o  One downstream guide, "DOWNSTREAM.md", a public page beside
       "README.md" in the upstream repository.  It carries the three
       levels; the source-stable list and the interface number; the
-      provisional extension points; the build input and the layout of
-      an outside folder; the list of tolerated edits (Section 6.2);
-      the prefix registry (Section 16); and how to ask for an
-      extension point (Section 7.1).
+      provisional extension points, and what is agreed for the points
+      not yet offered (Section 7.3); the build input and the layout of
+      an outside folder; the list of tolerated edits (Section 6.2); the
+      prefix registry (Section 16); and how to ask for an extension
+      point (Section 7.1).
 
    o  One change section in the downstream guide, with a heading for
       each release.  Every entry Section 4.5 requires goes there,
@@ -1351,31 +1346,30 @@ Appendix A.  Example
    begins with its prefix.  The module edits no upstream file.
 
    The start of a downstream build's engine, with the modules
-   "example" and "second" named in that order:
+   "example" and "example_second" named in that order:
 
      Engine                                 Modules
        |                                       |
        |  (1) command, cvar, file services up  |
        |--(2) EXAMPLE_Startup ---------------->| example
        |<-(3) Cvar_Get, Cmd_AddCommand --------|
-       |--(4) Startup call of "second" ------->| second
+       |--(4) Startup of "example_second" ---->| example_second
        |      ... renderer initialised ...     |
-       |--(5) RendererLoaded ----------------->| second
+       |--(5) RendererLoaded ----------------->| example_second
        |      ... frames ...                   |
-       |--(6) Shutdown call of "second" ------>| second
+       |--(6) Shutdown of "example_second" --->| example_second
        |--(7) EXAMPLE_Shutdown --------------->| example
 
    In (1) the engine starts as it always does, up to the documented
    point.  In (2) it calls the first module of the generated start-up
    list; in (3) that module registers its console variables and its
-   command, and would register with extension points here.  In (4)
-   the engine calls the second module, in the order of the build
-   input.  In (5), once the renderer library is initialised, the
-   modules that provide RendererLoaded, here only "second", are
-   called in list order and obtain what they need from the renderer;
-   the same call comes again after each restart of the renderer.  At
-   exit the engine calls the Shutdown calls in reverse order: (6),
-   then (7).
+   command, and would register with extension points here.  In (4) the
+   engine calls the second module, in the order of the build input.  In
+   (5), once the renderer library is initialised, the modules that
+   provide RendererLoaded, here only "example_second", are called in
+   list order and obtain what they need from the renderer; the same call
+   comes again after each restart of the renderer.  At exit the engine
+   calls the Shutdown calls in reverse order: (6), then (7).
 
    The same engine source configured with the build input empty has
    an empty start-up list.  Steps (2) to (7) do not happen, the
@@ -1437,7 +1431,8 @@ Appendix B.  Open Issues
          starts with its size.  Upstream calls a member only within
          that size, which lets the same structure serve a module that
          is not compiled with the program (B.15; Section 8.2,
-         Appendix A).
+         Appendix A).  Since Draft -04 the two structures and their
+         initialisers are source-stable (Section 8.2).
 
    B.4.  Declarations of the initial extension points.  Section 7.3
          describes screen layers, frame events, entity pose data and
@@ -1447,7 +1442,10 @@ Appendix B.  Open Issues
          pose data, and settle the pose contract against two real
          users before it is declared.
          Resolved (2026-12-19): as recommended; the pose contract is
-         settled with the downstream that reviewed this draft.
+         settled with the downstream that reviewed this draft.  Since
+         Draft -04 the declarations' comments are the points'
+         contracts, and what was agreed for a point before it is
+         offered is kept in the downstream guide (Section 7.3).
 
    B.5.  Promotion criteria.  Section 4.4 promotes a provisional point
          when its component has reached its designed shape, the
@@ -1668,3 +1666,23 @@ Appendix C.  Change Log
    Include folders, definitions and libraries are given per program
    (Section 8.1).  A module reads a console variable's value when it
    uses it, not at start-up (Section 8.2).
+
+   Draft -04 (2026-12-19): Section 7.3 says what each initial point is
+   for; a point's calls, their guarantees and the items of Section 7.2
+   are the contract in its public header, and what was agreed in the
+   earlier drafts for the points not yet offered moves to the downstream
+   guide, unchanged except that a screen layer's input leaves out what
+   the engine keeps for itself; upstream changes that record only with a
+   change entry (Sections 7.3 and 13).  A point lists what upstream
+   keeps for itself while it is in use (Section 7.2, Order).  The
+   start-up list's structures and initialisers are source-stable, and
+   the source-stable list can hold macros and state the order of members
+   (Sections 4.2 and 8.2).  The rules the build entry enforces on a
+   module's name, its files, include folders and icon, its defaults file
+   and relative folders are stated, with what the build refuses
+   (Section 8.1).  The identity block's name is required, the limits of
+   its texts are stated, and the icon and the library's file name apply
+   where the system has them (Section 8.3).  The engine's Startup ending
+   by the error routine's jump ends the program after the message
+   (Section 8.2).  The second module of Appendix A has a name under the
+   prefix.
