@@ -192,6 +192,25 @@ void IN_Frame (void)
 
 /*
 ===========
+IN_LayerMouseMoved
+
+The mouse moved (pixels). False when no module's screen layer on top uses the mouse: the motion is the view's. Otherwise
+true: the motion goes to the layer, except while the mouse is still held for the view (IN_Frame has not yet let it go
+for the layer), when it goes to nobody and the view never turns
+===========
+*/
+qboolean IN_LayerMouseMoved (float dx, float dy, float x, float y)
+{
+	if (KP_ScreenLayerPointer () == KP_POINTER_GAME)
+		return false;
+	if (IN_MouseGrabbed ())
+		return true;
+	KP_ScreenLayersMouse (dx, dy, x, y);
+	return true;
+}
+
+/*
+===========
 IN_MouseMove
 ===========
 */

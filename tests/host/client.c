@@ -272,6 +272,11 @@ qboolean IN_ReadMouse (int *mx, int *my)
 	return false;
 }
 
+qboolean IN_MouseGrabbed (void)
+{
+	return false;
+}
+
 void IN_LayerPointer (int mode)
 {
 }

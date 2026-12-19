@@ -23,9 +23,9 @@ See the GNU General Public License for more details.
  *
  * While the game has the mouse, the window is in SDL's relative mouse mode (cursor hidden and held, unscaled device
  * counts); the motion is summed until IN_ReadMouse reads it. A module's screen layer on top of the menu stack gets the
- * motion instead, at once, so that it comes in order with the buttons (IN_LayerMotion): the mouse is free (relative
- * mode off) and its positions are given, with the system's pointer shown, or hidden and held in the window
- * (IN_LayerPointer).
+ * motion instead, at once, so that it comes in order with the buttons: IN_LayerMotion converts it to pixels and the
+ * client's IN_LayerMouseMoved decides who gets it. The mouse is free (relative mode off) and its positions are given,
+ * with the system's pointer shown, or hidden and held in the window (IN_LayerPointer).
  */
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "../client/client.h"
@@ -135,21 +135,14 @@ static float IN_WindowDensity (SDL_Window *window)
 }
 
 /*
- * The motion for a module's screen layer on top of the menu stack (kpscreen.h), true when such a layer is there: the
- * pointer's motion and place in the window's pixels, in both modes. Until IN_Frame has taken the mouse out of relative
- * mode the motion goes to nobody; the view never turns.
+ * The motion for a module's screen layer on top of the menu stack, true when the client took it as a layer's
+ * (IN_LayerMouseMoved): the pointer's motion and place in the window's pixels, in both modes.
  */
 static qboolean IN_LayerMotion (const SDL_MouseMotionEvent *m)
 {
-	float	density;
+	float	density = IN_WindowDensity (SDL_GetWindowFromID (m->windowID));
 
-	if (KP_ScreenLayerPointer () == KP_POINTER_GAME)
-		return false;
-	if (in_sdl.grabbed)
-		return true;
-	density = IN_WindowDensity (SDL_GetWindowFromID (m->windowID));
-	KP_ScreenLayersMouse (m->xrel * density, m->yrel * density, m->x * density, m->y * density);
-	return true;
+	return IN_LayerMouseMoved (m->xrel * density, m->yrel * density, m->x * density, m->y * density);
 }
 
 // a mouse's motion (touch and pen are not mice): a module's screen layer's, or summed for the view while the window
@@ -254,6 +247,18 @@ void IN_GrabMouse (qboolean grab)
 	in_sdl.grabbed = SDL_GetWindowID (window);
 	in_sdl.failed = false;
 	Com_DPrintf ("IN_GrabMouse: relative mouse mode on\n");
+}
+
+/*
+===========
+IN_MouseGrabbed
+
+True while the window is in relative mouse mode (IN_GrabMouse took the mouse and it has not been let go)
+===========
+*/
+qboolean IN_MouseGrabbed (void)
+{
+	return in_sdl.grabbed != 0;
 }
 
 /*
