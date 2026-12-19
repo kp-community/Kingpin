@@ -48,6 +48,14 @@ void IN_GrabMouse (qboolean grab);
 qboolean IN_ReadMouse (int *mx, int *my);
 // the mouse movement since the last call, in counts; false when it could not be read
 
+void IN_LayerPointer (int mode);
+// how a module's screen layer on top uses the mouse (kpscreen.h): KP_POINTER_SYSTEM shows the pointer, KP_POINTER_OWN
+// hides it and holds it in the window, KP_POINTER_GAME gives back what they changed. The mouse is not grabbed for the
+// view with the first two. Does nothing when called again with the mode already applied
+
+qboolean IN_PointerPosition (float *x, float *y);
+// where the pointer is in the window, in pixels; false when it is not known (no window)
+
 void IN_Stats_f (void);
 
 void IN_StartupJoystick (void);

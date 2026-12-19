@@ -296,6 +296,13 @@ void KP_ScreenLayersDraw (void)
 	screen.scale = SCR_MenuScale ();
 	screen.width = (int)(viddef.width / screen.scale);
 	screen.height = (int)(viddef.height / screen.scale);
+	if (IN_PointerPosition (&screen.pointer_x, &screen.pointer_y))
+	{
+		screen.pointer_x /= screen.scale;
+		screen.pointer_y /= screen.scale;
+	}
+	else
+		screen.pointer_x = screen.pointer_y = -1;
 	if (screen.scale > 1.0f)
 		re.Set2DScale (screen.scale);
 	for (i = 0; i < n; i++)
@@ -343,6 +350,6 @@ void KP_ScreenLayersMouse (float dx, float dy, float x, float y)
 
 	if (!r || !r->calls.MouseMoved)
 		return;
-	scale = KP_ScreenLayerPointer () == KP_POINTER_SYSTEM ? SCR_MenuScale () : 1.0f;
+	scale = SCR_MenuScale ();
 	r->calls.MouseMoved (r->user, dx / scale, dy / scale, x / scale, y / scale);
 }

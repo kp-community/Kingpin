@@ -33,10 +33,9 @@ See the GNU General Public License for more details.
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it), or the
  *                   engine let every key go (Key_ClearStates). The press is to be undone, not acted on.
  *   CharacterTyped  a character was typed, as the keyboard layout made it: 32 to 126, the console key's excluded.
- *   MouseMoved      the mouse moved. With KP_POINTER_SYSTEM, x and y are where the system's pointer is on the
- *                   screen and dx, dy how far it moved, all in the layer's units; with KP_POINTER_OWN, dx and dy are
- *                   the mouse's own counts (the motion the game would turn the view by, before sensitivity) and x
- *                   and y are 0.
+ *   MouseMoved      the pointer moved, in either pointer mode: x and y are where it is in the window and dx, dy how
+ *                   far it moved, all in the layer's units (the system's own acceleration applies). Never the raw
+ *                   counts the game turns the view by.
  *   LayerPopped     the layer left the stack: popped by its module, by a push of a layer below it, or cleared with
  *                   the rest of the stack (the console opened, the client disconnected). Not called for a layer that
  *                   KP_ScreenLayerRemove takes off.
@@ -46,10 +45,15 @@ See the GNU General Public License for more details.
  * and mouse motion goes to the top layer only. Escape goes to the layer too: a layer that should close on it pops
  * itself.
  *
- * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. KP_POINTER_SYSTEM shows the
- * system's pointer and gives its positions on the screen; KP_POINTER_OWN hides it and holds the mouse in the window,
- * giving its motion only (the layer draws its own pointer). When the layer leaves the top the engine applies the mode
- * of the new top, or the game's own (which depends on the window and the console) when none is left.
+ * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. In both modes the mouse is free
+ * (the game does not turn the view by it) and the layer gets the system pointer's positions (MouseMoved, and
+ * pointer_x and pointer_y of kpscreen_t). KP_POINTER_SYSTEM shows the system's pointer; KP_POINTER_OWN hides it and
+ * holds it inside the window, for a layer that draws its own. When a layer comes to the top and the game had the mouse
+ * just before, or the pointer is outside the window, the pointer is placed at the window's centre; otherwise it stays
+ * where it is. A layer may set its own 2D scale inside LayerDrawing: a position in the screen's pixels is converted
+ * with screen->scale (pixels divided by it gives the layer's units). When the layer leaves the top the engine applies
+ * the mode of the new top, or the game's own (which depends on the window and the console) when none is left; the
+ * pointer is shown and released whenever the window is not active.
  *
  * Registration: KP_ScreenLayerAdd, from one of its start-up list calls (Startup), with the struct begun by
  * KPSCREENLAYER_INIT. The table keeps a copy. A member that does not lie within size reads as NULL, and a NULL call is
@@ -91,8 +95,8 @@ See the GNU General Public License for more details.
 // of KP_LAYER_POINTERMASK
 typedef enum
 {
-	KP_POINTER_SYSTEM = 1,		// the system's pointer shown, its positions on the screen given
-	KP_POINTER_OWN				// the system's pointer hidden and the mouse held in the window, its motion given
+	KP_POINTER_SYSTEM = 1,		// the system's pointer shown, free; its positions given
+	KP_POINTER_OWN				// the system's pointer hidden and held inside the window; its positions given
 } kppointer_t;
 
 #define KP_LAYER_POINTERMASK	0xff
@@ -104,6 +108,7 @@ typedef struct
 	int		screen_width, screen_height;	// in pixels
 	int		width, height;					// the screen in the layer's units, which this call's 2D drawing uses
 	float	scale;							// pixels per unit, 1 or more
+	float	pointer_x, pointer_y;			// where the pointer is, in the layer's units; -1, -1 when not known
 } kpscreen_t;
 
 typedef struct
@@ -144,7 +149,7 @@ void	KP_ScreenLayersClear (void);	// every layer off, the top first (cancels, La
 void	KP_ScreenLayersDraw (void);		// LayerDrawing of the top and the layers under it, lowest first, in the menus' scale
 void	KP_ScreenLayersKey (int key, int down, int repeat);	// for the top layer (a release only if it holds the press)
 void	KP_ScreenLayersCharacter (int c);
-void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// x, y in pixels (KP_POINTER_SYSTEM; else 0)
+void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// pixels, divided by the scale
 void	KP_ScreenLayersCancel (void);	// the top layer's held keys cancelled
 
 #endif	// KPSCREEN_H

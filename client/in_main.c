@@ -117,6 +117,7 @@ IN_Shutdown
 */
 void IN_Shutdown (void)
 {
+	IN_LayerPointer (KP_POINTER_GAME);
 	IN_DeactivateMouse ();
 }
 
@@ -145,6 +146,7 @@ Called every frame, even if not generating commands
 void IN_Frame (void)
 {
 	static int	statsn;
+	int			mode;
 
 	if (in_statsframes && in_statsframes->value > 0 && ++statsn >= in_statsframes->value)
 	{
@@ -157,22 +159,21 @@ void IN_Frame (void)
 
 	if (!in_mouse || !in_appactive || in_script->value)
 	{
+		IN_LayerPointer (KP_POINTER_GAME);
 		IN_DeactivateMouse ();
 		return;
 	}
 
-	// a module's screen layer on top of the menu stack says how it uses the mouse (kpscreen.h)
-	switch (KP_ScreenLayerPointer ())
+	// a module's screen layer on top of the menu stack says how it uses the mouse (kpscreen.h): the mouse is free
+	// for it, and the pointer's positions are given
+	mode = KP_ScreenLayerPointer ();
+	if (mode != KP_POINTER_GAME)
 	{
-	case KP_POINTER_SYSTEM:
 		IN_DeactivateMouse ();
+		IN_LayerPointer (mode);
 		return;
-	case KP_POINTER_OWN:
-		IN_ActivateMouse ();
-		return;
-	default:
-		break;
 	}
+	IN_LayerPointer (KP_POINTER_GAME);
 
 	if ( !cl.refresh_prepped
 		|| cls.key_dest == key_console

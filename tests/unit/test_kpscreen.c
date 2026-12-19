@@ -29,6 +29,17 @@ static float	menu_scale = 1;
 static float	scales_set[8];
 static int		num_scales_set;
 
+// the platform's pointer: a position in window pixels, or not known
+static qboolean	pointer_known;
+static float	pointer_px, pointer_py;
+
+qboolean IN_PointerPosition (float *x, float *y)
+{
+	*x = pointer_px;
+	*y = pointer_py;
+	return pointer_known;
+}
+
 float SCR_MenuScale (void)
 {
 	return menu_scale;
@@ -323,8 +334,8 @@ static void test_characters_and_mouse (void)
 	KP_ScreenLayersCharacter ('Q');
 	KP_ScreenLayersMouse (4, -2, 100, 50);		// pixels: the layer gets its units
 	KP_ScreenLayerPush (a, KP_POINTER_OWN);
-	KP_ScreenLayersMouse (4, -2, 0, 0);			// counts: as they are
-	TEST_CHECK (strcmp (ev_log, "atQ am2,-1,50,25 am4,-2,0,0 ") == 0);
+	KP_ScreenLayersMouse (4, -2, 100, 50);		// the same in either mode
+	TEST_CHECK (strcmp (ev_log, "atQ am2,-1,50,25 am2,-1,50,25 ") == 0);
 	TEST_MSG ("log: %s", ev_log);
 	KP_ScreenLayerRemove (a);
 }
@@ -347,6 +358,20 @@ static void test_drawing (void)
 	TEST_CHECK (num_scales_set == 2 && scales_set[0] == 2 && scales_set[1] == 1);
 	TEST_CHECK (seen_screen.width == 320 && seen_screen.height == 240 && seen_screen.scale == 2);
 	TEST_CHECK (strcmp (ev_log, "ad ad ") == 0);
+
+	// the pointer: window pixels divided by the scale, or -1, -1 when the platform does not know
+	TEST_CHECK (seen_screen.pointer_x == -1 && seen_screen.pointer_y == -1);
+	pointer_known = true;
+	pointer_px = 100;
+	pointer_py = 50;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.pointer_x == 50 && seen_screen.pointer_y == 25);
+	menu_scale = 1;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.pointer_x == 100 && seen_screen.pointer_y == 50);
+	pointer_known = false;
+	KP_ScreenLayersDraw ();
+	TEST_CHECK (seen_screen.pointer_x == -1 && seen_screen.pointer_y == -1);
 	KP_ScreenLayerRemove (a);
 }
 
