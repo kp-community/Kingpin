@@ -292,7 +292,7 @@ void CL_CasingsGun (const float *origin, const float *angles, int anim_handle, c
 	gun.lefthand = Cvar_VariableValue ("hand") == 1;
 }
 
-// the model index the packet entities skip while the view weapon has an ejector with `hide model`
+// SceneAssembling: the model index the packet entities skip while the view weapon has an ejector with `hide model`
 static void CL_CasingsHideBegin (void *user, const kpframe_t *frame)
 {
 	const ranim_def_t			*d;

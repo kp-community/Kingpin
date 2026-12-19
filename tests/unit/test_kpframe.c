@@ -131,10 +131,19 @@ static void test_values_passed (void)
 	KP_FrameEventsRemove (h);
 }
 
+static int Count_Lines (const char *what)
+{
+	const char	*p;
+	int		n = 0;
+
+	for (p = fake_log; (p = strstr (p, what)) != NULL; p++)
+		n++;
+	return n;
+}
+
 static void test_full (void)
 {
-	int		h[64], n, i, refused;
-	const char	*p;
+	int		h[64], n, i;
 	kpframe_t	f;
 
 	Fake_Reset ();
@@ -147,15 +156,9 @@ static void test_full (void)
 			break;
 	}
 	TEST_CHECK (n == 16);
-	refused = 0;
-	for (p = fake_log; (p = strstr (p, "one more is not added")) != NULL; p++)
-		refused++;
-	TEST_CHECK (refused == 1);
+	TEST_CHECK (Count_Lines ("one more is not added") == 1);
 	Add_Letter (0);		// one more refusal, one more line
-	refused = 0;
-	for (p = fake_log; (p = strstr (p, "one more is not added")) != NULL; p++)
-		refused++;
-	TEST_CHECK (refused == 2);
+	TEST_CHECK (Count_Lines ("one more is not added") == 2);
 
 	KP_FrameEventsRemove (h[2]);
 	h[2] = Add_Letter (25);
@@ -384,16 +387,6 @@ static int Add_Sized (int size, int hudside)
 	e.size = size;
 	e.hudside = hudside;
 	return KP_FrameEventsAdd (&e, &letters[0]);
-}
-
-static int Count_Lines (const char *what)
-{
-	const char	*p;
-	int		n = 0;
-
-	for (p = fake_log; (p = strstr (p, what)) != NULL; p++)
-		n++;
-	return n;
 }
 
 #define END_OF(m)	((int)(offsetof (kpframeevents_t, m) + sizeof (((kpframeevents_t *)0)->m)))

@@ -224,8 +224,8 @@ static void Summary (void)
 }
 
 // host_frameevents [on|draw|off]: on registers the observers, draw does too and has each draw a fill in HudDrawing, off
-// removes A, none prints the interval's summary. Every form
-// also tries to add an entity from outside the events, which must be refused.
+// removes A, none prints the interval's summary. Every form also tries to add an entity from outside the events, which
+// must be refused.
 static void Host_FrameEvents_f (void)
 {
 	const char	*what = Cmd_Argc () > 1 ? Cmd_Argv (1) : "";
