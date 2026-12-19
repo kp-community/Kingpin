@@ -128,6 +128,7 @@ static void test_full (void)
 
 	Fake_Reset ();
 	memset (&f, 0, sizeof(f));
+	memset (h, 0, sizeof(h));
 	for (n = 0; n < 64; n++)
 	{
 		h[n] = Add_Letter (n % 26);
