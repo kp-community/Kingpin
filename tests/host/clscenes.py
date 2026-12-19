@@ -1863,7 +1863,7 @@ def screen_layers() -> Scene:
     clears the stack. A removed layer leaves without LayerPopped; a key held when the focus goes is cancelled; a layer
     removed cannot be pushed; the disconnect clears the stack."""
     s = new(screen_layers, frames=260)
-    s.cl(30, 'bind F5 "echo f5 ran"')
+    s.cl(30, 'bind F5 "set f5ran 1"')
     s.cl(140, "host_layer add")
     con(
         s,
@@ -1878,6 +1878,7 @@ def screen_layers() -> Scene:
         "host_keyup x",
         "host_layer mouse 3 1 0 0",
         "host_key f5",
+        "f5ran",
         "host_key esc",
         "host_layer",
     )
@@ -1914,19 +1915,19 @@ def screen_layers() -> Scene:
     )
     s.prints += [
         "host_menu depth 1 keys menu",
-        "f5 ran",
+        '"f5ran" is "1"',
         # a draws until b is pushed and again once b is popped
         layer_line(
             " a:press k a:release k a:char h a:char i a:mouse 4,-2,100,50 a:press x a:cancel x b:mouse 3,1,0,0"
-            " b:press ESCAPE b:cancel ESCAPE b:popped",
-            (7, 4),
+            " b:press ESC b:cancel ESC b:popped",
+            (7, 5),
             "a",
             1,
             1,
         ),
         "host_menu depth 2 keys menu",
         '"paused" is "0"',
-        layer_line("", (12, 0), "a", 1, 1),  # a draws, except while the main menu is over it
+        layer_line("", (11, 0), "a", 1, 1),  # a draws, except while the main menu is over it
         "host_menu depth 0 keys console",
         "host_menu depth 0 keys game",
         # a draws until the console, and once more in its frame before it is removed; b until it is popped, and
