@@ -19,6 +19,14 @@ See the GNU General Public License for more details.
 // cmap        CM_LoadMap on the file, then the collision map's counts, its checksum and its entity string
 // ctrace      the collision queries of the case's queries file (cmquery.c) on its map: an answer line for each
 // cmap_cache  the same map loaded again with flushmap 0 (the cached map, though its file is gone), then with flushmap 1
+// cmap_gamedir  the map, then FS_SetGamedir to a folder holding another map of the same name (the case's .alt file), the
+//             name loaded again with flushmap 0, then FS_SetGamedir ("") and the name loaded again
+// cmap_link   the map, then the command link from the case's file to its .alt file, the name loaded again with flushmap 0
+//             (the linked file), then the link taken away and the name loaded again
+// cmap_server  the map as a server loads it with area portal 0 open, then the link command to the case's .alt file, the name
+//             loaded as a client (the server's map stays: its checksum and the areas' connection are reported), then as a
+//             server again (the linked file), with its portal opened and a client load once more (the same map, the portal
+//             as left)
 // names       FS_NameInGameUnder ("env/", name) on the name the case's file holds (a sky's name): the answer and what it
 //             printed
 // nameingame  FS_NameInGame on the name the file holds; nameunder: FS_NameInGameUnder (prefix=, "env/" when not given);
@@ -513,6 +521,135 @@ static void Run_CmapCache (const char *name, const char *file)
 		fprintf (results, " after_flush=drop after_flush_msg=\"%s\"\n", Quoted ());
 }
 
+// the file from copied to to (false when either cannot be opened or the copy is short)
+static qboolean CopyFile (const char *from, const char *to)
+{
+	char		buffer[65536];
+	size_t		n;
+	qboolean	ok = true;
+	FILE		*in = fopen (from, "rb"), *out = NULL;
+
+	if (!in)
+		return false;
+	FS_CreatePath ((char *)to);
+	out = fopen (to, "wb");
+	if (!out)
+	{
+		fclose (in);
+		return false;
+	}
+	do
+	{
+		n = fread (buffer, 1, sizeof (buffer), in);
+		ok = fwrite (buffer, 1, n, out) == n;
+	} while (ok && n == sizeof (buffer));
+	ok = ok && !ferror (in);
+	fclose (in);
+	return fclose (out) == 0 && ok;
+}
+
+// the map, then the files its name is read from changed, then changed back; each load, with flushmap 0, is the file the
+// name now stands for. The files are the ones beside the case's with the extension alt: the game folder cmgd that holds
+// it under the map's name (link false: FS_SetGamedir, then FS_SetGamedir ("")), or the command link from the map's name
+// to it (link true, then the link taken away)
+static void Run_CmapSwitch (const char *name, const char *file, qboolean link)
+{
+	unsigned	first, second, third;
+	cmodel_t	*world;
+	char		path[MAX_OSPATH], alt[MAX_OSPATH], command[2 * MAX_OSPATH + 16];
+
+	Cvar_Set ("flushmap", "0");
+	if (!Load (file, &first, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	Com_sprintf (alt, sizeof (alt), "main/%s", file);		// the host runs in the game folder
+	strcpy (strrchr (alt, '.'), ".alt");
+	Com_sprintf (path, sizeof (path), "cmgd/%s", file);
+	if (!link && !CopyFile (alt, path))
+	{
+		fprintf (results, "result %s verdict=harness msg=\"cannot copy %s\"\n", name, alt);
+		return;
+	}
+	if (link)
+	{
+		Com_sprintf (command, sizeof (command), "link %s %s", file, alt);		// a link reads its file by an operating system path
+		Cmd_ExecuteString (command);
+	}
+	else
+		FS_SetGamedir ("cmgd");
+	if (!Load (file, &second, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	if (link)
+	{
+		Com_sprintf (command, sizeof (command), "link %s \"\"", file);
+		Cmd_ExecuteString (command);
+	}
+	else
+		FS_SetGamedir ("");
+	if (!Load (file, &third, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", name);
+	WriteMap (first, world);
+	fprintf (results, " checksum_again=%u checksum_back=%u\n", second, third);
+}
+
+// a local server holds the map with an area portal open, and the link to another file of the same name changes: a client
+// load keeps the server's map (the checksum, the portal still open), the server's next load reads the linked file
+static void Run_CmapServer (const char *name, const char *file)
+{
+	unsigned	first, client, server;
+	cmodel_t	*world;
+	char		alt[MAX_OSPATH], command[2 * MAX_OSPATH + 16];
+
+	Cvar_Set ("flushmap", "0");
+	if (!Load (file, &first, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	Com_sprintf (alt, sizeof (alt), "main/%s", file);		// the host runs in the game folder
+	strcpy (strrchr (alt, '.'), ".alt");
+	if (setjmp (abortframe))
+	{
+		WriteDrop (name);
+		return;
+	}
+	CM_SetAreaPortalState (0, true);
+	Com_SetServerState (2);		// ss_game
+	Com_sprintf (command, sizeof (command), "link %s %s", file, alt);
+	Cmd_ExecuteString (command);
+	world = CM_LoadMap ((char *)file, true, &client);
+	fprintf (results, "result %s verdict=ok", name);
+	WriteMap (first, world);
+	fprintf (results, " checksum_client=%u connected=%d", client, CM_AreasConnected (1, 2));
+	if (!Load (file, &server, &world))
+	{
+		Com_SetServerState (0);
+		WriteDrop (name);
+		return;
+	}
+	fprintf (results, " checksum_server=%u", server);
+	// the server's new map with its portal opened, then a client load of the name: the same map, the portal as left
+	if (setjmp (abortframe))
+	{
+		Com_SetServerState (0);
+		fprintf (results, " after_drop=1\n");
+		return;
+	}
+	CM_SetAreaPortalState (0, true);
+	CM_LoadMap ((char *)file, true, &client);
+	Com_SetServerState (0);
+	fprintf (results, " checksum_client_after=%u connected_after=%d\n", client, CM_AreasConnected (0, 1));
+}
+
 // the sound loader (sound.c)
 void Loader_RunSound (FILE *results, const char *name, const char *file);
 
@@ -526,6 +663,12 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 		Run_Cmap (name, file);
 	else if (!strcmp (loader, "cmap_cache"))
 		Run_CmapCache (name, file);
+	else if (!strcmp (loader, "cmap_gamedir"))
+		Run_CmapSwitch (name, file, false);
+	else if (!strcmp (loader, "cmap_link"))
+		Run_CmapSwitch (name, file, true);
+	else if (!strcmp (loader, "cmap_server"))
+		Run_CmapServer (name, file);
 	else if (!strcmp (loader, "ctrace"))
 		CmQuery_RunCase (results, name, file);
 	else if (!strcmp (loader, "names"))

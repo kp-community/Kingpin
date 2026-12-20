@@ -52,6 +52,12 @@ _Noreturn void Sys_Error (char *error, ...)
 	exit (2);
 }
 
+// no server runs in this host
+int Com_ServerState (void)
+{
+	return 0;
+}
+
 void Com_Printf (char *fmt, ...)
 {
 	(void)fmt;

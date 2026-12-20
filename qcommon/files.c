@@ -1400,6 +1400,7 @@ void FS_SetGamedir (char *dir)
 		FS_AddHomeDirectory (dir);
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
+	CM_SourcesChanged ();		// a loaded map of the same name is the old folder's file
 	CL_GamedirChanged ();
 	KP_ModulesGameFolderChanged ();
 }
@@ -1423,6 +1424,7 @@ void FS_Link_f (void)
 	}
 
 	S_AsyncWait ();		// the loader thread reads the links
+	CM_SourcesChanged ();	// a loaded map of a linked name may be another file
 
 	// see if the link already exists
 	prev = &fs_links;

@@ -1027,6 +1027,13 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   in front of and behind a head node that splits on `z = 0`, as the generated maps' do).
 - `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
   answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+- `cmap_link`: the same with the command `link` from the map's name to the `alt` file, then the link taken away.
+- `cmap_server`: a local server (the server state set) holds the map with area portal 0 open, then the command `link` to
+  the `alt` file, then a client load of the name (the server's map and its open portal stay), then a server load (the
+  linked file).
+- `cmap_gamedir`: the map, then `FS_SetGamedir` to a folder that holds another map of the same name (the case's `alt` file),
+  the name loaded again with `flushmap 0` (the new folder's file: `checksum_again`), then `FS_SetGamedir ("")` and the
+  name loaded again (the first file: `checksum_back`).
 - `ctrace`: the collision queries of the queries file beside the map, an `answer` line each before the case's result
   line (see "The collision answers" below).
 - `names`: `FS_NameInGameUnder ("env/", name)` on the name the case's file holds (a sky's name; the file may be empty),

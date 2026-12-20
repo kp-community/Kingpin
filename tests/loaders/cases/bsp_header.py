@@ -21,8 +21,8 @@ import struct
 from collections.abc import Iterator
 
 from gen import bsp as gen_bsp
-from loaders.cases import Case, Drop, Expect, Ok
-from loaders.formats import bsp
+from loaders.cases import Case, Drop, Expect, Ok, cm_areas
+from loaders.formats import bsp, cmworld
 from loaders.formats.common import Layout, block_checksum
 from loaders.formats.gltf import triangle
 
@@ -378,6 +378,72 @@ def cache_cases() -> Iterator[Case]:
     )
 
 
+def gamedir_cases() -> Iterator[Case]:
+    """a map loaded, then the files its name is read from changed (the game folder, a link) to a different map of the
+    same name (the case's alt file), and the name loaded again with flushmap 0: the new file is read, and the old one
+    again when the change is undone"""
+    b = base()
+    data = b.build()
+    other = gen_bsp.two_rooms()
+    yield Case(
+        "bsp.cm.gamedir_change",
+        "BSP-CM-09",
+        "a map, then a game folder with another map of the same name, then the base folder again, each load with "
+        "flushmap 0: the loaded map is the file of the folder in use",
+        data,
+        None,
+        "accept",
+        engine=Ok({"checksum_again": str(block_checksum(other)), "checksum_back": str(block_checksum(data))}),
+        bsp=b,
+        engine_loader="cmap_gamedir",
+        extras={"alt": other},
+    )
+    yield Case(
+        "bsp.cm.link_change",
+        "BSP-CM-10",
+        "a map, then the link command from its name to another map, then the link removed, each load with flushmap 0: "
+        "the loaded map is the file the name stands for",
+        data,
+        None,
+        "accept",
+        engine=Ok({"checksum_again": str(block_checksum(other)), "checksum_back": str(block_checksum(data))}),
+        bsp=b,
+        engine_loader="cmap_link",
+        extras={"alt": other},
+    )
+
+
+def server_cases() -> Iterator[Case]:
+    """a local server holds a map with an area portal open, the link command points the map's name at another file,
+    and a client load of the name follows: the server's map stays (its checksum, its portal open); the server's next
+    load of the name reads the linked file"""
+    b = cm_areas.chain()
+    data = b.build()
+    other = cmworld.areas(2, cmworld.both([(0, 0, 1)]))
+    yield Case(
+        "bsp.cm.link_change_server",
+        "BSP-CM-11",
+        "a map with area portal 0 open as a server holds it, then a link to another file of the name, then a client "
+        "load of the name: the server's map and its open portal stay; the server's next load reads the linked file, "
+        "and a client load after it shares that map (no second read: its open portal stays)",
+        data,
+        None,
+        "accept",
+        engine=Ok(
+            {
+                "checksum_client": str(block_checksum(data)),
+                "connected": "1",
+                "checksum_server": str(block_checksum(other.build())),
+                "checksum_client_after": str(block_checksum(other.build())),
+                "connected_after": "1",
+            }
+        ),
+        bsp=b,
+        engine_loader="cmap_server",
+        extras={"alt": other.build()},
+    )
+
+
 def overlay_for(data: bytes, hide: tuple[int, ...] = (0,)) -> bytes:
     """a map overlay (maps/NAME.overlay.glb) made for exactly these bytes of the map: one triangle that hides faces"""
     g = triangle(name="piece", extras={"kingpin": {"hide_faces": list(hide)}})
@@ -428,4 +494,6 @@ def cases() -> Iterator[Case]:
     yield from unread_cases()
     yield from checksum_cases()
     yield from cache_cases()
+    yield from gamedir_cases()
+    yield from server_cases()
     yield from overlay_cases()
