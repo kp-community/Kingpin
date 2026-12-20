@@ -139,10 +139,12 @@ saves one, joins or starts a server or opens the console (each layer gets LayerP
 commands take no layer off and cancel no key, and a key the layer holds gets its release; a disconnect takes
 every layer off (not one pushed while already disconnected, until the next disconnect); KeyCancelled also comes when the
 engine lets every key go (the window losing the input focus, the console), and the cancel for a key a KeyPressed call
-pushes a layer over arrives inside that call, whether it returns 1 or 0; KeyPressed returns whether the layer
+pushes a layer that takes input over arrives inside that call, whether it returns 1 or 0 (a game-mode layer's push of a
+game-mode layer cancels nothing); KeyPressed returns whether the layer
 takes the key, and a key it declines (or a NULL KeyPressed) behaves as with no layer: its binding runs, the engine's
 work for a key press happens, and a declined Escape opens the main menu over the layer; a layer pushed while a key is
-held does not see that key's press but gets its auto-repeats (repeat above 0) and, if it got one, the release; a layer
+held does not see that key's press but gets its auto-repeats (repeat above 0) and, if it got one, the release (not when a
+game-mode layer below it holds the key: that layer gets them); a layer
 that the engine removes after its module's Shutdown call has its held keys let go without KeyCancelled (no call is made
 after Shutdown); with in_script set no key and no mouse motion reaches a layer, and its pointer mode is not applied (typed
 characters still arrive; held keys are cancelled by the usual events); a layer pushed with KP_LAYER_GAME (game mode) is
@@ -155,7 +157,7 @@ two read-only members, `console_scale` and `chat_top_y`, for a module that place
 the chat lines. A push can come from server text through the module's own command; a module pushes a layer meant for the
 player alone from a command that tests `Cmd_FromServer`, not from the value of a console variable.
 
-The extended renderer table's `Draw2DQuads` (`ref_gl/ref_ex.h`) adds one flag to the agreed text, which said a picture is
-never repeated: `R2D_REPEAT` (0x2) repeats the picture where s or t lies outside 0..1. Without it the picture stays
-clamped to its own edges, as agreed; a name of NULL ignores the flag, and a flag bit that is not defined still draws
-nothing.
+The extended renderer table gains `Draw2DQuads` and `DrawCharStyle` (`ref_gl/ref_ex.h`, appended after `FreeImages`,
+frozen from the release that carries them). `Draw2DQuads` clamps a picture to its own edges, or repeats it where s or t
+lies outside 0..1 with `R2D_REPEAT` (its own wrap mode is put back afterwards); a name of NULL ignores the flag, and a
+flag bit that is not defined draws nothing.

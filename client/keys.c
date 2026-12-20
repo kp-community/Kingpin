@@ -1271,7 +1271,7 @@ static void Key_Released (int key, unsigned time)
 // switch.  Button commands include the kenum as a parameter, so multiple
 // downs can be matched with ups
 //
-	KP_ScreenLayersKey (key, false, 0);	// the top layer's release, when it received the press
+	KP_ScreenLayersKey (key, false, 0);	// the release to the layer that holds the press
 	kb = keybindings[key];
 	if (kb && kb[0] == '+')
 	{

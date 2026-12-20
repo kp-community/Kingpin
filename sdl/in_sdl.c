@@ -325,7 +325,8 @@ void IN_LayerPointer (int mode)
 IN_PointerPosition
 
 Where the pointer is in the renderer's window, in its pixels; false when there is no window or the pointer is not
-over it
+over it. While a button pressed over the window is held SDL keeps the window's focus as the pointer leaves it, and the
+position then lies outside the window
 ===========
 */
 qboolean IN_PointerPosition (float *x, float *y)
