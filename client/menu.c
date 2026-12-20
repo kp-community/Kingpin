@@ -721,6 +721,54 @@ static menuframework_s	s_keys_menu;
 static menuaction_s		s_keys_actions[NUM_BINDNAMES];
 static menuseparator_s	s_keys_blanklines[NUM_BINDNAMES];
 
+// the lines modules added (kpscreen.h), after one empty line, as the menu's own copies: line NUM_BINDNAMES + j is the
+// j-th of them
+static kpcontrolline_t	s_keys_module[KP_MAX_CONTROLS];
+static menuaction_s		s_keys_module_actions[KP_MAX_CONTROLS];
+static menuseparator_s	s_keys_module_gap;
+static int				s_keys_module_count;
+
+// the command that keys are bound to on a line
+static char *M_LineCommand( int index )
+{
+	return index < (int)NUM_BINDNAMES ? bindnames[index][0] : s_keys_module[index - NUM_BINDNAMES].command;
+}
+
+// whether keys may be bound or cleared on a line: a module's line only while the module's control is registered
+static qboolean M_LineListed( int index )
+{
+	return index < (int)NUM_BINDNAMES || KP_ControlListed( s_keys_module[index - NUM_BINDNAMES].handle );
+}
+
+static void Keys_AddModuleLines( void )
+{
+	int j;
+
+	s_keys_module_count = 0;
+	while ( s_keys_module_count < KP_MAX_CONTROLS && KP_ControlLine( s_keys_module_count, &s_keys_module[s_keys_module_count] ) )
+		s_keys_module_count++;
+	if ( !s_keys_module_count )
+		return;
+
+	memset( &s_keys_module_gap, 0, sizeof( s_keys_module_gap ) );
+	s_keys_module_gap.generic.type = MTYPE_SEPARATOR;
+	s_keys_module_gap.generic.y = NUM_BINDNAMES * keys_pitch;
+	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_module_gap );
+	for ( j = 0; j < s_keys_module_count; j++ )
+	{
+		menuaction_s *a = &s_keys_module_actions[j];
+
+		memset( a, 0, sizeof( *a ) );
+		a->generic.type	= MTYPE_ACTION;
+		a->generic.flags	= QMF_GRAYED;
+		a->generic.y		= ( NUM_BINDNAMES + 1 + j ) * keys_pitch;
+		a->generic.ownerdraw = DrawKeyBindingFunc;
+		a->generic.localdata[0] = NUM_BINDNAMES + j;
+		a->generic.name	= s_keys_module[j].label;
+		Menu_AddItem( &s_keys_menu, ( void * ) a );
+	}
+}
+
 static void Keys_MenuInit( void )
 {
 	int i;
@@ -752,6 +800,7 @@ static void Keys_MenuInit( void )
 		s_keys_actions[i].generic.name	= bindnames[i][1];
 		Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_actions[i] );
 	}
+	Keys_AddModuleLines();
 
 	Menu_SetStatusBar( &s_keys_menu, "enter to change, backspace to clear" );
 	Menu_Center( &s_keys_menu );
@@ -770,7 +819,7 @@ static void DrawKeyBindingFunc( void *self )
 	int keys[2];
 	menuaction_s *a = ( menuaction_s * ) self;
 
-	M_FindKeysForCommand( bindnames[a->generic.localdata[0]][0], keys);
+	M_FindKeysForCommand( M_LineCommand( a->generic.localdata[0] ), keys);
 		
 	if (keys[0] == -1)
 	{
@@ -831,13 +880,13 @@ static const char *Keys_MenuKey( int key )
 
 	if ( bind_grab )
 	{	
-		if ( key != K_ESCAPE && key != '`' )
+		if ( key != K_ESCAPE && key != '`' && M_LineListed( item->generic.localdata[0] ) )
 		{
 			char cmd[1024];
 
 			// the new key replaces the command's old keys (as in MonkeyHarris's community patch)
-			M_UnbindCommand( bindnames[item->generic.localdata[0]][0] );
-			Com_sprintf (cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), bindnames[item->generic.localdata[0]][0]);
+			M_UnbindCommand( M_LineCommand( item->generic.localdata[0] ) );
+			Com_sprintf (cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), M_LineCommand( item->generic.localdata[0] ));
 			Cbuf_InsertText (cmd);
 		}
 		
@@ -855,7 +904,8 @@ static const char *Keys_MenuKey( int key )
 	case K_BACKSPACE:		// delete bindings
 	case K_DEL:				// delete bindings
 	case K_KP_DEL:
-		M_UnbindCommand( bindnames[item->generic.localdata[0]][0] );
+		if ( M_LineListed( item->generic.localdata[0] ) )
+			M_UnbindCommand( M_LineCommand( item->generic.localdata[0] ) );
 		return menu_out_sound;
 	default:
 		return Default_MenuKey( &s_keys_menu, key );
@@ -4744,12 +4794,23 @@ static void M_DrawVersion (void)
 	M_DrawText (2, M_VH () - 10, text);
 }
 
+// the lines of a note, from y down
+static void M_DrawNoteLines (const char *const *lines, int count, int y)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		M_DrawText (2, y + i * 11, lines[i]);
+}
+
 /*
 =================
 M_DrawGamedirNote
 
 Once the game directory has changed, the menus whose settings are saved in config.cfg (options, controls, video and
-player setup) say above the version that their changes are not saved.
+player setup) say above the version that their changes are not saved. Beside the lines modules add to the controls menu
+(their labels reach back to x 258) the note is in lines of 30 characters, which end by x 242, from the first of those
+lines down, so that no line is drawn over.
 =================
 */
 static void M_DrawGamedirNote (void (*draw) (void))
@@ -4759,15 +4820,23 @@ static void M_DrawGamedirNote (void (*draw) (void))
 		"      time Kingpin is run. Changes should be",
 		"      made without playing a mod to keep them."
 	};
-	int		i;
+	static const char	*const narrow_note[] = {
+		"Note: Changes made now will be",
+		"lost the next time Kingpin is",
+		"run. Changes should be made",
+		"without playing a mod to keep",
+		"them."
+	};
 
 	if (!fs_gamedir_changed)
 		return;
 	if (draw != Options_MenuDraw && draw != Keys_MenuDraw && draw != VID_MenuDraw && draw != PlayerConfig_MenuDraw)
 		return;
 
-	for (i = 0; i < (int)(sizeof(note) / sizeof(note[0])); i++)
-		M_DrawText (2, M_VH () - 50 + i * 11, note[i]);
+	if (draw == Keys_MenuDraw && s_keys_module_count)
+		M_DrawNoteLines (narrow_note, (int)(sizeof(narrow_note) / sizeof(narrow_note[0])), M_VH () - 71);
+	else
+		M_DrawNoteLines (note, (int)(sizeof(note) / sizeof(note[0])), M_VH () - 50);
 }
 
 /*

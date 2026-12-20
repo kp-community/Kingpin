@@ -2488,6 +2488,86 @@ def menu_options_entry_gamedir() -> Scene:
     return s
 
 
+@scene
+def menu_keys_module() -> Scene:
+    """Two lines a module adds to Customize Controls, after one empty line below the last of upstream's: a key bound to
+    each as to upstream's lines (the new key replaces the old ones, Backspace clears them), one command held down (its
+    key's release sends the - command). A line removed while the menu is open binds and clears nothing."""
+    s = new(menu_keys_module, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "vote yes" host_ctl_x',
+        'host_menuline control "zoom" +host_ctl_y',
+        "host_menuline",
+        "menu_keys",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key x",
+        "bind x",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key y",
+        "bind y",
+        "bind w host_ctl_x",
+        "host_key enter",
+        "host_key z",
+        "bind y",
+        "bind w",
+        "bind z",
+        "host_key d_arrow b_space",
+        "bind x",
+        "host_menuline remove control 0",
+        "host_key u_arrow enter",
+        "host_key q",
+        "bind q",
+        "host_key b_space",
+        "bind z",
+        "host_key esc",
+        "bind v +host_ctl_y",
+        "host_key v",
+    )
+    s.prints += [
+        'host_menuline control "vote yes" host_ctl_x control "zoom" +host_ctl_y',
+        '"x" = "+host_ctl_y"',
+        '"y" = "host_ctl_x"',
+        '"y" = ""',  # a new key for a line replaces both keys it had (y and w)
+        '"w" = ""',
+        '"z" = "host_ctl_x"',
+        '"x" = ""',  # Backspace on the second line
+        '"q" is not bound',  # the first line was removed: Enter and a key bind nothing
+        "+host_ctl_y",  # the key held down runs the command, and its release the - command
+        "-host_ctl_y",
+    ]
+    s.never += ['"q" = "']
+    return s
+
+
+@scene
+def menu_keys_module_gamedir() -> Scene:
+    """Customize Controls with the game folder changed and six lines of 24 characters a module adds: they end at the
+    row that was the note's, so the note stands to their left in lines of 30 characters. A key is bound to the last."""
+    s = new(menu_keys_module_gamedir, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "abcdefghijklmnopqrstuvwx" host_ctl_x',
+        'host_menuline control "ABCDEFGHIJKLMNOPQRSTUVWX" +host_ctl_y',
+        'host_menuline control "0123456789 0123456789 01" host_ctl_a',
+        'host_menuline control "a long line of 24 chars!" host_ctl_b',
+        'host_menuline control "zzzzzzzzzzzzzzzzzzzzzzzz" host_ctl_c',
+        'host_menuline control "WWWWWWWWWWWWWWWWWWWWWWWW" host_ctl_d',
+        "host_menuline gamedir",
+        "menu_keys",
+        "host_key u_arrow",
+        "host_key enter",
+        "host_key p",
+        "bind p",
+    )
+    s.prints += ['"p" = "host_ctl_d"']
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
