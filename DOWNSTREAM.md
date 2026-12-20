@@ -38,7 +38,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 | Extension point | Header | Macro | What it is for |
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
-| Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). |
+| Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
 
 ### Agreed, not yet offered
 

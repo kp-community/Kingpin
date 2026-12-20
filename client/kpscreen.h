@@ -211,36 +211,46 @@ See the GNU General Public License for more details.
  * and choosing a control writes a binding).
  *   Where and order: upstream's lines first, unchanged; then, after one empty line, the registered lines in the order
  *   they were registered. With no line registered both menus are exactly as before. Up to 3 entries and 6 controls,
- *   the modules' and upstream's own together; one more is refused. A layer may have more than one entry; labels are
+ *   those of every registrant together (the modules' and those registered outside a module's calls); one more is
+ *   refused. A layer may have more than one entry; labels are
  *   not checked for duplicates.
  *   Registration: in the module's start-up-list calls, as layers are; each line records the module whose call made it
- *   (KP_ModuleCalling), and one made outside the modules' calls is upstream's own and belongs to no module. The table
- *   keeps a copy of the label and the command. Refused, with one line printed and 0 returned: no struct (NULL), a size
+ *   (KP_ModuleCalling). A line registered outside a module's calls (KP-RFC 0001 section 7.2: from a command or a
+ *   layer's call, where KP_ModuleCalling () is -1) is upstream's own, which is not one of upstream's built-in rows: an
+ *   entry is refused there, since its layer is not the same registrant's, and a control is filed as upstream's own, which
+ *   belongs to no module and is not removed at a Shutdown call. The table keeps a copy of the label and the command. Refused, with one line printed and 0 returned: no struct (NULL), a size
  *   below the end of the last member or above sizeof, a label that is empty, longer than 24 characters or has a
  *   character outside 32 to 126, an entry whose layer is not a layer the same registrant registered (upstream's menus
  *   never are) or whose pointer is not KP_POINTER_SYSTEM or KP_POINTER_OWN, a command that is not of the form
  *   prefix_name or +prefix_name (KP-RFC 0001 section 9: a prefix of 2 to 8 letters and digits, the first a letter,
  *   that is not KP in any case, then _, then letters, digits and _), is longer than 31 characters, is not a registered
  *   command (for +prefix_name: both +prefix_name and -prefix_name), or is already a control, and a full table.
- *   Upstream does not check that the prefix is the module's (KP-RFC 0001 section 9 binds the module). A module
- *   removes only the handles it was given.
+ *   The form rule (the section 9 prefix, and KP refused) applies to every registrant, upstream's own included.
+ *   Upstream does not check that the prefix is the module's (KP-RFC 0001 section 9 binds the module). The test for a
+ *   control that is already there ignores case, and Cmd_Exists does not, so a control's command is spelled as it was
+ *   registered. A module removes only the handles it was given.
+ *   A control's command is the module's command like any other: server text can run it, and one meant for the player
+ *   alone asks Cmd_FromServer () (KP-RFC 0001 section 10).
  *   The entry's layer: it is pushed from the Options menu's key, as any push from a key; it takes Escape and pops
  *   itself to return to the Options menu (an Escape it declines runs Escape's binding, which opens the main menu). If
  *   the player holds the key that chose the entry, the layer receives that key's auto-repeats (repeat above 0), and
  *   its release only if it got such a KeyPressed; a mouse button that chose the entry does not reach the layer. A
- *   layer acts on repeat 0. If the layer is already on the stack under the menus, it is popped first (LayerPopped) and
- *   then pushed over the menu that chose it, so that it is always over that menu. The layer is a layer like any
+ *   layer acts on repeat 0. Choosing the entry takes the layer off the stack wherever it is (under the menus, or
+ *   stacked as a game-mode layer: it is popped, with LayerPopped) and pushes it over the Options menu as an input
+ *   layer, so that it is always over that menu. The layer is a layer like any
  *   other: the console, the chat prompt and a disconnect take it off the stack, with LayerPopped. Removing a layer
  *   removes the entries that name it.
  *   Names: none of these is a call. Threads: the main thread only. Errors: nothing here ends by Com_Error.
  *   Arguments: label and command are the registrant's and are copied; the registrant may free or change them once the
- *   call returns. Nothing here comes from a server.
+ *   call returns. The registration does not come from a server.
  *   Detach: KP_MenuEntryRemove and KP_ControlRemove with the handle; handles are never reused, and one sequence serves
  *   layers, entries and controls, so a handle of one kind given to another kind's function is ignored. After a
  *   module's Shutdown call upstream removes its controls, its entries and its layers, and with the log at debug level
  *   prints one line for each module that had any of them. A menu that is open keeps showing a removed line until it is
  *   opened again; choosing it then does nothing, and binding or clearing keys on a removed control's line does
- *   nothing. Entries and controls stay registered across a renderer restart and a map change.
+ *   nothing. The keys bound to a removed control's command stay bound and are written to config.cfg; a build without
+ *   the module sends the word to the server as an unknown command, like any bind the player typed. Entries and
+ *   controls stay registered across a renderer restart and a map change.
  *   Cost when unused: a test of a count when the Options menu or Customize Controls is built; nothing per frame or per
  *   key.
  *   Absence: KP_HAVE_SCREEN_LAYERS covers them.
@@ -345,8 +355,9 @@ typedef struct
 
 // a handle above 0; 0 when refused (a line is printed), also for no control (NULL)
 int		KP_ControlAdd (const kpcontrol_t *control);
-// the line leaves Customize Controls; the keys bound to the command stay bound; a handle that is not registered is
-// ignored
+// the line leaves Customize Controls; the keys bound to the command stay bound and are written to config.cfg (a build
+// without the module sends the word to the server as an unknown command, like any bind the player typed); a handle
+// that is not registered is ignored
 void	KP_ControlRemove (int handle);
 
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
