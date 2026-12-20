@@ -566,6 +566,26 @@ sfx_t *S_RegisterSound (char *name)
 
 /*
 =====================
+S_LoadAllSounds
+
+Loads the data of every named sound that is not loaded; the main thread reads each from the file system
+=====================
+*/
+void S_LoadAllSounds (void)
+{
+	int		i;
+	sfx_t	*sfx;
+
+	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
+	{
+		if (!sfx->name[0])
+			continue;
+		S_LoadSound (sfx);
+	}
+}
+
+/*
+=====================
 S_EndRegistration
 
 =====================
@@ -588,13 +608,7 @@ void S_EndRegistration (void)
 		}
 	}
 
-	// load everything in
-	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
-	{
-		if (!sfx->name[0])
-			continue;
-		S_LoadSound (sfx);
-	}
+	S_LoadAllSounds ();	// load everything in
 
 	s_registering = false;
 }
@@ -603,7 +617,7 @@ void S_EndRegistration (void)
 =====================
 S_FreeSounds
 
-Frees the data and the sets of every sound; the names stay, and each sound loads again when it next plays
+Frees the data and the sets of every sound and the model sounds' cache; the names stay, and each sound loads again when it next plays
 =====================
 */
 void S_FreeSounds (void)
@@ -615,6 +629,7 @@ void S_FreeSounds (void)
 		return;
 
 	S_AsyncFlush ();
+	S_ModelSoundsClear ();		// the model sounds' existence may be another answer from the new files
 	S_SetRegistration ();
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
 	{
