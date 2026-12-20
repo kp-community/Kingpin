@@ -29,6 +29,7 @@ typedef struct
 	int				handle;		// 0: a free entry
 	qboolean		upstream;
 	int				module;		// the module whose call registered it (KP_ModuleCalling), -1 for none
+	const char		*name;		// upstream's: its name in the input log (static text), NULL for none
 	kpscreenlayer_t	calls;		// a full struct: the members past the registrant's size are NULL
 	void			*user;
 } registrant_t;
@@ -123,6 +124,7 @@ static int Add (const kpscreenlayer_t *layer, void *user, int first, int count)
 	r->calls.LayerPopped = CALL_OF (layer, LayerPopped);
 	r->user = user;
 	r->upstream = first == 0;
+	r->name = NULL;
 	r->module = r->upstream ? -1 : KP_ModuleCalling ();		// upstream's own belong to no module
 	r->handle = ++last_handle;
 	return r->handle;
@@ -183,22 +185,264 @@ static int GameLayers (void)
 	return n;
 }
 
+// ---- the input log's note (kpscreen.h): what the stack does while one input event is handled ----
+
+#define NOTE_BEFORE		640		// "dest=.. stack=..": sixteen layers' tokens of about 34 characters each fit
+#define NOTE_STEPS		1024
+#define NOTE_TOKEN		64
+
+static struct
+{
+	qboolean	open;
+	int			frame;			// the host frame it was opened in
+	int			dest;			// cls.key_dest then
+	qboolean	changed;		// the stack changed
+	qboolean	engaged;		// a layer took a press or got a release
+	qboolean	full;			// the steps ended in ",..."
+	int			steps_len;
+	char		before[NOTE_BEFORE];
+	char		steps[NOTE_STEPS];		// chronological, comma-separated
+} note;
+
+// appends to out, never past size - 1
+static void Put (char *out, int size, int *len, const char *fmt, ...) KP_PRINTF (4, 5);
+
+static void Put (char *out, int size, int *len, const char *fmt, ...)
+{
+	va_list	ap;
+	int		n;
+
+	if (*len >= size - 1)
+		return;
+	va_start (ap, fmt);
+	n = vsnprintf (out + *len, size - *len, fmt, ap);
+	va_end (ap);
+	if (n < 0)
+		out[*len] = 0;
+	else
+		*len += n < size - *len ? n : size - 1 - *len;
+}
+
+static const char *DestName (int dest)
+{
+	switch (dest)
+	{
+	case key_console:	return "console";
+	case key_message:	return "message";
+	case key_menu:		return "menu";
+	default:			return "game";
+	}
+}
+
+// a layer's flags as the log spells them: system, own or game, then +over; other values in hex; "" for none
+static void FlagsText (char *out, int size, int flags)
+{
+	int		pointer = flags & KP_LAYER_POINTERMASK;
+	const char	*base = flags & KP_LAYER_GAME ? "game" : pointer == KP_POINTER_SYSTEM ? "system" :
+		pointer == KP_POINTER_OWN ? "own" : "";
+	qboolean	usual = !(flags & ~(KP_LAYER_POINTERMASK | KP_LAYER_OVER | KP_LAYER_GAME)) && pointer <= KP_POINTER_OWN &&
+		!((flags & KP_LAYER_GAME) && pointer);
+
+	if (!usual)
+		snprintf (out, size, "0x%x", flags);
+	else
+		snprintf (out, size, "%s%s", base, !(flags & KP_LAYER_OVER) ? "" : base[0] ? "+over" : "over");
+}
+
+// <name>#<handle>[:<flags>]: a menu by its name (upstream's layer with none: "menu"), a module's layer as m<index>, the
+// index being the module's place in the build's module list, any other as "layer"
+static void TokenText (char *out, int size, const registrant_t *r, int flags)
+{
+	char	who[16], text[32];
+
+	if (r->upstream)
+		snprintf (who, sizeof(who), "%.15s", r->name ? r->name : "menu");
+	else if (r->module >= 0)
+		snprintf (who, sizeof(who), "m%d", r->module);
+	else
+		snprintf (who, sizeof(who), "layer");
+	FlagsText (text, sizeof(text), flags);
+	snprintf (out, size, "%s#%d%s%s", who, r->handle, text[0] ? ":" : "", text);
+}
+
+// the token of the layer as it is on the stack now (flags 0 when it is not); "" when no note is open
+static void NoteToken (char *out, int size, const registrant_t *r)
+{
+	int		i;
+
+	out[0] = 0;
+	if (!note.open)
+		return;
+	i = StackIndex (r);
+	TokenText (out, size, r, i >= 0 ? stack[i].flags : 0);
+}
+
+// the stack's tokens, the top first, or "none"
+static void PutStack (char *out, int size, int *len)
+{
+	char	token[NOTE_TOKEN];
+	int		i;
+
+	for (i = depth - 1; i >= 0; i--)
+	{
+		TokenText (token, sizeof(token), stack[i].reg, stack[i].flags);
+		Put (out, size, len, "%s%s", i == depth - 1 ? "" : ",", token);
+	}
+	if (!depth)
+		Put (out, size, len, "none");
+}
+
+// adds a step; a step that would not fit ends the text with ",..." and the ones after it are not kept
+static void AddStep (const char *step)
+{
+	int		sep = note.steps_len > 0;
+
+	if (note.full)
+		return;
+	if (note.steps_len + sep + (int)strlen (step) > NOTE_STEPS - 5)
+	{
+		Put (note.steps, NOTE_STEPS, &note.steps_len, ",...");
+		note.full = true;
+		return;
+	}
+	Put (note.steps, NOTE_STEPS, &note.steps_len, "%s%s", sep ? "," : "", step);
+}
+
+// the stack changed: op + (pushed), ^ (pushed again), - (popped), x (removed) or ! (dropped by a clear that gave up)
+static void NoteChange (char op, const registrant_t *r, int flags)
+{
+	char	token[NOTE_TOKEN], step[NOTE_TOKEN + 2];
+
+	if (!note.open)
+		return;
+	TokenText (token, sizeof(token), r, flags);
+	snprintf (step, sizeof(step), "%c%s", op, token);
+	AddStep (step);
+	note.changed = true;
+}
+
+// the layer (its token from NoteToken) was asked about a key and answered; engaged: it took the press or got its
+// release
+static void NoteAsked (const char *token, const char *answer, qboolean engaged)
+{
+	char	step[NOTE_TOKEN + 16];
+
+	if (!note.open)
+		return;
+	snprintf (step, sizeof(step), "%s/%s", token, answer);
+	AddStep (step);
+	note.engaged |= engaged;
+}
+
+// the note's text: where the keys went and the stack before, the steps, and with after the keys and the stack now
+static void NoteText (char *out, int size, qboolean after)
+{
+	int		len = 0;
+
+	out[0] = 0;
+	Put (out, size, &len, "%s", note.before);
+	if (note.steps_len)
+		Put (out, size, &len, " steps=%s", note.steps);
+	if (after && cls.key_dest != note.dest)
+		Put (out, size, &len, " dest_after=%s", DestName (cls.key_dest));
+	if (after && note.changed)
+	{
+		Put (out, size, &len, " stack_after=");
+		PutStack (out, size, &len);
+	}
+}
+
+// an earlier frame's note was never ended (an error unwound past its caller): written as it was
+static void NoteAbort (void)
+{
+	char	text[KP_SCREEN_NOTE_TEXT];
+
+	NoteText (text, sizeof(text), false);
+	note.open = false;
+	KPLOG (LA_INPUT, LL_DEBUG, "input.aborted", "%s", text);
+}
+
+int KP_ScreenLayersNoteBegin (void)
+{
+	int		frame = KPLog_FrameCount (), len = 0;
+
+	if (!KPLOG_ON (LA_INPUT, LL_DEBUG))
+		return 0;
+	if (note.open)
+	{
+		if (note.frame == frame)
+			return 0;
+		NoteAbort ();
+	}
+	note.open = true;
+	note.frame = frame;
+	note.dest = cls.key_dest;
+	note.changed = note.engaged = note.full = false;
+	note.steps_len = 0;
+	note.steps[0] = 0;
+	note.before[0] = 0;
+	Put (note.before, sizeof(note.before), &len, "dest=%s stack=", DestName (note.dest));
+	PutStack (note.before, sizeof(note.before), &len);
+	return 1;
+}
+
+int KP_ScreenLayersNoteEnd (char *out, int size)
+{
+	int		result = note.changed || note.engaged;
+
+	if (size < 1)
+		return 0;
+	out[0] = 0;
+	if (!note.open)
+		return 0;
+	NoteText (out, size, true);
+	note.open = false;
+	return result;
+}
+
+// a call that opened a note ends it here: the input.layer event is head + the note, written when the stack changed, or
+// always (a refused push)
+static void CallEnd (qboolean always, const char *fmt, ...) KP_PRINTF (2, 3);
+
+static void CallEnd (qboolean always, const char *fmt, ...)
+{
+	char	head[96], text[KP_SCREEN_NOTE_TEXT];
+	va_list	ap;
+
+	va_start (ap, fmt);
+	vsnprintf (head, sizeof(head), fmt, ap);
+	va_end (ap);
+	if (KP_ScreenLayersNoteEnd (text, sizeof(text)) || always)
+		KPLOG (LA_INPUT, LL_DEBUG, "input.layer", "%s %s", head, text);
+}
+
+void KP_ScreenLayerName (int handle, const char *name)
+{
+	registrant_t	*r = Find (handle);
+
+	if (r && r->upstream)
+		r->name = name;
+}
+
 // takes the entry at index i off the stack; the keys it holds are cancelled first (the layer is called for each only
 // when call is set)
 static void Unstack (int i, qboolean popped, qboolean call)
 {
 	registrant_t	*r = stack[i].reg;
 	qboolean	took_input;
+	int		flags;
 
 	CancelKeys (r, call);
 	i = StackIndex (r);		// a KeyCancelled may have changed the stack
 	if (i < 0)
 		return;
 	took_input = TakesInput (&stack[i]);
+	flags = stack[i].flags;
 	memmove (&stack[i], &stack[i + 1], (depth - i - 1) * sizeof(stack[0]));
 	depth--;
 	if (took_input && depth == GameLayers ())
 		cls.key_dest = key_game;
+	NoteChange (popped ? '-' : 'x', r, flags);
 	if (popped && r->calls.LayerPopped)
 		r->calls.LayerPopped (r->user);
 }
@@ -217,15 +461,18 @@ static void Detach (registrant_t *r, qboolean call)
 void KP_ScreenLayerRemove (int handle)
 {
 	registrant_t	*r = Find (handle);
+	int		opened = KP_ScreenLayersNoteBegin ();
 
 	if (r && !r->upstream)		// upstream's own layers are not removed
 		Detach (r, true);
+	if (opened)
+		CallEnd (false, "call=remove handle=%d", handle);
 }
 
 // a module's Shutdown has ended: its layers are removed, and the module is not called any more (KP_ModulesAddDetach)
 static void RemoveModule (int module)
 {
-	int		i, n = 0;
+	int		i, n = 0, opened = KP_ScreenLayersNoteBegin ();
 
 	for (i = KP_MAX_UPSTREAM_LAYERS; i < (int)(sizeof(regs) / sizeof(regs[0])); i++)
 	{
@@ -237,6 +484,8 @@ static void RemoveModule (int module)
 	}
 	if (n)
 		Com_DPrintf ("screen layers: %d layers of module %d removed\n", n, module);
+	if (opened)
+		CallEnd (false, "call=detach handle=%d", module);
 }
 
 // takes layers off the stack, the top first, until r is on top (r is NULL: until the stack is empty, or holds only
@@ -324,7 +573,7 @@ static qboolean StackFull (void)
 // flags apply, and a layer that takes input has the keys
 static int Place (registrant_t *r, int flags)
 {
-	int		i = StackIndex (r), at;
+	int		i = StackIndex (r), at, was = i >= 0;
 
 	if (i < 0)
 	{
@@ -339,12 +588,13 @@ static int Place (registrant_t *r, int flags)
 	else if (KindRefused (r, flags))		// a KeyCancelled has pushed it meanwhile
 		return 0;
 	stack[i].flags = flags;
+	NoteChange (was ? '^' : '+', r, flags);
 	if (!(flags & KP_LAYER_GAME))
 		cls.key_dest = key_menu;	// the only write into key_menu in the client: it holds exactly while a layer that takes input is stacked
 	return 1;
 }
 
-int KP_ScreenLayerPush (int handle, int flags)
+static int Push (int handle, int flags)
 {
 	registrant_t	*r = Find (handle);
 	qboolean	game = (flags & KP_LAYER_GAME) != 0;
@@ -377,13 +627,30 @@ int KP_ScreenLayerPush (int handle, int flags)
 	return Place (r, flags);
 }
 
+// a push, pop, removal or clear that no open note covers (a command, a disconnect, a module's detach) is an input.layer
+// event of its own; one made inside a key event or another call adds to that note
+int KP_ScreenLayerPush (int handle, int flags)
+{
+	int		opened = KP_ScreenLayersNoteBegin (), pushed = Push (handle, flags);
+	char	text[32];
+
+	if (opened)
+	{
+		FlagsText (text, sizeof(text), flags);
+		CallEnd (!pushed, "call=push handle=%d flags=%s result=%d", handle, text[0] ? text : "0", pushed);
+	}
+	return pushed;
+}
+
 void KP_ScreenLayerPop (int handle)
 {
 	registrant_t	*r = Find (handle);
-	int		i = r ? StackIndex (r) : -1;
+	int		i = r ? StackIndex (r) : -1, opened = KP_ScreenLayersNoteBegin ();
 
 	if (i >= 0 && !(r->upstream && KP_ModuleCalling () >= 0))		// upstream pops its own layers
 		Unstack (i, true, true);
+	if (opened)
+		CallEnd (false, "call=pop handle=%d", handle);
 }
 
 int KP_ScreenLayerStacked (int handle)
@@ -427,15 +694,21 @@ int KP_ScreenLayerPointer (void)
 
 void KP_ScreenLayersClear (int game_layers)
 {
+	int		opened = KP_ScreenLayersNoteBegin (), i;
+
 	if (!PopDownTo (NULL, !game_layers))
 	{
 		int		keep = game_layers ? 0 : GameLayers ();
 
 		Com_Printf ("screen layers: the layers keep pushing while the stack is cleared; %i are dropped\n", depth - keep);
+		for (i = keep; i < depth; i++)
+			NoteChange ('!', stack[i].reg, stack[i].flags);
 		memset (held, 0, sizeof(held));
 		depth = keep;
 		cls.key_dest = key_game;
 	}
+	if (opened)
+		CallEnd (false, "call=clear handle=0 flags=%d", game_layers != 0);
 }
 
 // the frame's size, scale and pointer position, as the layers draw in them
@@ -522,11 +795,17 @@ void KP_ScreenLayersDraw (void)
 static int LayerKeyPressed (registrant_t *r, int key, int repeat)
 {
 	int		handle = r->handle, had = held[key] == handle, taken;
+	char	token[NOTE_TOKEN];
 
+	NoteToken (token, sizeof(token), r);
 	if (!r->calls.KeyPressed)
+	{
+		NoteAsked (token, "nocall", false);
 		return 0;
+	}
 	held[key] = handle;
 	taken = r->calls.KeyPressed (r->user, key, repeat) != 0;
+	NoteAsked (token, taken ? "took" : "declined", taken);		// after the call: its pushes and pops come before it
 	if (!taken && !had && held[key] == handle)		// declined: not held, unless an earlier press of it was taken
 		held[key] = 0;
 	return taken;
@@ -559,8 +838,15 @@ static int LayerKeyReleased (int key)
 	int		holds = held[key] != 0;
 
 	held[key] = 0;
-	if (r && StackIndex (r) >= 0 && r->calls.KeyReleased)
-		r->calls.KeyReleased (r->user, key);
+	if (r && StackIndex (r) >= 0)
+	{
+		char	token[NOTE_TOKEN];
+
+		NoteToken (token, sizeof(token), r);
+		if (r->calls.KeyReleased)
+			r->calls.KeyReleased (r->user, key);
+		NoteAsked (token, r->calls.KeyReleased ? "released" : "nocall", true);
+	}
 	return holds;
 }
 

@@ -1667,6 +1667,304 @@ static void test_game_band_pushes (void)
 	KP_ScreenLayerRemove (c);
 }
 
+// ---- the input log: the note of what the stack does, and the input.layer events of calls outside a key event ----
+
+static void Log_On (void)
+{
+	kplog_max[LA_INPUT] = LL_DEBUG;
+}
+
+// whether the fake log has the line, whole
+static int Has_Line (const char *line)
+{
+	size_t	n = strlen (line);
+	const char	*p;
+
+	for (p = fake_log; (p = strstr (p, line)) != NULL; p++)
+	{
+		if ((p == fake_log || p[-1] == '\n') && p[n] == '\n')
+			return 1;
+	}
+	return 0;
+}
+
+static void test_log_off (void)
+{
+	int		a;
+
+	Start ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (strstr (fake_log, "input.") == NULL);
+	TEST_CHECK (KP_ScreenLayersNoteBegin () == 0);
+	KP_ScreenLayerRemove (a);
+}
+
+static void test_log_push_pop (void)
+{
+	int		a;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=system result=1 dest=game stack=none "
+		"steps=+layer#%d:system dest_after=menu stack_after=layer#%d:system", a, a, a)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerPush (a, KP_POINTER_OWN | KP_LAYER_OVER);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=own+over result=1 dest=menu "
+		"stack=layer#%d:system steps=^layer#%d:own+over stack_after=layer#%d:own+over", a, a, a, a)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (Has_Line (va ("input.layer call=pop handle=%d dest=menu stack=layer#%d:own+over "
+		"steps=-layer#%d:own+over dest_after=game stack_after=none", a, a, a)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerPop (a);		// not on the stack: nothing
+	TEST_CHECK (Count_Lines ("call=pop") == 1);
+	KP_ScreenLayerRemove (a);
+}
+
+static void test_log_refused_push (void)
+{
+	int		a;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | KP_LAYER_GAME) == 0);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=0x201 result=0 dest=game stack=none", a)));
+	TEST_CHECK (KP_ScreenLayerPush (a, 0x400) == 0);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=0x400 result=0 dest=game stack=none", a)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerRemove (a);
+}
+
+static int	popped_pushes;		// the layer Popped_Pushes pushes
+
+static void Popped_Pushes (void *user)
+{
+	Popped (user);
+	KP_ScreenLayerPush (popped_pushes, KP_POINTER_SYSTEM);
+}
+
+// a push made by a LayerPopped inside a clear is a step of the clear's event, not an event of its own
+static void test_log_nested_calls (void)
+{
+	kpscreenlayer_t	l = full;
+	int		a, b;
+
+	Start ();
+	Log_On ();
+	l.LayerPopped = Popped_Pushes;
+	a = KP_ScreenLayerAdd (&l, &letters[0]);
+	b = Add_Letter (1);
+	popped_pushes = b;
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	fake_log[0] = 0;
+	KP_ScreenLayersClear (0);
+	TEST_CHECK (Has_Line (va ("input.layer call=clear handle=0 flags=0 dest=menu stack=layer#%d:system "
+		"steps=-layer#%d:system,+layer#%d:system,-layer#%d:system dest_after=game stack_after=none", a, a, b, b)));
+	TEST_MSG ("log: %s", fake_log);
+	TEST_CHECK (Count_Lines ("call=push") == 0);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+}
+
+static void test_log_remove_detach (void)
+{
+	int		a, m;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	fake_module_calling = 3;
+	m = Add_Letter (1);
+	fake_module_calling = -1;
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (Has_Line (va ("input.layer call=remove handle=%d dest=menu stack=layer#%d:system "
+		"steps=xlayer#%d:system dest_after=game stack_after=none", a, a, a)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerPush (m, KP_POINTER_OWN);
+	fake_detach (3);
+	TEST_CHECK (Has_Line (va ("input.layer call=detach handle=3 dest=menu stack=m3#%d:own steps=xm3#%d:own "
+		"dest_after=game stack_after=none", m, m)));
+	TEST_MSG ("log: %s", fake_log);
+	fake_detach (4);		// no layer of that module: nothing
+	TEST_CHECK (Count_Lines ("call=detach") == 1);
+}
+
+// an upstream layer is a menu by its name, or "menu"; stacked with no flags
+static void test_log_menu_named (void)
+{
+	int		u, v;
+
+	Start ();
+	Log_On ();
+	u = KP_ScreenLayerAddUpstream (&full, &letters[0]);
+	v = KP_ScreenLayerAddUpstream (&full, &letters[1]);
+	KP_ScreenLayerName (u, "main");
+	KP_ScreenLayerPush (u, KP_POINTER_GAME);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=0 result=1 dest=game stack=none "
+		"steps=+main#%d dest_after=menu stack_after=main#%d", u, u, u)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerPush (v, KP_POINTER_GAME);
+	TEST_CHECK (Has_Line (va ("input.layer call=push handle=%d flags=0 result=1 dest=menu stack=main#%d "
+		"steps=+menu#%d stack_after=menu#%d,main#%d", v, u, v, v, u)));
+	TEST_MSG ("log: %s", fake_log);
+	KP_ScreenLayerName (u, NULL);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (u);
+	KP_ScreenLayerRemove (v);
+}
+
+static int	press_pushes;		// the layer Pressed_Pushes pushes
+
+static int Pressed_Pushes (void *user, int key, int repeat)
+{
+	Pressed (user, key, repeat);
+	KP_ScreenLayerPush (press_pushes, KP_POINTER_SYSTEM);
+	return 1;
+}
+
+// a note the caller opens (keys.c does) holds what the layers are asked and what changes, in order, and no input.layer
+// event is written for the push made inside it
+static void test_log_note (void)
+{
+	kpscreenlayer_t	l = full;
+	char	text[KP_SCREEN_NOTE_TEXT];
+	int		a, b, c, d;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	b = Add_Letter (1);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM | KP_LAYER_OVER);
+	fake_log[0] = 0;
+
+	// declined: nothing engaged, nothing changed
+	declining = "b";
+	TEST_CHECK (KP_ScreenLayersNoteBegin () == 1);
+	TEST_CHECK (KP_ScreenLayersNoteBegin () == 0);		// open in this frame: what happens goes into it
+	KP_ScreenLayersKey ('k', 1, 0);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 0);
+	TEST_CHECK (strcmp (text, va ("dest=menu stack=layer#%d:system+over,layer#%d:system steps=layer#%d:system+over/declined",
+		b, a, b)) == 0);
+	TEST_MSG ("text: %s", text);
+
+	// taken, then its release
+	declining = "";
+	KP_ScreenLayersNoteBegin ();
+	KP_ScreenLayersKey ('k', 1, 0);
+	KP_ScreenLayersKey ('k', 0, 0);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 1);
+	TEST_CHECK (strstr (text, va ("steps=layer#%d:system+over/took,layer#%d:system+over/released", b, b)) != NULL);
+	TEST_MSG ("text: %s", text);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 0 && !text[0]);		// closed
+
+	// a press that pushes a layer: the push is a step before the answer of the layer that pushed it
+	l.KeyPressed = Pressed_Pushes;
+	c = KP_ScreenLayerAdd (&l, &letters[2]);
+	d = Add_Letter (3);
+	press_pushes = d;
+	KP_ScreenLayerPush (c, KP_POINTER_OWN);
+	fake_log[0] = 0;
+	KP_ScreenLayersNoteBegin ();
+	KP_ScreenLayersKey ('k', 1, 0);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 1);
+	TEST_CHECK (strcmp (text, va ("dest=menu stack=layer#%d:own,layer#%d:system+over,layer#%d:system "
+		"steps=+layer#%d:system,layer#%d:own/took stack_after=layer#%d:system,layer#%d:own,layer#%d:system+over,layer#%d:system",
+		c, b, a, d, c, d, c, b, a)) == 0);
+	TEST_MSG ("text: %s", text);
+	TEST_CHECK (Count_Lines ("input.layer") == 0);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+	KP_ScreenLayerRemove (c);
+	KP_ScreenLayerRemove (d);
+}
+
+// the game-mode layers are asked from the top down, a layer with no KeyPressed has nothing to answer
+static void test_log_note_game_band (void)
+{
+	kpscreenlayer_t	l = full;
+	char	text[KP_SCREEN_NOTE_TEXT];
+	int		g1, g2, g3;
+
+	Start ();
+	Log_On ();
+	l.KeyPressed = NULL;
+	g1 = Add_Letter (0);
+	g2 = Add_Letter (1);
+	g3 = KP_ScreenLayerAdd (&l, &letters[2]);
+	KP_ScreenLayerPush (g1, KP_LAYER_GAME);
+	KP_ScreenLayerPush (g2, KP_LAYER_GAME);
+	KP_ScreenLayerPush (g3, KP_LAYER_GAME);
+	declining = "b";
+	KP_ScreenLayersNoteBegin ();
+	KP_ScreenLayersKey ('k', 1, 0);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 1);
+	TEST_CHECK (strcmp (text, va ("dest=game stack=layer#%d:game,layer#%d:game,layer#%d:game "
+		"steps=layer#%d:game/nocall,layer#%d:game/declined,layer#%d:game/took", g3, g2, g1, g3, g2, g1)) == 0);
+	TEST_MSG ("text: %s", text);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (g1);
+	KP_ScreenLayerRemove (g2);
+	KP_ScreenLayerRemove (g3);
+}
+
+// the steps are bounded: the text ends ",..." and later steps are not kept; a tiny buffer cuts the text, terminated
+static void test_log_steps_full (void)
+{
+	char	text[KP_SCREEN_NOTE_TEXT], tiny[32];
+	char	*p;
+	int		a, i;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayersNoteBegin ();
+	for (i = 0; i < 200; i++)
+		KP_ScreenLayerPush (a, KP_POINTER_OWN);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 1);
+	p = strstr (text, ",... stack_after=");
+	TEST_CHECK (p != NULL);
+	TEST_CHECK (strlen (text) < sizeof(text) - 1 && strstr (p + 1, "^") == NULL);
+	TEST_MSG ("text: %s", text);
+
+	KP_ScreenLayersNoteBegin ();
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (tiny, sizeof(tiny)) == 1);
+	TEST_CHECK (strlen (tiny) == sizeof(tiny) - 1);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+}
+
+// a note an error left open is written as input.aborted when the next frame opens one, and the call opens its own
+static void test_log_stale_note (void)
+{
+	char	text[KP_SCREEN_NOTE_TEXT];
+	int		a;
+
+	Start ();
+	Log_On ();
+	a = Add_Letter (0);
+	TEST_CHECK (KP_ScreenLayersNoteBegin () == 1);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);		// into the note: no event of its own
+	TEST_CHECK (Count_Lines ("input.layer") == 0);
+	fake_frame = 1;
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (Has_Line (va ("input.aborted dest=game stack=none steps=+layer#%d:system", a)));
+	TEST_CHECK (Has_Line (va ("input.layer call=pop handle=%d dest=menu stack=layer#%d:system "
+		"steps=-layer#%d:system dest_after=game stack_after=none", a, a, a)));
+	TEST_MSG ("log: %s", fake_log);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 0);		// the call ended its note
+	KP_ScreenLayerRemove (a);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -1704,5 +2002,15 @@ TEST_LIST = {
 	{ "game_band_cancel", test_game_band_cancel },
 	{ "game_band_changes", test_game_band_changes },
 	{ "game_band_pushes", test_game_band_pushes },
+	{ "log_off", test_log_off },
+	{ "log_push_pop", test_log_push_pop },
+	{ "log_refused_push", test_log_refused_push },
+	{ "log_nested_calls", test_log_nested_calls },
+	{ "log_remove_detach", test_log_remove_detach },
+	{ "log_menu_named", test_log_menu_named },
+	{ "log_note", test_log_note },
+	{ "log_note_game_band", test_log_note_game_band },
+	{ "log_steps_full", test_log_steps_full },
+	{ "log_stale_note", test_log_stale_note },
 	{ NULL, NULL }
 };

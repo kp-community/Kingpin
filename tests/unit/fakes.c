@@ -27,6 +27,8 @@ int				fake_error_armed;
 int				fake_module_calling = -1;
 void			(*fake_detach) (int module);
 int				fake_detach_count;
+int				fake_frame;
+unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
 
@@ -47,6 +49,8 @@ void Fake_Reset (void)
 	fake_error_text[0] = 0;
 	fake_error_armed = 0;
 	fake_module_calling = -1;
+	fake_frame = 0;
+	memset (kplog_max, 0, sizeof(kplog_max));		// the log off: a test turns an area on
 	memset (fake_cvars, 0, sizeof(fake_cvars));
 	fake_cvar_count = 0;
 	Swap_Init ();		// the byte order functions of q_shared.c, which every unit links
@@ -149,6 +153,27 @@ void KP_ModulesAddDetach (void (*remove) (int module))
 {
 	fake_detach = remove;
 	fake_detach_count++;
+}
+
+// ---- the log: an area is off until a test sets kplog_max; an event is added to fake_log as a line, "<event> <text>" ----
+
+int KPLog_FrameCount (void)
+{
+	return fake_frame;
+}
+
+void KPLog_Event (int area, int level, const char *event, const char *fmt, ...)
+{
+	va_list	argptr;
+	size_t	used = strlen (fake_log);
+
+	snprintf (fake_log + used, sizeof(fake_log) - used, "%s ", event);
+	used = strlen (fake_log);
+	va_start (argptr, fmt);
+	vsnprintf (fake_log + used, sizeof(fake_log) - used, fmt, argptr);
+	va_end (argptr);
+	used = strlen (fake_log);
+	snprintf (fake_log + used, sizeof(fake_log) - used, "\n");
 }
 
 // ---- cvars: a table of what the unit asks for, with the value the default string gives ----

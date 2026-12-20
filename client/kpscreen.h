@@ -292,4 +292,20 @@ void	KP_ScreenLayersCharacter (int c);
 void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// pixels, divided by the scale
 void	KP_ScreenLayersCancel (void);	// every held key cancelled
 
+// The input log. An upstream layer's name in it (static text; a menu's, as "main"); a layer given none is "menu". A
+// module's layer is "m<index>#<handle>", the index being the module's place in the build's module list
+// (KP_ENGINE_MODULE_LIST, qcommon/kpmodule.c), and one registered outside a module's call "layer#<handle>".
+void	KP_ScreenLayerName (int handle, const char *name);
+// A note keeps what the stack does while one input event is handled: the stack and where the keys go before, the layers
+// asked about a key and their answers, each push, pop and removal, in order. Begin opens it (1: the caller ends it; 0:
+// no logging, or a note of this frame is open and what happens goes into that one; a note left open by an earlier
+// frame is written first as input.aborted: Com_Error's longjmp skips the caller's End, and skips KPLog_Frame, so a
+// layer call outside a key event goes into that stale note until its frame ends). End writes the note's text into out
+// (always terminated, cut at size), "dest=.. stack=.. [steps=..] [dest_after=..] [stack_after=..]", closes it and gives
+// nonzero when a layer took a press or got a release, or the stack changed. The layer calls above (push, pop, removal,
+// clear, a module's detach) make their own note, and write it as input.layer, when none is open.
+#define KP_SCREEN_NOTE_TEXT		2304		// a note's text fits
+int		KP_ScreenLayersNoteBegin (void);
+int		KP_ScreenLayersNoteEnd (char *out, int size);
+
 #endif	// KPSCREEN_H
