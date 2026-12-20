@@ -190,7 +190,7 @@ static void Host_Layer_f (void)
 
 // ---- host_menuline: the menu entries and controls (client/kpscreen.h) ----
 
-#define MAX_HOST_LINES	6
+#define MAX_HOST_LINES	16
 
 static int		entry_handles[MAX_HOST_LINES];
 static int		control_handles[MAX_HOST_LINES];
@@ -201,20 +201,23 @@ static void Host_Ctl_f (void)
 	Com_Printf ("%s\n", Cmd_Argv (0));
 }
 
-// host_ctl_x, host_ctl_a to host_ctl_d, +host_ctl_y and -host_ctl_y exist once a control is added (commands the other
+// host_ctl_x, host_ctl_a to host_ctl_p, +host_ctl_y and -host_ctl_y exist once a control is added (commands the other
 // scenes never see)
 static void Host_CtlCommands (void)
 {
+	static char		names[MAX_HOST_LINES][12];
 	static qboolean	added;
+	int		i;
 
 	if (added)
 		return;
 	added = true;
 	Cmd_AddCommand ("host_ctl_x", Host_Ctl_f);
-	Cmd_AddCommand ("host_ctl_a", Host_Ctl_f);
-	Cmd_AddCommand ("host_ctl_b", Host_Ctl_f);
-	Cmd_AddCommand ("host_ctl_c", Host_Ctl_f);
-	Cmd_AddCommand ("host_ctl_d", Host_Ctl_f);
+	for (i = 0; i < MAX_HOST_LINES; i++)
+	{
+		Com_sprintf (names[i], sizeof (names[i]), "host_ctl_%c", 'a' + i);
+		Cmd_AddCommand (names[i], Host_Ctl_f);
+	}
 	Cmd_AddCommand ("+host_ctl_y", Host_Ctl_f);
 	Cmd_AddCommand ("-host_ctl_y", Host_Ctl_f);
 }
@@ -288,7 +291,7 @@ static void Host_MenuLineRemove (void)
 
 // host_menuline entry LABEL a|b system|own | control LABEL COMMAND | remove entry|control N | gamedir | (none): entry
 // adds a line to the Options menu for layer a or b of host_layer; control adds a line to Customize Controls for
-// host_ctl_x, +host_ctl_y or another command; each takes the first free place of the host's list of six (a refused
+// host_ctl_x, +host_ctl_y or another command; each takes the first free place of the host's list of 16 (a refused
 // line leaves it free) and remove takes the line of place N (0 up) out again; gamedir makes the menus say that the game
 // folder has changed (as after a mod's gamedir); with no argument the registry's lines are printed
 static void Host_MenuLine_f (void)

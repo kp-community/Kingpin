@@ -2610,6 +2610,184 @@ def menu_keys_module_gamedir() -> Scene:
     return s
 
 
+# The lines a module adds to Customize Controls, as the host registers them (tests/host/screenlayers.c). At 640x480
+# upstream's 44 lines, one empty line and a module's lines are rows 0 to 44 + N, and 52 rows fit above the status bar:
+# the menu scrolls with 8 lines or more. The cursor is on row 0 when the menu opens; rows 27, 33 and 44 are empty.
+KEYS_CTL = ["host_ctl_x"] + [f"host_ctl_{c}" for c in "abcdefghijklmno"]
+
+
+def keys_controls(n: int, *, wide: bool = False) -> list[str]:
+    """N lines a module adds, with labels of 24 characters when WIDE"""
+    labels = [f"line {i + 1:02} " + chr(97 + i) * 18 if wide else f"line {i + 1:02}" for i in range(n)]
+    return [f'host_menuline control "{label[:24]}" {KEYS_CTL[i]}' for i, label in enumerate(labels)]
+
+
+def keys_bind(key: str) -> list[str]:
+    """Enter on the line under the cursor, KEY chosen for it, and what KEY is bound to"""
+    return ["host_key enter", f"host_key {key}", f"bind {key}"]
+
+
+@scene
+def menu_keys_scroll() -> Scene:
+    """Customize Controls with 16 lines a module adds, more than fit above its status bar: it scrolls. Page Down takes
+    the cursor a screen on, to the last lines (the window ends there, with a ^ and no v), Page Up and Home to the first
+    line, End to the last; one step of the mouse wheel from the second line moves the window by three, so that the ^
+    and the v are both in the picture. A key is bound to the line under the cursor after each move."""
+    s = new(menu_keys_scroll, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16),
+        "menu_keys",
+        "host_key pgdn",
+        *keys_bind("q"),  # row 51
+        "host_key pgup",
+        *keys_bind("r"),  # row 0
+        "host_key end",
+        *keys_bind("t"),  # row 60
+        "host_key home d_arrow",
+        *keys_bind("u"),  # row 1
+        "host_key mwheel_d",
+        *keys_bind("i"),  # row 4, the window from row 3
+        "host_menu",
+    )
+    s.prints += [
+        '"q" = "host_ctl_f"',
+        '"r" = "+attack"',
+        '"t" = "host_ctl_o"',
+        '"u" = "+forward"',
+        '"i" = "+right"',
+        "host_menu depth 1 keys menu",
+    ]
+    return s
+
+
+@scene
+def menu_keys_scroll_keys() -> Scene:
+    """The keys that move Customize Controls' window, with 16 lines a module adds: the mouse wheel by three lines, and
+    a step that ends on an empty row (27, 33 and 44) goes on in its direction; the keypad's End, Home, Page Down and
+    Page Up as the other keys; the same keys in one batch and on consecutive frames give the same line; a scrolling
+    key while a key is chosen for a line is bound as any other and the cursor stays. A key is bound to the line under
+    the cursor after each."""
+    s = new(menu_keys_scroll_keys, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16),
+        "menu_keys",
+        "host_key " + " ".join(["mwheel_d"] * 8),  # row 24
+        "host_key mwheel_d",  # 27 is empty: row 28
+        *keys_bind("b"),
+        "host_key " + " ".join(["mwheel_d"] * 2 + ["d_arrow"] * 2),  # row 36
+        "host_key mwheel_u",  # 33 is empty: row 32
+        *keys_bind("g"),
+        "host_key " + " ".join(["mwheel_d"] * 3),  # row 41
+        "host_key mwheel_d",  # 44 is empty: row 45
+        *keys_bind("j"),
+        "host_key d_arrow d_arrow",
+        "host_key mwheel_u",  # 44 is empty, going up: row 43
+        *keys_bind("k"),
+        "host_key home mwheel_d mwheel_d pgdn",  # 0, 6, 57 in one batch
+        *keys_bind("l"),
+        "host_key home",
+        "host_key mwheel_d",
+        "host_key mwheel_d",
+        "host_key pgdn",  # the same on consecutive frames
+        *keys_bind("m"),
+        "host_key enter",
+        "host_key pgdn",  # bound to the line, the cursor stays
+        "bind pgdn",
+        *keys_bind("h"),
+        "host_key kp_end",
+        *keys_bind("n"),  # row 60
+        "host_key kp_home",
+        *keys_bind("o"),  # row 0
+        "host_key kp_pgdn",
+        *keys_bind("p"),  # row 51
+        "host_key kp_pgup",
+        *keys_bind("v"),  # row 0
+    )
+    s.prints += [
+        '"b" = "key1"',
+        '"g" = "messagemode2"',
+        '"j" = "host_ctl_x"',
+        '"k" = "use flamethrower"',
+        '"l" = "host_ctl_l"',
+        '"m" = "host_ctl_l"',
+        '"pgdn" = "host_ctl_l"',  # the line the cursor is on, which Page Down did not move
+        '"h" = "host_ctl_l"',
+        '"n" = "host_ctl_o"',
+        '"o" = "+attack"',
+        '"p" = "host_ctl_f"',
+        '"v" = "+attack"',
+    ]
+    return s
+
+
+@scene
+def menu_keys_scroll_removed() -> Scene:
+    """Customize Controls with 8 lines a module adds, one more than fit: Up from the first line goes to the last and
+    Down from the last to the first, the window following. The cursor on the last line, the menu is closed, the lines
+    removed but the first, and the menu opened again: it fits, from its top and with no ^ or v, and the cursor is on the
+    module's line."""
+    s = new(menu_keys_scroll_removed, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(8),
+        "menu_keys",
+        "host_key u_arrow",
+        *keys_bind("q"),  # row 52, the last line
+        "host_key d_arrow",
+        *keys_bind("r"),  # row 0 again
+        "host_key end",
+        "host_key esc",
+        *(f"host_menuline remove control {i}" for i in range(1, 8)),
+        "menu_keys",
+        *keys_bind("s"),  # the cursor is on the line that is left
+        "host_menu",
+    )
+    s.prints += ['"q" = "host_ctl_g"', '"r" = "+attack"', '"s" = "host_ctl_x"', "host_menu depth 1 keys menu"]
+    return s
+
+
+@scene
+def menu_keys_scroll_gamedir() -> Scene:
+    """Customize Controls with the game folder changed and 16 lines of 24 characters a module adds: the note stands to
+    their left, in the same place at the top of the list and when the window is moved to the end of it. A key is bound
+    to the last line."""
+    s = new(menu_keys_scroll_gamedir, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(16, wide=True),
+        "host_menuline gamedir",
+        "menu_keys",
+    )
+    s.cl(200, "host_key end")
+    con(s, 210, *keys_bind("p"))
+    s.prints += ['"p" = "host_ctl_o"']
+    return s
+
+
+@scene
+def menu_keys_fits() -> Scene:
+    """Customize Controls with 7 lines a module adds, as many as fit above its status bar: it does not scroll. Page
+    Down, End and the mouse wheel do nothing (the cursor stays on the first line, which a key is then bound to), and
+    there is no ^ or v."""
+    s = new(menu_keys_fits, frames=300)
+    con(
+        s,
+        140,
+        *keys_controls(7),
+        "menu_keys",
+        "host_key pgdn end mwheel_d kp_end",
+        *keys_bind("q"),
+    )
+    s.prints += ['"q" = "+attack"']
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,
