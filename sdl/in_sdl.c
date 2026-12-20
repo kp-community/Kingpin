@@ -25,7 +25,9 @@ See the GNU General Public License for more details.
  * counts); the motion is summed until IN_ReadMouse reads it. A module's screen layer on top of the menu stack gets the
  * motion instead, at once, so that it comes in order with the buttons: IN_LayerMotion converts it to pixels and the
  * client's IN_LayerMouseMoved decides who gets it. The mouse is free (relative mode off) and its positions are given,
- * with the system's pointer shown, or hidden and held in the window (IN_LayerPointer).
+ * with the system's pointer shown, or hidden and held in the window (IN_LayerPointer). A button pressed over the window
+ * is released to it wherever the pointer is by then: SDL captures the mouse while a button is held (its default,
+ * SDL_HINT_MOUSE_AUTO_CAPTURE), so the release reaches Key_Event, the layer and the binding's - command.
  */
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "../client/client.h"

@@ -71,8 +71,10 @@ See the GNU General Public License for more details.
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. In both modes the mouse is free
  * (the game does not turn the view by it) and the layer gets the system pointer's positions (MouseMoved, and
  * pointer_x and pointer_y of kpscreen_t, -1, -1 while the pointer is not over the window). KP_POINTER_SYSTEM shows the
- * system's pointer; KP_POINTER_OWN hides it and holds it inside the window, for a layer that draws its own. When a
- * layer takes the mouse from the game, or the pointer is outside the window, the pointer is put at the window's
+ * system's pointer; KP_POINTER_OWN hides it and holds it inside the window, for a layer that draws its own. A mouse
+ * button pressed over the window stays the window's until it goes up: the release arrives when the pointer has left
+ * the window too, and while the button is held MouseMoved goes on, with positions that may lie outside the window.
+ * When a layer takes the mouse from the game, or the pointer is outside the window, the pointer is put at the window's
  * centre; otherwise it stays where it is. The mode of the layer on top applies; when no layer is left the game's own
  * mouse mode is back (it depends on the window and the console). The pointer is shown and released whenever the
  * window is not active. A layer may set its own 2D scale inside LayerDrawing: a position in the screen's pixels is

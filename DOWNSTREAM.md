@@ -129,7 +129,8 @@ Provisional: screen layers (`client/kpscreen.h`, `KP_HAVE_SCREEN_LAYERS`); the h
 is not called on the loading plaque's black frame, and does come while a cinematic plays (a game-mode layer's not while the
 console covers it); layers under KP_LAYER_OVER layers are drawn while they are not on top; the
 own-pointer mode also gives the pointer's positions and holds the pointer inside the window, and the pointer is shown and
-released whenever the window is not active; the stack holds 16 layers, the menus included, the registration table 16
+released whenever the window is not active; a mouse button pressed over the window is released to the layer when
+it goes up outside the window too; the stack holds 16 layers, the menus included, the registration table 16
 registrations of modules, and a push is refused (a line printed, 0 returned, nothing changed) for a full stack, flags or a
 pointer mode that are not defined, a layer pushed again as the other kind, and a handle not registered or removed
 meanwhile; the console key takes every layer that takes input off the stack, and so do the chat commands (messagemode,
