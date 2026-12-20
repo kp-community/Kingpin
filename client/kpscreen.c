@@ -526,10 +526,11 @@ static int LayerKeyPressed (registrant_t *r, int key, int repeat)
 
 // offers the press to the game-mode layers from the top down until one takes it. The layers are listed first, as a
 // KeyPressed may change the stack: one that left is skipped, one pushed is not asked, and the asking stops when a layer
-// that takes input was pushed
+// that takes input was pushed (the loop's condition: while every layer on the stack is a game-mode layer, each one
+// found on it is one)
 static int GameKeyPressed (int key, int repeat)
 {
-	int		handles[MAX_STACK], n = GameLayers (), i, at;
+	int		handles[MAX_STACK], n = GameLayers (), i;
 
 	for (i = 0; i < n; i++)
 		handles[i] = stack[n - 1 - i].reg->handle;
@@ -537,10 +538,7 @@ static int GameKeyPressed (int key, int repeat)
 	{
 		registrant_t	*r = Find (handles[i]);
 
-		at = r ? StackIndex (r) : -1;
-		if (at < 0 || TakesInput (&stack[at]))
-			continue;
-		if (LayerKeyPressed (r, key, repeat))
+		if (r && StackIndex (r) >= 0 && LayerKeyPressed (r, key, repeat))
 			return 1;
 	}
 	return 0;

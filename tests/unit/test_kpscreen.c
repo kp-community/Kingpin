@@ -1551,6 +1551,7 @@ static void test_game_band_changes (void)
 {
 	int		a, b;
 
+	Start ();
 	Band_Start (Pressed_Pops_Other, 0, &a, &b);
 	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
 	CHECK_LOG ("bp107.0 ax ");
