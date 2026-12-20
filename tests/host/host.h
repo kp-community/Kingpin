@@ -59,6 +59,10 @@ int		Host_OpenSockets (void);				// how many of the process's open files are soc
 // loaders/engine.c: the loader cases of side engine in the manifest, results to out_path; 0 when all ran
 int		Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only);
 
+// loaders/assets.c: the host's asset sources, registered before the engine starts with the spec a scenario names
+void	Assets_SetSpec (const char *spec);
+void	Assets_Register (void);
+
 // main.c
 const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL
 char		*Host_ConsoleInput (void);	// the server scenario's next operator line that is due, or NULL

@@ -239,6 +239,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes |
+| `loaders/assets.c` | the host's asset sources (`qcommon/kpassets.h`): a registration of its own and a memory source of named assets, which the loader cases lay over a case's folder (`assets=SPEC`, see "The loader tests") and a server scenario's `assets` line lays before the server starts |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
 | `game/game.c` | the stub game, written from `game/game.h`: clients connect, enter the game, move with the engine's `Pmove` and chat; it sets a status bar. Without a scene the map's door (`*1`) turns and slides, the status bar's numbers change each frame and it centre-prints every two seconds; with one it does what the scene's `sv` lines say (see "The client scenes") |
@@ -1066,6 +1067,25 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
   keys stay set from case to case, so each case names its own.
 
+- `vfs`, `assetopen`, `assetgame`, `sound_async` and the `assets=` argument of `pak`, `vfs` and `config`: the asset sources
+  (`qcommon/kpassets.h`), laid by the host's own registration (`loaders/assets.c`). `assets=SPEC` puts a memory source of
+  named assets, folders and paks inserted as a module inserts them, and moves, over the case's folder after it is mounted
+  (the words of a spec are in `loaders/formats/memsource.py`, whose helpers the cases use; the paths of a spec are below the
+  case's folder, and below `main` for `sound_async`). The result then also has `asm`, `has`, `load`, `release` (the
+  assemblies and the calls of the memory source; `release` is the number of `Release` calls), `thread` (the calls from a
+  thread that is not the main thread: always 0), `reentry` (the answer of an engine lookup made while a source or the
+  assembly runs: -1, the lookup finds nothing) and `failed` (the words of the spec that were refused), and `built` (what the
+  assembly printed). `pak` and `vfs` add `looked` (what the lookups printed) and `path=1` the lines of the `path` command that
+  name the case's folder, a module source or the base marker (`path`). `vfs` with `lengthonly=1` asks `FS_LoadFile` for the
+  length alone. `assetopen` asks the streamed open (`FS_FOpenFile`, which does not ask module sources) and `FS_LoadFile` for
+  each name of `look.txt` (`streamed`, `loaded`). `assetgame` changes the game folder to `game=` (a folder beside `main`, the
+  case's `beside` files) and looks the names up before and after, with `game` the folder the last assembly saw.
+  `sound_async` loads the sound `sound=` twice: through the sound loader thread's own function on a thread of its own
+  (`how`: `onmain` when the walk met a module source before a hit and the thread's load is dropped, else `loaded`; `tlength`,
+  `tloop`, `tlog` what it made and kept to print) and through the queue and `S_AsyncUpdate` as a sound played in a game is
+  (`length`, `loopstart`, `speed`, `width`, and `console`, what was printed). A server scenario with an `assets` line (a spec)
+  has the same registration lay the sources before the server starts (`Scenario.sources` in `server/svscenes.py`).
+
 **The collision answers** (`ctrace` cases, `cases/cm_*.py`) pin what `qcommon/cmodel.c` answers, whatever it does
 today: a case is a map and a queries file beside it (`cmquery.c` describes the language: traces, point contents, leaves,
 visibility rows, areas, the portal state, the box hull), run in order after the map's load, one answer line each.
@@ -1139,7 +1159,10 @@ line, a line made longer by its macros, a file at the size of the buffer), the t
 characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
 one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
 downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands
-only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+only the player may, and an asset a source supplies with each origin.
+`assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter
+of a server's, a source that does not do what it said, folders and paks a module inserts and moves, the streamed open, a
+change of game folder, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
 folder) and `args` (`key=value` words the manifest line hands the loader).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,

@@ -62,7 +62,7 @@ list(TRANSFORM _engine PREPEND "${PROJECT_SOURCE_DIR}/")
 
 add_executable(kphost
 	main.c client.c frameevents.c screenlayers.c clrec.c net_unix.c ref_null.c ${_null_anim} snd_null.c sys_unix.c ../game/game.c ../replay/refrec.c
-	../replay/rrfields.c ../server/svrec.c ../server/gitrace.c ../loaders/engine.c ../loaders/cmquery.c ../loaders/manifest.c ../loaders/sound.c ${_engine})
+	../replay/rrfields.c ../server/svrec.c ../server/gitrace.c ../loaders/engine.c ../loaders/assets.c ../loaders/cmquery.c ../loaders/manifest.c ../loaders/sound.c ${_engine})
 # compiled as the engine is: its definitions, its generated headers and hidden symbols
 target_compile_definitions(kphost PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kphost PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)

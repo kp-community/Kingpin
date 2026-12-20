@@ -1,0 +1,698 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""assets.py: the asset sources (qcommon/kpassets.h) through the file system's lookups, on the engine's loaders. The
+test host registers sources of its own (tests/loaders/assets.c, spec in loaders/formats/memsource.py) over the case's
+folder: a memory source of named assets, and folders and paks inserted and moved as a module does. SRC-01: the order of
+the lookups, the rank and the length of an asset; SRC-02: the origin it declares and what the server-origin filter and
+exec make of it, and a source that does not do what it said; SRC-03: the folders and paks a module inserts, moves and
+lists; SRC-04: the streamed open, which does not ask a module source; SRC-05: the sources laid again at a change of game
+folder; SRC-06: a source that reads the sources after it and what a source's lookups find. The case's folder holds
+pak0.pak and the files beside it (a.txt and the rest), as for the pak group."""
+
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
+
+from loaders.cases import Case, Ok
+from loaders.cases.pak import make as pak_make
+from loaders.formats import wav
+from loaders.formats.memsource import LOCAL, SERVER, folder, lookup, mem, memfile, move, pack, read, spec, src
+from loaders.formats.pak import Entry, Pak, found, sha8
+from loaders.formats.vorbis import silence
+
+SAFE = {"failed": "0", "thread": "0"}  # no operation of the spec was refused, and no thread asked a source
+
+
+def make(  # noqa: PLR0917 (a case is named, described, expected and has the sources of its spec)
+    name: str,
+    part: str,
+    doc: str,
+    loader: str,
+    expected: Mapping[str, str],
+    asset_spec: str,
+    *,
+    look: Sequence[str] = (),
+    more: Mapping[str, bytes] | None = None,
+    pak: Pak | None = None,
+    marker: Sequence[str] = (),
+    args: Mapping[str, str] | None = None,
+    beside: Mapping[str, bytes] | None = None,
+) -> Case:
+    """a case of the engine's loader (vfs, pak, assetopen or assetgame) on the case's folder with the sources of the
+    spec laid over it, and what the loader must report; beside: files below the game's folder (a game folder's, written
+    beside main)"""
+    case = pak_make(
+        name, part, doc, Ok(dict(expected)), "n/a", pak or Pak(), look=look, marker=marker, more=dict(more or {})
+    )
+    return replace(
+        case,
+        engine_loader=loader,
+        args={**case.args, "assets": asset_spec, **(args or {})},
+        files={**case.files, **{f"../{k}": v for k, v in (beside or {}).items()}},
+    )
+
+
+def items(*rows: tuple[str, int, int, str]) -> str:
+    """what the vfs loader reports: name=rank:length:origin for each (rank -1 and length -1: not there; origin S a
+    server could have sent it, L not, - no file for exec)"""
+    return ",".join(f"{n}={r}:{length}:{o}" for n, r, length, o in rows)
+
+
+# ---- SRC-01: the order of the lookups, the rank and the length ----
+
+
+def order_cases() -> Iterator[Case]:
+    a_loose, a_mem = b"loose", b"from memory"
+    yield make(
+        "assets.order.memory_in_front",
+        "SRC-01",
+        "a source in front of the folders is asked first: its asset has the name, not the folder's file of it; a name "
+        "neither has is not there",
+        "vfs",
+        {"found": items(("a.txt", 1, len(a_mem), "L"), ("none.txt", -1, -1, "-")), **SAFE},
+        spec(mem("a.txt", LOCAL, a_mem), src(0)),
+        look=["a.txt", "none.txt"],
+        more={"a.txt": a_loose},
+    )
+    yield make(
+        "assets.order.memory_behind",
+        "SRC-01",
+        "a source after the folders is asked when no folder has the name: the folder's file wins, the source's asset "
+        "has the names the folders lack",
+        "vfs",
+        {"found": items(("a.txt", 1, len(a_loose), "L"), ("m.txt", 0, 11, "L")), **SAFE},
+        spec(mem("a.txt", LOCAL, a_mem), mem("m.txt", LOCAL, "memory only"), src("end")),
+        look=["a.txt", "m.txt"],
+        more={"a.txt": a_loose},
+    )
+    yield make(
+        "assets.order.source_between",
+        "SRC-01",
+        "a source inserted after the case's pak and before its folder: a pak's file is found first, then the source's "
+        "asset, then the folder's file",
+        "vfs",
+        {"found": items(("p.txt", 1, 3, "L"), ("a.txt", 1, len(a_mem), "L"), ("l.txt", 1, 5, "L")), **SAFE},
+        spec(mem("p.txt", LOCAL, "mem"), mem("a.txt", LOCAL, a_mem), src(1)),
+        look=["p.txt", "a.txt", "l.txt"],
+        pak=Pak([Entry("p.txt", b"pak")]),
+        more={"a.txt": a_loose, "l.txt": b"loose"},
+    )
+    yield make(
+        "assets.order.move_pak_below_the_source",
+        "SRC-01",
+        "the case's pak moved to the end: the folder's file is found before the pak's, and the pak is a group of its "
+        "own, "
+        "ranked below",
+        "vfs",
+        {"found": items(("a.txt", 1, len(a_loose), "L"), ("p.txt", -1, 3, "L")), **SAFE},
+        spec(src(0), move("pak:pak0.pak", "last")),
+        look=["a.txt", "p.txt"],
+        pak=Pak([Entry("a.txt", b"pak"), Entry("p.txt", b"pak")]),
+        more={"a.txt": a_loose},
+    )
+
+
+def rank_cases() -> Iterator[Case]:
+    yield make(
+        "assets.rank.source_in_front_has_the_top_rank",
+        "SRC-01",
+        "a source in front takes the rank of the group after it: a .png it holds is of the rank of the folder's .pcx, "
+        "so that FS_FileGamedir's replacement rule uses it",
+        "vfs",
+        {"found": items(("x.pcx", 1, 4, "L"), ("x.png", 1, 6, "L")), **SAFE},
+        spec(mem("x.png", LOCAL, "png!!!"), src(0)),
+        look=["x.pcx", "x.png"],
+        more={"x.pcx": b"pcxx"},
+    )
+    yield make(
+        "assets.rank.source_behind_has_the_last_rank",
+        "SRC-01",
+        "a source after every folder takes the rank of the group before it: a .png it holds is below the folder's .pcx",
+        "vfs",
+        {"found": items(("x.pcx", 1, 4, "L"), ("x.png", 0, 6, "L")), **SAFE},
+        spec(mem("x.png", LOCAL, "png!!!"), src("end")),
+        look=["x.pcx", "x.png"],
+        more={"x.pcx": b"pcxx"},
+    )
+    yield make(
+        "assets.rank.over_folder",
+        "SRC-01",
+        "with a later game folder mounted, a source in front has the later folder's rank",
+        "vfs",
+        {"found": items(("y.pcx", 2, 4, "L"), ("y.png", 2, 6, "L"), ("z.pcx", 1, 4, "L")), **SAFE},
+        spec(mem("y.png", LOCAL, "png!!!"), src(0)),
+        look=["y.pcx", "y.png", "z.pcx"],
+        more={"over/y.pcx": b"pcxx", "z.pcx": b"pcxx"},
+        args={"over": "over"},
+    )
+    yield make(
+        "assets.rank.length_only",
+        "SRC-01",
+        "a lookup of the length alone gives the length the source said and does not ask it for the bytes",
+        "vfs",
+        {"found": items(("a.txt", 1, 11, "-")), "load": "0", "release": "0", **SAFE},
+        spec(mem("a.txt", LOCAL, "from memory"), src(0)),
+        look=["a.txt"],
+        args={"lengthonly": "1"},
+    )
+
+
+# ---- SRC-02: the origin an asset declares ----
+
+
+def origin_cases() -> Iterator[Case]:
+    names = ["maps/m.bsp", "models/x/a.md2", "scripts/y.cfg", "main.cfg", "x.dll", "x.so", "../out.cfg"]
+    size = {n: len(f"s:{n}") for n in names}
+    mems = [mem(n, SERVER, f"s:{n}") for n in names[:6] + names[6:]]
+    yield make(
+        "assets.origin.server_filter",
+        "SRC-02",
+        "a server-origin asset of a type the game downloads is found by every lookup and runs as the server's text; "
+        "one of "
+        "another type (a script, a config) is found only by exec; a program never; a name that is not a game name is "
+        "not "
+        "asked",
+        "vfs",
+        {
+            "found": items(
+                ("maps/m.bsp", 1, size["maps/m.bsp"], "S"),
+                ("models/x/a.md2", 1, size["models/x/a.md2"], "S"),
+                ("scripts/y.cfg", -1, -1, "S"),
+                ("main.cfg", -1, -1, "S"),
+                ("x.dll", -1, -1, "-"),
+                ("x.so", -1, -1, "-"),
+                ("../out.cfg", -1, -1, "-"),
+            ),
+            **SAFE,
+        },
+        spec(*mems, src(0)),
+        look=names,
+    )
+    yield make(
+        "assets.origin.local",
+        "SRC-02",
+        "a local-origin asset of the same names is found by every lookup, a program too, and runs as the player's text",
+        "vfs",
+        {
+            "found": items(
+                ("maps/m.bsp", 1, len("s:maps/m.bsp"), "L"),
+                ("scripts/y.cfg", 1, len("s:scripts/y.cfg"), "L"),
+                ("main.cfg", 1, len("s:main.cfg"), "L"),
+                ("x.dll", 1, len("s:x.dll"), "L"),
+            ),
+            **SAFE,
+        },
+        spec(*(mem(n, LOCAL, f"s:{n}") for n in ("maps/m.bsp", "scripts/y.cfg", "main.cfg", "x.dll")), src(0)),
+        look=["maps/m.bsp", "scripts/y.cfg", "main.cfg", "x.dll"],
+    )
+    yield make(
+        "assets.origin.server_config_behind_a_file",
+        "SRC-02",
+        "a server-origin config file of a source behind a loose file of its name: the loose file is found, as the "
+        "player's text",
+        "vfs",
+        {"found": items(("main.cfg", 1, 5, "L")), **SAFE},
+        spec(mem("main.cfg", SERVER, "server"), src("end")),
+        look=["main.cfg"],
+        more={"main.cfg": b"loose"},
+    )
+
+
+def bad_cases() -> Iterator[Case]:
+    bad = {
+        "length": "bad=len",
+        "origin": "bad=origin",
+        "none": "bad=none",
+        "fails": "bad=zero",
+    }
+    for label, flag in bad.items():
+        yield make(
+            f"assets.bad.load_{label}",
+            "SRC-02",
+            "a source whose Load does not give what its Has said (a longer length, the other origin, no origin, no "
+            "asset) "
+            "leaves the asset missing, with a line, and no source after it is asked",
+            "vfs",
+            {
+                "found": items(("a.txt", 1, -1, "-")),
+                "looked": "re:asset sources: host_mem (loaded a.txt as length|has a.txt but cannot load it)",
+                **SAFE,
+            },
+            spec(mem("a.txt", LOCAL, "from memory", flag), src(0)),
+            look=["a.txt"],
+            more={"a.txt": b"loose"},
+        )
+
+
+# ---- SRC-03: inserted folders and paks, moves and the path command ----
+
+
+def insert_cases() -> Iterator[Case]:
+    ins_files = {
+        "models/x/a.md2": b"model",
+        "scripts/s.cfg": b"script",
+        "x.dll": b"program",
+    }
+    ins = Pak([Entry(n, d) for n, d in ins_files.items()])
+    md2 = ins_files["models/x/a.md2"]
+    yield make(
+        "assets.insert.pack_local",
+        "SRC-03",
+        "a pak a module names is read by the file system and put in the list: its files are found, and a program in it "
+        "too, as the player's own",
+        "pak",
+        {
+            "files": found(list(ins_files.items())),
+            "exec": "-",
+            "looked": "",
+            **SAFE,
+        },
+        spec(pack(0, "ins.pak", LOCAL)),
+        look=list(ins_files),
+        more={"ins.pak": ins.build()},
+    )
+    yield make(
+        "assets.insert.pack_server",
+        "SRC-03",
+        "a pak inserted with the server's origin is filtered as a pak that arrived by download: a type the game "
+        "downloads is found, a config file only by exec, a program not at all",
+        "pak",
+        {
+            "files": found([("models/x/a.md2", md2)]),
+            "exec": "scripts/s.cfg",
+            "built": "re:ins.pak: 1 of 3 files ignored",
+            **SAFE,
+        },
+        spec(pack(0, "ins.pak", SERVER)),
+        look=list(ins_files),
+        more={"ins.pak": ins.build()},
+    )
+    yield make(
+        "assets.insert.pack_marker",
+        "SRC-03",
+        "a pak inserted as local that has a download marker is filtered as a downloaded one",
+        "pak",
+        {
+            "files": found([("models/x/a.md2", md2)]),
+            "exec": "scripts/s.cfg",
+            "built": "re:ins.pak: 1 of 3 files ignored",
+            **SAFE,
+        },
+        spec(pack(0, "ins.pak", LOCAL)),
+        look=list(ins_files),
+        marker=["ins.pak"],
+        more={"ins.pak": ins.build()},
+    )
+    yield make(
+        "assets.insert.pack_not_a_pak",
+        "SRC-03",
+        "a file that is not a pak is refused by the pak's own checks, with the line they print, and nothing is "
+        "inserted",
+        "pak",
+        {"files": "-", "exec": "-", "built": "re:ins.pak is not a packfile and is not used", "failed": "1"},
+        spec(pack(0, "ins.pak", LOCAL)),
+        look=["models/x/a.md2"],
+        more={"ins.pak": b"not a pak at all"},
+    )
+    yield make(
+        "assets.insert.folder_front",
+        "SRC-03",
+        "a folder inserted in front of the case's own entries: its file wins over the folder's and the pak's, and it "
+        "is a group of "
+        "its own, above the case's",
+        "vfs",
+        {"found": items(("a.txt", 2, 4, "L"), ("b.txt", 2, 6, "L")), **SAFE},
+        spec(folder(0, "insdir", LOCAL)),
+        look=["a.txt", "b.txt"],
+        pak=Pak([Entry("b.txt", b"pak!!")]),
+        more={"a.txt": b"loose", "insdir/a.txt": b"ins!", "insdir/b.txt": b"ins!!!"},
+    )
+    yield make(
+        "assets.insert.folder_behind",
+        "SRC-03",
+        "a folder inserted behind the case's entries: only its names that they lack are found",
+        "vfs",
+        {"found": items(("a.txt", 1, 5, "L"), ("c.txt", -1, 4, "L")), **SAFE},
+        spec(folder("end", "insdir", LOCAL)),
+        look=["a.txt", "c.txt"],
+        more={"a.txt": b"loose", "insdir/a.txt": b"ins!", "insdir/c.txt": b"ins!"},
+    )
+    yield make(
+        "assets.insert.folder_server",
+        "SRC-03",
+        "a folder inserted with the server's origin: every file of it is a server's (a config file only exec reads as "
+        "the "
+        "server's text), and with the local origin a map in it is a download's name, a script the player's",
+        "vfs",
+        {"found": items(("maps/f.bsp", 2, 3, "S"), ("scripts/y.cfg", 2, 3, "S")), **SAFE},
+        spec(folder(0, "insdir", SERVER)),
+        look=["maps/f.bsp", "scripts/y.cfg"],
+        more={"insdir/maps/f.bsp": b"map", "insdir/scripts/y.cfg": b"cfg"},
+    )
+    yield make(
+        "assets.insert.folder_local",
+        "SRC-03",
+        "a folder inserted with the local origin: a type the game downloads is a server's, as in the game's own "
+        "folders, "
+        "a script the player's",
+        "vfs",
+        {"found": items(("maps/f.bsp", 2, 3, "S"), ("scripts/y.cfg", 2, 3, "L")), **SAFE},
+        spec(folder(0, "insdir", LOCAL)),
+        look=["maps/f.bsp", "scripts/y.cfg"],
+        more={"insdir/maps/f.bsp": b"map", "insdir/scripts/y.cfg": b"cfg"},
+    )
+    yield make(
+        "assets.insert.path_command",
+        "SRC-03",
+        "the path command lists the assembled list: the inserted pak, the case's pak and folder, an inserted folder "
+        "and the "
+        "memory source, each where it stands",
+        "pak",
+        {
+            "path": "ins.pak (3 files)|host_mem (module source)|pak0.pak (1 files)|.|----------|insdir",
+            **SAFE,
+        },
+        spec(pack(0, "ins.pak", LOCAL), src(1), folder("end", "insdir", LOCAL)),
+        look=[],
+        more={"ins.pak": ins.build(), "insdir/a.txt": b"x"},
+        pak=Pak([Entry("p.txt", b"pak")]),
+        args={"path": "1"},
+    )
+
+
+# ---- SRC-04: the streamed open ----
+
+
+def stream_cases() -> Iterator[Case]:
+    a_loose, a_mem = b"loose", b"from memory"
+    yield make(
+        "assets.stream.skips_the_source",
+        "SRC-04",
+        "the streamed open (a cinematic, a server's demo playback) does not ask a module source: it opens the "
+        "folder's file "
+        "of a name the source holds too, and finds nothing for a name only the source holds; FS_LoadFile finds both",
+        "assetopen",
+        {
+            "streamed": f"a.txt={len(a_loose)}:{sha8(a_loose)},m.txt=-1",
+            "loaded": f"a.txt={len(a_mem)}:{sha8(a_mem)},m.txt=11:{sha8(b'memory only')}",
+            "load": "re:^[1-9]",
+            **SAFE,
+        },
+        spec(mem("a.txt", LOCAL, a_mem), mem("m.txt", LOCAL, "memory only"), src(0)),
+        look=["a.txt", "m.txt"],
+        more={"a.txt": a_loose},
+    )
+
+
+# ---- SRC-05: a change of game folder ----
+
+
+def gamedir_cases() -> Iterator[Case]:
+    a_mem = b"from memory"
+    yield make(
+        "assets.gamedir.laid_again",
+        "SRC-05",
+        "the list is made again at a change of game folder, once the new folder's entries are in place: the "
+        "registration sees "
+        "the new game folder, its source and its inserted folder stand over the new folder, and the old folder's "
+        "files are gone",
+        "assetgame",
+        {
+            "before": f"m.txt={len(a_mem)}:{sha8(a_mem)},old.txt=3:{sha8(b'old')},mod.txt=-1,a.txt=4:{sha8(b'ins!')}",
+            "after": f"m.txt={len(a_mem)}:{sha8(a_mem)},old.txt=-1,mod.txt=3:{sha8(b'mod')},a.txt=4:{sha8(b'ins!')}",
+            "game": "zz_assets_mod",
+            "asm": "2",
+            "active": "11",
+            **SAFE,
+        },
+        spec(mem("m.txt", LOCAL, a_mem), src(0), folder(0, "insdir", LOCAL)),
+        look=["m.txt", "old.txt", "mod.txt", "a.txt"],
+        more={"old.txt": b"old", "insdir/a.txt": b"ins!"},
+        beside={"zz_assets_mod/mod.txt": b"mod"},
+        args={"game": "zz_assets_mod"},
+    )
+
+
+def gamedir_removed_cases() -> Iterator[Case]:
+    yield make(
+        "assets.gamedir.no_registration_no_list",
+        "SRC-05",
+        "a registration removed while its list stands: the list is still there until the next assembly, which at the "
+        "change of game folder has no registration to make it again, so the lookups after it walk the folders alone",
+        "assetgame",
+        {
+            "before": f"m.txt=11:{sha8(b'from memory')},old.txt=3:{sha8(b'old')},mod.txt=-1",
+            "after": f"m.txt=-1,old.txt=-1,mod.txt=3:{sha8(b'mod')}",
+            "active": "10",
+            **SAFE,
+        },
+        spec(mem("m.txt", LOCAL, "from memory"), src(0)),
+        look=["m.txt", "old.txt", "mod.txt"],
+        more={"old.txt": b"old"},
+        beside={"zz_assets_mod/mod.txt": b"mod"},
+        args={"game": "zz_assets_mod", "remove": "1"},
+    )
+
+
+# ---- SRC-06: a source that reads the sources after it, and what a lookup of a source finds ----
+
+
+def read_cases() -> Iterator[Case]:
+    yield make(
+        "assets.read.origin_is_the_lesser",
+        "SRC-06",
+        "a source that makes an asset from another through the read declares the lesser origin: from a loose file of a "
+        "name a download writes, a server's; from another loose file, the one it declared",
+        "vfs",
+        {
+            "found": items(("maps/made_s.bsp", 1, 6, "S"), ("made_l.cfg", 1, 6, "L")),
+            **SAFE,
+        },
+        spec(read("maps/made_s.bsp", LOCAL, "players/skinfolder.txt"), read("made_l.cfg", LOCAL, "plain.cfg"), src(0)),
+        look=["maps/made_s.bsp", "made_l.cfg"],
+        more={"players/skinfolder.txt": b"server", "plain.cfg": b"player"},
+    )
+    yield make(
+        "assets.read.declared_server_stays",
+        "SRC-06",
+        "a source that declares the server's origin for an asset made from a local file keeps it (the lesser of the "
+        "two)",
+        "vfs",
+        {"found": items(("maps/made_s.bsp", 1, 6, "S")), **SAFE},
+        spec(read("maps/made_s.bsp", SERVER, "plain.cfg"), src(0)),
+        look=["maps/made_s.bsp"],
+        more={"plain.cfg": b"player"},
+    )
+    yield make(
+        "assets.read.sees_no_config_entry",
+        "SRC-06",
+        "the read of a source is an ordinary lookup: it does not see the config file of a pak that arrived by "
+        "download, so "
+        "an asset made from one is not there",
+        "vfs",
+        {"found": items(("made.cfg", -1, -1, "-")), **SAFE},
+        spec(read("made.cfg", LOCAL, "main.cfg"), src(0)),
+        look=["made.cfg"],
+        pak=Pak([Entry("main.cfg", b"text")]),
+        marker=["pak0.pak"],
+    )
+    yield make(
+        "assets.reenter.lookup_in_a_source",
+        "SRC-06",
+        "the engine's own lookup while a source's Has or Load runs finds nothing, though the file is there: a source "
+        "reads "
+        "other sources only through its read",
+        "vfs",
+        {"found": items(("a.txt", 1, 11, "L")), "reentry": "-1", **SAFE},
+        spec(mem("a.txt", LOCAL, "from memory", "reenter=look.txt"), src(0)),
+        look=["a.txt"],
+    )
+    yield make(
+        "assets.reenter.lookup_in_assembly",
+        "SRC-06",
+        "the engine's own lookup while the list is made finds nothing, though the file is there",
+        "vfs",
+        {"found": items(("a.txt", 1, 11, "L")), "reentry": "-1", **SAFE},
+        spec(mem("a.txt", LOCAL, "from memory"), lookup("look.txt"), src(0)),
+        look=["a.txt"],
+    )
+    yield make(
+        "assets.reenter.memory_file",
+        "SRC-06",
+        "an asset the memory source holds from a file of the case's folder",
+        "vfs",
+        {"found": items(("m.bin", 1, 4, "L")), **SAFE},
+        spec(memfile("m.bin", LOCAL, "mem.dat"), src(0)),
+        look=["m.bin"],
+        more={"mem.dat": b"data"},
+    )
+
+
+# ---- SRC-07: the sound loader thread ----
+
+RATE = 22050  # the host's mixer rate
+FRAMES = 1300  # the frames of a sound: the Ogg's are the nearest multiple of 128 below
+LOOP = 300  # where the WAV's loop starts
+
+
+def sound_case(  # noqa: PLR0917 (a case is named, described, expected, and has its sources, its file and its sound)
+    name: str,
+    doc: str,
+    wanted: Mapping[str, str],
+    asset_spec: str,
+    path: str,
+    data: bytes,
+    ask: str,
+    sound: str,
+    *,
+    files: Mapping[str, bytes] | None = None,
+    extras: Mapping[str, bytes] | None = None,
+) -> Case:
+    """a sound loaded through the thread's own function and through the queue (loader sound_async): path is the case's
+    own file (data), sound the name loaded, files and extras the others below main"""
+    return Case(
+        name,
+        "SRC-07",
+        doc,
+        data,
+        None,
+        "n/a",
+        engine=Ok(dict(wanted)),
+        engine_loader="sound_async",
+        path=path,
+        ask=ask,
+        files=files or {},
+        extras=extras or {},
+        args={"assets": asset_spec, "sound": sound},
+    )
+
+
+def sound_cases() -> Iterator[Case]:
+    looped = wav.wav([wav.fmt(rate=RATE, bits=16), wav.cue(LOOP), wav.data(wav.pcm_data(FRAMES))])
+    plain = wav.simple(FRAMES, rate=RATE)
+    ogg = silence(FRAMES, RATE)
+    ogg_frames = (FRAMES // 128) * 128
+    elsewhere = mem("sound/mem/other.wav", LOCAL, b"unrelated")
+    base = {"failed": "0", "thread": "0", "console": ""}  # the thread never calls a source or prints
+    dropped = {**base, "how": "onmain", "tlog": "0", "tlength": "-1"}  # and a load it drops has logged nothing
+    yield sound_case(
+        "assets.sound.replacement_through_the_rank_lookup",
+        "an .ogg beside its .wav in an upstream folder, with a source in front: the thread's rank lookup of the .ogg "
+        "meets "
+        "the source before a hit, so its load is dropped and prints nothing; the main thread's load uses the .ogg (its "
+        "rank is the .wav's) with the .wav's loop point",
+        {**dropped, "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(elsewhere, src(0)),
+        "sound/mem/rank.wav",
+        looped,
+        "wav",
+        "sound/mem/rank.wav",
+        extras={"ogg": ogg},
+    )
+    yield sound_case(
+        "assets.sound.supplied_by_the_source",
+        "a sound the source supplies: the thread's lookup meets the source and answers 'load on the main thread', and "
+        "the main thread loads the sound from the source, with its loop point",
+        {**dropped, "length": str(FRAMES), "loopstart": str(LOOP)},
+        spec(memfile("sound/mem/memory.wav", LOCAL, "sound/mem/memory.dat"), src(0)),
+        "sound/mem/memory.dat",
+        looped,
+        "dat",
+        "sound/mem/memory.wav",
+    )
+    yield sound_case(
+        "assets.sound.ogg_upstream_wav_in_the_source",
+        "the .ogg in an upstream folder and its .wav (with the loop point) in the source: the thread decodes nothing, "
+        "it "
+        "meets the source at the .wav's rank and drops the whole load, so that no part of it is kept (an .ogg with no "
+        "loop "
+        "point); the main thread's load keeps the .wav's loop point",
+        {**dropped, "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(memfile("sound/mem/split.wav", LOCAL, "sound/mem/split.dat"), src(0)),
+        "sound/mem/split.ogg",
+        ogg,
+        "wav",
+        "sound/mem/split.wav",
+        files={"sound/mem/split.dat": looped},
+    )
+    yield sound_case(
+        "assets.sound.in_an_inserted_folder",
+        "a sound in a folder the module inserted, and no module source in the list: the thread reads the folder with "
+        "upstream's own code and loads the sound",
+        {**base, "how": "loaded", "length": str(FRAMES), "loopstart": str(LOOP)},
+        spec(folder(0, "insfolder", LOCAL)),
+        "insfolder/sound/mem/inserted.wav",
+        looped,
+        "wav",
+        "sound/mem/inserted.wav",
+    )
+    yield sound_case(
+        "assets.sound.in_an_inserted_folder_source_behind",
+        "an .ogg and its .wav in a folder the module inserted, with a source behind it: every lookup of the thread "
+        "has its hit "
+        "before the source, so the thread loads the sound, the .ogg with the .wav's loop point",
+        {**base, "how": "loaded", "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(folder(0, "insfolder", LOCAL), elsewhere, src("end")),
+        "insfolder/sound/mem/inserted2.wav",
+        looped,
+        "wav",
+        "sound/mem/inserted2.wav",
+        extras={"ogg": ogg},
+    )
+    yield sound_case(
+        "assets.sound.in_the_folders_with_a_source_behind",
+        "an .ogg and its .wav in the game's folders, with a source behind them: the thread's lookups have their hits "
+        "before "
+        "the source, and it loads the sound",
+        {**base, "how": "loaded", "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(elsewhere, src("end")),
+        "sound/mem/upstream.wav",
+        looped,
+        "wav",
+        "sound/mem/upstream.wav",
+        extras={"ogg": ogg},
+    )
+    yield sound_case(
+        "assets.sound.a_miss_reaches_the_source",
+        "a .wav alone in a folder with a source behind it: the thread's lookup of the .ogg that is not there reaches "
+        "the source, "
+        "so the sound is loaded on the main thread (the cost of a source in the list)",
+        {**dropped, "length": str(FRAMES), "loopstart": "-1"},
+        spec(elsewhere, src("end")),
+        "sound/mem/alone.wav",
+        plain,
+        "wav",
+        "sound/mem/alone.wav",
+    )
+    yield sound_case(
+        "assets.sound.no_source",
+        "a list with no module source in it: the thread loads the sound as it does with no list",
+        {**base, "how": "loaded", "length": str(FRAMES), "loopstart": "-1"},
+        spec(folder("end", "insfolder", LOCAL)),
+        "sound/mem/plain.wav",
+        plain,
+        "wav",
+        "sound/mem/plain.wav",
+    )
+
+
+def cases() -> Iterator[Case]:
+    yield from sound_cases()
+    yield from order_cases()
+    yield from rank_cases()
+    yield from origin_cases()
+    yield from bad_cases()
+    yield from insert_cases()
+    yield from stream_cases()
+    yield from gamedir_cases()
+    yield from gamedir_removed_cases()
+    yield from read_cases()

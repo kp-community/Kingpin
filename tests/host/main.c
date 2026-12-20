@@ -56,6 +56,7 @@ static qboolean	sv_lines;				// the server scenario has sv lines (for the stub g
 static char		*game_library;			// in server mode: the game library to play in place of the stub game
 static int		server_end;				// when the server scenario ends (its end line)
 static int		sockets;				// the most sockets the process held in server mode
+static const char	*assets_spec;	// the server scenario's assets line: the host's asset sources (loaders/assets.c)
 static char		*sets[MAX_SETS * 2];	// the server scenario's set lines: name, value
 static int		num_sets;
 
@@ -256,6 +257,8 @@ static void ReadServer (const char *path)
 			sets[num_sets * 2] = name;
 			sets[num_sets++ * 2 + 1] = value;
 		}
+		else if (!strcmp (verb, "assets") && line[0])
+			assets_spec = Word (&line);
 		else if (!strcmp (verb, "op") && Number (Word (&line), &time) && line[0]
 			&& (!num_at || time >= at[num_at - 1].frame))
 		{
@@ -442,12 +445,24 @@ static void SetClock (int ms)
 	Sys_Milliseconds ();
 }
 
+// starts the engine; a scenario with an assets line has the host's asset sources registered first, so that the start-up's
+// assemblies lay them down
+static void StartEngine (void)
+{
+	if (assets_spec)
+	{
+		Assets_SetSpec (assets_spec);
+		Assets_Register ();
+	}
+	Qcommon_Init (engine_argc, engine_argv);
+}
+
 // the frames, until Sys_Quit; false when the run failed first
 static qboolean Run (void)
 {
 	int		frame, i;
 
-	Qcommon_Init (engine_argc, engine_argv);
+	StartEngine ();
 
 	for (frame = 1; frame <= max_frames; frame++)
 	{
@@ -480,7 +495,7 @@ static qboolean RunServer (void)
 {
 	int		now = 0, next, due, held, check = 0;
 
-	Qcommon_Init (engine_argc, engine_argv);
+	StartEngine ();
 	for (;;)
 	{
 		next = now + 1;

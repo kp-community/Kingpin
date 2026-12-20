@@ -43,6 +43,12 @@ See the GNU General Public License for more details.
 //             the case's folder, 2 for over, 0 for a link, -1 for none), FS_LoadFile's length and what FS_LoadExecFile
 //             says of where the file came from (S: a server could have sent it, L: not, -: no such file), as
 //             name=rank:length:origin
+//             assets=SPEC (pak, vfs, config): the host's asset sources (assets.c) lay their sources over the folder, and
+//             result gets the counts of the source's calls (asm, has, load, release, thread, reentry, failed); path=1 (pak, vfs):
+//             the lines of the path command that name the case's folder or a module source; looked: what the lookups printed
+// assetopen   FS_FOpenFile (the streamed open) of the names look.txt holds, with the sources assets= lays: name=length
+// assetgame   the sources assets= lays, then FS_SetGamedir to the game folder game= (its files are in the folder of that name
+//             beside main), the names of look.txt asked at each step, and what the assemblies saw
 // lookupbench the folders dirs=A,B,C (below the host's folder) mounted as game folders, then count= lookups of the name
 //             the case's file holds (a name that is not there), by FS_LoadFile with no buffer and by FS_FileGamedir: the
 //             processor time of each in milliseconds. Not a test: no case asks for it; a manifest line of its own measures
@@ -59,6 +65,8 @@ See the GNU General Public License for more details.
 #include <time.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
+#include "../../qcommon/kpassets.h"
+#include "assets.h"
 #include "cmquery.h"
 #include "manifest.h"
 
@@ -127,6 +135,12 @@ const char *QuotedText (const char *text)
 static const char *Quoted (void)
 {
 	return QuotedText (com_drop_msg);
+}
+
+// writes " key=\"text\"" to the results, the text made harmless
+static void WriteQuoted (const char *key, const char *text)
+{
+	fprintf (results, " %s=\"%s\"", key, QuotedText (text));
 }
 
 static void WriteDrop (const char *name)
@@ -354,6 +368,58 @@ static qboolean MountFolder (const char *name, const char *file, const char *mar
 	return true;
 }
 
+
+// the case's asset sources (assets=SPEC): the host's registration and the list made over the folders mounted so far; what the
+// assembly printed is in built
+static qboolean UseAssets (const char *line, const char *dir, char *built, size_t size)
+{
+	const char	*spec = ArgOf (line, "assets");
+
+	built[0] = 0;
+	if (!spec)
+		return false;
+	Com_BeginRedirect (1, built, (int)size, NamesFlush);
+	Assets_Setup (spec, dir);
+	Com_EndRedirect ();
+	return true;
+}
+
+// the counts of the source's calls and the registration gone (the list made stands until the folder is taken away)
+static void EndAssets (qboolean used, char *stats, size_t size)
+{
+	stats[0] = 0;
+	if (!used)
+		return;
+	Assets_Stats (stats, size);
+	Assets_Teardown ();
+}
+
+// the lines of the path command that name the folder dir (without it) or a module source, joined by '|'
+static void PathLines (const char *dir, char *out, size_t size)
+{
+	static char	console[4096];
+	char		*line;
+	size_t		n = strlen (dir);
+
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	Cmd_ExecuteString ("path");
+	Com_EndRedirect ();
+	out[0] = 0;
+	for (line = strtok (console, "\n"); line; line = strtok (NULL, "\n"))
+	{
+		const char	*shown = line;
+
+		if (!strncmp (line, dir, n) && (!line[n] || line[n] == '/' || line[n] == ' '))
+			shown = line[n] == '/' ? line + n + 1 : ".";
+		else if (!strstr (line, "module source") && strncmp (line, "-----", 5))
+			continue;
+		if (out[0] && strlen (out) + strlen (shown) + 2 < size)
+			strcat (out, "|");
+		if (strlen (out) + strlen (shown) + 1 < size)
+			strcat (out, shown);
+	}
+}
+
 static void Run_Pak (const char *name, const char *file, const char *line)
 {
 	static char	console[4096];
@@ -361,6 +427,8 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 	size_t		files_size = 0, exec_size = 0;
 	int			count, i, ignored, of, refused = 0;
 	const char	*v = ArgOf (line, "marker");
+	qboolean	assets;
+	char		stats[160], looked[2048], built[1024], shown[1024] = "";
 
 	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
 		return;
@@ -369,6 +437,10 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 	for (v = console; (v = strstr (v, "is not used")) != NULL; v++)
 		refused++;
 	IgnoredLine (console, &ignored, &of);
+	assets = UseAssets (line, dir, built, sizeof (built));
+	if (ArgOf (line, "path"))
+		PathLines (dir, shown, sizeof (shown));
+	Com_BeginRedirect (1, looked, sizeof (looked), NamesFlush);
 	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
 	{
 		void		*buf;
@@ -394,11 +466,21 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 			FS_FreeFile (buf);
 		}
 	}
+	Com_EndRedirect ();
+	EndAssets (assets, stats, sizeof (stats));
 	if (refused && !files && !exec)
 		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
 	else
-		fprintf (results, "result %s verdict=ok files=\"%s\" exec=\"%s\" ignored=%d of=%d refused=%d console=\"%s\"\n",
-			name, files ? files : "-", exec ? exec : "-", ignored, of, refused, QuotedText (console));
+	{
+		fprintf (results, "result %s verdict=ok files=\"%s\" exec=\"%s\" ignored=%d of=%d refused=%d",
+			name, files ? files : "-", exec ? exec : "-", ignored, of, refused);
+		WriteQuoted ("console", console);
+		fprintf (results, "%s", stats);
+		WriteQuoted ("built", built);
+		WriteQuoted ("looked", looked);
+		WriteQuoted ("path", shown);
+		fprintf (results, "\n");
+	}
 	free (files);
 	free (exec);
 	free (names);
@@ -410,10 +492,11 @@ static void Run_Pak (const char *name, const char *file, const char *line)
 static void Run_Vfs (const char *name, const char *file, const char *line)
 {
 	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL;
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL, stats[160], looked[2048], built[1024], shown[1024] = "";
 	size_t		found_size = 0;
 	int			count, i, base = fs_gamedir_rank;
 	const char	*v = ArgOf (line, "marker");
+	qboolean	assets, lengthonly = ArgOf (line, "lengthonly") != NULL;
 
 	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
 		return;
@@ -429,6 +512,12 @@ static void Run_Vfs (const char *name, const char *file, const char *line)
 	}
 	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
 	names = ReadLines (path, &count);
+	assets = UseAssets (line, dir, built, sizeof (built));
+	if (FS_SourcesActive ())
+		base = FS_FileGamedir ("look.txt") - 1;		// an assembled list numbers its ranks again: the case's folder is 1
+	if (ArgOf (line, "path"))
+		PathLines (dir, shown, sizeof (shown));
+	Com_BeginRedirect (1, looked, sizeof (looked), NamesFlush);
 	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
 	{
 		void		*buf;
@@ -441,17 +530,156 @@ static void Run_Vfs (const char *name, const char *file, const char *line)
 		rank = FS_FileGamedir (n);
 		if (rank > 0)
 			rank -= base;
-		len = FS_LoadFile (n, &buf);
-		if (len >= 0)
-			FS_FreeFile (buf);
-		exec = FS_LoadExecFile (n, &buf, &fromserver);
-		if (exec >= 0)
-			FS_FreeFile (buf);
+		if (lengthonly)
+		{
+			len = FS_LoadFile (n, NULL);		// the length alone: a source is not asked for the bytes
+			exec = -1;
+		}
+		else
+		{
+			len = FS_LoadFile (n, &buf);
+			if (len >= 0)
+				FS_FreeFile (buf);
+			exec = FS_LoadExecFile (n, &buf, &fromserver);
+			if (exec >= 0)
+				FS_FreeFile (buf);
+		}
 		snprintf (item, sizeof (item), "%s=%d:%d:%c", n, rank, len, exec < 0 ? '-' : fromserver ? 'S' : 'L');
 		Append (&found, &found_size, item);
 	}
-	fprintf (results, "result %s verdict=ok found=\"%s\"\n", name, found ? found : "-");
+	Com_EndRedirect ();
+	EndAssets (assets, stats, sizeof (stats));
+	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", stats);
+	WriteQuoted ("built", built);
+	WriteQuoted ("looked", looked);
+	WriteQuoted ("path", shown);
+	fprintf (results, "\n");
 	free (found);
+	free (names);
+	FS_SetGamedir ("");
+}
+
+// each name of the list (count names, one after the other) as name=length:sha8 of what FS_LoadFile gives (name=-1: not there),
+// appended to a comma-separated list
+static void LookNames (const char *names, int count, char **list, size_t *size)
+{
+	const char	*n = names;
+	int			i;
+
+	for (i = 0; i < count; i++, n += strlen (n) + 1)
+	{
+		void	*buf;
+		char	item[MAX_OSPATH + 64], hex[SHA256_HEX];
+		int		len;
+
+		while (!*n)
+			n++;
+		len = FS_LoadFile ((char *)n, &buf);
+		if (len < 0)
+		{
+			snprintf (item, sizeof (item), "%s=-1", n);
+		}
+		else
+		{
+			SHA256_Of (buf, len, hex);
+			snprintf (item, sizeof (item), "%s=%d:%.8s", n, len, hex);
+			FS_FreeFile (buf);
+		}
+		Append (list, size, item);
+	}
+}
+
+// The streamed open (FS_FOpenFile, which module sources are not asked for) and FS_LoadFile of each name look.txt holds, with the
+// asset sources assets= lays over the case's folder: name=length:sha8 of the stream, then of the load (-1: not there)
+static void Run_AssetOpen (const char *name, const char *file, const char *line)
+{
+	static char	console[4096];
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL, *loaded = NULL, stats[160], built[1024];
+	size_t		found_size = 0, loaded_size = 0;
+	int			count, i;
+	qboolean	assets;
+
+	if (!MountFolder (name, file, NULL, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
+	names = ReadLines (path, &count);
+	assets = UseAssets (line, dir, built, sizeof (built));
+	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	{
+		FILE	*f = NULL;
+		byte	*buf;
+		char	item[MAX_OSPATH + 64], hex[SHA256_HEX];
+		int		len;
+
+		while (!*n)
+			n++;
+		len = FS_FOpenFile (n, &f, 0);
+		if (len < 0 || !f)
+			snprintf (item, sizeof (item), "%s=-1", n);
+		else
+		{
+			buf = malloc ((size_t)len + 1);
+			if (!buf || (int)fread (buf, 1, (size_t)len, f) != len)
+				Sys_Error ("Run_AssetOpen: cannot read %s", n);
+			SHA256_Of (buf, len, hex);
+			snprintf (item, sizeof (item), "%s=%d:%.8s", n, len, hex);
+			free (buf);
+		}
+		if (f)
+			fclose (f);
+		Append (&found, &found_size, item);
+	}
+	LookNames (names, count, &loaded, &loaded_size);
+	EndAssets (assets, stats, sizeof (stats));
+	fprintf (results, "result %s verdict=ok streamed=\"%s\" loaded=\"%s\"%s", name, found ? found : "-", loaded ? loaded : "-", stats);
+	WriteQuoted ("built", built);
+	fprintf (results, "\n");
+	free (found);
+	free (loaded);
+	free (names);
+	FS_SetGamedir ("");
+}
+
+// The asset sources assets= lays over the case's folder, then a change of game folder to game= (a folder of that name beside main,
+// with its own files): the names look.txt holds are looked up before and after, game is the game folder the last assembly saw and
+// asm the number of assemblies; a source of the spec lays itself again over the new folder; active is whether there was a list
+// before and after the change (remove=1: the registration is removed first, so that no list is made again)
+static void Run_AssetGame (const char *name, const char *file, const char *line)
+{
+	static char	console[4096];
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *before = NULL, *after = NULL, stats[160], built[1024];
+	size_t		before_size = 0, after_size = 0;
+	int			count;
+	qboolean	assets;
+	const char	*v = ArgOf (line, "game");
+	char		game[MAX_QPATH];
+	int			active[2];
+
+	snprintf (game, sizeof (game), "%s", v ? v : "");
+	if (!MountFolder (name, file, NULL, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
+	names = ReadLines (path, &count);
+	assets = UseAssets (line, dir, built, sizeof (built));
+	LookNames (names, count, &before, &before_size);
+	active[0] = FS_SourcesActive ();
+	if (ArgOf (line, "remove") && assets)
+	{
+		Assets_Stats (stats, sizeof (stats));
+		Assets_Teardown ();		// the list stands until the next assembly, which has no registration to make one
+		assets = false;
+	}
+	FS_SetGamedir (game);
+	active[1] = FS_SourcesActive ();
+	LookNames (names, count, &after, &after_size);
+	if (assets)
+		EndAssets (assets, stats, sizeof (stats));
+	fprintf (results, "result %s verdict=ok before=\"%s\" after=\"%s\" game=\"%s\" active=%d%d%s", name, before ? before : "-", after ? after : "-",
+		Assets_LastGame (), active[0], active[1], stats);
+	WriteQuoted ("built", built);
+	fprintf (results, "\n");
+	free (before);
+	free (after);
 	free (names);
 	FS_SetGamedir ("");
 }
@@ -538,6 +766,8 @@ static void Run_Config (const char *name, const char *file, const char *line)
 	const char	*v;
 	int			executes = 0, i;
 	static qboolean	added;
+	qboolean	assets;
+	char		stats[160], built[1024];
 
 	snprintf (exec, sizeof (exec), "%s", (v = ArgOf (line, "exec")) ? v : "");
 	snprintf (then, sizeof (then), "%s", (v = ArgOf (line, "then")) ? v : "");
@@ -549,9 +779,15 @@ static void Run_Config (const char *name, const char *file, const char *line)
 	}
 	if (!MountFolder (name, file, markers, dir, sizeof (dir), console, sizeof (console)))
 		return;
+	if ((v = ArgOf (line, "link")) != NULL)
+	{
+		Com_sprintf (text, sizeof (text), "link %s %s/linked/", v, dir);
+		Cmd_ExecuteString (text);
+	}
 	free (calls);
 	calls = NULL;
 	calls_size = 0;
+	assets = UseAssets (line, dir, built, sizeof (built));
 	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
 	if (exec[0])
 	{
@@ -576,8 +812,12 @@ static void Run_Config (const char *name, const char *file, const char *line)
 		Cbuf_Execute ();
 	while (cmd_text.cursize && ++executes < 8);
 	Com_EndRedirect ();
-	fprintf (results, "result %s verdict=ok calls=\"%s\" executes=%d after=%c console=\"%s\"\n", name, calls ? calls : "-",
-		executes + 1, Cmd_FromServer () ? 'S' : 'L', QuotedText (console));
+	EndAssets (assets, stats, sizeof (stats));
+	fprintf (results, "result %s verdict=ok calls=\"%s\" executes=%d after=%c%s", name, calls ? calls : "-",
+		executes + 1, Cmd_FromServer () ? 'S' : 'L', stats);
+	WriteQuoted ("console", console);
+	WriteQuoted ("built", built);
+	fprintf (results, "\n");
 	FS_SetGamedir ("");
 }
 
@@ -744,6 +984,19 @@ static void Run_CmapServer (const char *name, const char *file)
 
 // the sound loader (sound.c)
 void Loader_RunSound (FILE *results, const char *name, const char *file);
+void Loader_RunSoundAsync (FILE *results, const char *name, const char *sound, const char *spec);
+
+// the sound loader thread's load and the main thread's of the sound sound= (the file's own name when not given), with the asset
+// sources assets= lays down (sound.c)
+static void RunSoundAsync (const char *line, const char *name, const char *file)
+{
+	char		sound[MAX_QPATH], spec[MAX_LINE];
+	const char	*v = ArgOf (line, "sound");
+
+	snprintf (sound, sizeof (sound), "%s", v ? v : file);
+	snprintf (spec, sizeof (spec), "%s", (v = ArgOf (line, "assets")) ? v : "");
+	Loader_RunSoundAsync (results, name, sound, spec);
+}
 
 // one case of the manifest line by its loader; false when the loader is not one of kphost's
 static qboolean RunCase (const char *line, const char *loader, const char *name, const char *file)
@@ -782,8 +1035,14 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 		Run_Vfs (name, file, line);
 	else if (!strcmp (loader, "config"))
 		Run_Config (name, file, line);
+	else if (!strcmp (loader, "assetopen"))
+		Run_AssetOpen (name, file, line);
+	else if (!strcmp (loader, "assetgame"))
+		Run_AssetGame (name, file, line);
 	else if (!strcmp (loader, "sound"))
 		Loader_RunSound (results, name, file);
+	else if (!strcmp (loader, "sound_async"))
+		RunSoundAsync (line, name, file);
 	else
 		return false;
 	return true;

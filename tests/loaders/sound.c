@@ -17,10 +17,14 @@ See the GNU General Public License for more details.
 // what the sound's cache holds: its length in samples, sample width, loop start, rate and whether it is stereo (the
 // 1999 path for a mono 8 or 16 bit file, the float path for anything else), or the line the engine printed when it
 // refused the file. The mixer's rate and the 8 bit setting are the host's (dma.speed, s_loadas8bit).
+#include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
+#include "../../client/cl_sys.h"
+#include "assets.h"
 
 static char	console[1024];
 
@@ -52,4 +56,84 @@ void Loader_RunSound (FILE *results, const char *name, const char *file)
 	fprintf (results, "result %s verdict=ok length=%d width=%d loopstart=%d speed=%d stereo=%d dmaspeed=%d\n", name,
 		sc->length, sc->width, sc->loopstart, sc->speed, sc->stereo, dma.speed);
 	Z_Free (sc);
+}
+
+// ---- the sound loader thread and the asset sources (qcommon/kpassets.h, tests/loaders/assets.c) ----
+
+typedef struct
+{
+	snd_load_t	ld;
+	char		name[MAX_QPATH];
+	sfxcache_t	*cache;
+	qboolean	refused;
+	atomic_int	done;
+} threadload_t;
+
+static void LoadThread (void *arg)
+{
+	threadload_t	*t = arg;
+
+	Assets_ThisIsAThread ();
+	t->cache = S_LoadSoundThread (&t->ld, t->name, &t->refused);
+	atomic_store (&t->done, 1);
+}
+
+// The sound the case names (args sound=sound/NAME) loaded as s_async loads it, with the asset sources the spec lays down
+// (paths below main): once by the loader's own function on a thread of its own, which says whether the walk met a module
+// source before a hit (onmain: the thread's load is dropped), what it logged and whether it called a source; then through
+// the queue, the thread and S_AsyncUpdate as a sound played in a game is, with what the main thread made of it
+void Loader_RunSoundAsync (FILE *results, const char *name, const char *sound, const char *spec)
+{
+	static char	console[2048];
+	char		stats[160];
+	threadload_t	*t = calloc (1, sizeof (*t));
+	void		*thread;
+	sfx_t		*sfx;
+	cvar_t		*async = Cvar_Get ("s_async", "0", 0);
+	char		saved[32];
+	int			saved_state = cls.state;
+
+	if (!t)
+		return;
+	snprintf (t->name, sizeof (t->name), "%s", sound + strlen ("sound/"));
+	if (spec[0])
+		Assets_Setup (spec, "main");
+	Com_BeginRedirect (1, console, sizeof (console), Flush);
+	thread = Sys_ThreadStart (LoadThread, t);
+	if (thread)
+	{
+		while (!atomic_load (&t->done))
+			Sys_SleepMs (1);
+		Sys_ThreadRelease (thread);
+	}
+	fprintf (results, "result %s verdict=ok how=%s tlength=%d tloop=%d tlog=%d", name, t->ld.onmain ? "onmain" : t->cache ? "loaded" : "none",
+		t->cache ? ((sfxcache_t *)t->cache)->length : -1, t->cache ? ((sfxcache_t *)t->cache)->loopstart : -1, t->ld.loglen);
+	free (t->cache);
+
+	snprintf (saved, sizeof (saved), "%s", async->string);
+	Cvar_Set ("s_async", "1");
+	cls.state = ca_active;
+	sfx = S_RegisterSound (t->name);
+	if (sfx)
+	{
+		S_StartSound (NULL, 5, 0, sfx, 1, 1, 0);
+		S_AsyncWait ();
+		S_AsyncUpdate ();
+	}
+	fprintf (results, " length=%d loopstart=%d speed=%d width=%d", sfx && sfx->cache ? sfx->cache->length : -1,
+		sfx && sfx->cache ? sfx->cache->loopstart : -1, sfx && sfx->cache ? sfx->cache->speed : -1,
+		sfx && sfx->cache ? sfx->cache->width : -1);
+	S_StopAllSounds ();
+	cls.state = saved_state;
+	Cvar_Set ("s_async", saved);
+	Com_EndRedirect ();
+	if (spec[0])
+	{
+		Assets_Stats (stats, sizeof (stats));
+		fprintf (results, "%s", stats);
+		Assets_Teardown ();
+		FS_SetGamedir ("");
+	}
+	fprintf (results, " console=\"%s\"\n", QuotedText (console));
+	free (t);
 }
