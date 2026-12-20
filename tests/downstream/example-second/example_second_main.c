@@ -16,8 +16,10 @@ See the GNU General Public License for more details.
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
  * registers a frame event, a screen layer, a line of the Options menu for the layer and a line of Customize Controls
- * for a key held down (+example_zoom and -example_zoom), and removes none of them at Shutdown, which upstream does (the
- * two commands it removes itself).
+ * for a key held down (+example_zoom and -example_zoom), and asset sources, and removes none of them at Shutdown, which
+ * upstream does (the two commands it removes itself). Its asset source goes at the end of the list and supplies assets
+ * of the server's origin: example_second.cfg, a script (found only by exec, as the type is not one the game downloads),
+ * and pics/example_second.tga, an image, which the first module's pics/example_made.tga is made from.
  *
  * For a play-test of the screen layers: the console command example_layer ("example_layer own") pushes that layer,
  * which shows what it receives; see EXAMPLE_Layer_f. The layer reads the flags it was pushed with from the engine
@@ -265,6 +267,59 @@ static const kpframeevents_t	EXAMPLE_SecondFrameEvents = { KPFRAMEEVENTS_INIT,
 	.HudDrawing = EXAMPLE_SecondHudDrawing };
 #endif
 
+#ifdef KP_HAVE_ASSET_SOURCES
+static const char	EXAMPLE_SecondText[] = "example_origin\n";
+
+// the same shape of image as the first module's, with other bytes
+static const byte	EXAMPLE_SecondImage[] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 32, 8,
+	32, 48, 64, 255, 80, 96, 112, 255 };
+
+// the asset of that name: its bytes and length; both are declared as a server's, which the text is to run as
+static int EXAMPLE_SecondFind (const char *name, const void **data, int *length)
+{
+	if (!Q_stricmp ((char *)name, "example_second.cfg"))
+	{
+		*data = EXAMPLE_SecondText;
+		*length = (int)sizeof(EXAMPLE_SecondText) - 1;
+		return 1;
+	}
+	if (!Q_stricmp ((char *)name, "pics/example_second.tga"))
+	{
+		*data = EXAMPLE_SecondImage;
+		*length = (int)sizeof(EXAMPLE_SecondImage);
+		return 1;
+	}
+	return 0;
+}
+
+static int EXAMPLE_SecondAssetHas (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	const void	*data;
+
+	return EXAMPLE_SecondFind (name, &data, length) ? KP_ORIGIN_SERVER : 0;
+}
+
+static int EXAMPLE_SecondAssetLoad (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	if (!EXAMPLE_SecondFind (name, &asset->data, &asset->length))
+		return 0;
+	asset->origin = KP_ORIGIN_SERVER;
+	return 1;
+}
+
+static const kpassetsource_t	EXAMPLE_SecondAssetSource = { KPASSETSOURCE_INIT, .label = "example_second_mem",
+	.Has = EXAMPLE_SecondAssetHas, .Load = EXAMPLE_SecondAssetLoad };
+
+static void EXAMPLE_SecondAssetSourcesAssembling (void *user)
+{
+	Com_Printf ("downstream: example_second assetsources\n");
+	KP_AssetSourceInsert (KP_AssetSourceCount (), &EXAMPLE_SecondAssetSource, NULL);
+}
+
+static const kpassetsources_t	EXAMPLE_SecondAssetSources = { KPASSETSOURCES_INIT,
+	.AssetSourcesAssembling = EXAMPLE_SecondAssetSourcesAssembling };
+#endif
+
 static void EXAMPLE_SecondStartup (void)
 {
 	Com_Printf ("downstream: example_second startup\n");
@@ -275,6 +330,9 @@ static void EXAMPLE_SecondStartup (void)
 	example_layer = KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
 	Cmd_AddCommand ("example_layer", EXAMPLE_Layer_f);
 	EXAMPLE_AddMenuLines ();
+#endif
+#ifdef KP_HAVE_ASSET_SOURCES
+	KP_AssetSourcesAdd (&EXAMPLE_SecondAssetSources, NULL);
 #endif
 }
 

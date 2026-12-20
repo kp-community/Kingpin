@@ -48,10 +48,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "replay"))
 TAG = "downstream: "
 DEBUG = "log_level debug"  # the structured log (last-run.log) holds upstream's developer lines
 LOG = "last-run.log"
-REMOVED = "frame events: "  # upstream's developer line when it removes what a module left at its Shutdown call
+REMOVED = (
+    "frame events: ",
+    "asset sources: ",
+)  # upstream's developer lines for what a module left at its Shutdown call
 # upstream's line (developer 1) for what the second module leaves: its layer, its menu entry and its control
 LAYER_REMOVED = "screen layers: 1 layers, 1 menu entries, 1 controls of module 1 removed"
 COMMAND = "example_hello"  # the example module's command
+HELLO_CFG = "example_hello.cfg"  # the first module's source supplies it, as a local asset: echoes a line, runs one
+SECOND_CFG = "example_second.cfg"  # the second module's source supplies it, as a server's asset: runs example_origin
+ASSETS = "example_assets"  # the first module's command: the length, origin and first pixel of its two images
+# What exec of the two scripts and the command print (calls): the line the first script echoes and the command run as
+# the player's text; the command run as the server's text (the second's script is a server's, found only by exec); the
+# first module's own image (a local asset, 26 bytes, first byte 16); the image it makes from the second's (a server's
+# asset of a type the game downloads): the second's bytes, and the lesser origin of the two, the server's.
+ASSET_CALLS = [
+    "example asset",
+    "example origin local",
+    "example origin server",
+    "example logo 26 local 16",
+    "example made 26 server 32",
+]
 IDENTITY = ("Example Kingpin: Kingpin release", " example 0.1+")  # the example's identity on the start-up line
 UPSTREAM = "Kingpin release"
 RESTART_SCENE = "state_vid_restart"
@@ -74,6 +91,11 @@ def greeting(lines: list[str]) -> str | None:
     return None
 
 
+def no_asset(lines: list[str]) -> bool:
+    """the engine could not exec the example's asset: no source supplies it"""
+    return any(f"couldn't exec {HELLO_CFG}" in line for line in lines)
+
+
 def unknown(lines: list[str]) -> bool:
     """the engine refused the example's command as unknown"""
     return any("Unknown command" in line and COMMAND in line for line in lines)
@@ -89,19 +111,21 @@ def shutdown_lines(lines: list[str]) -> list[str]:
     out = []
     for raw in lines:
         line = raw.rstrip().rstrip('"')  # the log quotes its text
+        point = next((r for r in REMOVED if r in line), "")
         if TAG in line and line.endswith(" shutdown"):
             out.append(line[line.index(TAG) + len(TAG) :].strip())
-        elif REMOVED in line and line.endswith(" removed"):
-            out.append(line[line.index(REMOVED) + len(REMOVED) :].strip())
+        elif point and line.endswith(" removed"):
+            out.append(line[line.index(point) + len(point) :].strip())
     return out
 
 
 def frame_problem(lines: list[str], modules: list[str]) -> str | None:
-    """None when upstream removed the registration each module left, right after that module's Shutdown call (the
-    server runs with developer and verbose set); a build without modules prints no such line"""
+    """None when upstream removed the registrations each module left (a frame event, asset sources), right after that
+    module's Shutdown call (the server runs with developer and verbose set); a build without modules prints no such
+    line"""
     want = []
     for m in reversed(modules):
-        want += [f"{m} shutdown", f"1 registrations of module {modules.index(m)} removed"]
+        want += [f"{m} shutdown", *[f"1 registrations of module {modules.index(m)} removed"] * len(REMOVED)]
     got = shutdown_lines(lines)
     if got == want:
         return None
@@ -170,8 +194,8 @@ def dedicated_problem(output: list[str], log: list[str], modules: list[str]) -> 
         return f"no identity on the start-up line: {start}"
     if not modules and named:
         return f"a build without modules shows the example's identity: {start}"
-    if not modules and not unknown(output):
-        return f"a build without modules knows {COMMAND}"
+    if not modules and not (unknown(output) and no_asset(output)):
+        return f"a build without modules knows {COMMAND} or has {HELLO_CFG}"
     if modules and greeting(output) != str(PLAYER):
         return f"{GREETING} is {greeting(output)!r}: the player's config.cfg must win over the defaults file"
     return frame_problem(log, modules) or layer_problem(log, modules)
@@ -185,7 +209,9 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         game, home = Path(t) / "game", Path(t) / "home"
         shutil.copytree(a.game, game)
         home.mkdir()
-        (game / "main" / "default.cfg").write_text(f"{COMMAND}\n")  # runs after the modules' start-up
+        # runs after the modules' start-up, between the two assemblies of the asset sources: the first lets a source
+        # supply it
+        (game / "main" / "default.cfg").write_text(f"{COMMAND}\nexec {HELLO_CFG}\nexec {SECOND_CFG}\n{ASSETS}\n")
         (game / "main" / DEFAULTS[0]).write_text(DEFAULTS[1])
         (game / "main" / "config.cfg").write_text(f"set {GREETING} {PLAYER}\n")  # the player's own
         c = Console(a.kingpin, game, home, (DEBUG,))  # dedicated 1, noudp 1, ip 127.0.0.1, public 0
@@ -194,7 +220,7 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
             c.save(out / "dedicated.log")
             print("modules dedicated: FAIL: no start-up line")
             return 1
-        for line in (GREETING, "game kpdm_other", COMMAND, "quit"):
+        for line in (GREETING, "game kpdm_other", COMMAND, f"exec {HELLO_CFG}", f"exec {SECOND_CFG}", ASSETS, "quit"):
             c.send(line)
         code = c.finish()
         c.save(out / "dedicated.log")
@@ -207,10 +233,16 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
     if problem:
         print(f"modules dedicated: FAIL: {problem}")
         return 1
-    hello = ["example hello"] if modules else []
+    hello = ["example hello", *ASSET_CALLS] if modules else []
+    # the sources are laid at start-up, again after the configuration files have run, and at the change of game folder,
+    # the
+    # first module's before the second's, and the last before the modules' GameFolderChanged calls
     want = [
         *each(modules, "startup"),
+        *each(modules, "assetsources"),
         *hello,
+        *each(modules, "assetsources"),
+        *each(modules, "assetsources"),
         *each(modules, "gamefolder"),
         *hello,
         *each(modules, "shutdown", reverse=True),
@@ -230,7 +262,8 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         os.environ.update({**LLVMPIPE, **os.environ})  # the engine inherits this process's environment
         os.environ["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
     # the demo registers a map; at its end (nextserver) the server stops, the game folder changes and the engine quits
-    cfg = f'{COMMAND}\n{GREETING}\nvid_restart\nwait\nwait\ndemomap {DEMO}\nset nextserver "exec kpdm.cfg"\n'
+    execs = f"exec {HELLO_CFG}\nexec {SECOND_CFG}\n{ASSETS}\n"
+    cfg = f'{COMMAND}\n{GREETING}\n{execs}vid_restart\nwait\nwait\ndemomap {DEMO}\nset nextserver "exec kpdm.cfg"\n'
     defaults = out / DEFAULTS[0]  # no config.cfg: the defaults file's value holds
     defaults.write_text(DEFAULTS[1])
     (out / DEMO).write_bytes(demo())
@@ -249,8 +282,8 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
     if not any(DEMO_ENDED in line for line in lines):
         print(f"modules engine: FAIL: the demo did not reach its end, so no map was registered (see {log})")
         return 1
-    if not modules and not unknown(lines):
-        print(f"modules engine: FAIL: a build without modules knows {COMMAND} (see {log})")
+    if not modules and not (unknown(lines) and no_asset(lines)):
+        print(f"modules engine: FAIL: a build without modules knows {COMMAND} or has {HELLO_CFG} (see {log})")
         return 1
     if modules and greeting(lines) != "7":
         print(f"modules engine: FAIL: {GREETING} is {greeting(lines)!r}, not the defaults file's 7 (see {log})")
@@ -266,16 +299,19 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         return each(modules, call, reverse=reverse) if gl else []
 
     loaded = [*ref("r_startup"), *each(modules, "renderer")]
-    hello = ["example hello"] if modules else []
+    hello = ["example hello", *ASSET_CALLS] if modules else []
     want = [
         *loaded,
         *hello,
         *ref("r_shutdown", reverse=True),
         *loaded,
         # KP-RFC 0001 section 8.2: the engine parts register a map before the renderer parts, and the renderer parts
-        # hear of a game-folder change before the engine parts
+        # hear of a game-folder change before the engine parts; the asset sources are laid again for the new folder
+        # before
+        # either (the start-up's two assemblies come before the log file is open)
         *each(modules, "mapregistering"),
         *ref("r_mapregistering"),
+        *each(modules, "assetsources"),
         *ref("r_assetsources"),
         *each(modules, "gamefolder"),
         *each(modules, "shutdown", reverse=True),

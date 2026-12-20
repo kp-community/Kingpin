@@ -39,13 +39,13 @@ Each point, once offered, is listed here with its public header, whose comment i
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
+| Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine reads every file it loads by name from, and moves the list's entries: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
 
 ### Agreed, not yet offered
 
 What upstream and downstreams have agreed for the initial points before their headers exist (KP-RFC 0001 section 7.3).
 Upstream changes an entry only with an entry in the change section below. When a point is offered, its header carries
-the agreement and the entry here is removed. The fourth initial point, asset sources, is specified in KP-RFC 0001
-section 11.
+the agreement and the entry here is removed.
 
 **Entity pose data** (`KP_HAVE_ENTITY_POSE_DATA`). A module supplies the pose of a model for an entity in place of the pose the renderer would
 compute from the entity's animation frames.
@@ -167,3 +167,17 @@ The extended renderer table gains `Draw2DQuads` and `DrawCharStyle` (`ref_gl/ref
 frozen from the release that carries them). `Draw2DQuads` clamps a picture to its own edges, or repeats it where s or t
 lies outside 0..1 with `R2D_REPEAT` (its own wrap mode is put back afterwards); a name of NULL ignores the flag, and a
 flag bit that is not defined draws nothing.
+
+Provisional: asset sources (`qcommon/kpassets.h`, `KP_HAVE_ASSET_SOURCES`, reached through `client/client.h`). The header is the
+contract (KP-RFC 0001 section 7.3): the calls, when the list is made, what a source says of an asset, the origin values,
+and what upstream keeps for itself (links, writes, listings, streamed opens, the game library, downloads). It offers, beyond
+the sources of a module's own, `KP_AssetSourceInsertFolder` and `KP_AssetSourceInsertPack`, which have upstream open a folder or a
+pack file with its own checks, with an origin argument that marks everything in it as what a server sent.
+The module is responsible for what it declares and for the order it makes. Upstream cannot check the origin a source
+declares for an asset: one that declares local for bytes a server could have sent, or supplies a `config.cfg` or an
+`autoexec.cfg` a server could have written, gives that server the player's authority, and the origin of what it makes is
+no more trusted than the least trusted of what it was made from. Moving a source changes no asset's origin and no upstream check:
+a module that moves a folder that holds a server's downloads above the installed packs lets a server's file of a type the game
+downloads replace the installed file of its name, which upstream's own order does not do, and keeping KP-RFC 0001 section 14.1
+for that name is then the module's. The same goes for an asset a source supplies under the name of a file the game
+downloads: this server does not offer it and this client does not fetch it.
