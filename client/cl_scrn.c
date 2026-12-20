@@ -2767,14 +2767,30 @@ void SCR_DrawCrosshairName (void)
 
 //=======================================================
 
+static int	scr_draw_depth;		// SCR_UpdateScreen is drawing: a frame is being drawn
+
+// 1 while a frame is being drawn (the scene and the HUD hold image and model pointers)
+int SCR_Drawing (void)
+{
+	return scr_draw_depth > 0;
+}
+
+// after an error's jump: no frame is being drawn
+void SCR_DrawingReset (void)
+{
+	scr_draw_depth = 0;
+}
+
 /*
 ==================
-SCR_DrawScreen
+SCR_UpdateScreen
 
-What SCR_UpdateScreen does. Quake II 3.19's, with Kingpin's HUD layers and the frame events' HudDrawing.
+This is called every frame, and can also be called explicitly to flush
+text to the screen.
 ==================
 */
-static void SCR_DrawScreen (void)
+/* Quake II 3.19's, with Kingpin's HUD layers and the frame events' HudDrawing. */
+void SCR_UpdateScreen (void)
 {
 	int numframes;
 	int i;
@@ -2821,6 +2837,7 @@ static void SCR_DrawScreen (void)
 		numframes = 1;
 	}
 
+	scr_draw_depth++;
 	for ( i = 0; i < numframes; i++ )
 	{
 		re.BeginFrame( separation[i] );
@@ -2934,33 +2951,5 @@ static void SCR_DrawScreen (void)
 		re.EndFrame();
 		CL_LagPresent (t0);
 	}
-}
-
-static int	scr_draw_depth;		// SCR_UpdateScreen calls running: a frame is being drawn
-
-// 1 while a frame is being drawn (the scene and the HUD hold image and model pointers)
-int SCR_Drawing (void)
-{
-	return scr_draw_depth > 0;
-}
-
-// after an error's jump: no frame is being drawn
-void SCR_DrawingReset (void)
-{
-	scr_draw_depth = 0;
-}
-
-/*
-==================
-SCR_UpdateScreen
-
-This is called every frame, and can also be called explicitly to flush
-text to the screen.
-==================
-*/
-void SCR_UpdateScreen (void)
-{
-	scr_draw_depth++;
-	SCR_DrawScreen ();
 	scr_draw_depth--;
 }

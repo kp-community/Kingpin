@@ -1770,6 +1770,13 @@ static qboolean CL_ConfigNameInGame (int i)
 	return FS_NameInGame (s);
 }
 
+// a sound configstring is registered while the world is registered or the sounds are prepared (after a video restart the world
+// is not, until the next frame)
+static qboolean CL_SoundsRegister (void)
+{
+	return cl.refresh_prepped || cl.sound_prepped;
+}
+
 void CL_UpdateConfigString (char *s, int i)
 {
 	int		n, k, len;
@@ -1805,7 +1812,7 @@ void CL_UpdateConfigString (char *s, int i)
 	}
 	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
 	{
-		if (cl.refresh_prepped || cl.sound_prepped)
+		if (CL_SoundsRegister ())
 			cl.sound_precache[i-CS_SOUNDS] = S_RegisterSound (cl.configstrings[i]);
 	}
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
