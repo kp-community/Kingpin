@@ -16,9 +16,16 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
+      "name": "win32-gamehost",
+      "displayName": "Windows x86, kpgamehost.exe only (MSVC, Ninja)",
+      "description": "Builds kpgamehost.exe alone, the 32-bit program in which the 64-bit engine runs the original game's gamex86.dll; install it beside the 64-bit engine (preset win64). Run inside tools/vc14env.cmd so the x86 compiler is found.",
+      "inherits": "win32-release",
+      "cacheVariables": { "KP_GAMEHOST_ONLY": "ON" }
+    },
+    {
       "name": "win64",
-      "displayName": "Windows x64, release, for a 64-bit game library (MSVC, Ninja)",
-      "description": "Loads gamex86_64.dll, not the original game's gamex86.dll. Run inside tools/vc14env.cmd x64 so the x64 compiler is found.",
+      "displayName": "Windows x64, release (MSVC, Ninja)",
+      "description": "The 64-bit engine and renderer. Plays a 64-bit game library (gamex86_64.dll), or the original game's gamex86.dll through kpgamehost.exe (preset win32-gamehost). Run inside tools/vc14env.cmd x64 so the x64 compiler is found.",
       "inherits": "win32-release",
       "architecture": { "value": "x64", "strategy": "external" }
     },
@@ -70,6 +77,10 @@
     {
       "name": "win32-release",
       "configurePreset": "win32-release"
+    },
+    {
+      "name": "win32-gamehost",
+      "configurePreset": "win32-gamehost"
     },
     {
       "name": "win64",

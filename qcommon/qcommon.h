@@ -29,7 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log; its major.minor (Com_VersionNumber) is the version cvar, the userinfo "ver" and the GameSpy gamever.
-#define	KP_RELEASE	"1.22.1"
+#define	KP_RELEASE	"2.0.0-alpha.1"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
@@ -907,8 +907,8 @@ extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
 
 int			Com_ServerState (void);		// this should have just been a cvar...
-int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 122 for "1.22.x"
-const char	*Com_VersionString (void);	// the same as text: "1.22"
+int			Com_VersionNumber (void);	// major * 100 + minor of KP_RELEASE: 200 for "2.0.x"
+const char	*Com_VersionString (void);	// the same as text: "2.00"
 const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
 
@@ -945,6 +945,7 @@ void Z_Free (void *ptr);
 void *Z_Malloc (int size);			// returns 0 filled memory
 void *Z_TagMalloc (int size, int tag);
 void Z_FreeTags (int tag);
+void Z_Stats_f (void);
 
 void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
@@ -976,6 +977,9 @@ struct game_export_s;
 void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
+struct game_export_s	*SV_LoadHostedGame (const char *path, struct game_import_s *parms);	// (64-bit Windows, sv_gamehost.c) the same for a 32-bit game dll, NULL if it fails
+qboolean	SV_UnloadHostedGame (void);						// false: none is loaded
+void	SV_HostedGameFrame (void);							// a frame of the main loop starts
 
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
@@ -1042,7 +1046,7 @@ void KeyUp (struct kbutton_s *b);
 void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
-qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
+qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_gameworld.c: the game's inPVS, also used by the client's light flares
 qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)

@@ -42,7 +42,8 @@ cmake --build --preset win32-release
 ctest --test-dir build\win32-release
 ```
 
-For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
+For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder. `win32-gamehost` builds `kpgamehost.exe` alone and has
+no tests.
 
 - They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
   which CMake looks for only when `KP_BUILD_TESTS` is on.
@@ -661,7 +662,7 @@ in 1 seq=6 rel=0 ack=5 relack=0 qport=1001 len=25 sha=... move sum=58 last=8 mse
 out 1 seq=6 rel=0 ack=10 relack=0 len=36 sha=... hex=...
 con "bot01 entered the game\x0a"
 frame 9 time=900 realtime=800
-version "1.22 x86-64 Sep  5 1999 Linux"
+version "2.00 x86-64 Sep  5 1999 Linux"
 sv state=2 spawncount=42 name="gen_rooms" serverinfo="..."
 cs 33 "maps/gen_rooms.bsp"
 base 5 modelindex=2 solid=31
@@ -1298,7 +1299,8 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-The two Windows jobs of `.github/workflows/build.yml` (`win32-release`, `win64`) configure with
+The two Windows test jobs of `.github/workflows/build.yml` (`win32-release`, `win64`; a third, `win32-gamehost`, only
+builds `kpgamehost.exe`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
 run `ctest` after the build; a failed test prints its output, with the runner's CPU line. They have no game data, so the
 retail scenes, `host.engine_demos` and `host.engine_download_loss` show as skipped there. The four Linux jobs

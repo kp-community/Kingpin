@@ -7,8 +7,11 @@
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
 # the engine and the renderer (each with its .pdb and .map) are at its top, side by side as in the game folder, with the
 # SDL3 library the engine loads (SDL3_kpc.dll, or SDL3_kpc64.dll).
-# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: an engine for a 64-bit game library
-# (gamex86_64.dll); the original game's gamex86.dll needs the x86 build.
+# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64. The 64-bit engine plays a 64-bit game library
+# (gamex86_64.dll), or the original game's 32-bit gamex86.dll in kpgamehost.exe, a 32-bit program that the 32-bit
+# builds make and install; the preset win32-gamehost builds it alone, to install beside the 64-bit engine:
+#   cmake --preset win32-gamehost && cmake --build --preset win32-gamehost
+#   cmake --install build/win32-gamehost --prefix <game folder>
 # Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine and the renderer are side by side at the
 # top of the build tree with the SDL3 library both load (libSDL3.so.0, found through the run path $ORIGIN).
 # Options: -DKP_BUILDID_OVERRIDE=<text> writes <text> as the build's commit, for that configure only (to compare two
@@ -20,8 +23,25 @@ cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
 
 option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OFF)
+option(KP_GAMEHOST_ONLY "Build only kpgamehost.exe (32-bit Windows): the program that runs a 32-bit game library for the 64-bit engine" OFF)
 
 include(cmake/compiler.cmake)
+
+# kpgamehost.exe, the 32-bit program in which the 64-bit engine runs a 32-bit game library (server/sv_gamehost.h); it
+# goes beside the 64-bit engine. A 32-bit program, so only a 32-bit Windows build makes it.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+	add_executable(kpgamehost win32/gamehost.c server/sv_gamemsg.c server/sv_gameworld.c server/sv_world.c
+		qcommon/cmodel.c qcommon/md4.c qcommon/pmove.c qcommon/zone.c game/q_shared.c)
+	target_link_libraries(kpgamehost PRIVATE kernel32)
+endif()
+if(KP_GAMEHOST_ONLY)
+	if(NOT TARGET kpgamehost)
+		message(FATAL_ERROR "KP_GAMEHOST_ONLY builds kpgamehost.exe, a 32-bit Windows program: use the preset win32-gamehost")
+	endif()
+	install(TARGETS kpgamehost RUNTIME DESTINATION .)
+	return()
+endif()
+
 include(cmake/buildid.cmake)
 include(cmake/downstream.cmake)
 kp_downstream_read()
@@ -83,6 +103,10 @@ else()
 		unix/in_joy_null.c unix/kplog_unix.c unix/net_udp.c unix/q_shunix.c unix/sys_signal.c unix/sys_tcp.c
 		unix/sys_unix.c)
 endif()
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+	# a 64-bit engine plays 32-bit game libraries in kpgamehost.exe (above)
+	list(APPEND KP_PLATFORM_SOURCES server/sv_gamehost.c server/sv_gamemsg.c win32/sys_gamehost.c)
+endif()
 
 # the SDL3 layer: the window, input and sound
 set(KP_SDL_SOURCES sdl/in_sdl.c sdl/snd_sdl.c sdl/vid_sdl.c)
@@ -98,7 +122,8 @@ set(KP_ENGINE_SOURCES
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
 	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c
 	qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
-	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
+	qcommon/zone.c
+	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c server/sv_gameworld.c
 	server/sv_deflate.c server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_SDL_SOURCES} client/vid_menu.c
 	${KP_PLATFORM_SOURCES}

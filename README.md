@@ -7,9 +7,10 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (network
   protocol 32, as in 1.21).
-- **Windows** (x86 and x64) **and Linux** (x86-64), all through SDL3. The game's own game DLL (`gamex86.dll`) runs on
-  Windows x86 only. Windows x64 and Linux run a 64-bit game library (`gamex86_64.dll`, `gamex86_64.so`), which is not
-  in this repository.
+- **Windows** (x86 and x64) **and Linux** (x86-64), all through SDL3. The game's own game DLL (`gamex86.dll`, a 32-bit
+  library) runs in the x86 engine, and in the x64 engine through `kpgamehost.exe`, a small 32-bit program beside it. A
+  64-bit game library (`gamex86_64.dll`, `gamex86_64.so`) is loaded directly by the x64 engine and is the only kind on
+  Linux. Neither is in this repository.
 - Modern work, all optional, with the defaults of the community patch: glTF / MD3 model replacements and an animation
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
@@ -77,7 +78,7 @@ same build) are at its top, side by side as in the game folder, each with its sy
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
 
-The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.1+<commit>`,
+The exe's version resource and start-up log carry the release and the commit it was built from (`2.0.0-alpha.1+<commit>`,
 with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
 only, to compare two builds file for file.
 
@@ -87,7 +88,16 @@ original game's files.
 
 For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`, with
 `kingpin_kpc64.exe`, `ref_kpc64.dll` and `SDL3_kpc64.dll`). That engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
-this repository; the original game's `gamex86.dll` needs the x86 build.
+this repository. The original game's `gamex86.dll` is 32-bit, and a 64-bit program cannot load it: the x64 engine
+starts `kpgamehost.exe` beside it and the game runs there. That program is built with the x86 compiler; the x86 build
+makes it too, and the preset `win32-gamehost` builds it alone:
+
+```
+tools\vc14env.cmd
+cmake --preset win32-gamehost
+cmake --build --preset win32-gamehost
+cmake --install build\win32-gamehost --prefix <game folder>
+```
 
 For another installation, set these before running `tools\vc14env.cmd`:
 
