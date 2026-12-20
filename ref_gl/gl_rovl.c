@@ -50,7 +50,7 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
-#include "gl_imgdec.h"
+#include "../qcommon/fmt_image.h"
 #include "../qcommon/sha256.h"
 
 #if defined _MSC_VER
@@ -2386,7 +2386,7 @@ static int OVL_NormalImage (ovl_mat_t *om, const char *mname)
 		return 1;
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#n%d", ovl.file, om->nimg);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2447,7 +2447,7 @@ static int OVL_RMap (int img, float scale, const char *mname, const char *what)
 	im = &ovl.data->images[img];
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#r%d.%d", ovl.file, img, ovl.nrmaps);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2558,7 +2558,7 @@ static int OVL_DetailColour (int img, const char *mname)
 			return i;
 	if (im->buffer_view)
 	{
-		px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+		px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 		Com_sprintf (name, sizeof(name), "%s#d%d", ovl.file, img);
 	}
 	else if (im->uri && OVL_SafePath (im->uri) && !strstr (im->uri, "data:"))
@@ -2706,7 +2706,7 @@ static ovl_matref_t *OVL_MatRef (model_t *mod, int piece, int mat)
 			}
 			else if (im->buffer_view)
 			{
-				px = GL_DecodeImage ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
+				px = IMG_DecodePNGJPEG ((const byte *)im->buffer_view->buffer->data + im->buffer_view->offset, (int)im->buffer_view->size, &w, &h, &reason);
 				if (mul)
 					Com_sprintf (name, sizeof(name), "%s#%d.m%d", ovl.file, om->image, mat);
 				else

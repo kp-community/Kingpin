@@ -52,32 +52,6 @@ typedef struct
 /*
 ========================================================================
 
-PCX files are used for as many images as possible
-
-========================================================================
-*/
-
-typedef struct
-{
-    char	manufacturer;
-    char	version;
-    char	encoding;
-    char	bits_per_pixel;
-    unsigned short	xmin,ymin,xmax,ymax;
-    unsigned short	hres,vres;
-    unsigned char	palette[48];
-    char	reserved;
-    char	color_planes;
-    unsigned short	bytes_per_line;
-    unsigned short	palette_type;
-    char	filler[58];
-    unsigned char	data;			// unbounded
-} pcx_t;
-
-
-/*
-========================================================================
-
 .MD2 triangle model file format
 
 ========================================================================
@@ -534,7 +508,6 @@ typedef struct
 // not depend on the compiler or the architecture
 _Static_assert (sizeof (dpackfile_t) == 64, "dpackfile_t_size");
 _Static_assert (sizeof (dpackheader_t) == 12, "dpackheader_t_size");
-_Static_assert (sizeof (pcx_t) == 130, "pcx_t_size");
 _Static_assert (sizeof (dstvert_t) == 4, "dstvert_t_size");
 _Static_assert (sizeof (dtriangle_t) == 12, "dtriangle_t_size");
 _Static_assert (sizeof (dtrivertx_t) == 4, "dtrivertx_t_size");

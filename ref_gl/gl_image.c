@@ -26,7 +26,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmodel.h"
 #include "gl_prof.h"
 #include "gl_crash.h"
-#include "gl_imgdec.h"
 #include "../qcommon/fmt_image.h"
 #include "gl_imgasync.h"
 
@@ -52,13 +51,13 @@ unsigned	own_palette_rgba[256];
 char		gl_loading_name[64];	// its name as the caller gave it to GL_FindImage
 
 // the largest texture the upload functions produce. 256 for everything the original loaders
-// (LoadTGA, LoadPCX) decode, as in retail; GL_FindImage raises it while it uploads an image GL_DecodeImage decoded.
+// (LoadTGA, LoadPCX) decode, as in retail; GL_FindImage raises it while it uploads an image IMG_DecodePNGJPEG decoded.
 // Above 256x256 the scratch buffers of the upload functions come from the heap (the stack arrays stay for the common case).
 #define	UPLOAD_STACK_TEXELS	(256*256)
 static int gl_upload_cap = 256;
 
 // community-patch parity: images of any size and non-power-of-two. GL_LoadPic decides per upload:
-// gl_upload_decoded  the pixels came from GL_DecodeImage (a PNG / JPEG); set by GL_LoadDecoded
+// gl_upload_decoded  the pixels came from IMG_DecodePNGJPEG (a PNG / JPEG); set by GL_LoadDecoded
 // gl_upload_hires    the file came from the hires/ overlay; set by GL_FindImage
 // gl_upload_modern   this upload may exceed 256 (cap GL_DecodedCap): everything except an original-format 2D pic (it_pic) at its
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
@@ -506,16 +505,6 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 	if (status == IMG_PCX_MALFORMED)
 		R_Printf (PRINT_DEVELOPER, "PCX file %s was malformed", filename);
 }
-
-/*
-=========================================================
-
-TARGA LOADING
-
-=========================================================
-*/
-
-
 
 /*
 =============
@@ -1557,7 +1546,7 @@ static byte *GL_DecodeFile (char *path, int *w, int *h)
 	len = GL_ReadFile (path, (void **)&buf);
 	if (len <= 0 || !buf)
 		return NULL;
-	pixels = GL_DecodeImage (buf, len, w, h, &reason);
+	pixels = IMG_DecodePNGJPEG (buf, len, w, h, &reason);
 	GL_FreeFileBuf (buf);
 	if (!pixels)
 		GL_Printf (PRINT_ALL, "GL_FindImage: can't decode %s: %s\n", path, reason ? reason : "unknown error");
@@ -1573,7 +1562,7 @@ typedef struct
 	char	path[GLJ_PATH];
 	int		hires;			// under hires/
 	int		jpeg;			// a JPEG never replaces an original that has alpha
-	int		tga;			// read as any TGA (LoadTGA), not decoded by GL_DecodeImage
+	int		tga;			// read as any TGA (LoadTGA), not decoded by IMG_DecodePNGJPEG
 } gl_overlay_t;
 
 static int GL_OverlayPaths (const char *name, int len, int hires, gl_overlay_t *list)
@@ -1816,7 +1805,7 @@ image_t *GL_LoadEmbedded (char *name, const byte *data, int len)
 	byte		*pixels;
 	image_t		*image;
 
-	pixels = GL_DecodeImage (data, len, &w, &h, &reason);
+	pixels = IMG_DecodePNGJPEG (data, len, &w, &h, &reason);
 	if (!pixels)
 	{
 		R_Printf (PRINT_ALL, "GL_LoadEmbedded: can't decode %s: %s\n", name, reason ? reason : "unknown error");
@@ -1884,7 +1873,7 @@ image_t *GL_LoadEmbeddedEx (char *name, const byte *data, int len, const gl_embe
 	int			mul = opt->mul[0] != 1 || opt->mul[1] != 1 || opt->mul[2] != 1 || opt->mul[3] != 1;
 
 	if (data)
-		pixels = GL_DecodeImage (data, len, &w, &h, &reason);
+		pixels = IMG_DecodePNGJPEG (data, len, &w, &h, &reason);
 	else
 	{
 		w = h = 4;

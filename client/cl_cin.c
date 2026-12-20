@@ -99,10 +99,11 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 		Com_Printf ("PCX file %s was malformed", filename);
 		return;
 	}
+	if (status == IMG_PCX_NOMEM)
+		Com_Error (ERR_FATAL, "SCR_LoadPCX: out of memory decoding %s", filename);
 	if (status != IMG_PCX_OK)
 		return;
 
-	// into the zone, as before
 	*pic = Z_Malloc (w * h);
 	memcpy (*pic, decoded, w * h);
 	if (palette)

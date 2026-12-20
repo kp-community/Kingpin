@@ -27,7 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 #include "gl_crash.h"
-#include "gl_imgdec.h"
+#include "../qcommon/fmt_image.h"
 
 model_t	*loadmodel;
 int		modfilelen;
@@ -1629,7 +1629,7 @@ static image_t *Mod_PbrSlot (const char *label, rm_material_t *mat, int slot, in
 		return img;
 	}
 
-	px = GL_DecodeImage (bytes, n, &w, &h, &reason);
+	px = IMG_DecodePNGJPEG (bytes, n, &w, &h, &reason);
 	if (tofree)
 		ri.FS_FreeFile (tofree);
 	if (!px)

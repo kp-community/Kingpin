@@ -37,7 +37,7 @@ See the GNU General Public License for more details.
 #endif
 #include "../../ref_gl/gl_local.h"
 #include "../../ref_gl/gl_rmodel.h"
-#include "../../ref_gl/gl_imgdec.h"
+#include "../../qcommon/fmt_image.h"
 #include "../../client/snd_codec.h"
 #include "sidecar.h"
 #include "gltf.h"
@@ -1212,7 +1212,7 @@ static void Run_Decode (const char *file)
 	int			len = Imp_FS_LoadFile ((char *)file, (void **)&buf), w = 0, h = 0;
 	const char	*reason = NULL;
 
-	pixels = GL_DecodeImage (buf, len, &w, &h, &reason);
+	pixels = IMG_DecodePNGJPEG (buf, len, &w, &h, &reason);
 	if (!pixels)
 	{
 		snprintf (console, sizeof (console), "%s", reason ? reason : "no reason");
