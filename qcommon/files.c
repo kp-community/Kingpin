@@ -23,11 +23,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "qcommon.h"
 #include "kpassets.h"
 
-/* data defined in this file */
-
-char	fs_last_file[64];			// a copy of the last filename opened
-char	fs_lastfile_set = 0;		// set to 1 on entry to FS_FOpenFile; FS_Read's zero-byte error checks it
-
 // define this to dissalow any data but the demo pak file
 //#define	NO_ADDONS
 
@@ -468,15 +463,11 @@ static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, in
 	return len;
 }
 
-// FS_FOpenFile and FS_LoadFileFrom: the open, with the file named for FS_Read's error and the lines printed
+// FS_FOpenFile and FS_LoadFileFrom: the open, and the lines printed
 static int FS_OpenFileFrom (char *filename, FILE **file, int warn, int flags, fshit_t *hit)
 {
 	char	msg[MAX_OSPATH * 2 + 64];
 	int		len;
-
-	fs_lastfile_set = 1;
-	strncpy (fs_last_file, filename, sizeof(fs_last_file) - 1);
-	fs_last_file[sizeof(fs_last_file) - 1] = 0;
 
 	len = FS_OpenFile (filename, file, hit, msg, sizeof(msg), flags);
 	if (len == -2)
@@ -512,43 +503,19 @@ void FS_Read (void *buffer, int len, FILE *f)
 	int		block, remaining;
 	int		read;
 	byte	*buf;
-	int		tries;
-	long	start;
 
 	buf = (byte *)buffer;
-	start = ftell (f);
 
 	// read in chunks for progress bar
 	remaining = len;
-	tries = 0;
 	while (remaining)
 	{
 		block = remaining;
 		if (block > MAX_READ)
 			block = MAX_READ;
 		read = fread (buf, 1, block, f);
-		// the position after a short read is indeterminate: put it where the bytes read end, or stop
-		if (read != block && (start < 0 || fseek (f, start + (len - remaining) + read, SEEK_SET)))
-			Com_Error (ERR_FATAL, "FS_Read: the position after a short read cannot be set");
-		if (read == 0)
-		{
-			// we might have been trying to read from a CD
-			if (!tries)
-			{
-				tries = 1;
-				CDAudio_Stop();
-			}
-			else
-			{
-				if (fs_lastfile_set)
-					Com_Error (ERR_FATAL, "FS_Read: 0 bytes read ('%s', remaining: %i)", fs_last_file, remaining);
-				else
-					Com_Error (ERR_FATAL, "FS_Read: 0 bytes read");
-			}
-		}
-
-		if (read == -1)
-			Com_Error (ERR_FATAL, "FS_Read: -1 bytes read");
+		if (read != block)
+			Com_Error (ERR_FATAL, "FS_Read: %i of %i bytes read", len - remaining + read, len);
 
 		// do some progress bar thing here...
 
