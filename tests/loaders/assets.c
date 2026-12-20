@@ -396,7 +396,10 @@ static void InsertPath (char **w, qboolean pack, const char *path)
 		ok = pack ? KP_AssetSourceInsertPack (index, path, OriginOf (w[3]))
 			: KP_AssetSourceInsertFolder (index, path, OriginOf (w[3]));
 	if (!ok)
+	{
+		Com_DPrintf ("host assets: %s %s at %s was not inserted\n", pack ? "pack" : "folder", path, w[1]);
 		Failed ();
+	}
 }
 
 static void InsertBelow (char **w, qboolean pack)
@@ -567,6 +570,7 @@ static void Assembling (void *user)
 {
 	(void)user;
 	atomic_fetch_add (&n_asm, 1);
+	KPLOG (LA_FS, LL_DEBUG, "host.assets.assembling", "n=%d", atomic_load (&n_asm));
 	snprintf (last_game, sizeof(last_game), "%s", Cvar_VariableString ("gamedir"));
 	FreeMem ();
 	Walk (true);

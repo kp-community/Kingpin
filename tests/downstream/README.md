@@ -53,7 +53,7 @@ and `KP_AssetSourceInsertPack` for a folder and a pack that are not there (both 
 
 `example_reassemble` calls `KP_AssetSourcesReassemble` and prints what it returned; `example_refuse WHERE...` (`mapregistering`, `hud`,
 `gamefolder`, `sourceschanged`) makes the module call it once from each place named, where upstream refuses it (the module prints
-`downstream: example refused WHERE 0`, upstream one line naming the state). The dedicated test runs `example_reassemble` from
+`downstream: example refused WHERE 0`, upstream one line naming the state); `setgame_gamefolder` and `setgame_sourceschanged` make it change the game folder from `GameFolderChanged` and `AssetSourcesChanged`, which upstream refuses too ("Not a usable game directory: the asset sources are being assembled, asked or changed"; the module prints `0` when the folder is as it was). The dedicated test runs `example_reassemble` from
 `default.cfg` (before start-up's second assembly: it returns 1, with no call of any module) and after the game-folder change (each
 module's `AssetSourcesAssembling`, then `AssetSourcesChanged`, and no `GameFolderChanged`), and the refusals from the two
 notifications; the engine test runs it at the end of the demo (the renderer parts hear before the engine parts) and the refusal

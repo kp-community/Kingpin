@@ -67,7 +67,13 @@ REFUSAL = {
     "hud": "asset sources: a reassembly is refused while a frame is being drawn",
     "sourceschanged": "asset sources: a reassembly is refused while the modules are told of a change of the sources",
     "gamefolder": "asset sources: a reassembly is refused while the modules are told of a change of the sources",
+    # a change of the game folder asked for from those calls
+    "setgame_sourceschanged": "Not a usable game directory: the asset sources are being assembled, asked or changed",
+    "setgame_gamefolder": "Not a usable game directory: the asset sources are being assembled, asked or changed",
 }
+# the calls a change of the game folder makes, in order, from which the module asks for a reassembly and for a
+# game-folder change: both are refused
+CHANGE_PLACES = ["sourceschanged", "setgame_sourceschanged", "gamefolder", "setgame_gamefolder"]
 # What exec of the two scripts and the command print (calls): the line the first script echoes and the command run as
 # the player's text; the command run as the server's text (the second's script is a server's, found only by exec); the
 # first module's own image (a local asset, 26 bytes, first byte 16); the image it makes from the second's (a server's
@@ -91,6 +97,8 @@ ENGINE_RUN_TIMEOUT = 120  # seconds, inside the tests' CTest timeout: the engine
 DEMO_MAP = "maps/gen_rooms.bsp"  # a map of the replay tests' content
 # the calls each module leaves out (a member may be NULL; example_second is built as a module made before
 # AssetSourcesChanged was added, so that call is not made for it)
+# the line the second module's AssetSourcesChanged prints: the member lies past its size, so it is never called
+OLDER = "example_second sourceschanged"
 LEFT_OUT = {"example_second": {"renderer", "mapregistering", "r_assetsources", "r_mapregistering", "sourceschanged"}}
 
 
@@ -210,6 +218,9 @@ def demo() -> bytes:
 
 
 def compare(what: str, got: list[str], want: list[str], log: Path) -> int:
+    if OLDER in got:
+        print(f"modules {what}: FAIL: example_second, built before AssetSourcesChanged, was called for it (see {log})")
+        return 1
     if got == want:
         print(f"modules {what}: ok ({len(got)} calls in order)")
         return 0
@@ -261,7 +272,7 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         # then a reassembly of the list as it stands, which the module asks for from a command
         for line in (
             GREETING,
-            f"{REFUSE} sourceschanged gamefolder",
+            f"{REFUSE} {' '.join(CHANGE_PLACES)}",
             "game kpdm_other",
             COMMAND,
             f"exec {HELLO_CFG}",
@@ -304,7 +315,7 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         *again,
         *each(modules, "shutdown", reverse=True),
     ]
-    problem = refusal_problem(c.output, ["sourceschanged", "gamefolder"] if modules else [])
+    problem = refusal_problem(c.output, CHANGE_PLACES if modules else [])
     if problem:
         print(f"modules dedicated: FAIL: {problem}")
         return 1
@@ -336,7 +347,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
     # from AssetSourcesChanged and GameFolderChanged, which refuse it
     (out / "kpdm.cfg").write_text(
         f"echo {DEMO_ENDED}\n{REASSEMBLE}\nkillserver\n"
-        f"{REFUSE} sourceschanged gamefolder\ngame kpdm_other\nwait\nquit\n"
+        f"{REFUSE} {' '.join(CHANGE_PLACES)}\ngame kpdm_other\nwait\nquit\n"
     )
     files = ((defaults, f"main/{DEFAULTS[0]}"), (out / DEMO, f"main/demos/{DEMO}"), (out / "kpdm.cfg", "main/kpdm.cfg"))
     settings = ("ip 127.0.0.1", DEBUG)
@@ -360,7 +371,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         return 1
     structured = out / LOG
     log_lines = structured.read_text(errors="replace").splitlines() if structured.is_file() else []
-    places = ["mapregistering", "sourceschanged", "gamefolder"] if modules else []
+    places = ["mapregistering", *CHANGE_PLACES] if modules else []
     problem = frame_problem(log_lines, modules) or layer_problem(log_lines, modules) or refusal_problem(lines, places)
     if problem:
         print(f"modules engine: FAIL: {problem} (see {structured} and {log})")

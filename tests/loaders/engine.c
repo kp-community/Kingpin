@@ -18,6 +18,9 @@ See the GNU General Public License for more details.
 //
 // cmap        CM_LoadMap on the file, then the collision map's counts, its checksum and its entity string
 // ctrace      the collision queries of the case's queries file (cmquery.c) on its map: an answer line for each
+// mapcheck    CL_CheckMapFile on the map, as a client of another program's server runs it (this program runs no server):
+//             sum=N the server's checksum (or file: the file's own), missing=1 a map that is not there; dropped, msg and the
+//             state of this program's server before and after (server)
 // cmap_reassemble  the map, then the host's memory source supplies the case's .alt file under the map's name and the list is
 //             assembled again (KP_AssetSourcesReassemble): the name loaded again with flushmap 0 is that file
 // cmap_cache  the same map loaded again with flushmap 0 (the cached map, though its file is gone), then with flushmap 1
@@ -49,7 +52,9 @@ See the GNU General Public License for more details.
 //             result gets the counts of the source's calls (asm, has, load, release, thread, reentry, failed); path=1 (pak, vfs):
 //             the lines of the path command that name the case's folder or a module source; looked: what the lookups printed
 //             then=SPEC (vfs, with assets=): after the names are looked up the host's spec becomes SPEC, KP_AssetSourcesReassemble is
-//             called (returned=, reassembled: what it printed), and the names are asked again (then=)
+//             called (returned=, reassembled: what it printed, events: the names of the log's events it made, in order, stale:
+//             CM_SourcesStale after it, held: whether the file closes=FILE, below the case's folder, was held open before and
+//             after the call), and the names are asked again (then=); later=SPEC does it once more (later=, laterreturned=, laterheld=)
 // assetopen   FS_FOpenFile (the streamed open) of the names look.txt holds, with the sources assets= lays: name=length
 // assetgame   the sources assets= lays, then FS_SetGamedir to the game folder game= (its files are in the folder of that name
 //             beside main), the names of look.txt asked at each step, and what the assemblies saw
@@ -67,7 +72,11 @@ See the GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "../../qcommon/qcommon.h"
+#ifndef _WIN32
+#include <dirent.h>
+#include <unistd.h>
+#endif
+#include "../../client/client.h"
 #include "../../qcommon/sha256.h"
 #include "../../qcommon/kpassets_fs.h"
 #include "assets.h"
@@ -176,6 +185,37 @@ static qboolean Load (const char *file, unsigned *checksum, cmodel_t **world)
 		return false;
 	*world = CM_LoadMap ((char *)file, false, checksum);
 	return true;
+}
+
+// CL_CheckMapFile as a client of another program's server runs it: this program runs no server. The map's file in the sources
+// against the server's checksum that sum= gives (a number, or "file": the file's own); missing=1 asks for a map that is not
+// there. Says whether the connection was dropped (dropped, with the message) and the state of this program's server afterwards
+static void Run_MapCheck (const char *name, const char *file, const char *line)
+{
+	char		sum[32];
+	void		*buf = NULL;
+	int			len, before = (int)Com_ServerState ();
+	volatile int	dropped = 0;		// set after the jump
+	int			missing = ArgOf (line, "missing") != NULL;		// ArgOf's value is overwritten by the next
+	const char	*v = ArgOf (line, "sum");
+
+	snprintf (cl.configstrings[CS_MODELS + 1], MAX_QPATH, "%s", missing ? "maps/nothere.bsp" : file);
+	if (v && !strcmp (v, "file") && (len = FS_LoadFile ((char *)file, &buf)) > 0)
+		snprintf (sum, sizeof (sum), "%u", (unsigned)LittleLong (Com_BlockChecksum (buf, len)));
+	else
+		snprintf (sum, sizeof (sum), "%s", v ? v : "0");
+	if (buf)
+		FS_FreeFile (buf);
+	snprintf (cl.configstrings[CS_MAPCHECKSUM], MAX_QPATH, "%s", sum);
+	if (setjmp (abortframe))
+		dropped = 1;
+	else
+		CL_CheckMapFile ();
+	fprintf (results, "result %s verdict=ok dropped=%d server=%d%d", name, dropped, before, (int)Com_ServerState ());
+	WriteQuoted ("msg", dropped ? com_drop_msg : "");
+	fprintf (results, "\n");
+	cl.configstrings[CS_MODELS + 1][0] = 0;
+	cl.configstrings[CS_MAPCHECKSUM][0] = 0;
 }
 
 static void Run_Cmap (const char *name, const char *file)
@@ -452,10 +492,10 @@ static void CaseLook (casefolder_t *c, const char *line)
 	char	path[MAX_OSPATH];
 
 	Com_sprintf (path, sizeof (path), "%s/look.txt", c->dir);
-	c->names = ReadLines (path, &c->count);
 	c->assets = UseAssets (line, c->dir, c->built, sizeof (c->built));
 	if (ArgOf (line, "path"))
 		PathLines (c->dir, c->shown, sizeof (c->shown));
+	c->names = ReadLines (path, &c->count);
 }
 
 // the sources' counts, the registration gone, the names freed
@@ -564,21 +604,87 @@ typedef struct
 	qboolean	done;
 	int			returned;		// what the call returned
 	char		console[1024];	// what it printed
+	char		events[512];	// the names of the log's events the call made, in order, separated by spaces
+	int			stale;			// CM_SourcesStale after the call
+	int			held_before;	// closes=FILE: the file (below the case's folder) was held open before the call, and after it
+	int			held_after;
 	char		*found;			// the names asked again, as VfsName writes them
 	size_t		size;
 } reassembled_t;
 
-// The spec of the host's registration becomes then, the call KP_AssetSourcesReassemble is made (what it returned and printed are
-// kept), and the names the case holds are asked again
-static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, reassembled_t *r)
+// the names of the log's events from the record seq on, in order, separated by spaces
+static void LogEvents (unsigned from, char *out, size_t size)
 {
-	char	*n;
-	int		i, base = fs_gamedir_rank;
+	logrecord_t	rec;
+	char		text[256];
+	unsigned	seq;
+	size_t		n = 0, len;
 
+	out[0] = 0;
+	for (seq = from; seq != KPLog_Next (); seq++)
+	{
+		if (!KPLog_Record (seq, &rec, text, sizeof (text)) || !(rec.flags & LF_EVENT))
+			continue;
+		len = strcspn (text, " ");
+		if (n + len + 2 >= size)
+			break;
+		memcpy (out + n, text, len);
+		out[n + len] = ' ';
+		n += len + 1;
+		out[n] = 0;
+	}
+}
+
+// whether the file is held open by this process: Windows refuses to rename a file that is, Linux lists its descriptors
+static int FileHeld (const char *path)
+{
+#ifdef _WIN32
+	char	moved[MAX_OSPATH + 8];
+
+	Com_sprintf (moved, sizeof (moved), "%s.held", path);
+	if (rename (path, moved))
+		return 1;
+	return rename (moved, path) != 0;
+#else
+	char	link[MAX_OSPATH], fd[320], *real = realpath (path, NULL);
+	DIR		*d = opendir ("/proc/self/fd");
+	struct dirent	*e;
+	int		held = 0;
+
+	while (d && real && (e = readdir (d)) != NULL && !held)
+	{
+		ssize_t	len;
+
+		snprintf (fd, sizeof (fd), "/proc/self/fd/%s", e->d_name);
+		len = readlink (fd, link, sizeof (link) - 1);
+		link[len > 0 ? len : 0] = 0;
+		held = len > 0 && !strcmp (link, real);
+	}
+	if (d)
+		closedir (d);
+	free (real);
+	return held;
+#endif
+}
+
+// The spec of the host's registration becomes then, the call KP_AssetSourcesReassemble is made (what it returned and printed are
+// kept, with the log's events it made and whether closes, a file below the case's folder, is held open before and after), and
+// the names the case holds are asked again
+static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, const char *closes, reassembled_t *r)
+{
+	char		*n, held[MAX_OSPATH];
+	int			i, base = fs_gamedir_rank;
+	unsigned	events = KPLog_Next ();
+
+	Com_sprintf (held, sizeof (held), "%s/%s", c->dir, closes ? closes : "");
+	r->held_before = closes && FileHeld (held);
 	Cvar_Set ("host_assets", (char *)then);
 	Com_BeginRedirect (1, r->console, sizeof (r->console), NamesFlush);
 	r->returned = KP_AssetSourcesReassemble ();
 	Com_EndRedirect ();
+	LogEvents (events, r->events, sizeof (r->events));
+	r->stale = CM_SourcesStale ();
+	r->held_after = closes && FileHeld (held);
 	if (FS_SourcesActive ())
 		base = FS_FileGamedir ("look.txt") - 1;
 	for (n = c->names, i = 0; i < c->count; i++, n += strlen (n) + 1)
@@ -595,8 +701,8 @@ static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, 
 static void Run_Vfs (const char *name, const char *file, const char *line)
 {
 	static casefolder_t	c;
-	reassembled_t	then = { 0 };
-	char		path[MAX_OSPATH], looked[2048], *n, *found = NULL;
+	reassembled_t	then = { 0 }, later = { 0 };
+	char		path[MAX_OSPATH], looked[2048], closes[MAX_QPATH], *n, *found = NULL;
 	size_t		found_size = 0;
 	int			i, base = fs_gamedir_rank;
 	const char	*v;
@@ -625,21 +731,32 @@ static void Run_Vfs (const char *name, const char *file, const char *line)
 		VfsName (n, base, lengthonly, &found, &found_size);
 	}
 	Com_EndRedirect ();
+	snprintf (closes, sizeof (closes), "%s", (v = ArgOf (line, "closes")) ? v : "");		// ArgOf's value is overwritten by the next
 	if ((v = ArgOf (line, "then")) != NULL && c.assets)
-		Reassemble (&c, v, lengthonly, &then);
+		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, &then);
+	if ((v = ArgOf (line, "later")) != NULL && then.done)
+		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, &later);
 	CaseEnd (&c);
 	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", c.stats);
 	if (c.assets && then.done)
 	{
-		fprintf (results, " then=\"%s\" returned=%d", then.found ? then.found : "-", then.returned);
+		fprintf (results, " then=\"%s\" returned=%d stale=%d held=%d%d", then.found ? then.found : "-", then.returned,
+			then.stale, then.held_before, then.held_after);
 		WriteQuoted ("reassembled", then.console);
-		free (then.found);
+		WriteQuoted ("events", then.events);
+		if (later.done)
+		{
+			fprintf (results, " later=\"%s\" laterreturned=%d laterheld=%d%d", later.found ? later.found : "-", later.returned,
+				later.held_before, later.held_after);
+		}
 	}
 	WriteQuoted ("built", c.built);
 	WriteQuoted ("looked", looked);
 	WriteQuoted ("path", c.shown);
 	fprintf (results, "\n");
 	free (found);
+	free (then.found);
+	free (later.found);
 	FS_SetGamedir ("");
 }
 
@@ -1096,6 +1213,7 @@ void Loader_RunSound (FILE *results, const char *name, const char *file);
 void Loader_RunSoundAsync (FILE *results, const char *name, const char *sound, const char *spec);
 void Loader_RunSoundReassemble (FILE *results, const char *name, const char *sound, const char *spec, const char *then,
 	qboolean map);
+void Loader_RunSoundModel (FILE *results, const char *name, const char *spec, const char *then);
 
 // the sound loader thread's load and the main thread's of the sound sound= (the file's own name when not given), with the asset
 // sources assets= lays down (sound.c)
@@ -1122,6 +1240,17 @@ static void RunSoundReassemble (const char *line, const char *name, const char *
 	Loader_RunSoundReassemble (results, name, sound, spec, then, ArgOf (line, "map") != NULL);
 }
 
+// the sound a player's model gives before and after a reassembly with the spec then= (sound.c)
+static void RunSoundModel (const char *line, const char *name)
+{
+	char		spec[MAX_LINE], then[MAX_LINE];
+	const char	*v;
+
+	snprintf (spec, sizeof (spec), "%s", (v = ArgOf (line, "assets")) ? v : "");
+	snprintf (then, sizeof (then), "%s", (v = ArgOf (line, "then")) ? v : "");
+	Loader_RunSoundModel (results, name, spec, then);
+}
+
 // one case of the manifest line by its loader; false when the loader is not one of kphost's
 static qboolean RunCase (const char *line, const char *loader, const char *name, const char *file)
 {
@@ -1130,6 +1259,8 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 
 	if (!strcmp (loader, "cmap"))
 		Run_Cmap (name, file);
+	else if (!strcmp (loader, "mapcheck"))
+		Run_MapCheck (name, file, line);
 	else if (!strcmp (loader, "cmap_cache"))
 		Run_CmapCache (name, file);
 	else if (!strcmp (loader, "cmap_gamedir"))
@@ -1171,6 +1302,8 @@ static qboolean RunCase (const char *line, const char *loader, const char *name,
 		RunSoundAsync (line, name, file);
 	else if (!strcmp (loader, "sound_reassemble"))
 		RunSoundReassemble (line, name, file);
+	else if (!strcmp (loader, "sound_model"))
+		RunSoundModel (line, name);
 	else
 		return false;
 	return true;

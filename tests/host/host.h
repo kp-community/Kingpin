@@ -62,6 +62,7 @@ int		Loader_RunCases (const char *manifest_path, const char *out_path, const cha
 // loaders/assets.c: the host's asset sources, registered before the engine starts with the spec a scenario names
 void	Assets_SetSpec (const char *spec);
 void	Assets_Register (void);
+void	Assets_AddCommands (void);	// host_assets, host_reassemble, host_look (a server scenario with sources has no renderer to add them)
 
 // main.c
 const char	*Host_Scene (void);	// the scene's text (kphost --scene), or the server scenario's (kphost --server), or NULL

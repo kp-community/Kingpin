@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL), and
  * its size ends at MapRegistering, as a module built before AssetSourcesChanged was added (the test of compatibility,
- * KP-RFC 0001 section 8.2): that call is not made for it. It
+ * KP-RFC 0001 section 8.2): its AssetSourcesChanged, set beyond that size, must never be called (it prints a line the tests
+ * fail on). It
  * registers a frame event, a screen layer, a line of the Options menu for the layer and a line of Customize Controls
  * for a key held down (+example_zoom and -example_zoom), and asset sources, and removes none of them at Shutdown, which
  * upstream does (the two commands it removes itself). Its asset source goes at the end of the list and supplies assets of the server's origin: example_second.cfg, a script (found only
@@ -354,6 +355,12 @@ static void EXAMPLE_SecondGameFolderChanged (void)
 	Com_Printf ("downstream: example_second gamefolder\n");
 }
 
+// beyond the size the module claims: a call made for it is a failure of the member test (KP_HAS)
+static void EXAMPLE_SecondAssetSourcesChanged (void)
+{
+	Com_Printf ("downstream: example_second sourceschanged\n");
+}
+
 const kpmodule_t	EXAMPLE_SecondEngineModule = {
 	// KPMODULE_INIT is the size of this header's kpmodule_t; a module built before AssetSourcesChanged was added has the
 	// size that ends at MapRegistering
@@ -361,4 +368,5 @@ const kpmodule_t	EXAMPLE_SecondEngineModule = {
 	.Startup = EXAMPLE_SecondStartup,
 	.Shutdown = EXAMPLE_SecondShutdown,
 	.GameFolderChanged = EXAMPLE_SecondGameFolderChanged,
+	.AssetSourcesChanged = EXAMPLE_SecondAssetSourcesChanged,
 };

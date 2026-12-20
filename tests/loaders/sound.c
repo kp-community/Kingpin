@@ -191,3 +191,35 @@ void Loader_RunSoundReassemble (FILE *results, const char *name, const char *sou
 	FS_SetGamedir ("");
 	Cvar_Set ("s_async", saved);
 }
+
+// The sound a player's model gives (S_RegisterSexedSound, with custom model sounds on) before and after a reassembly that brings
+// sound/actors/player/<model>/<base>: the existence of the model's sound is cached, and the reassembly clears the cache. then is
+// the spec after the call; what it returned and the names of the two sounds are written
+struct sfx_s *S_RegisterSexedSound (entity_state_t *ent, char *base);	// snd_dma.c; not in sound.h
+
+void Loader_RunSoundModel (FILE *results, const char *name, const char *spec, const char *then)
+{
+	static const char	base[] = "*pain25_1.wav";
+	char		before[MAX_QPATH], after[MAX_QPATH];
+	int			returned;
+	entity_state_t	ent;
+	cvar_t		*models = Cvar_Get ("s_models", "1", 0);
+	char		saved[32];
+
+	snprintf (saved, sizeof (saved), "%s", models->string);
+	Cvar_Set ("s_models", "1");
+	Assets_Setup (spec, "main");
+	memset (&ent, 0, sizeof (ent));
+	ent.number = 1;
+	strcpy (cl.configstrings[CS_PLAYERSKINS], "bob\\mdlx/skin");
+	snprintf (before, sizeof (before), "%s", S_RegisterSexedSound (&ent, (char *)base)->name);
+	Cvar_Set ("host_assets", (char *)then);
+	returned = KP_AssetSourcesReassemble ();
+	snprintf (after, sizeof (after), "%s", S_RegisterSexedSound (&ent, (char *)base)->name);
+	cl.configstrings[CS_PLAYERSKINS][0] = 0;
+	cl.map_check = false;
+	fprintf (results, "result %s verdict=ok returned=%d before=%s after=%s\n", name, returned, before, after);
+	Assets_Teardown ();
+	FS_SetGamedir ("");
+	Cvar_Set ("s_models", saved);
+}

@@ -3146,6 +3146,10 @@ HELLO_LOOK = "host_look x.txt=5:2cf24dba"
 MEM_MODEL = "mem~models/gen/hsonly.md2~L~data|src~0"
 # the host's memory source supplying a map of the map's name, which is not the map's file
 MEM_OTHER_MAP = f"mem~maps/{MAP}.bsp~L~another|src~0"
+# the host's memory source passing the map's own file on (made from the asset the sources after it have)
+MEM_SAME_MAP = f"read~maps/{MAP}.bsp~L~maps/{MAP}.bsp|src~0"
+# the host's memory source with the map's name whose load fails: the file is as good as hidden
+MEM_HIDDEN_MAP = f"mem~maps/{MAP}.bsp~L~x~bad=zero|src~0"
 
 
 @scene
@@ -3213,5 +3217,58 @@ def reassemble_handshake() -> Scene:
         "host_reassemble 1",
         "host_regs 1",
         "host_look models/gen/hsonly.md2=4:3a6eb079",
+    ]
+    return s
+
+
+@scene
+def reassemble_handshake_portal() -> Scene:
+    """The list is assembled again when the client is connected and has not begun its precache, on a listen server with
+    an area portal open (the far room's entity is in the frames): the client's load of the map keeps the server's map,
+    so the portal stays as it was, and the map's file in the new list, the same bytes, passes the check of the
+    registration that follows."""
+    s = new(reassemble_handshake_portal, frames=300)
+    s.sv(0, "spawn", 3, BOX, 384, 128, 0)
+    s.sv(0, "spawn", 4, TWOBOX, 160, 128, 0)
+    s.sv(0, "portal", 1, "open")
+    s.cl(2, f"host_assets {MEM_SAME_MAP}")
+    s.cl(3, "host_reassemble")
+    s.cl(250, "host_regs")
+    s.cl(250, "host_state")
+    s.prints += ["host_reassemble 1", "host_regs 1", "host_state client 4 server 2"]
+    return s
+
+
+@scene
+def reassemble_handshake_map_mismatch() -> Scene:
+    """The list is assembled again at the handshake of a listen game with a source that supplies another file under the
+    map's name. The client's load of the map keeps the server's map, so the load itself passes; the check of the file in
+    the new list, which the registration makes, ends the connection, and the server this program runs stops too."""
+    s = new(reassemble_handshake_map_mismatch, frames=300)
+    s.sv(0, "portal", 1, "open")
+    s.cl(2, f"host_assets {MEM_OTHER_MAP}")
+    s.cl(3, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: -642894682 != '1188982516'",
+        "host_state client 1 server 0",
+    ]
+    return s
+
+
+@scene
+def reassemble_map_hidden() -> Scene:
+    """The list is assembled again with a source that hides the map's file (the source has the name and cannot load it):
+    the file is missing, which the check of the registration counts as a mismatch, so the connection ends with the same
+    message and the server this program runs stops."""
+    s = new(reassemble_map_hidden, frames=300)
+    s.cl(100, f"host_assets {MEM_HIDDEN_MAP}")
+    s.cl(101, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: 0 != '1188982516'",
+        "host_state client 1 server 0",
     ]
     return s

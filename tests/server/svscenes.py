@@ -709,6 +709,42 @@ def download_assets() -> Scenario:
 
 
 @scenario
+def download_assets_reassembled() -> Scenario:
+    """The same asks as download_assets, after the list of sources is assembled again (a console command of the host, as
+    a module's call is): the source that held nothing the client asks for now holds the map, the picture and the
+    models, and the server still sends none of a module's assets, whatever their type, and sends the loose files as
+    before."""
+    s = new(download_assets_reassembled, 6000)
+    s.sources("mem~x.txt~L~nothing%20asked", "src~0")
+    s.op(
+        400,
+        "host_assets mem~maps/gen_modmap.bsp~L~a%20map|mem~pics/gen_modpic.tga~L~a%20picture|"
+        "mem~models/gen/modmodel.md2~S~a%20model|mem~pics/gen_panel.tga~L~shadows%20a%20loose%20file|src~0",
+    )
+    s.op(450, "host_reassemble")
+    c = s.client(500)
+    c.move(1000)
+    for text in (
+        "download maps/gen_modmap.bsp",
+        "download pics/gen_modpic.tga",
+        "download models/gen/modmodel.md2",
+        "download pics/gen_panel.tga",
+        "download5 maps/gen_modmap.bsp 0",
+        "download5 pics/gen_modpic.tga 0",
+        "download5 models/gen/modmodel.md2 0",
+        "download5 pics/gen_panel.tga 0",
+        "download5 pics/gen_icon.tga 0",
+        "nextdl2 1",
+        "download pics/nothere.tga",
+    ):
+        c.move(100)
+        c.cmd(text)
+    c.move(100)
+    s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
 def loss() -> Scenario:
     """Two clients walk for ten seconds while datagrams are lost, repeated, swapped and delayed in both directions, and
     all the datagrams of the server to one client are lost for three seconds, more than the frames the server keeps.

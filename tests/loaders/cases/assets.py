@@ -841,6 +841,108 @@ def reassemble_cases() -> Iterator[Case]:
     )
 
 
+def reassemble_list_cases() -> Iterator[Case]:
+    """what a reassembly lays and takes away: a pack, the server-origin filter, and the order of what it does"""
+    pack_files = {"models/x/a.md2": b"model", "scripts/s.cfg": b"script"}
+    ins = Pak([Entry(n, d) for n, d in pack_files.items()])
+    other = mem("z.txt", LOCAL, "z")
+    yield make(
+        "assets.reassemble.pack_in_and_out",
+        "SRC-08",
+        "a pak a reassembly inserts is found and held open; the next reassembly without it closes it (the file is "
+        "not held any more) and its files are gone",
+        "vfs",
+        {
+            "found": items(("models/x/a.md2", -1, -1, "-"), ("scripts/s.cfg", -1, -1, "-")),
+            "then": items(("models/x/a.md2", 2, 5, "L"), ("scripts/s.cfg", 2, 6, "L")),
+            "returned": "1",
+            "held": "01",
+            "later": items(("models/x/a.md2", -1, -1, "-"), ("scripts/s.cfg", -1, -1, "-")),
+            "laterreturned": "1",
+            "laterheld": "10",
+            "failed": "0",
+        },
+        spec(other, src(0)),
+        look=list(pack_files),
+        more={"ins.pak": ins.build()},
+        args={
+            "then": spec(other, pack(0, "ins.pak", LOCAL), src(0)),
+            "later": spec(other, src(0)),
+            "closes": "ins.pak",
+        },
+    )
+    names = ["scripts/y.cfg", "scripts/m.cfg", "models/x/y.md2", "models/x/m.md2"]
+    yield make(
+        "assets.reassemble.server_filter_holds",
+        "SRC-08",
+        "after a reassembly the server-origin filter holds as at the first assembly: a config file of a folder or a "
+        "source with the server's origin is found only by exec, a model file by every lookup",
+        "vfs",
+        {
+            "found": items(*((n, -1, -1, "-") for n in names)),
+            "then": items(
+                ("scripts/y.cfg", -1, -1, "S"),
+                ("scripts/m.cfg", -1, -1, "S"),
+                ("models/x/y.md2", 2, 4, "S"),
+                ("models/x/m.md2", 2, 4, "S"),
+            ),
+            "returned": "1",
+            "failed": "0",
+        },
+        spec(other, src(0)),
+        look=names,
+        more={"sdir/scripts/y.cfg": b"yyyy", "sdir/models/x/y.md2": b"yyyy"},
+        args={
+            "then": spec(
+                folder(0, "sdir", SERVER),
+                mem("scripts/m.cfg", SERVER, "mmmm"),
+                mem("models/x/m.md2", SERVER, "mmmm"),
+                src(0),
+            )
+        },
+    )
+    yield make(
+        "assets.reassemble.order",
+        "SRC-08",
+        "what a reassembly makes of the log, in order: its own event, the registration's assembly, the renderer's "
+        "image free; no game-folder event, and the collision map is marked to read its file again",
+        "vfs",
+        {
+            "found": items(("a.txt", 1, 3, "L")),
+            "then": items(("a.txt", 1, 6, "L")),
+            "returned": "1",
+            "stale": "1",
+            "events": r"re:^fs\.sources\.reassemble host\.assets\.assembling host\.freeimages $",
+            "failed": "0",
+        },
+        spec(mem("a.txt", LOCAL, "one"), src(0)),
+        look=["a.txt"],
+        args={"then": spec(mem("a.txt", LOCAL, "second"), src(0))},
+    )
+    yield Case(
+        "assets.reassemble.model_sound_cache",
+        "SRC-08",
+        "the existence of a player model's own sound is cached; a reassembly whose source brings the sound clears the "
+        "cache: the model's sound is found after it, the male's before",
+        b"",
+        None,
+        "n/a",
+        engine=Ok(
+            {
+                "returned": "1",
+                "before": "actors/player/male/pain25_1.wav",
+                "after": "actors/player/mdlx/pain25_1.wav",
+            }
+        ),
+        engine_loader="sound_model",
+        path="sound/mem/modelsnd.dat",
+        args={
+            "assets": spec(other, src(0)),
+            "then": spec(memfile("sound/actors/player/mdlx/pain25_1.wav", LOCAL, "sound/mem/modelsnd.dat"), src(0)),
+        },
+    )
+
+
 def reassemble_map_case() -> Case:
     """a map loaded with flushmap 0, then the memory source supplies another map under its name and the list is
     assembled again: the collision map reads the name again, so the load that follows is the new file"""
@@ -860,6 +962,41 @@ def reassemble_map_case() -> Case:
         ),
         engine_loader="cmap_reassemble",
         extras={"alt": other},
+    )
+
+
+def map_check_cases() -> Iterator[Case]:
+    """the check of the map's file the registration makes after a change of the sources, for a client of another
+    program's server (this program runs none): a drop ends the connection and leaves this program with no server to
+    stop"""
+    data = bsp_base().build()
+
+    def case(name: str, doc: str, args: Mapping[str, str], expected: Mapping[str, str]) -> Case:
+        return Case(
+            f"assets.reassemble.map_check_{name}",
+            "SRC-08",
+            doc,
+            data,
+            None,
+            "n/a",
+            engine=Ok({"server": "00", **expected}),
+            engine_loader="mapcheck",
+            args=args,
+        )
+
+    yield case("same", "the file is the server's: the check passes", {"sum": "file"}, {"dropped": "0"})
+    yield case(
+        "differs",
+        "the file is not the one the server checked: the connection ends with the precache's message, and no server of "
+        "this program is involved",
+        {"sum": "7"},
+        {"dropped": "1", "msg": "re:^Local map version differs from server: -?[0-9]+ != '7'"},
+    )
+    yield case(
+        "missing",
+        "the file is not there (a source hides it): the same message, with checksum 0",
+        {"sum": "7", "missing": "1"},
+        {"dropped": "1", "msg": "re:^Local map version differs from server: 0 != '7'"},
     )
 
 
@@ -939,4 +1076,6 @@ def cases() -> Iterator[Case]:
     yield from read_cases()
     yield from reassemble_cases()
     yield from reassemble_sound_cases()
+    yield from reassemble_list_cases()
+    yield from map_check_cases()
     yield reassemble_map_case()

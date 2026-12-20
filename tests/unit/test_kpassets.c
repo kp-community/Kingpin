@@ -2010,14 +2010,16 @@ static void test_reassembly (void)
 		TEST_CHECK (ra_answer[i] == FS_RA_REFUSED && ra_problem[i] && strstr (ra_problem[i], "during an assembly or a source's call"));
 	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
 
-	// the notifying counter counts; the reset clears it
+	// the notifying counter counts, and a game-folder change (which asks FS_SourcesBusy) is refused while it is above none; the
+	// reset clears it
 	FS_SourcesNotifying (1);
 	FS_SourcesNotifying (1);
+	TEST_CHECK (FS_SourcesBusy ());
 	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED && strstr (p, "told of a change"));
 	FS_SourcesNotifying (0);
-	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);
+	TEST_CHECK (FS_SourcesBusy () && FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);
 	FS_SourcesNotifying (0);
-	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
+	TEST_CHECK (!FS_SourcesBusy () && FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
 	FS_SourcesNotifying (0);		// an unmatched 0 does not go below none
 	FS_SourcesNotifying (1);
 	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);

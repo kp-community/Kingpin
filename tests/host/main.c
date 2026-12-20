@@ -513,6 +513,8 @@ static void StartEngine (void)
 		Assets_Register ();
 	}
 	Qcommon_Init (engine_argc, engine_argv);
+	if (assets_spec)
+		Assets_AddCommands ();		// the client's renderer adds them in a scene; a server has none (host_assets, host_reassemble, host_look)
 }
 
 // the frames, until Sys_Quit; false when the run failed first

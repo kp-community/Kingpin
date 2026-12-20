@@ -217,6 +217,16 @@ static void Host_BeginRegistration (char *map)
 	host_begin_registration (map);
 }
 
+static void	(*host_free_images) (void);
+static int	host_frees;
+
+// the call is a debug event of the log, so that a test sees where in a change of the sources it comes
+static void Host_FreeImages (void)
+{
+	KPLOG (LA_RENDER, LL_DEBUG, "host.freeimages", "n=%d", ++host_frees);
+	host_free_images ();
+}
+
 static void Host_Regs_f (void)
 {
 	Com_Printf ("host_regs %d\n", host_registrations);
@@ -275,6 +285,8 @@ void VID_Init (void)
 		Com_Error (ERR_FATAL, "the null renderer did not start");
 	host_begin_registration = re.BeginRegistration;
 	re.BeginRegistration = Host_BeginRegistration;
+	host_free_images = re.FreeImages;
+	re.FreeImages = Host_FreeImages;
 }
 
 void VID_Shutdown (void)

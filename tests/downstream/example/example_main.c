@@ -28,7 +28,9 @@ See the GNU General Public License for more details.
  * are refused; the command example_detach reaches KP_AssetSourcesRemove (the tests do not run it: they look at the
  * registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
  * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
- * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned.
+ * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned; the places
+ * setgame_gamefolder and setgame_sourceschanged make it change the game folder from there, which upstream refuses too
+ * (the line says 0 when the folder is as it was).
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -145,7 +147,8 @@ static const kpassetsource_t	EXAMPLE_AssetSource = { KPASSETSOURCE_INIT, .label 
 static int	EXAMPLE_AssetHandle;
 
 // the places example_refuse arms: a reassembly is asked for once from each, where upstream refuses it
-enum { EXAMPLE_FROM_MAPREGISTERING = 1, EXAMPLE_FROM_HUD = 2, EXAMPLE_FROM_GAMEFOLDER = 4, EXAMPLE_FROM_SOURCESCHANGED = 8 };
+enum { EXAMPLE_FROM_MAPREGISTERING = 1, EXAMPLE_FROM_HUD = 2, EXAMPLE_FROM_GAMEFOLDER = 4, EXAMPLE_FROM_SOURCESCHANGED = 8,
+	EXAMPLE_SETGAME_GAMEFOLDER = 16, EXAMPLE_SETGAME_SOURCESCHANGED = 32 };
 static int	EXAMPLE_Armed;
 
 static void EXAMPLE_ReassembleFrom (int where, const char *name)
@@ -154,6 +157,20 @@ static void EXAMPLE_ReassembleFrom (int where, const char *name)
 		return;
 	EXAMPLE_Armed &= ~where;
 	Com_Printf ("downstream: example refused %s %d\n", name, KP_AssetSourcesReassemble ());
+}
+
+// a change of the game folder asked for, as a module does, by setting the game cvar (each place sets its own value) from one of
+// the calls that tell of a change of the sources: refused, so the folder stays
+static void EXAMPLE_SetGameFrom (int where, const char *name, char *folder)
+{
+	char	before[MAX_QPATH];
+
+	if (!(EXAMPLE_Armed & where))
+		return;
+	EXAMPLE_Armed &= ~where;
+	Com_sprintf (before, sizeof(before), "%s", Cvar_VariableString ("gamedir"));
+	Cvar_Set ("game", folder);
+	Com_Printf ("downstream: example refused setgame_%s %d\n", name, strcmp (before, Cvar_VariableString ("gamedir")) != 0);
 }
 
 static void EXAMPLE_AssetSourcesAssembling (void *user)
@@ -199,7 +216,8 @@ static void EXAMPLE_Refuse_f (void)
 {
 	static const struct { const char *name; int where; }	places[] = { { "mapregistering", EXAMPLE_FROM_MAPREGISTERING },
 		{ "hud", EXAMPLE_FROM_HUD }, { "gamefolder", EXAMPLE_FROM_GAMEFOLDER },
-		{ "sourceschanged", EXAMPLE_FROM_SOURCESCHANGED } };
+		{ "sourceschanged", EXAMPLE_FROM_SOURCESCHANGED }, { "setgame_gamefolder", EXAMPLE_SETGAME_GAMEFOLDER },
+		{ "setgame_sourceschanged", EXAMPLE_SETGAME_SOURCESCHANGED } };
 	int		i, j;
 
 	if (Cmd_FromServer ())
@@ -288,6 +306,7 @@ static void EXAMPLE_GameFolderChanged (void)
 	Com_Printf ("downstream: example gamefolder\n");
 #ifdef KP_HAVE_ASSET_SOURCES
 	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_GAMEFOLDER, "gamefolder");
+	EXAMPLE_SetGameFrom (EXAMPLE_SETGAME_GAMEFOLDER, "gamefolder", "kpdm_third");
 #endif
 }
 
@@ -296,6 +315,7 @@ static void EXAMPLE_AssetSourcesChanged (void)
 	Com_Printf ("downstream: example sourceschanged\n");
 #ifdef KP_HAVE_ASSET_SOURCES
 	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_SOURCESCHANGED, "sourceschanged");
+	EXAMPLE_SetGameFrom (EXAMPLE_SETGAME_SOURCESCHANGED, "sourceschanged", "kpdm_fourth");
 #endif
 }
 
