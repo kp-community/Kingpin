@@ -126,6 +126,54 @@ jobs:
           cmake --build build/${{ matrix.preset }}-downstream || exit /b 1
           ctest --test-dir build/${{ matrix.preset }}-downstream --output-on-failure --no-tests=error -j 4 -L downstream
 
+      # The 2.0 proof-of-concept package (job poc-package): what cmake --install lays out for the 64-bit engine and for
+      # kpgamehost.exe, uploaded by each job and merged into one artifact. Only for this repository's own pushes and
+      # pull requests (none from forks).
+      - name: Proof-of-concept package (stage)
+        if: >-
+          (matrix.preset == 'win64' || matrix.gamehost) && github.repository == 'kp-community/Kingpin' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\poc"
+          cmake --install build/${{ matrix.preset }} --prefix $out
+          if ($LASTEXITCODE) { exit 1 }
+          if ('${{ matrix.preset }}' -ne 'win64') { exit 0 }
+          Copy-Item LICENSE "$out\LICENSE.txt"
+          $readme = @'
+          Kingpin 2.0 proof of concept: the 64-bit engine with the 32-bit game host
+          =========================================================================
+
+          This is a test build from the continuous integration of kp-community/Kingpin, not a release.
+
+          What it is: the 64-bit engine (kingpin_kpc64.exe), its renderer (ref_kpc64.dll) and SDL3 (SDL3_kpc64.dll),
+          and kpgamehost.exe, a 32-bit program in which the 64-bit engine runs the original game's 32-bit gamex86.dll.
+          The engine starts kpgamehost.exe from its own folder when there is no 64-bit game library (gamex86_64.dll)
+          and the original gamex86.dll is there.
+
+          To play:
+          1. Unpack everything into a Kingpin 1.21 install folder, beside kingpin.exe (main\retail.cfg goes into the
+             main folder, in place of the one there). Nothing else is replaced: the original kingpin.exe keeps working.
+          2. Start kingpin_kpc64.exe.
+
+          Report problems on the pull request this build came from, with the engine's log if there is one.
+
+          The engine is free software under the GNU General Public License version 2 (LICENSE.txt); the source is at
+          https://github.com/kp-community/Kingpin. SDL3 is under its own licence (SDL3-LICENSE.txt).
+          '@
+          Set-Content "$out\README-POC.txt" ($readme -replace "`r?`n", "`r`n")
+
+      - name: Proof-of-concept package (upload)
+        if: >-
+          (matrix.preset == 'win64' || matrix.gamehost) && github.repository == 'kp-community/Kingpin' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/upload-artifact@v4
+        with:
+          name: poc-part-${{ matrix.preset }}
+          path: ${{ runner.temp }}/poc
+          if-no-files-found: error
+          retention-days: 1
+
       - name: clang-tidy on the lines the pull request changes
         if: github.event_name == 'pull_request' && matrix.preset == 'win32-release'
         shell: python
@@ -189,6 +237,23 @@ jobs:
 
           print(f"{len(sources)} file(s) checked, {found} finding(s) on changed lines.")
           sys.exit(1 if found else 0)
+
+  # The 2.0 proof-of-concept package: one zip a tester unpacks into a Kingpin 1.21 install, the win64 and win32-gamehost
+  # parts above merged (README-POC.txt in it says what it is). Kept apart so that it is easy to drop or generalise.
+  poc-package:
+    name: Proof-of-concept package (Windows x64 with the game host)
+    needs: windows
+    if: >-
+      github.repository == 'kp-community/Kingpin' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: kingpin-2.0-poc-windows-x64
+          pattern: poc-part-*
+          delete-merged: true
+          retention-days: 30
 
   linux:
     name: Linux (${{ matrix.preset }})
