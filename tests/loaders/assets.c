@@ -25,6 +25,12 @@ See the GNU General Public License for more details.
 //                                 "pak:NAME", the first pack of that name), asked only for the names that begin with PREFIX
 //   folder~INDEX~PATH~O           inserts the folder PATH (below the folder Assets_Setup got) with origin O
 //   pack~INDEX~PATH~O             the same for a pack file
+//   rawfolder~INDEX~PATH~O        inserts the folder PATH as it is (a text written as the memory bytes are), as a module writes it:
+//                                 relative to the base folder, or absolute
+//   rawpack~INDEX~PATH~O          the same for a pack file
+//   cwdfolder~INDEX~PATH~O        inserts the folder PATH below the folder Assets_Setup got, as the absolute path of the program's
+//   cwdpack~INDEX~PATH~O          folder (the same for a pack file)
+//   base~PATH                     the base folder is PATH below the folder Assets_Setup got until Assets_Teardown (give it first)
 //   move~FROM~TO                  moves the entry at FROM (an INDEX) to TO
 //   lookup~NAME                   asks FS_LoadFile for NAME, during the assembly (it must find nothing)
 //   set~NAME~VALUE                sets a variable (a run whose command line has no room for one more)
@@ -34,6 +40,12 @@ See the GNU General Public License for more details.
 // of the spec come before its other words, whatever their place, and are made again at each assembly.
 #include <stdatomic.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <direct.h>
+#define getcwd	_getcwd
+#else
+#include <unistd.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "../../client/client.h"
@@ -64,6 +76,7 @@ static int		handle;
 static char		base_dir[MAX_OSPATH];
 static char		fixed_spec[SPEC_MAX];	// not empty: the spec in place of the variable
 static char		last_game[MAX_QPATH];
+static char		saved_base[MAX_OSPATH];	// not empty: the base folder as it was before the spec's base word
 static _Thread_local int	not_main;		// set on a thread of the test's own (Assets_ThisIsAThread)
 
 static atomic_int	n_asm, n_has, n_load, n_release, n_thread;
@@ -344,6 +357,47 @@ static void InsertMem (int index, const char *prefix)
 		atomic_fetch_add (&n_failed, 1);
 }
 
+// the base folder is dir below the folder of the case, until the registration goes
+static void SetBase (const char *dir)
+{
+	char	path[MAX_OSPATH];
+
+	if (!saved_base[0])
+		snprintf (saved_base, sizeof(saved_base), "%s", Cvar_VariableString ("basedir"));
+	Com_sprintf (path, sizeof(path), "%s/%s", base_dir, dir);
+	Cvar_FullSet ("basedir", path, CVAR_NOSET);
+}
+
+static void RestoreBase (void)
+{
+	if (saved_base[0])
+		Cvar_FullSet ("basedir", saved_base, CVAR_NOSET);
+	saved_base[0] = 0;
+}
+
+// rawfolder, rawpack, cwdfolder and cwdpack: the path as written (or below the program's folder), the index and origin of the word
+static void InsertRaw (char **w)
+{
+	byte	text[MAX_OSPATH * 4];
+	char	path[MAX_OSPATH * 8], cwd[MAX_OSPATH * 2];
+	int		index = IndexOf (w[1]), ok = 0;
+
+	text[Unescape (text, w[2])] = 0;
+	if (!strncmp (w[0], "cwd", 3))
+	{
+		if (!getcwd (cwd, sizeof(cwd)))
+			cwd[0] = 0;
+		snprintf (path, sizeof(path), "%s/%s/%s", cwd, base_dir, (char *)text);
+	}
+	else
+		snprintf (path, sizeof(path), "%s", (char *)text);
+	if (index >= 0)
+		ok = !strcmp (w[0] + 3, "folder") ? KP_AssetSourceInsertFolder (index, path, OriginOf (w[3]))
+			: KP_AssetSourceInsertPack (index, path, OriginOf (w[3]));
+	if (!ok)
+		atomic_fetch_add (&n_failed, 1);
+}
+
 // the spec's word that does something to the list
 static void Operate (char **w, int n)
 {
@@ -352,6 +406,10 @@ static void Operate (char **w, int n)
 
 	if (!strcmp (w[0], "src") && n > 1)
 		InsertMem (IndexOf (w[1]), n > 2 ? w[2] : NULL);
+	else if (n > 3 && (!strcmp (w[0], "rawfolder") || !strcmp (w[0], "rawpack") || !strcmp (w[0], "cwdfolder") || !strcmp (w[0], "cwdpack")))
+		InsertRaw (w);
+	else if (!strcmp (w[0], "base") && n > 1)
+		SetBase (w[1]);
 	else if ((!strcmp (w[0], "folder") || !strcmp (w[0], "pack")) && n > 3)
 	{
 		index = IndexOf (w[1]);
@@ -447,6 +505,7 @@ void Assets_Teardown (void)
 	if (handle)
 		KP_AssetSourcesRemove (handle);
 	handle = 0;
+	RestoreBase ();
 	Cvar_Set ("host_assets", "");
 	FreeMem ();
 }

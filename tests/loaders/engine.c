@@ -398,8 +398,9 @@ static void EndAssets (qboolean used, char *stats, size_t size)
 static void PathLines (const char *dir, char *out, size_t size)
 {
 	static char	console[4096];
+	const char	*base = Cvar_VariableString ("basedir"), *shown;
 	char		*line;
-	size_t		n = strlen (dir);
+	size_t		n = strlen (dir), base_len = strlen (base);
 
 	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
 	Cmd_ExecuteString ("path");
@@ -407,8 +408,9 @@ static void PathLines (const char *dir, char *out, size_t size)
 	out[0] = 0;
 	for (line = strtok (console, "\n"); line; line = strtok (NULL, "\n"))
 	{
-		const char	*shown = line;
-
+		if (!strncmp (line, base, base_len) && line[base_len] == '/')		// a path a module gave is below the base folder
+			line += base_len + 1;
+		shown = line;
 		if (!strncmp (line, dir, n) && (!line[n] || line[n] == '/' || line[n] == ' '))
 			shown = line[n] == '/' ? line + n + 1 : ".";
 		else if (!strstr (line, "module source") && strncmp (line, "-----", 5))

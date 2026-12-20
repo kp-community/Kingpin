@@ -87,9 +87,13 @@ See the GNU General Public License for more details.
  * source; it is refused, with one line and 0, for a size below the end of Load or above sizeof (kpassetsource_t),
  * a NULL Has or Load, a label that is not 1 to 31 printable characters without spaces, and a prefix that breaks the rule
  * of its member. A module built with this header is refused by an engine whose header is older, because the size of its
- * struct is larger than that engine's. KP_AssetSourceInsertFolder
- * and KP_AssetSourceInsertPack take a path on this computer (with '/', at most MAX_OSPATH - 11 characters, no control
- * characters) and a KP_ORIGIN_* value; the pack is refused when it is not a pack file upstream accepts (the line says
+ * struct is larger than that engine's. KP_AssetSourceInsertFolder and KP_AssetSourceInsertPack take a path on this
+ * computer (with '/', no control characters) and a KP_ORIGIN_* value. The supported form is a path relative to the base
+ * folder, such as "crash/x_extra.pak": the engine puts the base folder in front of it, so a module must not. A path
+ * that starts with '/' or a backslash, or has ':' as its second character, is absolute and is accepted as it is. A
+ * trailing '/' is dropped. The path as the engine opens it (the base folder, '/' and the path, or the absolute path) is
+ * at most 117 characters (MAX_OSPATH - 11), as the game's own folders are; a longer one is refused with one line that
+ * gives it, its length and the limit. The pack is refused when it is not a pack file upstream accepts (the line says
  * why), the folder when it does not exist.
  *
  * Order: the registrations' AssetSourcesAssembling calls in the order they registered (the order of the outside

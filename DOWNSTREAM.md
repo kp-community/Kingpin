@@ -188,3 +188,7 @@ Asset sources, `kpassetsource_t` gains `prefix` after `Release`: a module source
 asked for (case aside), and a lookup skips it for any other name without calling it; `kpassetsourceinfo_t` gains `prefix`
 after `name`. The size of `kpassetsource_t` is larger, so a module built with this header is refused by an engine whose
 header does not have the member; a module built with the older header sets no prefix and is asked for every name.
+
+Asset sources, `KP_AssetSourceInsertFolder` and `KP_AssetSourceInsertPack`: a path that is not absolute is taken from the base
+folder (`"crash/x_extra.pak"`), so a module does not put the base folder in front of it; an absolute path is accepted as it is.
+The bound on the path as opened (117 characters) applies to that result.

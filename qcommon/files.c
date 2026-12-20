@@ -978,6 +978,11 @@ static qboolean FS_PathTooLong (const char *path, int suffix)
 	return strlen (path) + suffix + 10 >= MAX_OSPATH;
 }
 
+qboolean FS_PathIsAbsolute (const char *path)
+{
+	return path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+}
+
 void FS_CheckPathLength (const char *what, const char *path, int suffix)
 {
 	if (FS_PathTooLong (path, suffix))
@@ -1549,8 +1554,35 @@ static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
 	return 1;
 }
 
+// the path a module named, as the game's own folders are: with no trailing '/', an absolute path as it is, any other below the
+// base folder. 1 and the result in out; else 0 and a line says why. The bound is the game folders' own, on the result
+static int FS_UpResolve (const char *path, char *out, size_t size)
+{
+	size_t		len = strlen (path);
+	int			total;
+
+	while (len && path[len - 1] == '/')
+		len--;
+	if (!len)
+	{
+		Com_Printf ("asset sources: the path is empty\n");
+		return 0;
+	}
+	if (FS_PathIsAbsolute (path))
+		total = snprintf (out, size, "%.*s", (int)len, path);
+	else
+		total = snprintf (out, size, "%s/%.*s", fs_basedir->string, (int)len, path);
+	if (total >= (int)size || FS_PathTooLong (out, 0))
+	{
+		Com_Printf ("asset sources: the path \"%s\" has %i characters, the limit is %i\n", out, total, MAX_OSPATH - 11);
+		return 0;
+	}
+	return 1;
+}
+
 // opens the folder or pak a module named: the path as the game's own are (the names on disk, no longer than a game folder's, no
-// control characters), a pak by FS_LoadPackFile with its checks. A line says why not
+// control characters), a path that is not absolute taken from the base folder, a pak by FS_LoadPackFile with its checks. A line
+// says why not
 static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t *e)
 {
 	char			disk[MAX_OSPATH];
@@ -1558,18 +1590,14 @@ static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t
 	pack_t			*pak = NULL;
 	const char		*c;
 
-	if (!path[0] || FS_PathTooLong (path, 0))
-	{
-		Com_Printf ("asset sources: the path \"%s\" is empty or longer than %i characters\n", path, MAX_OSPATH - 11);
+	if (!FS_UpResolve (path, disk, sizeof(disk)))
 		return 0;
-	}
-	for (c = path ; *c ; c++)
+	for (c = disk ; *c ; c++)
 		if ((unsigned char)*c < ' ' || *c == 0x7f)
 		{
 			Com_Printf ("asset sources: a path with control characters is refused\n");
 			return 0;
 		}
-	strcpy (disk, path);
 	FS_CasePath (disk);
 	if (!FS_FileExists (disk))
 	{

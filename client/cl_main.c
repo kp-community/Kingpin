@@ -1064,7 +1064,7 @@ static qboolean CL_ServerListPath (char *path, int size)
 
 	if (!cv->string[0])
 		return false;
-	if (cv->string[0] == '/' || cv->string[0] == '\\' || (cv->string[0] && cv->string[1] == ':'))
+	if (FS_PathIsAbsolute (cv->string))
 		Com_sprintf (path, size, "%s", cv->string);
 	else
 		Com_sprintf (path, size, "%s/%s", fs_basedir->string, cv->string);

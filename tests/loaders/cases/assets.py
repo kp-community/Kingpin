@@ -25,7 +25,23 @@ from dataclasses import replace
 from loaders.cases import Case, Ok
 from loaders.cases.pak import make as pak_make
 from loaders.formats import wav
-from loaders.formats.memsource import LOCAL, SERVER, folder, lookup, mem, memfile, move, pack, read, spec, src
+from loaders.formats.memsource import (
+    LOCAL,
+    SERVER,
+    base,
+    cwd_pack,
+    folder,
+    lookup,
+    mem,
+    memfile,
+    move,
+    pack,
+    raw_folder,
+    raw_pack,
+    read,
+    spec,
+    src,
+)
 from loaders.formats.pak import Entry, Pak, found, sha8
 from loaders.formats.vorbis import silence
 
@@ -712,6 +728,77 @@ def sound_cases() -> Iterator[Case]:
     )
 
 
+# ---- SRC-03: the path of an inserted folder or pak, and the name of a folder ----
+
+BOUND = 117  # MAX_OSPATH - 11: the longest path as the engine opens it
+
+
+def path_cases() -> Iterator[Case]:
+    ins_files = {"models/x/a.md2": b"model", "scripts/s.cfg": b"script", "x.dll": b"program"}
+    ins = Pak([Entry(n, d) for n, d in ins_files.items()])
+    opened = {"files": found(list(ins_files.items())), "exec": "-", "looked": "", **SAFE}
+    refused = {"files": "-", "exec": "-", "failed": "1"}
+    yield make(
+        "assets.path.relative_to_the_base_folder",
+        "SRC-03",
+        "a path that is not absolute is taken from the base folder (here a folder of the case, not the program's own)",
+        "pak",
+        opened,
+        spec(base("bd"), raw_pack(0, "ins.pak", LOCAL)),
+        look=list(ins_files),
+        more={"bd/ins.pak": ins.build()},
+    )
+    yield make(
+        "assets.path.absolute",
+        "SRC-03",
+        "an absolute path is opened as it is",
+        "pak",
+        opened,
+        spec(cwd_pack(0, "ins.pak", LOCAL)),
+        look=list(ins_files),
+        more={"ins.pak": ins.build()},
+    )
+    yield make(
+        "assets.path.trailing_slash",
+        "SRC-03",
+        "a folder given with trailing slashes is opened",
+        "vfs",
+        {"found": items(("a.txt", 2, 4, "L")), **SAFE},
+        spec(base("bd"), raw_folder(0, "sub/dir//", LOCAL)),
+        look=["a.txt"],
+        more={"bd/sub/dir/a.txt": b"ins!"},
+    )
+    yield make(
+        "assets.path.empty",
+        "SRC-03",
+        "an empty path (and one of slashes only) is refused with a line of its own",
+        "pak",
+        {**refused, "built": "re:the path is empty", "failed": "2"},
+        spec(raw_pack(0, "", LOCAL), raw_folder(0, "//", LOCAL)),
+        look=["models/x/a.md2"],
+    )
+    long = "d" * (BOUND - 2 - 4) + ".pak"  # with "./" in front: BOUND characters
+    yield make(
+        "assets.path.at_the_bound",
+        "SRC-03",
+        "a path whose resolved form has the most characters allowed passes the bound (the file is not there)",
+        "pak",
+        {**refused, "built": "re:does not exist"},
+        spec(raw_pack(0, long, LOCAL)),
+        look=["models/x/a.md2"],
+    )
+    yield make(
+        "assets.path.past_the_bound",
+        "SRC-03",
+        "a path whose resolved form has one character more is refused, with the resolved path, its length and the "
+        "limit",
+        "pak",
+        {**refused, "built": f"re:the path +./{long}x +has {len(long) + 3} characters, the limit is {BOUND}"},
+        spec(raw_pack(0, long + "x", LOCAL)),
+        look=["models/x/a.md2"],
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from sound_cases()
     yield from order_cases()
@@ -719,6 +806,7 @@ def cases() -> Iterator[Case]:
     yield from origin_cases()
     yield from bad_cases()
     yield from insert_cases()
+    yield from path_cases()
     yield from stream_cases()
     yield from gamedir_cases()
     yield from gamedir_removed_cases()
