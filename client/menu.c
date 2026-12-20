@@ -160,6 +160,7 @@ static void DMFlagCallback( void *self );
 static qboolean PlayerConfig_ScanDirectories( void );
 static void FreeFileList( char **list, int n );
 static int pmicmpfnc( const void *_a, const void *_b );
+static const char *M_MenuName (void (*draw) (void));
 
 void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
@@ -181,6 +182,7 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 		m->handle = KP_ScreenLayerAddUpstream (&m_layer, m);
 		if (!m->handle)
 			return;
+		KP_ScreenLayerName (m->handle, M_MenuName (draw));
 		m_nummenus++;
 	}
 
@@ -4822,4 +4824,31 @@ Whether one of upstream's menus is on top of the menu stack (a module's layer ma
 qboolean M_MenuShown (void)
 {
 	return cls.key_dest == key_menu && M_TopMenu () != NULL;
+}
+
+// the menus' names in the input log (kpscreen.h); a menu not listed has none, and the log calls it "menu"
+static const struct
+{
+	void		(*draw) (void);
+	const char	*name;
+} m_names[] =
+{
+	{ M_Main_Draw, "main" }, { Game_MenuDraw, "game" }, { LoadGame_MenuDraw, "loadgame" },
+	{ SaveGame_MenuDraw, "savegame" }, { M_Credits_MenuDraw, "credits" }, { Multiplayer_MenuDraw, "multiplayer" },
+	{ JoinServer_MenuDraw, "joinserver" }, { AddressBook_MenuDraw, "addressbook" },
+	{ StartServer_MenuDraw, "startserver" }, { DMOptions_MenuDraw, "dmoptions" },
+	{ PlayerConfig_MenuDraw, "playerconfig" }, { Options_MenuDraw, "options" }, { Keys_MenuDraw, "keys" },
+	{ VID_MenuDraw, "video" }, { M_Quit_Draw, "quit" },
+};
+
+static const char *M_MenuName (void (*draw) (void))
+{
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(m_names) / sizeof(m_names[0])); i++)
+	{
+		if (m_names[i].draw == draw)
+			return m_names[i].name;
+	}
+	return NULL;
 }
