@@ -2650,8 +2650,8 @@ void CL_GamedirChange (void)
 ===============
 CL_GamedirChanged
 
-After the game directory has changed: the images are freed (the fonts stay), so that they load again from the new
-one; a map in play is registered again before it is next drawn
+After the asset sources have changed: the images are freed (the fonts stay), so that they load again from the new
+sources; a map in play is registered again before it is next drawn and its sounds load again at once
 ===============
 */
 void CL_GamedirChanged (void)
@@ -2662,6 +2662,9 @@ void CL_GamedirChanged (void)
 	if (re.FreeImages)
 		re.FreeImages ();
 	cl.refresh_prepped = false;
+	cl.map_check = true;
+	if (cls.state == ca_active)
+		S_LoadAllSounds ();
 }
 
 

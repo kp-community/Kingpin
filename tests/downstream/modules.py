@@ -79,8 +79,9 @@ DEMO = "kpdm.dm2"  # a demo that only registers a map (demo())
 DEMO_ENDED = "kpdm: the demo has ended"  # echoed by kpdm.cfg, which the demo's end runs
 ENGINE_RUN_TIMEOUT = 120  # seconds, inside the tests' CTest timeout: the engine is stopped before this script
 DEMO_MAP = "maps/gen_rooms.bsp"  # a map of the replay tests' content
-# the calls each module leaves out (a member may be NULL)
-LEFT_OUT = {"example_second": {"renderer", "mapregistering", "r_assetsources", "r_mapregistering"}}
+# the calls each module leaves out (a member may be NULL; example_second is built as a module made before
+# AssetSourcesChanged was added, so that call is not made for it)
+LEFT_OUT = {"example_second": {"renderer", "mapregistering", "r_assetsources", "r_mapregistering", "sourceschanged"}}
 
 
 def greeting(lines: list[str]) -> str | None:
@@ -236,13 +237,15 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
     hello = ["example hello", *ASSET_CALLS] if modules else []
     # the sources are laid at start-up, again after the configuration files have run, and at the change of game folder,
     # the
-    # first module's before the second's, and the last before the modules' GameFolderChanged calls
+    # first module's before the second's, then each module's AssetSourcesChanged (the second was built before it
+    # existed and has none), and the last before the modules' GameFolderChanged calls
     want = [
         *each(modules, "startup"),
         *each(modules, "assetsources"),
         *hello,
         *each(modules, "assetsources"),
         *each(modules, "assetsources"),
+        *each(modules, "sourceschanged"),
         *each(modules, "gamefolder"),
         *hello,
         *each(modules, "shutdown", reverse=True),
@@ -306,13 +309,15 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         *ref("r_shutdown", reverse=True),
         *loaded,
         # KP-RFC 0001 section 8.2: the engine parts register a map before the renderer parts, and the renderer parts
-        # hear of a game-folder change before the engine parts; the asset sources are laid again for the new folder
-        # before
-        # either (the start-up's two assemblies come before the log file is open)
+        # hear of the change of the asset sources before the engine parts, whose GameFolderChanged follows their
+        # AssetSourcesChanged (the second module was built before that call existed and has none); the asset sources
+        # are laid again for the new folder before any of them (the start-up's two assemblies come before the log
+        # file is open)
         *each(modules, "mapregistering"),
         *ref("r_mapregistering"),
         *each(modules, "assetsources"),
         *ref("r_assetsources"),
+        *each(modules, "sourceschanged"),
         *each(modules, "gamefolder"),
         *each(modules, "shutdown", reverse=True),
         *ref("r_shutdown", reverse=True),

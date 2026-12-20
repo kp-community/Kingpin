@@ -232,6 +232,11 @@ static void EXAMPLE_GameFolderChanged (void)
 	Com_Printf ("downstream: example gamefolder\n");
 }
 
+static void EXAMPLE_AssetSourcesChanged (void)
+{
+	Com_Printf ("downstream: example sourceschanged\n");
+}
+
 static void EXAMPLE_MapRegistering (void)
 {
 	Com_Printf ("downstream: example mapregistering\n");
@@ -244,4 +249,5 @@ const kpmodule_t	EXAMPLE_EngineModule = {
 	.RendererLoaded = EXAMPLE_RendererLoaded,
 	.GameFolderChanged = EXAMPLE_GameFolderChanged,
 	.MapRegistering = EXAMPLE_MapRegistering,
+	.AssetSourcesChanged = EXAMPLE_AssetSourcesChanged,
 };

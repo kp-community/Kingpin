@@ -23,9 +23,10 @@ See the GNU General Public License for more details.
  *
  * A call is made only when its member lies within the size the module was built with and is not NULL, so a call
  * added later is absent, not wrong, in a module built before it. All calls are made on the main thread, in list
- * order, except Shutdown, which is in reverse list order. When the game folder changes the renderer parts'
- * AssetSourcesChanged comes before the engine parts' GameFolderChanged; in a map registration the engine parts'
- * MapRegistering comes before the renderer parts'.
+ * order, except Shutdown, which is in reverse list order. When the asset sources change (a change of the game folder, or
+ * a reassembly a module asked for) the renderer parts' AssetSourcesChanged comes first, then the engine parts'
+ * AssetSourcesChanged, then, at a change of the game folder, the engine parts' GameFolderChanged; in a map registration
+ * the engine parts' MapRegistering comes before the renderer parts'.
  *
  * Errors: only the engine part's Startup may end by Com_Error (the program then ends, after the message is printed).
  * Every other call must not: it reports a problem by printing it and leaves its feature off.
@@ -59,16 +60,25 @@ typedef struct
 	// here what the module needs from the renderer, such as registered images: those of an earlier renderer are gone.
 	void	(*RendererLoaded) (void);
 
-	// After the game folder has changed, once its files are in place. Every sound and every image the module
-	// registered is freed by then, two-dimensional pictures included: drop what was loaded from the old folder, and
-	// load or register again what is still needed. A module whose start-up changes the game folder gets this call
-	// before its start-up returns.
+	// After the game folder has changed, once its files are in place and after the engine parts' AssetSourcesChanged for
+	// that change. Every sound and every image the module registered is freed by then, two-dimensional pictures
+	// included. Do here what belongs to the folder itself. What the module loaded or registered from the old sources it
+	// can drop and load again here, or in AssetSourcesChanged, which serves a reassembly too. A module whose start-up
+	// changes the game folder gets this call before its start-up returns.
 	void	(*GameFolderChanged) (void);
 
 	// During the registration of a map's assets, after the client has registered the map's models, skins and pictures
 	// and before the renderer frees what was not registered for the map: register again every model and image the
 	// module keeps. Only two-dimensional pictures survive a map registration without being registered again.
 	void	(*MapRegistering) (void);
+
+	// After the asset sources have changed, once the new sources are in place and after the renderer parts'
+	// AssetSourcesChanged: at every change of the game folder (before GameFolderChanged) and after a reassembly a module
+	// asked for (qcommon/kpassets.h); not at start-up. Every image the module registered is freed by then,
+	// two-dimensional pictures included: register again what is still needed. A sound keeps its handle; its data loads
+	// again from the new sources. When a map is in play its models and images are registered again before the next frame
+	// is drawn, with MapRegistering.
+	void	(*AssetSourcesChanged) (void);
 } kpmodule_t;
 
 // a module's renderer part
@@ -83,9 +93,9 @@ typedef struct
 	// Each time the renderer library shuts down, first. Release what the module holds.
 	void	(*Shutdown) (void);
 
-	// After the sources the renderer reads its assets from have changed (the renderer's view of a change of the game
-	// folder), once the new sources are in place. Every image a module registered is freed by then, two-dimensional
-	// pictures included: drop what was loaded from the old sources, and load again what is still needed.
+	// After the sources the renderer reads its assets from have changed, at a change of the game folder or a reassembly a
+	// module asked for, once the new sources are in place. Every image a module registered is freed by then,
+	// two-dimensional pictures included: drop what was loaded from the old sources, and load again what is still needed.
 	void	(*AssetSourcesChanged) (void);
 
 	// During the registration of a map's assets, after the world and the models are loaded and before the renderer

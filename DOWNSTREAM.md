@@ -47,6 +47,26 @@ What upstream and downstreams have agreed for the initial points before their he
 Upstream changes an entry only with an entry in the change section below. When a point is offered, its header carries
 the agreement and the entry here is removed.
 
+**Module calls** (`kpmodule_t`, `refmodule_t`; section 8.2 of the next draft of KP-RFC 0001). A module provides, for its
+engine part, up to six calls and, for its renderer part, up to four.
+
+- `GameFolderChanged` (engine part only): called after the game folder has changed, once its files are in place and
+  after the engine parts' `AssetSourcesChanged` for that change. By then every sound and every image a module registered is
+  freed, two-dimensional pictures included. The module does here what belongs to the folder itself. What it loaded or
+  registered from the old sources it can drop and load again here, or in `AssetSourcesChanged`, which serves a reassembly
+  too. A change of the game folder during the start-up calls reaches only the modules whose `Startup` has been called, the
+  one making the change included.
+- `AssetSourcesChanged` (both parts): called after the asset sources have changed, once the new sources are in place: at
+  every change of the game folder, and each time the list of sources has been assembled again at a module's request
+  (section 11). It is not called for the assemblies of the program's start, before which nothing is loaded. By then every
+  image a module registered is freed, two-dimensional pictures included, and so is the data of every sound; a sound's handle
+  stays valid. The module drops what it loaded or registered from the old sources, and can load again. For the renderer
+  part this is the only call a change of the game folder brings.
+- Upstream calls `Startup` and the notifications in list order and `Shutdown` in reverse list order, all on the main
+  thread. When the asset sources change, the renderer parts' `AssetSourcesChanged` comes before the engine parts'; at a
+  change of the game folder the engine parts' `GameFolderChanged` follows, after the last engine part's
+  `AssetSourcesChanged`. In a map registration, the engine parts' `MapRegistering` comes before the renderer parts'.
+
 **Entity pose data** (`KP_HAVE_ENTITY_POSE_DATA`). A module supplies the pose of a model for an entity in place of the pose the renderer would
 compute from the entity's animation frames.
 
@@ -195,3 +215,8 @@ The bound on the path as opened (117 characters) applies to that result.
 
 Asset sources, `KP_AssetSourceInfo`: `name` of a folder a module inserted is its last path component (it was empty); upstream's
 own folders still have an empty `name`.
+
+Module calls, `kpmodule_t` gains `AssetSourcesChanged` after `MapRegistering` (source-stable, appended: the interface number
+stays 1). It is called at every change of the asset sources, after the renderer parts' `AssetSourcesChanged`: at a change of
+the game folder, before `GameFolderChanged`. A module built before it is not called for it and gets `GameFolderChanged` as
+before.

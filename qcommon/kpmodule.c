@@ -121,3 +121,8 @@ void KP_ModulesMapRegistering (void)
 {
 	KP_NOTIFY (MapRegistering);
 }
+
+void KP_ModulesAssetSourcesChanged (void)
+{
+	KP_NOTIFY (AssetSourcesChanged);
+}

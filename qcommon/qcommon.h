@@ -895,6 +895,7 @@ void		KP_ModulesShutdown (void);
 void		KP_ModulesDefaults (void);
 void		KP_ModulesRendererLoaded (void);
 void		KP_ModulesGameFolderChanged (void);
+void		KP_ModulesAssetSourcesChanged (void);
 void		KP_ModulesMapRegistering (void);
 int			KP_ModuleCalling (void);						// for upstream's extension points, not for modules
 void		KP_ModulesAddDetach (void (*remove) (int module));
@@ -1021,7 +1022,7 @@ void CL_Init (void);
 void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
 void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_SourcesChange (void);		// before the asset sources change: the sounds stop and are freed (CL_GamedirChange calls it)
-void CL_GamedirChanged (void);		// after it has: frees the images
+void CL_GamedirChanged (void);		// after the asset sources have changed: frees the images; a map in play loads its sounds again and is registered again
 void CL_Drop (void);
 void CL_Shutdown (void);
 void CL_Frame (int msec);

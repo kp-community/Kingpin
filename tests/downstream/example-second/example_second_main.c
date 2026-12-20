@@ -14,12 +14,14 @@ See the GNU General Public License for more details.
 */
 /*
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
- * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
+ * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL), and
+ * its size ends at MapRegistering, as a module built before AssetSourcesChanged was added (the test of compatibility,
+ * KP-RFC 0001 section 8.2): that call is not made for it. It
  * registers a frame event, a screen layer, a line of the Options menu for the layer and a line of Customize Controls
  * for a key held down (+example_zoom and -example_zoom), and asset sources, and removes none of them at Shutdown, which
- * upstream does (the two commands it removes itself). Its asset source goes at the end of the list and supplies assets
- * of the server's origin: example_second.cfg, a script (found only by exec, as the type is not one the game downloads),
- * and pics/example_second.tga, an image, which the first module's pics/example_made.tga is made from.
+ * upstream does (the two commands it removes itself). Its asset source goes at the end of the list and supplies assets of the server's origin: example_second.cfg, a script (found only
+ * by exec, as the type is not one the game downloads), and pics/example_second.tga, an image, which the first module's
+ * pics/example_made.tga is made from.
  *
  * For a play-test of the screen layers: the console command example_layer ("example_layer own") pushes that layer,
  * which shows what it receives; see EXAMPLE_Layer_f. The layer reads the flags it was pushed with from the engine
@@ -34,6 +36,7 @@ See the GNU General Public License for more details.
  * 5.3), and NULL in an older renderer, which is why the example tests them before use. The table's retail slots are
  * stable.
  */
+#include <stddef.h>
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
 #include "client/client.h"	// every point the engine offers, with its KP_HAVE_ macro (KP-RFC 0001 section 4.4)
@@ -352,7 +355,9 @@ static void EXAMPLE_SecondGameFolderChanged (void)
 }
 
 const kpmodule_t	EXAMPLE_SecondEngineModule = {
-	KPMODULE_INIT,
+	// KPMODULE_INIT is the size of this header's kpmodule_t; a module built before AssetSourcesChanged was added has the
+	// size that ends at MapRegistering
+	.size = (int)offsetof (kpmodule_t, AssetSourcesChanged),
 	.Startup = EXAMPLE_SecondStartup,
 	.Shutdown = EXAMPLE_SecondShutdown,
 	.GameFolderChanged = EXAMPLE_SecondGameFolderChanged,

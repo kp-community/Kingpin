@@ -1693,10 +1693,28 @@ void FS_ExecAutoexec (void)
 
 /*
 ================
+FS_SourcesChanged
+
+What follows a change of the asset sources: the client frees its images (the renderer parts are told) and loads its sounds again,
+the collision map reads a file of the same name again, and the engine parts are told. A reassembly asked for during it is refused
+================
+*/
+static void FS_SourcesChanged (void)
+{
+	FS_SourcesNotifying (1);
+	CL_GamedirChanged ();
+	CM_SourcesChanged ();		// a loaded map of the same name is the old sources' file
+	KP_ModulesAssetSourcesChanged ();
+	FS_SourcesNotifying (0);
+}
+
+/*
+================
 FS_SetGamedir
 
 Sets the gamedir and path to a different directory, after writing the configuration to the one being left and
-CL_GamedirChange; then CL_GamedirChanged.
+CL_GamedirChange; then the list of sources is assembled, FS_SourcesChanged tells the client and the modules, and the
+modules are told of the folder.
 ================
 */
 void FS_SetGamedir (char *dir)
@@ -1752,9 +1770,8 @@ void FS_SetGamedir (char *dir)
 		FS_AddHomeDirectory (dir);
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
-	CM_SourcesChanged ();		// a loaded map of the same name is the old folder's file
 	FS_AssembleSources ();	// the registrations lay their sources over the new folder's, before anything is loaded from it
-	CL_GamedirChanged ();
+	FS_SourcesChanged ();
 	KP_ModulesGameFolderChanged ();
 }
 
