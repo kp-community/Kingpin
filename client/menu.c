@@ -802,6 +802,11 @@ static void Keys_MenuInit( void )
 	}
 	Keys_AddModuleLines();
 
+	// fewer lines than when it was last open: the cursor stays on a line
+	if ( s_keys_menu.cursor >= s_keys_menu.nitems )
+		s_keys_menu.cursor = s_keys_menu.nitems - 1;
+	Menu_AdjustCursor( &s_keys_menu, 1 );
+
 	Menu_SetStatusBar( &s_keys_menu, "enter to change, backspace to clear" );
 	Menu_Center( &s_keys_menu );
 }
@@ -878,6 +883,11 @@ static const char *Keys_MenuKey( int key )
 {
 	menuaction_s *item = ( menuaction_s * ) Menu_ItemAtCursor( &s_keys_menu );
 
+	if ( !item )
+	{
+		bind_grab = false;
+		return Default_MenuKey( &s_keys_menu, key );
+	}
 	if ( bind_grab )
 	{	
 		if ( key != K_ESCAPE && key != '`' && M_LineListed( item->generic.localdata[0] ) )
@@ -4794,13 +4804,34 @@ static void M_DrawVersion (void)
 	M_DrawText (2, M_VH () - 10, text);
 }
 
-// the lines of a note, from y down
-static void M_DrawNoteLines (const char *const *lines, int count, int y)
+// the text in lines of at most width characters, broken between words, each after the first indented by indent
+// spaces, the first line at y and the next 11 lower
+static void M_DrawWrapped (const char *text, int width, int indent, int y)
 {
-	int		i;
+	int		start = 0, n, end, line = 0;
 
-	for (i = 0; i < count; i++)
-		M_DrawText (2, y + i * 11, lines[i]);
+	while (text[start])
+	{
+		char	buf[80];
+		int		room = width - (line ? indent : 0);
+
+		// the longest run of whole words that fits
+		for (n = 0, end = 0; text[start + n] && n < room; n++)
+		{
+			if (text[start + n + 1] == ' ' || !text[start + n + 1])
+				end = n + 1;
+		}
+		if (!end)
+			end = room;
+		memset (buf, ' ', line ? indent : 0);
+		memcpy (buf + (line ? indent : 0), text + start, end);
+		buf[(line ? indent : 0) + end] = 0;
+		M_DrawText (2, y + line * 11, buf);
+		start += end;
+		while (text[start] == ' ')
+			start++;
+		line++;
+	}
 }
 
 /*
@@ -4809,24 +4840,14 @@ M_DrawGamedirNote
 
 Once the game directory has changed, the menus whose settings are saved in config.cfg (options, controls, video and
 player setup) say above the version that their changes are not saved. Beside the lines modules add to the controls menu
-(their labels reach back to x 258) the note is in lines of 30 characters, which end by x 242, from the first of those
-lines down, so that no line is drawn over.
+(their labels reach back to x 258) the same text is wrapped to 30 characters, which end by x 242, and starts higher so
+that its lines do not run into the bottom of the screen.
 =================
 */
 static void M_DrawGamedirNote (void (*draw) (void))
 {
-	static const char	*const note[] = {
-		"Note: Changes made now will be lost the next",
-		"      time Kingpin is run. Changes should be",
-		"      made without playing a mod to keep them."
-	};
-	static const char	*const narrow_note[] = {
-		"Note: Changes made now will be",
-		"lost the next time Kingpin is",
-		"run. Changes should be made",
-		"without playing a mod to keep",
-		"them."
-	};
+	static const char	note[] = "Note: Changes made now will be lost the next time Kingpin is run. Changes should be "
+		"made without playing a mod to keep them.";
 
 	if (!fs_gamedir_changed)
 		return;
@@ -4834,9 +4855,9 @@ static void M_DrawGamedirNote (void (*draw) (void))
 		return;
 
 	if (draw == Keys_MenuDraw && s_keys_module_count)
-		M_DrawNoteLines (narrow_note, (int)(sizeof(narrow_note) / sizeof(narrow_note[0])), M_VH () - 71);
+		M_DrawWrapped (note, 30, 0, M_VH () - 71);
 	else
-		M_DrawNoteLines (note, (int)(sizeof(note) / sizeof(note[0])), M_VH () - 50);
+		M_DrawWrapped (note, 46, 6, M_VH () - 50);
 }
 
 /*

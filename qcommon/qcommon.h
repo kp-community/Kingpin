@@ -473,7 +473,7 @@ void	Cmd_AddCommand (char *cmd_name, xcommand_t function);
 void	Cmd_RemoveCommand (char *cmd_name);
 
 qboolean Cmd_Exists (char *cmd_name);
-// used by the cvar code to check for cvar / command name overlap
+// whether a command of that name (case-sensitive) is registered, a forwarded one included
 
 char 	*Cmd_CompleteCommand (char *partial);
 // attempts to match a partial command for automatic command line completion

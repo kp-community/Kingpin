@@ -1137,10 +1137,25 @@ void KP_MenuEntryRemove (int handle)
 		DropEntry (i);
 }
 
+// the command's text for a printed line: up to 40 characters, and no further than the first one outside 32 to 126
+// (the module's string may hold anything), with "..." where it stops short
+static const char *CommandText (const char *command, char *buf)
+{
+	int		n = 0;
+
+	if (!command)
+		return "(none)";
+	while (n < 40 && command[n] >= 32 && command[n] <= 126)
+		n++;
+	memcpy (buf, command, n);
+	strcpy (buf + n, command[n] ? "..." : "");
+	return buf;
+}
+
 // whether the control is refused: the line says why
 static qboolean ControlRefused (const kpcontrol_t *control)
 {
-	char			name[KP_MAX_CONTROL_COMMAND + 1];
+	char			name[KP_MAX_CONTROL_COMMAND + 1], text[44];
 	const char		*problem;
 
 	if (!control)
@@ -1153,8 +1168,8 @@ static qboolean ControlRefused (const kpcontrol_t *control)
 		return true;
 	problem = CommandProblem (control->command, name);
 	if (problem)
-		Com_Printf ("screen layers: the command %.40s %s, so the control is refused\n",
-			control->command ? control->command : "(none)", problem);
+		Com_Printf ("screen layers: the command %s %s, so the control is refused\n",
+			CommandText (control->command, text), problem);
 	else if (num_controls == KP_MAX_CONTROLS)
 		Com_Printf ("screen layers: Customize Controls holds %i controls, one more is not added\n", KP_MAX_CONTROLS);
 	return problem != NULL || num_controls == KP_MAX_CONTROLS;
