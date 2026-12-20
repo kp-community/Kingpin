@@ -381,33 +381,35 @@ static void Operate (char **w, int n)
 		atomic_fetch_add (&n_failed, 1);
 }
 
-static void Assembling (void *user)
+// the words of the spec, the memory entries (memory) or the other operations
+static void Walk (qboolean memory)
 {
 	char	spec[SPEC_MAX], word[SPEC_MAX], *w[8], *item, *rest;
 	int		n;
 
+	snprintf (spec, sizeof(spec), "%s", fixed_spec[0] ? fixed_spec : Cvar_VariableString ("host_assets"));
+	rest = spec;
+	while ((item = Split (&rest, '|')) != NULL)
+	{
+		snprintf (word, sizeof(word), "%s", item);
+		n = Words (word, w, 8);
+		if (!n || (!strcmp (w[0], "mem") || !strcmp (w[0], "memfile") || !strcmp (w[0], "read")) != memory)
+			continue;
+		if (memory)
+			AddMem (w[0], w, n);
+		else
+			Operate (w, n);
+	}
+}
+
+static void Assembling (void *user)
+{
 	(void)user;
 	atomic_fetch_add (&n_asm, 1);
 	snprintf (last_game, sizeof(last_game), "%s", Cvar_VariableString ("gamedir"));
-	snprintf (spec, sizeof(spec), "%s", fixed_spec[0] ? fixed_spec : Cvar_VariableString ("host_assets"));
 	FreeMem ();
-	rest = spec;
-	while ((item = Split (&rest, '|')) != NULL)
-	{
-		snprintf (word, sizeof(word), "%s", item);
-		n = Words (word, w, 8);
-		if (n && (!strcmp (w[0], "mem") || !strcmp (w[0], "memfile") || !strcmp (w[0], "read")))
-			AddMem (w[0], w, n);
-	}
-	snprintf (spec, sizeof(spec), "%s", fixed_spec[0] ? fixed_spec : Cvar_VariableString ("host_assets"));
-	rest = spec;
-	while ((item = Split (&rest, '|')) != NULL)
-	{
-		snprintf (word, sizeof(word), "%s", item);
-		n = Words (word, w, 8);
-		if (n && strcmp (w[0], "mem") && strcmp (w[0], "memfile") && strcmp (w[0], "read"))
-			Operate (w, n);
-	}
+	Walk (true);
+	Walk (false);
 }
 
 void Assets_SetSpec (const char *spec)

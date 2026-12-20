@@ -420,142 +420,179 @@ static void PathLines (const char *dir, char *out, size_t size)
 	}
 }
 
+// a case's folder mounted, with what the cases that look names up read of it
+typedef struct
+{
+	char		console[4096];	// what mounting the folder printed
+	char		dir[MAX_OSPATH];
+	char		*names;			// the names look.txt holds, one after the other
+	int			count;
+	qboolean	assets;			// the case lays asset sources over the folder
+	char		stats[160];		// the counts of the sources' calls
+	char		built[1024];	// what the assembly of the list printed
+	char		shown[1024];	// the path command's lines about the folder and the module source (path=1)
+} casefolder_t;
+
+// the case's folder, its paks marker= names marked as downloaded; false when that failed (the result line is written)
+static qboolean CaseMount (casefolder_t *c, const char *name, const char *file, const char *line)
+{
+	memset (c, 0, sizeof (*c));
+	return MountFolder (name, file, ArgOf (line, "marker"), c->dir, sizeof (c->dir), c->console, sizeof (c->console));
+}
+
+// the names look.txt holds, the asset sources the case lays over the folder and, with path=1, the path command's lines
+static void CaseLook (casefolder_t *c, const char *line)
+{
+	char	path[MAX_OSPATH];
+
+	Com_sprintf (path, sizeof (path), "%s/look.txt", c->dir);
+	c->names = ReadLines (path, &c->count);
+	c->assets = UseAssets (line, c->dir, c->built, sizeof (c->built));
+	if (ArgOf (line, "path"))
+		PathLines (c->dir, c->shown, sizeof (c->shown));
+}
+
+// the sources' counts, the registration gone, the names freed
+static void CaseEnd (casefolder_t *c)
+{
+	EndAssets (c->assets, c->stats, sizeof (c->stats));
+	free (c->names);
+}
+
+// one name of a pak case: name=length:sha8 of what FS_LoadFile gives, or (not there) the name of a file only exec finds, in exec
+static void PakName (const char *n, char **files, size_t *files_size, char **exec, size_t *exec_size)
+{
+	void		*buf;
+	qboolean	fromserver = false;
+	char		item[MAX_OSPATH + 64], hex[SHA256_HEX];
+	int			len = FS_LoadFile ((char *)n, &buf);
+
+	if (len >= 0)
+	{
+		SHA256_Of (buf, len, hex);
+		snprintf (item, sizeof (item), "%s=%d:%.8s", n, len, hex);
+		Append (files, files_size, item);
+		FS_FreeFile (buf);
+		return;
+	}
+	len = FS_LoadExecFile ((char *)n, &buf, &fromserver);
+	if (len >= 0)
+	{
+		Append (fromserver ? exec : files, fromserver ? exec_size : files_size, n);
+		FS_FreeFile (buf);
+	}
+}
+
 static void Run_Pak (const char *name, const char *file, const char *line)
 {
-	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *files = NULL, *exec = NULL;
+	static casefolder_t	c;
+	char		looked[2048], *n, *files = NULL, *exec = NULL;
 	size_t		files_size = 0, exec_size = 0;
-	int			count, i, ignored, of, refused = 0;
-	const char	*v = ArgOf (line, "marker");
-	qboolean	assets;
-	char		stats[160], looked[2048], built[1024], shown[1024] = "";
+	int			i, ignored, of, refused = 0;
+	const char	*v;
 
-	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
+	if (!CaseMount (&c, name, file, line))
 		return;
-	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
-	names = ReadLines (path, &count);
-	for (v = console; (v = strstr (v, "is not used")) != NULL; v++)
+	CaseLook (&c, line);
+	for (v = c.console; (v = strstr (v, "is not used")) != NULL; v++)
 		refused++;
-	IgnoredLine (console, &ignored, &of);
-	assets = UseAssets (line, dir, built, sizeof (built));
-	if (ArgOf (line, "path"))
-		PathLines (dir, shown, sizeof (shown));
+	IgnoredLine (c.console, &ignored, &of);
 	Com_BeginRedirect (1, looked, sizeof (looked), NamesFlush);
-	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	for (n = c.names, i = 0; i < c.count; i++, n += strlen (n) + 1)
 	{
-		void		*buf;
-		qboolean	fromserver = false;
-		char		item[MAX_OSPATH + 64], hex[SHA256_HEX];
-		int			len;
-
 		while (!*n)
 			n++;
-		len = FS_LoadFile (n, &buf);
-		if (len >= 0)
-		{
-			SHA256_Of (buf, len, hex);
-			snprintf (item, sizeof (item), "%s=%d:%.8s", n, len, hex);
-			Append (&files, &files_size, item);
-			FS_FreeFile (buf);
-			continue;
-		}
-		len = FS_LoadExecFile (n, &buf, &fromserver);
-		if (len >= 0)
-		{
-			Append (fromserver ? &exec : &files, fromserver ? &exec_size : &files_size, n);
-			FS_FreeFile (buf);
-		}
+		PakName (n, &files, &files_size, &exec, &exec_size);
 	}
 	Com_EndRedirect ();
-	EndAssets (assets, stats, sizeof (stats));
+	CaseEnd (&c);
 	if (refused && !files && !exec)
-		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
+		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (c.console));
 	else
 	{
 		fprintf (results, "result %s verdict=ok files=\"%s\" exec=\"%s\" ignored=%d of=%d refused=%d",
 			name, files ? files : "-", exec ? exec : "-", ignored, of, refused);
-		WriteQuoted ("console", console);
-		fprintf (results, "%s", stats);
-		WriteQuoted ("built", built);
+		WriteQuoted ("console", c.console);
+		fprintf (results, "%s", c.stats);
+		WriteQuoted ("built", c.built);
 		WriteQuoted ("looked", looked);
-		WriteQuoted ("path", shown);
+		WriteQuoted ("path", c.shown);
 		fprintf (results, "\n");
 	}
 	free (files);
 	free (exec);
-	free (names);
 	FS_SetGamedir ("");
+}
+
+// one name of a vfs case: name=rank:length:origin of exec ('-' none, S a server could have sent it, L not), rank counted from base
+static void VfsName (const char *n, int base, qboolean lengthonly, char **found, size_t *size)
+{
+	void		*buf;
+	qboolean	fromserver = false;
+	char		item[MAX_OSPATH + 64];
+	int			rank = FS_FileGamedir ((char *)n), len, exec;
+
+	if (rank > 0)
+		rank -= base;
+	if (lengthonly)
+	{
+		len = FS_LoadFile ((char *)n, NULL);		// the length alone: a source is not asked for the bytes
+		exec = -1;
+	}
+	else
+	{
+		len = FS_LoadFile ((char *)n, &buf);
+		if (len >= 0)
+			FS_FreeFile (buf);
+		exec = FS_LoadExecFile ((char *)n, &buf, &fromserver);
+		if (exec >= 0)
+			FS_FreeFile (buf);
+	}
+	snprintf (item, sizeof (item), "%s=%d:%d:%c", n, rank, len, exec < 0 ? '-' : fromserver ? 'S' : 'L');
+	Append (found, size, item);
 }
 
 // The case's folder mounted (marker= as for pak) with over=NAME mounted after it, and link=FROM linked to the folder's
 // linked/ folder; each name look.txt holds is asked for its rank, its length and the origin exec gives it.
 static void Run_Vfs (const char *name, const char *file, const char *line)
 {
-	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL, stats[160], looked[2048], built[1024], shown[1024] = "";
+	static casefolder_t	c;
+	char		path[MAX_OSPATH], looked[2048], *n, *found = NULL;
 	size_t		found_size = 0;
-	int			count, i, base = fs_gamedir_rank;
-	const char	*v = ArgOf (line, "marker");
-	qboolean	assets, lengthonly = ArgOf (line, "lengthonly") != NULL;
+	int			i, base = fs_gamedir_rank;
+	const char	*v;
+	qboolean	lengthonly = ArgOf (line, "lengthonly") != NULL;
 
-	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
+	if (!CaseMount (&c, name, file, line))
 		return;
 	if ((v = ArgOf (line, "over")) != NULL)
 	{
-		Com_sprintf (path, sizeof (path), "%s/%s", dir, v);
+		Com_sprintf (path, sizeof (path), "%s/%s", c.dir, v);
 		FS_AddGameDirectory (path);
 	}
 	if ((v = ArgOf (line, "link")) != NULL)
 	{
-		Com_sprintf (path, sizeof (path), "link %s %s/linked/", v, dir);
+		Com_sprintf (path, sizeof (path), "link %s %s/linked/", v, c.dir);
 		Cmd_ExecuteString (path);
 	}
-	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
-	names = ReadLines (path, &count);
-	assets = UseAssets (line, dir, built, sizeof (built));
+	CaseLook (&c, line);
 	if (FS_SourcesActive ())
 		base = FS_FileGamedir ("look.txt") - 1;		// an assembled list numbers its ranks again: the case's folder is 1
-	if (ArgOf (line, "path"))
-		PathLines (dir, shown, sizeof (shown));
 	Com_BeginRedirect (1, looked, sizeof (looked), NamesFlush);
-	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	for (n = c.names, i = 0; i < c.count; i++, n += strlen (n) + 1)
 	{
-		void		*buf;
-		qboolean	fromserver = false;
-		char		item[MAX_OSPATH + 64];
-		int			rank, len, exec;
-
 		while (!*n)
 			n++;
-		rank = FS_FileGamedir (n);
-		if (rank > 0)
-			rank -= base;
-		if (lengthonly)
-		{
-			len = FS_LoadFile (n, NULL);		// the length alone: a source is not asked for the bytes
-			exec = -1;
-		}
-		else
-		{
-			len = FS_LoadFile (n, &buf);
-			if (len >= 0)
-				FS_FreeFile (buf);
-			exec = FS_LoadExecFile (n, &buf, &fromserver);
-			if (exec >= 0)
-				FS_FreeFile (buf);
-		}
-		snprintf (item, sizeof (item), "%s=%d:%d:%c", n, rank, len, exec < 0 ? '-' : fromserver ? 'S' : 'L');
-		Append (&found, &found_size, item);
+		VfsName (n, base, lengthonly, &found, &found_size);
 	}
 	Com_EndRedirect ();
-	EndAssets (assets, stats, sizeof (stats));
-	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", stats);
-	WriteQuoted ("built", built);
+	CaseEnd (&c);
+	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", c.stats);
+	WriteQuoted ("built", c.built);
 	WriteQuoted ("looked", looked);
-	WriteQuoted ("path", shown);
+	WriteQuoted ("path", c.shown);
 	fprintf (results, "\n");
 	free (found);
-	free (names);
 	FS_SetGamedir ("");
 }
 
@@ -593,18 +630,15 @@ static void LookNames (const char *names, int count, char **list, size_t *size)
 // asset sources assets= lays over the case's folder: name=length:sha8 of the stream, then of the load (-1: not there)
 static void Run_AssetOpen (const char *name, const char *file, const char *line)
 {
-	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *found = NULL, *loaded = NULL, stats[160], built[1024];
+	static casefolder_t	c;
+	char		*n, *found = NULL, *loaded = NULL;
 	size_t		found_size = 0, loaded_size = 0;
-	int			count, i;
-	qboolean	assets;
+	int			i;
 
-	if (!MountFolder (name, file, NULL, dir, sizeof (dir), console, sizeof (console)))
+	if (!CaseMount (&c, name, file, line))
 		return;
-	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
-	names = ReadLines (path, &count);
-	assets = UseAssets (line, dir, built, sizeof (built));
-	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	CaseLook (&c, line);
+	for (n = c.names, i = 0; i < c.count; i++, n += strlen (n) + 1)
 	{
 		FILE	*f = NULL;
 		byte	*buf;
@@ -629,14 +663,13 @@ static void Run_AssetOpen (const char *name, const char *file, const char *line)
 			fclose (f);
 		Append (&found, &found_size, item);
 	}
-	LookNames (names, count, &loaded, &loaded_size);
-	EndAssets (assets, stats, sizeof (stats));
-	fprintf (results, "result %s verdict=ok streamed=\"%s\" loaded=\"%s\"%s", name, found ? found : "-", loaded ? loaded : "-", stats);
-	WriteQuoted ("built", built);
+	LookNames (c.names, c.count, &loaded, &loaded_size);
+	CaseEnd (&c);
+	fprintf (results, "result %s verdict=ok streamed=\"%s\" loaded=\"%s\"%s", name, found ? found : "-", loaded ? loaded : "-", c.stats);
+	WriteQuoted ("built", c.built);
 	fprintf (results, "\n");
 	free (found);
 	free (loaded);
-	free (names);
 	FS_SetGamedir ("");
 }
 
@@ -646,41 +679,36 @@ static void Run_AssetOpen (const char *name, const char *file, const char *line)
 // before and after the change (remove=1: the registration is removed first, so that no list is made again)
 static void Run_AssetGame (const char *name, const char *file, const char *line)
 {
-	static char	console[4096];
-	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *before = NULL, *after = NULL, stats[160], built[1024];
+	static casefolder_t	c;
+	char		*before = NULL, *after = NULL, game[MAX_QPATH];
 	size_t		before_size = 0, after_size = 0;
-	int			count;
-	qboolean	assets;
 	const char	*v = ArgOf (line, "game");
-	char		game[MAX_QPATH];
 	int			active[2];
 
 	snprintf (game, sizeof (game), "%s", v ? v : "");
-	if (!MountFolder (name, file, NULL, dir, sizeof (dir), console, sizeof (console)))
+	if (!CaseMount (&c, name, file, line))
 		return;
-	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
-	names = ReadLines (path, &count);
-	assets = UseAssets (line, dir, built, sizeof (built));
-	LookNames (names, count, &before, &before_size);
+	CaseLook (&c, line);
+	LookNames (c.names, c.count, &before, &before_size);
 	active[0] = FS_SourcesActive ();
-	if (ArgOf (line, "remove") && assets)
+	if (ArgOf (line, "remove") && c.assets)
 	{
-		Assets_Stats (stats, sizeof (stats));
+		Assets_Stats (c.stats, sizeof (c.stats));
 		Assets_Teardown ();		// the list stands until the next assembly, which has no registration to make one
-		assets = false;
+		c.assets = false;
 	}
 	FS_SetGamedir (game);
 	active[1] = FS_SourcesActive ();
-	LookNames (names, count, &after, &after_size);
-	if (assets)
-		EndAssets (assets, stats, sizeof (stats));
+	LookNames (c.names, c.count, &after, &after_size);
+	if (c.assets)
+		EndAssets (c.assets, c.stats, sizeof (c.stats));
 	fprintf (results, "result %s verdict=ok before=\"%s\" after=\"%s\" game=\"%s\" active=%d%d%s", name, before ? before : "-", after ? after : "-",
-		Assets_LastGame (), active[0], active[1], stats);
-	WriteQuoted ("built", built);
+		Assets_LastGame (), active[0], active[1], c.stats);
+	WriteQuoted ("built", c.built);
 	fprintf (results, "\n");
 	free (before);
 	free (after);
-	free (names);
+	free (c.names);
 	FS_SetGamedir ("");
 }
 

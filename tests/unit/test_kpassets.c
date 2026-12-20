@@ -1314,15 +1314,21 @@ static void Script_Own (void)
 		TEST_CHECK (Ins (0, &many[0]));
 }
 
-static void test_remove (void)
+// two packs, and three module sources that have "x", "y" and "z", for Script_Own
+static void SetupOwn (void)
 {
-	fssourcehit_t	hit;
-
 	Setup ();
 	Up_Set ("p2 p1");
 	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
 	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
 	M_Set (&many[0], "c_three", "z", 1, KP_ORIGIN_LOCAL);
+}
+
+static void test_remove (void)
+{
+	fssourcehit_t	hit;
+
+	SetupOwn ();
 	FS_SourcesSetChangeHook (Hook);
 	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
 	Assemble (Script_Own);
@@ -1411,11 +1417,7 @@ static void test_detach (void)
 	fssourcehit_t	hit;
 	int		h1, h2, h3;
 
-	Setup ();
-	Up_Set ("p2 p1");
-	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
-	M_Set (&mb, "b_two", "y", 1, KP_ORIGIN_LOCAL);
-	M_Set (&many[0], "c_three", "z", 1, KP_ORIGIN_LOCAL);
+	SetupOwn ();
 	fake_module_calling = 0;
 	h1 = Reg ("A");
 	fake_module_calling = 1;
