@@ -19,7 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // common.c -- misc functions used in client and server
 #include "qcommon.h"
-#include "kpassets.h"
+#include "kpassets_fs.h"
 #include "kptimescale.h"
 #include "kp_build.h"	// build\gen: the commit this build comes from
 #include "kpidentity.h"

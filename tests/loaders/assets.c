@@ -38,7 +38,7 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
-#include "../../qcommon/kpassets.h"
+#include "../../qcommon/kpassets_fs.h"
 #include "assets.h"
 
 #define MEM_MAX		24

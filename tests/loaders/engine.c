@@ -65,7 +65,7 @@ See the GNU General Public License for more details.
 #include <time.h>
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
-#include "../../qcommon/kpassets.h"
+#include "../../qcommon/kpassets_fs.h"
 #include "assets.h"
 #include "cmquery.h"
 #include "manifest.h"

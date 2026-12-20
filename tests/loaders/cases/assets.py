@@ -349,14 +349,16 @@ def insert_cases() -> Iterator[Case]:
     yield make(
         "assets.insert.folder_server",
         "SRC-03",
-        "a folder inserted with the server's origin: every file of it is a server's (a config file only exec reads as "
-        "the "
-        "server's text), and with the local origin a map in it is a download's name, a script the player's",
+        "a folder inserted with the server's origin is filtered as a pak that arrived by download: a type the game "
+        "downloads is found, as a server's, a config file only by exec, as the server's text, and a program not at all",
         "vfs",
-        {"found": items(("maps/f.bsp", 2, 3, "S"), ("scripts/y.cfg", 2, 3, "S")), **SAFE},
+        {
+            "found": items(("maps/f.bsp", 2, 3, "S"), ("scripts/y.cfg", -1, -1, "S"), ("x.dll", -1, -1, "-")),
+            **SAFE,
+        },
         spec(folder(0, "insdir", SERVER)),
-        look=["maps/f.bsp", "scripts/y.cfg"],
-        more={"insdir/maps/f.bsp": b"map", "insdir/scripts/y.cfg": b"cfg"},
+        look=["maps/f.bsp", "scripts/y.cfg", "x.dll"],
+        more={"insdir/maps/f.bsp": b"map", "insdir/scripts/y.cfg": b"cfg", "insdir/x.dll": b"program"},
     )
     yield make(
         "assets.insert.folder_local",

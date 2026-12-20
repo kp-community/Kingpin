@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #include "qcommon.h"
 #include "kpmodule.h"
 #include "kpassets.h"
+#include "kpassets_fs.h"
 
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 
@@ -448,14 +449,12 @@ static int RoomAt (int index)
 // puts the entry in at index
 static void PutIn (int index, const entry_t *e)
 {
+	Changing ();	// a source may have started a sound whose thread walks the list
 	memmove (&entries[index + 1], &entries[index], (size_t)(num_entries - index) * sizeof(entries[0]));
 	entries[index] = *e;
 	entries[index].owner = assembling_handle;
 	if (e->kind == KP_ASSETSOURCE_MODULE)
-	{
 		num_module_sources++;
-		entries[index].source.label = entries[index].label;
-	}
 	num_entries++;
 	Renumber ();
 }
@@ -463,6 +462,18 @@ static void PutIn (int index, const entry_t *e)
 int KP_AssetSourceCount (void)
 {
 	return assembling && assembling_handle ? num_entries : 0;
+}
+
+// text into a char array of size, the rest of it zero
+static void CopyText (char *to, size_t size, const char *text)
+{
+	size_t	n = strlen (text);
+
+	if (n >= size)
+		n = size - 1;
+	memcpy (to, text, n);
+	to[n] = 0;
+	memset (to + n + 1, 0, size - n - 1);	// the rest
 }
 
 // the member of info, when its size reaches it
@@ -482,9 +493,9 @@ int KP_AssetSourceInfo (int index, kpassetsourceinfo_t *info)
 	INFO_FILL (info, origin, e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin);
 	INFO_FILL (info, owner, e->owner);
 	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, folder))
-		memcpy (info->folder, e->folder, sizeof(info->folder));
+		CopyText (info->folder, sizeof(info->folder), e->folder);
 	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, name))
-		memcpy (info->name, e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name, sizeof(info->name));
+		CopyText (info->name, sizeof(info->name), e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name);
 	return 1;
 }
 
@@ -535,6 +546,7 @@ static int CopySource (entry_t *e, const kpassetsource_t *source)
 	}
 	e->source.size = (int)sizeof (e->source);
 	snprintf (e->label, sizeof(e->label), "%s", e->source.label);
+	e->source.label = NULL;		// the entry's own copy is the label
 	return 1;
 }
 
@@ -558,34 +570,13 @@ int KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
 	return 1;
 }
 
-int FS_SourcesInsertMounted (int index, const kpupstreamentry_t *mounted, int origin)
-{
-	entry_t	e;
-
-	if (!InAssembly ("KP_AssetSourceInsertFolder or KP_AssetSourceInsertPack") || !RoomAt (index))
-		return 0;
-	if (origin != KP_ORIGIN_SERVER && origin != KP_ORIGIN_LOCAL)
-	{
-		Com_Printf ("asset sources: origin %d is refused (%d server, %d local)\n", origin, KP_ORIGIN_SERVER, KP_ORIGIN_LOCAL);
-		return 0;
-	}
-	memset (&e, 0, sizeof(e));
-	e.kind = mounted->kind;
-	e.key = --last_group;
-	e.joins = 1;
-	e.entry = mounted->entry;
-	e.all_server = origin == KP_ORIGIN_SERVER;
-	e.origin = e.all_server ? KP_ORIGIN_SERVER : mounted->origin;
-	if (mounted->kind == KP_ASSETSOURCE_PACK)
-		snprintf (e.name, sizeof(e.name), "%s", mounted->name);
-	PutIn (index, &e);
-	return 1;
-}
-
-// a folder or a pack file, opened by upstream's own code with its own checks (the path's too), and put in at index
+// a folder or a pack file, opened by upstream's own code with its own checks (the path's too), and put in at index. The entry
+// joins the group of its neighbours when both are of one group, else it is a group of its own. It is the list's from then on:
+// the list hands it to Unmount when it leaves the list (the next assembly, the drop of the list, its registration's removal)
 static int InsertPath (int kind, int index, const char *path, int origin)
 {
 	kpupstreamentry_t	u;
+	entry_t				e;
 	const char			*what = kind == KP_ASSETSOURCE_PACK ? "KP_AssetSourceInsertPack" : "KP_AssetSourceInsertFolder";
 
 	if (!InAssembly (what) || !RoomAt (index))
@@ -603,12 +594,16 @@ static int InsertPath (int kind, int index, const char *path, int origin)
 	memset (&u, 0, sizeof(u));
 	if (!upstream->Mount (kind, path, origin == KP_ORIGIN_SERVER, &u))
 		return 0;
-	u.kind = kind;
-	if (!FS_SourcesInsertMounted (index, &u, origin))
-	{
-		upstream->Unmount (u.entry);
-		return 0;
-	}
+	memset (&e, 0, sizeof(e));
+	e.kind = kind;
+	e.key = --last_group;
+	e.joins = 1;
+	e.entry = u.entry;
+	e.all_server = origin == KP_ORIGIN_SERVER;
+	e.origin = e.all_server ? KP_ORIGIN_SERVER : u.origin;
+	if (kind == KP_ASSETSOURCE_PACK)
+		CopyText (e.name, sizeof(e.name), u.name);
+	PutIn (index, &e);
 	return 1;
 }
 
@@ -635,6 +630,7 @@ int KP_AssetSourceMove (int from, int to)
 	}
 	if (from == to)
 		return 1;
+	Changing ();	// a source may have started a sound whose thread walks the list
 	e = entries[from];
 	if (from < to)
 		memmove (&entries[from], &entries[from + 1], (size_t)(to - from) * sizeof(entries[0]));
@@ -715,9 +711,14 @@ static int HasModule (int index, const char *name, int flags, fssourcehit_t *hit
 static int HasUpstream (int index, const char *name, int flags, fssourcehit_t *hit)
 {
 	const entry_t	*e = &entries[index];
+	int		config = (flags & FS_SRC_CONFIG) != 0;
 	int		length = 0;
-	int		origin = upstream->Has (e->entry, name, (flags & FS_SRC_CONFIG) != 0, &length);
+	int		origin;
 
+	// a folder inserted as a server's has the names a download writes, as a pack of the kind is filtered to them
+	if (e->all_server && e->kind == KP_ASSETSOURCE_FOLDER && !upstream->ServerSeen (name, config))
+		return 0;
+	origin = upstream->Has (e->entry, name, config, &length);
 	if (origin == 0)
 		return 0;
 	hit->length = length;
@@ -800,8 +801,19 @@ int FS_SourcesAt (int index, fssourcehit_t *at, const char **label)
 	return 1;
 }
 
-// the bytes of a module's asset, as Load gives them: checked against what Has said, copied, released
-static int LoadModule (const fssourcehit_t *hit, const char *name, kpasset_t *asset)
+static void *AllocMalloc (int length)
+{
+	char	*p = malloc ((size_t)length + 1);
+
+	if (p)
+		p[length] = 0;
+	else
+		Com_Printf ("asset sources: no memory for %d bytes\n", length);
+	return p;
+}
+
+// the bytes of a module's asset, as Load gives them: checked against what Has said, copied once into Alloc's block, released
+int FS_SourcesLoadModule (const fssourcehit_t *hit, const char *name, void *(*Alloc) (int length), kpasset_t *asset)
 {
 	const entry_t	*e = &entries[hit->index];
 	const kpassetread_t	*read = PushRead (hit->index + 1);
@@ -810,6 +822,7 @@ static int LoadModule (const fssourcehit_t *hit, const char *name, kpasset_t *as
 	void	*copy = NULL;
 	int		ok;
 
+	memset (asset, 0, sizeof(*asset));
 	if (!read)
 		return 0;
 	memset (&given, 0, sizeof(given));
@@ -833,11 +846,9 @@ static int LoadModule (const fssourcehit_t *hit, const char *name, kpasset_t *as
 	}
 	else
 	{
-		copy = malloc ((size_t)given.length + 1);
-		if (copy)
+		copy = Alloc (given.length);
+		if (copy && given.length > 0)
 			memcpy (copy, given.data, (size_t)given.length);
-		else
-			Com_Printf ("asset sources: no memory for %d bytes of %s\n", given.length, name);
 		ok = copy != NULL;
 	}
 	if (e->source.Release)
@@ -862,7 +873,7 @@ int FS_SourcesLoad (const fssourcehit_t *hit, const char *name, kpasset_t *asset
 	if (hit->index < 0 || hit->index >= num_entries)
 		return 0;
 	if (hit->kind == KP_ASSETSOURCE_MODULE)
-		return LoadModule (hit, name, asset);
+		return FS_SourcesLoadModule (hit, name, AllocMalloc, asset);
 	memset (&got, 0, sizeof(got));
 	if (!upstream || !upstream->Read (hit->entry, name, &got))
 		return 0;
@@ -887,7 +898,7 @@ int KP_AssetHas (const kpassetread_t *read, const char *name, int *length)
 	const readframe_t	*f = TopRead (read, "KP_AssetHas");
 	fssourcehit_t		hit;
 
-	if (!f || !length || !LookupFrom (f->start, name, 0, &hit) || hit.length < 0)
+	if (!f || !name || !length || !LookupFrom (f->start, name, 0, &hit) || hit.length < 0)
 		return 0;
 	*length = hit.length;
 	return FS_SourcesOrigin (&hit, name);
@@ -901,7 +912,7 @@ int KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset)
 	if (!asset)
 		return 0;
 	memset (asset, 0, sizeof(*asset));
-	if (!f || LookupFrom (f->start, name, 0, &hit) != 1)
+	if (!f || !name || LookupFrom (f->start, name, 0, &hit) != 1)
 		return 0;
 	return FS_SourcesLoad (&hit, name, asset);
 }

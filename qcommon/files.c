@@ -21,7 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include <limits.h>
 #include "qcommon.h"
-#include "kpassets.h"
+#include "kpassets_fs.h"
 
 // define this to dissalow any data but the demo pak file
 //#define	NO_ADDONS
@@ -533,22 +533,18 @@ a null buffer will just return the file length without loading
 from (not NULL) says where the file was found: its kind (FS_HIT_*) and rank (-1 when it is not there)
 ============
 */
-// the bytes of a module source's asset, copied into zone memory (a length-only lookup: its length); -1 when the source cannot give them
+// the bytes of a module source's asset, copied once into zone memory (a length-only lookup: its length); -1 when the source cannot give them
 static int FS_LoadModuleFile (char *path, const fshit_t *hit, void **buffer)
 {
 	kpasset_t	asset;
-	int			len;
 
 	if (!buffer)
 		return hit->src.length;
 	*buffer = NULL;
-	if (!FS_SourcesLoad (&hit->src, path, &asset))
+	if (!FS_SourcesLoadModule (&hit->src, path, Z_Malloc, &asset))
 		return -1;
-	len = asset.length;
-	*buffer = Z_Malloc (len);
-	memcpy (*buffer, asset.data, len);
-	KP_AssetFree (&asset);
-	return len;
+	*buffer = (void *)asset.data;
+	return asset.length;
 }
 
 int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
@@ -564,8 +560,8 @@ int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
 	len = FS_OpenFileFrom (path, &h, 1, 0, &hit);
 	if (from)
 	{
-		from->kind = hit.kind;
-		from->rank = hit.kind == FS_HIT_NONE ? -1 : hit.rank;
+		from->kind = len < 0 ? FS_HIT_NONE : hit.kind;
+		from->rank = len < 0 ? -1 : hit.rank;
 	}
 	if (hit.kind == FS_HIT_MODULE)
 		return FS_LoadModuleFile (path, &hit, buffer);
@@ -777,6 +773,17 @@ void FS_FreeFile (void *buffer)
 	Z_Free (buffer);
 }
 
+// 1 when the file can be opened for reading
+static int FS_FileThere (const char *name)
+{
+	FILE	*f = FS_fopen (name, "rb");
+
+	if (!f)
+		return 0;
+	fclose (f);
+	return 1;
+}
+
 /*
 =================
 FS_PakMarkerName
@@ -846,7 +853,7 @@ pack_t *FS_LoadPackFile (char *packfile, qboolean asdownload)
 	packfile_t		*newfiles;
 	int				numpackfiles;
 	pack_t			*pack;
-	FILE			*packhandle, *markerfile;
+	FILE			*packhandle;
 	qboolean		downloaded = false;
 	const char		*refusal;
 	char			marker[MAX_OSPATH + 8];
@@ -923,11 +930,8 @@ pack_t *FS_LoadPackFile (char *packfile, qboolean asdownload)
 	// a pak that arrived by download: only the types of file that can be downloaded are kept, and every file of it runs as
 	// the server's text when exec'd
 	FS_PakMarkerName (marker, sizeof(marker), packfile);
-	markerfile = asdownload ? NULL : FS_fopen (marker, "rb");
-	if (asdownload || markerfile)
+	if (asdownload || FS_FileThere (marker))
 	{
-		if (markerfile)
-			fclose (markerfile);
 		downloaded = true;
 		numpackfiles = FS_KeepDownloadTypes (packfile, newfiles, numpackfiles);
 	}
@@ -1052,16 +1056,6 @@ const char *FS_GamedirProblem (const char *dir)
 is saved as pakN.pak.new. Before the PAKs are opened, the old one is moved to pakN.pak.bak (.bak1 ... when taken: never deleted) and the new
 one takes its name. Said on the console.
 */
-static int FS_FileThere (const char *name)
-{
-	FILE	*f = FS_fopen (name, "rb");
-
-	if (!f)
-		return 0;
-	fclose (f);
-	return 1;
-}
-
 static void FS_ApplyPendingPak (const char *pakfile)
 {
 	char	newname[MAX_OSPATH + 8], bak[MAX_OSPATH + 8];
@@ -1447,6 +1441,17 @@ static int FS_UpCount (void)
 	return n;
 }
 
+// text into a char array of size, cut when it is longer (silently: a name of a pak or folder is shown, not used)
+static void FS_UpCopy (char *to, size_t size, const char *text)
+{
+	size_t	n = strlen (text);
+
+	if (n >= size)
+		n = size - 1;
+	memcpy (to, text, n);
+	to[n] = 0;
+}
+
 // the game folder's name and a pak's file name, from the entry's path
 static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 {
@@ -1457,12 +1462,12 @@ static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 	last = strrchr (dir, '/');
 	if (s->pack)
 	{
-		Com_sprintf (e->name, sizeof(e->name), "%s", last ? last + 1 : dir);
+		FS_UpCopy (e->name, sizeof(e->name), last ? last + 1 : dir);
 		if (last)
 			dir[last - dir] = 0;
 		last = strrchr (dir, '/');
 	}
-	Com_sprintf (e->folder, sizeof(e->folder), "%s", last ? last + 1 : dir);
+	FS_UpCopy (e->folder, sizeof(e->folder), last ? last + 1 : dir);
 }
 
 static void FS_UpGet (int index, kpupstreamentry_t *e)
@@ -1547,6 +1552,7 @@ static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
 		free (buf);
 		return 0;
 	}
+	buf[len] = 0;
 	asset->data = buf;
 	asset->length = len;
 	return 1;
