@@ -56,6 +56,13 @@ def _pictures(root: Path, pal: list[RGB]) -> None:
     ]
     write(root, "pics/gen_icon.tga", formats.tga(32, 32, icon))
     write(root, "pics/gen_back.tga", texture((30, 30, 30), (60, 50, 40), cell=16))
+    # an 8 x 8 picture whose own .props clamps it (the default wrap is repeat): a different colour on each edge, which
+    # the linear filter blends in from the opposite edge when the picture repeats
+    red, green, blue = (230, 40, 40, 255), (40, 200, 40, 255), (40, 40, 230, 255)
+    yellow, grey = (230, 220, 40, 255), (128, 128, 128, 255)
+    rows = [[blue] * 8] + [[red] + [grey] * 6 + [green]] * 6 + [[yellow] * 8]
+    write(root, "pics/gen_wrapclamp.tga", formats.tga(8, 8, [p for row in rows for p in row]))
+    write(root, "pics/gen_wrapclamp.tga.props", b"texture wrap = clamp\n")
     cross = [15 if x in (7, 8) or y in (7, 8) else 255 for y in range(16) for x in range(16)]
     write(root, "pics/gen_cross.pcx", formats.pcx(16, 16, cross, pal))
     # the client's crosshair 1, which default.cfg turns on as the original game's does
