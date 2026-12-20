@@ -238,7 +238,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
-| `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes |
+| `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes; `host_hudreassemble` asks for a reassembly of the asset sources from the next `HudDrawing` |
 | `loaders/assets.c` | the host's asset sources (`qcommon/kpassets.h`): a registration of its own and a memory source of named assets, which the loader cases lay over a case's folder (`assets=SPEC`, see "The loader tests") and a server scenario's `assets` line lays before the server starts |
 | `host/ref_null.c` | the null renderer: it registers what the game folder holds, gives a picture its file's size, and writes each frame's calls in the recording's text form (`replay/refrec.h`), hashed by section into the digest. The host loads it through its `GetRefAPIEx`, as the engine loads a renderer; on Windows it is also built as a renderer library for the engine (see "The real engine") |
 | `host/snd_null.c` | the null sound device: 16-bit stereo at the rate `s_khz` asks for, a ring of 32768 samples played at the virtual clock's pace, no thread of its own (the sound loader thread, `s_async`, runs) |
@@ -1085,6 +1085,12 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   `tloop`, `tlog` what it made and kept to print) and through the queue and `S_AsyncUpdate` as a sound played in a game is
   (`length`, `loopstart`, `speed`, `width`, and `console`, what was printed). A server scenario with an `assets` line (a spec)
   has the same registration lay the sources before the server starts (`Scenario.sources` in `server/svscenes.py`).
+  `vfs` with `then=SPEC` makes SPEC the host's spec after the first lookups, calls `KP_AssetSourcesReassemble` (`returned`,
+  `reassembled`: what it printed) and asks the names again (`then`). `sound_reassemble` registers the sound `sound=`, loads it
+  under `assets=`, calls the reassembly under `then=` (with `map=1` a map is in play) and says what the sound holds before,
+  right after and once started (`before`, `after`, `started`, `refused`, `same`: the handle is the one it had).
+  `cmap_reassemble` loads the map, has the memory source supply the case's alt file under its name, reassembles, and loads the
+  name again (`checksum_again`).
 
 **The collision answers** (`ctrace` cases, `cases/cm_*.py`) pin what `qcommon/cmodel.c` answers, whatever it does
 today: a case is a map and a queries file beside it (`cmquery.c` describes the language: traces, point contents, leaves,
@@ -1162,7 +1168,7 @@ downloaded pak, whose files run as the server's text, which may not use `unbind`
 only the player may, and an asset a source supplies with each origin.
 `assets` the asset sources through the file system's lookups (order, rank, length, the origin an asset declares and the filter
 of a server's, a source that does not do what it said, folders and paks a module inserts and moves, the streamed open, a
-change of game folder, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+change of game folder, the list assembled again at a module's request, a read of the sources after a source, and the sound loader thread with a source in the list). These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
 folder) and `args` (`key=value` words the manifest line hands the loader).
 
 **Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,

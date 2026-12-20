@@ -26,6 +26,10 @@ void	Assets_SetSpec (const char *spec);
 // assemblies are to see it
 void	Assets_Register (void);
 
+// the commands host_assets SPEC (the registration follows that spec from the next assembly), host_reassemble (the call, and
+// what it returned) and host_look NAME... (name=length:sha8 of FS_LoadFile), for a scene's cl lines
+void	Assets_AddCommands (void);
+
 // the host's registration, the spec as host_assets and the assembly of the list. dir is the folder the spec's paths are below
 void	Assets_Setup (const char *spec, const char *dir);
 

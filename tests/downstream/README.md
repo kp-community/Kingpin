@@ -51,6 +51,14 @@ entry with `KP_AssetSourceCount` and `KP_AssetSourceInfo`, makes a `KP_AssetSour
 and `KP_AssetSourceInsertPack` for a folder and a pack that are not there (both refused, with a line each). The module's command
 `example_detach` calls `KP_AssetSourcesRemove`; the tests do not run it, because they look at the registration upstream removes after `Shutdown`.
 
+`example_reassemble` calls `KP_AssetSourcesReassemble` and prints what it returned; `example_refuse WHERE...` (`mapregistering`, `hud`,
+`gamefolder`, `sourceschanged`) makes the module call it once from each place named, where upstream refuses it (the module prints
+`downstream: example refused WHERE 0`, upstream one line naming the state). The dedicated test runs `example_reassemble` from
+`default.cfg` (before start-up's second assembly: it returns 1, with no call of any module) and after the game-folder change (each
+module's `AssetSourcesAssembling`, then `AssetSourcesChanged`, and no `GameFolderChanged`), and the refusals from the two
+notifications; the engine test runs it at the end of the demo (the renderer parts hear before the engine parts) and the refusal
+from `MapRegistering`. `HudDrawing` needs a drawn scene, which the demo has none of: the client scene `reassemble_hud` covers it.
+
 Both engine parts register a frame event in `Startup` (the first module a FrameDrawn, the second a HudDrawing) and
 neither removes it at `Shutdown`. `downstream.dedicated` and `downstream.engine` run with `log_level debug` and check that
 upstream's lines `frame events: 1 registrations of module N removed` and `asset sources: 1 registrations of module N removed` in

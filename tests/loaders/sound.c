@@ -137,3 +137,57 @@ void Loader_RunSoundAsync (FILE *results, const char *name, const char *sound, c
 	fprintf (results, " console=\"%s\"\n", QuotedText (console));
 	free (t);
 }
+
+// The sound sound= registered as a module registers one (S_RegisterSound) and loaded under the asset sources assets= lays down,
+// then the host's spec becomes then and KP_AssetSourcesReassemble is called, with a map in play when map is set. What the sound
+// holds is written before the call, right after it, and once it is started (the handle is the one the registration gave):
+// the data's length (-1: none), and whether it was refused; what the call returned and printed
+void Loader_RunSoundReassemble (FILE *results, const char *name, const char *sound, const char *spec, const char *then,
+	qboolean map)
+{
+	static char	console[2048];
+	char		stats[160], saved[32];
+	cvar_t		*async = Cvar_Get ("s_async", "0", 0);
+	int			saved_state = cls.state, returned, len[3], refused[3];
+	sfx_t		*sfx;
+
+	snprintf (saved, sizeof (saved), "%s", async->string);
+	Cvar_Set ("s_async", "0");
+	Assets_Setup (spec, "main");
+	console[0] = 0;
+	Com_BeginRedirect (1, console, sizeof (console), Flush);
+	sfx = S_RegisterSound ((char *)sound + strlen ("sound/"));
+	if (!sfx)
+	{
+		Com_EndRedirect ();
+		fprintf (results, "result %s verdict=none msg=\"no sound\"\n", name);
+		Assets_Teardown ();
+		return;
+	}
+	S_LoadSound (sfx);
+	len[0] = sfx->cache ? sfx->cache->length : -1;
+	refused[0] = sfx->kp_refused;
+
+	Cvar_Set ("host_assets", (char *)then);
+	if (map)
+		cls.state = ca_active;
+	returned = KP_AssetSourcesReassemble ();
+	len[1] = sfx->cache ? sfx->cache->length : -1;
+	refused[1] = sfx->kp_refused;
+
+	cls.state = ca_active;
+	S_StartSound (NULL, 5, 0, sfx, 1, 1, 0);
+	len[2] = sfx->cache ? sfx->cache->length : -1;
+	refused[2] = sfx->kp_refused;
+	S_StopAllSounds ();
+	cls.state = saved_state;
+	cl.map_check = false;
+	Com_EndRedirect ();
+	fprintf (results, "result %s verdict=ok returned=%d before=%d after=%d started=%d refused=%d%d%d same=%d", name, returned,
+		len[0], len[1], len[2], refused[0], refused[1], refused[2], S_RegisterSound ((char *)sound + strlen ("sound/")) == sfx);
+	Assets_Stats (stats, sizeof (stats));
+	fprintf (results, "%s console=\"%s\"\n", stats, QuotedText (console));
+	Assets_Teardown ();
+	FS_SetGamedir ("");
+	Cvar_Set ("s_async", saved);
+}

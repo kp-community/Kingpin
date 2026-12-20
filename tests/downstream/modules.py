@@ -58,6 +58,16 @@ COMMAND = "example_hello"  # the example module's command
 HELLO_CFG = "example_hello.cfg"  # the first module's source supplies it, as a local asset: echoes a line, runs one
 SECOND_CFG = "example_second.cfg"  # the second module's source supplies it, as a server's asset: runs example_origin
 ASSETS = "example_assets"  # the first module's command: the length, origin and first pixel of its two images
+REASSEMBLE = "example_reassemble"  # the first module's command: KP_AssetSourcesReassemble; says what it returned
+REFUSE = "example_refuse"  # the first module's command: asks for a reassembly once from each place it names
+REFUSED = "example refused "  # the module's line for a reassembly it asked for from one of those places
+# upstream's line for each refusal: the state the call was made in
+REFUSAL = {
+    "mapregistering": "asset sources: a reassembly is refused during a map registration",
+    "hud": "asset sources: a reassembly is refused while a frame is being drawn",
+    "sourceschanged": "asset sources: a reassembly is refused while the modules are told of a change of the sources",
+    "gamefolder": "asset sources: a reassembly is refused while the modules are told of a change of the sources",
+}
 # What exec of the two scripts and the command print (calls): the line the first script echoes and the command run as
 # the player's text; the command run as the server's text (the second's script is a server's, found only by exec); the
 # first module's own image (a local asset, 26 bytes, first byte 16); the image it makes from the second's (a server's
@@ -103,8 +113,30 @@ def unknown(lines: list[str]) -> bool:
 
 
 def calls(lines: list[str]) -> list[str]:
-    """the recorded calls, in order"""
-    return [line[line.index(TAG) + len(TAG) :].strip() for line in lines if TAG in line]
+    """the recorded calls, in order (the module's lines about the reassemblies it was refused are not calls)"""
+    found = [line[line.index(TAG) + len(TAG) :].strip() for line in lines if TAG in line]
+    return [c for c in found if not c.startswith(REFUSED)]
+
+
+def refusals(lines: list[str]) -> list[str]:
+    """the places the first module asked for a reassembly from, each with what the call returned, in order"""
+    found = [line[line.index(TAG) + len(TAG) :].strip() for line in lines if TAG in line]
+    return [c[len(REFUSED) :] for c in found if c.startswith(REFUSED)]
+
+
+def refusal_problem(lines: list[str], places: list[str]) -> str | None:
+    """None when the module was refused (0 returned) from each place in order, and upstream printed one line for each,
+    naming the state; a build without modules asks from none"""
+    want = [f"{p} 0" for p in places]
+    if refusals(lines) != want:
+        return f"reassemblies refused: want {' | '.join(want)}, got {' | '.join(refusals(lines))}"
+    text = [line.rstrip().rstrip('"') for line in lines]
+    for place in dict.fromkeys(places):
+        have = sum(line.endswith(REFUSAL[place]) for line in text)
+        need = sum(REFUSAL[p] == REFUSAL[place] for p in places)
+        if have != need:
+            return f"the line {REFUSAL[place]!r} is printed {have} times, not {need}"
+    return None
 
 
 def shutdown_lines(lines: list[str]) -> list[str]:
@@ -212,7 +244,11 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         home.mkdir()
         # runs after the modules' start-up, between the two assemblies of the asset sources: the first lets a source
         # supply it
-        (game / "main" / "default.cfg").write_text(f"{COMMAND}\nexec {HELLO_CFG}\nexec {SECOND_CFG}\n{ASSETS}\n")
+        # the early command asks for a reassembly before start-up's second assembly: the call returns 1, and the second
+        # assembly takes it in
+        (game / "main" / "default.cfg").write_text(
+            f"{COMMAND}\nexec {HELLO_CFG}\nexec {SECOND_CFG}\n{ASSETS}\n{REASSEMBLE}\n"
+        )
         (game / "main" / DEFAULTS[0]).write_text(DEFAULTS[1])
         (game / "main" / "config.cfg").write_text(f"set {GREETING} {PLAYER}\n")  # the player's own
         c = Console(a.kingpin, game, home, (DEBUG,))  # dedicated 1, noudp 1, ip 127.0.0.1, public 0
@@ -221,7 +257,19 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
             c.save(out / "dedicated.log")
             print("modules dedicated: FAIL: no start-up line")
             return 1
-        for line in (GREETING, "game kpdm_other", COMMAND, f"exec {HELLO_CFG}", f"exec {SECOND_CFG}", ASSETS, "quit"):
+        # the game-folder change asks for a reassembly from AssetSourcesChanged and GameFolderChanged, which refuse it;
+        # then a reassembly of the list as it stands, which the module asks for from a command
+        for line in (
+            GREETING,
+            f"{REFUSE} sourceschanged gamefolder",
+            "game kpdm_other",
+            COMMAND,
+            f"exec {HELLO_CFG}",
+            f"exec {SECOND_CFG}",
+            ASSETS,
+            REASSEMBLE,
+            "quit",
+        ):
             c.send(line)
         code = c.finish()
         c.save(out / "dedicated.log")
@@ -235,21 +283,31 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
         print(f"modules dedicated: FAIL: {problem}")
         return 1
     hello = ["example hello", *ASSET_CALLS] if modules else []
+    again = ["example reassemble 1"] if modules else []
     # the sources are laid at start-up, again after the configuration files have run, and at the change of game folder,
-    # the
-    # first module's before the second's, then each module's AssetSourcesChanged (the second was built before it
-    # existed and has none), and the last before the modules' GameFolderChanged calls
+    # the first module's before the second's, then each module's AssetSourcesChanged (the second was built before it
+    # existed and has none), and the last before the modules' GameFolderChanged calls. A reassembly asked for before
+    # start-up's second assembly returns 1 and makes no call; one asked for later lays the sources again and tells each
+    # module's AssetSourcesChanged, and no GameFolderChanged
     want = [
         *each(modules, "startup"),
         *each(modules, "assetsources"),
         *hello,
+        *again,
         *each(modules, "assetsources"),
         *each(modules, "assetsources"),
         *each(modules, "sourceschanged"),
         *each(modules, "gamefolder"),
         *hello,
+        *each(modules, "assetsources"),
+        *each(modules, "sourceschanged"),
+        *again,
         *each(modules, "shutdown", reverse=True),
     ]
+    problem = refusal_problem(c.output, ["sourceschanged", "gamefolder"] if modules else [])
+    if problem:
+        print(f"modules dedicated: FAIL: {problem}")
+        return 1
     return compare("dedicated", calls(c.output), want, out / "dedicated.log")
 
 
@@ -266,11 +324,20 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         os.environ["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
     # the demo registers a map; at its end (nextserver) the server stops, the game folder changes and the engine quits
     execs = f"exec {HELLO_CFG}\nexec {SECOND_CFG}\n{ASSETS}\n"
-    cfg = f'{COMMAND}\n{GREETING}\n{execs}vid_restart\nwait\nwait\ndemomap {DEMO}\nset nextserver "exec kpdm.cfg"\n'
+    # the module asks for a reassembly from MapRegistering as the demo's map is registered, which upstream refuses
+    cfg = (
+        f"{COMMAND}\n{GREETING}\n{execs}vid_restart\nwait\nwait\n{REFUSE} mapregistering\ndemomap {DEMO}\n"
+        'set nextserver "exec kpdm.cfg"\n'
+    )
     defaults = out / DEFAULTS[0]  # no config.cfg: the defaults file's value holds
     defaults.write_text(DEFAULTS[1])
     (out / DEMO).write_bytes(demo())
-    (out / "kpdm.cfg").write_text(f"echo {DEMO_ENDED}\nkillserver\ngame kpdm_other\nwait\nquit\n")
+    # at the demo's end the command asks for a reassembly, which is carried out; the game-folder change asks for one
+    # from AssetSourcesChanged and GameFolderChanged, which refuse it
+    (out / "kpdm.cfg").write_text(
+        f"echo {DEMO_ENDED}\n{REASSEMBLE}\nkillserver\n"
+        f"{REFUSE} sourceschanged gamefolder\ngame kpdm_other\nwait\nquit\n"
+    )
     files = ((defaults, f"main/{DEFAULTS[0]}"), (out / DEMO, f"main/demos/{DEMO}"), (out / "kpdm.cfg", "main/kpdm.cfg"))
     settings = ("ip 127.0.0.1", DEBUG)
     if gl:
@@ -293,9 +360,10 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         return 1
     structured = out / LOG
     log_lines = structured.read_text(errors="replace").splitlines() if structured.is_file() else []
-    problem = frame_problem(log_lines, modules) or layer_problem(log_lines, modules)
+    places = ["mapregistering", "sourceschanged", "gamefolder"] if modules else []
+    problem = frame_problem(log_lines, modules) or layer_problem(log_lines, modules) or refusal_problem(lines, places)
     if problem:
-        print(f"modules engine: FAIL: {problem} (see {structured})")
+        print(f"modules engine: FAIL: {problem} (see {structured} and {log})")
         return 1
 
     def ref(call: str, *, reverse: bool = False) -> list[str]:
@@ -303,6 +371,7 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
 
     loaded = [*ref("r_startup"), *each(modules, "renderer")]
     hello = ["example hello", *ASSET_CALLS] if modules else []
+    again = ["example reassemble 1"] if modules else []
     want = [
         *loaded,
         *hello,
@@ -315,6 +384,12 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
         # file is open)
         *each(modules, "mapregistering"),
         *ref("r_mapregistering"),
+        # a reassembly at the demo's end (its map is registered, and a demo's map is not checked): the sources are laid
+        # again, the renderer parts hear first, then the engine parts, no GameFolderChanged, and the call returns 1
+        *each(modules, "assetsources"),
+        *ref("r_assetsources"),
+        *each(modules, "sourceschanged"),
+        *again,
         *each(modules, "assetsources"),
         *ref("r_assetsources"),
         *each(modules, "sourceschanged"),

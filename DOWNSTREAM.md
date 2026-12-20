@@ -39,7 +39,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
-| Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not listings, the game library's search and reads, or links; streamed opens ask the list's folders and packs but not a module's own sources), and moves the list's entries: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
+| Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not listings, the game library's search and reads, or links; streamed opens ask the list's folders and packs but not a module's own sources), and moves the list's entries, and has the list assembled again when something on its side changes: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
 
 ### Agreed, not yet offered
 
@@ -193,6 +193,8 @@ contract (KP-RFC 0001 section 7.3): the calls, when the list is made, what a sou
 and what upstream keeps for itself (links, writes, listings, streamed opens, the game library, downloads). It offers, beyond
 the sources of a module's own, `KP_AssetSourceInsertFolder` and `KP_AssetSourceInsertPack`, which have upstream open a folder or a
 pack file with its own checks, with an origin argument that marks everything in it as what a server sent.
+`KP_AssetSourcesReassemble` has the list assembled again, with what that frees and loads again, when something on the module's side
+changes; a module that does it on a server's word answers for the names, the origin and the rate (the header lists them).
 The module is responsible for what it declares and for the order it makes. Upstream cannot check the origin a source
 declares for an asset: one that declares local for bytes a server could have sent, or supplies a `config.cfg` or an
 `autoexec.cfg` a server could have written, gives that server the player's authority, and the origin of what it makes is
@@ -220,3 +222,14 @@ Module calls, `kpmodule_t` gains `AssetSourcesChanged` after `MapRegistering` (s
 stays 1). It is called at every change of the asset sources, after the renderer parts' `AssetSourcesChanged`: at a change of
 the game folder, before `GameFolderChanged`. A module built before it is not called for it and gets `GameFolderChanged` as
 before.
+
+Asset sources, `KP_AssetSourcesReassemble`: a module has the list assembled again between changes of the game folder, for a
+change on its own side (a setting, a pack it downloaded, a server's word it chose to act on). Upstream's folders and packs
+stay as they are; the modules' entries are made again by their `AssetSourcesAssembling`; sounds and images are freed, and a map
+in play is reloaded (its sounds at once, the rest at the next frame: a visible reload, the client's half of a map load) after
+its file is checked against the server's checksum; a mismatch ends the connection and, when this program runs the server, the
+server stops too, as after any error. Refused during an assembly or a source's call, at quit, while modules are told of a
+change, while a frame is drawn, during a map registration, while the client starts, and with nothing registered; taken in by
+the start-up assembly before it. The origin rules and download refusals apply at every lookup, so a reassembly changes none of
+them; acting on a server's word is the module's decision, and the header lists what it then answers for. The renderer part's
+`AssetSourcesChanged` now also comes at a reassembly.

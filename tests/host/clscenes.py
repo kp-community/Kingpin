@@ -3135,3 +3135,83 @@ def mflash_monster_rail() -> Scene:
     mflash(s, f + 1, 1, 1, MZ_RAILGUN)
     te(s, f + 1, "RAILTRAIL", 40, 60, 50, 220, 220, 50, UP)
     return s
+
+
+# ---- the asset sources assembled again at a module's request (qcommon/kpassets.h) ----
+
+# the host's memory source (tests/loaders/assets.c) in front of the folders, supplying x.txt: "hello"
+MEM_HELLO = "mem~x.txt~L~hello|src~0"
+HELLO_LOOK = "host_look x.txt=5:2cf24dba"
+# the host's memory source supplying a model file the server names
+MEM_MODEL = "mem~models/gen/hsonly.md2~L~data|src~0"
+# the host's memory source supplying a map of the map's name, which is not the map's file
+MEM_OTHER_MAP = f"mem~maps/{MAP}.bsp~L~another|src~0"
+
+
+@scene
+def reassemble_mid_map() -> Scene:
+    """The list of asset sources is assembled again while the map is in play (the host's source supplies a file it did
+    not before): the call returns 1, the file is there, the world is registered again before the next frame and the
+    game goes on."""
+    s = new(reassemble_mid_map, frames=300)
+    s.cl(100, "host_regs")
+    s.cl(120, f"host_assets {MEM_HELLO}")
+    s.cl(121, "host_reassemble")
+    s.cl(122, "host_look x.txt")
+    s.cl(200, "host_regs")
+    s.cl(201, "host_state")
+    s.prints += ["host_regs 1", "host_reassemble 1", HELLO_LOOK, "host_regs 2", "host_state client 4 server 2"]
+    return s
+
+
+@scene
+def reassemble_map_mismatch() -> Scene:
+    """The list is assembled again with a source that supplies another file under the map's name: the map's file no
+    longer has the server's checksum, so the client's next registration ends the connection with the connection's
+    message, and the server this program runs stops, as after any error."""
+    s = new(reassemble_map_mismatch, frames=300)
+    s.cl(100, f"host_assets {MEM_OTHER_MAP}")
+    s.cl(101, "host_reassemble")
+    s.cl(150, "host_state")
+    s.prints += [
+        "host_reassemble 1",
+        "ERROR: Local map version differs from server: -642894682 != '1188982516'",
+        "host_state client 1 server 0",
+    ]
+    return s
+
+
+@scene
+def reassemble_hud() -> Scene:
+    """A reassembly asked for from HudDrawing, while the frame is drawn, is refused: the call returns 0 with its
+    line, and nothing is reloaded."""
+    s = new(reassemble_hud, frames=300)
+    s.cl(100, f"host_assets {MEM_HELLO}")
+    s.cl(101, "host_hudreassemble")
+    s.cl(200, "host_regs")
+    s.prints += [
+        "asset sources: a reassembly is refused while a frame is being drawn",
+        "host_hudreassemble 0",
+        "host_regs 1",
+    ]
+    return s
+
+
+@scene
+def reassemble_handshake() -> Scene:
+    """The list is assembled again when the client is connected and has not begun its precache: the call returns 1,
+    the file the host's source supplies is there for the precache, and the map is loaded once."""
+    s = new(reassemble_handshake, frames=300)
+    s.sv(0, "model", "models/gen/hsonly.md2")
+    s.cl(2, f"host_assets {MEM_MODEL}")
+    s.cl(3, "host_state")
+    s.cl(3, "host_reassemble")
+    s.cl(250, "host_regs")
+    s.cl(250, "host_look models/gen/hsonly.md2")
+    s.prints += [
+        "host_state client 3 server 2",
+        "host_reassemble 1",
+        "host_regs 1",
+        "host_look models/gen/hsonly.md2=4:3a6eb079",
+    ]
+    return s

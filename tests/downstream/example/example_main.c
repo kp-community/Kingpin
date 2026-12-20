@@ -26,7 +26,9 @@ See the GNU General Public License for more details.
  * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
  * with KP_AssetSourceInfo, makes a move that changes nothing, and asks for a folder and a pack that are not there, which
  * are refused; the command example_detach reaches KP_AssetSourcesRemove (the tests do not run it: they look at the
- * registration upstream removes after Shutdown).
+ * registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
+ * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
+ * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -142,6 +144,18 @@ static const kpassetsource_t	EXAMPLE_AssetSource = { KPASSETSOURCE_INIT, .label 
 
 static int	EXAMPLE_AssetHandle;
 
+// the places example_refuse arms: a reassembly is asked for once from each, where upstream refuses it
+enum { EXAMPLE_FROM_MAPREGISTERING = 1, EXAMPLE_FROM_HUD = 2, EXAMPLE_FROM_GAMEFOLDER = 4, EXAMPLE_FROM_SOURCESCHANGED = 8 };
+static int	EXAMPLE_Armed;
+
+static void EXAMPLE_ReassembleFrom (int where, const char *name)
+{
+	if (!(EXAMPLE_Armed & where))
+		return;
+	EXAMPLE_Armed &= ~where;
+	Com_Printf ("downstream: example refused %s %d\n", name, KP_AssetSourcesReassemble ());
+}
+
 static void EXAMPLE_AssetSourcesAssembling (void *user)
 {
 	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
@@ -169,6 +183,36 @@ static void EXAMPLE_Detach_f (void)
 	EXAMPLE_AssetHandle = 0;
 }
 
+// example_reassemble: the list is assembled again, and the command says what the call returned
+static void EXAMPLE_Reassemble_f (void)
+{
+	if (Cmd_FromServer ())		// any server can send it: it is the player's alone
+	{
+		Com_Printf ("example_reassemble can only be used locally\n");
+		return;
+	}
+	Com_Printf ("downstream: example reassemble %d\n", KP_AssetSourcesReassemble ());
+}
+
+// example_refuse WHERE...: arms the places the module asks for a reassembly from, once each
+static void EXAMPLE_Refuse_f (void)
+{
+	static const struct { const char *name; int where; }	places[] = { { "mapregistering", EXAMPLE_FROM_MAPREGISTERING },
+		{ "hud", EXAMPLE_FROM_HUD }, { "gamefolder", EXAMPLE_FROM_GAMEFOLDER },
+		{ "sourceschanged", EXAMPLE_FROM_SOURCESCHANGED } };
+	int		i, j;
+
+	if (Cmd_FromServer ())
+	{
+		Com_Printf ("example_refuse can only be used locally\n");
+		return;
+	}
+	for (i = 1; i < Cmd_Argc (); i++)
+		for (j = 0; j < (int)(sizeof(places) / sizeof(places[0])); j++)
+			if (!Q_stricmp (Cmd_Argv (i), (char *)places[j].name))
+				EXAMPLE_Armed |= places[j].where;
+}
+
 static const kpassetsources_t	EXAMPLE_AssetSources = { KPASSETSOURCES_INIT,
 	.AssetSourcesAssembling = EXAMPLE_AssetSourcesAssembling };
 #endif
@@ -190,8 +234,16 @@ static void EXAMPLE_SceneAssembled (void *user, const kpframe_t *frame)
 	KP_SceneEntityHide (-1);	// no such entry: ignored
 }
 
+// a reassembly asked for while a frame is drawn is refused
+static void EXAMPLE_HudDrawing (void *user, const kpframe_t *frame)
+{
+#ifdef KP_HAVE_ASSET_SOURCES
+	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_HUD, "hud");
+#endif
+}
+
 static const kpframeevents_t	EXAMPLE_FrameEvents = { KPFRAMEEVENTS_INIT, .SceneAssembled = EXAMPLE_SceneAssembled,
-	.FrameDrawn = EXAMPLE_FrameDrawn };
+	.FrameDrawn = EXAMPLE_FrameDrawn, .HudDrawing = EXAMPLE_HudDrawing };
 #endif
 
 static void EXAMPLE_Startup (void)
@@ -208,6 +260,8 @@ static void EXAMPLE_Startup (void)
 #ifdef KP_HAVE_ASSET_SOURCES
 	EXAMPLE_AssetHandle = KP_AssetSourcesAdd (&EXAMPLE_AssetSources, NULL);
 	Cmd_AddCommand ("example_detach", EXAMPLE_Detach_f);
+	Cmd_AddCommand ("example_reassemble", EXAMPLE_Reassemble_f);
+	Cmd_AddCommand ("example_refuse", EXAMPLE_Refuse_f);
 #endif
 }
 
@@ -219,6 +273,8 @@ static void EXAMPLE_Shutdown (void)
 	Cmd_RemoveCommand ("example_assets");
 #ifdef KP_HAVE_ASSET_SOURCES
 	Cmd_RemoveCommand ("example_detach");
+	Cmd_RemoveCommand ("example_reassemble");
+	Cmd_RemoveCommand ("example_refuse");
 #endif
 }
 
@@ -230,16 +286,25 @@ static void EXAMPLE_RendererLoaded (void)
 static void EXAMPLE_GameFolderChanged (void)
 {
 	Com_Printf ("downstream: example gamefolder\n");
+#ifdef KP_HAVE_ASSET_SOURCES
+	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_GAMEFOLDER, "gamefolder");
+#endif
 }
 
 static void EXAMPLE_AssetSourcesChanged (void)
 {
 	Com_Printf ("downstream: example sourceschanged\n");
+#ifdef KP_HAVE_ASSET_SOURCES
+	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_SOURCESCHANGED, "sourceschanged");
+#endif
 }
 
 static void EXAMPLE_MapRegistering (void)
 {
 	Com_Printf ("downstream: example mapregistering\n");
+#ifdef KP_HAVE_ASSET_SOURCES
+	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_MAPREGISTERING, "mapregistering");
+#endif
 }
 
 const kpmodule_t	EXAMPLE_EngineModule = {

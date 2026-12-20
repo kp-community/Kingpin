@@ -24,12 +24,13 @@ See the GNU General Public License for more details.
  * Assembly: the list is built again at each assembly: twice at start-up (after the modules' Startup calls, before
  * default.cfg and the modules' defaults files run; and after config.cfg and the command line's early commands have
  * run, before the server and the client start), and at every change of the game folder, after upstream has laid down
- * the new game folder's folders and packs and before anything is loaded from them (so before the renderer parts'
- * AssetSourcesChanged and the engine parts' GameFolderChanged). Upstream lays down its own sources in its own order,
+ * the new game folder's folders and packs and before anything is loaded from them (so before both parts'
+ * AssetSourcesChanged and the engine parts' GameFolderChanged); and when a module asks for it with
+ * KP_AssetSourcesReassemble (Reassembly, below). Upstream lays down its own sources in its own order,
  * then calls each registration's AssetSourcesAssembling. A module inserts and moves sources only there. What modules
  * inserted does not carry over: a module inserts it again at each assembly. A registration made after the first
- * assembly takes part from the next. Assembly does not nest: a change of the game folder asked for during an assembly
- * or during a source's call is refused, with one line.
+ * assembly takes part from the next. Assembly does not nest: a change of the game folder, or a reassembly, asked for
+ * during an assembly or during a source's call is refused, with one line.
  *
  * In AssetSourcesAssembling: KP_AssetSourceCount and KP_AssetSourceInfo give the list as it stands, index 0 first
  * (asked first). KP_AssetSourceInsert puts a module's source at index (0 to the count: 0 first, the count last), and the
@@ -65,6 +66,41 @@ See the GNU General Public License for more details.
  * declare the same. The engine acts on the declared origin as on a file's: exec runs a KP_ORIGIN_SERVER asset as server
  * text; a module source's KP_ORIGIN_SERVER asset of a type the game does not download (a script, a config) is found
  * only by exec, as the files of a pack that arrived by download are. Moving a source changes no asset's origin.
+ *
+ * Reassembly: KP_AssetSourcesReassemble () has the list assembled again now, for a change on the module's side (a setting of
+ * its own, a pack it has finished downloading, a server's word it has chosen to act on). The game folder does not change:
+ * upstream's own folders and packs stay the same entries in the same order; the folders and packs modules inserted at the
+ * last assembly are closed, and each registration's AssetSourcesAssembling is called as at any assembly. Before the
+ * assembly every sound stops and its data is freed (its handle stays valid). After it, as at a change of the game folder:
+ * every image is freed (the fonts and the renderer's own aside), two-dimensional pictures included, and the renderer parts'
+ * AssetSourcesChanged is called; with a map in play every named sound is loaded again at once, on the main thread, else
+ * each loads when it is first played; the engine parts' AssetSourcesChanged is called (qcommon/kpmodule.h), but not
+ * GameFolderChanged; the call returns 1. With a map in play its world, models, skins and pictures are registered again
+ * before the next frame is drawn, with both parts' MapRegistering: the player sees the map's loading lines and the game
+ * waits for as long as the client's half of a map load; when this program runs the server, its frames and its other
+ * clients wait too. What stays loaded from the old list: the music track in play, the fonts and the renderer's own
+ * images, the collision map (until the map is next loaded) and a cinematic in play. The configuration strings and what
+ * the server and the game library hold do not change. That registration first checks the map's file in the new list
+ * against the server's checksum, as the connection's precache does (a missing file fails it; a demo is not checked): a
+ * map whose file now differs ends the connection with the precache's message and, when this program runs the server,
+ * the server stops too, as after any error. A module that changes the file of the map in play does it between maps.
+ * Each call pays all of this: make one call for a set of changes.
+ * Refused, with one line and 0 returned: during an assembly or a source's call (AssetSourcesAssembling, Has, Load,
+ * Release); once the quit has begun; while the modules are told of a change of the sources (AssetSourcesChanged,
+ * GameFolderChanged); while a frame is being drawn (SceneAssembling, SceneAssembled, HudDrawing, a screen layer's
+ * drawing); during a map registration (MapRegistering); while the client is starting (RendererLoaded during start-up);
+ * and when there is no registration and no assembled list. With no registration and the list the last one left, it gives
+ * upstream's own order back (KP_AssetSourcesRemove, then KP_AssetSourcesReassemble, unloads what a module supplied at
+ * once). Before start-up's second assembly it does nothing and returns 1: that assembly comes after the configuration
+ * files. It may be called from a console command (one a server's text runs included, below), from FrameDrawn, and from
+ * RendererLoaded after start-up.
+ * The origin rules, the server-origin filter, the download refusals and the rest of what upstream keeps for itself apply at
+ * every lookup and every mount, whichever assembly made the list: a reassembly changes none of them. A module that
+ * reassembles on a server's word (its command run by a server's text, KP-RFC 0001 section 10) makes that server's choice of
+ * which files win its own: it checks each folder or pack name a server gave with the game-folder rule before it builds a
+ * path from it, inserts what a server sent with KP_ORIGIN_SERVER, accepts the word only before the map's precache or
+ * limits how often a server can make it reassemble while a map is in play, and drops the server's choice, with a
+ * reassembly, at the first FrameDrawn whose epoch has changed and whose flags lack KPF_ACTIVE (the connection has ended).
  *
  * Reading other sources: a source that makes an asset from another reads it with KP_AssetRead (read, name, asset),
  * or tests it with KP_AssetHas (read, name, &length), through the read its Has or Load was given. The read asks only the
@@ -123,14 +159,19 @@ See the GNU General Public License for more details.
  * as pack files are searched. An asset under a name upstream's build does not use has a base name that begins with
  * the module's prefix and '_' or '.' (KP-RFC 0001 section 9); overriding one of upstream's or the game's names is
  * allowed. A label begins with the prefix too.
+ * KP_AssetSourcesReassemble asks for an assembly. Both parts' AssetSourcesChanged (qcommon/kpmodule.h) are called after
+ * every change of the sources once they are in place, the renderer parts' first; at a change of the game folder the
+ * engine parts' GameFolderChanged follows.
  * Threads: the main thread only. The sound loader thread never asks a module source: a sound whose lookup (its file or
  * its rank) reaches a module source before a hit is loaded on the main thread instead, whole, with the same result. A
  * source with a prefix that the name does not match is skipped without a call, by every lookup, and the thread passes it.
  * Folders and packs a module inserted are read by upstream's code and the thread reads them. An insert or a move waits for
  * the thread to be idle first, as the assembly does, so that a sound a module started during the assembly never finds the
- * list changing. The renderer's image thread reads only files the main thread read for it.
+ * list changing. The renderer's image thread reads only files the main thread read for it. KP_AssetSourcesReassemble:
+ * the main thread; it waits for the sound loader thread before the list changes.
  * Errors: no call (AssetSourcesAssembling, Has, Load, Release) ends by Com_Error, its own or one raised by an upstream
- * function it calls; a source prints its problem once and answers 0.
+ * function it calls; a source prints its problem once and answers 0. KP_AssetSourcesReassemble does not end by Com_Error;
+ * the map check it arms ends a connection later, in the client's frame.
  * Arguments: user is the registrant's (or the source's), handed back unchanged. name is upstream's, valid during the
  * call only, and often a server's choice (a model, sound or image name it sent, a download, a file a server's text
  * execs): a source treats it as untrusted, checks it against its own table, and never builds a path on this computer
@@ -142,11 +183,12 @@ See the GNU General Public License for more details.
  * KP_ORIGIN_* value; anything else (a zero origin included) is refused with one line and the asset is missing. A
  * KP_AssetRead asset is upstream's memory, the module's to free with KP_AssetFree; its bytes may be a server's.
  * Changes during a lookup: KP_AssetSourcesAdd during a lookup takes effect at the next assembly; KP_AssetSourcesRemove
- * during a lookup or an assembly is refused, with one line.
+ * during a lookup or an assembly is refused, with one line; so is KP_AssetSourcesReassemble.
  * Detach: KP_AssetSourcesRemove with the handle KP_AssetSourcesAdd returned: the registration is not called again, and
  * the entries it inserted (sources, folders, packs) are taken out of the list at once; the rest of the order, the moves
  * it made included, stands until the next assembly, and nothing already loaded from its entries is freed or loaded
- * again. When the last registration goes, the order stands until the next assembly, which then leaves upstream's list
+ * again (a KP_AssetSourcesReassemble after the removal does both). When the last registration goes, the order stands until
+ * the next assembly or KP_AssetSourcesReassemble, which then leaves upstream's list
  * alone and in its own order. After a module's Shutdown call upstream removes the module's registrations that are left
  * and their entries, so that a module need not remove them there; at quit the list is dropped after the modules'
  * Shutdown calls, and the folders and packs modules inserted are closed then; with the log at debug level it prints one line for
@@ -155,7 +197,8 @@ See the GNU General Public License for more details.
  * assembly that has none), one test for each lookup and at each game-folder change; the search runs as it did. With an
  * assembled list, a lookup walks it and calls Has on the module sources it reaches, and a sound loaded on the loader
  * thread whose lookup meets a module source first is loaded on the main thread instead: with a module's source at
- * index 0 and no prefix, or a prefix the sound's name matches, every such sound is.
+ * index 0 and no prefix, or a prefix the sound's name matches, every such sound is. KP_AssetSourcesReassemble with no
+ * registration is refused and costs nothing; used, it costs what Reassembly says.
  * Absence: KP_HAVE_ASSET_SOURCES is defined while these calls exist.
  *
  * Provisional: the declarations below can change with an entry in the change section of DOWNSTREAM.md and no transition
@@ -207,6 +250,7 @@ typedef struct
 
 int		KP_AssetSourcesAdd (const kpassetsources_t *reg, void *user);	// a handle above 0; 0 when refused (a line is printed)
 void	KP_AssetSourcesRemove (int handle);	// not called again, its entries gone; a handle that is not registered is ignored
+int		KP_AssetSourcesReassemble (void);	// 1: done, or taken in by the start-up assembly; 0: refused (a line is printed)
 
 // what KP_AssetSourceInfo says of an entry
 #define KP_ASSETSOURCE_FOLDER	1

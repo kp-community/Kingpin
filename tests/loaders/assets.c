@@ -48,6 +48,7 @@ See the GNU General Public License for more details.
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
 #include "../../qcommon/kpassets_fs.h"
+#include "../../qcommon/sha256.h"
 #include "assets.h"
 
 #define MEM_MAX		24
@@ -584,6 +585,54 @@ void Assets_Register (void)
 	if (handle)
 		return;
 	handle = KP_AssetSourcesAdd (&registration, NULL);
+}
+
+// host_assets SPEC: the spec the host's registration follows from the next assembly (a client scene has no registration until
+// it says so)
+static void Host_Assets_f (void)
+{
+	if (Cmd_Argc () != 2)
+	{
+		Com_Printf ("usage: host_assets SPEC\n");
+		return;
+	}
+	Assets_SetSpec (Cmd_Argv (1));
+	Assets_Register ();
+}
+
+// host_reassemble: the registration asks for the list to be assembled again; says what the call returned
+static void Host_Reassemble_f (void)
+{
+	Com_Printf ("host_reassemble %d\n", KP_AssetSourcesReassemble ());
+}
+
+// host_look NAME...: FS_LoadFile of each name, as name=length:sha8 (-1: not there)
+static void Host_Look_f (void)
+{
+	int		i;
+
+	for (i = 1; i < Cmd_Argc (); i++)
+	{
+		void	*buf = NULL;
+		char	hex[SHA256_HEX];
+		int		len = FS_LoadFile (Cmd_Argv (i), &buf);
+
+		if (len < 0 || !buf)
+		{
+			Com_Printf ("host_look %s=-1\n", Cmd_Argv (i));
+			continue;
+		}
+		SHA256_Of (buf, len, hex);
+		Com_Printf ("host_look %s=%d:%.8s\n", Cmd_Argv (i), len, hex);
+		FS_FreeFile (buf);
+	}
+}
+
+void Assets_AddCommands (void)
+{
+	Cmd_AddCommand ("host_assets", Host_Assets_f);
+	Cmd_AddCommand ("host_reassemble", Host_Reassemble_f);
+	Cmd_AddCommand ("host_look", Host_Look_f);
 }
 
 void Assets_Setup (const char *spec, const char *dir)

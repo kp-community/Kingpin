@@ -1714,7 +1714,7 @@ FS_SetGamedir
 
 Sets the gamedir and path to a different directory, after writing the configuration to the one being left and
 CL_GamedirChange; then the list of sources is assembled, FS_SourcesChanged tells the client and the modules, and the
-modules are told of the folder.
+modules are told of the folder. A reassembly asked for while they are told is refused.
 ================
 */
 void FS_SetGamedir (char *dir)
@@ -1772,7 +1772,44 @@ void FS_SetGamedir (char *dir)
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
 	FS_AssembleSources ();	// the registrations lay their sources over the new folder's, before anything is loaded from it
 	FS_SourcesChanged ();
+	FS_SourcesNotifying (1);
 	KP_ModulesGameFolderChanged ();
+	FS_SourcesNotifying (0);
+}
+
+
+/*
+================
+KP_AssetSourcesReassemble
+
+A module asks for the list of sources to be assembled again, for a change on its own side (qcommon/kpassets.h). The game
+folder does not change: the sounds stop and are freed, the registrations lay their sources down again, and the tail of a
+change of the sources tells the client and the modules. 1 when done or taken in by the start-up assembly, 0 when refused,
+with one line
+================
+*/
+int KP_AssetSourcesReassemble (void)
+{
+	const char	*problem;
+	int			answer;
+
+	answer = FS_SourcesReassembly (CL_SourcesProblem (), &problem);
+	if (answer == FS_RA_LATER)
+	{
+		Com_DPrintf ("asset sources: a reassembly is %s\n", problem);
+		return 1;
+	}
+	if (answer == FS_RA_REFUSED)
+	{
+		Com_Printf ("asset sources: a reassembly is refused %s\n", problem);
+		return 0;
+	}
+
+	KPLOG (LA_FS, LL_INFO, "fs.sources.reassemble", "server=%d", Cmd_FromServer () ? 1 : 0);
+	CL_SourcesChange ();
+	FS_AssembleSources ();
+	FS_SourcesChanged ();
+	return 1;
 }
 
 

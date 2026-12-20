@@ -909,7 +909,31 @@ static void Host_FrameEvents_f (void)
 	}
 }
 
+// host_hudreassemble: the next HudDrawing asks for the asset sources to be assembled again, which is refused while the frame is
+// drawn; the line says what the call returned
+static int	hudre_armed;
+
+static void HudDrawing_Reassemble (void *user, const kpframe_t *frame)
+{
+	if (!hudre_armed)
+		return;
+	hudre_armed = 0;
+	Com_Printf ("host_hudreassemble %d\n", KP_AssetSourcesReassemble ());
+}
+
+static const kpframeevents_t	events_reassemble = { KPFRAMEEVENTS_INIT, .HudDrawing = HudDrawing_Reassemble };
+
+static void Host_HudReassemble_f (void)
+{
+	static int	handle;
+
+	if (!handle)
+		handle = KP_FrameEventsAdd (&events_reassemble, NULL);
+	hudre_armed = 1;
+}
+
 void Host_FrameEventsInit (void)
 {
 	Cmd_AddCommand ("host_frameevents", Host_FrameEvents_f);
+	Cmd_AddCommand ("host_hudreassemble", Host_HudReassemble_f);
 }

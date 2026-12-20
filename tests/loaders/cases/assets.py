@@ -16,15 +16,19 @@ folder: a memory source of named assets, and folders and paks inserted and moved
 the lookups, the rank and the length of an asset; SRC-02: the origin it declares and what the server-origin filter and
 exec make of it, and a source that does not do what it said; SRC-03: the folders and paks a module inserts, moves and
 lists; SRC-04: the streamed open, which does not ask a module source; SRC-05: the sources laid again at a change of game
-folder; SRC-06: a source that reads the sources after it and what a source's lookups find. The case's folder holds
-pak0.pak and the files beside it (a.txt and the rest), as for the pak group."""
+folder; SRC-06: a source that reads the sources after it and what a source's lookups find; SRC-07: the sound loader
+thread; SRC-08: the list assembled again at a module's request. The case's folder holds pak0.pak and the files beside
+it (a.txt and the rest), as for the pak group."""
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 
+from gen import bsp as gen_bsp
 from loaders.cases import Case, Ok
+from loaders.cases.bsp_header import base as bsp_base
 from loaders.cases.pak import make as pak_make
 from loaders.formats import wav
+from loaders.formats.common import block_checksum
 from loaders.formats.memsource import (
     LOCAL,
     SERVER,
@@ -810,6 +814,117 @@ def path_cases() -> Iterator[Case]:
     )
 
 
+# ---- SRC-08: the list assembled again at a module's request ----
+
+
+def reassemble_cases() -> Iterator[Case]:
+    a_loose, a_mem = b"loose", b"from memory"
+    yield make(
+        "assets.reassemble.winner_changes",
+        "SRC-08",
+        "a source in front of the folders supplies a.txt; the spec then puts it behind them and "
+        "KP_AssetSourcesReassemble has the list assembled again: the call returns 1 and prints nothing, the "
+        "registration is called once more, and the same lookup now gives the folder's file",
+        "vfs",
+        {
+            "found": items(("a.txt", 1, len(a_mem), "L")),
+            "then": items(("a.txt", 1, len(a_loose), "L")),
+            "returned": "1",
+            "reassembled": "",
+            "asm": "2",
+            **SAFE,
+        },
+        spec(mem("a.txt", LOCAL, a_mem), src(0)),
+        look=["a.txt"],
+        more={"a.txt": a_loose},
+        args={"then": spec(mem("a.txt", LOCAL, a_mem), src("end"))},
+    )
+
+
+def reassemble_map_case() -> Case:
+    """a map loaded with flushmap 0, then the memory source supplies another map under its name and the list is
+    assembled again: the collision map reads the name again, so the load that follows is the new file"""
+    b = bsp_base()
+    data = b.build()
+    other = gen_bsp.two_rooms()
+    return Case(
+        "assets.reassemble.cm_reloads",
+        "SRC-08",
+        "a map loaded with flushmap 0, then a source supplies another map of the same name and the list is assembled "
+        "again: the same name loaded again is the new file, not the cached one",
+        data,
+        None,
+        "n/a",
+        engine=Ok(
+            {"returned": "1", "checksum": str(block_checksum(data)), "checksum_again": str(block_checksum(other))}
+        ),
+        engine_loader="cmap_reassemble",
+        extras={"alt": other},
+    )
+
+
+def reassemble_sound_case(
+    name: str,
+    doc: str,
+    wanted: Mapping[str, str],
+    first: bytes,
+    second: bytes,
+    *,
+    map_in_play: bool = False,
+) -> Case:
+    """a sound registered as a module registers one and loaded from the first file, which the memory source supplies
+    under its name; the spec then supplies the same name from the second, and KP_AssetSourcesReassemble is called
+    (loader sound_reassemble): what the sound holds before the call, right after it, and once it is started"""
+    key = name.rsplit(".", 1)[1]  # the files of one case are its own: the cases share the folder
+    name_in_game = f"sound/mem/{key}.wav"
+    return Case(
+        name,
+        "SRC-08",
+        doc,
+        first,
+        None,
+        "n/a",
+        engine=Ok({"returned": "1", "same": "1", **wanted}),
+        engine_loader="sound_reassemble",
+        path=f"sound/mem/{key}_a.dat",
+        files={f"sound/mem/{key}_b.dat": second},
+        args={
+            "assets": spec(memfile(name_in_game, LOCAL, f"sound/mem/{key}_a.dat"), src(0)),
+            "then": spec(memfile(name_in_game, LOCAL, f"sound/mem/{key}_b.dat"), src(0)),
+            "sound": name_in_game,
+            **({"map": "1"} if map_in_play else {}),
+        },
+    )
+
+
+def reassemble_sound_cases() -> Iterator[Case]:
+    short, long = wav.simple(300, rate=RATE), wav.simple(700, rate=RATE)
+    yield reassemble_sound_case(
+        "assets.reassemble.sound_refused_loads",
+        "a sound the sources refuse (not a WAV file) is refused once and not tried again; after the reassembly the "
+        "name is supplied by a good file and the same sound loads it when it is started",
+        {"before": "-1", "refused": "100", "after": "-1", "started": "700", "console": "re:rejected"},
+        b"not a wave file",
+        long,
+    )
+    yield reassemble_sound_case(
+        "assets.reassemble.sound_handle_plays",
+        "the handle S_RegisterSound gave before the reassembly is the sound's after it, and starting it plays the new "
+        "file: the data freed by the call is loaded again from the new list when the sound is first played",
+        {"before": "300", "refused": "000", "after": "-1", "started": "700"},
+        short,
+        long,
+    )
+    yield reassemble_sound_case(
+        "assets.reassemble.sound_with_map",
+        "with a map in play the sound is loaded again by the call itself, at once, from the new file",
+        {"before": "300", "refused": "000", "after": "700", "started": "700"},
+        short,
+        long,
+        map_in_play=True,
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from sound_cases()
     yield from order_cases()
@@ -822,3 +937,6 @@ def cases() -> Iterator[Case]:
     yield from gamedir_cases()
     yield from gamedir_removed_cases()
     yield from read_cases()
+    yield from reassemble_cases()
+    yield from reassemble_sound_cases()
+    yield reassemble_map_case()

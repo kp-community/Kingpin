@@ -385,6 +385,7 @@ DECLARED_PARTS = (
     "SRC-05",
     "SRC-06",
     "SRC-07",
+    "SRC-08",
     "CM-TR-A1",
     "CM-TR-A2",
     "CM-TR-B1",
