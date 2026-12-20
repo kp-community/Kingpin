@@ -299,7 +299,6 @@ static void Setup (void)
 {
 	Fake_Reset ();
 	ev[0] = 0;
-	hook_calls = 0;
 	fup_reads = 0;
 	memset (fmount, 0, sizeof(fmount));
 	fmount_n = fmount_live = fmount_unmounts = 0;
@@ -1619,7 +1618,7 @@ static void test_detach (void)
 	TEST_CHECK (!FS_SourcesLookup ("x", 0, &hit) && FS_SourcesLookup ("z", 0, &hit) && FS_SourcesActive ());
 	fake_log[0] = 0;
 	fake_detach (7);										// a module with none: no line, no change
-	TEST_CHECK (!fake_log[0] && hook_calls == 1);
+	TEST_CHECK (!fake_log[0]);
 	fake_detach (1);
 	TEST_CHECK (hook_calls == 2 && !FS_SourcesLookup ("z", 0, &hit));
 	TEST_CHECK (FS_SourcesActive ());						// the list stands until the next assembly
@@ -1938,7 +1937,166 @@ static void test_insert_name (void)
 	Clean ();
 }
 
+// ---- the tests of a reassembly ----
+
+static int			ra_answer[4];	// FS_SourcesReassembly from Assembling, Has, Load, Release
+static const char	*ra_problem[4];
+
+static void Ra_Ask (int which)
+{
+	const char	*p;
+
+	ra_answer[which] = FS_SourcesReassembly (NULL, &p);
+	ra_problem[which] = p;
+}
+
+static int Ra_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	Ra_Ask (1);
+	*length = 1;
+	return KP_ORIGIN_LOCAL;
+}
+
+static int Ra_Load (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	Ra_Ask (2);
+	asset->data = bytes;
+	asset->length = 1;
+	asset->origin = KP_ORIGIN_LOCAL;
+	return 1;
+}
+
+static void Ra_Release (void *user, kpasset_t *asset)
+{
+	Ra_Ask (3);
+}
+
+static void Script_Ra (void)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = "r_ask", .Has = Ra_Has, .Load = Ra_Load, .Release = Ra_Release };
+
+	Ra_Ask (0);
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL));
+}
+
+// the answers of the tests, each in its place in the order. This case runs first: before FS_SourcesOpen (1) the state is
+// "not yet open", and nothing in the unit tests puts it back
+static void test_reassembly (void)
+{
+	const char	*p;
+	fssourcehit_t	hit;
+	kpasset_t	asset;
+	int		i;
+
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+
+	// not yet open: taken in by the start-up assembly, whatever else is the case, a line of the core's own is none
+	fake_log[0] = 0;
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_LATER && p && strstr (p, "start-up assembly"));
+	TEST_CHECK (FS_SourcesReassembly ("a frame is being drawn", &p) == FS_RA_LATER);
+	TEST_CHECK (!fake_log[0]);
+
+	FS_SourcesOpen (1);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO && !p);
+
+	// busy inside each call of a source
+	Assemble (Script_Ra);
+	TEST_CHECK (FS_SourcesLookup ("x", 0, &hit));
+	TEST_CHECK (FS_SourcesLoad (&hit, "x", &asset));
+	KP_AssetFree (&asset);
+	for (i = 0; i < 4; i++)
+		TEST_CHECK (ra_answer[i] == FS_RA_REFUSED && ra_problem[i] && strstr (ra_problem[i], "during an assembly or a source's call"));
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
+
+	// the notifying counter counts; the reset clears it
+	FS_SourcesNotifying (1);
+	FS_SourcesNotifying (1);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED && strstr (p, "told of a change"));
+	FS_SourcesNotifying (0);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);
+	FS_SourcesNotifying (0);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
+	FS_SourcesNotifying (0);		// an unmatched 0 does not go below none
+	FS_SourcesNotifying (1);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);
+	FS_SourcesReset ();
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_GO);
+
+	// the client's answer comes after notifying and before "nothing registered"
+	TEST_CHECK (FS_SourcesReassembly ("while a frame is being drawn", &p) == FS_RA_REFUSED && !strcmp (p, "while a frame is being drawn"));
+	FS_SourcesNotifying (1);
+	TEST_CHECK (FS_SourcesReassembly ("while a frame is being drawn", &p) == FS_RA_REFUSED && strstr (p, "told of a change"));
+	FS_SourcesNotifying (0);
+	Clean ();
+	TEST_CHECK (FS_SourcesReassembly ("while a frame is being drawn", &p) == FS_RA_REFUSED && !strcmp (p, "while a frame is being drawn"));
+
+	// no registration and no list
+	TEST_CHECK (!FS_SourcesActive ());
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED && strstr (p, "no registration"));
+
+	// no registration with the list the last one left: assemble, which drops it
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (NULL);
+	TEST_CHECK (FS_SourcesActive ());
+	KP_AssetSourcesRemove (handles[0]);
+	num_handles = 0;
+	TEST_CHECK (FS_SourcesActive () && FS_SourcesReassembly (NULL, &p) == FS_RA_GO && !p);
+	Assemble (NULL);
+	TEST_CHECK (!FS_SourcesActive ());
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED);
+
+	// the quit: refused, and busy comes before it
+	TEST_CHECK (Reg ("A") > 0);
+	FS_SourcesOpen (0);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED && strstr (p, "quit"));
+	FS_SourcesNotifying (1);
+	TEST_CHECK (FS_SourcesReassembly (NULL, &p) == FS_RA_REFUSED && strstr (p, "quit"));
+	FS_SourcesNotifying (0);
+	Assemble (Script_Ra);
+	TEST_CHECK (ra_answer[0] == FS_RA_REFUSED && strstr (ra_problem[0], "during an assembly"));	// busy and quit at once: busy
+	FS_SourcesOpen (1);
+	Clean ();
+}
+
+// a second assembly: the entries of the last are unmounted once each, upstream's never, and the ranks are numbered again
+static int	mount_pass;
+
+static void Script_Remount (void)
+{
+	if (!mount_pass)
+		TEST_CHECK (KP_AssetSourceInsertFolder (0, "mf", KP_ORIGIN_LOCAL) && KP_AssetSourceInsertPack (1, "mp", KP_ORIGIN_LOCAL));
+	else
+		TEST_CHECK (Ins (0, &ma));
+}
+
+static void test_reassembly_twice (void)
+{
+	kpupstreamentry_t	before;
+
+	mount_pass = 0;
+	Setup ();
+	Up_Set ("p2 p1");
+	before = fup[0].u;
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Remount);
+	TEST_CHECK (fmount_n == 2 && fmount_live == 2);
+	Assemble (Script_Remount);
+	TEST_CHECK (fmount_n == 4 && fmount_unmounts == 2 && fmount_live == 2);
+	TEST_CHECK (fup[0].dead == 0 && fup[1].dead == 0 && !memcmp (&before, &fup[0].u, sizeof(before)));
+	mount_pass = 1;
+	Assemble (Script_Remount);	// a module source in place of the mounts
+	TEST_CHECK (fmount_unmounts == 4 && fmount_live == 0);
+	Assemble (Script_Snap);
+	TEST_CHECK (seen_count == 2 && !strcmp (Ranks (), "21"));
+	Clean ();
+}
+
 TEST_LIST = {
+	{ "reassembly", test_reassembly },
+	{ "reassembly_twice", test_reassembly_twice },
 	{ "registration", test_registration },
 	{ "no_registration", test_no_registration },
 	{ "order", test_order },

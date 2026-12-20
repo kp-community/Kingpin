@@ -86,6 +86,8 @@ static readframe_t			reads[MAX_READS];
 static int					read_depth;
 static uintptr_t			last_serial;
 static int					calls;				// module calls running (assembly, Has, Load, Release)
+static int					notifying;			// the modules are being told of a change of the sources (a reassembly is refused)
+static int					open_state;			// 0: start-up has not finished, 1: open, 2: the quit has begun
 static const char			*calling_label;		// the source being asked, for the line a refused lookup prints
 
 static const fsupstream_t	*upstream;
@@ -110,6 +112,7 @@ int FS_SourcesRefuse (const char *name)
 void FS_SourcesReset (void)
 {
 	read_depth = 0;
+	notifying = 0;
 	calls = 0;
 	assembling = 0;
 	assembling_handle = 0;
@@ -119,6 +122,19 @@ void FS_SourcesReset (void)
 int FS_SourcesActive (void)
 {
 	return assembled;
+}
+
+void FS_SourcesNotifying (int on)
+{
+	if (on)
+		notifying++;
+	else if (notifying > 0)
+		notifying--;
+}
+
+void FS_SourcesOpen (int open)
+{
+	open_state = open ? 1 : 2;
 }
 
 void FS_SourcesSetChangeHook (void (*hook) (void))
@@ -151,6 +167,33 @@ static void CompactRegs (void)
 			regs[n++] = regs[i];
 	}
 	num_regs = n;
+}
+
+// the tests of a reassembly, in order: a call running, start-up not finished, the quit, a change being told, the client's
+// answer, and nothing registered with no list standing
+int FS_SourcesReassembly (const char *client, const char **problem)
+{
+	*problem = NULL;
+	if (calls)
+		*problem = "during an assembly or a source's call";
+	else if (open_state == 0)
+	{
+		*problem = "taken in by the start-up assembly";
+		return FS_RA_LATER;
+	}
+	else if (open_state == 2)
+		*problem = "once the quit has begun";
+	else if (notifying)
+		*problem = "while the modules are told of a change of the sources";
+	else if (client)
+		*problem = client;
+	else
+	{
+		CompactRegs ();
+		if (!num_regs && !assembled)
+			*problem = "with no registration: the list is upstream's own";
+	}
+	return *problem ? FS_RA_REFUSED : FS_RA_GO;
 }
 
 // a folder or pack a module inserted is the list's: it is closed and freed when it leaves the list

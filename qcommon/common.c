@@ -366,6 +366,7 @@ void Com_Quit (void)
 {
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
+	FS_SourcesOpen (0);		// the quit has begun: no reassembly
 	KP_ModulesShutdown ();	// downstream modules, while the server and the client still run
 	FS_SourcesDrop ();		// the asset sources' list, and the folders and paks modules mounted, are closed (the loader thread still runs)
 	SV_Shutdown ("Server quit\n", false);
@@ -855,6 +856,7 @@ void Qcommon_Init (int argc, char **argv)
 	Cbuf_AddEarlyCommands (true);
 	Cbuf_Execute ();
 	FS_AssembleSources ();	// again, with the player's settings in: before the server and the client load anything
+	FS_SourcesOpen (1);		// a module may now ask for the list to be assembled again
 
 	//
 	// init commands and vars

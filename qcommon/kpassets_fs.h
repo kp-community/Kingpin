@@ -80,6 +80,16 @@ int		FS_SourcesRefuse (const char *name);	// 1 (and a developer line) when busy:
 void	FS_SourcesSetChangeHook (void (*before_change) (void));	// files.c: S_AsyncWait, before any change to the list; NULL: no call
 void	FS_SourcesReset (void);		// no lookup or assembly is running (after an error's jump)
 
+#define FS_RA_GO		1	// FS_SourcesReassembly: assemble
+#define FS_RA_LATER		2	// not yet open: the start-up assembly takes it in
+#define FS_RA_REFUSED	0	// *problem says why
+// the tests of a reassembly, in order (busy, not yet open, quit, notifying, client, nothing registered); client is the
+// client's answer (CL_SourcesProblem, NULL: none), which files.c passes in so the core makes no client call. *problem is
+// the reason, set for FS_RA_LATER too; it prints nothing
+int	FS_SourcesReassembly (const char *client, const char **problem);
+void	FS_SourcesNotifying (int on);	// files.c: 1 while the modules are told of a change (a reassembly is refused), 0 after; counts
+void	FS_SourcesOpen (int open);		// common.c: 1 after start-up's second assembly; 0 before the modules' Shutdown calls
+
 // the first source with name, from the front of the list (flags: FS_SRC_*): 1 and hit, or 0 (not found, busy, or a source's
 // answer refused); with FS_SRC_THREAD FS_SRC_ONMAIN too
 int		FS_SourcesLookup (const char *name, int flags, fssourcehit_t *hit);
