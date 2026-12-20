@@ -41,13 +41,15 @@ The first module's frame event also has a SceneAssembled call that reads each of
 `KP_SceneEntityCount` and `KP_SceneEntity` (with its info) and calls `KP_SceneEntityHide` with no entry, which does
 nothing: a link check, so that the build shows the three compile and link for a module; no test reads the result.
 
-The second module also registers a screen layer in `Startup` and leaves it at `Shutdown`. `downstream.dedicated` and
-`downstream.engine` read the same `last-run.log` and check that upstream's line `screen layers: 1 layers of module 1
-removed` comes after the second module's `Shutdown` line and before the first module's; a build without modules prints
-none. For a play-test the layer is pushed on demand: the console command `example_layer own` (or `system`, `game`, each of the
-first two also with `over` after it, as in `own_over`) shows a panel of what it receives, and `example_layer 0` or Escape
-pops it. The command is the module's own and refuses when the server's text runs it (`Cmd_FromServer ()`); nothing runs
-until it is used.
+The second module also registers a screen layer, a line of the Options menu that pushes it and a line of Customize Controls
+for a key held down (`+example_zoom` and `-example_zoom`, commands of its own) in `Startup`, and leaves all three at
+`Shutdown`. `downstream.dedicated` and `downstream.engine` read the same `last-run.log` and check that upstream's line
+`screen layers: 1 layers, 1 menu entries, 1 controls of module 1 removed` comes after the second module's `Shutdown` line and
+before the first module's; a build without modules prints none. For a play-test the layer is pushed on demand: the console
+command `example_layer own` (or `system`, `game`, each of the first two also with `over` after it, as in `own_over`) shows a
+panel of what it receives, and `example_layer 0` or Escape pops it; the Options menu's line "example layer" pushes it over
+the menu, and Customize Controls binds keys to "example zoom", whose commands print a line when they run. `example_layer` is
+the module's own command and refuses when the server's text runs it (`Cmd_FromServer ()`); nothing runs until it is used.
 
 The renderer parts and the client's calls are not run on Linux: `kpreplay` is Windows only, and the Linux test is a
 dedicated server. Without `KP_MESA_DIR` the renderer parts' `AssetSourcesChanged` and the order between the two

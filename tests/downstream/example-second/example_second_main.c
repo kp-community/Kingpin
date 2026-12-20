@@ -15,7 +15,9 @@ See the GNU General Public License for more details.
 /*
  * example_second_main.c: the engine part of the example's second module: a "downstream:" line for each call, for the
  * tests of the order between modules. It leaves out RendererLoaded and MapRegistering (a member may be NULL). It
- * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
+ * registers a frame event, a screen layer, a line of the Options menu for the layer and a line of Customize Controls
+ * for a key held down (+example_zoom and -example_zoom), and removes none of them at Shutdown, which upstream does (the
+ * two commands it removes itself).
  *
  * For a play-test of the screen layers: the console command example_layer ("example_layer own") pushes that layer,
  * which shows what it receives; see EXAMPLE_Layer_f. The layer reads the flags it was pushed with from the engine
@@ -225,6 +227,32 @@ static void EXAMPLE_Layer_f (void)
 	memset (&example_seen, 0, sizeof (example_seen));
 	Com_Printf ("downstream: example_layer pushed (%s)\n", Cmd_Args ());
 }
+
+// the key held down for the control below: the pair of commands the player binds to a key in Customize Controls
+static void EXAMPLE_ZoomDown_f (void)
+{
+	Com_Printf ("downstream: example_zoom down\n");
+}
+
+static void EXAMPLE_ZoomUp_f (void)
+{
+	Com_Printf ("downstream: example_zoom up\n");
+}
+
+// a line in the Options menu for the layer and one in Customize Controls for the zoom key. The control comes after the
+// commands it names, which are the module's own (the prefix example_). Neither registration is removed at Shutdown,
+// which upstream does
+static void EXAMPLE_AddMenuLines (void)
+{
+	const kpmenuentry_t	entry = { KPMENUENTRY_INIT, .label = "example layer", .layer = example_layer,
+		.pointer = KP_POINTER_SYSTEM };
+	const kpcontrol_t	control = { KPCONTROL_INIT, .label = "example zoom", .command = "+example_zoom" };
+
+	Cmd_AddCommand ("+example_zoom", EXAMPLE_ZoomDown_f);
+	Cmd_AddCommand ("-example_zoom", EXAMPLE_ZoomUp_f);
+	KP_MenuEntryAdd (&entry);
+	KP_ControlAdd (&control);
+}
 #endif
 
 #ifdef KP_HAVE_FRAME_EVENTS
@@ -246,6 +274,7 @@ static void EXAMPLE_SecondStartup (void)
 #ifdef KP_HAVE_SCREEN_LAYERS
 	example_layer = KP_ScreenLayerAdd (&EXAMPLE_SecondLayerCalls, NULL);
 	Cmd_AddCommand ("example_layer", EXAMPLE_Layer_f);
+	EXAMPLE_AddMenuLines ();
 #endif
 }
 
@@ -254,6 +283,8 @@ static void EXAMPLE_SecondShutdown (void)
 	Com_Printf ("downstream: example_second shutdown\n");
 #ifdef KP_HAVE_SCREEN_LAYERS
 	Cmd_RemoveCommand ("example_layer");
+	Cmd_RemoveCommand ("+example_zoom");
+	Cmd_RemoveCommand ("-example_zoom");
 #endif
 }
 

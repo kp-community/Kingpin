@@ -49,8 +49,8 @@ TAG = "downstream: "
 DEBUG = "log_level debug"  # the structured log (last-run.log) holds upstream's developer lines
 LOG = "last-run.log"
 REMOVED = "frame events: "  # upstream's developer line when it removes what a module left at its Shutdown call
-# upstream's line (developer 1) for the second module's layer
-LAYER_REMOVED = "screen layers: 1 layers of module 1 removed"
+# upstream's line (developer 1) for what the second module leaves: its layer, its menu entry and its control
+LAYER_REMOVED = "screen layers: 1 layers, 1 menu entries, 1 controls of module 1 removed"
 COMMAND = "example_hello"  # the example module's command
 IDENTITY = ("Example Kingpin: Kingpin release", " example 0.1+")  # the example's identity on the start-up line
 UPSTREAM = "Kingpin release"
