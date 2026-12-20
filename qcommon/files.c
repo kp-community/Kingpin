@@ -1441,17 +1441,6 @@ static int FS_UpCount (void)
 	return n;
 }
 
-// text into a char array of size, cut when it is longer (silently: a name of a pak or folder is shown, not used)
-static void FS_UpCopy (char *to, size_t size, const char *text)
-{
-	size_t	n = strlen (text);
-
-	if (n >= size)
-		n = size - 1;
-	memcpy (to, text, n);
-	to[n] = 0;
-}
-
 // the game folder's name and a pak's file name, from the entry's path
 static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 {
@@ -1462,12 +1451,14 @@ static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 	last = strrchr (dir, '/');
 	if (s->pack)
 	{
-		FS_UpCopy (e->name, sizeof(e->name), last ? last + 1 : dir);
+		if (snprintf (e->name, sizeof(e->name), "%s", last ? last + 1 : dir) < 0)	// cut when longer, silently
+			e->name[0] = 0;
 		if (last)
 			dir[last - dir] = 0;
 		last = strrchr (dir, '/');
 	}
-	FS_UpCopy (e->folder, sizeof(e->folder), last ? last + 1 : dir);
+	if (snprintf (e->folder, sizeof(e->folder), "%s", last ? last + 1 : dir) < 0)
+		e->folder[0] = 0;
 }
 
 static void FS_UpGet (int index, kpupstreamentry_t *e)

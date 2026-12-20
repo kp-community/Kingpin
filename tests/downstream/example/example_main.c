@@ -151,6 +151,11 @@ static void EXAMPLE_AssetSourcesAssembling (void *user)
 // example_detach: the registration is removed, and with it the source it inserted
 static void EXAMPLE_Detach_f (void)
 {
+	if (Cmd_FromServer ())		// any server can send it: it is the player's alone
+	{
+		Com_Printf ("example_detach can only be used locally\n");
+		return;
+	}
 	KP_AssetSourcesRemove (EXAMPLE_AssetHandle);
 	EXAMPLE_AssetHandle = 0;
 }

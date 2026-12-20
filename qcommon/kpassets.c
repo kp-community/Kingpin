@@ -464,18 +464,6 @@ int KP_AssetSourceCount (void)
 	return assembling && assembling_handle ? num_entries : 0;
 }
 
-// text into a char array of size, the rest of it zero
-static void CopyText (char *to, size_t size, const char *text)
-{
-	size_t	n = strlen (text);
-
-	if (n >= size)
-		n = size - 1;
-	memcpy (to, text, n);
-	to[n] = 0;
-	memset (to + n + 1, 0, size - n - 1);	// the rest
-}
-
 // the member of info, when its size reaches it
 #define INFO_FILL(info, m, value)	do { if ((info)->size >= (int)MEMBER_END (kpassetsourceinfo_t, m)) (info)->m = (value); } while (0)
 
@@ -493,9 +481,15 @@ int KP_AssetSourceInfo (int index, kpassetsourceinfo_t *info)
 	INFO_FILL (info, origin, e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin);
 	INFO_FILL (info, owner, e->owner);
 	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, folder))
-		CopyText (info->folder, sizeof(info->folder), e->folder);
+	{
+		memset (info->folder, 0, sizeof(info->folder));		// the text, then zero to the end
+		snprintf (info->folder, sizeof(info->folder), "%s", e->folder);
+	}
 	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, name))
-		CopyText (info->name, sizeof(info->name), e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name);
+	{
+		memset (info->name, 0, sizeof(info->name));
+		snprintf (info->name, sizeof(info->name), "%s", e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name);
+	}
 	return 1;
 }
 
@@ -602,7 +596,7 @@ static int InsertPath (int kind, int index, const char *path, int origin)
 	e.all_server = origin == KP_ORIGIN_SERVER;
 	e.origin = e.all_server ? KP_ORIGIN_SERVER : u.origin;
 	if (kind == KP_ASSETSOURCE_PACK)
-		CopyText (e.name, sizeof(e.name), u.name);
+		snprintf (e.name, sizeof(e.name), "%s", u.name);
 	PutIn (index, &e);
 	return 1;
 }
@@ -815,14 +809,18 @@ static void *AllocMalloc (int length)
 // the bytes of a module's asset, as Load gives them: checked against what Has said, copied once into Alloc's block, released
 int FS_SourcesLoadModule (const fssourcehit_t *hit, const char *name, void *(*Alloc) (int length), kpasset_t *asset)
 {
-	const entry_t	*e = &entries[hit->index];
-	const kpassetread_t	*read = PushRead (hit->index + 1);
+	const entry_t	*e;
+	const kpassetread_t	*read;
 	const char		*was = calling_label;
 	kpasset_t		given;
 	void	*copy = NULL;
 	int		ok;
 
 	memset (asset, 0, sizeof(*asset));
+	if (hit->index < 0 || hit->index >= num_entries || entries[hit->index].kind != KP_ASSETSOURCE_MODULE)
+		return 0;
+	e = &entries[hit->index];
+	read = PushRead (hit->index + 1);
 	if (!read)
 		return 0;
 	memset (&given, 0, sizeof(given));

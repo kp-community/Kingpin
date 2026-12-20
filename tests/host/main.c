@@ -233,66 +233,79 @@ static qboolean AddClient (const char *path, char *line)
 	return true;
 }
 
-// the lines of a server scenario, each read by its verb's function: line is what follows the verb; false: not a line of that verb
+// the lines of a server scenario, each read by its verb's function: *line is what follows the verb, and is what is left of it
+// after the function (what a line has beyond its words is an error); false: not a line of that verb
 
-static qboolean ReadMap (const char *path, char *line)
+static qboolean ReadMap (const char *path, char **line)
 {
-	if (!line[0])
+	if (!(*line)[0])
 		return false;
-	scene_map = Word (&line);
+	scene_map = Word (line);
 	return true;
 }
 
-static qboolean ReadSet (const char *path, char *line)
+static qboolean ReadSet (const char *path, char **line)
 {
 	char	*name, *value;
 
-	if (num_sets == MAX_SETS || !(name = Word (&line))[0] || !(value = Word (&line))[0])
+	if (num_sets == MAX_SETS || !(name = Word (line))[0] || !(value = Word (line))[0])
 		return false;
 	sets[num_sets * 2] = name;
 	sets[num_sets++ * 2 + 1] = value;
 	return true;
 }
 
-static qboolean ReadAssets (const char *path, char *line)
+static qboolean ReadAssets (const char *path, char **line)
 {
-	if (!line[0])
+	if (!(*line)[0])
 		return false;
-	assets_spec = Word (&line);
+	assets_spec = Word (line);
 	return true;
 }
 
-static qboolean ReadOp (const char *path, char *line)
+static qboolean ReadOp (const char *path, char **line)
 {
 	int		time;
 
-	if (!Number (Word (&line), &time) || !line[0] || (num_at && time < at[num_at - 1].frame))
+	if (!Number (Word (line), &time) || !(*line)[0] || (num_at && time < at[num_at - 1].frame))
 		return false;
-	AddAt (time, line);
+	AddAt (time, *line);
+	*line = "";
 	return true;
 }
 
-static qboolean ReadEnd (const char *path, char *line)
+static qboolean ReadEnd (const char *path, char **line)
 {
 	int		time;
 
-	if (!Number (Word (&line), &time) || time <= 0)
+	if (!Number (Word (line), &time) || time <= 0)
 		return false;
 	server_end = time;
 	return true;
 }
 
-static qboolean ReadNet (const char *path, char *line)
+static qboolean ReadClient (const char *path, char **line)
 {
-	return Host_Impair (line);
+	if (!AddClient (path, *line))
+		return false;
+	*line = "";
+	return true;
+}
+
+static qboolean ReadNet (const char *path, char **line)
+{
+	if (!Host_Impair (*line))
+		return false;
+	*line = "";
+	return true;
 }
 
 static const struct
 {
 	const char	*verb;
-	qboolean	(*Read) (const char *path, char *line);
+	qboolean	(*Read) (const char *path, char **line);
 } server_verbs[] = {
-	{"map", ReadMap}, {"set", ReadSet}, {"assets", ReadAssets}, {"op", ReadOp}, {"end", ReadEnd}, {"client", AddClient},
+	{"map", ReadMap}, {"set", ReadSet}, {"assets", ReadAssets}, {"op", ReadOp}, {"end", ReadEnd}, {"client", ReadClient},
 	{"net", ReadNet}
 };
 
@@ -316,9 +329,11 @@ static void ReadServer (const char *path)
 		for (i = 0; i < (int)(sizeof(server_verbs) / sizeof(server_verbs[0])); i++)
 			if (!strcmp (verb, server_verbs[i].verb))
 				break;
-		if (i == (int)(sizeof(server_verbs) / sizeof(server_verbs[0])) || !server_verbs[i].Read (path, line))
+		if (i == (int)(sizeof(server_verbs) / sizeof(server_verbs[0])) || !server_verbs[i].Read (path, &line))
+			line = verb;
+		if (*line)
 		{
-			fprintf (stderr, "kphost: %s line %d: not a server scenario line: %s\n", path, n, verb);
+			fprintf (stderr, "kphost: %s line %d: not a server scenario line: %s\n", path, n, line);
 			exit (2);
 		}
 	}

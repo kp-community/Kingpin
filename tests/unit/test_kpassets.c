@@ -1662,6 +1662,36 @@ static void Script_NoModule (void)
 		TEST_CHECK (Ins (0, &ma));
 }
 
+// FS_SourcesLoadModule of a hit that is no module's: an index outside the list, an upstream entry. Nothing is called, and no read is
+// left on the stack (a later read of a source still works)
+static void test_load_module_refused (void)
+{
+	fssourcehit_t	hit, bad;
+	kpasset_t		asset = { NULL, 0, 0 };
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	ma.read_name = "end";
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_NoModule);
+	TEST_CHECK (FS_SourcesLookup ("x", 0, &hit) && hit.kind == KP_ASSETSOURCE_MODULE);
+	bad = hit;
+	bad.index = -1;
+	TEST_CHECK (!FS_SourcesLoadModule (&bad, "x", Alloc_Block, &asset));
+	bad.index = 9;
+	TEST_CHECK (!FS_SourcesLoadModule (&bad, "x", Alloc_Block, &asset));
+	TEST_CHECK (FS_SourcesLookup ("end", 0, &bad) && bad.kind == KP_ASSETSOURCE_PACK);
+	TEST_CHECK (!FS_SourcesLoadModule (&bad, "end", Alloc_Block, &asset) && asset.data == NULL);
+	TEST_CHECK (ma.load_calls == 0);
+	ma.read_result = -1;
+	TEST_CHECK (FS_SourcesLookup ("x", 0, &hit) && ma.read_result == KP_ORIGIN_LOCAL);		// its read of "end" still works
+	TEST_CHECK (FS_SourcesLoad (&hit, "x", &asset) && asset.length == 1);
+	KP_AssetFree (&asset);
+	Clean ();
+}
+
 static void test_flags_and_origin (void)
 {
 	fssourcehit_t	hit;
@@ -1724,6 +1754,7 @@ TEST_LIST = {
 	{ "server_filter", test_server_filter },
 	{ "server_folder", test_server_folder },
 	{ "load_empty", test_load_empty },
+	{ "load_module_refused", test_load_module_refused },
 	{ "flags_and_origin", test_flags_and_origin },
 	{ "agreement", test_agreement },
 	{ "has_refused", test_has_refused },
