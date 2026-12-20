@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
 //   memfile~NAME~O~FILE[~FLAGS]   the same, the bytes the file FILE (below the folder Assets_Setup got) holds
 //   read~NAME~O~FROM[~FLAGS]      the same, made from the asset FROM that the sources after the memory source have (KP_AssetRead):
 //                                 its origin is the lesser of O and FROM's
-//   src~INDEX                     inserts the memory source at INDEX (a number, "end": the count, "last": the count less one, or
-//                                 "pak:NAME", the first pack of that name)
+//   src~INDEX[~PREFIX]            inserts the memory source at INDEX (a number, "end": the count, "last": the count less one, or
+//                                 "pak:NAME", the first pack of that name), asked only for the names that begin with PREFIX
 //   folder~INDEX~PATH~O           inserts the folder PATH (below the folder Assets_Setup got) with origin O
 //   pack~INDEX~PATH~O             the same for a pack file
 //   move~FROM~TO                  moves the entry at FROM (an INDEX) to TO
@@ -335,11 +335,11 @@ static int IndexOf (const char *word)
 	return atoi (word);
 }
 
-static void InsertMem (int index)
+static void InsertMem (int index, const char *prefix)
 {
-	static const kpassetsource_t	source = { KPASSETSOURCE_INIT, .label = LABEL, .Has = Mem_Has, .Load = Mem_Load,
-		.Release = Mem_Release };
+	kpassetsource_t	source = { KPASSETSOURCE_INIT, .label = LABEL, .Has = Mem_Has, .Load = Mem_Load, .Release = Mem_Release };
 
+	source.prefix = prefix;
 	if (index < 0 || !KP_AssetSourceInsert (index, &source, NULL))
 		atomic_fetch_add (&n_failed, 1);
 }
@@ -351,7 +351,7 @@ static void Operate (char **w, int n)
 	int		index, ok = 0;
 
 	if (!strcmp (w[0], "src") && n > 1)
-		InsertMem (IndexOf (w[1]));
+		InsertMem (IndexOf (w[1]), n > 2 ? w[2] : NULL);
 	else if ((!strcmp (w[0], "folder") || !strcmp (w[0], "pack")) && n > 3)
 	{
 		index = IndexOf (w[1]);

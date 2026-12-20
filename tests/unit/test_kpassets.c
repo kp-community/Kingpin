@@ -185,6 +185,7 @@ typedef struct
 {
 	const char	*tag;			// its label
 	const char	*name;			// the one asset it has
+	const char	*prefix;		// the names it is asked for (NULL: all)
 	int			length, origin;	// what Has says
 	int			load_ok;
 	int			out_length, out_origin;	// what Load fills in
@@ -194,6 +195,8 @@ typedef struct
 	int			read_result, read_length, read_origin;	// what the read gave
 	const kpassetread_t	*kept;	// the read of the last call
 } msrc_t;
+
+#define MEMBER_END(type, m)	(offsetof (type, m) + sizeof (((type *)0)->m))
 
 static const char	bytes[] = "0123456789";
 
@@ -244,7 +247,7 @@ static void M_Release (void *user, kpasset_t *asset)
 
 static int Ins (int index, msrc_t *m)
 {
-	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = m->tag, .Has = M_Has, .Load = M_Load, .Release = M_Release };
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = m->tag, .Has = M_Has, .Load = M_Load, .Release = M_Release, .prefix = m->prefix };
 
 	return KP_AssetSourceInsert (index, &s, m);
 }
@@ -848,6 +851,182 @@ static void test_thread_stop (void)
 	TEST_CHECK (Reg ("A") > 0);
 	Assemble (NULL);
 	TEST_CHECK (!ThreadStop ("late.ogg") && !ThreadStop ("nothing.wav"));
+	Clean ();
+}
+
+// ---- the name prefix of a module source ----
+
+// refused with one line each, the whole source: nothing is inserted
+static int PrefixRefused (const char *prefix)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = "a_one", .Has = M_Has, .Load = M_Load, .prefix = prefix };
+	int		count = KP_AssetSourceCount ();
+	int		ok;
+
+	fake_log[0] = 0;
+	ok = !KP_AssetSourceInsert (0, &s, NULL) && KP_AssetSourceCount () == count;
+	return ok && strstr (fake_log, "prefix") && strchr (fake_log, '\n') == fake_log + strlen (fake_log) - 1;
+}
+
+static void Script_PrefixRules (void)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = "a_one", .Has = M_Has, .Load = M_Load };
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+	char	longest[80];
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL) && KP_AssetSourceInfo (0, &info) && !info.prefix[0]);	// NULL: all names
+	s.prefix = "";
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL) && KP_AssetSourceInfo (0, &info) && !info.prefix[0]);
+	s.prefix = "pics/";
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL) && KP_AssetSourceInfo (0, &info) && !strcmp (info.prefix, "pics/"));
+	s.prefix = "x_a.b-c";								// a trailing '/' is not required, a dot is fine
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL));
+	memset (longest, 'a', 63);
+	longest[63] = 0;
+	s.prefix = longest;									// 63
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, NULL) && KP_AssetSourceInfo (0, &info) && !strcmp (info.prefix, longest));
+	TEST_CHECK (KP_AssetSourceCount () == 6);
+	longest[63] = 'a';
+	longest[64] = 0;									// 64
+	TEST_CHECK (PrefixRefused (longest));
+	TEST_CHECK (PrefixRefused ("a\\b/"));				// backslash
+	TEST_CHECK (PrefixRefused ("c:/"));					// ':'
+	TEST_CHECK (PrefixRefused ("a/../b/"));				// ".."
+	TEST_CHECK (PrefixRefused (".."));
+	TEST_CHECK (PrefixRefused ("/pics/"));				// leading '/'
+	TEST_CHECK (PrefixRefused ("pi\tcs/"));				// not printable
+	TEST_CHECK (PrefixRefused ("pi\x7f""cs/"));
+	TEST_CHECK (PrefixRefused ("pi\xc3\xa9/"));
+	TEST_CHECK (KP_AssetSourceCount () == 6);
+}
+
+static void test_prefix_rules (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_PrefixRules);
+	Clean ();
+}
+
+static void Script_PrefixLookup (void)
+{
+	if (FirstOnly ())
+		TEST_CHECK (Ins (0, &ma) && Ins (1, &mb));
+}
+
+// the source asked only for the names its prefix begins, case aside; a read from the sources before it skips the same way
+static void test_prefix_lookup (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	M_Set (&ma, "a_one", "pics/a.tga", 3, KP_ORIGIN_LOCAL);
+	ma.prefix = "pics/";
+	M_Set (&mb, "b_two", "sound/b.wav", 4, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_PrefixLookup);
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("pics/a.tga", 0, &hit) && hit.index == 0 && !strcmp (ev, "Ha_one "));
+	ev[0] = 0;
+	FS_SourcesLookup ("PICS/A.tga", 0, &hit);									// asked (case aside), though its own table is exact
+	TEST_CHECK (ma.has_calls == 2);
+	ev[0] = 0;
+	TEST_CHECK (FS_SourcesLookup ("sound/b.wav", 0, &hit) && hit.index == 1 && !strcmp (ev, "Hb_two "));	// a_one not asked
+	TEST_CHECK (!FS_SourcesLookup ("pic", 0, &hit) && !FS_SourcesLookup ("models/x", 0, &hit) && ma.has_calls == 2);
+	// a source before one with a prefix: its read skips the prefixed source for a name the prefix does not begin
+	Clean ();
+	Setup ();
+	Up_Set ("p1");
+	M_Set (&ma, "a_one", "z", 3, KP_ORIGIN_LOCAL);
+	ma.read_name = "pics/c.tga";
+	M_Set (&mb, "b_two", "pics/c.tga", 4, KP_ORIGIN_LOCAL);
+	mb.prefix = "models/";									// not a prefix of the name: skipped by the read
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_PrefixLookup);
+	TEST_CHECK (FS_SourcesLookup ("z", 0, &hit) && ma.read_result == 0 && mb.has_calls == 0);
+	mb.prefix = "pics/";
+	Assemble (Script_PrefixLookup);
+	TEST_CHECK (FS_SourcesLookup ("z", 0, &hit) && ma.read_result == KP_ORIGIN_LOCAL && ma.read_length == 4 && mb.has_calls == 1);
+	Clean ();
+}
+
+// the thread's walk passes a source whose prefix the name does not match, and stops at one that matches
+static void test_prefix_thread (void)
+{
+	Setup ();
+	Up_Set ("p2 p1");
+	Up_File (0, "sound/a.wav", 5, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "a_one", "pics/a.tga", 3, KP_ORIGIN_LOCAL);
+	ma.prefix = "pics/";
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_ThreadFront);
+	ev[0] = 0;
+	TEST_CHECK (!ThreadStop ("sound/a.wav") && !ThreadStop ("nothing.wav"));	// passed: no stop
+	TEST_CHECK (ThreadStop ("pics/a.tga") && ThreadStop ("PICS/zzz"));			// matching: the thread stops
+	TEST_CHECK (ma.has_calls == 0 && ev[0] == 0);
+	Clean ();
+}
+
+// an older source struct (no prefix member) reads as NULL: asked for every name
+static void Script_PrefixOlder (void)
+{
+	kpassetsource_t	s = { KPASSETSOURCE_INIT, .label = "a_one", .Has = M_Has, .Load = M_Load, .Release = M_Release,
+		.prefix = "pics/" };
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+
+	if (!FirstOnly ())
+		return;
+	s.size = (int)MEMBER_END (kpassetsource_t, Release);				// built with the header before the member
+	TEST_CHECK (KP_AssetSourceInsert (0, &s, &ma) && KP_AssetSourceInfo (0, &info) && !info.prefix[0]);
+}
+
+static void test_prefix_older (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p1");
+	M_Set (&ma, "a_one", "sound/a.wav", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_PrefixOlder);
+	TEST_CHECK (FS_SourcesLookup ("sound/a.wav", 0, &hit) && hit.index == 0);	// no filter
+	Clean ();
+}
+
+// Info: the prefix by size, the text then zero to the end, "" for upstream's entries
+static void Script_PrefixInfo (void)
+{
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+	int		i, zero;
+
+	if (!FirstOnly ())
+		return;
+	TEST_CHECK (Ins (0, &ma));
+	memset (info.prefix, 0xAA, sizeof(info.prefix));
+	TEST_CHECK (KP_AssetSourceInfo (0, &info) && !strcmp (info.prefix, "pics/"));
+	for (i = 6, zero = 1; i < (int)sizeof(info.prefix); i++)
+		zero &= info.prefix[i] == 0;
+	TEST_CHECK (zero);
+	memset (info.prefix, 0xAA, sizeof(info.prefix));
+	TEST_CHECK (KP_AssetSourceInfo (1, &info) && !info.prefix[0]);		// a pack
+	for (i = 0, zero = 1; i < (int)sizeof(info.prefix); i++)
+		zero &= info.prefix[i] == 0;
+	TEST_CHECK (zero);
+	info.size = (int)MEMBER_END (kpassetsourceinfo_t, name);			// an older struct: the member is not written
+	memset (info.prefix, 0xAA, sizeof(info.prefix));
+	TEST_CHECK (KP_AssetSourceInfo (0, &info) && (unsigned char)info.prefix[0] == 0xAA);
+}
+
+static void test_prefix_info (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	ma.prefix = "pics/";
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_PrefixInfo);
 	Clean ();
 }
 
@@ -1720,12 +1899,12 @@ static void test_flags_and_origin (void)
 	KP_AssetFree (&asset);
 	// the list's entries as the path command reads them
 	{
-		const char	*label;
+		const char	*label, *prefix;
 		int		i, modules = 0;
 
-		for (i = 0; FS_SourcesAt (i, &hit, &label); i++)
+		for (i = 0; FS_SourcesAt (i, &hit, &label, &prefix); i++)
 			modules += hit.kind == KP_ASSETSOURCE_MODULE && label && !strcmp (label, "a_one") && !hit.entry;
-		TEST_CHECK (i == 3 && modules == 1 && !FS_SourcesAt (3, &hit, &label) && !FS_SourcesAt (-1, &hit, &label));
+		TEST_CHECK (i == 3 && modules == 1 && !FS_SourcesAt (3, &hit, &label, &prefix) && !FS_SourcesAt (-1, &hit, &label, &prefix));
 	}
 	Clean ();
 	TEST_CHECK (FS_SourcesLookup ("x", 0, &hit) == 0);			// no list: nothing found
@@ -1748,6 +1927,11 @@ TEST_LIST = {
 	{ "lookup_order", test_lookup_order },
 	{ "lookup_name_length", test_lookup_name_length },
 	{ "thread_stop", test_thread_stop },
+	{ "prefix_rules", test_prefix_rules },
+	{ "prefix_lookup", test_prefix_lookup },
+	{ "prefix_thread", test_prefix_thread },
+	{ "prefix_older", test_prefix_older },
+	{ "prefix_info", test_prefix_info },
 	{ "inserts", test_inserts },
 	{ "inserts_lifetime", test_inserts_lifetime },
 	{ "inserts_full", test_inserts_full },

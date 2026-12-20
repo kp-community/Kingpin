@@ -1896,17 +1896,20 @@ void FS_Path_f (void)
 {
 	searchpath_t	*s;
 	fssourcehit_t	at;
-	const char		*label;
+	const char		*label, *prefix;
 	int				i;
 
 	Com_Printf ("Current search path:\n");
 	if (FS_SourcesActive ())
 	{	// the assembled list, the modules' entries in their places
-		for (i = 0 ; FS_SourcesAt (i, &at, &label) ; i++)
+		for (i = 0 ; FS_SourcesAt (i, &at, &label, &prefix) ; i++)
 		{
 			if (!at.entry)
 			{
-				Com_Printf ("%s (module source)\n", label);
+				if (prefix[0])
+					Com_Printf ("%s (module source, names beginning %s)\n", label, prefix);
+				else
+					Com_Printf ("%s (module source)\n", label);
 				continue;
 			}
 			if (at.entry == fs_base_searchpaths)

@@ -85,7 +85,9 @@ See the GNU General Public License for more details.
  * 0 returned: a size below the end of AssetSourcesAssembling or above sizeof (kpassetsources_t), a NULL
  * AssetSourcesAssembling, and a registration while the table (8) is full. KP_AssetSourceInsert keeps a copy of
  * source; it is refused, with one line and 0, for a size below the end of Load or above sizeof (kpassetsource_t),
- * a NULL Has or Load, and a label that is not 1 to 31 printable characters without spaces. KP_AssetSourceInsertFolder
+ * a NULL Has or Load, a label that is not 1 to 31 printable characters without spaces, and a prefix that breaks the rule
+ * of its member. A module built with this header is refused by an engine whose header is older, because the size of its
+ * struct is larger than that engine's. KP_AssetSourceInsertFolder
  * and KP_AssetSourceInsertPack take a path on this computer (with '/', at most MAX_OSPATH - 11 characters, no control
  * characters) and a KP_ORIGIN_* value; the pack is refused when it is not a pack file upstream accepts (the line says
  * why), the folder when it does not exist.
@@ -118,7 +120,8 @@ See the GNU General Public License for more details.
  * the module's prefix and '_' or '.' (KP-RFC 0001 section 9); overriding one of upstream's or the game's names is
  * allowed. A label begins with the prefix too.
  * Threads: the main thread only. The sound loader thread never asks a module source: a sound whose lookup (its file or
- * its rank) reaches a module source before a hit is loaded on the main thread instead, whole, with the same result.
+ * its rank) reaches a module source before a hit is loaded on the main thread instead, whole, with the same result. A
+ * source with a prefix that the name does not match is skipped without a call, by every lookup, and the thread passes it.
  * Folders and packs a module inserted are read by upstream's code and the thread reads them. An insert or a move waits for
  * the thread to be idle first, as the assembly does, so that a sound a module started during the assembly never finds the
  * list changing. The renderer's image thread reads only files the main thread read for it.
@@ -148,7 +151,7 @@ See the GNU General Public License for more details.
  * assembly that has none), one test for each lookup and at each game-folder change; the search runs as it did. With an
  * assembled list, a lookup walks it and calls Has on the module sources it reaches, and a sound loaded on the loader
  * thread whose lookup meets a module source first is loaded on the main thread instead: with a module's source at
- * index 0, every such sound is.
+ * index 0 and no prefix, or a prefix the sound's name matches, every such sound is.
  * Absence: KP_HAVE_ASSET_SOURCES is defined while these calls exist.
  *
  * Provisional: the declarations below can change with an entry in the change section of DOWNSTREAM.md and no transition
@@ -180,6 +183,9 @@ typedef struct
 	int		(*Has) (void *user, const char *name, const kpassetread_t *read, int *length);	// 0, or the origin (*length set)
 	int		(*Load) (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset);	// 1 filled, 0 not
 	void	(*Release) (void *user, kpasset_t *asset);	// may be NULL: the bytes are the source's own
+	const char	*prefix;		// may be NULL or "": asked for every name; else only for names that begin with it, case aside.
+								// Up to 63 printable characters, none of backslash or ':', no "..", no leading '/'; end it
+								// with '/' for a folder ("pics/")
 } kpassetsource_t;
 
 // begins a kpassetsource_t: { KPASSETSOURCE_INIT, .label = "x_mem", .Has = H, .Load = L }
@@ -213,6 +219,7 @@ typedef struct
 	int		owner;				// what a module inserted: the registration's handle; else 0
 	char	folder[128];		// the game folder's name ("main", a mod's); "" for what a module inserted
 	char	name[64];			// a pack's file name ("pak0.pak"); a module source's label; "" for a folder
+	char	prefix[64];			// a module source's prefix ("" for none); "" for the rest
 } kpassetsourceinfo_t;
 
 // begins a kpassetsourceinfo_t: { KPASSETSOURCEINFO_INIT }

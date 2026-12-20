@@ -48,9 +48,10 @@ def read(name: str, origin: str, source: str, *flags: str) -> str:
     return f"read~{name}~{origin}~{source}{_flags(flags)}"
 
 
-def src(index: int | str) -> str:
-    """inserts the memory source at index (a number, "end" or "pak:NAME")"""
-    return f"src~{index}"
+def src(index: int | str, prefix: str = "") -> str:
+    """inserts the memory source at index (a number, "end" or "pak:NAME"), asked only for the names that begin with
+    prefix (all names when it is empty)"""
+    return f"src~{index}~{prefix}" if prefix else f"src~{index}"
 
 
 def folder(index: int | str, path: str, origin: str) -> str:

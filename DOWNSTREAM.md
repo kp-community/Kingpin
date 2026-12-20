@@ -183,3 +183,8 @@ for that name is then the module's. The same goes for an asset a source supplies
 downloads: this server does not offer it and this client does not fetch it. The files of a folder or pack a module inserted
 are offered and sent under upstream's download rules, as the files of its own folders and packs are, and keeping KP-RFC 0001
 section 14.1 for them is the module's.
+
+Asset sources, `kpassetsource_t` gains `prefix` after `Release`: a module source can name the beginning of the names it is
+asked for (case aside), and a lookup skips it for any other name without calling it; `kpassetsourceinfo_t` gains `prefix`
+after `name`. The size of `kpassetsource_t` is larger, so a module built with this header is refused by an engine whose
+header does not have the member; a module built with the older header sets no prefix and is asked for every name.

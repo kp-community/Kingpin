@@ -92,7 +92,8 @@ int		FS_SourcesLoad (const fssourcehit_t *hit, const char *name, kpasset_t *asse
 // caller's to free; the file system's loads use it with the zone
 int		FS_SourcesLoadModule (const fssourcehit_t *hit, const char *name, void *(*Alloc) (int length), kpasset_t *asset);
 // the entry at index of the assembled list, for the path command: 1 and at filled (origin: the entry's, KP_ORIGIN_SERVER when all
-// of it is a server's), label a module source's label (else NULL); 0 past the end
-int		FS_SourcesAt (int index, fssourcehit_t *at, const char **label);
+// of it is a server's), label a module source's label (else NULL), prefix its name prefix (""
+// for all names; NULL for the rest, as label is); 0 past the end
+int		FS_SourcesAt (int index, fssourcehit_t *at, const char **label, const char **prefix);
 
 #endif	// KPASSETS_FS_H

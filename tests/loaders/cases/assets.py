@@ -627,6 +627,31 @@ def sound_cases() -> Iterator[Case]:
         files={"sound/mem/split.dat": looped},
     )
     yield sound_case(
+        "assets.sound.image_source_in_front",
+        "a source for images (the prefix pics/) in front of everything, with a .wav and its .ogg in the game's "
+        "folders: the thread's lookups pass the source without a call, so the thread loads the sound as it does "
+        "with no source",
+        {**base, "how": "loaded", "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(mem("pics/mem/other.tga", LOCAL, b"unrelated"), src(0, "pics/")),
+        "sound/mem/pics_front.wav",
+        looped,
+        "wav",
+        "sound/mem/pics_front.wav",
+        extras={"ogg": ogg},
+    )
+    yield sound_case(
+        "assets.sound.sound_source_in_front",
+        "the same with a source whose prefix is sound/: the thread's lookup meets it before a hit, so its load is "
+        "dropped and the main thread loads the sound",
+        {**dropped, "length": str(ogg_frames), "loopstart": str(LOOP)},
+        spec(elsewhere, src(0, "sound/")),
+        "sound/mem/sound_front.wav",
+        looped,
+        "wav",
+        "sound/mem/sound_front.wav",
+        extras={"ogg": ogg},
+    )
+    yield sound_case(
         "assets.sound.in_an_inserted_folder",
         "a sound in a folder the module inserted, and no module source in the list: the thread reads the folder with "
         "upstream's own code and loads the sound",

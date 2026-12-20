@@ -31,17 +31,18 @@ that no call is made and the example's command is unknown. A build with other mo
 | `downstream.engine_gl` | Windows, `KP_MESA_DIR` | the same run with the real renderer on Mesa: the renderer parts' calls among the engine parts', and the two orders of KP-RFC 0001 section 8.2: the engine parts' `MapRegistering` before the renderer parts', the renderer parts' `AssetSourcesChanged` (from the images freed at the game-folder change) before the engine parts' `GameFolderChanged` |
 | `downstream.renderer` | Windows, `KP_MESA_DIR` | the renderer played through the replay scene `state_vid_restart`: the renderer parts' `Startup`, `MapRegistering` (the scene registers a map), `Shutdown` in reverse order, and both again |
 
-Both engine parts also register asset sources in `Startup` (`qcommon/kpassets.h`). The first module's `AssetSourcesAssembling` inserts a memory
-source at the front of the list. It supplies `example_hello.cfg` (a script that echoes a `downstream:` line and runs the module's command
-`example_origin`, which says whether the player's text or the server's runs it) and `pics/example_logo.tga` (an image's encoded bytes), both
-local assets, and `pics/example_made.tga`, which it makes from `pics/example_second.tga` through its read, declaring the lesser origin of the
-read's and its own. The second module inserts its source at the end of the list, supplying as the server's assets `example_second.cfg` (a script
-of a type the game does not download, found only by `exec`) and `pics/example_second.tga` (an image). The tests run `exec example_hello.cfg`
-(the command as the player's text), `exec example_second.cfg` (the command as the server's text) and the module's command `example_assets`,
-which reports each image's length, whether a server could have sent it and its first pixel (`FS_LoadExecFile`): the made image is the second's,
-with the server's origin. They run from `default.cfg` and again after a change of game folder, and check the order of the
-`AssetSourcesAssembling` calls: the first module's, then the second's, twice at start-up (after the modules' `Startup` calls, and after the
-configuration files) and once at the change of game folder, before `GameFolderChanged`. A build without modules cannot exec the scripts.
+Both engine parts also register asset sources in `Startup` (`qcommon/kpassets.h`). The first module's `AssetSourcesAssembling` inserts two
+memory sources at the front of the list. One supplies `example_hello.cfg` (a script that echoes a `downstream:` line and runs the module's
+command `example_origin`, which says whether the player's text or the server's runs it). The other has the prefix `pics/`, so it is asked
+only for images, and supplies `pics/example_logo.tga` (an image's encoded bytes), a local asset, and `pics/example_made.tga`, which it makes
+from `pics/example_second.tga` through its read, declaring the lesser origin of the read's and its own. The second module inserts its source
+at the end of the list, supplying as the server's assets `example_second.cfg` (a script of a type the game does not download, found only by
+`exec`) and `pics/example_second.tga` (an image). The tests run `exec example_hello.cfg` (the command as the player's text), `exec
+example_second.cfg` (the command as the server's text) and the module's command `example_assets`, which reports each image's length, whether
+a server could have sent it and its first pixel (`FS_LoadExecFile`): the made image is the second's, with the server's origin. They run from
+`default.cfg` and again after a change of game folder, and check the order of the `AssetSourcesAssembling` calls: the first module's, then
+the second's, twice at start-up (after the modules' `Startup` calls, and after the configuration files) and once at the change of game
+folder, before `GameFolderChanged`. A build without modules cannot exec the scripts.
 
 The first module's `AssetSourcesAssembling` also links every other call of the point, as `SceneAssembled` does for the frame events: it reads each
 entry with `KP_AssetSourceCount` and `KP_AssetSourceInfo`, makes a `KP_AssetSourceMove` that changes nothing, and asks `KP_AssetSourceInsertFolder`

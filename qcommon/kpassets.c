@@ -31,6 +31,7 @@ See the GNU General Public License for more details.
 #define MAX_MODULE_SOURCES	32
 #define MAX_READS			(MAX_MODULE_SOURCES + 1)	// a chain of reads holds each module source once, plus the lookup's own
 #define MAX_LABEL			31
+#define MAX_PREFIX			63		// the longest name prefix a module source may ask for (FS_SOURCE_NAME_MAX)
 
 // the end of a member in a struct: a struct of at least this size has the member
 #define MEMBER_END(type, m)	(offsetof (type, m) + sizeof (((type *)0)->m))
@@ -55,6 +56,7 @@ typedef struct
 	void	*entry;			// upstream's own record; an inserted folder or pack's, which the list owns (Unmount)
 	kpassetsource_t	source;	// a module source
 	char	label[MAX_LABEL + 1];
+	char	prefix[sizeof(((kpassetsourceinfo_t *)0)->prefix)];	// a module source: the names it is asked for ("" all)
 	void	*user;
 	char	folder[sizeof(((kpassetsourceinfo_t *)0)->folder)];
 	char	name[sizeof(((kpassetsourceinfo_t *)0)->name)];
@@ -490,6 +492,11 @@ int KP_AssetSourceInfo (int index, kpassetsourceinfo_t *info)
 		memset (info->name, 0, sizeof(info->name));
 		snprintf (info->name, sizeof(info->name), "%s", e->kind == KP_ASSETSOURCE_MODULE ? e->label : e->name);
 	}
+	if (info->size >= (int)MEMBER_END (kpassetsourceinfo_t, prefix))
+	{
+		memset (info->prefix, 0, sizeof(info->prefix));
+		snprintf (info->prefix, sizeof(info->prefix), "%s", e->prefix);
+	}
 	return 1;
 }
 
@@ -506,6 +513,21 @@ static int LabelOK (const char *label)
 	for (i = 0; i < n; i++)
 	{
 		if ((unsigned char)label[i] <= ' ' || (unsigned char)label[i] >= 127)
+			return 0;
+	}
+	return 1;
+}
+
+// 1 when prefix is a name filter: up to MAX_PREFIX printable characters, none of backslash or ':', no "..", no leading '/'
+static int PrefixOK (const char *prefix)
+{
+	size_t	i, n = strlen (prefix);
+
+	if (n > MAX_PREFIX || prefix[0] == '/' || strstr (prefix, ".."))
+		return 0;
+	for (i = 0; i < n; i++)
+	{
+		if ((unsigned char)prefix[i] < ' ' || (unsigned char)prefix[i] >= 127 || prefix[i] == '\\' || prefix[i] == ':')
 			return 0;
 	}
 	return 1;
@@ -528,6 +550,8 @@ static int CopySource (entry_t *e, const kpassetsource_t *source)
 	memcpy (&e->source, source, (size_t)source->size);
 	if (source->size < (int)MEMBER_END (kpassetsource_t, Release))
 		e->source.Release = NULL;
+	if (source->size < (int)MEMBER_END (kpassetsource_t, prefix))
+		e->source.prefix = NULL;
 	if (!e->source.Has || !e->source.Load)
 	{
 		Com_Printf ("asset sources: a source with no Has or no Load is refused\n");
@@ -538,7 +562,15 @@ static int CopySource (entry_t *e, const kpassetsource_t *source)
 		Com_Printf ("asset sources: a source's label must be 1 to %d printable characters without spaces\n", MAX_LABEL);
 		return 0;
 	}
+	if (e->source.prefix && !PrefixOK (e->source.prefix))
+	{
+		Com_Printf ("asset sources: a source's prefix must be at most %d printable characters, with no backslash, ':', \"..\" or leading '/'\n", MAX_PREFIX);
+		return 0;
+	}
 	e->source.size = (int)sizeof (e->source);
+	if (e->source.prefix)
+		snprintf (e->prefix, sizeof(e->prefix), "%s", e->source.prefix);
+	e->source.prefix = NULL;		// the entry's own copy is the prefix
 	snprintf (e->label, sizeof(e->label), "%s", e->source.label);
 	e->source.label = NULL;		// the entry's own copy is the label
 	return 1;
@@ -726,6 +758,12 @@ static int NameOK (const char *name)
 	return upstream && upstream->NameOK && upstream->NameOK (name);
 }
 
+// 1 when the module entry is asked for name: it has no prefix, or name begins with it (case aside)
+static int PrefixMatches (const entry_t *e, const char *name)
+{
+	return !e->prefix[0] || !Q_strncasecmp ((char *)name, (char *)e->prefix, (int)strlen (e->prefix));
+}
+
 // the first source from start on that has name (FS_SRC_*): 1 found, 0 not, FS_SRC_ONMAIN: the thread meets a module source first
 static int LookupFrom (int start, const char *name, int flags, fssourcehit_t *hit)
 {
@@ -736,6 +774,8 @@ static int LookupFrom (int start, const char *name, int flags, fssourcehit_t *hi
 	{
 		if (entries[i].kind == KP_ASSETSOURCE_MODULE)
 		{
+			if (ok && !PrefixMatches (&entries[i], name))	// before any stop or call: the thread passes it
+				continue;
 			if (ok && (flags & FS_SRC_THREAD))
 				return FS_SRC_ONMAIN;
 			r = ok && upstream ? HasModule (i, name, flags, hit) : 0;
@@ -778,7 +818,7 @@ int FS_SourcesOrigin (const fssourcehit_t *hit, const char *name)
 	return upstream->Origin (hit->entry, name);
 }
 
-int FS_SourcesAt (int index, fssourcehit_t *at, const char **label)
+int FS_SourcesAt (int index, fssourcehit_t *at, const char **label, const char **prefix)
 {
 	const entry_t	*e;
 
@@ -792,6 +832,7 @@ int FS_SourcesAt (int index, fssourcehit_t *at, const char **label)
 	at->origin = e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin;
 	at->entry = e->kind == KP_ASSETSOURCE_MODULE ? NULL : e->entry;
 	*label = e->kind == KP_ASSETSOURCE_MODULE ? e->label : NULL;
+	*prefix = e->prefix;
 	return 1;
 }
 

@@ -17,11 +17,12 @@ See the GNU General Public License for more details.
  * for the order of the calls. At start-up it registers two console variables and a command; the second variable
  * announces the module to servers in the userinfo. It also registers a frame event and does not remove it at Shutdown,
  * where upstream removes it; the event's SceneAssembled reads the scene's entries, so that the build shows the calls
- * compile and link for a module. It also registers asset sources, with the same rule: at each assembly it inserts a
- * memory source in front of the list, which supplies example_hello.cfg (a script) and pics/example_logo.tga (an image's
- * encoded bytes) as local assets, and pics/example_made.tga, which it makes from pics/example_second.tga, an asset of a
- * source behind it, that it reads through its read, declaring the lesser of the read's origin and its own. The command
- * example_origin says whose text runs it, and example_assets reports the two images. Like the frame event's
+ * compile and link for a module. It also registers asset sources, with the same rule: at each assembly it inserts two
+ * memory sources in front of the list: one supplies example_hello.cfg (a script) as a local asset; the other, which is
+ * asked only for the names that begin with pics/, supplies pics/example_logo.tga (an image's encoded bytes) as a local
+ * asset, and pics/example_made.tga, which it makes from pics/example_second.tga, an asset of a source behind it, that
+ * it reads through its read, declaring the lesser of the read's origin and its own. The command example_origin says
+ * whose text runs it, and example_assets reports the two images. Like the frame event's
  * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
  * with KP_AssetSourceInfo, makes a move that changes nothing, and asks for a folder and a pack that are not there, which
  * are refused; the command example_detach reaches KP_AssetSourcesRemove (the tests do not run it: they look at the
@@ -74,15 +75,26 @@ static const char	EXAMPLE_HelloText[] = "echo downstream: example asset\nexample
 static const byte	EXAMPLE_Logo[] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 32, 8,
 	16, 32, 48, 255, 64, 80, 96, 255 };
 
+static int EXAMPLE_ScriptHas (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	if (Q_stricmp ((char *)name, "example_hello.cfg"))
+		return 0;
+	*length = (int)sizeof(EXAMPLE_HelloText) - 1;
+	return KP_ORIGIN_LOCAL;
+}
+
+static int EXAMPLE_ScriptLoad (void *user, const char *name, const kpassetread_t *read, kpasset_t *asset)
+{
+	asset->data = EXAMPLE_HelloText;
+	asset->length = (int)sizeof(EXAMPLE_HelloText) - 1;
+	asset->origin = KP_ORIGIN_LOCAL;
+	return 1;
+}
+
 static int EXAMPLE_AssetHas (void *user, const char *name, const kpassetread_t *read, int *length)
 {
 	int		origin;
 
-	if (!Q_stricmp ((char *)name, "example_hello.cfg"))
-	{
-		*length = (int)sizeof(EXAMPLE_HelloText) - 1;
-		return KP_ORIGIN_LOCAL;
-	}
 	if (!Q_stricmp ((char *)name, "pics/example_logo.tga"))
 	{
 		*length = (int)sizeof(EXAMPLE_Logo);
@@ -101,13 +113,6 @@ static int EXAMPLE_AssetLoad (void *user, const char *name, const kpassetread_t 
 {
 	kpasset_t	got;
 
-	if (!Q_stricmp ((char *)name, "example_hello.cfg"))
-	{
-		asset->data = EXAMPLE_HelloText;
-		asset->length = (int)sizeof(EXAMPLE_HelloText) - 1;
-		asset->origin = KP_ORIGIN_LOCAL;
-		return 1;
-	}
 	if (!Q_stricmp ((char *)name, "pics/example_logo.tga"))
 	{
 		asset->data = EXAMPLE_Logo;
@@ -125,12 +130,15 @@ static int EXAMPLE_AssetLoad (void *user, const char *name, const kpassetread_t 
 
 static void EXAMPLE_AssetRelease (void *user, kpasset_t *asset)
 {
-	if (asset->data != EXAMPLE_HelloText && asset->data != EXAMPLE_Logo)
+	if (asset->data != EXAMPLE_Logo)
 		KP_AssetFree (asset);
 }
 
+static const kpassetsource_t	EXAMPLE_ScriptSource = { KPASSETSOURCE_INIT, .label = "example_cfg", .Has = EXAMPLE_ScriptHas,
+	.Load = EXAMPLE_ScriptLoad };
+
 static const kpassetsource_t	EXAMPLE_AssetSource = { KPASSETSOURCE_INIT, .label = "example_mem", .Has = EXAMPLE_AssetHas,
-	.Load = EXAMPLE_AssetLoad, .Release = EXAMPLE_AssetRelease };
+	.Load = EXAMPLE_AssetLoad, .Release = EXAMPLE_AssetRelease, .prefix = "pics/" };
 
 static int	EXAMPLE_AssetHandle;
 
@@ -141,6 +149,7 @@ static void EXAMPLE_AssetSourcesAssembling (void *user)
 
 	Com_Printf ("downstream: example assetsources\n");
 	KP_AssetSourceInsert (0, &EXAMPLE_AssetSource, NULL);
+	KP_AssetSourceInsert (0, &EXAMPLE_ScriptSource, NULL);
 	for (i = 0; i < KP_AssetSourceCount (); i++)
 		KP_AssetSourceInfo (i, &info);
 	KP_AssetSourceMove (0, 0);		// the entry stays where it is
