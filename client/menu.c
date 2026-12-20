@@ -740,33 +740,41 @@ static qboolean M_LineListed( int index )
 	return index < (int)NUM_BINDNAMES || KP_ControlListed( s_keys_module[index - NUM_BINDNAMES].handle );
 }
 
+// an empty line at row
+static void Keys_AddGap( menuseparator_s *s, int row )
+{
+	memset( s, 0, sizeof( *s ) );
+	s->generic.type = MTYPE_SEPARATOR;
+	s->generic.y = row * keys_pitch;
+	Menu_AddItem( &s_keys_menu, ( void * ) s );
+}
+
+// a line at row that binds keys to the command of line (M_LineCommand)
+static void Keys_AddLine( menuaction_s *a, int line, int row, const char *name )
+{
+	memset( a, 0, sizeof( *a ) );
+	a->generic.type	= MTYPE_ACTION;
+	a->generic.flags	= QMF_GRAYED;
+	a->generic.y		= row * keys_pitch;
+	a->generic.ownerdraw = DrawKeyBindingFunc;
+	a->generic.localdata[0] = line;
+	a->generic.name	= name;
+	Menu_AddItem( &s_keys_menu, ( void * ) a );
+}
+
 static void Keys_AddModuleLines( void )
 {
 	int j;
 
-	s_keys_module_count = 0;
-	while ( s_keys_module_count < KP_MAX_CONTROLS && KP_ControlLine( s_keys_module_count, &s_keys_module[s_keys_module_count] ) )
-		s_keys_module_count++;
+	for ( j = 0; j < KP_MAX_CONTROLS && KP_ControlLine( j, &s_keys_module[j] ); j++ )
+		;
+	s_keys_module_count = j;
 	if ( !s_keys_module_count )
 		return;
 
-	memset( &s_keys_module_gap, 0, sizeof( s_keys_module_gap ) );
-	s_keys_module_gap.generic.type = MTYPE_SEPARATOR;
-	s_keys_module_gap.generic.y = NUM_BINDNAMES * keys_pitch;
-	Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_module_gap );
+	Keys_AddGap( &s_keys_module_gap, NUM_BINDNAMES );
 	for ( j = 0; j < s_keys_module_count; j++ )
-	{
-		menuaction_s *a = &s_keys_module_actions[j];
-
-		memset( a, 0, sizeof( *a ) );
-		a->generic.type	= MTYPE_ACTION;
-		a->generic.flags	= QMF_GRAYED;
-		a->generic.y		= ( NUM_BINDNAMES + 1 + j ) * keys_pitch;
-		a->generic.ownerdraw = DrawKeyBindingFunc;
-		a->generic.localdata[0] = NUM_BINDNAMES + j;
-		a->generic.name	= s_keys_module[j].label;
-		Menu_AddItem( &s_keys_menu, ( void * ) a );
-	}
+		Keys_AddLine( &s_keys_module_actions[j], NUM_BINDNAMES + j, NUM_BINDNAMES + 1 + j, s_keys_module[j].label );
 }
 
 static void Keys_MenuInit( void )
@@ -784,21 +792,9 @@ static void Keys_MenuInit( void )
 	for ( i = 0; i < (int)NUM_BINDNAMES; i++ )
 	{
 		if ( !bindnames[i][0][0] )
-		{
-			memset( &s_keys_blanklines[i], 0, sizeof( s_keys_blanklines[i] ) );
-			s_keys_blanklines[i].generic.type = MTYPE_SEPARATOR;
-			s_keys_blanklines[i].generic.y = i * keys_pitch;
-			Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_blanklines[i] );
-			continue;
-		}
-		s_keys_actions[i].generic.type	= MTYPE_ACTION;
-		s_keys_actions[i].generic.flags	= QMF_GRAYED;
-		s_keys_actions[i].generic.x		= 0;
-		s_keys_actions[i].generic.y		= i * keys_pitch;
-		s_keys_actions[i].generic.ownerdraw = DrawKeyBindingFunc;
-		s_keys_actions[i].generic.localdata[0] = i;
-		s_keys_actions[i].generic.name	= bindnames[i][1];
-		Menu_AddItem( &s_keys_menu, ( void * ) &s_keys_actions[i] );
+			Keys_AddGap( &s_keys_blanklines[i], i );
+		else
+			Keys_AddLine( &s_keys_actions[i], i, i, bindnames[i][1] );
 	}
 	Keys_AddModuleLines();
 
@@ -883,11 +879,6 @@ static const char *Keys_MenuKey( int key )
 {
 	menuaction_s *item = ( menuaction_s * ) Menu_ItemAtCursor( &s_keys_menu );
 
-	if ( !item )
-	{
-		bind_grab = false;
-		return Default_MenuKey( &s_keys_menu, key );
-	}
 	if ( bind_grab )
 	{	
 		if ( key != K_ESCAPE && key != '`' && M_LineListed( item->generic.localdata[0] ) )
@@ -996,8 +987,8 @@ static menulist_s		s_options_f12quit_box;			// win_f12quit
 static int				s_options_y;
 
 // the lines modules added (kpscreen.h): the menu's own copies, filled when it is built
+static kpentryline_t	s_options_entries[KP_MAX_MENU_ENTRIES];
 static menuaction_s		s_options_entry_actions[KP_MAX_MENU_ENTRIES];
-static char				s_options_entry_labels[KP_MAX_MENU_ENTRIES][KP_MAX_LINE_LABEL + 1];
 
 static int			s_crosshair_count;						// SCR_CrosshairCount() when the menu was built
 static char			crosshair_numbers[MAX_CROSSHAIRS + 1][4];
@@ -1057,17 +1048,15 @@ static void ModuleEntryFunc( void *self )
 // the modules' lines, after one empty line
 static void Options_AddModuleEntries( void )
 {
-	kpentryline_t	line;
-	int				i;
+	int i;
 
-	for ( i = 0; i < KP_MAX_MENU_ENTRIES && KP_MenuEntryLine( i, &line ); i++ )
+	for ( i = 0; i < KP_MAX_MENU_ENTRIES && KP_MenuEntryLine( i, &s_options_entries[i] ); i++ )
 	{
 		menuaction_s *a = &s_options_entry_actions[i];
 
-		memcpy( s_options_entry_labels[i], line.label, sizeof( s_options_entry_labels[i] ) );
 		memset( a, 0, sizeof( *a ) );
-		Options_Action( a, s_options_entry_labels[i], ModuleEntryFunc );
-		a->generic.localdata[0] = line.handle;
+		Options_Action( a, s_options_entries[i].label, ModuleEntryFunc );
+		a->generic.localdata[0] = s_options_entries[i].handle;
 		Options_Add( a, i == 0 );
 	}
 }
