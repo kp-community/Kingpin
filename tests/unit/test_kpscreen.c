@@ -2022,11 +2022,12 @@ static int Control_Refused (const kpcontrol_t *c)
 	return KP_ControlAdd (c) == 0 && Layer_Lines () == before + 1;
 }
 
-static void test_menu_entry_registration (void)
+// each refusal of a menu entry prints one line and returns 0
+static void test_menu_entry_refused (void)
 {
 	kpmenuentry_t	e;
-	char		label[40];
-	int			a, other, up, h[4], i;
+	char		label[26];
+	int			a, other, up;
 
 	Start ();
 	fake_module_calling = 0;
@@ -2057,7 +2058,7 @@ static void test_menu_entry_registration (void)
 	TEST_CHECK (Entry_Refused (&e));
 	label[3] = 127;
 	TEST_CHECK (Entry_Refused (&e));
-	label[3] = 'y';
+	e.label = "my features";
 	e.layer = 0;
 	TEST_CHECK (Entry_Refused (&e));
 	e.layer = a + 1000;
@@ -2070,10 +2071,26 @@ static void test_menu_entry_registration (void)
 	TEST_CHECK (Entry_Refused_Pointer (&e, 0));
 	TEST_CHECK (Entry_Refused_Pointer (&e, 3));
 	TEST_CHECK (Entry_Refused_Pointer (&e, KP_POINTER_GAME));
-	e.pointer = KP_POINTER_OWN;
 	TEST_CHECK (Layer_Lines () == 15);		// each refusal printed one line
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (other);
+}
 
-	// accepted: 24 characters is the longest label; the strings are copied
+// up to 3 entries are taken, in order, with a copy of the label (24 characters is the longest)
+static void test_menu_entry_registration (void)
+{
+	kpmenuentry_t	e = { KPMENUENTRY_INIT, .pointer = KP_POINTER_OWN };
+	kpentryline_t	line;
+	char		label[25];
+	int			h[3], i;
+
+	Start ();
+	fake_module_calling = 0;
+	e.layer = Add_Letter (0);
+	memset (label, 'x', 24);
+	label[24] = 0;
+	label[3] = 'y';
+	e.label = label;
 	for (i = 0; i < 3; i++)
 	{
 		h[i] = KP_MenuEntryAdd (&e);
@@ -2082,33 +2099,31 @@ static void test_menu_entry_registration (void)
 	}
 	TEST_CHECK (Entry_Refused (&e));		// the fourth
 	TEST_CHECK (strstr (fake_log, "holds 3 entries") != NULL);
-	{
-		kpentryline_t	line;
-
-		TEST_CHECK (KP_MenuEntryLine (0, &line) == 1 && line.handle == h[0]);
-		TEST_CHECK (line.label[0] == 'x' && line.label[3] == 'y' && strlen (line.label) == 24);
-		TEST_CHECK (KP_MenuEntryLine (3, &line) == 0 && KP_MenuEntryLine (-1, &line) == 0);
-	}
+	TEST_CHECK (KP_MenuEntryLine (0, &line) == 1 && line.handle == h[0]);
+	TEST_CHECK (line.label[0] == 'x' && line.label[3] == 'y' && strlen (line.label) == 24);
+	TEST_CHECK (KP_MenuEntryLine (3, &line) == 0 && KP_MenuEntryLine (-1, &line) == 0);
 	for (i = 0; i < 3; i++)
 		KP_MenuEntryRemove (h[i]);
-	KP_ScreenLayerRemove (a);
-	KP_ScreenLayerRemove (other);
+	KP_ScreenLayerRemove (e.layer);
 }
 
-static void test_control_registration (void)
+// the commands the control tests know: the good ones, and the bad ones too, so that the form check is what refuses them
+static const char *const control_commands[] = { "ex_a", "kpx_a", "+ex_b", "-ex_b", "+ex_c", "kp_x", "KP_x", "x_a", "ex",
+	"exampleab_c", "ex_a b", "ex_a;b", "ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	"ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-ex_d", "ex_e", "ex_f", "ex_g", "ex_h", "ex_i", "ex_", "1x_a", NULL };
+
+// each refusal of a control prints one line and returns 0; the line names the command up to its first unprintable
+// character
+static void test_control_refused (void)
 {
-	static const char *const known[] = { "ex_a", "kpx_a", "+ex_b", "-ex_b", "+ex_c", "kp_x", "KP_x", "x_a", "ex",
-		"exampleab_c", "ex_a b", "ex_a;b", "ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		"-ex_d", "ex_e", "ex_f", "ex_g", "ex_h", "ex_i", "ex_", "1x_a", NULL };
 	static const char *const bad[] = { "-ex_b", "kp_x", "KP_x", "x_a", "ex", "exampleab_c", "ex_a b", "ex_a;b",
 		"ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "+ex_c", "-ex_d", "ex_", "1x_a", "ex_zz", "+ex_zz",
 		"", NULL };
 	kpcontrol_t	c = { KPCONTROL_INIT, .label = "vote yes", .command = "ex_a" };
-	char		command[16] = "ex_a";
-	int			h[8], i;
+	int			i;
 
 	Start ();
-	known_commands = known;
+	known_commands = control_commands;
 	TEST_CHECK (Control_Refused (NULL));
 	c.size = (int)offsetof (kpcontrol_t, command);
 	TEST_CHECK (Control_Refused (&c));
@@ -2126,12 +2141,6 @@ static void test_control_registration (void)
 		TEST_CHECK_ (Control_Refused (&c), "%s refused", bad[i]);
 	}
 
-	// the longest command, 31 characters, is taken; the line for a refused one stops at the first character that is not
-	// printable, and at 40 characters
-	c.command = "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-	h[0] = KP_ControlAdd (&c);
-	TEST_CHECK (h[0] > 0);
-	KP_ControlRemove (h[0]);
 	fake_log[0] = 0;
 	c.command = "ex_a\x01zz\n";
 	TEST_CHECK (Control_Refused (&c));
@@ -2146,8 +2155,24 @@ static void test_control_registration (void)
 	TEST_CHECK (Control_Refused (&c));
 	TEST_CHECK (!strcmp (fake_log, "screen layers: the command ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not prefix_name or "
 		"+prefix_name of at most 31 characters, so the control is refused\n"));
+	known_commands = NULL;
+}
 
-	// accepted; the command is copied; one name is a control once, whatever its case
+// up to 6 controls are taken, in order, with a copy of the command (31 characters is the longest); one name is a
+// control once, whatever its case
+static void test_control_registration (void)
+{
+	kpcontrol_t		c = { KPCONTROL_INIT, .label = "vote yes", .command = "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
+	kpcontrolline_t	line;
+	char			command[16] = "ex_a";
+	int				h[6], i;
+
+	Start ();
+	known_commands = control_commands;
+	h[0] = KP_ControlAdd (&c);
+	TEST_CHECK (h[0] > 0);
+	KP_ControlRemove (h[0]);
+
 	c.command = command;
 	h[0] = KP_ControlAdd (&c);
 	TEST_CHECK (h[0] > 0);
@@ -2160,14 +2185,11 @@ static void test_control_registration (void)
 	c.command = "+ex_b";					// a pair: +ex_b with -ex_b
 	h[2] = KP_ControlAdd (&c);
 	TEST_CHECK (h[1] > h[0] && h[2] > h[1]);
-	{
-		kpcontrolline_t	line;
+	TEST_CHECK (KP_ControlLine (0, &line) == 1 && line.handle == h[0] && !strcmp (line.command, "ex_a")
+		&& !strcmp (line.label, "vote yes"));
+	TEST_CHECK (KP_ControlLine (2, &line) == 1 && !strcmp (line.command, "+ex_b"));
+	TEST_CHECK (KP_ControlLine (3, &line) == 0);
 
-		TEST_CHECK (KP_ControlLine (0, &line) == 1 && line.handle == h[0] && !strcmp (line.command, "ex_a")
-			&& !strcmp (line.label, "vote yes"));
-		TEST_CHECK (KP_ControlLine (2, &line) == 1 && !strcmp (line.command, "+ex_b"));
-		TEST_CHECK (KP_ControlLine (3, &line) == 0);
-	}
 	c.command = "ex_e";
 	h[3] = KP_ControlAdd (&c);
 	c.command = "ex_f";
@@ -2424,8 +2446,9 @@ TEST_LIST = {
 	{ "log_note_game_band", test_log_note_game_band },
 	{ "log_steps_full", test_log_steps_full },
 	{ "log_stale_note", test_log_stale_note },
-
+	{ "menu_entry_refused", test_menu_entry_refused },
 	{ "menu_entry_registration", test_menu_entry_registration },
+	{ "control_refused", test_control_refused },
 	{ "control_registration", test_control_registration },
 	{ "menu_handles", test_menu_handles },
 	{ "entries_leave_with_layer", test_entries_leave_with_layer },
