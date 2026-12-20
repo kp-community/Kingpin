@@ -44,7 +44,7 @@ def twod_quads_colour(s: Scene) -> None:
     everything = rect(0, 0, 640, 480, [RED])
     calls.append("Draw2DQuads null 1 0 null")
     calls += [*quads(None, everything)[:-1], "Draw2DQuads null -1 0"]
-    calls += quads(None, everything, 2)
+    calls += quads(None, everything, 4)
     calls += quads(None, everything, 0x80000000)
     calls += quads("/pics/gen_nothing.tga", everything)
     text = "quads: solid, gradients; blended, added; 32 in one call"

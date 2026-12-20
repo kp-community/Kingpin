@@ -426,10 +426,11 @@ Draw_2DQuads
 
 Refexport slot 40: count quads of four vertices, blended (added with R2D_ADDITIVE), in one batch. Each is drawn as the
 triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. s and t run 0..1 across the picture;
-the picture is sampled clamped to its edges (outside 0..1 its edge texels, never a repeat), and its texture's own
-wrap mode is put back afterwards (a .props file or a glTF sampler may have set one; Draw_TileClear counts on repeat).
-Every picture has a texture of its own: no picture file goes into the scrap. NULL name draws the colours alone.
-A missing picture, verts NULL, count below 1 or a flag bit not defined draws nothing.
+the picture is sampled clamped to its edges (outside 0..1 its edge texels), or repeated with R2D_REPEAT (outside 0..1
+the picture again), and its texture's own wrap mode is put back afterwards (a .props file or a glTF sampler may have set
+one; Draw_TileClear counts on repeat). Every picture has a texture of its own: no picture file goes into the scrap.
+NULL name draws the colours alone, and ignores R2D_REPEAT. A missing picture, verts NULL, count below 1 or a flag bit not
+defined draws nothing.
 ================
 */
 void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
@@ -437,10 +438,10 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 	static const int	corners[6] = { 0, 1, 2, 0, 2, 3 };	// each quad's two triangles
 	image_t				*image = NULL;
 	const r2dvert_t		*quad, *end, *v;
-	GLint				wrap_s = 0, wrap_t = 0;
+	GLint				wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : 0x812F /* GL_CLAMP_TO_EDGE */;
 	int					k;
 
-	if (!verts || count < 1 || (flags & ~R2D_ADDITIVE))
+	if (!verts || count < 1 || (flags & ~(R2D_ADDITIVE | R2D_REPEAT)))
 		return;
 
 	if (name)
@@ -451,8 +452,8 @@ void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags
 		GL_Bind (image->texnum);
 		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
 		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
 	}
 	else
 		qglDisable (GL_TEXTURE_2D);

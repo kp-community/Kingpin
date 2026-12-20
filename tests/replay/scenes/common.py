@@ -88,6 +88,7 @@ Rgba = tuple[float, float, float, float]
 Vert2D = tuple[float, float, float, float, Rgba]  # a Draw2DQuads vertex: x, y, s, t, colour
 WHITE: Rgba = (1, 1, 1, 1)
 R2D_ADDITIVE = 1
+R2D_REPEAT = 2
 
 
 def rect(

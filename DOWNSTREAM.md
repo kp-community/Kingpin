@@ -154,3 +154,8 @@ the mouse, the characters and the pause to the game. The structure `kpscreen_t` 
 two read-only members, `console_scale` and `chat_top_y`, for a module that places its own items by the console's text and
 the chat lines. A push can come from server text through the module's own command; a module pushes a layer meant for the
 player alone from a command that tests `Cmd_FromServer`, not from the value of a console variable.
+
+The extended renderer table's `Draw2DQuads` (`ref_gl/ref_ex.h`) adds one flag to the agreed text, which said a picture is
+never repeated: `R2D_REPEAT` (0x2) repeats the picture where s or t lies outside 0..1. Without it the picture stays
+clamped to its own edges, as agreed; a name of NULL ignores the flag, and a flag bit that is not defined still draws
+nothing.

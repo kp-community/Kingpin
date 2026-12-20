@@ -158,6 +158,7 @@ typedef struct
 
 // Draw2DQuads flags
 #define R2D_ADDITIVE			0x00000001	// added to what is under it (its colour times its alpha) instead of blended over it
+#define R2D_REPEAT				0x00000002	// the picture repeats where s or t lies outside 0..1 (otherwise its edge texels)
 
 // DrawCharStyle styles
 #define R2D_CHAR_ITALIC			0x00000001	// slanted: the character's top edge is moved right by a quarter of its height
@@ -190,10 +191,11 @@ typedef struct refexport_s
 	void	(*FreeImages) (void);
 	// count quads (4 vertices each, in order around the quad) in the 2D screen (Set2DScale applies), blended; each is the
 	// triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. name as DrawPic; NULL = the colours
-	// alone (solid or gradient). s and t run 0..1 across the picture. A picture is always clamped to its own edges:
-	// outside 0..1, s and t give its edge texels, and it is never repeated.
-	// flags: 0 or R2D_ADDITIVE. A missing picture, verts NULL, count below 1 or a flag bit not defined here draws
-	// nothing
+	// alone (solid or gradient). s and t run 0..1 across the picture. A picture is clamped to its own edges unless
+	// R2D_REPEAT is set: outside 0..1, s and t give its edge texels, or with R2D_REPEAT the picture again (its own
+	// wrap mode is put back afterwards). NULL name ignores R2D_REPEAT.
+	// flags: 0, R2D_ADDITIVE and R2D_REPEAT. A missing picture, verts NULL, count below 1 or a flag bit not defined
+	// here draws nothing
 	void	(*Draw2DQuads) (char *name, const r2dvert_t *verts, int count, unsigned flags);
 	// DrawChar in a colour (rgba, 0..1; rgba[3] multiplies the font's alpha) and a style (0 or R2D_CHAR_ITALIC). rgba NULL
 	// or a style bit not defined here draws nothing
