@@ -1914,6 +1914,46 @@ def layer_line(calls: str, draws: tuple[int, int], top: str, depth: int, pointer
 
 
 @scene
+def screen_layers_key_event() -> Scene:
+    """The input log's events of a screen layer: the console command's push of a layer is an input.layer event; a
+    letter typed while the layer has the keys is an input.key event that does not name it (key=char); the layer declines
+    Escape, and the press's event names the key, the layer asked and its answer, the main menu opened over the layer and
+    the stack after; the release goes to no layer."""
+    s = new(screen_layers_key_event, frames=200)
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a system",
+        "host_lastevent input.layer",
+        "host_keydown a",
+        "host_lastevent input.key",
+        "host_keyup a",
+        "host_layer decline esc",
+        "host_keydown esc",
+        "host_lastevent input.key",
+        "host_keyup esc",
+        "host_lastevent input.key",
+    )
+    s.prints += [
+        (
+            "host_lastevent input.layer call=push handle=1 flags=system result=1 dest=game stack=none "
+            "steps=+layer#1:system dest_after=menu stack_after=layer#1:system"
+        ),
+        (
+            "host_lastevent input.key key=char down=1 repeat=0 route=layer dest=menu stack=layer#1:system "
+            "steps=layer#1:system/took"
+        ),
+        (
+            "host_lastevent input.key key=ESC down=1 repeat=0 route=escape.mainmenu dest=menu stack=layer#1:system "
+            "steps=layer#1:system/declined,+main#3 stack_after=main#3,layer#1:system"
+        ),
+        "host_lastevent input.key key=ESC down=0 route=escape.release dest=menu stack=main#3,layer#1:system",
+    ]
+    return s
+
+
+@scene
 def screen_layers() -> Scene:
     """Two layers registered by host_layer, a and b, on the menu stack in a game. The top layer gets the keys, the
     typed characters and the mouse, and draws; a key it holds is cancelled when another layer is pushed over it and

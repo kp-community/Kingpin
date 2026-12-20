@@ -133,6 +133,28 @@ static void Host_ConHas_f (void)
 	Com_Printf ("host_conhas [%s] %d\n", Cmd_Argv (1), n);
 }
 
+// host_lastevent EVENT: the text of the newest record in the log's ring that is the event EVENT ("input.key"), as
+// "host_lastevent TEXT", or "host_lastevent EVENT none"
+static void Host_LastEvent_f (void)
+{
+	static char	buf[4096];
+	const char	*event = Cmd_Argv (1);
+	size_t		len = strlen (event);
+	unsigned	seq = KPLog_Next (), first = KPLog_First ();
+	logrecord_t	r;
+
+	while (seq-- > first)
+	{
+		if (KPLog_Record (seq, &r, buf, sizeof(buf)) && (r.flags & LF_EVENT)
+			&& !strncmp (r.text, event, len) && r.text[len] == ' ')
+		{
+			Com_Printf ("host_lastevent %s\n", r.text);
+			return;
+		}
+	}
+	Com_Printf ("host_lastevent %s none\n", event);
+}
+
 // host_numlock 0|1: what Sys_NumLockOn says
 static void Host_NumLock_f (void)
 {
@@ -193,6 +215,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_numlock", Host_NumLock_f);
 	Cmd_AddCommand ("host_charcode", Host_CharCode_f);
 	Cmd_AddCommand ("host_conhas", Host_ConHas_f);
+	Cmd_AddCommand ("host_lastevent", Host_LastEvent_f);
 	Cmd_AddCommand ("host_conline", Host_ConLine_f);
 	Cmd_AddCommand ("host_chatline", Host_ChatLine_f);
 	Cmd_AddCommand ("host_keydest", Host_KeyDest_f);
