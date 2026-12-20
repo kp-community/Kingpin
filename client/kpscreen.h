@@ -36,21 +36,20 @@ See the GNU General Public License for more details.
  *                   K_MWHEELDOWN (K_MWHEELLEFT, K_MWHEELRIGHT), pressed and released at once. A layer pushed while a
  *                   key is held does not see that key's press: it gets the key's next auto-repeat, with repeat above 0,
  *                   and the release after it (KeyReleased) only if it got such a KeyPressed; not when a game-mode layer
- *                   below it holds the key, which gets them. (Among game-mode layers a
- *                   key that one of them holds is that layer's: its auto-repeats go to no other.) Returns 1 when the
- *                   layer takes the key and 0 to decline it; a NULL KeyPressed declines every key. A declined key
- *                   behaves as with no layer on the stack, except that its character still arrives (CharacterTyped):
- *                   its binding runs (+attack for a key bound to it, and the - command at its release), the engine's
- *                   own work for a key press happens (see below), and a declined Escape opens the main menu over the
- *                   layer. A layer takes the keys whose characters it uses and the mouse buttons it uses, because the
- *                   binding of a key it declines runs while the character still arrives. Every auto-repeat is offered
- *                   too, and a declined repeat is dropped (it does not run the binding again). A declined press is not
- *                   held: it gets no KeyReleased and no KeyCancelled; a declined repeat of a press the layer took
- *                   leaves that press held. A KeyPressed that pushes a layer that takes input (another, or itself
- *                   again) takes the layer off the top: the KeyCancelled calls for the keys it holds, this key's among
- *                   them, arrive inside that KeyPressed, before it returns, whether it returns 1 or 0. A game-mode
- *                   layer's KeyPressed that pushes a game-mode layer cancels nothing: the layer holds the key if it
- *                   returns 1.
+ *                   below it holds the key, which gets them. (Among game-mode layers a key that one of them holds is
+ *                   that layer's: its auto-repeats go to no other.) Returns 1 when the layer takes the key and 0 to
+ *                   decline it; a NULL KeyPressed declines every key. A declined key behaves as with no layer on the
+ *                   stack, except that its character still arrives (CharacterTyped): its binding runs (+attack for a
+ *                   key bound to it, and the - command at its release), the engine's own work for a key press happens
+ *                   (see below), and a declined Escape opens the main menu over the layer. A layer takes the keys whose
+ *                   characters it uses and the mouse buttons it uses, because the binding of a key it declines runs
+ *                   while the character still arrives. Every auto-repeat is offered too, and a declined repeat is
+ *                   dropped (it does not run the binding again). A declined press is not held: it gets no KeyReleased
+ *                   and no KeyCancelled; a declined repeat of a press the layer took leaves that press held. A
+ *                   KeyPressed that pushes a layer that takes input (another, or itself again) takes the layer off the
+ *                   top: the KeyCancelled calls for the keys it holds, this key's among them, arrive inside that
+ *                   KeyPressed, before it returns, whether it returns 1 or 0. A game-mode layer's KeyPressed that
+ *                   pushes a game-mode layer cancels nothing: the layer holds the key if it returns 1.
  *   KeyReleased     a key went up that this layer took the press of.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it; a game-mode
@@ -224,8 +223,8 @@ typedef struct
 	int		screen_width, screen_height;	// in pixels
 	int		width, height;					// the screen in the layer's units, which this call's 2D drawing uses
 	float	scale;							// pixels per unit, 1 or more
-	// where the pointer is, in the layer's units; -1, -1 when not known; outside 0..width, 0..height while a button pressed
-	// over the window is held and the pointer is dragged outside it
+	// where the pointer is, in the layer's units; -1, -1 when not known; outside 0..width, 0..height while a button
+	// pressed over the window is held and the pointer is dragged outside it
 	float	pointer_x, pointer_y;
 	// read-only, from here on (the engine fills them in; a module built with an older header does not see them)
 	// pixels per unit of the console's text (con_scale, 1 or more): the console's own scale, not the layer's
