@@ -38,7 +38,8 @@ See the GNU General Public License for more details.
  * for packs; neither is listed, nor searched for the game library). Their origin is KP_ORIGIN_LOCAL, for upstream's
  * own rules (a loose file of a name a download writes, and a pack with a download marker, are a server's), or
  * KP_ORIGIN_SERVER, for an entry that holds what a server sent: every asset of it is then KP_ORIGIN_SERVER, and a pack
- * is filtered as a pack that arrived by download. KP_AssetSourceMove takes the entry at from out and puts it at to
+ * is filtered as a pack that arrived by download; a folder has only the names a download writes (a type the game downloads,
+ * and a config file only for exec). KP_AssetSourceMove takes the entry at from out and puts it at to
  * (both counted before the move). Nothing removes an upstream source. The list holds at most 512 entries, of which at
  * most 32 are modules' sources; an insert past either is refused. Outside AssetSourcesAssembling these calls do nothing
  * and return 0 (KP_AssetSourceCount 0).
@@ -51,9 +52,11 @@ See the GNU General Public License for more details.
  * needed, Load (name, read, asset) is called once, fills asset (data, length, origin) and returns 1; 0 when it cannot
  * after all. Has and Load agree: Load gives the same length and the same origin as Has gave. A Load that returns 0, or
  * a length or an origin other than the ones Has gave, leaves the asset missing for that lookup, with one line, and no
- * later source is asked. Upstream copies the bytes into its own buffer before Load's caller gets them, then calls
- * Release (asset) once, if the source has one; with no Release the bytes are the source's for as long as the source is
- * in a list.
+ * later source is asked. A Has answer of an origin that is no KP_ORIGIN_* value, or of a length outside 0 to
+ * KP_ASSET_MAX_LENGTH, ends the lookup the same way: one line, the asset missing, no later source asked. Upstream copies the
+ * bytes into its own buffer before Load's caller gets them, then calls Release (asset) once, if the source has one: not
+ * when Load returned 0, and also when Load's answer was refused. With no Release the bytes are the source's for as long as
+ * the source is in a list.
  *
  * Origin: KP_ORIGIN_SERVER, what a server could have sent; KP_ORIGIN_LOCAL, the installation and the player's own
  * files; 0 is no origin. A source declares, for each asset, an origin no more trusted than the least trusted data the
@@ -81,7 +84,7 @@ See the GNU General Public License for more details.
  * at a module's Shutdown call. A member that does not lie within size reads as NULL. Refused, with one line printed and
  * 0 returned: a size below the end of AssetSourcesAssembling or above sizeof (kpassetsources_t), a NULL
  * AssetSourcesAssembling, and a registration while the table (8) is full. KP_AssetSourceInsert keeps a copy of
- * source; it is refused, with one line and 0, for a size below the end of Release or above sizeof (kpassetsource_t),
+ * source; it is refused, with one line and 0, for a size below the end of Load or above sizeof (kpassetsource_t),
  * a NULL Has or Load, and a label that is not 1 to 31 printable characters without spaces. KP_AssetSourceInsertFolder
  * and KP_AssetSourceInsertPack take a path on this computer (with '/', at most MAX_OSPATH - 11 characters, no control
  * characters) and a KP_ORIGIN_* value; the pack is refused when it is not a pack file upstream accepts (the line says
@@ -96,15 +99,19 @@ See the GNU General Public License for more details.
  * only in upstream's own game folders; listings (FS_ListFiles, the dir command, the menus' lists, the music check) and
  * the autoexec.cfg probe see only upstream's folders on disk, so a module source's assets are not listed, as a pack's
  * are not; streamed opens (a cinematic, a server's demo playback) do not ask module sources in this version; upstream's
- * sources can be moved but not removed; a server never offers a module source's asset as a download. A module asset
- * that overrides a file of a type the game downloads makes that name one this server does not offer and this client
- * does not fetch: keeping KP-RFC 0001 section 14.1 for that name is then the module's.
+ * sources can be moved but not removed; a server never offers a module source's asset as a download. The files of a folder
+ * or pack a module inserted are offered and sent under upstream's download rules, as the files of its own folders and packs
+ * are, and keeping KP-RFC 0001 section 14.1 for them is the module's. A module asset that overrides a file of a type the
+ * game downloads makes that name one this server does not offer and this client does not fetch: keeping KP-RFC 0001
+ * section 14.1 for that name is then the module's.
  * Ranks: replacements (a .png for a .pcx, an .ogg for a .wav) go by rank. Upstream numbers the ranks again at each
  * assembly so that a game folder with its packs, a folder or pack a module inserted, and an upstream entry moved so
  * that it is adjacent to no entry of its game folder are each a group ranked by its place. A folder or pack inserted
  * between two entries of one group joins that group (an insert does not split a group). A module source has the rank
  * of the group after it (the group before it when it is last).
- * Names: AssetSourcesAssembling is called during the assembly of the list, the asset sources being the subject.
+ * Names: AssetSourcesAssembling is called during the assembly of the list, the asset sources being the subject. A source's
+ * Has, Load and Release answer requests, so they are named for what they answer, as plain verbs; the rule of one moment
+ * is for notifications.
  * The name a source is asked for is a game name: relative, '/' between folders, no "..", ':', '\' or leading '/', at
  * most 63 characters; a lookup of any other name does not ask module sources. Compare names without regard to case,
  * as pack files are searched. An asset under a name upstream's build does not use has a base name that begins with
@@ -112,8 +119,9 @@ See the GNU General Public License for more details.
  * allowed. A label begins with the prefix too.
  * Threads: the main thread only. The sound loader thread never asks a module source: a sound whose lookup (its file or
  * its rank) reaches a module source before a hit is loaded on the main thread instead, whole, with the same result.
- * Folders and packs a module inserted are read by upstream's code and the thread reads them. The renderer's image
- * thread reads only files the main thread read for it.
+ * Folders and packs a module inserted are read by upstream's code and the thread reads them. An insert or a move waits for
+ * the thread to be idle first, as the assembly does, so that a sound a module started during the assembly never finds the
+ * list changing. The renderer's image thread reads only files the main thread read for it.
  * Errors: no call (AssetSourcesAssembling, Has, Load, Release) ends by Com_Error, its own or one raised by an upstream
  * function it calls; a source prints its problem once and answers 0.
  * Arguments: user is the registrant's (or the source's), handed back unchanged. name is upstream's, valid during the
@@ -133,7 +141,8 @@ See the GNU General Public License for more details.
  * it made included, stands until the next assembly, and nothing already loaded from its entries is freed or loaded
  * again. When the last registration goes, the order stands until the next assembly, which then leaves upstream's list
  * alone and in its own order. After a module's Shutdown call upstream removes the module's registrations that are left
- * and their entries, so that a module need not remove them there; with the log at debug level it prints one line for
+ * and their entries, so that a module need not remove them there; at quit the list is dropped after the modules'
+ * Shutdown calls, and the folders and packs modules inserted are closed then; with the log at debug level it prints one line for
  * each module that had any. A registration that belongs to no module is removed only by KP_AssetSourcesRemove.
  * Cost when unused: with no assembled list (none before the first assembly that has a registration, and none after an
  * assembly that has none), one test for each lookup and at each game-folder change; the search runs as it did. With an

@@ -39,7 +39,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 |---|---|---|---|
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
-| Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine reads every file it loads by name from, and moves the list's entries: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
+| Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not streamed opens, listings, the game library's search and reads, or links), and moves the list's entries: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
 
 ### Agreed, not yet offered
 
@@ -180,4 +180,6 @@ no more trusted than the least trusted of what it was made from. Moving a source
 a module that moves a folder that holds a server's downloads above the installed packs lets a server's file of a type the game
 downloads replace the installed file of its name, which upstream's own order does not do, and keeping KP-RFC 0001 section 14.1
 for that name is then the module's. The same goes for an asset a source supplies under the name of a file the game
-downloads: this server does not offer it and this client does not fetch it.
+downloads: this server does not offer it and this client does not fetch it. The files of a folder or pack a module inserted
+are offered and sent under upstream's download rules, as the files of its own folders and packs are, and keeping KP-RFC 0001
+section 14.1 for them is the module's.
