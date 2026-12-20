@@ -697,6 +697,7 @@ CMODEL
 
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
+qboolean	CM_SourcesStale (void);	// 1 while a change is marked: the last load did not read the file again (a client load while the local server runs)
 cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 
 int			CM_NumClusters (void);
@@ -1023,9 +1024,10 @@ void CL_WriteConfiguration (void);	// config.cfg of the game directory the game 
 void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_SourcesChange (void);		// before the asset sources change: the sounds stop and are freed (CL_GamedirChange calls it)
 const char *CL_SourcesProblem (void);	// why a reassembly of the asset sources is refused now, or NULL
-void CL_GamedirChanged (void);		// after the asset sources have changed: frees the images; a map in play loads its sounds again and is registered again
+void CL_SourcesChanged (void);		// after the asset sources have changed: frees the images; a map in play is registered again
+void CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once
 void CL_Drop (void);
-void SCR_DrawingReset (void);	// after an error's jump (client/screen.h)
+void CL_DrawingReset (void);	// after an error's jump: no frame is being drawn
 void CL_Shutdown (void);
 void CL_Frame (int msec);
 void CL_ReadPackets (void);

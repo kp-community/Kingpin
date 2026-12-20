@@ -565,7 +565,6 @@ void CL_AddLightStyles (void);
 //=================================================
 
 void CL_PrepRefresh (void);
-void CL_CheckMapChecksum (unsigned map_checksum);	// ERR_DROP when it is not the server's
 void CL_CheckMapFile (void);						// the map's file in the asset sources against the server's checksum
 void CL_RegisterSounds (void);
 

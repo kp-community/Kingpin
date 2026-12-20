@@ -75,7 +75,7 @@ void	FS_SourcesSetUpstream (const fsupstream_t *upstream);	// files.c: the list 
 void	FS_AssembleSources (void);	// files.c and common.c: lay down upstream's list and call the registrations
 void	FS_SourcesDrop (void);		// files.c: there is no assembled list (before upstream's entries are freed); what modules mounted is unmounted
 int		FS_SourcesActive (void);	// 1 while there is an assembled list
-int		FS_SourcesBusy (void);		// 1 during an assembly or a source's call: a game-folder change is refused
+int		FS_SourcesBusy (void);		// 1 during an assembly, a source's call or the modules' notification: a game-folder change is refused
 int		FS_SourcesRefuse (const char *name);	// 1 (and a developer line) when busy: a lookup of name finds nothing
 void	FS_SourcesSetChangeHook (void (*before_change) (void));	// files.c: S_AsyncWait, before any change to the list; NULL: no call
 void	FS_SourcesReset (void);		// no lookup or assembly is running (after an error's jump)

@@ -664,6 +664,18 @@ static qboolean CM_KeepLoaded (const char *name, qboolean clientload)
 
 /*
 ==================
+CM_SourcesStale
+
+Whether a change of the sources is still marked after a load: that load kept the loaded map and did not read the file
+==================
+*/
+qboolean CM_SourcesStale (void)
+{
+	return cm_sources_changed;
+}
+
+/*
+==================
 CM_LoadMap
 
 Loads in the map and all submodels

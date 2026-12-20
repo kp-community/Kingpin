@@ -87,7 +87,8 @@ static int					read_depth;
 static uintptr_t			last_serial;
 static int					calls;				// module calls running (assembly, Has, Load, Release)
 static int					notifying;			// the modules are being told of a change of the sources (a reassembly is refused)
-static int					open_state;			// 0: start-up has not finished, 1: open, 2: the quit has begun
+enum open_state_e { SRC_STARTING, SRC_OPEN, SRC_QUIT };	// start-up has not finished, open, the quit has begun
+static enum open_state_e	open_state;
 static const char			*calling_label;		// the source being asked, for the line a refused lookup prints
 
 static const fsupstream_t	*upstream;
@@ -97,7 +98,7 @@ static void					(*before_change) (void);
 
 int FS_SourcesBusy (void)
 {
-	return calls > 0;
+	return calls > 0 || notifying > 0;
 }
 
 int FS_SourcesRefuse (const char *name)
@@ -134,7 +135,7 @@ void FS_SourcesNotifying (int on)
 
 void FS_SourcesOpen (int open)
 {
-	open_state = open ? 1 : 2;
+	open_state = open ? SRC_OPEN : SRC_QUIT;
 }
 
 void FS_SourcesSetChangeHook (void (*hook) (void))
@@ -169,6 +170,13 @@ static void CompactRegs (void)
 	num_regs = n;
 }
 
+// no registration is left and no list is standing: the list is upstream's own and there is nothing to assemble
+static int NothingToAssemble (void)
+{
+	CompactRegs ();
+	return !num_regs && !assembled;
+}
+
 // the tests of a reassembly, in order: a call running, start-up not finished, the quit, a change being told, the client's
 // answer, and nothing registered with no list standing
 int FS_SourcesReassembly (const char *client, const char **problem)
@@ -176,23 +184,19 @@ int FS_SourcesReassembly (const char *client, const char **problem)
 	*problem = NULL;
 	if (calls)
 		*problem = "during an assembly or a source's call";
-	else if (open_state == 0)
+	else if (open_state == SRC_STARTING)
 	{
 		*problem = "taken in by the start-up assembly";
 		return FS_RA_LATER;
 	}
-	else if (open_state == 2)
+	else if (open_state == SRC_QUIT)
 		*problem = "once the quit has begun";
 	else if (notifying)
 		*problem = "while the modules are told of a change of the sources";
 	else if (client)
 		*problem = client;
-	else
-	{
-		CompactRegs ();
-		if (!num_regs && !assembled)
-			*problem = "with no registration: the list is upstream's own";
-	}
+	else if (NothingToAssemble ())
+		*problem = "with no registration: the list is upstream's own";
 	return *problem ? FS_RA_REFUSED : FS_RA_GO;
 }
 
@@ -432,8 +436,7 @@ void FS_AssembleSources (void)
 		Com_Printf ("asset sources: an assembly is not started during an assembly or a source's call\n");
 		return;
 	}
-	CompactRegs ();
-	if (!num_regs && !assembled)
+	if (NothingToAssemble ())
 		return;
 	Changing ();
 	assembled = 0;

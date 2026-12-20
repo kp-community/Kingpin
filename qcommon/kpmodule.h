@@ -74,10 +74,11 @@ typedef struct
 
 	// After the asset sources have changed, once the new sources are in place and after the renderer parts'
 	// AssetSourcesChanged: at every change of the game folder (before GameFolderChanged) and after a reassembly a module
-	// asked for (qcommon/kpassets.h); not at start-up. Every image the module registered is freed by then,
-	// two-dimensional pictures included: register again what is still needed. A sound keeps its handle; its data loads
-	// again from the new sources. When a map is in play its models and images are registered again before the next frame
-	// is drawn, with MapRegistering.
+	// asked for (qcommon/kpassets.h); not for the assemblies of the program's start (a change of the game folder made in
+	// Startup does bring it). Every image the module registered is freed by then, two-dimensional pictures included:
+	// register again what is still needed. A sound keeps its handle; its data is freed at a change of the game folder and
+	// loads again when it is first played; after a reassembly with a map in play it is loaded again before this call. When
+	// a map is in play its models and images are registered again before the next frame is drawn, with MapRegistering.
 	void	(*AssetSourcesChanged) (void);
 } kpmodule_t;
 

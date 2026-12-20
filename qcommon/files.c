@@ -1446,6 +1446,19 @@ static int FS_UpCount (void)
 	return n;
 }
 
+// the last '/' or backslash of a path (an absolute path a module gave may use either), or NULL
+static char *FS_LastSeparator (char *path)
+{
+	char	*last = NULL;
+
+	for (; *path; path++)
+	{
+		if (*path == '/' || *path == '\\')
+			last = path;
+	}
+	return last;
+}
+
 // the game folder's name and a pak's file name, from the entry's path
 static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 {
@@ -1453,14 +1466,14 @@ static void FS_UpNames (const searchpath_t *s, kpupstreamentry_t *e)
 	const char	*last;
 
 	snprintf (dir, sizeof(dir), "%s", s->pack ? s->pack->filename : s->filename);
-	last = strrchr (dir, '/');
+	last = FS_LastSeparator (dir);
 	if (s->pack)
 	{
 		if (snprintf (e->name, sizeof(e->name), "%s", last ? last + 1 : dir) < 0)	// cut when longer, silently
 			e->name[0] = 0;
 		if (last)
 			dir[last - dir] = 0;
-		last = strrchr (dir, '/');
+		last = FS_LastSeparator (dir);
 	}
 	if (snprintf (e->folder, sizeof(e->folder), "%s", last ? last + 1 : dir) < 0)
 		e->folder[0] = 0;
@@ -1702,7 +1715,7 @@ the collision map reads a file of the same name again, and the engine parts are 
 static void FS_SourcesChanged (void)
 {
 	FS_SourcesNotifying (1);
-	CL_GamedirChanged ();
+	CL_SourcesChanged ();
 	CM_SourcesChanged ();		// a loaded map of the same name is the old sources' file
 	KP_ModulesAssetSourcesChanged ();
 	FS_SourcesNotifying (0);
@@ -1722,7 +1735,7 @@ void FS_SetGamedir (char *dir)
 	searchpath_t	*next;
 	const char		*name, *problem;
 
-	problem = FS_SourcesBusy () ? "the asset sources are being assembled or one is being asked" : FS_GamedirProblem (dir);
+	problem = FS_SourcesBusy () ? "the asset sources are being assembled, asked or changed" : FS_GamedirProblem (dir);
 	if (problem)
 	{
 		Com_Printf ("Not a usable game directory: %s\n", problem);
@@ -1808,6 +1821,7 @@ int KP_AssetSourcesReassemble (void)
 	KPLOG (LA_FS, LL_INFO, "fs.sources.reassemble", "server=%d", Cmd_FromServer () ? 1 : 0);
 	CL_SourcesChange ();
 	FS_AssembleSources ();
+	CL_ReloadSounds ();		// before the modules are told: what they ask of a sound finds the new list's data
 	FS_SourcesChanged ();
 	return 1;
 }

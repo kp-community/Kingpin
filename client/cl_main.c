@@ -1872,7 +1872,7 @@ CL_MapMismatch
 Drops the connection: the map's file is not the server's
 =================
 */
-static void CL_MapMismatch (unsigned map_checksum)
+static _Noreturn void CL_MapMismatch (unsigned map_checksum)
 {
 	strncpy (cl_redl_map, cl.configstrings[CS_MODELS+1], MAX_QPATH - 1);	// for the "redownload" command
 	cl_redl_map[MAX_QPATH - 1] = 0;
@@ -1881,7 +1881,7 @@ static void CL_MapMismatch (unsigned map_checksum)
 }
 
 // the precache's check of the map it loaded
-void CL_CheckMapChecksum (unsigned map_checksum)
+static void CL_CheckMapChecksum (unsigned map_checksum)
 {
 	if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM]))
 		CL_MapMismatch (map_checksum);
@@ -2191,7 +2191,9 @@ void CL_RequestNextDownload (void)
 
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
 		CL_CheckMapChecksum (map_checksum);
-		cl.map_check = false;		// the file in the sources is the server's: CL_PrepRefresh need not read it again
+		// a load that read the file passed the check of it: CL_PrepRefresh need not read it again. One that kept the server's map
+		// (a listen game's, after a change of the asset sources) did not: CL_PrepRefresh checks the new list's file
+		cl.map_check = CM_SourcesStale ();
 	}
 
 	if (precache_check == ENV_CNT+1) {
@@ -2660,9 +2662,6 @@ sound keeps its handle)
 */
 void CL_SourcesChange (void)
 {
-	if (cls.state == ca_uninitialized)
-		return;
-
 	S_StopAllSounds ();
 	S_FreeSounds ();
 }
@@ -2706,13 +2705,13 @@ void CL_GamedirChange (void)
 
 /*
 ===============
-CL_GamedirChanged
+CL_SourcesChanged
 
 After the asset sources have changed: the images are freed (the fonts stay), so that they load again from the new
-sources; a map in play is registered again before it is next drawn and its sounds load again at once
+sources; a map in play is registered again before it is next drawn
 ===============
 */
-void CL_GamedirChanged (void)
+void CL_SourcesChanged (void)
 {
 	if (cls.state == ca_uninitialized)
 		return;
@@ -2721,6 +2720,18 @@ void CL_GamedirChanged (void)
 		re.FreeImages ();
 	cl.refresh_prepped = false;
 	cl.map_check = true;
+}
+
+/*
+===============
+CL_ReloadSounds
+
+After a reassembly of the asset sources: with a map in play every named sound loads again at once, on this thread; a sound
+that is not in play loads when it is first started
+===============
+*/
+void CL_ReloadSounds (void)
+{
 	if (cls.state == ca_active)
 		S_LoadAllSounds ();
 }

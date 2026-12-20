@@ -522,6 +522,19 @@ Call before entering a new level, or after changing dlls
 */
 #define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
 
+// the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after a change
+// of the asset sources the file is checked against the server's checksum, or the connection ends
+static void CL_PrepMap (void)
+{
+	unsigned	map_checksum;
+
+	if (cl.attractloop)
+		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
+	else if (cl.map_check)
+		CL_CheckMapFile ();
+	cl.map_check = false;
+}
+
 void CL_PrepRefresh (void)
 {
 	char		mapname[32];
@@ -535,16 +548,11 @@ void CL_PrepRefresh (void)
 	int			world_ms, models_ms, images_ms, clients_ms, finish_ms;
 	unsigned	warn0, err0;
 	int			nmodels, nimages, nclients;
-	unsigned	map_checksum;
 
 	if (!cl.configstrings[CS_MODELS+1][0])
 		return;		// no map loaded
 
-	if (cl.attractloop)
-		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
-	else if (cl.map_check)
-		CL_CheckMapFile ();		// the asset sources changed: the map is the one the server checked, or the connection ends
-	cl.map_check = false;
+	CL_PrepMap ();
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);

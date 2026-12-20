@@ -71,11 +71,12 @@ See the GNU General Public License for more details.
  * its own, a pack it has finished downloading, a server's word it has chosen to act on). The game folder does not change:
  * upstream's own folders and packs stay the same entries in the same order; the folders and packs modules inserted at the
  * last assembly are closed, and each registration's AssetSourcesAssembling is called as at any assembly. Before the
- * assembly every sound stops and its data is freed (its handle stays valid). After it, as at a change of the game folder:
- * every image is freed (the fonts and the renderer's own aside), two-dimensional pictures included, and the renderer parts'
- * AssetSourcesChanged is called; with a map in play every named sound is loaded again at once, on the main thread, else
- * each loads when it is first played; the engine parts' AssetSourcesChanged is called (qcommon/kpmodule.h), but not
- * GameFolderChanged; the call returns 1. With a map in play its world, models, skins and pictures are registered again
+ * assembly every sound stops and its data is freed (its handle stays valid), as at a change of the game folder. After it,
+ * with a map in play every named sound is loaded again at once, on the main thread (after a change of the game folder each
+ * sound loads when it is first played); then, as at a change of the game folder: every image is freed (the fonts and the
+ * renderer's own aside), two-dimensional pictures included, and the renderer parts' AssetSourcesChanged is called; the
+ * engine parts' AssetSourcesChanged is called (qcommon/kpmodule.h), but not GameFolderChanged; the call returns 1. With a map
+ * in play its world, models, skins and pictures are registered again
  * before the next frame is drawn, with both parts' MapRegistering: the player sees the map's loading lines and the game
  * waits for as long as the client's half of a map load; when this program runs the server, its frames and its other
  * clients wait too. What stays loaded from the old list: the music track in play, the fonts and the renderer's own
@@ -83,7 +84,8 @@ See the GNU General Public License for more details.
  * the server and the game library hold do not change. That registration first checks the map's file in the new list
  * against the server's checksum, as the connection's precache does (a missing file fails it; a demo is not checked): a
  * map whose file now differs ends the connection with the precache's message and, when this program runs the server,
- * the server stops too, as after any error. A module that changes the file of the map in play does it between maps.
+ * the server stops too, as after any error. A change of the game folder with a map in play registers the map again the
+ * same way, with the same check. A module that changes the file of the map in play does it between maps.
  * Each call pays all of this: make one call for a set of changes.
  * Refused, with one line and 0 returned: during an assembly or a source's call (AssetSourcesAssembling, Has, Load,
  * Release); once the quit has begun; while the modules are told of a change of the sources (AssetSourcesChanged,
@@ -126,8 +128,10 @@ See the GNU General Public License for more details.
  * struct is larger than that engine's. KP_AssetSourceInsertFolder and KP_AssetSourceInsertPack take a path on this
  * computer (with '/', no control characters) and a KP_ORIGIN_* value. The supported form is a path relative to the base
  * folder, such as "crash/x_extra.pak": the engine puts the base folder in front of it, so a module must not. A path
- * that starts with '/' or a backslash, or has ':' as its second character, is absolute and is accepted as it is. A
- * trailing '/' is dropped. The path as the engine opens it (the base folder, '/' and the path, or the absolute path) is
+ * that starts with '/' or a backslash, or has ':' as its second character, is absolute and is accepted as it is. A pack
+ * the module has just downloaded is in FS_Gamedir () (qcommon/qcommon.h), which is the home folder's game folder where a
+ * home folder is in use, not a folder below the base folder: name it by FS_Gamedir () and '/' and the file's name, an
+ * absolute path. A trailing '/' is dropped. The path as the engine opens it (the base folder, '/' and the path, or the absolute path) is
  * at most 117 characters (MAX_OSPATH - 11), as the game's own folders are; a longer one is refused with one line that
  * gives it, its length and the limit. The pack is refused when it is not a pack file upstream accepts (the line says
  * why), the folder when it does not exist.

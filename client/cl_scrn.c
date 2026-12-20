@@ -2776,7 +2776,7 @@ int SCR_Drawing (void)
 }
 
 // after an error's jump: no frame is being drawn
-void SCR_DrawingReset (void)
+void CL_DrawingReset (void)
 {
 	scr_draw_depth = 0;
 }
