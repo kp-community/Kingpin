@@ -51,8 +51,8 @@ See the GNU General Public License for more details.
 //             beside main), the names of look.txt asked at each step, and what the assemblies saw
 // lookupbench the folders dirs=A,B,C (below the host's folder) mounted as game folders, then count= lookups of the name
 //             the case's file holds (a name that is not there), by FS_LoadFile with no buffer and by FS_FileGamedir: the
-//             processor time of each in milliseconds. Not a test: no case asks for it; a manifest line of its own measures
-//             the cost of an existence test over a full search path
+//             processor time of each in milliseconds; assets=SPEC lays asset sources over the folders first. Not a test: no
+//             case asks for it; a manifest line of its own measures the cost of an existence test over a full search path
 //
 // A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
 // engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
@@ -725,11 +725,14 @@ static void Run_LookupBench (const char *name, const char *line)
 	char		dirs[MAX_LINE], missing[MAX_QPATH], *d;
 	const char	*v = ArgOf (line, "count");
 	int			count = v ? atoi (v) : 100000, i, found = 0, load_ms, rank_ms, start;
+	char		stats[160], built[1024];
+	qboolean	assets;
 
 	snprintf (dirs, sizeof (dirs), "%s", (v = ArgOf (line, "dirs")) ? v : "");
 	snprintf (missing, sizeof (missing), "%s", (v = ArgOf (line, "name")) ? v : "maps/not_there.bsp");
 	for (d = strtok (dirs, ","); d; d = strtok (NULL, ","))
 		FS_AddGameDirectory (d);
+	assets = UseAssets (line, ".", built, sizeof (built));
 	start = Millis ();
 	for (i = 0; i < count; i++)
 		found += FS_LoadFile (missing, NULL) != -1;
@@ -738,6 +741,7 @@ static void Run_LookupBench (const char *name, const char *line)
 	for (i = 0; i < count; i++)
 		found += FS_FileGamedir (missing) != -1;
 	rank_ms = Millis () - start;
+	EndAssets (assets, stats, sizeof (stats));
 	fprintf (results, "result %s verdict=ok count=%d found=%d load_ms=%d rank_ms=%d\n", name, count, found, load_ms, rank_ms);
 	FS_SetGamedir ("");
 }
