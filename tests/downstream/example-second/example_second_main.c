@@ -18,10 +18,11 @@ See the GNU General Public License for more details.
  * registers a frame event and a screen layer and removes neither at Shutdown, which upstream does.
  *
  * For a play-test of the screen layers: the console command example_layer ("example_layer own") pushes that layer,
- * which shows what it receives; see EXAMPLE_Layer_f. In "game" mode the layer is a game-mode layer (KP_LAYER_GAME): it
- * takes F9 and F10 only, and the game has every other key, Escape included. The command pushes the layer at once and
- * refuses when the server's text runs it (Cmd_FromServer), as a layer meant for the player alone does (KP-RFC 0001
- * section 10).
+ * which shows what it receives; see EXAMPLE_Layer_f. The layer reads the flags it was pushed with from the engine
+ * (KP_ScreenLayerFlags) in each call, so it draws and takes keys by its mode whoever pushed it. In "game" mode the
+ * layer is a game-mode layer (KP_LAYER_GAME): it takes F9 and F10 only, and the game has every other key, Escape
+ * included. The command pushes the layer at once and refuses when the server's text runs it (Cmd_FromServer), as a
+ * layer meant for the player alone does (KP-RFC 0001 section 10).
  *
  * Not on DOWNSTREAM.md's source-stable list, and used here at the module's own risk: Com_sprintf, which is an internal
  * use and can change without an entry in DOWNSTREAM.md. The renderer's slots re.Draw2DQuads and re.DrawCharStyle (with
@@ -39,7 +40,6 @@ static int		example_layer;			// the handle of the layer
 // what the layer last received, for its panel
 static struct
 {
-	int		mode;						// the flags it was pushed with
 	int		pressed, released;			// the last key pressed and released
 	int		character;					// the last character typed
 	int		held, cancelled;			// keys held, KeyCancelled calls
@@ -108,16 +108,17 @@ static void EXAMPLE_Pointer (float x, float y)
 static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 {
 	char	line[96];
+	int		flags = KP_ScreenLayerFlags (example_layer);
 	int		x = 20, y = 20;
-	const char	*pointer = (example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN ? "own" : "system";
-	const char	*mode = example_seen.mode & KP_LAYER_GAME ? "game" : "";
+	const char	*pointer = (flags & KP_LAYER_POINTERMASK) == KP_POINTER_OWN ? "own" : "system";
+	const char	*mode = flags & KP_LAYER_GAME ? "game" : "";
 
 	EXAMPLE_Panel (x - 8, y - 8, 360, 100);
 	if (*mode)
 		Com_sprintf (line, sizeof (line), "example_layer: %s, takes F9 and F10", mode);
 	else
 		Com_sprintf (line, sizeof (line), "example_layer: %s pointer%s", pointer,
-			example_seen.mode & KP_LAYER_OVER ? ", over" : "");
+			flags & KP_LAYER_OVER ? ", over" : "");
 	EXAMPLE_Italic (x, y, line);
 	Com_sprintf (line, sizeof (line), "pressed %s, released %s",
 		example_seen.pressed ? Key_KeynumToString (example_seen.pressed) : "-",
@@ -131,7 +132,7 @@ static void EXAMPLE_LayerDrawing (void *user, const kpscreen_t *screen)
 	EXAMPLE_Text (x, y + 30, line);
 	Com_sprintf (line, sizeof (line), "time %d ms  %s", screen->time, *mode ? "example_layer 0 pops it" : "Escape pops it");
 	EXAMPLE_Text (x, y + 40, line);
-	if ((example_seen.mode & KP_LAYER_POINTERMASK) == KP_POINTER_OWN && screen->pointer_x >= 0)
+	if ((flags & KP_LAYER_POINTERMASK) == KP_POINTER_OWN && screen->pointer_x >= 0)
 		EXAMPLE_Pointer (screen->pointer_x, screen->pointer_y);
 }
 
@@ -139,7 +140,7 @@ static int EXAMPLE_KeyPressed (void *user, int key, int repeat)
 {
 	if (key == K_F11)
 		return 0;		// the screenshot key's binding runs
-	if ((example_seen.mode & KP_LAYER_GAME) && key != K_F9 && key != K_F10)
+	if ((KP_ScreenLayerFlags (example_layer) & KP_LAYER_GAME) && key != K_F9 && key != K_F10)
 		return 0;		// a game-mode layer takes two keys: the game has the others, Escape's menu included
 	if (key == K_ESCAPE)
 	{
@@ -222,7 +223,6 @@ static void EXAMPLE_Layer_f (void)
 	if (!KP_ScreenLayerPush (example_layer, flags))
 		return;
 	memset (&example_seen, 0, sizeof (example_seen));
-	example_seen.mode = flags;
 	Com_Printf ("downstream: example_layer pushed (%s)\n", Cmd_Args ());
 }
 #endif
