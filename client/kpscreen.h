@@ -99,15 +99,20 @@ See the GNU General Public License for more details.
  * Stack: KP_ScreenLayerPush puts the layer on top and returns 1 when the layer is on the stack as it returns: on top,
  * or for a game-mode layer possibly under layers that take input. A layer is on the stack at most once: pushing one
  * that takes input and is already there takes off the layers above it (each gets LayerPopped), and its new pointer mode
- * applies. KP_ScreenLayerPop takes the layer off wherever it is; the layers above it stay. The stack holds 16 layers,
- * the menus included. Push is refused (a line is printed, 0 returned) for a handle that is not registered, flags or a
- * pointer mode that are not defined, a pointer mode with KP_LAYER_GAME, a layer that is on the stack pushed again as
- * the other kind (game mode or not: pop it first), a full stack (nothing changes), a layer that a call made during the
- * push has removed, and layers that keep pushing themselves from LayerPopped (the pops stop after a bounded number).
- * A module pushes and pops its own layers only: upstream's layers (the menus) are pushed and popped by upstream, which
- * never gives a module their handles. Inside a module's start-up-list call, a push of one of upstream's layers is
- * refused (a line is printed, 0 returned) and a pop is ignored; a handle that is not the module's own is never to be
- * used.
+ * applies. KP_ScreenLayerFlags gives the flags a layer is on the stack with: those of the push that put it there, or of
+ * its last push since (a layer that takes input pushed again with another pointer mode or KP_LAYER_OVER, a game-mode
+ * layer with KP_LAYER_OVER or without); a refused push leaves them as they were, and during a push the calls it makes
+ * (KeyCancelled, LayerPopped) still see the earlier flags, 0 for a layer that was not on the stack. A layer that can be
+ * pushed from more than one place (a command, a binding, a menu) reads its mode from it, not from what one of those
+ * places last chose. KP_ScreenLayerPop takes the layer off wherever it is; the layers above it stay. The stack holds 16
+ * layers, the menus included. Push is refused (a line is printed, 0 returned) for a handle that is not registered,
+ * flags or a pointer mode that are not defined, a pointer mode with KP_LAYER_GAME, a layer that is on the stack pushed
+ * again as the other kind (game mode or not: pop it first), a full stack (nothing changes), a layer that a call made
+ * during the push has removed, and layers that keep pushing themselves from LayerPopped (the pops stop after a bounded
+ * number). A module pushes and pops its own layers only: upstream's layers (the menus) are pushed and popped by
+ * upstream, which never gives a module their handles. Inside a module's start-up-list call, a push of one of upstream's
+ * layers is refused (a line is printed, 0 returned) and a pop is ignored; a handle that is not the module's own is
+ * never to be used.
  * KP_LAYER_OVER: a layer pushed with it is drawn over the layer below it, which is drawn first, and that one over the
  * one below it if it was pushed so too: the drawing starts at the lowest layer that every layer above it is pushed
  * over, and goes up to the top. Input goes to the top only (game-mode layers: see Game mode). A game-mode layer is
@@ -260,6 +265,9 @@ int		KP_ScreenLayerPush (int handle, int flags);
 void	KP_ScreenLayerPop (int handle);		// off the stack, LayerPopped called; a layer not on it is ignored
 int		KP_ScreenLayerStacked (int handle);	// 1 while the layer is on the stack
 int		KP_ScreenLayerOnTop (int handle);	// 1 while the layer is on top of the stack
+// the flags of the push that put the layer on the stack, or of its last push since; 0 while it is not on the stack (a
+// module's layer on the stack never has 0: its push names a pointer mode or KP_LAYER_GAME)
+int		KP_ScreenLayerFlags (int handle);
 
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
 

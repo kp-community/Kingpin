@@ -1260,6 +1260,73 @@ static void test_game_repush (void)
 	KP_ScreenLayerRemove (c);
 }
 
+static int	seen_flags_handle;		// the layer whose flags Popped_Reads_Flags reads
+static int	seen_flags = -1;		// what it read
+
+static void Popped_Reads_Flags (void *user)
+{
+	Popped (user);
+	seen_flags = KP_ScreenLayerFlags (seen_flags_handle);
+}
+
+// KP_ScreenLayerFlags: 0 unless the layer is on the stack, else the flags of its latest accepted push
+static void test_flags_query (void)
+{
+	kpscreenlayer_t	l = full;
+	int		a, b, u;
+
+	Start ();
+	a = Add_Letter (0);
+	u = KP_ScreenLayerAddUpstream (&full, &letters[2]);
+	TEST_CHECK (KP_ScreenLayerFlags (0) == 0 && KP_ScreenLayerFlags (-1) == 0);
+	TEST_CHECK (KP_ScreenLayerFlags (a + 1000) == 0 && KP_ScreenLayerFlags (a) == 0);
+
+	// the flags of the push, of the push again, and not of a refused one
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM) == 1);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_OWN | KP_LAYER_OVER) == 1);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == (KP_POINTER_OWN | KP_LAYER_OVER));
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_SYSTEM | KP_LAYER_GAME) == 0);
+	TEST_CHECK (KP_ScreenLayerPush (a, 0x400) == 0);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == (KP_POINTER_OWN | KP_LAYER_OVER));
+
+	// gone from the stack, by a pop, a removal and a clear
+	KP_ScreenLayerPop (a);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == 0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerRemove (a);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == 0);
+	a = Add_Letter (0);
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayersClear (1);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == 0);
+
+	// a game-mode layer
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME) == 1);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == KP_LAYER_GAME);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_LAYER_GAME | KP_LAYER_OVER) == 1);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == (KP_LAYER_GAME | KP_LAYER_OVER));
+	KP_ScreenLayersClear (1);
+
+	// a push again seen from the call it makes: the layer it takes off sees the earlier flags, the query then the new
+	l.LayerPopped = Popped_Reads_Flags;
+	b = KP_ScreenLayerAdd (&l, &letters[1]);
+	seen_flags_handle = a;
+	KP_ScreenLayerPush (a, KP_POINTER_SYSTEM);
+	KP_ScreenLayerPush (b, KP_POINTER_SYSTEM | KP_LAYER_OVER);
+	TEST_CHECK (KP_ScreenLayerPush (a, KP_POINTER_OWN) == 1);
+	TEST_CHECK (seen_flags == KP_POINTER_SYSTEM);
+	TEST_CHECK (KP_ScreenLayerFlags (a) == KP_POINTER_OWN && KP_ScreenLayerFlags (b) == 0);
+
+	// upstream's own layers are stacked with no flags
+	TEST_CHECK (KP_ScreenLayerPush (u, KP_POINTER_GAME) == 1);
+	TEST_CHECK (KP_ScreenLayerStacked (u) && KP_ScreenLayerFlags (u) == 0);
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+	KP_ScreenLayerRemove (u);
+}
+
 static void test_game_flags_refused (void)
 {
 	int		a, u;
@@ -1627,6 +1694,7 @@ TEST_LIST = {
 	{ "game_mode", test_game_mode },
 	{ "game_under_input", test_game_under_input },
 	{ "game_repush", test_game_repush },
+	{ "flags_query", test_flags_query },
 	{ "game_flags_refused", test_game_flags_refused },
 	{ "clear_game_layers", test_clear_game_layers },
 	{ "game_band_draw_only", test_game_band_draw_only },

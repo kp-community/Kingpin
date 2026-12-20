@@ -400,6 +400,14 @@ int KP_ScreenLayerOnTop (int handle)
 	return r && handle > 0 && r->handle == handle;
 }
 
+int KP_ScreenLayerFlags (int handle)
+{
+	registrant_t	*r = Find (handle);
+	int		i = r ? StackIndex (r) : -1;
+
+	return i >= 0 ? stack[i].flags : 0;
+}
+
 int KP_ScreenLayerDepth (void)
 {
 	return depth;

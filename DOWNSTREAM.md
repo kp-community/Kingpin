@@ -152,9 +152,10 @@ asked for the keys it accepts while the game has them and the client is active (
 mouse wheel, which controls the demo first), stays below every layer that takes input and is always drawn, is asked
 after the game-mode layers above it that declined the key (the one that takes a key holds it, with its auto-repeats and
 release, until it leaves the stack or a layer that takes input is pushed), and leaves
-the mouse, the characters and the pause to the game. The structure `kpscreen_t` ends with
-two read-only members, `console_scale` and `chat_top_y`, for a module that places its own items by the console's text and
-the chat lines. A push can come from server text through the module's own command; a module pushes a layer meant for the
+the mouse, the characters and the pause to the game. The header also offers `KP_ScreenLayerFlags`, the flags a layer is
+on the stack with (those of the push that put it there, or of its last push since; 0 while it is not on the stack). The
+structure `kpscreen_t` ends with two read-only members, `console_scale` and `chat_top_y`, for a module that places its
+own items by the console's text and the chat lines. A push can come from server text through the module's own command; a module pushes a layer meant for the
 player alone from a command that tests `Cmd_FromServer`, not from the value of a console variable.
 
 The extended renderer table gains `Draw2DQuads` and `DrawCharStyle` (`ref_gl/ref_ex.h`, appended after `FreeImages`,
