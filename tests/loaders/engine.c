@@ -190,7 +190,7 @@ static qboolean Load (const char *file, unsigned *checksum, cmodel_t **world)
 // CL_CheckMapFile as a client of another program's server runs it: this program runs no server. The map's file in the sources
 // against the server's checksum that sum= gives (a number, or "file": the file's own); missing=1 asks for a map that is not
 // there. Says whether the connection was dropped (dropped, with the message) and the state of this program's server afterwards
-static void Run_MapCheck (const char *name, const char *file, const char *line)
+static void Run_MapCheck (const char *line, const char *name, const char *file)
 {
 	char		sum[32];
 	void		*buf = NULL;
@@ -529,7 +529,7 @@ static void PakName (const char *n, char **files, size_t *files_size, char **exe
 	}
 }
 
-static void Run_Pak (const char *name, const char *file, const char *line)
+static void Run_Pak (const char *line, const char *name, const char *file)
 {
 	static casefolder_t	c;
 	char		looked[2048], *n, *files = NULL, *exec = NULL;
@@ -698,7 +698,7 @@ static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, 
 
 // The case's folder mounted (marker= as for pak) with over=NAME mounted after it, and link=FROM linked to the folder's
 // linked/ folder; each name look.txt holds is asked for its rank, its length and the origin exec gives it.
-static void Run_Vfs (const char *name, const char *file, const char *line)
+static void Run_Vfs (const char *line, const char *name, const char *file)
 {
 	static casefolder_t	c;
 	reassembled_t	then = { 0 }, later = { 0 };
@@ -792,7 +792,7 @@ static void LookNames (const char *names, int count, char **list, size_t *size)
 
 // The streamed open (FS_FOpenFile, which module sources are not asked for) and FS_LoadFile of each name look.txt holds, with the
 // asset sources assets= lays over the case's folder: name=length:sha8 of the stream, then of the load (-1: not there)
-static void Run_AssetOpen (const char *name, const char *file, const char *line)
+static void Run_AssetOpen (const char *line, const char *name, const char *file)
 {
 	static casefolder_t	c;
 	char		*n, *found = NULL, *loaded = NULL;
@@ -841,7 +841,7 @@ static void Run_AssetOpen (const char *name, const char *file, const char *line)
 // with its own files): the names look.txt holds are looked up before and after, game is the game folder the last assembly saw and
 // asm the number of assemblies; a source of the spec lays itself again over the new folder; active is whether there was a list
 // before and after the change (remove=1: the registration is removed first, so that no list is made again)
-static void Run_AssetGame (const char *name, const char *file, const char *line)
+static void Run_AssetGame (const char *line, const char *name, const char *file)
 {
 	static casefolder_t	c;
 	char		*before = NULL, *after = NULL, game[MAX_QPATH];
@@ -884,7 +884,7 @@ static int Millis (void)
 
 // The time of count lookups of a missing name over the search path the folders dirs= make, by FS_LoadFile and by
 // FS_FileGamedir (the existence tests the engine makes)
-static void Run_LookupBench (const char *name, const char *line)
+static void Run_LookupBench (const char *line, const char *name, const char *file)
 {
 	char		dirs[MAX_LINE], missing[MAX_QPATH], *d;
 	const char	*v = ArgOf (line, "count");
@@ -955,7 +955,7 @@ extern sizebuf_t	cmd_text;
 // then= is a command line (a + for each space) the player's text, or with thenfrom=server the server's, runs after it, and the buffer is run until it is empty (wait runs the rest
 // in the next one). The test command "kprec" records its calls; the result has calls, console (what was printed),
 // executes (how many times the buffer was run) and after (the text's source when it ended: L).
-static void Run_Config (const char *name, const char *file, const char *line)
+static void Run_Config (const char *line, const char *name, const char *file)
 {
 	static char	console[8192];
 	char		dir[MAX_OSPATH], text[MAX_QPATH + 16], exec[MAX_QPATH], then[MAX_QPATH], markers[MAX_LINE];
@@ -1251,62 +1251,73 @@ static void RunSoundModel (const char *line, const char *name)
 	Loader_RunSoundModel (results, name, spec, then);
 }
 
+// the loaders whose cases take other than (line, name, file)
+static void AdaptCmap (const char *line, const char *name, const char *file) { Run_Cmap (name, file); }
+static void AdaptCmapCache (const char *line, const char *name, const char *file) { Run_CmapCache (name, file); }
+static void AdaptCmapGamedir (const char *line, const char *name, const char *file) { Run_CmapSwitch (name, file, false); }
+static void AdaptCmapLink (const char *line, const char *name, const char *file) { Run_CmapSwitch (name, file, true); }
+static void AdaptCmapServer (const char *line, const char *name, const char *file) { Run_CmapServer (name, file); }
+static void AdaptCmapReassemble (const char *line, const char *name, const char *file) { Run_CmapReassemble (name, file); }
+static void AdaptCtrace (const char *line, const char *name, const char *file) { CmQuery_RunCase (results, name, file); }
+static void AdaptNames (const char *line, const char *name, const char *file) { Run_NameUnder (name, file, "env/"); }
+static void AdaptNameInGame (const char *line, const char *name, const char *file) { Run_NameInGame (name, file); }
+static void AdaptNameDownload (const char *line, const char *name, const char *file) { Run_NameDownload (name, file); }
+static void AdaptSound (const char *line, const char *name, const char *file) { Loader_RunSound (results, name, file); }
+static void AdaptSoundModel (const char *line, const char *name, const char *file) { RunSoundModel (line, name); }
+
+static void AdaptNameUnder (const char *line, const char *name, const char *file)
+{
+	char		prefix[64];
+	const char	*v;
+
+	snprintf (prefix, sizeof (prefix), "%s", (v = ArgOf (line, "prefix")) ? v : "env/");
+	Run_NameUnder (name, file, prefix);
+}
+
+typedef struct {
+	const char	*loader;
+	void		(*run) (const char *line, const char *name, const char *file);
+} loadercase_t;
+
+static const loadercase_t	loadercases[] = {
+	{ "cmap", AdaptCmap },
+	{ "mapcheck", Run_MapCheck },
+	{ "cmap_cache", AdaptCmapCache },
+	{ "cmap_gamedir", AdaptCmapGamedir },
+	{ "cmap_link", AdaptCmapLink },
+	{ "cmap_server", AdaptCmapServer },
+	{ "cmap_reassemble", AdaptCmapReassemble },
+	{ "ctrace", AdaptCtrace },
+	{ "names", AdaptNames },
+	{ "nameunder", AdaptNameUnder },
+	{ "nameingame", AdaptNameInGame },
+	{ "namedl", AdaptNameDownload },
+	{ "pak", Run_Pak },
+	{ "lookupbench", Run_LookupBench },
+	{ "vfs", Run_Vfs },
+	{ "config", Run_Config },
+	{ "assetopen", Run_AssetOpen },
+	{ "assetgame", Run_AssetGame },
+	{ "sound", AdaptSound },
+	{ "sound_async", RunSoundAsync },
+	{ "sound_reassemble", RunSoundReassemble },
+	{ "sound_model", AdaptSoundModel },
+};
+
 // one case of the manifest line by its loader; false when the loader is not one of kphost's
 static qboolean RunCase (const char *line, const char *loader, const char *name, const char *file)
 {
-	char		text[64];
-	const char	*v;
+	int		i;
 
-	if (!strcmp (loader, "cmap"))
-		Run_Cmap (name, file);
-	else if (!strcmp (loader, "mapcheck"))
-		Run_MapCheck (name, file, line);
-	else if (!strcmp (loader, "cmap_cache"))
-		Run_CmapCache (name, file);
-	else if (!strcmp (loader, "cmap_gamedir"))
-		Run_CmapSwitch (name, file, false);
-	else if (!strcmp (loader, "cmap_link"))
-		Run_CmapSwitch (name, file, true);
-	else if (!strcmp (loader, "cmap_server"))
-		Run_CmapServer (name, file);
-	else if (!strcmp (loader, "cmap_reassemble"))
-		Run_CmapReassemble (name, file);
-	else if (!strcmp (loader, "ctrace"))
-		CmQuery_RunCase (results, name, file);
-	else if (!strcmp (loader, "names"))
-		Run_NameUnder (name, file, "env/");
-	else if (!strcmp (loader, "nameunder"))
+	for (i = 0; i < (int)(sizeof (loadercases) / sizeof (loadercases[0])); i++)
 	{
-		snprintf (text, sizeof (text), "%s", (v = ArgOf (line, "prefix")) ? v : "env/");
-		Run_NameUnder (name, file, text);
+		if (!strcmp (loader, loadercases[i].loader))
+		{
+			loadercases[i].run (line, name, file);
+			return true;
+		}
 	}
-	else if (!strcmp (loader, "nameingame"))
-		Run_NameInGame (name, file);
-	else if (!strcmp (loader, "namedl"))
-		Run_NameDownload (name, file);
-	else if (!strcmp (loader, "pak"))
-		Run_Pak (name, file, line);
-	else if (!strcmp (loader, "lookupbench"))
-		Run_LookupBench (name, line);
-	else if (!strcmp (loader, "vfs"))
-		Run_Vfs (name, file, line);
-	else if (!strcmp (loader, "config"))
-		Run_Config (name, file, line);
-	else if (!strcmp (loader, "assetopen"))
-		Run_AssetOpen (name, file, line);
-	else if (!strcmp (loader, "assetgame"))
-		Run_AssetGame (name, file, line);
-	else if (!strcmp (loader, "sound"))
-		Loader_RunSound (results, name, file);
-	else if (!strcmp (loader, "sound_async"))
-		RunSoundAsync (line, name, file);
-	else if (!strcmp (loader, "sound_reassemble"))
-		RunSoundReassemble (line, name, file);
-	else if (!strcmp (loader, "sound_model"))
-		RunSoundModel (line, name);
-	else
-		return false;
-	return true;
+	return false;
 }
 
 // the cases of the manifest that are side engine (of the group, or the one named): 0 when all ran
