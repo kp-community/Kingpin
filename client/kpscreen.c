@@ -14,6 +14,7 @@ See the GNU General Public License for more details.
 */
 // the client's screen layers: the registered layers, the menu stack they are pushed on and the input of its top
 // (kpscreen.h)
+#include <ctype.h>
 #include "client.h"
 #include "kpscreen.h"
 
@@ -1022,22 +1023,12 @@ static qboolean LabelRefused (const char *label)
 {
 	size_t	i, n = label ? strlen (label) : 0;
 
-	for (i = 0; i < n && label[i] >= 32 && label[i] <= 126; i++)
+	for (i = 0; i < n && isprint ((unsigned char)label[i]); i++)
 		;
 	if (n >= 1 && n <= KP_MAX_LINE_LABEL && i == n)
 		return false;
 	Com_Printf ("screen layers: a label that is not 1 to %i characters of 32 to 126 is refused\n", KP_MAX_LINE_LABEL);
 	return true;
-}
-
-static qboolean IsLetter (char c)
-{
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-}
-
-static qboolean IsAlnum (char c)
-{
-	return IsLetter (c) || (c >= '0' && c <= '9');
 }
 
 // whether the text is prefix_name or +prefix_name (KP-RFC 0001 section 9): a prefix of 2 to 8 letters and digits, the
@@ -1049,16 +1040,17 @@ static qboolean CommandForm (const char *c, qboolean *button)
 
 	*button = *c == '+';
 	c += *button;
-	if (!IsLetter (*c))
+	if (!isalpha ((unsigned char)*c))
 		return false;
-	while (IsAlnum (c[n]))
+	while (isalnum ((unsigned char)c[n]))
 		n++;
-	if (n < 2 || n > 8 || c[n] != '_' || (n == 2 && (c[0] | 32) == 'k' && (c[1] | 32) == 'p'))
+	if (n < 2 || n > 8 || c[n] != '_' || (n == 2 && tolower ((unsigned char)c[0]) == 'k'
+		&& tolower ((unsigned char)c[1]) == 'p'))
 		return false;
 	c += n + 1;
 	if (!*c)
 		return false;
-	while (IsAlnum (*c) || *c == '_')
+	while (isalnum ((unsigned char)*c) || *c == '_')
 		c++;
 	return !*c;
 }
@@ -1072,7 +1064,7 @@ static const char *CommandProblem (const char *command, char *name)
 
 	if (!command || strlen (command) > KP_MAX_CONTROL_COMMAND || !CommandForm (command, &button))
 		return "is not prefix_name or +prefix_name of at most 31 characters";
-	memcpy (name, command, strlen (command) + 1);
+	strcpy (name, command);
 	for (i = 0; i < num_controls; i++)
 	{
 		if (!Q_stricmp (controls[i].command, name))
@@ -1125,7 +1117,7 @@ int KP_MenuEntryAdd (const kpmenuentry_t *entry)
 	e->module = KP_ModuleCalling ();
 	e->layer = entry->layer;
 	e->pointer = entry->pointer;
-	memcpy (e->label, entry->label, strlen (entry->label) + 1);
+	strcpy (e->label, entry->label);
 	return e->handle;
 }
 
@@ -1137,26 +1129,13 @@ void KP_MenuEntryRemove (int handle)
 		DropEntry (i);
 }
 
-// the command's text for a printed line: up to 40 characters, and no further than the first one outside 32 to 126
-// (the module's string may hold anything), with "..." where it stops short
-static const char *CommandText (const char *command, char *buf)
-{
-	int		n = 0;
-
-	if (!command)
-		return "(none)";
-	while (n < 40 && command[n] >= 32 && command[n] <= 126)
-		n++;
-	memcpy (buf, command, n);
-	strcpy (buf + n, command[n] ? "..." : "");
-	return buf;
-}
-
-// whether the control is refused: the line says why
+// whether the control is refused: the line says why, with the command up to 40 characters and no further than its first
+// unprintable one (the module's string may hold anything), and "..." where it stops short
 static qboolean ControlRefused (const kpcontrol_t *control)
 {
-	char			name[KP_MAX_CONTROL_COMMAND + 1], text[44];
-	const char		*problem;
+	char			name[KP_MAX_CONTROL_COMMAND + 1];
+	const char		*problem, *text;
+	int				n = 0;
 
 	if (!control)
 	{
@@ -1168,11 +1147,18 @@ static qboolean ControlRefused (const kpcontrol_t *control)
 		return true;
 	problem = CommandProblem (control->command, name);
 	if (problem)
-		Com_Printf ("screen layers: the command %s %s, so the control is refused\n",
-			CommandText (control->command, text), problem);
+	{
+		text = control->command ? control->command : "(none)";
+		while (n < 40 && isprint ((unsigned char)text[n]))
+			n++;
+		Com_Printf ("screen layers: the command %.*s%s %s, so the control is refused\n", n, text, text[n] ? "..." : "",
+			problem);
+	}
 	else if (num_controls == KP_MAX_CONTROLS)
 		Com_Printf ("screen layers: Customize Controls holds %i controls, one more is not added\n", KP_MAX_CONTROLS);
-	return problem != NULL || num_controls == KP_MAX_CONTROLS;
+	else
+		return false;
+	return true;
 }
 
 int KP_ControlAdd (const kpcontrol_t *control)
@@ -1185,8 +1171,8 @@ int KP_ControlAdd (const kpcontrol_t *control)
 	c = &controls[num_controls++];
 	c->handle = ++last_handle;
 	c->module = KP_ModuleCalling ();
-	memcpy (c->label, control->label, strlen (control->label) + 1);
-	memcpy (c->command, control->command, strlen (control->command) + 1);
+	strcpy (c->label, control->label);
+	strcpy (c->command, control->command);
 	return c->handle;
 }
 
