@@ -21,16 +21,19 @@ See the GNU General Public License for more details.
 //   memfile~NAME~O~FILE[~FLAGS]   the same, the bytes the file FILE (below the folder Assets_Setup got) holds
 //   read~NAME~O~FROM[~FLAGS]      the same, made from the asset FROM that the sources after the memory source have (KP_AssetRead):
 //                                 its origin is the lesser of O and FROM's
-//   src~INDEX[~PREFIX]            inserts the memory source at INDEX (a number, "end": the count, "last": the count less one, or
-//                                 "pak:NAME", the first pack of that name), asked only for the names that begin with PREFIX
+//   src~INDEX[~PREFIX]            inserts the memory source at INDEX (a number, "end": the count, "last": the count less
+//                                 one, or "pak:NAME", the first pack of that name), asked only for the names that begin
+//                                 with PREFIX
 //   folder~INDEX~PATH~O           inserts the folder PATH (below the folder Assets_Setup got) with origin O
 //   pack~INDEX~PATH~O             the same for a pack file
-//   rawfolder~INDEX~PATH~O        inserts the folder PATH as it is (a text written as the memory bytes are), as a module writes it:
-//                                 relative to the base folder, or absolute
+//   rawfolder~INDEX~PATH~O        inserts the folder PATH as it is (a text written as the memory bytes are), as a module
+//                                 writes it: relative to the base folder, or absolute
 //   rawpack~INDEX~PATH~O          the same for a pack file
-//   cwdfolder~INDEX~PATH~O        inserts the folder PATH below the folder Assets_Setup got, as the absolute path of the program's
-//   cwdpack~INDEX~PATH~O          folder (the same for a pack file)
-//   base~PATH                     the base folder is PATH below the folder Assets_Setup got until Assets_Teardown (give it first)
+//   homepack~INDEX~FILE~O         copies the file FILE (below the folder Assets_Setup got) into the home folder, and
+//                                 inserts that pack by its absolute path (a short one: the case's folder may be too deep)
+//   base~PATH                     the base folder is PATH below the folder Assets_Setup got until Assets_Teardown (give
+//                                 it first)
+//   name~INDEX~NAME               the entry at INDEX has the name NAME in KP_AssetSourceInfo (else the word is a failure)
 //   move~FROM~TO                  moves the entry at FROM (an INDEX) to TO
 //   lookup~NAME                   asks FS_LoadFile for NAME, during the assembly (it must find nothing)
 //   set~NAME~VALUE                sets a variable (a run whose command line has no room for one more)
@@ -40,12 +43,6 @@ See the GNU General Public License for more details.
 // of the spec come before its other words, whatever their place, and are made again at each assembly.
 #include <stdatomic.h>
 #include <stdlib.h>
-#ifdef _WIN32
-#include <direct.h>
-#define getcwd	_getcwd
-#else
-#include <unistd.h>
-#endif
 #include <stdio.h>
 #include <string.h>
 #include "../../client/client.h"
@@ -350,7 +347,8 @@ static int IndexOf (const char *word)
 
 static void InsertMem (int index, const char *prefix)
 {
-	kpassetsource_t	source = { KPASSETSOURCE_INIT, .label = LABEL, .Has = Mem_Has, .Load = Mem_Load, .Release = Mem_Release };
+	kpassetsource_t	source = { KPASSETSOURCE_INIT, .label = LABEL, .Has = Mem_Has, .Load = Mem_Load,
+		.Release = Mem_Release };
 
 	source.prefix = prefix;
 	if (index < 0 || !KP_AssetSourceInsert (index, &source, NULL))
@@ -375,68 +373,172 @@ static void RestoreBase (void)
 	saved_base[0] = 0;
 }
 
-// rawfolder, rawpack, cwdfolder and cwdpack: the path as written (or below the program's folder), the index and origin of the word
-static void InsertRaw (char **w)
+// the entry at the index of the word has the name given
+static int NameIs (const char *index, const char *name)
 {
-	byte	text[MAX_OSPATH * 4];
-	char	path[MAX_OSPATH * 8], cwd[MAX_OSPATH * 2];
-	int		index = IndexOf (w[1]), ok = 0;
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
 
-	text[Unescape (text, w[2])] = 0;
-	if (!strncmp (w[0], "cwd", 3))
-	{
-		if (!getcwd (cwd, sizeof(cwd)))
-			cwd[0] = 0;
-		snprintf (path, sizeof(path), "%s/%s/%s", cwd, base_dir, (char *)text);
-	}
-	else
-		snprintf (path, sizeof(path), "%s", (char *)text);
-	if (index >= 0)
-		ok = !strcmp (w[0] + 3, "folder") ? KP_AssetSourceInsertFolder (index, path, OriginOf (w[3]))
-			: KP_AssetSourceInsertPack (index, path, OriginOf (w[3]));
-	if (!ok)
-		atomic_fetch_add (&n_failed, 1);
+	return KP_AssetSourceInfo (IndexOf (index), &info) && !strcmp (info.name, name);
 }
 
-// the spec's word that does something to the list
-static void Operate (char **w, int n)
+static void Failed (void)
+{
+	atomic_fetch_add (&n_failed, 1);
+}
+
+// the folder or pack at path, at the index of the word with the origin of the word
+static void InsertPath (char **w, qboolean pack, const char *path)
+{
+	int		index = IndexOf (w[1]), ok = 0;
+
+	if (index >= 0)
+		ok = pack ? KP_AssetSourceInsertPack (index, path, OriginOf (w[3]))
+			: KP_AssetSourceInsertFolder (index, path, OriginOf (w[3]));
+	if (!ok)
+		Failed ();
+}
+
+static void InsertBelow (char **w, qboolean pack)
 {
 	char	path[MAX_OSPATH];
-	int		index, ok = 0;
 
-	if (!strcmp (w[0], "src") && n > 1)
-		InsertMem (IndexOf (w[1]), n > 2 ? w[2] : NULL);
-	else if (n > 3 && (!strcmp (w[0], "rawfolder") || !strcmp (w[0], "rawpack") || !strcmp (w[0], "cwdfolder") || !strcmp (w[0], "cwdpack")))
-		InsertRaw (w);
-	else if (!strcmp (w[0], "base") && n > 1)
-		SetBase (w[1]);
-	else if ((!strcmp (w[0], "folder") || !strcmp (w[0], "pack")) && n > 3)
-	{
-		index = IndexOf (w[1]);
-		Com_sprintf (path, sizeof(path), "%s/%s", base_dir, w[2]);
-		if (index >= 0)
-			ok = w[0][0] == 'f' ? KP_AssetSourceInsertFolder (index, path, OriginOf (w[3]))
-				: KP_AssetSourceInsertPack (index, path, OriginOf (w[3]));
-		if (!ok)
-			atomic_fetch_add (&n_failed, 1);
-	}
-	else if (!strcmp (w[0], "move") && n > 2)
-	{
-		if (IndexOf (w[1]) < 0 || !KP_AssetSourceMove (IndexOf (w[1]), IndexOf (w[2])))
-			atomic_fetch_add (&n_failed, 1);
-	}
-	else if (!strcmp (w[0], "set") && n > 2)
-		Cvar_Set (w[1], w[2]);
-	else if (!strcmp (w[0], "lookup") && n > 1)
-	{
-		void	*buf = NULL;
+	Com_sprintf (path, sizeof(path), "%s/%s", base_dir, w[2]);
+	InsertPath (w, pack, path);
+}
 
-		atomic_store (&reentry, FS_LoadFile (w[1], &buf));
-		if (buf)
-			FS_FreeFile (buf);
+// the path as written (a text with its %XX made the bytes): a word that is too long fails
+static void InsertRaw (char **w, qboolean pack)
+{
+	char	path[MAX_OSPATH * 4];
+
+	if (strlen (w[2]) >= sizeof(path))
+	{
+		Failed ();
+		return;
 	}
+	path[Unescape ((byte *)path, w[2])] = 0;
+	InsertPath (w, pack, path);
+}
+
+// the file below the base folder copied into the home folder (a short path), and inserted as a pack by that absolute path
+static void InsertHomePack (char **w)
+{
+	char	path[MAX_OSPATH];
+	byte	*data;
+	FILE	*f;
+	int		length, ok = 0;
+
+	data = ReadFile (w[2], &length);
+	Com_sprintf (path, sizeof(path), "%s/%s", Sys_HomeDir (), w[2]);
+	f = data ? fopen (path, "wb") : NULL;
+	if (f)
+	{
+		ok = fwrite (data, 1, (size_t)length, f) == (size_t)length;
+		fclose (f);
+	}
+	free (data);
+	if (ok)
+		InsertPath (w, true, path);
 	else
-		atomic_fetch_add (&n_failed, 1);
+		Failed ();
+}
+
+static void OpSrc (char **w, int n)
+{
+	InsertMem (IndexOf (w[1]), n > 2 ? w[2] : NULL);
+}
+
+static void OpFolder (char **w, int n)
+{
+	(void)n;
+	InsertBelow (w, false);
+}
+
+static void OpPack (char **w, int n)
+{
+	(void)n;
+	InsertBelow (w, true);
+}
+
+static void OpRawFolder (char **w, int n)
+{
+	(void)n;
+	InsertRaw (w, false);
+}
+
+static void OpRawPack (char **w, int n)
+{
+	(void)n;
+	InsertRaw (w, true);
+}
+
+static void OpHomePack (char **w, int n)
+{
+	(void)n;
+	InsertHomePack (w);
+}
+
+static void OpBase (char **w, int n)
+{
+	(void)n;
+	SetBase (w[1]);
+}
+
+static void OpName (char **w, int n)
+{
+	(void)n;
+	if (!NameIs (w[1], w[2]))
+		Failed ();
+}
+
+static void OpMove (char **w, int n)
+{
+	(void)n;
+	if (IndexOf (w[1]) < 0 || !KP_AssetSourceMove (IndexOf (w[1]), IndexOf (w[2])))
+		Failed ();
+}
+
+static void OpSet (char **w, int n)
+{
+	(void)n;
+	Cvar_Set (w[1], w[2]);
+}
+
+static void OpLookup (char **w, int n)
+{
+	void	*buf = NULL;
+
+	(void)n;
+	atomic_store (&reentry, FS_LoadFile (w[1], &buf));
+	if (buf)
+		FS_FreeFile (buf);
+}
+
+// the spec's words that do something to the list: the word, how many words it needs (itself included), what it does
+static const struct
+{
+	const char	*word;
+	int			words;
+	void		(*run) (char **w, int n);
+}	operations[] = {
+	{ "src", 2, OpSrc }, { "folder", 4, OpFolder }, { "pack", 4, OpPack }, { "rawfolder", 4, OpRawFolder },
+	{ "rawpack", 4, OpRawPack }, { "homepack", 4, OpHomePack }, { "base", 2, OpBase }, { "name", 3, OpName },
+	{ "move", 3, OpMove }, { "set", 3, OpSet }, { "lookup", 2, OpLookup },
+};
+
+static void Operate (char **w, int n)
+{
+	size_t	i;
+
+	for (i = 0; i < sizeof(operations) / sizeof(operations[0]); i++)
+	{
+		if (n >= operations[i].words && !strcmp (w[0], operations[i].word))
+		{
+			operations[i].run (w, n);
+			return;
+		}
+	}
+	Failed ();
 }
 
 // the words of the spec, the memory entries (memory) or the other operations

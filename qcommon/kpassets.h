@@ -222,7 +222,8 @@ typedef struct
 								// download, an entry inserted so); else KP_ORIGIN_LOCAL. A module source: 0
 	int		owner;				// what a module inserted: the registration's handle; else 0
 	char	folder[128];		// the game folder's name ("main", a mod's); "" for what a module inserted
-	char	name[64];			// a pack's file name ("pak0.pak"); a module source's label; "" for a folder
+	char	name[64];			// a pack's file name ("pak0.pak"); a module source's label; an inserted folder's last path
+								// component (cut at 63); "" for upstream's folders
 	char	prefix[64];			// a module source's prefix ("" for none); "" for the rest
 } kpassetsourceinfo_t;
 

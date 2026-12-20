@@ -31,7 +31,7 @@ See the GNU General Public License for more details.
 #define MAX_MODULE_SOURCES	32
 #define MAX_READS			(MAX_MODULE_SOURCES + 1)	// a chain of reads holds each module source once, plus the lookup's own
 #define MAX_LABEL			31
-#define MAX_PREFIX			63		// the longest name prefix a module source may ask for (FS_SOURCE_NAME_MAX)
+#define MAX_PREFIX			(sizeof(((kpassetsourceinfo_t *)0)->prefix) - 1)	// the longest name prefix a module source may ask for
 
 // the end of a member in a struct: a struct of at least this size has the member
 #define MEMBER_END(type, m)	(offsetof (type, m) + sizeof (((type *)0)->m))
@@ -564,7 +564,7 @@ static int CopySource (entry_t *e, const kpassetsource_t *source)
 	}
 	if (e->source.prefix && !PrefixOK (e->source.prefix))
 	{
-		Com_Printf ("asset sources: a source's prefix must be at most %d printable characters, with no backslash, ':', \"..\" or leading '/'\n", MAX_PREFIX);
+		Com_Printf ("asset sources: a source's prefix must be at most %d printable characters, with no backslash, ':', \"..\" or leading '/'\n", (int)MAX_PREFIX);
 		return 0;
 	}
 	e->source.size = (int)sizeof (e->source);
@@ -627,8 +627,8 @@ static int InsertPath (int kind, int index, const char *path, int origin)
 	e.entry = u.entry;
 	e.all_server = origin == KP_ORIGIN_SERVER;
 	e.origin = e.all_server ? KP_ORIGIN_SERVER : u.origin;
-	if (kind == KP_ASSETSOURCE_PACK)
-		snprintf (e.name, sizeof(e.name), "%s", u.name);
+	// the precision is for gcc: u.folder is longer than e.name, and -Wformat-truncation does not accept a bare "%s"
+	snprintf (e.name, sizeof(e.name), "%.*s", (int)sizeof(e.name) - 1, kind == KP_ASSETSOURCE_PACK ? u.name : u.folder);
 	PutIn (index, &e);
 	return 1;
 }
@@ -798,8 +798,8 @@ static int LookupFrom (int start, const char *name, int flags, fssourcehit_t *hi
 
 /*
 The first source with name. With FS_SRC_THREAD (the sound loader thread) the walk calls no module code and reads or sets neither
-the guard, the read stack nor the debug line: it prints nothing. It reads assembled, num_entries, upstream and each entry's kind
-and record. The main thread changes those only after Changing () has waited for the thread (assembly, a registration's removal,
+the guard, the read stack nor the debug line: it prints nothing. It reads assembled, num_entries, upstream and each entry's kind,
+record and prefix. The main thread changes those only after Changing () has waited for the thread (assembly, a registration's removal,
 the drop of the list), and upstream's list is set once; upstream->Has is silent and writes nothing.
 */
 int FS_SourcesLookup (const char *name, int flags, fssourcehit_t *hit)
@@ -832,7 +832,7 @@ int FS_SourcesAt (int index, fssourcehit_t *at, const char **label, const char *
 	at->origin = e->kind == KP_ASSETSOURCE_MODULE ? 0 : e->origin;
 	at->entry = e->kind == KP_ASSETSOURCE_MODULE ? NULL : e->entry;
 	*label = e->kind == KP_ASSETSOURCE_MODULE ? e->label : NULL;
-	*prefix = e->prefix;
+	*prefix = e->kind == KP_ASSETSOURCE_MODULE ? e->prefix : NULL;
 	return 1;
 }
 

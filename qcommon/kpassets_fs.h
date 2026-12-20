@@ -28,7 +28,7 @@ typedef struct
 	int		kind;				// KP_ASSETSOURCE_FOLDER or KP_ASSETSOURCE_PACK
 	int		group;				// 0 or more: the entries of one game folder (its packs and its folders) share it
 	int		origin;				// KP_ORIGIN_SERVER when all of the entry is a server's, else KP_ORIGIN_LOCAL
-	char	folder[128];		// the game folder's name
+	char	folder[128];		// the game folder's name; for a folder a module named, its last path component
 	char	name[64];			// a pack's file name; "" for a folder
 	void	*entry;				// the file system's own record, handed back to Has and Read
 } kpupstreamentry_t;

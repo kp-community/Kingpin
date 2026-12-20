@@ -192,3 +192,6 @@ header does not have the member; a module built with the older header sets no pr
 Asset sources, `KP_AssetSourceInsertFolder` and `KP_AssetSourceInsertPack`: a path that is not absolute is taken from the base
 folder (`"crash/x_extra.pak"`), so a module does not put the base folder in front of it; an absolute path is accepted as it is.
 The bound on the path as opened (117 characters) applies to that result.
+
+Asset sources, `KP_AssetSourceInfo`: `name` of a folder a module inserted is its last path component (it was empty); upstream's
+own folders still have an empty `name`.

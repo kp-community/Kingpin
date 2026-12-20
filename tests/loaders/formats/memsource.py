@@ -74,19 +74,20 @@ def raw_pack(index: int | str, path: str, origin: str) -> str:
     return f"rawpack~{index}~{esc(path)}~{origin}"
 
 
-def cwd_folder(index: int | str, path: str, origin: str) -> str:
-    """inserts the folder at path (below the case's folder) as an absolute path"""
-    return f"cwdfolder~{index}~{esc(path)}~{origin}"
-
-
-def cwd_pack(index: int | str, path: str, origin: str) -> str:
-    """inserts the pack file at path (below the case's folder) as an absolute path"""
-    return f"cwdpack~{index}~{esc(path)}~{origin}"
+def home_pack(index: int | str, path: str, origin: str) -> str:
+    """copies the file at path (below the case's folder) into the engine's home folder and inserts that pack by its
+    absolute path: a short one, whatever the depth of the case's folder"""
+    return f"homepack~{index}~{esc(path)}~{origin}"
 
 
 def base(path: str) -> str:
     """the engine's base folder is path below the case's folder until the case ends (give it first)"""
     return f"base~{path}"
+
+
+def named(index: int | str, name: str) -> str:
+    """the entry at index has this name in the list the registration sees"""
+    return f"name~{index}~{name}"
 
 
 def move(source: int | str, target: int | str) -> str:

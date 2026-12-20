@@ -117,7 +117,11 @@ static int Up_Mount (int kind, const char *path, int server, kpupstreamentry_t *
 	e->kind = kind;
 	e->origin = server ? KP_ORIGIN_SERVER : KP_ORIGIN_LOCAL;
 	e->entry = m;
-	snprintf (e->name, sizeof(e->name), "%s", path);
+	// a folder's last component is what the file system puts in folder
+	if (kind == KP_ASSETSOURCE_PACK)
+		snprintf (e->name, sizeof(e->name), "%s", path);
+	else
+		snprintf (e->folder, sizeof(e->folder), "%s", path);
 	fmount_live++;
 	return 1;
 }
@@ -196,6 +200,7 @@ typedef struct
 	const kpassetread_t	*kept;	// the read of the last call
 } msrc_t;
 
+// kpassets.c is linked, not included, so its private macro is not here: the same end-of-member size, for the older-struct cases
 #define MEMBER_END(type, m)	(offsetof (type, m) + sizeof (((type *)0)->m))
 
 static const char	bytes[] = "0123456789";
@@ -1647,7 +1652,7 @@ static void Script_Inserts (void)
 	TEST_CHECK (!KP_AssetSourceInsertPack (0, "bad", KP_ORIGIN_LOCAL) && fmount_n == 2 && fmount_live == 2);
 	TEST_CHECK (KP_AssetSourceCount () == 4);
 	TEST_CHECK (KP_AssetSourceInfo (0, &info) && info.kind == KP_ASSETSOURCE_FOLDER && info.origin == KP_ORIGIN_LOCAL
-		&& info.owner > 0 && !info.name[0]);									// a folder has no pack name
+		&& info.owner > 0 && !strcmp (info.name, "fold") && !info.folder[0]);		// the folder's own name, no game folder
 	TEST_CHECK (KP_AssetSourceInfo (3, &info) && info.kind == KP_ASSETSOURCE_PACK && info.origin == KP_ORIGIN_SERVER
 		&& !strcmp (info.name, "pk"));
 }
@@ -1910,6 +1915,29 @@ static void test_flags_and_origin (void)
 	TEST_CHECK (FS_SourcesLookup ("x", 0, &hit) == 0);			// no list: nothing found
 }
 
+// an inserted folder's name is its last component of the file system's, cut at 63 characters
+static void Script_InsertName (void)
+{
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+	char	longname[71];
+
+	if (!FirstOnly ())
+		return;
+	memset (longname, 'n', 70);
+	longname[70] = 0;
+	TEST_CHECK (KP_AssetSourceInsertFolder (0, longname, KP_ORIGIN_LOCAL) && KP_AssetSourceInfo (0, &info));
+	TEST_CHECK (strlen (info.name) == 63 && !strncmp (info.name, longname, 63) && !info.folder[0]);
+}
+
+static void test_insert_name (void)
+{
+	Setup ();
+	Up_Set ("p1");
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_InsertName);
+	Clean ();
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "no_registration", test_no_registration },
@@ -1934,6 +1962,7 @@ TEST_LIST = {
 	{ "prefix_info", test_prefix_info },
 	{ "inserts", test_inserts },
 	{ "inserts_lifetime", test_inserts_lifetime },
+	{ "insert_name", test_insert_name },
 	{ "inserts_full", test_inserts_full },
 	{ "server_filter", test_server_filter },
 	{ "server_folder", test_server_folder },
