@@ -23,7 +23,7 @@ static int		handles[2];
 static char		calls_log[1024];
 static int		draws[2];			// LayerDrawing calls since the last print
 static kpscreen_t	last_screen;
-static int		declined_key;		// the key both layers decline (0: none)
+static int		declined_key[2];	// the key each layer declines (0: none)
 static int		kept_key;			// the key both layers take and keep holding (0: none): Escape does not pop then
 
 static void Log (const char *fmt, ...)
@@ -56,7 +56,7 @@ static int KeyPressed (void *user, int key, int repeat)
 	Log (" %c:press %s", Letter (user), Key_KeynumToString (key));
 	if (repeat)
 		Log (".%d", repeat);
-	if (key == declined_key)
+	if (key == declined_key[(int *)user - handles])
 		return 0;
 	if (key == K_ESCAPE && key != kept_key)
 		KP_ScreenLayerPop (*(int *)user);
@@ -127,12 +127,25 @@ static int Host_LayerKeyArg (void)
 	return strcmp (Cmd_Argv (2), "none") ? Key_StringToKeynum (Cmd_Argv (2)) : 0;
 }
 
+// decline KEY|none [a|b]: the layer named, or both, decline the key
+static void Host_LayerDecline (void)
+{
+	const char	*name = Cmd_Argv (3);
+	int			key = Host_LayerKeyArg (), i;
+
+	for (i = 0; i < 2; i++)
+	{
+		if (!*name || name[0] == 'a' + i)
+			declined_key[i] = key;
+	}
+}
+
 // host_layer add | push a|b system|own|game [over] | pop a|b | remove a|b | mouse DX DY X Y | focus | cinematic |
-// decline KEY|none | keep KEY|none | (none): add registers a and b; push with over draws the layer over the one below it,
+// decline KEY|none [a|b] | keep KEY|none | (none): add registers a and b; push with over draws the layer over the one below it,
 // and with game pushes it as a game-mode layer (KP_LAYER_GAME); focus lets every key go as a window that loses the
 // input focus does (Key_ClearStates); mouse gives the top layer a motion as the system layer does (X and Y in pixels);
-// cinematic prints whether a cinematic plays and the frame it is at; decline makes both layers decline KEY (they log it
-// and return 0; every other key is taken); keep makes them take KEY without popping on it, when that is Escape. With no
+// cinematic prints whether a cinematic plays and the frame it is at; decline makes the layer named, or both, decline KEY
+// (they log it and return 0; every other key is taken); keep makes them take KEY without popping on it, when that is Escape. With no
 // argument: the summary of Host_LayerSummary.
 static void Host_Layer_f (void)
 {
@@ -159,8 +172,8 @@ static void Host_Layer_f (void)
 	else if (!strcmp (what, "mouse") && Cmd_Argc () == 6)
 		KP_ScreenLayersMouse ((float)atof (Cmd_Argv (2)), (float)atof (Cmd_Argv (3)), (float)atof (Cmd_Argv (4)),
 			(float)atof (Cmd_Argv (5)));
-	else if (!strcmp (what, "decline") && Cmd_Argc () == 3)
-		declined_key = Host_LayerKeyArg ();
+	else if (!strcmp (what, "decline") && (Cmd_Argc () == 3 || Cmd_Argc () == 4))
+		Host_LayerDecline ();
 	else if (!strcmp (what, "keep") && Cmd_Argc () == 3)
 		kept_key = Host_LayerKeyArg ();
 	else if (!strcmp (what, "focus"))
@@ -171,7 +184,7 @@ static void Host_Layer_f (void)
 		Host_LayerSummary ();
 	else
 		Com_Printf ("usage: host_layer [add | push a|b system|own|game [over] | pop a|b | remove a|b | mouse DX DY X Y "
-			"| focus | cinematic | decline KEY|none | keep KEY|none]\n");
+			"| focus | cinematic | decline KEY|none [a|b] | keep KEY|none]\n");
 }
 
 void Host_ScreenLayersInit (void)

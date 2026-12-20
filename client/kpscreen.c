@@ -19,6 +19,7 @@ See the GNU General Public License for more details.
 
 #define MAX_REGISTRANTS		16	// modules'
 #define MAX_STACK			16
+#define MAX_KEYS			256
 
 // a registration of at least this size has the member (ref_ex.h)
 #define CALL_END(m)		REFEX_END (kpscreenlayer_t, m)
@@ -43,7 +44,7 @@ static int			last_handle;	// handles are never reused
 static layer_t		stack[MAX_STACK];
 static int			depth;
 static int			detach_added;	// KP_ModulesAddDetach has been called
-static byte			held[256];		// the keys whose press the top layer received and whose release it has not
+static int			held[MAX_KEYS];	// per key, the handle of the layer that took its press and has not had its release
 
 static void RemoveModule (int module);
 
@@ -142,26 +143,28 @@ int KP_ScreenLayerAddUpstream (const kpscreenlayer_t *layer, void *user)
 	return Add (layer, user, 0, KP_MAX_UPSTREAM_LAYERS);
 }
 
-// the top layer lets go of every key it holds: KeyCancelled for each when call is set
-static void CancelKeys (qboolean call)
+// the layer lets go of every key it holds (r is NULL: every layer's keys): KeyCancelled for each when call is set
+static void CancelKeys (const registrant_t *r, qboolean call)
 {
-	registrant_t	*r = Top ();
-	int		key;
+	registrant_t	*holder;
+	int		only = r ? r->handle : 0, key, handle;
 
-	for (key = 0; key < (int)sizeof(held); key++)
+	for (key = 0; key < MAX_KEYS; key++)
 	{
-		if (!held[key])
+		handle = held[key];
+		if (!handle || (only && handle != only))
 			continue;
 		held[key] = 0;
-		// looked up each time: a KeyCancelled may change the stack
-		if (call && r && r == Top () && r->calls.KeyCancelled)
-			r->calls.KeyCancelled (r->user, key);
+		// the holder is looked up each time: a KeyCancelled may change the stack
+		holder = call ? Find (handle) : NULL;
+		if (holder && StackIndex (holder) >= 0 && holder->calls.KeyCancelled)
+			holder->calls.KeyCancelled (holder->user, key);
 	}
 }
 
 void KP_ScreenLayersCancel (void)
 {
-	CancelKeys (true);
+	CancelKeys (NULL, true);
 }
 
 // whether the layer takes the keys and the mouse: a game-mode layer is asked for keys only while the game has them
@@ -180,15 +183,14 @@ static int GameLayers (void)
 	return n;
 }
 
-// takes the entry at index i off the stack; the top's keys are cancelled first when it is the top (the layer is
-// called for each only when call is set)
+// takes the entry at index i off the stack; the keys it holds are cancelled first (the layer is called for each only
+// when call is set)
 static void Unstack (int i, qboolean popped, qboolean call)
 {
 	registrant_t	*r = stack[i].reg;
 	qboolean	took_input;
 
-	if (i == depth - 1)
-		CancelKeys (call);
+	CancelKeys (r, call);
 	i = StackIndex (r);		// a KeyCancelled may have changed the stack
 	if (i < 0)
 		return;
@@ -349,9 +351,9 @@ int KP_ScreenLayerPush (int handle, int flags)
 
 	if (PushRefused (r, handle, flags) || (StackIndex (r) < 0 && StackFull ()))		// refused before anything changes
 		return 0;
-	// a layer not on the stack that becomes the top takes the top's keys first: a KeyCancelled may change the stack,
-	// the layer's own registration and place in it included
-	if (StackIndex (r) < 0 && (!game || depth == GameLayers ()))
+	// a layer that takes input and is not on the stack becomes the top: every held key is cancelled first, and a
+	// KeyCancelled may change the stack, the layer's own registration and place in it included
+	if (StackIndex (r) < 0 && !game)
 	{
 		KP_ScreenLayersCancel ();
 		r = Find (handle);
@@ -507,28 +509,69 @@ void KP_ScreenLayersDraw (void)
 		re.Set2DScale (1);
 }
 
+// offers the press to the layer, which holds the key while it is called: a KeyPressed that takes the layer off the
+// stack gets this key's KeyCancelled. Returns whether the layer took it
+static int LayerKeyPressed (registrant_t *r, int key, int repeat)
+{
+	int		handle = r->handle, had = held[key] == handle, taken;
+
+	if (!r->calls.KeyPressed)
+		return 0;
+	held[key] = handle;
+	taken = r->calls.KeyPressed (r->user, key, repeat) != 0;
+	if (!taken && !had && held[key] == handle)		// declined: not held, unless an earlier press of it was taken
+		held[key] = 0;
+	return taken;
+}
+
+// offers the press to the game-mode layers from the top down until one takes it. The layers are listed first, as a
+// KeyPressed may change the stack: one that left is skipped, one pushed is not asked, and the asking stops when a layer
+// that takes input was pushed
+static int GameKeyPressed (int key, int repeat)
+{
+	int		handles[MAX_STACK], n = GameLayers (), i, at;
+
+	for (i = 0; i < n; i++)
+		handles[i] = stack[n - 1 - i].reg->handle;
+	for (i = 0; i < n && depth == GameLayers (); i++)
+	{
+		registrant_t	*r = Find (handles[i]);
+
+		at = r ? StackIndex (r) : -1;
+		if (at < 0 || TakesInput (&stack[at]))
+			continue;
+		if (LayerKeyPressed (r, key, repeat))
+			return 1;
+	}
+	return 0;
+}
+
+// a key's release goes to the layer that holds the press (none: nothing). Returns whether a layer held it
+static int LayerKeyReleased (int key)
+{
+	registrant_t	*r = Find (held[key]);
+	int		holds = held[key] != 0;
+
+	held[key] = 0;
+	if (r && StackIndex (r) >= 0 && r->calls.KeyReleased)
+		r->calls.KeyReleased (r->user, key);
+	return holds;
+}
+
 int KP_ScreenLayersKey (int key, int down, int repeat)
 {
-	registrant_t	*r = Top ();
-	int				had, taken;
+	registrant_t	*r;
 
-	if (!r || key < 0 || key >= (int)sizeof(held))
+	if (!depth || key < 0 || key >= MAX_KEYS)
 		return 0;
-	if (down)
-	{
-		had = held[key];
-		held[key] = 1;
-		taken = r->calls.KeyPressed && r->calls.KeyPressed (r->user, key, repeat);
-		if (!taken)		// declined: not held, unless an earlier press of it was taken (a layer that popped itself leaves nothing)
-			held[key] = held[key] && had;
-		return taken;
-	}
-	if (!held[key])
-		return 0;
-	held[key] = 0;
-	if (r->calls.KeyReleased)
-		r->calls.KeyReleased (r->user, key);
-	return 1;
+	if (!down)
+		return LayerKeyReleased (key);
+	if (TakesInput (&stack[depth - 1]))
+		return LayerKeyPressed (Top (), key, repeat);
+	r = Find (held[key]);
+	if (r)		// held by a game-mode layer: its auto-repeats are that layer's
+		return LayerKeyPressed (r, key, repeat);
+	return GameKeyPressed (key, repeat);
 }
 
 void KP_ScreenLayersCharacter (int c)

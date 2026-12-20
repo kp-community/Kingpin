@@ -1063,8 +1063,8 @@ static qboolean Key_Repeat (int key, qboolean down, qboolean layer)
 Key_LayerAsked
 
 Whether a module's screen layer gets the key first: its layer takes input and is on top (the menus' own layers take
-every key), or the game has the keys in a running game and a game-mode layer is stacked (the top is then one: the
-layers that take input are above them, and key_menu holds while any is stacked)
+every key), or the game has the keys in a running game and a game-mode layer is stacked (they are then asked from the
+top down: the layers that take input are above them, and key_menu holds while any is stacked)
 ===================
 */
 static qboolean Key_LayerAsked (void)
@@ -1077,8 +1077,9 @@ static qboolean Key_LayerAsked (void)
 ===================
 Key_LayerTook
 
-Offers a pressed key to the module's layer on top; true when the key is done with: the layer took it, or it declined
-an auto-repeat, which the game ignores. A declined first press goes on as if no layer were there.
+Offers a pressed key to the module's layer on top, or to the game-mode layers from the top down; true when the key is
+done with: a layer took it, or they declined an auto-repeat, which the game ignores. A declined first press goes on as
+if no layer were there.
 ===================
 */
 static qboolean Key_LayerTook (int key)
@@ -1250,8 +1251,8 @@ static void Key_Uncount (int key)
 ===================
 Key_Released
 
-A key's release: ends a demo's view drag, the top layer's release, then the -command of a + binding (and of the shifted
-key's), even in console mode
+A key's release: ends a demo's view drag, the release to the layer that holds the press, then the -command of a +
+binding (and of the shifted key's), even in console mode
 ===================
 */
 static void Key_Released (int key, unsigned time)
@@ -1430,7 +1431,7 @@ void Key_ClearStates (void)
 {
 	int		i;
 
-	KP_ScreenLayersCancel ();	// the top layer's presses are cancelled, not released
+	KP_ScreenLayersCancel ();	// the layers' presses are cancelled, not released
 	anykeydown = false;
 
 	for (i=0 ; i<256 ; i++)

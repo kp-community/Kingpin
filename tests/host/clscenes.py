@@ -2218,6 +2218,56 @@ def screen_layers_game() -> Scene:
 
 
 @scene
+def screen_layers_game_band() -> Scene:
+    """Two game-mode layers, a under b, and a key that b declines: the key is offered to a, which takes it and holds it,
+    and the binding does not run. A game-mode layer pushed or popped cancels no key, the release goes to the layer that
+    took the press, and a layer that leaves the stack gets its key cancelled. When both decline, the binding runs."""
+    s = new(screen_layers_game_band, frames=300)
+    s.cl(31, "set f6ran 0")
+    s.cl(32, 'bind F6 "set f6ran 1"')
+    con(
+        s,
+        140,
+        "host_layer add",
+        "host_layer push a game",
+        "host_layer push b game",
+        "host_layer decline f6 b",
+        # b declines, a takes the press and its release: F6's binding does not run
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a holds F6 while b is popped and pushed again: nothing is cancelled, and a gets the release
+        "host_layer pop b",
+        "host_keydown f6",
+        "host_layer push b game",
+        "host_keyup f6",
+        "host_layer",
+        # both decline: the binding runs, and nobody holds the key
+        "host_layer decline f6",
+        "host_key f6",
+        "f6ran",
+        "host_layer",
+        # a holds F6 and leaves the stack: its key is cancelled before it is popped, and the release goes to nobody
+        "host_layer decline none",
+        "host_layer decline f6 b",
+        "host_keydown f6",
+        "host_layer pop a",
+        "host_keyup f6",
+        "host_layer",
+    )
+    s.prints += [
+        '"f6ran" is "0"',
+        layer_line(" b:press F6 a:press F6 a:release F6", (5, 4), "b", 2, 0),
+        layer_line(" b:popped a:press F6 a:release F6", (5, 3), "b", 2, 0),
+        '"f6ran" is "1"',
+        layer_line(" b:press F6 a:press F6", (4, 4), "b", 2, 0),
+        layer_line(" b:press F6 a:press F6 a:cancel F6 a:popped", (4, 6), "b", 1, 0),
+    ]
+    s.never += ["b:release", "b:cancel"]
+    return s
+
+
+@scene
 def screen_layers_game_cinematic() -> Scene:
     """A cinematic plays and a layer is pushed over it in game mode: the cinematic goes on (its frame number goes up)
     while the layer is on the stack and draws over it, as a layer that takes input does not pause it either. A menu

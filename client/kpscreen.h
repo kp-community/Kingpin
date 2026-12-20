@@ -35,22 +35,24 @@ See the GNU General Public License for more details.
  *                   shift is a key of its own, and typed text comes as characters. A wheel notch is K_MWHEELUP or
  *                   K_MWHEELDOWN (K_MWHEELLEFT, K_MWHEELRIGHT), pressed and released at once. A layer pushed while a
  *                   key is held does not see that key's press: it gets the key's next auto-repeat, with repeat above 0,
- *                   and the release after it (KeyReleased) only if it got such a KeyPressed. Returns 1 when the layer
- *                   takes the key and 0 to decline it; a NULL KeyPressed declines every key. A declined key behaves as
- *                   with no layer on the stack, except that its character still arrives (CharacterTyped): its binding
- *                   runs (+attack for a key bound to it, and the - command at its release), the engine's own work for a
- *                   key press happens (see below), and a declined Escape opens the main menu over the layer. A layer
- *                   takes the keys whose characters it uses and the mouse buttons it uses, because the binding of a key
- *                   it declines runs while the character still arrives. Every auto-repeat is offered too, and a
- *                   declined repeat is dropped (it does not run the binding again). A declined press is not held: it
- *                   gets no KeyReleased and no KeyCancelled; a declined repeat of a press the layer took leaves that
- *                   press held. A KeyPressed that pushes a layer (another, or itself again) takes the layer off the
- *                   top: the KeyCancelled calls for the keys it holds, this key's among them, arrive inside that
- *                   KeyPressed, before it returns, whether it returns 1 or 0.
+ *                   and the release after it (KeyReleased) only if it got such a KeyPressed. (Among game-mode layers a
+ *                   key that one of them holds is that layer's: its auto-repeats go to no other.) Returns 1 when the
+ *                   layer takes the key and 0 to decline it; a NULL KeyPressed declines every key. A declined key
+ *                   behaves as with no layer on the stack, except that its character still arrives (CharacterTyped):
+ *                   its binding runs (+attack for a key bound to it, and the - command at its release), the engine's
+ *                   own work for a key press happens (see below), and a declined Escape opens the main menu over the
+ *                   layer. A layer takes the keys whose characters it uses and the mouse buttons it uses, because the
+ *                   binding of a key it declines runs while the character still arrives. Every auto-repeat is offered
+ *                   too, and a declined repeat is dropped (it does not run the binding again). A declined press is not
+ *                   held: it gets no KeyReleased and no KeyCancelled; a declined repeat of a press the layer took
+ *                   leaves that press held. A KeyPressed that pushes a layer (another, or itself again) takes the layer
+ *                   off the top: the KeyCancelled calls for the keys it holds, this key's among them, arrive inside
+ *                   that KeyPressed, before it returns, whether it returns 1 or 0.
  *   KeyReleased     a key went up that this layer took the press of.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
- *                   focus, the layer left the top of the stack (popped, or another layer pushed over it), or the
- *                   engine let every key go (Key_ClearStates). The press is to be undone, not acted on.
+ *                   focus, the layer left the top of the stack (popped, or another layer pushed over it; a game-mode
+ *                   layer: it left the stack, or a layer that takes input was pushed), or the engine let every key go
+ *                   (Key_ClearStates). The press is to be undone, not acted on.
  *   CharacterTyped  a character was typed, as the keyboard layout made it: 32 to 126, the console key's excluded.
  *                   Not called for a game-mode layer.
  *   MouseMoved      the pointer moved, in either pointer mode: x and y are where it is in the window and dx, dy how
@@ -63,10 +65,11 @@ See the GNU General Public License for more details.
  *                   KP_ScreenLayerRemove takes off.
  * Input: the engine decides where input goes, and a layer claims input only by being on the stack: every key, character
  * and mouse motion goes to the top layer only. A key it declines goes to the key's binding, never to the layers below
- * it (a game-mode layer's declined key goes to the game, see Game mode). A layer is pushed and popped as a menu is.
- * Escape goes to the layer too: a layer that should close on it pops itself. A layer that received the press of a key
- * or mouse button receives its release, or a KeyCancelled when the window loses the input focus or the layer leaves the
- * top of the stack, so that no press is left held.
+ * it (a game-mode layer's declined key goes to the game-mode layer below it, and from the last to the game, see Game
+ * mode). A layer is pushed and popped as a menu is. Escape goes to the layer too: a layer that should close on it pops
+ * itself. A layer that received the press of a key or mouse button receives its release, or a KeyCancelled when the
+ * window loses the input focus or the layer leaves the top of the stack (a game-mode layer: the stack), so that no
+ * press is left held.
  *
  * Pointer: KP_ScreenLayerPush says how the layer uses the mouse while it is on top. In both modes the mouse is free
  * (the game does not turn the view by it) and the layer gets the system pointer's positions (MouseMoved, and
@@ -118,22 +121,27 @@ See the GNU General Public License for more details.
  * layer during playback, and only the mouse wheel is kept back, which controls the demo before any layer; a cinematic
  * plays under it and the layer is drawn over it, except while the console covers the cinematic. It is always below the
  * layers that take input, which a push of a layer without the flag puts above it, and it never changes where the keys
- * go (key_dest). A push of a game-mode layer puts it just above the other game-mode layers; the top's keys are
- * cancelled only when the new layer becomes the top. Pushing a game-mode layer that is on the stack leaves it where it
- * is and pops nothing. Only the top game-mode layer is asked, and a key it declines goes to the game, not to the
- * game-mode layer below it: a second module's game-mode layer gets no keys while another is above it. The console key
- * takes the layers that take input off the stack and leaves a game-mode layer, which gets no keys while the console is
- * open (its held keys get KeyCancelled, as Key_ClearStates lets every key go) and is still drawn. The chat prompt
- * opened from the game (messagemode, messagemode2) cancels no key: the layer gets no new press while it is open, and a
- * key it holds gets its KeyReleased as the key goes up, Escape's included, whatever key_dest is by then (the chat
- * prompt opened over a menu is the console's case, through M_ForceMenuOff); a disconnect removes every layer, each with
- * LayerPopped. When a game-mode layer pushes a menu from its KeyPressed (for F4, say) the layer's own KeyCancelled(F4)
- * arrives inside that KeyPressed, and the layer pushed gets F4's auto-repeats (repeat above 0): a layer that toggles on
- * a key tests repeat == 0. A key that the layer declined, whose binding pushes a layer, gets no KeyCancelled: the layer
- * never held it.
- * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack. A
- * registrant cannot pass an event on to the registrants after it (KP-RFC 0001 section 7.2): a key is offered to the
- * layer on top and to no other, and upstream's work for a key the layer declines comes after the call.
+ * go (key_dest). A push of a game-mode layer puts it just above the other game-mode layers; it cancels no key: the
+ * game-mode layers under it keep the keys they hold. Pushing a game-mode layer that is on the stack leaves it where it
+ * is and pops nothing. The game-mode layers are asked from the top down until one takes the key (returns 1): a layer
+ * that declines it, or has no KeyPressed (one that only draws), leaves it to the game-mode layer below, and the key
+ * goes to the game when none takes it. The layer that takes a key holds it: that key's auto-repeats and its release go
+ * to it alone, wherever it is among the game-mode layers, and they are cancelled when it leaves the stack or a layer
+ * that takes input is pushed. A layer above can keep a key from those below only by taking it. A layer pushed, popped
+ * or removed during these calls: one that left is not asked, one pushed is not asked for this key, and the asking stops
+ * when a layer that takes input was pushed. The console key takes the layers that take input off the stack and leaves a
+ * game-mode layer, which gets no keys while the console is open (its held keys get KeyCancelled, as Key_ClearStates
+ * lets every key go) and is still drawn. The chat prompt opened from the game (messagemode, messagemode2) cancels no
+ * key: the layer gets no new press while it is open, and a key it holds gets its KeyReleased as the key goes up,
+ * Escape's included, whatever key_dest is by then (the chat prompt opened over a menu is the console's case, through
+ * M_ForceMenuOff); a disconnect removes every layer, each with LayerPopped. When a game-mode layer pushes a menu from
+ * its KeyPressed (for F4, say) the layer's own KeyCancelled(F4) arrives inside that KeyPressed, and the layer pushed
+ * gets F4's auto-repeats (repeat above 0): a layer that toggles on a key tests repeat == 0. A key that the layer
+ * declined, whose binding pushes a layer, gets no KeyCancelled: the layer never held it.
+ * Order: the layer leaving the top gets KeyCancelled for each key it holds, then LayerPopped if it left the stack.
+ * Whether a registrant stops those after it from seeing an event (KP-RFC 0001 section 7.2): a key goes to the layer on
+ * top and to no other, except among game-mode layers, where a layer that takes a key stops the layers below it from
+ * seeing it and one that declines it does not. Upstream's work for a key no layer takes comes after the calls.
  * What the engine keeps for itself, before any layer (the layer on top gets the input in place of the game, except
  * this):
  *   - the console key: it opens the console (or closes it), which takes every layer that takes input off the stack;
@@ -263,10 +271,10 @@ int		KP_ScreenLayerPointer (void);
 void	KP_ScreenLayersClear (int game_layers);
 // LayerDrawing of the top and the layers under it, lowest first, in the menus' scale
 void	KP_ScreenLayersDraw (void);
-// for the top layer (a release only if it holds the press)
+// a press for the top layer, or the game-mode layers from the top down; a release for the layer that holds the press
 int		KP_ScreenLayersKey (int key, int down, int repeat);
 void	KP_ScreenLayersCharacter (int c);
 void	KP_ScreenLayersMouse (float dx, float dy, float x, float y);	// pixels, divided by the scale
-void	KP_ScreenLayersCancel (void);	// the top layer's held keys cancelled
+void	KP_ScreenLayersCancel (void);	// every held key cancelled
 
 #endif	// KPSCREEN_H

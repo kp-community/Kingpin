@@ -147,7 +147,9 @@ that the engine removes after its module's Shutdown call has its held keys let g
 after Shutdown); with in_script set no key and no mouse motion reaches a layer, and its pointer mode is not applied (typed
 characters still arrive; held keys are cancelled by the usual events); a layer pushed with KP_LAYER_GAME (game mode) is
 asked for the keys it accepts while the game has them and the client is active (during a demo's playback too, except the
-mouse wheel, which controls the demo first), stays below every layer that takes input and is always drawn, and leaves
+mouse wheel, which controls the demo first), stays below every layer that takes input and is always drawn, is asked
+after the game-mode layers above it that declined the key (the one that takes a key holds it, with its auto-repeats and
+release, until it leaves the stack or a layer that takes input is pushed), and leaves
 the mouse, the characters and the pause to the game. The structure `kpscreen_t` ends with
 two read-only members, `console_scale` and `chat_top_y`, for a module that places its own items by the console's text and
 the chat lines. A push can come from server text through the module's own command; a module pushes a layer meant for the

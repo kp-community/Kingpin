@@ -90,10 +90,12 @@ static void Drawing (void *user, const kpscreen_t *screen)
 
 static int	pressed_answer = 1;		// what Pressed answers: 1 takes the key, 0 declines it
 
+static const char	*declining = "";	// the layers (their letters) that decline whatever pressed_answer is
+
 static int Pressed (void *user, int key, int repeat)
 {
 	Log ("%cp%d.%d ", *(char *)user, key, repeat);
-	return pressed_answer;
+	return strchr (declining, *(char *)user) ? 0 : pressed_answer;
 }
 
 static void Released (void *user, int key)
@@ -143,6 +145,7 @@ static void Start (void)
 	num_scales_set = 0;
 	ev_log[0] = 0;
 	pressed_answer = 1;
+	declining = "";
 }
 
 // how many times the fake log has the text
@@ -1325,6 +1328,277 @@ static void test_clear_game_layers (void)
 	KP_ScreenLayerRemove (p);
 }
 
+// ---- the game-mode layers asked from the top down ----
+
+// the text is the log: checked and cleared
+#define CHECK_LOG(want) \
+	do { TEST_CHECK (strcmp (ev_log, want) == 0); TEST_MSG ("log: %s", ev_log); ev_log[0] = 0; } while (0)
+
+// the game-mode layers a (below) and b (on top) alone on the stack, with no key held
+static void Game_Pair (int a, int b)
+{
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerPush (a, KP_LAYER_GAME);
+	KP_ScreenLayerPush (b, KP_LAYER_GAME);
+	ev_log[0] = 0;
+	declining = "";
+}
+
+// a key pressed under the layers, then the log cleared
+static void Press_Quietly (int key)
+{
+	KP_ScreenLayersKey (key, 1, 0);
+	ev_log[0] = 0;
+}
+
+// two registered layers, a and b, as game-mode layers with b on top and no key held
+static void Pair_Start (int *a, int *b)
+{
+	Start ();
+	*a = Add_Letter (0);
+	*b = Add_Letter (1);
+	Game_Pair (*a, *b);
+}
+
+static void Pair_End (int a, int b)
+{
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (b);
+}
+
+// a layer that only draws leaves the key to the one below it
+static void test_game_band_draw_only (void)
+{
+	static const kpscreenlayer_t	draws = { KPSCREENLAYER_INIT, .LayerDrawing = Drawing };
+	int		a, d;
+
+	Start ();
+	a = Add_Letter (0);
+	d = KP_ScreenLayerAdd (&draws, &letters[3]);
+	KP_ScreenLayerPush (a, KP_LAYER_GAME);
+	KP_ScreenLayerPush (d, KP_LAYER_GAME);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	CHECK_LOG ("ap107.0 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+	KP_ScreenLayersClear (1);
+	KP_ScreenLayerRemove (a);
+	KP_ScreenLayerRemove (d);
+}
+
+// the game-mode layers are asked from the top down until one takes the key, and the one that takes it holds it
+static void test_game_band (void)
+{
+	int		a, b;
+
+	Pair_Start (&a, &b);
+	declining = "b";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	CHECK_LOG ("bp107.0 ap107.0 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+
+	// both decline: the game has the key, and nothing is held
+	declining = "ab";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	CHECK_LOG ("bp107.0 ap107.0 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	CHECK_LOG ("");
+
+	// the top takes it: the one below is not asked
+	declining = "";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	CHECK_LOG ("bp107.0 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("br107 ");
+	Pair_End (a, b);
+}
+
+// the holder's auto-repeats are its own, and a repeat it declines is not offered further; a key nobody holds has each
+// auto-repeat walked
+static void test_game_band_repeats (void)
+{
+	int		a, b;
+
+	Pair_Start (&a, &b);
+	declining = "b";
+	Press_Quietly ('k');
+	declining = "";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 1) == 1);
+	CHECK_LOG ("ap107.1 ");
+	declining = "ab";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 2) == 0);
+	CHECK_LOG ("ap107.2 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+
+	Press_Quietly ('k');
+	declining = "b";
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 1) == 1);
+	CHECK_LOG ("bp107.1 ap107.1 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+	Pair_End (a, b);
+}
+
+// a game-mode layer pushed cancels nothing, the holder keeps its release; a layer above the holder popped: nothing for
+// the holder; the holder popped: its key is cancelled first
+static void test_game_band_stack (void)
+{
+	int		a, b, c;
+
+	Pair_Start (&a, &b);
+	c = Add_Letter (2);
+	declining = "b";
+	Press_Quietly ('k');
+	TEST_CHECK (KP_ScreenLayerPush (c, KP_LAYER_GAME) == 1);
+	CHECK_LOG ("");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+
+	Game_Pair (a, b);
+	declining = "b";
+	Press_Quietly ('k');
+	KP_ScreenLayerPop (b);
+	CHECK_LOG ("bx ");
+	KP_ScreenLayerPush (b, KP_LAYER_GAME);
+	KP_ScreenLayerPop (a);
+	CHECK_LOG ("ac107 ax ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	CHECK_LOG ("");
+	Pair_End (a, b);
+	KP_ScreenLayerRemove (c);
+}
+
+// the layers a and b on the stack with a holding k (b declined it) and b holding j
+static void Hold_Two (int a, int b)
+{
+	Game_Pair (a, b);
+	declining = "b";
+	Press_Quietly ('k');
+	declining = "";
+	Press_Quietly ('j');
+}
+
+// the keys are cancelled when a layer that takes input is pushed, by KP_ScreenLayersCancel, and with a removed holder
+static void test_game_band_cancel (void)
+{
+	int		a, b, c;
+
+	Pair_Start (&a, &b);
+	c = Add_Letter (2);
+	Hold_Two (a, b);
+	KP_ScreenLayerPush (c, KP_POINTER_SYSTEM);
+	CHECK_LOG ("bc106 ac107 ");
+	TEST_CHECK (KP_ScreenLayersKey ('j', 0, 0) == 0 && KP_ScreenLayersKey ('k', 0, 0) == 0);
+
+	Hold_Two (a, b);
+	KP_ScreenLayersCancel ();
+	CHECK_LOG ("bc106 ac107 ");
+	TEST_CHECK (KP_ScreenLayersKey ('j', 0, 0) == 0 && KP_ScreenLayersKey ('k', 0, 0) == 0);
+
+	// a holder removed under the layer above it: its key is cancelled, and it is not popped
+	Hold_Two (a, b);
+	KP_ScreenLayerRemove (a);
+	CHECK_LOG ("ac107 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 0);
+	Pair_End (a, b);
+	KP_ScreenLayerRemove (c);
+}
+
+static int Pressed_Pops_Other (void *user, int key, int repeat)
+{
+	int		answer = Pressed (user, key, repeat);
+
+	KP_ScreenLayerPop (other_handle);
+	return answer;
+}
+
+static int Pressed_Pushes_Game (void *user, int key, int repeat)
+{
+	int		answer = Pressed (user, key, repeat);
+
+	KP_ScreenLayerPush (other_handle, KP_LAYER_GAME);
+	return answer;
+}
+
+static int Pressed_Removes_Other (void *user, int key, int repeat)
+{
+	int		answer = Pressed (user, key, repeat);
+
+	KP_ScreenLayerRemove (other_handle);
+	return answer;
+}
+
+// the game-mode layers a (below) and b (on top, its KeyPressed the given one, declining the key) on the stack, with the
+// call's other layer: a, or c when it is not 0
+static void Band_Start (int (*pressed) (void *, int, int), int c, int *a, int *b)
+{
+	kpscreenlayer_t	l = full;
+
+	l.KeyPressed = pressed;
+	*a = Add_Letter (0);
+	*b = KP_ScreenLayerAdd (&l, &letters[1]);
+	self_handle = *b;
+	other_handle = c ? c : *a;
+	Game_Pair (*a, *b);
+	declining = "b";
+}
+
+// the top layer declines after it popped the layer below, or itself, or removed the layer below: who is asked next
+static void test_game_band_changes (void)
+{
+	int		a, b;
+
+	Band_Start (Pressed_Pops_Other, 0, &a, &b);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	CHECK_LOG ("bp107.0 ax ");
+	TEST_CHECK (KP_ScreenLayerDepth () == 1);
+	Pair_End (a, b);
+
+	// itself: its key is cancelled, then the layer below is asked and takes the key
+	Band_Start (Pressed_Pops_Self, 0, &a, &b);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	CHECK_LOG ("bp107.0 bc107 bx ap107.0 ");
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+	Pair_End (a, b);
+
+	Band_Start (Pressed_Removes_Other, 0, &a, &b);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	CHECK_LOG ("bp107.0 ");
+	TEST_CHECK (KP_ScreenLayerDepth () == 1);
+	Pair_End (a, b);
+}
+
+// the top layer declines after it pushed a layer that takes input, or a game-mode layer
+static void test_game_band_pushes (void)
+{
+	int		a, b, c;
+
+	Start ();
+	c = Add_Letter (2);
+
+	// its key is cancelled inside the call, and the layer below is not asked
+	Band_Start (Pressed_Pushes_Other, c, &a, &b);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 0);
+	CHECK_LOG ("bp107.0 bc107 ");
+	TEST_CHECK (cls.key_dest == key_menu && KP_ScreenLayerOnTop (c));
+	Pair_End (a, b);
+	TEST_CHECK (cls.key_dest == key_game);
+
+	// the layer pushed is not asked for this key, the layer below is
+	Band_Start (Pressed_Pushes_Game, c, &a, &b);
+	TEST_CHECK (KP_ScreenLayersKey ('k', 1, 0) == 1);
+	CHECK_LOG ("bp107.0 ap107.0 ");
+	TEST_CHECK (KP_ScreenLayerDepth () == 3 && KP_ScreenLayerOnTop (c));
+	TEST_CHECK (KP_ScreenLayersKey ('k', 0, 0) == 1);
+	CHECK_LOG ("ar107 ");
+	Pair_End (a, b);
+	KP_ScreenLayerRemove (c);
+}
+
 TEST_LIST = {
 	{ "registration", test_registration },
 	{ "short_registration", test_short_registration },
@@ -1354,5 +1628,12 @@ TEST_LIST = {
 	{ "game_repush", test_game_repush },
 	{ "game_flags_refused", test_game_flags_refused },
 	{ "clear_game_layers", test_clear_game_layers },
+	{ "game_band_draw_only", test_game_band_draw_only },
+	{ "game_band", test_game_band },
+	{ "game_band_repeats", test_game_band_repeats },
+	{ "game_band_stack", test_game_band_stack },
+	{ "game_band_cancel", test_game_band_cancel },
+	{ "game_band_changes", test_game_band_changes },
+	{ "game_band_pushes", test_game_band_pushes },
 	{ NULL, NULL }
 };
