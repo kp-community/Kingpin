@@ -43,6 +43,11 @@ with the server's origin. They run from `default.cfg` and again after a change o
 `AssetSourcesAssembling` calls: the first module's, then the second's, twice at start-up (after the modules' `Startup` calls, and after the
 configuration files) and once at the change of game folder, before `GameFolderChanged`. A build without modules cannot exec the scripts.
 
+The first module's `AssetSourcesAssembling` also links every other call of the point, as `SceneAssembled` does for the frame events: it reads each
+entry with `KP_AssetSourceCount` and `KP_AssetSourceInfo`, makes a `KP_AssetSourceMove` that changes nothing, and asks `KP_AssetSourceInsertFolder`
+and `KP_AssetSourceInsertPack` for a folder and a pack that are not there (both refused, with a line each). The module's command
+`example_detach` calls `KP_AssetSourcesRemove`; the tests do not run it, because they look at the registration upstream removes after `Shutdown`.
+
 Both engine parts register a frame event in `Startup` (the first module a FrameDrawn, the second a HudDrawing) and
 neither removes it at `Shutdown`. `downstream.dedicated` and `downstream.engine` run with `log_level debug` and check that
 upstream's lines `frame events: 1 registrations of module N removed` and `asset sources: 1 registrations of module N removed` in

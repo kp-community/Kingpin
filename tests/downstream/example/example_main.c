@@ -21,7 +21,11 @@ See the GNU General Public License for more details.
  * memory source in front of the list, which supplies example_hello.cfg (a script) and pics/example_logo.tga (an image's
  * encoded bytes) as local assets, and pics/example_made.tga, which it makes from pics/example_second.tga, an asset of a
  * source behind it, that it reads through its read, declaring the lesser of the read's origin and its own. The command
- * example_origin says whose text runs it, and example_assets reports the two images.
+ * example_origin says whose text runs it, and example_assets reports the two images. Like the frame event's
+ * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
+ * with KP_AssetSourceInfo, makes a move that changes nothing, and asks for a folder and a pack that are not there, which
+ * are refused; the command example_detach reaches KP_AssetSourcesRemove (the tests do not run it: they look at the
+ * registration upstream removes after Shutdown).
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -128,10 +132,27 @@ static void EXAMPLE_AssetRelease (void *user, kpasset_t *asset)
 static const kpassetsource_t	EXAMPLE_AssetSource = { KPASSETSOURCE_INIT, .label = "example_mem", .Has = EXAMPLE_AssetHas,
 	.Load = EXAMPLE_AssetLoad, .Release = EXAMPLE_AssetRelease };
 
+static int	EXAMPLE_AssetHandle;
+
 static void EXAMPLE_AssetSourcesAssembling (void *user)
 {
+	kpassetsourceinfo_t	info = { KPASSETSOURCEINFO_INIT };
+	int		i;
+
 	Com_Printf ("downstream: example assetsources\n");
 	KP_AssetSourceInsert (0, &EXAMPLE_AssetSource, NULL);
+	for (i = 0; i < KP_AssetSourceCount (); i++)
+		KP_AssetSourceInfo (i, &info);
+	KP_AssetSourceMove (0, 0);		// the entry stays where it is
+	KP_AssetSourceInsertFolder (KP_AssetSourceCount (), "example_missing_folder", KP_ORIGIN_LOCAL);	// refused: not there
+	KP_AssetSourceInsertPack (KP_AssetSourceCount (), "example_missing.pak", KP_ORIGIN_LOCAL);
+}
+
+// example_detach: the registration is removed, and with it the source it inserted
+static void EXAMPLE_Detach_f (void)
+{
+	KP_AssetSourcesRemove (EXAMPLE_AssetHandle);
+	EXAMPLE_AssetHandle = 0;
 }
 
 static const kpassetsources_t	EXAMPLE_AssetSources = { KPASSETSOURCES_INIT,
@@ -171,7 +192,8 @@ static void EXAMPLE_Startup (void)
 	KP_FrameEventsAdd (&EXAMPLE_FrameEvents, NULL);
 #endif
 #ifdef KP_HAVE_ASSET_SOURCES
-	KP_AssetSourcesAdd (&EXAMPLE_AssetSources, NULL);
+	EXAMPLE_AssetHandle = KP_AssetSourcesAdd (&EXAMPLE_AssetSources, NULL);
+	Cmd_AddCommand ("example_detach", EXAMPLE_Detach_f);
 #endif
 }
 
@@ -181,6 +203,9 @@ static void EXAMPLE_Shutdown (void)
 	Cmd_RemoveCommand ("example_hello");
 	Cmd_RemoveCommand ("example_origin");
 	Cmd_RemoveCommand ("example_assets");
+#ifdef KP_HAVE_ASSET_SOURCES
+	Cmd_RemoveCommand ("example_detach");
+#endif
 }
 
 static void EXAMPLE_RendererLoaded (void)
