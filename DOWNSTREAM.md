@@ -160,7 +160,8 @@ player alone from a command that tests `Cmd_FromServer`, not from the value of a
 The point also offers `KP_MenuEntryAdd` and `KP_ControlAdd` (with `kpmenuentry_t`, `kpcontrol_t`, `KPMENUENTRY_INIT`,
 `KPCONTROL_INIT`, `KP_MenuEntryRemove` and `KP_ControlRemove`), which add a line to upstream's Options menu that pushes the
 module's layer over it, and a line to Customize Controls that binds keys to one of the module's own commands (up to 3
-entries and 6 controls); the lines go with the module's Shutdown call as its layers do.
+entries and 64 controls, and Customize Controls scrolls when its lines do not fit); the lines go with the module's
+Shutdown call as its layers do.
 
 The extended renderer table gains `Draw2DQuads` and `DrawCharStyle` (`ref_gl/ref_ex.h`, appended after `FreeImages`,
 frozen from the release that carries them). `Draw2DQuads` clamps a picture to its own edges, or repeats it where s or t

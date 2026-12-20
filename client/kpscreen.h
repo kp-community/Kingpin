@@ -210,9 +210,13 @@ See the GNU General Public License for more details.
  * upstream never calls the module through them (choosing an entry pushes the module's layer, whose own calls then run,
  * and choosing a control writes a binding).
  *   Where and order: upstream's lines first, unchanged; then, after one empty line, the registered lines in the order
- *   they were registered. With no line registered both menus are exactly as before. Up to 3 entries and 6 controls,
- *   those of every registrant together (the modules' and those registered outside a module's calls); one more is
- *   refused. A layer may have more than one entry; labels are not checked for duplicates.
+ *   they were registered. With no line registered both menus are exactly as before. Customize Controls shows the lines
+ *   that fit above its status bar (at 640x480, upstream's lines and 7 controls); when there are more it scrolls: the
+ *   cursor stays on the screen, PgUp and PgDn move it a screen less one line, Home and End to the first and last line
+ *   (the keypad's keys as well), the mouse wheel three lines, and a ^ and a v at the left end of the status bar show
+ *   that lines are hidden above or below. While a key is being chosen for a line, these keys are bound as any other.
+ *   Up to 3 entries and 64 controls, those of every registrant together (the modules' and those registered outside a
+ *   module's calls); one more is refused. A layer may have more than one entry; labels are not checked for duplicates.
  *   Registration: in the module's start-up-list calls, as layers are; each line records the module whose call made it
  *   (KP_ModuleCalling). A line registered outside a module's calls (KP-RFC 0001 section 7.2: from a command or a
  *   layer's call, where KP_ModuleCalling () is -1) is upstream's own, which is not one of upstream's built-in rows: an
@@ -249,8 +253,9 @@ See the GNU General Public License for more details.
  *   keys bound to a removed control's command stay bound and are written to config.cfg; a build without the module
  *   sends the word to the server as an unknown command, like any bind the player typed. Entries and controls stay
  *   registered across a renderer restart and a map change.
- *   Cost when unused: a test of a count when the Options menu or Customize Controls is built; nothing per frame or per
- *   key.
+ *   Cost when unused: a test of a count when the Options menu or Customize Controls is built, and while Customize
+ *   Controls is open a test of the count of controls for each frame and each key; nothing in the Options menu per frame
+ *   or per key.
  *   Absence: KP_HAVE_SCREEN_LAYERS covers them.
  *
  * Provisional: the declarations above the block marked internal can change with an entry in the change section of
@@ -402,7 +407,7 @@ int		KP_ScreenLayersNoteEnd (char *out, int size);
 // The menus' side: the lines as they are now, in registration order, copied out. The limits are stated in the contract
 // above as numbers, so that these names are not part of it.
 #define KP_MAX_MENU_ENTRIES		3
-#define KP_MAX_CONTROLS			6
+#define KP_MAX_CONTROLS			64
 #define KP_MAX_LINE_LABEL		24
 #define KP_MAX_CONTROL_COMMAND	31
 typedef struct

@@ -2158,8 +2158,8 @@ static void test_control_refused (void)
 	known_commands = NULL;
 }
 
-// up to 6 controls are taken, in order, with a copy of the command (31 characters is the longest); one name is a
-// control once, whatever its case
+// controls are taken in order, with a copy of the command (31 characters is the longest); one name is a control once,
+// whatever its case
 static void test_control_registration (void)
 {
 	kpcontrol_t		c = { KPCONTROL_INIT, .label = "vote yes", .command = "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
@@ -2197,12 +2197,46 @@ static void test_control_registration (void)
 	c.command = "ex_g";
 	h[5] = KP_ControlAdd (&c);
 	TEST_CHECK (h[3] > 0 && h[4] > 0 && h[5] > 0);
-	c.command = "ex_h";
-	TEST_CHECK (Control_Refused (&c));		// the seventh
-	TEST_CHECK (strstr (fake_log, "holds 6 controls") != NULL);
 	for (i = 0; i < 6; i++)
 		KP_ControlRemove (h[i]);
 	TEST_CHECK (!KP_ControlListed (h[0]));
+	known_commands = NULL;
+}
+
+// 64 controls are taken, in order, and the 65th is refused with one line; a removed control's place is free again
+static void test_control_limit (void)
+{
+	static char			names[KP_MAX_CONTROLS + 1][16];
+	static const char	*list[KP_MAX_CONTROLS + 2];
+	kpcontrol_t			c = { KPCONTROL_INIT, .label = "vote yes" };
+	kpcontrolline_t		line;
+	int					h[KP_MAX_CONTROLS], i;
+
+	for (i = 0; i <= KP_MAX_CONTROLS; i++)
+	{
+		snprintf (names[i], sizeof (names[i]), "ex_c%02i", i);
+		list[i] = names[i];
+	}
+	Start ();
+	known_commands = list;
+	for (i = 0; i < KP_MAX_CONTROLS; i++)
+	{
+		c.command = names[i];
+		h[i] = KP_ControlAdd (&c);
+		TEST_CHECK (h[i] > 0);
+	}
+	TEST_CHECK (KP_MAX_CONTROLS == 64);
+	TEST_CHECK (KP_ControlLine (KP_MAX_CONTROLS - 1, &line) == 1 && !strcmp (line.command, "ex_c63"));
+	TEST_CHECK (KP_ControlLine (KP_MAX_CONTROLS, &line) == 0);
+
+	c.command = names[KP_MAX_CONTROLS];
+	TEST_CHECK (Control_Refused (&c));		// the 65th
+	TEST_CHECK (strstr (fake_log, "holds 64 controls") != NULL);
+	KP_ControlRemove (h[10]);
+	h[10] = KP_ControlAdd (&c);		// a removed control's place is free again
+	TEST_CHECK (h[10] > 0);
+	for (i = 0; i < KP_MAX_CONTROLS; i++)
+		KP_ControlRemove (h[i]);
 	known_commands = NULL;
 }
 
@@ -2451,6 +2485,7 @@ TEST_LIST = {
 	{ "menu_entry_registration", test_menu_entry_registration },
 	{ "control_refused", test_control_refused },
 	{ "control_registration", test_control_registration },
+	{ "control_limit", test_control_limit },
 	{ "menu_handles", test_menu_handles },
 	{ "entries_leave_with_layer", test_entries_leave_with_layer },
 	{ "menu_entry_push", test_menu_entry_push },
