@@ -2613,6 +2613,23 @@ void CL_WriteConfiguration (void)
 
 /*
 ===============
+CL_SourcesChange
+
+Before the asset sources change: the sounds stop and are freed, so that they load again from the new sources (every
+sound keeps its handle)
+===============
+*/
+void CL_SourcesChange (void)
+{
+	if (cls.state == ca_uninitialized)
+		return;
+
+	S_StopAllSounds ();
+	S_FreeSounds ();
+}
+
+/*
+===============
 CL_GamedirChange
 
 Before the game directory changes: the binds go back to those of main's config.cfg (after the commands already in
@@ -2626,8 +2643,7 @@ void CL_GamedirChange (void)
 
 	if (Key_QueueBindings (va ("%s/config.cfg", FS_BaseGamedir ())))
 		Com_Printf ("Reloaded binds\n");
-	S_StopAllSounds ();
-	S_FreeSounds ();
+	CL_SourcesChange ();
 }
 
 /*

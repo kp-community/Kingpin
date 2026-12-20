@@ -198,6 +198,13 @@ static void Host_Demo_f (void)
 	Com_Printf ("host_demo playing %d speed %g messages %d\n", SV_DemoPlaying (), SV_DemoSpeed (), SV_DemoFrames ());
 }
 
+// host_unprep: what a vid_restart does to the client before the renderer is loaded again (sdl/vid_sdl.c): the world is no
+// longer registered, while the sounds stay; the next frame registers the map again
+static void Host_Unprep_f (void)
+{
+	cl.refresh_prepped = false;
+}
+
 // the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with
 // the imports it uses
 void VID_Init (void)
@@ -222,6 +229,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_menu", Host_Menu_f);
 	Cmd_AddCommand ("host_anykey", Host_AnyKey_f);
 	Cmd_AddCommand ("host_demo", Host_Demo_f);
+	Cmd_AddCommand ("host_unprep", Host_Unprep_f);
 	Host_FrameEventsInit ();
 	Host_ScreenLayersInit ();
 

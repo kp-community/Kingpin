@@ -1497,6 +1497,19 @@ def sound_table_full() -> Scene:
 
 
 @scene
+def sound_vid_restart_window() -> Scene:
+    """A video restart clears the world's registration (host_unprep, as sdl/vid_sdl.c does) while the sounds of the map
+    stay, and a sound configstring arrives in the same frame, before the world is registered again: the client
+    registers the sound, as it does at any other time while the map is in play."""
+    s = new(sound_vid_restart_window, frames=500)
+    s.cl(171, "host_unprep")  # the frame in which the configstring of server frame 20 arrives
+    s.sv(20, "cs", "sound", 300, "gen/window.wav")
+    s.cl(400, "soundlist")
+    s.prints += ["  not loaded  : gen/window.wav"]  # (the file does not exist: the name is registered)
+    return s
+
+
+@scene
 def anim_events_sound() -> Scene:
     """The view weapon's sound events: a model whose .frames has a sound event and a quieter one; the server steps its
     frames, the client starts each sound at the sample the frame names, before the frame is on screen where the mixer is

@@ -1805,7 +1805,7 @@ void CL_UpdateConfigString (char *s, int i)
 	}
 	else if (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
 	{
-		if (cl.refresh_prepped)
+		if (cl.refresh_prepped || cl.sound_prepped)
 			cl.sound_precache[i-CS_SOUNDS] = S_RegisterSound (cl.configstrings[i]);
 	}
 	else if (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES)
