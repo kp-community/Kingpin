@@ -2362,6 +2362,132 @@ def screen_layers_escape_release() -> Scene:
     return s
 
 
+# ---- the lines modules add to the Options menu and Customize Controls (client/kpscreen.h; host_menuline) ----
+
+
+@scene
+def menu_options_entry() -> Scene:
+    """Three lines a module adds to the Options menu, one of 24 characters, after one empty line below "go to console":
+    Enter on the first pushes layer a over the menu, which is drawn under it, and Escape (a pops itself) brings the menu
+    back; the second pushes b with the layer's own pointer. An entry removed while the menu is open stays on its screen
+    and does nothing when chosen. Escape closes the menu."""
+    s = new(menu_options_entry, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "my features" a system',
+        'host_menuline entry "second panel" b own',
+        'host_menuline entry "a long line of 24 chars!" a system',
+        "host_menuline",
+        "menu_options",
+        "host_key u_arrow u_arrow u_arrow",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        "host_key d_arrow enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_layer",
+        "host_menuline remove entry 1",
+        "host_menuline",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        'host_menuline entry "my features" entry "second panel" entry "a long line of 24 chars!"',
+        "host_menu depth 2 keys menu",  # a over the options menu, drawn in its two frames
+        layer_line("", (2, 0), "a", 2, 1),
+        "host_menu depth 1 keys menu",
+        layer_line(" a:press ESC a:cancel ESC a:popped", (1, 0), "-", 1, 0),
+        layer_line("", (0, 2), "b", 2, 2),  # b with its own pointer
+        layer_line(" b:press ESC b:cancel ESC b:popped", (0, 1), "-", 1, 0),
+        'host_menuline entry "my features" entry "a long line of 24 chars!"',
+        layer_line("", (0, 0), "-", 1, 0),  # the removed entry chosen: nothing is pushed
+        "host_menu depth 0 keys game",
+    ]
+    s.never += ["refused"]
+    return s
+
+
+@scene
+def menu_options_entry_declined() -> Scene:
+    """A module's layer, pushed over a game, declines Escape: the main menu opens over it. The options menu opened from
+    there and its entry chosen, the layer is popped from under the menus and pushed over the options menu, which stays;
+    it takes Escape this time and pops itself, and the menus close with Escape."""
+    s = new(menu_options_entry_declined, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "my features" a system',
+        "host_layer push a system",
+        "host_layer decline esc",
+        "host_key esc",
+        "host_menu",
+        "menu_options",
+        "host_menu",
+        "host_key u_arrow enter",
+        "host_menu",
+        "host_layer",
+        "host_layer decline none",
+        "host_key esc",
+        "host_menu",
+        "host_layer",
+        "host_key esc",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += [
+        "host_menu depth 2 keys menu",  # the main menu over the layer that declined Escape
+        "host_menu depth 3 keys menu",  # the options menu over the main menu
+        # the layer is popped from under the menus (once) and pushed over the options menu
+        layer_line(" a:press ESC a:popped", (4, 0), "a", 3, 1),
+        "host_menu depth 2 keys menu",
+        layer_line(" a:press ESC a:cancel ESC a:popped", (2, 0), "-", 2, 0),
+        "host_menu depth 1 keys menu",
+        "host_menu depth 0 keys game",
+    ]
+    return s
+
+
+@scene
+def menu_options_entry_gamedir() -> Scene:
+    """The options menu with the game folder changed (as when playing a mod) and three module lines of 24 characters:
+    the three lines of the note about unsaved changes are below the last line, which is chosen, and the layer it opens
+    is drawn over the menu and the note."""
+    s = new(menu_options_entry_gamedir, frames=300)
+    con(
+        s,
+        140,
+        "host_layer add",
+        'host_menuline entry "abcdefghijklmnopqrstuvwx" a system',
+        'host_menuline entry "ABCDEFGHIJKLMNOPQRSTUVWX" b own',
+        'host_menuline entry "0123456789 0123456789 01" a system',
+        "host_menuline gamedir",
+        "menu_options",
+        "host_key u_arrow",
+        "host_menu",
+        "host_key enter",
+        "host_menu",
+        "host_layer",
+    )
+    s.prints += [
+        "host_menu depth 1 keys menu",
+        "host_menu depth 2 keys menu",  # the layer over the options menu, which is drawn under it with the note
+        layer_line("", (2, 0), "a", 2, 1),
+    ]
+    return s
+
+
 # ---- temporary entities and muzzle flashes (client/cl_tent.c, cl_fx.c) ----
 
 # The type numbers of game/q_shared.h's temp_event_t, and what each event writes after its type: b byte, s short,

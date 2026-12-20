@@ -14,8 +14,9 @@ See the GNU General Public License for more details.
 */
 // the client's screen layers (client/kpscreen.h) as the scenes see them: host_layer registers two layers, a and b, that
 // log every call they get, and pushes, pops and removes them, moves the mouse and takes the input focus away as the
-// system layer would. Each layer pops itself on Escape and draws one fill while it is on top. Nothing registers until
-// the command says so, so the other scenes run as they did.
+// system layer would. Each layer pops itself on Escape and draws one fill while it is on top. host_menuline adds and
+// removes the lines of the Options menu and Customize Controls for them. Nothing registers until a command says so, so
+// the other scenes run as they did.
 #include "../../client/client.h"
 #include "host.h"
 
@@ -187,7 +188,123 @@ static void Host_Layer_f (void)
 			"| focus | cinematic | decline KEY|none [a|b] | keep KEY|none]\n");
 }
 
+// ---- host_menuline: the menu entries and controls (client/kpscreen.h) ----
+
+#define MAX_HOST_LINES	4
+
+static int		entry_handles[MAX_HOST_LINES];
+static int		control_handles[MAX_HOST_LINES];
+
+// what the controls' commands print when they run: their own name
+static void Host_Ctl_f (void)
+{
+	Com_Printf ("%s\n", Cmd_Argv (0));
+}
+
+// host_ctl_x, +host_ctl_y and -host_ctl_y exist once a control is added (commands the other scenes never see)
+static void Host_CtlCommands (void)
+{
+	static qboolean	added;
+
+	if (added)
+		return;
+	added = true;
+	Cmd_AddCommand ("host_ctl_x", Host_Ctl_f);
+	Cmd_AddCommand ("+host_ctl_y", Host_Ctl_f);
+	Cmd_AddCommand ("-host_ctl_y", Host_Ctl_f);
+}
+
+// the first place of a list of lines that holds none: MAX_HOST_LINES when all do
+static int Host_FreePlace (const int *handles_of)
+{
+	int		i;
+
+	for (i = 0; i < MAX_HOST_LINES && handles_of[i]; i++)
+		;
+	return i;
+}
+
+// the lines the registry holds: each entry's label, each control's label and command
+static void Host_MenuLineSummary (void)
+{
+	kpentryline_t	e;
+	kpcontrolline_t	c;
+	int		i;
+
+	Com_Printf ("host_menuline");
+	for (i = 0; KP_MenuEntryLine (i, &e); i++)
+		Com_Printf (" entry \"%s\"", e.label);
+	for (i = 0; KP_ControlLine (i, &c); i++)
+		Com_Printf (" control \"%s\" %s", c.label, c.command);
+	Com_Printf ("\n");
+}
+
+static void Host_MenuLineAdd (void)
+{
+	int		i;
+
+	if (!strcmp (Cmd_Argv (1), "entry") && Cmd_Argc () == 5)
+	{
+		kpmenuentry_t	e = { KPMENUENTRY_INIT, .label = Cmd_Argv (2), .layer = handles[Cmd_Argv (3)[0] == 'b'],
+			.pointer = strcmp (Cmd_Argv (4), "own") ? KP_POINTER_SYSTEM : KP_POINTER_OWN };
+
+		i = Host_FreePlace (entry_handles);
+		if (i < MAX_HOST_LINES)
+			entry_handles[i] = KP_MenuEntryAdd (&e);
+	}
+	else
+	{
+		kpcontrol_t		c = { KPCONTROL_INIT, .label = Cmd_Argv (2), .command = Cmd_Argv (3) };
+
+		Host_CtlCommands ();
+		i = Host_FreePlace (control_handles);
+		if (i < MAX_HOST_LINES)
+			control_handles[i] = KP_ControlAdd (&c);
+	}
+}
+
+static void Host_MenuLineRemove (void)
+{
+	int		i = atoi (Cmd_Argv (3));
+
+	if (i < 0 || i >= MAX_HOST_LINES)
+		return;
+	if (!strcmp (Cmd_Argv (2), "entry"))
+	{
+		KP_MenuEntryRemove (entry_handles[i]);
+		entry_handles[i] = 0;
+	}
+	else
+	{
+		KP_ControlRemove (control_handles[i]);
+		control_handles[i] = 0;
+	}
+}
+
+// host_menuline entry LABEL a|b system|own | control LABEL COMMAND | remove entry|control N | gamedir | (none): entry
+// adds a line to the Options menu for layer a or b of host_layer; control adds a line to Customize Controls for
+// host_ctl_x, +host_ctl_y or another command; each takes the first free place of the host's list of four (a refused
+// line leaves it free) and remove takes the line of place N (0 up) out again; gamedir makes the menus say that the game
+// folder has changed (as after a mod's gamedir); with no argument the registry's lines are printed
+static void Host_MenuLine_f (void)
+{
+	const char	*what = Cmd_Argv (1);
+
+	if ((!strcmp (what, "entry") && Cmd_Argc () == 5) || (!strcmp (what, "control") && Cmd_Argc () == 4))
+		Host_MenuLineAdd ();
+	else if (!strcmp (what, "remove") && Cmd_Argc () == 4)
+		Host_MenuLineRemove ();
+	else if (!strcmp (what, "gamedir"))
+		fs_gamedir_changed = true;
+	else if (!*what)
+		Host_MenuLineSummary ();
+	else
+		Com_Printf ("usage: host_menuline [entry LABEL a|b system|own | control LABEL COMMAND | remove entry|control N "
+			"| gamedir]\n");
+}
+
 void Host_ScreenLayersInit (void)
 {
 	Cmd_AddCommand ("host_layer", Host_Layer_f);
+	Cmd_AddCommand ("host_menuline", Host_MenuLine_f);
 }

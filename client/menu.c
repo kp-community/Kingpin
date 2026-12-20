@@ -935,6 +935,10 @@ static menulist_s		s_options_f12quit_box;			// win_f12quit
 
 static int				s_options_y;
 
+// the lines modules added (kpscreen.h): the menu's own copies, filled when it is built
+static menuaction_s		s_options_entry_actions[KP_MAX_MENU_ENTRIES];
+static char				s_options_entry_labels[KP_MAX_MENU_ENTRIES][KP_MAX_LINE_LABEL + 1];
+
 static int			s_crosshair_count;						// SCR_CrosshairCount() when the menu was built
 static char			crosshair_numbers[MAX_CROSSHAIRS + 1][4];
 static const char	*crosshair_names[MAX_CROSSHAIRS + 2];	// "none", the numbers, 0
@@ -975,6 +979,37 @@ static void Options_Add( void *item, qboolean gap )
 	c->y = s_options_y;
 	s_options_y += 10;
 	Menu_AddItem( &s_options_menu, item );
+}
+
+static void Options_Action( menuaction_s *a, const char *name, void (*callback)( void * ) )
+{
+	a->generic.type = MTYPE_ACTION;
+	a->generic.name = name;
+	a->generic.callback = callback;
+}
+
+// a module's line chosen: its layer goes over this menu (nothing happens when the line has been removed since)
+static void ModuleEntryFunc( void *self )
+{
+	KP_MenuEntryPush( ( ( menuaction_s * ) self )->generic.localdata[0] );
+}
+
+// the modules' lines, after one empty line
+static void Options_AddModuleEntries( void )
+{
+	kpentryline_t	line;
+	int				i;
+
+	for ( i = 0; i < KP_MAX_MENU_ENTRIES && KP_MenuEntryLine( i, &line ); i++ )
+	{
+		menuaction_s *a = &s_options_entry_actions[i];
+
+		memcpy( s_options_entry_labels[i], line.label, sizeof( s_options_entry_labels[i] ) );
+		memset( a, 0, sizeof( *a ) );
+		Options_Action( a, s_options_entry_labels[i], ModuleEntryFunc );
+		a->generic.localdata[0] = line.handle;
+		Options_Add( a, i == 0 );
+	}
 }
 
 static void Options_List( menulist_s *l, const char *name, const char **names, void (*callback)( void * ) )
@@ -1362,13 +1397,8 @@ void Options_MenuInit( void )
 	Options_List( &s_alt_tab_list, "allow alt-tab/enter", yesno_names, AllowAltTabFunc );
 	Options_List( &s_options_f12quit_box, "allow f12 to quit", yesno_names, F12QuitFunc );
 
-	s_options_customize_options_action.generic.type	= MTYPE_ACTION;
-	s_options_customize_options_action.generic.name	= "customize controls";
-	s_options_customize_options_action.generic.callback = CustomizeControlsFunc;
-
-	s_options_console_action.generic.type	= MTYPE_ACTION;
-	s_options_console_action.generic.name	= "go to console";
-	s_options_console_action.generic.callback = ConsoleFunc;
+	Options_Action( &s_options_customize_options_action, "customize controls", CustomizeControlsFunc );
+	Options_Action( &s_options_console_action, "go to console", ConsoleFunc );
 
 	ControlsSetMenuItemValues();
 
@@ -1411,6 +1441,7 @@ void Options_MenuInit( void )
 
 	Options_Add( &s_options_customize_options_action, true );
 	Options_Add( &s_options_console_action, false );
+	Options_AddModuleEntries();
 
 	Menu_Center( &s_options_menu );
 }
