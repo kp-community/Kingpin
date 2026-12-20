@@ -564,6 +564,8 @@ void CL_AddLightStyles (void);
 //=================================================
 
 void CL_PrepRefresh (void);
+void CL_CheckMapChecksum (unsigned map_checksum);	// ERR_DROP when it is not the server's
+void CL_CheckMapFile (void);						// the map's file in the asset sources against the server's checksum
 void CL_RegisterSounds (void);
 
 // the client's steps of a map load before CL_PrepRefresh, for the map.load event (cl_parse.c fills, cl_view.c

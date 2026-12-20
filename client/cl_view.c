@@ -542,6 +542,9 @@ void CL_PrepRefresh (void)
 
 	if (cl.attractloop)
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);	// a demo's server loads no collision map
+	else if (cl.map_check)
+		CL_CheckMapFile ();		// the asset sources changed: the map is the one the server checked, or the connection ends
+	cl.map_check = false;
 
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);

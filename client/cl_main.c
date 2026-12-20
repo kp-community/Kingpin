@@ -1865,6 +1865,50 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	return true;
 }
 
+/*
+=================
+CL_MapMismatch
+
+Drops the connection: the map's file is not the server's
+=================
+*/
+static void CL_MapMismatch (unsigned map_checksum)
+{
+	strncpy (cl_redl_map, cl.configstrings[CS_MODELS+1], MAX_QPATH - 1);	// for the "redownload" command
+	cl_redl_map[MAX_QPATH - 1] = 0;
+	Com_Error (ERR_DROP, "Local map version differs from server: %i != '%s'\n",
+		map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
+}
+
+// the precache's check of the map it loaded
+void CL_CheckMapChecksum (unsigned map_checksum)
+{
+	if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM]))
+		CL_MapMismatch (map_checksum);
+}
+
+/*
+=================
+CL_CheckMapFile
+
+The map's file as the asset sources now give it against the server's checksum, as the precache checks it; a file that is
+not there counts as a mismatch
+=================
+*/
+void CL_CheckMapFile (void)
+{
+	void		*buf;
+	int			length;
+	unsigned	map_checksum;
+
+	length = FS_LoadFile (cl.configstrings[CS_MODELS+1], &buf);
+	if (!buf)
+		CL_MapMismatch (0);
+	map_checksum = LittleLong (Com_BlockChecksum (buf, length));
+	FS_FreeFile (buf);
+	CL_CheckMapChecksum (map_checksum);
+}
+
 void CL_RequestNextDownload (void)
 {
 	unsigned	map_checksum;		// for detecting cheater maps
@@ -2146,13 +2190,8 @@ void CL_RequestNextDownload (void)
 		precache_tex = 0;
 
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
-
-		if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM])) {
-			strncpy (cl_redl_map, cl.configstrings[CS_MODELS+1], MAX_QPATH - 1);	// for the "redownload" command
-			cl_redl_map[MAX_QPATH - 1] = 0;
-			Com_Error (ERR_DROP, "Local map version differs from server: %i != '%s'\n",
-				map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
-		}
+		CL_CheckMapChecksum (map_checksum);
+		cl.map_check = false;		// the file in the sources is the server's: CL_PrepRefresh need not read it again
 	}
 
 	if (precache_check == ENV_CNT+1) {
