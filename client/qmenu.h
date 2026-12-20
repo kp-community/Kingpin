@@ -20,7 +20,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifndef __QMENU_H__
 #define __QMENU_H__
 
-#define MAXMENUITEMS	64
+#define MAXMENUITEMS	128
+#define MENU_WHEEL_LINES	3		// lines one step of the mouse wheel scrolls a menu's list
 
 #define MTYPE_SLIDER		0
 #define MTYPE_LIST			1
@@ -53,7 +54,7 @@ typedef struct _tag_menuframework
 
 	int	nitems;
 	int nslots;
-	void *items[64];
+	void *items[MAXMENUITEMS];
 
 	const char *statusbar;
 
@@ -61,8 +62,13 @@ typedef struct _tag_menuframework
 
 	// Kingpin: Menu_Center adds these to x and y (y = (viddef.height - height) * 5 / 16 + yoffset);
 	// LoadGame_MenuInit sets 90 / -10, Game_MenuInit -50 / 0
-	int xoffset;			// +0x11c
-	int yoffset;			// +0x120
+	int xoffset;
+	int yoffset;
+
+	// the window of items drawn: items first to first + nshown - 1 (no further than the last); nshown 0 draws every
+	// item, as Quake II
+	int first;
+	int nshown;
 } menuframework_s;
 
 typedef struct
@@ -132,6 +138,7 @@ void	Menu_AdjustCursor( menuframework_s *menu, int dir );
 void	Menu_Center( menuframework_s *menu );
 void	Menu_Draw( menuframework_s *menu );
 void	Menu_DrawStatusBar( const char *string );
+int		Menu_StatusBarTop( void );
 void	*Menu_ItemAtCursor( menuframework_s *m );
 qboolean Menu_SelectItem( menuframework_s *s );
 void	Menu_SetStatusBar( menuframework_s *s, const char *string );

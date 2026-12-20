@@ -403,7 +403,7 @@ void Menu_Center( menuframework_s *menu )
 
 void Menu_Draw( menuframework_s *menu )
 {
-	int i;
+	int i, end;
 	menucommon_s *item;
 
 	M_Main_Draw();
@@ -414,7 +414,9 @@ void Menu_Draw( menuframework_s *menu )
 	/*
 	** draw contents
 	*/
-	for ( i = 0; i < menu->nitems; i++ )
+	i = menu->nshown ? menu->first : 0;
+	end = menu->nshown && menu->first + menu->nshown < menu->nitems ? menu->first + menu->nshown : menu->nitems;
+	for ( ; i < end; i++ )
 	{
 		switch ( ( ( menucommon_s * ) menu->items[i] )->type )
 		{
@@ -487,11 +489,18 @@ void Menu_DrawStatusBar( const char *string )
 		int maxcol = VID_WIDTH / 8;
 		int col = maxcol / 2 - l / 2;
 
-		int lift = SCR_MenuScale () > 1 ? 4 : 0;		/* scaled menus: the original line sits on the last 8 rows and touches the screen edge */
+		int top = Menu_StatusBarTop();
 
-		Draw_Fill( 0, VID_HEIGHT-8-lift, VID_WIDTH, 8+lift, 2 );
-		Menu_DrawString( col*8, VID_HEIGHT - 8 - lift, string );
+		Draw_Fill( 0, top, VID_WIDTH, VID_HEIGHT - top, 2 );
+		Menu_DrawString( col*8, top, string );
 	}
+}
+
+// the top row of the status bar; scaled menus lift it by 4: the original line sits on the last 8 rows and touches the
+// screen edge
+int Menu_StatusBarTop( void )
+{
+	return VID_HEIGHT - 8 - ( SCR_MenuScale () > 1 ? 4 : 0 );
 }
 
 /* Quake II 3.19 code, kept as it is. */
