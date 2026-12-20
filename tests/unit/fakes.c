@@ -142,6 +142,11 @@ _Noreturn void Com_Error (int code, char *fmt, ...)
 	longjmp (fake_error_jump, 1);
 }
 
+double KPLog_Time (void)
+{
+	return 0;
+}
+
 // ---- the downstream modules: the calling module, and the removal an extension point hands over ----
 
 int KP_ModuleCalling (void)

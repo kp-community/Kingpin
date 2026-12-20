@@ -847,7 +847,7 @@ void Qcommon_Init (int argc, char **argv)
 	FS_InitFilesystem ();
 
 	KP_ModulesStartup ();	// downstream modules: their commands and cvars exist before the config files run
-	FS_AssembleSources ();	// the asset sources: a module's source can supply its defaults file
+	FS_AssembleStartup ("startup");	// the asset sources: a module's source can supply its defaults file
 
 	Cbuf_AddText ("exec default.cfg\n");
 	KP_ModulesDefaults ();	// the downstream modules' defaults files, before the player's config.cfg
@@ -855,7 +855,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	Cbuf_AddEarlyCommands (true);
 	Cbuf_Execute ();
-	FS_AssembleSources ();	// again, with the player's settings in: before the server and the client load anything
+	FS_AssembleStartup ("config");	// again, with the player's settings in: before the server and the client load anything
 	FS_SourcesOpen (1);		// a module may now ask for the list to be assembled again
 
 	//

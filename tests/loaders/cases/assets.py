@@ -841,6 +841,14 @@ def reassemble_cases() -> Iterator[Case]:
     )
 
 
+# the fs.sources event of a reassembly of the host's registration, which lays a memory source and the registration's own
+# marker: upstream's four entries and the source; the times are left out
+SOURCES_DONE = (
+    r"re:^why=reassemble result=done server=0 entries=5 modules=1 folders=0 packs=0 registrations=1 "
+    r"refused=0 warnings=0 errors=0 $"
+)
+
+
 def reassemble_list_cases() -> Iterator[Case]:
     """what a reassembly lays and takes away: a pack, the server-origin filter, and the order of what it does"""
     pack_files = {"models/x/a.md2": b"model", "scripts/s.cfg": b"script"}
@@ -904,20 +912,42 @@ def reassemble_list_cases() -> Iterator[Case]:
     yield make(
         "assets.reassemble.order",
         "SRC-08",
-        "what a reassembly makes of the log, in order: its own event, the registration's assembly, the renderer's "
-        "image free; no game-folder event, and the collision map is marked to read its file again",
+        "what a reassembly makes of the log, in order: the registration's assembly, the renderer's image free, and "
+        "its own event, which says what it did; no game-folder event, and the collision map is marked to read its "
+        "file again",
         "vfs",
         {
             "found": items(("a.txt", 1, 3, "L")),
             "then": items(("a.txt", 1, 6, "L")),
             "returned": "1",
             "stale": "1",
-            "events": r"re:^fs\.sources\.reassemble host\.assets\.assembling host\.freeimages $",
+            "events": r"re:^host\.assets\.assembling host\.freeimages fs\.sources $",
+            "sources": SOURCES_DONE,
             "failed": "0",
         },
         spec(mem("a.txt", LOCAL, "one"), src(0)),
         look=["a.txt"],
         args={"then": spec(mem("a.txt", LOCAL, "second"), src(0))},
+    )
+    yield make(
+        "assets.reassemble.refused_event",
+        "SRC-08",
+        "a reassembly refused (the quit has begun) is one fs.sources event with the result refused and the problem, "
+        "and the registration is not called again",
+        "vfs",
+        {
+            "found": items(("a.txt", 1, 3, "L")),
+            "then": items(("a.txt", 1, 3, "L")),
+            "returned": "0",
+            "reassembled": "asset sources: a reassembly is refused once the quit has begun ",
+            "events": "fs.sources ",
+            "sources": "why=reassemble result=refused problem='once the quit has begun' server=0 warnings=0 errors=0 ",
+            "asm": "1",
+            **SAFE,
+        },
+        spec(mem("a.txt", LOCAL, "one"), src(0)),
+        look=["a.txt"],
+        args={"then": spec(mem("a.txt", LOCAL, "second"), src(0)), "quit": "1"},
     )
     yield Case(
         "assets.reassemble.model_sound_cache",

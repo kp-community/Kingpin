@@ -203,6 +203,11 @@ See the GNU General Public License for more details.
  * thread whose lookup meets a module source first is loaded on the main thread instead: with a module's source at
  * index 0 and no prefix, or a prefix the sound's name matches, every such sound is. KP_AssetSourcesReassemble with no
  * registration is refused and costs nothing; used, it costs what Reassembly says.
+ * Log: each assembly that built a list is one structured event, fs.sources, when it and what it set going are done: why
+ * (startup, config, gamedir or reassemble), result (done; for a reassembly also later, taken in by the start-up assembly, and
+ * refused, with problem, at warn level), ms and assemble_ms (the whole, and the registrations' calls), the list's counts
+ * (entries, modules, folders, packs, registrations), the inserts and moves refused (refused), the sounds a reassembly loaded
+ * again with a map in play (sounds, sounds_ms), and the warnings and errors it caused. With no registration there is no event.
  * Absence: KP_HAVE_ASSET_SOURCES is defined while these calls exist.
  *
  * Provisional: the declarations below can change with an entry in the change section of DOWNSTREAM.md and no transition

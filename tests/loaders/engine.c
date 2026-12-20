@@ -52,7 +52,8 @@ See the GNU General Public License for more details.
 //             result gets the counts of the source's calls (asm, has, load, release, thread, reentry, failed); path=1 (pak, vfs):
 //             the lines of the path command that name the case's folder or a module source; looked: what the lookups printed
 //             then=SPEC (vfs, with assets=): after the names are looked up the host's spec becomes SPEC, KP_AssetSourcesReassemble is
-//             called (returned=, reassembled: what it printed, events: the names of the log's events it made, in order, stale:
+//             called (with quit=1 as the quit has begun, which refuses it) (returned=, reassembled: what it printed, events: the
+//             names of the log's events it made, in order, sources: the fields of its fs.sources event but the times, stale:
 //             CM_SourcesStale after it, held: whether the file closes=FILE, below the case's folder, was held open before and
 //             after the call), and the names are asked again (then=); later=SPEC does it once more (later=, laterreturned=, laterheld=)
 // assetopen   FS_FOpenFile (the streamed open) of the names look.txt holds, with the sources assets= lays: name=length
@@ -605,6 +606,7 @@ typedef struct
 	int			returned;		// what the call returned
 	char		console[1024];	// what it printed
 	char		events[512];	// the names of the log's events the call made, in order, separated by spaces
+	char		sources[512];	// the fs.sources events it made: their fields but the times, an event to a line of its own (; between)
 	int			stale;			// CM_SourcesStale after the call
 	int			held_before;	// closes=FILE: the file (below the case's folder) was held open before the call, and after it
 	int			held_after;
@@ -632,6 +634,44 @@ static void LogEvents (unsigned from, char *out, size_t size)
 		out[n + len] = ' ';
 		n += len + 1;
 		out[n] = 0;
+	}
+}
+
+// the fields of the log's events named event from the record seq on, the times (the keys that end in ms) and the quotes left
+// out, separated by ";"
+static void LogEventFields (unsigned from, const char *event, char *out, size_t size)
+{
+	logrecord_t	rec;
+	char		text[512], *field;
+	unsigned	seq;
+	size_t		n = 0, len, elen = strlen (event);
+
+	out[0] = 0;
+	for (seq = from; seq != KPLog_Next (); seq++)
+	{
+		if (!KPLog_Record (seq, &rec, text, sizeof (text)) || !(rec.flags & LF_EVENT) || strncmp (text, event, elen) || text[elen] != ' ')
+			continue;
+		if (n && n + 1 < size)
+			out[n++] = ';';
+		for (field = strtok (text + elen + 1, " "); field; field = strtok (NULL, " "))
+		{
+			const char	*eq = strchr (field, '=');
+
+			if (eq && eq - field >= 2 && !strncmp (eq - 2, "ms", 2))
+				continue;
+			len = strlen (field);
+			if (n + len + 2 >= size)
+				return;
+			memcpy (out + n, field, len);
+			out[n + len] = ' ';
+			n += len + 1;
+			out[n] = 0;
+		}
+	}
+	for (len = 0; out[len]; len++)
+	{
+		if (out[len] == '"')
+			out[len] = '\'';
 	}
 }
 
@@ -670,7 +710,7 @@ static int FileHeld (const char *path)
 // The spec of the host's registration becomes then, the call KP_AssetSourcesReassemble is made (what it returned and printed are
 // kept, with the log's events it made and whether closes, a file below the case's folder, is held open before and after), and
 // the names the case holds are asked again
-static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, const char *closes, reassembled_t *r)
+static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, const char *closes, qboolean quit, reassembled_t *r)
 {
 	char		*n, held[MAX_OSPATH];
 	int			i, base = fs_gamedir_rank;
@@ -680,9 +720,14 @@ static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, 
 	r->held_before = closes && FileHeld (held);
 	Cvar_Set ("host_assets", (char *)then);
 	Com_BeginRedirect (1, r->console, sizeof (r->console), NamesFlush);
+	if (quit)
+		FS_SourcesOpen (0);		// as it is once the quit has begun: the call is refused
 	r->returned = KP_AssetSourcesReassemble ();
+	if (quit)
+		FS_SourcesOpen (1);
 	Com_EndRedirect ();
 	LogEvents (events, r->events, sizeof (r->events));
+	LogEventFields (events, "fs.sources", r->sources, sizeof (r->sources));
 	r->stale = CM_SourcesStale ();
 	r->held_after = closes && FileHeld (held);
 	if (FS_SourcesActive ())
@@ -706,7 +751,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 	size_t		found_size = 0;
 	int			i, base = fs_gamedir_rank;
 	const char	*v;
-	qboolean	lengthonly = ArgOf (line, "lengthonly") != NULL;
+	qboolean	lengthonly = ArgOf (line, "lengthonly") != NULL, quit;
 
 	if (!CaseMount (&c, name, file, line))
 		return;
@@ -732,10 +777,11 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 	}
 	Com_EndRedirect ();
 	snprintf (closes, sizeof (closes), "%s", (v = ArgOf (line, "closes")) ? v : "");		// ArgOf's value is overwritten by the next
+	quit = ArgOf (line, "quit") != NULL;
 	if ((v = ArgOf (line, "then")) != NULL && c.assets)
-		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, &then);
+		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, quit, &then);
 	if ((v = ArgOf (line, "later")) != NULL && then.done)
-		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, &later);
+		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, false, &later);
 	CaseEnd (&c);
 	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", c.stats);
 	if (c.assets && then.done)
@@ -744,6 +790,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 			then.stale, then.held_before, then.held_after);
 		WriteQuoted ("reassembled", then.console);
 		WriteQuoted ("events", then.events);
+		WriteQuoted ("sources", then.sources);
 		if (later.done)
 		{
 			fprintf (results, " later=\"%s\" laterreturned=%d laterheld=%d%d", later.found ? later.found : "-", later.returned,

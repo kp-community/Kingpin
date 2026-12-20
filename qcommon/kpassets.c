@@ -81,6 +81,7 @@ static int					assembled;			// there is an assembled list
 static int					assembling;			// AssetSourcesAssembling calls are running
 static int					assembling_handle;	// the registration being called, 0 when none
 static int					last_group;			// the negative keys of inserted entries count down from here
+static fssourcesstats_t		last_stats;			// the last assembly's counts (FS_SourcesStats)
 
 static readframe_t			reads[MAX_READS];
 static int					read_depth;
@@ -427,22 +428,64 @@ static void CallAssembling (const registration_t *r)
 	assembling_handle = 0;
 }
 
+// a refusal of an insert or a move during an assembly: counted for the assembly's event, answers 0
+static int Refused (void)
+{
+	last_stats.refused++;
+	return 0;
+}
+
+// the counts of the assembly that has just been laid down
+static void CountList (void)
+{
+	int		i;
+
+	last_stats.entries = num_entries;
+	last_stats.modules = num_module_sources;
+	for (i = 0; i < num_entries; i++)
+	{
+		if (!entries[i].owner)
+			continue;
+		if (entries[i].kind == KP_ASSETSOURCE_FOLDER)
+			last_stats.folders++;
+		else if (entries[i].kind == KP_ASSETSOURCE_PACK)
+			last_stats.packs++;
+	}
+	for (i = 0; i < num_regs; i++)
+	{
+		if (regs[i].handle)
+			last_stats.registrations++;
+	}
+}
+
+void FS_SourcesStats (fssourcesstats_t *stats)
+{
+	*stats = last_stats;
+}
+
 void FS_AssembleSources (void)
 {
 	int		i, n;
+	double	t0;
 
 	if (calls)
 	{
 		Com_Printf ("asset sources: an assembly is not started during an assembly or a source's call\n");
 		return;
 	}
+	memset (&last_stats, 0, sizeof(last_stats));
 	if (NothingToAssemble ())
 		return;
+	t0 = KPLog_Time ();
+	last_stats.ran = 1;
 	Changing ();
 	assembled = 0;
 	ClearEntries ();
 	if (!num_regs || !LoadUpstream ())
+	{
+		last_stats.ms = KPLog_Time () - t0;
 		return;
+	}
 	Renumber ();
 	assembled = 1;
 	// a registration made during the calls takes part at the next assembly; none is removed during them
@@ -451,6 +494,8 @@ void FS_AssembleSources (void)
 	for (i = 0; i < n; i++)
 		CallAssembling (&regs[i]);
 	assembling = 0;
+	CountList ();
+	last_stats.ms = KPLog_Time () - t0;
 }
 
 void FS_SourcesDrop (void)
@@ -622,11 +667,11 @@ static int CopySource (entry_t *e, const kpassetsource_t *source)
 	return 1;
 }
 
-int KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
+static int InsertModuleSource (int index, const kpassetsource_t *source, void *user)
 {
 	entry_t	e;
 
-	if (!InAssembly ("KP_AssetSourceInsert") || !RoomAt (index))
+	if (!RoomAt (index))
 		return 0;
 	memset (&e, 0, sizeof(e));
 	e.kind = KP_ASSETSOURCE_MODULE;
@@ -642,6 +687,13 @@ int KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
 	return 1;
 }
 
+int KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
+{
+	if (!InAssembly ("KP_AssetSourceInsert"))
+		return 0;
+	return InsertModuleSource (index, source, user) || Refused ();
+}
+
 // a folder or a pack file, opened by upstream's own code with its own checks (the path's too), and put in at index. The entry
 // joins the group of its neighbours when both are of one group, else it is a group of its own. It is the list's from then on:
 // the list hands it to Unmount when it leaves the list (the next assembly, the drop of the list, its registration's removal)
@@ -651,7 +703,7 @@ static int InsertPath (int kind, int index, const char *path, int origin)
 	entry_t				e;
 	const char			*what = kind == KP_ASSETSOURCE_PACK ? "KP_AssetSourceInsertPack" : "KP_AssetSourceInsertFolder";
 
-	if (!InAssembly (what) || !RoomAt (index))
+	if (!RoomAt (index))
 		return 0;
 	if (!OriginOK (origin))
 	{
@@ -681,20 +733,22 @@ static int InsertPath (int kind, int index, const char *path, int origin)
 
 int KP_AssetSourceInsertFolder (int index, const char *path, int origin)
 {
-	return InsertPath (KP_ASSETSOURCE_FOLDER, index, path, origin);
+	if (!InAssembly ("KP_AssetSourceInsertFolder"))
+		return 0;
+	return InsertPath (KP_ASSETSOURCE_FOLDER, index, path, origin) || Refused ();
 }
 
 int KP_AssetSourceInsertPack (int index, const char *path, int origin)
 {
-	return InsertPath (KP_ASSETSOURCE_PACK, index, path, origin);
+	if (!InAssembly ("KP_AssetSourceInsertPack"))
+		return 0;
+	return InsertPath (KP_ASSETSOURCE_PACK, index, path, origin) || Refused ();
 }
 
-int KP_AssetSourceMove (int from, int to)
+static int MoveEntry (int from, int to)
 {
 	entry_t	e;
 
-	if (!InAssembly ("KP_AssetSourceMove"))
-		return 0;
 	if (from < 0 || from >= num_entries || to < 0 || to >= num_entries)
 	{
 		Com_Printf ("asset sources: a move from %d to %d is outside the list (0 to %d)\n", from, to, num_entries - 1);
@@ -711,6 +765,13 @@ int KP_AssetSourceMove (int from, int to)
 	entries[to] = e;
 	Renumber ();
 	return 1;
+}
+
+int KP_AssetSourceMove (int from, int to)
+{
+	if (!InAssembly ("KP_AssetSourceMove"))
+		return 0;
+	return MoveEntry (from, to) || Refused ();
 }
 
 // ---- lookups ----

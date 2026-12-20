@@ -73,6 +73,20 @@ typedef struct
 
 void	FS_SourcesSetUpstream (const fsupstream_t *upstream);	// files.c: the list and its reads; NULL: no upstream entries
 void	FS_AssembleSources (void);	// files.c and common.c: lay down upstream's list and call the registrations
+// what the last FS_AssembleSources did, for the fs.sources event (files.c): ran is 0 when it built nothing (no registration, none
+// standing, or a call inside an assembly), so there is nothing to tell
+typedef struct
+{
+	int		ran;			// 1 when the assembly ran
+	int		entries;		// the list's size
+	int		modules;		// module sources in it
+	int		folders;		// folders and packs the registrations inserted
+	int		packs;
+	int		registrations;	// registrations called
+	int		refused;		// inserts and moves refused during it
+	double	ms;				// seconds the assembly took: upstream's list and the registrations' calls
+} fssourcesstats_t;
+void	FS_SourcesStats (fssourcesstats_t *stats);
 void	FS_SourcesDrop (void);		// files.c: there is no assembled list (before upstream's entries are freed); what modules mounted is unmounted
 int		FS_SourcesActive (void);	// 1 while there is an assembled list
 int		FS_SourcesBusy (void);		// 1 during an assembly, a source's call or the modules' notification: a game-folder change is refused

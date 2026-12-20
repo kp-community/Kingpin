@@ -396,11 +396,46 @@ static void test_registration (void)
 
 static void test_no_registration (void)
 {
+	fssourcesstats_t	stats;
+
 	Setup ();
 	FS_SourcesSetChangeHook (Hook);
 	Assemble (NULL);
 	TEST_CHECK (!FS_SourcesActive () && hook_calls == 0 && ev[0] == 0);
 	TEST_CHECK (KP_AssetSourceCount () == 0);
+	FS_SourcesStats (&stats);
+	TEST_CHECK (!stats.ran);		// nothing was assembled: nothing to tell
+	Clean ();
+}
+
+// ---- the counts of an assembly (the fs.sources event) ----
+
+static void Script_Stats (void)
+{
+	if (!FirstOnly ())
+		return;
+	TEST_CHECK (KP_AssetSourceInsertPack (0, "m", KP_ORIGIN_LOCAL));
+	TEST_CHECK (KP_AssetSourceInsertFolder (1, "m", KP_ORIGIN_LOCAL));
+	TEST_CHECK (Ins (0, &ma));
+	TEST_CHECK (!KP_AssetSourceInsertPack (99, "m", KP_ORIGIN_LOCAL));	// outside the list: refused, and counted
+	TEST_CHECK (!KP_AssetSourceMove (-1, 0));
+}
+
+static void test_stats (void)
+{
+	fssourcesstats_t	stats;
+
+	Setup ();
+	Up_Set ("p1 f1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0 && Reg ("B") > 0);
+	Assemble (Script_Stats);
+	FS_SourcesStats (&stats);
+	TEST_CHECK (stats.ran && stats.entries == 5 && stats.modules == 1 && stats.folders == 1 && stats.packs == 1);
+	TEST_CHECK (stats.registrations == 2 && stats.refused == 2);
+	Assemble (NULL);		// the next assembly counts afresh
+	FS_SourcesStats (&stats);
+	TEST_CHECK (stats.ran && stats.entries == 2 && stats.modules == 0 && stats.refused == 0);
 	Clean ();
 }
 
@@ -2101,6 +2136,7 @@ TEST_LIST = {
 	{ "reassembly_twice", test_reassembly_twice },
 	{ "registration", test_registration },
 	{ "no_registration", test_no_registration },
+	{ "stats", test_stats },
 	{ "order", test_order },
 	{ "info_text", test_info_text },
 	{ "info_and_outside", test_info_and_outside },

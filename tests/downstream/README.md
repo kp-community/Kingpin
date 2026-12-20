@@ -57,7 +57,8 @@ and `KP_AssetSourceInsertPack` for a folder and a pack that are not there (both 
 `default.cfg` (before start-up's second assembly: it returns 1, with no call of any module) and after the game-folder change (each
 module's `AssetSourcesAssembling`, then `AssetSourcesChanged`, and no `GameFolderChanged`), and the refusals from the two
 notifications; the engine test runs it at the end of the demo (the renderer parts hear before the engine parts) and the refusal
-from `MapRegistering`. `HudDrawing` needs a drawn scene, which the demo has none of: the client scene `reassemble_hud` covers it.
+from `MapRegistering`. Both check the `fs.sources` events of the structured log (why, result, problem of a refusal and the counts, not
+the times: one for each assembly, a reassembly taken in by start-up's second as `later`, and none in a build without modules). `HudDrawing` needs a drawn scene, which the demo has none of: the client scene `reassemble_hud` covers it.
 
 Both engine parts register a frame event in `Startup` (the first module a FrameDrawn, the second a HudDrawing) and
 neither removes it at `Shutdown`. `downstream.dedicated` and `downstream.engine` run with `log_level debug` and check that

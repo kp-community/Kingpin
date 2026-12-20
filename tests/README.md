@@ -1086,7 +1086,8 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   (`length`, `loopstart`, `speed`, `width`, and `console`, what was printed). A server scenario with an `assets` line (a spec)
   has the same registration lay the sources before the server starts (`Scenario.sources` in `server/svscenes.py`).
   `vfs` with `then=SPEC` makes SPEC the host's spec after the first lookups, calls `KP_AssetSourcesReassemble` (`returned`,
-  `reassembled`: what it printed; `events`: the names of the log's events it made, in order; `stale`: the collision map is marked to
+  `reassembled`: what it printed; `events`: the names of the log's events it made, in order; `sources`: the fields of its
+  `fs.sources` events but the times (`quit=1` makes it as the quit has begun, so it is refused); `stale`: the collision map is marked to
   read its file again; `held`: with `closes=FILE`, whether that file was held open before and after the call) and asks the names
   again (`then`); `later=SPEC` does it once more (`later`, `laterreturned`, `laterheld`). `sound_model` has the player's model sound
   looked for (`S_RegisterSexedSound`), reassembles with a source that brings it, and looks again (`before`, `after`: the names of

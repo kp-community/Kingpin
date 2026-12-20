@@ -775,6 +775,7 @@ FILESYSTEM
 */
 
 void	FS_InitFilesystem (void);
+void	FS_AssembleStartup (const char *why);	// the asset sources' assembly of start-up: why is "startup" or "config" (the fs.sources event)
 void	FS_SetGamedir (char *dir);
 const char	*FS_GamedirProblem (const char *dir);	// why dir cannot be the game directory (a path, control characters, a leading dot or trailing dot or space, a Windows device name, too long), NULL when it can
 char	*FS_Gamedir (void);
@@ -1025,7 +1026,7 @@ void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_SourcesChange (void);		// before the asset sources change: the sounds stop and are freed (CL_GamedirChange calls it)
 const char *CL_SourcesProblem (void);	// why a reassembly of the asset sources is refused now, or NULL
 void CL_SourcesChanged (void);		// after the asset sources have changed: frees the images; a map in play is registered again
-void CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once
+int CL_ReloadSounds (void);		// after a reassembly: with a map in play every named sound loads again at once; the number loaded, -1 with no map in play
 void CL_Drop (void);
 void CL_DrawingReset (void);	// after an error's jump: no frame is being drawn
 void CL_Shutdown (void);

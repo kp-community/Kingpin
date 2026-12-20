@@ -35,6 +35,7 @@ Every engine process runs with noudp 1 and ip 127.0.0.1."""
 
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -160,6 +161,33 @@ def shutdown_lines(lines: list[str]) -> list[str]:
     return out
 
 
+# the fs.sources events a run makes, in order (why, result and the fields after them, as sources_problem takes them):
+# the two assemblies of start-up, a reassembly asked for before the second (taken in by it), the ones asked for from
+# AssetSourcesChanged and GameFolderChanged during the change of game folder (refused), the change, and a reassembly
+# carried out
+TAIL = r"server=\d warnings=\d+ errors=0"
+CHANGE_REFUSED = 'reassemble refused problem="while the modules are told of a change of the sources" ' + TAIL
+DEDICATED_SOURCES = [
+    "startup done",
+    r"reassemble later server=\d warnings=0 errors=0",
+    "config done",
+    CHANGE_REFUSED,
+    CHANGE_REFUSED,
+    "gamedir done",
+    r"reassemble done server=\d",
+]
+# the demo's map registration asks for one (refused), the demo's end has one carried out
+ENGINE_SOURCES = [
+    "startup done",
+    "config done",
+    'reassemble refused problem="during a map registration" ' + TAIL,
+    r"reassemble done server=\d",
+    CHANGE_REFUSED,
+    CHANGE_REFUSED,
+    "gamedir done",
+]
+
+
 def frame_problem(lines: list[str], modules: list[str]) -> str | None:
     """None when upstream removed the registrations each module left (a frame event, asset sources), right after that
     module's Shutdown call (the server runs with developer and verbose set); a build without modules prints no such
@@ -184,6 +212,36 @@ def layer_problem(lines: list[str], modules: list[str]) -> str | None:
     if len(got) == 1 and shut and first and shut[0] < got[0] < first[0]:
         return None
     return f"the screen layer's removal ({LAYER_REMOVED!r}) is not between the modules' Shutdown lines"
+
+
+def sources_events(lines: list[str]) -> list[str]:
+    """the fs.sources events of the structured log, in order, with their times (ms, assemble_ms, sounds_ms) left out"""
+    out = []
+    for line in lines:
+        _, found, text = line.partition(" ev=fs.sources ")
+        if found:
+            out.append(" ".join(f for f in text.split(" ") if not f.partition("=")[0].endswith("ms")))
+    return out
+
+
+def sources_problem(lines: list[str], modules: list[str], want: list[str]) -> str | None:
+    """None when the log holds one fs.sources event for each assembly that did something, as want says (why result, and
+    for a refusal its problem; each a regular expression of the event's fields after those): a build without modules has
+    no registration, so no list and no event"""
+    got = sources_events(lines)
+    if not modules:
+        return None if not got else "a build without modules logged fs.sources: " + " | ".join(got)
+    n = len(modules)
+    done = rf"entries=\d+ modules=\d+ folders=0 packs=0 registrations={n} refused=\d+ warnings=\d+ errors=0"
+    pats = []
+    for w in want:
+        why, result, extra = [*w.split(" ", 2), ""][:3]
+        if result == "done":
+            extra = f"{extra} {done}".strip()
+        pats.append(rf"why={why} result={result} {extra}".rstrip())
+    if len(got) == len(pats) and all(re.fullmatch(p, g) for p, g in zip(pats, got, strict=True)):
+        return None
+    return "fs.sources events: want " + " | ".join(pats) + ", got " + " | ".join(got)
 
 
 def each(modules: list[str], call: str, *, reverse: bool = False) -> list[str]:
@@ -289,7 +347,7 @@ def dedicated(a: argparse.Namespace, modules: list[str]) -> int:
     if code != 0:
         print(f"modules dedicated: FAIL: the server ended with {code!r}, not 0")
         return 1
-    problem = dedicated_problem(c.output, log, modules)
+    problem = dedicated_problem(c.output, log, modules) or sources_problem(log, modules, DEDICATED_SOURCES)
     if problem:
         print(f"modules dedicated: FAIL: {problem}")
         return 1
@@ -372,7 +430,12 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
     structured = out / LOG
     log_lines = structured.read_text(errors="replace").splitlines() if structured.is_file() else []
     places = ["mapregistering", *CHANGE_PLACES] if modules else []
-    problem = frame_problem(log_lines, modules) or layer_problem(log_lines, modules) or refusal_problem(lines, places)
+    problem = (
+        frame_problem(log_lines, modules)
+        or layer_problem(log_lines, modules)
+        or refusal_problem(lines, places)
+        or sources_problem(log_lines, modules, ENGINE_SOURCES)
+    )
     if problem:
         print(f"modules engine: FAIL: {problem} (see {structured} and {log})")
         return 1

@@ -65,7 +65,7 @@ void S_ReverbListener (qboolean on, vec3_t org, qboolean underwater);
 void S_BeginRegistration (void);
 struct sfx_s *S_RegisterSound (char *sample);
 void S_EndRegistration (void);
-void S_LoadAllSounds (void);	// loads every named sound that is not loaded, on the calling thread
+int S_LoadAllSounds (void);	// loads every named sound that is not loaded, on the calling thread; how many it loaded
 void S_FreeSounds (void);		// frees every sound's data and set and the model sounds' cache; the names stay, and each loads again when it next plays
 
 struct sfx_s *S_FindName (char *name, qboolean create);

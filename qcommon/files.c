@@ -1706,6 +1706,71 @@ void FS_ExecAutoexec (void)
 
 /*
 ================
+The fs.sources event: one wide event for an assembly of the asset sources, when it and what it set going are done. It carries the
+time of the whole thing and of the list's build, the list's counts, the refusals of inserts and moves, and the warnings and
+errors it caused. With no registration there is no list and no event
+================
+*/
+typedef struct
+{
+	double		t0;
+	unsigned	warn0, err0;
+} sourcesmark_t;
+
+static void SourcesBegin (sourcesmark_t *mark)
+{
+	mark->t0 = KPLog_Time ();
+	mark->warn0 = KPLog_Count (LL_WARN);
+	mark->err0 = KPLog_Count (LL_ERROR);
+}
+
+// head: the fields after result (problem, server); tail: the fields before warnings (sounds); counts: the assembly's own counts
+static void SourcesEvent (const sourcesmark_t *mark, const char *why, const char *result, const char *head, const char *tail, int counts)
+{
+	char				list[160];
+	fssourcesstats_t	stats;
+	int					ms = (int)((KPLog_Time () - mark->t0) * 1000.0 + 0.5);
+
+	list[0] = 0;
+	if (counts)
+	{
+		FS_SourcesStats (&stats);
+		Com_sprintf (list, sizeof(list), " assemble_ms=%d entries=%d modules=%d folders=%d packs=%d registrations=%d refused=%d",
+			(int)(stats.ms * 1000.0 + 0.5), stats.entries, stats.modules, stats.folders, stats.packs, stats.registrations, stats.refused);
+	}
+	KPLOG (LA_FS, strcmp (result, "refused") ? LL_INFO : LL_WARN, "fs.sources", "why=%s result=%s%s ms=%d%s%s warnings=%u errors=%u",
+		why, result, head, ms, list, tail, KPLog_Count (LL_WARN) - mark->warn0, KPLog_Count (LL_ERROR) - mark->err0);
+}
+
+// the event of an assembly that has just run; nothing when it built nothing
+static void SourcesAssembled (const sourcesmark_t *mark, const char *why, const char *head, const char *tail)
+{
+	fssourcesstats_t	stats;
+
+	FS_SourcesStats (&stats);
+	if (stats.ran)
+		SourcesEvent (mark, why, "done", head, tail, 1);
+}
+
+/*
+================
+FS_AssembleStartup
+
+The assembly of start-up (why is "startup" for the first, "config" for the second)
+================
+*/
+void FS_AssembleStartup (const char *why)
+{
+	sourcesmark_t	mark;
+
+	SourcesBegin (&mark);
+	FS_AssembleSources ();
+	SourcesAssembled (&mark, why, "", "");
+}
+
+
+/*
+================
 FS_SourcesChanged
 
 What follows a change of the asset sources: the client frees its images (the renderer parts are told) and loads its sounds again,
@@ -1733,6 +1798,7 @@ modules are told of the folder. A reassembly asked for while they are told is re
 void FS_SetGamedir (char *dir)
 {
 	searchpath_t	*next;
+	sourcesmark_t	mark;
 	const char		*name, *problem;
 
 	problem = FS_SourcesBusy () ? "the asset sources are being assembled, asked or changed" : FS_GamedirProblem (dir);
@@ -1783,11 +1849,13 @@ void FS_SetGamedir (char *dir)
 		FS_AddHomeDirectory (dir);
 	}
 	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
+	SourcesBegin (&mark);
 	FS_AssembleSources ();	// the registrations lay their sources over the new folder's, before anything is loaded from it
 	FS_SourcesChanged ();
 	FS_SourcesNotifying (1);
 	KP_ModulesGameFolderChanged ();
 	FS_SourcesNotifying (0);
+	SourcesAssembled (&mark, "gamedir", "", "");
 }
 
 
@@ -1803,26 +1871,39 @@ with one line
 */
 int KP_AssetSourcesReassemble (void)
 {
-	const char	*problem;
-	int			answer;
+	sourcesmark_t		mark;
+	const char			*problem;
+	char				head[256], tail[64];
+	double				t;
+	int					answer, sounds;
 
+	SourcesBegin (&mark);
 	answer = FS_SourcesReassembly (CL_SourcesProblem (), &problem);
 	if (answer == FS_RA_LATER)
 	{
 		Com_DPrintf ("asset sources: a reassembly is %s\n", problem);
+		Com_sprintf (head, sizeof(head), " server=%d", Cmd_FromServer () ? 1 : 0);
+		SourcesEvent (&mark, "reassemble", "later", head, "", 0);
 		return 1;
 	}
 	if (answer == FS_RA_REFUSED)
 	{
 		Com_Printf ("asset sources: a reassembly is refused %s\n", problem);
+		Com_sprintf (head, sizeof(head), " problem=%s server=%d", KPLog_Q (problem), Cmd_FromServer () ? 1 : 0);
+		SourcesEvent (&mark, "reassemble", "refused", head, "", 0);
 		return 0;
 	}
 
-	KPLOG (LA_FS, LL_INFO, "fs.sources.reassemble", "server=%d", Cmd_FromServer () ? 1 : 0);
 	CL_SourcesChange ();
 	FS_AssembleSources ();
-	CL_ReloadSounds ();		// before the modules are told: what they ask of a sound finds the new list's data
+	tail[0] = 0;
+	t = KPLog_Time ();
+	sounds = CL_ReloadSounds ();		// before the modules are told: what they ask of a sound finds the new list's data
+	if (sounds >= 0)
+		Com_sprintf (tail, sizeof(tail), " sounds=%d sounds_ms=%d", sounds, (int)((KPLog_Time () - t) * 1000.0 + 0.5));
 	FS_SourcesChanged ();
+	Com_sprintf (head, sizeof(head), " server=%d", Cmd_FromServer () ? 1 : 0);
+	SourcesAssembled (&mark, "reassemble", head, tail);
 	return 1;
 }
 
