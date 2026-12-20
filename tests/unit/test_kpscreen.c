@@ -2098,10 +2098,10 @@ static void test_menu_entry_registration (void)
 static void test_control_registration (void)
 {
 	static const char *const known[] = { "ex_a", "kpx_a", "+ex_b", "-ex_b", "+ex_c", "kp_x", "KP_x", "x_a", "ex",
-		"exampleab_c", "ex_a b", "ex_a;b", "ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"exampleab_c", "ex_a b", "ex_a;b", "ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		"-ex_d", "ex_e", "ex_f", "ex_g", "ex_h", "ex_i", "ex_", "1x_a", NULL };
 	static const char *const bad[] = { "-ex_b", "kp_x", "KP_x", "x_a", "ex", "exampleab_c", "ex_a b", "ex_a;b",
-		"ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "+ex_c", "-ex_d", "ex_", "1x_a", "ex_zz", "+ex_zz",
+		"ex_a\"b", "ex_a\n", "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "+ex_c", "-ex_d", "ex_", "1x_a", "ex_zz", "+ex_zz",
 		"", NULL };
 	kpcontrol_t	c = { KPCONTROL_INIT, .label = "vote yes", .command = "ex_a" };
 	char		command[16] = "ex_a";
@@ -2125,6 +2125,27 @@ static void test_control_registration (void)
 		c.command = bad[i];
 		TEST_CHECK_ (Control_Refused (&c), "%s refused", bad[i]);
 	}
+
+	// the longest command, 31 characters, is taken; the line for a refused one stops at the first character that is not
+	// printable, and at 40 characters
+	c.command = "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+	h[0] = KP_ControlAdd (&c);
+	TEST_CHECK (h[0] > 0);
+	KP_ControlRemove (h[0]);
+	fake_log[0] = 0;
+	c.command = "ex_a\x01zz\n";
+	TEST_CHECK (Control_Refused (&c));
+	TEST_CHECK (!strcmp (fake_log, "screen layers: the command ex_a... is not prefix_name or +prefix_name of at most 31 "
+		"characters, so the control is refused\n"));
+	fake_log[0] = 0;
+	c.command = "ex_a\xc3\xa9";
+	TEST_CHECK (Control_Refused (&c));
+	TEST_CHECK (!strncmp (fake_log, "screen layers: the command ex_a... is not ", 42));
+	fake_log[0] = 0;
+	c.command = "ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa";		// 32 characters: refused by length
+	TEST_CHECK (Control_Refused (&c));
+	TEST_CHECK (!strcmp (fake_log, "screen layers: the command ex_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not prefix_name or "
+		"+prefix_name of at most 31 characters, so the control is refused\n"));
 
 	// accepted; the command is copied; one name is a control once, whatever its case
 	c.command = command;

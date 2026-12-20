@@ -2441,12 +2441,14 @@ def menu_options_entry_declined() -> Scene:
         "host_key esc",
         "host_menu",
         "host_layer",
+        "paused",
         "host_key esc",
         "host_menu",
         "host_key esc",
         "host_menu",
     )
     s.prints += [
+        '"paused" is "1"',  # the game stays paused while the layer is over the options menu
         "host_menu depth 2 keys menu",  # the main menu over the layer that declined Escape
         "host_menu depth 3 keys menu",  # the options menu over the main menu
         # the layer is popped from under the menus (once) and pushed over the options menu
@@ -2517,6 +2519,9 @@ def menu_keys_module() -> Scene:
         "bind z",
         "host_key d_arrow b_space",
         "bind x",
+        "host_key enter",  # the key for the held-down command bound again, through the menu
+        "host_key x",
+        "bind x",
         "host_menuline remove control 0",
         "host_key u_arrow enter",
         "host_key q",
@@ -2526,6 +2531,7 @@ def menu_keys_module() -> Scene:
         "host_key esc",
         "bind v +host_ctl_y",
         "host_key v",
+        "host_key x",
     )
     s.prints += [
         'host_menuline control "vote yes" host_ctl_x control "zoom" +host_ctl_y',
@@ -2535,11 +2541,47 @@ def menu_keys_module() -> Scene:
         '"w" = ""',
         '"z" = "host_ctl_x"',
         '"x" = ""',  # Backspace on the second line
+        '"x" = "+host_ctl_y"',  # bound again, through the menu
         '"q" is not bound',  # the first line was removed: Enter and a key bind nothing
         "+host_ctl_y",  # the key held down runs the command, and its release the - command
         "-host_ctl_y",
     ]
-    s.never += ['"q" = "']
+    # the line removed: Backspace clears nothing, and the key bound to its command stays bound
+    s.never += ['"q" = "', '"z" = ""', '"z" is not bound']
+    return s
+
+
+@scene
+def menu_keys_module_shrunk() -> Scene:
+    """Customize Controls opened with six lines a module adds and closed with the cursor on the last, the lines removed,
+    and opened again with Backspace in the same batch of commands, before the menu is drawn: the cursor is on a line that
+    is there, and nothing is dereferenced that is not."""
+    s = new(menu_keys_module_shrunk, frames=300)
+    con(
+        s,
+        140,
+        'host_menuline control "abcdefghijklmnopqrstuvwx" host_ctl_x',
+        'host_menuline control "ABCDEFGHIJKLMNOPQRSTUVWX" +host_ctl_y',
+        'host_menuline control "0123456789 0123456789 01" host_ctl_a',
+        'host_menuline control "a long line of 24 chars!" host_ctl_b',
+        'host_menuline control "zzzzzzzzzzzzzzzzzzzzzzzz" host_ctl_c',
+        'host_menuline control "WWWWWWWWWWWWWWWWWWWWWWWW" host_ctl_d',
+        "menu_keys",
+        "host_key u_arrow",
+        "host_menu",
+        "host_key esc",
+        "host_menuline remove control 0",
+        "host_menuline remove control 1",
+        "host_menuline remove control 2",
+        "host_menuline remove control 3",
+        "host_menuline remove control 4",
+        "host_menuline remove control 5",
+        "menu_keys; host_key b_space",
+        "host_menu",
+        "host_key esc",
+        "host_menu",
+    )
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game"]
     return s
 
 
