@@ -2144,8 +2144,8 @@ static void test_control_refused (void)
 	fake_log[0] = 0;
 	c.command = "ex_a\x01zz\n";
 	TEST_CHECK (Control_Refused (&c));
-	TEST_CHECK (!strcmp (fake_log, "screen layers: the command ex_a... is not prefix_name or +prefix_name of at most 31 "
-		"characters, so the control is refused\n"));
+	TEST_CHECK (!strcmp (fake_log, "screen layers: the command ex_a... is not prefix_name or +prefix_name of at most "
+		"31 characters, so the control is refused\n"));
 	fake_log[0] = 0;
 	c.command = "ex_a\xc3\xa9";
 	TEST_CHECK (Control_Refused (&c));
@@ -2379,7 +2379,8 @@ static void test_menu_lines_detach (void)
 	TEST_CHECK (strcmp (fake_log, "screen layers: 1 layers, 1 menu entries, 1 controls of module 0 removed\n") == 0);
 	TEST_CHECK (!KP_ScreenLayerStacked (layer[0]) && KP_MenuEntryLine (1, &el) && !KP_MenuEntryLine (2, &el));
 	TEST_CHECK (KP_ControlLine (2, &cl) && !KP_ControlLine (3, &cl));
-	TEST_CHECK (KP_MenuEntryLine (0, &el) && !strcmp (el.label, "e") && KP_ControlLine (0, &cl) && !strcmp (cl.command, "ex_b"));
+	TEST_CHECK (KP_MenuEntryLine (0, &el) && !strcmp (el.label, "e"));
+	TEST_CHECK (KP_ControlLine (0, &cl) && !strcmp (cl.command, "ex_b"));
 	fake_log[0] = 0;
 	fake_detach (2);
 	TEST_CHECK (strcmp (fake_log, "screen layers: 0 layers, 0 menu entries, 1 controls of module 2 removed\n") == 0);

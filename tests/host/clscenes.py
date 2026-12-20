@@ -2554,8 +2554,8 @@ def menu_keys_module() -> Scene:
 @scene
 def menu_keys_module_shrunk() -> Scene:
     """Customize Controls opened with six lines a module adds and closed with the cursor on the last, the lines removed,
-    and opened again with Backspace in the same batch of commands, before the menu is drawn: the cursor is on a line that
-    is there, and nothing is dereferenced that is not."""
+    and opened again with Backspace in the same batch of commands, before the menu is drawn: the cursor is on a line
+    that is there."""
     s = new(menu_keys_module_shrunk, frames=300)
     con(
         s,
