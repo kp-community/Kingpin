@@ -728,6 +728,13 @@ static menuaction_s		s_keys_module_actions[KP_MAX_CONTROLS];
 static menuseparator_s	s_keys_module_gap;
 static int				s_keys_module_count;
 
+// with more lines than fit above the status bar (at 640x480 upstream's and 7 of the module's), the menu scrolls: the
+// menu's first and nshown are the window, and its y is s_keys_top less the rows above the window
+static int				s_keys_top;		// the menu's y when it is built
+static int				s_keys_rows;	// the lines that fit above the status bar
+
+_Static_assert( NUM_BINDNAMES + 1 + KP_MAX_CONTROLS <= MAXMENUITEMS, "the controls menu's lines fit a menu" );
+
 // the command that keys are bound to on a line
 static char *M_LineCommand( int index )
 {
@@ -777,6 +784,86 @@ static void Keys_AddModuleLines( void )
 		Keys_AddLine( &s_keys_module_actions[j], NUM_BINDNAMES + j, NUM_BINDNAMES + 1 + j, s_keys_module[j].label );
 }
 
+// whether the lines scroll: a module added a line and they do not fit above the status bar
+static qboolean Keys_Scrolls( void )
+{
+	return s_keys_module_count && s_keys_menu.nitems > s_keys_rows;
+}
+
+// the window of lines shown: all of them when they fit or no module added a line, else the cursor's line and the
+// window (a whole screen of lines, or fewer at the end) around it
+static void Keys_Window( void )
+{
+	menuframework_s *m = &s_keys_menu;
+
+	if ( !Keys_Scrolls() )
+	{
+		m->first = m->nshown = 0;
+		m->y = s_keys_top;
+		return;
+	}
+
+	if ( m->cursor < m->first )
+		m->first = m->cursor;
+	else if ( m->cursor >= m->first + s_keys_rows )
+		m->first = m->cursor - s_keys_rows + 1;
+	if ( m->first > m->nitems - s_keys_rows )
+		m->first = m->nitems - s_keys_rows;
+	if ( m->first < 0 )
+		m->first = 0;
+	m->nshown = s_keys_rows;
+	m->y = s_keys_top - m->first * keys_pitch;
+}
+
+// how far a key moves the cursor when the lines scroll, 0 for any other key
+static int Keys_ScrollStep( int key )
+{
+	switch ( key )
+	{
+	case K_KP_PGUP:
+	case K_PGUP:
+		return 1 - s_keys_rows;
+	case K_KP_PGDN:
+	case K_PGDN:
+		return s_keys_rows - 1;
+	case K_KP_HOME:
+	case K_HOME:
+		return -s_keys_menu.nitems;
+	case K_KP_END:
+	case K_END:
+		return s_keys_menu.nitems;
+	case K_MWHEELUP:
+		return -MENU_WHEEL_LINES;
+	case K_MWHEELDOWN:
+		return MENU_WHEEL_LINES;
+	}
+	return 0;
+}
+
+// the keys that move the cursor by more than a line when the lines scroll: false for any other key, or when the lines
+// fit. A step that ends on an empty line goes on in its direction.
+static qboolean Keys_Scroll( int key )
+{
+	menuframework_s *m = &s_keys_menu;
+	int step, old = m->cursor;
+
+	if ( !Keys_Scrolls() )
+		return false;
+	step = Keys_ScrollStep( key );
+	if ( !step )
+		return false;
+
+	m->first += step;
+	m->cursor += step;
+	if ( m->cursor < 0 )
+		m->cursor = 0;
+	if ( m->cursor > m->nitems - 1 )
+		m->cursor = m->nitems - 1;
+	Menu_AdjustCursor( m, step < 0 ? -1 : 1 );
+	Keys_Window();
+	return m->cursor != old;
+}
+
 static void Keys_MenuInit( void )
 {
 	int i;
@@ -805,6 +892,10 @@ static void Keys_MenuInit( void )
 
 	Menu_SetStatusBar( &s_keys_menu, "enter to change, backspace to clear" );
 	Menu_Center( &s_keys_menu );
+
+	s_keys_top = s_keys_menu.y;
+	s_keys_rows = ( Menu_StatusBarTop() - s_keys_top ) / keys_pitch;
+	Keys_Window();
 }
 
 static void KeyCursorDrawFunc( menuframework_s *menu )
@@ -872,7 +963,20 @@ static void M_FindKeysForCommand (char *command, int *twokeys)
 static void Keys_MenuDraw (void)
 {
 	Menu_AdjustCursor( &s_keys_menu, 1 );
+	Keys_Window();
 	Menu_Draw( &s_keys_menu );
+
+	// lines hidden above and below, at the left end of the status bar (its centred text starts right of the middle),
+	// after Menu_Draw, whose fill would cover them. Menu_DrawChar adds M_VW() / 5 to x.
+	if ( s_keys_menu.nshown )
+	{
+		int x = -M_VW() / 5;
+
+		if ( s_keys_menu.first > 0 )
+			Menu_DrawString( x + 8, Menu_StatusBarTop(), "^" );
+		if ( s_keys_menu.first + s_keys_menu.nshown < s_keys_menu.nitems )
+			Menu_DrawString( x + 24, Menu_StatusBarTop(), "v" );
+	}
 }
 
 static const char *Keys_MenuKey( int key )
@@ -910,6 +1014,8 @@ static const char *Keys_MenuKey( int key )
 			M_UnbindCommand( M_LineCommand( item->generic.localdata[0] ) );
 		return menu_out_sound;
 	default:
+		if ( Keys_Scroll( key ) )
+			return menu_move_sound;
 		return Default_MenuKey( &s_keys_menu, key );
 	}
 }
@@ -2470,7 +2576,7 @@ JOIN SERVER MENU
 =============================================================================
 */
 #define MAX_LOCAL_SERVERS	128		// servers kept (broadcast answers, the address book and servers.txt)
-#define JS_MAX_ROWS			40		// rows on screen at most (the menu holds 64 items, 3 are fixed)
+#define JS_MAX_ROWS			40		// rows on screen at most
 #define JS_COLS				SRVL_MAX_COLS	// the most characters of one row; the row width follows the screen (js_layout, see JoinServer_MenuInit)
 #define JS_FIRST_ROW		3		// the menu items before the rows: address book, title, refresh
 
@@ -2881,11 +2987,11 @@ const char *JoinServer_MenuKey( int key )
 		break;
 	case K_MWHEELUP:
 		if (js_first > 0)
-			scroll = -3;
+			scroll = -MENU_WHEEL_LINES;
 		break;
 	case K_MWHEELDOWN:
 		if (js_first + nvis < count)
-			scroll = 3;
+			scroll = MENU_WHEEL_LINES;
 		break;
 	}
 
