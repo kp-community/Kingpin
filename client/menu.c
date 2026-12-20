@@ -884,10 +884,11 @@ static const char *Keys_MenuKey( int key )
 		if ( key != K_ESCAPE && key != '`' && M_LineListed( item->generic.localdata[0] ) )
 		{
 			char cmd[1024];
+			char *command = M_LineCommand( item->generic.localdata[0] );
 
 			// the new key replaces the command's old keys (as in MonkeyHarris's community patch)
-			M_UnbindCommand( M_LineCommand( item->generic.localdata[0] ) );
-			Com_sprintf (cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), M_LineCommand( item->generic.localdata[0] ));
+			M_UnbindCommand( command );
+			Com_sprintf (cmd, sizeof(cmd), "bind \"%s\" \"%s\"\n", Key_KeynumToString(key), command);
 			Cbuf_InsertText (cmd);
 		}
 		
