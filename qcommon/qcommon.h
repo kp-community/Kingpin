@@ -1022,8 +1022,10 @@ void CL_Init (void);
 void CL_WriteConfiguration (void);	// config.cfg of the game directory the game started with
 void CL_GamedirChange (void);		// before FS_SetGamedir changes the search path
 void CL_SourcesChange (void);		// before the asset sources change: the sounds stop and are freed (CL_GamedirChange calls it)
+const char *CL_SourcesProblem (void);	// why a reassembly of the asset sources is refused now, or NULL
 void CL_GamedirChanged (void);		// after the asset sources have changed: frees the images; a map in play loads its sounds again and is registered again
 void CL_Drop (void);
+void SCR_DrawingReset (void);	// after an error's jump (client/screen.h)
 void CL_Shutdown (void);
 void CL_Frame (int msec);
 void CL_ReadPackets (void);

@@ -562,6 +562,7 @@ void CL_PrepRefresh (void)
 	nmodels = nimages = nclients = 0;
 	Con_SetStatus (va ("Map: %s", mapname));
 	SCR_UpdateScreen ();
+	cl.map_registering = true;
 	re.BeginRegistration (mapname);
 	// the load is one wide info event at its end (map.load, below). Each phase is a debug progress marker
 	// when it ends: the ring (and so a crash report) shows how far a load that hung or crashed got
@@ -685,6 +686,7 @@ void CL_PrepRefresh (void)
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
+	cl.map_registering = false;
 
 	Con_SetStatus (NULL);
 	finish_ms = LOAD_MS (tp);		// sky, fog, casing files, freeing what the map does not use

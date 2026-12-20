@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 void	SCR_Init (void);
 
 void	SCR_UpdateScreen (void);
+int		SCR_Drawing (void);			// 1 while a frame is being drawn (inside SCR_UpdateScreen)
 
 void	SCR_SizeUp (void);
 void	SCR_SizeDown (void);

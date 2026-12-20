@@ -118,6 +118,7 @@ typedef struct
 
 	qboolean	refresh_prepped;	// false if on new level or new ref dll
 	qboolean	sound_prepped;		// ambient sounds can start
+	qboolean	map_registering;	// CL_PrepRefresh is between re.BeginRegistration and re.EndRegistration
 	qboolean	map_check;			// the asset sources changed: the map's file is to be checked against the server's checksum before it is registered again
 	qboolean	force_refdef;		// vid has changed, so we can't use a paused refdef
 

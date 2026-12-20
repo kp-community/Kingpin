@@ -954,6 +954,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 	{
 		Cbuf_Abort ();
 		FS_SourcesReset ();	// no asset source lookup or assembly is running
+		SCR_DrawingReset ();	// no frame is being drawn
 		return;			// an ERR_DROP was thrown
 	}
 

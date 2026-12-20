@@ -2669,6 +2669,25 @@ void CL_SourcesChange (void)
 
 /*
 ===============
+CL_SourcesProblem
+
+Why a reassembly of the asset sources is refused now, for the client's part of it: the line says the state; NULL when the
+client has no objection (a dedicated server has none)
+===============
+*/
+const char *CL_SourcesProblem (void)
+{
+	if (SCR_Drawing ())
+		return "while a frame is being drawn";
+	if (cl.map_registering)
+		return "during a map registration";
+	if (cls.state == ca_uninitialized && re.BeginRegistration)
+		return "while the client is starting";
+	return NULL;
+}
+
+/*
+===============
 CL_GamedirChange
 
 Before the game directory changes: the binds go back to those of main's config.cfg (after the commands already in
