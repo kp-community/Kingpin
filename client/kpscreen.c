@@ -244,7 +244,7 @@ static void FlagsText (char *out, int size, int flags)
 		!((flags & KP_LAYER_GAME) && pointer);
 
 	if (!usual)
-		snprintf (out, size, "0x%x", flags);
+		snprintf (out, size, "0x%x", (unsigned)flags);
 	else
 		snprintf (out, size, "%s%s", base, !(flags & KP_LAYER_OVER) ? "" : base[0] ? "+over" : "over");
 }
@@ -386,16 +386,21 @@ int KP_ScreenLayersNoteBegin (void)
 	return 1;
 }
 
+int KP_ScreenLayersNoted (void)
+{
+	return note.open && ( note.changed || note.engaged );
+}
+
 int KP_ScreenLayersNoteEnd (char *out, int size)
 {
-	int		result = note.changed || note.engaged;
+	int		result = KP_ScreenLayersNoted ();
 
-	if (size < 1)
-		return 0;
-	out[0] = 0;
-	if (!note.open)
-		return 0;
-	NoteText (out, size, true);
+	if (out && size > 0)
+	{
+		out[0] = 0;
+		if (note.open)
+			NoteText (out, size, true);
+	}
 	note.open = false;
 	return result;
 }
@@ -843,9 +848,11 @@ static int LayerKeyReleased (int key)
 		char	token[NOTE_TOKEN];
 
 		NoteToken (token, sizeof(token), r);
-		if (r->calls.KeyReleased)
+		qboolean	called = r->calls.KeyReleased != NULL;	// read before the call, which may remove the layer
+
+		if (called)
 			r->calls.KeyReleased (r->user, key);
-		NoteAsked (token, r->calls.KeyReleased ? "released" : "nocall", true);
+		NoteAsked (token, called ? "released" : "nocall", true);
 	}
 	return holds;
 }

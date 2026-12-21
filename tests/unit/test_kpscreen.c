@@ -1861,6 +1861,16 @@ static void test_log_note (void)
 	KP_ScreenLayersKey ('k', 0, 0);
 	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 1);
 	TEST_CHECK (strstr (text, va ("steps=layer#%d:system+over/took,layer#%d:system+over/released", b, b)) != NULL);
+	// Noted while open, and closed with no text made (the input.key event whose level is off)
+	KP_ScreenLayersNoteBegin ();
+	TEST_CHECK (KP_ScreenLayersNoted () == 0);
+	KP_ScreenLayersKey ('k', 1, 0);
+	TEST_CHECK (KP_ScreenLayersNoted () == 1);
+	TEST_CHECK (KP_ScreenLayersNoteEnd (NULL, 0) == 1);
+	TEST_CHECK (KP_ScreenLayersNoted () == 0);
+	TEST_CHECK (KP_ScreenLayersNoteBegin () == 1);		// it was closed
+	KP_ScreenLayersKey ('k', 0, 0);
+	KP_ScreenLayersNoteEnd (NULL, 0);
 	TEST_MSG ("text: %s", text);
 	TEST_CHECK (KP_ScreenLayersNoteEnd (text, sizeof(text)) == 0 && !text[0]);		// closed
 

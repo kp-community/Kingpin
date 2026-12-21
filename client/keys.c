@@ -1470,7 +1470,8 @@ limit is a typed key released after the game got the keys back (the menu closed 
 */
 static qboolean Key_LogPrivate (int key)
 {
-	return ((key >= 32 && key <= 126) || Key_KeypadKey (key) != key) && !Key_GameHasKeys ();
+	return ((key >= 32 && key <= 126) || Key_KeypadKey (key) != key || key == K_KP_SLASH || key == K_KP_MINUS
+		|| key == K_KP_PLUS) && !Key_GameHasKeys ();
 }
 
 /*
@@ -1485,9 +1486,14 @@ debug.
 static void Key_LogEvent (int key, qboolean down, int route, qboolean typed, qboolean game_before)
 {
 	char	text[KP_SCREEN_NOTE_TEXT], repeat[24];
-	int		level, noted = KP_ScreenLayersNoteEnd (text, sizeof(text));
+	int		level = (game_before && Key_GameHasKeys () && !KP_ScreenLayersNoted ()) ? LL_TRACE : LL_DEBUG;
 
-	level = (game_before && Key_GameHasKeys () && !noted) ? LL_TRACE : LL_DEBUG;
+	if (!KPLOG_ON (LA_INPUT, level))
+	{	// trace is off: the note is closed with no text made
+		KP_ScreenLayersNoteEnd (NULL, 0);
+		return;
+	}
+	KP_ScreenLayersNoteEnd (text, sizeof(text));
 	repeat[0] = 0;
 	if (down)
 		Com_sprintf (repeat, sizeof(repeat), " repeat=%d", key_repeats[key] > 1 ? key_repeats[key] - 1 : 0);

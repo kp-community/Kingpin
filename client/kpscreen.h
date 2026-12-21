@@ -46,10 +46,11 @@ See the GNU General Public License for more details.
  *                   while the character still arrives. Every auto-repeat is offered too, and a declined repeat is
  *                   dropped (it does not run the binding again). A declined press is not held: it gets no KeyReleased
  *                   and no KeyCancelled; a declined repeat of a press the layer took leaves that press held. A
- *                   KeyPressed that pushes a layer that takes input (another, or itself again) takes the layer off the
- *                   top: the KeyCancelled calls for the keys it holds, this key's among them, arrive inside that
- *                   KeyPressed, before it returns, whether it returns 1 or 0. A game-mode layer's KeyPressed that
- *                   pushes a game-mode layer cancels nothing: the layer holds the key if it returns 1.
+ *                   KeyPressed that pushes another layer that takes input takes the layer off the top: the
+ *                   KeyCancelled calls for the keys it holds, this key's among them, arrive inside that KeyPressed,
+ *                   before it returns, whether it returns 1 or 0 (pushed again itself, it keeps them). A game-mode
+ *                   layer's KeyPressed that pushes a game-mode layer cancels nothing: the layer holds the key if it
+ *                   returns 1.
  *   KeyReleased     a key went up that this layer took the press of.
  *   KeyCancelled    a key this layer received the press of will not be released to it: the window lost the input
  *                   focus, the layer left the top of the stack (popped, or another layer pushed over it; a game-mode
@@ -301,11 +302,13 @@ void	KP_ScreenLayerName (int handle, const char *name);
 // no logging, or a note of this frame is open and what happens goes into that one; a note left open by an earlier
 // frame is written first as input.aborted: Com_Error's longjmp skips the caller's End, and skips KPLog_Frame, so a
 // layer call outside a key event goes into that stale note until its frame ends). End writes the note's text into out
-// (always terminated, cut at size), "dest=.. stack=.. [steps=..] [dest_after=..] [stack_after=..]", closes it and gives
-// nonzero when a layer took a press or got a release, or the stack changed. The layer calls above (push, pop, removal,
-// clear, a module's detach) make their own note, and write it as input.layer, when none is open.
+// (always terminated, cut at size; out NULL: no text), "dest=.. stack=.. [steps=..] [dest_after=..] [stack_after=..]",
+// closes it and gives Noted's answer. Noted: nonzero while the open note has a layer that took a press or got a release,
+// or a stack change. The layer calls above (push, pop, removal, clear, a module's detach) make their own note, and write
+// it as input.layer, when none is open.
 #define KP_SCREEN_NOTE_TEXT		2304		// a note's text fits
 int		KP_ScreenLayersNoteBegin (void);
+int		KP_ScreenLayersNoted (void);
 int		KP_ScreenLayersNoteEnd (char *out, int size);
 
 #endif	// KPSCREEN_H
