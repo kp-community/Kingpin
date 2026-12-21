@@ -2727,7 +2727,7 @@ void CL_SourcesChanged (void)
 CL_ReloadSounds
 
 After a reassembly of the asset sources: with a map in play every named sound loads again at once, on this thread; a sound
-that is not in play loads when it is first started. The number of sounds loaded; -1 with no map in play
+that is not in play loads when it is first started. The number of sounds loaded (0 with no sound started); -1 with no map in play
 ===============
 */
 int CL_ReloadSounds (void)

@@ -569,6 +569,7 @@ sfx_t *S_RegisterSound (char *name)
 S_LoadAllSounds
 
 Loads the data of every named sound that is not loaded; the main thread reads each from the file system. How many it loaded
+(0 with no sound started)
 =====================
 */
 int S_LoadAllSounds (void)
@@ -576,6 +577,8 @@ int S_LoadAllSounds (void)
 	int		i, loaded = 0, had;
 	sfx_t	*sfx;
 
+	if (!sound_started)
+		return 0;
 	for (i=0, sfx=known_sfx ; i < num_sfx ; i++,sfx++)
 	{
 		if (!sfx->name[0])

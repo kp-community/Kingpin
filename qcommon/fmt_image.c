@@ -81,7 +81,7 @@ static int IMG_PNGChunksFit (const unsigned char *buf, int len)
 		length = (unsigned)buf[pos] << 24 | (unsigned)buf[pos + 1] << 16 | (unsigned)buf[pos + 2] << 8 | buf[pos + 3];
 		if (length > (unsigned)(len - pos - 8))
 			return 0;
-		if (length > (unsigned)(len - pos - 12) || !memcmp (buf + pos + 4, "IEND", 4))
+		if (len - pos < 12 || length > (unsigned)(len - pos - 12) || !memcmp (buf + pos + 4, "IEND", 4))
 			break;		// the last chunk has no room for its checksum, or is the end: the decoder stops there
 	}
 	return 1;

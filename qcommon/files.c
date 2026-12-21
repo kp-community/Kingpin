@@ -280,7 +280,7 @@ typedef struct
 	qboolean			onmain;		// the sound loader thread's search met a module source before a hit: the main thread loads
 	qboolean			serverall;	// an entry a module inserted as a server's, or a pak that arrived by download
 	int					rank;		// the game directory's (0 for a link's file)
-	char				path[MAX_OSPATH];	// a link's or a folder's file on disk
+	char				path[MAX_OSPATH * 2];	// a link's or a folder's file on disk (a folder's name is up to MAX_OSPATH - 11 and the file's name below it)
 	const char			*folder;	// a folder's: the folder
 	const pack_t		*pack;		// a pak's: the pak and the file in it
 	const packfile_t	*entry;
@@ -466,7 +466,7 @@ static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, in
 // FS_FOpenFile and FS_LoadFileFrom: the open, and the lines printed
 static int FS_OpenFileFrom (char *filename, FILE **file, int warn, int flags, fshit_t *hit)
 {
-	char	msg[MAX_OSPATH * 2 + 64];
+	char	msg[MAX_OSPATH * 3];
 	int		len;
 
 	len = FS_OpenFile (filename, file, hit, msg, sizeof(msg), flags);
@@ -564,7 +564,15 @@ int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
 		from->rank = len < 0 ? -1 : hit.rank;
 	}
 	if (hit.kind == FS_HIT_MODULE)
-		return FS_LoadModuleFile (path, &hit, buffer);
+	{
+		len = FS_LoadModuleFile (path, &hit, buffer);
+		if (from && len < 0)
+		{
+			from->kind = FS_HIT_NONE;
+			from->rank = -1;
+		}
+		return len;
+	}
 	if (!h)
 	{
 		if (buffer)
@@ -697,14 +705,14 @@ are neither.
 */
 int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 {
-	char	msg[MAX_OSPATH * 2 + 64];
+	char	msg[MAX_OSPATH * 3];
 	fshit_t	hit;
 	FILE	*h;
 	int		len;
 
 	*buffer = NULL;
 	len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), 0);
-	if (len < 0)
+	if (len == -1)
 		len = FS_OpenFile (path, &h, &hit, msg, sizeof(msg), FS_SEARCH_CONFIG);
 	if (len == -2)
 		Com_Error (ERR_FATAL, "Couldn't reopen %s", msg);
@@ -737,7 +745,7 @@ the main thread loads the sound.
 */
 int FS_LoadFileThread (char *path, void **buffer)
 {
-	char	msg[MAX_OSPATH * 2 + 64];
+	char	msg[MAX_OSPATH * 3];
 	fshit_t	hit;
 	FILE	*h;
 	int		len;
@@ -1567,30 +1575,52 @@ static int FS_UpRead (void *entry, const char *name, kpasset_t *asset)
 	return 1;
 }
 
-// the path a module named, as the game's own folders are: with no trailing '/', an absolute path as it is, any other below the
-// base folder. 1 and the result in out; else 0 and a line says why. The bound is the game folders' own, on the result
-static int FS_UpResolve (const char *path, char *out, size_t size)
+// the longest path of a folder or a pak a module named, as opened: a folder as long as a game folder (room for "/pak9.pak" under
+// it), a pak as long as its name in a searchpath_t or pack_t (MAX_OSPATH - 1; its marker ".dl" fits the buffer)
+static int FS_UpLimit (int kind)
+{
+	return kind == KP_ASSETSOURCE_PACK ? MAX_OSPATH - 1 : MAX_OSPATH - 11;
+}
+
+// the path a module named, as the game's own folders are: with no trailing '/' or '\', an absolute path as it is, any other
+// below the base folder. 1 and the result in out; else 0 and a line says why: no path, a path of separators only or a bare drive
+// ("C:"), or one over FS_UpLimit (kind) on the result
+static int FS_UpResolve (int kind, const char *path, char *out, size_t size)
 {
 	size_t		len = strlen (path);
 	int			total;
 
-	while (len && path[len - 1] == '/')
-		len--;
 	if (!len)
 	{
 		Com_Printf ("asset sources: the path is empty\n");
+		return 0;
+	}
+	while (len && (path[len - 1] == '/' || path[len - 1] == '\\'))
+		len--;
+	if (!len || (len == 2 && path[1] == ':'))
+	{
+		Com_Printf ("asset sources: the path \"%s\" is a root, not a folder or pack\n", path);
 		return 0;
 	}
 	if (FS_PathIsAbsolute (path))
 		total = snprintf (out, size, "%.*s", (int)len, path);
 	else
 		total = snprintf (out, size, "%s/%.*s", fs_basedir->string, (int)len, path);
-	if (total >= (int)size || FS_PathTooLong (out, 0))
+	if (total >= (int)size || total > FS_UpLimit (kind))
 	{
-		Com_Printf ("asset sources: the path \"%s\" has %i characters, the limit is %i\n", out, total, MAX_OSPATH - 11);
+		Com_Printf ("asset sources: the path \"%s\" has %i characters, the limit is %i\n", out, total, FS_UpLimit (kind));
 		return 0;
 	}
 	return 1;
+}
+
+// path (the names on disk) names a folder, not a file
+static qboolean FS_IsFolder (const char *path)
+{
+	qboolean	found = Sys_FindFirst ((char *)path, SFF_SUBDIR, 0) != NULL;
+
+	Sys_FindClose ();
+	return found;
 }
 
 // opens the folder or pak a module named: the path as the game's own are (the names on disk, no longer than a game folder's, no
@@ -1603,7 +1633,7 @@ static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t
 	pack_t			*pak = NULL;
 	const char		*c;
 
-	if (!FS_UpResolve (path, disk, sizeof(disk)))
+	if (!FS_UpResolve (kind, path, disk, sizeof(disk)))
 		return 0;
 	for (c = disk ; *c ; c++)
 		if ((unsigned char)*c < ' ' || *c == 0x7f)
@@ -1615,6 +1645,11 @@ static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t
 	if (!FS_FileExists (disk))
 	{
 		Com_Printf ("asset sources: %s does not exist\n", disk);
+		return 0;
+	}
+	if (kind == KP_ASSETSOURCE_FOLDER && !FS_IsFolder (disk))
+	{
+		Com_Printf ("asset sources: %s is not a folder\n", disk);
 		return 0;
 	}
 	if (kind == KP_ASSETSOURCE_PACK)

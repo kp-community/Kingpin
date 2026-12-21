@@ -131,10 +131,12 @@ See the GNU General Public License for more details.
  * that starts with '/' or a backslash, or has ':' as its second character, is absolute and is accepted as it is. A pack
  * the module has just downloaded is in FS_Gamedir () (qcommon/qcommon.h), which is the home folder's game folder where a
  * home folder is in use, not a folder below the base folder: name it by FS_Gamedir () and '/' and the file's name, an
- * absolute path. A trailing '/' is dropped. The path as the engine opens it (the base folder, '/' and the path, or the absolute path) is
- * at most 117 characters (MAX_OSPATH - 11), as the game's own folders are; a longer one is refused with one line that
- * gives it, its length and the limit. The pack is refused when it is not a pack file upstream accepts (the line says
- * why), the folder when it does not exist.
+ * absolute path. Trailing '/' and backslashes are dropped. A path that is empty, one of separators only, or a bare drive
+ * ("C:", "C:/") is refused with a line of its own. The path as the engine opens it (the base folder, '/' and the path, or the
+ * absolute path) is at most 117 characters (MAX_OSPATH - 11) for a folder, as the game's own folders are, and at most 127
+ * (MAX_OSPATH - 1) for a pack; a longer one is refused with one line that gives it, its length and the limit. A file of an
+ * inserted folder is found by any name the game allows (63 characters), whatever the folder's length. The pack is refused when it is
+ * not a pack file upstream accepts (the line says why), the folder when it does not exist or is not a folder.
  *
  * Order: the registrations' AssetSourcesAssembling calls in the order they registered (the order of the outside
  * folders in the build input), each seeing the list as the calls before it left it; the last writer wins. Lookups ask

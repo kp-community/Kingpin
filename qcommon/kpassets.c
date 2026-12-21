@@ -976,10 +976,10 @@ int FS_SourcesLoadModule (const fssourcehit_t *hit, const char *name, void *(*Al
 	calls++;
 	ok = e->source.Load (e->user, name, read, &given);
 	calls--;
-	calling_label = was;
 	PopRead ();
 	if (!ok)
 	{
+		calling_label = was;
 		Com_Printf ("asset sources: %s has %s but cannot load it\n", e->label, name);
 		return 0;
 	}
@@ -1003,6 +1003,7 @@ int FS_SourcesLoadModule (const fssourcehit_t *hit, const char *name, void *(*Al
 		e->source.Release (e->user, &given);
 		calls--;
 	}
+	calling_label = was;
 	if (!ok)
 		return 0;
 	asset->data = copy;
