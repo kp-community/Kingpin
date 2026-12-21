@@ -213,8 +213,9 @@ See the GNU General Public License for more details.
  *   they were registered. With no line registered both menus are exactly as before. Customize Controls shows the lines
  *   that fit above its status bar (at 640x480, upstream's lines and 7 controls); when there are more it scrolls: the
  *   cursor stays on the screen, PgUp and PgDn move it a screen less one line, Home and End to the first and last line
- *   (the keypad's keys as well), the mouse wheel three lines, and a ^ and a v at the left end of the status bar show
- *   that lines are hidden above or below. While a key is being chosen for a line, these keys are bound as any other.
+ *   (the keypad's keys as well), the mouse wheel three lines, and a ^ and a v at the right end of the status bar show
+ *   that lines are hidden above or below (where its text leaves room: not on a menu narrower than about 610). While a
+ *   key is being chosen for a line, these keys are bound as any other.
  *   Up to 3 entries and 64 controls, those of every registrant together (the modules' and those registered outside a
  *   module's calls); one more is refused. A layer may have more than one entry; labels are not checked for duplicates.
  *   Registration: in the module's start-up-list calls, as layers are; each line records the module whose call made it

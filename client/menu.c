@@ -853,6 +853,7 @@ static qboolean Keys_Scroll( int key )
 	if ( !step )
 		return false;
 
+	Keys_Window();		// first as the cursor has it, before the step (other keys may have moved it)
 	m->first += step;
 	m->cursor += step;
 	if ( m->cursor < 0 )
@@ -960,22 +961,31 @@ static void M_FindKeysForCommand (char *command, int *twokeys)
 	}
 }
 
+// where the status bar's text ends on the screen, centred as Menu_DrawStatusBar puts it
+static int Keys_StatusEnd( void )
+{
+	int l = s_keys_menu.statusbar ? (int)strlen( s_keys_menu.statusbar ) : 0;
+
+	return ( M_VW() / 16 - l / 2 ) * 8 + l * 8 + M_VW() / 5;
+}
+
 static void Keys_MenuDraw (void)
 {
 	Menu_AdjustCursor( &s_keys_menu, 1 );
 	Keys_Window();
 	Menu_Draw( &s_keys_menu );
 
-	// lines hidden above and below, at the left end of the status bar (its centred text starts right of the middle),
-	// after Menu_Draw, whose fill would cover them. Menu_DrawChar adds M_VW() / 5 to x.
-	if ( s_keys_menu.nshown )
+	// lines hidden above and below, at the right end of the status bar (the version is at its left end), after
+	// Menu_Draw, whose fill would cover them; left out where the centred status text would reach them (a menu narrower
+	// than about 610). Menu_DrawChar adds M_VW() / 5 to x.
+	if ( s_keys_menu.nshown && Keys_StatusEnd() <= M_VW() - 32 )
 	{
-		int x = -M_VW() / 5;
+		int x = M_VW() - M_VW() / 5;
 
 		if ( s_keys_menu.first > 0 )
-			Menu_DrawString( x + 8, Menu_StatusBarTop(), "^" );
+			Menu_DrawString( x - 32, Menu_StatusBarTop(), "^" );
 		if ( s_keys_menu.first + s_keys_menu.nshown < s_keys_menu.nitems )
-			Menu_DrawString( x + 24, Menu_StatusBarTop(), "v" );
+			Menu_DrawString( x - 16, Menu_StatusBarTop(), "v" );
 	}
 }
 
@@ -1005,6 +1015,8 @@ static const char *Keys_MenuKey( int key )
 	{
 	case K_KP_ENTER:
 	case K_ENTER:
+		if ( !M_LineListed( item->generic.localdata[0] ) )
+			return NULL;		// a control removed while the menu is open
 		KeyBindingFunc( item );
 		return menu_in_sound;
 	case K_BACKSPACE:		// delete bindings
@@ -1598,6 +1610,10 @@ void Options_MenuInit( void )
 	Options_Add( &s_options_customize_options_action, true );
 	Options_Add( &s_options_console_action, false );
 	Options_AddModuleEntries();
+
+	// fewer lines than when it was last open: the cursor stays on a line
+	if ( s_options_menu.cursor >= s_options_menu.nitems )
+		s_options_menu.cursor = s_options_menu.nitems - 1;
 
 	Menu_Center( &s_options_menu );
 }
