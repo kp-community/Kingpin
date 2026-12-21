@@ -1051,6 +1051,16 @@ int KP_AssetHas (const kpassetread_t *read, const char *name, int *length)
 	return FS_SourcesOrigin (&hit, name);
 }
 
+int KP_AssetRank (const kpassetread_t *read, const char *name)
+{
+	const readframe_t	*f = TopRead (read, "KP_AssetRank");
+	fssourcehit_t		hit;
+
+	if (!f || !name || !LookupFrom (f->start, name, 0, &hit) || hit.length < 0)
+		return 0;
+	return hit.rank;
+}
+
 int KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset)
 {
 	const readframe_t	*f = TopRead (read, "KP_AssetRead");

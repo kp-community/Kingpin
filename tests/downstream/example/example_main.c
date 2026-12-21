@@ -24,9 +24,9 @@ See the GNU General Public License for more details.
  * it reads through its read, declaring the lesser of the read's origin and its own. The command example_origin says
  * whose text runs it, and example_assets reports the two images. Like the frame event's
  * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
- * with KP_AssetSourceInfo, makes a move that changes nothing, and asks for a folder and a pack that are not there, which
- * are refused; the command example_detach reaches KP_AssetSourcesRemove (the tests do not run it: they look at the
- * registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
+ * with KP_AssetSourceInfo, makes a move that changes nothing, asks for a folder and a pack that are not there, which
+ * are refused, and asks the rank of the asset it reads from; the command example_detach reaches KP_AssetSourcesRemove
+ * (the tests do not run it: they look at the registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
  * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
  * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned; the places
  * setgame_gamefolder and setgame_sourceschanged make it change the game folder from there, which upstream refuses too
@@ -108,6 +108,8 @@ static int EXAMPLE_AssetHas (void *user, const char *name, const kpassetread_t *
 	{
 		// made of what the read gives: no more trusted than that, and no more than the module's own data (local)
 		origin = KP_AssetHas (read, "pics/example_second.tga", length);
+		if (!KP_AssetRank (read, "pics/example_second.tga"))	// a rank above 0 wherever KP_AssetHas found it
+			return 0;
 		return origin < KP_ORIGIN_LOCAL ? origin : KP_ORIGIN_LOCAL;
 	}
 	return 0;

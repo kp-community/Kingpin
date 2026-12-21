@@ -111,10 +111,14 @@ See the GNU General Public License for more details.
  * gives the bytes in upstream's memory with their origin (free them with KP_AssetFree); the source declares for what it
  * makes the lesser of that origin and its own data's. A source that passes a read's bytes on as its own Load's gives
  * them back in its Release with KP_AssetFree. KP_AssetRead returns 1 and fills asset, or 0 (not found, or read is not
- * the one given to the call now running). While a source's Has or Load runs, the engine's own lookups (FS_LoadFile and
- * the rest) find nothing and print a developer line: a source reads other sources only through its read, so that no
- * source is asked again by its own lookup and every origin it reads is known to it. Lookups during
- * AssetSourcesAssembling are refused the same way.
+ * the one given to the call now running).
+ * KP_AssetRank (read, name) gives the rank of the source that lookup finds name in (Ranks, below), or 0 where
+ * KP_AssetHas would give 0. A source compares the ranks of two names it asked through one read in one call (whether a
+ * file beside another comes from a lower group, as upstream's replacement rule asks); ranks are numbered again at each
+ * assembly, so a rank is not kept. A rank says nothing of origin.
+ * While a source's Has or Load runs, the engine's own lookups (FS_LoadFile and the rest) find nothing and print a
+ * developer line: a source reads other sources only through its read, so that no source is asked again by its own
+ * lookup and every origin it reads is known to it. Lookups during AssetSourcesAssembling are refused the same way.
  *
  * Registration: KP_AssetSourcesAdd, with the struct begun by KPASSETSOURCES_INIT; the table keeps a copy. A module makes
  * its registrations in its start-up-list calls (KP-RFC 0001 section 8.2) and uses what it registered later through the
@@ -295,6 +299,7 @@ int		KP_AssetSourceMove (int from, int to);									// 1 moved
 
 // a source's Has or Load only, with the read it was given
 int		KP_AssetHas (const kpassetread_t *read, const char *name, int *length);	// 0, or the origin (*length set)
+int		KP_AssetRank (const kpassetread_t *read, const char *name);	// 0, or the rank (above 0) of the source the read finds name in
 int		KP_AssetRead (const kpassetread_t *read, const char *name, kpasset_t *asset);	// 1 filled (free it), 0 not found
 void	KP_AssetFree (kpasset_t *asset);	// frees what KP_AssetRead gave and clears asset; any time, main thread
 

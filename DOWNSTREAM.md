@@ -222,6 +222,9 @@ that names a file.
 Asset sources, `KP_AssetSourceInfo`: `name` of a folder a module inserted is its last path component (it was empty); upstream's
 own folders still have an empty `name`.
 
+Asset sources, `KP_AssetRank` (addition; no struct changes): `KP_AssetRank (read, name)` gives the rank of the source a read
+finds `name` in, or 0 where `KP_AssetHas` gives 0, for a source that compares where two names come from.
+
 Module calls, `kpmodule_t` gains `AssetSourcesChanged` after `MapRegistering` (source-stable, appended: the interface number
 stays 1). It is called at every change of the asset sources, after the renderer parts' `AssetSourcesChanged`: at a change of
 the game folder, before `GameFolderChanged`. A module built before it is not called for it and gets `GameFolderChanged` as

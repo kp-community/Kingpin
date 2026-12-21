@@ -1368,6 +1368,56 @@ static void test_read_none (void)
 	Clean ();
 }
 
+// KP_AssetRank through the read of a source: upstream's and a module source's, a missing name, a stale read, no call
+static const kpassetread_t	*rank_kept;
+static int	rank_up, rank_up2, rank_mod, rank_none, rank_null, rank_stale;
+
+static int Rank_Has (void *user, const char *name, const kpassetread_t *read, int *length)
+{
+	if (!strcmp (name, "ask"))
+	{
+		rank_up = KP_AssetRank (read, "a");
+		rank_up2 = KP_AssetRank (read, "b");
+		rank_mod = KP_AssetRank (read, "m");
+		rank_none = KP_AssetRank (read, "nothing");
+		rank_null = KP_AssetRank (read, NULL);
+		rank_stale = KP_AssetRank (rank_kept, "a");
+	}
+	if (!strcmp (name, "keep"))
+		rank_kept = read;
+	return 0;
+}
+
+static void Script_Rank (void)
+{
+	kpassetsource_t	r = { KPASSETSOURCE_INIT, .label = "r_rank", .Has = Rank_Has, .Load = Keep_Load };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &r, NULL));
+	TEST_CHECK (Ins (2, &ma));										// r p2 m p1
+}
+
+static void test_read_rank (void)
+{
+	fssourcehit_t	hit;
+
+	Setup ();
+	Up_Set ("p2 p1");
+	Up_File (0, "a", 3, KP_ORIGIN_LOCAL);
+	Up_File (1, "b", 3, KP_ORIGIN_LOCAL);
+	M_Set (&ma, "m_src", "m", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Rank);
+	rank_kept = NULL;
+	FS_SourcesLookup ("keep", 0, &hit);
+	FS_SourcesLookup ("ask", 0, &hit);
+	TEST_CHECK (rank_up == 2 && rank_up2 == 1);						// upstream's: the group's rank
+	TEST_CHECK (rank_mod == 1);										// a module source: the group after it
+	TEST_CHECK (rank_none == 0 && rank_null == 0);
+	TEST_CHECK (rank_stale == 0);									// a read of an earlier call
+	TEST_CHECK (KP_AssetRank (rank_kept, "a") == 0);				// no call is running
+	Clean ();
+}
+
 // a Load that passes on a read's bytes and frees them in its Release
 static kpasset_t	pass_read;
 static int			pass_freed;
@@ -2181,6 +2231,7 @@ TEST_LIST = {
 	{ "ranks_mounted", test_ranks_mounted },
 	{ "ranks_moved", test_ranks_moved },
 	{ "ranks_modules", test_ranks_modules },
+	{ "read_rank", test_read_rank },
 	{ "lookup_order", test_lookup_order },
 	{ "lookup_name_length", test_lookup_name_length },
 	{ "thread_stop", test_thread_stop },
