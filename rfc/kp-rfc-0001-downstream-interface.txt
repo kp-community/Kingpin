@@ -3,7 +3,7 @@
 
 
 Community Kingpin                                            KP-RFC 0001
-Category: Standards Track                                      Draft -04
+Category: Standards Track                                      Draft -05
 Updates: none                                              December 2026
 
 
@@ -631,9 +631,9 @@ Table of Contents
       is stated by its contract.  Each program names an event in the
       richest terms it can observe: the engine knows that the game
       folder changed, the renderer only that the sources of its assets
-      did.  Where both programs are told of one event, the point states
-      the order of the two calls.  The prose of this document and the
-      public headers use the same names.
+      did, which the engine is told too.  Where both programs are told
+      of one event, the point states the order of the two calls.  The
+      prose of this document and the public headers use the same names.
 
    Threads:  The point states on which thread each registered function
       is called.  Unless it states otherwise, that is the program's
@@ -778,7 +778,7 @@ Table of Contents
    module through the list.  Under this document a module does not
    attach itself in any other way.
 
-   A module provides, for its engine part, up to five calls and, for its
+   A module provides, for its engine part, up to six calls and, for its
    renderer part, up to four, named as Section 7.2 requires.  Each is
    OPTIONAL.  A module provides the calls of each part as one constant
    structure of function pointers, declared in the public header and
@@ -823,13 +823,11 @@ Table of Contents
       during the start-up calls reaches only the modules whose Startup
       has been called, the one making the change included.
 
-   AssetSourcesChanged:  Renderer part only.  Called after the
-      sources the renderer reads its assets from have changed, once
-      the new sources are in place, which is the renderer's view of a
-      change of the game folder.  By then every image a module
-      registered is freed, two-dimensional pictures included.  The
-      module drops what it loaded or registered from the old sources,
-      and can load again.
+   AssetSourcesChanged:  Both parts.  Called after the asset sources
+      have changed, at a reassembly a module asked for (Section 11) or
+      a change of the game folder, after which the engine parts'
+      GameFolderChanged follows.  The module drops what it loaded or
+      registered from the old sources, and can load again.
 
    MapRegistering:  Both parts.  Called during the registration of a
       map's assets: in the engine, after the client has registered
@@ -851,9 +849,10 @@ Table of Contents
 
    Upstream calls Startup and the notifications in list order and
    Shutdown in reverse list order, all on the main thread.  When the
-   game folder changes, the renderer parts' AssetSourcesChanged comes
-   before the engine parts' GameFolderChanged; in a map registration,
-   the engine parts' MapRegistering comes before the renderer parts'.
+   asset sources change, the renderer parts' AssetSourcesChanged comes
+   before the engine parts'; at a change of the game folder the engine
+   parts' GameFolderChanged follows both.  In a map registration, the
+   engine parts' MapRegistering comes before the renderer parts'.
 
    The generated list is the whole mechanism.  With the build input
    empty, the list is empty, upstream code makes no call through it,
@@ -997,7 +996,10 @@ Table of Contents
    text too: an alias it runs, a file it executes and text a command
    it runs adds to the command buffer.  Cmd_FromServer describes the
    line that runs at the moment it is called, so a command asks it
-   before it defers any work.
+   before it defers any work.  A module MUST NOT take a player-only
+   action on the value of a console variable alone, because server
+   text can set a variable; it takes the action from a command, which
+   asks Cmd_FromServer.
 
    A downstream MUST NOT catch words of server text below the command
    system, that is, before the engine's command dispatch has applied
@@ -1045,6 +1047,10 @@ Table of Contents
    The bytes a source supplies are read by upstream's loaders with
    the same checks as bytes from a file.  A source gains no shorter
    path into a loader.
+
+   A module MAY ask upstream to assemble the list again; the rules of
+   this section hold at every lookup, whichever assembly made the
+   list.
 
    The registration, the order rule and the threads on which a source
    is asked follow Section 7.2.  The origin values a source can
@@ -1222,6 +1228,15 @@ Table of Contents
    installed game's removes the protection those checks give, and the
    engine cannot detect it.  Section 11 forbids that declaration and
    makes the downstream answerable for it.
+
+   A module that changes its sources, or has the list assembled
+   again, because of what a server sent lets that server choose which
+   files supply the player's assets and when the client loads them
+   again.  Such a module treats the server's word as network input
+   (Section 10): it checks every name before it builds a path from
+   it, declares what the server sent with a server's origin
+   (Section 11), limits how often a server can cause a reload, and
+   drops the server's choice when the connection ends.
 
    Each extension point states which arguments of a registered
    function carry values from an untrusted party (Section 7.2).
@@ -1728,3 +1743,12 @@ Appendix C.  Change Log
    after its Shutdown call, and does not detect a registration made
    outside a module's calls (Section 7.2).  The second module of
    Appendix A has a name under the prefix.
+
+   Draft -05 (2026-12-21): AssetSourcesChanged is a call of both
+   parts, the engine part's a new last member, so the engine part has
+   up to six calls; it comes before the engine parts'
+   GameFolderChanged (Sections 7.2 and 8.2).  A module can ask for the
+   asset sources to be assembled again (Section 11), and one that
+   changes its sources on a server's word answers for it
+   (Section 15).  A module does not take a player-only action on a
+   console variable's value alone (Section 10).
