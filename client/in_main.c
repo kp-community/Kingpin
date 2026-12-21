@@ -197,14 +197,15 @@ IN_LayerMouseMoved
 The mouse moved (pixels). False when no module's screen layer on top uses the mouse, or with in_script set (the pointer
 mode of a layer is not applied then, as for the keys): the motion is the view's. Otherwise true: the motion goes to the
 layer, except while the mouse is still held for the view (IN_Frame has not yet let it go for the layer), when it goes to
-nobody and the view never turns
+nobody and the view never turns, and while the window is not active (the motion of a pointer over the window in the
+background goes to nobody)
 ===========
 */
 qboolean IN_LayerMouseMoved (float dx, float dy, float x, float y)
 {
 	if (in_script->value || KP_ScreenLayerPointer () == KP_POINTER_GAME)
 		return false;
-	if (IN_MouseGrabbed ())
+	if (!in_appactive || IN_MouseGrabbed ())
 		return true;
 	KP_ScreenLayersMouse (dx, dy, x, y);
 	return true;

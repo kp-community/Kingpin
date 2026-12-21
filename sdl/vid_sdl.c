@@ -312,7 +312,8 @@ static void VID_ForgetWindow (void)
 ** VID_Activate
 **
 ** The window gained or lost the focus, or was minimised or restored: the game is active while the window has the
-** focus and is not minimised. Input and sound follow; while inactive the mouse is released at once.
+** focus and is not minimised. Input and sound follow; while inactive the mouse is released at once, a screen layer's
+** pointer mode included (IN_Frame applies it again when the window is active).
 */
 static void VID_Activate (qboolean focused, qboolean minimized)
 {
@@ -325,6 +326,7 @@ static void VID_Activate (qboolean focused, qboolean minimized)
 	if (!ActiveApp)
 	{
 		IN_Activate (false);
+		IN_LayerPointer (KP_POINTER_GAME);	// a layer's pointer shown and let go now too
 		IN_DeactivateMouse ();		// release the mouse now, not at the next frame
 		S_Activate (false);
 	}
