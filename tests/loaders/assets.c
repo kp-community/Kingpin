@@ -39,6 +39,7 @@ See the GNU General Public License for more details.
 //                                 it first)
 //   name~INDEX~NAME               the entry at INDEX has the name NAME in KP_AssetSourceInfo (else the word is a failure)
 //   move~FROM~TO                  moves the entry at FROM (an INDEX) to TO
+//   join~INDEX~WITH               puts the entry at INDEX in the group of the entry at WITH (KP_AssetSourceJoin)
 //   lookup~NAME                   asks FS_LoadFile for NAME, during the assembly (it must find nothing)
 //   set~NAME~VALUE                sets a variable (a run whose command line has no room for one more)
 //
@@ -553,6 +554,13 @@ static void OpMove (char **w, int n)
 		Failed ();
 }
 
+static void OpJoin (char **w, int n)
+{
+	(void)n;
+	if (IndexOf (w[1]) < 0 || IndexOf (w[2]) < 0 || !KP_AssetSourceJoin (IndexOf (w[1]), IndexOf (w[2])))
+		Failed ();
+}
+
 static void OpSet (char **w, int n)
 {
 	(void)n;
@@ -578,7 +586,7 @@ static const struct
 }	operations[] = {
 	{ "src", 2, OpSrc }, { "folder", 4, OpFolder }, { "pack", 4, OpPack }, { "rawfolder", 4, OpRawFolder },
 	{ "rawpack", 4, OpRawPack }, { "homepack", 4, OpHomePack }, { "homefolder", 6, OpHomeFolder }, { "base", 2, OpBase }, { "name", 3, OpName },
-	{ "move", 3, OpMove }, { "set", 3, OpSet }, { "lookup", 2, OpLookup },
+	{ "move", 3, OpMove }, { "join", 3, OpJoin }, { "set", 3, OpSet }, { "lookup", 2, OpLookup },
 };
 
 static void Operate (char **w, int n)

@@ -42,8 +42,8 @@ See the GNU General Public License for more details.
  * is filtered as a pack that arrived by download; a folder has only the names a download writes (a type the game downloads,
  * and a config file only for exec). KP_AssetSourceMove takes the entry at from out and puts it at to
  * (both counted before the move). Nothing removes an upstream source. The list holds at most 512 entries, of which at
- * most 32 are modules' sources; an insert past either is refused. Outside AssetSourcesAssembling these calls do nothing
- * and return 0 (KP_AssetSourceCount 0).
+ * most 32 are modules' sources; an insert past either is refused. Outside AssetSourcesAssembling these calls, and
+ * KP_AssetSourceJoin (Ranks, below), do nothing and return 0 (KP_AssetSourceCount 0).
  *
  * Lookups: a source is asked Has (name, read, &length) first. 0: it has no asset of that name, and the next source is
  * asked. Otherwise the return value is the origin Load will declare and *length the asset's length, and the lookup has
@@ -159,8 +159,13 @@ See the GNU General Public License for more details.
  * Ranks: replacements (a .png for a .pcx, an .ogg for a .wav) go by rank. Upstream numbers the ranks again at each
  * assembly so that a game folder with its packs, a folder or pack a module inserted, and an upstream entry moved so
  * that it is adjacent to no entry of its game folder are each a group ranked by its place. A folder or pack inserted
- * between two entries of one group joins that group (an insert does not split a group). A module source has the rank
- * of the group after it (the group before it when it is last).
+ * between two entries of one group joins that group (an insert does not split a group); any other insert is a group of
+ * its own until KP_AssetSourceJoin (index, with) puts the folder or pack at index, one a module inserted, in the group of
+ * the folder or pack at with (upstream's or a module's): a pack and the loose folder beside it then share a rank, as a
+ * game folder and its packs do, so a replacement in the one is used for an original in the other. A group is a run: the
+ * join holds while no entry of another group lies between them (modules' sources aside). Refused, with one line: an
+ * index outside the list, the same index twice, an upstream entry or a module source at index, a module source at with.
+ * A module source has the rank of the group after it (the group before it when it is last).
  * Names: AssetSourcesAssembling is called during the assembly of the list, the asset sources being the subject. A source's
  * Has, Load and Release answer requests, so they are named for what they answer, as plain verbs; the rule of one moment
  * is for notifications.
@@ -296,6 +301,7 @@ int		KP_AssetSourceInsert (int index, const kpassetsource_t *source, void *user)
 int		KP_AssetSourceInsertFolder (int index, const char *path, int origin);	// 1 inserted at index
 int		KP_AssetSourceInsertPack (int index, const char *path, int origin);		// 1 inserted at index
 int		KP_AssetSourceMove (int from, int to);									// 1 moved
+int		KP_AssetSourceJoin (int index, int with);								// 1: the entry at index is of with's group
 
 // a source's Has or Load only, with the read it was given
 int		KP_AssetHas (const kpassetread_t *read, const char *name, int *length);	// 0, or the origin (*length set)

@@ -774,6 +774,41 @@ int KP_AssetSourceMove (int from, int to)
 	return MoveEntry (from, to) || Refused ();
 }
 
+// 1 when the entry at index may join the group of the entry at with
+static int CanJoin (int index, int with)
+{
+	if (index < 0 || index >= num_entries || with < 0 || with >= num_entries)
+		Com_Printf ("asset sources: a join of %d with %d is outside the list (0 to %d)\n", index, with, num_entries - 1);
+	else if (index == with)
+		Com_Printf ("asset sources: entry %d cannot join its own group\n", index);
+	else if (entries[index].kind == KP_ASSETSOURCE_MODULE || !entries[index].owner)
+		Com_Printf ("asset sources: entry %d is not a folder or pack a module inserted, its group is not changed\n", index);
+	else if (entries[with].kind == KP_ASSETSOURCE_MODULE)
+		Com_Printf ("asset sources: entry %d is a module source, it has no group to join\n", with);
+	else
+		return 1;
+	return 0;
+}
+
+// the entry at index takes the group of the entry at with; it then anchors an insert between two of its group
+static int JoinEntry (int index, int with)
+{
+	if (!CanJoin (index, with))
+		return 0;
+	Changing ();	// a source may have started a sound whose thread walks the list
+	entries[index].key = GroupKey (with);
+	entries[index].joins = 0;
+	Renumber ();
+	return 1;
+}
+
+int KP_AssetSourceJoin (int index, int with)
+{
+	if (!InAssembly ("KP_AssetSourceJoin"))
+		return 0;
+	return JoinEntry (index, with) || Refused ();
+}
+
 // ---- lookups ----
 
 // the read a call is given: the sources from start on. The pointer is the serial, which only the top of the stack matches

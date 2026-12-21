@@ -36,6 +36,7 @@ from loaders.formats.memsource import (
     folder,
     home_folder,
     home_pack,
+    join,
     lookup,
     mem,
     memfile,
@@ -176,6 +177,24 @@ def rank_cases() -> Iterator[Case]:
         more={"over/y.pcx": b"pcxx", "z.pcx": b"pcxx"},
         args={"over": "over"},
     )
+    ins = Pak([Entry("x.pcx", b"pcxx")])
+    docs = {
+        False: "a pak and a loose folder a module inserted are groups of their own: the pak ranks above the folder, "
+        "so a .png in the folder is not used for a .pcx in the pak",
+        True: "a pak a module joins to the group of the loose folder beside it shares its rank: a .png in the folder "
+        "is used for a .pcx in the pak",
+    }
+    for joined, ranks in ((False, (3, 2)), (True, (2, 2))):
+        yield make(
+            "assets.rank.pack_and_folder_" + ("joined" if joined else "apart"),
+            "SRC-01",
+            docs[joined],
+            "vfs",
+            {"found": items(("x.pcx", ranks[0], 4, "L"), ("x.png", ranks[1], 6, "L")), **SAFE},
+            spec(pack(0, "ins.pak", LOCAL), folder(1, "insdir", LOCAL), *([join(0, 1)] if joined else [])),
+            look=["x.pcx", "x.png"],
+            more={"ins.pak": ins.build(), "insdir/x.png": b"png!!!"},
+        )
     yield make(
         "assets.rank.length_only",
         "SRC-01",

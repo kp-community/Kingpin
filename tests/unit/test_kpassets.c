@@ -749,6 +749,55 @@ static void test_ranks_moved (void)
 	Clean ();
 }
 
+// KP_AssetSourceJoin: a folder or pack a module inserted takes the group of another entry, while it is a run
+static void Script_Joined (void)
+{
+	if (!FirstOnly ())
+		return;
+	TEST_CHECK (KP_AssetSourceInsertPack (0, "m", KP_ORIGIN_LOCAL) && KP_AssetSourceInsertFolder (1, "m", KP_ORIGIN_LOCAL));
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "4321"));						// x y p2 p1: two packdirs differ
+	TEST_CHECK (KP_AssetSourceJoin (0, 1));
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "3321"));						// a pack and a folder share a rank
+	TEST_CHECK (KP_AssetSourceJoin (1, 2));							// y joins upstream's p2: x is left of its own
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "3221"));
+	TEST_CHECK (KP_AssetSourceJoin (0, 2));
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "2221"));
+	TEST_CHECK (Ins (4, &ma));
+	TEST_CHECK (!KP_AssetSourceJoin (-1, 0) && !KP_AssetSourceJoin (0, 0) && !KP_AssetSourceJoin (0, 99));
+	TEST_CHECK (!KP_AssetSourceJoin (2, 0));						// upstream's entry at index
+	TEST_CHECK (!KP_AssetSourceJoin (0, 4) && !KP_AssetSourceJoin (4, 0));	// a module source at either
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "22211"));						// nothing changed
+	TEST_CHECK (KP_AssetSourceMove (3, 1));							// x p1 y p2 m: p1 lies between x and y
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "32111"));
+	TEST_CHECK (KP_AssetSourceMove (1, 3));							// restored
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "22211"));
+	TEST_CHECK (KP_AssetSourceInsertFolder (1, "m", KP_ORIGIN_LOCAL));	// between two of one group: joins them
+	Snap ();
+	TEST_CHECK (!strcmp (Ranks (), "222211"));
+}
+
+static void test_ranks_joined (void)
+{
+	fssourcesstats_t	stats;
+
+	Setup ();
+	Up_Set ("p2 p1");
+	M_Set (&ma, "a_one", "x", 1, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	TEST_CHECK (!KP_AssetSourceJoin (0, 1));						// outside AssetSourcesAssembling
+	Assemble (Script_Joined);
+	FS_SourcesStats (&stats);
+	TEST_CHECK (stats.refused == 6);
+	Clean ();
+}
+
 // a module source: the rank of the group after it, the group before it when last
 static void Script_ModRanks (void)
 {
@@ -2231,6 +2280,7 @@ TEST_LIST = {
 	{ "ranks_mounted", test_ranks_mounted },
 	{ "ranks_moved", test_ranks_moved },
 	{ "ranks_modules", test_ranks_modules },
+	{ "ranks_joined", test_ranks_joined },
 	{ "read_rank", test_read_rank },
 	{ "lookup_order", test_lookup_order },
 	{ "lookup_name_length", test_lookup_name_length },

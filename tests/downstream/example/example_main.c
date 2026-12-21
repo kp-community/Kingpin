@@ -24,9 +24,9 @@ See the GNU General Public License for more details.
  * it reads through its read, declaring the lesser of the read's origin and its own. The command example_origin says
  * whose text runs it, and example_assets reports the two images. Like the frame event's
  * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
- * with KP_AssetSourceInfo, makes a move that changes nothing, asks for a folder and a pack that are not there, which
- * are refused, and asks the rank of the asset it reads from; the command example_detach reaches KP_AssetSourcesRemove
- * (the tests do not run it: they look at the registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
+ * with KP_AssetSourceInfo, makes a move that changes nothing, asks for a folder and a pack that are not there and for a
+ * join outside the list, which are refused, and asks the rank of the asset it reads from; the command example_detach
+ * reaches KP_AssetSourcesRemove (the tests do not run it: they look at the registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
  * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
  * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned; the places
  * setgame_gamefolder and setgame_sourceschanged make it change the game folder from there, which upstream refuses too
@@ -186,6 +186,7 @@ static void EXAMPLE_AssetSourcesAssembling (void *user)
 	for (i = 0; i < KP_AssetSourceCount (); i++)
 		KP_AssetSourceInfo (i, &info);
 	KP_AssetSourceMove (0, 0);		// the entry stays where it is
+	KP_AssetSourceJoin (-1, 0);		// refused: outside the list
 	KP_AssetSourceInsertFolder (KP_AssetSourceCount (), "example_missing_folder", KP_ORIGIN_LOCAL);	// refused: not there
 	KP_AssetSourceInsertPack (KP_AssetSourceCount (), "example_missing.pak", KP_ORIGIN_LOCAL);
 }

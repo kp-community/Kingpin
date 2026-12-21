@@ -101,6 +101,11 @@ def move(source: int | str, target: int | str) -> str:
     return f"move~{source}~{target}"
 
 
+def join(index: int | str, with_: int | str) -> str:
+    """puts the entry at index (a folder or pack the module inserted) in the group of the entry at with_"""
+    return f"join~{index}~{with_}"
+
+
 def lookup(name: str) -> str:
     """the registration asks FS_LoadFile for name while the list is made: it finds nothing"""
     return f"lookup~{name}"
