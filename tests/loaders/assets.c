@@ -31,6 +31,10 @@ See the GNU General Public License for more details.
 //   rawpack~INDEX~PATH~O          the same for a pack file
 //   homepack~INDEX~FILE~O         copies the file FILE (below the folder Assets_Setup got) into the home folder, and
 //                                 inserts that pack by its absolute path (a short one: the case's folder may be too deep)
+//   homefolder~INDEX~NAME~O~FILE~LENGTH
+//                                 makes a folder of exactly LENGTH characters below the home folder (nested folders of
+//                                 'd's), copies the file FILE (below the folder Assets_Setup got) into it as NAME, and
+//                                 inserts that folder by its absolute path with origin O
 //   base~PATH                     the base folder is PATH below the folder Assets_Setup got until Assets_Teardown (give
 //                                 it first)
 //   name~INDEX~NAME               the entry at INDEX has the name NAME in KP_AssetSourceInfo (else the word is a failure)
@@ -447,6 +451,53 @@ static void InsertHomePack (char **w)
 		Failed ();
 }
 
+// the path of LENGTH characters below the home folder, made of nested folders of 'd's (40 at most); false: it cannot be that long
+static qboolean LongHomePath (char *path, size_t size, int length)
+{
+	int		have, room;
+
+	snprintf (path, size, "%s", Sys_HomeDir ());
+	for (have = (int)strlen (path); have < length; have = (int)strlen (path))
+	{
+		room = length - have - 1;
+		if (room < 1 || (size_t)length >= size)
+			return false;
+		snprintf (path + have, size - have, "/%.*s", room < 40 ? room : 40, "dddddddddddddddddddddddddddddddddddddddd");
+	}
+	return have == length;
+}
+
+static void InsertHomeFolder (char **w)
+{
+	char	path[MAX_OSPATH * 2], file[MAX_OSPATH * 2 + MAX_QPATH];
+	byte	*data;
+	FILE	*f;
+	int		length, ok = 0;
+
+	data = ReadFile (w[4], &length);
+	if (data && LongHomePath (path, sizeof(path), atoi (w[5])) && snprintf (file, sizeof(file), "%s/%s", path, w[2]) < (int)sizeof(file))
+	{
+		FS_CreatePath (file);
+		f = fopen (file, "wb");
+		if (f)
+		{
+			ok = fwrite (data, 1, (size_t)length, f) == (size_t)length;
+			fclose (f);
+		}
+	}
+	free (data);
+	if (ok)
+		InsertPath (w, false, path);
+	else
+		Failed ();
+}
+
+static void OpHomeFolder (char **w, int n)
+{
+	(void)n;
+	InsertHomeFolder (w);
+}
+
 static void OpSrc (char **w, int n)
 {
 	InsertMem (IndexOf (w[1]), n > 2 ? w[2] : NULL);
@@ -526,7 +577,7 @@ static const struct
 	void		(*run) (char **w, int n);
 }	operations[] = {
 	{ "src", 2, OpSrc }, { "folder", 4, OpFolder }, { "pack", 4, OpPack }, { "rawfolder", 4, OpRawFolder },
-	{ "rawpack", 4, OpRawPack }, { "homepack", 4, OpHomePack }, { "base", 2, OpBase }, { "name", 3, OpName },
+	{ "rawpack", 4, OpRawPack }, { "homepack", 4, OpHomePack }, { "homefolder", 6, OpHomeFolder }, { "base", 2, OpBase }, { "name", 3, OpName },
 	{ "move", 3, OpMove }, { "set", 3, OpSet }, { "lookup", 2, OpLookup },
 };
 

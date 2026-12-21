@@ -47,7 +47,8 @@ See the GNU General Public License for more details.
 //             name FROM to the folder's linked/ folder), then for each name of look.txt: FS_FileGamedir (the rank, 1 for
 //             the case's folder, 2 for over, 0 for a link, -1 for none), FS_LoadFile's length and what FS_LoadExecFile
 //             says of where the file came from (S: a server could have sent it, L: not, -: no such file), as
-//             name=rank:length:origin
+//             name=rank:length:origin; frombad: the names whose FS_LoadFileFrom answer says a file where there is none, or none where
+//             there is one
 //             assets=SPEC (pak, vfs, config): the host's asset sources (assets.c) lay their sources over the folder, and
 //             result gets the counts of the source's calls (asm, has, load, release, thread, reentry, failed); path=1 (pak, vfs):
 //             the lines of the path command that name the case's folder or a module source; looked: what the lookups printed
@@ -571,12 +572,15 @@ static void Run_Pak (const char *line, const char *name, const char *file)
 	FS_SetGamedir ("");
 }
 
+static int	vfs_from_bad;		// the lookups of a vfs case whose FS_LoadFileFrom answer and where-found disagree
+
 // one name of a vfs case: name=rank:length:origin of exec ('-' none, S a server could have sent it, L not), rank counted from base
 static void VfsName (const char *n, int base, qboolean lengthonly, char **found, size_t *size)
 {
 	void		*buf;
 	qboolean	fromserver = false;
 	char		item[MAX_OSPATH + 64];
+	fsfrom_t	from;
 	int			rank = FS_FileGamedir ((char *)n), len, exec;
 
 	if (rank > 0)
@@ -588,7 +592,9 @@ static void VfsName (const char *n, int base, qboolean lengthonly, char **found,
 	}
 	else
 	{
-		len = FS_LoadFile ((char *)n, &buf);
+		len = FS_LoadFileFrom ((char *)n, &buf, &from);
+		if ((len < 0) != (from.kind == FS_HIT_NONE) || (len < 0 && from.rank != -1))
+			vfs_from_bad++;
 		if (len >= 0)
 			FS_FreeFile (buf);
 		exec = FS_LoadExecFile ((char *)n, &buf, &fromserver);
@@ -755,6 +761,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 
 	if (!CaseMount (&c, name, file, line))
 		return;
+	vfs_from_bad = 0;
 	if ((v = ArgOf (line, "over")) != NULL)
 	{
 		Com_sprintf (path, sizeof (path), "%s/%s", c.dir, v);
@@ -783,7 +790,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 	if ((v = ArgOf (line, "later")) != NULL && then.done)
 		Reassemble (&c, v, lengthonly, closes[0] ? closes : NULL, false, &later);
 	CaseEnd (&c);
-	fprintf (results, "result %s verdict=ok found=\"%s\"%s", name, found ? found : "-", c.stats);
+	fprintf (results, "result %s verdict=ok found=\"%s\"%s frombad=%d", name, found ? found : "-", c.stats, vfs_from_bad);
 	if (c.assets && then.done)
 	{
 		fprintf (results, " then=\"%s\" returned=%d stale=%d held=%d%d", then.found ? then.found : "-", then.returned,

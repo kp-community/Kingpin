@@ -80,6 +80,12 @@ def home_pack(index: int | str, path: str, origin: str) -> str:
     return f"homepack~{index}~{esc(path)}~{origin}"
 
 
+def home_folder(index: int | str, name: str, origin: str, file: str, length: int) -> str:
+    """makes a folder of exactly length characters below the engine's home folder, copies the file at path (below the
+    case's folder) into it as name, and inserts that folder by its absolute path"""
+    return f"homefolder~{index}~{esc(name)}~{origin}~{esc(file)}~{length}"
+
+
 def base(path: str) -> str:
     """the engine's base folder is path below the case's folder until the case ends (give it first)"""
     return f"base~{path}"

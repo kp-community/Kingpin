@@ -34,6 +34,7 @@ from loaders.formats.memsource import (
     SERVER,
     base,
     folder,
+    home_folder,
     home_pack,
     lookup,
     mem,
@@ -266,6 +267,7 @@ def bad_cases() -> Iterator[Case]:
             {
                 "found": items(("a.txt", 1, -1, "-")),
                 "looked": "re:asset sources: host_mem (loaded a.txt as length|has a.txt but cannot load it)",
+                "frombad": "0",  # FS_LoadFileFrom says no file where the load failed
                 **SAFE,
             },
             spec(mem("a.txt", LOCAL, "from memory", flag), src(0)),
@@ -735,7 +737,8 @@ def sound_cases() -> Iterator[Case]:
 
 # ---- SRC-03: the path of an inserted folder or pak, and the name of a folder ----
 
-BOUND = 117  # MAX_OSPATH - 11: the longest path as the engine opens it
+BOUND = 117  # MAX_OSPATH - 11: the longest path of a folder as the engine opens it
+PACK_BOUND = 127  # MAX_OSPATH - 1: the longest path of a pack
 
 
 def path_cases() -> Iterator[Case]:
@@ -784,19 +787,52 @@ def path_cases() -> Iterator[Case]:
         more={"insdir/a.txt": b"ins!"},
     )
     yield make(
-        "assets.path.empty",
+        "assets.path.roots",
         "SRC-03",
-        "an empty path (and one of slashes only) is refused with a line of its own",
+        "a path of separators only, and a bare drive, is refused with a line of its own for each (a root is not a "
+        "folder or pack)",
         "pak",
-        {**refused, "built": "re:the path is empty", "failed": "2"},
-        spec(raw_pack(0, "", LOCAL), raw_folder(0, "//", LOCAL)),
+        {**refused, "built": "re:is a root, not a folder or pack", "failed": "6"},
+        spec(
+            raw_pack(0, "/", LOCAL),
+            raw_folder(0, "\\", LOCAL),
+            raw_folder(0, "//", LOCAL),
+            raw_pack(0, "C:", LOCAL),
+            raw_folder(0, "C:/", LOCAL),
+            raw_folder(0, "C:\\", LOCAL),
+        ),
         look=["models/x/a.md2"],
     )
-    long = "d" * (BOUND - 2 - 4) + ".pak"  # with "./" in front: BOUND characters
+    yield make(
+        "assets.path.trailing_backslash",
+        "SRC-03",
+        "a folder given with trailing backslashes is opened as one with slashes is",
+        "vfs",
+        {"found": items(("a.txt", 2, 4, "L")), **SAFE},
+        spec(base("bd"), raw_folder(0, "sub/dir\\/\\", LOCAL)),
+        look=["a.txt"],
+        more={"bd/sub/dir/a.txt": b"ins!"},
+    )
+    yield make(
+        "assets.path.a_file_is_not_a_folder",
+        "SRC-03",
+        "a folder path that names a file is refused, with the path",
+        "vfs",
+        {
+            "found": items(("zz.txt", -1, -1, "-")),
+            "built": "re:afile.txt is not a folder",
+            "failed": "1",
+            "thread": "0",
+        },
+        spec(folder(0, "afile.txt", LOCAL)),
+        look=["zz.txt"],
+        more={"afile.txt": b"x"},
+    )
+    long = "d" * (PACK_BOUND - 2 - 4) + ".pak"  # with "./" in front: PACK_BOUND characters
     yield make(
         "assets.path.at_the_bound",
         "SRC-03",
-        "a path whose resolved form has the most characters allowed passes the bound (the file is not there)",
+        "a pack path whose resolved form has the most characters allowed passes the bound (the file is not there)",
         "pak",
         {**refused, "built": "re:does not exist"},
         spec(raw_pack(0, long, LOCAL)),
@@ -805,12 +841,42 @@ def path_cases() -> Iterator[Case]:
     yield make(
         "assets.path.past_the_bound",
         "SRC-03",
-        "a path whose resolved form has one character more is refused, with the resolved path, its length and the "
-        "limit",
+        "a pack path whose resolved form has one character more is refused, with the resolved path (cut at the buffer),"
+        " its length and the limit",
         "pak",
-        {**refused, "built": f"re:the path +./{long}x +has {len(long) + 3} characters, the limit is {BOUND}"},
+        {**refused, "built": f"re:the path +./{long} +has {len(long) + 3} characters, the limit is {PACK_BOUND}"},
         spec(raw_pack(0, long + "x", LOCAL)),
         look=["models/x/a.md2"],
+    )
+    folder_long = "d" * (BOUND - 2)  # with "./" in front: BOUND characters
+    yield make(
+        "assets.path.folder_at_the_bound",
+        "SRC-03",
+        "a folder path whose resolved form has the most characters allowed passes the bound (the folder is not there)",
+        "pak",
+        {**refused, "built": "re:does not exist"},
+        spec(raw_folder(0, folder_long, LOCAL)),
+        look=["models/x/a.md2"],
+    )
+    yield make(
+        "assets.path.folder_past_the_bound",
+        "SRC-03",
+        "a folder path with one character more is refused, with the resolved path, its length and the limit",
+        "pak",
+        {**refused, "built": f"re:the path +./{folder_long}x +has {BOUND + 1} characters, the limit is {BOUND}"},
+        spec(raw_folder(0, folder_long + "x", LOCAL)),
+        look=["models/x/a.md2"],
+    )
+    name = "n" * 63
+    yield make(
+        "assets.path.long_folder_long_name",
+        "SRC-03",
+        "a folder whose path has the most characters allowed holds a file of a name of 63 characters, and it is found",
+        "vfs",
+        {"found": items((name, 2, 4, "L")), **SAFE},
+        spec(home_folder(0, name, LOCAL, "long.bin", BOUND)),
+        look=[name],
+        more={"long.bin": b"ins!"},
     )
 
 

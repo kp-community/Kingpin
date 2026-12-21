@@ -1418,6 +1418,39 @@ static void test_read_passed_on (void)
 	Clean ();
 }
 
+// a Release that asks for a name: the line a refused lookup prints names the source whose Release runs
+static void Label_Release (void *user, kpasset_t *asset)
+{
+	FS_SourcesRefuse ("zz");
+	KP_AssetFree (&pass_read);
+}
+
+static void Script_Label (void)
+{
+	kpassetsource_t	p = { KPASSETSOURCE_INIT, .label = "l_label", .Has = Pass_Has, .Load = Pass_Load, .Release = Label_Release };
+
+	TEST_CHECK (KP_AssetSourceInsert (0, &p, NULL));
+}
+
+static void test_release_label (void)
+{
+	fssourcehit_t	hit;
+	kpasset_t		asset = { NULL, 0, 0 };
+
+	Setup ();
+	Up_Set ("p1");
+	Up_File (0, "end", 3, KP_ORIGIN_LOCAL);
+	TEST_CHECK (Reg ("A") > 0);
+	Assemble (Script_Label);
+	TEST_CHECK (FS_SourcesLookup ("end", 0, &hit));
+	fake_log[0] = 0;
+	TEST_CHECK (FS_SourcesLoad (&hit, "end", &asset));
+	TEST_CHECK (strstr (fake_log, "lookup of zz during a call of l_label"));
+	TEST_CHECK (!FS_SourcesRefuse ("zz"));
+	KP_AssetFree (&asset);
+	Clean ();
+}
+
 // ---- the guard ----
 
 static int	guard_lookup, guard_nest, guard_busy, guard_refuse;
@@ -2174,6 +2207,7 @@ TEST_LIST = {
 	{ "read_none", test_read_none },
 	{ "read_passed_on", test_read_passed_on },
 	{ "guard", test_guard },
+	{ "release_label", test_release_label },
 	{ "reset_after_jump", test_reset_after_jump },
 	{ "reset_after_assembly_jump", test_reset_after_assembly_jump },
 	{ "remove", test_remove },
