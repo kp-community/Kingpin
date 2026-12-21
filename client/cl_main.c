@@ -874,6 +874,7 @@ void CL_Reconnect_f (void)
 		return;
 
 	S_StopAllSounds ();
+	SCR_StopCinematic ();
 	cl_log_reconnect = 1;		// a reconnect's disconnect/connect events are debug (map.load tells how it went)
 	if (cls.state == ca_connected) {
 		Com_DPrintf ("reconnecting...\n");

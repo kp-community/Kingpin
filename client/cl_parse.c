@@ -2167,6 +2167,7 @@ static void CL_ParseMessages (void)
 		case svc_reconnect:
 			Com_DPrintf ("Server disconnected, reconnecting\n");	// a map change; map.load tells how it went
 			cl_log_reconnect = 1;
+			SCR_StopCinematic ();
 			if (cls.download) {
 				//ZOID, close download
 				fclose (cls.download);

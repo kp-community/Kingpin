@@ -1366,6 +1366,34 @@ def menu_maplist_lf() -> Scene:
 
 
 @scene
+def menu_startserver_after_logo() -> Scene:
+    """With developer set (no loading plaque), a timed still image finishes and opens the main menu, then the
+    start-server menu starts a map: the still image stops on the level change so it does not push the main menu back
+    over the running game."""
+    s = new(menu_startserver_after_logo, frames=1300)
+    s.home_files["maps.lst"] = f'{MAP} "Generated rooms"\n'
+    s.cl(10, "set developer 1")
+    s.sv(12, "changemap", "gen_icon.tga")
+    # 9 s after gen_icon.tga starts (~frame 1030), its fade ends and opens the main menu; then start a server from it
+    con(
+        s,
+        1080,
+        "host_layer cinematic",
+        "host_menu",
+        "host_key d_arrow enter d_arrow enter u_arrow enter",
+    )
+    con(s, 1250, "host_layer cinematic", "host_menu")
+    s.prints += [
+        "host_layer cinematic playing frame -1",
+        "host_menu depth 1 keys menu",
+        "host_layer cinematic off frame 0",
+        "host_menu depth 0 keys game",
+    ]
+    s.never += ["Can't find maps/"]
+    return s
+
+
+@scene
 def menu_fields_long() -> Scene:
     """The server sets the player's name, the first address book entry, the host name, the time limit and the extras
     to 120 characters each; the player setup (the home folder has one player model), the address book and the
