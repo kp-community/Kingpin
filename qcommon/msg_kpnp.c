@@ -392,6 +392,16 @@ static qboolean MSGK_ReadLighting (const msgk_lighting_t *run, unsigned *bits)
 	return true;
 }
 
+// angles from 0 to 360 as protocol 32's reads give them, from -180 to 180
+static void MSGK_SignedAngles (vec3_t angles)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (angles[i] >= 180)
+			angles[i] -= 360;
+}
+
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s)
 {
 	row->s = *s;
@@ -402,6 +412,7 @@ void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s)
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits)
 {
 	*s = row->s;
+	MSGK_SignedAngles (s->angles);
 	return MSGK_ReadParts (&row->parts, &s->num_parts, s->model_parts) && MSGK_ReadLighting (&row->lighting, lightbits);
 }
 
@@ -414,5 +425,6 @@ void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps)
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps)
 {
 	*ps = row->ps;
+	MSGK_SignedAngles (ps->viewangles);
 	return MSGK_ReadParts (&row->parts, NULL, ps->model_parts);
 }

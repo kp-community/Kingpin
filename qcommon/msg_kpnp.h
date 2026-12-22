@@ -97,7 +97,8 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of
 
 // the rows of an entity and the player. A part run is empty for no parts and a light run for no lights. A reader is
 // false for a run that ends early, runs on after its end or holds more than MAX_MODEL_PARTS parts; it leaves the light
-// bits for CL_SetModelLighting, which needs the client's light table.
+// bits for CL_SetModelLighting, which needs the client's light table. A reader gives angles from -180 to 180, as
+// protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps);

@@ -381,6 +381,28 @@ static void test_player_rows (void)
 	TEST_CHECK (MSG_KpnpRowPlayer (&row, &back) && parts_equal (back.model_parts, ps.model_parts));
 }
 
+// angles from 0 to 360 read back from -180 to 180, as protocol 32's reads give them
+static void test_row_angles (void)
+{
+	static entity_state_t	s, back;
+	static msgk_entity_t	row;
+	static player_state_t	ps, pback;
+	static msgk_player_t	prow;
+	unsigned				bits;
+
+	memset (&s, 0, sizeof(s));
+	VectorSet (s.angles, 0, 179.5f, 300);
+	MSG_KpnpEntityRow (&row, &s);
+	TEST_CHECK (MSG_KpnpRowEntity (&row, &back, &bits));
+	TEST_CHECK (back.angles[0] == 0 && back.angles[1] == 179.5f && back.angles[2] == -60);
+
+	memset (&ps, 0, sizeof(ps));
+	VectorSet (ps.viewangles, 180, 359.5f, 90);
+	MSG_KpnpPlayerRow (&prow, &ps);
+	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback));
+	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
+}
+
 // runs a reader refuses: cut short, a byte after the end, more parts than an entity has, a light run of another length
 static void test_refusals (void)
 {
@@ -489,6 +511,7 @@ TEST_LIST =
 	{ "tables_cover", test_tables_cover },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
+	{ "row_angles", test_row_angles },
 	{ "refusals", test_refusals },
 	{ "parts_bytes", test_parts_bytes },
 	{ NULL, NULL }
