@@ -87,9 +87,7 @@ extern const char		*kplog_level_names[LL_NUM];
 // pass string values that may hold spaces or quotes through KPLog_Q
 #define KPLOG(area, level, event, ...)	do { if (KPLOG_ON (area, level)) KPLog_Event (area, level, event, __VA_ARGS__); } while (0)
 
-// first thing in Qcommon_Init: the ring and the clock. milliseconds: the host's clock, a record's realtime; makepath:
-// makes the folders of a path (the log file's); either may be NULL
-void		KPLog_Init (int (*milliseconds) (void), void (*makepath) (char *path));
+void		KPLog_Init (void);						// first thing in Qcommon_Init: the ring and the clock
 void		KPLog_Frame (void);						// end of every host frame: the frame count, file flush
 void		KPLog_Shutdown (void);					// flush and close the file
 void		KPLog_Flush (void);
@@ -110,7 +108,7 @@ typedef enum
 
 typedef struct
 {
-	const char	*dir;						// the log file's folder
+	const char	*dir;						// the log file's folder, which the host makes
 	const char	*file;						// the log file's name, ending in .log, without a folder ("": no file)
 	const char	*levels[LS_NUM];			// each sink's levels: "info,render=debug,net=off"
 	loglevel_t	console_least;				// every area shows at least this on the console
@@ -145,7 +143,6 @@ typedef struct
 	unsigned	seq;
 	double		t;
 	int			frame;
-	int			realtime;		// cls.realtime when it was printed (the console's notify fade)
 	int			level, area, flags;
 	int			len;
 	char		*text;			// a copy (KPLog_Record fills the caller's buffer); no trailing newline

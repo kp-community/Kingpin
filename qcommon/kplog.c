@@ -37,8 +37,6 @@ const char		*kplog_level_names[LL_NUM] = { "off", "error", "warn", "info", "debu
 
 static unsigned char	lv_keep[LA_NUM], lv_con[LA_NUM], lv_file[LA_NUM];
 static int		log_flush;					// every record to disk at once (KPLog_Configure)
-static int		(*log_ms) (void);			// the host's millisecond clock, a record's realtime (KPLog_Init)
-static void		(*log_makepath) (char *path);	// makes the folders of a path (KPLog_Init)
 static int		log_inited;
 
 double KPLog_Time (void)
@@ -55,8 +53,6 @@ static void		(*log_levelsfn) (void);		// the console, told when its levels chang
 static kplog_textsink_t	log_textsink;		// KPLog_SetTextSink
 static int		log_quiet;					// KPLog_SetQuiet
 
-static void LogStart (void);
-
 // ---------------------------------------------------------------------------------------------------------------------
 // the ring
 
@@ -71,7 +67,7 @@ static void LogStart (void);
 typedef struct
 {
 	double			t;
-	int				frame, realtime;
+	int				frame;
 	unsigned		off;			// text_next when the text was written
 	unsigned short	len;
 	unsigned char	level, area, flags;
@@ -168,7 +164,6 @@ int KPLog_Record (unsigned seq, logrecord_t *out, char *buf, int bufsize)
 	out->seq = seq;
 	out->t = r->t;
 	out->frame = r->frame;
-	out->realtime = r->realtime;
 	out->level = r->level;
 	out->area = r->area;
 	out->flags = r->flags;
@@ -760,7 +755,6 @@ static void Commit (int area, int level, int flags, const char *text, int len)
 	r = &ring_recs[rec_next & (RING_RECS - 1)];
 	r->t = KPLog_Time ();
 	r->frame = log_frame;
-	r->realtime = log_ms ? log_ms () : 0;
 	r->off = text_next;
 	r->len = (unsigned short)len;
 	r->level = (unsigned char)level;
@@ -795,7 +789,7 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 	int			wanted;
 
 	if (!log_inited)
-		LogStart ();
+		KPLog_Init ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	s = text;
@@ -873,7 +867,7 @@ void KPLog_Printf (int area, int level, const char *fmt, ...)
 	char	msg[MAX_LINE];
 
 	if (!log_inited)
-		LogStart ();
+		KPLog_Init ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	if (level > kplog_max[area])
@@ -891,7 +885,7 @@ static void EventFlagsV (int area, int level, int flags, const char *event, cons
 	int		n;
 
 	if (!log_inited)
-		LogStart ();
+		KPLog_Init ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	flags |= LF_EVENT;
@@ -1079,8 +1073,7 @@ static char		log_spec[LS_NUM][1024];		// each sink's levels as given, for log.st
 static unsigned char	lv_given[LS_NUM][LA_NUM];	// and as parsed, before the console's least level
 static int		log_configured;				// KPLog_Configure has run
 
-// the ring and the clock: at KPLog_Init, or at the first print when something prints before it
-static void LogStart (void)
+void KPLog_Init (void)
 {
 	if (log_inited)
 		return;
@@ -1095,13 +1088,6 @@ static void LogStart (void)
 	Recompute ();
 	PrivacyInit ();
 	KPLog_OsFacts ();
-}
-
-void KPLog_Init (int (*milliseconds) (void), void (*makepath) (char *path))
-{
-	log_ms = milliseconds;
-	log_makepath = makepath;
-	LogStart ();
 }
 
 static void FileClose (void)
@@ -1142,8 +1128,9 @@ static const char *FileEnd (const char *path)
 	return "unknown";
 }
 
-// opens log_name, a file name ending in .log, in log_dir, and writes the ring into it, so the log has the startup lines.
-// The file starts empty: the one already there is kept with ".prev" before ".log" (last-run.prev.log)
+// opens log_name, a file name ending in .log, in log_dir (the host made the folder), and writes the ring into it, so the
+// log has the startup lines. The file starts empty: the one already there is kept with ".prev" before ".log"
+// (last-run.prev.log)
 static void FileOpen (void)
 {
 	char		path[MAX_LOGPATH], prev[MAX_LOGPATH + 8], text[MAX_LINE];
@@ -1164,8 +1151,6 @@ static void FileOpen (void)
 	Com_sprintf (prev, sizeof(prev), "%s/%.*s.prev.log", log_dir, len - 4, name);
 	if (file_h && !strcmp (file_name, path))
 		return;		// already open (a configuration given while this one was being taken)
-	if (log_makepath)
-		log_makepath (path);
 
 	end = FileEnd (path);
 	if (end && !KPLog_OsFileRename (path, prev))
@@ -1205,7 +1190,7 @@ void KPLog_Configure (const kplog_config_t *cfg)
 	int				i, sink, reopen, con_changed;
 
 	if (!log_inited)
-		LogStart ();
+		KPLog_Init ();
 	// a spec that changed is parsed, and warned about when it is bad, before the lock is taken: the warning is a print
 	for (sink = 0 ; sink < LS_NUM ; sink++)
 	{

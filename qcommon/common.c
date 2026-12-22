@@ -826,6 +826,7 @@ developer or verbose, or of a password cvar gives the log its settings again
 static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
 static cvar_t	*perf_window, *perf_hitch_ms;
 static cvar_t	*mapname;		// made by the server at its first map
+static const char	*log_dir;	// the log file's folder (Sys_LogDir), made by Com_LogInit
 
 // a cvar whose value the log file and crash reports write as ***: one with "password" in its name, in either case
 static qboolean Com_IsPasswordCvar (const char *name)
@@ -842,7 +843,7 @@ static void Com_LogConfigure (void)
 	cvar_t			*var;
 
 	memset (&cfg, 0, sizeof(cfg));
-	cfg.dir = Sys_LogDir ();
+	cfg.dir = log_dir;
 	cfg.file = log_file->string;
 	cfg.levels[LS_KEEP] = log_keep->string;
 	cfg.levels[LS_CONSOLE] = con_loglevel->string;
@@ -865,9 +866,14 @@ static void Com_LogCvarChanged (cvar_t *var)
 		Com_LogConfigure ();
 }
 
-// after the configs ran: the log's cvars, then the log's settings, which may open the log file
+// after the configs ran: the log's folder and cvars, then the log's settings, which may open the log file
 static void Com_LogInit (void)
 {
+	char	path[1024];		// Sys_LogDir can be longer than MAX_OSPATH
+
+	log_dir = Sys_LogDir ();
+	Com_sprintf (path, sizeof(path), "%s/x", log_dir);
+	FS_CreatePath (path);		// makes the folders before the last part: the log folder and its parents
 	log_file = Cvar_Get ("log_file", "last-run.log", 0);
 	log_level = Cvar_Get ("log_level", LOG_LEVEL_DEFAULT, 0);
 	log_keep = Cvar_Get ("log_keep", LOG_KEEP_DEFAULT, 0);
@@ -903,7 +909,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	z_chain.next = z_chain.prev = &z_chain;
 
-	KPLog_Init (Sys_Milliseconds, FS_CreatePath);	// the log ring and clock, before anything prints
+	KPLog_Init ();		// the log ring and clock, before anything prints
 
 	// prepare enough of the subsystems to handle
 	// cvar and command buffer management
