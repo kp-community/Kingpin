@@ -88,6 +88,7 @@ void V_ClearScene (void)
 	static int	demo_frames;
 
 	CL_AnimBeginScene ();
+	KP_ScenePosesClear ();
 	lightpaints_held = SV_DemoSpeed () == 0 && SV_DemoFrames () == demo_frames;
 	demo_frames = SV_DemoFrames ();
 	r_numdlights = 0;
@@ -1511,6 +1512,7 @@ qboolean V_RenderView( float stereo_separation, int eye )
 	}
 
 	CL_AnimSend ();
+	KP_ScenePosesSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		V_PrintStats ();
