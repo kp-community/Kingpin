@@ -192,12 +192,12 @@ def font(w: int = 128, h: int = 128, colour: RGB = (230, 230, 230)) -> list[RGBA
 # winding: (p1 - p0) x (p2 - p0) points into the solid (the MD2 / MDX order)
 
 
-ANORMS_H = Path(__file__).resolve().parents[3] / "ref_gl" / "anorms.h"
+ANORMS_H = Path(__file__).resolve().parents[3] / "client" / "anorms.h"
 
 
 @cache
 def _anorms() -> tuple[Point, ...]:
-    """the 162 normals of the MD2 / MDX format, from the renderer's ref_gl/anorms.h"""
+    """the 162 normals of the MD2 / MDX format, from client/anorms.h"""
     lines = (line.strip() for line in ANORMS_H.read_text(encoding="latin-1").splitlines())
     return tuple(tuple(float(v) for v in line.strip("{},").split(",")) for line in lines if line.startswith("{"))
 

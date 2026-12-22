@@ -786,7 +786,7 @@ static int OVL_LoadLightmap (const char *path)
 	if (!OVL_SafePath (path))
 		return OVL_Refuse ("lightmap \"%s\" is not a game path", path), -1;
 	len = strlen (path);
-	if (len < 5 || Q_stricmp (path + len - 4, ".hdr"))
+	if (len < 5 || Q_stricmp ((char *)path + len - 4, ".hdr"))
 		return OVL_Refuse ("lightmap %s is not a Radiance .hdr", path), -1;
 	len = ri.FS_LoadFile ((char *)path, &buf);
 	if (len <= 0 || !buf)
@@ -893,31 +893,30 @@ typedef struct
 
 // the map's lumps, checked against the file before anything is read from them (the map's own loaders run later, and the
 // renderer also loads in Kingpin 1.21, which has not checked them either); 0 and the reason noted if one is not sound
-static int OVL_BspLumps (const byte *bsp, int bsplen, ovl_bsp_t *b)
+static int OVL_BspLumps (const byte *bsp, const bspinfo_t *info, ovl_bsp_t *b)
 {
-	const dheader_t	*hdr = (const dheader_t *)bsp;
 	const dmodel_t	*models;
-	int				ofs[3], len[3], i;
-	static const struct { int lump, size; const char *name; } want[3] = {
-		{ LUMP_FACES, sizeof(dface_t), "faces" },
-		{ LUMP_TEXINFO, sizeof(texinfo_t), "texinfo" },
-		{ LUMP_MODELS, sizeof(dmodel_t), "models" }
+	const bsplump_t	*lump[3];
+	int				i;
+	static const struct { int lump; const char *name; } want[3] = {
+		{ LUMP_FACES, "faces" },
+		{ LUMP_TEXINFO, "texinfo" },
+		{ LUMP_MODELS, "models" }
 	};
 
 	for (i = 0; i < 3; i++)
 	{
-		ofs[i] = LittleLong (hdr->lumps[want[i].lump].fileofs);
-		len[i] = LittleLong (hdr->lumps[want[i].lump].filelen);
-		if (!Mod_LumpFits (ofs[i], len[i], want[i].size, bsplen))
+		lump[i] = &info->lumps[want[i].lump];
+		if (!lump[i]->inside || !lump[i]->whole)
 			return OVL_Refuse ("the map's %s lump is not inside the file, or not a whole number of records", want[i].name);
 	}
-	if (len[2] < (int)sizeof(dmodel_t))
+	if (lump[2]->count < 1)
 		return OVL_Refuse ("the map has no models lump");
-	b->faces = (const dface_t *)(bsp + ofs[0]);
-	b->nfaces = len[0] / (int)sizeof(dface_t);
-	b->tinfo = (const texinfo_t *)(bsp + ofs[1]);
-	b->ntinfo = len[1] / (int)sizeof(texinfo_t);
-	models = (const dmodel_t *)(bsp + ofs[2]);
+	b->faces = (const dface_t *)(bsp + lump[0]->fileofs);
+	b->nfaces = lump[0]->count;
+	b->tinfo = (const texinfo_t *)(bsp + lump[1]->fileofs);
+	b->ntinfo = lump[1]->count;
+	models = (const dmodel_t *)(bsp + lump[2]->fileofs);
 	b->first0 = LittleLong (models[0].firstface);
 	b->num0 = LittleLong (models[0].numfaces);
 	if (b->first0 < 0 || b->num0 < 0 || b->num0 > b->nfaces - b->first0)
@@ -2103,7 +2102,7 @@ static int OVL_NodeKeys (void)
 /*
 OVL_Begin: Mod_LoadBrushModel, before the lumps are loaded. Nothing happens without the file.
 */
-void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
+void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info)
 {
 	char			path[MAX_QPATH], hex[SHA256_HEX], key[64], val_s[80];
 	int				len, rb, ro, i, bad, have_hash = 0;
@@ -2276,7 +2275,7 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 	OVL_Lights ();
 
 	// the map's lumps the overlay reads (the map's own loaders run later)
-	if (!OVL_BspLumps (bsp, bsplen, &lumps))
+	if (!OVL_BspLumps (bsp, info, &lumps))
 	{
 		OVL_Fail ();
 		return;

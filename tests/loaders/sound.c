@@ -34,7 +34,7 @@ static void Flush (int target, char *buffer)
 	(void)buffer;
 }
 
-const char *QuotedText (const char *text);	// engine.c: a message with the quotes and line ends made harmless
+const char *QuotedText (const char *text);	// cmapcase.c: a message with the quotes and line ends made harmless
 
 // file: sound/NAME; the results file gets one line
 void Loader_RunSound (FILE *results, const char *name, const char *file)

@@ -36,7 +36,7 @@ sys.path[:0] = [str(TESTS), str(TESTS / "replay")]  # loaders.*, and gen.* of th
 from gen import bsp as gen_bsp  # noqa: E402
 from gen import content, formats  # noqa: E402
 from loaders import cases as case_list  # noqa: E402
-from loaders.cases import BESIDE, Answers, Case, Drop, Ok, Query, Refuse  # noqa: E402
+from loaders.cases import BESIDE, ERR_FATAL, Answers, Case, Drop, Ok, Query, Refuse  # noqa: E402
 from loaders.formats import alias, bsp, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
@@ -58,7 +58,10 @@ MD4_VECTORS = (
 UNREADABLE = ("gen_bad_short.bsp", "gen_bad_lump.bsp")
 SKIPPED = 77  # check and worst: no case of the group or file is for the side (CTest's SKIP_RETURN_CODE)
 ANSWERS = Path(__file__).resolve().parent / "answers"  # the collision answers each group pins, GROUP.txt
+LAYOUTS = 2  # the record sets of a map file: IBSP and QBSP
 FILES_JSON = "files.json"  # in the cases folder: each case's file, which a case's fields may name ({file})
+# the engine loaders kpcmodel runs (cmrun.c); a group's other engine cases need the whole engine (kphost)
+KPCMODEL_LOADERS = ("cmap", "cmap_cache", "ctrace")
 
 
 def first_difference(a: bytes, b: bytes) -> str:
@@ -207,8 +210,9 @@ def check_twins() -> list[str]:
 def check_generator_qbsp() -> list[str]:
     """the replay generator's own QBSP writer and widen() write the same file for every generated map, which checks
     each against the other: the two-room maps (content.ROOMS) by name, the overlay maps as the copies of one of them
-    that they are; the damaged maps (gen_bad_*) are a two-room map with bytes changed after it is packed, which the
-    generator has no QBSP form of, and check_twins() checks their twins"""
+    that they are; the damaged maps (gen_bad_*) are a two-room map with bytes changed after it is packed, and the world
+    limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
+    either, and check_twins() checks their twins"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -218,7 +222,7 @@ def check_generator_qbsp() -> list[str]:
         if got != want:
             problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        if data not in rooms and not name.startswith("gen_bad_"):
+        if data not in rooms and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
     return problems
 
@@ -633,7 +637,8 @@ def answer_difference(
 
 def refusal_difference(want: Drop, result: dict[str, str]) -> str:
     """what a refusal has that the case does not expect"""
-    if result.get("verdict") != "drop":
+    verdict = "fatal" if want.level == ERR_FATAL else "drop"
+    if result.get("verdict") != verdict:
         return f"expected a refusal ({want.msg}), the loader gave: {result.get('verdict')}"
     if int(result.get("level", "-1")) != want.level:
         return f"refused at level {result.get('level')}, expected {want.level}"
@@ -762,6 +767,8 @@ def check(args: argparse.Namespace) -> int:
         print(f"{args.group}: no case for the {args.side} side")
         return SKIPPED
     cases = case_list.load(args.group)
+    if args.exe and Path(args.exe).stem == "kpcmodel":
+        cases = [c for c in cases if c.engine_loader in KPCMODEL_LOADERS]
     results = results_file(args, out)
     status = "no results file"
     if args.exe:
@@ -846,6 +853,100 @@ def worst(args: argparse.Namespace) -> int:
     print(f"loaded in {time.monotonic() - t0:.1f} s")
     parsed = parse_results(results.read_text()) if results.exists() else {}
     return compare(args.side, cases, parsed, status, case_list.file_names(cases))
+
+
+def facts_text(data: bytes, layout: int) -> str:
+    """the facts of a map file's header for a layout (0 IBSP, 1 QBSP) as kpbspfacts prints them after the file's name,
+    worked out from the Construct-parsed header with unbounded integers: the result, the ident and version as numbers,
+    and for each lump its offset, length, record size, whole records, inside and whole"""
+    if len(data) < bsp.HEADER_SIZE:
+        return "-1 0 0"
+    header = bsp.dheader_t.parse(data[: bsp.HEADER_SIZE])
+    out = [f"0 {int.from_bytes(header.ident, 'little', signed=True)} {header.version}"]
+    for i, lump in enumerate(header.lumps):
+        ofs, length, size = lump.fileofs, lump.filelen, bsp.item_size(i, ("IBSP", "QBSP")[layout])
+        inside = ofs >= 0 and length >= 0 and ofs + length <= len(data)
+        whole = length >= 0 and length % size == 0
+        out.append(f"{ofs},{length},{size},{length // size if length >= 0 else 0},{int(inside)},{int(whole)}")
+    return " ".join(out)
+
+
+def facts_difference(got: str, data: bytes, layout: int) -> str:
+    """what kpbspfacts printed for a file and a layout against facts_text: empty when equal, else a difference"""
+    want = facts_text(data, layout)
+    if got == want:
+        return ""
+    for i, (a, b) in enumerate(zip(got.split(), want.split(), strict=False)):
+        if a != b:
+            return f"field {i} is {a}, expected {b}"
+    return f"{len(got.split())} fields, expected {len(want.split())}"
+
+
+def twin_facts_difference(original: str, twin: str) -> str:
+    """the twin read as QBSP must have, lump by lump, the original's count, inside and whole, and its version"""
+    o, t = original.split(), twin.split()
+    if len(o) != len(t) or o[0] != t[0]:
+        return "the two do not both have a header"
+    if o[0] == "0" and o[2] != t[2]:
+        return f"version {t[2]} for the twin, {o[2]} for the file"
+    for i in range(3, len(o)):
+        _, _, _, count, inside, whole = o[i].split(",")
+        _, _, _, tcount, tinside, twhole = t[i].split(",")
+        if (count, inside, whole) != (tcount, tinside, twhole):
+            return f"lump {i - 3}: the twin has {tcount}, {tinside}, {twhole}; the file {count}, {inside}, {whole}"
+    return ""
+
+
+def run_bspfacts(exe: str, files: dict[str, bytes], work: Path) -> dict[str, list[str]]:
+    """kpbspfacts over files (written to work under names of their own): for each, its two lines without the name"""
+    names = {}
+    for i, (name, data) in enumerate(files.items()):
+        (work / f"f{i:05d}.bsp").write_bytes(data)
+        names[f"f{i:05d}.bsp"] = name
+    done = subprocess.run([exe, *sorted(names)], cwd=work, capture_output=True, text=True, check=False)  # noqa: S603
+    if done.returncode:
+        msg = f"kpbspfacts ended with {done.returncode}: {done.stderr.strip()}"
+        raise FormatError(msg)
+    out: dict[str, list[str]] = {names[n]: [] for n in names}
+    for line in done.stdout.splitlines():
+        name, _, rest = line.split(" ", 2)
+        out[names[name]].append(rest)
+    return out
+
+
+def bspfacts(args: argparse.Namespace) -> int:
+    """kpbspfacts on every map of the cases folder, in both layouts, against facts_text; then on the QBSP twin of each
+    valid map case: the same counts, inside and whole as the original"""
+    maps = {n: d for n, d in game_files(Path(args.cases)).items() if n.endswith(".bsp")}
+    named = read_files(Path(args.cases))
+    twins, _ = twinned(None if args.all else TWIN_LIMIT)
+    problems = []
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        files = {**maps, **{f"twin:{n}": t for n, (_, t) in twins.items()}}
+        try:
+            got = run_bspfacts(args.exe, files, work)
+        except FormatError as e:
+            print(f"FAIL {e}")
+            return 1
+        for name, data in files.items():
+            if len(got[name]) != LAYOUTS:
+                problems.append(f"{name}: kpbspfacts printed {len(got[name])} lines, not {LAYOUTS}")
+                continue
+            for layout in range(LAYOUTS):
+                why = facts_difference(got[name][layout], data, layout)
+                if why:
+                    problems.append(f"{name} (layout {layout}): {why}")
+        for n in twins:
+            original = got[named[n]]
+            if len(original) == LAYOUTS and len(got[f"twin:{n}"]) == LAYOUTS:
+                why = twin_facts_difference(original[0], got[f"twin:{n}"][1])
+                if why:
+                    problems.append(f"{n}: {why}")
+    for line in problems:
+        print(f"FAIL {line}")
+    print(f"{len(maps)} maps and {len(twins)} twins, both layouts: {len(problems)} problems")
+    return 1 if problems else 0
 
 
 def read_files(folder: Path) -> dict[str, str]:
@@ -948,6 +1049,12 @@ def main() -> int:  # noqa: C901, PLR0911
     sd.add_argument("--cases", help="the folder run.py cases wrote (default: made for the run)")
     tw = sub.add_parser("twins", help="the QBSP twins of the valid map cases, as files, each checked lossless")
     tw.add_argument("dir")
+    bf = sub.add_parser(
+        "bspfacts", help="qcommon/bsplump.c's facts on every map case and its QBSP twin, against Python's own"
+    )
+    bf.add_argument("--exe", required=True, help="kpbspfacts")
+    bf.add_argument("--cases", required=True, help="the folder run.py cases wrote")
+    bf.add_argument("--all", action="store_true", help="the twins of the maps of any size (a few minutes)")
     sub.add_parser("coverage", help="every declared partition has a case")
     a = p.parse_args()
     if a.cmd == "selftest":
@@ -965,6 +1072,8 @@ def main() -> int:  # noqa: C901, PLR0911
         return seeds(Path(a.dir), Path(a.cases) if a.cases else None)
     if a.cmd == "twins":
         return write_twins(Path(a.dir))
+    if a.cmd == "bspfacts":
+        return bspfacts(a)
     if a.cmd == "list":
         if a.worst:
             print(chr(10).join(case_list.worst_names()))

@@ -12,15 +12,17 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// kpcmodel: the collision cases (the ctrace cases of the loader tests, cmquery.c) on the engine's own collision map and
-// shared code, in a program of its own that builds on every platform and compiler, MSVC x86 included (kphost, which
-// runs the same cases, builds on Linux only). It takes the options of kphost's loader run (tests/README.md, "The loader
-// tests"), from the game folder: --loader-cases MANIFEST --loader-out RESULTS --loader-group GROUP, and --home DIR,
-// which it ignores. It runs the cases of the manifest that are side engine and loader ctrace.
+// kpcmodel: the collision cases (the ctrace cases of the loader tests, cmquery.c, and the cmap cases, cmapcase.c) on
+// the engine's own collision map and shared code, in a program of its own that builds on every platform and compiler,
+// MSVC x86 included (kphost, which runs the same cases, builds on Linux only). It takes the options of kphost's loader
+// run (tests/README.md, "The loader tests"), from the game folder: --loader-cases MANIFEST --loader-out RESULTS
+// --loader-group GROUP, and --home DIR, which it ignores. It runs the cases of the manifest that are side engine and
+// loader ctrace, cmap or cmap_cache.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../../qcommon/qcommon.h"
+#include "cmapcase.h"
 #include "cmquery.h"
 #include "manifest.h"
 
@@ -58,20 +60,22 @@ static qboolean ParseOptions (int argc, char **argv, const char **manifest_path,
 	return true;
 }
 
-// the cases of the manifest that are side engine, loader ctrace and of the group (any, without one): the number run, or
-// -1 after a message when a line has no name or file
+// the cases of the manifest that are side engine, loader ctrace, cmap or cmap_cache and of the group (any, without one):
+// the number run, or -1 after a message when a line has no name or file
 static int RunManifest (FILE *manifest, FILE *results, const char *group)
 {
 	char		line[MAX_LINE], name[128];
 	const char	*v;
 	int			ran = 0;
+	char		loader[16];
 
 	while (fgets (line, sizeof (line), manifest))
 	{
 		if (strncmp (line, "case ", 5) || !(v = Manifest_Field (line, "side")) || strcmp (v, "engine"))
 			continue;
-		if (!(v = Manifest_Field (line, "loader")) || strcmp (v, "ctrace"))
+		if (!(v = Manifest_Field (line, "loader")) || (strcmp (v, "ctrace") && strcmp (v, "cmap") && strcmp (v, "cmap_cache")))
 			continue;
+		snprintf (loader, sizeof (loader), "%s", v);
 		if (group && (!(v = Manifest_Field (line, "group")) || strcmp (v, group)))
 			continue;
 		if (sscanf (line, "case %127s", name) != 1 || !(v = Manifest_Field (line, "file")))
@@ -79,7 +83,12 @@ static int RunManifest (FILE *manifest, FILE *results, const char *group)
 			fprintf (stderr, "kpcmodel: no name or file in: %s", line);
 			return -1;
 		}
-		CmQuery_RunCase (results, name, v);
+		if (!strcmp (loader, "cmap"))
+			CmapCase_Run (results, name, v);
+		else if (!strcmp (loader, "cmap_cache"))
+			CmapCase_RunCache (results, name, v);
+		else
+			CmQuery_RunCase (results, name, v);
 		fflush (results);
 		ran++;
 	}

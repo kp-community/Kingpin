@@ -54,6 +54,8 @@ See the GNU General Public License for more details.
  * clamped or fixed silently.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in the model log area (R_Printf, gl_local.h)
+#include <inttypes.h>
+
 #include "gl_local.h"
 #include "gl_rmodel.h"
 #include "gl_rmshare.h"

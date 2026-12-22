@@ -1,5 +1,6 @@
 /*
 Copyright (C) 1997-2001 Id Software, Inc.
+Copyright (C) 2026 The Community Kingpin contributors
 
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -18,9 +19,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#ifndef QFILES_H
+#define QFILES_H
+
 //
 // qfiles.h: quake file formats
-// This file must be identical in the quake and utils directories
+// shared by the engine and the renderer: one copy
 //
 
 /*
@@ -63,7 +67,8 @@ typedef struct
 #define	MAX_TRIANGLES	4096
 #define MAX_VERTS		2048
 #define MAX_FRAMES		512
-#define MAX_MD2SKINS	32
+#define NUMVERTEXNORMALS	162	// the normals a model vertex or a message direction can name (the engine's bytedirs)
+#define MAX_MD2SKINS	64
 #define	MAX_SKINNAME	64
 
 typedef struct
@@ -181,6 +186,39 @@ typedef struct
 	float		mins[3];
 	float		maxs[3];
 } dmdxbbox_t;
+
+// SFX_FLAG_*: the bits of sfxdef_t.flags that are values stored in a model file (the rest are in game/q_shared.h)
+#define	SFX_FLAG_GRAVITY					1		// falls
+#define	SFX_FLAG_LIGHTFLARE					8		// no depth test, faces the view
+#define	SFX_FLAG_VEL_IS_COLOR_MODULATION	512
+
+// a sprite effect a model can emit
+typedef struct
+{
+	int			type;			// sprite type (99 - 109 are muzzle flashes)
+	int			flags;			// SFX_FLAG_* of the sprites; SFX_FLAG_GRAVITY also leaves out the offset
+	int			mode;			// 0: along z, 1: along the vertex / triangle normal
+	int			speed;
+	float		offset;
+	int			timing;			// tested against spr_ticks (0: always)
+	float		chance;			// spawn probability
+	float		alpha0, alpha1;
+	float		fade;
+	float		life;
+	float		life_var;		// random fraction of fade and life
+	float		w0, w1;
+	float		h0, h1;
+	float		size_var;		// random fraction of the sizes
+} sfxdef_t;
+
+// binds an effect to a vertex or triangle over a set of frames
+typedef struct
+{
+	int			vertex;			// vertex (kind 0) or triangle (kind 1)
+	int			define;			// index into the sfxdef_t table
+	int			kind;
+	byte		framemask[128];	// frame f: bit (0x80 >> (f & 7)) of byte f >> 3
+} sfxentry_t;
 
 /*
 ========================================================================
@@ -474,6 +512,59 @@ typedef struct
 	int			contents;
 } dbrush_t;
 
+// The QBSP layout of the map file: the same header and the same 19 lumps, with these seven records wider (32-bit fields; the
+// leaf faces and the leaf brushes are 32-bit numbers). The twelve other lumps keep their records.
+typedef struct
+{
+	int				planenum;
+	int				children[2];	// negative numbers are -(leafs+1), not nodes
+	float			mins[3];
+	float			maxs[3];
+	unsigned int	firstface;
+	unsigned int	numfaces;		// counting both sides
+} dqnode_t;
+
+typedef struct
+{
+	unsigned int	v[2];			// vertex numbers
+} dqedge_t;
+
+typedef struct
+{
+	unsigned int	planenum;
+	int				side;
+
+	int				firstedge;
+	int				numedges;
+	int				texinfo;
+
+	byte			styles[MAXLIGHTMAPS];
+	int				lightofs;
+} dqface_t;
+
+typedef struct
+{
+	int				contents;
+
+	int				cluster;
+	int				area;
+
+	float			mins[3];
+	float			maxs[3];
+
+	unsigned int	firstleafface;
+	unsigned int	numleaffaces;
+
+	unsigned int	firstleafbrush;
+	unsigned int	numleafbrushes;
+} dqleaf_t;
+
+typedef struct
+{
+	unsigned int	planenum;		// facing out of the leaf
+	int				texinfo;
+} dqbrushside_t;
+
 #define	ANGLE_UP	-1
 #define	ANGLE_DOWN	-2
 
@@ -505,7 +596,7 @@ typedef struct
 } darea_t;
 
 // the structures above are read from and written to files as they are: their sizes are the file formats' and must
-// not depend on the compiler or the architecture
+// not depend on the compiler or the architecture (the renderer's alias loader also reads a triangle as 12 bytes)
 _Static_assert (sizeof (dpackfile_t) == 64, "dpackfile_t_size");
 _Static_assert (sizeof (dpackheader_t) == 12, "dpackheader_t_size");
 _Static_assert (sizeof (dstvert_t) == 4, "dstvert_t_size");
@@ -514,6 +605,8 @@ _Static_assert (sizeof (dtrivertx_t) == 4, "dtrivertx_t_size");
 _Static_assert (sizeof (daliasframe_t) == 44, "daliasframe_t_size");
 _Static_assert (sizeof (dmdl_t) == 68, "dmdl_t_size");
 _Static_assert (sizeof (dmdx_t) == 92, "dmdx_t_size");
+_Static_assert (sizeof (sfxdef_t) == 0x44, "sfxdef_t_size");
+_Static_assert (sizeof (sfxentry_t) == 0x8c, "sfxentry_t_size");
 _Static_assert (sizeof (dmdxbbox_t) == 24, "dmdxbbox_t_size");
 _Static_assert (sizeof (dsprframe_t) == 80, "dsprframe_t_size");
 _Static_assert (sizeof (dsprite_t) == 92, "dsprite_t_size");
@@ -533,3 +626,10 @@ _Static_assert (sizeof (dbrush_t) == 12, "dbrush_t_size");
 _Static_assert (sizeof (dvis_t) == 68, "dvis_t_size");
 _Static_assert (sizeof (dareaportal_t) == 8, "dareaportal_t_size");
 _Static_assert (sizeof (darea_t) == 8, "darea_t_size");
+_Static_assert (sizeof (dqnode_t) == 44, "dqnode_t_size");
+_Static_assert (sizeof (dqedge_t) == 8, "dqedge_t_size");
+_Static_assert (sizeof (dqface_t) == 28, "dqface_t_size");
+_Static_assert (sizeof (dqleaf_t) == 52, "dqleaf_t_size");
+_Static_assert (sizeof (dqbrushside_t) == 8, "dqbrushside_t_size");
+
+#endif	// QFILES_H

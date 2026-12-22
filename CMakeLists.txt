@@ -92,11 +92,11 @@ set(KP_ENGINE_SOURCES
 	client/cdaudio.c client/cl_anim.c client/cl_animcore.c client/cl_casingcore.c client/cl_casings.c client/cl_cin.c
 	client/cl_demoplay.c client/cl_dlsched.c client/cl_ents.c client/cl_fx.c client/cl_inflate.c client/cl_input.c
 	client/cl_inv.c client/cl_main.c client/cl_master.c client/cl_movecore.c client/cl_netstats.c client/cl_parse.c
-	client/cl_pred.c client/cl_predcore.c client/cl_scrn.c client/cl_srvlist.c client/cl_tent.c client/cl_view.c client/cl_world.c
+	client/cl_pred.c client/cl_predcore.c client/cl_scrn.c client/cl_skins.c client/cl_srvlist.c client/cl_tent.c client/cl_view.c client/cl_world.c
 	client/cl_xdl.c client/console.c client/in_main.c client/keys.c client/kpframe.c client/kpscreen.c client/menu.c client/qmenu.c
 	client/snd_async.c client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_reverb.c client/snd_set.c client/snd_setplay.c
-	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c qcommon/fmt_image.c
+	qcommon/bsplump.c qcommon/cmbsp.c qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c qcommon/fmt_image.c
 	qcommon/kpassets.c qcommon/kplog.c qcommon/kpmodule.c qcommon/kpperf.c qcommon/kptimescale.c qcommon/md4.c qcommon/msg.c qcommon/msg_tent.c qcommon/net_chan.c qcommon/pmove.c qcommon/sha256.c
 	server/sv_antilag.c server/sv_ccmds.c server/sv_demo.c server/sv_ext.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_deflate.c server/sv_init.c server/sv_lagcore.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c

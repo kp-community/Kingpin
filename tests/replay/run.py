@@ -14,13 +14,16 @@
 """run.py: generates the replay scenes and their game folder, plays them with kpreplay and checks each scene."""
 
 import argparse
+import csv
 import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +55,22 @@ REFUSAL = re.compile(
 REPLAY_SKIPPED = 7  # kpreplay: the game folder is not the data the recording was made on
 ALL_SKIPPED = 77  # run.py: every scene was skipped (CTest's SKIP_RETURN_CODE)
 OK, FAIL, SKIP = "ok", "FAIL", "skip"
+
+# the frame-trace counters a scene's counts= can name (the renderer's r_frametrace columns)
+COUNTERS = {
+    "batched": "n_world_surfs_batched",  # surfaces drawn through the world vertex buffer
+    "draws": "n_world_draws",  # glDrawElements calls of that path
+    "immediate": "n_world_surfs_immediate",  # surfaces drawn at once
+    "style": "n_surfs_style_rebuilt",  # surfaces rebuilt on the CPU for a changed light style
+    "uploads": "n_lightmap_uploads",  # uploads of dynamic lightmap texels
+    "shader": "n_surfs_via_world_shader",  # surfaces drawn through the world shader
+    "shader_entity": "n___of_them_brush_entity_surfs",  # ... of them surfaces of brush entities
+    "overlay": "n_map_overlay_surfs_drawn",
+}
+# the renderer cuts a path at 127 characters, and the trace file's name with it
+TRACE_FILE = re.compile(r"kplag_ref(\.\w*)?")
+TRACE_PATH = Path("gamedir") / "kplag_ref.csv"
+PATH_MAX = 120
 
 # IsProcessorFeaturePresent's numbers for the features llvmpipe compiles for
 CPU_FEATURES = {"SSE4.1": 37, "SSE4.2": 38, "AVX": 39, "AVX2": 40, "AVX-512F": 41}
@@ -221,8 +240,67 @@ def refusals(log: str, expected: str) -> str:
     return ""
 
 
+def read_trace(out: Path) -> dict[int, dict[str, int]]:
+    """the frame trace's counters of every world frame, by the frame's number (counted from 1 after each
+    BeginRegistration, as the scene's shots are)"""
+    names = [p for p in (out / "gamedir").glob("kplag_ref*") if TRACE_FILE.fullmatch(p.name)]
+    if not names:
+        msg = f"{out}: the frame trace was not written"
+        raise FileNotFoundError(msg)
+    trace: dict[int, dict[str, int]] = {}
+    for row in csv.DictReader(read_text(names[0]).splitlines()):
+        frame = int(row["wframe"])
+        if frame:
+            if frame in trace:
+                msg = f"world frame {frame} twice in the frame trace (a scene with counts= registers one map)"
+                raise ValueError(msg)
+            trace[frame] = {k: int(v) for k, v in row.items() if k.startswith("n_")}
+    return trace
+
+
+def check_counts(spec: SceneSpec, out: Path) -> str:
+    """the first counter of the scene's counts= that the frame trace does not show ("" when all do)"""
+    if not spec.counts:
+        return ""
+    trace = read_trace(out)
+    for frame, want in sorted(spec.counts.items()):
+        if frame not in trace:
+            return f"frame {frame}: not in the frame trace"
+        for name, value in want.items():
+            if trace[frame][COUNTERS[name]] != value:
+                return f"frame {frame}: {name} is {trace[frame][COUNTERS[name]]}, the scene expects {value}"
+    return ""
+
+
+def check_logs(spec: SceneSpec, log: str) -> str:
+    """the first of the scene's logs= lines that the log does not hold after the one before it ("" when all are)"""
+    at = 0
+    for text in spec.logs:
+        at = log.find(text, at)
+        if at < 0:
+            return f"'{text}' not in the log (in this order)"
+    return ""
+
+
+def check_same(spec: SceneSpec, shots: Hashes) -> str:
+    """the first pair of shots in same= whose pictures differ ("" when all are equal)"""
+    for a, b in spec.same:
+        if shots.shots[a].frame != shots.shots[b].frame:
+            return f"frames {a} and {b} differ, the scene expects them equal"
+    return ""
+
+
+def scene_checks(spec: SceneSpec, out: Path, log: str) -> str:
+    """what is wrong with a played picture scene besides its hashes: counts, logs and equal frames ("" when nothing)"""
+    try:
+        counts = check_counts(spec, out)
+    except FileNotFoundError as e:
+        return str(e)
+    return check_logs(spec, log) or counts or check_same(spec, read_hashes(read_text(out / "shots.txt")))
+
+
 def play_picture(
-    play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, refuses: str
+    play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, spec: SceneSpec
 ) -> tuple[str, str, str]:
     """checks or blesses a picture scene; returns its status, why and the output"""
     if play.bless and "--pictures" not in args:
@@ -232,7 +310,7 @@ def play_picture(
         return SKIP, "other game data", text
     if code != 0:
         return FAIL, f"exit {code}", text
-    why = refusals(log, refuses)
+    why = refusals(log, spec.refuses) or scene_checks(spec, out, log)
     if why:
         return FAIL, why, text
     if play.bless:
@@ -257,10 +335,19 @@ def saved_frames(play: Play, spec: SceneSpec) -> tuple[list[int], list[str]]:
     return frames, options
 
 
+def scene_out(play: Play, spec: SceneSpec) -> Path:
+    """the folder a scene plays in: its own under the run's, or, for a scene whose frame trace must be written and
+    whose path would be cut by the renderer, one with a short path in the temporary folder"""
+    out = play.out / spec.name
+    if not spec.counts or len(str(out / TRACE_PATH)) <= PATH_MAX:
+        return out
+    return Path(tempfile.gettempdir()) / f"kpr{zlib.crc32(str(play.out).encode()):08x}" / spec.name
+
+
 def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
     """plays a scene and checks its expectation; returns its status, why and the output"""
     kind, text = expectation(spec)
-    out = play.out / spec.name
+    out = scene_out(play, spec)
     recording = play.scenes / f"{spec.name}.refrec"
     game, hashes = play.game, play.hashes
     if spec.game == "retail":
@@ -275,7 +362,7 @@ def play_scene(play: Play, spec: SceneSpec) -> tuple[str, str, str]:
     frames, frame_options = saved_frames(play, spec)
     args += frame_options
     if kind == "picture":
-        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, refuses=spec.refuses)
+        return play_picture(play, args, out, hashes / f"{spec.name}.refhash", frames, spec=spec)
 
     code, text_out, log = kpreplay(play, args, out)
     if code == REPLAY_SKIPPED:

@@ -10,10 +10,10 @@ kp_buildid_target(ref_buildid ref "${REF_GEN_DIR}/ref_build.h")
 # the window and OpenGL binding, the platform layer, the version resource and the exports (GetRefAPI, GetRefAPIEx,
 # GetRefVersion: ref_gl.def on Windows, ref_gl.ver elsewhere). On Windows both window paths: glw_imp.c (Win32 and wgl)
 # and glw_sdl.c (SDL3, for a host that offers it); elsewhere SDL3 only, with the OpenGL library loaded through SDL3
-# (qgl_sdl.c), and the engine's q_shunix.c beside the renderer's own
+# (qgl_sdl.c). On both, the engine's platform file (win32/q_shwin.c, unix/q_shunix.c) beside the renderer's own
 if(WIN32)
 	set(REF_GL_WINDOW_SOURCES glw_imp.c glw_sdl.c)
-	set(REF_GL_PLATFORM_SOURCES q_shwin.c qgl_win.c ../win32/sys_sdldll.c)
+	set(REF_GL_PLATFORM_SOURCES q_shwin.c ../win32/q_shwin.c qgl_win.c ../win32/sys_sdldll.c)
 	set(REF_GL_RESOURCE ref_gl.rc ref_gl.def)
 else()
 	set(REF_GL_WINDOW_SOURCES glw_sdl.c)
@@ -25,7 +25,7 @@ set(REF_GL_SOURCES
 	gl_draw.c gl_image.c gl_light.c gl_mesh.c gl_model.c
 	gl_rmain.c gl_rmisc.c gl_rsurf.c gl_warp.c
 	${REF_GL_WINDOW_SOURCES}
-	q_shared.c
+	../game/q_shared.c
 	${REF_GL_PLATFORM_SOURCES}
 	gl_envmap.c gl_sprfx.c gl_part.c gl_mlight.c gl_refl.c gl_lpaint.c
 	gl_prof.c gl_fx.c gl_glstate.c gl_fxtest.c gl_mdigest.c
@@ -38,6 +38,8 @@ set(REF_GL_SOURCES
 	../qcommon/sha256.c
 	# the image decoders the engine shares (qcommon/fmt_image.c, with stb_image.h)
 	../qcommon/fmt_image.c
+	# the header and lump facts of a map file (qcommon/bsplump.c), the same source the engine's collision loader reads
+	../qcommon/bsplump.c
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})

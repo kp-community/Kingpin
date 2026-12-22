@@ -698,6 +698,7 @@ CMODEL
 
 
 #include "../qcommon/qfiles.h"
+#include "../qcommon/q_shsys.h"
 
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
@@ -970,7 +971,6 @@ void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
 void Qcommon_Shutdown (void);
 
-#define NUMVERTEXNORMALS	162
 extern	vec3_t	bytedirs[NUMVERTEXNORMALS];
 
 // this is in the client code, but can be used for debugging from server
@@ -1000,8 +1000,6 @@ struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 kp_get_game_extension_base_t	Sys_GetGameExtensionBase (void);
 
 char	*Sys_ConsoleInput (void);
-qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
-const char	*Sys_HomeDir (void);	// the folder for the player's own files (~/.kingpin), "" when there is none
 const char	*Sys_LogDir (void);		// the folder of the log file and of crash/
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);

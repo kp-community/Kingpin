@@ -15,8 +15,9 @@ See the GNU General Public License for more details.
 /*
 ** Q_SHUNIX.C
 **
-** The renderer's own system functions outside Windows: the hunk and the clock in seconds. The ones the engine has too
-** (the millisecond clock, folders, the home folder) are ../unix/q_shunix.c, linked into both.
+** The renderer's own system functions outside Windows: the hunk, the clock in seconds and the loader thread. The ones
+** the engine has too (the millisecond clock, folders, the case of a path, the home folder) are ../unix/q_shunix.c,
+** linked into both.
 */
 #include <sys/mman.h>
 #include <errno.h>

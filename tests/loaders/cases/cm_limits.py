@@ -12,7 +12,7 @@
 # See the GNU General Public License for more details.
 """cm_limits.py: CM_LoadMap's own refusals, and the box hull at the limits of a map's arrays. A map is refused when its
 file is missing, shorter than the header, of another version, or has a lump that is not inside the file (a refused
-load leaves the file read until the next load frees it); the box hull is built after the map's arrays, so a map with
+load frees the file before it refuses); the box hull is built after the map's arrays, so a map with
 one array full cannot have it. The loaders' own cases (bsp_header, bsp_collision) say more of the first; here they
 are the collision queries' view."""
 
@@ -36,7 +36,7 @@ def refusal_cases() -> Iterator[Case]:
         "cm.lm.refusals",
         "CM-LM-1",
         "a map that is not there, one shorter than the header, one of version 37, and one with a lump that is not a "
-        "whole number of records (the file stays read until the next load, which frees it); the load that follows is "
+        "whole number of records; the load that follows is "
         "as if nothing had happened",
         small,
         [
@@ -56,6 +56,61 @@ def refusal_cases() -> Iterator[Case]:
             Query("load . cl=0 flush=1", {"checksum": str(block_checksum(small.build()))}),
         ],
         files={"maps/cm_short.bsp": short, "maps/cm_old.bsp": old.build(), "maps/cm_damaged.bsp": damaged},
+    )
+
+
+def state_cases() -> Iterator[Case]:
+    first = w.visibility([0, 1, 2])
+    first.areas = [bsp.Area(1, 0), bsp.Area(2, 1), bsp.Area(1, 3)]
+    first.areaportals = [bsp.Areaportal(1, 1), bsp.Areaportal(1, 0), bsp.Areaportal(2, 2), bsp.Areaportal(2, 1)]
+    first.leafs[1].cluster = 0  # the empty leaf, which a box made after a refusal of the header has outside it
+    short = b"IBSP"
+    old = w.areas(1)
+    old.version = 37
+    bad_plane = w.areas(1)
+    bad_plane.nodes[0].planenum = -1
+    too_many = w.areas(1)
+    too_many.nodes = [too_many.nodes[0]] * 65537
+    yield ctrace(
+        "cm.lm.after_refusal",
+        "CM-LM-1",
+        "a map with three clusters and three areas joined by two area portals loaded, then one shorter than the "
+        "header, one of version 37, one refused at its nodes (a bad plane) and one refused for too many nodes, each of "
+        "one area and no cluster: the checksum the empty name answers with after each refusal of the header (a file "
+        "shorter than the header has none), and the counts the collision map holds after each refusal, which a loader "
+        "that decodes into records of its own has to leave as they are (after a refusal of the header, the first "
+        "map's areas, area portals and empty leaf too)",
+        first,
+        [
+            Query(
+                "load maps/cm_after_short.bsp",
+                {"drop": "1", "msg": "CMod_LoadBrushModel: maps/cm_after_short.bsp is shorter than a map's header"},
+            ),
+            Query("load - cl=1", {"checksum": str(block_checksum(first.build()))}),
+            Query("counts", golden="the counts after a refusal of the header"),
+            Query("areabits 0", {"n": "1", "bits": "07"}),
+            Query("portal 2 0", golden="the first map's portal 2, closed, as it was: the area portals are still there"),
+            Query("box -8,-8,-8 8,8,8", {"head": "0"}),
+            Query("hvis 0 01", {"vis": "1"}),
+            Query(
+                "load maps/cm_after_old.bsp",
+                {
+                    "drop": "1",
+                    "msg": "CMod_LoadBrushModel: maps/cm_after_old.bsp has wrong version number (37 should be 38)",
+                },
+            ),
+            Query("load - cl=1", {"checksum": str(block_checksum(old.build()))}),
+            Query("load maps/cm_badplane.bsp", {"drop": "1", "msg": "Map node 0 has a bad plane"}),
+            Query("counts", golden="the counts after a refusal at the nodes' planes"),
+            Query("load maps/cm_toomany.bsp", {"drop": "1", "msg": "Map has too many nodes"}),
+            Query("counts", golden="the counts after a refusal for too many nodes"),
+        ],
+        files={
+            "maps/cm_after_short.bsp": short,
+            "maps/cm_after_old.bsp": old.build(),
+            "maps/cm_badplane.bsp": bad_plane.build(),
+            "maps/cm_toomany.bsp": too_many.build(),
+        },
     )
 
 
@@ -97,4 +152,5 @@ def limit_cases() -> Iterator[Case]:
 
 def cases() -> Iterator[Case]:
     yield from refusal_cases()
+    yield from state_cases()
     yield from limit_cases()

@@ -1,0 +1,247 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// unit tests of the platform layer both binaries compile outside Windows (unix/q_shunix.c): the clock, folders, files,
+// the case of a path and the home folder. The program has no fakes: the two services the file calls besides the shared
+// code are Com_Printf and Sys_Error, below. The renderer's own hunk (ref_gl/q_shunix.c) needs the renderer's headers
+// and is not tested here. The expected values are written here by hand.
+//
+// Partitions (function, partition, representative input, case):
+//
+//   Sys_Milliseconds  never decreases                1000 calls in a row                     ms_never_decreases
+//                     counts milliseconds            a 100 ms sleep: 50 to 9999 more         ms_counts_milliseconds
+//                     curtime is the last result     the global and the return value         ms_curtime
+//                     the first call keeps 16 bits   the clock's low 16 bits, below 65536    ms_first_value
+//   Sys_Mkdir         a new folder; one that exists  no error either time                    mkdir_new_and_existing
+//   Sys_FileExists    a file; a folder; missing      true; true; false                       file_exists
+//   Sys_CasePath      the names on disk              "maps/some_map.bsp": "Maps/Some_Map.bsp" case_path_finds_names
+//                     a missing file; missing folder false, the existing parts corrected     case_path_missing
+//                     the first keep characters      kept as given                           case_path_keep
+//                     a backslash; keep -1           '/'; the path as it is, only its existence
+//                                                                                            case_path_backslash_and_minus_one
+//   Sys_HomeDir       HOME set                       "$HOME/.kingpin"                        home_dir_from_home
+//                     HOME not set                   ""                                      home_dir_no_home
+#include <limits.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "acutest.h"
+#include "../../qcommon/qcommon.h"
+
+void Com_Printf (char *fmt, ...)
+{
+	(void)fmt;
+}
+
+_Noreturn void Sys_Error (char *fmt, ...)
+{
+	(void)fmt;
+	abort ();
+}
+
+static char	tmp[PATH_MAX];
+
+// a folder of the test's own with Maps/Some_Map.bsp in it; tmp is its name
+static void make_tree (void)
+{
+	char	path[PATH_MAX + 32];
+	FILE	*f;
+
+	snprintf (tmp, sizeof(tmp), "/tmp/kp_unit_qshunix_XXXXXX");
+	TEST_ASSERT (mkdtemp (tmp) != NULL);
+	snprintf (path, sizeof(path), "%s/Maps", tmp);
+	TEST_ASSERT (mkdir (path, 0700) == 0);
+	snprintf (path, sizeof(path), "%s/Maps/Some_Map.bsp", tmp);
+	f = fopen (path, "wb");
+	TEST_ASSERT (f != NULL);
+	fclose (f);
+}
+
+static void remove_tree (void)
+{
+	char	path[PATH_MAX + 32];
+
+	snprintf (path, sizeof(path), "%s/Maps/Some_Map.bsp", tmp);
+	unlink (path);
+	snprintf (path, sizeof(path), "%s/Maps", tmp);
+	rmdir (path);
+	rmdir (tmp);
+}
+
+static void test_ms_never_decreases (void)
+{
+	int		i, last = Sys_Milliseconds ();
+
+	for (i = 0; i < 1000; i++)
+	{
+		int now = Sys_Milliseconds ();
+
+		TEST_CHECK (now >= last);
+		last = now;
+	}
+}
+
+// a sleep of 100 ms moves the clock by about as much: not seconds, not microseconds, not a clock that stands still
+static void test_ms_counts_milliseconds (void)
+{
+	struct timespec	nap = { 0, 100 * 1000000 };
+	int				before = Sys_Milliseconds ();
+
+	nanosleep (&nap, NULL);
+	TEST_CHECK (Sys_Milliseconds () - before >= 50);
+	TEST_CHECK (Sys_Milliseconds () - before < 10000);
+}
+
+static void test_ms_curtime (void)
+{
+	int		ms = Sys_Milliseconds ();
+
+	TEST_CHECK (curtime == ms);
+}
+
+// the monotonic clock in milliseconds, kept to 32 bits
+static unsigned monotonic_ms (void)
+{
+	struct timespec	ts;
+
+	clock_gettime (CLOCK_MONOTONIC, &ts);
+	return (unsigned)((unsigned long long)ts.tv_sec * 1000 + (unsigned long long)ts.tv_nsec / 1000000);
+}
+
+// the first call keeps the low 16 bits of the monotonic clock: the value is that clock's, read between before and
+// after, less its upper bits
+static void test_ms_first_value (void)
+{
+	unsigned	before = monotonic_ms ();
+	int			first = Sys_Milliseconds ();
+	unsigned	after = monotonic_ms ();
+
+	TEST_CHECK ((((unsigned)first - before) & 0xffff) <= ((after - before) & 0xffff));
+	TEST_CHECK ((unsigned)first < 65536 + (after - before));
+}
+
+static void test_mkdir_new_and_existing (void)
+{
+	char		path[PATH_MAX + 32];
+	struct stat	st;
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/new", tmp);
+	Sys_Mkdir (path);
+	TEST_CHECK (stat (path, &st) == 0 && S_ISDIR (st.st_mode));
+	Sys_Mkdir (path);
+	TEST_CHECK (stat (path, &st) == 0 && S_ISDIR (st.st_mode));
+	rmdir (path);
+	remove_tree ();
+}
+
+static void test_file_exists (void)
+{
+	char	path[PATH_MAX + 32];
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/Maps/Some_Map.bsp", tmp);
+	TEST_CHECK (Sys_FileExists (path));
+	snprintf (path, sizeof(path), "%s/Maps", tmp);
+	TEST_CHECK (Sys_FileExists (path));
+	snprintf (path, sizeof(path), "%s/Maps/none.bsp", tmp);
+	TEST_CHECK (!Sys_FileExists (path));
+	remove_tree ();
+}
+
+static void test_case_path_finds_names (void)
+{
+	char	path[PATH_MAX + 32], want[PATH_MAX + 32];
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/maps/some_map.bsp", tmp);
+	snprintf (want, sizeof(want), "%s/Maps/Some_Map.bsp", tmp);
+	TEST_CHECK (Sys_CasePath (path, (int)strlen (tmp)));
+	TEST_CHECK (strcmp (path, want) == 0);
+	remove_tree ();
+}
+
+static void test_case_path_missing (void)
+{
+	char	path[PATH_MAX + 32], want[PATH_MAX + 32];
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/maps/missing.bsp", tmp);
+	snprintf (want, sizeof(want), "%s/Maps/missing.bsp", tmp);
+	TEST_CHECK (!Sys_CasePath (path, (int)strlen (tmp)));
+	TEST_CHECK (strcmp (path, want) == 0);
+	snprintf (path, sizeof(path), "%s/nothing/x.bsp", tmp);
+	TEST_CHECK (!Sys_CasePath (path, (int)strlen (tmp)));
+	remove_tree ();
+}
+
+// the first keep characters are kept as given: with the folder inside them, in the wrong case, nothing is found there
+static void test_case_path_keep (void)
+{
+	char	path[PATH_MAX + 32], want[PATH_MAX + 32];
+	int		keep;
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s/maps/some_map.bsp", tmp);
+	snprintf (want, sizeof(want), "%s", path);
+	keep = (int)strlen (tmp) + (int)strlen ("/maps");
+	TEST_CHECK (!Sys_CasePath (path, keep));
+	TEST_CHECK (strcmp (path, want) == 0);
+	remove_tree ();
+}
+
+static void test_case_path_backslash_and_minus_one (void)
+{
+	char	path[PATH_MAX + 32], want[PATH_MAX + 32];
+
+	make_tree ();
+	snprintf (path, sizeof(path), "%s\134Maps\134Some_Map.bsp", tmp);
+	snprintf (want, sizeof(want), "%s/Maps/Some_Map.bsp", tmp);
+	TEST_CHECK (Sys_CasePath (path, -1));
+	TEST_CHECK (strcmp (path, want) == 0);
+	snprintf (path, sizeof(path), "%s/maps/some_map.bsp", tmp);
+	TEST_CHECK (!Sys_CasePath (path, -1));
+	remove_tree ();
+}
+
+static void test_home_dir_from_home (void)
+{
+	setenv ("HOME", "/tmp/kp_home", 1);
+	TEST_CHECK (strcmp (Sys_HomeDir (), "/tmp/kp_home/.kingpin") == 0);
+}
+
+static void test_home_dir_no_home (void)
+{
+	unsetenv ("HOME");
+	TEST_CHECK (strcmp (Sys_HomeDir (), "") == 0);
+}
+
+TEST_LIST = {
+	{ "ms_never_decreases", test_ms_never_decreases },
+	{ "ms_counts_milliseconds", test_ms_counts_milliseconds },
+	{ "ms_curtime", test_ms_curtime },
+	{ "ms_first_value", test_ms_first_value },
+	{ "mkdir_new_and_existing", test_mkdir_new_and_existing },
+	{ "file_exists", test_file_exists },
+	{ "case_path_finds_names", test_case_path_finds_names },
+	{ "case_path_missing", test_case_path_missing },
+	{ "case_path_keep", test_case_path_keep },
+	{ "case_path_backslash_and_minus_one", test_case_path_backslash_and_minus_one },
+	{ "home_dir_from_home", test_home_dir_from_home },
+	{ "home_dir_no_home", test_home_dir_no_home },
+	{ NULL, NULL }
+};

@@ -47,7 +47,7 @@ class Bsp:
         self.edges: list[tuple[int, int]] = [(0, 0)]
         self.surfedges: list[int] = []
         self.texinfo: list[tuple[Vec, Vec, int, int, str]] = []
-        self.tex_index: dict[tuple[str, int, int, int], int] = {}
+        self.tex_index: dict[tuple[str, int, int, int, tuple[float, float]], int] = {}
         self.faces: list[tuple[int, int, int, int, int, Sequence[int], int]] = []
         self.lighting = bytearray()
         self.nodes: list[Node] = []
@@ -72,14 +72,43 @@ class Bsp:
             self.planes.append((tuple(m), -float(dist), axis))
         return self.plane_index[key]
 
-    def tex(self, name: str, axis: int, flags: int = 0, value: int = 0) -> int:
-        """texture axes for an axial face (Quake II's base axes), one texel per unit"""
+    def tex(self, name: str, axis: int, flags: int = 0, value: int = 0, scale: tuple[float, float] = (1, 1)) -> int:
+        """texture axes for an axial face (Quake II's base axes), one texel per unit; scale: texels per unit along s
+        and t (a face's lightmap is one luxel per 16 texels)"""
         s, t = {2: ((1, 0, 0), (0, -1, 0)), 0: ((0, 1, 0), (0, 0, -1)), 1: ((1, 0, 0), (0, 0, -1))}[axis]
-        key = (name, axis, flags, value)
+        key = (name, axis, flags, value, scale)
         if key not in self.tex_index:
             self.tex_index[key] = len(self.texinfo)
-            self.texinfo.append((s, t, flags, value, name))
+            self.texinfo.append((tuple(c * scale[0] for c in s), tuple(c * scale[1] for c in t), flags, value, name))
         return self.tex_index[key]
+
+    def polygon(
+        self, axis: int, dist: float, side: int, corners: Sequence[Point], *, ti: int, styles: Styles, lightofs: int
+    ) -> int:
+        """a face on the plane coordinate[axis] = dist with its own vertices and edges, wound clockwise seen from the
+        side it faces (side 0: facing +axis, 1: facing -axis). Returns the face number."""
+        corners = list(corners)
+        normal = [0, 0, 0]
+        normal[axis] = 1 if side == 0 else -1
+        e1 = [corners[1][i] - corners[0][i] for i in range(3)]
+        e2 = [corners[2][i] - corners[0][i] for i in range(3)]
+        cross = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+        if sum(cross[i] * normal[i] for i in range(3)) > 0:
+            corners.reverse()
+        first = len(self.surfedges)
+        base = len(self.verts)
+        n = len(corners)
+        self.verts.extend(corners)
+        for k in range(n):
+            self.edges.append((base + k, base + (k + 1) % n))
+            self.surfedges.append(len(self.edges) - 1)
+        self.faces.append((self.plane(axis, dist), side, first, n, ti, styles, lightofs))
+        return len(self.faces) - 1
+
+    def again(self, face: int) -> int:
+        """another face with the record of `face` (the same vertices, edges, texture, light): returns its number"""
+        self.faces.append(self.faces[face])
+        return len(self.faces) - 1
 
     def face(
         self,
@@ -102,20 +131,6 @@ class Bsp:
             p = [0.0, 0.0, 0.0]
             p[axis], p[a], p[b] = dist, u, v
             corners.append(tuple(p))
-        # Quake II faces are clockwise seen from the side they face
-        normal = [0, 0, 0]
-        normal[axis] = 1 if side == 0 else -1
-        e1 = [corners[1][i] - corners[0][i] for i in range(3)]
-        e2 = [corners[2][i] - corners[0][i] for i in range(3)]
-        cross = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
-        if sum(cross[i] * normal[i] for i in range(3)) > 0:
-            corners.reverse()
-        first = len(self.surfedges)
-        base = len(self.verts)
-        self.verts.extend(corners)
-        for k in range(4):
-            self.edges.append((base + k, base + (k + 1) % 4))
-            self.surfedges.append(len(self.edges) - 1)
         ti = self.tex(texname, axis, flags)
         lightofs = -1
         st = list(styles)
@@ -136,8 +151,7 @@ class Bsp:
                         self.lighting += bytes(min(255, int(c * g)) for c in col)
         else:
             st = [STYLE_NONE] * 4
-        self.faces.append((self.plane(axis, dist), side, first, 4, ti, st, lightofs))
-        return len(self.faces) - 1
+        return self.polygon(axis, dist, side, corners, ti=ti, styles=(st[0], st[1], st[2], st[3]), lightofs=lightofs)
 
     def leaf(self, contents: int, cluster: int, area: int, mins: Vec, maxs: Vec, *, faces: Sequence[int]) -> int:
         first = len(self.leaffaces)
@@ -179,24 +193,26 @@ class Bsp:
         lumps[1] = b"".join(struct.pack("<3ffi", *n, d, t) for n, d, t in self.planes)
         lumps[2] = b"".join(struct.pack("<3f", *v) for v in self.verts)
         lumps[3] = visibility
-        out = b""
+        records: list[bytes] = []
         for node in self.nodes:
             fl = sorted(node.faces)
             first = fl[0] if fl else 0
             if fl != list(range(first, first + len(fl))):
                 msg = "a node's faces must be consecutive"
                 raise ValueError(msg)
-            out += struct.pack(
-                node_fmt,
-                node.plane,
-                node.children[0],
-                node.children[1],
-                *[bound(v) for v in node.mins],
-                *[bound(v) for v in node.maxs],
-                first,
-                len(fl),
+            records.append(
+                struct.pack(
+                    node_fmt,
+                    node.plane,
+                    node.children[0],
+                    node.children[1],
+                    *[bound(v) for v in node.mins],
+                    *[bound(v) for v in node.maxs],
+                    first,
+                    len(fl),
+                )
             )
-        lumps[4] = out
+        lumps[4] = b"".join(records)
         lumps[5] = b"".join(
             struct.pack("<8fii32si", *s, 0, *t, 0, f, v, n.encode(), -1) for s, t, f, v, n in self.texinfo
         )
@@ -205,13 +221,13 @@ class Bsp:
         )
         lumps[7] = bytes(self.lighting)
         leafbrushes: list[int] = []
-        out = b""
+        records = []
         for k, (c, cl, ar, mn, mx, ff, nf) in enumerate(self.leafs):
             lb = self.leaf_brushes.get(k, [])
             dims = [bound(v) for v in (*mn, *mx)]
-            out += struct.pack(leaf_fmt, c, cl, ar, *dims, ff, nf, len(leafbrushes), len(lb))
+            records.append(struct.pack(leaf_fmt, c, cl, ar, *dims, ff, nf, len(leafbrushes), len(lb)))
             leafbrushes += lb
-        lumps[8] = out
+        lumps[8] = b"".join(records)
         lumps[9] = b"".join(struct.pack(index_fmt, f) for f in self.leaffaces)
         lumps[10] = b"".join(struct.pack(index_fmt, n) for n in leafbrushes)
         lumps[11] = b"".join(struct.pack(edge_fmt, *e) for e in self.edges)
@@ -351,13 +367,15 @@ def two_rooms(
     left: str = "wall",
     lit: bool = True,
     qbsp: bool = False,
+    padding: int = 0,
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
     "wall", "panes" (two translucent panes: a plain one, and one with the map author's baked-light flag) or "fences"
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
     texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
-    compiled without lighting). qbsp: the file in the QBSP map layout (Bsp.pack)"""
+    compiled without lighting). padding: that many models with no faces before the door, which is then inline model
+    *(1 + padding). qbsp: the file in the QBSP map layout (Bsp.pack)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -408,6 +426,7 @@ def two_rooms(
     b.leaf_brushes[solid] = [b.brush((0, 0, -16), (512, 256, 0))]
     b.models = [
         ((0, 0, 0), (512, 256, 128), (0, 0, 0), root, 0, world_faces),
+        *[(d0, d1, (0, 0, 0), door_node, world_faces, 0)] * padding,
         (d0, d1, (0, 0, 0), door_node, world_faces, door_faces),
     ]
     # visibility: two clusters that see each other (rows of one byte, no zero runs)

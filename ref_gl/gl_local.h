@@ -47,7 +47,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #include <math.h>
 
+#define KPLOG_REF		// the renderer logs through its own table (qcommon/kplog.h)
 #include "ref.h"
+#include "../qcommon/qfiles.h"
+#include "../qcommon/q_shsys.h"
+
+// defined in the renderer
+_Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+double	Sys_Seconds (void);		// the same clock in seconds, at the performance counter's resolution
+float	frand (void);				// 0 to 1
 
 
 #include "qgl.h"
@@ -374,7 +382,7 @@ qboolean RW_WorldShaderReady (void);
 qboolean RW_Plain (const msurface_t *surf);
 
 // gl_rovl.c: map overlays
-void OVL_Begin (model_t *mod, const byte *bsp, int bsplen);
+void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info);
 msurface_t *OVL_SurfaceArray (model_t *mod, int count);
 void OVL_BuildSurfaces (model_t *mod, int count);
 void OVL_BuildPages (model_t *mod);
@@ -483,6 +491,7 @@ extern int		ml_shadowed[12];
 extern int		rm_bml_max, rm_bml_static;	// the model's lighting lights: most lights, and how many of them are static
 extern int		rm_bml_nodl;		// the dynamic lights are not among the 12 (the shader adds them per vertex)
 extern float	rm_lfv_ambient;		// the model's lighting ambient
+#define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches
 extern vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
 void ML_Gather (vec3_t sample_origin);
 float ML_VertexLight (int vert, int normal_a, int normal_b, float blend);

@@ -31,9 +31,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_local.h"
 #include "gl_core.h"
 #include "glw_win.h"
-#include "winquake.h"
 #include "../win32/resource.h"
 #include "../qcommon/kpidentity.h"
+
+#define	WINDOW_STYLE	(WS_OVERLAPPED|WS_BORDER|WS_CAPTION|WS_VISIBLE)
 
 static qboolean s_modeChanged;	// a display mode change is in effect and must be undone
 

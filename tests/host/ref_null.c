@@ -16,6 +16,7 @@ See the GNU General Public License for more details.
 // hashed by section into the digest. Linked into kphost, and built as a renderer library the engine loads
 // (tests/README.md, "The real engine")
 #include "../replay/refrec.h"
+#include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
 #include "host.h"
 #include "nullanim.h"

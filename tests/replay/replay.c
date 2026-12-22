@@ -16,6 +16,7 @@ See the GNU General Public License for more details.
 // the return value with the recorded one
 #include <stdlib.h>
 #include "kpreplay.h"
+#include "../../qcommon/qfiles.h"
 #include "../../qcommon/sha256.h"
 
 #define MAX_HANDLES		8192

@@ -31,7 +31,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <stddef.h>
 
-#include "ref.h"
+#include "../qcommon/qcommon.h"
+#include "../ref_gl/ref.h"
 #include "kpframe.h"
 #include "kpscreen.h"
 #include "../qcommon/kpassets.h"

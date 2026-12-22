@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 
 from gen.formats import Vec
 from gen.scene import Entity, Scene, View, q, vec
-from scenes import SCENES, Api, Build, Expect, Game, SceneSpec, Shots
+from scenes import SCENES, Api, Build, Counts, Expect, Game, SceneSpec, Shots
 
 RF_MINLIGHT, RF_WEAPONMODEL, RF_FULLBRIGHT, RF_DEPTHHACK, RF_TRANSLUCENT, RF_BEAM, RF_GLOW = 1, 4, 8, 16, 32, 128, 512
 RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_DIMLIGHT = 1024, 2048, 4096, 1 << 16
@@ -35,13 +35,17 @@ def scene(
     game: Game = "generated",
     api: Api = "ex",
     refuses: str = "",
+    counts: Counts | None = None,
+    logs: Sequence[str] = (),
+    same: Sequence[tuple[int, int]] = (),
 ) -> Callable[[Build], Build]:
     """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
     the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
     its file is in, and its name is the file's. game: the data the scene draws (generated, or the Kingpin 1.21 data);
     api: the entry point the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine);
     refuses: the refusal a picture scene expects, as its log says it (a picture scene whose log has a refusal it does
-    not name fails)"""
+    not name fails). counts: per world frame, the frame-trace counters the renderer must show (run.py's COUNTERS names
+    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal"""
 
     def wrap(fn: Build) -> Build:
         match fn.__module__.split("."):
@@ -57,7 +61,10 @@ def scene(
             msg = f"scenes/{group}/{name}.py: there is already a scene named {name}, and scene names are unique"
             raise ValueError(msg)
         marked = shots if isinstance(shots, str) else list(shots)
-        SCENES.append(SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, (fn.__doc__ or "").strip()))
+        doc = (fn.__doc__ or "").strip()
+        SCENES.append(
+            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same)
+        )
         return fn
 
     return wrap

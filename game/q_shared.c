@@ -50,23 +50,23 @@ Kingpin: the pitch and yaw (in degrees, 0 to 360) of a direction; unlike the gam
 not rounded to whole degrees
 =================
 */
-void vectoangles (vec3_t value1, vec3_t angles)
+void vectoangles (vec3_t dir, vec3_t angles)
 {
-	float	yaw, pitch, flat;
+	float	yaw, pitch, ground_len;
 
-	if (value1[0] == 0 && value1[1] == 0)
+	if (dir[0] == 0 && dir[1] == 0)
 	{
-		// straight up or down
 		yaw = 0;
-		pitch = (value1[2] > 0) ? 90 : 270;
+		pitch = (dir[2] > 0) ? 90 : 270;
 	}
 	else
 	{
-		yaw = atan2 (value1[1], value1[0]) * 180 / M_PI;
+		yaw = atan2 (dir[1], dir[0]) * (180 / M_PI);
 		if (yaw < 0)
 			yaw += 360;
-		flat = sqrt (value1[0]*value1[0] + value1[1]*value1[1]);
-		pitch = atan2 (value1[2], flat) * 180 / M_PI;
+
+		ground_len = sqrt (dir[0]*dir[0] + dir[1]*dir[1]);
+		pitch = atan2 (dir[2], ground_len) * (180 / M_PI);
 		if (pitch < 0)
 			pitch += 360;
 	}
@@ -303,15 +303,12 @@ void R_ConcatTransforms (float in1[3][4], float in2[3][4], float out[3][4])
 
 float Q_fabs (float f)
 {
-#if 0
-	if (f >= 0)
-		return f;
-	return -f;
-#else
-	int tmp = * ( int * ) &f;
-	tmp &= 0x7FFFFFFF;
-	return * ( float * ) &tmp;
-#endif
+	unsigned int	bits;
+
+	memcpy (&bits, &f, sizeof(bits));
+	bits &= 0x7FFFFFFF;
+	memcpy (&f, &bits, sizeof(f));
+	return f;
 }
 
 
@@ -630,8 +627,10 @@ void VectorScale (vec3_t in, vec_t scale, vec3_t out)
 
 int Q_log2(int val)
 {
-	int answer=0;
-	while (val>>=1)
+	unsigned	bits = (unsigned)val;
+	int			answer=0;
+
+	while (bits>>=1)
 		answer++;
 	return answer;
 }
@@ -699,24 +698,15 @@ COM_FileBase
 */
 void COM_FileBase (char *in, char *out)
 {
-	char *s, *s2;
-	
-	s = in + strlen(in) - 1;
-	
-	while (s != in && *s != '.')
-		s--;
-	
-	for (s2 = s ; s2 != in && *s2 != '/' ; s2--)
-	;
-	
-	if (s-s2 < 2)
-		out[0] = 0;
-	else
-	{
-		s--;
-		strncpy (out,s2+1, s-s2);
-		out[s-s2] = 0;
-	}
+	char	*name, *dot;
+	size_t	length;
+
+	name = strrchr (in, '/');
+	name = name ? name + 1 : in;
+	dot = strrchr (name, '.');
+	length = dot ? (size_t)(dot - name) : strlen (name);
+	memcpy (out, name, length);
+	out[length] = 0;
 }
 
 /*
@@ -758,6 +748,12 @@ void COM_DefaultExtension (char *path, char *extension)
 // if path doesn't have a .EXT, append extension
 // (extension should include the .)
 //
+	if (!path[0])
+	{
+		strcat (path, extension);
+		return;
+	}
+
 	src = path + strlen(path) - 1;
 
 	while (*src != '/' && src != path)
@@ -933,7 +929,7 @@ char *COM_Parse (char **data_p)
 		
 // skip whitespace
 skipwhite:
-	while ( (c = *data) <= ' ')
+	while ( (c = (unsigned char)*data) <= ' ')
 	{
 		if (c == 0)
 		{
@@ -957,7 +953,7 @@ skipwhite:
 		data++;
 		while (1)
 		{
-			c = *data++;
+			c = (unsigned char)*data++;
 			if (c=='\"' || !c)
 			{
 				com_token[len] = 0;
@@ -983,7 +979,7 @@ skipwhite:
 			len++;
 		}
 		data++;
-		c = *data;
+		c = (unsigned char)*data;
 	} while (c>32);
 
 	if (len == MAX_TOKEN_CHARS)
@@ -1038,7 +1034,7 @@ char *COM_Parse256 (char **data_p)
 
 	while (1)
 	{
-		while (*p && *p <= ' ')			// white space
+		while (*p && (unsigned char)*p <= ' ')	// white space
 			p++;
 		if (!*p)
 		{
@@ -1067,7 +1063,7 @@ char *COM_Parse256 (char **data_p)
 		return token;
 	}
 
-	for ( ; *p > ' ' ; p++)
+	for ( ; (unsigned char)*p > ' ' ; p++)
 		if (n < 256)
 			token[n++] = *p;
 	if (n == 256)
@@ -1120,8 +1116,8 @@ int Q_strncasecmp (char *s1, char *s2, int n)
 	
 	do
 	{
-		c1 = *s1++;
-		c2 = *s2++;
+		c1 = (unsigned char)*s1++;
+		c2 = (unsigned char)*s2++;
 
 		if (!n--)
 			return 0;		// strings are equal until end point
@@ -1208,7 +1204,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1219,7 +1218,10 @@ char *Info_ValueForKey (char *s, char *key)
 		{
 			if (!*s)
 				return "";
-			*o++ = *s++;
+			if (o < value[valueindex] + sizeof(value[valueindex]) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1255,7 +1257,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < pkey + sizeof(pkey) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 		s++;
@@ -1265,7 +1270,10 @@ void Info_RemoveKey (char *s, char *key)
 		{
 			if (!*s)
 				return;
-			*o++ = *s++;
+			if (o < value + sizeof(value) - 1)
+				*o++ = *s++;
+			else
+				s++;		// too long to keep: the rest is skipped
 		}
 		*o = 0;
 
@@ -1281,33 +1289,6 @@ void Info_RemoveKey (char *s, char *key)
 
 }
 
-
-/*
-==================
-Info_Validate
-
-Some characters are illegal in info strings because they
-can mess up the server's parsing
-==================
-*/
-qboolean Info_Validate (char *s)
-{
-	char	*skin, *last;
-
-	if (strstr (s, "\""))
-		return false;
-	if (strstr (s, ";"))
-		return false;
-
-	// Kingpin: "skin" must be a folder name, a slash and eleven characters (the parts' skin numbers)
-	skin = Info_ValueForKey (s, "skin");
-	last = strrchr (skin, '/');
-	if (!last || strlen (last) != 12)
-		return false;
-	if (strchr (skin, '/') == skin)
-		return false;
-	return true;
-}
 
 void Info_SetValueForKey (char *s, char *key, char *value)
 {
@@ -1355,7 +1336,7 @@ void Info_SetValueForKey (char *s, char *key, char *value)
 	v = newi;
 	while (*v)
 	{
-		c = *v++;
+		c = (unsigned char)*v++;
 		c &= 127;		// strip high bits
 		if (c >= 32 && c < 127)
 			*s++ = c;

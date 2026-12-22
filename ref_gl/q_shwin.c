@@ -19,10 +19,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-#include "qcommon.h"
-#include "winquake.h"
+// The renderer's own system functions on Windows: the hunk, the clock in seconds and the loader thread. The ones the
+// engine has too (the millisecond clock, folders, the case of a path, the home folder) are ../win32/q_shwin.c, linked
+// into both.
+#include "gl_local.h"
+#include <windows.h>
 #include <stdio.h>
-#include <direct.h>
 
 //===============================================================================
 
@@ -110,27 +112,6 @@ void Hunk_Free (void *base)
 
 /*
 ================
-Sys_Milliseconds
-================
-*/
-int	curtime;
-int Sys_Milliseconds (void)
-{
-	static int		base;
-	static qboolean	initialized = false;
-
-	if (!initialized)
-	{	// let base retain 16 bits of effectively random data
-		base = timeGetTime() & 0xffff0000;
-		initialized = true;
-	}
-	curtime = timeGetTime() - base;
-
-	return curtime;
-}
-
-/*
-================
 Sys_Seconds
 
 The clock of Sys_Milliseconds in seconds, read from the performance counter: it starts at the millisecond clock's value
@@ -192,23 +173,6 @@ void GL_ThreadJoin (void *thread)
 {
 	WaitForSingleObject (thread, INFINITE);
 	CloseHandle (thread);
-}
-
-void Sys_Mkdir (char *path)
-{
-	_mkdir (path);
-}
-
-// Windows matches names without regard to case itself
-qboolean Sys_CasePath (char *path, int keep)
-{
-	return true;
-}
-
-// no home folder: the player's files are in the install's game directories
-const char *Sys_HomeDir (void)
-{
-	return "";
 }
 
 //============================================

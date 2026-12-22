@@ -17,7 +17,7 @@ runs, in a folder of their own, and are not a group of the unit tests."""
 import struct
 from collections.abc import Callable, Iterator
 
-from loaders.cases import Case, Ok
+from loaders.cases import ERR_FATAL, Case, Drop, Ok
 from loaders.cases import bsp_collision as bc
 from loaders.cases import pak as pakcases
 from loaders.cases.entities import WORLD
@@ -256,6 +256,48 @@ def render_cases() -> Iterator[Case]:
     )
 
 
+# ---- worst.map_hunk ----
+
+HUNK_FACES = 7200  # faces of HUNK_CORNERS corners: about 51 MB of polygons, more than the renderer's hunk (24 MB of a
+# 32-bit one, 48 MB of a 64-bit one: gl_model.c) holds
+HUNK_CORNERS = 252
+# the 32-bit renderer's hunk says so when it runs out; the 64-bit one's commit of the pages past its end fails first
+# ("VirtualAlloc commit failed", over two lines, of which the loader reports the first word)
+HUNK_MESSAGE = r"Hunk_Alloc overflow|VirtualAlloc"
+
+
+def hunk_map() -> bsp.Bsp:
+    """one polygon of 252 corners, evenly round the 64-unit square of bsp.minimal(), which HUNK_FACES faces share: the
+    renderer builds each face's polygon in the hunk (28 bytes a corner) and the hunk runs out"""
+    b = bsp.minimal()
+    n = HUNK_CORNERS
+    square = [(0.0, 0.0), (0.0, 64.0), (64.0, 64.0), (64.0, 0.0)]
+    points = []
+    for i in range(n):
+        edge, along = divmod(i * 4, n)
+        (x0, y0), (x1, y1) = square[edge], square[(edge + 1) % 4]
+        points.append((x0 + (x1 - x0) * along / n, y0 + (y1 - y0) * along / n))
+    b.vertexes = [bsp.Vertex([x, y, 0.0]) for x, y in points]
+    b.edges = [bsp.Edge([0, 0]), *(bsp.Edge([i, (i + 1) % n]) for i in range(n))]
+    b.surfedges = list(range(1, n + 1))
+    b.faces = [bsp.Face(0, 0, 0, n, 0, [bsp.STYLE_NONE] * bsp.MAXLIGHTMAPS, -1) for _ in range(HUNK_FACES)]
+    b.models[0].numfaces = HUNK_FACES
+    return b
+
+
+def hunk_cases() -> Iterator[Case]:
+    b = hunk_map()
+    yield Case(
+        "worst.map_hunk.polygons",
+        "BSP-WORST",
+        f"{HUNK_FACES} faces of {HUNK_CORNERS} corners: the polygons are more than the hunk holds, and the game ends",
+        b.build(),
+        Drop(HUNK_MESSAGE, ERR_FATAL),
+        "n/a",
+        bsp=b,
+    )
+
+
 # ---- worst.pak_4096 ----
 
 
@@ -280,6 +322,7 @@ def pak_cases() -> Iterator[Case]:
 FILES: dict[str, Callable[[], Iterator[Case]]] = {
     "map_render": render_cases,
     "map_collision": map_cases,
+    "map_hunk": hunk_cases,
     "mdx_verts": lambda: model_cases("mdx_verts"),
     "mdx_frames": lambda: model_cases("mdx_frames"),
     "tga_rle": tga_cases,

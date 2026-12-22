@@ -17,7 +17,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, formats, overlay
+from gen import bsp, formats, limits, overlay, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -127,6 +127,18 @@ def _world(root: Path) -> None:
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
     _overlays(root)
     _images(root)
+    _limits(root)
+
+
+def _limits(root: Path) -> None:
+    """the world-limit scenes' maps and their flat-colour textures"""
+    for texdir, props, count in (("gen_t3", b"", tiles.TEXTURES), (limits.PROPS_DIR, limits.PROPS, 32)):
+        for rel, data in tiles.textures(texdir, props, count).items():
+            write(root, rel, data)
+    for name, data in limits.maps().items():
+        write(root, f"maps/{name}.bsp", data)
+    for rel, data in limits.with_overlay().items():
+        write(root, rel, data)
 
 
 def _images(root: Path) -> None:

@@ -5,6 +5,7 @@
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
+#   loader.retail.ctrace the collision answers on the original game's maps (with KP_GAME_DIR)
 # kploader and kpcmodel build on every platform.
 
 set(_run "${CMAKE_CURRENT_SOURCE_DIR}/run.py")
@@ -55,7 +56,7 @@ set_target_properties(kploader PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURR
 # the engine's (kphost runs the same cases, on Linux only); cmfakes.c stands in for the files, variables and errors of the
 # rest of the engine ----
 
-add_executable(kpcmodel cmrun.c cmfakes.c cmquery.c manifest.c "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
+add_executable(kpcmodel cmrun.c cmapcase.c cmfakes.c cmquery.c manifest.c "${PROJECT_SOURCE_DIR}/qcommon/bsplump.c" "${PROJECT_SOURCE_DIR}/qcommon/cmbsp.c" "${PROJECT_SOURCE_DIR}/qcommon/cmodel.c" "${PROJECT_SOURCE_DIR}/qcommon/md4.c"
 	"${PROJECT_SOURCE_DIR}/qcommon/sha256.c" "${PROJECT_SOURCE_DIR}/game/q_shared.c")
 target_compile_definitions(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpcmodel PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
@@ -64,6 +65,13 @@ if(NOT WIN32)
 	target_link_libraries(kpcmodel PRIVATE m)
 endif()
 set_target_properties(kpcmodel PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
+# ---- kpbspfacts: the facts qcommon/bsplump.c reports for the map files of the cases, checked by run.py bspfacts ----
+
+add_executable(kpbspfacts bspfacts.c "${PROJECT_SOURCE_DIR}/qcommon/bsplump.c")
+target_compile_definitions(kpbspfacts PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
+target_include_directories(kpbspfacts PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
+set_target_properties(kpbspfacts PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 # ---- the tests ----
 
@@ -84,6 +92,15 @@ set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_
 # the two that run no loader, only Python (tests/README.md, "CI")
 set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest")
 
+# the header and lump facts of every map case, in both layouts, and of its QBSP twin (run.py bspfacts); the sanitizers stop on
+# undefined behaviour here as in unit.bsplump
+add_test(NAME loader.bspfacts COMMAND "${Python3_EXECUTABLE}" -B "${_run}" bspfacts --exe $<TARGET_FILE:kpbspfacts> --cases "${_cases}")
+set_tests_properties(loader.bspfacts PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT ${_test_seconds}
+	ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
+# the cache case of bsp_header moves its map file aside and puts it back (tests/loaders/cmapcase.c): the tests that read
+# that file, this one (every map of the cases) and each program's run of bsp_header, take turns
+set_tests_properties(loader.bspfacts PROPERTIES RESOURCE_LOCK loader_cmap_cache)
+
 # one test for each group (a cases/<group>.py file); a group added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)
 string(REPLACE "\n" ";" _groups "${_groups}")
@@ -95,12 +112,16 @@ foreach(_group IN LISTS _groups)
 		COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side ref --exe $<TARGET_FILE:kploader> --cases "${_cases}" --group ${_group} --timeout ${_loader_seconds})
 	set_tests_properties(loader.ref.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated" TIMEOUT ${_test_seconds}
 		SKIP_RETURN_CODE ${_skipped})
-	# the collision cases (cm_*) run in kpcmodel on every platform
-	if(_group MATCHES "^cm_")
+	# the collision cases (cm_*) and the map loader cases of the collision map (bsp_header, bsp_collision, entities) run in
+	# kpcmodel on every platform
+	if(_group MATCHES "^cm_|^(bsp_header|bsp_collision|entities)$")
 		add_test(NAME loader.cmodel.${_group}
 			COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side engine --exe $<TARGET_FILE:kpcmodel> --cases "${_cases}" --group ${_group} --timeout ${_loader_seconds})
 		set_tests_properties(loader.cmodel.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
 			TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
+		if(_group STREQUAL "bsp_header")
+			set_tests_properties(loader.cmodel.${_group} PROPERTIES RESOURCE_LOCK loader_cmap_cache)
+		endif()
 	endif()
 	# the engine's loaders run in the headless test host, which builds outside Windows
 	if(NOT WIN32)
@@ -108,6 +129,9 @@ foreach(_group IN LISTS _groups)
 			COMMAND "${Python3_EXECUTABLE}" -B "${_run}" check --side engine --exe $<TARGET_FILE:kphost> --cases "${_cases}" --group ${_group} --timeout ${_loader_seconds})
 		set_tests_properties(loader.engine.${_group} PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
 			TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
+		if(_group STREQUAL "bsp_header")
+			set_tests_properties(loader.engine.${_group} PROPERTIES RESOURCE_LOCK loader_cmap_cache)
+		endif()
 	endif()
 endforeach()
 
@@ -129,3 +153,16 @@ foreach(_name IN LISTS _worst)
 			SKIP_RETURN_CODE ${_skipped})
 	endif()
 endforeach()
+
+# the collision answers on the original game's maps (retail.py, tests/README.md): kpcmodel on every platform and kphost
+# where it builds; skipped without a game folder holding the retail pak
+set(_retail "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retail.py" check "--game=${KP_GAME_DIR}"
+	--timeout ${_loader_seconds})
+add_test(NAME loader.retail.ctrace COMMAND ${_retail} --exe $<TARGET_FILE:kpcmodel> --out "${CMAKE_CURRENT_BINARY_DIR}/retail")
+set_tests_properties(loader.retail.ctrace PROPERTIES LABELS "loader;retail" TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped})
+if(NOT WIN32)
+	add_test(NAME loader.retail.ctrace.engine
+		COMMAND ${_retail} --exe $<TARGET_FILE:kphost> --out "${CMAKE_CURRENT_BINARY_DIR}/retail-engine")
+	set_tests_properties(loader.retail.ctrace.engine PROPERTIES LABELS "loader;retail" TIMEOUT ${_test_seconds}
+		SKIP_RETURN_CODE ${_skipped})
+endif()

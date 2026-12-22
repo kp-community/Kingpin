@@ -275,7 +275,6 @@ char	*va(char *format, ...) KP_PRINTF (1, 2);
 char *Info_ValueForKey (char *s, char *key);
 void Info_RemoveKey (char *s, char *key);
 void Info_SetValueForKey (char *s, char *key, char *value);
-qboolean Info_Validate (char *s);
 
 /*
 ==============================================================
@@ -450,7 +449,7 @@ typedef struct cplane_s
 	vec3_t	normal;
 	float	dist;
 	byte	type;			// for fast side tests
-	byte	signbits;		// signx + (signy<<1) + (signz<<1)
+	byte	signbits;		// signx + (signy<<1) + (signz<<2)
 	byte	pad[2];
 	// Kingpin: renderer bookkeeping for specular light (kept: the game DLL shares this struct)
 	int		spec_updateframe;

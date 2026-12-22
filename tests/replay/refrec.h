@@ -25,12 +25,12 @@ See the GNU General Public License for more details.
  *   frame <n>, load                    a BeginFrame; the engine unloaded the renderer library and loaded it again
  * Model and image pointers are written as handles (m3, i12) given at their Register* line; 0 is NULL. Floats are
  * written with %.9g, or as their bits (b7fc00000) when they are not finite. Structures are written by field name
- * (client/ref.h), so a reader fills its own layout on any target.
+ * (ref_gl/ref.h), so a reader fills its own layout on any target.
  */
 #ifndef REFREC_H
 #define REFREC_H
 
-#include "../../client/ref.h"
+#include "../../ref_gl/ref.h"
 #include "rrtext.h"
 
 #define REFREC_HEADER	"refrec 1"

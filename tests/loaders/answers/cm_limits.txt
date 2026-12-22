@@ -4,6 +4,20 @@ cm.lm.refusals 2 load drop=1 msg="CMod_LoadBrushModel: maps/cm_short.bsp is shor
 cm.lm.refusals 3 load drop=1 msg="CMod_LoadBrushModel: maps/cm_old.bsp has wrong version number (37 should be 38)"
 cm.lm.refusals 4 load drop=1 msg="MOD_LoadBmodel: funny lump size"
 cm.lm.refusals 5 load ok checksum=2118609831
+cm.lm.after_refusal 0 load ok checksum=150637750
+cm.lm.after_refusal 1 load drop=1 msg="CMod_LoadBrushModel: maps/cm_after_short.bsp is shorter than a map's header"
+cm.lm.after_refusal 2 load ok checksum=150637750
+cm.lm.after_refusal 3 counts clusters=3 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=1
+cm.lm.after_refusal 4 areabits n=1 bits=07 guard=ok
+cm.lm.after_refusal 5 portal ok
+cm.lm.after_refusal 6 box head=0
+cm.lm.after_refusal 7 hvis vis=1
+cm.lm.after_refusal 8 load drop=1 msg="CMod_LoadBrushModel: maps/cm_after_old.bsp has wrong version number (37 should be 38)"
+cm.lm.after_refusal 9 load ok checksum=2558206848
+cm.lm.after_refusal 10 load drop=1 msg="Map node 0 has a bad plane"
+cm.lm.after_refusal 11 counts clusters=0 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=1
+cm.lm.after_refusal 12 load drop=1 msg="Map has too many nodes"
+cm.lm.after_refusal 13 counts clusters=0 models=0 entlen=0 entsha=e3b0c44298fc1c14 texinfo=1
 cm.hb.full_nodes 0 load drop=1 msg="Not enough room for box tree"
 cm.hb.full_brushes 0 load drop=1 msg="Not enough room for box tree"
 cm.hb.full_leafbrushes 0 load drop=1 msg="Not enough room for box tree"

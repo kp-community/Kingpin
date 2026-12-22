@@ -27,6 +27,7 @@ See the GNU General Public License for more details.
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
 //   box MINS MAXS                          CM_HeadnodeForBox (its answer is the head node H "box" names afterwards)
 //   pvs C | phs C                          CM_ClusterPVS, CM_ClusterPHS
+//   selfvis C                              whether cluster C has its own bit set in its PVS row and in its PHS row
 //   cluster L | area L                     CM_LeafCluster, CM_LeafArea
 //   conn A B | portal N V | areabits A     CM_AreasConnected, CM_SetAreaPortalState, CM_WriteAreaBits
 //   hvis NODE HEXBYTES                     CM_HeadnodeVisible on the bytes
@@ -474,6 +475,18 @@ static void BoxHull (void)
 	fprintf (out, "box head=%d\n", box_head);
 }
 
+// whether a cluster's own bit is set in its PVS row and in its PHS row
+static void SelfVisible (void)
+{
+	int			cluster = atoi (words[1]);
+	const byte	*pvs = CM_ClusterPVS (cluster);
+	int			in_pvs = cluster >= 0 && (pvs[cluster >> 3] >> (cluster & 7) & 1);
+	const byte	*phs = CM_ClusterPHS (cluster);
+	int			in_phs = cluster >= 0 && (phs[cluster >> 3] >> (cluster & 7) & 1);
+
+	fprintf (out, "selfvis pvs=%d phs=%d\n", in_pvs, in_phs);
+}
+
 static void LeafCluster (void)
 {
 	fprintf (out, "cluster n=%d\n", CM_LeafCluster (atoi (words[1])));
@@ -519,6 +532,7 @@ static const struct
 	{"phs", PhsQuery}, {"rows", Rows}, {"cluster", LeafCluster}, {"area", LeafArea}, {"conn", Connected},
 	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
 	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
+	{"selfvis", SelfVisible},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller

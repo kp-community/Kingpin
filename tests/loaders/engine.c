@@ -82,15 +82,12 @@ See the GNU General Public License for more details.
 #include "../../qcommon/sha256.h"
 #include "../../qcommon/kpassets_fs.h"
 #include "assets.h"
+#include "cmapcase.h"
 #include "cmquery.h"
 #include "manifest.h"
 
 void FS_AddGameDirectory (char *dir);		// files.c; not in qcommon.h
 extern int	fs_gamedir_rank;				// files.c; the rank the last game directory got
-
-// the collision map's counts (cmodel.c)
-extern int	numplanes, numnodes, numleafs, numclusters, numareas, numareaportals, numcmodels;
-extern int	numtexinfo, numbrushsides, numbrushes, numleafbrushes, numvisibility;
 
 #define MAX_LINE	2048
 
@@ -134,59 +131,10 @@ static const char *ArgOf (const char *line, const char *name)
 	return NULL;
 }
 
-// a message with the quotes and line ends made harmless
-const char *QuotedText (const char *text)
-{
-	static char	quoted[2048];
-	size_t		i;
-
-	for (i = 0; text[i] && i + 1 < sizeof (quoted); i++)
-		quoted[i] = (text[i] == '"' || text[i] == '\\' || text[i] == '\n') ? ' ' : text[i];
-	quoted[i] = 0;
-	return quoted;
-}
-
-// the last error's message
-static const char *Quoted (void)
-{
-	return QuotedText (com_drop_msg);
-}
-
 // writes " key=\"text\"" to the results, the text made harmless
 static void WriteQuoted (const char *key, const char *text)
 {
 	fprintf (results, " %s=\"%s\"", key, QuotedText (text));
-}
-
-static void WriteDrop (const char *name)
-{
-	fprintf (results, "result %s verdict=drop level=1 msg=\"%s\"\n", name, Quoted ());
-}
-
-// the contents of the points one unit above and below the world's first plane's origin, found through the world's head
-// node (the leaf in front and the leaf behind a map whose head node splits on z = 0, as the generated maps' do)
-static void WriteMap (unsigned checksum, const cmodel_t *world)
-{
-	char	hex[SHA256_HEX];
-	char	*ents = CM_EntityString ();
-	vec3_t	above = {0, 0, 1}, below = {0, 0, -1};
-
-	SHA256_Of (ents, strlen (ents), hex);
-	fprintf (results, " numtexinfo=%d numplanes=%d numbrushsides=%d numbrushes=%d numleafbrushes=%d numareaportals=%d"
-		" numareas=%d numvisibility=%d numleafs=%d numclusters=%d numnodes=%d numcmodels=%d checksum=%u entlen=%d entsha=%.16s",
-		numtexinfo, numplanes, numbrushsides, numbrushes, numleafbrushes, numareaportals, numareas, numvisibility,
-		numleafs, numclusters, numnodes, numcmodels, checksum, (int)strlen (ents), hex);
-	fprintf (results, " contents_above=%x contents_below=%x", (unsigned)CM_PointContents (above, world->headnode),
-		(unsigned)CM_PointContents (below, world->headnode));
-}
-
-// one load; false when an ERR_DROP refused the map (the error's message is com_drop_msg)
-static qboolean Load (const char *file, unsigned *checksum, cmodel_t **world)
-{
-	if (setjmp (abortframe))
-		return false;
-	*world = CM_LoadMap ((char *)file, false, checksum);
-	return true;
 }
 
 // CL_CheckMapFile as a client of another program's server runs it: this program runs no server. The map's file in the sources
@@ -218,22 +166,6 @@ static void Run_MapCheck (const char *line, const char *name, const char *file)
 	fprintf (results, "\n");
 	cl.configstrings[CS_MODELS + 1][0] = 0;
 	cl.configstrings[CS_MAPCHECKSUM][0] = 0;
-}
-
-static void Run_Cmap (const char *name, const char *file)
-{
-	unsigned	checksum;
-	cmodel_t	*world;
-
-	Cvar_Set ("flushmap", "1");
-	if (!Load (file, &checksum, &world))
-	{
-		WriteDrop (name);
-		return;
-	}
-	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (checksum, world);
-	fprintf (results, "\n");
 }
 
 static void NamesFlush (int target, char *buffer)
@@ -1071,38 +1003,6 @@ static void Run_Config (const char *line, const char *name, const char *file)
 	FS_SetGamedir ("");
 }
 
-// the map, then the same name again with flushmap 0 after its file is removed (the loaded map answers, with the
-// same checksum), then with flushmap 1 (the file is read again, and it is not there)
-static void Run_CmapCache (const char *name, const char *file)
-{
-	unsigned	first, second, third;
-	cmodel_t	*world;
-	char		path[MAX_OSPATH];
-
-	Cvar_Set ("flushmap", "1");
-	if (!Load (file, &first, &world))
-	{
-		WriteDrop (name);
-		return;
-	}
-	Cvar_Set ("flushmap", "0");
-	Com_sprintf (path, sizeof (path), "main/%s", file);		// the host runs in the game folder
-	remove (path);
-	if (!Load (file, &second, &world))
-	{
-		WriteDrop (name);
-		return;
-	}
-	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (first, world);
-	fprintf (results, " checksum_again=%u", second);
-	Cvar_Set ("flushmap", "1");
-	if (Load (file, &third, &world))
-		fprintf (results, " after_flush=loaded\n");
-	else
-		fprintf (results, " after_flush=drop after_flush_msg=\"%s\"\n", Quoted ());
-}
-
 // the file from copied to to (false when either cannot be opened or the copy is short)
 static qboolean CopyFile (const char *from, const char *to)
 {
@@ -1141,9 +1041,9 @@ static void Run_CmapSwitch (const char *name, const char *file, qboolean link)
 	char		path[MAX_OSPATH], alt[MAX_OSPATH], command[2 * MAX_OSPATH + 16];
 
 	Cvar_Set ("flushmap", "0");
-	if (!Load (file, &first, &world))
+	if (!CmapCase_Load (file, &first, &world))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	Com_sprintf (alt, sizeof (alt), "main/%s", file);		// the host runs in the game folder
@@ -1161,9 +1061,9 @@ static void Run_CmapSwitch (const char *name, const char *file, qboolean link)
 	}
 	else
 		FS_SetGamedir ("cmgd");
-	if (!Load (file, &second, &world))
+	if (!CmapCase_Load (file, &second, &world))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	if (link)
@@ -1173,13 +1073,13 @@ static void Run_CmapSwitch (const char *name, const char *file, qboolean link)
 	}
 	else
 		FS_SetGamedir ("");
-	if (!Load (file, &third, &world))
+	if (!CmapCase_Load (file, &third, &world))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (first, world);
+	CmapCase_WriteMap (results, first, world);
 	fprintf (results, " checksum_again=%u checksum_back=%u\n", second, third);
 }
 
@@ -1192,16 +1092,16 @@ static void Run_CmapServer (const char *name, const char *file)
 	char		alt[MAX_OSPATH], command[2 * MAX_OSPATH + 16];
 
 	Cvar_Set ("flushmap", "0");
-	if (!Load (file, &first, &world))
+	if (!CmapCase_Load (file, &first, &world))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	Com_sprintf (alt, sizeof (alt), "main/%s", file);		// the host runs in the game folder
 	strcpy (strrchr (alt, '.'), ".alt");
 	if (setjmp (abortframe))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	CM_SetAreaPortalState (0, true);
@@ -1210,12 +1110,12 @@ static void Run_CmapServer (const char *name, const char *file)
 	Cmd_ExecuteString (command);
 	world = CM_LoadMap ((char *)file, true, &client);
 	fprintf (results, "result %s verdict=ok", name);
-	WriteMap (first, world);
+	CmapCase_WriteMap (results, first, world);
 	fprintf (results, " checksum_client=%u connected=%d", client, CM_AreasConnected (1, 2));
-	if (!Load (file, &server, &world))
+	if (!CmapCase_Load (file, &server, &world))
 	{
 		Com_SetServerState (0);
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		return;
 	}
 	fprintf (results, " checksum_server=%u", server);
@@ -1246,16 +1146,16 @@ static void Run_CmapReassemble (const char *name, const char *file)
 	snprintf (then, sizeof (then), "memfile~%s~L~%s|src~0", file, alt);
 	Cvar_Set ("flushmap", "0");
 	Assets_Setup ("src~0", "main");
-	if (!Load (file, &first, &world))
+	if (!CmapCase_Load (file, &first, &world))
 	{
-		WriteDrop (name);
+		CmapCase_WriteDrop (results, name);
 		Assets_Teardown ();
 		return;
 	}
 	Cvar_Set ("host_assets", then);
 	returned = KP_AssetSourcesReassemble ();
-	if (!Load (file, &second, &world))
-		WriteDrop (name);
+	if (!CmapCase_Load (file, &second, &world))
+		CmapCase_WriteDrop (results, name);
 	else
 		fprintf (results, "result %s verdict=ok returned=%d checksum=%u checksum_again=%u\n", name, returned, first, second);
 	Assets_Teardown ();
@@ -1306,8 +1206,8 @@ static void RunSoundModel (const char *line, const char *name)
 }
 
 // the loaders whose cases take other than (line, name, file)
-static void AdaptCmap (const char *line, const char *name, const char *file) { Run_Cmap (name, file); }
-static void AdaptCmapCache (const char *line, const char *name, const char *file) { Run_CmapCache (name, file); }
+static void AdaptCmap (const char *line, const char *name, const char *file) { CmapCase_Run (results, name, file); }
+static void AdaptCmapCache (const char *line, const char *name, const char *file) { CmapCase_RunCache (results, name, file); }
 static void AdaptCmapGamedir (const char *line, const char *name, const char *file) { Run_CmapSwitch (name, file, false); }
 static void AdaptCmapLink (const char *line, const char *name, const char *file) { Run_CmapSwitch (name, file, true); }
 static void AdaptCmapServer (const char *line, const char *name, const char *file) { Run_CmapServer (name, file); }

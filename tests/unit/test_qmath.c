@@ -13,10 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the shared maths (q_shared.c and its header): the dot product, the box against a plane, the float to
-// integer conversion. The program is built once with each copy (tests/unit/CMakeLists.txt): the engine's (game/) and
-// the renderer's (ref_gl/), each with its own q_shared.h, which holds the macro and the dot product. Every input
-// reaches the code through a volatile object, so no case is worked out at build time. The expected values are written
-// here by hand, except the sweep's digest.
+// integer conversion. The engine and the renderer compile the same file. Every input reaches the code through a volatile
+// object, so no case is worked out at build time. The expected values are written here by hand, except the sweep's
+// digest.
 //
 // Partitions (function, partition, representative input, case):
 //
@@ -100,7 +99,7 @@ See the GNU General Public License for more details.
 #include <math.h>
 
 #include "acutest.h"
-#include "q_shared.h"		// the copy the program is built with: game/ or ref_gl/
+#include "../../game/q_shared.h"
 
 int BoxOnPlaneSide2 (vec3_t emins, vec3_t emaxs, struct cplane_s *p);	// the slow version, not in the header
 

@@ -18,7 +18,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 |---|---|
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
-| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`) |
+| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py` and `visgrid.py` make the maps of the `world` group |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
 | `replay/scenes/__init__.py` | the runner's side: the scene list, `load()` (finds and imports every scene file) and `build()` |
 | `replay/scenes/common.py` | what the scenes share: the `@scene` decorator, the room, the view, captions, flags |
@@ -210,6 +210,17 @@ replacement refused, a .props file or key rejected or ignored; `REFUSAL` in `run
 would show the fallback, and its hash would prove nothing. A scene that draws a fallback on purpose names the refusal
 as the log says it, `refuses="hires/models/gen/hiresbad.mdx rejected"`; any other refusal still fails it.
 
+A picture scene can also check what the renderer says about the frames, besides their pictures: `counts={FRAME: {NAME:
+VALUE}}` the renderer's frame-trace counters of a world frame (FRAME counts world frames from 1 after each
+`BeginRegistration`, as `shots` does; the names are `COUNTERS` in `run.py`: `batched`, `draws`, `immediate`, `style`,
+`uploads`, `shader`, `shader_entity`, `overlay`), `logs=[TEXT, ...]` lines that the replay log must hold, in this order,
+and `same=[(A, B), ...]` pairs of shots whose pictures must be equal. The counts are written in the scene as numbers
+worked out from what the map holds and the rule of the renderer the scene is about, with the working in its docstring; a
+scene whose counts are not worked out says nothing about the renderer. A scene with `counts` makes the renderer write its
+frame trace (`r_frametrace`, set in the recording before the first frame, and it only reads); the renderer cuts a path at
+127 characters, so a scene with `counts` whose output folder's path is long plays in a folder with a short path in the
+temporary folder (`kpr<number>\<scene>`) instead.
+
 A scene with `game="effects"` plays on a second generated game folder, a copy of the first with a
 `sprites/effects.props`. The renderer reads that file at `SetEnvironmentMap`, which the engine sends for every map, so
 in the first folder it would change the effects of every scene that sends it.
@@ -223,6 +234,42 @@ wall with a doorway and a window, and the door is the inline model `*1`; y and z
 The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
 without `__init__.py`, one without a `@scene` function of its name, or one whose name another scene has.
+
+## The world limits
+
+The scenes of the group `world` put the renderer's world tables at, and past, their limits, and pin what it does there:
+the lightmap pages (126 pages in a map, the 127th refused, the widest and the tallest lightmap a page takes, a map overlay
+whose pages make 128), the 2,048 buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
+fixed-function path, the world shader's two sets and a brush entity), the 8 MB index stream (a bucket of 699,050
+triangles is drawn, one of 699,051 and every bucket after it are not), inline model 1,023 and `*1024`, and 65,536 leaves
+and clusters (the visibility rows the renderer decompresses and merges). The map's hunk (the polygons of a map that
+are more than it holds) is a loader test, `loader.worst.map_hunk`: the game ends.
+
+`gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
+each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
+page, 15 x 16: 64, 15 x 8: 128, 2 x 2: 4,032) wherever the tile is, and one of 17 flat colours, so that a tile on the
+wrong page or at the wrong place on it shows another tile's colour. Tiles are queued in node order (the nearest wall
+first), then in face order, and the lightmap pages fill in face order: the order of the walls and of the faces in the
+lump are chosen separately. `gen/limits.py` lists the maps; the counts in a scene follow from what it says there.
+`gen/visgrid.py` makes the maps of 65,536 leaves: the leaves are the cells of a 256 x 256 grid, a few bars on the top node
+are each listed by one leaf, and which bars a frame shows is which leaves the row of its cluster, merged with its probe's,
+makes visible.
+
+Things to know when reading a count: the first frame of a map in which a surface is drawn rebuilds its lightmap and
+draws it at once (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has not
+brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
+forces the world shader, has no plain frame; a style changed on the fixed-function path rebuilds each tile's own part
+of its page (`uploads`) and draws it at once; when the index stream cannot hold a bucket the renderer draws nothing
+of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left undrawn show the clear
+colour, which a bless requires of every pixel.
+
+When a later change moves one of these limits (the buckets and the index buffer sized from the map, the lightmap pages,
+the hunk), these are the scenes whose frames move on purpose, and the change's pull request names each re-blessed frame:
+`world_buckets_2049` (the middle tile shows texture D, not E, and the draws are 2,049, not 2,051), `world_buckets_2049_shader`,
+`world_buckets_8193`, `world_buckets_combo`, `world_buckets_props` and `world_buckets_entity` (the tiles that fall back to
+the fixed-function path join the shader's draws), `world_ibo_cut` (the block and C are drawn), `world_pages_127` and
+`world_pages_130` (the map loads), `world_overlay_129` (the overlay loads, if its limit moves), and
+`loader.worst.map_hunk`. The other `world` scenes do not move.
 
 ## The headless test host
 
@@ -934,6 +981,15 @@ change of a twin; that `narrow()` refuses each field out of range; and that the 
 loader takes) up to 16 KiB are lossless. `loaders/run.py twins DIR` writes the twin of every valid map case, of any
 size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits).
 
+**`loader.bspfacts`** (labels `loader`, `unit` and `generated`; needs the cases) runs `kpbspfacts`, a program built from
+`qcommon/bsplump.c` (the header and lump table both map loaders read), on every `.bsp` of the cases folder and prints,
+for each file and for each of the two layouts, the facts it reports: the result, the ident and version, and for each of the
+19 lumps its offset, length, record size, whole records, inside and whole. `run.py bspfacts --exe PROGRAM --cases DIR`
+checks them against its own arithmetic from the header as `bsp.py` parses it, with unbounded integers (so a sum that
+wraps in 32 bits is a real check), and then for the twin of every valid map case that the lump counts, `inside` and `whole`
+of the twin read as QBSP are those of the original read as IBSP. `--all` takes the twins of any size (a few minutes). The
+test stops on any undefined behaviour a sanitizer finds.
+
 **The cases.** A case (`loaders/cases/<group>.py`, a `cases()` function that yields them) is one generated file and what
 the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
 that says what the input is, the file's bytes, the expectation (`Ok`: the loader takes the file, with the values it must
@@ -1037,8 +1093,10 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   computes from the file), the entity string as a length and the start of its SHA-256, and the contents of the points
   one unit above and below the origin found through the world's head node (`contents_above`, `contents_below`: the leaf
   in front of and behind a head node that splits on `z = 0`, as the generated maps' do).
-- `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
-  answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+- `cmap_cache`: the map, then the same name with `flushmap 0` after the program has moved the file aside (the loaded
+  map answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there); then the file
+  is put back. The tests that read that file (`loader.bspfacts` and each program's run of `bsp_header`) hold a CTest
+  resource lock, so none of them runs while it is away.
 - `cmap_link`: the same with the command `link` from the map's name to the `alt` file, then the link taken away.
 - `cmap_server`: a local server (the server state set) holds the map with area portal 0 open, then the command `link` to
   the `alt` file, then a client load of the name (the server's map and its open portal stay), then a server load (the
@@ -1141,11 +1199,13 @@ leaves in clusters, with the visibility lump's own bytes) and `cma_*` (area grap
 | `cm_limits` | `CM_LoadMap`'s refusals, and the box hull where a map's arrays are full |
 
 The cases run in `kphost` (Linux) and in `kpcmodel` (`loaders/cmrun.c`), a program of its own on every platform and
-compiler: the engine's `cmodel.c`, `md4.c`, `sha256.c` and `game/q_shared.c` as they are compiled for the engine (MSVC
-x86, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors of the rest of the engine. CTest has
-`loader.cmodel.GROUP` for each `cm_*` group. Every platform must give the group's pinned lines, and today every platform
-gives the same bits. Where a platform's arithmetic would give other bits, its own line is kept after the common one as
-`CASE N@PLATFORM answer` (for example `@msvc-x86`), and that platform is held to it.
+compiler: the engine's `cmodel.c`, `cmbsp.c`, `bsplump.c`, `md4.c`, `sha256.c` and `game/q_shared.c` as they are
+compiled for the engine (MSVC x86, MSVC x64, GCC, Clang), with `cmfakes.c` for the files, variables and errors of the
+rest of the engine. CTest has `loader.cmodel.GROUP` for each `cm_*` group, and for `bsp_header`, `bsp_collision` and
+`entities`, whose `cmap` and `cmap_cache` cases `kpcmodel` runs as `kphost` does (`loaders/cmapcase.c`). Every platform
+must give the group's pinned lines, and today every platform gives the same bits. Where a platform's arithmetic would
+give other bits, its own line is kept after the common one as `CASE N@PLATFORM answer` (for example `@msvc-x86`), and
+that platform is held to it.
 
 `check` fails on a hand value that is not the answer's (with the decimals beside the bits), on a changed or missing
 pinned line, and on a pinned line no query makes. `check --bless --exe PROGRAM` writes the group's file, only when every
@@ -1154,13 +1214,58 @@ hand value holds and a second run gives the same lines; it keeps the platform li
 `cases --hand-only` writes each collision case's queries file with only the queries that have a hand value (and the
 actions they need), to see what the hand-worked answers alone reach; their numbers then no longer match the pinned file.
 
+**The collision answers on the original game's maps** (`loaders/retail.py`; CTest `loader.retail.ctrace` with `kpcmodel`
+on every platform and, outside Windows, `loader.retail.ctrace.engine` with `kphost`; labels `loader` and `retail`) run a
+fixed set of queries over kpdm1, sr1, sy1 and ty1 of Kingpin 1.21's `pak0.pak` (`retail.py survey --game DIR` lists what
+each map of the pak has: brushes, area portals, water, ladders, models, slanted brush sides, areas, clusters). The maps
+are read from the pak; the maps and the queries are written to the test's folder in the build tree, and nothing is
+written to the game folder. The test is skipped (exit 77) without `KP_GAME_DIR` or when the pak is not the 1.21 one
+(the SHA-256 above), as it is in CI. A generator of its own (xorshift32) makes, for each map:
+
+- sweeps of a point and of the standing, crouching and projectile boxes under four masks (solid, player solid, shot,
+  water) between random points, most of them starting in the open, and position tests and point contents at random
+  points;
+- sweeps aimed at what movement meets: into slanted sides of solid brushes along their normal, a standing box dropped
+  onto those that face up, into the top of water under the water mask and through it to what is below, a standing box
+  walked into ladders, with the contents 1/8 either side of each face;
+- each inline model where the game puts it: where it spawns, a door, button or platform also where it has moved to, a
+  rotating door also at its open angle and half way there, a rotating model also turned about its axis and about all
+  three; four sweeps through its centre, two near it and three points each;
+- every cluster's visibility and hearing rows and whether each sees itself (`selfvis`);
+- the connections and bit rows of the areas with the portals closed, each opened alone, all open, all open but each in
+  turn, and closed again, opening and closing from one state to the next only the portals that differ.
+
+The answer lines are compared as digests of blocks of 64 lines with `answers/retail/MAP.txt` (`BLOCK SHA`), so none of
+the game's data is in the repository; every platform gives the same answers today. A block that differs is named with
+its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
+`build/<preset>/tests/loaders/retail`), to compare with the answers of a build that passes.
+
+`retail.py bless --game DIR --exe PROGRAM --out DIR` writes the digests. Where a platform's arithmetic would give other
+bits, `bless --variants` run with its `kpcmodel` writes only its own blocks, `BLOCK@PLATFORM SHA` after the common one,
+and that platform is held to them. It refuses to bless when a check finds something: a second run of the program gives
+other answers; an answer breaks a property it must have (the end point is the start plus the fraction of the way, the
+plane of a hit is one of the map's unless the model is turned and its contents are in the mask, a point 1/8 back from
+the hit of a point sweep from the open is in no brush of the mask, a point sweep from the open that starts solid starts
+in a brush of the mask, a cluster sees itself, a connection is the same each way and is what the area's bit row says,
+the connections with every portal closed again are those before any opened); or a sweep, of the world or of a model
+taken into its own frame, disagrees with `formats/cmoracle.py`, which clips each brush the model's tree reaches against
+the sweep directly, without a tree, in the fraction, the start in a brush, the contents of a hit and its normal (the
+clip's turned back into the world for a turned model). It explains a difference in the fraction or the start only by
+what the engine's way of looking at a brush does: a brush listed in leaves of other contents than its own is not seen
+through them, a start exactly on a brush's face may be put in the neighbouring leaf, a box that starts touching a brush
+is stopped by the first the walk finds, a sweep that only grazes a brush within the 1/32 the engine stops short by, and
+a sweep along a face that the engine's single-precision arithmetic puts inside the brush (the brush with its planes
+1/1024 further out gives the engine's answer). It prints how many sweeps gave each kind of answer (a wall, a floor, a
+slope, water, a ladder, a model, a turned model) with one of each for a person to read, also in `OUT/MAP.sample.txt`.
+
 `Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
 `engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
 
 CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
 `kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
-kind for each `cases/<group>.py`, label `unit`; `loader.cmodel.<group>` runs `kpcmodel` on each `cm_*` group, on every
-platform), and `loader.coverage` checks the declared partitions (label `selftest`). `bsp_header` has
+kind for each `cases/<group>.py`, label `unit`; `loader.cmodel.<group>` runs `kpcmodel` on each `cm_*` group and on
+`bsp_header`, `bsp_collision` and `entities`, on every platform), `loader.bspfacts` checks the header and lump facts of
+every map case (above), and `loader.coverage` checks the declared partitions (label `selftest`). `bsp_header` has
 the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
 one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
 loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
@@ -1261,7 +1366,7 @@ tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps fu
 lighting at four times Quake II's limit, 1024 models, visibility at its limit), `map_collision` (every count at the most the
 collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 4096 triangles, 64 skins, 9 sub-objects,
 effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
-rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), and `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only). Nothing large is
+rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only) and `map_hunk` (7,200 faces of 252 corners: more polygons than the renderer's hunk holds, so the game ends; a case that expects `ERR_FATAL` runs alone and is the loader's one test). Nothing large is
 committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
 is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with the timeout of the
 groups. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
@@ -1305,8 +1410,7 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | Path | What |
 |---|---|
 | `unit/acutest.h` | the test framework (not changed) |
-| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the game library's extension entry point (`Sys_GetGameExtensionBase` answers `fake_game_extension_base`), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions; the shared maths test links each copy of `q_shared.c` in turn |
-| `unit/test_qmath.c` | the shared maths (`q_shared.c` and its header), built twice: `test_qmath_game` with the engine's copy (`game/`) and `test_qmath_ref_gl` with the renderer's (`ref_gl/`), each with its own `q_shared.h` (the macro and the dot product are there); it includes `q_shared.h` rather than `fakes.h`, so it does not call `Fake_Reset`. The dot product (its grouping, its rounding to float, no fused multiply-add, signed zeros, overflow, NaN, denormals), the box against a plane in each form (the macro, `BoxOnPlaneSide`, `BoxOnPlaneSide2`: axial and slanted planes, each sign pattern and general type at three distances, a face, edge, corner or point on the plane, a box one rounding step from it, map coordinates, odd normals, a plane at infinity, the cases that give neither side, every type and signbits byte) and `Q_ftol` (halves to even, the values next to them, a double argument, the rounding modes, the ends of the int range); then a fixed-seed sweep of each against the others and against exact arithmetic, with one digest on every compiler. The table of partitions at the top of the file names the case of each, and what is outside the contract |
+| `unit/fakes.h`, `unit/fakes.c` | the fakes: a datagram transport the test reads and feeds (`NET_SendPacket` keeps what the unit sends), a table of cvars, the console text, `Com_Error` (it aborts unless the test has armed it, then it jumps back), the game library's extension entry point (`Sys_GetGameExtensionBase` answers `fake_game_extension_base`), the clock (`fake_ms`). Every unit also links the engine's own `game/q_shared.c` (`Fake_Reset` runs `Swap_Init`), so there is no copy of its functions |
 | `unit/test_netchan.c` | the reliable channel (`qcommon/net_chan.c`, with `qcommon/msg.c`): two channels talk through the fake transport |
 | `unit/fake_tcp.h`, `unit/fake_tcp.c` | the platform's TCP and thread services as the tests control them (`Sys_Tcp*`, `Sys_ThreadStart`, `Sys_TickMs`): a scripted peer (data, a close or an error, each a given time after the step before), a clock that only the waits move, and threads that run at once, later or not at all; no socket, thread or real time. A use the engine must not make ends the program |
 | `unit/test_master.c` | the master server query (`client/cl_master.c`, with `client/cl_srvlist.c`) against the scripted peer: the exchange, the spec, every result of the connect, a missing or split greeting, the requests, the reply in chunks, closed, full, late and failed, the wrap of the clock and the thread |
@@ -1317,13 +1421,26 @@ build/linux-gcc/tests/unit/test_netchan stream_loss         # one test (a name, 
 | `unit/test_predcore.c` | the client's movement prediction (`client/cl_predcore.c`, with the engine's `qcommon/pmove.c`): fake worlds (a floor, a floor with a step) passed through `predin_t`; the snapshot check; the stair step, the pending command and the vehicles |
 | `unit/test_kpframe.c` | the client's frame events (`client/kpframe.c`): the order of the registrants, a registrant added or removed during an event, the full table, the scene state, an event fired from inside another and the reset after a jump |
 | `unit/test_svext.c` | the server's side of the extension interface (`server/sv_ext.c`) with a module written in the test, whose entry point the fake `Sys_GetGameExtensionBase` offers: the names the registry takes and refuses (the grammar of KP-RFC 0002, the 63-byte limit, a name registered twice, no table, a full registry, a registration while a library holds the server's table), the exchange, `GetExtension`'s rules (an unknown name, a name with no end within 64 bytes, the same pointer for the same name, the longest name, a lookup during the exchange, no table after a decline, a rejected table or `ShutdownGame`), a larger table, a new exchange for each load, and the one line about a table the server rejects |
+| `unit/test_skins.c` | the skin table of an MD2 or MDX file (`client/cl_skins.c`), the part of the client's download check that looks at the file: both headers, a short file, another ident, the counts either side of `MAX_MD2SKINS`, the offset and a table that ends at or past the end of the file |
+| `unit/test_qmath.c` | the shared maths (`game/q_shared.c` and its header, which the renderer compiles too; the macro and the dot product are in the header); it includes `q_shared.h` rather than `fakes.h`, so it does not call `Fake_Reset`. The dot product (its grouping, its rounding to float, no fused multiply-add, signed zeros, overflow, NaN, denormals), the box against a plane in each form (the macro, `BoxOnPlaneSide`, `BoxOnPlaneSide2`: axial and slanted planes, each sign pattern and general type at three distances, a face, edge, corner or point on the plane, a box one rounding step from it, map coordinates, odd normals, a plane at infinity, the cases that give neither side, every type and signbits byte) and `Q_ftol` (halves to even, the values next to them, a double argument, the rounding modes, the ends of the int range); then a fixed-seed sweep of each against the others and against exact arithmetic, with one digest on every compiler. The table of partitions at the top of the file names the case of each, and what is outside the contract |
+| `unit/test_qvec.c` | the shared vector, angle and rotation maths: angle differences, `vectoangles`, `VectorScale`, `VectorDistance`, normalising, cross products, bounds, `AngleVectors`, rotations and planes |
+| `unit/test_qtext.c` | the shared text functions: the two tokenizers (limits, comments, quotes), the case-folding comparisons, `Com_sprintf`, `va`, `kp_strlwr` and the path functions |
+| `unit/test_qinfo.c` | the info strings: reading, removing, setting (every refusal and the 511 and 512 limits in a 512-byte buffer) |
+| `unit/test_qrand.c`, `unit/test_qbytes.c` | the seeded random sequence, and the byte-swap set, `Q_fabs`, `Q_log2` and `Com_PageInMemory` |
+| `unit/test_bsplump.c` | the header and lump table of a map file (`qcommon/bsplump.c`, shared by the collision loader and the renderer's map loader): headers built byte by byte, the length, ident and version as read, every lump inside, past the end, negative, empty, shared or in the header, the 32-bit sums that wrap, whole records and part of one, the record sizes of both layouts, the guard on a count, and the little-endian field readers; the test stops on any undefined behaviour the sanitizers find |
+| `unit/test_cmbsp.c` | the collision map's decode (`qcommon/cmbsp.c`, with `qcommon/bsplump.c`): map files built byte by byte, damaged ones included, decoded into arrays of exactly the most the decode may write: every fault in the order the lumps are read, each count and field at its limits, the byte order and sign of every field, the node tree, and what a refused decode leaves |
+| `unit/test_qshwin.c`, `unit/test_qshunix.c` | the platform layer both binaries compile (`win32/q_shwin.c`, `unix/q_shunix.c`), on its own platform: the clock (never decreases, counts milliseconds, `curtime`, the first call keeps 16 bits), folders, whether a file is there (on Linux), the case of a path (on Linux: the names on disk, a missing part, the first `keep` characters, a backslash), the home folder (on Linux: from `HOME`, none without it); on Windows also the renderer's hunk (`ref_gl/q_shwin.c`: a first block of size 0, rounding to 32, zeroed writable memory, the whole reservation and one byte over, `Hunk_End`, the address space given back, begin and free and begin again). These programs link no fakes: the test supplies `Sys_Error` and `Com_Printf` |
+
+A test file starts with its partition table, a comment listing each function, each partition of its inputs, a representative
+input and the case that covers it, so a reviewer can check the table against the cases. The renderer compiles the same
+`game/q_shared.c`, so there is one copy to test.
 
 To add a unit test:
 
 1. Write `tests/unit/test_<unit>.c`: `#include "acutest.h"` and `"fakes.h"`, one `static void test_...(void)` per case with
    `TEST_CHECK` (the test goes on after a failure) or `TEST_ASSERT` (it stops), and a `TEST_LIST` at the end. Start every
    case with `Fake_Reset ()`, so it does not depend on the one before; each case also runs in its own process.
-2. Add one line to `tests/unit/CMakeLists.txt`: `kp_unit_test(<unit> <the unit's .c files, relative to tests/unit>)`.
+2. Add one line to `tests/unit/CMakeLists.txt`: `kp_unit_test(<unit> <the unit's .c files, relative to tests/unit>)`. A unit that defines what `fakes.c` would (a platform file defines `Sys_Milliseconds`) takes `NOFAKES` after its name: `fakes.c` is not linked, and the test supplies the engine services the unit calls.
 3. When the unit calls an engine function `fakes.c` lacks, the link fails and names it: add the fake to `fakes.c` (keep
    it small, with the test's view in `fakes.h`), not a second copy of the engine's code. A unit that needs a lot of the engine
    is not ready for a unit test: split the part that does not need it into its own file first (as `msg.c` was from

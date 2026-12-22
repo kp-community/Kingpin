@@ -25,7 +25,7 @@ from loaders.formats.bsp import Bsp
 from loaders.formats.common import block_checksum
 from loaders.formats.sp2 import Sprite
 
-ERR_DROP = 1  # the engine's levels of an error
+ERR_FATAL, ERR_DROP = 0, 1  # the engine's levels of an error
 
 # a key of Case.files that starts with this is in the folder of the case's own file (whose name has the case's number)
 BESIDE = "{dir}/"
@@ -519,7 +519,8 @@ class Ok:
 
 @dataclass(frozen=True)
 class Drop:
-    """the loader refuses the file with an error that leaves the load (ERR_DROP) whose text matches msg"""
+    """the loader refuses the file with an error whose text matches msg: one that leaves the load (ERR_DROP), or one
+    that ends the program (ERR_FATAL: the loader program stops after writing the case's line, so the case runs alone)"""
 
     msg: str
     level: int = ERR_DROP

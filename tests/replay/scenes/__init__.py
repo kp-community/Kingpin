@@ -14,8 +14,8 @@
 list, load() and build()."""
 
 import importlib
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -26,6 +26,8 @@ Shots = Sequence[int] | Literal["marked"]
 Build = Callable[[Scene], None]
 Game = Literal["generated", "retail", "effects"]
 Api = Literal["ex", "retail"]
+# per world frame (counted from 1 after each BeginRegistration), the renderer's frame-trace counters it must show
+Counts = Mapping[int, Mapping[str, int]]
 
 RETAIL_DATA = Path(__file__).parent / "retail" / "data.txt"  # the Kingpin 1.21 files the retail scenes read
 
@@ -42,6 +44,9 @@ class SceneSpec:
     refuses: str
     build: Build
     doc: str
+    counts: Counts = field(default_factory=dict)
+    logs: Sequence[str] = ()
+    same: Sequence[tuple[int, int]] = ()
 
 
 SCENES: list[SceneSpec] = []  # filled by the @scene decorator
@@ -79,4 +84,6 @@ def build(spec: SceneSpec) -> Scene:
     s = Scene(spec.name, caps=spec.caps, retail=spec.api == "retail", data=data)
     s.start()
     spec.build(s)
+    if spec.counts:
+        s.trace()
     return s

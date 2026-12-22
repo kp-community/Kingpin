@@ -1,0 +1,33 @@
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+
+from gen.scene import Scene
+from gen.tiles import VIEW
+from scenes.common import caption, room, scene
+
+HALF = {1: (0.5, 0.5, 0.5)}  # style 1, an animated style, at half
+
+
+@scene("picture", [1, 2, 3, 4])
+def world_pages_126_nomt(s: Scene) -> None:
+    """the 4,032-tile map of 126 lightmap pages without multitexture: every tile's lightmap is blended from its page's
+    chain (126 chains); with an animated style changed every tile is built into the dynamic page, which fills 126
+    times and is drawn each time; then the triangle outlines of the same chains"""
+    s.cvar("gl_ext_multitexture", "0")
+    s.restart()
+    room(s, "gen_t3_pages126")
+    s.frame(VIEW, twod=caption("no multitexture: first frame, 126 pages blended"))
+    s.frame(VIEW, twod=caption("no multitexture: 126 pages blended, one colour in 17"))
+    s.frame(VIEW, styles=HALF, twod=caption("style 1 at half: tiles built on the dynamic page"))
+    s.cvar("gl_showtris", "1")
+    s.frame(VIEW, styles=HALF, twod=caption("triangle outlines of every tile"))

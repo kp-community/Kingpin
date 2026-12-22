@@ -19,7 +19,7 @@ from gen.formats import Vec
 
 RDF_UNDERWATER, RDF_NOWORLDMODEL = 1, 2
 
-# the sizes the host line declares: those of the x86 engine the scenes stand for (client/ref.h; refdef_t up to gun_fov_y
+# the sizes the host line declares: those of the x86 engine the scenes stand for (ref_gl/ref.h; refdef_t up to gun_fov_y
 # and to its end)
 ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 132, 104
 
@@ -205,7 +205,15 @@ class Scene:
     def cvar(self, name: str, value: str) -> None:
         """the engine changes a cvar the renderer holds (between frames)"""
         self.cvars[name] = value
-        self.line(f"cvar {q(name)} {q(value)} value={_value(value)} mod=1")
+        self.line(self.cvar_line(name, value))
+
+    def cvar_line(self, name: str, value: str) -> str:
+        return f"cvar {q(name)} {q(value)} value={_value(value)} mod=1"
+
+    def trace(self) -> None:
+        """the renderer's frame trace over every frame of the scene (r_frametrace, set before the first frame): it
+        writes each frame's counters when the last frame ends. The trace only reads, so the pictures are the same"""
+        self.out.insert(self.out.index("frame 1"), self.cvar_line("r_frametrace", str(self.frame_no)))
 
     def clock(self) -> None:
         ms = int(self.time * 1000)

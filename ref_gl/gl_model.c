@@ -446,37 +446,23 @@ byte	*mod_base;
 
 /*
 =================
-Mod_LumpFits
-
-A lump (offset and length in native byte order) of a file filesize bytes long: inside the file and a whole number of
-items of size bytes. The overlay checks the lumps it reads with this before the map's own loaders run.
-=================
-*/
-qboolean Mod_LumpFits (int fileofs, int filelen, int size, int filesize)
-{
-	return fileofs >= 0 && filelen >= 0 && fileofs <= filesize - filelen && !(filelen % size);
-}
-
-
-/*
-=================
 Mod_LumpItems
 
-The count items of size bytes in a lump of the map being loaded (modfilelen: the file's length). A lump that is not inside
-the file, is not a whole number of items, or holds more than max items (what: of these) refuses the map. Records (items of
-more than one byte) at an offset that is not a multiple of 4, as some community maps have them, are returned in a copy,
-kept until the next call or the end of the load.
+The items of a lump of the map being loaded (bsplump.c reports its facts). A lump that is not inside the file, is not a
+whole number of items, or holds more than max items (what: of these) refuses the map. Records (items of more than one
+byte) at an offset that is not a multiple of 4, as some community maps have them, are returned in a copy, kept until the
+next call or the end of the load.
 =================
 */
-static void *Mod_LumpItems (const lump_t *l, int size, int max, const char *what, int *count)
+static void *Mod_LumpItems (const bsplump_t *l, int max, const char *what, int *count)
 {
 	Mod_FreeLumpCopy ();
-	if (!Mod_LumpFits (l->fileofs, l->filelen, size, modfilelen))
+	if (!l->inside || !l->whole)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s", loadmodel->name);
-	*count = l->filelen / size;
+	*count = l->count;
 	if (*count > max)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many %s in %s: %i", what, loadmodel->name, *count);
-	if (size > 1 && *count && (l->fileofs & 3))
+	if (l->size > 1 && *count && (l->fileofs & 3))
 	{
 		mod_lumpcopy = malloc (l->filelen);
 		if (!mod_lumpcopy)
@@ -493,12 +479,12 @@ static void *Mod_LumpItems (const lump_t *l, int size, int max, const char *what
 Mod_LoadLighting
 =================
 */
-void Mod_LoadLighting (lump_t *l)
+void Mod_LoadLighting (const bsplump_t *l)
 {
 	int		size;
 
 	// the lump is inside the file, and two copies of it fit the map's hunk (four times the Quake II limit)
-	Mod_LumpItems (l, 1, 4 * MAX_MAP_LIGHTING, "lighting bytes", &size);
+	Mod_LumpItems (l, 4 * MAX_MAP_LIGHTING, "lighting bytes", &size);
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
@@ -518,11 +504,11 @@ void Mod_LoadLighting (lump_t *l)
 Mod_LoadVisibility
 =================
 */
-void Mod_LoadVisibility (lump_t *l)
+void Mod_LoadVisibility (const bsplump_t *l)
 {
 	int		i, size, j;
 
-	Mod_LumpItems (l, 1, MAX_MAP_VISIBILITY, "visibility bytes", &size);
+	Mod_LumpItems (l, MAX_MAP_VISIBILITY, "visibility bytes", &size);
 	loadmodel->vissize = size;
 	if (!size)
 	{
@@ -556,13 +542,13 @@ void Mod_LoadVisibility (lump_t *l)
 Mod_LoadVertexes
 =================
 */
-void Mod_LoadVertexes (lump_t *l)
+void Mod_LoadVertexes (const bsplump_t *l)
 {
 	dvertex_t	*in;
 	mvertex_t	*out;
 	int			i, count;
 
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_VERTS, "vertexes", &count);
+	in = Mod_LumpItems (l, MAX_MAP_VERTS, "vertexes", &count);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->vertexes = out;
@@ -600,13 +586,13 @@ float RadiusFromBounds (vec3_t mins, vec3_t maxs)
 Mod_LoadSubmodels
 =================
 */
-void Mod_LoadSubmodels (lump_t *l)
+void Mod_LoadSubmodels (const bsplump_t *l)
 {
 	dmodel_t	*in;
 	mmodel_t	*out;
 	int			i, j, count;
 
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_MODELS, "models", &count);
+	in = Mod_LumpItems (l, MAX_MAP_MODELS, "models", &count);
 	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no models in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));	
@@ -634,13 +620,13 @@ void Mod_LoadSubmodels (lump_t *l)
 Mod_LoadEdges
 =================
 */
-void Mod_LoadEdges (lump_t *l)
+void Mod_LoadEdges (const bsplump_t *l)
 {
 	dedge_t *in;
 	medge_t *out;
 	int 	i, count;
 
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_EDGES, "edges", &count);
+	in = Mod_LumpItems (l, MAX_MAP_EDGES, "edges", &count);
 	out = Hunk_Alloc ( (count + 1) * sizeof(*out));	
 
 	loadmodel->edges = out;
@@ -720,7 +706,7 @@ static int Mod_TestSpecular (int surfFlags, const char *textureName)
 	return surfFlags;
 }
 
-int Mod_LoadTexinfo (lump_t *lump)
+int Mod_LoadTexinfo (const bsplump_t *lump)
 {
 	texinfo_t	*src;
 	mtexinfo_t	*dst, *frame;
@@ -730,7 +716,7 @@ int Mod_LoadTexinfo (lump_t *lump)
 	int			nextIndex;
 	rm_wmat_t	*material;
 
-	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_TEXINFO, "texinfo", &count);
+	src = Mod_LumpItems (lump, MAX_MAP_TEXINFO, "texinfo", &count);
 	dst = Hunk_Alloc (count*sizeof(*dst));
 
 	loadmodel->texinfo = dst;
@@ -977,7 +963,7 @@ static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceN
 Mod_LoadFaces
 =================
 */
-void Mod_LoadFaces (lump_t *lump)
+void Mod_LoadFaces (const bsplump_t *lump)
 {
 	dface_t		*src;
 	msurface_t	*dst;
@@ -986,7 +972,7 @@ void Mod_LoadFaces (lump_t *lump)
 	int			planeIndex, backSide;
 	int			texinfoIndex;
 
-	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_FACES, "faces", &count);
+	src = Mod_LumpItems (lump, MAX_MAP_FACES, "faces", &count);
 
 	// with a map overlay the array has room for its surfaces after the faces
 	dst = OVL_SurfaceArray (loadmodel, count);
@@ -1114,13 +1100,13 @@ static int Mod_FaceClaimedTwice (const mnode_t *nodes, int count)
 	return twice;
 }
 
-void Mod_LoadNodes (lump_t *l)
+void Mod_LoadNodes (const bsplump_t *l)
 {
 	int			i, j, count, p;
 	dnode_t		*in;
 	mnode_t 	*out;
 
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_NODES, "nodes", &count);
+	in = Mod_LumpItems (l, MAX_MAP_NODES, "nodes", &count);
 	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no nodes in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));
@@ -1194,14 +1180,14 @@ void Mod_LoadNodes (lump_t *l)
 Mod_LoadLeafs
 =================
 */
-void Mod_LoadLeafs (lump_t *lump)
+void Mod_LoadLeafs (const bsplump_t *lump)
 {
 	dleaf_t		*src;
 	mleaf_t		*dst;
 	int			leafNum, axis, count;
 	int			firstFace, numFaces, cluster;
 
-	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_LEAFS, "leafs", &count);
+	src = Mod_LumpItems (lump, MAX_MAP_LEAFS, "leafs", &count);
 	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no leafs in %s", loadmodel->name);
 	dst = Hunk_Alloc (count*sizeof(*dst));
@@ -1243,13 +1229,13 @@ void Mod_LoadLeafs (lump_t *lump)
 Mod_LoadMarksurfaces
 =================
 */
-void Mod_LoadMarksurfaces (lump_t *l)
+void Mod_LoadMarksurfaces (const bsplump_t *l)
 {	
 	int		i, j, count;
 	short		*in;
 	msurface_t **out;
 	
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_LEAFFACES, "leaf faces", &count);
+	in = Mod_LumpItems (l, MAX_MAP_LEAFFACES, "leaf faces", &count);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->marksurfaces = out;
@@ -1269,12 +1255,12 @@ void Mod_LoadMarksurfaces (lump_t *l)
 Mod_LoadSurfedges
 =================
 */
-void Mod_LoadSurfedges (lump_t *l)
+void Mod_LoadSurfedges (const bsplump_t *l)
 {	
 	int		i, count;
 	int		*in, *out;
 	
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_SURFEDGES - 1, "surfedges", &count);
+	in = Mod_LumpItems (l, MAX_MAP_SURFEDGES - 1, "surfedges", &count);
 	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad surfedges count in %s: %i",
 		loadmodel->name, count);
@@ -1298,7 +1284,7 @@ void Mod_LoadSurfedges (lump_t *l)
 Mod_LoadPlanes
 =================
 */
-void Mod_LoadPlanes (lump_t *l)
+void Mod_LoadPlanes (const bsplump_t *l)
 {
 	int			i, j;
 	cplane_t	*out;
@@ -1306,7 +1292,7 @@ void Mod_LoadPlanes (lump_t *l)
 	int			count;
 	int			bits;
 	
-	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_PLANES, "planes", &count);
+	in = Mod_LumpItems (l, MAX_MAP_PLANES, "planes", &count);
 	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no planes in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*2*sizeof(*out));	
@@ -1338,45 +1324,39 @@ Mod_LoadBrushModel
 */
 static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 {
-	int			version, word, subNum;
-	dheader_t	*header;
+	int			subNum;
+	bspinfo_t	info;
 	mmodel_t	*submodel;
 
 	loadmodel->type = mod_brush;
 	if (loadmodel != Mod_Slot (0))
 		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
 
-	header = (dheader_t *)buffer;
-	if (modfilelen < (int)sizeof(*header))
+	if (BSP_ReadHeader (buffer, modfilelen, BSP_IBSP, &info) == BSP_ERR_SHORT)
 		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s is shorter than a map's header", mod->name);
 
-	version = LittleLong (header->version);
-	if (version != BSPVERSION)
-		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s has wrong version number (%i should be %i)", mod->name, version, BSPVERSION);
+	if (info.version != BSPVERSION)
+		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s has wrong version number (%i should be %i)", mod->name, info.version, BSPVERSION);
 
 	// the map overlay (maps/NAME.overlay.glb), checked against this file
-	OVL_Begin (mod, (const byte *)buffer, modfilelen);
+	OVL_Begin (mod, (const byte *)buffer, modfilelen, &info);
 
-	// the header to native byte order
-	mod_base = (byte *)header;
-
-	for (word = 0; word < sizeof(dheader_t)/4; word++)
-		((int *)header)[word] = LittleLong (((int *)header)[word]);
+	mod_base = (byte *)buffer;
 
 	// the lumps, each after the ones it refers to
 
-	Mod_LoadVertexes (&header->lumps[LUMP_VERTEXES]);
-	Mod_LoadEdges (&header->lumps[LUMP_EDGES]);
-	Mod_LoadSurfedges (&header->lumps[LUMP_SURFEDGES]);
-	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
-	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
-	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
-	Mod_LoadFaces (&header->lumps[LUMP_FACES]);
-	Mod_LoadMarksurfaces (&header->lumps[LUMP_LEAFFACES]);
-	Mod_LoadVisibility (&header->lumps[LUMP_VISIBILITY]);
-	Mod_LoadLeafs (&header->lumps[LUMP_LEAFS]);
-	Mod_LoadNodes (&header->lumps[LUMP_NODES]);
-	Mod_LoadSubmodels (&header->lumps[LUMP_MODELS]);
+	Mod_LoadVertexes (&info.lumps[LUMP_VERTEXES]);
+	Mod_LoadEdges (&info.lumps[LUMP_EDGES]);
+	Mod_LoadSurfedges (&info.lumps[LUMP_SURFEDGES]);
+	Mod_LoadLighting (&info.lumps[LUMP_LIGHTING]);
+	Mod_LoadPlanes (&info.lumps[LUMP_PLANES]);
+	Mod_LoadTexinfo (&info.lumps[LUMP_TEXINFO]);
+	Mod_LoadFaces (&info.lumps[LUMP_FACES]);
+	Mod_LoadMarksurfaces (&info.lumps[LUMP_LEAFFACES]);
+	Mod_LoadVisibility (&info.lumps[LUMP_VISIBILITY]);
+	Mod_LoadLeafs (&info.lumps[LUMP_LEAFS]);
+	Mod_LoadNodes (&info.lumps[LUMP_NODES]);
+	Mod_LoadSubmodels (&info.lumps[LUMP_MODELS]);
 	Mod_FreeLumpCopy ();
 	mod->numframes = 2;		// regular and alternate animation
 

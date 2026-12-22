@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_sys.h"
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
+#include "cl_skins.h"
 #include "cl_xdl.h"
 #include "cl_master.h"
 #include <errno.h>
@@ -1835,20 +1836,7 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 	if (!buf)
 		return true;
 
-	num = 0;
-	ofs = 0;
-	if (len >= (int)sizeof(dmdl_t) && LittleLong (((dmdl_t *)buf)->ident) == IDALIASHEADER)
-	{
-		num = LittleLong (((dmdl_t *)buf)->num_skins);
-		ofs = LittleLong (((dmdl_t *)buf)->ofs_skins);
-	}
-	else if (len >= (int)sizeof(dmdx_t) && LittleLong (((dmdx_t *)buf)->ident) == IDMDXHEADER)
-	{
-		num = LittleLong (((dmdx_t *)buf)->num_skins);
-		ofs = LittleLong (((dmdx_t *)buf)->ofs_skins);
-	}
-	if (num < 0 || num > MAX_MD2SKINS || ofs < 0 || ofs > len - num * MAX_SKINNAME)
-		num = 0;
+	num = CL_ModelSkinTable (buf, len, &ofs);
 
 	for (k = *idx; k < num; k++)
 	{

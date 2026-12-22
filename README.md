@@ -202,12 +202,14 @@ the same commit gives the same file. It runs on distributions with glibc 2.31 or
 
 ## Layout
 
-Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
-platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound through SDL3), `game/` (only the files
-the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`; the two headers are id's with Kingpin's
-interface added, so the original `gamex86.dll` works unchanged).
+Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code; `qfiles.h` is the
+one header of the file formats), `win32/` (Windows platform code), `unix/` (Linux platform code), `sdl/` (window, input
+and sound through SDL3), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`,
+`m_flash.c`; the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
-`CMakeLists.txt`; its documentation is on the kp-docs site).
+`CMakeLists.txt`; its documentation is on the kp-docs site). The renderer also compiles `game/q_shared.c` and the
+platform file `win32/q_shwin.c` or `unix/q_shunix.c` (beside its own `q_shwin.c` or `q_shunix.c`: the hunk, the clock
+in seconds and the loader thread), and includes `game/q_shared.h` and `qcommon/qfiles.h`.
 
 ## Licence
 
