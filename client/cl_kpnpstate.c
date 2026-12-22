@@ -25,10 +25,10 @@ raises an error. Compiled only in a build with libkpnp.
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 
-#define	KS_MAX_TABLES		16		// the tables of one level this client keeps by their number
+#define	KS_MAX_TABLES		64		// the tables of one level this client keeps by their number
 #define	KS_VALUE_MAX		((CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH)	// the longest table value: the status bar's
-#define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation and offset (seconds) a sound event may carry
-#define	KS_SOUND_MAX_OFFSET	64.0f
+#define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
+#define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
 
 typedef struct
 {
@@ -39,7 +39,8 @@ typedef struct
 static ks_table_t	ks_tables[KS_MAX_TABLES];
 static int			ks_num_tables;
 
-// a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player
+// a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
+// classes are written by the read and not used (a class this engine has no binding for gives an empty row)
 static kpnp_entity		ks_entities[MAX_EDICTS];
 static kpnp_class_id	ks_classes[MAX_EDICTS];
 static msgk_entity_t	ks_rows[MAX_EDICTS];
@@ -94,16 +95,17 @@ THE LEVEL AND ITS TABLES
 // LEVEL: the level's data and the player
 qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 {
-	const uint64_t	usec = ev->u.level.tick_len.v;
-	const uint64_t	player = ev->u.level.player.v;
-	const char		*game, *problem;
-	char			title[KPNP_TITLE_MAX + 1];
+	uint64_t	usec, player;
+	const char	*game, *problem;
+	char		title[KPNP_TITLE_MAX + 1];
 
 	ks_num_tables = 0;
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
 	ks_stuff_noted = false;
 
+	usec = ev->u.level.tick_len.v;
+	player = ev->u.level.player.v;
 	if (usec < 1000 || usec > 1000000 || usec % 1000)
 		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the tick length of %llu microseconds is not a whole number of "
 			"milliseconds from 1 to 1000", (unsigned long long)usec);
@@ -118,7 +120,8 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	if (problem)
 		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the game folder \"%s\" is not usable: %s", game, problem);
 
-	CL_ServerData ((int)(ev->u.level.serial.v & INT_MAX), false, game, (int)player - 1, title);
+	// the count only has to differ from the last level's: the library's serial starts again with each connection
+	CL_ServerData (cl.servercount + 1, false, game, (int)player - 1, title);
 	cls.frame_msec = (int)(usec / 1000);
 	cls.serverProtocol = PROTOCOL_VERSION;
 	return true;
@@ -132,8 +135,11 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
 	if (!t)
 		return true;
+	if (ev->u.table.entries > (uint64_t)t->count)
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "%s has %llu entries, the most held is %i", t->name,
+			(unsigned long long)ev->u.table.entries, t->count);
 	if (ks_num_tables == KS_MAX_TABLES)
-		return KS_Refuse (why, KPNP_CLOSE_LIMITS, "the level declares more than %i tables", KS_MAX_TABLES);
+		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "more tables than this client's limit of %i", KS_MAX_TABLES);
 
 	ks_tables[ks_num_tables].id = ev->u.table.id.v;
 	ks_tables[ks_num_tables].table = t;
@@ -182,6 +188,13 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);
 
 	cs = t->first + (int)index;
+	if (cs != CS_STATUSBAR && ev->u.table_set.value.n >= MAX_QPATH)
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
+			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, MAX_QPATH - 1);
+	if (cl.refresh_prepped && cs > CS_MODELS && cs < CS_MODELS + MAX_MODELS && value[0] == '*'
+		&& (atoi (value + 1) < 1 || atoi (value + 1) >= CM_NumInlineModels ()))
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the map has no brush model %s",
+			(unsigned)index, t->name, value);
 	if (cs > CS_STATUSBAR && cs < CS_AIRACCEL)
 		return true;	// the status bar's tail: entry 7 holds it
 	CL_ConfigString (cs, value, KS_SkinLength (cs, value));
@@ -196,7 +209,8 @@ SNAPSHOTS
 ==============================================================================
 */
 
-// the rows of the snapshot into the static arrays, only as many of them cleared as it holds
+// the rows of the snapshot into the static arrays, only as many of them cleared as it holds; the count is set for
+// KPNP_OK
 static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_event *ev, size_t *count)
 {
 	kpnp_rows_out	out;
@@ -228,16 +242,22 @@ static qboolean KS_FrameEntity (size_t i, clk_close_t *why)
 
 	if (number < 1 || number >= MAX_EDICTS)
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "entity number %u", number);
-	if (ks_classes[i].v != MSGK_ENTITY)
-		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "entity %u is of class %u", number, (unsigned)ks_classes[i].v);
 	if (!MSG_KpnpRowEntity (&ks_rows[i], &s, &lightbits))
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "entity %u: bad parts or lighting", number);
+
+	if ((unsigned)s.modelindex >= MAX_MODELS || (unsigned)s.sound >= MAX_SOUNDS)
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "entity %u: model %i or sound %i is not held", number,
+			s.modelindex, s.sound);
 
 	s.number = number;
 	CL_SetModelLighting (&s, lightbits);
 
 	continued = ks_seen[number] == ks_snap_no - 1;
 	ks_seen[number] = ks_snap_no;
+	// as protocol 32's client: the old origin of an entity that stays is its origin in the frame before; a beam's is
+	// the server's
+	if (continued && !(s.renderfx & RF_BEAM))
+		VectorCopy (cl_entities[number].current.origin, s.old_origin);
 	CL_LiftGrenadeFromSolid (continued ? &cl_entities[number].current : &cl_entities[number].baseline, &s);
 	CL_FrameEntity (&cl.frame, &s, continued);
 	return true;
@@ -258,7 +278,7 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "the snapshot applies command %llu, the newest sent is %i",
 			(unsigned long long)input, cls.netchan.outgoing_sequence - 1);
 	if (tick > (uint64_t)(INT_MAX / cls.frame_msec))
-		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "the snapshot's tick %llu is out of range", (unsigned long long)tick);
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's tick %llu is out of range", (unsigned long long)tick);
 	if (ev->u.snapshot.vis.n > sizeof(cl.frame.areabits))
 		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's area bits are %llu bytes, the most held is %i",
 			(unsigned long long)ev->u.snapshot.vis.n, (int)sizeof(cl.frame.areabits));
@@ -269,23 +289,33 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	if (r == KPNP_E_CANNOT_HOLD)
 		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "a snapshot holds a value this client cannot");
 	if (r != KPNP_OK)
-		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "the snapshot could not be read (%i)", (int)r);
+		return KS_Refuse (why, KPNP_CLOSE_FINISHED, "the snapshot could not be read (%i)", (int)r);
 
 	memset (&cl.frame, 0, sizeof(cl.frame));
 	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate))
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
+	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: gun model %i is not held",
+			cl.frame.playerstate.gunindex);
+	if (!(cl.frame.playerstate.fov >= 1 && cl.frame.playerstate.fov <= 179))
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the player: a field of view of %g", cl.frame.playerstate.fov);
 	cl.frame.serverframe = (int)tick;
 	cl.frame.deltaframe = -1;
 	cl.frame.valid = true;
 	CL_FrameClock ();
 	if (ev->u.snapshot.vis.n)
 		memcpy (cl.frame.areabits, ev->u.snapshot.vis.p, ev->u.snapshot.vis.n);
+	else
+		memset (cl.frame.areabits, 255, sizeof(cl.frame.areabits));	// no bits: every area is visible
 
 	cl.frame.parse_entities = cl.parse_entities;
 	ks_snap_no++;
 	for (i = 0; i < count; i++)
 		if (!KS_FrameEntity (i, why))
+		{
+			cl.frame.valid = false;		// the last whole picture stays up until the connection ends
 			return false;
+		}
 
 	cls.netchan.incoming_acknowledged = (int)input;
 	CL_FrameArrived ();
@@ -305,8 +335,6 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 {
 	msgk_sound_t	s;
 
-	if (ev->u.event.cls.v != MSGK_SOUND)
-		return true;
 	if (ev->u.event.row.n != sizeof(s))
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "a sound row of %llu bytes", (unsigned long long)ev->u.event.row.n);
 	memcpy (&s, ev->u.event.row.p, sizeof(s));
@@ -314,9 +342,12 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 	if (s.entity >= MAX_EDICTS || s.index >= MAX_SOUNDS || s.channel > 7)
 		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "a sound %u of entity %u on channel %u", (unsigned)s.index,
 			(unsigned)s.entity, (unsigned)s.channel);
-	if (!(s.attenuation >= 0 && s.attenuation <= KS_SOUND_MAX_ATTN)
+	if (!(s.volume >= 0 && s.volume <= 1) || !(s.attenuation >= 0 && s.attenuation <= KS_SOUND_MAX_ATTN)
 		|| !(s.offset >= -KS_SOUND_MAX_OFFSET && s.offset <= KS_SOUND_MAX_OFFSET))
-		return KS_Refuse (why, KPNP_CLOSE_PROTOCOL, "a sound with attenuation %g and offset %g", s.attenuation, s.offset);
+		return KS_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "a sound with volume %g, attenuation %g and offset %g",
+			s.volume, s.attenuation, s.offset);
+	if (s.offset < 0 && s.offset > -1.0f / 64)
+		s.offset = 0;	// below the smallest step protocol 32 sends: no pitch change, as its byte gives
 
 	CL_ServerSound (&s);
 	return true;
@@ -354,7 +385,7 @@ static void KS_StuffPlay (kpnp_span args)
 			S_StartLocalSound (path.text);
 }
 
-// a LEGACY unit's stuffed text (9.4): sounds are played, a command for the server goes back to it, and the rest is not run
+// a LEGACY unit's stuffed text (9.4): sounds are played, a command for the server goes back to it, the rest is not run
 qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command))
 {
 	kpnp_stuffed_iter	it;
@@ -376,6 +407,8 @@ qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *comman
 			KS_StuffPlay (cmd.arg);
 			break;
 		case KPNP_STUFF_CMD:
+			if (!cmd.arg.n)
+				break;
 			if (KS_CopySpan (arg, sizeof(arg), cmd.arg))
 				forward (arg);
 			else
