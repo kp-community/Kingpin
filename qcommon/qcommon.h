@@ -567,6 +567,9 @@ void 	Cvar_WriteVariables (char *path);
 
 void	Cvar_Init (void);
 
+void	Cvar_SetChangeHook (void (*changed) (cvar_t *var));
+// changed is called after a variable is made or its value changes (one hook; NULL: none)
+
 char	*Cvar_Userinfo (void);
 // returns an info string containing all the CVAR_USERINFO cvars
 
@@ -886,9 +889,8 @@ extern sv_loadinfo_t	sv_loadinfo;
 // the perf area's window events (kpperf.c)
 extern int		perf_on;					// perf windows are being collected this frame
 extern double	perf_game_s, perf_ref_s;	// this frame's game / renderer seconds, added by sv_main.c / cl_main.c while perf_on
-void		Perf_Init (void);
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
-void		Perf_FrameStart (void);
+void		Perf_FrameStart (float window, float hitch_ms, const char *map);	// perf_window, perf_hitch_ms, the map
 void		Perf_FrameParts (double sv, double cl);
 
 // the engine parts of the downstream modules (kpmodule.c; kpmodule.h for what each call is for)
@@ -1038,7 +1040,6 @@ void SCR_EndLoadingPlaque (void);
 void Key_Init (void);
 void CDAudio_Stop (void);
 extern	int	scr_stoprender;	// set by PF_StopRender, cleared by SCR_EndLoadingPlaque; SCR_UpdateScreen then draws the loading plaque
-void Con_LogLevelsChanged (void);			// con_loglevel changed; redraw the text from the log ring
 int CL_LogFields (char *buf, int size);		// the client's logfmt fields for the startup event
 qboolean CL_DownloadActive (void);		// cl_parse.c: a download is running (the frame loop is then not paced)
 float CL_FrameRateLimit (void);			// the frame rate the main loop paces at (sys_win.c); 0 = no limit

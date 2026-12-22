@@ -34,7 +34,6 @@ double	perf_pump_us, perf_pump2_us;	// running totals: the time in the main loop
 unsigned	perf_msgs, perf_msgs_move, perf_msgs_key;	// running totals: window messages dispatched, and by kind
 double	perf_game_s, perf_ref_s;	// this frame's game (ge->RunFrame) and renderer (SCR_UpdateScreen) seconds (sv_main.c, cl_main.c)
 
-static cvar_t	*perf_window, *perf_hitch_ms;
 static double	win_start, last_frame;
 static double	sum_s, max_s, sv_s, game_s, cl_s, ref_s;
 static int		frames, hitches, nsamples;
@@ -45,12 +44,6 @@ static double	last_present;						// ms; 0 = none yet in this window
 static double	pump_last_us, pump_sum_us, pump_max_us;	// the message pumps: the running total at the last frame's end, the window's sum and its worst frame
 static unsigned	msgs_last;						// the message total at the last frame's end
 static unsigned	msgs_max;						// the most messages in one frame of the window
-
-void Perf_Init (void)
-{
-	perf_window = Cvar_Get ("perf_window", "10", 0);
-	perf_hitch_ms = Cvar_Get ("perf_hitch_ms", "50", 0);
-}
 
 // a fresh window (after a map load, or when collecting starts)
 void Perf_Reset (void)
@@ -94,9 +87,8 @@ void Perf_Present (double ms)
 	last_present = ms;
 }
 
-static void Perf_Report (double now)
+static void Perf_Report (double now, float hitch_ms, const char *map)
 {
-	cvar_t	*mapname = Cvar_Get ("mapname", "", 0);
 	double	secs = now - win_start;
 	// the client's clock and the time its commands cover, against the performance counter: 1 = they keep real time
 	// (0 = less than a second of running game in the window). Both are whole milliseconds a frame, so a fault in how
@@ -113,22 +105,24 @@ static void Perf_Report (double now)
 		" present_p50_ms=%.2f present_p95_ms=%.2f present_p99_ms=%.2f clock_rate=%.3f cmd_rate=%.3f"
 		" pump_max_ms=%.2f pump_sum_ms=%.2f msgs_max=%u map=%s",
 		secs, frames, frames / secs, sum_s * 1000.0 / frames, Percentile (50), Percentile (95), Percentile (99), max_s * 1000.0,
-		hitches, (int)perf_hitch_ms->value, (sv_s - game_s) * 1000.0 / frames, game_s * 1000.0 / frames, (cl_s - ref_s) * 1000.0 / frames,
+		hitches, (int)hitch_ms, (sv_s - game_s) * 1000.0 / frames, game_s * 1000.0 / frames, (cl_s - ref_s) * 1000.0 / frames,
 		ref_s * 1000.0 / frames, PercentileOf (present_samples, npresent, 50), PercentileOf (present_samples, npresent, 95),
 		PercentileOf (present_samples, npresent, 99), clock_rate, cmd_rate, pump_max_us * 0.001, pump_sum_us * 0.001, msgs_max,
-		KPLog_Q (mapname->string[0] ? mapname->string : "-"));
+		KPLog_Q (map[0] ? map : "-"));
 	if ((clock_rate && (clock_rate < 0.98 || clock_rate > 1.02)) || (cmd_rate && (cmd_rate < 0.98 || cmd_rate > 1.02)))
 		KPLOG (LA_PERF, LL_WARN, "perf.rate", "clock_rate=%.3f cmd_rate=%.3f seconds=%.1f fps=%.1f", clock_rate, cmd_rate,
 			perf_real_ms * 0.001, frames / secs);
 }
 
-// start of a host frame: the previous frame's time goes into the window; a window that is over is reported
-void Perf_FrameStart (void)
+// start of a host frame: the previous frame's time goes into the window; a window that is over is reported. window:
+// the seconds of a window (0: none collected); hitch_ms: a frame at least this long is a hitch; map: the map a window's
+// report names ("": none)
+void Perf_FrameStart (float window, float hitch_ms, const char *map)
 {
 	double	now, dt;
 	int		was = perf_on;
 
-	perf_on = perf_window && perf_window->value > 0 && KPLOG_ON (LA_PERF, LL_INFO);
+	perf_on = window > 0 && KPLOG_ON (LA_PERF, LL_INFO);
 	if (!perf_on)
 		return;
 	now = KPLog_Time ();
@@ -143,17 +137,17 @@ void Perf_FrameStart (void)
 	sum_s += dt;
 	if (dt > max_s)
 		max_s = dt;
-	if (dt * 1000.0 >= perf_hitch_ms->value)
+	if (dt * 1000.0 >= hitch_ms)
 		hitches++;
 	if (nsamples < PERF_MAX_SAMPLES)
 		samples[nsamples++] = (float)(dt * 1000.0);
-	if (now - win_start >= perf_window->value)
+	if (now - win_start >= window)
 	{
 		// the main loop's pump before this frame is this frame's (Perf_FrameParts), so those totals stay as they are
 		double		pump = pump_last_us;
 		unsigned	msgs = msgs_last;
 
-		Perf_Report (now);
+		Perf_Report (now, hitch_ms, map);
 		Perf_Reset ();
 		pump_last_us = pump;
 		msgs_last = msgs;

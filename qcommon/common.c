@@ -806,6 +806,81 @@ static void Com_Crash_f (void)
 
 
 /*
+============================================================================
+
+The log's settings. The log (kplog.c, kpperf.c) knows no cvars: its cvars are kept here, and a change of one of them, of
+developer or verbose, or of a password cvar gives the log its settings again
+
+============================================================================
+*/
+
+static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
+static cvar_t	*perf_window, *perf_hitch_ms;
+static cvar_t	*mapname;		// made by the server at its first map
+
+// a cvar whose value the log file and crash reports write as ***: one with "password" in its name, in either case
+static qboolean Com_IsPasswordCvar (const char *name)
+{
+	for ( ; *name ; name++)
+		if (!Q_strncasecmp ((char *)name, "password", 8))
+			return true;
+	return false;
+}
+
+static void Com_LogConfigure (void)
+{
+	kplog_config_t	cfg;
+	cvar_t			*var;
+
+	memset (&cfg, 0, sizeof(cfg));
+	cfg.dir = Sys_LogDir ();
+	cfg.file = log_file->string;
+	cfg.levels[LS_KEEP] = log_keep->string;
+	cfg.levels[LS_CONSOLE] = con_loglevel->string;
+	cfg.levels[LS_FILE] = log_level->string;
+	cfg.console_least = developer->value && verbose->value ? LL_DEBUG : LL_OFF;	// Com_DPrintf's old switch
+	cfg.flush = log_flush->value != 0;
+	cfg.privacy = log_private->value != 0;
+	for (var = cvar_vars ; var && cfg.numsecrets < KPLOG_SECRETS ; var = var->next)
+		if (Com_IsPasswordCvar (var->name))
+			cfg.secrets[cfg.numsecrets++] = var->string;
+	KPLog_Configure (&cfg);
+}
+
+// the cvar change hook: a setting of the log changed. The log copies the whole configuration, so a configuration given
+// while one is being taken (a cvar made or set from inside it) leaves the log with the newer one
+static void Com_LogCvarChanged (cvar_t *var)
+{
+	if (var == log_file || var == log_level || var == log_keep || var == log_flush || var == log_private
+		|| var == con_loglevel || var == developer || var == verbose || Com_IsPasswordCvar (var->name))
+		Com_LogConfigure ();
+}
+
+// after the configs ran: the log's cvars, then the log's settings, which may open the log file
+static void Com_LogInit (void)
+{
+	log_file = Cvar_Get ("log_file", "last-run.log", 0);
+	log_level = Cvar_Get ("log_level", LOG_LEVEL_DEFAULT, 0);
+	log_keep = Cvar_Get ("log_keep", LOG_KEEP_DEFAULT, 0);
+	log_flush = Cvar_Get ("log_flush", "0", 0);
+	log_private = Cvar_Get ("log_private", "1", 0);
+	con_loglevel = Cvar_Get ("con_loglevel", CON_LOGLEVEL_DEFAULT, 0);	// not archived: a saved level would outlive a changed default
+	perf_window = Cvar_Get ("perf_window", "10", 0);
+	perf_hitch_ms = Cvar_Get ("perf_hitch_ms", "50", 0);
+
+	Com_LogConfigure ();
+	Cvar_SetChangeHook (Com_LogCvarChanged);	// from here on, a change of a setting takes effect at once
+}
+
+// the map the perf window's report names ("" before the server's first map)
+static const char *Com_MapName (void)
+{
+	if (!mapname)
+		mapname = Cvar_FindVar ("mapname");
+	return mapname ? mapname->string : "";
+}
+
+/*
 =================
 Qcommon_Init
 =================
@@ -819,7 +894,7 @@ void Qcommon_Init (int argc, char **argv)
 
 	z_chain.next = z_chain.prev = &z_chain;
 
-	KPLog_Init ();		// the log ring and clock, before anything prints
+	KPLog_Init (Sys_Milliseconds, FS_CreatePath);	// the log ring and clock, before anything prints
 
 	// prepare enough of the subsystems to handle
 	// cvar and command buffer management
@@ -871,8 +946,7 @@ void Qcommon_Init (int argc, char **argv)
 	timescale = Cvar_Get ("timescale", "1", 0);
 	fixedtime = Cvar_Get ("fixedtime", "0", 0);
 	logfile_active = Cvar_Get ("logfile", "0", 0);
-	KPLog_InitCvars ();	// log_file / log_level / log_keep / con_loglevel (the configs and +set have run)
-	Perf_Init ();		// perf_window / perf_hitch_ms (kpperf.c)
+	Com_LogInit ();		// the log's cvars and settings (the configs and +set have run)
 	showtrace = Cvar_Get ("showtrace", "0", 0);
 #ifdef DEDICATED_ONLY
 	dedicated = Cvar_Get ("dedicated", "1", CVAR_NOSET);
@@ -958,7 +1032,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		return;			// an ERR_DROP was thrown
 	}
 
-	Perf_FrameStart ();		// the last frame's time into the perf window (kpperf.c)
+	Perf_FrameStart (perf_window->value, perf_hitch_ms->value, Com_MapName ());	// the last frame's time into the perf window (kpperf.c)
 	CL_LagFrameBegin (msec);
 
 	if ( log_stats->modified )
@@ -1063,7 +1137,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 			Com_Printf ("all:%3i sv:%3i gm:%3i cl:%3i rf:%3i\n", all, sv, gm, cl, rf);
 	}
 
-	KPLog_Frame ();		// log cvar changes, the log file buffer to disk
+	KPLog_Frame ();		// the frame count, the log file buffer to disk
 }
 
 /*

@@ -19,8 +19,10 @@ See the GNU General Public License for more details.
  * one logfmt line into a 64 KB buffer that goes to disk at the end of the frame (at once for warnings and errors), and
  * a crash report writes the ring out. Text arrives as Com_Printf fragments; a record is made at each newline.
  *
- * The log file (last-run.log by default) is in Sys_LogDir, beside crash/. It holds one run: the file of the run before
- * is kept as last-run.prev.log, and the new one says how that run ended (log.prev).
+ * The log file (last-run.log by default) is in the folder the host names (Sys_LogDir, beside crash/). It holds one run:
+ * the file of the run before is kept as last-run.prev.log, and the new one says how that run ended (log.prev).
+ *
+ * The log knows nothing of cvars: the host (common.c) keeps its settings and gives them here (KPLog_Configure).
  */
 #include "qcommon.h"
 #include "kplog.h"
@@ -34,7 +36,9 @@ const char		*kplog_area_names[LA_NUM] = { "core", "fs", "net", "server", "client
 const char		*kplog_level_names[LL_NUM] = { "off", "error", "warn", "info", "debug", "trace" };
 
 static unsigned char	lv_keep[LA_NUM], lv_con[LA_NUM], lv_file[LA_NUM];
-static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
+static int		log_flush;					// every record to disk at once (KPLog_Configure)
+static int		(*log_ms) (void);			// the host's millisecond clock, a record's realtime (KPLog_Init)
+static void		(*log_makepath) (char *path);	// makes the folders of a path (KPLog_Init)
 static int		log_inited;
 
 double KPLog_Time (void)
@@ -47,6 +51,9 @@ double KPLog_Time (void)
 static int		log_frame;
 static unsigned	log_count[LL_NUM];	// records made per level (KPLog_Count)
 static kplog_consink_t	log_consink;
+static void		(*log_levelsfn) (void);		// the console, told when its levels changed (KPLog_SetConsoleSink)
+
+static void LogStart (void);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // the ring
@@ -54,9 +61,6 @@ static kplog_consink_t	log_consink;
 #define RING_RECS	16384			// a power of two
 #define RING_TEXT	(1 << 20)		// a power of two
 #define MAX_LINE	4096
-
-// the console: info, but the perf windows (every perf_window seconds) only in the file and the ring
-#define CON_LOGLEVEL_DEFAULT	"info,perf=warn"
 
 #define MAX_LOGPATH			1024			// the log file's full path
 #define FILE_ORDINARY_MAX	(1 << 20)		// a log file takes records below warn up to this size (then one log.full line),
@@ -359,13 +363,10 @@ static int FormatLine (double t, int frame, int level, int area, int flags, cons
 // without their last part, rcon and say commands without their arguments, and no chat. The ring and the console
 // keep the text as it was printed.
 
-#define PRIV_SECRETS	8
-
 static char		priv_home[MAX_LOGPATH], priv_user[64];
-static cvar_t	*priv_vars[PRIV_SECRETS];			// the cvars named *password* (PrivacyFrame)
-static char		priv_secret[PRIV_SECRETS][256];		// their values, copied on the main thread
-static int		priv_numvars;
-static int		priv_on = 1;						// log_private, copied on the main thread
+static char		priv_secret[KPLOG_SECRETS][256];	// the secrets the settings name (KPLog_Configure)
+static int		priv_numsecrets;
+static int		priv_on = 1;						// log_private (KPLog_Configure)
 static const char	*priv_commands[] = { "rcon", "say", "say_team" };	// commands written without their arguments
 
 static int IsSep (int c)
@@ -493,38 +494,6 @@ static void PrivacyInit (void)
 		Com_sprintf (priv_user, sizeof(priv_user), "%s", user);
 }
 
-// on the main thread: log_private and the values of the password cvars, which other threads and a crash report cannot
-// read from the cvars themselves. The cvars are looked for again every 64 frames.
-static void PrivacyFrame (void)
-{
-	cvar_t	*var;
-	int		i, on;
-
-	on = log_private->value != 0;
-	if (on != priv_on)
-	{
-		KPLog_OsLock ();
-		priv_on = on;
-		KPLog_OsUnlock ();
-	}
-	if (!(log_frame & 63))
-	{
-		KPLog_OsLock ();
-		priv_numvars = 0;
-		for (var = cvar_vars ; var && priv_numvars < PRIV_SECRETS ; var = var->next)
-			if (FindWord (var->name, "password"))
-				priv_vars[priv_numvars++] = var;
-		KPLog_OsUnlock ();
-	}
-	for (i = 0 ; i < priv_numvars ; i++)
-		if (strncmp (priv_secret[i], priv_vars[i]->string, sizeof(priv_secret[i]) - 1))
-		{
-			KPLog_OsLock ();
-			CopyText (priv_secret[i], sizeof(priv_secret[i]), priv_vars[i]->string);
-			KPLog_OsUnlock ();
-		}
-}
-
 // the home folder as ~ and the user name, as a folder name, as <user>
 static void HidePaths (char *buf, int *n, int size)
 {
@@ -559,7 +528,7 @@ static void HideSecrets (char *buf, int *n, int size)
 	char	*s;
 	int		i, len, quoted;
 
-	for (i = 0 ; i < priv_numvars ; i++)
+	for (i = 0 ; i < priv_numsecrets ; i++)
 	{
 		len = (int)strlen (priv_secret[i]);
 		if (len < 3)
@@ -771,7 +740,7 @@ static void FileRecord (double t, int frame, int level, int area, int flags, con
 	if (!FileRoom (level))
 		return;
 	FileLine (t, frame, level, area, flags, text);
-	if (level <= LL_WARN || (log_flush && log_flush->value))
+	if (level <= LL_WARN || log_flush)
 		KPLog_Flush ();
 }
 
@@ -789,7 +758,7 @@ static void Commit (int area, int level, int flags, const char *text, int len)
 	r = &ring_recs[rec_next & (RING_RECS - 1)];
 	r->t = KPLog_Time ();
 	r->frame = log_frame;
-	r->realtime = Sys_Milliseconds ();
+	r->realtime = log_ms ? log_ms () : 0;
 	r->off = text_next;
 	r->len = (unsigned short)len;
 	r->level = (unsigned char)level;
@@ -824,7 +793,7 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 	int			wanted;
 
 	if (!log_inited)
-		KPLog_Init ();
+		LogStart ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	s = text;
@@ -900,7 +869,7 @@ void KPLog_Printf (int area, int level, const char *fmt, ...)
 	char	msg[MAX_LINE];
 
 	if (!log_inited)
-		KPLog_Init ();
+		LogStart ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	if (level > kplog_max[area])
@@ -918,7 +887,7 @@ static void EventFlagsV (int area, int level, int flags, const char *event, cons
 	int		n;
 
 	if (!log_inited)
-		KPLog_Init ();
+		LogStart ();
 	if ((unsigned)area >= LA_NUM)
 		area = LA_CORE;
 	flags |= LF_EVENT;
@@ -1049,26 +1018,20 @@ static void Recompute (void)
 		kplog_max[LA_GAME] = LL_INFO;	// the console always shows these (KPLog_ConsoleWants), so the ring keeps them
 }
 
-static void ParseCvar (cvar_t *var, unsigned char *levels, const char *fallback)
+static unsigned char *const	sink_levels[LS_NUM] = { lv_keep, lv_con, lv_file };
+static const char *const	sink_defaults[LS_NUM] = { LOG_KEEP_DEFAULT, CON_LOGLEVEL_DEFAULT, LOG_LEVEL_DEFAULT };
+static const char *const	sink_settings[LS_NUM] = { "log_keep", "con_loglevel", "log_level" };	// for the warning
+
+// a sink's levels from spec; a bad spec is warned about and the sink's default used
+static void ParseLevels (int sink, const char *spec, unsigned char *levels)
 {
-	if (!KPLog_ParseSpec (var->string, levels))
+	if (!KPLog_ParseSpec (spec, levels))
 	{
-		KPLog_ParseSpec (fallback, levels);
+		KPLog_ParseSpec (sink_defaults[sink], levels);
 		Com_Printf ("WARNING: %s \"%s\": expected levels like \"info,render=debug,net=off\" (levels off error warn info debug trace;"
-			" areas core fs net server client game sound input video render model map perf); using \"%s\"\n", var->name, var->string, fallback);
+			" areas core fs net server client game sound input video render model map perf); using \"%s\"\n", sink_settings[sink],
+			spec, sink_defaults[sink]);
 	}
-}
-
-static void ConsoleLevels (void)
-{
-	int		i;
-
-	ParseCvar (con_loglevel, lv_con, CON_LOGLEVEL_DEFAULT);
-	// Com_DPrintf's old switch: developer and verbose show the debug records
-	if (developer && developer->value && verbose && verbose->value)
-		for (i = 0 ; i < LA_NUM ; i++)
-			if (lv_con[i] < LL_DEBUG)
-				lv_con[i] = LL_DEBUG;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1107,14 +1070,20 @@ void KPLog_ModuleEvent (const char *what, const char *path, uintptr_t base)
 // ---------------------------------------------------------------------------------------------------------------------
 // setup
 
-void KPLog_Init (void)
+static char		log_dir[MAX_LOGPATH], log_name[MAX_LOGPATH];	// where the log file goes (KPLog_Configure)
+static char		log_spec[LS_NUM][1024];		// each sink's levels as given, for log.start
+static unsigned char	lv_given[LS_NUM][LA_NUM];	// and as parsed, before the console's least level
+static int		log_configured;				// KPLog_Configure has run
+
+// the ring and the clock: at KPLog_Init, or at the first print when something prints before it
+static void LogStart (void)
 {
 	if (log_inited)
 		return;
 	KPLog_OsLockInit ();
 	KPLog_OsClockStart ();
 	log_inited = 1;
-	// until the cvars exist: keep debug in the ring, show info on the console, no file
+	// until the host configures the log: keep debug in the ring, show info on the console, no file
 	memset (lv_keep, LL_DEBUG, LA_NUM);
 	memset (lv_con, LL_INFO, LA_NUM);
 	lv_con[LA_PERF] = LL_WARN;		// as CON_LOGLEVEL_DEFAULT
@@ -1122,6 +1091,13 @@ void KPLog_Init (void)
 	Recompute ();
 	PrivacyInit ();
 	KPLog_OsFacts ();
+}
+
+void KPLog_Init (int (*milliseconds) (void), void (*makepath) (char *path))
+{
+	log_ms = milliseconds;
+	log_makepath = makepath;
+	LogStart ();
 }
 
 static void FileClose (void)
@@ -1162,12 +1138,12 @@ static const char *FileEnd (const char *path)
 	return "unknown";
 }
 
-// opens log_file, a file name ending in .log, in Sys_LogDir, and writes the ring into it, so the log has the startup
-// lines. The file starts empty: the one already there is kept with ".prev" before ".log" (last-run.prev.log)
+// opens log_name, a file name ending in .log, in log_dir, and writes the ring into it, so the log has the startup lines.
+// The file starts empty: the one already there is kept with ".prev" before ".log" (last-run.prev.log)
 static void FileOpen (void)
 {
 	char		path[MAX_LOGPATH], prev[MAX_LOGPATH + 8], text[MAX_LINE];
-	const char	*name = log_file->string, *end;
+	const char	*name = log_name, *end;
 	int			len = (int)strlen (name);
 	unsigned	seq;
 	logrecord_t	r;
@@ -1180,9 +1156,12 @@ static void FileOpen (void)
 		Com_Printf ("WARNING: log_file \"%s\": expected a file name ending in .log, without a folder\n", name);
 		return;
 	}
-	Com_sprintf (path, sizeof(path), "%s/%s", Sys_LogDir (), name);
-	Com_sprintf (prev, sizeof(prev), "%s/%.*s.prev.log", Sys_LogDir (), len - 4, name);
-	FS_CreatePath (path);
+	Com_sprintf (path, sizeof(path), "%s/%s", log_dir, name);
+	Com_sprintf (prev, sizeof(prev), "%s/%.*s.prev.log", log_dir, len - 4, name);
+	if (file_h && !strcmp (file_name, path))
+		return;		// already open (a configuration given while this one was being taken)
+	if (log_makepath)
+		log_makepath (path);
 
 	end = FileEnd (path);
 	if (end && !KPLog_OsFileRename (path, prev))
@@ -1196,17 +1175,17 @@ static void FileOpen (void)
 		Com_Printf ("WARNING: log_file: cannot open %s (error %u)\n", path, KPLog_OsLastError ());
 		return;
 	}
-	PrivacyFrame ();
 
 	KPLog_OsLock ();
+	FileClose ();
 	file_h = f;
 	Com_sprintf (file_name, sizeof(file_name), "%s", path);
 	file_size = file_full = 0;
 	last_text[0] = 0;
 	last_level = last_area = last_flags = last_repeats = 0;
 	Recompute ();
-	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%s replay_from=%u", KPLog_Q (path),
-		KPLog_Q (log_level->string), KPLog_Q (log_keep->string), KPLog_Q (log_private->string), KPLog_First ());
+	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%d replay_from=%u", KPLog_Q (path),
+		KPLog_Q (log_spec[LS_FILE]), KPLog_Q (log_spec[LS_KEEP]), priv_on, KPLog_First ());
 	for (seq = KPLog_First () ; seq != rec_next ; seq++)
 		if (KPLog_Record (seq, &r, text, sizeof(text)))
 			FileRecord (r.t, r.frame, r.level, r.area, r.flags, r.text);
@@ -1215,62 +1194,59 @@ static void FileOpen (void)
 	KPLog_OsUnlock ();
 }
 
-void KPLog_InitCvars (void)
+void KPLog_Configure (const kplog_config_t *cfg)
 {
-	log_file = Cvar_Get ("log_file", "last-run.log", 0);
-	log_level = Cvar_Get ("log_level", "info", 0);
-	log_keep = Cvar_Get ("log_keep", "debug", 0);
-	log_flush = Cvar_Get ("log_flush", "0", 0);
-	log_private = Cvar_Get ("log_private", "1", 0);
-	con_loglevel = Cvar_Get ("con_loglevel", CON_LOGLEVEL_DEFAULT, 0);	// not archived: a saved level would outlive a changed default
+	unsigned char	levels[LS_NUM][LA_NUM];
+	const char		*dir = cfg->dir ? cfg->dir : ".", *file = cfg->file ? cfg->file : "", *spec;
+	int				i, sink, reopen, con_changed;
 
-	ParseCvar (log_level, lv_file, "info");
-	ParseCvar (log_keep, lv_keep, "debug");
-	ConsoleLevels ();
-	log_file->modified = log_level->modified = log_keep->modified = con_loglevel->modified = false;
-	FileOpen ();
+	if (!log_inited)
+		LogStart ();
+	// a spec that changed is parsed, and warned about when it is bad, before the lock is taken: the warning is a print
+	for (sink = 0 ; sink < LS_NUM ; sink++)
+	{
+		spec = cfg->levels[sink] ? cfg->levels[sink] : "";
+		if (!log_configured || strlen (spec) >= sizeof(log_spec[sink]) || strcmp (spec, log_spec[sink]))
+		{
+			ParseLevels (sink, spec, lv_given[sink]);
+			CopyText (log_spec[sink], sizeof(log_spec[sink]), spec);
+		}
+		memcpy (levels[sink], lv_given[sink], LA_NUM);
+	}
+	log_configured = 1;
+	for (i = 0 ; i < LA_NUM ; i++)
+		if (levels[LS_CONSOLE][i] < cfg->console_least)
+			levels[LS_CONSOLE][i] = (unsigned char)cfg->console_least;
+
+	KPLog_OsLock ();
+	con_changed = memcmp (lv_con, levels[LS_CONSOLE], LA_NUM) != 0;
+	for (sink = 0 ; sink < LS_NUM ; sink++)
+		memcpy (sink_levels[sink], levels[sink], LA_NUM);
+	log_flush = cfg->flush != 0;
+	priv_on = cfg->privacy != 0;
+	priv_numsecrets = cfg->numsecrets < 0 ? 0 : cfg->numsecrets > KPLOG_SECRETS ? KPLOG_SECRETS : cfg->numsecrets;
+	for (i = 0 ; i < priv_numsecrets ; i++)
+		CopyText (priv_secret[i], sizeof(priv_secret[i]), cfg->secrets[i] ? cfg->secrets[i] : "");
+	reopen = strcmp (log_dir, dir) || strcmp (log_name, file);
+	if (reopen)
+	{
+		FileClose ();
+		CopyText (log_dir, sizeof(log_dir), dir);
+		CopyText (log_name, sizeof(log_name), file);
+	}
 	Recompute ();
+	KPLog_OsUnlock ();
+
+	if (reopen)
+		FileOpen ();		// outside the lock: it warns when the file cannot be opened
+	if (con_changed && log_levelsfn)
+		log_levelsfn ();
 }
 
-// end of a host frame: cvar changes, then the file buffer goes to disk
+// end of a host frame: the frame count, then the file buffer goes to disk
 void KPLog_Frame (void)
 {
-	static float	dev_was = -1, verbose_was = -1;
-	int				con_changed = 0;
-
 	log_frame++;
-	if (!log_file)
-		return;
-	PrivacyFrame ();
-	if (log_level->modified)
-	{
-		log_level->modified = false;
-		ParseCvar (log_level, lv_file, "info");
-	}
-	if (log_keep->modified)
-	{
-		log_keep->modified = false;
-		ParseCvar (log_keep, lv_keep, "debug");
-	}
-	if (log_file->modified)
-	{
-		log_file->modified = false;
-		KPLog_OsLock ();
-		FileClose ();
-		KPLog_OsUnlock ();
-		FileOpen ();
-	}
-	if (con_loglevel->modified || (developer && developer->value != dev_was) || (verbose && verbose->value != verbose_was))
-	{
-		con_loglevel->modified = false;
-		dev_was = developer ? developer->value : 0;
-		verbose_was = verbose ? verbose->value : 0;
-		ConsoleLevels ();
-		con_changed = 1;
-	}
-	Recompute ();
-	if (con_changed)
-		Con_LogLevelsChanged ();
 	if (file_len)
 	{
 		KPLog_OsLock ();
@@ -1288,9 +1264,10 @@ void KPLog_Shutdown (void)
 	KPLog_OsUnlock ();
 }
 
-void KPLog_SetConsoleSink (kplog_consink_t sink)
+void KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void))
 {
 	log_consink = sink;
+	log_levelsfn = levels_changed;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -87,11 +87,42 @@ extern const char		*kplog_level_names[LL_NUM];
 // pass string values that may hold spaces or quotes through KPLog_Q
 #define KPLOG(area, level, event, ...)	do { if (KPLOG_ON (area, level)) KPLog_Event (area, level, event, __VA_ARGS__); } while (0)
 
-void		KPLog_Init (void);						// first thing in Qcommon_Init: the ring and the clock
-void		KPLog_InitCvars (void);					// after the configs ran: reads log_* / con_loglevel, may open the file
-void		KPLog_Frame (void);						// end of every host frame: cvar changes, file flush
+// first thing in Qcommon_Init: the ring and the clock. milliseconds: the host's clock, a record's realtime; makepath:
+// makes the folders of a path (the log file's); either may be NULL
+void		KPLog_Init (int (*milliseconds) (void), void (*makepath) (char *path));
+void		KPLog_Frame (void);						// end of every host frame: the frame count, file flush
 void		KPLog_Shutdown (void);					// flush and close the file
 void		KPLog_Flush (void);
+
+// the settings, which the host (common.c) keeps in cvars
+#define LOG_LEVEL_DEFAULT		"info"				// log_level: what goes in the file
+#define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
+#define CON_LOGLEVEL_DEFAULT	"info,perf=warn"	// con_loglevel: the perf windows only in the file and the ring
+#define KPLOG_SECRETS			8					// the most secrets a configuration names
+
+typedef enum
+{
+	LS_KEEP,		// the ring (log_keep)
+	LS_CONSOLE,		// the console (con_loglevel)
+	LS_FILE,		// the file (log_level)
+	LS_NUM
+} logsink_t;
+
+typedef struct
+{
+	const char	*dir;						// the log file's folder
+	const char	*file;						// the log file's name, ending in .log, without a folder ("": no file)
+	const char	*levels[LS_NUM];			// each sink's levels: "info,render=debug,net=off"
+	loglevel_t	console_least;				// every area shows at least this on the console
+	int			flush;						// nonzero: every record goes to disk at once
+	int			privacy;					// nonzero: the file and crash reports leave out private details
+	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
+	int			numsecrets;
+} kplog_config_t;
+
+// the log takes a copy of cfg and keeps no pointer into it. A bad levels spec is warned about and that sink's default
+// used; the file is opened again only when its folder or name changed; the console's sink is told when its levels changed
+void		KPLog_Configure (const kplog_config_t *cfg);
 
 // text in Com_Printf style (fragments are joined into lines; a line takes the area and level of its first fragment)
 void		KPLog_Print (int area, int level, int flags, const char *text);
@@ -124,9 +155,10 @@ unsigned	KPLog_First (void);						// oldest record still in the ring
 unsigned	KPLog_Next (void);						// the number the next record will get
 int			KPLog_Record (unsigned seq, logrecord_t *r, char *buf, int bufsize);	// 0 if it fell out of the ring
 
-// the console sink (console.c): sees every fragment that will be part of a record, as it arrives
+// the console sink (console.c): sees every fragment that will be part of a record, as it arrives; levels_changed is
+// called (by KPLog_Configure) when the console's levels changed
 typedef void (*kplog_consink_t) (int area, int level, int flags, const char *fragment, unsigned seq);
-void		KPLog_SetConsoleSink (kplog_consink_t sink);
+void		KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void));
 int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 

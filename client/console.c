@@ -493,7 +493,7 @@ void Con_Init (void)
 
 	con.initialized = true;
 	Con_CheckResize ();						// lays out what was printed before the console existed
-	KPLog_SetConsoleSink (Con_LogSink);		// the console is a sink of the log (kplog.h)
+	KPLog_SetConsoleSink (Con_LogSink, Con_Rebuild);	// the console is a sink of the log (kplog.h); a change of its levels redraws it
 
 	Com_DPrintf ("Console initialized.\n");
 
@@ -739,11 +739,6 @@ static void Con_Rebuild (void)
 			Con_EventPrefix (r.area, r.level, false);
 		Con_PrintRaw (r.text, r.flags, r.level, false);
 	}
-}
-
-void Con_LogLevelsChanged (void)
-{
-	Con_Rebuild ();
 }
 
 void Con_SetStatus (const char *text)
