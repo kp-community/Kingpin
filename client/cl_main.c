@@ -513,6 +513,7 @@ CL_Quit_f
 */
 void CL_Quit_f (void)
 {
+	com_drop_reason = "user";
 	cl_disconnect_via = "quit";
 	CL_Disconnect ();
 	Com_Quit ();
@@ -833,8 +834,8 @@ static const char *CL_CountsText (void)
 	return text;
 }
 
-// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect; "other" for a quit or a new
-// connect), what ended it (via), from where, how long the connection lasted. A map change's reconnect is debug.
+// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect; "other" for a new connect), what
+// ended it (via), from where, how long the connection lasted. A map change's reconnect is debug.
 static void CL_LogDisconnect (void)
 {
 	const char	*reason = com_drop_reason ? com_drop_reason : cl_log_reconnect ? "reconnect" : "other";
