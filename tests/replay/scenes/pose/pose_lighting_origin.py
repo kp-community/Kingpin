@@ -32,7 +32,7 @@ def pose_lighting_origin(s: Scene) -> None:
     ents: list[Entity] = [
         lit(
             two,
-            (150, y, 0),
+            (150, y, 24),  # above the floor, so that the planar shadows show (as in ent_shadows)
             (110, 30, 90),
             anim=RPOSE_HANDLE + k,
             renderfx2=RF2_DIR_LIGHTS if k % 2 else 0,
