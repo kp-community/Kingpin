@@ -541,8 +541,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 		MSG_WriteByte (msg,	to->num_parts);
 	if (bits1 & U_MODELPARTS)
 		MSG_WriteModelParts (msg, from->model_parts, to->model_parts);
-	
-		if (bits1 & U_MODEL3)
+	if (bits1 & U_MODEL3)
 		MSG_WriteByte (msg,	to->model_parts[3].modelindex);
 	if (bits1 & U_FRAME8)
 		MSG_WriteByte (msg, to->frame);
