@@ -562,6 +562,12 @@ void SV_SendClientMessages (void)
 	{
 		if (!c->state)
 			continue;
+		if (c->kpnp.id)
+		{	// a KPNP client: its messages are not sent yet (it is not spawned)
+			SZ_Clear (&c->netchan.message);
+			SZ_Clear (&c->datagram);
+			continue;
+		}
 		// if the reliable message overflowed,
 		// drop the client
 		if (c->netchan.message.overflowed)

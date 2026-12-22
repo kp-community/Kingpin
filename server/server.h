@@ -127,6 +127,16 @@ typedef struct
 #define	LATENCY_COUNTS	16
 #define	RATE_MESSAGES	10
 
+// a KPNP client's connection (sv_kpnp.c); all zero for a protocol 32 client
+typedef struct
+{
+	unsigned int	id;				// the connection's identifier; 0: a protocol 32 client
+	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
+									// a time, which an answer repeated for a lost one does not restart
+	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
+	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
+} client_kpnp_t;
+
 /* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */
 typedef struct client_s
 {
@@ -185,6 +195,8 @@ typedef struct client_s
 	int				framediv;			// server frames per frame it is sent: its rate is the server's / framediv (at least 1)
 	int				oldacks;			// changes of its acknowledged frame in a row to one older than the window (SV_AckFrame)
 	byte			events[MAX_EDICTS];	// the greatest event of each entity in the server frames since its last frame (SV_KeepEvents)
+
+	client_kpnp_t		kpnp;				// a KPNP client's connection; its netchan is never sent
 } client_t;
 
 // a client can leave the server in one of four ways:
@@ -394,6 +406,24 @@ void SV_SetUpdateRate (client_t *cl, int want);	// the highest rate the server o
 
 // sv_deflate.c
 int SV_Deflate (const byte *in, int inlen, byte *out, int outmax);
+
+// sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003), with sv_kpnp 1; sv_kpnp_null.c in a build without libkpnp
+void SV_KpnpInit (void);
+void SV_KpnpStart (void);						// a new game: the server object, with sv_kpnp 1 on a multiplayer server
+void SV_KpnpShutdown (qboolean reconnect);		// closes every KPNP connection and frees the server object
+// a game level has spawned: declares it (the game folder, empty for the base game; the map; its title; the length of a
+// server frame), and sends it to the connected KPNP clients
+void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec);
+void SV_KpnpInfo (char *info);					// adds the key "kpnp" to the server information
+// the connect request in net_message, for slot cl, which held old before the request: the text after "client_connect"
+// ("" for protocol 32), or NULL when the request is answered already (refused, a full server)
+const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old);
+void SV_KpnpCancel (client_t *cl);				// the game refused a client SV_KpnpConnect accepted
+qboolean SV_KpnpDatagram (void);				// net_message: true when it was KPNP's
+void SV_KpnpFrame (void);						// polls the connections, sends what is due
+qboolean SV_KpnpDrop (client_t *cl);			// SV_DropClient: closes a KPNP client's connection; false for protocol 32
+void SV_KpnpKicked (client_t *cl);				// before a kick's drop: closes as "removed by the server", with the kick's text
+int SV_KpnpSleep (int msec);					// at most msec, less when a connection has something due sooner
 
 //
 // sv_ccmds.c

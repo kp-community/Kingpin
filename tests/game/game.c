@@ -913,6 +913,12 @@ static void Game_ClientUserinfoChanged (edict_t *ent, char *userinfo)
 
 static qboolean Game_ClientConnect (edict_t *ent, char *userinfo)
 {
+	// a client named "refused" is refused, as a game refuses a banned player, with the reason in rejmsg (kpded2)
+	if (!strcmp (Info_ValueForKey (userinfo, "name"), "refused"))
+	{
+		Info_SetValueForKey (userinfo, "rejmsg", "refused by the stub game");
+		return false;
+	}
 	ent->client = (gclient_t *)Client (ent);
 	memset (Client (ent), 0, sizeof(game_client_t));
 	Game_ClientUserinfoChanged (ent, userinfo);

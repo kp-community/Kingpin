@@ -100,8 +100,11 @@ or crashing.
 */
 void SV_DropClient (client_t *drop)
 {
+	qboolean	kpnpclient = SV_KpnpDrop (drop);	// a KPNP client: its connection is closed, and its slot has no channel to flush
+
 	// add the disconnect
-	MSG_WriteByte (&drop->netchan.message, svc_disconnect);
+	if (!kpnpclient)
+		MSG_WriteByte (&drop->netchan.message, svc_disconnect);
 
 	if (drop->state == cs_spawned
 		|| (drop->state == cs_connected && (svs.game_features & GMF_WANT_ALL_DISCONNECTS)))
@@ -115,7 +118,7 @@ void SV_DropClient (client_t *drop)
 	SV_FreeDownload (drop);
 	SV_AntilagAck (drop->edict, -1, 0);
 
-	drop->state = cs_zombie;		// become free in a few seconds
+	drop->state = kpnpclient ? cs_free : cs_zombie;		// a protocol 32 slot becomes free in a few seconds
 	drop->name[0] = 0;
 }
 
@@ -133,8 +136,8 @@ CONNECTIONLESS COMMANDS
 ===============
 SV_BrowserInfo
 
-the server info for browsers (status replies, GameSpy rules): the serverinfo cvars, and with sv_uptime 1 the key "uptime" as kpded2
-writes it ("3d 4h 12m", "4h 12m", "12m", "45s")
+the server info for browsers (status replies, GameSpy rules): the serverinfo cvars, the key "kpnp" while KPNP is on, and with
+sv_uptime 1 the key "uptime" as kpded2 writes it ("3d 4h 12m", "4h 12m", "12m", "45s")
 ===============
 */
 static char *SV_BrowserInfo (void)
@@ -145,6 +148,7 @@ static char *SV_BrowserInfo (void)
 
 	strncpy (info, Cvar_Serverinfo (), sizeof(info) - 1);
 	info[sizeof(info) - 1] = 0;
+	SV_KpnpInfo (info);
 	if (!sv_uptime || !sv_uptime->value)
 		return info;
 	secs = (int)(time (NULL) - sv_start_time);
@@ -424,6 +428,30 @@ void SVC_GetChallenge (void)
 	Netchan_OutOfBandPrint (NS_SERVER, net_from, "challenge %i", svs.challenges[i].challenge);
 }
 
+// the slot is the one this connect request comes from: the same address and qport or port (a KPNP client's: the same
+// address and port, its qport is not its own)
+static qboolean SV_SameClient (const client_t *cl, netadr_t adr, int qport)
+{
+	if (cl->state == cs_free || !NET_CompareBaseAdr (adr, cl->netchan.remote_address))
+		return false;
+	return adr.port == cl->netchan.remote_address.port || (!cl->kpnp.id && cl->netchan.qport == qport);
+}
+
+#define	SV_KPNP_REPEAT_MS		1000	// a KPNP client whose HELLO has not arrived is answered again this soon at most
+
+// a second connect request from a client's address is ignored for sv_reconnect_limit seconds. A KPNP client whose HELLO
+// has not arrived may have lost the answer, and is answered again after a second (KP-RFC 0003 4.4).
+static qboolean SV_TooSoon (const client_t *cl, netadr_t adr)
+{
+	int		since = svs.realtime - cl->lastconnect;
+
+	if (NET_IsLocalAddress (adr))
+		return false;
+	if (cl->kpnp.id && !cl->kpnp.hello)
+		return since < SV_KPNP_REPEAT_MS;
+	return since < (int)sv_reconnect_limit->value * 1000;
+}
+
 /*
 ==================
 SV_ReadConnectWords
@@ -472,6 +500,8 @@ void SVC_DirectConnect (void)
 	int			qport;
 	int			challenge;
 	int			rtt;
+	client_kpnp_t	oldkpnp;
+	const char	*accept;
 
 	adr = net_from;
 
@@ -515,13 +545,9 @@ void SVC_DirectConnect (void)
 	// if there is already a slot for this ip, reuse it
 	for (i=0,cl=svs.clients ; i<maxclients->value ; i++,cl++)
 	{
-		if (cl->state == cs_free)
-			continue;
-		if (NET_CompareBaseAdr (adr, cl->netchan.remote_address)
-			&& ( cl->netchan.qport == qport 
-			|| adr.port == cl->netchan.remote_address.port ) )
+		if (SV_SameClient (cl, adr, qport))
 		{
-			if (!NET_IsLocalAddress (adr) && (svs.realtime - cl->lastconnect) < ((int)sv_reconnect_limit->value * 1000))
+			if (SV_TooSoon (cl, adr))
 			{
 				Com_DPrintf ("%s:reconnect rejected : too soon\n", NET_AdrToString (adr));
 				return;
@@ -559,6 +585,7 @@ gotnewcl:
 	// build a new connection
 	// accept the new client
 	// this is the only place a client_t is ever initialized
+	oldkpnp = newcl->kpnp;
 	*newcl = temp;
 	sv_client = newcl;
 	edictnum = (newcl-svs.clients)+1;
@@ -570,9 +597,15 @@ gotnewcl:
 
 	SV_ReadConnectWords (newcl, userinfo);
 
+	// KPNP, when the client asked for it with its connect word and the server has it on
+	accept = SV_KpnpConnect (newcl, &oldkpnp);
+	if (!accept)
+		return;		// refused, or a full server: answered
+
 	// get the game a chance to reject this connection or modify the userinfo
 	if (!(ge->ClientConnect (ent, userinfo)))
 	{
+		SV_KpnpCancel (newcl);
 		// a game may say why in the userinfo key "rejmsg" (kpded2)
 		if (Info_ValueForKey (userinfo, "rejmsg")[0])
 			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\n%s\nConnection refused.\n", Info_ValueForKey (userinfo, "rejmsg"));
@@ -587,8 +620,8 @@ gotnewcl:
 	newcl->userinfo[sizeof(newcl->userinfo)-1] = 0;		// (already 0: newcl was cleared)
 	SV_UserinfoChanged (newcl);
 
-	// send the connect packet to the client
-	Netchan_OutOfBandPrint (NS_SERVER, adr, "client_connect");
+	// send the connect packet to the client: for a KPNP client with the protocol's version and the connection's identifier
+	Netchan_OutOfBandPrint (NS_SERVER, adr, "client_connect%s", accept);
 
 	Netchan_Setup (NS_SERVER, &newcl->netchan , adr, qport);
 
@@ -841,6 +874,10 @@ void SV_ReadPackets (void)
 			continue;
 		}
 
+		// a KPNP connection's datagram, or one of a connection that ended moments ago (KP-RFC 0003 5.2)
+		if (SV_KpnpDatagram ())
+			continue;
+
 		// a sequenced packet has two sequence numbers and the qport (4 + 4 + 2 bytes)
 		if (net_message.cursize < 10)
 			continue;
@@ -855,7 +892,7 @@ void SV_ReadPackets (void)
 		// check for packets from connected clients
 		for (i=0, cl=svs.clients ; i<maxclients->value ; i++,cl++)
 		{
-			if (cl->state == cs_free)
+			if (cl->state == cs_free || cl->kpnp.id)
 				continue;
 			if (!NET_CompareBaseAdr (net_from, cl->netchan.remote_address))
 				continue;
@@ -912,6 +949,9 @@ void SV_CheckTimeouts (void)
 
 	for (i=0,cl=svs.clients ; i<maxclients->value ; i++,cl++)
 	{
+		if (cl->kpnp.id)
+			continue;		// a KPNP client: the library gives up a silent connection (its CLOSED event)
+
 		// message times may be wrong across a changelevel
 		if (cl->lastmessage > svs.realtime)
 			cl->lastmessage = svs.realtime;
@@ -1031,7 +1071,7 @@ static qboolean SV_IdleFrame (void)
 		SV_GameSpyFrame ();
 		Master_Heartbeat ();
 		if (dedicated->value)
-			NET_Sleep (100);
+			NET_Sleep (SV_KpnpSleep (100));
 		return true;
 	}
 	if (idle)
@@ -1101,6 +1141,7 @@ void SV_Frame (int msec)
 
 	// get packets from clients
 	SV_ReadPackets ();
+	SV_KpnpFrame ();
 
 	if (SV_IdleFrame ())
 		return;
@@ -1115,7 +1156,7 @@ void SV_Frame (int msec)
 				Com_Printf ("sv lowclamp\n");
 			svs.realtime = sv.time - svs.frame_msec;
 		}
-		NET_Sleep(sv.time - svs.realtime);
+		NET_Sleep (SV_KpnpSleep (sv.time - svs.realtime));
 		return;
 	}
 
@@ -1358,6 +1399,7 @@ void SV_Init (void)
 		public_server = Cvar_Get ("public", "1", 0);
 
 	sv_reconnect_limit = Cvar_Get ("sv_reconnect_limit", "3", CVAR_ARCHIVE);
+	SV_KpnpInit ();
 
 	SZ_Init (&net_message, net_message_buffer, sizeof(net_message_buffer));
 }
@@ -1391,12 +1433,12 @@ void SV_FinalMessage (char *message, qboolean reconnect)
 	// stagger the packets to crutch operating system limited buffers
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected)
+		if (cl->state >= cs_connected && !cl->kpnp.id)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
-		if (cl->state >= cs_connected)
+		if (cl->state >= cs_connected && !cl->kpnp.id)
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
 }
@@ -1419,6 +1461,7 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 
 	if (svs.clients)
 		SV_FinalMessage (finalmsg, reconnect);
+	SV_KpnpShutdown (reconnect);
 
 	Master_Shutdown ();
 	SV_ShutdownGameProgs ();

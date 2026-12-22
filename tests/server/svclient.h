@@ -39,6 +39,21 @@ int			Svclient_NextDue (void);				// when a client next sends something; INT_MAX
 int			Svclient_Find (netadr_t adr);			// the client at the address, or 0
 int			Svclient_Sending (void);				// the client whose datagram NET_SendPacket is handed, or 0
 netadr_t	Svclient_Address (int number);
+qboolean	Svclient_Kpnp (int number);				// the client's datagrams are KPNP's: accepted as a KPNP client, and
+												// not started again since
+void		Svclient_Send (int number, int len, const void *data);	// a datagram from the client to the server
 void		Svclient_Shutdown (void);
+
+// svkpnp.c: the KPNP side of a client with the option kpnp, through libkpnp's client (svkpnp_null.c without libkpnp)
+typedef enum { SVKPNP_P32, SVKPNP_KPNP, SVKPNP_STOP, SVKPNP_IGNORED } svkpnp_answer_t;
+typedef enum { SVKPNP_LIVE, SVKPNP_ENDED, SVKPNP_AGAIN } svkpnp_state_t;	// AGAIN: the server restarts, connect again
+qboolean		Svkpnp_Available (void);		// false: the option kpnp is refused
+void			Svkpnp_Word (int number, size_t request_len, char *word, size_t size);	// a new attempt: " kpnp=1" or ""
+svkpnp_answer_t	Svkpnp_Answer (int number, const char *line, qboolean print, int now);	// a client_connect or print line
+void			Svkpnp_Receive (int number, const byte *data, int len, int now);
+svkpnp_state_t	Svkpnp_Frame (int number, int now);	// sends what is due, takes the library's events
+int				Svkpnp_NextDue (int number);		// INT_MAX: nothing
+void			Svkpnp_Close (int number);			// the client leaves; the connection ends at a later Svkpnp_Frame
+void			Svkpnp_Shutdown (void);
 
 #endif

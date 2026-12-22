@@ -811,6 +811,7 @@ void SV_Kick_f (void)
 	// print directly, because the dropped client won't get the
 	// SV_BroadcastPrintf message
 	SV_ClientPrintf (sv_client, PRINT_HIGH, "You were kicked from the game\n");
+	SV_KpnpKicked (sv_client);
 	SV_DropClient (sv_client);
 	sv_client->lastmessage = svs.realtime;	// min case there is a funny zombie
 }
@@ -845,6 +846,7 @@ void SV_KickBan_f (void)
 
 	SV_BroadcastPrintf (PRINT_HIGH, "%s was kicked, and banned from returning\n", sv_client->name);
 	SV_ClientPrintf (sv_client, PRINT_HIGH, "You were kicked from the game\n");
+	SV_KpnpKicked (sv_client);
 	SV_DropClient (sv_client);
 	Cbuf_AddText (va("sv addip %s\n", ip));
 	Cbuf_AddText (va("sv writeip\n"));

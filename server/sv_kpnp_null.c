@@ -1,0 +1,71 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+/*
+sv_kpnp_null.c: sv_kpnp.c's calls in a build without libkpnp (KP_KPNP_DIR empty): no KPNP, every client is a protocol 32
+client, and there is no sv_kpnp setting.
+*/
+#include "server.h"
+
+void SV_KpnpInit (void)
+{
+}
+
+void SV_KpnpStart (void)
+{
+}
+
+void SV_KpnpShutdown (qboolean reconnect)
+{
+}
+
+void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec)
+{
+}
+
+void SV_KpnpInfo (char *info)
+{
+}
+
+const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
+{
+	return "";
+}
+
+void SV_KpnpCancel (client_t *cl)
+{
+}
+
+qboolean SV_KpnpDatagram (void)
+{
+	return false;
+}
+
+void SV_KpnpFrame (void)
+{
+}
+
+qboolean SV_KpnpDrop (client_t *cl)
+{
+	return false;
+}
+
+void SV_KpnpKicked (client_t *cl)
+{
+}
+
+int SV_KpnpSleep (int msec)
+{
+	return msec;
+}

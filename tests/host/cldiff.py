@@ -65,9 +65,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 HEADERS = ("clrec 1", "svrec 1")
-EVENTS = ("print", "layout", "inv", "con")
+EVENTS = ("print", "layout", "inv", "con", "kpnp")  # kpnp: what a scripted KPNP client's library told it
 DATAGRAMS = ("pkt", "out")
-WIRE = ("in", "out", "oob")  # a server log's datagrams
+WIRE = ("in", "out", "oob", "kin", "kout")  # a server log's datagrams (kin, kout: a KPNP client's)
 TRACE = ("ge", "gi")  # a server log's game-interface trace: a call into the game, a call the game made
 BLOCK = 10  # frames per block hash
 

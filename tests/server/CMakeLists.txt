@@ -1,7 +1,13 @@
 # The server scenarios (tests/README.md, "The server scenarios"): the scripted clients' library, which kphost links, the
 # server diff's own tests and a test per scenario.
 
-add_library(kpsvclient STATIC svclient.c svin.c)
+# a client's KPNP side (the option kpnp) with libkpnp, a stand-in without it
+if(KP_KPNP_DIR)
+	set(_svkpnp svkpnp.c)
+else()
+	set(_svkpnp svkpnp_null.c)
+endif()
+add_library(kpsvclient STATIC svclient.c svin.c ${_svkpnp})
 # compiled as the engine is: its definitions and its generated headers
 target_compile_definitions(kpsvclient PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpsvclient PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
@@ -17,6 +23,10 @@ set_tests_properties(server.diff PROPERTIES LABELS "server;generated;selftest" T
 execute_process(COMMAND ${_svplay} scenario --names OUTPUT_VARIABLE _scenarios COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/svscenes.py")
 string(REPLACE "\n" ";" _scenarios "${_scenarios}")
+# the KPNP scenarios need a build with libkpnp (cmake/kpnp.cmake)
+if(NOT KP_KPNP_DIR)
+	list(FILTER _scenarios EXCLUDE REGEX "^kpnp_")
+endif()
 foreach(_scenario IN LISTS _scenarios)
 	if(_scenario)
 		add_test(NAME server.scenario.${_scenario}

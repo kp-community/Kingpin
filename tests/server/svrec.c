@@ -23,6 +23,9 @@ See the GNU General Public License for more details.
  *                                           a datagram the server read, with the commands it carries
  *   out <client> seq= rel= ack= relack= len= sha= hex=        a datagram the server sent
  *   con "<text>"                            what the server printed
+ *   kin|kout <client> len= sha= hex=        a datagram from or to a scripted client accepted as a KPNP client
+ *   kpnp <client> "<text>"                  what such a client's library told it (accepted, connected, level, ready,
+ *                                           closed)
  *   hs <client> packets= data=              a scripted client with the option handshake reached its precache: the
  *                                           reliable datagrams it was sent since its new, and a hash of the
  *                                           configstrings and baselines in them
@@ -399,11 +402,21 @@ void Svrec_Wake (int time, int msec)
 	wake_written = false;
 }
 
+// "kin|kout <client> len= sha= hex=" for a KPNP client's datagram; false for any other
+static qboolean Kpnp (const char *dir, int client, const byte *data, int len)
+{
+	if (!Svclient_Kpnp (client) || (len >= 4 && Long (data) == -1))
+		return false;
+	RR_Printf (&buf, "%s %d", dir, client);
+	Bytes (data, len, false);
+	return true;
+}
+
 void Svrec_Received (int client, const void *data, int len)
 {
 	if (!Line ())
 		return;
-	if (!Connectionless ("in", client, data, len) && len >= 10)
+	if (!Kpnp ("kin", client, data, len) && !Connectionless ("in", client, data, len) && len >= 10)
 	{
 		RR_Printf (&buf, "in %d", client);
 		Header (data);
@@ -417,7 +430,7 @@ void Svrec_Sent (int client, const void *data, int len)
 {
 	if (!Line ())
 		return;
-	if (!Connectionless ("out", client, data, len) && len >= 8)
+	if (!Kpnp ("kout", client, data, len) && !Connectionless ("out", client, data, len) && len >= 8)
 	{
 		RR_Printf (&buf, "out %d", client);
 		Header (data);
@@ -431,6 +444,16 @@ void Svrec_Handshake (int client, int packets, const char *hash)
 	if (!Line ())
 		return;
 	RR_Printf (&buf, "hs %d packets=%d data=%s\n", client, packets, hash);
+	Flush ();
+}
+
+void Svrec_Kpnp (int client, const char *text)
+{
+	if (!Line ())
+		return;
+	RR_Printf (&buf, "kpnp %d ", client);
+	RR_PutString (&buf, text);
+	RR_Printf (&buf, "\n");
 	Flush ();
 }
 

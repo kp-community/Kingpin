@@ -72,11 +72,21 @@ def expected_console(scenario: Path) -> list[str]:
 
 
 def play_scenario(
-    kphost: str, game: str, scenario: Path, wake: str, out: Path, *, trace: bool = True, library: str = ""
+    kphost: str,
+    game: str,
+    scenario: Path,
+    wake: str,
+    out: Path,
+    *,
+    trace: bool = True,
+    library: str = "",
+    settings: list[list[str]] | None = None,
 ) -> tuple[int, float]:
-    """one play of the scenario under a wake schedule, in a new home folder, with the server profile, with or without
-    the game-interface trace, against the stub game or a game library: the server log; the exit code (1 also when the
-    console holds an error) and the seconds it took"""
+    """one play of the scenario under a wake schedule, in a new home folder, with the server profile and any further
+    settings (name, value; in the new home folder's config.cfg, which the engine runs at start-up before the command
+    line, as the command line holds at most 50 arguments), with or without the game-interface trace, against the stub
+    game or a game library: the server log; the exit code (1 also when the console holds an error) and the seconds it
+    took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
     if not trace:
@@ -85,8 +95,9 @@ def play_scenario(
         args += ["--game-library", library]
     for setting in SERVER_PROFILE:
         args += ["+set", *setting.split()]
+    config = "".join(f'set {name} "{value}"\n' for name, value in settings or [])
     start = time.monotonic()
-    code = play.run_host(kphost, game, args, out)
+    code = play.run_host(kphost, game, args, out, home_files={"config.cfg": config} if config else None)
     seconds = time.monotonic() - start
     named = expected_console(scenario)
     errors = [
@@ -153,15 +164,32 @@ def console_expectation(text: str, console: list[str], *, wanted: bool) -> str:
     return f"the console printed {found!r}" if found is not None else "no such console line"
 
 
-def expectation(
-    line: str, clients: Clients, sent: list[tuple[str, str]], console: list[str], inband: list[tuple[str, str]]
+def text_expectation(form: str, texts: list[str], text: str) -> str:
+    """why a client's connectionless datagrams or kpnp lines (texts) do not meet an expect line of the form sent,
+    repeated or kpnp with text, or "" when they do"""
+    found = [t for t in texts if t.startswith(text)]
+    if form == "repeated":
+        return "" if len(found) > 1 and len(set(found)) == 1 else f"sent as {found}"
+    return "" if found else f"no such {'kpnp line' if form == 'kpnp' else 'datagram was sent'}"
+
+
+def expectation(  # noqa: PLR0913
+    line: str,
+    clients: Clients,
+    sent: list[tuple[str, str]],
+    console: list[str],
+    kpnp: list[tuple[str, str]],
+    inband: list[tuple[str, str]],
 ) -> str:
     """why the log does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
-    <client> sent "<text>"" (a connectionless datagram to the client starts with text) and "expect con "<text>""
-    (a console line holds text), "expect nocon "<text>"" (no console line holds text), the strings as the log writes
-    them; "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
-    <client> suppressed" (a cl line of the client has suppress above 0)"""
+    <client> sent "<text>"" (a connectionless datagram to the client starts with text), "expect <client> repeated
+    "<text>"" (more than one does, and they are all the same: an answer sent again), "expect <client> got "<text>""
+    (a datagram of the client's connection holds text), "expect <client> kpnp "<text>"" (a KPNP client's library
+    told it something that starts with text: a kpnp line), "expect con "<text>"" (a console line holds text) and
+    "expect nocon "<text>"" (no console line holds text), the strings as the log writes them; "expect <client> gaps"
+    (the client is not held to the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl
+    line of the client has suppress above 0)"""
     words = cldiff.split_quoted(line)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
@@ -170,15 +198,12 @@ def expectation(
     if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
         found = clients.at(int(words[4])).get(words[1], "free")
         return "" if found == words[2] else f"it is {found}"
-    if len(words) == 4 and words[2] in ("sent", "got") and words[3].startswith('"'):  # noqa: PLR2004
-        text = unquote(words[3])
-        hexed = text.encode("latin-1").hex()
-        was_sent = (
-            any(c == words[1] and t.startswith(text) for c, t in sent)
-            if words[2] == "sent"
-            else any(c == words[1] and hexed in h for c, h in inband)
-        )
-        return "" if was_sent else "no such datagram was sent"
+    if len(words) == 4 and words[2] == "got" and words[3].startswith('"'):  # noqa: PLR2004
+        hexed = unquote(words[3]).encode("latin-1").hex()
+        return "" if any(c == words[1] and hexed in h for c, h in inband) else "no such datagram was sent"
+    if len(words) == 4 and words[2] in ("sent", "repeated", "kpnp") and words[3].startswith('"'):  # noqa: PLR2004
+        texts = [t for c, t in (kpnp if words[2] == "kpnp" else sent) if c == words[1]]
+        return text_expectation(words[2], texts, unquote(words[3]))
     if len(words) == 3 and words[1] in ("con", "nocon") and words[2].startswith('"'):  # noqa: PLR2004
         return console_expectation(unquote(words[2]), console, wanted=words[1] == "con")
     return "not a form of expect line"
@@ -191,8 +216,9 @@ def expectations(scenario: Path, log: Path) -> list[str]:
     sent = [(w[2], unquote(w[3])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("oob out ")))]
     console = [unquote(x[4:]) for x in lines if x.startswith("con ")]
     inband = [(w[1], w[-1].removeprefix("hex=")) for w in (x.split() for x in lines if x.startswith("out "))]
+    kpnp = [(w[1], unquote(w[2])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("kpnp ")))]
     expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
-    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console, inband))]
+    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console, kpnp, inband))]
 
 
 def exempt_clients(scenario: Path) -> set[str]:
@@ -309,7 +335,14 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
     times = []
     for folder, wake in plays.items():
         code, seconds = play_scenario(
-            a.kphost, a.game, scenario, wake, out / folder, trace=folder != "untraced", library=a.game_library
+            a.kphost,
+            a.game,
+            scenario,
+            wake,
+            out / folder,
+            trace=folder != "untraced",
+            library=a.game_library,
+            settings=a.set,
         )
         times.append(seconds)
         failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
@@ -511,6 +544,14 @@ def main() -> int:
     sc.add_argument("--explain", action="store_true", help="explain a failed scenario (svplay.py explain) at once")
     sc.add_argument("--max-seconds", type=float, default=0, help="fail a scenario a play of which takes longer")
     sc.add_argument("--game-library", default="", help="the game library to play in place of the stub game")
+    sc.add_argument(
+        "--set",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("NAME", "VALUE"),
+        help="a setting for the server's command line, after the server profile (may be given more than once)",
+    )
     sc.set_defaults(run=cmd_scenarios)
     ex.add_argument("--scenario", required=True, help="the scenario's name (svscenes.py)")
     ex.add_argument("--hashes", required=True, help="the folder of its hash file")

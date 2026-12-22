@@ -1,6 +1,7 @@
 # libkpnp, the Kingpin Network Protocol library (KP-RFC 0003), built into the engine when KP_KPNP_DIR names a checkout of
 # it. Empty (the default) leaves it out.
-# Include after cmake/compiler.cmake. KP_KPNP_LIBRARIES is what a target that has it links (empty without the library).
+# Include after cmake/compiler.cmake. KP_KPNP_SOURCES is the server's KPNP file (sv_kpnp.c, or sv_kpnp_null.c without
+# the library), KP_KPNP_LIBRARIES what a target that has it links (empty without the library).
 
 set(KP_KPNP_DIR "" CACHE PATH "A libkpnp checkout to build the KPNP server into the engine (empty: without KPNP)")
 
@@ -14,7 +15,9 @@ if(KP_KPNP_DIR)
 	add_subdirectory("${KP_KPNP_DIR}" "${CMAKE_BINARY_DIR}/kpnp" EXCLUDE_FROM_ALL)
 	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kp_opts}")
 	message(STATUS "libkpnp: ${KP_KPNP_DIR}")
+	set(KP_KPNP_SOURCES server/sv_kpnp.c)
 	set(KP_KPNP_LIBRARIES kpnp::kpnp)
 else()
+	set(KP_KPNP_SOURCES server/sv_kpnp_null.c)
 	set(KP_KPNP_LIBRARIES "")
 endif()

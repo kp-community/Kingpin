@@ -171,6 +171,14 @@ class Scenario:
         """a datagram of client number's connection, sent in the game, holds text (as the log writes it)"""
         self.expects.append(f'expect {number} got "{text}"')
 
+    def expect_repeated(self, number: int, text: str) -> None:
+        """more than one connectionless datagram to client number starts with text, and they are all the same"""
+        self.expects.append(f'expect {number} repeated "{text}"')
+
+    def expect_kpnp(self, number: int, text: str) -> None:
+        """the KPNP library of client number told it something that starts with text (a kpnp line of the log)"""
+        self.expects.append(f'expect {number} kpnp "{text}"')
+
     def expect_con(self, text: str) -> None:
         """the server's console printed a line with text in it (as the log writes it); an error line that holds the text
         is expected, not a failure of the play"""
@@ -1335,3 +1343,157 @@ def fps_serverrecord() -> Scenario:
     """serverrecord on a server at 40 frames a second with a game that follows it: the demo holds every server frame,
     the server's rate first; its bytes are the same in every play."""
     return server_demo(fps_serverrecord, FAST)
+
+
+# ---- KPNP (KP-RFC 0003): scenarios named kpnp_*, played only by a build with libkpnp ----
+
+
+@scenario
+def kpnp_join() -> Scenario:
+    """With sv_kpnp 1 a client asks for KPNP with its connect word and is accepted: it says hello, is sent the level
+    and enters it (it is not spawned: a KPNP client goes no further yet), while a protocol 32 client plays beside it.
+    The KPNP client leaves with its CLOSE, and its slot is free at once."""
+    s = new(kpnp_join, 6000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 4000, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(700).move(MOVE_MSEC)
+    s.expect_sent(1, "client_connect kpnp=1 cid=")
+    s.expect_kpnp(1, "connected")
+    s.expect_kpnp(1, "ready serial=1")
+    s.expect_kpnp(1, "closed reason=0")
+    s.expect(1, "connected", 3500)
+    s.expect(1, "free", 4500)
+    s.expect(2, "spawned", 5500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_loss() -> Scenario:
+    """A KPNP client whose first datagram (its HELLO) is lost, and some of whose datagrams from the server are lost,
+    repeated and swapped: its library sends again, and it still reaches the level."""
+    s = new(kpnp_loss, 5000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.net("drop c2s 1 3")
+    s.net("drop s2c 1 4")
+    s.net("dup s2c 1 5")
+    s.net("swap s2c 1 6 7")
+    s.expect_kpnp(1, "ready serial=1")
+    s.expect(1, "connected", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_kick() -> Scenario:
+    """The operator kicks a KPNP client: its connection is closed as removed by the server, with the kick's text, and
+    its slot is free at once; a protocol 32 client stays."""
+    s = new(kpnp_kick, 4000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(700).move(MOVE_MSEC)
+    s.op(2000, "kick 0")  # the first slot
+    s.expect_con("bot01 was kicked")
+    s.expect_kpnp(1, "closed reason=4 cause=1 by_peer=1 text=You were kicked from the game")
+    s.expect(1, "free", 2500)
+    s.expect(2, "spawned", 3500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_map_change() -> Scenario:
+    """A KPNP client is in the level when the operator changes the map with gamemap (its connection stays and it is
+    sent the new level) and later with map (the server restarts: its connection is closed with "connect again", and it
+    connects again from the challenge); a protocol 32 client beside it follows both as before."""
+    s = new(kpnp_map_change, 9000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(700).move(MOVE_MSEC)
+    s.op(2000, "gamemap gen_rooms2")
+    s.op(5000, "map gen_rooms")
+    s.expect_kpnp(1, "level serial=2 map=gen_rooms2")
+    s.expect_kpnp(1, "closed reason=6")
+    s.expect(1, "connected", 4500)
+    s.expect(1, "connected", 8500)
+    s.expect(2, "spawned", 4500)
+    s.expect(2, "spawned", 8500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_timeout() -> Scenario:
+    """The operator sets the timeout to four seconds; a KPNP client that sends no commands stays for eight: its
+    library keeps the connection alive, and the server does not time it out."""
+    s = new(kpnp_timeout, 9000)
+    s.set("sv_kpnp", "1")
+    s.op(1, "timeout 4")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.expect(1, "connected", 8500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_lost_answer() -> Scenario:
+    """The server's answer to a KPNP client's connect request is lost; the client asks again three seconds later, inside
+    the reconnect limit (five seconds here), and is sent the same answer with the same identifier (KP-RFC 0003 4.4)."""
+    s = new(kpnp_lost_answer, 7000)
+    s.set("sv_kpnp", "1")
+    s.op(1, "sv_reconnect_limit 5")  # the repeat comes three seconds later: inside the limit
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.net("drop s2c 1 2")
+    s.expect_repeated(1, "client_connect kpnp=1 cid=")
+    s.expect_kpnp(1, "ready serial=1")
+    s.expect(1, "connected", 6500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_never_heard() -> Scenario:
+    """A KPNP client is accepted but none of its datagrams reaches the server: five seconds after the answer the
+    library gives up the connection and the server frees the slot, printing that the client timed out."""
+    s = new(kpnp_never_heard, 8000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.net("drop c2s 1 3..400")
+    s.expect_con("timed out")
+    s.expect(1, "connected", 2000)
+    s.expect(1, "free", 7000)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_repeat() -> Scenario:
+    """Every answer to a KPNP client's connect request is lost, and it asks again every three seconds: each repeat is
+    answered with the same identifier, but the time its HELLO is due runs from the first answer, so the slot is freed
+    ten seconds after it; the next request is a new connection."""
+    s = new(kpnp_repeat, 14000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.net("drop s2c 1 2..40")
+    s.expect(1, "connected", 9000)
+    s.expect(1, "free", 11000)
+    s.expect(1, "connected", 13000)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_refused() -> Scenario:
+    """The library accepts a KPNP client but the game refuses it (the stub game refuses the name "refused"): the
+    accepted connection is cancelled, the client is sent the game's reason, and no slot is taken."""
+    s = new(kpnp_refused, 3000)
+    s.set("sv_kpnp", "1")
+    c = s.client(500, options=("kpnp",))
+    c.lines.clear()
+    c.info(name="refused")
+    c.move(MOVE_MSEC)
+    s.expect_sent(1, "print\\x0arefused by the stub game")
+    s.expect(1, "free", 2000)
+    s.expect_gaps(1)
+    return s

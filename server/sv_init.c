@@ -472,6 +472,10 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv_loadinfo.valid = 1;
 	KPLOG (LA_MAP, LL_DEBUG, "map.entities", "ms=%d", sv_loadinfo.entities_ms);
 
+	// the level for KPNP clients
+	if (serverstate == ss_game)
+		SV_KpnpLevel (Cvar_VariableString ("game"), sv.name, sv.configstrings[CS_NAME], SV_DemoFrameMsec ());
+
 	Com_Printf ("-------------------------------------\n");
 }
 
@@ -612,6 +616,7 @@ void SV_InitGame (qboolean nogame)
 
 	// init network stuff
 	NET_Config ( (maxclients->value > 1) );
+	SV_KpnpStart ();
 
 	if (maxclients->value > 1)
 	{

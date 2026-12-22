@@ -51,6 +51,7 @@ typedef enum
 	STATE_QUERYING,		// it sends its input file's oob lines
 	STATE_CONNECTED,	// it follows the handshake (or a map change)
 	STATE_SPAWNED,		// it plays its input file
+	STATE_KPNP,			// it was accepted as a KPNP client (svkpnp.c): its datagrams are the library's
 	STATE_LEFT			// it left, or was refused or sent away
 } svclient_state_t;
 
@@ -77,6 +78,8 @@ typedef struct
 	qboolean			compress;			// it adds the connect word cmp=1 (the option cmp)
 	int					fps;				// it adds the connect word fps and asks for this update rate (the option fps or
 											// fps=N; 0: the server's rate; -1: it does not)
+	qboolean			kpnp;				// it asks for KPNP (the option kpnp)
+	qboolean			accepted;			// its connection is a KPNP one, until it starts again
 	int					hs_packets;			// the reliable datagrams that came from its new to its precache
 	char				(*hs_strings)[MAX_QPATH];	// the configstrings it was sent since its new
 	entity_state_t		*hs_bases;					// and the baselines
@@ -147,6 +150,8 @@ qboolean Svclient_Option (int number, const char *option)
 			return false;
 		c->fps = (int)t;
 	}
+	else if (!strcmp (option, "kpnp") && Svkpnp_Available ())
+		c->kpnp = true;
 	else if (!strncmp (option, "rejoin=", 7))
 	{
 		t = strtol (option + 7, &end, 10);
@@ -165,6 +170,13 @@ void Svclient_SetServer (netadr_t adr)
 }
 
 // ---- sending ----
+
+void Svclient_Send (int number, int len, const void *data)
+{
+	sending = number;
+	NET_SendPacket (NS_CLIENT, len, (void *)data, server);
+	sending = 0;
+}
 
 static void OutOfBand (int number, const char *text)
 {
@@ -284,6 +296,7 @@ static void Restart (svclient_t *c, svclient_state_t state, int now)
 	c->next = now + SVCLIENT_LATENCY;
 	c->lastframe = -1;
 	c->begun = false;
+	c->accepted = false;
 	HandshakeFree (c);
 	memset (c->cmds, 0, sizeof(c->cmds));
 }
@@ -296,6 +309,13 @@ static void Leave (int number)
 	char			final[16] = { clc_stringcmd };
 	int				i;
 
+	if (c->state == STATE_KPNP && !c->silent)
+	{	// its CLOSE goes out at its next frame, and it is gone when the library says the connection has ended
+		Svkpnp_Close (number);
+		c->next = c->leave;
+		c->leave = 0;
+		return;
+	}
 	if (!c->silent && (c->state == STATE_CONNECTED || c->state == STATE_SPAWNED))
 	{
 		snprintf (final + 1, sizeof(final) - 1, "disconnect");
@@ -316,8 +336,8 @@ static void Leave (int number)
 void Svclient_Frame (int now)
 {
 	svclient_t		*c;
-	char			text[MAX_INFO_STRING + 64];
-	int				n;
+	char			text[MAX_INFO_STRING + 64], word[64];
+	int				n, len;
 
 	for (n = 1; n <= SVCLIENT_MAX; n++)
 	{
@@ -347,9 +367,13 @@ void Svclient_Frame (int now)
 			c->next = now + SVCLIENT_RESEND;
 			break;
 		case STATE_CONNECTING:
-			snprintf (text, sizeof(text), "connect %i %i %i \"%s\"%s%s\n", PROTOCOL_VERSION, c->qport,
+			len = snprintf (text, sizeof(text), "connect %i %i %i \"%s\"%s%s", PROTOCOL_VERSION, c->qport,
 				c->challenge + (c->wrong_challenge ? 1 : 0), c->input.info, c->compress ? " cmp=1" : "",
 				c->fps >= 0 ? " fps" : "");
+			word[0] = 0;
+			if (c->kpnp)		// the request's size with its four bytes of all ones and its line feed (KP-RFC 0003 4.1)
+				Svkpnp_Word (n, 4 + (size_t)len + 1, word, sizeof(word));
+			snprintf (text + len, sizeof(text) - len, "%s\n", word);
 			OutOfBand (n, text);
 			c->next = now + SVCLIENT_RESEND;
 			break;
@@ -363,6 +387,21 @@ void Svclient_Frame (int now)
 		case STATE_SPAWNED:
 			Play (n, now);
 			break;
+		case STATE_KPNP:
+			switch (Svkpnp_Frame (n, now))
+			{
+			case SVKPNP_AGAIN:
+				Restart (c, STATE_IDLE, now);
+				break;
+			case SVKPNP_ENDED:
+				c->state = STATE_LEFT;
+				c->next = INT_MAX;
+				break;
+			default:
+				c->next = Svkpnp_NextDue (n);
+				break;
+			}
+			break;
 		default:
 			c->next = INT_MAX;
 			break;
@@ -374,7 +413,25 @@ void Svclient_Frame (int now)
 
 static void Connectionless (svclient_t *c, const char *text, int now)
 {
-	if (c->state == STATE_CHALLENGING && !strncmp (text, "challenge ", 10))
+	svkpnp_answer_t	kpnp = SVKPNP_P32;
+
+	// a client that asked for KPNP gives the answer to the library first
+	if (c->state == STATE_CONNECTING && c->kpnp && !strncmp (text, "client_connect", 14))
+		kpnp = Svkpnp_Answer ((int)(c - clients), text, false, now);
+	if (kpnp == SVKPNP_KPNP)
+	{
+		c->state = STATE_KPNP;
+		c->accepted = true;
+		c->next = now + SVCLIENT_LATENCY;
+	}
+	else if (kpnp == SVKPNP_STOP)
+	{
+		c->state = STATE_LEFT;
+		c->next = INT_MAX;
+	}
+	else if (kpnp == SVKPNP_IGNORED)
+		;
+	else if (c->state == STATE_CHALLENGING && !strncmp (text, "challenge ", 10))
 	{
 		c->challenge = atoi (text + 10);
 		c->state = STATE_CONNECTING;
@@ -625,6 +682,12 @@ void Svclient_Receive (int number, const byte *data, int len, int now)
 		Connectionless (c, text, now);
 		return;
 	}
+	if (c->state == STATE_KPNP)
+	{
+		Svkpnp_Receive (number, data, len, now);
+		c->next = now + SVCLIENT_LATENCY;		// it answers then
+		return;
+	}
 	if (c->state != STATE_CONNECTED && c->state != STATE_SPAWNED)
 		return;
 	memcpy (buf, data, len);
@@ -672,6 +735,11 @@ netadr_t Svclient_Address (int number)
 	return clients[number].adr;
 }
 
+qboolean Svclient_Kpnp (int number)
+{
+	return number >= 1 && number <= SVCLIENT_MAX && clients[number].accepted;
+}
+
 void Svclient_Shutdown (void)
 {
 	int		n;
@@ -681,5 +749,6 @@ void Svclient_Shutdown (void)
 		SVIN_Free (&clients[n].input);
 		HandshakeFree (&clients[n]);
 	}
+	Svkpnp_Shutdown ();
 	memset (clients, 0, sizeof(clients));
 }
