@@ -47,6 +47,11 @@ qboolean CL_KpnpActive (void)
 	return false;
 }
 
+uint32_t CL_KpnpConn (void)
+{
+	return 0;
+}
+
 void CL_KpnpCommand (const usercmd_t *cmd)
 {
 }

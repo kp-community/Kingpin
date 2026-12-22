@@ -14,15 +14,16 @@ See the GNU General Public License for more details.
 */
 /*
  * net_kpnp.h: what the server's and the client's KPNP shells (KP-RFC 0003) give libkpnp alike: its memory, its clock,
- * addresses in its form, the datagrams it sends and the software text of the HELLO. The random bytes are each shell's
- * own. None of these calls ends the program or leaves by Com_Error: the library calls some of them. Needs qcommon.h
- * first.
+ * addresses in its form, the datagrams it sends and the software text of the HELLO, and the log events both write. The
+ * random bytes are each shell's own. None of these calls ends the program or leaves by Com_Error: the library calls some
+ * of them. Needs qcommon.h first.
  */
 #ifndef NET_KPNP_H
 #define NET_KPNP_H
 
 #include "kpidentity.h"
 #include "kpnp/kpnp.h"
+#include "msg_kpnp.h"
 
 // the HELLO's software text: the release as players see it (Com_ReleaseText)
 #define	NETKPNP_SOFTWARE	KP_ID_NAME_PREFIX "Kingpin " KP_RELEASE KP_ID_RELEASE_TAIL
@@ -50,5 +51,23 @@ void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 // the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix (the kpnp.closed
 // event's diag on both sides); what does not fit in size bytes is left out
 void Netkpnp_DiagText (const kpnp_conn_summary *sum, char *out, int size);
+
+// the log events both sides write alike. conn is the connection's identifier, the same number on both sides.
+// kpnp.open's limits, from the peer's HELLO: what the peer accepts (mtu, rate, window, max_message, ack_delay_ms), what
+// the client can hold (client: the HELLO's on the server, the client's own on the client), and the peer's software and
+// the extensions its HELLO named (a client's: those it offers; a server's: those in use)
+void Netkpnp_HelloText (const kpnp_ev_hello *hello, const kpnp_limits *client, char *out, int size);
+// how a connection ended: "reason=finished cause=peer by_peer=1", the reason and cause by name (5.6; one this engine does
+// not name by its number), and "-" for both when closed is NULL (a connection replaced by its peer's new request)
+void Netkpnp_EndText (const kpnp_ev_closed *closed, char *out, int size);
+// the end of a kpnp.closed event: the level's map, the connection's time and bytes from the summary, and the counts
+void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *level, const msgk_counts_t *n, char *out,
+	int size);
+// a level's kpnp.level event, once, when its LEVEL was sent or received: peer_key "client" with the client's name, or
+// "server" with the server's address
+void Netkpnp_LogLevel (uint32_t conn, const char *peer_key, const char *peer, msgk_level_log_t *level);
+// a diagnostic event of the library's, as the debug event kpnp.diag (the counts are in kpnp.closed)
+void Netkpnp_LogDiag (uint32_t conn, const kpnp_ev_diag *diag);
+int Netkpnp_Ms (double from, double to);	// milliseconds from one KPLog_Time to a later one; -1 when to is 0 (not reached)
 
 #endif

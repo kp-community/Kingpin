@@ -15,8 +15,8 @@ See the GNU General Public License for more details.
 /*
  * msg_kpnp.h: the rows KPNP (KP-RFC 0003) sends of the engine's state, its four classes and its configuration string
  * tables. The entity and player rows hold the engine's own structures; only what no engine structure holds is staged
- * beside them: the model parts and the lights, as runs of protocol 32's bytes. Engine types only. Needs game/q_shared.h
- * first.
+ * beside them: the model parts and the lights, as runs of protocol 32's bytes. Also what the server and the client keep
+ * of a connection for its log events (net_kpnp.c writes them). Engine types only. Needs game/q_shared.h first.
  */
 #ifndef MSG_KPNP_H
 #define MSG_KPNP_H
@@ -103,5 +103,30 @@ void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps);
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps);
+
+// a level's sign-on on one connection, for its kpnp.level event: the KPLog_Time of each step, 0 until it is reached (the
+// LEVEL sent or received; READY, which the server queues with the level; ENTER received or sent; the first snapshot
+// after it), and what the level declared: on the server what it had given the library when the level was sent, on the
+// client what arrived before READY
+typedef struct
+{
+	uint64_t	serial;
+	char		map[MAX_QPATH];
+	int			tick_ms;
+	int			classes, tables, entries, baselines;
+	double		t_level, t_ready, t_enter, t_snapshot;
+	qboolean	logged;			// its event is written
+} msgk_level_log_t;
+
+// what a connection carried, for its kpnp.closed event
+typedef struct
+{
+	uint64_t	commands;		// the server: INPUT rows taken; the client: commands numbered
+	uint64_t	applied;		// the server: rows run; the client: the newest command the server said it applied
+	uint64_t	units;			// game-byte units the library took, or received
+	uint64_t	sound_events;	// kp.sound events the library took, or received
+	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY
+	uint64_t	snaps_missed;	// the client: snapshot numbers it never read (made, but expired, lost or incomplete)
+} msgk_counts_t;
 
 #endif

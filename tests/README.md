@@ -746,10 +746,11 @@ expect 1 spawned at 1500
   do, `expect N kpnp_order "TEXT"...`: lines start with each TEXT in that order (others may lie between), `expect con
   "TEXT"...`: a console line holds every TEXT, `expect nocon "TEXT"...`: none does, `expect log "TEXT"...` and
   `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
-  from its name on: the server's `kpnp.closed` is there and never on the console), and `expect log_count C
-  "TEXT"...`: exactly C events hold every TEXT, and `expect N got "TEXT"`: a datagram of client
-  N's connection (not a connectionless one) holds TEXT, all as the log writes them (`\x0a` is a new line);
-  `expect nocon "TEXT"`: no console line holds TEXT. A client with the
+  from its name on: the server's `kpnp.closed` is there and never on the console), `expect log_count C
+  "TEXT"...`: exactly C events hold every TEXT, `expect N conn "TEXT"...`: for each KPNP connection the server
+  accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, and
+  `expect N got "TEXT"`: a datagram of client N's connection (not a connectionless one) holds TEXT, all as the log
+  writes them (`\x0a` is a new line). A client with the
   option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
   "accepted"`. `expect N gaps`: client N is not held to the datagram in every
   ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log has `suppress`
@@ -867,13 +868,13 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `kpnp_join` | with `sv_kpnp 1` a client asks for KPNP and is accepted, says hello, is sent the level, enters it and is spawned, beside a protocol 32 client; it leaves with its CLOSE and its slot is free at once |
 | `kpnp_loss` | a KPNP client's first datagram is lost, and some of the server's to it are lost, repeated and swapped; it still reaches the level |
 | `kpnp_kick` | the operator kicks a KPNP client: its connection is closed as removed, with the kick's text |
-| `kpnp_map_change` | a KPNP client in the level through `gamemap` and `map`: each time its connection is closed with "connect again", and it connects again, is sent the new level and is spawned; the server's `kpnp.closed` event says so twice |
+| `kpnp_map_change` | a KPNP client in the level through `gamemap` and `map`: each time its connection is closed with "connect again", and it connects again, is sent the new level and is spawned; the server's `kpnp.closed` event says so twice, and its `kpnp.level` event of each connection reaches the first snapshot |
 | `kpnp_timeout` | with the timeout at four seconds, a KPNP client that sends no commands stays for eight |
 | `kpnp_lost_answer` | the answer to a KPNP client's connect request is lost; asked again inside the reconnect limit, the server answers with the same identifier |
 | `kpnp_never_heard` | none of an accepted KPNP client's datagrams arrives: after five seconds the connection is given up and the slot freed |
 | `kpnp_repeat` | every answer to a KPNP client is lost and it keeps asking: each repeat gets the same answer, but its HELLO is due ten seconds after the first, when the slot is freed |
 | `kpnp_refused` | the library accepts a KPNP client and the game refuses it: the connection is cancelled and the client is sent the game's reason |
-| `kpnp_play` | a KPNP client and a protocol 32 client play together: the KPNP client sees the other player, the door and the entities, hears the sounds, reads the prints, the status bar's entry and the stats, and leaves with its CLOSE; the server's `kpnp.closed` event has reason 0 and no dropped snapshot, held class or fault |
+| `kpnp_play` | a KPNP client and a protocol 32 client play together: the KPNP client sees the other player, the door and the entities, hears the sounds, reads the prints, the status bar's entry and the stats, and leaves with its CLOSE; the server's `kpnp.closed` event has the reason `finished` and no dropped snapshot, held class or fault, and its `kpnp.open` and `kpnp.level` events (the first snapshot reached) name the connection the server's answer gave |
 | `kpnp_input` | a KPNP client sends ten commands with an impulse each among moves, while datagrams are lost, repeated and swapped: each is applied once and in order, and the newest applied command a snapshot carries never goes back |
 | `kpnp_configstring` | a model, a sound and configuration strings the game uses after the client entered reach it as table entries before the snapshot or sound that uses them; a string changed twice arrives twice, in order |
 | `kpnp_signon_cmd` | a KPNP client's command `begin` (protocol 32's sign-on word) reaches no engine or game call; the server stays up and answers `players` |

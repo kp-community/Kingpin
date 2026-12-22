@@ -21,9 +21,11 @@ connection here. The connection's channel is set up as protocol 32's is, for its
 sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "cl_kpnp.h"
+#include "kpnp/codec/negotiate.h"
 
 #define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
 #define	CLK_ARENA_BUDGET	(16 * 1024 * 1024)	// the level's memory: tables, classes and the snapshots kept
+#define	CLK_VERSION			1					// the KPNP version the connect word offers
 
 static struct
 {
@@ -34,6 +36,11 @@ static struct
 	netkpnp_clock_t	clock;
 	char			userinfo[KPNP_USERINFO_MAX + 1];	// the user information the library has not yet taken
 	char			console[KPNP_COMMAND_TEXT_MAX + 1];	// the console command it has not yet taken
+	uint32_t		conn;			// the connection's identifier, as the server's accepting answer gives it
+	double			accepted;		// KPLog_Time of that answer
+	uint64_t		last_snap;		// the number of the newest snapshot read
+	msgk_level_log_t	level;		// the current level's sign-on, for its kpnp.level event
+	msgk_counts_t	counts;			// what the connection carried, for its kpnp.closed event
 } clk;
 
 static cvar_t			*cl_kpnp;
@@ -88,7 +95,7 @@ static qboolean CLK_Create (void)
 	kpnp_limits				limits;
 	kpnp_allocator			alloc;
 	kpnp_random				rnd;
-	kpnp_proto_ver			version = kpnp_proto_ver_of (1);
+	kpnp_proto_ver			version = kpnp_proto_ver_of (CLK_VERSION);
 	kpnp_result				r;
 
 	CLK_Limits (&limits);
@@ -217,12 +224,18 @@ static void CLK_Close (const clk_close_t *why)
 	}
 }
 
+// the current level's kpnp.level event, once
+static void CLK_LogLevel (void)
+{
+	Netkpnp_LogLevel (clk.conn, "server", cls.servername, &clk.level);
+}
+
 // copies the close text into text (KPNP_CLOSE_TEXT_MAX + 1 bytes), and writes the wide event of a connection's end before
 // anything destroys the object: the summary's pointers end with it. A datagram that closes with KPNP_E_NOMEM (a snapshot
 // with no base that does not fit the level's memory) arrives here as a close for a failure of the client's own.
 static void CLK_LogClosed (const kpnp_ev_closed *c, char *text)
 {
-	char					diag[1024];
+	char					diag[1024], end[64], counts[512];
 	const kpnp_conn_stats	*st;
 	size_t					n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
 
@@ -231,16 +244,21 @@ static void CLK_LogClosed (const kpnp_ev_closed *c, char *text)
 	text[n] = 0;
 	if (!KPLOG_ON (LA_NET, LL_INFO))
 		return;
+	CLK_LogLevel ();
 	st = c->summary->stats;
+	clk.counts.commands = (uint64_t)(cls.netchan.outgoing_sequence - 1);	// (numbered from 1, one by one)
+	clk.counts.applied = (uint64_t)cls.netchan.incoming_acknowledged;
 	Netkpnp_DiagText (c->summary, diag, sizeof(diag));
-	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "server=%s reason=%llu cause=%u by_peer=%u text=%s snaps_received=%llu "
-		"snaps_incomplete=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu "
-		"rtt_smoothed_us=%llu close_diag=%u diag=%s",
-		KPLog_Q (cls.servername), (unsigned long long)c->reason.v, c->cause, c->by_peer, KPLog_Q (text),
-		(unsigned long long)st->snaps_received, (unsigned long long)st->snaps_incomplete,
-		(unsigned long long)st->events_dropped, (unsigned long long)st->direct_dropped,
-		(unsigned long long)st->datagrams_sent, (unsigned long long)st->datagrams_received,
-		(unsigned long long)st->rtt_smoothed.v, c->summary->close_diag, KPLog_Q (diag));
+	Netkpnp_EndText (c, end, sizeof(end));
+	Netkpnp_CountsText (c->summary, &clk.level, &clk.counts, counts, sizeof(counts));
+	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "server=%s %s text=%s snaps_received=%llu snaps_incomplete=%llu "
+		"events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu rtt_smoothed_us=%llu "
+		"close_diag=%u diag=%s conn=%08x %s snaps_missed=%llu",
+		KPLog_Q (cls.servername), end, KPLog_Q (text), (unsigned long long)st->snaps_received,
+		(unsigned long long)st->snaps_incomplete, (unsigned long long)st->events_dropped,
+		(unsigned long long)st->direct_dropped, (unsigned long long)st->datagrams_sent,
+		(unsigned long long)st->datagrams_received, (unsigned long long)st->rtt_smoothed.v, c->summary->close_diag,
+		KPLog_Q (diag), clk.conn, counts, (unsigned long long)clk.counts.snaps_missed);
 }
 
 // a closed connection: the server asked to be connected to again (a level change), or the player is told why and the
@@ -326,6 +344,8 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
 	r = kpnp_client_enter (clk.client, ev->u.ready.serial);
+	if (r == KPNP_OK)
+		clk.level.t_enter = KPLog_Time ();
 	if (r != KPNP_OK && r != KPNP_E_CLOSED)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
 	return true;
@@ -356,6 +376,99 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	}
 }
 
+// the connection's kpnp.open event, at the server's HELLO
+static void CLK_LogOpen (const kpnp_ev_hello *hello)
+{
+	char		text[1024];
+	kpnp_limits	own;
+
+	if (!KPLOG_ON (LA_NET, LL_INFO))
+		return;
+	CLK_Limits (&own);
+	Netkpnp_HelloText (hello, &own, text, sizeof(text));
+	KPLOG (LA_NET, LL_INFO, "kpnp.open", "conn=%08x server=%s address=%s hello_ms=%d %s", clk.conn,
+		KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (cls.netchan.remote_address)),
+		Netkpnp_Ms (clk.accepted, KPLog_Time ()), text);
+}
+
+// a LEVEL: the level before it is written if its sign-on did not finish, and this one's begins
+static void CLK_LevelBegin (const kpnp_client_event *ev)
+{
+	size_t	n = ev->u.level.map.n < sizeof(clk.level.map) ? ev->u.level.map.n : sizeof(clk.level.map) - 1;
+
+	CLK_LogLevel ();
+	memset (&clk.level, 0, sizeof(clk.level));
+	clk.level.serial = ev->u.level.serial.v;
+	if (n)
+		memcpy (clk.level.map, ev->u.level.map.p, n);
+	clk.level.tick_ms = (int)(ev->u.level.tick_len.v / 1000);
+	clk.level.t_level = KPLog_Time ();
+}
+
+// a snapshot: the first after ENTER ends the level's sign-on; a number skipped (they run from 1, one by one) is a
+// snapshot made and never read
+static void CLK_SnapshotSeen (const kpnp_client_event *ev)
+{
+	uint64_t	number = ev->u.snapshot.number.v;
+
+	if (number > clk.last_snap + 1)
+	{
+		clk.counts.snaps_missed += number - clk.last_snap - 1;
+		KPLOG (LA_NET, LL_DEBUG, "kpnp.snaps_missed", "conn=%08x after=%llu number=%llu tick=%llu", clk.conn,
+			(unsigned long long)clk.last_snap, (unsigned long long)number, (unsigned long long)ev->u.snapshot.tick.v);
+	}
+	if (number > clk.last_snap)
+		clk.last_snap = number;
+	if (clk.level.t_enter && !clk.level.t_snapshot)
+	{
+		clk.level.t_snapshot = KPLog_Time ();
+		CLK_LogLevel ();
+	}
+}
+
+// what the log events keep of an event: the connection's opening, the level's sign-on and what the connection carried
+static void CLK_Note (const kpnp_client_event *ev)
+{
+	switch (ev->kind)
+	{
+	case KPNP_CEV_CONNECTED:
+		CLK_LogOpen (&ev->u.connected);
+		break;
+	case KPNP_CEV_LEVEL:
+		CLK_LevelBegin (ev);
+		break;
+	case KPNP_CEV_CLASS:
+		clk.level.classes++;
+		break;
+	case KPNP_CEV_TABLE:
+		clk.level.tables++;
+		break;
+	case KPNP_CEV_TABLE_SET:
+		if (clk.level.t_ready)
+			clk.counts.table_sets++;
+		else
+			clk.level.entries++;
+		break;
+	case KPNP_CEV_BASELINE:
+		clk.level.baselines++;
+		break;
+	case KPNP_CEV_READY:
+		clk.level.t_ready = KPLog_Time ();
+		break;
+	case KPNP_CEV_SNAPSHOT:
+		CLK_SnapshotSeen (ev);
+		break;
+	case KPNP_CEV_EVENT:
+		clk.counts.sound_events++;
+		break;
+	case KPNP_CEV_GAME_BYTES:
+		clk.counts.units++;
+		break;
+	default:
+		break;
+	}
+}
+
 static void CLK_Event (const kpnp_client_event *ev)
 {
 	clk_close_t	why;
@@ -364,6 +477,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 	memset (&why, 0, sizeof(why));
 	if (clk.closing && ev->kind != KPNP_CEV_CLOSED)
 		return;
+	CLK_Note (ev);
 	switch (ev->kind)
 	{
 	case KPNP_CEV_CONNECTED:
@@ -398,7 +512,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 		ok = CLK_GameBytes (ev, &why);
 		break;
 	case KPNP_CEV_DIAGNOSTIC:
-		Com_DPrintf ("KPNP: %.*s\n", (int)ev->u.diagnostic.text.n, (const char *)ev->u.diagnostic.text.p);
+		Netkpnp_LogDiag (clk.conn, &ev->u.diagnostic);
 		break;
 	default:
 		break;		// baselines (the library keeps them), parameters and files (not fetched yet)
@@ -467,6 +581,23 @@ void CL_KpnpWord (int request_len, char *word, int size)
 		Com_sprintf (word, size, " %s", w.text);
 }
 
+// the connection's identifier, which the accepting answer carries as the server gave it (4.2: "cid=")
+static void CLK_Accepted (const char *line)
+{
+	kpnp_versions		sent;
+	kpnp_answer_read	read;
+
+	memset (&sent, 0, sizeof(sent));
+	sent.size = sizeof(sent);
+	sent.count = 1;
+	sent.v[0] = kpnp_proto_ver_of (CLK_VERSION);
+	memset (&read, 0, sizeof(read));
+	read.size = sizeof(read);
+	if (kpnp_answer_classify (kpnp_span_of (line, strlen (line)), &sent, &read) == KPNP_OK)
+		clk.conn = read.conn.v;
+	clk.accepted = KPLog_Time ();
+}
+
 clk_answer_t CL_KpnpAnswer (const char *line, qboolean print)
 {
 	kpnp_answer_in	in;
@@ -487,6 +618,7 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print)
 	{
 	case KPNP_AOUT_KPNP:
 		clk.open = true;
+		CLK_Accepted (line);
 		return CLK_KPNP;
 	case KPNP_AOUT_ABANDON:
 	case KPNP_AOUT_STOP:
@@ -534,6 +666,11 @@ void CL_KpnpFrame (void)
 qboolean CL_KpnpActive (void)
 {
 	return clk.client && clk.open;
+}
+
+uint32_t CL_KpnpConn (void)
+{
+	return CL_KpnpActive () ? clk.conn : 0;
 }
 
 void CL_KpnpCommand (const usercmd_t *cmd)

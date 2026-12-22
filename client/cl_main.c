@@ -503,6 +503,9 @@ void CL_Pause_f (void)
 	Cvar_SetValue ("paused", !cl_paused->value);
 }
 
+// what is ending the connection, for its client.disconnect event: the command or the path (NULL: "-")
+static const char	*cl_disconnect_via;
+
 /*
 ==================
 CL_Quit_f
@@ -510,6 +513,7 @@ CL_Quit_f
 */
 void CL_Quit_f (void)
 {
+	cl_disconnect_via = "quit";
 	CL_Disconnect ();
 	Com_Quit ();
 }
@@ -528,6 +532,8 @@ void CL_Drop (void)
 	if (cls.state == ca_disconnected)
 		return;
 
+	if (!cl_disconnect_via)
+		cl_disconnect_via = "drop";
 	CL_Disconnect ();
 
 	// drop loading plaque unless this is the initial game start
@@ -581,6 +587,22 @@ static double	cl_conn_t0;			// KPLog_Time of the first connect attempt
 static int		cl_conn_attempts;	// connect / getchallenge packets sent for this connection
 static double	cl_connected_t;		// KPLog_Time when the server accepted (0: not connected)
 int				cl_log_reconnect;	// set by a map change's reconnect (cl_parse.c svc_reconnect, CL_Reconnect_f): its events are debug
+
+// the connection's protocol for its client.connect and client.disconnect events: " protocol=kpnp conn=XXXXXXXX" or
+// " protocol=32"; "" before the server has accepted
+static const char *CL_ProtocolText (void)
+{
+	static char	text[40];
+
+	if (cls.state < ca_connected)
+		return "";		// (not yet known)
+	if (CL_KpnpActive ())
+		Com_sprintf (text, sizeof(text), " protocol=kpnp conn=%08x", CL_KpnpConn ());
+	else
+		Com_sprintf (text, sizeof(text), " protocol=32");
+	return text;
+}
+
 
 /*
 =================
@@ -661,6 +683,7 @@ void CL_Connect_f (void)
 	}
 	else
 	{
+		cl_disconnect_via = "connect";
 		CL_Disconnect ();
 	}
 
@@ -794,30 +817,36 @@ This is also called on Com_Error, so it shouldn't cause any errors
 */
 static int	cl_redl_reconnecting;	// `redownload` is reconnecting: CL_Disconnect keeps cl_redownload
 
+// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect; "other" for a quit or a new
+// connect), what ended it (via), from where, how long the connection lasted. A map change's reconnect is debug.
+static void CL_LogDisconnect (void)
+{
+	const char	*reason = com_drop_reason ? com_drop_reason : cl_log_reconnect ? "reconnect" : "other";
+	int			level = !strcmp (reason, "reconnect") ? LL_DEBUG : LL_INFO;
+	char		err[300] = "";
+
+	if (!KPLOG_ON (LA_CLIENT, level))
+		return;
+	if (!strcmp (reason, "error") || !strcmp (reason, "server"))
+		Com_sprintf (err, sizeof(err), " msg=%s", KPLog_Q (com_drop_msg));
+	KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s via=%s%s", reason,
+		KPLog_Q (cls.servername[0] ? cls.servername : "-"), KPLog_Q (cl.configstrings[CS_MODELS+1][0] ? cl.configstrings[CS_MODELS+1] : "-"),
+		cl_connected_t > 0 ? KPLog_Time () - cl_connected_t : 0.0, cl.attractloop ? 1 : 0, err,
+		cl_disconnect_via ? cl_disconnect_via : "-", CL_ProtocolText ());
+}
+
 void CL_Disconnect (void)
 {
 	if (cls.state == ca_disconnected)
-		return;
-
-	// one client.disconnect event: why (com_drop_reason: user, server, error, reconnect;
-	// "other" for a quit or a new connect), from where, how long the connection lasted. A map change's reconnect is debug.
 	{
-		const char	*reason = com_drop_reason ? com_drop_reason : cl_log_reconnect ? "reconnect" : "other";
-		int			level = !strcmp (reason, "reconnect") ? LL_DEBUG : LL_INFO;
-
-		if (KPLOG_ON (LA_CLIENT, level))
-		{
-			char	err[300] = "";
-
-			if (!strcmp (reason, "error") || !strcmp (reason, "server"))
-				Com_sprintf (err, sizeof(err), " msg=%s", KPLog_Q (com_drop_msg));
-			KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s", reason,
-				KPLog_Q (cls.servername[0] ? cls.servername : "-"), KPLog_Q (cl.configstrings[CS_MODELS+1][0] ? cl.configstrings[CS_MODELS+1] : "-"),
-				cl_connected_t > 0 ? KPLog_Time () - cl_connected_t : 0.0, cl.attractloop ? 1 : 0, err);
-		}
-		cl_connected_t = 0;
-		cl_conn_attempts = 0;
+		cl_disconnect_via = NULL;
+		return;
 	}
+
+	CL_LogDisconnect ();
+	cl_disconnect_via = NULL;
+	cl_connected_t = 0;
+	cl_conn_attempts = 0;
 
 	if (cl_timedemo && cl_timedemo->value)
 	{
@@ -872,6 +901,7 @@ void CL_Disconnect (void)
 void CL_Disconnect_f (void)
 {
 	com_drop_reason = "user";	// the drop below is the user's choice, not an error (Com_Error, client.disconnect)
+	cl_disconnect_via = "disconnect";
 	Com_Error (ERR_DROP, "Disconnected from server");
 }
 
@@ -925,6 +955,7 @@ void CL_Reconnect_f (void)
 
 	if (*cls.servername) {
 		if (cls.state >= ca_connected) {
+			cl_disconnect_via = "reconnect";
 			CL_Disconnect();
 			cls.connect_time = cls.realtime - 1500;
 		} else
@@ -1540,9 +1571,9 @@ static void CL_ClientConnect (const char *line)
 	cls.state = ca_connected;
 	// one client.connect event when the server accepts (a map change's reconnect: debug)
 	cl_connected_t = KPLog_Time ();
-	KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d",
+	KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d%s",
 		KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (net_from)), net_from.type == NA_LOOPBACK ? 1 : 0, cl_conn_attempts,
-		cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0);
+		cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0, CL_ProtocolText ());
 	cl_log_reconnect = 0;
 	cl_conn_attempts = 0;
 	cl_conn_t0 = 0;
@@ -1656,6 +1687,7 @@ static void CL_CheckTimeout (void)
 		if (++cl.timeoutcount > 5)	// timeoutcount saves debugger
 		{
 			Com_Printf ("\nServer connection timed out.\n");
+			cl_disconnect_via = "timeout";
 			CL_Disconnect ();
 		}
 	}

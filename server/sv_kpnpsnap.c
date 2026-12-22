@@ -63,7 +63,8 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 	return s->modelindex || s->effects || s->sound;
 }
 
-// the configuration string index as its table's entry (the table's length bound included: a longer string is refused)
+// the configuration string index as its table's entry (the table's length bound included: a longer string is refused);
+// KPNP_EMPTY for a string of no table
 static kpnp_result SVK_SetEntry (kpnp_server *svk, int index)
 {
 	const msgk_table_t	*t;
@@ -72,14 +73,14 @@ static kpnp_result SVK_SetEntry (kpnp_server *svk, int index)
 
 	t = MSG_KpnpTableOf (index, &entry);
 	if (!t)
-		return KPNP_OK;
+		return KPNP_EMPTY;
 	value = sv.configstrings[index];
 	end = memchr (value, 0, (size_t)t->length + 1);		// a value over the table's length is given as one byte more
 	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
 		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
 }
 
-static kpnp_result SVK_DeclareStrings (kpnp_server *svk)
+static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 {
 	kpnp_result	r;
 	int			i;
@@ -89,13 +90,16 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk)
 		if (!sv.configstrings[i][0])
 			continue;
 		r = SVK_SetEntry (svk, i);
+		if (r == KPNP_EMPTY)
+			continue;
 		if (r != KPNP_OK)
 			return r;
+		(*count)++;
 	}
 	return KPNP_OK;
 }
 
-static kpnp_result SVK_DeclareBaselines (kpnp_server *svk)
+static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 {
 	msgk_entity_t	row;
 	kpnp_result		r;
@@ -109,11 +113,12 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk)
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
+		(*count)++;
 	}
 	return KPNP_OK;
 }
 
-kpnp_result SV_KpnpDeclare (kpnp_server *svk)
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
@@ -134,9 +139,11 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk)
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
 	if (r == KPNP_OK)
-		r = SVK_DeclareStrings (svk);
+		r = SVK_DeclareStrings (svk, &decl->entries);
 	if (r == KPNP_OK)
-		r = SVK_DeclareBaselines (svk);
+		r = SVK_DeclareBaselines (svk, &decl->baselines);
+	decl->tables = (int)num_tables;
+	decl->classes = (int)num_classes;
 	return r;
 }
 
@@ -145,7 +152,7 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 	kpnp_result	r;
 
 	r = SVK_SetEntry (svk, index);
-	if (r != KPNP_OK && SVK_FirstTime (SVK_TOLD_STRING))
+	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
 		Com_Printf ("KPNP: configuration string %i could not be set (%d): KPNP clients do not have it\n", index, r);
 	return r;
 }
@@ -265,9 +272,12 @@ kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 	due = false;
 	r = kpnp_server_snapshot_due (svk, id, kpnp_time_of (0), &due);	// (the time is not read: the interval is in ticks)
 	if (r != KPNP_OK)
+	{
 		SVK_SnapshotResult (r, cl);
-	if (r != KPNP_OK || !due)
 		return r;
+	}
+	if (!due)
+		return KPNP_EMPTY;
 
 	SV_BuildClientFrame (cl);
 	frame = &cl->frames[sv.framenum & UPDATE_MASK];

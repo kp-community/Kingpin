@@ -140,6 +140,8 @@ typedef struct
 	uint64_t		input_applied;	// the number of the newest command taken from the client
 	qboolean		entered;		// the client has entered the current level (the library's ENTER)
 	qboolean		overflowed;		// a reliable unit could not be queued: the client is dropped at the next send
+	msgk_level_log_t	level;		// its level's sign-on, for the kpnp.level event
+	msgk_counts_t	counts;			// what it carried, for the kpnp.closed event
 } client_kpnp_t;
 
 /* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */

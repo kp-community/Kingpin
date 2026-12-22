@@ -756,6 +756,7 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_conne
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
 qboolean CL_KpnpActive (void);				// a KPNP connection is open
+uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
 void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
 void CL_KpnpConsole (const char *text);		// a console command to the server
 void CL_KpnpUserinfo (const char *info);

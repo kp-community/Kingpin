@@ -37,6 +37,7 @@ PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
 ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
 KPNP_KEY = re.compile(rb"(?m)^(oob out [^\n]*?)\\\\kpnp\\\\1(?![0-9])")  # the key in a reply of the server's, as logged
 KPNP_FORMS = ("sent", "repeated", "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
+CID = re.compile(r"^client_connect .*\bcid=([0-9a-f]{8})\b")  # a KPNP accepting answer's connection identifier
 
 
 def release_version() -> str:
@@ -250,6 +251,20 @@ def kpnp_expectation_line(words: list[str], played: Played) -> str:
     return "not a form of expect line"
 
 
+def conn_expectation(words: list[str], played: Played) -> str:
+    """why the events do not meet an expect line of the form <client> conn "<text>"... (for each connection the
+    server's accepting answers to the client named, an event holds conn= with its identifier and every text), or ""
+    when they do"""
+    if len(words) < 4 or not all(w.startswith('"') for w in words[3:]):  # noqa: PLR2004
+        return "not a form of expect line"
+    cids = sorted({m[1] for c, t in played.sent if c == words[1] and (m := CID.match(t))})
+    if not cids:
+        return "the server accepted no KPNP connection of the client"
+    texts = [unquote(w) for w in words[3:]]
+    missing = [c for c in cids if not any(f"conn={c}" in e and all(t in e for t in texts) for e in played.events)]
+    return f"no such log event for conn {','.join(missing)}" if missing else ""
+
+
 def text_expectation_line(words: list[str], played: Played) -> str:
     """why the play does not meet an expect line that names texts (words, see expectation), or "" when it does"""
     quoted = all(w.startswith('"') for w in words[2:])
@@ -273,9 +288,13 @@ def expectation(line: str, played: Played) -> str:
     console line holds every text), "expect nocon "<text>"..." (none does), "expect log "<text>"..." and "expect
     nolog "<text>"..." (the same of the events of the structured log, from the event's name on: the server's
     kpnp.closed is there and never on the console), "expect log_count <n> "<text>"..." (exactly n events hold every
-    text), the strings as the log writes them; "expect <client> gaps" (the client is not held to the datagram in every
-    ten frames, see unsent) and "expect <client> suppressed" (a cl line of the client has suppress above 0)"""
+    text), "expect <client> conn "<text>"..." (for each KPNP connection the server accepted for the client, by the cid=
+    of its answers, an event holds conn= with that identifier and every text), the strings as the log writes them;
+    "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
+    <client> suppressed" (a cl line of the client has suppress above 0)"""
     words = cldiff.split_quoted(line)
+    if len(words) >= 4 and words[2] == "conn":  # noqa: PLR2004
+        return conn_expectation(words, played)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
     if len(words) == 3 and words[2] == "suppressed":  # noqa: PLR2004

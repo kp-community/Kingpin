@@ -543,6 +543,22 @@ static void CL_PrepMap (void)
 	cl.map_check = false;
 }
 
+// the map.load event's handshake (hs: server data, then the configstrings and baselines, one round trip per batch; over
+// KPNP the LEVEL to READY, with no batches) and the client's sound registration just before the load (snd)
+static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
+{
+	char	trips[32] = "";
+
+	out[0] = 0;
+	if (hs && !CL_KpnpActive ())
+		Com_sprintf (trips, sizeof(trips), " handshake_trips=%d", cl_soundload.trips);
+	if (hs)
+		Com_sprintf (out, size, " handshake_ms=%d%s sounds=%d sounds_ms=%d",
+			(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), trips, cl_soundload.count, cl_soundload.ms);
+	else if (snd)
+		Com_sprintf (out, size, " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+}
+
 void CL_PrepRefresh (void)
 {
 	char		mapname[32];
@@ -727,14 +743,7 @@ void CL_PrepRefresh (void)
 			warn0 = sv_loadinfo.warn0;
 			err0 = sv_loadinfo.err0;
 		}
-		// the handshake (server data, then the configstrings and baselines: one round trip per batch) and the
-		// client's sound registration just before this load
-		sounds[0] = 0;
-		if (hs)
-			Com_sprintf (sounds, sizeof(sounds), " handshake_ms=%d handshake_trips=%d sounds=%d sounds_ms=%d",
-				(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), cl_soundload.trips, cl_soundload.count, cl_soundload.ms);
-		else if (snd)
-			Com_sprintf (sounds, sizeof(sounds), " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+		CL_HandshakeText (hs, snd, sounds, sizeof(sounds));
 		// the renderer's own numbers (refexport slot 37)
 		render[0] = 0;
 		if (re.LogFields)

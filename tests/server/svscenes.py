@@ -231,6 +231,11 @@ class Scenario:
         """no event of the structured log has all of texts in it"""
         self.expects.append("expect nolog " + " ".join(f'"{t}"' for t in texts))
 
+    def expect_conn(self, number: int, *texts: str) -> None:
+        """for each KPNP connection the server accepted for client number (the cid= of its answers), an event of the
+        structured log holds conn= with that identifier and every one of texts"""
+        self.expects.append(f"expect {number} conn " + " ".join(f'"{t}"' for t in texts))
+
     def expect_log_count(self, count: int, *texts: str) -> None:
         """exactly count events of the structured log have all of texts in it"""
         self.expects.append(f"expect log_count {count} " + " ".join(f'"{t}"' for t in texts))
@@ -239,15 +244,20 @@ class Scenario:
         """the server's event for the end of name's KPNP connection holds no snapshot or event it dropped, and no event
         of any connection holds a class or value that could not be held or a fault of the library's"""
         self.expect_log("kpnp.closed", f"client={name}", "snaps_dropped=0", "events_dropped=0")
-        for text in ("CANNOT_HOLD", "OWN_FAULT", "cause=7"):
+        for text in ("CANNOT_HOLD", "OWN_FAULT", "cause=fault"):
             self.expect_no_log("kpnp.closed", text)
 
     def expect_left(self, number: int) -> None:
-        """KPNP client number left with its own CLOSE, which its library counted, and the server's event says so"""
+        """KPNP client number left with its own CLOSE, which its library counted, and the server's event says so; the
+        server's events of its connection (opened, signed on to the level, closed) name it by its identifier"""
+        name = f"bot{number:02d}"
         self.expect_kpnp(number, "kpnp_stats snaps_received=")
         self.expect_kpnp(number, "closed reason=0 cause=2")
-        self.expect_log("kpnp.closed", f"client=bot{number:02d}", "reason=0", "cause=1", "by_peer=1")
-        self.expect_server_clean(f"bot{number:02d}")
+        self.expect_log("kpnp.closed", f"client={name}", "reason=finished", "cause=peer", "by_peer=1")
+        self.expect_conn(number, "kpnp.open", f"client={name}", "max_entities=")
+        self.expect_conn(number, "kpnp.level", f"client={name}", "reached=snapshot")
+        self.expect_conn(number, "kpnp.closed", f"client={name}", "reason=finished")
+        self.expect_server_clean(name)
 
     def expect_gaps(self, number: int) -> None:
         """client number is not held to being sent a datagram in every ten server frames"""
@@ -1471,7 +1481,8 @@ def kpnp_map_change() -> Scenario:
     s.expect_kpnp(1, "level serial=1 map=gen_rooms2")
     s.expect_kpnp_count(1, "closed reason=6", 2)
     s.expect_kpnp_count(1, "ready serial=1", 3)
-    s.expect_log_count(2, "kpnp.closed", "client=bot01", "reason=6", "cause=2")  # the gamemap and the map
+    s.expect_log_count(2, "kpnp.closed", "client=bot01", "reason=restart", "cause=caller")  # the gamemap and the map
+    s.expect_conn(1, "kpnp.level", "client=bot01", "reached=snapshot")  # each of its three connections signed on
     s.expect(1, "spawned", 4500)
     s.expect(1, "spawned", 8500)
     s.expect(2, "spawned", 4500)
@@ -1780,7 +1791,7 @@ def kpnp_garbled() -> Scenario:
     s.expect_kpnp(1, "accepted")
     s.expect_kpnp(1, "garbled")
     s.expect_kpnp(1, "closed reason=1")
-    s.expect_log("kpnp.closed", "client=bot01", "reason=1", "cause=3", "INPUT_BAD=1")
+    s.expect_log("kpnp.closed", "client=bot01", "reason=protocol", "cause=protocol", "INPUT_BAD=1")
     s.expect(1, "free", 3500)
     s.expect(2, "spawned", 4500)
     s.expect_gaps(1)

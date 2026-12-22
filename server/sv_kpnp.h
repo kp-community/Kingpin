@@ -23,12 +23,14 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../qcommon/net_kpnp.h"
 
-// a level just begun (kpnp_server_level_begin): its tables, its classes, every configstring set so far, the baselines
-kpnp_result SV_KpnpDeclare (kpnp_server *svk);
-// configstring index, set during the game, as its table entry
+// a level just begun (kpnp_server_level_begin): its tables, its classes, every configstring set so far, the baselines;
+// what was declared is counted in decl
+kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
+// configstring index, set during the game, as its table entry; KPNP_EMPTY for a string of no table
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index);
 // the world at sv.framenum as a tick, once a frame while a KPNP client is in the level
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk);
-kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl);	// cl's view of the newest tick, when one is due
+// cl's view of the newest tick, when one is due: KPNP_EMPTY when none is
+kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl);
 
 #endif
