@@ -19,6 +19,9 @@ See the GNU General Public License for more details.
  *   clrec 1, host os= arch= cc= protocol=      the header
  *   pkt <seq> rel= ack= relack= len= [refused=1] dropped=    a datagram the client read (refused=1: the netchan's
  *                                              incoming sequence is not its sequence after it; pkt oob "<text>": out of band)
+ *   kpkt in|out len= head=                     a KPNP datagram (not connectionless, while a KPNP connection is open) in place
+ *                                              of pkt or out: its length, and the hash of its flags byte and sequence
+ *                                              (the connection identifier between them is random)
  *   print "<text>"                             what the client printed while it parsed the datagram
  *   cs <index> "<string>"                      a configstring that changed
  *   base <number> field=...                    an entity baseline's fields that changed
@@ -56,6 +59,7 @@ static rr_buf_t			buf;
 static int				ticks;
 
 static qboolean			pending;				// a datagram was read and has not been written yet
+static qboolean			pending_kpnp;			// ... and it is a KPNP datagram
 static byte				pending_head[8];
 static int				pending_len;
 static char				pending_oob[OOB_TEXT];
@@ -119,6 +123,28 @@ static void SequenceNumbers (const byte *data)
 
 	RR_Printf (&buf, " %d rel=%d ack=%d relack=%d", seq & ~(1u << 31), (unsigned)seq >> 31, ack & ~(1u << 31),
 		(unsigned)ack >> 31);
+}
+
+// A KPNP datagram's header: flags (1 byte), connection identifier (4), sequence (2).
+#define	KPNP_HEADER		7
+
+// " len=<bytes> head=<hash>" of a KPNP datagram, the hash of its flags byte and sequence (the identifier is random)
+static void KpnpDatagram (const byte *data, int len)
+{
+	byte	head[3];
+	char	hex[SHA256_HEX];
+	int		n = 0;
+
+	if (len > 0)
+		head[n++] = data[0];
+	if (len >= KPNP_HEADER)
+	{
+		head[n++] = data[5];
+		head[n++] = data[6];
+	}
+	SHA256_Of (head, n, hex);
+	hex[16] = 0;
+	RR_Printf (&buf, " len=%d head=%s", len, hex);
 }
 
 static void Configstrings (void)
@@ -243,6 +269,11 @@ static void Changes (void)
 			RR_Printf (&buf, "pkt oob ");
 			RR_PutString (&buf, pending_oob);
 		}
+		else if (pending_kpnp)
+		{
+			RR_Printf (&buf, "kpkt in");
+			KpnpDatagram (pending_head, pending_len);
+		}
 		else
 		{
 			RR_Printf (&buf, "pkt");
@@ -300,6 +331,7 @@ void Clrec_Received (const void *data, int len)
 	pending_oob[0] = 0;
 	if (len >= 4 && Long (data) == -1)
 		OobText (data, len, pending_oob);
+	pending_kpnp = !pending_oob[0] && CL_KpnpActive ();
 }
 
 void Clrec_Sent (const void *data, int len)
@@ -316,6 +348,14 @@ void Clrec_Sent (const void *data, int len)
 		MaskVersion ((byte *)text, OobText (d, len, text));
 		RR_Printf (&buf, "out oob ");
 		RR_PutString (&buf, text);
+		RR_Printf (&buf, "\n");
+		Flush ();
+		return;
+	}
+	if (CL_KpnpActive ())
+	{
+		RR_Printf (&buf, "kpkt out");
+		KpnpDatagram (d, len);
 		RR_Printf (&buf, "\n");
 		Flush ();
 		return;

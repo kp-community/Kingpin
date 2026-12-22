@@ -14,6 +14,7 @@
 """play.py: plays demos and client scenes in the headless test host (kphost) and checks each one."""
 
 import argparse
+import fnmatch
 import hashlib
 import shutil
 import struct
@@ -24,6 +25,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from unittest import mock
 
 import cldiff
 import clscenes
@@ -45,7 +47,10 @@ PLAY_SET = f"msec={MSEC}"  # how the demos are played
 # the client settings of a scene, pinned whatever their defaults: the frame loop, the update rate, prediction and
 # delta compression on, no footsteps
 SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1", "cl_nodelta 0", "cl_footsteps 0")
-SCENE_SET = f"msec={MSEC} profile={hashlib.sha256(chr(10).join(SCENE_PROFILE).encode()).hexdigest()[:16]}"
+# a KPNP scene's server and client settings: deathmatch 1 first, or the server makes maxclients 1 and KPNP never starts
+KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1")
+KPNP_RULES = Path(__file__).with_name("kpnp.rules")
+KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
 # evaluates a call's arguments that draw random numbers), the others do not
@@ -497,16 +502,30 @@ def write_scene(name: str, folder: Path) -> Path:
     return path
 
 
-def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, float]:
-    """one play of the scene in a new home folder with the scene profile: the digest and the client-state log; the
-    exit code and the seconds it took"""
+def scene_settings(sc: clscenes.Scene, *, twin: bool = False) -> tuple[str, ...]:
+    """the settings a scene is played with: the scene profile, and for a KPNP scene the server's and the client's. The
+    twin of a KPNP scene is played over protocol 32 with the same settings but cl_kpnp 0."""
+    if not sc.kpnp:
+        return SCENE_PROFILE
+    return (*SCENE_PROFILE, *KPNP_SERVER, f"cl_kpnp {0 if twin else 1}")
+
+
+def scene_set(sc: clscenes.Scene) -> str:
+    """the hash file's set line of a scene: the frame time and the hash of its settings"""
+    profile = hashlib.sha256(chr(10).join(scene_settings(sc)).encode()).hexdigest()[:16]
+    return f"msec={MSEC} profile={profile}"
+
+
+def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = False) -> tuple[int, float]:
+    """one play of the scene in a new home folder with its settings (scene_settings): the digest and the client-state
+    log; the exit code and the seconds it took"""
     play.mkdir(parents=True, exist_ok=True)
+    sc = clscenes.SCENES[scene.stem]()
     args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
     args += ["+set", "null_digest", "digest.txt"]
-    for setting in SCENE_PROFILE:
+    for setting in scene_settings(sc, twin=twin):
         args += ["+set", *setting.split()]
     start = time.monotonic()
-    sc = clscenes.SCENES[scene.stem]()
     code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=sc.home_files)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
@@ -517,6 +536,88 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path) -> tuple[int, fl
         print(f"{scene.stem}: {errors[0]}")
         code = 1
     return code, seconds
+
+
+# ---- the KPNP scenes: the connection was KPNP, and what protocol 32 shows of the same scene ----
+
+
+@dataclass
+class Tolerance:
+    """a line of kpnp.rules, "within N KEY # reason": the two logs' values of a field (a number, or comma-separated
+    numbers) may differ by N each"""
+
+    line: int
+    key: str
+    within: float
+    reason: str
+
+    def close(self, a: str | None, b: str | None) -> bool:
+        try:
+            xs, ys = [[float(v) for v in x.split(",")] for x in (a or "", b or "")]
+        except ValueError:
+            return False
+        return len(xs) == len(ys) and all(abs(x - y) <= self.within for x, y in zip(xs, ys, strict=True))
+
+
+def read_kpnp_rules(path: Path) -> tuple[list[cldiff.Rule], list[Tolerance]]:
+    """kpnp.rules: cldiff.py's rule lines ("KIND KEY # reason") and tolerances ("within N KEY # reason")"""
+    rules, tolerances = [], []
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        body, _, reason = raw.partition("#")
+        words = body.split(None, 2)
+        if not words:
+            continue
+        if not reason.strip() or len(words) < 3:  # noqa: PLR2004
+            msg = f"{path}:{n}: a rule is 'KIND KEY # reason' or 'within N KEY # reason'"
+            raise SystemExit(msg)
+        if words[0] == "within":
+            value, key = words[1], words[2].strip()
+            tolerances.append(Tolerance(n, key, float(value), reason.strip()))
+        elif words[0] in ("only-a", "only-b", "changed", "any"):
+            rules.append(cldiff.Rule(n, words[0], " ".join(words[1:]).strip(), reason.strip()))
+        else:
+            msg = f"{path}:{n}: {words[0]!r} is not a kind of rule (only-a, only-b, changed, any, within)"
+            raise SystemExit(msg)
+    return rules, tolerances
+
+
+def tolerant(tolerances: list[Tolerance]) -> type[cldiff.Comparison]:
+    """cldiff's comparison that takes two values of a field with a tolerance as equal"""
+
+    class KpnpComparison(cldiff.Comparison):
+        def values(self, frame: int | None, a: dict[str, str], b: dict[str, str]) -> None:
+            a, b = dict(a), dict(b)
+            for where in a.keys() & b.keys():
+                key = cldiff.rule_key(where)
+                if any(fnmatch.fnmatchcase(key, t.key) and t.close(a[where], b[where]) for t in tolerances):
+                    b[where] = a[where]
+            super().values(frame, a, b)
+
+    return KpnpComparison
+
+
+def kpnp_problem(play: Path, *, kpnp: bool) -> str:
+    """what is wrong with a play's log of a KPNP scene: it must hold a kpkt line, so that the connection really was
+    KPNP, and its twin none; "" when nothing"""
+    has = any(line.startswith(KPKT) for line in (play / "clrec.txt").read_text(errors="replace").splitlines())
+    if kpnp and not has:
+        return "the log holds no kpkt line: the connection was not KPNP"
+    return "" if kpnp or not has else "the log of the protocol 32 twin holds a kpkt line"
+
+
+def compare_twin(name: str, kpnp: Path, twin: Path, limit: int) -> bool:
+    """the log of the KPNP play against its protocol 32 twin's, with kpnp.rules: true when every difference is one
+    the rules allow (cldiff.py's verdicts SAME, TINY and EXPECTED)"""
+    rules, tolerances = read_kpnp_rules(KPNP_RULES)
+    logs = [cldiff.read_log(p / "clrec.txt") for p in (twin, kpnp)]
+    out: list[str] = []
+    with mock.patch.object(cldiff, "Comparison", tolerant(tolerances)):
+        verdict = cldiff.report(logs[0], logs[1], rules, limit, out)
+    if verdict in ("SAME", "TINY", "EXPECTED"):
+        return True
+    print(f"{name}: FAIL: the log differs from its protocol 32 twin's ({verdict}; A is the twin, B the KPNP play)")
+    print("\n".join("  " + line for line in out))
+    return False
 
 
 def console_problem(scene: clscenes.Scene, play: Path) -> str:
@@ -567,36 +668,62 @@ def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Pat
         print(f"{name}: FAIL: the digest differs from {like}'s: {differ or 'in its number of frames'}")
         return False
     return True
+def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: Path) -> bool:
+    """plays a KPNP scene over protocol 32 (its twin: the same settings with cl_kpnp 0) and compares the two logs"""
+    code, _ = play_scene(a.kphost, a.game, scene, twin, twin=True)
+    if code:
+        print(f"{name}: FAIL: the protocol 32 twin ended with {code} (see {twin / 'console.log'})")
+        return False
+    problem = kpnp_problem(twin, kpnp=False)
+    if problem:
+        print(f"{name}: FAIL: {problem} (see {twin / 'clrec.txt'})")
+        return False
+    return compare_twin(name, kpnp, twin, a.limit)
+
+
+def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> float | None:
+    """one play of a scene: the seconds it took, or None (with the failure printed) when it ended with an error, its
+    console lacks a line of the scene's prints or holds its never text, a frame line lacks its frame text, or a KPNP
+    scene's connection was not KPNP"""
+    sc = clscenes.SCENES[name]()
+    code, seconds = play_scene(a.kphost, a.game, scene, play)
+    if code:
+        print(f"{name}: FAIL: {play.name} ended with {code} (see {play / 'console.log'})")
+        return None
+    problem = console_problem(sc, play) or frame_problem(sc, play)
+    if problem:
+        print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'console.log'})")
+        return None
+    problem = kpnp_problem(play, kpnp=True) if sc.kpnp else ""
+    if problem:
+        print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'clrec.txt'})")
+        return None
+    return seconds
 
 
 def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | None) -> str:
     """plays the scene twice, each time in a new home folder: both plays must end without an error, show the scene's
     prints and none of its never text, and give the same digest and client-state log, and the log's hashes must be
-    its hash file's. Returns "ok" or "fail"."""
+    its hash file's. A KPNP scene's logs must hold a kpkt line, and its log is compared with its protocol 32 twin's.
+    Returns "ok" or "fail"."""
     scene = write_scene(name, out)
     sc = clscenes.SCENES[name]()
-    plays, times = [], []
-    for n in (1, 2):
-        play = out / f"play{n}"
-        code, seconds = play_scene(a.kphost, a.game, scene, play)
-        if code:
-            print(f"{name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
-            return "fail"
-        problem = console_problem(sc, play) or frame_problem(sc, play)
-        if problem:
-            print(f"{name}: FAIL: play {n}: {problem} (see {play / 'console.log'})")
-            return "fail"
-        plays.append(play)
-        times.append(seconds)
+    plays = [out / f"play{n}" for n in (1, 2)]
+    times = [checked_play(a, name, scene, play) for play in plays]
+    if None in times:
+        return "fail"
     if not same_plays(name, plays) or (sc.like and not check_like(a, name, sc.like, plays[0], out / "like")):
         return "fail"
-    result = check_hashes(name, plays[0], scene, a.game, hashes, play_set=SCENE_SET) if hashes else "ok"
+    if sc.kpnp and sc.twin and not check_twin(a, name, scene, plays[0], out / "twin"):
+        return "fail"
+    result = check_hashes(name, plays[0], scene, a.game, hashes, play_set=scene_set(sc)) if hashes else "ok"
     if not result.startswith("ok"):
         print(f"{name}: FAIL: {result}")
         print(f"  play.py explain --kphost KPHOST --game DIR --scene {name} --hashes {a.hashes} --out DIR")
         return "fail"
-    slow = [t for t in times if a.max_seconds and t > a.max_seconds]
-    took = f"{max(times):.2f} s"
+    seconds = [t for t in times if t is not None]
+    slow = [t for t in seconds if a.max_seconds and t > a.max_seconds]
+    took = f"{max(seconds):.2f} s"
     if slow:
         print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
         return "fail"

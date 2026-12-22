@@ -71,6 +71,8 @@ class Scene:
     home_files: dict[str, str | bytes] = field(
         default_factory=dict
     )  # files in the home folder's main folder (maps.lst, .frames)
+    kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py kpnp_settings)
+    twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -3527,4 +3529,173 @@ def reassemble_map_hidden() -> Scene:
         "ERROR: Local map version differs from server: 0 != '1188982516'",
         "host_state client 1 server 0",
     ]
+    return s
+
+
+# ---- the client over KPNP (needs a build with the KPNP library) ----
+# Each scene runs with two client slots, deathmatch, sv_kpnp 1 and cl_kpnp 1 (play.py), and fails unless the client's
+# log holds a kpkt line, that is, unless the connection really was KPNP. Unless a scene says otherwise it is played
+# again over protocol 32 (cl_kpnp 0, the same settings) and the two logs are compared with kpnp.rules.
+
+KPNP_FIRST = 4  # the first entity number a KPNP scene uses (1 and 2 are the client slots, 3 the map's door)
+RF2_DIR_LIGHTS = 1024
+
+
+def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True) -> Scene:
+    """a KPNP scene described by the function's docstring"""
+    s = new(f, frames)
+    s.kpnp, s.twin = True, twin
+    return s
+
+
+@scene
+def kpnp_entities() -> Scene:
+    """Entities over KPNP: one spawned with the map and one in the game, one that moves, turns and animates, a model and
+    a skin that change, one that fades and grows, one removed and spawned again under its number, model parts that
+    change, and one that asks for directional lighting."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_entities, frames=300)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, ANIM, 220, 60, 0)
+    s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
+    s.sv(8, "set", k + 1, "effects", EF_ANIM_ALL)
+    for f in range(1, 9):
+        s.sv(8 + f, "set", k + 1, "frame", f % 8)
+    s.sv(10, "spawn", k + 2, TWOBOX, 200, 160, 0)
+    s.sv(11, "glide", k + 2, 0, 0, 0, 0, 15, 0, 20)
+    s.sv(12, "spawn", k + 3, CUBE, 180, 200, 8)
+    s.sv(14, "set", k + 2, "skin", 1)
+    s.sv(15, "set", k + 2, "model", BALL)
+    for f in range(1, 7):
+        s.sv(15 + f, "set", k + 3, "alpha", f"{abs(3 - f) / 3:.2f}")
+        s.sv(15 + f, "set", k + 3, "scale", f"{0.5 + f / 4:.2f}")
+    s.sv(18, "remove", k)
+    s.sv(20, "spawn", k, CUBE, 170, 64, 0)
+    s.sv(24, "remove", k + 3)
+    s.sv(26, "spawn", k + 4, TWOBOX, 190, 128, 0)
+    s.sv(26, "set", k + 4, "part", 0, TWOBOX, 0)
+    s.sv(26, "set", k + 4, "part", 1, BOX, 0)
+    s.sv(30, "set", k + 4, "part", 2, CUBE, 0)
+    s.sv(34, "set", k + 4, "part", 0, TWOBOX, 1)
+    s.sv(38, "set", k + 4, "part", 1, BALL, 0)
+    s.sv(40, "spawn", k + 5, BALL, 230, 128, 0)
+    s.sv(40, "set", k + 5, "renderfx2", RF2_DIR_LIGHTS)
+    return s
+
+
+@scene
+def kpnp_player() -> Scene:
+    """The player over KPNP: walks forward and to the side, jumps, crouches and stands, turns and looks with the keys.
+    The client predicts each command and the server's snapshots confirm it: on a level floor the client's prediction
+    misses nothing."""
+    s = new_kpnp(kpnp_player, frames=400)
+    s.cl(1, "set cl_showmiss 1")
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    for frame, command in (
+        (140, "+forward"), (170, "-forward"), (175, "+moveright"), (195, "+forward"), (215, "-moveright"),
+        (225, "-forward"), (230, "+moveup"), (240, "-moveup"), (270, "+movedown"), (295, "-movedown"),
+        (310, "+left"), (330, "-left"), (335, "+right"), (355, "-right"), (360, "+lookup"), (370, "-lookup"),
+    ):  # fmt: skip
+        s.cl(frame, command)
+    s.never.append("prediction miss")
+    return s
+
+
+@scene
+def kpnp_effects() -> Scene:
+    """Effects over KPNP: sounds from an entity, from the player and at a position, with their channels, volumes and
+    time offsets; a temporary entity; the muzzle flash of the player's weapons."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_effects)
+    s.home_files["sound/gen/tick.wav"] = wav()
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(ENTER, "sound", k, 0, "gen/tick.wav", 1, 1, 0)
+    s.sv(ENTER + 2, "sound", 1, 1, "gen/tick.wav", 0.5, 0, 0)
+    s.sv(ENTER + 4, "sound", k, 2, "gen/tick.wav", 1, 2, 0.1)
+    s.sv(ENTER + 6, "psound", 120, 128, 40, 0, "gen/tick.wav", 1, 1)
+    te(s, ENTER + 8, "ROCKET_EXPLOSION", 140, 128, 40)
+    te(s, ENTER + 10, "GUNSHOT", 100, 90, 40, UP)
+    for i, weapon in enumerate((MZ_MACHINEGUN, MZ_SHOTGUN, MZ_PISTOL, MZ_PISTOL | MZ_SILENCED)):
+        mflash(s, ENTER + 12 + 2 * i, 1, 1, weapon)
+    return s
+
+
+@scene
+def kpnp_hud() -> Scene:
+    """What the server tells the player over KPNP: prints of each level, a print to the player, centre prints, the
+    layout, the inventory, the stats, the status bar's program, a line the client says that comes back as chat, and
+    configuration strings set in the middle of the level."""
+    s = new_kpnp(kpnp_hud)
+    s.sv(ENTER, "print", PRINT_LOW, "a low print")
+    s.sv(ENTER + 1, "print", PRINT_MEDIUM, "a medium print")
+    s.sv(ENTER + 2, "print", PRINT_HIGH, "a high print")
+    s.sv(ENTER + 3, "print", PRINT_CHAT, "someone: a chat line")
+    s.sv(ENTER + 4, "cprint", "a print to the player alone")
+    s.sv(ENTER + 5, "center", "one line in the centre")
+    s.sv(ENTER + 9, "center", "three lines\nin the centre\nof the screen")
+    s.sv(ENTER + 12, "image", "/pics/gen_icon.tga")
+    s.sv(ENTER + 13, "ps", "stat", STAT_LAYOUTS, 1)
+    s.sv(ENTER + 13, "layout", "xv 32 yv 16 string scene xv 32 yv 32 picn /pics/gen_icon.tga")
+    s.sv(ENTER + 15, "inventory", 1, 5, 7, 1, 40, 250)
+    for i in range(6):
+        s.sv(ENTER + 16 + i, "ps", "stat", STAT_HEALTH, 100 - 15 * i)
+        s.sv(ENTER + 16 + i, "ps", "stat", STAT_AMMO, 50 - 3 * i)
+    s.sv(ENTER + 16, "ps", "stat", STAT_AMMO_ICON, 1)
+    s.sv(ENTER + 18, "ps", "stat", STAT_FRAGS, 3)
+    s.sv(ENTER + 23, "cs", "statusbar", 0, "xv 0 yb -24 string scene xl 8 yt 40 num 3 1")
+    s.sv(ENTER + 25, "layout", "xv 64 yv 48 string changed")
+    s.sv(ENTER + 27, "inventory", 1, 4, 40, 249, 41, 3)
+    s.sv(ENTER + 30, "cs", "general", 0, "set in the middle of the level")
+    s.sv(ENTER + 31, "cs", "light", 1, "az")
+    s.sv(ENTER + 32, "cs", "name", 0, "renamed")
+    s.sv(ENTER + 33, "model", ANIM)
+    s.sv(ENTER + 34, "spawn", KPNP_FIRST, ANIM, 180, 128, 0)
+    s.sv(ENTER + 36, "ps", "stat", STAT_LAYOUTS, 0)
+    s.cl(120, "say first line of the scene")
+    s.prints.append("unnamed: first line of the scene")
+    return s
+
+
+@scene
+def kpnp_stuff() -> Scene:
+    """One stuffed message over KPNP holds a say (the client sends it back with cmd), a bind, a sound to play and an
+    exec: the say reaches the server and comes back as a chat print, the bind and the exec are discarded with a line
+    (the bind is not in the list of binds, the exec's file does not run), and the sound is registered. The message is
+    not played over protocol 32, whose client runs the bind and the exec."""
+    s = new_kpnp(kpnp_stuff, twin=False)
+    s.home_files["kpnp_stuffed.cfg"] = "set kpnp_ran 1\n"
+    s.cl(5, "set kpnp_ran 0")
+    s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay misc/talk.wav\nexec kpnp_stuffed.cfg\n")
+    s.cl(150, "kpnp_ran")
+    s.cl(160, "bindlist")
+    s.cl(170, "soundlist")
+    s.prints += ["unnamed: stuffed say", '"kpnp_ran" is "0"', "  not loaded  : misc/talk.wav"]
+    s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
+    return s
+
+
+@scene
+def kpnp_print_spoof() -> Scene:
+    """A refusal print arrives from an address other than the server's while the client is connecting (host_spoof, a
+    command of the host that puts a connectionless datagram in the client's queue from the given address): the text is
+    shown and the attempt goes on, so the client enters the game over KPNP."""
+    s = new_kpnp(kpnp_print_spoof)
+    for frame in range(3):
+        s.cl(frame, 'host_spoof 10.0.0.9:27910 print "Server is full"')
+    s.cl(150, "host_state")
+    s.prints += ["Server is full", "host_state client 4 server 2"]
+    return s
+
+
+@scene
+def kpnp_rcon() -> Scene:
+    """An rcon command on a KPNP connection reaches this server (its password goes to the address of the server the
+    client is connected to): the server runs echo and the output comes back as a print."""
+    s = new_kpnp(kpnp_rcon)
+    s.cl(5, "set rcon_password kpsecret")
+    s.cl(130, "rcon echo the rcon command reached the server")
+    s.prints.append("the rcon command reached the server")
+    s.never += ["Bad rcon_password", "kpsecret"]
     return s
