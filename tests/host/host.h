@@ -42,6 +42,15 @@ See the GNU General Public License for more details.
 #define HOST_CC		"other"
 #endif
 
+// the extension kphost registers for the game library's probe (tests/game/gamelib.c, KP-RFC 0002): a table with a
+// magic number
+#define HOST_TEST_EXTENSION	"KPTEST_DRAFT_PROBE_1"
+#define HOST_TEST_MAGIC		0x4b505445
+typedef struct
+{
+	int		magic;
+} host_test_extension_t;
+
 struct refexport_s;
 struct entity_s;
 struct refimport_s;

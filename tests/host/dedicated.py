@@ -59,7 +59,8 @@ class Console:
         args = [kingpin]
         for setting in (*SETTINGS, *extra):
             args += ["+set", *setting.split()]
-        env = dict(os.environ, HOME=str(home), LD_LIBRARY_PATH=str(Path(kingpin).parent))
+        # KP_EXTPROBE none: the stub game expects no test extension, since the engine's own program registers none
+        env = dict(os.environ, HOME=str(home), LD_LIBRARY_PATH=str(Path(kingpin).parent), KP_EXTPROBE="none")
         self.proc = subprocess.Popen(  # noqa: S603
             args,
             cwd=game,

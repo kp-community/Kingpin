@@ -99,6 +99,16 @@ void Sys_UnloadGame (void)
 	game_library = NULL;
 }
 
+kp_get_game_extension_base_t Sys_GetGameExtensionBase (void)
+{
+	kp_get_game_extension_base_t	get;
+
+	if (!game_library)
+		return NULL;
+	*(void **)&get = dlsym (game_library, KP_GET_GAME_EXTENSION_BASE_NAME);
+	return get;
+}
+
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)
 {
 	gitrace_getapi_t	get_api = Game_GetAPI;

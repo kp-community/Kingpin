@@ -612,9 +612,12 @@ static qboolean EndServer (void)
 	return !sockets;
 }
 
+static const host_test_extension_t	test_extension = { HOST_TEST_MAGIC };
+
 int main (int argc, char **argv)
 {
 	Options (argc, argv);
+	SV_RegisterExtension (HOST_TEST_EXTENSION, &test_extension);
 	Host_SetHome (home);
 	if (casepath_test)
 		return Host_CasePathThreads (home) ? 1 : 0;

@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the engine services the unit tests' units call (fakes.h): a datagram transport the test controls, a table of cvars, the
-// console text and the error call, the clock
+// console text and the error call, the game library's extension entry point, the clock
 #include "fakes.h"
 
 fake_packet_t	fake_sent[FAKE_MAX_PACKETS];
@@ -28,6 +28,7 @@ int				fake_module_calling = -1;
 void			(*fake_detach) (int module);
 int				fake_detach_count;
 int				fake_frame;
+kp_get_game_extension_base_t	fake_game_extension_base;
 unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
@@ -50,6 +51,7 @@ void Fake_Reset (void)
 	fake_error_armed = 0;
 	fake_module_calling = -1;
 	fake_frame = 0;
+	fake_game_extension_base = NULL;
 	memset (kplog_max, 0, sizeof(kplog_max));		// the log off: a test turns an area on
 	memset (fake_cvars, 0, sizeof(fake_cvars));
 	fake_cvar_count = 0;
@@ -201,6 +203,13 @@ cvar_t *Cvar_Get (char *var_name, char *value, int flags)
 	v->flags = flags;
 	v->value = (float)atof (value);
 	return v;
+}
+
+// ---- the game library: the extension entry point the test gives it ----
+
+kp_get_game_extension_base_t Sys_GetGameExtensionBase (void)
+{
+	return fake_game_extension_base;
 }
 
 // ---- the clock ----
