@@ -53,7 +53,7 @@ int Svkpnp_NextDue (int number)
 	return INT_MAX;
 }
 
-qboolean Svkpnp_Entered (int number)
+qboolean Svkpnp_Plays (int number)
 {
 	return false;
 }

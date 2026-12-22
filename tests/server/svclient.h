@@ -49,13 +49,13 @@ void		Svclient_Shutdown (void);
 typedef enum { SVKPNP_P32, SVKPNP_KPNP, SVKPNP_STOP, SVKPNP_IGNORED } svkpnp_answer_t;
 typedef enum { SVKPNP_LIVE, SVKPNP_ENDED, SVKPNP_AGAIN } svkpnp_state_t;	// AGAIN: the server restarts, connect again
 qboolean		Svkpnp_Available (void);		// false: the option kpnp is refused
-qboolean		Svkpnp_Option (int number, const char *option);	// view=N, window=N, idle, garble, forbid (svkpnp.c); false: not one
+qboolean		Svkpnp_Option (int number, const char *option);	// view=N, idle, garble, forbid (svkpnp.c); false: not one
 void			Svkpnp_Word (int number, size_t request_len, char *word, size_t size);	// a new attempt: " kpnp=1" or ""
 svkpnp_answer_t	Svkpnp_Answer (int number, const char *line, qboolean print, int now);	// a client_connect or print line
 void			Svkpnp_Receive (int number, const byte *data, int len, int now);
 svkpnp_state_t	Svkpnp_Frame (int number, int now);	// sends what is due, takes the library's events
 int				Svkpnp_NextDue (int number);		// INT_MAX: nothing
-qboolean		Svkpnp_Entered (int number);		// it has entered its level and is not leaving: it may send commands
+qboolean		Svkpnp_Plays (int number);		// it has entered its level, is not leaving and is not idle: it sends its input file
 qboolean		Svkpnp_Command (int number, const usercmd_t *cmd, int now);	// false: not sent, ask again
 qboolean		Svkpnp_Console (int number, const char *text);	// a console command for the server; false: ask again
 qboolean		Svkpnp_Userinfo (int number, const char *text);	// a new userinfo; false: ask again

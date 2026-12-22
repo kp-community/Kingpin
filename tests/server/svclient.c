@@ -155,7 +155,7 @@ qboolean Svclient_Option (int number, const char *option)
 	}
 	else if (!strcmp (option, "kpnp") && Svkpnp_Available ())
 		c->kpnp = true;
-	else if (Svkpnp_Available () && Svkpnp_Option (number, option))
+	else if (c->kpnp && Svkpnp_Option (number, option))	// the options of a KPNP client (after the option kpnp)
 		;
 	else if (!strncmp (option, "rejoin=", 7))
 	{
@@ -364,7 +364,7 @@ static void KpnpPlay (int number, int now)
 	svin_item_t		*item;
 	usercmd_t		repeat;
 
-	if (!Svkpnp_Entered (number))
+	if (!Svkpnp_Plays (number))
 	{
 		c->play = INT_MAX;
 		return;
@@ -377,7 +377,7 @@ static void KpnpPlay (int number, int now)
 		if (c->item == c->input.count)
 		{
 			if (!repeat.msec)
-				repeat.msec = 20;
+				repeat.msec = 20;		// MOVE_MSEC of svscenes.py
 			if (!Svkpnp_Command (number, &repeat, now))
 				break;
 			c->play += repeat.msec;
@@ -465,7 +465,7 @@ void Svclient_Frame (int now)
 				c->next = INT_MAX;
 				break;
 			default:
-				if (c->play == INT_MAX && Svkpnp_Entered (n))
+				if (c->play == INT_MAX && Svkpnp_Plays (n))
 					c->play = now;		// it entered in this frame: it plays from now
 				c->next = Svkpnp_NextDue (n);
 				if (c->play < c->next)

@@ -32,10 +32,11 @@ See the GNU General Public License for more details.
  *   closed reason= cause= by_peer= text=
  *   fault ...                                   something the server sent that it should not have
  *
- * The options view=N (it states max_entities N), window=N (it states a window of N bytes), idle (it sends no
- * command), garble (the first INPUT it sends carries a count of commands the protocol does not allow) and forbid (the
- * console command "score 7" leaves as "begin 7", which libkpnp's client will not send itself) show what the server
- * does with a client that asks for little, says nothing or sends what it must not. svkpnp_null.c stands in for this file without libkpnp.
+ * The options view=N (it states max_entities N), idle (it sends no command), garble (the first INPUT it sends carries
+ * a count of commands the protocol does not allow) and forbid (the console commands "score 7" and "invuse 7" leave as
+ * "begin 7" and as "begin 7" with a byte above 0x7e before it, which libkpnp's client will not send itself) show what
+ * the server does with a client that asks for little, says nothing or sends what it must not. svkpnp_null.c stands in
+ * for this file without libkpnp.
  */
 #include <limits.h>
 #include <stdarg.h>
@@ -45,20 +46,17 @@ See the GNU General Public License for more details.
 #include "svclient.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/diag.h"
+#include "kpnp/codec.h"
 
 #define	SK_TABLES		32			// the table numbers a client keeps names for
-#define	SK_CLASSES		64			// the class numbers it keeps kinds for
 #define	SK_LINE			2048		// the longest log line
 #define	SK_ENTITIES		MAX_EDICTS
 #define	SK_SHOWN		12			// the entities of a snapshot a log line names
-#define	SK_FORBIDDEN	"score 7"	// the console command the option forbid sends as ...
-#define	SK_FORBIDDEN_TO	"begin"		// ... this
 
 // the options of a client: what it asks for and what it does to what it sends
 typedef struct
 {
 	int			view;			// max_entities it states (0: the default)
-	int			window;			// the window it states in bytes (0: the default)
 	qboolean	garble;
 	qboolean	forbid;
 	qboolean	idle;			// it sends no command
@@ -71,10 +69,10 @@ typedef struct
 	int				number;
 	skopt_t			opt;
 	qboolean		entered, closing, garbled;
+	unsigned		forbidden;			// the edits of the option forbid it has made (a bit each)
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
-	char			table_name[SK_TABLES][16];
-	byte			class_kind[SK_CLASSES];
+	char			table_name[SK_TABLES][KPNP_NAME_MAX + 1];
 	byte			models[MAX_MODELS], sounds[MAX_SOUNDS];	// the entries of kp.models and kp.sounds it was sent
 	byte			seen[SK_ENTITIES];
 	msgk_player_t	player;
@@ -191,13 +189,12 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->forbid = true;
 	else if (!strcmp (option, "idle"))
 		o->idle = true;
-	else if (!strncmp (option, "view=", 5) || !strncmp (option, "window=", 7))
+	else if (!strncmp (option, "view=", 5))
 	{
-		v = strtol (option + (option[0] == 'v' ? 5 : 7), &end, 10);
-		if (!*end && v > 0 && v < INT_MAX)
-			*(option[0] == 'v' ? &o->view : &o->window) = (int)v;
-		else
+		v = strtol (option + 5, &end, 10);
+		if (*end || v <= 0 || v >= INT_MAX)
 			return false;
+		o->view = (int)v;
 	}
 	else
 		return false;
@@ -219,12 +216,12 @@ static qboolean Create (int number)
 	Destroy (k);
 	k->number = number;
 	k->opt = options[number];
-	// the RFC's defaults (4.5), but what the client's options say
+	// the RFC's defaults (4.5), but what the client's option view says
 	memset (&limits, 0, sizeof(limits));
 	limits.size = sizeof(limits);
 	limits.mtu = 1200;
 	limits.rate = kpnp_rate_of (25000);
-	limits.window = k->opt.window ? (uint64_t)k->opt.window : 65536;
+	limits.window = 65536;
 	limits.max_message = 65536;
 	limits.max_table_bytes = 4194304;
 	limits.max_manifest = 1048576;
@@ -321,8 +318,8 @@ static void CloseWith (skc_t *k, unsigned reason, const char *text)
 
 static void TableEvent (skc_t *k, const kpnp_client_event *ev)
 {
-	char	name[16];
-	size_t	n = ev->u.table.name.len < sizeof(name) - 1 ? ev->u.table.name.len : sizeof(name) - 1;
+	char	name[KPNP_NAME_MAX + 1];
+	size_t	n = ev->u.table.name.len;
 
 	memcpy (name, ev->u.table.name.text, n);
 	name[n] = 0;
@@ -335,12 +332,13 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	const char	*name = ev->u.table_set.table.v < SK_TABLES ? k->table_name[ev->u.table_set.table.v] : "";
 	unsigned	index = ev->u.table_set.index.v;
+	const msgk_table_t	*table = MSG_KpnpTableNamed (name);
 	char		value[56];
 
 	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
-	if (!strcmp (name, "kp.models") && index < MAX_MODELS)
+	if (table && table->first == CS_MODELS && index < MAX_MODELS)
 		k->models[index] = 1;
-	else if (!strcmp (name, "kp.sounds") && index < MAX_SOUNDS)
+	else if (table && table->first == CS_SOUNDS && index < MAX_SOUNDS)
 		k->sounds[index] = 1;
 	Logf (k, "tableset %s %u len=%u %s", name[0] ? name : "unknown", index, (unsigned)ev->u.table_set.value.n, value);
 }
@@ -353,8 +351,6 @@ static void ClassEvent (skc_t *k, const kpnp_client_event *ev)
 	name[ev->u.cls.name.len] = 0;
 	Logf (k, "class id=%u name=%s kind=%llu fields=%u bound=%u", ev->u.cls.id.v, name,
 		(unsigned long long)ev->u.cls.kind, (unsigned)ev->u.cls.field_count, ev->u.cls.bound);
-	if (ev->u.cls.id.v < SK_CLASSES)
-		k->class_kind[ev->u.cls.id.v] = (byte)ev->u.cls.kind;
 	if (!ev->u.cls.bound && ev->u.cls.kind >= 1 && ev->u.cls.kind <= 4)
 	{
 		Fault (k, "class not held");
@@ -452,7 +448,7 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 	r = kpnp_client_snapshot_read (k->client, ev->u.snapshot.number, &out);
 	if (r != KPNP_OK)
 	{
-		Logf (k, "snap n=%llu not read result=%d", (unsigned long long)ev->u.snapshot.number.v, (int)r);
+		Logf (k, "fault snapshot %llu not read result=%d", (unsigned long long)ev->u.snapshot.number.v, (int)r);
 		if (r == KPNP_E_CANNOT_HOLD)
 		{
 			Fault (k, "snapshot cannot be held");
@@ -486,12 +482,10 @@ static void SoundEvent (skc_t *k, const kpnp_client_event *ev)
 
 static void EventEvent (skc_t *k, const kpnp_client_event *ev)
 {
-	unsigned	kind = ev->u.event.cls.v < SK_CLASSES ? k->class_kind[ev->u.event.cls.v] : 0;
-
-	if (kind == KPNP_KIND_EVENT && ev->u.event.row.n >= sizeof(msgk_sound_t))
+	if (ev->u.event.cls.v == MSGK_SOUND)
 		SoundEvent (k, ev);
 	else
-		Logf (k, "event class=%u kind=%u len=%u", ev->u.event.cls.v, kind, (unsigned)ev->u.event.row.n);
+		Logf (k, "event class=%u len=%u", ev->u.event.cls.v, (unsigned)ev->u.event.row.n);
 }
 
 // a unit of protocol 32's messages: their numbers and the texts of those that have one
@@ -621,6 +615,8 @@ static svkpnp_state_t Events (skc_t *k)
 			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
 			if (kpnp_client_enter (k->client, ev.u.ready.serial) == KPNP_OK)
 				k->entered = true;
+			else
+				Fault (k, "enter refused");
 			break;
 		case KPNP_CEV_SNAPSHOT:
 			SnapshotEvent (k, &ev);
@@ -662,79 +658,87 @@ void Svkpnp_Receive (int number, const byte *data, int len, int now)
 
 // ---- what it does to what it sends ----
 
-// the length of the varint at p (0: it does not end before end) and its value
-static size_t Varint (const byte *p, const byte *end, uint64_t *value)
+// the first INPUT with a command gets a count above 32 (the protocol's limit): its body is the level, the newest
+// snapshot, the newest command and the count, each a varint; the count is changed where it lies when it takes one byte
+static qboolean Garble (skc_t *k, byte *body, size_t len)
 {
-	size_t	n;
-
-	*value = 0;
-	for (n = 0; p + n < end && n < 10; n++)
-	{
-		*value |= (uint64_t)(p[n] & 0x7f) << (7 * n);
-		if (!(p[n] & 0x80))
-			return n + 1;
-	}
-	return 0;
-}
-
-// the first INPUT with a command gets a count above 32 (the protocol's limit): the body is read as far as its count,
-// which is changed where it lies when it takes one byte
-static void Garble (skc_t *k, byte *body, size_t len)
-{
-	const byte	*end = body + len;
-	byte		*p = body;
 	uint64_t	v;
-	size_t		n;
+	size_t		at = 0, used;
 	int			i;
 
-	for (i = 0; i < 3; i++)			// the level, the newest snapshot and the newest command
+	for (i = 0; i < 4; i++)
 	{
-		n = Varint (p, end, &v);
-		if (!n)
-			return;
-		p += n;
+		if (kpnp_varint_decode (kpnp_span_of (body + at, len - at), &v, &used) != KPNP_OK)
+			return false;
+		if (i < 3)
+			at += used;
 	}
-	n = Varint (p, end, &v);
-	if (n != 1 || !v)
-		return;
-	*p = 33;
+	if (used != 1 || !v)
+		return false;
+	body[at] = 33;
 	k->garbled = true;
 	Logf (k, "garbled");
+	return true;
+}
+
+// the text of a console command in a datagram that the option forbid changes, the first bytes of it that are changed
+// (the length stays): "begin" is a command that libkpnp's client refuses and the server's library drops, and the same
+// behind a byte above 0x7e, which no input file can hold
+static const struct
+{
+	const char	*text, *to;
+}	forbidden[] =
+{
+	{ "score 7", "begin" },
+	{ "invuse 7", "\xff" "begin" }
+};
+
+static void Forbid (skc_t *k, byte *d, size_t len)
+{
+	size_t	pos, size, to;
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(forbidden) / sizeof(forbidden[0])); i++)
+	{
+		size = strlen (forbidden[i].text);
+		to = strlen (forbidden[i].to);
+		for (pos = 0; pos + size <= len; pos++)
+			if (!memcmp (d + pos, forbidden[i].text, size))
+			{
+				memcpy (d + pos, forbidden[i].to, to);
+				if (!(k->forbidden & 1u << i))
+					Logf (k, "forbidden command sent");
+				k->forbidden |= 1u << i;
+				break;
+			}
+	}
 }
 
 // a datagram about to leave: damaged as the client's options say
 static void Tamper (skc_t *k, byte *d, size_t len)
 {
-	size_t		pos, n, size = strlen (SK_FORBIDDEN);
-	uint64_t	type, length = 0;
-	byte		*end = d + len;
+	kpnp_frame_iter	it;
+	kpnp_msg_view	m;
+	size_t			head = d[0] & KPNP_HEADER_ACK ? KPNP_HEADER_WITH_ACK : KPNP_HEADER_MIN;
 
-	if (k->opt.forbid)
-		for (pos = 0; pos + size <= len; pos++)
-			if (!memcmp (d + pos, SK_FORBIDDEN, size))
-			{
-				memcpy (d + pos, SK_FORBIDDEN_TO, strlen (SK_FORBIDDEN_TO));
-				Logf (k, "forbidden command sent");
-				break;
-			}
-	if (!k->opt.garble || k->garbled || len < 7)
+	if (len < head)
 		return;
-	for (pos = d[0] & 1 ? 14 : 7; pos < len; pos += (size_t)length)
+	if (k->opt.forbid)
+		Forbid (k, d, len);
+	if (!k->opt.garble || k->garbled)
+		return;
+	memset (&it, 0, sizeof(it));
+	it.size = sizeof(it);
+	if (kpnp_frame_begin (&it, kpnp_span_of (d + head, len - head)) != KPNP_OK)
+		return;
+	for (;;)
 	{
-		n = Varint (d + pos, end, &type);
-		if (!n)
+		memset (&m, 0, sizeof(m));
+		m.size = sizeof(m);
+		if (kpnp_frame_next (&it, &m) != KPNP_OK)
 			return;
-		pos += n;
-		n = Varint (d + pos, end, &length);
-		if (!n || length > len - pos - n)
+		if (m.type.v == KPNP_MSG_INPUT && Garble (k, d + (m.body.p - d), m.body.n))
 			return;
-		pos += n;
-		if (type == KPNP_MSG_INPUT)
-		{
-			Garble (k, d + pos, (size_t)length);
-			if (k->garbled)
-				return;
-		}
 	}
 }
 
@@ -776,30 +780,43 @@ int Svkpnp_NextDue (int number)
 
 // ---- what the input file asks it to send ----
 
-qboolean Svkpnp_Entered (int number)
+qboolean Svkpnp_Plays (int number)
 {
 	return sk[number].client && sk[number].entered && !sk[number].closing && !sk[number].opt.idle;
+}
+
+// false: the library has no room now, ask again; any other refusal is said and the item passed over
+static qboolean Sent (skc_t *k, const char *what, kpnp_result r)
+{
+	if (r == KPNP_E_BUFFER)
+		return false;
+	if (r != KPNP_OK)
+		Logf (k, "fault %s refused result=%d", what, (int)r);
+	return true;
 }
 
 qboolean Svkpnp_Command (int number, const usercmd_t *cmd, int now)
 {
 	skc_t		*k = &sk[number];
 	kpnp_cmd_num	num;
+	kpnp_result	r;
 
-	if (!Svkpnp_Entered (number) || kpnp_client_command (k->client, cmd, Time (now), &num) != KPNP_OK)
+	if (!Svkpnp_Plays (number))
 		return false;
-	k->sent = num.v;
-	return true;
+	r = kpnp_client_command (k->client, cmd, Time (now), &num);
+	if (r == KPNP_OK)
+		k->sent = num.v;
+	return Sent (k, "command", r);
 }
 
 qboolean Svkpnp_Console (int number, const char *text)
 {
-	return Svkpnp_Entered (number) && kpnp_client_console (sk[number].client, text) == KPNP_OK;
+	return Svkpnp_Plays (number) && Sent (&sk[number], "console command", kpnp_client_console (sk[number].client, text));
 }
 
 qboolean Svkpnp_Userinfo (int number, const char *text)
 {
-	return Svkpnp_Entered (number) && kpnp_client_userinfo (sk[number].client, text) == KPNP_OK;
+	return Svkpnp_Plays (number) && Sent (&sk[number], "user info", kpnp_client_userinfo (sk[number].client, text));
 }
 
 void Svkpnp_Close (int number)

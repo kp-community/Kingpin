@@ -222,6 +222,33 @@ class Scenario:
         self.sv(0, "features", GMF_VARIABLE_FPS)
         self.expect_nocon("runs at 10")
 
+    def expect_log(self, *texts: str) -> None:
+        """an event of the server's structured log (last-run.log, from the event's name on: the server's kpnp.closed is
+        there and never on the console) has all of texts in it"""
+        self.expects.append("expect log " + " ".join(f'"{t}"' for t in texts))
+
+    def expect_no_log(self, *texts: str) -> None:
+        """no event of the structured log has all of texts in it"""
+        self.expects.append("expect nolog " + " ".join(f'"{t}"' for t in texts))
+
+    def expect_log_count(self, count: int, *texts: str) -> None:
+        """exactly count events of the structured log have all of texts in it"""
+        self.expects.append(f"expect log_count {count} " + " ".join(f'"{t}"' for t in texts))
+
+    def expect_server_clean(self, name: str) -> None:
+        """the server's event for the end of name's KPNP connection holds no snapshot or event it dropped, and no event
+        of any connection holds a class or value that could not be held or a fault of the library's"""
+        self.expect_log("kpnp.closed", f"client={name}", "snaps_dropped=0", "events_dropped=0")
+        for text in ("CANNOT_HOLD", "OWN_FAULT", "cause=7"):
+            self.expect_no_log("kpnp.closed", text)
+
+    def expect_left(self, number: int) -> None:
+        """KPNP client number left with its own CLOSE, which its library counted, and the server's event says so"""
+        self.expect_kpnp(number, "kpnp_stats snaps_received=")
+        self.expect_kpnp(number, "closed reason=0 cause=2")
+        self.expect_log("kpnp.closed", f"client=bot{number:02d}", "reason=0", "cause=1", "by_peer=1")
+        self.expect_server_clean(f"bot{number:02d}")
+
     def expect_gaps(self, number: int) -> None:
         """client number is not held to being sent a datagram in every ten server frames"""
         self.expects.append(f"expect {number} gaps")
@@ -1444,6 +1471,7 @@ def kpnp_map_change() -> Scenario:
     s.expect_kpnp(1, "level serial=1 map=gen_rooms2")
     s.expect_kpnp_count(1, "closed reason=6", 2)
     s.expect_kpnp_count(1, "ready serial=1", 3)
+    s.expect_log_count(2, "kpnp.closed", "client=bot01", "reason=6", "cause=2")  # the gamemap and the map
     s.expect(1, "spawned", 4500)
     s.expect(1, "spawned", 8500)
     s.expect(2, "spawned", 4500)
@@ -1565,6 +1593,7 @@ def kpnp_play_game(s: Scenario) -> None:
     s.sv(30, "spawn", first + 1, BALL, 160, 100, 0)  # a model no configuration string held
     s.sv(32, "sound", first, 1, "gen/beep.wav", 1, 1, 0)  # a sound none held
     s.sv(33, "sound", 1, 2, "gen/beep.wav", 1, 1, 0)
+    s.sv(35, "psound", 160, 64, 24, 0, "gen/beep.wav", 1, 1)  # a sound from no entity
     s.sv(34, "center", '"centre for the first client"')
     s.sv(36, "print", 1, '"a print for everyone"')
     s.sv(38, "layout", '"xv 0 yv 0 string layout"')
@@ -1591,6 +1620,7 @@ def kpnp_play_expects(s: Scenario) -> None:
     s.expect_kpnp(1, f"gone e={first + 1}")
     s.expect_kpnp(1, f"event sound entity={first} ")
     s.expect_kpnp(1, "event sound entity=1 ")
+    s.expect_kpnp(1, "event sound entity=0 ")
     s.expect_kpnp(1, "legacy msgs=17 center=centre for the first client")
     s.expect_no_kpnp(1, "legacy msgs=17 center=centre for the second client")
     s.expect_kpnp(1, "legacy msgs=12 print=a print for everyone")
@@ -1598,12 +1628,8 @@ def kpnp_play_expects(s: Scenario) -> None:
     s.expect_kpnp(1, "legacy msgs=5 layout=xv 0 yv 0 string layout")
     s.expect_kpnp(1, "legacy msgs=6")
     s.expect_kpnp(1, "stats 1=33 2=44")
-    s.expect_kpnp(1, "kpnp_stats snaps_received=")
-    s.expect_kpnp(1, "closed reason=0")
+    s.expect_left(1)
     s.expect_clean(1)
-    s.expect_con("kpnp.closed", "reason=0")
-    for text in ("SNAP_DROPPED", "CANNOT_HOLD", "FAULT"):
-        s.expect_no_con("kpnp.closed", text)
     s.expect(1, "spawned", 3000)
     s.expect(2, "spawned", 3000)
     s.expect(1, "free", 7500)
@@ -1613,17 +1639,17 @@ def kpnp_play_expects(s: Scenario) -> None:
 
 @scenario
 def kpnp_input() -> Scenario:
-    """A KPNP client sends ten commands with an impulse each, among moves, while some of its datagrams are lost,
-    repeated and swapped. The game prints each impulse to the client (`cmdlog 1`): each is applied once and in order,
-    though the library sends the commands before the newest again in every datagram and the network repeats some. The
-    newest command the server has applied, which each snapshot carries, never goes back and is never above the
-    newest the client has sent."""
+    """A KPNP client sends ten commands with an impulse each (11 to 20), among moves, while some of its datagrams are
+    lost, repeated and swapped. The game prints each impulse to the client (`cmdlog 1`): each is applied once and in
+    order, though the library sends the commands before the newest again in every datagram and the network repeats
+    some. The newest command the server has applied, which each snapshot carries, never goes back and is never above
+    the newest the client has sent."""
     s = new(kpnp_input, 7000)
     s.set("sv_kpnp", "1")
     k = s.client(500, 6000, options=("kpnp",))
-    for n in range(1, 11):
+    for n in range(11, 21):  # two digits each, so that no text starts another
         k.impulse(n)
-        k.move(80, fwd=3 * n)
+        k.move(80, fwd=3 * (n - 10))
     k.move(3000)
     s.sv(0, "cmdlog", 1)
     s.net("drop c2s 1 30")
@@ -1631,11 +1657,11 @@ def kpnp_input() -> Scenario:
         s.net(f"dup c2s 1 {position}")
     s.net("swap c2s 1 70 71")
     s.expect_kpnp(1, "accepted")
-    s.expect_kpnp_order(1, *(f"legacy msgs=12 print=impulse {n}" for n in range(1, 11)))
-    for n in range(1, 11):
+    s.expect_kpnp_order(1, *(f"legacy msgs=12 print=impulse {n}" for n in range(11, 21)))
+    for n in range(11, 21):
         s.expect_kpnp_count(1, f"legacy msgs=12 print=impulse {n}", 1)
     s.expect_kpnp(1, "snap n=")
-    s.expect_kpnp(1, "kpnp_stats snaps_received=")
+    s.expect_left(1)
     s.expect_clean(1)
     s.expect(1, "spawned", 3000)
     s.expect_gaps(1)
@@ -1650,7 +1676,7 @@ def kpnp_configstring() -> Scenario:
     reaches it twice, in order."""
     s = new(kpnp_configstring, 6000)
     s.set("sv_kpnp", "1")
-    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(500, 5000, options=("kpnp",)).move(MOVE_MSEC)
     s.sv(30, "spawn", s.first, BALL, 160, 64, 0)
     s.sv(35, "cs", "general", 3, '"first value"')
     s.sv(40, "cs", "general", 3, '"second value"')
@@ -1662,33 +1688,45 @@ def kpnp_configstring() -> Scenario:
     s.expect_kpnp(1, "tableset kp.lightstyles 2 len=3 abc")
     s.expect_kpnp(1, f"seen e={s.first} ")
     s.expect_kpnp(1, f"event sound entity={s.first} ")
+    # an entry of each table arrives after the first snapshot, so after the client entered, and before its use
+    s.expect_kpnp_order(1, "snap n=", "tableset kp.models ", f"seen e={s.first} ")
+    s.expect_kpnp_order(1, "snap n=", "tableset kp.sounds ", f"event sound entity={s.first} ")
+    s.expect_kpnp_order(1, "snap n=", "tableset kp.general 3 len=11 first value")
+    s.expect_left(1)
     s.expect_clean(1)
-    s.expect(1, "spawned", 5500)
+    s.expect(1, "spawned", 4500)
+    s.expect(1, "free", 5400)
     s.expect_gaps(1)
     return s
 
 
 @scenario
 def kpnp_signon_cmd() -> Scenario:
-    """A KPNP client sends the console command "begin", which protocol 32 uses to sign on, and then "players". (The
-    library's client refuses "begin" itself, so the scripted client changes the text of another command in the datagram
-    as it leaves.) The server's library ignores "begin" and counts it; the game is called for "players" only, which it
-    answers, and the client stays."""
+    """A KPNP client sends the console command "begin", which protocol 32 uses to sign on, in two forms, and then
+    "players". (The library's client refuses "begin" itself, so the scripted client changes the text of two other
+    commands in the datagram as it leaves: "score 7" to "begin 7", and "invuse 7" to "begin 7" behind a byte above 0x7e,
+    which no input file holds.) The server's library ignores the plain form and counts it, exactly once: that is what
+    shows the command reached no engine or game call. The high-byte form is asserted safe only (the server stays up
+    and answers "players"), so that the expectations hold whichever way the protocol settles it; the library does not
+    count it. The client leaves with its CLOSE."""
     s = new(kpnp_signon_cmd, 5000)
     s.set("sv_kpnp", "1")
-    k = s.client(500, options=("kpnp", "forbid"))
+    k = s.client(500, 4500, options=("kpnp", "forbid"))
     k.move(1000)
     k.cmd("score 7")
+    k.move(500)
+    k.cmd("invuse 7")
     k.move(500)
     k.cmd("players")
     k.move(2000)
     s.expect_kpnp(1, "accepted")
-    s.expect_kpnp(1, "forbidden command sent")
+    s.expect_kpnp_count(1, "forbidden command sent", 2)
     s.expect_kpnp(1, "legacy msgs=12 print=1 bot01")
-    s.expect_no_kpnp(1, "legacy msgs=12 print=Unknown command")
-    s.expect_no_kpnp(1, "closed reason=1")
+    s.expect_left(1)
+    s.expect_log("kpnp.closed", "client=bot01", "FORBIDDEN_CMD=1")
     s.expect_clean(1)
-    s.expect(1, "spawned", 4500)
+    s.expect(1, "spawned", 4000)
+    s.expect(1, "free", 4900)
     s.expect_gaps(1)
     return s
 
@@ -1697,13 +1735,16 @@ def kpnp_signon_cmd() -> Scenario:
 def kpnp_view_cut() -> Scenario:
     """Two KPNP clients, one stating that it holds 64 entities, play in a level with an entity numbered 70. The game
     plays a sound from entity 70 and one from the first entity after the clients. The first client is sent no entity
-    numbered 64 or above and no sound from one, and stays connected; the second is sent both."""
+    numbered 64 or above and no sound from one (entity 63 is sent, 64 is not), and stays connected; the second is sent
+    both."""
     s = new(kpnp_view_cut, 6000)
     s.set("sv_kpnp", "1")
     s.client(500, 5000, options=("kpnp", "view=64")).move(MOVE_MSEC)
     s.client(700, 5000, options=("kpnp",)).move(MOVE_MSEC)
     s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
     s.sv(0, "spawn", 70, BALL, 180, 64, 0)
+    s.sv(0, "spawn", 63, BOX, 170, 64, 0)  # the last number the first client holds
+    s.sv(0, "spawn", 64, BOX, 190, 64, 0)  # the first it does not
     s.sv(30, "sound", s.first, 1, "gen/low.wav", 1, 1, 0)
     s.sv(31, "sound", 70, 1, "gen/high.wav", 1, 1, 0)
     for number in (1, 2):
@@ -1712,7 +1753,11 @@ def kpnp_view_cut() -> Scenario:
         s.expect_kpnp(number, f"event sound entity={s.first} ")
         s.expect_clean(number)
         s.expect_gaps(number)
-        s.expect_kpnp(number, "closed reason=0")
+        s.expect_left(number)
+    s.expect_kpnp(1, "seen e=63 ")
+    s.expect_no_kpnp(1, "seen e=64 ")
+    s.expect_kpnp(2, "seen e=63 ")
+    s.expect_kpnp(2, "seen e=64 ")
     s.expect_kpnp(2, "seen e=70 ")
     s.expect_kpnp(2, "event sound entity=70 ")
     s.expect_no_kpnp(1, "seen e=70 ")
@@ -1735,7 +1780,7 @@ def kpnp_garbled() -> Scenario:
     s.expect_kpnp(1, "accepted")
     s.expect_kpnp(1, "garbled")
     s.expect_kpnp(1, "closed reason=1")
-    s.expect_con("kpnp.closed", "reason=1")
+    s.expect_log("kpnp.closed", "client=bot01", "reason=1", "cause=3", "INPUT_BAD=1")
     s.expect(1, "free", 3500)
     s.expect(2, "spawned", 4500)
     s.expect_gaps(1)
@@ -1744,18 +1789,18 @@ def kpnp_garbled() -> Scenario:
 
 @scenario
 def kpnp_overflow() -> Scenario:
-    """The game sends a KPNP client more reliable text in one frame than its connection can hold (it states the least
-    window the protocol allows): the server drops the client at the send, printing that it overflowed, as it does a
-    protocol 32 client whose reliable buffer is full; the game's calls that sent the text return, and the game and the
-    protocol 32 client beside it play on."""
+    """The game sends a KPNP client more reliable text in one frame than the server's queue for it can hold: the server
+    drops the client at the send, printing that it overflowed, as it does a protocol 32 client whose reliable buffer
+    is full; the game's calls that sent the text return, and the game and the protocol 32 client beside it play on."""
     s = new(kpnp_overflow, 6000)
     s.set("sv_kpnp", "1")
-    s.client(500, options=("kpnp", "window=4096")).move(MOVE_MSEC)
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
     s.client(700).move(MOVE_MSEC)
-    for _ in range(20):
+    for _ in range(40):  # 8,000 prints: twice what the queue holds
         s.sv(30, "flood", 1, 200, '"a line of sixty characters to fill the reliable message buffer"')
     s.expect_kpnp(1, "accepted")
-    s.expect_con("overflowed")
+    s.expect_con("bot01 overflowed")
+    s.expect_kpnp(1, "closed reason=0 cause=1")
     s.expect(1, "spawned", 2500)
     s.expect(1, "free", 4500)
     s.expect(2, "spawned", 5500)
