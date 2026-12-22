@@ -1,0 +1,20 @@
+# libkpnp, the Kingpin Network Protocol library (KP-RFC 0003), built into the engine when KP_KPNP_DIR names a checkout of
+# it. Empty (the default) leaves it out.
+# Include after cmake/compiler.cmake. KP_KPNP_LIBRARIES is what a target that has it links (empty without the library).
+
+set(KP_KPNP_DIR "" CACHE PATH "A libkpnp checkout to build the KPNP server into the engine (empty: without KPNP)")
+
+if(KP_KPNP_DIR)
+	# The library takes the engine's code generation (it is part of the shipped binary) but not its warning flags: it
+	# sets stricter ones on its own targets, and MSVC warns when /W4 overrides /W3. The warning flags are one entry of
+	# the directory's options (cmake/compiler.cmake), left out while the library is added.
+	get_directory_property(_kp_opts COMPILE_OPTIONS)
+	string(REPLACE ";${KP_WARNING_OPTIONS}" "" _kp_lib_opts "${_kp_opts}")
+	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kp_lib_opts}")
+	add_subdirectory("${KP_KPNP_DIR}" "${CMAKE_BINARY_DIR}/kpnp" EXCLUDE_FROM_ALL)
+	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kp_opts}")
+	message(STATUS "libkpnp: ${KP_KPNP_DIR}")
+	set(KP_KPNP_LIBRARIES kpnp::kpnp)
+else()
+	set(KP_KPNP_LIBRARIES "")
+endif()

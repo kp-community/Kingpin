@@ -70,6 +70,7 @@ add_dependencies(kphost kp_buildid)
 # the downstream modules' engine files, which the engine's list of calls names (cmake/downstream.cmake)
 kp_downstream_test_host(kphost ENGINE)
 target_link_libraries(kphost PRIVATE kpsvclient m ${CMAKE_DL_LIBS} Threads::Threads)
+target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})
 set_target_properties(kphost PROPERTIES C_VISIBILITY_PRESET hidden RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 # the stub game as a game library of its own, which server.game_library and host.dedicated_console load
 add_library(kpgame MODULE ../game/game.c ../game/gamelib.c ../../game/q_shared.c)

@@ -168,6 +168,12 @@ functions and the calls in `qcommon/kpmodule.h` (`kpmodule_t`, `refmodule_t`, `K
 source-stable: a change comes with an entry in the change section of `DOWNSTREAM.md`. A module's files and icon lie
 inside its folder; its include folders may lie anywhere.
 
+### The KPNP library
+
+The configure option `KP_KPNP_DIR` names a checkout of libkpnp, the library of the Kingpin Network Protocol
+(KP-RFC 0003), and builds it into the engine and the test host. libkpnp is not published yet. The option is empty by
+default, and the engine is then built without it. The library takes the engine's code generation flags and keeps its own warning flags.
+
 ## Release
 
 The Windows installer, `community-kingpin.msi`, holds both Windows builds and installs them into the player's Kingpin

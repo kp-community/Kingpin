@@ -6,6 +6,7 @@ add_library(kpsvclient STATIC svclient.c svin.c)
 target_compile_definitions(kpsvclient PRIVATE $<TARGET_PROPERTY:kingpin,COMPILE_DEFINITIONS>)
 target_include_directories(kpsvclient PRIVATE $<TARGET_PROPERTY:kingpin,INCLUDE_DIRECTORIES>)
 add_dependencies(kpsvclient kp_buildid)
+target_link_libraries(kpsvclient PRIVATE ${KP_KPNP_LIBRARIES})
 
 set(_svplay "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svplay.py")
 set(_game "${CMAKE_CURRENT_BINARY_DIR}/../host/game")

@@ -15,6 +15,8 @@
 # builds file for file). -DKP_BUILD_TESTS=ON builds the tests (tests/CMakeLists.txt); ctest runs them.
 # -DKP_DOWNSTREAM_DIRS=<folder>[;<folder>...] builds the modules of another project into both programs
 # (cmake/downstream.cmake); empty by default.
+# -DKP_KPNP_DIR=<folder> builds libkpnp, the KPNP protocol library, from a checkout of it into the engine
+# (cmake/kpnp.cmake); empty by default.
 
 cmake_minimum_required(VERSION 3.28)
 project(kingpin LANGUAGES C)
@@ -24,6 +26,7 @@ option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OF
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
 include(cmake/downstream.cmake)
+include(cmake/kpnp.cmake)
 kp_downstream_read()
 
 # 3.2.12 is the first SDL3 whose wheel events count whole clicks
@@ -121,6 +124,7 @@ kp_downstream_program(ENGINE "${KP_GEN_DIR}/kp_modules.h")
 kp_downstream_identity_header("${KP_GEN_DIR}/kp_identity.h" "${CMAKE_CURRENT_SOURCE_DIR}/win32/kingpin.rc")
 # SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
 target_link_libraries(kingpin PRIVATE SDL3::SDL3)
+target_link_libraries(kingpin PRIVATE ${KP_KPNP_LIBRARIES})
 if(WIN32)
 	# SDL3.dll is delay-loaded, under its new name: Sys_Init loads KP_SDL_FILE, and win32/sys_sdldll.c points the
 	# delay-load at it

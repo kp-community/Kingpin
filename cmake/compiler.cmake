@@ -7,6 +7,7 @@
 # keywords), -O2 -g whatever CMAKE_BUILD_TYPE says, and code generation kept close to MSVC's: no type-based alias
 # analysis (the code reads floats through int pointers), no fused multiply-add (/fp:precise does not contract either),
 # signed overflow wraps. No -ffast-math.
+# KP_WARNING_OPTIONS: the warning flags alone, which cmake/kpnp.cmake keeps out of libkpnp (it sets its own).
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _cfg)
 if(MSVC)
@@ -47,8 +48,10 @@ if(MSVC)
 	# Warnings: level 3 without the four the Quake II code base trips over everywhere (implicit float / double / int
 	# narrowing, signed / unsigned compares, the CRT's "unsafe function" notices). The builds must stay free of warnings:
 	# fix the code rather than adding to this list.
+	set(KP_WARNING_OPTIONS "$<$<COMPILE_LANGUAGE:C>:/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
 	add_compile_options(
-		"$<$<COMPILE_LANGUAGE:C>:/std:c11;/experimental:c11atomics;/O2;/Oi;/GL;/GS${_kp_arch_c};/fp:precise;/Brepro;/W3;/wd4244;/wd4305;/wd4018;/wd4996${_kp_arch_wd}>")
+		"$<$<COMPILE_LANGUAGE:C>:/std:c11;/experimental:c11atomics;/O2;/Oi;/GL;/GS${_kp_arch_c};/fp:precise;/Brepro>"
+		"${KP_WARNING_OPTIONS}")
 	add_compile_definitions(
 		"$<$<COMPILE_LANGUAGE:C>:NDEBUG;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_DEPRECATE>")
 	# /MANIFEST:NO: no embedded manifest, which would change how Windows treats the binaries
@@ -66,10 +69,11 @@ else()
 	#   -Wmissing-field-initializers   tables written as { value, 0 } or { 0 }
 	#   -Wmissing-braces               arrays of vectors initialised as one flat list of numbers
 	# The builds must stay free of warnings: fix the code rather than adding to this list.
+	set(KP_WARNING_OPTIONS
+		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-sign-compare;-Wno-unused-parameter;-Wno-missing-field-initializers;-Wno-missing-braces>")
 	add_compile_options(
 		"$<$<COMPILE_LANGUAGE:C>:-O2;-g;-fno-strict-aliasing;-ffp-contract=off;-fwrapv>"
-		"$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Wno-sign-compare;-Wno-unused-parameter>"
-		"$<$<COMPILE_LANGUAGE:C>:-Wno-missing-field-initializers;-Wno-missing-braces>")
+		"${KP_WARNING_OPTIONS}")
 	add_compile_definitions("$<$<COMPILE_LANGUAGE:C>:NDEBUG>")
 
 	# KP_SANITIZE is also read by ref_gl/CMakeLists.txt
