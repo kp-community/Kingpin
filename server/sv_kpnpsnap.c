@@ -14,10 +14,100 @@ See the GNU General Public License for more details.
 */
 /*
 sv_kpnpsnap.c: what the server tells libkpnp of the level and the world for its KPNP clients (KP-RFC 0003): the level's
-declarations, then a tick of the world each frame and each client's view of it. So far a level declares its tables and
-classes only, and nothing else is sent. Compiled only in a build with libkpnp.
+declarations (its tables, its classes, the configuration strings set so far and the baselines), then a tick of the world
+each frame and each client's view of it. Compiled only in a build with libkpnp.
 */
+#include <assert.h>
 #include "sv_kpnp.h"
+
+// the world of the newest tick, one row for every viewer, and each entity's class (0: not in the world)
+static msgk_entity_t	svk_world[MAX_EDICTS];
+static kpnp_class_id	svk_class_of[MAX_EDICTS];
+
+// the frame number of the newest tick stored in this level, -1 for none
+static int				svk_last_tick;
+
+// what a result of the level has told the console so far: each is said once a level
+enum
+{
+	SVK_TOLD_TICK_RANGE = 1,
+	SVK_TOLD_SNAP_RANGE = 2,
+	SVK_TOLD_NOMEM = 4,
+	SVK_TOLD_BUG = 8
+};
+static unsigned			svk_told;
+
+// true the first time in a level that what has been told
+static qboolean SVK_FirstTime (unsigned what)
+{
+	if (svk_told & what)
+		return false;
+	svk_told |= what;
+	return true;
+}
+
+// what SV_BuildClientFrame sends of an entity before it looks at a viewer
+static qboolean SVK_Visible (const entity_state_t *s, int svflags)
+{
+	if (svflags & SVF_NOCLIENT)
+		return false;
+	return s->num_parts || s->modelindex || s->effects || s->sound || s->event;
+}
+
+// what a level's baseline holds: an entity with a model, parts, an effect or a sound
+static qboolean SVK_HasBaseline (const entity_state_t *s)
+{
+	return s->num_parts || s->modelindex || s->effects || s->sound;
+}
+
+// the configuration string index as its table's entry (the table's length bound included: a longer string is refused)
+static kpnp_result SVK_SetEntry (kpnp_server *svk, int index)
+{
+	const msgk_table_t	*t;
+	const char			*value;
+	int					entry;
+
+	t = MSG_KpnpTableOf (index, &entry);
+	if (!t)
+		return KPNP_OK;
+	value = sv.configstrings[index];
+	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
+		kpnp_span_of (value, strnlen (value, (size_t)t->length + 1)));
+}
+
+static kpnp_result SVK_DeclareStrings (kpnp_server *svk)
+{
+	kpnp_result	r;
+	int			i;
+
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		if (!sv.configstrings[i][0])
+			continue;
+		r = SVK_SetEntry (svk, i);
+		if (r != KPNP_OK)
+			return r;
+	}
+	return KPNP_OK;
+}
+
+static kpnp_result SVK_DeclareBaselines (kpnp_server *svk)
+{
+	msgk_entity_t	row;
+	kpnp_result		r;
+	int				e;
+
+	for (e = 1; e < ge->num_edicts; e++)
+	{
+		if (!SVK_HasBaseline (&sv.baselines[e]))
+			continue;
+		MSG_KpnpEntityRow (&row, &sv.baselines[e]);
+		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
+		if (r != KPNP_OK)
+			return r;
+	}
+	return KPNP_OK;
+}
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk)
 {
@@ -26,26 +116,163 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk)
 	size_t					num_tables, num_classes;
 	kpnp_result				r;
 
+	svk_last_tick = -1;
+	svk_told = 0;
+
 	// the tables first: the classes' index fields name them (7.2)
 	tables = MSG_KpnpTableDescs (&num_tables);
 	classes = MSG_KpnpClasses (&num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);
+	if (r == KPNP_OK)
+		r = SVK_DeclareStrings (svk);
+	if (r == KPNP_OK)
+		r = SVK_DeclareBaselines (svk);
 	return r;
 }
 
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 {
-	return KPNP_E_NOT_IMPLEMENTED;
+	kpnp_result	r;
+
+	r = SVK_SetEntry (svk, index);
+	if (r != KPNP_OK)
+		Com_DPrintf ("KPNP: configuration string %i could not be set (%d)\n", index, r);
+	return r;
+}
+
+// the rows and classes of the world: an entity with nothing to show is not in it
+static void SVK_PackWorld (void)
+{
+	const edict_t	*ent;
+	int				e;
+
+	memset (svk_class_of, 0, sizeof(svk_class_of));
+	for (e = 1; e < ge->num_edicts; e++)
+	{
+		ent = EDICT_NUM (e);
+		if (!SVK_Visible (&ent->s, ent->svflags))
+			continue;
+		MSG_KpnpEntityRow (&svk_world[e], &ent->s);
+		svk_class_of[e] = kpnp_class_id_of (MSGK_ENTITY);
+	}
+}
+
+static void SVK_TickResult (kpnp_result r)
+{
+	switch (r)
+	{
+	case KPNP_OK:
+		break;
+	case KPNP_E_RANGE:
+		if (SVK_FirstTime (SVK_TOLD_TICK_RANGE))
+			Com_Printf ("KPNP: the game set a value of an entity that KPNP cannot send: no snapshot is sent until it does not\n");
+		break;
+	case KPNP_E_NOMEM:
+		if (SVK_FirstTime (SVK_TOLD_NOMEM))
+			Com_Printf ("KPNP: the tick store budget is too small for this level\n");
+		break;
+	default:
+		if (SVK_FirstTime (SVK_TOLD_BUG))
+			Com_Printf ("KPNP: the tick of frame %i was refused (%d)\n", sv.framenum, r);
+		break;
+	}
 }
 
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk)
 {
-	return KPNP_E_NOT_IMPLEMENTED;
+	kpnp_rows	world;
+	kpnp_result	r;
+
+	if (sv.framenum <= svk_last_tick)
+		return KPNP_OK;
+	svk_last_tick = sv.framenum;
+
+	SVK_PackWorld ();
+	memset (&world, 0, sizeof(world));
+	world.size = sizeof(world);
+	world.base = svk_world;
+	world.stride = sizeof(svk_world[0]);
+	world.class_of = svk_class_of;
+	world.count = (size_t)ge->max_edicts;
+	r = kpnp_server_tick (svk, kpnp_tick_of ((uint64_t)sv.framenum), &world);
+	SVK_TickResult (r);
+	return r;
+}
+
+// the numbers of the frame's entities that the client can hold, in rising order as the frame lists them
+static size_t SVK_ViewList (const client_t *cl, const client_frame_t *frame, kpnp_entity *visible)
+{
+	size_t	count;
+	int		i, number;
+
+	count = 0;
+	for (i = 0; i < frame->num_entities; i++)
+	{
+		number = svs.client_entities[(frame->first_entity + i) % svs.num_client_entities].number;
+		if ((uint32_t)number >= cl->kpnp.max_entities)
+			break;
+		assert (!count || number > (int)visible[count - 1].v);
+		visible[count++] = kpnp_entity_of ((uint32_t)number);
+	}
+	return count;
+}
+
+static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
+{
+	switch (r)
+	{
+	case KPNP_OK:
+	case KPNP_E_CLOSED:
+	case KPNP_E_STATE:
+	case KPNP_E_BUFFER:
+		break;
+	case KPNP_E_NOMEM:
+		if (SVK_FirstTime (SVK_TOLD_NOMEM))
+			Com_DPrintf ("KPNP: the tick store budget is too small for the snapshot of %s\n", cl->name);
+		break;
+	case KPNP_E_RANGE:
+		if (SVK_FirstTime (SVK_TOLD_SNAP_RANGE))
+			Com_Printf ("KPNP: the state of %s holds a value that KPNP cannot send: it gets no snapshot while it does\n",
+				cl->name);
+		break;
+	default:
+		if (SVK_FirstTime (SVK_TOLD_BUG))
+			Com_Printf ("KPNP: the snapshot of %s was refused (%d)\n", cl->name, r);
+		break;
+	}
 }
 
 kpnp_result SV_KpnpWriteSnapshot (kpnp_server *svk, client_t *cl)
 {
-	return KPNP_E_NOT_IMPLEMENTED;
+	static kpnp_entity	visible[MAX_EDICTS];
+	msgk_player_t		player;
+	kpnp_view			view;
+	const client_frame_t	*frame;
+	kpnp_conn_id		id;
+	bool				due;
+	kpnp_result			r;
+
+	id = kpnp_conn_id_of (cl->kpnp.id);
+	due = false;
+	r = kpnp_server_snapshot_due (svk, id, kpnp_time_of (0), &due);
+	if (r != KPNP_OK || !due)
+		return r;
+
+	SV_BuildClientFrame (cl);
+	frame = &cl->frames[sv.framenum & UPDATE_MASK];
+	MSG_KpnpPlayerRow (&player, &frame->ps);
+
+	memset (&view, 0, sizeof(view));
+	view.size = sizeof(view);
+	view.player_class = kpnp_class_id_of (MSGK_PLAYER);
+	view.input_applied = kpnp_cmd_num_of (cl->kpnp.input_applied);
+	view.player_row = &player;
+	view.vis = kpnp_span_of (frame->areabits, (size_t)frame->areabytes);
+	view.visible = visible;
+	view.visible_count = SVK_ViewList (cl, frame, visible);
+	r = kpnp_server_snapshot (svk, id, &view);
+	SVK_SnapshotResult (r, cl);
+	return r;
 }
