@@ -1240,39 +1240,6 @@ static void RM_SetCpuPose (rmodel_t *rm, entity_t *ent, const rmg_draw_t *draw, 
 	}
 }
 
-// one colour for the whole model: pose vertex 3 lit by the model lights (its posed normal, else the blend of its frames'
-// table normals by backlerp); for the back faces of double-sided materials the same vertex with the normal reversed
-static void RM_ShadeBackFaces (const rm_props_t *props, rmg_draw_t *draw, const float *normal);
-
-static void RM_ShadeOneColour (const rmodel_t *rm, const entity_t *ent, rmg_draw_t *draw, float backlerp)
-{
-	const rm_props_t	*props = &rm->props;
-	const int			n = rm->num_poseverts, lit_vert = n > 3 ? 3 : 0;
-	float				normal[3];
-	int					c;
-
-	if (draw->posed)
-		VectorCopy (draw->posed->nrm[lit_vert], normal);
-	else
-	{
-		const float	*dir_a = RM_TableNormal (rm->vframes[(size_t)ent->frame * n + lit_vert].lightnormalindex);
-		const float	*dir_b = RM_TableNormal (rm->vframes[(size_t)ent->oldframe * n + lit_vert].lightnormalindex);
-
-		for (c = 0; c < 3; c++)
-			normal[c] = dir_a[c] * (1.0f - backlerp) + dir_b[c] * backlerp;
-		VectorNormalize (normal);
-	}
-	ML_VertexLightNormal (lit_vert, normal);
-	VectorCopy (OutVertexColors[lit_vert], shadelight);
-	if (props->differs & RMP_D_RGB)
-		for (c = 0; c < 3; c++)
-			shadelight[c] *= props->rgb[c];
-	draw->light = RMG_LIGHT_CONST;
-	VectorCopy (shadelight, draw->shade);
-	if (rm->num_materials > 0)
-		RM_ShadeBackFaces (props, draw, normal);
-}
-
 // the back faces of double-sided materials: RM_ShadeOneColour's vertex with the normal reversed, into draw->shade_b
 static void RM_ShadeBackFaces (const rm_props_t *props, rmg_draw_t *draw, const float *normal)
 {
@@ -1303,6 +1270,37 @@ static void RM_ShadeBackFaces (const rm_props_t *props, rmg_draw_t *draw, const 
 	for (c = 0; c < 3; c++)
 		if (props->differs & RMP_D_RGB)
 			draw->shade_b[c] *= props->rgb[c];
+}
+
+// one colour for the whole model: pose vertex 3 lit by the model lights (its posed normal, else the blend of its frames'
+// table normals by backlerp); for the back faces of double-sided materials the same vertex with the normal reversed
+static void RM_ShadeOneColour (const rmodel_t *rm, const entity_t *ent, rmg_draw_t *draw, float backlerp)
+{
+	const rm_props_t	*props = &rm->props;
+	const int			n = rm->num_poseverts, lit_vert = n > 3 ? 3 : 0;
+	float				normal[3];
+	int					c;
+
+	if (draw->posed)
+		VectorCopy (draw->posed->nrm[lit_vert], normal);
+	else
+	{
+		const float	*dir_a = RM_TableNormal (rm->vframes[(size_t)ent->frame * n + lit_vert].lightnormalindex);
+		const float	*dir_b = RM_TableNormal (rm->vframes[(size_t)ent->oldframe * n + lit_vert].lightnormalindex);
+
+		for (c = 0; c < 3; c++)
+			normal[c] = dir_a[c] * (1.0f - backlerp) + dir_b[c] * backlerp;
+		VectorNormalize (normal);
+	}
+	ML_VertexLightNormal (lit_vert, normal);
+	VectorCopy (OutVertexColors[lit_vert], shadelight);
+	if (props->differs & RMP_D_RGB)
+		for (c = 0; c < 3; c++)
+			shadelight[c] *= props->rgb[c];
+	draw->light = RMG_LIGHT_CONST;
+	VectorCopy (shadelight, draw->shade);
+	if (rm->num_materials > 0)
+		RM_ShadeBackFaces (props, draw, normal);
 }
 
 // posed: the entity's pose of this frame, or NULL when it is drawn from its frames

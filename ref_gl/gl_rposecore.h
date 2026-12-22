@@ -30,6 +30,12 @@ See the GNU General Public License for more details.
 
 #define RP_FRAME_POINTS		262144		// posed points in one frame, all entities together (about 10 MB at 40 bytes each)
 
+// a coordinate within -RPOSE_MAX_COORD..RPOSE_MAX_COORD (NaN fails the comparisons)
+static inline int RP_CoordWithin (float x)
+{
+	return x >= -RPOSE_MAX_COORD && x <= RPOSE_MAX_COORD;
+}
+
 typedef enum
 {
 	RP_OK,

@@ -174,18 +174,6 @@ static void Pose_ModelView (const rmodel_t *rm, const rm_pose_data_t *pd, rp_mod
 	view->bind_top = pd->has_binding ? pd->bind_top : -1;
 }
 
-static void Pose_ClearCache (void);
-
-void RM_PoseFree (rmodel_t *rm)
-{
-	Pose_ClearCache ();
-	if (!rm || !rm->pose)
-		return;
-	Pose_FreeData (rm->pose);
-	rm->pose = NULL;
-	Pose_SayAgain ();
-}
-
 // ---- a model's points as a frame shows them ----
 
 static int Pose_HasTan (const rmodel_t *rm)
@@ -329,7 +317,7 @@ typedef struct
 
 static pose_entry_t		s_ent[POSE_MAX_ENTRIES];
 static int				s_num_ent;
-static short			s_head[RPOSE_MAX_REFS];
+static short			s_head[RPOSE_MAX_REFS];	// all -1 while there are no entries (after the first set's clear)
 static unsigned			s_cache_serial;		// the set the entries are of
 // the frame's posed points, never moved, so a result handed out stays valid for the frame: positions, normals and
 // tangents of RP_FRAME_POINTS points, made at the first posed entity and kept until RM_PoseShutdown
@@ -350,7 +338,19 @@ static void Pose_ClearCache (void)
 void RM_PoseFrameEnd (void)
 {
 	Pose_SetDrop ();
-	Pose_ClearCache ();
+	if (s_num_ent)
+		Pose_ClearCache ();
+}
+
+void RM_PoseFree (rmodel_t *rm)
+{
+	if (s_num_ent)
+		Pose_ClearCache ();		// the results name the models
+	if (!rm || !rm->pose)
+		return;
+	Pose_FreeData (rm->pose);
+	rm->pose = NULL;
+	Pose_SayAgain ();
 }
 
 // the three arrays of the frame's points [first, first + n)
@@ -532,7 +532,8 @@ static float			(*s_qpts)[3];			// the body's points at the frame asked: the aske
 static int				s_qcap;
 static rpose_join_t		s_joins[RPOSE_MAX_JOINS];
 
-// the body of a query: 0 (and a line at the debug level) when a model named with the asked one cannot be used
+// the body of a query: 0 (and a line at the debug level) when a model named with the asked one cannot be used, the
+// body then being the asked model alone
 static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, pose_body_t *b)
 {
 	int		i, j;
@@ -551,7 +552,7 @@ static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, 
 		rmodel_t	*w = Pose_ModelOf (q->with[i]);
 		rm_pose_data_t	*wd = Pose_Data (w);
 
-		if (!wd || w == rm || w->num_frames != rm->num_frames || w->num_poseverts > RM_MAX_POSEVERTS - b->num_points)
+		if (!wd || w->num_frames != rm->num_frames || w->num_poseverts > RM_MAX_POSEVERTS - b->num_points)
 			goto refused;
 		for (j = 0; j < b->num_models; j++)
 			if (b->rm[j] == w)
@@ -565,6 +566,8 @@ static int Pose_Body (const rpose_query_t *q, rmodel_t *rm, rm_pose_data_t *pd, 
 	}
 	return 1;
 refused:
+	b->num_models = 1;
+	b->num_points = rm->num_poseverts;
 	Pose_Say (POSE_LOG_BODY, "joins", "a model named with the asked one cannot be used, so there are no joins");
 	return 0;
 }
@@ -796,14 +799,6 @@ int R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
 		return 0;
 	}
 	with_ok = Pose_Body (query, rm, pd, &body);
-	if (!with_ok)
-	{
-		memset (&body, 0, sizeof (body));
-		body.num_models = 1;
-		body.rm[0] = rm;
-		body.pd[0] = pd;
-		body.num_points = rm->num_poseverts;
-	}
 	if (!Pose_QueryRoom (body.num_points))
 	{
 		Pose_Refuse (RP_NO_MEMORY, "points");

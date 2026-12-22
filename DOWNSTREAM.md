@@ -163,7 +163,10 @@ contract (KP-RFC 0001 section 7.3). It adds to the agreed text: `KP_ScenePoseAdd
 the frame events (SceneAssembling and SceneAssembled) and refuse at any other time; the lighting origin is a point of the world;
 a posed entry gets neither its scale nor an animation request, and `kpframe.h` now says a module sets `anim` only to 0 or leaves
 the value `KP_SceneEntityPose` set; and the limits (`KP_POSE_MAX_PIECES`, `KP_POSE_MAX_POSES`, `KP_POSE_MAX_SCENE_PIECES`,
-`KP_POSE_MAX_COORD`, `KP_POSE_MAX_SCALE`, one reference for each entry). The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
+`KP_POSE_MAX_COORD`, `KP_POSE_MAX_SCALE`, one reference for each entry), with a piece that mirrors (a determinant not
+above 0) refused and, in this renderer, a budget of posed points in a frame (the header names it); the query names at most
+`RPOSE_MAX_WITH` other models of the body, all with the asked model's frame count, and gives at most `RPOSE_MAX_JOINS`
+joins. The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
 `ModelPosePoints` (`ref_gl/ref_ex.h`, appended after `DrawCharStyle`, frozen from the release that carries them), with the types
 of `ref_gl/rpose.h`. `SetEntityPoses` is the client's call: a module does not call it, since its own set would replace the
 scene's; its poses go through `KP_ScenePoseAdd`.
@@ -172,9 +175,9 @@ Entity pose data, where the agreed text differs: "the renderer asks for the pose
 engine hands over": the client sends the scene's poses through `SetEntityPoses` before each `RenderFrame` and the entry's `anim`
 carries the reference (KP-RFC 0001 section 7.3 already has the scene component carry the request). A binding lasts as long as its
 model stays loaded, not until the asset sources change: every map registration frees the models, so it is freed at a change of
-the asset sources with a map in play too; with no map in play it is kept until the model is loaded again, when the handle it was
-made for refuses it. A module gives its bindings in `MapRegistering`. A pose the renderer refuses for an entry (a check of the header
-fails) draws the entry from its `frame`, `oldframe` and `backlerp`, without the animation request the pose reference replaced.
+the asset sources with a map in play too; with no map in play it is freed with the model, and given again for the model
+loaded anew, a binding made for the old handle is refused. A module gives its bindings in `MapRegistering`. A pose the
+renderer refuses for an entry (a check of the header fails) draws the entry from its `frame`, `oldframe` and `backlerp`, without the animation request the pose reference replaced.
 `KP_SceneEntityPose` refuses while the renderer has no `SetEntityPoses`, and the entry then keeps its animation request.
 "Each rigid piece or bone" became pieces only: a model with a skeletal replacement is drawn unposed in this release, and
 `ModelPosePoints` refuses it.

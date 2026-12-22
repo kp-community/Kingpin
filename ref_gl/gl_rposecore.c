@@ -82,12 +82,6 @@ rp_reason_t RP_SetCheck (const rposes_t *set)
 	return RP_OK;
 }
 
-// false for NaN
-static int RP_FiniteWithin (float x, float limit)
-{
-	return fabsf (x) <= limit;
-}
-
 rp_reason_t RP_SetCheckPiece (const rpose_piece_t *piece)
 {
 	double	det;
@@ -100,7 +94,7 @@ rp_reason_t RP_SetCheckPiece (const rpose_piece_t *piece)
 			if (!isfinite (piece->m[i][j]))
 				return RP_PIECE_NUMBER;
 	for (i = 0; i < 3; i++)
-		if (!RP_FiniteWithin (piece->m[i][3], RPOSE_MAX_COORD))
+		if (!RP_CoordWithin (piece->m[i][3]))
 			return RP_PIECE_COORD;
 	for (i = 0; i < 3; i++)
 	{
@@ -134,7 +128,7 @@ rp_reason_t RP_SetCheckPose (const rpose_t *pose, const rpose_piece_t *pieces, i
 		return RP_POSE_BACKLERP;
 	if (pose->flags & RPOSE_LIGHTORIGIN)
 		for (i = 0; i < 3; i++)
-			if (!RP_FiniteWithin (pose->lightorigin[i], RPOSE_MAX_COORD))
+			if (!RP_CoordWithin (pose->lightorigin[i]))
 				return RP_POSE_LIGHTORIGIN;
 	for (i = 0; i < pose->num_pieces; i++)
 		if ((why = RP_SetCheckPiece (&pieces[pose->first_piece + i])) != RP_OK)

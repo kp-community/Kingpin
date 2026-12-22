@@ -209,10 +209,12 @@ typedef struct refexport_s
 	void	(*DrawCharStyle) (int x, int y, int num, const float *rgba, unsigned style);
 	// this scene's poses (rpose.h; copied, checked): entity_t.anim = RPOSE_HANDLE + reference. They apply to the next
 	// RenderFrame only: call before every RenderFrame that draws a posed entity. Kept only when the host sets
-	// REFEX_HOST_ENTITY_ANIM; NULL, a size below the end of refs or a count outside the limits sends none
+	// REFEX_HOST_ENTITY_ANIM; NULL, a size below the end of refs or a count outside the limits sends none. The engine's
+	// client makes this call; a module's own call would replace the scene's poses
 	void	(*SetEntityPoses) (const rposes_t *poses);
 	// the binding of a model's points to pieces (copied, checked against the model; NULL clears it), freed with the
-	// model. 1 kept, 0 refused (a line at the debug level): a NULL model, not an alias model, no render data, a bad binding
+	// model. 1 kept, 0 refused (at most one line at the debug level for each reason until the models are freed): a NULL
+	// model, not an alias model, no render data, a bad binding
 	int		(*SetModelPoseBinding) (struct model_s *model, const rpose_binding_t *binding);
 	// the model as a frame shows it: 1 and out filled, 0 for a model it cannot pose (query or out NULL or of a size it
 	// does not know, model NULL, not an alias model, no render data, a skeletal replacement, more than RPOSE_MAX_PIECES

@@ -28,15 +28,10 @@ See the GNU General Public License for more details.
 #define JOIN_END		-1		// the end of a bucket's chain (an empty bucket)
 #define JOIN_NO_PART	-2		// a point's link: it takes no part in the search
 
-// a coordinate the search may use: finite and within the coordinate range (NaN and infinity fail the comparison)
-static int Join_UsableNumber (float v)
-{
-	return v >= -RPOSE_MAX_COORD && v <= RPOSE_MAX_COORD;
-}
-
+// a point the search may use: finite and within the coordinate range
 static int Join_UsablePoint (const float *p)
 {
-	return Join_UsableNumber (p[0]) && Join_UsableNumber (p[1]) && Join_UsableNumber (p[2]);
+	return RP_CoordWithin (p[0]) && RP_CoordWithin (p[1]) && RP_CoordWithin (p[2]);
 }
 
 // the hash table's size for a body: a power of two of at least twice its points (at least 2)
@@ -49,7 +44,7 @@ static size_t Join_TableSize (int num_points)
 	return size;
 }
 
-// a grid cell's number on one axis, from a coordinate that passed Join_UsableNumber (|v| / 0.6 < 2^17)
+// a grid cell's number on one axis, from a coordinate that passed RP_CoordWithin (|v| / 0.6 < 2^17)
 static int Join_Cell (float v)
 {
 	return (int)floorf (v / RP_JOIN_REACH);

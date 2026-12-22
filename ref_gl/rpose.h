@@ -90,8 +90,10 @@ typedef struct
 	int						num_with;	struct model_s *const	*with;	// the other models of the body (0 to RPOSE_MAX_WITH, same frame count); 0 / NULL: this one alone
 } rpose_query_t;
 
-// the model as a frame shows it (ModelPosePoints): filled by the renderer within size. The pointers are the renderer's,
-// valid until its next call, a map registration or the renderer's shutdown
+// the model as a frame shows it (ModelPosePoints): filled by the renderer within size. The pointers are the
+// renderer's, valid until its next call, a map registration or the renderer's shutdown. It comes from a model file a
+// server can have sent: the counts and pieces are within the limits stated here, but the points are the file's,
+// unchecked (they can be huge or not finite), and a join's centre is only known to be finite
 typedef struct
 {
 	int						size;

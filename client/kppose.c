@@ -40,7 +40,7 @@ enum
 	KPP_REASONS
 };
 
-static const char	*kpp_reason_text[KPP_REASONS] =
+static const char	*const kpp_reason_text[KPP_REASONS] =
 {
 	[KPP_OUTSIDE] = "outside the scene events",
 	[KPP_NULL] = "no pose",

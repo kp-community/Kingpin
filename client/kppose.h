@@ -51,10 +51,11 @@ See the GNU General Public License for more details.
  *   a binding made for the old one is refused.
  * Registration: none of its own. The calls are made from a frame events registrant (registered in a start-up-list
  *   call, kpframe.h) and from the module's own start-up-list calls; nothing outlives a scene but the bindings, which
- *   the renderer owns.
+ *   the renderer owns. Engine part only: a module's renderer part makes no call of this point.
  * Order: the last call for an entry wins. A module can pose an entry another module or upstream added, and can undo a
  *   pose by setting the entry's anim to 0 (kpframe.h); it never writes another nonzero anim. Hiding an entry hides it
- *   posed or not.
+ *   posed or not. Upstream keeps re.SetEntityPoses for itself: the client sends the scene's poses with it before each
+ *   RenderFrame, and a module's own call would replace them.
  * Names: no call of the point is named for a moment; its moments are kpframe.h's.
  * Threads: the main thread only.
  * Errors: no call ends by Com_Error; a refusal prints one line at the debug level of the log (at most one for each
@@ -63,19 +64,26 @@ See the GNU General Public License for more details.
  *   the pose reference replaced.
  * Arguments: pose and its pieces are the caller's and are copied before KP_ScenePoseAdd returns. The entries'
  *   origin, angles, frame, oldframe and skinnum came from a server or a demo (kpframe.h): a module that builds a pose from
- *   them checks them as network input (KP-RFC 0001 section 15). Nothing the point passes to the module is untrusted
- *   beyond what kpframe.h already says.
+ *   them checks them as network input (KP-RFC 0001 section 15). What re.ModelPosePoints gives comes from a model file,
+ *   which a server can have sent: its counts are within the limits its slot states and each point's piece is -1 or
+ *   below num_pieces, but the points are the file's, unchecked (they can be huge or not finite), and a join's centre is
+ *   only known to be finite. A module checks them before it builds a pose from them or sizes or indexes anything of
+ *   its own by them.
  * Checks the renderer makes (and refuses the pose for that entry when one fails): every number finite; each piece's
  *   translation within KP_POSE_MAX_COORD and its 3x3 part with a positive determinant (no mirror) and rows no longer
- *   than KP_POSE_MAX_SCALE; frame and oldframe inside the model's frames; backlerp in 0..1; the run long enough for the
- *   model's pieces from first (or for the binding's highest piece); a binding made for the model as it is now (its
- *   handle). Limits: KP_POSE_MAX_PIECES pieces in a pose, KP_POSE_MAX_POSES poses and KP_POSE_MAX_SCENE_PIECES pieces in a
- *   scene, one reference for each entry.
+ *   than KP_POSE_MAX_SCALE; the lighting origin within KP_POSE_MAX_COORD; frame and oldframe inside the model's frames;
+ *   backlerp in 0..1; the run long enough for the model's pieces from first (or for the binding's highest piece); a
+ *   binding made for the model as it is now (its handle); the posed bounds finite. Limits: KP_POSE_MAX_PIECES pieces in
+ *   a pose, KP_POSE_MAX_POSES poses and KP_POSE_MAX_SCENE_PIECES pieces in a scene, one reference for each entry. This
+ *   renderer also draws an entry unposed when its model has more than 32768 points, when the frame's posed points, all
+ *   entries together, would pass 262144, when the frame already has 512 posed results (one for each reference, model
+ *   and hidden sub-objects), and when it has no memory for them.
  * Cost when unused: a scene in which no entry is posed costs one test of a count when it is cleared and one before each
  *   RenderFrame; the renderer tests one value for each entity it draws.
  * Detach: nothing to remove: what a scene holds goes with the scene; a binding goes with its model.
- * Absence: KP_HAVE_ENTITY_POSE_DATA is defined while these calls exist. The renderer slots exist in every renderer of
- *   the same release; test them as `re` says (within re.size, not NULL).
+ * Absence: KP_HAVE_ENTITY_POSE_DATA is defined while these calls exist. The two scene calls accept only inside the
+ *   frame events, so they need KP_HAVE_FRAME_EVENTS too. The renderer slots exist in every renderer of the same
+ *   release; test them as `re` says (within re.size, not NULL).
  *
  * Provisional: the declarations above the block marked internal can change with an entry in the change section of
  * DOWNSTREAM.md and no transition period.

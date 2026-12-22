@@ -57,9 +57,10 @@ See the GNU General Public License for more details.
  *     it; never drawn. It sets anim only to 0, or leaves the value KP_SceneEntityPose set (kppose.h), and must set 0
  *     when it changes model, and does when its own frame and oldframe are to count; any other value is ignored (the
  *     entry is drawn from its animation request). On an entry the client added it leaves RF_VIEWERMODEL,
- *     RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its own it sets them as it needs. A model or skin comes from the current renderer. Bits and values this header
- *     and the renderer's interface do not define are upstream's (KP-RFC 0001 section 5.2); an outline, for example,
- *     is a renderer capability to request (section 5.3), not a free bit.
+ *     RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its own it sets them as it needs. A model or skin
+ *     comes from the current renderer. Bits and values this header and the renderer's interface do not define are
+ *     upstream's (KP-RFC 0001 section 5.2); an outline, for example, is a renderer capability to request (section
+ *     5.3), not a free bit.
  *   Hide: any registrant may hide any entry, and hidden in the info tells the registrants after it. An entry is not
  *     shown again in that scene (there is no unhide). A hidden entry counts towards the list's limit until
  *     SceneAssembled is over, so changing an entry in place is better than hiding it and adding another.
