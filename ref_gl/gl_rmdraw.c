@@ -1586,7 +1586,7 @@ static float RM_ShadowAlpha (const entity_t *ent, const float *light_point)
 // nor, when the model has several static lights, one more than 150 above it. dir is the horizontal part of the unit vector from the model to
 // that light (the vertical part of a light below the model is 0.1), turned by the model's yaw into the frame of the shadow's transform;
 // zero without a light. The shadow is cast away from it.
-static void RM_ShadowDirection (const entity_t *ent, float *dir)
+static void RM_ShadowDirection (const entity_t *ent, const float *light_point, float *dir)
 {
 	const model_lighting_t	*lighting = &ent->model_lighting;
 	float					best = 2, x = 0, y = 0, yaw_rad = ent->angles[1] / 180 * M_PI, c, s;
@@ -1601,7 +1601,7 @@ static void RM_ShadowDirection (const entity_t *ent, float *dir)
 		float				radius = is_static ? lighting->light_intensities[i] : dl->intensity;
 		float				to_light[3], dist, peak, strength;
 
-		VectorSubtract (org, ent->origin, to_light);
+		VectorSubtract (org, light_point, to_light);
 		if (to_light[2] < 0.1f)
 		{
 			if (to_light[2] < -24)
@@ -1635,14 +1635,16 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 	entity_t	*ent = currententity;
 	rmg_draw_t	shadow;
 	const int	mdx_style = rm->props.shadow == RMP_SHADOW_MDX;
+	const float	*light_point;
 	float		height_above;
 
 	shadow = rm_gd;
-	height_above = RM_LightPoint (ent, shadow.posed)[2] - lightspot[2];
+	light_point = RM_LightPoint (ent, shadow.posed);
+	height_above = ent->origin[2] - lightspot[2];		// the vertices are in the entity's space: its origin's height, not the light point's (lightspot and the alpha use that)
 	if (blend)
 	{
 		shadow.shadow = mdx_style ? 2 : 1;
-		RM_ShadowDirection (ent, shadow.shadevec);
+		RM_ShadowDirection (ent, light_point, shadow.shadevec);
 	}
 	else
 	{
@@ -1661,7 +1663,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 
 					if (ml_shadowed[light])
 						continue;
-					VectorSubtract (ml_origins[light], ent->origin, to_light);
+					VectorSubtract (ml_origins[light], light_point, to_light);
 					dist = VectorLength (to_light);
 					if (dist < nearest_dist)
 					{
@@ -1671,7 +1673,7 @@ static void RM_SubmitShadow (rmodel_t *rm, unsigned hidden_mask, float shadow_al
 				}
 				if (nearest < 0)
 					return;
-				VectorSubtract (ent->origin, ml_origins[nearest], shadevector);
+				VectorSubtract (light_point, ml_origins[nearest], shadevector);
 				VectorNormalize (shadevector);
 				if (shadevector[2] > -0.5f)
 				{
