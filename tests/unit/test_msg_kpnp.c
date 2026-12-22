@@ -224,14 +224,14 @@ the tables
 ==============================================================================
 */
 
-// every configuration string is in one table once, but strings 8 to 28: the status bar's tail, which entry 7 of
-// kp.level holds
-static void test_tables_cover (void)
+// the tables are numbered from 1, the server declares each as the engine has it, and each is found by its name;
+// together they hold as many strings as there are
+static void test_tables_named (void)
 {
-	const msgk_table_t		*tables, *t;
+	const msgk_table_t		*tables;
 	const kpnp_table_desc	*desc;
 	size_t					num_desc;
-	int						num, cs, index, covered, i;
+	int						num, covered, i;
 
 	tables = MSG_KpnpTables (&num);
 	desc = MSG_KpnpTableDescs (&num_desc);
@@ -247,6 +247,14 @@ static void test_tables_cover (void)
 	}
 	TEST_CHECK (covered == MAX_CONFIGSTRINGS);
 	TEST_CHECK (MSG_KpnpTableNamed ("kp.nothing") == NULL);
+}
+
+// every configuration string is in one table once, but strings 8 to 28: the status bar's tail, which entry 7 of
+// kp.level holds
+static void test_tables_cover (void)
+{
+	const msgk_table_t	*t;
+	int					cs, index;
 
 	for (cs = 0; cs < MAX_CONFIGSTRINGS; cs++)
 	{
@@ -477,6 +485,7 @@ TEST_LIST =
 	{ "fields_match", test_fields_match },
 	{ "registry", test_registry },
 	{ "library_takes", test_library_takes },
+	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
