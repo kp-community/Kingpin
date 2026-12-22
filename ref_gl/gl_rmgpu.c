@@ -883,6 +883,7 @@ static const glvattr_t rmg_a_tan_3[] = { { GLA_TANGENT_3, 4, GL_SHORT, 1, 0 } };
 static const glvformat_t rmg_f_tan = { rmg_a_tan, 1, 8 }, rmg_f_tan_old = { rmg_a_tan_old, 1, 8 }, rmg_f_tan_3 = { rmg_a_tan_3, 1, 8 };
 
 static glbuf_t	rmg_shellstream;
+static glbuf_t	rmg_posedstream;			// the posed points of an entity's draws, streamed per draw (created at the first)
 
 // what the current draw's streams are (GLV_Draw consumes the recorded streams, so every run records them again)
 static struct
@@ -893,14 +894,100 @@ static struct
 	int			frame, oldframe, frame3, blend3;
 	int			use_nrm, use_snrm, snrm_off;
 	int			use_tan;					// the tangent streams (a pbr normal map)
+	int			posed;						// the positions, normals and tangents come from rmg_posedstream, at these offsets (-1: none)
+	int			posed_pos, posed_nrm, posed_tan;
 } rmg_cur;
+
+// the posed points of the draw into the stream, per render vertex: positions as four floats (the shader's float format), then normals and
+// tangents as four normalised shorts. 0 when the stream cannot hold them.
+static int RMG_StreamPosed (const rmg_draw_t *d, int want_nrm, int want_tan)
+{
+	const rmodel_t		*rm = d->rm;
+	const rm_posed_t	*p = d->posed;
+	const int			nv = rm->gpu->verts;
+	const int			tan_bytes = (want_tan && p->tan) ? nv * 8 : 0;
+	const int			bytes = nv * 16 + (want_nrm ? nv * 8 : 0) + tan_bytes;
+	float				*pos;
+	short				*nrm, *tan;
+	int					off, v;
+
+	if (!rmg_posedstream.id)
+	{
+		RMG_Late ("buffer", "posed stream");
+		GLB_CreateStream (&rmg_posedstream, GLC_ARRAY_BUFFER, 4 << 20);
+	}
+	pos = (float *)GLB_StreamAlloc (&rmg_posedstream, bytes, 4, &off);
+	if (!pos)
+		return 0;
+	nrm = (short *)(pos + nv * 4);
+	tan = nrm + (want_nrm ? nv * 4 : 0);
+	for (v = 0; v < nv; v++)
+	{
+		const int	pv = rm->verts[v].posevert;
+		const int	ok = pv < p->num_points;
+
+		pos[v * 4] = ok ? p->pos[pv][0] : 0;
+		pos[v * 4 + 1] = ok ? p->pos[pv][1] : 0;
+		pos[v * 4 + 2] = ok ? p->pos[pv][2] : 0;
+		pos[v * 4 + 3] = 0;
+		if (want_nrm)
+		{
+			if (ok)
+				RMG_Normal16 (p->nrm[pv], nrm + v * 4);
+			else
+				memset (nrm + v * 4, 0, 8);
+		}
+		if (tan_bytes)
+		{
+			if (ok)
+			{
+				RMG_Normal16 (p->tan[pv], tan + v * 4);
+				tan[v * 4 + 3] = p->tan[pv][3] < 0 ? -32767 : 32767;
+			}
+			else
+				memset (tan + v * 4, 0, 8);
+		}
+	}
+	GLB_StreamCommit (&rmg_posedstream);
+	rmg_cur.posed = 1;
+	rmg_cur.posed_pos = off;
+	rmg_cur.posed_nrm = want_nrm ? off + nv * 16 : -1;
+	rmg_cur.posed_tan = tan_bytes ? off + nv * 16 + (want_nrm ? nv * 8 : 0) : -1;
+	return 1;
+}
+
+// the draw's posed points, when it has some: 0 when it must not draw
+static int RMG_BeginPosed (const rmg_draw_t *d)
+{
+	rmg_cur.posed = 0;
+	if (!d->posed || rmg_cur.g->skin)
+		return 1;
+	return RMG_StreamPosed (d, rmg_cur.use_nrm, rmg_cur.use_tan);
+}
+
+// the posed points as the streams of the frame path: one position, the old position the same, the normals and tangents likewise
+static void RMG_SetPosedStreams (void)
+{
+	GLV_SetStream (&rmg_f_pos_f, &rmg_posedstream, rmg_cur.posed_pos);
+	GLV_SetStream (&rmg_f_old_f, &rmg_posedstream, rmg_cur.posed_pos);
+	if (rmg_cur.use_nrm && rmg_cur.posed_nrm >= 0)
+	{
+		GLV_SetStream (&rmg_f_nrm, &rmg_posedstream, rmg_cur.posed_nrm);
+		GLV_SetStream (&rmg_f_nrm_old, &rmg_posedstream, rmg_cur.posed_nrm);
+	}
+	if (rmg_cur.use_tan && rmg_cur.posed_tan >= 0)
+	{
+		GLV_SetStream (&rmg_f_tan, &rmg_posedstream, rmg_cur.posed_tan);
+		GLV_SetStream (&rmg_f_tan_old, &rmg_posedstream, rmg_cur.posed_tan);
+	}
+}
 
 static void RMG_SetStreams (void)
 {
 	rm_gpu_t	*g = rmg_cur.g;
 
 	GLV_SetStream (&rmg_f_stat, &g->stat, 0);
-	if (rmg_cur.use_tan)
+	if (rmg_cur.use_tan && !(rmg_cur.posed && rmg_cur.posed_tan >= 0))
 	{
 		// the tangents; one static set (skeletal, morph without tangent deltas) or one per frame
 		int		tf = g->tan_frames > 1;
@@ -916,6 +1003,11 @@ static void RMG_SetStreams (void)
 	if (g->skin)
 	{
 		GLV_SetStream (&rmg_f_skin, &g->pos, 0);
+		return;
+	}
+	if (rmg_cur.posed)
+	{
+		RMG_SetPosedStreams ();
 		return;
 	}
 	if (g->pos_stride == 4)
@@ -1443,7 +1535,7 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 		RMG_EnsureNormals (rm);
 		rmg_cur.use_nrm = 1;
 	}
-	return 1;
+	return RMG_BeginPosed (d);
 }
 
 // the program a run selects, built without drawing (RM_WarmModel); with an animation declaration also its third-stream twin
@@ -1629,7 +1721,7 @@ int RMG_Begin (const rmg_draw_t *d)
 			rmg_cur.use_nrm = 1;
 		}
 	}
-	return 1;
+	return RMG_BeginPosed (d);
 }
 
 // the joint matrices of one palette of the skeletal model of the current draw (d->mats: all joints; the palette picks and orders its own)
@@ -1673,6 +1765,7 @@ void RMG_End (void)
 	rmg_cur.g = NULL;
 	rmg_cur.pbrprog = NULL;
 	rmg_cur.use_tan = 0;
+	rmg_cur.posed = 0;
 	GLV_Reset ();
 }
 
@@ -1699,4 +1792,6 @@ void RMG_Shutdown (void)
 	free (rmg_pbr_fs); rmg_pbr_fs = NULL;
 	GLB_Free (&rmg_shellstream);
 	memset (&rmg_shellstream, 0, sizeof (rmg_shellstream));
+	GLB_Free (&rmg_posedstream);
+	memset (&rmg_posedstream, 0, sizeof (rmg_posedstream));
 }

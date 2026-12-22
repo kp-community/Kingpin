@@ -47,6 +47,7 @@ typedef struct
 	float		lightvec[RMG_NUM_LIGHTS][3], lightcol[RMG_NUM_LIGHTS][3];	// DIR: model-space light vectors and shade colours, unused zero
 	float		rot[9], trans[3], vieworg[3], los[3];						// entity transform (row-major), view origin, entity line of sight
 	float		shadevec[3], lheight, height;								// shadow
+	const rm_posed_t	*posed;				// an entity's posed points (gl_rpose.c): one stream of positions, normals (and tangents) of the draw, no frames (frontv 1, backv 0, move 0); NULL: the frames
 	float		ldir[3];					// SMOOTH: the model-space direction of the light the shadedots row was made for
 	int			spec;						// glTF material with a specular term (not for shadows, shells, the reflection pass): 1 = highlight, 2 = highlight + environment
 	struct image_s	*env;					// spec 2: the engine's reflection map (textures/reflmap.tga), bound to texture unit 1

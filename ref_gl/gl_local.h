@@ -507,8 +507,9 @@ extern int		rm_bml_nodl;		// the dynamic lights are not among the 12 (the shader
 extern float	rm_lfv_ambient;		// the model's lighting ambient
 #define RM_MAX_POSEVERTS	32768	// pose vertices of a replacement (glTF) model; the MD2/MDX loaders still enforce MAX_VERTS. Sizes s_lerped and the reflection-map per-vertex caches
 extern vec3_t	OutVertexColors[RM_MAX_POSEVERTS];
-void ML_Gather (vec3_t sample_origin);
+void ML_Gather (const float *sample_origin);	// the light point: the entity's origin, or its pose's lighting origin
 float ML_VertexLight (int vert, int normal_a, int normal_b, float blend);
+float ML_VertexLightNormal (int vert, const float *normal);	// the same on a unit normal (a posed entity's)
 void ML_EntityMatrix (float *rot);
 // the entity transform and eye ray (gl_envmap.c)
 extern float	em_rot[9];			// the entity's model to world rotation, row-major (its transpose maps world to model)
@@ -519,7 +520,7 @@ void EnvMap_EntityTransform (float *origin, float *angles);
 // gl_light.c: the vertices of a pose, from the frame's compressed positions
 void GL_LerpVerts (int numVerts, dtrivertx_t *curVert, dtrivertx_t *oldVert, dtrivertx_t *normalVerts, float *outXyz, float *translate, float *curScale, float *oldScale, int reserved1, int reserved2);
 void GL_LerpVerts_SameFrame (int numVerts, byte *frameVerts, float *outXyz, float *translate, float *frameScale, int reserved1, int reserved2);
-void ML_PostSetup (const entity_t *ent, float glow_pulse, float glow_floor);
+void ML_PostSetup (const entity_t *ent, const float *light_origin, float glow_pulse, float glow_floor);
 void ML_PostFloor (float *color, float normal_z);
 void ML_PostFinish (float *color);
 void R_PushDlights (void);
