@@ -18,7 +18,9 @@ client slot as a protocol 32 client does and passes the same tests to get it; it
 server feeds with what arrives and polls for what to send. The slot's netchan is set up but never sent. With sv_kpnp 0
 (the default) there is no server object and nothing here calls the library, and with it 1 a protocol 32 client gets the
 same bytes as before; the server information gains the key "kpnp".
-So far a KPNP client reaches the level (ENTER) and no further: it is not spawned, and its commands are not run.
+A client that enters the level is spawned as a protocol 32 client is; its input rows and console commands run as protocol 32's
+do, and what the game sends it goes to the library as events and game bytes (SV_ClientUnit). Each frame the server stores the
+world as a tick and sends every client its snapshot (sv_kpnpsnap.c).
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "sv_kpnp.h"
@@ -28,6 +30,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
+static qboolean		svk_level;					// the object holds a declared level
 static netkpnp_clock_t	svk_clock;
 static kpnp_conn_id	closing[SVK_CLOSING_MAX];	// closed by the server, polled until their ending event
 static int			num_closing;
@@ -65,6 +68,8 @@ static client_t *SVK_Slot (kpnp_conn_id c)
 {
 	int		i;
 
+	if (!c.v)
+		return NULL;
 	for (i = 0; i < maxclients->value; i++)
 		if (svs.clients[i].kpnp.id == c.v)
 			return &svs.clients[i];
@@ -143,27 +148,121 @@ EVENTS
 ==============================================================================
 */
 
-static void SVK_Connected (kpnp_conn_id c)
+static void SVK_Connected (kpnp_conn_id c, const kpnp_limits *limits)
 {
 	client_t	*cl = SVK_Slot (c);
 
 	if (!cl)
 		return;
 	cl->kpnp.hello = true;
+	cl->kpnp.max_entities = limits->max_entities;
+	if (sv.state == ss_game)
+		SV_ClientEdict (cl);
 	SVK_SendLevel (cl);
 }
 
-// the library ended a connection (CLOSED, or REPLACED by a new request from its address)
-static void SVK_Ended (kpnp_conn_id c, qboolean silent)
+// the client is in the level: spawned as protocol 32's "begin" does
+static void SVK_Enter (kpnp_conn_id c)
 {
 	client_t	*cl = SVK_Slot (c);
 
+	if (!cl || cl->state != cs_connected || sv.state != ss_game)
+		return;
+	cl->kpnp.entered = true;
+	SV_ClientBegin (cl);
+}
+
+// one input row; the newest number is taken whether or not the row runs, as the library has refused the numbers below
+static void SVK_Input (kpnp_conn_id c, kpnp_cmd_num num, kpnp_span row)
+{
+	client_t	*cl = SVK_Slot (c);
+	usercmd_t	cmd;
+
+	if (!cl)
+		return;
+	cl->kpnp.input_applied = num.v;
+	if (cl->state != cs_spawned || row.n != sizeof(cmd))
+		return;
+
+	memcpy (&cmd, row.p, sizeof(cmd));		// (a row is not aligned)
+	sv_client = cl;
+	sv_player = cl->edict;
+	if (!sv_paused->value)
+		SV_ClientThink (cl, &cmd);
+	cl->lastcmd = cmd;
+}
+
+// a console command of the client's, run as protocol 32's string command is
+static void SVK_Command (kpnp_conn_id c, kpnp_span text)
+{
+	client_t	*cl = SVK_Slot (c);
+	char		s[1024];
+
+	if (!cl)
+		return;
+	if (text.n > sizeof(s) - 1)
+		text.n = sizeof(s) - 1;
+	memcpy (s, text.p, text.n);
+	s[text.n] = 0;
+	sv_client = cl;
+	SV_ExecuteUserCommand (s);
+}
+
+// the diagnostics a connection met, "NAME=count" each
+static void SVK_DiagText (const kpnp_conn_summary *sum, char *out, int size)
+{
+	size_t	d;
+	int		len = 0;
+
+	out[0] = 0;
+	for (d = 1; d < sum->diag_code_count; d++)
+	{
+		const kpnp_diag_info	*info = kpnp_diag_info_of ((uint32_t)d);
+
+		if (!sum->diag_counts[d] || !info)
+			continue;
+		Com_sprintf (out + len, size - len, "%s%.*s=%llu", len ? "," : "", (int)info->name.n, (const char *)info->name.p,
+			(unsigned long long)sum->diag_counts[d]);
+		len = (int)strlen (out);
+	}
+}
+
+// one line for every connection that ended: how it ended (nothing known of a replaced one), and what it did
+static void SVK_LogEnded (const client_t *cl, const kpnp_ev_closed *closed, const kpnp_conn_summary *sum)
+{
+	char	text[KPNP_CLOSE_TEXT_MAX + 1] = "";
+	char	diag[1024];
+
+	if (!KPLOG_ON (LA_NET, LL_INFO))
+		return;
+	if (closed && closed->text.n && closed->text.n < sizeof(text))
+	{
+		memcpy (text, closed->text.p, closed->text.n);
+		text[closed->text.n] = 0;
+	}
+	SVK_DiagText (sum, diag, sizeof(diag));
+	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "client=%s reason=%llu cause=%u by_peer=%u text=%s snaps_sent=%llu snaps_dropped=%llu "
+		"events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu rtt_smoothed_us=%llu diag=%s",
+		KPLog_Q (cl ? cl->name : "-"), closed ? (unsigned long long)closed->reason.v : 0ull, closed ? closed->cause : 0,
+		closed ? closed->by_peer : 0, KPLog_Q (text), (unsigned long long)sum->stats->snaps_sent,
+		(unsigned long long)sum->stats->snaps_dropped, (unsigned long long)sum->stats->events_dropped,
+		(unsigned long long)sum->stats->direct_dropped, (unsigned long long)sum->stats->datagrams_sent,
+		(unsigned long long)sum->stats->datagrams_received, (unsigned long long)sum->stats->rtt_smoothed.v, KPLog_Q (diag));
+}
+
+// the library ended a connection (CLOSED, or REPLACED by a new request from its address: closed is NULL)
+static void SVK_Ended (kpnp_conn_id c, const kpnp_ev_closed *closed, const kpnp_conn_summary *sum)
+{
+	client_t	*cl = SVK_Slot (c);
+	qboolean	timed_out = closed && closed->cause == KPNP_CAUSE_TIMEOUT;
+
+	SVK_LogEnded (cl, closed, sum);		// (before the drop: its close ends the summary's pointers)
 	if (!cl)
 	{
 		SVK_Closed (c);
 		return;
 	}
-	if (silent)
+	if (timed_out)
 		SV_BroadcastPrintf (PRINT_HIGH, "%s timed out\n", cl->name);
 	SV_DropClient (cl);		// (its close of the identifier is refused: the connection has ended)
 }
@@ -190,26 +289,32 @@ static void SVK_Events (void)
 		switch (ev.kind)
 		{
 		case KPNP_SEV_CONNECTED:
-			SVK_Connected (ev.conn);
+			SVK_Connected (ev.conn, ev.u.connected.limits);
 			break;
 		case KPNP_SEV_ENTER:
-			Com_DPrintf ("KPNP: connection %08x entered the level\n", ev.conn.v);
+			SVK_Enter (ev.conn);
+			break;
+		case KPNP_SEV_INPUT:
+			SVK_Input (ev.conn, ev.u.input.cmd, ev.u.input.row);
+			break;
+		case KPNP_SEV_COMMAND:
+			SVK_Command (ev.conn, ev.u.command.text);
 			break;
 		case KPNP_SEV_USERINFO:
 			SVK_Userinfo (ev.conn, ev.u.userinfo.text);
 			break;
 		case KPNP_SEV_CLOSED:
-			SVK_Ended (ev.conn, ev.u.closed.cause == KPNP_CAUSE_TIMEOUT);
+			SVK_Ended (ev.conn, &ev.u.closed, ev.u.closed.summary);
 			break;
 		case KPNP_SEV_REPLACED:
-			SVK_Ended (ev.u.replaced.old_conn, false);
+			SVK_Ended (ev.u.replaced.old_conn, NULL, ev.u.replaced.summary);
 			break;
 		case KPNP_SEV_DIAGNOSTIC:
 			Com_DPrintf ("KPNP: connection %08x: %.*s\n", ev.conn.v, (int)ev.u.diagnostic.text.n,
 				(const char *)ev.u.diagnostic.text.p);
 			break;
 		default:
-			break;		// commands, input and the rest wait for the client to be spawned
+			break;		// the client's own events, files and parameters are not used yet
 		}
 	}
 }
@@ -299,7 +404,24 @@ void SV_KpnpShutdown (qboolean reconnect)
 	}
 	kpnp_server_destroy (svk);
 	svk = NULL;
+	svk_level = false;
 	num_closing = 0;
+}
+
+// the library holds one level for the object's life: a new level of the game closes every KPNP connection as a restart
+// (the clients connect again) and makes the object again
+static void SVK_Restart (void)
+{
+	int		i;
+
+	for (i = 0; i < maxclients->value; i++)
+		if (svs.clients[i].kpnp.id)
+		{
+			SVK_Close (&svs.clients[i], KPNP_CLOSE_RESTART, "");
+			SV_DropClient (&svs.clients[i]);	// (its own close is refused: the connection is closing)
+		}
+	SV_KpnpShutdown (true);
+	SV_KpnpStart ();
 }
 
 void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec)
@@ -310,6 +432,12 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 
 	if (!svk)
 		return;
+	if (svk_level)
+	{
+		SVK_Restart ();
+		if (!svk)
+			return;
+	}
 
 	memset (&level, 0, sizeof(level));
 	level.size = sizeof(level);
@@ -325,7 +453,8 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 		r = SV_KpnpDeclare (svk);
 	if (r != KPNP_OK)
 	{
-		// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be sent)
+		// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be sent;
+		// KPNP_E_LIMIT: the level declares more than the library takes; KPNP_E_NOMEM: its level budget is too small)
 		Com_Printf ("KPNP off: the level (game folder \"%s\", map \"%s\") could not be declared (%d)\n", level.game, map,
 			r);
 		for (i = 0; i < maxclients->value; i++)
@@ -334,6 +463,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 		SV_KpnpShutdown (false);
 		return;
 	}
+	svk_level = true;
 	for (i = 0; i < maxclients->value; i++)
 		if (svs.clients[i].kpnp.hello)
 			SVK_SendLevel (&svs.clients[i]);
@@ -492,22 +622,92 @@ THE FRAME'S MESSAGES
 ==============================================================================
 */
 
-void SV_KpnpTick (void)
+static qboolean SVK_AnyEntered (void)
 {
+	int		i;
+
+	for (i = 0; i < maxclients->value; i++)
+		if (svs.clients[i].kpnp.id && svs.clients[i].kpnp.entered)
+			return true;
+	return false;
 }
 
-// the slot's protocol 32 buffers, which a command of protocol 32's (download2 to download4) can still write and nothing
-// sends, are emptied
+// the world as a tick, once a frame, while a client of KPNP is in the level (SV_KpnpStoreTick prints what it cannot store)
+void SV_KpnpTick (void)
+{
+	if (!svk || !svk_level || sv.state != ss_game || !SVK_AnyEntered ())
+		return;
+	SV_KpnpStoreTick (svk);
+}
+
+// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The slot's protocol 32
+// buffers, which a command of protocol 32's (download2 to download4) can still write and nothing sends, are emptied.
 void SV_KpnpSend (client_t *cl)
 {
+	if (sv.state != ss_game)
+		return;
 	SZ_Clear (&cl->netchan.message);
 	SZ_Clear (&cl->datagram);
+	if (cl->kpnp.overflowed)
+	{
+		SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", cl->name);
+		SV_DropClient (cl);
+		return;
+	}
+	if (!cl->kpnp.entered)
+		return;
+
+	SV_KpnpWriteSnapshot (svk, cl);
+	SVK_Poll (SVK_Id (cl), cl, Netkpnp_Now (&svk_clock));
+	SVK_Events ();		// (it can free the slot: nothing touches cl after it)
+}
+
+// a unit the library did not take: dropped, but a reliable one that did not fit costs the client its place, as an
+// overflowed reliable message does in protocol 32 (the drop waits for SV_KpnpSend: this runs inside game calls)
+static void SVK_UnitFailed (client_t *cl, kpnp_result r, qboolean reliable)
+{
+	if (reliable && (r == KPNP_E_BUFFER || r == KPNP_E_LIMIT))
+		cl->kpnp.overflowed = true;
 }
 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
 {
+	kpnp_result		r;
+
+	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
+		return;
+
+	if (sound && unit->data[0] == svc_sound)
+	{
+		kpnp_event_out	ev;
+
+		memset (&ev, 0, sizeof(ev));
+		ev.size = sizeof(ev);
+		ev.cls = kpnp_class_id_of (MSGK_SOUND);
+		ev.tick = kpnp_tick_of ((uint64_t)sv.framenum);
+		ev.row = sound;
+		ev.reliable = reliable;
+		r = kpnp_server_send_event (svk, SVK_Id (cl), &ev);
+	}
+	else
+	{
+		kpnp_game_bytes	g;
+
+		memset (&g, 0, sizeof(g));
+		g.size = sizeof(g);
+		g.kind = KPNP_GB_LEGACY;
+		g.unit.p = unit->data;
+		g.unit.n = (size_t)unit->cursize;
+		g.reliable = reliable;
+		r = kpnp_server_game_bytes (svk, SVK_Id (cl), &g);
+	}
+	if (r != KPNP_OK)
+		SVK_UnitFailed (cl, r, reliable);
 }
 
+// a configuration string set during the game: the tables take it for the server, not a unit for each client
 void SV_KpnpConfigstring (int index)
 {
+	if (svk && svk_level)
+		SV_KpnpSetConfigstring (svk, index);
 }
