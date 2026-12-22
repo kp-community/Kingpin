@@ -50,6 +50,7 @@ static int		log_frame;
 static unsigned	log_count[LL_NUM];	// records made per level (KPLog_Count)
 static kplog_consink_t	log_consink;
 static void		(*log_levelsfn) (void);		// the console, told when its levels changed (KPLog_SetConsoleSink)
+static int		log_conchanged;				// the console's levels changed in this frame (KPLog_Frame tells it)
 static kplog_textsink_t	log_textsink;		// KPLog_SetTextSink
 static int		log_quiet;					// KPLog_SetQuiet
 
@@ -59,8 +60,8 @@ static int		log_quiet;					// KPLog_SetQuiet
 #define RING_RECS	16384			// a power of two
 #define RING_TEXT	(1 << 20)		// a power of two
 #define MAX_LINE	4096
+#define MAX_SPEC	1024			// the longest levels spec: a longer one is refused
 
-#define MAX_LOGPATH			1024			// the log file's full path
 #define FILE_ORDINARY_MAX	(1 << 20)		// a log file takes records below warn up to this size (then one log.full line),
 #define FILE_TOTAL_MAX		(4 << 20)		// warnings up to this one, and errors always
 
@@ -84,7 +85,7 @@ static int		pend_len, pend_active, pend_area, pend_level, pend_flags;
 
 // the file sink
 static kplog_file_t	*file_h;
-static char		file_name[MAX_LOGPATH];
+static char		file_name[KPLOG_MAX_PATH];
 static char		file_buf[65536];
 static int		file_len;
 static int		file_size, file_full;		// bytes written to the file; whether log.full was written
@@ -360,10 +361,11 @@ static int FormatLine (double t, int frame, int level, int area, int flags, cons
 // without their last part, rcon and say commands without their arguments, and no chat. The ring and the console
 // keep the text as it was printed.
 
-static char		priv_home[MAX_LOGPATH], priv_user[64];
+static char		priv_home[KPLOG_MAX_PATH], priv_user[64];
 static char		priv_secret[KPLOG_SECRETS][256];	// the secrets the settings name (KPLog_Configure)
 static int		priv_numsecrets;
 static int		priv_on = 1;						// log_private (KPLog_Configure)
+static char		priv_text[64] = "1";				// and as given, for log.start
 static const char	*priv_commands[] = { "rcon", "say", "say_team" };	// commands written without their arguments
 
 static int IsSep (int c)
@@ -403,17 +405,6 @@ static int PathAt (const char *s, const char *pat)
 			return 0;
 	}
 	return (int)(p - s);
-}
-
-// the first place word is in s, letters in either case; NULL when it is not there
-static const char *FindWord (const char *s, const char *word)
-{
-	int		len = (int)strlen (word);
-
-	for ( ; *s ; s++)
-		if (!Q_strncasecmp ((char *)s, (char *)word, len))
-			return s;
-	return NULL;
 }
 
 // text into buf (size characters), cut if it is longer; returns the length copied
@@ -534,7 +525,7 @@ static void HideSecrets (char *buf, int *n, int size)
 			s = Splice (buf, n, size, s, len, "***");
 	}
 
-	for (s = buf ; (s = (char *)FindWord (s, "password")) != NULL ; )
+	for (s = buf ; (s = (char *)Q_stristr (s, "password")) != NULL ; )
 	{
 		while (*s && *s != ' ' && *s != '"')
 			s++;
@@ -1020,10 +1011,10 @@ static unsigned char *const	sink_levels[LS_NUM] = { lv_keep, lv_con, lv_file };
 static const char *const	sink_defaults[LS_NUM] = { LOG_KEEP_DEFAULT, CON_LOGLEVEL_DEFAULT, LOG_LEVEL_DEFAULT };
 static const char *const	sink_settings[LS_NUM] = { "log_keep", "con_loglevel", "log_level" };	// for the warning
 
-// a sink's levels from spec; a bad spec is warned about and the sink's default used
+// a sink's levels from spec; a bad or over-long spec is warned about and the sink's default used
 static void ParseLevels (int sink, const char *spec, unsigned char *levels)
 {
-	if (!KPLog_ParseSpec (spec, levels))
+	if (strlen (spec) >= MAX_SPEC || !KPLog_ParseSpec (spec, levels))
 	{
 		KPLog_ParseSpec (sink_defaults[sink], levels);
 		Com_Printf ("WARNING: %s \"%s\": expected levels like \"info,render=debug,net=off\" (levels off error warn info debug trace;"
@@ -1068,8 +1059,8 @@ void KPLog_ModuleEvent (const char *what, const char *path, uintptr_t base)
 // ---------------------------------------------------------------------------------------------------------------------
 // setup
 
-static char		log_dir[MAX_LOGPATH], log_name[MAX_LOGPATH];	// where the log file goes (KPLog_Configure)
-static char		log_spec[LS_NUM][1024];		// each sink's levels as given, for log.start
+static char		log_dir[KPLOG_MAX_PATH], log_name[KPLOG_MAX_PATH];	// where the log file goes (KPLog_Configure)
+static char		log_spec[LS_NUM][MAX_SPEC];	// each sink's levels as given, for log.start
 static unsigned char	lv_given[LS_NUM][LA_NUM];	// and as parsed, before the console's least level
 static int		log_configured;				// KPLog_Configure has run
 
@@ -1133,7 +1124,7 @@ static const char *FileEnd (const char *path)
 // (last-run.prev.log)
 static void FileOpen (void)
 {
-	char		path[MAX_LOGPATH], prev[MAX_LOGPATH + 8], text[MAX_LINE];
+	char		path[KPLOG_MAX_PATH], prev[KPLOG_MAX_PATH + 8], text[MAX_LINE];
 	const char	*name = log_name, *end;
 	int			len = (int)strlen (name);
 	unsigned	seq;
@@ -1142,6 +1133,11 @@ static void FileOpen (void)
 
 	if (!len)
 		return;
+	if ((int)strlen (log_dir) + 1 + len >= (int)sizeof(path))
+	{
+		Com_Printf ("WARNING: log_file \"%s\": the log file's path is longer than %d characters\n", name, (int)sizeof(path) - 1);
+		return;
+	}
 	if (len < 5 || Q_stricmp ((char *)name + len - 4, ".log") || strpbrk (name, "/\\:") || strstr (name, ".."))
 	{
 		Com_Printf ("WARNING: log_file \"%s\": expected a file name ending in .log, without a folder\n", name);
@@ -1149,8 +1145,6 @@ static void FileOpen (void)
 	}
 	Com_sprintf (path, sizeof(path), "%s/%s", log_dir, name);
 	Com_sprintf (prev, sizeof(prev), "%s/%.*s.prev.log", log_dir, len - 4, name);
-	if (file_h && !strcmp (file_name, path))
-		return;		// already open (a configuration given while this one was being taken)
 
 	end = FileEnd (path);
 	if (end && !KPLog_OsFileRename (path, prev))
@@ -1166,15 +1160,14 @@ static void FileOpen (void)
 	}
 
 	KPLog_OsLock ();
-	FileClose ();
 	file_h = f;
 	Com_sprintf (file_name, sizeof(file_name), "%s", path);
 	file_size = file_full = 0;
 	last_text[0] = 0;
 	last_level = last_area = last_flags = last_repeats = 0;
 	Recompute ();
-	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%d replay_from=%u", KPLog_Q (path),
-		KPLog_Q (log_spec[LS_FILE]), KPLog_Q (log_spec[LS_KEEP]), priv_on, KPLog_First ());
+	FileControl ("log.start", "file=%s log_level=%s log_keep=%s log_private=%s replay_from=%u", KPLog_Q (path),
+		KPLog_Q (log_spec[LS_FILE]), KPLog_Q (log_spec[LS_KEEP]), KPLog_Q (priv_text), KPLog_First ());
 	for (seq = KPLog_First () ; seq != rec_next ; seq++)
 		if (KPLog_Record (seq, &r, text, sizeof(text)))
 			FileRecord (r.t, r.frame, r.level, r.area, r.flags, r.text);
@@ -1183,19 +1176,24 @@ static void FileOpen (void)
 	KPLog_OsUnlock ();
 }
 
-void KPLog_Configure (const kplog_config_t *cfg)
+// whether text differs from stored, its copy cut to size characters (CopyText): an over-long text is compared on the part
+// that was kept, so the same text given again is no change
+static int TextChanged (const char *stored, int size, const char *text)
 {
-	unsigned char	levels[LS_NUM][LA_NUM];
-	const char		*dir = cfg->dir ? cfg->dir : ".", *file = cfg->file ? cfg->file : "", *spec;
-	int				i, sink, reopen, con_changed;
+	return strncmp (stored, text, size - 1) != 0;
+}
 
-	if (!log_inited)
-		KPLog_Init ();
-	// a spec that changed is parsed, and warned about when it is bad, before the lock is taken: the warning is a print
+// each sink's levels from cfg: a spec is parsed, and warned about when it is bad, only when it changed; the console's are
+// raised to cfg's least level
+static void GivenLevels (const kplog_config_t *cfg, unsigned char levels[LS_NUM][LA_NUM])
+{
+	const char	*spec;
+	int			i, sink;
+
 	for (sink = 0 ; sink < LS_NUM ; sink++)
 	{
 		spec = cfg->levels[sink] ? cfg->levels[sink] : "";
-		if (!log_configured || strlen (spec) >= sizeof(log_spec[sink]) || strcmp (spec, log_spec[sink]))
+		if (!log_configured || TextChanged (log_spec[sink], sizeof(log_spec[sink]), spec))
 		{
 			ParseLevels (sink, spec, lv_given[sink]);
 			CopyText (log_spec[sink], sizeof(log_spec[sink]), spec);
@@ -1206,17 +1204,39 @@ void KPLog_Configure (const kplog_config_t *cfg)
 	for (i = 0 ; i < LA_NUM ; i++)
 		if (levels[LS_CONSOLE][i] < cfg->console_least)
 			levels[LS_CONSOLE][i] = (unsigned char)cfg->console_least;
+}
 
-	KPLog_OsLock ();
-	con_changed = memcmp (lv_con, levels[LS_CONSOLE], LA_NUM) != 0;
-	for (sink = 0 ; sink < LS_NUM ; sink++)
-		memcpy (sink_levels[sink], levels[sink], LA_NUM);
-	log_flush = cfg->flush != 0;
-	priv_on = cfg->privacy != 0;
+// log_private and the secrets, with the lock held
+static void TakePrivacy (const kplog_config_t *cfg)
+{
+	const char	*privacy = cfg->privacy ? cfg->privacy : "1";
+	int			i;
+
+	CopyText (priv_text, sizeof(priv_text), privacy);
+	priv_on = atof (privacy) != 0;
 	priv_numsecrets = cfg->numsecrets < 0 ? 0 : cfg->numsecrets > KPLOG_SECRETS ? KPLOG_SECRETS : cfg->numsecrets;
 	for (i = 0 ; i < priv_numsecrets ; i++)
 		CopyText (priv_secret[i], sizeof(priv_secret[i]), cfg->secrets[i] ? cfg->secrets[i] : "");
-	reopen = strcmp (log_dir, dir) || strcmp (log_name, file);
+}
+
+void KPLog_Configure (const kplog_config_t *cfg)
+{
+	unsigned char	levels[LS_NUM][LA_NUM];
+	const char		*dir = cfg->dir ? cfg->dir : ".", *file = cfg->file ? cfg->file : "";
+	int				sink, reopen;
+
+	if (!log_inited)
+		KPLog_Init ();
+	GivenLevels (cfg, levels);		// before the lock is taken: a bad spec's warning is a print
+
+	KPLog_OsLock ();
+	if (memcmp (lv_con, levels[LS_CONSOLE], LA_NUM))
+		log_conchanged = 1;
+	for (sink = 0 ; sink < LS_NUM ; sink++)
+		memcpy (sink_levels[sink], levels[sink], LA_NUM);
+	log_flush = cfg->flush != 0;
+	TakePrivacy (cfg);
+	reopen = TextChanged (log_dir, sizeof(log_dir), dir) || TextChanged (log_name, sizeof(log_name), file);
 	if (reopen)
 	{
 		FileClose ();
@@ -1228,14 +1248,18 @@ void KPLog_Configure (const kplog_config_t *cfg)
 
 	if (reopen)
 		FileOpen ();		// outside the lock: it warns when the file cannot be opened
-	if (con_changed && log_levelsfn)
-		log_levelsfn ();
 }
 
-// end of a host frame: the frame count, then the file buffer goes to disk
+// end of a host frame: the frame count, the console told of a change of its levels, then the file buffer goes to disk
 void KPLog_Frame (void)
 {
 	log_frame++;
+	if (log_conchanged)
+	{
+		log_conchanged = 0;
+		if (log_levelsfn)
+			log_levelsfn ();
+	}
 	if (file_len)
 	{
 		KPLog_OsLock ();

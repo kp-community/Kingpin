@@ -1145,6 +1145,19 @@ int Q_strcasecmp (char *s1, char *s2)
 	return Q_strncasecmp (s1, s2, 99999);
 }
 
+const char *Q_stristr (const char *s, const char *sub)
+{
+	int		len = (int)strlen (sub);
+
+	for ( ; ; s++)
+	{
+		if (!Q_strncasecmp ((char *)s, (char *)sub, len))
+			return s;
+		if (!*s)
+			return NULL;
+	}
+}
+
 
 
 void Com_sprintf (char *dest, int size, char *fmt, ...)

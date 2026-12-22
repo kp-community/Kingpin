@@ -825,16 +825,13 @@ developer or verbose, or of a password cvar gives the log its settings again
 
 static cvar_t	*log_file, *log_level, *log_keep, *log_flush, *log_private, *con_loglevel;
 static cvar_t	*perf_window, *perf_hitch_ms;
-static cvar_t	*mapname;		// made by the server at its first map
+static cvar_t	*mapname;		// the map the perf window's report names ("" before the server's first map)
 static const char	*log_dir;	// the log file's folder (Sys_LogDir), made by Com_LogInit
 
 // a cvar whose value the log file and crash reports write as ***: one with "password" in its name, in either case
 static qboolean Com_IsPasswordCvar (const char *name)
 {
-	for ( ; *name ; name++)
-		if (!Q_strncasecmp ((char *)name, "password", 8))
-			return true;
-	return false;
+	return Q_stristr (name, "password") != NULL;
 }
 
 static void Com_LogConfigure (void)
@@ -850,15 +847,15 @@ static void Com_LogConfigure (void)
 	cfg.levels[LS_FILE] = log_level->string;
 	cfg.console_least = developer->value && verbose->value ? LL_DEBUG : LL_OFF;	// Com_DPrintf's old switch
 	cfg.flush = log_flush->value != 0;
-	cfg.privacy = log_private->value != 0;
+	cfg.privacy = log_private->string;
 	for (var = cvar_vars ; var && cfg.numsecrets < KPLOG_SECRETS ; var = var->next)
 		if (Com_IsPasswordCvar (var->name))
 			cfg.secrets[cfg.numsecrets++] = var->string;
 	KPLog_Configure (&cfg);
 }
 
-// the cvar change hook: a setting of the log changed. The log copies the whole configuration, so a configuration given
-// while one is being taken (a cvar made or set from inside it) leaves the log with the newer one
+// the cvar change hook: a setting of the log changed. Nothing KPLog_Configure calls sets a cvar (its warnings are prints,
+// which reach the console, qconsole.log and the terminal), so it never runs inside itself and cfg's strings stay valid
 static void Com_LogCvarChanged (cvar_t *var)
 {
 	if (var == log_file || var == log_level || var == log_keep || var == log_flush || var == log_private
@@ -869,7 +866,7 @@ static void Com_LogCvarChanged (cvar_t *var)
 // after the configs ran: the log's folder and cvars, then the log's settings, which may open the log file
 static void Com_LogInit (void)
 {
-	char	path[1024];		// Sys_LogDir can be longer than MAX_OSPATH
+	char	path[KPLOG_MAX_PATH];
 
 	log_dir = Sys_LogDir ();
 	Com_sprintf (path, sizeof(path), "%s/x", log_dir);
@@ -882,17 +879,10 @@ static void Com_LogInit (void)
 	con_loglevel = Cvar_Get ("con_loglevel", CON_LOGLEVEL_DEFAULT, 0);	// not archived: a saved level would outlive a changed default
 	perf_window = Cvar_Get ("perf_window", "10", 0);
 	perf_hitch_ms = Cvar_Get ("perf_hitch_ms", "50", 0);
+	mapname = Cvar_Get ("mapname", "", 0);		// the server sets it, with its flags, at each map
 
 	Com_LogConfigure ();
 	Cvar_SetChangeHook (Com_LogCvarChanged);	// from here on, a change of a setting takes effect at once
-}
-
-// the map the perf window's report names ("" before the server's first map)
-static const char *Com_MapName (void)
-{
-	if (!mapname)
-		mapname = Cvar_FindVar ("mapname");
-	return mapname ? mapname->string : "";
 }
 
 /*
@@ -1048,7 +1038,7 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 		return;			// an ERR_DROP was thrown
 	}
 
-	Perf_FrameStart (perf_window->value, perf_hitch_ms->value, Com_MapName ());	// the last frame's time into the perf window (kpperf.c)
+	Perf_FrameStart (perf_window->value, perf_hitch_ms->value, mapname->string);	// the last frame's time into the perf window (kpperf.c)
 	CL_LagFrameBegin (msec);
 
 	if ( log_stats->modified )

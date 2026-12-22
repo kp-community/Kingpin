@@ -249,6 +249,7 @@ void Com_PageInMemory (byte *buffer, int size);
 int Q_stricmp (char *s1, char *s2);
 int Q_strcasecmp (char *s1, char *s2);
 int Q_strncasecmp (char *s1, char *s2, int n);
+const char *Q_stristr (const char *s, const char *sub);	// the first place sub is in s, letters in either case; NULL: none
 
 //=============================================
 

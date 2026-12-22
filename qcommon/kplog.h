@@ -97,6 +97,7 @@ void		KPLog_Flush (void);
 #define LOG_KEEP_DEFAULT		"debug"				// log_keep: what the ring keeps
 #define CON_LOGLEVEL_DEFAULT	"info,perf=warn"	// con_loglevel: the perf windows only in the file and the ring
 #define KPLOG_SECRETS			8					// the most secrets a configuration names
+#define KPLOG_MAX_PATH			1024				// the longest log file path, with its folder: a longer one is refused
 
 typedef enum
 {
@@ -113,13 +114,15 @@ typedef struct
 	const char	*levels[LS_NUM];			// each sink's levels: "info,render=debug,net=off"
 	loglevel_t	console_least;				// every area shows at least this on the console
 	int			flush;						// nonzero: every record goes to disk at once
-	int			privacy;					// nonzero: the file and crash reports leave out private details
+	const char	*privacy;					// log_private as set: a nonzero number (NULL: "1") leaves out private
+											// details in the file and crash reports; log.start writes it as given
 	const char	*secrets[KPLOG_SECRETS];	// texts written as *** there (the values of the password settings)
 	int			numsecrets;
 } kplog_config_t;
 
-// the log takes a copy of cfg and keeps no pointer into it. A bad levels spec is warned about and that sink's default
-// used; the file is opened again only when its folder or name changed; the console's sink is told when its levels changed
+// the log takes a copy of cfg and keeps no pointer into it. A bad or over-long levels spec is warned about once and that
+// sink's default used; the file is opened again only when its folder or name changed; the levels take effect at once, and
+// when the console's changed, its sink is told at the end of the frame (KPLog_Frame)
 void		KPLog_Configure (const kplog_config_t *cfg);
 
 // text in Com_Printf style (fragments are joined into lines; a line takes the area and level of its first fragment)
@@ -153,14 +156,15 @@ unsigned	KPLog_Next (void);						// the number the next record will get
 int			KPLog_Record (unsigned seq, logrecord_t *r, char *buf, int bufsize);	// 0 if it fell out of the ring
 
 // the console sink (console.c): sees every fragment that will be part of a record, as it arrives; levels_changed is
-// called (by KPLog_Configure) when the console's levels changed
+// called by KPLog_Frame when a KPLog_Configure in that frame changed the console's levels
 typedef void (*kplog_consink_t) (int area, int level, int flags, const char *fragment, unsigned seq);
 void		KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void));
 int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 
 // the text sink (common.c: Quake II's qconsole.log): sees the text of every KPLog_Print whole, as given, after it went to
-// the ring and the console, and whatever their levels
+// the ring and the console, and whatever their levels. That is every print of Com_PrintText that is not redirected, and
+// every KPLog_Printf; events (KPLog_Event, KPLOG, KPLog_Header) and crash lines do not reach it
 typedef void (*kplog_textsink_t) (int level, const char *text);
 void		KPLog_SetTextSink (kplog_textsink_t sink);
 
