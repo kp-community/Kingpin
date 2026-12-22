@@ -37,10 +37,6 @@ static struct
 } clk;
 
 static cvar_t			*cl_kpnp;
-static kpnp_allocator	clk_alloc;
-static kpnp_random		clk_random;
-static kpnp_limits		clk_limits;
-static kpnp_proto_ver	clk_version;
 static byte				clk_legacy[CLK_MAX_MESSAGE];	// the LEGACY unit being parsed, copied out of the library's span
 
 /*
@@ -63,12 +59,11 @@ static void CLK_Limits (kpnp_limits *l)
 	memset (l, 0, sizeof(*l));
 	l->size = sizeof(*l);
 	l->mtu = 1200;
-	l->rate = kpnp_rate_of (25000);
+	l->rate = kpnp_rate_of (KPNP_PRE_HELLO_RATE);
 	l->window = 65536;
 	l->max_message = CLK_MAX_MESSAGE;
 	l->max_table_bytes = CLK_MAX_BYTES;
 	l->max_manifest = CLK_MAX_BYTES;
-	l->snap_interval = kpnp_dur_of_ms ((uint32_t)cls.frame_msec);
 	l->ack_delay = kpnp_dur_of_ms (25);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
@@ -90,20 +85,23 @@ static qboolean CLK_Create (void)
 	const kpnp_class_bind	*binds;
 	size_t					nbinds;
 	kpnp_client_config		cfg;
+	kpnp_limits				limits;
+	kpnp_allocator			alloc;
+	kpnp_random				rnd;
+	kpnp_proto_ver			version = kpnp_proto_ver_of (1);
 	kpnp_result				r;
 
-	CLK_Limits (&clk_limits);
-	Netkpnp_Ports (&clk_alloc, &clk_random, CLK_Fill);
-	clk_version = kpnp_proto_ver_of (1);
+	CLK_Limits (&limits);
+	Netkpnp_Ports (&alloc, &rnd, CLK_Fill);
 
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);
-	cfg.limits = &clk_limits;
-	cfg.alloc = &clk_alloc;
-	cfg.random = &clk_random;
+	cfg.limits = &limits;
+	cfg.alloc = &alloc;
+	cfg.random = &rnd;
 	cfg.level_arena_budget = CLK_ARENA_BUDGET;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.versions = &clk_version;
+	cfg.versions = &version;
 	cfg.version_count = 1;
 
 	r = kpnp_client_create (&cfg, &clk.client);
@@ -154,8 +152,8 @@ static qboolean CLK_Taken (kpnp_result r, const char *what)
 {
 	if (r == KPNP_E_BUFFER || r == KPNP_E_STATE)
 		return false;
-	if (r != KPNP_OK)
-		Com_DPrintf ("KPNP: the %s was not sent (%d)\n", what, (int)r);
+	if (r != KPNP_OK && r != KPNP_E_CLOSED)
+		Com_Printf ("The %s was not sent to the server.\n", what);
 	return true;
 }
 
@@ -164,7 +162,7 @@ static void CLK_Retry (void)
 {
 	if (clk.userinfo[0] && CLK_Taken (kpnp_client_userinfo (clk.client, clk.userinfo), "user information"))
 		clk.userinfo[0] = 0;
-	if (clk.console[0] && CLK_Taken (kpnp_client_console (clk.client, clk.console), "console command"))
+	if (clk.console[0] && CLK_Taken (kpnp_client_console (clk.client, clk.console), "command"))
 		clk.console[0] = 0;
 	CLK_Poll ();
 }
@@ -217,41 +215,68 @@ static void CLK_Close (const clk_close_t *why)
 	else if (r != KPNP_E_CLOSED)
 	{
 		Com_Printf ("%s\n", why->text);
-		CL_Disconnect ();
+		CL_Drop ();
 	}
 }
 
-// the wide event of a connection's end, written before anything destroys the object: the summary's pointers end with it.
-// A datagram that closes with KPNP_E_NOMEM (a snapshot with no base that does not fit the level's memory) arrives here
-// as a close for a failure of the client's own.
-static void CLK_LogClosed (const kpnp_ev_closed *c, const char *text)
+// the diagnostics a connection found, as a list of NAME=count
+static void CLK_DiagText (const kpnp_conn_summary *sum, char *out, int size)
 {
-	static const kpnp_conn_stats	none;
-	const kpnp_conn_stats			*st = c->summary && c->summary->stats ? c->summary->stats : &none;
+	size_t	d;
+	int		len = 0;
 
-	KPLOG (LA_CLIENT, LL_INFO, "kpnp.closed", "reason=%u cause=%u by_peer=%u diag=%u text=%s datagrams_sent=%llu "
-		"datagrams_received=%llu bytes_sent=%llu bytes_received=%llu lost=%llu rtt_ms=%.1f",
-		(unsigned)c->reason.v, c->cause, c->by_peer, c->summary ? c->summary->close_diag : 0, KPLog_Q (text),
+	out[0] = 0;
+	for (d = 1; d < sum->diag_code_count; d++)
+	{
+		const kpnp_diag_info	*info = kpnp_diag_info_of ((uint32_t)d);
+
+		if (!sum->diag_counts[d] || !info)
+			continue;
+		Com_sprintf (out + len, size - len, "%s%.*s=%llu", len ? "," : "", (int)info->name.n, (const char *)info->name.p,
+			(unsigned long long)sum->diag_counts[d]);
+		len = (int)strlen (out);
+	}
+}
+
+// copies the close text into text (KPNP_CLOSE_TEXT_MAX + 1 bytes), and writes the wide event of a connection's end before
+// anything destroys the object: the summary's pointers end with it. A datagram that closes with KPNP_E_NOMEM (a snapshot
+// with no base that does not fit the level's memory) arrives here as a close for a failure of the client's own.
+static void CLK_LogClosed (const kpnp_ev_closed *c, char *text)
+{
+	char					diag[1024];
+	const kpnp_conn_stats	*st;
+	size_t					n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
+
+	if (n)
+		memcpy (text, c->text.p, n);
+	text[n] = 0;
+	if (!KPLOG_ON (LA_NET, LL_INFO) || !c->summary || !c->summary->stats)
+		return;
+	st = c->summary->stats;
+	CLK_DiagText (c->summary, diag, sizeof(diag));
+	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "server=%s reason=%llu cause=%u by_peer=%u text=%s snaps_received=%llu "
+		"snaps_incomplete=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu "
+		"rtt_smoothed_us=%llu diag=%s",
+		KPLog_Q (cls.servername), (unsigned long long)c->reason.v, c->cause, c->by_peer, KPLog_Q (text),
+		(unsigned long long)st->snaps_received, (unsigned long long)st->snaps_incomplete,
+		(unsigned long long)st->events_dropped, (unsigned long long)st->direct_dropped,
 		(unsigned long long)st->datagrams_sent, (unsigned long long)st->datagrams_received,
-		(unsigned long long)st->bytes_sent, (unsigned long long)st->bytes_received,
-		(unsigned long long)(st->lost_by_count + st->lost_by_time), st->rtt_smoothed.v / 1000.0);
+		(unsigned long long)st->rtt_smoothed.v, KPLog_Q (diag));
 }
 
 // a closed connection: the server asked to be connected to again (a level change), or the player is told why and the
-// connection ends
+// connection ends as protocol 32's does
 static void CLK_Closed (const kpnp_ev_closed *c)
 {
 	char		text[KPNP_CLOSE_TEXT_MAX + 1];
-	size_t		n = c->text.n < KPNP_CLOSE_TEXT_MAX ? c->text.n : KPNP_CLOSE_TEXT_MAX;
 	qboolean	again = c->cause == KPNP_CAUSE_PEER && c->reason.v == KPNP_CLOSE_RESTART;
 	qboolean	timeout = c->cause == KPNP_CAUSE_TIMEOUT;
 
-	memcpy (text, c->text.p, n);
-	text[n] = 0;
 	CLK_LogClosed (c, text);
 
 	if (again)
 	{
+		SCR_BeginLoadingPlaque ();
 		Com_DPrintf ("Server disconnected, reconnecting\n");
 		cl_log_reconnect = 1;
 		CLK_Destroy ();
@@ -262,8 +287,13 @@ static void CLK_Closed (const kpnp_ev_closed *c)
 	if (timeout)
 		Com_Printf ("\nServer connection timed out.\n");
 	else
+	{
 		Com_Printf ("%s\n", text[0] ? text : "Server disconnected");
-	CL_Disconnect ();
+		com_drop_reason = c->by_peer ? "server" : "error";
+		Com_sprintf (com_drop_msg, sizeof(com_drop_msg), "%s", text);
+	}
+	CL_Drop ();
+	com_drop_reason = NULL;
 }
 
 /*
@@ -302,15 +332,22 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 	unsigned	checksum;
 	kpnp_result	r;
 
-	if (FS_LoadFile (map, NULL) < 0)
+	int			i;
+
+	if (!map[0] || FS_LoadFile (map, NULL) < 0)
 		return CLK_Refuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
 		return CLK_Refuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
+	// the brush models the refresh looks up (CM_InlineModel ends the level on a number the map does not have)
+	for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS+i][0]; i++)
+		if (cl.configstrings[CS_MODELS+i][0] == '*' && (atoi (cl.configstrings[CS_MODELS+i] + 1) < 1
+			|| atoi (cl.configstrings[CS_MODELS+i] + 1) >= CM_NumInlineModels ()))
+			return CLK_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s", cl.configstrings[CS_MODELS+i]);
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
 	r = kpnp_client_enter (clk.client, ev->u.ready.serial);
 	if (r != KPNP_OK && r != KPNP_E_CLOSED)
-		return CLK_Refuse (why, KPNP_CLOSE_FINISHED, "the level could not be entered (%d)", (int)r);
+		return CLK_Refuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
 	return true;
 }
 
@@ -326,7 +363,8 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 		return true;
 	if (unit.n > sizeof(clk_legacy))
 		return CLK_Refuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
-	memcpy (clk_legacy, unit.p, unit.n);
+	if (unit.n)
+		memcpy (clk_legacy, unit.p, unit.n);
 	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, CL_KpnpConsole))
 	{
 	case LEGACY_BAD:
@@ -336,19 +374,6 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	default:
 		return true;
 	}
-}
-
-// no file is fetched over KPNP yet: a file the level needs closes the connection, the others are left alone
-static void CLK_SkipFile (const kpnp_client_event *ev)
-{
-	kpnp_file_answer	a;
-
-	memset (&a, 0, sizeof(a));
-	a.size = sizeof(a);
-	a.entry = ev->u.file_want.entry;
-	a.serial = ev->u.file_want.serial;
-	a.answer = KPNP_FILE_SKIP;
-	kpnp_client_file_answer (clk.client, &a);
 }
 
 static void CLK_Event (const kpnp_client_event *ev)
@@ -380,9 +405,6 @@ static void CLK_Event (const kpnp_client_event *ev)
 	case KPNP_CEV_TABLE_SET:
 		ok = CL_KpnpTableSet (ev, &why);
 		break;
-	case KPNP_CEV_FILE_WANT:
-		CLK_SkipFile (ev);
-		break;
 	case KPNP_CEV_READY:
 		ok = CLK_Ready (ev, &why);
 		break;
@@ -399,7 +421,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 		Com_DPrintf ("KPNP: %.*s\n", (int)ev->u.diagnostic.text.n, (const char *)ev->u.diagnostic.text.p);
 		break;
 	default:
-		break;		// baselines (the library keeps them), parameters and the files' progress
+		break;		// baselines (the library keeps them), parameters and files (not fetched yet)
 	}
 	if (!ok)
 		CLK_Close (&why);
@@ -409,14 +431,9 @@ static void CLK_Event (const kpnp_client_event *ev)
 static void CLK_EventQuiet (const kpnp_client_event *ev)
 {
 	char	text[KPNP_CLOSE_TEXT_MAX + 1];
-	size_t	n;
 
-	if (ev->kind != KPNP_CEV_CLOSED)
-		return;
-	n = ev->u.closed.text.n < KPNP_CLOSE_TEXT_MAX ? ev->u.closed.text.n : KPNP_CLOSE_TEXT_MAX;
-	memcpy (text, ev->u.closed.text.p, n);
-	text[n] = 0;
-	CLK_LogClosed (&ev->u.closed, text);
+	if (ev->kind == KPNP_CEV_CLOSED)
+		CLK_LogClosed (&ev->u.closed, text);
 }
 
 // takes every event the library has: a library that is not drained holds its connection back. A handler can end the
@@ -455,7 +472,7 @@ void CL_KpnpWord (int request_len, char *word, int size)
 	if (size > 0)
 		word[0] = 0;
 	if (clk.open || !cl_kpnp->value)
-		CLK_Destroy ();		// (an object of an earlier attempt, or of a setting since turned off)
+		CLK_Destroy ();		// (a guard: an object of an earlier attempt or one whose resend failed, or of a setting since turned off)
 	if (!cl_kpnp->value || size <= 0 || (!clk.client && !CLK_Create ()))
 		return;
 
@@ -530,13 +547,8 @@ void CL_KpnpFrame (void)
 	if (!CL_KpnpActive ())
 		return;
 	CLK_ClearChannel ();
-	if (Netkpnp_Now (&clk.clock).v >= kpnp_client_wake (clk.client).v)
-	{
-		CLK_Poll ();
-		CLK_Events (CLK_Event);
-	}
-	if (CL_KpnpActive ())
-		CLK_Retry ();
+	CLK_Retry ();				// (it polls)
+	CLK_Events (CLK_Event);		// every frame: an event queued by any poll since the last one is taken here
 }
 
 qboolean CL_KpnpActive (void)
@@ -554,11 +566,12 @@ void CL_KpnpCommand (const usercmd_t *cmd)
 	r = kpnp_client_command (clk.client, cmd, Netkpnp_Now (&clk.clock), &num);
 	if (r == KPNP_OK)
 		cls.netchan.outgoing_sequence = (int)num.v + 1;
-	else if (r != KPNP_E_CLOSED)
+	else if (r != KPNP_E_CLOSED && r != KPNP_E_STATE)
 		Com_DPrintf ("KPNP: the command was not sent (%d)\n", (int)r);
 	CLK_Poll ();
 }
 
+// (called from inside a handler, by CL_ParseLegacy: it must not drain the events)
 void CL_KpnpConsole (const char *text)
 {
 	if (!CL_KpnpActive () || clk.closing)
