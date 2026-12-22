@@ -1795,7 +1795,7 @@ static qboolean CL_SoundsRegister (void)
 	return cl.refresh_prepped || cl.sound_prepped;
 }
 
-void CL_UpdateConfigString (const char *s, int i)
+static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 {
 	int		n, k, len;
 	int		p, q;
@@ -1842,7 +1842,7 @@ void CL_UpdateConfigString (const char *s, int i)
 	{
 		if (cl.refresh_prepped)
 		{
-			n = MSG_ReadByte (&net_message);
+			n = skinlen;
 			len = (int)strlen (cl.configstrings[i]);
 			if (n < 1 || n > len || n + (int)sizeof("p1") > (int)sizeof(buf))
 			{
@@ -1929,11 +1929,11 @@ CL_ConfigString
 Sets configstring index (0 to MAX_CONFIGSTRINGS - 1) and acts on it
 ================
 */
-void CL_ConfigString (int index, const char *s)
+void CL_ConfigString (int index, const char *s, int skinlen)
 {
 	CL_SetConfigString (index, s);
 
-	CL_UpdateConfigString (s, index);
+	CL_UpdateConfigString (s, index, skinlen);
 }
 
 /*
@@ -1943,12 +1943,17 @@ CL_ParseConfigString
 */
 void CL_ParseConfigString (void)
 {
-	int		i;
+	int		i, skinlen;
+	char	*s;
 
 	i = MSG_ReadShort (&net_message);
 	if (i < 0 || i >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring > MAX_CONFIGSTRINGS");
-	CL_ConfigString (i, MSG_ReadString (&net_message));
+	s = MSG_ReadString (&net_message);
+	skinlen = 0;
+	if (i >= CS_MODELSKINS && i < CS_MODELSKINS+MAX_MODELS && cl.refresh_prepped)
+		skinlen = MSG_ReadByte (&net_message);	// the length of the skin added at the list's end
+	CL_ConfigString (i, s, skinlen);
 }
 
 /*
@@ -1969,7 +1974,7 @@ void CL_ParseConfigStringPointer (void)
 	do
 	{
 		if (strlen(s))
-			CL_UpdateConfigString (s, i);
+			CL_UpdateConfigString (s, i, 0);
 		s += MAX_QPATH;
 		i++;
 	}
@@ -2366,6 +2371,7 @@ legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char 
 	char		*s;
 	int			cmd;
 
+	CL_ParseRestore ();
 	cl_parse_saved = net_message;
 	net_message.data = (byte *)data;		// read, never written
 	net_message.maxsize = net_message.cursize = len;

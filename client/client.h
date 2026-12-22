@@ -743,7 +743,8 @@ void CL_ParseRestore (void);	// net_message back to the received packet after an
 // cl_main.c)
 #include "../qcommon/msg_kpnp.h"
 
-typedef enum {CLK_P32, CLK_KPNP, CLK_ENDED} clk_answer_t;		// a connect answer: protocol 32, KPNP, or the attempt ended
+// a connect answer: protocol 32, KPNP, or CLK_ENDED: the attempt ended, or the line changes nothing
+typedef enum {CLK_P32, CLK_KPNP, CLK_ENDED} clk_answer_t;
 typedef enum {LEGACY_OK, LEGACY_BAD, LEGACY_DISCONNECT} legacy_t;	// a LEGACY unit read, refused, or ending the connection
 
 // the KPNP shell (cl_kpnp.c; cl_kpnp_null.c in a build without libkpnp)
@@ -766,10 +767,14 @@ legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char 
 // the steps protocol 32's parse and KPNP's share, once the values are read
 void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname);
 void CL_ServerSound (const msgk_sound_t *s);
-void CL_ConfigString (int index, const char *s);
+// skinlen: for a model's skin list (CS_MODELSKINS) set once the refresh is prepped, the length of the skin added at its
+// end; else unused
+void CL_ConfigString (int index, const char *s, int skinlen);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);	// continued: in the last frame read
+// continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities
+// to cl.parse_entities and frame->num_entities to 0 before the frame's first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

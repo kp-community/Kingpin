@@ -21,12 +21,10 @@ same bytes as before; the server information gains the key "kpnp".
 So far a KPNP client reaches the level (ENTER) and no further: it is not spawned, and its commands are not run.
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
-#include "server.h"
-#include "../qcommon/net_kpnp.h"
+#include "sv_kpnp.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
-#define	SVK_COPY_MS		50					// the three CLOSE copies go this far apart (5.6)
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
@@ -297,7 +295,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 			memset (&ev, 0, sizeof(ev));
 			ev.size = sizeof(ev);
 		} while (kpnp_server_next_event (svk, &ev) == KPNP_OK);
-		Netkpnp_Advance (&svk_clock, SVK_COPY_MS);
+		Netkpnp_Advance (&svk_clock, NETKPNP_COPY_MS);
 	}
 	kpnp_server_destroy (svk);
 	svk = NULL;
@@ -307,7 +305,6 @@ void SV_KpnpShutdown (qboolean reconnect)
 void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec)
 {
 	kpnp_level_desc	level;
-	kpnp_class_desc	cls[2];
 	kpnp_result		r;
 	int				i;
 
@@ -323,20 +320,9 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 	level.title = title;
 	level.movement = "kp.pmove";
 
-	// the input class and a player class, which a level needs before it is sent (7.2, 11.1). Their fields come with the
-	// snapshots: none is sent yet.
-	memset (cls, 0, sizeof(cls));
-	cls[0].size = cls[1].size = sizeof(cls[0]);
-	cls[0].id = kpnp_class_id_of (1);
-	cls[0].kind = KPNP_KIND_INPUT;
-	cls[0].name = "kp.usercmd";
-	cls[1].id = kpnp_class_id_of (2);
-	cls[1].kind = KPNP_KIND_PLAYER;
-	cls[1].name = "kp.player";
-
 	r = kpnp_server_level_begin (svk, &level);
 	if (r == KPNP_OK)
-		r = kpnp_server_classes (svk, cls, 2);
+		r = SV_KpnpDeclare (svk);
 	if (r != KPNP_OK)
 	{
 		// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be sent)

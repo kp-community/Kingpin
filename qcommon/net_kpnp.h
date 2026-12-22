@@ -27,6 +27,8 @@ See the GNU General Public License for more details.
 // the HELLO's software text: the release as players see it (Com_ReleaseText)
 #define	NETKPNP_SOFTWARE	KP_ID_NAME_PREFIX "Kingpin " KP_RELEASE KP_ID_RELEASE_TAIL
 
+#define	NETKPNP_COPY_MS		50		// a close's three CLOSE copies go this far apart (5.6)
+
 // the library's clock, in microseconds: moved on from curtime, which the frame loop sets, and never back. Reading the
 // system clock instead would move protocol 32's clock in mid-frame.
 typedef struct

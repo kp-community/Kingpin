@@ -103,6 +103,10 @@ set_tests_properties(host.cldiff PROPERTIES LABELS "host;generated;selftest" TIM
 execute_process(COMMAND ${_play} scene --names OUTPUT_VARIABLE _scenes COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clscenes.py")
 string(REPLACE "\n" ";" _scenes "${_scenes}")
+# the KPNP scenes need a build with libkpnp (cmake/kpnp.cmake)
+if(NOT KP_KPNP_DIR)
+	list(FILTER _scenes EXCLUDE REGEX "^kpnp_")
+endif()
 foreach(_scene IN LISTS _scenes)
 	if(_scene)
 		add_test(NAME host.scene.${_scene}

@@ -81,4 +81,26 @@ typedef struct
 	int			first, count, length;
 } msgk_table_t;
 
+// the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c)
+struct kpnp_class_desc;
+struct kpnp_class_bind;
+struct kpnp_table_desc;
+const struct kpnp_class_desc *MSG_KpnpClasses (size_t *count);
+const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
+
+// the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
+// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
+const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count);	// as the server declares them
+const msgk_table_t *MSG_KpnpTables (int *count);
+const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
+const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
+
+// the rows of an entity and the player. A part run is empty for no parts and a light run for no lights. A reader is
+// false for a run that ends early, runs on after its end or holds more than MAX_MODEL_PARTS parts; it leaves the light
+// bits for CL_SetModelLighting, which needs the client's light table.
+void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s);
+qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
+void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps);
+qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps);
+
 #endif
