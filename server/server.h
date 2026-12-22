@@ -401,6 +401,13 @@ extern	game_export_t	*ge;
 void SV_InitGameProgs (qboolean nogame);
 qboolean SV_GameLoaded (void);
 void SV_ShutdownGameProgs (void);
+//
+// sv_ext.c: the extension interface for game modules (KP-RFC 0002, game/kp_ext.h)
+//
+// offers an extension to the modules loaded after this; at start-up
+void SV_RegisterExtension (const char *name, const void *table);
+void SV_GameExtensionsInit (void);		// the exchange with the module, after GetGameAPI and before Init
+void SV_GameExtensionsShutdown (void);	// from here the module has no table
 // game_import_t slots Kingpin added (filled in SV_InitGameProgs)
 void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);

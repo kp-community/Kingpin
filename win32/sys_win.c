@@ -541,6 +541,20 @@ void Sys_UnloadGame (void)
 
 /*
 =================
+Sys_GetGameExtensionBase
+
+The extension entry point of the game library Sys_GetGameAPI loaded
+=================
+*/
+kp_get_game_extension_base_t Sys_GetGameExtensionBase (void)
+{
+	if (!game_library)
+		return NULL;
+	return (kp_get_game_extension_base_t)GetProcAddress (game_library, KP_GET_GAME_EXTENSION_BASE_NAME);
+}
+
+/*
+=================
 Sys_GetGameAPI
 
 Loads the game dll

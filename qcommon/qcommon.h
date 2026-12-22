@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define QCOMMON_QCOMMON_H
 
 #include "../game/q_shared.h"
+#include "../game/kp_ext.h"
 #include "kplog.h"
 
 
@@ -995,6 +996,8 @@ struct game_export_s;
 void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
+// the extension entry point of the game library Sys_GetGameAPI loaded (game/kp_ext.h), NULL if it has none
+kp_get_game_extension_base_t	Sys_GetGameExtensionBase (void);
 
 char	*Sys_ConsoleInput (void);
 qboolean	Sys_CasePath (char *path, int keep);	// FS_CasePath's work after the first keep characters (-1: none)
