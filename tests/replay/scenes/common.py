@@ -38,6 +38,7 @@ def scene(
     counts: Counts | None = None,
     logs: Sequence[str] = (),
     same: Sequence[tuple[int, int]] = (),
+    same_as: str = "",
 ) -> Callable[[Build], Build]:
     """shots: world frame numbers (counted from 1 after each BeginRegistration), or "marked": the frames
     the scene marks (shot=True), counted over every EndFrame (kpreplay --count-all). The scene's group is the folder
@@ -45,7 +46,9 @@ def scene(
     api: the entry point the engine connects through (GetRefAPIEx, or GetRefAPI as the original engine);
     refuses: the refusal a picture scene expects, as its log says it (a picture scene whose log has a refusal it does
     not name fails). counts: per world frame, the frame-trace counters the renderer must show (run.py's COUNTERS names
-    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal"""
+    them); logs: lines the renderer's log must hold, in this order; same: pairs of shots whose pictures must be equal;
+    same_as: another picture scene, played before this one (by group, then name), whose frames this one's must equal,
+    size and picture (a play or bless whose frames differ from it fails)"""
 
     def wrap(fn: Build) -> Build:
         match fn.__module__.split("."):
@@ -63,7 +66,7 @@ def scene(
         marked = shots if isinstance(shots, str) else list(shots)
         doc = (fn.__doc__ or "").strip()
         SCENES.append(
-            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same)
+            SceneSpec(name, group, expect, marked, caps, game, api, refuses, fn, doc, counts or {}, logs, same, same_as)
         )
         return fn
 

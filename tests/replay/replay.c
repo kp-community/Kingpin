@@ -50,13 +50,13 @@ static entity_t			*ents;
 static dlight_t			*dls, *fls;
 static particle_t		*ps, *wps;
 static lightpaint_t		*lps;
-static ranim_req_t		*anims;
-static int				num_anims;
 static r2dvert_t		*quad_verts;	// the q2d lines read since the last Draw2DQuads
 static int				num_quad_verts;
 static void				*ents_block;	// --guard: the entities' pages
 
-// the data lines of the next SetEntityPoses (pp: pieces, pose: poses, pref: references), grown as lines arrive
+// the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), and pp, pose and pref
+// (SetEntityPoses: pieces, poses, references). The pose lists hold four times the renderer's limits, so that a set
+// over a limit can be sent
 typedef struct
 {
 	void	*items;
@@ -65,9 +65,10 @@ typedef struct
 	int		max;
 } item_list_t;
 
-static item_list_t		pose_pieces = { NULL, 0, sizeof (rpose_piece_t), 4096 };
-static item_list_t		pose_poses = { NULL, 0, sizeof (rpose_t), 256 };
-static item_list_t		pose_refs = { NULL, 0, sizeof (rpose_ref_t), 1024 };
+static item_list_t		anims = { NULL, 0, sizeof (ranim_req_t), RANIM_MAX_REQS };
+static item_list_t		pose_pieces = { NULL, 0, sizeof (rpose_piece_t), 4 * RPOSE_MAX_SCENE_PIECES };
+static item_list_t		pose_poses = { NULL, 0, sizeof (rpose_t), 4 * RPOSE_MAX_POSES };
+static item_list_t		pose_refs = { NULL, 0, sizeof (rpose_ref_t), 4 * RPOSE_MAX_REFS };
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
 static int				world_frame, end_count, pending;
@@ -238,29 +239,7 @@ static void ReadItem (const char *line, const rr_field_t *fields, void *array, s
 	counts.unknown_fields += RR_GetStruct (copy, fields, (char *)array + i * size, PointerOf, NULL);
 }
 
-static void ReadAnim (const char *line)
-{
-	int			i = atoi (strchr (line, ' '));
-	ranim_req_t	*grown;
-
-	if (i < 0 || i >= RANIM_MAX_REQS)
-	{
-		printf ("line %d: request %d outside the list (%d)\n", rec_line + 1, i, RANIM_MAX_REQS);
-		return;
-	}
-	if (i >= num_anims)
-	{
-		grown = realloc (anims, (i + 1) * sizeof (*anims));
-		if (!grown)
-			return;
-		anims = grown;
-		memset (anims + num_anims, 0, (i + 1 - num_anims) * sizeof (*anims));
-		num_anims = i + 1;
-	}
-	ReadItem (line, rr_anim_fields, anims, sizeof (*anims), num_anims);
-}
-
-// "pp 3 m=..." and the like: item i of the list, its fields by name (a new item starts as zeros)
+// "anim 0 ...", "pp 3 m=..." and the like: item i of the list, its fields by name (a new item starts as zeros)
 static void ReadListItem (const char *line, const rr_field_t *fields, item_list_t *list)
 {
 	int		i = atoi (strchr (line, ' '));
@@ -333,7 +312,7 @@ static void ReadFrameData (const char *l)
 	else if (RR_StartsWith (l, "lp "))
 		ReadItem (l, rr_lightpaint_fields, lps, sizeof (lightpaint_t), rd.num_lightpaints);
 	else if (RR_StartsWith (l, "anim "))
-		ReadAnim (l);
+		ReadListItem (l, rr_anim_fields, &anims);
 	else if (RR_StartsWith (l, "q2d "))
 		ReadQuadVert (l);
 	else if (RR_StartsWith (l, "pp "))
@@ -630,11 +609,12 @@ static void SetEntityAnims (const call_t *c)
 	static ranim_req_t	none;
 	int					count = IArg (c, 2);
 
-	if (count != num_anims)
-		Rec_Mismatch ("SetEntityAnims %d: %d request lines", count, num_anims);
+	if (count != anims.count)
+		Rec_Mismatch ("SetEntityAnims %d: %d request lines", count, anims.count);
 	if (re.SetEntityAnims)
-		re.SetEntityAnims (c->t->n > 3 && !Arg (c, 3) ? NULL : anims ? anims : &none, count < num_anims ? count : num_anims);
-	num_anims = 0;
+		re.SetEntityAnims (c->t->n > 3 && !Arg (c, 3) ? NULL : anims.items ? anims.items : &none,
+			count < anims.count ? count : anims.count);
+	anims.count = 0;
 }
 
 // "Draw2DQuads <name> <count> <flags> [null]" with the q2d lines read before it (null: verts NULL). The count is passed
@@ -670,6 +650,7 @@ typedef struct
 	int			num_points;
 	float		(*points)[3];
 	signed char	*piece;
+	float		zmin, zmax;		// the height range of the points
 } posed_model_t;
 
 static posed_model_t	posed_models[MAX_POSED_MODELS];
@@ -770,7 +751,7 @@ static const char *KeepPoints (void *model, const rpose_points_t *out)
 {
 	posed_model_t	*pm = PosedModel (model);
 	const char		*is = "first";
-	int				n = out->num_points < MAX_POSED_POINTS ? out->num_points : MAX_POSED_POINTS;
+	int				i, n = out->num_points < MAX_POSED_POINTS ? out->num_points : MAX_POSED_POINTS;
 
 	if (!pm)
 		return "untracked";
@@ -782,12 +763,20 @@ static const char *KeepPoints (void *model, const rpose_points_t *out)
 	pm->num_points = n;
 	pm->points = malloc ((size_t)(n ? n : 1) * sizeof (*pm->points));
 	pm->piece = malloc ((size_t)(n ? n : 1));
+	pm->zmin = pm->zmax = 0;
 	if (!pm->points || !pm->piece)
-		pm->num_points = 0;
-	else
 	{
-		memcpy (pm->points, out->points, (size_t)n * sizeof (*pm->points));
-		memcpy (pm->piece, out->piece, (size_t)n);
+		pm->num_points = 0;
+		return is;
+	}
+	if (n < out->num_points)
+		printf ("line %d: ModelPosePoints gave %d points, %d kept for a binding\n", rec_line + 1, out->num_points, n);
+	memcpy (pm->points, out->points, (size_t)n * sizeof (*pm->points));
+	memcpy (pm->piece, out->piece, (size_t)n);
+	for (i = 0; i < n; i++)
+	{
+		pm->zmin = !i || pm->points[i][2] < pm->zmin ? pm->points[i][2] : pm->zmin;
+		pm->zmax = !i || pm->points[i][2] > pm->zmax ? pm->points[i][2] : pm->zmax;
 	}
 	return is;
 }
@@ -824,17 +813,16 @@ static int BindingNumber (const char *s, int last)
 
 // point i's pieces and weights by the binding rule: "own" (the point's own piece), "zblend" (pieces 0 and 1, the
 // weight of 1 rising with the point's height over the model)
-static void BindPoint (const posed_model_t *pm, const char *rule, float zmin, float zmax, int i, unsigned char *p,
-	unsigned char *w)
+static void BindPoint (const posed_model_t *pm, const char *rule, int i, unsigned char *p, unsigned char *w)
 {
-	float	t = zmax > zmin ? (pm->points[i][2] - zmin) / (zmax - zmin) : 0;
-
 	p[0] = p[1] = p[2] = p[3] = 0;
 	w[0] = w[1] = w[2] = w[3] = 0;
 	if (i >= pm->num_points)
 		w[0] = 255;
 	else if (!strcmp (rule, "zblend"))
 	{
+		float	t = pm->zmax > pm->zmin ? (pm->points[i][2] - pm->zmin) / (pm->zmax - pm->zmin) : 0;
+
 		p[1] = 1;
 		w[1] = (unsigned char)(t * 255 + 0.5f);
 		w[0] = (unsigned char)(255 - w[1]);
@@ -843,19 +831,6 @@ static void BindPoint (const posed_model_t *pm, const char *rule, float zmin, fl
 	{
 		p[0] = (unsigned char)(pm->piece[i] > 0 ? pm->piece[i] : 0);
 		w[0] = 255;
-	}
-}
-
-// the height range of the points of a query
-static void ZRange (const posed_model_t *pm, float *zmin, float *zmax)
-{
-	int	i;
-
-	*zmin = *zmax = 0;
-	for (i = 0; i < pm->num_points; i++)
-	{
-		*zmin = !i || pm->points[i][2] < *zmin ? pm->points[i][2] : *zmin;
-		*zmax = !i || pm->points[i][2] > *zmax ? pm->points[i][2] : *zmax;
 	}
 }
 
@@ -870,20 +845,18 @@ static void SetModelPoseBinding (const call_t *c)
 	posed_model_t			*pm = PosedModel (model);
 	const char				*rule = Arg (c, 5) ? Arg (c, 5) : "null";
 	unsigned char			(*pieces)[4], (*weights)[4];
-	float					zmin, zmax;
 	int						i, r = 0;
 
 	if (!pm || !pm->points)
 		pm = &none;
 	b.handle = (unsigned)BindingNumber (Arg (c, 3), (int)pm->handle);
 	b.num_points = BindingNumber (Arg (c, 4), pm->num_points);
-	ZRange (pm, &zmin, &zmax);
 	pieces = calloc ((size_t)(b.num_points > 0 ? b.num_points : 1), sizeof (*pieces));
 	weights = calloc ((size_t)(b.num_points > 0 ? b.num_points : 1), sizeof (*weights));
 	if (pieces && weights)
 	{
 		for (i = 0; i < b.num_points; i++)
-			BindPoint (pm, rule, zmin, zmax, i, pieces[i], weights[i]);
+			BindPoint (pm, rule, i, pieces[i], weights[i]);
 		if (strcmp (rule, "null"))
 		{
 			b.pieces = pieces;

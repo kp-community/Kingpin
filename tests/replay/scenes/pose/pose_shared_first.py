@@ -18,7 +18,7 @@ HINGE = (0, 0, 24)
 
 
 @scene("picture", [2])
-def pose_shared_bound(s: Scene) -> None:
+def pose_shared_first(s: Scene) -> None:
     """two models that share one pose: the two-box model's top piece is turned 90 degrees, and the one-piece box starts
     at the pose's second piece, so it swings with the top; the same two unposed stand beside them"""
     (two, box), _ = room(s, models=["models/gen/twobox.mdx", "models/gen/box.md2"])

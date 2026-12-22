@@ -34,11 +34,6 @@ int KP_FrameEventsInScene (void)
 	return in_scene;
 }
 
-int KP_SceneEntityCount (void)
-{
-	return in_scene ? scene_count : 0;
-}
-
 entity_t *KP_SceneEntity (int index, kpsceneentity_t *info)
 {
 	return in_scene && index >= 0 && index < scene_count ? &scene_ents[index] : NULL;

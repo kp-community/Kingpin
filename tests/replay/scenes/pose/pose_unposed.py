@@ -13,13 +13,13 @@
 
 from gen.scene import Scene
 from scenes.common import EYE, caption, room, scene
-from scenes.pose.pose_refused import entities
+from scenes.pose.pose_refused import CAPTION, CONTROL, POSES, entities
 
 
-@scene("picture", [2])
+@scene("picture", [2], same_as="pose_refused")
 def pose_unposed(s: Scene) -> None:
-    """the models of pose_refused with no poses: the picture every refused pose must give (the two hash files'
-    frames are the same)"""
+    """the models of pose_refused with no poses but the control's: the picture pose_refused must give (run.py checks
+    that the two hash files' frames are the same)"""
     (two,), _ = room(s, models=["models/gen/twobox.mdx"])
     for _ in range(2):
-        s.frame(EYE, entities(two, posed=False), twod=caption("six refused poses draw as unposed"))
+        s.frame(EYE, entities(two, refused=False), poses=([POSES[CONTROL]], [(0, 0)]), twod=caption(CAPTION))

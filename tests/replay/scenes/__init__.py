@@ -47,6 +47,7 @@ class SceneSpec:
     counts: Counts = field(default_factory=dict)
     logs: Sequence[str] = ()
     same: Sequence[tuple[int, int]] = ()
+    same_as: str = ""  # a scene whose frames this one's must equal
 
 
 SCENES: list[SceneSpec] = []  # filled by the @scene decorator

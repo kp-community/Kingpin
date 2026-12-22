@@ -476,9 +476,9 @@ static void test_binding_weights (void)
 	f.weights[1][0] = 0;					// a drawn point whose weights are all 0
 	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_BIND_WEIGHT);
 	bindfix (&f);
-	f.weights[6][0] = 0;					// point 6 is not drawn (piece -1): its weights are not read
+	f.weights[6][0] = 0;					// point 6 is not drawn (piece -1): weights of 0 are no refusal
 	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_OK);
-	TEST_CHECK (w[6][0] == 255 && w[6][1] == 0 && w[6][2] == 0 && w[6][3] == 0);
+	TEST_CHECK (w[6][0] == 0 && w[6][1] == 0 && w[6][2] == 0 && w[6][3] == 0);
 
 	// every point sums to 255 after, with the odd sums rounded
 	bindfix (&f);
@@ -497,13 +497,19 @@ static void test_binding_weights (void)
 	}
 	TEST_CHECK (w[3][0] == 255);
 
-	// the highest piece a weight above 0 uses: a piece of weight 0 does not count, nor does an undrawn point
+	// the highest piece a weight above 0 uses: a piece of weight 0 does not count
 	bindfix (&f);
 	f.pieces[0][1] = 5;						// weight 0
-	f.pieces[6][0] = 9;						// not drawn
 	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_OK);
 	TEST_CHECK (top == 2);
 	f.weights[0][1] = 1;
+	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_OK);
+	TEST_CHECK (top == 5);
+	// a point that is not drawn is posed by its weights when it has any, so its pieces count
+	f.pieces[6][0] = 9;
+	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_OK);
+	TEST_CHECK (top == 9);
+	f.weights[6][0] = 0;
 	TEST_CHECK (RP_CheckBinding (&f.b, &m, w, &top) == RP_OK);
 	TEST_CHECK (top == 5);
 }
@@ -628,6 +634,18 @@ static void test_pose_maths_bound (void)
 	TEST_CHECK (fabsf (f.opos[1][0] - (2 + 10 * (128 - 127) / 255.0f)) < 1e-4f);
 	TEST_CHECK (near3 (f.opos[2], -7, 4, -1));
 	TEST_CHECK (near3 (f.onrm[1], 1, 0, 0));					// a turn-free blend leaves the normal
+	// a point no triangle uses follows its weights, or the run's piece 0 when all four are 0
+	f.piece[3] = -1;
+	TEST_CHECK (RP_Pose (&f.job, &f.out) == RP_OK);
+	TEST_CHECK (near3 (f.opos[3], 14, 6, -1));
+	f.bweights[3][0] = 0;
+	f.bpieces[3][0] = 1;
+	f.bweights[3][1] = 255;
+	TEST_CHECK (RP_Pose (&f.job, &f.out) == RP_OK);
+	TEST_CHECK (near3 (f.opos[3], -6, 6, -1));
+	f.bweights[3][1] = 0;
+	TEST_CHECK (RP_Pose (&f.job, &f.out) == RP_OK);
+	TEST_CHECK (near3 (f.opos[3], 14, 6, -1));
 }
 
 static void test_pose_maths_singular_and_tiny (void)

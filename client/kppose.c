@@ -42,9 +42,16 @@ enum
 
 static const char	*kpp_reason_text[KPP_REASONS] =
 {
-	"outside the scene events", "no pose", "bad pose size", "bad piece count or no pieces", "undefined flag",
-	"the scene's pose, piece or reference table is full", "the renderer has no SetEntityPoses", "entry index out of range",
-	"pose not of this scene", "first piece outside the pose"
+	[KPP_OUTSIDE] = "outside the scene events",
+	[KPP_NULL] = "no pose",
+	[KPP_SIZE] = "bad pose size",
+	[KPP_PIECES] = "bad piece count or no pieces",
+	[KPP_FLAGS] = "undefined flag",
+	[KPP_FULL] = "the scene's pose, piece or reference table is full",
+	[KPP_NO_SLOT] = "the renderer has no SetEntityPoses",
+	[KPP_INDEX] = "entry index out of range",
+	[KPP_HANDLE] = "pose not of this scene",
+	[KPP_FIRST] = "first piece outside the pose"
 };
 
 static unsigned	kpp_told;	// a bit for each reason already printed in this scene
@@ -59,12 +66,10 @@ static int KPP_Refuse (const char *call, int reason)
 	return 0;
 }
 
-#define END_OF(type, member)	(offsetof (type, member) + sizeof (((type *)0)->member))
-
 // the record's flags: members past its size are absent
 static int KPP_Flags (const kppose_t *pose)
 {
-	return pose->size >= (int)END_OF (kppose_t, flags) ? pose->flags : 0;
+	return pose->size >= (int)KP_MEMBER_END (kppose_t, flags) ? pose->flags : 0;
 }
 
 // the reason the record is refused, or -1
@@ -72,14 +77,14 @@ static int KPP_CheckPose (const kppose_t *pose)
 {
 	int		flags;
 
-	if (pose->size > (int)sizeof (kppose_t) || pose->size < (int)END_OF (kppose_t, backlerp))
+	if (pose->size > (int)sizeof (kppose_t) || pose->size < (int)KP_MEMBER_END (kppose_t, backlerp))
 		return KPP_SIZE;
 	if (pose->num_pieces < 1 || pose->num_pieces > KP_POSE_MAX_PIECES || !pose->pieces)
 		return KPP_PIECES;
 	flags = KPP_Flags (pose);
 	if (flags & ~KP_POSE_LIGHTORIGIN)
 		return KPP_FLAGS;
-	if ((flags & KP_POSE_LIGHTORIGIN) && pose->size < (int)END_OF (kppose_t, lightorigin))
+	if ((flags & KP_POSE_LIGHTORIGIN) && pose->size < (int)KP_MEMBER_END (kppose_t, lightorigin))
 		return KPP_SIZE;
 	if (kpp_num_poses >= RPOSE_MAX_POSES || pose->num_pieces > RPOSE_MAX_SCENE_PIECES - kpp_num_pieces)
 		return KPP_FULL;
@@ -92,12 +97,12 @@ int KP_ScenePoseAdd (const kppose_t *pose)
 	int		reason;
 
 	if (!KP_FrameEventsInScene ())
-		return KPP_Refuse ("KP_ScenePoseAdd", KPP_OUTSIDE);
+		return KPP_Refuse (__func__, KPP_OUTSIDE);
 	if (!pose)
-		return KPP_Refuse ("KP_ScenePoseAdd", KPP_NULL);
+		return KPP_Refuse (__func__, KPP_NULL);
 	reason = KPP_CheckPose (pose);
 	if (reason >= 0)
-		return KPP_Refuse ("KP_ScenePoseAdd", reason);
+		return KPP_Refuse (__func__, reason);
 
 	rp = &kpp_poses[kpp_num_poses];
 	memset (rp, 0, sizeof (*rp));
@@ -132,21 +137,19 @@ int KP_SceneEntityPose (int index, int pose, int first)
 	int			ref;
 
 	if (!KP_FrameEventsInScene ())
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_OUTSIDE);
+		return KPP_Refuse (__func__, KPP_OUTSIDE);
 	if (!re.SetEntityPoses)
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_NO_SLOT);
-	if (index < 0 || index >= KP_SceneEntityCount ())
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_INDEX);
-	if (pose < 1 || pose > kpp_num_poses)
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_HANDLE);
-	if (first < 0 || first >= kpp_poses[pose - 1].num_pieces)
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_FIRST);
+		return KPP_Refuse (__func__, KPP_NO_SLOT);
 	ent = KP_SceneEntity (index, NULL);
 	if (!ent)
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_INDEX);
+		return KPP_Refuse (__func__, KPP_INDEX);
+	if (pose < 1 || pose > kpp_num_poses)
+		return KPP_Refuse (__func__, KPP_HANDLE);
+	if (first < 0 || first >= kpp_poses[pose - 1].num_pieces)
+		return KPP_Refuse (__func__, KPP_FIRST);
 	ref = KPP_EntryReference (ent);
 	if (ref < 0)
-		return KPP_Refuse ("KP_SceneEntityPose", KPP_FULL);
+		return KPP_Refuse (__func__, KPP_FULL);
 	kpp_refs[ref].pose = pose - 1;
 	kpp_refs[ref].first = first;
 	ent->anim = (unsigned short)(RPOSE_HANDLE + ref);
@@ -155,7 +158,7 @@ int KP_SceneEntityPose (int index, int pose, int first)
 
 void KP_ScenePosesClear (void)
 {
-	if (!(kpp_num_poses | kpp_num_refs | (int)kpp_told))
+	if (!kpp_num_poses && !kpp_told)
 		return;
 	kpp_num_pieces = kpp_num_poses = kpp_num_refs = 0;
 	kpp_told = 0;

@@ -162,11 +162,11 @@ Provisional: entity pose data (`client/kppose.h`, `KP_HAVE_ENTITY_POSE_DATA`, re
 contract (KP-RFC 0001 section 7.3). It adds to the agreed text: `KP_ScenePoseAdd` and `KP_SceneEntityPose` are called inside
 the frame events (SceneAssembling and SceneAssembled) and refuse at any other time; the lighting origin is a point of the world;
 a posed entry gets neither its scale nor an animation request, and `kpframe.h` now says a module sets `anim` only to 0 or leaves
-the value `KP_SceneEntityPose` set; a model with a skeletal replacement is drawn unposed in this release (`ModelPosePoints`
-refuses it); and the limits (`KP_POSE_MAX_PIECES`, `KP_POSE_MAX_POSES`, `KP_POSE_MAX_SCENE_PIECES`, `KP_POSE_MAX_COORD`,
-`KP_POSE_MAX_SCALE`, one reference for each entry). The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
+the value `KP_SceneEntityPose` set; and the limits (`KP_POSE_MAX_PIECES`, `KP_POSE_MAX_POSES`, `KP_POSE_MAX_SCENE_PIECES`,
+`KP_POSE_MAX_COORD`, `KP_POSE_MAX_SCALE`, one reference for each entry). The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
 `ModelPosePoints` (`ref_gl/ref_ex.h`, appended after `DrawCharStyle`, frozen from the release that carries them), with the types
-of `ref_gl/rpose.h`.
+of `ref_gl/rpose.h`. `SetEntityPoses` is the client's call: a module does not call it, since its own set would replace the
+scene's; its poses go through `KP_ScenePoseAdd`.
 
 Entity pose data, where the agreed text differs: "the renderer asks for the pose" became "the pose rides with the scene the
 engine hands over": the client sends the scene's poses through `SetEntityPoses` before each `RenderFrame` and the entry's `anim`
@@ -176,6 +176,8 @@ the asset sources with a map in play too; with no map in play it is kept until t
 made for refuses it. A module gives its bindings in `MapRegistering`. A pose the renderer refuses for an entry (a check of the header
 fails) draws the entry from its `frame`, `oldframe` and `backlerp`, without the animation request the pose reference replaced.
 `KP_SceneEntityPose` refuses while the renderer has no `SetEntityPoses`, and the entry then keeps its animation request.
+"Each rigid piece or bone" became pieces only: a model with a skeletal replacement is drawn unposed in this release, and
+`ModelPosePoints` refuses it.
 
 Entity pose data: the agreed entry gains where the pieces join, promised on 2026-12-19: the model as a frame shows it also says,
 for the body of the models asked about, which pieces join and where (`rpose_points_t.joins`, with `rpose_query_t.with` naming the

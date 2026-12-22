@@ -111,10 +111,20 @@ they show as skipped, as they do in CI, which has no game data.
 | drop | the renderer ends a call with the recorded `ERR_DROP` and the scene goes on |
 
 `kpreplay` also compares each return value with the recorded one: a difference fails the scene whatever it expects.
+The entity pose calls are the exception: what `ModelPosePoints` and `SetModelPoseBinding` give is the renderer's and is
+not in the recording, so `kpreplay` writes it as `result` lines instead (below).
 
 A hash file is `refhash 1`, the header of the play that blessed it (see "kpreplay") and one line per saved frame:
 `shot <n> <w>x<h> frame=<the first 16 hex digits of the SHA-256 of its RGB rows> tiles=<4 hex digits per 32x32 tile>`
 (the tiles' 16-bit FNV-1a, rows from the bottom). A hash file without frames fails.
+
+A hash file (and a play's `shots.txt`) may also hold `result` lines, one for each entity pose call that gives a result,
+in the order of the calls: `result ModelPosePoints <model> frame=<frame>,<oldframe>,<backlerp> with=<models> -> <0|1>`
+with, when it gave the points, their handle (`first`, `same` or `new` against the model's last query), count, pieces,
+frames, joins, box and points per piece; then `result join <i> a= b= pairs= centre=` for each join (centres with three
+decimals, so that x86 and x64 write the same file); and `result SetModelPoseBinding <model> <handle> <points> <rule> ->
+<0|1>`. `run.py` compares the play's list with the hash file's, in order: any difference fails the scene. A bless
+writes them as the renderer gave them, so read them before committing a hash file.
 
 A frame that differs is reported with the number of 32x32 tiles that differ. When the play's environment (GL renderer
 and version, llvmpipe settings) is not the hash file's, both are printed too; a play starts with a line that names the
@@ -230,6 +240,16 @@ fixed: 640x480 (`gl_mode 0`), windowed, the clock from the frame times (`timeGet
 per frame, `r_sfx_gametime 1`), all areas visible, all light styles at 1 unless the scene changes them. The generated
 maps are two box rooms (`gen/bsp.py`): room A (x 0..256) and room B (x 256..512, sky ceiling, water at z 24) share a
 wall with a doorway and a window, and the door is the inline model `*1`; y and z run 0..256 and 0..128.
+
+The entity pose calls (`ref_gl/rpose.h`): `frame(..., poses=(poses, references))` sends `SetEntityPoses` before the
+frame (`Scene.entity_poses`; the `pose`, `pp` and `pref` lines are its poses, pieces and references), and an entity
+follows reference k with `anim = RPOSE_HANDLE + k`. `pose_points(model, frame, ..., with_=[...])` sends
+`ModelPosePoints`, and `pose_binding(model, rule, handle=, points=)` sends `SetModelPoseBinding` built from the model's
+last query: the handle and point count are numbers, or `@` (what the query gave) and `@+1` (one more, to be refused);
+the rule is `own`, `zblend` or `null`. Both write `result` lines into the hash file. The `pose` group holds these
+scenes. A scene whose picture must be another's (a refused pose draws as unposed) names it with
+`same_as="<scene>"`: the other scene sorts before it, and `run.py` fails a play or a bless whose frames differ from that
+scene's (its play in the same run, else its hash file).
 
 The next build picks the scene up (CMake configures again and makes its test); `ctest` alone does not. `run.py` refuses
 a scene file it cannot load as a scene: one directly in `replay/scenes/` or deeper than a group folder, one in a folder
@@ -583,15 +603,17 @@ copy of the game folder under `--out` (never into DIR), and fails a scene whose 
 The console command `host_pose` (`host/posetest.c`) is the host's own pose registrant for the entity pose data
 (`client/kppose.h`): `one` registers a registrant that adds a pose of two pieces in every SceneAssembled and makes the first
 server entity follow it, `shared` has every server entity follow the one pose (the first from its first piece, the others from the
-second), `bad` also makes the calls the header refuses (no pose, no pieces, too many pieces, an undefined flag, an entry, pose or
-first piece that is not there), `unpose` sets the posed entry's anim back to 0, `light` gives the pose a lighting origin, `off`
+second), `bad` also adds a pose in SceneAssembling and makes the calls the header refuses (no pose, a bad size, no pieces, too
+many pieces, no piece array, an undefined flag, an entry, pose or first piece that is not there), `unpose` sets the posed entry's anim back to 0, `light` gives the pose a lighting origin, `off`
 removes the registrant, and `noslot` and `slot` take `SetEntityPoses` out of the renderer's table and put it back. With no
 argument it prints what happened since the last print (scenes, second eyes, poses added, entries posed, calls refused as they
-must be, calls that did not do what they must, and calls the command itself made from outside the scene events, which must
-all be refused). The null renderer writes `SetEntityPoses` into the `anims` section (each piece, pose and reference as a line of its
-own fields), so a scene's hash covers what the client sends; its `SetModelPoseBinding` and `ModelPosePoints` write their calls into
-`calls` and answer for one fixed model of two pieces, four points, two frames and one join. The scenes `pose_server_entity`,
-`pose_shared`, `pose_refusals`, `pose_paused`, `pose_stereo`, `pose_unposed` and `pose_no_slot` use them.
+must be, calls that did not do what they must, and calls made from outside the scene events, by the command itself and by the
+registrant in each FrameDrawn, which must all be refused). The null renderer writes `SetEntityPoses` into the `anims` section
+(each piece, pose and reference as a `pp`, `pose` or `pref` line of its own fields, as a recording names them), so a scene's hash
+covers what the client sends; its `SetModelPoseBinding` and `ModelPosePoints` write their calls into `calls` and answer for one
+fixed model of two pieces, four points, two frames and one join (with models it cannot use give the points and no joins, as the
+renderer does). The scenes `pose_server_entity`, `pose_shared`, `pose_refusals`, `pose_paused`, `pose_stereo`, `pose_anim_zero`
+and `pose_no_slot` use them.
 
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it

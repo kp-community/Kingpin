@@ -282,9 +282,11 @@ static void EXAMPLE_PoseMapRegistering (void)
 	rpose_query_t	query = { .size = (int)sizeof(query) };
 	rpose_points_t	points = { .size = (int)sizeof(points) };
 
+	EXAMPLE_PoseModel = NULL;
 	if (!re.RegisterModel)
 		return;		// no renderer
-	if (re.size < (int)REFEX_END (refexport_t, ModelPosePoints) || !re.SetModelPoseBinding || !re.ModelPosePoints)
+	if (re.size < (int)(offsetof (refexport_t, ModelPosePoints) + sizeof (re.ModelPosePoints)) || !re.SetModelPoseBinding
+		|| !re.ModelPosePoints)
 	{
 		Com_Printf ("downstream: example pose slots absent\n");
 		return;

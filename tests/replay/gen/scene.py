@@ -396,11 +396,9 @@ class Scene:
             self.line(f"anim {k} {anim_fields(a)}")
         self.x(f"SetEntityAnims {len(anims)}")
 
-    def entity_poses(
-        self, poses: Sequence[PoseRequest], refs: Sequence[tuple[int, int]], *, absent: bool = False
-    ) -> None:
+    def entity_poses(self, poses: Sequence[PoseRequest], refs: Sequence[tuple[int, int]]) -> None:
         """SetEntityPoses: the poses (their pieces laid end to end in one list) and the references (pose, first piece)
-        that an entity names with anim = RPOSE_HANDLE + its index; absent: the call with no set at all"""
+        that an entity names with anim = RPOSE_HANDLE + its index"""
         pieces: list[Matrix] = []
         for k, p in enumerate(poses):
             origin = p.get("lightorigin")
@@ -414,7 +412,7 @@ class Scene:
             self.line(f"pp {k} m={vec(m)}")
         for k, (pose, first) in enumerate(refs):
             self.line(f"pref {k} pose={pose} first={first}")
-        self.x(f"SetEntityPoses {len(pieces)} {len(poses)} {len(refs)}" + (" null" if absent else ""))
+        self.x(f"SetEntityPoses {len(pieces)} {len(poses)} {len(refs)}")
 
     def pose_points(
         self,

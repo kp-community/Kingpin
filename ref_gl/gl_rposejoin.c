@@ -18,13 +18,15 @@ See the GNU General Public License for more details.
  * centres, over plain arrays and the caller's memory; no GL, no host calls, no allocation.
  */
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "q_shared.h"
 #include "qfiles.h"
 #include "gl_rposecore.h"
 
-#define JOIN_SCAN_PER_POINT	256		// chain entries visited per point of the body before the search gives up (same-piece ones included)
+#define JOIN_END		-1		// the end of a bucket's chain (an empty bucket)
+#define JOIN_NO_PART	-2		// a point's link: it takes no part in the search
 
 // a coordinate the search may use: finite and within the coordinate range (NaN and infinity fail the comparison)
 static int Join_UsableNumber (float v)
@@ -72,6 +74,18 @@ int RP_JoinFrames (int num_frames, int frames[RP_JOIN_FRAMES])
 	return count;
 }
 
+const char *RP_JoinStopText (int result)
+{
+	switch (result)
+	{
+	case RP_JOIN_BAD_INPUT:			return "an argument or a welded pair is outside the body";
+	case RP_JOIN_CANDIDATES_SPENT:	return "the budget of candidate pairs ran out";
+	case RP_JOIN_SCANS_SPENT:		return "the budget of points visited ran out";
+	case RP_JOIN_LIST_FULL:			return "there are more seam pairs than the list holds";
+	default:						return "";
+	}
+}
+
 // the table (one int per bucket) and each point's link to the next of its bucket
 size_t RP_JoinWorkSize (int num_points)
 {
@@ -96,7 +110,7 @@ static int Join_NearInEveryFrame (const rp_join_in_t *in, int a, int b)
 	return 1;
 }
 
-static int Join_PointUsable (const rp_join_in_t *in, int p)
+static int Join_TakesPart (const rp_join_in_t *in, int p)
 {
 	int		f;
 
@@ -114,14 +128,14 @@ static void Join_Build (const rp_join_in_t *in, int *table, size_t table_size, i
 	size_t	mask = table_size - 1;
 	int		p;
 
-	memset (table, 0xff, table_size * sizeof (int));	// -1: empty
+	memset (table, 0xff, table_size * sizeof (int));	// JOIN_END
 	for (p = 0; p < in->num_points; p++)
 	{
 		const float	*v = in->points[0][p];
 		size_t		b;
 
-		next[p] = -2;			// -2: takes no part
-		if (!Join_PointUsable (in, p))
+		next[p] = JOIN_NO_PART;
+		if (!Join_TakesPart (in, p))
 			continue;
 		b = Join_Bucket (Join_Cell (v[0]), Join_Cell (v[1]), Join_Cell (v[2]), mask);
 		next[p] = table[b];
@@ -160,7 +174,7 @@ static int Join_Store (join_search_t *s, int a, int b)
 	return 1;
 }
 
-// the points of one bucket that pair with point i: 1 to go on, 0 when a budget or the seam list runs out
+// the points of one bucket that pair with point i: 0 to go on, else the RP_JOIN_ result that stops the search
 static int Join_ScanBucket (join_search_t *s, int i, const int cell[3], size_t bucket)
 {
 	const rp_join_in_t	*in = s->in;
@@ -173,25 +187,25 @@ static int Join_ScanBucket (join_search_t *s, int i, const int cell[3], size_t b
 		if (j <= i)
 			break;			// a bucket's chain is in falling index order
 		if (--s->scans < 0)
-			return 0;
+			return RP_JOIN_SCANS_SPENT;
 		if (in->piece[j] == in->piece[i])
 			continue;
 		v = in->points[0][j];
 		if (abs (Join_Cell (v[0]) - cell[0]) > 1 || abs (Join_Cell (v[1]) - cell[1]) > 1 || abs (Join_Cell (v[2]) - cell[2]) > 1)
 			continue;		// another cell that hashes to this bucket
 		if (--s->candidates < 0)
-			return 0;
+			return RP_JOIN_CANDIDATES_SPENT;
 		if (Join_NearInEveryFrame (in, i, j) && !Join_Store (s, i, j))
-			return 0;
+			return RP_JOIN_LIST_FULL;
 	}
-	return 1;
+	return 0;
 }
 
-// the pairs of point i with the higher points of its own and the neighbouring cells
+// the pairs of point i with the higher points of its own and the neighbouring cells: 0, or the result that stops
 static int Join_Point (join_search_t *s, int i)
 {
 	const float	*v = s->in->points[0][i];
-	int			cell[3], dx, dy, dz, n = 0, k;
+	int			cell[3], dx, dy, dz, n = 0, k, stop;
 	size_t		seen[27];
 
 	cell[0] = Join_Cell (v[0]);
@@ -208,10 +222,11 @@ static int Join_Point (join_search_t *s, int i)
 				if (k < n)
 					continue;		// two cells of the neighbourhood in one bucket
 				seen[n++] = bucket;
-				if (!Join_ScanBucket (s, i, cell, bucket))
-					return 0;
+				stop = Join_ScanBucket (s, i, cell, bucket);
+				if (stop)
+					return stop;
 			}
-	return 1;
+	return 0;
 }
 
 static int Join_CopyWelded (const rp_join_in_t *in, rp_seam_t *seams, int max_seams)
@@ -219,15 +234,15 @@ static int Join_CopyWelded (const rp_join_in_t *in, rp_seam_t *seams, int max_se
 	int		i, n = 0;
 
 	if (in->num_welded < 0 || (in->num_welded > 0 && !in->welded))
-		return -1;
+		return RP_JOIN_BAD_INPUT;
 	for (i = 0; i < in->num_welded; i++)
 	{
 		rp_seam_t	w = in->welded[i];
 
 		if (w.a < 0 || w.a >= in->num_points || w.b < 0 || w.b >= in->num_points || w.pa < 0 || w.pb < 0 || w.pa == w.pb)
-			continue;		// not a seam of this body
+			return RP_JOIN_BAD_INPUT;
 		if (n >= max_seams)
-			return -1;
+			return RP_JOIN_LIST_FULL;
 		if (w.pa > w.pb)
 		{
 			short	p = w.pa;
@@ -243,24 +258,50 @@ static int Join_CopyWelded (const rp_join_in_t *in, rp_seam_t *seams, int max_se
 	return n;
 }
 
+// the search's arguments: counts within their limits, no NULL array a count needs, work memory enough and aligned
+static int Join_InputUsable (const rp_join_in_t *in, const void *work, size_t work_size, const rp_seam_t *seams, int max_seams)
+{
+	int		f;
+
+	if (!in || !seams || max_seams < 0 || in->num_points < 0 || in->num_points > RM_MAX_POSEVERTS
+		|| in->num_frames < 1 || in->num_frames > RP_JOIN_FRAMES)
+		return 0;
+	if (in->num_points == 0)
+		return 1;
+	if (!in->piece || !in->points || !work || work_size < RP_JoinWorkSize (in->num_points)
+		|| (uintptr_t)work % _Alignof (int))
+		return 0;
+	for (f = 0; f < in->num_frames; f++)
+		if (!in->points[f])
+			return 0;
+	return 1;
+}
+
+static int Join_CompareSeams (const void *x, const void *y)
+{
+	const rp_seam_t	*a = (const rp_seam_t *)x, *b = (const rp_seam_t *)y;
+
+	if (a->pa != b->pa)
+		return a->pa < b->pa ? -1 : 1;
+	if (a->pb != b->pb)
+		return a->pb < b->pb ? -1 : 1;
+	if (a->a != b->a)
+		return a->a < b->a ? -1 : 1;
+	if (a->b != b->b)
+		return a->b < b->b ? -1 : 1;
+	return 0;
+}
+
 int RP_JoinSeams (const rp_join_in_t *in, void *work, size_t work_size, rp_seam_t *seams, int max_seams)
 {
 	join_search_t	s;
 	size_t			table_size;
-	int				*table, i;
+	int				*table, i, stop;
 
-	if (!in || !work || !seams || max_seams < 0 || in->num_points < 0 || in->num_points > RM_MAX_POSEVERTS
-		|| in->num_frames < 1 || in->num_frames > RP_JOIN_FRAMES || (in->num_points > 0 && (!in->piece || !in->points)))
-		return -1;
-	for (i = 0; i < in->num_frames; i++)
-		if (in->num_points > 0 && !in->points[i])
-			return -1;
-	if (work_size < RP_JoinWorkSize (in->num_points) || ((size_t)work & (sizeof (int) - 1)))
-		return -1;
+	if (!Join_InputUsable (in, work, work_size, seams, max_seams))
+		return RP_JOIN_BAD_INPUT;
 	s.num_seams = Join_CopyWelded (in, seams, max_seams);
-	if (s.num_seams < 0)
-		return -1;
-	if (in->num_points == 0)
+	if (s.num_seams < 0 || in->num_points == 0)
 		return s.num_seams;
 	table_size = Join_TableSize (in->num_points);
 	table = (int *)work;
@@ -270,12 +311,13 @@ int RP_JoinSeams (const rp_join_in_t *in, void *work, size_t work_size, rp_seam_
 	s.next = table + table_size;
 	s.mask = table_size - 1;
 	s.candidates = (long long)RP_JOIN_CANDIDATES * in->num_points;
-	s.scans = (long long)JOIN_SCAN_PER_POINT * in->num_points;
+	s.scans = (long long)RP_JOIN_SCANS * in->num_points;
 	s.seams = seams;
 	s.max_seams = max_seams;
 	for (i = 0; i < in->num_points; i++)
-		if (s.next[i] != -2 && !Join_Point (&s, i))
-			return -1;
+		if (s.next[i] != JOIN_NO_PART && (stop = Join_Point (&s, i)) != 0)
+			return stop;
+	qsort (seams, (size_t)s.num_seams, sizeof (*seams), Join_CompareSeams);
 	return s.num_seams;
 }
 
@@ -302,39 +344,16 @@ static void Join_Add (join_acc_t *acc, const float *p, const float *q)
 	acc->count++;
 }
 
-// the smallest piece pair above (after_a, after_b) in (a, b) order among the seam pairs; 0 when there is none
-static int Join_NextKey (const rp_seam_t *seams, int num_seams, short *a, short *b)
-{
-	int		i, found = 0;
-	short	ka = 0, kb = 0;
-
-	for (i = 0; i < num_seams; i++)
-	{
-		short	pa = seams[i].pa, pb = seams[i].pb;
-
-		if (pa < *a || (pa == *a && pb <= *b))
-			continue;
-		if (!found || pa < ka || (pa == ka && pb < kb))
-		{
-			ka = pa;
-			kb = pb;
-			found = 1;
-		}
-	}
-	*a = ka;
-	*b = kb;
-	return found;
-}
-
-// the join of one piece pair at the points at; 0 when it has too few pairs or its centre is not finite
-static int Join_Make (const rp_seam_t *seams, int num_seams, const float (*at)[3], short a, short b, rpose_join_t *join)
+// the join of a run of seam pairs of one piece pair at the points at[num_points]; 0 when fewer than RP_JOIN_LEAST
+// pairs are inside at or the centre is not finite
+static int Join_Make (const rp_seam_t *seams, int count, const float (*at)[3], int num_points, rpose_join_t *join)
 {
 	join_acc_t	acc;
 	int			i, k;
 
 	memset (&acc, 0, sizeof (acc));
-	for (i = 0; i < num_seams; i++)
-		if (seams[i].pa == a && seams[i].pb == b)
+	for (i = 0; i < count; i++)
+		if (seams[i].a >= 0 && seams[i].a < num_points && seams[i].b >= 0 && seams[i].b < num_points)
 			Join_Add (&acc, at[seams[i].a], at[seams[i].b]);
 	if (acc.count < RP_JOIN_LEAST)
 		return 0;
@@ -344,21 +363,27 @@ static int Join_Make (const rp_seam_t *seams, int num_seams, const float (*at)[3
 		if (!isfinite (join->centre[k]))
 			return 0;
 	}
-	join->a = a;
-	join->b = b;
+	join->a = seams[0].pa;
+	join->b = seams[0].pb;
 	join->pairs = acc.count;
 	return 1;
 }
 
-int RP_JoinCentres (const rp_seam_t *seams, int num_seams, const float (*at)[3], rpose_join_t *joins, int max_joins)
+int RP_JoinCentres (const rp_seam_t *seams, int num_seams, const float (*at)[3], int num_points, rpose_join_t *joins, int max_joins)
 {
-	short	a = -1, b = -1;
-	int		n = 0;
+	int		i = 0, n = 0;
 
 	if (!seams || !at || !joins)
 		return 0;
-	while (n < max_joins && Join_NextKey (seams, num_seams, &a, &b))
-		if (Join_Make (seams, num_seams, at, a, b, &joins[n]))
+	while (i < num_seams && n < max_joins)
+	{
+		int		end = i + 1;
+
+		while (end < num_seams && seams[end].pa == seams[i].pa && seams[end].pb == seams[i].pb)
+			end++;
+		if (Join_Make (seams + i, end - i, at, num_points, &joins[n]))
 			n++;
+		i = end;
+	}
 	return n;
 }

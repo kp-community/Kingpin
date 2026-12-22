@@ -185,6 +185,7 @@ class Play:
     options: list[str]
     env: dict[str, str]
     twins: bool = False  # the retail game is the scratch copy whose pak1.pak holds the maps' QBSP twins
+    played: set[str] = field(default_factory=set)  # the scenes this run has played and passed, in play.out
 
 
 def kpreplay(play: Play, args: list[str], out: Path) -> tuple[int, str, str]:
@@ -308,6 +309,24 @@ def scene_checks(spec: SceneSpec, out: Path, log: str) -> str:
     return check_logs(spec, log) or counts or check_same(spec, read_hashes(read_text(out / "shots.txt")))
 
 
+def same_frames(play: Play, frames: Hashes, hashfile: Path, other: str) -> str:
+    """what differs between a play's frames and those of the scene they must equal ("" when nothing): the frames of
+    that scene's play in this run, else of its hash file"""
+    if other in play.played:
+        text = read_text(play.out / other / "shots.txt")
+    else:
+        text = read_text(hashfile.with_name(f"{other}.refhash"))
+    ref = read_hashes(text).shots
+    if not ref:
+        return f"no frames of {other} to compare with"
+    if sorted(ref) != sorted(frames.shots):
+        return f"frames {sorted(frames.shots)}, {other} has {sorted(ref)}"
+    for n, x in sorted(frames.shots.items()):
+        if (x.size, x.frame) != (ref[n].size, ref[n].frame):
+            return f"frame {n} differs from {other}'s"
+    return ""
+
+
 def play_picture(
     play: Play, args: list[str], out: Path, hashfile: Path, frames: list[int], *, spec: SceneSpec
 ) -> tuple[str, str, str]:
@@ -322,6 +341,9 @@ def play_picture(
     why = refusals(log, spec.refuses) or scene_checks(spec, out, log)
     if not why and spec.game == "retail":
         why = twins_pak_unread(play, log)
+    if not why and spec.same_as:
+        why = same_frames(play, read_hashes(read_text(out / "shots.txt")), hashfile, spec.same_as)
+        why = f"{'not blessed: ' if play.bless else ''}{why}" if why else ""
     if why:
         return FAIL, why, text
     if play.bless:
@@ -486,6 +508,8 @@ def cmd_play(a: argparse.Namespace) -> int:
         t = time.time()
         status, why, text_out = play_scene(play, spec)
         results.append(status)
+        if status == OK:
+            play.played.add(spec.name)
         kind, text = expectation(spec)
         label = f"{kind} {text}" if text else kind
         print(f"{status:<4} {spec.group:<10} {spec.name:<38} {label:<22} {time.time() - t:5.2f} s  {why}", flush=True)

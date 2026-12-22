@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 #include "qfiles.h"
 #include "gl_rposecore.h"
 
-static const char *const rp_reason_text[RP_NUM_REASONS] =
+static const char *const rp_reason_text[] =
 {
 	"",
 	"no set, or an array NULL with its count above 0",
@@ -82,7 +82,11 @@ rp_reason_t RP_SetCheck (const rposes_t *set)
 	return RP_OK;
 }
 
-#define RP_FINITE_WITHIN(x, limit)	(fabsf (x) <= (limit))		// false for NaN
+// false for NaN
+static int RP_FiniteWithin (float x, float limit)
+{
+	return fabsf (x) <= limit;
+}
 
 rp_reason_t RP_SetCheckPiece (const rpose_piece_t *piece)
 {
@@ -96,7 +100,7 @@ rp_reason_t RP_SetCheckPiece (const rpose_piece_t *piece)
 			if (!isfinite (piece->m[i][j]))
 				return RP_PIECE_NUMBER;
 	for (i = 0; i < 3; i++)
-		if (!RP_FINITE_WITHIN (piece->m[i][3], RPOSE_MAX_COORD))
+		if (!RP_FiniteWithin (piece->m[i][3], RPOSE_MAX_COORD))
 			return RP_PIECE_COORD;
 	for (i = 0; i < 3; i++)
 	{
@@ -130,7 +134,7 @@ rp_reason_t RP_SetCheckPose (const rpose_t *pose, const rpose_piece_t *pieces, i
 		return RP_POSE_BACKLERP;
 	if (pose->flags & RPOSE_LIGHTORIGIN)
 		for (i = 0; i < 3; i++)
-			if (!RP_FINITE_WITHIN (pose->lightorigin[i], RPOSE_MAX_COORD))
+			if (!RP_FiniteWithin (pose->lightorigin[i], RPOSE_MAX_COORD))
 				return RP_POSE_LIGHTORIGIN;
 	for (i = 0; i < pose->num_pieces; i++)
 		if ((why = RP_SetCheckPiece (&pieces[pose->first_piece + i])) != RP_OK)
@@ -215,15 +219,14 @@ rp_reason_t RP_CheckBinding (const rpose_binding_t *binding, const rp_model_t *m
 				return RP_BIND_PIECE;
 			sum += binding->weights[i][k];
 		}
-		if (model->piece[i] < 0)
+		if (sum <= 0)
 		{
-			// not drawn: the weights are not read
-			weights[i][0] = 255;
-			weights[i][1] = weights[i][2] = weights[i][3] = 0;
+			if (model->piece[i] >= 0)
+				return RP_BIND_WEIGHT;
+			// not drawn and not weighted: follows the run's piece 0
+			memset (weights[i], 0, sizeof (weights[i]));
 			continue;
 		}
-		if (sum <= 0)
-			return RP_BIND_WEIGHT;
 		RP_NormaliseWeights (binding->weights[i], sum, weights[i]);
 		for (k = 0; k < 4; k++)
 			if (weights[i][k] > 0 && binding->pieces[i][k] > hi)
@@ -236,12 +239,12 @@ rp_reason_t RP_CheckBinding (const rpose_binding_t *binding, const rp_model_t *m
 // ---- posing ----
 
 // the blended 3x4 of a point: its own piece (no binding; a point that is not drawn takes the run's piece 0), or up to
-// four by their weights. RP_OK, or RP_MODEL_PIECES when a piece it names is not in the run
+// four by their weights (none: the run's piece 0). RP_OK, or RP_MODEL_PIECES when a piece it names is not in the run
 static rp_reason_t RP_PointMatrix (const rp_job_t *job, int i, float m[3][4])
 {
-	int		k, r, c;
+	int		k, r, c, weighted = 0;
 
-	if (!job->binding || job->piece[i] < 0)
+	if (!job->binding)
 	{
 		int		p = job->piece[i] < 0 ? 0 : job->piece[i];
 
@@ -264,7 +267,10 @@ static rp_reason_t RP_PointMatrix (const rp_job_t *job, int i, float m[3][4])
 		for (r = 0; r < 3; r++)
 			for (c = 0; c < 4; c++)
 				m[r][c] += f * job->run[p].m[r][c];
+		weighted = 1;
 	}
+	if (!weighted)
+		memcpy (m, job->run[0].m, sizeof (float[3][4]));
 	return RP_OK;
 }
 
@@ -297,10 +303,9 @@ static int RP_BoundsOk (const rp_out_t *out)
 	return 1;
 }
 
-rp_reason_t RP_Pose (const rp_job_t *job, rp_out_t *out)
+// the job's and the result's arrays and counts
+static rp_reason_t RP_JobCheck (const rp_job_t *job, const rp_out_t *out)
 {
-	int			i, k, counted_ok = 1;
-
 	if (!job || !out || !job->pos || !job->nrm || !job->piece)
 		return RP_MODEL_KIND;
 	if (job->num_points < 1 || job->num_points > RM_MAX_POSEVERTS)
@@ -311,6 +316,33 @@ rp_reason_t RP_Pose (const rp_job_t *job, rp_out_t *out)
 		return RP_POSE_RUN;
 	if (job->binding && (!job->binding->pieces || !job->binding->weights || job->binding->num_points != job->num_points))
 		return RP_BIND_POINTS;
+	return RP_OK;
+}
+
+// p into the bounds; 0 when a coordinate is not finite
+static int RP_BoundsAdd (rp_out_t *out, const float *p)
+{
+	int		k, finite = 1;
+
+	for (k = 0; k < 3; k++)
+	{
+		if (!isfinite (p[k]))
+			finite = 0;
+		if (p[k] < out->mins[k])
+			out->mins[k] = p[k];
+		if (p[k] > out->maxs[k])
+			out->maxs[k] = p[k];
+	}
+	return finite;
+}
+
+rp_reason_t RP_Pose (const rp_job_t *job, rp_out_t *out)
+{
+	rp_reason_t	why = RP_JobCheck (job, out);
+	int			i, k, counted_ok = 1;
+
+	if (why != RP_OK)
+		return why;
 	for (k = 0; k < 3; k++)
 	{
 		out->mins[k] = FLT_MAX;
@@ -320,9 +352,8 @@ rp_reason_t RP_Pose (const rp_job_t *job, rp_out_t *out)
 	{
 		float			m[3][4];
 		const float		*p = job->pos[i];
-		rp_reason_t		why = RP_PointMatrix (job, i, m);
 
-		if (why != RP_OK)
+		if ((why = RP_PointMatrix (job, i, m)) != RP_OK)
 			return why;
 		for (k = 0; k < 3; k++)
 			out->pos[i][k] = m[k][0] * p[0] + m[k][1] * p[1] + m[k][2] * p[2] + m[k][3];
@@ -333,19 +364,8 @@ rp_reason_t RP_Pose (const rp_job_t *job, rp_out_t *out)
 			out->tan[i][3] = job->tan[i][3];
 		}
 		// the bounds: the points that are drawn and not hidden
-		if (job->piece[i] < 0 || (((unsigned)1 << (job->piece[i] & 31)) & job->hidden))
-			continue;
-		for (k = 0; k < 3; k++)
-		{
-			const float		c = out->pos[i][k];
-
-			if (!isfinite (c))
-				counted_ok = 0;
-			if (c < out->mins[k])
-				out->mins[k] = c;
-			if (c > out->maxs[k])
-				out->maxs[k] = c;
-		}
+		if (job->piece[i] >= 0 && !(((unsigned)1 << (job->piece[i] & 31)) & job->hidden) && !RP_BoundsAdd (out, out->pos[i]))
+			counted_ok = 0;
 	}
 	return counted_ok && RP_BoundsOk (out) ? RP_OK : RP_BOUNDS;
 }

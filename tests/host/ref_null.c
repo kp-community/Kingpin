@@ -613,11 +613,11 @@ static void Null_SetEntityPoses (const rposes_t *poses)
 	}
 	RR_Printf (&sections[SEC_ANIMS], "SetEntityPoses %d %d %d\n", poses->num_pieces, poses->num_poses, poses->num_refs);
 	for (i = 0; i < poses->num_pieces; i++)
-		StructLine (SEC_ANIMS, "piece", i, rr_pose_piece_fields, &poses->pieces[i], NULL);
+		StructLine (SEC_ANIMS, "pp", i, rr_pose_piece_fields, &poses->pieces[i], NULL);
 	for (i = 0; i < poses->num_poses; i++)
 		StructLine (SEC_ANIMS, "pose", i, rr_pose_fields, &poses->poses[i], NULL);
 	for (i = 0; i < poses->num_refs; i++)
-		StructLine (SEC_ANIMS, "ref", i, rr_pose_ref_fields, &poses->refs[i], NULL);
+		StructLine (SEC_ANIMS, "pref", i, rr_pose_ref_fields, &poses->refs[i], NULL);
 }
 
 // the one model the null renderer can pose: four points on two pieces, two frames, and one join of the pieces
@@ -627,11 +627,6 @@ static void Null_SetEntityPoses (const rposes_t *poses)
 static const float			pose_points[POSE_POINTS][3] = { { 0, 0, 0 }, { 8, 0, 0 }, { 0, 0, 8 }, { 8, 0, 8 } };
 static const signed char	pose_piece[POSE_POINTS] = { 0, 0, 1, 1 };
 static const rpose_join_t	pose_join = { 0, 1, 2, { 4, 0, 4 } };
-
-static unsigned PoseHandle (const struct model_s *model)
-{
-	return (unsigned)(model - models) + 1;
-}
 
 // the binding of a model's points (NULL clears it): kept when it is for this model and its points, else refused
 static int Null_SetModelPoseBinding (struct model_s *model, const rpose_binding_t *binding)
@@ -644,8 +639,9 @@ static int Null_SetModelPoseBinding (struct model_s *model, const rpose_binding_
 		return 0;
 	}
 	kept = !binding || (binding->size >= (int)(offsetof (rpose_binding_t, weights) + sizeof (binding->weights))
-		&& binding->handle == PoseHandle (model) && binding->num_points == POSE_POINTS && binding->pieces && binding->weights);
-	RR_Printf (&sections[SEC_CALLS], "SetModelPoseBinding %d", HandleOf (RR_MODEL, model));
+		&& binding->handle == (unsigned)HandleOf (RR_MODEL, model) && binding->num_points == POSE_POINTS && binding->pieces
+		&& binding->weights);
+	RR_Printf (&sections[SEC_CALLS], "SetModelPoseBinding m%d", HandleOf (RR_MODEL, model));
 	if (binding && kept)
 		for (i = 0; i < POSE_POINTS; i++)
 			RR_Printf (&sections[SEC_CALLS], " %d,%d,%d,%d/%d,%d,%d,%d", binding->pieces[i][0], binding->pieces[i][1],
@@ -657,34 +653,31 @@ static int Null_SetModelPoseBinding (struct model_s *model, const rpose_binding_
 	return kept;
 }
 
-// the model as a frame shows it: the fixed model for any model of the host, and its join; a frame outside its two refuses
+// the model as a frame shows it: the fixed model for any model of the host, and its join. A frame outside its two or a
+// backlerp outside 0 to 1 refuses; with models it cannot use give the points and no joins, as the renderer does
 static int Null_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
 {
-	static rpose_points_t	result;
-	int						ok;
+	int		ok;
 
 	ok = query && out && query->size >= (int)(offsetof (rpose_query_t, with) + sizeof (query->with))
 		&& out->size >= (int)(offsetof (rpose_points_t, joins) + sizeof (out->joins)) && query->model
 		&& query->frame >= 0 && query->frame < POSE_FRAMES && query->oldframe >= 0 && query->oldframe < POSE_FRAMES
-		&& query->num_with >= 0 && query->num_with <= RPOSE_MAX_WITH;
-	RR_Printf (&sections[SEC_CALLS], "ModelPosePoints %d", ok ? HandleOf (RR_MODEL, query->model) : 0);
+		&& query->backlerp >= 0 && query->backlerp <= 1;
+	RR_Printf (&sections[SEC_CALLS], "ModelPosePoints m%d", ok ? HandleOf (RR_MODEL, query->model) : 0);
 	if (ok)
 		RR_Printf (&sections[SEC_CALLS], " %d %d %.9g with %d", query->frame, query->oldframe, query->backlerp,
 			query->num_with);
 	RR_Printf (&sections[SEC_CALLS], " -> %d\n", ok);
 	if (!ok)
 		return 0;
-	memset (&result, 0, sizeof (result));
-	result.size = (int)sizeof (result);
-	result.handle = PoseHandle (query->model);
-	result.num_points = POSE_POINTS;
-	result.points = pose_points;
-	result.piece = pose_piece;
-	result.num_pieces = 2;
-	result.num_frames = POSE_FRAMES;
-	result.num_joins = 1;
-	result.joins = &pose_join;
-	memcpy (out, &result, (size_t)out->size < sizeof (result) ? (size_t)out->size : sizeof (result));
+	out->handle = (unsigned)HandleOf (RR_MODEL, query->model);
+	out->num_points = POSE_POINTS;
+	out->points = pose_points;
+	out->piece = pose_piece;
+	out->num_pieces = 2;
+	out->num_frames = POSE_FRAMES;
+	out->num_joins = query->num_with < 0 || query->num_with > RPOSE_MAX_WITH || (query->num_with && !query->with) ? 0 : 1;
+	out->joins = out->num_joins ? &pose_join : NULL;
 	return 1;
 }
 

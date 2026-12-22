@@ -12,9 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the entity pose data (client/kppose.h) as the scenes see them: host_pose registers a recording pose registrant, as a
-// module would write one, which poses the scene's server entries at each SceneAssembled from the mode the command
-// gave, and prints what happened since the last print. Nothing registers until the command says so, so the other scenes
+// the entity pose data (client/kppose.h) as the scenes see them: host_pose registers a recording pose registrant, as
+// a module's would be, which poses the scene's server entries at each SceneAssembled from the mode the command gave,
+// and prints what happened since the last print. The noslot switch, which takes the slot out of the renderer's table,
+// is the host's own (a module never writes to re). Nothing registers until the command says so, so the other scenes
 // run as they did.
 #include "../../client/client.h"
 #include "host.h"
@@ -24,7 +25,7 @@ enum { MODE_ONE, MODE_SHARED, MODE_BAD, MODE_UNPOSE, MODE_LIGHT };
 static int		handle;
 static int		mode;
 static int		scenes, eyes, added, posed, refused, wrong, outside;
-static float	pieces[2][3][4] =
+static const float	pieces[2][3][4] =
 {
 	{ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } },
 	{ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 4 } }
@@ -76,13 +77,16 @@ static int ServerEntries (int *list, int max)
 	return n;
 }
 
-// the calls that must be refused: no pose, a bad size, piece count or flag, and an entry, pose or first piece that is
+// the calls that must be refused: no pose, a bad size, piece count, pieces or flag, and an entry, pose or first piece that is
 // not there
 static void BadCalls (int pose, int first_entry)
 {
 	kppose_t	bad;
 
 	Refused (KP_ScenePoseAdd (NULL));
+	Pose (&bad, 0);
+	bad.size = 0;
+	Refused (KP_ScenePoseAdd (&bad));
 	Pose (&bad, 0);
 	bad.num_pieces = 0;
 	Refused (KP_ScenePoseAdd (&bad));
@@ -101,6 +105,34 @@ static void BadCalls (int pose, int first_entry)
 	Refused (KP_SceneEntityPose (first_entry, pose + 1, 0));
 	Refused (KP_SceneEntityPose (first_entry, pose, -1));
 	Refused (KP_SceneEntityPose (first_entry, pose, 2));
+}
+
+// bad also adds a pose in SceneAssembling, where the calls work as in SceneAssembled
+static void SceneAssembling_Pose (void *user, const kpframe_t *frame)
+{
+	kppose_t	pose;
+
+	if (mode != MODE_BAD)
+		return;
+	Pose (&pose, 0);
+	Take (&pose);
+}
+
+// the calls from outside the scene events, which must be refused: counted in outside when one is taken
+static void OutsideCalls (void)
+{
+	kppose_t	pose;
+
+	Pose (&pose, 0);
+	if (KP_ScenePoseAdd (&pose))
+		outside++;
+	if (KP_SceneEntityPose (0, 1, 0))
+		outside++;
+}
+
+static void FrameDrawn_Pose (void *user, const kpframe_t *frame)
+{
+	OutsideCalls ();
 }
 
 static void SceneAssembled_Pose (void *user, const kpframe_t *frame)
@@ -133,7 +165,11 @@ static void SceneAssembled_Pose (void *user, const kpframe_t *frame)
 		KP_SceneEntity (list[0], NULL)->anim = 0;
 }
 
-static const kpframeevents_t	events = { KPFRAMEEVENTS_INIT, .SceneAssembled = SceneAssembled_Pose };
+static const kpframeevents_t	events =
+{
+	KPFRAMEEVENTS_INIT, .SceneAssembling = SceneAssembling_Pose, .SceneAssembled = SceneAssembled_Pose,
+	.FrameDrawn = FrameDrawn_Pose
+};
 
 static void Print (void)
 {
@@ -144,15 +180,14 @@ static void Print (void)
 
 // host_pose [one|shared|bad|unpose|light|off|noslot|slot]: one registers the recording registrant, which poses the
 // first server entry of each scene with a pose of two pieces; shared has every server entry follow one pose (the first
-// from its first piece, the others from the second); bad also makes calls that must be refused; unpose sets the
-// posed entry's anim back to 0; light gives the pose a lighting origin; off removes the registrant; noslot takes
-// SetEntityPoses out of the renderer's table (the renderer has none) and slot puts it back. With no argument it prints
-// what the registrant did since the last print. Every form also calls the pose calls from outside the scene events,
-// which must be refused.
+// from its first piece, the others from the second); bad also adds a pose in SceneAssembling and makes calls that must
+// be refused; unpose sets the posed entry's anim back to 0; light gives the pose a lighting origin; off removes the
+// registrant; noslot takes SetEntityPoses out of the renderer's table (the renderer has none) and slot puts it back.
+// With no argument it prints what the registrant did since the last print. Every form also calls the pose calls from
+// outside the scene events (and the registrant does in each FrameDrawn), which must be refused.
 static void Host_Pose_f (void)
 {
 	const char	*what = Cmd_Argc () > 1 ? Cmd_Argv (1) : "";
-	kppose_t	pose;
 	static const struct { const char *name; int mode; } modes[] =
 	{
 		{ "one", MODE_ONE }, { "shared", MODE_SHARED }, { "bad", MODE_BAD }, { "unpose", MODE_UNPOSE },
@@ -191,11 +226,7 @@ static void Host_Pose_f (void)
 			return;
 		}
 	}
-	Pose (&pose, 0);
-	if (KP_ScenePoseAdd (&pose))
-		outside++;
-	if (KP_SceneEntityPose (0, 1, 0))
-		outside++;
+	OutsideCalls ();
 	if (!*what)
 		Print ();
 }

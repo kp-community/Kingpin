@@ -104,7 +104,7 @@ rp_reason_t	RP_CheckRef (const rposes_t *set, const unsigned char *pose_ok, int 
 // a binding for a model (SetModelPoseBinding): NULL, size at least the end of weights, the model's handle and point
 // count, neither array NULL, every piece below RPOSE_MAX_PIECES, the weights of every point that is drawn (piece >= 0)
 // summing above 0. When it passes it writes the weights normalised to sum 255 into weights[model->num_points] (a point
-// that is not drawn and sums to 0 gets 255, 0, 0, 0) and the highest piece a weight above 0 uses into *top
+// that is not drawn and sums to 0 gets 0, 0, 0, 0) and the highest piece a weight above 0 uses into *top
 rp_reason_t	RP_CheckBinding (const rpose_binding_t *binding, const rp_model_t *model, unsigned char (*weights)[4], int *top);
 
 // one posing: the inputs (all the caller's, and checked: RP_CheckRef passed for them)
@@ -130,7 +130,7 @@ typedef struct
 } rp_out_t;
 
 // poses every point: the blended 3x4 of its pieces (one without a binding: piece first + p, a point with piece -1 the
-// run's piece 0; up to four by their byte weights with one), position = M p, normal = normalise (M3 n), tangent xyz =
+// run's piece 0; up to four by their byte weights with one, the run's piece 0 when all four are 0), position = M p, normal = normalise (M3 n), tangent xyz =
 // normalise (M3 t) with w kept (a zero vector left at zero). RP_OK, or RP_BOUNDS when the bounds are not finite or not
 // ordered (also when no point is drawn); the result is then not to be used
 rp_reason_t	RP_Pose (const rp_job_t *job, rp_out_t *out);
@@ -140,7 +140,8 @@ rp_reason_t	RP_Pose (const rp_job_t *job, rp_out_t *out);
 #define RP_JOIN_FRAMES		8			// sampled frames
 #define RP_JOIN_REACH		0.6f		// a split seam pair is this near in every sampled frame
 #define RP_JOIN_LEAST		4			// seam pairs a join needs
-#define RP_JOIN_CANDIDATES	16			// candidate pairs examined per point of the body before the search gives up
+#define RP_JOIN_CANDIDATES	16			// candidate pairs examined, in all this many times the body's points, before the search gives up
+#define RP_JOIN_SCANS		256			// chain entries visited (same-piece ones too), in all this many times the body's points
 #define RP_MAX_SEAM_PAIRS	4096
 
 typedef struct { int a, b; short pa, pb; } rp_seam_t;	// body points (a == b: a welded point) and their pieces, pa < pb
@@ -154,9 +155,20 @@ typedef struct
 	int					num_welded;		const rp_seam_t	*welded;	// found by the caller from the meshes
 } rp_join_in_t;
 
+// RP_JoinSeams' results below 0: why it gave up (there are then no joins)
+#define RP_JOIN_BAD_INPUT	-1			// an argument, a count, the work memory or a welded pair outside the body
+#define RP_JOIN_CANDIDATES_SPENT	-2	// RP_JOIN_CANDIDATES ran out
+#define RP_JOIN_SCANS_SPENT	-3			// RP_JOIN_SCANS ran out
+#define RP_JOIN_LIST_FULL	-4			// more seam pairs than max_seams
+
 int		RP_JoinFrames (int num_frames, int frames[RP_JOIN_FRAMES]);	// the sampled frames; returns their count
-size_t	RP_JoinWorkSize (int num_points);	// bytes of work memory RP_JoinSeams needs; 0 above RM_MAX_POSEVERTS
-int		RP_JoinSeams (const rp_join_in_t *in, void *work, size_t work_size, rp_seam_t *seams, int max_seams);	// pairs found (welded included), -1 gave up
-int		RP_JoinCentres (const rp_seam_t *seams, int num_seams, const float (*at)[3], rpose_join_t *joins, int max_joins);	// joins at the points at, 0 none
+size_t	RP_JoinWorkSize (int num_points);	// bytes of work memory RP_JoinSeams needs; 0 for no points or above RM_MAX_POSEVERTS
+// the seam pairs found (welded included), ordered by piece pair (pa, pb) then points (a, b); their count, or an
+// RP_JOIN_ result below 0. work is aligned for int and may be NULL for a body of no points
+int		RP_JoinSeams (const rp_join_in_t *in, void *work, size_t work_size, rp_seam_t *seams, int max_seams);
+const char	*RP_JoinStopText (int result);	// a few words for a result of RP_JoinSeams below 0; "" otherwise
+// the joins at the points at[num_points], from a seam list ordered as RP_JoinSeams gives it; a seam with a point
+// outside at is left out. 0 none
+int		RP_JoinCentres (const rp_seam_t *seams, int num_seams, const float (*at)[3], int num_points, rpose_join_t *joins, int max_joins);
 
 #endif	// GL_RPOSECORE_H

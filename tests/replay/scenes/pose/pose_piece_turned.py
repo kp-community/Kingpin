@@ -14,7 +14,7 @@
 from gen.scene import IDENTITY, RPOSE_HANDLE, Entity, PoseRequest, Scene, turn
 from scenes.common import EYE, caption, room, scene
 
-HINGE = (0, 0, 24)  # where the top box of twobox.mdx meets the lower one
+HINGE = (0, 0, 24)  # where the top box of twobox.mdx meets the lower one at frame 4 (at frame 0 it is lifted 16)
 
 
 @scene("picture", [2])

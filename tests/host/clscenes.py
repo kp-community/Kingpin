@@ -1961,7 +1961,8 @@ def pose_line(
     """host_pose's summary of an interval: the registrant was called at `scenes` SceneAssembled events (`eyes` of them a
     second eye's), added a pose in each (`added`, the scenes by default), made `posed` entries follow a pose, had
     `refused` calls that must be refused refused, found `wrong` calls that did not do what they must, and the calls
-    from the command itself, outside the scene events, were all refused (outside 0)."""
+    from outside the scene events (the command's own and the registrant's in each FrameDrawn) were all refused
+    (outside 0)."""
     return (
         f"host_pose scenes {scenes} eyes {eyes} added {scenes if added is None else added} posed {posed} "
         f"refused {refused} wrong {wrong} outside 0"
@@ -2000,10 +2001,11 @@ def pose_shared() -> Scene:
 
 @scene
 def pose_refusals() -> Scene:
-    """Calls that must be refused: outside the scene events (the command's own calls, with no registrant and with one)
-    and, in each scene, with arguments the header does not allow (no pose, no pieces, too many pieces, a flag that is
-    not defined, an entry, pose or first piece that is not there). Each is refused and the valid pose beside them is
-    taken."""
+    """Calls that must be refused: outside the scene events (the command's own calls, with no registrant and with one,
+    and the registrant's in each FrameDrawn) and, in each scene, with arguments the header does not allow (no pose, a
+    bad size, no pieces, too many pieces, no piece array, a flag that is not defined, an entry, pose or first piece
+    that is not there: 12 calls). Each is refused, and the valid poses beside them are taken: one added in
+    SceneAssembling and one in SceneAssembled, so two a scene."""
     s = new(pose_refusals, frames=300)
     s.sv(0, "model", BOX)
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
@@ -2011,7 +2013,7 @@ def pose_refusals() -> Scene:
     s.cl(150, "host_pose bad")
     s.cl(200, "host_pose")
     s.never.append("host_pose usage")
-    s.prints += [pose_line(0), pose_line(50, posed=50, refused=550)]
+    s.prints += [pose_line(0), pose_line(50, added=100, posed=50, refused=600)]
     return s
 
 
@@ -2055,10 +2057,10 @@ def pose_stereo() -> Scene:
 
 
 @scene
-def pose_unposed() -> Scene:
+def pose_anim_zero() -> Scene:
     """An entry set back to anim 0 is unposed: the registrant poses the first server entity and sets its anim back to 0
     in the same call; the renderer's list has the entity with no pose reference."""
-    s = new(pose_unposed, frames=300)
+    s = new(pose_anim_zero, frames=300)
     s.sv(0, "model", BOX)
     s.sv(0, "spawn", 3, BOX, 160, 40, 0)
     s.cl(150, "host_pose unpose")

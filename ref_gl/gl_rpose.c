@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
  * join (refexport_t.ModelPosePoints), and the posed result of an entity, once per frame (RM_PosedEntity). The checks,
  * the posing and the join search are gl_rposecore.h's.
  */
-#include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "gl_local.h"
@@ -45,16 +45,24 @@ typedef struct rm_pose_s
 
 static unsigned		s_handle_counter;
 
-// what is said once per reason until the models are freed (a map registration), at the debug level
-enum { POSE_LOG_HOST = RP_NUM_REASONS, POSE_LOG_BODY, POSE_LOG_JOINS, POSE_LOG_MEMORY };
-static unsigned		s_logged;
+// what is said once per reason until the models are freed (a map registration), at the debug level: the reasons of
+// rp_reason_t, these, and one for each way the join search gives up (RP_JOIN_ results -1 down to RP_JOIN_LIST_FULL)
+enum { POSE_LOG_HOST = RP_NUM_REASONS, POSE_LOG_BODY, POSE_LOG_POINTS, POSE_LOG_MEMORY, POSE_LOG_JOINS,
+	POSE_LOG_COUNT = POSE_LOG_JOINS - RP_JOIN_LIST_FULL };
+_Static_assert (POSE_LOG_COUNT <= 64, "one bit of s_logged for each line");
+static uint64_t		s_logged;
 
 static void Pose_Say (int which, const char *what, const char *why)
 {
-	if (s_logged & (1u << which))
+	if (s_logged & ((uint64_t)1 << which))
 		return;
-	s_logged |= 1u << which;
+	s_logged |= (uint64_t)1 << which;
 	RLOGF (LA_MODEL, LL_DEBUG, "pose: %s: %s\n", what, why);
+}
+
+static void Pose_SayAgain (void)
+{
+	s_logged = 0;
 }
 
 static void Pose_Refuse (rp_reason_t why, const char *what)
@@ -166,13 +174,16 @@ static void Pose_ModelView (const rmodel_t *rm, const rm_pose_data_t *pd, rp_mod
 	view->bind_top = pd->has_binding ? pd->bind_top : -1;
 }
 
+static void Pose_ClearCache (void);
+
 void RM_PoseFree (rmodel_t *rm)
 {
+	Pose_ClearCache ();
 	if (!rm || !rm->pose)
 		return;
 	Pose_FreeData (rm->pose);
 	rm->pose = NULL;
-	s_logged = 0;
+	Pose_SayAgain ();
 }
 
 // ---- a model's points as a frame shows them ----
@@ -257,48 +268,11 @@ static rpose_ref_t		s_refs[RPOSE_MAX_REFS];
 static unsigned char	s_pose_ok[RPOSE_MAX_POSES];	// RP_SetCheckPose passed
 static rposes_t			s_set;						// the copy, valid when s_active
 static int				s_active;
+static unsigned			s_set_serial;				// counts the sets given: the posed results are of one set
 
-// the posed results of this frame: one entry for each (reference, model, hidden objects) used, chained from its reference
-#define POSE_MAX_ENTRIES	512
-#define POSE_MAX_BLOCKS		32
-#define POSE_BLOCK_POINTS	8192
-
-typedef struct
+static void Pose_SetDrop (void)
 {
-	const rmodel_t	*rm;
-	unsigned		hidden;
-	int				next;			// the next entry of the same reference, -1 for none
-	int				ok;
-	rm_posed_t		posed;
-} pose_entry_t;
-
-// posed points are kept in blocks that are never moved, so a result handed out stays valid for the frame
-typedef struct
-{
-	float		*mem;				// pos[cap][3], nrm[cap][3], tan[cap][4]
-	int			cap, used;
-} pose_block_t;
-
-static pose_entry_t		s_ent[POSE_MAX_ENTRIES];
-static int				s_num_ent;
-static short			s_head[RPOSE_MAX_REFS];
-static pose_block_t		s_block[POSE_MAX_BLOCKS];
-static int				s_num_blocks;
-static int				s_points_used;		// posed this frame, against RP_FRAME_POINTS
-
-// the source frame's points, normals and tangents of the entity being posed
-static float			s_src_pos[RM_MAX_POSEVERTS][3], s_src_nrm[RM_MAX_POSEVERTS][3], s_src_tan[RM_MAX_POSEVERTS][4];
-
-static void Pose_ClearFrame (void)
-{
-	int		i;
-
 	s_active = 0;
-	s_num_ent = 0;
-	s_points_used = 0;
-	memset (s_head, -1, sizeof (s_head));
-	for (i = 0; i < s_num_blocks; i++)
-		s_block[i].used = 0;
 }
 
 void R_SetEntityPoses (const rposes_t *poses)
@@ -306,7 +280,8 @@ void R_SetEntityPoses (const rposes_t *poses)
 	rp_reason_t		why;
 	int				i;
 
-	Pose_ClearFrame ();
+	Pose_SetDrop ();
+	s_set_serial++;
 	if (!(ri.caps & REFEX_HOST_ENTITY_ANIM))
 	{
 		Pose_Say (POSE_LOG_HOST, "set", "the host does not declare entity anim");
@@ -338,69 +313,71 @@ void R_SetEntityPoses (const rposes_t *poses)
 	s_active = 1;
 }
 
+// ---- the posed results of this frame ----
+
+// one entry for each (reference, model, hidden objects) used, chained from its reference
+#define POSE_MAX_ENTRIES	512
+
+typedef struct
+{
+	const rmodel_t	*rm;
+	unsigned		hidden;
+	int				next;			// the next entry of the same reference, -1 for none
+	int				ok;
+	rm_posed_t		posed;
+} pose_entry_t;
+
+static pose_entry_t		s_ent[POSE_MAX_ENTRIES];
+static int				s_num_ent;
+static short			s_head[RPOSE_MAX_REFS];
+static unsigned			s_cache_serial;		// the set the entries are of
+// the frame's posed points, never moved, so a result handed out stays valid for the frame: positions, normals and
+// tangents of RP_FRAME_POINTS points, made at the first posed entity and kept until RM_PoseShutdown
+static float			*s_points;
+static int				s_points_used;		// posed this frame, against RP_FRAME_POINTS
+
+// the source frame's points, normals and tangents of the entity being posed
+static float			s_src_pos[RM_MAX_POSEVERTS][3], s_src_nrm[RM_MAX_POSEVERTS][3], s_src_tan[RM_MAX_POSEVERTS][4];
+
+static void Pose_ClearCache (void)
+{
+	s_num_ent = 0;
+	s_points_used = 0;
+	memset (s_head, -1, sizeof (s_head));
+	s_cache_serial = s_set_serial;
+}
+
 void RM_PoseFrameEnd (void)
 {
-	Pose_ClearFrame ();
+	Pose_SetDrop ();
+	Pose_ClearCache ();
 }
 
-// room for n posed points (positions, normals and tangents), or NULL; the block's use before it is given back in *was
-static float *Pose_Take (int n, pose_block_t **block, int *was)
+// the three arrays of the frame's points [first, first + n)
+static void Pose_Arrays (int first, float (**pos)[3], float (**nrm)[3], float (**tan)[4])
 {
-	int		i;
-
-	for (i = 0; i <= s_num_blocks; i++)
-	{
-		pose_block_t	*b;
-
-		if (i == s_num_blocks)
-		{
-			if (s_num_blocks == POSE_MAX_BLOCKS)
-				return NULL;
-			b = &s_block[s_num_blocks];
-			b->cap = n > POSE_BLOCK_POINTS ? n : POSE_BLOCK_POINTS;
-			b->mem = (float *)malloc ((size_t)b->cap * 10 * sizeof (float));
-			if (!b->mem)
-				return NULL;
-			s_num_blocks++;
-		}
-		else
-			b = &s_block[i];
-		if (b->cap - b->used >= n)
-		{
-			*block = b;
-			*was = b->used;
-			b->used += n;
-			return b->mem;
-		}
-	}
-	return NULL;
+	*pos = (float (*)[3])s_points + first;
+	*nrm = (float (*)[3])(s_points + (size_t)RP_FRAME_POINTS * 3) + first;
+	*tan = (float (*)[4])(s_points + (size_t)RP_FRAME_POINTS * 6) + first;
 }
 
-// a block's three arrays for its points [first, first + n)
-static void Pose_Arrays (const pose_block_t *b, int first, float (**pos)[3], float (**nrm)[3], float (**tan)[4])
-{
-	*pos = (float (*)[3])b->mem + first;
-	*nrm = (float (*)[3])(b->mem + (size_t)b->cap * 3) + first;
-	*tan = (float (*)[4])(b->mem + (size_t)b->cap * 6) + first;
-}
-
-static const rm_posed_t *Pose_Run (int ref, rmodel_t *rm, rm_pose_data_t *pd, unsigned hidden, rm_posed_t *posed, rp_reason_t *why)
+// poses the entry's reference for its model (RP_CheckRef passed, so the frame's points have room)
+static rp_reason_t Pose_Run (int ref, rmodel_t *rm, rm_pose_data_t *pd, pose_entry_t *pe)
 {
 	const rpose_ref_t	*r = &s_set.refs[ref];
 	const rpose_t		*pose = &s_poses[r->pose];
 	const int			n = rm->num_poseverts, tangents = Pose_HasTan (rm);
-	pose_block_t		*block;
-	int					was;
+	rm_posed_t			*posed = &pe->posed;
+	rp_reason_t			why;
 	rp_job_t			job;
 	rp_out_t			out;
 	float				(*tan)[4];
 
-	if (!Pose_Take (n, &block, &was))
-	{
-		*why = RP_NO_MEMORY;
-		return NULL;
-	}
-	Pose_Arrays (block, was, &out.pos, &out.nrm, &tan);
+	if (!s_points)
+		s_points = (float *)malloc ((size_t)RP_FRAME_POINTS * 10 * sizeof (float));
+	if (!s_points)
+		return RP_NO_MEMORY;
+	Pose_Arrays (s_points_used, &out.pos, &out.nrm, &tan);
 	out.tan = tangents ? tan : NULL;
 	Pose_LerpPoints (rm, pose->frame, pose->oldframe, pose->backlerp, s_src_pos);
 	Pose_LerpDirections (rm, pose->frame, pose->oldframe, pose->backlerp, s_src_nrm, tangents ? s_src_tan : NULL);
@@ -412,13 +389,10 @@ static const rm_posed_t *Pose_Run (int ref, rmodel_t *rm, rm_pose_data_t *pd, un
 	job.binding = pd->has_binding ? &pd->binding : NULL;
 	job.run = &s_pieces[pose->first_piece + r->first];
 	job.num_run = pose->num_pieces - r->first;
-	job.hidden = hidden;
-	*why = RP_Pose (&job, &out);
-	if (*why != RP_OK)
-	{
-		block->used = was;
-		return NULL;
-	}
+	job.hidden = pe->hidden;
+	why = RP_Pose (&job, &out);
+	if (why != RP_OK)
+		return why;
 	posed->num_points = n;
 	posed->pos = (const float (*)[3])out.pos;
 	posed->nrm = (const float (*)[3])out.nrm;
@@ -427,7 +401,7 @@ static const rm_posed_t *Pose_Run (int ref, rmodel_t *rm, rm_pose_data_t *pd, un
 	VectorCopy (out.maxs, posed->maxs);
 	posed->lightorigin = (pose->flags & RPOSE_LIGHTORIGIN) ? pose->lightorigin : NULL;
 	s_points_used += n;
-	return posed;
+	return RP_OK;
 }
 
 // checks and poses one (reference, model) for the first time this frame and keeps the answer, a refusal too
@@ -456,11 +430,13 @@ static const rm_posed_t *Pose_Compute (int ref, rmodel_t *rm, unsigned hidden)
 	{
 		Pose_ModelView (rm, pd, &view);
 		why = RP_CheckRef (&s_set, s_pose_ok, ref, &view, s_points_used);
-		if (why == RP_OK && Pose_Run (ref, rm, pd, hidden, &pe->posed, &why))
-		{
-			pe->ok = 1;
-			return &pe->posed;
-		}
+		if (why == RP_OK)
+			why = Pose_Run (ref, rm, pd, pe);
+	}
+	if (why == RP_OK)
+	{
+		pe->ok = 1;
+		return &pe->posed;
 	}
 	Pose_Refuse (why, "entity");
 	return NULL;
@@ -468,18 +444,21 @@ static const rm_posed_t *Pose_Compute (int ref, rmodel_t *rm, unsigned hidden)
 
 const rm_posed_t *RM_PosedEntity (const entity_t *e, rmodel_t *rm)
 {
-	const int	ref = (int)e->anim - RPOSE_HANDLE;
 	unsigned	hidden;
-	int			i;
+	int			ref, i;
 
 	if (!s_active || e->anim < RPOSE_HANDLE || !rm)
 		return NULL;
+	if (s_cache_serial != s_set_serial)
+		Pose_ClearCache ();
+	ref = (int)e->anim - RPOSE_HANDLE;
 	if (ref >= s_set.num_refs)
 	{
 		Pose_Refuse (RP_REF_INDEX, "entity");
 		return NULL;
 	}
-	hidden = e->invisible_objects;
+	// the draw ignores the hide mask of a model without sub-objects
+	hidden = rm->has_objects ? e->invisible_objects : 0;
 	for (i = s_head[ref]; i >= 0; i = s_ent[i].next)
 		if (s_ent[i].rm == rm && s_ent[i].hidden == hidden)
 			return s_ent[i].ok ? &s_ent[i].posed : NULL;
@@ -626,7 +605,7 @@ static int Pose_SearchAlloc (pose_search_t *s, int num_points, int num_frames, s
 	s->seams = (rp_seam_t *)p;				p += seams;
 	s->piece = (short *)p;					p += shorts;
 	s->second = (short *)p;					p += shorts;
-	s->work = (void *)(((size_t)p + 15) & ~(size_t)15);
+	s->work = (void *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
 	s->work_size = work_size;
 	return 1;
 }
@@ -648,7 +627,8 @@ static void Pose_SearchFill (pose_search_t *s, const pose_body_t *b, const int *
 		}
 }
 
-// the welded points: used by meshes of two objects (the first one is the point's piece); -1 when there are too many
+// the welded points: used by meshes of two objects (the first one is the point's piece; a point used by meshes of
+// three objects or more gives one pair, with the first other one); RP_JOIN_LIST_FULL when there are too many
 static int Pose_Welded (pose_search_t *s, const pose_body_t *b)
 {
 	int		i, m, ix, count = 0;
@@ -669,7 +649,7 @@ static int Pose_Welded (pose_search_t *s, const pose_body_t *b)
 				if (own < 0 || own == mesh->object || s->second[at] >= 0)
 					continue;
 				if (count == RP_MAX_SEAM_PAIRS)
-					return -1;
+					return RP_JOIN_LIST_FULL;
 				s->second[at] = (short)mesh->object;
 				s->welded[count].a = s->welded[count].b = at;
 				s->welded[count].pa = (short)(b->first_piece[i] + (own < mesh->object ? own : mesh->object));
@@ -714,7 +694,8 @@ static void Pose_KeepSeams (rm_pose_data_t *pd, const pose_body_t *b, const rp_s
 		pd->seam_key[i] = b->pd[i]->handle;
 }
 
-// the seams of a body: the cached ones, or a search (cached); returns their count, -1 for no joins. *found: the list
+// the seams of a body: the cached ones, or a search (cached, a search that gave up as none, so that a body that makes
+// it give up does not pay for the search again); returns their count, -1 for no joins. *found: the list
 static int Pose_Seams (const pose_body_t *b, pose_search_t *s, const rp_seam_t **found)
 {
 	rm_pose_data_t	*pd = b->pd[0];
@@ -754,7 +735,7 @@ static int Pose_Seams (const pose_body_t *b, pose_search_t *s, const rp_seam_t *
 	}
 	if (count < 0)
 	{
-		Pose_Say (POSE_LOG_JOINS, "joins", "the search gave up, so there are no joins for this body");
+		Pose_Say (POSE_LOG_JOINS - 1 - count, "no joins for a body", RP_JoinStopText (count));
 		count = 0;
 	}
 	Pose_KeepSeams (pd, b, s->seams, count);
@@ -772,7 +753,7 @@ static void Pose_QueryJoins (const pose_body_t *b, rpose_points_t *out)
 	count = Pose_Seams (b, &s, &seams);
 	if (count > 0)
 	{
-		out->num_joins = RP_JoinCentres (seams, count, (const float (*)[3])s_qpts, s_joins, RPOSE_MAX_JOINS);
+		out->num_joins = RP_JoinCentres (seams, count, (const float (*)[3])s_qpts, b->num_points, s_joins, RPOSE_MAX_JOINS);
 		if (out->num_joins > 0)
 			out->joins = s_joins;
 		else
@@ -811,7 +792,7 @@ int R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
 	if (!pd || query->frame < 0 || query->frame >= rm->num_frames || query->oldframe < 0 || query->oldframe >= rm->num_frames
 		|| !(query->backlerp >= 0.0f && query->backlerp <= 1.0f))
 	{
-		Pose_Say (RP_MODEL_FRAME, "points", "no pose data, or a frame or backlerp outside the model's");
+		Pose_Say (POSE_LOG_POINTS, "points", "no pose data, or a frame or backlerp outside the model's");
 		return 0;
 	}
 	with_ok = Pose_Body (query, rm, pd, &body);
@@ -844,17 +825,11 @@ int R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
 
 void RM_PoseShutdown (void)
 {
-	int		i;
-
-	for (i = 0; i < s_num_blocks; i++)
-	{
-		free (s_block[i].mem);
-		memset (&s_block[i], 0, sizeof (s_block[i]));
-	}
-	s_num_blocks = 0;
-	Pose_ClearFrame ();
+	RM_PoseFrameEnd ();
+	free (s_points);
+	s_points = NULL;
 	free (s_qpts);
 	s_qpts = NULL;
 	s_qcap = 0;
-	s_logged = 0;
+	Pose_SayAgain ();
 }

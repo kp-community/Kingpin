@@ -44,7 +44,7 @@ static void Body_Clear (int num_frames)
 	body.nf = num_frames;
 }
 
-// the point in every frame, at x + dx[frame] along x
+// the same point in every frame
 static int Body_Add (int piece, float x, float y, float z)
 {
 	int		f, n = body.n++;
@@ -90,7 +90,7 @@ static void Body_Seam (int pa, int pb, int n, float x, float y0)
 
 static int Find (int num_seams)
 {
-	return RP_JoinCentres (seams, num_seams, body.pts[0], joins, RPOSE_MAX_JOINS);
+	return RP_JoinCentres (seams, num_seams, body.pts[0], body.n, joins, RPOSE_MAX_JOINS);
 }
 
 static void test_split_seam (void)
@@ -139,10 +139,10 @@ static void test_welded (void)
 	TEST_CHECK (n == 6);
 	TEST_CHECK (seams[0].pa == 0 && seams[0].pb == 3 && seams[1].pa == 0 && seams[1].pb == 3);
 	TEST_CHECK (Find (n) == 1 && joins[0].a == 0 && joins[0].b == 3 && joins[0].pairs == 6);
-	// a welded pair that is not of this body is left out
+	TEST_CHECK (Body_Seams (w, 6, 4) == RP_JOIN_LIST_FULL);
+	// a welded pair that is not of this body is the caller's fault: no joins
 	w[0].a = 99;
-	TEST_CHECK (Body_Seams (w, 6, MAXSEAMS) == 5);
-	TEST_CHECK (Body_Seams (w, 6, 4) == -1);		// past the list
+	TEST_CHECK (Body_Seams (w, 6, MAXSEAMS) == RP_JOIN_BAD_INPUT);
 }
 
 static void test_one_frame_only (void)
@@ -212,8 +212,8 @@ static void test_all_at_one_spot (void)
 	Body_Clear (1);
 	for (i = 0; i < 100; i++)
 		Body_Add (i & 1, 5, 5, 5);
-	TEST_CHECK (Body_Seams (NULL, 0, 100) == -1);		// the list is full
-	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == -1);	// 2500 pairs would be found: the candidate budget is 16 * 100
+	TEST_CHECK (Body_Seams (NULL, 0, 100) == RP_JOIN_LIST_FULL);
+	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == RP_JOIN_CANDIDATES_SPENT);	// 2500 pairs would be found: the budget is 16 * 100
 }
 
 static void test_apart_in_second_frame (void)
@@ -227,19 +227,21 @@ static void test_apart_in_second_frame (void)
 
 		body.pts[1][p][0] += (i & 1) * 10.0f;
 	}
-	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == -1);
+	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == RP_JOIN_CANDIDATES_SPENT);
 }
 
+// n points of one piece in one cell are n * n / 2 chain entries, past the scan budget of RP_JOIN_SCANS * n
 static void test_one_piece (void)
 {
-	int		i;
+	const int	n = RP_JOIN_SCANS * 8;
+	int			i;
 
 	Body_Clear (1);
-	for (i = 0; i < 2000; i++)
+	for (i = 0; i < n; i++)
 		Body_Add (0, 1, 1, 1);
-	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == -1);		// the scan budget
+	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == RP_JOIN_SCANS_SPENT);
 	Body_Clear (1);
-	for (i = 0; i < 2000; i++)
+	for (i = 0; i < n; i++)
 		Body_Add (-1, 1, 1, 1);							// no piece: no part
 	TEST_CHECK (Body_Seams (NULL, 0, MAXSEAMS) == 0);
 }
@@ -258,18 +260,22 @@ static void test_work_memory (void)
 	in.points = frames;
 	in.num_welded = 0;
 	in.welded = NULL;
-	TEST_CHECK (RP_JoinSeams (&in, NULL, 0, seams, MAXSEAMS) == -1);
-	TEST_CHECK (RP_JoinSeams (&in, work, RP_JoinWorkSize (body.n) - 1, seams, MAXSEAMS) == -1);
+	TEST_CHECK (RP_JoinSeams (&in, NULL, 0, seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
+	TEST_CHECK (RP_JoinSeams (&in, work, RP_JoinWorkSize (body.n) - 1, seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
+	TEST_CHECK (RP_JoinSeams (&in, (char *)work + 1, sizeof (work) - 1, seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
 	TEST_CHECK (RP_JoinSeams (&in, work, RP_JoinWorkSize (body.n), seams, MAXSEAMS) == 6);
 	TEST_CHECK (RP_JoinWorkSize (RM_MAX_POSEVERTS + 1) == 0 && RP_JoinWorkSize (0) == 0);
 	TEST_CHECK (RP_JoinWorkSize (RM_MAX_POSEVERTS) > 0);
 	in.num_points = RM_MAX_POSEVERTS + 1;
-	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == -1);
+	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
+	in.num_points = 0;
+	TEST_CHECK (RP_JoinSeams (&in, NULL, 0, seams, MAXSEAMS) == 0);		// no points need no work memory
 	in.num_points = body.n;
 	in.num_frames = 0;
-	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == -1);
+	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
 	in.num_frames = RP_JOIN_FRAMES + 1;
-	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == -1);
+	TEST_CHECK (RP_JoinSeams (&in, work, sizeof (work), seams, MAXSEAMS) == RP_JOIN_BAD_INPUT);
+	TEST_CHECK (*RP_JoinStopText (RP_JOIN_BAD_INPUT) && !*RP_JoinStopText (0));
 }
 
 static unsigned	rng = 12345;
@@ -286,6 +292,7 @@ static void test_random_against_all_pairs (void)
 	static unsigned char	found[2048][2048];
 	int		i, j, f, n, expect = 0, ok = 1;
 
+	memset (found, 0, sizeof (found));
 	Body_Clear (3);
 	for (i = 0; i < 2048; i++)
 		Body_Add ((int)Rand (12), Rand (20) - 10, Rand (20) - 10, Rand (20) - 10);
@@ -345,12 +352,29 @@ static void test_centres_limits (void)
 		list[i].pb = (short)(i / 4 + 1);
 	}
 	memset (body.pts[0], 0, sizeof (body.pts[0]));
-	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], joins, 3) == 3);
+	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], MAXP, joins, 3) == 3);
 	TEST_CHECK (joins[2].a == 2 && joins[2].b == 3);
-	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], joins, 64) == 10);
+	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], MAXP, joins, 64) == 10);
+	// seam points outside at are left out: the fifth piece pair keeps three of its four
+	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], 20, joins, 64) == 4);
 	body.pts[0][17][0] = INFINITY;
-	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], joins, 64) == 9);
-	TEST_CHECK (RP_JoinCentres (NULL, 0, body.pts[0], joins, 64) == 0);
+	TEST_CHECK (RP_JoinCentres (list, 40, body.pts[0], MAXP, joins, 64) == 9);
+	TEST_CHECK (RP_JoinCentres (NULL, 0, body.pts[0], MAXP, joins, 64) == 0);
+}
+
+// a full list of seam pairs, each of its own piece pair: no joins, in one pass over the list
+static void test_centres_distinct_pairs (void)
+{
+	int		i;
+
+	for (i = 0; i < MAXSEAMS; i++)
+	{
+		seams[i].a = seams[i].b = 0;
+		seams[i].pa = (short)(i / 64);
+		seams[i].pb = (short)(64 + i % 64);
+	}
+	memset (body.pts[0], 0, sizeof (body.pts[0]));
+	TEST_CHECK (RP_JoinCentres (seams, MAXSEAMS, body.pts[0], 1, joins, RPOSE_MAX_JOINS) == 0);
 }
 
 TEST_LIST = {
@@ -368,5 +392,6 @@ TEST_LIST = {
 	{ "random_against_all_pairs", test_random_against_all_pairs },
 	{ "join_frames", test_join_frames },
 	{ "centres_limits", test_centres_limits },
+	{ "centres_distinct_pairs", test_centres_distinct_pairs },
 	{ NULL, NULL }
 };
