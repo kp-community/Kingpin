@@ -109,14 +109,17 @@ class Shot:
 class Hashes:
     env: str | None = None
     shots: dict[int, Shot] = field(default_factory=dict)
+    results: list[str] = field(default_factory=list)  # what a scene's calls gave, as text (entity pose calls)
 
 
 def read_hashes(text: str) -> Hashes:
-    """the env line and the shots of a hash file (or of a play's shots.txt)"""
+    """the env line, the shots and the result lines of a hash file (or of a play's shots.txt)"""
     out = Hashes()
     for line in text.splitlines():
         if line.startswith("env "):
             out.env = line
+        elif line.startswith("result "):
+            out.results.append(line)
         m = re.match(r"shot (\d+) (\d+x\d+) frame=(\S+) tiles=(\S+)", line)
         if m:
             out.shots[int(m.group(1))] = Shot(size=m.group(2), frame=m.group(3), tiles=m.group(4))
@@ -131,6 +134,11 @@ def compare(ref: Hashes, play: Hashes) -> tuple[list[str], int]:
     if play.env != ref.env:
         lines.append(f"the hash file's environment: {ref.env}")
         lines.append(f"this play's environment:     {play.env}")
+    if play.results != ref.results:
+        lines.append("the results of the calls differ:")
+        lines += [f"  hash file: {r}" for r in ref.results]
+        lines += [f"  this play:  {r}" for r in play.results]
+        fails += 1
     for n in sorted(play.shots.keys() - ref.shots.keys()):
         lines.append(f"frame {n}: not in the hash file")
         fails += 1
