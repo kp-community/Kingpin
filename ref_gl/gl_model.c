@@ -2684,6 +2684,7 @@ void Mod_Free (model_t *model)
 	if (model->type == mod_alias && model->rm)
 	{
 		RM_AnimFree (model->rm);
+		RM_PoseFree (model->rm);
 		RM_PropsFree (model->rm);
 		RMG_Free (model->rm);
 	}

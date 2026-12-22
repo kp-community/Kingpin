@@ -1508,6 +1508,7 @@ void R_SetLightLevel (void)
 void R_RenderFrame (refdef_t *refdef)
 {
 	R_RenderView( refdef );
+	RM_PoseFrameEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();
@@ -1931,6 +1932,7 @@ void R_Shutdown (void)
 	Mod_Shutdown ();
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
+	RM_PoseShutdown ();
 	RW_Shutdown ();
 	LM_Shutdown ();
 	SPR_Shutdown ();
@@ -2340,6 +2342,9 @@ static void R_FillExports (refexport_t *exports)
 	exports->FreeImages = GL_FreeImages;
 	exports->Draw2DQuads = Draw_2DQuads;
 	exports->DrawCharStyle = Draw_CharStyle;
+	exports->SetEntityPoses = R_SetEntityPoses;
+	exports->SetModelPoseBinding = R_SetModelPoseBinding;
+	exports->ModelPosePoints = R_ModelPosePoints;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));
