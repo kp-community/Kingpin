@@ -1,0 +1,861 @@
+
+
+
+
+Community Kingpin                                            KP-RFC 0002
+Category: Standards Track                                      Draft -05
+Updates: none                                              December 2026
+
+
+                    Game Module Extension Interface
+
+Abstract
+
+   This document specifies how a Kingpin game module and a Kingpin
+   server discover and use optional services beyond the Kingpin 1.21
+   game interface.  A module that wants such services exports one
+   additional entry point; the server and the module then exchange two
+   small base tables, and the module looks up extensions by name.  The
+   module always initiates: the server calls into it beyond the 1.21
+   interface only through callbacks the module registered.  Modules
+   that do not export the entry point, and servers that do not look for
+   it, behave exactly as Kingpin 1.21.
+
+Status of This Memo
+
+   This is a working draft for review by the Community Kingpin project
+   owner.  It is not a published specification.  It may be updated,
+   replaced or withdrawn at any time.
+
+   Comments are welcome on the pull request that carries this draft.
+   A comment on an open issue quotes its number (for example "B.3");
+   any other comment quotes the section and the sentence it concerns.
+
+   Appendix B lists the issues that must be settled before this
+   document can leave draft status.  Appendices B and C will be
+   removed on publication.
+
+Table of Contents
+
+   1.  Introduction
+     1.1.  Requirements Language
+     1.2.  Scope
+   2.  Terminology
+   3.  Discovery
+     3.1.  The Extension Entry Point
+     3.2.  Base Tables
+     3.3.  Call Sequence
+     3.4.  Validation
+     3.5.  Routing
+   4.  Extension Names and Versions
+     4.1.  Syntax
+     4.2.  Meaning of a Name
+     4.3.  Maturity
+   5.  Lifetime and Threads
+   6.  Binary Interface Rules
+   7.  Specifying an Extension
+   8.  Backward Compatibility
+     8.1.  Modules
+     8.2.  Servers
+     8.3.  The Game Host
+   9.  Security Considerations
+   10. Registry Considerations
+   11. References
+     11.1.  Normative References
+     11.2.  Informative References
+   Appendix A.  Example
+   Appendix B.  Open Issues
+   Appendix C.  Change Log
+
+1.  Introduction
+
+   A Kingpin server loads a game module (a shared library, such as
+   "gamex86.dll") and calls its exported function GetGameAPI.  The
+   module returns a table of functions; the server passes in a table of
+   its own.  The two tables are fixed by the Kingpin 1.21 game
+   interface [GAMEAPI], and both are frozen: changing either breaks
+   every module and every server already released.
+
+   Modules nevertheless need services the 1.21 interface does not
+   offer, such as collision queries against single entities, movement
+   rules, or a way for the server to read module data without casts.
+   Previous attempts in related engines grew the frozen tables, encoded
+   features as bits in console variables, or replaced the entry point
+   outright.  Each either broke existing modules or could not express
+   more than a handful of yes/no flags.
+
+   This document adds a second, optional entry point next to
+   GetGameAPI.  Through it the server and the module exchange two base
+   tables.  The server's table holds a lookup function, through which
+   the module requests any number of extensions, each identified by a
+   name string, without changing either frozen table.  A name never
+   changes meaning; a new revision is a new name.
+
+   Requests go one way only.  The module asks the server; the server
+   never asks the module.  When the server needs something from the
+   module, such as scores for a server browser, the extension that
+   covers it lets the module register a callback, and the server calls
+   that callback.  A module that registers nothing is called only
+   through the 1.21 interface.
+
+1.1.  Requirements Language
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals, as shown here.
+
+1.2.  Scope
+
+   This document specifies the discovery mechanism, the naming and
+   versioning of extensions, the rules every extension table follows,
+   and the required contents of a document that defines an extension.
+   It does not define any extension.  Each extension is defined in its
+   own document and registered as described in Section 10.  The first
+   extensions module authors have asked for (a file service that reads
+   through the search path, a per-player movement rule, and a
+   collision query against single entities) are left to such
+   documents.
+
+   Movement rules announced to clients, and anything else visible on
+   the network, are outside this document.  Protocol 32 is not changed
+   by anything specified here.
+
+2.  Terminology
+
+   Server:  A Kingpin server program, dedicated or listen, that loads a
+      game module.  This includes the Community Kingpin server and
+      kpded2.
+
+   Module:  A game module: a shared library exporting GetGameAPI as
+      defined by [GAMEAPI].
+
+   In-process module:  A module loaded into the server's own address
+      space.
+
+   Hosted module:  A module run in a separate helper process (the game
+      host), which a 64-bit server uses to run 32-bit modules.
+
+   Game host:  The helper process that loads a hosted module.  It
+      carries this interface if it implements Section 8.3.
+
+   Aware module:  A module that exports the entry point defined in
+      Section 3.1.
+
+   Extension:  A named, versioned table of functions or data offered
+      by one side and used by the other.
+
+   Provider:  The party that implements an extension: the server
+      itself, or another component loaded by the server that has
+      registered the extension with it (Section 3.5).  A module always
+      obtains an extension from the server, whoever provides it.
+
+   Callback:  A function of the module, with a user pointer, that the
+      module passes to the server through an extension so the server
+      can call it later.
+
+   Base table:  One of the two tables exchanged through the entry point
+      (Section 3.2).
+
+3.  Discovery
+
+3.1.  The Extension Entry Point
+
+   An aware module exports, in addition to GetGameAPI, one function
+   with the following undecorated name and type:
+
+     const kp_game_base_t *KP_EXT_CALL
+         GetGameExtensionBase (const kp_engine_base_t *engine);
+
+   KP_EXT_CALL is the calling convention GetGameAPI uses on the same
+   platform.  The function returns no extension: through it the server
+   and the module exchange the base tables of Section 3.2, and the
+   module then looks extensions up through the server's.  The header
+   [KPEXT] declares the entry point's name and type and both base
+   tables, under a licence that lets a module copy it unchanged.
+
+   A module that does not want extensions MUST NOT export this name.
+
+3.2.  Base Tables
+
+   The server offers its base table; the module answers with its own:
+
+     typedef struct kp_engine_base_s {
+         uint32_t    struct_size;
+         uint32_t    spec_version;
+         const void *(KP_EXT_CALL *GetExtension) (const char *name);
+     } kp_engine_base_t;
+
+     typedef struct kp_game_base_s {
+         uint32_t    struct_size;
+         uint32_t    spec_version;
+     } kp_game_base_t;
+
+   The module's table carries no lookup function.  It tells the server
+   how large its table is, so that a later revision can append
+   members.
+
+   The base tables are frozen in meaning.  Versions live in extension
+   names (Section 4.2), not in the base tables: a table only grows, by
+   members appended at its end, and a party detects them through
+   struct_size.
+
+   struct_size:  The size in bytes of the table as the party that
+      sends it built it.  A later revision of this document MAY append
+      members; it MUST NOT change or remove existing ones.  A larger
+      table than the one a party was built for is valid (Section 3.4).
+
+   spec_version:  Always 1.  The meaning of a base table member never
+      changes, so this value never changes either; a later revision of
+      this document MUST NOT define another value.  The member exists
+      so that a table which is not a base table of this document can
+      be told apart.
+
+   GetExtension:  Server table only.  Returns the table registered
+      under the given name, or NULL if the server cannot supply it.
+      The name is compared byte for byte.  The function MUST NOT fail
+      in any other way, and MUST return the same pointer for the same
+      name for the life of the module load, unless the module declined
+      (Section 3.4).
+
+3.3.  Call Sequence
+
+   A server that supports this document loads a module as follows:
+
+   1.  The server loads the module and calls GetGameAPI exactly as
+       Kingpin 1.21 does.  If the returned apiversion is not 3, the
+       server proceeds as Kingpin 1.21 does and goes no further here.
+
+   2.  The server looks up GetGameExtensionBase.  If the module does not
+       export it, the server stops here; the module is a 1.21 module.
+
+   3.  If the module is hosted and the server's game host does not
+       carry this interface, the server stops here (Section 8.3).
+
+   4.  The server calls GetGameExtensionBase with its base table.  The
+       module returns its base table, or NULL to decline.
+
+   5.  The server validates the module's base table (Section 3.4).
+
+   6.  The server calls the module's Init function, as Kingpin 1.21
+       does.
+
+   The server MUST perform steps 2 to 5 at most once per module load,
+   after GetGameAPI and before Init.
+
+   From step 4 onwards the module MAY call the server's GetExtension
+   at any time until the server begins to call Shutdown (Section 5):
+   during the exchange, in Init, or later, for example when a map
+   starts.  After a decline the lookups end with the exchange
+   (Section 3.4).  The server calls nothing in the module beyond the
+   1.21 interface except callbacks the module has registered
+   (Section 3.5).
+
+3.4.  Validation
+
+   The server MUST treat the module as having declined (as if step 4
+   returned NULL) if any of the following holds:
+
+   o  struct_size is smaller than the size of the base table defined
+      in this revision.
+
+   o  spec_version is not 1.
+
+   A struct_size larger than that size is valid: the server uses the
+   members it knows and ignores any members appended after them.
+
+   A server that declines a module's base table SHOULD print one line
+   saying why, because otherwise a mod author cannot tell a rejected
+   table from a server that does not support this document.
+
+   After a decline, whether the module returned NULL or the server
+   rejected the module's table, the server's GetExtension MUST return
+   NULL for every name until the module is loaded again, and the
+   server treats the module as one that requested no extension.  A
+   module that returns NULL MUST NOT use a table it obtained during
+   the exchange.
+
+   The module MUST apply the same two checks to the server's base
+   table, and also reject it if GetExtension is NULL.  If any check
+   fails, the module MUST return NULL.  A module MUST accept a server
+   table larger than the one it was built for, and uses the members it
+   knows; a module built for this revision therefore keeps its
+   extensions on a server built for a later one.  Appendix A shows
+   these checks.
+
+3.5.  Routing
+
+   The server is the only place a module looks up extensions.  The
+   server's GetExtension answers for every extension available in the
+   process, whether the server implements it or another component has
+   registered it with the server.  How such components are loaded and
+   register their extensions is outside this document and will be
+   specified separately.
+
+   The following rules hold whoever provides an extension:
+
+   o  A module calls a provider only through a table it obtained from
+      the server's GetExtension.
+
+   o  The server MUST NOT call a function of a module other than
+      through the 1.21 interface or a callback that module registered
+      through an extension.
+
+   o  Any other component MUST NOT call a function of a module other
+      than a callback that module registered through an extension the
+      component provides.  The 1.21 interface is the server's alone.
+
+   o  A component that needs information owned by the module obtains
+      it through the server.  The server answers from what the module
+      supplied through its callbacks, or reports the information as
+      unavailable.  It never looks the information up in the module.
+
+4.  Extension Names and Versions
+
+4.1.  Syntax
+
+   An extension name is a string of at most 63 bytes followed by a NUL
+   byte.  In ABNF [RFC5234], with the case-sensitive strings of
+   [RFC7405]:
+
+     ext-name    = final-name / draft-name
+     final-name  = prefix "_" body %s"_V" version
+     draft-name  = prefix %s"_DRAFT_" body "_" version
+     prefix      = UPALPHA 1*7(UPALPHA / DIGIT)
+     body        = UPALPHA *(["_"] (UPALPHA / DIGIT))
+     version     = %x31-39 *DIGIT          ; no leading zero
+     UPALPHA     = %x41-5A                 ; A-Z
+
+   A body therefore neither begins nor ends with "_" and never holds
+   two in a row.  A segment of a body is a run of letters and digits
+   between underscores, or between an underscore and the start or end
+   of the body.
+
+   The segment "DRAFT" directly after the prefix marks a draft name
+   and is reserved for that use.  A party that defines an extension
+   MUST NOT give it a body, final or draft, whose first segment is
+   "DRAFT", because otherwise a final name could be read as a draft
+   name.
+
+   The prefix "KP" is reserved for extensions defined by the Community
+   Kingpin project.  Other prefixes identify the party that defines the
+   extension, for example a mod or a server project.
+
+   Examples: "KP_COLLISION_V1", "KP_DRAFT_COLLISION_2",
+   "MONKEY_SCOREBOARD_V1".  The following are not extension names:
+   "KP_COLLISION__V1" (two underscores in a row), "KP_COLLISION_V01"
+   (leading zero), "KP_DRAFT_COLLISION_V1" (a final name whose body
+   begins with the segment "DRAFT").
+
+   A server MUST NOT read beyond 64 bytes of a name passed to its
+   GetExtension, and MUST return NULL for a name that is not
+   terminated within that length.
+
+4.2.  Meaning of a Name
+
+   A final name identifies one contract for ever.  Any change that an
+   existing user of the extension could observe, including appending a
+   member to its table, requires a new name with a higher version.
+   Extension tables therefore carry no size or version field of their
+   own, and GetExtension takes no version argument.
+
+   A provider MAY offer several versions of an extension at the same
+   time, and SHOULD keep offering an older version for as long as
+   modules that use it are expected to run, because a module built
+   for the older name receives NULL once that name is withdrawn.
+
+   A name, once registered, MUST NOT be reused for a different
+   contract, even after the extension is deprecated.
+
+4.3.  Maturity
+
+   Every registered extension has one of three maturity states:
+
+   draft:  The contract can still change.  The extension uses a draft
+      name.  A change to a draft takes a new draft number; a draft
+      number is never reused.
+
+   final:  The contract is frozen under its final name.  An extension
+      becomes final only when the conformance probe passes on both the
+      Community Kingpin server and kpded2 on a platform both support.
+      The final name is not the draft name renamed; a module using the
+      draft keeps using the draft name until it is rebuilt.
+
+   deprecated:  The extension is still offered but a successor exists.
+      The registry names the successor.
+
+5.  Lifetime and Threads
+
+   Base tables, extension tables, and any pointer obtained through them
+   are valid from the moment they are obtained until the server begins
+   to call the module's Shutdown function.  From that point the server
+   and the module MUST NOT use them, and the server MUST discard every
+   table, pointer and callback it holds from the module.
+
+   An extension MAY state a shorter lifetime for particular pointers,
+   for example "until the next frame" or "until the map changes".
+
+   Unless an extension states otherwise, every function reached through
+   this interface is called on the server's main thread, from within a
+   call the server made into the module or from within the module's
+   own call into the server.
+
+   A module is loaded again for each new game, as in Kingpin 1.21, for
+   example when the "map" command changes the map.  Each load of the
+   library repeats the exchange of Section 3.3; nothing either side
+   obtained during an earlier load carries over to the next.
+
+6.  Binary Interface Rules
+
+   Base tables and extension tables are shared between separately
+   compiled binaries on 32-bit Windows, 64-bit Windows and 64-bit Linux.
+   Every table and every type passed through them MUST follow these
+   rules:
+
+   o  The interface is C.  No C++ types, no exceptions, no varargs, and
+      no longjmp across the boundary.
+
+   o  Integers use the fixed-width types of <stdint.h>.  The types
+      long, unsigned long, size_t, bool, and enumerations do not appear
+      in shared data.  Truth values are int32_t, 0 or 1.
+
+   o  Functions use KP_EXT_CALL.
+
+   o  Entities and clients are referred to by number or by an opaque
+      handle, never by a type from [GAMEAPI].
+
+   o  A pointer passed across the boundary states its owner and
+      lifetime.  A callback is passed with a user pointer that the
+      caller gives back unchanged.
+
+   o  The header defining a table asserts the size and member offsets
+      of that table on each supported platform.
+
+   In Kingpin 1.21 the import gi.error does not return: with ERR_DROP
+   it long-jumps out of the module back into the server's frame loop,
+   and with ERR_FATAL it ends the server.  Several other imports of
+   [GAMEAPI] can end in the same jump.  A jump out of a call made
+   through this interface would skip the frames of the side that made
+   the call.  Failures are therefore reported by return value in both
+   directions:
+
+   o  A function that the server provides through a base table or an
+      extension table MUST report failure by its return value.  It
+      MUST NOT end in a long jump out of the call (as the server's
+      error routine behind gi.error does), and MUST NOT end the
+      process.
+
+   o  A callback, and the module's GetGameExtensionBase, MUST NOT call
+      gi.error.  They MUST NOT call any other import of [GAMEAPI]
+      either, unless the document of the extension through which the
+      callback was registered names that import as allowed.  A
+      callback reports failure by its return value, as that document
+      defines; GetGameExtensionBase declines by returning NULL.
+
+   o  A callback MUST NOT call a function of an extension table unless
+      the document of the extension through which it was registered
+      allows that call (Section 7).
+
+   Calls the server makes through [GAMEAPI], such as Init and
+   RunFrame, are not callbacks: within them a module can call gi.error
+   as in Kingpin 1.21.
+
+7.  Specifying an Extension
+
+   A document that defines an extension MUST state:
+
+   o  the name string, exactly as passed to GetExtension;
+
+   o  its maturity;
+
+   o  who can provide it (the server, or a component registered with
+      the server);
+
+   o  each callback the module can register: when it is called, on
+      which thread, what it is not allowed to do (for example, call
+      back into the server re-entrantly), which imports of [GAMEAPI]
+      and which extension functions it is allowed to call, if any
+      (Section 6),
+      and how it reports failure;
+
+   o  the extensions or base table revision it depends on;
+
+   o  the table layout, and for each function: what it does, its
+      thread, who owns each pointer, and how long each pointer lives;
+
+   o  what a user does when GetExtension returns NULL for it;
+
+   o  whether a game host can carry it (Section 8.3), and how any
+      pointer or handle is provided to a hosted module;
+
+   o  how the conformance probe tests it;
+
+   o  any effect on behaviour that clients or other modules can
+      observe, with the opt-in that enables it.
+
+8.  Backward Compatibility
+
+8.1.  Modules
+
+   Nothing in this document changes [GAMEAPI].  A module that does not
+   export GetGameExtensionBase is called exactly as Kingpin 1.21 calls
+   it.  A server MUST NOT change any behaviour visible to such a module
+   because it supports this document.
+
+   An aware module MUST work, without the extensions it would use, when
+   loaded by a server that does not call GetGameExtensionBase.  Such
+   servers include the Kingpin 1.21 server, existing kpded2 releases,
+   and a server running the module hosted whose game host does not
+   carry this interface (Section 8.3).  For each extension it
+   uses, an aware module MUST have a fallback for a NULL result.
+
+   An extension MUST NOT change the server's behaviour towards a module
+   until the module has requested that extension.  Every call into a
+   module beyond [GAMEAPI] is a callback that module registered
+   (Section 3.5).
+
+8.2.  Servers
+
+   A Kingpin 1.21 server never looks up GetGameExtensionBase; an aware
+   module loaded by it receives no call and runs as a 1.21 module.
+
+   The legacy feature mask exchanged through the console variables
+   g_features and sv_features is not changed by this document.  A
+   server MUST NOT assign new bits to it.  Features beyond the mask are
+   offered as extensions.
+
+8.3.  The Game Host
+
+   A server MAY offer this interface to a hosted module if its game
+   host carries it.  For a hosted module the game host performs steps
+   2 to 5 of Section 3.3 in the server's place.  The base table and
+   every extension table the module receives are built by the host in
+   the host's process.  The requirements Sections 3 to 6 place on the
+   server bind the server and its game host together.
+
+   The game host MUST return NULL for every extension it cannot carry
+   with the meaning that extension has in process, and the module
+   takes its fallback (Section 8.1).  It MUST NOT carry an extension
+   that hands the module a pointer into server memory unless that
+   extension's document says how the host provides the view
+   (Section 7).  An extension another component provides
+   (Section 3.5) is carried only if the host has a proxy for it.
+
+   The host answers GetExtension from tables in its own process, so
+   the same-pointer rule of Section 3.2 holds; if it cannot reach the
+   server it returns NULL.  The game host MUST call a hosted module's
+   callbacks on the thread on which it calls the module's 1.21
+   interface, and never while another call into the module is in
+   progress.
+
+   A server whose game host does not carry this interface MUST NOT call
+   GetGameExtensionBase for a hosted module, even if the module exports
+   it.  The server SHOULD print one line saying that the module's
+   extension entry point was not used, so the author of an aware
+   module can tell why its extensions are absent.  Such a module takes
+   its fallbacks.
+
+   The game host is an option for running 32-bit modules on a 64-bit
+   server, not the only way to run them: a 32-bit server runs them in
+   process.  A module author who needs an extension the host does not
+   carry builds the module for the server's own platform.
+
+9.  Security Considerations
+
+   A module is native code running in the server's process with the
+   server's privileges.  This document does not change that, and does
+   not attempt to protect the server from a hostile module.  Choosing
+   which module to run remains the server operator's decision.  A
+   hosted module runs in the game host's process with the same
+   privileges; the process boundary is not a security boundary, and
+   the server checks what the host passes as it checks a module's
+   data.
+
+   The server reads the module's base table and name strings.  A
+   faulty module could return a base table that is too small, or pass
+   a name without a terminating NUL within 64 bytes.  Section 3.4
+   requires the server to reject the first.  Section 4.1 limits how
+   far the server reads a name and requires a NULL result for the
+   second.
+
+   A table that another component registered with the server runs in
+   the same process with the same trust as the server; handing it to a
+   module adds no privilege that either lacked.
+
+   Extensions that hand out pointers to server or host memory widen
+   what a faulty module can damage.  Each extension's document states
+   ownership and lifetime (Section 7); a server SHOULD hand out
+   read-only views where the module has no need to write.
+
+   This document adds nothing to the network protocol, so it creates
+   no new surface reachable by clients or other hosts.
+
+10.  Registry Considerations
+
+   The Community Kingpin project keeps a plain-text registry of
+   extension names and prefixes in the framework specification
+   repository.  Each entry records:
+
+   o  the name or prefix;
+   o  the defining party;
+   o  the maturity (Section 4.3);
+   o  the document that defines it;
+   o  the date it was added;
+   o  the successor, if deprecated.
+
+   Registration policies:
+
+   o  Names with the prefix "KP": a merged change to the registry, with
+      the defining document and its conformance test in the same
+      change.
+
+   o  Reserving another prefix: a merged change to the registry.
+      Reservation is OPTIONAL; it prevents two parties from using the
+      same prefix.
+
+   o  Names under a party's own prefix: no registration is required.
+      A party MAY register them so that others can find them.
+
+   The registry is created empty by this document.
+
+11.  References
+
+11.1.  Normative References
+
+   [GAMEAPI]  Kingpin 1.21 game interface, as described by the headers
+              "game/game.h" and "game/q_shared.h" of the Community
+              Kingpin source (apiversion 3).
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119, March 1997.
+
+   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for
+              Syntax Specifications: ABNF", STD 68, RFC 5234,
+              January 2008.
+
+   [RFC7405]  Kyzivat, P., "Case-Sensitive String Support in ABNF",
+              RFC 7405, December 2014.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, May 2017.
+
+11.2.  Informative References
+
+   [KPEXT]    Game module extension interface, as declared by the
+              header "game/kp_ext.h" of the Community Kingpin source
+              (MIT licence).
+
+Appendix A.  Example
+
+   A module that uses one server extension, with a fallback.  Its
+   authors know that the final "KP_COLLISION_V1" froze the contract of
+   "KP_DRAFT_COLLISION_2" unchanged:
+
+     static const kp_engine_base_t *engine;
+     static const kp_collision_v1_t *coll;   /* NULL: use gi.trace */
+
+     static const kp_game_base_t game_base = {
+         sizeof (kp_game_base_t), 1
+     };
+
+     /* Final name first, then the draft it was frozen from. */
+     static const void *
+     find_extension (const char *final_name, const char *draft_name)
+     {
+         const void *table = engine->GetExtension (final_name);
+
+         if (!table && draft_name)
+             table = engine->GetExtension (draft_name);
+         return table;
+     }
+
+     const kp_game_base_t *KP_EXT_CALL
+     GetGameExtensionBase (const kp_engine_base_t *e)
+     {
+         if (!e || e->struct_size < sizeof (kp_engine_base_t)
+             || e->spec_version != 1 || !e->GetExtension)
+             return NULL;    /* declined: every fallback is used */
+         engine = e;
+         coll = find_extension ("KP_COLLISION_V1",
+                                "KP_DRAFT_COLLISION_2");
+         return &game_base;
+     }
+
+   The checks in GetGameExtensionBase are those Section 3.4 requires of
+   a module.  A server table larger than kp_engine_base_t passes them;
+   the module reads only the members it knows.  The module looks up
+   its extension during the exchange; it could as well do so in Init
+   or when a map starts (Section 3.3).
+
+   The same exchange, with a server that offers neither name:
+
+     Server                                         Module
+       |                                              |
+       |--(1) GetGameAPI (import) ------------------->|
+       |<-(2) game_export_t, apiversion 3 ------------|
+       |--(3) GetGameExtensionBase (engine) --------->|
+       |<-(4) GetExtension "KP_COLLISION_V1" ---------|
+       |--(5) NULL ---------------------------------->|
+       |<-(6) GetExtension "KP_DRAFT_COLLISION_2" ----|
+       |--(7) NULL ---------------------------------->|
+       |<-(8) game base table ------------------------|
+       |--(9) Init ---------------------------------->|
+
+   (1) and (2) are the Kingpin 1.21 exchange.  (3) happens only if the
+   module exports the entry point and, for a hosted module, only if the
+   game host carries this interface; the module first checks the
+   server's base table.  In (4) the module asks for the final name; (5)
+   the server lacks it.  In (6) the module asks for the draft name; (7)
+   the server lacks that too, so the module keeps using gi.trace.  (8)
+   the module returns its base table, which the server validates before
+   (9).  A server that offers only the draft would return its table at
+   (7), and the module would use it as it would the final table.
+
+   A callback, using a hypothetical extension "KP_SCOREBOARD_V1" that
+   lets a module supply scores for server browser queries:
+
+     Server                                 Module
+       |                                       |
+       |<-(1) GetExtension "KP_SCOREBOARD_V1" -|
+       |--(2) scoreboard table --------------->|
+       |<-(3) SetScoreCallback (fn, ud) -------|
+       |      ... a browser query arrives ...  |
+       |--(4) fn (ud, ...) ------------------->|
+       |<-(5) teams and scores ----------------|
+
+   The server calls fn only because the module registered it in (3).
+   Had the server returned NULL in (2), the module would register
+   nothing and browsers would see what Kingpin 1.21 reports.  A
+   component other than the server that wants the scores asks the
+   server for the same extension; the server answers from fn, or
+   reports the scores as unavailable if no module registered it.
+
+Appendix B.  Open Issues
+
+   This appendix is for the project owner and is removed on
+   publication.  Each issue carries a recommendation.
+
+   B.1.  Name of the entry point.  "GetGameExtensions" is a placeholder.
+         It must not match any export of a released module, and must
+         not be taken from another project's header.  Recommendation:
+         keep it, after checking the export tables of the known
+         released modules.  That check is made by the Community
+         Kingpin project only, never by projects that write modules,
+         whose own rules do not let them open released game
+         libraries.
+         Resolved (2026-12-22): GetGameExtensionBase, because the call
+         returns no extension; it exchanges the base tables.  The
+         export tables of the released game libraries known to the
+         Community Kingpin project (the original game and the mods the
+         project has collected) were checked on 2026-12-22: each
+         exports only GetGameAPI.  The name appears in no other
+         project's header known to the project, and differs from
+         GetGameAPIEx, which other engines export for an extended
+         game interface.
+
+   B.2.  Draft name form.  Section 4.1 uses PREFIX_DRAFT_BODY_n.
+         Recommendation: adopt it.
+         Resolved (2026-12-22): adopted.
+
+   B.3.  Name length.  Section 4.1 caps names at 63 bytes.
+         Recommendation: adopt it; the longest name in comparable
+         registries is well under that.
+         Resolved (2026-12-22): adopted.
+
+   B.4.  Module-provided extensions.  Resolved (2026-12-12): the
+         module's base table has no lookup function.  Everything the
+         server needs from a module comes through callbacks the module
+         registers (Section 3.5).  If a later need arises, a later
+         revision can append a lookup function to the module's table;
+         struct_size exists for that.
+
+   B.5.  32-bit in-process servers.  Section 3.3 offers the interface to
+         every in-process module, including 32-bit modules on a 32-bit
+         server and on kpded2.  The owner accepted this on
+         2026-12-12; it is listed here only so the text can be checked
+         against it.
+
+   B.6.  Header licence.  The header that declares the base tables is
+         to be written fresh under the MIT licence, with the engine
+         remaining GPL, as the owner has leaned towards.
+         Recommendation: confirm before the header is written.
+         Support (2026-12-15): the first module author accepts an MIT
+         header and would vendor it unchanged.
+         Resolved (2026-12-22): the header "game/kp_ext.h" [KPEXT] is
+         under the MIT licence; the engine stays GPL.
+
+   B.7.  Revision check.  Resolved (2026-12-15): the base tables are
+         frozen in meaning, as was always intended; versions live in
+         extension names.  spec_version is always 1, and the tables
+         grow only by appended members, detected by struct_size.  A
+         party uses the members it knows of a larger table (Sections
+         3.2 and 3.4).  This replaces the Draft -02 rule, under which
+         a module built for one revision would have rejected a server
+         at the next.
+
+   B.8.  Lookups after a decline.  Up to Draft -04 the document did
+         not say what GetExtension answers once a module has declined
+         or the server has rejected its table.  Section 3.4 now says
+         it answers NULL for every name until the next load, and
+         Sections 3.2 and 3.3 point there.  Recommendation: adopt it,
+         because a module that declined runs on its fallbacks, and a
+         server that kept answering would offer extensions to a module
+         whose table it did not accept.
+
+Appendix C.  Change Log
+
+   Draft -00 (2026-12-12): first draft for owner review.
+
+   Draft -01 (2026-12-12): the module's base table loses its lookup
+   function; requests go from module to server only, and the server
+   calls a module beyond 1.21 only through registered callbacks (new
+   Section 3.5).  "Provider" now covers other components that register
+   extensions with the server.  Callback example added to Appendix A.
+
+   Draft -02 (2026-12-12): no change to the design.  The name length
+   requirements move from Section 9 to Section 4.1.  The spec_version
+   check in Section 3.4 is reworded (see B.7).  The SHOULDs in
+   Sections 3.2 and 4.2 give their reasons.  Lowercase requirement
+   words in Sections 1.2, 4.3, 5 and 7 become keywords or are
+   reworded.  Appendix C joins Appendix B in being removed on
+   publication.
+
+   Draft -03 (2026-12-15): review by the first module author.
+   Section 6 forbids long jumps out of server-provided extension
+   functions and forbids gi.error and other imports in callbacks
+   unless an extension allows them; Section 7 follows.  Section 4.1
+   forbids leading, trailing and doubled underscores in a body and
+   reserves "DRAFT" as a first segment.  Section 3.3 lets the module
+   call GetExtension at any time until Shutdown; Section 5 says a
+   reload repeats the exchange.  Appendix A applies every check of
+   Section 3.4 and falls back from the final to the draft name.
+   Section 1.2 notes the requested first extensions.  Owner decision
+   on the revision mismatch: spec_version is always 1 and the base
+   tables grow only by appended members; Sections 3.2 and 3.4 and
+   Appendix A are rewritten to match, and B.7 is resolved.  B.1
+   records who checks the entry-point name; B.6 records support for
+   the MIT header.
+
+   Draft -04 (2026-12-20): a hosted module is no longer always
+   refused.  A server MAY offer the interface to a hosted module when
+   its game host carries it, with only the extensions the host can
+   carry; otherwise the server does not call GetGameExtensions
+   (Sections 3.3, 8.1 and 8.3).  For a hosted module the host performs
+   the exchange in the server's place, calls callbacks on the module's
+   thread, and carries only extensions whose documents allow it
+   (Sections 7 and 8.3); Section 9 covers the host's process.  Steps 2
+   and 3 of Section 3.3 swap, so the server knows whether the module
+   exports the entry point before it decides.  Section 8.3 says the
+   game host is one option for 32-bit modules on a 64-bit server,
+   alongside 32-bit servers that run them in process.  New term: game
+   host.
+
+   Draft -05 (2026-12-22): the entry point is named
+   GetGameExtensionBase (Sections 3.1, 3.3, 6, 8 and Appendix A);
+   Section 3.1 says what it exchanges and cites the header [KPEXT].
+   B.1, B.2, B.3 and B.6 are resolved.  Section 3.4 says what
+   GetExtension answers after a decline (new open issue B.8).  The
+   ABNF of Section 4.1 marks its strings as case-sensitive, and the
+   length of a name is given as at most 63 bytes.  The draft is
+   opened for comment: Status of This Memo says how.
