@@ -291,6 +291,7 @@ void	Sys_Mkdir (char *path);
 
 // large block stack allocation routines
 void	*Hunk_Begin (int maxsize);
+void	*Hunk_TryBegin (int maxsize);	// Hunk_Begin for a size read from a file: NULL when it cannot be reserved
 void	*Hunk_Alloc (int size);
 void	Hunk_Free (void *buf);
 int		Hunk_End (void);

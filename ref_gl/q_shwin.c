@@ -53,6 +53,11 @@ void *Hunk_Begin (int maxsize)
 	return (void *)membase;
 }
 
+void *Hunk_TryBegin (int maxsize)
+{
+	return Hunk_Begin (maxsize);
+}
+
 void *Hunk_Alloc (int size)
 {
 	void	*buf;
