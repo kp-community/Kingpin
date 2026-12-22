@@ -21,7 +21,8 @@ See the GNU General Public License for more details.
  *                                              incoming sequence is not its sequence after it; pkt oob "<text>": out of band)
  *   kpkt in|out len= head=                     a KPNP datagram (not connectionless, while a KPNP connection is open) in place
  *                                              of pkt or out: its length, and the hash of its flags byte and sequence
- *                                              (the connection identifier between them is random)
+ *                                              (the connection identifier between them is random); cldiff.py keeps
+ *                                              these lines out of the state hashes
  *   print "<text>"                             what the client printed while it parsed the datagram
  *   cs <index> "<string>"                      a configstring that changed
  *   base <number> field=...                    an entity baseline's fields that changed
@@ -126,7 +127,7 @@ static void SequenceNumbers (const byte *data)
 }
 
 // A KPNP datagram's header: flags (1 byte), connection identifier (4), sequence (2).
-#define	KPNP_HEADER		7
+#define	KPKT_HEADER		7
 
 // " len=<bytes> head=<hash>" of a KPNP datagram, the hash of its flags byte and sequence (the identifier is random)
 static void KpnpDatagram (const byte *data, int len)
@@ -137,7 +138,7 @@ static void KpnpDatagram (const byte *data, int len)
 
 	if (len > 0)
 		head[n++] = data[0];
-	if (len >= KPNP_HEADER)
+	if (len >= KPKT_HEADER)
 	{
 		head[n++] = data[5];
 		head[n++] = data[6];

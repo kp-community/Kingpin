@@ -71,7 +71,7 @@ class Scene:
     home_files: dict[str, str | bytes] = field(
         default_factory=dict
     )  # files in the home folder's main folder (maps.lst, .frames)
-    kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py kpnp_settings)
+    kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
 
     def sv(self, frame: int, *words: object) -> None:
@@ -3538,13 +3538,16 @@ def reassemble_map_hidden() -> Scene:
 # again over protocol 32 (cl_kpnp 0, the same settings) and the two logs are compared with kpnp.rules.
 
 KPNP_FIRST = 4  # the first entity number a KPNP scene uses (1 and 2 are the client slots, 3 the map's door)
-RF2_DIR_LIGHTS = 1024
 
 
 def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True) -> Scene:
-    """a KPNP scene described by the function's docstring"""
+    """a KPNP scene described by the function's docstring. twin=False for a scene in which the KPNP client and the
+    protocol 32 client are meant to differ. The client must still be in the game near the end of the scene: a
+    connection the client closes early leaves kpkt lines and would pass."""
     s = new(f, frames)
     s.kpnp, s.twin = True, twin
+    s.cl(frames - 5, "host_state")
+    s.prints.append("host_state client 4 server 2")
     return s
 
 
@@ -3552,7 +3555,7 @@ def new_kpnp(f: Callable[[], Scene], frames: int = FRAMES, *, twin: bool = True)
 def kpnp_entities() -> Scene:
     """Entities over KPNP: one spawned with the map and one in the game, one that moves, turns and animates, a model and
     a skin that change, one that fades and grows, one removed and spawned again under its number, model parts that
-    change, and one that asks for directional lighting."""
+    change, and one whose directional lights change."""
     k = KPNP_FIRST
     s = new_kpnp(kpnp_entities, frames=300)
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
@@ -3568,7 +3571,7 @@ def kpnp_entities() -> Scene:
     s.sv(15, "set", k + 2, "model", BALL)
     for f in range(1, 7):
         s.sv(15 + f, "set", k + 3, "alpha", f"{abs(3 - f) / 3:.2f}")
-        s.sv(15 + f, "set", k + 3, "scale", f"{0.5 + f / 4:.2f}")
+        s.sv(15 + f, "set", k + 3, "scale", f"{0.25 + f / 8:.2f}")
     s.sv(18, "remove", k)
     s.sv(20, "spawn", k, CUBE, 170, 64, 0)
     s.sv(24, "remove", k + 3)
@@ -3579,7 +3582,9 @@ def kpnp_entities() -> Scene:
     s.sv(34, "set", k + 4, "part", 0, TWOBOX, 1)
     s.sv(38, "set", k + 4, "part", 1, BALL, 0)
     s.sv(40, "spawn", k + 5, BALL, 230, 128, 0)
-    s.sv(40, "set", k + 5, "renderfx2", RF2_DIR_LIGHTS)
+    s.sv(40, "set", k + 5, "lighting", 0, 5)  # the stub game's verb: the indexes of the entity's directional lights
+    s.sv(44, "set", k + 5, "lighting", 2)
+    s.sv(48, "set", k + 5, "lighting")
     return s
 
 
@@ -3589,7 +3594,7 @@ def kpnp_player() -> Scene:
     The client predicts each command and the server's snapshots confirm it: on a level floor the client's prediction
     misses nothing."""
     s = new_kpnp(kpnp_player, frames=400)
-    s.cl(1, "set cl_showmiss 1")
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
     s.sv(ENTER, "ps", "pm_type", "normal")
     s.sv(ENTER, "ps", "gravity", 800)
     s.sv(ENTER, "ps", "origin", 64, 128, 40)
@@ -3654,7 +3659,13 @@ def kpnp_hud() -> Scene:
     s.sv(ENTER + 34, "spawn", KPNP_FIRST, ANIM, 180, 128, 0)
     s.sv(ENTER + 36, "ps", "stat", STAT_LAYOUTS, 0)
     s.cl(120, "say first line of the scene")
-    s.prints.append("unnamed: first line of the scene")
+    s.prints += [
+        "unnamed: first line of the scene",
+        "a medium print",
+        "a high print",
+        "someone: a chat line",
+        "a print to the player alone",
+    ]
     return s
 
 
@@ -3667,11 +3678,11 @@ def kpnp_stuff() -> Scene:
     s = new_kpnp(kpnp_stuff, twin=False)
     s.home_files["kpnp_stuffed.cfg"] = "set kpnp_ran 1\n"
     s.cl(5, "set kpnp_ran 0")
-    s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay misc/talk.wav\nexec kpnp_stuffed.cfg\n")
+    s.sv(ENTER, "stuff", "cmd say stuffed say\nbind j +moveup\nplay gen/stuffed.wav\nexec kpnp_stuffed.cfg\n")
     s.cl(150, "kpnp_ran")
     s.cl(160, "bindlist")
     s.cl(170, "soundlist")
-    s.prints += ["unnamed: stuffed say", '"kpnp_ran" is "0"', "  not loaded  : misc/talk.wav"]
+    s.prints += ["unnamed: stuffed say", '"kpnp_ran" is "0"', "  not loaded  : gen/stuffed.wav"]
     s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
     return s
 
@@ -3679,13 +3690,14 @@ def kpnp_stuff() -> Scene:
 @scene
 def kpnp_print_spoof() -> Scene:
     """A refusal print arrives from an address other than the server's while the client is connecting (host_spoof, a
-    command of the host that puts a connectionless datagram in the client's queue from the given address): the text is
-    shown and the attempt goes on, so the client enters the game over KPNP."""
+    command of the host that puts a connectionless datagram in the client's queue from the given address; the first
+    log shows its print between the connect and the server's answer): the text is shown and the attempt goes on, so
+    the client enters the game over KPNP."""
     s = new_kpnp(kpnp_print_spoof)
-    for frame in range(3):
-        s.cl(frame, 'host_spoof 10.0.0.9:27910 print "Server is full"')
-    s.cl(150, "host_state")
-    s.prints += ["Server is full", "host_state client 4 server 2"]
+    for frame in range(1, 7):  # the attempt is open in frame 2; the others show the print does no harm before or after
+        s.cl(frame, 'host_spoof 127.0.0.1:27999 print "Server is full"')
+    s.prints.append("Server is full")
+    s.never += ["The server refused the connection.", "The server's answer cannot be used with KPNP"]
     return s
 
 
@@ -3696,6 +3708,6 @@ def kpnp_rcon() -> Scene:
     s = new_kpnp(kpnp_rcon)
     s.cl(5, "set rcon_password kpsecret")
     s.cl(130, "rcon echo the rcon command reached the server")
-    s.prints.append("the rcon command reached the server")
-    s.never += ["Bad rcon_password", "kpsecret"]
+    s.prints.append("the rcon command reached the server ")  # echo ends each word with a space
+    s.never.append("Bad rcon_password")  # (the server's own "Rcon from" line holds the password: one process)
     return s

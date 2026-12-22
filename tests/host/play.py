@@ -14,8 +14,8 @@
 """play.py: plays demos and client scenes in the headless test host (kphost) and checks each one."""
 
 import argparse
-import fnmatch
 import hashlib
+import os
 import shutil
 import struct
 import subprocess
@@ -25,7 +25,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from unittest import mock
 
 import cldiff
 import clscenes
@@ -47,8 +46,9 @@ PLAY_SET = f"msec={MSEC}"  # how the demos are played
 # the client settings of a scene, pinned whatever their defaults: the frame loop, the update rate, prediction and
 # delta compression on, no footsteps
 SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1", "cl_nodelta 0", "cl_footsteps 0")
-# a KPNP scene's server and client settings: deathmatch 1 first, or the server makes maxclients 1 and KPNP never starts
-KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1")
+# a KPNP scene's server settings: with deathmatch 1, or the server makes maxclients 1 and KPNP never starts; whole
+# coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add their error up)
+KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0")
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 REFDIGEST = "refdigest 1"
@@ -541,78 +541,26 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
 # ---- the KPNP scenes: the connection was KPNP, and what protocol 32 shows of the same scene ----
 
 
-@dataclass
-class Tolerance:
-    """a line of kpnp.rules, "within N KEY # reason": the two logs' values of a field (a number, or comma-separated
-    numbers) may differ by N each"""
-
-    line: int
-    key: str
-    within: float
-    reason: str
-
-    def close(self, a: str | None, b: str | None) -> bool:
-        try:
-            xs, ys = [[float(v) for v in x.split(",")] for x in (a or "", b or "")]
-        except ValueError:
-            return False
-        return len(xs) == len(ys) and all(abs(x - y) <= self.within for x, y in zip(xs, ys, strict=True))
-
-
-def read_kpnp_rules(path: Path) -> tuple[list[cldiff.Rule], list[Tolerance]]:
-    """kpnp.rules: cldiff.py's rule lines ("KIND KEY # reason") and tolerances ("within N KEY # reason")"""
-    rules, tolerances = [], []
-    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        body, _, reason = raw.partition("#")
-        words = body.split(None, 2)
-        if not words:
-            continue
-        if not reason.strip() or len(words) < 3:  # noqa: PLR2004
-            msg = f"{path}:{n}: a rule is 'KIND KEY # reason' or 'within N KEY # reason'"
-            raise SystemExit(msg)
-        if words[0] == "within":
-            value, key = words[1], words[2].strip()
-            tolerances.append(Tolerance(n, key, float(value), reason.strip()))
-        elif words[0] in ("only-a", "only-b", "changed", "any"):
-            rules.append(cldiff.Rule(n, words[0], " ".join(words[1:]).strip(), reason.strip()))
-        else:
-            msg = f"{path}:{n}: {words[0]!r} is not a kind of rule (only-a, only-b, changed, any, within)"
-            raise SystemExit(msg)
-    return rules, tolerances
-
-
-def tolerant(tolerances: list[Tolerance]) -> type[cldiff.Comparison]:
-    """cldiff's comparison that takes two values of a field with a tolerance as equal"""
-
-    class KpnpComparison(cldiff.Comparison):
-        def values(self, frame: int | None, a: dict[str, str], b: dict[str, str]) -> None:
-            a, b = dict(a), dict(b)
-            for where in a.keys() & b.keys():
-                key = cldiff.rule_key(where)
-                if any(fnmatch.fnmatchcase(key, t.key) and t.close(a[where], b[where]) for t in tolerances):
-                    b[where] = a[where]
-            super().values(frame, a, b)
-
-    return KpnpComparison
-
-
 def kpnp_problem(play: Path, *, kpnp: bool) -> str:
     """what is wrong with a play's log of a KPNP scene: it must hold a kpkt line, so that the connection really was
-    KPNP, and its twin none; "" when nothing"""
-    has = any(line.startswith(KPKT) for line in (play / "clrec.txt").read_text(errors="replace").splitlines())
-    if kpnp and not has:
+    KPNP, and no sequenced netchan datagram (protocol 32 was spoken); its twin's log must hold no kpkt line; "" when
+    nothing"""
+    lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
+    has = any(line.startswith(KPKT) for line in lines)
+    if not kpnp:
+        return "the log of the protocol 32 twin holds a kpkt line" if has else ""
+    if not has:
         return "the log holds no kpkt line: the connection was not KPNP"
-    return "" if kpnp or not has else "the log of the protocol 32 twin holds a kpkt line"
+    netchan = [x for x in lines if x.startswith(("pkt ", "out ")) and not x.startswith(("pkt oob ", "out oob "))]
+    return f"the log holds a netchan datagram, {netchan[0]!r}: protocol 32 was spoken" if netchan else ""
 
 
 def compare_twin(name: str, kpnp: Path, twin: Path, limit: int) -> bool:
     """the log of the KPNP play against its protocol 32 twin's, with kpnp.rules: true when every difference is one
     the rules allow (cldiff.py's verdicts SAME, TINY and EXPECTED)"""
-    rules, tolerances = read_kpnp_rules(KPNP_RULES)
     logs = [cldiff.read_log(p / "clrec.txt") for p in (twin, kpnp)]
     out: list[str] = []
-    with mock.patch.object(cldiff, "Comparison", tolerant(tolerances)):
-        verdict = cldiff.report(logs[0], logs[1], rules, limit, out)
+    verdict = cldiff.report(logs[0], logs[1], cldiff.read_rules(KPNP_RULES), limit, out)
     if verdict in ("SAME", "TINY", "EXPECTED"):
         return True
     print(f"{name}: FAIL: the log differs from its protocol 32 twin's ({verdict}; A is the twin, B the KPNP play)")
@@ -708,10 +656,14 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
     Returns "ok" or "fail"."""
     scene = write_scene(name, out)
     sc = clscenes.SCENES[name]()
-    plays = [out / f"play{n}" for n in (1, 2)]
-    times = [checked_play(a, name, scene, play) for play in plays]
-    if None in times:
-        return "fail"
+    plays, times = [], []
+    for n in (1, 2):
+        play = out / f"play{n}"
+        seconds = checked_play(a, name, scene, play)
+        if seconds is None:
+            return "fail"
+        plays.append(play)
+        times.append(seconds)
     if not same_plays(name, plays) or (sc.like and not check_like(a, name, sc.like, plays[0], out / "like")):
         return "fail"
     if sc.kpnp and sc.twin and not check_twin(a, name, scene, plays[0], out / "twin"):
@@ -721,9 +673,8 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
         print(f"{name}: FAIL: {result}")
         print(f"  play.py explain --kphost KPHOST --game DIR --scene {name} --hashes {a.hashes} --out DIR")
         return "fail"
-    seconds = [t for t in times if t is not None]
-    slow = [t for t in seconds if a.max_seconds and t > a.max_seconds]
-    took = f"{max(seconds):.2f} s"
+    slow = [t for t in times if a.max_seconds and t > a.max_seconds]
+    took = f"{max(times):.2f} s"
     if slow:
         print(f"{name}: FAIL: a play took {took}, more than {a.max_seconds} s")
         return "fail"
@@ -762,6 +713,10 @@ def explain_scene(a: argparse.Namespace, name: str, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     scene = write_scene(name, out)
     hash_file = Path(a.hashes) / f"{name}.clhash"
+    configure = kpnp_configure(name)
+    if configure is None:
+        print(f"{name}: not explained: set KP_KPNP_DIR to the library, the reference build of a KPNP scene needs it")
+        return
     lines, _ = explain(
         a.kphost,
         hash_file,
@@ -771,6 +726,7 @@ def explain_scene(a: argparse.Namespace, name: str, out: Path) -> None:
         rules=[],
         limit=a.limit,
         play=lambda exe, play: play_scene(exe, a.game, scene, play)[0],
+        configure=configure,
     )
     text = "\n".join([f"scene {name}", *lines]) + "\n"
     out.with_suffix(".txt").write_text(text)
@@ -991,9 +947,18 @@ def git(*args: str) -> str:
     return p.stdout.strip()
 
 
-def reference_host(commit: str, preset: str, cache: Path) -> Path:
-    """kphost built at the commit with the preset (kept in cache for the next time)"""
-    root = cache / f"{commit[:12]}-{preset}"
+def kpnp_configure(name: str) -> tuple[str, ...] | None:
+    """the configure arguments the reference build of a scene needs: those of a KPNP scene name the library
+    (KP_KPNP_DIR in the environment); None for a KPNP scene when it is not set"""
+    if not clscenes.SCENES[name]().kpnp:
+        return ()
+    library = os.environ.get("KP_KPNP_DIR", "")
+    return (f"-DKP_KPNP_DIR={library}",) if library else None
+
+
+def reference_host(commit: str, preset: str, cache: Path, configure: tuple[str, ...] = ()) -> Path:
+    """kphost built at the commit with the preset and the configure arguments (kept in cache for the next time)"""
+    root = cache / f"{commit[:12]}-{preset}{'-kpnp' if configure else ''}"
     exe = root / "build" / "tests" / "host" / "kphost"
     if exe.is_file():
         return exe
@@ -1005,7 +970,7 @@ def reference_host(commit: str, preset: str, cache: Path) -> Path:
     subprocess.run(["tar", "-x", "-C", str(src)], input=archive.stdout, check=True)  # noqa: S603, S607
     with (root / "build.log").open("w") as log:
         for step in (
-            ["cmake", "--preset", preset, "-S", str(src), "-B", str(build), "-DKP_BUILD_TESTS=ON"],
+            ["cmake", "--preset", preset, "-S", str(src), "-B", str(build), "-DKP_BUILD_TESTS=ON", *configure],
             ["cmake", "--build", str(build), "--target", "kphost"],
         ):
             subprocess.run(step, stdout=log, stderr=subprocess.STDOUT, check=True)  # noqa: S603
@@ -1022,6 +987,7 @@ def explain(
     rules: list[cldiff.Rule],
     limit: int,
     play: Callable[[str, Path], int],
+    configure: tuple[str, ...] = (),
     log: str = "clrec.txt",
     prepare: Callable[[cldiff.Log], cldiff.Log] | None = None,
 ) -> tuple[list[str], str]:
@@ -1037,7 +1003,7 @@ def explain(
     lines = [f"A: {commit} ({preset})", f"B: {kphost}"]
     if git("status", "--porcelain", "--", str(path.resolve())):
         lines.insert(0, f"{path} has changes that are not committed: the reference is {commit}, the last commit of it")
-    plays = {"reference": reference_host(commit, preset, cache), "new": Path(kphost)}
+    plays = {"reference": reference_host(commit, preset, cache, configure), "new": Path(kphost)}
     for which, exe in plays.items():
         code = play(str(exe.resolve()), out / which)
         if code:
@@ -1060,19 +1026,32 @@ def cmd_explain(a: argparse.Namespace) -> int:
             return 2
         scene = write_scene(a.scene, out)
         name = a.scene
+        configure = kpnp_configure(name)
+        if configure is None:
+            print("set KP_KPNP_DIR to the library: the reference build of a KPNP scene needs it")
+            return 2
 
         def play(exe: str, folder: Path) -> int:
             return play_scene(exe, a.game, scene, folder)[0]
     else:
         demo = Path(a.demo)
         name = demo.stem
+        configure = ()
 
         def play(exe: str, folder: Path) -> int:
             return play_demo(exe, a.game, demo, folder)
 
     hash_file = Path(a.hashes) / f"{name}.clhash"
     lines, verdict = explain(
-        a.kphost, hash_file, out=out, cache=out / "cache", commit=a.commit, rules=rules, limit=a.limit, play=play
+        a.kphost,
+        hash_file,
+        out=out,
+        cache=out / "cache",
+        commit=a.commit,
+        rules=rules,
+        limit=a.limit,
+        play=play,
+        configure=configure,
     )
     print("\n".join(lines))
     return 0 if verdict in ("SAME", "TINY", "EXPECTED") else 1
