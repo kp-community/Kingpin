@@ -128,6 +128,21 @@ static void Logf (const skc_t *k, const char *fmt, ...)
 	Svrec_Kpnp (k->number, text);
 }
 
+// appends text to buf, which holds size bytes, after the n it holds; what does not fit is left out
+static void Append (char *buf, size_t size, size_t *n, const char *fmt, ...) KP_PRINTF (4, 5);
+
+static void Append (char *buf, size_t size, size_t *n, const char *fmt, ...)
+{
+	va_list	args;
+	int		w;
+
+	va_start (args, fmt);
+	w = vsnprintf (buf + *n, size - *n, fmt, args);
+	va_end (args);
+	if (w > 0)
+		*n = (size_t)w < size - *n ? *n + (size_t)w : size - 1;
+}
+
 // a text of the server's as a log shows it: printable, at most size - 1 characters, without its final line feed
 static void Show (char *out, size_t size, const void *text, size_t len)
 {
@@ -376,8 +391,8 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 			Logf (k, "seen e=%u m=%d f=%d o=%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame, row.s.origin[0],
 				row.s.origin[1], row.s.origin[2]);
 		if (i < SK_SHOWN)
-			n += (size_t)snprintf (shown + n, sizeof(shown) - n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex,
-				row.s.frame, row.s.origin[0], row.s.origin[1], row.s.origin[2]);
+			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
+				row.s.origin[0], row.s.origin[1], row.s.origin[2]);
 	}
 	for (number = 1; number < SK_ENTITIES; number++)
 	{
@@ -387,8 +402,8 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 	}
 	for (j = 0; j < MAX_STATS; j++)
 	{
-		if (k->player.ps.stats[j] != k->stats[j] && s + 16 < sizeof(stats))
-			s += (size_t)snprintf (stats + s, sizeof(stats) - s, " %d=%d", j, k->player.ps.stats[j]);
+		if (k->player.ps.stats[j] != k->stats[j])
+			Append (stats, sizeof(stats), &s, " %d=%d", j, k->player.ps.stats[j]);
 		k->stats[j] = k->player.ps.stats[j];
 	}
 	if (stats[0])
@@ -497,7 +512,7 @@ static void LegacyEvent (skc_t *k, const kpnp_span unit)
 	while (net_message.readcount < (int)len)
 	{
 		cmd = MSG_ReadByte (&net_message);
-		m += (size_t)snprintf (msgs + m, sizeof(msgs) - m, "%s%d", m ? "," : "", cmd);
+		Append (msgs, sizeof(msgs), &m, "%s%d", m ? "," : "", cmd);
 		what = NULL;
 		if (cmd == svc_print)
 		{
@@ -522,14 +537,14 @@ static void LegacyEvent (skc_t *k, const kpnp_span unit)
 		}
 		else if (cmd != svc_nop)
 		{
-			m += (size_t)snprintf (msgs + m, sizeof(msgs) - m, "?");
+			Append (msgs, sizeof(msgs), &m, "?");
 			break;
 		}
 		if (what)
 		{
 			s = MSG_ReadString (&net_message);
 			Show (part, sizeof(part), s, strlen (s));
-			t += (size_t)snprintf (text + t, sizeof(text) - t, "%s%s=%s", t ? " " : "", what, part);
+			Append (text, sizeof(text), &t, "%s%s=%s", t ? " " : "", what, part);
 		}
 	}
 	net_message = saved;
@@ -544,9 +559,10 @@ static void ClosedEvent (skc_t *k, const kpnp_client_event *ev)
 	char					text[SK_LINE], name[64];
 	size_t					n = 0, d;
 
+	text[0] = 0;
 	if (sum && sum->stats)
 	{
-		n = (size_t)snprintf (text, sizeof(text), "kpnp_stats snaps_received=%llu events_dropped=%llu commands=%llu applied=%llu",
+		Append (text, sizeof(text), &n, "kpnp_stats snaps_received=%llu events_dropped=%llu commands=%llu applied=%llu",
 			(unsigned long long)sum->stats->snaps_received, (unsigned long long)sum->stats->events_dropped, k->sent,
 			k->applied);
 		for (d = 1; sum->diag_counts && d < sum->diag_code_count; d++)
@@ -555,8 +571,8 @@ static void ClosedEvent (skc_t *k, const kpnp_client_event *ev)
 			if (!sum->diag_counts[d] || !info)
 				continue;
 			snprintf (name, sizeof(name), "%.*s", (int)info->name.n, (const char *)info->name.p);
-			n += (size_t)snprintf (text + n, sizeof(text) - n, " %s=%llu",
-				!strncmp (name, "KPNP_DIAG_", 10) ? name + 10 : name, (unsigned long long)sum->diag_counts[d]);
+			Append (text, sizeof(text), &n, " %s=%llu", !strncmp (name, "KPNP_DIAG_", 10) ? name + 10 : name,
+				(unsigned long long)sum->diag_counts[d]);
 		}
 		Svrec_Kpnp (k->number, text);
 	}
