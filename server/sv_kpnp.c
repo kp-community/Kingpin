@@ -226,35 +226,6 @@ static void SVK_Command (kpnp_conn_id c, kpnp_span text)
 	SV_ExecuteUserCommand (s);
 }
 
-// the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix; what does not fit
-// is left out
-static void SVK_DiagText (const kpnp_conn_summary *sum, char *out, int size)
-{
-	size_t	d;
-	int		len = 0;
-
-	out[0] = 0;
-	for (d = 1; d < sum->diag_code_count && len < size - 1; d++)
-	{
-		const kpnp_diag_info	*info = kpnp_diag_info_of ((uint32_t)d);
-		const char				*name;
-		size_t					n;
-
-		if (!sum->diag_counts[d] || !info)
-			continue;
-		name = (const char *)info->name.p;
-		n = info->name.n;
-		if (n > 10 && !memcmp (name, "KPNP_DIAG_", 10))
-		{
-			name += 10;
-			n -= 10;
-		}
-		Com_sprintf (out + len, size - len, "%s%.*s=%llu", len ? "," : "", (int)n, name,
-			(unsigned long long)sum->diag_counts[d]);
-		len = (int)strlen (out);
-	}
-}
-
 // one line for every connection that ended, as the client's: how it ended (a replaced one has no reason, cause or
 // text), and what the connection did
 static void SVK_LogEnded (kpnp_conn_id c, const char *name, const kpnp_ev_closed *closed, const kpnp_conn_summary *sum)
@@ -269,7 +240,7 @@ static void SVK_LogEnded (kpnp_conn_id c, const char *name, const kpnp_ev_closed
 		memcpy (text, closed->text.p, closed->text.n);
 		text[closed->text.n] = 0;
 	}
-	SVK_DiagText (sum, diag, sizeof(diag));
+	Netkpnp_DiagText (sum, diag, sizeof(diag));
 	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "conn=%08x client=%s reason=%llu cause=%u by_peer=%u replaced=%d text=%s "
 		"snaps_sent=%llu snaps_dropped=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu "
 		"datagrams_received=%llu rtt_smoothed_us=%llu close_diag=%u diag=%s",
@@ -490,8 +461,8 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 	if (r != KPNP_OK)
 	{
 		// (a game folder of other characters than letters, digits, _ and -, or a map name over 63 bytes, cannot be
-		// sent; KPNP_E_LIMIT: the level declares more than the library takes; KPNP_E_NOMEM: its level budget is too
-		// small)
+		// sent; KPNP_E_LIMIT: the level declares more than the library takes, or the game's entity limit is above the
+		// engine's; KPNP_E_NOMEM: its level budget is too small)
 		Com_Printf ("KPNP off: the level (game folder \"%s\", map \"%s\") could not be declared (%d)\n", level.game, map,
 			r);
 		for (i = 0; i < maxclients->value; i++)

@@ -107,3 +107,31 @@ void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to)
 {
 	NET_SendPacket (sock, (int)len, (void *)data, to);		// (it only reads data)
 }
+
+void Netkpnp_DiagText (const kpnp_conn_summary *sum, char *out, int size)
+{
+	static const char	prefix[] = "KPNP_DIAG_";
+	size_t				d;
+	int					len = 0;
+
+	out[0] = 0;
+	for (d = 1; d < sum->diag_code_count && len < size - 1; d++)
+	{
+		const kpnp_diag_info	*info = kpnp_diag_info_of ((uint32_t)d);
+		const char				*name;
+		size_t					n;
+
+		if (!sum->diag_counts[d] || !info)
+			continue;
+		name = (const char *)info->name.p;
+		n = info->name.n;
+		if (n > sizeof(prefix) - 1 && !memcmp (name, prefix, sizeof(prefix) - 1))
+		{
+			name += sizeof(prefix) - 1;
+			n -= sizeof(prefix) - 1;
+		}
+		Com_sprintf (out + len, size - len, "%s%.*s=%llu", len ? "," : "", (int)n, name,
+			(unsigned long long)sum->diag_counts[d]);
+		len = (int)strlen (out);
+	}
+}

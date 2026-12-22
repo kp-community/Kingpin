@@ -67,7 +67,7 @@ static void CLK_Limits (kpnp_limits *l)
 	l->ack_delay = kpnp_dur_of_ms (25);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
-	l->max_tables = 64;
+	l->max_tables = CLK_MAX_TABLES;
 	l->max_table_entries = 8192;
 	l->history = 32;
 	l->max_parts = 32;
@@ -189,8 +189,7 @@ CLOSING
 ==============================================================================
 */
 
-// fills why with a close reason and its text
-static qboolean CLK_Refuse (clk_close_t *why, uint64_t reason, const char *fmt, ...)
+qboolean CL_KpnpRefuse (clk_close_t *why, uint64_t reason, const char *fmt, ...)
 {
 	va_list	args;
 
@@ -198,7 +197,6 @@ static qboolean CLK_Refuse (clk_close_t *why, uint64_t reason, const char *fmt, 
 	va_start (args, fmt);
 	vsnprintf (why->text, sizeof(why->text), fmt, args);
 	va_end (args);
-	why->text[sizeof(why->text) - 1] = 0;
 	return false;
 }
 
@@ -219,25 +217,6 @@ static void CLK_Close (const clk_close_t *why)
 	}
 }
 
-// the diagnostics a connection found, as a list of NAME=count
-static void CLK_DiagText (const kpnp_conn_summary *sum, char *out, int size)
-{
-	size_t	d;
-	int		len = 0;
-
-	out[0] = 0;
-	for (d = 1; d < sum->diag_code_count; d++)
-	{
-		const kpnp_diag_info	*info = kpnp_diag_info_of ((uint32_t)d);
-
-		if (!sum->diag_counts[d] || !info)
-			continue;
-		Com_sprintf (out + len, size - len, "%s%.*s=%llu", len ? "," : "", (int)info->name.n, (const char *)info->name.p,
-			(unsigned long long)sum->diag_counts[d]);
-		len = (int)strlen (out);
-	}
-}
-
 // copies the close text into text (KPNP_CLOSE_TEXT_MAX + 1 bytes), and writes the wide event of a connection's end before
 // anything destroys the object: the summary's pointers end with it. A datagram that closes with KPNP_E_NOMEM (a snapshot
 // with no base that does not fit the level's memory) arrives here as a close for a failure of the client's own.
@@ -250,18 +229,18 @@ static void CLK_LogClosed (const kpnp_ev_closed *c, char *text)
 	if (n)
 		memcpy (text, c->text.p, n);
 	text[n] = 0;
-	if (!KPLOG_ON (LA_NET, LL_INFO) || !c->summary || !c->summary->stats)
+	if (!KPLOG_ON (LA_NET, LL_INFO))
 		return;
 	st = c->summary->stats;
-	CLK_DiagText (c->summary, diag, sizeof(diag));
+	Netkpnp_DiagText (c->summary, diag, sizeof(diag));
 	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "server=%s reason=%llu cause=%u by_peer=%u text=%s snaps_received=%llu "
 		"snaps_incomplete=%llu events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu "
-		"rtt_smoothed_us=%llu diag=%s",
+		"rtt_smoothed_us=%llu close_diag=%u diag=%s",
 		KPLog_Q (cls.servername), (unsigned long long)c->reason.v, c->cause, c->by_peer, KPLog_Q (text),
 		(unsigned long long)st->snaps_received, (unsigned long long)st->snaps_incomplete,
 		(unsigned long long)st->events_dropped, (unsigned long long)st->direct_dropped,
 		(unsigned long long)st->datagrams_sent, (unsigned long long)st->datagrams_received,
-		(unsigned long long)st->rtt_smoothed.v, KPLog_Q (diag));
+		(unsigned long long)st->rtt_smoothed.v, c->summary->close_diag, KPLog_Q (diag));
 }
 
 // a closed connection: the server asked to be connected to again (a level change), or the player is told why and the
@@ -321,7 +300,7 @@ static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 {
 	if (ev->u.cls.bound || !CLK_Binds (ev->u.cls.kind, ev->u.cls.name.text))
 		return true;
-	return CLK_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
+	return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
 }
 
 // the level is loaded here, whatever the protocol: its map must be installed (nothing is downloaded over KPNP), and the
@@ -335,19 +314,20 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 	int			i;
 
 	if (!map[0] || FS_LoadFile (map, NULL) < 0)
-		return CLK_Refuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
-		return CLK_Refuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s differs from the server's", map);
 	// the brush models the refresh looks up (CM_InlineModel ends the level on a number the map does not have)
 	for (i = 1; i < MAX_MODELS && cl.configstrings[CS_MODELS+i][0]; i++)
 		if (cl.configstrings[CS_MODELS+i][0] == '*' && (atoi (cl.configstrings[CS_MODELS+i] + 1) < 1
 			|| atoi (cl.configstrings[CS_MODELS+i] + 1) >= CM_NumInlineModels ()))
-			return CLK_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s", cl.configstrings[CS_MODELS+i]);
+			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the map has no brush model %s",
+				cl.configstrings[CS_MODELS+i]);
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
 	r = kpnp_client_enter (clk.client, ev->u.ready.serial);
 	if (r != KPNP_OK && r != KPNP_E_CLOSED)
-		return CLK_Refuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
 	return true;
 }
 
@@ -358,19 +338,19 @@ static qboolean CLK_GameBytes (const kpnp_client_event *ev, clk_close_t *why)
 	kpnp_span	unit = ev->u.game_bytes.unit;
 
 	if (ev->u.game_bytes.kind == KPNP_GB_GAMEDATA)
-		return CLK_Refuse (why, KPNP_CLOSE_CANNOT_HOLD, "game data is not read by this client yet");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "game data is not read by this client yet");
 	if (ev->u.game_bytes.kind != KPNP_GB_LEGACY)
 		return true;
 	if (unit.n > sizeof(clk_legacy))
-		return CLK_Refuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes longer than the client takes");
 	if (unit.n)
 		memcpy (clk_legacy, unit.p, unit.n);
 	switch (CL_ParseLegacy (clk_legacy, (int)unit.n, CL_KpnpConsole))
 	{
 	case LEGACY_BAD:
-		return CLK_Refuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "game bytes that are not protocol 32 messages");
 	case LEGACY_DISCONNECT:
-		return CLK_Refuse (why, KPNP_CLOSE_FINISHED, "");
+		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "");
 	default:
 		return true;
 	}

@@ -47,4 +47,8 @@ qboolean Netkpnp_Addr (netadr_t a, kpnp_addr *out);			// false for an address th
 void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
+// the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix (the kpnp.closed
+// event's diag on both sides); what does not fit in size bytes is left out
+void Netkpnp_DiagText (const kpnp_conn_summary *sum, char *out, int size);
+
 #endif

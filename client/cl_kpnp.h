@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 #include "../qcommon/net_kpnp.h"
 
 #define	CLK_MAX_MESSAGE		65536	// the longest message the client takes (max_message): the longest LEGACY unit
+#define	CLK_MAX_TABLES		64		// the tables of a level the client takes (max_tables) and keeps by their number
 
 // why the client closes the connection: the reason (5.6) and a line for the server's log
 typedef struct
@@ -31,6 +32,9 @@ typedef struct
 	kpnp_close_reason	reason;
 	char				text[KPNP_CLOSE_TEXT_MAX + 1];
 } clk_close_t;
+
+// fills why with a close reason and its text, and returns false
+qboolean CL_KpnpRefuse (clk_close_t *why, uint64_t reason, const char *fmt, ...);
 
 qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why);		// LEVEL: the level's data and the player
 qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why);		// TABLE: a table of the level
