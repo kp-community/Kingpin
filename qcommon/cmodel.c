@@ -21,17 +21,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_MAP		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "qcommon.h"
+#include "bsplump.h"
 #include "cmbsp.h"
 
 int			checkcount;
 
 char		map_name[MAX_QPATH];
+static bspinfo_t	map_facts;		// the header facts of the file the loaded map was read from
 
 int			numbrushsides;
 cbrushside_t map_brushsides[MAX_MAP_BRUSHSIDES];
 
 int			numtexinfo;
-mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];
+static mapsurface_t	map_texinfo_surfaces[MAX_MAP_TEXINFO];
+mapsurface_t	*map_surfaces = map_texinfo_surfaces;
 
 int			numplanes;
 cplane_t	map_planes[MAX_MAP_PLANES+12];		// extra for box hull (CM_InitBoxHull needs 12 planes)
@@ -99,10 +102,13 @@ int		c_traces, c_brush_traces;
 ===============================================================================
 */
 
-// the arrays the decode writes, and the counts it starts from: what the collision map holds now
-static void CM_BeginDecode (cmbmap_t *map)
+// the arrays the decode writes, and the counts it starts from: what the collision map holds now; and the header facts of
+// the file data, length bytes
+static void CM_BeginDecode (cmbmap_t *map, const byte *data, int length)
 {
 	static int	nodeparents[MAX_MAP_NODES];
+
+	BSP_ReadHeader (data, length, BSP_Layout (data, length), &map_facts);
 
 	map->surfaces = map_surfaces;
 	map->planes = map_planes;
@@ -262,7 +268,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (!buf)
 		Com_Error (ERR_DROP, "Couldn't load %s", name);
 
-	CM_BeginDecode (&map);
+	CM_BeginDecode (&map, buf, length);
 	code = CMB_Decode (buf, length, &map, &err);
 	if (code != CMB_ERR_SHORT)
 	{
@@ -288,6 +294,18 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	strcpy (map_name, name);
 
 	return &map_cmodels[0];
+}
+
+/*
+==================
+CM_MapFacts
+
+The header facts of the file the loaded map was read from; NULL with no map loaded (none asked for, or a refused load)
+==================
+*/
+const bspinfo_t *CM_MapFacts (void)
+{
+	return map_name[0] ? &map_facts : NULL;
 }
 
 /*

@@ -703,6 +703,7 @@ CMODEL
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
 qboolean	CM_SourcesStale (void);	// 1 while a change is marked: the last load did not read the file again (a client load while the local server runs)
+const struct bspinfo_s	*CM_MapFacts (void);	// the loaded map's header facts (bsplump.h); NULL with no map and after a refused load
 cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 
 int			CM_NumClusters (void);
@@ -749,7 +750,7 @@ void		CM_WritePortalState (FILE *f);
 void		CM_ReadPortalState (FILE *f);
 
 extern int			numtexinfo;
-extern mapsurface_t	map_surfaces[MAX_MAP_TEXINFO];	// the loaded map's surfaces, by texinfo number
+extern mapsurface_t	*map_surfaces;					// the loaded map's surfaces, by texinfo number
 extern int			c_traces, c_brush_traces;		// box traces and brush traces counted since the "showtrace" line last printed them
 extern int			c_pointcontents;				// point contents tests counted the same way
 
