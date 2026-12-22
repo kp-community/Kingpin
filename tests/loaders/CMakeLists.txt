@@ -5,6 +5,7 @@
 #   loader.engine.<group>  kphost --loader-cases (the engine's loaders; not on Windows) on a group, then the check
 #   loader.cmodel.<group>  kpcmodel (the collision cases, on every platform) on a cm_* group, then the check
 #   loader.coverage      every declared partition id has a case
+#   loader.qbsp_twins    each map case and its QBSP twin give the same results in kploader and kpcmodel
 #   loader.retail.ctrace the collision answers on the original game's maps (with KP_GAME_DIR)
 # kploader and kpcmodel build on every platform.
 
@@ -100,6 +101,14 @@ set_tests_properties(loader.bspfacts PROPERTIES FIXTURES_REQUIRED loader_cases L
 # the cache case of bsp_header moves its map file aside and puts it back (tests/loaders/cmapcase.c): the tests that read
 # that file, this one (every map of the cases) and each program's run of bsp_header, take turns
 set_tests_properties(loader.bspfacts PROPERTIES RESOURCE_LOCK loader_cmap_cache)
+
+# each map case and its QBSP twin, loaded by the renderer's loader (kploader) and the collision loader (kpcmodel), give the
+# same results (run.py twins-compare; skipped while it compares nothing)
+add_test(NAME loader.qbsp_twins
+	COMMAND "${Python3_EXECUTABLE}" -B "${_run}" twins-compare --cases "${_cases}" --dir "${CMAKE_CURRENT_BINARY_DIR}/twins"
+		--ref-exe $<TARGET_FILE:kploader> --cm-exe $<TARGET_FILE:kpcmodel> --timeout ${_loader_seconds})
+set_tests_properties(loader.qbsp_twins PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
+	TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped} RESOURCE_LOCK loader_cmap_cache)
 
 # one test for each group (a cases/<group>.py file); a group added or removed configures again
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_run}" list --names OUTPUT_VARIABLE _groups COMMAND_ERROR_IS_FATAL ANY)

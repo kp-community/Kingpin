@@ -118,6 +118,8 @@ ROOMS: dict[str, dict[str, Any]] = {
     "gen_unlit": {"texset": "gen", "lit": False},
     "gen_img": {"texset": "genimg"},
 }
+# the two-room maps in the QBSP map layout: each one's name, and the map of ROOMS whose QBSP twin it is
+QBSP_ROOMS: dict[str, str] = {"gen_rooms_q": "gen_rooms"}
 
 
 def _world(root: Path) -> None:
@@ -125,6 +127,8 @@ def _world(root: Path) -> None:
     _textures(root, "gen2", (60, -20, -40))
     for name, kwargs in ROOMS.items():
         write(root, f"maps/{name}.bsp", bsp.two_rooms(**kwargs))
+    for name, ibsp in QBSP_ROOMS.items():
+        write(root, f"maps/{name}.bsp", bsp.two_rooms(**ROOMS[ibsp], qbsp=True))
     _overlays(root)
     _images(root)
     _limits(root)

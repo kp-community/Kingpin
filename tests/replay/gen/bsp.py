@@ -15,7 +15,7 @@ built straight into a BSP tree (no map compiler), with brushes for the floor and
 
 import math
 import struct
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from gen.formats import RGB, Point, Vec
@@ -26,6 +26,7 @@ SURF_BAKED_LIGHT = 0x10000  # the map author's flag: a translucent face keeps th
 CONTENTS_SOLID, CONTENTS_WATER = 1, 32
 STYLE_NONE = 255
 ROOM_SIZE, ROOM_HEIGHT = 256, 128
+BSPX_NAMELEN = 24  # the name of a BSPX directory entry, zero-padded
 
 Styles = tuple[int, int, int, int]
 
@@ -180,9 +181,14 @@ class Bsp:
         areaportals: Sequence[tuple[int, int]],
         *,
         qbsp: bool = False,
+        fill: Mapping[int, int] | None = None,
+        bspx: Sequence[tuple[bytes, bytes]] = (),
     ) -> bytes:
         """the file; qbsp: the QBSP map layout (32-bit fields, which other Quake II engines and compilers use) for the
-        seven lumps that widen (nodes, leafs, faces, edges, brush sides, leaf faces, leaf brushes), the same values"""
+        seven lumps that widen (nodes, leafs, faces, edges, brush sides, leaf faces, leaf brushes), the same values.
+        fill: lump number to a record count: the lump is filled up to it with copies of its last record (more than
+        65,535 records, which the QBSP layout's indexes reach; a copy of a node or a leaf is the caller's to make
+        harmless). bspx: the lumps of a BSPX directory after the last lump, as (name, data)"""
         node_fmt, leaf_fmt, face_fmt = (
             ("<3i6f2I", "<3i6f4I", "<Iiiii4Bi") if qbsp else ("<3i6h2H", "<ihh6hHHHH", "<Hhihh4Bi")
         )
@@ -239,13 +245,37 @@ class Bsp:
         lumps[15] = b"".join(struct.pack(side_fmt, p, 0) for p in self.brushsides)
         lumps[17] = b"".join(struct.pack("<ii", n, f) for n, f in areas)
         lumps[18] = b"".join(struct.pack("<ii", p, a) for p, a in areaportals)
+        counts = [0, len(self.planes), len(self.verts), 0, len(self.nodes), len(self.texinfo), len(self.faces), 0]
+        counts += [len(self.leafs), len(self.leaffaces), len(leafbrushes), len(self.edges), len(self.surfedges)]
+        counts += [len(self.models), len(self.brushes), len(self.brushsides), 0, len(areas), len(areaportals)]
+        for k, count in (fill or {}).items():
+            if not counts[k] or count < counts[k]:
+                msg = f"lump {k} cannot be filled to {count} records"
+                raise ValueError(msg)
+            size = len(lumps[k]) // counts[k]
+            lumps[k] += lumps[k][-size:] * (count - counts[k])
         ofs = 8 + 19 * 8
         head = (b"QBSP" if qbsp else b"IBSP") + struct.pack("<i", 38)
         body = b""
         for lump in lumps:
             head += struct.pack("<ii", ofs + len(body), len(lump))
             body += lump + b"\0" * (-len(lump) % 4)
-        return head + body
+        return head + body + (bspx_directory(len(head) + len(body), bspx) if bspx else b"")
+
+
+def bspx_directory(start: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
+    """a BSPX directory at file offset `start` (the end of the last lump, a multiple of 4): the four bytes BSPX, the
+    count, an entry for each lump (its name zero-padded to BSPX_NAMELEN bytes, its offset, its length), then the lumps'
+    data, each from a multiple of 4"""
+    at = start + 8 + (BSPX_NAMELEN + 8) * len(lumps)
+    entries, data = b"", b""
+    for name, blob in lumps:
+        if len(name) > BSPX_NAMELEN:
+            msg = f"BSPX lump name {name!r} is longer than {BSPX_NAMELEN} bytes"
+            raise ValueError(msg)
+        entries += name.ljust(BSPX_NAMELEN, b"\0") + struct.pack("<ii", at + len(data), len(blob))
+        data += blob + b"\0" * (-len(blob) % 4)
+    return b"BSPX" + struct.pack("<i", len(lumps)) + entries + data
 
 
 Wall = tuple[int, float, bool, Sequence[int]]
@@ -368,6 +398,7 @@ def two_rooms(
     lit: bool = True,
     qbsp: bool = False,
     padding: int = 0,
+    bspx: Sequence[tuple[bytes, bytes]] = (),
 ) -> bytes:
     """room A (x 0..256) and room B (x 256..512) in game units (x forward, y left, z up); texset names the textures
     (textures/<texset>/wall, floor, ceil, door, water, glass). left: what the shared wall is left of the doorway:
@@ -375,7 +406,8 @@ def two_rooms(
     (three alpha-tested fences: the first and the last one tile high, the middle one two tiles; the last one's
     texture has a transparent border). lit False: no lighting lump, the faces keep their styles and offset 0 (a map
     compiled without lighting). padding: that many models with no faces before the door, which is then inline model
-    *(1 + padding). qbsp: the file in the QBSP map layout (Bsp.pack)"""
+    *(1 + padding). qbsp: the file in the QBSP map layout (Bsp.pack); bspx: a BSPX directory of these lumps
+    (Bsp.pack)"""
     b = Bsp()
 
     def tex(n: str) -> str:
@@ -437,4 +469,4 @@ def two_rooms(
     if not lit:
         b.lighting.clear()
         b.faces = [(p, side, first, n, ti, st, min(0, lo)) for p, side, first, n, ti, st, lo in b.faces]
-    return b.pack(ents, vis, areas, portals, qbsp=qbsp)
+    return b.pack(ents, vis, areas, portals, qbsp=qbsp, bspx=bspx)

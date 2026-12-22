@@ -19,7 +19,7 @@ widen (nodes, leafs, faces, edges, brush sides, leaf faces and leaf brushes), an
 import hashlib
 import math
 import struct
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any, TypeVar
 
@@ -33,6 +33,7 @@ QBSP_IDENT = b"QBSP"
 VERSION = 38
 HEADER_LUMPS = 19
 HEADER_SIZE = 8 + HEADER_LUMPS * 8
+BSPX_NAMELEN = 24  # the name of a BSPX directory entry, zero-padded
 
 (
     LUMP_ENTITIES,
@@ -364,7 +365,8 @@ class Bsp:
     as raw bytes instead (raw: by lump number; parse() puts there a lump whose length is not a whole number of
     records), and the layout build() uses by default (parse() keeps the file's). records: the record set of the seven
     lumps that widen ("IBSP" or "QBSP"), apart from the ident so that a damaged map can carry any ident over any
-    records"""
+    records. bspx: the lumps of a BSPX directory that build() writes after the last lump, as (name, data) (None: no
+    directory; parse() keeps one in the layout's trailing bytes)"""
 
     ident: bytes = IDENT
     version: int = VERSION
@@ -390,6 +392,7 @@ class Bsp:
     raw: dict[int, bytes] = field(default_factory=dict)
     layout: Layout = field(default_factory=Layout)
     records: str = "IBSP"
+    bspx: list[tuple[bytes, bytes]] | None = None
 
     def lump_bytes(self, lump: int) -> bytes:
         """a lump's contents as the file holds them"""
@@ -414,8 +417,15 @@ class Bsp:
         filelen: Mapping[int, int] | None = None,
     ) -> bytes:
         """the file: the lumps placed by the layout (this map's own by default), then the header, with the offsets and
-        lengths given here written over the ones the layout gives (a damaged header from a valid map)"""
+        lengths given here written over the ones the layout gives (a damaged header from a valid map); then the BSPX
+        directory, if the map has one (FormatError for a layout with trailing bytes, where the directory would be)"""
         body, entries = place(HEADER_SIZE, [self.lump_bytes(i) for i in range(HEADER_LUMPS)], layout or self.layout)
+        if self.bspx is not None:
+            end = max([HEADER_SIZE] + [ofs + length for ofs, length in entries])
+            if len(body) != end:
+                msg = "the layout has bytes after the lumps, where the BSPX directory goes"
+                raise FormatError(msg)
+            body += bspx_directory(end, self.bspx)
         lumps = [Lump(ofs, length) for ofs, length in entries]
         for i, ofs in (fileofs or {}).items():
             lumps[i].fileofs = ofs
@@ -789,6 +799,36 @@ def pack_lighting(b: Bsp, faces: list[int] | None = None, *, spare: int = 0) -> 
         b.faces[i].lightofs = at
         at += b.face_lightmap_bytes(i)
     b.lighting = bytes([128]) * (at + spare)
+
+
+def fill(b: Bsp, lump: int, count: int, record: object = None) -> None:
+    """the lump of `count` records (a lump of numbers: numbers): its own, then copies of `record` (by default its last
+    one), the same object each time, so that it is built once: a lump of more than 65,535 records, which the indexes of
+    the QBSP layout reach, costs one record's build. FormatError for a lump of bytes, a lump kept raw, or a count below
+    the records it has"""
+    name = LUMP_NAMES[lump]
+    items = getattr(b, name)
+    if RECORDS[b.records][lump] is None or lump in b.raw or count < len(items):
+        msg = f"lump {name} cannot be filled to {count} records"
+        raise FormatError(msg)
+    extra = items[-1] if record is None else record
+    setattr(b, name, items + [extra] * (count - len(items)))
+
+
+def bspx_directory(end: int, lumps: Sequence[tuple[bytes, bytes]]) -> bytes:
+    """what a file whose lumps end at offset `end` has after them to hold a BSPX directory of these (name, data) lumps:
+    zero bytes up to a multiple of 4, the four bytes BSPX, the count, an entry for each lump (its name zero-padded to
+    BSPX_NAMELEN bytes, its offset, its length), then the lumps' data, each from a multiple of 4"""
+    start = end + -end % 4
+    at = start + 8 + (BSPX_NAMELEN + 8) * len(lumps)
+    entries, data = b"", b""
+    for name, blob in lumps:
+        if len(name) > BSPX_NAMELEN:
+            msg = f"BSPX lump name {name!r} is longer than {BSPX_NAMELEN} bytes"
+            raise FormatError(msg)
+        entries += name.ljust(BSPX_NAMELEN, b"\0") + struct.pack("<ii", at + len(data), len(blob))
+        data += blob + bytes(-len(blob) % 4)
+    return bytes(start - end) + b"BSPX" + struct.pack("<i", len(lumps)) + entries + data
 
 
 def visibility(clusters: int, *, data: bytes = b"\xff", offsets: list[tuple[int, int]] | None = None) -> bytes:

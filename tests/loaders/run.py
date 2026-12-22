@@ -179,8 +179,8 @@ def check_generated() -> list[str]:
 def check_twins() -> list[str]:
     """the QBSP twin (bsp.twin) of each map is lossless, and build(parse(twin)) is the twin: the minimal maps, the other
     layouts (two lumps that share bytes have no twin: widen() refuses them), the extremes of every narrower field, a map
-    with a lump of the twelve that is not whole records and another version, and every map the replay tests generate
-    that parse() takes; widen() refuses a widened lump that is not whole records"""
+    with a lump of the twelve that is not whole records and another version, and every IBSP map the replay tests
+    generate that parse() takes; widen() refuses a widened lump that is not whole records"""
     small, layouts = laid_out()
     shared = small.build(layouts.pop("shared"))
     files = {"minimal(lit=False)": bsp.minimal(lit=False).build(), "minimal(lit=True)": small.build()}
@@ -190,7 +190,11 @@ def check_twins() -> list[str]:
     damaged.raw[bsp.LUMP_PLANES] = b"123"
     damaged.version = 39
     files["minimal, damaged planes, version 39"] = damaged.build()
-    files |= {name: data for name, data in generated_maps().items() if name not in UNREADABLE}
+    files |= {
+        name: data
+        for name, data in generated_maps().items()
+        if name not in UNREADABLE and Path(name).stem not in content.QBSP_ROOMS
+    }
     problems = []
     for name, data in files.items():
         twin = bsp.twin(data)
@@ -212,7 +216,8 @@ def check_generator_qbsp() -> list[str]:
     each against the other: the two-room maps (content.ROOMS) by name, the overlay maps as the copies of one of them
     that they are; the damaged maps (gen_bad_*) are a two-room map with bytes changed after it is packed, and the world
     limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
-    either, and check_twins() checks their twins"""
+    either, and check_twins() checks their twins. The QBSP maps the generator writes (content.QBSP_ROOMS) are the
+    twins of their two-room maps"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -221,9 +226,53 @@ def check_generator_qbsp() -> list[str]:
         got = bsp.twin(maps[f"{name}.bsp"])
         if got != want:
             problems.append(f"{name}: widen() and the generator's QBSP file differ at {first_difference(want, got)}")
+    for name, ibsp in content.QBSP_ROOMS.items():
+        want, got = bsp.twin(maps[f"{ibsp}.bsp"]), maps[f"{name}.bsp"]
+        if got != want:
+            problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        if data not in rooms and not name.startswith(("gen_bad_", "gen_t3_")):
+        known = data in rooms or Path(name).stem in content.QBSP_ROOMS
+        if not known and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
+    return problems
+
+
+MANY_RECORDS = 0x10001  # one record more than a 16-bit index reaches
+
+
+def check_builders() -> list[str]:
+    """the two map builders' BSPX directory and lumps of more than 65,535 records: the directory starts after the last
+    lump, rounded up to 4, lists each lump's name, offset and length, and the file parses and builds again; the replay
+    generator writes the same directory; fill() and the generator's fill repeat a lump's last record"""
+    problems = []
+    lumps = [(b"LMSHIFT", b"\x04"), (b"N" * bsp.BSPX_NAMELEN, b"three")]
+    m = bsp.minimal(lit=True)
+    plain = m.build()
+    m.bspx = lumps
+    data = m.build()
+    at = len(plain) + -len(plain) % 4
+    count = struct.unpack_from("<i", data, at + 4)[0] if len(data) >= at + 8 else -1
+    if not data.startswith(plain) or data[at : at + 4] != b"BSPX" or count != len(lumps):
+        problems.append("bsp: the BSPX directory is not after the last lump")
+    for k, (name, blob) in enumerate(lumps if count == len(lumps) else []):
+        entry = at + 8 + (bsp.BSPX_NAMELEN + 8) * k
+        ofs, length = struct.unpack_from("<ii", data, entry + bsp.BSPX_NAMELEN)
+        if data[entry : entry + bsp.BSPX_NAMELEN].rstrip(b"\0") != name or data[ofs : ofs + length] != blob:
+            problems.append(f"bsp: BSPX entry {k} does not name its lump")
+    problems += check_round_trip("minimal with a BSPX directory", data)
+    rooms = gen_bsp.two_rooms()
+    if gen_bsp.two_rooms(bspx=lumps) != rooms + bsp.bspx_directory(len(rooms), lumps):
+        problems.append("the replay generator's BSPX directory differs from bsp.bspx_directory()")
+    big = bsp.minimal()
+    bsp.fill(big, bsp.LUMP_PLANES, MANY_RECORDS)
+    planes = bsp.parse(big.build()).planes
+    if len(planes) != MANY_RECORDS or planes[-1] != big.planes[1]:
+        problems.append("bsp.fill() does not repeat the last plane up to 65,537 planes")
+    g = gen_bsp.Bsp()
+    g.plane(2, 0.0)
+    packed = bsp.parse(g.pack("", b"", [], [], fill={bsp.LUMP_PLANES: MANY_RECORDS}))
+    if len(packed.planes) != MANY_RECORDS or packed.planes[-1] != packed.planes[1]:
+        problems.append("the replay generator's fill does not repeat the last plane up to 65,537 planes")
     return problems
 
 
@@ -489,6 +538,7 @@ def selftest() -> int:
         + check_generated()
         + check_twins()
         + check_generator_qbsp()
+        + check_builders()
         + check_qbsp_records()
         + check_lossless_detects()
         + check_narrow_refusals()
@@ -1012,7 +1062,7 @@ def coverage() -> int:
 TIMEOUT_HELP = "seconds the program may run (default: no limit); the cases it did not reach then have no result"
 
 
-def main() -> int:  # noqa: C901, PLR0911
+def main() -> int:  # noqa: C901, PLR0911, PLR0915
     p = argparse.ArgumentParser(description="The loader tests (tests/README.md).")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest", help="check the formats against the generated maps")
@@ -1049,6 +1099,12 @@ def main() -> int:  # noqa: C901, PLR0911
     sd.add_argument("--cases", help="the folder run.py cases wrote (default: made for the run)")
     tw = sub.add_parser("twins", help="the QBSP twins of the valid map cases, as files, each checked lossless")
     tw.add_argument("dir")
+    tc = sub.add_parser("twins-compare", help="each map case and its QBSP twin give the same results in both loaders")
+    tc.add_argument("--cases", required=True, help="the folder run.py cases wrote")
+    tc.add_argument("--dir", required=True, help="the folder to write the twins' cases in (emptied first)")
+    tc.add_argument("--ref-exe", required=True, help="kploader")
+    tc.add_argument("--cm-exe", required=True, help="kpcmodel")
+    tc.add_argument("--timeout", type=float, help=TIMEOUT_HELP)
     bf = sub.add_parser(
         "bspfacts", help="qcommon/bsplump.c's facts on every map case and its QBSP twin, against Python's own"
     )
@@ -1072,6 +1128,9 @@ def main() -> int:  # noqa: C901, PLR0911
         return seeds(Path(a.dir), Path(a.cases) if a.cases else None)
     if a.cmd == "twins":
         return write_twins(Path(a.dir))
+    if a.cmd == "twins-compare":
+        print("twins-compare: no comparison is written yet")
+        return SKIPPED
     if a.cmd == "bspfacts":
         return bspfacts(a)
     if a.cmd == "list":
