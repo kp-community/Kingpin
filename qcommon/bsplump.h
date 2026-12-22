@@ -17,10 +17,10 @@ See the GNU General Public License for more details.
 //
 // The engine's collision loader and the renderer's map loader both start from these facts and each applies its own policy
 // and its own messages. This file is compiled into both as the same source, as sha256.c is; nothing is linked across them.
-// It keeps no state, calls nothing but memset and memcpy, and refuses nothing: a lump that lies outside the file is
-// reported as outside, a record is read as it is, and the caller decides what that means. BSP_ReadHeader reads the first
-// 160 bytes of the file; the record readers read the record they are asked for; BSP_ReadBspx reads the directory after
-// the lumps.
+// It keeps no state, calls nothing but memset, memcpy and memcmp, and refuses nothing: a lump that lies outside the file
+// is reported as outside, a record is read as it is, and the caller decides what that means. BSP_ReadHeader reads the
+// first 160 bytes of the file; the record readers read the record they are asked for; BSP_ReadBspx reads the directory
+// after the lumps.
 //
 // game/q_shared.h comes first (the types and qfiles.h's records); this header includes qfiles.h itself.
 #ifndef BSPLUMP_H
