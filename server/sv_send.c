@@ -516,6 +516,10 @@ qboolean SV_SendClientDatagram (client_t *client)
 
 	// record the size for rate estimation
 	client->message_size[SV_CLIENT_FRAME (client) % RATE_MESSAGES] = msg.cursize;
+	client->p32.frames_sent++;
+	client->p32.frame_bytes += msg.cursize;
+	if (msg.cursize > client->p32.frame_bytes_max)
+		client->p32.frame_bytes_max = msg.cursize;
 
 	return true;
 }
@@ -565,11 +569,94 @@ qboolean SV_RateDrop (client_t *c)
 	if (total > c->rate)
 	{
 		c->surpressCount++;
+		c->p32.rate_suppressed++;
 		c->message_size[SV_CLIENT_FRAME (c) % RATE_MESSAGES] = 0;
 		return true;
 	}
 
 	return false;
+}
+
+/*
+=======================
+SV_LogClosed
+
+A protocol 32 client's client.closed event, with the keys of kpnp.closed
+where they mean the same
+=======================
+*/
+void SV_LogClosed (client_t *cl)
+{
+	const client_p32_t	*p = &cl->p32;
+	const netchan_t		*chan = &cl->netchan;
+
+	if (cl->state < cs_connected || !KPLOG_ON (LA_SERVER, LL_INFO))
+		return;		// (a zombie's was written as it was dropped)
+	KPLOG (LA_SERVER, LL_INFO, "client.closed", "protocol=32 slot=%d client=%s address=%s map=%s seconds=%.1f "
+		"bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u frames_sent=%u frame_bytes_avg=%llu "
+		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f", (int)(cl - svs.clients),
+		KPLog_Q (cl->name), KPLog_Q (NET_AdrToString (chan->remote_address)), KPLog_Q (sv.name[0] ? sv.name : "-"),
+		(svs.realtime - cl->lastconnect) / 1000.0, (unsigned long long)chan->bytes_sent,
+		(unsigned long long)chan->bytes_received, chan->datagrams_sent, chan->datagrams_received, p->frames_sent,
+		(unsigned long long)(p->frames_sent ? p->frame_bytes / p->frames_sent : 0), p->frame_bytes_max,
+		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0);
+}
+
+// what a protocol 32 client is sent this frame: the demo's or the cinematic's message, its frame, or its reliable data
+static void SV_SendClient32 (client_t *c, int msglen, byte *msgbuf)
+{
+	// if the reliable message overflowed,
+	// drop the client
+	if (c->netchan.message.overflowed)
+	{
+		SZ_Clear (&c->netchan.message);
+		SZ_Clear (&c->datagram);
+		SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
+		SV_DropClient (c);
+	}
+
+	if (sv.state == ss_cinematic || sv.state == ss_demo || sv.state == ss_pic)
+		Netchan_Transmit (&c->netchan, msglen, msgbuf);
+	else if (c->state == cs_spawned)
+	{
+		// not one of its frames (its multicasts wait in its datagram), or over its rate
+		if (!SV_CLIENT_DUE (c) || SV_RateDrop (c))
+			return;
+
+		SV_SendClientDatagram (c);
+	}
+	else
+	{
+		// just update reliable if needed
+		if (c->netchan.message2.cursize || c->netchan.message.cursize || curtime - c->netchan.last_sent > SV_ResendWait (c))
+		{
+			if (!Netchan_CanReliable (&c->netchan))
+				c->spawn_sent = 0;		// the acknowledgement may answer this datagram: not timed
+			Netchan_Transmit (&c->netchan, c->netchan.message2.cursize, c->netchan.message2_buf);
+			SZ_Clear (&c->netchan.message2);
+		}
+	}
+}
+
+// the seconds one client's send took: its connection's total, and its protocol's in this frame's perf window
+static void SV_SendTimed (client_t *c, qboolean kpnp, double s)
+{
+	if (kpnp)
+		c->kpnp.send_s += s;
+	else
+		c->p32.send_s += s;
+	if (!perf_on)
+		return;
+	if (kpnp)
+	{
+		perf_send_kpnp_s += s;
+		perf_kpnp_clients++;
+	}
+	else
+	{
+		perf_send_p32_s += s;
+		perf_p32_clients++;
+	}
 }
 
 /*
@@ -584,6 +671,8 @@ void SV_SendClientMessages (void)
 	int			msglen;
 	byte		msgbuf[MAX_MSGLEN];
 	int			r;
+	double		t, now;
+	qboolean	kpnp;
 
 	msglen = 0;
 
@@ -621,51 +710,25 @@ void SV_SendClientMessages (void)
 		}
 	}
 
+	t = KPLog_Time ();
 	SV_KpnpTick ();
+	now = KPLog_Time ();
+	if (perf_on)
+		perf_send_kpnp_s += now - t;
+	t = now;
 
-	// send a message to each connected client
+	// send a message to each connected client; one clock read after each send times it
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
 		if (!c->state)
 			continue;
-		if (c->kpnp.id)
-		{
+		kpnp = c->kpnp.id != 0;		// (before the send, which may drop the client)
+		if (kpnp)
 			SV_KpnpSend (c);
-			continue;
-		}
-		// if the reliable message overflowed,
-		// drop the client
-		if (c->netchan.message.overflowed)
-		{
-			SZ_Clear (&c->netchan.message);
-			SZ_Clear (&c->datagram);
-			SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
-			SV_DropClient (c);
-		}
-
-		if (sv.state == ss_cinematic 
-			|| sv.state == ss_demo 
-			|| sv.state == ss_pic
-			)
-			Netchan_Transmit (&c->netchan, msglen, msgbuf);
-		else if (c->state == cs_spawned)
-		{
-			// not one of its frames (its multicasts wait in its datagram), or over its rate
-			if (!SV_CLIENT_DUE (c) || SV_RateDrop (c))
-				continue;
-
-			SV_SendClientDatagram (c);
-		}
 		else
-		{
-	// just update reliable	if needed
-			if (c->netchan.message2.cursize || c->netchan.message.cursize	|| curtime - c->netchan.last_sent > SV_ResendWait (c))
-			{
-				if (!Netchan_CanReliable (&c->netchan))
-					c->spawn_sent = 0;		// the acknowledgement may answer this datagram: not timed
-				Netchan_Transmit (&c->netchan, c->netchan.message2.cursize, c->netchan.message2_buf);
-				SZ_Clear (&c->netchan.message2);
-		}
+			SV_SendClient32 (c, msglen, msgbuf);
+		now = KPLog_Time ();
+		SV_SendTimed (c, kpnp, now - t);
+		t = now;
 	}
-}
 }

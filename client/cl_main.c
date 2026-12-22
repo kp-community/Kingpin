@@ -817,6 +817,22 @@ This is also called on Com_Error, so it shouldn't cause any errors
 */
 static int	cl_redl_reconnecting;	// `redownload` is reconnecting: CL_Disconnect keeps cl_redownload
 
+// a protocol 32 connection's counts for its client.disconnect event, with the keys of kpnp.closed where they mean the
+// same: the netchan's datagrams and bytes each way and the incoming ones that never arrived, and the frames read; ""
+// over KPNP (its kpnp.closed has them), in a demo and before the server has accepted
+static const char *CL_CountsText (void)
+{
+	static char	text[200];
+
+	if (cls.state < ca_connected || cl.attractloop || CL_KpnpActive ())
+		return "";
+	Com_sprintf (text, sizeof(text), " bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u "
+		"frames_received=%d drops=%u", (unsigned long long)cls.netchan.bytes_sent,
+		(unsigned long long)cls.netchan.bytes_received, cls.netchan.datagrams_sent, cls.netchan.datagrams_received,
+		cl.frames_received, cls.netchan.drops);
+	return text;
+}
+
 // one client.disconnect event: why (com_drop_reason: user, server, error, reconnect; "other" for a quit or a new
 // connect), what ended it (via), from where, how long the connection lasted. A map change's reconnect is debug.
 static void CL_LogDisconnect (void)
@@ -829,10 +845,10 @@ static void CL_LogDisconnect (void)
 		return;
 	if (!strcmp (reason, "error") || !strcmp (reason, "server"))
 		Com_sprintf (err, sizeof(err), " msg=%s", KPLog_Q (com_drop_msg));
-	KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s via=%s%s", reason,
+	KPLOG (LA_CLIENT, level, "client.disconnect", "reason=%s server=%s map=%s seconds=%.1f demo=%d%s via=%s%s%s", reason,
 		KPLog_Q (cls.servername[0] ? cls.servername : "-"), KPLog_Q (cl.configstrings[CS_MODELS+1][0] ? cl.configstrings[CS_MODELS+1] : "-"),
 		cl_connected_t > 0 ? KPLog_Time () - cl_connected_t : 0.0, cl.attractloop ? 1 : 0, err,
-		cl_disconnect_via ? cl_disconnect_via : "-", CL_ProtocolText ());
+		cl_disconnect_via ? cl_disconnect_via : "-", CL_ProtocolText (), CL_CountsText ());
 }
 
 void CL_Disconnect (void)

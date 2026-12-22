@@ -303,11 +303,11 @@ static void SVK_LogEnded (kpnp_conn_id c, const kpnp_ev_closed *closed, const kp
 	Netkpnp_CountsText (sum, &k->level, &n, counts, sizeof(counts));
 	KPLOG (LA_NET, LL_INFO, "kpnp.closed", "conn=%08x client=%s %s replaced=%d text=%s snaps_sent=%llu snaps_dropped=%llu "
 		"events_dropped=%llu direct_dropped=%llu datagrams_sent=%llu datagrams_received=%llu rtt_smoothed_us=%llu "
-		"close_diag=%u diag=%s %s", c.v, KPLog_Q (name), end, !closed, KPLog_Q (text),
+		"close_diag=%u diag=%s %s send_ms=%.2f", c.v, KPLog_Q (name), end, !closed, KPLog_Q (text),
 		(unsigned long long)sum->stats->snaps_sent, (unsigned long long)sum->stats->snaps_dropped,
 		(unsigned long long)sum->stats->events_dropped, (unsigned long long)sum->stats->direct_dropped,
 		(unsigned long long)sum->stats->datagrams_sent, (unsigned long long)sum->stats->datagrams_received,
-		(unsigned long long)sum->stats->rtt_smoothed.v, sum->close_diag, KPLog_Q (diag), counts);
+		(unsigned long long)sum->stats->rtt_smoothed.v, sum->close_diag, KPLog_Q (diag), counts, k->send_s * 1000.0);
 }
 
 // the library ended a connection (CLOSED, or REPLACED by a new request from its address: closed is NULL)

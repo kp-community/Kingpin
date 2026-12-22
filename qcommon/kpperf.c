@@ -19,10 +19,12 @@ See the GNU General Public License for more details.
  * and rate, the average and the 50th/95th/99th percentile and worst frame time, the frames over perf_hitch_ms, and where
  * the time of an average frame went (server, game, client, renderer), and the 50th/95th/99th percentile of the time from
  * one buffer swap to the next (with vsync the swap waits for the display, so that is close to the display's cadence;
- * without it, it is when the frames were handed over), and the window message pumps: the most time one frame spent in
- * them and their total, and the most messages one frame had. It is written when a window is over; a map load
- * starts a fresh one (its frames would be one long hitch). Collected only while something wants perf at info (the log
- * ring does by default: a crash report then has the recent windows); the cost is a few counter reads per frame.
+ * without it, it is when the frames were handed over), the window message pumps: the most time one frame spent in
+ * them and their total, and the most messages one frame had, and the server's time sending to its protocol 32 and its
+ * KPNP clients in the whole window (KPNP's tick in the latter), with the most clients of each it sent to in one frame. It
+ * is written when a window is over; a map load starts a fresh one (its frames would be one long hitch). Collected only
+ * while something wants perf at info (the log ring does by default: a crash report then has the recent windows); the
+ * cost is a few counter reads per frame.
  */
 #include "qcommon.h"
 
@@ -33,6 +35,8 @@ double	perf_real_ms, perf_clock_ms, perf_cmd_real_ms, perf_cmd_ms;	// the clocks
 double	perf_pump_us, perf_pump2_us;	// running totals: the time in the main loop's message pump and in the pumps inside a frame
 unsigned	perf_msgs, perf_msgs_move, perf_msgs_key;	// running totals: window messages dispatched, and by kind
 double	perf_game_s, perf_ref_s;	// this frame's game (ge->RunFrame) and renderer (SCR_UpdateScreen) seconds (sv_main.c, cl_main.c)
+double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients (sv_send.c)
+int		perf_p32_clients, perf_kpnp_clients;	// and the clients of each sent to
 
 static double	win_start, last_frame;
 static double	sum_s, max_s, sv_s, game_s, cl_s, ref_s;
@@ -44,6 +48,8 @@ static double	last_present;						// ms; 0 = none yet in this window
 static double	pump_last_us, pump_sum_us, pump_max_us;	// the message pumps: the running total at the last frame's end, the window's sum and its worst frame
 static unsigned	msgs_last;						// the message total at the last frame's end
 static unsigned	msgs_max;						// the most messages in one frame of the window
+static double	send_p32_s, send_kpnp_s;		// the window's seconds sending to each protocol's clients
+static int		p32_clients_max, kpnp_clients_max;	// the most clients of each sent to in one frame
 
 // a fresh window (after a map load, or when collecting starts)
 void Perf_Reset (void)
@@ -57,6 +63,8 @@ void Perf_Reset (void)
 	pump_sum_us = pump_max_us = 0;
 	msgs_last = perf_msgs;
 	msgs_max = 0;
+	send_p32_s = send_kpnp_s = 0;
+	p32_clients_max = kpnp_clients_max = 0;
 	perf_real_ms = perf_clock_ms = perf_cmd_real_ms = perf_cmd_ms = 0;
 }
 
@@ -103,12 +111,13 @@ static void Perf_Report (double now, float hitch_ms, const char *map)
 	KPLOG (LA_PERF, LL_INFO, "perf.window", "seconds=%.1f frames=%d fps=%.1f frame_ms=%.2f p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f"
 		" hitches=%d hitch_ms=%d sv_ms=%.2f game_ms=%.2f cl_ms=%.2f ref_ms=%.2f"
 		" present_p50_ms=%.2f present_p95_ms=%.2f present_p99_ms=%.2f clock_rate=%.3f cmd_rate=%.3f"
-		" pump_max_ms=%.2f pump_sum_ms=%.2f msgs_max=%u map=%s",
+		" pump_max_ms=%.2f pump_sum_ms=%.2f msgs_max=%u send_p32_ms=%.2f send_kpnp_ms=%.2f p32_clients=%d kpnp_clients=%d"
+		" map=%s",
 		secs, frames, frames / secs, sum_s * 1000.0 / frames, Percentile (50), Percentile (95), Percentile (99), max_s * 1000.0,
 		hitches, (int)hitch_ms, (sv_s - game_s) * 1000.0 / frames, game_s * 1000.0 / frames, (cl_s - ref_s) * 1000.0 / frames,
 		ref_s * 1000.0 / frames, PercentileOf (present_samples, npresent, 50), PercentileOf (present_samples, npresent, 95),
 		PercentileOf (present_samples, npresent, 99), clock_rate, cmd_rate, pump_max_us * 0.001, pump_sum_us * 0.001, msgs_max,
-		KPLog_Q (map[0] ? map : "-"));
+		send_p32_s * 1000.0, send_kpnp_s * 1000.0, p32_clients_max, kpnp_clients_max, KPLog_Q (map[0] ? map : "-"));
 	if ((clock_rate && (clock_rate < 0.98 || clock_rate > 1.02)) || (cmd_rate && (cmd_rate < 0.98 || cmd_rate > 1.02)))
 		KPLOG (LA_PERF, LL_WARN, "perf.rate", "clock_rate=%.3f cmd_rate=%.3f seconds=%.1f fps=%.1f", clock_rate, cmd_rate,
 			perf_real_ms * 0.001, frames / secs);
@@ -154,7 +163,8 @@ void Perf_FrameStart (float window, float hitch_ms, const char *map)
 	}
 }
 
-// the server's and the client's parts of this frame (Qcommon_Frame), with the game's and the renderer's shares
+// the server's and the client's parts of this frame (Qcommon_Frame), with the game's and the renderer's shares and the
+// server's sends
 void Perf_FrameParts (double sv, double cl)
 {
 	if (!perf_on)
@@ -164,6 +174,14 @@ void Perf_FrameParts (double sv, double cl)
 	game_s += perf_game_s;
 	ref_s += perf_ref_s;
 	perf_game_s = perf_ref_s = 0;
+	send_p32_s += perf_send_p32_s;
+	send_kpnp_s += perf_send_kpnp_s;
+	if (perf_p32_clients > p32_clients_max)
+		p32_clients_max = perf_p32_clients;
+	if (perf_kpnp_clients > kpnp_clients_max)
+		kpnp_clients_max = perf_kpnp_clients;
+	perf_send_p32_s = perf_send_kpnp_s = 0;
+	perf_p32_clients = perf_kpnp_clients = 0;
 	{
 		// the message pumps of this frame (the main loop's before it, and those inside it) and the messages they brought
 		double		total = perf_pump_us + perf_pump2_us, pump = total - pump_last_us;

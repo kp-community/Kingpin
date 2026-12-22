@@ -104,7 +104,10 @@ void SV_DropClient (client_t *drop)
 
 	// add the disconnect
 	if (!kpnpclient)
+	{
 		MSG_WriteByte (&drop->netchan.message, svc_disconnect);
+		SV_LogClosed (drop);	// its client.closed event (a KPNP client's is kpnp.closed)
+	}
 
 	if (drop->state == cs_spawned
 		|| (drop->state == cs_connected && (svs.game_features & GMF_WANT_ALL_DISCONNECTS)))

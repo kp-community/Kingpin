@@ -273,6 +273,8 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 
 // send the datagram
 	NET_SendPacket (chan->sock, send.cursize, send.data, chan->remote_address);
+	chan->datagrams_sent++;
+	chan->bytes_sent += send.cursize;
 
 	if (showpackets->value)
 	{
@@ -304,6 +306,9 @@ qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg)
 {
 	unsigned	sequence, sequence_ack;
 	unsigned	reliable_ack, reliable_message;
+
+	chan->datagrams_received++;
+	chan->bytes_received += msg->cursize;
 
 // get sequence numbers		
 	MSG_BeginReading (msg);
@@ -367,6 +372,7 @@ qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg)
 	chan->dropped = sequence - (chan->incoming_sequence+1);
 	if (chan->dropped > 0)
 	{
+		chan->drops += chan->dropped;
 		if (showdrop->value)
 			Com_Printf ("%s:Dropped %i packets at %i\n"
 			, NET_AdrToString (chan->remote_address)

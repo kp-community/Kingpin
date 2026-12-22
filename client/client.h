@@ -189,6 +189,8 @@ typedef struct
 
 	clientinfo_t	clientinfo[MAX_CLIENTS];
 	clientinfo_t	baseclientinfo;
+
+	int				frames_received;	// valid frames read (CL_FrameArrived), for the client.disconnect event
 } client_state_t;
 
 extern	client_state_t	cl;
