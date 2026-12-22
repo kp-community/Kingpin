@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
+#include "gl_bsp.h"
 #include "gl_prof.h"
 #include "gl_rmodel.h"
 #include "gl_core.h"
@@ -289,13 +290,6 @@ A map refused while one of its lumps was copied (Mod_LumpItems) leaves the copy 
 */
 static model_t	*mod_loading;			// the model of a load that has not finished
 static void		*mod_loadingfile;		// its file, until a loader takes it over
-static void		*mod_lumpcopy;			// the map lump being loaded, copied when it does not start on a 4-byte boundary
-
-static void Mod_FreeLumpCopy (void)
-{
-	free (mod_lumpcopy);
-	mod_lumpcopy = NULL;
-}
 
 static void Mod_DiscardRefused (void)
 {
@@ -441,38 +435,6 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 
 ===============================================================================
 */
-
-byte	*mod_base;
-
-/*
-=================
-Mod_LumpItems
-
-The items of a lump of the map being loaded (bsplump.c reports its facts). A lump that is not inside the file, is not a
-whole number of items, or holds more than max items (what: of these) refuses the map. Records (items of more than one
-byte) at an offset that is not a multiple of 4, as some community maps have them, are returned in a copy, kept until the
-next call or the end of the load.
-=================
-*/
-static void *Mod_LumpItems (const bsplump_t *l, int max, const char *what, int *count)
-{
-	Mod_FreeLumpCopy ();
-	if (!l->inside || !l->whole)
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s", loadmodel->name);
-	*count = l->count;
-	if (*count > max)
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many %s in %s: %i", what, loadmodel->name, *count);
-	if (l->size > 1 && *count && (l->fileofs & 3))
-	{
-		mod_lumpcopy = malloc (l->filelen);
-		if (!mod_lumpcopy)
-			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no memory for the %s of %s", what, loadmodel->name);
-		memcpy (mod_lumpcopy, mod_base + l->fileofs, l->filelen);
-		return mod_lumpcopy;
-	}
-	return mod_base + l->fileofs;
-}
-
 
 /*
 =================
