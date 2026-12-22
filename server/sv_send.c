@@ -469,6 +469,7 @@ void SV_DemoCompleted (void)
 		fclose (sv.demofile);
 		sv.demofile = NULL;
 	}
+	SV_DemoEnd ();
 	SV_Nextserver ();
 }
 

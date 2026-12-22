@@ -1287,6 +1287,7 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	if (sv.demofile)
 		fclose (sv.demofile);
 	memset (&sv, 0, sizeof(sv));
+	SV_DemoEnd ();
 	Com_SetServerState (sv.state);
 
 	// free server static data

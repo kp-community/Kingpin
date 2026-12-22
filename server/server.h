@@ -351,6 +351,7 @@ void SV_DemoCompleted (void);
 // sv_demo.c
 void SV_DemoInit (void);
 void SV_DemoBegin (int length);
+void SV_DemoEnd (void);
 qboolean SV_DemoHold (void);
 void SV_DemoCount (void);
 int SV_DemoFramesDue (void);

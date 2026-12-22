@@ -52,6 +52,8 @@ static int		log_frame;
 static unsigned	log_count[LL_NUM];	// records made per level (KPLog_Count)
 static kplog_consink_t	log_consink;
 static void		(*log_levelsfn) (void);		// the console, told when its levels changed (KPLog_SetConsoleSink)
+static kplog_textsink_t	log_textsink;		// KPLog_SetTextSink
+static int		log_quiet;					// KPLog_SetQuiet
 
 static void LogStart (void);
 
@@ -861,6 +863,8 @@ void KPLog_Print (int area, int level, int flags, const char *text)
 		s = e;
 	}
 	KPLog_OsUnlock ();
+	if (log_textsink)
+		log_textsink (level, text);
 }
 
 void KPLog_Printf (int area, int level, const char *fmt, ...)
@@ -1268,6 +1272,21 @@ void KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void))
 {
 	log_consink = sink;
 	log_levelsfn = levels_changed;
+}
+
+void KPLog_SetTextSink (kplog_textsink_t sink)
+{
+	log_textsink = sink;
+}
+
+void KPLog_SetQuiet (int quiet)
+{
+	log_quiet = quiet;
+}
+
+int KPLog_Quiet (void)
+{
+	return log_quiet;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

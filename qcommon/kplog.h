@@ -162,6 +162,16 @@ void		KPLog_SetConsoleSink (kplog_consink_t sink, void (*levels_changed) (void))
 int			KPLog_ConsoleWants (int area, int level, int flags);
 int			KPLog_ParseSpec (const char *spec, unsigned char *levels);	// "info,render=debug,net=off": 0 on a parse error
 
+// the text sink (common.c: Quake II's qconsole.log): sees the text of every KPLog_Print whole, as given, after it went to
+// the ring and the console, and whatever their levels
+typedef void (*kplog_textsink_t) (int level, const char *text);
+void		KPLog_SetTextSink (kplog_textsink_t sink);
+
+// while set, Com_PrintText drops prints less severe than a warning before they reach anything (a demo being wound back,
+// sv_demo.c)
+void		KPLog_SetQuiet (int quiet);
+int			KPLog_Quiet (void);
+
 // the crash report (sys_crash.c). Neither allocates or waits for the lock.
 // KPLog_DumpRing writes the whole ring to file (kplog_file_t: defined by each platform, in win32/winquake.h and
 // unix/unix_local.h), oldest first, in the file format and through its privacy filter. KPLog_CrashLine writes an error

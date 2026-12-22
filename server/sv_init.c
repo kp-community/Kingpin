@@ -348,6 +348,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// wipe the entire per-level structure
 	memset (&sv, 0, sizeof(sv));
+	SV_DemoEnd ();
 	svs.realtime = 0;
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;

@@ -49,11 +49,11 @@ cvar_t	*log_stats;
 cvar_t	*developer;
 cvar_t	*timescale;
 cvar_t	*fixedtime;
-cvar_t	*logfile_active;	// 1 = buffer log, 2 = flush after each print
+static cvar_t	*logfile_active;	// 1 = buffer log, 2 = flush after each print
 cvar_t	*showtrace;
 cvar_t	*dedicated;
 
-FILE	*logfile;
+static FILE	*logfile;		// qconsole.log (Com_QconsoleLog)
 
 int			server_state;
 
@@ -133,8 +133,8 @@ Every print ends here. The console and the log file are sinks of the log (kplog.
 */
 void Com_PrintText (int area, int level, int flags, char *msg)
 {
-	if (level >= LL_INFO && SV_DemoRewinding ())
-		return;		// a demo being wound back prints only warnings and errors (cl_demoplay.c)
+	if (level >= LL_INFO && KPLog_Quiet ())
+		return;		// a demo being wound back prints only warnings and errors (sv_demo.c)
 
 	if (rd_target)
 	{
@@ -147,27 +147,36 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 		return;
 	}
 
-	KPLog_Print (area, level, flags, msg);
+	KPLog_Print (area, level, flags, msg);		// the ring, the console and qconsole.log (Com_QconsoleLog)
 		
 	// also echo to debugging console
 	if (level <= LL_INFO)
 		Sys_ConsoleOutput (msg);
+}
 
-	// logfile (Quake II's qconsole.log, kept for old scripts; log_file is the structured log)
-	if (logfile_active && logfile_active->value && level <= LL_INFO)
+/*
+=============
+Com_QconsoleLog
+
+The log's text sink: Quake II's qconsole.log (the logfile cvar), kept for old scripts; log_file is the structured log.
+Every print that reaches the log, as printed, info or more severe; opened on the first one
+=============
+*/
+static void Com_QconsoleLog (int level, const char *text)
+{
+	char	name[MAX_OSPATH + 16];
+
+	if (!logfile_active->value || level > LL_INFO)
+		return;
+	if (!logfile)
 	{
-		char	name[MAX_OSPATH + 16];
-		
-		if (!logfile)
-		{
-			Com_sprintf (name, sizeof(name), "%s/qconsole.log", FS_Gamedir ());
-			logfile = FS_fopen (name, "w");
-		}
-		if (logfile)
-			fprintf (logfile, "%s", msg);
-		if (logfile_active->value > 1)
-			fflush (logfile);		// force it to save every time
+		Com_sprintf (name, sizeof(name), "%s/qconsole.log", FS_Gamedir ());
+		logfile = FS_fopen (name, "w");
 	}
+	if (logfile)
+		fprintf (logfile, "%s", text);
+	if (logfile_active->value > 1)
+		fflush (logfile);		// force it to save every time
 }
 
 /*
@@ -946,6 +955,7 @@ void Qcommon_Init (int argc, char **argv)
 	timescale = Cvar_Get ("timescale", "1", 0);
 	fixedtime = Cvar_Get ("fixedtime", "0", 0);
 	logfile_active = Cvar_Get ("logfile", "0", 0);
+	KPLog_SetTextSink (Com_QconsoleLog);
 	Com_LogInit ();		// the log's cvars and settings (the configs and +set have run)
 	showtrace = Cvar_Get ("showtrace", "0", 0);
 #ifdef DEDICATED_ONLY
