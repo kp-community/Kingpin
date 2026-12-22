@@ -1046,12 +1046,13 @@ static byte *bspx_file (int lumplen, const byte *tail, int taillen, bspinfo_t *i
 	return b;
 }
 
-// a directory of count entries, written into d: the entries' names are "LUMP0", "LUMP1"..., each at offset 160 with length 4
+// a directory that says it has count entries and holds the first `entries` of them, written into d: the names are "L0",
+// "L1"..., each lump at offset 160 with length 4; its size in bytes
 static int bspx_dir (byte *d, int count, int entries)
 {
 	int		i;
 
-	memcpy (d, "BSPX", 4);
+	set_ident (d, "BSPX");
 	put_int (d, 4, (unsigned int)count);
 	for (i = 0; i < entries; i++)
 	{
