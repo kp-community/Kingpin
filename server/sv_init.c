@@ -57,13 +57,7 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 	snprintf (sv.configstrings[start+i], sizeof(sv.configstrings[i]), "%s", key);
 
 	if (sv.state != ss_loading)
-	{	// send the update to everyone
-		SZ_Clear (&sv.multicast);
-		MSG_WriteChar (&sv.multicast, svc_configstring);
-		MSG_WriteShort (&sv.multicast, start+i);
-		MSG_WriteString (&sv.multicast, name);
-		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
-	}
+		SV_SendConfigstring (start+i, name);
 
 	return i;
 }
@@ -189,6 +183,7 @@ int SV_SkinIndex (int modelindex, char *name)
 		MSG_WriteString (&sv.multicast, skins);
 		MSG_WriteByte (&sv.multicast, len);
 		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+		SV_KpnpConfigstring (CS_MODELSKINS+modelindex);
 	}
 
 	return i;
