@@ -212,6 +212,12 @@ static void Enqueue (netsrc_t to, netadr_t from, const void *data, int length)
 	queued++;
 }
 
+// a datagram the client reads as if from from (host_spoof)
+void Host_QueueForClient (netadr_t from, const void *data, int length)
+{
+	Enqueue (NS_CLIENT, from, data, length);
+}
+
 // a datagram between the server and a scripted client arrives: the client is handed one the server sent, the
 // server's queue gets one the client sent
 static void Deliver (qboolean s2c, int client, netadr_t from, const void *data, int length)

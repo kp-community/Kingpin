@@ -119,6 +119,7 @@ void	Svrec_Trace (const char *text);						// a trace line (gitrace.c); also befo
 int		Host_Impair (const char *line);	// a net line of the scenario; false: not one
 int		Host_NextHeld (void);			// when the next held datagram is due (INT_MAX: none)
 void	Host_Release (int now);			// delivers the held datagrams due by now
+void	Host_QueueForClient (netadr_t from, const void *data, int length);	// the client reads it as if from from
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);

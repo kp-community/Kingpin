@@ -3702,6 +3702,33 @@ def kpnp_print_spoof() -> Scene:
 
 
 @scene
+def kpnp_table_bound() -> Scene:
+    """The client's bound on a server's table: from the second level on the server declares kp.models with more
+    entries than the client holds (host_kpnp_widen, a setting of the host that widens one table the server declares).
+    The client refuses that level with a line naming the table and leaves; the first level is played as usual."""
+    s = new(kpnp_table_bound)
+    s.kpnp, s.twin = True, False
+    s.cl(5, 'set host_kpnp_widen "kp.models 1024"')
+    s.sv(ENTER + 10, "changemap", MAP)
+    s.prints.append("kp.models has 1024 entries, the most held is 256")
+    return s
+
+
+@scene
+def kpnp_sound_pitch() -> Scene:
+    """The client's bound on a sound's pitch: a sound of a few samples on the voice channel with the time offset
+    -0.00001 (voice_test 0.00001 has the server give every voice sound that pitch), closer to 0 than protocol 32's
+    smallest step. The client plays it without a pitch change, as protocol 32's byte gives, and stays in the game."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_sound_pitch)
+    s.home_files["sound/gen/short.wav"] = wav(ms=2)
+    s.cl(5, "set voice_test 0.00001")
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(ENTER, "sound", k, 2, "gen/short.wav", 1, 1, 0)
+    return s
+
+
+@scene
 def kpnp_rcon() -> Scene:
     """An rcon command on a KPNP connection reaches this server (its password goes to the address of the server the
     client is connected to): the server runs echo and the output comes back as a print."""

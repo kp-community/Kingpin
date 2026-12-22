@@ -310,7 +310,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
 | `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
-| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
+| `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes; `host_spoof ADDRESS WORD TEXT`, which puts a connectionless datagram `WORD`, new line, `TEXT`, new line in the client's queue as if from ADDRESS |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
 | `host/frameevents.c` | the console command `host_frameevents`: two recording observers of the client's frame events (`client/kpframe.h`), for the frame event scenes; `host_hudreassemble` asks for a reassembly of the asset sources from the next `HudDrawing` |
 | `loaders/assets.c` | the host's asset sources (`qcommon/kpassets.h`): a registration of its own and a memory source of named assets, which the loader cases lay over a case's folder (`assets=SPEC`, see "The loader tests") and a server scenario's `assets` line lays before the server starts |
@@ -322,6 +322,8 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/clscenes.py` | the client scenes (see "The client scenes") |
 | `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
+| `host/kpnp.rules` | the intended differences between a KPNP scene's client-state log and its protocol 32 twin's (see "The KPNP scenes") |
+| `host/kpnptables.c` | in a build with libkpnp, the tables the server declares as the host has them: `host_kpnp_widen "NAME ENTRIES"` widens one (the scene `kpnp_table_bound`) |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
 
@@ -452,6 +454,9 @@ tick 1234 state=8 time=8755 lerp=0.55 pred_org=... view_org=... view_ang=... ref
   out-of-band one), `out` one it sent: its header, the first 16 hex digits of its SHA-256 and, with a move, the move
   command. In what the client sends (`out` and `out oob`) the digits of the userinfo `ver` (the client's release,
   `\ver\122`) are `#`s, so a release or a branch with another release number gives the same log.
+- `kpkt in` and `kpkt out` are the datagrams of a KPNP connection in place of `pkt` and `out`: the length and a hash of
+  the flags byte and the sequence (the connection identifier between them is random). They are kept with the
+  datagrams, in no state hash (see "The KPNP scenes").
 - `tick` follows each frame: the client's time, the interpolation fraction, the predicted origin and angles, the
   prediction error and step, the view, and the null renderer's section hashes of the frame drawn (as in the digest).
   It is what the client computes in floating point from the state. The null renderer writes the release the client
@@ -529,7 +534,8 @@ cl 140 +forward
   spawn, before the client is in, so what it spawns is in the baselines; the client enters the game at frame 3. A
   map's lines go in the order of their frames; `changemap` ends the map and the lines after it belong to the next.
   The verbs: `spawn N MODEL X Y Z`, `remove N`, `set N FIELD VALUE...` (`origin`, `angles`, `model`, `frame`, `skin`,
-  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound), `part I MODEL SKIN`), `glide N DX DY DZ DPITCH DYAW DROLL
+  `effects`, `renderfx`, `renderfx2`, `alpha`, `scale`, `sound` (its loop sound), `part I MODEL SKIN`, `lighting [I [J
+  [K]]]` (the indexes of its directional lights, 0 to 1022; none for no lights)), `glide N DX DY DZ DPITCH DYAW DROLL
   FRAMES` (moves and turns an entity a step each frame), `cs NAME I STRING` (`name`, `density`, `fogval`, `density2`,
   `fogval2`, `sky`, `statusbar`, `light`, `sound`, `general`), `model NAME`, `image NAME`, `print LEVEL TEXT`, `cprint TEXT`,
   `flood SLOT COUNT TEXT` (COUNT, 1 to 200, `cprint` lines to client SLOT in one frame), `center TEXT`, `layout TEXT`,
@@ -620,6 +626,33 @@ fixed model of two pieces, four points, two frames and one join (with models it 
 renderer does). The scenes `pose_server_entity`, `pose_shared`, `pose_refusals`, `pose_paused`, `pose_stereo`, `pose_anim_zero`
 and `pose_no_slot` use them.
 
+### The KPNP scenes
+
+The `kpnp_*` scenes play the engine's own client against its own server over KPNP (KP-RFC 0003) in one process; they
+are registered only in a build with libkpnp. Each is played with two client slots, `deathmatch 1`, `sv_kpnp 1`,
+`net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's) and `cl_kpnp 1` (`play.py`'s
+`KPNP_SERVER`), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
+the connection really was KPNP. Unless a scene says otherwise (`Scene.twin`), it is played once more with `cl_kpnp 0`,
+its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/kpnp.rules`, the intended differences
+(A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and two
+fields protocol 32 sends in coarser steps (`within N KEY`: the scale and the view offset). Any other difference fails
+the scene. A `kpkt` line is a datagram line, in no state hash: its length follows the release text the connection's
+first datagram carries, so a release, a downstream build's name or a libkpnp pin that changes only sizes moves no hash.
+`play.py explain --scene kpnp_...` compares the KPNP play with the protocol 32 play of the build at the hash file's
+commit, so the rules above apply to its report too.
+
+| Scene | What |
+|---|---|
+| `kpnp_entities` | entities: spawned with the map and in the game, moving, turning and animating, a model and a skin that change, fading and growing, removed and spawned again under the same number, model parts, directional lights |
+| `kpnp_player` | the player walks, jumps, crouches and turns; the client's prediction misses nothing on a level floor |
+| `kpnp_effects` | sounds from an entity, from the player and at a position; a temporary entity; muzzle flashes |
+| `kpnp_hud` | prints of each level, centre prints, the layout, the inventory, the stats, the status bar, a chat line, configuration strings set during the level |
+| `kpnp_stuff` | a stuffed message: the say comes back as chat, the bind and the exec are discarded with a line, the sound is registered (no twin: protocol 32's client runs the bind and the exec) |
+| `kpnp_print_spoof` | a refusal print from another address while the client connects (`host_spoof`): the text is shown and the client enters the game over KPNP |
+| `kpnp_rcon` | an rcon command on a KPNP connection reaches the server and its output comes back |
+| `kpnp_table_bound` | the client's bound on a server's table: from the second level on the server declares `kp.models` wider than the client holds (`host_kpnp_widen`); the client refuses the level with a line and leaves (no twin) |
+| `kpnp_sound_pitch` | the client's bound on a sound's pitch: a voice sound of a few samples with the time offset -0.00001 (`voice_test`) is played unpitched |
+
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
 changes. Keep to well-formed messages within the protocol's limits, as a game sends them.
@@ -687,10 +720,13 @@ expect 1 spawned at 1500
   three `disconnect` datagrams), `handshake` (it writes a line `hs` with the reliable datagrams it was sent from its
   `new` to its `precache` and a hash of the configstrings and baselines in them), `rejoin=T` (after leaving it joins
   again at T, from the same address with the same qport; T is later than LEAVE, which is not 0), `cmp` (it adds the
-  connect word `cmp=1`), `fps` and `fps=N` (it adds kpded2's connect word `fps`, and when the server stuffs its
-  rate, `\x7Fp fps R`, it asks with its next datagram for N updates a second, or for R with `fps` or an N above R, by
-  the string command `\x7fp upd N`, as the engine's client does) and `kpnp` (it asks for KPNP, KP-RFC 0003, with its
-  connect word, through libkpnp's client; refused by a host built without libkpnp, see below).
+  connect word `cmp=1`), `fps` and `fps=N` (it adds kpded2's connect word `fps`, and when the server stuffs its rate,
+  `\x7Fp fps R`, it asks with its next datagram for N updates a second, or for R with `fps` or an N above R, by the
+  string command `\x7fp upd N`, as the engine's client does) and `kpnp` (it asks for KPNP, KP-RFC 0003, with its connect
+  word, through libkpnp's client; refused by a host built without libkpnp, see below). With `kpnp`, also: `view=N` (it
+  states that it holds N entities), `idle` (it sends no command), `garble` (the first INPUT it sends carries a count of
+  commands the protocol does not allow) and `forbid` (its commands `score 7` and `invuse 7` leave as `begin 7`, the
+  second behind a byte above 0x7e, which libkpnp's client does not send itself).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6. The stub game counts
@@ -706,9 +742,16 @@ expect 1 spawned at 1500
   `spawned`) at that time; `svplay.py` checks it (a client that has no record is `free`).
   `expect N sent "TEXT"`: a connectionless datagram to client N starts with TEXT, `expect N repeated "TEXT"`: more
   than one does and they are all the same (an answer sent again), `expect N kpnp "TEXT"`: a `kpnp N` line of the log
-  starts with TEXT, `expect con "TEXT"`: a console line holds TEXT, and `expect N got "TEXT"`: a datagram of client
+  starts with TEXT, `expect N nokpnp "TEXT"`: none does, `expect N kpnp_count "TEXT" C`: exactly C
+  do, `expect N kpnp_order "TEXT"...`: lines start with each TEXT in that order (others may lie between), `expect con
+  "TEXT"...`: a console line holds every TEXT, `expect nocon "TEXT"...`: none does, `expect log "TEXT"...` and
+  `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
+  from its name on: the server's `kpnp.closed` is there and never on the console), and `expect log_count C
+  "TEXT"...`: exactly C events hold every TEXT, and `expect N got "TEXT"`: a datagram of client
   N's connection (not a connectionless one) holds TEXT, all as the log writes them (`\x0a` is a new line);
-  `expect nocon "TEXT"`: no console line holds TEXT. `expect N gaps`: client N is not held to the datagram in every
+  `expect nocon "TEXT"`: no console line holds TEXT. A client with the
+  option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
+  "accepted"`. `expect N gaps`: client N is not held to the datagram in every
   ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log has `suppress`
   above 0 (the server held back frames to a client whose rate was too low).
 - `net KIND DIRECTION CLIENT POSITIONS`: an impairment of the datagrams of scripted client CLIENT in one direction,
@@ -756,9 +799,14 @@ it is answered (the scenarios so far are answered at once, so it never does).
 
 A client with the option `kpnp` (`server/svkpnp.c`) adds the connect word libkpnp's client gives it to its connect
 request and hands the answer to the library: accepted as a KPNP client, its datagrams both ways are the library's from
-then on, and it enters each level it is sent. It goes no further (a KPNP client is not spawned yet) and leaves with
-its CLOSE. Each thing its library tells it (accepted, connected, the level, ready, closed with the reason) is a `kpnp`
-line of the log. A server closing with "connect again" (a `map`) sends it back to the challenge. The host and
+then on (`kin` and `kout` lines of the log). It binds the engine's four classes, enters each level it is sent, and once
+in the game sends its input file's moves as commands and its console and userinfo lines; it leaves with its CLOSE. It
+reads every snapshot, event and unit of game bytes, and each thing its library tells it is a `kpnp` line of the log:
+`accepted`, `connected`, `level`, `class`, `table`, `tableset`, `ready`, `snap` (the tick, the newest command the
+server applied, the entities and the player's origin), `stats`, `seen` and `gone` (an entity entering or leaving its
+snapshots), `event sound`, `legacy` (a unit of protocol 32 messages), `diag`, `kpnp_stats` (its connection's counters
+and diagnostics, at the end), `closed` with the reason, and `fault` (something the server sent that it should not
+have). A server closing with "connect again" (a `map` or `gamemap`) sends it back to the challenge. The host and
 `kpsvclient` are built with libkpnp when the build names one (`KP_KPNP_DIR`, see the README); without it
 `server/svkpnp_null.c` refuses the option and the `kpnp_*` scenarios are not registered with CTest.
 
@@ -816,15 +864,22 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `fps_events` | a client sent 10 frames a second on a server at 40; in frames it is not sent the game teleports the player and gives an entity with no model, effect or sound an event: both events reach the client in its next frame (the wire log) |
 | `fps_mixed_ring` | eight places, six clients sent 40 frames a second and one sent 10 whose datagrams arrive 900 ms late, among 48 entities: no delta base was overwritten in the entity states the frames share (`expect nocon "delta base for"`), every client stays |
 | `fps_serverrecord` | `serverrecord` on a server at 40 frames a second: the demo holds every server frame, the server's rate first; its hash is in the hash file |
-| `kpnp_join` | with `sv_kpnp 1` a client asks for KPNP and is accepted, says hello, is sent the level and enters it, beside a protocol 32 client; it leaves with its CLOSE and its slot is free at once |
+| `kpnp_join` | with `sv_kpnp 1` a client asks for KPNP and is accepted, says hello, is sent the level, enters it and is spawned, beside a protocol 32 client; it leaves with its CLOSE and its slot is free at once |
 | `kpnp_loss` | a KPNP client's first datagram is lost, and some of the server's to it are lost, repeated and swapped; it still reaches the level |
 | `kpnp_kick` | the operator kicks a KPNP client: its connection is closed as removed, with the kick's text |
-| `kpnp_map_change` | a KPNP client stays through `gamemap` and is sent the new level; after `map` it is told to connect again, and does |
+| `kpnp_map_change` | a KPNP client in the level through `gamemap` and `map`: each time its connection is closed with "connect again", and it connects again, is sent the new level and is spawned; the server's `kpnp.closed` event says so twice |
 | `kpnp_timeout` | with the timeout at four seconds, a KPNP client that sends no commands stays for eight |
 | `kpnp_lost_answer` | the answer to a KPNP client's connect request is lost; asked again inside the reconnect limit, the server answers with the same identifier |
 | `kpnp_never_heard` | none of an accepted KPNP client's datagrams arrives: after five seconds the connection is given up and the slot freed |
 | `kpnp_repeat` | every answer to a KPNP client is lost and it keeps asking: each repeat gets the same answer, but its HELLO is due ten seconds after the first, when the slot is freed |
 | `kpnp_refused` | the library accepts a KPNP client and the game refuses it: the connection is cancelled and the client is sent the game's reason |
+| `kpnp_play` | a KPNP client and a protocol 32 client play together: the KPNP client sees the other player, the door and the entities, hears the sounds, reads the prints, the status bar's entry and the stats, and leaves with its CLOSE; the server's `kpnp.closed` event has reason 0 and no dropped snapshot, held class or fault |
+| `kpnp_input` | a KPNP client sends ten commands with an impulse each among moves, while datagrams are lost, repeated and swapped: each is applied once and in order, and the newest applied command a snapshot carries never goes back |
+| `kpnp_configstring` | a model, a sound and configuration strings the game uses after the client entered reach it as table entries before the snapshot or sound that uses them; a string changed twice arrives twice, in order |
+| `kpnp_signon_cmd` | a KPNP client's command `begin` (protocol 32's sign-on word) reaches no engine or game call; the server stays up and answers `players` |
+| `kpnp_view_cut` | a KPNP client that holds 64 entities is sent none numbered 64 or above, nor a sound from one, and stays; another client is sent both |
+| `kpnp_garbled` | a KPNP client's first INPUT carries a count of commands the protocol does not allow: the connection is closed as a protocol error, the server runs on |
+| `kpnp_overflow` | the game sends a KPNP client more reliable text in one frame than its queue holds: the server drops it, as it does a protocol 32 client, and plays on |
 
 ## The server log
 
@@ -927,7 +982,7 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 
 | Command | What |
 |---|---|
-| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE] [--set NAME VALUE]...` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`); `--set` plays them with a further setting, written to the new home folder's `config.cfg` (the command line has no room for more in some scenarios): with `--set sv_kpnp 1` every scenario must give its hashes but where a status reply carries the key `kpnp` |
+| `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S] [--game-library FILE] [--set NAME VALUE]... [--drop-kpnp]` | checks the scenarios; `--bless` writes the hash files once the checks above hold; `--game-library` plays them against that game library (`kphost --game-library`); `--set` plays them with a further setting, written to the new home folder's `config.cfg` (the command line has no room for more in some scenarios): with `--set sv_kpnp 1` every scenario must give its hashes but where a status reply carries the key `kpnp`; `--drop-kpnp` leaves that key out of the plays' logs, so that they meet the hashes of the plays without (it cannot bless) |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
 | `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |

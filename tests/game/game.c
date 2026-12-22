@@ -347,7 +347,7 @@ static void Scene_Set (int argc, char **argv)
 	entity_state_t	*s;
 	const char		*field;
 
-	if (argc < 6)
+	if (argc < 5)
 		Scene_Error ("too few words for", "set");
 	ent = Scene_Entity (argv[3]);
 	s = &ent->s;
@@ -384,6 +384,14 @@ static void Scene_Set (int argc, char **argv)
 		memset (s->model_parts[i].skinnum, Scene_Int (argv[7], 0, 255), sizeof(s->model_parts[i].skinnum));
 		if (s->num_parts < i + 1)
 			s->num_parts = i + 1;
+	}
+	else if (!strcmp (field, "lighting") && argc <= 5 + MAX_MODEL_DIR_LIGHTS)
+	{
+		int		i;
+
+		s->model_lighting.num_dir_lights = argc - 5;
+		for (i = 0; i < argc - 5; i++)
+			s->model_lighting.light_indexes[i] = Scene_Int (argv[5 + i], 0, 1022);
 	}
 	else
 		Scene_Error ("not a field set takes, or not its number of values:", field);
