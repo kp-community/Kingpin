@@ -115,6 +115,31 @@ class Cldiff(LogTest):
         assert verdict == "DIFFERENT", out
         assert any(line.startswith("stale rule (line 2): only-a cs 99") for line in out), out
 
+    def test_within(self) -> None:
+        """a "within" rule allows values no further apart than its N, a vector's number by number; else it is stale"""
+        rules = "within 0.5 field e.origin # rounded" + chr(10)
+        verdict, out = self.run_diff(BASE.replace("e 1 origin=1,2,3", "e 1 origin=1.25,2,2.5"), rules)
+        assert verdict == "EXPECTED", out
+        assert not any(line.startswith("stale rule") for line in out), out
+        verdict, out = self.run_diff(BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2,4"), rules)
+        assert verdict == "DIFFERENT", out
+        assert any(line.startswith("DIFFERENT e 1.origin: 1,2,3 in A, 1,2,4 in B") for line in out), out
+        verdict, out = self.run_diff(BASE.replace("e 1 origin=1,2,3", "e 1 origin=1,2"), rules)
+        assert verdict == "DIFFERENT", out
+        verdict, out = self.run_diff(BASE, rules)
+        assert verdict == "SAME", out
+        assert any(line.startswith("stale rule (line 1): within field e.origin") for line in out), out
+        (self.dir / "rules").write_text("within x field e.origin # no number" + chr(10))
+        with self.assertRaises(SystemExit):
+            cldiff.read_rules(self.dir / "rules")
+
+    def test_kpkt_in_no_hash(self) -> None:
+        """a KPNP datagram's line is a datagram: in no state hash"""
+        a = cldiff.state_hashes(self.log("a.clrec", BASE))
+        kpkt = "c 10" + chr(10) + "kpkt in len=60 head=1a2b" + chr(10)
+        b = cldiff.state_hashes(self.log("b.clrec", BASE.replace("c 10" + chr(10), kpkt)))
+        assert a == b
+
     def test_rule_needs_reason(self) -> None:
         (self.dir / "rules").write_text("changed field e.frame\n")
         with self.assertRaises(SystemExit):
