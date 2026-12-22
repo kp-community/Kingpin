@@ -1952,6 +1952,136 @@ def frame_events_scene_unrecorded() -> Scene:
     return s
 
 
+# ---- entity pose data (client/kppose.c; host_pose: host/posetest.c) ----
+
+
+def pose_line(
+    scenes: int, *, added: int | None = None, posed: int = 0, refused: int = 0, eyes: int = 0, wrong: int = 0
+) -> str:
+    """host_pose's summary of an interval: the registrant was called at `scenes` SceneAssembled events (`eyes` of them a
+    second eye's), added a pose in each (`added`, the scenes by default), made `posed` entries follow a pose, had
+    `refused` calls that must be refused refused, found `wrong` calls that did not do what they must, and the calls
+    from the command itself, outside the scene events, were all refused (outside 0)."""
+    return (
+        f"host_pose scenes {scenes} eyes {eyes} added {scenes if added is None else added} posed {posed} "
+        f"refused {refused} wrong {wrong} outside 0"
+    )
+
+
+@scene
+def pose_server_entity() -> Scene:
+    """A posed server entity: the registrant host_pose registers adds a pose of two pieces in every scene and makes the
+    first server entity follow it from its first piece. The renderer gets the scene's poses before each frame and the
+    entity's anim carries the reference (the hash covers both)."""
+    s = new(pose_server_entity, frames=400)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.cl(300, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints += [pose_line(50, posed=50), pose_line(100, posed=100)]
+    return s
+
+
+@scene
+def pose_shared() -> Scene:
+    """One pose shared by two entries: both server entities follow the pose added in the scene, one from its first
+    piece and the other from its second; the renderer gets one pose and two references."""
+    s = new(pose_shared, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.sv(0, "spawn", 4, BOX, 190, 128, 0)
+    s.cl(150, "host_pose shared")
+    s.cl(200, "host_pose")
+    s.prints.append(pose_line(50, posed=100))
+    return s
+
+
+@scene
+def pose_refusals() -> Scene:
+    """Calls that must be refused: outside the scene events (the command's own calls, with no registrant and with one)
+    and, in each scene, with arguments the header does not allow (no pose, no pieces, too many pieces, a flag that is
+    not defined, an entry, pose or first piece that is not there). Each is refused and the valid pose beside them is
+    taken."""
+    s = new(pose_refusals, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(20, "host_pose")  # (before any registrant: the calls from the command alone)
+    s.cl(150, "host_pose bad")
+    s.cl(200, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints += [pose_line(0), pose_line(50, posed=50, refused=550)]
+    return s
+
+
+@scene
+def pose_paused() -> Scene:
+    """A paused game resends: while it is paused no scene is built, and the renderer is given the last scene's poses
+    again before each frame it draws (the hash covers them); the registrant is not called until the game goes on."""
+    s = new(pose_paused, frames=400)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.cl(210, "pause")
+    s.cl(211, "host_pose")
+    s.cl(260, "host_pose")
+    s.cl(270, "pause")
+    s.cl(271, "host_pose")
+    s.cl(320, "host_pose")
+    s.prints += [
+        pose_line(50, posed=50),
+        pose_line(10, posed=10),  # the pause comes in the 11th frame: no scene in it
+        pose_line(0),
+        pose_line(1, posed=1),
+        pose_line(49, posed=49),
+    ]
+    return s
+
+
+@scene
+def pose_stereo() -> Scene:
+    """A stereo frame has two scenes and the registrant poses each, here with a lighting origin: each eye's scene has
+    its pose and its reference."""
+    s = new(pose_stereo, frames=200)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(20, "set cl_stereo 1")
+    s.cl(30, "host_pose light")
+    s.cl(100, "host_pose")
+    s.prints.append(pose_line(140, posed=140, eyes=70))  # each of the 70 frames of the interval, one scene per eye
+    return s
+
+
+@scene
+def pose_unposed() -> Scene:
+    """An entry set back to anim 0 is unposed: the registrant poses the first server entity and sets its anim back to 0
+    in the same call; the renderer's list has the entity with no pose reference."""
+    s = new(pose_unposed, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(150, "host_pose unpose")
+    s.cl(200, "host_pose")
+    s.prints.append(pose_line(50, posed=50))
+    return s
+
+
+@scene
+def pose_no_slot() -> Scene:
+    """KP_SceneEntityPose is refused while the renderer has no SetEntityPoses: the pose is added, the entity follows
+    none and keeps its animation request, and the renderer is given no poses."""
+    s = new(pose_no_slot, frames=300)
+    s.sv(0, "model", BOX)
+    s.sv(0, "spawn", 3, BOX, 160, 40, 0)
+    s.cl(140, "host_pose noslot")
+    s.cl(150, "host_pose one")
+    s.cl(200, "host_pose")
+    s.never.append("host_pose usage")
+    s.prints.append(pose_line(50, refused=50))
+    return s
+
+
 @scene
 def frame_events_hud() -> Scene:
     """The client's HudDrawing event: the two observers of host_frameevents each draw a fill in it, B's before the

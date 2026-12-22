@@ -70,6 +70,17 @@ The first module's frame event also has a SceneAssembled call that reads each of
 `KP_SceneEntityCount` and `KP_SceneEntity` (with its info) and calls `KP_SceneEntityHide` with no entry, which does
 nothing: a link check, so that the build shows the three compile and link for a module; no test reads the result.
 
+With entity pose data the first module also calls the point. In `MapRegistering` it registers the replay tests' `models/gen/box.md2`,
+tests the renderer's slots as `DOWNSTREAM.md` says (within `re.size`, not NULL), asks `re.ModelPosePoints` for the model and gives
+`re.SetModelPoseBinding` a binding of each point to its own piece, which must be kept, and one made for another handle, which must
+be refused (`downstream: example pose binding 1` and `stale 0`; the
+pose lines are not calls of the order check). In `SceneAssembled` it adds an entry of its own, poses it with a pose of one piece (`KP_ScenePoseAdd`,
+`KP_SceneEntityPose`) and sends a pose with no pieces, which must be refused (`example pose scene posed 1 refused 1`, once). The
+tests read the pose lines apart from the calls: `downstream.engine` and `downstream.engine_gl` require the map registration's two
+lines, and the scene line if a scene was built (the demo of one map may build none); a build without modules prints none.
+`downstream.engine_gl` needs the real renderer's slots, which the null renderer's own stand in for in `downstream.engine`
+(a fixed model of two pieces, four points and one join).
+
 The second module also registers a screen layer, a line of the Options menu that pushes it and a line of Customize Controls
 for a key held down (`+example_zoom` and `-example_zoom`, commands of its own) in `Startup`, and leaves all three at
 `Shutdown`. `downstream.dedicated` and `downstream.engine` read the same `last-run.log` and check that upstream's line

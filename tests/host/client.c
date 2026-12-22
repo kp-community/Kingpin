@@ -267,6 +267,7 @@ void VID_Init (void)
 	Assets_AddCommands ();
 	Host_FrameEventsInit ();
 	Host_ScreenLayersInit ();
+	Host_PoseTestInit ();
 
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);

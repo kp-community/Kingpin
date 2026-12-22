@@ -30,11 +30,15 @@ See the GNU General Public License for more details.
  * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
  * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned; the places
  * setgame_gamefolder and setgame_sourceschanged make it change the game folder from there, which upstream refuses too
- * (the line says 0 when the folder is as it was).
+ * (the line says 0 when the folder is as it was). With entity pose data it also poses an entry of its own in
+ * SceneAssembled with a one-piece pose and sends one pose that must be refused, and in MapRegistering asks the renderer for
+ * a model as a frame shows it and gives it a binding of each point to its own piece, and a binding for another handle,
+ * which must be refused: each prints one "downstream: example pose" line.
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
 #include "client/client.h"	// every point the engine offers, with its KP_HAVE_ macro (KP-RFC 0001 section 4.4)
+#include <stdlib.h>
 
 static void EXAMPLE_Hello_f (void)
 {
@@ -238,6 +242,87 @@ static const kpassetsources_t	EXAMPLE_AssetSources = { KPASSETSOURCES_INIT,
 	.AssetSourcesAssembling = EXAMPLE_AssetSourcesAssembling };
 #endif
 
+#ifdef KP_HAVE_ENTITY_POSE_DATA
+#define EXAMPLE_POSE_MODEL	"models/gen/box.md2"
+
+static struct model_s	*EXAMPLE_PoseModel;		// registered in the map registration; its handle lasts as long as the model does
+
+// one piece that leaves the model where it is
+static const float	EXAMPLE_PosePiece[1][3][4] = { { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } } };
+
+// the binding of each of the model's points to its own piece alone, from what the query gives
+static int EXAMPLE_PoseBinding (const rpose_points_t *points, unsigned handle)
+{
+	rpose_binding_t	binding = { .size = (int)sizeof(binding) };
+	unsigned char	(*pieces)[4] = calloc ((size_t)points->num_points, sizeof(*pieces));
+	unsigned char	(*weights)[4] = calloc ((size_t)points->num_points, sizeof(*weights));
+	int				i, kept = 0;
+
+	if (pieces && weights)
+	{
+		for (i = 0; i < points->num_points; i++)
+		{
+			pieces[i][0] = points->piece[i] < 0 ? 0 : (unsigned char)points->piece[i];
+			weights[i][0] = 255;
+		}
+		binding.handle = handle;
+		binding.num_points = points->num_points;
+		binding.pieces = pieces;
+		binding.weights = weights;
+		kept = re.SetModelPoseBinding (EXAMPLE_PoseModel, &binding);
+	}
+	free (pieces);
+	free (weights);
+	return kept;
+}
+
+// a module tests the renderer's slots as DOWNSTREAM.md says: within re.size and not NULL
+static void EXAMPLE_PoseMapRegistering (void)
+{
+	rpose_query_t	query = { .size = (int)sizeof(query) };
+	rpose_points_t	points = { .size = (int)sizeof(points) };
+
+	if (!re.RegisterModel)
+		return;		// no renderer
+	if (re.size < (int)REFEX_END (refexport_t, ModelPosePoints) || !re.SetModelPoseBinding || !re.ModelPosePoints)
+	{
+		Com_Printf ("downstream: example pose slots absent\n");
+		return;
+	}
+	EXAMPLE_PoseModel = re.RegisterModel (EXAMPLE_POSE_MODEL);
+	query.model = EXAMPLE_PoseModel;
+	if (!re.ModelPosePoints (&query, &points))
+	{
+		Com_Printf ("downstream: example pose points refused\n");
+		return;
+	}
+	Com_Printf ("downstream: example pose binding %d\n", EXAMPLE_PoseBinding (&points, points.handle));
+	Com_Printf ("downstream: example pose stale %d\n", EXAMPLE_PoseBinding (&points, points.handle + 1));
+}
+
+// an entry of the module's own follows a pose, and a pose without pieces is refused; the line is printed once
+static void EXAMPLE_PoseScene (void)
+{
+	static int		told;
+	kppose_t		pose = { KPPOSE_INIT, .num_pieces = 1, .pieces = EXAMPLE_PosePiece };
+	kppose_t		none = { KPPOSE_INIT };
+	entity_t		ent;
+	int				posed, refused;
+
+	if (told || !EXAMPLE_PoseModel)
+		return;
+	memset (&ent, 0, sizeof(ent));
+	ent.model = EXAMPLE_PoseModel;
+	ent.scale = 1;
+	if (!KP_SceneAddEntity (&ent))
+		return;
+	posed = KP_SceneEntityPose (KP_SceneEntityCount () - 1, KP_ScenePoseAdd (&pose), 0);
+	refused = !KP_ScenePoseAdd (&none);
+	told = 1;
+	Com_Printf ("downstream: example pose scene posed %d refused %d\n", posed, refused);
+}
+#endif
+
 #ifdef KP_HAVE_FRAME_EVENTS
 // does nothing: the test looks at the registration, which upstream removes after the module's Shutdown call
 static void EXAMPLE_FrameDrawn (void *user, const kpframe_t *frame)
@@ -253,6 +338,9 @@ static void EXAMPLE_SceneAssembled (void *user, const kpframe_t *frame)
 	for (i = 0; i < KP_SceneEntityCount (); i++)
 		KP_SceneEntity (i, &info);
 	KP_SceneEntityHide (-1);	// no such entry: ignored
+#ifdef KP_HAVE_ENTITY_POSE_DATA
+	EXAMPLE_PoseScene ();
+#endif
 }
 
 // a reassembly asked for while a frame is drawn is refused
@@ -327,6 +415,9 @@ static void EXAMPLE_MapRegistering (void)
 	Com_Printf ("downstream: example mapregistering\n");
 #ifdef KP_HAVE_ASSET_SOURCES
 	EXAMPLE_ReassembleFrom (EXAMPLE_FROM_MAPREGISTERING, "mapregistering");
+#endif
+#ifdef KP_HAVE_ENTITY_POSE_DATA
+	EXAMPLE_PoseMapRegistering ();
 #endif
 }
 

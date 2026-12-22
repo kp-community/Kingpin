@@ -40,6 +40,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 | Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
 | Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not listings, the game library's search and reads, or links; streamed opens ask the list's folders and packs but not a module's own sources), and moves the list's entries, and has the list assembled again when something on its side changes: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
+| Entity pose data | `client/kppose.h` | `KP_HAVE_ENTITY_POSE_DATA` | A module supplies the pose of a model for scene entries during the scene events, in place of the pose from their animation frames; the renderer checks it against the model and draws the entries with it in every pass. The renderer's `ModelPosePoints` gives the model as a frame shows it, and also where its pieces join: pairs of pieces and the centre of their seam at the frame asked, within the model and with the other models of the body the caller names in `with`; a model it cannot use gives no joins. |
 
 ### Agreed, not yet offered
 
@@ -47,22 +48,6 @@ What upstream and downstreams have agreed for the initial points before their he
 Upstream changes an entry only with an entry in the change section below. When a point is offered, its header carries
 the agreement and the entry here is removed.
 
-**Entity pose data** (`KP_HAVE_ENTITY_POSE_DATA`). A module supplies the pose of a model for an entity in place of the pose the renderer would
-compute from the entity's animation frames.
-
-- The renderer stays in charge of drawing: it asks for the pose, checks what it is given against the model, and draws
-  as it draws any entity.
-- A pose says where each rigid piece or bone of a body has moved: a transform from the model's space in a source
-  frame, the frame the body was frozen in or one that still advances, to the entity's space. One pose may serve the
-  several entities that make up one body, so that a vertex of one model can follow a piece of another.
-- A module may give, for a model, a binding of each vertex to at most four pieces with weights, given once and kept
-  until the asset sources change or the next map registration; without one, each vertex goes with its own piece.
-- The pose may give a lighting origin, which the renderer then uses wherever it lights the entity.
-- The renderer derives normals and culling bounds from the pose, leaving out the parts the entity hides, and uses the
-  pose in every pass that draws the entity.
-- A module that needs the model as a frame shows it (its points, the piece each belongs to, and a handle that changes
-  when the model does) asks for it, whether or not the entity is drawn.
-- Bounds and other geometry of a model at a frame are a separate renderer capability (KP-RFC 0001 section 5.3).
 
 ## Build entry
 
@@ -172,6 +157,30 @@ The renderer's host capabilities gain `REFEX_HOST_AREABYTES`, and `refdef_t` gai
 area bits, read only when the host declares the bit (`ref_gl/ref_ex.h`, `ref_gl/ref.h`). The engine declares it, so a
 module that fills a `refdef_t` of its own with `areabits` set also sets `areabytes`, or zeroes the structure first (0 is
 the 32 bytes of the original game).
+
+Provisional: entity pose data (`client/kppose.h`, `KP_HAVE_ENTITY_POSE_DATA`, reached through `client/client.h`). The header is the
+contract (KP-RFC 0001 section 7.3). It adds to the agreed text: `KP_ScenePoseAdd` and `KP_SceneEntityPose` are called inside
+the frame events (SceneAssembling and SceneAssembled) and refuse at any other time; the lighting origin is a point of the world;
+a posed entry gets neither its scale nor an animation request, and `kpframe.h` now says a module sets `anim` only to 0 or leaves
+the value `KP_SceneEntityPose` set; a model with a skeletal replacement is drawn unposed in this release (`ModelPosePoints`
+refuses it); and the limits (`KP_POSE_MAX_PIECES`, `KP_POSE_MAX_POSES`, `KP_POSE_MAX_SCENE_PIECES`, `KP_POSE_MAX_COORD`,
+`KP_POSE_MAX_SCALE`, one reference for each entry). The extended renderer table gains `SetEntityPoses`, `SetModelPoseBinding` and
+`ModelPosePoints` (`ref_gl/ref_ex.h`, appended after `DrawCharStyle`, frozen from the release that carries them), with the types
+of `ref_gl/rpose.h`.
+
+Entity pose data, where the agreed text differs: "the renderer asks for the pose" became "the pose rides with the scene the
+engine hands over": the client sends the scene's poses through `SetEntityPoses` before each `RenderFrame` and the entry's `anim`
+carries the reference (KP-RFC 0001 section 7.3 already has the scene component carry the request). A binding lasts as long as its
+model stays loaded, not until the asset sources change: every map registration frees the models, so it is freed at a change of
+the asset sources with a map in play too; with no map in play it is kept until the model is loaded again, when the handle it was
+made for refuses it. A module gives its bindings in `MapRegistering`. A pose the renderer refuses for an entry (a check of the header
+fails) draws the entry from its `frame`, `oldframe` and `backlerp`, without the animation request the pose reference replaced.
+`KP_SceneEntityPose` refuses while the renderer has no `SetEntityPoses`, and the entry then keeps its animation request.
+
+Entity pose data: the agreed entry gains where the pieces join, promised on 2026-12-19: the model as a frame shows it also says,
+for the body of the models asked about, which pieces join and where (`rpose_points_t.joins`, with `rpose_query_t.with` naming the
+other models of the body). The agreed entry itself is removed now that the point is offered, so this entry is the record of the
+addition.
 
 Provisional: asset sources (`qcommon/kpassets.h`, `KP_HAVE_ASSET_SOURCES`, reached through `client/client.h`). The header is the
 contract (KP-RFC 0001 section 7.3): the calls, when the list is made, what a source says of an asset, the origin values,

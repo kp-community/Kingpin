@@ -580,6 +580,19 @@ bytes) because `kphost`'s host has `REFEX_HOST_AREABYTES`, as the engine does. `
 --retail-game DIR --out DIR` plays the retail scenes on the QBSP twins of their maps, written into a `pak1.pak` in a
 copy of the game folder under `--out` (never into DIR), and fails a scene whose log shows no twins' pak.
 
+The console command `host_pose` (`host/posetest.c`) is the host's own pose registrant for the entity pose data
+(`client/kppose.h`): `one` registers a registrant that adds a pose of two pieces in every SceneAssembled and makes the first
+server entity follow it, `shared` has every server entity follow the one pose (the first from its first piece, the others from the
+second), `bad` also makes the calls the header refuses (no pose, no pieces, too many pieces, an undefined flag, an entry, pose or
+first piece that is not there), `unpose` sets the posed entry's anim back to 0, `light` gives the pose a lighting origin, `off`
+removes the registrant, and `noslot` and `slot` take `SetEntityPoses` out of the renderer's table and put it back. With no
+argument it prints what happened since the last print (scenes, second eyes, poses added, entries posed, calls refused as they
+must be, calls that did not do what they must, and calls the command itself made from outside the scene events, which must
+all be refused). The null renderer writes `SetEntityPoses` into the `anims` section (each piece, pose and reference as a line of its
+own fields), so a scene's hash covers what the client sends; its `SetModelPoseBinding` and `ModelPosePoints` write their calls into
+`calls` and answer for one fixed model of two pieces, four points, two frames and one join. The scenes `pose_server_entity`,
+`pose_shared`, `pose_refusals`, `pose_paused`, `pose_stereo`, `pose_unposed` and `pose_no_slot` use them.
+
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it
 changes. Keep to well-formed messages within the protocol's limits, as a game sends them.
