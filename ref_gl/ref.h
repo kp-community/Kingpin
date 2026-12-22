@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../game/q_shared.h"
 #include "../qcommon/kplog.h"	// log levels and areas; the renderer defines KPLOG_REF first (it logs through refimport_t)
 #include "ranim.h"
+#include "rpose.h"
 
 #define	MAX_DLIGHTS		32
 #define	MAX_ENTITIES	256		// 128 in the original game; 256 as the community patch. The engine's r_entities; the renderer loops num_entities and sorts up to this many translucent ones
@@ -93,7 +94,7 @@ typedef struct entity_s
 	byte			invisible_objects;		// 0x4C bit flags of MDX sub-objects NOT to draw
 	byte			skinnum_parts[MAX_MODELPART_OBJECTS];	// 0x4D per-object skins of the model part
 	byte			has_parts;				// 0x55 1 when built from a model_part_t
-	unsigned short	anim;					// 0x56 1-based handle of this frame's animation request (ranim.h), 0 = none (was padding)
+	unsigned short	anim;					// 0x56 1-based handle of this frame's animation request (ranim.h), or RPOSE_HANDLE + its pose reference (rpose.h); 0 = none (was padding)
 	model_lighting_t	model_lighting;		// 0x58 directional model lights (140 bytes)
 	float			scale;					// 0xE4 0.0 .. 2.0 (entity_state_t.scale)
 	int				drawn;					// 0xE8 renderer scratch: already drawn in the opaque pass

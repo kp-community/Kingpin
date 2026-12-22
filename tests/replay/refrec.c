@@ -306,6 +306,41 @@ const rr_field_t rr_anim_fields[] =
 	{ NULL }
 };
 
+// one SetEntityPoses piece, pose and reference, and one join of a ModelPosePoints result (rpose.h)
+const rr_field_t rr_pose_piece_fields[] =
+{
+	RRF (rpose_piece_t, m, RR_F32, 12),
+	{ NULL }
+};
+
+const rr_field_t rr_pose_fields[] =
+{
+	RRF (rpose_t, first_piece, RR_I32, 1),
+	RRF (rpose_t, num_pieces, RR_I32, 1),
+	RRF (rpose_t, frame, RR_I32, 1),
+	RRF (rpose_t, oldframe, RR_I32, 1),
+	RRF (rpose_t, backlerp, RR_F32, 1),
+	RRF (rpose_t, flags, RR_I32, 1),
+	RRF (rpose_t, lightorigin, RR_F32, 3),
+	{ NULL }
+};
+
+const rr_field_t rr_pose_ref_fields[] =
+{
+	RRF (rpose_ref_t, pose, RR_I32, 1),
+	RRF (rpose_ref_t, first, RR_I32, 1),
+	{ NULL }
+};
+
+const rr_field_t rr_pose_join_fields[] =
+{
+	RRF (rpose_join_t, a, RR_I16, 1),
+	RRF (rpose_join_t, b, RR_I16, 1),
+	RRF (rpose_join_t, pairs, RR_I32, 1),
+	RRF (rpose_join_t, centre, RR_F32, 3),
+	{ NULL }
+};
+
 static size_t TypeSize (rr_type_t type)
 {
 	switch (type)

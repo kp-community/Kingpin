@@ -45,5 +45,9 @@ extern const rr_field_t	rr_particle_fields[];
 extern const rr_field_t	rr_lightpaint_fields[];
 extern const rr_field_t	rr_lightstyle_fields[];
 extern const rr_field_t	rr_anim_fields[];
+extern const rr_field_t	rr_pose_piece_fields[];
+extern const rr_field_t	rr_pose_fields[];
+extern const rr_field_t	rr_pose_ref_fields[];
+extern const rr_field_t	rr_pose_join_fields[];
 
 #endif

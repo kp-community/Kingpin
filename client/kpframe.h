@@ -54,10 +54,10 @@ See the GNU General Public License for more details.
  *     weapon and the casings (upstream's SceneAssembled registrant); then the entries added in SceneAssembled by the
  *     modules, in the order they registered. The last writer wins.
  *   What a module may change: any member of an entry, to a value this header or the renderer's interface defines for
- *     it; never drawn. It sets anim only to 0, and must when it changes model, and does when its own frame and
- *     oldframe are to count; any other value is ignored (the entry is drawn from its animation request). On an
- *     entry the client added it leaves RF_VIEWERMODEL, RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its
- *     own it sets them as it needs. A model or skin comes from the current renderer. Bits and values this header
+ *     it; never drawn. It sets anim only to 0, or leaves the value KP_SceneEntityPose set (kppose.h), and must set 0
+ *     when it changes model, and does when its own frame and oldframe are to count; any other value is ignored (the
+ *     entry is drawn from its animation request). On an entry the client added it leaves RF_VIEWERMODEL,
+ *     RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its own it sets them as it needs. A model or skin comes from the current renderer. Bits and values this header
  *     and the renderer's interface do not define are upstream's (KP-RFC 0001 section 5.2); an outline, for example,
  *     is a renderer capability to request (section 5.3), not a free bit.
  *   Hide: any registrant may hide any entry, and hidden in the info tells the registrants after it. An entry is not

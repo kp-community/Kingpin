@@ -84,6 +84,7 @@ void	Host_WriteConfigstrings (FILE *f);	// once the client is active: its config
 int		Host_ClientActive (void);
 void	Host_FrameEventsInit (void);	// frameevents.c: the command host_frameevents
 void	Host_ScreenLayersInit (void);	// screenlayers.c: the commands host_layer and host_menuline
+void	Host_PoseTestInit (void);		// posetest.c: the test host's pose registrant and the command that registers it
 
 // ref_null.c: the null renderer; the cvars null_digest and null_trace name the files it writes each frame's section
 // hashes and its sections in full to

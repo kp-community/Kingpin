@@ -17,15 +17,17 @@ See the GNU General Public License for more details.
  * as a module's engine part includes them; every one has an include guard.
  */
 #include "qcommon/qcommon.h"
+#include "client/kppose.h"
 #include "qcommon/kpassets.h"
 #include "client/client.h"
 #include "qcommon/kpmodule.h"
 #include "game/q_shared.h"
 #include "client/client.h"
 #include "qcommon/kpassets.h"
+#include "client/kppose.h"
 #include "qcommon/qcommon.h"
 
 int KP_HeaderTogether (void)
 {
-	return Key_StringToKeynum ("ENTER") + K_ESCAPE + KP_DOWNSTREAM_API_VERSION;
+	return Key_StringToKeynum ("ENTER") + K_ESCAPE + KP_DOWNSTREAM_API_VERSION + KP_HAVE_ENTITY_POSE_DATA;
 }
