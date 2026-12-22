@@ -65,14 +65,18 @@ static void Pose (kppose_t *pose, int light)
 	}
 }
 
-// the server entries a module would pose: the whole models of the server entities
+// the first server entity a scene spawns: 1 is the player and 2 the map's door, a brush model, which has no pieces to pose
+#define FIRST_SCENE_ENTITY	3
+
+// the server entries a module would pose: the whole models of the scene's server entities
 static int ServerEntries (int *list, int max)
 {
 	kpsceneentity_t	info = { KPSCENEENTITY_INIT };
 	int				i, n = 0;
 
 	for (i = 0; i < KP_SceneEntityCount () && n < max; i++)
-		if (KP_SceneEntity (i, &info) && info.kind == KP_SCENE_SERVER && info.part == KP_SCENE_PART_WHOLE)
+		if (KP_SceneEntity (i, &info) && info.kind == KP_SCENE_SERVER && info.part == KP_SCENE_PART_WHOLE
+			&& info.number >= FIRST_SCENE_ENTITY)
 			list[n++] = i;
 	return n;
 }

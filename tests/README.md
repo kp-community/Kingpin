@@ -602,8 +602,8 @@ copy of the game folder under `--out` (never into DIR), and fails a scene whose 
 
 The console command `host_pose` (`host/posetest.c`) is the host's own pose registrant for the entity pose data
 (`client/kppose.h`): `one` registers a registrant that adds a pose of two pieces in every SceneAssembled and makes the first
-server entity follow it, `shared` has every server entity follow the one pose (the first from its first piece, the others from the
-second), `bad` also adds a pose in SceneAssembling and makes the calls the header refuses (no pose, a bad size, no pieces, too
+server entity the scene spawns follow it (number 3 on: the map's door, 2, is a brush model and is left out), `shared`
+has every such entity follow the one pose (the first from its first piece, the others from the second), `bad` also adds a pose in SceneAssembling and makes the calls the header refuses (no pose, a bad size, no pieces, too
 many pieces, no piece array, an undefined flag, an entry, pose or first piece that is not there), `unpose` sets the posed entry's anim back to 0, `light` gives the pose a lighting origin, `off`
 removes the registrant, and `noslot` and `slot` take `SetEntityPoses` out of the renderer's table and put it back. With no
 argument it prints what happened since the last print (scenes, second eyes, poses added, entries posed, calls refused as they
