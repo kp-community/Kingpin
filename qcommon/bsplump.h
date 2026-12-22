@@ -12,12 +12,15 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// bsplump.h: the header and the lump table of a map file, IBSP or QBSP: facts only, no verdict.
+// bsplump.h: the header and the lump table of a map file, IBSP or QBSP, and its records as plain integers: facts only, no
+// verdict.
 //
 // The engine's collision loader and the renderer's map loader both start from these facts and each applies its own policy
 // and its own messages. This file is compiled into both as the same source, as sha256.c is; nothing is linked across them.
-// It reads the first 160 bytes of the file and nothing else, calls nothing but memset, keeps no state and refuses nothing:
-// a lump that lies outside the file is reported as outside, and the caller decides what that means.
+// It keeps no state, calls nothing but memset and memcpy, and refuses nothing: a lump that lies outside the file is
+// reported as outside, a record is read as it is, and the caller decides what that means. BSP_ReadHeader reads the first
+// 160 bytes of the file; the record readers read the record they are asked for; BSP_ReadBspx reads the directory after
+// the lumps.
 //
 // game/q_shared.h comes first (the types and qfiles.h's records); this header includes qfiles.h itself.
 #ifndef BSPLUMP_H
@@ -27,7 +30,8 @@ See the GNU General Public License for more details.
 
 #include "qfiles.h"
 
-typedef enum { BSP_IBSP, BSP_QBSP } bsplayout_t;	// the record set the facts are computed for
+// the record set the facts are computed for; BSP_UNKNOWN (a file whose identifier is neither) has the IBSP record sizes
+typedef enum { BSP_IBSP, BSP_QBSP, BSP_UNKNOWN } bsplayout_t;
 
 #define BSP_ERR_SHORT	(-1)	// the file is shorter than the header
 
@@ -40,7 +44,7 @@ typedef struct
 	qboolean	whole;				// 0 <= filelen and filelen is a multiple of size
 } bsplump_t;
 
-typedef struct
+typedef struct bspinfo_s
 {
 	int			ident, version;		// the first two words of the file as they are: no verdict on either
 	bsplayout_t	layout;				// the layout the caller asked for (the ident does not choose it)
@@ -52,11 +56,93 @@ typedef struct
 // no more than 160 bytes behind data.
 int			BSP_ReadHeader (const void *data, int length, bsplayout_t layout, bspinfo_t *out);
 
-// The size of one record of a lump in a layout: 1 for the lumps of bytes (entities, visibility, lighting, pop).
+// The size of one record of a lump in a layout: 1 for the lumps of bytes (entities, visibility, lighting, pop); BSP_UNKNOWN
+// has the IBSP sizes.
 int			BSP_RecordSize (bsplayout_t layout, int lump);
 
 // True when count records of memsize bytes make a size that fits an int: the guard before an allocation sized from a count.
 qboolean	BSP_CountFits (int count, int memsize);
+
+// A widened lump's record as plain integers, the same for both layouts. IBSP fields widen with their sign in the file; a
+// QBSP unsigned field above INT_MAX reads as -1. Each field says what -1 is. A range from the file is checked as
+// first < 0 || num < 0 || first > count - num, never first + num > count.
+typedef struct
+{
+	int			planenum;			// -1 is no plane: refused
+	int			children[2];		// -(leaf + 1) for a leaf: -1 is leaf 0
+	float		mins[3], maxs[3];
+	int			firstface;			// -1 is no face: refused
+	int			numfaces;			// -1 is no count: refused
+} bspnode_t;
+
+typedef struct
+{
+	int			contents;			// -1 is refused by the renderer, whose tree marks a node with it
+	int			cluster;			// -1 is legal: the leaf is in no cluster
+	int			area;				// -1 is no area: refused
+	float		mins[3], maxs[3];
+	int			firstleafface;		// -1 is no leaf face: refused
+	int			numleaffaces;		// -1 is no count: refused
+	int			firstleafbrush;		// -1 is no leaf brush: refused
+	int			numleafbrushes;		// -1 is no count: refused
+} bspleaf_t;
+
+typedef struct
+{
+	int			planenum;			// -1 is no plane: refused
+	int			side;				// 0 the plane's front, any other value (-1 too) its back
+	int			firstedge;			// -1 is no surface edge: refused
+	int			numedges;			// -1 is no count: refused
+	int			texinfo;			// -1 is no texinfo: refused
+	byte		styles[MAXLIGHTMAPS];
+	int			lightofs;			// -1 is legal: the face has no light samples
+} bspface_t;
+
+typedef struct
+{
+	int			v[2];				// -1 is no vertex: refused
+} bspedge_t;
+
+typedef struct
+{
+	int			planenum;			// -1 is no plane: refused
+	int			texinfo;			// -1 is legal: the side has no surface
+} bspbrushside_t;
+
+// Record i of a widened lump of the file image data, in info's layout (BSP_UNKNOWN reads IBSP records). The caller has
+// checked that the lump is inside the file and whole, and that 0 <= i < its count. BSP_LeafFace and BSP_LeafBrush return
+// the face or brush number (-1 is none: refused).
+void		BSP_Node (const bspinfo_t *info, const void *data, int i, bspnode_t *out);
+void		BSP_Leaf (const bspinfo_t *info, const void *data, int i, bspleaf_t *out);
+void		BSP_Face (const bspinfo_t *info, const void *data, int i, bspface_t *out);
+void		BSP_Edge (const bspinfo_t *info, const void *data, int i, bspedge_t *out);
+void		BSP_BrushSide (const bspinfo_t *info, const void *data, int i, bspbrushside_t *out);
+int			BSP_LeafFace (const bspinfo_t *info, const void *data, int i);
+int			BSP_LeafBrush (const bspinfo_t *info, const void *data, int i);
+
+// The layout of a file by its identifier: BSP_IBSP, BSP_QBSP, or BSP_UNKNOWN (also for a file shorter than 4 bytes).
+bsplayout_t	BSP_Layout (const void *data, int length);
+
+// The BSPX directory some compilers write after the lumps. It starts at the end of the lump that ends last (the header's
+// end when no lump is inside the file), rounded up to 4: the four bytes BSPX, a count, then for each entry a name of
+// BSPX_NAMELEN bytes and its offset and length. Returns the number of entries, of which the first max are written to out
+// (each name ends with a zero byte after its BSPX_NAMELEN bytes); 0 when the file holds no directory; BSP_ERR_BSPX when it
+// starts one that does not lie in the file (no count, or more entries than the bytes after it hold). An entry's range is
+// a fact (inside), as a lump's is.
+#define BSP_ERR_BSPX	(-2)
+#define BSPX_NAMELEN	24
+typedef struct
+{
+	char		name[BSPX_NAMELEN + 1];
+	int			fileofs, filelen;	// as the directory has them, in native byte order
+	qboolean	inside;				// 0 <= fileofs, 0 <= filelen and fileofs + filelen <= the file's length
+} bspxlump_t;
+int			BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_t *out, int max);
+
+// True for an IBSP file whose lump counts are all within what Kingpin 1.21's collision and renderer loaders take (the
+// MAX_MAP_* limits of qfiles.h); false for every other layout. The server's test of whether a level is open to Kingpin
+// 1.21 clients calls it; the renderer compiles it unused.
+qboolean	BSP_FitsOriginal (const bspinfo_t *info);
 
 // Little-endian fields of a file image, read byte by byte: no alignment is needed and the host's byte order does not matter.
 static inline unsigned int BSP_UInt (const byte *p)

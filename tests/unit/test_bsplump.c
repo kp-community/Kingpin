@@ -56,6 +56,30 @@ See the GNU General Public License for more details.
 //   R02 BSP_UShort, BSP_Short  two bytes             little-endian, sign                                    read_shorts
 //   R03 BSP_Float              four bytes            1.0, -2.5, a NaN; -0, a signalling NaN, -inf: bits kept read_floats
 //   R04 the readers            an address off a word boundary                                               read_unaligned
+//   P35 RecordSize  an unknown layout                the IBSP sizes; ReadHeader keeps BSP_UNKNOWN           sizes_unknown
+//   A01 BSP_Node    IBSP edges                       children -1, INT_MIN; bounds -32768, 32767; faces 0, 65535  node_ibsp
+//   A02 BSP_Node    QBSP edges                       float bounds; faces INT_MAX, 2^31 and 2^32 - 1 read -1 node_qbsp
+//   A03 BSP_Leaf    IBSP edges                       contents -1; cluster -1, -32768; area -1; ranges 65535 leaf_ibsp
+//   A04 BSP_Leaf    QBSP edges                       cluster INT_MIN; ranges INT_MAX, 2^31 read -1           leaf_qbsp
+//   A05 BSP_Face    IBSP edges                       plane 65535; side -1; numedges, texinfo -1, 32767; lightofs -1  face_ibsp
+//   A06 BSP_Face    QBSP edges                       plane 2^31 reads -1, INT_MAX; numedges INT_MAX; texinfo -1   face_qbsp
+//   A07 BSP_Edge    both layouts                     0, 65535; QBSP INT_MAX, 2^31 and 2^32 - 1 read -1      edges
+//   A08 BSP_BrushSide both layouts                   plane 65535, 2^31 reads -1; texinfo -1, -32768, INT_MIN brushsides
+//   A09 BSP_LeafFace, BSP_LeafBrush both layouts     0, 65535; QBSP INT_MAX, 2^31 reads -1                   leaf_lists
+//   A10 the accessors the last record of a lump      ending at the end of the file, at an odd offset         last_record
+//   A11 the accessors an unknown layout              read as IBSP records                                    unknown_reads_ibsp
+//   L01 BSP_Layout  each identifier                  IBSP, QBSP; IBSQ, QBSp, zeros: BSP_UNKNOWN             layout_idents
+//   L02 BSP_Layout  a short file                     0 (NULL), 1, 3 bytes: BSP_UNKNOWN; 4 bytes read        layout_short
+//   X01 ReadBspx    no directory                     the file ends with the lumps; 3 bytes after; not BSPX  bspx_none
+//   X02 ReadBspx    one entry                        name, offset, length, inside; a 24-byte name ends      bspx_one
+//   X03 ReadBspx    several entries                  three; max 1 fills one and returns 3; max 0, out NULL  bspx_several
+//   X04 ReadBspx    an entry outside the file        past the end, negative: not inside, still listed       bspx_entry_outside
+//   X05 ReadBspx    a count past the file            one entry too many, INT_MAX, -1: BSP_ERR_BSPX          bspx_count_past
+//   X06 ReadBspx    a directory cut short            BSPX with no count, with 3 of its bytes: BSP_ERR_BSPX  bspx_cut_short
+//   X07 ReadBspx    where it starts                  after the lump that ends last, rounded up to 4; a lump
+//                                                    outside the file does not count; the header's end      bspx_start
+//   F01 FitsOriginal each lump at its limit          true; one past: false                                  fits_limits
+//   F02 FitsOriginal other layouts                   an empty QBSP or unknown file: false; empty IBSP: true fits_layouts
 #include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -642,6 +666,601 @@ static void test_read_unaligned (void)
 	}
 }
 
+static void test_sizes_unknown (void)
+{
+	byte		*b = header (HEADER_SIZE);
+	bspinfo_t	info;
+	int			i;
+
+	Fake_Reset ();
+	for (i = 0; i < HEADER_LUMPS; i++)
+		TEST_CHECK (BSP_RecordSize (BSP_UNKNOWN, i) == BSP_RecordSize (BSP_IBSP, i));
+	set_ident (b, "IBSQ");
+	set_lump (b, LUMP_LEAFS, 160, 56);
+	info = facts (b, 300, BSP_UNKNOWN);
+	TEST_CHECK (info.layout == BSP_UNKNOWN && info.lumps[LUMP_LEAFS].size == 28 && info.lumps[LUMP_LEAFS].count == 2);
+	free (b);
+}
+
+// ---- the records ----
+
+static void put_short (byte *b, int at, unsigned int v)
+{
+	b[at] = (byte)v;
+	b[at + 1] = (byte)(v >> 8);
+}
+
+static void put_float (byte *b, int at, float f)
+{
+	unsigned int	bits;
+
+	memcpy (&bits, &f, sizeof(bits));
+	put_int (b, at, bits);
+}
+
+// a file of a header and one lump of count records of size bytes at offset 160, the records zero: the caller fills them
+// from rec (b + 160); the file has exactly those bytes
+typedef struct
+{
+	byte		*b;
+	byte		*rec;
+	bspinfo_t	info;
+} recfile_t;
+
+static recfile_t records (bsplayout_t layout, int lump, int count)
+{
+	recfile_t	f;
+	int			size = BSP_RecordSize (layout, lump);
+
+	f.b = header (HEADER_SIZE + count * size);
+	set_ident (f.b, layout == BSP_QBSP ? "QBSP" : "IBSP");
+	set_lump (f.b, lump, HEADER_SIZE, count * size);
+	f.rec = f.b + HEADER_SIZE;
+	return f;
+}
+
+// the facts of a records() file, once its records are written
+static void done (recfile_t *f, bsplayout_t layout, int lump, int count)
+{
+	f->info = facts (f->b, HEADER_SIZE + count * BSP_RecordSize (layout, lump), layout);
+}
+
+static void test_node_ibsp (void)
+{
+	recfile_t	f = records (BSP_IBSP, LUMP_NODES, 2);
+	bspnode_t	n;
+
+	Fake_Reset ();
+	put_int (f.rec, 0, 7);
+	put_int (f.rec, 4, 0xffffffffu);			// children: leaf 0
+	put_int (f.rec, 8, 0x80000000u);
+	put_short (f.rec, 12, 0x8000);				// mins -32768, 0, 1
+	put_short (f.rec, 16, 1);
+	put_short (f.rec, 18, 0x7fff);				// maxs 32767, -1, 0
+	put_short (f.rec, 20, 0xffff);
+	put_short (f.rec, 24, 0);					// firstface 0, numfaces 65535
+	put_short (f.rec, 26, 0xffff);
+	put_short (f.rec, 28 + 24, 0xffff);			// the second: firstface 65535, numfaces 0
+	done (&f, BSP_IBSP, LUMP_NODES, 2);
+	BSP_Node (&f.info, f.b, 0, &n);
+	TEST_CHECK (n.planenum == 7 && n.children[0] == -1 && n.children[1] == INT_MIN);
+	TEST_CHECK (n.mins[0] == -32768.0f && n.mins[1] == 0.0f && n.mins[2] == 1.0f);
+	TEST_CHECK (n.maxs[0] == 32767.0f && n.maxs[1] == -1.0f && n.maxs[2] == 0.0f);
+	TEST_CHECK (n.firstface == 0 && n.numfaces == 65535);
+	BSP_Node (&f.info, f.b, 1, &n);
+	TEST_CHECK (n.planenum == 0 && n.firstface == 65535 && n.numfaces == 0);
+	free (f.b);
+}
+
+static void test_node_qbsp (void)
+{
+	recfile_t	f = records (BSP_QBSP, LUMP_NODES, 2);
+	bspnode_t	n;
+
+	Fake_Reset ();
+	put_int (f.rec, 0, 0x7fffffffu);
+	put_int (f.rec, 4, 0xfffffffeu);
+	put_int (f.rec, 8, 70000);
+	put_float (f.rec, 12, -100000.5f);
+	put_float (f.rec, 32, 99999.25f);			// maxs[2]
+	put_int (f.rec, 36, 0x7fffffffu);			// firstface INT_MAX, numfaces 2^31: -1
+	put_int (f.rec, 40, 0x80000000u);
+	put_int (f.rec, 44 + 36, 65536);
+	put_int (f.rec, 44 + 40, 0xffffffffu);
+	done (&f, BSP_QBSP, LUMP_NODES, 2);
+	BSP_Node (&f.info, f.b, 0, &n);
+	TEST_CHECK (n.planenum == INT_MAX && n.children[0] == -2 && n.children[1] == 70000);
+	TEST_CHECK (n.mins[0] == -100000.5f && n.maxs[2] == 99999.25f && n.mins[1] == 0.0f);
+	TEST_CHECK (n.firstface == INT_MAX && n.numfaces == -1);
+	BSP_Node (&f.info, f.b, 1, &n);
+	TEST_CHECK (n.firstface == 65536 && n.numfaces == -1);
+	free (f.b);
+}
+
+static void test_leaf_ibsp (void)
+{
+	recfile_t	f = records (BSP_IBSP, LUMP_LEAFS, 2);
+	bspleaf_t	l;
+
+	Fake_Reset ();
+	put_int (f.rec, 0, 0xffffffffu);			// contents -1
+	put_short (f.rec, 4, 0xffff);				// cluster -1
+	put_short (f.rec, 6, 0xffff);				// area -1
+	put_short (f.rec, 8, 0x8000);
+	put_short (f.rec, 18, 0x7fff);				// maxs[2]
+	put_short (f.rec, 20, 0xffff);
+	put_short (f.rec, 22, 0x8000);
+	put_short (f.rec, 24, 1);
+	put_short (f.rec, 26, 0xffff);
+	put_short (f.rec, 28 + 4, 0x8000);			// the second: cluster -32768, area 32767
+	put_short (f.rec, 28 + 6, 0x7fff);
+	done (&f, BSP_IBSP, LUMP_LEAFS, 2);
+	BSP_Leaf (&f.info, f.b, 0, &l);
+	TEST_CHECK (l.contents == -1 && l.cluster == -1 && l.area == -1);
+	TEST_CHECK (l.mins[0] == -32768.0f && l.maxs[2] == 32767.0f);
+	TEST_CHECK (l.firstleafface == 65535 && l.numleaffaces == 32768 && l.firstleafbrush == 1 && l.numleafbrushes == 65535);
+	BSP_Leaf (&f.info, f.b, 1, &l);
+	TEST_CHECK (l.contents == 0 && l.cluster == -32768 && l.area == 32767 && l.firstleafface == 0);
+	free (f.b);
+}
+
+static void test_leaf_qbsp (void)
+{
+	recfile_t	f = records (BSP_QBSP, LUMP_LEAFS, 1);
+	bspleaf_t	l;
+
+	Fake_Reset ();
+	put_int (f.rec, 0, 1);
+	put_int (f.rec, 4, 0x80000000u);			// cluster INT_MIN
+	put_int (f.rec, 8, 70000);					// area
+	put_float (f.rec, 12, 0.5f);
+	put_float (f.rec, 32, -8192.0f);			// maxs[2]
+	put_int (f.rec, 36, 0x7fffffffu);
+	put_int (f.rec, 40, 0x80000000u);
+	put_int (f.rec, 44, 65536);
+	put_int (f.rec, 48, 0xffffffffu);
+	done (&f, BSP_QBSP, LUMP_LEAFS, 1);
+	BSP_Leaf (&f.info, f.b, 0, &l);
+	TEST_CHECK (l.contents == 1 && l.cluster == INT_MIN && l.area == 70000);
+	TEST_CHECK (l.mins[0] == 0.5f && l.maxs[2] == -8192.0f);
+	TEST_CHECK (l.firstleafface == INT_MAX && l.numleaffaces == -1 && l.firstleafbrush == 65536 && l.numleafbrushes == -1);
+	free (f.b);
+}
+
+static void test_face_ibsp (void)
+{
+	recfile_t	f = records (BSP_IBSP, LUMP_FACES, 2);
+	bspface_t	face;
+
+	Fake_Reset ();
+	put_short (f.rec, 0, 0xffff);				// planenum 65535
+	put_short (f.rec, 2, 0xffff);				// side -1
+	put_int (f.rec, 4, 0x80000000u);			// firstedge INT_MIN
+	put_short (f.rec, 8, 0xffff);				// numedges -1
+	put_short (f.rec, 10, 0xffff);				// texinfo -1
+	f.rec[12] = 0; f.rec[13] = 1; f.rec[14] = 254; f.rec[15] = 255;
+	put_int (f.rec, 16, 0xffffffffu);			// lightofs -1
+	put_short (f.rec, 20 + 2, 1);
+	put_int (f.rec, 20 + 4, 0x7fffffffu);
+	put_short (f.rec, 20 + 8, 0x7fff);
+	put_short (f.rec, 20 + 10, 0x7fff);
+	put_int (f.rec, 20 + 16, 0x7fffffffu);
+	done (&f, BSP_IBSP, LUMP_FACES, 2);
+	BSP_Face (&f.info, f.b, 0, &face);
+	TEST_CHECK (face.planenum == 65535 && face.side == -1 && face.firstedge == INT_MIN);
+	TEST_CHECK (face.numedges == -1 && face.texinfo == -1 && face.lightofs == -1);
+	TEST_CHECK (face.styles[0] == 0 && face.styles[1] == 1 && face.styles[2] == 254 && face.styles[3] == 255);
+	BSP_Face (&f.info, f.b, 1, &face);
+	TEST_CHECK (face.planenum == 0 && face.side == 1 && face.firstedge == INT_MAX);
+	TEST_CHECK (face.numedges == 32767 && face.texinfo == 32767 && face.lightofs == INT_MAX);
+	free (f.b);
+}
+
+static void test_face_qbsp (void)
+{
+	recfile_t	f = records (BSP_QBSP, LUMP_FACES, 2);
+	bspface_t	face;
+
+	Fake_Reset ();
+	put_int (f.rec, 0, 0x80000000u);			// planenum 2^31: -1
+	put_int (f.rec, 4, 0xffffffffu);
+	put_int (f.rec, 8, 65536);
+	put_int (f.rec, 12, 0x7fffffffu);
+	put_int (f.rec, 16, 0xffffffffu);
+	f.rec[20] = 255; f.rec[21] = 2; f.rec[22] = 3; f.rec[23] = 4;
+	put_int (f.rec, 24, 0xffffffffu);
+	put_int (f.rec, 28, 0x7fffffffu);			// the second: planenum INT_MAX, texinfo 70000
+	put_int (f.rec, 28 + 16, 70000);
+	done (&f, BSP_QBSP, LUMP_FACES, 2);
+	BSP_Face (&f.info, f.b, 0, &face);
+	TEST_CHECK (face.planenum == -1 && face.side == -1 && face.firstedge == 65536);
+	TEST_CHECK (face.numedges == INT_MAX && face.texinfo == -1 && face.lightofs == -1);
+	TEST_CHECK (face.styles[0] == 255 && face.styles[1] == 2 && face.styles[2] == 3 && face.styles[3] == 4);
+	BSP_Face (&f.info, f.b, 1, &face);
+	TEST_CHECK (face.planenum == INT_MAX && face.texinfo == 70000 && face.side == 0);
+	free (f.b);
+}
+
+static void test_edges (void)
+{
+	recfile_t	f = records (BSP_IBSP, LUMP_EDGES, 1);
+	recfile_t	q = records (BSP_QBSP, LUMP_EDGES, 3);
+	bspedge_t	e;
+
+	Fake_Reset ();
+	put_short (f.rec, 0, 0);
+	put_short (f.rec, 2, 0xffff);
+	done (&f, BSP_IBSP, LUMP_EDGES, 1);
+	BSP_Edge (&f.info, f.b, 0, &e);
+	TEST_CHECK (e.v[0] == 0 && e.v[1] == 65535);
+	put_int (q.rec, 0, 0x7fffffffu);
+	put_int (q.rec, 4, 0x80000000u);
+	put_int (q.rec, 8, 0xffffffffu);
+	put_int (q.rec, 12, 65536);
+	put_int (q.rec, 16, 1);
+	done (&q, BSP_QBSP, LUMP_EDGES, 3);
+	BSP_Edge (&q.info, q.b, 0, &e);
+	TEST_CHECK (e.v[0] == INT_MAX && e.v[1] == -1);
+	BSP_Edge (&q.info, q.b, 1, &e);
+	TEST_CHECK (e.v[0] == -1 && e.v[1] == 65536);
+	BSP_Edge (&q.info, q.b, 2, &e);
+	TEST_CHECK (e.v[0] == 1 && e.v[1] == 0);
+	free (f.b);
+	free (q.b);
+}
+
+static void test_brushsides (void)
+{
+	recfile_t		f = records (BSP_IBSP, LUMP_BRUSHSIDES, 2);
+	recfile_t		q = records (BSP_QBSP, LUMP_BRUSHSIDES, 2);
+	bspbrushside_t	s;
+
+	Fake_Reset ();
+	put_short (f.rec, 0, 0xffff);
+	put_short (f.rec, 2, 0xffff);
+	put_short (f.rec, 6, 0x8000);
+	done (&f, BSP_IBSP, LUMP_BRUSHSIDES, 2);
+	BSP_BrushSide (&f.info, f.b, 0, &s);
+	TEST_CHECK (s.planenum == 65535 && s.texinfo == -1);
+	BSP_BrushSide (&f.info, f.b, 1, &s);
+	TEST_CHECK (s.planenum == 0 && s.texinfo == -32768);
+	put_int (q.rec, 0, 0x80000000u);
+	put_int (q.rec, 4, 0xffffffffu);
+	put_int (q.rec, 8, 0x7fffffffu);
+	put_int (q.rec, 12, 0x80000000u);
+	done (&q, BSP_QBSP, LUMP_BRUSHSIDES, 2);
+	BSP_BrushSide (&q.info, q.b, 0, &s);
+	TEST_CHECK (s.planenum == -1 && s.texinfo == -1);
+	BSP_BrushSide (&q.info, q.b, 1, &s);
+	TEST_CHECK (s.planenum == INT_MAX && s.texinfo == INT_MIN);
+	free (f.b);
+	free (q.b);
+}
+
+static void test_leaf_lists (void)
+{
+	static const int	lumps[2] = { LUMP_LEAFFACES, LUMP_LEAFBRUSHES };
+	int					k;
+
+	Fake_Reset ();
+	for (k = 0; k < 2; k++)
+	{
+		int			(*reader) (const bspinfo_t *, const void *, int) = k ? BSP_LeafBrush : BSP_LeafFace;
+		recfile_t	f = records (BSP_IBSP, lumps[k], 2);
+		recfile_t	q = records (BSP_QBSP, lumps[k], 3);
+
+		put_short (f.rec, 2, 0xffff);
+		done (&f, BSP_IBSP, lumps[k], 2);
+		TEST_CHECK (reader (&f.info, f.b, 0) == 0 && reader (&f.info, f.b, 1) == 65535);
+		put_int (q.rec, 0, 65536);
+		put_int (q.rec, 4, 0x7fffffffu);
+		put_int (q.rec, 8, 0x80000000u);
+		done (&q, BSP_QBSP, lumps[k], 3);
+		TEST_CHECK (reader (&q.info, q.b, 0) == 65536 && reader (&q.info, q.b, 1) == INT_MAX && reader (&q.info, q.b, 2) == -1);
+		free (f.b);
+		free (q.b);
+	}
+}
+
+// the last record ends at the end of the file (a read past it is reported), from an offset off a word boundary
+static void test_last_record (void)
+{
+	int			size = BSP_RecordSize (BSP_QBSP, LUMP_EDGES);
+	byte		*b = header (HEADER_SIZE + 1 + 3 * size);
+	bspinfo_t	info;
+	bspedge_t	e;
+
+	Fake_Reset ();
+	set_ident (b, "QBSP");
+	set_lump (b, LUMP_EDGES, HEADER_SIZE + 1, 3 * size);
+	put_int (b, HEADER_SIZE + 1 + 2 * size, 12345);
+	put_int (b, HEADER_SIZE + 1 + 2 * size + 4, 0xfffffffeu);
+	info = facts (b, HEADER_SIZE + 1 + 3 * size, BSP_QBSP);
+	BSP_Edge (&info, b, 2, &e);
+	TEST_CHECK (e.v[0] == 12345 && e.v[1] == -1);
+	free (b);
+}
+
+static void test_unknown_reads_ibsp (void)
+{
+	recfile_t		f = records (BSP_IBSP, LUMP_BRUSHSIDES, 1);
+	bspbrushside_t	s;
+
+	Fake_Reset ();
+	set_ident (f.b, "XBSP");
+	put_short (f.rec, 0, 0xfffe);
+	put_short (f.rec, 2, 0xfffe);
+	done (&f, BSP_UNKNOWN, LUMP_BRUSHSIDES, 1);
+	BSP_BrushSide (&f.info, f.b, 0, &s);
+	TEST_CHECK (s.planenum == 65534 && s.texinfo == -2);
+	free (f.b);
+}
+
+// ---- the layout ----
+
+static void test_layout_idents (void)
+{
+	static const struct
+	{
+		const char	*ident;
+		bsplayout_t	layout;
+	} want[] = { { "IBSP", BSP_IBSP }, { "QBSP", BSP_QBSP }, { "IBSQ", BSP_UNKNOWN }, { "QBSp", BSP_UNKNOWN },
+		{ "PSBI", BSP_UNKNOWN } };
+	byte	*b = header (HEADER_SIZE);
+	int		i;
+
+	Fake_Reset ();
+	for (i = 0; i < (int)(sizeof(want) / sizeof(want[0])); i++)
+	{
+		set_ident (b, want[i].ident);
+		TEST_CHECK_ (BSP_Layout (b, HEADER_SIZE) == want[i].layout, "%s", want[i].ident);
+	}
+	memset (b, 0, 4);
+	TEST_CHECK (BSP_Layout (b, HEADER_SIZE) == BSP_UNKNOWN);
+	free (b);
+}
+
+static void test_layout_short (void)
+{
+	byte	*b = calloc (1, 4);
+
+	Fake_Reset ();
+	TEST_CHECK (BSP_Layout (NULL, 0) == BSP_UNKNOWN);
+	set_ident (b, "QBSP");
+	TEST_CHECK (BSP_Layout (b, 1) == BSP_UNKNOWN && BSP_Layout (b, 3) == BSP_UNKNOWN);
+	TEST_CHECK (BSP_Layout (b, 4) == BSP_QBSP);
+	free (b);
+}
+
+// ---- the BSPX directory ----
+
+// a file of a header, an entity lump of lumplen bytes at 160 and then the bytes of tail; the file has exactly those bytes
+static byte *bspx_file (int lumplen, const byte *tail, int taillen, bspinfo_t *info)
+{
+	byte	*b = header (HEADER_SIZE + lumplen + taillen);
+
+	set_lump (b, LUMP_ENTITIES, HEADER_SIZE, lumplen);
+	if (taillen)
+		memcpy (b + HEADER_SIZE + lumplen, tail, taillen);
+	*info = facts (b, HEADER_SIZE + lumplen + taillen, BSP_IBSP);
+	return b;
+}
+
+// a directory of count entries, written into d: the entries' names are "LUMP0", "LUMP1"..., each at offset 160 with length 4
+static int bspx_dir (byte *d, int count, int entries)
+{
+	int		i;
+
+	memcpy (d, "BSPX", 4);
+	put_int (d, 4, (unsigned int)count);
+	for (i = 0; i < entries; i++)
+	{
+		memset (d + 8 + 32 * i, 0, 24);
+		d[8 + 32 * i] = 'L';
+		d[9 + 32 * i] = (byte)('0' + i);
+		put_int (d, 8 + 32 * i + 24, 160);
+		put_int (d, 8 + 32 * i + 28, 4);
+	}
+	return 8 + 32 * entries;
+}
+
+static void test_bspx_none (void)
+{
+	static const byte	three[3] = { 'B', 'S', 'P' };
+	static const byte	other[8] = { 'B', 'S', 'P', 'Y', 1, 0, 0, 0 };
+	bspinfo_t			info;
+	bspxlump_t			out[1];
+	byte				*b;
+
+	Fake_Reset ();
+	b = bspx_file (8, NULL, 0, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 8, &info, out, 1) == 0);
+	free (b);
+	b = bspx_file (8, three, 3, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 11, &info, out, 1) == 0);
+	free (b);
+	b = bspx_file (8, other, 8, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 16, &info, out, 1) == 0);
+	free (b);
+}
+
+static void test_bspx_one (void)
+{
+	byte		d[40];
+	bspinfo_t	info;
+	bspxlump_t	out[2];
+	byte		*b;
+	int			n = bspx_dir (d, 1, 1);
+
+	Fake_Reset ();
+	memset (d + 8, 'N', 24);					// a name of all 24 bytes, no zero among them
+	b = bspx_file (4, d, n, &info);
+	memset (out, 0x5a, sizeof(out));
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 4 + n, &info, out, 2) == 1);
+	TEST_CHECK (strlen (out[0].name) == BSPX_NAMELEN && out[0].name[0] == 'N' && out[0].name[BSPX_NAMELEN] == 0);
+	TEST_CHECK (out[0].fileofs == 160 && out[0].filelen == 4 && out[0].inside);
+	TEST_CHECK (out[1].fileofs == 0x5a5a5a5a);	// not written
+	free (b);
+}
+
+static void test_bspx_several (void)
+{
+	byte		d[8 + 3 * 32];
+	bspinfo_t	info;
+	bspxlump_t	out[3];
+	byte		*b;
+	int			n = bspx_dir (d, 3, 3), i;
+
+	Fake_Reset ();
+	b = bspx_file (4, d, n, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 4 + n, &info, out, 3) == 3);
+	for (i = 0; i < 3; i++)
+		TEST_CHECK (out[i].name[0] == 'L' && out[i].name[1] == '0' + i && out[i].name[2] == 0 && out[i].inside);
+	memset (out, 0x5a, sizeof(out));
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 4 + n, &info, out, 1) == 3);
+	TEST_CHECK (out[0].name[1] == '0' && out[1].fileofs == 0x5a5a5a5a);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 4 + n, &info, NULL, 0) == 3);
+	put_int (d, 4, 0);
+	free (b);
+	b = bspx_file (4, d, 8, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 12, &info, out, 3) == 0);
+	free (b);
+}
+
+static void test_bspx_entry_outside (void)
+{
+	byte		d[8 + 2 * 32];
+	bspinfo_t	info;
+	bspxlump_t	out[2];
+	byte		*b;
+	int			n = bspx_dir (d, 2, 2), length = HEADER_SIZE + 4 + 8 + 2 * 32;
+
+	Fake_Reset ();
+	put_int (d, 8 + 24, (unsigned int)length);	// one byte past the end
+	put_int (d, 8 + 28, 1);
+	put_int (d, 40 + 24, 0xffffffffu);			// a negative offset
+	b = bspx_file (4, d, n, &info);
+	TEST_CHECK (BSP_ReadBspx (b, length, &info, out, 2) == 2);
+	TEST_CHECK (!out[0].inside && out[0].fileofs == length && out[0].filelen == 1);
+	TEST_CHECK (!out[1].inside && out[1].fileofs == -1);
+	free (b);
+}
+
+static void test_bspx_count_past (void)
+{
+	static const unsigned int	counts[] = { 2, 0x7fffffffu, 0xffffffffu };
+	byte						d[8 + 32];
+	bspinfo_t					info;
+	bspxlump_t					out[2];
+	int							i;
+
+	Fake_Reset ();
+	for (i = 0; i < 3; i++)
+	{
+		byte	*b;
+
+		bspx_dir (d, 1, 1);
+		put_int (d, 4, counts[i]);
+		b = bspx_file (4, d, (int)sizeof(d), &info);
+		TEST_CHECK_ (BSP_ReadBspx (b, HEADER_SIZE + 4 + (int)sizeof(d), &info, out, 2) == BSP_ERR_BSPX, "count %u", counts[i]);
+		free (b);
+	}
+}
+
+static void test_bspx_cut_short (void)
+{
+	byte		d[7] = { 'B', 'S', 'P', 'X', 1, 0, 0 };
+	bspinfo_t	info;
+	bspxlump_t	out[1];
+	byte		*b;
+
+	Fake_Reset ();
+	b = bspx_file (4, d, 4, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 8, &info, out, 1) == BSP_ERR_BSPX);
+	free (b);
+	b = bspx_file (4, d, 7, &info);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + 11, &info, out, 1) == BSP_ERR_BSPX);
+	free (b);
+}
+
+static void test_bspx_start (void)
+{
+	byte		d[8 + 32];
+	bspinfo_t	info;
+	bspxlump_t	out[1];
+	byte		*b;
+	int			n = bspx_dir (d, 1, 1);
+
+	Fake_Reset ();
+	// the lump that ends last ends at 161: the directory starts at 164, after three bytes of padding
+	b = header (164 + n);
+	set_lump (b, LUMP_ENTITIES, HEADER_SIZE, 1);
+	memcpy (b + 164, d, n);
+	info = facts (b, 164 + n, BSP_IBSP);
+	TEST_CHECK (BSP_ReadBspx (b, 164 + n, &info, out, 1) == 1);
+	memcpy (b + 161, d, 4);						// a directory right after the lump, not rounded up: not one
+	memset (b + 164, 0, 4);
+	TEST_CHECK (BSP_ReadBspx (b, 164 + n, &info, out, 1) == 0);
+	free (b);
+	// a lump that is not inside the file does not move the start; with no lump inside it is the header's end
+	b = header (HEADER_SIZE + n);
+	set_lump (b, LUMP_LIGHTING, HEADER_SIZE + n, 4);
+	memcpy (b + HEADER_SIZE, d, n);
+	info = facts (b, HEADER_SIZE + n, BSP_IBSP);
+	TEST_CHECK (!info.lumps[LUMP_LIGHTING].inside);
+	TEST_CHECK (BSP_ReadBspx (b, HEADER_SIZE + n, &info, out, 1) == 1 && out[0].name[0] == 'L');
+	free (b);
+}
+
+// ---- whether a map fits the original game ----
+
+static void test_fits_limits (void)
+{
+	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536, 65536, 0x100000, 65536, 8192, 65536, 0x200000, 65536,
+		65536, 65536, 128000, 255999, 1024, 8192, 65536, -1, 256, 1024 };
+	int					lump;
+
+	Fake_Reset ();
+	for (lump = 0; lump < HEADER_LUMPS; lump++)
+	{
+		int			size = BSP_RecordSize (BSP_IBSP, lump);
+		byte		*b = header (HEADER_SIZE);
+		bspinfo_t	info;
+
+		if (limit[lump] < 0)
+		{
+			set_lump (b, lump, HEADER_SIZE, INT_MAX - HEADER_SIZE);	// the lump no loader reads: any size
+			info = facts (b, INT_MAX, BSP_IBSP);
+			TEST_CHECK_ (BSP_FitsOriginal (&info), "lump %d", lump);
+			free (b);
+			continue;
+		}
+		set_lump (b, lump, HEADER_SIZE, limit[lump] * size);
+		info = facts (b, INT_MAX, BSP_IBSP);
+		TEST_CHECK_ (BSP_FitsOriginal (&info), "lump %d at its limit", lump);
+		set_lump (b, lump, HEADER_SIZE, (limit[lump] + 1) * size);
+		info = facts (b, INT_MAX, BSP_IBSP);
+		TEST_CHECK_ (!BSP_FitsOriginal (&info), "lump %d one past", lump);
+		free (b);
+	}
+}
+
+static void test_fits_layouts (void)
+{
+	byte		*b = header (HEADER_SIZE);
+	bspinfo_t	info;
+
+	Fake_Reset ();
+	TEST_CHECK (BSP_FitsOriginal (&(bspinfo_t){ .layout = BSP_IBSP }));
+	set_ident (b, "QBSP");
+	info = facts (b, HEADER_SIZE, BSP_QBSP);
+	TEST_CHECK (!BSP_FitsOriginal (&info));
+	set_ident (b, "XBSP");
+	info = facts (b, HEADER_SIZE, BSP_UNKNOWN);
+	TEST_CHECK (!BSP_FitsOriginal (&info));
+	free (b);
+}
+
 TEST_LIST = {
 	{ "short_negative", test_short_negative },
 	{ "short_empty", test_short_empty },
@@ -681,5 +1300,28 @@ TEST_LIST = {
 	{ "read_shorts", test_read_shorts },
 	{ "read_floats", test_read_floats },
 	{ "read_unaligned", test_read_unaligned },
+	{ "sizes_unknown", test_sizes_unknown },
+	{ "node_ibsp", test_node_ibsp },
+	{ "node_qbsp", test_node_qbsp },
+	{ "leaf_ibsp", test_leaf_ibsp },
+	{ "leaf_qbsp", test_leaf_qbsp },
+	{ "face_ibsp", test_face_ibsp },
+	{ "face_qbsp", test_face_qbsp },
+	{ "edges", test_edges },
+	{ "brushsides", test_brushsides },
+	{ "leaf_lists", test_leaf_lists },
+	{ "last_record", test_last_record },
+	{ "unknown_reads_ibsp", test_unknown_reads_ibsp },
+	{ "layout_idents", test_layout_idents },
+	{ "layout_short", test_layout_short },
+	{ "bspx_none", test_bspx_none },
+	{ "bspx_one", test_bspx_one },
+	{ "bspx_several", test_bspx_several },
+	{ "bspx_entry_outside", test_bspx_entry_outside },
+	{ "bspx_count_past", test_bspx_count_past },
+	{ "bspx_cut_short", test_bspx_cut_short },
+	{ "bspx_start", test_bspx_start },
+	{ "fits_limits", test_fits_limits },
+	{ "fits_layouts", test_fits_layouts },
 	{ NULL, NULL }
 };
