@@ -738,6 +738,41 @@ void SHOWNET(char *s);
 void CL_ParseClientinfo (int player);
 void CL_Download_f (void);
 void CL_ParseRestore (void);	// net_message back to the received packet after an error left the parse inside an svc_cpacket
+
+// KPNP, the Kingpin Network Protocol (KP-RFC 0003), and what it shares with protocol 32's parse (cl_parse.c, cl_ents.c,
+// cl_main.c)
+#include "../qcommon/msg_kpnp.h"
+
+typedef enum {CLK_P32, CLK_KPNP, CLK_ENDED} clk_answer_t;		// a connect answer: protocol 32, KPNP, or the attempt ended
+typedef enum {LEGACY_OK, LEGACY_BAD, LEGACY_DISCONNECT} legacy_t;	// a LEGACY unit read, refused, or ending the connection
+
+// the KPNP shell (cl_kpnp.c; cl_kpnp_null.c in a build without libkpnp)
+void CL_KpnpInit (void);
+// the connect word into word (" kpnp=1", its space included, or ""): request_len is the bytes of the request without it,
+// its four bytes of all ones and its line feed included
+void CL_KpnpWord (int request_len, char *word, int size);
+clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_connect line, or a print's text, from the server
+qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
+void CL_KpnpFrame (void);					// polls the connection and takes its events
+qboolean CL_KpnpActive (void);				// a KPNP connection is open
+void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequence becomes the next one's number
+void CL_KpnpConsole (const char *text);		// a console command to the server
+void CL_KpnpUserinfo (const char *info);
+void CL_KpnpDisconnect (void);				// closes the connection and the attempt
+// a LEGACY unit's stuffed text: never console text; a command for the server goes to forward. False: it ends the connection
+qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command));
+
+legacy_t CL_ParseLegacy (const byte *data, int len, void (*forward) (const char *command));
+// the steps protocol 32's parse and KPNP's share, once the values are read
+void CL_ServerData (int servercount, qboolean attractloop, const char *gamedir, int playernum, const char *levelname);
+void CL_ServerSound (const msgk_sound_t *s);
+void CL_ConfigString (int index, const char *s);
+void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
+void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);	// continued: in the last frame read
+void CL_FrameArrived (void);				// cl.frame is complete
+void CL_ServerCommand (const char *text);	// a console command to the server
+qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's
 void CL_DownloadClearMissing (void);	// the files the server said it does not have are forgotten (CL_Disconnect)
 void CL_GetSkinFolders (char *dir, char **parts);	// reads <dir>skinfolder.txt; parts[0..2] = body / head / legs folder names
 qboolean CL_ReadExtras (const char *dir, char names[512]);	// reads <dir>extras.txt

@@ -324,6 +324,37 @@ int CL_ParseEntityBits (unsigned *bits)
 
 /*
 ==================
+CL_SetModelLighting
+
+An entity's lights from their bits on the wire (MSG_ModelLightingBits), from
+the junior light table
+==================
+*/
+void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
+{
+	int		i, shift, idx;
+
+	s->model_lighting.num_dir_lights = 0;
+	for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
+	{
+		idx = (int)((0x3ff << shift) & lightbits) >> shift;
+		if (!idx)
+			return;
+		idx--;
+		if (idx >= MAX_JUNIOR_STRINGS)
+			return;		// no such light: the list ends here
+
+		s->model_lighting.light_indexes[i] = idx;
+		VectorCopy (cl_junior_pool[idx].org, s->model_lighting.light_orgs[i]);
+		VectorCopy (cl_junior_pool[idx].color, s->model_lighting.light_colors[i]);
+		s->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
+		s->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
+		s->model_lighting.num_dir_lights++;
+	}
+}
+
+/*
+==================
 CL_ParseDelta
 
 Can go from either a baseline or a previous packet_entity
@@ -331,9 +362,6 @@ Can go from either a baseline or a previous packet_entity
 */
 void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bits)
 {
-	int			i, j, shift, idx;
-	unsigned	partmask, submask, skinmask, lightbits;
-
 	// set everything to the state we are delta'ing from
 	*to = *from;
 
@@ -345,28 +373,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	if (bits & U_NUMPARTS)
 		to->num_parts = MSG_ReadByte (&net_message);
 	if (bits & U_MODELPARTS)
-	{
-		partmask = MSG_ReadByte (&net_message);
-		for (i=0 ; i<MAX_MODEL_PARTS ; i++)
-		{
-			if (!(partmask & (1<<i)))
-				continue;
-			submask = MSG_ReadByte (&net_message);
-	if (submask & 1)
-				to->model_parts[i].modelindex = MSG_ReadByte (&net_message);
-			if (submask & 2)
-				to->model_parts[i].invisible_objects = MSG_ReadByte (&net_message);
-			if (submask & 4)
-			{
-				skinmask = MSG_ReadByte (&net_message);
-				for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-				{
-					if (skinmask & (1<<j))
-						to->model_parts[i].skinnum[j] = MSG_ReadByte (&net_message);
-				}
-			}
-		}
-	}
+		MSG_ReadModelParts (&net_message, to->model_parts);
 
 	if (bits & U_MODEL3)
 		to->model_parts[3].modelindex = MSG_ReadByte (&net_message);
@@ -454,26 +461,7 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 		to->scale = MSG_ReadByte (&net_message) / 127.0 - 1.0;
 
 	if (bits & U_MODELLIGHTING)
-	{
-		lightbits = MSG_ReadLong (&net_message);
-		to->model_lighting.num_dir_lights = 0;
-		for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
-		{
-			idx = (int)((0x3ff << shift) & lightbits) >> shift;
-			if (!idx)
-				return;
-			idx--;
-			if (idx >= MAX_JUNIOR_STRINGS)
-				return;		// no such light: the list ends here
-
-			to->model_lighting.light_indexes[i] = idx;
-			VectorCopy (cl_junior_pool[idx].org, to->model_lighting.light_orgs[i]);
-			VectorCopy (cl_junior_pool[idx].color, to->model_lighting.light_colors[i]);
-			to->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
-			to->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
-			to->model_lighting.num_dir_lights++;
-		}
-	}
+		CL_SetModelLighting (to, MSG_ReadLong (&net_message));
 }
 
 /*
@@ -513,28 +501,36 @@ static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *
 
 /*
 ==================
-CL_DeltaEntity
+CL_FrameState
 
-Parses deltas from the given base and adds the resulting entity
-to the current frame
+The next entity state of a frame, in the ring of parsed entities
 ==================
 */
-void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
+static entity_state_t *CL_FrameState (frame_t *frame)
 {
-	centity_t	*ent;
 	entity_state_t	*state;
-
-	ent = &cl_entities[newnum];
 
 	state = &cl_parse_entities[cl.parse_entities & (MAX_PARSE_ENTITIES-1)];
 	cl.parse_entities++;
 	frame->num_entities++;
+	return state;
+}
 
-	CL_ParseDelta (old, state, newnum, bits);
-	CL_LiftGrenadeFromSolid (old, state);
+/*
+==================
+CL_EntityLink
 
-	// not delta'd from the baseline: lerp from the current state, even across dropped frames
-	if (old != &ent->baseline)
+Makes an entity's state of the current frame its current state. continued:
+lerp from the state it had, even across dropped frames
+==================
+*/
+static void CL_EntityLink (int number, const entity_state_t *state, qboolean continued)
+{
+	centity_t	*ent;
+
+	ent = &cl_entities[number];
+
+	if (continued)
 		ent->serverframe = cl.frame.serverframe - 1;
 
 	// some data changes will force no lerping
@@ -573,6 +569,42 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
+}
+
+/*
+==================
+CL_DeltaEntity
+
+Parses deltas from the given base and adds the resulting entity
+to the current frame
+==================
+*/
+void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
+{
+	entity_state_t	*state;
+
+	state = CL_FrameState (frame);
+	CL_ParseDelta (old, state, newnum, bits);
+	CL_LiftGrenadeFromSolid (old, state);
+
+	// not delta'd from the baseline: lerp from the current state
+	CL_EntityLink (newnum, state, old != &cl_entities[newnum].baseline);
+}
+
+/*
+==================
+CL_FrameEntity
+
+Adds an entity's whole state to a frame
+==================
+*/
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued)
+{
+	entity_state_t	*state;
+
+	state = CL_FrameState (frame);
+	*state = *s;
+	CL_EntityLink (s->number, state, continued);
 }
 
 /*
@@ -910,7 +942,6 @@ void CL_ParseFrame (void)
 	cl.frame.deltaframe = MSG_ReadLong (&net_message);
 	if (cl.frame.serverframe < 0 || (cls.frame_msec > 0 && cl.frame.serverframe > INT_MAX / cls.frame_msec))
 		Com_Error (ERR_DROP, "CL_ParseFrame: server frame %i", cl.frame.serverframe);
-	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
 
 	// BIG HACK to let old demos continue to work
 	if (cls.serverProtocol != 26)
@@ -950,6 +981,44 @@ void CL_ParseFrame (void)
 			cl.frame.valid = true;	// valid delta parse
 	}
 
+	CL_FrameClock ();
+
+	CL_ParseAreaBits (&cl.frame);
+
+	// read playerinfo
+	cmd = MSG_ReadByte (&net_message);
+	if (cmd != svc_playerinfo)
+		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
+	SHOWNET(svc_strings[cmd]);
+	CL_ParsePlayerstate (old, &cl.frame);
+
+	// read packet entities
+	cmd = MSG_ReadByte (&net_message);
+	if (cmd != svc_packetentities)
+		Com_Error (ERR_DROP, "CL_ParseFrame: not packetentities");
+	SHOWNET(svc_strings[cmd]);
+	CL_ParsePacketEntities (old, &cl.frame);
+
+#if 0
+	if (cmd == svc_packetentities2)
+		CL_ParseProjectiles();
+#endif
+
+	CL_FrameArrived ();
+}
+
+/*
+================
+CL_FrameClock
+
+The current frame's server time from its number, and the client's clock kept
+within one frame of it
+================
+*/
+void CL_FrameClock (void)
+{
+	cl.frame.servertime = cl.frame.serverframe*cls.frame_msec;	// a kpded2 server counts this client's frames at its update rate
+
 	// clamp time 
 	if (cl_parsed_msec != cls.frame_msec)
 	{	// the update rate changed (kpded2's "\x7Fp upd"): frame numbers count on another scale from here
@@ -979,28 +1048,19 @@ void CL_ParseFrame (void)
 		cl.time = cl.frame.servertime - cls.frame_msec;
 		cl_time_frac = 0;
 	}
+}
 
-	CL_ParseAreaBits (&cl.frame);
+/*
+================
+CL_FrameArrived
 
-	// read playerinfo
-	cmd = MSG_ReadByte (&net_message);
-	if (cmd != svc_playerinfo)
-		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
-	SHOWNET(svc_strings[cmd]);
-	CL_ParsePlayerstate (old, &cl.frame);
-
-	// read packet entities
-	cmd = MSG_ReadByte (&net_message);
-	if (cmd != svc_packetentities)
-		Com_Error (ERR_DROP, "CL_ParseFrame: not packetentities");
-	SHOWNET(svc_strings[cmd]);
-	CL_ParsePacketEntities (old, &cl.frame);
-
-#if 0
-	if (cmd == svc_packetentities2)
-		CL_ParseProjectiles();
-#endif
-
+The current frame is read whole: it is saved for later deltas and, when
+valid, ends the connection process, fires its events and checks the
+prediction
+================
+*/
+void CL_FrameArrived (void)
+{
 	// save the frame off in the backup array for later delta comparisons
 	cl.frames[cl.frame.serverframe & UPDATE_MASK] = cl.frame;
 

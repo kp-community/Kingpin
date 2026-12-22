@@ -780,6 +780,22 @@ void CL_InitInput (void)
 
 
 
+// sends the userinfo when it changed
+static void CL_SendUserinfo (void)
+{
+	if (!userinfo_modified)
+		return;
+	CL_FixUpGender();
+	userinfo_modified = false;
+	if (CL_KpnpActive ())
+		CL_KpnpUserinfo (Cvar_Userinfo ());
+	else
+	{
+		MSG_WriteByte (&cls.netchan.message, clc_userinfo);
+		MSG_WriteString (&cls.netchan.message, Cvar_Userinfo() );
+	}
+}
+
 /*
 =================
 CL_SendCmd
@@ -808,6 +824,13 @@ void CL_SendCmd (void)
 	if (cls.state == ca_disconnected || cls.state == ca_connecting)
 		return;
 
+	if (CL_KpnpActive ())
+	{
+		CL_SendUserinfo ();
+		CL_KpnpCommand (cmd);
+		return;
+	}
+
 	if ( cls.state == ca_connected)
 	{
 		// fast-downloads: while a download runs, CL_DownloadPump sends every packet (the chunk requests, the queued message and the
@@ -821,14 +844,7 @@ void CL_SendCmd (void)
 		return;
 	}
 
-	// send a userinfo update if needed
-	if (userinfo_modified)
-	{
-		CL_FixUpGender();
-		userinfo_modified = false;
-		MSG_WriteByte (&cls.netchan.message, clc_userinfo);
-		MSG_WriteString (&cls.netchan.message, Cvar_Userinfo() );
-	}
+	CL_SendUserinfo ();
 
 	SZ_Init (&buf, data, sizeof(data));
 

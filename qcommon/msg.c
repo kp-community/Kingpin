@@ -258,7 +258,7 @@ fields of a model_lighting_t (the client fills them from its own light table)
 and its padding never reach the wire.
 ==================
 */
-static int MSG_ModelLightingBits (const model_lighting_t *lighting)
+int MSG_ModelLightingBits (const model_lighting_t *lighting)
 {
 	int		n, bits;
 
@@ -266,6 +266,92 @@ static int MSG_ModelLightingBits (const model_lighting_t *lighting)
 	for (n=0 ; n<lighting->num_dir_lights ; n++)
 		bits += (lighting->light_indexes[n] + 1) << (n*10);
 	return bits;
+}
+
+
+/*
+==================
+MSG_WriteModelParts
+
+A mask of the parts that differ, then for each of them a mask of what
+differs (MSG_ModelPartChanges) and the changed fields; a skin change sends
+a mask of the skins that differ and those skins.
+==================
+*/
+void MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to)
+{
+	int		partmask, i, j, b, skinmask;
+
+	partmask = 0;
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (MSG_ModelPartChanges (&from[i], &to[i]))
+			partmask |= 1<<i;
+	}
+	MSG_WriteByte (msg, partmask);
+
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (!(partmask & (1<<i)))
+			continue;
+		b = MSG_ModelPartChanges (&from[i], &to[i]);
+		MSG_WriteByte (msg, b);
+
+		if (b & 1)
+			MSG_WriteByte (msg, to[i].modelindex);
+		if (b & 2)
+			MSG_WriteByte (msg, to[i].invisible_objects);
+		if (b & 4)
+		{
+			skinmask = 0;
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (to[i].skinnum[j] != from[i].skinnum[j])
+					skinmask |= 1<<j;
+			}
+			MSG_WriteByte (msg, skinmask);
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (skinmask & (1<<j))
+					MSG_WriteByte (msg, to[i].skinnum[j]);
+			}
+		}
+	}
+}
+
+
+/*
+==================
+MSG_ReadModelParts
+
+Reads what MSG_WriteModelParts writes into the parts it was written against
+==================
+*/
+void MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to)
+{
+	int			i, j;
+	unsigned	partmask, submask, skinmask;
+
+	partmask = MSG_ReadByte (msg);
+	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
+	{
+		if (!(partmask & (1<<i)))
+			continue;
+		submask = MSG_ReadByte (msg);
+		if (submask & 1)
+			to[i].modelindex = MSG_ReadByte (msg);
+		if (submask & 2)
+			to[i].invisible_objects = MSG_ReadByte (msg);
+		if (submask & 4)
+		{
+			skinmask = MSG_ReadByte (msg);
+			for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
+			{
+				if (skinmask & (1<<j))
+					to[i].skinnum[j] = MSG_ReadByte (msg);
+			}
+		}
+	}
 }
 
 
@@ -279,10 +365,8 @@ Can delta from either a baseline or a previous packet_entity
 */
 void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *msg, qboolean force, qboolean newentity, int closeorigin, int version)
 {
-	int				partmasko1, im, j, skinmask5o, lightbitsj;
-	int				b;
+	int				partmasko1, im, lightbitsj;
 	int	bits1;
-	int				partbits[MAX_MODEL_PARTS];
 
 	if (!to->number)
 		Com_Error (ERR_FATAL, "Unset entity number");
@@ -378,8 +462,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 			bits1 |= U_NUMPARTS;
 		for (im=0 ; im<MAX_MODEL_PARTS ; im++)
 		{
-			partbits[im] = MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]);
-			if (partbits[im])
+			if (MSG_ModelPartChanges (&from->model_parts[im], &to->model_parts[im]))
 				partmasko1 |= 1<<im;
 		}
 		if (partmasko1)
@@ -457,37 +540,7 @@ void MSG_WriteDeltaEntity (entity_state_t *from, entity_state_t *to, sizebuf_t *
 	if (bits1 & U_NUMPARTS)
 		MSG_WriteByte (msg,	to->num_parts);
 	if (bits1 & U_MODELPARTS)
-		{
-			// one mask byte of the parts that changed, then per part a mask of what changed
-			MSG_WriteByte (msg, partmasko1);
-	
-			for (im=0 ; im<MAX_MODEL_PARTS ; im++)
-			{
-				if (!(partmasko1 & (1<<im))) continue;
-				b = partbits[im];
-					MSG_WriteByte (msg, b);
-	
-					if (b & 1)
-						MSG_WriteByte (msg, to->model_parts[im].modelindex);
-					if (b & 2)
-						MSG_WriteByte (msg, to->model_parts[im].invisible_objects);
-					if (b & 4)
-					{
-						skinmask5o = 0;
-						for (j=0 ; j<MAX_MODELPART_OBJECTS ; j++)
-						{
-							if (to->model_parts[im].skinnum[j] != from->model_parts[im].skinnum[j])
-								skinmask5o |= 1<<j;
-						}
-						MSG_WriteByte (msg, skinmask5o);
-						for (j=0 ; MAX_MODELPART_OBJECTS>j ; j++)
-						{
-							if ((skinmask5o & (1<<j)))
-								MSG_WriteByte (msg, to->model_parts[im].skinnum[j]);
-						}
-					}
-			}
-		}
+		MSG_WriteModelParts (msg, from->model_parts, to->model_parts);
 	
 		if (bits1 & U_MODEL3)
 		MSG_WriteByte (msg,	to->model_parts[3].modelindex);

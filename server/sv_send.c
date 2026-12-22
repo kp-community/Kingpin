@@ -29,6 +29,46 @@ cvar_t	*voice_test;
 /*
 =============================================================================
 
+MESSAGES FOR ONE CLIENT
+
+=============================================================================
+*/
+
+/*
+=================
+SV_ClientUnit
+
+Adds a unit of messages to what a client is sent: a protocol 32 client's
+reliable message or datagram, or its KPNP connection
+=================
+*/
+void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+	if (cl->kpnp.id)
+		SV_KpnpUnit (cl, unit, reliable, sound);
+	else if (reliable)
+		SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
+	else
+		SZ_Write (&cl->datagram, unit->data, unit->cursize);
+}
+
+// a print for one client, in its reliable message
+static void SV_PrintUnit (client_t *cl, int level, char *s)
+{
+	byte		data[MAX_MSGLEN];
+	sizebuf_t	unit;
+
+	SZ_Init (&unit, data, sizeof(data));
+	MSG_WriteByte (&unit, svc_print);
+	MSG_WriteByte (&unit, level);
+	MSG_WriteString (&unit, s);
+	SV_ClientUnit (cl, &unit, true, NULL);
+}
+
+
+/*
+=============================================================================
+
 Com_Printf redirection
 
 =============================================================================
@@ -42,11 +82,7 @@ void SV_FlushRedirect (int sv_redirected, char *outputbuf)
 		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", outputbuf);
 	}
 	else if (sv_redirected == RD_CLIENT)
-	{
-		MSG_WriteByte (&sv_client->netchan.message, svc_print);
-		MSG_WriteByte (&sv_client->netchan.message, PRINT_HIGH);
-		MSG_WriteString (&sv_client->netchan.message, outputbuf);
-	}
+		SV_PrintUnit (sv_client, PRINT_HIGH, outputbuf);
 }
 
 
@@ -78,9 +114,7 @@ void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...)
 	vsnprintf (string, sizeof(string), fmt, argptr);
 	va_end (argptr);
 	
-	MSG_WriteByte (&cl->netchan.message, svc_print);
-	MSG_WriteByte (&cl->netchan.message, level);
-	MSG_WriteString (&cl->netchan.message, string);
+	SV_PrintUnit (cl, level, string);
 }
 
 /*
@@ -120,9 +154,7 @@ void SV_BroadcastPrintf (int level, char *fmt, ...)
 			continue;
 		if (cl->state != cs_spawned)
 			continue;
-		MSG_WriteByte (&cl->netchan.message, svc_print);
-		MSG_WriteByte (&cl->netchan.message, level);
-		MSG_WriteString (&cl->netchan.message, string);
+		SV_PrintUnit (cl, level, string);
 	}
 }
 
@@ -152,17 +184,17 @@ void SV_BroadcastCommand (char *fmt, ...)
 
 /*
 =================
-SV_Multicast
+SV_MulticastSound
 
 Sends the contents of sv.multicast to a subset of the clients,
-then clears sv.multicast.
+then clears sv.multicast. sound: the sound the contents start, or NULL.
 
 MULTICAST_ALL	same as broadcast (origin can be NULL)
 MULTICAST_PVS	send to clients potentially visible from org
 MULTICAST_PHS	send to clients potentially hearable from org
 =================
 */
-void SV_Multicast (vec3_t origin, multicast_t to)
+static void SV_MulticastSound (vec3_t origin, multicast_t to, const msgk_sound_t *sound)
 {
 	client_t	*client;
 	byte		*mask;
@@ -240,13 +272,34 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 				continue;
 		}
 
-		if (reliable)
-			SZ_Write (&client->netchan.message, sv.multicast.data, sv.multicast.cursize);
-		else
-			SZ_Write (&client->datagram, sv.multicast.data, sv.multicast.cursize);
+		SV_ClientUnit (client, &sv.multicast, reliable, sound);
 	}
 
 	SZ_Clear (&sv.multicast);
+}
+
+// gi.multicast: contents that start no sound
+void SV_Multicast (vec3_t origin, multicast_t to)
+{
+	SV_MulticastSound (origin, to, NULL);
+}
+
+/*
+=================
+SV_SendConfigstring
+
+A configstring set during the game: every client is sent it
+=================
+*/
+void SV_SendConfigstring (int index, const char *val)
+{
+	SZ_Clear (&sv.multicast);
+	MSG_WriteChar (&sv.multicast, svc_configstring);
+	MSG_WriteShort (&sv.multicast, index);
+	MSG_WriteString (&sv.multicast, (char *)val);		// (it only reads val)
+
+	SV_Multicast (vec3_origin, MULTICAST_ALL_R);
+	SV_KpnpConfigstring (index);
 }
 
 
@@ -283,6 +336,35 @@ FRAME UPDATES
 
 ===============================================================================
 */
+// the svc_sound message of sound s
+static void SV_StartSoundMessage (sizebuf_t *msg, int flags, const msgk_sound_t *s, int sendchan)
+{
+	vec3_t	origin;
+
+	MSG_WriteByte (msg, svc_sound);
+	MSG_WriteByte (msg, flags);
+	MSG_WriteByte (msg, s->index);
+
+	if (flags & SND_VOLUME)
+		MSG_WriteByte (msg, s->volume*255);
+	if (flags & SND_ATTENUATION)
+		MSG_WriteByte (msg, s->attenuation*64);
+	if (flags & SND_OFFSET)
+		MSG_WriteByte (msg, s->offset*1000);
+
+	if (flags & SND_OFFSET_NEG)
+		MSG_WriteByte (msg, -s->offset*64);
+
+	if (flags & SND_ENT)
+		MSG_WriteShort (msg, sendchan);
+
+	if (flags & SND_POS)
+	{
+		VectorCopy (s->origin, origin);
+		MSG_WritePos (msg, origin);
+	}
+}
+
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs)
@@ -293,6 +375,7 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	int			ent;
 	vec3_t		origin_v;
 	qboolean	use_phs;
+	msgk_sound_t	snd;
 
 	if (volume < 0 || volume > 1.0)
 		Com_Error (ERR_FATAL, "SV_StartSound: volume = %f", volume);
@@ -360,25 +443,16 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		}
 	}
 
-	MSG_WriteByte (&sv.multicast, svc_sound);
-	MSG_WriteByte (&sv.multicast, flags);
-	MSG_WriteByte (&sv.multicast, soundindex);
-
-	if (flags & SND_VOLUME)
-		MSG_WriteByte (&sv.multicast, volume*255);
-	if (flags & SND_ATTENUATION)
-		MSG_WriteByte (&sv.multicast, attenuation*64);
-	if (flags & SND_OFFSET)
-		MSG_WriteByte (&sv.multicast, timeofs*1000);
-
-	if (flags & SND_OFFSET_NEG)
-		MSG_WriteByte (&sv.multicast, -timeofs*64);
-
-	if (flags & SND_ENT)
-		MSG_WriteShort (&sv.multicast, sendchan);
-
-	if (flags & SND_POS)
-		MSG_WritePos (&sv.multicast, origin);
+	memset (&snd, 0, sizeof(snd));
+	snd.index = soundindex;
+	snd.entity = ent;
+	snd.channel = channel & 7;
+	snd.flags = (flags & SND_POS) ? MSGK_SOUND_POSITIONED : 0;
+	VectorCopy (origin, snd.origin);
+	snd.volume = volume;
+	snd.attenuation = attenuation;
+	snd.offset = timeofs;
+	SV_StartSoundMessage (&sv.multicast, flags, &snd, sendchan);
 
 	// if the sound doesn't attenuate,send it to everyone
 	// (global radio chatter, voiceovers, etc)
@@ -386,19 +460,9 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		use_phs = false;
 
 	if (channel & CHAN_RELIABLE)
-	{
-		if (use_phs)
-			SV_Multicast (origin, MULTICAST_PHS_R);
-		else
-			SV_Multicast (origin, MULTICAST_ALL_R);
-	}
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS_R : MULTICAST_ALL_R, &snd);
 	else
-	{
-		if (use_phs)
-			SV_Multicast (origin, MULTICAST_PHS);
-		else
-			SV_Multicast (origin, MULTICAST_ALL);
-	}
+		SV_MulticastSound (origin, use_phs ? MULTICAST_PHS : MULTICAST_ALL, &snd);
 }           
 
 
@@ -557,15 +621,16 @@ void SV_SendClientMessages (void)
 		}
 	}
 
+	SV_KpnpTick ();
+
 	// send a message to each connected client
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
 		if (!c->state)
 			continue;
 		if (c->kpnp.id)
-		{	// a KPNP client: its messages are not sent yet (it is not spawned)
-			SZ_Clear (&c->netchan.message);
-			SZ_Clear (&c->datagram);
+		{
+			SV_KpnpSend (c);
 			continue;
 		}
 		// if the reliable message overflowed,

@@ -22,96 +22,31 @@ So far a KPNP client reaches the level (ENTER) and no further: it is not spawned
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "server.h"
-#include "../qcommon/kpidentity.h"
-#include "kpnp/kpnp.h"
+#include "../qcommon/net_kpnp.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
 #define	SVK_COPY_MS		50					// the three CLOSE copies go this far apart (5.6)
-#define	SVK_SOFTWARE		KP_ID_NAME_PREFIX "Kingpin " KP_RELEASE KP_ID_RELEASE_TAIL	// the HELLO's software text: the
-												// release as players see it (Com_ReleaseText)
-_Static_assert (sizeof (SVK_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "svk_software");
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
-static uint64_t		svk_now;					// the library's clock, in microseconds: moved on from curtime, never back
-static int			svk_last;					// curtime when svk_now was last moved
+static netkpnp_clock_t	svk_clock;
 static kpnp_conn_id	closing[SVK_CLOSING_MAX];	// closed by the server, polled until their ending event
 static int			num_closing;
 
 /*
 ==============================================================================
 
-PORTS: memory, random bytes, time and addresses as the library takes them
+PORTS: the random bytes; the rest are net_kpnp.c's
 
 ==============================================================================
 */
 
-// malloc, aligned by hand (the library asks for up to 16 bytes); the byte before the block holds its offset
-static void *SVK_Allocate (void *ctx, size_t bytes, size_t align)
-{
-	byte	*block, *p;
-
-	(void)ctx;
-	if (bytes > KPNP_ALLOC_MAX - align)
-		return NULL;
-	block = malloc (bytes + align);
-	if (!block)
-		return NULL;
-	p = block + align - ((uintptr_t)block & (align - 1));
-	p[-1] = (byte)(p - block);
-	return p;
-}
-
-static void SVK_Release (void *ctx, void *p, size_t bytes)
-{
-	byte	*b = p;
-
-	(void)ctx;
-	(void)bytes;
-	free (b - b[-1]);
-}
-
 static kpnp_result SVK_Fill (void *ctx, kpnp_mspan out)
 {
-	(void)ctx;
 	if (out.n)
 		Sys_RandomBytes (out.p, out.n);
 	return KPNP_OK;
-}
-
-// the variable curtime, which the frame loop sets: reading the clock here would move protocol 32's clock in mid-frame
-static kpnp_time_us SVK_Now (void)
-{
-	svk_now += (uint64_t)((unsigned)curtime - (unsigned)svk_last) * 1000u;
-	svk_last = curtime;
-	return kpnp_time_of (svk_now);
-}
-
-// false for an address the library does not take (a broadcast)
-static qboolean SVK_Addr (netadr_t a, kpnp_addr *out)
-{
-	memset (out, 0, sizeof(*out));
-	out->size = sizeof(*out);
-	if (a.type == NA_IP)
-	{
-		out->family = KPNP_AF_IPV4;
-		memcpy (out->ip, a.ip, 4);
-	}
-	else if (a.type == NA_LOOPBACK)
-		out->family = KPNP_AF_LOCAL;
-	else
-		return false;
-	out->port = a.port;
-	return true;
-}
-
-static void SVK_NetAdr (const kpnp_addr *a, netadr_t *out)
-{
-	memset (out, 0, sizeof(*out));
-	out->type = a->family == KPNP_AF_LOCAL ? NA_LOOPBACK : NA_IP;
-	memcpy (out->ip, a->ip, 4);
-	out->port = a->port;
 }
 
 /*
@@ -156,10 +91,10 @@ static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 		to.size = sizeof(to);
 		if (kpnp_server_poll (svk, c, now, &out, &to) != KPNP_OK)
 			return;
-		SVK_NetAdr (&to, &adr);
+		Netkpnp_NetAdr (&to, &adr);
 		if (cl)
 			cl->netchan.remote_address = adr;
-		NET_SendPacket (NS_SERVER, (int)out.len, buf, adr);
+		Netkpnp_Send (NS_SERVER, buf, out.len, adr);
 	}
 }
 
@@ -238,14 +173,9 @@ static void SVK_Ended (kpnp_conn_id c, qboolean silent)
 static void SVK_Userinfo (kpnp_conn_id c, kpnp_span text)
 {
 	client_t	*cl = SVK_Slot (c);
-	size_t		len;
 
-	if (!cl)
-		return;
-	len = text.n < sizeof(cl->userinfo) - 1 ? text.n : sizeof(cl->userinfo) - 1;
-	memcpy (cl->userinfo, text.p, len);
-	cl->userinfo[len] = 0;
-	SV_UserinfoChanged (cl);
+	if (cl)
+		SV_SetUserinfo (cl, (const char *)text.p, text.n);
 }
 
 // takes every event the library has: a library that is not drained holds its connections back
@@ -321,13 +251,7 @@ void SV_KpnpStart (void)
 	limits.max_table_bytes = 4194304;
 	limits.max_manifest = 1048576;
 
-	memset (&alloc, 0, sizeof(alloc));
-	alloc.size = sizeof(alloc);
-	alloc.allocate = SVK_Allocate;
-	alloc.release = SVK_Release;
-	memset (&rnd, 0, sizeof(rnd));
-	rnd.size = sizeof(rnd);
-	rnd.fill = SVK_Fill;
+	Netkpnp_Ports (&alloc, &rnd, SVK_Fill);
 
 	memset (&cfg, 0, sizeof(cfg));
 	cfg.size = sizeof(cfg);
@@ -336,9 +260,9 @@ void SV_KpnpStart (void)
 	cfg.random = &rnd;
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
-	cfg.software = SVK_SOFTWARE;
+	cfg.software = NETKPNP_SOFTWARE;
 
-	svk_last = curtime;
+	svk_clock.last = curtime;
 	r = kpnp_server_create (&cfg, &svk);
 	if (r != KPNP_OK)
 		Com_Printf ("KPNP off: the server could not be set up (%d)\n", r);
@@ -364,7 +288,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 	// not handed on, as protocol 32 tells the game of no client at a shutdown
 	for (step = 0; step < 3; step++)
 	{
-		kpnp_time_us	now = SVK_Now ();
+		kpnp_time_us	now = Netkpnp_Now (&svk_clock);
 
 		for (i = 0; i < num_closing; i++)
 			SVK_Poll (closing[i], NULL, now);
@@ -373,7 +297,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 			memset (&ev, 0, sizeof(ev));
 			ev.size = sizeof(ev);
 		} while (kpnp_server_next_event (svk, &ev) == KPNP_OK);
-		svk_now += SVK_COPY_MS * 1000u;
+		Netkpnp_Advance (&svk_clock, SVK_COPY_MS);
 	}
 	kpnp_server_destroy (svk);
 	svk = NULL;
@@ -452,7 +376,7 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 	const char				*text;
 	kpnp_result				r;
 
-	if (!svk || !SVK_Addr (net_from, &from))
+	if (!svk || !Netkpnp_Addr (net_from, &from))
 		return "";
 
 	memset (&req, 0, sizeof(req));
@@ -462,7 +386,7 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 	req.from = &from;
 	memset (&ans, 0, sizeof(ans));
 	ans.size = sizeof(ans);
-	r = kpnp_server_connect (svk, &req, SVK_Now (), &ans);
+	r = kpnp_server_connect (svk, &req, Netkpnp_Now (&svk_clock), &ans);
 
 	text = "";		// protocol 32: no level yet (E_STATE), the random source failed, or the client did not ask
 	if (r == KPNP_E_LIMIT)
@@ -511,11 +435,11 @@ qboolean SV_KpnpDatagram (void)
 	kpnp_span	d;
 	kpnp_result	r;
 
-	if (!svk || !SVK_Addr (net_from, &from))
+	if (!svk || !Netkpnp_Addr (net_from, &from))
 		return false;
 	d.p = net_message.data;
 	d.n = (size_t)net_message.cursize;
-	r = kpnp_server_datagram (svk, &from, d, SVK_Now ());
+	r = kpnp_server_datagram (svk, &from, d, Netkpnp_Now (&svk_clock));
 	if (r != KPNP_OK && r != KPNP_DISCARDED && r != KPNP_E_NOMEM)
 		return false;	// protocol 32's (5.2 test 5)
 	SVK_Events ();
@@ -530,7 +454,7 @@ void SV_KpnpFrame (void)
 
 	if (!svk)
 		return;
-	now = SVK_Now ();
+	now = Netkpnp_Now (&svk_clock);
 
 	// the library keeps a connection that sends anything but its HELLO
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
@@ -569,12 +493,35 @@ void SV_KpnpKicked (client_t *cl)
 
 int SV_KpnpSleep (int msec)
 {
-	uint64_t	wake, now, due;
-
 	if (!svk)
 		return msec;
-	wake = kpnp_server_wake (svk).v;
-	now = SVK_Now ().v;
-	due = wake <= now ? 1 : (wake - now + 999) / 1000;	// at least 1: a wake time in the past must not spin the loop
-	return due < (uint64_t)msec ? (int)due : msec;
+	return Netkpnp_SleepMs (&svk_clock, kpnp_server_wake (svk), msec);
+}
+
+/*
+==============================================================================
+
+THE FRAME'S MESSAGES
+
+==============================================================================
+*/
+
+void SV_KpnpTick (void)
+{
+}
+
+// the slot's protocol 32 buffers, which a command of protocol 32's (download2 to download4) can still write and nothing
+// sends, are emptied
+void SV_KpnpSend (client_t *cl)
+{
+	SZ_Clear (&cl->netchan.message);
+	SZ_Clear (&cl->datagram);
+}
+
+void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+}
+
+void SV_KpnpConfigstring (int index)
+{
 }

@@ -103,6 +103,26 @@ static void SV_TellServerRate (client_t *cl)
 
 /*
 ================
+SV_ClientEdict
+
+A client of the game level gets its player entity, the one after the world
+for each slot
+================
+*/
+void SV_ClientEdict (client_t *cl)
+{
+	int			playernum;
+	edict_t		*ent;
+
+	playernum = cl - svs.clients;
+	ent = EDICT_NUM(playernum+1);
+	ent->s.number = playernum+1;
+	cl->edict = ent;
+	memset (&cl->lastcmd, 0, sizeof(cl->lastcmd));
+}
+
+/*
+================
 SV_New_f
 
 Sends the first message from the server to a connected client.
@@ -113,7 +133,6 @@ void SV_New_f (void)
 {
 	char		*gamedir;
 	int			playernum;
-	edict_t		*ent;
 
 	Com_DPrintf ("New() from %s\n", sv_client->name);
 
@@ -165,11 +184,7 @@ void SV_New_f (void)
 	// 
 	if (sv.state == ss_game)
 	{
-		// set up the entity for the client
-		ent = EDICT_NUM(playernum+1);
-		ent->s.number = playernum+1;
-		sv_client->edict = ent;
-		memset (&sv_client->lastcmd, 0, sizeof(sv_client->lastcmd));
+		SV_ClientEdict (sv_client);
 
 		sv_client->spawn_stage = spawn_configstrings;
 		sv_client->spawn_next = 0;
@@ -581,10 +596,24 @@ void SV_Begin_f (void)
 		}
 	}
 
-	sv_client->state = cs_spawned;
+	SV_ClientBegin (sv_client);
+}
+
+/*
+==================
+SV_ClientBegin
+
+The client is spawned into the game
+==================
+*/
+void SV_ClientBegin (client_t *cl)
+{
+	sv_client = cl;
+	sv_player = cl->edict;
+	cl->state = cs_spawned;
 
 	// the file of a finished download stays loaded until here, for a chunk the client asks for again
-	SV_FreeDownload (sv_client);
+	SV_FreeDownload (cl);
 
 	memset (sv_client->events, 0, sizeof (sv_client->events));		// no kept event crosses a level change
 	SV_TellGameRate (sv_client);
@@ -1138,6 +1167,22 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 
 
+/*
+==================
+SV_SetUserinfo
+
+The client's userinfo becomes s, cut to what the slot holds
+==================
+*/
+void SV_SetUserinfo (client_t *cl, const char *s, size_t len)
+{
+	if (len > sizeof(cl->userinfo) - 1)
+		len = sizeof(cl->userinfo) - 1;
+	memcpy (cl->userinfo, s, len);
+	cl->userinfo[len] = 0;
+	SV_UserinfoChanged (cl);
+}
+
 #define	MAX_STRINGCMDS	8
 /*
 ===================
@@ -1191,8 +1236,8 @@ void SV_ExecuteClientMessage (client_t *cl)
 			break;
 
 		case clc_userinfo:
-			strncpy (cl->userinfo, MSG_ReadString (&net_message), sizeof(cl->userinfo)-1);
-			SV_UserinfoChanged (cl);
+			s = MSG_ReadString (&net_message);
+			SV_SetUserinfo (cl, s, strlen (s));
 			break;
 
 		case clc_move:

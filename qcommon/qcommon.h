@@ -140,6 +140,12 @@ void	MSG_ReadDir (sizebuf_t *sb, vec3_t vector);
 
 void	MSG_ReadData (sizebuf_t *sb, void *buffer, int size);
 
+// an entity's model parts and lights as protocol 32 sends them: the parts that differ from the base's, each part's
+// changes, and the light bits (three light numbers + 1 in 10-bit fields)
+void	MSG_WriteModelParts (sizebuf_t *msg, const model_part_t *from, const model_part_t *to);
+void	MSG_ReadModelParts (sizebuf_t *msg, model_part_t *to);	// into the base the parts were written against
+int		MSG_ModelLightingBits (const model_lighting_t *lighting);
+
 //============================================================================
 
 extern	qboolean		bigendien;

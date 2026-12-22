@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "../qcommon/qcommon.h"
 #include "../game/game.h"
+#include "../qcommon/msg_kpnp.h"
 
 //=============================================================================
 
@@ -130,11 +131,15 @@ typedef struct
 // a KPNP client's connection (sv_kpnp.c); all zero for a protocol 32 client
 typedef struct
 {
-	unsigned int	id;				// the connection's identifier; 0: a protocol 32 client
+	uint32_t		id;				// the connection's identifier; 0: a protocol 32 client
 	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
 									// a time, which an answer repeated for a lost one does not restart
 	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
 	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
+	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
+	uint64_t		input_applied;	// the number of the newest command taken from the client
+	qboolean		entered;		// the client has entered the current level (the library's ENTER)
+	qboolean		overflowed;		// a reliable unit could not be queued: the client is dropped at the next send
 } client_kpnp_t;
 
 /* Quake II 3.19's client_t; Kingpin adds client_version before surpressCount and one int before lastmessage */
@@ -391,6 +396,10 @@ void SV_Multicast (vec3_t origin, multicast_t to);
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs);
+// the one way a message for one client is added to what it is sent: protocol 32's reliable message or datagram, or the
+// KPNP connection; sound is the sound a svc_sound unit starts, or NULL
+void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+void SV_SendConfigstring (int index, const char *val);	// a configstring set during the game, to every client
 void SV_ClientPrintf (client_t *cl, int level, char *fmt, ...) KP_PRINTF (3, 4);
 void SV_BroadcastPrintf (int level, char *fmt, ...) KP_PRINTF (2, 3);
 void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
@@ -400,6 +409,10 @@ void SV_BroadcastCommand (char *fmt, ...) KP_PRINTF (1, 2);
 //
 void SV_Nextserver (void);
 void SV_ExecuteClientMessage (client_t *cl);
+void SV_ClientThink (client_t *cl, usercmd_t *cmd);	// runs one of the client's commands, within its time budget
+void SV_ClientEdict (client_t *cl);			// a client of the game level gets its player entity
+void SV_ClientBegin (client_t *cl);			// the client is spawned: the game's ClientBegin
+void SV_SetUserinfo (client_t *cl, const char *s, size_t len);	// the client's userinfo: s, at most len bytes of it
 void SV_PushSpawn (client_t *cl);
 int  SV_ResendWait (const client_t *cl);		// milliseconds without a datagram after which an unacknowledged reliable datagram is sent again
 void SV_SetUpdateRate (client_t *cl, int want);	// the highest rate the server offers up to want (10 below SV_FAST_RATE)
@@ -424,6 +437,11 @@ void SV_KpnpFrame (void);						// polls the connections, sends what is due
 qboolean SV_KpnpDrop (client_t *cl);			// SV_DropClient: closes a KPNP client's connection; false for protocol 32
 void SV_KpnpKicked (client_t *cl);				// before a kick's drop: closes as "removed by the server", with the kick's text
 int SV_KpnpSleep (int msec);					// at most msec, less when a connection has something due sooner
+void SV_KpnpTick (void);						// before the frame's messages are sent: the world as KPNP clients see it
+void SV_KpnpSend (client_t *cl);				// a KPNP client's messages of the frame
+// a unit for a KPNP client (SV_ClientUnit): never drops the client, which a game call may be sending to
+void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
+void SV_KpnpConfigstring (int index);			// configstring index changed during the game
 
 //
 // sv_ccmds.c

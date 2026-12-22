@@ -181,10 +181,7 @@ void PF_Unicast (edict_t *ent, qboolean reliable)
 		return;
 	}
 
-	if (reliable)
-		SZ_Write (&client->netchan.message, sv.multicast.data, sv.multicast.cursize);
-	else
-		SZ_Write (&client->datagram, sv.multicast.data, sv.multicast.cursize);
+	SV_ClientUnit (client, &sv.multicast, reliable, NULL);
 
 	SZ_Clear (&sv.multicast);
 }
@@ -369,14 +366,7 @@ void PF_Configstring (int index, char *val)
 		strcpy (sv.configstrings[index], val);
 
 	if (sv.state != ss_loading)
-	{	// send the update to everyone
-		SZ_Clear (&sv.multicast);
-		MSG_WriteChar (&sv.multicast, svc_configstring);
-		MSG_WriteShort (&sv.multicast, index);
-		MSG_WriteString (&sv.multicast, val);
-
-		SV_Multicast (vec3_origin, MULTICAST_ALL_R);
-	}
+		SV_SendConfigstring (index, val);
 }
 
 

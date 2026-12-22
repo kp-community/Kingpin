@@ -69,3 +69,19 @@ int SV_KpnpSleep (int msec)
 {
 	return msec;
 }
+
+void SV_KpnpTick (void)
+{
+}
+
+void SV_KpnpSend (client_t *cl)
+{
+}
+
+void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
+{
+}
+
+void SV_KpnpConfigstring (int index)
+{
+}

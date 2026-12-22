@@ -225,6 +225,36 @@ void CL_Stop_f (void)
 		KPLog_Time () - cl_demo_t0, cl.frame.serverframe - cl_demo_frame0, bytes, KPLog_Q (cl.configstrings[CS_MODELS+1]));
 }
 
+// whether "record <demoname>" can begin now; says why not
+static qboolean CL_RecordCheck (void)
+{
+	if (Cmd_Argc() != 2)
+	{
+		Com_Printf ("record <demoname>\n");
+		return false;
+	}
+
+	if (cls.demorecording)
+	{
+		Com_Printf ("Already recording.\n");
+		return false;
+	}
+
+	if (cls.state != ca_active)
+	{
+		Com_Printf ("You must be in a level to record.\n");
+		return false;
+	}
+
+	if (CL_KpnpActive ())
+	{
+		Com_Printf ("Recording a KPNP connection is not supported yet.\n");
+		return false;
+	}
+
+	return FS_NameInGame (Cmd_Argv(1));
+}
+
 /*
 ====================
 CL_Record_f
@@ -244,25 +274,7 @@ void CL_Record_f (void)
 	entity_state_t	*ent;
 	entity_state_t	nullstate;
 
-	if (Cmd_Argc() != 2)
-	{
-		Com_Printf ("record <demoname>\n");
-		return;
-	}
-
-	if (cls.demorecording)
-	{
-		Com_Printf ("Already recording.\n");
-		return;
-	}
-
-	if (cls.state != ca_active)
-	{
-		Com_Printf ("You must be in a level to record.\n");
-		return;
-	}
-
-	if (!FS_NameInGame (Cmd_Argv(1)))
+	if (!CL_RecordCheck ())
 		return;
 
 	//
@@ -379,6 +391,7 @@ so when they are typed in at the console, they will need to be forwarded.
 void Cmd_ForwardToServer (void)
 {
 	char	*cmd;
+	char	text[MAX_STRING_CHARS];
 
 	cmd = Cmd_Argv(0);
 	if (cls.state <= ca_connected || *cmd == '-' || *cmd == '+')
@@ -387,13 +400,29 @@ void Cmd_ForwardToServer (void)
 		return;
 	}
 
-	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
-	SZ_Print (&cls.netchan.message, cmd);
 	if (Cmd_Argc() > 1)
+		Com_sprintf (text, sizeof(text), "%s %s", cmd, Cmd_Args());
+	else
+		Com_sprintf (text, sizeof(text), "%s", cmd);
+	CL_ServerCommand (text);
+}
+
+/*
+===================
+CL_ServerCommand
+
+Sends a console command to the server
+===================
+*/
+void CL_ServerCommand (const char *text)
+{
+	if (CL_KpnpActive ())
 	{
-		SZ_Print (&cls.netchan.message, " ");
-		SZ_Print (&cls.netchan.message, Cmd_Args());
+		CL_KpnpConsole (text);
+		return;
 	}
+	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
+	SZ_Print (&cls.netchan.message, (char *)text);		// (it only reads text)
 }
 
 void CL_Setenv_f( void )
@@ -453,10 +482,7 @@ void CL_ForwardToServer_f (void)
 
 	// don't forward the first argument
 	if (Cmd_Argc() > 1)
-	{
-		MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
-		SZ_Print (&cls.netchan.message, Cmd_Args());
-	}
+		CL_ServerCommand (Cmd_Args());
 }
 
 
@@ -524,6 +550,7 @@ void CL_SendConnectPacket (void)
 {
 	netadr_t	adr;
 	int		port;
+	char	request[MAX_MSGLEN], word[64];
 
 	if (!NET_StringToAdr (cls.servername, &adr))
 	{
@@ -541,10 +568,12 @@ void CL_SendConnectPacket (void)
 	CL_DownloadNewConnection ();
 	// words after the userinfo tell a kpded2 server what this client takes (cl_xdl.h): " fps" a server update rate other than 10,
 	// " snp" positions rounded to the nearest eighth, " cmp=1" (fast-downloads) svc_cpacket and svc_xdownload. From the community
-	// patch's client; the 1999 server reads only the first four arguments of connect.
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s\"%s%s%s\n",
+	// patch's client; the 1999 server reads only the first four arguments of connect. KPNP's word goes last.
+	Com_sprintf (request, sizeof(request), "connect %i %i %i \"%s\"%s%s%s",
 		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo(), XDL_CONNECT_FPS, XDL_CONNECT_SNP,
 		net_compress && net_compress->value ? XDL_CONNECT_CAP : "" );
+	CL_KpnpWord (4 + (int)strlen (request) + 1, word, sizeof(word));
+	Netchan_OutOfBandPrint (NS_CLIENT, adr, "%s%s\n", request, word);
 }
 
 // the connection's facts for its client.connect / client.disconnect events
@@ -740,6 +769,20 @@ void CL_ClearState (void)
 	cl_player_entity_ptr = NULL;
 }
 
+// a protocol 32 connection's goodbye, sent three times; a KPNP connection says its own (CL_KpnpDisconnect)
+static void CL_SendDisconnect (void)
+{
+	byte	final[32];
+
+	if (CL_KpnpActive ())
+		return;
+	final[0] = clc_stringcmd;
+	strcpy ((char *)final+1, "disconnect");
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+}
+
 /*
 =====================
 CL_Disconnect
@@ -753,8 +796,6 @@ static int	cl_redl_reconnecting;	// `redownload` is reconnecting: CL_Disconnect 
 
 void CL_Disconnect (void)
 {
-	byte	final[32];
-
 	if (cls.state == ca_disconnected)
 		return;
 
@@ -808,12 +849,8 @@ void CL_Disconnect (void)
 	CL_DownloadClearMissing ();		// the next server may have those files
 	CL_DownloadClearNewModels ();
 
-	// send a disconnect message to the server
-	final[0] = clc_stringcmd;
-	strcpy ((char *)final+1, "disconnect");
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
-	Netchan_Transmit (&cls.netchan, strlen((char *)final), final);
+	CL_SendDisconnect ();
+	CL_KpnpDisconnect ();
 
 	CL_ClearState ();
 	CL_ResetServerRate ();
@@ -878,7 +915,7 @@ void CL_Reconnect_f (void)
 	S_StopAllSounds ();
 	SCR_StopCinematic ();
 	cl_log_reconnect = 1;		// a reconnect's disconnect/connect events are debug (map.load tells how it went)
-	if (cls.state == ca_connected) {
+	if (cls.state == ca_connected && !CL_KpnpActive ()) {
 		Com_DPrintf ("reconnecting...\n");
 		cls.state = ca_connected;
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
@@ -1473,6 +1510,46 @@ static qboolean CL_FromServerConnecting (void)
 
 /*
 =================
+CL_ClientConnect
+
+The server accepted the connection (line: the packet's text after its four
+bytes of all ones). A KPNP connection's channel is set up too, and never sent:
+its counters hold the command numbers.
+=================
+*/
+static void CL_ClientConnect (const char *line)
+{
+	clk_answer_t	answer;
+
+	if (cls.state == ca_connected)
+	{
+		Com_Printf ("Dup connect received.  Ignored.\n");
+		return;
+	}
+	if (!CL_FromServerConnecting ())
+		return;
+	answer = CL_KpnpAnswer (line, false);
+	if (answer == CLK_ENDED)
+		return;
+	Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
+	if (answer == CLK_P32)
+	{
+		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
+		MSG_WriteString (&cls.netchan.message, "new");
+	}
+	cls.state = ca_connected;
+	// one client.connect event when the server accepts (a map change's reconnect: debug)
+	cl_connected_t = KPLog_Time ();
+	KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d",
+		KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (net_from)), net_from.type == NA_LOOPBACK ? 1 : 0, cl_conn_attempts,
+		cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0);
+	cl_log_reconnect = 0;
+	cl_conn_attempts = 0;
+	cl_conn_t0 = 0;
+}
+
+/*
+=================
 CL_ConnectionlessPacket
 
 Responses to broadcasts, etc
@@ -1497,25 +1574,7 @@ void CL_ConnectionlessPacket (void)
 	// server connection
 	if (!strcmp(c, "client_connect"))
 	{
-		if (cls.state == ca_connected)
-		{
-			Com_Printf ("Dup connect received.  Ignored.\n");
-			return;
-		}
-		if (!CL_FromServerConnecting ())
-			return;
-		Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
-		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
-		MSG_WriteString (&cls.netchan.message, "new");
-		cls.state = ca_connected;
-		// one client.connect event when the server accepts (a map change's reconnect: debug)
-		cl_connected_t = KPLog_Time ();
-		KPLOG (LA_CLIENT, cl_log_reconnect ? LL_DEBUG : LL_INFO, "client.connect", "server=%s address=%s loopback=%d attempts=%d ms=%d",
-			KPLog_Q (cls.servername), KPLog_Q (NET_AdrToString (net_from)), net_from.type == NA_LOOPBACK ? 1 : 0, cl_conn_attempts,
-			cl_conn_t0 > 0 ? (int)((cl_connected_t - cl_conn_t0) * 1000.0 + 0.5) : 0);
-		cl_log_reconnect = 0;
-		cl_conn_attempts = 0;
-		cl_conn_t0 = 0;
+		CL_ClientConnect (s);
 		return;
 	}
 
@@ -1545,6 +1604,8 @@ void CL_ConnectionlessPacket (void)
 	{
 		s = MSG_ReadString (&net_message);
 		Com_Printf ("%s", s);
+		if (cls.state == ca_connecting && CL_FromServerConnecting ())
+			CL_KpnpAnswer (s, true);		// a refusal ends the attempt
 		return;
 	}
 
@@ -1582,6 +1643,26 @@ CL_ReadPackets
 */
 static void CL_MasterPoll (void);
 
+// a protocol 32 connection that has heard nothing from its server for cl_timeout seconds is dropped; KPNP's library
+// times its own connection
+static void CL_CheckTimeout (void)
+{
+	if (CL_KpnpActive ())
+		return;
+
+	if (cls.state >= ca_connected
+	 && cls.realtime - cls.netchan.last_received > cl_timeout->value*1000)
+	{
+		if (++cl.timeoutcount > 5)	// timeoutcount saves debugger
+		{
+			Com_Printf ("\nServer connection timed out.\n");
+			CL_Disconnect ();
+		}
+	}
+	else
+		cl.timeoutcount = 0;
+}
+
 void CL_ReadPackets (void)
 {
 	CL_MasterPoll ();
@@ -1601,6 +1682,9 @@ void CL_ReadPackets (void)
 
 		// a GameSpy status reply from a server of servers.txt (a plain datagram, no 0xffffffff header)
 		if (CL_GameSpyReply ())
+			continue;
+
+		if (CL_KpnpDatagram ())
 			continue;
 
 		if (cls.state == ca_disconnected || cls.state == ca_connecting)
@@ -1627,22 +1711,8 @@ void CL_ReadPackets (void)
 		CL_ParseServerMessage ();
 	}
 
-	//
-	// check timeout
-	//
-	if (cls.state >= ca_connected
-	 && cls.realtime - cls.netchan.last_received > cl_timeout->value*1000)
-	{
-		if (++cl.timeoutcount > 5)	// timeoutcount saves debugger
-		{
-			Com_Printf ("\nServer connection timed out.\n");
-			CL_Disconnect ();
-			return;
-		}
-	}
-	else
-		cl.timeoutcount = 0;
-	
+	CL_KpnpFrame ();
+	CL_CheckTimeout ();
 }
 
 
@@ -1870,11 +1940,10 @@ static _Noreturn void CL_MapMismatch (unsigned map_checksum)
 		map_checksum, cl.configstrings[CS_MAPCHECKSUM]);
 }
 
-// the precache's check of the map it loaded
-static void CL_CheckMapChecksum (unsigned map_checksum)
+// whether a map's checksum is the server's
+static qboolean CL_MapChecksumMatches (unsigned map_checksum)
 {
-	if (map_checksum != atoi(cl.configstrings[CS_MAPCHECKSUM]))
-		CL_MapMismatch (map_checksum);
+	return map_checksum == atoi(cl.configstrings[CS_MAPCHECKSUM]);
 }
 
 /*
@@ -1896,7 +1965,25 @@ void CL_CheckMapFile (void)
 		CL_MapMismatch (0);
 	map_checksum = LittleLong (Com_BlockChecksum (buf, length));
 	FS_FreeFile (buf);
-	CL_CheckMapChecksum (map_checksum);
+	if (!CL_MapChecksumMatches (map_checksum))
+		CL_MapMismatch (map_checksum);
+}
+
+/*
+=================
+CL_LoadLevel
+
+Loads the level's collision map (configstring CS_MODELS+1); false when its
+checksum, in *checksum, is not the server's
+=================
+*/
+qboolean CL_LoadLevel (unsigned *checksum)
+{
+	CM_LoadMap (cl.configstrings[CS_MODELS+1], true, checksum);
+	// a load that read the file passed the check of it: CL_PrepRefresh need not read it again. One that kept the server's map
+	// (a listen game's, after a change of the asset sources) did not: CL_PrepRefresh checks the new list's file
+	cl.map_check = CM_SourcesStale ();
+	return CL_MapChecksumMatches (*checksum);
 }
 
 void CL_RequestNextDownload (void)
@@ -2179,11 +2266,8 @@ void CL_RequestNextDownload (void)
 		precache_check = ENV_CNT + 1;
 		precache_tex = 0;
 
-		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
-		CL_CheckMapChecksum (map_checksum);
-		// a load that read the file passed the check of it: CL_PrepRefresh need not read it again. One that kept the server's map
-		// (a listen game's, after a change of the asset sources) did not: CL_PrepRefresh checks the new list's file
-		cl.map_check = CM_SourcesStale ();
+		if (!CL_LoadLevel (&map_checksum))
+			CL_MapMismatch (map_checksum);
 	}
 
 	if (precache_check == ENV_CNT+1) {
@@ -2450,6 +2534,7 @@ void CL_InitLocal (void)
 	cl_updaterate = Cvar_Get ("cl_updaterate", "0", CVAR_ARCHIVE);	// kpded2: snapshots a second to ask a server above 10 for; 0 = its rate
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
+	CL_KpnpInit ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the
