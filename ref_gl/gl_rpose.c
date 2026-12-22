@@ -47,8 +47,8 @@ static unsigned		s_handle_counter;
 
 // what is said once per reason until the models are freed (a map registration), at the debug level: the reasons of
 // rp_reason_t, these, and one for each way the join search gives up (RP_JOIN_ results -1 down to RP_JOIN_LIST_FULL)
-enum { POSE_LOG_HOST = RP_NUM_REASONS, POSE_LOG_BODY, POSE_LOG_POINTS, POSE_LOG_MEMORY, POSE_LOG_JOINS,
-	POSE_LOG_COUNT = POSE_LOG_JOINS - RP_JOIN_LIST_FULL };
+enum { POSE_LOG_HOST = RP_NUM_REASONS, POSE_LOG_BODY, POSE_LOG_POINTS, POSE_LOG_MEMORY, POSE_LOG_JOINS };
+#define POSE_LOG_COUNT	(POSE_LOG_JOINS - RP_JOIN_LIST_FULL)
 _Static_assert (POSE_LOG_COUNT <= 64, "one bit of s_logged for each line");
 static uint64_t		s_logged;
 
