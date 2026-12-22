@@ -323,6 +323,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | `host/dedicated.py` | runs the engine's own program as a dedicated server and checks its console (`host.dedicated_console`) |
 | `host/cldiff.py`, `host/test_cldiff.py` | compares two client-state logs (or two server logs) field by field; its tests |
 | `host/kpnp.rules` | the intended differences between a KPNP scene's client-state log and its protocol 32 twin's (see "The KPNP scenes") |
+| `host/twinstats.py`, `host/test_twinstats.py` | the numbers of a KPNP scene's play and its protocol 32 twin, side by side (see "The KPNP scenes"); its tests |
 | `host/kpnptables.c` | in a build with libkpnp, the tables the server declares as the host has them: `host_kpnp_widen "NAME ENTRIES"` widens one (the scene `kpnp_table_bound`) |
 | `host/hashes/` | the hash files: `generated.clhash`, `scenes/<scene>.clhash` for the client scenes, and `retail/<demo>.clhash` for kp-bench's demos |
 | `host/engine.rules` | the sections in which the engine's digest of a demo is known to differ from the host's, with the reason |
@@ -640,6 +641,15 @@ the scene. A `kpkt` line is a datagram line, in no state hash: its length follow
 first datagram carries, so a release, a downstream build's name or a libkpnp pin that changes only sizes moves no hash.
 `play.py explain --scene kpnp_...` compares the KPNP play with the protocol 32 play of the build at the hash file's
 commit, so the rules above apply to its report too.
+
+What the two protocols carried and cost is reported beside the comparison, never checked (`host/twinstats.py`): from
+each play's structured log (`last-run.log`, in its home folder), the client's close line (`client.disconnect` over
+protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way and the frames or snapshots read, the
+server's close line its time sending to the client and the round trip, and the server's `perf.window` lines (a KPNP
+scene's plays use `perf_window 0.1`, which moves no hash) its protocol's send time. The table is printed and written to
+the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints those of an earlier run. A value the log
+does not have is `-`: a protocol 32 server writes `client.closed` only when it drops the client, not when it quits at
+the scene's end.
 
 | Scene | What |
 |---|---|

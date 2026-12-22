@@ -28,6 +28,7 @@ from pathlib import Path
 
 import cldiff
 import clscenes
+import twinstats
 
 ALL_SKIPPED = 77  # CTest's SKIP_RETURN_CODE
 # the server messages a demo holds before its first frame (qcommon/qcommon.h): the ones read here, and the frame
@@ -50,6 +51,9 @@ SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1
 # coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add their error up)
 KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0")
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
+# the perf window of a KPNP scene's plays, in seconds: short, so that a play of a second has the server's send times
+# (twinstats.py); not one of the scene's settings, as it moves no hash
+KPNP_PERF_WINDOW = "0.1"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
@@ -525,6 +529,8 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
     args += ["+set", "null_digest", "digest.txt"]
     for setting in scene_settings(sc, twin=twin):
         args += ["+set", *setting.split()]
+    if sc.kpnp:
+        args += ["+set", "perf_window", KPNP_PERF_WINDOW]
     start = time.monotonic()
     code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=sc.home_files)
     seconds = time.monotonic() - start
@@ -617,7 +623,8 @@ def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Pat
         return False
     return True
 def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: Path) -> bool:
-    """plays a KPNP scene over protocol 32 (its twin: the same settings with cl_kpnp 0) and compares the two logs"""
+    """plays a KPNP scene over protocol 32 (its twin: the same settings with cl_kpnp 0) and compares the two logs; the
+    numbers of the two plays are reported (twinstats.py), not checked"""
     code, _ = play_scene(a.kphost, a.game, scene, twin, twin=True)
     if code:
         print(f"{name}: FAIL: the protocol 32 twin ended with {code} (see {twin / 'console.log'})")
@@ -626,7 +633,9 @@ def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: 
     if problem:
         print(f"{name}: FAIL: {problem} (see {twin / 'clrec.txt'})")
         return False
-    return compare_twin(name, kpnp, twin, a.limit)
+    same = compare_twin(name, kpnp, twin, a.limit)
+    print("\n".join(twinstats.report(name, twin.parent, kpnp, twin)))
+    return same
 
 
 def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> float | None:
@@ -706,6 +715,18 @@ def cmd_scenes(a: argparse.Namespace) -> int:
         + (f"; failed: {' '.join(failed)}" if failed else "")
     )
     return 1 if failed else 0
+
+
+def cmd_twins(a: argparse.Namespace) -> int:
+    """prints the numbers of each KPNP scene's play and its twin that a run of the scenes left in --out
+    (twinstats.py)"""
+    out = Path(a.out)
+    names = [n for n in clscenes.SCENES if (out / n / "play1").is_dir() and (out / n / "twin").is_dir()]
+    for name in names:
+        print("\n".join(twinstats.report(name, out / name, out / name / "play1", out / name / "twin")))
+    if not names:
+        print(f"no KPNP scene's twin in {out}")
+    return 0
 
 
 def explain_scene(a: argparse.Namespace, name: str, out: Path) -> None:
@@ -1079,6 +1100,9 @@ def add_scene_commands(sub: "argparse._SubParsersAction[argparse.ArgumentParser]
     so.add_argument("name", nargs="?", default="")
     so.add_argument("--names", action="store_true", help="print the scenes' names instead")
     so.set_defaults(run=cmd_scene)
+    tw = sub.add_parser("twins", help="print each KPNP scene's numbers against its protocol 32 twin's")
+    tw.add_argument("--out", required=True, help="the --out of a run of the scenes")
+    tw.set_defaults(run=cmd_twins)
 
 
 def main() -> int:
