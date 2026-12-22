@@ -24,6 +24,11 @@ qboolean Svkpnp_Available (void)
 	return false;
 }
 
+qboolean Svkpnp_Option (int number, const char *option)
+{
+	return false;
+}
+
 void Svkpnp_Word (int number, size_t request_len, char *word, size_t size)
 {
 	word[0] = 0;
@@ -46,6 +51,26 @@ svkpnp_state_t Svkpnp_Frame (int number, int now)
 int Svkpnp_NextDue (int number)
 {
 	return INT_MAX;
+}
+
+qboolean Svkpnp_Entered (int number)
+{
+	return false;
+}
+
+qboolean Svkpnp_Command (int number, const usercmd_t *cmd, int now)
+{
+	return false;
+}
+
+qboolean Svkpnp_Console (int number, const char *text)
+{
+	return false;
+}
+
+qboolean Svkpnp_Userinfo (int number, const char *text)
+{
+	return false;
 }
 
 void Svkpnp_Close (int number)

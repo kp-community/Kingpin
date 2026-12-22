@@ -35,6 +35,8 @@ WAKES = ("every", "events")  # the wake schedules (kphost --wake): every millise
 SERVER_PROFILE = ("sv_uptime 0", "timeout 125", "zombietime 2", "sv_reconnect_limit 3", "sv_enforcetime 0")
 PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
 ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
+KPNP_KEY = re.compile(rb"\\\\kpnp\\\\1(?![0-9])")  # the key as the log writes it, each backslash twice
+KPNP_FORMS = ("sent", "repeated", "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
 
 
 def release_version() -> str:
@@ -64,11 +66,11 @@ def scenario_line(name: str) -> str:
     return f"scenario sha256={h.hexdigest()}"
 
 
-def expected_console(scenario: Path) -> list[str]:
-    """the texts of the scenario's "expect con" lines: an error line of the console that holds one is the scenario's
-    expectation, not a failure (a map the server refuses)"""
+def expected_console(scenario: Path) -> list[list[str]]:
+    """the texts of each of the scenario's "expect con" lines: an error line of the console that holds all of one
+    line's texts is the scenario's expectation, not a failure (a map the server refuses)"""
     lines = (cldiff.split_quoted(x) for x in scenario.read_text().splitlines() if x.startswith("expect con "))
-    return [unquote(w[2]) for w in lines if len(w) == 3]  # noqa: PLR2004
+    return [[unquote(t) for t in w[2:]] for w in lines]
 
 
 def play_scenario(
@@ -81,12 +83,13 @@ def play_scenario(
     trace: bool = True,
     library: str = "",
     settings: list[list[str]] | None = None,
+    drop: bool = False,
 ) -> tuple[int, float]:
     """one play of the scenario under a wake schedule, in a new home folder, with the server profile and any further
     settings (name, value; in the new home folder's config.cfg, which the engine runs at start-up before the command
     line, as the command line holds at most 50 arguments), with or without the game-interface trace, against the stub
-    game or a game library: the server log; the exit code (1 also when the console holds an error) and the seconds it
-    took"""
+    game or a game library, with the key kpnp left out of the server log when drop (drop_kpnp): the server log; the
+    exit code (1 also when the console holds an error) and the seconds it took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
     if not trace:
@@ -99,16 +102,25 @@ def play_scenario(
     start = time.monotonic()
     code = play.run_host(kphost, game, args, out, home_files={"config.cfg": config} if config else None)
     seconds = time.monotonic() - start
+    if drop and not code:
+        drop_kpnp(out / "svrec.txt")
     named = expected_console(scenario)
     errors = [
         x
         for x in (out / "console.log").read_text(errors="replace").splitlines()
-        if any(e in x for e in ERRORS) and not any(t in x for t in named)
+        if any(e in x for e in ERRORS) and not any(all(t in x for t in texts) for texts in named)
     ]
     if errors and not code:
         print(f"{scenario.stem}: {errors[0]}")
         code = 1
     return code, seconds
+
+
+def drop_kpnp(log: Path) -> None:
+    """a server log without the key kpnp that a status reply, and so a line of the log, holds while sv_kpnp is 1 (the
+    key and its value, "kpnp" and "1" between backslashes), so that a play of a protocol 32 scenario with sv_kpnp 1 can
+    meet the hashes of the play without"""
+    log.write_bytes(KPNP_KEY.sub(b"", log.read_bytes()))
 
 
 # ---- what a play must show ----
@@ -155,22 +167,60 @@ def unquote(token: str) -> str:
     return token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token  # noqa: PLR2004
 
 
-def console_expectation(text: str, console: list[str], *, wanted: bool) -> str:
-    """why the console lines do not meet an expect con line (wanted: a line holds text) or an expect nocon line (none
-    does), or "" when they do"""
-    found = next((c for c in console if text in c), None)
-    if (found is not None) == wanted:
+def text_expectation(form: str, texts: list[str], text: str) -> str:
+    """why a client's connectionless datagrams or kpnp lines (texts) do not meet an expect line of the form sent,
+    repeated, kpnp or nokpnp with text, or "" when they do"""
+    found = [t for t in texts if t.startswith(text)]
+    if form == "repeated":
+        return "" if len(found) > 1 and len(set(found)) == 1 else f"sent as {found}"
+    if form == "nokpnp":
+        return f"{len(found)} lines start so" if found else ""
+    return "" if found else f"no such {'kpnp line' if form == 'kpnp' else 'datagram was sent'}"
+
+
+def count_expectation(texts: list[str], text: str, count: str) -> str:
+    """why the kpnp lines (texts) do not hold exactly count lines that start with text, or "" when they do"""
+    found = sum(t.startswith(text) for t in texts)
+    return "" if count.isdigit() and found == int(count) else f"{found} lines start so"
+
+
+def order_expectation(texts: list[str], starts: list[str]) -> str:
+    """why the kpnp lines (texts) do not hold a line for each of starts, in that order (another line may lie between),
+    or "" when they do"""
+    at = 0
+    for start in starts:
+        at = next((i for i in range(at, len(texts)) if texts[i].startswith(start)), -1) + 1
+        if not at:
+            return f"no line starts with {start!r} after the one before"
+    return ""
+
+
+def console_expectation(form: str, console: list[str], texts: list[str]) -> str:
+    """why the console lines do not meet an expect line of the form con (a line holds every one of texts) or nocon (no
+    line does), or "" when they do"""
+    found = next((c for c in console if all(t in c for t in texts)), None)
+    if (found is not None) == (form == "con"):
         return ""
     return f"the console printed {found!r}" if found is not None else "no such console line"
 
 
-def text_expectation(form: str, texts: list[str], text: str) -> str:
-    """why a client's connectionless datagrams or kpnp lines (texts) do not meet an expect line of the form sent,
-    repeated or kpnp with text, or "" when they do"""
-    found = [t for t in texts if t.startswith(text)]
-    if form == "repeated":
-        return "" if len(found) > 1 and len(set(found)) == 1 else f"sent as {found}"
-    return "" if found else f"no such {'kpnp line' if form == 'kpnp' else 'datagram was sent'}"
+def text_expectation_line(
+    words: list[str], sent: list[tuple[str, str]], console: list[str], kpnp: list[tuple[str, str]]
+) -> str:
+    """why the log does not meet an expect line that names texts (words, see expectation), or "" when it does"""
+    quoted = all(w.startswith('"') for w in words[2:])
+    if len(words) >= 3 and words[1] in ("con", "nocon") and quoted:  # noqa: PLR2004
+        return console_expectation(words[1], console, [unquote(w) for w in words[2:]])
+    if len(words) < 4 or words[2] not in KPNP_FORMS or not words[3].startswith('"'):  # noqa: PLR2004
+        return "not a form of expect line"
+    texts = [t for c, t in (sent if words[2] in ("sent", "repeated") else kpnp) if c == words[1]]
+    if len(words) == 4 and words[2] != "kpnp_order":  # noqa: PLR2004
+        return text_expectation(words[2], texts, unquote(words[3]))
+    if len(words) == 5 and words[2] == "kpnp_count":  # noqa: PLR2004
+        return count_expectation(texts, unquote(words[3]), words[4])
+    if words[2] == "kpnp_order" and all(w.startswith('"') for w in words[3:]):
+        return order_expectation(texts, [unquote(w) for w in words[3:]])
+    return "not a form of expect line"
 
 
 def expectation(  # noqa: PLR0913
@@ -185,11 +235,13 @@ def expectation(  # noqa: PLR0913
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
     <client> sent "<text>"" (a connectionless datagram to the client starts with text), "expect <client> repeated
     "<text>"" (more than one does, and they are all the same: an answer sent again), "expect <client> got "<text>""
-    (a datagram of the client's connection holds text), "expect <client> kpnp "<text>"" (a KPNP client's library
-    told it something that starts with text: a kpnp line), "expect con "<text>"" (a console line holds text) and
-    "expect nocon "<text>"" (no console line holds text), the strings as the log writes them; "expect <client> gaps"
-    (the client is not held to the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl
-    line of the client has suppress above 0)"""
+    (a datagram of the client's connection holds text), "expect <client> kpnp "<text>"" (a KPNP client's library told
+    it something that starts with text: a kpnp line), "expect <client> nokpnp "<text>"" (none did), "expect <client>
+    kpnp_count "<text>" <n>" (exactly n kpnp lines start with text), "expect <client> kpnp_order "<text>"..." (kpnp
+    lines start with each text, in that order), "expect con "<text>"..." (a console line holds every text) and
+    "expect nocon "<text>"..." (none does), the strings as the log writes them; "expect <client> gaps" (the client is
+    not held to the datagram in every ten frames, see unsent) and "expect <client> suppressed" (a cl line of the client
+    has suppress above 0)"""
     words = cldiff.split_quoted(line)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
@@ -201,12 +253,7 @@ def expectation(  # noqa: PLR0913
     if len(words) == 4 and words[2] == "got" and words[3].startswith('"'):  # noqa: PLR2004
         hexed = unquote(words[3]).encode("latin-1").hex()
         return "" if any(c == words[1] and hexed in h for c, h in inband) else "no such datagram was sent"
-    if len(words) == 4 and words[2] in ("sent", "repeated", "kpnp") and words[3].startswith('"'):  # noqa: PLR2004
-        texts = [t for c, t in (kpnp if words[2] == "kpnp" else sent) if c == words[1]]
-        return text_expectation(words[2], texts, unquote(words[3]))
-    if len(words) == 3 and words[1] in ("con", "nocon") and words[2].startswith('"'):  # noqa: PLR2004
-        return console_expectation(unquote(words[2]), console, wanted=words[1] == "con")
-    return "not a form of expect line"
+    return text_expectation_line(words, sent, console, kpnp)
 
 
 def expectations(scenario: Path, log: Path) -> list[str]:
@@ -218,7 +265,24 @@ def expectations(scenario: Path, log: Path) -> list[str]:
     inband = [(w[1], w[-1].removeprefix("hex=")) for w in (x.split() for x in lines if x.startswith("out "))]
     kpnp = [(w[1], unquote(w[2])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("kpnp ")))]
     expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
-    return [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console, kpnp, inband))]
+    failed = [f"{x}: {why}" for x in expects if (why := expectation(x, clients, sent, console, kpnp, inband))]
+    return failed + [f"client {n}: {why}" for n, why in unchecked_kpnp(scenario).items()]
+
+
+def unchecked_kpnp(scenario: Path) -> dict[str, str]:
+    """the scripted clients with the option kpnp that the scenario does not check were accepted as KPNP clients, by
+    number: a client that fell back to protocol 32 would play the scenario's moves all the same, and only an expect
+    line of the form kpnp (the library of the client told it something) shows that it did not"""
+    lines = [x.split() for x in scenario.read_text().splitlines()]
+    asked = [w[1] for w in lines if w[:1] == ["client"] and "kpnp" in w[7:]]
+    forms = ("kpnp", "kpnp_count", "kpnp_order")
+    # a scenario in which the server refuses the client, so that it is never accepted, says so: nokpnp "accepted"
+    checked = {
+        w[1]
+        for w in lines
+        if w[:1] == ["expect"] and len(w) > 3 and (w[2] in forms or w[2:4] == ["nokpnp", '"accepted"'])  # noqa: PLR2004
+    }
+    return {n: "has the option kpnp and no expect line of the form kpnp" for n in asked if n not in checked}
 
 
 def exempt_clients(scenario: Path) -> set[str]:
@@ -343,6 +407,7 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
             trace=folder != "untraced",
             library=a.game_library,
             settings=a.set,
+            drop=a.drop_kpnp,
         )
         times.append(seconds)
         failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
@@ -414,6 +479,9 @@ def cmd_scenarios(a: argparse.Namespace) -> int:
     """checks the server scenarios (all, or those of --only); with --explain, a failed one is explained at once"""
     names = chosen(a.only)
     if names is None:
+        return 2
+    if a.drop_kpnp and a.bless:
+        print("--drop-kpnp plays against the hash files as they are: it cannot bless them")
         return 2
     a.kphost = str(Path(a.kphost).resolve())  # it runs from the game folder
     a.game_library = str(Path(a.game_library).resolve()) if a.game_library else ""
@@ -551,6 +619,11 @@ def main() -> int:
         default=[],
         metavar=("NAME", "VALUE"),
         help="a setting for the server's command line, after the server profile (may be given more than once)",
+    )
+    sc.add_argument(
+        "--drop-kpnp",
+        action="store_true",
+        help="leave the key kpnp out of the plays' logs, which a status reply holds with --set sv_kpnp 1",
     )
     sc.set_defaults(run=cmd_scenarios)
     ex.add_argument("--scenario", required=True, help="the scenario's name (svscenes.py)")

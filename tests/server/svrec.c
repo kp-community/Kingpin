@@ -24,8 +24,9 @@ See the GNU General Public License for more details.
  *   out <client> seq= rel= ack= relack= len= sha= hex=        a datagram the server sent
  *   con "<text>"                            what the server printed
  *   kin|kout <client> len= sha= hex=        a datagram from or to a scripted client accepted as a KPNP client
- *   kpnp <client> "<text>"                  what such a client's library told it (accepted, connected, level, ready,
- *                                           closed)
+ *   kpnp <client> "<text>"                  what such a client's library told it (accepted, connected, level, tables,
+ *                                           ready, each snapshot, event and unit of game bytes, statistics, closed:
+ *                                           svkpnp.c)
  *   hs <client> packets= data=              a scripted client with the option handshake reached its precache: the
  *                                           reliable datagrams it was sent since its new, and a hash of the
  *                                           configstrings and baselines in them

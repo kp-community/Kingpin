@@ -37,6 +37,20 @@ foreach(_scenario IN LISTS _scenarios)
 			LABELS "server;generated;scenarios" TIMEOUT 60)
 	endif()
 endforeach()
+# a build with libkpnp plays every protocol 32 scenario a second time with sv_kpnp 1: the same hashes, but for the key
+# kpnp a status reply then holds, which the play leaves out
+if(KP_KPNP_DIR)
+	foreach(_scenario IN LISTS _scenarios)
+		if(_scenario AND NOT _scenario MATCHES "^kpnp_")
+			add_test(NAME server.scenario.${_scenario}.sv_kpnp
+				COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
+					--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios_sv_kpnp" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
+					--only ${_scenario} --set sv_kpnp 1 --drop-kpnp)
+			set_tests_properties(server.scenario.${_scenario}.sv_kpnp PROPERTIES FIXTURES_REQUIRED host_data
+				LABELS "server;generated;scenarios" TIMEOUT 60)
+		endif()
+	endforeach()
+endif()
 # join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in. The
 # library is also the probe of the extension interface (KP-RFC 0002): kphost registers a test extension, the library's
 # Init ends the scenario if a lookup gave a wrong answer, and SetGameExtensions changes nothing the scenario sees

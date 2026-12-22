@@ -22,7 +22,9 @@ See the GNU General Public License for more details.
  * leave time as the engine's client does, or when the server sends it away. Options change that (Svclient_Option): it
  * connects with a wrong challenge, leaves without a word, joins again after leaving, or follows a fast server's update
  * rate (the connect word fps, and the rate it asks for when told the server's). A query client (an input file
- * of oob and wait lines) sends those connectionless datagrams at its join time and never connects.
+ * of oob and wait lines) sends those connectionless datagrams at its join time and never connects. A client with the
+ * option kpnp plays its input file through libkpnp's client once it has entered its level (svkpnp.c): its moves are
+ * commands.
  *
  * It writes with the engine's own functions: the netchan, the move writer and the move checksum. Of what the server
  * sends it reads the challenge, the stuffed commands, the server's final message and the number of the frame it
@@ -65,6 +67,7 @@ typedef struct
 	int					next;				// when it next sends something (INT_MAX: when the server has answered)
 	svin_t				input;
 	int					item;				// the input file's next item
+	int					play;				// when a KPNP client sends the next item (INT_MAX: it has not entered)
 	int					challenge;
 	int					lastframe;			// the server frame it acknowledges (-1: none)
 	qboolean			begun;				// it asked to begin: the first frame puts it in the game
@@ -152,6 +155,8 @@ qboolean Svclient_Option (int number, const char *option)
 	}
 	else if (!strcmp (option, "kpnp") && Svkpnp_Available ())
 		c->kpnp = true;
+	else if (Svkpnp_Available () && Svkpnp_Option (number, option))
+		;
 	else if (!strncmp (option, "rejoin=", 7))
 	{
 		t = strtol (option + 7, &end, 10);
@@ -297,6 +302,7 @@ static void Restart (svclient_t *c, svclient_state_t state, int now)
 	c->lastframe = -1;
 	c->begun = false;
 	c->accepted = false;
+	c->play = INT_MAX;
 	HandshakeFree (c);
 	memset (c->cmds, 0, sizeof(c->cmds));
 }
@@ -331,6 +337,66 @@ static void Leave (int number)
 	}
 	c->state = STATE_LEFT;
 	c->next = INT_MAX;
+}
+
+// one item of the input file, sent by the library's client; false: it was refused, ask again
+static qboolean KpnpSend (int number, const svin_item_t *item, int now)
+{
+	switch (item->kind)
+	{
+	case SVIN_MOVE:
+		return Svkpnp_Command (number, &item->cmd, now);
+	case SVIN_CMD:
+		return Svkpnp_Console (number, item->text);
+	case SVIN_INFO:
+		return Svkpnp_Userinfo (number, item->text);
+	default:
+		return true;
+	}
+}
+
+// a KPNP client in its level: the input file's items due by now, a move as a command (the next at its msec), a line
+// as console text or user info; a call the library refuses is made again at the next millisecond. At the file's end
+// the last move is sent again.
+static void KpnpPlay (int number, int now)
+{
+	svclient_t		*c = &clients[number];
+	svin_item_t		*item;
+	usercmd_t		repeat;
+
+	if (!Svkpnp_Entered (number))
+	{
+		c->play = INT_MAX;
+		return;
+	}
+	if (c->play == INT_MAX)
+		c->play = now;
+	while (c->play <= now)
+	{
+		repeat = c->last;
+		if (c->item == c->input.count)
+		{
+			if (!repeat.msec)
+				repeat.msec = 20;
+			if (!Svkpnp_Command (number, &repeat, now))
+				break;
+			c->play += repeat.msec;
+			continue;
+		}
+		item = &c->input.items[c->item];
+		if (!KpnpSend (number, item, now))
+			break;
+		c->item++;
+		if (item->kind == SVIN_MOVE)
+		{
+			c->last = item->cmd;
+			c->play += item->cmd.msec;
+		}
+		else if (item->kind == SVIN_WAIT)
+			c->play += item->wait;
+	}
+	if (c->play <= now)
+		c->play = now + 1;
 }
 
 void Svclient_Frame (int now)
@@ -388,6 +454,7 @@ void Svclient_Frame (int now)
 			Play (n, now);
 			break;
 		case STATE_KPNP:
+			KpnpPlay (n, now);
 			switch (Svkpnp_Frame (n, now))
 			{
 			case SVKPNP_AGAIN:
@@ -398,7 +465,11 @@ void Svclient_Frame (int now)
 				c->next = INT_MAX;
 				break;
 			default:
+				if (c->play == INT_MAX && Svkpnp_Entered (n))
+					c->play = now;		// it entered in this frame: it plays from now
 				c->next = Svkpnp_NextDue (n);
+				if (c->play < c->next)
+					c->next = c->play;
 				break;
 			}
 			break;

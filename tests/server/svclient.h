@@ -44,15 +44,21 @@ qboolean	Svclient_Kpnp (int number);				// the client's datagrams are KPNP's: ac
 void		Svclient_Send (int number, int len, const void *data);	// a datagram from the client to the server
 void		Svclient_Shutdown (void);
 
-// svkpnp.c: the KPNP side of a client with the option kpnp, through libkpnp's client (svkpnp_null.c without libkpnp)
+// svkpnp.c: the KPNP side of a client with the option kpnp, through libkpnp's client (svkpnp_null.c without libkpnp).
+// A client sends its input file's moves, console commands and user info once it has entered its level.
 typedef enum { SVKPNP_P32, SVKPNP_KPNP, SVKPNP_STOP, SVKPNP_IGNORED } svkpnp_answer_t;
 typedef enum { SVKPNP_LIVE, SVKPNP_ENDED, SVKPNP_AGAIN } svkpnp_state_t;	// AGAIN: the server restarts, connect again
 qboolean		Svkpnp_Available (void);		// false: the option kpnp is refused
+qboolean		Svkpnp_Option (int number, const char *option);	// view=N, window=N, idle, garble, forbid (svkpnp.c); false: not one
 void			Svkpnp_Word (int number, size_t request_len, char *word, size_t size);	// a new attempt: " kpnp=1" or ""
 svkpnp_answer_t	Svkpnp_Answer (int number, const char *line, qboolean print, int now);	// a client_connect or print line
 void			Svkpnp_Receive (int number, const byte *data, int len, int now);
 svkpnp_state_t	Svkpnp_Frame (int number, int now);	// sends what is due, takes the library's events
 int				Svkpnp_NextDue (int number);		// INT_MAX: nothing
+qboolean		Svkpnp_Entered (int number);		// it has entered its level and is not leaving: it may send commands
+qboolean		Svkpnp_Command (int number, const usercmd_t *cmd, int now);	// false: not sent, ask again
+qboolean		Svkpnp_Console (int number, const char *text);	// a console command for the server; false: ask again
+qboolean		Svkpnp_Userinfo (int number, const char *text);	// a new userinfo; false: ask again
 void			Svkpnp_Close (int number);			// the client leaves; the connection ends at a later Svkpnp_Frame
 void			Svkpnp_Shutdown (void);
 
