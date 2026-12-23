@@ -135,6 +135,17 @@ static qboolean SVF_Replacement (const char *name)
 	return false;
 }
 
+// the list holds name already, in any letter case
+static qboolean SVF_Listed (const svf_list_t *l, const char *name)
+{
+	int		i;
+
+	for (i = 0; i < l->num; i++)
+		if (!Q_stricmp ((char *)name, l->out[i].path))
+			return true;
+	return false;
+}
+
 /*
 Adds a file to the list; true when the list holds it, from now or before (its name in any letter case). Only the needed
 file, the map, is listed when the server does not send it. A name of 64 bytes or more, one that can leave the game
@@ -145,7 +156,6 @@ static qboolean SVF_Add (svf_list_t *l, const char *name, qboolean needed)
 {
 	sv_file_t	*f;
 	qboolean	in_band;
-	int			i;
 	size_t		size;
 
 	if (!name[0])
@@ -154,9 +164,8 @@ static qboolean SVF_Add (svf_list_t *l, const char *name, qboolean needed)
 		return SVF_LeftOut (l, name, "a path of 64 bytes or more");
 	if (FS_NameLeavesGame (name) || strchr (name, '\\'))
 		return SVF_LeftOut (l, name, "a path that leaves the game folders");
-	for (i = 0; i < l->num; i++)
-		if (!Q_stricmp ((char *)name, l->out[i].path))
-			return true;
+	if (SVF_Listed (l, name))
+		return true;
 	if (!needed && (!Q_strncasecmp ((char *)name, "players/", 8) || SVF_Replacement (name)))
 		return false;
 	in_band = SV_FileListed (name);

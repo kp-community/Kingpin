@@ -63,11 +63,20 @@ static qboolean CL_Md3Span (int end, int ofs, int count, int size)
 	return ofs >= 0 && count >= 0 && (int64_t)ofs + (int64_t)count * size <= end;
 }
 
+// the image file a shader names, as the renderer reads it: a .tga when its last part has no type; false when it does not fit
+static qboolean CL_Md3File (const char *name, char file[MAX_QPATH])
+{
+	const char	*last = strrchr (name, '/');
+	int			made = snprintf (file, MAX_QPATH, "%s%s", name, strchr (last ? last : name, '.') ? "" : ".tga");
+
+	return made >= 0 && made < MAX_QPATH;
+}
+
 // adds the surface's image file to names; false for a damaged shader list, a name too long, or one name too many
 static qboolean CL_Md3Surface (const byte *surf, int size, char names[][MAX_QPATH], int max, int *num)
 {
-	int			nshaders = CL_Md3Int (surf + 76), ofs = CL_Md3Int (surf + 92), i, made;
-	const char	*name, *last;
+	int			nshaders = CL_Md3Int (surf + 76), ofs = CL_Md3Int (surf + 92), i;
+	const char	*name;
 	char		file[MAX_QPATH];
 
 	if (nshaders < 0 || nshaders > MD3_MAX_SHADERS)
@@ -82,9 +91,7 @@ static qboolean CL_Md3Surface (const byte *surf, int size, char names[][MAX_QPAT
 	name = (const char *)surf + ofs;
 	if (!name[0])
 		return true;
-	last = strrchr (name, '/');
-	made = snprintf (file, sizeof(file), "%s%s", name, strchr (last ? last : name, '.') ? "" : ".tga");
-	if (made < 0 || made >= (int)sizeof(file))
+	if (!CL_Md3File (name, file))
 		return false;
 	for (i = 0; i < *num; i++)
 		if (!strcmp (names[i], file))
