@@ -707,35 +707,34 @@ void CM_BoxLeafnums_r (int nodenum)
 {
 	cplane_t	*plane;
 	cnode_t		*node;
-	int		s;
+	int		s, top = 0;
 
 	while (1)
 	{
 		if (nodenum < 0)
 		{
 			if (leaf_count >= leaf_maxcount)
-			{
-//				Com_Printf ("CM_BoxLeafnums_r: overflow\n");
-				return;
-			}
+				return;		// the list is full: the rest of the walk would add nothing to it
 			leaf_list[leaf_count++] = -1 - nodenum;
-			return;
+			if (!top)
+				return;
+			nodenum = node_stack[--top];
+			continue;
 		}
-	
+
 		node = &map_nodes[nodenum];
 		plane = node->plane;
-//		s = BoxOnPlaneSide (leaf_mins, leaf_maxs, plane);
 		s = BOX_ON_PLANE_SIDE(leaf_mins, leaf_maxs, plane);
 		if (s == 1)
 			nodenum = node->children[0];
 		else if (s == 2)
 			nodenum = node->children[1];
 		else
-		{	// go down both
+		{	// go down both, the front first
 			if (leaf_topnode == -1)
 				leaf_topnode = nodenum;
-			CM_BoxLeafnums_r (node->children[0]);
-			nodenum = node->children[1];
+			node_stack[top++] = node->children[1];
+			nodenum = node->children[0];
 		}
 
 	}
@@ -1079,122 +1078,139 @@ void CM_TestInLeaf (int leafnum)
 
 /*
 ==================
+CM_HullDistances
+
+The distances of the points p1 and p2 from the plane, into *t1 and *t2; returns the offset of the trace's box from it
+==================
+*/
+static float CM_HullDistances (const cplane_t *plane, const float *p1, const float *p2, float *t1, float *t2)
+{
+	if (plane->type < 3)
+	{
+		*t1 = p1[plane->type] - plane->dist;
+		*t2 = p2[plane->type] - plane->dist;
+		return trace_extents[plane->type];
+	}
+	*t1 = DotProduct (plane->normal, p1) - plane->dist;
+	*t2 = DotProduct (plane->normal, p2) - plane->dist;
+	if (trace_ispoint)
+		return 0;
+	return fabs(trace_extents[0]*plane->normal[0]) +
+		fabs(trace_extents[1]*plane->normal[1]) +
+		fabs(trace_extents[2]*plane->normal[2]);
+}
+
+/*
+==================
 CM_RecursiveHullCheck
 
+The part p1f to p2f of the trace, from p1 to p2, through the tree from node num: where it crosses a node, the near side
+first and the far side, kept on the stack, after it; a part that starts past the nearest hit so far is not looked at
 ==================
 */
 void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 {
 	cnode_t		*node;
-	cplane_t	*plane;
 	float		t1, t2, offset;
 	float		frac, frac2;
 	float		idist;
 	int			i;
-	vec3_t		mid;
+	vec3_t		start, end;
 	int			side;
-	float		midf;
+	int			top = 0;
+	cmtrace_t	*far;
 
 	if (trace_trace.fraction <= p1f)
 		return;		// already hit something nearer
+	VectorCopy (p1, start);
+	VectorCopy (p2, end);
 
-	// if < 0, we are in a leaf node
-	if (num < 0)
+	while (1)
 	{
-		CM_TraceToLeaf (-1-num);
-		return;
-	}
+		// if < 0, we are in a leaf node
+		if (num < 0)
+		{
+			CM_TraceToLeaf (-1-num);
+			do
+			{
+				if (!top)
+					return;
+				far = &trace_stack[--top];
+			} while (trace_trace.fraction <= far->p1f);		// already hit something nearer
+			num = far->num;
+			p1f = far->p1f;
+			p2f = far->p2f;
+			VectorCopy (far->p1, start);
+			VectorCopy (far->p2, end);
+			continue;
+		}
 
-	//
-	// find the point distances to the seperating plane
-	// and the offset for the size of the box
-	//
-	node = map_nodes + num;
-	plane = node->plane;
+		//
+		// find the point distances to the seperating plane
+		// and the offset for the size of the box
+		//
+		node = map_nodes + num;
+		offset = CM_HullDistances (node->plane, start, end, &t1, &t2);
 
-	if (plane->type < 3)
-	{
-		t1 = p1[plane->type] - plane->dist;
-		t2 = p2[plane->type] - plane->dist;
-		offset = trace_extents[plane->type];
-	}
-	else
-	{
-		t1 = DotProduct (plane->normal, p1) - plane->dist;
-		t2 = DotProduct (plane->normal, p2) - plane->dist;
-		if (trace_ispoint)
-			offset = 0;
+		// see which sides we need to consider
+		if (t1 >= offset && t2 >= offset)
+		{
+			num = node->children[0];
+			continue;
+		}
+		if (t1 < -offset && t2 < -offset)
+		{
+			num = node->children[1];
+			continue;
+		}
+
+		// put the crosspoint DIST_EPSILON pixels on the near side
+		if (t1 < t2)
+		{
+			idist = 1.0/(t1-t2);
+			side = 1;
+			frac2 = (t1 + offset + DIST_EPSILON)*idist;
+			frac = (t1 - offset + DIST_EPSILON)*idist;
+		}
+		else if (t1 > t2)
+		{
+			idist = 1.0/(t1-t2);
+			side = 0;
+			frac2 = (t1 - offset - DIST_EPSILON)*idist;
+			frac = (t1 + offset + DIST_EPSILON)*idist;
+		}
 		else
-			offset = fabs(trace_extents[0]*plane->normal[0]) +
-				fabs(trace_extents[1]*plane->normal[1]) +
-				fabs(trace_extents[2]*plane->normal[2]);
+		{
+			side = 0;
+			frac = 1;
+			frac2 = 0;
+		}
+
+		// go past the node: later
+		if (frac2 < 0)
+			frac2 = 0;
+		if (frac2 > 1)
+			frac2 = 1;
+
+		far = &trace_stack[top++];
+		far->num = node->children[side^1];
+		far->p1f = p1f + (p2f - p1f)*frac2;
+		for (i=0 ; i<3 ; i++)
+			far->p1[i] = start[i] + frac2*(end[i] - start[i]);
+		far->p2f = p2f;
+		VectorCopy (end, far->p2);
+
+		// move up to the node
+		if (frac < 0)
+			frac = 0;
+		if (frac > 1)
+			frac = 1;
+
+		p2f = p1f + (p2f - p1f)*frac;
+		for (i=0 ; i<3 ; i++)
+			end[i] = start[i] + frac*(end[i] - start[i]);
+		num = node->children[side];
 	}
-
-
-#if 0
-CM_RecursiveHullCheck (node->children[0], p1f, p2f, p1, p2);
-CM_RecursiveHullCheck (node->children[1], p1f, p2f, p1, p2);
-return;
-#endif
-
-	// see which sides we need to consider
-	if (t1 >= offset && t2 >= offset)
-	{
-		CM_RecursiveHullCheck (node->children[0], p1f, p2f, p1, p2);
-		return;
-	}
-	if (t1 < -offset && t2 < -offset)
-	{
-		CM_RecursiveHullCheck (node->children[1], p1f, p2f, p1, p2);
-		return;
-	}
-
-	// put the crosspoint DIST_EPSILON pixels on the near side
-	if (t1 < t2)
-	{
-		idist = 1.0/(t1-t2);
-		side = 1;
-		frac2 = (t1 + offset + DIST_EPSILON)*idist;
-		frac = (t1 - offset + DIST_EPSILON)*idist;
-	}
-	else if (t1 > t2)
-	{
-		idist = 1.0/(t1-t2);
-		side = 0;
-		frac2 = (t1 - offset - DIST_EPSILON)*idist;
-		frac = (t1 + offset + DIST_EPSILON)*idist;
-	}
-	else
-	{
-		side = 0;
-		frac = 1;
-		frac2 = 0;
-	}
-
-	// move up to the node
-	if (frac < 0)
-		frac = 0;
-	if (frac > 1)
-		frac = 1;
-		
-	midf = p1f + (p2f - p1f)*frac;
-	for (i=0 ; i<3 ; i++)
-		mid[i] = p1[i] + frac*(p2[i] - p1[i]);
-
-	CM_RecursiveHullCheck (node->children[side], p1f, midf, p1, mid);
-
-
-	// go past the node
-	if (frac2 < 0)
-		frac2 = 0;
-	if (frac2 > 1)
-		frac2 = 1;
-		
-	midf = p1f + (p2f - p1f)*frac2;
-	for (i=0 ; i<3 ; i++)
-		mid[i] = p1[i] + frac2*(p2[i] - p1[i]);
-
-	CM_RecursiveHullCheck (node->children[side^1], midf, p2f, mid, p2);
 }
 
 
@@ -1469,25 +1485,38 @@ AREAPORTALS
 ===============================================================================
 */
 
+// the flood from area through the open portals: each area it reaches is given floodnum, and its portals are followed in
+// their order before those of the area it was reached from
 void FloodArea_r (carea_t *area, int floodnum)
 {
-	int		i;
+	cmflood_t	*f;
 	dareaportal_t	*p;
+	int			top = 0;
 
-	if (area->floodvalid == floodvalid)
+	while (area)
 	{
-		if (area->floodnum == floodnum)
-			return;
-		Com_Error (ERR_DROP, "FloodArea_r: reflooded");
-	}
+		if (area->floodvalid != floodvalid)
+		{
+			area->floodnum = floodnum;
+			area->floodvalid = floodvalid;
+			flood_stack[top].area = (int)(area - map_areas);
+			flood_stack[top++].next = 0;
+		}
+		else if (area->floodnum != floodnum)
+			Com_Error (ERR_DROP, "FloodArea_r: reflooded");
 
-	area->floodnum = floodnum;
-	area->floodvalid = floodvalid;
-	p = &map_areaportals[area->firstareaportal];
-	for (i=0 ; i<area->numareaportals ; i++, p++)
-	{
-		if (portalopen[p->portalnum])
-			FloodArea_r (&map_areas[p->otherarea], floodnum);
+		for (area = NULL; top && !area; )
+		{
+			f = &flood_stack[top - 1];
+			if (f->next == map_areas[f->area].numareaportals)
+			{
+				top--;
+				continue;
+			}
+			p = &map_areaportals[map_areas[f->area].firstareaportal + f->next++];
+			if (portalopen[p->portalnum])
+				area = &map_areas[p->otherarea];
+		}
 	}
 }
 
@@ -1617,24 +1646,25 @@ is potentially visible
 */
 qboolean CM_HeadnodeVisible (int nodenum, byte *visbits)
 {
-	int		leafnum;
 	int		cluster;
+	int		top = 0;
 	cnode_t	*node;
 
-	if (nodenum < 0)
+	while (1)
 	{
-		leafnum = -1-nodenum;
-		cluster = map_leafs[leafnum].cluster;
-		if (cluster == -1)
-			return false;
-		if (visbits[cluster>>3] & (1<<(cluster&7)))
+		if (nodenum >= 0)
+		{	// the first child first
+			node = &map_nodes[nodenum];
+			node_stack[top++] = node->children[1];
+			nodenum = node->children[0];
+			continue;
+		}
+		cluster = map_leafs[-1-nodenum].cluster;
+		if (cluster != -1 && (visbits[cluster>>3] & (1<<(cluster&7))))
 			return true;
-		return false;
+		if (!top)
+			return false;
+		nodenum = node_stack[--top];
 	}
-
-	node = &map_nodes[nodenum];
-	if (CM_HeadnodeVisible(node->children[0], visbits))
-		return true;
-	return CM_HeadnodeVisible(node->children[1], visbits);
 }
 
