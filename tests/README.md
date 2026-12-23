@@ -631,13 +631,15 @@ and `pose_no_slot` use them.
 
 The `kpnp_*` scenes play the engine's own client against its own server over KPNP (KP-RFC 0003) in one process; they
 are registered only in a build with libkpnp. Each is played with two client slots, `deathmatch 1`, `sv_kpnp 1`,
-`net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's) and `cl_kpnp 1` (`play.py`'s
+`net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's), `net_compress 0` (so that the
+protocol 32 sign-on prints no note of compressed spawn data) and `cl_kpnp 1` (`play.py`'s
 `KPNP_SERVER`; these and `perf_window` are run from a file in the play's home folder, `kpnp_scene.cfg`, as the engine
 takes at most 50 command-line arguments), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
 the connection really was KPNP. Unless a scene says otherwise (`Scene.twin`), it is played once more with `cl_kpnp 0`,
 its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/kpnp.rules`, the intended differences
 (A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and two
-fields protocol 32 sends in coarser steps (`within N KEY`: the scale and the view offset). Any other difference fails
+fields protocol 32 sends in coarser steps (the scale within a step; the view offset, which protocol 32's first frame
+also shows before the game's first think). Any other difference fails
 the scene. A `kpkt` line is a datagram line, in no state hash: its length follows the release text the connection's
 first datagram carries, so a release, a downstream build's name or a libkpnp pin that changes only sizes moves no hash.
 `play.py explain --scene kpnp_...` compares the KPNP play with the protocol 32 play of the build at the hash file's

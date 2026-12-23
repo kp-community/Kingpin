@@ -3661,6 +3661,7 @@ def kpnp_hud() -> Scene:
     s.cl(120, "say first line of the scene")
     s.prints += [
         "unnamed: first line of the scene",
+        "a low print",
         "a medium print",
         "a high print",
         "someone: a chat line",
@@ -3682,7 +3683,12 @@ def kpnp_stuff() -> Scene:
     s.cl(150, "kpnp_ran")
     s.cl(160, "bindlist")
     s.cl(170, "soundlist")
-    s.prints += ["unnamed: stuffed say", '"kpnp_ran" is "0"', "  not loaded  : gen/stuffed.wav"]
+    s.prints += [
+        "unnamed: stuffed say",
+        'The server\'s command "bind" is not run: a KPNP connection runs no console text from the server',
+        '"kpnp_ran" is "0"',
+        "  not loaded  : gen/stuffed.wav",
+    ]
     s.never += ['"kpnp_ran" is "1"', 'j "+moveup"']
     return s
 
@@ -3705,7 +3711,9 @@ def kpnp_print_spoof() -> Scene:
 def kpnp_table_bound() -> Scene:
     """The client's bound on a server's table: from the second level on the server declares kp.models with more
     entries than the client holds (host_kpnp_widen, a setting of the host that widens one table the server declares).
-    The client refuses that level with a line naming the table and leaves; the first level is played as usual."""
+    The client refuses that level with a line naming the table and leaves; the first level is played as usual. (The
+    server runs in the client's process, and a client with no connection joins its own server again, so it is refused
+    again each time.)"""
     s = new(kpnp_table_bound)
     s.kpnp, s.twin = True, False
     s.cl(5, 'set host_kpnp_widen "kp.models 1024"')

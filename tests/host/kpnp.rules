@@ -9,4 +9,4 @@ any kpkt * # a KPNP connection's datagrams
 changed field frame.delta # a KPNP snapshot is read whole: the client's frame is delta'd from none (-1)
 only-a field base.* # protocol 32 sends the client the baselines; over KPNP the library keeps them and the client reads whole states
 within 0.008 field e.scale # protocol 32 writes the scale in a byte, in steps of 1/127; KPNP writes the float
-within 0.0055 field ps.viewoffset # protocol 32 writes the view height as a 16-bit angle, in steps of 360/65536; KPNP in steps of 1/8192
+changed field ps.viewoffset # protocol 32 writes the view height as a 16-bit angle, in steps of 360/65536, KPNP in steps of 1/8192; and protocol 32's first frame comes before the game's first think (the command that came with begin is not run), so it shows the height 0

@@ -1666,7 +1666,7 @@ def kpnp_input() -> Scenario:
     s.net("drop c2s 1 30")
     for position in (40, 45, 50, 55):
         s.net(f"dup c2s 1 {position}")
-    s.net("swap c2s 1 70 71")
+    s.net("swap c2s 1 60 61")
     s.expect_kpnp(1, "accepted")
     s.expect_kpnp_order(1, *(f"legacy msgs=12 print=impulse {n}" for n in range(11, 21)))
     for n in range(11, 21):

@@ -163,6 +163,9 @@ static void test_library_takes (void)
 	kpnp_proto_ver		version = {1};
 	kpnp_server			*server = NULL;
 	kpnp_client			*client = NULL;
+	const kpnp_table_desc	*tables;
+	const kpnp_class_desc	*classes;
+	const kpnp_class_bind	*binds;
 	kpnp_result			r;
 	size_t				n;
 
@@ -196,9 +199,11 @@ static void test_library_takes (void)
 	level.movement = "kp.pmove";
 	r = kpnp_server_level_begin (server, &level);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_level_begin: %s", kpnp_result_name (r));
-	r = kpnp_server_tables (server, MSG_KpnpTableDescs (&n), n);
+	tables = MSG_KpnpTableDescs (&n);
+	r = kpnp_server_tables (server, tables, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_tables: %s", kpnp_result_name (r));
-	r = kpnp_server_classes (server, MSG_KpnpClasses (&n), n);
+	classes = MSG_KpnpClasses (&n);
+	r = kpnp_server_classes (server, classes, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_classes: %s", kpnp_result_name (r));
 	kpnp_server_destroy (server);
 
@@ -218,7 +223,8 @@ static void test_library_takes (void)
 	ccfg.version_count = 1;
 	r = kpnp_client_create (&ccfg, &client);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_create: %s", kpnp_result_name (r));
-	r = kpnp_client_bind (client, MSG_KpnpBinds (&n), n);
+	binds = MSG_KpnpBinds (&n);
+	r = kpnp_client_bind (client, binds, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_bind: %s", kpnp_result_name (r));
 	kpnp_client_destroy (client);
 }

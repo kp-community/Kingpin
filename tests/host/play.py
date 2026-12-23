@@ -48,8 +48,9 @@ PLAY_SET = f"msec={MSEC}"  # how the demos are played
 # delta compression on, no footsteps
 SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1", "cl_nodelta 0", "cl_footsteps 0")
 # a KPNP scene's server settings: with deathmatch 1, or the server makes maxclients 1 and KPNP never starts; whole
-# coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add their error up)
-KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0")
+# coordinates for protocol 32, so that the twin's origins are KPNP's (its one-byte steps add their error up); the spawn
+# data uncompressed, so that the twin's sign-on prints no note of it
+KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0", "net_compress 0")
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
 # the perf window of a KPNP scene's plays, in seconds: short, so that a play of a second has the server's send times
 # (twinstats.py); not one of the scene's settings: it moves no hash while the console shows no info lines (the host's
@@ -557,7 +558,8 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
 
 def kpnp_problem(play: Path, *, kpnp: bool) -> str:
     """what is wrong with a play's log of a KPNP scene: it must hold a kpkt line, so that the connection really was
-    KPNP, and no sequenced netchan datagram (protocol 32 was spoken); its twin's log must hold no kpkt line; "" when
+    KPNP, and no sequenced netchan datagram the client took (protocol 32 was spoken; one the netchan refused, a KPNP
+    datagram after the connection closed, was not); its twin's log must hold no kpkt line; "" when
     nothing"""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
     has = any(line.startswith(KPKT) for line in lines)
@@ -565,7 +567,11 @@ def kpnp_problem(play: Path, *, kpnp: bool) -> str:
         return "the log of the protocol 32 twin holds a kpkt line" if has else ""
     if not has:
         return "the log holds no kpkt line: the connection was not KPNP"
-    netchan = [x for x in lines if x.startswith(("pkt ", "out ")) and not x.startswith(("pkt oob ", "out oob "))]
+    netchan = [
+        x
+        for x in lines
+        if x.startswith(("pkt ", "out ")) and not x.startswith(("pkt oob ", "out oob ")) and " refused=1" not in x
+    ]
     return f"the log holds a netchan datagram, {netchan[0]!r}: protocol 32 was spoken" if netchan else ""
 
 
