@@ -307,13 +307,13 @@ def map_change() -> Scenario:
 @scenario
 def closed_level_refusal() -> Scenario:
     """A client with the protocol of Kingpin 1.21 asks for a level of the QBSP map layout, one the original game
-    cannot load. The server refuses it after its challenge with the print that names the map and says why, and it has no
+    cannot load. The server refuses it after its challenge with the print that names the map, and it has no
     slot."""
     s = new(closed_level_refusal, 4000)
     s.map = "gen_rooms_q"
     s.client(500).move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_rooms_q cannot be played with Kingpin 1.21 or over its network protocol.")
-    s.expect_con("The map gen_rooms_q is not open to Kingpin 1.21 clients")
+    s.expect_sent(1, "print\\x0aThis client can't play the map gen_rooms_q over the network.")
+    s.expect_con("The map gen_rooms_q can't be played by network clients: only the local client can join.")
     s.expect(1, "free", 3000)
     return s
 
@@ -326,7 +326,7 @@ def closed_level_by_areas() -> Scenario:
     s = new(closed_level_by_areas, 4000)
     s.map = "gen_areas_i"
     s.client(500).move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_areas_i cannot be played with Kingpin 1.21 or over its network protocol.")
+    s.expect_sent(1, "print\\x0aThis client can't play the map gen_areas_i over the network.")
     s.expect(1, "free", 3000)
     return s
 
@@ -346,13 +346,13 @@ def open_level_by_areas() -> Scenario:
 @scenario
 def closed_level_short_request() -> Scenario:
     """A client with a short userinfo asks for a level that is not open. The answer is the print, its text cut from the
-    end to the request's length and ended by its line feed; it still names the map."""
+    end to the request's length and ended by its line feed."""
     s = new(closed_level_short_request, 4000)
     s.map = "gen_rooms_q"
     c = s.client(500)
     c.lines = ["info " + quoted("\\name\\a")]
     c.move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_rooms_q cannot b\\x0a")
+    s.expect_sent(1, "print\\x0aThis client can't play the m\\x0a")
     s.expect(1, "free", 3000)
     return s
 

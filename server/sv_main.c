@@ -310,7 +310,7 @@ The reason a level that is not open refuses protocol 32 clients, with no line fe
 */
 void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "The map %s cannot be played with Kingpin 1.21 or over its network protocol.", sv.name);
+	Com_sprintf (text, size, "This client can't play the map %s over the network.", sv.name);
 }
 
 /*
@@ -600,7 +600,7 @@ void SV_SetLevelOpen (qboolean open)
 	if (open)
 		return;
 
-	Com_Printf ("The map %s is not open to Kingpin 1.21 clients: only the local client can join.\n", sv.name);
+	Com_Printf ("The map %s can't be played by network clients: only the local client can join.\n", sv.name);
 	SV_ClosedLevelText (text, sizeof(text));
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
