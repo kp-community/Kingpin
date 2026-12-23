@@ -543,6 +543,8 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
     settings = scene_settings(sc, twin=twin)
     for setting in settings[: len(SCENE_PROFILE)]:
         args += ["+set", *setting.split()]
+    if not sc.kpnp:
+        args += ["+set", "cl_kpnp", "0"]  # the original protocol, which a client without the setting no longer asks for
     home_files = dict(sc.home_files)
     if sc.kpnp:
         kpnp = (*settings[len(SCENE_PROFILE) :], f"perf_window {KPNP_PERF_WINDOW}")
