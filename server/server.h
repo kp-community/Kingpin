@@ -113,7 +113,7 @@ typedef enum
 typedef struct
 {
 	int					areabytes;
-	byte				areabits[MAX_MAP_AREAS/8];		// portalarea visibility bits
+	byte				*areabits;		// portalarea visibility bits: this frame's slot in the block SV_SizeFrameBuffers makes
 	player_state_t		ps;
 	int					num_entities;
 	int					first_entity;		// into the circular sv_packet_entities[]

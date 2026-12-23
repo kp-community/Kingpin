@@ -459,10 +459,29 @@ Build a client frame structure
 =============================================================================
 */
 
-byte		fatpvs[65536/8];	// 32767 is MAX_MAP_LEAFS
+static byte		*fatpvs;			// the merged visibility row: the first part of the block SV_SizeFrameBuffers makes
+static byte		*frame_areabits;	// the frames' area bits: the rest of that block
+static int		frame_pvslongs;		// the row's length in four-byte words, as the block was sized
+static int		frame_areabytes;	// the area bits' length in bytes, as the block was sized
 
 #define	SV_MAX_FRAMELEN			(MAX_MSGLEN - 8)	// a server packet's header is two sequence numbers
 #define	SV_MIN_FRAME_ENTITIES	64					// an overflowing frame is trimmed down to this many entities
+
+/*
+==================
+SV_WriteAreaBits
+
+Writes the length byte and the area bits of a svc_frame: protocol 32 carries MAX_FRAME_AREABYTES at most
+==================
+*/
+static void SV_WriteAreaBits (sizebuf_t *msg, const client_frame_t *frame)
+{
+	int		bytes;
+
+	bytes = frame->areabytes > MAX_FRAME_AREABYTES ? MAX_FRAME_AREABYTES : frame->areabytes;
+	MSG_WriteByte (msg, bytes);
+	SZ_Write (msg, frame->areabits, bytes);
+}
 
 /*
 ==================
@@ -503,9 +522,7 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	MSG_WriteByte (msg, client->surpressCount);	// rate dropped packets
 	client->surpressCount = 0;
 
-	// send over the areabits
-	MSG_WriteByte (msg, frame->areabytes);
-	SZ_Write (msg, frame->areabits, frame->areabytes);
+	SV_WriteAreaBits (msg, frame);
 
 	// delta encode the playerstate
 	SV_WritePlayerstateToClient (oldframe, frame, msg);
@@ -533,7 +550,7 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 	// the datagram is dropped, not the frame
 	if (msg->cursize + client->datagram.cursize > msg->maxsize)
 		client->datagram.overflowed = true;
-}	// 32767 is MAX_MAP_LEAFS
+}
 
 /*
 ============
@@ -544,6 +561,53 @@ Sizes the frames' area bits and the merged visibility row from the loaded map
 */
 void SV_SizeFrameBuffers (void)
 {
+	static byte	*block;
+	uint64_t	total;
+	int			words, bytes;
+
+	free (block);
+	block = NULL;
+	fatpvs = frame_areabits = NULL;
+
+	words = (CM_NumClusters () + 31) >> 5;
+	bytes = (CM_NumAreas () + 7) >> 3;
+	total = (uint64_t)words * 4 + (uint64_t)(int)maxclients->value * UPDATE_BACKUP * bytes;
+	if (total > INT_MAX || !(block = malloc ((size_t)total)))
+		Com_Error (ERR_DROP, "not enough memory for map %s", sv.name);
+
+	fatpvs = block;
+	frame_areabits = block + words * 4;
+	frame_pvslongs = words;
+	frame_areabytes = bytes;
+	if (bytes > MAX_FRAME_AREABYTES)
+		Com_DPrintf ("map %s: %i bytes of area bits, a protocol 32 frame carries %i\n", sv.name, bytes, MAX_FRAME_AREABYTES);
+}
+
+/*
+============
+SV_CheckFrameSizes
+
+A client load of another map replaces the collision map, so the sizes the block was made for are checked
+============
+*/
+static void SV_CheckFrameSizes (void)
+{
+	if ((CM_NumClusters () + 31) >> 5 > frame_pvslongs || (CM_NumAreas () + 7) >> 3 > frame_areabytes)
+		Com_Error (ERR_DROP, "SV_CheckFrameSizes: the collision map is not the map the frame buffers were sized for");
+}
+
+/*
+============
+SV_FrameAreaBits
+
+Points the frame at its client's slot in the block and writes the visible areas of clientarea there
+============
+*/
+static void SV_FrameAreaBits (client_t *client, client_frame_t *frame, int clientarea)
+{
+	SV_CheckFrameSizes ();
+	frame->areabits = frame_areabits + ((size_t)(client - svs.clients) * UPDATE_BACKUP + (frame - client->frames)) * frame_areabytes;
+	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
 }
 
 /*
@@ -571,8 +635,8 @@ void SV_FatPVS (vec3_t org)
 	count = CM_BoxLeafnums (mins, maxs, leafs, 64, NULL);
 	if (count < 1)
 		Com_Error (ERR_FATAL, "SV_FatPVS: count < 1");
+	SV_CheckFrameSizes ();
 	longs = (CM_NumClusters()+31)>>5;
-
 	// convert leafs to clusters
 	for (i=0 ; i<count ; i++)
 		leafs[i] = CM_LeafCluster(leafs[i]);
@@ -637,7 +701,7 @@ void SV_BuildClientFrame (client_t *client)
 	clientcluster = CM_LeafCluster (leafnum);
 
 	// calculate the visible areas
-	frame->areabytes = CM_WriteAreaBits (frame->areabits, clientarea);
+	SV_FrameAreaBits (client, frame, clientarea);
 
 	// grab the current player_state_t
 	frame->ps = clent->client->ps;

@@ -259,6 +259,13 @@ static void V_SceneAssembled (void)
 	V_DropHidden ();		// also what SceneAssembling hid
 }
 
+// the frame's area bits, with their length: 0 makes the renderer read the original 32 bytes
+static void V_AreaBits (void)
+{
+	cl.refdef.areabits = cl.frame.areabits;
+	cl.refdef.areabytes = cl.frame.areabytes;
+}
+
 // the values of HudDrawing: the scene's, with the view just drawn (the last scene's when it was shown again)
 void V_HudValues (kpframe_t *f)
 {
@@ -1464,7 +1471,7 @@ qboolean V_RenderView( float stereo_separation, int eye )
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
 		V_SceneAssembled ();
-		cl.refdef.areabits = cl.frame.areabits;
+		V_AreaBits ();
 		cl.refdef.time = cl.time*0.001;
 		if (cl_time_frac)
 			cl.refdef.time = (cl.time + (double)cl_time_frac) * 0.001;

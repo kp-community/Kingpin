@@ -876,13 +876,28 @@ void CL_FireEntityEvents (frame_t *frame)
 
 /*
 ================
+CL_ParseAreaBits
+================
+*/
+static void CL_ParseAreaBits (frame_t *frame)
+{
+	int			len;
+
+	len = MSG_ReadByte (&net_message);
+	if (len > (int)sizeof(frame->areabits))
+		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
+	MSG_ReadData (&net_message, frame->areabits, len);
+	frame->areabytes = len;
+}
+
+/*
+================
 CL_ParseFrame
 ================
 */
 void CL_ParseFrame (void)
 {
 	int			cmd;
-	int			len;
 	frame_t		*old;
 
 	memset (&cl.frame, 0, sizeof(cl.frame));
@@ -965,11 +980,7 @@ void CL_ParseFrame (void)
 		cl_time_frac = 0;
 	}
 
-	// read areabits
-	len = MSG_ReadByte (&net_message);
-	if (len > (int)sizeof(cl.frame.areabits))
-		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
-	MSG_ReadData (&net_message, &cl.frame.areabits, len);
+	CL_ParseAreaBits (&cl.frame);
 
 	// read playerinfo
 	cmd = MSG_ReadByte (&net_message);
