@@ -20,10 +20,13 @@ server feeds with what arrives and polls for what to send. The slot's netchan is
 same bytes as before; the server information gains the key "kpnp".
 A client that enters the level is spawned as a protocol 32 client is; its input rows and console commands run as
 protocol 32's do, and what the game sends it goes to the library as events and game bytes (SV_ClientUnit). Each frame
-the server stores the world as a tick and sends every client its snapshot (sv_kpnpsnap.c).
+the server stores the world as a tick and sends every client its snapshot (sv_kpnpsnap.c). A new level is sent on the
+same connections. A map protocol 32 clients can't play is played over KPNP only: a connect request without the connect
+word is refused before it takes a slot.
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "sv_kpnp.h"
+#include "kpnp/codec/negotiate.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
@@ -217,7 +220,7 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 		return;
 	SVK_LogOpen (cl, hello);
 	cl->kpnp.hello = true;
-	cl->kpnp.max_entities = hello->limits->max_entities;
+	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	if (sv.state == ss_game)
 		SV_ClientEdict (cl);
 	SVK_SendLevel (cl);
@@ -472,22 +475,28 @@ void SV_KpnpShutdown (qboolean reconnect)
 	num_closing = 0;
 }
 
-// the library holds one level for the object's life: a new level of the game closes every KPNP connection as a restart
-// (the clients connect again) and makes the object again
-static void SVK_Restart (void)
+// the level is sent to every client that has said hello, which enters it again with the library's ENTER; the line of a
+// level whose sign-on did not finish is logged first
+static void SVK_NewLevel (void)
 {
-	int		i;
+	client_t	*cl;
+	int			i;
 
-	for (i = 0; i < maxclients->value; i++)
-		if (svs.clients[i].kpnp.id)
-		{
-			SVK_Close (&svs.clients[i], KPNP_CLOSE_RESTART, "");
-			SV_DropClient (&svs.clients[i]);	// (its own close is refused: the connection is closing)
-		}
-	SV_KpnpShutdown (true);
-	SV_KpnpStart ();
+	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
+	{
+		if (!cl->kpnp.hello)
+			continue;
+		Netkpnp_LogLevel (cl->kpnp.id, "client", cl->name, &cl->kpnp.level);
+		memset (&cl->kpnp.level, 0, sizeof(cl->kpnp.level));
+		cl->kpnp.entered = false;
+		SV_ClientEdict (cl);
+		SVK_SendLevel (cl);
+	}
 }
 
+// Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
+// through SV_InitGame, whose shutdown closes every connection as a restart (11.3): the game folder can change nowhere
+// else while the server runs, as the game cvar is latched.
 void SV_KpnpLevel (const char *game, const char *map, const char *title, int frame_msec)
 {
 	kpnp_level_desc	level;
@@ -496,12 +505,6 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 
 	if (!svk)
 		return;
-	if (svk_level)
-	{
-		SVK_Restart ();
-		if (!svk)
-			return;
-	}
 
 	memset (&svk_decl, 0, sizeof(svk_decl));
 	Com_sprintf (svk_decl.map, sizeof(svk_decl.map), "%s", map);
@@ -509,7 +512,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 
 	memset (&level, 0, sizeof(level));
 	level.size = sizeof(level);
-	level.flags = KPNP_LEVEL_OPEN;
+	level.flags = SV_LevelOpen () ? KPNP_LEVEL_OPEN : 0;
 	level.tick_len = kpnp_dur_of_ms ((uint32_t)frame_msec);
 	level.game = game[0] ? game : BASEDIRNAME;
 	level.map = map;
@@ -533,9 +536,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 		return;
 	}
 	svk_level = true;
-	for (i = 0; i < maxclients->value; i++)
-		if (svs.clients[i].kpnp.hello)
-			SVK_SendLevel (&svs.clients[i]);
+	SVK_NewLevel ();
 	SVK_Events ();
 }
 
@@ -552,7 +553,13 @@ qboolean SV_KpnpOn (void)
 
 int SV_KpnpPing (const client_t *cl)
 {
-	return 0;
+	kpnp_conn_stats	st;
+
+	memset (&st, 0, sizeof(st));
+	st.size = sizeof(st);
+	if (!svk || kpnp_server_conn_stats (svk, SVK_Id (cl), &st) != KPNP_OK)
+		return 0;
+	return (int)((st.rtt_smoothed.v + 500) / 1000);
 }
 
 /*
@@ -575,58 +582,100 @@ static void SVK_CloseOld (const client_kpnp_t *old, uint32_t now_id)
 		SVK_Closing (c, "-", old);
 }
 
-sv_door_t SV_KpnpClosedDoor (const char *text)
+// whether the connect request in net_message carries an argument beginning kpnp=, well-formed or not (the library
+// judges it)
+static qboolean SVK_Word (void)
 {
-	return SV_DOOR_P32;
+	kpnp_span	word;
+
+	return kpnp_connect_word_find (kpnp_span_of (net_message.data, (size_t)net_message.cursize), &word) == KPNP_OK;
 }
 
-const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
+// puts the connect request in net_message to the library; text is the sentence of a refusal
+static kpnp_result SVK_Ask (const kpnp_addr *from, const char *text, kpnp_connect_ans *ans)
 {
-	static kpnp_connect_ans	ans;
-	kpnp_connect_req		req;
-	kpnp_addr				from;
-	const char				*text;
-	kpnp_result				r;
-
-	if (!svk || !Netkpnp_Addr (net_from, &from))
-		return "";
+	kpnp_connect_req	req;
 
 	memset (&req, 0, sizeof(req));
 	req.size = sizeof(req);
-	req.request.p = net_message.data;
-	req.request.n = (size_t)net_message.cursize;
-	req.from = &from;
-	memset (&ans, 0, sizeof(ans));
-	ans.size = sizeof(ans);
-	r = kpnp_server_connect (svk, &req, Netkpnp_Now (&svk_clock), &ans);
+	req.request = kpnp_span_of (net_message.data, (size_t)net_message.cursize);
+	req.from = from;
+	req.refusal_text = text;
+	memset (ans, 0, sizeof(*ans));
+	ans->size = sizeof(*ans);
+	return kpnp_server_connect (svk, &req, Netkpnp_Now (&svk_clock), ans);
+}
 
-	text = "";		// protocol 32: no level yet (E_STATE), the random source failed, or the client did not ask
+// whether the library refused the request: its refusal is sent, or nothing when no refusal fits in the request's length
+static qboolean SVK_Refused (const kpnp_connect_ans *ans)
+{
+	if (ans->kind == KPNP_ANS_REFUSE)
+		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", ans->text);
+	return ans->kind == KPNP_ANS_REFUSE || ans->kind == KPNP_ANS_SILENT;
+}
+
+sv_door_t SV_KpnpClosedDoor (const char *text)
+{
+	kpnp_connect_ans	ans;
+	kpnp_addr			from;
+
+	if (!svk || !svk_level || !Netkpnp_Addr (net_from, &from))
+		return SV_DOOR_P32;
+	if (SVK_Word ())
+		return SV_DOOR_KPNP;
+	if (SVK_Ask (&from, text, &ans) == KPNP_OK && SVK_Refused (&ans))
+		return SV_DOOR_ANSWERED;
+	return SV_DOOR_P32;
+}
+
+// the library's answer for slot cl, which held old: the text after "client_connect" ("" for protocol 32), or NULL
+// when the request is answered already
+static const char *SVK_Answered (client_t *cl, const client_kpnp_t *old, kpnp_result r, const kpnp_connect_ans *ans)
+{
 	if (r == KPNP_E_LIMIT)
 	{
 		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\nServer is full.\n");
-		text = NULL;
+		return NULL;
 	}
-	else if (r == KPNP_OK && ans.kind == KPNP_ANS_ACCEPT)
-	{
-		// the same identifier again: the answer was lost (4.4), and the HELLO is due by the first answer's time
-		if (ans.conn.v == old->id)
-			cl->kpnp = *old;
-		else
-		{
-			cl->kpnp.id = ans.conn.v;
-			cl->kpnp.answered = curtime;
-		}
-		text = ans.text;	// " kpnp=1 cid=...", its space included
-	}
-	else if (r == KPNP_OK && ans.kind == KPNP_ANS_REFUSE)
-	{
-		Netchan_OutOfBandPrint (NS_SERVER, net_from, "print\n%s", ans.text);
-		text = NULL;
-	}
-	else if (r == KPNP_OK && ans.kind == KPNP_ANS_SILENT)
-		text = NULL;
+	if (r != KPNP_OK)
+		return "";		// protocol 32: the library could not answer (no level yet, the random source failed)
+	if (SVK_Refused (ans))
+		return NULL;
+	if (ans->kind != KPNP_ANS_ACCEPT)
+		return "";		// protocol 32: the client did not ask
 
-	SVK_CloseOld (old, cl->kpnp.id);
+	// the same identifier again: the answer was lost (4.4), and the HELLO is due by the first answer's time
+	if (ans->conn.v == old->id)
+		cl->kpnp = *old;
+	else
+	{
+		cl->kpnp.id = ans->conn.v;
+		cl->kpnp.answered = curtime;
+	}
+	return ans->text;	// " kpnp=1 cid=...", its space included
+}
+
+// On a level that is not open, the local client's request without the connect word is protocol 32's and is not put to
+// the library, which would refuse it, and nothing else gets in unless the library accepts it as KPNP.
+const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
+{
+	static kpnp_connect_ans	ans;
+	char					refusal[MAX_STRING_CHARS];
+	kpnp_addr				from;
+	const char				*text = "";
+	qboolean				open = SV_LevelOpen (), local = NET_IsLocalAddress (net_from);
+
+	if (svk && Netkpnp_Addr (net_from, &from))
+	{
+		if (open || !local || SVK_Word ())
+		{
+			SV_ClosedLevelText (refusal, sizeof(refusal));
+			text = SVK_Answered (cl, old, SVK_Ask (&from, refusal, &ans), &ans);
+		}
+		SVK_CloseOld (old, cl->kpnp.id);
+	}
+	if (!open && !local && !cl->kpnp.id)
+		return NULL;
 	return text;
 }
 
