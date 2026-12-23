@@ -95,7 +95,7 @@ def play_scenario(
 ) -> tuple[int, float]:
     """one play of the scenario under a wake schedule, in a new home folder, with the server profile and any further
     settings (name, value; in the new home folder's config.cfg, which the engine runs at start-up before the command
-    line, as the command line holds at most 50 arguments), with or without the game-interface trace, against the stub
+    line, as the command line holds at most 50 arguments and the scenario's own set lines are on it), with or without the game-interface trace, against the stub
     game or a game library, with the key kpnp left out of the server log when drop (drop_kpnp): the server log; the
     exit code (1 also when the console holds an error) and the seconds it took"""
     out.mkdir(parents=True, exist_ok=True)
@@ -104,9 +104,8 @@ def play_scenario(
         args += ["--trace", "off"]
     if library:
         args += ["--game-library", library]
-    for setting in SERVER_PROFILE:
-        args += ["+set", *setting.split()]
-    config = "".join(f'set {name} "{value}"\n' for name, value in settings or [])
+    profile = [setting.split(maxsplit=1) for setting in SERVER_PROFILE]
+    config = "".join(f'set {name} "{value}"\n' for name, value in [*profile, *(settings or [])])
     home_files: dict[str, str | bytes] = {**svscenes.SCENARIOS[scenario.stem]().content}
     if config:
         home_files["config.cfg"] = config

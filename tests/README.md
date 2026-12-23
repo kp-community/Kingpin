@@ -1185,7 +1185,7 @@ The runs; each one runs whatever the others found, and every failure is reported
 | resume | a client stopped part way through the map leaves only the map's partial file, and the next connection resumes it (`resumed=1`) |
 | resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
 | hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client whose map differs from the server's, with `allow_download_maps 0`, leaves with reason `file` (generated: the bad hash; retail: the missing map) |
-| many | (generated) 240 sounds are fetched, and some of the client's answers wait for room in the library (`answers_waited=`) |
+| many | (generated) 240 sounds are fetched and stored; `kpnp.files` counts in `answers_waited=` the answers that waited for the library's room (a list of this size does not fill it, so the count is not checked) |
 | p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder as before; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
 
 The logs go to `--out`. Its waits follow the connection's rate (`kpnpcontent.RATE`, 25,000 bytes a second).

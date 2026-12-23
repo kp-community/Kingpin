@@ -150,6 +150,7 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 
 	opens++;
 	snprintf (path, sizeof(path), "%s/game/%s", test_root, filename);
+	kp_strlwr (path + strlen (test_root));		// the search finds a name in any letter case; the test's files are lower-case
 	*file = fopen (path, "rb");
 	return *file ? FS_filelength (*file) : -1;
 }
