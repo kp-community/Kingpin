@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "gl_local.h"
 #include "gl_prof.h"
+#include <limits.h>
 
 char	skyname[MAX_QPATH];
 float	skyrotate;

@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmgpu.h"
 #include "gl_crash.h"
 #include "../qcommon/fmt_image.h"
+#include <limits.h>
 
 model_t	*loadmodel;
 int		modfilelen;
