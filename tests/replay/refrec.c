@@ -227,6 +227,7 @@ const rr_field_t rr_entity_fields[] =
 };
 
 // the fields from gun_fov_y on are written only when the session's refdef_size covers them
+// (areabytes is not in the table: a refdef line gives it only with REFEX_HOST_AREABYTES in the host line's caps)
 const rr_field_t rr_refdef_fields[] =
 {
 	RRF (refdef_t, x, RR_I32, 1),

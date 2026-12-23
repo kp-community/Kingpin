@@ -44,7 +44,7 @@ static unsigned			rec_mxcsr;
 static qboolean			use_rec_fpu;
 
 static refdef_t			rd;
-static byte				areabits[RR_AREABITS];
+static byte				areabits[RR_MAX_LINE / 2];	// as many bytes as a line's hex can give
 static lightstyle_t		lightstyles[MAX_LIGHTSTYLES];
 static entity_t			*ents;
 static dlight_t			*dls, *fls;
@@ -153,24 +153,30 @@ static qboolean HexBytes (const char *s, byte *out, int count)
 	return true;
 }
 
-// areabits=0: NULL (every area); otherwise the bytes in hex
-static void ReadAreabits (const char *p)
+// areabits=0: NULL (every area); otherwise length bytes in hex
+static void ReadAreabits (const char *p, int length)
 {
 	has_areabits = p && !RR_StartsWith (p, "0 ");
-	if (has_areabits && !HexBytes (p, areabits, RR_AREABITS))
-		Rec_Mismatch ("refdef: areabits is not %d bytes in hex", RR_AREABITS);
+	if (has_areabits && ((size_t)length > sizeof (areabits) || !HexBytes (p, areabits, length)))
+		Rec_Mismatch ("refdef: areabits is not %d bytes in hex", length);
 }
+
+// the names of a refdef line's arrays, which are not fields of refdef_t
+#define REFDEF_LISTS	"areabits lightstyles entities dlights particles weather_particles flare_dlights lightpaints"
 
 static void ReadRefdef (const char *line)
 {
-	static const char	*lists = "areabits lightstyles entities dlights particles weather_particles flare_dlights lightpaints";
 	static char			copy[RR_MAX_LINE];
 	size_t				ent_bytes;
+	// a line gives areabytes, the length of areabits, only with REFEX_HOST_AREABYTES in the session's caps
+	qboolean			has_length = (ri.caps & REFEX_HOST_AREABYTES) != 0;
 
 	memset (&rd, 0, sizeof (rd));
 	snprintf (copy, sizeof (copy), "%s", strchr (line, ' '));
-	counts.unknown_fields += RR_GetStruct (copy, rr_refdef_fields, &rd, PointerOf, lists);
-	ReadAreabits (Rec_After (line, " areabits="));
+	counts.unknown_fields += RR_GetStruct (copy, rr_refdef_fields, &rd, PointerOf,
+		has_length ? "areabytes " REFDEF_LISTS : REFDEF_LISTS);
+	rd.areabytes = has_length ? Rec_Flag (line, " areabytes=") : 0;
+	ReadAreabits (Rec_After (line, " areabits="), rd.areabytes > 0 ? rd.areabytes : RR_AREABITS);
 	has_ls = Rec_Flag (line, " lightstyles=");
 	has_ents = Rec_Flag (line, " entities=");
 	has_dl = Rec_Flag (line, " dlights=");

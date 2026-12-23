@@ -21,7 +21,7 @@ RDF_UNDERWATER, RDF_NOWORLDMODEL = 1, 2
 
 # the sizes the host line declares: those of the x86 engine the scenes stand for (ref_gl/ref.h; refdef_t up to gun_fov_y
 # and to its end)
-ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 132, 104
+ENTITY_SIZE, REFDEF_RETAIL_SIZE, REFDEF_SIZE, IMPORT_SIZE = 236, 128, 136, 104
 
 Colour = tuple[float, float, float]
 Light = tuple[Vec, Vec, float]
@@ -321,6 +321,7 @@ class Scene:
                 f"num_particles={len(particles)} num_weather_particles={len(weather)} "
                 f"num_flare_dlights={len(flare_dlights)} num_lightpaints={len(lightpaints)}"
                 + ("" if self.retail else f" gun_fov_y={f(gun_fov_y if gun_fov_y is not None else v['fov_y'])}")
+                + (f" areabytes={len(areabits) // 2}" if areabits and self.caps & 8 else "")  # REFEX_HOST_AREABYTES
                 + f" areabits={areabits or '0'} lightstyles=1 entities=1 dlights=1 particles=1 weather_particles=1"
                 " flare_dlights=1 lightpaints=1"
             )

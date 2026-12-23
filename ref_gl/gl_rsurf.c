@@ -1441,14 +1441,15 @@ static void R_DrawBrushModel_ (entity_t *ent)
 ================
 R_AreaVisible
 
-Whether an area is drawn: its bit in the view's area bits; every area without area bits
+Whether an area is drawn: its bit in the view's area bits; every area without area bits, and every area past their
+length (r_newrefdef.areabytes, set by R_CopyRefdef)
 ================
 */
 qboolean R_AreaVisible (int area)
 {
 	const byte	*bits = r_newrefdef.areabits;
 
-	return !bits || (bits[area >> 3] & (1 << (area & 7)));
+	return !bits || (area >> 3) >= r_newrefdef.areabytes || (bits[area >> 3] & (1 << (area & 7)));
 }
 
 /*
