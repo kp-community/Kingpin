@@ -492,13 +492,17 @@ SV_DeltaBaseHeld
 
 The shared ring still holds the entity states of the frame a client would be sent a delta from: no more states were put
 in it since that frame began than it holds. The ring position wraps, so the states are counted (svs.entities_made).
+When it does not, the console says so once a connection (a client can bring it about by acknowledging a frame it was
+never sent).
 ==================
 */
-static qboolean SV_DeltaBaseHeld (const client_t *client, const client_frame_t *old)
+static qboolean SV_DeltaBaseHeld (client_t *client, const client_frame_t *old)
 {
 	if (svs.entities_made - old->entities_made <= (unsigned)svs.num_client_entities)
 		return true;
-	Com_Printf ("delta base for %s was overwritten: a full frame instead\n", client->name);
+	if (!client->base_lost_told)
+		Com_Printf ("delta base for %s was overwritten: a full frame instead\n", client->name);
+	client->base_lost_told = true;
 	return false;
 }
 

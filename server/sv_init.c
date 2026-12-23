@@ -477,13 +477,19 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 #define	SV_RING_MAX_BYTES	(256 * 1024 * 1024)		// the most the entity states of the clients' frames may take
 
+// the entity states svs.client_entities holds at fps frames a second: UPDATE_BACKUP frames of 64 a client, times fps / 10
+static int64_t SV_RingEntries (int fps)
+{
+	return (int64_t)maxclients->value * UPDATE_BACKUP * 64 * (fps / 10);
+}
+
 /*
 ==============
 SV_CheckFrameRate
 
-Checks sv_fps before the game library reads it: a rate this server does not run at, or one whose entity states
-(svs.client_entities, sized by SV_InitGame for the rate the game runs at) would take more than SV_RING_MAX_BYTES, is
-set to 10
+Checks sv_fps before the game library reads it and again after its Init: a rate this server does not run at, or one
+whose entity states (svs.client_entities, sized by SV_InitGame for the rate the game runs at) would take more than
+SV_RING_MAX_BYTES, is set to 10
 ==============
 */
 static void SV_CheckFrameRate (void)
@@ -501,7 +507,7 @@ static void SV_CheckFrameRate (void)
 		Cvar_FullSet ("sv_fps", "10", CVAR_LATCH);
 		return;
 	}
-	bytes = (int64_t)maxclients->value * UPDATE_BACKUP * 64 * (fps / 10) * (int)sizeof(entity_state_t);
+	bytes = SV_RingEntries (fps) * (int)sizeof(entity_state_t);
 	if (bytes > SV_RING_MAX_BYTES)
 	{
 		Com_Printf ("sv_fps %i needs %i MB for the frames of %i clients: it runs at 10\n",
@@ -522,6 +528,7 @@ static void SV_SetFrameRate (qboolean nogame)
 {
 	int		fps;
 
+	SV_CheckFrameRate ();		// the game's Init may have set it
 	fps = 10;
 	if (!nogame && sv_fps->value != 10)
 	{
@@ -544,7 +551,7 @@ A brand new game has been started; nogame is for a cinematic, a demo or a pictur
 void SV_InitGame (qboolean nogame)
 {
 	edict_t	*ent;
-	int		i, factor;
+	int		i;
 	cvar_t	*ip;
 	char	idmaster[32];
 	cvar_t	*port;
@@ -626,9 +633,7 @@ void SV_InitGame (qboolean nogame)
 	// init game
 	SV_InitGameProgs (nogame);
 	SV_SetFrameRate (nogame);
-	// one ring for the entity states of every client's frames: UPDATE_BACKUP frames of 64 a client, times the rate / 10
-	factor = SV_BASE_MSEC / svs.frame_msec;
-	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64*factor;
+	svs.num_client_entities = (int)SV_RingEntries (1000 / svs.frame_msec);
 	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 	for (i=0 ; i<maxclients->value ; i++)
 	{

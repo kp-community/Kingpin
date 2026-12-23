@@ -181,6 +181,7 @@ typedef struct client_s
 	int				spawn_rtt;			// milliseconds from a datagram of spawn data to its acknowledgement, smoothed; 0: not known
 	qboolean		varfps;				// connect word "fps", or userinfo ver 121p11 or later (kpded2): it follows "\x7Fp fps" / "upd"
 	qboolean		rate_told;			// "\x7Fp fps" (or the note for a client without varfps) went out on this connection
+	qboolean		base_lost_told;		// SV_DeltaBaseHeld's console line was printed for this connection
 	int				framediv;			// server frames per frame it is sent: its rate is the server's / framediv (at least 1)
 	int				oldacks;			// changes of its acknowledged frame in a row to one older than the window (SV_AckFrame)
 	byte			events[MAX_EDICTS];	// the greatest event of each entity in the server frames since its last frame (SV_KeepEvents)
@@ -219,7 +220,7 @@ typedef struct
 											// used to check late spawns
 
 	client_t	*clients;					// [maxclients->value];
-	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*MAX_PACKET_ENTITIES
+	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*64, times the frame rate / 10
 	int			next_client_entities;		// next client_entity to use, wrapped below num_client_entities
 	entity_state_t	*client_entities;		// [num_client_entities]
 	unsigned	entities_made;				// entity states put in client_entities since the server started (unsigned: differences survive a wrap)
