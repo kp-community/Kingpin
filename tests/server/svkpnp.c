@@ -256,6 +256,40 @@ static qboolean Count (const char *text, long long most, long long *v)
 	return text[0] >= '0' && text[0] <= '9' && !*end && *v > 0 && *v <= most;
 }
 
+// the value of an option "name=VALUE" that fits a text of the options' (SK_MATCH), or NULL
+static const char *MatchValue (const char *option, const char *name)
+{
+	size_t	n = strlen (name);
+
+	return !strncmp (option, name, n) && option[n] && strlen (option + n) < SK_MATCH ? option + n : NULL;
+}
+
+// an option of a level's files (the client then writes a line for each entry); false: not one
+static qboolean FileOption (skopt_t *o, const char *option)
+{
+	const char	*v;
+	long long	n;
+
+	if (!strcmp (option, "files"))
+		return true;
+	if (!strcmp (option, "damage"))
+	{
+		o->damage = true;
+		return true;
+	}
+	if ((v = MatchValue (option, "fetch=")) && o->nfetch < SK_MATCHES)
+		snprintf (o->fetch[o->nfetch++], SK_MATCH, "%s", v);
+	else if ((v = MatchValue (option, "skip=")) && o->nskip < SK_MATCHES)
+		snprintf (o->skip[o->nskip++], SK_MATCH, "%s", v);
+	else if ((v = MatchValue (option, "alter=")))
+		snprintf (o->alter, sizeof(o->alter), "%s", v);
+	else if (!strncmp (option, "stop=", 5) && Count (option + 5, 1LL << 40, &n))
+		o->stop = (unsigned long long)n;
+	else
+		return false;
+	return true;
+}
+
 qboolean Svkpnp_Option (int number, const char *option)
 {
 	skopt_t		*o = &options[number];
@@ -271,30 +305,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->view = (uint32_t)v;
 	else if (!strncmp (option, "late=", 5) && Count (option + 5, INT_MAX / 2 - 1, &v))
 		o->late = (int)v;
-	else if (!strcmp (option, "files"))
+	else if (FileOption (o, option))
 		o->files = true;
-	else if (!strcmp (option, "damage"))
-		o->damage = o->files = true;
-	else if (!strncmp (option, "fetch=", 6) && option[6] && strlen (option + 6) < SK_MATCH && o->nfetch < SK_MATCHES)
-	{
-		snprintf (o->fetch[o->nfetch++], SK_MATCH, "%s", option + 6);
-		o->files = true;
-	}
-	else if (!strncmp (option, "skip=", 5) && option[5] && strlen (option + 5) < SK_MATCH && o->nskip < SK_MATCHES)
-	{
-		snprintf (o->skip[o->nskip++], SK_MATCH, "%s", option + 5);
-		o->files = true;
-	}
-	else if (!strncmp (option, "alter=", 6) && option[6] && strlen (option + 6) < SK_MATCH)
-	{
-		snprintf (o->alter, sizeof(o->alter), "%s", option + 6);
-		o->files = true;
-	}
-	else if (!strncmp (option, "stop=", 5) && Count (option + 5, 1LL << 40, &v))
-	{
-		o->stop = (unsigned long long)v;
-		o->files = true;
-	}
 	else if (!strncmp (option, "word=", 5) && option[5] && strlen (option + 5) < SK_WORD)
 		snprintf (o->word, sizeof(o->word), "%s", option + 5);
 	else
@@ -1008,12 +1020,81 @@ static void FailedEvent (skc_t *k, const kpnp_client_event *ev)
 	FetchOver (k);
 }
 
+// LEVEL: what the client kept of the level before goes
+static void LevelEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	char	map[160];
+
+	Show (map, sizeof(map), ev->u.level.map.p, ev->u.level.map.n);
+	Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev->u.level.serial.v, map,
+		(unsigned)((ev->u.level.flags & KPNP_LEVEL_OPEN) != 0));
+	k->vis = -1;
+	k->level = ev->u.level.serial.v;
+	memset (k->fetch_of, 0, sizeof(k->fetch_of));
+	k->fetching = 0;
+	k->ready_held = false;
+	k->resume.on = false;
+	k->num_answers = k->taken = 0;
+	memset (k->models, 0, sizeof(k->models));
+	memset (k->sounds, 0, sizeof(k->sounds));
+	memset (k->seen, 0, sizeof(k->seen));
+	k->entered = false;
+}
+
+// READY: the level is entered, or once its fetches are over (FetchOver)
+static void ReadyEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	Logf (k, "ready serial=%llu", (unsigned long long)ev->u.ready.serial.v);
+	if (k->closing)
+		return;
+	if (!k->fetching)
+	{
+		Enter (k, ev->u.ready.serial);
+		return;
+	}
+	k->ready_held = true;
+	k->ready_serial = ev->u.ready.serial;
+	Logf (k, "ready held serial=%llu", (unsigned long long)ev->u.ready.serial.v);
+}
+
+// the file events; false for any other kind
+static qboolean FileEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	switch (ev->kind)
+	{
+	case KPNP_CEV_FILE_WANT:
+		WantEvent (k, ev);
+		return true;
+	case KPNP_CEV_FILE_RESUME:
+		ResumeEvent (k, ev);
+		return true;
+	case KPNP_CEV_FILE_DATA:
+		DataEvent (k, ev);
+		return true;
+	case KPNP_CEV_FILE_DONE:
+		DoneEvent (k, ev);
+		return true;
+	case KPNP_CEV_FILE_FAILED:
+		FailedEvent (k, ev);
+		return true;
+	default:
+		return false;
+	}
+}
+
+static void DiagnosticEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	const kpnp_diag_info	*info = kpnp_diag_info_of (ev->u.diagnostic.diag);
+	char					text[56];
+
+	Show (text, sizeof(text), info ? info->name.p : (const byte *)"?", info ? info->name.n : 1);
+	Logf (k, "diag %s", !strncmp (text, "KPNP_DIAG_", 10) ? text + 10 : text);
+}
+
 // takes the library's events: enters each level, and says when the connection is over
 static svkpnp_state_t Events (skc_t *k)
 {
 	kpnp_client_event	ev;
-	char				map[160], text[56];
-	const kpnp_diag_info	*info;
 	svkpnp_state_t		state = SVKPNP_LIVE;
 
 	for (;;)
@@ -1023,26 +1104,15 @@ static svkpnp_state_t Events (skc_t *k)
 		ev.size = sizeof(ev);
 		if (kpnp_client_next_event (k->client, &ev) != KPNP_OK)
 			return state;
+		if (FileEvent (k, &ev))
+			continue;
 		switch (ev.kind)
 		{
 		case KPNP_CEV_CONNECTED:
 			Logf (k, "connected");
 			break;
 		case KPNP_CEV_LEVEL:
-			Show (map, sizeof(map), ev.u.level.map.p, ev.u.level.map.n);
-			Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev.u.level.serial.v, map,
-				(unsigned)((ev.u.level.flags & KPNP_LEVEL_OPEN) != 0));
-			k->vis = -1;
-			k->level = ev.u.level.serial.v;
-			memset (k->fetch_of, 0, sizeof(k->fetch_of));
-			k->fetching = 0;
-			k->ready_held = false;
-			k->resume.on = false;
-			k->num_answers = k->taken = 0;
-			memset (k->models, 0, sizeof(k->models));
-			memset (k->sounds, 0, sizeof(k->sounds));
-			memset (k->seen, 0, sizeof(k->seen));
-			k->entered = false;
+			LevelEvent (k, &ev);
 			break;
 		case KPNP_CEV_CLASS:
 			ClassEvent (k, &ev);
@@ -1054,32 +1124,7 @@ static svkpnp_state_t Events (skc_t *k)
 			TableSetEvent (k, &ev);
 			break;
 		case KPNP_CEV_READY:
-			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			if (k->closing)
-				break;
-			if (k->fetching > 0)
-			{
-				k->ready_held = true;
-				k->ready_serial = ev.u.ready.serial;
-				Logf (k, "ready held serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			}
-			else
-				Enter (k, ev.u.ready.serial);
-			break;
-		case KPNP_CEV_FILE_WANT:
-			WantEvent (k, &ev);
-			break;
-		case KPNP_CEV_FILE_RESUME:
-			ResumeEvent (k, &ev);
-			break;
-		case KPNP_CEV_FILE_DATA:
-			DataEvent (k, &ev);
-			break;
-		case KPNP_CEV_FILE_DONE:
-			DoneEvent (k, &ev);
-			break;
-		case KPNP_CEV_FILE_FAILED:
-			FailedEvent (k, &ev);
+			ReadyEvent (k, &ev);
 			break;
 		case KPNP_CEV_SNAPSHOT:
 			SnapshotEvent (k, &ev);
@@ -1094,9 +1139,7 @@ static svkpnp_state_t Events (skc_t *k)
 				Logf (k, "gamedata len=%u", (unsigned)ev.u.game_bytes.unit.n);
 			break;
 		case KPNP_CEV_DIAGNOSTIC:
-			info = kpnp_diag_info_of (ev.u.diagnostic.diag);
-			Show (text, sizeof(text), info ? info->name.p : (const byte *)"?", info ? info->name.n : 1);
-			Logf (k, "diag %s", !strncmp (text, "KPNP_DIAG_", 10) ? text + 10 : text);
+			DiagnosticEvent (k, &ev);
 			break;
 		case KPNP_CEV_CLOSED:
 			ClosedEvent (k, &ev);
