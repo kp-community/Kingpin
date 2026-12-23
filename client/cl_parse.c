@@ -556,10 +556,12 @@ int CL_FindFreeDownloadSlot (void)
 		DLS_Window (CL_DownloadMaxRate ()), DLS_REREQUEST_MS);
 }
 
-/* true while the client is connected and a download is running or asked for */
+/* true while the client is connected and a download is running or asked for, or a KPNP fetch of the level's files is
+   queued or running: the main loop is then not paced, and each pass reads what the server sent (CL_DownloadPump) */
 qboolean CL_DownloadActive (void)
 {
-	return cls.state == ca_connected && (cls.download || cls.dl_got || dl_pending);
+	return cls.state == ca_connected
+		&& (cls.download || cls.dl_got || dl_pending || (CL_KpnpActive () && CL_FilesPending ()));
 }
 
 void CL_DownloadSetPending (qboolean on)
@@ -660,6 +662,8 @@ qboolean CL_DownloadPump (void)
 	CL_ReadPackets ();
 	if (!CL_DownloadActive ())
 		return false;
+	if (CL_KpnpActive ())
+		return true;		// (the library acknowledges and asks for files itself: CL_ReadPackets polled it)
 	if (!DLS_PacketDue (now, cls.netchan.last_sent, CL_DownloadPps ()))
 		return true;
 	CL_DownloadOldNext (now);
