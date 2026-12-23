@@ -579,7 +579,7 @@ void CL_RegisterSounds (void);
 typedef struct
 {
 	double	t_serverdata;	// KPLog_Time when the server data arrived (the handshake's start)
-	int		trips;			// configstring / baseline batches since then
+	int		trips;			// configstring / baseline batches since then; -1 over KPNP, which has none
 	double	t0;				// KPLog_Time at the sound registration's start
 	int		count, ms;
 	int		valid;

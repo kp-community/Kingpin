@@ -59,6 +59,17 @@ HELPERS
 ==============================================================================
 */
 
+qboolean CL_KpnpRefuse (clk_close_t *why, uint64_t reason, const char *fmt, ...)
+{
+	va_list	args;
+
+	why->reason = kpnp_close_reason_of (reason);
+	va_start (args, fmt);
+	vsnprintf (why->text, sizeof(why->text), fmt, args);
+	va_end (args);
+	return false;
+}
+
 // a span (no zero byte in it) as a string in dst: false when it does not fit
 static qboolean KS_CopySpan (char *dst, size_t size, kpnp_span s)
 {
@@ -108,6 +119,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 
 	// the count only has to differ from the last level's: the library's serial starts again with each connection
 	CL_ServerData (cl.servercount + 1, false, game, (int)player - 1, title);
+	cl_soundload.trips = -1;
 	cls.frame_msec = (int)(usec / 1000);
 	cls.serverProtocol = PROTOCOL_VERSION;
 	return true;

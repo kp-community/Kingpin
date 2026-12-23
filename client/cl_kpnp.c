@@ -196,17 +196,6 @@ CLOSING
 ==============================================================================
 */
 
-qboolean CL_KpnpRefuse (clk_close_t *why, uint64_t reason, const char *fmt, ...)
-{
-	va_list	args;
-
-	why->reason = kpnp_close_reason_of (reason);
-	va_start (args, fmt);
-	vsnprintf (why->text, sizeof(why->text), fmt, args);
-	va_end (args);
-	return false;
-}
-
 // closes the connection and sends its CLOSE; the CLOSED event ends it
 static void CLK_Close (const clk_close_t *why)
 {

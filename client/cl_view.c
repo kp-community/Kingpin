@@ -550,7 +550,7 @@ static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
 	char	trips[32] = "";
 
 	out[0] = 0;
-	if (hs && !CL_KpnpActive ())
+	if (hs && cl_soundload.trips >= 0)
 		Com_sprintf (trips, sizeof(trips), " handshake_trips=%d", cl_soundload.trips);
 	if (hs)
 		Com_sprintf (out, size, " handshake_ms=%d%s sounds=%d sounds_ms=%d",
