@@ -209,6 +209,8 @@ static void Frame (void)
 		cl.frame.deltaframe, cl.frame.servertime, cl.frame.valid, cl.frame.num_entities, cl.surpressCount);
 	for (i = 0; i < MAX_MAP_AREAS / 8; i++)
 		RR_Printf (&buf, "%02x", cl.frame.areabits[i]);
+	if (cl.frame.areabytes > MAX_MAP_AREAS / 8)
+		RR_Printf (&buf, " areabytes=%d", cl.frame.areabytes);	// the run is longer than the bytes above: its length
 	RR_Printf (&buf, "\n");
 	ChangedLine ("ps", rr_player_fields, &cl.frame.playerstate, &ps_seen, sizeof (ps_seen), false);
 
