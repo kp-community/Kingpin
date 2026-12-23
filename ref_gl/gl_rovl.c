@@ -2117,7 +2117,7 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info
 {
 	char			path[MAX_QPATH], hex[SHA256_HEX], key[64], val_s[80];
 	int				len, rb, ro, i, bad, have_hash = 0;
-	ovl_bsp_t		lumps;
+	ovl_bsp_t		lumps = { 0 };
 	cgltf_options	opt;
 	cgltf_result	res;
 	const char		*kp, *pos, *val;
