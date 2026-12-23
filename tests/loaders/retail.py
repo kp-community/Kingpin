@@ -20,12 +20,15 @@ written to the --out folder.
 
   retail.py survey --game DIR                                 the maps of the pak and what each has
   retail.py check --game DIR --exe PROGRAM --out DIR          run and compare (exit 77: no game folder or another pak)
+      --twins   the maps are their QBSP twins (written to --out, never to the game folder): the same answers
+      --time N  also time the program's own query loop N times (below)
   retail.py bless --game DIR --exe PROGRAM --out DIR [--variants]    check the answers and write the digests"""
 
 import argparse
 import hashlib
 import math
 import re
+import statistics
 import struct
 import subprocess
 import sys
@@ -48,6 +51,11 @@ BLOCK = 64  # answer lines to a digest
 DIGESTS = Path(__file__).resolve().parent / "answers" / "retail"
 
 SOLID, WATER_BITS, LADDER = 1, 0x38, 0x20000000
+LOOP_SECONDS = 2.0  # --time repeats the queries until a loop takes at least this long
+REPEAT_OPTION = (
+    "--loader-repeat"  # the harness's option: run each map's queries this many times, write the answers once
+)
+LOOP = re.compile(r"^loop (\S+) (\d+) ([0-9.]+)$", re.MULTILINE)  # what the harness prints: the map, repeats, seconds
 PLAYER_SOLID = 0x2010003
 MASKS = (3, PLAYER_SOLID, 0x6000003, WATER_BITS)  # solid, player solid, shot, water
 POINT_BOX = ((0, 0, 0), (0, 0, 0))
@@ -416,15 +424,16 @@ class Plan:
 # ---- running ----
 
 
-def prepare(files: dict[str, bytes], out: Path) -> dict[str, Plan]:
-    """the maps and the queries in OUT/game/main/maps, and the manifest the program reads"""
+def prepare(files: dict[str, bytes], out: Path, *, twins: bool = False) -> dict[str, Plan]:
+    """the maps and the queries in OUT/game/main/maps, and the manifest the program reads; with twins, the maps are
+    written as their QBSP twins (the queries are the original maps')"""
     maps = out / "game" / "main" / "maps"
     maps.mkdir(parents=True, exist_ok=True)
     plans = {}
     manifest = ["loadercases 1"]
     for index, name in enumerate(MAPS):
         data = files[f"maps/{name}.bsp"]
-        (maps / f"{name}.bsp").write_bytes(data)
+        (maps / f"{name}.bsp").write_bytes(bsp.twin(data) if twins else data)
         plan = Plan(name, bsp.parse(data), index)
         (maps / f"{name}.queries").write_text("\n".join(plan.lines) + "\n", newline="\n")
         manifest.append(f"case retail.{name} side=engine loader=ctrace file=maps/{name}.bsp group=retail")
@@ -433,13 +442,14 @@ def prepare(files: dict[str, bytes], out: Path) -> dict[str, Plan]:
     return plans
 
 
-def run_program(exe: str, out: Path, timeout: float) -> tuple[dict[str, list[str]], str]:
-    """the answers by map (the answer text of each query, in order), and the platform the program was built for"""
+def run_program(exe: str, out: Path, timeout: float, extra: Sequence[str] = ()) -> tuple[dict[str, list[str]], str]:
+    """the answers by map (the answer text of each query, in order), and the platform the program was built for; extra:
+    more options for the program"""
     results = out / "results.txt"
     results.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="kpr") as home:  # the engine refuses a long home folder
         command = [str(Path(exe).resolve()), "--home", home, "--loader-cases", str(out / "cases.txt")]
-        command += ["--loader-out", str(results), "--loader-group", "retail"]
+        command += ["--loader-out", str(results), "--loader-group", "retail", *extra]
         try:
             run = subprocess.run(  # noqa: S603
                 command, capture_output=True, text=True, check=False, cwd=out / "game", timeout=timeout
@@ -731,7 +741,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Plan], dict[str, list[str]]
         print(f"skipped: {why}")
         return None
     out = Path(args.out)
-    plans = prepare(pak_files(data), out)
+    plans = prepare(pak_files(data), out, twins=args.twins)
     answers, platform = run_program(args.exe, out, args.timeout)
     for name, plan in plans.items():
         write_answers(out, plan, answers[name])
@@ -748,9 +758,38 @@ def check(args: argparse.Namespace) -> int:
         print(f"FAIL {line}")
     total = sum(len(a) for a in answers.values())
     print(
-        f"{len(MAPS)} maps, {total} answers, {len(problems)} blocks differ ({platform}); the answers are in {args.out}"
+        f"{len(MAPS)} maps{' (QBSP twins)' if args.twins else ''}, {total} answers, {len(problems)} blocks differ "
+        f"({platform}); the answers are in {args.out}"
     )
-    return 1 if problems else 0
+    if problems or not args.time:
+        return 1 if problems else 0
+    return time_loops(args, Path(args.out))
+
+
+def loops(out: Path) -> dict[str, float]:
+    """the seconds of each map's query loop the program printed in its last results, by map"""
+    return {m[1]: float(m[3]) for m in LOOP.finditer((out / "results.txt").read_text())}
+
+
+def time_loops(args: argparse.Namespace, out: Path) -> int:
+    """the program's own query loop, timed by the program (not this script, the maps' parsing or the text): one run
+    with the repeat 1 to find how many repeats make the shortest loop last LOOP_SECONDS, then args.time runs with it;
+    prints each run's loops and, for each map and for all, the median"""
+    run_program(args.exe, out, args.timeout, (REPEAT_OPTION, "1"))
+    first = loops(out)
+    if sorted(first) != sorted(f"retail.{n}" for n in MAPS):
+        print(f"FAIL {args.exe} prints no loop time for each map (it needs the {REPEAT_OPTION} option)")
+        return 1
+    repeat = max(1, math.ceil(LOOP_SECONDS / max(min(first.values()), 1e-6)))
+    runs = []
+    for i in range(args.time):
+        run_program(args.exe, out, args.timeout, (REPEAT_OPTION, str(repeat)))
+        runs.append(loops(out))
+        print(f"run {i + 1}: " + " ".join(f"{m.removeprefix('retail.')} {t:.3f}" for m, t in runs[-1].items()))
+    for m in runs[0]:
+        print(f"median {m.removeprefix('retail.')}: {statistics.median(r[m] for r in runs):.3f} s ({repeat} repeats)")
+    print(f"median of all: {statistics.median(sum(r.values()) for r in runs):.3f} s ({repeat} repeats of every map)")
+    return 0
 
 
 def bless(args: argparse.Namespace) -> int:
@@ -811,6 +850,10 @@ def main() -> int:
         c.add_argument("--exe", required=True)
         c.add_argument("--out", required=True, help="the folder for the maps, the queries and the answers")
         c.add_argument("--timeout", type=float, default=300, help="seconds the program may take on the four maps")
+        c.set_defaults(twins=False, time=0)
+        if name == "check":
+            c.add_argument("--twins", action="store_true", help="run on the maps' QBSP twins (written to --out)")
+            c.add_argument("--time", type=int, metavar="N", help="time the program's query loop N times")
         if name == "bless":
             c.add_argument(
                 "--variants", action="store_true", help="write only this platform's blocks where they differ"
