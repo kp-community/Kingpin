@@ -4,6 +4,5 @@ content generated
 reference preset=linux-gcc
 set msec=10 profile=6a28d69103421d71
 state frames=23 q=9cbd6b74c3d50e6c ev=2225892623aa5e6a blocks=80a51dfb8acb
-digest frames=238 from=10 refdef=3cc525471c8ef25e ents=ca803366de5ff420 dlights=4c80e7629d788830 particles=4c80e7629d788830 2d=c53484577683e1d3 anims=253623ed970891f6
-raw os=linux arch=x86_64 cc=clang ticks=5e1a45ecb1d955ef calls=ae3f947556e287e6
-raw os=linux arch=x86_64 cc=gcc ticks=5e1a45ecb1d955ef calls=ae3f947556e287e6
+digest frames=238 from=10 refdef=9debfafdd773c451 ents=ca803366de5ff420 dlights=4c80e7629d788830 particles=4c80e7629d788830 2d=c53484577683e1d3 anims=253623ed970891f6
+raw os=linux arch=x86_64 cc=gcc ticks=0a7784abaada2051 calls=ae3f947556e287e6
