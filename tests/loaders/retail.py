@@ -21,7 +21,7 @@ written to the --out folder.
   retail.py survey --game DIR                                 the maps of the pak and what each has
   retail.py check --game DIR --exe PROGRAM --out DIR          run and compare (exit 77: no game folder or another pak)
       --twins   the maps are their QBSP twins (written to --out, never to the game folder): the same answers
-      --time N  also time the program's own query loop N times (below)
+      --time N  also time kpcmodel's own query loop N times (--repeat)
   retail.py bless --game DIR --exe PROGRAM --out DIR [--variants]    check the answers and write the digests"""
 
 import argparse
@@ -52,10 +52,7 @@ DIGESTS = Path(__file__).resolve().parent / "answers" / "retail"
 
 SOLID, WATER_BITS, LADDER = 1, 0x38, 0x20000000
 LOOP_SECONDS = 2.0  # --time repeats the queries until a loop takes at least this long
-REPEAT_OPTION = (
-    "--loader-repeat"  # the harness's option: run each map's queries this many times, write the answers once
-)
-LOOP = re.compile(r"^loop (\S+) (\d+) ([0-9.]+)$", re.MULTILINE)  # what the harness prints: the map, repeats, seconds
+REPEAT_OPTION = "--repeat"  # kpcmodel's option: each map's queries N times more, timed, not answered
 PLAYER_SOLID = 0x2010003
 MASKS = (3, PLAYER_SOLID, 0x6000003, WATER_BITS)  # solid, player solid, shot, water
 POINT_BOX = ((0, 0, 0), (0, 0, 0))
@@ -767,28 +764,33 @@ def check(args: argparse.Namespace) -> int:
 
 
 def loops(out: Path) -> dict[str, float]:
-    """the seconds of each map's query loop the program printed in its last results, by map"""
-    return {m[1]: float(m[3]) for m in LOOP.finditer((out / "results.txt").read_text())}
+    """the seconds one run of each map's queries took, by map, from the program's last results (its result lines'
+    repeat=N seconds=S: S is the time of the N runs)"""
+    results = parse_results((out / "results.txt").read_text())
+    return {n: float(f["seconds"]) / int(f["repeat"]) for n, f in results.items() if "seconds" in f}
 
 
 def time_loops(args: argparse.Namespace, out: Path) -> int:
     """the program's own query loop, timed by the program (not this script, the maps' parsing or the text): one run
     with the repeat 1 to find how many repeats make the shortest loop last LOOP_SECONDS, then args.time runs with it;
-    prints each run's loops and, for each map and for all, the median"""
+    prints the time of one run of each map's queries, for each run and the median of them, in milliseconds (so that
+    two programs that chose other repeats can be compared)"""
     run_program(args.exe, out, args.timeout, (REPEAT_OPTION, "1"))
     first = loops(out)
     if sorted(first) != sorted(f"retail.{n}" for n in MAPS):
-        print(f"FAIL {args.exe} prints no loop time for each map (it needs the {REPEAT_OPTION} option)")
+        print(f"FAIL {args.exe} gives no repeat= seconds= for each map (kpcmodel's {REPEAT_OPTION})")
         return 1
     repeat = max(1, math.ceil(LOOP_SECONDS / max(min(first.values()), 1e-6)))
     runs = []
     for i in range(args.time):
         run_program(args.exe, out, args.timeout, (REPEAT_OPTION, str(repeat)))
         runs.append(loops(out))
-        print(f"run {i + 1}: " + " ".join(f"{m.removeprefix('retail.')} {t:.3f}" for m, t in runs[-1].items()))
+        print(f"run {i + 1}: " + " ".join(f"{m.removeprefix('retail.')} {t * 1e3:.4g} ms" for m, t in runs[-1].items()))
     for m in runs[0]:
-        print(f"median {m.removeprefix('retail.')}: {statistics.median(r[m] for r in runs):.3f} s ({repeat} repeats)")
-    print(f"median of all: {statistics.median(sum(r.values()) for r in runs):.3f} s ({repeat} repeats of every map)")
+        median = statistics.median(r[m] for r in runs)
+        print(f"median {m.removeprefix('retail.')}: {median * 1e3:.4g} ms ({repeat} repeats)")
+    total = statistics.median(sum(r.values()) for r in runs)
+    print(f"median of all: {total * 1e3:.4g} ms for one run of every map ({repeat} repeats)")
     return 0
 
 
@@ -853,7 +855,7 @@ def main() -> int:
         c.set_defaults(twins=False, time=0)
         if name == "check":
             c.add_argument("--twins", action="store_true", help="run on the maps' QBSP twins (written to --out)")
-            c.add_argument("--time", type=int, metavar="N", help="time the program's query loop N times")
+            c.add_argument("--time", type=int, metavar="N", help="time kpcmodel's query loop N times (--repeat)")
         if name == "bless":
             c.add_argument(
                 "--variants", action="store_true", help="write only this platform's blocks where they differ"
