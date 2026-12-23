@@ -1054,6 +1054,26 @@ static qboolean SV_IdleFrame (void)
 
 /*
 ==================
+SV_GameFramesDue
+
+How many game frames this pass runs: one per frame time that has passed, up to 100 ms of game time. A listen server is
+woken at its client's frame rate, which may be below a game rate above 10 a second; the game keeps its speed. At 10 a
+second it is one frame, as the original server. Demos, pictures and cinematics go by SV_DemoFramesDue.
+==================
+*/
+static int SV_GameFramesDue (void)
+{
+	int		due, most;
+
+	if (sv.state != ss_game || sv_timedemo->value || svs.frame_msec == SV_BASE_MSEC)
+		return SV_DemoFramesDue ();
+	due = 1 + (svs.realtime - (int)sv.time) / svs.frame_msec;
+	most = SV_BASE_MSEC / svs.frame_msec;
+	return due < most ? due : most;
+}
+
+/*
+==================
 SV_Frame
 
 ==================
@@ -1102,17 +1122,18 @@ void SV_Frame (int msec)
 	// update ping based on the last known frame from all clients
 	SV_CalcPings ();
 
-	// give the clients some timeslices
-	SV_GiveMsec ();
-
-	// a demo that plays faster than a message a frame has several frames due: each is run and its message sent, with the
-	// client taking it in before the next goes (the loopback queue holds a few packets). The time not yet played stays.
-	due = SV_DemoFramesDue ();
+	// a demo that plays faster than a message a frame, or a game behind its time, has several frames due: each is run and
+	// its messages sent, with a listen server's client taking them in before the next goes (the loopback queue holds a few
+	// packets). The time not yet played stays.
+	due = SV_GameFramesDue ();
 	realtime = svs.realtime;
 	for (i = 0; i < due; i++)
 	{
-		if (due > 1)
+		if (due > 1 && !dedicated->value)
 			CL_ReadPackets ();
+
+		// give the clients some timeslices
+		SV_GiveMsec ();
 
 		// let everything in the world think and move
 		SV_RunGameFrame ();
@@ -1123,21 +1144,20 @@ void SV_Frame (int msec)
 		SV_SendClientMessages ();
 		SV_KeepEvents ();
 
-		if (!SV_DemoPlaying () || SV_DemoStopped ())
+		// save the entire world state if recording a serverdemo
+		SV_RecordDemoMessage ();
+
+		// clear teleport flags, etc for next frame
+		SV_PrepWorldFrame ();
+
+		if (sv.state != ss_game && (!SV_DemoPlaying () || SV_DemoStopped ()))
 			break;		// the demo has ended (or waits at its end)
 	}
 	if (due > 1)
 		svs.realtime = realtime < sv.time ? realtime : (int)sv.time;
 
-	// save the entire world state if recording a serverdemo
-	SV_RecordDemoMessage ();
-
 	// send a heartbeat to the master if needed
 	Master_Heartbeat ();
-
-	// clear teleport flags, etc for next frame
-	SV_PrepWorldFrame ();
-
 }
 
 //============================================================================
