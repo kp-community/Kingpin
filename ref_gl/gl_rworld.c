@@ -185,8 +185,10 @@ static void RW_SizeSets (int count)
 	rw_hashmask = (1u << bits) - 1;
 	for (i = 0; i < 3; i++)
 	{
-		sets[i]->buckets = (rw_bucket_t *)R_Malloc ((size_t)count * sizeof (rw_bucket_t), "RW_SizeSets");
-		sets[i]->table = (int *)R_Calloc ((size_t)rw_hashmask + 1, sizeof (int), "RW_SizeSets");
+		sets[i]->buckets = (rw_bucket_t *)malloc ((size_t)count * sizeof (rw_bucket_t));
+		sets[i]->table = (int *)calloc ((size_t)rw_hashmask + 1, sizeof (int));
+		if (!sets[i]->buckets || !sets[i]->table)
+			Mod_NoMemory ();		// what is made so far goes with the next RW_Free
 	}
 }
 
@@ -545,7 +547,9 @@ static void WL_Prepare (model_t *m)
 		wl_u_fogon = GLP_Uniform (&wl_prog, "u_fogon");
 	}
 	// vertices: the 7 floats, the style bytes, the two texinfo vectors
-	vb = (byte *)R_Malloc ((size_t)rw_nverts * WL_STRIDE, "WL_Prepare");
+	vb = (byte *)malloc ((size_t)rw_nverts * WL_STRIDE);
+	if (!vb)
+		Mod_NoMemory ();
 	o = vb;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)
 	{
@@ -570,7 +574,9 @@ static void WL_Prepare (model_t *m)
 	}
 	GLB_CreateStatic (&wl_vbo, GLC_ARRAY_BUFFER, vb, rw_nverts * WL_STRIDE);
 	free (vb);
-	wl_dshadow = (byte *)R_Malloc ((size_t)rw_nverts * 4, "WL_Prepare");
+	wl_dshadow = (byte *)malloc ((size_t)rw_nverts * 4);
+	if (!wl_dshadow)
+		Mod_NoMemory ();		// the vertex buffer goes with the next RW_Free
 	memset (wl_dshadow, 255, (size_t)rw_nverts * 4);
 	qglGenBuffers (1, &wl_dvbo);
 	qglBindBuffer (GLC_ARRAY_BUFFER, wl_dvbo);
@@ -619,7 +625,9 @@ void RW_Build (model_t *m)
 			total += m->surfaces[i].polys->numverts;
 	if (!total || (double)total * 28 > 1.5e9)
 		return;
-	buf = (float *)R_Malloc ((size_t)total * 28, "RW_Build");
+	buf = (float *)malloc ((size_t)total * 28);
+	if (!buf)
+		Mod_NoMemory ();
 	o = buf;
 	total = 0;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)
@@ -639,7 +647,8 @@ void RW_Build (model_t *m)
 	}
 	GLB_CreateStatic (&rw_vbo, GLC_ARRAY_BUFFER, buf, total * 28);
 	free (buf);
-	GLB_CreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total, nsurf));
+	if (!GLB_CreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total, nsurf)))
+		Mod_NoMemory ();
 	RW_SizeSets (nsurf);
 	rw_surfaces = m->surfaces;
 	rw_model = m;

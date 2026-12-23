@@ -403,6 +403,7 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg);
 void SV_RecordDemoMessage (void);
 void SV_BuildClientFrame (client_t *client);
 void SV_SizeFrameBuffers (void);		// sizes the frames' area bits and the merged visibility row from the loaded map
+void SV_FreeFrameBuffers (void);		// frees them (SV_Shutdown)
 
 
 void SV_Error (char *error, ...) KP_PRINTF (1, 2);

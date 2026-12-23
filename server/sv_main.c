@@ -1385,6 +1385,7 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	// free server static data
 	if (svs.clients)
 	{
+		SV_FreeFrameBuffers ();
 		for (i = 0; i < maxclients->value; i++)
 			SV_FreeDownload (&svs.clients[i]);
 		Z_Free (svs.clients);

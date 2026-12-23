@@ -569,6 +569,21 @@ static void SV_ClearFrameAreaBits (void)
 
 /*
 ============
+SV_FreeFrameBuffers
+
+Frees the block SV_SizeFrameBuffers made; no frame keeps a slot of it
+============
+*/
+void SV_FreeFrameBuffers (void)
+{
+	free (fatpvs);
+	fatpvs = frame_areabits = NULL;
+	frame_pvslongs = frame_areabytes = 0;
+	SV_ClearFrameAreaBits ();
+}
+
+/*
+============
 SV_SizeFrameBuffers
 
 Sizes the frames' area bits and the merged visibility row from the loaded map
@@ -580,10 +595,7 @@ void SV_SizeFrameBuffers (void)
 	uint64_t	total;
 	int			words, bytes;
 
-	free (fatpvs);
-	fatpvs = frame_areabits = NULL;
-	frame_pvslongs = frame_areabytes = 0;
-	SV_ClearFrameAreaBits ();
+	SV_FreeFrameBuffers ();
 
 	words = (CM_NumClusters () + 31) >> 5;
 	bytes = (CM_NumAreas () + 7) >> 3;

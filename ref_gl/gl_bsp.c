@@ -280,7 +280,7 @@ qboolean RBSP_Face (rbsp_t *map, int i, bspface_t *out)
 	if (out->planenum < 0 || out->planenum >= RBSP_Count (map, LUMP_PLANES))
 		return RBSP_Refuse (map, "MOD_LoadBmodel: bad plane number %i of face %i in %s", out->planenum, i, map->name);
 	if (out->texinfo < 0 || out->texinfo >= RBSP_Count (map, LUMP_TEXINFO))
-		return RBSP_Refuse (map, "MOD_LoadBmodel: bad texinfo number");
+		return RBSP_Refuse (map, "MOD_LoadBmodel: bad texinfo number %i of face %i in %s", out->texinfo, i, map->name);
 	return true;
 }
 
@@ -288,7 +288,7 @@ qboolean RBSP_LeafFace (rbsp_t *map, int i, int *face)
 {
 	*face = BSP_LeafFace (&map->info, map->data, i);
 	if (*face < 0 || *face >= RBSP_Count (map, LUMP_FACES))
-		return RBSP_Refuse (map, "Mod_ParseMarksurfaces: bad surface number");
+		return RBSP_Refuse (map, "Mod_ParseMarksurfaces: bad surface number %i in %s", *face, map->name);
 	return true;
 }
 

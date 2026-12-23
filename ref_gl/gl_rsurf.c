@@ -2155,13 +2155,15 @@ void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 	LM_PageMade (page);
 }
 
-// every error flag the driver holds is read: true when one of them is GL_OUT_OF_MEMORY
+// the error flags the driver holds are read (at most 32: a lost context can report one for ever): true when one of
+// them is GL_OUT_OF_MEMORY
 qboolean LM_OutOfVideoMemory (void)
 {
 	GLenum		err;
 	qboolean	out = false;
+	int			i;
 
-	while ((err = qglGetError ()) != GL_NO_ERROR)
+	for (i = 0; i < 32 && (err = qglGetError ()) != GL_NO_ERROR; i++)
 		if (err == GL_OUT_OF_MEMORY)
 			out = true;
 	return out;

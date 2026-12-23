@@ -1129,7 +1129,9 @@ static int Mod_FaceClaimedTwice (const mnode_t *nodes, int count)
 	byte		*claimed;
 	int			i, f, twice = -1;
 
-	claimed = R_Calloc (loadmodel->numsurfaces + 1, 1, "Mod_BuildNodes");
+	claimed = calloc ((size_t)loadmodel->numsurfaces + 1, 1);
+	if (!claimed)
+		Mod_NoMemory ();
 	for (i = 0 ; i < count && twice < 0 ; i++)
 		for (f = nodes[i].firstsurface ; f < nodes[i].firstsurface + nodes[i].numsurfaces ; f++)
 		{
