@@ -458,6 +458,16 @@ static void CLF_Log (int answers_waited)
 		clf.failed, answers_waited, (Sys_Milliseconds () - clf.start) / 1000.0);
 }
 
+/*
+An entry held or fetched opens its content for the level, but a new model format whose original the whole list names (a
+list that named the original after it, which the answer could not see): a server's file never stands in for a model
+the player gets as an original
+*/
+static qboolean CLF_Usable (const clf_entry_t *f)
+{
+	return !DL_NewModelType (f->tie.path) || CL_NewModelWanted (f->tie.path, true);
+}
+
 qboolean CL_FilesApply (int answers_waited)
 {
 	fs_tie_t	*ties;
@@ -472,7 +482,7 @@ qboolean CL_FilesApply (int answers_waited)
 		return false;
 	}
 	for (i = 0; i < clf.count; i++)
-		if (clf.list[i].state == CLF_STORED || clf.list[i].state == CLF_FETCHED)
+		if ((clf.list[i].state == CLF_STORED || clf.list[i].state == CLF_FETCHED) && CLF_Usable (&clf.list[i]))
 			ties[n++] = clf.list[i].tie;
 	tied = FS_TieLevel (ties, n);
 	free (ties);

@@ -30,6 +30,8 @@ See the GNU General Public License for more details.
 //                 an original installed                  skipped: never a replacement              want_new_model
 //                 an original in the list                skipped: the original only                want_new_model
 //                 its format's setting off               skipped                                   want_new_model
+//                 listed before its original             held or fetched, but not opened: only the new_model_order
+//                                                        original is tied
 //   held          the store has it                       held, tied at the level's load            want_held
 //                 the installed file is the same         held, not tied                            want_held
 //                 the installed file differs             fetched                                   want_held
@@ -401,6 +403,28 @@ static void test_want_new_model (void)
 	TEST_CHECK (Want ("models/c/d.glb", 10, 14) == CLF_FETCH);
 }
 
+// a list that names a new model format before its original: the answer cannot see the original yet, but the level never
+// opens the server's file for it
+static void test_new_model_order (void)
+{
+	cl_fileentry_t	e;
+	byte			buf[4];
+	int				from, i;
+
+	Start ();
+	stored[num_stored++] = 1;
+	stored[num_stored++] = 3;
+	TEST_CHECK (Want ("models/h/x.glb", 4, 1) == CLF_HAVE);		// no original listed yet
+	TEST_CHECK (Want ("models/h/x.frames", 4, 3) == CLF_HAVE);
+	e = Entry ("models/h/x.mdx", 4, 2);
+	TEST_CHECK (CL_FileWant (&e, 1, &from) == CLF_FETCH);
+	for (i = 0; i < 4; i++)
+		buf[i] = Content (2, i);
+	TEST_CHECK (CL_FileData (e.entry, 0, buf, 4) && CL_FileDone (e.entry));
+	TEST_CHECK (CL_FilesApply (0));
+	TEST_CHECK (num_tied == 1 && !strcmp (tied[0].path, "models/h/x.mdx"));	// the original only
+}
+
 static void test_want_held (void)
 {
 	int		i;
@@ -728,6 +752,7 @@ static void test_files_event (void)
 TEST_LIST = {
 	{ "want_types", test_want_types },
 	{ "want_new_model", test_want_new_model },
+	{ "new_model_order", test_new_model_order },
 	{ "want_held", test_want_held },
 	{ "total", test_total },
 	{ "resume_from", test_resume_from },
