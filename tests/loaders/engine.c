@@ -696,7 +696,7 @@ static qboolean VfsStore (const char *dir, const char *file, fs_tie_t *tie)
 	fseek (f, 0, SEEK_END);
 	len = ftell (f);
 	fseek (f, 0, SEEK_SET);
-	data = malloc ((size_t)len + 1);
+	data = len >= 0 ? malloc ((size_t)len + 1) : NULL;
 	if (!data || fread (data, 1, (size_t)len, f) != (size_t)len)
 	{
 		free (data);
