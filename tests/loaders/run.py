@@ -1234,7 +1234,6 @@ def main() -> int:  # noqa: C901, PLR0911, PLR0915
     tw = sub.add_parser("twins", help="the QBSP twins of the valid map cases, as files, each checked lossless")
     tw.add_argument("dir")
     tc = sub.add_parser("twins-compare", help="each map case and its QBSP twin give the same results in both loaders")
-    tc.add_argument("--cases", required=True, help="not used (the comparison writes its own cases to --dir)")
     tc.add_argument("--dir", required=True, help="the folder to write the twins' cases in (emptied first)")
     tc.add_argument("--ref-exe", required=True, help="kploader")
     tc.add_argument("--cm-exe", required=True, help="kpcmodel")

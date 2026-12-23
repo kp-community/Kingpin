@@ -64,6 +64,7 @@ class Scene:
     maps: int = 0  # the changemap lines so far
     # the scene this one repeats on another map: the two plays' logs are the same apart from the map's name and checksum
     like: str = ""
+    frame_text: str = ""  # text every frame line of the client-state log must hold
     prints: list[str] = field(default_factory=list)  # lines the client's console output must hold
     never: list[str] = field(default_factory=list)  # text no line of it may hold
     downloaded: dict[str, str] = field(default_factory=dict)  # text files of a pak that arrived by download
@@ -765,6 +766,7 @@ def qbsp_areas_walk() -> Scene:
     s.sv(12, "portal", 1, "closed")
     s.sv(16, "portal", 1, "open")
     along_the_map(s, (room_x(1), 128, 40))
+    s.frame_text = " areabytes=255"
     return s
 
 
@@ -781,6 +783,7 @@ def qbsp_areas_ibsp_walk() -> Scene:
     s.sv(12, "portal", 1, "closed")
     s.sv(16, "portal", 1, "open")
     along_the_map(s, (room_x(1, 13), 128, 40))
+    s.frame_text = " areabytes=38"
     return s
 
 

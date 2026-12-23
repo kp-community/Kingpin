@@ -17,7 +17,7 @@ runs, in a folder of their own, and are not a group of the unit tests."""
 import struct
 from collections.abc import Callable, Iterator
 
-from loaders.cases import ERR_FATAL, Case, Drop, Ok
+from loaders.cases import Case, Ok
 from loaders.cases import bsp_collision as bc
 from loaders.cases import pak as pakcases
 from loaders.cases.entities import WORLD
@@ -258,17 +258,13 @@ def render_cases() -> Iterator[Case]:
 
 # ---- worst.map_hunk ----
 
-HUNK_FACES = 7200  # faces of HUNK_CORNERS corners: about 51 MB of polygons, more than the renderer's hunk (24 MB of a
-# 32-bit one, 48 MB of a 64-bit one: gl_model.c) holds
+HUNK_FACES = 7200  # faces of HUNK_CORNERS corners: about 51 MB of polygons
 HUNK_CORNERS = 252
-# the 32-bit renderer's hunk says so when it runs out; the 64-bit one's commit of the pages past its end fails first
-# ("VirtualAlloc commit failed", over two lines, of which the loader reports the first word)
-HUNK_MESSAGE = r"Hunk_Alloc overflow|VirtualAlloc"
 
 
 def hunk_map() -> bsp.Bsp:
     """one polygon of 252 corners, evenly round the 64-unit square of bsp.minimal(), which HUNK_FACES faces share: the
-    renderer builds each face's polygon in the hunk (28 bytes a corner) and the hunk runs out"""
+    renderer builds each face's polygon in the hunk (28 bytes a corner), which it sizes from the map's counts"""
     b = bsp.minimal()
     n = HUNK_CORNERS
     square = [(0.0, 0.0), (0.0, 64.0), (64.0, 64.0), (64.0, 0.0)]
@@ -290,9 +286,9 @@ def hunk_cases() -> Iterator[Case]:
     yield Case(
         "worst.map_hunk.polygons",
         "BSP-WORST",
-        f"{HUNK_FACES} faces of {HUNK_CORNERS} corners: the polygons are more than the hunk holds, and the game ends",
+        f"{HUNK_FACES} faces of {HUNK_CORNERS} corners: polygons the renderer's hunk holds",
         b.build(),
-        Drop(HUNK_MESSAGE, ERR_FATAL),
+        Ok(),
         "n/a",
         bsp=b,
     )

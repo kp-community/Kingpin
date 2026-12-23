@@ -271,7 +271,7 @@ void VID_Init (void)
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);
 	ri.abi = REFEX_ABI;
-	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX;
+	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX | REFEX_HOST_AREABYTES;
 	ri.refdef_size = sizeof(refdef_t);
 	ri.Sys_Error = Com_Error;
 	ri.FS_LoadFile = FS_LoadFile;

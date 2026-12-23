@@ -278,6 +278,7 @@ class Scene:
         anims: Sequence[AnimRequest] | None = None,
         rdflags: int = 0,
         areabits: str | None = "ff" * 32,
+        areabytes: int | None = None,
         gun_fov_y: float | None = None,
         dt: float = 0.1,
         extra_calls: Sequence[str] = (),
@@ -285,11 +286,13 @@ class Scene:
         flare_dlights: Sequence[Light] = (),
         lightpaints: Sequence[Lightpaint] = (),
         weather: Sequence[Particle] = (),
+        kp_ext: Sequence[tuple[float, float, float, float]] = (),
         shot: bool = False,
     ) -> None:
         """one frame: view = dict(org, ang, fov_x, fov_y, x, y, w, h, blend); ents: dicts of entity fields; twod:
         x-line texts drawn after RenderFrame, with the q2d data lines of Draw2DQuads before their call; anims: a list of
-        request dicts (SetEntityAnims before RenderFrame) or None"""
+        request dicts (SetEntityAnims before RenderFrame) or None; areabytes: the length the host gives, when not that
+        of areabits; kp_ext: the dlights' kp_ext, in their order (the rest 0)"""
         self.time += dt
         self.frame_no += 1
         self.clock()
@@ -321,13 +324,17 @@ class Scene:
                 f"num_particles={len(particles)} num_weather_particles={len(weather)} "
                 f"num_flare_dlights={len(flare_dlights)} num_lightpaints={len(lightpaints)}"
                 + ("" if self.retail else f" gun_fov_y={f(gun_fov_y if gun_fov_y is not None else v['fov_y'])}")
-                + (f" areabytes={len(areabits) // 2}" if areabits and self.caps & 8 else "")  # REFEX_HOST_AREABYTES
+                + (
+                    f" areabytes={len(areabits) // 2 if areabytes is None else areabytes}"
+                    if areabits and self.caps & 8  # REFEX_HOST_AREABYTES
+                    else ""
+                )
                 + f" areabits={areabits or '0'} lightstyles=1 entities=1 dlights=1 particles=1 weather_particles=1"
                 " flare_dlights=1 lightpaints=1"
             )
             self.light_styles(styles or {})
             self.entities(ents)
-            self.lights("dl", dlights)
+            self.lights("dl", dlights, kp_ext)
             self.particles("p", particles)
             self.particles("wp", weather)
             self.lights("fl", flare_dlights)
@@ -364,9 +371,10 @@ class Scene:
                 self.line(f"ls {k} rgb={vec((r, g, b))} white={f(max(r, g, b))}")
                 self.ls_sent[k] = st[k]
 
-    def lights(self, tag: str, lights: Sequence[Light]) -> None:
+    def lights(self, tag: str, lights: Sequence[Light], kp_ext: Sequence[tuple[float, float, float, float]] = ()) -> None:
         for k, d in enumerate(lights):
-            self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext=0,0,0,0")
+            ext = ",".join(f(x) for x in kp_ext[k]) if k < len(kp_ext) else "0,0,0,0"
+            self.line(f"{tag} {k} origin={vec(d[0])} color={vec(d[1])} intensity={f(d[2])} kp_ext={ext}")
 
     def particles(self, tag: str, particles: Sequence[Particle]) -> None:
         for k, (origin, colour, alpha, *kind) in enumerate(particles):

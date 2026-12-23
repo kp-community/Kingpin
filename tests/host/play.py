@@ -51,6 +51,7 @@ REFDIGEST = "refdigest 1"
 # evaluates a call's arguments that draw random numbers), the others do not
 SECTIONS = ("refdef", "ents", "dlights", "particles", "2d", "anims", "calls")
 SHARED = SECTIONS[:-1]
+QBSP_RULES = Path(__file__).with_name("qbsp.rules")  # what a QBSP scene's log may differ in from the scene it repeats
 ENGINE_TIMEOUT = 600  # seconds a play in the engine may take
 # the engine's settings for a play like kphost's: frames of MSEC milliseconds, not paced (r_maxfps 0), no sound or CD
 # device, no socket, the log off the console (as kphost has it)
@@ -528,11 +529,46 @@ def console_problem(scene: clscenes.Scene, play: Path) -> str:
     return f"the console shows {found[0]!r}" if found else ""
 
 
+def frame_problem(scene: clscenes.Scene, play: Path) -> str:
+    """the first frame line of the play's client-state log that lacks the scene's frame text; "" when none does"""
+    if not scene.frame_text:
+        return ""
+    frames = [x for x in (play / "clrec.txt").read_text().splitlines() if x.startswith("frame ")]
+    if not frames:
+        return "the client-state log holds no frame line"
+    short = [x for x in frames if scene.frame_text not in x]
+    return f"a frame line lacks {scene.frame_text!r}: {short[0][:100]!r}" if short else ""
+
+
+def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:
+    """plays the scene a QBSP scene repeats on the IBSP map and compares the two: the logs may differ only as
+    qbsp.rules allows (cldiff.py's verdicts SAME, TINY and EXPECTED), and the digests in no frame outside the calls
+    section"""
+    code, _ = play_scene(a.kphost, a.game, write_scene(like, out), out)
+    if code:
+        print(f"{name}: FAIL: {like}, the scene it repeats, ended with {code} (see {out / 'console.log'})")
+        return False
+    logs = [cldiff.read_log(p / "clrec.txt") for p in (out, play)]
+    lines: list[str] = []
+    verdict = cldiff.report(logs[0], logs[1], cldiff.read_rules(QBSP_RULES), a.limit, lines)
+    if verdict not in ("SAME", "TINY", "EXPECTED"):
+        print(f"{name}: FAIL: the log differs from {like}'s ({verdict}; A is {like}, B {name})")
+        print("\n".join("  " + line for line in lines))
+        return False
+    digests = [read_digest(p / "digest.txt") for p in (out, play)]
+    differ = {s: f for s, f in differing_frames(*digests).items() if f and s != "calls"}
+    if len(digests[0].frames) != len(digests[1].frames) or differ:
+        print(f"{name}: FAIL: the digest differs from {like}'s: {differ or 'in its number of frames'}")
+        return False
+    return True
+
+
 def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | None) -> str:
     """plays the scene twice, each time in a new home folder: both plays must end without an error, show the scene's
     prints and none of its never text, and give the same digest and client-state log, and the log's hashes must be
     its hash file's. Returns "ok" or "fail"."""
     scene = write_scene(name, out)
+    sc = clscenes.SCENES[name]()
     plays, times = [], []
     for n in (1, 2):
         play = out / f"play{n}"
@@ -540,13 +576,13 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
         if code:
             print(f"{name}: FAIL: play {n} ended with {code} (see {play / 'console.log'})")
             return "fail"
-        problem = console_problem(clscenes.SCENES[name](), play)
+        problem = console_problem(sc, play) or frame_problem(sc, play)
         if problem:
             print(f"{name}: FAIL: play {n}: {problem} (see {play / 'console.log'})")
             return "fail"
         plays.append(play)
         times.append(seconds)
-    if not same_plays(name, plays):
+    if not same_plays(name, plays) or (sc.like and not check_like(a, name, sc.like, plays[0], out / "like")):
         return "fail"
     result = check_hashes(name, plays[0], scene, a.game, hashes, play_set=SCENE_SET) if hashes else "ok"
     if not result.startswith("ok"):

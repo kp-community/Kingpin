@@ -573,8 +573,10 @@ def deep_chain(depth: int, *, qbsp: bool = False) -> bytes:
 def many_areas(count: int, *, qbsp: bool = False) -> bytes:
     """`count` rooms in a row along x, room k in area k + 1, each as wide and high as gen_rooms' and as long as fits
     the row within WORLD_EXTENT units (ROOM_SIZE at most); each next pair is joined by a doorway in their shared wall
-    (y 96..160, z 0..96) with area portal k + 1 (closed unless a case opens it); the player start in the first room. No
-    lighting (the faces have no lightmap). The walls split the rooms as a balanced tree. qbsp: the QBSP map layout"""
+    (y 96..160, z 0..96) with area portal k + 1 (closed unless a case opens it); the player start at START's x 64, in
+    the room that spans it (the first one only when the rooms are longer than 64 units; on gen_areas, whose rooms are one
+    unit long, room 64, area 65). No lighting (the faces have no lightmap). The walls split the rooms as a balanced
+    tree. qbsp: the QBSP map layout"""
     if not 0 < count <= WORLD_EXTENT:
         msg = f"{count} rooms do not fit a row of {WORLD_EXTENT} units"
         raise ValueError(msg)

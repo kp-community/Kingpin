@@ -92,6 +92,8 @@ set_tests_properties(loader.selftest loader.cases loader.coverage PROPERTIES TIM
 set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_SETUP loader_cases)
 # the two that run no loader, only Python (tests/README.md, "CI")
 set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest")
+# the self-test checks the large maps in worker processes (run.py WORKERS, at most four)
+set_tests_properties(loader.selftest PROPERTIES PROCESSORS 4)
 
 # the header and lump facts of every map case, in both layouts, and of its QBSP twin (run.py bspfacts); the sanitizers stop on
 # undefined behaviour here as in unit.bsplump
@@ -103,9 +105,9 @@ set_tests_properties(loader.bspfacts PROPERTIES FIXTURES_REQUIRED loader_cases L
 set_tests_properties(loader.bspfacts PROPERTIES RESOURCE_LOCK loader_cmap_cache)
 
 # each map case and its QBSP twin, loaded by the renderer's loader (kploader) and the collision loader (kpcmodel), give the
-# same results (run.py twins-compare; skipped while it compares nothing)
+# same results (run.py twins-compare)
 add_test(NAME loader.qbsp_twins
-	COMMAND "${Python3_EXECUTABLE}" -B "${_run}" twins-compare --cases "${_cases}" --dir "${CMAKE_CURRENT_BINARY_DIR}/twins"
+	COMMAND "${Python3_EXECUTABLE}" -B "${_run}" twins-compare --dir "${CMAKE_CURRENT_BINARY_DIR}/twins"
 		--ref-exe $<TARGET_FILE:kploader> --cm-exe $<TARGET_FILE:kpcmodel> --timeout ${_loader_seconds})
 set_tests_properties(loader.qbsp_twins PROPERTIES FIXTURES_REQUIRED loader_cases LABELS "loader;unit;generated"
 	TIMEOUT ${_test_seconds} SKIP_RETURN_CODE ${_skipped} RESOURCE_LOCK loader_cmap_cache)

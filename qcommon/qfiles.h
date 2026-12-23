@@ -283,8 +283,7 @@ typedef struct miptex_s
 #define BSPVERSION	38
 
 
-// what Kingpin 1.21's collision and renderer loaders take of each lump (BSP_FitsOriginal tests a map against them); they
-// size nothing
+// what Kingpin 1.21's collision and renderer loaders take of each lump (BSP_FitsOriginal tests a map against them)
 #define	MAX_MAP_MODELS		1024
 #define	MAX_MAP_BRUSHES		8192
 #define	MAX_MAP_ENTITIES	2048

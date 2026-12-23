@@ -69,7 +69,6 @@ UNREAD = (
     bsp.LUMP_BRUSHES,
     bsp.LUMP_BRUSHSIDES,
     bsp.LUMP_POP,
-    bsp.LUMP_AREAS,
     bsp.LUMP_AREAPORTALS,
 )
 
@@ -334,6 +333,40 @@ def unread_cases() -> Iterator[Case]:
             was_engine="accept-unsafe",
             bsp=b,
         )
+    yield from areas_cases()
+
+
+AREAS_WHY = "the renderer checks each leaf's area against the areas lump's count, so it refuses a damaged lump"
+
+
+def areas_cases() -> Iterator[Case]:
+    """the renderer reads the areas lump's count to check each leaf's area against it, so a damaged areas lump is
+    refused by both loaders"""
+    b = base()
+    yield Case(
+        "bsp.lump.areas_not_whole_records",
+        "BSP-LUMP-06",
+        "the areas lump is 3 bytes of no record",
+        b.build(filelen={bsp.LUMP_AREAS: 3}),
+        Drop(FUNNY),
+        "accept",
+        engine=Drop(FUNNY_CM),
+        was_engine="drop",
+        bsp=b,
+        why=AREAS_WHY,
+    )
+    yield Case(
+        "bsp.lump.areas_outside_the_file",
+        "BSP-LUMP-06",
+        "the areas lump lies outside the file",
+        b.build(fileofs={bsp.LUMP_AREAS: 0x10000000}, filelen={bsp.LUMP_AREAS: 100}),
+        Drop(FUNNY),
+        "accept",
+        engine=Drop(FUNNY_CM),
+        was_engine="accept-unsafe",
+        bsp=b,
+        why=AREAS_WHY,
+    )
 
 
 def checksum_cases() -> Iterator[Case]:

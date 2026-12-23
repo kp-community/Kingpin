@@ -52,7 +52,7 @@ PAGES125 = (40, 100)  # 4,000 tiles of 30 x 16: 125 pages of 32 (a tall grid: th
 OVERLAYS = {  # map name: (the grid of its tiles, the tiles, the overlay's lightmap pages)
     "gen_t3_ovl128": (PAGES, 4032, 1),  # 126 + 1 = 128 lightmap pages in all, the most there are
     "gen_t3_ovl125_2": (PAGES125, 4000, 2),  # 125 + 2 = 128
-    "gen_t3_ovl129": (PAGES, 4032, 2),  # 126 + 2 = 129: the overlay is refused
+    "gen_t3_ovl129": (PAGES, 4032, 2),  # 126 + 2 = 129
 }
 
 
@@ -265,6 +265,7 @@ def maps() -> dict[str, bytes]:
         "gen_t3_pages126": all_cells(T30, *PAGES, styles=SWITCHED),
         "gen_t3_pages127": all_cells(T30, *PAGES, tiles=4033, styles=SWITCHED),
         "gen_t3_pages130": all_cells(T30, *PAGES, tiles=4129, styles=SWITCHED),
+        "gen_t3_pages300": all_cells(T30, 100, 96, styles=SWITCHED),
         "gen_t3_edges": edges(),
         "gen_t3_vis65536": vis65536(),
         "gen_t3_vis_few": vis_few(),
