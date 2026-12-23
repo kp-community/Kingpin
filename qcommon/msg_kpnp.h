@@ -88,6 +88,8 @@ struct kpnp_class_bind;
 struct kpnp_table_desc;
 const struct kpnp_class_desc *MSG_KpnpClasses (size_t *count);
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
+// a class's fields in declared order, each with its form, encoding and parameter, for the log
+void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL).
@@ -128,6 +130,10 @@ typedef struct
 	uint64_t	sound_events;	// kp.sound events the library took, or received
 	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY
 	uint64_t	snaps_missed;	// the client: snapshot numbers it never read (made, but expired, lost or incomplete)
+	uint64_t	signon_ignored;	// the server: protocol 32 sign-on and download commands ignored
+	uint64_t	snaps_gone;		// the client: snapshot events whose rows the library no longer held
+	uint64_t	rows_read;		// the client: rows read from snapshots
+	uint64_t	read_us;		// the client: microseconds spent reading them
 } msgk_counts_t;
 
 #endif

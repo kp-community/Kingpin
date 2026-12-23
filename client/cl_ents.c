@@ -909,16 +909,21 @@ void CL_FireEntityEvents (frame_t *frame)
 /*
 ================
 CL_ParseAreaBits
+
+The frame's area bits, into the one buffer the newest frame's are kept in
 ================
 */
 static void CL_ParseAreaBits (frame_t *frame)
 {
+	static byte	areabits[MAX_FRAME_AREABYTES];
 	int			len;
 
 	len = MSG_ReadByte (&net_message);
-	if (len < 0 || len > (int)sizeof(frame->areabits))
+	if (len < 0 || len > (int)sizeof(areabits))
 		Com_Error (ERR_DROP, "CL_ParseFrame: areabits length %i", len);
-	MSG_ReadData (&net_message, frame->areabits, len);
+	memset (areabits, 0, sizeof(areabits));
+	MSG_ReadData (&net_message, areabits, len);
+	frame->areabits = areabits;
 	frame->areabytes = len;
 }
 

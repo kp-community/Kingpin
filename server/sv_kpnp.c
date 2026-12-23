@@ -545,6 +545,16 @@ void SV_KpnpInfo (char *info)
 		Info_SetValueForKey (info, "kpnp", "1");	// the versions accepted, as in the connect word (14.6)
 }
 
+qboolean SV_KpnpOn (void)
+{
+	return svk != NULL;
+}
+
+int SV_KpnpPing (const client_t *cl)
+{
+	return 0;
+}
+
 /*
 ==============================================================================
 
@@ -563,6 +573,11 @@ static void SVK_CloseOld (const client_kpnp_t *old, uint32_t now_id)
 		return;
 	if (kpnp_server_close (svk, c, kpnp_close_reason_of (KPNP_CLOSE_FINISHED), "") == KPNP_OK || old->hello)
 		SVK_Closing (c, "-", old);
+}
+
+sv_door_t SV_KpnpClosedDoor (const char *text)
+{
+	return SV_DOOR_P32;
 }
 
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)

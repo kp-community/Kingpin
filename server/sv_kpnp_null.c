@@ -43,6 +43,21 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 	return "";
 }
 
+sv_door_t SV_KpnpClosedDoor (const char *text)
+{
+	return SV_DOOR_P32;
+}
+
+qboolean SV_KpnpOn (void)
+{
+	return false;
+}
+
+int SV_KpnpPing (const client_t *cl)
+{
+	return 0;
+}
+
 void SV_KpnpCancel (client_t *cl)
 {
 }

@@ -235,7 +235,7 @@ static void Frame (void)
 	RR_Printf (&buf, "frame %d delta=%d time=%d valid=%d nents=%d suppress=%d areabits=", cl.frame.serverframe,
 		cl.frame.deltaframe, cl.frame.servertime, cl.frame.valid, cl.frame.num_entities, cl.surpressCount);
 	for (i = 0; i < MAX_MAP_AREAS / 8; i++)
-		RR_Printf (&buf, "%02x", cl.frame.areabits[i]);
+		RR_Printf (&buf, "%02x", i < cl.frame.areabytes ? cl.frame.areabits[i] : 0);
 	if (cl.frame.areabytes > MAX_MAP_AREAS / 8)
 		RR_Printf (&buf, " areabytes=%d", cl.frame.areabytes);	// the run is longer than the bytes above: its length
 	RR_Printf (&buf, "\n");

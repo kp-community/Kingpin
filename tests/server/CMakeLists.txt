@@ -38,10 +38,12 @@ foreach(_scenario IN LISTS _scenarios)
 	endif()
 endforeach()
 # a build with libkpnp plays every protocol 32 scenario a second time with sv_kpnp 1: the same hashes, but for the key
-# kpnp a status reply then holds, which the play leaves out
+# kpnp a status reply then holds, which the play leaves out. Not the refusals on a level that is not open: with sv_kpnp 1
+# the refusal carries KPNP's ending, and those scenarios have KPNP twins of their own
+set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_short_request)
 if(KP_KPNP_DIR)
 	foreach(_scenario IN LISTS _scenarios)
-		if(_scenario AND NOT _scenario MATCHES "^kpnp_")
+		if(_scenario AND NOT _scenario MATCHES "^kpnp_" AND NOT _scenario IN_LIST _kpnp_differ)
 			add_test(NAME server.scenario.${_scenario}.sv_kpnp
 				COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 					--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios_sv_kpnp" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
@@ -50,6 +52,14 @@ if(KP_KPNP_DIR)
 				LABELS "server;generated;scenarios" TIMEOUT 60)
 		endif()
 	endforeach()
+endif()
+# the twin runs: the same scripted play over protocol 32 and over KPNP at several client counts, with the figures of
+# each; only in the label twin, so that the server and scenes runs leave it out
+if(KP_KPNP_DIR)
+	add_test(NAME server.twin
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/svtwin.py" --kphost $<TARGET_FILE:kphost>
+			--game "${_game}" --out "${CMAKE_CURRENT_BINARY_DIR}/out/twin")
+	set_tests_properties(server.twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "twin" TIMEOUT 3600)
 endif()
 # join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in. The
 # library is also the probe of the extension interface (KP-RFC 0002): kphost registers a test extension, the library's

@@ -56,7 +56,8 @@ typedef struct
 	int				servertime;		// server time the message is valid for (in msec)
 	int				deltaframe;
 	int				areabytes;
-	byte			areabits[MAX_FRAME_AREABYTES];		// portalarea visibility bits
+	byte			*areabits;		// areabytes bytes of the newest frame's area bits; NULL: none, every area visible. The
+									// copies in cl.frames[] do not keep their own.
 	player_state_t	playerstate;
 	int				num_entities;
 	int				parse_entities;	// non-masked index into cl_parse_entities array

@@ -955,6 +955,7 @@ typedef struct
 {
 	char	*name;
 	void	(*func) (void);
+	qboolean	signon;		// protocol 32's sign-on and download: nothing over KPNP
 } ucmd_t;
 
 static void SV_Null_f (void)
@@ -1011,11 +1012,11 @@ void SV_SetUpdateRate (client_t *cl, int want)
 ucmd_t ucmds[] =
 {
 	// auto issued
-	{"new", SV_New_f},
-	{"configstrings", SV_Configstrings_f},
-	{"baselines", SV_Baselines_f},
-	{"begin", SV_Begin_f},
-	{"spawnack", SV_SpawnAck_f},
+	{"new", SV_New_f, true},
+	{"configstrings", SV_Configstrings_f, true},
+	{"baselines", SV_Baselines_f, true},
+	{"begin", SV_Begin_f, true},
+	{"spawnack", SV_SpawnAck_f, true},
 
 	{"nextserver", SV_Nextserver_f},
 
@@ -1026,13 +1027,13 @@ ucmd_t ucmds[] =
 	{"sinfo", SV_ServerRates_f},
 
 	// Kingpin chunked-download commands first, then the Quake II pair
-	{"download5", SV_BeginDownload5_f},
-	{"nextdl2", SV_NextDownloadChunk_f},
-	{"download2", SV_UpgradeRequired},
-	{"download3", SV_UpgradeRequired},
-	{"download4", SV_UpgradeRequired},
-	{"download", SV_BeginDownload_f},
-	{"nextdl", SV_NextDownload_f},
+	{"download5", SV_BeginDownload5_f, true},
+	{"nextdl2", SV_NextDownloadChunk_f, true},
+	{"download2", SV_UpgradeRequired, true},
+	{"download3", SV_UpgradeRequired, true},
+	{"download4", SV_UpgradeRequired, true},
+	{"download", SV_BeginDownload_f, true},
+	{"nextdl", SV_NextDownload_f, true},
 
 	// kpded2's client commands ("\x7Fp" from patched clients: "upd" is handled, "cmp" and the rest ignored; "\x7Fc" / "\x7Fn"
 	// cvar answers: nothing to do here); none is handed to the game, which would take them for chat

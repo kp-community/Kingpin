@@ -281,6 +281,12 @@ const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count)
 	return msgk_class_binds;
 }
 
+void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size)
+{
+	if (size)
+		text[0] = 0;
+}
+
 const struct kpnp_table_desc *MSG_KpnpTableDescs (size_t *count)
 {
 	*count = MSGK_COUNT (msgk_table_descs);

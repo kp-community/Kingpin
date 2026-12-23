@@ -41,6 +41,7 @@ static kpnp_entity		ks_entities[MAX_EDICTS];
 static kpnp_class_id	ks_classes[MAX_EDICTS];
 static msgk_entity_t	ks_rows[MAX_EDICTS];
 static msgk_player_t	ks_player;
+static byte				ks_vis[MAX_FRAME_AREABYTES];	// the newest snapshot's area bits, which cl.frame points at
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row must fit the rows' stride");
 
@@ -277,9 +278,9 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	if (tick > (uint64_t)(INT_MAX / cls.frame_msec))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's tick %llu is out of range",
 			(unsigned long long)tick);
-	if (ev->u.snapshot.vis.n > sizeof(cl.frame.areabits))
+	if (ev->u.snapshot.vis.n > sizeof(ks_vis))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's area bits are %llu bytes, the most held is "
-			"%i", (unsigned long long)ev->u.snapshot.vis.n, (int)sizeof(cl.frame.areabits));
+			"%i", (unsigned long long)ev->u.snapshot.vis.n, (int)sizeof(ks_vis));
 
 	r = KS_ReadRows (client, ev, &count);
 	if (r == KPNP_E_STATE)
@@ -302,10 +303,12 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	cl.frame.deltaframe = -1;
 	cl.frame.valid = true;
 	CL_FrameClock ();
+	cl.frame.areabits = ks_vis;
+	memset (ks_vis, 0, sizeof(ks_vis));
 	if (ev->u.snapshot.vis.n)
-		memcpy (cl.frame.areabits, ev->u.snapshot.vis.p, ev->u.snapshot.vis.n);
+		memcpy (ks_vis, ev->u.snapshot.vis.p, ev->u.snapshot.vis.n);
 	else
-		memset (cl.frame.areabits, 255, sizeof(cl.frame.areabits));	// no bits: every area is visible
+		memset (ks_vis, 255, sizeof(ks_vis));	// no bits: every area is visible
 
 	cl.frame.parse_entities = cl.parse_entities;
 	ks_snap_no++;

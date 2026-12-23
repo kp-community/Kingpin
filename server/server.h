@@ -330,6 +330,7 @@ int SV_Rand (void);
 void SV_StepClientRand (void);
 void SV_ClosedLevelText (char *text, int size);	// why a level that is not open refuses protocol 32 clients, no line feed
 void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
+qboolean SV_LevelOpen (void);			// whether the level that runs is open to protocol 32 clients (SV_SetLevelOpen)
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
@@ -449,6 +450,14 @@ void SV_KpnpInfo (char *info);					// adds the key "kpnp" to the server informat
 // the connect request in net_message, for slot cl, which held old before the request: the text after "client_connect"
 // ("" for protocol 32), or NULL when the request is answered already (refused, a full server)
 const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old);
+// a connect request on a level that is not open, before the slot search (SV_RefuseOnClosedLevel): SV_DOOR_P32 when KPNP
+// is off, has no level or could not answer (the engine refuses it as protocol 32); SV_DOOR_KPNP when the request
+// carries an argument beginning kpnp= (SV_KpnpConnect answers it); SV_DOOR_ANSWERED when libkpnp refused it and its
+// answer, if any, is sent. text: the refusal's sentence (SV_ClosedLevelText)
+typedef enum { SV_DOOR_P32, SV_DOOR_KPNP, SV_DOOR_ANSWERED } sv_door_t;
+sv_door_t SV_KpnpClosedDoor (const char *text);
+qboolean SV_KpnpOn (void);					// the server has a KPNP object: KPNP clients can join
+int SV_KpnpPing (const client_t *cl);			// a KPNP client's ping: its connection's round trip in milliseconds, 0 for none yet
 void SV_KpnpCancel (client_t *cl);				// the game refused a client SV_KpnpConnect accepted
 qboolean SV_KpnpDatagram (void);				// net_message: true when it was KPNP's
 void SV_KpnpFrame (void);						// polls the connections, sends what is due

@@ -313,12 +313,29 @@ static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is
 =================
 SV_ClosedLevelText
 
-The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own)
+The reason a level that is not open refuses protocol 32 clients, with no line feed (the print adds its own). The map's
+name is given in printable ASCII: any other byte is written as '?'
 =================
 */
 void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "This client can't play the map %s over the network.", sv.name);
+	char	name[sizeof(sv.name)];
+	int		i;
+
+	for (i=0 ; i<(int)sizeof(name)-1 && sv.name[i] ; i++)
+		name[i] = (sv.name[i] >= ' ' && sv.name[i] <= '~') ? sv.name[i] : '?';
+	name[i] = 0;
+	Com_sprintf (text, size, "This client can't play the map %s over the network.", name);
+}
+
+/*
+=================
+SV_LevelOpen
+=================
+*/
+qboolean SV_LevelOpen (void)
+{
+	return sv_level_open;
 }
 
 /*
@@ -360,22 +377,30 @@ static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
 =================
 SV_RefuseOnClosedLevel
 
-On a level that is not open, a request that is not the local client's gets the print that says why,
-and nothing else: the text is cut from its end so that the answer, line feed included, is no longer
-than the request, and there is none when even an empty text would be longer. Returns true when the
-request is refused
+On a level that is not open, a request that is not the local client's is refused, unless it asks for
+KPNP: SV_KpnpConnect answers that one after the slot search. KPNP answers the refusal when it can;
+otherwise the request gets the print that says why, and nothing else: the text is cut from its end so
+that the answer, line feed included, is no longer than the request, and there is none when even an
+empty text would be longer. Returns true when the request is refused
 =================
 */
 static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 {
-	char	text[MAX_STRING_CHARS], answer[MAX_STRING_CHARS];
-	int		limit;
+	char		text[MAX_STRING_CHARS], answer[MAX_STRING_CHARS];
+	int			limit;
+	sv_door_t	door;
 
 	if (sv_level_open || NET_IsLocalAddress (adr))
 		return false;
 
-	Com_DPrintf ("%s: refused, this map can't be played over the original protocol\n", NET_AdrToString (adr));
 	SV_ClosedLevelText (text, sizeof(text));
+	door = SV_KpnpClosedDoor (text);
+	if (door == SV_DOOR_KPNP)
+		return false;
+
+	Com_DPrintf ("%s: refused, this map can't be played over the original protocol\n", NET_AdrToString (adr));
+	if (door == SV_DOOR_ANSWERED)
+		return true;
 	limit = net_message.cursize - 4;		// the request, less the marker the answer carries too
 	if (limit >= 7)		// "print", its line feed and the text's: the least that is a print
 	{
@@ -644,8 +669,9 @@ gotnewcl:
 SV_SetLevelOpen
 
 Keeps SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients. When it
-is not, the connected clients that are not local are sent why, whatever their message level, and dropped;
-a game that asked for all disconnects hears of each
+is not, the connected protocol 32 clients that are not local are sent why, whatever their message level,
+and dropped; a game that asked for all disconnects hears of each. KPNP clients stay: SV_KpnpLevel sends
+them the new level
 ==================
 */
 void SV_SetLevelOpen (qboolean open)
@@ -653,17 +679,23 @@ void SV_SetLevelOpen (qboolean open)
 	int			i;
 	client_t	*cl;
 	char		text[MAX_STRING_CHARS];
+	const char	*who;
 
 	sv_level_open = open;
 	if (open)
 		return;
 
-	Com_Printf ("The map %s can't be played by network clients: %s.\n", sv.name,
-		dedicated->value ? "no client can join" : "only the local client can join");
+	if (SV_KpnpOn ())
+		who = dedicated->value ? "by protocol 32 clients: only KPNP clients can join"
+			: "by protocol 32 clients: only KPNP clients and the local client can join";
+	else
+		who = dedicated->value ? "by network clients: no client can join"
+			: "by network clients: only the local client can join";
+	Com_Printf ("The map %s can't be played %s.\n", sv.name, who);
 	SV_ClosedLevelText (text, sizeof(text));
 	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
 	{
-		if (cl->state < cs_connected || NET_IsLocalAddress (cl->netchan.remote_address))
+		if (cl->state < cs_connected || cl->kpnp.id || NET_IsLocalAddress (cl->netchan.remote_address))
 			continue;
 		cl->messagelevel = PRINT_LOW;
 		SV_ClientPrintf (cl, PRINT_HIGH, "%s\n", text);
@@ -780,6 +812,37 @@ void SV_ConnectionlessPacket (void)
 
 /*
 ===================
+SV_FramePing
+
+A protocol 32 client's ping, from the latencies of its frames
+===================
+*/
+static int SV_FramePing (const client_t *cl)
+{
+	int			j;
+	int			total, count;
+
+	total = 0;
+	count = 0;
+	for (j=0 ; j<LATENCY_COUNTS ; j++)
+	{
+		if (cl->frame_latency[j] > 0)
+		{
+			count++;
+			total += cl->frame_latency[j];
+		}
+	}
+	if (!count)
+		return 0;
+#if 0
+	return total*100/count - 100;
+#else
+	return total / count;
+#endif
+}
+
+/*
+===================
 SV_CalcPings
 
 Updates the cl->ping variables
@@ -787,9 +850,8 @@ Updates the cl->ping variables
 */
 void SV_CalcPings (void)
 {
-	int			i, j;
+	int			i;
 	client_t	*cl;
-	int			total, count;
 
 	for (i=0 ; i<maxclients->value ; i++)
 	{
@@ -804,24 +866,7 @@ void SV_CalcPings (void)
 			cl->frame_latency[sv.framenum&(LATENCY_COUNTS-1)] = 0;
 #endif
 
-		total = 0;
-		count = 0;
-		for (j=0 ; j<LATENCY_COUNTS ; j++)
-		{
-			if (cl->frame_latency[j] > 0)
-			{
-				count++;
-				total += cl->frame_latency[j];
-			}
-		}
-		if (!count)
-			cl->ping = 0;
-		else
-#if 0
-			cl->ping = total*100/count - 100;
-#else
-			cl->ping = total / count;
-#endif
+		cl->ping = cl->kpnp.id ? SV_KpnpPing (cl) : SV_FramePing (cl);
 
 		// let the game dll know about the ping
 		cl->edict->client->ping = cl->ping;
