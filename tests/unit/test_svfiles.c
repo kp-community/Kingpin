@@ -39,6 +39,8 @@ See the GNU General Public License for more details.
 //                 a .glb or .md3 with no original        listed with its .frames and .eject, an    build_models
 //                                                        .md3's images (a name without a type
 //                                                        as a .tga)
+//                 an original's name (X.mdx) the server  X.glb (and X.md3) listed in its place,    build_models
+//                 has nowhere, with X.glb beside         with its .frames
 //                 players/ in other letter case          not listed                                build_models
 //   sounds        a player's sound by gender             not listed                                build_sounds
 //   names         the same path in other letter case     listed once                               build_case
@@ -375,7 +377,9 @@ static void test_build_map (void)
 
 static void test_build_models (void)
 {
-	static const char *const	expect[] = { "models/g/tris.glb", "models/g/tris.frames", "models/g/tris.eject" };
+	static const char *const	expect[] = {
+		"models/g/tris.glb", "models/g/tris.frames", "models/g/tris.eject", "models/w/arc.glb", "models/w/arc.frames"
+	};
 
 	Start ();
 	strcpy (cs[CS_MODELS+2], "players/male/tris.mdx");
@@ -395,7 +399,11 @@ static void test_build_models (void)
 	Put (8, "models/g/tris.eject", FS_HIT_FOLDER);
 	Put (9, "Players/male/skin.tga", FS_HIT_FOLDER);
 	strcpy (cs[CS_MODELS+7], "models/pak/tris.glb");		// named directly, beside an original in a pak: a replacement
-	CheckList (Build (1), expect, 3);
+	strcpy (cs[CS_MODELS+8], "models/w/arc.mdx");		// an original the server has nowhere: its new model in its place
+	Put (10, "models/w/arc.glb", FS_HIT_FOLDER);
+	Put (11, "models/w/arc.frames", FS_HIT_FOLDER);
+	Put (12, "models/w/arc.mdx.props", FS_HIT_FOLDER);
+	CheckList (Build (1), expect, 5);
 	TEST_CHECK (left == 0);
 }
 

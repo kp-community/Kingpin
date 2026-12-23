@@ -18,7 +18,8 @@ clients (KP-RFC 0003 12.1): the files a level uses that the server holds as loos
 and SHA-256. A file in a pak is not listed, but for the map, which is listed for the check without the server sending it;
 nor is a player model: the game names one when its player begins, after the list was sent. A new model format (.glb,
 .md3) and the files beside one (.frames, .eject) are listed only for a new model, one the server has no original of:
-a server never sends a replacement of a model.
+a server never sends a replacement of a model. A game that names an original (X.mdx) the server has nowhere gets the new
+model of that name listed (X.glb), as the client loads it in the original's place.
 */
 #include "server.h"
 #include "../qcommon/dlnames.h"
@@ -239,7 +240,7 @@ static void SVF_ModelImages (svf_list_t *l, const char *name)
 
 // a model a configuration string names (not a replacement), the images it names, and beside a new model the files the
 // server has beside it
-static void SVF_Model (svf_list_t *l, const char *name)
+static void SVF_ModelFiles (svf_list_t *l, const char *name)
 {
 	char	beside[DL_SIDECARS][MAX_QPATH];
 	int		i, n;
@@ -251,6 +252,42 @@ static void SVF_Model (svf_list_t *l, const char *name)
 	n = DL_SidecarFiles (name, beside);
 	for (i = 0; i < n; i++)
 		SVF_Add (l, beside[i], false);
+}
+
+// the name without its type when it names an original model (X.mdx, X.md2)
+static qboolean SVF_OriginalStem (const char *name, char *stem, int size)
+{
+	int		i, len;
+
+	for (i = 0; i < (int)(sizeof(fs_original_types) / sizeof(fs_original_types[0])); i++)
+	{
+		if (!DL_HasType (name, fs_original_types[i]))
+			continue;
+		len = (int)(strlen (name) - strlen (fs_original_types[i]));
+		if (len <= 0 || len >= size)
+			return false;
+		memcpy (stem, name, (size_t)len);
+		stem[len] = 0;
+		return true;
+	}
+	return false;
+}
+
+// a model a configuration string names; for an original the server has nowhere (X.mdx, X.md2), the new models of its
+// name that the client loads in its place (X.glb, X.md3), each with its files
+static void SVF_Model (svf_list_t *l, const char *name)
+{
+	char	stem[MAX_QPATH], names[DL_MODEL_NAMES][MAX_QPATH];
+	int		i, n;
+
+	if (!SVF_OriginalStem (name, stem, sizeof(stem)) || DL_ModelFound (stem, true))
+	{
+		SVF_ModelFiles (l, name);
+		return;
+	}
+	n = DL_ModelNames (stem, false, names);
+	for (i = 0; i < n; i++)
+		SVF_ModelFiles (l, names[i]);
 }
 
 // the models after the map (not an inline model, "*", nor a player's, "#")
