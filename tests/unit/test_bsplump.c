@@ -1217,8 +1217,9 @@ static void test_bspx_start (void)
 
 static void test_fits_limits (void)
 {
-	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536, 65536, 0x100000, 65536, 8192, 65536, -1, 65536,
-		65536, 65536, 128000, 255999, 1024, 8192, 65536, -1, 256, 1024 };
+	// the planes, nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room
+	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536 - 12, 65536, 0x100000, 65536 - 6, 8192, 65536, -1,
+		65536 - 1, 65536, 65536 - 1, 128000, 255999, 1024, 8192 - 1, 65536 - 6, -1, 256, 1024 };
 	int					lump;
 
 	Fake_Reset ();
