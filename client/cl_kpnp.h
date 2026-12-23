@@ -41,8 +41,9 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why);		// TABLE
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why);	// TABLE_SET: an entry as its configstring
 // SNAPSHOT: the snapshot read whole into cl.frame. It sets cls.netchan.incoming_acknowledged to the snapshot's
 // input_applied once that is checked against the newest command sent, and before CL_FrameArrived, whose prediction
-// check reads it.
-qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, clk_close_t *why);
+// check reads it. counts takes the rows read, the time reading took, and a snapshot the library no longer held.
+qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
+	clk_close_t *why);
 qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why);		// EVENT: a sound (kp.sound) is started
 
 #endif

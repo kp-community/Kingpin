@@ -41,7 +41,12 @@ static kpnp_entity		ks_entities[MAX_EDICTS];
 static kpnp_class_id	ks_classes[MAX_EDICTS];
 static msgk_entity_t	ks_rows[MAX_EDICTS];
 static msgk_player_t	ks_player;
-static byte				ks_vis[MAX_FRAME_AREABYTES];	// the newest snapshot's area bits, which cl.frame points at
+
+// the newest snapshot's area bits, which cl.frame points at: a run for the loaded map's areas, made at the level's first
+// snapshot that carries any, and freed only where cl is cleared (CL_KpnpLevel), since cl.frames[] and cl.refdef hold
+// the pointer too
+static byte				*ks_vis;
+static int				ks_vis_areas;	// the areas it was made for
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row must fit the rows' stride");
 
@@ -117,6 +122,8 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	if (problem)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the game folder \"%s\" is not usable: %s", game, problem);
 
+	free (ks_vis);
+	ks_vis = NULL;
 	// the count only has to differ from the last level's: the library's serial starts again with each connection
 	CL_ServerData (cl.servercount + 1, false, game, (int)player - 1, title);
 	cl_soundload.trips = -1;
@@ -208,9 +215,11 @@ SNAPSHOTS
 */
 
 // the rows of the snapshot into the static arrays, only as many of them cleared as it holds; the count is set for
-// KPNP_OK
-static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_event *ev, size_t *count)
+// KPNP_OK. counts takes the rows, the time it took, and a snapshot the library no longer held.
+static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
+	size_t *count)
 {
+	const double	start = KPLog_Time ();
 	kpnp_rows_out	out;
 	kpnp_result		r;
 
@@ -227,6 +236,11 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 
 	r = kpnp_client_snapshot_read (client, ev->u.snapshot.number, &out);
 	*count = out.count;
+	counts->read_us += (uint64_t)((KPLog_Time () - start) * 1000000 + 0.5);
+	if (r == KPNP_OK)
+		counts->rows_read += out.count;
+	else if (r == KPNP_E_STATE)
+		counts->snaps_gone++;
 	return r;
 }
 
@@ -261,8 +275,37 @@ static qboolean KS_FrameEntity (size_t i, clk_close_t *why)
 	return true;
 }
 
+// the snapshot's area bits into cl.frame, as protocol 32's: none leaves every area visible
+static qboolean KS_AreaBits (const kpnp_client_event *ev, clk_close_t *why)
+{
+	const kpnp_span	vis = ev->u.snapshot.vis;
+	const int		areas = ks_vis ? ks_vis_areas : CM_NumAreas ();
+	const size_t	size = ((size_t)areas + 7) >> 3;
+
+	if (vis.n > size)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's area bits are %llu bytes, the map has %i "
+			"areas", (unsigned long long)vis.n, areas);
+	if (!vis.n)
+		return true;
+	if (!ks_vis)
+	{
+		ks_vis = malloc (size);
+		if (!ks_vis)
+			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "no memory for the map's area bits (%llu bytes)",
+				(unsigned long long)size);
+		ks_vis_areas = areas;
+	}
+
+	memcpy (ks_vis, vis.p, vis.n);
+	memset (ks_vis + vis.n, 0, size - vis.n);
+	cl.frame.areabits = ks_vis;
+	cl.frame.areabytes = (int)vis.n;
+	return true;
+}
+
 // SNAPSHOT: the snapshot read whole into cl.frame
-qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, clk_close_t *why)
+qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev, msgk_counts_t *counts,
+	clk_close_t *why)
 {
 	const uint64_t	tick = ev->u.snapshot.tick.v;
 	const uint64_t	input = ev->u.snapshot.input_applied.v;
@@ -278,11 +321,8 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	if (tick > (uint64_t)(INT_MAX / cls.frame_msec))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's tick %llu is out of range",
 			(unsigned long long)tick);
-	if (ev->u.snapshot.vis.n > sizeof(ks_vis))
-		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the snapshot's area bits are %llu bytes, the most held is "
-			"%i", (unsigned long long)ev->u.snapshot.vis.n, (int)sizeof(ks_vis));
 
-	r = KS_ReadRows (client, ev, &count);
+	r = KS_ReadRows (client, ev, counts, &count);
 	if (r == KPNP_E_STATE)
 		return true;	// the library no longer holds the snapshot
 	if (r == KPNP_E_CANNOT_HOLD)
@@ -291,6 +331,8 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FINISHED, "the snapshot could not be read (%i)", (int)r);
 
 	memset (&cl.frame, 0, sizeof(cl.frame));
+	if (!KS_AreaBits (ev, why))
+		return false;
 	if (!MSG_KpnpRowPlayer (&ks_player, &cl.frame.playerstate))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the player: bad parts");
 	if ((unsigned)cl.frame.playerstate.gunindex >= MAX_MODELS)
@@ -303,12 +345,6 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 	cl.frame.deltaframe = -1;
 	cl.frame.valid = true;
 	CL_FrameClock ();
-	cl.frame.areabits = ks_vis;
-	memset (ks_vis, 0, sizeof(ks_vis));
-	if (ev->u.snapshot.vis.n)
-		memcpy (ks_vis, ev->u.snapshot.vis.p, ev->u.snapshot.vis.n);
-	else
-		memset (ks_vis, 255, sizeof(ks_vis));	// no bits: every area is visible
 
 	cl.frame.parse_entities = cl.parse_entities;
 	ks_snap_no++;
