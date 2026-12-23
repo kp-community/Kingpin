@@ -382,6 +382,8 @@ The tests:
 | `host.retail_demos` | checks each `.dm2` file of `KP_DEMO_DIR` on the data of `KP_GAME_DIR`; skipped without either |
 | `host.engine_demos` | Windows: plays each `.dm2` file of `KP_DEMO_DIR` in the engine (`kingpin_kpc.exe`) and checks its renderer digest against the host's (see "The real engine"); skipped without `KP_GAME_DIR` or `KP_DEMO_DIR` |
 | `host.engine_download_loss` | Windows: a map download in which the datagram with the file's last chunk is lost (see "The download test"); skipped without `KP_GAME_DIR` |
+| `host.kpnp_download` | Linux, in a build with libkpnp: the two-engine fetch test over KPNP on generated content (see "The KPNP fetch test"); labels `host` and `generated` |
+| `host.engine_kpnp_download` | Windows, in a build with libkpnp: the same on the retail game (see "The KPNP fetch test"); skipped without `KP_GAME_DIR` |
 | `host.engine_saves` | Windows: saves, a level change and loads in the engine on the retail game (see "The save test"); skipped without `KP_GAME_DIR`; also loads a save made by Kingpin 1.21 when `KP_SAVE121_DIR` names one |
 
 A demo's check: it is played twice, each time in a new home folder. Both plays must reach the demo's end and give the
@@ -769,6 +771,12 @@ expect 1 spawned at 1500
   file can hold), `late=MS` (it sends nothing until MS milliseconds after the server's answer, so it is accepted but has
   not said hello; the library ends such a connection after five seconds) and `word=TEXT` (its connect request carries
   TEXT as its connect word, which libkpnp's client would not write).
+  With `kpnp`, a level's file list (KP-RFC 0003 section 12): `files` (each manifest entry and its answer are lines of the
+  log), `fetch=TEXT` and `skip=TEXT` (an entry whose path holds TEXT, `*` for every one, is fetched or skipped; any
+  other is held; fetched content is kept in memory for the process, so a later connection resumes or holds it),
+  `stop=N` (it closes once N bytes of a fetch are held), `alter=TEXT` (it appends a byte to the server's file of the
+  first entry that matches, as the server's disk changing under the list) and `damage` (it flips a held byte before a
+  resume's bytes are given back).
 - `op TIME COMMAND`: a line the operator types on the server's console at that time, in the order of their times.
 - `sv FRAME VERB ...`: what the stub game does at that server frame of the map, as in the client scenes (see "The client
   scenes"); with four clients the map's door is entity 5 and a scenario's entities start at 6. The stub game counts
@@ -789,16 +797,18 @@ expect 1 spawned at 1500
   "TEXT"...`: a console line holds every TEXT, `expect nocon "TEXT"...`: none does, `expect log "TEXT"...` and
   `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
   from its name on: the server's `kpnp.closed` is there and never on the console), `expect log_count C
-  "TEXT"...`: exactly C events hold every TEXT, `expect N conn "TEXT"...`: for each KPNP connection the server accepted
-  for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, all as the log
-  writes them (`\x0a` is a new line). `expect N sent_ends "TEXT"`: a connectionless datagram to client N ends with TEXT,
-  `expect N nosent "TEXT"`: none starts with it; `expect N out_text "TEXT"` and `expect N no_out_text "TEXT"`: a
-  datagram the server sent protocol 32 client N holds TEXT (as ASCII), or none does; `expect ge_count C "TEXT"...`:
-  exactly C calls into the game (the game-interface trace's `ge` lines) hold every TEXT, `expect ge_levels C FIRST LAST
-  "TEXT"...`: the same among the calls of the levels FIRST to LAST the game started (from 1; a level runs from one
-  SpawnEntities to the next); `expect N status_ping "NAME" LEAST MOST`: the last status reply to query client N lists
-  NAME with a ping from LEAST to MOST milliseconds, `expect N status_rtt "NAME" WITHIN`: within WITHIN milliseconds of
-  the round trip in the server's `kpnp.closed` for NAME. A client with the
+  "TEXT"...`: exactly C events hold every TEXT, `expect file "TEXT"...`: a `file` line of the server's record holds
+  every TEXT, `expect no_file "TEXT"...`: none does, `expect file_count C "TEXT"...`: exactly C do, `expect file_order
+  "TEXT"...`: lines hold each TEXT in that order, and `expect N conn "TEXT"...`: for each KPNP connection the server
+  accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, all
+  as the log writes them (`\x0a` is a new line). `expect N sent_ends "TEXT"`: a connectionless datagram to client N
+  ends with TEXT, `expect N nosent "TEXT"`: none starts with it; `expect N out_text "TEXT"` and `expect N no_out_text
+  "TEXT"`: a datagram the server sent protocol 32 client N holds TEXT (as ASCII), or none does; `expect ge_count C
+  "TEXT"...`: exactly C calls into the game (the game-interface trace's `ge` lines) hold every TEXT, `expect ge_levels C
+  FIRST LAST "TEXT"...`: the same among the calls of the levels FIRST to LAST the game started (from 1; a level runs
+  from one SpawnEntities to the next); `expect N status_ping "NAME" LEAST MOST`: the last status reply to query client N
+  lists NAME with a ping from LEAST to MOST milliseconds, `expect N status_rtt "NAME" WITHIN`: within WITHIN
+  milliseconds of the round trip in the server's `kpnp.closed` for NAME. A client with the
   option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
   "accepted"`. `expect N gaps`: client N is not held to the datagram in every
   ten server frames (see the scenario's check), and `expect N suppressed`: a `cl N` line of the log has `suppress`
@@ -938,6 +948,17 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `kpnp_closed_change` | `gamemap` to gen_rooms_q: the protocol 32 client gets the in-game sentence (no ` (kpnp=1)`) and is disconnected, the KPNP client stays (serial 2, open bit clear) and plays; one that asks then is refused with the ending; `gamemap` back: serial 3, and a protocol 32 client is let in |
 | `kpnp_ping` | with the server's datagrams to a KPNP client delayed by 150 ms, the status reply's ping for it is its connection's round trip, within 30 ms of the server's close line |
 | `kpnp_limits_high` | clients stating 4,294,967,295 and 100,000 entities are held to the server's `MAX_EDICTS`, play and are sent entity 2,047 and a sound from it |
+| `kpnp_files_manifest` | the level's file list: the map first, needed and in-band, then the model, its skin, a model that is only a `.glb` with its `.frames` and `.eject`, and the sounds, each with its length and hash; no file beside the model's original (a server never offers a replacement), nothing out of a pak, no player model, no empty file; the sound with a space and the 64-byte path are left out and counted |
+| `kpnp_files_fetch` | a client fetches the map, the model and the `.glb`-only model with its sidecars, in the server's order, before it enters; a second client later holds all of them and fetches none |
+| `kpnp_files_resume` | a client leaves with 6,000 bytes of the map held; the next gives them back when the library asks (FILE_RESUME), is sent the rest and enters |
+| `kpnp_files_resume_damaged` | the same with the held bytes damaged: the library's check fails the entry, the map is needed, so the connection is closed with reason 5; a third client fetches the map from its first byte and enters |
+| `kpnp_files_offer` | with `allow_download_maps 0` the map is listed but not in-band: a client that asks for it is closed with reason 5 before it enters |
+| `kpnp_files_offer_models` | with `allow_download_models 0` no model, sidecar or skin is listed; the sounds and the map are |
+| `kpnp_files_withdrawn` | `allow_download_sounds 0` after the list was made: the sound stays listed but its bytes are refused; it is not needed, so the client enters |
+| `kpnp_files_altered` | a file changes on the server's disk after the list was made: its fetch fails at the server on the length; not needed, so the client enters |
+| `kpnp_files_level_change` | a `gamemap` during a fetch: the fetch ends with the level, the client is sent the next level's list and enters that level |
+| `kpnp_files_ready_window` | while the client holds its READY for a fetch, a table entry and a sound on a reliable channel reach it (the entry first); a print to everyone is not sent before it enters |
+| `p32_download_models` | the server's side of protocol 32's model downloads: `download` of a `.glb`, `.md3`, `.frames` and `.eject` file is answered; with `allow_download_models 0` it is refused |
 
 ### The twin runs
 
@@ -1003,7 +1024,11 @@ c 9
   solid, named `ed.*`; one that was not in use before is written even if nothing changed), `x` one no longer in use,
   `ps` the player state of a client in the game, `cl` the server's record of a client (its state, name, the scripted
   client at its address, acknowledged frame, ping, rate, suppressed frames, move time left, the netchan's sequences,
-  lost datagrams and reliable backlog). Slots count from 1, as the player entities do. `c` ends the frame.
+  lost datagrams and reliable backlog, and for a KPNP client `file=`, the entry of the level's file list its slot holds,
+  plus one). Slots count from 1, as the player entities do. `files entries=N` and `file INDEX path= len= hash= flags=`
+  (the first 8 hex digits of the SHA-256; flags 1 needed, 2 in-band) are the server's list of the level's files, written
+  when it changes: the server's own list, before the paths the protocol refuses are left out, so a `file` line's index
+  can differ from the entry a client is sent. `c` ends the frame.
 - The game-interface trace, with `--trace on`: `ge NAME fields` a call into the game, written when it is made (a second
   `ge NAME -> fields` line for the exports that return something), and `gi NAME fields [-> fields]` a call the game
   made, written when it returns, with its result after `->`. Every call of both tables is written, with the same
@@ -1139,6 +1164,31 @@ the null renderer, the retail game) runs a deathmatch on a copy, under another n
 timeout, `client/cl_dlsched.c`) and must end with the whole file, byte for byte: the test compares its SHA-256 with the pak's. It fails when the
 file stays a `.tm2` file for the 90 seconds it may take. Both engines run in new folders with the game folder as `cddir`, the server uses port
 27940 and the relay 27941.
+
+## The KPNP fetch test
+
+`host/kpnpdl.py` starts two engine programs on 127.0.0.1, each in new folders: a server, and a client whose renderer library
+is the null renderer (on Linux with SDL's `dummy` video and audio drivers, `in_script 1`). Two ctest names run it:
+
+- `host.kpnp_download` (labels `host` and `generated`, Linux): `--generated`, a dedicated server with the stub game library
+  on the content of `host/kpnpcontent.py`. Its configuration strings are named by a scene the stub game reads from the
+  environment variable `KP_GAME_SCENE` (frame 0's `sv` lines, as in the scene files).
+- `host.engine_kpnp_download` (labels `host` and `retail`, Windows): `--retail`, a listen server with the retail game on a
+  copy of kpdm1 under another name. It exits 77 (skipped) without the retail game.
+
+The runs; each one runs whatever the others found, and every failure is reported:
+
+| Run | What it shows |
+|---|---|
+| fetch | the map, a model and a model that is only a `.glb` with its `.frames` and `.eject` are fetched into `.downloads/<2 hex>/<64 hex>` in the list's order, and nothing new appears in the game folders. A `.glb` beside a model's original is never offered (a server never sends a replacement), nor taken for a model whose original the client has. The 64-byte path is left out and counted (`left_out=`), and an empty file is not listed |
+| again | nothing is fetched; a local game on the same map afterwards reads the client's own map and sound again (no server's content outlives its level) |
+| resume | a client stopped part way through the map leaves only the map's partial file, and the next connection resumes it (`resumed=1`) |
+| resume-damaged | a damaged partial map fails the entry and closes the connection (`reason=file`); the next connection fetches it from 0 |
+| hostile | a file changed in place fails (generated); a file over the 1 GiB total is skipped (generated); a client whose map differs from the server's, with `allow_download_maps 0`, leaves with reason `file` (generated: the bad hash; retail: the missing map) |
+| many | (generated) 240 sounds are fetched, and some of the client's answers wait for room in the library (`answers_waited=`) |
+| p32 | (generated, `cl_kpnp 0`) protocol 32: the map goes into the game folder as before; a model named as `.glb` that the client has no original of arrives with its `.frames` and `.eject`, an `.md3` with the images it names (a name without a type asked for as `.tga`); a `.glb` named for a model the client has is not asked for |
+
+The logs go to `--out`. Its waits follow the connection's rate (`kpnpcontent.RATE`, 25,000 bytes a second).
 
 ## The save test
 
