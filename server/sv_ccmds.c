@@ -1062,6 +1062,15 @@ void SV_ServerRecord_f (void)
 			MSG_WriteString (&buf, sv.configstrings[i]);
 		}
 
+	// a game faster than 10 frames a second: the demo names its rate, one frame per server frame (as the client's demos do)
+	if (svs.frame_msec != SV_BASE_MSEC)
+	{
+		MSG_WriteByte (&buf, svc_stufftext);
+		MSG_WriteString (&buf, va ("\x7fp fps %i\n", 1000 / svs.frame_msec));
+		MSG_WriteByte (&buf, svc_stufftext);
+		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", 1000 / svs.frame_msec));
+	}
+
 	// write it to the demo file
 	Com_DPrintf ("signon message length: %i\n", buf.cursize);
 	len = LittleLong (buf.cursize);
