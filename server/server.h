@@ -240,6 +240,8 @@ typedef struct
 
 #define SV_CLIENT_FRAME(cl)	(sv.framenum / (cl)->framediv)		// the number of the frame a client is sent now: counted at its rate
 #define SV_CLIENT_MSEC(cl)	((cl)->framediv * svs.frame_msec)	// ms between the frames it is sent
+#define SV_CLIENT_FPS(cl)	(1000 / SV_CLIENT_MSEC (cl))		// the frames a second it is sent
+#define SV_SERVER_FPS		(1000 / svs.frame_msec)				// the game's frames a second
 #define SV_CLIENT_DUE(cl)	(sv.framenum % (cl)->framediv == 0)	// it is sent a frame in this server frame
 
 // the game features this server has (game/game.h), offered in sv_features

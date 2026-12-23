@@ -73,7 +73,7 @@ A game that follows sv_fps reads in gclient_s.framerate the frames a second this
 static void SV_TellGameRate (client_t *cl)
 {
 	if ((svs.game_features & GMF_VARIABLE_FPS) && cl->edict && cl->edict->client)
-		SV_GCLIENT_EXT (cl->edict)->framerate = 1000 / SV_CLIENT_MSEC (cl);
+		SV_GCLIENT_EXT (cl->edict)->framerate = SV_CLIENT_FPS (cl);
 }
 
 /*
@@ -91,12 +91,12 @@ static void SV_TellServerRate (client_t *cl)
 	if (cl->varfps)
 	{
 		MSG_WriteByte (&cl->netchan.message, svc_stufftext);
-		MSG_WriteString (&cl->netchan.message, va ("\x7fp fps %i\n", 1000 / svs.frame_msec));
+		MSG_WriteString (&cl->netchan.message, va ("\x7fp fps %i\n", SV_SERVER_FPS));
 	}
 	else
 	{
 		SV_ClientPrintf (cl, PRINT_HIGH, "This server runs at %i frames a second: a client that supports it (Community "
-			"Kingpin, the community patch) is sent more than 10 updates a second.\n", 1000 / svs.frame_msec);
+			"Kingpin, the community patch) is sent more than 10 updates a second.\n", SV_SERVER_FPS);
 	}
 	cl->rate_told = true;
 }
@@ -944,7 +944,7 @@ static void SV_Patch_f (void)
 static void SV_ServerRates_f (void)
 {
 	SV_ClientPrintf (sv_client, PRINT_HIGH, "Server: %i frames a second (%i ms)\nYou: %i updates a second (%i ms)\n",
-		1000 / svs.frame_msec, svs.frame_msec, 1000 / SV_CLIENT_MSEC (sv_client), SV_CLIENT_MSEC (sv_client));
+		SV_SERVER_FPS, svs.frame_msec, SV_CLIENT_FPS (sv_client), SV_CLIENT_MSEC (sv_client));
 }
 
 /*
@@ -958,7 +958,7 @@ void SV_SetUpdateRate (client_t *cl, int want)
 {
 	int		fps, r;
 
-	fps = 1000 / svs.frame_msec;
+	fps = SV_SERVER_FPS;
 	if (want <= 0 || want > fps)
 		want = fps;
 	if (cl->rate < SV_FAST_RATE)
@@ -1110,7 +1110,7 @@ static void SV_AckFrame (client_t *cl, int lastframe)
 	if (lastframe <= now - UPDATE_BACKUP)
 	{
 		if (SV_CLIENT_MSEC (cl) < SV_BASE_MSEC && ++cl->oldacks >= STALE_ACKS)
-			SV_SetUpdateRate (cl, 1000 / SV_CLIENT_MSEC (cl) - 1);
+			SV_SetUpdateRate (cl, SV_CLIENT_FPS (cl) - 1);
 		return;
 	}
 	if (lastframe > now)

@@ -1059,9 +1059,9 @@ void SV_ServerRecord_f (void)
 	if (svs.frame_msec != SV_BASE_MSEC)
 	{
 		MSG_WriteByte (&buf, svc_stufftext);
-		MSG_WriteString (&buf, va ("\x7fp fps %i\n", 1000 / svs.frame_msec));
+		MSG_WriteString (&buf, va ("\x7fp fps %i\n", SV_SERVER_FPS));
 		MSG_WriteByte (&buf, svc_stufftext);
-		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", 1000 / svs.frame_msec));
+		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", SV_SERVER_FPS));
 	}
 
 	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)

@@ -538,7 +538,7 @@ static void SV_SetFrameRate (qboolean nogame)
 			Com_Printf ("sv_fps %i: the game does not support it; the server runs at 10\n", (int)sv_fps->value);
 	}
 	svs.frame_msec = 1000 / fps;
-	sv_fps->flags = (sv_fps->flags & ~CVAR_SERVERINFO) | (fps != 10 ? CVAR_SERVERINFO : 0);	// an operator's seta stays archived
+	sv_fps->flags = (sv_fps->flags & ~CVAR_SERVERINFO) | (fps != 10 ? CVAR_SERVERINFO : 0);
 }
 
 /*
@@ -633,7 +633,7 @@ void SV_InitGame (qboolean nogame)
 	// init game
 	SV_InitGameProgs (nogame);
 	SV_SetFrameRate (nogame);
-	svs.num_client_entities = (int)SV_RingEntries (1000 / svs.frame_msec);
+	svs.num_client_entities = (int)SV_RingEntries (SV_SERVER_FPS);
 	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 	for (i=0 ; i<maxclients->value ; i++)
 	{
