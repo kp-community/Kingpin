@@ -19,14 +19,22 @@ FAR_END: View = {"org": (255.9, 128, 56), "ang": (10, 180, 0)}
 LINE_KP_EXT = 1.0  # kp_ext[0] not zero: a line light, from the point kp_ext[1..3] through its origin to twice as far
 
 
-@scene("picture", [1, 2])
+@scene("picture", "marked")
 def world_zline(s: Scene) -> None:
     """line lights (R_MarkSegment): on gen_chain from x 10 through x 130 to x 250 along the room's middle, so the
     segment crosses all 1,500 planes of the chain and its walk keeps each crossing pending; in gen_rooms a line from
     room A's floor corner up through room A, crossing the room's planes"""
     line: Light = ((130, 128, 64), (1.0, 0.5, 0.2), 200.0)
     room(s, "gen_chain")
-    s.frame(FAR_END, dlights=[line], kp_ext=[(LINE_KP_EXT, 10, 128, 64)], twod=caption("a line light along the chain"))
+    s.frame(
+        FAR_END,
+        dlights=[line],
+        kp_ext=[(LINE_KP_EXT, 10, 128, 64)],
+        twod=caption("a line light along the chain"),
+        shot=True,
+    )
     room(s)
     line2: Light = ((200, 128, 64), (1.0, 0.5, 0.2), 200.0)
-    s.frame(EYE, dlights=[line2], kp_ext=[(LINE_KP_EXT, 10, 40, 30)], twod=caption("a line light across room a"))
+    s.frame(
+        EYE, dlights=[line2], kp_ext=[(LINE_KP_EXT, 10, 40, 30)], twod=caption("a line light across room a"), shot=True
+    )
