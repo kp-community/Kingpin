@@ -565,16 +565,16 @@ itself.
 
 **The QBSP scenes.** `map_areaportal_q` and `player_walk_q` play `map_areaportal` and `player_walk` on `gen_rooms_q`,
 `gen_rooms` in the QBSP layout (`Scene.like` names the scene repeated). Their check plays the original scene too and
-compares the two: the client-state logs may differ only as `host/qbsp.rules` allows (the map's name and checksum, and
-the length of the datagrams that carry them; `cldiff.py`'s verdicts SAME, TINY and EXPECTED pass), and the digests in
-no frame outside the `calls` section. `qbsp_deep_walk` walks the player along and across `gen_deep` while a box glides
-down the chain; `qbsp_areas_walk` and `qbsp_areas_ibsp_walk` walk through the rooms of `gen_areas` (3,001 areas: each
-frame carries the 255 bytes a protocol 32 frame holds) and `gen_areas_i` (301 areas, 38 bytes) while an area portal
-opens and closes. `Scene.frame_text` is text every `frame` line of the client-state log must hold (` areabytes=255`,
-` areabytes=38`); the null renderer's digest has the length (` areabytes=N`, and that many bytes) because `kphost`'s
-host has `REFEX_HOST_AREABYTES`, as the engine does. `replay/run.py play --qbsp-twins --retail-game DIR --out DIR` plays the
-retail scenes on the QBSP twins of their maps, written into a `pak1.pak` in a copy of the game folder under `--out`
-(never into DIR), and fails a scene whose log shows no twins' pak.
+compares the two: the client-state logs may differ only as `host/qbsp.rules` allows (the map's name and checksum, the
+level's name and its print, and the length of the datagrams that carry them; `cldiff.py`'s verdicts SAME, TINY and
+EXPECTED pass), and the digests in no frame outside the `calls` section. `qbsp_deep_walk` walks the player along and
+across `gen_deep` while a box glides down the chain; `qbsp_areas_walk` and `qbsp_areas_ibsp_walk` walk through the rooms
+of `gen_areas` (3,001 areas: each frame carries the 255 bytes a protocol 32 frame holds) and `gen_areas_i` (301 areas,
+38 bytes) while an area portal opens and closes. `Scene.frame_text` is text every `frame` line of the client-state log
+must hold (` areabytes=255`, ` areabytes=38`); the null renderer's digest has the length (` areabytes=N`, and that many
+bytes) because `kphost`'s host has `REFEX_HOST_AREABYTES`, as the engine does. `replay/run.py play --qbsp-twins
+--retail-game DIR --out DIR` plays the retail scenes on the QBSP twins of their maps, written into a `pak1.pak` in a
+copy of the game folder under `--out` (never into DIR), and fails a scene whose log shows no twins' pak.
 
 Adding a scene: a function in `host/clscenes.py` with the `@scene` decorator, whose docstring says what it sends, then
 bless it on `linux-gcc` and on `linux-clang` (each adds its own `raw` line). A scene changes the hash file whenever it

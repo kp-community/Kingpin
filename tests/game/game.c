@@ -14,10 +14,10 @@ See the GNU General Public License for more details.
 */
 // the stub game: a small game library written from game/game.h for the tests (no game's own code). Clients connect,
 // take a name and a skin from their userinfo, enter the game, move with the engine's Pmove and chat. On a map the game
-// sets a status bar. Without a scene, the map's first inline model turns and slides back and forth, so every server
-// frame changes something, the status bar's numbers change each frame and the game centre-prints every two seconds, so
-// the client draws its HUD. With a scene (tests/README.md, "The client scenes") nothing moves by itself: the scene's
-// sv lines say what the game does at which server frame of each map.
+// sets a status bar. Without a scene, the map's first inline model (when its entities name one) turns and slides back
+// and forth, so every server frame changes something, the status bar's numbers change each frame and the game
+// centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
+// nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../host/host.h"
@@ -1007,7 +1007,10 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	mover->inuse = true;
 	mover->s.number = maxclients + 1;
 	mover->solid = SOLID_BSP;
-	gi.setmodel (mover, "*1");
+	if (strstr (entities, "\"*1\""))
+		gi.setmodel (mover, "*1");
+	else
+		mover->solid = SOLID_NOT;		// a map with no inline model (the generated limit maps)
 	gi.linkentity (mover);
 	ge.num_edicts = maxclients + 2;
 
