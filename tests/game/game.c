@@ -34,8 +34,6 @@ See the GNU General Public License for more details.
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
 #define SVC_STUFFTEXT	13
-// kpded2's game feature: the game follows sv_fps; the server writes each client's framerate
-#define GMF_VARIABLE_FPS	0x800
 
 // the client's layout commands (client/cl_scrn.c): health and armour, ammunition with its icon (stat 2), cash, a
 // string, a scoreboard string, a picture, and a number drawn while stat 14 (the frags) is not 0
@@ -46,15 +44,17 @@ static char statusbar[] =
 	"xl 8 yt 64 picn /pics/gen_icon.tga "
 	"if 14 xr -64 yt 40 num 3 14 endif";
 
-// kpded2's fields after ping, in its order: a game keeps the fields of the feature bits it sets; the server writes
-// framerate under GMF_VARIABLE_FPS (and reads pov, team and noents only under bits the stub never sets)
+// a client as a game lays it out (game.h): ps and ping, which the engine reads, then the game-feature fields; the server
+// writes framerate under GMF_VARIABLE_FPS (and reads pov, team and noents only under bits the stub never sets)
 typedef struct
 {
-	struct gclient_s	base;		// what the engine reads: ps, ping
-	int					pov, team;
-	qboolean			noents;
-	int					framerate;	// the frames a second the server sends this client
+	player_state_t		ps;
+	int					ping;
+	gclient_features_t	features;
 } game_client_t;
+_Static_assert (offsetof (game_client_t, ping) == offsetof (struct gclient_s, ping), "ping where the engine reads it");
+_Static_assert (offsetof (game_client_t, features) == offsetof (struct gclient_s, ping) + sizeof (int),
+	"the game-feature fields straight after ping");
 // the hash files' trace lines hold the size the game allocates for its clients (gi TagMalloc)
 _Static_assert (sizeof(game_client_t) == sizeof(struct gclient_s) + 16,
 	"the traces hold the clients' size: gclient_s and 16 bytes");
@@ -93,7 +93,7 @@ static char *Name (edict_t *ent)
 static void PrintRate (edict_t *ent)
 {
 	if (features & GMF_VARIABLE_FPS)
-		(gi.dprintf) ("framerate %d %d\n", (int)(ent - edicts), Client (ent)->framerate);
+		(gi.dprintf) ("framerate %d %d\n", (int)(ent - edicts), Client (ent)->features.framerate);
 }
 
 // where a client starts: the origin and the move type
@@ -913,7 +913,7 @@ static void Game_ClientUserinfoChanged (edict_t *ent, char *userinfo)
 
 static qboolean Game_ClientConnect (edict_t *ent, char *userinfo)
 {
-	ent->client = &Client (ent)->base;
+	ent->client = (gclient_t *)Client (ent);
 	memset (Client (ent), 0, sizeof(game_client_t));
 	Game_ClientUserinfoChanged (ent, userinfo);
 	return true;
@@ -1040,7 +1040,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	gi.FreeTags (TAG_LEVEL);
 	memset (edicts, 0, ge.max_edicts * sizeof(edict_t));
 	for (i = 0; i < maxclients; i++)
-		edicts[i + 1].client = &clients[i].base;
+		edicts[i + 1].client = (gclient_t *)&clients[i];
 	edicts[0].inuse = true;
 	edicts[0].solid = SOLID_BSP;
 	snprintf (text, sizeof(text), "%d", maxclients);

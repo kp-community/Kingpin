@@ -72,6 +72,54 @@ typedef struct link_s
 typedef struct edict_s edict_t;
 typedef struct gclient_s gclient_t;
 
+/*
+Game features: optional behaviour a game library asks the server for. The original game asks for none, and every one is
+off unless the game asks.
+
+- The server sets the cvar sv_features (read only) to the bits it has before it loads the game library, and sets
+  g_features to 0. In its Init, the game reads sv_features (gi.cvar ("sv_features", "0", 0)) and sets g_features to the
+  bits it uses (gi.cvar_forceset), only bits sv_features has. The server reads g_features once, when Init returns, and
+  ignores any bit it does not have (it names them on the console). Setting it later has no effect until the next game.
+- The fields of GMF_CLIENTPOV, GMF_CLIENTTEAM, GMF_CLIENTNOENTS and GMF_VARIABLE_FPS (gclient_features_t, four ints in
+  this order) are in the game's gclient_s straight after ping: player_state_t ps; int ping; gclient_features_t
+  features; then the game's own fields. They start at offset 772 in 32-bit builds and 844 in 64-bit builds (where the
+  engine's gclient_t ends in 4 bytes of padding after ping). Each field has its fixed place: a game keeps the fields up
+  to the last one whose bit it sets (all four for GMF_VARIABLE_FPS). The server reads or writes a field only while the
+  game has set its bit.
+*/
+#define GMF_CLIENTPOV				1		// pov: the player whose eyes this client looks through is sent to it without a model
+#define GMF_WANT_ALL_DISCONNECTS	8		// ClientDisconnect also for clients that never entered the game (or were between levels)
+#define GMF_CLIENTTEAM				0x100	// team: the player's team, in the player list the server gives server browsers
+#define GMF_CLIENTNOENTS			0x200	// noents: send this client no entities, and no positioned sounds or effects
+#define GMF_VARIABLE_FPS			0x800	// the game runs at sv_fps (below); framerate: the frames a second this client is sent
+
+/*
+GMF_VARIABLE_FPS and sv_fps. sv_fps (default 10) is the game's frame rate in frames a second, latched: a change takes
+effect at the next new game (map), never at a level change (gamemap). Before the game library is loaded, the server
+checks it: the rates are 10, 20, 40, 50 and 100, and any other value is set to 10 with a console line (as is a rate
+whose client frames would need more memory than the server allows for maxclients). So what the game reads in its Init
+(gi.cvar ("sv_fps", "10", 0)) is one of those rates, and does not change until the game's Shutdown. A saved game
+keeps the sv_fps it was saved with (latched cvars are saved with the game), so it is loaded at that rate.
+
+A game that sets GMF_VARIABLE_FPS runs at sv_fps: RunFrame is called every 1000 / sv_fps ms (100, 50, 25, 20 or 10).
+A game that does not set it runs at 10 frames a second, 100 ms a frame, whatever sv_fps says (the server says so on
+the console when sv_fps is not 10). So a game that cannot run at the rate sv_fps names may leave the bit unset for
+that rate, and is run at 10. A value the game sets in sv_fps itself during its Init is checked again when Init
+returns, and a refused one runs the game at 10.
+
+Under GMF_VARIABLE_FPS the server writes framerate, the frames a second that client is sent (10 up to sv_fps, a rate
+that divides it), before each ClientBegin and whenever it changes; the game never writes it. A client's commands
+(usercmd_t msec) do not depend on the rate.
+*/
+typedef struct
+{
+	int		pov;			// GMF_CLIENTPOV: the client number (0 for the first) this client looks through, -1 none
+	int		team;			// GMF_CLIENTTEAM: the player's team
+	int		noents;			// GMF_CLIENTNOENTS: not 0: send this client no entities
+	int		framerate;		// GMF_VARIABLE_FPS: the frames a second this client is sent (written by the server)
+} gclient_features_t;
+ASSERT_SIZE_32_64 (gclient_features_t, 16, 16);
+
 
 #ifndef GAME_INCLUDE
 

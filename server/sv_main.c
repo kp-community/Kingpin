@@ -57,7 +57,7 @@ cvar_t	*public_server;			// should heartbeats be sent
 
 cvar_t	*sv_reconnect_limit;	// minimum seconds between connect messages
 
-cvar_t	*sv_features;			// kpded2's game-feature extensions (server.h)
+cvar_t	*sv_features;			// kpded2's game features (game/game.h)
 cvar_t	*g_features;
 cvar_t	*g_idle;
 cvar_t	*sv_uptime;
@@ -1317,7 +1317,7 @@ void SV_Init (void)
 	net_origin_offset = Cvar_Get ("net_origin_offset", "1", 0);
 	voice_test = Cvar_Get ("voice_test", "1.0", 0);
 
-	// kpded2's game-feature extensions (server.h): what this server has, what the game DLL uses, the game's idle switch
+	// kpded2's game features (game/game.h): what this server has, what the game DLL uses, the game's idle switch
 	sv_features = Cvar_Get ("sv_features", va ("%i", SV_FEATURES), CVAR_NOSET);
 	g_features = Cvar_Get ("g_features", "0", CVAR_NOSET);
 	g_idle = Cvar_Get ("g_idle", "0", CVAR_NOSET);
@@ -1500,7 +1500,7 @@ void SV_GameSpyPlayers (char *out)
 		{
 			Com_sprintf (player, sizeof(player), "\\player_%d\\%s\\frags_%d\\%d\\ping_%d\\%d\\deaths_%d\\%d",
 				count, cl->name, count, cl->edict->client->ps.stats[STAT_FRAGS], count, cl->ping, count, cl->edict->client->ps.stats[22]);
-			if (svs.game_features & GMF_CLIENTTEAM)		// kpded2: the game keeps the player's team in gclient_s (server.h)
+			if (svs.game_features & GMF_CLIENTTEAM)		// kpded2: the game keeps the player's team in gclient_s (game/game.h)
 				Com_sprintf (player + strlen (player), sizeof(player) - (int)strlen (player), "\\team_%d\\%d",
 					count, SV_GCLIENT_EXT (cl->edict)->team);
 			strcat (out, player);

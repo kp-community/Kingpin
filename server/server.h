@@ -242,28 +242,11 @@ typedef struct
 #define SV_CLIENT_MSEC(cl)	((cl)->framediv * svs.frame_msec)	// ms between the frames it is sent
 #define SV_CLIENT_DUE(cl)	(sv.framenum % (cl)->framediv == 0)	// it is sent a frame in this server frame
 
-/*
-kpded2's game-feature extensions: a game DLL reads sv_features (the bits a server has) and sets g_features (cvar_forceset, in its Init) to
-the bits it uses. The numbers are kpded2's. A game that sets a bit keeps the fields of the bits it sets, at kpded2's offsets, in gclient_s
-directly after ping; game/game.h is the interface of the original game DLL and does not list them, so the server reaches them through this
-view, and only under the bit.
-*/
-#define GMF_CLIENTPOV				1		// gclient_s.pov: the client index whose eyes this client looks through; that player's model is hidden from it
-#define GMF_WANT_ALL_DISCONNECTS	8		// ClientDisconnect also for clients that never entered the game (or were between levels)
-#define GMF_CLIENTTEAM				0x100	// gclient_s.team: the player's team, in the server browser's player list
-#define GMF_CLIENTNOENTS			0x200	// gclient_s.noents: send this client no entities (and no positioned sounds or effects)
-#define GMF_VARIABLE_FPS			0x800	// the game follows sv_fps; gclient_s.framerate: the frames a second this client is sent (written by the server)
+// the game features this server has (game/game.h), offered in sv_features
 #define SV_FEATURES		(GMF_CLIENTPOV | GMF_WANT_ALL_DISCONNECTS | GMF_CLIENTTEAM | GMF_CLIENTNOENTS | GMF_VARIABLE_FPS)
 
-typedef struct
-{
-	struct gclient_s	base;
-	int				pov;				// GMF_CLIENTPOV: client index, -1 none
-	int				team;				// GMF_CLIENTTEAM
-	qboolean		noents;				// GMF_CLIENTNOENTS
-	int				framerate;			// GMF_VARIABLE_FPS (written by the server)
-} sv_gclient_ext_t;
-#define SV_GCLIENT_EXT(ent)	((sv_gclient_ext_t *)(ent)->client)
+// a client's game-feature fields (game/game.h): straight after ping in the game's gclient_s; used only under their bits
+#define SV_GCLIENT_EXT(ent)	((gclient_features_t *)((byte *)(ent)->client + offsetof (gclient_t, ping) + sizeof (int)))
 
 //=============================================================================
 
