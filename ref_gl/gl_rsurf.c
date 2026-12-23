@@ -1439,6 +1439,20 @@ static void R_DrawBrushModel_ (entity_t *ent)
 
 /*
 ================
+R_AreaVisible
+
+Whether an area is drawn: its bit in the view's area bits; every area without area bits
+================
+*/
+qboolean R_AreaVisible (int area)
+{
+	const byte	*bits = r_newrefdef.areabits;
+
+	return !bits || (bits[area >> 3] & (1 << (area & 7)));
+}
+
+/*
+================
 R_RecursiveWorldNode
 ================
 */
@@ -1464,11 +1478,8 @@ void R_RecursiveWorldNode (mnode_t *node)
 		leaf = (mleaf_t *)node;
 
 		// closed doors between areas
-		if (r_newrefdef.areabits)
-		{
-			if (!(r_newrefdef.areabits[leaf->area >> 3] & (1 << (leaf->area & 7))))
-				return;
-		}
+		if (!R_AreaVisible (leaf->area))
+			return;
 
 		for (count = leaf->nummarksurfaces, mark = leaf->firstmarksurface; count > 0; count--, mark++)
 			(*mark)->visframe = r_framecount;
@@ -1703,9 +1714,8 @@ cluster
 void R_MarkLeaves (void)
 {
 	byte	*pvs;
-	byte	merged[MAX_MAP_LEAFS / 8];
 	mnode_t	*node;
-	int		i, numlongs, cluster;
+	int		i, cluster;
 	mleaf_t	*leaf;
 
 	if (r_oldviewcluster == r_viewcluster && r_oldviewcluster2 == r_viewcluster2 && !r_novis->value && r_viewcluster != -1)
@@ -1729,18 +1739,7 @@ void R_MarkLeaves (void)
 		return;
 	}
 
-	pvs = Mod_ClusterPVS (r_viewcluster, r_worldmodel);
-
-	// the view may straddle two clusters (at a water surface): see from both
-	if (r_viewcluster2 != r_viewcluster)
-	{
-		memcpy (merged, pvs, (r_worldmodel->numleafs + 7) / 8);
-		pvs = Mod_ClusterPVS (r_viewcluster2, r_worldmodel);
-		numlongs = (r_worldmodel->numleafs + 31) / 32;
-		for (i = 0; i < numlongs; i++)
-			((int *)merged)[i] |= ((int *)pvs)[i];
-		pvs = merged;
-	}
+	pvs = Mod_ViewPVS (r_viewcluster, r_viewcluster2, r_worldmodel);
 
 	for (i = 0, leaf = r_worldmodel->leafs; i < r_worldmodel->numleafs; i++, leaf++)
 	{

@@ -141,7 +141,7 @@ typedef struct
 //   0x70/0x74: dlight_t-shaped entries, cap 64: V_RenderView creates them for visible light flares
 //              (origin = trace hit, colour (1,1,1), intensity 64.0f); used for specular lighting
 //   0x78/0x7C: lightpaint_t entries, cap 32 (V_AddLightPaint); the renderer's R_MarkLightpaintSurfaces
-// gun_fov_y follows at 0x80, past what the original renderer copies.
+// gun_fov_y and areabytes follow at 0x80, past what the original renderer copies.
 typedef struct
 {
 	int			x, y, width, height;	// in virtual screen coordinates
@@ -172,6 +172,7 @@ typedef struct
 	int			num_lightpaints;		// 0x78
 	lightpaint_t	*lightpaints;		// 0x7C [32]
 	float		gun_fov_y;			// vertical fov of the view weapon's own projection (0 = use fov_y)
+	int			areabytes;			// bytes of areabits: read only with REFEX_HOST_AREABYTES
 } refdef_t;
 
 // The interface tables (the original GetRefAPI: refexport_retail_t / refimport_retail_t; the extended GetRefAPIEx:

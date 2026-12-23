@@ -5758,7 +5758,6 @@ area is open, its box is in the frustum and the eye is on its front side: then i
 void OVL_Draw (void)
 {
 	int			i, k, reach, lastfirst = -1, lastnum = 0, lastvis = 0;
-	const byte	*areabits = r_newrefdef.areabits;
 	const float	*org = R_ModelOrg ();
 	mleaf_t		*leafs;
 
@@ -5784,7 +5783,7 @@ void OVL_Draw (void)
 			{
 				mleaf_t	*l = leafs + ovl.leafs[in->firstleaf + k];
 
-				if (l->visframe == r_visframecount && (!areabits || (areabits[l->area >> 3] & (1 << (l->area & 7)))))
+				if (l->visframe == r_visframecount && R_AreaVisible (l->area))
 					break;
 			}
 			lastfirst = in->firstleaf;

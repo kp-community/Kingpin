@@ -617,7 +617,7 @@ static qboolean VID_LoadRefresh (const char *name)
 	memset (&ri, 0, sizeof(ri));
 	ri.size = sizeof(ri);					// the extended import table (ref_ex.h)
 	ri.abi = REFEX_ABI;
-	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX | REFEX_HOST_SDL;
+	ri.caps = REFEX_HOST_ENTITY_ANIM | REFEX_HOST_TRAIL_FX | REFEX_HOST_SDL | REFEX_HOST_AREABYTES;
 	ri.refdef_size = sizeof(refdef_t);
 	ri.Cmd_AddCommand = Cmd_AddCommand;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;

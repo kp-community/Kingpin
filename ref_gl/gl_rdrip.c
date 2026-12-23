@@ -343,7 +343,6 @@ static byte DRIP_Byte (float x)
 
 void DRIP_Draw (void)
 {
-	const byte	*areabits = r_newrefdef.areabits;
 	float		t = r_newrefdef.time;
 	int			i, begun = 0, cull = 0;
 
@@ -360,8 +359,8 @@ void DRIP_Draw (void)
 		byte		c[4];
 
 		// PVS and area: the emitter's leaf or the landing point's leaf
-		if ((e->leaf0->visframe == r_visframecount && (!areabits || (areabits[e->leaf0->area >> 3] & (1 << (e->leaf0->area & 7)))))
-			|| (e->leaf1->visframe == r_visframecount && (!areabits || (areabits[e->leaf1->area >> 3] & (1 << (e->leaf1->area & 7))))))
+		if ((e->leaf0->visframe == r_visframecount && R_AreaVisible (e->leaf0->area))
+			|| (e->leaf1->visframe == r_visframecount && R_AreaVisible (e->leaf1->area)))
 			vis = 1;
 		if (!vis || R_CullBox (e->mins, e->maxs))
 		{
