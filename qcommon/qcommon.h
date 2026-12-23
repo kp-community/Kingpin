@@ -252,6 +252,7 @@ enum svc_ops_e
 
 #define PRINT_LEVEL_MASK	3		// the print level in svc_print's byte; kpded2 game DLLs put a colour code above it
 #define PRINT_COLOR_SHIFT	2		// svc_print's byte above the print level: a colour code 1..7 for the console line (0 and above 7: none)
+#define MAX_FRAME_AREABYTES	255		// the most bytes of area bits a svc_frame carries: its length is one byte
 
 //==============================================
 
@@ -707,6 +708,7 @@ const struct bspinfo_s	*CM_MapFacts (void);	// the loaded map's header facts (bs
 cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 
 int			CM_NumClusters (void);
+int			CM_NumAreas (void);		// the loaded map's areas; 1 for the empty map
 int			CM_NumInlineModels (void);
 char		*CM_EntityString (void);
 
@@ -726,6 +728,7 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
 
+// a row holds (CM_NumClusters () + 31) >> 5 four-byte words, the bits past the clusters zero (SV_FatPVS reads whole words)
 byte		*CM_ClusterPVS (int cluster);
 byte		*CM_ClusterPHS (int cluster);
 

@@ -331,6 +331,11 @@ int		CM_NumClusters (void)
 	return numclusters;
 }
 
+int		CM_NumAreas (void)
+{
+	return numareas;
+}
+
 int		CM_NumInlineModels (void)
 {
 	return numcmodels;

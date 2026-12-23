@@ -283,9 +283,8 @@ typedef struct miptex_s
 #define BSPVERSION	38
 
 
-// upper design bounds
-// leaffaces, leafbrushes, planes, and verts are still bounded by
-// 16 bit short limits
+// what Kingpin 1.21's collision and renderer loaders take of each lump (BSP_FitsOriginal tests a map against them); they
+// size nothing
 #define	MAX_MAP_MODELS		1024
 #define	MAX_MAP_BRUSHES		8192
 #define	MAX_MAP_ENTITIES	2048
