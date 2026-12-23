@@ -31,9 +31,51 @@ image_t	*sky_images[6];
 msurface_t	*warpface;
 
 #define	SUBDIVIDE_SIZE	64
-#define	MAX_WARP_VERTS	60		// the most vertexes SubdividePolygon takes (its arrays have room for 64)
 #define	WARP_RANGE		16384.0		// the largest coordinate of a vertex of a warped face (the retail maps' are within 4100)
 //#define	SUBDIVIDE_SIZE	1024
+
+/*
+The cuts of a warped face (WARP_LEVELS, gl_model.h). A cut on an axis is at the 64-unit line nearest the middle of the
+polygon, so each half spans at most half the polygon's extent on that axis and 32 units more; and a half, which has a
+line at one end, is cut again on that axis only where it spans 72 units (a line inside it with 8 units on either side).
+A face spans at most 2 * WARP_RANGE units, so no half is cut more than 13 times on an axis: 39 levels of cuts, and the
+level that makes the pieces. Each level has room for a convex polygon, which a cut leaves with one vertex more at most:
+the face's edges and one for each level above, and the copy of the first vertex that closes it.
+*/
+static byte			*warp_block;	// the face's vertexes and the levels' halves and distances (GL_WarpPoints)
+static int			warp_edges;		// the face's edges
+static long long	*warp_count;	// GL_WarpBytes: the hunk bytes of the pieces, added up instead of made
+
+// the room of each level's polygons, the closing copy included
+static int Warp_Room (void)
+{
+	return warp_edges + WARP_LEVELS + 1;
+}
+
+static vec3_t *Warp_Half (int level, int half)
+{
+	return (vec3_t *)warp_block + (warp_edges + 1) + (2 * level + half) * Warp_Room ();
+}
+
+static float *Warp_Dists (int level)
+{
+	return (float *)((vec3_t *)warp_block + (warp_edges + 1) + 2 * WARP_LEVELS * Warp_Room ()) + level * Warp_Room ();
+}
+
+vec3_t *GL_WarpPoints (int numedges)
+{
+	long long	entries = (numedges + 1) + (long long)WARP_LEVELS * 2 * (numedges + WARP_LEVELS + 1), bytes;
+
+	free (warp_block);			// what a refused face left
+	warp_block = NULL;
+	warp_count = NULL;
+	bytes = entries * sizeof (vec3_t) + (long long)WARP_LEVELS * (numedges + WARP_LEVELS + 1) * sizeof (float);
+	if (numedges < 0 || (long long)(size_t)bytes != bytes)
+		return NULL;
+	warp_block = malloc ((size_t)bytes);
+	warp_edges = numedges;
+	return (vec3_t *)warp_block;
+}
 
 void BoundPoly (int numverts, float *verts, vec3_t mins, vec3_t maxs)
 {
@@ -58,16 +100,70 @@ void BoundPoly (int numverts, float *verts, vec3_t mins, vec3_t maxs)
 		}
 }
 
-void SubdividePolygon (int numverts, float *verts)
+// the vertexes of the larger of the two halves a cut at these distances makes (dist[numverts] repeats dist[0])
+static int Warp_LargerHalf (int numverts, const float *dist)
 {
-	int			axis, vertnum, c, nfront, nback;
-	vec3_t		mins, maxs, front[64], back[64], centre;
-	float		dist[64], split, frac, s, t, sum_s, sum_t;
-	float		*vert;
+	int		vertnum, nfront = 0, nback = 0;
+
+	for (vertnum = 0; vertnum < numverts; vertnum++)
+	{
+		nfront += dist[vertnum] >= 0;
+		nback += dist[vertnum] <= 0;
+		if (dist[vertnum] != 0 && dist[vertnum + 1] != 0 && (dist[vertnum] > 0) != (dist[vertnum + 1] > 0))
+		{
+			nfront++;
+			nback++;
+		}
+	}
+	return nfront > nback ? nfront : nback;
+}
+
+// a piece small enough: a fan around an added centre vertex, closed by repeating the first rim vertex
+static void Warp_Piece (int numverts, float *verts)
+{
+	int			vertnum, size = sizeof (glpoly_t) + ((numverts - 4) + 2) * VERTEXSIZE * sizeof (float);
+	vec3_t		centre;
+	float		s, t, sum_s, sum_t;
 	glpoly_t	*poly;
 
-	if (numverts > MAX_WARP_VERTS)
-		ri.Sys_Error (ERR_DROP, "numverts = %i", numverts);
+	if (warp_count)
+	{
+		*warp_count += HUNK_BYTES (size);
+		return;
+	}
+	poly = Mod_Alloc (size);
+	poly->next = warpface->polys;
+	warpface->polys = poly;
+	poly->numverts = numverts + 2;
+
+	VectorClear (centre);
+	sum_s = sum_t = 0;
+	for (vertnum = 0; vertnum < numverts; vertnum++, verts += 3)
+	{
+		VectorCopy (verts, poly->verts[vertnum + 1]);
+		s = DotProduct (verts, warpface->texinfo->vecs[0]);
+		t = DotProduct (verts, warpface->texinfo->vecs[1]);
+		sum_s += s;
+		sum_t += t;
+		VectorAdd (centre, verts, centre);
+		poly->verts[vertnum + 1][3] = s;
+		poly->verts[vertnum + 1][4] = t;
+	}
+
+	VectorScale (centre, (1.0 / numverts), poly->verts[0]);
+	poly->verts[0][3] = sum_s / numverts;
+	poly->verts[0][4] = sum_t / numverts;
+
+	memcpy (poly->verts[numverts + 1], poly->verts[1], sizeof (poly->verts[0]));
+}
+
+// the polygon (numverts of verts, with room for the closing copy) cut at level, into pieces
+static void SubdividePolygon (int numverts, float *verts, int level)
+{
+	int			axis, vertnum, c, nfront, nback;
+	vec3_t		mins, maxs, *front, *back;
+	float		*dist, split, frac;
+	float		*vert;
 
 	BoundPoly (numverts, verts, mins, maxs);
 
@@ -79,6 +175,7 @@ void SubdividePolygon (int numverts, float *verts)
 		if (maxs[axis] - split < 8 || split - mins[axis] < 8)
 			continue;
 
+		dist = Warp_Dists (level);
 		for (vertnum = 0, vert = verts + axis; vertnum < numverts; vertnum++, vert += 3)
 			dist[vertnum] = *vert - split;
 
@@ -86,6 +183,12 @@ void SubdividePolygon (int numverts, float *verts)
 		dist[vertnum] = dist[0];
 		VectorCopy (verts, (verts + numverts * 3));
 
+		// a half that outgrows the next level's room: a face no compiler writes
+		if (level + 1 == WARP_LEVELS || Warp_LargerHalf (numverts, dist) > warp_edges + level + 1)
+			ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a warped face is not convex in %s", loadmodel->name);
+
+		front = Warp_Half (level, 0);
+		back = Warp_Half (level, 1);
 		nfront = nback = 0;
 		for (vertnum = 0, vert = verts; vertnum < numverts; vertnum++, vert += 3)
 		{
@@ -112,36 +215,40 @@ void SubdividePolygon (int numverts, float *verts)
 			}
 		}
 
-		SubdividePolygon (nfront, front[0]);
-		SubdividePolygon (nback, back[0]);
+		SubdividePolygon (nfront, front[0], level + 1);
+		SubdividePolygon (nback, back[0], level + 1);
 		return;
 	}
 
-	// small enough: store it as a fan around an added centre vertex, closed by repeating the first rim vertex
-	poly = Hunk_Alloc (sizeof (glpoly_t) + ((numverts - 4) + 2) * VERTEXSIZE * sizeof (float));
-	poly->next = warpface->polys;
-	warpface->polys = poly;
-	poly->numverts = numverts + 2;
+	Warp_Piece (numverts, verts);
+}
 
-	VectorClear (centre);
-	sum_s = sum_t = 0;
-	for (vertnum = 0; vertnum < numverts; vertnum++, verts += 3)
+// the face's vertexes (in GL_WarpPoints' room) are inside the range a warped face's are, as numbers
+static qboolean Warp_InRange (int numverts)
+{
+	const vec3_t	*verts = (const vec3_t *)warp_block;
+	int				i;
+
+	for (i = 0; i < numverts; i++)
+		if (!(fabs (verts[i][0]) <= WARP_RANGE && fabs (verts[i][1]) <= WARP_RANGE && fabs (verts[i][2]) <= WARP_RANGE))
+			return false;
+	return true;
+}
+
+long long GL_WarpBytes (int numverts)
+{
+	long long	bytes = 0;
+
+	// a face cut into pieces of 64 units with a vertex far outside any map would make millions of them: refused when built
+	if (numverts >= 0 && Warp_InRange (numverts))
 	{
-		VectorCopy (verts, poly->verts[vertnum + 1]);
-		s = DotProduct (verts, warpface->texinfo->vecs[0]);
-		t = DotProduct (verts, warpface->texinfo->vecs[1]);
-		sum_s += s;
-		sum_t += t;
-		VectorAdd (centre, verts, centre);
-		poly->verts[vertnum + 1][3] = s;
-		poly->verts[vertnum + 1][4] = t;
+		warp_count = &bytes;
+		SubdividePolygon (numverts, (float *)warp_block, 0);
+		warp_count = NULL;
 	}
-
-	VectorScale (centre, (1.0 / numverts), poly->verts[0]);
-	poly->verts[0][3] = sum_s / numverts;
-	poly->verts[0][4] = sum_t / numverts;
-
-	memcpy (poly->verts[numverts + 1], poly->verts[1], sizeof (poly->verts[0]));
+	free (warp_block);
+	warp_block = NULL;
+	return bytes;
 }
 
 /*
@@ -155,22 +262,19 @@ can be done reasonably.
 */
 void GL_SubdivideSurface (msurface_t *fa)
 {
-	vec3_t		verts[64];
-	int			numverts;
+	vec3_t		*verts;
 	int			i;
 	int			lindex;
 	float		*vec;
 
 	warpface = fa;
-
-	if (fa->numedges > MAX_WARP_VERTS)
-		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a warped face has %i edges in %s (at most %i)", fa->numedges, loadmodel->name,
-			MAX_WARP_VERTS);
+	verts = GL_WarpPoints (fa->numedges);
+	if (!verts)
+		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: not enough memory for a warped face of %s", loadmodel->name);
 
 	//
 	// convert edges back to a normal polygon
 	//
-	numverts = 0;
 	for (i=0 ; i<fa->numedges ; i++)
 	{
 		lindex = loadmodel->surfedges[fa->firstedge + i];
@@ -179,14 +283,15 @@ void GL_SubdivideSurface (msurface_t *fa)
 			vec = loadmodel->vertexes[loadmodel->edges[lindex].v[0]].position;
 		else
 			vec = loadmodel->vertexes[loadmodel->edges[-lindex].v[1]].position;
-		// a face is cut into pieces of 64 units, so a vertex far outside any map (or not a number) would make millions of them
-		if (!(fabs (vec[0]) <= WARP_RANGE && fabs (vec[1]) <= WARP_RANGE && fabs (vec[2]) <= WARP_RANGE))
-			ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a vertex of a warped face is out of range in %s", loadmodel->name);
-		VectorCopy (vec, verts[numverts]);
-		numverts++;
+		VectorCopy (vec, verts[i]);
 	}
+	// a face is cut into pieces of 64 units, so a vertex far outside any map (or not a number) would make millions of them
+	if (!Warp_InRange (fa->numedges))
+		ri.Sys_Error (ERR_DROP, "GL_SubdivideSurface: a vertex of a warped face is out of range in %s", loadmodel->name);
 
-	SubdividePolygon (numverts, verts[0]);
+	SubdividePolygon (fa->numedges, verts[0], 0);
+	free (warp_block);
+	warp_block = NULL;
 }
 
 //=========================================================
@@ -361,28 +466,79 @@ void DrawSkyPolygon (int nump, vec3_t vecs)
 	}
 }
 
+/*
+The sky's clip scratch (mskyclip_t, gl_model.h). A cut by a plane gives each half its vertexes on that side or on the
+plane and a point for each edge that crosses it; the crossings are at most twice the vertexes on the side that has
+fewer, so a half of a polygon of n vertexes has at most 1.5 n, whatever the polygon's shape: each stage holds half its
+input's room more, and one for the closing copy. About 0.9 KB for each vertex of the largest sky polygon.
+*/
+static void SkyClipCaps (int maxverts, long long cap[SKY_STAGES + 1])
+{
+	int		s;
+
+	cap[0] = maxverts + 1LL;
+	for (s = 0; s < SKY_STAGES; s++)
+		cap[s + 1] = cap[s] + cap[s] / 2 + 1;
+}
+
+long long GL_SkyClipBytes (int maxverts)
+{
+	long long	cap[SKY_STAGES + 1], bytes;
+	int			s;
+
+	SkyClipCaps (maxverts, cap);
+	bytes = cap[0] * sizeof (vec3_t);
+	for (s = 0; s < SKY_STAGES; s++)
+		bytes += cap[s] * (sizeof (float) + sizeof (int)) + 2 * cap[s + 1] * sizeof (vec3_t);
+	return bytes;
+}
+
+void GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem)
+{
+	long long	cap[SKY_STAGES + 1];
+	int			s;
+
+	SkyClipCaps (maxverts, cap);
+	clip->input = (vec3_t *)mem;
+	mem += cap[0] * sizeof (vec3_t);
+	for (s = 0; s < SKY_STAGES; s++)
+	{
+		clip->cap[s] = (int)cap[s];
+		clip->dists[s] = (float *)mem;
+		mem += cap[s] * sizeof (float);
+		clip->sides[s] = (int *)mem;
+		mem += cap[s] * sizeof (int);
+		clip->halves[s][0] = (vec3_t *)mem;
+		clip->halves[s][1] = clip->halves[s][0] + cap[s + 1];
+		mem += 2 * cap[s + 1] * sizeof (vec3_t);
+	}
+	clip->cap[SKY_STAGES] = (int)cap[SKY_STAGES];
+}
+
 #define	ON_EPSILON		0.1			// point on plane side epsilon
-#define	MAX_CLIP_VERTS	64
 void ClipSkyPolygon (int nump, vec3_t vecs, int stage)
 {
+	const mskyclip_t	*clip = r_worldmodel->skyscratch;
 	float		*plane, *vert;
 	qboolean	any_front, any_back;
 	float		dist, frac, coord;
-	float		dists[MAX_CLIP_VERTS];
-	int			sides[MAX_CLIP_VERTS];
-	vec3_t		halves[2][MAX_CLIP_VERTS];
+	float		*dists;
+	int			*sides;
+	vec3_t		*halves[2];
 	int			half_count[2];
 	int			vertnum, c;
 
-	if (nump > MAX_CLIP_VERTS - 2)
-		ri.Sys_Error (ERR_DROP, "ClipSkyPolygon: MAX_CLIP_VERTS");
-	if (stage == 6)
+	if (stage == SKY_STAGES)
 	{
 		// inside one cube face
 		DrawSkyPolygon (nump, vecs);
 		return;
 	}
 
+	dists = clip->dists[stage];
+	sides = clip->sides[stage];
+	halves[0] = clip->halves[stage][0];
+	halves[1] = clip->halves[stage][1];
 	any_front = any_back = false;
 	plane = skyclip[stage];
 	for (vertnum = 0, vert = vecs; vertnum < nump; vertnum++, vert += 3)
@@ -456,15 +612,12 @@ R_AddSkySurface
 void R_AddSkySurface (msurface_t *fa)
 {
 	int			i;
-	vec3_t		verts[MAX_CLIP_VERTS];
+	vec3_t		*verts = r_worldmodel->skyscratch->input;
 	glpoly_t	*p;
 
 	// calculate vertex values for sky box
 	for (p=fa->polys ; p ; p=p->next)
 	{
-		if (p->numverts > MAX_CLIP_VERTS - 2)
-			ri.Sys_Error (ERR_DROP, "R_AddSkySurface: a sky face has %i edges in %s (at most %i)", p->numverts, r_worldmodel->name,
-				MAX_CLIP_VERTS - 2);
 		for (i=0 ; i<p->numverts ; i++)
 		{
 			VectorSubtract (p->verts[i], r_origin, verts[i]);

@@ -34,6 +34,7 @@ int		hunkcount;
 byte	*membase;
 int		hunkmaxsize;
 int		cursize;
+static qboolean	hunktry;		// begun by Hunk_TryBegin: committed whole, and an allocation past it is NULL
 
 #define	VIRTUAL_ALLOC
 
@@ -42,6 +43,7 @@ void *Hunk_Begin (int maxsize)
 	// reserve a huge chunk of memory, but don't commit any yet
 	cursize = 0;
 	hunkmaxsize = maxsize;
+	hunktry = false;
 #ifdef VIRTUAL_ALLOC
 	membase = VirtualAlloc (NULL, maxsize, MEM_RESERVE, PAGE_NOACCESS);
 #else
@@ -53,9 +55,15 @@ void *Hunk_Begin (int maxsize)
 	return (void *)membase;
 }
 
+// the hunk of a size read from a file: reserved and committed at once, so that no allocation inside it can fail to commit;
+// an allocation past it is NULL, which refuses the load
 void *Hunk_TryBegin (int maxsize)
 {
-	return Hunk_Begin (maxsize);
+	cursize = 0;
+	hunkmaxsize = maxsize;
+	hunktry = true;
+	membase = VirtualAlloc (NULL, maxsize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	return membase;
 }
 
 void *Hunk_Alloc (int size)
@@ -64,6 +72,14 @@ void *Hunk_Alloc (int size)
 
 	// round to cacheline
 	size = (size+31)&~31;
+
+	if (hunktry)
+	{
+		if (size < 0 || size > hunkmaxsize - cursize)
+			return NULL;
+		cursize += size;
+		return membase + cursize - size;
+	}
 
 #ifdef VIRTUAL_ALLOC
 	// commit pages as needed

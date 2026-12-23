@@ -886,7 +886,8 @@ static int OVL_NodeWater (const cgltf_node *node)
 // what the overlay reads of the map: its faces and texinfo, and the face range of model 0 (the world)
 typedef struct
 {
-	const dface_t	*faces;
+	const byte		*bsp;
+	const bspinfo_t	*info;
 	const texinfo_t	*tinfo;
 	int				nfaces, ntinfo, first0, num0;
 } ovl_bsp_t;
@@ -912,7 +913,8 @@ static int OVL_BspLumps (const byte *bsp, const bspinfo_t *info, ovl_bsp_t *b)
 	}
 	if (lump[2]->count < 1)
 		return OVL_Refuse ("the map has no models lump");
-	b->faces = (const dface_t *)(bsp + lump[0]->fileofs);
+	b->bsp = bsp;
+	b->info = info;
 	b->nfaces = lump[0]->count;
 	b->tinfo = (const texinfo_t *)(bsp + lump[1]->fileofs);
 	b->ntinfo = lump[1]->count;
@@ -951,7 +953,8 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp
 					return OVL_Refuse ("piece '%s': hide_faces is not an array", pc->name);
 				while (J_Elem (&ap, &ev))
 				{
-					int		id;
+					bspface_t	face;
+					int			id;
 
 					if (!J_Int (ev, &id))
 						return OVL_Refuse ("piece '%s': hide_faces holds a value that is not an integer", pc->name);
@@ -959,7 +962,8 @@ static int OVL_PieceKeys (const cgltf_node *node, ovl_piece_t *pc, const ovl_bsp
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is out of range (0..%d)", pc->name, id, b->nfaces - 1);
 					if (id < b->first0 || id >= b->first0 + b->num0)
 						return OVL_Refuse ("piece '%s': hide_faces: face %d belongs to an inline model (doors, lifts: not in this version)", pc->name, id);
-					k = LittleShort (b->faces[id].texinfo);
+					BSP_Face (b->info, b->bsp, id, &face);
+					k = face.texinfo;
 					if (k >= 0 && k < b->ntinfo && (LittleLong (b->tinfo[k].flags) & SURF_SKY))
 						return OVL_Refuse ("piece '%s': hide_faces: face %d is sky (sky faces cannot be hidden)", pc->name, id);
 					// water and translucent faces (warp, trans33, trans66) keep their 1999 pass unless a water piece replaces them
@@ -3789,31 +3793,37 @@ byte *OVL_SlotImage (int p, int k, int *w, int *h)
 	return out;
 }
 
-// the leaves of model 0 a box touches (solid leaves left out)
+// the leaves of model 0 a box touches (solid leaves left out), child 0's before child 1's where it spans a node's plane
 static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const float *maxs, int *cap)
 {
-	while (node->contents == -1)
-	{
-		int		side = BoxOnPlaneSide ((float *)mins, (float *)maxs, node->plane);
+	int		side, top = 0;
 
-		if (side == 1)
-			node = node->children[0];
-		else if (side == 2)
-			node = node->children[1];
-		else
-		{
-			OVL_BoxLeafs (mod, node->children[0], mins, maxs, cap);
-			node = node->children[1];
-		}
-	}
-	if (node->contents == CONTENTS_SOLID || ((mleaf_t *)node)->cluster < 0)
-		return;
-	if (ovl.nleafs == *cap)
+	for (;;)
 	{
-		*cap = *cap ? *cap * 2 : 8192;
-		ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_BoxLeafs");
+		while (node->contents == -1)
+		{
+			side = BoxOnPlaneSide ((float *)mins, (float *)maxs, node->plane);
+			if (side != 1 && side != 2)
+			{
+				if (top > mod->nodedepth)
+					ri.Sys_Error (ERR_DROP, "OVL_BoxLeafs: the walk's stack is full");
+				mod->walk[top++].node = node->children[1];
+			}
+			node = node->children[side == 2];
+		}
+		if (node->contents != CONTENTS_SOLID && ((mleaf_t *)node)->cluster >= 0)
+		{
+			if (ovl.nleafs == *cap)
+			{
+				*cap = *cap ? *cap * 2 : 8192;
+				ovl.leafs = (int *)R_Realloc (ovl.leafs, *cap * sizeof(int), "OVL_BoxLeafs");
+			}
+			ovl.leafs[ovl.nleafs++] = (int)((mleaf_t *)node - mod->leafs);
+		}
+		if (!top)
+			return;
+		node = mod->walk[--top].node;
 	}
-	ovl.leafs[ovl.nleafs++] = (int)((mleaf_t *)node - mod->leafs);
 }
 
 // a leaf into the list of the surface being built (from ovl.leafs[first]), once
@@ -4417,34 +4427,53 @@ int OVL_Bloom (float *v)
 	return 1;
 }
 
+// OVL_RayFrac: its piece of the segment cut at frac of its length; the near part stays in piece, the far part, with the
+// node on that side, goes into rest
+static void OVL_RayCut (mwalk_t *piece, mwalk_t *rest, mnode_t *node, float frac)
+{
+	int		k;
+
+	*rest = *piece;
+	rest->node = node;
+	for (k = 0; k < 3; k++)
+		rest->start[k] = piece->end[k] = piece->start[k] + frac * (piece->end[k] - piece->start[k]);
+	rest->frac[0] = piece->frac[1] = piece->frac[0] + frac * (piece->frac[1] - piece->frac[0]);
+}
+
 /*
 The lights of rippled water, per surface at load: up to OVL_WLIGHTS of the overlay's lights, nearest first, that are in front of the
 surface and that the map does not block (a segment from a point of the surface, the centroid or a vertex, lifted 0.5 unit, to the light that
 enters no solid leaf of the BSP, or enters it less than OVL_WSUNK units before the light: a lamp sunk into an old wall). Assumed: the BSP
 stands in for the overlay's own walls (there is no ray test against the overlay), which is right where the overlay follows the old rooms.
 */
-static float OVL_RayFrac (const mnode_t *node, const float *p1, const float *p2, float f1, float f2)
+static float OVL_RayFrac (model_t *mod, const mnode_t *node, const float *p1, const float *p2, float f1, float f2)
 {
-	float	d1, d2, frac, mid[3], fm, f;
-	int		side, k;
+	mwalk_t	piece = { NULL, 0, NULL, { p1[0], p1[1], p1[2] }, { p2[0], p2[1], p2[2] }, { f1, f2 } };
+	float	d1, d2, f;
+	int		top = 0;
 
-	if (node->contents != -1)
-		return (node->contents & CONTENTS_SOLID) ? f1 : 2.0f;	// a leaf: solid at f1, else nothing on this piece of the segment
-	d1 = DotProduct (p1, node->plane->normal) - node->plane->dist;
-	d2 = DotProduct (p2, node->plane->normal) - node->plane->dist;
-	if (d1 >= 0 && d2 >= 0)
-		return OVL_RayFrac (node->children[0], p1, p2, f1, f2);
-	if (d1 < 0 && d2 < 0)
-		return OVL_RayFrac (node->children[1], p1, p2, f1, f2);
-	frac = d1 / (d1 - d2);
-	for (k = 0; k < 3; k++)
-		mid[k] = p1[k] + frac * (p2[k] - p1[k]);
-	fm = f1 + frac * (f2 - f1);
-	side = d1 < 0;
-	f = OVL_RayFrac (node->children[side], p1, mid, f1, fm);
-	if (f <= 1.0f)
-		return f;
-	return OVL_RayFrac (node->children[!side], mid, p2, fm, f2);
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf: solid at the piece's start, else nothing on the piece; then the far piece pending last
+			f = (node->contents & CONTENTS_SOLID) ? piece.frac[0] : 2.0f;
+			if (f <= 1.0f || !top)
+				return f;
+			piece = mod->walk[--top];
+			node = piece.node;
+			continue;
+		}
+		d1 = DotProduct (piece.start, node->plane->normal) - node->plane->dist;
+		d2 = DotProduct (piece.end, node->plane->normal) - node->plane->dist;
+		if ((d1 >= 0) != (d2 >= 0))
+		{
+			if (top > mod->nodedepth)
+				ri.Sys_Error (ERR_DROP, "OVL_RayFrac: the walk's stack is full");
+			OVL_RayCut (&piece, &mod->walk[top++], node->children[d1 >= 0], d1 / (d1 - d2));
+		}
+		node = node->children[d1 < 0];
+	}
 }
 
 // the first solid fraction of the segment p1..p2 in the world BSP, > 1 when none
@@ -4452,7 +4481,7 @@ float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2)
 {
 	if (mod->submodels[0].headnode < 0)		// a world that is a single leaf has no nodes
 		return (mod->leafs[-1 - mod->submodels[0].headnode].contents & CONTENTS_SOLID) ? 0.0f : 2.0f;
-	return OVL_RayFrac (mod->nodes + mod->submodels[0].headnode, p1, p2, 0, 1);
+	return OVL_RayFrac (mod, mod->nodes + mod->submodels[0].headnode, p1, p2, 0, 1);
 }
 
 // the highest overlay surface straight below p within maxdown units (its height, water or not, its piece's name)
@@ -4588,7 +4617,7 @@ static void OVL_WaterLights (model_t *mod)
 					a[k] = (v < 0 ? c[k] : p->verts[v][k]) + 0.5f * nrm[k];
 				VectorSubtract (l->pos, a, d);
 				len = (float)sqrt (DotProduct (d, d));
-				f = OVL_RayFrac (mod->nodes, a, l->pos, 0, 1);
+				f = OVL_RayFrac (mod, mod->nodes, a, l->pos, 0, 1);
 				if (f > 1.0f || (1.0f - f) * len < OVL_WSUNK)
 					seen = 1;
 			}
@@ -5629,30 +5658,33 @@ void OVL_Frame (void)
 // R_MarkLights' walk (gl_light.c) for one light, recording the leaves it reaches instead of marking node surfaces
 static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 {
-	int		leafIndex;
+	int		leafIndex, top = 0;
+	float	planeDist;
 
-	while (node->contents == -1)
+	for (;;)
 	{
-		float	planeDist = DotProduct (dlight->origin, node->plane->normal) - node->plane->dist;
-
-		if (planeDist > dlight->intensity)
-			node = node->children[0];
-		else if (planeDist < -dlight->intensity)
-			node = node->children[1];
-		else
+		while (node->contents == -1)
 		{
-			OVL_LightLeafs (dlight, lightBit, node->children[0]);
-			node = node->children[1];
+			planeDist = DotProduct (dlight->origin, node->plane->normal) - node->plane->dist;
+			if (!(planeDist > dlight->intensity) && !(planeDist < -dlight->intensity))
+			{
+				if (top > ovl.model->nodedepth)
+					ri.Sys_Error (ERR_DROP, "OVL_LightLeafs: the walk's stack is full");
+				ovl.model->walk[top++].node = node->children[1];
+			}
+			node = node->children[planeDist < -dlight->intensity];
 		}
+		leafIndex = (int)((mleaf_t *)node - ovl.model->leafs);
+		if (ovl.leafframe[leafIndex] != r_framecount)
+		{
+			ovl.leafframe[leafIndex] = r_framecount;
+			ovl.leafbits[leafIndex] = 0;
+		}
+		ovl.leafbits[leafIndex] |= lightBit;
+		if (!top)
+			return;
+		node = ovl.model->walk[--top].node;
 	}
-
-	leafIndex = (int)((mleaf_t *)node - ovl.model->leafs);
-	if (ovl.leafframe[leafIndex] != r_framecount)
-	{
-		ovl.leafframe[leafIndex] = r_framecount;
-		ovl.leafbits[leafIndex] = 0;
-	}
-	ovl.leafbits[leafIndex] |= lightBit;
 }
 
 // the frame's dynamic lights of the hostless surfaces: the leaves each light reaches (one-surface lights are left out: they light the

@@ -26,7 +26,6 @@ from loaders.formats import bsp
 
 NAME = r"maps/c\d+\.bsp"  # the renderer's messages name the file
 INT_MAX, INT_MIN = 0x7FFFFFFF, -0x80000000
-BOTH_REFUSE = "the collision loader refuses the map in 1.21 too"
 
 
 def loads(
@@ -82,14 +81,8 @@ def vertex_cases() -> Iterator[Case]:
     yield loads("bsp.vert.count_max", "BSP-VERT-01", f"{bsp.MAX_MAP_VERTS} vertexes, the most", most)
     over = base()
     pad(over, bsp.LUMP_VERTEXES, bsp.MAX_MAP_VERTS + 1, ZERO_VERTEX)
-    yield refuses(
-        "bsp.vert.count_over",
-        "BSP-VERT-01",
-        f"{bsp.MAX_MAP_VERTS + 1} vertexes, one more than Quake II's limit",
-        over,
-        rf"too many vertexes in {NAME}: {bsp.MAX_MAP_VERTS + 1}",
-        was="accept",
-        known="D-4",
+    yield loads(
+        "bsp.vert.count_over", "BSP-VERT-01", f"{bsp.MAX_MAP_VERTS + 1} vertexes, one more than Quake II's limit", over
     )
 
 
@@ -99,14 +92,8 @@ def edge_cases() -> Iterator[Case]:
     yield loads("bsp.edge.count_max", "BSP-EDGE-01", f"{bsp.MAX_MAP_EDGES} edges, the most", most)
     over = base()
     pad(over, bsp.LUMP_EDGES, bsp.MAX_MAP_EDGES + 1, struct.pack("<2H", 0, 0))
-    yield refuses(
-        "bsp.edge.count_over",
-        "BSP-EDGE-01",
-        f"{bsp.MAX_MAP_EDGES + 1} edges, one more than Quake II's limit",
-        over,
-        rf"too many edges in {NAME}: {bsp.MAX_MAP_EDGES + 1}",
-        was="accept",
-        known="D-4",
+    yield loads(
+        "bsp.edge.count_over", "BSP-EDGE-01", f"{bsp.MAX_MAP_EDGES + 1} edges, one more than Quake II's limit", over
     )
     none = base()
     none.edges, none.surfedges = [], [0]
@@ -152,13 +139,8 @@ def surfedge_cases() -> Iterator[Case]:
     yield loads("bsp.se.count_max", "BSP-SE-01", f"{bsp.MAX_MAP_SURFEDGES - 1} surfedges, the most", most)
     over = base()
     pad(over, bsp.LUMP_SURFEDGES, bsp.MAX_MAP_SURFEDGES, struct.pack("<i", 1))
-    yield refuses(
-        "bsp.se.count_limit",
-        "BSP-SE-01",
-        f"{bsp.MAX_MAP_SURFEDGES} surfedges: Quake II's limit is not reached",
-        over,
-        rf"too many surfedges in {NAME}: {bsp.MAX_MAP_SURFEDGES}",
-        was="drop",
+    yield loads(
+        "bsp.se.count_limit", "BSP-SE-01", f"{bsp.MAX_MAP_SURFEDGES} surfedges, Quake II's limit", over, was="drop"
     )
     none = bsp.bare()
     none.surfedges = []
@@ -206,15 +188,7 @@ def lighting_cases() -> Iterator[Case]:
         yield loads(f"bsp.lit.size_{label}", "BSP-LIT-01", f"{size} bytes of lighting (the face uses 3 of them)", b)
     over = base()
     over.lighting = b"\x80" * (4 * bsp.MAX_MAP_LIGHTING + 1)
-    yield refuses(
-        "bsp.lit.size_over",
-        "BSP-LIT-01",
-        "one byte more than four times Quake II's lighting limit",
-        over,
-        rf"too many lighting bytes in {NAME}: {4 * bsp.MAX_MAP_LIGHTING + 1}",
-        was="accept",
-        known="D-4",
-    )
+    yield loads("bsp.lit.size_over", "BSP-LIT-01", "one byte more than four times Quake II's lighting limit", over)
 
 
 def unlit_cases() -> Iterator[Case]:
@@ -248,15 +222,7 @@ def plane_cases() -> Iterator[Case]:
     yield loads("bsp.plane.count_max", "BSP-PLANE-01", f"{bsp.MAX_MAP_PLANES} planes, the most", most)
     over = base()
     over.planes += [bsp.Plane([0.0, 0.0, 1.0], float(i), bsp.PLANE_Z) for i in range(bsp.MAX_MAP_PLANES - 1)]
-    yield refuses(
-        "bsp.plane.count_over",
-        "BSP-PLANE-01",
-        f"{bsp.MAX_MAP_PLANES + 1} planes",
-        over,
-        rf"too many planes in {NAME}: {bsp.MAX_MAP_PLANES + 1}",
-        was="accept",
-        why=BOTH_REFUSE,
-    )
+    yield loads("bsp.plane.count_over", "BSP-PLANE-01", f"{bsp.MAX_MAP_PLANES + 1} planes", over)
     none = base()
     none.planes = []
     yield refuses(
@@ -314,15 +280,7 @@ def texinfo_count_cases() -> Iterator[Case]:
     over = base()
     for _ in range(bsp.MAX_MAP_TEXINFO):
         bsp.add_texinfo(over)
-    yield refuses(
-        "bsp.texinfo.count_over",
-        "BSP-TI-01",
-        f"{bsp.MAX_MAP_TEXINFO + 1} texinfo",
-        over,
-        rf"too many texinfo in {NAME}: {bsp.MAX_MAP_TEXINFO + 1}",
-        was="accept",
-        why=BOTH_REFUSE,
-    )
+    yield loads("bsp.texinfo.count_over", "BSP-TI-01", f"{bsp.MAX_MAP_TEXINFO + 1} texinfo", over)
 
 
 def texinfo_flag_cases() -> Iterator[Case]:
@@ -801,15 +759,7 @@ def leaf_face_cases() -> Iterator[Case]:
     yield loads("bsp.leafface.count_max", "BSP-LF-01", f"{bsp.MAX_MAP_LEAFFACES} leaf faces", most)
     over = base()
     over.leaffaces = [0] * (bsp.MAX_MAP_LEAFFACES + 1)
-    yield refuses(
-        "bsp.leafface.count_over",
-        "BSP-LF-01",
-        f"{bsp.MAX_MAP_LEAFFACES + 1} leaf faces",
-        over,
-        rf"too many leaf faces in {NAME}: {bsp.MAX_MAP_LEAFFACES + 1}",
-        was="accept",
-        known="D-4",
-    )
+    yield loads("bsp.leafface.count_over", "BSP-LF-01", f"{bsp.MAX_MAP_LEAFFACES + 1} leaf faces", over)
     last = base()
     bsp.add_quad(last, 2, 2, lightofs=0)
     bsp.pack_lighting(last)
@@ -872,15 +822,10 @@ def visibility_cases() -> Iterator[Case]:
     yield loads("bsp.vis.size_limit", "BSP-VIS-01", f"{bsp.MAX_MAP_VISIBILITY} bytes of visibility", full)
     big = base()
     big.visibility = bsp.visibility(1, data=b"\xff" * (bsp.MAX_MAP_VISIBILITY - table + 1))
-    yield refuses(
-        "bsp.vis.size_over",
-        "BSP-VIS-01",
-        f"{bsp.MAX_MAP_VISIBILITY + 1} bytes of visibility",
-        big,
-        rf"too many visibility bytes in {NAME}: {bsp.MAX_MAP_VISIBILITY + 1}",
-        was="accept",
-        why=BOTH_REFUSE,
-    )
+    yield loads("bsp.vis.size_over", "BSP-VIS-01", f"{bsp.MAX_MAP_VISIBILITY + 1} bytes of visibility", big)
+    over = base()
+    over.visibility = bsp.visibility(bsp.MAX_MAP_LEAFS + 1)
+    yield loads("bsp.vis.count_over_max", "BSP-VIS-01", f"{bsp.MAX_MAP_LEAFS + 1} clusters", over)
     for n in (1, 2, 3):
         b = base()
         b.visibility = b"\0" * n
@@ -896,7 +841,6 @@ def visibility_cases() -> Iterator[Case]:
     for label, count, raw in (
         ("negative", -1, struct.pack("<i", -1) + b"\xff" * 8),
         ("more_than_fit", 2, struct.pack("<i", 2) + struct.pack("<2i", 12, 12) + b"\xff"),
-        ("over_max", bsp.MAX_MAP_LEAFS + 1, bsp.visibility(bsp.MAX_MAP_LEAFS + 1)),
     ):
         b = base()
         b.visibility = raw
@@ -965,20 +909,29 @@ def leaf_cluster_cases() -> Iterator[Case]:
 
 
 def leaf_area_cases() -> Iterator[Case]:
-    for area in (0, 1, bsp.MAX_MAP_AREAS - 1):
+    """a leaf's area is one of the map's areas (below the areas lump's count), as the collision loader has it"""
+    for area in (0, 1, bsp.MAX_MAP_AREAS - 1, bsp.MAX_MAP_AREAS + 44):
         b = base()
+        b.areas = [bsp.Area(0, 0)] * (area + 1)
         b.leafs[1].area = area
-        yield loads(f"bsp.leaf.area_{area}", "BSP-LEAF-02", f"a leaf in area {area}", b)
-    for label, area in (("max", bsp.MAX_MAP_AREAS), ("32767", 32767), ("minus_1", -1), ("int16_min", -32768)):
+        yield loads(f"bsp.leaf.area_{area}", "BSP-LEAF-02", f"a leaf in area {area} of {area + 1}", b)
+    for label, area, was in (
+        ("count", 1, "accept"),
+        ("max", bsp.MAX_MAP_AREAS, "accept-unsafe"),
+        ("32767", 32767, "accept-unsafe"),
+        ("minus_1", -1, "accept-unsafe"),
+        ("int16_min", -32768, "accept-unsafe"),
+    ):
         b = base()
         b.leafs[1].area = area
         yield refuses(
             f"bsp.leaf.area_{label}",
             "BSP-LEAF-02",
-            f"a leaf in area {area}",
+            f"a leaf in area {area} of 1",
             b,
             rf"bad area number {area} of leaf 1 in {NAME}",
-            was="accept-unsafe",
+            was=was,
+            why="an area the map does not have, which the collision loader refuses too" if was == "accept" else "",
         )
 
 
@@ -1018,17 +971,16 @@ def node_tree_cases() -> Iterator[Case]:
     yield loads(
         "bsp.node.depth_limit",
         "BSP-NODE-02",
-        f"a node with {bsp.MAX_NODE_DEPTH} ancestors, the most",
+        f"a node with {bsp.MAX_NODE_DEPTH} ancestors",
         deep,
     )
     deeper = base()
     bsp.node_chain(deeper, bsp.MAX_NODE_DEPTH + 2)
-    yield refuses(
+    yield loads(
         "bsp.node.depth_over",
         "BSP-NODE-02",
-        f"a node with {bsp.MAX_NODE_DEPTH + 1} ancestors",
+        f"a node with {bsp.MAX_NODE_DEPTH + 1} ancestors: the tree's depth has no limit",
         deeper,
-        rf"the nodes of {NAME} are not a tree",
         was="accept-unsafe",
     )
     shapes = {
@@ -1131,33 +1083,53 @@ def ngon_points(n: int, radius: float = 64.0, at: tuple[float, float] = (0.0, 0.
     ]
 
 
+def zigzag_points(n: int) -> list[list[float]]:
+    """n vertexes (n even) on the plane z = 0, on alternate sides of the line x = 64 and climbing in y: every edge but
+    the last crosses the line, which is where a warped face this wide is cut first"""
+    return [[10.0 if i % 2 == 0 else 118.0, 8.0 * i, 0.0] for i in range(n)]
+
+
+def huge_warp_map(faces: int) -> bsp.Bsp:
+    """base() with a warped square 32000 units across, which GL_SubdivideSurface cuts into 250,000 pieces of 64 units,
+    held by `faces` faces"""
+    b = base()
+    tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+    face = bsp.add_polygon(
+        b,
+        [[-16000.0, -16000.0, 0.0], [-16000.0, 16000.0, 0.0], [16000.0, 16000.0, 0.0], [16000.0, -16000.0, 0.0]],
+        texinfo=tex,
+    )
+    b.faces += [b.faces[face]] * (faces - 1)
+    return b
+
+
 def warp_cases() -> Iterator[Case]:
     """a warped face is cut into pieces of 64 units: how many edges it may have (BSP-WARP-01), where its vertexes may be
     (BSP-WARP-02)"""
-    for n, ok, was in (
-        (3, True, "accept"),
-        (60, True, "accept"),
-        (61, False, "drop"),
-        (64, False, "drop"),
-        (65, False, "accept-unsafe"),
-        (100, False, "accept-unsafe"),
-        (1000, False, "accept-unsafe"),
+    for n, was in (
+        (3, "accept"),
+        (60, "accept"),
+        (61, "drop"),
+        (64, "drop"),
+        (65, "accept-unsafe"),
+        (1000, "accept-unsafe"),
     ):
         b = base()
         tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
         bsp.add_polygon(b, ngon_points(n), texinfo=tex)
-        doc = f"a warped face of {n} edges"
-        if ok:
-            yield loads(f"bsp.warp.edges_{n}", "BSP-WARP-01", doc, b)
-        else:
-            yield refuses(
-                f"bsp.warp.edges_{n}",
-                "BSP-WARP-01",
-                doc,
-                b,
-                rf"GL_SubdivideSurface: a warped face has {n} edges in {NAME}",
-                was=was,
-            )
+        yield loads(f"bsp.warp.edges_{n}", "BSP-WARP-01", f"a warped face of {n} edges: no limit", b, was=was)
+    zigzag = base()
+    tex = bsp.add_texinfo(zigzag, "gen/warp", flags=bsp.SURF_WARP)
+    bsp.add_polygon(zigzag, zigzag_points(12), texinfo=tex)
+    yield refuses(
+        "bsp.warp.not_convex",
+        "BSP-WARP-01",
+        "a warped face whose 12 vertexes are on alternate sides of the line it is cut at: a half outgrows a convex one",
+        zigzag,
+        rf"GL_SubdivideSurface: a warped face is not convex in {NAME}",
+        was="accept",
+        why="a damaged face: no compiler writes one, and its pieces would not fit the room a convex face's have",
+    )
     for label, centre, ok in (
         ("near", 100.0, True),
         ("beyond_9999", 12000.0, True),
@@ -1197,6 +1169,66 @@ def warp_cases() -> Iterator[Case]:
             rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}",
             was="hang",
         )
+
+
+def qbsp_cases() -> Iterator[Case]:
+    """the QBSP layout: a map loads as its IBSP form does, and counts past 65,535 that only its 32-bit fields number"""
+    yield loads("bsp.qbsp.base", "BSP-HDR-01", "base() in the QBSP layout", bsp.widen(base()))
+    many = bsp.widen(bsp.minimal())
+    bsp.fill(many, bsp.LUMP_FACES, 70000)
+    many.leaffaces = [69999]
+    yield loads("bsp.qbsp.faces_70000", "BSP-LF-01", "70,000 faces, a leaf's face the last of them", many)
+    yield walked(
+        "bsp.qbsp.walk_chain_1500",
+        "a room cut by 1500 planes in a chain, in the QBSP layout",
+        bsp.parse(gen_bsp.deep_chain(1500, qbsp=True)),
+    )
+
+
+def bspx_cases() -> Iterator[Case]:
+    """a BSPX directory after the lumps is not read: a map with one, or with a damaged one, is the map without it"""
+    good = base()
+    good.bspx = [(b"LMSHIFT", bytes([4]) * 8), (b"FACENORMALS", bytes(16))]
+    yield loads("bsp.bspx.good", "BSP-LUMP-06", "a map with a BSPX directory of two lumps", good)
+    plain = base()
+    data = plain.build()
+    data += bytes(-len(data) % 4) + b"BSPX" + struct.pack("<i", 1000)
+    yield Case(
+        "bsp.bspx.damaged",
+        "BSP-LUMP-06",
+        "a BSPX directory of 1000 entries in 4 bytes",
+        data,
+        Ok(),
+        "accept",
+        bsp=plain,
+    )
+
+
+def polygon_cases() -> Iterator[Case]:
+    """the room of a 200-edge sky ceiling and a 200-edge warped floor (the generated map gen_polys)"""
+    yield loads(
+        "bsp.warp.polygon_room_200",
+        "BSP-WARP-01",
+        "a sky face and a warped face of 200 edges",
+        bsp.parse(gen_bsp.polygon_room(200)),
+        was="drop",
+    )
+
+
+def memory_cases() -> Iterator[Case]:
+    """the map's memory is reserved from its counts before anything is built: the pieces of a warped face are counted by
+    cutting it first; a map whose memory passes INT_MAX bytes is refused, not the program ended"""
+    yield loads(
+        "bsp.memory.warp_pieces", "BSP-WARP-02", "a warped face cut into 250,000 pieces (48 MB)", huge_warp_map(1)
+    )
+    yield refuses(
+        "bsp.memory.past_int_max",
+        "BSP-WARP-02",
+        "45 warped faces of 250,000 pieces each: more than 2 GB of pieces",
+        huge_warp_map(45),
+        rf"not enough memory for map {NAME}",
+        was="fatal",
+    )
 
 
 def node_claim_cases() -> Iterator[Case]:
@@ -1241,15 +1273,7 @@ def model_count_cases() -> Iterator[Case]:
     yield refuses("bsp.model.count_none", "BSP-MOD-01", "no models", none, rf"no models in {NAME}", was="accept-unsafe")
     over = base()
     over.models = [over.models[0]] * (bsp.MAX_MAP_MODELS + 1)
-    yield refuses(
-        "bsp.model.count_over",
-        "BSP-MOD-01",
-        f"{bsp.MAX_MAP_MODELS + 1} models",
-        over,
-        rf"too many models in {NAME}: {bsp.MAX_MAP_MODELS + 1}",
-        was="accept",
-        why=BOTH_REFUSE,
-    )
+    yield loads("bsp.model.count_over", "BSP-MOD-01", f"{bsp.MAX_MAP_MODELS + 1} models", over)
 
 
 def model_range_cases() -> Iterator[Case]:
@@ -1331,6 +1355,10 @@ def cases() -> Iterator[Case]:
         node_face_cases,
         node_claim_cases,
         warp_cases,
+        memory_cases,
+        qbsp_cases,
+        bspx_cases,
+        polygon_cases,
         model_count_cases,
         model_range_cases,
     ):

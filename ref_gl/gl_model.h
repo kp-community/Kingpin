@@ -90,7 +90,7 @@ typedef struct
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
 typedef struct
 {
-	unsigned short	v[2];
+	int				v[2];
 	unsigned int	cachededgeoffset;
 } medge_t;
 
@@ -156,8 +156,8 @@ typedef struct msurface_s
 	int			firstedge;	// look up in model->surfedges[], negative numbers
 	int			numedges;	// are backwards edges
 
-	short		texturemins[2];
-	short		extents[2];
+	int			texturemins[2];
+	int			extents[2];
 
 	int			light_s, light_t;	// gl lightmap coordinates
 	int			dlight_s, dlight_t; // gl lightmap coordinates for dynamic lightmaps
@@ -197,8 +197,8 @@ typedef struct mnode_s
 	cplane_t	*plane;
 	struct mnode_s	*children[2];	
 
-	unsigned short		firstsurface;
-	unsigned short		numsurfaces;
+	int			firstsurface;
+	int			numsurfaces;
 } mnode_t;
 
 
@@ -306,6 +306,12 @@ typedef struct model_s
 
 	dvis_t		*vis;
 	int			vissize;		// bytes of vis
+	// three rows of the clusters (vis->numclusters + 31) >> 5 four-byte words long, from the map's memory (none without
+	// vis): every cluster visible, Mod_DecompressVis's row, and Mod_ViewPVS's row of two clusters
+	byte		*novis, *pvsrow, *mergedpvs;
+
+	struct mskyclip_s	*skyscratch;	// the scratch of the sky's clip (gl_warp.c) for the map's sky polygons, from the
+										// map's memory; NULL without sky faces
 
 	byte		*lightdata;
 	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes
@@ -333,6 +339,34 @@ byte	*Mod_ClusterPVS (int cluster, model_t *model);
 byte	*Mod_ViewPVS (int cluster, int cluster2, model_t *model);	// the row of the clusters visible from cluster, merged with cluster2's when they differ
 
 void	Mod_Modellist_f (void);
+
+// the bytes Hunk_Alloc takes for size bytes: whole cache lines
+#define	HUNK_BYTES(size)	(((long long)(size) + 31) & ~31LL)
+void	*Mod_Alloc (int size);		// the map's hunk while a map loads: refuses the map past the reservation
+
+// The sky's clip (gl_warp.c, ClipSkyPolygon), sized at load for the map's largest sky polygon: stage s cuts a polygon of
+// at most cap[s] - 1 vertexes by a plane into halves of at most cap[s + 1] - 1, the last entry of each kept for the copy
+// of its first vertex that closes it.
+#define	SKY_STAGES	6
+typedef struct mskyclip_s
+{
+	int			cap[SKY_STAGES + 1];
+	vec3_t		*input;						// stage 0's polygon (R_AddSkySurface)
+	float		*dists[SKY_STAGES];
+	int			*sides[SKY_STAGES];
+	vec3_t		*halves[SKY_STAGES][2];		// the polygons of stage s + 1
+} mskyclip_t;
+long long	GL_SkyClipBytes (int maxverts);		// the hunk bytes of the scratch for polygons of maxverts vertexes
+void		GL_SkyClipSet (mskyclip_t *clip, int maxverts, byte *mem);	// the scratch laid out in mem
+
+// A warped face is cut by GL_SubdivideSurface (gl_warp.c) in at most WARP_LEVELS levels, into pieces whose polygons have
+// at most numedges + WARP_LEVELS + 1 vertexes (with the centre and the closing copy). GL_WarpPoints gives room for a
+// face's vertexes in the order of its edges, and for its cuts (NULL: no memory); GL_WarpBytes, the hunk bytes the pieces
+// of the numverts vertexes put there take (0 for a face that is refused when it is built: numverts below 0, a vertex out
+// of range), and gives the room back.
+#define	WARP_LEVELS	40
+vec3_t		*GL_WarpPoints (int numedges);
+long long	GL_WarpBytes (int numverts);
 
 void	Mod_FreeAll (void);
 void	Mod_Shutdown (void);

@@ -815,6 +815,7 @@ static void Run_Draw (const char *file)
 
 	Restart ();
 	Map_Load (file);
+	re.SetSky ("gen");		// as the client names the map's sky; the harness has no sky pictures, so they are the renderer's own
 	for (num = 0; num + 1 < r_worldmodel->numsubmodels && num < DRAW_MODELS; num++)
 	{
 		snprintf (name, sizeof (name), "*%d", num + 1);

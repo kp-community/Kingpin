@@ -13,16 +13,59 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// gl_bsp.h: the renderer's map decoder (gl_bsp.c). Needs bsplump.h first.
+// gl_bsp.h: the renderer's map decoder (gl_bsp.c). The bytes of a map file, IBSP or QBSP, and its header's facts in;
+// its records out as plain values in native byte order, each checked against the counts of the lumps it numbers. It
+// allocates nothing and prints nothing: a function that finds a record not sound returns false (or -1) with the
+// refusal, which names the file, in the map's error. Needs bsplump.h first.
 #ifndef GL_BSP_H
 #define GL_BSP_H
 
-extern byte	*mod_base;					// the file of the map being loaded
+#define RBSP_ERRORLEN	256
 
-// the items of a lump of the map being loaded; a lump that is not inside the file, not whole or holds more than max
-// items (what: of these) refuses the map
-void	*Mod_LumpItems (const bsplump_t *l, int max, const char *what, int *count);
-// frees the copy Mod_LumpItems made of a lump, if any (a refused load leaves it)
-void	Mod_FreeLumpCopy (void);
+// a map file being decoded
+typedef struct
+{
+	const byte	*data;
+	int			length;
+	const char	*name;					// the file's name, which the refusals give
+	bspinfo_t	info;					// the header's facts, in the file's layout
+	qboolean	vis;					// the map has a visibility lump
+	int			numclusters;			// its cluster count (0 without one)
+	char		error[RBSP_ERRORLEN];	// the refusal of the last function that returned false or -1
+} rbsp_t;
+
+// The file's header and the checks of the whole file: its length, its version, every lump the renderer reads inside the
+// file and a whole number of records, the counts that may not be 0, and the visibility's table of rows.
+qboolean	RBSP_Open (rbsp_t *map, const void *data, int length, const char *name);
+
+// The node tree: every child inside its lump, no node the child of two nodes, and one tree under node 0 with no cycle.
+// parent: an entry for each node, which this fills (-1: none). The tree's depth, the most nodes on a path from a node
+// with no parent down to a leaf, or -1.
+int			RBSP_TreeDepth (rbsp_t *map, int *parent);
+
+// Record i of a lump (0 <= i < its count), checked against the counts of the lumps it numbers.
+void		RBSP_Vertex (const rbsp_t *map, int i, vec3_t out);
+qboolean	RBSP_Edge (rbsp_t *map, int i, bspedge_t *out);
+qboolean	RBSP_Surfedge (rbsp_t *map, int i, int *edge);
+void		RBSP_Plane (const rbsp_t *map, int i, dplane_t *out);
+qboolean	RBSP_Texinfo (rbsp_t *map, int i, texinfo_t *out);		// texture: as long as its field, not ended by a zero
+qboolean	RBSP_Face (rbsp_t *map, int i, bspface_t *out);
+qboolean	RBSP_LeafFace (rbsp_t *map, int i, int *face);
+qboolean	RBSP_Leaf (rbsp_t *map, int i, bspleaf_t *out);
+qboolean	RBSP_Node (rbsp_t *map, int i, bspnode_t *out);			// its children: RBSP_TreeDepth checks them
+void		RBSP_Model (const rbsp_t *map, int i, dmodel_t *out);
+
+// a lump of bytes (lighting, visibility) as the file holds it
+const byte	*RBSP_Bytes (const rbsp_t *map, int lump, int *length);
+
+// Before the faces are checked, for sizing what they will take: a face's edge count and its texinfo's flags (-1: its
+// texinfo is not in the texinfo lump, or its edge count is below 0), and its vertexes in its edges' order, an edge 0 or
+// one used backwards giving its second vertex (the count, or -1 for a face whose edges or vertexes are not in their
+// lumps, or that has more than max).
+int			RBSP_FaceShape (const rbsp_t *map, int i, int *flags);
+int			RBSP_FacePoints (const rbsp_t *map, int i, vec3_t *out, int max);
+
+// the BSPX directory after the lumps, as BSP_ReadBspx reads it
+int			RBSP_Bspx (const rbsp_t *map, bspxlump_t *out, int max);
 
 #endif

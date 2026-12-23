@@ -37,9 +37,10 @@ them.
 
 int		hunkcount;
 
-static byte	*membase;
-static int	hunkmaxsize;
-static int	cursize;
+static byte		*membase;
+static int		hunkmaxsize;
+static int		cursize;
+static qboolean	hunktry;		// begun by Hunk_TryBegin: an allocation past it is NULL, which refuses the load
 
 typedef struct
 {
@@ -50,42 +51,40 @@ typedef struct
 static hunkmap_t	*hunkmaps;
 static int			numhunkmaps, maxhunkmaps;
 
-void *Hunk_Begin (int maxsize)
+// the reservation of maxsize bytes, kept in the table; NULL when it cannot be made
+void *Hunk_TryBegin (int maxsize)
 {
 	void	*p;
 
 	cursize = 0;
 	hunkmaxsize = maxsize;
-	p = mmap (NULL, (size_t)maxsize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	if (p == MAP_FAILED)
-		Sys_Error ("Hunk_Begin: cannot reserve %i bytes: %s", maxsize, strerror (errno));
-	membase = p;
-
+	hunktry = true;
+	membase = NULL;
 	if (numhunkmaps == maxhunkmaps)
 	{
 		hunkmap_t	*grown = realloc (hunkmaps, (maxhunkmaps + 16) * sizeof(*hunkmaps));
 
-		if (grown)
-		{
-			hunkmaps = grown;
-			maxhunkmaps += 16;
-		}
+		if (!grown)
+			return NULL;
+		hunkmaps = grown;
+		maxhunkmaps += 16;
 	}
-	if (numhunkmaps == maxhunkmaps)
-		Sys_Error ("Hunk_Begin: out of memory");
-	else
-	{
-		hunkmaps[numhunkmaps].base = membase;
-		hunkmaps[numhunkmaps].size = (size_t)maxsize;
-		numhunkmaps++;
-	}
-
+	p = mmap (NULL, (size_t)maxsize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	if (p == MAP_FAILED)
+		return NULL;
+	membase = p;
+	hunkmaps[numhunkmaps].base = membase;
+	hunkmaps[numhunkmaps].size = (size_t)maxsize;
+	numhunkmaps++;
 	return membase;
 }
 
-void *Hunk_TryBegin (int maxsize)
+void *Hunk_Begin (int maxsize)
 {
-	return Hunk_Begin (maxsize);
+	if (!Hunk_TryBegin (maxsize))
+		Sys_Error ("Hunk_Begin: cannot reserve %i bytes: %s", maxsize, strerror (errno));
+	hunktry = false;
+	return membase;
 }
 
 void *Hunk_Alloc (int size)
@@ -94,7 +93,11 @@ void *Hunk_Alloc (int size)
 	size = (size+31)&~31;
 
 	if (size < 0 || size > hunkmaxsize - cursize)
+	{
+		if (hunktry)
+			return NULL;
 		Sys_Error ("Hunk_Alloc overflow");
+	}
 	cursize += size;
 
 	return membase + cursize - size;

@@ -19,6 +19,7 @@ does. The collision loader is not run on these maps (tests/README.md, "The loade
 
 from collections.abc import Iterator
 
+from gen import bsp as gen_bsp
 from loaders.cases import Case, Ok
 from loaders.cases.bsp_header import base
 from loaders.formats import bsp
@@ -48,7 +49,44 @@ def model_map(s: int, t: int, *, t_out_of_range: bool) -> bsp.Bsp:
     return b
 
 
+def sky_zigzag_map() -> bsp.Bsp:
+    """base() with a second face in the world's node and leaf: a sky face on the floor below the view whose 24
+    vertexes zigzag across y = 96, where the sky's clip plane (0, 1, 1) through the view meets the floor: a cut there
+    gives a half of up to 1.5 times its vertexes"""
+    b = base()
+    sky = bsp.add_texinfo(b, "gen/sky", flags=bsp.SURF_SKY)
+    face = bsp.add_polygon(b, [[8.0 * i, 76.0 if i % 2 == 0 else 116.0, 0.0] for i in range(24)], texinfo=sky)
+    b.nodes[0].numfaces = b.models[0].numfaces = 2
+    b.leaffaces.append(face)
+    b.leafs[1].numleaffaces = 2
+    return b
+
+
+def polygon_cases() -> Iterator[Case]:
+    """sky polygons the sky's clip cuts every frame: one that is not convex, and the 200-edge sky ceiling and warped
+    floor of the generated map gen_polys"""
+    yield Case(
+        "bsp.draw.sky_zigzag",
+        "BSP-DRAW-01",
+        "a sky face whose vertexes zigzag across one of the sky's clip planes, drawn",
+        sky_zigzag_map().build(),
+        Ok(),
+        "accept",
+        loader="draw",
+    )
+    yield Case(
+        "bsp.draw.polygon_room_200",
+        "BSP-DRAW-01",
+        "a room with a sky ceiling and a warped floor of 200 edges each, drawn",
+        gen_bsp.polygon_room(200),
+        Ok(),
+        "drop",
+        loader="draw",
+    )
+
+
 def cases() -> Iterator[Case]:
+    yield from polygon_cases()
     for name, doc, s, t, out_of_range, was_off in SKY_FACES:
         data = model_map(s, t, t_out_of_range=out_of_range).build()
         for label, value, was in (("multitexture", "1", "accept"), ("no_multitexture", "0", was_off)):
