@@ -463,9 +463,13 @@ static void WL_BspPages (model_t *m)
 				WL_UploadSlots (s, 1, pages);
 		for (k = 0; k < 4; k++)
 			WL_SlotTexture (p, k, 128, 128, pages[k]);
+		if (LM_OutOfVideoMemory ())
+			break;
 	}
 	for (k = 0; k < 4; k++)
 		free (pages[k]);
+	if (p < wl_nbsppages)
+		LM_NoVideoMemory ();
 }
 
 // the raw style pages of the map overlay's lightmap pages, after the BSP's
@@ -474,6 +478,7 @@ static void WL_OverlayPages (void)
 	int		p, k;
 
 	for (p = wl_nbsppages; p < wl_npages; p++)
+	{
 		for (k = 0; k < 4; k++)
 		{
 			int		w = 128, h = 128;
@@ -491,6 +496,9 @@ static void WL_OverlayPages (void)
 				WL_SlotTexture (p, k, 1, 1, black);		// an empty style slot
 			}
 		}
+		if (LM_OutOfVideoMemory ())
+			LM_NoVideoMemory ();
+	}
 }
 
 static void WL_Prepare (model_t *m)

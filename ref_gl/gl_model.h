@@ -221,6 +221,7 @@ typedef struct mleaf_s
 } mleaf_t;
 
 // one entry of a walk of the node tree on the map's stack; each walk uses the fields its recursive form passed down
+// (node and side first: the world walk writes only them)
 typedef struct mwalk_s
 {
 	struct mnode_s	*node;		// the node or leaf to visit
@@ -288,7 +289,7 @@ typedef struct model_s
 	mnode_t		*nodes;
 	int			nodedepth;		// the most nodes on a path from a head node down, measured when the tree is checked
 	mwalk_t		*walk;			// nodedepth + 1 entries, from the map's memory: the stack of the walks of the node tree,
-								// one walk at a time; a push past nodedepth refuses the map (ERR_DROP)
+								// one walk at a time; a push past nodedepth is an ERR_DROP naming the walk
 
 	int			numtexinfo;
 	mtexinfo_t	*texinfo;
@@ -327,7 +328,6 @@ typedef struct model_s
 
 //============================================================================
 
-void	Mod_Init (void);
 void	Mod_ClearAll (void);
 model_t *Mod_ForName (char *name, qboolean crash);
 extern model_t	*loadmodel;				// the model being loaded (gl_model.c)

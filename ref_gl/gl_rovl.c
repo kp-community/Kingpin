@@ -3731,19 +3731,11 @@ GL_BeginBuildingLightmaps, so the combined pages are made exactly as the BSP's).
 */
 void OVL_BuildPages (model_t *mod)
 {
-	int		p, i, total;
+	int		p, i;
 
 	if (!ovl.model || ovl.model != mod || !mod->numovlsurfaces)
 		return;
 	ovl.firstpage = LM_NumPages ();
-	total = ovl.firstpage + ovl.npages;
-	if (total > 128)
-	{
-		OVL_Refuse ("the map has %d lightmap pages and the overlay %d: more than 128", ovl.firstpage - 1, ovl.npages);
-		OVL_Fail ();
-		mod->numovlsurfaces = 0;
-		return;
-	}
 	for (i = 0; i < ovl.nsurfs; i++)
 	{
 		msurface_t	*s = &ovl.surfs[i];
@@ -3762,6 +3754,8 @@ void OVL_BuildPages (model_t *mod)
 				OVL_Combine (&ovl.surfs[i], buf, pg->w);
 		LM_UploadOverlayPage (ovl.firstpage + p, pg->w, pg->h, buf);
 		free (buf);
+		if (LM_OutOfVideoMemory ())
+			LM_NoVideoMemory ();
 	}
 }
 
@@ -3829,7 +3823,7 @@ static void OVL_BoxLeafs (model_t *mod, mnode_t *node, const float *mins, const 
 			if (side != 1 && side != 2)
 			{
 				if (top > mod->nodedepth)
-					ri.Sys_Error (ERR_DROP, "OVL_BoxLeafs: the walk's stack is full");
+					ri.Sys_Error (ERR_DROP, "OVL_BoxLeafs: the walk is deeper than the node tree of %s", mod->name);
 				mod->walk[top++].node = node->children[1];
 			}
 			node = node->children[side == 2];
@@ -4469,7 +4463,7 @@ static float OVL_RayFrac (model_t *mod, const mnode_t *node, const float *p1, co
 		if ((d1 >= 0) != (d2 >= 0))
 		{
 			if (top > mod->nodedepth)
-				ri.Sys_Error (ERR_DROP, "OVL_RayFrac: the walk's stack is full");
+				ri.Sys_Error (ERR_DROP, "OVL_RayFrac: the walk is deeper than the node tree of %s", mod->name);
 			OVL_RayCut (&piece, &mod->walk[top++], node->children[d1 >= 0], d1 / (d1 - d2));
 		}
 		node = node->children[d1 < 0];
@@ -5669,7 +5663,7 @@ static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 			if (!(planeDist > dlight->intensity) && !(planeDist < -dlight->intensity))
 			{
 				if (top > ovl.model->nodedepth)
-					ri.Sys_Error (ERR_DROP, "OVL_LightLeafs: the walk's stack is full");
+					ri.Sys_Error (ERR_DROP, "OVL_LightLeafs: the walk is deeper than the node tree of %s", ovl.model->name);
 				ovl.model->walk[top++].node = node->children[1];
 			}
 			node = node->children[planeDist < -dlight->intensity];

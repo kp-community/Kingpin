@@ -43,6 +43,33 @@ BOOL (WINAPI *qwglSetDeviceGammaRampEXT) (const unsigned char *pRed, const unsig
 
 static GLuint	names;			// the last texture, buffer, shader or program name handed out
 static byte		*mapped;		// the memory of the mapped buffer
+static int		teximage_fail;	// Null_FailTextures: the texture image from which the memory has run out (0: never)
+static int		teximages;		// the texture images made since
+static GLenum	error_flag;		// what glGetError gives next
+
+// from the after-th texture image on, counted from now (0: never), the memory has run out: each sets GL_OUT_OF_MEMORY,
+// which glGetError gives once
+void Null_FailTextures (int after)
+{
+	teximage_fail = after;
+	teximages = 0;
+	error_flag = GL_NO_ERROR;
+}
+
+static void APIENTRY Null_TexImage2D (GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+	GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+	if (teximage_fail && ++teximages >= teximage_fail)
+		error_flag = GL_OUT_OF_MEMORY;
+}
+
+static GLenum APIENTRY Null_GetError (void)
+{
+	GLenum	err = error_flag;
+
+	error_flag = GL_NO_ERROR;
+	return err;
+}
 
 static const GLubyte * APIENTRY Null_GetString (GLenum name)
 {
@@ -225,6 +252,8 @@ qboolean QGL_Init (const char *dllname)
 	qglGetTexImage = Null_GetTexImage;
 	qglReadPixels = Null_ReadPixels;
 	qglGenTextures = Null_GenNames;
+	qglTexImage2D = Null_TexImage2D;
+	qglGetError = Null_GetError;
 
 	// the extensions: R_Init looks them up, as after qgl_sdl.c's QGL_Init (a restart with gl_ext_multitexture 0 has none)
 	qglPointParameterfEXT = NULL;

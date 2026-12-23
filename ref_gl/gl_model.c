@@ -293,16 +293,6 @@ void Mod_Modellist_f (void)
 	R_Printf (PRINT_ALL, "Total resident: %i\n", total);
 }
 
-/*
-===============
-Mod_Init
-===============
-*/
-void Mod_Init (void)
-{
-}
-
-
 
 /*
 ==================
@@ -1111,7 +1101,7 @@ void Mod_SetParent (mnode_t *node, mnode_t *parent)
 		if (node->contents == -1)
 		{
 			if (top > loadmodel->nodedepth)
-				ri.Sys_Error (ERR_DROP, "Mod_SetParent: the walk's stack is full in %s", loadmodel->name);
+				ri.Sys_Error (ERR_DROP, "Mod_SetParent: the walk is deeper than the node tree of %s", loadmodel->name);
 			walk[top].node = node->children[1];
 			walk[top++].parent = node;
 			parent = node;

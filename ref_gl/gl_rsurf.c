@@ -72,7 +72,7 @@ typedef struct
 
 	msurface_t	**lightmap_surfaces;	// a chain of surfaces for each page
 	int			chains;				// pages lightmap_surfaces has room for: the map's and its overlay's at least
-	int			pages_made;			// page textures that exist: this map's, after LM_FreeUnusedPages
+	int			pages_made;			// the page textures that exist: pages 0 to pages_made - 1
 
 	int			allocated[BLOCK_WIDTH];
 
@@ -108,6 +108,13 @@ static void LM_ClearChains (void)
 {
 	if (gl_lms.chains)
 		memset (gl_lms.lightmap_surfaces, 0, (size_t)gl_lms.chains * sizeof (msurface_t *));
+}
+
+// page now has a texture
+static void LM_PageMade (int page)
+{
+	if (page >= gl_lms.pages_made)
+		gl_lms.pages_made = page + 1;
 }
 
 // frees the pages' chains; the page textures go with the GL context
@@ -1858,6 +1865,9 @@ static void LM_UploadBlock( qboolean dynamic )
 					   GL_LIGHTMAP_FORMAT, 
 					   GL_LIGHTMAP_TYPE, 
 					   gl_lms.lightmap_buffer );
+		LM_PageMade (texture);
+		if (LM_OutOfVideoMemory ())
+			LM_NoVideoMemory ();
 		gl_lms.current_lightmap_texture++;
 		LM_GrowChains (gl_lms.current_lightmap_texture + 1);
 	}
@@ -1924,7 +1934,7 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 	//
 	// draw texture
 	//
-	poly = Hunk_Alloc (sizeof(glpoly_t) + (lnumverts-4) * VERTEXSIZE*sizeof(float));
+	poly = Mod_Alloc (sizeof(glpoly_t) + (lnumverts-4) * VERTEXSIZE*sizeof(float));
 	poly->next = fa->polys;
 	poly->flags = fa->flags;
 	fa->polys = poly;
@@ -2098,6 +2108,9 @@ void GL_BeginBuildingLightmaps (model_t *model)
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, BLOCK_WIDTH, BLOCK_HEIGHT, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
+	LM_PageMade (0);
+	if (LM_OutOfVideoMemory ())
+		LM_NoVideoMemory ();
 }
 
 /*
@@ -2139,5 +2152,29 @@ void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra );
+	LM_PageMade (page);
+}
+
+// every error flag the driver holds is read: true when one of them is GL_OUT_OF_MEMORY
+qboolean LM_OutOfVideoMemory (void)
+{
+	GLenum		err;
+	qboolean	out = false;
+
+	while ((err = qglGetError ()) != GL_NO_ERROR)
+		if (err == GL_OUT_OF_MEMORY)
+			out = true;
+	return out;
+}
+
+// the textures of the map's lighting are deleted now (its page textures and the world shader's style textures, with
+// the world's buffers), the rest of the map when the refused model is freed (Mod_Free)
+_Noreturn void LM_NoVideoMemory (void)
+{
+	RW_Free ();
+	LM_FreeUnusedPages (0);
+	GL_EnableMultitexture (false);
+	ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: not enough video memory for map %s", currentmodel->name);
+	abort ();
 }
 

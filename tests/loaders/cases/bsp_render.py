@@ -1257,6 +1257,32 @@ def memory_cases() -> Iterator[Case]:
     )
 
 
+VRAM_WHY = "the driver has run out of video memory (forced by the test's OpenGL): the map is refused with its textures"
+
+
+def video_memory_cases() -> Iterator[Case]:
+    """the driver runs out of video memory (the case's vram argument: the test's OpenGL reports GL_OUT_OF_MEMORY from
+    that texture image on): the map is refused, at the first lightmap page or at the first style texture of the world
+    shader, and the same map then loads, so nothing of the refused one is left behind"""
+    b = base()
+    for name, after, doc in (
+        ("bsp.vram.first_page", 1, "no video memory for the first lightmap page"),
+        ("bsp.vram.style_page", 3, "no video memory for the first style texture of the world shader"),
+    ):
+        yield Case(
+            name,
+            "BSP-LIT-01",
+            doc,
+            b.build(),
+            Drop(rf"not enough video memory for map {NAME}"),
+            "accept",
+            bsp=b,
+            args={"vram": str(after)},
+            why=VRAM_WHY,
+        )
+    yield loads("bsp.vram.after_refusal", "BSP-LIT-01", "the map, after its two refusals", b)
+
+
 def node_claim_cases() -> Iterator[Case]:
     """a face belongs to one node (BSP-NODE-04)"""
     b = base()
@@ -1382,6 +1408,7 @@ def cases() -> Iterator[Case]:
         node_claim_cases,
         warp_cases,
         memory_cases,
+        video_memory_cases,
         qbsp_cases,
         bspx_cases,
         polygon_cases,

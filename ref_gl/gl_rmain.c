@@ -1883,7 +1883,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	GL_SetDefaultState();
 
 	GL_InitImages ();
-	Mod_Init ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
 	GL_ImageAsyncRegistering (false);
