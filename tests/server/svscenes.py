@@ -97,6 +97,7 @@ class Scenario:
 
     doc: str
     end: int
+    map: str = MAP
     maxclients: int = MAXCLIENTS
     clients: list[Client] = field(default_factory=list)
     sets: list[tuple[str, str]] = field(default_factory=list)
@@ -185,7 +186,7 @@ class Scenario:
         sv = [line for _, line in sorted(self.sv_lines, key=lambda t: t[0])]
         body = [
             *head,
-            f"map {MAP}",
+            f"map {self.map}",
             f"set maxclients {self.maxclients}",
             *sets,
             *([f"assets {self.assets}"] if self.assets else []),
@@ -300,6 +301,74 @@ def map_change() -> Scenario:
     for t in (3000, 8000, 13000):
         s.expect(1, "spawned", t)
         s.expect(2, "spawned", t)
+    return s
+
+
+@scenario
+def closed_level_refusal() -> Scenario:
+    """A client with the protocol of Kingpin 1.21 asks for a level of the QBSP map layout, one the original game cannot
+    load. The server refuses it after its challenge with the print that names the map and says why, and it has no slot."""
+    s = new(closed_level_refusal, 4000)
+    s.map = "gen_rooms_q"
+    s.client(500).move(MOVE_MSEC)
+    s.expect_sent(1, "print\\x0aThe map gen_rooms_q is larger than Kingpin 1.21 can load.")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def closed_level_by_areas() -> Scenario:
+    """A client with the protocol of Kingpin 1.21 asks for a level of the original map layout that has 301 areas, more
+    than the original game takes and nothing else past its limits. The server refuses it as it refuses a level of the
+    QBSP layout."""
+    s = new(closed_level_by_areas, 4000)
+    s.map = "gen_areas_i"
+    s.client(500).move(MOVE_MSEC)
+    s.expect_sent(1, "print\\x0aThe map gen_areas_i is larger than Kingpin 1.21 can load.")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def closed_level_short_request() -> Scenario:
+    """A client with a short userinfo asks for a level that is not open. The answer is cut so that it is no longer than
+    the connect request."""
+    s = new(closed_level_short_request, 4000)
+    s.map = "gen_rooms_q"
+    c = s.client(500)
+    c.lines = [f"info {quoted("\\name\\a")}"]
+    s.expect_sent(1, "print\\x0aThe map gen_rooms_q is")
+    s.expect(1, "free", 3000)
+    return s
+
+
+@scenario
+def closed_level_change() -> Scenario:
+    """One client is in the game on an open level when the operator changes to a level of the QBSP layout (gamemap): the
+    server drops it with the print and the disconnect. The operator changes back to the open level (map) and a client
+    that asks then is let in."""
+    s = new(closed_level_change, 14000)
+    walk(s.client(500), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 3900)
+    s.client(11000).move(MOVE_MSEC)
+    s.sv(0, "spawn", s.first, BOX, 160, 64, 0)
+    s.op(4000, "gamemap gen_rooms_q")
+    s.op(9000, "map gen_rooms")
+    s.expect(1, "spawned", 3000)
+    s.expect(1, "zombie", 4500)
+    s.expect(1, "free", 9000)
+    s.expect(2, "spawned", 13000)
+    return s
+
+
+@scenario
+def open_level_frames() -> Scenario:
+    """Two clients play on an open level of the original layout for ten seconds, while the server runs the level's
+    area bits at the length the original protocol carries (32 bytes)."""
+    s = new(open_level_frames, 12000)
+    for join in (500, 1000):
+        walk(s.client(join), [(1000, 90 * join / 500, 30, 0, 0), (1000, 90 * join / 500 + 180, 30, 0, 0)], 11000)
+    s.expect(1, "spawned", 10000)
+    s.expect(2, "spawned", 10000)
     return s
 
 

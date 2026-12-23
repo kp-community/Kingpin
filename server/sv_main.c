@@ -299,6 +299,86 @@ void SV_StepClientRand (void)
 		Q_rand ();
 }
 
+static qboolean	sv_level_open = true;	// SV_SetLevelOpen: the level that runs is open to protocol 32 clients
+
+/*
+=================
+SV_ClosedLevelText
+
+The reason a level that is not open refuses protocol 32 clients, as the print shows it
+=================
+*/
+static void SV_ClosedLevelText (char *text, int size)
+{
+	Com_sprintf (text, size, "The map %s is larger than Kingpin 1.21 can load. Join with a client that loads larger maps.\n", sv.name);
+}
+
+/*
+=================
+SV_CheckChallenge
+
+Whether the address has answered a challenge with this number; says why not when it has not.
+rtt is the time from the challenge to the connect: a first guess of the round trip
+=================
+*/
+static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
+{
+	int		i;
+
+	*rtt = 0;
+	if (NET_IsLocalAddress (adr))
+		return true;
+
+	for (i=0 ; i<MAX_CHALLENGES ; i++)
+	{
+		if (NET_CompareBaseAdr (net_from, svs.challenges[i].adr))
+		{
+			if (challenge == svs.challenges[i].challenge)
+				break;		// good
+			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nBad challenge.\n");
+			return false;
+		}
+	}
+	if (i == MAX_CHALLENGES)
+	{
+		Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nNo challenge for address.\n");
+		return false;
+	}
+	*rtt = curtime - svs.challenges[i].time;
+	return true;
+}
+
+/*
+=================
+SV_RefuseOnClosedLevel
+
+On a level that is not open, a request that is not the local client's gets the print that says why,
+and nothing else: the answer is cut so that it is no longer than the request, and there is none when
+even an empty text would be longer. Returns true when the request is refused
+=================
+*/
+static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
+{
+	byte	answer[MAX_MSGLEN];
+	char	text[MAX_MSGLEN];
+	int		room;
+
+	if (sv_level_open || NET_IsLocalAddress (adr))
+		return false;
+
+	SV_ClosedLevelText (text, sizeof(text));
+	memcpy (answer, "print\n", 6);
+	room = net_message.cursize - 4 - 6;		// the request, less the marker the answer also carries, less the command
+	if (room >= 0)
+	{
+		if ((int)strlen (text) < room)
+			room = (int)strlen (text);
+		memcpy (answer + 6, text, room);
+		Netchan_OutOfBand (NS_SERVER, adr, 6 + room, answer);
+	}
+	return true;
+}
+
 /*
 =================
 SVC_GetChallenge
@@ -399,27 +479,8 @@ void SVC_DirectConnect (void)
 		}
 	}
 
-	// see if the challenge is valid
-	rtt = 0;
-	if (!NET_IsLocalAddress (adr))
-	{
-		for (i=0 ; i<MAX_CHALLENGES ; i++)
-		{
-			if (NET_CompareBaseAdr (net_from, svs.challenges[i].adr))
-			{
-				if (challenge == svs.challenges[i].challenge)
-					break;		// good
-				Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nBad challenge.\n");
-				return;
-			}
-		}
-		if (i == MAX_CHALLENGES)
-		{
-			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nNo challenge for address.\n");
-			return;
-		}
-		rtt = curtime - svs.challenges[i].time;		// from the challenge to the connect: a first guess of the round trip
-	}
+	if (!SV_CheckChallenge (adr, challenge, &rtt) || SV_RefuseOnClosedLevel (adr))
+		return;
 
 	newcl = &temp;
 	memset (newcl, 0, sizeof(client_t));
@@ -531,6 +592,25 @@ SV_SpawnServer's answer to whether the level that starts is open to protocol 32 
 */
 void SV_SetLevelOpen (qboolean open)
 {
+	int			i;
+	client_t	*cl;
+	char		text[MAX_MSGLEN];
+
+	sv_level_open = open;
+	if (open)
+		return;
+
+	SV_ClosedLevelText (text, sizeof(text));
+	for (i=0, cl=svs.clients ; i<maxclients->value ; i++, cl++)
+	{
+		if (cl->state < cs_connected || NET_IsLocalAddress (cl->netchan.remote_address))
+			continue;
+		MSG_WriteByte (&cl->netchan.message, svc_print);
+		MSG_WriteByte (&cl->netchan.message, PRINT_HIGH);
+		MSG_WriteString (&cl->netchan.message, text);
+		SV_DropClient (cl);
+		Netchan_Transmit (&cl->netchan, 0, NULL);
+	}
 }
 
 int Rcon_Validate (void)

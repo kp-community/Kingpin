@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_SERVER		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "server.h"
+#include "../qcommon/bsplump.h"
 
 // As in Quake II 3.19: svs and sv live here (plus the *Index scratch name).
 server_static_t	svs;				// persistant server info
@@ -312,11 +313,15 @@ static void SV_CheckGamePaths (const char *map)
 
 sv_loadinfo_t	sv_loadinfo;		// the server half of a map load (qcommon.h)
 
-void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
+/*
+==================
+SV_LoadInfoBegin
+
+Starts the server half of a map load
+==================
+*/
+static void SV_LoadInfoBegin (const char *server, server_state_t serverstate, qboolean loadgame)
 {
-	unsigned	checksum;
-	int			airaccel;
-	double		t1;
 	static const char	*kinds[] = { "dead", "loading", "game", "cinematic", "demo", "pic" };
 
 	// the server half of the map load, for the client's one map.load event (sv_loadinfo, qcommon.h); the
@@ -329,6 +334,15 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	sv_loadinfo.warn0 = KPLog_Count (LL_WARN);
 	sv_loadinfo.err0 = KPLog_Count (LL_ERROR);
 	KPLOG (LA_MAP, LL_DEBUG, "map.begin", "map=%s kind=%s", KPLog_Q (server), sv_loadinfo.kind);
+}
+
+void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate, qboolean attractloop, qboolean loadgame)
+{
+	unsigned	checksum;
+	int			airaccel;
+	double		t1;
+
+	SV_LoadInfoBegin (server, serverstate, loadgame);
 
 	if (serverstate == ss_game)
 		SV_CheckGamePaths (server);
@@ -392,6 +406,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_sprintf (sv.configstrings[CS_MAPCHECKSUM],sizeof(sv.configstrings[CS_MAPCHECKSUM]),
 		"%i", checksum);
 	SV_SizeFrameBuffers ();
+	SV_SetLevelOpen (serverstate != ss_game || BSP_FitsOriginal (CM_MapFacts ()));
 
 	airaccel = 121;
 
