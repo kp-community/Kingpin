@@ -231,9 +231,9 @@ def check_limit_twins(maps: Mapping[str, bytes]) -> list[str]:
     """the twin of each map at the limits (content.LIMIT_MAPS) written in the IBSP layout is its builder's QBSP form"""
     problems = []
     for name, (builder, size, qbsp) in content.LIMIT_MAPS.items():
-        want, got = builder(size, qbsp=True), maps[f"{name}.bsp"]
-        if not qbsp:
-            got = bsp.twin(got)
+        if qbsp:  # written as QBSP already: the builder would be compared with itself
+            continue
+        want, got = builder(size, qbsp=True), bsp.twin(maps[f"{name}.bsp"])
         if got != want:
             problems.append(f"{name}: its twin and its builder's QBSP form differ at {first_difference(want, got)}")
     return problems
@@ -440,11 +440,14 @@ TWIN_LIMIT = 16 * 1024
 
 
 def twinned(limit: int | None = None) -> tuple[dict[str, tuple[bytes, bytes]], int]:
-    """the loader cases that have a QBSP twin, by name with their file and its twin: a map some loader takes (an Ok
-    result), IBSP, in whole records and with no lumps sharing bytes, of at most `limit` bytes; and how many valid
+    """the loader cases that have a QBSP twin, by name with their file and its twin: a map some loader takes or
+    answers queries on (an Ok or Answers result), IBSP, in whole records and with no lumps sharing bytes, of at most
+    `limit` bytes; and how many valid
     maps have none"""
     valid = [
-        c for c in case_list.all_cases() if c.bsp is not None and (isinstance(c.ref, Ok) or isinstance(c.engine, Ok))
+        c
+        for c in case_list.all_cases()
+        if c.bsp is not None and (isinstance(c.ref, Ok) or isinstance(c.engine, Ok | Answers))
     ]
     out = {}
     for c in valid:
@@ -564,7 +567,7 @@ def selftest() -> int:
     one worker, beside the rest"""
     maps = generated_maps()  # made once here: the workers are given the files, not the generator
     with ProcessPoolExecutor(WORKERS) as pool:
-        limits = pool.submit(check_limit_twins, maps)
+        limits = pool.submit(check_limit_twins, {f"{n}.bsp": maps[f"{n}.bsp"] for n in content.LIMIT_MAPS})
         problems = (
             check_checksums()
             + check_minimal()
@@ -1037,7 +1040,9 @@ def bspfacts(args: argparse.Namespace) -> int:
 # ---- twins-compare: each map case and its QBSP twin, in both loaders ----
 
 TWIN = ".twin"  # appended to a case's name (and the file name it fixes) for its QBSP twin
+MIN_STEM = 4  # a file's stem is replaced in a value only when it is this long (a short one would match words)
 NOT_COMPARED = ("checksum",)  # results that are of the file's own bytes: the twin's file is another file
+CHECKSUM_ANSWER = re.compile(r"\bchecksum=\d+")  # a load's answer holds the file's checksum
 LAYOUT_WORDS = re.compile(r"\b[IQ]BSP\b")  # what a refusal says about the layout of the map file
 
 
@@ -1049,7 +1054,9 @@ def twin_case(c: Case, twin: bytes) -> Case:
 
 def twin_text(value: str, file: str) -> str:
     """a result's value with what is the file's own (its name) and the layout's (IBSP, QBSP) taken out"""
-    return LAYOUT_WORDS.sub("BSP", value.replace(file, "FILE").replace(Path(file).stem, "FILE"))
+    value = value.replace(file, "FILE")
+    stem = Path(file).stem
+    return LAYOUT_WORDS.sub("BSP", value.replace(stem, "FILE") if len(stem) >= MIN_STEM else value)
 
 
 def twin_result_difference(a: dict[str, str], b: dict[str, str], files: tuple[str, str]) -> str:
@@ -1068,8 +1075,11 @@ def twin_result_difference(a: dict[str, str], b: dict[str, str], files: tuple[st
 
 def twin_answers_difference(a: dict[int, str], b: dict[int, str]) -> str:
     """the first query whose answer for the twin is not the original's (empty: all are)"""
+    if not a:
+        return "no answers"
     for i in sorted(a.keys() | b.keys()):
-        if a.get(i) != b.get(i):
+        have, got = (CHECKSUM_ANSWER.sub("checksum=FILE", x[i]) if i in x else None for x in (a, b))
+        if have != got:
             return f"query {i}: the file gives {a.get(i)}, its twin {b.get(i)}"
     return ""
 
@@ -1112,7 +1122,8 @@ def twins_compare(args: argparse.Namespace) -> int:
             if names[0] not in results or names[1] not in results:
                 why = f"no result ({status})"
             elif isinstance(original.expect(side), Answers):
-                why = twin_answers_difference(answers.get(names[0], {}), answers.get(names[1], {}))
+                why = twin_result_difference(results[names[0]], results[names[1]], (files[names[0]], files[names[1]]))
+                why = why or twin_answers_difference(answers.get(names[0], {}), answers.get(names[1], {}))
             else:
                 why = twin_result_difference(results[names[0]], results[names[1]], (files[names[0]], files[names[1]]))
             if why:
@@ -1223,7 +1234,7 @@ def main() -> int:  # noqa: C901, PLR0911, PLR0915
     tw = sub.add_parser("twins", help="the QBSP twins of the valid map cases, as files, each checked lossless")
     tw.add_argument("dir")
     tc = sub.add_parser("twins-compare", help="each map case and its QBSP twin give the same results in both loaders")
-    tc.add_argument("--cases", required=True, help="the folder run.py cases wrote")
+    tc.add_argument("--cases", required=True, help="not used (the comparison writes its own cases to --dir)")
     tc.add_argument("--dir", required=True, help="the folder to write the twins' cases in (emptied first)")
     tc.add_argument("--ref-exe", required=True, help="kploader")
     tc.add_argument("--cm-exe", required=True, help="kpcmodel")
