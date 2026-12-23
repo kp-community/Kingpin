@@ -1028,8 +1028,8 @@ def lag_shot(
     only the script moves them. The shooter's view stands from delay + 80 to delay milliseconds behind the frame (the
     newest frame it acknowledges is delay old; each of its five moves a frame moves the view 20 ms on), so the target
     leaves seen a frame after the newest frame that view reaches, and a view a frame later or earlier still finds it
-    at seen. On a server at fps frames a second (options are the shooter's client options) every line of the game comes at
-    its time at 10 (at), and attack counts for the 100 ms from LAG_FRAME's time, in which one press falls."""
+    at seen. On a server at fps frames a second (options are the shooter's client options) every line of the game comes
+    at its time at 10 (at), and attack counts for the 100 ms from LAG_FRAME's time, in which one press falls."""
     s = new(f, 8000)
     sent = "one a frame" if fps == 10 or "fps" in options else "one every 100 ms"  # noqa: PLR2004
     s.doc += (

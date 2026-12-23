@@ -544,7 +544,7 @@ A brand new game has been started; nogame is for a cinematic, a demo or a pictur
 void SV_InitGame (qboolean nogame)
 {
 	edict_t	*ent;
-	int		i;
+	int		i, factor;
 	cvar_t	*ip;
 	char	idmaster[32];
 	cvar_t	*port;
@@ -627,7 +627,8 @@ void SV_InitGame (qboolean nogame)
 	SV_InitGameProgs (nogame);
 	SV_SetFrameRate (nogame);
 	// one ring for the entity states of every client's frames: UPDATE_BACKUP frames of 64 a client, times the rate / 10
-	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64*(SV_BASE_MSEC / svs.frame_msec);
+	factor = SV_BASE_MSEC / svs.frame_msec;
+	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64*factor;
 	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);
 	for (i=0 ; i<maxclients->value ; i++)
 	{
