@@ -304,12 +304,15 @@ def pak_cases() -> Iterator[Case]:
     names += ["x.pak", "players/male_x/skinfolder.txt", "players/male_x/extras.txt"]
     names += [f"models/gen/n{i:04d}.md2" for i in range(4096 - len(names))]
     p = pakcases.entries(names, 16)
+    # a new model format or a file beside one is hidden by the original of its model in the same pak
+    originals = {n.rsplit(".", 1)[0] for n in names if n.endswith((".mdx", ".md2"))}
+    hidden = {n for n in names if n.endswith(pakcases.NEW_MODEL_TYPES) and n.rsplit(".", 1)[0] in originals}
     c = pakcases.downloaded(
         "worst.pak_4096.downloaded",
-        "a downloaded pak of 4096 files, every kind of download in it",
+        "a downloaded pak of 4096 files, every kind of download in it (a new model format beside its original hidden)",
         p,
         p.names(),
-        pakcases.ok(pakcases.kept(p)),
+        pakcases.ok(pakcases.kept(p, [n for n in p.names() if n not in hidden])),
     )
     yield c
 

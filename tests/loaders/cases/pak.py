@@ -469,11 +469,12 @@ def cases() -> Iterator[Case]:
 # the folders each type of download is kept in (FS_DownloadAllowed)
 MODEL_FOLDERS = ("models", "players", "sprites")
 MESH_FOLDERS = ("models", "players")
+NEW_MODEL_TYPES = (".glb", ".md3", ".frames", ".eject")  # hidden in a downloaded pak while an original is installed
 IMAGE_FOLDERS = ("textures", "env", "pics", "models", "players", "sprites")
 TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".bsp", ("maps",)),
     *((e, MODEL_FOLDERS) for e in (".md2", ".mdx", ".sp2")),
-    *((e, MESH_FOLDERS) for e in (".glb", ".md3", ".frames", ".eject")),
+    *((e, MESH_FOLDERS) for e in NEW_MODEL_TYPES),
     *((e, IMAGE_FOLDERS) for e in (".tga", ".pcx", ".png", ".jpg")),
     *((e, ("sound",)) for e in (".wav", ".ogg")),
 )
