@@ -721,6 +721,8 @@ cmodel_t	*CM_InlineModel (char *name);	// *1, *2, etc
 int			CM_NumClusters (void);
 int			CM_NumAreas (void);		// the loaded map's areas; 1 for the empty map
 int			CM_NumInlineModels (void);
+int			CM_NumTextures (void);		// the loaded map's texture infos
+const char	*CM_TextureName (int i);	// the texture name of texture info i ("" outside 0 to CM_NumTextures () - 1)
 char		*CM_EntityString (void);
 
 // creates a clipping hull for an arbitrary box
@@ -798,10 +800,12 @@ FILESYSTEM
 void	FS_InitFilesystem (void);
 void	FS_AssembleStartup (const char *why);	// the asset sources' assembly of start-up: why is "startup" or "config" (the fs.sources event)
 void	FS_SetGamedir (char *dir);
+void	FS_SourcesChanged (void);	// what follows a change of the asset sources: the client, the collision map and the engine parts are told
 const char	*FS_GamedirProblem (const char *dir);	// why dir cannot be the game directory (a path, control characters, a leading dot or trailing dot or space, a Windows device name, too long), NULL when it can
 char	*FS_Gamedir (void);
 qboolean	FS_MarkDownloadedPak (const char *path);	// a pak that arrived by download: its files are filtered by FS_DownloadAllowed when it is mounted (false: not marked)
 qboolean	FS_PathIsAbsolute (const char *path);	// a path that starts with '/' or a backslash, or has ':' as its second character
+qboolean	FS_NameLeavesGame (const char *name);	// a name that can reach outside the game folders: "..", a leading / or backslash, or a ':'
 qboolean	FS_NameInGame (const char *name);	// a name from a command that stays in the game folders (no "..", ":" or leading slash); prints why when not
 qboolean	FS_NameInGameUnder (const char *prefix, const char *name);	// the same for a name read under a folder (prefix, with its slash): ".." is allowed while the joined name stays in the game folders
 qboolean	FS_DownloadAllowed (const char *name);	// the type of file the game downloads (not a program library, script or the like); client and server both check it
@@ -859,6 +863,38 @@ FILE	*FS_fopen (const char *path, const char *mode);
 int		FS_rename (const char *from, const char *to);
 int		FS_remove (const char *path);
 qboolean	FS_CasePath (char *path);
+
+/*
+The store of the files a client fetches over KPNP (fs_store.c): content found by its SHA-256 under .downloads/ in the
+writable root, apart from the game folders, never under a name a server sent. The tie makes the paths a level's file list
+names open the store's content, for that level of that connection only: FS_TieLevel before the level loads, FS_UntieLevel
+at its end; each change of the set stops and frees the sounds and tells the asset sources' users (FS_SourcesChanged).
+*/
+#define	FS_HASH_BYTES	32
+typedef struct
+{
+	byte	b[FS_HASH_BYTES];
+} fs_hash_t;		// a SHA-256
+
+qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (cached); false: none, or it cannot be read
+qboolean	FS_StoreHas (const fs_hash_t *hash, int length);	// the store holds content of this hash and length
+FILE		*FS_StorePartOpen (const fs_hash_t *hash, int *held);	// the partial file of a fetch, opened to append (exclusively where that is cheap), *held its bytes; NULL: it cannot be written
+qboolean	FS_StorePartRead (const fs_hash_t *hash, int offset, byte *buf, int len);	// len bytes of the partial file from offset
+void		FS_StorePartDrop (const fs_hash_t *hash);	// removes the partial file
+qboolean	FS_StoreCommit (const fs_hash_t *hash, int length);	// the partial file enters the store when its length and SHA-256, read again from disk, are these; otherwise it is removed
+void		FS_StoreRemove (const fs_hash_t *hash);	// removes the store's content of this hash
+
+typedef struct
+{
+	char		path[MAX_QPATH];	// a path the level's file list names
+	fs_hash_t	hash;				// the store's content it opens
+	int			length;
+} fs_tie_t;
+
+void		FS_TieLevel (const fs_tie_t *ties, int count);	// these paths open the store's content, until FS_UntieLevel or the next FS_TieLevel
+void		FS_UntieLevel (void);
+qboolean	FS_FileTied (const char *name);	// the name opens the store's content now
+qboolean	FS_TieFind (const char *name, char *path, int size);	// for the search (files.c): the store's file on disk that a tied name opens
 
 
 /*

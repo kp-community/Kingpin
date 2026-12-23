@@ -144,6 +144,9 @@ typedef struct
 	msgk_counts_t	counts;			// what it carried, for the kpnp.closed event
 	double			send_s;			// seconds spent sending to it (SV_SendClientMessages: its snapshot, datagrams and the
 									// library's events; not the tick, which is all connections'), for kpnp.closed
+	unsigned		file_entry;		// the entry of the level's file list whose file is in the slot's download buffer
+	qboolean		file_loaded;	// the buffer holds that file
+	qboolean		fail_due;		// a failure of the entry's transfer did not fit: told again after the next poll
 } client_kpnp_t;
 
 // what a protocol 32 client's connection carried, for its client.closed event (sv_send.c); the datagrams and their bytes
@@ -438,6 +441,24 @@ void SV_SetUpdateRate (client_t *cl, int want);	// the highest rate the server o
 
 // sv_deflate.c
 int SV_Deflate (const byte *in, int inlen, byte *out, int outmax);
+
+// sv_files.c: what the server offers for download, by both protocols, and a level's file list for KPNP clients
+typedef struct
+{
+	char		path[MAX_QPATH];
+	int			length;
+	fs_hash_t	hash;
+	qboolean	needed;		// the level cannot be played without it: the map
+	qboolean	in_band;	// the server sends it (SV_FileListed)
+} sv_file_t;
+
+qboolean SV_FileSendable (const char *name);	// a file the server sends when asked: a type the game downloads, the allow_download settings, not a map in a pak, not a module's asset
+qboolean SV_FileListed (const char *name);		// a sendable file the server lists: one of its own loose files
+// the level's file list from its configuration strings and the game's download list (dl, ndl names), at most max entries
+// whose bodies in the list take at most body_max bytes; *left_out counts the names left out. Returns the entries made.
+int SV_FilesBuild (const char (*cs)[MAX_QPATH], const char (*dl)[MAX_QPATH], int ndl, sv_file_t *out, int max,
+	size_t body_max, int *left_out);
+const sv_file_t *SV_FileOf (unsigned entry);	// an entry of the list SV_FilesBuild made last, or NULL
 
 // sv_kpnp.c: KPNP, the Kingpin Network Protocol (KP-RFC 0003), with sv_kpnp 1; sv_kpnp_null.c in a build without libkpnp
 void SV_KpnpInit (void);

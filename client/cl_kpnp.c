@@ -21,6 +21,7 @@ connection here. The connection's channel is set up as protocol 32's is, for its
 sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "cl_kpnp.h"
+#include "cl_files.h"
 #include "kpnp/codec/negotiate.h"
 
 #define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
@@ -34,6 +35,7 @@ static struct
 	qboolean		closing;		// closed from here: the CLOSED event is awaited
 	qboolean		cleared;		// "not sent over KPNP" has been said this level
 	qboolean		entered;		// the level's map is loaded and its ENTER sent: its snapshots can be read
+	kpnp_level_serial	held;		// the READY of a level that waits for its fetches; 0: none
 	netkpnp_clock_t	clock;
 	char			userinfo[KPNP_USERINFO_MAX + 1];	// the user information the library has not yet taken
 	char			console[KPNP_COMMAND_TEXT_MAX + 1];	// the console command it has not yet taken
@@ -313,7 +315,7 @@ static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 
 // the level is loaded here, whatever the protocol: its map must be installed (nothing is downloaded over KPNP), and the
 // same as the server's
-static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
+static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 {
 	char		*map = cl.configstrings[CS_MODELS+1];
 	unsigned	checksum;
@@ -333,7 +335,7 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 				cl.configstrings[CS_MODELS+i]);
 	CL_RegisterSounds ();
 	CL_PrepRefresh ();
-	r = kpnp_client_enter (clk.client, ev->u.ready.serial);
+	r = kpnp_client_enter (clk.client, serial);
 	clk.entered = r == KPNP_OK;
 	if (clk.entered)
 		clk.level.t_enter = KPLog_Time ();
@@ -341,6 +343,47 @@ static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 	if (r != KPNP_OK && r != KPNP_E_CLOSED && r != KPNP_E_STATE)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the level could not be entered (%d)", (int)r);
 	return true;
+}
+
+// READY: the level loads now, or once its fetches have ended (CLK_FilesWork)
+static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
+{
+	if (!CL_FilesPending ())
+		return CLK_Load (ev->u.ready.serial, why);
+	clk.held = ev->u.ready.serial;
+	return true;
+}
+
+// the level's file events; any other kind passes. Nothing is fetched yet: every entry is skipped, and the client uses what
+// it has
+static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
+{
+	kpnp_file_answer	a;
+
+	if (ev->kind != KPNP_CEV_FILE_WANT)
+		return true;
+	memset (&a, 0, sizeof(a));
+	a.size = sizeof(a);
+	a.entry = ev->u.file_want.entry;
+	a.serial = ev->u.file_want.serial;
+	a.answer = KPNP_FILE_SKIP;
+	if (kpnp_client_file_answer (clk.client, &a) == KPNP_E_INVALID)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the file entry %u could not be answered", (unsigned)a.entry.v);
+	return true;
+}
+
+// a level that waits for its fetches loads once none is queued or running
+static void CLK_FilesWork (void)
+{
+	kpnp_level_serial	serial = clk.held;
+	clk_close_t			why;
+
+	if (!serial.v || CL_FilesPending ())
+		return;
+	clk.held.v = 0;
+	memset (&why, 0, sizeof(why));
+	if (!CLK_Load (serial, &why))
+		CLK_Close (&why);
 }
 
 /*
@@ -353,6 +396,7 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 		SCR_BeginLoadingPlaque ();
 	clk.cleared = false;
 	clk.entered = false;
+	clk.held.v = 0;
 	return CL_KpnpLevel (ev, why);
 }
 
@@ -527,7 +571,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 		Netkpnp_LogDiag (clk.conn, &ev->u.diagnostic);
 		break;
 	default:
-		break;		// baselines (the library keeps them), parameters and files (not fetched yet)
+		ok = CLK_File (ev, &why);	// the level's files; baselines (the library keeps them) and parameters pass
 	}
 	if (!ok)
 		CLK_Close (&why);
@@ -673,6 +717,7 @@ void CL_KpnpFrame (void)
 	CLK_ClearChannel ();
 	CLK_Retry ();				// (it polls)
 	CLK_Events (CLK_Event);		// every frame: an event queued by any poll since the last one is taken here
+	CLK_FilesWork ();
 }
 
 qboolean CL_KpnpActive (void)

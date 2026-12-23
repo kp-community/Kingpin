@@ -25,6 +25,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
 #include "cl_skins.h"
+#include "cl_files.h"
+#include "../qcommon/dlnames.h"
 #include "cl_xdl.h"
 #include "cl_master.h"
 #include <errno.h>
@@ -901,6 +903,7 @@ void CL_Disconnect (void)
 
 	CL_SendDisconnect ();
 	CL_KpnpDisconnect ();
+	CL_FilesEnd ();
 
 	CL_ClearState ();
 	CL_ResetServerRate ();
@@ -1835,7 +1838,7 @@ inside every .md2 / .mdx (downloaded or not), and a new player model's skinfolde
 static int	dl_skin_model;		// models phase: the CS_MODELS index whose skins are being checked
 static int	dl_skin_index;		// and the next skin in it
 static int	dl_sky;				// sky phase: next of the 7 files
-static int	dl_fixed;			// sounds phase: the next of dl_fixed_files to ask for
+static int	dl_fixed;			// sounds phase: the next of dl_fixed_files (dlnames.c) to ask for
 static int	dl_gender;			// sounds phase: which gender (0 male, 1 female) of a "*" player sound is asked for next
 static char	dl_paks[16][64];	// the .pak files the server's configstrings name (cl_dlsched.h), downloaded first
 static int	dl_num_paks;
@@ -1864,89 +1867,6 @@ static qboolean CL_DownloadNewModel (const char *model, qboolean add)
 	return false;
 }
 static int	dl_extra;			// the current player's next extras entry
-
-// As the community patch: files every game needs (armour and health pictures, player sounds, weapon sounds and models)
-// that a server does not list, asked for at the start of the sounds phase.
-static char	*dl_fixed_files[] = {
-	"pics/armor.tga",
-	"pics/armor_bg.tga",
-	"pics/armor_br.tga",
-	"pics/armor_br2.tga",
-	"pics/armor_by.tga",
-	"pics/armor_hg.tga",
-	"pics/armor_hr.tga",
-	"pics/armor_hr2.tga",
-	"pics/armor_hv_b.tga",
-	"pics/armor_hv_h.tga",
-	"pics/armor_hv_l.tga",
-	"pics/armor_hy.tga",
-	"pics/armor_lg.tga",
-	"pics/armor_lr.tga",
-	"pics/armor_lr2.tga",
-	"pics/armor_lt_b.tga",
-	"pics/armor_lt_h.tga",
-	"pics/armor_lt_l.tga",
-	"pics/armor_ly.tga",
-	"pics/h_backpack.tga",
-	"pics/h_bazooka.tga",
-	"pics/h_chest_hvy.tga",
-	"pics/h_chest_lt.tga",
-	"pics/h_grenade_l.tga",
-	"pics/h_heavymachinegun_cooling.tga",
-	"pics/h_helmet_hvy.tga",
-	"pics/h_helmet_lt.tga",
-	"pics/h_hmg.tga",
-	"pics/h_hmg_clip.tga",
-	"pics/h_pants_hvy.tga",
-	"pics/h_pants_lt.tga",
-	"pics/net.tga",
-	"pics/note.tga",
-	"pics/team1_icon.tga",
-	"pics/team2_icon.tga",
-	"sound/actors/player/bodyfalls/jibs.wav",
-	"sound/actors/player/lava_in.wav",
-	"sound/actors/player/male/watr_in.wav",
-	"sound/actors/player/male/watr_out.wav",
-	"sound/actors/player/male/watr_un.wav",
-	"sound/actors/player/step water/watr_in.wav",
-	"sound/misc/talk.wav",
-	"sound/misc/tele1.wav",
-	"sound/weapons/bullethit_armor1.wav",
-	"sound/weapons/bullethit_armor2.wav",
-	"sound/weapons/bullethit_armor3.wav",
-	"sound/weapons/bullethit_wood1.wav",
-	"sound/weapons/bullethit_wood2.wav",
-	"sound/weapons/bullethit_wood3.wav",
-	"sound/weapons/grenade_launcher/gl_fire.wav",
-	"sound/weapons/grenade_launcher/grenade bounce1.wav",
-	"sound/weapons/grenade_launcher/grenade bounce2.wav",
-	"sound/weapons/grenade_launcher/grenade bounce3.wav",
-	"sound/weapons/grenade_launcher/reload.wav",
-	"sound/weapons/hmg/hmg.wav",
-	"sound/weapons/hmg/hmgcock.wav",
-	"sound/weapons/hmg/single.wav",
-	"sound/weapons/noammo.wav",
-	"sound/weapons/rocket_launcher/reload.wav",
-	"sound/weapons/rocket_launcher/rl_fire.wav",
-	"sound/weapons/rocket_launcher/rl_rocket.wav",
-	"sound/weapons/rocket_launcher/rocklf1a.wav",
-	"sound/world/explosion2.wav",
-	"sound/world/shock.wav",
-	"models/weapons/grenade/grenade.tga",
-	"models/weapons/grenade/tris.md2",
-	"models/weapons/shella/tris.md2",
-	"models/weapons/v_grenade_launcher/clip.mdx",
-	"models/weapons/v_grenade_launcher/lhand.mdx",
-	"models/weapons/v_hmg/clip.mdx",
-	"models/weapons/v_hmg/lhand.mdx",
-	"models/weapons/v_hmgcool/hmgcool.mdx",
-	"models/weapons/v_rocket_launcher/clip.mdx",
-	"models/weapons/v_rocket_launcher/hand.mdx",
-	"models/weapons/v_rocket_launcher/shell_a.mdx",
-	"models/weapons/v_tomgun/lhand.mdx",
-	"models/weapons/v_tomgun/rhand.mdx"
-};
-static const char	*dl_sky_suf[7] = { "rt", "bk", "lf", "ft", "up", "dn", "winrefl" };
 
 // the skins named in model file `name` (.md2 / .mdx); false when a download was started (*idx is the next skin to check)
 static qboolean CL_CheckModelSkins (const char *name, int *idx)
@@ -2085,8 +2005,8 @@ void CL_RequestNextDownload (void)
 	}
 	if (precache_check >= CS_SOUNDS && precache_check < CS_SOUNDS+MAX_SOUNDS) {
 		if (precache_check == CS_SOUNDS) {
-			while (dl_fixed < (int)(sizeof(dl_fixed_files) / sizeof(dl_fixed_files[0])))
-				if (!CL_CheckOrDownloadFile (dl_fixed_files[dl_fixed++]))
+			while (dl_fixed < dl_num_fixed)
+				if (!CL_CheckOrDownloadFile ((char *)dl_fixed_files[dl_fixed++]))
 					return; // started a download
 			precache_check++;	// 0 isn't used
 		}
@@ -2105,8 +2025,10 @@ void CL_RequestNextDownload (void)
 					precache_check++;
 				}
 			} else {
-				name = s[0] == '#' ? s + 1 : va ("sound/%s", s);
 				precache_check++;
+				if (!DL_SoundFile (s, fn, sizeof(fn)))
+					continue;
+				name = fn;
 			}
 			if (!CL_CheckOrDownloadFile(name))
 				return; // started a download
@@ -2327,7 +2249,7 @@ void CL_RequestNextDownload (void)
 	if (precache_check == ENV_CNT+1) {
 		// the sky (CS_SKY): its six sides and the window reflection map (gl_warp.c R_SetSky); Kingpin had no sky step
 		while (dl_sky < 7 && cl.configstrings[CS_SKY][0]) {
-			Com_sprintf(fn, sizeof(fn), "env/%s%s.tga", cl.configstrings[CS_SKY], dl_sky_suf[dl_sky]);
+			Com_sprintf(fn, sizeof(fn), "env/%s%s.tga", cl.configstrings[CS_SKY], dl_sky_sides[dl_sky]);
 			dl_sky++;
 			if (!CL_CheckOrDownloadFile(fn))
 				return; // started a download
@@ -2337,9 +2259,8 @@ void CL_RequestNextDownload (void)
 
 	if (precache_check == TEXTURE_CNT) {
 			// pick up the textures of the map
-			while (precache_tex < numtexinfo) {
-			sprintf(fn, "textures/%s.tga", map_surfaces[precache_tex++].rname);
-				if (!CL_CheckOrDownloadFile(fn))
+			while (precache_tex < CM_NumTextures ()) {
+				if (DL_TextureFile (CM_TextureName (precache_tex++), fn, sizeof(fn)) && !CL_CheckOrDownloadFile(fn))
 					return; // started a download
 			}
 		precache_check = ENV_CNT+999;
@@ -2364,6 +2285,8 @@ PAK or a different map version: moves the stale file to a backup (".bak", never 
 same server, which downloads it again. "redownload" alone refreshes the map that failed the version check (cl_redl_map) and every PAK the
 server offers; "redownload <file>" also refreshes that file (a path below the game directory, such as maps/foo.bsp).
 The server's own wording of the kick is not known without a wire capture, so this does not read it.
+On a KPNP level whose file list is current, nothing installed is moved: the store's copies of what the level fetched (or
+of the named file) are dropped (CL_FilesRedownload), and the client connects again.
 =================
 */
 static int CL_RedlExists (void *ctx, const char *name)
@@ -2421,6 +2344,11 @@ void CL_Redownload_f (void)
 	if (Cmd_Argc () > 2)
 	{
 		Com_Printf ("usage: redownload [file]\n");
+		return;
+	}
+	if (CL_FilesRedownload (Cmd_Argc () == 2 ? Cmd_Argv (1) : NULL))
+	{
+		CL_Reconnect_f ();
 		return;
 	}
 	if (Cmd_Argc () == 2)
@@ -2589,6 +2517,7 @@ void CL_InitLocal (void)
 	Cvar_Get ("nocurse", "0", CVAR_ARCHIVE);	// kpded2 reads it (with the parental lock): 1 = no cursing sounds from mods that have them
 	CL_ResetServerRate ();
 	CL_KpnpInit ();
+	CL_FilesInit ();
 	cl_master = Cvar_Get ("cl_master", "master.kingpin.info", CVAR_ARCHIVE);		// the master server for the Join Server list ("host[:port]", default port 28900); empty = none
 	cl_async = Cvar_Get ("cl_async", "1", 0);		// 0 = one command per frame, as the original game
 	// 1: with cl_async the view and the other players move in every frame drawn (a clock finer than a millisecond, the

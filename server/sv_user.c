@@ -684,32 +684,14 @@ void SV_NextDownloadChunk_f (void)
 
 /*
 ==================
-SV_NameInDir
-
-True when the file name starts with the directory name (the whole of dir, "maps/" for instance).
-==================
-*/
-static qboolean SV_NameInDir (const char *name, const char *dir)
-{
-	return strncmp (name, dir, strlen (dir)) == 0;
-}
-
-/*
-==================
 SV_LoadDownload
 
-Loads the file of a download request into sv_client->download. The file is found first, by its length: a module's asset, and a map
-in a pak file, are never sent, and are not read. False when there is nothing to send.
+Loads the file of a download request (SV_FileSendable) into sv_client->download. False when there is nothing to send.
 ==================
 */
 static qboolean SV_LoadDownload (char *name)
 {
-	fsfrom_t	from;
-
-	if (FS_LoadFileFrom (name, NULL, &from) < 0 || from.kind == FS_HIT_MODULE
-		|| (SV_NameInDir (name, "maps/") && from.kind == FS_HIT_PACK))
-		return false;
-	sv_client->downloadsize = FS_LoadFileFrom (name, (void **)&sv_client->download, NULL);
+	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
 	return sv_client->download != NULL;
 }
 
@@ -733,15 +715,7 @@ void SV_BeginDownload5_f (void)
 	if (Cmd_Argc() > 3)
 		offset = atoi(Cmd_Argv(3));		// in KB
 
-	if (!FS_DownloadAllowed (name) || !allow_download->value
-		|| *name == '.'
-		|| *name == '/'
-		|| name[strlen(name)-1] == '/'
-		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
-		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
-		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
-		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
-		|| !strstr (name, "/") )
+	if (!SV_FileSendable (name))
 	{
 		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
@@ -824,25 +798,8 @@ void SV_BeginDownload_f(void)
 	if (Cmd_Argc() > 2)
 		offset = atoi(Cmd_Argv(2)); // downloaded offset
 
-	// hacked by zoid to allow more conrol over download
-	// first off, a name and type of file the game downloads (FS_DownloadAllowed), or global allow check
-	if (!FS_DownloadAllowed (name) || !allow_download->value
-		// leading dot is no good
-		|| *name == '.' 
-		// leading slash bad as well, must be in subdir
-		|| *name == '/'
-		|| name[strlen(name)-1] == '/'
-		// next up, skin check
-		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
-		// now models
-		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
-		// now sounds
-		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
-		// now maps (note special case for maps, must not be in pak)
-		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
-		// MUST be in a subdirectory	
-		|| !strstr (name, "/") )	
-	{	// don't allow anything with .. path
+	if (!SV_FileSendable (name))
+	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_download);
 		MSG_WriteShort (&sv_client->netchan.message, -1);
 		MSG_WriteByte (&sv_client->netchan.message, 0);
@@ -854,7 +811,6 @@ void SV_BeginDownload_f(void)
 
 	sv_client->downloadcount = offset;
 
-	// SV_LoadDownload: not a map from a pak file (special check for maps, ZOID), not a module's asset
 	if (!SV_LoadDownload (name)
 		// the resume offset must be inside the file
 		|| offset < 0 || offset > sv_client->downloadsize)

@@ -38,3 +38,78 @@ int CL_ModelSkinTable (const byte *buf, int len, int *ofs)
 		return 0;
 	return num;
 }
+
+#define	MD3_IDENT		(('3' << 24) + ('P' << 16) + ('D' << 8) + 'I')
+#define	MD3_VERSION		15
+#define	MD3_HEADER		108		// the file's header, and each surface's
+#define	MD3_SHADER		68		// a shader: its name (64 bytes) and an index
+#define	MD3_NAME		64
+#define	MD3_MAX_SURFACES	256		// the renderer's limits (ref_gl/gl_rmmd3.c)
+#define	MD3_MAX_SHADERS		256
+
+_Static_assert (MD3_NAME <= MAX_QPATH, "a shader name fits a name of the list");
+
+static int CL_Md3Int (const byte *p)
+{
+	int		v;
+
+	memcpy (&v, p, sizeof(v));
+	return LittleLong (v);
+}
+
+// [ofs, ofs + count * size) lies inside [0, end)
+static qboolean CL_Md3Span (int end, int ofs, int count, int size)
+{
+	return ofs >= 0 && count >= 0 && (int64_t)ofs + (int64_t)count * size <= end;
+}
+
+// adds the surface's image name to names; false for a damaged shader list or one name too many
+static qboolean CL_Md3Surface (const byte *surf, int size, char names[][MAX_QPATH], int max, int *num)
+{
+	int			nshaders = CL_Md3Int (surf + 76), ofs = CL_Md3Int (surf + 92), i;
+	const char	*name;
+
+	if (nshaders < 0 || nshaders > MD3_MAX_SHADERS)
+		return false;
+	if (!nshaders)
+		return true;
+	if (ofs < MD3_HEADER || !CL_Md3Span (size, ofs, nshaders, MD3_SHADER))
+		return false;
+	for (i = 0; i < nshaders; i++)
+		if (!memchr (surf + ofs + i * MD3_SHADER, 0, MD3_NAME))
+			return false;
+	name = (const char *)surf + ofs;
+	if (!name[0])
+		return true;
+	for (i = 0; i < *num; i++)
+		if (!strcmp (names[i], name))
+			return true;
+	if (*num == max)
+		return false;
+	strcpy (names[(*num)++], name);
+	return true;
+}
+
+int CL_Md3SkinNames (const byte *buf, int len, char names[][MAX_QPATH], int max)
+{
+	int		nsurf, ofs, end, size, s, num = 0;
+
+	if (len < MD3_HEADER || CL_Md3Int (buf) != MD3_IDENT || CL_Md3Int (buf + 4) != MD3_VERSION)
+		return 0;
+	nsurf = CL_Md3Int (buf + 84);
+	ofs = CL_Md3Int (buf + 100);
+	end = CL_Md3Int (buf + 104);
+	if (nsurf < 1 || nsurf > MD3_MAX_SURFACES || end < MD3_HEADER || end > len)
+		return 0;
+	for (s = 0; s < nsurf; s++)
+	{
+		if (!CL_Md3Span (end, ofs, 1, MD3_HEADER) || CL_Md3Int (buf + ofs) != MD3_IDENT)
+			return 0;
+		size = CL_Md3Int (buf + ofs + 104);
+		if (size < MD3_HEADER || !CL_Md3Span (end, ofs, 1, size)
+			|| !CL_Md3Surface (buf + ofs, size, names, max, &num))
+			return 0;
+		ofs += size;
+	}
+	return num;
+}

@@ -541,6 +541,18 @@ int		CM_NumInlineModels (void)
 	return numcmodels;
 }
 
+int		CM_NumTextures (void)
+{
+	return numtexinfo;
+}
+
+const char	*CM_TextureName (int i)
+{
+	if (i < 0 || i >= numtexinfo)
+		return "";
+	return map_surfaces[i].rname;
+}
+
 char	*CM_EntityString (void)
 {
 	return map_entitystring;

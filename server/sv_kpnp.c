@@ -352,6 +352,21 @@ static void SVK_Userinfo (kpnp_conn_id c, kpnp_span text)
 		SV_SetUserinfo (cl, (const char *)text.p, SVK_P32Length (text));
 }
 
+// a client's need of bytes of an entry of the level's file list: no list is declared yet, so the file is failed
+static void SVK_FileNeed (const kpnp_server_event *ev)
+{
+	kpnp_file_ref	ref;
+	kpnp_result		r;
+
+	memset (&ref, 0, sizeof(ref));
+	ref.size = sizeof(ref);
+	ref.entry = ev->u.file_need.entry;
+	ref.serial = ev->u.file_need.serial;
+	r = kpnp_server_file_fail (svk, ev->conn, &ref);
+	if (r != KPNP_OK)
+		Com_DPrintf ("KPNP: the failure of file entry %u was not sent (%d)\n", (unsigned)ref.entry.v, (int)r);
+}
+
 // takes every event the library has: a library that is not drained holds its connections back
 static void SVK_Events (void)
 {
@@ -386,11 +401,14 @@ static void SVK_Events (void)
 		case KPNP_SEV_REPLACED:
 			SVK_Ended (ev.u.replaced.old_conn, NULL, ev.u.replaced.summary);
 			break;
+		case KPNP_SEV_FILE_NEED:
+			SVK_FileNeed (&ev);
+			break;
 		case KPNP_SEV_DIAGNOSTIC:
 			Netkpnp_LogDiag (ev.conn.v, &ev.u.diagnostic);
 			break;
 		default:
-			break;		// the client's own events, files and parameters are not used yet
+			break;		// the client's own events and parameters are not used yet
 		}
 	}
 }
@@ -507,6 +525,11 @@ static void SVK_NewLevel (void)
 	}
 }
 
+// the level's file list (12.1), before the level is sent to any connection: none is declared yet
+static void SVK_Manifest (void)
+{
+}
+
 // Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
 // through SV_InitGame, whose shutdown closes every connection as a restart (11.3): the game folder can change nowhere
 // else while the server runs, as the game cvar is latched.
@@ -548,6 +571,7 @@ void SV_KpnpLevel (const char *game, const char *map, const char *title, int fra
 		SV_KpnpShutdown (false);
 		return;
 	}
+	SVK_Manifest ();
 	svk_level = true;
 	SVK_NewLevel ();
 	SVK_Events ();

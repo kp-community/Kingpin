@@ -1270,7 +1270,7 @@ qboolean FS_HasFiles (char *dir, char *ext)
 }
 
 // a name that can reach outside the game folders: "..", a leading / or backslash, or a ':' (a drive or a stream)
-static qboolean FS_NameLeavesGame (const char *name)
+qboolean FS_NameLeavesGame (const char *name)
 {
 	return strstr (name, "..") || name[0] == '/' || name[0] == '\\' || strchr (name, ':');
 }
@@ -1812,7 +1812,7 @@ What follows a change of the asset sources: the client frees its images (the ren
 the collision map reads a file of the same name again, and the engine parts are told. A reassembly asked for during it is refused
 ================
 */
-static void FS_SourcesChanged (void)
+void FS_SourcesChanged (void)
 {
 	FS_SourcesNotifying (1);
 	CL_SourcesChanged ();

@@ -25,6 +25,18 @@ See the GNU General Public License for more details.
 //   table offset  negative; at the header's end; 0       refused; kept; kept (not checked)         offset_values
 //                 the table ends at the file's end       kept                                      table_fits
 //                 the table ends one byte past it        refused                                   table_one_past
+//
+// The image names of an MD3 file (CL_Md3SkinNames):
+//
+//   file          two surfaces, three shaders, a repeat  the first shader of each, once            md3_good
+//                 cut inside a surface or its shaders    refused                                   md3_cut
+//   offsets       surfaces or shaders outside the file   refused                                   md3_bad_offsets
+//                 or inside the surface's header
+//   names         more images than max                   refused; exactly max: kept                md3_too_many
+//                 a name with no end in its 64 bytes,    refused, also when the name is not the     md3_no_terminator
+//                 in the first shader or a later one     first shader's
+//                 63 characters                          kept whole                                md3_long_name
+//                 an empty first shader, no shaders      no name                                   md3_no_image
 #include "acutest.h"
 #include "fakes.h"
 #include "../../client/cl_skins.h"
@@ -166,6 +178,161 @@ static void test_table_one_past (void)
 	TEST_CHECK (table (0, len - 1, 4, (int)sizeof(dmdl_t), &ofs) == 0);
 }
 
+/*
+An MD3 image built here: the header (108 bytes) and its surfaces, each a header of 108 bytes followed by its shaders (68
+bytes: a 64-byte name and an index). Only the fields the reader looks at are set.
+*/
+#define MD3_MAX_IMAGE	4096
+#define MD3_HDR			108
+#define MD3_SHADER		68
+
+static byte	md3[MD3_MAX_IMAGE];
+static int	md3_len;
+
+static void put_int (int at, int v)
+{
+	byte	b[4] = { (byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24) };
+
+	memcpy (md3 + at, b, 4);
+}
+
+static void md3_begin (int nsurf)
+{
+	Fake_Reset ();
+	memset (md3, 0, sizeof(md3));
+	memcpy (md3, "IDP3", 4);
+	put_int (4, 15);
+	put_int (84, nsurf);
+	put_int (100, MD3_HDR);
+	md3_len = MD3_HDR;
+	put_int (104, md3_len);
+}
+
+// a surface with these shader names (NULL ends the list); a name is copied whole into its 64 bytes, so a 64-character
+// one has no end
+static void md3_surface (const char *const *names)
+{
+	int		at = md3_len, n = 0;
+
+	while (names[n])
+		n++;
+	memcpy (md3 + at, "IDP3", 4);
+	put_int (at + 76, n);
+	put_int (at + 92, MD3_HDR);
+	put_int (at + 104, MD3_HDR + n * MD3_SHADER);
+	for (n = 0; names[n]; n++)
+		memcpy (md3 + at + MD3_HDR + n * MD3_SHADER, names[n], strlen (names[n]) < 64 ? strlen (names[n]) : 64);
+	md3_len += MD3_HDR + n * MD3_SHADER;
+	put_int (104, md3_len);
+}
+
+static char	md3_names[8][MAX_QPATH];
+
+static void test_md3_good (void)
+{
+	static const char *const	a[] = { "models/x/skin", "models/x/unused.tga", NULL };
+	static const char *const	b[] = { "models/x/skin", NULL };
+	static const char *const	c[] = { "models/x/eyes.png", NULL };
+
+	md3_begin (3);
+	md3_surface (a);
+	md3_surface (b);
+	md3_surface (c);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 2);
+	TEST_CHECK (!strcmp (md3_names[0], "models/x/skin"));
+	TEST_CHECK (!strcmp (md3_names[1], "models/x/eyes.png"));
+}
+
+static void test_md3_cut (void)
+{
+	static const char *const	a[] = { "a", "b", NULL };
+
+	md3_begin (1);
+	md3_surface (a);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 1);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len - 1, md3_names, 8) == 0);		// the header's end is past the file
+	put_int (104, md3_len - 1);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);		// the surface's end is past the header's
+	TEST_CHECK (CL_Md3SkinNames (md3, MD3_HDR - 1, md3_names, 8) == 0);
+}
+
+static void test_md3_bad_offsets (void)
+{
+	static const char *const	a[] = { "a", NULL };
+
+	md3_begin (1);
+	md3_surface (a);
+	put_int (100, md3_len);						// the surface list starts at the file's end
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (100, -4);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (100, MD3_HDR);
+	put_int (MD3_HDR + 92, MD3_HDR - 4);		// the shaders inside the surface's header
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (MD3_HDR + 92, MD3_HDR + 1);		// the shaders past the surface's end
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (MD3_HDR + 92, MD3_HDR);
+	put_int (MD3_HDR + 76, 257);				// more shaders than the renderer reads
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (MD3_HDR + 76, 1);
+	put_int (84, 0);							// no surface
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	put_int (84, 2);							// a surface the file does not have
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+}
+
+static void test_md3_too_many (void)
+{
+	static const char *const	a[] = { "a", NULL };
+	static const char *const	b[] = { "b", NULL };
+	static const char *const	c[] = { "c", NULL };
+
+	md3_begin (3);
+	md3_surface (a);
+	md3_surface (b);
+	md3_surface (c);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 3) == 3);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 2) == 0);
+}
+
+static void test_md3_no_terminator (void)
+{
+	static const char	full[] = "models/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tga";	// 64 characters
+	static const char *const	first[] = { full, NULL };
+	static const char *const	later[] = { "a", full, NULL };
+
+	TEST_CHECK (strlen (full) == 64);
+	md3_begin (1);
+	md3_surface (first);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+	md3_begin (1);
+	md3_surface (later);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+}
+
+static void test_md3_long_name (void)
+{
+	static const char	name[] = "models/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tga";	// 63 characters
+	static const char *const	a[] = { name, NULL };
+
+	TEST_CHECK (strlen (name) == 63);
+	md3_begin (1);
+	md3_surface (a);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 1);
+	TEST_CHECK (!strcmp (md3_names[0], name));
+}
+
+static void test_md3_no_image (void)
+{
+	static const char *const	none[] = { NULL };
+	static const char *const	empty[] = { "", "b", NULL };
+
+	md3_begin (2);
+	md3_surface (none);
+	md3_surface (empty);
+	TEST_CHECK (CL_Md3SkinNames (md3, md3_len, md3_names, 8) == 0);
+}
+
 TEST_LIST = {
 	{ "table_md2", test_table_md2 },
 	{ "table_mdx", test_table_mdx },
@@ -176,5 +343,12 @@ TEST_LIST = {
 	{ "offset_values", test_offset_values },
 	{ "table_fits", test_table_fits },
 	{ "table_one_past", test_table_one_past },
+	{ "md3_good", test_md3_good },
+	{ "md3_cut", test_md3_cut },
+	{ "md3_bad_offsets", test_md3_bad_offsets },
+	{ "md3_too_many", test_md3_too_many },
+	{ "md3_no_terminator", test_md3_no_terminator },
+	{ "md3_long_name", test_md3_long_name },
+	{ "md3_no_image", test_md3_no_image },
 	{ NULL, NULL }
 };

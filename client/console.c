@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // console.c
 
 #include "client.h"
+#include "cl_files.h"
 
 float	con_notify_color[3] = {1, 1, 1};
 float	con_mul;
@@ -1323,12 +1324,8 @@ void Con_DrawConsole (float frac)
 	con.vislines = (int)((1.0/con_mul)*lines);
 	y = con.vislines - CON_ROW - 12;
 
-	if (cls.download)
+	if (CL_DownloadLine (dltext, sizeof(dltext)))
 	{
-		int		have, total;
-
-		CL_DownloadProgressKB (&have, &total);		// fast-downloads: a kpded2 transfer counts its own way
-		Com_sprintf (dltext, sizeof(dltext), "%s: %dk / %dk (%d%%)", cls.downloadname, have, total, cls.downloadpercent);
 		y -= CON_ROW;
 		Con_DrawLine (y, dltext, CON_COLOR_ALT);
 	}
