@@ -19,7 +19,10 @@ See the GNU General Public License for more details.
  * input file's moves as commands and its console and user info lines. It reads every snapshot, event and unit of game
  * bytes and writes a server log line (Svrec_Kpnp) for each, so that a scenario can say what the server sent:
  *
- *   accepted, connected, level serial= map=, class, table, tableset TABLE INDEX VALUE, ready serial=
+ *   accepted, connected, level serial= map= open=, class, table, tableset TABLE INDEX VALUE, ready serial=,
+ *   entered serial=                             a level it entered; stale ready serial= a READY of a level that the
+ *                                               server replaced before it was entered
+ *   vis bytes=                                  the length of a snapshot's area bits, when it is not the last one's
  *   snap n= tick= input= ents= ps= list         a snapshot: its number, the tick, the newest command the server had
  *                                               applied, how many entities it holds, the player's origin and the first
  *                                               of them (number:model, frame and origin)
@@ -32,11 +35,13 @@ See the GNU General Public License for more details.
  *   closed reason= cause= by_peer= text=
  *   fault ...                                   something the server sent that it should not have
  *
- * The options view=N (it states max_entities N), idle (it sends no command), garble (the first INPUT it sends carries
- * a count of commands the protocol does not allow) and forbid (the console commands "score 7" and "invuse 7" leave as
- * "begin 7" and as "begin 7" with a byte above 0x7e before it, which libkpnp's client will not send itself) show what
- * the server does with a client that asks for little, says nothing or sends what it must not. svkpnp_null.c stands in
- * for this file without libkpnp.
+ * The options view=N (it states max_entities N, up to the greatest a client can state), idle (it sends no command),
+ * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
+ * command "say signon" is the fourteen sign-on and download commands of protocol 32 in its place), late=MS (it says
+ * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
+ * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
+ * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
+ * library's client does not. svkpnp_null.c stands in for this file without libkpnp.
  */
 #include <limits.h>
 #include <stdarg.h>
@@ -52,14 +57,18 @@ See the GNU General Public License for more details.
 #define	SK_LINE			2048		// the longest log line
 #define	SK_ENTITIES		MAX_EDICTS
 #define	SK_SHOWN		12			// the entities of a snapshot a log line names
+#define	SK_WORD			48			// the longest connect word of the option word
+#define	SK_SIGNON_MARK	"say signon"	// the console command of the input file that the option signon expands
 
 // the options of a client: what it asks for and what it does to what it sends
 typedef struct
 {
-	int			view;			// max_entities it states (0: the default)
+	uint32_t	view;			// max_entities it states (0: the default)
+	int			late;			// milliseconds after the server's answer before it says anything (0: at once)
 	qboolean	garble;
-	qboolean	forbid;
+	qboolean	signon;			// SK_SIGNON_MARK sends the sign-on and download commands of protocol 32
 	qboolean	idle;			// it sends no command
+	char		word[SK_WORD];	// the connect word its request carries instead of the library's ("": the library's)
 } skopt_t;
 
 // what a client keeps of its connection
@@ -68,8 +77,11 @@ typedef struct
 	kpnp_client		*client;
 	int				number;
 	skopt_t			opt;
-	qboolean		entered, closing, garbled;
-	unsigned		forbidden;			// the edits of the option forbid it has made (a bit each)
+	qboolean		entered, closing, garbled, started;
+	int				answered;			// when it was accepted
+	int				signon_next;		// the next of the sign-on commands the option signon sends
+	unsigned long long	level;			// the serial of the level it was last sent (0: none)
+	long			vis;				// the length of the last snapshot's area bits (-1: none in this level)
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
 	char			table_name[SK_TABLES][KPNP_NAME_MAX + 1];
@@ -179,23 +191,32 @@ qboolean Svkpnp_Available (void)
 
 qboolean Svkpnp_Option (int number, const char *option)
 {
-	skopt_t	*o = &options[number];
-	char	*end;
-	long	v;
+	skopt_t		*o = &options[number];
+	char		*end;
+	long long	v;
 
 	if (!strcmp (option, "garble"))
 		o->garble = true;
-	else if (!strcmp (option, "forbid"))
-		o->forbid = true;
+	else if (!strcmp (option, "signon"))
+		o->signon = true;
 	else if (!strcmp (option, "idle"))
 		o->idle = true;
 	else if (!strncmp (option, "view=", 5))
 	{
-		v = strtol (option + 5, &end, 10);
-		if (*end || v <= 0 || v >= INT_MAX)
+		v = strtoll (option + 5, &end, 10);
+		if (option[5] < '0' || option[5] > '9' || *end || v <= 0 || v > KPNP_CLIENT_LIMIT_MAX)
 			return false;
-		o->view = (int)v;
+		o->view = (uint32_t)v;
 	}
+	else if (!strncmp (option, "late=", 5))
+	{
+		v = strtoll (option + 5, &end, 10);
+		if (option[5] < '0' || option[5] > '9' || *end || v <= 0 || v >= INT_MAX / 2)
+			return false;
+		o->late = (int)v;
+	}
+	else if (!strncmp (option, "word=", 5) && option[5] && strlen (option + 5) < SK_WORD)
+		snprintf (o->word, sizeof(o->word), "%s", option + 5);
 	else
 		return false;
 	return true;
@@ -216,6 +237,7 @@ static qboolean Create (int number)
 	Destroy (k);
 	k->number = number;
 	k->opt = options[number];
+	options[number].late = 0;		// the delay is of the first connection only
 	// the RFC's defaults (4.5), but what the client's option view says
 	memset (&limits, 0, sizeof(limits));
 	limits.size = sizeof(limits);
@@ -226,7 +248,7 @@ static qboolean Create (int number)
 	limits.max_table_bytes = 4194304;
 	limits.max_manifest = 1048576;
 	limits.ack_delay = kpnp_dur_of_ms (25);
-	limits.max_entities = k->opt.view ? (uint32_t)k->opt.view : 2048;
+	limits.max_entities = k->opt.view ? k->opt.view : 2048;
 	limits.max_classes = 256;
 	limits.max_tables = 64;
 	limits.max_table_entries = 65536;
@@ -267,8 +289,9 @@ void Svkpnp_Word (int number, size_t request_len, char *word, size_t size)
 		return;
 	memset (&w, 0, sizeof(w));
 	w.size = sizeof(w);
-	if (kpnp_client_connect_word (sk[number].client, request_len, &w) == KPNP_OK && w.len)
-		snprintf (word, size, " %s", w.text);
+	if (kpnp_client_connect_word (sk[number].client, request_len, &w) != KPNP_OK || !w.len)
+		return;
+	snprintf (word, size, " %s", sk[number].opt.word[0] ? sk[number].opt.word : w.text);
 }
 
 svkpnp_answer_t Svkpnp_Answer (int number, const char *line, qboolean print, int now)
@@ -291,6 +314,7 @@ svkpnp_answer_t Svkpnp_Answer (int number, const char *line, qboolean print, int
 	{
 	case KPNP_AOUT_KPNP:
 		Logf (k, "accepted");
+		k->answered = now;
 		return SVKPNP_KPNP;
 	case KPNP_AOUT_P32:
 		return SVKPNP_P32;
@@ -459,6 +483,9 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 	if (input > k->sent || input < k->applied)
 		Logf (k, "fault input_applied %llu after %llu with %llu sent", input, k->applied, k->sent);
 	k->applied = input;
+	if ((long)ev->u.snapshot.vis.n != k->vis)
+		Logf (k, "vis bytes=%u", (unsigned)ev->u.snapshot.vis.n);
+	k->vis = (long)ev->u.snapshot.vis.n;
 	SnapshotLine (k, ev, &out);
 }
 
@@ -596,7 +623,10 @@ static svkpnp_state_t Events (skc_t *k)
 			break;
 		case KPNP_CEV_LEVEL:
 			Show (map, sizeof(map), ev.u.level.map.p, ev.u.level.map.n);
-			Logf (k, "level serial=%llu map=%s", (unsigned long long)ev.u.level.serial.v, map);
+			Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev.u.level.serial.v, map,
+				(unsigned)((ev.u.level.flags & KPNP_LEVEL_OPEN) != 0));
+			k->level = ev.u.level.serial.v;
+			k->vis = -1;
 			memset (k->models, 0, sizeof(k->models));
 			memset (k->sounds, 0, sizeof(k->sounds));
 			memset (k->seen, 0, sizeof(k->seen));
@@ -613,8 +643,13 @@ static svkpnp_state_t Events (skc_t *k)
 			break;
 		case KPNP_CEV_READY:
 			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			if (kpnp_client_enter (k->client, ev.u.ready.serial) == KPNP_OK)
+			if (ev.u.ready.serial.v != k->level)	// the server replaced the level before this client entered it
+				Logf (k, "stale ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
+			else if (kpnp_client_enter (k->client, ev.u.ready.serial) == KPNP_OK)
+			{
 				k->entered = true;
+				Logf (k, "entered serial=%llu", (unsigned long long)ev.u.ready.serial.v);
+			}
 			else
 				Fault (k, "enter refused");
 			break;
@@ -681,39 +716,6 @@ static qboolean Garble (skc_t *k, byte *body, size_t len)
 	return true;
 }
 
-// the text of a console command in a datagram that the option forbid changes, the first bytes of it that are changed
-// (the length stays): "begin" is a command that libkpnp's client refuses and the server's library drops, and the same
-// behind a byte above 0x7e, which no input file can hold
-static const struct
-{
-	const char	*text, *to;
-}	forbidden[] =
-{
-	{ "score 7", "begin" },
-	{ "invuse 7", "\xff" "begin" }
-};
-
-static void Forbid (skc_t *k, byte *d, size_t len)
-{
-	size_t	pos, size, to;
-	int		i;
-
-	for (i = 0; i < (int)(sizeof(forbidden) / sizeof(forbidden[0])); i++)
-	{
-		size = strlen (forbidden[i].text);
-		to = strlen (forbidden[i].to);
-		for (pos = 0; pos + size <= len; pos++)
-			if (!memcmp (d + pos, forbidden[i].text, size))
-			{
-				memcpy (d + pos, forbidden[i].to, to);
-				if (!(k->forbidden & 1u << i))
-					Logf (k, "forbidden command sent");
-				k->forbidden |= 1u << i;
-				break;
-			}
-	}
-}
-
 // a datagram about to leave: damaged as the client's options say
 static void Tamper (skc_t *k, byte *d, size_t len)
 {
@@ -723,8 +725,6 @@ static void Tamper (skc_t *k, byte *d, size_t len)
 
 	if (len < head)
 		return;
-	if (k->opt.forbid)
-		Forbid (k, d, len);
 	if (!k->opt.garble || k->garbled)
 		return;
 	memset (&it, 0, sizeof(it));
@@ -751,6 +751,9 @@ svkpnp_state_t Svkpnp_Frame (int number, int now)
 
 	if (!k->client)
 		return SVKPNP_ENDED;
+	if (!k->started && now < k->answered + k->opt.late)
+		return SVKPNP_LIVE;		// the option late: not a datagram yet, so no hello
+	k->started = true;
 	for (;;)
 	{
 		memset (&out, 0, sizeof(out));
@@ -774,6 +777,8 @@ int Svkpnp_NextDue (int number)
 
 	if (!sk[number].client)
 		return INT_MAX;
+	if (!sk[number].started)
+		return sk[number].answered + sk[number].opt.late;
 	wake = kpnp_client_wake (sk[number].client).v;
 	return wake == KPNP_TIME_NEVER || wake / 1000 >= INT_MAX ? INT_MAX : (int)((wake + 999) / 1000);
 }
@@ -809,9 +814,41 @@ qboolean Svkpnp_Command (int number, const usercmd_t *cmd, int now)
 	return Sent (k, "command", r);
 }
 
+// the sign-on and download commands of protocol 32, which the engine's table of commands ignores from a KPNP client:
+// the twelve it lists, and "begin" twice more, with a byte above 0x7e before it (the tokeniser skips it, so it is the
+// row) and in front of its argument (it stays in the word, which is no row): no input file holds such a byte, and
+// libkpnp's client sends a command as given
+static const char *const signon_commands[] =
+{
+	"new", "configstrings 0", "baselines 0", "begin", "spawnack", "download maps/x.bsp", "nextdl", "download2",
+	"download3", "download4", "download5 maps/x.bsp", "nextdl2", "\xff" "begin 7", "begin\xff" "5"
+};
+
+// SK_SIGNON_MARK: the next of the commands, until all have gone out; false: the library has no room, ask again
+static qboolean SignOn (skc_t *k)
+{
+	int		count = (int)(sizeof(signon_commands) / sizeof(signon_commands[0]));
+
+	while (k->signon_next < count)
+	{
+		if (!Sent (k, "sign-on command", kpnp_client_console (k->client, signon_commands[k->signon_next])))
+			return false;
+		k->signon_next++;
+	}
+	Logf (k, "signon sent=%d", count);
+	k->signon_next = 0;
+	return true;
+}
+
 qboolean Svkpnp_Console (int number, const char *text)
 {
-	return Svkpnp_Plays (number) && Sent (&sk[number], "console command", kpnp_client_console (sk[number].client, text));
+	skc_t	*k = &sk[number];
+
+	if (!Svkpnp_Plays (number))
+		return false;
+	if (k->opt.signon && !strcmp (text, SK_SIGNON_MARK))
+		return SignOn (k);
+	return Sent (k, "console command", kpnp_client_console (k->client, text));
 }
 
 qboolean Svkpnp_Userinfo (int number, const char *text)

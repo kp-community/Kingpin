@@ -767,8 +767,7 @@ expect 1 spawned at 1500
   `expect nolog "TEXT"...`: the same of the events of the structured log the play left (`last-run.log`, each event
   from its name on: the server's `kpnp.closed` is there and never on the console), `expect log_count C
   "TEXT"...`: exactly C events hold every TEXT, `expect N conn "TEXT"...`: for each KPNP connection the server
-  accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, and
-  `expect N got "TEXT"`: a datagram of client N's connection (not a connectionless one) holds TEXT, all as the log
+  accepted for client N (the `cid=` of its answers), an event holds `conn=` with that identifier and every TEXT, all as the log
   writes them (`\x0a` is a new line). A client with the
   option `kpnp` that is never accepted as a KPNP client fails the scenario unless it says `expect N nokpnp
   "accepted"`. `expect N gaps`: client N is not held to the datagram in every

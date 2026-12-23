@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +37,9 @@ SERVER_PROFILE = ("sv_uptime 0", "timeout 125", "zombietime 2", "sv_reconnect_li
 PROFILE = hashlib.sha256("\n".join(SERVER_PROFILE).encode()).hexdigest()[:16]
 ERRORS = ("Game Error", "ERROR: ")  # what a play's console holds when the game or the server failed
 KPNP_KEY = re.compile(rb"(?m)^(oob out [^\n]*?)\\\\kpnp\\\\1(?![0-9])")  # the key in a reply of the server's, as logged
-KPNP_FORMS = ("sent", "repeated", "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
+SENT_FORMS = ("sent", "repeated", "sent_ends", "nosent")  # the forms of expect on a client's connectionless datagrams
+KPNP_FORMS = (*SENT_FORMS, "kpnp", "nokpnp", "kpnp_count", "kpnp_order")  # the forms of expect with a text
+OUT_LINE = re.compile(r"^out (\d+) .* hex=([0-9a-f]*)$")  # a datagram the server sent a protocol 32 client, as logged
 CID = re.compile(r"^client_connect .*\bcid=([0-9a-f]{8})\b")  # a KPNP accepting answer's connection identifier
 
 
@@ -170,11 +173,11 @@ def unquote(token: str) -> str:
 
 def text_expectation(form: str, texts: list[str], text: str) -> str:
     """why a client's connectionless datagrams or kpnp lines (texts) do not meet an expect line of the form sent,
-    repeated, kpnp or nokpnp with text, or "" when they do"""
-    found = [t for t in texts if t.startswith(text)]
+    repeated, sent_ends (a datagram ends with text), nosent, kpnp or nokpnp with text, or "" when they do"""
+    found = [t for t in texts if (t.endswith(text) if form == "sent_ends" else t.startswith(text))]
     if form == "repeated":
         return "" if len(found) > 1 and len(set(found)) == 1 else f"sent as {found}"
-    if form == "nokpnp":
+    if form in ("nokpnp", "nosent"):
         return f"{len(found)} lines start so" if found else ""
     return "" if found else f"no such {'kpnp line' if form == 'kpnp' else 'datagram was sent'}"
 
@@ -217,15 +220,16 @@ def log_events(home: Path) -> list[str]:
 @dataclass
 class Played:
     """what a play left to check: the scripted clients' states, the connectionless datagrams sent to each client, the
-    console's lines, each client's kpnp lines, the structured log's events and the datagrams of each client's
-    connection"""
+    console's lines, each client's kpnp lines, the structured log's events, the datagrams the server sent each
+    protocol 32 client and the game-interface trace's calls into the game"""
 
     clients: Clients
     sent: list[tuple[str, str]]
     console: list[str]
     kpnp: list[tuple[str, str]]
     events: list[str]
-    inband: list[tuple[str, str]]  # the hex of the datagrams of each client's connection
+    out: list[tuple[str, bytes]] = field(default_factory=list)  # the datagrams the server sent each protocol 32 client
+    trace: list[str] = field(default_factory=list)  # the calls into the game (the lines of the trace that start ge)
 
 
 def count_events_expectation(words: list[str], events: list[str]) -> str:
@@ -249,6 +253,62 @@ def kpnp_expectation_line(words: list[str], played: Played) -> str:
     if words[2] == "kpnp_order" and all(w.startswith('"') for w in words[3:]):
         return order_expectation(texts, [unquote(w) for w in words[3:]])
     return "not a form of expect line"
+
+
+def out_expectation(words: list[str], played: Played) -> str:
+    """why the play does not meet an expect line of the form <client> out_text "<text>" (a datagram the server sent the
+    protocol 32 client holds the text, as ASCII) or <client> no_out_text "<text>" (none does), or "" when it does"""
+    if len(words) != 4 or not words[3].startswith('"'):  # noqa: PLR2004
+        return "not a form of expect line"
+    needle = unquote(words[3]).encode("latin-1")
+    found = sum(needle in data for c, data in played.out if c == words[1])
+    if words[2] == "no_out_text":
+        return f"{found} datagrams hold it" if found else ""
+    return "" if found else "no datagram holds it"
+
+
+def trace_expectation(words: list[str], played: Played) -> str:
+    """why the play does not meet an expect line of the form ge_count <n> "<text>"... (exactly n calls into the game
+    hold every text) or ge_levels <n> <first> <last> "<text>"... (the same of the calls from the first's
+    SpawnEntities to the last's levels, counted from 1), or "" when it does"""
+    ranged = words[1] == "ge_levels"
+    head = 5 if ranged else 3
+    numbers, texts = words[2:head], words[head:]
+    if not texts or not all(w.isdigit() for w in numbers) or not all(w.startswith('"') for w in texts):
+        return "not a form of expect line"
+    first, last = (int(words[3]), int(words[4])) if ranged else (1, len(played.trace) + 1)
+    texts, level, found = [unquote(w) for w in words[head:]], 0, 0
+    for line in played.trace:
+        level += line.startswith("ge SpawnEntities")
+        found += first <= max(level, 1) <= last and all(t in line for t in texts)
+    return "" if found == int(words[2]) else f"{found} calls hold them"
+
+
+def status_pings(words: list[str], played: Played) -> list[int]:
+    """the pings that the status replies to the client words[1] give the player words[3] (a quoted name), in order: the
+    reply lists each player as a line of score, ping and quoted name"""
+    # the log writes a line feed as \x0a
+    line = re.compile(r'\\x0a-?[0-9]+ ([0-9]+) \\?"' + re.escape(unquote(words[3])))
+    return [int(m[1]) for c, t in played.sent if c == words[1] and (m := line.search(t))]
+
+
+def status_expectation(words: list[str], played: Played) -> str:
+    """why the play does not meet an expect line of the form <client> status_ping "<name>" <least> <most> (the last
+    status reply to the client lists the player with a ping from least to most milliseconds) or <client> status_rtt
+    "<name>" <within> (that ping is within that many milliseconds of the rtt_smoothed_us of the player's kpnp.closed
+    event), or "" when it does"""
+    ranged = words[2] == "status_ping"
+    if len(words) != (6 if ranged else 5) or not words[3].startswith('"') or not all(w.isdigit() for w in words[4:]):
+        return "not a form of expect line"
+    pings = status_pings(words, played)
+    if not pings:
+        return "no status reply lists the player"
+    if ranged:
+        return "" if int(words[4]) <= pings[-1] <= int(words[5]) else f"the ping is {pings[-1]}"
+    name = unquote(words[3])
+    closed = [e for e in played.events if e.startswith("kpnp.closed") and f"client={name} " in e]
+    rtt = [int(m[1]) / 1000 for e in closed if (m := re.search(r"rtt_smoothed_us=([0-9]+)", e))]
+    return "" if rtt and abs(pings[-1] - rtt[-1]) <= int(words[4]) else f"the ping is {pings[-1]}, the rtt {rtt}"
 
 
 def conn_expectation(words: list[str], played: Played) -> str:
@@ -276,12 +336,22 @@ def text_expectation_line(words: list[str], played: Played) -> str:
     return kpnp_expectation_line(words, played)
 
 
+# the forms of expect with a function of their own, by the word that names them (the second, or the first for ge_*)
+FORMS: dict[str, Callable[[list[str], Played], str]] = {
+    "out_text": out_expectation,
+    "no_out_text": out_expectation,
+    "ge_count": trace_expectation,
+    "ge_levels": trace_expectation,
+    "status_ping": status_expectation,
+    "status_rtt": status_expectation,
+}
+
+
 def expectation(line: str, played: Played) -> str:
     """why the play does not meet the expect line, or "" when it does. The forms: "expect <client> <state> at <time>"
     (the server's record of the scripted client is in that state at that time; free when it has none), "expect
     <client> sent "<text>"" (a connectionless datagram to the client starts with text), "expect <client> repeated
-    "<text>"" (more than one does, and they are all the same: an answer sent again), "expect <client> got "<text>""
-    (a datagram of the client's connection holds text), "expect <client> kpnp
+    "<text>"" (more than one does, and they are all the same: an answer sent again), "expect <client> kpnp
     "<text>"" (a KPNP client's library told it something that starts with text: a kpnp line), "expect <client> nokpnp
     "<text>"" (none did), "expect <client> kpnp_count "<text>" <n>" (exactly n kpnp lines start with text), "expect
     <client> kpnp_order "<text>"..." (kpnp lines start with each text, in that order), "expect con "<text>"..." (a
@@ -291,10 +361,20 @@ def expectation(line: str, played: Played) -> str:
     text), "expect <client> conn "<text>"..." (for each KPNP connection the server accepted for the client, by the cid=
     of its answers, an event holds conn= with that identifier and every text), the strings as the log writes them;
     "expect <client> gaps" (the client is not held to the datagram in every ten frames, see unsent) and "expect
-    <client> suppressed" (a cl line of the client has suppress above 0)"""
+    <client> suppressed" (a cl line of the client has suppress above 0); and the forms "expect <client> sent_ends
+    "<text>"" (a connectionless datagram to the client ends with text), "expect <client> nosent "<text>"" (none starts
+    with it), "expect <client> out_text "<text>"" and "expect <client> no_out_text "<text>"" (a datagram of the server's
+    to the protocol 32 client holds the bytes, or none does), "expect ge_count <n> "<text>"..." (exactly n calls into
+    the game hold every text of the game-interface trace), "expect ge_levels <n> <first> <last> "<text>"..." (the same
+    from the first to the last level the game started, a level being the calls from a SpawnEntities to the next),
+    "expect <client> status_ping "<name>" <least> <most>" and "expect <client> status_rtt "<name>" <within>" (the last
+    status reply to the client lists the player with a ping in that range, or within that many milliseconds of the
+    rtt_smoothed_us its kpnp.closed event gives)"""
     words = cldiff.split_quoted(line)
     if len(words) >= 4 and words[2] == "conn":  # noqa: PLR2004
         return conn_expectation(words, played)
+    if len(words) >= 4 and (check := FORMS.get(words[2] if words[2] in FORMS else words[1])):  # noqa: PLR2004
+        return check(words, played)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
     if len(words) == 3 and words[2] == "suppressed":  # noqa: PLR2004
@@ -302,9 +382,6 @@ def expectation(line: str, played: Played) -> str:
     if len(words) == 5 and words[3] == "at" and words[4].isdigit():  # noqa: PLR2004
         found = played.clients.at(int(words[4])).get(words[1], "free")
         return "" if found == words[2] else f"it is {found}"
-    if len(words) == 4 and words[2] == "got" and words[3].startswith('"'):  # noqa: PLR2004
-        hexed = unquote(words[3]).encode("latin-1").hex()
-        return "" if any(c == words[1] and hexed in h for c, h in played.inband) else "no such datagram was sent"
     return text_expectation_line(words, played)
 
 
@@ -318,7 +395,8 @@ def expectations(scenario: Path, log: Path) -> list[str]:
         [unquote(x[4:]) for x in lines if x.startswith("con ")],
         [(w[1], unquote(w[2])) for w in map(cldiff.split_quoted, (x for x in lines if x.startswith("kpnp ")))],
         log_events(log.parent / "home"),
-        [(w[1], w[-1].removeprefix("hex=")) for w in (x.split() for x in lines if x.startswith("out "))],
+        [(m[1], bytes.fromhex(m[2])) for x in lines if (m := OUT_LINE.match(x))],
+        [x for x in lines if x.startswith("ge ")],
     )
     expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
     failed = [f"{x}: {why}" for x in expects if (why := expectation(x, played))]
