@@ -196,9 +196,20 @@ qboolean NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
 	return true;
 }
 
+static int	drop_until;		// host_time until which the datagrams to the client are dropped (host_netdrop)
+
+// every datagram to the client is dropped for the next msec of the virtual clock (its link to the server is down; what
+// it sends still arrives)
+void Host_NetDrop (int msec)
+{
+	drop_until = host_time + msec;
+}
+
 // appends a datagram to the queue for sock
 static void Enqueue (netsrc_t to, netadr_t from, const void *data, int length)
 {
+	if (to == NS_CLIENT && host_time < drop_until)
+		return;
 	if (queued == HOST_QUEUE || length > MAX_MSGLEN)
 	{
 		Com_Printf ("kphost: datagram of %d bytes dropped (%d queued)\n", length, queued);

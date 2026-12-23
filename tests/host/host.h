@@ -120,6 +120,7 @@ int		Host_Impair (const char *line);	// a net line of the scenario; false: not o
 int		Host_NextHeld (void);			// when the next held datagram is due (INT_MAX: none)
 void	Host_Release (int now);			// delivers the held datagrams due by now
 int		Host_QueueForClient (char *from, const void *data, int length);	// host_spoof; false: from is no address
+void	Host_NetDrop (int msec);		// host_netdrop: every datagram to the client is dropped for msec of the virtual clock
 
 // game.c (tests/game)
 struct game_export_s	*Game_GetAPI (struct game_import_s *import);

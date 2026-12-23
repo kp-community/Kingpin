@@ -33,9 +33,9 @@ send_kpnp_sum_ms=0.40 map=a
 t=1.0 f=99 lvl=info area=client ev=client.disconnect reason=user server=loopback seconds=0.9 via=quit protocol=kpnp \
 conn=0000abcd frames_received=80
 t=1.0 f=99 lvl=info area=net ev=kpnp.closed server=loopback reason=finished snaps_received=80 datagrams_sent=95 \
-datagrams_received=81 rtt_smoothed_us=2500 conn=0000abcd seconds=0.9 bytes_sent=3000 bytes_received=10000
+datagrams_received=81 rtt_smoothed_us=2500 conn=0000abcd seconds=0.9 bytes_sent=3000 bytes_received=10000 snaps_missed=7
 t=1.0 f=99 lvl=info area=net ev=kpnp.closed conn=0000abcd client="a b" reason=finished rtt_smoothed_us=3000 \
-send_ms=0.30
+snaps_sent=90 snaps_dropped=2 paced_ms=40 window_stalled_ms=5 send_ms=0.30
 """
 # a console line that holds " ev=" only inside a quoted value, and a value that is not a number
 ODD = """t=0.1 f=1 lvl=info area=client ev=con text=" ev=x"
@@ -69,6 +69,7 @@ class TwinStatsTest(unittest.TestCase):
         assert abs((rows["server send ms (windows)"] or 0) - 0.5) < 1e-9  # noqa: PLR2004
         assert abs((rows["server send ms per window second"] or 0) - 2.5) < 1e-9  # noqa: PLR2004
         assert rows["round trip ms (server's: 32 the ping, KPNP the transport's)"] == 12  # noqa: PLR2004
+        assert rows["snapshots sent (server)"] is None  # protocol 32's close line has no such count
 
     def test_kpnp_rows(self) -> None:
         rows = {label: value for label, value, _ in twinstats.numbers(twinstats.read_events(self.kpnp), kpnp=True)}
@@ -77,6 +78,11 @@ class TwinStatsTest(unittest.TestCase):
         assert rows["server send ms (close line; KPNP: without the tick)"] == 0.3  # noqa: PLR2004
         assert rows["server send ms (windows)"] == 0.4  # noqa: PLR2004
         assert rows["round trip ms (server's: 32 the ping, KPNP the transport's)"] == 3  # noqa: PLR2004
+        assert rows["snapshots sent (server)"] == 90  # noqa: PLR2004
+        assert rows["snapshots dropped (server)"] == 2  # noqa: PLR2004
+        assert rows["paced ms (server)"] == 40  # noqa: PLR2004
+        assert rows["window stalled ms (server)"] == 5  # noqa: PLR2004
+        assert rows["snapshots missed (client)"] == 7  # noqa: PLR2004
 
     def test_report(self) -> None:
         lines = twinstats.report("kpnp_x", self.root, self.kpnp, self.twin)

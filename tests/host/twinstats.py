@@ -118,6 +118,12 @@ def numbers(events: list[Event], *, kpnp: bool) -> list[Row]:
             False,
         ),
         ("connection seconds", total(events, cl, "seconds"), False),
+        # KPNP's own counts (a protocol 32 close line has none: '-'), which say how much was held back
+        ("snapshots sent (server)", total(events, sv, "snaps_sent"), False),
+        ("snapshots dropped (server)", total(events, sv, "snaps_dropped"), False),
+        ("paced ms (server)", total(events, sv, "paced_ms"), False),
+        ("window stalled ms (server)", total(events, sv, "window_stalled_ms"), False),
+        ("snapshots missed (client)", total(events, cl, "snaps_missed"), False),
     ]
 
 
