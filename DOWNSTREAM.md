@@ -173,7 +173,11 @@ scene's; its poses go through `KP_ScenePoseAdd`.
 
 Entity pose data, where the agreed text differs: "the renderer asks for the pose" became "the pose rides with the scene the
 engine hands over": the client sends the scene's poses through `SetEntityPoses` before each `RenderFrame` and the entry's `anim`
-carries the reference (KP-RFC 0001 section 7.3 already has the scene component carry the request). A binding lasts as long as its
+carries the reference (KP-RFC 0001 section 7.3 already has the scene component carry the request); the set and the posed
+results end with that `RenderFrame`. An entry that hides every sub-object of its model is not posed. The entry's origin stays
+the body's place for sorting and the reflection, and its `model_lighting` is the entry's as the client filled it; the entry's
+own `frame` still chooses what the model keys by frame, and the pose's `frame`, `oldframe` and `backlerp` choose only the source
+points. A binding lasts as long as its
 model stays loaded, not until the asset sources change: every map registration frees the models, so it is freed at a change of
 the asset sources with a map in play too; with no map in play it is freed with the model, and given again for the model
 loaded anew, a binding made for the old handle is refused. A module gives its bindings in `MapRegistering`. A pose the

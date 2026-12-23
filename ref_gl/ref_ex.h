@@ -207,10 +207,11 @@ typedef struct refexport_s
 	// DrawChar in a colour (rgba, 0..1; rgba[3] multiplies the font's alpha) and a style (0 or R2D_CHAR_ITALIC). rgba NULL
 	// or a style bit not defined here draws nothing
 	void	(*DrawCharStyle) (int x, int y, int num, const float *rgba, unsigned style);
-	// this scene's poses (rpose.h; copied, checked): entity_t.anim = RPOSE_HANDLE + reference. They apply to the next
-	// RenderFrame only: call before every RenderFrame that draws a posed entity. Kept only when the host sets
-	// REFEX_HOST_ENTITY_ANIM; NULL, a size below the end of refs or a count outside the limits sends none. The engine's
-	// client makes this call; a module's own call would replace the scene's poses
+	// this scene's poses (rpose.h; copied, checked): entity_t.anim = RPOSE_HANDLE + reference. The set and the posed
+	// results made from it end with the RenderFrame that follows: call before every RenderFrame that draws a posed
+	// entity, a second RenderFrame of the same scene included. Kept only when the host sets REFEX_HOST_ENTITY_ANIM;
+	// NULL, a size below the end of refs or a count outside the limits sends none. The engine's client makes this call;
+	// a module's own call would replace the scene's poses
 	void	(*SetEntityPoses) (const rposes_t *poses);
 	// the binding of a model's points to pieces (copied, checked against the model; NULL clears it), freed with the
 	// model. 1 kept, 0 refused (at most one line at the debug level for each reason until the models are freed): a NULL
@@ -218,9 +219,10 @@ typedef struct refexport_s
 	int		(*SetModelPoseBinding) (struct model_s *model, const rpose_binding_t *binding);
 	// the model as a frame shows it: 1 and out filled, 0 for a model it cannot pose (query or out NULL or of a size it
 	// does not know, model NULL, not an alias model, no render data, a skeletal replacement, more than RPOSE_MAX_PIECES
-	// pieces, a frame outside its frames, no memory). query->with names other models of the body: out->joins then gives
-	// where their pieces join this model's and each other's; a with model it cannot use gives no joins, never a refusal
-	// of the points
+	// pieces, a frame or old frame outside its frames, a backlerp outside 0..1, no memory). query->with names other
+	// models of the body: out->joins then gives where their pieces join this model's and each other's; a with model it
+	// cannot use gives no joins, never a refusal of the points; there are no joins when a model is named twice or is
+	// the asked model, or when the points of the body's models together pass 32768
 	int		(*ModelPosePoints) (const rpose_query_t *query, rpose_points_t *out);
 } refexport_t;
 

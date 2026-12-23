@@ -1041,6 +1041,14 @@ static qboolean Connect (void)
 // the engine unloaded the renderer library and loaded it again (a video restart)
 static void Reload (void)
 {
+	int	i;
+
+	for (i = 0; i < MAX_POSED_MODELS; i++)
+	{
+		free (posed_models[i].points);
+		free (posed_models[i].piece);
+	}
+	memset (posed_models, 0, sizeof (posed_models));
 	Host_FreeLibrary (ref_lib);
 	if (!Connect ())
 	{

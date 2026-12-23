@@ -19,17 +19,23 @@ See the GNU General Public License for more details.
  * entry's animation frames. The renderer stays in charge of drawing: it takes the pose with the scene, checks it
  * against the entry's model, and draws the entry as it draws any other, in every pass (opaque, reflection, translucent,
  * shell, shadow), with normals and culling bounds it derives from the posed points, leaving out the sub-objects the
- * entry hides (invisible_objects).
+ * entry hides (invisible_objects); an entry that hides every sub-object of its model is not posed.
  *
  * A pose (kppose_t) is a run of pieces: for each, the 3x4 rows that take a point of the model as the source frame shows
  * it (frame, oldframe, backlerp, as an entry's own) to the entry's space (its origin and angles; the renderer applies
- * neither the entry's scale nor an animation request to a posed entry). One pose serves every entry that follows it:
+ * neither the entry's scale nor an animation request to a posed entry). The entry's origin stays the body's place for
+ * everything the renderer does by an entity's origin other than lighting (the distance its translucent entries are
+ * sorted by, the reflection's line of sight); a module that lets a body travel moves the entry's origin with it and gives
+ * its pieces from there. The entry's own frame still chooses what the model keys by frame (its emitters); the pose's
+ * frame, oldframe and backlerp choose only the source points. One pose serves every entry that follows it:
  * KP_SceneEntityPose names the pose and the first piece of the run that the entry's model starts at. Without a binding,
  * a point of the model's piece p (as ModelPosePoints numbers it) goes with piece first + p of the pose. With a binding
  * for the model (re.SetModelPoseBinding) each point goes with up to four pieces of the run, counted from first, with
  * their weights, so a point of a hat or of a neck can follow a piece of another model of the same body.
  * KP_POSE_LIGHTORIGIN gives a point of the world from which the renderer lights every entry that follows the pose and
- * finds its shadow's ground, in place of each entry's origin.
+ * finds its shadow's ground, in place of each entry's origin, for a light point that is not the entry's origin. The
+ * entry's model_lighting is the entry's, as the client filled it for the origin the entry had: the renderer reads its
+ * lights from the light point but does not choose others, and a module that moves a body far changes it itself.
  *
  * Calls:
  *   KP_ScenePoseAdd     adds a pose to the scene being built; returns its handle in this scene (above 0), 0 when refused.
@@ -43,7 +49,8 @@ See the GNU General Public License for more details.
  * When: KP_ScenePoseAdd and KP_SceneEntityPose work only while SceneAssembling or SceneAssembled registrants are being
  *   called (kpframe.h); otherwise they refuse. An entry index is that of KP_SceneEntity in the same call. A pose and
  *   the entries' references to it last for the scene: the next scene starts with none; a paused game draws the last
- *   scene again with its poses. A stereo frame has two scenes, and a module poses each.
+ *   scene again with its poses. The scene's poses are sent before each RenderFrame and end with it. A stereo frame
+ *   has two scenes, and a module poses each.
  *   The binding and the query: any time on the main thread while a renderer is loaded (RendererLoaded), whether or not
  *   the entry is drawn. A binding lasts as long as the model it was given for stays loaded: every map registration
  *   frees the models (a change of the asset sources with a map in play brings one), and so does a renderer restart.
@@ -119,7 +126,7 @@ int		KP_SceneEntityPose (int index, int pose, int first);	// the entry at index 
 
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
 
-void	KP_ScenePosesClear (void);	// V_ClearScene: the next scene starts with no pose (one test when none)
+void	KP_ScenePosesClear (void);	// V_ClearScene and CL_ClearState: the next scene starts with no pose (one test when none)
 void	KP_ScenePosesSend (void);	// before each re.RenderFrame: the scene's poses to the renderer (one test when none)
 
 #endif	// KPPOSE_H
