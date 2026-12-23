@@ -211,7 +211,7 @@ typedef struct
 
 	client_t	*clients;					// [maxclients->value];
 	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*MAX_PACKET_ENTITIES
-	int			next_client_entities;		// next client_entity to use
+	int			next_client_entities;		// next client_entity to use, wrapped below num_client_entities
 	entity_state_t	*client_entities;		// [num_client_entities]
 
 	int			last_heartbeat;

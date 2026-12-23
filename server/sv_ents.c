@@ -711,7 +711,7 @@ void SV_BuildClientFrame (client_t *client)
 #endif
 
 		// add it to the circular client_entities array
-		state = &svs.client_entities[svs.next_client_entities%svs.num_client_entities];
+		state = &svs.client_entities[svs.next_client_entities];
 		if (ent->s.number != e)
 		{
 			Com_DPrintf ("FIXING ENT->S.NUMBER!!!\n");
@@ -732,7 +732,7 @@ void SV_BuildClientFrame (client_t *client)
 			state->solid = 0;
 		}
 
-		svs.next_client_entities++;
+		svs.next_client_entities = (svs.next_client_entities + 1) % svs.num_client_entities;
 		frame->num_entities++;
 	}
 }
