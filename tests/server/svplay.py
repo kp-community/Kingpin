@@ -96,9 +96,10 @@ def play_scenario(
 ) -> tuple[int, float]:
     """one play of the scenario under a wake schedule, in a new home folder, with the server profile and any further
     settings (name, value; in the new home folder's config.cfg, which the engine runs at start-up before the command
-    line, as the command line holds at most 50 arguments and the scenario's own set lines are on it), with or without the game-interface trace, against the stub
-    game or a game library, with the key kpnp left out of the server log when drop (drop_kpnp): the server log; the
-    exit code (1 also when the console holds an error) and the seconds it took"""
+    line, as the command line holds at most 50 arguments and the scenario's own set lines are on it), with or without
+    the game-interface trace, against the stub game or a game library, with what sv_kpnp 1 adds left out of the server
+    log when drop (drop_kpnp): the server log; the exit code (1 also when the console holds an error) and the seconds
+    it took"""
     out.mkdir(parents=True, exist_ok=True)
     args = ["--server", str(scenario.resolve()), "--svrec", str((out / "svrec.txt").resolve()), "--wake", wake]
     if not trace:
