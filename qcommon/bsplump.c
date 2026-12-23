@@ -47,12 +47,14 @@ static const int record_size[2][HEADER_LUMPS] =
 	}
 };
 
-// the most of each lump Kingpin 1.21's loaders take: records, or bytes for the lumps of bytes
+// the most of each lump Kingpin 1.21's loaders take: records, or bytes for the lumps of bytes. No limit on the lump no
+// loader reads, nor on the lighting: it has no limit of its own (the renderer takes 4 * MAX_MAP_LIGHTING bytes, and
+// community maps carry several times MAX_MAP_LIGHTING)
 static const int original_limit[HEADER_LUMPS] =
 {
 	[LUMP_ENTITIES] = MAX_MAP_ENTSTRING, [LUMP_PLANES] = MAX_MAP_PLANES, [LUMP_VERTEXES] = MAX_MAP_VERTS,
 	[LUMP_VISIBILITY] = MAX_MAP_VISIBILITY, [LUMP_NODES] = MAX_MAP_NODES, [LUMP_TEXINFO] = MAX_MAP_TEXINFO,
-	[LUMP_FACES] = MAX_MAP_FACES, [LUMP_LIGHTING] = MAX_MAP_LIGHTING, [LUMP_LEAFS] = MAX_MAP_LEAFS,
+	[LUMP_FACES] = MAX_MAP_FACES, [LUMP_LIGHTING] = INT_MAX, [LUMP_LEAFS] = MAX_MAP_LEAFS,
 	[LUMP_LEAFFACES] = MAX_MAP_LEAFFACES, [LUMP_LEAFBRUSHES] = MAX_MAP_LEAFBRUSHES, [LUMP_EDGES] = MAX_MAP_EDGES,
 	[LUMP_SURFEDGES] = MAX_MAP_SURFEDGES - 1, [LUMP_MODELS] = MAX_MAP_MODELS, [LUMP_BRUSHES] = MAX_MAP_BRUSHES,
 	[LUMP_BRUSHSIDES] = MAX_MAP_BRUSHSIDES, [LUMP_POP] = INT_MAX, [LUMP_AREAS] = MAX_MAP_AREAS,
@@ -98,9 +100,8 @@ static void ReadLump (const byte *p, int length, int size, bsplump_t *l)
 int BSP_ReadHeader (const void *data, int length, bsplayout_t layout, bspinfo_t *out)
 {
 	const byte	*p = data;
-	int			i;
-
 	const int	*size = RecordSizes (layout);
+	int			i;
 
 	assert (out);
 	memset (out, 0, sizeof(*out));
@@ -293,9 +294,11 @@ static int BspxStart (const bspinfo_t *info)
 int BSP_ReadBspx (const void *data, int length, const bspinfo_t *info, bspxlump_t *out, int max)
 {
 	const byte	*p = data;
-	int			at = BspxStart (info), pad = -at & 3, count, i;
+	int			at, pad, count, i;
 
 	assert (info && max >= 0 && (out || !max));
+	at = BspxStart (info);
+	pad = -at & 3;
 	if (length - at < pad + 4 || memcmp (p + at + pad, "BSPX", 4))
 		return 0;
 	at += pad + 4;

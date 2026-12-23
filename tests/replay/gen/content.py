@@ -127,6 +127,7 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     "gen_chain": (bsp.deep_chain, 1500, False),
     "gen_deep": (bsp.deep_chain, 131072, False),
     "gen_areas": (bsp.many_areas, 3000, True),
+    "gen_areas_i": (bsp.many_areas, 300, False),
     "gen_polys": (bsp.polygon_room, 200, False),
 }
 

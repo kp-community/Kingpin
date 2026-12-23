@@ -728,7 +728,8 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
 
-// a row holds (CM_NumClusters () + 31) >> 5 four-byte words, the bits past the clusters zero (SV_FatPVS reads whole words)
+// a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
+// map's clusters mean anything
 byte		*CM_ClusterPVS (int cluster);
 byte		*CM_ClusterPHS (int cluster);
 

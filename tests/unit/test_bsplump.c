@@ -78,7 +78,7 @@ See the GNU General Public License for more details.
 //   X06 ReadBspx    a directory cut short            BSPX with no count, with 3 of its bytes: BSP_ERR_BSPX  bspx_cut_short
 //   X07 ReadBspx    where it starts                  after the lump that ends last, rounded up to 4; a lump
 //                                                    outside the file does not count; the header's end      bspx_start
-//   F01 FitsOriginal each lump at its limit          true; one past: false                                  fits_limits
+//   F01 FitsOriginal each lump at its limit          true; one past: false; lighting and pop: any size      fits_limits
 //   F02 FitsOriginal other layouts                   an empty QBSP or unknown file: false; empty IBSP: true fits_layouts
 #include <limits.h>
 #include <stddef.h>
@@ -1217,7 +1217,7 @@ static void test_bspx_start (void)
 
 static void test_fits_limits (void)
 {
-	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536, 65536, 0x100000, 65536, 8192, 65536, 0x200000, 65536,
+	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536, 65536, 0x100000, 65536, 8192, 65536, -1, 65536,
 		65536, 65536, 128000, 255999, 1024, 8192, 65536, -1, 256, 1024 };
 	int					lump;
 
@@ -1230,7 +1230,7 @@ static void test_fits_limits (void)
 
 		if (limit[lump] < 0)
 		{
-			set_lump (b, lump, HEADER_SIZE, INT_MAX - HEADER_SIZE);	// the lump no loader reads: any size
+			set_lump (b, lump, HEADER_SIZE, INT_MAX - HEADER_SIZE);	// a lump with no limit: any size
 			info = facts (b, INT_MAX, BSP_IBSP);
 			TEST_CHECK_ (BSP_FitsOriginal (&info), "lump %d", lump);
 			free (b);
