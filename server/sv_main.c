@@ -359,15 +359,15 @@ even an empty text would be longer. Returns true when the request is refused
 */
 static qboolean SV_RefuseOnClosedLevel (netadr_t adr)
 {
-	char	answer[MAX_MSGLEN];
+	char	text[MAX_MSGLEN], answer[MAX_MSGLEN];
 	int		length, limit;
 
 	if (sv_level_open || NET_IsLocalAddress (adr))
 		return false;
 
-	SV_ClosedLevelText (answer + 6, sizeof(answer) - 6);
-	memcpy (answer, "print\n", 6);		// the command, ahead of the text
-	length = (int)strlen (answer + 6) + 6;
+	SV_ClosedLevelText (text, sizeof(text));
+	Com_sprintf (answer, sizeof(answer), "print\n%s", text);
+	length = (int)strlen (answer);
 	limit = net_message.cursize - 4;		// the request, less the marker the answer carries too
 	if (limit >= 6)
 		Netchan_OutOfBand (NS_SERVER, adr, length < limit ? length : limit, (byte *)answer);
