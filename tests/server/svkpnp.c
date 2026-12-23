@@ -189,10 +189,18 @@ qboolean Svkpnp_Available (void)
 	return true;
 }
 
+// a whole number of decimal digits in text, from 1 to most; false for anything else
+static qboolean Count (const char *text, long long most, long long *v)
+{
+	char	*end;
+
+	*v = strtoll (text, &end, 10);
+	return text[0] >= '0' && text[0] <= '9' && !*end && *v > 0 && *v <= most;
+}
+
 qboolean Svkpnp_Option (int number, const char *option)
 {
 	skopt_t		*o = &options[number];
-	char		*end;
 	long long	v;
 
 	if (!strcmp (option, "garble"))
@@ -201,20 +209,10 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->signon = true;
 	else if (!strcmp (option, "idle"))
 		o->idle = true;
-	else if (!strncmp (option, "view=", 5))
-	{
-		v = strtoll (option + 5, &end, 10);
-		if (option[5] < '0' || option[5] > '9' || *end || v <= 0 || v > KPNP_CLIENT_LIMIT_MAX)
-			return false;
+	else if (!strncmp (option, "view=", 5) && Count (option + 5, KPNP_CLIENT_LIMIT_MAX, &v))
 		o->view = (uint32_t)v;
-	}
-	else if (!strncmp (option, "late=", 5))
-	{
-		v = strtoll (option + 5, &end, 10);
-		if (option[5] < '0' || option[5] > '9' || *end || v <= 0 || v >= INT_MAX / 2)
-			return false;
+	else if (!strncmp (option, "late=", 5) && Count (option + 5, INT_MAX / 2 - 1, &v))
 		o->late = (int)v;
-	}
 	else if (!strncmp (option, "word=", 5) && option[5] && strlen (option + 5) < SK_WORD)
 		snprintf (o->word, sizeof(o->word), "%s", option + 5);
 	else
@@ -602,6 +600,24 @@ static void ClosedEvent (skc_t *k, const kpnp_client_event *ev)
 		ev->u.closed.cause, ev->u.closed.by_peer, text);
 }
 
+// READY: the level is entered, or was replaced by a later LEVEL the library has read already
+static void ReadyEvent (skc_t *k, kpnp_level_serial serial)
+{
+	kpnp_result	r;
+
+	Logf (k, "ready serial=%llu", (unsigned long long)serial.v);
+	r = kpnp_client_enter (k->client, serial);
+	if (r == KPNP_OK)
+	{
+		k->entered = true;
+		Logf (k, "entered serial=%llu", (unsigned long long)serial.v);
+	}
+	else if (r == KPNP_E_STATE)
+		Logf (k, "stale ready serial=%llu", (unsigned long long)serial.v);
+	else
+		Fault (k, "enter refused");
+}
+
 // takes the library's events: enters each level, and says when the connection is over
 static svkpnp_state_t Events (skc_t *k)
 {
@@ -609,7 +625,6 @@ static svkpnp_state_t Events (skc_t *k)
 	char				map[160], text[56];
 	const kpnp_diag_info	*info;
 	svkpnp_state_t		state = SVKPNP_LIVE;
-	kpnp_result			r;
 
 	for (;;)
 	{
@@ -642,17 +657,7 @@ static svkpnp_state_t Events (skc_t *k)
 			TableSetEvent (k, &ev);
 			break;
 		case KPNP_CEV_READY:
-			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			r = kpnp_client_enter (k->client, ev.u.ready.serial);
-			if (r == KPNP_OK)
-			{
-				k->entered = true;
-				Logf (k, "entered serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			}
-			else if (r == KPNP_E_STATE)	// a later LEVEL, read already, replaced the level before it was entered
-				Logf (k, "stale ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			else
-				Fault (k, "enter refused");
+			ReadyEvent (k, ev.u.ready.serial);
 			break;
 		case KPNP_CEV_SNAPSHOT:
 			SnapshotEvent (k, &ev);

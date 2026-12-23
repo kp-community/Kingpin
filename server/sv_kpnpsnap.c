@@ -121,7 +121,7 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 // one kpnp.decl event a class declared, at the debug level: its fields in declared order
 static void SVK_LogClasses (const kpnp_class_desc *classes, size_t num_classes)
 {
-	char	text[2048];		// (kp.player's 69 fields take about 1,250 bytes)
+	char	text[2048];
 	size_t	i;
 
 	if (!KPLOG_ON (LA_NET, LL_DEBUG))

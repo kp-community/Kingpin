@@ -454,6 +454,9 @@ void Cbuf_InsertFromDefer (void);
 // is being loaded
 
 void Cbuf_Abort (void);
+
+qboolean Cbuf_Pending (void);
+// whether commands wait in the buffer for the next Cbuf_Execute (the test host's wakes)
 // after an error left a command: the text left keeps its mode, and what runs next is the player's
 
 //===========================================================================
@@ -945,7 +948,8 @@ extern int		perf_on;					// perf windows are being collected this frame
 extern double	perf_game_s, perf_ref_s;	// this frame's game / renderer seconds, added by sv_main.c / cl_main.c while perf_on
 extern double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients, added by
 												// sv_send.c while perf_on
-extern double	perf_kpnp_tick_s;					// and storing the KPNP tick, which is all KPNP clients'
+extern double	perf_kpnp_tick_s;					// this frame's seconds storing the KPNP tick (one for all KPNP
+												// clients), added by sv_send.c while perf_on
 extern int		perf_p32_clients, perf_kpnp_clients;	// the most slots of each in one pass of SV_SendClientMessages in
 													// this frame: connecting clients and zombies included, and a
 													// client held back for its rate (each took time)

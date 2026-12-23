@@ -292,7 +292,7 @@ static qboolean KS_AreaBits (const kpnp_client_event *ev, clk_close_t *why)
 	{
 		ks_vis = malloc (size);
 		if (!ks_vis)
-			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "no memory for the map's area bits (%llu bytes)",
+			return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "no memory for the map's area bits (%llu bytes)",
 				(unsigned long long)size);
 		ks_vis_areas = areas;
 	}

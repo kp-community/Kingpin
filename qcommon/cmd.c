@@ -404,6 +404,12 @@ void Cbuf_Abort (void)
 	Cbuf_SetSource (false);
 }
 
+// whether commands wait in the buffer for the next Cbuf_Execute (one a map change deferred is not in it)
+qboolean Cbuf_Pending (void)
+{
+	return cmd_text.cursize > 0;
+}
+
 
 /*
 ===============

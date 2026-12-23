@@ -833,13 +833,7 @@ static int SV_FramePing (const client_t *cl)
 			total += cl->frame_latency[j];
 		}
 	}
-	if (!count)
-		return 0;
-#if 0
-	return total*100/count - 100;
-#else
-	return total / count;
-#endif
+	return count ? total / count : 0;
 }
 
 /*

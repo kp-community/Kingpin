@@ -21,8 +21,6 @@ See the GNU General Public License for more details.
 
 #include <limits.h>
 
-extern sizebuf_t	cmd_text;	// the engine's command buffer (qcommon/cmd.c)
-
 #define MAX_AT			256
 #define MAX_SCENE		65536		// the longest scene file
 #define MAX_SETS		16
@@ -578,7 +576,7 @@ static qboolean RunServer (void)
 				next = Host_NextHeld ();
 			if (next_at < num_at && at[next_at].frame < next)
 				next = at[next_at].frame;
-			if (cmd_text.cursize)
+			if (Cbuf_Pending ())
 				next = now + 1;
 			if (next <= now)
 				next = now + 1;

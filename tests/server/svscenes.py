@@ -1992,8 +1992,8 @@ def kpnp_closed_refusals() -> Scenario:
     ending, on a map of the QBSP layout and on one of 301 areas; a request too short for the whole is cut from the end
     of the sentence, the ending kept (the shortest request a client can send after its challenge is over the 20 bytes
     below which there is no answer, so that case is the library's own test); and two requests that carry a connect word
-    the library refuses, kpnp=x (malformed) and kpnp=999 (no common version), pass the door, are refused after the
-    slot search with the print, and hold no slot at the end."""
+    the library refuses, kpnp=x (malformed) and kpnp=999 (no common version), are refused by the library with the
+    print before the slot search, as one with no word is: the game hears of no connection from either."""
     s = new(kpnp_closed_refusals, 9000)
     s.map = "gen_rooms_q"
     s.set("sv_kpnp", "1")
@@ -2013,7 +2013,8 @@ def kpnp_closed_refusals() -> Scenario:
     s.expect_no_sent(2, "print\\x0aThis client can't play")
     for number in (3, 4):
         s.expect_no_kpnp(number, "accepted")
-        s.expect_sent(number, REFUSED.format("gen_rooms_q"))
+        s.expect_sent(number, REFUSED.format("gen_rooms_q") + KPNP_END)
+        s.expect_ge_count(0, "ClientConnect", f"10.0.0.{number}:")
     s.expect_sent(5, REFUSED.format("gen_areas_i") + KPNP_END)
     for number, time in ((1, 4000), (2, 4000), (3, 4000), (4, 4000), (5, 8500)):
         s.expect(number, "free", time)

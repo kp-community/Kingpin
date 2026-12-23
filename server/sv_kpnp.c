@@ -21,8 +21,8 @@ same bytes as before; the server information gains the key "kpnp".
 A client that enters the level is spawned as a protocol 32 client is; its input rows and console commands run as
 protocol 32's do, and what the game sends it goes to the library as events and game bytes (SV_ClientUnit). Each frame
 the server stores the world as a tick and sends every client its snapshot (sv_kpnpsnap.c). A new level is sent on the
-same connections. A map protocol 32 clients can't play is played over KPNP only: a connect request without the connect
-word is refused before it takes a slot.
+same connections. A map protocol 32 clients can't play is played over KPNP only (and by the local client): a connect
+request without a connect word the library can accept is refused by the library before it takes a slot.
 sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "sv_kpnp.h"
@@ -176,13 +176,51 @@ static void SVK_LevelSent (client_t *cl)
 	cl->kpnp.level.t_level = cl->kpnp.level.t_ready = KPLog_Time ();
 }
 
-// sends the level to a client that has said hello; one that cannot be sent it is dropped
+// a unit of protocol 32 messages to the library as game bytes; a reliable one that did not fit costs the client its
+// place, as an overflowed reliable message does in protocol 32 (the drop waits for SV_KpnpSend: this runs inside game
+// calls), and any other the library did not take is dropped
+static void SVK_GameBytes (client_t *cl, const byte *data, int size, qboolean reliable)
+{
+	kpnp_game_bytes	g;
+	kpnp_result		r;
+
+	memset (&g, 0, sizeof(g));
+	g.size = sizeof(g);
+	g.kind = KPNP_GB_LEGACY;
+	g.unit = kpnp_span_of (data, (size_t)size);
+	g.reliable = reliable;
+	r = kpnp_server_game_bytes (svk, SVK_Id (cl), &g);
+	if (r == KPNP_OK)
+		cl->kpnp.counts.units++;
+	else if (reliable && (r == KPNP_E_BUFFER || r == KPNP_E_LIMIT))
+		cl->kpnp.overflowed = true;
+}
+
+// a unit for a client whose level is due: the library takes nothing for it until the level is sent, so a reliable unit
+// of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, and follows the level's READY, as it
+// reaches a protocol 32 client that is still loading; an unreliable unit or a sound is dropped, as for such a client
+static void SVK_Hold (client_t *cl, const sizebuf_t *unit, qboolean reliable)
+{
+	if (!reliable)
+		return;
+	SZ_Write (&cl->netchan.message, unit->data, unit->cursize);
+	if (cl->netchan.message.overflowed)
+		cl->kpnp.overflowed = true;
+}
+
+// sends the level to a client that has said hello, then what was held while it was due; one that cannot be sent the
+// level is dropped
 static void SVK_SendLevel (client_t *cl)
 {
 	kpnp_result	r;
 
 	r = kpnp_server_level (svk, SVK_Id (cl), kpnp_entity_of ((uint32_t)(cl - svs.clients) + 1));
 	cl->kpnp.level_due = r == KPNP_E_BUFFER;
+	if (r == KPNP_OK && cl->netchan.message.cursize)
+	{
+		SVK_GameBytes (cl, cl->netchan.message.data, cl->netchan.message.cursize, true);
+		SZ_Clear (&cl->netchan.message);
+	}
 	if (r == KPNP_OK)
 		SVK_LevelSent (cl);
 	if (r == KPNP_OK || r == KPNP_E_BUFFER || r == KPNP_E_CLOSED)
@@ -619,13 +657,24 @@ static void SVK_CloseOld (const client_kpnp_t *old, uint32_t now_id)
 		SVK_Closing (c, "-", old);
 }
 
-// whether the connect request in net_message carries an argument beginning kpnp=, well-formed or not (the library
-// judges it)
-static qboolean SVK_Word (void)
+// whether the connect request in net_message carries a connect word the library can accept: well formed, and listing
+// version 1, the one it implements (a request with any other is refused by the library before it takes a slot)
+static qboolean SVK_HasConnectWord (void)
 {
-	kpnp_span	word;
+	kpnp_span		word;
+	kpnp_versions	v;
+	uint32_t		i;
 
-	return kpnp_connect_word_find (kpnp_span_of (net_message.data, (size_t)net_message.cursize), &word) == KPNP_OK;
+	if (kpnp_connect_word_find (kpnp_span_of (net_message.data, (size_t)net_message.cursize), &word) != KPNP_OK)
+		return false;
+	memset (&v, 0, sizeof(v));
+	v.size = sizeof(v);
+	if (kpnp_connect_word_parse (word, &v) != KPNP_OK)
+		return false;
+	for (i = 0; i < v.count; i++)
+		if (v.v[i].v == 1)
+			return true;
+	return false;
 }
 
 // puts the connect request in net_message to the library; text is the sentence of a refusal
@@ -659,7 +708,7 @@ sv_door_t SV_KpnpClosedDoor (const char *text)
 
 	if (!svk || !svk_level || !Netkpnp_Addr (net_from, &from))
 		return SV_DOOR_P32;
-	if (SVK_Word ())
+	if (SVK_HasConnectWord ())
 		return SV_DOOR_KPNP;
 	if (SVK_Ask (&from, text, &ans) == KPNP_OK && SVK_SendRefusal (&ans))
 		return SV_DOOR_ANSWERED;
@@ -706,7 +755,7 @@ const char *SV_KpnpConnect (client_t *cl, const client_kpnp_t *old)
 
 	if (svk && Netkpnp_Addr (net_from, &from))
 	{
-		if (open || !local || SVK_Word ())
+		if (open || !local || SVK_HasConnectWord ())
 		{
 			if (!open)
 				SV_ClosedLevelText (refusal, sizeof(refusal));
@@ -825,8 +874,9 @@ void SV_KpnpTick (void)
 	SV_KpnpStoreTick (svk);
 }
 
-// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The events the send gives (a command the library stopped waiting for, a close) are taken at the next frame's start,
-// so no command runs while the frames are sent.
+// the client's snapshot, sent at once; a client whose reliable unit did not fit is dropped. The events the send
+// gives (a command the library stopped waiting for, a close) are taken at the next frame's start, so no command runs
+// while the frames are sent.
 void SV_KpnpSend (client_t *cl)
 {
 	if (sv.state != ss_game)
@@ -850,44 +900,41 @@ void SV_KpnpSend (client_t *cl)
 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
 {
-	kpnp_result		r;
+	kpnp_event_out	ev;
 
 	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
 		return;
-
-	if (sound)
+	if (cl->kpnp.level_due)
 	{
-		kpnp_event_out	ev;
-
-		memset (&ev, 0, sizeof(ev));
-		ev.size = sizeof(ev);
-		ev.cls = kpnp_class_id_of (MSGK_SOUND);
-		ev.tick = kpnp_tick_of ((uint64_t)sv.framenum);
-		ev.row = sound;
-		ev.reliable = reliable;
-		r = kpnp_server_send_event (svk, SVK_Id (cl), &ev);
+		SVK_Hold (cl, unit, reliable && !sound);
+		return;
 	}
-	else
+	if (!sound)
 	{
-		kpnp_game_bytes	g;
-
-		memset (&g, 0, sizeof(g));
-		g.size = sizeof(g);
-		g.kind = KPNP_GB_LEGACY;
-		g.unit.p = unit->data;
-		g.unit.n = (size_t)unit->cursize;
-		g.reliable = reliable;
-		r = kpnp_server_game_bytes (svk, SVK_Id (cl), &g);
+		SVK_GameBytes (cl, unit->data, unit->cursize, reliable);
+		return;
 	}
 
-	if (r == KPNP_OK && sound)
+	// a sound as an event, under the same rule
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	ev.cls = kpnp_class_id_of (MSGK_SOUND);
+	ev.tick = kpnp_tick_of ((uint64_t)sv.framenum);
+	ev.row = sound;
+	ev.reliable = reliable;
+	switch (kpnp_server_send_event (svk, SVK_Id (cl), &ev))
+	{
+	case KPNP_OK:
 		cl->kpnp.counts.sound_events++;
-	else if (r == KPNP_OK)
-		cl->kpnp.counts.units++;
-	// a unit the library did not take is dropped, but a reliable one that did not fit costs the client its place, as an
-	// overflowed reliable message does in protocol 32 (the drop waits for SV_KpnpSend: this runs inside game calls)
-	if (reliable && (r == KPNP_E_BUFFER || r == KPNP_E_LIMIT))
-		cl->kpnp.overflowed = true;
+		break;
+	case KPNP_E_BUFFER:
+	case KPNP_E_LIMIT:
+		if (reliable)
+			cl->kpnp.overflowed = true;
+		break;
+	default:
+		break;
+	}
 }
 
 // a configuration string set during the game: the tables take it for the server, not a unit for each client
