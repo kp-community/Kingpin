@@ -197,6 +197,35 @@ byte *Mod_ClusterPVS (int cluster, model_t *model)
 		model);
 }
 
+/*
+==============
+Mod_ViewPVS
+
+The row of the clusters visible from cluster, merged with cluster2's when they differ (a view that straddles two)
+==============
+*/
+static byte	mod_mergedpvs[MAX_MAP_LEAFS / 8];	// Mod_ViewPVS's row of two clusters
+
+byte *Mod_ViewPVS (int cluster, int cluster2, model_t *model)
+{
+	byte	*pvs;
+	int		i, numlongs;
+
+	pvs = Mod_ClusterPVS (cluster, model);
+
+	// the view may straddle two clusters (at a water surface): see from both
+	if (cluster2 != cluster)
+	{
+		memcpy (mod_mergedpvs, pvs, (model->numleafs + 7) / 8);
+		pvs = Mod_ClusterPVS (cluster2, model);
+		numlongs = (model->numleafs + 31) / 32;
+		for (i = 0; i < numlongs; i++)
+			((int *)mod_mergedpvs)[i] |= ((int *)pvs)[i];
+		pvs = mod_mergedpvs;
+	}
+	return pvs;
+}
+
 
 //===============================================================================
 
@@ -1062,6 +1091,36 @@ static int Mod_FaceClaimedTwice (const mnode_t *nodes, int count)
 	return twice;
 }
 
+/*
+=================
+Mod_CheckNodeTree
+
+The count nodes of the map being loaded, their parents set, are one tree whose root is the first node, or the map is
+refused. Returns its depth: the most nodes on a path from a head node down.
+=================
+*/
+static int Mod_CheckNodeTree (int count)
+{
+	int			i, j, depth = 0;
+	mnode_t 	*out;
+
+	// the first node is the root of the world's tree: no node has it as a child, and no node is its own ancestor
+	// (a chain of parents ends within the depth a tree of this size can have)
+	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
+	{
+		mnode_t		*up = out;
+
+		for (j=0 ; up->parent ; j++, up = up->parent)
+			if (j >= MAX_NODE_DEPTH || up->parent == loadmodel->nodes + i)
+				ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the nodes of %s are not a tree", loadmodel->name);
+		if (j + 1 > depth)
+			depth = j + 1;
+	}
+	if (loadmodel->nodes[0].parent)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the root node of %s has a parent", loadmodel->name);
+	return depth;
+}
+
 void Mod_LoadNodes (const bsplump_t *l)
 {
 	int			i, j, count, p;
@@ -1119,18 +1178,8 @@ void Mod_LoadNodes (const bsplump_t *l)
 	if (i >= 0)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: face %i of %s belongs to more than one node", i, loadmodel->name);
 
-	// the first node is the root of the world's tree: no node has it as a child, and no node is its own ancestor
-	// (a chain of parents ends within the depth a tree of this size can have)
-	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
-	{
-		mnode_t		*up = out;
-
-		for (j=0 ; up->parent ; j++, up = up->parent)
-			if (j >= MAX_NODE_DEPTH || up->parent == loadmodel->nodes + i)
-				ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the nodes of %s are not a tree", loadmodel->name);
-	}
-	if (loadmodel->nodes[0].parent)
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the root node of %s has a parent", loadmodel->name);
+	loadmodel->nodedepth = Mod_CheckNodeTree (count);
+	loadmodel->walk = Hunk_Alloc ((loadmodel->nodedepth + 1) * sizeof (mwalk_t));
 	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
 		out->parent = NULL;
 

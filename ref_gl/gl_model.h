@@ -221,6 +221,16 @@ typedef struct mleaf_s
 	int			nummarksurfaces;
 } mleaf_t;
 
+// one entry of a walk of the node tree on the map's stack; each walk uses the fields its recursive form passed down
+typedef struct mwalk_s
+{
+	struct mnode_s	*node;		// the node or leaf to visit
+	int				side;		// a walk with work between its two children: the side it took first
+	struct mnode_s	*parent;	// Mod_SetParent: the parent it gets
+	vec3_t			start, end;	// a segment walk: the part of the segment past this node
+	float			frac[2];	// OVL_RayFrac: the fractions at start and end
+} mwalk_t;
+
 
 //===================================================================
 
@@ -277,6 +287,9 @@ typedef struct model_s
 	int			numnodes;
 	int			firstnode;
 	mnode_t		*nodes;
+	int			nodedepth;		// the most nodes on a path from a head node down, measured when the tree is checked
+	mwalk_t		*walk;			// nodedepth + 1 entries, from the map's memory: the stack of the walks of the node tree,
+								// one walk at a time; a push past nodedepth refuses the map (ERR_DROP)
 
 	int			numtexinfo;
 	mtexinfo_t	*texinfo;
@@ -317,6 +330,7 @@ float	Mod_LinearToSrgb (float x);
 void	LP_LoadMapFile (model_t *map);		// the map's light paint file (maps/NAME.pnt)
 mleaf_t *Mod_PointInLeaf (vec3_t p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);
+byte	*Mod_ViewPVS (int cluster, int cluster2, model_t *model);	// the row of the clusters visible from cluster, merged with cluster2's when they differ
 
 void	Mod_Modellist_f (void);
 
