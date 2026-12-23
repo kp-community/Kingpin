@@ -15,22 +15,24 @@ from gen.scene import Scene
 from gen.tiles import VIEW
 from scenes.common import caption, room, scene
 
+PROPS = "2049 tiles with a .props: all through the shader"
+
 
 @scene(
     "picture",
     [1, 2],
     counts={
-        1: {"batched": 0, "draws": 2048, "immediate": 1, "style": 1, "shader": 2048, "uploads": 1},
-        2: {"batched": 1, "draws": 2049, "immediate": 0, "style": 0, "shader": 2048},
+        1: {"batched": 0, "draws": 2049, "immediate": 0, "style": 0, "shader": 2049, "uploads": 0},
+        2: {"batched": 0, "draws": 2049, "immediate": 0, "style": 0, "shader": 2049},
     },
     logs=["world vertex buffer: 2049 surfaces"],
+    same=[(1, 2)],
 )
 def world_buckets_props(s: Scene) -> None:
     """2,049 (texture, page) pairs whose textures have a .props that changes the lighting colour, so every tile is
-    on the world shader's second set (the PROPS program) whatever its light: that set holds 2,048 buckets, and the
-    tile of the 2,049th pair is refused and drawn the fixed-function way, at once the first frame (its lightmap
-    rebuilt), batched the next"""
+    on the world shader's second set (the PROPS program) whatever its light: that set has a bucket for every surface
+    in the vertex buffer, so every tile is drawn through it, 2,049 draws, from the first frame"""
     s.cvar("r_worldshader", "1")
     room(s, "gen_t3_bkprops")
-    s.frame(VIEW, twod=caption("2049 tiles with a .props: the last drawn at once"))
-    s.frame(VIEW, twod=caption("the same: the last tile batched"))
+    s.frame(VIEW, twod=caption(PROPS))
+    s.frame(VIEW, twod=caption(PROPS))

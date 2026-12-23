@@ -17,7 +17,6 @@ from scenes.common import caption, room, scene
 
 HALF = {32: (0.5, 0.5, 0.5)}
 ALL = "left to right: A, a 699051-triangle block, C, then backdrop"
-CUT = "the block and C are not drawn: the clear colour shows there"
 
 
 @scene(
@@ -25,22 +24,24 @@ CUT = "the block and C are not drawn: the clear colour shows there"
     [1, 2, 3, 4],
     counts={
         1: {"batched": 0, "immediate": 2805, "style": 2805},
-        2: {"batched": 2805, "draws": 7, "immediate": 0, "style": 0, "shader": 0},
-        3: {"batched": 0, "draws": 7, "immediate": 0, "style": 0, "shader": 2805},
+        2: {"batched": 2805, "draws": 9, "immediate": 0, "style": 0, "shader": 0},
+        3: {"batched": 0, "draws": 9, "immediate": 0, "style": 0, "shader": 2805},
         4: {"batched": 0, "draws": 0, "immediate": 2805, "style": 2805, "shader": 0},
     },
     logs=["world vertex buffer: 2805 surfaces, 704677 vertices"],
+    same=[(1, 2)],
 )
 def world_ibo_cut(s: Scene) -> None:
-    """a bucket of 699,051 triangles, 8,388,612 bytes of indices, more than the 8 MB stream: the renderer neither draws
-    that bucket nor any after it (C), with no message, and the first seven draws are all there are, on the
-    fixed-function path and on the world shader; a tile drawn at once (the changed style, the fixed-function path) is
-    not batched and is drawn. The frames clear to the clear colour, so that where nothing is drawn it shows"""
+    """a bucket of 699,051 triangles, 8,388,612 bytes of indices, more than the index stream's least size of 8 MB: the
+    stream holds every surface's triangles at once (704,677 vertices of 2,805 surfaces, 699,067 triangles, 8,388,804
+    bytes), so that bucket is drawn alone and C after it: nine draws, on the fixed-function path and on the world
+    shader; a tile drawn at once (the changed style, the fixed-function path) is not batched. The frames clear to the
+    clear colour, so that anything not drawn would show it"""
     room(s, "gen_t3_ibo_cut")
     s.cvar("gl_clear", "1")
     s.frame(VIEW, twod=caption(ALL))
-    s.frame(VIEW, twod=caption(CUT))
+    s.frame(VIEW, twod=caption(ALL))
     s.cvar("r_worldshader", "1")
-    s.frame(VIEW, styles=HALF, twod=caption(CUT))
+    s.frame(VIEW, styles=HALF, twod=caption(ALL))
     s.cvar("r_worldshader", "0")
     s.frame(VIEW, styles=HALF, twod=caption(ALL))

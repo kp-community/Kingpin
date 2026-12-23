@@ -12,13 +12,31 @@
 # See the GNU General Public License for more details.
 
 from gen.scene import Scene
-from scenes.common import EYE, caption, room, scene
+from gen.tiles import VIEW
+from scenes.common import caption, room, scene
+
+HALF = {32: (0.5, 0.5, 0.5)}  # style 32 at half: the second block of every tile's lightmap shows at half
+SAME = "130 pages: the last 97 tiles lie over the first cells"
 
 
-@scene("picture", [1], logs=["MAX_LIGHTMAPS exceeded"])
+@scene(
+    "picture",
+    [1, 2, 3],
+    counts={
+        1: {"batched": 0, "immediate": 4129, "style": 4129},
+        2: {"batched": 4129, "draws": 130, "immediate": 0, "style": 0, "shader": 0},
+        3: {"batched": 0, "draws": 130, "immediate": 0, "style": 0, "shader": 4129},
+    },
+    logs=["world vertex buffer: 4129 surfaces", "shader path (130 lightmap pages x 4 style slots)"],
+)
 def world_pages_130(s: Scene) -> None:
-    """a map of 4,129 tiles fills the lightmap pages while it loads: the renderer refuses it with the 127th page not yet
-    full (the other site of the same refusal as world_pages_127): the map is dropped and the next one draws"""
-    s.drop('BeginRegistration "gen_t3_pages130"', "MAX_LIGHTMAPS exceeded")
-    room(s)
-    s.frame(EYE, twod=caption("the 130-page map was refused: the two rooms draw"))
+    """a map of 4,129 tiles of 30 x 16 luxels fills 130 lightmap pages, past the 126 a map once had and past the 128
+    texture names the pages once had before the next range of names: the pages grow as they are packed and their
+    names are the last range, so the map loads; plain tiles are batched by (texture, page), 130 draws, and with a
+    changed style the world shader takes every tile, in 130 draws. The tiles past the 4,032 cells of the wall lie on
+    the first cells, in the same plane"""
+    room(s, "gen_t3_pages130")
+    s.frame(VIEW, twod=caption(SAME))
+    s.frame(VIEW, twod=caption(SAME))
+    s.cvar("r_worldshader", "1")
+    s.frame(VIEW, styles=HALF, twod=caption("style 32 at half: every tile through the shader"))

@@ -15,31 +15,23 @@ from gen.scene import Scene
 from gen.tiles import VIEW
 from scenes.common import caption, room, scene
 
-PLAIN = "inline model: 2049 tiles with a pair each, the first 2048 through the shader"
+PLAIN = "inline model: 2049 tiles with a pair each, all through the shader"
 
 
 @scene(
     "picture",
     [1, 2],
     counts={
-        1: {
-            "batched": 0,
-            "draws": 2049,
-            "immediate": 1,
-            "style": 1,
-            "shader": 2049,
-            "shader_entity": 2048,
-            "uploads": 1,
-        },
-        2: {"batched": 0, "draws": 2049, "immediate": 1, "style": 0, "shader": 2049, "shader_entity": 2048},
+        1: {"batched": 0, "draws": 2050, "immediate": 0, "style": 0, "shader": 2050, "shader_entity": 2049},
+        2: {"batched": 0, "draws": 2050, "immediate": 0, "style": 0, "shader": 2050, "shader_entity": 2049},
     },
     logs=["world vertex buffer: 2050 surfaces"],
+    same=[(1, 2)],
 )
 def world_buckets_entity(s: Scene) -> None:
-    """a brush entity of 2,049 tiles with a (texture, page) pair each, on the world shader: the set holds 2,048
-    buckets, so the first 2,048 tiles are drawn through it and the 2,049th is refused and drawn at once, the fixed-
-    function way (the shader path does not batch the plain surface of an entity), every frame; the world is one
-    backdrop face"""
+    """a brush entity of 2,049 tiles with a (texture, page) pair each, on the world shader: the set has a bucket for
+    every surface in the vertex buffer (2,050), so every tile of the entity is drawn through it, 2,049 draws, and the
+    world, one backdrop face, one more, every frame"""
     s.cvar("r_worldshader", "1")
     (entity,), _ = room(s, "gen_t3_bkent", models=["*1"])
     for _ in range(2):

@@ -62,8 +62,6 @@ static void R_ChainAlphaSurface (msurface_t *surf, struct entity_s *ent)
 #define	BLOCK_WIDTH		128
 #define	BLOCK_HEIGHT	128
 
-#define	MAX_LIGHTMAPS	128
-
 int		c_visible_lightmaps;
 int		c_visible_textures;
 
@@ -72,7 +70,8 @@ typedef struct
 	int internal_format;
 	int	current_lightmap_texture;
 
-	msurface_t	*lightmap_surfaces[MAX_LIGHTMAPS];
+	msurface_t	**lightmap_surfaces;	// a chain of surfaces for each page
+	int			chains;				// pages lightmap_surfaces has room for: the map's and its overlay's at least
 
 	int			allocated[BLOCK_WIDTH];
 
@@ -87,6 +86,35 @@ static gllightmapstate_t gl_lms;
 static void		LM_InitBlock( void );
 static void		LM_UploadBlock( qboolean dynamic );
 static qboolean	LM_AllocBlock (int w, int h, int *x, int *y);
+
+// room for the chains of pages 0 to pages - 1; the chains of the pages added are empty
+static void LM_GrowChains (int pages)
+{
+	int	count = gl_lms.chains;
+
+	if (pages <= count)
+		return;
+	if (pages < count * 2)
+		pages = count * 2;
+	gl_lms.lightmap_surfaces = (msurface_t **)R_Realloc (gl_lms.lightmap_surfaces, (size_t)pages * sizeof (msurface_t *),
+		"LM_GrowChains");
+	memset (gl_lms.lightmap_surfaces + count, 0, (size_t)(pages - count) * sizeof (msurface_t *));
+	gl_lms.chains = pages;
+}
+
+// every page's chain empty
+static void LM_ClearChains (void)
+{
+	if (gl_lms.chains)
+		memset (gl_lms.lightmap_surfaces, 0, (size_t)gl_lms.chains * sizeof (msurface_t *));
+}
+
+void LM_Shutdown (void)
+{
+	free (gl_lms.lightmap_surfaces);
+	gl_lms.lightmap_surfaces = NULL;
+	gl_lms.chains = 0;
+}
 
 /*
 =============================================================
@@ -273,7 +301,7 @@ void R_DrawTriangleOutlines (void)
 	qglDisable (GL_DEPTH_TEST);
 	qglColor4f (1, 1, 1, 1);
 
-	for (page = 0; page < MAX_LIGHTMAPS; page++)
+	for (page = 0; page < gl_lms.chains; page++)
 	{
 		for (surf = gl_lms.lightmap_surfaces[page]; surf; surf = surf->lightmapchain)
 		{
@@ -374,7 +402,7 @@ void R_BlendLightmaps (void)
 		c_visible_lightmaps = 0;
 
 	// static lightmap pages
-	for (page = 1; page < MAX_LIGHTMAPS; page++)
+	for (page = 1; page < gl_lms.chains; page++)
 	{
 		if (!gl_lms.lightmap_surfaces[page])
 			continue;
@@ -1410,7 +1438,7 @@ static void R_DrawBrushModel_ (entity_t *ent)
 		return;
 
 	qglColor3f (1, 1, 1);
-	memset (gl_lms.lightmap_surfaces, 0, sizeof (gl_lms.lightmap_surfaces));
+	LM_ClearChains ();
 
 	R_BrushEntitySpace (ent, r_newrefdef.vieworg, modelorg);
 
@@ -1665,7 +1693,7 @@ void R_DrawWorld (void)
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 
 	qglColor3f (1, 1, 1);
-	memset (gl_lms.lightmap_surfaces, 0, sizeof (gl_lms.lightmap_surfaces));
+	LM_ClearChains ();
 	R_ClearSkyBox ();
 
 	if (qglMTexCoord2fSGIS)
@@ -1826,8 +1854,8 @@ static void LM_UploadBlock( qboolean dynamic )
 					   GL_LIGHTMAP_FORMAT, 
 					   GL_LIGHTMAP_TYPE, 
 					   gl_lms.lightmap_buffer );
-		if ( ++gl_lms.current_lightmap_texture == MAX_LIGHTMAPS )
-			ri.Sys_Error( ERR_DROP, "LM_UploadBlock() - MAX_LIGHTMAPS exceeded\n" );
+		gl_lms.current_lightmap_texture++;
+		LM_GrowChains (gl_lms.current_lightmap_texture + 1);
 	}
 }
 
@@ -2042,6 +2070,7 @@ void GL_BeginBuildingLightmaps (model_t *model)
 		gl_state.lightmap_textures = TEXNUM_LIGHTMAPS;
 
 	gl_lms.current_lightmap_texture = 1;
+	LM_GrowChains (2);
 
 	// the lightmaps' internal format follows gl_monolightmap
 	switch (toupper (gl_monolightmap->string[0]))
@@ -2084,6 +2113,7 @@ void GL_EndBuildingLightmaps (void)
 // the combined static texture of a map overlay's lightmap page, made as LM_UploadBlock makes a BSP page
 void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 {
+	LM_GrowChains (page + 1);
 	GL_Bind( gl_state.lightmap_textures + page );
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

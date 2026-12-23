@@ -1922,6 +1922,7 @@ void R_Shutdown (void)
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RW_Shutdown ();
+	LM_Shutdown ();
 	SPR_Shutdown ();
 
 	ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,

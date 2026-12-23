@@ -16,6 +16,7 @@ from gen.tiles import VIEW
 from scenes.common import caption, room, scene
 
 HALF = {32: (0.5, 0.5, 0.5)}
+STYLED = "style 32 at half: every tile through the shader"
 
 
 @scene(
@@ -24,18 +25,19 @@ HALF = {32: (0.5, 0.5, 0.5)}
     counts={
         1: {"batched": 0, "immediate": 8193, "style": 8193},
         2: {"batched": 8193, "draws": 8193, "immediate": 0, "style": 0, "shader": 0},
-        3: {"batched": 0, "draws": 2048, "immediate": 6145, "style": 6145, "shader": 2048, "uploads": 6145},
-        4: {"batched": 6145, "draws": 8193, "immediate": 0, "style": 0, "shader": 2048},
+        3: {"batched": 0, "draws": 8193, "immediate": 0, "style": 0, "shader": 8193, "uploads": 0},
+        4: {"batched": 0, "draws": 8193, "immediate": 0, "style": 0, "shader": 8193},
     },
     logs=["world vertex buffer: 8193 surfaces"],
+    same=[(3, 4)],
 )
 def world_buckets_8193(s: Scene) -> None:
-    """8,193 (texture, page) pairs, four sets' worth and one: the fixed-function path empties its set four times (at
-    the pairs 2,049, 4,097, 6,145 and 8,193), 8,193 draws; with a changed style the world shader takes the tiles of
-    the first 2,048 pairs and the other 6,145 are drawn at once; the next frame those are plain and are batched"""
+    """8,193 (texture, page) pairs, four times the 2,048 buckets a set once had and one: a set has a bucket for every
+    surface in the vertex buffer, so the fixed-function path draws each pair's bucket once, 8,193 draws; with a
+    changed style the world shader takes every tile, 8,193 draws, frame after frame"""
     room(s, "gen_t3_bk8193")
     s.frame(VIEW, twod=caption("8193 tiles, each with a pair of texture and page of its own"))
     s.frame(VIEW, twod=caption("8193 tiles, each with a pair of texture and page of its own"))
     s.cvar("r_worldshader", "1")
-    s.frame(VIEW, styles=HALF, twod=caption("style 32 at half: the first 2048 through the shader"))
-    s.frame(VIEW, styles=HALF, twod=caption("the same: the other 6145 batched"))
+    s.frame(VIEW, styles=HALF, twod=caption(STYLED))
+    s.frame(VIEW, styles=HALF, twod=caption(STYLED))

@@ -133,11 +133,12 @@ typedef struct image_s
 	qboolean	pending;				// r_async: the file is being loaded on the loader thread; texnum is the missing-texture picture's, width and height are the file's
 } image_t;
 
-#define	TEXNUM_LIGHTMAPS	1024
 #define	TEXNUM_SCRAPS		1152
 #define	TEXNUM_IMAGES		1153
 
 #define		MAX_GLTEXTURES	1024
+
+#define	TEXNUM_LIGHTMAPS	(TEXNUM_IMAGES + MAX_GLTEXTURES)	// lightmap page n is TEXNUM_LIGHTMAPS + n: the last range, as a map has any number of pages
 
 //===================================================================
 
@@ -438,6 +439,7 @@ const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space 
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
 image_t *R_TextureAnimation (mtexinfo_t *tex);
 int LM_NumPages (void);
+void LM_Shutdown (void);
 void GL_BuildPolygonFromSurface (msurface_t *fa);
 void GL_CreateSurfaceLightmap (msurface_t *surf);
 qboolean GL_LightmapFits (int w, int h);
