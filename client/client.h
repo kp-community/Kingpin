@@ -189,8 +189,6 @@ typedef struct
 
 	clientinfo_t	clientinfo[MAX_CLIENTS];
 	clientinfo_t	baseclientinfo;
-
-	int				frames_received;	// valid frames read (CL_FrameArrived), for the client.disconnect event
 } client_state_t;
 
 extern	client_state_t	cl;
@@ -246,6 +244,8 @@ typedef struct
 	int			quakePort;			// a 16 bit value that allows quake servers
 									// to work around address translating routers
 	netchan_t	netchan;
+	int			frames_received;	// valid frames taken in on this connection (CL_FrameArrived; either protocol), for
+									// the client.disconnect event
 	int			serverProtocol;		// in case we are doing some kind of version hack
 
 	int			challenge;			// from the server to use for connecting

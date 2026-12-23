@@ -582,10 +582,13 @@ qboolean SV_RateDrop (client_t *c)
 SV_LogClosed
 
 A protocol 32 client's client.closed event, with the keys of kpnp.closed
-where they mean the same
+where they mean the same; via is what ended it (drop, shutdown). The counts
+are the connection's, across map changes (the slot lives on), and map is the
+last one's. Dropped, the client's goodbye datagram is not yet sent; at a
+shutdown, the final message is counted
 =======================
 */
-void SV_LogClosed (client_t *cl)
+void SV_LogClosed (client_t *cl, const char *via)
 {
 	const client_p32_t	*p = &cl->p32;
 	const netchan_t		*chan = &cl->netchan;
@@ -594,12 +597,12 @@ void SV_LogClosed (client_t *cl)
 		return;		// (a zombie's was written as it was dropped)
 	KPLOG (LA_SERVER, LL_INFO, "client.closed", "protocol=32 slot=%d client=%s address=%s map=%s seconds=%.1f "
 		"bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u frames_sent=%u frame_bytes_avg=%llu "
-		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f", (int)(cl - svs.clients),
+		"frame_bytes_max=%d rate_suppressed=%u ping_ms=%d drops=%u send_ms=%.2f via=%s", (int)(cl - svs.clients),
 		KPLog_Q (cl->name), KPLog_Q (NET_AdrToString (chan->remote_address)), KPLog_Q (sv.name[0] ? sv.name : "-"),
 		(svs.realtime - cl->lastconnect) / 1000.0, (unsigned long long)chan->bytes_sent,
 		(unsigned long long)chan->bytes_received, chan->datagrams_sent, chan->datagrams_received, p->frames_sent,
 		(unsigned long long)(p->frames_sent ? p->frame_bytes / p->frames_sent : 0), p->frame_bytes_max,
-		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0);
+		p->rate_suppressed, cl->ping, chan->drops, p->send_s * 1000.0, via);
 }
 
 // what a protocol 32 client is sent this frame: the demo's or the cinematic's message, its frame, or its reliable data
@@ -642,20 +645,17 @@ static void SV_SendClient32 (client_t *c, int msglen, byte *msgbuf)
 static void SV_SendTimed (client_t *c, qboolean kpnp, double s)
 {
 	if (kpnp)
-		c->kpnp.send_s += s;
-	else
-		c->p32.send_s += s;
-	if (!perf_on)
-		return;
-	if (kpnp)
 	{
-		perf_send_kpnp_s += s;
-		perf_kpnp_clients++;
+		if (c->kpnp.id)		// (not when the send ended its connection: the slot's KPNP state is cleared)
+			c->kpnp.send_s += s;
+		if (perf_on)
+			perf_send_kpnp_s += s;
 	}
 	else
 	{
-		perf_send_p32_s += s;
-		perf_p32_clients++;
+		c->p32.send_s += s;
+		if (perf_on)
+			perf_send_p32_s += s;
 	}
 }
 
@@ -673,6 +673,7 @@ void SV_SendClientMessages (void)
 	int			r;
 	double		t, now;
 	qboolean	kpnp;
+	int			n32 = 0, nkpnp = 0;		// the slots of each protocol sent to in this pass
 
 	msglen = 0;
 
@@ -730,5 +731,17 @@ void SV_SendClientMessages (void)
 		now = KPLog_Time ();
 		SV_SendTimed (c, kpnp, now - t);
 		t = now;
+		if (kpnp)
+			nkpnp++;
+		else
+			n32++;
+	}
+
+	if (perf_on)
+	{
+		if (n32 > perf_p32_clients)
+			perf_p32_clients = n32;
+		if (nkpnp > perf_kpnp_clients)
+			perf_kpnp_clients = nkpnp;
 	}
 }

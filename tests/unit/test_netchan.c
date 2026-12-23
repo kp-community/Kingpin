@@ -155,6 +155,12 @@ static void test_receive_basic (void)
 	TEST_CHECK (receive_packet (&p.cl, &pk, &r));
 	TEST_CHECK (r.msg.readcount == HEADER && p.cl.last_received == 77);
 	TEST_CHECK (p.cl.incoming_acknowledged == 1);
+	// the counts of the close events: one datagram each way, the same bytes at both ends
+	TEST_CHECK (p.cl.datagrams_sent == 1 && p.sv.datagrams_received == 1);
+	TEST_CHECK (p.sv.datagrams_sent == 1 && p.cl.datagrams_received == 1);
+	TEST_CHECK (p.cl.bytes_sent == HEADER + 2 + 5 && p.sv.bytes_received == p.cl.bytes_sent);
+	TEST_CHECK (p.sv.bytes_sent == HEADER + 4 && p.cl.bytes_received == p.sv.bytes_sent);
+	TEST_CHECK (p.cl.drops == 0 && p.sv.drops == 0);
 }
 
 // ---- reliable messages ----
@@ -525,6 +531,9 @@ static void test_dropped_count (void)
 	TEST_CHECK (receive_packet (&p.sv, &pk[1], &r) && p.sv.dropped == 0);
 	TEST_CHECK (receive_packet (&p.sv, &pk[3], &r) && p.sv.dropped == 1);
 	TEST_CHECK (p.sv.incoming_sequence == 4);
+	TEST_CHECK (p.sv.drops == 1 && p.sv.datagrams_received == 3 && p.cl.datagrams_sent == 4);
+	TEST_CHECK (!receive_packet (&p.sv, &pk[2], &r) && p.sv.drops == 1);	// late: counted as received, not as a gap
+	TEST_CHECK (p.sv.datagrams_received == 4);
 	TEST_CHECK (strstr (fake_log, "Dropped") == NULL);	// showdrop is off
 }
 

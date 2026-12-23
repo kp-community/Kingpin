@@ -677,7 +677,8 @@ typedef struct
 	byte		message2_buf[MAX_MSGLEN-16];
 
 	// this engine's own, for the connection's close events: the datagrams sent and those that reached Netchan_Process,
-	// with their bytes, and the incoming sequence numbers that never arrived
+	// with their bytes, and the incoming sequence numbers skipped (a peer's own numbers: not a measure to trust from a
+	// hostile one)
 	uint64_t	bytes_sent, bytes_received;
 	unsigned	datagrams_sent, datagrams_received, drops;
 } netchan_t;
@@ -908,7 +909,9 @@ extern int		perf_on;					// perf windows are being collected this frame
 extern double	perf_game_s, perf_ref_s;	// this frame's game / renderer seconds, added by sv_main.c / cl_main.c while perf_on
 extern double	perf_send_p32_s, perf_send_kpnp_s;	// this frame's seconds sending to each protocol's clients, KPNP's tick
 												// included, added by sv_send.c while perf_on
-extern int		perf_p32_clients, perf_kpnp_clients;	// the clients of each it sent to in this frame
+extern int		perf_p32_clients, perf_kpnp_clients;	// the most slots of each in one pass of SV_SendClientMessages in
+													// this frame: connecting clients and zombies included, and a
+													// client held back for its rate (each took time)
 void		Perf_Reset (void);				// a fresh window (cl_view.c after a map load)
 void		Perf_FrameStart (float window, float hitch_ms, const char *map);	// perf_window, perf_hitch_ms, the map
 void		Perf_FrameParts (double sv, double cl);

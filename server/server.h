@@ -142,7 +142,8 @@ typedef struct
 	qboolean		overflowed;		// a reliable unit could not be queued: the client is dropped at the next send
 	msgk_level_log_t	level;		// its level's sign-on, for the kpnp.level event
 	msgk_counts_t	counts;			// what it carried, for the kpnp.closed event
-	double			send_s;			// seconds spent sending to it (SV_SendClientMessages), for the kpnp.closed event
+	double			send_s;			// seconds spent sending to it (SV_SendClientMessages: its snapshot, datagrams and the
+									// library's events; not the tick, which is all connections'), for kpnp.closed
 } client_kpnp_t;
 
 // what a protocol 32 client's connection carried, for its client.closed event (sv_send.c); the datagrams and their bytes
@@ -150,7 +151,8 @@ typedef struct
 typedef struct
 {
 	unsigned		frames_sent;	// frames written (SV_SendClientDatagram)
-	uint64_t		frame_bytes;	// their bytes, the datagram of sounds, prints and effects included
+	uint64_t		frame_bytes;	// their bytes as written, the datagram of sounds, prints and effects included (before
+									// the channel's header and any reliable data: bytes_sent is the wire's)
 	int				frame_bytes_max;
 	unsigned		rate_suppressed;	// frames not sent for its rate (SV_RateDrop)
 	double			send_s;			// seconds spent sending to it (SV_SendClientMessages)
@@ -388,7 +390,7 @@ extern	char	sv_outputbuf[SV_OUTPUTBUF_LENGTH];
 void SV_FlushRedirect (int sv_redirected, char *outputbuf);
 
 void SV_DemoCompleted (void);
-void SV_LogClosed (client_t *cl);	// a protocol 32 client's client.closed event, as it is dropped
+void SV_LogClosed (client_t *cl, const char *via);	// a protocol 32 client's client.closed event (via: drop, shutdown)
 
 // sv_demo.c
 void SV_DemoInit (void);

@@ -516,6 +516,7 @@ void CL_Quit_f (void)
 	com_drop_reason = "user";
 	cl_disconnect_via = "quit";
 	CL_Disconnect ();
+	com_drop_reason = NULL;
 	Com_Quit ();
 }
 
@@ -818,19 +819,22 @@ This is also called on Com_Error, so it shouldn't cause any errors
 */
 static int	cl_redl_reconnecting;	// `redownload` is reconnecting: CL_Disconnect keeps cl_redownload
 
-// a protocol 32 connection's counts for its client.disconnect event, with the keys of kpnp.closed where they mean the
-// same: the netchan's datagrams and bytes each way and the incoming ones that never arrived, and the frames read; ""
-// over KPNP (its kpnp.closed has them), in a demo and before the server has accepted
+// a connection's counts for its client.disconnect event, with the keys of kpnp.closed where they mean the same: the
+// valid frames taken in, and over protocol 32 the netchan's datagrams and bytes each way and the incoming sequence
+// numbers skipped (KPNP's kpnp.closed has those); "" in a demo and before the server has accepted
 static const char *CL_CountsText (void)
 {
 	static char	text[200];
 
-	if (cls.state < ca_connected || cl.attractloop || CL_KpnpActive ())
+	if (cls.state < ca_connected || cl.attractloop)
 		return "";
-	Com_sprintf (text, sizeof(text), " bytes_sent=%llu bytes_received=%llu datagrams_sent=%u datagrams_received=%u "
-		"frames_received=%d drops=%u", (unsigned long long)cls.netchan.bytes_sent,
-		(unsigned long long)cls.netchan.bytes_received, cls.netchan.datagrams_sent, cls.netchan.datagrams_received,
-		cl.frames_received, cls.netchan.drops);
+	if (CL_KpnpActive ())
+		Com_sprintf (text, sizeof(text), " frames_received=%d", cls.frames_received);
+	else
+		Com_sprintf (text, sizeof(text), " frames_received=%d bytes_sent=%llu bytes_received=%llu datagrams_sent=%u "
+			"datagrams_received=%u drops=%u", cls.frames_received, (unsigned long long)cls.netchan.bytes_sent,
+			(unsigned long long)cls.netchan.bytes_received, cls.netchan.datagrams_sent, cls.netchan.datagrams_received,
+			cls.netchan.drops);
 	return text;
 }
 
@@ -1580,6 +1584,7 @@ static void CL_ClientConnect (const char *line)
 	if (answer == CLK_ENDED)
 		return;
 	Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
+	cls.frames_received = 0;
 	if (answer == CLK_P32)
 	{
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);

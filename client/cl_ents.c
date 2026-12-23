@@ -1066,7 +1066,7 @@ void CL_FrameArrived (void)
 
 	if (cl.frame.valid)
 	{
-		cl.frames_received++;
+		cls.frames_received++;
 
 		// getting a valid frame message ends the connection process
 		if (cls.state != ca_active)

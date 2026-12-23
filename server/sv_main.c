@@ -106,7 +106,7 @@ void SV_DropClient (client_t *drop)
 	if (!kpnpclient)
 	{
 		MSG_WriteByte (&drop->netchan.message, svc_disconnect);
-		SV_LogClosed (drop);	// its client.closed event (a KPNP client's is kpnp.closed)
+		SV_LogClosed (drop, "drop");	// its client.closed event (a KPNP client's is kpnp.closed)
 	}
 
 	if (drop->state == cs_spawned
@@ -1442,8 +1442,11 @@ void SV_FinalMessage (char *message, qboolean reconnect)
 
 	for (i=0, cl = svs.clients ; i<maxclients->value ; i++, cl++)
 		if (cl->state >= cs_connected && !cl->kpnp.id)
+		{
 			Netchan_Transmit (&cl->netchan, net_message.cursize
 			, net_message.data);
+			SV_LogClosed (cl, "shutdown");
+		}
 }
 
 
