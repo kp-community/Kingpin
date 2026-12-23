@@ -30,6 +30,14 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
+#define	SVK_MANIFEST_MAX	1048576				// the bytes of a level's file list in its bodies (max_manifest, 4.5)
+#define	SVK_FILES_MAX		4096				// the entries of a level's file list
+// what the counts of the list's bodies take (12.1): a body but the last holds more than KPNP_MAX_MESSAGE_MIN / 2 bytes of
+// entries, and fewer than 2^21 of them (a count of 3 bytes)
+#define	SVK_COUNTS_MAX		(3 * (SVK_MANIFEST_MAX / (KPNP_MAX_MESSAGE_MIN / 2) + 1))
+
+_Static_assert (MAX_QPATH <= KPNP_PATH_MAX, "a path of the file list fits a manifest path");
+_Static_assert (sizeof(kpnp_sha256) == sizeof(fs_hash_t), "a manifest entry's hash is the file's SHA-256");
 
 static cvar_t		*sv_kpnp;
 static kpnp_server	*svk;						// NULL: KPNP off
@@ -45,6 +53,11 @@ typedef struct
 } svk_closing_t;
 static svk_closing_t	closing[SVK_CLOSING_MAX];	// closed by the server, polled until their ending event
 static int			num_closing;
+
+static sv_file_t			svk_files[SVK_FILES_MAX];		// the level's file list (SV_FilesBuild)
+static kpnp_manifest_entry	svk_entries[SVK_FILES_MAX];		// what of it the level declares, in the library's numbering
+static int					svk_entry_file[SVK_FILES_MAX];	// the index in svk_files of each
+static int					svk_num_entries;
 
 /*
 ==============================================================================
@@ -87,7 +100,10 @@ static client_t *SVK_Slot (kpnp_conn_id c)
 	return NULL;
 }
 
-// sends a connection's datagrams; a slot follows its client's address and port
+static void SVK_FileRetry (client_t *cl);
+
+// sends a connection's datagrams, and then a failure of a file that did not fit before; a slot follows its client's
+// address and port
 static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 {
 	static byte		buf[KPNP_MTU_MAX];
@@ -104,12 +120,13 @@ static void SVK_Poll (kpnp_conn_id c, client_t *cl, kpnp_time_us now)
 		memset (&to, 0, sizeof(to));
 		to.size = sizeof(to);
 		if (kpnp_server_poll (svk, c, now, &out, &to) != KPNP_OK)
-			return;
+			break;
 		Netkpnp_NetAdr (&to, &adr);
 		if (cl)
 			cl->netchan.remote_address = adr;
 		Netkpnp_Send (NS_SERVER, buf, out.len, adr);
 	}
+	SVK_FileRetry (cl);
 }
 
 static void SVK_Closing (kpnp_conn_id c, const char *name, const client_kpnp_t *k)
@@ -390,19 +407,95 @@ static void SVK_Userinfo (kpnp_conn_id c, kpnp_span text)
 		SV_SetUserinfo (cl, (const char *)text.p, SVK_P32Length (text));
 }
 
-// a client's need of bytes of an entry of the level's file list: no list is declared yet, so the file is failed
-static void SVK_FileNeed (const kpnp_server_event *ev)
+/*
+==============================================================================
+
+THE LEVEL'S FILES (12.1, 12.3)
+
+==============================================================================
+*/
+
+// the file a slot's download buffer held for an entry is freed
+static void SVK_FileFree (client_t *cl)
+{
+	SV_FreeDownload (cl);
+	cl->kpnp.file_loaded = false;
+}
+
+// tells the client the entry's file cannot be sent; when that does not fit now, again after the next poll
+static void SVK_FileFail (client_t *cl, unsigned entry)
 {
 	kpnp_file_ref	ref;
-	kpnp_result		r;
 
 	memset (&ref, 0, sizeof(ref));
 	ref.size = sizeof(ref);
-	ref.entry = ev->u.file_need.entry;
-	ref.serial = ev->u.file_need.serial;
-	r = kpnp_server_file_fail (svk, ev->conn, &ref);
-	if (r != KPNP_OK)
-		Com_DPrintf ("KPNP: the failure of file entry %u was not sent (%d)\n", (unsigned)ref.entry.v, (int)r);
+	ref.entry = kpnp_entry_ix_of (entry);
+	ref.serial = kpnp_level_serial_of (cl->kpnp.level.serial);
+	cl->kpnp.file_entry = entry;
+	cl->kpnp.fail_due = kpnp_server_file_fail (svk, SVK_Id (cl), &ref) == KPNP_E_BUFFER;
+}
+
+static void SVK_FileRetry (client_t *cl)
+{
+	if (cl && cl->kpnp.fail_due)
+		SVK_FileFail (cl, cl->kpnp.file_entry);
+}
+
+// the entry's file in the slot's download buffer, loaded at the entry's first need when the server still sends it and
+// its length is still the list's (a file changed since the level began fails at once); false when it is not there
+static qboolean SVK_FileLoad (client_t *cl, unsigned entry)
+{
+	const sv_file_t	*f = entry < (unsigned)svk_num_entries ? SV_FileOf ((unsigned)svk_entry_file[entry]) : NULL;
+
+	if (cl->kpnp.file_loaded && cl->download && cl->kpnp.file_entry == entry)
+		return true;
+	SVK_FileFree (cl);
+	if (!f || !f->in_band || !SV_FileSendable (f->path))
+		return false;
+	cl->downloadsize = FS_LoadFile ((char *)f->path, (void **)&cl->download);
+	if (!cl->download || cl->downloadsize != f->length)
+	{
+		SVK_FileFree (cl);
+		return false;
+	}
+	cl->kpnp.file_entry = entry;
+	cl->kpnp.file_loaded = true;
+	return true;
+}
+
+// the bytes a need asks for, from the slot's download buffer: at most max_bytes from offset; false when they cannot be
+// sent (a need the library replaced meanwhile is no failure)
+static qboolean SVK_FileBytes (client_t *cl, const kpnp_server_event *ev)
+{
+	uint64_t		offset = ev->u.file_need.offset.v, left;
+	kpnp_file_chunk	b;
+	kpnp_result		r;
+
+	if (offset >= (uint64_t)cl->downloadsize)
+		return false;
+	left = (uint64_t)cl->downloadsize - offset;
+	memset (&b, 0, sizeof(b));
+	b.size = sizeof(b);
+	b.entry = ev->u.file_need.entry;
+	b.serial = ev->u.file_need.serial;
+	b.offset = ev->u.file_need.offset;
+	b.data = kpnp_span_of (cl->download + offset, left < ev->u.file_need.max_bytes ? (size_t)left
+		: ev->u.file_need.max_bytes);
+	r = kpnp_server_file_bytes (svk, ev->conn, &b);
+	return r != KPNP_E_INVALID && r != KPNP_E_BUFFER;
+}
+
+// a client's need of bytes of an entry of the level's file list, which names the server's own list: no path from a
+// client is opened. A need of a level before this one was replaced by the new level and is not answered.
+static void SVK_FileNeed (const kpnp_server_event *ev)
+{
+	client_t	*cl = SVK_Slot (ev->conn);
+	unsigned	entry = ev->u.file_need.entry.v;
+
+	if (!cl || ev->u.file_need.serial.v != cl->kpnp.level.serial)
+		return;
+	if (!SVK_FileLoad (cl, entry) || !SVK_FileBytes (cl, ev))
+		SVK_FileFail (cl, entry);
 }
 
 // takes every event the library has: a library that is not drained holds its connections back
@@ -484,7 +577,7 @@ void SV_KpnpStart (void)
 	limits.max_message = 65536;
 	limits.ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
 	limits.max_table_bytes = 4194304;
-	limits.max_manifest = 1048576;
+	limits.max_manifest = SVK_MANIFEST_MAX;
 
 	Netkpnp_Ports (&alloc, &rnd, SVK_Fill);
 
@@ -563,9 +656,90 @@ static void SVK_NewLevel (void)
 	}
 }
 
-// the level's file list (12.1), before the level is sent to any connection: none is declared yet
+// the path passes the checks a client makes of a path of the list (12.5): its characters and its parts
+static qboolean SVK_PathChecked (const char *path)
+{
+	kpnp_manifest_path	m;
+	kpnp_path			checked;
+	size_t				n = strlen (path);
+
+	memset (&m, 0, sizeof(m));
+	m.len = (uint8_t)n;
+	memcpy (m.text, path, n);
+	return kpnp_path_check (&m, &checked) == KPNP_OK;
+}
+
+// the entries of the level's file list as the library takes them, but those whose path a client refuses (a space, which
+// Kingpin's own files have): how many were left out
+static int SVK_ManifestEntries (int n)
+{
+	kpnp_manifest_entry	*e;
+	int					i, left_out = 0;
+
+	svk_num_entries = 0;
+	for (i = 0; i < n; i++)
+	{
+		if (!SVK_PathChecked (svk_files[i].path))
+		{
+			left_out++;
+			continue;
+		}
+		e = &svk_entries[svk_num_entries];
+		memset (e, 0, sizeof(*e));
+		e->size = sizeof(*e);
+		e->flags = (svk_files[i].needed ? KPNP_MANIFEST_NEEDED : 0) | (svk_files[i].in_band ? KPNP_MANIFEST_IN_BAND : 0);
+		e->file_size = (uint64_t)svk_files[i].length;
+		e->path = svk_files[i].path;
+		memcpy (e->hash.b, svk_files[i].hash.b, sizeof(e->hash.b));
+		svk_entry_file[svk_num_entries++] = i;
+	}
+	return left_out;
+}
+
+// the level's kpnp.manifest event: what it declares, what it left out (a path a client refuses; a path too long, no
+// room, a file that cannot be read), and the time the list took to make, its files' hashes included
+static void SVK_LogManifest (int left_path, int left_out, double seconds)
+{
+	uint64_t	bytes = 0;
+	int			i, in_band = 0;
+
+	if (!KPLOG_ON (LA_NET, LL_INFO))
+		return;
+	for (i = 0; i < svk_num_entries; i++)
+	{
+		bytes += svk_entries[i].file_size;
+		in_band += (svk_entries[i].flags & KPNP_MANIFEST_IN_BAND) != 0;
+	}
+	KPLOG (LA_NET, LL_INFO, "kpnp.manifest", "map=%s entries=%d bytes=%llu in_band=%d left_out_path=%d left_out=%d "
+		"hash_ms=%d", KPLog_Q (svk_decl.map), svk_num_entries, (unsigned long long)bytes, in_band, left_path, left_out,
+		(int)(seconds * 1000.0 + 0.5));
+}
+
+// the level's file list (12.1), before the level is sent to any connection; a list the library refuses is a console
+// line, and the level has none. What a slot held of the level before is let go.
 static void SVK_Manifest (void)
 {
+	double		t = KPLog_Time ();
+	int			i, n, left_out, left_path;
+	kpnp_result	r;
+
+	for (i = 0; i < maxclients->value; i++)
+		if (svs.clients[i].kpnp.id)
+		{
+			SVK_FileFree (&svs.clients[i]);
+			svs.clients[i].kpnp.fail_due = false;
+		}
+	n = SV_FilesBuild ((const char (*)[MAX_QPATH])sv.configstrings, (const char (*)[MAX_QPATH])sv.dlnames,
+		sv.num_dlnames, svk_files, SVK_FILES_MAX, SVK_MANIFEST_MAX - SVK_COUNTS_MAX, &left_out);
+	t = KPLog_Time () - t;
+	left_path = SVK_ManifestEntries (n);
+	r = kpnp_server_manifest (svk, svk_entries, (size_t)svk_num_entries);
+	if (r != KPNP_OK)
+	{
+		Com_Printf ("KPNP: the list of the level's files could not be declared (%d)\n", r);
+		svk_num_entries = 0;
+	}
+	SVK_LogManifest (left_path, left_out, t);
 }
 
 // Every level after the first is sent on the same connections (11.2). A restart and a change of the game folder go
