@@ -20,6 +20,8 @@ its events; cl_kpnpstate.c makes the client's state of what an event gives, and 
 connection here. The connection's channel is set up as protocol 32's is, for its address and its counters, and never
 sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 */
+#include <limits.h>
+
 #include "cl_kpnp.h"
 #include "cl_files.h"
 #include "kpnp/codec/negotiate.h"
