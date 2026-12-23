@@ -306,8 +306,9 @@ def map_change() -> Scenario:
 
 @scenario
 def closed_level_refusal() -> Scenario:
-    """A client with the protocol of Kingpin 1.21 asks for a level of the QBSP map layout, one the original game cannot
-    load. The server refuses it after its challenge with the print that names the map and says why, and it has no slot."""
+    """A client with the protocol of Kingpin 1.21 asks for a level of the QBSP map layout, one the original game
+    cannot load. The server refuses it after its challenge with the print that names the map and says why, and it has no
+    slot."""
     s = new(closed_level_refusal, 4000)
     s.map = "gen_rooms_q"
     s.client(500).move(MOVE_MSEC)
@@ -336,7 +337,7 @@ def closed_level_short_request() -> Scenario:
     s = new(closed_level_short_request, 4000)
     s.map = "gen_rooms_q"
     c = s.client(500)
-    c.lines = [f"info {quoted("\\name\\a")}"]
+    c.lines = ["info " + quoted("\\name\\a")]
     s.expect_sent(1, "print\\x0aThe map gen_rooms_q is")
     s.expect(1, "free", 3000)
     return s
