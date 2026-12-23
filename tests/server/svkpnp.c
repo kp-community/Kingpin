@@ -37,7 +37,8 @@ See the GNU General Public License for more details.
  *
  * The options view=N (it states max_entities N, up to the greatest a client can state), idle (it sends no command),
  * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
- * command "say signon" is the fourteen sign-on and download commands of protocol 32 in its place), late=MS (it says
+ * command "say signon" is the fourteen sign-on and download commands of protocol 32 and a chat line in its place,
+ * three of them with a byte 0xFF), late=MS (it says
  * nothing until MS milliseconds after the server's answer, so it is connected but has not said hello) and word=TEXT
  * (its connect request carries TEXT as its connect word, which the library's client would not write) show what the
  * server does with a client that asks for little, says nothing, sends what protocol 32 sends or asks in a way the
@@ -80,7 +81,6 @@ typedef struct
 	qboolean		entered, closing, garbled, started;
 	int				answered;			// when it was accepted
 	int				signon_next;		// the next of the sign-on commands the option signon sends
-	unsigned long long	level;			// the serial of the level it was last sent (0: none)
 	long			vis;				// the length of the last snapshot's area bits (-1: none in this level)
 	unsigned long long	sent, applied;		// the newest command given and the newest the server applied
 	short			stats[MAX_STATS];
@@ -609,6 +609,7 @@ static svkpnp_state_t Events (skc_t *k)
 	char				map[160], text[56];
 	const kpnp_diag_info	*info;
 	svkpnp_state_t		state = SVKPNP_LIVE;
+	kpnp_result			r;
 
 	for (;;)
 	{
@@ -625,7 +626,6 @@ static svkpnp_state_t Events (skc_t *k)
 			Show (map, sizeof(map), ev.u.level.map.p, ev.u.level.map.n);
 			Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev.u.level.serial.v, map,
 				(unsigned)((ev.u.level.flags & KPNP_LEVEL_OPEN) != 0));
-			k->level = ev.u.level.serial.v;
 			k->vis = -1;
 			memset (k->models, 0, sizeof(k->models));
 			memset (k->sounds, 0, sizeof(k->sounds));
@@ -643,13 +643,14 @@ static svkpnp_state_t Events (skc_t *k)
 			break;
 		case KPNP_CEV_READY:
 			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			if (ev.u.ready.serial.v != k->level)	// the server replaced the level before this client entered it
-				Logf (k, "stale ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
-			else if (kpnp_client_enter (k->client, ev.u.ready.serial) == KPNP_OK)
+			r = kpnp_client_enter (k->client, ev.u.ready.serial);
+			if (r == KPNP_OK)
 			{
 				k->entered = true;
 				Logf (k, "entered serial=%llu", (unsigned long long)ev.u.ready.serial.v);
 			}
+			else if (r == KPNP_E_STATE)	// a later LEVEL, read already, replaced the level before it was entered
+				Logf (k, "stale ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
 			else
 				Fault (k, "enter refused");
 			break;
@@ -751,8 +752,8 @@ svkpnp_state_t Svkpnp_Frame (int number, int now)
 
 	if (!k->client)
 		return SVKPNP_ENDED;
-	if (!k->started && now < k->answered + k->opt.late)
-		return SVKPNP_LIVE;		// the option late: not a datagram yet, so no hello
+	if (!k->started && k->opt.late && (!k->answered || now < k->answered + k->opt.late))
+		return SVKPNP_LIVE;		// the option late: not a datagram until late after the answer, so no hello
 	k->started = true;
 	for (;;)
 	{
@@ -777,8 +778,8 @@ int Svkpnp_NextDue (int number)
 
 	if (!sk[number].client)
 		return INT_MAX;
-	if (!sk[number].started)
-		return sk[number].answered + sk[number].opt.late;
+	if (!sk[number].started && sk[number].opt.late)
+		return sk[number].answered ? sk[number].answered + sk[number].opt.late : INT_MAX;
 	wake = kpnp_client_wake (sk[number].client).v;
 	return wake == KPNP_TIME_NEVER || wake / 1000 >= INT_MAX ? INT_MAX : (int)((wake + 999) / 1000);
 }
@@ -815,13 +816,13 @@ qboolean Svkpnp_Command (int number, const usercmd_t *cmd, int now)
 }
 
 // the sign-on and download commands of protocol 32, which the engine's table of commands ignores from a KPNP client:
-// the twelve it lists, and "begin" twice more, with a byte above 0x7e before it (the tokeniser skips it, so it is the
-// row) and in front of its argument (it stays in the word, which is no row): no input file holds such a byte, and
-// libkpnp's client sends a command as given
+// the twelve it lists, and "begin" twice more with a byte 0xFF, before it and in front of its argument; then a chat
+// line with that byte inside. No input file holds such a byte, and libkpnp's client sends a command as given; the
+// server cuts each at the byte, where protocol 32's reader ends a string
 static const char *const signon_commands[] =
 {
 	"new", "configstrings 0", "baselines 0", "begin", "spawnack", "download maps/x.bsp", "nextdl", "download2",
-	"download3", "download4", "download5 maps/x.bsp", "nextdl2", "\xff" "begin 7", "begin\xff" "5"
+	"download3", "download4", "download5 maps/x.bsp", "nextdl2", "\xff" "begin 7", "begin\xff" "5", "say xy\xff" "zw"
 };
 
 // SK_SIGNON_MARK: the next of the commands, until all have gone out; false: the library has no room, ask again

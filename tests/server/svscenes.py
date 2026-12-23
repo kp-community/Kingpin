@@ -284,8 +284,8 @@ class Scenario:
     def expect_left(self, number: int, *, levels: bool = False) -> None:
         """KPNP client number left with its own CLOSE, which its library counted, and the server's event says so; the
         server's events of its connection (opened, signed on to the level, closed) name it by its identifier. A client
-        that was sent more than one level on the connection (levels) may have had events and snapshots dropped at a
-        change: only a fault of the library's fails it"""
+        that was sent more than one level on the connection (levels) may have had events dropped at a change (the
+        library drops a row event still queued when its level ends): only its snapshots dropped or a fault fail it"""
         name = f"bot{number:02d}"
         self.expect_kpnp(number, "kpnp_stats snaps_received=")
         self.expect_kpnp(number, "closed reason=0 cause=2")
@@ -294,6 +294,7 @@ class Scenario:
         self.expect_conn(number, "kpnp.level", f"client={name}", "reached=snapshot")
         self.expect_conn(number, "kpnp.closed", f"client={name}", "reason=finished")
         if levels:
+            self.expect_log("kpnp.closed", f"client={name}", "snaps_dropped=0")
             self.expect_server_no_fault()
         else:
             self.expect_server_clean(name)
@@ -1514,17 +1515,19 @@ def kpnp_map_change() -> Scenario:
     any client entered the first's level: each KPNP client is sent the last level and enters that one, and the game is
     told of one ClientBegin for each client on it, none on the first. A gamemap is no ClientConnect or ClientDisconnect
     for anyone. A map line then closes the KPNP connections with "connect again" (KP-RFC 0003 11.3, the server's
-    game starts again), the clients connect again from the challenge and are sent the level and spawned."""
-    s = new(kpnp_map_change, 19000)
+    game starts again), the clients connect again from the challenge and are sent the level and spawned. The second
+    KPNP client says hello four seconds after its answer: the library ends a connection with no datagram five seconds
+    after its last answer, on both sides."""
+    s = new(kpnp_map_change, 20000)
     s.set("sv_kpnp", "1")
-    s.client(500, 18000, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(500, 19500, options=("kpnp",)).move(MOVE_MSEC)
     s.client(700).move(MOVE_MSEC)
-    s.client(1000, 18000, options=("kpnp", "late=5000")).move(MOVE_MSEC)  # hello at about six seconds
+    s.client(1500, 19500, options=("kpnp", "late=4000")).move(MOVE_MSEC)  # hello at about five and a half seconds
     s.op(4000, "gamemap gen_rooms2")
-    s.op(9000, "gamemap gen_rooms")
-    s.op(9000, "gamemap gen_rooms2")
-    s.op(13000, "map gen_rooms")
-    for t in (7500, 12500, 17000):
+    s.op(10000, "gamemap gen_rooms")
+    s.op(10000, "gamemap gen_rooms2")
+    s.op(14000, "map gen_rooms")
+    for t in (8000, 13500, 18500):
         for number in (1, 2, 3):
             s.expect(number, "spawned", t)
     # the first client: the level change on its connection, and the restart that ends it
@@ -1537,7 +1540,7 @@ def kpnp_map_change() -> Scenario:
         "entered serial=2",
         "closed reason=6",
     )
-    s.expect_kpnp_count(1, "entered serial=", 4)  # not the first of the two gamemaps in a row
+    s.expect_kpnp(1, "entered serial=4")  # the second of the two gamemaps in a row
     s.expect_kpnp_count(1, "closed reason=6", 1)
     s.expect_kpnp_count(1, "level serial=1 map=gen_rooms open=1", 2)
     s.expect_log_count(1, "kpnp.closed", "client=bot01", "reason=restart", "cause=caller")
@@ -1546,7 +1549,7 @@ def kpnp_map_change() -> Scenario:
     s.expect_kpnp_count(3, "accepted", 2)
     s.expect_kpnp_count(3, "level serial=1 map=gen_rooms2 open=1", 1)
     s.expect_kpnp_count(3, "level serial=1 map=gen_rooms open=1", 1)
-    s.expect_kpnp_count(3, "entered serial=", 3)
+    s.expect_kpnp(3, "entered serial=3")
     s.expect_kpnp_count(3, "closed reason=6", 1)
     s.expect_log_count(1, "kpnp.closed", "client=bot03", "reason=restart", "cause=caller")
     for number in (1, 3):
@@ -1563,9 +1566,9 @@ def kpnp_map_change() -> Scenario:
         s.expect_ge_levels(1, 2, 2, "ClientBegin", f"ent={ent}")
         s.expect_ge_levels(1, 4, 4, "ClientBegin", f"ent={ent}")
     s.expect_ge_levels(0, 3, 3, "ClientBegin")
-    s.expect_ge_levels(0, 2, 4, "ClientConnect")
+    s.expect_ge_levels(0, 2, 4, "ClientConnect ent=")
     s.expect_ge_levels(0, 2, 4, "ClientDisconnect")
-    s.expect_ge_levels(3, 5, 5, "ClientConnect")
+    s.expect_ge_levels(3, 5, 5, "ClientConnect ent=")
     s.expect_ge_levels(3, 5, 5, "ClientBegin")
     s.expect_gaps(1)
     s.expect_gaps(3)
@@ -1796,32 +1799,40 @@ def kpnp_configstring() -> Scenario:
 def kpnp_signon_cmd() -> Scenario:
     """A KPNP client sends, as console commands, every sign-on and download command of protocol 32 that the server's
     table of commands holds (new, configstrings 0, baselines 0, begin, spawnack, download maps/x.bsp, nextdl, download2,
-    download3, download4, download5 maps/x.bsp, nextdl2: twelve), and "begin" twice more with a byte above 0x7e,
-    before it (0xFF, "begin 7") and between it and its argument ("begin", 0xFF, "5"), then "players". (An input file
-    cannot hold those commands, so the option signon sends them for the input file's "say signon".) The server's
-    tokeniser skips the leading byte of the first, so it is "begin" and is ignored with the twelve: thirteen are counted
-    in the close line (signon_ignored). In the second the byte stays inside the word, which is no row of the table, so
-    it goes to the game as a protocol 32 client's would and runs nothing: the game is told of "players" and of it, of
-    no second ClientBegin and of no ClientConnect. The client leaves with its CLOSE."""
+    download3, download4, download5 maps/x.bsp, nextdl2: twelve), "begin" twice more with a byte 0xFF, before it
+    (0xFF, "begin 7") and between it and its argument ("begin", 0xFF, "5"), and the chat line "say xy", 0xFF, "zw";
+    then "players". (An input file cannot hold those commands, so the option signon sends them for the input file's
+    "say signon".) The server cuts a KPNP client's command at its first 0xFF, where protocol 32's reader ends a
+    string, so no byte a protocol 32 client could not send reaches the game. The first form is then an empty command,
+    which goes to the game as a protocol 32 client's would; the second is "begin" and is ignored with the twelve:
+    thirteen are counted in the close line (signon_ignored); the chat line is "say xy". The game is told of the empty
+    command, the chat line and "players", of no second ClientBegin and of no ClientConnect. The server's console and
+    what a protocol 32 client in the level is sent hold "xy" and never "zw". The KPNP client leaves with its CLOSE."""
     s = new(kpnp_signon_cmd, 5000)
     s.set("sv_kpnp", "1")
     k = s.client(500, 4500, options=("kpnp", "signon"))
+    s.client(700).move(MOVE_MSEC)
     k.move(1000)
     k.cmd("say signon")
     k.move(1000)
     k.cmd("players")
     k.move(2000)
     s.expect_kpnp(1, "accepted")
-    s.expect_kpnp_count(1, "signon sent=14", 1)
+    s.expect_kpnp_count(1, "signon sent=15", 1)
     s.expect_kpnp(1, "legacy msgs=12 print=1 bot01")  # "players" is answered
     s.expect_left(1)
     s.expect_log("kpnp.closed", "client=bot01", "signon_ignored=13")
     s.expect_clean(1)
     s.expect_ge_count(1, "ClientBegin", "ent=1")
     s.expect_ge_count(1, "ClientConnect", "ent=1")
-    s.expect_ge_count(2, "ClientCommand", "ent=1")  # "players" and the second form; none of the thirteen
+    s.expect_ge_count(3, "ClientCommand", "ent=1")  # the empty command, "say xy" and "players"; none of the thirteen
+    s.expect_con("bot01: xy")
+    s.expect_no_con("xy", "zw")
+    s.expect_out_text(2, "bot01: xy")
+    s.expect_no_out_text(2, "zw")
     s.expect(1, "spawned", 4000)
     s.expect(1, "free", 4900)
+    s.expect(2, "spawned", 4500)
     s.expect_gaps(1)
     return s
 
@@ -1907,7 +1918,9 @@ def kpnp_overflow() -> Scenario:
 
 REFUSED = "print\\x0aThis client can't play the map {} over the network."  # a refusal's sentence, as the log has it
 KPNP_END = " (kpnp=1)\\x0a"  # what a server with KPNP adds to a refusal of a connect request (KP-RFC 0003 4.3)
-CLOSED_CONSOLE = "The map {} can't be played by protocol 32 clients: only KPNP clients and the local client can join."
+CLOSED_CONSOLE = (
+    "The map {} can't be played over the original network protocol: only KPNP clients and the local client can join."
+)
 
 
 @scenario
@@ -2020,8 +2033,8 @@ def kpnp_closed_change() -> Scenario:
         "entered serial=1",
         "level serial=2 map=gen_rooms_q open=0",
         "ready serial=2",
-        "snap n=",
         "entered serial=2",
+        "snap n=",
         "level serial=3 map=gen_rooms open=1",
         "entered serial=3",
     )

@@ -28,6 +28,7 @@ import svscenes
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
 import cldiff
 import play
+import twinstats
 
 SVHASH = "svhash 1"
 WAKES = ("every", "events")  # the wake schedules (kphost --wake): every millisecond, or only when something is due
@@ -212,9 +213,7 @@ def lines_expectation(form: str, lines: list[str], texts: list[str]) -> str:
 
 def log_events(home: Path) -> list[str]:
     """the events of the structured log the play left in its home folder (last-run.log), each from its name on"""
-    found = sorted(home.rglob("last-run.log"))
-    lines = found[0].read_text(errors="replace").splitlines() if found else []
-    return [x.split(" ev=", 1)[1] for x in lines if " ev=" in x]
+    return [x.split(" ev=", 1)[1] for x in twinstats.log_lines(home) or []]
 
 
 @dataclass
@@ -245,7 +244,7 @@ def kpnp_expectation_line(words: list[str], played: Played) -> str:
     """why the play does not meet an expect line of a form that names a client and a text (words), or "" when it does"""
     if len(words) < 4 or words[2] not in KPNP_FORMS or not words[3].startswith('"'):  # noqa: PLR2004
         return "not a form of expect line"
-    texts = [t for c, t in (played.sent if words[2] in ("sent", "repeated") else played.kpnp) if c == words[1]]
+    texts = [t for c, t in (played.sent if words[2] in SENT_FORMS else played.kpnp) if c == words[1]]
     if len(words) == 4 and words[2] != "kpnp_order":  # noqa: PLR2004
         return text_expectation(words[2], texts, unquote(words[3]))
     if len(words) == 5 and words[2] == "kpnp_count":  # noqa: PLR2004
@@ -539,7 +538,8 @@ def check_scenario(a: argparse.Namespace, name: str, out: Path, hashes: play.Has
             drop=a.drop_kpnp,
         )
         times.append(seconds)
-        failed = expectations(scenario, out / folder / "svrec.txt") if not code else []
+        failed = [] if code else [x for x in (play.wall_clock_problem(out / folder / "svrec.txt"),) if x]
+        failed += expectations(scenario, out / folder / "svrec.txt") if not code else []
         if code or failed:
             what = f"ended with {code} (see {out / folder / 'console.log'})" if code else "; ".join(failed)
             print(f"{name}: FAIL: the play {folder} (--wake {wake}) {what}")

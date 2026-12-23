@@ -16,7 +16,9 @@ See the GNU General Public License for more details.
  * kpnptables.c: in a build with libkpnp, the server's tables as the host declares them. kphost is linked with
  * --wrap=MSG_KpnpTableDescs, so the server's call comes here: with the setting host_kpnp_widen "NAME ENTRIES" the
  * server declares the table NAME with ENTRIES entries from its next level on, more than the engine's client holds
- * (the scene kpnp_table_bound); without it, the engine's own tables.
+ * (the scene kpnp_table_bound); without it, the engine's own tables. It is linked with --wrap=CM_NumAreas too: with
+ * the setting host_areas N the loaded map is said to have N areas, so the client sizes its area bits for fewer areas
+ * than the server writes, as a client whose map has fewer areas than the server's would (the scene kpnp_vis_long).
  */
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
@@ -41,4 +43,17 @@ const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (size_t *count)
 		if (!strcmp (wide[i].name, name))
 			wide[i].entries = entries;
 	return wide;
+}
+
+int __real_CM_NumAreas (void);
+int __wrap_CM_NumAreas (void);
+
+// the server sizes its frames' area bits from the count when it spawns a level, so the setting must not be on across a
+// level's start: only a count below the map's, set after the start, is safe (the server's check of the sizes passes,
+// and it still writes the map's own length)
+int __wrap_CM_NumAreas (void)
+{
+	int		areas = (int)Cvar_VariableValue ("host_areas");
+
+	return areas > 0 ? areas : __real_CM_NumAreas ();
 }

@@ -29,14 +29,19 @@ Pick = Callable[[str, dict[str, str]], bool]
 Row = tuple[str, float | None, bool]  # the row's name, its value, and whether the two plays' values make a ratio
 
 
+def log_lines(home: Path) -> list[str] | None:
+    """the event lines of the structured log a play left in its home folder (the one reader of last-run.log), or None
+    when it left none"""
+    found = sorted(home.rglob(LOG))
+    if not found:
+        return None
+    return [x for x in found[0].read_text(errors="replace").splitlines() if " ev=" in x]
+
+
 def read_events(play: Path) -> list[Event]:
     """the events of the structured log a play left in its home folder: each one's name and its keys"""
-    found = sorted((play / "home").rglob(LOG))
-    lines = found[0].read_text(errors="replace").splitlines() if found else []
     events = []
-    for line in lines:
-        if " ev=" not in line:
-            continue
+    for line in log_lines(play / "home") or []:
         keys = dict(w.split("=", 1) for w in cldiff.split_quoted(line) if "=" in w)
         if "ev" in keys:  # (not a line with " ev=" only inside a quoted value)
             events.append((keys.pop("ev"), keys))

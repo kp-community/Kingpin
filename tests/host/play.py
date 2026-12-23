@@ -62,12 +62,11 @@ KPNP_PERF_WINDOW = "0.1"
 KPNP_CFG = "kpnp_scene.cfg"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 CA_ACTIVE = 4  # the client state of a client in the game (client.h)
-LAST_RUN_LOG = "last-run.log"  # a play's structured log, in its home folder (the close lines, kpnp.level)
 # the keys of the logs' figures that are wall-clock times or depend on them (the close lines' and perf.window's): the
-# hashed log (clrec.txt) holds the client's console text only while it reads a datagram, and the host's console shows
-# warnings and worse, so none of these gets there; a play whose log has one fails
+# hashed logs (clrec.txt, and the server tests' svrec.txt) hold console text only as it is printed, and the host's
+# console shows warnings and worse, so none of these gets there; a play whose log has one fails
 WALL_CLOCK = re.compile(
-    r"\b(read_us|kpnp_tick_ms|send_ms|send_kpnp_sum_ms|send_p32_sum_ms|rtt_smoothed_us|paced_ms|window_stalled_ms)="
+    r"\b(read_us|kpnp_tick_sum_ms|send_ms|send_kpnp_sum_ms|send_p32_sum_ms|rtt_smoothed_us|paced_ms|window_stalled_ms)="
 )
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
@@ -571,9 +570,6 @@ def kpnp_problem(play: Path, *, kpnp: bool) -> str:
     datagram after the connection closed, was not); its twin's log must hold no kpkt line; "" when
     nothing"""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
-    wall = next((x for x in lines if WALL_CLOCK.search(x)), "")
-    if wall:
-        return f"the log that is hashed holds a wall-clock figure, {wall[:100]!r}"
     has = any(line.startswith(KPKT) for line in lines)
     if not kpnp:
         return "the log of the protocol 32 twin holds a kpkt line" if has else ""
@@ -623,15 +619,21 @@ def frame_problem(scene: clscenes.Scene, play: Path) -> str:
     return f"a frame line lacks {scene.frame_text!r}: {short[0][:100]!r}" if short else ""
 
 
-def log_problem(sc: clscenes.KpnpScene, play: Path) -> str:
+def wall_clock_problem(log: Path) -> str:
+    """the first line of a hashed log (a client-state log, or the server tests' svrec.txt) that holds a wall-clock
+    figure; "" when none"""
+    wall = next((x for x in log.read_text(errors="replace").splitlines() if WALL_CLOCK.search(x)), "")
+    return f"the log that is hashed holds a wall-clock figure, {wall[:100]!r}" if wall else ""
+
+
+def log_problem(sc: clscenes.Scene, play: Path) -> str:
     """what the play's structured log (last-run.log) lacks of the scene's lines, or holds of its never lines or counts;
     "" when nothing"""
-    found = sorted((play / "home").rglob(LAST_RUN_LOG))
     if not (sc.log or sc.log_never or sc.log_count):
         return ""
-    if not found:
-        return f"the play left no {LAST_RUN_LOG}"
-    lines = [x for x in found[0].read_text(errors="replace").splitlines() if " ev=" in x]
+    lines = twinstats.log_lines(play / "home")
+    if lines is None:
+        return f"the play left no {twinstats.LOG}"
     for pattern in sc.log:
         if not any(re.search(pattern, x) for x in lines):
             return f"no event of the log matches {pattern!r}"
@@ -646,8 +648,10 @@ def log_problem(sc: clscenes.KpnpScene, play: Path) -> str:
     return ""
 
 
-def once_problem(sc: clscenes.KpnpScene, play: Path) -> str:
+def once_problem(sc: clscenes.Scene, play: Path) -> str:
     """the first console line of the scene's once list that does not appear exactly once; "" when none"""
+    if not sc.once:
+        return ""
     lines = (play / "console.log").read_text(errors="replace").splitlines()
     for text in sc.once:
         n = lines.count(text)
@@ -656,16 +660,21 @@ def once_problem(sc: clscenes.KpnpScene, play: Path) -> str:
     return ""
 
 
-def frame_ends_problem(sc: clscenes.KpnpScene, play: Path) -> str:
-    """the last frame line of the client-state log lacks the scene's last_frame_text, or the log's longest stretch
-    without a frame line is shorter than the scene's gap_ticks or has a tick that is not in the game or draws no
-    entity; "" when nothing"""
+def frame_ends_problem(sc: clscenes.Scene, play: Path) -> str:
+    """the last frame line of the client-state log lacks the scene's last_frame_text, or its gap check fails (see
+    gap_problem); "" when nothing"""
+    if not (sc.last_frame_text or sc.gap_ticks):
+        return ""
     lines = (play / "clrec.txt").read_text(errors="replace").splitlines()
     frames = [x for x in lines if x.startswith("frame ")]
     if sc.last_frame_text and (not frames or sc.last_frame_text not in frames[-1]):
         return f"the last frame line lacks {sc.last_frame_text!r}: {frames[-1][:100] if frames else ''!r}"
-    if not sc.gap_ticks:
-        return ""
+    return gap_problem(sc.gap_ticks, lines) if sc.gap_ticks else ""
+
+
+def gap_problem(gap_ticks: int, lines: list[str]) -> str:
+    """the client-state log's longest stretch without a frame line (lines) is shorter than gap_ticks or has a tick that
+    is not in the game or draws no entity; "" when not"""
     best: list[str] = []
     run: list[str] | None = None  # the ticks since the last frame line (none before the first)
     for line in lines:
@@ -675,8 +684,8 @@ def frame_ends_problem(sc: clscenes.KpnpScene, play: Path) -> str:
             run = []
         elif line.startswith("tick ") and run is not None:
             run.append(line)
-    if len(best) < sc.gap_ticks:
-        return f"the longest stretch between two frame lines is {len(best)} ticks, fewer than {sc.gap_ticks}"
+    if len(best) < gap_ticks:
+        return f"the longest stretch between two frame lines is {len(best)} ticks, fewer than {gap_ticks}"
     for tick in best:
         words = dict(w.split("=", 1) for w in tick.split() if "=" in w)
         if words.get("state") != str(CA_ACTIVE) or words.get("ents", "-") == "-":
@@ -684,8 +693,8 @@ def frame_ends_problem(sc: clscenes.KpnpScene, play: Path) -> str:
     return ""
 
 
-def kpnp_scene_problem(sc: clscenes.KpnpScene, play: Path) -> str:
-    """what is wrong with a play of a scene with log checks (clscenes.KpnpScene); "" when nothing"""
+def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
+    """what a play lacks of the scene's log, once and frame-end checks; "" when nothing (or the scene has none)"""
     return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play)
 
 
@@ -737,7 +746,7 @@ def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: 
     if code:
         print(f"{name}: FAIL: the protocol 32 twin ended with {code} (see {twin / 'console.log'})")
         return False
-    problem = kpnp_problem(twin, kpnp=False)
+    problem = wall_clock_problem(twin / "clrec.txt") or kpnp_problem(twin, kpnp=False)
     if problem:
         print(f"{name}: FAIL: {problem} (see {twin / 'clrec.txt'})")
         return False
@@ -748,8 +757,9 @@ def check_twin(a: argparse.Namespace, name: str, scene: Path, kpnp: Path, twin: 
 
 def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> float | None:
     """one play of a scene: the seconds it took, or None (with the failure printed) when it ended with an error, its
-    console lacks a line of the scene's prints or holds its never text, a frame line lacks its frame text, or a KPNP
-    scene's connection was not KPNP"""
+    console lacks a line of the scene's prints or holds its never text, a frame line lacks its frame text, the hashed
+    log holds a wall-clock figure, a KPNP scene's connection was not KPNP, or the play fails the scene's log, once or
+    frame-end checks"""
     sc = clscenes.SCENES[name]()
     code, seconds = play_scene(a.kphost, a.game, scene, play)
     if code:
@@ -759,11 +769,11 @@ def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> f
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'console.log'})")
         return None
-    problem = kpnp_problem(play, kpnp=True) if sc.kpnp else ""
+    problem = wall_clock_problem(play / "clrec.txt") or (kpnp_problem(play, kpnp=True) if sc.kpnp else "")
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'clrec.txt'})")
         return None
-    problem = kpnp_scene_problem(sc, play) if isinstance(sc, clscenes.KpnpScene) else ""
+    problem = scene_checks_problem(sc, play)
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play})")
         return None
@@ -787,8 +797,7 @@ def check_scene(a: argparse.Namespace, name: str, out: Path, hashes: Hashes | No
         times.append(seconds)
     if not same_plays(name, plays) or (sc.like and not check_like(a, name, sc.like, plays[0], out / "like")):
         return "fail"
-    strict = not getattr(sc, "report_twin", False)
-    if sc.kpnp and sc.twin and not check_twin(a, name, scene, plays[0], out / "twin", strict=strict):
+    if sc.kpnp and sc.twin and not check_twin(a, name, scene, plays[0], out / "twin", strict=not sc.report_twin):
         return "fail"
     result = check_hashes(name, plays[0], scene, a.game, hashes, play_set=scene_set(sc)) if hashes else "ok"
     if not result.startswith("ok"):

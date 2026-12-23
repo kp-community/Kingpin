@@ -46,6 +46,7 @@ import svscenes
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
 import play
+import twinstats
 
 SCHEMA = "kpnp-lab/1"
 SCENE, MIXED_SCENE = "twin_walk", "twin_mixed"  # the case's scene name; the half and half play's
@@ -63,7 +64,7 @@ WIRE_OVERHEAD = 28  # an IPv4 and a UDP header, bytes
 STATS = ("changes_per_frame", "visible_per_snapshot", "events_per_snapshot")
 # the server's phases in the lab's names: the KPNP tick, and the send of snapshots (KPNP's per-connection send,
 # protocol 32's frame write and transmit; a play with both has both), each with the perf.window members that hold it
-PHASES = (("s.tick", ("kpnp_tick",)), ("s.snap", ("send_kpnp_sum", "send_p32_sum")))
+PHASES = (("s.tick", ("kpnp_tick_sum",)), ("s.snap", ("send_kpnp_sum", "send_p32_sum")))
 
 WAKE_LINE = re.compile(r"^wake (\d+) msec=(\d+)")
 DATAGRAM = re.compile(r"^(in|out|kin|kout) (\d+) .*?\blen=(\d+)")
@@ -71,7 +72,6 @@ FRAME_LINE = re.compile(r"^frame (\d+) time=(\d+)")
 KPNP_LINE = re.compile(r'^kpnp (\d+) "(\S+)(?: (.*))?"$')
 SNAP_ENTS = re.compile(r"\bents=(\d+)")
 SPAWNED = re.compile(r"^cl (\d+) state=spawned")  # the slot of a client in the game
-KEYVAL = re.compile(r"(\w+)=(\"[^\"]*\"|\S+)")
 
 
 @dataclass
@@ -175,15 +175,13 @@ class Reader:
             self.events[client] = self.events.get(client, 0) + 1
 
 
-def read_windows(home: Path) -> list[dict[str, float]]:
+def read_windows(folder: Path) -> list[dict[str, float]]:
     """the server's perf.window events from the play's structured log (last-run.log): their numbers by name"""
-    found = sorted(home.rglob("last-run.log"))
-    out: list[dict[str, float]] = []
-    for line in found[0].read_text(errors="replace").splitlines() if found else []:
-        words = {k: v.strip('"') for k, v in KEYVAL.findall(line)}
-        if words.get("ev") == "perf.window":
-            out.append({k: float(v) for k, v in words.items() if re.fullmatch(r"-?[0-9.]+", v)})
-    return out
+    return [
+        {k: float(v) for k, v in keys.items() if re.fullmatch(r"-?[0-9.]+", v)}
+        for ev, keys in twinstats.read_events(folder)
+        if ev == "perf.window"
+    ]
 
 
 # ---- the script ----
@@ -245,7 +243,7 @@ def play_run(a: argparse.Namespace, clients: int, kpnp: frozenset[int], folder: 
         print(f"svtwin: {folder.name}: the play failed (see {folder / 'console.log'})")
         return None
     f = Reader(run).read(folder / "svrec.txt")
-    f.windows = read_windows(folder / "home")
+    f.windows = read_windows(folder)
     if len(f.slots) < clients or f.accepted != set(kpnp):
         print(f"svtwin: {folder.name}: {len(f.slots)} of {clients} in the game, KPNP accepted {sorted(f.accepted)}")
         return None
@@ -303,8 +301,7 @@ def way_figures(f: Figures, run: Run, way: str, window: str) -> tuple[dict[str, 
 def phase_values(f: Figures, keys: tuple[str, ...]) -> list[int] | None:
     """a server phase's time for a server frame, in nanoseconds, one value for each perf.window of the play (the
     window's sum over the server frames it held), or None when the play gave no figure: no usable window, or a figure
-    that reads 0 in every window (the KPNP tick is a mean for a host frame to two decimals, which a host frame of a
-    millisecond rounds to 0: not measured)"""
+    that reads 0 in every window (not measured)"""
     if not f.frame_ms or not f.host_ms:
         return None
     per_host = f.host_ms / statistics.median(f.frame_ms)  # server frames in one host frame
@@ -313,7 +310,7 @@ def phase_values(f: Figures, keys: tuple[str, ...]) -> list[int] | None:
         frames = w.get("frames", 0)
         if frames < MIN_FRAMES:
             continue
-        ms = sum(w.get("kpnp_tick_ms", 0) * frames if k == "kpnp_tick" else w.get(f"{k}_ms", 0) for k in keys)
+        ms = sum(w.get(f"{k}_ms", 0) for k in keys)
         values.append(round(ms * 1000000 / (frames * per_host)))
     return values if any(values) else None
 

@@ -73,6 +73,15 @@ class Scene:
     )  # files in the home folder's main folder (maps.lst, .frames)
     kpnp: bool = False  # played over KPNP (two client slots, deathmatch, sv_kpnp 1, cl_kpnp 1; play.py scene_settings)
     twin: bool = True  # a KPNP scene is also played over protocol 32 and the two logs compared (kpnp.rules)
+    report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
+    # checks of the play's structured log (last-run.log, which holds the info events kpnp.level and kpnp.closed of both
+    # sides: the client's close line starts "ev=kpnp.closed server=", the server's "ev=kpnp.closed conn=... client="):
+    log: list[str] = field(default_factory=list)  # regular expressions: each must match a line of the log
+    log_never: list[str] = field(default_factory=list)  # ... and none may match
+    log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
+    once: list[str] = field(default_factory=list)  # console lines that appear exactly once
+    last_frame_text: str = ""  # text the last frame line of the client-state log must hold
+    gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -3752,21 +3761,6 @@ def kpnp_rcon() -> Scene:
 # ---- the client over KPNP: maps protocol 32 cannot play, a level change, a starved link, a crowd ----
 
 
-@dataclass
-class KpnpScene(Scene):
-    """a KPNP scene with checks of its play's structured log (last-run.log, which holds the info events kpnp.level and
-    kpnp.closed of both sides: the client's close line starts "ev=kpnp.closed server=", the server's
-    "ev=kpnp.closed conn=... client=") and of its client-state log (play.py checks them)."""
-
-    log: list[str] = field(default_factory=list)  # regular expressions: each must match a line of the log
-    log_never: list[str] = field(default_factory=list)  # ... and none may match
-    log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
-    once: list[str] = field(default_factory=list)  # console lines that appear exactly once
-    last_frame_text: str = ""  # text the last frame line of the client-state log must hold
-    gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
-    report_twin: bool = False  # the twin's differences from the log are reported, not failed (its numbers are, always)
-
-
 # the close lines of a normal run: no fault, no failure to hold a snapshot, no protocol error, no snapshot dropped
 CLOSED_NORMAL = [
     r"ev=kpnp\.closed .*cause=(fault|cannot_hold)",
@@ -3775,11 +3769,6 @@ CLOSED_NORMAL = [
 ]
 CLIENT_CLOSED = r"ev=kpnp\.closed server="
 ENTERED = "unnamed entered the game"  # the stub game's print when the player's ClientBegin runs
-
-
-def checked(s: Scene) -> KpnpScene:
-    """the scene s with the log checks of KpnpScene"""
-    return KpnpScene(**vars(s))
 
 
 def in_the_rooms(s: Scene, k: int) -> None:
@@ -3798,7 +3787,7 @@ def kpnp_qbsp_areas() -> Scene:
     the area portal between rooms 0 and 1 opens and closes. A snapshot carries the whole run of area bits, 376 bytes,
     where protocol 32 holds 255: every frame line of the client shows the length, the renderer is given the same
     length, and the client is not dropped. No twin: protocol 32 carries 255 of the 376 bytes."""
-    s = checked(new_kpnp(kpnp_qbsp_areas, twin=False))
+    s = new_kpnp(kpnp_qbsp_areas, twin=False)
     s.map = MAP_AREAS
     in_the_rooms(s, KPNP_FIRST)
     along_the_map(s, (room_x(1), 128, 40))
@@ -3814,7 +3803,7 @@ def kpnp_qbsp_rooms() -> Scene:
     area bits. The twin is the protocol 32 client of the same process, which the server admits on a map that is not
     open to protocol 32 clients: the two logs differ only as kpnp.rules allows."""
     k = KPNP_FIRST
-    s = checked(new_kpnp(kpnp_qbsp_rooms))
+    s = new_kpnp(kpnp_qbsp_rooms)
     s.map = MAP_QBSP
     s.sv(0, "spawn", k, BOX, 384, 128, 0)
     s.sv(0, "spawn", k + 1, TWOBOX, 160, 128, 0)
@@ -3831,27 +3820,34 @@ def kpnp_qbsp_rooms() -> Scene:
 
 @scene
 def kpnp_level_change() -> Scene:
-    """A level change in the middle of a KPNP connection (gamemap, from gen_rooms, with a few areas and one byte of
-    area bits, to gen_areas, with 3,001 areas and 376): the connection stays (the client's kpnp.level event has the
-    serial 2 and it has one kpnp.closed event, at the end), the client loads the new map, its frames carry the 376 bytes
-    of area bits and its prediction misses nothing on the floor. The shorter run of the first level must not be read as
+    """Level changes in the middle of a KPNP connection (gamemap), from gen_rooms, with a few areas and one byte of area
+    bits, to gen_areas, with 3,001 areas and 376, twice in one server frame: the second level is replaced as it is
+    spawned, so the client reads the third's LEVEL before it can enter the second, and its entry of the second is
+    refused as replaced, which is no error. The connection stays (the client's kpnp.level events have the serials 2 and
+    3, and it has one kpnp.closed event, at the end), the client loads the new map, its frames carry the 376 bytes of
+    area bits and its prediction misses nothing on the floor. The shorter run of the first level must not be read as
     the new one's. No twin: protocol 32 carries 255 of the 376 bytes."""
     k = KPNP_FIRST
-    s = checked(new_kpnp(kpnp_level_change, frames=500, twin=False))
+    s = new_kpnp(kpnp_level_change, frames=550, twin=False)
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
-    s.sv(ENTER + 30, "changemap", MAP_AREAS)
-    in_the_rooms(s, k)  # (the second map's lines)
-    s.sv(ENTER + 50, "ps", "pm_type", "normal")  # later than the first level's ENTER: the client loads the map first
-    s.sv(ENTER + 50, "ps", "gravity", 800)
-    s.sv(ENTER + 50, "ps", "origin", room_x(1), 128, 40)
-    s.cl(250, "set cl_showmiss 1")
-    for frame, command in ((260, "+forward"), (300, "-forward"), (305, "+moveright"), (335, "-moveright")):
+    s.sv(ENTER + 10, "changemap", MAP_AREAS)
+    s.sv(0, "changemap", MAP_AREAS)  # the second level's only line: it is replaced as it is spawned
+    in_the_rooms(s, k)  # (the third level's lines)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", room_x(1), 128, 40)
+    s.cl(350, "set cl_showmiss 1")  # after the player is placed on the new map: a placement is not a miss
+    for frame, command in ((360, "+forward"), (400, "-forward"), (405, "+moveright"), (450, "-moveright")):
         s.cl(frame, command)
     s.last_frame_text = " areabytes=376"
     s.never.append("prediction miss")
     s.prints.append(ENTERED)
-    s.log += [r"ev=kpnp\.level server=\S* .*serial=2 map=\S*gen_areas"]
+    s.log += [
+        r"ev=kpnp\.level conn=\S+ server=\S+ serial=2 map=\S*gen_areas",
+        r"ev=kpnp\.level conn=\S+ server=\S+ serial=3 map=\S*gen_areas",
+    ]
+    s.log_count[r"ev=kpnp\.level conn=\S+ server="] = 3  # the three levels, on one connection
     s.log_count[CLIENT_CLOSED] = 1  # the connection is closed once, at the end
     s.log_never += CLOSED_NORMAL
     return s
@@ -3865,11 +3861,11 @@ def kpnp_starved() -> Scene:
     thirty seconds of silence at least); frames resume after, and the client's close line counts the snapshots it
     missed. No twin: protocol 32 loses what arrives over the same four seconds differently."""
     k = KPNP_FIRST
-    s = checked(new_kpnp(kpnp_starved, frames=800, twin=False))
+    s = new_kpnp(kpnp_starved, frames=800, twin=False)
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     s.sv(5, "glide", k, 0, 8, 0, 0, 0, 0, 18)
     s.sv(0, "spawn", k + 1, TWOBOX, 200, 160, 0)
-    s.sv(650, "glide", k, 0, -4, 0, 0, 0, 0, 40)  # after the link is up again
+    s.sv(65, "glide", k, 0, -4, 0, 0, 0, 0, 40)  # after the link is up again
     s.cl(200, "host_netdrop 4000")
     s.prints.append("host_netdrop 4000")
     s.gap_ticks = 350  # (the host's frames are 10 ms)
@@ -3885,7 +3881,7 @@ def kpnp_stuff_begin() -> Scene:
     to the server (it is a command of the console), and the server ignores it: the player's ClientBegin runs once, and
     the server's close line counts one sign-on command ignored. No twin: over protocol 32 the command begins the
     game again."""
-    s = checked(new_kpnp(kpnp_stuff_begin, twin=False))
+    s = new_kpnp(kpnp_stuff_begin, twin=False)
     s.sv(ENTER, "stuff", "cmd begin\n")
     s.once.append(ENTERED)
     s.log += [r"ev=kpnp\.closed conn=\S+ client=.* signon_ignored=1( |$)"]
@@ -3895,18 +3891,36 @@ def kpnp_stuff_begin() -> Scene:
 
 @scene
 def kpnp_crowd() -> Scene:
-    """A crowd over KPNP: 150 entities glide in one room for a second, every one changing in every snapshot, more than
-    the connection's rate carries, so that the server holds snapshots back. The client's frames follow what arrives. The
-    scene has its own hash; the numbers of its protocol 32 twin are reported (twinstats.py) and its log's differences
-    from the twin's are shown, not failed on, and the close lines say how many snapshots were held back."""
+    """A crowd over KPNP: 300 entities glide in one room from the client's entry to the end of the scene, every one
+    changing in every snapshot, more than the connection's rate carries, so that the server holds snapshots back (its
+    close line has paced time or snapshots dropped). The client's frames follow what arrives. The scene has its own
+    hash; the numbers of its protocol 32 twin are reported (twinstats.py) and its log's differences from the twin's are
+    shown, not failed on."""
     k = KPNP_FIRST
-    s = checked(new_kpnp(kpnp_crowd))
+    s = new_kpnp(kpnp_crowd)
     s.report_twin = True
-    for i in range(150):
-        column, row = i % 10, i // 10
-        x, y = 90 + 12 * column, 50 + 10 * row
+    for i in range(300):
+        column, row = i % 20, i // 20
+        x, y = 60 + 8 * column, 40 + 8 * row
         s.sv(0, "spawn", k + i, BOX, x, y, 0)
         sign = 1 if i % 2 else -1
         s.sv(ENTER, "glide", k + i, 0.2 * sign, 0.1 * -sign, 0.05 * sign, 0, 4 * sign, 0, 100)
+    s.log += [r"ev=kpnp\.closed conn=\S+ client=.* (paced_ms=[0-9.]*[1-9]|snaps_dropped=[1-9])"]
     s.log_never += [r"ev=kpnp\.closed .*cause=(fault|cannot_hold)", r"ev=kpnp\.closed .*reason=(cannot_hold|protocol)"]
+    return s
+
+
+@scene
+def kpnp_vis_long() -> Scene:
+    """The client's bound on a snapshot's area bits: on gen_areas (3,001 areas, 376 bytes of area bits) the client is
+    made to count 8 areas in its map from the start (host_areas, a setting of the host that the map's area count reads,
+    set after the server has sized its frames for the map), as a client whose map has fewer areas than the server's
+    would. The client closes the connection at its first snapshot with a line naming the length and the areas, and
+    reads nothing of the run. (The server runs in the client's process, and a client with no connection joins its own
+    server again, so it is closed again each time.)"""
+    s = new(kpnp_vis_long)
+    s.kpnp, s.twin = True, False
+    s.map = MAP_AREAS
+    s.cl(5, "set host_areas 8")
+    s.prints.append("the snapshot's area bits are 376 bytes, the map has 8 areas")
     return s
