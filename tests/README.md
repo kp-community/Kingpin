@@ -650,11 +650,13 @@ each play's structured log (`last-run.log`, in its home folder), the client's cl
 protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way (on both protocols without the
 connectionless handshake, which they share), and `client.disconnect` the frames taken in; the server's close line
 (`client.closed`, `kpnp.closed`) gives its time sending to the client and its round trip, and its `perf.window` lines
-its protocol's send time (`send_p32_sum_ms`, `send_kpnp_sum_ms`) and the seconds they cover (a KPNP scene's plays use
-`perf_window 0.1`, which moves no hash while the console shows no info lines, as in every KPNP scene: a scene that sets
-`con_loglevel info` would draw the windows' times). The close lines' send time leaves out KPNP's tick, which all its connections
-share, so the two compare in the windows' send time per second, which counts it; protocol 32's round trip is the
-server's ping (from a frame to the command that acknowledges it), KPNP's the transport's, so they do not make a ratio.
+its protocol's send time (`send_p32_sum_ms`, `send_kpnp_sum_ms`) and the seconds they cover. A KPNP scene's plays use
+`perf_window 0.1`, which moves no hash while the console shows no info lines, as in every KPNP scene (a scene that set
+`con_loglevel info` would draw the windows' times). The windows are of real time and a play takes a fraction of a
+second, so a scene has one window or none (`-`): the play-test is where they count. The close lines' send time leaves
+out KPNP's tick, which all its connections share, so the two compare in the windows' send time per second, which counts
+it; protocol 32's round trip is the server's ping (from a frame to the command that acknowledges it), KPNP's the
+transport's, so they do not make a ratio.
 The table is printed and written to the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints
 those of an earlier run. A value the log does not have is `-`.
 
