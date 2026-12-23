@@ -146,8 +146,8 @@ typedef struct
 	int				fetching;			// fetches not over
 	qboolean		ready_held, altered, stopped;
 	kpnp_level_serial	ready_serial;
-	kpnp_file_answer	answers[SK_ENTRIES];	// the level's answers, in order; from answered on the library has not taken them
-	int				num_answers, answered;
+	kpnp_file_answer	answers[SK_ENTRIES];	// the level's answers, in order; from taken on the library has not taken them
+	int				num_answers, taken;
 	skresume_t		resume;
 	int				now;
 } skc_t;
@@ -737,9 +737,9 @@ static qboolean SendAnswers (skc_t *k)
 	const kpnp_file_answer	*a;
 	kpnp_result				r;
 
-	for (; k->answered < k->num_answers; k->answered++)
+	for (; k->taken < k->num_answers; k->taken++)
 	{
-		a = &k->answers[k->answered];
+		a = &k->answers[k->taken];
 		r = kpnp_client_file_answer (k->client, a);
 		if (r == KPNP_E_BUFFER)
 			return false;
@@ -748,7 +748,7 @@ static qboolean SendAnswers (skc_t *k)
 		else if (r != KPNP_OK)
 			Logf (k, "fault file answer refused result=%d", (int)r);
 	}
-	k->num_answers = k->answered = 0;
+	k->num_answers = k->taken = 0;
 	return true;
 }
 
@@ -1038,7 +1038,7 @@ static svkpnp_state_t Events (skc_t *k)
 			k->fetching = 0;
 			k->ready_held = false;
 			k->resume.on = false;
-			k->num_answers = k->answered = 0;
+			k->num_answers = k->taken = 0;
 			memset (k->models, 0, sizeof(k->models));
 			memset (k->sounds, 0, sizeof(k->sounds));
 			memset (k->seen, 0, sizeof(k->seen));
@@ -1208,7 +1208,7 @@ int Svkpnp_NextDue (int number)
 
 	if (!sk[number].client)
 		return INT_MAX;
-	if (sk[number].answered < sk[number].num_answers || sk[number].resume.on)
+	if (sk[number].taken < sk[number].num_answers || sk[number].resume.on)
 		return sk[number].now + 1;		// the library had no room: ask again
 	if (!sk[number].started && sk[number].opt.late)
 		return sk[number].answered ? sk[number].answered + sk[number].opt.late : INT_MAX;
