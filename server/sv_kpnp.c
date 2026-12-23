@@ -29,6 +29,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "kpnp/codec/negotiate.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
+#define	SVK_FILE_ROUNDS		8					// polls in one pass of the main loop while each gets bytes of a file asked for
 #define	SVK_CLOSING_MAX	(MAX_CLIENTS * 2)	// connections the server closed that still have CLOSE datagrams to send
 #define	SVK_MANIFEST_MAX	1048576				// the bytes of a level's file list in its bodies (max_manifest, 4.5)
 #define	SVK_FILES_MAX		4096				// the entries of a level's file list
@@ -58,6 +59,7 @@ static sv_file_t			svk_files[SVK_FILES_MAX];		// the level's file list (SV_Files
 static kpnp_manifest_entry	svk_entries[SVK_FILES_MAX];		// what of it the level declares, in the library's numbering
 static int					svk_entry_file[SVK_FILES_MAX];	// the index in svk_files of each
 static int					svk_num_entries;
+static qboolean				svk_file_given;		// a need of a file's bytes was answered with bytes since this was cleared
 
 /*
 ==============================================================================
@@ -482,6 +484,7 @@ static qboolean SVK_FileBytes (client_t *cl, const kpnp_server_event *ev)
 	b.data = kpnp_span_of (cl->download + offset, left < ev->u.file_need.max_bytes ? (size_t)left
 		: ev->u.file_need.max_bytes);
 	r = kpnp_server_file_bytes (svk, ev->conn, &b);
+	svk_file_given |= r == KPNP_OK;
 	if (r == KPNP_OK && b.data.n == left)
 		SVK_FileFree (cl);		// the last bytes: the library keeps what it must send again, and a later need loads the file again
 	return r != KPNP_E_INVALID && r != KPNP_E_BUFFER;
@@ -979,7 +982,7 @@ void SV_KpnpFrame (void)
 {
 	kpnp_time_us	now;
 	client_t		*cl;
-	int				i;
+	int				i, round;
 
 	if (!svk)
 		return;
@@ -992,16 +995,25 @@ void SV_KpnpFrame (void)
 			SV_DropClient (cl);
 
 	if (now.v >= kpnp_server_wake (svk).v)
+		for (i = 0; i < num_closing; i++)
+			SVK_Poll (closing[i].id, NULL, now);
+
+	// Every pass, at the top level: the open connections are polled, then their events taken (those of a connect
+	// request, which SV_KpnpConnect leaves, and of any call that took the time). The library asks for a file's next
+	// bytes at a poll, when its stream has room, and its wake does not count that: an acknowledgement that made room
+	// is acted on in the pass that read it. While each round gets bytes, another poll sends them and asks for more,
+	// so a fetch runs at the client's rate, not at one piece per wake or per frame.
+	for (round = 0; round < SVK_FILE_ROUNDS; round++)
 	{
+		svk_file_given = false;
 		for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 			if (cl->kpnp.id)
 				SVK_Poll (SVK_Id (cl), cl, now);
-		for (i = 0; i < num_closing; i++)
-			SVK_Poll (closing[i].id, NULL, now);
+		SVK_Events ();
+		if (!svk_file_given)
+			break;
+		now = Netkpnp_Now (&svk_clock);
 	}
-	// every frame, at the top level: the events of a connect request (SV_KpnpConnect leaves them) and of any call that
-	// took the time
-	SVK_Events ();
 
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 		if (cl->kpnp.level_due)
