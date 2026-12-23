@@ -728,7 +728,7 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `antilag_inside` | the shooter stands inside the target's box as he sees it, not its box now, and fires away from it: the target stays where it is now for the shot, which misses |
 | `closed_level_refusal` | a protocol 32 client asks for a level on `gen_rooms_q`, a map the original game cannot load: after its challenge it is refused with the print that names the map, and the console says the level is not open |
 | `closed_level_by_areas` | the same on `gen_areas_i`, a map of the original layout with 301 areas |
-| `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer starts with the print and is no longer than the request |
+| `closed_level_short_request` | a client with a short userinfo asks for a closed level: the answer is the print, its text cut from the end to the request's length, line feed kept |
 | `closed_level_change` | one client is in the game when the operator changes to `gen_rooms_q` (`gamemap`): the server drops it with the print and the disconnect; back on `gen_rooms` (`map`) a client that asks is let in |
 | `open_level_by_areas` | a protocol 32 client joins and walks on `gen_areas_o`, a map of the original layout with 256 areas, the most the original game takes: the level is open and each frame carries the 32 bytes of area bits the protocol holds |
 

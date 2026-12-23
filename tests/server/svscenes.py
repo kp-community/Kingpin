@@ -345,14 +345,14 @@ def open_level_by_areas() -> Scenario:
 
 @scenario
 def closed_level_short_request() -> Scenario:
-    """A client with a short userinfo asks for a level that is not open. The answer starts with the print and names the
-    map; its length, no more than the request's, is held by the hash."""
+    """A client with a short userinfo asks for a level that is not open. The answer is the print, its text cut from the
+    end to the request's length and ended by its line feed; it still names the map."""
     s = new(closed_level_short_request, 4000)
     s.map = "gen_rooms_q"
     c = s.client(500)
     c.lines = ["info " + quoted("\\name\\a")]
     c.move(MOVE_MSEC)
-    s.expect_sent(1, "print\\x0aThe map gen_rooms_q is")
+    s.expect_sent(1, "print\\x0aThe map gen_rooms_q cannot b\\x0a")
     s.expect(1, "free", 3000)
     return s
 
