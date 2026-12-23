@@ -496,6 +496,8 @@ static void SVK_FileNeed (const kpnp_server_event *ev)
 
 	if (!cl || ev->u.file_need.serial.v != cl->kpnp.level.serial)
 		return;
+	if (cl->kpnp.fail_due && cl->kpnp.file_entry != entry)
+		cl->kpnp.fail_due = false;		// a need of another entry replaced the one whose failure waited
 	if (!SVK_FileLoad (cl, entry) || !SVK_FileBytes (cl, ev))
 		SVK_FileFail (cl, entry);
 }

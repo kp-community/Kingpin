@@ -298,7 +298,11 @@ qboolean FS_FileHash (const char *name, int *length, fs_hash_t *hash)
 	FILE		*f;
 	int			len;
 	qboolean	known, ok = true;
+	fsfrom_t	from;
 
+	// a module's asset that the full search finds first is not the file the streamed open below reads: not hashed
+	if (FS_LoadFileFrom ((char *)name, NULL, &from) < 0 || from.kind == FS_HIT_MODULE)
+		return false;
 	len = FS_FOpenFile ((char *)name, &f, 0);
 	if (len < 0 || !f)
 		return false;

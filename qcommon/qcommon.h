@@ -881,7 +881,7 @@ typedef struct
 	byte	b[FS_HASH_BYTES];
 } fs_hash_t;		// a SHA-256
 
-qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (cached); false: none, or it cannot be read
+qboolean	FS_FileHash (const char *name, int *length, fs_hash_t *hash);	// the length and SHA-256 of the file the search finds (cached); false: none, a module's asset, or it cannot be read
 qboolean	FS_StoreHas (const fs_hash_t *hash, int length);	// the store holds content of this hash and length
 FILE		*FS_StorePartOpen (const fs_hash_t *hash, int *held);	// the partial file of a fetch, opened to append, *held its bytes; NULL: it cannot be written. Not exclusive: two games fetching one hash both fail the commit's check, and the file is fetched again
 

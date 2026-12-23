@@ -128,6 +128,21 @@ int FS_filelength (FILE *f)
 	return end < 0 || end > INT_MAX ? -1 : (int)end;
 }
 
+static const char	*module_asset;		// a name the full search finds as a module's asset
+
+int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
+{
+	FILE	*f;
+	int		len = FS_FOpenFile (path, &f, 0);
+
+	opens--;		// (only FS_FileHash's own open is counted)
+	if (f)
+		fclose (f);
+	from->kind = module_asset && !strcmp (path, module_asset) ? FS_HIT_MODULE : len < 0 ? FS_HIT_NONE : FS_HIT_FOLDER;
+	from->rank = len < 0 ? -1 : 1;
+	return from->kind == FS_HIT_MODULE ? 10 : len;
+}
+
 int FS_FOpenFile (char *filename, FILE **file, int warn)
 {
 	char	path[MAX_OSPATH * 2];
@@ -686,11 +701,20 @@ static void test_hash_cache_invalid (void)
 static void test_hash_missing (void)
 {
 	fs_hash_t	hash;
+	char		path[MAX_OSPATH * 2];
 	int			length = 7;
 
 	Begin ("hash_missing");
 	TEST_CHECK (!FS_FileHash ("models/none.mdx", &length, &hash));
 	TEST_CHECK (length == 7);
+
+	// a module's asset found first by the full search: not hashed, though the streamed open would find a file
+	snprintf (path, sizeof(path), "%s/game/models/mod.mdx", test_root);
+	WriteWhole (path, content_a, (int)strlen (content_a));
+	module_asset = "models/mod.mdx";
+	TEST_CHECK (!FS_FileHash ("models/mod.mdx", &length, &hash));
+	module_asset = NULL;
+	TEST_CHECK (FS_FileHash ("models/mod.mdx", &length, &hash) && length == (int)strlen (content_a));
 }
 
 TEST_LIST = {

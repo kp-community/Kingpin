@@ -78,9 +78,11 @@ typedef struct
 	// asked for (qcommon/kpassets.h); not for the assemblies of the program's start (a change of the game folder made in
 	// Startup does bring it). Also when the files of a server's level begin or stop standing in for names (a KPNP level's
 	// files, kept apart from the game folders): before such a level is loaded, when the next level of that connection
-	// begins, and when the connection ends, each time only when the set of names changed (up to twice between two levels;
-	// never on a server that lists nothing the player lacks). Then GameFolderChanged does not follow, the list of sources
-	// is not assembled again (no source is asked to register; a module's registrations stay), and no map is in play.
+	// begins, when the connection ends, and when the player's redownload drops them before connecting again; each time
+	// only when the set of names or their content changed (up to twice between two levels; never when the store supplies
+	// none of the level's files). Then GameFolderChanged does not follow and the list of sources is not assembled again
+	// (no source is asked to register; a module's registrations stay); the level before may still be the client's state,
+	// but it is not drawn again and no map is registered before the next level loads.
 	// Every image the module registered is freed by then, two-dimensional pictures included: register again what is
 	// still needed. A sound keeps its handle; its data is freed at a change of the game folder and at a change of the
 	// server's files, and loads again when it is first played; after a reassembly with a map in play it is loaded again
