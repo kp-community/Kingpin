@@ -25,9 +25,12 @@ See the GNU General Public License for more details.
 #include "../../game/kp_ext.h"
 #include "../host/host.h"
 
+// KP_GAME_SCENE: a scene's text whose sv lines the game plays (frame 0's while the level loads); unset, none
 const char *Host_Scene (void)
 {
-	return "";
+	const char	*scene = getenv ("KP_GAME_SCENE");
+
+	return scene ? scene : "";
 }
 
 void Com_Printf (char *msg, ...)
