@@ -356,6 +356,8 @@ static void Null_RenderFrame (refdef_t *fd)
 		RR_Printf (b, " areabits=");
 		for (i = 0; i < RR_AREABITS; i++)
 			RR_Printf (b, "%02x", fd->areabits[i]);
+		if ((ri.caps & REFEX_HOST_AREABYTES) && fd->areabytes > RR_AREABITS)
+			RR_Printf (b, " areabytes=%d", fd->areabytes);	// the run is longer than the bytes above: its length
 	}
 	RR_Printf (b, "\n");
 	for (i = 0; fd->lightstyles && i < MAX_LIGHTSTYLES; i++)
