@@ -165,8 +165,8 @@ void ML_Gather (const float *sample_origin)
 		{
 			float	light_origin[3], to_light[3], dist, strength;
 
-			// a light at the model's origin is the muzzle flash, which ML_PostSetup adds
-			if (dlight->origin[0] == ent->origin[0] && dlight->origin[1] == ent->origin[1] && dlight->origin[2] == ent->origin[2])
+			// a light at the model's light point is the muzzle flash, which ML_PostSetup adds
+			if (dlight->origin[0] == sample_origin[0] && dlight->origin[1] == sample_origin[1] && dlight->origin[2] == sample_origin[2])
 				continue;
 
 			// a light is taken to be 30 units higher for the weapon model, which is drawn at the view's height
@@ -237,7 +237,7 @@ void ML_PostSetup (const entity_t *ent, const float *light_origin, float glow_pu
 
 		for (i = 0; i < r_newrefdef.num_dlights; i++, dl++)
 		{
-			int		on_model = dl->origin[0] == ent->origin[0] && dl->origin[1] == ent->origin[1] && dl->origin[2] == ent->origin[2];
+			int		on_model = dl->origin[0] == light_origin[0] && dl->origin[1] == light_origin[1] && dl->origin[2] == light_origin[2];
 
 			if (!on_model && (ent->flags & RF_WEAPONMODEL) && dl->color[0] == 1.0f && dl->color[1] == 0.6f && dl->color[2] == 0.23f)
 			{
