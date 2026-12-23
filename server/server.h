@@ -289,6 +289,7 @@ void SV_DropClient (client_t *drop);
 void SV_FreeDownload (client_t *cl);
 int SV_Rand (void);
 void SV_StepClientRand (void);
+void SV_SetLevelOpen (qboolean open);	// whether the level that starts is open to protocol 32 clients (SV_SpawnServer)
 
 // sv_gamespy.c: GameSpy reporting (public dedicated servers)
 qboolean SV_GameSpyInit (int queryport, char *ip);
@@ -400,6 +401,7 @@ void SV_KickBan_f (void);	// "kickban"
 void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg);
 void SV_RecordDemoMessage (void);
 void SV_BuildClientFrame (client_t *client);
+void SV_SizeFrameBuffers (void);		// sizes the frames' area bits and the merged visibility row from the loaded map
 
 
 void SV_Error (char *error, ...) KP_PRINTF (1, 2);

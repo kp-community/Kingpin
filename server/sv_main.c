@@ -522,6 +522,17 @@ gotnewcl:
 		Cvar_ForceSet ("g_idle", "0");		// a client wakes a game that suspended itself (SV_IdleFrame)
 }
 
+/*
+==================
+SV_SetLevelOpen
+
+SV_SpawnServer's answer to whether the level that starts is open to protocol 32 clients
+==================
+*/
+void SV_SetLevelOpen (qboolean open)
+{
+}
+
 int Rcon_Validate (void)
 {
 	if (!strlen (rcon_password->string))

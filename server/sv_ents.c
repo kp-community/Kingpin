@@ -537,6 +537,17 @@ void SV_WriteFrameToClient (client_t *client, sizebuf_t *msg)
 
 /*
 ============
+SV_SizeFrameBuffers
+
+Sizes the frames' area bits and the merged visibility row from the loaded map
+============
+*/
+void SV_SizeFrameBuffers (void)
+{
+}
+
+/*
+============
 SV_FatPVS
 
 The client will interpolate the view position,
