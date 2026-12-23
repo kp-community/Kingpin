@@ -16,7 +16,8 @@ See the GNU General Public License for more details.
 // the engine's own collision map and shared code, in a program of its own that builds on every platform and compiler,
 // MSVC x86 included (kphost, which runs the same cases, builds on Linux only). It takes the options of kphost's loader
 // run (tests/README.md, "The loader tests"), from the game folder: --loader-cases MANIFEST --loader-out RESULTS
-// --loader-group GROUP, and --home DIR, which it ignores. It runs the cases of the manifest that are side engine and
+// --loader-group GROUP, and --home DIR, which it ignores; and --repeat N, which runs the queries of each ctrace case N
+// times more and gives the time they took (cmquery.h). It runs the cases of the manifest that are side engine and
 // loader ctrace, cmap or cmap_cache.
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,8 +29,14 @@ See the GNU General Public License for more details.
 
 #define MAX_LINE	2048
 
+typedef struct
+{
+	const char	*manifest, *out, *group;
+	int			repeat;
+} options_t;
+
 // the options of the command line; false (and a message) when one is not known, has no value or is missing
-static qboolean ParseOptions (int argc, char **argv, const char **manifest_path, const char **out_path, const char **group)
+static qboolean ParseOptions (int argc, char **argv, options_t *o)
 {
 	int	i;
 
@@ -41,20 +48,23 @@ static qboolean ParseOptions (int argc, char **argv, const char **manifest_path,
 			return false;
 		}
 		if (!strcmp (argv[i], "--loader-cases"))
-			*manifest_path = argv[i + 1];
+			o->manifest = argv[i + 1];
 		else if (!strcmp (argv[i], "--loader-out"))
-			*out_path = argv[i + 1];
+			o->out = argv[i + 1];
 		else if (!strcmp (argv[i], "--loader-group"))
-			*group = argv[i + 1];
+			o->group = argv[i + 1];
+		else if (!strcmp (argv[i], "--repeat"))
+			o->repeat = atoi (argv[i + 1]);
 		else if (strcmp (argv[i], "--home"))
 		{
 			fprintf (stderr, "kpcmodel: unknown option %s\n", argv[i]);
 			return false;
 		}
 	}
-	if (!*manifest_path || !*out_path)
+	if (!o->manifest || !o->out || o->repeat < 0)
 	{
-		fprintf (stderr, "usage: kpcmodel --loader-cases MANIFEST --loader-out RESULTS [--loader-group GROUP]\n");
+		fprintf (stderr, "usage: kpcmodel --loader-cases MANIFEST --loader-out RESULTS [--loader-group GROUP]"
+			" [--repeat N]\n");
 		return false;
 	}
 	return true;
@@ -97,23 +107,24 @@ static int RunManifest (FILE *manifest, FILE *results, const char *group)
 
 int main (int argc, char **argv)
 {
-	const char	*manifest_path = NULL, *out_path = NULL, *group = NULL;
+	options_t	o = {0};
 	FILE		*manifest, *results;
 	int			ran;
 
-	if (!ParseOptions (argc, argv, &manifest_path, &out_path, &group))
+	if (!ParseOptions (argc, argv, &o))
 		return 2;
-	manifest = fopen (manifest_path, "r");
-	results = fopen (out_path, "w");
+	manifest = fopen (o.manifest, "r");
+	results = fopen (o.out, "w");
 	if (!manifest || !results)
 	{
-		fprintf (stderr, "kpcmodel: cannot open %s\n", manifest ? out_path : manifest_path);
+		fprintf (stderr, "kpcmodel: cannot open %s\n", manifest ? o.out : o.manifest);
 		ran = -1;
 	}
 	else
 	{
 		Swap_Init ();
-		ran = RunManifest (manifest, results, group);
+		CmQuery_SetRepeat (o.repeat);
+		ran = RunManifest (manifest, results, o.group);
 	}
 	if (manifest)
 		fclose (manifest);

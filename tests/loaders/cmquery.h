@@ -27,4 +27,9 @@ extern jmp_buf	abortframe;
 // each query into results, then the case's result line
 void CmQuery_RunCase (FILE *results, const char *name, const char *file);
 
+// with times above 0, each case's queries run that many times more after the run that is answered, with no answers; the
+// result line then adds repeat=N and seconds=S, the time the queries of those runs took on a monotonic clock, the loads
+// left out
+void CmQuery_SetRepeat (int times);
+
 #endif

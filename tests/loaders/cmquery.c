@@ -48,8 +48,15 @@ See the GNU General Public License for more details.
 #include "../../qcommon/qcommon.h"
 #include "../../qcommon/sha256.h"
 #include "cmquery.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 #define MAX_WORDS	24
+#define SINK_BUFFER	(1 << 20)	// the answers of a repeated run stay in this buffer while its queries are timed
 
 static FILE			*out;
 static const char	*query_line;	// the query being run, for the messages of a broken queries file
@@ -59,6 +66,8 @@ static int			box_head;
 static char			*words[MAX_WORDS];
 static char			empty_word[] = "";
 static int			nwords;
+static int			repeat;			// CmQuery_SetRepeat
+static double		query_seconds;	// the time the repeated runs' queries took, loads left out
 
 static void Fail (const char *what)
 {
@@ -600,17 +609,32 @@ static void Repeat (void)
 	fclose (sink);
 }
 
-// the queries of the file on the map, an answer line each; the number of queries, or -1 when there is no such file
-static int Run (FILE *results, const char *name, const char *map, const char *queries_path)
+// a monotonic clock, in seconds
+static double Seconds (void)
+{
+#ifdef _WIN32
+	LARGE_INTEGER	now, rate;
+
+	QueryPerformanceCounter (&now);
+	QueryPerformanceFrequency (&rate);
+	return (double)now.QuadPart / (double)rate.QuadPart;
+#else
+	struct timespec	now;
+
+	clock_gettime (CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+#endif
+}
+
+// one run of the queries of the file from its start, an answer line each into out; with timed, the time of each query
+// but a load is added to query_seconds. The number of queries.
+static int RunQueries (FILE *f, const char *name, qboolean timed)
 {
 	char	line[512];
-	FILE	*f = fopen (queries_path, "r");
 	int		ran = 0;
+	double	start;
 
-	if (!f)
-		return -1;
-	out = results;
-	case_map = map;
+	rewind (f);
 	world = NULL;
 	box_head = 0;
 	Cvar_Set ("map_noareas", "0");		// a case that sets it does not leave it set for the next one
@@ -620,14 +644,49 @@ static int Run (FILE *results, const char *name, const char *map, const char *qu
 		if (line[0] == '#' || !line[0])
 			continue;
 		Split (line);
+		start = Seconds ();
 		if (nwords > 2 && !strcmp (words[0], "repeat"))
 			Repeat ();
 		fprintf (out, "answer %s %d ", name, ran);
 		Guarded ();
+		if (timed && strcmp (words[0], "load"))
+			query_seconds += Seconds () - start;
 		ran++;
 	}
+	return ran;
+}
+
+// the queries of the file on the map, an answer line each, then the repeated runs into a buffer that is not written out;
+// the number of queries, or -1 when there is no such file
+static int Run (FILE *results, const char *name, const char *map, const char *queries_path)
+{
+	FILE	*f = fopen (queries_path, "r"), *sink = NULL;
+	int		ran, k;
+
+	if (!f)
+		return -1;
+	case_map = map;
+	out = results;
+	ran = RunQueries (f, name, false);
+	query_seconds = 0;
+	if (repeat && (!(sink = tmpfile ()) || setvbuf (sink, NULL, _IOFBF, SINK_BUFFER)))
+		Sys_Error ("cmquery: no temporary file");
+	for (k = 0; k < repeat; k++)
+	{
+		rewind (sink);
+		out = sink;
+		RunQueries (f, name, true);
+	}
+	out = results;
+	if (sink)
+		fclose (sink);
 	fclose (f);
 	return ran;
+}
+
+void CmQuery_SetRepeat (int times)
+{
+	repeat = times;
 }
 
 // the compiler and architecture this program was built for: the name of a platform's own pinned answers, where its
@@ -659,6 +718,9 @@ void CmQuery_RunCase (FILE *results, const char *name, const char *file)
 	n = Run (results, name, file, queries);
 	if (n < 0)
 		fprintf (results, "result %s verdict=harness msg=\"no queries file\"\n", name);
+	else if (repeat)
+		fprintf (results, "result %s verdict=ok queries=%d platform=%s repeat=%d seconds=%.6f\n", name, n, Platform (),
+			repeat, query_seconds);
 	else
 		fprintf (results, "result %s verdict=ok queries=%d platform=%s\n", name, n, Platform ());
 }
