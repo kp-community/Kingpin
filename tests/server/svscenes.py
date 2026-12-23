@@ -1226,6 +1226,53 @@ def fps_slow_rate() -> Scenario:
     return s
 
 
+@scenario
+def fps_rate_lowered() -> Scenario:
+    """A server at 40 frames a second and a client sent 40 updates a second (the connect word fps) that lowers its rate
+    to 5000 in the game, below the 15000 that more than 10 updates a second need: it is moved to 10 a second, and the
+    game is told so."""
+    s = fast_server(fps_rate_lowered, 6000)
+    c = s.client(500, options=("fps",))
+    c.move(2000)
+    c.info(rate=5000)
+    c.move(2500)
+    s.sv(at(50, FAST), "rates")
+    s.expect_con("framerate 1 40")
+    s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 5500)
+    return s
+
+
+@scenario
+def fps_stale_acks() -> Scenario:
+    """A server at 40 frames a second and a client sent 40 updates a second whose datagrams from the server arrive
+    900 ms late from the 80th on: the frames it acknowledges are older than the 16 the server keeps, so every frame it
+    is sent is a full one. After 20 such acknowledgements in a row the server lowers its rate a step, to 20 a second,
+    where 900 ms is still more than 16 frames, and then to 10, where it is 9: it stays there and stays in the game."""
+    s = fast_server(fps_stale_acks, 10000)
+    s.client(500, options=("fps",)).move(9000)
+    s.net("delay s2c 1 80..2000 by 900")
+    s.sv(at(85, FAST), "rates")
+    s.expect_con("framerate 1 40")
+    s.expect_con("framerate 1 10")
+    s.expect(1, "spawned", 9500)
+    return s
+
+
+@scenario
+def fps_map_change() -> Scenario:
+    """A server at 40 frames a second and a client sent 40 updates a second when the operator changes the map with
+    gamemap: the client keeps its rate, the server numbers its frames from the new map's start, and it is in the game
+    on the new map."""
+    s = fast_server(fps_map_change, 6000)
+    walk(s.client(500, options=("fps",)), [(2000, 90, 30, 0, 0), (2000, 270, 30, 0, 0)], 5000)
+    s.op(2500, "gamemap gen_rooms2")
+    s.expect_con("framerate 1 40")
+    s.expect(1, "spawned", 2000)
+    s.expect(1, "spawned", 5500)
+    return s
+
+
 EVENT_FRAMES = (41 + SETTLE, 45 + SETTLE)  # the stub game's frames of fps_events' two events: the server's 41 and 45,
 # neither a multiple of 4
 

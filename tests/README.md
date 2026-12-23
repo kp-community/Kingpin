@@ -800,6 +800,9 @@ The scenarios are functions in `server/svscenes.py`; each writes a scenario file
 | `fps_client` | the same with a client with the option `fps`: told the server's rate, it asks for it (`framerate 1 40`) |
 | `fps_request` | a client that asks for 30 updates a second (`fps=30`) on a server at 40: it gets 20 (`framerate 1 20`) |
 | `fps_slow_rate` | a client with the option `fps` and a rate of 5000, below 15000: held at 10 (`framerate 1 10`) |
+| `fps_rate_lowered` | a client sent 40 frames a second lowers its rate to 5000 in the game: it is moved to 10 (`framerate 1 40`, then `framerate 1 10`) |
+| `fps_stale_acks` | a client sent 40 frames a second whose datagrams arrive 900 ms late acknowledges frames the server no longer keeps: it is lowered a step at a time, to 10 (`framerate 1 10`), and stays |
+| `fps_map_change` | `gamemap` on a server at 40 frames a second: the client sent 40 frames a second keeps its rate and is in the game on the new map |
 | `fps_events` | a client sent 10 frames a second on a server at 40; in frames it is not sent the game teleports the player and gives an entity with no model, effect or sound an event: both events reach the client in its next frame (the wire log) |
 | `fps_mixed_ring` | eight places, six clients sent 40 frames a second and one sent 10 whose datagrams arrive 900 ms late, among 48 entities: no delta base was overwritten in the entity states the frames share (`expect nocon "delta base for"`), every client stays |
 | `fps_serverrecord` | `serverrecord` on a server at 40 frames a second: the demo holds every server frame, the server's rate first; its hash is in the hash file |
