@@ -41,6 +41,9 @@ See the GNU General Public License for more details.
  *                                           changed)
  *   x <number>                              an entity that is no longer in use
  *   ps <slot> field=...                     the player state of a client in the game (slots count from 1)
+ *   files entries= / file <index> path= len= hash= flags=   the level's file list for KPNP clients (SV_FileOf), written
+ *                                           when it differs from the last one written: each entry's path, length, the
+ *                                           first 8 hex digits of its SHA-256 and its flags (1 needed, 2 in-band)
  *   cl <slot> state= name= field=...        the server's record of a client; client= is the scripted client at its
  *                                           address
  *   c <framenum>                            the end of the frame
@@ -79,6 +82,7 @@ typedef struct
 	int		client;			// the scripted client at the address (0: none)
 	int		lastframe, ping, rate, suppress, commandmsec;
 	int		in, out, dropped, rel;		// the netchan's sequences, its count of lost datagrams, its reliable backlog
+	int		file;			// the entry of the file list whose file the slot holds ready to send, plus one (0: none)
 } client_view_t;
 
 static const rr_field_t client_fields[] =
@@ -93,6 +97,7 @@ static const rr_field_t client_fields[] =
 	RRF (client_view_t, out, RR_I32, 1),
 	RRF (client_view_t, dropped, RR_I32, 1),
 	RRF (client_view_t, rel, RR_I32, 1),
+	RRF (client_view_t, file, RR_I32, 1),
 	{ NULL }
 };
 
@@ -268,6 +273,33 @@ static void Configstrings (void)
 	}
 }
 
+// the level's file list, when it is not the one written last
+static void Files (void)
+{
+	static char		seen[16384];
+	char			text[sizeof(seen)], line[MAX_QPATH + 80];
+	const sv_file_t	*f;
+	unsigned		i;
+	size_t			n = 0;
+	int				count = 0;
+
+	text[0] = 0;
+	for (i = 0; (f = SV_FileOf (i)); i++)
+	{
+		snprintf (line, sizeof(line), "file %u path=%s len=%d hash=%02x%02x%02x%02x flags=%d\n", i, f->path, f->length,
+			f->hash.b[0], f->hash.b[1], f->hash.b[2], f->hash.b[3], (f->needed ? 1 : 0) | (f->in_band ? 2 : 0));
+		if (n + strlen (line) >= sizeof(text))
+			break;
+		memcpy (text + n, line, strlen (line) + 1);
+		n += strlen (line);
+		count++;
+	}
+	if (!count || !strcmp (text, seen))
+		return;
+	snprintf (seen, sizeof(seen), "%s", text);
+	RR_Printf (&buf, "files entries=%d\n%s", count, text);
+}
+
 static void Baselines (void)
 {
 	int		i;
@@ -357,6 +389,7 @@ static void Clients (void)
 			view.out = cl->netchan.outgoing_sequence;
 			view.dropped = cl->netchan.dropped;
 			view.rel = cl->netchan.reliable_length;
+			view.file = cl->kpnp.file_loaded ? (int)cl->kpnp.file_entry + 1 : 0;
 		}
 		start = buf.len;
 		RR_Printf (&buf, "cl %d", i + 1);
@@ -488,6 +521,7 @@ void Svrec_State (void)
 	ServerLine ();
 	spawn_seen = svs.spawncount;
 	Configstrings ();
+	Files ();
 	Baselines ();
 	Entities ();
 	Clients ();

@@ -35,6 +35,19 @@ See the GNU General Public License for more details.
  *   closed reason= cause= by_peer= text=
  *   fault ...                                   something the server sent that it should not have
  *
+ * A level's manifest is answered as the options say (fetch=TEXT, skip=TEXT: an entry whose path holds TEXT, "*" every
+ * one; every other entry is held): what it fetches it keeps in memory, by content, for the rest of the process, so that a
+ * later connection resumes a part (the library's FILE_RESUME) or holds a whole file. stop=N ends the connection once N
+ * bytes of a fetch are held, alter=TEXT appends a byte to the server's own file of the first entry whose path holds TEXT
+ * (a file that changed after the manifest was made), and files writes a line for each entry:
+ *
+ *   file want path= serial= entry= size= hash= flags=     an entry of the manifest (hash: its first 8 hex digits)
+ *   file answer path= serial= entry= have|skip|fetch from=   the answer
+ *   file resume path= serial= entry= from=                the library asks for the bytes held
+ *   file done path= bytes= serial= entry=, file failed path= why= serial= entry=, file stop path= held= serial= entry=,
+ *   file altered path=
+ *   ready held serial=                                    READY with a fetch not over: entered when the last one ends
+ *
  * The options view=N (it states max_entities N, up to the greatest a client can state), idle (it sends no command),
  * garble (the first INPUT it sends carries a count of commands the protocol does not allow), signon (the console
  * command "say signon" is the fourteen sign-on and download commands of protocol 32 and a chat line in its place,
@@ -59,6 +72,11 @@ See the GNU General Public License for more details.
 #define	SK_ENTITIES		MAX_EDICTS
 #define	SK_SHOWN		12			// the entities of a snapshot a log line names
 #define	SK_WORD			48			// the longest connect word of the option word
+#define	SK_ENTRIES		1024		// the manifest entries a client tracks fetches of
+#define	SK_STORE		64			// the contents it keeps
+#define	SK_MATCHES		6			// the texts of the options fetch and skip
+#define	SK_MATCH		48
+#define	SK_PIECE		16384		// the bytes of a held part given back to the library in one call
 #define	SK_SIGNON_MARK	"say signon"	// the console command of the input file that the option signon expands
 
 // the options of a client: what it asks for and what it does to what it sends
@@ -70,7 +88,34 @@ typedef struct
 	qboolean	signon;			// SK_SIGNON_MARK sends the sign-on and download commands of protocol 32
 	qboolean	idle;			// it sends no command
 	char		word[SK_WORD];	// the connect word its request carries instead of the library's ("": the library's)
+	qboolean	files;			// it writes a line for each manifest entry and its answer
+	char		fetch[SK_MATCHES][SK_MATCH], skip[SK_MATCHES][SK_MATCH];	// the entries it fetches or skips by path
+	int			nfetch, nskip;
+	unsigned long long	stop;	// it ends the connection once this many bytes of a fetch are held (0: never)
+	char		alter[SK_MATCH];	// it changes the server's file of the first entry whose path holds this
 } skopt_t;
+
+// the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
+typedef struct
+{
+	qboolean			used, done;
+	byte				hash[32];
+	unsigned long long	size, held;
+	byte				*data;
+	char				path[KPNP_PATH_MAX + 1];	// the path it was last fetched for, for the log
+} skstore_t;
+
+static skstore_t	store[SK_STORE];
+
+// a held part of a fetch the library asked for, given back in pieces
+typedef struct
+{
+	qboolean			on;
+	unsigned			entry;
+	kpnp_level_serial	serial;
+	unsigned long long	sent, from;
+	int					slot;
+} skresume_t;
 
 // what a client keeps of its connection
 typedef struct
@@ -92,6 +137,14 @@ typedef struct
 	kpnp_entity		*ents;
 	kpnp_class_id	*class_of;
 	size_t			capacity;
+	unsigned long long	level;			// the serial of the level it was sent last
+	short			fetch_of[SK_ENTRIES];	// the store slot (plus one) of an entry being fetched
+	int				fetching;			// fetches not over
+	qboolean		ready_held, altered, stopped, retry_on;
+	kpnp_level_serial	ready_serial;
+	kpnp_file_answer	retry;				// an answer the library had no room for
+	skresume_t		resume;
+	int				now;
 } skc_t;
 
 _Static_assert (sizeof(msgk_player_t) <= sizeof(msgk_entity_t), "the player's row is read into an entity's");
@@ -213,6 +266,28 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->view = (uint32_t)v;
 	else if (!strncmp (option, "late=", 5) && Count (option + 5, INT_MAX / 2 - 1, &v))
 		o->late = (int)v;
+	else if (!strcmp (option, "files"))
+		o->files = true;
+	else if (!strncmp (option, "fetch=", 6) && option[6] && strlen (option + 6) < SK_MATCH && o->nfetch < SK_MATCHES)
+	{
+		snprintf (o->fetch[o->nfetch++], SK_MATCH, "%s", option + 6);
+		o->files = true;
+	}
+	else if (!strncmp (option, "skip=", 5) && option[5] && strlen (option + 5) < SK_MATCH && o->nskip < SK_MATCHES)
+	{
+		snprintf (o->skip[o->nskip++], SK_MATCH, "%s", option + 5);
+		o->files = true;
+	}
+	else if (!strncmp (option, "alter=", 6) && option[6] && strlen (option + 6) < SK_MATCH)
+	{
+		snprintf (o->alter, sizeof(o->alter), "%s", option + 6);
+		o->files = true;
+	}
+	else if (!strncmp (option, "stop=", 5) && Count (option + 5, 1LL << 40, &v))
+	{
+		o->stop = (unsigned long long)v;
+		o->files = true;
+	}
 	else if (!strncmp (option, "word=", 5) && option[5] && strlen (option + 5) < SK_WORD)
 		snprintf (o->word, sizeof(o->word), "%s", option + 5);
 	else
@@ -600,22 +675,306 @@ static void ClosedEvent (skc_t *k, const kpnp_client_event *ev)
 		ev->u.closed.cause, ev->u.closed.by_peer, text);
 }
 
-// READY: the level is entered, or was replaced by a later LEVEL the library has read already
-static void ReadyEvent (skc_t *k, kpnp_level_serial serial)
-{
-	kpnp_result	r;
+// ---- the files of a level ----
 
-	Logf (k, "ready serial=%llu", (unsigned long long)serial.v);
-	r = kpnp_client_enter (k->client, serial);
+static qboolean Matches (char (*list)[SK_MATCH], int n, const char *path)
+{
+	int		i;
+
+	for (i = 0; i < n; i++)
+		if (!strcmp (list[i], "*") || strstr (path, list[i]))
+			return true;
+	return false;
+}
+
+static int StoreFind (const byte *hash, unsigned long long size)
+{
+	int		i;
+
+	for (i = 0; i < SK_STORE; i++)
+		if (store[i].used && store[i].size == size && !memcmp (store[i].hash, hash, 32))
+			return i;
+	return -1;
+}
+
+static int StoreAdd (const byte *hash, unsigned long long size)
+{
+	int		i;
+
+	if (size > 64u * 1024 * 1024)
+		return -1;
+	for (i = 0; i < SK_STORE; i++)
+		if (!store[i].used)
+		{
+			memset (&store[i], 0, sizeof(store[i]));
+			store[i].data = calloc ((size_t)size + 1, 1);
+			if (!store[i].data)
+				return -1;
+			store[i].used = true;
+			store[i].size = size;
+			memcpy (store[i].hash, hash, 32);
+			return i;
+		}
+	return -1;
+}
+
+static void StoreDrop (int slot)
+{
+	free (store[slot].data);
+	memset (&store[slot], 0, sizeof(store[slot]));
+}
+
+// the answer the library had no room for goes again; false: it still has none
+static qboolean SendAnswer (skc_t *k)
+{
+	kpnp_result	r = kpnp_client_file_answer (k->client, &k->retry);
+
+	if (r == KPNP_E_BUFFER)
+	{
+		k->retry_on = true;
+		return false;
+	}
+	k->retry_on = false;
+	if (r == KPNP_E_STATE)		// the level was replaced since the entry was read
+		Logf (k, "file answer stale serial=%llu entry=%u", (unsigned long long)k->retry.serial.v, k->retry.entry.v);
+	else if (r != KPNP_OK)
+		Logf (k, "fault file answer refused result=%d", (int)r);
+	return true;
+}
+
+// the first entry of the option alter: the server's own file gets one more byte, as a file that changed after the
+// manifest was made
+static void Alter (skc_t *k, const char *path)
+{
+	char	name[MAX_OSPATH];
+	FILE	*f;
+
+	if (!k->opt.alter[0] || k->altered || !strstr (path, k->opt.alter))
+		return;
+	k->altered = true;
+	Com_sprintf (name, sizeof(name), "%s/%s", FS_Gamedir (), path);
+	f = FS_fopen (name, "ab");
+	if (!f)
+	{
+		Fault (k, "alter: the file cannot be opened");
+		return;
+	}
+	fputc ('x', f);
+	fclose (f);
+	Logf (k, "file altered path=%s", path);
+}
+
+static void WantEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	const byte		*hash = ev->u.file_want.hash.b;
+	unsigned		entry = ev->u.file_want.entry.v;
+	unsigned long long	size = ev->u.file_want.file_size;
+	const char		*path = ev->u.file_want.path.text, *what = "have";
+	char			shown[KPNP_PATH_MAX + 1], from[40];
+	kpnp_file_answer	*a = &k->retry;
+	int				slot = -1;
+
+	if (ev->u.file_want.serial.v != k->level)
+		return;
+	Show (shown, sizeof(shown), path, ev->u.file_want.path.len);
+	from[0] = 0;
+	if (k->opt.files)
+		Logf (k, "file want path=%s serial=%llu entry=%u size=%llu hash=%02x%02x%02x%02x flags=%llu",
+			shown, (unsigned long long)ev->u.file_want.serial.v, entry, size, hash[0], hash[1], hash[2], hash[3],
+			(unsigned long long)ev->u.file_want.flags);
+	Alter (k, shown);
+	memset (a, 0, sizeof(*a));
+	a->size = sizeof(*a);
+	a->entry = ev->u.file_want.entry;
+	a->serial = ev->u.file_want.serial;
+	a->answer = KPNP_FILE_HAVE;
+	if (Matches (k->opt.skip, k->opt.nskip, shown))
+	{
+		a->answer = KPNP_FILE_SKIP;
+		what = "skip";
+	}
+	else if (Matches (k->opt.fetch, k->opt.nfetch, shown))
+	{
+		slot = StoreFind (hash, size);
+		if (slot >= 0 && store[slot].done)
+			slot = -1;
+		else
+		{
+			if (slot < 0)
+				slot = StoreAdd (hash, size);
+			if (slot < 0 || entry >= SK_ENTRIES)
+			{
+				Fault (k, "no room to keep a fetch");
+				a->answer = KPNP_FILE_SKIP;
+				what = "skip";
+			}
+			else
+			{
+				snprintf (store[slot].path, sizeof(store[slot].path), "%s", shown);
+				a->answer = KPNP_FILE_FETCH;
+				a->from = kpnp_file_off_of (store[slot].held);
+				what = "fetch";
+				snprintf (from, sizeof(from), " from=%llu", store[slot].held);
+				k->fetch_of[entry] = (short)(slot + 1);
+				k->fetching++;
+			}
+		}
+	}
+	if (k->opt.files)
+		Logf (k, "file answer path=%s serial=%llu entry=%u %s%s", shown, (unsigned long long)a->serial.v, entry, what,
+			from);
+	SendAnswer (k);
+}
+
+// the library asks for the bytes held of a part, from offset 0, which it hashes with the rest
+static qboolean ResumePump (skc_t *k)
+{
+	skresume_t		*r = &k->resume;
+	kpnp_file_chunk	ck;
+	unsigned long long	n;
+	kpnp_result		res;
+
+	while (r->on && r->sent < r->from)
+	{
+		n = r->from - r->sent < SK_PIECE ? r->from - r->sent : SK_PIECE;
+		memset (&ck, 0, sizeof(ck));
+		ck.size = sizeof(ck);
+		ck.entry = kpnp_entry_ix_of (r->entry);
+		ck.serial = r->serial;
+		ck.offset = kpnp_file_off_of (r->sent);
+		ck.data = kpnp_span_of (store[r->slot].data + r->sent, (size_t)n);
+		res = kpnp_client_file_bytes (k->client, &ck);
+		if (res == KPNP_E_BUFFER)
+			return false;
+		if (res != KPNP_OK && res != KPNP_E_STATE)
+			Logf (k, "fault file bytes refused result=%d", (int)res);
+		if (res != KPNP_OK)
+		{
+			r->on = false;
+			break;
+		}
+		r->sent += n;
+	}
+	r->on = false;
+	return true;
+}
+
+static void ResumeEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	unsigned	entry = ev->u.file_resume.entry.v;
+	int			slot = entry < SK_ENTRIES ? k->fetch_of[entry] - 1 : -1;
+
+	if (ev->u.file_resume.serial.v != k->level)
+		return;
+	if (slot < 0 || ev->u.file_resume.from.v > store[slot].held)
+	{
+		Fault (k, "resume of a part it does not hold");
+		return;
+	}
+	if (k->opt.files)
+		Logf (k, "file resume path=%s serial=%llu entry=%u from=%llu", store[slot].path,
+			(unsigned long long)ev->u.file_resume.serial.v, entry, (unsigned long long)ev->u.file_resume.from.v);
+	k->resume.on = true;
+	k->resume.entry = entry;
+	k->resume.serial = ev->u.file_resume.serial;
+	k->resume.sent = 0;
+	k->resume.from = ev->u.file_resume.from.v;
+	k->resume.slot = slot;
+	ResumePump (k);
+}
+
+static void Enter (skc_t *k, kpnp_level_serial serial)
+{
+	kpnp_result	r = kpnp_client_enter (k->client, serial);
+
 	if (r == KPNP_OK)
 	{
 		k->entered = true;
 		Logf (k, "entered serial=%llu", (unsigned long long)serial.v);
 	}
-	else if (r == KPNP_E_STATE)
+	else if (r == KPNP_E_STATE)	// a later LEVEL, read already, replaced the level before it was entered
 		Logf (k, "stale ready serial=%llu", (unsigned long long)serial.v);
 	else
 		Fault (k, "enter refused");
+}
+
+// a fetch is over: the held READY goes when it was the last
+static void FetchOver (skc_t *k)
+{
+	if (k->fetching > 0)
+		k->fetching--;
+	if (!k->fetching && k->ready_held)
+	{
+		k->ready_held = false;
+		if (!k->closing)
+			Enter (k, k->ready_serial);
+	}
+}
+
+static void DataEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	unsigned	entry = ev->u.file_data.entry.v;
+	int			slot = entry < SK_ENTRIES ? k->fetch_of[entry] - 1 : -1;
+	size_t		n = ev->u.file_data.data.n;
+	skstore_t	*c;
+
+	if (ev->u.file_data.serial.v != k->level)
+		return;
+	if (slot < 0)
+	{
+		Fault (k, "file data of an entry it did not fetch");
+		return;
+	}
+	c = &store[slot];
+	if (ev->u.file_data.offset.v != c->held || c->held + n > c->size)
+	{
+		Logf (k, "fault file data entry=%u offset=%llu held=%llu", entry, (unsigned long long)ev->u.file_data.offset.v,
+			c->held);
+		return;
+	}
+	memcpy (c->data + c->held, ev->u.file_data.data.p, n);
+	c->held += n;
+	if (k->opt.stop && !k->stopped && c->held >= k->opt.stop && c->held < c->size)
+	{
+		k->stopped = true;
+		Logf (k, "file stop path=%s held=%llu serial=%llu entry=%u", c->path, c->held,
+			(unsigned long long)ev->u.file_data.serial.v, entry);
+		CloseWith (k, KPNP_CLOSE_FINISHED, "");
+	}
+}
+
+static void DoneEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	unsigned	entry = ev->u.file_done.entry.v;
+	int			slot = entry < SK_ENTRIES ? k->fetch_of[entry] - 1 : -1;
+
+	if (ev->u.file_done.serial.v != k->level || slot < 0)
+		return;
+	store[slot].done = true;
+	k->fetch_of[entry] = 0;
+	if (k->opt.files)
+		Logf (k, "file done path=%s bytes=%llu serial=%llu entry=%u", store[slot].path, store[slot].held,
+			(unsigned long long)ev->u.file_done.serial.v, entry);
+	FetchOver (k);
+}
+
+static void FailedEvent (skc_t *k, const kpnp_client_event *ev)
+{
+	unsigned	entry = ev->u.file_failed.entry.v;
+	int			slot = entry < SK_ENTRIES ? k->fetch_of[entry] - 1 : -1;
+	char		why[96];
+
+	if (ev->u.file_failed.serial.v != k->level)
+		return;
+	Show (why, sizeof(why), ev->u.file_failed.why.p, ev->u.file_failed.why.n);
+	if (k->opt.files)
+		Logf (k, "file failed path=%s why=%s serial=%llu entry=%u", slot >= 0 ? store[slot].path : "-", why,
+			(unsigned long long)ev->u.file_failed.serial.v, entry);
+	if (slot < 0)
+		return;
+	StoreDrop (slot);
+	k->fetch_of[entry] = 0;
+	FetchOver (k);
 }
 
 // takes the library's events: enters each level, and says when the connection is over
@@ -628,6 +987,8 @@ static svkpnp_state_t Events (skc_t *k)
 
 	for (;;)
 	{
+		if (k->retry_on && !SendAnswer (k))
+			return state;
 		memset (&ev, 0, sizeof(ev));
 		ev.size = sizeof(ev);
 		if (kpnp_client_next_event (k->client, &ev) != KPNP_OK)
@@ -642,6 +1003,12 @@ static svkpnp_state_t Events (skc_t *k)
 			Logf (k, "level serial=%llu map=%s open=%u", (unsigned long long)ev.u.level.serial.v, map,
 				(unsigned)((ev.u.level.flags & KPNP_LEVEL_OPEN) != 0));
 			k->vis = -1;
+			k->level = ev.u.level.serial.v;
+			memset (k->fetch_of, 0, sizeof(k->fetch_of));
+			k->fetching = 0;
+			k->ready_held = false;
+			k->resume.on = false;
+			k->retry_on = false;
 			memset (k->models, 0, sizeof(k->models));
 			memset (k->sounds, 0, sizeof(k->sounds));
 			memset (k->seen, 0, sizeof(k->seen));
@@ -657,7 +1024,32 @@ static svkpnp_state_t Events (skc_t *k)
 			TableSetEvent (k, &ev);
 			break;
 		case KPNP_CEV_READY:
-			ReadyEvent (k, ev.u.ready.serial);
+			Logf (k, "ready serial=%llu", (unsigned long long)ev.u.ready.serial.v);
+			if (k->closing)
+				break;
+			if (k->fetching > 0)
+			{
+				k->ready_held = true;
+				k->ready_serial = ev.u.ready.serial;
+				Logf (k, "ready held serial=%llu", (unsigned long long)ev.u.ready.serial.v);
+			}
+			else
+				Enter (k, ev.u.ready.serial);
+			break;
+		case KPNP_CEV_FILE_WANT:
+			WantEvent (k, &ev);
+			break;
+		case KPNP_CEV_FILE_RESUME:
+			ResumeEvent (k, &ev);
+			break;
+		case KPNP_CEV_FILE_DATA:
+			DataEvent (k, &ev);
+			break;
+		case KPNP_CEV_FILE_DONE:
+			DoneEvent (k, &ev);
+			break;
+		case KPNP_CEV_FILE_FAILED:
+			FailedEvent (k, &ev);
 			break;
 		case KPNP_CEV_SNAPSHOT:
 			SnapshotEvent (k, &ev);
@@ -760,6 +1152,9 @@ svkpnp_state_t Svkpnp_Frame (int number, int now)
 	if (!k->started && k->opt.late && (!k->answered || now < k->answered + k->opt.late))
 		return SVKPNP_LIVE;		// the option late: not a datagram until late after the answer, so no hello
 	k->started = true;
+	k->now = now;
+	if (k->resume.on)
+		ResumePump (k);
 	for (;;)
 	{
 		memset (&out, 0, sizeof(out));
@@ -783,6 +1178,8 @@ int Svkpnp_NextDue (int number)
 
 	if (!sk[number].client)
 		return INT_MAX;
+	if (sk[number].retry_on || sk[number].resume.on)
+		return sk[number].now + 1;		// the library had no room: ask again
 	if (!sk[number].started && sk[number].opt.late)
 		return sk[number].answered ? sk[number].answered + sk[number].opt.late : INT_MAX;
 	wake = kpnp_client_wake (sk[number].client).v;
@@ -876,5 +1273,8 @@ void Svkpnp_Shutdown (void)
 
 	for (n = 0; n <= SVCLIENT_MAX; n++)
 		Destroy (&sk[n]);
+	for (n = 0; n < SK_STORE; n++)
+		if (store[n].used)
+			StoreDrop (n);
 	memset (options, 0, sizeof(options));
 }

@@ -66,8 +66,11 @@ def write_scenario(name: str, folder: Path) -> Path:
 def scenario_line(name: str) -> str:
     """the hash file's scenario line: the SHA-256 of the scenario file and its input files"""
     h = hashlib.sha256()
-    for file, text in sorted(svscenes.SCENARIOS[name]().files(name).items()):
+    scenario = svscenes.SCENARIOS[name]()
+    for file, text in sorted(scenario.files(name).items()):
         h.update(f"{file}\n{text}".encode())
+    for file, data in sorted(scenario.content.items()):
+        h.update(f"{file}\n".encode() + hashlib.sha256(data).digest())
     return f"scenario sha256={h.hexdigest()}"
 
 
@@ -104,8 +107,11 @@ def play_scenario(
     for setting in SERVER_PROFILE:
         args += ["+set", *setting.split()]
     config = "".join(f'set {name} "{value}"\n' for name, value in settings or [])
+    home_files: dict[str, str | bytes] = {**svscenes.SCENARIOS[scenario.stem]().content}
+    if config:
+        home_files["config.cfg"] = config
     start = time.monotonic()
-    code = play.run_host(kphost, game, args, out, home_files={"config.cfg": config} if config else None)
+    code = play.run_host(kphost, game, args, out, home_files=home_files or None)
     seconds = time.monotonic() - start
     if drop and not code:
         drop_kpnp(out / "svrec.txt")
@@ -229,6 +235,7 @@ class Played:
     events: list[str]
     out: list[tuple[str, bytes]] = field(default_factory=list)  # the datagrams the server sent each protocol 32 client
     trace: list[str] = field(default_factory=list)  # the calls into the game (the lines of the trace that start ge)
+    files: list[str] = field(default_factory=list)  # the server's file list lines (file N path= len= hash= flags=)
 
 
 def count_events_expectation(words: list[str], events: list[str]) -> str:
@@ -252,6 +259,36 @@ def kpnp_expectation_line(words: list[str], played: Played) -> str:
     if words[2] == "kpnp_order" and all(w.startswith('"') for w in words[3:]):
         return order_expectation(texts, [unquote(w) for w in words[3:]])
     return "not a form of expect line"
+
+
+def file_order_problem(lines: list[str], texts: list[str]) -> str:
+    """why the file list lines (lines) do not hold each of texts, in that order, or "" when they do"""
+    at = 0
+    for t in texts:
+        at = next((i for i in range(at, len(lines)) if t in lines[i]), -1) + 1
+        if not at:
+            return f"no line holds {t!r} after the one before"
+    return ""
+
+
+def files_expectation(words: list[str], played: Played) -> str:
+    """why the server's file list lines do not meet an expect line of the form file "<text>"... (a line holds every
+    text), nofile (none does), file_count <n> "<text>"... (exactly n do) or file_order "<text>"... (lines hold each
+    text, in that order), or "" when they do"""
+    form = words[1]
+    first = 3 if form == "file_count" else 2
+    texts = words[first:]
+    if not texts or not all(w.startswith('"') for w in texts) or (first == 3 and not words[2].isdigit()):  # noqa: PLR2004
+        return "not a form of expect line"
+    texts = [unquote(w) for w in texts]
+    found = sum(all(t in line for t in texts) for line in played.files)
+    if form == "file_order":
+        return file_order_problem(played.files, texts)
+    if form == "file_count":
+        return "" if found == int(words[2]) else f"{found} lines hold them"
+    if form == "nofile":
+        return f"{found} lines hold them" if found else ""
+    return "" if found else "no line holds them"
 
 
 def out_expectation(words: list[str], played: Played) -> str:
@@ -341,6 +378,10 @@ def text_expectation_line(words: list[str], played: Played) -> str:
 FORMS: dict[str, Callable[[list[str], Played], str]] = {
     "out_text": out_expectation,
     "no_out_text": out_expectation,
+    "file": files_expectation,
+    "nofile": files_expectation,
+    "file_count": files_expectation,
+    "file_order": files_expectation,
     "ge_count": trace_expectation,
     "ge_levels": trace_expectation,
     "status_ping": status_expectation,
@@ -370,11 +411,13 @@ def expectation(line: str, played: Played) -> str:
     from the first to the last level the game started, a level being the calls from a SpawnEntities to the next),
     "expect <client> status_ping "<name>" <least> <most>" and "expect <client> status_rtt "<name>" <within>" (the last
     status reply to the client lists the player with a ping in that range, or within that many milliseconds of the
-    rtt_smoothed_us its kpnp.closed event gives)"""
+    rtt_smoothed_us its kpnp.closed event gives), and on the server's file list (the log's file lines) "expect file
+    "<text>"..." (a line holds every text), "expect nofile "<text>"..." (none does), "expect file_count <n>
+    "<text>"..." (exactly n do) and "expect file_order "<text>"..." (lines hold each text, in that order)"""
     words = cldiff.split_quoted(line)
     if len(words) >= 4 and words[2] == "conn":  # noqa: PLR2004
         return conn_expectation(words, played)
-    if len(words) >= 4 and (check := FORMS.get(words[2] if words[2] in FORMS else words[1])):  # noqa: PLR2004
+    if len(words) >= 3 and (check := FORMS.get(words[2] if words[2] in FORMS else words[1])):  # noqa: PLR2004
         return check(words, played)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
@@ -398,6 +441,7 @@ def expectations(scenario: Path, log: Path) -> list[str]:
         log_events(log.parent / "home"),
         [(m[1], bytes.fromhex(m[2])) for x in lines if (m := OUT_LINE.match(x))],
         [x for x in lines if x.startswith("ge ")],
+        [x for x in lines if x.startswith("file ")],
     )
     expects = [x for x in scenario.read_text().splitlines() if x.startswith("expect ")]
     failed = [f"{x}: {why}" for x in expects if (why := expectation(x, played))]
