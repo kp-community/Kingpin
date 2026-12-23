@@ -65,6 +65,42 @@ void SV_BeginDemoserver (void)
 
 /*
 ================
+SV_TellGameRate
+
+A game that follows sv_fps reads in gclient_s.framerate the frames a second this client is sent
+================
+*/
+static void SV_TellGameRate (client_t *cl)
+{
+	if ((svs.game_features & GMF_VARIABLE_FPS) && cl->edict && cl->edict->client)
+		SV_GCLIENT_EXT (cl->edict)->framerate = 1000 / SV_CLIENT_MSEC (cl);
+}
+
+/*
+================
+SV_TellServerRate
+
+Once a connection, when the game runs above 10 frames a second: a client that follows the rate commands is told the
+server's rate (it may then ask for more with "\x7Fp upd"), any other gets a note that it is sent 10 updates a second
+================
+*/
+static void SV_TellServerRate (client_t *cl)
+{
+	if (svs.frame_msec == SV_BASE_MSEC || cl->rate_told)
+		return;
+	if (cl->varfps)
+	{
+		MSG_WriteByte (&cl->netchan.message, svc_stufftext);
+		MSG_WriteString (&cl->netchan.message, va ("\x7fp fps %i\n", 1000 / svs.frame_msec));
+	}
+	else
+		SV_ClientPrintf (cl, PRINT_HIGH, "This server runs at %i frames a second: a client that supports it (Community "
+			"Kingpin, the community patch) is sent more than 10 updates a second.\n", 1000 / svs.frame_msec);
+	cl->rate_told = true;
+}
+
+/*
+================
 SV_New_f
 
 Sends the first message from the server to a connected client.
@@ -120,6 +156,7 @@ void SV_New_f (void)
 		MSG_WriteByte (&sv_client->netchan.message, svc_stufftext);
 		MSG_WriteString (&sv_client->netchan.message, "\x7fp snp\n");
 	}
+	SV_TellServerRate (sv_client);
 
 	//
 	// game server
@@ -547,6 +584,9 @@ void SV_Begin_f (void)
 	// the file of a finished download stays loaded until here, for a chunk the client asks for again
 	SV_FreeDownload (sv_client);
 
+	memset (sv_client->events, 0, sizeof (sv_client->events));		// no kept event crosses a level change
+	SV_TellGameRate (sv_client);
+
 	// call the game begin function
 	ge->ClientBegin (sv_player);
 
@@ -893,11 +933,15 @@ static void SV_Null_f (void)
 // "\x7Fp" from a patched client: "upd N" asks for N updates a second
 static void SV_Patch_f (void)
 {
+	if (sv_client->varfps && !strcmp (Cmd_Argv (1), "upd"))
+		SV_SetUpdateRate (sv_client, atoi (Cmd_Argv (2)));
 }
 
 // "sinfo": the server's frame rate and the client's update rate
 static void SV_ServerRates_f (void)
 {
+	SV_ClientPrintf (sv_client, PRINT_HIGH, "Server: %i frames a second (%i ms)\nYou: %i updates a second (%i ms)\n",
+		1000 / svs.frame_msec, svs.frame_msec, 1000 / SV_CLIENT_MSEC (sv_client), SV_CLIENT_MSEC (sv_client));
 }
 
 /*
@@ -909,6 +953,27 @@ Sets a client's update rate to the highest the server offers up to want (10 belo
 */
 void SV_SetUpdateRate (client_t *cl, int want)
 {
+	int		fps, r;
+
+	fps = 1000 / svs.frame_msec;
+	if (want <= 0 || want > fps)
+		want = fps;
+	if (cl->rate < SV_FAST_RATE)
+		want = 10;
+
+	// a multiple of 10 that divides the server's rate (10 always does)
+	r = want < 10 ? 10 : want - want % 10;
+	while (r > 10 && fps % r)
+		r -= 10;
+
+	cl->framediv = fps / r;
+	cl->oldacks = 0;
+	SV_TellGameRate (cl);
+	if (cl->varfps && cl->state >= cs_connected)
+	{
+		MSG_WriteByte (&cl->netchan.message, svc_stufftext);
+		MSG_WriteString (&cl->netchan.message, va ("\x7fp upd %i\n", r));
+	}
 }
 
 ucmd_t ucmds[] =
@@ -1016,6 +1081,40 @@ static int SV_AckedTime (const client_t *cl, int lastframe)
 	return -1;
 }
 
+#define	STALE_ACKS	20		// changes in a row to a frame older than the window that lower a client's update rate a step
+
+/*
+==================
+SV_AckFrame
+
+A move's acknowledged frame, numbered at the client's update rate, when it differs from the last one: a ping sample for
+a frame the server sent and still holds; a client faster than 10 a second whose acknowledged frame keeps falling behind
+the window (its deltas keep failing) is lowered one step.
+==================
+*/
+static void SV_AckFrame (client_t *cl, int lastframe)
+{
+	int		now;
+
+	if (lastframe == cl->lastframe)
+		return;
+	cl->lastframe = lastframe;
+	if (lastframe <= 0)
+		return;
+
+	now = SV_CLIENT_FRAME (cl);
+	if (lastframe <= now - UPDATE_BACKUP)
+	{
+		if (++cl->oldacks >= STALE_ACKS && SV_CLIENT_MSEC (cl) < SV_BASE_MSEC)
+			SV_SetUpdateRate (cl, 1000 / SV_CLIENT_MSEC (cl) - 1);
+		return;
+	}
+	if (lastframe > now)
+		return;
+	cl->oldacks = 0;
+	cl->frame_latency[lastframe & (LATENCY_COUNTS-1)] = svs.realtime - cl->frames[lastframe & UPDATE_MASK].senttime;
+}
+
 void SV_ClientThink (client_t *cl, usercmd_t *cmd)
 
 {
@@ -1100,13 +1199,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 			checksumIndex = net_message.readcount;
 			checksum = MSG_ReadByte (&net_message);
 			lastframe = MSG_ReadLong (&net_message);
-			if (lastframe != cl->lastframe) {
-				cl->lastframe = lastframe;
-				if (cl->lastframe > 0) {
-					cl->frame_latency[cl->lastframe&(LATENCY_COUNTS-1)] = 
-						svs.realtime - cl->frames[cl->lastframe & UPDATE_MASK].senttime;
-				}
-			}
+			SV_AckFrame (cl, lastframe);
 
 			memset (&nullcmd, 0, sizeof(nullcmd));
 			MSG_ReadDeltaUsercmd (&net_message, &nullcmd, &oldest);
