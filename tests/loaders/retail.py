@@ -40,7 +40,7 @@ from typing import Any
 TESTS = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TESTS), str(TESTS / "replay")]
 
-from loaders.formats import bsp, cmoracle, pak  # noqa: E402
+from loaders.formats import bsp, cmoracle, common, pak  # noqa: E402
 from loaders.formats import cmquery as q  # noqa: E402
 from loaders.run import parse_answers, parse_results  # noqa: E402
 
@@ -217,6 +217,7 @@ class Plan:
     def __init__(self, name: str, b: bsp.Bsp, index: int) -> None:
         self.name = name
         self.b = b
+        self.checksums: tuple[str, str] | None = None  # with a twin loaded: its checksum answer, the original's
         self.lines: list[str] = ["load . cl=0 flush=1"]
         self.meta: list[dict[str, Any]] = [{"kind": "load"}]
         self.world = cmoracle.brushes(b)
@@ -430,8 +431,11 @@ def prepare(files: dict[str, bytes], out: Path, *, twins: bool = False) -> dict[
     manifest = ["loadercases 1"]
     for index, name in enumerate(MAPS):
         data = files[f"maps/{name}.bsp"]
-        (maps / f"{name}.bsp").write_bytes(bsp.twin(data) if twins else data)
+        twin = bsp.twin(data) if twins else data
+        (maps / f"{name}.bsp").write_bytes(twin)
         plan = Plan(name, bsp.parse(data), index)
+        if twins:
+            plan.checksums = (f"checksum={common.block_checksum(twin)}", f"checksum={common.block_checksum(data)}")
         (maps / f"{name}.queries").write_text("\n".join(plan.lines) + "\n", newline="\n")
         manifest.append(f"case retail.{name} side=engine loader=ctrace file=maps/{name}.bsp group=retail")
         plans[name] = plan
@@ -741,6 +745,8 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Plan], dict[str, list[str]]
     plans = prepare(pak_files(data), out, twins=args.twins)
     answers, platform = run_program(args.exe, out, args.timeout)
     for name, plan in plans.items():
+        if plan.checksums:  # a twin is another file: its load answers carry the original map's checksum
+            answers[name] = [a.replace(*plan.checksums) for a in answers[name]]
         write_answers(out, plan, answers[name])
     return plans, answers, platform
 

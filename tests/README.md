@@ -1270,8 +1270,8 @@ the game's data is in the repository; every platform gives the same answers toda
 its first query; every query and its answer are in `OUT/MAP.answers.txt` (`--out`, in CTest
 `build/<preset>/tests/loaders/retail`), to compare with the answers of a build that passes.
 
-`retail.py check --twins` runs the same queries on each map's QBSP twin and holds its answers to the same digests (give
-it an `--out` of its own). `--time N` also reports how long one run of each map's queries takes inside the program, in
+`retail.py check --twins` runs the same queries on each map's QBSP twin and holds its answers to the same digests, the
+twin's file checksum in a load's answer taken as its original's (give it an `--out` of its own). `--time N` also reports how long one run of each map's queries takes inside the program, in
 milliseconds: `kpcmodel --repeat N` runs each `ctrace` case's queries N times more, timed and not answered, and its
 result line carries `repeat=N seconds=S`. The time is a report, not a check. `cmquery.c`'s `wportal` and `rportal`
 write and read the portal state block a save holds (the map's count of portals, at least 1,024 words: `words=W` after
