@@ -10,16 +10,17 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""cm_limits.py: CM_LoadMap's own refusals, and the box hull at the limits of a map's arrays. A map is refused when its
-file is missing, shorter than the header, of another version, or has a lump that is not inside the file (a refused
-load frees the file before it refuses); the box hull is built after the map's arrays, so a map with
-one array full cannot have it. The loaders' own cases (bsp_header, bsp_collision) say more of the first; here they
-are the collision queries' view."""
+"""cm_limits.py: CM_LoadMap's own refusals, and the box hull at the limits of Kingpin 1.21's arrays. A map is refused
+when its file is missing, shorter than the header, of another version, or has a lump that is not inside the file (a
+refused load frees the file before it refuses, and leaves the collision map as it was); the box hull is built after the
+map's arrays, which are sized from the file with room for it, so a map with one array at the old limit has it too. The
+loaders' own cases (bsp_header, bsp_collision) say more of the first; here they are the collision queries' view."""
 
 from collections.abc import Iterator
 
 from loaders.cases import Case, Query, ctrace
 from loaders.formats import bsp
+from loaders.formats import cmquery as q
 from loaders.formats import cmworld as w
 from loaders.formats.common import block_checksum
 
@@ -69,17 +70,17 @@ def state_cases() -> Iterator[Case]:
     old.version = 37
     bad_plane = w.areas(1)
     bad_plane.nodes[0].planenum = -1
-    too_many = w.areas(1)
-    too_many.nodes = [too_many.nodes[0]] * 65537
+    no_models = w.areas(1)
+    no_models.models = []
     yield ctrace(
         "cm.lm.after_refusal",
         "CM-LM-1",
         "a map with three clusters and three areas joined by two area portals loaded, then one shorter than the "
-        "header, one of version 37, one refused at its nodes (a bad plane) and one refused for too many nodes, each of "
-        "one area and no cluster: the checksum the empty name answers with after each refusal of the header (a file "
-        "shorter than the header has none), and the counts the collision map holds after each refusal, which a loader "
-        "that decodes into records of its own has to leave as they are (after a refusal of the header, the first "
-        "map's areas, area portals and empty leaf too)",
+        "header, one of version 37, one refused at its nodes (a bad plane) and one refused at its models (none), each "
+        "of one area and no cluster: the checksum the empty name answers with after each refusal of the header (a file "
+        "shorter than the header has none), and the counts the collision map holds after each refusal: a refused map "
+        "leaves the map before it, its counts cleared by the load (the first map's areas, area portals, clusters and "
+        "empty leaf too)",
         first,
         [
             Query(
@@ -102,20 +103,20 @@ def state_cases() -> Iterator[Case]:
             Query("load - cl=1", {"checksum": str(block_checksum(old.build()))}),
             Query("load maps/cm_badplane.bsp", {"drop": "1", "msg": "Map node 0 has a bad plane"}),
             Query("counts", golden="the counts after a refusal at the nodes' planes"),
-            Query("load maps/cm_toomany.bsp", {"drop": "1", "msg": "Map has too many nodes"}),
-            Query("counts", golden="the counts after a refusal for too many nodes"),
+            Query("load maps/cm_nomodels.bsp", {"drop": "1", "msg": "Map with no models"}),
+            Query("counts", golden="the counts after a refusal at the models"),
         ],
         files={
             "maps/cm_after_short.bsp": short,
             "maps/cm_after_old.bsp": old.build(),
             "maps/cm_badplane.bsp": bad_plane.build(),
-            "maps/cm_toomany.bsp": too_many.build(),
+            "maps/cm_nomodels.bsp": no_models.build(),
         },
     )
 
 
 def full(kind: str) -> bsp.Bsp:
-    """a map with one array at the size the box hull cannot be added to"""
+    """a map with one array at the size Kingpin 1.21 could not add the box hull to"""
     if kind == "nodes":
         world = w.World()
         world.filler()
@@ -139,14 +140,15 @@ def full(kind: str) -> bsp.Bsp:
 
 def limit_cases() -> Iterator[Case]:
     for kind in ("nodes", "brushes", "leafbrushes", "brushsides", "planes", "leafs"):
+        b = full(kind)
         yield ctrace(
             f"cm.hb.full_{kind}",
             "CM-HB-5",
-            f"a map whose {kind} are at the limit: the box hull does not fit after them, and the load that builds it "
-            "is refused",
-            full(kind),
-            [Query("load . cl=0 flush=1", {"drop": "1", "msg": "Not enough room for box tree"})],
-            load=False,
+            f"a map whose {kind} are at Kingpin 1.21's limit, where its collision map had no room left for the box "
+            "hull: the arrays are sized from the file with the hull's room after them, so the map loads and the hull's "
+            "head node is the first after the map's nodes",
+            b,
+            [Query(q.box((-16, -16, -16), (16, 16, 16)), {"head": str(len(b.nodes))})],
         )
 
 

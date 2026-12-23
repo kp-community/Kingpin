@@ -33,8 +33,9 @@ See the GNU General Public License for more details.
 //   hvis NODE HEXBYTES                     CM_HeadnodeVisible on the bytes
 //   inline NAME|-                          CM_InlineModel (- is NULL)
 //   counts | surfaces                      the counts, the entity string; the surface table
-//   wportal | rportal N:V,N:V,... | -      CM_WritePortalState (the nonzero words of the 1024), CM_ReadPortalState from a block
-//                                          of zeros with those words set
+//   wportal | rportal N:V,N:V,... | -      CM_WritePortalState (the nonzero words; words=W after them when there are not
+//     [words=W]                            1,024), CM_ReadPortalState from a block of W words (1,024 without words=) of
+//                                          zeros with those words set
 //   rows KIND C KIND C                     two rows asked for in a row (pvs or phs): whether they are one row of memory
 //   repeat N QUERY                         the query N times, answered once
 //   cvar NAME VALUE                        Cvar_Set
@@ -56,6 +57,8 @@ See the GNU General Public License for more details.
 #endif
 
 #define MAX_WORDS	24
+#define GUARD_BYTES	8			// after a row of area bits: CM_WriteAreaBits writes none of them
+#define PORTAL_WORDS	1024	// the portal state of a map of up to 1,024 area portals
 #define SINK_BUFFER	(1 << 20)	// the answers of a repeated run stay in this buffer while its queries are timed
 
 static FILE			*out;
@@ -305,19 +308,23 @@ static void Visibility (const char *kind)
 	fputc ('\n', out);
 }
 
+// the row of the map's areas, and whether the bytes after it are as they were
 static void AreaBits (void)
 {
-	byte	buffer[40];
-	int		n, i, untouched = 1;
+	int		size = ((CM_NumAreas () + 7) >> 3) + GUARD_BYTES, n, i, untouched = 1;
+	byte	*buffer = malloc ((size_t)size);
 
-	memset (buffer, 0xaa, sizeof (buffer));
+	if (!buffer)
+		Sys_Error ("cmquery: no memory for %d bytes of area bits", size);
+	memset (buffer, 0xaa, (size_t)size);
 	n = CM_WriteAreaBits (buffer, atoi (words[1]));
-	for (i = n; i < (int)sizeof (buffer); i++)
+	for (i = n; i < size; i++)
 		if (buffer[i] != 0xaa)
 			untouched = 0;
 	fprintf (out, "areabits n=%d bits=", n);
 	Row (buffer, n);
 	fprintf (out, " guard=%s\n", untouched ? "ok" : "written");
+	free (buffer);
 }
 
 // the visibility row given in hex (the clusters past its end are not visible)
@@ -371,24 +378,26 @@ static void Surfaces (void)
 	fputc ('\n', out);
 }
 
-// the 1,024 words of the portal state, as the nonzero ones (index:value) and the digest of all of them
+// the words of the portal state, as the nonzero ones (index:value) and the digest of all of them; their count when it is
+// not 1,024
 static void WritePortals (void)
 {
 	FILE	*f = tmpfile ();
-	byte	block[4096];
+	byte	*block;
 	char	hex[SHA256_HEX];
+	long	size;
 	int		i, first = 1;
 
 	if (!f)
 		Sys_Error ("cmquery: no temporary file");
-	memset (block, 0xaa, sizeof (block));
 	CM_WritePortalState (f);
-	if (fseek (f, 0, SEEK_SET) || fread (block, 1, sizeof (block), f) != sizeof (block))
-		Sys_Error ("cmquery: the portal state is not 4096 bytes");
+	if ((size = ftell (f)) <= 0 || size % 4 || fseek (f, 0, SEEK_SET) || !(block = malloc ((size_t)size))
+		|| fread (block, 1, (size_t)size, f) != (size_t)size)
+		Sys_Error ("cmquery: the portal state is not whole words");
 	fclose (f);
-	SHA256_Of (block, sizeof (block), hex);
+	SHA256_Of (block, (size_t)size, hex);
 	fprintf (out, "wportal sha=%.16s nz=", hex);
-	for (i = 0; i < 1024; i++)
+	for (i = 0; i < size / 4; i++)
 	{
 		unsigned	v = (unsigned)block[4 * i] | (unsigned)block[4 * i + 1] << 8 | (unsigned)block[4 * i + 2] << 16 |
 					(unsigned)block[4 * i + 3] << 24;
@@ -401,18 +410,20 @@ static void WritePortals (void)
 	}
 	if (first)
 		fputc ('-', out);
+	if (size / 4 != PORTAL_WORDS)
+		fprintf (out, " words=%ld", size / 4);
 	fputc ('\n', out);
+	free (block);
 }
 
 static void ReadPortals (void)
 {
 	FILE		*f = tmpfile ();
-	int			block[1024];
+	int			count = KeyInt ("words", PORTAL_WORDS), *block;
 	const char	*s = words[1];
 
-	if (!f)
-		Sys_Error ("cmquery: no temporary file");
-	memset (block, 0, sizeof (block));
+	if (!f || count < 1 || !(block = calloc ((size_t)count, sizeof (*block))))
+		Sys_Error ("cmquery: no temporary file or no block of %d words", count);
 	while (strcmp (s, "-") && *s)
 	{
 		const char	*colon = strchr (s, ':');
@@ -422,15 +433,16 @@ static void ReadPortals (void)
 			Sys_Error ("cmquery: the portal word %s is not N:V", s);
 		value = atoi (colon + 1);
 
-		if (index < 0 || index >= 1024)
+		if (index < 0 || index >= count)
 			Sys_Error ("cmquery: portal %d is not in the block", index);
 		block[index] = value;
 		s = strchr (s, ',') ? strchr (s, ',') + 1 : "";
 	}
-	if (fwrite (block, 1, sizeof (block), f) != sizeof (block) || fseek (f, 0, SEEK_SET))
+	if (fwrite (block, sizeof (*block), (size_t)count, f) != (size_t)count || fseek (f, 0, SEEK_SET))
 		Sys_Error ("cmquery: cannot write the portal state");
 	CM_ReadPortalState (f);
 	fclose (f);
+	free (block);
 	fprintf (out, "rportal ok\n");
 }
 

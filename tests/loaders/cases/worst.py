@@ -164,13 +164,13 @@ def wav_cases() -> Iterator[Case]:
 
 def map_cases() -> Iterator[Case]:
     b = bsp.minimal()
-    for _lump, _limit, fits, grow, _msg in bc.LIMITS:
+    for _lump, _limit, fits, grow in bc.LIMITS:
         grow(b, fits)
     b.entities = WORLD + b" " * (bsp.MAX_MAP_ENTSTRING - len(WORLD))
     yield Case(
         "worst.map_collision.every_count_at_most",
         "BSP-CM-01",
-        "every count at the most the collision map holds, the entity string at 0x40000",
+        "every count at the most Kingpin 1.21's collision map holds, the entity string at 0x40000",
         b.build(),
         Ok(),
         "n/a",

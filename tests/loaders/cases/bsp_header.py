@@ -150,7 +150,7 @@ def ident_cases() -> Iterator[Case]:
             b.build(),
             msg,
             was="drop",
-            engine=Ok(),  # the collision loader does not read the ident: the version decides
+            engine=Drop(r"Map is neither IBSP nor QBSP"),
             b=b,
         )
 

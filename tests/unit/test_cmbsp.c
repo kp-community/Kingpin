@@ -12,10 +12,11 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the collision map's decode (qcommon/cmbsp.c): map files built here byte by byte, damaged ones included,
-// decoded into arrays that hold exactly the most the decode may write, each filled with a pattern, so a write past a count
-// shows and AddressSanitizer sees one past the array; every file is a buffer of exactly its bytes. The expected values are
-// written here by hand. "Untouched" is a count the caller set to 777 and the decode did not set.
+// unit tests of the collision map's decode (qcommon/cmbsp.c): map files built here byte by byte, IBSP and QBSP, damaged
+// ones included, decoded into arrays that hold exactly what cmbsp.h says the file's facts make room for, each filled with a
+// pattern, so a write past a count shows and AddressSanitizer sees one past the array; every file is a buffer of exactly its
+// bytes. The expected values are written here by hand. "Untouched" is a count the caller set to 777 and the decode did not
+// set.
 //
 // A decode returns the first fault in the order the lumps are read: texinfo, planes, brush sides, brushes, leaf brushes,
 // area portals, areas, visibility, leafs, nodes, models, entities; a fault is a code and the message the engine prints.
@@ -25,7 +26,8 @@ See the GNU General Public License for more details.
 //   header      shorter than the header         0, 1, 4, 8, 159 bytes: SHORT, nothing read, untouched       header_short
 //               the header alone                every lump empty: TEXINFO_NONE, untouched                  header_only
 //               a version other than 38         37, 39, 0, -1, INT_MAX, INT_MIN: VERSION with the value     version
-//               an ident of any kind            IBSP, QBSP, IBSQ, zeros, 0xff: decoded alike                ident_ignored
+//               the identifier                  IBSP decodes; QBSP reads QBSP records (the IBSP ones are    ident
+//                                               not whole); IBSQ, zeros, 0xff: IDENT
 //               the file or a lump off 4 bytes  the file at +1 and +3, each lump at +1, +3, +2: same records unaligned
 //               a lump at the end of the file   each lump the decode reads as the file's last bytes: same    lump_at_end
 //                                               records
@@ -37,16 +39,18 @@ See the GNU General Public License for more details.
 //               not read                        vertexes, faces, lighting, leaf faces, edges, surface edges,
 //                                               pop: outside and not whole: read                            lump_unread
 //               on the same bytes               pop on the planes; the planes on the header                 lump_overlap
-//   order       two lumps at fault              planes outside and a bad node plane; too many areas and a   order_lumps
-//                                               bad portal number; entities outside and no models; too many
-//                                               surfaces and every later lump wrong: the lump read first
-//               one lump at fault               too many nodes and a bad plane; leaf brushes 1 and 2 bad;   order_within
+//   order       two lumps at fault              planes outside and a bad node plane; a bad area and a bad   order_lumps
+//                                               portal number; entities outside and no models; no surfaces
+//                                               and every later lump wrong: the lump read first
+//               one lump at fault               a bad child in node 0, a bad plane in node 1; leaf brushes  order_within
+//                                               1 and 2 bad;
 //                                               a bad leaf and leaf 0 not solid; clusters over the
 //                                               visibility and leaf 0 not solid; an area out of range and a
 //                                               portal with a bad area; a bad child and not a tree: the
 //                                               check that comes first, the record with the lower number
-//   counts      each lump at 0, 1, the most, one more; the "no" and the "many" refusals, the count set only
-//               when the refusal comes after it; the smallest map with the lump replaced                   counts
+//   counts      each lump at 0, 1, and one past what Kingpin 1.21 takes (it loads: no lump has a limit of its
+//               own); the models at their limit and one past it; the "no" and the "many" refusals, the count
+//               set only when the refusal comes after it; the smallest map with the lump replaced           counts
 //               visibility                      0, 1, 2, 3, 4, MAX, MAX + 1 bytes                           counts_visibility
 //               leafs                           0, 1 (no empty leaf), MAX, MAX + 1                          counts_leafs
 //               nodes                           0, 1, MAX (a wide tree), MAX + 1                            counts_nodes
@@ -68,8 +72,13 @@ See the GNU General Public License for more details.
 //               visibility                       the lump's bytes, count and offsets native up to the one refused  visibility_buffer
 //   leafs       clusters                         none: 0; the most, with no visibility: 0x8000               leaf_clusters
 //               empty leaf                       the first from leaf 1; two; none (emptyleaf -1); leaf 0 not solid  empty_leaf
-//   tree        chains                           2, 64, 2049 nodes; 2050 refused; two parents (the child's number);
-//                                                a cycle; a node its own child; two trees                     tree
+//   tree        chains                           2, 64, 2049, 2050 nodes, each as deep as it is long; a wide tree;
+//                                                two parents (the child's number); a cycle; a node its own child;
+//                                                a cycle no parent chain starts on, under a node; two trees   tree
+//   QBSP        the records                      the good map's in QBSP records: the same records             qbsp_good
+//               fields past 16 bits              plane, child, cluster, area, leaf brushes, brush side and
+//                                                leaf brush numbers above 65,535 that pass; above INT_MAX (-1),
+//                                                past the count and a cluster count past INT_MAX - 31 refused qbsp_fields
 //   state       the scratch is dirty             the same verdicts decode after decode                       scratch_reuse
 //               a refused decode                 the next decode into the same arrays is whole               refused_then_good
 //               the two maps                     every record of the two-room map and the smallest map       good_map, smallest_map
@@ -88,6 +97,7 @@ See the GNU General Public License for more details.
 #define SENT			777				// a count the decode has not set
 #define FILL			0xA5			// the byte every output array starts with
 #define REC(lump)		BSP_RecordSize (BSP_IBSP, lump)
+#define SREC(s, lump)	BSP_RecordSize ((s)->qbsp ? BSP_QBSP : BSP_IBSP, lump)		// in the spec's layout
 
 // ---- the file: a header and the bytes of each lump ----
 
@@ -106,6 +116,7 @@ typedef struct
 	int		pad;			// bytes before each lump's data: moves it off a 4-byte boundary
 	byte	last[HEADER_LUMPS];		// the lumps placed after the others, so that their bytes end the file
 	int		start;			// bytes before the file in its buffer: moves the file off one
+	int		qbsp;			// the file is QBSP: its identifier, and the size of its widened records
 } spec_t;
 
 static void put32 (byte *b, int at, unsigned int v)
@@ -143,18 +154,18 @@ static void blob_set (spec_t *s, int lump, const void *bytes, int len)
 // the lump as count zeroed records
 static void records (spec_t *s, int lump, int count)
 {
-	byte	*zero = calloc (1, (size_t)count * REC (lump) + 1);
+	byte	*zero = calloc (1, (size_t)count * SREC (s, lump) + 1);
 
 	TEST_ASSERT (zero != NULL);
-	blob_set (s, lump, zero, count * REC (lump));
+	blob_set (s, lump, zero, count * SREC (s, lump));
 	free (zero);
 }
 
 // a field of a record of a lump, in the bytes it will be read from
 static byte *field (spec_t *s, int lump, int rec, int off)
 {
-	TEST_ASSERT ((rec + 1) * REC (lump) <= s->lump[lump].len || REC (lump) == 1);
-	return s->lump[lump].b + rec * REC (lump) + off;
+	TEST_ASSERT ((rec + 1) * SREC (s, lump) <= s->lump[lump].len || SREC (s, lump) == 1);
+	return s->lump[lump].b + rec * SREC (s, lump) + off;
 }
 
 static void set32 (spec_t *s, int lump, int rec, int off, unsigned int v)
@@ -209,7 +220,7 @@ static byte *build (const spec_t *s, int *length, byte **base)
 	buf = calloc (1, (size_t)s->start + total);
 	TEST_ASSERT (buf != NULL);
 	file = buf + s->start;
-	put32 (file, 0, 0x50534249u);		// "IBSP"
+	put32 (file, 0, s->qbsp ? 0x50534251u : 0x50534249u);		// "QBSP", "IBSP"
 	put32 (file, 4, (unsigned int)s->version);
 	for (i = 0; i < HEADER_LUMPS; i++)
 	{
@@ -222,7 +233,10 @@ static byte *build (const spec_t *s, int *length, byte **base)
 	return file;
 }
 
-// ---- the arrays the decode writes: each exactly its maximum, filled with a pattern ----
+// ---- the arrays the decode writes: each exactly what the file's facts make room for, filled with a pattern ----
+
+#define VIEWS	12
+#define ARRAYS	(VIEWS + 1)		// and the node parents
 
 typedef struct
 {
@@ -230,11 +244,12 @@ typedef struct
 	cmberror_t		err;
 	cmbcode_t		code;
 	mapsurface_t	nullsurface;
+	int				cap[ARRAYS];	// the records each array holds, in the order of views ()
 } dec_t;
 
 static void *array (size_t bytes)
 {
-	void	*p = malloc (bytes);
+	void	*p = malloc (bytes ? bytes : 1);
 
 	TEST_ASSERT (p != NULL);
 	memset (p, FILL, bytes);
@@ -244,23 +259,10 @@ static void *array (size_t bytes)
 static void dec_init (dec_t *d)
 {
 	memset (d, 0, sizeof(*d));
-	d->m.surfaces = array (MAX_MAP_TEXINFO * sizeof(mapsurface_t));
-	d->m.planes = array (MAX_MAP_PLANES * sizeof(cplane_t));
-	d->m.brushsides = array (MAX_MAP_BRUSHSIDES * sizeof(cbrushside_t));
-	d->m.brushes = array (MAX_MAP_BRUSHES * sizeof(cbrush_t));
-	d->m.leafbrushes = array (MAX_MAP_LEAFBRUSHES * sizeof(unsigned short));
-	d->m.areaportals = array (MAX_MAP_AREAPORTALS * sizeof(dareaportal_t));
-	d->m.areas = array (MAX_MAP_AREAS * sizeof(carea_t));
-	d->m.visibility = array (MAX_MAP_VISIBILITY);
-	d->m.leafs = array (MAX_MAP_LEAFS * sizeof(cleaf_t));
-	d->m.nodes = array (MAX_MAP_NODES * sizeof(cnode_t));
-	d->m.models = array (MAX_MAP_MODELS * sizeof(cmodel_t));
-	d->m.entitystring = array (MAX_MAP_ENTSTRING + 1);
-	d->m.nodeparents = array (MAX_MAP_NODES * sizeof(int));
 	d->m.nullsurface = &d->nullsurface;
 	d->m.numtexinfo = d->m.numplanes = d->m.numbrushsides = d->m.numbrushes = d->m.numleafbrushes = SENT;
 	d->m.numareaportals = d->m.numareas = d->m.numvisibility = d->m.numleafs = d->m.numclusters = SENT;
-	d->m.numnodes = d->m.numcmodels = d->m.numentitychars = d->m.emptyleaf = d->m.solidleaf = SENT;
+	d->m.numnodes = d->m.numcmodels = d->m.numentitychars = d->m.emptyleaf = d->m.solidleaf = d->m.depth = SENT;
 }
 
 static void dec_free (dec_t *d)
@@ -280,11 +282,53 @@ static void dec_free (dec_t *d)
 	free (d->m.nodeparents);
 }
 
-// the decode of a file; the error starts as nonsense, so a code or text left unset shows
+// the records of a lump the decode may write: none for one that is not inside the file or not whole
+static int lump_records (const bspinfo_t *info, int lump)
+{
+	const bsplump_t	*l = &info->lumps[lump];
+
+	return l->inside && l->whole ? l->count : 0;
+}
+
+// an array that holds need records of size: the one there, or a new one (filled) when that holds fewer
+static void *fit (void *p, int *cap, int need, size_t size)
+{
+	if (p && need <= *cap)
+		return p;
+	free (p);
+	*cap = need;
+	return array ((size_t)need * size);
+}
+
+// the arrays as cmbmap_t says, for a file of these facts (the arrays of an earlier decode when they hold enough)
+static void dec_fit (dec_t *d, const bspinfo_t *info)
+{
+	int		vis = lump_records (info, LUMP_VISIBILITY), *c = d->cap;
+
+	d->m.surfaces = fit (d->m.surfaces, &c[0], lump_records (info, LUMP_TEXINFO), sizeof(mapsurface_t));
+	d->m.planes = fit (d->m.planes, &c[1], lump_records (info, LUMP_PLANES), sizeof(cplane_t));
+	d->m.brushsides = fit (d->m.brushsides, &c[2], lump_records (info, LUMP_BRUSHSIDES), sizeof(cbrushside_t));
+	d->m.brushes = fit (d->m.brushes, &c[3], lump_records (info, LUMP_BRUSHES), sizeof(cbrush_t));
+	d->m.leafbrushes = fit (d->m.leafbrushes, &c[4], lump_records (info, LUMP_LEAFBRUSHES), sizeof(int));
+	d->m.areaportals = fit (d->m.areaportals, &c[5], lump_records (info, LUMP_AREAPORTALS), sizeof(dareaportal_t));
+	d->m.areas = fit (d->m.areas, &c[6], lump_records (info, LUMP_AREAS), sizeof(carea_t));
+	d->m.visibility = fit (d->m.visibility, &c[7], vis < 4 ? 4 : vis, 1);
+	d->m.leafs = fit (d->m.leafs, &c[8], lump_records (info, LUMP_LEAFS), sizeof(cleaf_t));
+	d->m.nodes = fit (d->m.nodes, &c[9], lump_records (info, LUMP_NODES), sizeof(cnode_t));
+	d->m.models = fit (d->m.models, &c[10], lump_records (info, LUMP_MODELS), sizeof(cmodel_t));
+	d->m.entitystring = fit (d->m.entitystring, &c[11], lump_records (info, LUMP_ENTITIES) + 1, 1);
+	d->m.nodeparents = fit (d->m.nodeparents, &c[12], lump_records (info, LUMP_NODES), sizeof(int));
+}
+
+// the decode of a file, with the facts the engine reads; the error starts as nonsense, so a code or text left unset shows
 static void decode (dec_t *d, const byte *file, int length)
 {
+	bspinfo_t	info;
+
+	BSP_ReadHeader (file, length, BSP_Layout (file, length), &info);
+	dec_fit (d, &info);
 	memset (&d->err, 0x55, sizeof(d->err));
-	d->code = CMB_Decode (file, length, &d->m, &d->err);
+	d->code = CMB_Decode (file, length, &info, &d->m, &d->err);
 }
 
 // build and decode
@@ -318,42 +362,42 @@ typedef struct
 	int			count, max;
 } view_t;
 
-#define VIEWS	12
-
-// the count of records written: 0 when the decode did not set the count (or refused it)
-static int written (int n, int max)
+// the count of records written: 0 when the decode did not set the count
+static int written (int n)
 {
-	return n == SENT || n > max ? 0 : n;
+	return n == SENT ? 0 : n;
 }
 
 // the visibility lump's count word is written even for a lump of no bytes
 static int visibility_written (int n)
 {
-	return n == SENT || n > MAX_MAP_VISIBILITY ? 0 : n < 4 ? 4 : n;
+	return n == SENT ? 0 : n < 4 ? 4 : n;
 }
 
 // the entity string and the NUL the decode puts after it
 static int entities_written (int n)
 {
-	return n == SENT || n > MAX_MAP_ENTSTRING ? 0 : n + 1;
+	return n == SENT ? 0 : n + 1;
 }
 
-static void views (const cmbmap_t *m, view_t v[VIEWS])
+static void views (const dec_t *d, view_t v[VIEWS])
 {
+	const cmbmap_t	*m = &d->m;
+	const int		*c = d->cap;
 	const view_t	t[VIEWS] =
 	{
-		{ m->surfaces, sizeof(mapsurface_t), written (m->numtexinfo, MAX_MAP_TEXINFO), MAX_MAP_TEXINFO },
-		{ m->planes, sizeof(cplane_t), written (m->numplanes, MAX_MAP_PLANES), MAX_MAP_PLANES },
-		{ m->brushsides, sizeof(cbrushside_t), written (m->numbrushsides, MAX_MAP_BRUSHSIDES), MAX_MAP_BRUSHSIDES },
-		{ m->brushes, sizeof(cbrush_t), written (m->numbrushes, MAX_MAP_BRUSHES), MAX_MAP_BRUSHES },
-		{ m->leafbrushes, sizeof(unsigned short), written (m->numleafbrushes, MAX_MAP_LEAFBRUSHES), MAX_MAP_LEAFBRUSHES },
-		{ m->areaportals, sizeof(dareaportal_t), written (m->numareaportals, MAX_MAP_AREAPORTALS), MAX_MAP_AREAPORTALS },
-		{ m->areas, sizeof(carea_t), written (m->numareas, MAX_MAP_AREAS), MAX_MAP_AREAS },
-		{ m->visibility, 1, visibility_written (m->numvisibility), MAX_MAP_VISIBILITY },
-		{ m->leafs, sizeof(cleaf_t), written (m->numleafs, MAX_MAP_LEAFS), MAX_MAP_LEAFS },
-		{ m->nodes, sizeof(cnode_t), written (m->numnodes, MAX_MAP_NODES), MAX_MAP_NODES },
-		{ m->models, sizeof(cmodel_t), written (m->numcmodels, MAX_MAP_MODELS), MAX_MAP_MODELS },
-		{ m->entitystring, 1, entities_written (m->numentitychars), MAX_MAP_ENTSTRING + 1 }
+		{ m->surfaces, sizeof(mapsurface_t), written (m->numtexinfo), c[0] },
+		{ m->planes, sizeof(cplane_t), written (m->numplanes), c[1] },
+		{ m->brushsides, sizeof(cbrushside_t), written (m->numbrushsides), c[2] },
+		{ m->brushes, sizeof(cbrush_t), written (m->numbrushes), c[3] },
+		{ m->leafbrushes, sizeof(int), written (m->numleafbrushes), c[4] },
+		{ m->areaportals, sizeof(dareaportal_t), written (m->numareaportals), c[5] },
+		{ m->areas, sizeof(carea_t), written (m->numareas), c[6] },
+		{ m->visibility, 1, visibility_written (m->numvisibility), c[7] },
+		{ m->leafs, sizeof(cleaf_t), written (m->numleafs), c[8] },
+		{ m->nodes, sizeof(cnode_t), written (m->numnodes), c[9] },
+		{ m->models, sizeof(cmodel_t), written (m->numcmodels), c[10] },
+		{ m->entitystring, 1, entities_written (m->numentitychars), c[11] }
 	};
 
 	memcpy (v, t, sizeof(t));
@@ -363,7 +407,7 @@ static void views (const cmbmap_t *m, view_t v[VIEWS])
 static int rest_untouched (const view_t *v)
 {
 	const byte	*p = (const byte *)v->p + (size_t)v->count * v->size;
-	size_t		i, n = (size_t)(v->max - v->count) * v->size;
+	size_t		i, n = v->count < v->max ? (size_t)(v->max - v->count) * v->size : 0;
 
 	for (i = 0; i < n; i++)
 		if (p[i] != FILL)
@@ -377,7 +421,7 @@ static void expect_rest_untouched (const dec_t *d)
 	view_t	v[VIEWS];
 	int		i;
 
-	views (&d->m, v);
+	views (d, v);
 	for (i = 0; i < VIEWS; i++)
 	{
 		TEST_CHECK (rest_untouched (&v[i]));
@@ -725,7 +769,7 @@ static void test_smallest_map (void)
 	TEST_CHECK (d.m.numleafs == 2 && d.m.numclusters == 0 && d.m.numnodes == 1 && d.m.numcmodels == 1);
 	TEST_CHECK (d.m.numentitychars == 0 && d.m.entitystring[0] == 0 && d.m.emptyleaf == 1 && d.m.solidleaf == 0);
 	// no visibility lump: the cluster count word is written as 0
-	TEST_CHECK (memcmp (d.m.visibility, "\0\0\0\0", 4) == 0 && ((const byte *)d.m.visibility)[4] == FILL);
+	TEST_CHECK (memcmp (d.m.visibility, "\0\0\0\0", 4) == 0 && d.cap[7] == 4);
 	dec_free (&d);
 	spec_free (&s);
 }
@@ -793,8 +837,9 @@ static void test_version (void)
 	}
 }
 
-// the ident is not looked at: any four bytes decode as a map of the layout asked for
-static void test_ident_ignored (void)
+// the identifier chooses the layout: IBSP decodes; QBSP reads the IBSP records of the good map as QBSP records, and the
+// brush sides (the first widened lump) are not whole; any other is refused after the version, before any lump
+static void test_ident (void)
 {
 	static const char *const idents[] = { "IBSP", "QBSP", "IBSQ", "\0\0\0\0", "\xff\xff\xff\xff" };
 	size_t					i;
@@ -812,8 +857,22 @@ static void test_ident_ignored (void)
 		memcpy (file, idents[i], 4);
 		dec_init (&d);
 		decode (&d, file, length);
-		expect (&d, CMB_OK, NOFAULT);
-		expect_stage (&d, 12, 1);
+		if (i == 0)
+		{
+			expect (&d, CMB_OK, NOFAULT);
+			expect_stage (&d, 12, 1);
+		}
+		else if (i == 1)
+		{
+			expect (&d, CMB_ERR_LUMP, "MOD_LoadBmodel: funny lump size");
+			expect_stage (&d, stage_of (LUMP_BRUSHSIDES), 0);
+		}
+		else
+		{
+			expect (&d, CMB_ERR_IDENT, "Map is neither IBSP nor QBSP");
+			expect_stage (&d, 0, 0);
+		}
+		TEST_MSG ("identifier %d", (int)i);
 		dec_free (&d);
 		free (base);
 		spec_free (&s);
@@ -826,8 +885,8 @@ static int same_records (const dec_t *a, const dec_t *b)
 	view_t	x[VIEWS], y[VIEWS];
 	int		i;
 
-	views (&a->m, x);
-	views (&b->m, y);
+	views (a, x);
+	views (b, y);
 	for (i = 0; i < VIEWS; i++)
 	{
 		if (x[i].count != y[i].count)
@@ -1088,9 +1147,9 @@ static void test_order_lumps (void)
 	expect_stage (&d, 1, 0);
 	dec_free (&d);
 	spec_free (&s);
-	// too many areas and a bad area portal number: the area portals are read first
+	// an area with bad area portals and a bad area portal number: the area portals are read first
 	good (&s);
-	records (&s, LUMP_AREAS, MAX_MAP_AREAS + 1);
+	set32 (&s, LUMP_AREAS, 1, offsetof (darea_t, firstareaportal), 5);
 	set32 (&s, LUMP_AREAPORTALS, 1, offsetof (dareaportal_t, portalnum), 1024);
 	dec_init (&d);
 	decode_spec (&d, &s);
@@ -1108,14 +1167,14 @@ static void test_order_lumps (void)
 	expect_stage (&d, 10, 0);
 	dec_free (&d);
 	spec_free (&s);
-	// too many surfaces, and everything after them wrong: the surfaces are read first
+	// no surfaces, and everything after them wrong: the surfaces are read first
 	good (&s);
-	records (&s, LUMP_TEXINFO, MAX_MAP_TEXINFO + 1);
+	records (&s, LUMP_TEXINFO, 0);
 	records (&s, LUMP_PLANES, 0);
 	records (&s, LUMP_LEAFS, 0);
 	dec_init (&d);
 	decode_spec (&d, &s);
-	expect (&d, CMB_ERR_TEXINFO_MANY, "Map has too many surfaces");
+	expect (&d, CMB_ERR_TEXINFO_NONE, "Map with no surfaces");
 	expect_stage (&d, 0, 0);
 	dec_free (&d);
 	spec_free (&s);
@@ -1128,13 +1187,13 @@ static void test_order_within (void)
 	dec_t	d;
 
 	Fake_Reset ();
-	// too many nodes, and a bad plane in the first one
+	// a bad child in node 0, and a bad plane in node 1: node 0's child
 	good (&s);
-	records (&s, LUMP_NODES, MAX_MAP_NODES + 1);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, planenum), 99);
+	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children) + 4, 9);
+	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, planenum), 99);
 	dec_init (&d);
 	decode_spec (&d, &s);
-	expect (&d, CMB_ERR_NODES_MANY, "Map has too many nodes");
+	expect (&d, CMB_ERR_NODE_CHILD, "Map node 0 has a bad child");
 	dec_free (&d);
 	spec_free (&s);
 	// bad leaf brushes at 1 and 2: the first
@@ -1205,28 +1264,21 @@ static const count_row_t count_rows[] =
 {
 	{ LUMP_TEXINFO, 0, CMB_ERR_TEXINFO_NONE, "Map with no surfaces", 0 },
 	{ LUMP_TEXINFO, 1, CMB_OK, NULL, 1 },
-	{ LUMP_TEXINFO, MAX_MAP_TEXINFO, CMB_OK, NULL, 1 },
-	{ LUMP_TEXINFO, MAX_MAP_TEXINFO + 1, CMB_ERR_TEXINFO_MANY, "Map has too many surfaces", 0 },
+	{ LUMP_TEXINFO, MAX_MAP_TEXINFO + 1, CMB_OK, NULL, 1 },
 	{ LUMP_PLANES, 0, CMB_ERR_PLANES_NONE, "Map with no planes", 0 },
-	{ LUMP_PLANES, MAX_MAP_PLANES, CMB_OK, NULL, 1 },
-	{ LUMP_PLANES, MAX_MAP_PLANES + 1, CMB_ERR_PLANES_MANY, "Map has too many planes", 0 },
+	{ LUMP_PLANES, MAX_MAP_PLANES + 1, CMB_OK, NULL, 1 },
 	{ LUMP_BRUSHSIDES, 0, CMB_OK, NULL, 1 },
-	{ LUMP_BRUSHSIDES, MAX_MAP_BRUSHSIDES, CMB_OK, NULL, 1 },
-	{ LUMP_BRUSHSIDES, MAX_MAP_BRUSHSIDES + 1, CMB_ERR_BRUSHSIDES_MANY, "Map has too many planes", 0 },
+	{ LUMP_BRUSHSIDES, MAX_MAP_BRUSHSIDES + 1, CMB_OK, NULL, 1 },
 	// no brushes: the leaf brush that names brush 0 is not a brush
 	{ LUMP_BRUSHES, 0, CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush 0 is not a brush", 2 },
-	{ LUMP_BRUSHES, MAX_MAP_BRUSHES, CMB_OK, NULL, 1 },
-	{ LUMP_BRUSHES, MAX_MAP_BRUSHES + 1, CMB_ERR_BRUSHES_MANY, "Map has too many brushes", 0 },
+	{ LUMP_BRUSHES, MAX_MAP_BRUSHES + 1, CMB_OK, NULL, 1 },
 	{ LUMP_LEAFBRUSHES, 0, CMB_ERR_LEAFBRUSHES_NONE, "Map with no planes", 0 },
-	{ LUMP_LEAFBRUSHES, MAX_MAP_LEAFBRUSHES, CMB_OK, NULL, 1 },
-	{ LUMP_LEAFBRUSHES, MAX_MAP_LEAFBRUSHES + 1, CMB_ERR_LEAFBRUSHES_MANY, "Map has too many leafbrushes", 0 },
+	{ LUMP_LEAFBRUSHES, MAX_MAP_LEAFBRUSHES + 1, CMB_OK, NULL, 1 },
 	{ LUMP_AREAPORTALS, 0, CMB_OK, NULL, 1 },
-	{ LUMP_AREAPORTALS, MAX_MAP_AREAPORTALS, CMB_OK, NULL, 1 },
-	{ LUMP_AREAPORTALS, MAX_MAP_AREAPORTALS + 1, CMB_ERR_AREAPORTALS_MANY, "Map has too many area portals", 0 },
+	{ LUMP_AREAPORTALS, MAX_MAP_AREAPORTALS + 1, CMB_OK, NULL, 1 },
 	// no areas: the leaf in area 0 has a bad area
 	{ LUMP_AREAS, 0, CMB_ERR_LEAF, "Map leaf 0 has a bad cluster, area or brushes", 2 },
-	{ LUMP_AREAS, MAX_MAP_AREAS, CMB_OK, NULL, 1 },
-	{ LUMP_AREAS, MAX_MAP_AREAS + 1, CMB_ERR_AREAS_MANY, "Map has too many areas", 0 },
+	{ LUMP_AREAS, MAX_MAP_AREAS + 1, CMB_OK, NULL, 1 },
 	{ LUMP_MODELS, 0, CMB_ERR_MODELS_NONE, "Map with no models", 0 },
 	{ LUMP_MODELS, MAX_MAP_MODELS, CMB_OK, NULL, 1 },
 	{ LUMP_MODELS, MAX_MAP_MODELS + 1, CMB_ERR_MODELS_MANY, "Map has too many models", 0 }
@@ -1302,11 +1354,6 @@ static void test_counts_visibility (void)
 			expect (&d, CMB_ERR_VIS_FUNNY, "Map has a funny visibility lump");
 			TEST_CHECK (d.m.numvisibility == size);
 		}
-		else if (size > MAX_MAP_VISIBILITY)
-		{
-			expect (&d, CMB_ERR_VIS_LARGE, "Map has too large visibility lump");
-			TEST_CHECK (d.m.numvisibility == size);
-		}
 		else
 		{
 			expect (&d, CMB_OK, NOFAULT);
@@ -1320,7 +1367,8 @@ static void test_counts_visibility (void)
 	}
 }
 
-// the leafs: none, one (no empty leaf), the most, one more. In a lump of zeroed records leaf 0 is not solid, so it is set.
+// the leafs: none, one (no empty leaf), as many as Kingpin 1.21 takes and one more. In a lump of zeroed records leaf 0 is
+// not solid, so it is set.
 static void test_counts_leafs (void)
 {
 	static const int	counts[] = { 0, 1, MAX_MAP_PLANES, MAX_MAP_PLANES + 1 };
@@ -1345,19 +1393,24 @@ static void test_counts_leafs (void)
 			expect (&d, CMB_ERR_NO_EMPTY_LEAF, "Map does not have an empty leaf");
 			TEST_CHECK (d.m.emptyleaf == -1 && d.m.solidleaf == 0 && d.m.numleafs == 1);
 		}
-		else if (counts[i] == MAX_MAP_PLANES)
-		{
-			expect (&d, CMB_OK, NOFAULT);
-			TEST_CHECK (d.m.numleafs == MAX_MAP_PLANES && d.m.emptyleaf == 1 && d.m.numclusters == 1);		// all in cluster 0
-		}
 		else
 		{
-			expect (&d, CMB_ERR_LEAFS_MANY, "Map has too many planes");
-			TEST_CHECK (d.m.numleafs == SENT && d.m.numclusters == SENT);
+			expect (&d, CMB_OK, NOFAULT);
+			TEST_CHECK (d.m.numleafs == counts[i] && d.m.emptyleaf == 1 && d.m.numclusters == 1);		// all in cluster 0
 		}
 		dec_free (&d);
 		spec_free (&s);
 	}
+}
+
+// the depth of a heap of count nodes: the nodes of the path to the last one
+static int heap_depth (int count)
+{
+	int		depth = 0;
+
+	for ( ; count; count >>= 1)
+		depth++;
+	return depth;
 }
 
 // nodes laid out as a heap (node i has the children 2i + 1 and 2i + 2, and leaf 0 where there is none): a wide tree
@@ -1391,15 +1444,11 @@ static void test_counts_nodes (void)
 		TEST_MSG ("%d nodes", counts[i]);
 		if (counts[i] == 0)
 			expect (&d, CMB_ERR_NODES_NONE, "Map has no nodes");
-		else if (counts[i] <= MAX_MAP_NODES)
+		else
 		{
 			expect (&d, CMB_OK, NOFAULT);
 			TEST_CHECK (d.m.numnodes == counts[i]);
-		}
-		else
-		{
-			expect (&d, CMB_ERR_NODES_MANY, "Map has too many nodes");
-			TEST_CHECK (d.m.numnodes == SENT);
+			TEST_CHECK (d.m.depth == heap_depth (counts[i]));
 		}
 		dec_free (&d);
 		spec_free (&s);
@@ -1425,14 +1474,9 @@ static void test_counts_entities (void)
 		dec_init (&d);
 		decode_spec (&d, &s);
 		TEST_MSG ("%d bytes", sizes[i]);
-		if (sizes[i] > MAX_MAP_ENTSTRING)
-			expect (&d, CMB_ERR_ENTS_LARGE, "Map has too large entity lump");
-		else
-		{
-			expect (&d, CMB_OK, NOFAULT);
-			TEST_CHECK (d.m.entitystring[sizes[i]] == 0);
-			TEST_CHECK (sizes[i] == 0 || (d.m.entitystring[0] == 'x' && d.m.entitystring[sizes[i] - 1] == 'x'));
-		}
+		expect (&d, CMB_OK, NOFAULT);
+		TEST_CHECK (d.m.entitystring[sizes[i]] == 0);
+		TEST_CHECK (sizes[i] == 0 || (d.m.entitystring[0] == 'x' && d.m.entitystring[sizes[i] - 1] == 'x'));
 		TEST_CHECK (d.m.numentitychars == sizes[i]);
 		expect_rest_untouched (&d);
 		dec_free (&d);
@@ -1928,7 +1972,7 @@ static void test_visibility_buffer (void)
 	TEST_CHECK (v == 20);
 	memcpy (&v, d.m.visibility + 12, 4);
 	TEST_CHECK (v == 99);							// the bad one is converted before it is checked
-	TEST_CHECK (d.m.visibility[16] == 23 && d.m.visibility[20] == 0xaa && d.m.visibility[24] == FILL);	// the rest is the file's
+	TEST_CHECK (d.m.visibility[16] == 23 && d.m.visibility[20] == 0xaa);		// the rest is the file's
 	dec_free (&d);
 	spec_free (&s);
 }
@@ -2037,19 +2081,32 @@ static void chain_nodes (spec_t *s, int count)
 	}
 }
 
-static void tree_case (const spec_t *s, cmbcode_t code, const char *text)
+// the decode of the map, its verdict and (CMB_OK) the depth of its trees
+static void tree_case (const spec_t *s, cmbcode_t code, const char *text, int depth)
 {
 	dec_t	d;
 
 	dec_init (&d);
 	decode_spec (&d, s);
 	expect (&d, code, text);
+	if (code == CMB_OK)
+	{
+		TEST_CHECK (d.m.depth == depth);
+		TEST_MSG ("depth %d, wanted %d", d.m.depth, depth);
+	}
 	dec_free (&d);
+}
+
+// node i's children
+static void node_children (spec_t *s, int i, unsigned int front, unsigned int back)
+{
+	set32 (s, LUMP_NODES, i, offsetof (dnode_t, children), front);
+	set32 (s, LUMP_NODES, i, offsetof (dnode_t, children) + 4, back);
 }
 
 static void test_tree (void)
 {
-	static const int	chains[] = { 2, 64, 2049 };
+	static const int	chains[] = { 2, 64, 2049, 2050 };
 	spec_t				s;
 	size_t				i;
 
@@ -2058,47 +2115,57 @@ static void test_tree (void)
 	{
 		smallest (&s);
 		chain_nodes (&s, chains[i]);
-		tree_case (&s, CMB_OK, NULL);
+		tree_case (&s, CMB_OK, NULL, chains[i]);
 		spec_free (&s);
 	}
-	// 2050 nodes in a chain: the last has 2049 above it
-	smallest (&s);
-	chain_nodes (&s, 2050);
-	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree");
-	spec_free (&s);
 	// a node with two parents: the message has the child's number
 	smallest (&s);
 	records (&s, LUMP_NODES, 3);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children), 1);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children) + 4, 2);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children), 2);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	set32 (&s, LUMP_NODES, 2, offsetof (dnode_t, children), 0xffffffffu);
-	set32 (&s, LUMP_NODES, 2, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	tree_case (&s, CMB_ERR_NODE_PARENTS, "Map node 2 has two parents");
+	node_children (&s, 0, 1, 2);
+	node_children (&s, 1, 2, 0xffffffffu);
+	node_children (&s, 2, 0xffffffffu, 0xffffffffu);
+	tree_case (&s, CMB_ERR_NODE_PARENTS, "Map node 2 has two parents", 0);
 	spec_free (&s);
 	// two nodes that are each other's child, no root
 	smallest (&s);
 	records (&s, LUMP_NODES, 2);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children), 1);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children), 0);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree");
+	node_children (&s, 0, 1, 0xffffffffu);
+	node_children (&s, 1, 0, 0xffffffffu);
+	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree", 0);
 	spec_free (&s);
 	// a node that is its own child
 	smallest (&s);
 	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children), 0);
-	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree");
+	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree", 0);
 	spec_free (&s);
-	// two separate trees
+	// a tree of nodes 0 and 1, and nodes 2 and 3 each other's child with node 4 under 3: every parent chain from 2, 3 or
+	// 4 goes round the cycle without coming back to where it started
 	smallest (&s);
-	records (&s, LUMP_NODES, 2);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children), 0xffffffffu);
-	set32 (&s, LUMP_NODES, 0, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children), 0xffffffffu);
-	set32 (&s, LUMP_NODES, 1, offsetof (dnode_t, children) + 4, 0xffffffffu);
-	tree_case (&s, CMB_OK, NULL);
+	records (&s, LUMP_NODES, 5);
+	node_children (&s, 0, 1, 0xffffffffu);
+	node_children (&s, 1, 0xffffffffu, 0xffffffffu);
+	node_children (&s, 2, 3, 0xffffffffu);
+	node_children (&s, 3, 2, 4);
+	node_children (&s, 4, 0xffffffffu, 0xffffffffu);
+	tree_case (&s, CMB_ERR_NODE_TREE, "Map nodes are not a tree", 0);
+	spec_free (&s);
+	// two separate trees, one node and two: the deeper
+	smallest (&s);
+	records (&s, LUMP_NODES, 3);
+	node_children (&s, 0, 0xffffffffu, 0xffffffffu);
+	node_children (&s, 1, 0xffffffffu, 2);
+	node_children (&s, 2, 0xffffffffu, 0xffffffffu);
+	tree_case (&s, CMB_OK, NULL, 2);
+	spec_free (&s);
+	// child 1 before child 0 on the deep side, child 0 a node with child 1 a leaf: the walk comes back up each way
+	smallest (&s);
+	records (&s, LUMP_NODES, 5);
+	node_children (&s, 0, 1, 2);
+	node_children (&s, 1, 0xffffffffu, 0xffffffffu);
+	node_children (&s, 2, 3, 0xffffffffu);
+	node_children (&s, 3, 0xffffffffu, 4);
+	node_children (&s, 4, 0xffffffffu, 0xffffffffu);
+	tree_case (&s, CMB_OK, NULL, 4);
 	spec_free (&s);
 }
 
@@ -2111,10 +2178,12 @@ static void test_scratch_reuse (void)
 
 	Fake_Reset ();
 	smallest (&deep);
-	chain_nodes (&deep, 2049);
+	chain_nodes (&deep, 2050);
 	good (&flat);
 	smallest (&bad);
-	chain_nodes (&bad, 2050);
+	records (&bad, LUMP_NODES, 2);
+	node_children (&bad, 0, 1, 0xffffffffu);
+	node_children (&bad, 1, 0, 0xffffffffu);
 	dec_init (&d);
 	for (i = 0; i < 2; i++)
 	{
@@ -2157,13 +2226,157 @@ static void test_refused_then_good (void)
 	spec_free (&bad);
 }
 
+// ---- QBSP ----
+
+#define QBS_PLANE	offsetof (dqbrushside_t, planenum)
+#define QBS_TEX		offsetof (dqbrushside_t, texinfo)
+#define QLF_CONT	offsetof (dqleaf_t, contents)
+#define QLF_CLUS	offsetof (dqleaf_t, cluster)
+#define QLF_AREA	offsetof (dqleaf_t, area)
+#define QLF_FIRST	offsetof (dqleaf_t, firstleafbrush)
+#define QLF_NUM		offsetof (dqleaf_t, numleafbrushes)
+#define QND_PLANE	offsetof (dqnode_t, planenum)
+#define QND_CHILD	offsetof (dqnode_t, children)
+
+// the good map as a QBSP file: its brush sides, leaf brushes, leafs and nodes in the wider records, the rest as they are
+static void good_qbsp (spec_t *s)
+{
+	static const unsigned int	leaf[3][5] =		// contents, cluster, area, first and number of leaf brushes
+	{
+		{ CONTENTS_SOLID, 0xffffffffu, 0, 0, 0 }, { 0, 0, 1, 0, 2 }, { 0x40, 1, 1, 2, 1 }
+	};
+	int		i, j;
+
+	good (s);
+	s->qbsp = 1;
+	records (s, LUMP_BRUSHSIDES, 3);
+	for (i = 0; i < 3; i++)
+	{
+		set32 (s, LUMP_BRUSHSIDES, i, QBS_PLANE, (unsigned int)i);
+		set32 (s, LUMP_BRUSHSIDES, i, QBS_TEX, i == 2 ? 0xffffffffu : (unsigned int)i);
+	}
+	records (s, LUMP_LEAFBRUSHES, 3);
+	set32 (s, LUMP_LEAFBRUSHES, 1, 0, 1);
+	set32 (s, LUMP_LEAFBRUSHES, 2, 0, 1);
+	records (s, LUMP_LEAFS, 3);
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 5; j++)
+			set32 (s, LUMP_LEAFS, i, j < 3 ? (int)(QLF_CONT + 4 * j) : (int)(QLF_FIRST + 4 * (j - 3)), leaf[i][j]);
+	records (s, LUMP_NODES, 2);
+	set32 (s, LUMP_NODES, 1, QND_PLANE, 1);
+	set32 (s, LUMP_NODES, 0, QND_CHILD, 1);
+	set32 (s, LUMP_NODES, 0, QND_CHILD + 4, 0xffffffffu);
+	set32 (s, LUMP_NODES, 1, QND_CHILD, 0xfffffffeu);
+	set32 (s, LUMP_NODES, 1, QND_CHILD + 4, 0xfffffffdu);
+}
+
+// the good map in QBSP records decodes to the records of the good map in IBSP ones
+static void test_qbsp_good (void)
+{
+	spec_t	ib, qb;
+	dec_t	a, b;
+
+	Fake_Reset ();
+	good (&ib);
+	good_qbsp (&qb);
+	dec_init (&a);
+	decode_spec (&a, &ib);
+	dec_init (&b);
+	decode_spec (&b, &qb);
+	expect (&b, CMB_OK, NOFAULT);
+	expect_stage (&b, 12, 1);
+	TEST_CHECK (same_records (&a, &b));
+	check_brushes (&b.m);
+	check_leafs_nodes (&b.m);
+	dec_free (&a);
+	dec_free (&b);
+	spec_free (&ib);
+	spec_free (&qb);
+}
+
+// QBSP fields past 16 bits: each number above 65,535 that is inside its count passes; one above INT_MAX reads as -1 and is
+// refused, as is one past the count; a cluster whose count would pass INT_MAX - 31 is refused
+static const mut_t qmuts[] =
+{
+	M32(LUMP_BRUSHSIDES, 1, QBS_PLANE, 70000) PASS(0),
+	M32(LUMP_BRUSHSIDES, 1, QBS_PLANE, 70001) FAIL(CMB_ERR_BRUSHSIDE_PLANE, "Map brush side 1 has a bad plane", 1),
+	M32(LUMP_BRUSHSIDES, 1, QBS_PLANE, 0x80000000u) FAIL(CMB_ERR_BRUSHSIDE_PLANE, "Map brush side 1 has a bad plane", 1),
+	M32(LUMP_BRUSHSIDES, 1, QBS_TEX, 0x80000000u) PASS(0),
+	M32(LUMP_LEAFBRUSHES, 1, 0, 70000) PASS(0),
+	M32(LUMP_LEAFBRUSHES, 1, 0, 70001) FAIL(CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush 1 is not a brush", 1),
+	M32(LUMP_LEAFBRUSHES, 1, 0, 0xffffffffu) FAIL(CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush 1 is not a brush", 1),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, 70000) PASS(0),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX - 32) PASS(0),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX - 31) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, INT_MAX) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32(LUMP_LEAFS, 2, QLF_CLUS, 0xfffffffeu) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32(LUMP_LEAFS, 2, QLF_AREA, 70000) PASS(0),
+	M32(LUMP_LEAFS, 2, QLF_AREA, 70001) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32x2(LUMP_LEAFS, 2, QLF_FIRST, 70000, QLF_NUM, 1) PASS(0),
+	M32x2(LUMP_LEAFS, 2, QLF_FIRST, 1, QLF_NUM, 70000) PASS(0),
+	M32x2(LUMP_LEAFS, 2, QLF_FIRST, 70000, QLF_NUM, 2) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32x2(LUMP_LEAFS, 2, QLF_FIRST, 0xffffffffu, QLF_NUM, 1) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32x2(LUMP_LEAFS, 2, QLF_FIRST, 0, QLF_NUM, 0x80000000u) FAIL(CMB_ERR_LEAF, "Map leaf 2 has a bad cluster, area or brushes", 2),
+	M32(LUMP_NODES, 1, QND_PLANE, 70000) PASS(0),
+	M32(LUMP_NODES, 1, QND_PLANE, 70001) FAIL(CMB_ERR_NODE_PLANE, "Map node 1 has a bad plane", 1),
+	M32(LUMP_NODES, 1, QND_CHILD, (unsigned int)-70003) PASS(0),
+	M32(LUMP_NODES, 1, QND_CHILD, (unsigned int)-70004) FAIL(CMB_ERR_NODE_CHILD, "Map node 1 has a bad child", 1)
+};
+
+// the good QBSP map with 70,001 planes, brushes, leaf brushes, leafs and areas, and no visibility (its clusters are not
+// compared with one): numbers above 65,535 are inside their counts
+static void qbsp_wide (spec_t *s)
+{
+	good_qbsp (s);
+	records (s, LUMP_PLANES, 70001);
+	records (s, LUMP_BRUSHES, 70001);
+	records (s, LUMP_AREAS, 70001);
+	blob_set (s, LUMP_VISIBILITY, "", 0);
+	records (s, LUMP_LEAFBRUSHES, 70001);
+	set32 (s, LUMP_LEAFBRUSHES, 1, 0, 1);
+	set32 (s, LUMP_LEAFBRUSHES, 2, 0, 1);
+	records (s, LUMP_LEAFS, 70003);
+	set32 (s, LUMP_LEAFS, 0, QLF_CONT, CONTENTS_SOLID);
+	set32 (s, LUMP_LEAFS, 0, QLF_CLUS, 0xffffffffu);
+	set32 (s, LUMP_LEAFS, 2, QLF_CONT, 0x40);
+	set32 (s, LUMP_LEAFS, 2, QLF_CLUS, 1);
+	set32 (s, LUMP_LEAFS, 2, QLF_NUM, 1);
+}
+
+static void test_qbsp_fields (void)
+{
+	size_t	i;
+
+	Fake_Reset ();
+	for (i = 0; i < sizeof(qmuts) / sizeof(qmuts[0]); i++)
+	{
+		const mut_t	*r = &qmuts[i];
+		spec_t		s;
+		dec_t		d;
+
+		qbsp_wide (&s);
+		set32 (&s, r->lump, r->rec, r->off, r->value);
+		if (r->off2 >= 0)
+			set32 (&s, r->lump, r->rec, r->off2, r->value2);
+		dec_init (&d);
+		decode_spec (&d, &s);
+		expect (&d, r->code, r->text);
+		TEST_MSG ("row %d (lump %d, record %d, offset %d, value 0x%x)", (int)i, r->lump, r->rec, r->off, r->value);
+		expect_rest_untouched (&d);
+		if (r->code == CMB_OK && r->lump == LUMP_LEAFS && r->off == QLF_CLUS)
+			TEST_CHECK (d.m.numclusters == (int)r->value + 1);
+		dec_free (&d);
+		spec_free (&s);
+	}
+}
+
 TEST_LIST = {
 	{ "good_map", test_good_map },
 	{ "smallest_map", test_smallest_map },
 	{ "header_short", test_header_short },
 	{ "header_only", test_header_only },
 	{ "version", test_version },
-	{ "ident_ignored", test_ident_ignored },
+	{ "ident", test_ident },
 	{ "unaligned", test_unaligned },
 	{ "lump_at_end", test_lump_at_end },
 	{ "lump_outside", test_lump_outside },
@@ -2196,5 +2409,7 @@ TEST_LIST = {
 	{ "tree", test_tree },
 	{ "scratch_reuse", test_scratch_reuse },
 	{ "refused_then_good", test_refused_then_good },
+	{ "qbsp_good", test_qbsp_good },
+	{ "qbsp_fields", test_qbsp_fields },
 	{ NULL, NULL }
 };

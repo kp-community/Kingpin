@@ -14,8 +14,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // cmbsp.c: a map file decoded into the collision map's records (see cmbsp.h): no files, no variables, no allocation and
-// no state; the records go into the arrays the caller supplies
+// no state; the records go into the arrays the caller supplies. Nodes, leafs, brush sides and leaf brushes are read
+// through bsplump.h's accessors, so either layout (IBSP or QBSP) decodes alike.
 #include <assert.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -99,8 +101,9 @@ static void CMB_PutInt (byte *p, int v)
 CMB_LoadSubmodels
 =================
 */
-static cmbcode_t CMB_LoadSubmodels (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadSubmodels (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_MODELS];
 	const byte	*in;
 	cmodel_t	*out;
 	int			i, j, count;
@@ -138,8 +141,9 @@ static cmbcode_t CMB_LoadSubmodels (cmbmap_t *map, const byte *data, const bsplu
 CMB_LoadSurfaces
 =================
 */
-static cmbcode_t CMB_LoadSurfaces (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadSurfaces (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_TEXINFO];
 	const byte	*in;
 	mapsurface_t	*out;
 	int			i, count;
@@ -148,8 +152,6 @@ static cmbcode_t CMB_LoadSurfaces (cmbmap_t *map, const byte *data, const bsplum
 		return err->code;
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_TEXINFO_NONE, "Map with no surfaces");
-	if (count > MAX_MAP_TEXINFO)
-		return CMB_Fail (err, CMB_ERR_TEXINFO_MANY, "Map has too many surfaces");
 
 	map->numtexinfo = count;
 	out = map->surfaces;
@@ -167,18 +169,56 @@ static cmbcode_t CMB_LoadSurfaces (cmbmap_t *map, const byte *data, const bsplum
 
 /*
 =================
-CMB_CheckNodeTree
+CMB_TreeDepth
 
-The nodes are trees: a node is the child of one node at most, and no node is its own ancestor (the walks of the tree would
-not end). The path from a node to the top of its tree is no longer than MAX_NODE_DEPTH nodes.
+The most nodes on a path from root down to a leaf, walked child 0 first with no stack: down to a child that is a node, and
+back up through the parents (the child it comes up from says whether child 1 is still to do). Adds the nodes it visits to
+*visited.
 =================
 */
-#define	MAX_NODE_DEPTH	2048
+static int CMB_TreeDepth (const cmbmap_t *map, int root, int *visited)
+{
+	const int	*parent = map->nodeparents;
+	int			node = root, from = -1, path = 1, depth = 1;
+	const int	*child;
 
+	(*visited)++;
+	for (;;)
+	{
+		child = map->nodes[node].children;
+		if (from == -1 && child[0] >= 0)
+			node = child[0];
+		else if ((from == -1 || from == child[0]) && child[1] >= 0)
+			node = child[1];
+		else if (node != root)
+		{
+			from = node;
+			node = parent[node];
+			path--;
+			continue;
+		}
+		else
+			return depth;
+		from = -1;
+		path++;
+		(*visited)++;
+		if (path > depth)
+			depth = path;
+	}
+}
+
+/*
+=================
+CMB_CheckNodeTree
+
+The nodes are trees: a node is the child of one node at most, and every node is reached from a node with no parent (a
+node on a cycle is not; the walks of the tree would not end). Sets the trees' depth.
+=================
+*/
 static cmbcode_t CMB_CheckNodeTree (cmbmap_t *map, cmberror_t *err)
 {
 	int			*parent = map->nodeparents;
-	int			i, j, up;
+	int			i, j, depth, visited = 0;
 
 	for (i=0 ; i<map->numnodes ; i++)
 		parent[i] = -1;
@@ -191,10 +231,12 @@ static cmbcode_t CMB_CheckNodeTree (cmbmap_t *map, cmberror_t *err)
 				return CMB_Fail (err, CMB_ERR_NODE_PARENTS, "Map node %i has two parents", map->nodes[i].children[j]);
 			parent[map->nodes[i].children[j]] = i;
 		}
+	map->depth = 0;
 	for (i=0 ; i<map->numnodes ; i++)
-		for (up = parent[i], j = 0 ; up != -1 ; up = parent[up], j++)
-			if (j >= MAX_NODE_DEPTH || up == i)
-				return CMB_Fail (err, CMB_ERR_NODE_TREE, "Map nodes are not a tree");
+		if (parent[i] == -1 && (depth = CMB_TreeDepth (map, i, &visited)) > map->depth)
+			map->depth = depth;
+	if (visited < map->numnodes)
+		return CMB_Fail (err, CMB_ERR_NODE_TREE, "Map nodes are not a tree");
 	return CMB_OK;
 }
 
@@ -204,34 +246,32 @@ CMB_LoadNodes
 
 =================
 */
-static cmbcode_t CMB_LoadNodes (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadNodes (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
-	const byte	*in;
+	bspnode_t	in;
 	int			child;
 	cnode_t		*out;
 	int			i, j, count;
 	
-	if (!(in = CMB_Lump (data, l, &count, err)))
+	if (!CMB_Lump (data, &info->lumps[LUMP_NODES], &count, err))
 		return err->code;
 
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_NODES_NONE, "Map has no nodes");
-	if (count > MAX_MAP_NODES)
-		return CMB_Fail (err, CMB_ERR_NODES_MANY, "Map has too many nodes");
 
 	out = map->nodes;
 
 	map->numnodes = count;
 
-	for (i=0 ; i<count ; i++, out++, in += l->size)
+	for (i=0 ; i<count ; i++, out++)
 	{
-		child = BSP_Int (in + offsetof (dnode_t, planenum));
-		if (child < 0 || child >= map->numplanes)
+		BSP_Node (info, data, i, &in);
+		if (in.planenum < 0 || in.planenum >= map->numplanes)
 			return CMB_Fail (err, CMB_ERR_NODE_PLANE, "Map node %i has a bad plane", i);
-		out->plane = map->planes + child;
+		out->plane = map->planes + in.planenum;
 		for (j=0 ; j<2 ; j++)
 		{
-			child = BSP_Int (in + offsetof (dnode_t, children) + j * sizeof (int));
+			child = in.children[j];
 			if (child >= 0 ? child >= count : -1 - child >= map->numleafs)
 				return CMB_Fail (err, CMB_ERR_NODE_CHILD, "Map node %i has a bad child", i);
 			out->children[j] = child;
@@ -247,17 +287,15 @@ CMB_LoadBrushes
 
 =================
 */
-static cmbcode_t CMB_LoadBrushes (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadBrushes (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_BRUSHES];
 	const byte	*in;
 	cbrush_t	*out;
 	int			i, count;
 	
 	if (!(in = CMB_Lump (data, l, &count, err)))
 		return err->code;
-
-	if (count > MAX_MAP_BRUSHES)
-		return CMB_Fail (err, CMB_ERR_BRUSHES_MANY, "Map has too many brushes");
 
 	out = map->brushes;
 
@@ -273,29 +311,6 @@ static cmbcode_t CMB_LoadBrushes (cmbmap_t *map, const byte *data, const bsplump
 	}
 
 	return CMB_OK;
-}
-
-// a leaf record: its fields as they are in the file (the widths of the file's layout are here and in the two readers after it)
-static void CMB_ReadLeaf (const byte *in, cleaf_t *out)
-{
-	out->contents = BSP_Int (in + offsetof (dleaf_t, contents));
-	out->cluster = BSP_Short (in + offsetof (dleaf_t, cluster));
-	out->area = BSP_Short (in + offsetof (dleaf_t, area));
-	out->firstleafbrush = (unsigned short)BSP_UShort (in + offsetof (dleaf_t, firstleafbrush));
-	out->numleafbrushes = (unsigned short)BSP_UShort (in + offsetof (dleaf_t, numleafbrushes));
-}
-
-// a brush side record: the plane number (unsigned) and the texinfo number (signed)
-static void CMB_ReadBrushSide (const byte *in, int *planenum, int *texinfo)
-{
-	*planenum = (int)BSP_UShort (in + offsetof (dbrushside_t, planenum));
-	*texinfo = BSP_Short (in + offsetof (dbrushside_t, texinfo));
-}
-
-// a leaf brush record: the number of the brush
-static unsigned short CMB_ReadLeafBrush (const byte *in)
-{
-	return (unsigned short)BSP_UShort (in);
 }
 
 // leaf 0 is solid, and the first leaf from 1 with no contents is the empty leaf
@@ -325,31 +340,35 @@ static cmbcode_t CMB_CheckSpecialLeafs (cmbmap_t *map, cmberror_t *err)
 CMB_LoadLeafs
 =================
 */
-static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
 	int			i;
 	cleaf_t		*out;
-	const byte	*in;
+	bspleaf_t	in;
 	int			count;
 	
-	if (!(in = CMB_Lump (data, l, &count, err)))
+	if (!CMB_Lump (data, &info->lumps[LUMP_LEAFS], &count, err))
 		return err->code;
 
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_LEAFS_NONE, "Map with no leafs");
-	// need to save space for box planes
-	if (count > MAX_MAP_PLANES)
-		return CMB_Fail (err, CMB_ERR_LEAFS_MANY, "Map has too many planes");
 
 	out = map->leafs;	
 	map->numleafs = count;
 	map->numclusters = 0;
 
-	for ( i=0 ; i<count ; i++, in += l->size, out++)
+	for ( i=0 ; i<count ; i++, out++)
 	{
-		CMB_ReadLeaf (in, out);
-		if (out->cluster < -1 || out->area < 0 || out->area >= map->numareas
-			|| out->firstleafbrush + out->numleafbrushes > map->numleafbrushes)
+		BSP_Leaf (info, data, i, &in);
+		out->contents = in.contents;
+		out->cluster = in.cluster;
+		out->area = in.area;
+		out->firstleafbrush = in.firstleafbrush;
+		out->numleafbrushes = in.numleafbrushes;
+		// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow
+		if (out->cluster < -1 || out->cluster > INT_MAX - 32 || out->area < 0 || out->area >= map->numareas
+			|| out->firstleafbrush < 0 || out->numleafbrushes < 0
+			|| out->firstleafbrush > map->numleafbrushes - out->numleafbrushes)
 			return CMB_Fail (err, CMB_ERR_LEAF, "Map leaf %i has a bad cluster, area or brushes", i);
 
 		if (out->cluster >= map->numclusters)
@@ -366,8 +385,9 @@ static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bsplump_t
 CMB_LoadPlanes
 =================
 */
-static cmbcode_t CMB_LoadPlanes (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadPlanes (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_PLANES];
 	int			i, j;
 	cplane_t	*out;
 	const byte	*in;
@@ -379,9 +399,6 @@ static cmbcode_t CMB_LoadPlanes (cmbmap_t *map, const byte *data, const bsplump_
 
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_PLANES_NONE, "Map with no planes");
-	// need to save space for box planes
-	if (count > MAX_MAP_PLANES)
-		return CMB_Fail (err, CMB_ERR_PLANES_MANY, "Map has too many planes");
 
 	out = map->planes;	
 	map->numplanes = count;
@@ -408,29 +425,25 @@ static cmbcode_t CMB_LoadPlanes (cmbmap_t *map, const byte *data, const bsplump_
 CMB_LoadLeafBrushes
 =================
 */
-static cmbcode_t CMB_LoadLeafBrushes (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadLeafBrushes (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
 	int			i;
-	unsigned short	*out;
-	const byte	*in;
+	int			*out;
 	int			count;
 	
-	if (!(in = CMB_Lump (data, l, &count, err)))
+	if (!CMB_Lump (data, &info->lumps[LUMP_LEAFBRUSHES], &count, err))
 		return err->code;
 
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_LEAFBRUSHES_NONE, "Map with no planes");
-	// need to save space for box planes
-	if (count > MAX_MAP_LEAFBRUSHES)
-		return CMB_Fail (err, CMB_ERR_LEAFBRUSHES_MANY, "Map has too many leafbrushes");
 
 	out = map->leafbrushes;
 	map->numleafbrushes = count;
 
-	for ( i=0 ; i<count ; i++, in += l->size, out++)
+	for ( i=0 ; i<count ; i++, out++)
 	{
-		*out = CMB_ReadLeafBrush (in);
-		if (*out >= map->numbrushes)
+		*out = BSP_LeafBrush (info, data, i);
+		if (*out < 0 || *out >= map->numbrushes)
 			return CMB_Fail (err, CMB_ERR_LEAFBRUSH_BRUSH, "Map leaf brush %i is not a brush", i);
 	}
 	return CMB_OK;
@@ -441,33 +454,28 @@ static cmbcode_t CMB_LoadLeafBrushes (cmbmap_t *map, const byte *data, const bsp
 CMB_LoadBrushSides
 =================
 */
-static cmbcode_t CMB_LoadBrushSides (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadBrushSides (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
-	int			i, j;
+	int			i;
 	cbrushside_t	*out;
-	const byte	*in;
+	bspbrushside_t	in;
 	int			count;
-	int			num;
 
-	if (!(in = CMB_Lump (data, l, &count, err)))
+	if (!CMB_Lump (data, &info->lumps[LUMP_BRUSHSIDES], &count, err))
 		return err->code;
-
-	// need to save space for box planes
-	if (count > MAX_MAP_BRUSHSIDES)
-		return CMB_Fail (err, CMB_ERR_BRUSHSIDES_MANY, "Map has too many planes");
 
 	out = map->brushsides;	
 	map->numbrushsides = count;
 
-	for ( i=0 ; i<count ; i++, in += l->size, out++)
+	for ( i=0 ; i<count ; i++, out++)
 	{
-		CMB_ReadBrushSide (in, &num, &j);
-		if (num >= map->numplanes)
+		BSP_BrushSide (info, data, i, &in);
+		if (in.planenum < 0 || in.planenum >= map->numplanes)
 			return CMB_Fail (err, CMB_ERR_BRUSHSIDE_PLANE, "Map brush side %i has a bad plane", i);
-		out->plane = &map->planes[num];
-		if (j >= map->numtexinfo)
+		out->plane = &map->planes[in.planenum];
+		if (in.texinfo >= map->numtexinfo)
 			return CMB_Fail (err, CMB_ERR_BRUSHSIDE_TEXINFO, "Bad brushside texinfo");
-		out->surface = j < 0 ? map->nullsurface : &map->surfaces[j];
+		out->surface = in.texinfo < 0 ? map->nullsurface : &map->surfaces[in.texinfo];
 	}
 	return CMB_OK;
 }
@@ -477,8 +485,9 @@ static cmbcode_t CMB_LoadBrushSides (cmbmap_t *map, const byte *data, const bspl
 CMB_LoadAreas
 =================
 */
-static cmbcode_t CMB_LoadAreas (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadAreas (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_AREAS];
 	int			i;
 	carea_t		*out;
 	const byte	*in;
@@ -486,9 +495,6 @@ static cmbcode_t CMB_LoadAreas (cmbmap_t *map, const byte *data, const bsplump_t
 
 	if (!(in = CMB_Lump (data, l, &count, err)))
 		return err->code;
-
-	if (count > MAX_MAP_AREAS)
-		return CMB_Fail (err, CMB_ERR_AREAS_MANY, "Map has too many areas");
 
 	out = map->areas;
 	map->numareas = count;
@@ -515,8 +521,9 @@ static cmbcode_t CMB_LoadAreas (cmbmap_t *map, const byte *data, const bsplump_t
 CMB_LoadAreaPortals
 =================
 */
-static cmbcode_t CMB_LoadAreaPortals (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadAreaPortals (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_AREAPORTALS];
 	int			i;
 	dareaportal_t		*out;
 	const byte	*in;
@@ -525,9 +532,6 @@ static cmbcode_t CMB_LoadAreaPortals (cmbmap_t *map, const byte *data, const bsp
 	if (!(in = CMB_Lump (data, l, &count, err)))
 		return err->code;
 
-	if (count > MAX_MAP_AREAPORTALS)
-		return CMB_Fail (err, CMB_ERR_AREAPORTALS_MANY, "Map has too many area portals");
-
 	out = map->areaportals;
 	map->numareaportals = count;
 
@@ -535,7 +539,7 @@ static cmbcode_t CMB_LoadAreaPortals (cmbmap_t *map, const byte *data, const bsp
 	{
 		out->portalnum = BSP_Int (in + offsetof (dareaportal_t, portalnum));
 		out->otherarea = BSP_Int (in + offsetof (dareaportal_t, otherarea));
-		if (out->portalnum < 0 || out->portalnum >= MAX_MAP_AREAPORTALS)
+		if (out->portalnum < 0 || out->portalnum >= CMB_PortalStates (count))
 			return CMB_Fail (err, CMB_ERR_AREAPORTAL_NUMBER, "Map area portal %i has a bad number", i);
 	}
 	return CMB_OK;
@@ -548,8 +552,9 @@ CMB_LoadVisibility
 The lump as it is, with the cluster count and the table of offsets (one pair per cluster) in native order.
 =================
 */
-static cmbcode_t CMB_LoadVisibility (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadVisibility (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_VISIBILITY];
 	const byte	*in;
 	size_t		at;
 	int			i, j, size, clusters, ofs;
@@ -557,8 +562,6 @@ static cmbcode_t CMB_LoadVisibility (cmbmap_t *map, const byte *data, const bspl
 	if (!(in = CMB_Lump (data, l, &size, err)))
 		return err->code;
 	map->numvisibility = size;
-	if (size > MAX_MAP_VISIBILITY)
-		return CMB_Fail (err, CMB_ERR_VIS_LARGE, "Map has too large visibility lump");
 	if (!size)
 	{
 		CMB_PutInt (map->visibility, 0);
@@ -592,17 +595,15 @@ static cmbcode_t CMB_LoadVisibility (cmbmap_t *map, const byte *data, const bspl
 CMB_LoadEntityString
 =================
 */
-static cmbcode_t CMB_LoadEntityString (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err)
+static cmbcode_t CMB_LoadEntityString (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err)
 {
+	const bsplump_t	*l = &info->lumps[LUMP_ENTITIES];
 	const byte	*in;
 	int			size;
 
 	if (!(in = CMB_Lump (data, l, &size, err)))
 		return err->code;
 	map->numentitychars = size;
-	if (size > MAX_MAP_ENTSTRING)
-		return CMB_Fail (err, CMB_ERR_ENTS_LARGE, "Map has too large entity lump");
-
 	memcpy (map->entitystring, in, size);
 	map->entitystring[size] = 0;
 	return CMB_OK;
@@ -610,49 +611,42 @@ static cmbcode_t CMB_LoadEntityString (cmbmap_t *map, const byte *data, const bs
 
 
 // the lumps of a map in the order they are loaded, each after the ones its indices refer to
-static const struct
+static cmbcode_t (*const cmb_loaders[]) (cmbmap_t *map, const byte *data, const bspinfo_t *info, cmberror_t *err) =
 {
-	int			lump;
-	cmbcode_t	(*load) (cmbmap_t *map, const byte *data, const bsplump_t *l, cmberror_t *err);
-} cmb_loaders[] =
-{
-	{LUMP_TEXINFO, CMB_LoadSurfaces},
-	{LUMP_PLANES, CMB_LoadPlanes},
-	{LUMP_BRUSHSIDES, CMB_LoadBrushSides},
-	{LUMP_BRUSHES, CMB_LoadBrushes},
-	{LUMP_LEAFBRUSHES, CMB_LoadLeafBrushes},
-	{LUMP_AREAPORTALS, CMB_LoadAreaPortals},
-	{LUMP_AREAS, CMB_LoadAreas},
-	{LUMP_VISIBILITY, CMB_LoadVisibility},
-	{LUMP_LEAFS, CMB_LoadLeafs},
-	{LUMP_NODES, CMB_LoadNodes},
-	{LUMP_MODELS, CMB_LoadSubmodels},
-	{LUMP_ENTITIES, CMB_LoadEntityString}
+	CMB_LoadSurfaces, CMB_LoadPlanes, CMB_LoadBrushSides, CMB_LoadBrushes, CMB_LoadLeafBrushes, CMB_LoadAreaPortals,
+	CMB_LoadAreas, CMB_LoadVisibility, CMB_LoadLeafs, CMB_LoadNodes, CMB_LoadSubmodels, CMB_LoadEntityString
 };
 
 /*
 =================
 CMB_Decode
 
-The map file in data, length bytes, loaded into the arrays of map: CMB_OK, or the first refusal in the order the file is
-read, with err saying which and why.
+The map file in data, length bytes, with the header facts info, loaded into the arrays of map: CMB_OK, or the first
+refusal in the order the file is read, with err saying which and why.
 =================
 */
-cmbcode_t CMB_Decode (const byte *data, int length, cmbmap_t *map, cmberror_t *err)
+cmbcode_t CMB_Decode (const byte *data, int length, const bspinfo_t *info, cmbmap_t *map, cmberror_t *err)
 {
-	bspinfo_t	info;
 	cmbcode_t	code;
 	int			i;
 
 	assert (length >= 0 && (data || !length));
-	assert (map && err);
-	if (BSP_ReadHeader (data, length, BSP_IBSP, &info) == BSP_ERR_SHORT)
+	assert (info && map && err);
+	if (length < (int)sizeof (dheader_t))
 		return CMB_FailHeader (err, CMB_ERR_SHORT, 0);
-	if (info.version != BSPVERSION)
-		return CMB_FailHeader (err, CMB_ERR_VERSION, info.version);
+	if (info->version != BSPVERSION)
+		return CMB_FailHeader (err, CMB_ERR_VERSION, info->version);
+	switch (info->layout)
+	{
+	case BSP_IBSP:
+	case BSP_QBSP:
+		break;
+	default:
+		return CMB_Fail (err, CMB_ERR_IDENT, "Map is neither IBSP nor QBSP");
+	}
 
 	for (i=0 ; i<(int)(sizeof (cmb_loaders) / sizeof (cmb_loaders[0])) ; i++)
-		if ((code = cmb_loaders[i].load (map, data, &info.lumps[cmb_loaders[i].lump], err)) != CMB_OK)
+		if ((code = cmb_loaders[i] (map, data, info, err)) != CMB_OK)
 			return code;
 	return CMB_OK;
 }

@@ -20,6 +20,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cmodel.c -- model loading
 
 #define KPLOG_AREA	LA_MAP		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
+
 #include "qcommon.h"
 #include "bsplump.h"
 #include "cmbsp.h"
@@ -29,53 +31,78 @@ int			checkcount;
 char		map_name[MAX_QPATH];
 static bspinfo_t	map_facts;		// the header facts of the file the loaded map was read from
 
+// The collision map's memory, both blocks from malloc and freed when the next map replaces them: the records of the map
+// file, with room after them for the box hull's (CM_AllocRecords), and the visibility rows and the walks' stacks, sized
+// once the records are known (CM_AllocWalks). The arrays below point into them; before the first load there are none.
+static void	*cm_records, *cm_walks;
+static int	cm_records_bytes;		// the records block's size, counted with the walks' block against INT_MAX
+
 int			numbrushsides;
-cbrushside_t map_brushsides[MAX_MAP_BRUSHSIDES];
+cbrushside_t *map_brushsides;
 
 int			numtexinfo;
-static mapsurface_t	map_texinfo_surfaces[MAX_MAP_TEXINFO];
-mapsurface_t	*map_surfaces = map_texinfo_surfaces;
+mapsurface_t	*map_surfaces;
 
 int			numplanes;
-cplane_t	map_planes[MAX_MAP_PLANES+12];		// extra for box hull (CM_InitBoxHull needs 12 planes)
+cplane_t	*map_planes;		// and 12 more for the box hull (CM_InitBoxHull)
 
 int			numnodes;
-cnode_t		map_nodes[MAX_MAP_NODES+12];		// extra for box hull
+cnode_t		*map_nodes;			// and 6 more for the box hull
 
-int			numleafs = 1;	// allow leaf funcs to be called without a map
-cleaf_t		map_leafs[MAX_MAP_LEAFS];
+int			numleafs;
+cleaf_t		*map_leafs;			// and 1 more for the box hull
 int			emptyleaf, solidleaf;
 
 int			numleafbrushes;
-unsigned short	map_leafbrushes[MAX_MAP_LEAFBRUSHES];
+int			*map_leafbrushes;	// and 1 more for the box hull
 
 int			numcmodels;
-cmodel_t	map_cmodels[MAX_MAP_MODELS];
+cmodel_t	*map_cmodels;
 static qboolean	cm_sources_changed;	// the files a map is read from changed: the next load reads the file again
 
 int			numbrushes;
-cbrush_t	map_brushes[MAX_MAP_BRUSHES];
+cbrush_t	*map_brushes;		// and 1 more for the box hull
 
 int			numvisibility;
-byte		map_visibility[MAX_MAP_VISIBILITY];
-dvis_t		*map_vis = (dvis_t *)map_visibility;
+byte		*map_visibility;
+dvis_t		*map_vis;
 
 int			numentitychars;
-char		map_entitystring[MAX_MAP_ENTSTRING + 1];		// and its terminator
+char		*map_entitystring;	// and its terminator
 
-int			numareas = 1;
-carea_t		map_areas[MAX_MAP_AREAS];
+int			numareas;
+carea_t		*map_areas;
 
 int			numareaportals;
-dareaportal_t map_areaportals[MAX_MAP_AREAPORTALS];
+dareaportal_t *map_areaportals;
 
-int			numclusters = 1;
+int			numclusters;
 
 mapsurface_t	nullsurface;
 
 int			floodvalid;
 
-qboolean	portalopen[MAX_MAP_AREAPORTALS];
+qboolean	*portalopen;		// CMB_PortalStates (numareaportals) of them
+
+// the stacks of the walks of the node tree and of the flood, each as deep as the walk can go (cmbsp.h, the trees' depth):
+// a walk pushes only what is still to do on the path from its head node, so it needs no test of room
+typedef struct
+{
+	int			num;			// the node or leaf the far side of a split starts at
+	float		p1f, p2f;		// the fractions of the trace at its start and end
+	vec3_t		p1, p2;			// its start and end
+} cmtrace_t;
+
+typedef struct
+{
+	int			area;			// an area the flood has reached
+	int			next;			// its first area portal still to look at
+} cmflood_t;
+
+static byte			*pvsrow, *phsrow;	// the rows CM_ClusterPVS and CM_ClusterPHS fill: (numclusters + 31) >> 5 words
+static cmtrace_t	*trace_stack;
+static int			*node_stack;	// CM_BoxLeafnums_r and CM_HeadnodeVisible: the second child of a node, still to do
+static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most once
 
 
 cvar_t		*map_noareas;
@@ -102,48 +129,144 @@ int		c_traces, c_brush_traces;
 ===============================================================================
 */
 
-// the arrays the decode writes, and the counts it starts from: what the collision map holds now; and the header facts of
-// the file data, length bytes
-static void CM_BeginDecode (cmbmap_t *map, const byte *data, int length)
+// the records of a lump the decode can write: none for a lump that is not inside the file or not whole (the decode refuses
+// it before it writes), and at least least; least for every lump of the empty map (facts NULL)
+static int64_t CM_LumpRecords (const bspinfo_t *facts, int lump, int least)
 {
-	static int	nodeparents[MAX_MAP_NODES];
+	const bsplump_t	*l;
 
-	BSP_ReadHeader (data, length, BSP_Layout (data, length), &map_facts);
-
-	map->surfaces = map_surfaces;
-	map->planes = map_planes;
-	map->brushsides = map_brushsides;
-	map->brushes = map_brushes;
-	map->leafbrushes = map_leafbrushes;
-	map->areaportals = map_areaportals;
-	map->areas = map_areas;
-	map->visibility = map_visibility;
-	map->leafs = map_leafs;
-	map->nodes = map_nodes;
-	map->models = map_cmodels;
-	map->entitystring = map_entitystring;
-	map->nodeparents = nodeparents;
-	map->nullsurface = &nullsurface;
-	map->numtexinfo = numtexinfo;
-	map->numplanes = numplanes;
-	map->numbrushsides = numbrushsides;
-	map->numbrushes = numbrushes;
-	map->numleafbrushes = numleafbrushes;
-	map->numareaportals = numareaportals;
-	map->numareas = numareas;
-	map->numvisibility = numvisibility;
-	map->numleafs = numleafs;
-	map->numclusters = numclusters;
-	map->numnodes = numnodes;
-	map->numcmodels = numcmodels;
-	map->numentitychars = numentitychars;
-	map->emptyleaf = emptyleaf;
-	map->solidleaf = solidleaf;
+	if (!facts)
+		return least;
+	l = &facts->lumps[lump];
+	return l->inside && l->whole && l->count > least ? l->count : least;
 }
 
-// the counts of the decode, a refused one too, back to the collision map
-static void CM_EndDecode (const cmbmap_t *map)
+typedef struct
 {
+	int64_t		bytes;		// the block so far, each array's start aligned for any record
+	qboolean	fits;		// every count and the total fit an int
+} cmlayout_t;
+
+// the offset of an array of count records of size bytes in the block, counted into the layout
+static size_t CM_Place (cmlayout_t *l, int64_t count, size_t size)
+{
+	size_t	at = (size_t)l->bytes;
+
+	if (count > INT_MAX || !BSP_CountFits ((int)count, (int)size))
+		l->fits = false;
+	else
+		l->bytes += (count * (int64_t)size + 7) & ~(int64_t)7;
+	if (l->bytes > INT_MAX)
+		l->fits = false;
+	return at;
+}
+
+/*
+==================
+CM_AllocMap
+
+The arrays the decode of the file with these facts writes (facts NULL: the empty map's), each with room for the box hull's
+records after the file's, in one zeroed block: map's arrays point into it, and its size is *bytes. NULL when the block
+would pass INT_MAX bytes or cannot be had.
+==================
+*/
+static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
+{
+	cmlayout_t	l = {0, true};
+	size_t		surfaces, planes, brushsides, brushes, leafbrushes, areaportals, areas, visibility, leafs, nodes, parents;
+	size_t		models, entities;
+	byte		*block;
+
+	surfaces = CM_Place (&l, CM_LumpRecords (facts, LUMP_TEXINFO, 0), sizeof (mapsurface_t));
+	planes = CM_Place (&l, CM_LumpRecords (facts, LUMP_PLANES, 0) + 12, sizeof (cplane_t));
+	brushsides = CM_Place (&l, CM_LumpRecords (facts, LUMP_BRUSHSIDES, 0) + 6, sizeof (cbrushside_t));
+	brushes = CM_Place (&l, CM_LumpRecords (facts, LUMP_BRUSHES, 0) + 1, sizeof (cbrush_t));
+	leafbrushes = CM_Place (&l, CM_LumpRecords (facts, LUMP_LEAFBRUSHES, 0) + 1, sizeof (int));
+	areaportals = CM_Place (&l, CM_LumpRecords (facts, LUMP_AREAPORTALS, 0), sizeof (dareaportal_t));
+	areas = CM_Place (&l, CM_LumpRecords (facts, LUMP_AREAS, 1), sizeof (carea_t));
+	visibility = CM_Place (&l, CM_LumpRecords (facts, LUMP_VISIBILITY, sizeof (int)), 1);
+	leafs = CM_Place (&l, CM_LumpRecords (facts, LUMP_LEAFS, 1) + 1, sizeof (cleaf_t));
+	nodes = CM_Place (&l, CM_LumpRecords (facts, LUMP_NODES, 0) + 6, sizeof (cnode_t));
+	parents = CM_Place (&l, CM_LumpRecords (facts, LUMP_NODES, 0), sizeof (int));
+	models = CM_Place (&l, CM_LumpRecords (facts, LUMP_MODELS, 1), sizeof (cmodel_t));
+	entities = CM_Place (&l, CM_LumpRecords (facts, LUMP_ENTITIES, 0) + 1, 1);
+	if (!l.fits || !(block = calloc (1, (size_t)l.bytes)))
+		return NULL;
+	map->surfaces = (mapsurface_t *)(block + surfaces);
+	map->planes = (cplane_t *)(block + planes);
+	map->brushsides = (cbrushside_t *)(block + brushsides);
+	map->brushes = (cbrush_t *)(block + brushes);
+	map->leafbrushes = (int *)(block + leafbrushes);
+	map->areaportals = (dareaportal_t *)(block + areaportals);
+	map->areas = (carea_t *)(block + areas);
+	map->visibility = block + visibility;
+	map->leafs = (cleaf_t *)(block + leafs);
+	map->nodes = (cnode_t *)(block + nodes);
+	map->nodeparents = (int *)(block + parents);
+	map->models = (cmodel_t *)(block + models);
+	map->entitystring = (char *)(block + entities);
+	map->nullsurface = &nullsurface;
+	*bytes = (int)l.bytes;
+	return block;
+}
+
+/*
+==================
+CM_AllocWalks
+
+The visibility rows, the area portal states and the walks' stacks of a decoded map in one zeroed block, which the collision
+map's rows, states and stacks then point into: rows for its clusters (one word at least, for the empty map that may
+follow), the states of its area portals, stacks for the walks of its node trees and of the box hull's chain of six nodes,
+and for the flood through its areas. NULL, with nothing changed, when the block and the map's records (records bytes)
+would pass INT_MAX bytes or it cannot be had.
+==================
+*/
+static byte *CM_AllocWalks (const cmbmap_t *map, int records)
+{
+	cmlayout_t	l = {0, true};
+	int64_t		words = ((int64_t)map->numclusters + 31) >> 5, depth = (map->depth > 6 ? map->depth : 6) + 1;
+	size_t		pvs, phs, states, traces, nodes, floods;
+	byte		*block;
+
+	pvs = CM_Place (&l, words > 1 ? words : 1, 4);
+	phs = CM_Place (&l, words > 1 ? words : 1, 4);
+	states = CM_Place (&l, CMB_PortalStates (map->numareaportals), sizeof (qboolean));
+	traces = CM_Place (&l, depth, sizeof (cmtrace_t));
+	nodes = CM_Place (&l, depth, sizeof (int));
+	floods = CM_Place (&l, map->numareas > 1 ? map->numareas : 1, sizeof (cmflood_t));
+	if (!l.fits || l.bytes + records > INT_MAX || !(block = calloc (1, (size_t)l.bytes)))
+		return NULL;
+	pvsrow = block + pvs;
+	phsrow = block + phs;
+	portalopen = (qboolean *)(block + states);
+	trace_stack = (cmtrace_t *)(block + traces);
+	node_stack = (int *)(block + nodes);
+	flood_stack = (cmflood_t *)(block + floods);
+	return block;
+}
+
+// the collision map becomes the decoded map, its records in the block records of bytes bytes and its rows and stacks in
+// walks (CM_AllocWalks); the blocks of the map it replaces are freed
+static void CM_Adopt (const cmbmap_t *map, byte *records, int bytes, byte *walks)
+{
+	free (cm_records);
+	free (cm_walks);
+	cm_records = records;
+	cm_records_bytes = bytes;
+	cm_walks = walks;
+	map_surfaces = map->surfaces;
+	map_planes = map->planes;
+	map_brushsides = map->brushsides;
+	map_brushes = map->brushes;
+	map_leafbrushes = map->leafbrushes;
+	map_areaportals = map->areaportals;
+	map_areas = map->areas;
+	map_visibility = map->visibility;
+	map_vis = (dvis_t *)map_visibility;
+	map_leafs = map->leafs;
+	map_nodes = map->nodes;
+	map_cmodels = map->models;
+	map_entitystring = map->entitystring;
 	numtexinfo = map->numtexinfo;
 	numplanes = map->numplanes;
 	numbrushsides = map->numbrushsides;
@@ -159,6 +282,71 @@ static void CM_EndDecode (const cmbmap_t *map)
 	numentitychars = map->numentitychars;
 	emptyleaf = map->emptyleaf;
 	solidleaf = map->solidleaf;
+}
+
+/*
+==================
+CM_Decode
+
+The map file data, length bytes, decoded into arrays of its own (and its header facts into map_facts). On CMB_OK they are
+the collision map's; on a refusal, or with *fits false (the arrays could not be had), they are freed and the collision
+map is as it was.
+==================
+*/
+static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qboolean *fits)
+{
+	cmbmap_t	map;
+	cmbcode_t	code = CMB_OK;
+	byte		*records, *walks = NULL;
+	int			bytes;
+
+	BSP_ReadHeader (data, length, BSP_Layout (data, length), &map_facts);
+	memset (&map, 0, sizeof (map));
+	records = CM_AllocMap (&map_facts, &map, &bytes);
+	if (records)
+		code = CMB_Decode (data, length, &map_facts, &map, err);
+	if (records && code == CMB_OK)
+		walks = CM_AllocWalks (&map, bytes);
+	*fits = records && (code != CMB_OK || walks);
+	if (!walks)
+	{
+		free (records);
+		return code;
+	}
+	CM_Adopt (&map, records, bytes, walks);
+	return CMB_OK;
+}
+
+/*
+==================
+CM_EmptyMap
+
+The empty map: one leaf, one cluster and one area, in the arrays of the map it replaces (the arrays of any map have room
+for it), or in a block of its own before any map was loaded
+==================
+*/
+static void CM_EmptyMap (void)
+{
+	cmbmap_t	map;
+	byte		*records, *walks = NULL;
+	int			bytes;
+
+	if (!cm_records)
+	{
+		memset (&map, 0, sizeof (map));
+		records = CM_AllocMap (NULL, &map, &bytes);
+		if (records)
+			walks = CM_AllocWalks (&map, bytes);
+		if (!walks)
+		{
+			free (records);
+			Com_Error (ERR_DROP, "not enough memory for the empty map");
+		}
+		CM_Adopt (&map, records, bytes, walks);
+	}
+	numleafs = 1;
+	numclusters = 1;
+	numareas = 1;
 }
 
 /*
@@ -216,9 +404,9 @@ Loads in the map and all submodels
 cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 {
 	byte			*buf;
-	cmbmap_t		map;
 	cmberror_t		err;
 	cmbcode_t		code;
+	qboolean		fits;
 	int				length;
 	static unsigned	last_checksum;
 
@@ -229,7 +417,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 		*checksum = last_checksum;
 		if (!clientload)
 		{
-			memset (portalopen, 0, sizeof(portalopen));
+			memset (portalopen, 0, CMB_PortalStates (numareaportals) * sizeof (*portalopen));
 			FloodAreaConnections ();
 		}
 		return &map_cmodels[0];		// still have the right version
@@ -244,7 +432,8 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	numcmodels = 0;
 	numvisibility = 0;
 	numentitychars = 0;
-	map_entitystring[0] = 0;
+	if (map_entitystring)
+		map_entitystring[0] = 0;
 	map_name[0] = 0;
 	// the box hull lived in the arrays of the old map: CM_HeadnodeForBox builds it again where the next map ends
 	box_planes = NULL;
@@ -254,9 +443,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 	if (!name || !name[0])
 	{
-		numleafs = 1;
-		numclusters = 1;
-		numareas = 1;
+		CM_EmptyMap ();
 		*checksum = 0;
 		return &map_cmodels[0];			// cinematic servers won't have anything at all
 	}
@@ -268,16 +455,16 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (!buf)
 		Com_Error (ERR_DROP, "Couldn't load %s", name);
 
-	CM_BeginDecode (&map, buf, length);
-	code = CMB_Decode (buf, length, &map, &err);
+	code = CM_Decode (buf, length, &err, &fits);
 	if (code != CMB_ERR_SHORT)
 	{
 		last_checksum = LittleLong (Com_BlockChecksum (buf, length));
 		*checksum = last_checksum;
 	}
-	CM_EndDecode (&map);
 	FS_FreeFile (buf);
 
+	if (!fits)
+		Com_Error (ERR_DROP, "not enough memory for map %s", name);
 	if (code == CMB_ERR_SHORT)
 		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is shorter than a map's header", name);
 	if (code == CMB_ERR_VERSION)
@@ -288,7 +475,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 	CM_InitBoxHull ();
 
-	memset (portalopen, 0, sizeof(portalopen));
+	memset (portalopen, 0, CMB_PortalStates (numareaportals) * sizeof (*portalopen));
 	FloodAreaConnections ();
 
 	strcpy (map_name, name);
@@ -381,13 +568,6 @@ void CM_InitBoxHull (void)
 
 	box_headnode = numnodes;
 	box_planes = &map_planes[numplanes];
-	if (numnodes+6 > MAX_MAP_NODES
-		|| numbrushes+1 > MAX_MAP_BRUSHES
-		|| numleafbrushes+1 > MAX_MAP_LEAFBRUSHES
-		|| numbrushsides+6 > MAX_MAP_BRUSHSIDES
-		|| numplanes+12 > MAX_MAP_PLANES
-		|| numleafs+1 > MAX_MAP_LEAFS)
-		Com_Error (ERR_DROP, "Not enough room for box tree");
 
 	box_brush = &map_brushes[numbrushes];
 	box_brush->numsides = 6;
@@ -441,13 +621,17 @@ CM_HeadnodeForBox
 
 To keep everything totally uniform, bounding boxes are turned into small
 BSP trees instead of being compared directly.
-Before any map has loaded, the hull is built in the empty arrays.
+Before any map has loaded, the hull is built in the empty map's arrays.
 ===================
 */
 int	CM_HeadnodeForBox (vec3_t mins, vec3_t maxs)
 {
 	if (!box_planes)
+	{
+		if (!cm_records)
+			CM_EmptyMap ();
 		CM_InitBoxHull ();
+	}
 
 	box_planes[0].dist = maxs[0];
 	box_planes[1].dist = -maxs[0];
@@ -1252,15 +1436,18 @@ void CM_DecompressVis (byte *in, byte *out)
 	} while (out_p - out < row);
 }
 
-byte	pvsrow[MAX_MAP_LEAFS/8];
-byte	phsrow[MAX_MAP_LEAFS/8];
+// the start of a cluster's compressed row of a kind (DVIS_PVS, DVIS_PHS); NULL with no visibility lump
+static byte *CM_VisRow (int cluster, int kind)
+{
+	return numvisibility ? map_visibility + map_vis->bitofs[cluster][kind] : NULL;
+}
 
 byte	*CM_ClusterPVS (int cluster)
 {
 	if (cluster < 0 || cluster >= numclusters)
 		memset (pvsrow, 0, (numclusters+7)>>3);
 	else
-		CM_DecompressVis (map_visibility + map_vis->bitofs[cluster][DVIS_PVS], pvsrow);
+		CM_DecompressVis (CM_VisRow (cluster, DVIS_PVS), pvsrow);
 	return pvsrow;
 }
 
@@ -1269,7 +1456,7 @@ byte	*CM_ClusterPHS (int cluster)
 	if (cluster < 0 || cluster >= numclusters)
 		memset (phsrow, 0, (numclusters+7)>>3);
 	else
-		CM_DecompressVis (map_visibility + map_vis->bitofs[cluster][DVIS_PHS], phsrow);
+		CM_DecompressVis (CM_VisRow (cluster, DVIS_PHS), phsrow);
 	return phsrow;
 }
 
@@ -1403,7 +1590,7 @@ Writes the portal state to a savegame file
 */
 void	CM_WritePortalState (FILE *f)
 {
-	fwrite (portalopen, sizeof(portalopen), 1, f);
+	fwrite (portalopen, CMB_PortalStates (numareaportals) * sizeof (*portalopen), 1, f);
 }
 
 /*
@@ -1416,7 +1603,7 @@ and recalculates the area connections
 */
 void	CM_ReadPortalState (FILE *f)
 {
-	FS_Read (portalopen, sizeof(portalopen), f);
+	FS_Read (portalopen, CMB_PortalStates (numareaportals) * sizeof (*portalopen), f);
 	FloodAreaConnections ();
 }
 
