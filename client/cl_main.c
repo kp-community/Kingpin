@@ -730,6 +730,7 @@ void CL_ClearState (void)
 	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
 	CL_AnimClear ();
+	KP_ScenePosesClear ();
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
 	CL_CasingsClear ();

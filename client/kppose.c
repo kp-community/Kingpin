@@ -31,6 +31,7 @@ _Static_assert (MAX_ENTITIES <= RPOSE_MAX_REFS, "one reference for each scene en
 static rpose_piece_t	kpp_pieces[RPOSE_MAX_SCENE_PIECES];
 static rpose_t			kpp_poses[RPOSE_MAX_POSES];
 static rpose_ref_t		kpp_refs[RPOSE_MAX_REFS];
+static unsigned short	kpp_entry_ref[MAX_ENTITIES];	// each scene entry's reference plus 1, 0 for none
 static int				kpp_num_pieces, kpp_num_poses, kpp_num_refs;
 
 // each reason for a refusal is printed once in a scene
@@ -119,15 +120,14 @@ int KP_ScenePoseAdd (const kppose_t *pose)
 	return ++kpp_num_poses;
 }
 
-// the entry's reference: the one its anim already is, else a new one (-1 when the table is full)
-static int KPP_EntryReference (const entity_t *ent)
+// the entry's reference: the one it already has, else a new one (-1 when the table is full)
+static int KPP_EntryReference (int index)
 {
-	int		ref = (int)ent->anim - RPOSE_HANDLE;
-
-	if (ref >= 0 && ref < kpp_num_refs)
-		return ref;
+	if (kpp_entry_ref[index])
+		return kpp_entry_ref[index] - 1;
 	if (kpp_num_refs >= RPOSE_MAX_REFS)
 		return -1;
+	kpp_entry_ref[index] = (unsigned short)(kpp_num_refs + 1);
 	return kpp_num_refs++;
 }
 
@@ -147,7 +147,7 @@ int KP_SceneEntityPose (int index, int pose, int first)
 		return KPP_Refuse (__func__, KPP_HANDLE);
 	if (first < 0 || first >= kpp_poses[pose - 1].num_pieces)
 		return KPP_Refuse (__func__, KPP_FIRST);
-	ref = KPP_EntryReference (ent);
+	ref = KPP_EntryReference (index);
 	if (ref < 0)
 		return KPP_Refuse (__func__, KPP_FULL);
 	kpp_refs[ref].pose = pose - 1;
@@ -161,6 +161,7 @@ void KP_ScenePosesClear (void)
 	if (!kpp_num_poses && !kpp_told)
 		return;
 	kpp_num_pieces = kpp_num_poses = kpp_num_refs = 0;
+	memset (kpp_entry_ref, 0, sizeof (kpp_entry_ref));
 	kpp_told = 0;
 }
 

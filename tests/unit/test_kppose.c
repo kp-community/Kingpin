@@ -247,6 +247,34 @@ static void test_entry_posed_twice (void)
 	TEST_CHECK (sent_refs == 1 && sent_ref[0].pose == 1 && sent_ref[0].first == 1);
 }
 
+// an entry unposed (its anim set to 0) and posed again keeps its reference
+static void test_entry_unposed_and_posed_again (void)
+{
+	kppose_t	a = make_pose (2), b = make_pose (2);
+	int			i;
+
+	begin (2);
+	TEST_CHECK (KP_ScenePoseAdd (&a) == 1);
+	TEST_CHECK (KP_ScenePoseAdd (&b) == 2);
+	for (i = 0; i < 300; i++)
+	{
+		scene_ents[0].anim = 0;
+		TEST_CHECK (KP_SceneEntityPose (0, 1 + (i == 299), 1) == 1);
+	}
+	KP_ScenePosesSend ();
+	TEST_CHECK (sent_refs == 1 && sent_ref[0].pose == 1 && sent_ref[0].first == 1);
+
+	begin (2);
+	TEST_CHECK (KP_ScenePoseAdd (&a) == 1);
+	TEST_CHECK (KP_SceneEntityPose (0, 1, 0) == 1);
+	TEST_CHECK (KP_SceneEntityPose (1, 1, 1) == 1);
+	scene_ents[0].anim = 0;
+	TEST_CHECK (KP_SceneEntityPose (0, 1, 0) == 1);
+	KP_ScenePosesSend ();
+	TEST_CHECK (sent_refs == 2);
+	TEST_CHECK (scene_ents[0].anim == RPOSE_HANDLE && scene_ents[1].anim == RPOSE_HANDLE + 1);
+}
+
 static void test_clear (void)
 {
 	kppose_t	pose = make_pose (2);
@@ -292,6 +320,7 @@ TEST_LIST = {
 	{ "copy_semantics", test_copy_semantics },
 	{ "shared_pose", test_shared_pose },
 	{ "entry_posed_twice", test_entry_posed_twice },
+	{ "entry_unposed_and_posed_again", test_entry_unposed_and_posed_again },
 	{ "clear", test_clear },
 	{ "send", test_send },
 	{ NULL, NULL }
