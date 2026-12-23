@@ -42,3 +42,15 @@ cm.trace.many_leaves_1023 0 load ok checksum=529051605
 cm.trace.many_leaves_1023 1 trace ss=1 as=1 fr=00000000 end=45898000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0
 cm.trace.many_leaves_1024 0 load ok checksum=588126720
 cm.trace.many_leaves_1024 1 trace ss=0 as=0 fr=3f800000 end=45898000,00000000,00000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 0 load ok checksum=1077262795
+cm.trace.deep_chain 1 trace ss=0 as=0 fr=3f800000 end=437f8000,43000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 2 trace ss=0 as=0 fr=3f800000 end=3f000000,43000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 3 trace ss=0 as=0 fr=3f800000 end=437f8000,43000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 4 trace ss=0 as=0 fr=3f800000 end=3f000000,43000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 5 trace ss=0 as=0 fr=3effe000 end=42ffe020,43000000,3d000000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="gen/floor" sf=0 sv=0 ct=1 ent=0
+cm.trace.deep_chain 6 trace ss=0 as=0 fr=3effe000 end=43000ff0,43000000,3d000000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="gen/floor" sf=0 sv=0 ct=1 ent=0
+cm.trace.deep_chain 7 trace ss=0 as=0 fr=3e9fe000 end=42a04020,43000000,41c04000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="gen/floor" sf=0 sv=0 ct=1 ent=0
+cm.trace.deep_chain 8 trace ss=0 as=0 fr=3e9fe000 end=432fdff0,43000000,41c04000 pn=00000000,00000000,3f800000 pd=00000000 pt=2 ps=0 pr=0000:0:0:0000 sn="gen/floor" sf=0 sv=0 ct=1 ent=0
+cm.trace.deep_chain 9 trace ss=0 as=0 fr=3f800000 end=43000000,43000000,42800000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 10 trace ss=0 as=0 fr=3f800000 end=43000000,43000000,41000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=0 ent=0
+cm.trace.deep_chain 11 trace ss=1 as=1 fr=00000000 end=43000000,43000000,41000000 pn=00000000,00000000,00000000 pd=00000000 pt=0 ps=0 pr=0000:0:0:0000 sn="" sf=0 sv=0 ct=1 ent=0

@@ -20,6 +20,7 @@ import hashlib
 import struct
 from collections.abc import Iterator
 
+from gen import bsp as gen_bsp
 from loaders.cases import Case, Query, ctrace
 from loaders.formats import bsp
 from loaders.formats import cmworld as w
@@ -336,9 +337,42 @@ def count_cases() -> Iterator[Case]:
         )
 
 
+def row_rooms(rooms: int) -> bsp.Bsp:
+    """many_areas (tests/replay/gen/bsp.py): rooms in a row, room k in area k + 1; portal p joins areas p and p + 1, and
+    each area lists the portal to the area before it, then the one to the area after it"""
+    return bsp.parse(gen_bsp.many_areas(rooms))
+
+
+def long_cases() -> Iterator[Case]:
+    rooms = 255  # 256 areas
+    every = range(1, rooms)
+    yield ctrace(
+        "cm.ar.long_flood",
+        "CM-AR-1",
+        f"{rooms} rooms in a row, each its own area, joined by doors with area portals: with every portal open one "
+        "flood goes from the first room to the last; closing the middle one splits the row there, opening it again "
+        "joins it",
+        row_rooms(rooms),
+        [
+            *(portal(p) for p in every),
+            conn(1, rooms, want=True),
+            bits(1, 32, "fe" + "ff" * 31),
+            bits(rooms, 32, "fe" + "ff" * 31),
+            portal(128, 0),
+            conn(1, 128, want=True),
+            conn(1, 129, want=False),
+            conn(129, rooms, want=True),
+            bits(129, 32, "00" * 16 + "fe" + "ff" * 15),
+            portal(128),
+            conn(1, rooms, want=True),
+        ],
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from flood_cases()
     yield from shape_cases()
     yield from bit_cases()
     yield from file_cases()
     yield from count_cases()
+    yield from long_cases()

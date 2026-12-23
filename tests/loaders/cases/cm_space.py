@@ -19,6 +19,7 @@ import random
 from collections.abc import Iterator
 from fractions import Fraction
 
+from gen import bsp as gen_bsp
 from loaders.cases import Case, Query, ctrace
 from loaders.cases.cm_trace import room_case
 from loaders.formats import bsp
@@ -229,7 +230,87 @@ def edge_cases() -> Iterator[Case]:
     )
 
 
+CHAIN = 1500  # the cuts of the deep chain the walks are pinned on: deep enough for a walk's stack to matter
+WALLS = 6  # deep_chain's walls are nodes 0 to 5 (the floor first); cut i is node WALLS + i, its back slab leaf 1 + i
+INSIDE = ((120, 120, 56), (136, 136, 72))  # the y and z of a box well inside the room
+
+
+def chain(depth: int = CHAIN) -> bsp.Bsp:
+    """deep_chain (tests/replay/gen/bsp.py): a room 256 units wide cut along x by `depth` planes, each cut's front child
+    the next cut and its back child a slab, the last cut's front child the last slab, leaf 1 + depth; leaf 0 is the
+    solid leaf outside the room, which holds the floor's brush"""
+    return bsp.parse(gen_bsp.deep_chain(depth))
+
+
+def chain_leafs(b: bsp.Bsp, lo: float, hi: float, n: int, *, floor: bool = False) -> dict[str, str]:
+    """the answer of the leaves of a box from x lo to hi inside the deep chain's room (floor: also across the floor). At
+    a cut the box is wholly in front of the walk goes on to the next cut, at one it is wholly behind it ends in that
+    cut's slab, and at one it spans it lists the front first: so the slab the path ends in comes first, then the slabs
+    of the spanned cuts from the last to the first, then (floor) leaf 0, which the floor's node left; at most n"""
+    cuts = [b.planes[node.planenum].dist for node in b.nodes[WALLS:]]
+    pending: list[int] = [0] if floor else []
+    top = 0 if floor else -1
+    end = 1 + len(cuts)
+    for i, cut in enumerate(cuts):
+        if cut <= lo:
+            continue
+        if cut >= hi:
+            end = 1 + i
+            break
+        if top == -1:
+            top = WALLS + i
+        pending.append(1 + i)
+    listed = [end, *reversed(pending)][:n]
+    return {"n": str(len(listed)), "top": str(top), "list": ",".join(map(str, listed)) or "-"}
+
+
+def chain_box(lo: float, hi: float, *, floor: bool = False) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """a box from x lo to hi, inside the room in y and z (floor: from below the floor)"""
+    return (lo, INSIDE[0][1], -8 if floor else INSIDE[0][2]), (hi, INSIDE[1][1], INSIDE[1][2])
+
+
+def chain_cases() -> Iterator[Case]:
+    b = chain()
+    last = WALLS + CHAIN - 1
+    boxes = [
+        (0.25, 2.5, 16, False),  # a few slabs at the near end
+        (253.5, 255.75, 16, False),  # a few at the far end, past every cut but the last ones
+        (0.25, 40.0, 1100, False),  # many slabs from the near end
+        (216.0, 255.75, 1100, False),  # many from the far end
+        (0.25, 255.75, 1100, False),  # every slab: the list is full before the walk ends
+        (0.25, 255.75, 0, False),  # no room at all
+        (100.0, 140.0, 1100, True),  # across the floor too: leaf 0 last
+        (0.25, 255.75, 1100, True),  # every slab and the floor: leaf 0 does not fit
+    ]
+    yield ctrace(
+        "cm.bl.deep_chain",
+        "CM-BL-2",
+        f"the leaves of boxes in a room cut by {CHAIN} parallel planes, each node's back child a slab and its front "
+        "child the next node: from the near end, the far end, across many slabs (the walk keeps a cut's slab for "
+        "later at every cut it spans) and across all of them (the list is full first), and across the floor",
+        b,
+        [
+            Query(q.leafs(*chain_box(lo, hi, floor=fl), n=n), chain_leafs(b, lo, hi, n, floor=fl))
+            for lo, hi, n, fl in boxes
+        ],
+    )
+    yield ctrace(
+        "cm.hv.deep_chain",
+        "CM-HV-2",
+        f"the head node test on the room cut by {CHAIN} planes, where every slab is in cluster 0 and leaf 0 in none: "
+        "from the root and from the first and the last cut, with cluster 0 clear (every leaf is looked at) and set "
+        "(the first leaf the walk reaches is the last slab)",
+        b,
+        [
+            Query(f"hvis {head} {row}", {"vis": vis})
+            for head in (0, WALLS, last)
+            for row, vis in (("00", "0"), ("01", "1"))
+        ],
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from leaf_cases()
     yield from box_cases()
     yield from edge_cases()
+    yield from chain_cases()

@@ -20,6 +20,7 @@ oddities are pinned as the engine has them today."""
 from collections.abc import Iterator, Sequence
 
 from loaders.cases import Case, Query, ctrace
+from loaders.cases.cm_space import CHAIN, chain
 from loaders.cases.cm_trace import BOX, SOLID_MASK, fr, hit, inside, lined, stuck, trace
 from loaders.formats import cmquery as q
 from loaders.formats import cmworld as w
@@ -226,8 +227,40 @@ def many_cases() -> Iterator[Case]:
         )
 
 
+def chain_cases() -> Iterator[Case]:
+    stand = ((-16, -16, -24), (16, 16, 32))
+    near, far = (0.5, 128, 64), (255.5, 128, 64)
+    near_low, far_low = (0.5, 128, -64), (255.5, 128, -64)
+    floor_hit = {"ss": "0", "as": "0", "pt": "2", "ct": "1"}  # the floor's brush, its top face on the plane z = 0
+    yield ctrace(
+        "cm.trace.deep_chain",
+        "CM-TR-B1",
+        f"sweeps through a room cut along x by {CHAIN} planes, with no brush but the floor: along the cuts from either "
+        "end (nothing hit; from the far end every cut leaves its slab for later), and down across them to the floor "
+        "from either end (the floor's leaf is the last the walk reaches): a point at 2047/4096 of the way, a standing "
+        "box at 1279/4096 (its bottom 24 below the point)",
+        chain(),
+        [
+            Query(trace(near, far), q.nohit(far)),
+            Query(trace(far, near), q.nohit(near)),
+            Query(trace(near, far, stand), q.nohit(far)),
+            Query(trace(far, near, stand), q.nohit(near)),
+            Query(trace(near, far_low), {**floor_hit, "fr": fr(2047, 4096)}),
+            Query(trace(far, near_low), {**floor_hit, "fr": fr(2047, 4096)}),
+            Query(trace(near, far_low, stand), {**floor_hit, "fr": fr(1279, 4096)}),
+            Query(trace(far, near_low, stand), {**floor_hit, "fr": fr(1279, 4096)}),
+            Query(trace((128, 128, 64), (128, 128, 64), ((-120, -16, -16), (120, 16, 16))), q.nohit((128, 128, 64))),
+            # across most of the slabs and into the floor: the floor's leaf comes after every slab the box spans,
+            # past the 1,024 leaves the position test lists, so the box is not found in the floor
+            Query(trace((128, 128, 8), (128, 128, 8), ((-120, -16, -16), (120, 16, 16))), q.nohit((128, 128, 8))),
+            Query(trace((128, 128, 8), (128, 128, 8), ((-8, -16, -16), (8, 16, 16))), inside((128, 128, 8), 1)),
+        ],
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from wedge_cases()
     yield from split_cases()
     yield from quirk_cases()
     yield from many_cases()
+    yield from chain_cases()
