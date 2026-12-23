@@ -13,44 +13,27 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the server's side of the extension interface (server/sv_ext.c, KP-RFC 0002): the names the registry
-// takes and refuses, the exchange with a module's GetGameExtensionBase, GetExtension's rules (an unknown name, a name
-// with no end within 64 bytes, the same pointer for the same name, no table after a decline or after ShutdownGame) and
-// the one line the server prints about a table it rejects. The module is written here, and the fake
-// Sys_GetGameExtensionBase offers its entry point
+// takes and refuses, the call of a module's SetGameExtensions, and GetExtension's rules (an unknown name, a name with
+// no end within 64 bytes, the same pointer for the same name, no table after ShutdownGame). The module is written
+// here, and the fake Sys_GetGameExtensionEntry offers its entry point
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
 #include "../../game/kp_ext.h"
 
-static const char	registered[] = "KP_COLLISION_V1";	// the name each case of the exchange registers
+static const char	registered[] = "KP_COLLISION_V1";	// the name Start registers
 
 // ---- the module ----
 
-// the server's GetExtension, as the module got it
-static const void			*(KP_EXT_CALL *module_get) (const char *name);
-static const kp_game_base_t	*module_answer;		// what the module returns (NULL: it declines)
-static int					module_calls;		// of its GetGameExtensionBase
-static const void			*module_found;		// what it looked up during the exchange
+static kp_get_extension_t	module_get;		// the server's GetExtension, as the module got it
+static int					module_calls;	// of its SetGameExtensions
+static const void			*module_found;	// what it looked up from inside SetGameExtensions
 
-static const kp_game_base_t	valid_base = { sizeof(kp_game_base_t), KP_EXT_SPEC_VERSION };
-static const kp_game_base_t	small_base = { sizeof(kp_game_base_t) - 4, KP_EXT_SPEC_VERSION };
-static const kp_game_base_t	other_version_base = { sizeof(kp_game_base_t), KP_EXT_SPEC_VERSION + 1 };
-static const struct
-{
-	kp_game_base_t	base;
-	uint32_t		member_of_a_later_revision;
-} large_base = { { sizeof(large_base), KP_EXT_SPEC_VERSION }, 1 };
-
-// the checks KP-RFC 0002, Section 3.4 asks of a module, then a lookup during the exchange
-static const kp_game_base_t *KP_EXT_CALL GetGameExtensionBase (const kp_engine_base_t *engine)
+static void KP_EXT_CALL SetGameExtensions (kp_get_extension_t GetExtension)
 {
 	module_calls++;
-	if (!engine || engine->struct_size < sizeof(kp_engine_base_t) || engine->spec_version != KP_EXT_SPEC_VERSION
-		|| !engine->GetExtension)
-		return NULL;
-	module_get = engine->GetExtension;
-	module_found = module_get (registered);
-	return module_answer;
+	module_get = GetExtension;
+	module_found = GetExtension (registered);
 }
 
 // ---- the server ----
@@ -68,13 +51,11 @@ static int Registers (const char *name)
 	return 1;
 }
 
-// a load of the module, which answers base (NULL: it declines)
-static void Exchange (const kp_game_base_t *base)
+// a load of the module
+static void Load (void)
 {
-	module_answer = base;
 	module_get = NULL;
 	module_found = NULL;
-	fake_log[0] = 0;
 	SV_GameExtensionsInit ();
 }
 
@@ -83,16 +64,8 @@ static void Start (void)
 {
 	Fake_Reset ();
 	module_calls = 0;
-	fake_game_extension_base = GetGameExtensionBase;
+	fake_game_extension_entry = SetGameExtensions;
 	TEST_ASSERT (Registers (registered));
-}
-
-// one line printed, which names the reason
-static int OneLine (const char *reason)
-{
-	const char	*end = strchr (fake_log, '\n');
-
-	return strstr (fake_log, "extension table is not used") && strstr (fake_log, reason) && end && !end[1];
 }
 
 // ---- the names ----
@@ -146,7 +119,7 @@ static void test_name_length (void)
 	TEST_CHECK (strlen (longest) == KP_EXT_NAME_BYTES - 1 && Registers (longest));
 	snprintf (name, sizeof(name), "KP_%s_FOOBARBAR_V1", body);
 	TEST_CHECK (strlen (name) == KP_EXT_NAME_BYTES && !Registers (name));
-	Exchange (&valid_base);
+	Load ();
 	TEST_ASSERT (module_get != NULL);
 	TEST_CHECK (module_get (longest) != NULL);
 }
@@ -187,33 +160,33 @@ static void test_registry_full (void)
 static void test_register_while_loaded (void)
 {
 	Start ();
-	Exchange (&valid_base);
-	TEST_CHECK (!Registers ("KP_LATE_V1") && strstr (fake_error_text, "while a game library holds the server's table"));
+	Load ();
+	TEST_CHECK (!Registers ("KP_LATE_V1") && strstr (fake_error_text, "while a game library is loaded"));
 	SV_GameExtensionsShutdown ();
 	TEST_CHECK (Registers ("KP_LATE_V1"));
 }
 
-// ---- the exchange ----
+// ---- the loads ----
 
-// a Kingpin 1.21 module, or none: nothing is called, nothing is printed
+// a Kingpin 1.21 module: nothing is called, and the registry is closed while it is loaded, as for any other
 static void test_no_entry_point (void)
 {
 	Start ();
-	fake_game_extension_base = NULL;
-	Exchange (&valid_base);
-	TEST_CHECK (module_calls == 0 && !fake_log[0]);
+	fake_game_extension_entry = NULL;
+	Load ();
+	TEST_CHECK (module_calls == 0);
+	TEST_CHECK (!Registers ("KP_LATE_V1"));
 }
 
-// a valid table: the module looks extensions up from the exchange until the shutdown
-static void test_valid_table (void)
+// one call before Init: the module looks extensions up from inside it until the shutdown
+static void test_lookups (void)
 {
 	char		unterminated[KP_EXT_NAME_BYTES], longest[KP_EXT_NAME_BYTES];
 	const void	*table;
 
 	Start ();
-	Exchange (&valid_base);
+	Load ();
 	TEST_ASSERT (module_calls == 1 && module_get);
-	TEST_CHECK (!fake_log[0]);
 	TEST_CHECK (module_found != NULL);
 	table = module_get (registered);
 	TEST_CHECK (table == module_found);
@@ -230,49 +203,14 @@ static void test_valid_table (void)
 	TEST_CHECK (!module_get (registered));
 }
 
-// a table larger than this revision's is valid
-static void test_larger_table (void)
-{
-	Start ();
-	Exchange (&large_base.base);
-	TEST_CHECK (!fake_log[0]);
-	TEST_CHECK (module_get (registered) != NULL);
-}
-
-// the module declines: no table, nothing printed
-static void test_decline (void)
-{
-	Start ();
-	Exchange (NULL);
-	TEST_ASSERT (module_calls == 1 && module_get);
-	TEST_CHECK (module_found != NULL);	// it could look up during the exchange
-	TEST_CHECK (!fake_log[0]);
-	TEST_CHECK (!module_get (registered));
-}
-
-// a table the server rejects: one line saying why, and no table
-static void test_rejected_tables (void)
-{
-	Start ();
-	Exchange (&small_base);
-	TEST_CHECK (OneLine ("size"));
-	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (!module_get (registered));
-	Exchange (&other_version_base);
-	TEST_CHECK (OneLine ("spec_version"));
-	TEST_MSG ("%s", fake_log);
-	TEST_CHECK (!module_get (registered));
-}
-
-// each load repeats the exchange: after a shutdown or a rejected table, the next load gives the table again
+// each load calls SetGameExtensions once more: after a shutdown the next load gives the table again
 static void test_reload (void)
 {
 	Start ();
-	Exchange (&valid_base);
+	Load ();
 	SV_GameExtensionsShutdown ();
-	Exchange (&small_base);
-	Exchange (&valid_base);
-	TEST_CHECK (module_calls == 3);
+	Load ();
+	TEST_CHECK (module_calls == 2);
 	TEST_CHECK (module_get (registered) != NULL);
 }
 
@@ -285,10 +223,7 @@ TEST_LIST = {
 	{ "registry_full", test_registry_full },
 	{ "register_while_loaded", test_register_while_loaded },
 	{ "no_entry_point", test_no_entry_point },
-	{ "valid_table", test_valid_table },
-	{ "larger_table", test_larger_table },
-	{ "decline", test_decline },
-	{ "rejected_tables", test_rejected_tables },
+	{ "lookups", test_lookups },
 	{ "reload", test_reload },
 	{ NULL, NULL }
 };

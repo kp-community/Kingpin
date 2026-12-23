@@ -99,14 +99,14 @@ void Sys_UnloadGame (void)
 	game_library = NULL;
 }
 
-kp_get_game_extension_base_t Sys_GetGameExtensionBase (void)
+kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)
 {
-	kp_get_game_extension_base_t	get;
+	kp_set_game_extensions_t	set;
 
 	if (!game_library)
 		return NULL;
-	*(void **)&get = dlsym (game_library, KP_GET_GAME_EXTENSION_BASE_NAME);
-	return get;
+	*(void **)&set = dlsym (game_library, KP_SET_GAME_EXTENSIONS_NAME);
+	return set;
 }
 
 struct game_export_s *Sys_GetGameAPI (struct game_import_s *parms)

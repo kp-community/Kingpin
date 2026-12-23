@@ -1002,7 +1002,7 @@ void	Sys_UnloadGame (void);
 struct game_export_s	*Sys_GetGameAPI (struct game_import_s *parms);
 // loads the game dll and calls the api init function
 // the extension entry point of the game library Sys_GetGameAPI loaded (game/kp_ext.h), NULL if it has none
-kp_get_game_extension_base_t	Sys_GetGameExtensionBase (void);
+kp_set_game_extensions_t	Sys_GetGameExtensionEntry (void);
 
 char	*Sys_ConsoleInput (void);
 const char	*Sys_LogDir (void);		// the folder of the log file and of crash/

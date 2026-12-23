@@ -28,16 +28,10 @@ foreach(_scenario IN LISTS _scenarios)
 endforeach()
 # join_leave against the stub game loaded as a game library: the same hashes as with the stub game linked in. The
 # library is also the probe of the extension interface (KP-RFC 0002): kphost registers a test extension, the library's
-# Init ends the scenario if a lookup gave a wrong answer, and the exchange changes nothing the scenario sees, whether
-# the library answers a valid base table, a larger one (KP_EXTPROBE=large) or declines (KP_EXTPROBE=decline)
-set(_extprobe_game_library "KP_EXTPROBE=unset:")
-set(_extprobe_extension_large "KP_EXTPROBE=set:large")
-set(_extprobe_extension_decline "KP_EXTPROBE=set:decline")
-foreach(_test game_library extension_large extension_decline)
-	add_test(NAME server.${_test}
-		COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/out/${_test}" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
-			--only join_leave --game-library $<TARGET_FILE:kpgame>)
-	set_tests_properties(server.${_test} PROPERTIES ENVIRONMENT_MODIFICATION "${_extprobe_${_test}}"
-		FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)
-endforeach()
+# Init ends the scenario if a lookup gave a wrong answer, and SetGameExtensions changes nothing the scenario sees
+add_test(NAME server.game_library
+	COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/out/game_library" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"
+		--only join_leave --game-library $<TARGET_FILE:kpgame>)
+set_tests_properties(server.game_library PROPERTIES ENVIRONMENT_MODIFICATION "KP_EXTPROBE=unset:"
+	FIXTURES_REQUIRED host_data LABELS "server;generated" TIMEOUT 60)

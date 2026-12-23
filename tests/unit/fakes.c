@@ -28,7 +28,7 @@ int				fake_module_calling = -1;
 void			(*fake_detach) (int module);
 int				fake_detach_count;
 int				fake_frame;
-kp_get_game_extension_base_t	fake_game_extension_base;
+kp_set_game_extensions_t	fake_game_extension_entry;
 unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
@@ -51,7 +51,7 @@ void Fake_Reset (void)
 	fake_error_armed = 0;
 	fake_module_calling = -1;
 	fake_frame = 0;
-	fake_game_extension_base = NULL;
+	fake_game_extension_entry = NULL;
 	memset (kplog_max, 0, sizeof(kplog_max));		// the log off: a test turns an area on
 	memset (fake_cvars, 0, sizeof(fake_cvars));
 	fake_cvar_count = 0;
@@ -207,9 +207,9 @@ cvar_t *Cvar_Get (char *var_name, char *value, int flags)
 
 // ---- the game library: the extension entry point the test gives it ----
 
-kp_get_game_extension_base_t Sys_GetGameExtensionBase (void)
+kp_set_game_extensions_t Sys_GetGameExtensionEntry (void)
 {
-	return fake_game_extension_base;
+	return fake_game_extension_entry;
 }
 
 // ---- the clock ----
