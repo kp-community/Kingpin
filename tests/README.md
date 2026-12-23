@@ -667,7 +667,7 @@ those of an earlier run. A value the log does not have is `-`.
 | `kpnp_effects` | sounds from an entity, from the player and at a position; a temporary entity; muzzle flashes |
 | `kpnp_hud` | prints of each level, centre prints, the layout, the inventory, the stats, the status bar, a chat line, configuration strings set during the level |
 | `kpnp_stuff` | a stuffed message: the say comes back as chat, the bind and the exec are discarded with a line, the sound is registered (no twin: protocol 32's client runs the bind and the exec) |
-| `kpnp_print_spoof` | a refusal print from another address while the client connects (`host_spoof`): the text is shown and the client enters the game over KPNP |
+| `kpnp_print_spoof` | a refusal print from another address while the client connects (`host_spoof`): the text is shown and the client enters the game over KPNP (no twin: such a print in the frame the client enters comes before the server's over protocol 32 and after it over KPNP) |
 | `kpnp_rcon` | an rcon command on a KPNP connection reaches the server and its output comes back |
 | `kpnp_table_bound` | the client's bound on a server's table: from the second level on the server declares `kp.models` wider than the client holds (`host_kpnp_widen`); the client refuses the level with a line and leaves (no twin) |
 | `kpnp_sound_pitch` | the client's bound on a sound's pitch: a voice sound of a few samples with the time offset -0.00001 (`voice_test`) is played unpitched |

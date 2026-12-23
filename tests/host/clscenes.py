@@ -3698,11 +3698,10 @@ def kpnp_print_spoof() -> Scene:
     """A refusal print arrives from an address other than the server's while the client is connecting (host_spoof, a
     command of the host that puts a connectionless datagram in the client's queue from the given address; the first
     log shows its print between the connect and the server's answer): the text is shown and the attempt goes on, so
-    the client enters the game over KPNP."""
-    s = new_kpnp(kpnp_print_spoof)
-    # the attempt is open in frame 2; the others show the print does no harm before or after it (none later: a print
-    # from frame 5 on meets the server's "entered the game" in an order the two protocols do not share)
-    for frame in range(1, 5):
+    the client enters the game over KPNP. No twin: a print from another address in the frame the client enters comes
+    before the server's "entered the game" over protocol 32 and after it over KPNP."""
+    s = new_kpnp(kpnp_print_spoof, twin=False)
+    for frame in range(1, 7):  # the attempt is open in frame 2; the others show the print does no harm before or after
         s.cl(frame, 'host_spoof 127.0.0.1:27999 print "Server is full"')
     s.prints.append("Server is full")
     s.never += ["The server refused the connection.", "The server's answer cannot be used with KPNP"]
