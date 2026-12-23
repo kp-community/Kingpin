@@ -114,12 +114,13 @@ add_test(NAME host.dedicated_console
 		--game-library $<TARGET_FILE:kpgame> --game "${_work}/game" --out "${_work}/out/dedicated" ${_ded_sanitizer})
 set_tests_properties(host.dedicated_console PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated" TIMEOUT 180)
 # a level's files fetched over KPNP (kpnpdl.py): the engine program as a dedicated server with the stub game and as a
-# client with the null renderer, on generated content; no retail data
+# client with the null renderer, on generated content; no retail data. About three minutes in a release build; the
+# sanitizer builds take several times that
 if(KP_KPNP_DIR)
 	add_test(NAME host.kpnp_download
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kpnpdl.py" --generated --kingpin $<TARGET_FILE:kingpin>
 			--renderer $<TARGET_FILE:ref_null> --game-library $<TARGET_FILE:kpgame> --out "${_work}/out/kpnpdl")
-	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 600 SKIP_RETURN_CODE 77)
+	set_tests_properties(host.kpnp_download PROPERTIES LABELS "host;generated" TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endif()
 add_test(NAME host.casepath_threads COMMAND kphost --home "${_work}/casepath" --casepath-test)
 set_tests_properties(host.casepath_threads PROPERTIES LABELS "host;generated" TIMEOUT 120)
