@@ -565,6 +565,8 @@ void CM_InitBoxHull (void)
 	cplane_t	*p;
 	cbrushside_t	*s;
 
+	if (!cm_records)
+		CM_EmptyMap ();		// no map was loaded: the empty map's arrays
 	box_headnode = numnodes;
 	box_planes = &map_planes[numplanes];
 
@@ -626,11 +628,7 @@ Before any map has loaded, the hull is built in the empty map's arrays.
 int	CM_HeadnodeForBox (vec3_t mins, vec3_t maxs)
 {
 	if (!box_planes)
-	{
-		if (!cm_records)
-			CM_EmptyMap ();
 		CM_InitBoxHull ();
-	}
 
 	box_planes[0].dist = maxs[0];
 	box_planes[1].dist = -maxs[0];

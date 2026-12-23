@@ -110,7 +110,6 @@ static cmbcode_t CMB_LoadSubmodels (cmbmap_t *map, const byte *data, const bspin
 
 	if (!(in = CMB_Lump (data, l, &count, err)))
 		return err->code;
-
 	if (count < 1)
 		return CMB_Fail (err, CMB_ERR_MODELS_NONE, "Map with no models");
 	if (count > MAX_MAP_MODELS)
@@ -313,6 +312,19 @@ static cmbcode_t CMB_LoadBrushes (cmbmap_t *map, const byte *data, const bspinfo
 	return CMB_OK;
 }
 
+// leaf i of the file: the fields the collision map keeps
+static void CMB_ReadLeaf (const bspinfo_t *info, const byte *data, int i, cleaf_t *out)
+{
+	bspleaf_t	in;
+
+	BSP_Leaf (info, data, i, &in);
+	out->contents = in.contents;
+	out->cluster = in.cluster;
+	out->area = in.area;
+	out->firstleafbrush = in.firstleafbrush;
+	out->numleafbrushes = in.numleafbrushes;
+}
+
 // leaf 0 is solid, and the first leaf from 1 with no contents is the empty leaf
 static cmbcode_t CMB_CheckSpecialLeafs (cmbmap_t *map, cmberror_t *err)
 {
@@ -344,7 +356,6 @@ static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bspinfo_t
 {
 	int			i;
 	cleaf_t		*out;
-	bspleaf_t	in;
 	int			count;
 	
 	if (!CMB_Lump (data, &info->lumps[LUMP_LEAFS], &count, err))
@@ -359,12 +370,7 @@ static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bspinfo_t
 
 	for ( i=0 ; i<count ; i++, out++)
 	{
-		BSP_Leaf (info, data, i, &in);
-		out->contents = in.contents;
-		out->cluster = in.cluster;
-		out->area = in.area;
-		out->firstleafbrush = in.firstleafbrush;
-		out->numleafbrushes = in.numleafbrushes;
+		CMB_ReadLeaf (info, data, i, out);
 		// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow
 		if (out->cluster < -1 || out->cluster > INT_MAX - 32 || out->area < 0 || out->area >= map->numareas
 			|| out->firstleafbrush < 0 || out->numleafbrushes < 0
