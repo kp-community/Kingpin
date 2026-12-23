@@ -34,6 +34,7 @@ See the GNU General Public License for more details.
 //   cache         a file hashed again                    unchanged; other bytes, same identity     hash_cache_hit
 //                 its length or time changed             hashed again                              hash_cache_invalid
 //                 no file                                false                                     hash_missing
+#include <limits.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <time.h>
