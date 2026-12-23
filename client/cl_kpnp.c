@@ -27,6 +27,8 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	CLK_MAX_BYTES		(1024 * 1024)		// the tables' and the manifest's share of the level's memory
 #define	CLK_ARENA_BUDGET	(16 * 1024 * 1024)	// the level's memory: tables, classes and the snapshots kept
 #define	CLK_VERSION			1					// the KPNP version the connect word offers
+#define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
+#define	CLK_RESUME_FRAME	(1024 * 1024)		// and at most this many a frame
 
 static struct
 {
@@ -36,6 +38,16 @@ static struct
 	qboolean		cleared;		// "not sent over KPNP" has been said this level
 	qboolean		entered;		// the level's map is loaded and its ENTER sent: its snapshots can be read
 	kpnp_level_serial	held;		// the READY of a level that waits for its fetches; 0: none
+	kpnp_file_answer	*answers;	// the level's file answers, in order; from answered on the library has not taken them
+	int				num_answers, answered, max_answers;
+	struct
+	{
+		qboolean			on;		// a FILE_RESUME's held bytes are being given back
+		kpnp_level_serial	serial;
+		kpnp_entry_ix		entry;
+		int					from, given;
+		int					piece;	// the bytes in clk_piece the library has not taken yet
+	} resume;
 	netkpnp_clock_t	clock;
 	char			userinfo[KPNP_USERINFO_MAX + 1];	// the user information the library has not yet taken
 	char			console[KPNP_COMMAND_TEXT_MAX + 1];	// the console command it has not yet taken
@@ -48,6 +60,7 @@ static struct
 
 static cvar_t			*cl_kpnp;
 static byte				clk_legacy[CLK_MAX_MESSAGE];	// the LEGACY unit being parsed, copied out of the library's span
+static byte				clk_piece[CLK_RESUME_PIECE];	// a piece of a resumed fetch's held bytes
 
 /*
 ==============================================================================
@@ -86,6 +99,7 @@ static void CLK_Limits (kpnp_limits *l)
 static void CLK_Destroy (void)
 {
 	kpnp_client_destroy (clk.client);
+	free (clk.answers);
 	memset (&clk, 0, sizeof(clk));
 }
 
@@ -268,6 +282,7 @@ static void CLK_Closed (const kpnp_ev_closed *c)
 		SCR_BeginLoadingPlaque ();
 		Com_DPrintf ("Server disconnected, reconnecting\n");
 		cl_log_reconnect = 1;
+		CL_FilesEnd ();
 		CLK_Destroy ();
 		cls.state = ca_connecting;
 		cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
@@ -313,8 +328,8 @@ static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 	return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
 }
 
-// the level is loaded here, whatever the protocol: its map must be installed (nothing is downloaded over KPNP), and the
-// same as the server's
+// the level is loaded here, with the paths of its fetched and stored files tied: its map must be found, installed or
+// fetched, and be the same as the server's
 static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 {
 	char		*map = cl.configstrings[CS_MODELS+1];
@@ -323,6 +338,7 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 
 	int			i;
 
+	CL_FilesApply ();
 	if (!map[0] || FS_LoadFile (map, NULL) < 0)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_FILE, "the map %s is not installed", map);
 	if (!CL_LoadLevel (&checksum))
@@ -345,50 +361,239 @@ static qboolean CLK_Load (kpnp_level_serial serial, clk_close_t *why)
 	return true;
 }
 
+// the level's files are not all held yet: an answer waits for the library, or a fetch is queued or running
+static qboolean CLK_FilesWaiting (void)
+{
+	return clk.answered < clk.num_answers || CL_FilesPending ();
+}
+
 // READY: the level loads now, or once its fetches have ended (CLK_FilesWork)
 static qboolean CLK_Ready (const kpnp_client_event *ev, clk_close_t *why)
 {
-	if (!CL_FilesPending ())
+	if (!CLK_FilesWaiting ())
 		return CLK_Load (ev->u.ready.serial, why);
 	clk.held = ev->u.ready.serial;
 	return true;
 }
 
-// the level's file events; any other kind passes. Nothing is fetched yet: every entry is skipped, and the client uses what
-// it has
-static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
+// gives the library the answers it has not taken, in order: the order of the answers is the order of the fetches.
+// false: one was refused
+static qboolean CLK_Answers (clk_close_t *why)
 {
-	kpnp_file_answer	a;
+	kpnp_file_answer	*a;
+	kpnp_result			r;
 
-	if (ev->kind != KPNP_CEV_FILE_WANT)
-		return true;
+	for (; clk.answered < clk.num_answers; clk.answered++)
+	{
+		a = &clk.answers[clk.answered];
+		r = kpnp_client_file_answer (clk.client, a);
+		if (r == KPNP_E_BUFFER)
+			return true;		// (the next frame, after its events are taken)
+		if (r == KPNP_E_INVALID)
+			return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the file entry %u could not be answered", (unsigned)a->entry.v);
+		if (r != KPNP_OK && a->answer == KPNP_FILE_FETCH)
+			CL_FileFailed (a->entry.v, "it could not be asked for");
+	}
+	clk.num_answers = clk.answered = 0;
+	return true;
+}
+
+// an answer for the library, after those it has not taken yet
+static qboolean CLK_Answer (const kpnp_file_answer *a, clk_close_t *why)
+{
+	kpnp_file_answer	*grown;
+	int					max;
+
+	if (clk.num_answers == clk.max_answers)
+	{
+		max = clk.max_answers ? clk.max_answers * 2 : 64;
+		grown = realloc (clk.answers, sizeof(*grown) * (size_t)max);
+		if (!grown)
+			return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "the client has no memory for the level's file list");
+		clk.answers = grown;
+		clk.max_answers = max;
+	}
+	clk.answers[clk.num_answers++] = *a;
+	return CLK_Answers (why);
+}
+
+// the server's address, which the total of what it makes the client fetch counts against
+static unsigned CLK_Address (void)
+{
+	const byte	*ip = cls.netchan.remote_address.ip;
+
+	return (unsigned)ip[0] << 24 | (unsigned)ip[1] << 16 | (unsigned)ip[2] << 8 | ip[3];
+}
+
+// a FILE_WANT's entry in the engine's types; false: it is skipped before anything is looked up (a path the library refuses
+// or the engine cannot hold, a size the engine cannot count)
+static qboolean CLK_FileEntry (const kpnp_client_event *ev, cl_fileentry_t *e)
+{
+	kpnp_path	path;
+
+	memset (e, 0, sizeof(*e));
+	if (ev->u.file_want.path.len >= MAX_QPATH || ev->u.file_want.file_size > INT_MAX
+		|| kpnp_path_check (&ev->u.file_want.path, &path) != KPNP_OK)
+	{
+		Com_DPrintf ("KPNP: the file entry %u is skipped: its path or size cannot be used\n",
+			(unsigned)ev->u.file_want.entry.v);
+		return false;
+	}
+	memcpy (e->path, path.text, path.len);
+	e->entry = ev->u.file_want.entry.v;
+	e->serial = (unsigned)ev->u.file_want.serial.v;
+	e->length = (int)ev->u.file_want.file_size;
+	memcpy (e->hash.b, ev->u.file_want.hash.b, sizeof(e->hash.b));
+	e->needed = (ev->u.file_want.flags & KPNP_MANIFEST_NEEDED) != 0;
+	e->in_band = (ev->u.file_want.flags & KPNP_MANIFEST_IN_BAND) != 0;
+	return true;
+}
+
+// FILE_WANT: held, fetched or skipped (cl_files.c)
+static qboolean CLK_FileWant (const kpnp_client_event *ev, clk_close_t *why)
+{
+	cl_fileentry_t		e;
+	kpnp_file_answer	a;
+	cl_answer_t			answer = CLF_SKIP;
+	int					from = 0;
+
+	if (CLK_FileEntry (ev, &e))
+		answer = CL_FileWant (&e, CLK_Address (), &from);
 	memset (&a, 0, sizeof(a));
 	a.size = sizeof(a);
 	a.entry = ev->u.file_want.entry;
 	a.serial = ev->u.file_want.serial;
-	a.answer = KPNP_FILE_SKIP;
-	if (kpnp_client_file_answer (clk.client, &a) == KPNP_E_INVALID)
-		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "the file entry %u could not be answered", (unsigned)a.entry.v);
-	return true;
+	a.answer = answer == CLF_HAVE ? KPNP_FILE_HAVE : answer == CLF_FETCH ? KPNP_FILE_FETCH : KPNP_FILE_SKIP;
+	a.from = kpnp_file_off_of ((uint64_t)from);
+	return CLK_Answer (&a, why);
 }
 
-// a level that waits for its fetches loads once none is queued or running
+// FILE_FAILED: the fetch's partial file is dropped, and the player told why
+static void CLK_FileFailed (const kpnp_client_event *ev)
+{
+	char	why[128];
+	size_t	n = ev->u.file_failed.why.n < sizeof(why) ? ev->u.file_failed.why.n : sizeof(why) - 1;
+
+	if (n)
+		memcpy (why, ev->u.file_failed.why.p, n);
+	why[n] = 0;
+	CL_FileFailed (ev->u.file_failed.entry.v, why);
+}
+
+// FILE_RESUME: the bytes held of the entry are given back from the next frame (CLK_Resume)
+static void CLK_ResumeBegin (const kpnp_client_event *ev)
+{
+	memset (&clk.resume, 0, sizeof(clk.resume));
+	clk.resume.on = true;
+	clk.resume.serial = ev->u.file_resume.serial;
+	clk.resume.entry = ev->u.file_resume.entry;
+	clk.resume.from = (int)ev->u.file_resume.from.v;	// (at most the size the entry was answered with)
+}
+
+// the bytes held cannot be given back: the library fetches the entry from 0
+static void CLK_ResumeFail (void)
+{
+	kpnp_file_ref	f;
+
+	memset (&f, 0, sizeof(f));
+	f.size = sizeof(f);
+	f.entry = clk.resume.entry;
+	f.serial = clk.resume.serial;
+	kpnp_client_file_fail (clk.client, &f);
+	clk.resume.on = false;
+}
+
+// gives back the bytes held of a resumed fetch, from 0, for the library's check of the whole file before it asks for the
+// rest; at most CLK_RESUME_FRAME a frame
+static void CLK_Resume (void)
+{
+	kpnp_file_chunk	c;
+	unsigned		entry = 0;
+	int				offset = 0, sent = 0;
+	kpnp_result		r;
+
+	while (clk.resume.on && clk.resume.given < clk.resume.from && sent < CLK_RESUME_FRAME)
+	{
+		if (!clk.resume.piece)
+		{
+			clk.resume.piece = CL_FileResumeBytes (&entry, &offset, clk_piece, sizeof(clk_piece));
+			if (clk.resume.piece <= 0 || entry != clk.resume.entry.v || offset != clk.resume.given)
+			{
+				CLK_ResumeFail ();
+				return;
+			}
+		}
+		memset (&c, 0, sizeof(c));
+		c.size = sizeof(c);
+		c.entry = clk.resume.entry;
+		c.serial = clk.resume.serial;
+		c.offset = kpnp_file_off_of ((uint64_t)clk.resume.given);
+		c.data = kpnp_span_of (clk_piece, (size_t)clk.resume.piece);
+		r = kpnp_client_file_bytes (clk.client, &c);
+		if (r == KPNP_E_BUFFER)
+			return;		// (the next frame, after its events are taken)
+		clk.resume.on = r == KPNP_OK;		// (otherwise the fetch is over: a new level, or the connection's end)
+		clk.resume.given += clk.resume.piece;
+		sent += clk.resume.piece;
+		clk.resume.piece = 0;
+	}
+	if (clk.resume.given >= clk.resume.from)
+		clk.resume.on = false;
+}
+
+// the level's file events; any other kind passes
+static qboolean CLK_File (const kpnp_client_event *ev, clk_close_t *why)
+{
+	switch (ev->kind)
+	{
+	case KPNP_CEV_FILE_WANT:
+		return CLK_FileWant (ev, why);
+	case KPNP_CEV_FILE_DATA:
+		CL_FileData (ev->u.file_data.entry.v, (int)ev->u.file_data.offset.v, ev->u.file_data.data.p,
+			(int)ev->u.file_data.data.n);
+		return true;
+	case KPNP_CEV_FILE_DONE:
+		CL_FileDone (ev->u.file_done.entry.v);
+		return true;
+	case KPNP_CEV_FILE_FAILED:
+		CLK_FileFailed (ev);
+		return true;
+	case KPNP_CEV_FILE_RESUME:
+		CLK_ResumeBegin (ev);
+		return true;
+	case KPNP_CEV_FILE_HTTP:
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a file to fetch over HTTP, which this client did not offer");
+	default:
+		return true;
+	}
+}
+
+// each frame: the answers the library could not take, a resume's held bytes, and the load of a level that waited for its
+// fetches once none is queued or running
 static void CLK_FilesWork (void)
 {
 	kpnp_level_serial	serial = clk.held;
 	clk_close_t			why;
 
-	if (!serial.v || CL_FilesPending ())
+	if (!clk.client || clk.closing)
+		return;
+	memset (&why, 0, sizeof(why));
+	if (!CLK_Answers (&why))
+	{
+		CLK_Close (&why);
+		return;
+	}
+	CLK_Resume ();
+	if (!serial.v || CLK_FilesWaiting ())
 		return;
 	clk.held.v = 0;
-	memset (&why, 0, sizeof(why));
 	if (!CLK_Load (serial, &why))
 		CLK_Close (&why);
 }
 
 /*
-A LEVEL: the client's state starts again for it. A later one on the connection (serials count from 1) is a level
-change, which shows the loading plaque as protocol 32's does.
+A LEVEL: the client's state starts again for it, and the answers and fetches of the level before end. A later one on the
+connection (serials count from 1) is a level change, which shows the loading plaque as protocol 32's does.
 */
 static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 {
@@ -397,6 +602,9 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 	clk.cleared = false;
 	clk.entered = false;
 	clk.held.v = 0;
+	clk.num_answers = clk.answered = 0;
+	memset (&clk.resume, 0, sizeof(clk.resume));
+	CL_FilesLevel ((unsigned)ev->u.level.serial.v);
 	return CL_KpnpLevel (ev, why);
 }
 
