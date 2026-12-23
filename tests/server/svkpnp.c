@@ -39,13 +39,16 @@ See the GNU General Public License for more details.
  * one; every other entry is held): what it fetches it keeps in memory, by content, for the rest of the process, so that a
  * later connection resumes a part (the library's FILE_RESUME) or holds a whole file. stop=N ends the connection once N
  * bytes of a fetch are held, alter=TEXT appends a byte to the server's own file of the first entry whose path holds TEXT
- * (a file that changed after the manifest was made), and files writes a line for each entry:
+ * (a file that changed after the manifest was made), damage flips the first byte of a held part before it is given back
+ * for a resume (the library's check of the whole then fails), and files writes a line for each entry. The answers go to
+ * the library in the order the entries came; one it has no room for waits, with those after it, while the events go on
+ * being taken (the library makes room as they are):
  *
  *   file want path= serial= entry= size= hash= flags=     an entry of the manifest (hash: its first 8 hex digits)
  *   file answer path= serial= entry= have|skip|fetch from=   the answer
  *   file resume path= serial= entry= from=                the library asks for the bytes held
  *   file done path= bytes= serial= entry=, file failed path= why= serial= entry=, file stop path= held= serial= entry=,
- *   file altered path=
+ *   file altered path=, file damaged path=
  *   ready held serial=                                    READY with a fetch not over: entered when the last one ends
  *
  * The options view=N (it states max_entities N, up to the greatest a client can state), idle (it sends no command),
@@ -93,6 +96,7 @@ typedef struct
 	int			nfetch, nskip;
 	unsigned long long	stop;	// it ends the connection once this many bytes of a fetch are held (0: never)
 	char		alter[SK_MATCH];	// it changes the server's file of the first entry whose path holds this
+	qboolean	damage;			// it damages a held part before it gives it back for a resume
 } skopt_t;
 
 // the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
@@ -140,9 +144,10 @@ typedef struct
 	unsigned long long	level;			// the serial of the level it was sent last
 	short			fetch_of[SK_ENTRIES];	// the store slot (plus one) of an entry being fetched
 	int				fetching;			// fetches not over
-	qboolean		ready_held, altered, stopped, retry_on;
+	qboolean		ready_held, altered, stopped;
 	kpnp_level_serial	ready_serial;
-	kpnp_file_answer	retry;				// an answer the library had no room for
+	kpnp_file_answer	answers[SK_ENTRIES];	// the level's answers, in order; from answered on the library has not taken them
+	int				num_answers, answered;
 	skresume_t		resume;
 	int				now;
 } skc_t;
@@ -268,6 +273,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->late = (int)v;
 	else if (!strcmp (option, "files"))
 		o->files = true;
+	else if (!strcmp (option, "damage"))
+		o->damage = o->files = true;
 	else if (!strncmp (option, "fetch=", 6) && option[6] && strlen (option + 6) < SK_MATCH && o->nfetch < SK_MATCHES)
 	{
 		snprintf (o->fetch[o->nfetch++], SK_MATCH, "%s", option + 6);
@@ -724,22 +731,37 @@ static void StoreDrop (int slot)
 	memset (&store[slot], 0, sizeof(store[slot]));
 }
 
-// the answer the library had no room for goes again; false: it still has none
-static qboolean SendAnswer (skc_t *k)
+// gives the library the answers it has not taken, in order; false: it has no room for the next yet
+static qboolean SendAnswers (skc_t *k)
 {
-	kpnp_result	r = kpnp_client_file_answer (k->client, &k->retry);
+	const kpnp_file_answer	*a;
+	kpnp_result				r;
 
-	if (r == KPNP_E_BUFFER)
+	for (; k->answered < k->num_answers; k->answered++)
 	{
-		k->retry_on = true;
-		return false;
+		a = &k->answers[k->answered];
+		r = kpnp_client_file_answer (k->client, a);
+		if (r == KPNP_E_BUFFER)
+			return false;
+		if (r == KPNP_E_STATE)		// the level was replaced since the entry was read
+			Logf (k, "file answer stale serial=%llu entry=%u", (unsigned long long)a->serial.v, a->entry.v);
+		else if (r != KPNP_OK)
+			Logf (k, "fault file answer refused result=%d", (int)r);
 	}
-	k->retry_on = false;
-	if (r == KPNP_E_STATE)		// the level was replaced since the entry was read
-		Logf (k, "file answer stale serial=%llu entry=%u", (unsigned long long)k->retry.serial.v, k->retry.entry.v);
-	else if (r != KPNP_OK)
-		Logf (k, "fault file answer refused result=%d", (int)r);
+	k->num_answers = k->answered = 0;
 	return true;
+}
+
+// an answer for the library, after those it has not taken yet
+static void QueueAnswer (skc_t *k, const kpnp_file_answer *a)
+{
+	if (k->num_answers == SK_ENTRIES)
+	{
+		Fault (k, "no room to keep an answer");
+		return;
+	}
+	k->answers[k->num_answers++] = *a;
+	SendAnswers (k);
 }
 
 // the first entry of the option alter: the server's own file gets one more byte, as a file that changed after the
@@ -764,15 +786,35 @@ static void Alter (skc_t *k, const char *path)
 	Logf (k, "file altered path=%s", path);
 }
 
+// the store slot an entry the options fetch goes into: -1 when the store holds the whole of it already (it is held),
+// -2 when there is no room to keep it (the fault is said)
+static int FetchSlot (skc_t *k, const kpnp_client_event *ev, const char *shown)
+{
+	const byte			*hash = ev->u.file_want.hash.b;
+	unsigned long long	size = ev->u.file_want.file_size;
+	int					slot = StoreFind (hash, size);
+
+	if (slot >= 0 && store[slot].done)
+		return -1;
+	if (slot < 0)
+		slot = StoreAdd (hash, size);
+	if (slot < 0 || ev->u.file_want.entry.v >= SK_ENTRIES)
+	{
+		Fault (k, "no room to keep a fetch");
+		return -2;
+	}
+	snprintf (store[slot].path, sizeof(store[slot].path), "%s", shown);
+	return slot;
+}
+
 static void WantEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	const byte		*hash = ev->u.file_want.hash.b;
 	unsigned		entry = ev->u.file_want.entry.v;
-	unsigned long long	size = ev->u.file_want.file_size;
 	const char		*path = ev->u.file_want.path.text, *what = "have";
 	char			shown[KPNP_PATH_MAX + 1], from[40];
-	kpnp_file_answer	*a = &k->retry;
-	int				slot = -1;
+	kpnp_file_answer	a;
+	int				slot;
 
 	if (ev->u.file_want.serial.v != k->level)
 		return;
@@ -780,50 +822,34 @@ static void WantEvent (skc_t *k, const kpnp_client_event *ev)
 	from[0] = 0;
 	if (k->opt.files)
 		Logf (k, "file want path=%s serial=%llu entry=%u size=%llu hash=%02x%02x%02x%02x flags=%llu",
-			shown, (unsigned long long)ev->u.file_want.serial.v, entry, size, hash[0], hash[1], hash[2], hash[3],
-			(unsigned long long)ev->u.file_want.flags);
+			shown, (unsigned long long)ev->u.file_want.serial.v, entry, (unsigned long long)ev->u.file_want.file_size,
+			hash[0], hash[1], hash[2], hash[3], (unsigned long long)ev->u.file_want.flags);
 	Alter (k, shown);
-	memset (a, 0, sizeof(*a));
-	a->size = sizeof(*a);
-	a->entry = ev->u.file_want.entry;
-	a->serial = ev->u.file_want.serial;
-	a->answer = KPNP_FILE_HAVE;
-	if (Matches (k->opt.skip, k->opt.nskip, shown))
+	memset (&a, 0, sizeof(a));
+	a.size = sizeof(a);
+	a.entry = ev->u.file_want.entry;
+	a.serial = ev->u.file_want.serial;
+	a.answer = KPNP_FILE_HAVE;
+	slot = -1;
+	if (Matches (k->opt.skip, k->opt.nskip, shown) || (Matches (k->opt.fetch, k->opt.nfetch, shown)
+		&& (slot = FetchSlot (k, ev, shown)) == -2))
 	{
-		a->answer = KPNP_FILE_SKIP;
+		a.answer = KPNP_FILE_SKIP;
 		what = "skip";
 	}
-	else if (Matches (k->opt.fetch, k->opt.nfetch, shown))
+	else if (slot >= 0)
 	{
-		slot = StoreFind (hash, size);
-		if (slot >= 0 && store[slot].done)
-			slot = -1;
-		else
-		{
-			if (slot < 0)
-				slot = StoreAdd (hash, size);
-			if (slot < 0 || entry >= SK_ENTRIES)
-			{
-				Fault (k, "no room to keep a fetch");
-				a->answer = KPNP_FILE_SKIP;
-				what = "skip";
-			}
-			else
-			{
-				snprintf (store[slot].path, sizeof(store[slot].path), "%s", shown);
-				a->answer = KPNP_FILE_FETCH;
-				a->from = kpnp_file_off_of (store[slot].held);
-				what = "fetch";
-				snprintf (from, sizeof(from), " from=%llu", store[slot].held);
-				k->fetch_of[entry] = (short)(slot + 1);
-				k->fetching++;
-			}
-		}
+		a.answer = KPNP_FILE_FETCH;
+		a.from = kpnp_file_off_of (store[slot].held);
+		what = "fetch";
+		snprintf (from, sizeof(from), " from=%llu", store[slot].held);
+		k->fetch_of[entry] = (short)(slot + 1);
+		k->fetching++;
 	}
 	if (k->opt.files)
-		Logf (k, "file answer path=%s serial=%llu entry=%u %s%s", shown, (unsigned long long)a->serial.v, entry, what,
+		Logf (k, "file answer path=%s serial=%llu entry=%u %s%s", shown, (unsigned long long)a.serial.v, entry, what,
 			from);
-	SendAnswer (k);
+	QueueAnswer (k, &a);
 }
 
 // the library asks for the bytes held of a part, from offset 0, which it hashes with the rest
@@ -874,6 +900,11 @@ static void ResumeEvent (skc_t *k, const kpnp_client_event *ev)
 	if (k->opt.files)
 		Logf (k, "file resume path=%s serial=%llu entry=%u from=%llu", store[slot].path,
 			(unsigned long long)ev->u.file_resume.serial.v, entry, (unsigned long long)ev->u.file_resume.from.v);
+	if (k->opt.damage && ev->u.file_resume.from.v)
+	{
+		store[slot].data[0] ^= 0xff;
+		Logf (k, "file damaged path=%s", store[slot].path);
+	}
 	k->resume.on = true;
 	k->resume.entry = entry;
 	k->resume.serial = ev->u.file_resume.serial;
@@ -987,8 +1018,7 @@ static svkpnp_state_t Events (skc_t *k)
 
 	for (;;)
 	{
-		if (k->retry_on && !SendAnswer (k))
-			return state;
+		SendAnswers (k);		// (one the library had no room for: it makes room as its events are taken)
 		memset (&ev, 0, sizeof(ev));
 		ev.size = sizeof(ev);
 		if (kpnp_client_next_event (k->client, &ev) != KPNP_OK)
@@ -1008,7 +1038,7 @@ static svkpnp_state_t Events (skc_t *k)
 			k->fetching = 0;
 			k->ready_held = false;
 			k->resume.on = false;
-			k->retry_on = false;
+			k->num_answers = k->answered = 0;
 			memset (k->models, 0, sizeof(k->models));
 			memset (k->sounds, 0, sizeof(k->sounds));
 			memset (k->seen, 0, sizeof(k->seen));
@@ -1178,7 +1208,7 @@ int Svkpnp_NextDue (int number)
 
 	if (!sk[number].client)
 		return INT_MAX;
-	if (sk[number].retry_on || sk[number].resume.on)
+	if (sk[number].answered < sk[number].num_answers || sk[number].resume.on)
 		return sk[number].now + 1;		// the library had no room: ask again
 	if (!sk[number].started && sk[number].opt.late)
 		return sk[number].answered ? sk[number].answered + sk[number].opt.late : INT_MAX;

@@ -23,7 +23,7 @@ import svfiles
 
 MAP = "gen_rooms"
 MAXCLIENTS = 4
-RATE = 25000  # a client's default rate
+RATE = svfiles.RATE  # a client's default rate
 MOVE_MSEC = 20  # the milliseconds of each move command
 BOX, TWOBOX, CUBE, BALL = "models/gen/box.md2", "models/gen/twobox.mdx", "models/gen/cube.md2", "models/gen/ball.mdx"
 SETTLE = 2  # the frames the server runs as a map settles: the stub game's frames count them, the server's do not
@@ -230,12 +230,13 @@ class Scenario:
         self.expects.append(f"expect {number} kpnp_order " + " ".join(f'"{t}"' for t in texts))
 
     def expect_file(self, *texts: str) -> None:
-        """a line of the server's file list (the log's file lines, written when it changes) holds every one of texts"""
+        """a line of the server's file list (the log's file lines, written when it changes: the server's own list,
+        before the paths the protocol refuses are left out) holds every one of texts"""
         self.expects.append("expect file " + " ".join(f'"{t}"' for t in texts))
 
     def expect_no_file(self, *texts: str) -> None:
         """no line of the server's file list holds all of texts"""
-        self.expects.append("expect nofile " + " ".join(f'"{t}"' for t in texts))
+        self.expects.append("expect no_file " + " ".join(f'"{t}"' for t in texts))
 
     def expect_file_count(self, count: int, *texts: str) -> None:
         """exactly count lines of the server's file list hold every one of texts"""
@@ -2137,24 +2138,31 @@ def kpnp_limits_high() -> Scenario:
 
 # ---- the files of a level over KPNP (KP-RFC 0003 12): kpnp_files_*, and protocol 32's downloads of models ----
 
-FILE_MAP = "maps/gen_rooms_q.bsp"
+FILE_MAP = f"maps/{svfiles.MAP}.bsp"
+FETCH_MAP = f"fetch={svfiles.MAP}.bsp"
 FILE_SOUNDS = (svfiles.SOUND_TICK, svfiles.SOUND_SPACE, svfiles.SOUND_LONG, svfiles.SOUND_EMPTY)
-WANT = "file want path="  # a kpnp line of a client that logs its manifest (files, fetch, skip, alter or stop)
+BESIDE = ("glb", "md3", "frames", "eject")  # the files of other formats beside the original model, never listed
+SOLO = tuple(f"{svfiles.SOLO}.{ext}" for ext in ("glb", "frames", "eject"))  # a model that is only a glb, listed whole
+WANT = "file want path="  # a kpnp line of a client that logs its manifest (files, fetch, skip, alter, stop or damage)
 DONE = "file done path="
 
 
 def files_level(s: Scenario, *, big: bool = False) -> None:
-    """a level of the QBSP layout whose game names a model with a replacement of each format and its sidecars beside it,
-    a player model, a picture in a pak, and sounds: one with a space in its path, one with a 64-byte path, an empty one
-    (and a large one with big); the files are loose files of the server's own game folder (svfiles.py)"""
-    s.map = "gen_rooms_q"
+    """a level of the QBSP layout whose game names a model with files of the other formats and their sidecars beside
+    it, a model that is only a glb (its .frames and .eject beside it), a player model, a picture in a pak, and sounds:
+    one with a space in its path, one with a 64-byte path, an empty one (and a large one with big); the files are loose
+    files of the server's own game folder (svfiles.py)"""
+    s.map = svfiles.MAP
     s.set("sv_kpnp", "1")
     s.set("allow_download", "1")
     names = [*FILE_SOUNDS, *([svfiles.SOUND_BIG] if big else [])]
     s.content = {
-        k: v for k, v in svfiles.content().items() if k.startswith(("models/kpf/rock", "players/")) or k in names
+        k: v
+        for k, v in svfiles.content().items()
+        if k.startswith((svfiles.MODEL, svfiles.SOLO, "players/")) or k in names
     }
     s.sv(0, "model", f"{svfiles.MODEL}.mdx")
+    s.sv(0, "model", f"{svfiles.SOLO}.glb")
     s.sv(0, "model", svfiles.PLAYER)
     s.sv(0, "image", "/pics/gen_dlpak.tga")
     for i, path in enumerate(names, 1):
@@ -2170,31 +2178,38 @@ def files_left(s: Scenario, number: int, *, levels: bool = False) -> None:
 
 @scenario
 def kpnp_files_manifest() -> Scenario:
-    """On a level of the QBSP layout the game names a model with its replacements and sidecars, a player model, a
-    picture in a pak and four sounds. The server's file list holds the map first, needed and in-band, then the model,
-    each file of it with its length and hash, and the sounds, every other entry in-band only; no file out of a pak and
-    no player model; the sound with a space in its path and the one with a 64-byte path are left out and counted. The
-    KPNP client is sent each entry (its length, hash and flags), holds every one, enters and leaves."""
+    """On a level of the QBSP layout the game names a model with files of the other formats beside it, a model that is
+    only a glb, a player model, a picture in a pak and four sounds. The server's file list holds the map first, needed
+    and in-band, then the model and its skin, the glb with its .frames and .eject, and the sounds, every entry but the
+    map in-band only, each with its length and hash; no file beside the original model (a server never offers a
+    replacement of a model), no file out of a pak, no player model and no empty file. The list the log writes is the
+    server's own, before the protocol's path rules: it holds the sound with a space in its path, which is not sent and
+    is counted in left_out_path; the one with a 64-byte path is left out and counted in left_out. The KPNP client is
+    sent each entry (its length, hash and flags), holds every one, enters and leaves."""
     s = new(kpnp_files_manifest, 6000)
     files_level(s)
     s.client(500, 5000, options=("kpnp", "files")).move(MOVE_MSEC)
-    s.expect_file_order(f"path={FILE_MAP} ", f"path={svfiles.MODEL}.mdx ", f"path={svfiles.SOUND_TICK} ")
+    s.expect_file_order(
+        f"path={FILE_MAP} ", f"path={svfiles.MODEL}.mdx ", f"path={svfiles.SOLO}.glb ", f"path={svfiles.SOUND_TICK} "
+    )
     s.expect_file(f"path={FILE_MAP} ", "flags=3")
     s.expect_file_count(1, "flags=3")
     s.expect_file_count(0, "flags=1")
     s.expect_file_count(0, "flags=0")
-    for ext in ("mdx", "tga", "glb", "md3", "frames", "eject"):
-        s.expect_file(svfiles.entry(f"{svfiles.MODEL}.{ext}"), "flags=2")
-    for path in (svfiles.SOUND_TICK, svfiles.SOUND_EMPTY):
+    for path in (f"{svfiles.MODEL}.mdx", f"{svfiles.MODEL}.tga", *SOLO, svfiles.SOUND_TICK, svfiles.SOUND_SPACE):
         s.expect_file(svfiles.entry(path), "flags=2")
+    for ext in BESIDE:
+        s.expect_no_file(f"path={svfiles.MODEL}.{ext} ")
+    s.expect_no_file(f"path={svfiles.SOUND_EMPTY} ")
     s.expect_no_file("path=players/")
     s.expect_no_file("gen_dlpak")
-    s.expect_no_file("two words")
     s.expect_no_file("path=sound/kpf/ww")
-    s.expect_log("kpnp.manifest", "left_out_path=1", "left_out_long=1")
+    s.expect_log("kpnp.manifest", "left_out_path=1", "left_out=1")
     s.expect_kpnp(1, f"{WANT}{FILE_MAP} serial=1 entry=0 ")
-    for ext in ("glb", "md3", "frames", "eject"):
-        s.expect_kpnp(1, f"{WANT}{svfiles.MODEL}.{ext} serial=1 ")
+    for path in SOLO:
+        s.expect_kpnp(1, f"{WANT}{path} serial=1 ")
+    for ext in BESIDE:
+        s.expect_no_kpnp(1, f"{WANT}{svfiles.MODEL}.{ext} ")
     s.expect_no_kpnp(1, f"{WANT}{svfiles.PLAYER} ")
     s.expect_no_kpnp(1, f"{WANT}{svfiles.SOUND_SPACE} ")
     s.expect_kpnp(1, f"file answer path={FILE_MAP} serial=1 entry=0 have")
@@ -2207,25 +2222,24 @@ def kpnp_files_manifest() -> Scenario:
 
 @scenario
 def kpnp_files_fetch() -> Scenario:
-    """The KPNP client fetches the map of the level, the model's original, its glb and the empty sound, and holds the
-    rest: each fetch ends with the library's DONE, in the server's order, the whole of it before the client enters,
-    the empty file with no byte. A second client, later, finds all four in what the first fetched and fetches none."""
+    """The KPNP client fetches the map of the level, the model's original and the model that is only a glb with its
+    .frames and .eject, and holds the rest: each fetch ends with the library's DONE, in the server's order, the whole
+    of it before the client enters. A second client, later, finds all of them in what the first fetched and fetches
+    none."""
     s = new(kpnp_files_fetch, 10000)
     files_level(s)
-    fetch = ("fetch=gen_rooms_q.bsp", f"fetch={svfiles.MODEL}.glb", f"fetch={svfiles.MODEL}.mdx", "fetch=empty.wav")
+    fetch = (FETCH_MAP, f"fetch={svfiles.MODEL}.mdx", f"fetch={svfiles.SOLO}.")
     s.client(500, 4500, options=("kpnp", *fetch)).move(MOVE_MSEC)
     s.client(5500, 8500, options=("kpnp", *fetch)).move(MOVE_MSEC)
-    glb, mdx = len(svfiles.content()[f"{svfiles.MODEL}.glb"]), len(svfiles.content()[f"{svfiles.MODEL}.mdx"])
+    content = svfiles.content()
     dones = [
         f"{DONE}{FILE_MAP} bytes=",
-        f"{DONE}{svfiles.MODEL}.mdx bytes={mdx} ",
-        f"{DONE}{svfiles.MODEL}.glb bytes={glb} ",
-        f"{DONE}{svfiles.SOUND_EMPTY} bytes=0 ",
+        f"{DONE}{svfiles.MODEL}.mdx bytes={len(content[f'{svfiles.MODEL}.mdx'])} ",
+        *(f"{DONE}{path} bytes={len(content[path])} " for path in SOLO),
     ]
     s.expect_kpnp_order(1, *dones)
     for done in dones:
         s.expect_kpnp_order(1, done, "entered serial=1")
-    s.expect_no_kpnp(1, f"{DONE}{svfiles.MODEL}.md3 ")
     s.expect_no_kpnp(1, f"{DONE}{svfiles.SOUND_TICK} ")
     s.expect_kpnp(2, f"file answer path={FILE_MAP} serial=1 entry=0 have")
     s.expect_no_kpnp(2, DONE)
@@ -2246,8 +2260,8 @@ def kpnp_files_resume() -> Scenario:
     client enters."""
     s = new(kpnp_files_resume, 11000)
     files_level(s)
-    s.client(500, options=("kpnp", "fetch=gen_rooms_q.bsp", "stop=6000")).move(MOVE_MSEC)
-    s.client(4000, 9000, options=("kpnp", "fetch=gen_rooms_q.bsp")).move(MOVE_MSEC)
+    s.client(500, options=("kpnp", FETCH_MAP, "stop=6000")).move(MOVE_MSEC)
+    s.client(4000, 9000, options=("kpnp", FETCH_MAP)).move(MOVE_MSEC)
     s.expect_kpnp(1, f"file stop path={FILE_MAP} held=")
     s.expect_kpnp(1, "closed reason=0 cause=2")
     s.expect_no_kpnp(1, "entered")
@@ -2266,6 +2280,35 @@ def kpnp_files_resume() -> Scenario:
 
 
 @scenario
+def kpnp_files_resume_damaged() -> Scenario:
+    """The first KPNP client leaves once 6,000 bytes of the map are held. The second resumes the fetch but damages the
+    bytes it holds before it gives them back: the library's check of the whole fails the entry, and as the level
+    cannot be played without its map the connection is closed with reason 5, before it enters. The third, with
+    nothing held any more, fetches the map from its first byte and enters."""
+    s = new(kpnp_files_resume_damaged, 12000)
+    files_level(s)
+    s.client(500, options=("kpnp", FETCH_MAP, "stop=6000")).move(MOVE_MSEC)
+    s.client(4000, options=("kpnp", FETCH_MAP, "damage")).move(MOVE_MSEC)
+    s.client(6000, 10500, options=("kpnp", FETCH_MAP)).move(MOVE_MSEC)
+    s.expect_kpnp_order(
+        2,
+        f"file resume path={FILE_MAP} serial=1 entry=0 from=",
+        f"file damaged path={FILE_MAP}",
+        f"file failed path={FILE_MAP} ",
+        "closed reason=5 cause=",
+    )
+    s.expect_no_kpnp(2, "entered")
+    s.expect_no_kpnp(2, f"{DONE}{FILE_MAP} ")
+    s.expect_kpnp(3, f"file answer path={FILE_MAP} serial=1 entry=0 fetch from=0")
+    s.expect_kpnp_order(3, f"{DONE}{FILE_MAP} bytes=", "entered serial=1")
+    files_left(s, 3)
+    s.expect(3, "spawned", 10000)
+    s.expect_gaps(3)
+    s.expect_server_no_fault()
+    return s
+
+
+@scenario
 def kpnp_files_offer() -> Scenario:
     """With allow_download_maps 0 the map is in the file list but not in-band (needed only): a client that asks for it
     is told at once that the server has no way to send it, and as the level cannot be played without it the library
@@ -2273,7 +2316,7 @@ def kpnp_files_offer() -> Scenario:
     s = new(kpnp_files_offer, 6000)
     files_level(s)
     s.set("allow_download_maps", "0")
-    s.client(500, options=("kpnp", "fetch=gen_rooms_q.bsp")).move(MOVE_MSEC)
+    s.client(500, options=("kpnp", FETCH_MAP)).move(MOVE_MSEC)
     s.expect_file(f"path={FILE_MAP} ", "flags=1")
     s.expect_file_count(0, "flags=3")
     s.expect_kpnp(1, f"file failed path={FILE_MAP} ")
@@ -2287,8 +2330,8 @@ def kpnp_files_offer() -> Scenario:
 
 @scenario
 def kpnp_files_offer_models() -> Scenario:
-    """With allow_download_models 0 no model is in the file list, none of the model's replacements or sidecars either,
-    and neither is its skin; the sounds and the map are. The client holds each entry, enters and leaves."""
+    """With allow_download_models 0 no model is in the file list, the glb-only model and its sidecars neither, and nor
+    is the model's skin; the sounds and the map are. The client holds each entry, enters and leaves."""
     s = new(kpnp_files_offer_models, 6000)
     files_level(s)
     s.set("allow_download_models", "0")
@@ -2306,16 +2349,17 @@ def kpnp_files_offer_models() -> Scenario:
 
 
 @scenario
-def kpnp_files_changed_file() -> Scenario:
-    """A file on the server's disk changes after the level's file list was made (the client, which shares the folder,
-    adds a byte to the model's glb when it reads the list): the client's fetch of it fails at the server, as the length
-    is no longer the list's. The file is not needed, so the client enters and plays on; the connection is not closed."""
-    s = new(kpnp_files_changed_file, 6000)
+def kpnp_files_withdrawn() -> Scenario:
+    """The operator sets allow_download_sounds 0 after the level's file list was made: the list still offers the sound
+    (it is the level's), but when the client asks for its bytes the server no longer sends it and fails the entry. The
+    sound is not needed, so the client enters and plays on; the connection is not closed."""
+    s = new(kpnp_files_withdrawn, 6000)
     files_level(s)
-    s.client(500, 5000, options=("kpnp", f"fetch={svfiles.MODEL}.glb", f"alter={svfiles.MODEL}.glb")).move(MOVE_MSEC)
-    s.expect_kpnp(1, f"file altered path={svfiles.MODEL}.glb")
-    s.expect_kpnp(1, f"file failed path={svfiles.MODEL}.glb why=")
-    s.expect_no_kpnp(1, f"{DONE}{svfiles.MODEL}.glb ")
+    s.op(300, "set allow_download_sounds 0")
+    s.client(500, 5000, options=("kpnp", f"fetch={svfiles.SOUND_TICK}")).move(MOVE_MSEC)
+    s.expect_file(svfiles.entry(svfiles.SOUND_TICK), "flags=2")
+    s.expect_kpnp(1, f"file failed path={svfiles.SOUND_TICK} ")
+    s.expect_no_kpnp(1, f"{DONE}{svfiles.SOUND_TICK} ")
     s.expect_kpnp(1, "entered serial=1")
     s.expect_no_kpnp(1, "closed reason=5")
     s.expect_left(1)
@@ -2326,12 +2370,34 @@ def kpnp_files_changed_file() -> Scenario:
 
 
 @scenario
-def kpnp_files_change() -> Scenario:
-    """The client fetches a sound of 300,000 bytes, which takes about twelve seconds at the connection's rate. Four
-    seconds in the operator changes the map (gamemap): the fetch ends with the level, the client is sent the next
-    level's file list (the map first, as the one in which the client holds it), holds what it lists, enters that level
-    and plays on. It never finishes the sound or enters the first level."""
-    s = new(kpnp_files_change, 11000)
+def kpnp_files_altered() -> Scenario:
+    """A file on the server's disk changes after the level's file list was made (the client, which shares the folder,
+    adds a byte to the glb-only model when it reads the list): the client's fetch of it fails at the server, as the
+    length is no longer the list's. The file is not needed, so the client enters and plays on; the connection is not
+    closed."""
+    s = new(kpnp_files_altered, 6000)
+    files_level(s)
+    glb = f"{svfiles.SOLO}.glb"
+    s.client(500, 5000, options=("kpnp", f"fetch={glb}", f"alter={glb}")).move(MOVE_MSEC)
+    s.expect_kpnp(1, f"file altered path={glb}")
+    s.expect_kpnp(1, f"file failed path={glb} why=")
+    s.expect_no_kpnp(1, f"{DONE}{glb} ")
+    s.expect_kpnp(1, "entered serial=1")
+    s.expect_no_kpnp(1, "closed reason=5")
+    s.expect_left(1)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 3500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def kpnp_files_level_change() -> Scenario:
+    """The client fetches a sound that takes about twelve seconds at the connection's rate. Four seconds in the
+    operator changes the map (gamemap): the fetch ends with the level, the client is sent the next level's file list
+    (the map first, as the one in which the client holds it), holds what it lists, enters that level and plays on. It
+    never finishes the sound or enters the first level."""
+    s = new(kpnp_files_level_change, 11000)
     files_level(s, big=True)
     s.client(500, 9000, options=("kpnp", "fetch=big.wav")).move(MOVE_MSEC)
     s.op(4000, "gamemap gen_rooms2")
@@ -2355,18 +2421,22 @@ def kpnp_files_change() -> Scenario:
 
 @scenario
 def kpnp_files_ready_window() -> Scenario:
-    """The client fetches a sound of 300,000 bytes. While it does, the game prints a line to everyone, registers a sound
-    and plays it: what the server sends the client between its READY and its ENTER (reliable text, a table entry, an
-    event) reaches it, the table entry before the sound that uses it (the client's own check), and the client, which
-    holds its READY until the fetch is over, enters and leaves with no close or fault."""
+    """The client fetches a sound that takes about twelve seconds at the connection's rate. While it does, the game
+    changes a general configuration string, registers a sound and plays it on a reliable channel: what the server
+    sends the client between its READY and its ENTER (table entries, a reliable event) reaches it, the table entry
+    before the sound that uses it (the client's own check), and the client, which holds its READY until the fetch is
+    over, enters and leaves with no close or fault. A line the game prints to everyone is not sent to a client that has
+    not entered the game (the engine's rule for a print to everyone)."""
     s = new(kpnp_files_ready_window, 17000)
     files_level(s, big=True)
     s.client(500, 15500, options=("kpnp", "fetch=big.wav")).move(MOVE_MSEC)
     s.sv(30, "print", 1, '"a print in the window"')
+    s.sv(32, "cs", "general", 3, '"in the window"')
     s.sv(35, "cs", "sound", 9, '"kpf/window.wav"')
-    s.sv(40, "psound", 160, 64, 24, 0, "kpf/window.wav", 1, 1)
-    s.expect_kpnp_order(1, "ready serial=1", "legacy msgs=12 print=a print in the window", "entered serial=1")
-    s.expect_kpnp_order(1, "tableset kp.sounds 9 ", "event sound ", "entered serial=1")
+    s.sv(40, "psound", 160, 64, 24, 16, "kpf/window.wav", 1, 1)
+    s.expect_kpnp_order(1, "ready serial=1", "tableset kp.general 3 ", "entered serial=1")
+    s.expect_kpnp_order(1, "ready serial=1", "tableset kp.sounds 9 ", "event sound ", "entered serial=1")
+    s.expect_no_kpnp(1, "a print in the window")
     s.expect_kpnp(1, f"{DONE}{svfiles.SOUND_BIG} bytes={svfiles.BIG} ")
     s.expect_no_kpnp(1, "closed reason=5")
     files_left(s, 1)
@@ -2377,9 +2447,10 @@ def kpnp_files_ready_window() -> Scenario:
 
 @scenario
 def p32_download_models() -> Scenario:
-    """A protocol 32 client downloads, with download, the glb, md3, frames and eject files beside a model (the types a
-    server sends for models since the formats are the renderer's): each is sent, its bytes in the datagrams. Then the
-    operator sets allow_download_models 0: the same asks of other files are refused (nothing of them is sent)."""
+    """The server's side of protocol 32's model downloads (the client's side is the two-engine fetch test's): a
+    protocol 32 client asks, with download, for the glb, md3, frames and eject files of a model, the types a server
+    sends for models since they are the renderer's: each is sent, its bytes in the datagrams. Then the operator sets
+    allow_download_models 0: the same asks of other files are refused (nothing of them is sent)."""
     s = new(p32_download_models, 8000)
     s.set("allow_download", "1")
     s.set("allow_download_models", "1")

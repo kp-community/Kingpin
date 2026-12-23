@@ -10,10 +10,11 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""svfiles.py: the files of the server scenarios about a level's files (svscenes.py, kpnp_files_*): a model with a
-replacement of each format and its sidecars beside it, sounds with a space and with a 64-byte path, an empty file and a
-large one, written into the play's home folder (the server's writable game folder), so that the server lists them as
-loose files of its own. Each is a name, its bytes and what the manifest says of it."""
+"""svfiles.py: the files of the server scenarios about a level's files (svscenes.py, kpnp_files_*): a model with files
+of the renderer's other formats and their sidecars beside it (which a server never offers beside an original), a model
+that is only a glb with its sidecars, sounds with a space and with a 64-byte path, an empty file and a large one,
+written into the play's home folder (the server's writable game folder), so that the server lists them as loose files
+of its own. Each is a name, its bytes and what the manifest says of it."""
 
 import hashlib
 import sys
@@ -22,13 +23,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "replay"))
 from gen import formats
 
+RATE = 25000  # a client's default rate, in bytes a second
+MAP = "gen_rooms_q"  # the level of the QBSP layout the file scenarios play
 MODEL = "models/kpf/rock"
+SOLO = "models/kpf/solo"  # a model that is only a glb, with its .frames and .eject: no original
 SOUND_SPACE = "sound/kpf/two words.wav"
 SOUND_LONG = "sound/kpf/" + "w" * 50 + ".wav"  # 64 bytes, which a manifest leaves out
 SOUND_EMPTY = "sound/kpf/empty.wav"
 SOUND_TICK = "sound/kpf/tick.wav"
 SOUND_BIG = "sound/kpf/big.wav"
-BIG = 300000  # at the connection's 25,000 bytes a second, twelve seconds
+BIG = 12 * RATE  # twelve seconds of the connection
 PLAYER = "players/kpf/tris.mdx"
 P32 = "models/kpf/p32"  # what a protocol 32 client downloads: small files the server only sends
 
@@ -51,6 +55,9 @@ def _model() -> dict[str, bytes]:
         f"{MODEL}.frames": b"# generated\nrange 0 4 md3 0 0.3\n",
         f"{MODEL}.eject": b"# generated\neject 0 0 0\n",
         PLAYER: formats.mdx(orig, [f"{MODEL}.tga"]),
+        f"{SOLO}.glb": formats.glb_box((-10, -10, 0), (10, 10, 20), png),
+        f"{SOLO}.frames": b"# generated, a model of its own\nrange 0 1 glb 0 0.1\n",
+        f"{SOLO}.eject": b"# generated, a model of its own\neject 0 0 4\n",
     }
 
 

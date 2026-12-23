@@ -41,9 +41,11 @@ See the GNU General Public License for more details.
  *                                           changed)
  *   x <number>                              an entity that is no longer in use
  *   ps <slot> field=...                     the player state of a client in the game (slots count from 1)
- *   files entries= / file <index> path= len= hash= flags=   the level's file list for KPNP clients (SV_FileOf), written
- *                                           when it differs from the last one written: each entry's path, length, the
- *                                           first 8 hex digits of its SHA-256 and its flags (1 needed, 2 in-band)
+ *   files entries= / file <index> path= len= hash= flags=   the server's list of the level's files (SV_FileOf), before
+ *                                           the paths the protocol refuses are left out, written when it differs from
+ *                                           the last one written: each entry's path, length, the first 8 hex digits of
+ *                                           its SHA-256 and its flags (1 needed, 2 in-band). The cl line's file= counts
+ *                                           the entries sent, which can differ from <index>
  *   cl <slot> state= name= field=...        the server's record of a client; client= is the scripted client at its
  *                                           address
  *   c <framenum>                            the end of the frame
@@ -273,31 +275,33 @@ static void Configstrings (void)
 	}
 }
 
-// the level's file list, when it is not the one written last
+// the server's list of the level's files (SV_FileOf), before the paths the protocol refuses are left out, when it is
+// not the one written last; the cl line's file= counts the entries sent, which can differ
 static void Files (void)
 {
-	static char		seen[16384];
-	char			text[sizeof(seen)], line[MAX_QPATH + 80];
+	static unsigned	seen;
+	static qboolean	written;
 	const sv_file_t	*f;
-	unsigned		i;
-	size_t			n = 0;
+	unsigned		i, sum;
+	size_t			start = buf.len;
 	int				count = 0;
 
-	text[0] = 0;
-	for (i = 0; (f = SV_FileOf (i)); i++)
-	{
-		snprintf (line, sizeof(line), "file %u path=%s len=%d hash=%02x%02x%02x%02x flags=%d\n", i, f->path, f->length,
-			f->hash.b[0], f->hash.b[1], f->hash.b[2], f->hash.b[3], (f->needed ? 1 : 0) | (f->in_band ? 2 : 0));
-		if (n + strlen (line) >= sizeof(text))
-			break;
-		memcpy (text + n, line, strlen (line) + 1);
-		n += strlen (line);
+	while (SV_FileOf ((unsigned)count))
 		count++;
-	}
-	if (!count || !strcmp (text, seen))
+	if (!count)
 		return;
-	snprintf (seen, sizeof(seen), "%s", text);
-	RR_Printf (&buf, "files entries=%d\n%s", count, text);
+	RR_Printf (&buf, "files entries=%d\n", count);
+	for (i = 0; (f = SV_FileOf (i)); i++)
+		RR_Printf (&buf, "file %u path=%s len=%d hash=%02x%02x%02x%02x flags=%d\n", i, f->path, f->length, f->hash.b[0],
+			f->hash.b[1], f->hash.b[2], f->hash.b[3], (f->needed ? 1 : 0) | (f->in_band ? 2 : 0));
+	sum = Com_BlockChecksum (buf.p + start, (int)(buf.len - start));
+	if (written && sum == seen)
+	{
+		buf.len = start;
+		return;
+	}
+	seen = sum;
+	written = true;
 }
 
 static void Baselines (void)

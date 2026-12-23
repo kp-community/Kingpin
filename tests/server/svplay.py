@@ -273,7 +273,7 @@ def file_order_problem(lines: list[str], texts: list[str]) -> str:
 
 def files_expectation(words: list[str], played: Played) -> str:
     """why the server's file list lines do not meet an expect line of the form file "<text>"... (a line holds every
-    text), nofile (none does), file_count <n> "<text>"... (exactly n do) or file_order "<text>"... (lines hold each
+    text), no_file (none does), file_count <n> "<text>"... (exactly n do) or file_order "<text>"... (lines hold each
     text, in that order), or "" when they do"""
     form = words[1]
     first = 3 if form == "file_count" else 2
@@ -286,7 +286,7 @@ def files_expectation(words: list[str], played: Played) -> str:
         return file_order_problem(played.files, texts)
     if form == "file_count":
         return "" if found == int(words[2]) else f"{found} lines hold them"
-    if form == "nofile":
+    if form == "no_file":
         return f"{found} lines hold them" if found else ""
     return "" if found else "no line holds them"
 
@@ -374,19 +374,28 @@ def text_expectation_line(words: list[str], played: Played) -> str:
     return kpnp_expectation_line(words, played)
 
 
+# the forms of expect on the server's file list, by the word after expect
+FILE_FORMS = ("file", "no_file", "file_count", "file_order")
+
 # the forms of expect with a function of their own, by the word that names them (the second, or the first for ge_*)
 FORMS: dict[str, Callable[[list[str], Played], str]] = {
     "out_text": out_expectation,
     "no_out_text": out_expectation,
-    "file": files_expectation,
-    "nofile": files_expectation,
-    "file_count": files_expectation,
-    "file_order": files_expectation,
     "ge_count": trace_expectation,
     "ge_levels": trace_expectation,
     "status_ping": status_expectation,
     "status_rtt": status_expectation,
 }
+
+
+def form_check(words: list[str]) -> Callable[[list[str], Played], str] | None:
+    """the function of an expect line's form that has one: a form on the server's file list by the word after expect,
+    the others by the word after the client's number, or the first (FORMS)"""
+    if words[1] in FILE_FORMS:
+        return files_expectation
+    if len(words) >= 4:  # noqa: PLR2004
+        return FORMS.get(words[2] if words[2] in FORMS else words[1])
+    return None
 
 
 def expectation(line: str, played: Played) -> str:
@@ -412,12 +421,12 @@ def expectation(line: str, played: Played) -> str:
     "expect <client> status_ping "<name>" <least> <most>" and "expect <client> status_rtt "<name>" <within>" (the last
     status reply to the client lists the player with a ping in that range, or within that many milliseconds of the
     rtt_smoothed_us its kpnp.closed event gives), and on the server's file list (the log's file lines) "expect file
-    "<text>"..." (a line holds every text), "expect nofile "<text>"..." (none does), "expect file_count <n>
+    "<text>"..." (a line holds every text), "expect no_file "<text>"..." (none does), "expect file_count <n>
     "<text>"..." (exactly n do) and "expect file_order "<text>"..." (lines hold each text, in that order)"""
     words = cldiff.split_quoted(line)
     if len(words) >= 4 and words[2] == "conn":  # noqa: PLR2004
         return conn_expectation(words, played)
-    if len(words) >= 3 and (check := FORMS.get(words[2] if words[2] in FORMS else words[1])):  # noqa: PLR2004
+    if len(words) >= 3 and (check := form_check(words)):  # noqa: PLR2004
         return check(words, played)
     if len(words) == 3 and words[2] == "gaps":  # noqa: PLR2004
         return ""
