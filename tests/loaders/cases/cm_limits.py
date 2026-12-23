@@ -12,9 +12,10 @@
 # See the GNU General Public License for more details.
 """cm_limits.py: CM_LoadMap's own refusals, and the box hull at the limits of Kingpin 1.21's arrays. A map is refused
 when its file is missing, shorter than the header, of another version, or has a lump that is not inside the file (a
-refused load frees the file before it refuses, and leaves the collision map as it was); the box hull is built after the
-map's arrays, which are sized from the file with room for it, so a map with one array at the old limit has it too. The
-loaders' own cases (bsp_header, bsp_collision) say more of the first; here they are the collision queries' view."""
+refused load frees the file before it refuses, and leaves the empty map); the box hull is built after the map's arrays,
+which are sized from the file with room for it, so a map with one array at the old limit has it too. The models are
+kept in one table across loads: a model a caller kept reads no hull once the map loaded has no such model. The loaders'
+own cases (bsp_header, bsp_collision) say more of the first; here they are the collision queries' view."""
 
 from collections.abc import Iterator
 
@@ -78,9 +79,8 @@ def state_cases() -> Iterator[Case]:
         "a map with three clusters and three areas joined by two area portals loaded, then one shorter than the "
         "header, one of version 37, one refused at its nodes (a bad plane) and one refused at its models (none), each "
         "of one area and no cluster: the checksum the empty name answers with after each refusal of the header (a file "
-        "shorter than the header has none), and the counts the collision map holds after each refusal: a refused map "
-        "leaves the map before it, its counts cleared by the load (the first map's areas, area portals, clusters and "
-        "empty leaf too)",
+        "shorter than the header has none), and the counts the collision map holds after each refusal: a refused load "
+        "leaves the empty map (one cluster, one area, no surface, no area portal)",
         first,
         [
             Query(
@@ -89,8 +89,8 @@ def state_cases() -> Iterator[Case]:
             ),
             Query("load - cl=1", {"checksum": str(block_checksum(first.build()))}),
             Query("counts", golden="the counts after a refusal of the header"),
-            Query("areabits 0", {"n": "1", "bits": "07"}),
-            Query("portal 2 0", golden="the first map's portal 2, closed, as it was: the area portals are still there"),
+            Query("areabits 0", {"n": "1", "bits": "01"}),
+            Query("portal 2 0", golden="the empty map has no area portal: refused"),
             Query("box -8,-8,-8 8,8,8", {"head": "0"}),
             Query("hvis 0 01", {"vis": "1"}),
             Query(
@@ -112,6 +112,26 @@ def state_cases() -> Iterator[Case]:
             "maps/cm_badplane.bsp": bad_plane.build(),
             "maps/cm_nomodels.bsp": no_models.build(),
         },
+    )
+
+
+def kept_cases() -> Iterator[Case]:
+    one = w.areas(1)
+    yield ctrace(
+        "cm.lm.kept_model",
+        "CM-LM-1",
+        "a model kept from the room (its cube, *2) after a map of one model is loaded: the kept model has no hull, its "
+        "head node is leaf 0 of the map loaded, so a sweep, a position test and a point under it meet that leaf",
+        w.room(),
+        [
+            Query("inline *2 keep=1", golden="the room's cube, kept"),
+            Query("load maps/cm_one.bsp", {"checksum": str(block_checksum(one.build()))}),
+            Query("inline kept", {"head": "-1", "mins": q.vbits(0, 0, 0), "maxs": q.vbits(0, 0, 0)}),
+            Query(q.trace((0, 0, 0), (64, 0, 0), head="kept"), golden="a sweep in leaf 0 of the map loaded"),
+            Query(q.trace((0, 0, 0), (0, 0, 0), (-8, -8, -8), (8, 8, 8), head="kept"), golden="a position test there"),
+            Query(q.point((0, 0, 0), head="kept"), {"ct": "1"}),
+        ],
+        files={"maps/cm_one.bsp": one.build()},
     )
 
 
@@ -155,4 +175,5 @@ def limit_cases() -> Iterator[Case]:
 def cases() -> Iterator[Case]:
     yield from refusal_cases()
     yield from state_cases()
+    yield from kept_cases()
     yield from limit_cases()

@@ -31,7 +31,8 @@ See the GNU General Public License for more details.
 //   cluster L | area L                     CM_LeafCluster, CM_LeafArea
 //   conn A B | portal N V | areabits A     CM_AreasConnected, CM_SetAreaPortalState, CM_WriteAreaBits
 //   hvis NODE HEXBYTES                     CM_HeadnodeVisible on the bytes
-//   inline NAME|-                          CM_InlineModel (- is NULL)
+//   inline NAME|-|kept [keep=1]            CM_InlineModel (- is NULL); keep=1 keeps the model it gives for later
+//                                          queries; kept: that model as it is now (no call)
 //   counts | surfaces                      the counts, the entity string; the surface table
 //   wportal | rportal N:V,N:V,... | -      CM_WritePortalState (the nonzero words; words=W after them when there are not
 //     [words=W]                            1,024), CM_ReadPortalState from a block of W words (1,024 without words=) of
@@ -41,7 +42,8 @@ See the GNU General Public License for more details.
 //   cvar NAME VALUE                        Cvar_Set
 //
 // A vector is x,y,z; a number is decimal (a float must be exactly one) or #xxxxxxxx, the bits of a float. H is world,
-// model:N (that inline model's head node), box (the last box answer) or a number.
+// model:N (that inline model's head node), kept (the head node of the kept model as it is when the query runs),
+// box (the last box answer) or a number.
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,6 +67,7 @@ static FILE			*out;
 static const char	*query_line;	// the query being run, for the messages of a broken queries file
 static const char	*case_map;		// the name the case's map is loaded under
 static cmodel_t		*world;
+static cmodel_t		*kept;			// inline keep=1: a model as CM_InlineModel gave it, read by later queries
 static int			box_head;
 static char			*words[MAX_WORDS];
 static char			empty_word[] = "";
@@ -147,6 +150,12 @@ static int Head (void)
 	}
 	if (!strcmp (v, "box"))
 		return box_head;
+	if (!strcmp (v, "kept"))
+	{
+		if (!kept)
+			Fail ("no kept model");
+		return kept->headnode;
+	}
 	return (int)strtol (v, NULL, 0);
 }
 
@@ -345,7 +354,18 @@ static void HeadnodeVisible (void)
 
 static void Inline (void)
 {
-	cmodel_t	*m = CM_InlineModel (strcmp (words[1], "-") ? words[1] : NULL);
+	cmodel_t	*m;
+
+	if (!strcmp (words[1], "kept"))
+	{
+		if (!kept)
+			Fail ("no kept model");
+		m = kept;
+	}
+	else
+		m = CM_InlineModel (strcmp (words[1], "-") ? words[1] : NULL);
+	if (KeyInt ("keep", 0))
+		kept = m;
 
 	fprintf (out, "inline mins=");
 	BitsVec (m->mins);
@@ -625,10 +645,12 @@ static void Repeat (void)
 static double Seconds (void)
 {
 #ifdef _WIN32
-	LARGE_INTEGER	now, rate;
+	static LARGE_INTEGER	rate;
+	LARGE_INTEGER			now;
 
+	if (!rate.QuadPart)
+		QueryPerformanceFrequency (&rate);
 	QueryPerformanceCounter (&now);
-	QueryPerformanceFrequency (&rate);
 	return (double)now.QuadPart / (double)rate.QuadPart;
 #else
 	struct timespec	now;
@@ -649,6 +671,7 @@ static int RunQueries (FILE *f, const char *name, qboolean timed)
 	if (fseek (f, 0, SEEK_SET))
 		Sys_Error ("cmquery: cannot read the queries file from its start");
 	world = NULL;
+	kept = NULL;
 	box_head = 0;
 	Cvar_Set ("map_noareas", "0");		// a case that sets it does not leave it set for the next one
 	while (fgets (line, sizeof (line), f))

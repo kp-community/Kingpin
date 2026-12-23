@@ -92,7 +92,7 @@ def grow_visibility(b: bsp.Bsp, n: int) -> None:
 
 # lump: Kingpin 1.21's limit, the most its collision map held and still had room for the box hull (6 nodes, 1 brush,
 # 6 brush sides, 12 planes, 1 leaf and 1 leaf brush), and how the count is made. This loader sizes its arrays from the
-# file, with the box hull's room after them, so every count loads; the models keep their limit.
+# file, with the box hull's room after them.
 LIMITS: tuple[tuple[str, int, int, Callable[[bsp.Bsp, int], None]], ...] = (
     ("texinfo", bsp.MAX_MAP_TEXINFO, bsp.MAX_MAP_TEXINFO, grow_texinfo),
     ("planes", bsp.MAX_MAP_PLANES, bsp.MAX_MAP_PLANES - 12, grow_planes),

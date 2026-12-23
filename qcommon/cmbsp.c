@@ -312,8 +312,8 @@ static cmbcode_t CMB_LoadBrushes (cmbmap_t *map, const byte *data, const bspinfo
 	return CMB_OK;
 }
 
-// leaf i of the file: the fields the collision map keeps
-static void CMB_ReadLeaf (const bspinfo_t *info, const byte *data, int i, cleaf_t *out)
+// leaf i of the file: the fields the collision map keeps; whether its cluster, area and leaf brushes are good
+static qboolean CMB_ReadLeaf (const cmbmap_t *map, const bspinfo_t *info, const byte *data, int i, cleaf_t *out)
 {
 	bspleaf_t	in;
 
@@ -323,6 +323,10 @@ static void CMB_ReadLeaf (const bspinfo_t *info, const byte *data, int i, cleaf_
 	out->area = in.area;
 	out->firstleafbrush = in.firstleafbrush;
 	out->numleafbrushes = in.numleafbrushes;
+	// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow
+	return out->cluster >= -1 && out->cluster <= INT_MAX - 32 && out->area >= 0 && out->area < map->numareas
+		&& out->firstleafbrush >= 0 && out->numleafbrushes >= 0
+		&& out->firstleafbrush <= map->numleafbrushes - out->numleafbrushes;
 }
 
 // leaf 0 is solid, and the first leaf from 1 with no contents is the empty leaf
@@ -370,11 +374,7 @@ static cmbcode_t CMB_LoadLeafs (cmbmap_t *map, const byte *data, const bspinfo_t
 
 	for ( i=0 ; i<count ; i++, out++)
 	{
-		CMB_ReadLeaf (info, data, i, out);
-		// the cluster count, one more than a cluster, stays where the rows' (n + 31) >> 5 cannot overflow
-		if (out->cluster < -1 || out->cluster > INT_MAX - 32 || out->area < 0 || out->area >= map->numareas
-			|| out->firstleafbrush < 0 || out->numleafbrushes < 0
-			|| out->firstleafbrush > map->numleafbrushes - out->numleafbrushes)
+		if (!CMB_ReadLeaf (map, info, data, i, out))
 			return CMB_Fail (err, CMB_ERR_LEAF, "Map leaf %i has a bad cluster, area or brushes", i);
 
 		if (out->cluster >= map->numclusters)

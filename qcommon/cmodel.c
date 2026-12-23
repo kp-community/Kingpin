@@ -33,8 +33,9 @@ static bspinfo_t	map_facts;		// the header facts of the file the loaded map was 
 
 // The collision map's memory, two blocks freed when the next map replaces them: the records of the map file, with room
 // after them for the box hull's (CM_AllocMap), and the visibility rows, the area portal states and the walks' stacks,
-// sized once the records are known (CM_AllocWalks). The arrays below point into them; before the first load there are
-// none.
+// sized once the records are known (CM_AllocWalks). The arrays below point into them, but for the models, which are
+// copied out of the records into a table of their own. Before the first load there are no blocks and every count is 0:
+// only the box hull, the traces and the point queries may be asked.
 static void	*cm_records, *cm_walks;
 
 int			numbrushsides;
@@ -57,7 +58,7 @@ int			numleafbrushes;
 int			*map_leafbrushes;	// and 1 more for the box hull
 
 int			numcmodels;
-cmodel_t	*map_cmodels;
+cmodel_t	map_cmodels[MAX_MAP_MODELS];	// kept across loads (callers keep pointers to them); one the map lacks has no hull
 static qboolean	cm_sources_changed;	// the files a map is read from changed: the next load reads the file again
 
 int			numbrushes;
@@ -103,6 +104,17 @@ static byte			*pvsrow, *phsrow;	// the rows CM_ClusterPVS and CM_ClusterPHS fill
 static cmtrace_t	*trace_stack;
 static int			*node_stack;	// CM_BoxLeafnums_r and CM_HeadnodeVisible: the second child of a node, still to do
 static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most once
+
+// the second block of a map (CM_AllocWalks) and where its rows, states and stacks are in it
+typedef struct
+{
+	byte		*block;
+	byte		*pvsrow, *phsrow;
+	qboolean	*portalopen;
+	cmtrace_t	*trace_stack;
+	int			*node_stack;
+	cmflood_t	*flood_stack;
+} cmwalks_t;
 
 
 cvar_t		*map_noareas;
@@ -214,14 +226,13 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 ==================
 CM_AllocWalks
 
-The visibility rows, the area portal states and the walks' stacks of a decoded map in one zeroed block, which the collision
-map's rows, states and stacks then point into: rows for its clusters (one word at least, for the empty map that may
-follow), the states of its area portals, stacks for the walks of its node trees and of the box hull's chain of six nodes,
-and for the flood through its areas. NULL, with nothing changed, when the block and the map's records (records bytes)
-would pass INT_MAX bytes or it cannot be had.
+The visibility rows, the area portal states and the walks' stacks of a decoded map in one zeroed block, into *w: rows for
+its clusters (one word at least), the states of its area portals, stacks for the walks of its node trees and of the box
+hull's chain of six nodes, and for the flood through its areas. False when the block and the map's records (records
+bytes) would pass INT_MAX bytes or it cannot be had.
 ==================
 */
-static byte *CM_AllocWalks (const cmbmap_t *map, int records)
+static qboolean CM_AllocWalks (const cmbmap_t *map, int records, cmwalks_t *w)
 {
 	cmlayout_t	l = {0, true};
 	int64_t		words = ((int64_t)map->numclusters + 31) >> 5, depth = (map->depth > 6 ? map->depth : 6) + 1;
@@ -235,24 +246,41 @@ static byte *CM_AllocWalks (const cmbmap_t *map, int records)
 	nodes = CM_Place (&l, depth, sizeof (int));
 	floods = CM_Place (&l, map->numareas > 1 ? map->numareas : 1, sizeof (cmflood_t));
 	if (!l.fits || l.bytes + records > INT_MAX || !(block = calloc (1, (size_t)l.bytes)))
-		return NULL;
-	pvsrow = block + pvs;
-	phsrow = block + phs;
-	portalopen = (qboolean *)(block + states);
-	trace_stack = (cmtrace_t *)(block + traces);
-	node_stack = (int *)(block + nodes);
-	flood_stack = (cmflood_t *)(block + floods);
-	return block;
+		return false;
+	w->block = block;
+	w->pvsrow = block + pvs;
+	w->phsrow = block + phs;
+	w->portalopen = (qboolean *)(block + states);
+	w->trace_stack = (cmtrace_t *)(block + traces);
+	w->node_stack = (int *)(block + nodes);
+	w->flood_stack = (cmflood_t *)(block + floods);
+	return true;
 }
 
-// the collision map becomes the decoded map, its records in the block records and its rows, states and stacks in walks
-// (CM_AllocWalks); the blocks of the map it replaces are freed
-static void CM_Adopt (const cmbmap_t *map, byte *records, byte *walks)
+// the collision map becomes the decoded map, its records in the block records and its rows, states and stacks in w's
+// (CM_AllocWalks); the blocks of the map it replaces are freed, with the box hull that was built in them
+static void CM_Adopt (const cmbmap_t *map, byte *records, const cmwalks_t *w)
 {
+	int		i;
+
 	free (cm_records);
 	free (cm_walks);
 	cm_records = records;
-	cm_walks = walks;
+	cm_walks = w->block;
+	pvsrow = w->pvsrow;
+	phsrow = w->phsrow;
+	portalopen = w->portalopen;
+	trace_stack = w->trace_stack;
+	node_stack = w->node_stack;
+	flood_stack = w->flood_stack;
+	box_planes = NULL;
+	// the map's models, and no hull (the solid leaf) for every model it does not have
+	memcpy (map_cmodels, map->models, map->numcmodels * sizeof (*map_cmodels));
+	for (i=map->numcmodels ; i<MAX_MAP_MODELS ; i++)
+	{
+		memset (&map_cmodels[i], 0, sizeof (map_cmodels[i]));
+		map_cmodels[i].headnode = -1;
+	}
 	map_surfaces = map->surfaces;
 	map_planes = map->planes;
 	map_brushsides = map->brushsides;
@@ -264,7 +292,6 @@ static void CM_Adopt (const cmbmap_t *map, byte *records, byte *walks)
 	map_vis = (dvis_t *)map_visibility;
 	map_leafs = map->leafs;
 	map_nodes = map->nodes;
-	map_cmodels = map->models;
 	map_entitystring = map->entitystring;
 	numtexinfo = map->numtexinfo;
 	numplanes = map->numplanes;
@@ -289,15 +316,17 @@ CM_Decode
 
 The map file data, length bytes, decoded into arrays of its own (and its header facts into map_facts). On CMB_OK they are
 the collision map's; on a refusal, or with *fits false (the arrays could not be had), they are freed and the collision
-map is as it was.
+map stays the empty map CM_LoadMap made.
 ==================
 */
 static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qboolean *fits)
 {
 	cmbmap_t	map;
 	cmbcode_t	code = CMB_OK;
-	byte		*records, *walks = NULL;
+	cmwalks_t	walks;
+	byte		*records;
 	int			bytes;
+	qboolean	walked = false;
 
 	BSP_ReadHeader (data, length, BSP_Layout (data, length), &map_facts);
 	memset (&map, 0, sizeof (map));
@@ -305,14 +334,14 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 	if (records)
 		code = CMB_Decode (data, length, &map_facts, &map, err);
 	if (records && code == CMB_OK)
-		walks = CM_AllocWalks (&map, bytes);
-	*fits = records && (code != CMB_OK || walks);
-	if (!walks)
+		walked = CM_AllocWalks (&map, bytes, &walks);
+	*fits = records && (code != CMB_OK || walked);
+	if (!walked)
 	{
 		free (records);
 		return code;
 	}
-	CM_Adopt (&map, records, walks);
+	CM_Adopt (&map, records, &walks);
 	return CMB_OK;
 }
 
@@ -320,32 +349,26 @@ static cmbcode_t CM_Decode (const byte *data, int length, cmberror_t *err, qbool
 ==================
 CM_EmptyMap
 
-The empty map: one leaf, one cluster and one area, in the arrays of the map it replaces (the arrays of any map have room
-for it), or in a block of its own before any map was loaded
+The empty map: one leaf, one cluster and one area, no nodes, in blocks of its own. It is the collision map while a file
+is read and after a load that is refused.
 ==================
 */
 static void CM_EmptyMap (void)
 {
 	cmbmap_t	map;
-	byte		*records, *walks = NULL;
+	cmwalks_t	walks;
+	byte		*records;
 	int			bytes;
 
-	if (!cm_records)
+	memset (&map, 0, sizeof (map));
+	map.numleafs = map.numclusters = map.numareas = 1;
+	records = CM_AllocMap (NULL, &map, &bytes);
+	if (!records || !CM_AllocWalks (&map, bytes, &walks))
 	{
-		memset (&map, 0, sizeof (map));
-		records = CM_AllocMap (NULL, &map, &bytes);
-		if (records)
-			walks = CM_AllocWalks (&map, bytes);
-		if (!walks)
-		{
-			free (records);
-			Com_Error (ERR_DROP, "not enough memory for the empty map");
-		}
-		CM_Adopt (&map, records, walks);
+		free (records);
+		Com_Error (ERR_DROP, "not enough memory for the empty map");
 	}
-	numleafs = 1;
-	numclusters = 1;
-	numareas = 1;
+	CM_Adopt (&map, records, &walks);
 }
 
 /*
@@ -374,7 +397,7 @@ makes the load read it again.
 */
 static qboolean CM_KeepLoaded (const char *name, qboolean clientload)
 {
-	if (!name || strcmp (map_name, name))
+	if (!name || !cm_records || strcmp (map_name, name))		// before the first load there is nothing to keep
 		return false;
 	if (!clientload && Cvar_VariableValue ("flushmap"))
 		return false;
@@ -424,25 +447,11 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 
 	cm_sources_changed = false;
 
-	// free old stuff
-	numplanes = 0;
-	numnodes = 0;
-	numleafs = 0;
-	numcmodels = 0;
-	numvisibility = 0;
-	numentitychars = 0;
-	if (map_entitystring)
-		map_entitystring[0] = 0;
+	CM_EmptyMap ();
 	map_name[0] = 0;
-	// the box hull lived in the arrays of the old map: CM_HeadnodeForBox builds it again where the next map ends
-	box_planes = NULL;
-	numbrushes = 0;
-	numleafbrushes = 0;
-	numbrushsides = 0;
 
 	if (!name || !name[0])
 	{
-		CM_EmptyMap ();
 		*checksum = 0;
 		return &map_cmodels[0];			// cinematic servers won't have anything at all
 	}
@@ -1115,7 +1124,7 @@ void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 	vec3_t		start, end;
 	int			side;
 	int			top = 0;
-	cmtrace_t	*far;
+	cmtrace_t	*later;
 
 	if (trace_trace.fraction <= p1f)
 		return;		// already hit something nearer
@@ -1132,13 +1141,13 @@ void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 			{
 				if (!top)
 					return;
-				far = &trace_stack[--top];
-			} while (trace_trace.fraction <= far->p1f);		// already hit something nearer
-			num = far->num;
-			p1f = far->p1f;
-			p2f = far->p2f;
-			VectorCopy (far->p1, start);
-			VectorCopy (far->p2, end);
+				later = &trace_stack[--top];
+			} while (trace_trace.fraction <= later->p1f);		// already hit something nearer
+			num = later->num;
+			p1f = later->p1f;
+			p2f = later->p2f;
+			VectorCopy (later->p1, start);
+			VectorCopy (later->p2, end);
 			continue;
 		}
 
@@ -1189,13 +1198,13 @@ void CM_RecursiveHullCheck (int num, float p1f, float p2f, vec3_t p1, vec3_t p2)
 		if (frac2 > 1)
 			frac2 = 1;
 
-		far = &trace_stack[top++];
-		far->num = node->children[side^1];
-		far->p1f = p1f + (p2f - p1f)*frac2;
+		later = &trace_stack[top++];
+		later->num = node->children[side^1];
+		later->p1f = p1f + (p2f - p1f)*frac2;
 		for (i=0 ; i<3 ; i++)
-			far->p1[i] = start[i] + frac2*(end[i] - start[i]);
-		far->p2f = p2f;
-		VectorCopy (end, far->p2);
+			later->p1[i] = start[i] + frac2*(end[i] - start[i]);
+		later->p2f = p2f;
+		VectorCopy (end, later->p2);
 
 		// move up to the node
 		if (frac < 0)
