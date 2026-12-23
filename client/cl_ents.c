@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <limits.h>
 #include "client.h"
 #include "../qcommon/movelevel.h"
+#include "cl_animcore.h"
 
 /* Data of this file */
 vec3_t	flame2_muzzle_mins = {-2, -2, -4};
@@ -502,6 +503,42 @@ static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *
 
 /*
 ==================
+CL_FrameChange, CL_FrameReset, CL_FrameBlend
+
+A change of a model's frame is blended over CLA_StepMsec (cl_animcore.h), from where the snapshot that brings it starts
+to be shown.
+==================
+*/
+static void CL_FrameChange (frameblend_t *b, int from)
+{
+	b->msec = CLA_StepMsec (cl.frame.servertime - b->time, cls.frame_msec);
+	b->from = from;
+	b->time = cl.frame.servertime;
+}
+
+// nothing to blend (a new entity, a jump, a new weapon); the time to the next change counts from here
+static void CL_FrameReset (frameblend_t *b)
+{
+	b->msec = 0;
+	b->time = cl.frame.servertime;
+}
+
+// the frame to draw as oldframe and, in *frac, how far the model is from it towards its frame: the change being blended, or
+// else the frame of the snapshot before (last) at cl.lerpfrac
+static int CL_FrameBlend (const frameblend_t *b, int last, float *frac)
+{
+	if (b->msec)
+	{
+		*frac = CLA_StepFrac (cl.frame.servertime - b->time, cl.lerpfrac, cls.frame_msec, b->msec);
+		if (*frac < 1)
+			return b->from;
+	}
+	*frac = cl.lerpfrac;
+	return last;
+}
+
+/*
+==================
 CL_FrameState
 
 The next entity state of a frame, in the ring of parsed entities
@@ -552,6 +589,7 @@ static void CL_EntityLink (int number, const entity_state_t *state, qboolean con
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
+		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
 			VectorCopy (state->origin, ent->prev.origin);
@@ -566,6 +604,8 @@ static void CL_EntityLink (int number, const entity_state_t *state, qboolean con
 	else
 	{	// shuffle the last state to previous
 		ent->prev = ent->current;
+		if (state->frame != ent->current.frame)
+			CL_FrameChange (&ent->blend, ent->current.frame);
 	}
 
 	ent->serverframe = cl.frame.serverframe;
@@ -908,6 +948,67 @@ void CL_FireEntityEvents (frame_t *frame)
 
 
 /*
+===============
+CL_OldPlayerState
+
+The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
+dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart
+===============
+*/
+static player_state_t *CL_OldPlayerState (qboolean *teleported)
+{
+	player_state_t	*ps, *ops;
+	frame_t		*oldframe;
+	qboolean	jumped;
+
+	ps = &cl.frame.playerstate;
+	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
+	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
+		oldframe = &cl.frame;		// previous frame was dropped or invalid
+	ops = &oldframe->playerstate;
+
+	// see if the player entity was teleported this frame
+	jumped = fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
+		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
+		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
+		|| ps->stats[STAT_SWITCH_CAMERA];
+	if (jumped)
+		ops = ps;		// don't interpolate
+	if (teleported)
+		*teleported = jumped;
+
+	return ops;
+}
+
+/*
+===============
+CL_GunFrameObserve
+
+A valid frame: a change of the view weapon's frame starts a blend (CL_FrameBlend). None starts on a teleport, a new
+weapon, at frame 0 or with RDF_NOLERP; across a dropped frame the blend under way runs on.
+===============
+*/
+static void CL_GunFrameObserve (void)
+{
+	const player_state_t	*ps = &cl.frame.playerstate;
+	const player_state_t	*ops;
+	qboolean				teleported;
+
+	ops = CL_OldPlayerState (&teleported);
+	if (teleported || ps->gunframe == 0 || (ps->rdflags & RDF_NOLERP))
+	{
+		CL_FrameReset (&cl.gunblend);
+		return;
+	}
+	if (ops == ps)
+		return;		// a dropped frame
+	if (ps->gunindex != ops->gunindex || ps->model_parts[0].modelindex != ops->model_parts[0].modelindex)
+		CL_FrameReset (&cl.gunblend);
+	else if (ps->gunframe != ops->gunframe)
+		CL_FrameChange (&cl.gunblend, ops->gunframe);
+}
+
+/*
 ================
 CL_ParseAreaBits
 
@@ -1091,6 +1192,7 @@ void CL_FrameArrived (void)
 	
 		// fire entity events
 		CL_FireEntityEvents (&cl.frame);
+		CL_GunFrameObserve ();
 		CL_AnimObserveFrame ();
 		CL_CheckPredictionError ();
 		CL_NetStats_ServerFrame (cl.frame.serverframe);	// net.window ack delay (cl_netstats.c)
@@ -1837,39 +1939,6 @@ void CL_SetEntityModel (entity_t *ent, int modelindex)
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
-/*
-===============
-CL_OldPlayerState
-
-The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
-dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart
-===============
-*/
-static player_state_t *CL_OldPlayerState (qboolean *teleported)
-{
-	player_state_t	*ps, *ops;
-	frame_t		*oldframe;
-	qboolean	jumped;
-
-	ps = &cl.frame.playerstate;
-	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
-	if (oldframe->serverframe != cl.frame.serverframe-1 || !oldframe->valid)
-		oldframe = &cl.frame;		// previous frame was dropped or invalid
-	ops = &oldframe->playerstate;
-
-	// see if the player entity was teleported this frame
-	jumped = fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
-		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
-		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
-		|| ps->stats[STAT_SWITCH_CAMERA];
-	if (jumped)
-		ops = ps;		// don't interpolate
-	if (teleported)
-		*teleported = jumped;
-
-	return ops;
-}
-
 /* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
 #define CL_ADD_ANIM_ENT(part)	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, part); } while (0)
 
@@ -1894,7 +1963,7 @@ void CL_AddPacketEntities (frame_t *frame)
 	clientinfo_t		*ci;
 	unsigned int		effects, renderfx, renderfx2;
 	int					j, pm_type, ramp;
-	float				amp, sp, lim, acc, diff, nv, r;
+	float				amp, sp, lim, acc, diff, nv, r, frac;
 	vec3_t				vel, tmp, f, u, rt, v;
 	int pt1;
 	int					anim_handle;
@@ -1978,8 +2047,8 @@ void CL_AddPacketEntities (frame_t *frame)
 		}
 // pmm
 //======
-		ent.oldframe = cent->prev.frame;
-		ent.backlerp = 1.0 - cl.lerpfrac;
+		ent.oldframe = CL_FrameBlend (&cent->blend, cent->prev.frame, &frac);
+		ent.backlerp = 1.0 - frac;
 		ent.scale = s1->scale;
 
 		if (renderfx & (RF_FRAMELERP|RF_BEAM))
@@ -2542,6 +2611,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 {
 	entity_t	gun;		// view model
 	int			i, anim_handle;
+	float		frac = cl.lerpfrac;
 
 	// allow the gun to be completely removed
 	if (!cl_gun->value)
@@ -2579,10 +2649,8 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	else
 	{
 		gun.frame = ps->gunframe;
-		if (gun.frame == 0)
-			gun.oldframe = 0;	// just changed weapons, don't lerp from old
-		else
-			gun.oldframe = ops->gunframe;
+		// frame 0: just changed weapons, don't lerp from old
+		gun.oldframe = CL_FrameBlend (&cl.gunblend, gun.frame == 0 ? 0 : ops->gunframe, &frac);
 	}
 
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
@@ -2594,7 +2662,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	gun.renderfx2 |= RF2_DIR_LIGHTS;
 	if (ps->rdflags & RDF_NOLERP)
 		gun.renderfx2 |= RF2_8;
-	gun.backlerp = 1.0 - cl.lerpfrac;
+	gun.backlerp = 1.0 - frac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 
 	anim_handle = gun_frame ? 0 : CL_AnimViewWeaponHandle ();

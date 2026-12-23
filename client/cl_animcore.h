@@ -17,6 +17,11 @@ See the GNU General Public License for more details.
  *
  * No engine dependency (only ranim.h): it takes the frame numbers the server sent, one observation per server frame, and the display clock,
  * and gives the request the renderer poses from. cl_anim.c connects it to the client (the view weapon).
+ *
+ * A step (a change of frame) is blended over the time the frame before it was held, from one snapshot interval up to CLA_STEP_MAX
+ * (CLA_StepMsec): a game that animates at 10 frames a second on a server that sends more snapshots blends each step over 100 ms, as at
+ * 10 snapshots a second; one that changes frames at every snapshot blends each over one interval. The entities' plain frame lerp
+ * (cl_ents.c) uses the same measure.
  */
 #ifndef CL_ANIMCORE_H
 #define CL_ANIMCORE_H
@@ -25,6 +30,7 @@ See the GNU General Public License for more details.
 
 #define CLA_MAX_FIRE	32		// events one observation can fire
 #define CLA_MAXSTEP		2		// frames a step may advance and still be "the same animation continuing" (deathmatch draw / putaway: two per server frame)
+#define CLA_STEP_MAX	100		// ms: the longest a step is blended over (a game's animation frame at 10 a second)
 
 typedef enum
 {
@@ -41,7 +47,8 @@ typedef enum
 typedef struct
 {
 	int		serverframe;		// the server frame number (gaps = lost packets)
-	int		servertime;			// ms; the display of this frame starts at servertime - 100
+	int		servertime;			// ms; the display of this frame starts at servertime - frame_msec
+	int		frame_msec;			// ms between two snapshots (100 at 10 a second)
 	int		frame;				// the gun / entity frame
 	int		snap;				// rdflags RDF_NOLERP: the server says: no lerp this step
 	int		identity;			// a number that changes when the model or weapon changes (a change resets)
@@ -60,7 +67,9 @@ typedef struct
 	int					gap;				// serverframe step of the last observation
 	int					snap;
 	int					step;				// signed frame step of a CONTINUE / JOINED (loops: shortest way round)
-	int					step_time;			// ms: where the lerp of the last observation starts (servertime - 100)
+	int					step_time;			// ms: where the lerp of the last step starts (its servertime - frame_msec)
+	int					step_msec;			// ms the last step is blended over (CLA_StepMsec)
+	int					change_time;		// the servertime of the last change of frame (or of the reset)
 	int					t_enter;			// ms: where the current state was entered (the free clock's zero)
 	// the sample stack: [nst - 1] is the live sample (its position is computed from the state and the clock), the ones below are frozen positions fading
 	// out under the newer ones. The weight of sample k is fade_k * prod (1 - fade_j, j newer than k); the bottom one has no fade-in of its own.
@@ -79,7 +88,7 @@ typedef struct
 	struct { int n; int t0[RANIM_MAX_INST]; unsigned seed[RANIM_MAX_INST]; }	shot[RANIM_MAX_LAYERS];
 	unsigned			fired;				// layers (bit per layer) that started an instance at the last observation
 	int					caught_up;			// 1: one of them was a lost-shot catch-up
-	// the animation events this observation fires, each with its delay after the display time of the new frame (servertime - 100)
+	// the animation events this observation fires, each with its delay after the display time of the new frame (servertime - frame_msec)
 	int					nfire;
 	struct { short ev; float delay, when; }	fire[CLA_MAX_FIRE];	// when: the delay before the clamp at 0 (the event's own time)
 } cla_t;
@@ -89,14 +98,14 @@ typedef struct
 	int		observed, by_class[7];
 	int		gaps, triggers, catchups, requests, resets;
 	int		fades, drops;		// transitions that started a fade; samples dropped for lack of room (a transition came faster than the fades could finish)
-	int		events, events_late, events_full;	// events fired; dropped as more than 100 ms past (lost packets); dropped for lack of room in one observation
+	int		events, events_late, events_full;	// events fired; dropped as more than a step past (lost packets); dropped for lack of room in one observation
 } cla_stats_t;
 
 extern cla_stats_t	cla_stats;
 
 void		CLA_Clear (cla_t *a);
 void		CLA_Observe (cla_t *a, const ranim_def_t *def, const cla_obs_t *o);
-void		CLA_Evaluate (const cla_t *a, float T, ranim_req_t *req);		// T: the display clock in ms (servertime - (1 - lerpfrac) * 100)
+void		CLA_Evaluate (const cla_t *a, float T, ranim_req_t *req);		// T: the display clock in ms (servertime - (1 - lerpfrac) * frame_msec)
 int			CLA_StateOf (const ranim_def_t *def, int frame);
 void		CLA_BlendFor (const ranim_def_t *def, int from, int to, float *seconds, int *curve);	// the fade of a transition from state `from` to `to`
 const char	*CLA_ClassName (int cls);
@@ -106,6 +115,11 @@ void		CLA_Describe (const cla_t *a, char *buf, int size);
 float		CLA_HoldWeight (const cla_t *a, int layer, float T);
 float		CLA_ShotWeight (const ranim_layer_t *L, float seconds);
 unsigned	CLA_Hash3 (unsigned a, unsigned b, unsigned c);
+// the time a step is blended over: `since` (ms since the change of frame before it), at least one snapshot interval, at most CLA_STEP_MAX
+int			CLA_StepMsec (int since, int frame_msec);
+// how far a step made `ago` ms before the newest snapshot has blended, 0..1, at the display clock lerpfrac (of that snapshot's interval):
+// it runs from servertime - frame_msec to servertime - frame_msec + step_msec. A step from the future (a clock set back) has ended.
+float		CLA_StepFrac (int ago, float lerpfrac, int frame_msec, int step_msec);
 
 /*
 view-weapon events on time. CLA_Predict: the events the tracker expects in (t0, t1] (client ms) if the game goes on as the last

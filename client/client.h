@@ -63,6 +63,14 @@ typedef struct
 	int				parse_entities;	// non-masked index into cl_parse_entities array
 } frame_t;
 
+// a change of a model's frame being blended (cl_ents.c, CL_FrameBlend)
+typedef struct
+{
+	int			from;				// the frame before the change
+	int			time;				// the server time of the change (of the last reset when msec is 0)
+	int			msec;				// the time the change is blended over (CLA_StepMsec); 0: none
+} frameblend_t;
+
 typedef struct
 {
 	entity_state_t	baseline;		// delta from this if not from a previous frame
@@ -77,10 +85,10 @@ typedef struct
 	int			fly_stoptime;
 
 	// Kingpin additions, after Quake II's fields: a "last effect" record used by an entity effect function, and 12
-	// bytes nothing uses.
+	// bytes the original game left unused, which hold the frame blend.
 	int			kp_last_effect_frame;	// compared with serverframe
 	vec3_t		kp_last_effect_pos;		// distance-checked against 12.0 units
-	byte		kp_ext[12];				// unused
+	frameblend_t	blend;
 } centity_t;
 
 #if KP_MSVC_X86
@@ -148,6 +156,7 @@ typedef struct
 	int			time;			// this is the time value that the client
 								// is rendering at.  always <= cls.realtime
 	float		lerpfrac;		// between oldframe and frame
+	frameblend_t	gunblend;	// the view weapon's change of frame being blended (CL_AddViewWeapon)
 
 	refdef_t	refdef;
 
