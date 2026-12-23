@@ -208,112 +208,174 @@ static qboolean R_LightReaches (const dlight_t *dlight, const vec3_t origin, con
 	return true;
 }
 
+// flags a surface with a dynamic light's bit for this frame's lights
+static void R_FlagSurfaceLight (msurface_t *surf, unsigned lightBit)
+{
+	if (surf->dlightframe != r_dlightframecount)
+	{
+		surf->dlightbits = 0;
+		surf->dlightframe = r_dlightframecount;
+	}
+	surf->dlightbits |= lightBit;
+}
+
+// R_MarkLights' step at a node whose plane the light spans: the surfaces on it that the light reaches
+static void R_MarkNodeLights (const dlight_t *dlight, const vec3_t origin, unsigned lightBit, const mnode_t *node)
+{
+	msurface_t	*surf;
+	int			surfNum;
+
+	surf = r_worldmodel->surfaces + node->firstsurface;
+	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
+		if (R_LightReaches (dlight, origin, surf))
+			R_FlagSurfaceLight (surf, lightBit);
+}
+
 /*
 =============
 R_MarkLights
 
-Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes
+Flags the surfaces of the nodes the light reaches; origin is the light's origin in the space of the nodes. The walk
+goes from node down, on the map's walk stack: a node whose plane the light spans is done, then its child 0, then its
+child 1
 =============
 */
 void R_MarkLights (dlight_t *dlight, const vec3_t origin, unsigned lightBit, mnode_t *node)
 {
+	mwalk_t		*walk = r_worldmodel->walk;
+	int			top = 0;
 	cplane_t	*nodePlane;
 	float		planeDist;
+
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf: on to the child 1 that waits on the stack
+			if (!top)
+				return;
+			node = walk[--top].node;
+			continue;
+		}
+
+		nodePlane = node->plane;
+		planeDist = DotProduct (origin, nodePlane->normal) - nodePlane->dist;
+		if (planeDist > dlight->intensity)
+		{
+			node = node->children[0];
+			continue;
+		}
+		if (planeDist < -dlight->intensity)
+		{
+			node = node->children[1];
+			continue;
+		}
+
+		// the light spans this node's plane: its surfaces, then child 0, while child 1 waits on the stack
+		R_MarkNodeLights (dlight, origin, lightBit, node);
+		if (top > r_worldmodel->nodedepth)
+		{
+			ri.Sys_Error (ERR_DROP, "R_MarkLights: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return;
+		}
+		walk[top++].node = node->children[1];
+		node = node->children[0];
+	}
+}
+
+
+/*
+=============
+R_SegmentCrosses
+
+Whether the segment from start to end crosses the node's plane: nearSide is the side start is on, and cross the
+point where the segment meets the plane when it crosses
+=============
+*/
+static qboolean R_SegmentCrosses (const cplane_t *nodePlane, const vec3_t start, const vec3_t end, int *nearSide, vec3_t cross)
+{
+	float	startDist, endDist, crossFrac;
+
+	startDist = DotProduct (start, nodePlane->normal) - nodePlane->dist;
+	endDist = DotProduct (end, nodePlane->normal) - nodePlane->dist;
+	*nearSide = startDist < 0;
+
+	if ((endDist < 0) == *nearSide)
+		return false;
+
+	crossFrac = startDist / (startDist - endDist);
+	cross[0] = start[0] + (end[0] - start[0]) * crossFrac;
+	cross[1] = start[1] + (end[1] - start[1]) * crossFrac;
+	cross[2] = start[2] + (end[2] - start[2]) * crossFrac;
+	return true;
+}
+
+// R_MarkSegment's step at a node the segment crosses: every lit surface on its plane
+static void R_MarkSegmentSurfaces (const mnode_t *node, unsigned lightBit)
+{
 	msurface_t	*surf;
 	int			surfNum;
 
-	if (node->contents != -1)
-		return;
-
-	nodePlane = node->plane;
-	planeDist = DotProduct (origin, nodePlane->normal) - nodePlane->dist;
-
-	if (planeDist > dlight->intensity)
-	{
-		R_MarkLights (dlight, origin, lightBit, node->children[0]);
-		return;
-	}
-	if (planeDist < -dlight->intensity)
-	{
-		R_MarkLights (dlight, origin, lightBit, node->children[1]);
-		return;
-	}
-
-	// the light spans this node's plane: flag the surfaces on it that it reaches
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
-	{
-		if (!R_LightReaches (dlight, origin, surf))
-			continue;
-
-		if (surf->dlightframe != r_dlightframecount)
-		{
-			surf->dlightbits = 0;
-			surf->dlightframe = r_dlightframecount;
-		}
-		surf->dlightbits |= lightBit;
-	}
-
-	R_MarkLights (dlight, origin, lightBit, node->children[0]);
-	R_MarkLights (dlight, origin, lightBit, node->children[1]);
+		if (!(surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY)) && surf->samples)
+			R_FlagSurfaceLight (surf, lightBit);
 }
-
 
 /*
 =============
 R_MarkSegment
 
 Walks a segment through the tree and marks every lit surface on each
-node plane it crosses with the given dynamic light bit
+node plane it crosses with the given dynamic light bit. The walk is on the
+map's walk stack: a crossed node's near side first, then its surfaces, then
+its far side with the part of the segment past the crossing
 =============
 */
 int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, unsigned lightBit, float lightRadius)
 {
-	float		startDist, endDist, crossFrac;
-	int			nearSide;
-	cplane_t	*nodePlane;
-	vec3_t		crossPoint;
-	msurface_t	*surf;
-	int			surfNum;
+	mwalk_t		*walk = r_worldmodel->walk;
+	int			top = 0, nearSide;
+	vec3_t		start, end, crossPoint;
 
-	if (node->contents != -1)
-		return -1;
-
-	nodePlane = node->plane;
-	startDist = DotProduct (segStart, nodePlane->normal) - nodePlane->dist;
-	endDist = DotProduct (segEnd, nodePlane->normal) - nodePlane->dist;
-	nearSide = startDist < 0;
-
-	if ((endDist < 0) == nearSide)
-		return R_MarkSegment (node->children[nearSide], segStart, segEnd, lightBit, lightRadius);
-
-	crossFrac = startDist / (startDist - endDist);
-	crossPoint[0] = segStart[0] + (segEnd[0] - segStart[0]) * crossFrac;
-	crossPoint[1] = segStart[1] + (segEnd[1] - segStart[1]) * crossFrac;
-	crossPoint[2] = segStart[2] + (segEnd[2] - segStart[2]) * crossFrac;
-
-	// near side first
-	R_MarkSegment (node->children[nearSide], segStart, crossPoint, lightBit, lightRadius);
-
-	surf = r_worldmodel->surfaces + node->firstsurface;
-	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
+	VectorCopy (segStart, start);
+	VectorCopy (segEnd, end);
+	for (;;)
 	{
-		if (surf->flags & (SURF_DRAWTURB|SURF_DRAWSKY))
-			continue;
-		if (!surf->samples)
-			continue;
-
-		if (surf->dlightframe != r_dlightframecount)
+		if (node->contents != -1)
 		{
-			surf->dlightbits = 0;
-			surf->dlightframe = r_dlightframecount;
+			// a leaf: back to the last crossing on the stack, its surfaces, then its far side
+			if (!top)
+				return -1;
+			top--;
+			node = walk[top].node;
+			R_MarkSegmentSurfaces (node, lightBit);
+			VectorCopy (walk[top].start, start);
+			VectorCopy (walk[top].end, end);
+			node = node->children[!walk[top].side];
+			continue;
 		}
-		surf->dlightbits |= lightBit;
-	}
 
-	// then the far side
-	R_MarkSegment (node->children[!nearSide], crossPoint, segEnd, lightBit, lightRadius);
-	return -1;
+		if (!R_SegmentCrosses (node->plane, start, end, &nearSide, crossPoint))
+		{
+			node = node->children[nearSide];
+			continue;
+		}
+
+		// the near side first: the node and the part of the segment past the crossing wait on the stack
+		if (top > r_worldmodel->nodedepth)
+		{
+			ri.Sys_Error (ERR_DROP, "R_MarkSegment: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return -1;
+		}
+		walk[top].node = node;
+		walk[top].side = nearSide;
+		VectorCopy (crossPoint, walk[top].start);
+		VectorCopy (end, walk[top].end);
+		top++;
+		VectorCopy (crossPoint, end);
+		node = node->children[nearSide];
+	}
 }
 
 /*
@@ -394,44 +456,16 @@ static int PropsModelDrawn (void)
 	return currentmodel && !strncmp (currentmodel->name, "models/props/", 13);
 }
 
-int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
+// RecursiveLightPoint's step at a node the segment crosses: the light of the first surface on its plane that holds
+// the crossing point (1), 0 for such a surface without light samples, -1 when none holds it
+static int LightPointSurfaces (const mnode_t *node, const vec3_t crossPoint)
 {
-	float		startDist, endDist, crossFrac;
-	int			nearSide;
-	cplane_t	*nodePlane;
-	vec3_t		crossPoint;
 	msurface_t	*surf;
 	int			texS, texT, offsetS, offsetT;
 	int			surfNum, channel;
 	mtexinfo_t	*texinfo;
 	byte		*sample;
 	int			styleNum;
-	int			result;
-
-	if (node->contents != -1)
-		return -1;		// reached a leaf without meeting a surface
-
-	nodePlane = node->plane;
-	startDist = DotProduct (segStart, nodePlane->normal) - nodePlane->dist;
-	endDist = DotProduct (segEnd, nodePlane->normal) - nodePlane->dist;
-	nearSide = startDist < 0;
-
-	if ((endDist < 0) == nearSide)
-		return RecursiveLightPoint (node->children[nearSide], segStart, segEnd);
-
-	crossFrac = startDist / (startDist - endDist);
-	crossPoint[0] = segStart[0] + (segEnd[0] - segStart[0]) * crossFrac;
-	crossPoint[1] = segStart[1] + (segEnd[1] - segStart[1]) * crossFrac;
-	crossPoint[2] = segStart[2] + (segEnd[2] - segStart[2]) * crossFrac;
-
-	// the near side may already hold the answer
-	result = RecursiveLightPoint (node->children[nearSide], segStart, crossPoint);
-	if (result >= 0)
-		return result;
-
-	// otherwise try the surfaces on this node's plane at the crossing point
-	VectorCopy (crossPoint, lightspot);
-	lightplane = nodePlane;
 
 	surf = r_worldmodel->surfaces + node->firstsurface;
 	for (surfNum = 0; surfNum < node->numsurfaces; surfNum++, surf++)
@@ -478,8 +512,66 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 		return 1;
 	}
 
-	// then the far side
-	return RecursiveLightPoint (node->children[!nearSide], crossPoint, segEnd);
+	return -1;
+}
+
+/*
+=============
+RecursiveLightPoint
+
+The light where the segment from segStart to segEnd first meets a lit surface (see LightPointSurfaces), -1 when it
+meets none. The walk is on the map's walk stack: a crossed node's near side first; when that finds nothing, the
+surfaces at the crossing (lightspot and lightplane are set to it), then the far side with the rest of the segment
+=============
+*/
+int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
+{
+	mwalk_t		*walk = r_worldmodel->walk;
+	int			top = 0, nearSide, result;
+	vec3_t		start, end, crossPoint;
+
+	VectorCopy (segStart, start);
+	VectorCopy (segEnd, end);
+	for (;;)
+	{
+		if (node->contents != -1)
+		{
+			// a leaf without a surface: back to the last crossing on the stack, its surfaces, then its far side
+			if (!top)
+				return -1;
+			top--;
+			node = walk[top].node;
+			VectorCopy (walk[top].start, lightspot);
+			lightplane = node->plane;
+			result = LightPointSurfaces (node, walk[top].start);
+			if (result >= 0)
+				return result;
+			VectorCopy (walk[top].start, start);
+			VectorCopy (walk[top].end, end);
+			node = node->children[!walk[top].side];
+			continue;
+		}
+
+		if (!R_SegmentCrosses (node->plane, start, end, &nearSide, crossPoint))
+		{
+			node = node->children[nearSide];
+			continue;
+		}
+
+		// the near side first: the node and the part of the segment past the crossing wait on the stack
+		if (top > r_worldmodel->nodedepth)
+		{
+			ri.Sys_Error (ERR_DROP, "RecursiveLightPoint: the walk is deeper than the node tree of %s", r_worldmodel->name);
+			return -1;
+		}
+		walk[top].node = node;
+		walk[top].side = nearSide;
+		VectorCopy (crossPoint, walk[top].start);
+		VectorCopy (end, walk[top].end);
+		top++;
+		VectorCopy (crossPoint, end);
+		node = node->children[nearSide];
+	}
 }
 
 /*

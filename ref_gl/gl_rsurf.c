@@ -1453,70 +1453,17 @@ qboolean R_AreaVisible (int area)
 
 /*
 ================
-R_RecursiveWorldNode
+R_WorldNodeSurfaces
+
+The surfaces of a node the world's walk has passed, on the side of its plane the eye is on (side_flag: 0 or
+SURF_PLANEBACK): each one visible this frame goes on its chain or is drawn
 ================
 */
-void R_RecursiveWorldNode (mnode_t *node)
+static void R_WorldNodeSurfaces (mnode_t *node, int side_flag)
 {
-	int			count, side, side_flag;
-	cplane_t	*plane;
-	msurface_t	*surf, **mark;
-	mleaf_t		*leaf;
-	float		dist;
+	int			count;
+	msurface_t	*surf;
 	image_t		*image;
-
-	if (node->contents == CONTENTS_SOLID)
-		return;
-	if (node->visframe != r_visframecount)
-		return;
-	if (R_CullBox (node->minmaxs, node->minmaxs + 3))
-		return;
-
-	// a leaf: mark its surfaces visible
-	if (node->contents != -1)
-	{
-		leaf = (mleaf_t *)node;
-
-		// closed doors between areas
-		if (!R_AreaVisible (leaf->area))
-			return;
-
-		for (count = leaf->nummarksurfaces, mark = leaf->firstmarksurface; count > 0; count--, mark++)
-			(*mark)->visframe = r_framecount;
-		return;
-	}
-
-	// which side of the node the viewer is on
-	plane = node->plane;
-	switch (plane->type)
-	{
-	case PLANE_X:
-		dist = modelorg[0] - plane->dist;
-		break;
-	case PLANE_Y:
-		dist = modelorg[1] - plane->dist;
-		break;
-	case PLANE_Z:
-		dist = modelorg[2] - plane->dist;
-		break;
-	default:
-		dist = DotProduct (modelorg, plane->normal) - plane->dist;
-		break;
-	}
-
-	if (dist >= 0)
-	{
-		side = 0;
-		side_flag = 0;
-	}
-	else
-	{
-		side = 1;
-		side_flag = SURF_PLANEBACK;
-	}
-
-	// the near side first
-	R_RecursiveWorldNode (node->children[side]);
 
 	for (count = node->numsurfaces, surf = r_worldmodel->surfaces + node->firstsurface; count; count--, surf++)
 	{
@@ -1558,9 +1505,65 @@ void R_RecursiveWorldNode (mnode_t *node)
 			image->texturechain = surf;
 		}
 	}
+}
 
-	// then the far side
-	R_RecursiveWorldNode (node->children[!side]);
+/*
+================
+R_RecursiveWorldNode
+
+The world's walk from node down, on the map's walk stack: a node's near side first, then its own surfaces, then its
+far side; a node or leaf is skipped when it is solid, outside the visible set or outside the view
+================
+*/
+void R_RecursiveWorldNode (mnode_t *node)
+{
+	mwalk_t		*walk = r_worldmodel->walk;
+	int			top = 0, count, side;
+	qboolean	inView;
+	cplane_t	*plane;
+	msurface_t	**mark;
+	mleaf_t		*leaf;
+	float		dist;
+
+	for (;;)
+	{
+		inView = node->contents != CONTENTS_SOLID && node->visframe == r_visframecount && !R_CullBox (node->minmaxs, node->minmaxs + 3);
+		if (inView && node->contents == -1)
+		{
+			// a node: the side of its plane the eye is on first, while the node waits on the stack for the rest
+			plane = node->plane;
+			dist = plane->type < 3 ? modelorg[plane->type] - plane->dist : DotProduct (modelorg, plane->normal) - plane->dist;
+			side = dist >= 0 ? 0 : 1;
+			if (top > r_worldmodel->nodedepth)
+			{
+				ri.Sys_Error (ERR_DROP, "R_RecursiveWorldNode: the walk is deeper than the node tree of %s", r_worldmodel->name);
+				return;
+			}
+			walk[top].node = node;
+			walk[top].side = side;
+			top++;
+			node = node->children[side];
+			continue;
+		}
+
+		if (inView)
+		{
+			// a leaf: its surfaces are visible, unless a closed door hides its area
+			leaf = (mleaf_t *)node;
+			count = R_AreaVisible (leaf->area) ? leaf->nummarksurfaces : 0;
+			for (mark = leaf->firstmarksurface; count > 0; count--, mark++)
+				(*mark)->visframe = r_framecount;
+		}
+
+		// back to the last node whose near side is done: its surfaces, then its far side
+		if (!top)
+			return;
+		top--;
+		node = walk[top].node;
+		side = walk[top].side;
+		R_WorldNodeSurfaces (node, side ? SURF_PLANEBACK : 0);
+		node = node->children[!side];
+	}
 }
 
 
