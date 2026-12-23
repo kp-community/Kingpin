@@ -185,6 +185,7 @@ bytes: a 64-byte name and an index). Only the fields the reader looks at are set
 #define MD3_MAX_IMAGE	4096
 #define MD3_HDR			108
 #define MD3_SHADER		68
+#define MD3_IDENT		(('3' << 24) + ('P' << 16) + ('D' << 8) + 'I')
 
 static byte	md3[MD3_MAX_IMAGE];
 static int	md3_len;
@@ -200,7 +201,7 @@ static void md3_begin (int nsurf)
 {
 	Fake_Reset ();
 	memset (md3, 0, sizeof(md3));
-	memcpy (md3, "IDP3", 4);
+	put_int (0, MD3_IDENT);
 	put_int (4, 15);
 	put_int (84, nsurf);
 	put_int (100, MD3_HDR);
@@ -216,7 +217,7 @@ static void md3_surface (const char *const *names)
 
 	while (names[n])
 		n++;
-	memcpy (md3 + at, "IDP3", 4);
+	put_int (at, MD3_IDENT);
 	put_int (at + 76, n);
 	put_int (at + 92, MD3_HDR);
 	put_int (at + 104, MD3_HDR + n * MD3_SHADER);

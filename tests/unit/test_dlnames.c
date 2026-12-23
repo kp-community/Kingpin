@@ -136,8 +136,8 @@ static void test_texture_file (void)
 
 static void test_replacement_files (void)
 {
-	char	out[8][MAX_QPATH];
-	char	model[MAX_QPATH];
+	static const char	model[] = "models/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mdx";
+	char				out[8][MAX_QPATH];
 
 	Start ();
 	TEST_CHECK (DL_ReplacementFiles ("models/props/chair/tris.mdx", out, 8) == 4);
@@ -153,9 +153,7 @@ static void test_replacement_files (void)
 	TEST_CHECK (!strcmp (out[1], "models/props/chair/tris.md3"));
 
 	// 57 characters before the type: X.glb and X.md3 have 61, X.eject 63, X.frames 64, which does not fit
-	memset (model, 'a', sizeof(model));
-	memcpy (model, "models/", 7);
-	strcpy (model + 57, ".mdx");
+	TEST_CHECK (strlen (model) == 61);
 	TEST_CHECK (DL_ReplacementFiles (model, out, 8) == 3);
 	TEST_CHECK (strlen (out[2]) == 63 && !strcmp (out[2] + 57, ".eject"));
 }
