@@ -31,6 +31,8 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #define	CLK_VERSION			1					// the KPNP version the connect word offers
 #define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
 #define	CLK_RESUME_FRAME	(1024 * 1024)		// and at most this many a frame
+#define	CLK_ACK_DELAY_MS	5					// the most the client holds back an acknowledgement: the server keeps one
+												// piece of a file unacknowledged, so a fetch runs at a piece per round trip
 
 static struct
 {
@@ -90,7 +92,7 @@ static void CLK_Limits (kpnp_limits *l)
 	l->max_message = CLK_MAX_MESSAGE;
 	l->max_table_bytes = CLK_MAX_BYTES;
 	l->max_manifest = CLK_MAX_BYTES;
-	l->ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
+	l->ack_delay = kpnp_dur_of_ms (CLK_ACK_DELAY_MS);
 	l->max_entities = MAX_EDICTS;
 	l->max_classes = 64;
 	l->max_tables = CLK_MAX_TABLES;
