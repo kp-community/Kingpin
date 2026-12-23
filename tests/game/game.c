@@ -34,7 +34,8 @@ See the GNU General Public License for more details.
 #define SVC_LAYOUT		5
 #define SVC_INVENTORY	6
 #define SVC_STUFFTEXT	13
-#define GMF_VARIABLE_FPS	0x800	// kpded2's game feature: the game follows sv_fps; the server writes each client's framerate
+// kpded2's game feature: the game follows sv_fps; the server writes each client's framerate
+#define GMF_VARIABLE_FPS	0x800
 
 // the client's layout commands (client/cl_scrn.c): health and armour, ammunition with its icon (stat 2), cash, a
 // string, a scoreboard string, a picture, and a number drawn while stat 14 (the frags) is not 0
@@ -54,8 +55,9 @@ typedef struct
 	qboolean			noents;
 	int					framerate;	// the frames a second the server sends this client
 } game_client_t;
-// the engine's trace holds the size the game allocates for its clients: the same as with the name the struct held before
-_Static_assert (sizeof(game_client_t) == sizeof(struct gclient_s) + 16, "the clients' allocation keeps its size");
+// the hash files' trace lines hold the size the game allocates for its clients (gi TagMalloc)
+_Static_assert (sizeof(game_client_t) == sizeof(struct gclient_s) + 16,
+	"the traces hold the clients' size: gclient_s and 16 bytes");
 
 static game_import_t	gi;
 static game_export_t	ge;
@@ -63,6 +65,7 @@ static game_export_t	ge;
 // game allocates for it)
 static struct { short forward, side, up; byte buttons; } cmdlast[64];
 static char				names[64][16];
+static int				scene_features;	// the scene's `features N` line: the feature bits the game sets in its Init (0: none)
 static int				features;		// the feature bits the game set in g_features (Game_SetFeatures)
 static int				cmdlog;			// the scene's `cmdlog 1` line: the moves and impulses of the client's commands are told to it and team chat is marked
 static int				guns;			// the scene's `guns 1` line: a client's attack fires a shot (Game_Shoot)
@@ -847,7 +850,7 @@ static void Scene_Load (void)
 	static char	*text;
 	const char	*scene = Host_Scene ();
 	char		*s, *end, line[SCENE_LINE], *argv[MAX_SCENE_ARGS];
-	int			n, frame, last = 0;
+	int			n, argc, frame, last = 0;
 
 	if (text || !scene)
 		return;
@@ -875,7 +878,8 @@ static void Scene_Load (void)
 		if (scene_count == MAX_SCENE_LINES || strlen (s) >= SCENE_LINE)
 			Scene_Error ("too many sv lines, or this one too long:", s);
 		snprintf (line, sizeof(line), "%s", s);
-		if (Scene_Split (line, argv) < 3)
+		argc = Scene_Split (line, argv);
+		if (argc < 3)
 		{
 			Scene_Error ("no frame or no verb:", s);
 			continue;
@@ -883,6 +887,14 @@ static void Scene_Load (void)
 		frame = Scene_Int (argv[1], 0, 100000);
 		if (frame < last)
 			Scene_Error ("its frame is before the line above's:", argv[1]);
+		if (!strcmp (argv[2], "features"))
+		{	// read here, not at its frame: the game sets its features in its Init, before the map is spawned
+			Scene_Need (argc, 1, argv[2]);
+			if (frame)
+				Scene_Error ("features is a line of frame 0:", argv[1]);
+			scene_features = Scene_Flags (argv[3], GMF_VARIABLE_FPS);
+			continue;
+		}
 		last = strcmp (argv[2], "changemap") ? frame : 0;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
@@ -1099,13 +1111,13 @@ static void Game_RunFrame (void)
 	gi.linkentity (mover);
 }
 
-// the feature bits of the cvar stub_features (0 by default) that the server offers in sv_features go into g_features;
-// with none, g_features stays as the server set it
+// the feature bits of the scene's features line that the server offers in sv_features go into g_features; with none,
+// g_features stays as the server set it
 static void Game_SetFeatures (void)
 {
 	char	text[16];
 
-	features = (int)gi.cvar ("stub_features", "0", 0)->value;
+	features = scene_features;
 	if (features)
 		features &= (int)gi.cvar ("sv_features", "0", 0)->value;
 	if (!features)
@@ -1117,6 +1129,7 @@ static void Game_SetFeatures (void)
 static void Game_Init (void)
 {
 	maxclients = (int)gi.cvar ("maxclients", "1", 0)->value;
+	Scene_Load ();
 	Game_SetFeatures ();
 	cmdlog = 0;
 	guns = 0;
@@ -1127,7 +1140,6 @@ static void Game_Init (void)
 	clients = gi.TagMalloc (maxclients * sizeof(game_client_t), TAG_GAME);
 	ge.edicts = edicts;
 	ge.num_edicts = maxclients + 1;
-	Scene_Load ();
 }
 
 static void Game_Shutdown (void)

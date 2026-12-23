@@ -112,7 +112,7 @@ typedef enum
 	spawn_begin			// the last datagram of them is written: it ends in cmd begin
 } spawn_stage_t;
 
-/* as Quake II 3.19 */
+/* as Quake II 3.19, with entities_made */
 typedef struct
 {
 	int					areabytes;
@@ -120,6 +120,7 @@ typedef struct
 	player_state_t		ps;
 	int					num_entities;
 	int					first_entity;		// into the circular sv_packet_entities[]
+	unsigned			entities_made;		// svs.entities_made when this frame was built (SV_DeltaBaseHeld)
 	int					senttime;			// for ping calculations
 } client_frame_t;
 
@@ -221,6 +222,7 @@ typedef struct
 	int			num_client_entities;		// maxclients->value*UPDATE_BACKUP*MAX_PACKET_ENTITIES
 	int			next_client_entities;		// next client_entity to use, wrapped below num_client_entities
 	entity_state_t	*client_entities;		// [num_client_entities]
+	unsigned	entities_made;				// entity states put in client_entities since the server started (unsigned: differences survive a wrap)
 
 	int			last_heartbeat;
 

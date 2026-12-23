@@ -94,8 +94,10 @@ static void SV_TellServerRate (client_t *cl)
 		MSG_WriteString (&cl->netchan.message, va ("\x7fp fps %i\n", 1000 / svs.frame_msec));
 	}
 	else
+	{
 		SV_ClientPrintf (cl, PRINT_HIGH, "This server runs at %i frames a second: a client that supports it (Community "
 			"Kingpin, the community patch) is sent more than 10 updates a second.\n", 1000 / svs.frame_msec);
+	}
 	cl->rate_told = true;
 }
 
@@ -930,10 +932,11 @@ static void SV_Null_f (void)
 {
 }
 
-// "\x7Fp" from a patched client: "upd N" asks for N updates a second
+// "\x7Fp" from a patched client: "upd N" asks for N updates a second (0 or none: the server's rate), only while a game
+// runs above 10 frames a second (a demo, a picture or a cinematic runs at 10)
 static void SV_Patch_f (void)
 {
-	if (sv_client->varfps && !strcmp (Cmd_Argv (1), "upd"))
+	if (sv_client->varfps && svs.frame_msec != SV_BASE_MSEC && !strcmp (Cmd_Argv (1), "upd"))
 		SV_SetUpdateRate (sv_client, atoi (Cmd_Argv (2)));
 }
 
@@ -1089,7 +1092,8 @@ SV_AckFrame
 
 A move's acknowledged frame, numbered at the client's update rate, when it differs from the last one: a ping sample for
 a frame the server sent and still holds; a client faster than 10 a second whose acknowledged frame keeps falling behind
-the window (its deltas keep failing) is lowered one step.
+the window (its deltas keep failing) is lowered one step. A number above the current frame (the numbering before a
+rate change, or a client that made it up) is stored and otherwise ignored.
 ==================
 */
 static void SV_AckFrame (client_t *cl, int lastframe)
@@ -1105,7 +1109,7 @@ static void SV_AckFrame (client_t *cl, int lastframe)
 	now = SV_CLIENT_FRAME (cl);
 	if (lastframe <= now - UPDATE_BACKUP)
 	{
-		if (++cl->oldacks >= STALE_ACKS && SV_CLIENT_MSEC (cl) < SV_BASE_MSEC)
+		if (SV_CLIENT_MSEC (cl) < SV_BASE_MSEC && ++cl->oldacks >= STALE_ACKS)
 			SV_SetUpdateRate (cl, 1000 / SV_CLIENT_MSEC (cl) - 1);
 		return;
 	}

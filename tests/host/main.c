@@ -21,7 +21,7 @@ See the GNU General Public License for more details.
 
 #include <limits.h>
 
-#define MAX_ENGINE_ARGS	64
+#define MAX_ENGINE_ARGS	51			// the engine takes 50 arguments (COM_InitArgv), and the NULL
 #define MAX_AT			256
 #define MAX_SCENE		65536		// the longest scene file
 #define MAX_SETS		16
@@ -202,7 +202,7 @@ static qboolean Number (const char *word, int *v)
 }
 
 // a scripted client: "client N ADDRESS QPORT JOIN LEAVE INPUT [OPTION...]", the input file in the scenario's folder;
-// the options are challenge=wrong, rejoin=T and silent (svclient.c)
+// the options are those of Svclient_Option (svclient.c)
 static qboolean AddClient (const char *path, char *line)
 {
 	char		*address, *input, file[1024], error[sizeof(file) + 128];
@@ -378,7 +378,11 @@ static void AddArgs (char *arg, ...)
 	for (; arg; arg = va_arg (ap, char *))
 	{
 		if (engine_argc == MAX_ENGINE_ARGS - 1)
-			Usage ();
+		{
+			fprintf (stderr, "kphost: more than %d arguments for the engine (each set line of a scenario is three)\n",
+				MAX_ENGINE_ARGS - 1);
+			exit (2);
+		}
 		engine_argv[engine_argc++] = arg;
 	}
 	va_end (ap);

@@ -26,7 +26,7 @@ MOVE_MSEC = 20  # the milliseconds of each move command
 BOX, TWOBOX, CUBE, BALL = "models/gen/box.md2", "models/gen/twobox.mdx", "models/gen/cube.md2", "models/gen/ball.mdx"
 SETTLE = 2  # the frames the server runs as a map settles: the stub game's frames count them, the server's do not
 FAST = 40  # the frame rate (sv_fps) of the scenarios of a fast server
-GMF_VARIABLE_FPS = 0x800  # kpded2's game feature (stub_features): the game follows sv_fps
+GMF_VARIABLE_FPS = 0x800  # kpded2's game feature: the game follows sv_fps
 
 
 def short(degrees: float) -> int:
@@ -37,7 +37,7 @@ def short(degrees: float) -> int:
 
 def at(frame: int, fps: int) -> int:
     """the stub game's frame (an sv line's) at the time of its frame at 10 frames a second, on a server at fps: the
-    server's frames are 1000 / fps ms long and the settling frames are not stretched"""
+    server's frames are 1000 / fps ms long and the settling frames are not stretched (frame 2 or later)"""
     return (frame - SETTLE) * fps // 10 + SETTLE
 
 
@@ -181,9 +181,11 @@ class Scenario:
         self.expects.append(f'expect nocon "{text}"')
 
     def fast(self, fps: int = FAST) -> None:
-        """the server runs at fps frames a second, with a stub game that follows sv_fps (GMF_VARIABLE_FPS)"""
+        """the server runs at fps frames a second, with a stub game that follows sv_fps (GMF_VARIABLE_FPS); none of the
+        server's refusals (each ends "runs at 10") may print"""
         self.set("sv_fps", str(fps))
-        self.set("stub_features", str(GMF_VARIABLE_FPS))
+        self.sv(0, "features", GMF_VARIABLE_FPS)
+        self.expect_nocon("runs at 10")
 
     def expect_gaps(self, number: int) -> None:
         """client number is not held to being sent a datagram in every ten server frames"""
@@ -1026,14 +1028,15 @@ def lag_shot(
     only the script moves them. The shooter's view stands from delay + 80 to delay milliseconds behind the frame (the
     newest frame it acknowledges is delay old; each of its five moves a frame moves the view 20 ms on), so the target
     leaves seen a frame after the newest frame that view reaches, and a view a frame later or earlier still finds it
-    at seen. On a server at fps frames a second (options: the shooter's client line's) every line of the game comes at
+    at seen. On a server at fps frames a second (options are the shooter's client options) every line of the game comes at
     its time at 10 (at), and attack counts for the 100 ms from LAG_FRAME's time, in which one press falls."""
     s = new(f, 8000)
+    sent = "one a frame" if fps == 10 or "fps" in options else "one every 100 ms"  # noqa: PLR2004
     s.doc += (
         f" The shooter and the target are frozen where the game puts them at frame {at(20, fps)}; the shooter presses"
         f" attack in one move a frame, and the game shoots at frame {at(LAG_FRAME, fps)}'s press only. The server's"
         f" datagrams to the shooter are {delay} ms late from the {LAG_DELAYED}th on: its handshake takes fewer, and"
-        " once it is in the game it is sent one a frame, so the delay starts within three seconds of its join and holds"
+        f" once it is in the game it is sent {sent}, so the delay starts within three seconds of its join and holds"
         " for well over a second before the shot."
     )
     if antilag:
@@ -1223,7 +1226,8 @@ def fps_slow_rate() -> Scenario:
     return s
 
 
-EVENT_FRAMES = (43, 47)  # the stub game's frames of fps_events' two events (the server's 41 and 45)
+EVENT_FRAMES = (41 + SETTLE, 45 + SETTLE)  # the stub game's frames of fps_events' two events: the server's 41 and 45,
+# neither a multiple of 4
 
 
 @scenario
@@ -1263,7 +1267,7 @@ def fps_mixed_ring() -> Scenario:
     for i in range(18):
         s.sv(0, "spawn", s.first + 30 + i, BALL, 24 + 28 * (i % 8), 24 + 40 * (i // 8), 16)
     for i in range(0, 48, 2):
-        s.sv(at(20, FAST), "glide", s.first + i, 0, per(1, 4), 0, 0, per(6, 4), 0, 280)
+        s.sv(at(20, FAST), "glide", s.first + i, 0, per(1, FAST // 10), 0, 0, per(6, FAST // 10), 0, 280)
     s.sv(at(60, FAST), "rates")
     for c in s.clients:
         s.expect(c.number, "spawned", 9500)

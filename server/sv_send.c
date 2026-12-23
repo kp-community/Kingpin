@@ -571,8 +571,6 @@ void SV_SendClientMessages (void)
 			SV_BroadcastPrintf (PRINT_HIGH, "%s overflowed\n", c->name);
 			SV_DropClient (c);
 		}
-		if (c->state == cs_spawned && !SV_CLIENT_DUE (c))
-			continue;		// not one of its frames: its multicasts wait in its datagram
 
 		if (sv.state == ss_cinematic 
 			|| sv.state == ss_demo 
@@ -581,8 +579,8 @@ void SV_SendClientMessages (void)
 			Netchan_Transmit (&c->netchan, msglen, msgbuf);
 		else if (c->state == cs_spawned)
 		{
-			// don't overrun bandwidth
-			if (SV_RateDrop (c))
+			// not one of its frames (its multicasts wait in its datagram), or over its rate
+			if (!SV_CLIENT_DUE (c) || SV_RateDrop (c))
 				continue;
 
 			SV_SendClientDatagram (c);

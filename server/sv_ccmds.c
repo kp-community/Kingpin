@@ -1054,15 +1054,8 @@ void SV_ServerRecord_f (void)
 	//
 	SZ_Init (&buf, (byte *)buf_data, sizeof(buf_data));
 
-	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)
-		if (sv.configstrings[i][0])
-		{
-			MSG_WriteByte (&buf, svc_configstring);
-			MSG_WriteShort (&buf, i);
-			MSG_WriteString (&buf, sv.configstrings[i]);
-		}
-
-	// a game faster than 10 frames a second: the demo names its rate, one frame per server frame (as the client's demos do)
+	// a game faster than 10 frames a second: the demo names its rate first, one frame per server frame, as the client's
+	// demos do
 	if (svs.frame_msec != SV_BASE_MSEC)
 	{
 		MSG_WriteByte (&buf, svc_stufftext);
@@ -1070,6 +1063,14 @@ void SV_ServerRecord_f (void)
 		MSG_WriteByte (&buf, svc_stufftext);
 		MSG_WriteString (&buf, va ("\x7fp upd %i 1\n", 1000 / svs.frame_msec));
 	}
+
+	for (i=0 ; i<MAX_CONFIGSTRINGS ; i++)
+		if (sv.configstrings[i][0])
+		{
+			MSG_WriteByte (&buf, svc_configstring);
+			MSG_WriteShort (&buf, i);
+			MSG_WriteString (&buf, sv.configstrings[i]);
+		}
 
 	// write it to the demo file
 	Com_DPrintf ("signon message length: %i\n", buf.cursize);
