@@ -646,7 +646,8 @@ static int RunQueries (FILE *f, const char *name, qboolean timed)
 	int		ran = 0;
 	double	start;
 
-	rewind (f);
+	if (fseek (f, 0, SEEK_SET))
+		Sys_Error ("cmquery: cannot read the queries file from its start");
 	world = NULL;
 	box_head = 0;
 	Cvar_Set ("map_noareas", "0");		// a case that sets it does not leave it set for the next one
@@ -685,7 +686,8 @@ static int Run (FILE *results, const char *name, const char *map, const char *qu
 		Sys_Error ("cmquery: no temporary file");
 	for (k = 0; k < repeat; k++)
 	{
-		rewind (sink);
+		if (fseek (sink, 0, SEEK_SET))
+			Sys_Error ("cmquery: cannot write the temporary file from its start");
 		out = sink;
 		RunQueries (f, name, true);
 	}
