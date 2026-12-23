@@ -543,7 +543,8 @@ def frame_problem(scene: clscenes.Scene, play: Path) -> str:
 def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:
     """plays the scene a QBSP scene repeats on the IBSP map and compares the two: the logs may differ only as
     qbsp.rules allows (cldiff.py's verdicts SAME, TINY and EXPECTED), and the digests in no frame outside the calls
-    section"""
+    section, but for the 2D section before the first frame that draws the world (the console, which shows the level's
+    name the client prints)"""
     code, _ = play_scene(a.kphost, a.game, write_scene(like, out), out)
     if code:
         print(f"{name}: FAIL: {like}, the scene it repeats, ended with {code} (see {out / 'console.log'})")
@@ -556,7 +557,12 @@ def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Pat
         print("\n".join("  " + line for line in lines))
         return False
     digests = [read_digest(p / "digest.txt") for p in (out, play)]
-    differ = {s: f for s, f in differing_frames(*digests).items() if f and s != "calls"}
+    world = digests[0].first  # the first frame that draws the world
+    differ = {
+        s: kept
+        for s, f in differing_frames(*digests).items()
+        if s != "calls" and (kept := [n for n in f if s != "2d" or n >= world])
+    }
     if len(digests[0].frames) != len(digests[1].frames) or differ:
         print(f"{name}: FAIL: the digest differs from {like}'s: {differ or 'in its number of frames'}")
         return False
