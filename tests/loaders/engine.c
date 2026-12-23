@@ -679,8 +679,91 @@ static void Reassemble (casefolder_t *c, const char *then, qboolean lengthonly, 
 	r->done = true;
 }
 
-// The case's folder mounted (marker= as for pak) with over=NAME mounted after it, and link=FROM linked to the folder's
-// linked/ folder; each name look.txt holds is asked for its rank, its length and the origin exec gives it.
+// the content of the case's file into the store (fs_store.c), as a fetch would leave it; its hash and length in the tie
+static qboolean VfsStore (const char *dir, const char *file, fs_tie_t *tie)
+{
+	char		path[MAX_OSPATH], hex[SHA256_HEX];
+	byte		*data;
+	FILE		*f, *part;
+	long		len;
+	int			held, i;
+	unsigned	byte_value;
+
+	Com_sprintf (path, sizeof (path), "%s/%s", dir, file);
+	f = fopen (path, "rb");
+	if (!f)
+		return false;
+	fseek (f, 0, SEEK_END);
+	len = ftell (f);
+	fseek (f, 0, SEEK_SET);
+	data = malloc ((size_t)len + 1);
+	if (!data || fread (data, 1, (size_t)len, f) != (size_t)len)
+	{
+		free (data);
+		fclose (f);
+		return false;
+	}
+	fclose (f);
+	SHA256_Of (data, (size_t)len, hex);
+	for (i = 0; i < FS_HASH_BYTES && sscanf (hex + i * 2, "%2x", &byte_value) == 1; i++)
+		tie->hash.b[i] = (byte)byte_value;
+	tie->length = (int)len;
+	part = FS_StorePartOpen (&tie->hash, &held);
+	if (part)
+	{
+		fwrite (data, 1, (size_t)len, part);
+		fclose (part);
+	}
+	free (data);
+	return part && FS_StoreCommit (&tie->hash, tie->length);
+}
+
+/*
+tie=NAME:FILE,...: each NAME tied to the content of the case's FILE, put in the store first; tiegone=NAME,...: each NAME
+tied to content the store does not hold. Returns whether a tie was made (FS_UntieLevel then follows the case).
+*/
+static qboolean VfsTie (const char *line, const char *dir)
+{
+	fs_tie_t		ties[8];
+	char			list[MAX_LINE], *item, *colon;
+	const char		*v;
+	int				n = 0;
+
+	if ((v = ArgOf (line, "tie")) != NULL)
+	{
+		snprintf (list, sizeof (list), "%s", v);
+		for (item = strtok (list, ","); item && n < 8; item = strtok (NULL, ","))
+		{
+			memset (&ties[n], 0, sizeof (ties[n]));
+			colon = strchr (item, ':');
+			if (!colon)
+				continue;
+			*colon = 0;
+			snprintf (ties[n].path, sizeof (ties[n].path), "%s", item);
+			if (VfsStore (dir, colon + 1, &ties[n]))
+				n++;
+		}
+	}
+	if ((v = ArgOf (line, "tiegone")) != NULL)
+	{
+		snprintf (list, sizeof (list), "%s", v);
+		for (item = strtok (list, ","); item && n < 8; item = strtok (NULL, ","))
+		{
+			memset (&ties[n], 0, sizeof (ties[n]));
+			snprintf (ties[n].path, sizeof (ties[n].path), "%s", item);
+			memset (ties[n].hash.b, 0xee, sizeof (ties[n].hash.b));	// (no content of this hash is stored)
+			ties[n++].length = 1;
+		}
+	}
+	if (!n)
+		return false;
+	FS_TieLevel (ties, n);
+	return true;
+}
+
+// The case's folder mounted (marker= as for pak) with over=NAME mounted after it, link=FROM linked to the folder's
+// linked/ folder and tie= / tiegone= names tied (VfsTie); each name look.txt holds is asked for its rank, its length and
+// the origin exec gives it.
 static void Run_Vfs (const char *line, const char *name, const char *file)
 {
 	static casefolder_t	c;
@@ -689,7 +772,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 	size_t		found_size = 0;
 	int			i, base = fs_gamedir_rank;
 	const char	*v;
-	qboolean	lengthonly = ArgOf (line, "lengthonly") != NULL, quit;
+	qboolean	lengthonly = ArgOf (line, "lengthonly") != NULL, quit, tied;
 
 	if (!CaseMount (&c, name, file, line))
 		return;
@@ -707,6 +790,7 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 	CaseLook (&c, line);
 	if (FS_SourcesActive ())
 		base = FS_FileGamedir ("look.txt") - 1;		// an assembled list numbers its ranks again: the case's folder is 1
+	tied = VfsTie (line, c.dir);
 	Com_BeginRedirect (1, looked, sizeof (looked), NamesFlush);
 	for (n = c.names, i = 0; i < c.count; i++, n += strlen (n) + 1)
 	{
@@ -715,6 +799,8 @@ static void Run_Vfs (const char *line, const char *name, const char *file)
 		VfsName (n, base, lengthonly, &found, &found_size);
 	}
 	Com_EndRedirect ();
+	if (tied)
+		FS_UntieLevel ();
 	snprintf (closes, sizeof (closes), "%s", (v = ArgOf (line, "closes")) ? v : "");		// ArgOf's value is overwritten by the next
 	quit = ArgOf (line, "quit") != NULL;
 	if ((v = ArgOf (line, "then")) != NULL && c.assets)

@@ -16,13 +16,16 @@ rank of a file in a pak and a loose file of one game folder, of a later game fol
 not there. VFS-02: the origin of a loose file (one of a type the game downloads, the file a download writes while it
 arrives, a file a redownload moved aside, one of neither), of a file in a pak, in a downloaded pak and of a link's file.
 Each name is reported as name=rank:length:origin (rank: 1 for the case's game folder, 2 for the folder mounted after it,
-0 for a link, -1 for none; origin: S a server could have sent it, L not, - no such file)."""
+0 for a link, -1 for none; origin: S a server could have sent it, L not, - no such file). VFS-03: a name the files of a
+server's level tie (fs_store.c) opens the store's content before the folders, a link and a module's source, ranked as
+the game folder in play and run by exec as the server's; with its store file gone it is not found at all."""
 
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 from loaders.cases import Case, Ok
 from loaders.cases.pak import make as pak_make
+from loaders.formats.memsource import LOCAL, mem, spec, src
 from loaders.formats.pak import Entry, Pak
 
 
@@ -37,10 +40,14 @@ def make(
     marker: Sequence[str] = (),
     over: str = "",
     link: str = "",
+    tie: str = "",
+    tiegone: str = "",
+    assets: str = "",
 ) -> Case:
     """a case of the folder's files (pak0.pak holds pak, the files beside it more), the names to ask about and what is
     said of each: (name, rank, length, origin); over: the folder mounted after the case's, link: the name of a link to
-    the folder's linked/ folder"""
+    the folder's linked/ folder; tie: NAME:FILE,... the names tied to the content of the case's files, tiegone: names
+    tied to content the store does not hold; assets: the asset sources' spec (memsource.py)"""
     case = pak_make(
         name,
         part,
@@ -52,7 +59,9 @@ def make(
         marker=marker,
         more=more,
     )
-    args = {k: v for k, v in (("over", over), ("link", link)) if v}
+    args = {
+        k: v for k, v in (("over", over), ("link", link), ("tie", tie), ("tiegone", tiegone), ("assets", assets)) if v
+    }
     return replace(case, engine_loader="vfs", args={**case.args, **args})
 
 
@@ -186,6 +195,64 @@ def origin_cases() -> Iterator[Case]:
     )
 
 
+def tie_cases() -> Iterator[Case]:
+    tied = {"tied/a.txt": b"the server's a", "tied/b.txt": b"the server's b", "tied/z.txt": b"the server's z"}
+    yield make(
+        "vfs.tie.before_the_folder_and_its_pak",
+        "VFS-03",
+        "a tied name opens the store's content, not the pak's or the loose file of that name; exec runs it as the "
+        "server's; a name not tied is the folder's",
+        [("a.txt", 1, 14, "S"), ("B.TXT", 1, 14, "S"), ("c.txt", 1, 5, "L")],
+        pak=Pak([Entry("a.txt", body("a.txt"))]),
+        more={"b.txt": body("b.txt"), "c.txt": body("c.txt"), **tied},
+        tie="a.txt:tied/a.txt,b.txt:tied/b.txt",
+    )
+    yield make(
+        "vfs.tie.player_config_runs_as_the_server",
+        "VFS-03",
+        "a tied name over the player's own config file: exec reads the store's content and runs it as the server's",
+        [("x.cfg", 1, 14, "S")],
+        more={"x.cfg": b"bind x quit", **tied},
+        tie="x.cfg:tied/a.txt",
+    )
+    yield make(
+        "vfs.tie.before_a_link",
+        "VFS-03",
+        "a tied name a link covers opens the store's content, ranked as the game folder in play, not as a link's file",
+        [("lnk3/z.txt", 1, 14, "S")],
+        more={"linked/z.txt": body("z.txt"), **tied},
+        link="lnk3/",
+        tie="lnk3/z.txt:tied/z.txt",
+    )
+    yield make(
+        "vfs.tie.store_file_gone",
+        "VFS-03",
+        "a tied name whose content the store does not hold is not found, though the folder has a file of that name",
+        [("b.txt", -1, -1, "-")],
+        more={"b.txt": body("b.txt")},
+        tiegone="b.txt",
+    )
+    yield make(
+        "vfs.tie.rank_of_the_folder_in_play",
+        "VFS-03",
+        "with a later game folder mounted, a tied name ranks as that folder",
+        [("a.txt", 2, 14, "S"), ("c.txt", 2, 5, "L")],
+        more={"over/c.txt": body("c.txt"), **tied},
+        over="over",
+        tie="a.txt:tied/a.txt",
+    )
+    yield make(
+        "vfs.tie.before_a_module_source",
+        "VFS-03",
+        "a tied name opens the store's content before a module's source in front of the folders",
+        [("a.txt", 1, 14, "S"), ("m.txt", 1, 11, "L")],
+        more=tied,
+        tie="a.txt:tied/a.txt",
+        assets=spec(mem("a.txt", LOCAL, "from memory"), mem("m.txt", LOCAL, "memory only"), src(0)),
+    )
+
+
 def cases() -> Iterator[Case]:
     yield from rank_cases()
     yield from origin_cases()
+    yield from tie_cases()
