@@ -176,6 +176,7 @@ class Play:
     bless: bool
     options: list[str]
     env: dict[str, str]
+    twins: bool = False  # the retail game is the scratch copy whose pak1.pak holds the maps' QBSP twins
 
 
 def kpreplay(play: Play, args: list[str], out: Path) -> tuple[int, str, str]:
@@ -311,6 +312,8 @@ def play_picture(
     if code != 0:
         return FAIL, f"exit {code}", text
     why = refusals(log, spec.refuses) or scene_checks(spec, out, log)
+    if not why and spec.game == "retail":
+        why = twins_pak_unread(play, log)
     if why:
         return FAIL, why, text
     if play.bless:
@@ -401,23 +404,30 @@ def kpreplay_options(a: argparse.Namespace) -> list[str]:
     return options
 
 
+TWINS_PAK_LINE = "pak1.pak: 4 files"  # kpreplay's log line for the twins' pak (the four maps of loaders.retail.MAPS)
+copied: list[str] = []
+
+
 def link_or_copy(src: str, dst: str) -> str:
-    """a hard link to src where the volume allows it, else a copy"""
+    """a hard link to src where the volume allows it, else a copy (said once: it can be a gigabyte)"""
     try:
         os.link(src, dst)
     except OSError:
+        if not copied:
+            print(f"the game folder is copied, not linked: {src}", flush=True)
+        copied.append(src)
         shutil.copy2(src, dst)
     return dst
 
 
 def qbsp_twin_game(retail_game: str, out: Path) -> str:
     """a scratch copy of the Kingpin 1.21 folder, in OUT/qbsp-twins-game, in which each map the retail scenes play is
-    its QBSP twin: a loose file in main/maps, which the game reads before the pak's. The given folder is not written"""
+    its QBSP twin: a pak1.pak that holds them, which is searched before pak0.pak. The given folder is not written"""
     tests = str(Path(__file__).resolve().parent.parent)
     if tests not in sys.path:
         sys.path.insert(0, tests)
     from loaders import retail  # noqa: PLC0415 (the loader tests' module needs Construct; only this option does)
-    from loaders.formats import bsp  # noqa: PLC0415
+    from loaders.formats import bsp, pak  # noqa: PLC0415
 
     data, why = retail.read_pak(Path(retail_game))
     if why:
@@ -426,12 +436,19 @@ def qbsp_twin_game(retail_game: str, out: Path) -> str:
     game = out / "qbsp-twins-game"
     shutil.rmtree(game, ignore_errors=True)
     shutil.copytree(retail_game, game, copy_function=link_or_copy)
-    maps = game / "main" / "maps"
-    maps.mkdir(parents=True, exist_ok=True)
-    for name in retail.MAPS:
-        (maps / f"{name}.bsp").unlink(missing_ok=True)  # a hard link to the folder's own file, if there is one
-        (maps / f"{name}.bsp").write_bytes(bsp.twin(files[f"maps/{name}.bsp"]))
+    twins = game / "main" / "pak1.pak"  # searched before pak0.pak
+    if twins.exists():  # the copy, after copytree: a link to the folder's own file is never written through
+        sys.exit(f"{retail_game} has a pak1.pak: the twins' pak needs that name")
+    entries = [pak.Entry(f"maps/{name}.bsp", bsp.twin(files[f"maps/{name}.bsp"])) for name in retail.MAPS]
+    twins.write_bytes(pak.Pak(entries).build())
     return str(game)
+
+
+def twins_pak_unread(play: Play, log: str) -> str:
+    """what is wrong when a retail play of the twins run did not read the twins' pak ("" when it did)"""
+    if play.twins and TWINS_PAK_LINE not in log:
+        return "the log has no line for the twins' pak (pak1.pak): the maps played are the retail ones"
+    return ""
 
 
 def cmd_play(a: argparse.Namespace) -> int:
@@ -451,11 +468,12 @@ def cmd_play(a: argparse.Namespace) -> int:
         bless=a.bless,
         options=kpreplay_options(a),
         env=env,
+        twins=a.qbsp_twins,
     )
     print(f"cpu: {cpu()}", flush=True)
     results, t_all = [], time.time()
     for spec in load():
-        if only and spec.name not in only:
+        if (only and spec.name not in only) or (a.qbsp_twins and spec.game != "retail"):
             continue
         t = time.time()
         status, why, text_out = play_scene(play, spec)
@@ -513,7 +531,7 @@ def main() -> int:
         "--qbsp-twins",
         action="store_true",
         help="play the retail scenes with each map replaced by its QBSP twin, in a scratch copy of --retail-game "
-        "(the hashes are the same)",
+        "(the hashes are the same; implies --data any)",
     )
     li = sub.add_parser("list", help="list the scenes")
     li.add_argument("--names", action="store_true", help="name, expectation and data only")
@@ -522,6 +540,8 @@ def main() -> int:
         p.error("--retail-game needs --retail-hashes")
     if a.cmd == "play" and a.qbsp_twins and not (a.retail_game and not a.bless):
         p.error("--qbsp-twins needs --retail-game, and does not bless")
+    if a.cmd == "play" and a.qbsp_twins:
+        a.data = "any"  # pak1.pak is not in the recordings' data
     if a.cmd == "content":
         content.build(Path(a.dir))
         content.build_effects(Path(a.dir))
