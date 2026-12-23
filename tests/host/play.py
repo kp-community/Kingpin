@@ -52,8 +52,12 @@ SCENE_PROFILE = ("cl_async 0", "cl_maxfps 100", "cl_updaterate 0", "cl_predict 1
 KPNP_SERVER = ("deathmatch 1", "maxclients 2", "sv_kpnp 1", "net_origin_offset 0")
 KPNP_RULES = Path(__file__).with_name("kpnp.rules")
 # the perf window of a KPNP scene's plays, in seconds: short, so that a play of a second has the server's send times
-# (twinstats.py); not one of the scene's settings, as it moves no hash
+# (twinstats.py); not one of the scene's settings: it moves no hash while the console shows no info lines (the host's
+# con_loglevel warn), and no KPNP scene shows them
 KPNP_PERF_WINDOW = "0.1"
+# a KPNP scene's own settings go into this file of the home folder, run with +exec: the engine takes at most 50
+# command-line arguments
+KPNP_CFG = "kpnp_scene.cfg"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 REFDIGEST = "refdigest 1"
 # the null renderer's sections (tests/host/ref_null.c); the calls section depends on the compiler (the order in which it
@@ -527,12 +531,16 @@ def play_scene(kphost: str, game: str, scene: Path, play: Path, *, twin: bool = 
     sc = clscenes.SCENES[scene.stem]()
     args = ["--scene", str(scene.resolve()), "--clrec", str((play / "clrec.txt").resolve())]
     args += ["+set", "null_digest", "digest.txt"]
-    for setting in scene_settings(sc, twin=twin):
+    settings = scene_settings(sc, twin=twin)
+    for setting in settings[: len(SCENE_PROFILE)]:
         args += ["+set", *setting.split()]
+    home_files = dict(sc.home_files)
     if sc.kpnp:
-        args += ["+set", "perf_window", KPNP_PERF_WINDOW]
+        kpnp = (*settings[len(SCENE_PROFILE) :], f"perf_window {KPNP_PERF_WINDOW}")
+        home_files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
+        args += ["+exec", KPNP_CFG]
     start = time.monotonic()
-    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=sc.home_files)
+    code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=home_files)
     seconds = time.monotonic() - start
     written = play / "home" / ".kingpin" / "main" / "digest.txt"
     if written.is_file():

@@ -632,7 +632,8 @@ and `pose_no_slot` use them.
 The `kpnp_*` scenes play the engine's own client against its own server over KPNP (KP-RFC 0003) in one process; they
 are registered only in a build with libkpnp. Each is played with two client slots, `deathmatch 1`, `sv_kpnp 1`,
 `net_origin_offset 0` (whole coordinates, so that protocol 32's origins are KPNP's) and `cl_kpnp 1` (`play.py`'s
-`KPNP_SERVER`), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
+`KPNP_SERVER`; these and `perf_window` are run from a file in the play's home folder, `kpnp_scene.cfg`, as the engine
+takes at most 50 command-line arguments), and fails unless its client-state log holds a `kpkt` line (a KPNP datagram) and no netchan datagram:
 the connection really was KPNP. Unless a scene says otherwise (`Scene.twin`), it is played once more with `cl_kpnp 0`,
 its protocol 32 twin, and the two logs are compared with `cldiff.py` and `host/kpnp.rules`, the intended differences
 (A is the twin, B the KPNP play): the netchan's datagrams, KPNP's `kpkt` lines, the frame delta, the baselines, and two
@@ -648,7 +649,8 @@ protocol 32, `kpnp.closed` over KPNP) gives the bytes and datagrams each way (on
 connectionless handshake, which they share), and `client.disconnect` the frames taken in; the server's close line
 (`client.closed`, `kpnp.closed`) gives its time sending to the client and its round trip, and its `perf.window` lines
 its protocol's send time (`send_p32_sum_ms`, `send_kpnp_sum_ms`) and the seconds they cover (a KPNP scene's plays use
-`perf_window 0.1`, which moves no hash). The close lines' send time leaves out KPNP's tick, which all its connections
+`perf_window 0.1`, which moves no hash while the console shows no info lines, as in every KPNP scene: a scene that sets
+`con_loglevel info` would draw the windows' times). The close lines' send time leaves out KPNP's tick, which all its connections
 share, so the two compare in the windows' send time per second, which counts it; protocol 32's round trip is the
 server's ping (from a frame to the command that acknowledges it), KPNP's the transport's, so they do not make a ratio.
 The table is printed and written to the scene's output folder as `twinstats.txt`; `play.py twins --out DIR` prints

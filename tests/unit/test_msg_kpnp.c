@@ -163,6 +163,7 @@ static void test_library_takes (void)
 	kpnp_proto_ver		version = {1};
 	kpnp_server			*server = NULL;
 	kpnp_client			*client = NULL;
+	kpnp_result			r;
 	size_t				n;
 
 	test_ports (&alloc, &rnd);
@@ -182,7 +183,8 @@ static void test_library_takes (void)
 	scfg.alloc = &alloc;
 	scfg.random = &rnd;
 	scfg.max_connections = 4;
-	TEST_CHECK (kpnp_server_create (&scfg, &server) == KPNP_OK);
+	r = kpnp_server_create (&scfg, &server);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_create: %s", kpnp_result_name (r));
 
 	memset (&level, 0, sizeof(level));
 	level.size = sizeof(level);
@@ -192,9 +194,12 @@ static void test_library_takes (void)
 	level.map = "test";
 	level.title = "the test level";
 	level.movement = "kp.pmove";
-	TEST_CHECK (kpnp_server_level_begin (server, &level) == KPNP_OK);
-	TEST_CHECK (kpnp_server_tables (server, MSG_KpnpTableDescs (&n), n) == KPNP_OK);
-	TEST_CHECK (kpnp_server_classes (server, MSG_KpnpClasses (&n), n) == KPNP_OK);
+	r = kpnp_server_level_begin (server, &level);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_level_begin: %s", kpnp_result_name (r));
+	r = kpnp_server_tables (server, MSG_KpnpTableDescs (&n), n);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_tables: %s", kpnp_result_name (r));
+	r = kpnp_server_classes (server, MSG_KpnpClasses (&n), n);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_server_classes: %s", kpnp_result_name (r));
 	kpnp_server_destroy (server);
 
 	// a client states every limit
@@ -211,8 +216,10 @@ static void test_library_takes (void)
 	ccfg.random = &rnd;
 	ccfg.versions = &version;
 	ccfg.version_count = 1;
-	TEST_CHECK (kpnp_client_create (&ccfg, &client) == KPNP_OK);
-	TEST_CHECK (kpnp_client_bind (client, MSG_KpnpBinds (&n), n) == KPNP_OK);
+	r = kpnp_client_create (&ccfg, &client);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_create: %s", kpnp_result_name (r));
+	r = kpnp_client_bind (client, MSG_KpnpBinds (&n), n);
+	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_bind: %s", kpnp_result_name (r));
 	kpnp_client_destroy (client);
 }
 
