@@ -5,4 +5,5 @@ reference preset=linux-gcc
 set msec=10
 state frames=230 q=57941672caa01b8d ev=233927a8e287f3f8 blocks=04f5749ac61d4555e2a1a8019e5daca6f5ed7e3e155b485fa4a9e29817980fe604fc0978807b100de97a4f82d2d6aec9
 digest frames=2322 from=23 refdef=f7603d4febf4faa6 ents=e3373b51980aaf6c dlights=a792d9ed04f1048d particles=c6e3f6593a9b2304 2d=91879fc953d9a459 anims=af1d8645f94297f6
+raw os=linux arch=x86_64 cc=clang ticks=d5dc64fc33d75b08 calls=a62d8289c3a25427
 raw os=linux arch=x86_64 cc=gcc ticks=d5dc64fc33d75b08 calls=a62d8289c3a25427
