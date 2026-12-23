@@ -1511,8 +1511,9 @@ def kpnp_map_change() -> Scenario:
     """Three clients are in the game, a protocol 32 one and two KPNP ones, the second of which is accepted but has not
     said hello yet. The operator changes the map with gamemap: the first KPNP client keeps its connection and is sent
     the new level (level serial 2), enters it and plays on, the protocol 32 client follows as before, and the second
-    says hello later and is sent the level that runs. Then two gamemap lines in a row, so that the second comes before
-    any client entered the first's level: each KPNP client is sent the last level and enters that one, and the game is
+    says hello later and is sent the level that runs. Then two gamemap lines in a row (a frame apart), the first one's
+    LEVEL delayed on its way to the KPNP clients so that the second comes before any client entered the first's level:
+    each KPNP client is sent the last level and enters that one, and the game is
     told of one ClientBegin for each client on it, none on the first. A gamemap is no ClientConnect or ClientDisconnect
     for anyone. A map line then closes the KPNP connections with "connect again" (KP-RFC 0003 11.3, the server's
     game starts again), the clients connect again from the challenge and are sent the level and spawned. The second
@@ -1525,7 +1526,11 @@ def kpnp_map_change() -> Scenario:
     s.client(1500, 19500, options=("kpnp", "late=4000")).move(MOVE_MSEC)  # hello at about five and a half seconds
     s.op(4000, "gamemap gen_rooms2")
     s.op(10000, "gamemap gen_rooms")
-    s.op(10000, "gamemap gen_rooms2")
+    s.op(10000, "gamemap gen_rooms2")  # three milliseconds later: the console takes a line a frame
+    # the first of the pair's LEVEL datagrams to the KPNP clients arrive after the second's level has begun, so that
+    # neither can enter the first (the positions are those of the server's datagrams to each client at 10000)
+    s.net("delay s2c 1 108..109 by 50")
+    s.net("delay s2c 3 50..51 by 50")
     s.op(14000, "map gen_rooms")
     for t in (8000, 13500, 18500):
         for number in (1, 2, 3):
@@ -1742,6 +1747,7 @@ def kpnp_input() -> Scenario:
     s = new(kpnp_input, 7000)
     s.set("sv_kpnp", "1")
     k = s.client(500, 6000, options=("kpnp",))
+    k.move(100)  # a frame after the client entered: the first impulse's print is not in the unit of its entry's
     for n in range(11, 21):  # two digits each, so that no text starts another
         k.impulse(n)
         k.move(80, fwd=3 * (n - 10))
@@ -1819,7 +1825,7 @@ def kpnp_signon_cmd() -> Scenario:
     k.move(2000)
     s.expect_kpnp(1, "accepted")
     s.expect_kpnp_count(1, "signon sent=15", 1)
-    s.expect_kpnp(1, "legacy msgs=12 print=1 bot01")  # "players" is answered
+    s.expect_kpnp(1, "legacy msgs=12,12 print=1 bot01 print=2 bot02")  # "players" is answered
     s.expect_left(1)
     s.expect_log("kpnp.closed", "client=bot01", "signon_ignored=13")
     s.expect_clean(1)

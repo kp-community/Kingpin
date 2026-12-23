@@ -351,7 +351,6 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 {
 	if (ev->u.level.serial.v > 1)
 		SCR_BeginLoadingPlaque ();
-
 	clk.cleared = false;
 	clk.entered = false;
 	return CL_KpnpLevel (ev, why);

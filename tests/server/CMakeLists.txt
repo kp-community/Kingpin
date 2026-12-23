@@ -38,9 +38,10 @@ foreach(_scenario IN LISTS _scenarios)
 	endif()
 endforeach()
 # a build with libkpnp plays every protocol 32 scenario a second time with sv_kpnp 1: the same hashes, but for the key
-# kpnp a status reply then holds, which the play leaves out. Not the refusals on a level that is not open: with sv_kpnp 1
-# the refusal carries KPNP's ending, and those scenarios have KPNP twins of their own
-set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_short_request)
+# kpnp a status reply then holds, which the play leaves out. Not the scenarios of a level that is not open: with sv_kpnp 1
+# a refusal carries KPNP's ending and the console's line names KPNP clients, and those scenarios have KPNP twins of their
+# own
+set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_short_request closed_level_change)
 if(KP_KPNP_DIR)
 	foreach(_scenario IN LISTS _scenarios)
 		if(_scenario AND NOT _scenario MATCHES "^kpnp_" AND NOT _scenario IN_LIST _kpnp_differ)
