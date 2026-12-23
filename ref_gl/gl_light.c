@@ -243,8 +243,8 @@ child 1
 void R_MarkLights (dlight_t *dlight, const vec3_t origin, unsigned lightBit, mnode_t *node)
 {
 	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
 	int			top = 0;
-	cplane_t	*nodePlane;
 	float		planeDist;
 
 	for (;;)
@@ -258,8 +258,7 @@ void R_MarkLights (dlight_t *dlight, const vec3_t origin, unsigned lightBit, mno
 			continue;
 		}
 
-		nodePlane = node->plane;
-		planeDist = DotProduct (origin, nodePlane->normal) - nodePlane->dist;
+		planeDist = DotProduct (origin, node->plane->normal) - node->plane->dist;
 		if (planeDist > dlight->intensity)
 		{
 			node = node->children[0];
@@ -273,7 +272,7 @@ void R_MarkLights (dlight_t *dlight, const vec3_t origin, unsigned lightBit, mno
 
 		// the light spans this node's plane: its surfaces, then child 0, while child 1 waits on the stack
 		R_MarkNodeLights (dlight, origin, lightBit, node);
-		if (top > r_worldmodel->nodedepth)
+		if (top > room)
 		{
 			ri.Sys_Error (ERR_DROP, "R_MarkLights: the walk is deeper than the node tree of %s", r_worldmodel->name);
 			return;
@@ -335,6 +334,7 @@ its far side with the part of the segment past the crossing
 int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, unsigned lightBit, float lightRadius)
 {
 	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
 	int			top = 0, nearSide;
 	vec3_t		start, end, crossPoint;
 
@@ -363,7 +363,7 @@ int R_MarkSegment (mnode_t *node, float *segStart, float *segEnd, unsigned light
 		}
 
 		// the near side first: the node and the part of the segment past the crossing wait on the stack
-		if (top > r_worldmodel->nodedepth)
+		if (top > room)
 		{
 			ri.Sys_Error (ERR_DROP, "R_MarkSegment: the walk is deeper than the node tree of %s", r_worldmodel->name);
 			return -1;
@@ -527,6 +527,7 @@ surfaces at the crossing (lightspot and lightplane are set to it), then the far 
 int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 {
 	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
 	int			top = 0, nearSide, result;
 	vec3_t		start, end, crossPoint;
 
@@ -559,7 +560,7 @@ int RecursiveLightPoint (mnode_t *node, vec3_t segStart, vec3_t segEnd)
 		}
 
 		// the near side first: the node and the part of the segment past the crossing wait on the stack
-		if (top > r_worldmodel->nodedepth)
+		if (top > room)
 		{
 			ri.Sys_Error (ERR_DROP, "RecursiveLightPoint: the walk is deeper than the node tree of %s", r_worldmodel->name);
 			return -1;

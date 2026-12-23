@@ -157,8 +157,15 @@ static qboolean HexBytes (const char *s, byte *out, int count)
 static void ReadAreabits (const char *p, int length)
 {
 	has_areabits = p && !RR_StartsWith (p, "0 ");
-	if (has_areabits && ((size_t)length > sizeof (areabits) || !HexBytes (p, areabits, length)))
+	if (!has_areabits)
+		return;
+	if ((size_t)length > sizeof (areabits) || !HexBytes (p, areabits, length))
+	{
 		Rec_Mismatch ("refdef: areabits is not %d bytes in hex", length);
+		return;
+	}
+	// past the length every bit is clear: a renderer that reads there culls what it should draw
+	memset (areabits + length, 0, sizeof (areabits) - (size_t)length);
 }
 
 // the names of a refdef line's arrays, which are not fields of refdef_t

@@ -138,7 +138,11 @@ typedef struct image_s
 
 #define		MAX_GLTEXTURES	1024
 
-#define	TEXNUM_LIGHTMAPS	(TEXNUM_IMAGES + MAX_GLTEXTURES)	// lightmap page n is TEXNUM_LIGHTMAPS + n: the last range, as a map has any number of pages
+// lightmap page n is TEXNUM_LIGHTMAPS + n, and the world shader's style slot k of page n TEXNUM_STYLEPAGES + n * 4 + k.
+// A map has no more pages than faces, and the faces' count stays under INT_MAX / sizeof (msurface_t) (under 2^25),
+// so the pages' names end below TEXNUM_STYLEPAGES and the slots' below 0x20000000: the ranges never meet
+#define	TEXNUM_LIGHTMAPS	(TEXNUM_IMAGES + MAX_GLTEXTURES)
+#define	TEXNUM_STYLEPAGES	0x10000000
 
 //===================================================================
 

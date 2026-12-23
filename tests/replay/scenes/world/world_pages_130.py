@@ -30,11 +30,12 @@ SAME = "130 pages: the last 97 tiles lie over the first cells"
     logs=["world vertex buffer: 4129 surfaces", "shader path (130 lightmap pages x 4 style slots)"],
 )
 def world_pages_130(s: Scene) -> None:
-    """a map of 4,129 tiles of 30 x 16 luxels fills 130 lightmap pages, past the 126 a map once had and past the 128
-    texture names the pages once had before the next range of names: the pages grow as they are packed and their
-    names are the last range, so the map loads; plain tiles are batched by (texture, page), 130 draws, and with a
-    changed style the world shader takes every tile, in 130 draws. The tiles past the 4,032 cells of the wall lie on
-    the first cells, in the same plane"""
+    """a map of 4,129 tiles of 30 x 16 luxels fills 130 lightmap pages, past the original game's 128 (the dynamic page
+    and 126 of the map's) and past the 128 texture names the pages had before the next range of names: the pages grow
+    as they are packed and their names are the last range, so the map loads; plain tiles are batched by (texture,
+    page), 130 draws, and with a changed style the world shader takes every tile, in 130 draws. The tiles past the
+    4,032 cells of the wall lie on the first cells, in the same plane, so frames 1 and 2 differ: the tiles drawn at
+    once and the batched ones meet those cells in a different order"""
     room(s, "gen_t3_pages130")
     s.frame(VIEW, twod=caption(SAME))
     s.frame(VIEW, twod=caption(SAME))

@@ -155,8 +155,8 @@ whose plane the radius spans is painted, then its child 0, then its child 1
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 {
 	mwalk_t		*walk = model->walk;
+	const int	room = model->nodedepth;
 	int			top = 0;
-	cplane_t	*nodePlane;
 	float		planeDist;
 
 	for (;;)
@@ -170,8 +170,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 			continue;
 		}
 
-		nodePlane = node->plane;
-		planeDist = DotProduct (paint->origin, nodePlane->normal) - nodePlane->dist;
+		planeDist = DotProduct (paint->origin, node->plane->normal) - node->plane->dist;
 		if (planeDist > paint->radius)
 		{
 			node = node->children[0];
@@ -185,7 +184,7 @@ void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model)
 
 		// the radius spans this node's plane: its surfaces, then child 0, while child 1 waits on the stack
 		LP_PaintNode (paint, node, model, planeDist);
-		if (top > model->nodedepth)
+		if (top > room)
 		{
 			ri.Sys_Error (ERR_DROP, "LP_MarkSurfaces: the walk is deeper than the node tree of %s", model->name);
 			return;

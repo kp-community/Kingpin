@@ -72,6 +72,7 @@ typedef struct
 
 	msurface_t	**lightmap_surfaces;	// a chain of surfaces for each page
 	int			chains;				// pages lightmap_surfaces has room for: the map's and its overlay's at least
+	int			pages_made;			// page textures that exist: this map's, after LM_FreeUnusedPages
 
 	int			allocated[BLOCK_WIDTH];
 
@@ -109,11 +110,13 @@ static void LM_ClearChains (void)
 		memset (gl_lms.lightmap_surfaces, 0, (size_t)gl_lms.chains * sizeof (msurface_t *));
 }
 
+// frees the pages' chains; the page textures go with the GL context
 void LM_Shutdown (void)
 {
 	free (gl_lms.lightmap_surfaces);
 	gl_lms.lightmap_surfaces = NULL;
 	gl_lms.chains = 0;
+	gl_lms.pages_made = 0;
 }
 
 /*
@@ -1547,8 +1550,9 @@ far side; a node or leaf is skipped when it is solid, outside the visible set or
 void R_RecursiveWorldNode (mnode_t *node)
 {
 	mwalk_t		*walk = r_worldmodel->walk;
+	const int	room = r_worldmodel->nodedepth;
 	int			top = 0, count, side;
-	qboolean	inView;
+	qboolean	in_view;
 	cplane_t	*plane;
 	msurface_t	**mark;
 	mleaf_t		*leaf;
@@ -1556,14 +1560,14 @@ void R_RecursiveWorldNode (mnode_t *node)
 
 	for (;;)
 	{
-		inView = node->contents != CONTENTS_SOLID && node->visframe == r_visframecount && !R_CullBox (node->minmaxs, node->minmaxs + 3);
-		if (inView && node->contents == -1)
+		in_view = node->contents != CONTENTS_SOLID && node->visframe == r_visframecount && !R_CullBox (node->minmaxs, node->minmaxs + 3);
+		if (in_view && node->contents == -1)
 		{
 			// a node: the side of its plane the eye is on first, while the node waits on the stack for the rest
 			plane = node->plane;
-			dist = plane->type < 3 ? modelorg[plane->type] - plane->dist : DotProduct (modelorg, plane->normal) - plane->dist;
+			dist = plane->type <= PLANE_Z ? modelorg[plane->type] - plane->dist : DotProduct (modelorg, plane->normal) - plane->dist;
 			side = dist >= 0 ? 0 : 1;
-			if (top > r_worldmodel->nodedepth)
+			if (top > room)
 			{
 				ri.Sys_Error (ERR_DROP, "R_RecursiveWorldNode: the walk is deeper than the node tree of %s", r_worldmodel->name);
 				return;
@@ -1575,7 +1579,7 @@ void R_RecursiveWorldNode (mnode_t *node)
 			continue;
 		}
 
-		if (inView)
+		if (in_view)
 		{
 			// a leaf: its surfaces are visible, unless a closed door hides its area
 			leaf = (mleaf_t *)node;
@@ -2101,10 +2105,28 @@ void GL_BeginBuildingLightmaps (model_t *model)
 GL_EndBuildingLightmaps
 =======================
 */
+// the textures of the pages past this map's (its BSP's and its overlay's), which an earlier, larger map made, are
+// deleted
+static void LM_FreeUnusedPages (int pages)
+{
+	unsigned	name;
+	int			page;
+
+	for (page = pages; page < gl_lms.pages_made; page++)
+	{
+		name = gl_state.lightmap_textures + page;
+		qglDeleteTextures (1, &name);
+	}
+	if (gl_lms.pages_made > pages)
+		gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;		// a deleted name may be the one bound
+	gl_lms.pages_made = pages;
+}
+
 void GL_EndBuildingLightmaps (void)
 {
 	LM_UploadBlock( false );
 	OVL_BuildPages (currentmodel);		// the map overlay's lightmap pages follow the BSP's
+	LM_FreeUnusedPages (LM_NumPages () + OVL_NumPages (currentmodel));
 	GL_EnableMultitexture( false );
 	RW_Build (currentmodel);
 }

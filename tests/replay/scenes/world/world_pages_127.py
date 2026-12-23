@@ -31,9 +31,9 @@ SAME = "127 pages: 126 of 32 tiles and the last tile on a page of its own"
     same=[(1, 2)],
 )
 def world_pages_127(s: Scene) -> None:
-    """a map of 4,033 tiles of 30 x 16 luxels needs a 127th lightmap page, past the 126 a map once had (the first page
-    is the dynamic one): the pages grow as they are packed, so the map loads; plain tiles are batched by (texture,
-    page), 127 draws, and with a changed style the world shader takes every tile, in 127 draws"""
+    """a map of 4,033 tiles of 30 x 16 luxels needs a 127th lightmap page of its own, past the original game's 128
+    (the dynamic page and 126 of the map's): the pages grow as they are packed, so the map loads; plain tiles are
+    batched by (texture, page), 127 draws, and with a changed style the world shader takes every tile, in 127 draws"""
     room(s, "gen_t3_pages127")
     s.frame(VIEW, twod=caption(SAME))
     s.frame(VIEW, twod=caption(SAME))
