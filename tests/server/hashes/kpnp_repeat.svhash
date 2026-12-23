@@ -1,5 +1,5 @@
 svhash 1
-scenario sha256=bbef503d5756241a6a881387f30e04143f54abfadfd429343acee105f7d87db9
+scenario sha256=58991eccbe8e2213541263cee844e856e130a2eb646334e6f928e8832bd1a0d2
 content generated
 game stub
 reference preset=linux-gcc
