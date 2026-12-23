@@ -276,6 +276,9 @@ float *RM_PoseVert (int pv)
 	if (rm_pose.posed)
 	{
 		VectorCopy (rm_pose.posed->pos[pv], dst);
+		if (shell)
+			for (k = 0; k < 3; k++)
+				dst[k] += rm_pose.posed->nrm[pv][k] * so;
 		return dst;
 	}
 	if (rm->skel)
@@ -465,12 +468,10 @@ static void RM_EmitterPoint (int pose_vert, const float *rot, float *out)
 // frame's index is outside the table)
 static void RM_EmitNormal (int pv, const dtrivertx_t *frame_verts, float *normal)
 {
-	const int	normal_index = frame_verts[pv].lightnormalindex;
-
 	if (rm_pose.posed)
 		VectorCopy (rm_pose.posed->nrm[pv], normal);
-	else if (normal_index < NUMVERTEXNORMALS)
-		VectorCopy (r_avertexnormals[normal_index], normal);
+	else if (frame_verts[pv].lightnormalindex < NUMVERTEXNORMALS)
+		VectorCopy (r_avertexnormals[frame_verts[pv].lightnormalindex], normal);
 }
 
 static void RM_Emit (rmodel_t *rm, unsigned hidden_mask, const dtrivertx_t *frame_verts)
@@ -1909,8 +1910,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	float				yaw_rad;
 	float				glow[2] = {0, 0.2f};		// the pulse of an RF_GLOW entity, the fraction of the colour it never goes below
 	float				shadow_alpha = 1;
-	const rm_posed_t	*posed = RM_EntityPose (ent, rm);
-	const float			scale = posed ? 0 : ent->scale;		// a pose's points are final
+	const rm_posed_t	*posed;
+	float				scale;
 	vec3_t				light_point;
 	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
@@ -1921,9 +1922,11 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		env_model_image = (first_mat && first_mat->refl_image) ? first_mat->refl_image : env_refl_image;
 	if (rm->num_frames <= 0)
 		return;
-	if (!is_weapon && !rm_warm && RM_Cull (rm, ent, posed))
-		return;
 	if (is_weapon && r_lefthand->value == 2)
+		return;
+	posed = RM_EntityPose (ent, rm);
+	scale = posed ? 0 : ent->scale;		// a pose's points are final
+	if (!is_weapon && !rm_warm && RM_Cull (rm, ent, posed))
 		return;
 
 	// directional lighting: the cvar and the entity's flag, or the model's own `lighting` line
