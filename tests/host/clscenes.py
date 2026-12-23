@@ -710,14 +710,12 @@ def on_qbsp_rooms(original: Callable[[], Scene]) -> Callable[[], Scene]:
 
     def twin() -> Scene:
         s = original()
+        s.doc = f"On gen_rooms_q, the QBSP layout of gen_rooms, the scene {original.__name__}: {s.doc}"
         s.map = MAP_QBSP
         s.like = original.__name__
         return s
 
     twin.__name__ = original.__name__ + "_q"
-    twin.__doc__ = f"The scene {original.__name__} on gen_rooms_q, the QBSP layout of gen_rooms. " + (
-        original.__doc__ or ""
-    )
     return twin
 
 
