@@ -401,6 +401,39 @@ def kpreplay_options(a: argparse.Namespace) -> list[str]:
     return options
 
 
+def link_or_copy(src: str, dst: str) -> str:
+    """a hard link to src where the volume allows it, else a copy"""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+    return dst
+
+
+def qbsp_twin_game(retail_game: str, out: Path) -> str:
+    """a scratch copy of the Kingpin 1.21 folder, in OUT/qbsp-twins-game, in which each map the retail scenes play is
+    its QBSP twin: a loose file in main/maps, which the game reads before the pak's. The given folder is not written"""
+    tests = str(Path(__file__).resolve().parent.parent)
+    if tests not in sys.path:
+        sys.path.insert(0, tests)
+    from loaders import retail  # noqa: PLC0415 (the loader tests' module needs Construct; only this option does)
+    from loaders.formats import bsp  # noqa: PLC0415
+
+    data, why = retail.read_pak(Path(retail_game))
+    if why:
+        sys.exit(why)
+    files = retail.pak_files(data)
+    game = out / "qbsp-twins-game"
+    shutil.rmtree(game, ignore_errors=True)
+    shutil.copytree(retail_game, game, copy_function=link_or_copy)
+    maps = game / "main" / "maps"
+    maps.mkdir(parents=True, exist_ok=True)
+    for name in retail.MAPS:
+        (maps / f"{name}.bsp").unlink(missing_ok=True)  # a hard link to the folder's own file, if there is one
+        (maps / f"{name}.bsp").write_bytes(bsp.twin(files[f"maps/{name}.bsp"]))
+    return str(game)
+
+
 def cmd_play(a: argparse.Namespace) -> int:
     only = set(a.only.split(",")) if a.only else None
     env = {**LLVMPIPE, **os.environ}
@@ -410,7 +443,7 @@ def cmd_play(a: argparse.Namespace) -> int:
         kpreplay=str(Path(a.kpreplay).resolve()),
         renderer=a.renderer,
         game=a.game,
-        retail_game=a.retail_game,
+        retail_game=qbsp_twin_game(a.retail_game, Path(a.out)) if a.qbsp_twins else a.retail_game,
         scenes=Path(a.scenes),
         hashes=Path(a.hashes),
         retail_hashes=Path(a.retail_hashes),
@@ -476,11 +509,19 @@ def main() -> int:
     y.add_argument("--retail-game", help="a Kingpin 1.21 folder, for the retail scenes")
     y.add_argument("--retail-hashes", default="", help="the retail scenes' hash files' folder")
     y.add_argument("--data", choices=["any"], help="play the retail scenes on any game data")
+    y.add_argument(
+        "--qbsp-twins",
+        action="store_true",
+        help="play the retail scenes with each map replaced by its QBSP twin, in a scratch copy of --retail-game "
+        "(the hashes are the same)",
+    )
     li = sub.add_parser("list", help="list the scenes")
     li.add_argument("--names", action="store_true", help="name, expectation and data only")
     a = p.parse_args()
     if a.cmd == "play" and a.retail_game and not a.retail_hashes:
         p.error("--retail-game needs --retail-hashes")
+    if a.cmd == "play" and a.qbsp_twins and not (a.retail_game and not a.bless):
+        p.error("--qbsp-twins needs --retail-game, and does not bless")
     if a.cmd == "content":
         content.build(Path(a.dir))
         content.build_effects(Path(a.dir))
