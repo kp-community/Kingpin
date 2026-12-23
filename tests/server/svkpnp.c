@@ -995,8 +995,8 @@ static void DoneEvent (skc_t *k, const kpnp_client_event *ev)
 	unsigned	entry = ev->u.file_done.entry.v;
 	int			slot = entry < SK_ENTRIES ? k->fetch_of[entry] - 1 : -1;
 
-	if (ev->u.file_done.serial.v != k->level || slot < 0)
-		return;
+	if (ev->u.file_done.serial.v != k->level || slot < 0 || store[slot].held != store[slot].size)
+		return;		// (a DONE the library read before a stop's close: the bytes past the stop were not kept)
 	store[slot].done = true;
 	k->fetch_of[entry] = 0;
 	if (k->opt.files)
