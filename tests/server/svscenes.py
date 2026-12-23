@@ -351,6 +351,7 @@ def closed_level_short_request() -> Scenario:
     s.map = "gen_rooms_q"
     c = s.client(500)
     c.lines = ["info " + quoted("\\name\\a")]
+    c.move(MOVE_MSEC)
     s.expect_sent(1, "print\\x0aThe map gen_rooms_q is")
     s.expect(1, "free", 3000)
     return s
