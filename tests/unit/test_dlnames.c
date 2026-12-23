@@ -32,15 +32,39 @@ See the GNU General Public License for more details.
 //                 .gltf .mdx .props, no type             not                                       new_model_type
 //   stem          a new model, a file beside one         its name without the type                 model_stem
 //                 an original, no type, out too small    none                                      model_stem
+//   model files   an original's, a new model's names     X.mdx X.md2; X.glb X.md3; none too long   model_names
+//                 found by the search, any case          found; not the other kind                 model_names
 //   format        r_gltf 0, r_md3 0, a sidecar           off, off, on                              format_on
 //   kept images   the console fonts, any case; others    kept; not                                 renderer_keeps
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/dlnames.h"
 
+// ---- the file system ----
+
+static const char	*found[4];		// the names the search finds
+
+const char *const	fs_original_types[2] = { ".mdx", ".md2" };
+
+int FS_LoadFile (char *path, void **buffer)
+{
+	int		i;
+
+	if (buffer)
+		*buffer = NULL;
+	for (i = 0; i < 4 && found[i]; i++)
+		if (!Q_stricmp ((char *)found[i], path))
+			return 100;
+	return -1;
+}
+
 static void Start (void)
 {
+	int		i;
+
 	Fake_Reset ();
+	for (i = 0; i < 4; i++)
+		found[i] = NULL;
 	Cvar_Get ("r_gltf", "1", 0)->value = 1;
 	Cvar_Get ("r_md3", "1", 0)->value = 1;
 }
@@ -171,6 +195,27 @@ static void test_model_stem (void)
 	TEST_CHECK (!DL_ModelStem ("models/a/b.glb", tight, sizeof(tight)));
 }
 
+static void test_model_names (void)
+{
+	char	out[DL_MODEL_NAMES][MAX_QPATH];
+	char	stem[MAX_QPATH];
+
+	Start ();
+	TEST_CHECK (DL_ModelNames ("models/a/b", true, out) == 2);
+	TEST_CHECK (!strcmp (out[0], "models/a/b.mdx") && !strcmp (out[1], "models/a/b.md2"));
+	TEST_CHECK (DL_ModelNames ("models/a/b", false, out) == 2);
+	TEST_CHECK (!strcmp (out[0], "models/a/b.glb") && !strcmp (out[1], "models/a/b.md3"));
+	memset (stem, 'a', 60);		// 60 characters: X.mdx would be 64, no room for its end
+	stem[60] = 0;
+	TEST_CHECK (DL_ModelNames (stem, true, out) == 0);
+	TEST_CHECK (!DL_ModelFound ("models/a/b", true));
+	found[0] = "models/a/B.MD2";
+	TEST_CHECK (DL_ModelFound ("models/a/b", true));
+	TEST_CHECK (!DL_ModelFound ("models/a/b", false));
+	found[1] = "models/a/b.md3";
+	TEST_CHECK (DL_ModelFound ("models/a/b", false));
+}
+
 static void test_format_on (void)
 {
 	Start ();
@@ -204,6 +249,7 @@ TEST_LIST = {
 	{ "sidecar_files", test_sidecar_files },
 	{ "new_model_type", test_new_model_type },
 	{ "model_stem", test_model_stem },
+	{ "model_names", test_model_names },
 	{ "format_on", test_format_on },
 	{ "renderer_keeps", test_renderer_keeps },
 	{ NULL, NULL }

@@ -123,16 +123,9 @@ static qboolean SVF_LeftOut (svf_list_t *l, const char *name, const char *why)
 // a new model format or a file beside one, whose model has an original (.mdx, .md2) on the server: a replacement
 static qboolean SVF_Replacement (const char *name)
 {
-	char	stem[MAX_QPATH], original[MAX_QPATH];
-	int		i;
+	char	stem[MAX_QPATH];
 
-	if (!DL_ModelStem (name, stem, sizeof(stem)))
-		return false;
-	for (i = 0; i < (int)(sizeof(fs_original_types) / sizeof(fs_original_types[0])); i++)
-		if (snprintf (original, sizeof(original), "%s%s", stem, fs_original_types[i]) < (int)sizeof(original)
-			&& FS_LoadFile (original, NULL) >= 0)
-			return true;
-	return false;
+	return DL_ModelStem (name, stem, sizeof(stem)) && DL_ModelFound (stem, true);
 }
 
 // the list holds name already, in any letter case

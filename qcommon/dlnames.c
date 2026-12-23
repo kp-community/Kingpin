@@ -216,6 +216,33 @@ qboolean DL_ModelStem (const char *name, char *out, int size)
 	return true;
 }
 
+int DL_ModelNames (const char *stem, qboolean original, char out[DL_MODEL_NAMES][MAX_QPATH])
+{
+	const char	*types[DL_MODEL_NAMES];
+	int			i, n = 0, t = 0;
+
+	for (i = 0; original && i < DL_MODEL_NAMES; i++)
+		types[t++] = fs_original_types[i];
+	for (i = 0; !original && i < dl_num_new_types && t < DL_MODEL_NAMES; i++)
+		if (dl_new_types[i].model)
+			types[t++] = dl_new_types[i].type;
+	for (i = 0; i < t; i++)
+		if (DL_Join (out[n], MAX_QPATH, "", stem, types[i]))
+			n++;
+	return n;
+}
+
+qboolean DL_ModelFound (const char *stem, qboolean original)
+{
+	char	names[DL_MODEL_NAMES][MAX_QPATH];
+	int		i, n = DL_ModelNames (stem, original, names);
+
+	for (i = 0; i < n; i++)
+		if (FS_LoadFile (names[i], NULL) >= 0)
+			return true;
+	return false;
+}
+
 qboolean DL_FormatOn (const char *name)
 {
 	const dl_newtype_t	*t = DL_NewModelType (name);

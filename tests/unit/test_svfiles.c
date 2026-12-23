@@ -205,6 +205,15 @@ qboolean DL_ModelStem (const char *name, char *out, int size)
 	return false;
 }
 
+// stem.mdx or stem.md2 (original), or stem.glb or stem.md3, is in the table
+qboolean DL_ModelFound (const char *stem, qboolean original)
+{
+	char	name[MAX_QPATH];
+
+	return (Join (name, sizeof(name), "", stem, original ? ".mdx" : ".glb") && Find (name))
+		|| (Join (name, sizeof(name), "", stem, original ? ".md2" : ".md3") && Find (name));
+}
+
 // beside a .glb or .md3: X.frames, X.eject
 int DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH])
 {

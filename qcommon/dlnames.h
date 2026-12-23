@@ -57,6 +57,9 @@ qboolean	DL_SkyFile (const char *sky, int side, char *out, int size);	// a side 
 int			DL_SidecarFiles (const char *model, char out[DL_SIDECARS][MAX_QPATH]);	// beside a new model (X.glb, X.md3): X.frames and X.eject, each whole (one that does not fit is left out); none beside another name
 const dl_newtype_t	*DL_NewModelType (const char *name);	// the row of a new model format or a file beside one (.glb, .md3, .frames, .eject), or NULL
 qboolean	DL_ModelStem (const char *name, char *out, int size);	// a new model's or its file's name without its type: its original, if there is one, is out + a fs_original_types type
+enum { DL_MODEL_NAMES = 2 };	// the files of a model in one kind: X.mdx and X.md2 (an original), X.glb and X.md3 (a new model)
+int			DL_ModelNames (const char *stem, qboolean original, char out[DL_MODEL_NAMES][MAX_QPATH]);	// the model stem's files of that kind (fs_original_types, or dl_new_types' models), those that fit
+qboolean	DL_ModelFound (const char *stem, qboolean original);	// the search finds one of DL_ModelNames
 qboolean	DL_FormatOn (const char *name);	// the renderer's setting of the name's format is on (r_gltf, r_md3); true for a file beside a model
 qboolean	DL_RendererKeeps (const char *name);	// an image the renderer keeps when the files behind names change (the console fonts): a server's copy would outlive its level
 

@@ -496,20 +496,15 @@ NEW MODELS, THE CONSOLE LINE, REDOWNLOAD
 ==============================================================================
 */
 
-// stem + .mdx or .md2, or (models) + .glb or .md3: in the level's list, held or being fetched (listed), or else installed
-static qboolean CLF_Model (const char *stem, qboolean models, qboolean listed)
+// a file of the model stem of that kind (DL_ModelNames) in the level's list, held or being fetched
+static qboolean CLF_ModelListed (const char *stem, qboolean original)
 {
-	char	name[MAX_QPATH];
-	int		i, n = models ? dl_num_new_types : (int)(sizeof(fs_original_types) / sizeof(fs_original_types[0]));
+	char	names[DL_MODEL_NAMES][MAX_QPATH];
+	int		i, n = DL_ModelNames (stem, original, names);
 
 	for (i = 0; i < n; i++)
-	{
-		if (models && !dl_new_types[i].model)
-			continue;
-		if (snprintf (name, sizeof(name), "%s%s", stem, models ? dl_new_types[i].type : fs_original_types[i])
-			< (int)sizeof(name) && (listed ? CLF_Listed (name) : FS_LoadFile (name, NULL) != -1))
+		if (CLF_Listed (names[i]))
 			return true;
-	}
 	return false;
 }
 
@@ -526,13 +521,13 @@ qboolean CL_NewModelWanted (const char *name, qboolean kpnp)
 	const dl_newtype_t	*type = DL_NewModelType (name);
 	char				stem[MAX_QPATH];
 
-	if (!type || !DL_FormatOn (name) || !DL_ModelStem (name, stem, sizeof(stem)) || CLF_Model (stem, false, false))
+	if (!type || !DL_FormatOn (name) || !DL_ModelStem (name, stem, sizeof(stem)) || DL_ModelFound (stem, true))
 		return false;
 	if (!kpnp)
 		return true;
-	if (CLF_Model (stem, false, true))
+	if (CLF_ModelListed (stem, true))
 		return false;
-	return type->model || CLF_Model (stem, true, true) || CLF_Model (stem, true, false);
+	return type->model || CLF_ModelListed (stem, false) || DL_ModelFound (stem, false);
 }
 
 // the KPNP fetch running: its path, its kilobytes held and in all, the percent held; false: none runs
